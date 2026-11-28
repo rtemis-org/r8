@@ -559,6 +559,7 @@ fn a_clock_reading_is_an_instant_of_its_zone() {
     let options = ReadOptions {
         limit: 5,
         zone: zone.clone(),
+        ..ReadOptions::default()
     };
     let declared = csv
         .read(&[ColumnSpec::new(Kind::DateTime)], &options)

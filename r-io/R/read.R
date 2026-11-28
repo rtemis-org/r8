@@ -33,6 +33,38 @@
 #' a column with a number that has zeros before it, such as `00123`, is text. With
 #' `infer_types = "none"`, every column is text.
 #'
+#' With `infer_types = "smart"`, a column has the first of logical, number, date, and
+#' date-time that 90% of its sampled cells fit, leaving out missing codes, and is text
+#' otherwise. The sample of a CSV file is 100 rows at each of 100 places spaced evenly
+#' through it, the first and the last rows included, and the whole file where it has
+#' 10,000 rows or fewer; that of a Parquet file is the same places by row. A number
+#' is an integer where every one is whole and none is a limit. A number with a zero
+#' before its digits, a sign `+`, or beyond 2^53 marks a column of identifiers, which
+#' is text. Then every cell is read: a text without a digit that does not fit is
+#' missing, and counted by its text; a text with a digit that does not fit, and a
+#' limit whose side has no factor, are errors that list each text; and a column of
+#' which fewer than 90% of the cells fit, or one with a cell that marks identifiers,
+#' is read again as text. A column of fewer than 10 sampled cells is read as
+#' `"strict"` reads it. At `verbosity` 1, the read writes a message of the types and
+#' the texts it decided.
+#'
+#' @section Limits:
+#' A limit is a text of `<`, `<=`, `>`, `>=`, or their signs of one character, then
+#' optional spaces and a number, such as `<0.3`. In a column of numbers, declared or
+#' decided by `"smart"`, `limits` reads it as its number times the factor of its side:
+#' `limits = limits(below = 0.5)` reads `<0.3` as 0.15. `limits_in` gives the factors
+#' of single columns, `limits_in = list(ferritin = limits(above = 1))`, and a side it
+#' does not give keeps that of `limits`. A text of `recode_in` takes precedence.
+#'
+#' @section Categorical columns:
+#' `categorical_text_max_levels` reads an inferred column of text, other than one of
+#' identifiers, as a factor where its distinct texts number at most that many;
+#' `categorical_integer_max_levels` reads an inferred column of integers as a factor
+#' where its values are exactly `0..k` or `1..k` and number at most that many. Each
+#' level has at least 5 cells on average, over every cell of the column. The levels of
+#' text are its texts in code-point order, and those of integers their values in
+#' numeric order. A declared column is never changed.
+#'
 #' @section Texts of each type:
 #' A logical is `TRUE`, `True`, or `true`, or their opposites. A number has a decimal
 #' point. A date is `2024-01-31`. A date-time is `2024-01-31T10:00:00Z`, with an
@@ -76,13 +108,21 @@
 #'   decompressed.
 #' @param type Optional table type: An R8 table type ([R8::new_table_type()]), or an
 #'   [R8::type_table()], of which the result is a [R8::Raven].
-#' @param infer_types Character \{"strict", "none"\}: How the columns without a
-#'   declared type are read.
+#' @param infer_types Character \{"strict", "smart", "none"\}: How the columns without
+#'   a declared type are read.
 #' @param na_strings Character: The texts of missing cells.
 #' @param na_strings_in Optional named list: Further texts of missing cells, by column:
 #'   `list(age = "-99")`.
 #' @param recode_in Optional named list: The values that texts read as, by column:
 #'   `list(lab = c("<0.1" = 0.1))`.
+#' @param limits Optional [limits()]: The factors of the limits of every column of
+#'   numbers.
+#' @param limits_in Optional named list of [limits()]: The factors of the limits of
+#'   columns, by name.
+#' @param categorical_text_max_levels Optional integer \[1, Inf): The most levels of
+#'   an inferred column of text that is read as a factor.
+#' @param categorical_integer_max_levels Optional integer \[1, Inf): The most levels
+#'   of an inferred column of integer codes that is read as a factor.
 #' @param format Optional character \{"csv", "tsv", "parquet"\}: The format; `NULL`
 #'   takes it from the name of the file.
 #' @param delimiter Optional character: The character between two cells of a CSV or
@@ -92,6 +132,8 @@
 #'   of UTF-16 is read as such.
 #' @param time_zone Character: The IANA name of the time zone of the date-times without
 #'   an offset, such as `"America/New_York"`.
+#' @param verbosity Integer \[0, Inf): 0 writes no message; 1 writes, after a read
+#'   with `infer_types = "smart"`, the types and the texts it decided.
 #'
 #' @return `r8read_table()`: A value of `type`, or a [R8::Raven]; raises
 #'   `r8_value_error` with the report, in the field `report`, where a cell does not
@@ -121,11 +163,17 @@ r8read_table <- function(
   na_strings = c("", "NA"),
   na_strings_in = NULL,
   recode_in = NULL,
+  limits = NULL,
+  limits_in = NULL,
+  categorical_text_max_levels = NULL,
+  categorical_integer_max_levels = NULL,
   format = NULL,
   delimiter = NULL,
   encoding = NULL,
-  time_zone = "UTC"
+  time_zone = "UTC",
+  verbosity = 1L
 ) {
+  verbosity <- check_verbosity(verbosity)
   columns <- declared_columns(type)
   read <- read_file(
     file,
@@ -134,6 +182,10 @@ r8read_table <- function(
     na_strings,
     na_strings_in,
     recode_in,
+    limits,
+    limits_in,
+    categorical_text_max_levels,
+    categorical_integer_max_levels,
     format,
     delimiter,
     encoding,
@@ -146,11 +198,34 @@ r8read_table <- function(
     } else {
       file_report(file, read, type, columns, 1000L)
     }
+    file_expr <- written_as(substitute(file), "file")
     io_abort(
-      unread_message(file, read, type, substitute(file), substitute(type)),
+      unread_message(
+        basename(file),
+        read,
+        type,
+        if (is.null(type)) {
+          paste0(
+            "r8infer(r8read_table(",
+            file_expr,
+            ", infer_types = \"none\")) gives a report."
+          )
+        } else {
+          paste0(
+            "r8check_file(",
+            file_expr,
+            ", ",
+            written_as(substitute(type), "type"),
+            ") gives a report."
+          )
+        }
+      ),
       class = "r8_value_error",
       data = list(report = report)
     )
+  }
+  if (verbosity >= 1L && !is.null(read[["message"]])) {
+    R8::.message(read[["message"]], "r8read_table")
   }
   if (is.null(type) || !inherits(type, "r8_type")) {
     out <- R8::Raven(read[["columns"]])
@@ -173,7 +248,12 @@ r8read_table <- function(
 #'   `R8::Report` ([R8::r8check()]) with `file`; `unread`, a table of the texts that do
 #'   not read, with the number of their cells and the first row; `recoded`, a table of
 #'   the texts that `recode_in` names, with their values and the number of their cells;
-#'   and `lines`, the lines that have another number of cells than the header. The
+#'   `lines`, the lines that have another number of cells than the header; `columns`,
+#'   a table of each column's type, how it was reached (`declared`, `inferred`,
+#'   `few cells`, `text again`, `identifiers`, or `factor`), its cells, its missing
+#'   cells, the share of its cells that fit where samples decided it, and its distinct
+#'   values; and `replaced`, a table of the texts read as missing cells or as other
+#'   values, with their values, cells, first rows, and why. The
 #'   cells that do not read are among `problems` with the code `unread`, and a rule has
 #'   no answer in their rows.
 #'
@@ -186,6 +266,10 @@ r8check_file <- function(
   na_strings = c("", "NA"),
   na_strings_in = NULL,
   recode_in = NULL,
+  limits = NULL,
+  limits_in = NULL,
+  categorical_text_max_levels = NULL,
+  categorical_integer_max_levels = NULL,
   format = NULL,
   delimiter = NULL,
   encoding = NULL,
@@ -215,6 +299,10 @@ r8check_file <- function(
     na_strings,
     na_strings_in,
     recode_in,
+    limits,
+    limits_in,
+    categorical_text_max_levels,
+    categorical_integer_max_levels,
     format,
     delimiter,
     encoding,
@@ -485,7 +573,7 @@ file_format <- function(file, format, delimiter, encoding = NULL) {
 # %% read_file ----
 #' Read the columns of a file
 #'
-#' @param file,infer_types,na_strings,na_strings_in,recode_in,format,delimiter,encoding,time_zone
+#' @param file,infer_types,na_strings,na_strings_in,recode_in,limits,limits_in,categorical_text_max_levels,categorical_integer_max_levels,format,delimiter,encoding,time_zone
 #'   As [r8read_table()] takes them.
 #' @param declared What `declared_columns()` gives.
 #' @param limit Integer: The cells that do not read that each column lists.
@@ -502,6 +590,10 @@ read_file <- function(
   na_strings,
   na_strings_in,
   recode_in,
+  limits,
+  limits_in,
+  categorical_text_max_levels,
+  categorical_integer_max_levels,
   format,
   delimiter,
   encoding,
@@ -509,39 +601,38 @@ read_file <- function(
   limit
 ) {
   form <- file_format(file, format, delimiter, encoding)
-  check_string(infer_types, "infer_types", c("strict", "none"))
-  if (!is.character(time_zone) || length(time_zone) != 1L || is.na(time_zone)) {
-    io_abort(
-      "`time_zone` is the IANA name of a time zone, such as \"America/New_York\".",
-      class = "r8_argument_error"
-    )
-  }
-  na_strings <- check_texts(na_strings, "na_strings")
-  na_strings_in <- check_by_column(
+  cell <- cell_arguments(
+    infer_types,
+    na_strings,
     na_strings_in,
-    "na_strings_in",
-    "list(age = \"-99\")"
+    recode_in,
+    limits,
+    limits_in,
+    categorical_text_max_levels,
+    categorical_integer_max_levels,
+    time_zone
   )
-  na_strings_in <- lapply(na_strings_in, check_texts, "na_strings_in")
-  recode_in <- check_recode(recode_in)
   path <- path.expand(file)
   if (!file.exists(path) || dir.exists(path)) {
     io_abort("`", file, "` is not a file.", class = "r8_file_error")
   }
   columns <- declared[["columns"]]
-  other <- if (identical(infer_types, "strict")) "infer" else "character"
   res <- if (identical(form[["format"]], "parquet")) {
     read_parquet(
       path,
       as.character(columns[["name"]]),
       as.character(columns[["kind"]]),
       as.list(columns[["levels"]]),
-      other,
-      na_strings,
-      na_strings_in,
-      recode_in,
+      cell[["other"]],
+      cell[["na_strings"]],
+      cell[["na_strings_in"]],
+      cell[["recode_in"]],
+      cell[["limits"]],
+      cell[["limits_in"]],
+      cell[["categoricals"]],
       limit,
-      enc2utf8(time_zone)
+      cell[["time_zone"]],
+      basename(file)
     )
   } else {
     read_delimited(
@@ -552,21 +643,167 @@ read_file <- function(
       as.character(columns[["name"]]),
       as.character(columns[["kind"]]),
       as.list(columns[["levels"]]),
-      other,
-      na_strings,
-      na_strings_in,
-      recode_in,
+      cell[["other"]],
+      cell[["na_strings"]],
+      cell[["na_strings_in"]],
+      cell[["recode_in"]],
+      cell[["limits"]],
+      cell[["limits_in"]],
+      cell[["categoricals"]],
       limit,
-      enc2utf8(time_zone)
+      cell[["time_zone"]],
+      basename(file)
     )
   }
+  read_outcome(res, basename(file), declared, cell[["recode_in"]])
+} # /R8.io::read_file
+
+
+# %% cell_arguments ----
+#' Check the arguments that read the cells of columns
+#'
+#' @param infer_types,na_strings,na_strings_in,recode_in,limits,limits_in,categorical_text_max_levels,categorical_integer_max_levels,time_zone
+#'   As [r8read_table()] takes them.
+#'
+#' @return List: `other`, the kind of the columns without a declared type, and the
+#'   arguments as the binding takes them; signals `r8_argument_error`.
+#'
+#' @keywords internal
+#' @noRd
+cell_arguments <- function(
+  infer_types,
+  na_strings,
+  na_strings_in,
+  recode_in,
+  limits,
+  limits_in,
+  categorical_text_max_levels,
+  categorical_integer_max_levels,
+  time_zone
+) {
+  check_string(infer_types, "infer_types", c("strict", "smart", "none"))
+  if (!is.character(time_zone) || length(time_zone) != 1L || is.na(time_zone)) {
+    io_abort(
+      "`time_zone` is the IANA name of a time zone, such as \"America/New_York\".",
+      class = "r8_argument_error"
+    )
+  }
+  categoricals <- c(
+    check_levels(categorical_text_max_levels, "categorical_text_max_levels"),
+    check_levels(
+      categorical_integer_max_levels,
+      "categorical_integer_max_levels"
+    )
+  )
+  if (identical(infer_types, "none") && any(categoricals > 0L)) {
+    io_abort(
+      "`infer_types = \"none\"` reads every column as text; categorical columns are ",
+      "inferred with `infer_types = \"strict\"` or `\"smart\"`.",
+      class = "r8_argument_error"
+    )
+  }
+  na_strings_in <- check_by_column(
+    na_strings_in,
+    "na_strings_in",
+    "list(age = \"-99\")"
+  )
+  limits_in <- check_by_column(
+    limits_in,
+    "limits_in",
+    "list(ferritin = limits(above = 1))"
+  )
+  list(
+    other = switch(
+      infer_types,
+      strict = "infer",
+      smart = "smart",
+      none = "character"
+    ),
+    na_strings = check_texts(na_strings, "na_strings"),
+    na_strings_in = lapply(na_strings_in, check_texts, "na_strings_in"),
+    recode_in = check_recode(recode_in),
+    limits = limits_factors(limits, "limits"),
+    limits_in = lapply(limits_in, limits_factors, "limits_in"),
+    categoricals = categoricals,
+    time_zone = enc2utf8(time_zone)
+  )
+} # /R8.io::cell_arguments
+
+
+# %% check_levels ----
+#' Check a number of levels
+#'
+#' @param x The argument, or `NULL`.
+#' @param arg Character: Its name.
+#'
+#' @return Integer: The number, 0 for `NULL`; signals `r8_argument_error`.
+#'
+#' @keywords internal
+#' @noRd
+check_levels <- function(x, arg) {
+  if (is.null(x)) {
+    return(0L)
+  }
+  if (
+    !is.numeric(x) ||
+      length(x) != 1L ||
+      is.na(x) ||
+      x < 1 ||
+      x != round(x) ||
+      x > .Machine[["integer.max"]]
+  ) {
+    io_abort(
+      "`",
+      arg,
+      "` is a whole number of at least 1, such as 10, or NULL.",
+      class = "r8_argument_error"
+    )
+  }
+  as.integer(x)
+} # /R8.io::check_levels
+
+
+# %% check_verbosity ----
+#' Check a verbosity
+#'
+#' @param x The argument.
+#'
+#' @return Integer; signals `r8_argument_error`.
+#'
+#' @keywords internal
+#' @noRd
+check_verbosity <- function(x) {
+  if (!is.numeric(x) || length(x) != 1L || is.na(x) || x < 0 || x != round(x)) {
+    io_abort(
+      "`verbosity` is a whole number of at least 0: 0 writes no message.",
+      class = "r8_argument_error"
+    )
+  }
+  as.integer(x)
+} # /R8.io::check_verbosity
+
+
+# %% read_outcome ----
+#' What the binding read, or the error of what it refused
+#'
+#' @param res What `read_delimited()`, `read_parquet()`, or `read_vectors()` gives.
+#' @param label Character: The name of the file or the table.
+#' @param declared What `declared_columns()` gives.
+#' @param recode_in Named list: The values of texts, checked.
+#'
+#' @return `res`, with data frames; signals `r8_argument_error` and `r8_file_error`.
+#'
+#' @keywords internal
+#' @noRd
+read_outcome <- function(res, label, declared, recode_in) {
+  columns <- declared[["columns"]]
   if (!is.null(res[["refused"]])) {
     if (identical(res[["refused"]], "argument")) {
       io_abort(res[["message"]], ".", class = "r8_argument_error")
     }
     io_abort(
       "`",
-      basename(file),
+      label,
       "` does not read: ",
       res[["message"]],
       if (identical(res[["refused"]], "encoding")) {
@@ -584,14 +821,42 @@ read_file <- function(
       res[["columns"]][[name]] <- factor(x, sort(unique(x), method = "radix"))
     }
   }
-  for (part in c("unread", "cells", "recoded")) {
+  for (part in c("unread", "cells", "recoded", "replaced", "decided")) {
     res[[part]] <- list_frame(res[[part]])
   }
   if (length(recode_in) > 0L) {
     check_recoded_values(res[["recoded"]], recode_in, declared)
   }
   res
-} # /R8.io::read_file
+} # /R8.io::read_outcome
+
+
+# %% limits_factors ----
+#' The factors of limits as the binding takes them
+#'
+#' @param x A value of `R8io::Limits`, or `NULL`.
+#' @param arg Character: The argument.
+#'
+#' @return Double: `c(below, above)`, `NA` for a side without a factor; signals
+#'   `r8_argument_error`.
+#'
+#' @keywords internal
+#' @noRd
+limits_factors <- function(x, arg) {
+  if (is.null(x)) {
+    return(c(NA_real_, NA_real_))
+  }
+  if (!inherits(x, "R8io::Limits")) {
+    io_abort(
+      "`",
+      arg,
+      "` takes limits(), such as limits(below = 0.5).",
+      class = "r8_argument_error"
+    )
+  }
+  side <- function(v) if (is.null(v)) NA_real_ else as.double(v)
+  c(side(x[["below"]]), side(x[["above"]]))
+} # /R8.io::limits_factors
 
 
 # %% list_frame ----
@@ -693,23 +958,23 @@ check_recoded_values <- function(recoded, recode_in, declared) {
 # %% unread_message ----
 #' The message of a file that does not read
 #'
-#' @param file Character: The file.
+#' @param label Character: The name of the file or the table.
 #' @param read What `read_file()` gives.
 #' @param type The type, or `NULL`.
-#' @param file_expr,type_expr Language objects: The arguments as written.
+#' @param report Character: The line that names the call that gives a report.
 #'
 #' @return Character.
 #'
 #' @keywords internal
 #' @noRd
-unread_message <- function(file, read, type, file_expr, type_expr) {
+unread_message <- function(label, read, type, report) {
   lines <- read[["lines"]]
   if (lines[["all"]] > 0) {
     shown <- utils::head(lines[["line"]], 3L)
     cells <- utils::head(lines[["cells"]], 3L)
     return(paste0(
       "`",
-      basename(file),
+      label,
       "` has ",
       counted(lines[["all"]], "line"),
       " with another number of cells than the ",
@@ -760,14 +1025,22 @@ unread_message <- function(file, read, type, file_expr, type_expr) {
     },
     ""
   )
+  limit_texts <- named[["text"]][grepl(
+    "^\\s*(<|>|\u2264|\u2265)",
+    named[["text"]]
+  )]
+  sides <- c(
+    if (any(grepl("^\\s*(<|\u2264)", limit_texts))) "below = ",
+    if (any(grepl("^\\s*(>|\u2265)", limit_texts))) "above = "
+  )
   paste(
     c(
       paste0(
         "`",
-        basename(file),
-        "` does not read as `",
-        type_name(type),
-        "`: ",
+        label,
+        "` does not read",
+        if (!is.null(type)) paste0(" as `", type_name(type), "`"),
+        ": ",
         counted(sum(unread[["cells"]]), "cell"),
         " of ",
         counted(read[["rows"]], "row")
@@ -781,13 +1054,14 @@ unread_message <- function(file, read, type, file_expr, type_expr) {
         "missing:"
       ),
       paste0("  recode_in = list(", paste(form, collapse = ", "), ")"),
-      paste0(
-        "r8check_file(",
-        written_as(file_expr, "file"),
-        ", ",
-        written_as(type_expr, "type"),
-        ") gives a report."
-      )
+      if (length(sides) > 0L) {
+        paste0(
+          "`limits` reads a limit as its number times a factor: limits = limits(",
+          paste(sides, collapse = ", "),
+          ")"
+        )
+      },
+      report
     ),
     collapse = "\n"
   )

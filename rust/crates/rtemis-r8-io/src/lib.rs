@@ -13,9 +13,11 @@
 
 mod csv;
 mod decode;
+pub mod message;
 #[cfg(feature = "parquet")]
 pub mod parquet;
 mod read;
+mod smart;
 mod stored;
 pub mod text;
 mod write;
@@ -23,9 +25,11 @@ mod write;
 pub use csv::{Cell, Csv, Malformed, MalformedKind, Options};
 pub use decode::{Encoding, NotText, decode};
 pub use read::{
-    Column, ColumnSpec, Kind, MISSING_DATETIME, MISSING_INTEGER, Read, ReadOptions, Recoded,
-    Refused, Scalar, Texts, Unread, UnreadCell, Width, missing_double, read_stored,
+    Categoricals, Column, ColumnSpec, Decided, Kind, Limits, MISSING_DATETIME, MISSING_INTEGER,
+    Read, ReadOptions, Recoded, Refused, Replaced, Replacement, Scalar, Texts, Unread, UnreadCell,
+    Width, missing_double, read_stored,
 };
+pub use smart::Places;
 pub use stored::{Stored, Zone, number_text};
 pub use write::{Cells, write};
 

@@ -6,8 +6,9 @@ use rtemis_r8::abi::NA_DOUBLE_BITS;
 use rtemis_r8::progress;
 
 use crate::csv::{Cell, Csv, Malformed};
+use crate::smart::{self, Decider, Places};
 use crate::stored::{Stored, Zone};
-use crate::text;
+use crate::text::{self, Side};
 
 /// A missing integer, date, logical, or factor code.
 pub const MISSING_INTEGER: i32 = i32::MIN;
@@ -44,6 +45,23 @@ pub struct ReadOptions {
     pub limit: usize,
     /// The zone of the date-times without an offset.
     pub zone: Zone,
+    /// Whether [`Kind::Smart`] decides on every cell, as for a table in memory,
+    /// in place of samples.
+    pub every_cell: bool,
+    /// The inferred columns that are read as categorical.
+    pub categoricals: Categoricals,
+}
+
+/// The most distinct values of an inferred column that is read as categorical: a
+/// column of text, other than one of identifiers, and one of integer codes, whose
+/// values are exactly `0..k` or `1..k`; 0 reads none. Every cell counts, and a
+/// column has at least 5 cells for each value.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Categoricals {
+    /// The most values of a column of text.
+    pub text: usize,
+    /// The most values of a column of integer codes.
+    pub integer: usize,
 }
 
 impl Default for ReadOptions {
@@ -51,6 +69,8 @@ impl Default for ReadOptions {
         ReadOptions {
             limit: 1000,
             zone: Zone::utc(),
+            every_cell: false,
+            categoricals: Categoricals::default(),
         }
     }
 }
@@ -60,6 +80,8 @@ impl Default for ReadOptions {
 pub enum Kind {
     /// The kind that all its cells have, or text.
     Infer,
+    /// The kind that 90% of the sampled cells fit, or text, which `"smart"` reads.
+    Smart,
     /// A logical.
     Logical,
     /// An integer.
@@ -105,6 +127,8 @@ pub struct ColumnSpec {
     pub missing_here: Vec<String>,
     /// The values that texts are read as.
     pub recode: Vec<(String, Scalar)>,
+    /// The factors of the limits of a column of numbers.
+    pub limits: Limits,
 }
 
 impl ColumnSpec {
@@ -115,8 +139,20 @@ impl ColumnSpec {
             missing: vec![String::new()],
             missing_here: Vec::new(),
             recode: Vec::new(),
+            limits: Limits::default(),
         }
     }
+}
+
+/// The factors of the limits of a column of numbers: `<0.3` reads as 0.3 times
+/// `below`, and `>1000` as 1000 times `above`. A limit whose side has no factor
+/// does not read.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Limits {
+    /// The factor of a limit below its number.
+    pub below: Option<f64>,
+    /// The factor of a limit above its number.
+    pub above: Option<f64>,
 }
 
 /// A value of [`ColumnSpec::recode`] that does not apply.
@@ -149,6 +185,9 @@ impl ColumnSpec {
                 Refused::Twice
             } else if self.missing.contains(t) || self.missing_here.contains(t) {
                 Refused::Missing
+            } else if self.kind == Kind::Smart {
+                // The kind that the samples decide checks the rest.
+                return None;
             } else if self.kind != Kind::Text && cells.push(t, true, &levels, &Zone::utc()) {
                 Refused::Reads
             } else if !cells.push_scalar(v, &levels) {
@@ -227,7 +266,7 @@ pub enum Column {
 impl Column {
     fn new(kind: &Kind) -> Column {
         match kind {
-            Kind::Infer | Kind::Logical => Column::Logical(Vec::new()),
+            Kind::Infer | Kind::Smart | Kind::Logical => Column::Logical(Vec::new()),
             Kind::Integer => Column::Integer(Vec::new()),
             Kind::Double => Column::Double(Vec::new()),
             Kind::Text => Column::Text(Texts::default()),
@@ -365,6 +404,19 @@ impl Column {
         true
     }
 
+    /// The kind of the cells.
+    pub fn kind(&self) -> Kind {
+        match self {
+            Column::Logical(_) => Kind::Logical,
+            Column::Integer(_) => Kind::Integer,
+            Column::Double(_) => Kind::Double,
+            Column::Text(_) => Kind::Text,
+            Column::Date(_) => Kind::Date,
+            Column::DateTime(_) => Kind::DateTime,
+            Column::Factor(_) => Kind::Text,
+        }
+    }
+
     /// The columns that an inferred one tries in order, after this one.
     fn wider(&self) -> Option<Column> {
         Some(match self {
@@ -413,6 +465,62 @@ pub struct Recoded {
     pub cells: u64,
 }
 
+/// The reason a text is replaced.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Replacement {
+    /// A text of a missing cell, of [`ColumnSpec::missing`] or
+    /// [`ColumnSpec::missing_here`], other than the empty one.
+    Missing,
+    /// A text without a digit that does not fit a column whose kind `"smart"`
+    /// decided.
+    Residue,
+    /// A limit, read as its number times its side's factor.
+    Limit,
+    /// A text of [`ColumnSpec::recode`].
+    Recoded,
+}
+
+/// A text that was read as a missing cell or as another value.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Replaced {
+    /// The place of the column, from 0.
+    pub column: usize,
+    /// The text.
+    pub text: String,
+    /// The value; `None` for a missing cell.
+    pub value: Option<Scalar>,
+    /// The number of its cells.
+    pub cells: u64,
+    /// Its first row, from 0.
+    pub first_row: u64,
+    /// The reason it is replaced.
+    pub why: Replacement,
+}
+
+/// The kind that `"smart"` decided for a column, and the cells it rests on.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Decided {
+    /// The place of the column, from 0.
+    pub column: usize,
+    /// The kind the column was read as.
+    pub kind: Kind,
+    /// The sampled cells that are not missing.
+    pub sampled: u64,
+    /// The sampled cells that fit the kind that the samples decided.
+    pub sample_fits: u64,
+    /// The cells of the read that are not missing, where the samples decided a
+    /// kind other than text.
+    pub cells: u64,
+    /// Those of them that fit.
+    pub fits: u64,
+    /// Whether the column was read again as text: fewer than 90% of its cells fit,
+    /// or one marks identifiers.
+    pub again: bool,
+    /// Whether a sampled cell or a cell of the read is a number of the declared
+    /// grammar alone, which marks a column of identifiers.
+    pub identifiers: bool,
+}
+
 /// A line that has another number of cells than the header.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Width {
@@ -439,6 +547,16 @@ pub struct Read {
     pub widths: Vec<Width>,
     /// The number of lines of another width.
     pub other_widths: u64,
+    /// The texts that were read as missing cells or as other values, by column and
+    /// first row.
+    pub replaced: Vec<Replaced>,
+    /// The kinds that `"smart"` decided, by column.
+    pub decided: Vec<Decided>,
+    /// The places of a CSV file that `"smart"` sampled; `None` where it sampled
+    /// every row.
+    pub places: Option<Places>,
+    /// The levels of each inferred column read as categorical, by column.
+    pub categoricals: Vec<(usize, Vec<String>)>,
 }
 
 /// A column while it is read.
@@ -466,6 +584,29 @@ struct Reading<'s> {
     unread_cells: Vec<(u64, String)>,
     more: (u64, Vec<u64>),
     recoded: Vec<u64>,
+    /// The first row of each text of `recode` that was read.
+    recoded_first: Vec<u64>,
+    /// The cells and the first row of each missing code that is not empty, in the
+    /// order of `missing` and then `missing_here`.
+    codes: Vec<(u64, u64)>,
+    /// The texts without a digit that `"smart"` read as missing, with their cells
+    /// and first row.
+    residues: HashMap<String, (u64, u64)>,
+    /// The limits read, with their values, cells, and first row.
+    limits: HashMap<String, (Scalar, u64, u64)>,
+    /// Whether the samples decided the kind, so that the rules of `"smart"` read
+    /// the cells that do not fit.
+    smart: bool,
+    /// The sampled cells that are not missing, and those that fit, where the
+    /// samples decided the kind, and whether a sampled cell marks identifiers.
+    decided: Option<(u64, u64, bool)>,
+    /// The cells that are not missing, and those that fit, under `"smart"`.
+    considered: u64,
+    fits: u64,
+    /// Whether a cell marks a column of identifiers.
+    marked: bool,
+    /// Whether the rules of `"smart"` read the column again as text.
+    smart_again: bool,
 }
 
 /// What the stored cells of a column are, as far as they are read.
@@ -513,17 +654,65 @@ impl<'s> Reading<'s> {
             unread_cells: Vec::new(),
             more: (0, Vec::new()),
             recoded: vec![0; spec.recode.len()],
+            recoded_first: vec![u64::MAX; spec.recode.len()],
+            codes: vec![(0, u64::MAX); spec.missing.len() + spec.missing_here.len()],
+            residues: HashMap::new(),
+            limits: HashMap::new(),
+            smart: false,
+            decided: None,
+            considered: 0,
+            fits: 0,
+            marked: false,
+            smart_again: false,
         }
     }
 
-    fn missing(&self, t: &str, quoted: bool) -> bool {
+    /// The column whose kind the samples decided: `sampled` cells, of which `fits`
+    /// fit it.
+    fn decided(&mut self, sampled: u64, fits: u64, identifiers: bool) {
+        self.decided = Some((sampled, fits, identifiers));
+        self.smart = !matches!(self.spec.kind, Kind::Infer | Kind::Text);
+    }
+
+    /// The place of the missing code that `t` is, in the order of `missing` and
+    /// then `missing_here`.
+    fn missing_code(&self, t: &str, quoted: bool) -> Option<usize> {
         if t.len() > self.longest_missing {
-            return false;
+            return None;
+        }
+        if let Some(k) = self.spec.missing_here.iter().position(|m| m == t) {
+            return Some(self.spec.missing.len() + k);
         }
         let text = matches!(self.cells, Column::Text(_) | Column::Factor(_));
         let says_text = quoted && text && (t.is_empty() || t == "NA");
-        (!says_text && self.spec.missing.iter().any(|m| m == t))
-            || self.spec.missing_here.iter().any(|m| m == t)
+        if says_text {
+            return None;
+        }
+        self.spec.missing.iter().position(|m| m == t)
+    }
+
+    fn missing(&self, t: &str, quoted: bool) -> bool {
+        self.missing_code(t, quoted).is_some()
+    }
+
+    /// Reads the column again as text, from its first cell.
+    fn restart_as_text(&mut self) {
+        self.cells = Column::Text(Texts::default());
+        self.smart = false;
+        self.unread.clear();
+        self.unread_cells.clear();
+        self.more = (0, Vec::new());
+        self.recoded.fill(0);
+        self.recoded_first.fill(u64::MAX);
+        self.codes.fill((0, u64::MAX));
+        self.residues.clear();
+        self.limits.clear();
+    }
+
+    /// Whether the rules of `"smart"` read the column again as text: a cell marks
+    /// identifiers, or fewer than 90% of its cells fit.
+    fn smart_fails(&self) -> bool {
+        self.smart && (self.marked || self.fits * 10 < self.considered * 9)
     }
 
     /// Whether a stored cell is missing: a null, or the text of a missing code.
@@ -544,26 +733,131 @@ impl<'s> Reading<'s> {
     }
 
     fn text_cell(&mut self, t: &str, quoted: bool, row: u64, limit: usize) {
-        if self.missing(t, quoted) {
+        if let Some(code) = self.missing_code(t, quoted) {
             self.quoted |= quoted
                 && (t.is_empty() || t == "NA")
                 && !self.spec.missing_here.iter().any(|m| m == t);
+            if !t.is_empty() {
+                let c = &mut self.codes[code];
+                c.0 += 1;
+                c.1 = c.1.min(row);
+            }
             return self.cells.push_missing();
         }
-        if let Some(k) = self.spec.recode.iter().position(|(from, _)| *from == *t)
-            && self.cells.push_scalar(&self.spec.recode[k].1, &self.levels)
-        {
-            self.recoded[k] += 1;
-            return;
+        if let Some(k) = self.spec.recode.iter().position(|(from, _)| *from == *t) {
+            let v = &self.spec.recode[k].1;
+            if self.smart && matches!(v, Scalar::Double(_)) {
+                self.widen_to_double();
+            }
+            if self.cells.push_scalar(v, &self.levels) {
+                self.recoded[k] += 1;
+                self.recoded_first[k] = self.recoded_first[k].min(row);
+                self.considered += 1;
+                self.fits += 1;
+                return;
+            }
+        }
+        if self.smart {
+            return self.smart_cell(t, row, limit);
         }
         if self.typed || self.spec.kind != Kind::Infer || matches!(self.cells, Column::Text(_)) {
-            if !self.cells.push(t, true, &self.levels, self.zone) {
+            if !self.cells.push(t, true, &self.levels, self.zone) && !self.limited(t, row) {
                 self.cells.push_missing();
                 self.unreadable(t, row, limit);
             }
             return;
         }
         self.inferred(t);
+    }
+
+    /// Reads a cell of a column whose kind the samples decided: one that fits; an
+    /// integer that meets a fraction, which makes the column double; a limit; a
+    /// number that marks identifiers, which makes the column text; a text without a
+    /// digit, which is missing; and a text with a digit, which does not read.
+    fn smart_cell(&mut self, t: &str, row: u64, limit: usize) {
+        self.considered += 1;
+        if self.cells.push(t, false, &self.levels, self.zone) {
+            self.fits += 1;
+            return;
+        }
+        let s = text::trimmed(t);
+        if matches!(self.cells, Column::Integer(_)) && text::double(s, false).is_some() {
+            self.widen_to_double();
+            self.cells.push(t, false, &self.levels, self.zone);
+            self.fits += 1;
+            return;
+        }
+        let numbers = matches!(self.cells, Column::Integer(_) | Column::Double(_));
+        if numbers && text::limit(s).is_some() {
+            self.fits += 1;
+            if self.limited(t, row) {
+                return;
+            }
+        } else if numbers && text::marks_identifier(s) {
+            self.marked = true;
+            return self.cells.push_missing();
+        } else if !text::has_digit(t) {
+            let e = self.residues.entry(t.to_string()).or_insert((0, row));
+            e.0 += 1;
+            return self.cells.push_missing();
+        }
+        self.cells.push_missing();
+        self.unreadable(t, row, limit);
+    }
+
+    /// Reads a limit in a column of numbers as its number times its side's factor;
+    /// `false` where the text is no limit, its side has no factor, or its value is
+    /// no integer of a declared integer column.
+    fn limited(&mut self, t: &str, row: u64) -> bool {
+        if !matches!(self.cells, Column::Integer(_) | Column::Double(_)) {
+            return false;
+        }
+        let Some((side, v)) = text::limit(text::trimmed(t)) else {
+            return false;
+        };
+        let factor = match side {
+            Side::Below => self.spec.limits.below,
+            Side::Above => self.spec.limits.above,
+        };
+        let Some(f) = factor else {
+            return false;
+        };
+        let value = v * f;
+        let whole = value.fract() == 0.0 && value.abs() <= f64::from(i32::MAX);
+        if matches!(self.cells, Column::Integer(_)) && !whole {
+            if !self.smart {
+                return false;
+            }
+            self.widen_to_double();
+        }
+        let scalar = match &mut self.cells {
+            Column::Integer(x) => {
+                x.push(value as i32);
+                Scalar::Integer(value as i32)
+            }
+            Column::Double(x) => {
+                x.push(value);
+                Scalar::Double(value)
+            }
+            _ => return false,
+        };
+        let e = self.limits.entry(t.to_string()).or_insert((scalar, 0, row));
+        e.1 += 1;
+        true
+    }
+
+    /// Makes a column of integers one of doubles, with the cells read so far.
+    fn widen_to_double(&mut self) {
+        if let Column::Integer(x) = &self.cells {
+            self.cells = Column::Double(
+                x.iter()
+                    .map(|&v| match v {
+                        MISSING_INTEGER => missing_double(),
+                        v => f64::from(v),
+                    })
+                    .collect(),
+            );
+        }
     }
 
     /// Reads a stored cell. A typed value that is not of the column's kind exactly is
@@ -696,7 +990,7 @@ impl<'s> Reading<'s> {
 
 /// Adds the columns that were read to `out`, with their texts that do not read and
 /// those that were recoded.
-fn finish(columns: Vec<Reading<'_>>, out: &mut Read) {
+fn finish(columns: Vec<Reading<'_>>, categoricals: Categoricals, out: &mut Read) {
     for (k, c) in columns.into_iter().enumerate() {
         let mut of: Vec<Unread> = c
             .unread
@@ -726,7 +1020,8 @@ fn finish(columns: Vec<Reading<'_>>, out: &mut Read) {
             }));
         out.recoded.extend(
             c.recoded
-                .into_iter()
+                .iter()
+                .copied()
                 .enumerate()
                 .map(|(text, cells)| Recoded {
                     column: k,
@@ -734,7 +1029,142 @@ fn finish(columns: Vec<Reading<'_>>, out: &mut Read) {
                     cells,
                 }),
         );
-        out.columns.push(c.cells);
+        let mut replaced: Vec<Replaced> = Vec::new();
+        let codes = c.spec.missing.iter().chain(&c.spec.missing_here);
+        for (t, &(cells, first_row)) in codes.zip(&c.codes) {
+            if cells > 0 && !replaced.iter().any(|r| r.text == *t) {
+                replaced.push(Replaced {
+                    column: k,
+                    text: t.clone(),
+                    value: None,
+                    cells,
+                    first_row,
+                    why: Replacement::Missing,
+                });
+            }
+        }
+        for (t, (cells, first_row)) in c.residues {
+            replaced.push(Replaced {
+                column: k,
+                text: t,
+                value: None,
+                cells,
+                first_row,
+                why: Replacement::Residue,
+            });
+        }
+        for (t, (value, cells, first_row)) in c.limits {
+            replaced.push(Replaced {
+                column: k,
+                text: t,
+                value: Some(value),
+                cells,
+                first_row,
+                why: Replacement::Limit,
+            });
+        }
+        for (((t, v), &cells), &first_row) in
+            c.spec.recode.iter().zip(&c.recoded).zip(&c.recoded_first)
+        {
+            if cells > 0 {
+                replaced.push(Replaced {
+                    column: k,
+                    text: t.clone(),
+                    value: Some(v.clone()),
+                    cells,
+                    first_row,
+                    why: Replacement::Recoded,
+                });
+            }
+        }
+        replaced.sort_by(|a, b| (a.first_row, &a.text).cmp(&(b.first_row, &b.text)));
+        out.replaced.extend(replaced);
+        let mut cells = c.cells;
+        let mut kind = cells.kind();
+        if (c.spec.kind == Kind::Infer || c.decided.is_some())
+            && let Some(levels) = categorical(&mut cells, categoricals)
+        {
+            kind = Kind::Factor(levels.clone());
+            out.categoricals.push((k, levels));
+        }
+        if let Some((sampled, sample_fits, identifiers)) = c.decided {
+            out.decided.push(Decided {
+                column: k,
+                kind,
+                sampled,
+                sample_fits,
+                cells: c.considered,
+                fits: c.fits,
+                again: c.smart_again,
+                identifiers: identifiers || c.marked,
+            });
+        }
+        out.columns.push(cells);
+    }
+}
+
+/// The levels of an inferred column read as categorical, whose cells become the
+/// places of their levels: a column of text, other than one of identifiers, of at
+/// most `limits.text` distinct texts in code-point order; or one of integer codes
+/// `0..k` or `1..k`, of at most `limits.integer` values in numeric order. A column
+/// has at least 5 cells that are not missing for each value.
+fn categorical(cells: &mut Column, limits: Categoricals) -> Option<Vec<String>> {
+    const CELLS_PER_LEVEL: usize = 5;
+    match cells {
+        Column::Text(x) if limits.text > 0 => {
+            let mut seen: HashMap<&str, ()> = HashMap::new();
+            let mut n = 0;
+            for t in (0..x.len()).filter_map(|i| x.get(i)) {
+                n += 1;
+                if seen.len() > limits.text || text::marks_identifier(text::trimmed(t)) {
+                    return None;
+                }
+                seen.entry(t).or_insert(());
+            }
+            if seen.is_empty() || seen.len() > limits.text || n < CELLS_PER_LEVEL * seen.len() {
+                return None;
+            }
+            let mut levels: Vec<&str> = seen.into_keys().collect();
+            levels.sort_unstable();
+            let place: HashMap<&str, i32> = levels.iter().zip(1..).map(|(l, k)| (*l, k)).collect();
+            let codes = (0..x.len())
+                .map(|i| x.get(i).map_or(MISSING_INTEGER, |t| place[t]))
+                .collect();
+            let levels = levels.into_iter().map(str::to_string).collect();
+            *cells = Column::Factor(codes);
+            Some(levels)
+        }
+        Column::Integer(x) if limits.integer > 0 => {
+            let values: Vec<i32> = x
+                .iter()
+                .copied()
+                .filter(|&v| v != MISSING_INTEGER)
+                .collect();
+            let (Some(&low), Some(&high)) = (values.iter().min(), values.iter().max()) else {
+                return None;
+            };
+            let span = i64::from(high) - i64::from(low) + 1;
+            if !(low == 0 || low == 1) || span > limits.integer as i64 {
+                return None;
+            }
+            let mut present = vec![false; span as usize];
+            for &v in &values {
+                present[(v - low) as usize] = true;
+            }
+            if !present.iter().all(|p| *p) || values.len() < CELLS_PER_LEVEL * present.len() {
+                return None;
+            }
+            let codes = x
+                .iter()
+                .map(|&v| match v {
+                    MISSING_INTEGER => MISSING_INTEGER,
+                    v => v - low + 1,
+                })
+                .collect();
+            *cells = Column::Factor(codes);
+            Some((low..=high).map(|v| v.to_string()).collect())
+        }
+        _ => None,
     }
 }
 
@@ -753,23 +1183,81 @@ pub fn read_stored<'c, I>(
 where
     I: Iterator<Item = Stored<'c>>,
 {
+    // A column of `"smart"` whose stored cells are texts has the kind that samples
+    // of them decide; one of another stored type keeps its kind.
+    let places = smart::stored_places(rows, options.every_cell);
+    let mut decisions: Vec<Option<(Kind, u64, u64, bool)>> = vec![None; specs.len()];
+    for (k, spec) in specs.iter().enumerate() {
+        if spec.kind != Kind::Smart {
+            continue;
+        }
+        if empty(k) != Kind::Text {
+            decisions[k] = Some((Kind::Infer, 0, 0, false));
+            continue;
+        }
+        let mut d = Decider::default();
+        for (row, s) in cells(k).enumerate() {
+            if let Stored::Text { text, .. } = &s
+                && smart::in_places(&places, row as u64)
+            {
+                d.add(spec, text, &options.zone);
+            }
+        }
+        let (kind, fits) = d.decision();
+        decisions[k] = Some((kind, d.sampled, fits, d.marked));
+    }
+    let specs = decided_specs(specs, &decisions);
     let mut columns: Vec<Reading<'_>> = specs
         .iter()
         .map(|s| Reading::new(s, &options.zone))
         .collect();
     for (k, c) in columns.iter_mut().enumerate() {
+        if let Some((_, sampled, fits, marked)) = decisions[k] {
+            c.decided(sampled, fits, marked);
+        }
         c.infer(cells(k), &empty(k));
         for (row, s) in cells(k).enumerate() {
             progress::tick();
             c.stored(&s, row as u64, options.limit);
+        }
+        if c.smart_fails() {
+            c.restart_as_text();
+            c.smart_again = true;
+            for (row, s) in cells(k).enumerate() {
+                progress::tick();
+                c.stored(&s, row as u64, options.limit);
+            }
         }
     }
     let mut out = Read {
         rows,
         ..Read::default()
     };
-    finish(columns, &mut out);
+    finish(columns, options.categoricals, &mut out);
     out
+}
+
+/// The specs with each kind that the samples decided in place of [`Kind::Smart`].
+fn decided_specs<'s>(
+    specs: &'s [ColumnSpec],
+    decisions: &[Option<(Kind, u64, u64, bool)>],
+) -> std::borrow::Cow<'s, [ColumnSpec]> {
+    if decisions.iter().all(Option::is_none) {
+        return std::borrow::Cow::Borrowed(specs);
+    }
+    std::borrow::Cow::Owned(
+        specs
+            .iter()
+            .zip(decisions)
+            .map(|(s, d)| match d {
+                Some((kind, _, _, _)) => ColumnSpec {
+                    kind: kind.clone(),
+                    ..s.clone()
+                },
+                None => s.clone(),
+            })
+            .collect(),
+    )
 }
 
 impl Csv<'_> {
@@ -781,30 +1269,52 @@ impl Csv<'_> {
     /// Where `specs` has another length than the header.
     pub fn read(&self, specs: &[ColumnSpec], options: &ReadOptions) -> Result<Read, Malformed> {
         assert_eq!(specs.len(), self.header().len(), "one column for each name");
+        let mut out = Read::default();
+        // The kinds of `"smart"`, which samples of the rows decide.
+        let mut decisions: Vec<Option<(Kind, u64, u64, bool)>> = vec![None; specs.len()];
+        if specs.iter().any(|s| s.kind == Kind::Smart) {
+            let (deciders, places) = smart::sample_csv(self, specs, options);
+            out.places = places;
+            for ((d, spec), decision) in deciders.iter().zip(specs).zip(&mut decisions) {
+                if spec.kind == Kind::Smart {
+                    let (kind, fits) = d.decision();
+                    *decision = Some((kind, d.sampled, fits, d.marked));
+                }
+            }
+        }
+        let specs = decided_specs(specs, &decisions);
         let mut columns: Vec<Reading<'_>> = specs
             .iter()
             .map(|s| Reading::new(s, &options.zone))
             .collect();
-        let mut out = Read::default();
+        for (c, d) in columns.iter_mut().zip(&decisions) {
+            if let Some((_, sampled, fits, marked)) = d {
+                c.decided(*sampled, *fits, *marked);
+            }
+        }
         self.pass(&mut columns, options.limit, &mut out)?;
-        // An inferred column whose cells are missing but for a quoted `""` or `"NA"`
-        // is text, which holds those cells as texts.
         for c in &mut columns {
+            // An inferred column whose cells are missing but for a quoted `""` or
+            // `"NA"` is text, which holds those cells as texts.
             if c.spec.kind == Kind::Infer && !c.seen && c.quoted {
                 c.again = true;
+            }
+            if c.smart_fails() {
+                c.again = true;
+                c.smart_again = true;
             }
         }
         if columns.iter().any(|c| c.again) {
             for c in &mut columns {
                 c.active = c.again;
                 if c.again {
-                    c.cells = Column::Text(Texts::default());
+                    c.restart_as_text();
                 }
             }
             let mut again = Read::default();
             self.pass(&mut columns, options.limit, &mut again)?;
         }
-        finish(columns, &mut out);
+        finish(columns, options.categoricals, &mut out);
         Ok(out)
     }
 

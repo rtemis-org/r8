@@ -237,7 +237,7 @@ pub fn line(timestamp: &str, text: &str, caller: Option<&str>) -> String {
 }
 
 /// `n` with its noun, the digits grouped by thousands: `1,000,000 calls`.
-pub(crate) fn counted(n: u64, one: &str, many: &str) -> String {
+pub fn counted(n: u64, one: &str, many: &str) -> String {
     format!("{} {}", grouped(n), if n == 1 { one } else { many })
 }
 

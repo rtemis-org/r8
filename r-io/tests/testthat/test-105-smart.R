@@ -1,0 +1,222 @@
+# test-105-smart.R
+# ::R8.io::
+# 2026- EDG rtemis.org
+
+# `"smart"`: types decided from samples, the texts that do not fit, limits, and
+# categorical columns; the types of a table in memory and their conversion.
+
+labs_smart <- function(env = parent.frame()) {
+  n <- 40L
+  file_of(
+    "id,age,glucose,crp,sex,smoker",
+    paste(
+      sprintf("%03d", seq_len(n)),
+      20L + seq_len(n),
+      c(rep("5.4", n - 3L), "pending", "?", "6.1"),
+      c(rep("1.2", n - 5L), rep("<0.3", 5L)),
+      rep(c("F", "M"), n / 2L),
+      rep(0:1, n / 2L),
+      sep = ","
+    ),
+    env = env
+  )
+}
+
+test_that("a smart read decides each column's type and writes a message", {
+  f <- labs_smart()
+  expect_message(
+    x <- r8read_table(f, infer_types = "smart", limits = limits(below = 0.5)),
+    "integer: age"
+  )
+  expect_identical(x$id[[1L]], "001")
+  expect_identical(x$age[1:2], c(21L, 22L))
+  expect_identical(x$glucose[37:40], c(5.4, NA, NA, 6.1))
+  expect_identical(x$crp[36:40], rep(0.15, 5L))
+  expect_identical(x$sex[1:2], c("F", "M"))
+  # At verbosity 0, no message; through the hook, an event of r8read_table.
+  expect_silent(
+    r8read_table(
+      f,
+      infer_types = "smart",
+      limits = limits(below = 0.5),
+      verbosity = 0L
+    )
+  )
+  seen <- NULL
+  op <- options(r8.progress = list(message = function(event) seen <<- event))
+  on.exit(options(op), add = TRUE)
+  r8read_table(f, infer_types = "smart", limits = limits(below = 0.5))
+  expect_identical(seen[["caller"]], "r8read_table")
+  expect_match(seen[["text"]], "\"pending\" \\(1 cell\\) as missing")
+  # A read under "strict" writes none.
+  options(op)
+  expect_silent(r8read_table(f))
+})
+
+test_that("a text with a digit that does not fit stops the read", {
+  f <- file_of(
+    "x",
+    c(rep("12", 18L), "\"1,234\"", "<5")
+  )
+  e <- tryCatch(r8read_table(f, infer_types = "smart"), error = identity)
+  expect_s3_class(e, "r8_value_error")
+  expect_match(conditionMessage(e), "\"1,234\"  1 cell")
+  expect_match(conditionMessage(e), "limits = limits\\(below = \\)")
+  expect_match(conditionMessage(e), "r8infer\\(r8read_table\\(")
+  x <- r8read_table(
+    f,
+    infer_types = "smart",
+    recode_in = list(x = c("1,234" = 1234)),
+    limits = limits(below = 1)
+  )
+  expect_identical(x$x[19:20], c(1234, 5))
+})
+
+test_that("limits apply to a declared column of numbers", {
+  f <- file_of("crp,site", "1.2,A", "<0.3,B", ">50,A")
+  T <- R8::type_table(
+    columns = list(crp = R8::type_double(), site = R8::type_character())
+  )
+  x <- r8read_table(
+    f,
+    T,
+    limits = limits(below = 0.5),
+    limits_in = list(crp = limits(above = 1))
+  )
+  expect_identical(x$crp, c(1.2, 0.15, 50))
+  refuses(
+    r8read_table(f, T, limits_in = list(site = limits(below = 1))),
+    "`limits_in` names `site`, which is not a declared column of numbers",
+    "r8_argument_error"
+  )
+  refuses(
+    r8read_table(f, T, limits = 0.5),
+    "`limits` takes limits()",
+    "r8_argument_error"
+  )
+  expect_error(limits(below = -1), "at least 0")
+})
+
+test_that("an inferred column of few values is categorical where the call asks", {
+  f <- labs_smart()
+  x <- r8read_table(
+    f,
+    infer_types = "smart",
+    limits = limits(below = 0.5),
+    categorical_text_max_levels = 4L,
+    categorical_integer_max_levels = 2L,
+    verbosity = 0L
+  )
+  expect_identical(levels(x$sex), c("F", "M"))
+  expect_identical(levels(x$smoker), c("0", "1"))
+  expect_type(x$age, "integer")
+  expect_type(x$id, "character")
+  refuses(
+    r8read_table(f, infer_types = "none", categorical_text_max_levels = 4L),
+    "`infer_types = \"none\"` reads every column as text",
+    "r8_argument_error"
+  )
+  refuses(
+    r8read_table(f, categorical_text_max_levels = 0L),
+    "`categorical_text_max_levels` is a whole number of at least 1",
+    "r8_argument_error"
+  )
+})
+
+test_that("a check of a file reports each column's type and the replaced texts", {
+  f <- labs_smart()
+  T <- R8::type_table(columns = list(age = R8::type_integer()), open = TRUE)
+  rep <- r8check_file(f, T, infer_types = "smart", limits = limits(below = 0.5))
+  columns <- as.list(rep$columns)
+  expect_identical(
+    columns$decided,
+    c("identifiers", "declared", "inferred", "inferred", "inferred", "inferred")
+  )
+  expect_identical(columns$missing[[3L]], 2L)
+  expect_equal(columns$fits[[3L]], 38 / 40)
+  replaced <- as.list(rep$replaced)
+  expect_true(all(c("pending", "?", "<0.3") %in% replaced$text))
+  expect_identical(
+    replaced$why[replaced$text == "<0.3"],
+    "limit"
+  )
+  expect_match(paste(format(rep), collapse = "\n"), "Inferred columns")
+})
+
+test_that("r8infer() gives the types of a table in memory and what they rest on", {
+  raw <- r8read_table(labs_smart(), infer_types = "none")
+  rep <- r8infer(raw, categorical_text_max_levels = 4L)
+  expect_s3_class(rep, "R8io::InferenceReport")
+  expect_identical(rep$rows, 40L)
+  expect_identical(names(rep$types), names(raw))
+  expect_identical(format(rep$types$glucose), "<r8 field type> optional double")
+  expect_identical(format(rep$types$sex), "<r8 field type> factor {\"F\", \"M\"}")
+  expect_identical(rep$na_strings_in, list(glucose = c("pending", "?")))
+  expect_identical(as.list(rep$unread)$text, "<0.3")
+  columns <- as.list(rep$columns)
+  expect_identical(columns$decided[columns$column == "sex"], "factor")
+  expect_identical(columns$distinct[columns$column == "id"], 40L)
+  # A column that is not text keeps its type.
+  kept <- r8infer(data.frame(a = c(1.5, 2), b = c("1", "2")))
+  expect_identical(as.list(kept$columns)$decided, c("kept", "few cells"))
+  expect_match(paste(format(rep), collapse = "\n"), "InferenceReport")
+})
+
+test_that("r8set_types() converts columns by their types, or infers them", {
+  raw <- r8read_table(labs_smart(), infer_types = "none")
+  rep <- r8infer(raw, limits = limits(below = 0.5))
+  # Converting with the types follows the rules of a declared type.
+  e <- tryCatch(r8set_types(raw, rep$types), error = identity)
+  expect_s3_class(e, "r8_value_error")
+  expect_match(conditionMessage(e), "\"pending\"")
+  x <- r8set_types(
+    raw,
+    rep$types,
+    na_strings_in = rep$na_strings_in,
+    limits = limits(below = 0.5),
+    verbosity = 0L
+  )
+  expect_identical(x$glucose[38:39], c(NA_real_, NA_real_))
+  # The one call, and the reproduction of it with the report.
+  y <- r8set_types(
+    raw,
+    infer_types = "smart",
+    limits = limits(below = 0.5),
+    verbosity = 0L
+  )
+  expect_identical(as.list(x), as.list(y))
+  # A type pins one column; the other texts are inferred.
+  z <- r8set_types(
+    raw,
+    list(age = R8::type_character()),
+    infer_types = "smart",
+    limits = limits(below = 0.5),
+    verbosity = 0L
+  )
+  expect_type(z$age, "character")
+  expect_type(z$glucose, "double")
+  # The other columns stay as they are, and a type's constraints are checked.
+  w <- r8set_types(raw, list(age = R8::type_integer()), verbosity = 0L)
+  expect_type(w$glucose, "character")
+  expect_error(
+    r8set_types(raw, list(age = R8::type_integer(max = 30L))),
+    "at most 30"
+  )
+  # A column of another type converts where its values are of the type exactly.
+  v <- r8set_types(
+    data.frame(n = c(1, 2)),
+    list(n = R8::type_integer()),
+    verbosity = 0L
+  )
+  expect_identical(v$n, 1:2)
+  refuses(
+    r8set_types(raw, list(nope = R8::type_integer())),
+    "`types` names `nope`, which is not a column of `x`",
+    "r8_argument_error"
+  )
+  refuses(
+    r8set_types(raw, rep),
+    "r8infer() gives it as `$types`",
+    "r8_argument_error"
+  )
+})

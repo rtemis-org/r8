@@ -1,6 +1,7 @@
 # R8 0.7.0
 
 - `new_table()` is `new_table_type()`, and a table type prints as `<r8 table type ns::Name v1>`. The error of `type_table("Name")` names `new_table_type()`, and that of `new_table_type(list(...))` names `type_table()`.
+- `.message(text, caller)` writes a message of R8, or of a package built on R8, as `r8map()` writes its own: to `message(event)` of the hook `r8.progress`, or by `message()` as `<timestamp> <text> [<caller>]`.
 
 # R8 0.6.0
 

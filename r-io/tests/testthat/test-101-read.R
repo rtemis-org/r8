@@ -286,7 +286,7 @@ test_that("the format is the name's, or the argument's", {
     format = "xls"
   )
   argument(
-    "`infer_types` is \"strict\" or \"none\".",
+    "`infer_types` is \"strict\", \"smart\", or \"none\".",
     "x.csv",
     infer_types = TRUE
   )

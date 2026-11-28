@@ -14,8 +14,9 @@ use extendr_ffi::{
 use rtemis_r8::canonical::{date_text, datetime_text};
 use rtemis_r8_io::parquet::{Column as Out, Parquet, ParquetError, TextColumn, write_parquet};
 use rtemis_r8_io::{
-    Cells, Column, ColumnSpec, Csv, Encoding, Kind, MISSING_DATETIME, MISSING_INTEGER, Options,
-    Read, ReadOptions, Refused, Scalar, Texts, Zone, decode, is_missing_double, number_text,
+    Categoricals, Cells, Column, ColumnSpec, Csv, Encoding, Kind, Limits, MISSING_DATETIME,
+    MISSING_INTEGER, Options, Read, ReadOptions, Refused, Replacement, Scalar, Stored, Texts, Zone,
+    decode, is_missing_double, number_text, read_stored,
 };
 
 const NA_INTEGER: i32 = i32::MIN;
@@ -205,6 +206,24 @@ fn scalar(x: &Robj, i: usize, kind: &Kind) -> Option<Scalar> {
     if x.inherits("factor") {
         return None;
     }
+    if matches!(kind, Kind::Smart) {
+        // The value of a column whose kind the samples decide has the kind of
+        // R's vector; a whole double is an integer, which a double column takes.
+        let k = if x.inherits("Date") {
+            Kind::Date
+        } else if x.inherits("POSIXct") {
+            Kind::DateTime
+        } else if x.as_logical_slice().is_some() {
+            Kind::Logical
+        } else if x.as_str_vector().is_some() {
+            Kind::Text
+        } else if number().is_some_and(|v| v.fract() == 0.0 && v.abs() <= 2_147_483_647.0) {
+            Kind::Integer
+        } else {
+            Kind::Double
+        };
+        return scalar(x, i, &k);
+    }
     match kind {
         Kind::Logical => x
             .as_logical_slice()
@@ -242,6 +261,7 @@ fn kind(k: &str, levels: &Robj) -> Kind {
             }
         }
         "infer" => Kind::Infer,
+        "smart" => Kind::Smart,
         _ => Kind::Text,
     }
 }
@@ -281,6 +301,8 @@ fn column_specs(
     na_strings: &Robj,
     na_strings_in: &Robj,
     recode_in: &Robj,
+    limits: &Robj,
+    limits_in: &Robj,
 ) -> std::result::Result<Vec<ColumnSpec>, Robj> {
     let (names, kinds) = (given(names), given(kinds));
     let levels: Vec<Robj> = levels
@@ -290,7 +312,13 @@ fn column_specs(
     let missing = given(na_strings);
     let missing_in = named(na_strings_in);
     let recode_in = named(recode_in);
-    for (arg, of) in [("na_strings_in", &missing_in), ("recode_in", &recode_in)] {
+    let limits_in = named(limits_in);
+    let all_limits = factors(limits);
+    for (arg, of) in [
+        ("na_strings_in", &missing_in),
+        ("recode_in", &recode_in),
+        ("limits_in", &limits_in),
+    ] {
         if let Some((k, _)) = of.iter().find(|(k, _)| !header.contains(k)) {
             return Err(refused(
                 "argument",
@@ -332,7 +360,27 @@ fn column_specs(
                 .flat_map(|(_, v)| given(v))
                 .collect(),
             recode,
+            limits: match limits_in.iter().find(|(n, _)| n == h) {
+                Some((_, l)) => {
+                    let own = factors(l);
+                    Limits {
+                        below: own.below.or(all_limits.below),
+                        above: own.above.or(all_limits.above),
+                    }
+                }
+                None => all_limits,
+            },
         };
+        if limits_in.iter().any(|(n, _)| n == h)
+            && !matches!(spec.kind, Kind::Integer | Kind::Double | Kind::Smart)
+        {
+            return Err(refused(
+                "argument",
+                format!(
+                    "`limits_in` names `{h}`, which is not a declared column of numbers or one that `infer_types = \"smart\"` decides"
+                ),
+            ));
+        }
         if let Some((i, why)) = spec.refused() {
             let t = &spec.recode[i].0;
             return Err(refused(
@@ -359,8 +407,27 @@ fn column_specs(
     Ok(specs)
 }
 
+/// The factors of a limit below and above, from R's `c(below, above)`, where
+/// `NA` gives no factor.
+fn factors(x: &Robj) -> Limits {
+    let side = |i: usize| -> Option<f64> {
+        x.as_real_slice()
+            .and_then(|s| s.get(i).copied())
+            .filter(|v| !v.is_nan())
+    };
+    Limits {
+        below: side(0),
+        above: side(1),
+    }
+}
+
 /// The options of a read, or the refusal of the time zone.
-fn read_options(limit: i32, time_zone: &str) -> std::result::Result<ReadOptions, Robj> {
+fn read_options(
+    limit: i32,
+    time_zone: &str,
+    categoricals: &Robj,
+    every_cell: bool,
+) -> std::result::Result<ReadOptions, Robj> {
     let Some(zone) = Zone::named(time_zone) else {
         return Err(refused(
             "argument",
@@ -369,14 +436,26 @@ fn read_options(limit: i32, time_zone: &str) -> std::result::Result<ReadOptions,
             ),
         ));
     };
+    let most = |i: usize| -> usize {
+        categoricals
+            .as_integer_slice()
+            .and_then(|s| s.get(i).copied())
+            .and_then(|v| usize::try_from(v).ok())
+            .unwrap_or(0)
+    };
     Ok(ReadOptions {
         limit: usize::try_from(limit).unwrap_or(0),
         zone,
+        every_cell,
+        categoricals: Categoricals {
+            text: most(0),
+            integer: most(1),
+        },
     })
 }
 
 /// What was read, or what is refused, for R.
-fn outcome(header: &[String], specs: &[ColumnSpec], read: Read) -> Result<Robj> {
+fn outcome(header: &[String], specs: &[ColumnSpec], read: Read, label: &str) -> Result<Robj> {
     if read.rows > i32::MAX as u64 {
         return Ok(refused(
             "rows",
@@ -386,7 +465,7 @@ fn outcome(header: &[String], specs: &[ColumnSpec], read: Read) -> Result<Robj> 
             ),
         ));
     }
-    written(header, specs, read)
+    written(header, specs, read, label)
 }
 
 macro_rules! or_refused {
@@ -411,8 +490,13 @@ macro_rules! or_refused {
 /// @param na_strings Character: The texts of missing cells.
 /// @param na_strings_in List: Those of columns, by name.
 /// @param recode_in List: The values of texts of columns, by name, named vectors.
+/// @param limits Double: The factors of a limit below and above, `NA` for none.
+/// @param limits_in List: Those of columns, by name.
+/// @param categoricals Integer: The most levels of an inferred column of text and
+///   of integer codes read as categorical, 0 for none.
 /// @param limit Integer: The cells that do not read that each column lists.
 /// @param time_zone Character: The zone of the date-times without an offset.
+/// @param label Character: The name of the file in a message.
 /// @return List: what was read, or `refused` and `message`.
 /// @keywords internal
 /// @noRd
@@ -430,11 +514,15 @@ fn read_delimited(
     na_strings: Robj,
     na_strings_in: Robj,
     recode_in: Robj,
+    limits: Robj,
+    limits_in: Robj,
+    categoricals: Robj,
     limit: i32,
     time_zone: &str,
+    label: &str,
 ) -> Result<Robj> {
     interruptible(|| {
-        let options = or_refused!(read_options(limit, time_zone));
+        let options = or_refused!(read_options(limit, time_zone, &categoricals, false));
         let held;
         let bytes: &[u8] = match bytes.as_raw_slice() {
             Some(_) if bytes.len() == 0 => &[],
@@ -470,20 +558,22 @@ fn read_delimited(
             other,
             &na_strings,
             &na_strings_in,
-            &recode_in
+            &recode_in,
+            &limits,
+            &limits_in
         ));
         let read = match csv.read(&specs, &options) {
             Ok(r) => r,
             Err(e) => return Ok(refused("malformed", e.to_string())),
         };
-        outcome(header, &specs, read)
+        outcome(header, &specs, read, label)
     })
 }
 
 /// Reads a Parquet file.
 ///
 /// @param path Character: The file.
-/// @param names,kinds,levels,other,na_strings,na_strings_in,recode_in,limit,time_zone
+/// @param names,kinds,levels,other,na_strings,na_strings_in,recode_in,limits,limits_in,categoricals,limit,time_zone,label
 ///   As `read_delimited()` takes them.
 /// @return List: what was read, or `refused` and `message`.
 /// @keywords internal
@@ -499,11 +589,15 @@ fn read_parquet(
     na_strings: Robj,
     na_strings_in: Robj,
     recode_in: Robj,
+    limits: Robj,
+    limits_in: Robj,
+    categoricals: Robj,
     limit: i32,
     time_zone: &str,
+    label: &str,
 ) -> Result<Robj> {
     interruptible(|| {
-        let options = or_refused!(read_options(limit, time_zone));
+        let options = or_refused!(read_options(limit, time_zone, &categoricals, false));
         let file = match Parquet::open(path) {
             Ok(f) => f,
             Err(e) => return Ok(parquet_refused(e)),
@@ -520,13 +614,76 @@ fn read_parquet(
             other,
             &na_strings,
             &na_strings_in,
-            &recode_in
+            &recode_in,
+            &limits,
+            &limits_in
         ));
         let read = match file.read(&specs, &options) {
             Ok(r) => r,
             Err(e) => return Ok(parquet_refused(e)),
         };
-        outcome(header, &specs, read)
+        outcome(header, &specs, read, label)
+    })
+}
+
+/// Reads the vectors of a table in memory as the columns of a file: a character
+/// vector as texts, and a vector of another type as stored values, which a
+/// declared kind reads where they are of it exactly. `"smart"` decides on every
+/// cell.
+///
+/// @param columns List: The vectors, by name.
+/// @param names,kinds,levels,other,na_strings,na_strings_in,recode_in,limits,limits_in,categoricals,limit,time_zone,label
+///   As `read_delimited()` takes them.
+/// @return List: what was read, or `refused` and `message`.
+/// @keywords internal
+/// @noRd
+#[extendr]
+#[allow(clippy::too_many_arguments)]
+fn read_vectors(
+    columns: List,
+    names: Robj,
+    kinds: Robj,
+    levels: Robj,
+    other: &str,
+    na_strings: Robj,
+    na_strings_in: Robj,
+    recode_in: Robj,
+    limits: Robj,
+    limits_in: Robj,
+    categoricals: Robj,
+    limit: i32,
+    time_zone: &str,
+    label: &str,
+) -> Result<Robj> {
+    interruptible(|| {
+        let options = or_refused!(read_options(limit, time_zone, &categoricals, true));
+        let header: Vec<String> = columns.iter().map(|(k, _)| k.to_string()).collect();
+        let held: Vec<Robj> = columns.values().collect();
+        let vectors = held.iter().map(Vector::of).collect::<Result<Vec<_>>>()?;
+        let rows = held.first().map_or(0, |c| c.len());
+        let specs = or_refused!(column_specs(
+            &header,
+            &names,
+            &kinds,
+            &levels,
+            other,
+            &na_strings,
+            &na_strings_in,
+            &recode_in,
+            &limits,
+            &limits_in
+        ));
+        let read = read_stored(
+            &specs,
+            rows as u64,
+            |k| {
+                let v = &vectors[k];
+                (0..rows).map(move |i| v.stored(i))
+            },
+            |k| vectors[k].kind(),
+            &options,
+        );
+        outcome(&header, &specs, read, label)
     })
 }
 
@@ -538,11 +695,16 @@ fn parquet_refused(e: ParquetError) -> Robj {
 }
 
 /// What was read, as R's vectors.
-fn written(header: &[String], specs: &[ColumnSpec], mut read: Read) -> Result<Robj> {
+fn written(header: &[String], specs: &[ColumnSpec], mut read: Read, label: &str) -> Result<Robj> {
     let row = |r: u64| r as i32 + 1;
+    let message = rtemis_r8_io::message::smart_read(label, header, &read);
     let mut columns: Vec<Robj> = Vec::with_capacity(header.len());
-    for (c, s) in read.columns.drain(..).zip(specs) {
-        columns.push(vector(&c, &s.kind)?);
+    for (k, (c, s)) in read.columns.drain(..).zip(specs).enumerate() {
+        let kind = match read.categoricals.iter().find(|(column, _)| *column == k) {
+            Some((_, levels)) => Kind::Factor(levels.clone()),
+            None => s.kind.clone(),
+        };
+        columns.push(vector(&c, &kind)?);
     }
     let mut columns: Robj = List::from_values(columns).into();
     columns.set_attrib("names", strings(header.len(), |i| Some(&header[i])))?;
@@ -592,13 +754,63 @@ fn written(header: &[String], specs: &[ColumnSpec], mut read: Read) -> Result<Ro
         all = read.other_widths as f64
     )
     .into();
+    let replaced = &read.replaced;
+    let values: Vec<Option<String>> = replaced
+        .iter()
+        .map(|r| r.value.as_ref().map(value_text))
+        .collect();
+    let replaced: Robj = list!(
+        column = strings(replaced.len(), |i| Some(&header[replaced[i].column])),
+        text = strings(replaced.len(), |i| Some(&replaced[i].text)),
+        value = strings(replaced.len(), |i| values[i].as_deref()),
+        cells = replaced.iter().map(|r| r.cells as f64).collect::<Vec<_>>(),
+        first_row = replaced
+            .iter()
+            .map(|r| row(r.first_row))
+            .collect::<Vec<_>>(),
+        why = replaced
+            .iter()
+            .map(|r| match r.why {
+                Replacement::Missing => "missing code",
+                Replacement::Residue => "missing by smart",
+                Replacement::Limit => "limit",
+                Replacement::Recoded => "recoded",
+            })
+            .collect::<Vec<_>>()
+    )
+    .into();
+    let decided = &read.decided;
+    let decided: Robj = list!(
+        column = strings(decided.len(), |i| Some(&header[decided[i].column])),
+        sampled = decided.iter().map(|d| d.sampled as f64).collect::<Vec<_>>(),
+        sample_fits = decided
+            .iter()
+            .map(|d| d.sample_fits as f64)
+            .collect::<Vec<_>>(),
+        cells = decided.iter().map(|d| d.cells as f64).collect::<Vec<_>>(),
+        fits = decided.iter().map(|d| d.fits as f64).collect::<Vec<_>>(),
+        again = decided.iter().map(|d| d.again).collect::<Vec<_>>(),
+        identifiers = decided.iter().map(|d| d.identifiers).collect::<Vec<_>>()
+    )
+    .into();
+    let places: Robj = match read.places {
+        Some(p) => list!(taken = p.taken as i32, of = p.of as i32).into(),
+        None => ().into(),
+    };
     Ok(list!(
         rows = read.rows as i32,
         columns = columns,
         unread = unread,
         cells = cells,
         recoded = recoded,
-        lines = lines
+        lines = lines,
+        replaced = replaced,
+        decided = decided,
+        places = places,
+        message = match message {
+            Some(m) => Robj::from(m),
+            None => ().into(),
+        }
     )
     .into())
 }
@@ -660,6 +872,73 @@ impl Vector {
             _ => Vec::new(),
         };
         Ok(Vector { x: s, form, levels })
+    }
+
+    /// The cell at `i` as a stored cell: a text unquoted, the label of a factor as a
+    /// text, and a value of another type as itself.
+    fn stored(&self, i: usize) -> Stored<'_> {
+        let at = i as R_xlen_t;
+        unsafe {
+            match self.form {
+                Form::Text => {
+                    let c = STRING_ELT(self.x, at);
+                    if c == R_NaString {
+                        return Stored::Missing;
+                    }
+                    let t = std::ffi::CStr::from_ptr(extendr_ffi::R_CHAR(c));
+                    Stored::Text {
+                        text: t.to_string_lossy(),
+                        quoted: false,
+                    }
+                }
+                Form::Factor => match INTEGER_ELT(self.x, at) {
+                    NA_INTEGER => Stored::Missing,
+                    k => match self.levels.get((k - 1) as usize) {
+                        Some(l) => Stored::Text {
+                            text: std::borrow::Cow::Borrowed(l),
+                            quoted: false,
+                        },
+                        None => Stored::Missing,
+                    },
+                },
+                Form::Logical => match LOGICAL_ELT(self.x, at) {
+                    NA_INTEGER => Stored::Missing,
+                    v => Stored::Logical(v != 0),
+                },
+                Form::Integer => match INTEGER_ELT(self.x, at) {
+                    NA_INTEGER => Stored::Missing,
+                    v => Stored::Integer(i64::from(v)),
+                },
+                Form::Double => {
+                    let v = REAL_ELT(self.x, at);
+                    if is_missing_double(v) {
+                        Stored::Missing
+                    } else {
+                        Stored::Double(v)
+                    }
+                }
+                Form::Date => match self.number(i) {
+                    None => Stored::Missing,
+                    Some(d) => Stored::Date(d.floor() as i32),
+                },
+                Form::DateTime => match self.number(i) {
+                    None => Stored::Missing,
+                    Some(s) => Stored::DateTime((s * 1e6).round() as i64),
+                },
+            }
+        }
+    }
+
+    /// The kind of the stored cells.
+    fn kind(&self) -> Kind {
+        match self.form {
+            Form::Text | Form::Factor => Kind::Text,
+            Form::Logical => Kind::Logical,
+            Form::Integer => Kind::Integer,
+            Form::Double => Kind::Double,
+            Form::Date => Kind::Date,
+            Form::DateTime => Kind::DateTime,
+        }
     }
 
     /// The number at `i`, `None` for a missing one.
@@ -878,6 +1157,7 @@ extendr_module! {
     mod R8_io;
     fn read_delimited;
     fn read_parquet;
+    fn read_vectors;
     fn write_delimited;
     fn write_parquet_file;
 }

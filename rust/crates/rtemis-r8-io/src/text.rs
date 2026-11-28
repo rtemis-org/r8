@@ -122,6 +122,45 @@ pub fn double(t: &str, declared: bool) -> Option<f64> {
     t.parse().ok().filter(|v: &f64| v.is_finite())
 }
 
+/// The side of a limit: a value below its number, or above it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Side {
+    /// `<`, `<=`, or `≤`.
+    Below,
+    /// `>`, `>=`, or `≥`.
+    Above,
+}
+
+/// A limit: `<`, `<=`, `≤`, `>`, `>=`, or `≥`, optional spaces, and a finite number
+/// of the inference grammar, such as `<0.3`, `> 1000`, and `≤5`.
+pub fn limit(t: &str) -> Option<(Side, f64)> {
+    let below = ["<=", "\u{2264}", "<"];
+    let above = [">=", "\u{2265}", ">"];
+    let (side, rest) = below
+        .iter()
+        .find_map(|p| t.strip_prefix(p).map(|r| (Side::Below, r)))
+        .or_else(|| {
+            above
+                .iter()
+                .find_map(|p| t.strip_prefix(p).map(|r| (Side::Above, r)))
+        })?;
+    double(trimmed(rest), false)
+        .filter(|v| v.is_finite())
+        .map(|v| (side, v))
+}
+
+/// Whether a text is a number of the declared grammar alone: one with a zero before
+/// its digits (`02139`), a sign `+`, or a whole number beyond 2^53. Such a number
+/// marks a column of identifiers.
+pub fn marks_identifier(t: &str) -> bool {
+    double(t, false).is_none() && double(t, true).is_some()
+}
+
+/// Whether a text holds a digit.
+pub fn has_digit(t: &str) -> bool {
+    t.bytes().any(|b| b.is_ascii_digit())
+}
+
 /// The days since 1970-01-01 of an ISO 8601 date, `2020-01-31`.
 pub fn date(t: &str) -> Option<i32> {
     let b: &[u8; 10] = t.as_bytes().try_into().ok()?;

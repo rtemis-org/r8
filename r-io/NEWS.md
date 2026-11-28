@@ -3,6 +3,12 @@
 - R8.io imports R8 0.7.0, whose `new_table_type()` declares the table types that `r8read_table()` and `r8check_file()` take.
 - Without a type, a whole number beyond 2^53 without a point, such as `9007199254740993`, is read as text.
 - Without a type, a column whose cells are missing but for a quoted `""` or `"NA"` is text, which holds those cells as texts.
+- `infer_types = "smart"` gives each column the type that 90% of its sampled cells fit, from 100 rows at each of 100 places through a file; a text without a digit that does not fit is missing and counted, a text with a digit stops the read, and a number with a leading zero, `+`, or beyond 2^53 keeps its column as text.
+- `limits` and `limits_in`, with `limits(below, above)`, read a limit such as `<0.3` in a column of numbers as its number times a factor.
+- `categorical_text_max_levels` and `categorical_integer_max_levels` read an inferred column of few values, of text or of integer codes, as a factor.
+- `r8infer(x)` gives the types of a table in memory, with what they rest on, as an `R8io::InferenceReport`; `r8set_types(x, types)` converts columns to their types, and `r8set_types(x, infer_types = "smart")` infers and converts in one call.
+- A read with `infer_types = "smart"` writes a message of the types and the texts it decided, which `verbosity = 0L` silences.
+- The report of `r8check_file()` holds `columns`, each column's type and how it was reached, and `replaced`, the texts read as missing cells or as other values.
 
 # R8.io 0.6.0
 

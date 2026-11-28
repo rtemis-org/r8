@@ -1,0 +1,367 @@
+# infer.R
+# ::R8.io::
+# 2026- EDG rtemis.org
+
+# The types of a table in memory: their inference, and the conversion of columns to
+# them.
+#
+# spec: R8/io
+
+# %% limits ----
+#' The factors of limits
+#'
+#' A limit is a text of `<`, `<=`, `>`, `>=`, or the less-than-or-equal and
+#' greater-than-or-equal signs, then optional spaces and a number, such as `<0.3`: a
+#' value below or above the number, as a laboratory reports one outside its range of
+#' measurement. `limits()` gives the factor of each side, by which a column of numbers
+#' reads a limit: `limits(below = 0.5)` reads `<0.3` as 0.15. A side without a factor
+#' reads no limit, and its texts do not read.
+#'
+#' @param below Optional numeric \[0, Inf): The factor of a limit below its number.
+#' @param above Optional numeric \[0, Inf): The factor of a limit above its number.
+#'
+#' @return A value of the struct `R8io::Limits`, for the arguments `limits` and
+#'   `limits_in` of [r8read_table()], [r8check_file()], [r8infer()], and
+#'   [r8set_types()].
+#'
+#' @examples
+#' limits(below = 0.5)
+#' limits(below = 0.5, above = 1)
+#'
+#' @export
+limits <- function(below = NULL, above = NULL) {
+  type_limits(below = below, above = above)
+} # /R8.io::limits
+
+
+# %% r8infer ----
+#' The types of a table in memory
+#'
+#' `r8infer()` decides the type of each column of text of a table, as
+#' [r8read_table()] decides those of a file, on every cell, and leaves the table as
+#' it is. A column of another type keeps its type. The report holds the types, as the
+#' named list that `columns` of [R8::new_table_type()] and `types` of [r8set_types()]
+#' take, with what each rests on.
+#'
+#' A text with a digit that does not fit is listed in `unread`, where
+#' [r8set_types()] stops until `recode_in`, `na_strings_in`, or `limits` names it.
+#'
+#' @param x A table: a data frame, an R8 table, or a named list of vectors of one
+#'   length.
+#' @param infer_types Character \{"smart", "strict"\}: How the columns of text are
+#'   read, as [r8read_table()] reads them.
+#' @param na_strings,na_strings_in,recode_in,limits,limits_in,categorical_text_max_levels,categorical_integer_max_levels,time_zone
+#'   As [r8read_table()] takes them.
+#'
+#' @return A value of the struct `R8io::InferenceReport`: `rows`; `types`, the named
+#'   list of the type of each column, `option()` of it where the column has a missing
+#'   cell; `columns`, a table of each column's type, how it was reached (`inferred`,
+#'   `kept`, `few cells`, `text again`, `identifiers`, or `factor`), its cells, its
+#'   missing cells, the share of its cells that fit, and its distinct values;
+#'   `replaced`, a table of the texts read as missing cells or as other values;
+#'   `unread`, a table of the texts that do not read; and `na_strings_in`, by column,
+#'   the texts that `"smart"` made missing.
+#'
+#' @examples
+#' raw <- data.frame(
+#'   id = sprintf("%03d", 1:12),
+#'   glucose = c(rep("5.4", 10), "pending", "6.1"),
+#'   site = rep(c("A", "B"), 6)
+#' )
+#' rep <- r8infer(raw, categorical_text_max_levels = 4L)
+#' rep
+#' rep$types
+#'
+#' @export
+r8infer <- function(
+  x,
+  infer_types = "smart",
+  na_strings = c("", "NA"),
+  na_strings_in = NULL,
+  recode_in = NULL,
+  limits = NULL,
+  limits_in = NULL,
+  categorical_text_max_levels = NULL,
+  categorical_integer_max_levels = NULL,
+  time_zone = "UTC"
+) {
+  check_string(infer_types, "infer_types", c("smart", "strict"))
+  columns <- table_columns(x)
+  texts <- vapply(columns, is.character, NA)
+  read <- read_columns(
+    columns[texts],
+    NULL,
+    infer_types,
+    na_strings,
+    na_strings_in,
+    recode_in,
+    limits,
+    limits_in,
+    categorical_text_max_levels,
+    categorical_integer_max_levels,
+    time_zone,
+    "x"
+  )
+  kept <- columns[!texts]
+  all <- c(read[["columns"]], kept)[names(columns)]
+  replaced <- read[["replaced"]]
+  smart <- replaced[["why"]] == "missing by smart"
+  unread <- read[["unread"]]
+  type_inference_report(
+    rows = length(columns[[1L]]),
+    types = lapply(all, type_of),
+    columns = columns_table(read, NULL, kept, names(columns)),
+    replaced = replaced_table(read),
+    unread = file_unread_type(
+      column = unread[["column"]],
+      text = unread[["text"]],
+      cells = as.integer(unread[["cells"]]),
+      first_row = vapply(unread[["rows"]], `[[`, 0L, 1L)
+    ),
+    na_strings_in = split(
+      replaced[["text"]][smart],
+      factor(replaced[["column"]][smart], unique(replaced[["column"]][smart]))
+    )
+  )
+} # /R8.io::r8infer
+
+
+# %% r8set_types ----
+#' Set the types of the columns of a table
+#'
+#' `r8set_types()` gives the table with each column that `types` names converted to
+#' its type: a column of text read as a file's column of that declared type is read,
+#' a column of the type kept, and a column of another type converted where its values
+#' are of the type exactly (a whole double as an integer, an integer within 2^53 as a
+#' double, a date-time at midnight as a date, and any value as text). With
+#' `infer_types` of `"smart"` or `"strict"`, the other columns of text are inferred,
+#' as [r8read_table()] infers them, so that `r8set_types(x, infer_types = "smart")`
+#' decides and converts in one call. The other columns stay as they are. A text that
+#' does not read is an error that lists each text, with the call that completes it.
+#'
+#' @param x A table: a data frame, an R8 table, or a named list of vectors of one
+#'   length.
+#' @param types Optional named list: The types of columns, by name, as
+#'   `columns` of [R8::new_table_type()] takes them, or `$types` of [r8infer()]:
+#'   `list(id = type_integer(), glucose = option(type_double(min = 0)))`.
+#' @param infer_types Character \{"none", "strict", "smart"\}: How the other columns
+#'   of text are read.
+#' @param na_strings,na_strings_in,recode_in,limits,limits_in,categorical_text_max_levels,categorical_integer_max_levels,time_zone,verbosity
+#'   As [r8read_table()] takes them.
+#'
+#' @return An [R8::Raven], whose columns of `types` satisfy their types; raises
+#'   `r8_value_error` where a text does not read or a column does not satisfy its type.
+#'
+#' @examples
+#' raw <- data.frame(id = c("1", "2", "3"), glucose = c("5.4", "pending", "6.1"))
+#' r8set_types(
+#'   raw,
+#'   list(id = R8::type_integer(), glucose = R8::option(R8::type_double())),
+#'   na_strings_in = list(glucose = "pending")
+#' )
+#'
+#' @export
+r8set_types <- function(
+  x,
+  types = NULL,
+  infer_types = "none",
+  na_strings = c("", "NA"),
+  na_strings_in = NULL,
+  recode_in = NULL,
+  limits = NULL,
+  limits_in = NULL,
+  categorical_text_max_levels = NULL,
+  categorical_integer_max_levels = NULL,
+  time_zone = "UTC",
+  verbosity = 1L
+) {
+  verbosity <- check_verbosity(verbosity)
+  check_string(infer_types, "infer_types", c("none", "strict", "smart"))
+  columns <- table_columns(x)
+  types <- check_types(types, names(columns))
+  declared <- if (length(types) > 0L) {
+    declared_columns(R8::type_table(columns = types, open = TRUE))
+  }
+  read_here <- names(columns) %in%
+    names(types) |
+    (!identical(infer_types, "none") & vapply(columns, is.character, NA))
+  label <- written_as(substitute(x), "x")
+  read <- read_columns(
+    columns[read_here],
+    declared,
+    if (identical(infer_types, "none")) "strict" else infer_types,
+    na_strings,
+    na_strings_in,
+    recode_in,
+    limits,
+    limits_in,
+    categorical_text_max_levels,
+    categorical_integer_max_levels,
+    time_zone,
+    label,
+    infer = !identical(infer_types, "none")
+  )
+  if (nrow(read[["unread"]]) > 0L) {
+    io_abort(
+      unread_message(
+        label,
+        read,
+        NULL,
+        paste0("r8infer(", label, ") gives a report.")
+      ),
+      class = "r8_value_error"
+    )
+  }
+  if (verbosity >= 1L && !is.null(read[["message"]])) {
+    R8::.message(read[["message"]], "r8set_types")
+  }
+  columns[read_here] <- read[["columns"]][names(columns)[read_here]]
+  out <- R8::Raven(columns)
+  if (length(types) > 0L) {
+    R8::r8validate(out, R8::type_table(columns = types, open = TRUE))
+  }
+  out
+} # /R8.io::r8set_types
+
+
+# %% table_columns ----
+#' The columns of a table
+#'
+#' @param x A data frame, an R8 table, or a named list of vectors of one length.
+#'
+#' @return Named list of vectors; signals `r8_argument_error`.
+#'
+#' @keywords internal
+#' @noRd
+table_columns <- function(x) {
+  columns <- if (is.data.frame(x) || inherits(x, "r8_table")) {
+    as.list(x)
+  } else {
+    x
+  }
+  ok <- is.list(columns) &&
+    length(columns) > 0L &&
+    !is.null(names(columns)) &&
+    all(nzchar(names(columns))) &&
+    !anyDuplicated(names(columns)) &&
+    all(vapply(columns, function(v) is.atomic(v) && is.null(dim(v)), NA)) &&
+    length(unique(lengths(columns))) == 1L
+  if (!ok) {
+    io_abort(
+      "`x` is a table: a data frame, an R8 table, or a named list of vectors of one ",
+      "length.",
+      class = "r8_argument_error"
+    )
+  }
+  columns
+} # /R8.io::table_columns
+
+
+# %% check_types ----
+#' Check the types of columns
+#'
+#' @param types Named list of R8 field types, or `NULL`.
+#' @param columns Character: The names of the table's columns.
+#'
+#' @return Named list; signals `r8_argument_error`.
+#'
+#' @keywords internal
+#' @noRd
+check_types <- function(types, columns) {
+  if (is.null(types)) {
+    return(list())
+  }
+  if (inherits(types, "R8io::InferenceReport")) {
+    io_abort(
+      "`types` is the named list of types; r8infer() gives it as `$types`.",
+      class = "r8_argument_error"
+    )
+  }
+  types <- check_by_column(types, "types", "list(id = type_integer())")
+  missing <- setdiff(names(types), columns)
+  if (length(missing) > 0L) {
+    io_abort(
+      "`types` names `",
+      missing[[1L]],
+      "`, which is not a column of `x`.",
+      class = "r8_argument_error"
+    )
+  }
+  types
+} # /R8.io::check_types
+
+
+# %% read_columns ----
+#' Read columns of a table in memory as the columns of a file
+#'
+#' @param columns Named list of vectors.
+#' @param declared What `declared_columns()` gives, or `NULL`.
+#' @param infer_types Character: How the columns without a declared type are read.
+#' @param na_strings,na_strings_in,recode_in,limits,limits_in,categorical_text_max_levels,categorical_integer_max_levels,time_zone
+#'   As [r8read_table()] takes them.
+#' @param label Character: The name of the table in messages.
+#' @param infer Logical: Whether the columns without a declared type are inferred;
+#'   otherwise they are not among `columns`.
+#'
+#' @return What `read_outcome()` gives.
+#'
+#' @keywords internal
+#' @noRd
+read_columns <- function(
+  columns,
+  declared,
+  infer_types,
+  na_strings,
+  na_strings_in,
+  recode_in,
+  limits,
+  limits_in,
+  categorical_text_max_levels,
+  categorical_integer_max_levels,
+  time_zone,
+  label,
+  infer = TRUE
+) {
+  cell <- cell_arguments(
+    infer_types,
+    na_strings,
+    na_strings_in,
+    recode_in,
+    limits,
+    limits_in,
+    categorical_text_max_levels,
+    categorical_integer_max_levels,
+    time_zone
+  )
+  for (arg in c("na_strings_in", "recode_in", "limits_in")) {
+    named <- names(cell[[arg]])
+    if (length(setdiff(named, names(columns))) > 0L) {
+      io_abort(
+        "`",
+        arg,
+        "` names `",
+        setdiff(named, names(columns))[[1L]],
+        "`, which is not a column that is read.",
+        class = "r8_argument_error"
+      )
+    }
+  }
+  spec <- declared[["columns"]]
+  res <- read_vectors(
+    columns,
+    as.character(spec[["name"]]),
+    as.character(spec[["kind"]]),
+    as.list(spec[["levels"]]),
+    if (infer) cell[["other"]] else "character",
+    cell[["na_strings"]],
+    cell[["na_strings_in"]],
+    cell[["recode_in"]],
+    cell[["limits"]],
+    cell[["limits_in"]],
+    cell[["categoricals"]],
+    1000L,
+    cell[["time_zone"]],
+    label
+  )
+  read_outcome(res, label, declared, cell[["recode_in"]])
+} # /R8.io::read_columns

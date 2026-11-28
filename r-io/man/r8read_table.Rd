@@ -12,10 +12,15 @@ r8read_table(
   na_strings = c("", "NA"),
   na_strings_in = NULL,
   recode_in = NULL,
+  limits = NULL,
+  limits_in = NULL,
+  categorical_text_max_levels = NULL,
+  categorical_integer_max_levels = NULL,
   format = NULL,
   delimiter = NULL,
   encoding = NULL,
-  time_zone = "UTC"
+  time_zone = "UTC",
+  verbosity = 1L
 )
 
 r8check_file(
@@ -26,6 +31,10 @@ r8check_file(
   na_strings = c("", "NA"),
   na_strings_in = NULL,
   recode_in = NULL,
+  limits = NULL,
+  limits_in = NULL,
+  categorical_text_max_levels = NULL,
+  categorical_integer_max_levels = NULL,
   format = NULL,
   delimiter = NULL,
   encoding = NULL,
@@ -39,8 +48,8 @@ decompressed.}
 \item{type}{Optional table type: An R8 table type (\code{\link[R8:new_table_type]{R8::new_table_type()}}), or an
 \code{\link[R8:type_table]{R8::type_table()}}, of which the result is a \link[R8:Raven]{R8::Raven}.}
 
-\item{infer_types}{Character \{"strict", "none"\}: How the columns without a
-declared type are read.}
+\item{infer_types}{Character \{"strict", "smart", "none"\}: How the columns without
+a declared type are read.}
 
 \item{na_strings}{Character: The texts of missing cells.}
 
@@ -49,6 +58,18 @@ declared type are read.}
 
 \item{recode_in}{Optional named list: The values that texts read as, by column:
 \code{list(lab = c("<0.1" = 0.1))}.}
+
+\item{limits}{Optional \code{\link[=limits]{limits()}}: The factors of the limits of every column of
+numbers.}
+
+\item{limits_in}{Optional named list of \code{\link[=limits]{limits()}}: The factors of the limits of
+columns, by name.}
+
+\item{categorical_text_max_levels}{Optional integer [1, Inf): The most levels of
+an inferred column of text that is read as a factor.}
+
+\item{categorical_integer_max_levels}{Optional integer [1, Inf): The most levels
+of an inferred column of integer codes that is read as a factor.}
 
 \item{format}{Optional character \{"csv", "tsv", "parquet"\}: The format; \code{NULL}
 takes it from the name of the file.}
@@ -63,6 +84,9 @@ of UTF-16 is read as such.}
 \item{time_zone}{Character: The IANA name of the time zone of the date-times without
 an offset, such as \code{"America/New_York"}.}
 
+\item{verbosity}{Integer [0, Inf): 0 writes no message; 1 writes, after a read
+with \code{infer_types = "smart"}, the types and the texts it decided.}
+
 \item{against}{A table type: an R8 table type, or an \code{\link[R8:type_table]{R8::type_table()}}.}
 
 \item{limit}{Integer: The problems listed for each column and rule.}
@@ -76,7 +100,12 @@ read, and \code{r8_file_error} for a malformed file.
 \code{R8::Report} (\code{\link[R8:r8check]{R8::r8check()}}) with \code{file}; \code{unread}, a table of the texts that do
 not read, with the number of their cells and the first row; \code{recoded}, a table of
 the texts that \code{recode_in} names, with their values and the number of their cells;
-and \code{lines}, the lines that have another number of cells than the header. The
+\code{lines}, the lines that have another number of cells than the header; \code{columns},
+a table of each column's type, how it was reached (\code{declared}, \code{inferred},
+\verb{few cells}, \verb{text again}, \code{identifiers}, or \code{factor}), its cells, its missing
+cells, the share of its cells that fit where samples decided it, and its distinct
+values; and \code{replaced}, a table of the texts read as missing cells or as other
+values, with their values, cells, first rows, and why. The
 cells that do not read are among \code{problems} with the code \code{unread}, and a rule has
 no answer in their rows.
 }
@@ -107,6 +136,42 @@ cell has: logical, integer, double, date, and date-time. Otherwise it is text, w
 the cells as they are in the file. Every cell is read, and none is changed to fit:
 a column with a number that has zeros before it, such as \code{00123}, is text. With
 \code{infer_types = "none"}, every column is text.
+
+With \code{infer_types = "smart"}, a column has the first of logical, number, date, and
+date-time that 90\% of its sampled cells fit, leaving out missing codes, and is text
+otherwise. The sample of a CSV file is 100 rows at each of 100 places spaced evenly
+through it, the first and the last rows included, and the whole file where it has
+10,000 rows or fewer; that of a Parquet file is the same places by row. A number
+is an integer where every one is whole and none is a limit. A number with a zero
+before its digits, a sign \code{+}, or beyond 2^53 marks a column of identifiers, which
+is text. Then every cell is read: a text without a digit that does not fit is
+missing, and counted by its text; a text with a digit that does not fit, and a
+limit whose side has no factor, are errors that list each text; and a column of
+which fewer than 90\% of the cells fit, or one with a cell that marks identifiers,
+is read again as text. A column of fewer than 10 sampled cells is read as
+\code{"strict"} reads it. At \code{verbosity} 1, the read writes a message of the types and
+the texts it decided.
+}
+
+\section{Limits}{
+
+A limit is a text of \code{<}, \code{<=}, \code{>}, \code{>=}, or their signs of one character, then
+optional spaces and a number, such as \verb{<0.3}. In a column of numbers, declared or
+decided by \code{"smart"}, \code{limits} reads it as its number times the factor of its side:
+\code{limits = limits(below = 0.5)} reads \verb{<0.3} as 0.15. \code{limits_in} gives the factors
+of single columns, \code{limits_in = list(ferritin = limits(above = 1))}, and a side it
+does not give keeps that of \code{limits}. A text of \code{recode_in} takes precedence.
+}
+
+\section{Categorical columns}{
+
+\code{categorical_text_max_levels} reads an inferred column of text, other than one of
+identifiers, as a factor where its distinct texts number at most that many;
+\code{categorical_integer_max_levels} reads an inferred column of integers as a factor
+where its values are exactly \verb{0..k} or \verb{1..k} and number at most that many. Each
+level has at least 5 cells on average, over every cell of the column. The levels of
+text are its texts in code-point order, and those of integers their values in
+numeric order. A declared column is never changed.
 }
 
 \section{Texts of each type}{

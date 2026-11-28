@@ -1,0 +1,41 @@
+# message.R
+# ::R8::
+# 2026- EDG rtemis.org
+
+# %% .message ----
+#' Write a message of R8
+#'
+#' Writes a message of a function of R8, or of a package built on R8: to the function
+#' `message(event)` of the progress hook `r8.progress` where it has one, and
+#' otherwise by [message()] as the line `<timestamp> <text> [<caller>]`, so that
+#' every message of R8 reaches one channel in one layout. The event of the hook is a
+#' list of `level` (`"info"`), `phase`, `text`, `caller`, and `time`.
+#'
+#' @param text Character: The message, which a function of R8 words.
+#' @param caller Character: The function that writes it, such as `"r8read_table"`.
+#' @param phase Character \{"start", "end"\}: The moment of the work that the message
+#'   marks.
+#'
+#' @return `NULL`, invisibly.
+#'
+#' @examples
+#' .message("2 columns read.", "r8read_table")
+#'
+#' @keywords internal
+#' @export
+.message <- function(text, caller, phase = "end") {
+  hook <- getOption("r8.progress")
+  time <- Sys.time()
+  if (is.list(hook) && is.function(hook[["message"]])) {
+    hook[["message"]](list(
+      level = "info",
+      phase = phase,
+      text = text,
+      caller = caller,
+      time = time
+    ))
+  } else {
+    message(r8_message_line(format(time, "%Y-%m-%d %H:%M:%S"), text, caller))
+  }
+  invisible(NULL)
+} # /R8::.message

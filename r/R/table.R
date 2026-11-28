@@ -1956,18 +1956,7 @@ map_progress <- function(
     text <- r8_map_message(phase, c(list(label = label), place, fields))[[
       "text"
     ]]
-    time <- Sys.time()
-    if (!is.null(hook) && is.function(hook[["message"]])) {
-      hook[["message"]](list(
-        level = "info",
-        phase = phase,
-        text = text,
-        caller = "r8map",
-        time = time
-      ))
-    } else {
-      message(r8_message_line(format(time, "%Y-%m-%d %H:%M:%S"), text, "r8map"))
-    }
+    .message(text, "r8map", phase)
   }
   # The size at a report, when the total of the calls is known.
   size_now <- function() {
