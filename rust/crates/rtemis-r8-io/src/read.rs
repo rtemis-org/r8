@@ -50,6 +50,8 @@ pub struct ReadOptions {
     pub every_cell: bool,
     /// The inferred columns that are read as categorical.
     pub categoricals: Categoricals,
+    /// Whether the read describes each column in [`Read::profiles`].
+    pub profile: bool,
 }
 
 /// The most distinct values of an inferred column that is read as categorical: a
@@ -71,6 +73,7 @@ impl Default for ReadOptions {
             zone: Zone::utc(),
             every_cell: false,
             categoricals: Categoricals::default(),
+            profile: false,
         }
     }
 }
@@ -129,17 +132,23 @@ pub struct ColumnSpec {
     pub recode: Vec<(String, Scalar)>,
     /// The factors of the limits of a column of numbers.
     pub limits: Limits,
+    /// Whether a type declares the kind; a column of text that `"none"` reads is
+    /// not declared.
+    pub declared: bool,
 }
 
 impl ColumnSpec {
-    /// A column of `kind`, whose empty cells are missing.
+    /// A column of `kind`, whose empty cells are missing, declared where the kind is
+    /// neither [`Kind::Infer`] nor [`Kind::Smart`].
     pub fn new(kind: Kind) -> ColumnSpec {
+        let declared = !matches!(kind, Kind::Infer | Kind::Smart);
         ColumnSpec {
             kind,
             missing: vec![String::new()],
             missing_here: Vec::new(),
             recode: Vec::new(),
             limits: Limits::default(),
+            declared,
         }
     }
 }
@@ -521,6 +530,54 @@ pub struct Decided {
     pub identifiers: bool,
 }
 
+/// How the kind of a column was reached.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum How {
+    /// A type declares it.
+    Declared,
+    /// `"strict"` inferred it, or the samples of `"smart"` decided it.
+    Inferred,
+    /// The column keeps the kind that the file or the table stores.
+    Kept,
+    /// Fewer than 10 sampled cells, which `"strict"` reads.
+    FewCells,
+    /// Read again as text: fewer than 90% of its cells fit.
+    TextAgain,
+    /// A number of the declared grammar alone marks identifiers, which are text.
+    Identifiers,
+    /// An inferred column of few values, read as categorical.
+    Factor,
+}
+
+impl How {
+    /// The word of a report.
+    pub fn name(self) -> &'static str {
+        match self {
+            How::Declared => "declared",
+            How::Inferred => "inferred",
+            How::Kept => "kept",
+            How::FewCells => "few cells",
+            How::TextAgain => "text again",
+            How::Identifiers => "identifiers",
+            How::Factor => "factor",
+        }
+    }
+}
+
+/// What a report states of a column.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Profile {
+    /// How its kind was reached.
+    pub how: How,
+    /// Its missing cells.
+    pub missing: u64,
+    /// Its distinct values other than missing ones ([`rtemis_r8::sets`]).
+    pub distinct: u64,
+    /// The share of its cells that fit, where the samples of `"smart"` decided
+    /// its kind.
+    pub fits: Option<f64>,
+}
+
 /// A line that has another number of cells than the header.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Width {
@@ -557,6 +614,8 @@ pub struct Read {
     pub places: Option<Places>,
     /// The levels of each inferred column read as categorical, by column.
     pub categoricals: Vec<(usize, Vec<String>)>,
+    /// What a report states of each column, where [`ReadOptions::profile`] asks.
+    pub profiles: Vec<Profile>,
 }
 
 /// A column while it is read.
@@ -607,6 +666,8 @@ struct Reading<'s> {
     marked: bool,
     /// Whether the rules of `"smart"` read the column again as text.
     smart_again: bool,
+    /// Whether the column keeps the kind of its stored cells.
+    kept: bool,
 }
 
 /// What the stored cells of a column are, as far as they are read.
@@ -664,6 +725,7 @@ impl<'s> Reading<'s> {
             fits: 0,
             marked: false,
             smart_again: false,
+            kept: false,
         }
     }
 
@@ -990,7 +1052,8 @@ impl<'s> Reading<'s> {
 
 /// Adds the columns that were read to `out`, with their texts that do not read and
 /// those that were recoded.
-fn finish(columns: Vec<Reading<'_>>, categoricals: Categoricals, out: &mut Read) {
+fn finish(columns: Vec<Reading<'_>>, options: &ReadOptions, out: &mut Read) {
+    let categoricals = options.categoricals;
     for (k, c) in columns.into_iter().enumerate() {
         let mut of: Vec<Unread> = c
             .unread
@@ -1081,11 +1144,41 @@ fn finish(columns: Vec<Reading<'_>>, categoricals: Categoricals, out: &mut Read)
         out.replaced.extend(replaced);
         let mut cells = c.cells;
         let mut kind = cells.kind();
+        let mut factor = false;
         if (c.spec.kind == Kind::Infer || c.decided.is_some())
+            && !c.kept
             && let Some(levels) = categorical(&mut cells, categoricals)
         {
             kind = Kind::Factor(levels.clone());
             out.categoricals.push((k, levels));
+            factor = true;
+        }
+        if options.profile {
+            let how = if c.spec.declared {
+                How::Declared
+            } else if c.kept {
+                How::Kept
+            } else {
+                let how = match c.decided {
+                    Some(_) if c.smart_again => How::TextAgain,
+                    Some((_, _, identifiers)) if identifiers || c.marked => How::Identifiers,
+                    Some((sampled, _, _)) if sampled < 10 => How::FewCells,
+                    _ => How::Inferred,
+                };
+                if factor && matches!(how, How::Inferred | How::FewCells) {
+                    How::Factor
+                } else {
+                    how
+                }
+            };
+            let (missing, distinct) = counts(&cells);
+            out.profiles.push(Profile {
+                how,
+                missing,
+                distinct,
+                fits: (c.decided.is_some() && c.considered > 0)
+                    .then(|| c.fits as f64 / c.considered as f64),
+            });
         }
         if let Some((sampled, sample_fits, identifiers)) = c.decided {
             out.decided.push(Decided {
@@ -1100,6 +1193,29 @@ fn finish(columns: Vec<Reading<'_>>, categoricals: Categoricals, out: &mut Read)
             });
         }
         out.columns.push(cells);
+    }
+}
+
+/// The missing cells of a column, and its distinct values other than missing ones.
+fn counts(cells: &Column) -> (u64, u64) {
+    use rtemis_r8::sets;
+    match cells {
+        Column::Logical(x) | Column::Integer(x) | Column::Date(x) | Column::Factor(x) => (
+            x.iter().filter(|&&v| v == MISSING_INTEGER).count() as u64,
+            sets::distinct_integers(x, MISSING_INTEGER),
+        ),
+        Column::Double(x) => (
+            x.iter().filter(|v| crate::is_missing_double(**v)).count() as u64,
+            sets::distinct_doubles(x),
+        ),
+        Column::DateTime(x) => (
+            x.iter().filter(|&&v| v == MISSING_DATETIME).count() as u64,
+            sets::distinct_times(x, MISSING_DATETIME),
+        ),
+        Column::Text(x) => (
+            (0..x.len()).filter(|&i| x.get(i).is_none()).count() as u64,
+            sets::distinct_texts((0..x.len()).map(|i| x.get(i))),
+        ),
     }
 }
 
@@ -1195,6 +1311,7 @@ where
             decisions[k] = Some((Kind::Infer, 0, 0, false));
             continue;
         }
+        // A column of stored texts is decided by its samples below.
         let mut d = Decider::default();
         for (row, s) in cells(k).enumerate() {
             if let Stored::Text { text, .. } = &s
@@ -1215,6 +1332,8 @@ where
         if let Some((_, sampled, fits, marked)) = decisions[k] {
             c.decided(sampled, fits, marked);
         }
+        // A column that no type declares keeps a stored kind other than text.
+        c.kept = !specs[k].declared && empty(k) != Kind::Text;
         c.infer(cells(k), &empty(k));
         for (row, s) in cells(k).enumerate() {
             progress::tick();
@@ -1233,7 +1352,7 @@ where
         rows,
         ..Read::default()
     };
-    finish(columns, options.categoricals, &mut out);
+    finish(columns, options, &mut out);
     out
 }
 
@@ -1314,7 +1433,7 @@ impl Csv<'_> {
             let mut again = Read::default();
             self.pass(&mut columns, options.limit, &mut again)?;
         }
-        finish(columns, options.categoricals, &mut out);
+        finish(columns, options, &mut out);
         Ok(out)
     }
 

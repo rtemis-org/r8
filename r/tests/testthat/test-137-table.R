@@ -112,6 +112,23 @@ test_that("each declaration of a table type names the other in its error", {
   )
 })
 
+test_that("a column of texts where numbers are declared names r8set_types()", {
+  T <- new_table_type("Doses", columns = list(mg = type_double()))
+  expect_error(
+    T(data.frame(mg = c("40", "80"))),
+    "`R8.io::r8set_types()` reads texts as their types.",
+    fixed = TRUE,
+    class = "r8_value_error"
+  )
+  # A struct's field takes no such hint: r8set_types() converts tables.
+  S <- new_struct("Dose", fields = list(mg = type_double()))
+  expect_no_match(
+    tryCatch(S(mg = "40"), error = conditionMessage),
+    "r8set_types",
+    fixed = TRUE
+  )
+})
+
 test_that("construction checks a table against its declaration", {
   V <- vitals("tb2")
   d <- cases()

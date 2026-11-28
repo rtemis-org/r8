@@ -1,0 +1,242 @@
+# test-106-corpus.R
+# ::R8.io::
+# 2026- EDG rtemis.org
+
+# The cases of the operation `read` of the conformance corpus, `conformance/read/`
+# at the root of the repository (`conformance/README.md`), which the crate's tests
+# run too. A source package has no corpus, so the test skips outside the
+# repository.
+
+corpus_kind <- function(x) {
+  if (is.factor(x)) {
+    "factor"
+  } else if (inherits(x, "Date")) {
+    "date"
+  } else if (inherits(x, "POSIXct")) {
+    "posixct"
+  } else if (is.logical(x)) {
+    "logical"
+  } else if (is.integer(x)) {
+    "integer"
+  } else if (is.double(x)) {
+    "double"
+  } else {
+    "character"
+  }
+} # /R8.io::corpus_kind
+
+corpus_cells <- function(x) {
+  text <- if (is.factor(x)) {
+    as.character(x)
+  } else if (inherits(x, "Date")) {
+    format(x)
+  } else if (inherits(x, "POSIXct")) {
+    format(x, "%Y-%m-%dT%H:%M:%SZ", tz = "UTC")
+  } else {
+    x
+  }
+  lapply(seq_along(text), function(i) if (is.na(text[[i]])) NULL else text[[i]])
+} # /R8.io::corpus_cells
+
+corpus_type <- function(kind) {
+  if (is.list(kind)) {
+    return(R8::type_factor(unlist(kind[["factor"]])))
+  }
+  switch(
+    kind,
+    logical = R8::type_logical(),
+    integer = R8::type_integer(),
+    double = R8::type_double(),
+    date = R8::type_date(),
+    posixct = R8::type_posixct(),
+    R8::type_character()
+  )
+} # /R8.io::corpus_type
+
+# The rows of a table of the report as sorted texts, for comparison as a multiset.
+corpus_rows <- function(rows) {
+  sort(vapply(
+    rows,
+    function(r) {
+      paste(names(r), vapply(r, format, ""), sep = "=", collapse = ";")
+    },
+    ""
+  ))
+} # /R8.io::corpus_rows
+
+run_read_case <- function(case) {
+  o <- case[["options"]]
+  file <- tempfile(fileext = ".csv")
+  on.exit(unlink(file))
+  con <- file(file, "wb")
+  writeBin(charToRaw(enc2utf8(case[["input"]][["text"]])), con)
+  close(con)
+  columns <- o[["columns"]]
+  declared <- if (length(columns) > 0L) {
+    declared_columns(R8::type_table(
+      columns = lapply(columns, function(k) R8::option(corpus_type(k))),
+      open = TRUE
+    ))
+  }
+  limits_of <- function(l) {
+    if (is.null(l)) NULL else limits(below = l[["below"]], above = l[["above"]])
+  }
+  by_column <- function(x, f) if (length(x) == 0L) NULL else lapply(x, f)
+  na_strings <- if (is.null(o[["na_strings"]])) {
+    c("", "NA")
+  } else {
+    as.character(unlist(o[["na_strings"]]))
+  }
+  res <- tryCatch(
+    read_file(
+      file,
+      declared,
+      o[["infer_types"]] %||% "strict",
+      na_strings,
+      by_column(o[["na_strings_in"]], function(v) as.character(unlist(v))),
+      by_column(o[["recode_in"]], unlist),
+      limits_of(o[["limits"]]),
+      by_column(o[["limits_in"]], limits_of),
+      o[["categorical_text_max_levels"]],
+      o[["categorical_integer_max_levels"]],
+      NULL,
+      o[["delimiter"]],
+      NULL,
+      o[["time_zone"]] %||% "UTC",
+      limit = 1000L
+    ),
+    r8_file_error = function(e) e
+  )
+  expect <- case[["expect"]]
+  if (inherits(res, "r8_file_error")) {
+    line <- as.integer(sub(".* line ([0-9]+).*", "\\1", conditionMessage(res)))
+    return(identical(line, as.integer(expect[["malformed"]][["line"]])))
+  }
+  got <- lapply(res[["columns"]], function(x) {
+    out <- list(kind = corpus_kind(x), cells = corpus_cells(x))
+    if (is.factor(x)) {
+      out[["levels"]] <- as.list(levels(x))
+    }
+    out
+  })
+  want <- lapply(expect[["columns"]], function(c) {
+    out <- list(kind = c[["kind"]], cells = c[["cells"]])
+    if (!is.null(c[["levels"]])) {
+      out[["levels"]] <- c[["levels"]]
+    }
+    out
+  })
+  same_cells <- function(a, b) {
+    length(a) == length(b) &&
+      all(mapply(
+        function(x, y) {
+          if (is.null(x) || is.null(y)) {
+            is.null(x) && is.null(y)
+          } else if (is.numeric(x) && is.numeric(y)) {
+            as.double(x) == as.double(y)
+          } else {
+            identical(x, y)
+          }
+        },
+        a,
+        b
+      ))
+  }
+  ok <- identical(sort(names(got)), sort(names(want))) &&
+    all(vapply(
+      names(want),
+      function(k) {
+        identical(got[[k]][["kind"]], want[[k]][["kind"]]) &&
+          identical(
+            unlist(got[[k]][["levels"]]),
+            unlist(want[[k]][["levels"]])
+          ) &&
+          same_cells(got[[k]][["cells"]], want[[k]][["cells"]])
+      },
+      NA
+    ))
+  unread <- res[["unread"]]
+  got_unread <- lapply(seq_len(nrow(unread)), function(i) {
+    list(
+      column = unread[["column"]][[i]],
+      text = unread[["text"]][[i]],
+      cells = as.integer(unread[["cells"]][[i]]),
+      first_row = unread[["rows"]][[i]][[1L]] - 1L
+    )
+  })
+  replaced <- res[["replaced"]]
+  got_replaced <- lapply(seq_len(nrow(replaced)), function(i) {
+    list(
+      column = replaced[["column"]][[i]],
+      text = replaced[["text"]][[i]],
+      value = if (is.na(replaced[["value"]][[i]])) {
+        "NULL"
+      } else {
+        replaced[["value"]][[i]]
+      },
+      cells = as.integer(replaced[["cells"]][[i]]),
+      first_row = replaced[["first_row"]][[i]] - 1L,
+      why = replaced[["why"]][[i]]
+    )
+  })
+  decided <- res[["decided"]]
+  got_decided <- lapply(seq_len(nrow(decided)), function(i) {
+    k <- decided[["column"]][[i]]
+    list(
+      column = k,
+      kind = corpus_kind(res[["columns"]][[k]]),
+      again = decided[["again"]][[i]]
+    )
+  })
+  as_rows <- function(rows, fields) {
+    lapply(rows, function(r) {
+      r <- r[fields]
+      if ("value" %in% fields && is.null(r[["value"]])) {
+        r[["value"]] <- "NULL"
+      }
+      r[["cells"]] <- as.integer(r[["cells"]])
+      if (!is.null(r[["first_row"]])) {
+        r[["first_row"]] <- as.integer(r[["first_row"]])
+      }
+      r
+    })
+  }
+  for (part in list(
+    list("unread", got_unread, c("column", "text", "cells", "first_row")),
+    list(
+      "replaced",
+      got_replaced,
+      c("column", "text", "value", "cells", "first_row", "why")
+    ),
+    list("decided", got_decided, c("column", "kind", "again"))
+  )) {
+    want_rows <- expect[[part[[1L]]]]
+    if (!is.null(want_rows)) {
+      wanted <- as_rows(want_rows, part[[3L]])
+      if (part[[1L]] == "decided") {
+        wanted <- lapply(wanted, function(r) {
+          r[["cells"]] <- NULL
+          r
+        })
+      }
+      ok <- ok && identical(corpus_rows(part[[2L]]), corpus_rows(wanted))
+    }
+  }
+  ok
+} # /R8.io::run_read_case
+
+test_that("the read cases of the conformance corpus pass", {
+  dir <- test_path("..", "..", "..", "conformance", "read")
+  skip_if_not(dir.exists(dir), "the corpus is in the repository alone")
+  skip_if_not_installed("jsonlite")
+  from_json <- getExportedValue("jsonlite", "fromJSON")
+  n <- 0L
+  for (path in list.files(dir, pattern = "\\.json$", full.names = TRUE)) {
+    suite <- from_json(path, simplifyVector = FALSE)
+    for (case in suite[["cases"]]) {
+      expect_true(run_read_case(case), label = case[["id"]])
+      n <- n + 1L
+    }
+  }
+  expect_gte(n, 14L)
+})

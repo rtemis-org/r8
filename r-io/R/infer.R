@@ -87,9 +87,8 @@ r8infer <- function(
 ) {
   check_string(infer_types, "infer_types", c("smart", "strict"))
   columns <- table_columns(x)
-  texts <- vapply(columns, is.character, NA)
   read <- read_columns(
-    columns[texts],
+    columns,
     NULL,
     infer_types,
     na_strings,
@@ -100,17 +99,14 @@ r8infer <- function(
     categorical_text_max_levels,
     categorical_integer_max_levels,
     time_zone,
-    "x"
+    "x",
+    profile = TRUE
   )
-  kept <- columns[!texts]
-  all <- c(read[["columns"]], kept)[names(columns)]
-  replaced <- read[["replaced"]]
-  smart <- replaced[["why"]] == "missing by smart"
   unread <- read[["unread"]]
   type_inference_report(
     rows = length(columns[[1L]]),
-    types = lapply(all, type_of),
-    columns = columns_table(read, NULL, kept, names(columns)),
+    types = lapply(read[["columns"]], type_of),
+    columns = columns_table(read),
     replaced = replaced_table(read),
     unread = file_unread_type(
       column = unread[["column"]],
@@ -118,10 +114,7 @@ r8infer <- function(
       cells = as.integer(unread[["cells"]]),
       first_row = vapply(unread[["rows"]], `[[`, 0L, 1L)
     ),
-    na_strings_in = split(
-      replaced[["text"]][smart],
-      factor(replaced[["column"]][smart], unique(replaced[["column"]][smart]))
-    )
+    na_strings_in = read[["na_strings_in"]]
   )
 } # /R8.io::r8infer
 
@@ -302,6 +295,7 @@ check_types <- function(types, columns) {
 #' @param label Character: The name of the table in messages.
 #' @param infer Logical: Whether the columns without a declared type are inferred;
 #'   otherwise they are not among `columns`.
+#' @param profile Logical: Whether the read describes each column for a report.
 #'
 #' @return What `read_outcome()` gives.
 #'
@@ -320,7 +314,8 @@ read_columns <- function(
   categorical_integer_max_levels,
   time_zone,
   label,
-  infer = TRUE
+  infer = TRUE,
+  profile = FALSE
 ) {
   cell <- cell_arguments(
     infer_types,
@@ -361,7 +356,8 @@ read_columns <- function(
     cell[["categoricals"]],
     1000L,
     cell[["time_zone"]],
-    label
+    label,
+    profile
   )
   read_outcome(res, label, declared, cell[["recode_in"]])
 } # /R8.io::read_columns

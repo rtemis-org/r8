@@ -150,7 +150,10 @@ test_that("r8infer() gives the types of a table in memory and what they rest on"
   expect_identical(rep$rows, 40L)
   expect_identical(names(rep$types), names(raw))
   expect_identical(format(rep$types$glucose), "<r8 field type> optional double")
-  expect_identical(format(rep$types$sex), "<r8 field type> factor {\"F\", \"M\"}")
+  expect_identical(
+    format(rep$types$sex),
+    "<r8 field type> factor {\"F\", \"M\"}"
+  )
   expect_identical(rep$na_strings_in, list(glucose = c("pending", "?")))
   expect_identical(as.list(rep$unread)$text, "<0.3")
   columns <- as.list(rep$columns)

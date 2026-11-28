@@ -1,0 +1,707 @@
+{
+  "$corpus": 1,
+  "description": "Reading delimited text as the columns of a table: inferred and declared kinds, missing codes, the texts that do not read, recoded texts, limits, \"smart\", and categorical columns.",
+  "cases": [
+    {
+      "id": "strict-kinds",
+      "description": "Under \"strict\", a column has the first of logical, integer, double, date, and date-time that every cell has, and is the text of the file otherwise; an empty cell and NA are missing.",
+      "op": "read",
+      "input": {
+        "text": "a,b,c,d,e,f\n1,TRUE,1.5,2026-01-31,2026-01-31T10:00:00Z,x\n,false,NA,,,00123\n3,NA,2,2026-02-01,2026-01-31 11:00:00,\n"
+      },
+      "options": {
+        "infer_types": "strict"
+      },
+      "expect": {
+        "columns": {
+          "a": {
+            "kind": "integer",
+            "cells": [
+              1,
+              null,
+              3
+            ]
+          },
+          "b": {
+            "kind": "logical",
+            "cells": [
+              true,
+              false,
+              null
+            ]
+          },
+          "c": {
+            "kind": "double",
+            "cells": [
+              1.5,
+              null,
+              2.0
+            ]
+          },
+          "d": {
+            "kind": "date",
+            "cells": [
+              "2026-01-31",
+              null,
+              "2026-02-01"
+            ]
+          },
+          "e": {
+            "kind": "posixct",
+            "cells": [
+              "2026-01-31T10:00:00Z",
+              null,
+              "2026-01-31T11:00:00Z"
+            ]
+          },
+          "f": {
+            "kind": "character",
+            "cells": [
+              "x",
+              "00123",
+              null
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "none-reads-text",
+      "description": "Under \"none\", every column is text; missing codes are missing.",
+      "op": "read",
+      "input": {
+        "text": "a,b\n1,x\nNA,\n"
+      },
+      "options": {
+        "infer_types": "none"
+      },
+      "expect": {
+        "columns": {
+          "a": {
+            "kind": "character",
+            "cells": [
+              "1",
+              null
+            ]
+          },
+          "b": {
+            "kind": "character",
+            "cells": [
+              "x",
+              null
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "quoted-codes-are-texts",
+      "description": "A quoted empty cell and a quoted NA are texts of a column of text, also where no other text decides the column.",
+      "op": "read",
+      "input": {
+        "text": "s,n\n,1\n\"\",2\nNA,3\n\"NA\",4\n"
+      },
+      "options": {
+        "infer_types": "strict"
+      },
+      "expect": {
+        "columns": {
+          "s": {
+            "kind": "character",
+            "cells": [
+              null,
+              "",
+              null,
+              "NA"
+            ]
+          },
+          "n": {
+            "kind": "integer",
+            "cells": [
+              1,
+              2,
+              3,
+              4
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "beyond-two-to-the-53",
+      "description": "A whole number beyond 2^53 is text by its digits; 2^53 is a double.",
+      "op": "read",
+      "input": {
+        "text": "a,b\n9007199254740992,9007199254740993\n"
+      },
+      "options": {
+        "infer_types": "strict"
+      },
+      "expect": {
+        "columns": {
+          "a": {
+            "kind": "double",
+            "cells": [
+              9007199254740992.0
+            ]
+          },
+          "b": {
+            "kind": "character",
+            "cells": [
+              "9007199254740993"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "declared-kinds",
+      "description": "A declared integer reads every text of one meaning; a text that does not read is listed once, with its cells and first row, from 0.",
+      "op": "read",
+      "input": {
+        "text": "n,lab\n+5,1.2\n007,<0.1\n40.0,<0.1\nx,3\n"
+      },
+      "options": {
+        "columns": {
+          "n": "integer",
+          "lab": "double"
+        }
+      },
+      "expect": {
+        "columns": {
+          "n": {
+            "kind": "integer",
+            "cells": [
+              5,
+              7,
+              40,
+              null
+            ]
+          },
+          "lab": {
+            "kind": "double",
+            "cells": [
+              1.2,
+              null,
+              null,
+              3.0
+            ]
+          }
+        },
+        "unread": [
+          {
+            "column": "n",
+            "text": "x",
+            "cells": 1,
+            "first_row": 3
+          },
+          {
+            "column": "lab",
+            "text": "<0.1",
+            "cells": 2,
+            "first_row": 1
+          }
+        ]
+      }
+    },
+    {
+      "id": "recode-and-missing-codes",
+      "description": "`recode_in` gives the value of a text, and `na_strings_in` makes a text missing in its column; both are counted as replaced texts.",
+      "op": "read",
+      "input": {
+        "text": "lab\n1.2\n<0.1\nhemolyzed\n<0.1\n"
+      },
+      "options": {
+        "columns": {
+          "lab": "double"
+        },
+        "recode_in": {
+          "lab": {
+            "<0.1": 0.1
+          }
+        },
+        "na_strings_in": {
+          "lab": [
+            "hemolyzed"
+          ]
+        }
+      },
+      "expect": {
+        "columns": {
+          "lab": {
+            "kind": "double",
+            "cells": [
+              1.2,
+              0.1,
+              null,
+              0.1
+            ]
+          }
+        },
+        "replaced": [
+          {
+            "column": "lab",
+            "text": "<0.1",
+            "value": "0.1",
+            "cells": 2,
+            "first_row": 1,
+            "why": "recoded"
+          },
+          {
+            "column": "lab",
+            "text": "hemolyzed",
+            "value": null,
+            "cells": 1,
+            "first_row": 2,
+            "why": "missing code"
+          }
+        ]
+      }
+    },
+    {
+      "id": "limits-of-a-declared-column",
+      "description": "A limit reads as its number times the factor of its side; a side without a factor does not read; an integer column takes whole values alone.",
+      "op": "read",
+      "input": {
+        "text": "crp,count\n1.2,4\n<0.3,<3\n> 1000,>5\n≤5,<0.5\n"
+      },
+      "options": {
+        "columns": {
+          "crp": "double",
+          "count": "integer"
+        },
+        "limits": {
+          "below": 0.5
+        },
+        "limits_in": {
+          "count": {
+            "below": 1,
+            "above": 2
+          }
+        }
+      },
+      "expect": {
+        "columns": {
+          "crp": {
+            "kind": "double",
+            "cells": [
+              1.2,
+              0.15,
+              null,
+              2.5
+            ]
+          },
+          "count": {
+            "kind": "integer",
+            "cells": [
+              4,
+              3,
+              10,
+              null
+            ]
+          }
+        },
+        "unread": [
+          {
+            "column": "crp",
+            "text": "> 1000",
+            "cells": 1,
+            "first_row": 2
+          },
+          {
+            "column": "count",
+            "text": "<0.5",
+            "cells": 1,
+            "first_row": 3
+          }
+        ]
+      }
+    },
+    {
+      "id": "smart-pending-question-mark-and-limit",
+      "description": "The exit case of M2: a column of numbers with `pending`, `?`, and `<0.3` is a column of numbers, the words missing and counted, the limit read by its factor.",
+      "op": "read",
+      "input": {
+        "text": "glucose\n5.4\n5.4\n5.4\n5.4\n5.4\n5.4\n5.4\n5.4\n5.4\n5.4\n5.4\n5.4\n5.4\n5.4\n5.4\n5.4\n5.4\npending\n?\n<0.3\n"
+      },
+      "options": {
+        "infer_types": "smart",
+        "limits": {
+          "below": 0.5
+        }
+      },
+      "expect": {
+        "columns": {
+          "glucose": {
+            "kind": "double",
+            "cells": [
+              5.4,
+              5.4,
+              5.4,
+              5.4,
+              5.4,
+              5.4,
+              5.4,
+              5.4,
+              5.4,
+              5.4,
+              5.4,
+              5.4,
+              5.4,
+              5.4,
+              5.4,
+              5.4,
+              5.4,
+              null,
+              null,
+              0.15
+            ]
+          }
+        },
+        "replaced": [
+          {
+            "column": "glucose",
+            "text": "pending",
+            "value": null,
+            "cells": 1,
+            "first_row": 17,
+            "why": "missing by smart"
+          },
+          {
+            "column": "glucose",
+            "text": "?",
+            "value": null,
+            "cells": 1,
+            "first_row": 18,
+            "why": "missing by smart"
+          },
+          {
+            "column": "glucose",
+            "text": "<0.3",
+            "value": "0.15",
+            "cells": 1,
+            "first_row": 19,
+            "why": "limit"
+          }
+        ],
+        "decided": [
+          {
+            "column": "glucose",
+            "kind": "double",
+            "again": false
+          }
+        ]
+      }
+    },
+    {
+      "id": "smart-digit-text-does-not-read",
+      "description": "Under \"smart\", a text with a digit that does not fit does not read.",
+      "op": "read",
+      "input": {
+        "text": "n\n12\n12\n12\n12\n12\n12\n12\n12\n12\n12\n12\n12\n12\n12\n12\n12\n12\n12\n\"1,234\"\n12\n"
+      },
+      "options": {
+        "infer_types": "smart"
+      },
+      "expect": {
+        "columns": {
+          "n": {
+            "kind": "integer",
+            "cells": [
+              12,
+              12,
+              12,
+              12,
+              12,
+              12,
+              12,
+              12,
+              12,
+              12,
+              12,
+              12,
+              12,
+              12,
+              12,
+              12,
+              12,
+              12,
+              null,
+              12
+            ]
+          }
+        },
+        "unread": [
+          {
+            "column": "n",
+            "text": "1,234",
+            "cells": 1,
+            "first_row": 18
+          }
+        ],
+        "decided": [
+          {
+            "column": "n",
+            "kind": "integer",
+            "again": false
+          }
+        ]
+      }
+    },
+    {
+      "id": "smart-identifiers",
+      "description": "A number with a zero before its digits marks a column of identifiers, which is text.",
+      "op": "read",
+      "input": {
+        "text": "zip\n10001\n10001\n10001\n10001\n10001\n10001\n10001\n10001\n10001\n10001\n10001\n10001\n10001\n10001\n10001\n02139\n"
+      },
+      "options": {
+        "infer_types": "smart"
+      },
+      "expect": {
+        "columns": {
+          "zip": {
+            "kind": "character",
+            "cells": [
+              "10001",
+              "10001",
+              "10001",
+              "10001",
+              "10001",
+              "10001",
+              "10001",
+              "10001",
+              "10001",
+              "10001",
+              "10001",
+              "10001",
+              "10001",
+              "10001",
+              "10001",
+              "02139"
+            ]
+          }
+        },
+        "decided": [
+          {
+            "column": "zip",
+            "kind": "character",
+            "again": false
+          }
+        ]
+      }
+    },
+    {
+      "id": "smart-under-ninety-percent",
+      "description": "A column of which fewer than 90% of the sampled cells fit is text, its cells as they are.",
+      "op": "read",
+      "input": {
+        "text": "x\n1\n1\n1\n1\n1\n1\n1\n1\na\nb\n"
+      },
+      "options": {
+        "infer_types": "smart"
+      },
+      "expect": {
+        "columns": {
+          "x": {
+            "kind": "character",
+            "cells": [
+              "1",
+              "1",
+              "1",
+              "1",
+              "1",
+              "1",
+              "1",
+              "1",
+              "a",
+              "b"
+            ]
+          }
+        },
+        "decided": [
+          {
+            "column": "x",
+            "kind": "character",
+            "again": false
+          }
+        ]
+      }
+    },
+    {
+      "id": "smart-few-cells",
+      "description": "A column of fewer than 10 sampled cells is read as \"strict\" reads it.",
+      "op": "read",
+      "input": {
+        "text": "x\n1\n2\npending\n"
+      },
+      "options": {
+        "infer_types": "smart"
+      },
+      "expect": {
+        "columns": {
+          "x": {
+            "kind": "character",
+            "cells": [
+              "1",
+              "2",
+              "pending"
+            ]
+          }
+        },
+        "decided": [
+          {
+            "column": "x",
+            "kind": "character",
+            "again": false
+          }
+        ]
+      }
+    },
+    {
+      "id": "categorical-columns",
+      "description": "An inferred column of text of at most the given levels, with 5 cells or more for each, is categorical, its levels in code-point order; one of integer codes 0..k likewise, its levels in numeric order.",
+      "op": "read",
+      "input": {
+        "text": "site,smoker,n\nb,0,0\na,1,1\nC,0,2\nb,1,3\na,0,4\nC,1,5\nb,0,6\na,1,7\nC,0,8\nb,1,9\na,0,10\nC,1,11\nb,0,12\na,1,13\nC,0,14\nb,1,15\na,0,16\nC,1,17\nb,0,18\na,1,19\nC,0,20\nb,1,21\na,0,22\nC,1,23\nb,0,24\na,1,25\nC,0,26\nb,1,27\na,0,28\nC,1,29\n"
+      },
+      "options": {
+        "infer_types": "strict",
+        "categorical_text_max_levels": 3,
+        "categorical_integer_max_levels": 2
+      },
+      "expect": {
+        "columns": {
+          "site": {
+            "kind": "factor",
+            "levels": [
+              "C",
+              "a",
+              "b"
+            ],
+            "cells": [
+              "b",
+              "a",
+              "C",
+              "b",
+              "a",
+              "C",
+              "b",
+              "a",
+              "C",
+              "b",
+              "a",
+              "C",
+              "b",
+              "a",
+              "C",
+              "b",
+              "a",
+              "C",
+              "b",
+              "a",
+              "C",
+              "b",
+              "a",
+              "C",
+              "b",
+              "a",
+              "C",
+              "b",
+              "a",
+              "C"
+            ]
+          },
+          "smoker": {
+            "kind": "factor",
+            "levels": [
+              "0",
+              "1"
+            ],
+            "cells": [
+              "0",
+              "1",
+              "0",
+              "1",
+              "0",
+              "1",
+              "0",
+              "1",
+              "0",
+              "1",
+              "0",
+              "1",
+              "0",
+              "1",
+              "0",
+              "1",
+              "0",
+              "1",
+              "0",
+              "1",
+              "0",
+              "1",
+              "0",
+              "1",
+              "0",
+              "1",
+              "0",
+              "1",
+              "0",
+              "1"
+            ]
+          },
+          "n": {
+            "kind": "integer",
+            "cells": [
+              0,
+              1,
+              2,
+              3,
+              4,
+              5,
+              6,
+              7,
+              8,
+              9,
+              10,
+              11,
+              12,
+              13,
+              14,
+              15,
+              16,
+              17,
+              18,
+              19,
+              20,
+              21,
+              22,
+              23,
+              24,
+              25,
+              26,
+              27,
+              28,
+              29
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "malformed",
+      "description": "A quote that is not closed is malformed, with its line.",
+      "op": "read",
+      "input": {
+        "text": "a,b\n1,\"x\n2,y\n"
+      },
+      "options": {},
+      "expect": {
+        "malformed": {
+          "line": 2
+        }
+      }
+    }
+  ]
+}

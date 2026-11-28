@@ -182,7 +182,7 @@ table_value <- function(qname, args, type) {
     )
   }
   if (inherits(res, "r8_problems")) {
-    construct_error(res, qname, "", inputs = given[["columns"]])
+    construct_error(res, qname, "", inputs = given[["columns"]], table = TRUE)
   }
   res
 } # /R8::table_value

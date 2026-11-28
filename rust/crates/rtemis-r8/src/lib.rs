@@ -61,6 +61,7 @@ pub mod report;
 pub mod resources;
 pub mod rules;
 pub mod rust_signature;
+pub mod sets;
 pub mod text;
 pub mod tree;
 pub mod update;

@@ -245,7 +245,7 @@ file_report <- function(file, read, type, declared, limit) {
     ),
     lines = file_lines_type(line = lines[["line"]], cells = lines[["cells"]]),
     other_lines = lines[["all"]],
-    columns = columns_table(read, declared),
+    columns = columns_table(read),
     replaced = replaced_table(read)
   )
 } # /R8.io::file_report
@@ -378,48 +378,30 @@ type_text <- function(type) {
 # %% columns_table ----
 #' The table of the columns that were read
 #'
-#' @param read What `read_file()` gives.
-#' @param declared What `declared_columns()` gives, or `NULL`.
-#' @param kept Optional named list: Columns that were not read, by name.
-#' @param order Optional character: The names of the columns in the order of the
-#'   table.
+#' @param read What `read_file()` gives, with the profiles of its columns.
 #'
-#' @return A value of the table `Columns`.
+#' @return A value of the table `Columns`: the profiles that the crate gives, with
+#'   each column's type as R8 writes it.
 #'
 #' @keywords internal
 #' @noRd
-columns_table <- function(read, declared, kept = NULL, order = NULL) {
-  columns <- c(read[["columns"]], kept)
-  if (!is.null(order)) {
-    columns <- columns[order]
-  }
-  names <- names(columns)
-  columns <- unname(columns)
-  decided <- read[["decided"]]
-  at <- match(names, decided[["column"]])
-  declared_names <- as.character(declared[["columns"]][["name"]])
-  how <- ifelse(names %in% names(kept), "kept", "inferred")
-  how[names %in% declared_names] <- "declared"
-  sampled <- decided[["sampled"]][at]
-  how[!is.na(at) & sampled < 10] <- "few cells"
-  how[!is.na(at) & decided[["identifiers"]][at]] <- "identifiers"
-  how[!is.na(at) & decided[["again"]][at]] <- "text again"
-  how[
-    how %in% c("inferred", "few cells") & vapply(columns, is.factor, NA)
-  ] <- "factor"
-  fits <- ifelse(
-    !is.na(at) & decided[["cells"]][at] > 0,
-    decided[["fits"]][at] / decided[["cells"]][at],
-    NA_real_
-  )
+columns_table <- function(read) {
+  p <- read[["profiles"]]
   file_columns_type(
-    column = names,
-    type = vapply(columns, function(x) type_text(type_of(x)), ""),
-    decided = how,
-    cells = vapply(columns, function(x) sum(!is.na(x)), 0L),
-    missing = vapply(columns, function(x) sum(is.na(x)), 0L),
-    fits = fits,
-    distinct = vapply(columns, function(x) length(unique(x[!is.na(x)])), 0L)
+    column = p[["column"]],
+    type = vapply(
+      read[["columns"]][p[["column"]]],
+      function(x) type_text(type_of(x)),
+      "",
+      USE.NAMES = FALSE
+    ),
+    decided = p[["decided"]],
+    cells = as.integer(
+      lengths(read[["columns"]][p[["column"]]]) - p[["missing"]]
+    ),
+    missing = as.integer(p[["missing"]]),
+    fits = ifelse(is.nan(p[["fits"]]), NA_real_, p[["fits"]]),
+    distinct = as.integer(p[["distinct"]])
   )
 } # /R8.io::columns_table
 

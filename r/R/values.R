@@ -519,12 +519,13 @@ problem_keys <- function(errors) {
 #'
 #' @param errors List: As `problems_message()` takes it, with `where`.
 #' @param inputs Optional named list: The R objects given for the fields.
+#' @param table Logical: Whether the fields are the columns of a table.
 #'
 #' @return Character: One hint per problem, `NA` where none applies.
 #'
 #' @keywords internal
 #' @noRd
-coercion_hints <- function(errors, inputs) {
+coercion_hints <- function(errors, inputs, table = FALSE) {
   n <- length(errors[["code"]])
   out <- rep(NA_character_, n)
   if (is.null(inputs) || is.null(errors[["where"]])) {
@@ -550,6 +551,13 @@ coercion_hints <- function(errors, inputs) {
       "`as.character()` gives its labels."
     } else if (code == "r_attributes") {
       "`r8conform()` removes them."
+    } else if (
+      table &&
+        code %in% c("type_mismatch", "r_type") &&
+        is.character(obj) &&
+        !grepl("must be a character", msg, fixed = TRUE)
+    ) {
+      "`R8.io::r8set_types()` reads texts as their types."
     } else if (
       code %in%
         c("type_mismatch", "r_type") &&
@@ -637,6 +645,7 @@ rules_skipped <- function(errors, type_name, variant = "") {
 #' @param errors List: As `problems_message()` takes it.
 #' @param inputs Optional named list: The R objects given for the fields,
 #'   from which coercion hints are written.
+#' @param table Logical: Whether `inputs` are the columns of a table.
 #' @param assignment Optional character: The assignment that caused the
 #'   problems, such as `x$n <- value`.
 #' @param type_name Optional character: The qualified type, whose rules a
@@ -657,6 +666,7 @@ value_abort <- function(
   label,
   errors,
   inputs = NULL,
+  table = FALSE,
   assignment = NULL,
   type_name = NULL,
   variant = "",
@@ -664,7 +674,7 @@ value_abort <- function(
   class = "r8_value_error",
   closing = NULL
 ) {
-  errors[["hint"]] <- coercion_hints(errors, inputs)
+  errors[["hint"]] <- coercion_hints(errors, inputs, table)
   n <- length(unique(problem_keys(errors)))
   skipped <- rules_skipped(errors, type_name, variant)
   r8_abort(
@@ -723,6 +733,7 @@ r8_construct <- function(type_name, fields, variant = "") {
 #' @param assignment Optional character: The assignment that caused the
 #'   problems.
 #' @param closing Optional character: The last line of the message.
+#' @param table Logical: Whether `inputs` are the columns of a table.
 #'
 #' @return Does not return; signals `r8_value_error`.
 #'
@@ -734,7 +745,8 @@ construct_error <- function(
   variant,
   inputs = NULL,
   assignment = NULL,
-  closing = NULL
+  closing = NULL,
+  table = FALSE
 ) {
   label <- if (nzchar(variant)) paste0(type_name, "@", variant) else type_name
   value_abort(
@@ -742,6 +754,7 @@ construct_error <- function(
     label,
     res[["errors"]],
     inputs = inputs,
+    table = table,
     assignment = assignment,
     type_name = type_name,
     variant = variant,

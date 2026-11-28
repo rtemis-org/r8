@@ -119,7 +119,8 @@
             "summarize",
             "map",
             "message",
-            "plan"
+            "plan",
+            "read"
           ]
         },
         "type": {
@@ -1216,8 +1217,313 @@
           "required": [
             "options"
           ]
+        },
+        {
+          "required": [
+            "input"
+          ],
+          "properties": {
+            "op": {
+              "const": "read"
+            },
+            "input": {
+              "type": "object",
+              "required": [
+                "text"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "text": {
+                  "type": "string"
+                }
+              }
+            },
+            "options": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "infer_types": {
+                  "enum": [
+                    "strict",
+                    "smart",
+                    "none"
+                  ]
+                },
+                "columns": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "oneOf": [
+                      {
+                        "enum": [
+                          "logical",
+                          "integer",
+                          "double",
+                          "character",
+                          "date",
+                          "posixct"
+                        ]
+                      },
+                      {
+                        "type": "object",
+                        "required": [
+                          "factor"
+                        ],
+                        "additionalProperties": false,
+                        "properties": {
+                          "factor": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          }
+                        }
+                      }
+                    ]
+                  }
+                },
+                "na_strings": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "na_strings_in": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "recode_in": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "object"
+                  }
+                },
+                "limits": {
+                  "$ref": "#/$defs/limits"
+                },
+                "limits_in": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "$ref": "#/$defs/limits"
+                  }
+                },
+                "categorical_text_max_levels": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "categorical_integer_max_levels": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "time_zone": {
+                  "type": "string"
+                },
+                "delimiter": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 1
+                }
+              }
+            },
+            "expect": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "required": [
+                    "columns"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "columns": {
+                      "type": "object",
+                      "additionalProperties": {
+                        "type": "object",
+                        "required": [
+                          "kind",
+                          "cells"
+                        ],
+                        "additionalProperties": false,
+                        "properties": {
+                          "kind": {
+                            "enum": [
+                              "logical",
+                              "integer",
+                              "double",
+                              "character",
+                              "date",
+                              "posixct",
+                              "factor"
+                            ]
+                          },
+                          "levels": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          },
+                          "cells": {
+                            "type": "array"
+                          }
+                        }
+                      }
+                    },
+                    "unread": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "column",
+                          "text",
+                          "cells",
+                          "first_row"
+                        ],
+                        "additionalProperties": false,
+                        "properties": {
+                          "column": {
+                            "type": "string"
+                          },
+                          "text": {
+                            "type": "string"
+                          },
+                          "cells": {
+                            "type": "integer",
+                            "minimum": 1
+                          },
+                          "first_row": {
+                            "type": "integer",
+                            "minimum": 0
+                          }
+                        }
+                      }
+                    },
+                    "replaced": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "column",
+                          "text",
+                          "value",
+                          "cells",
+                          "first_row",
+                          "why"
+                        ],
+                        "additionalProperties": false,
+                        "properties": {
+                          "column": {
+                            "type": "string"
+                          },
+                          "text": {
+                            "type": "string"
+                          },
+                          "value": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "cells": {
+                            "type": "integer",
+                            "minimum": 1
+                          },
+                          "first_row": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "why": {
+                            "enum": [
+                              "missing code",
+                              "missing by smart",
+                              "limit",
+                              "recoded"
+                            ]
+                          }
+                        }
+                      }
+                    },
+                    "decided": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "column",
+                          "kind",
+                          "again"
+                        ],
+                        "additionalProperties": false,
+                        "properties": {
+                          "column": {
+                            "type": "string"
+                          },
+                          "kind": {
+                            "enum": [
+                              "logical",
+                              "integer",
+                              "double",
+                              "character",
+                              "date",
+                              "posixct",
+                              "factor"
+                            ]
+                          },
+                          "again": {
+                            "type": "boolean"
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "type": "object",
+                  "required": [
+                    "malformed"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "malformed": {
+                      "type": "object",
+                      "required": [
+                        "line"
+                      ],
+                      "additionalProperties": false,
+                      "properties": {
+                        "line": {
+                          "type": "integer",
+                          "minimum": 1
+                        }
+                      }
+                    }
+                  }
+                }
+              ]
+            }
+          },
+          "not": {
+            "required": [
+              "type"
+            ]
+          }
         }
       ]
+    },
+    "limits": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "below": {
+          "type": "number",
+          "minimum": 0
+        },
+        "above": {
+          "type": "number",
+          "minimum": 0
+        }
+      }
     }
   }
 }

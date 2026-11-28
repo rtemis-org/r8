@@ -1,0 +1,344 @@
+//! Runs the cases of the operation `read` of the conformance corpus, in
+//! `conformance/read/` at the repository root (`conformance/README.md`).
+
+use std::path::Path;
+
+use rtemis_r8::canonical::{date_text, datetime_text};
+use rtemis_r8_io::{
+    Categoricals, Column, ColumnSpec, Csv, Kind, Limits, MISSING_DATETIME, MISSING_INTEGER,
+    Options, Read, ReadOptions, Replacement, Scalar, Zone, is_missing_double, number_text,
+};
+use serde_json::{Value, json};
+
+fn kind_of(v: &Value) -> Kind {
+    match v {
+        Value::String(k) => match k.as_str() {
+            "logical" => Kind::Logical,
+            "integer" => Kind::Integer,
+            "double" => Kind::Double,
+            "date" => Kind::Date,
+            "posixct" => Kind::DateTime,
+            _ => Kind::Text,
+        },
+        Value::Object(o) => Kind::Factor(
+            o["factor"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|l| l.as_str().unwrap().to_string())
+                .collect(),
+        ),
+        _ => panic!("a kind: {v}"),
+    }
+}
+
+/// The value of a text of `recode_in`, of the column's kind; for an inferred
+/// column, a whole number is an integer.
+fn scalar(v: &Value, kind: &Kind) -> Scalar {
+    match (v, kind) {
+        (Value::Bool(b), _) => Scalar::Logical(*b),
+        (Value::String(t), Kind::Date) => Scalar::Date(rtemis_r8_io::text::date(t).unwrap()),
+        (Value::String(t), _) => Scalar::Text(t.clone()),
+        (Value::Number(n), Kind::Double) => Scalar::Double(n.as_f64().unwrap()),
+        (Value::Number(n), _) => match n.as_i64() {
+            Some(i) => Scalar::Integer(i as i32),
+            None => Scalar::Double(n.as_f64().unwrap()),
+        },
+        _ => panic!("a value: {v}"),
+    }
+}
+
+fn limits_of(v: Option<&Value>) -> Limits {
+    let side = |s: &str| v.and_then(|v| v.get(s)).and_then(Value::as_f64);
+    Limits {
+        below: side("below"),
+        above: side("above"),
+    }
+}
+
+fn texts(v: Option<&Value>) -> Vec<String> {
+    v.and_then(Value::as_array)
+        .map(|a| a.iter().map(|t| t.as_str().unwrap().to_string()).collect())
+        .unwrap_or_default()
+}
+
+fn kind_name(kind: &Kind) -> &'static str {
+    match kind {
+        Kind::Logical => "logical",
+        Kind::Integer => "integer",
+        Kind::Double => "double",
+        Kind::Date => "date",
+        Kind::DateTime => "posixct",
+        Kind::Factor(_) => "factor",
+        _ => "character",
+    }
+}
+
+/// A column as the corpus writes it: its kind, its levels, and its cells.
+fn column_json(c: &Column, levels: Option<&Vec<String>>) -> Value {
+    let cells: Vec<Value> = match c {
+        Column::Logical(x) => x
+            .iter()
+            .map(|&v| match v {
+                MISSING_INTEGER => Value::Null,
+                v => json!(v != 0),
+            })
+            .collect(),
+        Column::Integer(x) => x
+            .iter()
+            .map(|&v| match v {
+                MISSING_INTEGER => Value::Null,
+                v => json!(v),
+            })
+            .collect(),
+        Column::Double(x) => x
+            .iter()
+            .map(|&v| {
+                if is_missing_double(v) {
+                    Value::Null
+                } else {
+                    json!(v)
+                }
+            })
+            .collect(),
+        Column::Text(x) => (0..x.len())
+            .map(|i| x.get(i).map_or(Value::Null, |t| json!(t)))
+            .collect(),
+        Column::Date(x) => x
+            .iter()
+            .map(|&v| match v {
+                MISSING_INTEGER => Value::Null,
+                v => json!(date_text(i64::from(v))),
+            })
+            .collect(),
+        Column::DateTime(x) => x
+            .iter()
+            .map(|&v| match v {
+                MISSING_DATETIME => Value::Null,
+                v => json!(datetime_text(v).replace(".000000Z", "Z")),
+            })
+            .collect(),
+        Column::Factor(x) => {
+            let levels = levels.expect("the levels of a factor");
+            x.iter()
+                .map(|&v| match v {
+                    MISSING_INTEGER => Value::Null,
+                    v => json!(levels[(v - 1) as usize]),
+                })
+                .collect()
+        }
+    };
+    let mut out = json!({ "kind": kind_name(&c.kind()), "cells": cells });
+    if let Some(l) = levels {
+        out["kind"] = json!("factor");
+        out["levels"] = json!(l);
+    }
+    out
+}
+
+fn value_text(v: &Scalar) -> String {
+    match v {
+        Scalar::Logical(b) => (if *b { "TRUE" } else { "FALSE" }).to_string(),
+        Scalar::Integer(i) => i.to_string(),
+        Scalar::Double(d) => number_text(*d),
+        Scalar::Text(t) => format!("{t:?}"),
+        Scalar::Date(d) => date_text(i64::from(*d)),
+        Scalar::DateTime(m) => datetime_text(*m),
+    }
+}
+
+/// The parts of a read that a case compares, as the corpus writes them.
+fn outcome(header: &[String], specs: &[ColumnSpec], read: &Read) -> Value {
+    let mut columns = serde_json::Map::new();
+    for (k, c) in read.columns.iter().enumerate() {
+        let levels = read
+            .categoricals
+            .iter()
+            .find(|(column, _)| *column == k)
+            .map(|(_, l)| l)
+            .or(match &specs[k].kind {
+                Kind::Factor(l) => Some(l),
+                _ => None,
+            });
+        columns.insert(header[k].clone(), column_json(c, levels));
+    }
+    let unread: Vec<Value> = read
+        .unread
+        .iter()
+        .map(|u| {
+            json!({
+                "column": header[u.column],
+                "text": u.text,
+                "cells": u.cells,
+                "first_row": u.rows[0],
+            })
+        })
+        .collect();
+    let replaced: Vec<Value> = read
+        .replaced
+        .iter()
+        .map(|r| {
+            json!({
+                "column": header[r.column],
+                "text": r.text,
+                "value": r.value.as_ref().map(value_text),
+                "cells": r.cells,
+                "first_row": r.first_row,
+                "why": match r.why {
+                    Replacement::Missing => "missing code",
+                    Replacement::Residue => "missing by smart",
+                    Replacement::Limit => "limit",
+                    Replacement::Recoded => "recoded",
+                },
+            })
+        })
+        .collect();
+    let decided: Vec<Value> = read
+        .decided
+        .iter()
+        .map(|d| {
+            json!({
+                "column": header[d.column],
+                "kind": kind_name(&d.kind),
+                "again": d.again,
+            })
+        })
+        .collect();
+    json!({ "columns": columns, "unread": unread, "replaced": replaced, "decided": decided })
+}
+
+/// The elements of an array as sorted texts, for comparison as a multiset.
+fn multiset(v: &Value) -> Vec<String> {
+    let mut out: Vec<String> = v
+        .as_array()
+        .map(|a| a.iter().map(Value::to_string).collect())
+        .unwrap_or_default();
+    out.sort();
+    out
+}
+
+fn run(case: &Value) -> Option<String> {
+    let options = case.get("options").cloned().unwrap_or(json!({}));
+    let text = case["input"]["text"].as_str().unwrap();
+    let delimiter = options
+        .get("delimiter")
+        .and_then(Value::as_str)
+        .map_or(b',', |d| d.as_bytes()[0]);
+    let csv = match Csv::new(text, Options { delimiter }) {
+        Ok(c) => c,
+        Err(e) => return compare_malformed(case, e.line),
+    };
+    let header = csv.header().to_vec();
+    let other = match options.get("infer_types").and_then(Value::as_str) {
+        Some("smart") => Kind::Smart,
+        Some("none") => Kind::Text,
+        _ => Kind::Infer,
+    };
+    let missing = match options.get("na_strings") {
+        Some(v) => texts(Some(v)),
+        None => vec![String::new(), "NA".to_string()],
+    };
+    let all_limits = limits_of(options.get("limits"));
+    let specs: Vec<ColumnSpec> = header
+        .iter()
+        .map(|h| {
+            let kind = options
+                .get("columns")
+                .and_then(|c| c.get(h))
+                .map_or(other.clone(), kind_of);
+            let recode = options
+                .get("recode_in")
+                .and_then(|r| r.get(h))
+                .and_then(Value::as_object)
+                .map(|o| {
+                    o.iter()
+                        .map(|(t, v)| (t.clone(), scalar(v, &kind)))
+                        .collect()
+                })
+                .unwrap_or_default();
+            let own = limits_of(options.get("limits_in").and_then(|l| l.get(h)));
+            let declared = options.get("columns").and_then(|c| c.get(h)).is_some();
+            ColumnSpec {
+                declared,
+                kind,
+                missing: missing.clone(),
+                missing_here: texts(options.get("na_strings_in").and_then(|n| n.get(h))),
+                recode,
+                limits: Limits {
+                    below: own.below.or(all_limits.below),
+                    above: own.above.or(all_limits.above),
+                },
+            }
+        })
+        .collect();
+    let most = |name: &str| {
+        options
+            .get(name)
+            .and_then(Value::as_u64)
+            .map_or(0, |v| v as usize)
+    };
+    let read_options = ReadOptions {
+        zone: Zone::named(
+            options
+                .get("time_zone")
+                .and_then(Value::as_str)
+                .unwrap_or("UTC"),
+        )
+        .unwrap(),
+        categoricals: Categoricals {
+            text: most("categorical_text_max_levels"),
+            integer: most("categorical_integer_max_levels"),
+        },
+        ..ReadOptions::default()
+    };
+    let read = match csv.read(&specs, &read_options) {
+        Ok(r) => r,
+        Err(e) => return compare_malformed(case, e.line),
+    };
+    let got = outcome(&header, &specs, &read);
+    let expect = &case["expect"];
+    if expect.get("malformed").is_some() {
+        return Some("read, where the case expects a malformed text".to_string());
+    }
+    if got["columns"] != expect["columns"] {
+        return Some(format!(
+            "columns: got {}, expected {}",
+            got["columns"], expect["columns"]
+        ));
+    }
+    for part in ["unread", "replaced", "decided"] {
+        if let Some(want) = expect.get(part)
+            && multiset(&got[part]) != multiset(want)
+        {
+            return Some(format!("{part}: got {}, expected {want}", got[part]));
+        }
+    }
+    None
+}
+
+fn compare_malformed(case: &Value, line: u64) -> Option<String> {
+    match case["expect"]["malformed"]["line"].as_u64() {
+        Some(l) if l == line => None,
+        _ => Some(format!("malformed at line {line}")),
+    }
+}
+
+#[test]
+fn the_read_cases_of_the_corpus_pass() {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../conformance/read");
+    let mut failures = Vec::new();
+    let mut passed = 0;
+    for entry in std::fs::read_dir(&dir).expect("conformance/read") {
+        let path = entry.unwrap().path();
+        let suite: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        for case in suite["cases"].as_array().unwrap() {
+            assert_eq!(case["op"], "read");
+            match run(case) {
+                None => passed += 1,
+                Some(why) => failures.push(format!("{}: {why}", case["id"])),
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{failures:#?}");
+    assert!(passed >= 14, "{passed} cases passed");
+}

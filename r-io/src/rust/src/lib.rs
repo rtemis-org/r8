@@ -328,6 +328,7 @@ fn column_specs(
     }
     let mut specs = Vec::with_capacity(header.len());
     for h in header {
+        let declared = names.iter().any(|n| n == h);
         let k = match names.iter().position(|n| n == h) {
             Some(i) => kind(&kinds[i], &levels[i]),
             None => kind(other, &().into()),
@@ -370,6 +371,7 @@ fn column_specs(
                 }
                 None => all_limits,
             },
+            declared,
         };
         if limits_in.iter().any(|(n, _)| n == h)
             && !matches!(spec.kind, Kind::Integer | Kind::Double | Kind::Smart)
@@ -427,6 +429,7 @@ fn read_options(
     time_zone: &str,
     categoricals: &Robj,
     every_cell: bool,
+    profile: bool,
 ) -> std::result::Result<ReadOptions, Robj> {
     let Some(zone) = Zone::named(time_zone) else {
         return Err(refused(
@@ -447,6 +450,7 @@ fn read_options(
         limit: usize::try_from(limit).unwrap_or(0),
         zone,
         every_cell,
+        profile,
         categoricals: Categoricals {
             text: most(0),
             integer: most(1),
@@ -497,6 +501,7 @@ macro_rules! or_refused {
 /// @param limit Integer: The cells that do not read that each column lists.
 /// @param time_zone Character: The zone of the date-times without an offset.
 /// @param label Character: The name of the file in a message.
+/// @param profile Logical: Whether the read describes each column for a report.
 /// @return List: what was read, or `refused` and `message`.
 /// @keywords internal
 /// @noRd
@@ -520,9 +525,16 @@ fn read_delimited(
     limit: i32,
     time_zone: &str,
     label: &str,
+    profile: bool,
 ) -> Result<Robj> {
     interruptible(|| {
-        let options = or_refused!(read_options(limit, time_zone, &categoricals, false));
+        let options = or_refused!(read_options(
+            limit,
+            time_zone,
+            &categoricals,
+            false,
+            profile
+        ));
         let held;
         let bytes: &[u8] = match bytes.as_raw_slice() {
             Some(_) if bytes.len() == 0 => &[],
@@ -573,7 +585,7 @@ fn read_delimited(
 /// Reads a Parquet file.
 ///
 /// @param path Character: The file.
-/// @param names,kinds,levels,other,na_strings,na_strings_in,recode_in,limits,limits_in,categoricals,limit,time_zone,label
+/// @param names,kinds,levels,other,na_strings,na_strings_in,recode_in,limits,limits_in,categoricals,limit,time_zone,label,profile
 ///   As `read_delimited()` takes them.
 /// @return List: what was read, or `refused` and `message`.
 /// @keywords internal
@@ -595,9 +607,16 @@ fn read_parquet(
     limit: i32,
     time_zone: &str,
     label: &str,
+    profile: bool,
 ) -> Result<Robj> {
     interruptible(|| {
-        let options = or_refused!(read_options(limit, time_zone, &categoricals, false));
+        let options = or_refused!(read_options(
+            limit,
+            time_zone,
+            &categoricals,
+            false,
+            profile
+        ));
         let file = match Parquet::open(path) {
             Ok(f) => f,
             Err(e) => return Ok(parquet_refused(e)),
@@ -632,7 +651,7 @@ fn read_parquet(
 /// cell.
 ///
 /// @param columns List: The vectors, by name.
-/// @param names,kinds,levels,other,na_strings,na_strings_in,recode_in,limits,limits_in,categoricals,limit,time_zone,label
+/// @param names,kinds,levels,other,na_strings,na_strings_in,recode_in,limits,limits_in,categoricals,limit,time_zone,label,profile
 ///   As `read_delimited()` takes them.
 /// @return List: what was read, or `refused` and `message`.
 /// @keywords internal
@@ -654,14 +673,15 @@ fn read_vectors(
     limit: i32,
     time_zone: &str,
     label: &str,
+    profile: bool,
 ) -> Result<Robj> {
     interruptible(|| {
-        let options = or_refused!(read_options(limit, time_zone, &categoricals, true));
+        let options = or_refused!(read_options(limit, time_zone, &categoricals, true, profile));
         let header: Vec<String> = columns.iter().map(|(k, _)| k.to_string()).collect();
         let held: Vec<Robj> = columns.values().collect();
         let vectors = held.iter().map(Vector::of).collect::<Result<Vec<_>>>()?;
         let rows = held.first().map_or(0, |c| c.len());
-        let specs = or_refused!(column_specs(
+        let mut specs = or_refused!(column_specs(
             &header,
             &names,
             &kinds,
@@ -673,6 +693,12 @@ fn read_vectors(
             &limits,
             &limits_in
         ));
+        // A factor that no type declares keeps its levels.
+        for (spec, v) in specs.iter_mut().zip(&vectors) {
+            if !spec.declared && v.form == Form::Factor {
+                spec.kind = Kind::Factor(v.levels.clone());
+            }
+        }
         let read = read_stored(
             &specs,
             rows as u64,
@@ -793,6 +819,42 @@ fn written(header: &[String], specs: &[ColumnSpec], mut read: Read, label: &str)
         identifiers = decided.iter().map(|d| d.identifiers).collect::<Vec<_>>()
     )
     .into();
+    let profiles = &read.profiles;
+    let profiles: Robj = list!(
+        column = strings(profiles.len(), |i| Some(&header[i])),
+        decided = profiles.iter().map(|p| p.how.name()).collect::<Vec<_>>(),
+        missing = profiles
+            .iter()
+            .map(|p| p.missing as f64)
+            .collect::<Vec<_>>(),
+        distinct = profiles
+            .iter()
+            .map(|p| p.distinct as f64)
+            .collect::<Vec<_>>(),
+        fits = profiles
+            .iter()
+            .map(|p| p.fits.unwrap_or(f64::NAN))
+            .collect::<Vec<_>>()
+    )
+    .into();
+    // The texts that `"smart"` read as missing, by column.
+    let mut residues: Vec<(String, Vec<String>)> = Vec::new();
+    for r in read
+        .replaced
+        .iter()
+        .filter(|r| r.why == Replacement::Residue)
+    {
+        let column = &header[r.column];
+        match residues.iter_mut().find(|(c, _)| c == column) {
+            Some((_, texts)) => texts.push(r.text.clone()),
+            None => residues.push((column.clone(), vec![r.text.clone()])),
+        }
+    }
+    let na_strings_in: Robj = {
+        let mut l = List::from_values(residues.iter().map(|(_, t)| Robj::from(t.clone())));
+        l.set_names(residues.iter().map(|(c, _)| c.as_str()))?;
+        l.into()
+    };
     let places: Robj = match read.places {
         Some(p) => list!(taken = p.taken as i32, of = p.of as i32).into(),
         None => ().into(),
@@ -807,6 +869,8 @@ fn written(header: &[String], specs: &[ColumnSpec], mut read: Read, label: &str)
         replaced = replaced,
         decided = decided,
         places = places,
+        profiles = profiles,
+        na_strings_in = na_strings_in,
         message = match message {
             Some(m) => Robj::from(m),
             None => ().into(),
@@ -932,7 +996,8 @@ impl Vector {
     /// The kind of the stored cells.
     fn kind(&self) -> Kind {
         match self.form {
-            Form::Text | Form::Factor => Kind::Text,
+            Form::Text => Kind::Text,
+            Form::Factor => Kind::Factor(self.levels.clone()),
             Form::Logical => Kind::Logical,
             Form::Integer => Kind::Integer,
             Form::Double => Kind::Double,

@@ -190,7 +190,8 @@ r8read_table <- function(
     delimiter,
     encoding,
     time_zone,
-    limit = 1000L
+    limit = 1000L,
+    profile = !is.null(type)
   )
   if (nrow(read[["unread"]]) > 0L || read[["lines"]][["all"]] > 0) {
     report <- if (is.null(type)) {
@@ -307,7 +308,8 @@ r8check_file <- function(
     delimiter,
     encoding,
     time_zone,
-    limit = as.integer(limit)
+    limit = as.integer(limit),
+    profile = TRUE
   )
   file_report(file, read, against, columns, as.integer(limit))
 } # /R8.io::r8check_file
@@ -577,6 +579,7 @@ file_format <- function(file, format, delimiter, encoding = NULL) {
 #'   As [r8read_table()] takes them.
 #' @param declared What `declared_columns()` gives.
 #' @param limit Integer: The cells that do not read that each column lists.
+#' @param profile Logical: Whether the read describes each column for a report.
 #'
 #' @return What `read_delimited()` or `read_parquet()` gives, with data frames; signals
 #'   `r8_argument_error` and `r8_file_error`.
@@ -598,7 +601,8 @@ read_file <- function(
   delimiter,
   encoding,
   time_zone,
-  limit
+  limit,
+  profile = FALSE
 ) {
   form <- file_format(file, format, delimiter, encoding)
   cell <- cell_arguments(
@@ -632,7 +636,8 @@ read_file <- function(
       cell[["categoricals"]],
       limit,
       cell[["time_zone"]],
-      basename(file)
+      basename(file),
+      profile
     )
   } else {
     read_delimited(
@@ -652,7 +657,8 @@ read_file <- function(
       cell[["categoricals"]],
       limit,
       cell[["time_zone"]],
-      basename(file)
+      basename(file),
+      profile
     )
   }
   read_outcome(res, basename(file), declared, cell[["recode_in"]])
@@ -821,7 +827,14 @@ read_outcome <- function(res, label, declared, recode_in) {
       res[["columns"]][[name]] <- factor(x, sort(unique(x), method = "radix"))
     }
   }
-  for (part in c("unread", "cells", "recoded", "replaced", "decided")) {
+  for (part in c(
+    "unread",
+    "cells",
+    "recoded",
+    "replaced",
+    "decided",
+    "profiles"
+  )) {
     res[[part]] <- list_frame(res[[part]])
   }
   if (length(recode_in) > 0L) {
