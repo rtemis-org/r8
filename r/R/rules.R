@@ -607,7 +607,8 @@ col_name <- function(e, env) {
 #' r8summarize(d, list(x = calc(trimmed_mean(x, trim = 0.25))), by = "g")
 #'
 #' @export
-calc <- function(expr) {
+calc <- function(expr, type = NULL) {
+  flags <- calc_flags(type, "calc", "type", nan = FALSE)
   env <- parent.frame()
   e <- substitute(expr)
   if (is.call(e) && identical(e[[1L]], as.name("quote"))) {
@@ -620,7 +621,12 @@ calc <- function(expr) {
     r8_abort(out, class = "r8_declaration_error")
   }
   structure(
-    list(expr = out[["invariant"]], call = e, functions = as.list(calls)),
+    list(
+      expr = out[["invariant"]],
+      call = e,
+      functions = as.list(calls),
+      flags = flags
+    ),
     class = "r8_calc"
   )
 } # /R8::calc

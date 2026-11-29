@@ -233,7 +233,12 @@ r8set_types <- function(
     at <- match(of[[k]], names(columns))
     columns <- append(columns, read[["columns"]][names(of)[[k]]], after = at)
   }
-  out <- R8::Raven(columns)
+  out <- raven_of_read(
+    columns,
+    if (length(types) > 0L) {
+      declared_columns(R8::type_table(columns = types, open = TRUE))
+    }
+  )
   if (length(types) > 0L) {
     R8::r8validate(out, R8::type_table(columns = types, open = TRUE))
   }

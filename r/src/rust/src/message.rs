@@ -208,6 +208,18 @@ fn expected(key: &str) -> (&'static str, Wants) {
         "rule" => ("a rule, such as rule(age >= 18)", Wants::Other),
         "columns_list" => ("a named list, such as list(bmi = w / h^2)", Wants::Other),
         "column_name" => ("the name of a new column, one string", Wants::Other),
+        "flags_type" => (
+            "type_double() with `infinite = TRUE`, `nan = TRUE`, or both, and no bounds",
+            Wants::Other,
+        ),
+        "flag_infinite" => (
+            "type_double(infinite = TRUE), with no bounds; a rule's expression gives no NaN, which it reads as missing",
+            Wants::Other,
+        ),
+        "flags_types" => (
+            "a named list of type_double() with `infinite = TRUE`, `nan = TRUE`, or both, by column",
+            Wants::Other,
+        ),
         "schema" => (
             "an R8 type, a typed function of new_function(), or an R8 value",
             Wants::Schema,
@@ -330,6 +342,9 @@ fn r8_argument_refused(fun: &str, arg: &str, x: Robj, expected: &str) -> String 
 fn r8_rownames_message(kind: &str, name: &str) -> String {
     match kind {
         "both" => "`rownames_to` keeps the row names in a column, and `drop_rownames = TRUE` drops them; a call gives one of them.".to_string(),
+        "types" => format!(
+            "`types` names `{name}`, which is not a column of `x`; it names columns of doubles of `x`."
+        ),
         "exists" => format!(
             "`rownames_to` names `{name}`, which is a column of `x`; it names a new column, such as rownames_to = \"rowname\"."
         ),
@@ -337,8 +352,87 @@ fn r8_rownames_message(kind: &str, name: &str) -> String {
     }
 }
 
+/// A column name as R code writes it: as it is where it is a syntactic name,
+/// and in backticks otherwise.
+fn r_name(n: &str) -> String {
+    let mut c = n.chars();
+    let syntactic = c
+        .next()
+        .is_some_and(|f| f.is_ascii_alphabetic() || f == '.')
+        && n.chars()
+            .all(|ch| ch.is_ascii_alphanumeric() || ch == '.' || ch == '_');
+    if syntactic {
+        n.to_string()
+    } else {
+        format!("`{n}`")
+    }
+}
+
+/// The closing line of the problems of a table whose extra columns of doubles
+/// hold infinite values (`not_finite`) or NaN (`nan_value`): the call that admits
+/// them, `r8to_raven(x, types = )` for a table made from data, and
+/// `calc(type = )` for a computed column; `""` where no problem is of these.
+///
+/// @param codes Character: The codes of the problems.
+/// @param paths Character: Their paths.
+/// @param context Character \{"raven", "calc"\}.
+/// @return Character: The line.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_flags_closing(codes: Vec<String>, paths: Vec<String>, context: &str) -> String {
+    let mut columns: Vec<(String, bool, bool)> = Vec::new();
+    for (code, path) in codes.iter().zip(&paths) {
+        let (infinite, nan) = match code.as_str() {
+            "not_finite" => (true, false),
+            "nan_value" => (false, true),
+            _ => continue,
+        };
+        let column = path
+            .trim_start_matches('/')
+            .split('/')
+            .next()
+            .unwrap_or_default()
+            .replace("~1", "/")
+            .replace("~0", "~");
+        match columns.iter_mut().find(|(c, _, _)| *c == column) {
+            Some(c) => {
+                c.1 |= infinite;
+                c.2 |= nan;
+            }
+            None => columns.push((column, infinite, nan)),
+        }
+    }
+    if columns.is_empty() {
+        return String::new();
+    }
+    let ty = |infinite: bool, nan: bool| match (infinite, nan) {
+        (true, true) => "type_double(infinite = TRUE, nan = TRUE)",
+        (true, false) => "type_double(infinite = TRUE)",
+        _ => "type_double(nan = TRUE)",
+    };
+    if context == "calc" {
+        let (_, infinite, nan) = columns.iter().fold((String::new(), false, false), |a, c| {
+            (a.0, a.1 | c.1, a.2 | c.2)
+        });
+        return format!(
+            "A computed column of doubles is finite; calc(expr, type = {}) admits these values.",
+            ty(infinite, nan)
+        );
+    }
+    let listed: Vec<String> = columns
+        .iter()
+        .map(|(c, i, n)| format!("{} = {}", r_name(c), ty(*i, *n)))
+        .collect();
+    format!(
+        "A raven's column of doubles is finite; r8to_raven(x, types = list({})) admits these values.",
+        listed.join(", ")
+    )
+}
+
 extendr_module! {
     mod message;
+    fn r8_flags_closing;
     fn r8_rownames_message;
     fn r8_argument_refused;
     fn r8_body_in_rust;

@@ -1312,6 +1312,7 @@ impl<'l> Validator<'l, '_> {
         // The columns of the table, as the checks of facts read them.
         let typed = crate::access::extra_columns(&def.columns, def.open, v);
         let text = |ft: &FieldType| matches!(unwrap_option(ft).0, FieldType::Character(_));
+        let double = |ft: &FieldType| matches!(unwrap_option(ft).0, FieldType::Double(_));
         use crate::ir::Column as _;
         let columns: Vec<crate::access::FactColumn<'_>> = def
             .columns
@@ -1319,11 +1320,13 @@ impl<'l> Validator<'l, '_> {
             .map(|c| crate::access::FactColumn {
                 name: c.field().name.as_str(),
                 text: text(&c.field().ty),
+                double: double(&c.field().ty),
                 of: None,
             })
             .chain(typed.iter().map(|(k, ft, f)| crate::access::FactColumn {
                 name: k,
                 text: text(ft),
+                double: double(ft),
                 of: f.of.as_deref(),
             }))
             .collect();

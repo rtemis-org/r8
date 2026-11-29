@@ -261,7 +261,7 @@ r8read_table <- function(
     R8::.message(read[["message"]], "r8read_table")
   }
   out <- if (is.null(type) || !inherits(type, "r8_type")) {
-    R8::Raven(read[["columns"]])
+    raven_of_read(read[["columns"]], columns)
   } else {
     type(read[["columns"]])
   }
@@ -270,6 +270,44 @@ r8read_table <- function(
   }
   if (is.null(read[["of"]])) out else R8::r8annotate(out, of = read[["of"]])
 } # /R8.io::r8read_table
+
+
+# %% raven_of_read ----
+#' A raven of the columns that a read gives
+#'
+#' A raven's column of doubles is finite; a declared column whose type admits
+#' infinite values or NaN admits them in the raven too.
+#'
+#' @param columns Named list: The columns.
+#' @param declared What `declared_columns()` gives, or `NULL`.
+#'
+#' @return A [R8::Raven].
+#'
+#' @keywords internal
+#' @noRd
+raven_of_read <- function(columns, declared) {
+  types <- declared[["types"]]
+  flags <- list()
+  for (k in intersect(names(types), names(columns))) {
+    t <- unclass(types[[k]])
+    if (identical(t[["kind"]], "option")) {
+      t <- unclass(t[["inner"]])
+    }
+    if (
+      identical(t[["kind"]], "double") &&
+        (isTRUE(t[["infinite"]]) || isTRUE(t[["nan"]]))
+    ) {
+      flags[[k]] <- R8::type_double(
+        infinite = isTRUE(t[["infinite"]]),
+        nan = isTRUE(t[["nan"]])
+      )
+    }
+  }
+  if (length(flags) == 0L) {
+    return(R8::Raven(columns))
+  }
+  R8::r8to_raven(columns, types = flags)
+} # /R8.io::raven_of_read
 
 
 # %% r8check_file ----

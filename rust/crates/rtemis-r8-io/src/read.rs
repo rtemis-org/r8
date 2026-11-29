@@ -1146,8 +1146,36 @@ impl<'s> Reading<'s> {
             }
             return false;
         }
+        // A number that is not finite makes the column one of doubles, and does
+        // not read in it: a column whose kind is inferred is finite.
+        let s = text::trimmed(t);
+        if text::non_finite(s) && self.numbers_so_far() {
+            self.to_double();
+            self.cells.push_missing();
+            self.unreadable(t, row, limit);
+            return false;
+        }
         self.inferred(t);
         true
+    }
+
+    /// Whether the cells read so far are numbers, or none is a value.
+    fn numbers_so_far(&self) -> bool {
+        match &self.cells {
+            Column::Integer(_) | Column::Double(_) => true,
+            Column::Logical(_) => !self.seen,
+            _ => false,
+        }
+    }
+
+    /// Makes the column one of doubles: its integers become doubles, and a column
+    /// without a value becomes one of missing doubles.
+    fn to_double(&mut self) {
+        if let Column::Logical(x) = &self.cells {
+            self.cells = Column::Double(vec![missing_double(); x.len()]);
+            self.seen = true;
+        }
+        self.widen_to_double();
     }
 
     /// Reads a cell of a column whose kind the samples decided: one that fits; an
@@ -1177,6 +1205,10 @@ impl<'s> Reading<'s> {
         } else if numbers && text::marks_identifier(s) {
             self.marked = true;
             self.cells.push_missing();
+            return false;
+        } else if numbers && text::non_finite(s) {
+            self.cells.push_missing();
+            self.unreadable(t, row, limit);
             return false;
         } else if !text::has_digit(t) {
             let e = self.residues.entry(t.to_string()).or_insert((0, row));
@@ -1265,7 +1297,11 @@ impl<'s> Reading<'s> {
             self.cells.push_missing();
             return self.keep(false, &t);
         }
-        if self.cells.push_stored(s, &self.levels, self.zone) {
+        // A stored double that is not finite does not read in a column whose kind
+        // is inferred, which is finite.
+        let inferred = matches!(self.spec.kind, Kind::Infer | Kind::Smart);
+        let finite = !matches!(s, Stored::Double(v) if !v.is_finite());
+        if (finite || !inferred) && self.cells.push_stored(s, &self.levels, self.zone) {
             return self.keep(true, "");
         }
         let t = s.text().unwrap_or_default();

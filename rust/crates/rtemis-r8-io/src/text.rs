@@ -101,14 +101,22 @@ pub fn integer(t: &str, declared: bool) -> Option<i32> {
     i32::try_from(v).ok().filter(|v| *v != i32::MIN)
 }
 
-/// A double, `NaN`, or an infinite value. A whole number, without an exponent and
-/// with no digit but zeros after a point, reads where a double holds it exactly:
-/// `9007199254740993` (2^53 + 1) does not read, and 2^60 does.
+/// Whether `t` is a number of a double that is not finite: `NaN`, `Inf`,
+/// `Infinity`, `-Inf`, or `-Infinity`.
+pub fn non_finite(t: &str) -> bool {
+    matches!(t, "NaN" | "Inf" | "Infinity" | "-Inf" | "-Infinity")
+}
+
+/// A double; `NaN` or an infinite value for a declared column alone, since a
+/// column whose kind is inferred is finite. A whole number, without an exponent
+/// and with no digit but zeros after a point, reads where a double holds it
+/// exactly: `9007199254740993` (2^53 + 1) does not read, and 2^60 does.
 pub fn double(t: &str, declared: bool) -> Option<f64> {
     match t {
-        "NaN" => return Some(f64::NAN),
-        "Inf" | "Infinity" => return Some(f64::INFINITY),
-        "-Inf" | "-Infinity" => return Some(f64::NEG_INFINITY),
+        "NaN" if declared => return Some(f64::NAN),
+        "Inf" | "Infinity" if declared => return Some(f64::INFINITY),
+        "-Inf" | "-Infinity" if declared => return Some(f64::NEG_INFINITY),
+        _ if non_finite(t) => return None,
         _ => {}
     }
     let d = decimal(t)?;

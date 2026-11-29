@@ -1112,10 +1112,12 @@ fn replaced(x: &Robj, changes: &[(&str, SEXP)]) -> Result<Replaced> {
         .ok_or_else(|| fail(format!("`{q}` is not registered")))?;
     let (fields, rules): (&[FieldDef], &[rtemis_r8::ir::RuleDef]) = match def {
         TypeDef::Table(t) => {
-            return Ok(match crate::table::replaced(xs, &q, t, changes, lookup)? {
-                Ok(v) => Replaced::Value(v),
-                Err(errors) => Replaced::Problems(errors),
-            });
+            return Ok(
+                match crate::table::replaced(xs, &q, t, changes, lookup, crate::rview::nil())? {
+                    Ok(v) => Replaced::Value(v),
+                    Err(errors) => Replaced::Problems(errors),
+                },
+            );
         }
         TypeDef::Struct(s) => (&s.fields, &s.rules),
         TypeDef::Enum(e) => {

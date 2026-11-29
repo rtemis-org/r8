@@ -107,7 +107,11 @@ fn a_column_has_the_kind_that_all_its_cells_have() {
         Column::Double(x) if x == [9_007_199_254_740_992.0, -9_007_199_254_740_992.0]));
     assert!(matches!(one(&["", "1", "", ".5"]),
         Column::Double(x) if x[0].is_nan() && x[1..2] == [1.0] && x[2].is_nan() && x[3] == 0.5));
-    assert!(matches!(one(&["1e3", "Inf", "NaN"]), Column::Double(x) if x[1].is_infinite()));
+    // A number that is not finite keeps the column one of doubles, and does not
+    // read in it: an inferred column is finite.
+    assert!(matches!(one(&["1e3", "Inf", "NaN"]),
+        Column::Double(x) if x[0] == 1000.0 && x[1].is_nan() && x[2].is_nan()));
+    assert!(matches!(one(&["Inf", "2"]), Column::Double(x) if x[0].is_nan() && x[1] == 2.0));
     assert_eq!(
         one(&["2020-01-31", "1970-01-02"]),
         Column::Date(vec![18292, 1])

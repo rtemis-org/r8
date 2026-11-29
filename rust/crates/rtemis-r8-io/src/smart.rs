@@ -97,7 +97,8 @@ impl Decider {
         } else if text::integer(t, false).is_some() {
             self.numbers += 1;
             self.integers += 1;
-        } else if text::double(t, false).is_some() {
+        } else if text::double(t, false).is_some() || text::non_finite(t) {
+            // A number that is not finite counts as a double, and does not read.
             self.numbers += 1;
         } else if text::limit(t).is_some() {
             self.numbers += 1;

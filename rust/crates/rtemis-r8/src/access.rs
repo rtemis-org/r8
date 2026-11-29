@@ -345,6 +345,11 @@ pub struct ColumnFacts {
     /// The column whose original texts this column holds, as a companion column
     /// of a read holds those of the cells that the read replaced.
     pub of: Option<String>,
+    /// The column of doubles admits infinite values, which an extra column of
+    /// doubles does not without it.
+    pub infinite: bool,
+    /// The column of doubles admits NaN.
+    pub nan: bool,
 }
 
 /// A column of a table as the checks of facts read it: its name, whether it
@@ -355,6 +360,8 @@ pub struct FactColumn<'a> {
     pub name: &'a str,
     /// Whether its cells are texts.
     pub text: bool,
+    /// Whether its cells are doubles.
+    pub double: bool,
     /// The column that its fact `of` names.
     pub of: Option<&'a str>,
 }
@@ -363,9 +370,9 @@ impl ColumnFacts {
     /// The first fact of the column `name` that does not hold, as the code of its
     /// problem and its message, among `columns`, the columns of its table: a unit
     /// is not empty and has no surrounding spaces (`unit_blank`); a description is
-    /// not empty (`description_blank`); and `of` names another column of the
-    /// table, which holds no `of` of its own, from a column of text
-    /// (`column_of`).
+    /// not empty (`description_blank`); `infinite` and `nan` are of a column of
+    /// doubles (`column_flags`); and `of` names another column of the table,
+    /// which holds no `of` of its own, from a column of text (`column_of`).
     pub fn refused(
         &self,
         name: &str,
@@ -385,9 +392,17 @@ impl ColumnFacts {
                 "a description is not empty".to_string(),
             ));
         }
+        let own = columns.iter().find(|c| c.name == name);
+        if (self.infinite || self.nan) && own.is_some_and(|c| !c.double) {
+            return Some((
+                "column_flags",
+                format!(
+                    "`infinite` and `nan` are facts of a column of doubles, and `{name}` holds no doubles"
+                ),
+            ));
+        }
         let of = self.of.as_deref()?;
         let named = columns.iter().find(|c| c.name == of);
-        let own = columns.iter().find(|c| c.name == name);
         let why = match named {
             None => format!("`of` names another column of the table; `{of}` is not a column"),
             Some(_) if of == name => {
@@ -406,7 +421,8 @@ impl ColumnFacts {
     }
 
     /// The facts as the members of their object in `"$facts"`, by name; `None`
-    /// where the column has none.
+    /// where the column has none. `infinite` and `nan` are in the column's type
+    /// in `"$columns"`, and not here.
     pub fn members(&self) -> Option<serde_json::Map<String, serde_json::Value>> {
         let mut m = serde_json::Map::new();
         for (k, v) in [

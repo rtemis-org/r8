@@ -4,7 +4,7 @@
 \alias{r8to_raven}
 \title{A data frame as a raven}
 \usage{
-r8to_raven(x, rownames_to = NULL, drop_rownames = FALSE)
+r8to_raven(x, rownames_to = NULL, drop_rownames = FALSE, types = NULL)
 }
 \arguments{
 \item{x}{A data frame, a named list of columns, or a table.}
@@ -13,6 +13,10 @@ r8to_raven(x, rownames_to = NULL, drop_rownames = FALSE)
 holds the row names, as R stores them.}
 
 \item{drop_rownames}{Logical: Drop row names other than the default integers.}
+
+\item{types}{Optional named list: For a column of doubles by name,
+\code{type_double()} with \code{infinite = TRUE}, \code{nan = TRUE}, or both, which admits
+those values in it. A raven's column of doubles is finite otherwise.}
 }
 \value{
 A value of \code{R8::Raven}.
@@ -26,5 +30,9 @@ keeps them in a new first column, or drops them.
 \examples{
 r8to_raven(mtcars, rownames_to = "model")
 r8to_raven(iris[51:53, ], drop_rownames = TRUE)
+r8to_raven(
+  data.frame(ratio = c(1, Inf)),
+  types = list(ratio = type_double(infinite = TRUE))
+)
 
 }

@@ -1371,7 +1371,16 @@ impl<'a> Access<'a> for RView<'a> {
             RView::Whole(c) => c,
             _ => return Err(r_type(format!("column `{name}` is absent"))),
         };
-        infer_column(col).ok_or_else(|| {
+        // A column of doubles admits infinite values and NaN where its facts, or
+        // those of the table that a call makes, say so.
+        let flags = match self {
+            RView::Whole(_) => {
+                let f = self.column_facts(name).unwrap_or_default();
+                (f.infinite, f.nan)
+            }
+            _ => column_flags(name),
+        };
+        infer_column(col).map(|t| with_flags(t, flags)).ok_or_else(|| {
             let class = attr(col, sym_class());
             let class = (!is_null(class)).then(|| string_elt(class, 0)).flatten();
             let is = match &class {
@@ -1409,6 +1418,8 @@ impl<'a> Access<'a> for RView<'a> {
             out.unit = text("unit");
             out.description = text("description");
             out.of = text("of");
+            out.infinite = is_flag(list_member(of, "infinite"));
+            out.nan = is_flag(list_member(of, "nan"));
         }
         Ok(out)
     }
@@ -1692,6 +1703,75 @@ pub(crate) fn table_rows(x: SEXP) -> Read<u64> {
     ))
 }
 
+thread_local! {
+    /// The flags `infinite` and `nan` of the extra columns of the table that a
+    /// call makes, by name, which a draft's columns hold in no facts.
+    static COLUMN_FLAGS: std::cell::RefCell<std::collections::HashMap<String, (bool, bool)>> =
+        std::cell::RefCell::default();
+}
+
+/// Runs `f` with `flags` as the flags of the extra columns of the table that
+/// it makes, and restores those of the caller.
+pub(crate) fn with_column_flags<T>(
+    flags: std::collections::HashMap<String, (bool, bool)>,
+    f: impl FnOnce() -> T,
+) -> T {
+    let before = COLUMN_FLAGS.with(|c| c.replace(flags));
+    let out = f();
+    COLUMN_FLAGS.with(|c| c.replace(before));
+    out
+}
+
+/// The flags of the extra column `name` of the table that a call makes.
+fn column_flags(name: &str) -> (bool, bool) {
+    COLUMN_FLAGS.with(|c| c.borrow().get(name).copied().unwrap_or_default())
+}
+
+/// The flags `infinite` and `nan` of the facts `facts`, a named list by column,
+/// or `NULL`.
+pub(crate) fn flags_of(facts: SEXP) -> std::collections::HashMap<String, (bool, bool)> {
+    let mut out = std::collections::HashMap::new();
+    if sexptype(facts) != SEXPTYPE::VECSXP {
+        return out;
+    }
+    let names = attr(facts, sym_names());
+    for i in 0..xlen(facts) {
+        let f = unsafe { VECTOR_ELT(facts, i as R_xlen_t) };
+        if sexptype(f) != SEXPTYPE::VECSXP {
+            continue;
+        }
+        let flags = (
+            is_flag(list_member(f, "infinite")),
+            is_flag(list_member(f, "nan")),
+        );
+        if (flags.0 || flags.1)
+            && let Some(n) = string_elt(names, i)
+        {
+            out.insert(n.into_owned(), flags);
+        }
+    }
+    out
+}
+
+/// Whether `x` is `TRUE`.
+fn is_flag(x: Option<SEXP>) -> bool {
+    x.is_some_and(|x| {
+        sexptype(x) == SEXPTYPE::LGLSXP && xlen(x) == 1 && unsafe { LOGICAL_ELT(x, 0) } == 1
+    })
+}
+
+/// The column type `t` with the flags `infinite` and `nan` of a column of
+/// doubles.
+pub(crate) fn with_flags(t: FieldType, (infinite, nan): (bool, bool)) -> FieldType {
+    match t {
+        FieldType::Option { inner } => FieldType::Option {
+            inner: Box::new(with_flags(*inner, (infinite, nan))),
+        },
+        FieldType::Double(d) => FieldType::Double(rtemis_r8::ir::DoubleType { infinite, nan, ..d }),
+        other => other,
+    }
+}
+
 /// The column type of an extra column of an open table, from its R class;
 /// cells may be missing, so the type is `option()` of the class's type.
 pub(crate) fn infer_column(col: SEXP) -> Option<FieldType> {
@@ -1715,11 +1795,9 @@ pub(crate) fn infer_column(col: SEXP) -> Option<FieldType> {
         match sexptype(col) {
             SEXPTYPE::LGLSXP => FieldType::Logical,
             SEXPTYPE::INTSXP => FieldType::Integer(Default::default()),
-            SEXPTYPE::REALSXP => FieldType::Double(rtemis_r8::ir::DoubleType {
-                infinite: true,
-                nan: true,
-                ..Default::default()
-            }),
+            // Finite, unless the column's facts admit infinite values or NaN
+            // (`with_flags()`).
+            SEXPTYPE::REALSXP => FieldType::Double(rtemis_r8::ir::DoubleType::default()),
             SEXPTYPE::STRSXP => FieldType::Character(Default::default()),
             _ => return None,
         }

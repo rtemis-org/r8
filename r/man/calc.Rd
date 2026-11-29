@@ -4,7 +4,7 @@
 \alias{calc}
 \title{Declare an expression}
 \usage{
-calc(expr)
+calc(expr, type = NULL)
 }
 \arguments{
 \item{expr}{Expression: The expression, over the columns of a table.}

@@ -1288,6 +1288,7 @@ impl Decoder<'_> {
                 r
             }
         };
+        let facts = with_flag_facts(facts, &v)?;
         let rows = crate::rview::list_rows(unsafe { df.get() });
         df = List::from_values(at.iter().map(|&i| cols[i].clone())).into();
         let names: Vec<&str> = at.iter().map(|&i| listed[i].as_str()).collect();
@@ -2132,6 +2133,82 @@ fn r8_value_check(x: Robj) -> Result<Robj> {
             Ok(list!(errors = errors_list(&errors)).into())
         }
     })
+}
+
+/// The facts `facts` of a document's table, a named list by column or `NULL`,
+/// with the flags `infinite` and `nan` of each extra column whose type in
+/// `"$columns"` admits infinite values or NaN, which a value of R holds as facts.
+fn with_flag_facts<'a, N: Node<'a>>(facts: Robj, v: &N) -> Result<Robj> {
+    let flags: Vec<(String, bool, bool)> = v
+        .get("$columns")
+        .and_then(Node::entries)
+        .map(|listed| {
+            listed
+                .into_iter()
+                .filter_map(|(k, t)| {
+                    let ft: FieldType = t
+                        .with_value(|x| <FieldType as serde::Deserialize>::deserialize(x))
+                        .ok()?;
+                    match unwrap_option(&ft).0 {
+                        FieldType::Double(d) if d.infinite || d.nan => {
+                            Some((k.to_string(), d.infinite, d.nan))
+                        }
+                        _ => None,
+                    }
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    if flags.is_empty() {
+        return Ok(facts);
+    }
+    let mut keys: Vec<String> = facts
+        .names()
+        .map(|n| n.map(str::to_string).collect())
+        .unwrap_or_default();
+    let mut lists: Vec<Vec<(String, Robj)>> = facts
+        .as_list()
+        .map(|l| {
+            l.values()
+                .map(|f| {
+                    let names: Vec<String> = f
+                        .names()
+                        .map(|n| n.map(str::to_string).collect())
+                        .unwrap_or_default();
+                    let values: Vec<Robj> = f
+                        .as_list()
+                        .map(|x| x.values().collect())
+                        .unwrap_or_default();
+                    names.into_iter().zip(values).collect()
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    for (k, infinite, nan) in flags {
+        let at = match keys.iter().position(|x| *x == k) {
+            Some(at) => at,
+            None => {
+                keys.push(k);
+                lists.push(Vec::new());
+                keys.len() - 1
+            }
+        };
+        if infinite {
+            lists[at].push(("infinite".to_string(), Robj::from(true)));
+        }
+        if nan {
+            lists[at].push(("nan".to_string(), Robj::from(true)));
+        }
+    }
+    let mut out: Robj = List::from_values(lists.into_iter().map(|entries| {
+        let (names, values): (Vec<String>, Vec<Robj>) = entries.into_iter().unzip();
+        let mut l: Robj = List::from_values(values).into();
+        let _ = l.set_names(names);
+        l
+    }))
+    .into();
+    out.set_names(keys)?;
+    Ok(out)
 }
 
 extendr_module! {

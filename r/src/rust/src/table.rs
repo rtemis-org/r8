@@ -23,7 +23,7 @@ use crate::construct::{atomic, factor, problems, with_cache};
 use crate::declare::registry;
 use crate::rview::{
     MAX_ROWS, RView, attr, compact_rows, inherits, is_null, list_rows, set_rows, sexptype,
-    string_elt, strings, sym_names, too_many_rows, xlen,
+    string_elt, strings, sym_class, sym_names, too_many_rows, xlen,
 };
 
 #[allow(improper_ctypes)]
@@ -329,8 +329,10 @@ pub(crate) fn checked(
     if let Some(n) = compact_rows(fields) {
         set_rows(unsafe { draft.get() }, n);
     }
-    let errors = with_cache(|cache| {
-        validate_access(RView::Draft(unsafe { draft.get() }, ""), q, lookup, cache)
+    let errors = crate::rview::with_column_flags(crate::rview::flags_of(facts), || {
+        with_cache(|cache| {
+            validate_access(RView::Draft(unsafe { draft.get() }, ""), q, lookup, cache)
+        })
     });
     if !errors.is_empty() {
         return Ok(Err(errors));
@@ -410,7 +412,10 @@ fn r8_table_new(
             }]);
         };
         let xs = unsafe { columns.get() };
-        let errors = with_cache(|cache| validate_access(RView::Draft(xs, ""), &q, &*docs, cache));
+        let flags = crate::rview::flags_of(unsafe { facts.get() });
+        let errors = crate::rview::with_column_flags(flags, || {
+            with_cache(|cache| validate_access(RView::Draft(xs, ""), &q, &*docs, cache))
+        });
         if !errors.is_empty() {
             return problems(&errors);
         }
@@ -1061,6 +1066,7 @@ pub(crate) fn replaced(
     def: &TableDef,
     changes: &[(&str, SEXP)],
     lookup: &dyn TypeLookup,
+    new_facts: SEXP,
 ) -> Result<std::result::Result<Robj, Vec<ValueError>>> {
     let h = match Held::of(x) {
         Ok(h) => h,
@@ -1164,8 +1170,14 @@ pub(crate) fn replaced(
         open: def.open,
         rules: rules.into_boxed_slice(),
     };
-    let errors = with_cache(|cache| {
-        validate_field_access(RView::Draft(unsafe { draft.get() }, ""), &ty, lookup, cache)
+    // The flags of the columns kept, and those that `new_facts` gives the new.
+    let kept = facts_without(h.facts, &changed);
+    let mut flags = crate::rview::flags_of(unsafe { kept.get() });
+    flags.extend(crate::rview::flags_of(new_facts));
+    let errors = crate::rview::with_column_flags(flags, || {
+        with_cache(|cache| {
+            validate_field_access(RView::Draft(unsafe { draft.get() }, ""), &ty, lookup, cache)
+        })
     });
     if !errors.is_empty() {
         return Ok(Err(errors));
@@ -1176,7 +1188,7 @@ pub(crate) fn replaced(
         set_rows(unsafe { list.get() }, h.rows);
     }
     // The unit and the description of an extra column are those of its vector.
-    let facts = facts_without(h.facts, &changed);
+    let facts = with_facts(unsafe { kept.get() }, new_facts);
     assemble(
         unsafe { list.get() },
         q,
@@ -1186,6 +1198,72 @@ pub(crate) fn replaced(
         lookup,
     )
     .map(Ok)
+}
+
+/// The facts `facts`, a named list by column or `NULL`, with those of `more`,
+/// which replace the facts of a column they name.
+fn with_facts(facts: SEXP, more: SEXP) -> Robj {
+    if is_null(more) || xlen(more) == 0 {
+        return unsafe { Robj::from_sexp(facts) };
+    }
+    let mut keys: Vec<String> = Vec::new();
+    let mut cols: Vec<SEXP> = Vec::new();
+    for (list, replaced) in [(facts, false), (more, true)] {
+        if is_null(list) {
+            continue;
+        }
+        for (i, k) in names_of(list).into_iter().enumerate() {
+            let f = unsafe { VECTOR_ELT(list, i as R_xlen_t) };
+            match keys.iter().position(|x| *x == k) {
+                Some(at) if replaced => cols[at] = f,
+                Some(_) => {}
+                None => {
+                    keys.push(k);
+                    cols.push(f);
+                }
+            }
+        }
+    }
+    let keys: Vec<&str> = keys.iter().map(String::as_str).collect();
+    named_list(&cols, &keys)
+}
+
+/// The table value `x` with the columns `keys` set to `columns`, a list, each new
+/// or replaced, with the facts `facts` of the new ones, such as the flags of a
+/// column that `calc(type = )` computes, or the problems of it.
+///
+/// @param x A value of a table.
+/// @param keys Character: The columns.
+/// @param columns List: The vectors.
+/// @param facts List or `NULL`: The facts of the columns, by name.
+/// @return The value, or the problems.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_table_set(x: Robj, keys: Robj, columns: Robj, facts: Robj) -> Result<Robj> {
+    crate::interrupt::interruptible(unsafe { columns.get() }, || {
+        let xs = unsafe { x.get() };
+        let type_name = crate::value::type_name(xs).ok_or_else(|| fail("not an R8 value"))?;
+        let q = QualifiedName::parse(&type_name).map_err(|e| fail(e.to_string()))?;
+        let docs = registry().snapshot();
+        let Some(TypeDef::Table(def)) = docs.find(&q) else {
+            return Err(fail(format!("`{q}` is not a table")));
+        };
+        let names: Vec<String> = strings(unsafe { keys.get() })
+            .into_iter()
+            .map(|s| s.map(|s| s.into_owned()).unwrap_or_default())
+            .collect();
+        let vs = unsafe { columns.get() };
+        let changes: Vec<(&str, SEXP)> = names
+            .iter()
+            .enumerate()
+            .map(|(i, k)| (k.as_str(), unsafe { VECTOR_ELT(vs, i as R_xlen_t) }))
+            .collect();
+        match replaced(xs, &q, def, &changes, &*docs, unsafe { facts.get() })? {
+            Ok(v) => Ok(v),
+            Err(errors) => problems(&errors),
+        }
+    })
 }
 
 /// The table value `x` with the columns `from` named `to`, or the problems of it. A
@@ -1688,9 +1766,13 @@ fn r8_table_columns(x: Robj) -> Result<List> {
             }
             None => {
                 ty.push(
-                    extra_type(h.column(i), k)
-                        .map(|t| rtemis_r8::ir::notation::notation(&t))
-                        .unwrap_or_default(),
+                    extra_type(
+                        h.column(i),
+                        k,
+                        &rtemis_r8::access::Access::column_facts(v, k).unwrap_or_default(),
+                    )
+                    .map(|t| rtemis_r8::ir::notation::notation(&t))
+                    .unwrap_or_default(),
                 );
                 let f = rtemis_r8::access::Access::column_facts(v, k).unwrap_or_default();
                 unit.push(f.unit);
@@ -1717,6 +1799,19 @@ fn r8_table_columns(x: Robj) -> Result<List> {
     Ok(out)
 }
 
+/// The facts of the extra columns of the table value `x`, by name, as the value
+/// holds them, or `NULL`.
+///
+/// @param x A value of a table.
+/// @return List or `NULL`.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_table_facts(x: Robj) -> Result<Robj> {
+    let h = Held::of(unsafe { x.get() }).map_err(fail)?;
+    Ok(unsafe { Robj::from_sexp(h.facts) })
+}
+
 /// The type object of the columns of the table value `x`, as `r8schema()` gives
 /// it: `type_table()` of each column with its exact type, unit, and description,
 /// closed, with the rules of the value's type. An extra column has the type
@@ -1737,8 +1832,8 @@ fn r8_table_schema(x: Robj) -> Result<Robj> {
             columns.push(c.clone());
             continue;
         }
-        let ty = extra_type(h.column(i), k)?;
         let f = rtemis_r8::access::Access::column_facts(v, k).unwrap_or_default();
+        let ty = extra_type(h.column(i), k, &f)?;
         columns.push(rtemis_r8::ir::ColumnDef {
             field: rtemis_r8::ir::FieldDef {
                 name: rtemis_r8::name::Name::column(k.as_str()).map_err(|e| fail(e.to_string()))?,
@@ -1768,8 +1863,9 @@ fn r8_table_schema(x: Robj) -> Result<Robj> {
 /// The type of the extra column `col`, named `k`, as `r8schema()` and
 /// `r8columns()` state it: the type its vector holds as a raven's column, a
 /// factor with every level of the column, also one that no row holds.
-fn extra_type(col: SEXP, k: &str) -> Result<FieldType> {
+fn extra_type(col: SEXP, k: &str, facts: &rtemis_r8::access::ColumnFacts) -> Result<FieldType> {
     let ty = crate::rview::infer_column(col)
+        .map(|t| crate::rview::with_flags(t, (facts.infinite, facts.nan)))
         .ok_or_else(|| fail(format!("column `{k}` has no type of a column")))?;
     Ok(match ty {
         FieldType::Option { inner, .. } if matches!(*inner, FieldType::Factor { .. }) => {
@@ -1847,6 +1943,7 @@ fn facts_refused(facts: SEXP, h: &Held, names: &[&str]) -> Option<String> {
             rtemis_r8::access::FactColumn {
                 name: n,
                 text: sexptype(c) == SEXPTYPE::STRSXP,
+                double: sexptype(c) == SEXPTYPE::REALSXP && is_null(attr(c, sym_class())),
                 of: all[i].of.as_deref(),
             }
         })
@@ -1919,6 +2016,28 @@ fn bound(xs: &List) -> Result<Robj> {
                     .and_then(|t| string_elt(t, 0))
                     .map(std::borrow::Cow::into_owned)
             };
+            // The flags of a column of doubles, which types state.
+            let flag = |facts: SEXP, column: &str, name: &str| {
+                crate::rview::flags_of(facts)
+                    .get(column)
+                    .is_some_and(|f| if name == "infinite" { f.0 } else { f.1 })
+            };
+            if let Some((column, f)) = first.names.iter().find_map(|n| {
+                ["infinite", "nan"]
+                    .into_iter()
+                    .find(|f| flag(first.facts, n, f) != flag(h.facts, n, f))
+                    .map(|f| (n, f))
+            }) {
+                return Ok(refused(format!(
+                    "column `{column}` of value {} admits {} where that of the first does not, or the reverse; columns of doubles bind where their types agree",
+                    k + 1,
+                    if f == "infinite" {
+                        "infinite values"
+                    } else {
+                        "NaN"
+                    }
+                )));
+            }
             let differs = first.names.iter().find_map(|n| {
                 ["unit", "description", "of"]
                     .into_iter()
@@ -2542,6 +2661,8 @@ extendr_module! {
     fn r8_table_get;
     fn r8_table_columns;
     fn r8_table_schema;
+    fn r8_table_facts;
+    fn r8_table_set;
     fn r8_table_set_facts;
     fn r8_table_rename;
     fn r8_table_sort;

@@ -726,6 +726,19 @@ r8_date_literals <- function(x, datetime) .Call(wrap__r8_date_literals, x, datet
 #' @noRd
 r8_rule_operators <- function() .Call(wrap__r8_rule_operators)
 
+#' The closing line of the problems of a table whose extra columns of doubles
+#' hold infinite values (`not_finite`) or NaN (`nan_value`): the call that admits
+#' them, `r8to_raven(x, types = )` for a table made from data, and
+#' `calc(type = )` for a computed column; `""` where no problem is of these.
+#'
+#' @param codes Character: The codes of the problems.
+#' @param paths Character: Their paths.
+#' @param context Character \{"raven", "calc"\}.
+#' @return Character: The line.
+#' @keywords internal
+#' @noRd
+r8_flags_closing <- function(codes, paths, context) .Call(wrap__r8_flags_closing, codes, paths, context)
+
 #' The message of the row names of a data frame, which a table does not hold:
 #' `"refused"`, row names other than 1 to n; `"both"`, `r8to_raven()` given
 #' `rownames_to` and `drop_rownames = TRUE`; `"exists"`, a `rownames_to` that names
@@ -860,6 +873,28 @@ r8_table_columns <- function(x) .Call(wrap__r8_table_columns, x)
 #' @keywords internal
 #' @noRd
 r8_table_schema <- function(x) .Call(wrap__r8_table_schema, x)
+
+#' The facts of the extra columns of the table value `x`, by name, as the value
+#' holds them, or `NULL`.
+#'
+#' @param x A value of a table.
+#' @return List or `NULL`.
+#' @keywords internal
+#' @noRd
+r8_table_facts <- function(x) .Call(wrap__r8_table_facts, x)
+
+#' The table value `x` with the columns `keys` set to `columns`, a list, each new
+#' or replaced, with the facts `facts` of the new ones, such as the flags of a
+#' column that `calc(type = )` computes, or the problems of it.
+#'
+#' @param x A value of a table.
+#' @param keys Character: The columns.
+#' @param columns List: The vectors.
+#' @param facts List or `NULL`: The facts of the columns, by name.
+#' @return The value, or the problems.
+#' @keywords internal
+#' @noRd
+r8_table_set <- function(x, keys, columns, facts) .Call(wrap__r8_table_set, x, keys, columns, facts)
 
 #' The table value `x` with the facts `facts` of its extra columns.
 #'

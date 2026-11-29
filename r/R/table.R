@@ -188,10 +188,109 @@ table_value <- function(qname, args, type) {
     )
   }
   if (inherits(res, "r8_problems")) {
-    construct_error(res, qname, "", inputs = given[["columns"]], table = TRUE)
+    construct_error(
+      res,
+      qname,
+      "",
+      inputs = given[["columns"]],
+      table = TRUE,
+      closing = flags_closing(res, "raven")
+    )
   }
   res
 } # /R8::table_value
+
+
+# %% flags_closing ----
+#' The closing line of problems of non-finite values in extra columns
+#'
+#' @param res An `r8_problems` object.
+#' @param context Character \{"raven", "calc"\}: Where the columns come from.
+#'
+#' @return Character: The line, or `NULL`.
+#'
+#' @keywords internal
+#' @noRd
+flags_closing <- function(res, context) {
+  errors <- res[["errors"]]
+  line <- r8_flags_closing(
+    as.character(errors[["code"]]),
+    as.character(errors[["path"]]),
+    context
+  )
+  if (nzchar(line)) line
+} # /R8::flags_closing
+
+
+# %% calc_flags ----
+#' The flags of a type that admits non-finite doubles
+#'
+#' @param type Optional `r8_field_type`: `type_double()` with `infinite = TRUE`,
+#'   `nan = TRUE`, or both, and no bounds, or `option()` of one.
+#' @param fun Character: The function, for a message.
+#' @param arg Character: The argument, for a message.
+#' @param nan Logical: Whether the type may admit NaN; `calc()` refuses it, since
+#'   a rule's expression gives no NaN.
+#'
+#' @return List: `infinite` and `nan`, each `TRUE` where the type admits it, or
+#'   `NULL` for no type.
+#'
+#' @keywords internal
+#' @noRd
+calc_flags <- function(type, fun, arg, nan = TRUE) {
+  if (is.null(type)) {
+    return(NULL)
+  }
+  ir <- if (inherits(type, "r8_field_type")) unclass(type)
+  if (identical(ir[["kind"]], "option")) {
+    ir <- unclass(ir[["inner"]])
+  }
+  if (
+    !is.list(ir) ||
+      !identical(ir[["kind"]], "double") ||
+      !all(names(ir) %in% c("kind", "infinite", "nan")) ||
+      !(isTRUE(ir[["infinite"]]) || isTRUE(ir[["nan"]])) ||
+      (!nan && isTRUE(ir[["nan"]]))
+  ) {
+    refuse_argument(
+      fun,
+      arg,
+      type,
+      if (nan) "flags_type" else "flag_infinite",
+      "r8_argument_error"
+    )
+  }
+  list(infinite = TRUE, nan = TRUE)[c(
+    isTRUE(ir[["infinite"]]),
+    isTRUE(ir[["nan"]])
+  )]
+} # /R8::calc_flags
+
+
+# %% raven_of ----
+#' A raven of computed columns with their facts
+#'
+#' @param columns Named list: The columns.
+#' @param facts Named list or `NULL`: The facts of the columns, by name.
+#'
+#' @return A [Raven]; an error names `calc(type = )` for non-finite values.
+#'
+#' @keywords internal
+#' @noRd
+raven_of <- function(columns, facts) {
+  res <- r8_table_new(columns, "R8::Raven", FALSE, facts)
+  if (inherits(res, "r8_problems")) {
+    construct_error(
+      res,
+      "R8::Raven",
+      "",
+      inputs = columns,
+      table = TRUE,
+      closing = flags_closing(res, "calc")
+    )
+  }
+  res
+} # /R8::raven_of
 
 
 # %% table_columns ----
@@ -221,6 +320,12 @@ table_columns <- function(args, name) {
         f[!vapply(f, is.na, NA)]
       })
       names(facts) <- about[["name"]]
+      # The flags of an extra column, which r8_table_columns() states in its type.
+      held <- r8_table_facts(x)
+      for (k in names(held)) {
+        flags <- held[[k]][intersect(c("infinite", "nan"), names(held[[k]]))]
+        facts[[k]] <- c(facts[[k]], flags)
+      }
       columns <- as.list(x)
       # A table of no columns gives its row count.
       if (length(columns) == 0L) {
@@ -309,16 +414,29 @@ default_rownames <- function(x) {
 #' @param rownames_to Optional Character: The name of a new first column that
 #'   holds the row names, as R stores them.
 #' @param drop_rownames Logical: Drop row names other than the default integers.
+#' @param types Optional named list: For a column of doubles by name,
+#'   `type_double()` with `infinite = TRUE`, `nan = TRUE`, or both, which admits
+#'   those values in it. A raven's column of doubles is finite otherwise.
 #'
 #' @return A value of `R8::Raven`.
 #'
 #' @examples
 #' r8to_raven(mtcars, rownames_to = "model")
 #' r8to_raven(iris[51:53, ], drop_rownames = TRUE)
+#' r8to_raven(
+#'   data.frame(ratio = c(1, Inf)),
+#'   types = list(ratio = type_double(infinite = TRUE))
+#' )
 #'
 #' @export
-r8to_raven <- function(x, rownames_to = NULL, drop_rownames = FALSE) {
+r8to_raven <- function(
+  x,
+  rownames_to = NULL,
+  drop_rownames = FALSE,
+  types = NULL
+) {
   check_flag(drop_rownames, "drop_rownames", "r8_argument_error")
+  facts <- types_facts(types)
   if (
     !is.null(rownames_to) &&
       (!is.character(rownames_to) ||
@@ -338,11 +456,11 @@ r8to_raven <- function(x, rownames_to = NULL, drop_rownames = FALSE) {
     r8_abort(r8_rownames_message("both", ""), class = "r8_argument_error")
   }
   if (is_value(x) && inherits(x, "r8_table")) {
-    return(Raven(x))
+    return(raven_from(x, facts))
   }
   if (!is.data.frame(x)) {
     if (is.list(x) && !is.object(x)) {
-      return(Raven(x))
+      return(raven_from(x, facts))
     }
     refuse_argument("r8to_raven", "x", x, "table", "r8_argument_error")
   }
@@ -359,13 +477,90 @@ r8to_raven <- function(x, rownames_to = NULL, drop_rownames = FALSE) {
       attr(x, "row.names", exact = TRUE)
     }
     columns <- c(stats::setNames(list(rn), rownames_to), as.list(x))
-    return(Raven(columns))
+    return(raven_from(columns, facts))
   }
   if (drop_rownames && !default_rownames(x)) {
     attr(x, "row.names") <- .set_row_names(nrow(x))
   }
-  Raven(x)
+  raven_from(x, facts)
 } # /R8::r8to_raven
+
+
+# %% types_facts ----
+#' The facts of the argument `types` of r8to_raven()
+#'
+#' @param types Optional named list of `type_double()` with flags.
+#'
+#' @return Named list: The flags `infinite` and `nan` of each column, or `NULL`.
+#'
+#' @keywords internal
+#' @noRd
+types_facts <- function(types) {
+  if (is.null(types)) {
+    return(NULL)
+  }
+  keys <- names(types)
+  if (
+    !is.list(types) ||
+      is.object(types) ||
+      length(types) == 0L ||
+      is.null(keys) ||
+      anyNA(keys) ||
+      !all(nzchar(keys)) ||
+      anyDuplicated(keys) > 0L
+  ) {
+    refuse_argument(
+      "r8to_raven",
+      "types",
+      types,
+      "flags_types",
+      "r8_argument_error"
+    )
+  }
+  out <- lapply(keys, function(k) {
+    calc_flags(types[[k]], "r8to_raven", paste0("types$", k))
+  })
+  names(out) <- keys
+  out
+} # /R8::types_facts
+
+
+# %% raven_from ----
+#' A raven of a data frame, a list, or a table, with facts of its columns
+#'
+#' @param x A data frame, a named list of columns, or a table.
+#' @param facts Optional named list: The flags of columns, by name, from
+#'   `types_facts()`.
+#'
+#' @return A value of `R8::Raven`.
+#'
+#' @keywords internal
+#' @noRd
+raven_from <- function(x, facts) {
+  given <- table_columns(list(x), "Raven")
+  for (k in setdiff(names(facts), names(given[["columns"]]))) {
+    r8_abort(r8_rownames_message("types", k), class = "r8_argument_error")
+  }
+  all <- given[["facts"]]
+  for (k in names(facts)) {
+    all[[k]] <- c(
+      all[[k]][setdiff(names(all[[k]]), c("infinite", "nan"))],
+      facts[[k]]
+    )
+  }
+  res <- r8_table_new(given[["columns"]], "R8::Raven", given[["own"]], all)
+  if (inherits(res, "r8_problems")) {
+    construct_error(
+      res,
+      "R8::Raven",
+      "",
+      inputs = given[["columns"]],
+      table = TRUE,
+      closing = flags_closing(res, "raven")
+    )
+  }
+  res
+} # /R8::raven_from
 
 
 # %% table_result ----
@@ -1265,7 +1460,11 @@ r8set <- function(x, columns, by = NULL, n_threads = NULL) {
     # A table of R's vectors alone: the plan of its checks and its assembly.
     table_calc(x, list(), by %||% character(), FALSE, n_threads, "r8set")
   }
+  facts <- NULL
   if (any(computed)) {
+    flags <- lapply(columns[computed], function(cl) unclass(cl)[["flags"]])
+    names(flags) <- keys[computed]
+    facts <- flags[lengths(flags) > 0L]
     res <- table_calc(
       x,
       columns[computed],
@@ -1277,7 +1476,7 @@ r8set <- function(x, columns, by = NULL, n_threads = NULL) {
     columns[computed] <- res[["columns"]]
     units <- stats::setNames(res[["units"]], keys[computed])
   }
-  res <- .Call(wrap__r8_set_fields, x, keys, columns)
+  res <- r8_table_set(x, keys, unname(columns), facts)
   if (!is_value(res)) {
     if (inherits(res, "r8_problems")) {
       construct_error(
@@ -1286,9 +1485,10 @@ r8set <- function(x, columns, by = NULL, n_threads = NULL) {
         "",
         inputs = columns,
         assignment = "r8set()",
-        closing = if (length(keys) == 1L) {
-          column_closing(x, keys, res[["errors"]])
-        }
+        closing = c(
+          if (length(keys) == 1L) column_closing(x, keys, res[["errors"]]),
+          flags_closing(res, if (any(computed)) "calc" else "raven")
+        )
       )
     }
     fields_refused(x, keys, columns, res)
@@ -1477,7 +1677,8 @@ r8summarize <- function(x, columns, by = NULL, n_threads = NULL) {
     res[["first"]],
     res[["columns"]],
     res[["units"]],
-    names(columns)
+    names(columns),
+    lapply(columns, function(cl) unclass(cl)[["flags"]])
   )
   watch_done("completed")
   out
@@ -1493,12 +1694,14 @@ r8summarize <- function(x, columns, by = NULL, n_threads = NULL) {
 #' @param columns List: The computed vectors.
 #' @param units Character: Their units, `NA` for none.
 #' @param names Character: Their names.
+#' @param flags Optional list: The flags `infinite` and `nan` of each summary,
+#'   from `calc(type = )`, or `NULL` for one without.
 #'
 #' @return A [Raven].
 #'
 #' @keywords internal
 #' @noRd
-summary_table <- function(x, by, first, columns, units, names) {
+summary_table <- function(x, by, first, columns, units, names, flags = NULL) {
   # Sets by `%in%`, 0.3 microseconds here: intersect() and setdiff() take
   # about 6 each in R 4.6, a tenth of a map at the size of rtemis's tuner.
   clash <- names[names %in% by]
@@ -1514,9 +1717,8 @@ summary_table <- function(x, by, first, columns, units, names) {
   keys <- if (length(by) > 0L) {
     as.list(table_result(r8_table_get(x, first, by, 1L), x))
   }
-  out <- Raven(c(keys, columns))
-  # The facts of the keys, and the units of the summaries. A key keeps `of` when
-  # its column is a key too.
+  # The facts of the keys, and the units and the flags of the summaries. A key
+  # keeps `of` when its column is a key too.
   facts <- list()
   if (length(by) > 0L) {
     about <- r8_table_columns(x)
@@ -1536,13 +1738,22 @@ summary_table <- function(x, by, first, columns, units, names) {
       }
     }
   }
+  if (length(by) > 0L) {
+    held <- r8_table_facts(x)
+    for (k in intersect(by, names(held))) {
+      facts[[k]] <- c(
+        facts[[k]],
+        held[[k]][intersect(c("infinite", "nan"), names(held[[k]]))]
+      )
+    }
+  }
   for (k in which(!is.na(units))) {
     facts[[names[[k]]]] <- list(unit = units[[k]])
   }
-  if (length(facts) == 0L) {
-    return(out)
+  for (k in which(lengths(flags) > 0L)) {
+    facts[[names[[k]]]] <- c(facts[[names[[k]]]], flags[[k]])
   }
-  table_result(r8_table_set_facts(out, facts), out)
+  raven_of(c(keys, columns), if (length(facts) > 0L) facts)
 } # /R8::summary_table
 
 
@@ -1913,7 +2124,8 @@ map_calc_run <- function(x, f, columns, by, n_threads, report = NULL) {
     res[["first"]],
     res[["columns"]],
     res[["units"]],
-    columns
+    columns,
+    rep(list(unclass(f)[["flags"]]), length(columns))
   )
 } # /R8::map_calc_run
 

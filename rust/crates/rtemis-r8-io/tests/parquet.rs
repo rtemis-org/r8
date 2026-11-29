@@ -23,7 +23,9 @@ fn read_as(path: &str, kind: impl Fn(&str) -> Kind, options: &ReadOptions) -> (V
 }
 
 fn inferred(path: &str) -> Vec<(String, Column)> {
-    let (h, r) = read_as(path, |_| Kind::Infer, &ReadOptions::default());
+    // The column `d` holds NaN, which a column of declared doubles reads.
+    let kind = |h: &str| if h == "d" { Kind::Double } else { Kind::Infer };
+    let (h, r) = read_as(path, kind, &ReadOptions::default());
     assert!(r.unread.is_empty());
     h.into_iter().zip(r.columns).collect()
 }
@@ -284,9 +286,22 @@ fn a_table_that_is_written_reads_back() {
     .unwrap();
     let path = path.to_str().unwrap().to_string();
     let p = Parquet::open(&path).unwrap();
-    // No text is missing by a code: what was written reads back.
-    let specs = vec![ColumnSpec::new(Kind::Infer).missing(Vec::<String>::new()); 7];
+    // No text is missing by a code: what was written reads back, the doubles,
+    // NaN and infinite ones among them, as declared doubles.
+    let mut specs = vec![ColumnSpec::new(Kind::Infer).missing(Vec::<String>::new()); 7];
+    specs[2] = ColumnSpec::new(Kind::Double).missing(Vec::<String>::new());
     let r = p.read(&specs, &ReadOptions::default()).unwrap();
+    // A column whose kind is inferred is finite: NaN and infinite values do not
+    // read in it.
+    let inferred = vec![ColumnSpec::new(Kind::Infer).missing(Vec::<String>::new()); 7];
+    let unread: Vec<String> = p
+        .read(&inferred, &ReadOptions::default())
+        .unwrap()
+        .unread
+        .iter()
+        .filter_map(|u| u.text.clone())
+        .collect();
+    assert!(unread.iter().any(|t| t == "NaN") && unread.iter().any(|t| t == "Inf"));
     std::fs::remove_file(&path).unwrap();
     assert_eq!(r.rows, n as u64);
     assert_eq!(r.columns[0], Column::Logical(logical));
