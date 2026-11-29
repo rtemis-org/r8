@@ -33,6 +33,12 @@ const WIDTHS: usize = 100;
 /// The greatest whole number below which a double holds every one, 2^53.
 const WHOLE: i64 = 9_007_199_254_740_992;
 
+/// The name of the column of the original texts of the column `column`
+/// ([`Read::texts`]): `crp.text` of `crp`.
+pub fn text_column_name(column: &str) -> String {
+    format!("{column}.text")
+}
+
 /// The domain of R8's integers, -2147483647 to 2147483647.
 fn in_domain(v: i64) -> bool {
     v.unsigned_abs() <= i32::MAX as u64
@@ -135,6 +141,9 @@ pub struct ColumnSpec {
     /// Whether a type declares the kind; a column of text that `"none"` reads is
     /// not declared.
     pub declared: bool,
+    /// Whether the read keeps the original text of each cell that did not read as
+    /// written, in [`Read::texts`].
+    pub keep_text: bool,
 }
 
 impl ColumnSpec {
@@ -149,6 +158,7 @@ impl ColumnSpec {
             recode: Vec::new(),
             limits: Limits::default(),
             declared,
+            keep_text: false,
         }
     }
 }
@@ -616,6 +626,14 @@ pub struct Read {
     pub categoricals: Vec<(usize, Vec<String>)>,
     /// What a report states of each column, where [`ReadOptions::profile`] asks.
     pub profiles: Vec<Profile>,
+    /// The original texts of each column whose spec keeps them
+    /// ([`ColumnSpec::keep_text`]), by column: the text of each cell that did not
+    /// read as written, and a missing cell where the cell read as written. A cell
+    /// reads as written where its text is of the column's kind, is a text of a
+    /// column of text, or is empty and missing. A missing code that is not empty, a
+    /// text of `recode`, a limit, a text that `"smart"` makes missing, and a text
+    /// that does not read are kept.
+    pub texts: Vec<(usize, Texts)>,
 }
 
 /// A column while it is read.
@@ -668,6 +686,9 @@ struct Reading<'s> {
     smart_again: bool,
     /// Whether the column keeps the kind of its stored cells.
     kept: bool,
+    /// The original texts of the cells that did not read as written, where the
+    /// spec keeps them.
+    texts: Option<Texts>,
 }
 
 /// What the stored cells of a column are, as far as they are read.
@@ -726,6 +747,7 @@ impl<'s> Reading<'s> {
             marked: false,
             smart_again: false,
             kept: false,
+            texts: spec.keep_text.then(Texts::default),
         }
     }
 
@@ -769,6 +791,21 @@ impl<'s> Reading<'s> {
         self.codes.fill((0, u64::MAX));
         self.residues.clear();
         self.limits.clear();
+        if self.texts.is_some() {
+            self.texts = Some(Texts::default());
+        }
+    }
+
+    /// Keeps the text `t` of a cell that did not read as written, and a missing
+    /// cell for one that did, where the spec keeps the texts.
+    fn keep(&mut self, written: bool, t: &str) {
+        if let Some(texts) = &mut self.texts {
+            if written {
+                texts.push_missing();
+            } else {
+                texts.push(t);
+            }
+        }
     }
 
     /// Whether the rules of `"smart"` read the column again as text: a cell marks
@@ -795,6 +832,12 @@ impl<'s> Reading<'s> {
     }
 
     fn text_cell(&mut self, t: &str, quoted: bool, row: u64, limit: usize) {
+        let written = self.read_text(t, quoted, row, limit);
+        self.keep(written, t);
+    }
+
+    /// Reads the text of a cell; `true` where it reads as written.
+    fn read_text(&mut self, t: &str, quoted: bool, row: u64, limit: usize) -> bool {
         if let Some(code) = self.missing_code(t, quoted) {
             self.quoted |= quoted
                 && (t.is_empty() || t == "NA")
@@ -804,7 +847,8 @@ impl<'s> Reading<'s> {
                 c.0 += 1;
                 c.1 = c.1.min(row);
             }
-            return self.cells.push_missing();
+            self.cells.push_missing();
+            return t.is_empty();
         }
         if let Some(k) = self.spec.recode.iter().position(|(from, _)| *from == *t) {
             let v = &self.spec.recode[k].1;
@@ -816,55 +860,63 @@ impl<'s> Reading<'s> {
                 self.recoded_first[k] = self.recoded_first[k].min(row);
                 self.considered += 1;
                 self.fits += 1;
-                return;
+                return false;
             }
         }
         if self.smart {
             return self.smart_cell(t, row, limit);
         }
         if self.typed || self.spec.kind != Kind::Infer || matches!(self.cells, Column::Text(_)) {
-            if !self.cells.push(t, true, &self.levels, self.zone) && !self.limited(t, row) {
+            if self.cells.push(t, true, &self.levels, self.zone) {
+                return true;
+            }
+            if !self.limited(t, row) {
                 self.cells.push_missing();
                 self.unreadable(t, row, limit);
             }
-            return;
+            return false;
         }
         self.inferred(t);
+        true
     }
 
     /// Reads a cell of a column whose kind the samples decided: one that fits; an
     /// integer that meets a fraction, which makes the column double; a limit; a
     /// number that marks identifiers, which makes the column text; a text without a
     /// digit, which is missing; and a text with a digit, which does not read.
-    fn smart_cell(&mut self, t: &str, row: u64, limit: usize) {
+    /// `true` where the cell reads as written.
+    fn smart_cell(&mut self, t: &str, row: u64, limit: usize) -> bool {
         self.considered += 1;
         if self.cells.push(t, false, &self.levels, self.zone) {
             self.fits += 1;
-            return;
+            return true;
         }
         let s = text::trimmed(t);
         if matches!(self.cells, Column::Integer(_)) && text::double(s, false).is_some() {
             self.widen_to_double();
             self.cells.push(t, false, &self.levels, self.zone);
             self.fits += 1;
-            return;
+            return true;
         }
         let numbers = matches!(self.cells, Column::Integer(_) | Column::Double(_));
         if numbers && text::limit(s).is_some() {
             self.fits += 1;
             if self.limited(t, row) {
-                return;
+                return false;
             }
         } else if numbers && text::marks_identifier(s) {
             self.marked = true;
-            return self.cells.push_missing();
+            self.cells.push_missing();
+            return false;
         } else if !text::has_digit(t) {
             let e = self.residues.entry(t.to_string()).or_insert((0, row));
             e.0 += 1;
-            return self.cells.push_missing();
+            self.cells.push_missing();
+            return false;
         }
         self.cells.push_missing();
         self.unreadable(t, row, limit);
+        false
     }
 
     /// Reads a limit in a column of numbers as its number times its side's factor;
@@ -926,25 +978,37 @@ impl<'s> Reading<'s> {
     /// read by its text, as `recode` names it, or does not read.
     fn stored(&mut self, s: &Stored<'_>, row: u64, limit: usize) {
         match s {
-            Stored::Missing => return self.cells.push_missing(),
+            Stored::Missing => {
+                self.cells.push_missing();
+                return self.keep(true, "");
+            }
             Stored::Text { text, quoted } => return self.text_cell(text, *quoted, row, limit),
             _ => {}
         }
         if self.stored_missing(s) {
-            return self.cells.push_missing();
+            let t = s.text().unwrap_or_default();
+            if let Some(code) = self.missing_code(&t, false) {
+                let c = &mut self.codes[code];
+                c.0 += 1;
+                c.1 = c.1.min(row);
+            }
+            self.cells.push_missing();
+            return self.keep(false, &t);
         }
         if self.cells.push_stored(s, &self.levels, self.zone) {
-            return;
+            return self.keep(true, "");
         }
         let t = s.text().unwrap_or_default();
         if let Some(k) = self.spec.recode.iter().position(|(from, _)| *from == *t)
             && self.cells.push_scalar(&self.spec.recode[k].1, &self.levels)
         {
             self.recoded[k] += 1;
-            return;
+            self.recoded_first[k] = self.recoded_first[k].min(row);
+            return self.keep(false, &t);
         }
         self.cells.push_missing();
         self.unreadable(&t, row, limit);
+        self.keep(false, &t);
     }
 
     /// Gives an inferred column the kind of its stored cells: logical, integer,
@@ -1191,6 +1255,9 @@ fn finish(columns: Vec<Reading<'_>>, options: &ReadOptions, out: &mut Read) {
                 again: c.smart_again,
                 identifiers: identifiers || c.marked,
             });
+        }
+        if let Some(texts) = c.texts {
+            out.texts.push((k, texts));
         }
         out.columns.push(cells);
     }

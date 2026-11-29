@@ -574,6 +574,130 @@
       }
     },
     {
+      "id": "raven-of-canonical",
+      "op": "canonical",
+      "type": "ns::Raven",
+      "input": {
+        "$length": 2,
+        "Sepal.Length": [
+          5.1,
+          "NaN"
+        ],
+        "Age (years)": [
+          40,
+          null
+        ],
+        "if": [
+          "a",
+          null
+        ],
+        "$columns": {
+          "Sepal.Length": {
+            "kind": "option",
+            "inner": {
+              "kind": "double",
+              "infinite": true,
+              "nan": true
+            }
+          },
+          "Age (years)": {
+            "kind": "option",
+            "inner": {
+              "kind": "double",
+              "infinite": true,
+              "nan": true
+            }
+          },
+          "if": {
+            "kind": "option",
+            "inner": {
+              "kind": "character"
+            }
+          }
+        },
+        "$order": [
+          "if",
+          "Sepal.Length",
+          "Age (years)"
+        ],
+        "$facts": {
+          "Age (years)": {
+            "description": "Age",
+            "unit": "a"
+          },
+          "if": {
+            "of": "Age (years)"
+          }
+        }
+      },
+      "expect": {
+        "json": "{\"$columns\":{\"Age (years)\":{\"inner\":{\"infinite\":true,\"kind\":\"double\",\"nan\":true},\"kind\":\"option\"},\"Sepal.Length\":{\"inner\":{\"infinite\":true,\"kind\":\"double\",\"nan\":true},\"kind\":\"option\"},\"if\":{\"inner\":{\"kind\":\"character\"},\"kind\":\"option\"}},\"$facts\":{\"Age (years)\":{\"description\":\"Age\",\"unit\":\"a\"},\"if\":{\"of\":\"Age (years)\"}},\"$length\":2,\"$order\":[\"if\",\"Sepal.Length\",\"Age (years)\"],\"Age (years)\":[40,null],\"Sepal.Length\":[5.1,\"NaN\"],\"if\":[\"a\",null]}"
+      },
+      "description": "The canonical form writes `of` in `$facts`."
+    },
+    {
+      "id": "raven-of",
+      "op": "hash",
+      "type": "ns::Raven",
+      "input": {
+        "$length": 2,
+        "Sepal.Length": [
+          5.1,
+          "NaN"
+        ],
+        "Age (years)": [
+          40,
+          null
+        ],
+        "if": [
+          "a",
+          null
+        ],
+        "$columns": {
+          "Sepal.Length": {
+            "kind": "option",
+            "inner": {
+              "kind": "double",
+              "infinite": true,
+              "nan": true
+            }
+          },
+          "Age (years)": {
+            "kind": "option",
+            "inner": {
+              "kind": "double",
+              "infinite": true,
+              "nan": true
+            }
+          },
+          "if": {
+            "kind": "option",
+            "inner": {
+              "kind": "character"
+            }
+          }
+        },
+        "$order": [
+          "if",
+          "Sepal.Length",
+          "Age (years)"
+        ],
+        "$facts": {
+          "Age (years)": {
+            "description": "Age",
+            "unit": "a"
+          },
+          "if": {
+            "of": "Age (years)"
+          }
+        }
+      },
+      "expect": {
+        "hash": "sha256:786f434805eb2933951f6adba6ecd6cb79b7cfcc5a60bf454d9878f87db96ac2"
+      },
+      "description": "`of` is outside the hash, as a description is."
+    },
+    {
       "id": "declared-canonical",
       "op": "canonical",
       "type": "ns::Vitals",

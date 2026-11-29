@@ -1403,6 +1403,7 @@ impl<'a> Access<'a> for RView<'a> {
             };
             out.unit = text("unit");
             out.description = text("description");
+            out.of = text("of");
         }
         Ok(out)
     }

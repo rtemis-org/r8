@@ -292,7 +292,7 @@ test_that("rbind() binds values of one table", {
       Raven(x = 1),
       r8annotate(Raven(x = 1), unit = c(x = "kg"))
     ),
-    "units or descriptions"
+    "units, descriptions, or `of`"
   )
   U <- declare_in("tb5", {
     new_table_type(
@@ -354,6 +354,63 @@ test_that("the columns of a table have units and descriptions", {
   bad(r8annotate(r, unit = list(age = "a")), "by the names of columns")
   bad(r8annotate(r, unit = c(age = "a", age = "b")), "by the names of columns")
   bad(r8columns(cases()), "a value of a table")
+})
+
+test_that("a column of original texts names its column, which it follows", {
+  lab <- Raven(
+    id = 1:3,
+    crp = c(1.2, NA, NA),
+    crp.text = c(NA, "<0.3", "hemolyzed")
+  )
+  r <- r8annotate(lab, of = c(crp.text = "crp"))
+  expect_identical(r8columns(r)$of, c(NA, NA, "crp"))
+  expect_identical(r8columns(lab)$of, rep(NA_character_, 3L))
+  # The column it is of keeps it under another name, in rows, sorts, and binds.
+  expect_identical(r8columns(r8rename(r, "crp", "crp_mg"))$of[[3L]], "crp_mg")
+  expect_identical(
+    r8columns(r8rename(r, c("crp", "crp.text"), c("a", "b")))$of,
+    c(NA, NA, "a")
+  )
+  expect_identical(r8columns(r[2:3, ])$of[[3L]], "crp")
+  expect_identical(r8columns(r8sort(r, "id"))$of[[3L]], "crp")
+  expect_identical(r8columns(r8filter(r, rule(id > 1)))$of[[3L]], "crp")
+  expect_identical(r8columns(rbind(r, r))$of[[3L]], "crp")
+  expect_identical(r8columns(Raven(r))$of[[3L]], "crp")
+  # Without its column, or with its column replaced, it is of none.
+  expect_identical(r8columns(r8drop(r, "crp"))$of, c(NA_character_, NA))
+  expect_identical(r8columns(r[, c("id", "crp.text")])$of, c(NA_character_, NA))
+  s <- r
+  s$crp <- c(1, 2, 3)
+  expect_identical(r8columns(s)$of, rep(NA_character_, 3L))
+  expect_identical(
+    r8columns(r8set(r, list(crp = c(1, 2, 3))))$of,
+    rep(NA_character_, 3L)
+  )
+  # A document carries it; equality and the hash leave it out.
+  back <- r8from_json(Raven, r8to_json(r))
+  expect_identical(r8columns(back)$of, c(NA, NA, "crp"))
+  expect_true(r8equal(r, lab))
+  expect_identical(r8hash(r), r8hash(lab))
+  # A summary by both columns keeps it; by the texts alone, it is of none.
+  both <- r8summarize(r, list(n = calc(n())), by = c("crp", "crp.text"))
+  expect_identical(r8columns(both)$of, c(NA, "crp", NA))
+  alone <- r8summarize(r, list(n = calc(n())), by = "crp.text")
+  expect_identical(r8columns(alone)$of, c(NA_character_, NA))
+  expect_identical(
+    r8columns(r8annotate(r, of = c(crp.text = NA)))$of[[3L]],
+    NA_character_
+  )
+  bad <- function(expr, text) {
+    expect_error(expr, text, fixed = TRUE, class = "r8_argument_error")
+  }
+  bad(r8annotate(r, of = c(crp.text = "nope")), "`nope` is not a column")
+  bad(r8annotate(r, of = c(crp.text = "crp.text")), "the column itself")
+  bad(r8annotate(r, of = "crp"), "of = c(crp.text = \"crp\")")
+  expect_error(
+    rbind(r, lab),
+    "units, descriptions, or `of`",
+    fixed = TRUE
+  )
 })
 
 test_that("a table is a field, an implementor, and an argument", {

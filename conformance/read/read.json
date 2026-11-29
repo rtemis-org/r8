@@ -702,6 +702,231 @@
           "line": 2
         }
       }
+    },
+    {
+      "id": "kept-texts-of-replaced-cells",
+      "description": "`keep_text_in` keeps the original text of each cell that did not read as written: a text of `recode_in`, a missing code other than the empty one, a limit, and a text that does not read; a cell that read as written, and an empty one, is missing.",
+      "op": "read",
+      "input": {
+        "text": "lab,note\n1.2,a\n<0.1,b\nhemolyzed,c\n,d\nNA,e\n<0.3,f\n7x,g\n"
+      },
+      "options": {
+        "columns": {
+          "lab": "double"
+        },
+        "recode_in": {
+          "lab": {
+            "<0.1": 0.1
+          }
+        },
+        "na_strings_in": {
+          "lab": [
+            "hemolyzed"
+          ]
+        },
+        "limits": {
+          "below": 0.5
+        },
+        "keep_text_in": [
+          "lab",
+          "note"
+        ]
+      },
+      "expect": {
+        "columns": {
+          "lab": {
+            "kind": "double",
+            "cells": [
+              1.2,
+              0.1,
+              null,
+              null,
+              null,
+              0.15,
+              null
+            ]
+          },
+          "note": {
+            "kind": "character",
+            "cells": [
+              "a",
+              "b",
+              "c",
+              "d",
+              "e",
+              "f",
+              "g"
+            ]
+          }
+        },
+        "texts": {
+          "lab": [
+            null,
+            "<0.1",
+            "hemolyzed",
+            null,
+            "NA",
+            "<0.3",
+            "7x"
+          ],
+          "note": [
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null
+          ]
+        },
+        "unread": [
+          {
+            "column": "lab",
+            "text": "7x",
+            "cells": 1,
+            "first_row": 6
+          }
+        ],
+        "replaced": [
+          {
+            "column": "lab",
+            "text": "<0.1",
+            "value": "0.1",
+            "cells": 1,
+            "first_row": 1,
+            "why": "recoded"
+          },
+          {
+            "column": "lab",
+            "text": "hemolyzed",
+            "value": null,
+            "cells": 1,
+            "first_row": 2,
+            "why": "missing code"
+          },
+          {
+            "column": "lab",
+            "text": "NA",
+            "value": null,
+            "cells": 1,
+            "first_row": 4,
+            "why": "missing code"
+          },
+          {
+            "column": "lab",
+            "text": "<0.3",
+            "value": "0.15",
+            "cells": 1,
+            "first_row": 5,
+            "why": "limit"
+          }
+        ]
+      }
+    },
+    {
+      "id": "kept-texts-of-smart",
+      "description": "Under \"smart\", the texts that it makes missing and the limits it converts are kept where `keep_text_in` names the column.",
+      "op": "read",
+      "input": {
+        "text": "glucose\n5.4\n5.4\n5.4\n5.4\n5.4\n5.4\n5.4\n5.4\n5.4\n5.4\n5.4\n5.4\n5.4\n5.4\n5.4\n5.4\n5.4\npending\n?\n<0.3\n"
+      },
+      "options": {
+        "infer_types": "smart",
+        "limits": {
+          "below": 0.5
+        },
+        "keep_text_in": [
+          "glucose"
+        ]
+      },
+      "expect": {
+        "columns": {
+          "glucose": {
+            "kind": "double",
+            "cells": [
+              5.4,
+              5.4,
+              5.4,
+              5.4,
+              5.4,
+              5.4,
+              5.4,
+              5.4,
+              5.4,
+              5.4,
+              5.4,
+              5.4,
+              5.4,
+              5.4,
+              5.4,
+              5.4,
+              5.4,
+              null,
+              null,
+              0.15
+            ]
+          }
+        },
+        "texts": {
+          "glucose": [
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            "pending",
+            "?",
+            "<0.3"
+          ]
+        }
+      }
+    },
+    {
+      "id": "kept-texts-after-a-read-again",
+      "description": "A column read again as text keeps the texts of its second read: every cell reads as written but for a missing code.",
+      "op": "read",
+      "input": {
+        "text": "a\n1\n2\nx\nNA\n"
+      },
+      "options": {
+        "infer_types": "strict",
+        "keep_text_in": [
+          "a"
+        ]
+      },
+      "expect": {
+        "columns": {
+          "a": {
+            "kind": "character",
+            "cells": [
+              "1",
+              "2",
+              "x",
+              null
+            ]
+          }
+        },
+        "texts": {
+          "a": [
+            null,
+            null,
+            null,
+            "NA"
+          ]
+        }
+      }
     }
   ]
 }

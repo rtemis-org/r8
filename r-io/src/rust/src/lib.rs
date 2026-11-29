@@ -16,7 +16,7 @@ use rtemis_r8_io::parquet::{Column as Out, Parquet, ParquetError, TextColumn, wr
 use rtemis_r8_io::{
     Categoricals, Cells, Column, ColumnSpec, Csv, Encoding, Kind, Limits, MISSING_DATETIME,
     MISSING_INTEGER, Options, Read, ReadOptions, Refused, Replacement, Scalar, Stored, Texts, Zone,
-    decode, is_missing_double, number_text, read_stored,
+    decode, is_missing_double, number_text, read_stored, text_column_name,
 };
 
 const NA_INTEGER: i32 = i32::MIN;
@@ -303,8 +303,30 @@ fn column_specs(
     recode_in: &Robj,
     limits: &Robj,
     limits_in: &Robj,
+    keep_text_in: &Robj,
+    open: bool,
 ) -> std::result::Result<Vec<ColumnSpec>, Robj> {
     let (names, kinds) = (given(names), given(kinds));
+    let keep = given(keep_text_in);
+    for (i, k) in keep.iter().enumerate() {
+        let t = text_column_name(k);
+        let why = if keep[..i].contains(k) {
+            format!("`keep_text_in` names `{k}` twice")
+        } else if !header.contains(k) {
+            format!("`keep_text_in` names `{k}`, which is not a column of the file")
+        } else if header.contains(&t) {
+            format!(
+                "`keep_text_in` names `{k}`, whose column of original texts, `{t}`, is a column of the file already"
+            )
+        } else if !open {
+            format!(
+                "`keep_text_in` adds the column `{t}`, which a closed table type does not hold; a type declared with `open = TRUE` holds it"
+            )
+        } else {
+            continue;
+        };
+        return Err(refused("argument", why));
+    }
     let levels: Vec<Robj> = levels
         .as_list()
         .map(|l| l.values().collect())
@@ -372,6 +394,7 @@ fn column_specs(
                 None => all_limits,
             },
             declared,
+            keep_text: keep.contains(h),
         };
         if limits_in.iter().any(|(n, _)| n == h)
             && !matches!(spec.kind, Kind::Integer | Kind::Double | Kind::Smart)
@@ -496,6 +519,9 @@ macro_rules! or_refused {
 /// @param recode_in List: The values of texts of columns, by name, named vectors.
 /// @param limits Double: The factors of a limit below and above, `NA` for none.
 /// @param limits_in List: Those of columns, by name.
+/// @param keep_text_in Character: The columns whose original texts are kept, each
+///   in a column `<name>.text` after it in `columns`.
+/// @param open Logical: Whether the type is open, or there is none.
 /// @param categoricals Integer: The most levels of an inferred column of text and
 ///   of integer codes read as categorical, 0 for none.
 /// @param limit Integer: The cells that do not read that each column lists.
@@ -521,6 +547,8 @@ fn read_delimited(
     recode_in: Robj,
     limits: Robj,
     limits_in: Robj,
+    keep_text_in: Robj,
+    open: bool,
     categoricals: Robj,
     limit: i32,
     time_zone: &str,
@@ -572,7 +600,9 @@ fn read_delimited(
             &na_strings_in,
             &recode_in,
             &limits,
-            &limits_in
+            &limits_in,
+            &keep_text_in,
+            open
         ));
         let read = match csv.read(&specs, &options) {
             Ok(r) => r,
@@ -585,7 +615,7 @@ fn read_delimited(
 /// Reads a Parquet file.
 ///
 /// @param path Character: The file.
-/// @param names,kinds,levels,other,na_strings,na_strings_in,recode_in,limits,limits_in,categoricals,limit,time_zone,label,profile
+/// @param names,kinds,levels,other,na_strings,na_strings_in,recode_in,limits,limits_in,keep_text_in,open,categoricals,limit,time_zone,label,profile
 ///   As `read_delimited()` takes them.
 /// @return List: what was read, or `refused` and `message`.
 /// @keywords internal
@@ -603,6 +633,8 @@ fn read_parquet(
     recode_in: Robj,
     limits: Robj,
     limits_in: Robj,
+    keep_text_in: Robj,
+    open: bool,
     categoricals: Robj,
     limit: i32,
     time_zone: &str,
@@ -635,7 +667,9 @@ fn read_parquet(
             &na_strings_in,
             &recode_in,
             &limits,
-            &limits_in
+            &limits_in,
+            &keep_text_in,
+            open
         ));
         let read = match file.read(&specs, &options) {
             Ok(r) => r,
@@ -651,7 +685,7 @@ fn read_parquet(
 /// cell.
 ///
 /// @param columns List: The vectors, by name.
-/// @param names,kinds,levels,other,na_strings,na_strings_in,recode_in,limits,limits_in,categoricals,limit,time_zone,label,profile
+/// @param names,kinds,levels,other,na_strings,na_strings_in,recode_in,limits,limits_in,keep_text_in,open,categoricals,limit,time_zone,label,profile
 ///   As `read_delimited()` takes them.
 /// @return List: what was read, or `refused` and `message`.
 /// @keywords internal
@@ -669,6 +703,8 @@ fn read_vectors(
     recode_in: Robj,
     limits: Robj,
     limits_in: Robj,
+    keep_text_in: Robj,
+    open: bool,
     categoricals: Robj,
     limit: i32,
     time_zone: &str,
@@ -691,7 +727,9 @@ fn read_vectors(
             &na_strings_in,
             &recode_in,
             &limits,
-            &limits_in
+            &limits_in,
+            &keep_text_in,
+            open
         ));
         // A factor that no type declares keeps its levels.
         for (spec, v) in specs.iter_mut().zip(&vectors) {
@@ -724,16 +762,35 @@ fn parquet_refused(e: ParquetError) -> Robj {
 fn written(header: &[String], specs: &[ColumnSpec], mut read: Read, label: &str) -> Result<Robj> {
     let row = |r: u64| r as i32 + 1;
     let message = rtemis_r8_io::message::smart_read(label, header, &read);
-    let mut columns: Vec<Robj> = Vec::with_capacity(header.len());
+    // Each column of original texts follows its column.
+    let n = header.len() + read.texts.len();
+    let (mut columns, mut names): (Vec<Robj>, Vec<String>) =
+        (Vec::with_capacity(n), Vec::with_capacity(n));
+    let mut of: Vec<(String, String)> = Vec::with_capacity(read.texts.len());
+    let mut kept = std::mem::take(&mut read.texts).into_iter().peekable();
     for (k, (c, s)) in read.columns.drain(..).zip(specs).enumerate() {
         let kind = match read.categoricals.iter().find(|(column, _)| *column == k) {
             Some((_, levels)) => Kind::Factor(levels.clone()),
             None => s.kind.clone(),
         };
         columns.push(vector(&c, &kind)?);
+        names.push(header[k].clone());
+        if let Some((_, t)) = kept.next_if(|(column, _)| *column == k) {
+            let name = text_column_name(&header[k]);
+            columns.push(texts(&t));
+            names.push(name.clone());
+            of.push((name, header[k].clone()));
+        }
     }
     let mut columns: Robj = List::from_values(columns).into();
-    columns.set_attrib("names", strings(header.len(), |i| Some(&header[i])))?;
+    columns.set_attrib("names", strings(names.len(), |i| Some(&names[i])))?;
+    let of: Robj = if of.is_empty() {
+        ().into()
+    } else {
+        let mut v = strings(of.len(), |i| Some(&of[i].1));
+        v.set_attrib("names", strings(of.len(), |i| Some(&of[i].0)))?;
+        v
+    };
     let unread = &read.unread;
     let unread: Robj = list!(
         column = strings(unread.len(), |i| Some(&header[unread[i].column])),
@@ -777,7 +834,8 @@ fn written(header: &[String], specs: &[ColumnSpec], mut read: Read, label: &str)
             .iter()
             .map(|w| w.cells as i32)
             .collect::<Vec<_>>(),
-        all = read.other_widths as f64
+        all = read.other_widths as f64,
+        width = header.len() as i32
     )
     .into();
     let replaced = &read.replaced;
@@ -871,6 +929,7 @@ fn written(header: &[String], specs: &[ColumnSpec], mut read: Read, label: &str)
         places = places,
         profiles = profiles,
         na_strings_in = na_strings_in,
+        of = of,
         message = match message {
             Some(m) => Robj::from(m),
             None => ().into(),
@@ -1218,8 +1277,203 @@ fn write_parquet_file(columns: List, path: &str) -> Result<Robj> {
     })
 }
 
+/// The texts of the element `name` of a list of columns, `None` for `NA`.
+fn column_texts(l: &List, name: &str) -> Vec<Option<String>> {
+    let x = rview_element(l, name);
+    x.as_str_iter()
+        .map(|it| {
+            it.map(|s| if s.is_na() { None } else { Some(s.to_string()) })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// The numbers of the element `name` of a list of columns, `NaN` for `NA`.
+fn column_numbers(l: &List, name: &str) -> Vec<f64> {
+    let x = rview_element(l, name);
+    if let Some(s) = x.as_real_slice() {
+        return s.to_vec();
+    }
+    x.as_integer_slice()
+        .map(|s| {
+            s.iter()
+                .map(|&v| {
+                    if v == NA_INTEGER {
+                        f64::NAN
+                    } else {
+                        f64::from(v)
+                    }
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+fn rview_element(l: &List, name: &str) -> Robj {
+    l.iter()
+        .find(|(n, _)| *n == name)
+        .map(|(_, v)| v)
+        .unwrap_or_else(|| Robj::from(()))
+}
+
+fn unread_rows(l: &List) -> Vec<rtemis_r8_io::message::UnreadRow> {
+    let (column, text) = (column_texts(l, "column"), column_texts(l, "text"));
+    let (cells, first) = (column_numbers(l, "cells"), column_numbers(l, "first_row"));
+    (0..column.len())
+        .map(|i| rtemis_r8_io::message::UnreadRow {
+            column: column[i].clone().unwrap_or_default(),
+            text: text[i].clone(),
+            cells: cells[i] as u64,
+            first_row: first[i] as u64,
+        })
+        .collect()
+}
+
+fn replaced_rows(l: &List) -> Vec<rtemis_r8_io::message::ReplacedRow> {
+    let (column, text) = (column_texts(l, "column"), column_texts(l, "text"));
+    let (value, why) = (column_texts(l, "value"), column_texts(l, "why"));
+    let cells = column_numbers(l, "cells");
+    (0..column.len())
+        .map(|i| rtemis_r8_io::message::ReplacedRow {
+            column: column[i].clone().unwrap_or_default(),
+            text: text[i].clone().unwrap_or_default(),
+            value: value[i].clone(),
+            cells: cells[i] as u64,
+            why: why[i].clone().unwrap_or_default(),
+        })
+        .collect()
+}
+
+fn column_rows(l: &List) -> Vec<rtemis_r8_io::message::ColumnRow> {
+    let (column, kind) = (column_texts(l, "column"), column_texts(l, "type"));
+    let decided = column_texts(l, "decided");
+    let (missing, fits) = (column_numbers(l, "missing"), column_numbers(l, "fits"));
+    let distinct = column_numbers(l, "distinct");
+    (0..column.len())
+        .map(|i| rtemis_r8_io::message::ColumnRow {
+            column: column[i].clone().unwrap_or_default(),
+            kind: kind[i].clone().unwrap_or_default(),
+            decided: decided[i].clone().unwrap_or_default(),
+            missing: missing[i] as u64,
+            fits: Some(fits[i]).filter(|f| !f.is_nan()),
+            distinct: distinct[i] as u64,
+        })
+        .collect()
+}
+
+/// The message of the texts that do not read, without the call that gives a report.
+///
+/// @param label Character: The name of the file or the table.
+/// @param type_name Character: The type, or `NA` for none.
+/// @param rows Double: The rows read.
+/// @param unread List: `column`, `text`, `cells`, and `first_row` of the texts.
+/// @return Character.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn unread_text(label: &str, type_name: Robj, rows: f64, unread: List) -> String {
+    let type_name = type_name
+        .as_str()
+        .filter(|_| !type_name.is_na())
+        .map(str::to_string);
+    rtemis_r8_io::message::unread_error(
+        label,
+        type_name.as_deref(),
+        rows as u64,
+        &unread_rows(&unread),
+        rtemis_r8_io::message::Host::R,
+    )
+}
+
+/// The message of the lines of another width than the header.
+///
+/// @param label Character: The name of the file.
+/// @param width Integer: The cells of the header.
+/// @param lines List: `line` and `cells` of the first lines, and `all`, their number.
+/// @return Character.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn lines_text(label: &str, width: i32, lines: List) -> String {
+    let (line, cells) = (
+        column_numbers(&lines, "line"),
+        column_numbers(&lines, "cells"),
+    );
+    let all = column_numbers(&lines, "all")
+        .first()
+        .copied()
+        .unwrap_or(0.0);
+    let shown: Vec<(u64, usize)> = line
+        .iter()
+        .zip(&cells)
+        .map(|(&l, &c)| (l as u64, c as usize))
+        .collect();
+    rtemis_r8_io::message::lines_error(label, width.max(0) as usize, &shown, all as u64)
+}
+
+/// The lines that a report of a file adds to those of its check.
+///
+/// @param other_lines Double: The lines of another width.
+/// @param unread,columns,replaced,recoded List: The columns of the report's tables.
+/// @return Character: Lines.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn file_report_lines(
+    other_lines: f64,
+    unread: List,
+    columns: List,
+    replaced: List,
+    recoded: List,
+) -> Vec<String> {
+    let (column, text) = (
+        column_texts(&recoded, "column"),
+        column_texts(&recoded, "text"),
+    );
+    let (value, cells) = (
+        column_texts(&recoded, "value"),
+        column_numbers(&recoded, "cells"),
+    );
+    let recoded: Vec<rtemis_r8_io::message::RecodedRow> = (0..column.len())
+        .map(|i| rtemis_r8_io::message::RecodedRow {
+            column: column[i].clone().unwrap_or_default(),
+            text: text[i].clone().unwrap_or_default(),
+            value: value[i].clone().unwrap_or_default(),
+            cells: cells[i] as u64,
+        })
+        .collect();
+    rtemis_r8_io::message::file_report(
+        other_lines as u64,
+        &unread_rows(&unread),
+        &column_rows(&columns),
+        &replaced_rows(&replaced),
+        &recoded,
+    )
+}
+
+/// The lines of the report of an inference.
+///
+/// @param rows Double: The rows of the table.
+/// @param columns,replaced,unread List: The columns of the report's tables.
+/// @return Character: Lines.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn inference_report_lines(rows: f64, columns: List, replaced: List, unread: List) -> Vec<String> {
+    rtemis_r8_io::message::inference_report(
+        rows as u64,
+        &column_rows(&columns),
+        &replaced_rows(&replaced),
+        &unread_rows(&unread),
+    )
+}
+
 extendr_module! {
     mod R8_io;
+    fn unread_text;
+    fn lines_text;
+    fn file_report_lines;
+    fn inference_report_lines;
     fn read_delimited;
     fn read_parquet;
     fn read_vectors;

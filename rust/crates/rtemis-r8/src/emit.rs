@@ -1210,6 +1210,9 @@ impl<'l, S: Sink> Emitter<'l, S> {
                 if let Some(d) = &f.description {
                     m.insert("description".into(), Value::from(d.as_str()));
                 }
+                if let Some(o) = &f.of {
+                    m.insert("of".into(), Value::from(o.as_str()));
+                }
                 if let Some(u) = &f.unit {
                     m.insert("unit".into(), Value::from(u.as_str()));
                 }

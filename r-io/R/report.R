@@ -278,65 +278,15 @@ list_frame_of <- function(read) {
 #' @keywords internal
 #' @noRd
 file_report_text <- function(x) {
-  base <- format(R8::r8upcast(x, R8::.report_types()[["report"]]))
-  unread <- as.list(x[["unread"]])
-  recoded <- as.list(x[["recoded"]])
-  n <- length(unread[["column"]])
-  most <- 10L
-  i <- seq_len(min(n, most))
-  text <- ifelse(
-    is.na(unread[["text"]][i]),
-    "other texts",
-    quoted(unread[["text"]][i])
-  )
-  j <- seq_along(recoded[["column"]])
   c(
-    base,
-    if (x[["other_lines"]] > 0) {
-      paste0(
-        counted(x[["other_lines"]], "line"),
-        " with another number of cells than the header ",
-        if (x[["other_lines"]] == 1) "is" else "are",
-        " left out ($lines)"
-      )
-    },
-    if (n > 0L) "Texts that do not read ($unread)",
-    if (n > 0L) {
-      paste0(
-        "  ",
-        base::format(unread[["column"]][i]),
-        "  ",
-        base::format(text),
-        "  ",
-        counted(unread[["cells"]][i], "cell"),
-        ", first in row ",
-        big(unread[["first_row"]][i])
-      )
-    },
-    if (n > most) paste0("  and ", counted(n - most, "other text")),
-    if (
-      any(
-        as.list(x[["columns"]])[["decided"]] %in%
-          c("inferred", "few cells", "text again", "identifiers", "factor")
-      )
-    ) {
-      inferred_text(x)
-    },
-    if (length(j) > 0L) "Texts that read as given values ($recoded)",
-    if (length(j) > 0L) {
-      paste0(
-        "  ",
-        base::format(recoded[["column"]]),
-        "  ",
-        base::format(paste0(
-          quoted(recoded[["text"]]),
-          " as ",
-          recoded[["value"]]
-        )),
-        "  ",
-        counted(recoded[["cells"]], "cell")
-      )
-    }
+    format(R8::r8upcast(x, R8::.report_types()[["report"]])),
+    file_report_lines(
+      x[["other_lines"]],
+      as.list(x[["unread"]]),
+      as.list(x[["columns"]]),
+      as.list(x[["replaced"]]),
+      as.list(x[["recoded"]])
+    )
   )
 } # /R8.io::file_report_text
 
@@ -428,43 +378,6 @@ replaced_table <- function(read) {
 } # /R8.io::replaced_table
 
 
-# %% replaced_text ----
-#' The lines of the replaced texts
-#'
-#' @param replaced List: The columns of a table `Replaced`.
-#' @param most Integer: The most lines.
-#'
-#' @return Character.
-#'
-#' @keywords internal
-#' @noRd
-replaced_text <- function(replaced, most = 10L) {
-  n <- length(replaced[["column"]])
-  if (n == 0L) {
-    return(character())
-  }
-  i <- seq_len(min(n, most))
-  value <- ifelse(
-    is.na(replaced[["value"]][i]),
-    "missing",
-    replaced[["value"]][i]
-  )
-  c(
-    paste0(
-      "  ",
-      base::format(replaced[["column"]][i]),
-      "  ",
-      base::format(paste0(quoted(replaced[["text"]][i]), " as ", value)),
-      "  ",
-      base::format(counted(replaced[["cells"]][i], "cell")),
-      "  ",
-      replaced[["why"]][i]
-    ),
-    if (n > most) paste0("  and ", counted(n - most, "other text"))
-  )
-} # /R8.io::replaced_text
-
-
 # %% inference_report_text ----
 #' The text of an inference
 #'
@@ -475,96 +388,10 @@ replaced_text <- function(replaced, most = 10L) {
 #' @keywords internal
 #' @noRd
 inference_report_text <- function(x) {
-  columns <- as.list(x[["columns"]])
-  unread <- as.list(x[["unread"]])
-  fits <- ifelse(
-    is.na(columns[["fits"]]),
-    "-",
-    sprintf("%.2f", columns[["fits"]])
-  )
-  table <- rbind(
-    c("column", "type", "decided", "missing", "fits", "distinct"),
-    cbind(
-      columns[["column"]],
-      columns[["type"]],
-      columns[["decided"]],
-      big(columns[["missing"]]),
-      fits,
-      big(columns[["distinct"]])
-    )
-  )
-  left <- c(TRUE, TRUE, TRUE, FALSE, FALSE, FALSE)
-  for (j in seq_len(ncol(table))) {
-    table[, j] <- formatC(
-      table[, j],
-      width = max(nchar(table[, j])),
-      flag = if (left[[j]]) "-" else " "
-    )
-  }
-  lines <- paste0("  ", apply(table, 1L, paste, collapse = "  "))
-  n_unread <- length(unread[["column"]])
-  replaced <- as.list(x[["replaced"]])
-  shown <- replaced[["why"]] != "missing code"
-  replaced <- lapply(replaced, `[`, shown)
-  c(
-    paste0(
-      "<R8io::InferenceReport> ",
-      counted(x[["rows"]], "row"),
-      ", ",
-      counted(length(columns[["column"]]), "column")
-    ),
-    lines,
-    if (length(replaced[["column"]]) > 0L) {
-      "Texts read as missing or as values ($replaced)"
-    },
-    replaced_text(replaced),
-    if (n_unread > 0L) {
-      "Texts that do not read, which stop r8set_types() ($unread)"
-    },
-    if (n_unread > 0L) {
-      paste0(
-        "  ",
-        base::format(unread[["column"]]),
-        "  ",
-        base::format(quoted(unread[["text"]])),
-        "  ",
-        counted(unread[["cells"]], "cell"),
-        ", first in row ",
-        big(unread[["first_row"]])
-      )
-    }
+  inference_report_lines(
+    x[["rows"]],
+    as.list(x[["columns"]]),
+    as.list(x[["replaced"]]),
+    as.list(x[["unread"]])
   )
 } # /R8.io::inference_report_text
-
-
-# %% inferred_text ----
-#' The lines of the columns that a check of a file inferred
-#'
-#' @param x A value of `R8io::FileReport`.
-#'
-#' @return Character.
-#'
-#' @keywords internal
-#' @noRd
-inferred_text <- function(x) {
-  columns <- as.list(x[["columns"]])
-  inferred <- columns[["decided"]] != "declared"
-  replaced <- as.list(x[["replaced"]])
-  shown <- replaced[["why"]] %in% c("missing by smart", "limit")
-  replaced <- lapply(replaced, `[`, shown)
-  c(
-    "Inferred columns ($columns)",
-    paste0(
-      "  ",
-      base::format(columns[["column"]][inferred]),
-      "  ",
-      base::format(columns[["type"]][inferred]),
-      "  ",
-      columns[["decided"]][inferred]
-    ),
-    if (length(replaced[["column"]]) > 0L) {
-      "Texts read as missing or as limits ($replaced)"
-    },
-    replaced_text(replaced)
-  )
-} # /R8.io::inferred_text

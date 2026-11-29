@@ -1321,6 +1321,24 @@ impl<'l> Validator<'l, '_> {
                             "a unit is not empty and has no surrounding spaces".to_string(),
                         );
                     }
+                    if let Some(of) = &facts.of {
+                        let column = def.columns.iter().any(|c| c.name.as_str() == of)
+                            || extra.iter().any(|e| e == of);
+                        if !column || of == k {
+                            self.error(
+                                "column_of",
+                                &P::Col(path, k),
+                                format!(
+                                    "`of` names another column of the table; `{of}` is {}",
+                                    if column {
+                                        "the column itself"
+                                    } else {
+                                        "not a column"
+                                    }
+                                ),
+                            );
+                        }
+                    }
                 }
                 Err(f) => self.form(f, path),
             }

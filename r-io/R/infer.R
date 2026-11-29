@@ -353,6 +353,8 @@ read_columns <- function(
     cell[["recode_in"]],
     cell[["limits"]],
     cell[["limits_in"]],
+    character(),
+    TRUE,
     cell[["categoricals"]],
     1000L,
     cell[["time_zone"]],

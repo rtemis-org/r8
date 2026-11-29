@@ -8,6 +8,7 @@
 - `categorical_text_max_levels` and `categorical_integer_max_levels` read an inferred column of few values, of text or of integer codes, as a factor.
 - `r8infer(x)` gives the types of a table in memory, with what they rest on, as an `R8io::InferenceReport`; `r8set_types(x, types)` converts columns to their types, and `r8set_types(x, infer_types = "smart")` infers and converts in one call.
 - A read with `infer_types = "smart"` writes a message of the types and the texts it decided, which `verbosity = 0L` silences.
+- `keep_text_in` of `r8read_table()` keeps the original text of each cell that did not read as written, such as `<0.3`, in a column `crp.text` of `crp`.
 - The report of `r8check_file()` holds `columns`, each column's type and how it was reached, and `replaced`, the texts read as missing cells or as other values.
 
 # R8.io 0.6.0

@@ -27,7 +27,7 @@ pub use decode::{Encoding, NotText, decode};
 pub use read::{
     Categoricals, Column, ColumnSpec, Decided, How, Kind, Limits, MISSING_DATETIME,
     MISSING_INTEGER, Profile, Read, ReadOptions, Recoded, Refused, Replaced, Replacement, Scalar,
-    Texts, Unread, UnreadCell, Width, missing_double, read_stored,
+    Texts, Unread, UnreadCell, Width, missing_double, read_stored, text_column_name,
 };
 pub use smart::Places;
 pub use stored::{Stored, Zone, number_text};

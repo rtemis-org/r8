@@ -6,7 +6,7 @@ use std::path::Path;
 use rtemis_r8::canonical::{date_text, datetime_text};
 use rtemis_r8_io::{
     Categoricals, Column, ColumnSpec, Csv, Kind, Limits, MISSING_DATETIME, MISSING_INTEGER,
-    Options, Read, ReadOptions, Replacement, Scalar, Zone, is_missing_double, number_text,
+    Options, Read, ReadOptions, Replacement, Scalar, Texts, Zone, is_missing_double, number_text,
 };
 use serde_json::{Value, json};
 
@@ -204,7 +204,25 @@ fn outcome(header: &[String], specs: &[ColumnSpec], read: &Read) -> Value {
             })
         })
         .collect();
-    json!({ "columns": columns, "unread": unread, "replaced": replaced, "decided": decided })
+    let texts: serde_json::Map<String, Value> = read
+        .texts
+        .iter()
+        .map(|(k, t)| (header[*k].clone(), texts_json(t)))
+        .collect();
+    json!({
+        "columns": columns,
+        "unread": unread,
+        "replaced": replaced,
+        "decided": decided,
+        "texts": texts,
+    })
+}
+
+/// The original texts of a column, `null` where its cell read as written.
+fn texts_json(t: &Texts) -> Value {
+    (0..t.len())
+        .map(|i| t.get(i).map_or(Value::Null, |t| json!(t)))
+        .collect()
 }
 
 /// The elements of an array as sorted texts, for comparison as a multiset.
@@ -258,8 +276,10 @@ fn run(case: &Value) -> Option<String> {
                 .unwrap_or_default();
             let own = limits_of(options.get("limits_in").and_then(|l| l.get(h)));
             let declared = options.get("columns").and_then(|c| c.get(h)).is_some();
+            let keep_text = texts(options.get("keep_text_in")).contains(h);
             ColumnSpec {
                 declared,
+                keep_text,
                 kind,
                 missing: missing.clone(),
                 missing_here: texts(options.get("na_strings_in").and_then(|n| n.get(h))),
@@ -305,6 +325,11 @@ fn run(case: &Value) -> Option<String> {
             "columns: got {}, expected {}",
             got["columns"], expect["columns"]
         ));
+    }
+    if let Some(want) = expect.get("texts")
+        && got["texts"] != *want
+    {
+        return Some(format!("texts: got {}, expected {want}", got["texts"]));
     }
     for part in ["unread", "replaced", "decided"] {
         if let Some(want) = expect.get(part)

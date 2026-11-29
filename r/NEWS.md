@@ -2,6 +2,7 @@
 
 - `new_table()` is `new_table_type()`, and a table type prints as `<r8 table type ns::Name v1>`. The error of `type_table("Name")` names `new_table_type()`, and that of `new_table_type(list(...))` names `type_table()`.
 - The error of a table type for a column of texts where another type is declared names `R8.io::r8set_types()`, which reads texts as their types.
+- `r8annotate(x, of = c(crp.text = "crp"))` states that a column holds the original texts of another, `r8columns()` gives `of`, and a document writes it in `"$facts"`. `r8rename()` renames the column that `of` names, and a column loses `of` when its column is left out or replaced; `of` is outside `r8equal()` and `r8hash()`.
 - `.message(text, caller)` writes a message of R8, or of a package built on R8, as `r8map()` writes its own: to `message(event)` of the hook `r8.progress`, or by `message()` as `<timestamp> <text> [<caller>]`.
 
 # R8 0.6.0

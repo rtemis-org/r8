@@ -802,7 +802,7 @@ r8_table_get <- function(x, i, j, threads) .Call(wrap__r8_table_get, x, i, j, th
 #' The columns of the table value `x`.
 #'
 #' @param x A value of a table.
-#' @return List: `name`, `type`, `unit`, `description`, and `declared`.
+#' @return List: `name`, `type`, `unit`, `description`, `of`, and `declared`.
 #' @keywords internal
 #' @noRd
 r8_table_columns <- function(x) .Call(wrap__r8_table_columns, x)
@@ -810,7 +810,7 @@ r8_table_columns <- function(x) .Call(wrap__r8_table_columns, x)
 #' The table value `x` with the facts `facts` of its extra columns.
 #'
 #' @param x A value of a table.
-#' @param facts List: Per column, a list with `unit` and `description`.
+#' @param facts List: Per column, a list with `unit`, `description`, and `of`.
 #' @return The value.
 #' @keywords internal
 #' @noRd

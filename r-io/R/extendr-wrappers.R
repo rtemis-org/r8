@@ -5,6 +5,45 @@
 #' @useDynLib R8.io, .registration = TRUE
 NULL
 
+#' The message of the texts that do not read, without the call that gives a report.
+#'
+#' @param label Character: The name of the file or the table.
+#' @param type_name Character: The type, or `NA` for none.
+#' @param rows Double: The rows read.
+#' @param unread List: `column`, `text`, `cells`, and `first_row` of the texts.
+#' @return Character.
+#' @keywords internal
+#' @noRd
+unread_text <- function(label, type_name, rows, unread) .Call(wrap__unread_text, label, type_name, rows, unread)
+
+#' The message of the lines of another width than the header.
+#'
+#' @param label Character: The name of the file.
+#' @param width Integer: The cells of the header.
+#' @param lines List: `line` and `cells` of the first lines, and `all`, their number.
+#' @return Character.
+#' @keywords internal
+#' @noRd
+lines_text <- function(label, width, lines) .Call(wrap__lines_text, label, width, lines)
+
+#' The lines that a report of a file adds to those of its check.
+#'
+#' @param other_lines Double: The lines of another width.
+#' @param unread,columns,replaced,recoded List: The columns of the report's tables.
+#' @return Character: Lines.
+#' @keywords internal
+#' @noRd
+file_report_lines <- function(other_lines, unread, columns, replaced, recoded) .Call(wrap__file_report_lines, other_lines, unread, columns, replaced, recoded)
+
+#' The lines of the report of an inference.
+#'
+#' @param rows Double: The rows of the table.
+#' @param columns,replaced,unread List: The columns of the report's tables.
+#' @return Character: Lines.
+#' @keywords internal
+#' @noRd
+inference_report_lines <- function(rows, columns, replaced, unread) .Call(wrap__inference_report_lines, rows, columns, replaced, unread)
+
 #' Reads a delimited file.
 #'
 #' @param bytes Raw: The bytes of the file, or `NULL` for those of `path`.
@@ -20,6 +59,9 @@ NULL
 #' @param recode_in List: The values of texts of columns, by name, named vectors.
 #' @param limits Double: The factors of a limit below and above, `NA` for none.
 #' @param limits_in List: Those of columns, by name.
+#' @param keep_text_in Character: The columns whose original texts are kept, each
+#'   in a column `<name>.text` after it in `columns`.
+#' @param open Logical: Whether the type is open, or there is none.
 #' @param categoricals Integer: The most levels of an inferred column of text and
 #'   of integer codes read as categorical, 0 for none.
 #' @param limit Integer: The cells that do not read that each column lists.
@@ -29,17 +71,17 @@ NULL
 #' @return List: what was read, or `refused` and `message`.
 #' @keywords internal
 #' @noRd
-read_delimited <- function(bytes, path, delimiter, encoding, names, kinds, levels, other, na_strings, na_strings_in, recode_in, limits, limits_in, categoricals, limit, time_zone, label, profile) .Call(wrap__read_delimited, bytes, path, delimiter, encoding, names, kinds, levels, other, na_strings, na_strings_in, recode_in, limits, limits_in, categoricals, limit, time_zone, label, profile)
+read_delimited <- function(bytes, path, delimiter, encoding, names, kinds, levels, other, na_strings, na_strings_in, recode_in, limits, limits_in, keep_text_in, open, categoricals, limit, time_zone, label, profile) .Call(wrap__read_delimited, bytes, path, delimiter, encoding, names, kinds, levels, other, na_strings, na_strings_in, recode_in, limits, limits_in, keep_text_in, open, categoricals, limit, time_zone, label, profile)
 
 #' Reads a Parquet file.
 #'
 #' @param path Character: The file.
-#' @param names,kinds,levels,other,na_strings,na_strings_in,recode_in,limits,limits_in,categoricals,limit,time_zone,label,profile
+#' @param names,kinds,levels,other,na_strings,na_strings_in,recode_in,limits,limits_in,keep_text_in,open,categoricals,limit,time_zone,label,profile
 #'   As `read_delimited()` takes them.
 #' @return List: what was read, or `refused` and `message`.
 #' @keywords internal
 #' @noRd
-read_parquet <- function(path, names, kinds, levels, other, na_strings, na_strings_in, recode_in, limits, limits_in, categoricals, limit, time_zone, label, profile) .Call(wrap__read_parquet, path, names, kinds, levels, other, na_strings, na_strings_in, recode_in, limits, limits_in, categoricals, limit, time_zone, label, profile)
+read_parquet <- function(path, names, kinds, levels, other, na_strings, na_strings_in, recode_in, limits, limits_in, keep_text_in, open, categoricals, limit, time_zone, label, profile) .Call(wrap__read_parquet, path, names, kinds, levels, other, na_strings, na_strings_in, recode_in, limits, limits_in, keep_text_in, open, categoricals, limit, time_zone, label, profile)
 
 #' Reads the vectors of a table in memory as the columns of a file: a character
 #' vector as texts, and a vector of another type as stored values, which a
@@ -47,12 +89,12 @@ read_parquet <- function(path, names, kinds, levels, other, na_strings, na_strin
 #' cell.
 #'
 #' @param columns List: The vectors, by name.
-#' @param names,kinds,levels,other,na_strings,na_strings_in,recode_in,limits,limits_in,categoricals,limit,time_zone,label,profile
+#' @param names,kinds,levels,other,na_strings,na_strings_in,recode_in,limits,limits_in,keep_text_in,open,categoricals,limit,time_zone,label,profile
 #'   As `read_delimited()` takes them.
 #' @return List: what was read, or `refused` and `message`.
 #' @keywords internal
 #' @noRd
-read_vectors <- function(columns, names, kinds, levels, other, na_strings, na_strings_in, recode_in, limits, limits_in, categoricals, limit, time_zone, label, profile) .Call(wrap__read_vectors, columns, names, kinds, levels, other, na_strings, na_strings_in, recode_in, limits, limits_in, categoricals, limit, time_zone, label, profile)
+read_vectors <- function(columns, names, kinds, levels, other, na_strings, na_strings_in, recode_in, limits, limits_in, keep_text_in, open, categoricals, limit, time_zone, label, profile) .Call(wrap__read_vectors, columns, names, kinds, levels, other, na_strings, na_strings_in, recode_in, limits, limits_in, keep_text_in, open, categoricals, limit, time_zone, label, profile)
 
 #' Writes columns as a delimited file.
 #'

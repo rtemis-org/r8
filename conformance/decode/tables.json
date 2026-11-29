@@ -771,6 +771,190 @@
       }
     },
     {
+      "id": "fact-of",
+      "description": "`of` names the column whose original texts an extra column holds.",
+      "op": "decode",
+      "type": "ns::Raven",
+      "input": {
+        "$length": 2,
+        "Sepal.Length": [
+          5.1,
+          "NaN"
+        ],
+        "Age (years)": [
+          40.0,
+          null
+        ],
+        "if": [
+          "a",
+          null
+        ],
+        "$columns": {
+          "Sepal.Length": {
+            "kind": "option",
+            "inner": {
+              "kind": "double",
+              "infinite": true,
+              "nan": true
+            }
+          },
+          "Age (years)": {
+            "kind": "option",
+            "inner": {
+              "kind": "double",
+              "infinite": true,
+              "nan": true
+            }
+          },
+          "if": {
+            "kind": "option",
+            "inner": {
+              "kind": "character"
+            }
+          }
+        },
+        "$order": [
+          "if",
+          "Sepal.Length",
+          "Age (years)"
+        ],
+        "$facts": {
+          "if": {
+            "of": "Sepal.Length"
+          }
+        }
+      },
+      "expect": {
+        "valid": true
+      }
+    },
+    {
+      "id": "fact-of-names-no-column",
+      "description": "`of` names a column of the table.",
+      "op": "decode",
+      "type": "ns::Raven",
+      "input": {
+        "$length": 2,
+        "Sepal.Length": [
+          5.1,
+          "NaN"
+        ],
+        "Age (years)": [
+          40.0,
+          null
+        ],
+        "if": [
+          "a",
+          null
+        ],
+        "$columns": {
+          "Sepal.Length": {
+            "kind": "option",
+            "inner": {
+              "kind": "double",
+              "infinite": true,
+              "nan": true
+            }
+          },
+          "Age (years)": {
+            "kind": "option",
+            "inner": {
+              "kind": "double",
+              "infinite": true,
+              "nan": true
+            }
+          },
+          "if": {
+            "kind": "option",
+            "inner": {
+              "kind": "character"
+            }
+          }
+        },
+        "$order": [
+          "if",
+          "Sepal.Length",
+          "Age (years)"
+        ],
+        "$facts": {
+          "if": {
+            "of": "absent"
+          }
+        }
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "column_of",
+            "path": "/if"
+          }
+        ]
+      }
+    },
+    {
+      "id": "fact-of-itself",
+      "description": "`of` names a column other than its own.",
+      "op": "decode",
+      "type": "ns::Raven",
+      "input": {
+        "$length": 2,
+        "Sepal.Length": [
+          5.1,
+          "NaN"
+        ],
+        "Age (years)": [
+          40.0,
+          null
+        ],
+        "if": [
+          "a",
+          null
+        ],
+        "$columns": {
+          "Sepal.Length": {
+            "kind": "option",
+            "inner": {
+              "kind": "double",
+              "infinite": true,
+              "nan": true
+            }
+          },
+          "Age (years)": {
+            "kind": "option",
+            "inner": {
+              "kind": "double",
+              "infinite": true,
+              "nan": true
+            }
+          },
+          "if": {
+            "kind": "option",
+            "inner": {
+              "kind": "character"
+            }
+          }
+        },
+        "$order": [
+          "if",
+          "Sepal.Length",
+          "Age (years)"
+        ],
+        "$facts": {
+          "if": {
+            "of": "if"
+          }
+        }
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "column_of",
+            "path": "/if"
+          }
+        ]
+      }
+    },
+    {
       "id": "nested",
       "op": "decode",
       "type": "ns::Fit",

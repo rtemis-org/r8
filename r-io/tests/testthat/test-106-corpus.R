@@ -103,7 +103,8 @@ run_read_case <- function(case) {
       o[["delimiter"]],
       NULL,
       o[["time_zone"]] %||% "UTC",
-      limit = 1000L
+      limit = 1000L,
+      keep_text_in = as.character(unlist(o[["keep_text_in"]]))
     ),
     r8_file_error = function(e) e
   )
@@ -111,6 +112,28 @@ run_read_case <- function(case) {
   if (inherits(res, "r8_file_error")) {
     line <- as.integer(sub(".* line ([0-9]+).*", "\\1", conditionMessage(res)))
     return(identical(line, as.integer(expect[["malformed"]][["line"]])))
+  }
+  # The columns of original texts, by the columns they are of.
+  of <- res[["of"]]
+  got_texts <- lapply(names(of), function(k) {
+    corpus_cells(res[["columns"]][[k]])
+  })
+  names(got_texts) <- unname(of)
+  res[["columns"]] <- res[["columns"]][setdiff(
+    names(res[["columns"]]),
+    names(of)
+  )]
+  if (!is.null(expect[["texts"]])) {
+    want_texts <- expect[["texts"]]
+    ok <- identical(sort(names(got_texts)), sort(names(want_texts))) &&
+      all(vapply(
+        names(want_texts),
+        function(k) identical(got_texts[[k]], want_texts[[k]]),
+        NA
+      ))
+    if (!ok) {
+      return(FALSE)
+    }
   }
   got <- lapply(res[["columns"]], function(x) {
     out <- list(kind = corpus_kind(x), cells = corpus_cells(x))

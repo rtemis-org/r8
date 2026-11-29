@@ -56,6 +56,17 @@
 #' of single columns, `limits_in = list(ferritin = limits(above = 1))`, and a side it
 #' does not give keeps that of `limits`. A text of `recode_in` takes precedence.
 #'
+#' @section Original texts:
+#' `keep_text_in` names columns whose original texts the read keeps. For each column
+#' `crp` it names, the table holds a column of text `crp.text`, after `crp` where no
+#' type declares `crp` and after the declared columns otherwise. It holds the text of
+#' each cell that did not read as written: a text of `recode_in`, a missing code
+#' other than the empty cell, a limit, and a text that `"smart"` makes missing. It is
+#' missing where the cell read as written. [R8::r8columns()] states that `crp.text`
+#' is `of` `crp`, and [R8::r8filter()] finds the cells by their texts:
+#' `r8filter(x, rule(crp.text == "<0.3"))`. A column `crp.text` of the file is an
+#' error, as is a closed type, which holds no column that it does not declare.
+#'
 #' @section Categorical columns:
 #' `categorical_text_max_levels` reads an inferred column of text, other than one of
 #' identifiers, as a factor where its distinct texts number at most that many;
@@ -123,6 +134,8 @@
 #'   an inferred column of text that is read as a factor.
 #' @param categorical_integer_max_levels Optional integer \[1, Inf): The most levels
 #'   of an inferred column of integer codes that is read as a factor.
+#' @param keep_text_in Optional character: The columns whose original texts are kept,
+#'   each in a column `<name>.text`.
 #' @param format Optional character \{"csv", "tsv", "parquet"\}: The format; `NULL`
 #'   takes it from the name of the file.
 #' @param delimiter Optional character: The character between two cells of a CSV or
@@ -167,6 +180,7 @@ r8read_table <- function(
   limits_in = NULL,
   categorical_text_max_levels = NULL,
   categorical_integer_max_levels = NULL,
+  keep_text_in = NULL,
   format = NULL,
   delimiter = NULL,
   encoding = NULL,
@@ -191,7 +205,8 @@ r8read_table <- function(
     encoding,
     time_zone,
     limit = 1000L,
-    profile = !is.null(type)
+    profile = !is.null(type),
+    keep_text_in = keep_text_in
   )
   if (nrow(read[["unread"]]) > 0L || read[["lines"]][["all"]] > 0) {
     report <- if (is.null(type)) {
@@ -228,14 +243,15 @@ r8read_table <- function(
   if (verbosity >= 1L && !is.null(read[["message"]])) {
     R8::.message(read[["message"]], "r8read_table")
   }
-  if (is.null(type) || !inherits(type, "r8_type")) {
-    out <- R8::Raven(read[["columns"]])
-    if (!is.null(type)) {
-      R8::r8validate(out, type)
-    }
-    return(out)
+  out <- if (is.null(type) || !inherits(type, "r8_type")) {
+    R8::Raven(read[["columns"]])
+  } else {
+    type(read[["columns"]])
   }
-  type(read[["columns"]])
+  if (!is.null(type) && !inherits(type, "r8_type")) {
+    R8::r8validate(out, type)
+  }
+  if (is.null(read[["of"]])) out else R8::r8annotate(out, of = read[["of"]])
 } # /R8.io::r8read_table
 
 
@@ -400,6 +416,32 @@ check_texts <- function(x, arg) {
   }
   enc2utf8(x)
 } # /R8.io::check_texts
+
+
+# %% check_column_names ----
+#' Check that an argument names columns
+#'
+#' @param x The argument, or `NULL`.
+#' @param arg Character: Its name.
+#'
+#' @return Character, in UTF-8; signals `r8_argument_error`.
+#'
+#' @keywords internal
+#' @noRd
+check_column_names <- function(x, arg) {
+  if (is.null(x)) {
+    return(character())
+  }
+  if (!is.character(x) || is.object(x) || anyNA(x) || !is.null(names(x))) {
+    io_abort(
+      "`",
+      arg,
+      "` holds names of columns, such as c(\"crp\", \"ferritin\").",
+      class = "r8_argument_error"
+    )
+  }
+  enc2utf8(x)
+} # /R8.io::check_column_names
 
 
 # %% check_by_column ----
@@ -580,6 +622,7 @@ file_format <- function(file, format, delimiter, encoding = NULL) {
 #' @param declared What `declared_columns()` gives.
 #' @param limit Integer: The cells that do not read that each column lists.
 #' @param profile Logical: Whether the read describes each column for a report.
+#' @param keep_text_in Optional character: As [r8read_table()] takes it.
 #'
 #' @return What `read_delimited()` or `read_parquet()` gives, with data frames; signals
 #'   `r8_argument_error` and `r8_file_error`.
@@ -602,9 +645,12 @@ read_file <- function(
   encoding,
   time_zone,
   limit,
-  profile = FALSE
+  profile = FALSE,
+  keep_text_in = NULL
 ) {
   form <- file_format(file, format, delimiter, encoding)
+  keep_text_in <- check_column_names(keep_text_in, "keep_text_in")
+  open <- is.null(declared) || isTRUE(declared[["open"]])
   cell <- cell_arguments(
     infer_types,
     na_strings,
@@ -633,6 +679,8 @@ read_file <- function(
       cell[["recode_in"]],
       cell[["limits"]],
       cell[["limits_in"]],
+      keep_text_in,
+      open,
       cell[["categoricals"]],
       limit,
       cell[["time_zone"]],
@@ -654,6 +702,8 @@ read_file <- function(
       cell[["recode_in"]],
       cell[["limits"]],
       cell[["limits_in"]],
+      keep_text_in,
+      open,
       cell[["categoricals"]],
       limit,
       cell[["time_zone"]],
@@ -983,97 +1033,22 @@ check_recoded_values <- function(recoded, recode_in, declared) {
 unread_message <- function(label, read, type, report) {
   lines <- read[["lines"]]
   if (lines[["all"]] > 0) {
-    shown <- utils::head(lines[["line"]], 3L)
-    cells <- utils::head(lines[["cells"]], 3L)
-    return(paste0(
-      "`",
-      label,
-      "` has ",
-      counted(lines[["all"]], "line"),
-      " with another number of cells than the ",
-      length(read[["columns"]]),
-      " of the header: ",
-      paste0(
-        "line ",
-        big(shown),
-        " has ",
-        cells,
-        collapse = ", "
-      ),
-      if (lines[["all"]] > length(shown)) ", ...",
-      "."
-    ))
+    return(lines_text(label, lines[["width"]], lines))
   }
   unread <- read[["unread"]]
-  most <- 10L
-  shown <- utils::head(unread, most)
-  text <- ifelse(is.na(shown[["text"]]), "other texts", quoted(shown[["text"]]))
-  first <- vapply(shown[["rows"]], `[[`, 0L, 1L)
-  said <- paste0(
-    "  ",
-    base::format(shown[["column"]]),
-    "  ",
-    base::format(text),
-    "  ",
-    counted(shown[["cells"]], "cell"),
-    ", first in row ",
-    big(first)
-  )
-  named <- unread[!is.na(unread[["text"]]), ]
-  by <- split(
-    named[["text"]],
-    factor(named[["column"]], unique(named[["column"]]))
-  )
-  form <- vapply(
-    names(by),
-    function(k) {
-      texts <- utils::head(by[[k]], 4L)
-      paste0(
-        k,
-        " = c(",
-        paste0(quoted(texts), " = ", collapse = ", "),
-        if (length(by[[k]]) > 4L) ", ...",
-        ")"
-      )
-    },
-    ""
-  )
-  limit_texts <- named[["text"]][grepl(
-    "^\\s*(<|>|\u2264|\u2265)",
-    named[["text"]]
-  )]
-  sides <- c(
-    if (any(grepl("^\\s*(<|\u2264)", limit_texts))) "below = ",
-    if (any(grepl("^\\s*(>|\u2265)", limit_texts))) "above = "
-  )
   paste(
     c(
-      paste0(
-        "`",
+      unread_text(
         label,
-        "` does not read",
-        if (!is.null(type)) paste0(" as `", type_name(type), "`"),
-        ": ",
-        counted(sum(unread[["cells"]]), "cell"),
-        " of ",
-        counted(read[["rows"]], "row")
-      ),
-      said,
-      if (nrow(unread) > most) {
-        paste0("  and ", counted(nrow(unread) - most, "other text"))
-      },
-      paste0(
-        "`recode_in` gives what each text reads as, and `na_strings_in` those that are ",
-        "missing:"
-      ),
-      paste0("  recode_in = list(", paste(form, collapse = ", "), ")"),
-      if (length(sides) > 0L) {
-        paste0(
-          "`limits` reads a limit as its number times a factor: limits = limits(",
-          paste(sides, collapse = ", "),
-          ")"
+        if (is.null(type)) NA_character_ else type_name(type),
+        read[["rows"]],
+        list(
+          column = unread[["column"]],
+          text = unread[["text"]],
+          cells = unread[["cells"]],
+          first_row = vapply(unread[["rows"]], `[[`, 0L, 1L)
         )
-      },
+      ),
       report
     ),
     collapse = "\n"

@@ -16,6 +16,7 @@ r8read_table(
   limits_in = NULL,
   categorical_text_max_levels = NULL,
   categorical_integer_max_levels = NULL,
+  keep_text_in = NULL,
   format = NULL,
   delimiter = NULL,
   encoding = NULL,
@@ -70,6 +71,9 @@ an inferred column of text that is read as a factor.}
 
 \item{categorical_integer_max_levels}{Optional integer [1, Inf): The most levels
 of an inferred column of integer codes that is read as a factor.}
+
+\item{keep_text_in}{Optional character: The columns whose original texts are kept,
+each in a column \verb{<name>.text}.}
 
 \item{format}{Optional character \{"csv", "tsv", "parquet"\}: The format; \code{NULL}
 takes it from the name of the file.}
@@ -161,6 +165,19 @@ decided by \code{"smart"}, \code{limits} reads it as its number times the factor
 \code{limits = limits(below = 0.5)} reads \verb{<0.3} as 0.15. \code{limits_in} gives the factors
 of single columns, \code{limits_in = list(ferritin = limits(above = 1))}, and a side it
 does not give keeps that of \code{limits}. A text of \code{recode_in} takes precedence.
+}
+
+\section{Original texts}{
+
+\code{keep_text_in} names columns whose original texts the read keeps. For each column
+\code{crp} it names, the table holds a column of text \code{crp.text}, after \code{crp} where no
+type declares \code{crp} and after the declared columns otherwise. It holds the text of
+each cell that did not read as written: a text of \code{recode_in}, a missing code
+other than the empty cell, a limit, and a text that \code{"smart"} makes missing. It is
+missing where the cell read as written. \code{\link[R8:r8columns]{R8::r8columns()}} states that \code{crp.text}
+is \code{of} \code{crp}, and \code{\link[R8:r8filter]{R8::r8filter()}} finds the cells by their texts:
+\code{r8filter(x, rule(crp.text == "<0.3"))}. A column \code{crp.text} of the file is an
+error, as is a closed type, which holds no column that it does not declare.
 }
 
 \section{Categorical columns}{

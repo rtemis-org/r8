@@ -341,6 +341,9 @@ pub struct ColumnFacts {
     pub unit: Option<String>,
     /// The description.
     pub description: Option<String>,
+    /// The column whose original texts this column holds, as a companion column
+    /// of a read holds those of the cells that the read replaced.
+    pub of: Option<String>,
 }
 
 /// Whether `name` is a name that an extra column of a table may have: a
@@ -1634,10 +1637,11 @@ impl<'a, N: Node<'a> + std::fmt::Debug> Access<'a> for JsonOf<N> {
             let fact = match k {
                 "unit" => &mut facts.unit,
                 "description" => &mut facts.description,
+                "of" => &mut facts.of,
                 _ => {
                     return Err(Form::new(
                         "column_facts",
-                        format!("`{k}` is not a fact of a column: `unit` or `description`"),
+                        format!("`{k}` is not a fact of a column: `unit`, `description`, or `of`"),
                     )
                     .at(format!("/$facts/{}", esc(name))));
                 }

@@ -157,15 +157,39 @@ fn placed(def: &TableDef, names: &[&str]) -> Vec<usize> {
     out
 }
 
+/// The facts of one column, whose fact `of` names the column that `to` gives for
+/// it, or none where `to` gives `None`.
+fn with_of(fact: SEXP, to: &dyn Fn(&str) -> Option<String>) -> Robj {
+    let keys = names_of(fact);
+    let mut held: Vec<Robj> = Vec::with_capacity(keys.len());
+    let mut kept: Vec<&str> = Vec::with_capacity(keys.len());
+    for (i, k) in keys.iter().enumerate() {
+        let v = unsafe { VECTOR_ELT(fact, i as R_xlen_t) };
+        if k == "of" {
+            if let Some(name) = string_elt(v, 0).and_then(|t| to(&t)) {
+                held.push(Robj::from(name));
+                kept.push(k);
+            }
+        } else {
+            held.push(unsafe { Robj::from_sexp(v) });
+            kept.push(k);
+        }
+    }
+    let cols: Vec<SEXP> = held.iter().map(|r| unsafe { r.get() }).collect();
+    named_list(&cols, &kept)
+}
+
 /// The facts of `facts`, a named list or `NULL`, of the columns of `names` that
-/// `def` does not declare; `NULL` where none is left.
+/// `def` does not declare; `NULL` where none is left. A companion column whose
+/// column `of` is not among `names` loses `of`.
 fn facts_of(facts: SEXP, def: &TableDef, names: &[&str]) -> Robj {
     if is_null(facts) || xlen(facts) == 0 {
         return ().into();
     }
     let held: HashSet<&str> = names.iter().copied().collect();
+    let to = |t: &str| held.contains(t).then(|| t.to_string());
     let keys = names_of(facts);
-    let (mut cols, mut kept) = (Vec::new(), Vec::new());
+    let (mut cols, mut kept): (Vec<Robj>, Vec<&str>) = (Vec::new(), Vec::new());
     for (i, k) in keys.iter().enumerate() {
         let of = unsafe { VECTOR_ELT(facts, i as R_xlen_t) };
         if held.contains(k.as_str())
@@ -173,31 +197,41 @@ fn facts_of(facts: SEXP, def: &TableDef, names: &[&str]) -> Robj {
             && sexptype(of) == SEXPTYPE::VECSXP
             && xlen(of) > 0
         {
-            cols.push(of);
-            kept.push(k.as_str());
+            let f = with_of(of, &to);
+            if f.len() > 0 {
+                cols.push(f);
+                kept.push(k.as_str());
+            }
         }
     }
     if kept.is_empty() {
         return ().into();
     }
+    let cols: Vec<SEXP> = cols.iter().map(|r| unsafe { r.get() }).collect();
     named_list(&cols, &kept)
 }
 
-/// The facts of `facts`, a named list or `NULL`, without those of `names`.
+/// The facts of `facts`, a named list or `NULL`, without those of `names`; a
+/// companion column of one of `names` loses `of`.
 fn facts_without(facts: SEXP, names: &HashSet<&str>) -> Robj {
     if is_null(facts) {
         return ().into();
     }
+    let to = |t: &str| (!names.contains(t)).then(|| t.to_string());
     let keys = names_of(facts);
-    let kept: Vec<usize> = (0..keys.len())
-        .filter(|&i| !names.contains(keys[i].as_str()))
-        .collect();
-    let of: Vec<SEXP> = kept
-        .iter()
-        .map(|&i| unsafe { VECTOR_ELT(facts, i as R_xlen_t) })
-        .collect();
-    let names: Vec<&str> = kept.iter().map(|&i| keys[i].as_str()).collect();
-    named_list(&of, &names)
+    let (mut of, mut kept): (Vec<Robj>, Vec<&str>) = (Vec::new(), Vec::new());
+    for (i, k) in keys.iter().enumerate() {
+        if names.contains(k.as_str()) {
+            continue;
+        }
+        let f = with_of(unsafe { VECTOR_ELT(facts, i as R_xlen_t) }, &to);
+        if f.len() > 0 {
+            of.push(f);
+            kept.push(k.as_str());
+        }
+    }
+    let of: Vec<SEXP> = of.iter().map(|r| unsafe { r.get() }).collect();
+    named_list(&of, &kept)
 }
 
 /// The value of the table `q` over the validated columns of `fields`, a named
@@ -1166,7 +1200,20 @@ fn renamed(x: &Robj, from: &Robj, to: &Robj) -> Result<Robj> {
                 i.map_or(k, |i| names[i].clone())
             })
             .collect();
-        facts.set_names(keys)?;
+        // The fact `of` names the renamed column.
+        let to = |t: &str| {
+            Some(
+                old.iter()
+                    .position(|o| *o == t)
+                    .map_or(t.to_string(), |i| names[i].clone()),
+            )
+        };
+        let renamed: Vec<Robj> = (0..keys.len())
+            .map(|i| with_of(unsafe { VECTOR_ELT(facts.get(), i as R_xlen_t) }, &to))
+            .collect();
+        let cols: Vec<SEXP> = renamed.iter().map(|r| unsafe { r.get() }).collect();
+        let refs: Vec<&str> = keys.iter().map(String::as_str).collect();
+        facts = named_list(&cols, &refs);
     }
     let refs: Vec<&str> = names.iter().map(String::as_str).collect();
     let set: HashSet<&str> = refs.iter().copied().collect();
@@ -1568,7 +1615,7 @@ fn table_sort(x: Robj, by: Robj, descending: Robj) -> Result<Robj> {
 /// The columns of the table value `x`.
 ///
 /// @param x A value of a table.
-/// @return List: `name`, `type`, `unit`, `description`, and `declared`.
+/// @return List: `name`, `type`, `unit`, `description`, `of`, and `declared`.
 /// @keywords internal
 /// @noRd
 #[extendr]
@@ -1580,6 +1627,7 @@ fn r8_table_columns(x: Robj) -> Result<List> {
     let mut ty = Vec::with_capacity(n);
     let mut unit: Vec<Option<String>> = Vec::with_capacity(n);
     let mut description: Vec<Option<String>> = Vec::with_capacity(n);
+    let mut companion_of: Vec<Option<String>> = Vec::with_capacity(n);
     let mut declared = Vec::with_capacity(n);
     for (i, k) in h.names.iter().enumerate() {
         let found = def.columns.iter().find(|c| c.name.as_str() == k);
@@ -1589,6 +1637,7 @@ fn r8_table_columns(x: Robj) -> Result<List> {
                 ty.push(rtemis_r8::ir::notation::notation(&c.ty));
                 unit.push(c.unit.as_deref().map(str::to_string));
                 description.push(Some(c.description.to_string()).filter(|d| !d.is_empty()));
+                companion_of.push(None);
             }
             None => {
                 let t = crate::rview::infer_column(h.column(i));
@@ -1605,6 +1654,7 @@ fn r8_table_columns(x: Robj) -> Result<List> {
                 let f = rtemis_r8::access::Access::column_facts(v, k).unwrap_or_default();
                 unit.push(f.unit);
                 description.push(f.description);
+                companion_of.push(f.of);
             }
         }
     }
@@ -1619,16 +1669,17 @@ fn r8_table_columns(x: Robj) -> Result<List> {
         ty.into(),
         text(unit),
         text(description),
+        text(companion_of),
         Robj::from(declared),
     ]);
-    out.set_names(["name", "type", "unit", "description", "declared"])?;
+    out.set_names(["name", "type", "unit", "description", "of", "declared"])?;
     Ok(out)
 }
 
 /// The table value `x` with the facts `facts` of its extra columns.
 ///
 /// @param x A value of a table.
-/// @param facts List: Per column, a list with `unit` and `description`.
+/// @param facts List: Per column, a list with `unit`, `description`, and `of`.
 /// @return The value.
 /// @keywords internal
 /// @noRd
@@ -1686,7 +1737,7 @@ fn bound(xs: &List) -> Result<Robj> {
         };
         if !same {
             return Ok(refused(format!(
-                "the units or descriptions of the columns of value {} differ from those of the first",
+                "the units, descriptions, or `of` of the columns of value {} differ from those of the first; r8annotate() sets them",
                 k + 1
             )));
         }

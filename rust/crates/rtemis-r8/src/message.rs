@@ -242,7 +242,7 @@ pub fn counted(n: u64, one: &str, many: &str) -> String {
 }
 
 /// The digits of `n` in groups of three, separated by commas.
-fn grouped(n: u64) -> String {
+pub fn grouped(n: u64) -> String {
     let digits = n.to_string();
     let mut out = String::with_capacity(digits.len() + digits.len() / 3);
     for (i, c) in digits.chars().enumerate() {

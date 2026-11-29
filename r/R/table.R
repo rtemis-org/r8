@@ -209,7 +209,8 @@ table_columns <- function(args, name) {
       facts <- lapply(seq_along(about[["name"]]), function(k) {
         f <- list(
           unit = about[["unit"]][[k]],
-          description = about[["description"]][[k]]
+          description = about[["description"]][[k]],
+          of = about[["of"]][[k]]
         )
         f[!vapply(f, is.na, NA)]
       })
@@ -1304,7 +1305,8 @@ key_columns <- function(x, by, e, env) {
 #' in the order of [r8sort()] of the keys: ascending, missing last, strings by code
 #' point, and factors by level. A missing key is one group; a level of a factor
 #' without a row has no group. The key columns keep their kinds, levels, units, and
-#' descriptions.
+#' descriptions, and a key keeps the column it is `of` (see [r8annotate()]) when
+#' that column is a key too.
 #'
 #' @section Missing cells:
 #' An aggregate over a missing cell is missing, as in R; `na.rm = TRUE` in the
@@ -1391,14 +1393,16 @@ summary_table <- function(x, by, first, columns, units, names) {
     as.list(table_result(r8_table_get(x, first, by, 1L), x))
   }
   out <- Raven(c(keys, columns))
-  # The facts of the keys, and the units of the summaries.
+  # The facts of the keys, and the units of the summaries. A key keeps `of` when
+  # its column is a key too.
   facts <- list()
   if (length(by) > 0L) {
     about <- r8_table_columns(x)
     for (k in match(by, about[["name"]])) {
       f <- list(
         unit = about[["unit"]][[k]],
-        description = about[["description"]][[k]]
+        description = about[["description"]][[k]],
+        of = about[["of"]][[k]]
       )
       f <- f[!vapply(f, function(v) is.na(v) || !nzchar(v), NA)]
       if (length(f) > 0L) {
@@ -2425,16 +2429,25 @@ table_columns_arg <- function(x, value, e, env, arg = "columns") {
 #' The columns of a table
 #'
 #' `r8columns()` describes the columns of a value of a table type ([new_table_type()]), and
-#' `r8annotate()` gives a value with the units or the descriptions of columns that
-#' its type does not declare. Those of a declared column are its type's. A column that
-#' is replaced has neither.
+#' `r8annotate()` sets the facts of the columns that the type does not declare: a
+#' unit, a description, and `of`, the column whose original texts a column holds.
+#' The facts of a declared column are its type's. A column that is replaced has none.
+#'
+#' A column `of` another holds the original texts of the cells of that column that a
+#' read replaced: `R8.io::r8read_table(keep_text_in = "crp")` writes `crp.text` of
+#' `crp`. `r8rename()` renames the column that `of` names; a column whose column `of`
+#' is left out, by `r8select()`, `r8drop()`, or `x[i, j]`, or replaced, by `r8set()`
+#' or `x$crp <- value`, loses `of`. `of` is outside equality and the content hash,
+#' as a description is.
 #'
 #' @param x A value of a table.
 #' @param unit,description Optional named character: The units, UCUM codes by
 #'   convention, and the descriptions, by the names of columns; `NA` removes one.
+#' @param of Optional named character: The column whose original texts each column
+#'   holds, by the names of columns; `NA` removes one.
 #'
 #' @return `r8columns()`, a data frame with the variables `name`, `type`, `unit`,
-#'   `description`, and `declared`. `r8annotate()`, the new value.
+#'   `description`, `of`, and `declared`. `r8annotate()`, the new value.
 #'
 #' @examples
 #' r <- Raven(age = c(40, 52), sex = c("f", "m"))
@@ -2445,6 +2458,9 @@ table_columns_arg <- function(x, value, e, env, arg = "columns") {
 #' )
 #' r
 #' r8columns(r)
+#'
+#' lab <- Raven(crp = c(1.2, NA), crp.text = c(NA, "<0.3"))
+#' r8columns(r8annotate(lab, of = c(crp.text = "crp")))
 #'
 #' @export
 r8columns <- function(x) {
@@ -2459,18 +2475,19 @@ r8columns <- function(x) {
 # %% r8annotate ----
 #' @rdname r8columns
 #' @export
-r8annotate <- function(x, unit = NULL, description = NULL) {
+r8annotate <- function(x, unit = NULL, description = NULL, of = NULL) {
   check_table(x)
   about <- r8_table_columns(x)
   facts <- list()
   for (k in which(!about[["declared"]])) {
     f <- list(
       unit = about[["unit"]][[k]],
-      description = about[["description"]][[k]]
+      description = about[["description"]][[k]],
+      of = about[["of"]][[k]]
     )
     facts[[about[["name"]][[k]]]] <- f[!vapply(f, is.na, NA)]
   }
-  given <- list(unit = unit, description = description)
+  given <- list(unit = unit, description = description, of = of)
   for (fact in names(given)) {
     facts <- column_facts(facts, fact, given[[fact]], about, x)
   }
@@ -2511,8 +2528,13 @@ column_facts <- function(held, fact, given, about, x) {
       fact,
       "` is a character vector by the names of columns: ",
       fact,
-      " = c(age = ",
-      if (identical(fact, "unit")) "\"a\"" else "\"Age at admission\"",
+      " = c(",
+      switch(
+        fact,
+        unit = "age = \"a\"",
+        of = "crp.text = \"crp\"",
+        "age = \"Age at admission\""
+      ),
       ")."
     )
   }
@@ -2534,6 +2556,18 @@ column_facts <- function(held, fact, given, about, x) {
     if (is.na(v)) {
       held[[key]][[fact]] <- NULL
       next
+    }
+    if (
+      identical(fact, "of") && (!v %in% about[["name"]] || identical(v, key))
+    ) {
+      refuse(
+        "`of` names, for column `",
+        key,
+        "`, another column of `x`; `",
+        v,
+        "` is ",
+        if (identical(v, key)) "the column itself." else "not a column of `x`."
+      )
     }
     if (!nzchar(v) || (identical(fact, "unit") && !identical(trimws(v), v))) {
       refuse(
