@@ -8,7 +8,12 @@
 fixture <- function(name) testthat::test_path("fixtures", name)
 
 test_that("a Parquet file of arrow reads as the types it stores", {
-  x <- r8read_table(fixture("arrow_zstd.parquet"))
+  # The column `d` holds NaN, which a declared type admits.
+  t <- R8::type_table(
+    columns = list(d = R8::option(R8::type_double(nan = TRUE))),
+    open = TRUE
+  )
+  x <- r8read_table(fixture("arrow_zstd.parquet"), t)
   expect_s3_class(x, "r8_table")
   df <- R8::r8to_data_frame(x)
   expect_identical(df$i, c(1L, NA, 3L))
@@ -27,6 +32,7 @@ test_that("a Parquet file of arrow reads as the types it stores", {
   expect_identical(df$naive[[1L]], ts)
   ny <- r8read_table(
     fixture("arrow_zstd.parquet"),
+    t,
     time_zone = "America/New_York"
   )
   expect_identical(R8::r8to_data_frame(ny)$naive[[1L]], ts + 5 * 3600)
@@ -130,14 +136,17 @@ test_that("a CSV date-time without an offset is the clock reading of the zone", 
 
 test_that("nanoparquet reads what R8.io writes", {
   skip_if_not_installed("nanoparquet")
-  x <- R8::Raven(
-    l = c(TRUE, NA),
-    i = c(1L, NA),
-    d = c(NaN, NA),
-    s = c("", NA),
-    f = factor(c("b", NA), c("a", "b")),
-    u = as.Date(c("2020-01-31", NA)),
-    t = as.POSIXct(c("2020-01-31 10:00:00.25", NA), tz = "UTC")
+  x <- R8::r8to_raven(
+    data.frame(
+      l = c(TRUE, NA),
+      i = c(1L, NA),
+      d = c(NaN, NA),
+      s = c("", NA),
+      f = factor(c("b", NA), c("a", "b")),
+      u = as.Date(c("2020-01-31", NA)),
+      t = as.POSIXct(c("2020-01-31 10:00:00.25", NA), tz = "UTC")
+    ),
+    types = list(d = R8::type_double(nan = TRUE))
   )
   f <- tempfile(fileext = ".parquet")
   on.exit(unlink(f))

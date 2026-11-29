@@ -4,7 +4,7 @@
 
 ## Essentials
 
-What each feature does, in 48 files of 452 tests. The runtime has its own tests in Rust (`rust/crates/`), and the behavior that every host language shares is in `conformance/`.
+What each feature does, in 48 files of 458 tests. The runtime has its own tests in Rust (`rust/crates/`), and the behavior that every host language shares is in `conformance/`.
 
 | File | What it tests | Tests |
 |:--|:--|--:|
@@ -27,7 +27,7 @@ What each feature does, in 48 files of 452 tests. The runtime has its own tests 
 | `test-123-dispatch-extends.R` | Methods of a parent called on a child, the method that comes next, and the ancestor that a value holds. | 5 |
 | `test-124-generic.R` | Generics and methods in the style of R: generic(), implement() <-, and r8method(). | 12 |
 | `test-125-params.R` | The parameters of generics and trait methods, with their types and defaults: params(), arg() and its shorthands, return types, and impl_method(). | 20 |
-| `test-126-typed.R` | Generics whose arguments and results have types, which each call checks. | 22 |
+| `test-126-typed.R` | Generics whose arguments and results have types, which each call checks. | 23 |
 | `test-127-replacement.R` | Generics that replace a part of a value, such as label(x) <- "a". | 10 |
 | `test-128-host.R` | Methods for classes of R, such as data.frame, matrix, and lm. | 16 |
 | `test-129-standard.R` | The standard traits: the text of a value (Display, Debug, and Print), order (PartialOrd), dimensions (Shape), and conversion (From). | 9 |
@@ -36,12 +36,12 @@ What each feature does, in 48 files of 452 tests. The runtime has its own tests 
 | `test-132-text.R` | The text of values at the console: the layout of a value without a method of its own, colors, and the output types. | 11 |
 | `test-133-integrate.R` | The text of values in documents and notebooks: knitr, repr, and pillar. | 5 |
 | `test-134-conformance.R` | The same behavior of a type with fields of every kind, stored by R and by Rust. | 1 |
-| `test-135-rds.R` | Files with a checksum: `r8write_rds()` and `r8read_rds()`. | 3 |
+| `test-135-rds.R` | Files with a checksum: `r8write_rds()` and `r8read_rds()`. | 4 |
 | `test-136-sharing.R` | What a value shares with the code around it: a vector or a data frame given, and what a read gives, are not copied, and R's own functions and data.table's change no value. | 9 |
-| `test-137-table.R` | Tables: the declaration of a table, its values, the operations on their columns and rows, documents, and saved values. | 32 |
+| `test-137-table.R` | Tables: the declaration of a table, its values, the operations on their columns and rows, documents, and saved values. | 35 |
 | `test-138-filter.R` | Rules that choose the rows of tables: what is kept, what is refused, and rules as values. The conformance corpus has the semantics of each operator. | 12 |
 | `test-139-columns.R` | The functions on tables that change columns and order rows: r8set(), r8drop(), r8rename(), and r8sort(). | 6 |
-| `test-140-check.R` | Checks: r8check() holds a table against rules or a type and reports what it finds, and r8validate() requires. | 13 |
+| `test-140-check.R` | Checks: r8check() holds a table against a type, rules, or both and reports what it finds, and r8validate() requires. | 14 |
 | `test-141-generate.R` | The R declarations that R8 writes for types declared in Rust. | 13 |
 | `test-142-public.R` | The examples of the help pages and the test packages use R8's functions, and none of its internals. | 2 |
 | `test-143-version.R` | The version of the runtime that the package is built with. | 1 |
@@ -157,6 +157,6 @@ What happens to a user: 69 scenarios, of which 1 are open, since what R8 is to d
 | F12 | a vector that data.table changes in place is found on demand | A user gives a data frame to a field, turns that data frame into a data.table with setDT(), and changes a column in place. Or the user calls set() on the data frame that a field gives. | The value changes without a check: the vectors are shared, since a copy of each would double the memory, and data.table does not ask R before it changes one. | The value holds the change, and r8validate() reports it. A large data.table that is changed in place is held in a field of host_class(), which R8 does not check, and r8validate() checks it against a type where the code asks. | one session |
 | F13 | a condition on columns means the same whatever the table and the session hold | A user filters a table by a column, in a session that has a variable of the column's name, or a table that later gains a column of a variable's name. Or the user forgets rule(). | The line reads a variable where the user means a column, or the other way round, and keeps other rows without an error. | A name in rule() is a column, and val() is R's value; every other index is R's own. A condition on a column without rule() is an error that writes the rule. | one session |
 | F14 | a missing cell decides nothing that another condition decides | A rule has two conditions, and a cell that one of them reads is missing. The rule checks the rows of a table, and filters another. | The order in which the conditions are written decides whether a row is valid, or whether it is kept. | Conditions combine as R combines them: a false one is false with a missing one, in either order. A check fails where the rule is false, and a filter keeps the rows where it is true; a row where it is missing is neither. | one session |
-| F15 | a calculation gives values that the type of its source does not admit | A user standardizes a column that is declared to be at least 0, takes the logarithm of another, which gives NaN, and computes a column from two. | The calculation is an error that the user did not expect, or its result keeps a range, a rule, or a unit that is not its own. | A calculation is R's, and its result keeps nothing of its source: under another name, it is a column without a range, a rule, or a unit. Where it replaces the declared column, the error says so, and gives another name and Raven(), whose replaced column has no unit. | one session |
+| F15 | a calculation gives values that the type of its source does not admit | A user standardizes a column that is declared to be at least 0, takes the logarithm of another, which gives NaN, and computes a column from two. | The calculation is an error that the user did not expect, or its result keeps a range, a rule, or a unit that is not its own. | A calculation is R's, and its result keeps nothing of its source: under another name, it is a column without a range, a rule, or a unit. A column of doubles is finite, so the NaN of the logarithm is refused. Where a result replaces the declared column, the error says so, and gives another name and r8to_raven(), whose replaced column has no unit. | one session |
 | F16 | a function that a summary calls for each group is checked as a direct call | A user summarizes each ward's blood pressure with a trimmed mean of their own, where one ward has a missing reading, and writes the same summary with R's own mean(x, trim =). | The function receives cells that its declaration refuses, a missing cell is dropped without notice, or an R function runs with a meaning that the expression does not show. | The function is called once for each group with the group's cells and checked as each direct call is: a missing cell is the call's error, with the ward, and a function of option() cells receives it. An R function that is not a typed function is refused, with new_function(). | one session |
 

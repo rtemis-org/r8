@@ -183,7 +183,7 @@ test_that("a closing line says when rules were not evaluated, and $<- names its 
     P <- new_struct(
       "P",
       fields = list(lo = type_double(max = 5), hi = type_double()),
-      rules = rule(lo < hi)
+      rules = list(rule(lo < hi))
     )
     e <- tryCatch(P(lo = 9, hi = 10), error = identity)
     expect_match(
@@ -212,7 +212,7 @@ test_that("a rule violation in a map names the key or the item in R", {
     H <- new_struct(
       "H",
       fields = list(m = btree_map(type_double())),
-      rules = rule(all(m, .x > 0), id = "POS")
+      rules = list(rule(all(m, .x > 0), id = "POS"))
     )
     e <- tryCatch(H(m = list(a = 1, `2` = -1, `a/b` = -2)), error = identity)
     expect_identical(e$problems$where, c('m[["2"]]', 'm[["a/b"]]'))
@@ -221,7 +221,7 @@ test_that("a rule violation in a map names the key or the item in R", {
     O <- new_struct(
       "O",
       fields = list(om = index_map(type_double())),
-      rules = rule(all(om, .x > 0), id = "POS")
+      rules = list(rule(all(om, .x > 0), id = "POS"))
     )
     e <- tryCatch(O(om = list(a = 1, b = -1)), error = identity)
     expect_identical(e$problems$where, "om[[2]]")

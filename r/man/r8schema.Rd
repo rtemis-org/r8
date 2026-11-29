@@ -25,9 +25,9 @@ R8's IR. \code{\link[=r8columns]{r8columns()}} gives the same columns as a table
 the value.
 }
 \examples{
-r8schema(Raven(iris))
-Iris <- new_table_type("Iris", columns = r8schema(Raven(iris)))
+r8schema(r8to_raven(iris))
+Iris <- new_table_type("Iris", columns = r8schema(r8to_raven(iris)))
 Iris
-cat(r8to_json(r8schema(Raven(head(iris, 2L)))))
+cat(r8to_json(r8schema(r8to_raven(head(iris, 2L)))))
 
 }

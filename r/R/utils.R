@@ -23,6 +23,37 @@ r8_abort <- function(..., class = character(), call = NULL, data = list()) {
 } # /R8::r8_abort
 
 
+# %% r8_fail ----
+#' Raise an R8 error whose message the binding words
+#'
+#' @param .key Character: The message, by its key (`r8_error_text()`). The dot
+#'   keeps a fact such as `k` from matching it by a partial name.
+#' @param ... The facts that the message names, by name: strings, numbers, and
+#'   logical values; a fact is not named `class`, `call`, or `data`.
+#' @param class Character: Condition classes, before `r8_error`.
+#' @param call Optional call to report.
+#' @param data List: Further fields of the condition, such as `problems`.
+#'
+#' @return Does not return.
+#'
+#' @keywords internal
+#' @noRd
+r8_fail <- function(
+  .key,
+  ...,
+  class = character(),
+  call = NULL,
+  data = list()
+) {
+  r8_abort(
+    r8_error_text(.key, list(...)),
+    class = class,
+    call = call,
+    data = data
+  )
+} # /R8::r8_fail
+
+
 # %% r8_warn ----
 #' Raise an R8 warning
 #'
@@ -59,21 +90,6 @@ is_name <- function(x) {
 } # /R8::is_name
 
 
-# %% name_reason ----
-#' Why an object is not an R8 name, for a message
-#'
-#' @param x Object.
-#'
-#' @return Character: `" (<reason>)"`, or `""` for a name.
-#'
-#' @keywords internal
-#' @noRd
-name_reason <- function(x) {
-  r <- r8_name_problem(x)
-  if (nzchar(r)) paste0(" (", r, ")") else ""
-} # /R8::name_reason
-
-
 # %% declaring_namespace ----
 #' The namespace of declarations made in an environment
 #'
@@ -100,14 +116,10 @@ declaring_namespace <- function(env) {
     declared <- utils::packageDescription(pkg, fields = "Config/R8/namespace")
     ns <- if (is.character(declared) && !is.na(declared)) declared else pkg
     if (!is_name(ns)) {
-      r8_abort(
-        "Package '",
-        pkg,
-        "' declares R8 types; its namespace `",
-        ns,
-        "` is not an R8 name",
-        name_reason(ns),
-        ". Set `Config/R8/namespace` in its DESCRIPTION.",
+      r8_fail(
+        "declaring_namespace_package",
+        pkg = pkg,
+        ns = ns,
         class = "r8_declaration_error"
       )
     }
@@ -123,12 +135,9 @@ declaring_namespace <- function(env) {
   }
   ns <- getOption("r8.namespace", "global")
   if (!is_name(ns)) {
-    r8_abort(
-      "The option `r8.namespace` is not an R8 name: `",
-      ns,
-      "`",
-      name_reason(ns),
-      ".",
+    r8_fail(
+      "declaring_namespace_option_r8_namespace",
+      ns = ns,
       class = "r8_declaration_error"
     )
   }
@@ -182,18 +191,11 @@ claim_namespace <- function(namespace, package) {
 #' @keywords internal
 #' @noRd
 namespace_taken <- function(namespace, package, owner) {
-  r8_abort(
-    "The R8 namespace `",
-    namespace,
-    "` belongs to the package '",
-    owner,
-    "'",
-    if (nzchar(package)) {
-      paste0("; package '", package, "' declares into it")
-    } else {
-      ""
-    },
-    ". Declare into another namespace (`Config/R8/namespace` or the option `r8.namespace`).",
+  r8_fail(
+    "namespace_owned",
+    namespace = namespace,
+    owner = owner,
+    package = package,
     class = "r8_declaration_error"
   )
 } # /R8::namespace_taken

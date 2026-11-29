@@ -2,8 +2,8 @@
 # ::R8::
 # 2026- EDG rtemis.org
 
-# Checks: r8check() holds a table against rules or a type and reports what it finds,
-# and r8validate() requires.
+# Checks: r8check() holds a table against a type, rules, or both and reports what
+# it finds, and r8validate() requires.
 
 visits <- function() {
   data.frame(
@@ -44,7 +44,7 @@ rules <- list(
 
 test_that("r8check() counts what each rule is in each row, and refuses nothing", {
   x <- visits()
-  r <- r8check(x, rules)
+  r <- r8check(x, rules = rules)
   expect_s3_class(r, "R8::Report")
   expect_identical(r$rows, 5L)
   expect_null(r$type)
@@ -78,7 +78,7 @@ test_that("r8check() counts what each rule is in each row, and refuses nothing",
   expect_match(p$message[[5L]], "the nearest column is `age`")
   expect_match(p$message[[6L]], "found a string and a number")
   # The same of a raven, and the data are as they were.
-  expect_identical(r8check(Raven(x), rules), r)
+  expect_identical(r8check(r8to_raven(x), rules = rules), r)
   expect_identical(x, visits())
   # The tables of a report are tables.
   expect_identical(
@@ -90,9 +90,9 @@ test_that("r8check() counts what each rule is in each row, and refuses nothing",
 
 test_that("a rule is named by the list, its id, or its place", {
   x <- visits()
-  named <- function(...) r8check(x, ...)$rules$rule
-  expect_identical(named(rule(dbp >= 0)), "rule 1")
-  expect_identical(named(rule(dbp >= 0, id = "LOW")), "LOW")
+  named <- function(r) r8check(x, rules = r)$rules$rule
+  expect_identical(named(list(rule(dbp >= 0))), "rule 1")
+  expect_identical(named(list(rule(dbp >= 0, id = "LOW"))), "LOW")
   expect_identical(
     named(list(
       a = rule(dbp >= 0),
@@ -102,15 +102,15 @@ test_that("a rule is named by the list, its id, or its place", {
     )),
     c("a", "rule 2", "B", "C")
   )
-  bad <- function(against, text) {
+  bad <- function(rules, text) {
     expect_error(
-      r8check(x, against),
+      r8check(x, rules = rules),
       text,
       fixed = TRUE,
       class = "r8_argument_error"
     )
     expect_error(
-      r8validate(x, against),
+      r8validate(x, rules = rules),
       text,
       fixed = TRUE,
       class = "r8_argument_error"
@@ -118,7 +118,7 @@ test_that("a rule is named by the list, its id, or its place", {
   }
   bad(
     list(low = rule(dbp >= 0, id = "LOW")),
-    "The rule named `low` in `against` has the ID `LOW`; give one of the two."
+    "The rule named `low` in `rules` has the ID `LOW`; give one of the two."
   )
   bad(list(`age ok` = rule(age > 1)), "is its ID, an R8 name")
   bad(list(a = rule(dbp >= 0), a = rule(id > 0)), "have the ID `a`")
@@ -141,7 +141,7 @@ test_that("one list of rules declares, checks, and reports under the same names"
   })
   x <- visits()
   of_type <- r8check(x, V)
-  of_rules <- r8check(x, set)
+  of_rules <- r8check(x, rules = set)
   expect_identical(tail(of_type$rules$rule, 2L), names(set))
   expect_identical(
     as.data.frame(r8filter(of_type$problems, rule(rule %in% val(names(set))))),
@@ -152,7 +152,7 @@ test_that("one list of rules declares, checks, and reports under the same names"
 
 test_that("a condition of a rule, and a rule without an answer, are told apart", {
   x <- data.frame(a = c(1, NA, 3, 4), b = c(TRUE, TRUE, NA, FALSE))
-  r <- r8check(x, rule(a > 3, when = b))
+  r <- r8check(x, rules = list(rule(a > 3, when = b)))
   expect_identical(
     as.list(r$rules)[c("checked", "failed", "missing")],
     list(checked = 4L, failed = 1L, missing = 2L)
@@ -161,10 +161,10 @@ test_that("a condition of a rule, and a rule without an answer, are told apart",
 
 test_that("a problem shows what its rule read", {
   x <- data.frame(x = c(1, 2, 3, 10), id = c(1L, 2L, 2L, 3L))
-  r <- r8check(x, list(s = rule(sum(x) < 10), m = rule(x <= mean(x))))
+  r <- r8check(x, rules = list(s = rule(sum(x) < 10), m = rule(x <= mean(x))))
   expect_identical(r$problems$found, c("sum(x) = 16", "x = 10, mean(x) = 4"))
   expect_identical(r$problems$columns, c("x", "x"))
-  r <- r8check(x, list(s = rule(x * 2 < 10, when = id > 0)))
+  r <- r8check(x, rules = list(s = rule(x * 2 < 10, when = id > 0)))
   expect_identical(r$problems$found, "x = 10, id = 3, x * 2 = 20")
   T <- declare_in("chk_found", {
     new_table_type(
@@ -186,14 +186,17 @@ test_that("a problem shows what its rule read", {
 
 test_that("the problems listed are limited, and the counts are not", {
   x <- data.frame(a = seq_len(5000))
-  r <- r8check(x, list(rule(a > 4000), rule(a > 0)), limit = 10)
+  r <- r8check(x, rules = list(rule(a > 4000), rule(a > 0)), limit = 10)
   expect_identical(r$rules$failed, c(4000L, 0L))
   expect_identical(r$problems$row, 1:10)
   expect_match(format(r), "lists 10 of 4,000 problems", all = FALSE)
-  expect_identical(nrow(r8check(x, rule(a > 4000), limit = 0)$problems), 0L)
+  expect_identical(
+    nrow(r8check(x, rules = list(rule(a > 4000)), limit = 0)$problems),
+    0L
+  )
   for (bad in list(-1, NA, 1.5, "a", 1:2)) {
     expect_error(
-      r8check(x, rule(a > 1), limit = bad),
+      r8check(x, rules = list(rule(a > 1)), limit = bad),
       "`limit`",
       class = "r8_argument_error"
     )
@@ -264,44 +267,100 @@ test_that("foreign data are checked as they are", {
   x <- data.frame(a = 1:2, row.names = c("p", "q"))
   x$wait <- as.difftime(c(3, 5), units = "days")
   x$parts <- list(1, "b")
-  r <- r8check(x, list(rule(a > 0), rule(wait > 1), rule(parts == 1)))
+  r <- r8check(x, rules = list(rule(a > 0), rule(wait > 1), rule(parts == 1)))
   expect_identical(r$rules$checked, c(2L, 0L, 0L))
   expect_match(r$problems$message[[1L]], "is a `difftime`")
   expect_match(r$problems$message[[2L]], "is a list")
   twice <- setNames(data.frame(1:2, 3:4), c("a", "a"))
   expect_match(
-    r8check(twice, rule(a > 0))$problems$message,
+    r8check(twice, rules = list(rule(a > 0)))$problems$message,
     "two columns are named `a`"
   )
   skip_if_not_installed("data.table")
   dt <- data.table::data.table(a = c(1, -1))
-  expect_identical(r8check(dt, rule(a > 0))$problems$row, 2L)
-  expect_identical(r8check(data.frame(), rule(1 > 0))$rows, 0L)
+  expect_identical(r8check(dt, rules = list(rule(a > 0)))$problems$row, 2L)
+  expect_identical(r8check(data.frame(), rules = list(rule(1 > 0)))$rows, 0L)
 })
 
-test_that("an object that is no table is held against its type", {
-  r <- r8check(c(1, -1), vec(type_double(min = 0)))
-  expect_identical(r$rules$failed, 1L)
-  expect_identical(r$problems$row, 2L)
-  expect_match(format(r), "The check does not hold", all = FALSE)
+test_that("r8check() takes a table, a table type, and a list of rules", {
   bad <- function(expr, text) {
     expect_error(expr, text, fixed = TRUE, class = "r8_argument_error")
   }
-  bad(r8check(1, rule(a > 1)), "`x` is a number; r8check() takes a table")
+  bad(
+    r8check(1, rules = list(rule(a > 1))),
+    "`x` is a number; r8check() takes a value of dyn(R8::Tabular)"
+  )
+  bad(
+    r8check(list(a = 1), rules = list(rule(a > 1))),
+    "do.call(Raven, x) makes a table of a named list of columns"
+  )
+  bad(
+    r8check(c(1, -1), vec(type_double(min = 0))),
+    "`type` is a field type; r8check() takes a table type"
+  )
   bad(
     r8check(visits(), "a"),
-    "r8check() takes a rule(), a list of rules, or a type"
+    "`type` is a string; r8check() takes a table type"
   )
   bad(
-    r8check(visits(), list()),
-    "r8check() takes a rule(), a list of rules, or a type"
+    r8check(visits(), list(rule(a > 1))),
+    "`type` is a list; r8check() takes a table type, an R8 table type object or type_table(); `rules` takes a list of rules."
   )
-  bad(r8check(visits(), list(1)), "`against[[1]]` is not a rule()")
+  bad(
+    r8check(visits(), rules = rule(a > 1)),
+    "`rules` is one rule(); `rules` takes a list of rules: rules = list(rule(a > 1))."
+  )
+  bad(
+    r8check(visits()),
+    "r8check() takes `type`, `rules`, or both"
+  )
+  bad(r8check(visits(), rules = list()), "takes `type`, `rules`, or both")
+  bad(r8check(visits(), rules = list(1)), "`rules[[1]]` is not a rule()")
+  bad(r8check(visits(), rules = "a"), "`rules` is a string")
+})
+
+test_that("r8check() holds a table against a type and rules together", {
+  V <- visits_type("chk5")
+  x <- visits()
+  r <- r8check(x, V, list(young = rule(age < 100)))
+  expect_identical(
+    r$rules$rule,
+    c("id", "age", "sbp", "dbp", "ward", "PRESSURES", "rule 2", "young")
+  )
+  expect_identical(tail(r$rules$failed, 1L), 1L)
+  expect_identical(
+    r8check(x, V, list())$rules$rule,
+    r8check(x, V)$rules$rule
+  )
+  expect_error(
+    r8check(x, V, list(PRESSURES = rule(age < 100))),
+    "Two rules of `rules` and of the type have the ID `PRESSURES`.",
+    fixed = TRUE,
+    class = "r8_argument_error"
+  )
+  e <- expect_error(
+    r8validate(x, V, list(young = rule(age < 100))),
+    class = "r8_value_error"
+  )
+  expect_match(conditionMessage(e), "young")
+  expect_match(conditionMessage(e), "PRESSURES")
+  expect_error(
+    r8validate(1, type_double(), list(rule(a > 0))),
+    "`type` is a field type; r8validate() takes a table type",
+    fixed = TRUE,
+    class = "r8_argument_error"
+  )
+  expect_error(
+    r8validate(1, rules = list(rule(a > 0))),
+    "`x` is a number; r8validate() takes a value of dyn(R8::Tabular)",
+    fixed = TRUE,
+    class = "r8_argument_error"
+  )
 })
 
 test_that("a report prints what holds and what does not", {
   x <- visits()
-  shown <- function(...) format(r8check(x, ...))
+  shown <- function(r) format(r8check(x, rules = r))
   expect_identical(
     shown(rules[c("pressures", "mean_age", "typo")]),
     c(
@@ -316,24 +375,35 @@ test_that("a report prints what holds and what does not", {
     shown(list(a = rule(dbp >= 0), b = rule(id > 0))),
     c("Both rules hold on 5 rows", "  a  holds", "  b  holds")
   )
-  expect_identical(shown(rule(id > 0))[[1L]], "The rule holds on 5 rows")
+  expect_identical(shown(list(rule(id > 0)))[[1L]], "The rule holds on 5 rows")
   many <- lapply(1:30, function(k) rule(id > val(k)))
   expect_match(shown(many), "and 10 more that do not hold", all = FALSE)
 })
 
 test_that("r8validate() requires what r8check() reports", {
   x <- visits()
-  expect_identical(withVisible(r8validate(x, rule(id > 0)))$visible, FALSE)
-  expect_identical(r8validate(x, rules["mean_age"]), x)
-  e <- tryCatch(r8validate(x, rules[c("adult", "mean_age")]), error = identity)
+  expect_identical(
+    withVisible(r8validate(x, rules = list(rule(id > 0))))$visible,
+    FALSE
+  )
+  expect_identical(r8validate(x, rules = rules["mean_age"]), x)
+  e <- tryCatch(
+    r8validate(x, rules = rules[c("adult", "mean_age")]),
+    error = identity
+  )
   expect_s3_class(e, "r8_value_error")
   expect_match(conditionMessage(e), "Invalid `x`: 1 of 2 rules holds on 5 rows")
   expect_match(conditionMessage(e), "adult .* 1 row fails")
   expect_s3_class(e$report, "R8::Report")
-  expect_error(r8validate(x, rules["typo"]), "is not checked")
+  expect_error(r8validate(x, rules = rules["typo"]), "is not checked")
   V <- visits_type("chk3")
   expect_error(r8validate(x, V), "Invalid `x`", class = "r8_value_error")
-  expect_error(r8validate(x, 1), "`against`", class = "r8_argument_error")
+  expect_error(r8validate(x, 1), "`type`", class = "r8_argument_error")
+  expect_error(
+    r8validate(x, rule(id > 0)),
+    "`rules` takes a list of rules",
+    class = "r8_argument_error"
+  )
 })
 
 test_that("r8validate() of a table gives the problems that the type finds", {
@@ -349,7 +419,7 @@ test_that("r8validate() of a table gives the problems that the type finds", {
   })
   good <- data.frame(id = 1:2, x = c(2, 3))
   bad <- data.frame(id = c(1L, 1L), x = c(2, 9))
-  for (f in list(identity, Raven)) {
+  for (f in list(identity, r8to_raven)) {
     expect_identical(r8validate(f(good), T), f(good))
     e <- expect_error(r8validate(f(bad), T), class = "r8_value_error")
     expect_match(
@@ -359,7 +429,7 @@ test_that("r8validate() of a table gives the problems that the type finds", {
     )
     expect_match(conditionMessage(e), "1 appears more than once", fixed = TRUE)
   }
-  expect_identical(r8validate(T(good), T), T(good))
+  expect_identical(r8validate(r8convert(good, T), T), r8convert(good, T))
   expect_error(
     r8validate(data.frame(id = 3L, x = 2), T),
     "order",
@@ -371,7 +441,7 @@ test_that("r8validate() of a table gives the problems that the type finds", {
     class = "r8_value_error"
   )
   expect_error(
-    r8validate(T(good), complete = "yes"),
+    r8validate(r8convert(good, T), complete = "yes"),
     "`complete` is TRUE or FALSE.",
     class = "r8_argument_error"
   )

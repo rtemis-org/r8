@@ -106,12 +106,12 @@ test_that("r8to_json_schema() writes the schema of a function's arguments", {
 test_that("r8check_call() reports every problem of a document", {
   clip <- clip_of("call3")
   ok <- r8check_call(
-    clip,
+    list(clip),
     doc_of("call3", '{"x": [1, 2], "hi": 1, "n": 2, "w": null}')
   )
   expect_identical(nrow(ok), 0L)
   bad <- r8check_call(
-    clip,
+    list(clip),
     doc_of("call3", '{"x": [1, "a"], "lo": "b", "zz": 1}')
   )
   expect_setequal(
@@ -127,20 +127,23 @@ test_that("r8check_call() reports every problem of a document", {
   # The rules, with a constant default of an omitted argument; a rule over an
   # argument whose default is written in R is unchecked.
   rules <- r8check_call(
-    clip,
+    list(clip),
     doc_of("call3", '{"x": [1], "hi": -1, "w": null}')
   )
   expect_identical(rules[["code"]], "rule_violation")
   expect_identical(rules[["rule"]], "order")
   expect_identical(attr(rules, "unchecked")[["rule"]], "count")
   # A call that holds has no rows, and its unchecked rules apart.
-  held <- r8check_call(clip, doc_of("call3", '{"x": [1], "hi": 1, "w": null}'))
+  held <- r8check_call(
+    list(clip),
+    doc_of("call3", '{"x": [1], "hi": 1, "w": null}')
+  )
   expect_identical(nrow(held), 0L)
   expect_identical(attr(held, "unchecked")[["code"]], "rule_unchecked")
   # A name from the document is written with its control characters escaped
   # and cut.
   long <- r8check_call(
-    clip,
+    list(clip),
     paste0(
       '{"$function": "call3::',
       strrep("a", 5000),
@@ -150,15 +153,30 @@ test_that("r8check_call() reports every problem of a document", {
   expect_lt(nchar(long[["message"]]), 300L)
   expect_false(grepl("\033", long[["message"]], fixed = TRUE))
   # A function that the call does not admit.
-  other <- r8check_call(clip, '{"$function": "call3::other", "arguments": {}}')
+  other <- r8check_call(
+    list(clip),
+    '{"$function": "call3::other", "arguments": {}}'
+  )
   expect_identical(other[["code"]], "unknown_function")
   expect_error(r8check_call(list(), "{}"), class = "r8_type_error")
+  # The functions are a list, of one function too.
+  e <- expect_error(r8check_call(clip, "{}"), class = "r8_type_error")
+  expect_identical(
+    conditionMessage(e),
+    "`functions` is the typed function `call3::clip`; r8check_call() takes a list of typed functions of new_function(): functions = list(clip)."
+  )
+  expect_error(
+    r8call_from_json(clip, "{}"),
+    "functions = list(clip)",
+    fixed = TRUE,
+    class = "r8_type_error"
+  )
 })
 
 test_that("r8call_from_json() runs a call that holds and raises one that does not", {
   clip <- clip_of("call4")
   out <- r8call_from_json(
-    clip,
+    list(clip),
     doc_of("call4", '{"x": [-1, 0.5, 3], "hi": 1, "w": {"lo": 0, "hi": 1}}')
   )
   expect_identical(out[["value"]], c(0, 0.5, 1))
@@ -166,7 +184,10 @@ test_that("r8call_from_json() runs a call that holds and raises one that does no
   expect_identical(out[["n"]], 3L)
   expect_identical(deparse(out[["call"]]), "clip(x = x, hi = hi, w = w)")
   e <- expect_error(
-    r8call_from_json(clip, doc_of("call4", '{"x": [1], "lo": 2, "hi": 1}')),
+    r8call_from_json(
+      list(clip),
+      doc_of("call4", '{"x": [1], "lo": 2, "hi": 1}')
+    ),
     class = "r8_argument_error"
   )
   expect_match(
@@ -177,14 +198,17 @@ test_that("r8call_from_json() runs a call that holds and raises one that does no
   expect_identical(e[["problems"]][["code"]], "missing_argument")
   # A rule that the document could not decide is checked by the function.
   e <- expect_error(
-    r8call_from_json(clip, doc_of("call4", '{"x": [], "hi": 1, "w": null}')),
+    r8call_from_json(
+      list(clip),
+      doc_of("call4", '{"x": [], "hi": 1, "w": null}')
+    ),
     class = "r8_argument_error"
   )
   expect_match(conditionMessage(e), "count", fixed = TRUE)
   # null is NULL: a parameter with a default that is not option() refuses it.
   e <- expect_error(
     r8call_from_json(
-      clip,
+      list(clip),
       doc_of("call4", '{"x": [1], "lo": null, "hi": 1, "w": null}')
     ),
     class = "r8_argument_error"
@@ -206,7 +230,7 @@ test_that("r8call_to_json() writes a document that reads back", {
       '"arguments":{"hi":1,"w":{"hi":1,"lo":0},"x":[-1,3]}}'
     )
   )
-  expect_identical(r8call_from_json(clip, doc)[["value"]], c(0, 1))
+  expect_identical(r8call_from_json(list(clip), doc)[["value"]], c(0, 1))
   # Arguments by position, every parameter included.
   expect_match(
     r8call_to_json(clip, 1, 0, 1, 1L, NULL, TRUE),

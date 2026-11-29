@@ -182,12 +182,7 @@ rule <- function(invariant, when = NULL, message = NULL, id = NULL) {
   env <- parent.frame()
   inv <- substitute(invariant)
   if (is.character(inv)) {
-    r8_abort(
-      "A rule's first argument is its invariant, an R expression; the ID ",
-      "and message are named: rule(lo < hi, message = \"lo is below hi.\", ",
-      "id = \"LO_HI\").",
-      class = "r8_declaration_error"
-    )
+    r8_fail("rule_rule_s_first", class = "r8_declaration_error")
   }
   if (is.call(inv) && identical(inv[[1L]], as.name("quote"))) {
     inv <- inv[[2L]]
@@ -219,28 +214,17 @@ rule <- function(invariant, when = NULL, message = NULL, id = NULL) {
 Ops.r8_rule <- function(e1, e2) {
   fn <- .Generic
   if (!fn %in% c("!", "&", "|")) {
-    r8_abort(
-      "`",
-      fn,
-      "` is not an operation on rules; !, &, and | make a rule of others.",
-      class = "r8_type_error"
-    )
+    r8_fail("ops_r8_rule_not_operation_on", fn = fn, class = "r8_type_error")
   }
   given <- if (missing(e2)) list(e1) else list(e1, e2)
   for (r in given) {
     if (!inherits(r, "r8_rule")) {
-      r8_abort(
-        "`",
-        fn,
-        "` makes a rule of two rules; a condition is a rule(), such as rule(age >= 18).",
-        class = "r8_type_error"
-      )
+      r8_fail("ops_r8_rule_makes_rule_two", fn = fn, class = "r8_type_error")
     }
     if (!is.null(r[["when"]])) {
-      r8_abort(
-        "`",
-        fn,
-        "` takes rules without `when`, which are one condition.",
+      r8_fail(
+        "ops_r8_rule_takes_rules_without",
+        fn = fn,
         class = "r8_type_error"
       )
     }
@@ -406,15 +390,10 @@ callee_function <- function(head, env) {
 #' @noRd
 untyped_call <- function(e) {
   name <- paste(deparse(e[[1L]]), collapse = "")
-  r8_abort(
-    "`",
-    paste(deparse(e), collapse = " "),
-    "`: `",
-    name,
-    "()` is an R function; calc() calls the functions of the dialect and ",
-    "typed functions of new_function(), such as ",
-    "new_function(\"f\", function(x = arg_vec(type_double())) ..., ",
-    "return_type = type_double()).",
+  r8_fail(
+    "calc_r_function",
+    expr = paste(deparse(e), collapse = " "),
+    name = name,
     class = "r8_declaration_error"
   )
 } # /R8::untyped_call
@@ -438,37 +417,30 @@ typed_call <- function(e, f, env, calls) {
   qname <- attr(f, "r8_function", exact = TRUE)
   text <- paste(deparse(e), collapse = " ")
   if (is.null(calls)) {
-    r8_abort(
-      "`",
-      text,
-      "`: `",
-      qname,
-      "()` is a typed function, which a rule does not call; an expression ",
-      "of calc() in r8set(), r8summarize(), or r8map() calls it.",
+    r8_fail(
+      "typed_call_typed_function_which",
+      text = text,
+      qname = qname,
       class = "r8_declaration_error"
     )
   }
   matched <- tryCatch(
     match.call(f, e, expand.dots = FALSE),
     error = function(cnd) {
-      r8_abort(
-        "`",
-        text,
-        "`: ",
-        conditionMessage(cnd),
+      r8_fail(
+        "rule_expression_failed",
+        text = text,
+        condition = conditionMessage(cnd),
         class = "r8_declaration_error"
       )
     }
   )
   args <- as.list(matched)[-1L]
   if ("..." %in% names(args)) {
-    r8_abort(
-      "`",
-      text,
-      "`: `",
-      qname,
-      "()` takes `...`; an expression of calc() calls a function of named ",
-      "parameters.",
+    r8_fail(
+      "typed_call_takes_expression_calc",
+      text = text,
+      qname = qname,
       class = "r8_declaration_error"
     )
   }
@@ -494,35 +466,16 @@ typed_call <- function(e, f, env, calls) {
 col_name <- function(e, env) {
   text <- paste(deparse(e), collapse = " ")
   if (length(e) != 2L || (!is.null(names(e)) && nzchar(names(e)[[2L]]))) {
-    r8_abort(
-      "`",
-      text,
-      "`: col() takes one unnamed argument, an R expression that gives a ",
-      "column's name.",
-      class = "r8_declaration_error"
-    )
+    r8_fail("col_name", text = text, class = "r8_declaration_error")
   }
   arg <- e[[2L]]
   v <- tryCatch(eval(arg, env), error = function(cnd) cnd)
   if (!is.character(v) || length(v) != 1L || is.na(v) || !nzchar(v)) {
     named <- if (is.name(arg)) as.character(arg) else NULL
-    r8_abort(
-      "`",
-      text,
-      "`: the argument of col() is an R expression that gives one column ",
-      "name, such as col(m) with m <- \"auc\"",
-      if (!is.null(named)) {
-        paste0(
-          "; the column `",
-          named,
-          "` itself is `",
-          named,
-          "`, or col(\"",
-          named,
-          "\")"
-        )
-      },
-      ".",
+    r8_fail(
+      "col_argument",
+      text = text,
+      named = named,
       class = "r8_declaration_error"
     )
   }
@@ -587,6 +540,9 @@ col_name <- function(e, env) {
 #' function.
 #'
 #' @param expr Expression: The expression, over the columns of a table.
+#' @param type Optional `r8_field_type`: `type_double(infinite = TRUE)`, with no
+#'   bounds, or `option()` of it, which admits the infinite values that the
+#'   expression gives in a column of doubles, finite otherwise.
 #'
 #' @return An `r8_calc`.
 #'
@@ -653,18 +609,16 @@ check_calcs <- function(columns, fn) {
       !all(nzchar(keys)) ||
       !all(vapply(columns, inherits, NA, "r8_calc"))
   ) {
-    r8_abort(
-      "`columns` is a named list of calc() values: ",
-      fn,
-      "(x, list(n = calc(n()), age = calc(mean(age)))).",
+    r8_fail(
+      "check_calcs_columns_is_named",
+      fn = fn,
       class = "r8_argument_error"
     )
   }
   if (anyDuplicated(keys) > 0L) {
-    r8_abort(
-      "Two entries of `columns` are named `",
-      keys[[anyDuplicated(keys)]],
-      "`.",
+    r8_fail(
+      "r8set_two_entries_of",
+      keys = keys[[anyDuplicated(keys)]],
       class = "r8_argument_error"
     )
   }
@@ -705,18 +659,16 @@ is_rule_fn <- function(head, name) {
 val_value <- function(e, env) {
   text <- paste(deparse(e), collapse = " ")
   if (length(e) != 2L || (!is.null(names(e)) && nzchar(names(e)[[2L]]))) {
-    r8_abort(
-      "`",
-      text,
-      "`: val() takes one unnamed argument.",
+    r8_fail(
+      "val_value_val_takes_one",
+      text = text,
       class = "r8_declaration_error"
     )
   }
   if (contains_val(e[[2L]])) {
-    r8_abort(
-      "`",
-      text,
-      "`: val() does not nest.",
+    r8_fail(
+      "val_value_val_does_not",
+      text = text,
       class = "r8_declaration_error"
     )
   }
@@ -735,12 +687,9 @@ val_value <- function(e, env) {
     !anyNA(v) &&
     (!is.double(v) || all(is.finite(v)))
   if (!ok) {
-    r8_abort(
-      "`",
-      text,
-      "` is not a constant of a rule: one non-NA logical, integer, finite ",
-      "double, string, date, or date-time, or a vector of them on the right ",
-      "side of %in%.",
+    r8_fail(
+      "val_value_not_constant_rule",
+      text = text,
       class = "r8_declaration_error"
     )
   }
@@ -849,13 +798,10 @@ elementwise_error <- function(fn, arg) {
   } else {
     paste0(fn, "(x, <condition on .x>)")
   }
-  r8_abort(
-    "`",
-    fn,
-    "()` in a rule takes a vector and a condition on each of its elements, ",
-    "`.x`: write `",
-    form,
-    "`.",
+  r8_fail(
+    "elementwise_error",
+    fn = fn,
+    form = form,
     class = "r8_declaration_error"
   )
 } # /R8::elementwise_error
@@ -866,7 +812,7 @@ elementwise_error <- function(fn, arg) {
 #'
 #' A name in the list is the ID of its rule, in a declaration and in a check alike.
 #'
-#' @param rules One `rule()`, or a list of them.
+#' @param rules A list of `rule()` calls.
 #' @param arg Character: The argument's name, for messages.
 #' @param class Character: The class of an error.
 #'
@@ -880,45 +826,37 @@ as_rules <- function(
   class = "r8_declaration_error"
 ) {
   if (inherits(rules, "r8_rule")) {
-    return(list(rules))
-  }
-  if (!is.list(rules) || is.object(rules)) {
-    r8_abort(
-      "`",
-      arg,
-      "` is a rule() or a list of rule() calls.",
+    r <- unclass(rules)
+    r8_fail(
+      "as_rules_one_rule",
+      arg = arg,
+      invariant = logic_text(r[["invariant"]]),
+      when = if (!is.null(r[["when"]])) logic_text(r[["when"]]),
       class = class
     )
+  }
+  if (!is.list(rules) || is.object(rules)) {
+    r8_fail("as_rules_rule_or_list", arg = arg, class = class)
   }
   given <- names(rules) %||% rep("", length(rules))
   for (i in seq_along(rules)) {
     if (!inherits(rules[[i]], "r8_rule")) {
-      r8_abort("`", arg, "[[", i, "]]` is not a rule().", class = class)
+      r8_fail("as_rules_not_rule", arg = arg, i = i, class = class)
     }
     name <- given[[i]]
     if (is.na(name) || !nzchar(name)) {
       next
     }
     if (!is_name(name)) {
-      r8_abort(
-        "The name of a rule in `",
-        arg,
-        "` is its ID, an R8 name",
-        name_reason(name),
-        "; `message` holds text.",
-        class = class
-      )
+      r8_fail("as_rules_name_of_rule", arg = arg, name = name, class = class)
     }
     id <- rules[[i]][["id"]]
     if (!is.null(id) && !identical(id, name)) {
-      r8_abort(
-        "The rule named `",
-        name,
-        "` in `",
-        arg,
-        "` has the ID `",
-        id,
-        "`; give one of the two.",
+      r8_fail(
+        "as_rules_rule_named",
+        name = name,
+        arg = arg,
+        id = id,
         class = class
       )
     }

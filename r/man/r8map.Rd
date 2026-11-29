@@ -20,11 +20,9 @@ r8map(
 \item{f}{A typed function, whose first parameter takes each item, or, for a
 table, a \code{\link[=calc]{calc()}} that reads \code{col()}.}
 
-\item{columns}{Optional Character or numeric: The columns mapped, by name or by
-position, each once.}
+\item{columns}{Optional Character: The columns mapped, by name, each once.}
 
-\item{by}{Optional Character or numeric: The key columns, by name or by
-position.}
+\item{by}{Optional Character: The key columns, by name.}
 
 \item{args}{Optional named list: The constant arguments of every call of a typed
 function, by the names of its parameters other than the first; on a table,

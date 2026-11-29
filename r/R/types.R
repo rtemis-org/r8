@@ -40,7 +40,7 @@ declared <- function(x) {
 #' @noRd
 check_flag <- function(x, arg, class = "r8_declaration_error") {
   if (!isTRUE(x) && !isFALSE(x)) {
-    r8_abort("`", arg, "` is TRUE or FALSE.", class = class)
+    r8_fail("check_flag", arg = arg, class = class)
   }
   x
 } # /R8::check_flag
@@ -256,9 +256,11 @@ type_json <- function() {
 #' that extends a type that does, as Rust's `dyn Trait`. Its JSON form names
 #' the type in the trait's tag member, or else in `"$type"`. `dyn(generic)`,
 #' for a generic from [generic()] that dispatches on one argument, holds a
-#' value of any type with a method of the generic. A value of a class of
-#' another class system is not held, even when the class has an impl of the
-#' trait; [r8convert()] through a `From` impl turns it into an R8 value. A
+#' value of any type with a method of the generic. A parameter of `dyn()`, of
+#' a typed function or a generic, also takes an object of a class of another
+#' class system whose class has an impl of the trait, as it is. A field of
+#' `dyn()` holds R8 values alone, since a document holds its fields;
+#' [r8convert()] through a `From` impl turns such an object into an R8 value. A
 #' struct and the structs that extend it are [subtype()].
 #'
 #' @param trait A trait object from [new_trait()], or a generic from
@@ -279,12 +281,10 @@ type_json <- function() {
 dyn <- function(trait) {
   if (inherits(trait, "r8_generic")) {
     if (length(attr(trait, "r8_dispatch")) > 1L) {
-      r8_abort(
-        "dyn() of a generic holds a value with a method of it; `",
-        attr(trait, "r8_method"),
-        "` dispatches on ",
-        length(attr(trait, "r8_dispatch")),
-        " arguments, so no single value has one.",
+      r8_fail(
+        "dyn_generic_dispatch",
+        method = attr(trait, "r8_method"),
+        n = length(attr(trait, "r8_dispatch")),
         class = "r8_declaration_error"
       )
     }
@@ -300,27 +300,20 @@ dyn <- function(trait) {
     ))
   }
   if (inherits(trait, "r8_struct_type")) {
-    r8_abort(
-      "dyn() takes a trait, as Rust's `dyn` does; a struct and the structs ",
-      "that extend it are subtype(",
-      sub("^.*::", "", attr(trait, "r8_name")),
-      ").",
+    r8_fail(
+      "dyn_of_struct",
+      name = attr(trait, "r8_name"),
       class = "r8_declaration_error"
     )
   }
   if (inherits(trait, "r8_enum_type")) {
-    r8_abort(
-      "dyn() takes a trait object; `",
-      attr(trait, "r8_name"),
-      "` is an enum, a closed set of variants: use it as the field type.",
+    r8_fail(
+      "dyn_of_enum",
+      name = attr(trait, "r8_name"),
       class = "r8_declaration_error"
     )
   }
-  r8_abort(
-    "dyn() takes a trait object, such as dyn(Planar), or a generic of one ",
-    "dispatched argument.",
-    class = "r8_declaration_error"
-  )
+  r8_fail("dyn_dyn_takes_trait", class = "r8_declaration_error")
 } # /R8::dyn
 
 
@@ -350,17 +343,10 @@ dyn <- function(trait) {
 #' @export
 subtype <- function(struct) {
   if (inherits(struct, "r8_trait") || inherits(struct, "r8_generic")) {
-    r8_abort(
-      "subtype() takes a struct type object; any implementor of a trait is ",
-      "dyn() of the trait.",
-      class = "r8_declaration_error"
-    )
+    r8_fail("subtype_of_trait", class = "r8_declaration_error")
   }
   if (!inherits(struct, "r8_struct_type")) {
-    r8_abort(
-      "subtype() takes a struct type object, such as subtype(Interval).",
-      class = "r8_declaration_error"
-    )
+    r8_fail("subtype_of_struct", class = "r8_declaration_error")
   }
   ensure_registered(struct)
   name <- attr(struct, "r8_name")
@@ -490,10 +476,9 @@ type_matrix <- function(type = NULL, nrow = NULL, ncol = NULL, of = NULL) {
     ))
   }
   if (inherits(type, "r8_struct_type")) {
-    r8_abort(
-      "A matrix whose columns are a struct's fields is type_matrix(of = ",
-      sub("^.*::", "", attr(type, "r8_name")),
-      ").",
+    r8_fail(
+      "matrix_of_struct",
+      name = attr(type, "r8_name"),
       class = "r8_declaration_error"
     )
   }
@@ -518,9 +503,9 @@ struct_columns <- function(kind, of, fn, alone) {
     refuse_argument(fn, "of", of, "struct_type", "r8_declaration_error")
   }
   if (!alone) {
-    r8_abort(
-      fn,
-      "(of = ) takes its columns from the struct and no other argument.",
+    r8_fail(
+      "struct_columns_of_takes_its",
+      fn = fn,
       class = "r8_declaration_error"
     )
   }
@@ -584,8 +569,7 @@ type_sparse_matrix <- function(type = type_double(), nrow = NULL, ncol = NULL) {
 #'
 #' @param columns Named list of fields or field types.
 #' @param open Logical: Accept columns the declaration does not name.
-#' @param rules A `rule()`, or a list of `rule()` calls, over a row's
-#'   columns.
+#' @param rules List of [rule()]: The rules over a row's columns.
 #' @param of Optional R8 struct type: The struct whose fields are the columns,
 #'   in place of `columns`, `open`, and `rules`.
 #'
@@ -629,19 +613,16 @@ type_table <- function(
       is.character(first[[1L]]) &&
       length(first[[1L]]) == 1L
   ) {
-    r8_abort(
-      "type_table() declares a table type without a name; one with a name is ",
-      "new_table_type(\"",
-      first[[1L]],
-      "\", columns = list(...)).",
+    r8_fail(
+      "type_table_type_table_declares",
+      first = first[[1L]],
       class = "r8_declaration_error"
     )
   }
   if (inherits(columns, "r8_struct_type")) {
-    r8_abort(
-      "A table whose columns are a struct's fields is type_table(of = ",
-      sub("^.*::", "", attr(columns, "r8_name")),
-      ").",
+    r8_fail(
+      "table_of_struct",
+      name = attr(columns, "r8_name"),
       class = "r8_declaration_error"
     )
   }
@@ -649,10 +630,7 @@ type_table <- function(
     length(columns) > 0L &&
       (is.null(names(columns)) || any(!nzchar(names(columns))))
   ) {
-    r8_abort(
-      "Every field of a table is named: name = type_double() or name = field(...).",
-      class = "r8_declaration_error"
-    )
+    r8_fail("type_table_every_field_of", class = "r8_declaration_error")
   }
   check_flag(open, "open")
   declared(r8_ft_table(columns, open, as_rules(rules)))

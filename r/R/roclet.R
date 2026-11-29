@@ -47,10 +47,7 @@
 #' @export
 r8rd <- function() {
   if (!requireNamespace("roxygen2", quietly = TRUE)) {
-    r8_abort(
-      "The roclet r8rd() needs the package 'roxygen2'.",
-      class = "r8_declaration_error"
-    )
+    r8_fail("r8rd_roclet_r8rd_needs", class = "r8_declaration_error")
   }
   roxygen2::roclet(c("r8_rd", "rd"))
 } # /R8::r8rd
@@ -734,17 +731,13 @@ refuse_described <- function(block, descriptions) {
     described <- intersect(names, names(descriptions))
     if (length(described) > 0L) {
       n <- described[[1L]]
-      r8_abort(
-        block$file,
-        ":",
-        block$line,
-        ": parameter `",
-        n,
-        "` has its description in its declaration, \"",
-        descriptions[[n]],
-        "\", and in @param, \"",
-        tag$val$description,
-        "\"; a described parameter takes no @param.",
+      r8_fail(
+        "refuse_described",
+        fact = block$file,
+        fact_2 = block$line,
+        n = n,
+        descriptions = descriptions[[n]],
+        fact_3 = tag$val$description,
         class = "r8_declaration_error"
       )
     }

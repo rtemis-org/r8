@@ -237,7 +237,7 @@ scenario(
       new_struct(
         "I",
         fields = list(lo = type_double(), hi = type_double()),
-        rules = rule(lo <= hi)
+        rules = list(rule(lo <= hi))
       )
     })
     differ <- "the rules of `a7::I` differ"
@@ -301,14 +301,14 @@ scenario(
     expect_match(schema, '"required": [ "x", "hi" ]', fixed = TRUE)
     expect_identical(
       r8call_from_json(
-        clip,
+        list(clip),
         '{"$function": "a9::clip", "arguments": {"x": [-1, 2], "hi": 1}}'
       ),
       c(0, 1)
     )
     e <- expect_error(
       r8call_from_json(
-        clip,
+        list(clip),
         '{"$function": "a9::clip", "arguments": {"x": ["a"], "lo": 2, "hi": "b"}}'
       ),
       class = "r8_argument_error"
@@ -318,7 +318,10 @@ scenario(
       c("/arguments/x/0", "/arguments/hi")
     )
     expect_identical(
-      r8check_call(clip, '{"$function": "base::system", "arguments": {}}')[[
+      r8check_call(
+        list(clip),
+        '{"$function": "base::system", "arguments": {}}'
+      )[[
         "code"
       ]],
       "unknown_function"

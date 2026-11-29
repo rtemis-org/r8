@@ -188,7 +188,7 @@ scenario(
         new_table_type(
           "Doses",
           list(dose = option(type_double()), arm = type_character()),
-          rules = r
+          rules = list(r)
         )
       })
       expect_identical(nrow(Doses(dose = c(1, NA), arm = c("a", "a"))), 2L)
@@ -202,7 +202,7 @@ scenario(
   "a calculation gives values that the type of its source does not admit",
   situation = "A user standardizes a column that is declared to be at least 0, takes the logarithm of another, which gives NaN, and computes a column from two.",
   risk = "The calculation is an error that the user did not expect, or its result keeps a range, a rule, or a unit that is not its own.",
-  result = "A calculation is R's, and its result keeps nothing of its source: under another name, it is a column without a range, a rule, or a unit. Where it replaces the declared column, the error says so, and gives another name and Raven(), whose replaced column has no unit.",
+  result = "A calculation is R's, and its result keeps nothing of its source: under another name, it is a column without a range, a rule, or a unit. A column of doubles is finite, so the NaN of the logarithm is refused. Where a result replaces the declared column, the error says so, and gives another name and r8to_raven(), whose replaced column has no unit.",
   code = {
     Patients <- declare_in("f15", {
       new_table_type(
@@ -213,7 +213,7 @@ scenario(
           auc = type_double(min = 0, max = 1, nan = TRUE)
         ),
         open = TRUE,
-        rules = rule(auc >= 0.5)
+        rules = list(rule(auc >= 0.5))
       )
     })
     # NaN is in no range, and a rule on it has no answer.
@@ -221,16 +221,18 @@ scenario(
     z <- (p$weight - mean(p$weight)) / sd(p$weight)
     p$weight_z <- z
     p$bmi <- p$weight / p$height^2
-    p$log_dose <- suppressWarnings(log(p$weight - 70))
-    expect_identical(r8columns(p)$unit, c("kg", "m", NA, NA, NA, NA))
-    expect_identical(is.nan(p$log_dose), c(TRUE, FALSE))
+    expect_error(
+      p$log_dose <- suppressWarnings(log(p$weight - 70)),
+      "must be a number; found NaN"
+    )
+    expect_identical(r8columns(p)$unit, c("kg", "m", NA, NA, NA))
     expect_error(
       p$weight <- z,
-      "A transformed column takes another name, or Raven(x)",
+      "A transformed column takes another name, or r8to_raven(x)",
       fixed = TRUE
     )
     expect_error(p$auc <- c(0.4, NaN), "auc >= 0.5", fixed = TRUE)
-    r <- Raven(p)
+    r <- r8to_raven(p)
     r$weight <- z
     expect_identical(r8columns(r)$unit[1:2], c(NA, "m"))
     # A check, and a rule, for what is new.

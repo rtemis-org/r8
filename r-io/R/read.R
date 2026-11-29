@@ -263,7 +263,7 @@ r8read_table <- function(
   out <- if (is.null(type) || !inherits(type, "r8_type")) {
     raven_of_read(read[["columns"]], columns)
   } else {
-    type(read[["columns"]])
+    do.call(type, read[["columns"]])
   }
   if (!is.null(type) && !inherits(type, "r8_type")) {
     R8::r8validate(out, type)
@@ -304,10 +304,26 @@ raven_of_read <- function(columns, declared) {
     }
   }
   if (length(flags) == 0L) {
-    return(R8::Raven(columns))
+    return(do.call(R8::Raven, columns))
   }
-  R8::r8to_raven(columns, types = flags)
+  R8::r8to_raven(frame_of(columns), types = flags)
 } # /R8.io::raven_of_read
+
+
+# %% frame_of ----
+#' A data frame of columns of one length, without a copy
+#'
+#' @param columns Named list: The columns, at least one.
+#'
+#' @return A data frame.
+#'
+#' @keywords internal
+#' @noRd
+frame_of <- function(columns) {
+  attr(columns, "row.names") <- .set_row_names(length(columns[[1L]]))
+  class(columns) <- "data.frame"
+  columns
+} # /R8.io::frame_of
 
 
 # %% r8check_file ----

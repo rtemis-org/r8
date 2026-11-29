@@ -205,7 +205,11 @@ test_that("rules hold over the typed parameters", {
   expect_match(text, "found lo = 3, hi = 1", fixed = TRUE)
   expect_error(
     declare_in("fn4", {
-      new_function("bad", function(x = arg_double(), y) x, rules = rule(x < y))
+      new_function(
+        "bad",
+        function(x = arg_double(), y) x,
+        rules = list(rule(x < y))
+      )
     }),
     "rule_field",
     class = "r8_declaration_error"
@@ -335,7 +339,7 @@ test_that("a generic and a trait method check rules over their parameters", {
       methods = list(
         fit = trait_method(
           params(x, n = arg_integer(), most = arg_integer()),
-          rules = rule(n <= most)
+          rules = list(rule(n <= most))
         )
       )
     )
@@ -350,7 +354,11 @@ test_that("a generic and a trait method check rules over their parameters", {
   expect_error(out$fit(s, 3L, 2L), "n <= most", class = "r8_argument_error")
   expect_error(
     declare_in("fn8", {
-      generic("bad", params(x, lo = arg_double(), hi), rules = rule(lo < hi))
+      generic(
+        "bad",
+        params(x, lo = arg_double(), hi),
+        rules = list(rule(lo < hi))
+      )
     }),
     "rule_field",
     class = "r8_declaration_error"

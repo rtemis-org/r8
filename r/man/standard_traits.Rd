@@ -7,6 +7,7 @@
 \alias{Shape}
 \alias{PartialOrd}
 \alias{Print}
+\alias{Tabular}
 \alias{r8partial_cmp}
 \alias{From}
 \title{Standard traits}
@@ -20,6 +21,8 @@ Shape
 PartialOrd
 
 Print
+
+Tabular
 
 r8partial_cmp(x, y)
 
@@ -62,6 +65,18 @@ Two are R's host traits, for R's own functions:
 \item \code{Print}: \code{print(x, ...)}, which \code{print()} calls before it returns \code{x}
 invisibly; \code{format()} keeps the \code{Display} text.
 \item \code{Shape}: \code{dim(x)}; \code{nrow()} and \code{ncol()} follow.
+}
+
+One is R8's own:
+\itemize{
+\item \code{Tabular}: \code{columns(x)}, the columns of \code{x}, a named list of vectors of
+one length. R8 implements it for every table type and for
+\code{host_class("data.frame")}, whose class tibbles and data.tables hold;
+another package implements it for a class of its own. \code{\link[=r8to_raven]{r8to_raven()}},
+\code{\link[=r8check]{r8check()}}, and \code{\link[=r8convert]{r8convert()}} to a table type take a value of any
+implementor, and a parameter of \code{dyn(Tabular)} takes an object of a class
+with an impl. A list has no impl: \code{do.call(Raven, cols)} takes a named
+list of columns.
 }
 
 Every type has, without an impl, the behavior of Rust's \code{PartialEq}

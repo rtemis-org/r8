@@ -1,0 +1,1843 @@
+//! The texts of the errors that R8's R functions raise: R names a message by
+//! its key and passes the facts it names (names, counts, the texts of R
+//! expressions), and [`r8_error_text`] returns the message.
+//!
+//! A message is a template, whose placeholders `{fact}` take the text of the
+//! fact as R's `paste0()` writes it; `{list:fact}` the elements of the fact
+//! separated by `", "`; `{codes:fact}` the elements separated by ``"`, `"``,
+//! within the backticks of the template; `{and:fact}` separated by `" and "`;
+//! `{codes_and:fact}` by ``"` and `"``; `{chain:fact}` by ``"` -> `"``;
+//! `{quoted:fact}` each in double quotes, separated by `", "`; `{ticked:fact}`
+//! each in backticks, separated by `", "`; `{lines:fact}` one element per
+//! line; `{items:fact}` one element per line after `"- "`; `{short:fact}`
+//! the name after the last `::`; `{symbol:fact}` the fact as R code
+//! names it, in backticks where R does not parse it as a symbol; and
+//! `{why_not_name:fact}` the reason that the fact is not an R8 name,
+//! `" (<reason>)"`, or nothing for a name. A message whose words depend on its
+//! facts, such as a count and its plural, is a function of the facts
+//! ([`worded`]).
+//!
+//! spec: R8/class-system#declaring-types-in-r
+
+use extendr_api::prelude::*;
+use extendr_api::{Error, Result, SEXP};
+use extendr_ffi::SEXPTYPE;
+
+use crate::rview::{is_na_real, sexptype, string_elt, xlen};
+
+fn fail(message: impl Into<String>) -> Error {
+    Error::Other(message.into())
+}
+
+/// A double as R's `as.character()` writes it: 15 significant digits, in fixed
+/// notation where it is no wider than the scientific one.
+fn r_double(x: f64) -> String {
+    if is_na_real(x) {
+        return "NA".to_string();
+    }
+    if x.is_nan() {
+        return "NaN".to_string();
+    }
+    if x.is_infinite() {
+        return if x > 0.0 { "Inf" } else { "-Inf" }.to_string();
+    }
+    if x == 0.0 {
+        return "0".to_string();
+    }
+    let sci = format!("{x:.14e}");
+    let (mantissa, exponent) = sci.split_once('e').unwrap_or((&sci, "0"));
+    let exponent: i32 = exponent.parse().unwrap_or(0);
+    let negative = mantissa.starts_with('-');
+    let digits: String = mantissa.chars().filter(char::is_ascii_digit).collect();
+    let digits = digits.trim_end_matches('0');
+    let significant = digits.len().max(1) as i32;
+    let sign = i32::from(negative);
+    let exponent_width = if exponent.abs() >= 100 { 3 } else { 2 };
+    let sci_width = sign + if significant > 1 { significant + 1 } else { 1 } + 2 + exponent_width;
+    let decimals = (significant - exponent - 1).max(0);
+    let fixed_width = if exponent >= 0 {
+        sign + exponent + 1 + if decimals > 0 { decimals + 1 } else { 0 }
+    } else {
+        sign + 1 + 1 + decimals
+    };
+    if fixed_width <= sci_width {
+        return format!("{x:.*}", decimals as usize);
+    }
+    let mut m = String::new();
+    if negative {
+        m.push('-');
+    }
+    m.push_str(&digits[..1]);
+    if digits.len() > 1 {
+        m.push('.');
+        m.push_str(&digits[1..]);
+    }
+    format!(
+        "{m}e{}{:0width$}",
+        if exponent < 0 { '-' } else { '+' },
+        exponent.abs(),
+        width = exponent_width as usize
+    )
+}
+
+/// The text of a fact as R's `paste0()` writes it: a string, a number, or a
+/// logical value; nothing for `NULL` or a vector of length 0.
+fn fact_text(key: &str, name: &str, x: SEXP) -> Result<String> {
+    let n = xlen(x);
+    if n == 0 {
+        return Ok(String::new());
+    }
+    if n > 1 {
+        return Err(fail(format!(
+            "the fact `{name}` of the message `{key}` holds {n} values"
+        )));
+    }
+    Ok(match sexptype(x) {
+        SEXPTYPE::STRSXP => string_elt(x, 0).map_or_else(|| "NA".to_string(), |s| s.into_owned()),
+        SEXPTYPE::INTSXP if crate::rview::inherits(x, "factor") => {
+            return Err(fail(format!(
+                "the fact `{name}` of the message `{key}` is a factor"
+            )));
+        }
+        SEXPTYPE::INTSXP => match crate::rview::int_elt(x, 0) {
+            i32::MIN => "NA".to_string(),
+            i => i.to_string(),
+        },
+        SEXPTYPE::REALSXP => r_double(crate::rview::real_elt(x, 0)),
+        SEXPTYPE::LGLSXP => match unsafe { *extendr_ffi::LOGICAL(x) } {
+            0 => "FALSE".to_string(),
+            i32::MIN => "NA".to_string(),
+            _ => "TRUE".to_string(),
+        },
+        _ => {
+            return Err(fail(format!(
+                "the fact `{name}` of the message `{key}` is not a string, a number, or a logical value"
+            )));
+        }
+    })
+}
+
+/// The facts of a message, by name.
+struct Facts<'a> {
+    key: &'a str,
+    list: Robj,
+}
+
+impl Facts<'_> {
+    fn get(&self, name: &str) -> Result<SEXP> {
+        let found = self
+            .list
+            .as_list()
+            .and_then(|l| l.iter().find(|(n, _)| *n == name).map(|(_, v)| v));
+        match found {
+            Some(v) => Ok(unsafe { v.get() }),
+            None => Err(fail(format!(
+                "the message `{}` names the fact `{name}`, which R does not give",
+                self.key
+            ))),
+        }
+    }
+
+    /// The text of the fact `name`.
+    fn text(&self, name: &str) -> Result<String> {
+        fact_text(self.key, name, self.get(name)?)
+    }
+
+    /// The string of the fact `name`, `None` where it is `NULL` or `NA`.
+    fn string(&self, name: &str) -> Result<Option<String>> {
+        let x = self.get(name)?;
+        if xlen(x) == 0 || (sexptype(x) == SEXPTYPE::STRSXP && string_elt(x, 0).is_none()) {
+            return Ok(None);
+        }
+        self.text(name).map(Some)
+    }
+
+    /// The text of the fact `name`, `None` where it is `NULL`.
+    fn opt(&self, name: &str) -> Result<Option<String>> {
+        let x = self.get(name)?;
+        if crate::rview::is_null(x) {
+            return Ok(None);
+        }
+        self.text(name).map(Some)
+    }
+
+    /// The numbers of the fact `name`, each with its text as R's `paste()`
+    /// writes it; empty where the fact is not numeric.
+    fn numbers(&self, name: &str) -> Result<Vec<(Option<f64>, String)>> {
+        let x = self.get(name)?;
+        let n = xlen(x);
+        Ok(match sexptype(x) {
+            SEXPTYPE::INTSXP if !crate::rview::inherits(x, "factor") => (0..n)
+                .map(|i| match crate::rview::int_elt(x, i) {
+                    i32::MIN => (None, "NA".to_string()),
+                    v => (Some(f64::from(v)), v.to_string()),
+                })
+                .collect(),
+            SEXPTYPE::REALSXP => (0..n)
+                .map(|i| {
+                    let v = crate::rview::real_elt(x, i);
+                    ((!is_na_real(v) && !v.is_nan()).then_some(v), r_double(v))
+                })
+                .collect(),
+            _ => Vec::new(),
+        })
+    }
+
+    /// Whether the fact `name` is `TRUE`, as R's `isTRUE()` tests it.
+    fn flag(&self, name: &str) -> Result<bool> {
+        let x = self.get(name)?;
+        Ok(sexptype(x) == SEXPTYPE::LGLSXP
+            && xlen(x) == 1
+            && unsafe { *extendr_ffi::LOGICAL(x) } == 1)
+    }
+
+    /// The text of the fact `name`, `None` for `NULL`, `NA`, or `""`.
+    fn given(&self, name: &str) -> Result<Option<String>> {
+        let x = self.get(name)?;
+        if xlen(x) == 0 || (sexptype(x) == SEXPTYPE::STRSXP && string_elt(x, 0).is_none()) {
+            return Ok(None);
+        }
+        Ok(Some(self.text(name)?).filter(|t| !t.is_empty()))
+    }
+
+    /// The strings of the fact `name`.
+    fn strings(&self, name: &str) -> Result<Vec<String>> {
+        Ok(crate::rview::strings(self.get(name)?)
+            .into_iter()
+            .map(|s| s.map_or_else(|| "NA".to_string(), |s| s.into_owned()))
+            .collect())
+    }
+
+    /// The strings of the fact `name`, `NA` as `None`.
+    fn strings_na(&self, name: &str) -> Result<Vec<Option<String>>> {
+        Ok(crate::rview::strings(self.get(name)?)
+            .into_iter()
+            .map(|s| s.map(|s| s.into_owned()))
+            .collect())
+    }
+
+    /// The fact `name` as a whole number.
+    fn count(&self, name: &str) -> Result<i64> {
+        let x = self.get(name)?;
+        crate::rview::number_elt(x, 0)
+            .filter(|v| v.is_finite())
+            .map(|v| v as i64)
+            .ok_or_else(|| {
+                fail(format!(
+                    "the fact `{name}` of the message `{}` is no number",
+                    self.key
+                ))
+            })
+    }
+
+    /// Why the fact `name` is not an R8 name, `" (<reason>)"`, or `""`.
+    fn why_not_name(&self, name: &str) -> Result<String> {
+        let x = unsafe { Robj::from_sexp(self.get(name)?) };
+        let reason = match crate::utf8::one(&x) {
+            Some(s) => match rtemis_r8::name::Name::new(s) {
+                Ok(_) => String::new(),
+                Err(e) => e.to_string(),
+            },
+            _ => "a name is one string".to_string(),
+        };
+        Ok(if reason.is_empty() {
+            reason
+        } else {
+            format!(" ({reason})")
+        })
+    }
+}
+
+/// The template `t` with each placeholder replaced by its fact.
+fn fill(t: &str, facts: &Facts) -> Result<String> {
+    let mut out = String::with_capacity(t.len());
+    let mut rest = t;
+    while let Some(open) = rest.find('{') {
+        out.push_str(&rest[..open]);
+        let after = &rest[open + 1..];
+        let close = after.find('}').filter(|&c| {
+            !after[..c].is_empty()
+                && after[..c].chars().all(|ch| {
+                    ch.is_ascii_lowercase() || ch.is_ascii_digit() || ch == '_' || ch == ':'
+                })
+        });
+        match close {
+            Some(c) => {
+                let p = &after[..c];
+                match p.split_once(':') {
+                    Some(("why_not_name", name)) => out.push_str(&facts.why_not_name(name)?),
+                    Some(("list", name)) => out.push_str(&facts.strings(name)?.join(", ")),
+                    Some(("codes", name)) => out.push_str(&facts.strings(name)?.join("`, `")),
+                    Some(("and", name)) => out.push_str(&facts.strings(name)?.join(" and ")),
+                    Some(("codes_and", name)) => {
+                        out.push_str(&facts.strings(name)?.join("` and `"));
+                    }
+                    Some(("chain", name)) => out.push_str(&facts.strings(name)?.join("` -> `")),
+                    Some(("quoted", name)) => {
+                        let quoted: Vec<String> = facts
+                            .strings(name)?
+                            .iter()
+                            .map(|s| format!("\"{s}\""))
+                            .collect();
+                        out.push_str(&quoted.join(", "));
+                    }
+                    Some(("ticked", name)) => out.push_str(&ticked(&facts.strings(name)?)),
+                    Some(("lines", name)) => out.push_str(&facts.strings(name)?.join("\n")),
+                    Some(("items", name)) => out.push_str(&items(&facts.strings(name)?)),
+                    Some(("short", name)) => {
+                        let t = facts.text(name)?;
+                        out.push_str(t.rsplit("::").next().unwrap_or_default());
+                    }
+                    Some(("symbol", name)) => {
+                        out.push_str(&crate::format::r_symbol(&facts.text(name)?));
+                    }
+                    Some((filter, _)) => {
+                        return Err(fail(format!(
+                            "no placeholder `{filter}` in `{}`",
+                            facts.key
+                        )));
+                    }
+                    None => out.push_str(&facts.text(p)?),
+                }
+                rest = &after[c + 1..];
+            }
+            None => {
+                out.push('{');
+                rest = after;
+            }
+        }
+    }
+    out.push_str(rest);
+    Ok(out)
+}
+
+/// Strings each in backticks, separated by `", "`, as R's `paste0("`", x, "`",
+/// collapse = ", ")` writes them: a pair of backticks for none.
+fn ticked(x: &[String]) -> String {
+    if x.is_empty() {
+        return "``".to_string();
+    }
+    x.iter()
+        .map(|s| format!("`{s}`"))
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+/// Strings one per line after `"- "`, as R's `paste0("- ", x, collapse = "\n")`
+/// writes them.
+fn items(x: &[String]) -> String {
+    if x.is_empty() {
+        return "- ".to_string();
+    }
+    x.iter()
+        .map(|s| format!("- {s}"))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// A whole number with a comma between each group of three digits, as R's
+/// `format(x, big.mark = ",")` writes it.
+fn big_mark(n: i64) -> String {
+    let digits = n.unsigned_abs().to_string();
+    let mut out = String::new();
+    for (i, c) in digits.chars().enumerate() {
+        if i > 0 && (digits.len() - i).is_multiple_of(3) {
+            out.push(',');
+        }
+        out.push(c);
+    }
+    if n < 0 { format!("-{out}") } else { out }
+}
+
+/// The text of `s` with its first character in upper case.
+fn capitalized(s: &str) -> String {
+    let mut c = s.chars();
+    match c.next() {
+        Some(first) => first.to_uppercase().chain(c).collect(),
+        None => String::new(),
+    }
+}
+
+/// The message of an index of an R8 value by position, `x[[2]]` or `x[1:2]`,
+/// with the call by name that the positions ask for: facts `of`, the value's
+/// name in the caller's code; `then`, the rest of the call; `fields`, the names
+/// of the fields; `op`, `"[["` or `"["`; `i`, the index where it is numeric;
+/// `table`, whether the value is a table.
+fn not_by_name(f: &Facts) -> Result<String> {
+    let of = f.text("of")?;
+    let then = f.text("then")?;
+    let fields = f.strings("fields")?;
+    let one = f.text("op")? == "[[";
+    let i = f.numbers("i")?;
+    let n = fields.len();
+    let part = if f.flag("table")? { "column" } else { "field" };
+    let parts = format!("{part}s");
+    let call = |names: &[String]| {
+        let quoted: Vec<String> = names.iter().map(|n| format!("\"{n}\"")).collect();
+        let quoted = quoted.join(", ");
+        if one {
+            format!("{of}[[{quoted}]]{then}")
+        } else if names.len() == 1 {
+            format!("{of}[{quoted}]{then}")
+        } else {
+            format!("{of}[c({quoted})]{then}")
+        }
+    };
+    let verb = if then.is_empty() { "read" } else { "replaced" };
+    let rule = if one {
+        format!("A {part} is {verb} by name")
+    } else {
+        format!("{} are {verb} by name", capitalized(&parts))
+    };
+    let whole = !i.is_empty()
+        && i.len() <= 5
+        && (!one || i.len() == 1)
+        && i.iter()
+            .all(|(v, _)| v.is_some_and(|v| v == v.trunc() && v >= 1.0));
+    if whole && i.iter().all(|(v, _)| v.is_some_and(|v| v <= n as f64)) {
+        let names: Vec<String> = i
+            .iter()
+            .map(|(v, _)| fields[v.unwrap_or(1.0) as usize - 1].clone())
+            .collect();
+        let positions: Vec<&str> = i.iter().map(|(_, t)| t.as_str()).collect();
+        return Ok(format!(
+            "{rule}; {}{}{}{}`: {}{}.",
+            if i.len() == 1 {
+                format!("{part} ")
+            } else {
+                format!("{parts} ")
+            },
+            positions.join(", "),
+            if i.len() == 1 { " is `" } else { " are `" },
+            names.join("`, `"),
+            call(&names),
+            if then.is_empty() {
+                format!("; names({of}) gives the {part} names")
+            } else {
+                String::new()
+            }
+        ));
+    }
+    if whole {
+        let listed = if n > 0 {
+            format!(
+                ": `{}`{}",
+                fields
+                    .iter()
+                    .take(8)
+                    .cloned()
+                    .collect::<Vec<_>>()
+                    .join("`, `"),
+                if n > 8 { ", and others" } else { "" }
+            )
+        } else {
+            String::new()
+        };
+        return Ok(format!(
+            "{rule}, and `{of}` has {n} {}{listed}.",
+            if n == 1 { part } else { parts.as_str() }
+        ));
+    }
+    let shown: Vec<String> = if n == 0 {
+        vec!["name".to_string()]
+    } else if one {
+        vec![fields[0].clone()]
+    } else {
+        fields.iter().take(2).cloned().collect()
+    };
+    Ok(format!("{rule}: {}.", call(&shown)))
+}
+
+/// The message of a declaration's problems, one line per problem: its
+/// message, its code and path, and the R expression at the path where it is in
+/// a rule. A name that is not a field may be an R variable, whose value
+/// `val()` reads, and its line says so. Facts: `qname`; `messages`, `codes`,
+/// and `paths` of the problems; `wheres`, the R expression of each, or `""`.
+fn declaration_failed(f: &Facts) -> Result<String> {
+    let messages = f.strings("messages")?;
+    let codes = f.strings("codes")?;
+    let paths = f.strings("paths")?;
+    let wheres = f.strings("wheres")?;
+    let lines: Vec<String> = messages
+        .iter()
+        .enumerate()
+        .map(|(i, m)| {
+            let code = codes.get(i).map_or("", String::as_str);
+            let path = paths.get(i).map_or("", String::as_str);
+            let mut line = format!("- {m}");
+            if code == "rule_field"
+                && let Some(name) = variable_name(m)
+            {
+                line.push_str(&format!(
+                    "; if `{name}` is an R variable, write `val({name})`"
+                ));
+            }
+            line.push_str(&format!(" [{code}"));
+            if !path.is_empty() {
+                line.push_str(&format!(" at {path}"));
+            }
+            line.push(']');
+            if let Some(w) = wheres.get(i).filter(|w| !w.is_empty()) {
+                line.push_str(&format!("\n  in `{w}`"));
+            }
+            line
+        })
+        .collect();
+    Ok(format!(
+        "Declaration of `{}` failed:\n{}",
+        f.text("qname")?,
+        lines.join("\n")
+    ))
+}
+
+/// The name of a problem that a name is not a field in scope or not a column
+/// of the table: the message starts with the name in backticks, a letter and
+/// then letters, digits, underscores, and dots.
+fn variable_name(message: &str) -> Option<&str> {
+    let rest = message.strip_prefix('`')?;
+    let end = rest.find('`')?;
+    let name = &rest[..end];
+    let mut chars = name.chars();
+    let valid = chars.next().is_some_and(|c| c.is_ascii_alphabetic())
+        && chars.all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '.');
+    let after = &rest[end + 1..];
+    (valid
+        && (after.starts_with(" is not a field in scope")
+            || after.starts_with(" is not a column of the table")))
+    .then_some(name)
+}
+
+/// The messages whose words depend on their facts beyond a template.
+fn worded(key: &str, f: &Facts) -> Result<Option<String>> {
+    Ok(Some(match key {
+        // A refusal of the binding as a sentence.
+        "refused_sentence" => format!("{}.", capitalized(&f.text("message")?)),
+        "as_rules_one_rule" => {
+            let arg = f.text("arg")?;
+            let when = f
+                .opt("when")?
+                .map_or_else(String::new, |w| format!(", when = {w}"));
+            format!(
+                "`{arg}` is one rule(); `{arg}` takes a list of rules: {arg} = list(rule({}{when})).",
+                f.text("invariant")?
+            )
+        }
+        "impl_targets" => {
+            let dispatch = f.strings("dispatch")?;
+            let letters = ["A", "B", "C"];
+            let example: Vec<String> = dispatch
+                .iter()
+                .zip(letters)
+                .map(|(d, l)| format!("{d} = {l}"))
+                .collect();
+            let lead = if f.text("given")? == "target" {
+                "`target` is the type of a trait of one dispatched argument"
+            } else {
+                "`targets` is a named list of types"
+            };
+            format!(
+                "{lead}; `{}` dispatches on `{}`: impl({}, targets = list({}), methods = ...) names a type for each dispatched argument that the impl specializes.",
+                f.text("name")?,
+                dispatch.join("` and `"),
+                f.text("name")?.rsplit("::").next().unwrap_or_default(),
+                example.join(", ")
+            )
+        }
+        "impl_target" => {
+            let name = f.text("name")?;
+            let lead = if f.text("given")? == "targets" {
+                format!(
+                    "`targets` names the types of several dispatched arguments; `{name}` dispatches on `{}` alone",
+                    f.text("dispatch")?
+                )
+            } else {
+                "`target` is one R8 type object or a class".to_string()
+            };
+            format!(
+                "{lead}: impl({}, Type, methods = ...) implements it for `Type`.",
+                name.rsplit("::").next().unwrap_or_default()
+            )
+        }
+        "raven_input" => {
+            let name = f.text("name")?;
+            let convert = |x: &str| {
+                if f.flag("raven")? {
+                    Ok::<String, Error>(format!("r8to_raven({x})"))
+                } else {
+                    Ok(format!("r8convert({x}, {name})"))
+                }
+            };
+            let hint = if f.flag("tabular")? {
+                format!("; {} converts a data frame or a table", convert("x")?)
+            } else if f.flag("list")? {
+                format!("; do.call({name}, x) takes a named list of columns")
+            } else if f.flag("matrix")? {
+                format!("; {} converts a matrix", convert("as.data.frame(x)")?)
+            } else {
+                String::new()
+            };
+            format!("{name}() takes the columns by name, such as {name}(a = 1:2){hint}.")
+        }
+        "index_no_variable" => {
+            let lost = f.strings("lost")?;
+            let form = f.text("form")?;
+            let how = if form == "rule" {
+                format!(
+                    "a condition on columns is a rule: rule({})",
+                    f.text("text")?
+                )
+            } else {
+                let quoted: Vec<String> = lost.iter().map(|l| format!("\"{l}\"")).collect();
+                format!(
+                    "columns are asked for by name: {}",
+                    form.replacen("%s", &quoted.join(", "), 1)
+                )
+            };
+            format!(
+                "R has no variable `{}`, which is a column of the table; {how}.",
+                lost.first().map_or("", String::as_str)
+            )
+        }
+        "condition_missing" => {
+            let k = f.count("k")?;
+            format!(
+                "The condition is missing (NA) in {}{}; which({}) leaves {} out.",
+                big_mark(k),
+                if k == 1 { " row" } else { " rows" },
+                f.text("expr")?,
+                if k == 1 { "it" } else { "them" }
+            )
+        }
+        "map_refused_input" => {
+            let array = f.flag("array")?;
+            format!(
+                "r8map() maps the columns of a table, and the elements of a list or of a logical, integer, double, or character vector; `x` is {}: {}",
+                if array {
+                    "an array".to_string()
+                } else {
+                    format!("a vector of class `{}`", f.text("x_class")?)
+                },
+                if array {
+                    "asplit(x, 1) gives its rows, and c(x) its cells."
+                } else {
+                    "as.list(x) gives a list of its elements, and as.character(x) their texts."
+                }
+            )
+        }
+        "map_args_values" => format!(
+            "A map over the columns of a table gives one value to each parameter in `args`, and `{}` holds {}{}: r8map(x, f, args = list(trim = 0.2)).",
+            f.text("arg")?,
+            f.text("n")?,
+            if f.flag("object")? {
+                " values of a class"
+            } else {
+                " values"
+            }
+        ),
+        "map_no_parameter" => format!(
+            "`{}` has no parameter `{}`{}.",
+            f.text("name")?,
+            f.text("unknown")?,
+            f.given("near")?
+                .map(|n| format!("; the nearest is `{n}`"))
+                .unwrap_or_default()
+        ),
+        "map_items_columns_by" => format!(
+            "`columns` and `by` choose the columns and the groups of a table; r8map() of a {} calls `f` on each element.",
+            if f.flag("list")? { "list" } else { "vector" }
+        ),
+        "map_item_failed" => format!(
+            "r8map(): `{}` of item {}{}: {}",
+            f.text("name")?,
+            f.text("i")?,
+            f.given("item")?
+                .map(|n| format!(" (`{n}`)"))
+                .unwrap_or_default(),
+            f.text("condition")?
+        ),
+        "column_facts_shape" => {
+            let fact = f.text("fact")?;
+            let example = match fact.as_str() {
+                "unit" => "age = \"a\"",
+                "of" => "crp.text = \"crp\"",
+                _ => "age = \"Age at admission\"",
+            };
+            format!(
+                "`{fact}` is a character vector by the names of columns: {fact} = c({example})."
+            )
+        }
+        "update_refused" => format!(
+            "Cannot update the value: {} [{}].",
+            f.text("message")?,
+            f.opt("code")?
+                .unwrap_or_else(|| "declaration_changed".to_string())
+        ),
+        "value_problems" => {
+            let n = f.count("n")?;
+            let skipped = f.count("skipped")?;
+            let mut m = format!("{} `{}`", f.text("what")?, f.text("label")?);
+            if let Some(a) = f.opt("assignment")? {
+                m.push_str(&format!(" from `{a}`"));
+            }
+            if let Some(s) = f.opt("source")? {
+                m.push_str(&format!(" from {s}"));
+            }
+            m.push_str(&format!(
+                ": {n}{}\n{}",
+                if n == 1 { " problem" } else { " problems" },
+                f.text("problems")?
+            ));
+            if skipped > 0 {
+                m.push_str(&format!(
+                    "\nRules were not evaluated: {skipped}{}",
+                    if skipped == 1 {
+                        " field is invalid."
+                    } else {
+                        " fields are invalid."
+                    }
+                ));
+            }
+            if let Some(c) = f.opt("closing")? {
+                m.push_str(&format!("\n{c}"));
+            }
+            m
+        }
+        "codec_missing" => format!(
+            "`{}` is a Rust-stored type, whose values the codec in a package's compiled exports builds; no codec of it is registered.{}",
+            f.text("qname")?,
+            f.given("package")?
+                .map(|p| format!(" Loading '{p}' registers it (its .onLoad() calls r8register())."))
+                .unwrap_or_default()
+        ),
+        "not_by_name" => not_by_name(f)?,
+        "unknown_column" => {
+            let fields = f.strings("fields")?;
+            let n = fields.len();
+            let rest = if n > 0 && n <= 8 {
+                format!("; the columns are `{}`", fields.join("`, `"))
+            } else if n > 8 {
+                match f.given("near")? {
+                    Some(near) => format!("; a column is named `{near}`"),
+                    None => format!(" of the {n}"),
+                }
+            } else {
+                String::new()
+            };
+            format!("`{}` is not a column{rest}.", f.text("name")?)
+        }
+        "unknown_field" => {
+            let fields = f.strings("fields")?;
+            format!(
+                "`{}` is not a field of `{}{}`{}",
+                f.text("name")?,
+                f.text("type")?,
+                f.opt("variant")?
+                    .map(|v| format!("@{v}"))
+                    .unwrap_or_default(),
+                if fields.is_empty() {
+                    ", which has no fields.".to_string()
+                } else {
+                    format!(". Fields: {}.", fields.join(", "))
+                }
+            )
+        }
+        "fields_values_count" => {
+            let (nf, nv) = (f.count("n_fields")?, f.count("n_values")?);
+            format!(
+                "x[names] <- value takes one new value per field; found {nf}{}{nv}{}",
+                if nf == 1 {
+                    " field and "
+                } else {
+                    " fields and "
+                },
+                if nv == 1 { " value." } else { " values." }
+            )
+        }
+        "fields_values_names" => {
+            let found: Vec<String> = f
+                .strings("names")?
+                .into_iter()
+                .map(|n| {
+                    if n.is_empty() {
+                        "<unnamed>".to_string()
+                    } else {
+                        n
+                    }
+                })
+                .collect();
+            format!(
+                "The names of the list are the fields it replaces, in their order: {}; found {}.",
+                f.strings("fields")?.join(", "),
+                found.join(", ")
+            )
+        }
+        "method_formals" => format!(
+            "The method of `{}{}{}).",
+            f.text("label")?,
+            if f.flag("dots")? {
+                "` takes the generic's parameters first, `...` included, and may add named ones: function("
+            } else {
+                "` takes exactly the generic's parameters: function("
+            },
+            f.strings("formals")?.join(", ")
+        ),
+        "method_return_type" => format!(
+            "A method's return type fits the one its R8 generic declares; {}",
+            if f.flag("converter")? {
+                "a conversion returns a value of the converter's target."
+            } else {
+                "this generic declares none."
+            }
+        ),
+        "method_other_system" => {
+            let package = f.opt("package")?;
+            format!(
+                "A method on a class of another class system is declared for an R8 generic or trait; a method of `{}{}{}` for a class R8 did not declare belongs to the package of the generic or of the class.",
+                package.clone().unwrap_or_default(),
+                if package.is_some() { "::" } else { "" },
+                f.opt("name")?.unwrap_or_else(|| "this generic".to_string())
+            )
+        }
+        "method_default" => {
+            let (p, default) = (f.text("param")?, f.text("default")?);
+            format!(
+                "The method of `{}` gives `{p}` a default, which belongs to the generic: {} in its params() [method_default].",
+                f.text("label")?,
+                if f.flag("typed")? {
+                    format!("`default = {default}` in the type of `{p}`")
+                } else {
+                    format!("`{p} = {default}`")
+                }
+            )
+        }
+        "replacement_type" => {
+            let what = f.text("what")?;
+            let ty = f.text("type")?;
+            let provider = f.string("provider")?;
+            let from = match provider.as_deref() {
+                Some(p) if !p.is_empty() => format!(
+                    "{}{p}`,",
+                    if what.starts_with("generic") {
+                        ", from the method for `"
+                    } else {
+                        ", from the impl for `"
+                    }
+                ),
+                Some(_) => ", from the trait's default implementation,".to_string(),
+                None => String::new(),
+            };
+            let declare = match provider.as_deref() {
+                Some(p) if f.flag("r8")? && !p.is_empty() && p != ty => {
+                    format!(", or declare the method for `{ty}`")
+                }
+                _ => String::new(),
+            };
+            format!(
+                "The replacement {what}{from} returned {} for a value of `{ty}`; a replacement method returns a value of its argument's type, such as x after `x$field <- value`{declare} [replacement_type].",
+                f.text("got")?
+            )
+        }
+        "method_name_reserved" => format!(
+            "The method name `{}` is reserved for R8{}.",
+            f.text("reserved")?,
+            f.given("how")?
+                .map(|h| format!("; a type defines it with {h}"))
+                .unwrap_or_default()
+        ),
+        "mapped_generic" => {
+            let method = f.text("method")?;
+            format!(
+                "Method `{method}` is an S3 method of `{}::{method}`, whose own arguments and whose methods' own defaults apply; {} [mapped_generic].",
+                f.text("package")?,
+                match f.opt("param")? {
+                    None => "it declares no return type".to_string(),
+                    Some(p) => format!(
+                        "its parameter `{p}` takes no {}",
+                        if f.flag("typed")? { "type" } else { "default" }
+                    ),
+                }
+            )
+        }
+        "from_reserved" => {
+            let source = f.text("source")?;
+            let ty = f.text("type_name")?;
+            format!(
+                "`{source}` extends `{ty}`, so r8convert() upcasts it; an impl of From({}) for `{ty}` is reserved.",
+                source.rsplit("::").next().unwrap_or_default()
+            )
+        }
+        "host_method_exists" => {
+            let (class, m) = (f.text("class_name")?, f.text("method")?);
+            format!(
+                "`{class}` has a method of `{m}`{}; the impl of `{}` for `{class}` omits `{m}` and takes that method, since registering another would replace it for every caller [host_method_exists].",
+                f.opt("package")?
+                    .map(|p| format!(" in '{p}'"))
+                    .unwrap_or_default(),
+                f.text("trait_name")?
+            )
+        }
+        "dispatch_names" => {
+            let dispatch = ticked(&f.strings("dispatch")?);
+            let bad = f.strings("bad")?;
+            format!(
+                "`{}` dispatches on {}{}.",
+                f.text("label")?,
+                dispatch,
+                if bad.is_empty() {
+                    "; each is named at most once".to_string()
+                } else {
+                    format!("; `{}` is not one of them", bad.join("`, `"))
+                }
+            )
+        }
+        "dispatch_ambiguous" => {
+            let types: Vec<String> = f
+                .strings_na("types")?
+                .into_iter()
+                .map(|t| t.unwrap_or_else(|| "a value of no R8 type".to_string()))
+                .collect();
+            let above = f.flag("above")?;
+            format!(
+                "The call of `{}` (method `{}`) on ({}) is ambiguous{}: the impls for ({}) and for ({}) are each more specific in one position; {} [dispatch_ambiguous].",
+                f.text("trait_name")?,
+                f.text("method")?,
+                types.join(", "),
+                if above { " after the running impl" } else { "" },
+                f.strings("tuple")?.join(", "),
+                f.strings("other")?.join(", "),
+                if above {
+                    "name the impl to continue to, as r8next_impl(Type, ...)".to_string()
+                } else {
+                    format!("implement it for ({})", f.strings("meet")?.join(", "))
+                }
+            )
+        }
+        "col_argument" => {
+            let text = f.text("text")?;
+            format!(
+                "`{text}`: the argument of col() is an R expression that gives one column name, such as col(m) with m <- \"auc\"{}.",
+                f.opt("named")?
+                    .map(|n| format!("; the column `{n}` itself is `{n}`, or col(\"{n}\")"))
+                    .unwrap_or_default()
+            )
+        }
+        "storage_same" => format!(
+            "`{}` and its parent `{}` are both Rust-stored or both R-stored; set `storage = \"{}\"`.",
+            f.text("name")?,
+            f.text("parent")?,
+            if f.flag("parent_rust")? { "rust" } else { "r" }
+        ),
+        "declaration_failed" => declaration_failed(f)?,
+        "params_unnamed" => {
+            let expr = f.text("expr")?;
+            format!(
+                "Argument {} of params(), `{expr}`, has no name; a parameter with a type or a default is named, such as {}.",
+                f.text("i")?,
+                if f.flag("typed")? {
+                    format!("n = {expr}")
+                } else {
+                    "n = length(x)".to_string()
+                }
+            )
+        }
+        "return_type_kind" => format!(
+            "A return type is a field type, such as type_double(), subtype(), dyn(), or host_class(), an R8 type{}.",
+            if f.flag("self")? {
+                ", or \"Self\", the type of the first dispatched argument"
+            } else {
+                ""
+            }
+        ),
+        "params_form" => {
+            let names = f.strings("names")?;
+            format!(
+                "{} takes its parameters as params(){}.",
+                f.text("fn")?,
+                if names.is_empty() {
+                    ", such as params(x, n = arg_integer())".to_string()
+                } else {
+                    let shown: Vec<String> = names
+                        .iter()
+                        .map(|n| {
+                            if n == "..." {
+                                "\"...\"".to_string()
+                            } else {
+                                n.clone()
+                            }
+                        })
+                        .collect();
+                    format!(": params({})", shown.join(", "))
+                }
+            )
+        }
+        "package_declarations_disagree" => {
+            let (m, c, n, p) = (
+                f.strings("messages")?,
+                f.strings("codes")?,
+                f.strings("namespaces")?,
+                f.strings("paths")?,
+            );
+            let at = |v: &Vec<String>, i: usize| v.get(i).cloned().unwrap_or_default();
+            let lines: Vec<String> = (0..m.len())
+                .map(|i| format!("- {} [{} at {}:{}]", m[i], at(&c, i), at(&n, i), at(&p, i)))
+                .collect();
+            format!(
+                "The declarations of package '{}' do not agree:\n{}",
+                f.text("pkg")?,
+                lines.join("\n")
+            )
+        }
+        "impl_trait_unregistered" => {
+            let namespace = f.text("namespace")?;
+            let why = match (f.given("owner")?, f.opt("provider")?) {
+                (Some(owner), _) => format!(
+                    "package '{owner}' {} is loaded and declares no such trait.",
+                    f.text("version")?
+                ),
+                (None, Some(provider)) => format!(
+                    "package '{provider}' declares the namespace `{namespace}` and is not loaded. Import from it in NAMESPACE, so that it loads first: {}.",
+                    f.text("imports")?
+                ),
+                (None, None) => {
+                    format!("no installed package declares the namespace `{namespace}`.")
+                }
+            };
+            format!(
+                "{}{}`, which is not registered: {why}",
+                f.given("pkg")?
+                    .map(|p| format!("Package '{p}' implements `"))
+                    .unwrap_or_else(|| "An impl of `".to_string()),
+                f.text("name")?
+            )
+        }
+        "declarations_differ_exports" => format!(
+            "The R8 declarations of package '{}' do not match its compiled exports:\n{}{}",
+            f.text("pkg")?,
+            items(&f.strings("problems")?),
+            if f.flag("regenerate")? {
+                "\nR8::r8document_rust() regenerates R/r8-types.R from the declarations in Rust."
+            } else {
+                ""
+            }
+        ),
+        "not_ancestor" => {
+            let ancestors = f.strings("ancestors")?;
+            format!(
+                "`{}` is not an ancestor of `{}`, whose ancestors are {}.",
+                f.text("target")?,
+                f.text("source")?,
+                if ancestors.is_empty() {
+                    "none".to_string()
+                } else {
+                    ticked(&ancestors)
+                }
+            )
+        }
+        "no_next_impl" => format!(
+            "The impl of `{}` (method `{}`) for ({}) has no next impl: no impl after `{}` applies.",
+            f.text("trait_name")?,
+            f.text("method")?,
+            f.strings("types")?.join(", "),
+            f.given("after")?
+                .map(|a| a.replace(',', ", "))
+                .unwrap_or_else(|| "the trait's default implementation".to_string())
+        ),
+        "from_impl_result" => {
+            let source = f.text("source")?;
+            let quoted: Vec<String> = f
+                .strings("classes")?
+                .iter()
+                .map(|c| format!("\"{c}\""))
+                .collect();
+            format!(
+                "The From({}) impl of `{}` returned {}; a From impl returns a value of its target.",
+                if source.contains("::") {
+                    source.rsplit("::").next().unwrap_or_default().to_string()
+                } else {
+                    format!("\"{source}\"")
+                },
+                f.text("target")?,
+                match f.opt("value_type")? {
+                    Some(t) => format!("a value of `{t}`"),
+                    None => format!("an object of class {}", quoted.join(", ")),
+                }
+            )
+        }
+        "converter_method_class" => format!(
+            "A converter's method is declared for the class of `x`: an R8 type object, a class name, host_class(), or an S4 class object, such as implement(as_{}, \"character\") <- function(x) ...",
+            f.text("name")?
+                .rsplit("::")
+                .next()
+                .unwrap_or_default()
+                .to_lowercase()
+        ),
+        "pending_fields" => {
+            let policies = f.strings("policies")?;
+            let shown: Vec<String> = f
+                .strings("fields")?
+                .iter()
+                .zip(&policies)
+                .map(|(n, p)| format!("`{n}` ({p})"))
+                .collect();
+            format!(
+                "`{}` has pending fields: {}. r8resolve() fills them.",
+                f.text("type")?,
+                shown.join(", ")
+            )
+        }
+        "function_not_registered" => format!(
+            "`{}()` is not registered{}.",
+            f.text("key_text")?,
+            if f.flag("loaded")? {
+                format!(
+                    ", and `{}` is loaded: its `.onLoad()` registers its declarations with R8::r8register()",
+                    f.text("pkg")?
+                )
+            } else {
+                "; load the package that declares it".to_string()
+            }
+        ),
+        "trait_unregistered" => {
+            let key = f.text("key_text")?;
+            format!(
+                "`{}`); load the package that declares it.",
+                key.replacen('|', "` is not a registered trait (method `", 1)
+            )
+        }
+        "compiled_error" => format!(
+            "{}{} [{}]",
+            if f.flag("panic")? {
+                "the compiled code panicked, which is a defect of its package: "
+            } else {
+                ""
+            },
+            f.text("message")?,
+            f.text("code")?
+        ),
+        "rust_body_unregistered" => format!(
+            "The body of `{}()` is in Rust, and {}.",
+            f.text("key_text")?,
+            match f.given("pkg")? {
+                Some(p) => format!("package '{p}' has not registered it; load the package again"),
+                None => {
+                    "no loaded package registers it; load the package that declares it".to_string()
+                }
+            }
+        ),
+        "enum_value_required" => format!(
+            "`x` is an R8 enum value{}.",
+            f.opt("type")?
+                .map(|t| format!("; `{t}` is a struct"))
+                .unwrap_or_default()
+        ),
+        "not_a_variant" => format!(
+            "`{}` is not a variant of `{}`{}. Variants: {}.",
+            f.text("name")?,
+            f.text("qname")?,
+            f.opt("near")?
+                .map(|n| format!("; the nearest variant is `{n}`"))
+                .unwrap_or_default(),
+            f.strings("variants")?.join(", ")
+        ),
+        "namespace_owned" => format!(
+            "The R8 namespace `{}` belongs to the package '{}'{}. Declare into another namespace (`Config/R8/namespace` or the option `r8.namespace`).",
+            f.text("namespace")?,
+            f.text("owner")?,
+            f.given("package")?
+                .map(|p| format!("; package '{p}' declares into it"))
+                .unwrap_or_default()
+        ),
+        "context_unknown" => {
+            let unknown = f.strings("unknown")?;
+            format!(
+                "`context` names {}, which {} of `{}`.",
+                ticked(&unknown),
+                if unknown.len() == 1 {
+                    "is not an absent context field"
+                } else {
+                    "are not absent context fields"
+                },
+                f.text("type")?
+            )
+        }
+        _ => return Ok(None),
+    }))
+}
+
+/// The template of the message `key`.
+fn template(key: &str) -> Option<&'static str> {
+    Some(match key {
+        "new_table_type_first_argument_of" => {
+            "The first argument of new_table_type() is the type name, such as \"Vitals\". A table type without a name is type_table(columns)."
+        }
+        "new_table_type_type_name_is" => {
+            "A type name is an R8 name, such as \"Vitals\"{why_not_name:name}."
+        }
+        "table_columns_every_column_of" => {
+            "Every column of {name}() has a name: {name}(a = 1:2, b = c(\"x\", \"y\"))."
+        }
+        "table_calc_progress_hook" => "{fn}(): the progress hook: {hook}",
+        "check_table" => "`{arg}` is a value of a table, such as r8to_raven(data).",
+        "r8_table_x" => {
+            "`x` has the class of an R8 value and is not one: it is a list, as `dput()`, copied attributes, and a write of its elements in C code give. Construct the value with its type."
+        }
+        "r8_table_x_i_j" => "x[i, j] of a table is a table; x$name gives a column as a vector.",
+        "r8_table_cells_of_table" => {
+            "The cells of a table are replaced by column: x$a <- replace(x$a, i, value)."
+        }
+        "rbind_r8_table_rbind_of_table" => {
+            "rbind() of a table takes values of one table; r8to_raven() gives one of a data frame."
+        }
+        "cbind_r8_table_r8set_x_list" => {
+            "r8set(x, list(name = value)) adds columns to a table, and r8set(x, y) those of another table."
+        }
+        "transform_r8_table_r8set_x_list" => {
+            "r8set(x, list(name = value)) adds and replaces columns of a table."
+        }
+        "sort_r8_table_r8sort_x_by" => "r8sort(x, by) orders the rows of a table.",
+        "aggregate_r8_table_r8summarize_x_list" => {
+            "r8summarize(x, list(name = calc(...)), by) summarizes the groups of a table's rows."
+        }
+        "subset_r8_table_r8filter_x_rule" => {
+            "r8filter(x, rule(...)) chooses rows of a table, and r8select(x, names) columns."
+        }
+        "r8set_two_entries_of" => "Two entries of `columns` are named `{keys}`.",
+        "r8set_column" => "Column `{keys}` is NULL; r8drop() gives the table without a column.",
+        "r8set_by_groups_rows" => {
+            "`by` groups the rows that the aggregates of calc() entries read: r8set(x, list(n = calc(n())), by = \"ward\")."
+        }
+        "sync_math_option_r8_math" => "The option `r8.math` is \"platform\" or \"portable\".",
+        "threads_of_n_threads_is" => {
+            "`n_threads` is a whole number of threads, at least 1, such as 2L; options(r8.n_threads = ) sets the default."
+        }
+        "key_columns_by_names_each" => "`{arg}` names each column once.",
+        "summary_table_summary" => {
+            "The summary `{clash}` is named as a key column; name it otherwise."
+        }
+        "map_columns" => "`{keyed}` is a key column and a column mapped.",
+        "map_calc_args_are_constant" => {
+            "`args` are the constant arguments of a typed function; a calc() reads columns and val()."
+        }
+        "verbosity_of_verbosity_is_whole" => {
+            "`verbosity` is a whole number of at least 0: 0 prints nothing, and 1 the start and the end of a map that takes longer than 0.2 s."
+        }
+        "map_hook_option_r8_progress" => {
+            "The option `r8.progress` is NULL or a list of the functions `begin`, `update`, and `end`, and optionally `message` and `stages`."
+        }
+        "map_signature_r8map_gives_each" => {
+            "r8map() gives each item to the first parameter of `{name}`, which declares its type: function(x = arg_double(), ...)."
+        }
+        "map_signature_r8map_collects_results" => {
+            "r8map() collects the results of `{name}` in the container of its return type: new_function(..., return_type = )."
+        }
+        "map_signature_args_is_named" => {
+            "`args` is a named list of the constant arguments of every call: args = list(data = d)."
+        }
+        "map_signature_args_names" => "`args` names `{keys}` twice.",
+        "map_signature" => "`{item}` of `{name}` takes each item of `x`; `args` holds the others.",
+        "map_items_calc_calc_maps_over" => {
+            "A calc() maps over the columns of a table, with col() as each column; a list or a vector takes a typed function: r8map(x, f) with f of new_function()."
+        }
+        "map_function_r8map_maps_typed" => {
+            "r8map() maps a typed function of R8, declared with new_function(), whose return type gives the container of the results, or, over the columns of a table, calc() with col(). lapply(x, f) applies an R function, and split() gives the tables of a table's groups."
+        }
+        "r8rename_to_holds_names" => "`to` holds names, such as c(\"age\", \"sex\").",
+        "table_columns_arg" => {
+            "`{arg}` holds the names of columns: {fn}(x, {arg} = c(\"age\", \"sex\"))."
+        }
+        "table_columns_positions" => {
+            "`{arg}` holds positions; {fn}() takes the names of columns: {arg} = names({of})[{index}]."
+        }
+        "table_calc_call_failed" => "{fn}(): `{column}` calls `{fun}()`{group}: {condition}",
+        "map_typed_map_over_columns" => {
+            "A map over the columns of a table gives one value of each column in a column of the result, and `{name}` returns another type; r8map(split(x, x[[\"g\"]]), f) maps it over the tables of the groups."
+        }
+        "map_signature_args_of_r8map" => {
+            "`args` of r8map() holds a value that a parameter of `{name}` does not take:\n{problems}"
+        }
+        "refused_period" => "{message}.",
+        "index_rule_before_comma" => {
+            "A rule chooses rows, which are asked for before a comma: x[{index}, ]."
+        }
+        "other_abort_was" => "{what} was {message} [declaration_changed].",
+        "new_dgc_sparse_matrix_field" => "A sparse matrix field needs the package 'Matrix'.",
+        "field_set" => "`{name}` is not a field of `{value_type}`.",
+        "r8_value_reads_items_of" => {
+            "`@` reads the items of a type; read the field of a value with `$`: x${as_character}."
+        }
+        "guard" => {
+            "`{what}` would change an R8 value without validation; `$<-` and `[<-` replace fields."
+        }
+        "r8from_json_declaration_is_registered" => "`declaration` is \"registered\" or \"any\".",
+        "document_text_json_is_text" => {
+            "`json` is the text of a document: one string, or its lines, such as readLines(file) gives."
+        }
+        "document_text_json_is_not" => {
+            "`json` is not valid UTF-8. Read the file with its encoding, such as readLines(file, encoding = \"latin1\"), and pass the text to enc2utf8()."
+        }
+        "load_packages_load_names_packages" => {
+            "`load` names packages, such as load = \"rtemis.ml\"."
+        }
+        "load_packages_package" => "Package '{p}' of `load` is not installed.",
+        "type_object_type_object_of" => {
+            "The type object of `{qname}` is in no loaded namespace; the value states its type, `{qname}`."
+        }
+        "check_method_formals_method_of_method_function" => {
+            "The method of `{label}` is a function."
+        }
+        "check_method_formals_method_of_method_declares_with" => {
+            "The method of `{label}` declares `{a}` with arg(); a parameter's type belongs to the generic or trait method, in params()."
+        }
+        "generic_generic_s_name" => {
+            "A generic's name follows the rule of trait names in new_trait(): a letter, then letters, digits, or underscores, such as \"describe\", or such a name followed by `<-` for a replacement generic{why_not_name:base}."
+        }
+        "generic_replacement_generic_takes" => {
+            "A replacement generic takes the value it replaces in and the replacement, the last parameter `value`: generic(\"{name}\", params(x, value))."
+        }
+        "generic_reserved_for_and" => "`{name}` is reserved for R8 and its standard traits.",
+        "generic_function_name_generic" => {
+            "`{name}` is a function of '{package}'; name the generic otherwise."
+        }
+        "check_generic_trait_generics" => {
+            "The generics `{method}` and `{other}` share the trait `{qname}`: the trait of a replacement generic `f<-` is `with_f`; name the generic otherwise."
+        }
+        "classify_generic_implement_takes_generic" => {
+            "implement() takes a generic, written as its name: implement(describe, {type_label}) <- function(x) ..."
+        }
+        "classify_generic_implement_does_not" => {
+            "implement() does not declare this method: {reason}."
+        }
+        "classify_generic" => {
+            "`{fact}` is an S4 generic; implement() declares methods of S3 generics and of R8 generics."
+        }
+        "classify_generic_conversion_is_method" => {
+            "A conversion is a method of the target's converter: as_target <- r8converter(Target), then implement(as_target, {type_label}) <- function(x) ... declares the conversion from {type_label} to Target, as impl(From(source), Target, ...) does."
+        }
+        "classify_generic_nrow_and_ncol" => {
+            "nrow() and ncol() follow dim(); implement(dim, {type_label}) <- function(x) ... defines them."
+        }
+        "classify_generic_this_function_is" => {
+            "This function is not a generic; declare one with generic(), such as describe <- generic(\"describe\", params(x))."
+        }
+        "implement_converter_s_method" => {
+            "A converter's method is declared for one source: implement(as_target, Source) <- function(x) ..."
+        }
+        "implement_type_is_r8" => {
+            "`type` is an R8 type object or a class: a string such as \"data.frame\", host_class(), or an S4 class object."
+        }
+        "implement_method_of_this" => {
+            "A method of this generic is declared for one R8 type; several types, or a type by name, are given to an R8 generic that dispatches on several arguments."
+        }
+        "declare_s3_method_method_of" => {
+            "A method of `{package}::{name}` for `{type_name}` is declared in the namespace of the type (Rust's orphan rule); this code is in `{namespace}`."
+        }
+        "r8method_r8method_takes_generic" => {
+            "r8method() takes a generic, without an argument name, then the types of one of its methods: r8method(describe, GBM)."
+        }
+        "r8method_has_no_conversion" => "`{target}` has no conversion from `{source}`.",
+        "r8method_has_no_method" => "`{type_name}` has no method of this generic.",
+        "check_base_names" => {
+            "`{n}` is masked where the generic `{method}` is declared; a generic calls base R's `{n}`, so the function that masks it takes another name [base_masked]."
+        }
+        "stale_abort" => {
+            "`{type}` was declared against an earlier declaration of `{parent}`; declare `{type}` again, or reload or reinstall the package that declares it [type_stale]."
+        }
+        "r8_find_impl" => {
+            "`{value_type_text}` does not implement `{trait_name}` (method `{method}`)."
+        }
+        "new_trait_trait_name_is" => {
+            "A trait name is an R8 name, such as \"Fit\"{why_not_name:name}."
+        }
+        "new_trait" => {
+            "`{namespace}::{name}` is the trait of the replacement generic `{held_method}`; name the trait otherwise."
+        }
+        "build_trait_trait_has_named" => "A trait has named methods: name = trait_method(...).",
+        "build_trait_method_method_trait_method" => "Method `{m}` is a trait_method() call.",
+        "build_trait" => {
+            "`{m}` is a function of '{package}' that is not a generic; name the method otherwise, such as `{m}_of`."
+        }
+        "build_trait_method_method_s3_method" => {
+            "Method `{m}` is an S3 method of `{package}::{m}`, which dispatches on its first argument only."
+        }
+        "r8_trait" => "`{name}` is not a method of `{fact}`.",
+        "impl_method_impl_method_gives" => {
+            "impl_method() gives a method its own return type; a method without one is the function itself."
+        }
+        "impl_declare_impl_of" => {
+            "The impl of `{name}` for `{type_name}` defines `{m}`, which has no default."
+        }
+        "check_s4_class" => {
+            "'{package}' defines no S4 class `{x_class}`; an S3 class is named as a string, \"{x_class}\" [host_class_s4]."
+        }
+        "host_methods" => {
+            "`{m}` of `{name}` is an S4 generic; impls of S4 generics on host classes are not declared by R8."
+        }
+        "check_dispatch_dispatches_on_which" => {
+            "`{label}` dispatches on `{reserved}`, which names an argument of implement(); name the parameter otherwise."
+        }
+        "check_dispatch_dispatch_names_arguments" => {
+            "`dispatch` names the arguments of `{label}` it dispatches on, distinct names such as c(\"x\", \"y\")."
+        }
+        "check_dispatch_dispatches_on_at" => {
+            "`{label}` dispatches on at most {max_dispatch} arguments."
+        }
+        "check_dispatch_replacement_generic" => {
+            "The replacement generic `{label}` dispatches on its first argument only."
+        }
+        "host_class_class_is_class" => "`class` is a class name, a string such as \"data.frame\".",
+        "host_class_package_is_package" => {
+            "`package` is a package name, or \"\" for an S3 class of no package."
+        }
+        "host_class_written_as_type" => {
+            "`{x_class}` is written as an R8 type's qualified name; a position or source names an R8 type by its type object, and a class name has no `::`. An S7 class is host_class(\"{parts}\", package = \"{parts_2}\", system = \"s7\"), or its class object."
+        }
+        "host_class_position_that_matches" => {
+            "A position that matches any value is left out of the impl, as implement(f, y = B) for a method that specializes `y` only."
+        }
+        "host_class_host_class_names" => {
+            "A host class names a class of another class system; an R8 value matches the positions of its type and its ancestors."
+        }
+        "host_class_s4_class_names" => {
+            "An S4 class names its package: host_class(\"{x_class}\", package = \"pkg\", system = \"s4\")."
+        }
+        "host_class_implicit_class_host" => {
+            "`{x_class}` is an implicit class: host_class(\"{x_class}\", system = \"implicit\"), or the string \"{x_class}\"."
+        }
+        "host_class_implicit_class_belongs" => {
+            "An implicit class belongs to no package; host_class(\"{x_class}\") names it."
+        }
+        "s7_host_class_s7_type_is" => {
+            "An S7 type is a class of S7::new_class(); a union, a base class such as class_double, and a class of new_S3_class() are no S7 classes."
+        }
+        "as_host_class" => {
+            "`{fact}` is an S3 class registered with S4; name it as a string, \"{fact}\"."
+        }
+        "dispatched_position_null" => {
+            "A dispatched position names an R8 type object or a class; the class of NULL is written as the string \"NULL\"."
+        }
+        "dispatched_position_class" => {
+            "A dispatched position names an R8 type object or a class: a string such as \"data.frame\", host_class(), or an S4 class object."
+        }
+        "select_tuple_argument_of_call" => {
+            "An argument of the call of `{trait_name}` (method `{method}`) has the class of an R8 value and is not one: it is a list, as `dput()`, copied attributes, and a write of its elements in C code give. Construct the value with its type."
+        }
+        "rule_rule_s_first" => {
+            "A rule's first argument is its invariant, an R expression; the ID and message are named: rule(lo < hi, message = \"lo is below hi.\", id = \"LO_HI\")."
+        }
+        "ops_r8_rule_not_operation_on" => {
+            "`{fn}` is not an operation on rules; !, &, and | make a rule of others."
+        }
+        "ops_r8_rule_makes_rule_two" => {
+            "`{fn}` makes a rule of two rules; a condition is a rule(), such as rule(age >= 18)."
+        }
+        "ops_r8_rule_takes_rules_without" => {
+            "`{fn}` takes rules without `when`, which are one condition."
+        }
+        "typed_call_typed_function_which" => {
+            "`{text}`: `{qname}()` is a typed function, which a rule does not call; an expression of calc() in r8set(), r8summarize(), or r8map() calls it."
+        }
+        "typed_call_takes_expression_calc" => {
+            "`{text}`: `{qname}()` takes `...`; an expression of calc() calls a function of named parameters."
+        }
+        "col_name" => {
+            "`{text}`: col() takes one unnamed argument, an R expression that gives a column's name."
+        }
+        "check_calcs_columns_is_named" => {
+            "`columns` is a named list of calc() values: {fn}(x, list(n = calc(n()), age = calc(mean(age))))."
+        }
+        "val_value_val_takes_one" => "`{text}`: val() takes one unnamed argument.",
+        "val_value_val_does_not" => "`{text}`: val() does not nest.",
+        "val_value_not_constant_rule" => {
+            "`{text}` is not a constant of a rule: one non-NA logical, integer, finite double, string, date, or date-time, or a vector of them on the right side of %in%."
+        }
+        "elementwise_error" => {
+            "`{fn}()` in a rule takes a vector and a condition on each of its elements, `.x`: write `{form}`."
+        }
+        "as_rules_rule_or_list" => "`{arg}` is a list of rule() calls.",
+        "as_rules_not_rule" => "`{arg}[[{i}]]` is not a rule().",
+        "as_rules_name_of_rule" => {
+            "The name of a rule in `{arg}` is its ID, an R8 name{why_not_name:name}; `message` holds text."
+        }
+        "as_rules_rule_named" => {
+            "The rule named `{name}` in `{arg}` has the ID `{id}`; give one of the two."
+        }
+        "json_ir_text_is_one" => "`text` is one string of JSON.",
+        "json_ir_text_of_json" => "The text of json_ir() is JSON: {condition}",
+        "int64_text_is_decimal" => "`text` is the decimal digits of one integer.",
+        "check_members" => "`{what}` of {owner} is a named list.",
+        "check_members_every_member_of" => {
+            "Every member of `{what}` of {owner} is named: list(name = ...)."
+        }
+        "new_struct_type_name_is" => {
+            "A type name is an R8 name, such as \"Svm\"{why_not_name:name}."
+        }
+        "new_struct_extends_of" => {
+            "`extends` of `{name}` is an R8 struct type, such as `extends = Range`."
+        }
+        "new_struct_defaults_of" => {
+            "`defaults` of `{name}` changes inherited fields; set `extends =`, or give the defaults in `fields`."
+        }
+        "new_enum_type_name_is" => {
+            "A type name is an R8 name, such as \"Kernel\"{why_not_name:name}."
+        }
+        "new_enum_enum_has_named" => "An enum has named variants: Name = variant(...).",
+        "arg_default_arg_and_its" => {
+            "arg() and its shorthands declare a parameter in params(), such as params(x, n = arg_integer(min = 0L))."
+        }
+        "read_params_params_declares_at" => {
+            "params() declares at least one parameter, the value dispatched on: params(x)."
+        }
+        "read_params_first_parameter_is" => {
+            "The first parameter is the value dispatched on, a name; `...` follows it."
+        }
+        "read_params_parameter" => "Parameter `{nms}` is declared twice.",
+        "param_name_takes_no_type" => {
+            "`...` takes no type and no default; params() takes it as the string \"...\"."
+        }
+        "param_name_reserved_names_that" => {
+            "`{given}` is reserved: the names that begin with `.r8_` are those of R8 in a generic's frame."
+        }
+        "param_name_not_parameter_s" => "`{given}` is not a parameter's name, a syntactic R name.",
+        "param_name_reserved_body_typed" => {
+            "`{given}` is reserved: the body of a typed generic or function calls `{given}()` before its own code, and a parameter of that name would take its place."
+        }
+        "param_name_argument" => "Argument {i} of params() is empty.",
+        "param_name_params_takes_as" => "params() takes `...` as the string \"...\".",
+        "param_name_params_takes_parameter" => {
+            "params() takes a parameter's name bare, params({e}), and \"...\" as a string."
+        }
+        "check_flag" => "`{arg}` is TRUE or FALSE.",
+        "dyn_dyn_takes_trait" => {
+            "dyn() takes a trait object, such as dyn(Planar), or a generic of one dispatched argument."
+        }
+        "subtype_of_trait" => {
+            "subtype() takes a struct type object; any implementor of a trait is dyn() of the trait."
+        }
+        "subtype_of_struct" => "subtype() takes a struct type object, such as subtype(Interval).",
+        "struct_columns_of_takes_its" => {
+            "{fn}(of = ) takes its columns from the struct and no other argument."
+        }
+        "type_table_type_table_declares" => {
+            "type_table() declares a table type without a name; one with a name is new_table_type(\"{first}\", columns = list(...))."
+        }
+        "type_table_every_field_of" => {
+            "Every field of a table is named: name = type_double() or name = field(...)."
+        }
+        "r8document_rust_r8document_rust_runs" => {
+            "r8document_rust() runs in an R session without '{pkg}' loaded: Rscript -e \"R8::r8document_rust()\"."
+        }
+        "r8document_rust_shared_object" => {
+            "The shared object {so} of '{pkg}' is compiled first: pkgbuild::compile_dll()."
+        }
+        "r8document_rust_package" => {
+            "Package '{pkg}' registers no R8 exports (R_RegisterCCallable(\"{pkg}\", \"r8_exports\", ...))."
+        }
+        "r8document_rust_differs_from_declarations" => {
+            "{file} differs from the declarations in the compiled exports of '{pkg}'; R8::r8document_rust() regenerates it."
+        }
+        "foreign_refs" => {
+            "`{q}` belongs to the namespace `{ns}`, which no package of the Imports of the package's DESCRIPTION owns; the package that declares it is listed in Imports."
+        }
+        "foreign_refs_package" => {
+            "Package '{owner}' owns the namespace `{ns}` and exports no type or trait object of `{q}`."
+        }
+        "render_enum_variant" => {
+            "The variant `{name}` of `{qname}` holds `{of}`, a struct of another namespace; a newtype variant holds a struct of its enum's namespace."
+        }
+        "render_type_field_type" => "The field type `{kind}` has no R declaration call.",
+        "type_ref" => {
+            "`{qname}` belongs to another namespace, whose package r8document_rust() finds among the Imports of the package's DESCRIPTION."
+        }
+        "r8span_text_is_one" => "`text` is one string.",
+        "r8span_text_holds_line" => "`text` holds a line break; stack lines with c().",
+        "table_style_style_of_table" => {
+            "The style of a table is \"box\" or \"grid\": options(r8.table_style = \"grid\")."
+        }
+        "r8layout_head_is_one" => "`head` is one non-negative integer.",
+        "check_output_type_output_type_is" => {
+            "`output_type` is \"plain\", \"ansi\", \"html\", or \"markdown\"."
+        }
+        "r8theme_each_argument_of" => "Each argument of r8theme() names a role.",
+        "r8css_theme_is_r8" => "A theme is an `r8_theme` object, from r8theme().",
+        "determine_html_style_html_style_applies" => {
+            "`html_style` applies to the output type \"html\" only."
+        }
+        "determine_html_style_html_style_is" => "`html_style` is \"inline\" or \"classes\".",
+        "new_function_function_s_name" => {
+            "A function's name is an R8 name, such as \"clip\"{why_not_name:name}."
+        }
+        "new_function_typed_is_mixed" => "`typed` is \"mixed\" or \"strict\".",
+        "new_function_description_is_one" => "`description` is one string.",
+        "new_function_function_whose_body" => {
+            "A function whose body is rust() is declared in a package, whose Rust code holds the body; `{qname}()` is declared outside a package."
+        }
+        "rust_rust_is_body" => {
+            "rust() is the body of a function given to new_function() in a package, whose Rust code holds the function's body; called by itself, it computes nothing."
+        }
+        "rust_body_rust_is_whole" => {
+            "rust() is the whole body of a function whose body is in Rust, such as function(x = arg_double()) rust(); R code around a Rust body is a function of its own that calls the function whose body is rust()."
+        }
+        "function_unregistered_not_registered_and" => {
+            "`{key_text}()` is not registered, and its package `{pkg}` does not load: {condition}"
+        }
+        "function_unregistered_not_registered_load" => {
+            "`{key_text}()` is not registered; load the package that declares it."
+        }
+        "r8register_r8register_is_called" => "r8register() is called from a package's .onLoad().",
+        "compiled_method_trait" => "The trait `{trait_name}` of a compiled impl is not registered.",
+        "r8next_impl_r8next_impl_is" => {
+            "r8next_impl() is called from the body of an impl that R8 registers: a method declared with implement() or impl()."
+        }
+        "r8next_impl_from_impl_has" => {
+            "A From impl has no next impl; convert the value of an ancestor explicitly, as r8convert(r8upcast(x, Parent), Target)."
+        }
+        "next_in_chain_r8next_impl_continues" => {
+            "r8next_impl() continues the impl for `{after}` on a value of `{type}`, which is neither `{after}` nor one of its descendants."
+        }
+        "r8read_rds_not_file" => "`{file}` is not a file.",
+        "r8read_rds_has_no_checksum" => {
+            "`{file}` has no checksum: it is damaged at its end, or r8write_rds() did not write it. Restore it from a copy, or write it again; readRDS() reads a file of saveRDS() without a check."
+        }
+        "r8read_rds_damaged_its_content" => {
+            "`{file}` is damaged: its content is not that of its checksum. Restore it from a copy, or write it again."
+        }
+        "check_path_file_is_one" => "`file` is one path.",
+        "r8equal_x_and_y" => "`x` and `y` are R8 values.",
+        "r8equal_value_that_is" => "A value that is compared was {message} [declaration_changed].",
+        "ops_r8_value_compares_two_values" => "`{op}` compares two values of one type.",
+        "ops_r8_value_not_defined_for" => {
+            "`{op}` is not defined for R8 values; `==` and `!=` compare them, and a type that implements PartialOrd orders them."
+        }
+        "function_undocumented" => "`{q}()` is not registered; load the package that declares it.",
+        "r8call_to_json_first_argument_without" => {
+            "The first argument, without a name, is a typed function of new_function(): r8call_to_json(f, x = 1)."
+        }
+        "checked_against_two_rules_of" => {
+            "Two rules of `rules` and of the type have the ID `{ids}`."
+        }
+        "checked_against_nothing" => {
+            "{fun}() takes `type`, `rules`, or both: {fun}(x, rules = list(rule(age >= 0)))."
+        }
+        "tabular_columns_result" => {
+            "The impl of `R8::Tabular` for {quoted:classes} gives no named list of columns; `columns(x)` returns list(a = 1:2, b = c(\"x\", \"y\"))."
+        }
+        "other_variant_variant_is_name" => {
+            "`variant` is the name of one variant; `r8variant(x) %in% c(...)` tests for several."
+        }
+        "declaring_namespace_package" => {
+            "Package '{pkg}' declares R8 types; its namespace `{ns}` is not an R8 name{why_not_name:ns}. Set `Config/R8/namespace` in its DESCRIPTION."
+        }
+        "declaring_namespace_option_r8_namespace" => {
+            "The option `r8.namespace` is not an R8 name: `{ns}`{why_not_name:ns}."
+        }
+        "r8explain_r8explain_takes_call" => {
+            "r8explain() takes a call of a table function, unevaluated: r8explain(r8map(x, f, by = \"g\"))."
+        }
+        "r8explain_r8explain_call_of" => {
+            "r8explain(): the call of {which}() ended before its plan."
+        }
+        "r8rd_roclet_r8rd_needs" => "The roclet r8rd() needs the package 'roxygen2'.",
+        "refuse_described" => {
+            "{fact}:{fact_2}: parameter `{n}` has its description in its declaration, \"{descriptions}\", and in @param, \"{fact_3}\"; a described parameter takes no @param."
+        }
+        "r8bench_gc_is_true" => "`gc` is TRUE or FALSE.",
+        "r8bench_r8bench_measures_one" => {
+            "r8bench() measures one expression at a time; an r8bench() inside another is refused."
+        }
+        "fields_by_name" => "Fields are replaced by name: x[c(\"a\", \"b\")] <- list(v, w).",
+        "field_replaced_twice" => "The field `{field}` is replaced twice.",
+        "fields_plain_list" => {
+            "x[names] <- value takes a plain list, such as list(v, w); x$name <- v replaces one field."
+        }
+        "generic_of_package" => {
+            "`{name}` is a generic of '{package}'; declare its method for a type with implement({symbol:name}, Type) <- function({list:formals}) ..."
+        }
+        "generic_trait_unregistered" => {
+            "The trait `{trait_name}` of this generic is not registered; load its package."
+        }
+        "generic_no_method" => "`{method}` has no method for ({list:positions}).",
+        "trait_no_impl" => {
+            "No impl of `{trait_name}` (method `{method}`) applies to ({list:types}), and the trait has no default."
+        }
+        "trait_s3_formals" => {
+            "Method `{method}` is an S3 method of `{package}::{method}`, so its arguments begin with ({list:formals})."
+        }
+        "impl_type_per_dispatch" => {
+            "`type` is an R8 type object or a class, or a list of them, one per dispatched argument of `{name}` ({list:dispatch})."
+        }
+        "impl_unknown_methods" => "`{codes:unknown}` is not a method of `{name}`.",
+        "dispatch_unknown_arguments" => {
+            "`{label}` dispatches on its named arguments ({list:args}); `{codes:unknown}` is not one."
+        }
+        "impl_names_a_type" => {
+            "An impl of `{label}` names a type for at least one of its dispatched arguments ({list:dispatch})."
+        }
+        "impl_types_count" => {
+            "`{label}` dispatches on {n_dispatch} arguments ({list:dispatch}); this impl names {n_types} types."
+        }
+        "implicit_classes" => {
+            "The implicit classes are {list:implicit}; `{class_name}` is not one."
+        }
+        "calc_r_function" => {
+            "`{expr}`: `{name}()` is an R function; calc() calls the functions of the dialect and typed functions of new_function(), such as new_function(\"f\", function(x = arg_vec(type_double())) ..., return_type = type_double())."
+        }
+        "rule_expression_failed" => "`{text}`: {condition}",
+        "calc_argument" => "`{arg}` takes an expression of calc(): {arg} = calc({expr}).",
+        "members_named_twice" => "`{what}` of {owner} names `{codes:dup}` twice.",
+        "param_default_is_type" => {
+            "Parameter `{name}`: its default `{expr}` is a type; a type is given as {name} = arg({expr}), and a default that is a type as {name} = arg(default = {expr})."
+        }
+        "param_bare_name" => {
+            "Parameter `{name}`: a parameter without a type or a default is its bare name, params({name})."
+        }
+        "param_arg_alone" => {
+            "Parameter `{name}`: arg() and its shorthands stand alone as a parameter's declaration, not inside `{expr}`."
+        }
+        "param_failed" => "Parameter `{name}`: {condition}",
+        "param_positional" => {
+            "Parameter `{name}`: `{arg}` follows the type's arguments, by name: {arg} = {expr}."
+        }
+        "param_default_calls_arg" => {
+            "Parameter `{name}`: its default calls arg(), which declares a parameter."
+        }
+        "param_arg_empty" => {
+            "Parameter `{name}`: arg() gives a type, a default, or a description; a parameter without them is its bare name, params({name})."
+        }
+        "param_type_declares" => {
+            "Parameter `{name}`: `{expr}` declares a parameter; a type is type_double(), vec(), and so on."
+        }
+        "param_description" => {
+            "Parameter `{name}`: its description is one string, such as description = \"The number of folds.\"."
+        }
+        "param_trait_dyn" => {
+            "Parameter `{name}`: a value of any implementor of a trait is dyn() of the trait: arg(dyn({short:trait_name}))."
+        }
+        "param_type_kind" => {
+            "Parameter `{name}`: its type is a field type, such as type_double(), subtype(), dyn(), or host_class(), or an R8 type."
+        }
+        "default_mixes_kinds" => {
+            "The default `{expr}` mixes {and:kinds} elements, which c() coerces; write every element of one kind."
+        }
+        "dyn_generic_dispatch" => {
+            "dyn() of a generic holds a value with a method of it; `{method}` dispatches on {n} arguments, so no single value has one."
+        }
+        "dyn_of_struct" => {
+            "dyn() takes a trait, as Rust's `dyn` does; a struct and the structs that extend it are subtype({short:name})."
+        }
+        "dyn_of_enum" => {
+            "dyn() takes a trait object; `{name}` is an enum, a closed set of variants: use it as the field type."
+        }
+        "matrix_of_struct" => {
+            "A matrix whose columns are a struct's fields is type_matrix(of = {short:name})."
+        }
+        "table_of_struct" => {
+            "A table whose columns are a struct's fields is type_table(of = {short:name})."
+        }
+        "rendered_declarations_differ" => {
+            "The rendered R declarations of `{codes:bad}` differ from the declarations in the compiled exports; R8 has no R rendering for some part of them."
+        }
+        "declarations_cycle" => "The declarations `{chain:path}` name each other in a cycle.",
+        "declares_untaken" => {
+            "{what} declares `{codes:present}`, which the R declaration calls do not take."
+        }
+        "inherited_field_changed" => {
+            "`{ns}::{name}` changes `{codes_and:changed}` of the inherited field `{field}`; an R declaration changes an inherited field's default only."
+        }
+        "role_one_of" => "`role` is one of {quoted:roles}.",
+        "impl_signatures_differ" => {
+            "The compiled impls of package '{pkg}' do not have the signatures that their traits declare:\n{lines:lines}\nThe Rust method or the declaration of its trait changes [impl_signature]."
+        }
+        "rust_functions_differ" => {
+            "The functions of package '{pkg}' whose bodies are in Rust do not match its compiled exports:\n{items:problems}\nThe Rust function or the declaration in R changes [function_signature]."
+        }
+        "trait_no_impl_for" => "`{trait_name}` has no impl for ({list:positions}).",
+        "impl_does_not_apply" => {
+            "The impl of `{trait_name}` for ({list:positions}) does not apply to `{arg}`, a value of `{type}`."
+        }
+        "partial_cmp_result" => {
+            "Invalid result of `r8partial_cmp()` from the PartialOrd impl of `{type}`: it returns -1L, 0L, or 1L, or NA when the values are not ordered; found {found} [return_type]."
+        }
+        "document_parameters" => {
+            "`{q}()` has parameters that a document cannot hold: {ticked:undocumented}. A parameter of a document has a type with a JSON form: not `...`, and not host_class() outside option()."
+        }
+        "call_arguments_invalid" => {
+            "Invalid arguments of `{short:q}()`: {condition}; its parameters are {ticked:params}."
+        }
+        "no_from_impl" => "`{target}` has no From impl for {quoted:sources}.",
+        "not_an_item" => "`{name}` is not an item of `{type}`.",
+        "report_invalid" => "Invalid `{name}`: {lines:lines}",
+        "explain_other_function" => {
+            "r8explain() explains a call of r8map(), r8summarize(), or r8set(); `{fn}` is another function."
+        }
+        _ => return None,
+    })
+}
+
+/// The text of the error `key`, with the facts it names.
+///
+/// @param key Character: The message.
+/// @param facts List: The facts, by name.
+/// @return Character: The message.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_error_text(key: &str, facts: List) -> Result<String> {
+    let facts = Facts {
+        key,
+        list: facts.into(),
+    };
+    if let Some(text) = worded(key, &facts)? {
+        return Ok(text);
+    }
+    match template(key) {
+        Some(t) => fill(t, &facts),
+        None => Err(fail(format!("no message `{key}`"))),
+    }
+}
+
+extendr_module! {
+    mod errors;
+    fn r8_error_text;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::r_double;
+
+    /// The keys of the templates and of the worded messages, each an arm at the
+    /// first depth of its `match`.
+    #[test]
+    fn each_key_names_one_message() {
+        let mut seen = std::collections::HashSet::new();
+        for line in include_str!("errors.rs").lines() {
+            let Some(rest) = line.strip_prefix("        \"") else {
+                continue;
+            };
+            if let Some((key, _)) = rest.split_once("\" =>") {
+                assert!(seen.insert(key), "the key `{key}` names two messages");
+            }
+        }
+        assert!(seen.len() > 100);
+    }
+
+    #[test]
+    fn writes_doubles_as_r_does() {
+        let cases = [
+            (100000.0, "1e+05"),
+            (123456.0, "123456"),
+            (0.1 + 0.2, "0.3"),
+            (1e-20, "1e-20"),
+            (1e15, "1e+15"),
+            (1234567.5, "1234567.5"),
+            (-2.5, "-2.5"),
+            (0.001, "0.001"),
+            (1e-5, "1e-05"),
+            (1.5e300, "1.5e+300"),
+            (3.0, "3"),
+            (1000.0, "1000"),
+        ];
+        for (x, want) in cases {
+            assert_eq!(r_double(x), want, "{x}");
+        }
+    }
+}

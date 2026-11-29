@@ -1065,6 +1065,41 @@
       "expect": {
         "refused": "`limits` gives the factors of limits, and no column holds numbers: a type declares a column of numbers, or `infer_types = \"smart\"` decides one"
       }
+    },
+    {
+      "id": "inferred-doubles-are-finite",
+      "description": "A column whose kind is inferred is finite: Inf and NaN keep it a column of doubles and do not read in it.",
+      "op": "read",
+      "input": {
+        "text": "x\n1\nInf\nNaN\n2.5\n"
+      },
+      "expect": {
+        "columns": {
+          "x": {
+            "kind": "double",
+            "cells": [
+              1.0,
+              null,
+              null,
+              2.5
+            ]
+          }
+        },
+        "unread": [
+          {
+            "column": "x",
+            "text": "Inf",
+            "cells": 1,
+            "first_row": 1
+          },
+          {
+            "column": "x",
+            "text": "NaN",
+            "cells": 1,
+            "first_row": 2
+          }
+        ]
+      }
     }
   ]
 }

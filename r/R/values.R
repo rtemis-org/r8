@@ -114,11 +114,10 @@ other_abort <- function(
 ) {
   other <- r8_value_other(x)
   if (!is.null(other)) {
-    r8_abort(
-      what,
-      " was ",
-      other[["message"]],
-      " [declaration_changed].",
+    r8_fail(
+      "other_abort_was",
+      what = what,
+      message = other[["message"]],
       class = c("r8_other_declaration_error", class)
     )
   }
@@ -177,12 +176,10 @@ r8update <- function(x) {
   }
   res <- r8_updated_value(x)
   if (!is.null(res[["message"]])) {
-    r8_abort(
-      "Cannot update the value: ",
-      res[["message"]],
-      " [",
-      res[["code"]] %||% "declaration_changed",
-      "].",
+    r8_fail(
+      "update_refused",
+      message = res[["message"]],
+      code = res[["code"]],
       class = c(
         if (is.null(res[["code"]])) "r8_other_declaration_error",
         "r8_value_error"
@@ -208,7 +205,7 @@ r8update <- function(x) {
 #' @noRd
 value_required <- function(x, fun) {
   if (inherits(x, "r8_value")) {
-    r8_abort("`x` ", not_value_text(x), class = "r8_type_error")
+    r8_fail("r8_table_x", class = "r8_type_error")
   }
   refuse_argument(fun, "x", x, "value")
 } # /R8::value_required
@@ -701,26 +698,16 @@ value_abort <- function(
   errors[["hint"]] <- coercion_hints(errors, inputs, table)
   n <- length(unique(problem_keys(errors)))
   skipped <- rules_skipped(errors, type_name, variant)
-  r8_abort(
-    what,
-    " `",
-    label,
-    "`",
-    if (!is.null(assignment)) paste0(" from `", assignment, "`"),
-    if (!is.null(source)) paste0(" from ", source),
-    ": ",
-    n,
-    if (n == 1L) " problem" else " problems",
-    "\n",
-    problems_message(errors),
-    if (skipped > 0L) {
-      paste0(
-        "\nRules were not evaluated: ",
-        skipped,
-        if (skipped == 1L) " field is invalid." else " fields are invalid."
-      )
-    },
-    if (!is.null(closing)) paste0("\n", closing),
+  r8_fail(
+    "value_problems",
+    what = what,
+    label = label,
+    assignment = assignment,
+    source = source,
+    n = n,
+    problems = problems_message(errors),
+    skipped = skipped,
+    closing = closing,
     class = class,
     data = list(problems = problems_data(errors))
   )
@@ -919,18 +906,10 @@ construct_failed <- function(res, env, fn, qname, variant) {
 #' @noRd
 check_codec <- function(qname, package = "") {
   if (is.null(.r8_codecs[[qname]])) {
-    r8_abort(
-      "`",
-      qname,
-      "` is a Rust-stored type, whose values the codec in a package's ",
-      "compiled exports builds; no codec of it is registered.",
-      if (nzchar(package)) {
-        paste0(
-          " Loading '",
-          package,
-          "' registers it (its .onLoad() calls r8register())."
-        )
-      },
+    r8_fail(
+      "codec_missing",
+      qname = qname,
+      package = package,
       class = c("r8_codec_missing_error", "r8_value_error")
     )
   }
@@ -952,10 +931,7 @@ check_codec <- function(qname, package = "") {
 #' @noRd
 new_dgc <- function(i, p, x, dim) {
   if (!requireNamespace("Matrix", quietly = TRUE)) {
-    r8_abort(
-      "A sparse matrix field needs the package 'Matrix'.",
-      class = "r8_value_error"
-    )
+    r8_fail("new_dgc_sparse_matrix_field", class = "r8_value_error")
   }
   methods::new("dgCMatrix", i = i, p = p, x = x, Dim = dim)
 } # /R8::new_dgc
@@ -1073,7 +1049,7 @@ as.list.r8_value <- function(x, ...) {
     fields_refused(x, NULL, value)
   }
   if (!is_value(x)) {
-    r8_abort("`x` ", not_value_text(x), class = "r8_value_error")
+    r8_fail("r8_table_x", class = "r8_value_error")
   }
   res <- .Call(wrap__r8_set_fields, x, i, value)
   if (!is_value(res)) {
@@ -1105,94 +1081,14 @@ not_by_name <- function(x, i, at, op, then = "") {
   } else {
     "x"
   }
-  verb <- if (nzchar(then)) "replaced" else "read"
-  fields <- attr(x, "names", exact = TRUE)
-  n <- length(fields)
-  one <- identical(op, "[[")
-  call <- function(names) {
-    quoted <- paste0("\"", names, "\"", collapse = ", ")
-    if (one) {
-      paste0(of, "[[", quoted, "]]", then)
-    } else if (length(names) == 1L) {
-      paste0(of, "[", quoted, "]", then)
-    } else {
-      paste0(of, "[c(", quoted, ")]", then)
-    }
-  }
-  # A table's fields are its columns.
-  part <- if (inherits(x, "r8_table")) "column" else "field"
-  parts <- paste0(part, "s")
-  rule <- paste0(
-    if (one) {
-      paste0("A ", part, " is ")
-    } else {
-      paste0(toupper(substr(parts, 1L, 1L)), substring(parts, 2L), " are ")
-    },
-    verb,
-    " by name"
-  )
-  whole <- is.numeric(i) &&
-    length(i) > 0L &&
-    length(i) <= 5L &&
-    (!one || length(i) == 1L) &&
-    !anyNA(i) &&
-    all(i == trunc(i)) &&
-    all(i >= 1)
-  if (whole && all(i <= n)) {
-    # The call that the positions ask for.
-    names <- fields[i]
-    which <- if (length(i) == 1L) paste0(part, " ") else paste0(parts, " ")
-    is <- if (length(i) == 1L) " is `" else " are `"
-    r8_abort(
-      rule,
-      "; ",
-      which,
-      paste(i, collapse = ", "),
-      is,
-      paste(names, collapse = "`, `"),
-      "`: ",
-      call(names),
-      if (!nzchar(then)) {
-        paste0("; names(", of, ") gives the ", part, " names")
-      },
-      ".",
-      class = "r8_value_error"
-    )
-  }
-  if (whole) {
-    r8_abort(
-      rule,
-      ", and `",
-      of,
-      "` has ",
-      n,
-      " ",
-      if (n == 1L) part else parts,
-      if (n > 0L) {
-        paste0(
-          ": `",
-          paste(utils::head(fields, 8L), collapse = "`, `"),
-          "`",
-          if (n > 8L) ", and others"
-        )
-      },
-      ".",
-      class = "r8_value_error"
-    )
-  }
-  r8_abort(
-    rule,
-    ": ",
-    call(
-      if (n == 0L) {
-        "name"
-      } else if (one) {
-        fields[1L]
-      } else {
-        utils::head(fields, 2L)
-      }
-    ),
-    ".",
+  r8_fail(
+    "not_by_name",
+    of = of,
+    then = then,
+    fields = attr(x, "names", exact = TRUE),
+    op = op,
+    i = if (is.numeric(i)) i,
+    table = inherits(x, "r8_table"),
     class = "r8_value_error"
   )
 } # /R8::not_by_name
@@ -1231,36 +1127,23 @@ unknown_field <- function(x, name) {
   variant <- value_variant(x)
   fields <- attr(x, "names", exact = TRUE)
   if (inherits(x, "r8_table")) {
-    r8_abort(
-      "`",
-      name,
-      "` is not a column",
-      if (length(fields) > 0L && length(fields) <= 8L) {
-        paste0("; the columns are `", paste(fields, collapse = "`, `"), "`")
-      } else if (length(fields) > 8L) {
-        near <- agrep(name, fields, max.distance = 0.2, value = TRUE)
-        if (length(near) > 0L) {
-          paste0("; a column is named `", near[[1L]], "`")
-        } else {
-          paste0(" of the ", length(fields))
-        }
-      },
-      ".",
+    near <- if (length(fields) > 8L) {
+      agrep(name, fields, max.distance = 0.2, value = TRUE)
+    }
+    r8_fail(
+      "unknown_column",
+      name = name,
+      fields = fields,
+      near = if (length(near) > 0L) near[[1L]],
       class = "r8_value_error"
     )
   }
-  r8_abort(
-    "`",
-    name,
-    "` is not a field of `",
-    value_type(x),
-    if (!is.null(variant)) paste0("@", variant),
-    "`",
-    if (length(fields) == 0L) {
-      ", which has no fields."
-    } else {
-      paste0(". Fields: ", paste(fields, collapse = ", "), ".")
-    },
+  r8_fail(
+    "unknown_field",
+    name = name,
+    type = value_type(x),
+    variant = variant,
+    fields = fields,
     class = "r8_value_error"
   )
 } # /R8::unknown_field
@@ -1279,16 +1162,14 @@ unknown_field <- function(x, name) {
 #' @noRd
 field_set <- function(x, name, value) {
   if (!is_value(x)) {
-    r8_abort("`x` ", not_value_text(x), class = "r8_value_error")
+    r8_fail("r8_table_x", class = "r8_value_error")
   }
   res <- .Call(wrap__r8_set_field, x, name, value)
   if (is.null(res)) {
-    r8_abort(
-      "`",
-      name,
-      "` is not a field of `",
-      value_type(x),
-      "`.",
+    r8_fail(
+      "field_set",
+      name = name,
+      value_type = value_type(x),
       class = "r8_value_error"
     )
   }
@@ -1323,9 +1204,9 @@ field_set <- function(x, name, value) {
 #' @keywords internal
 #' @noRd
 fields_refused <- function(x, fields, values, res = NULL) {
-  refuse <- function(...) r8_abort(..., class = "r8_value_error")
+  refuse <- function(key, ...) r8_fail(key, ..., class = "r8_value_error")
   if (!is.character(fields)) {
-    refuse("Fields are replaced by name: x[c(\"a\", \"b\")] <- list(v, w).")
+    refuse("fields_by_name")
   }
   unknown <- is.na(match(fields, attr(x, "names", exact = TRUE)))
   # A table may take a column that it does not have.
@@ -1335,38 +1216,20 @@ fields_refused <- function(x, fields, values, res = NULL) {
     unknown_field(x, fields[unknown][[1L]])
   }
   if (anyDuplicated(fields)) {
-    refuse(
-      "The field `",
-      fields[[anyDuplicated(fields)]],
-      "` is replaced twice."
-    )
+    refuse("field_replaced_twice", field = fields[[anyDuplicated(fields)]])
   }
   if (!is.vector(values, "list")) {
-    refuse(
-      "x[names] <- value takes a plain list, such as list(v, w); ",
-      "x$name <- v replaces one field."
-    )
+    refuse("fields_plain_list")
   }
   if (length(values) != length(fields)) {
     refuse(
-      "x[names] <- value takes one new value per field; found ",
-      length(fields),
-      if (length(fields) == 1L) " field and " else " fields and ",
-      length(values),
-      if (length(values) == 1L) " value." else " values."
+      "fields_values_count",
+      n_fields = length(fields),
+      n_values = length(values)
     )
   }
   if (!is.null(names(values)) && !identical(names(values), fields)) {
-    refuse(
-      "The names of the list are the fields it replaces, in their order: ",
-      paste(fields, collapse = ", "),
-      "; found ",
-      paste(
-        ifelse(nzchar(names(values)), names(values), "<unnamed>"),
-        collapse = ", "
-      ),
-      "."
-    )
+    refuse("fields_values_names", fields = fields, names = names(values))
   }
   shown <- if (length(fields) > 4L) c(fields[1:3], "...") else fields
   index <- paste(
@@ -1403,10 +1266,9 @@ fields_refused <- function(x, fields, values, res = NULL) {
 #' @rdname r8_value_fields
 #' @export
 `@.r8_value` <- function(object, name) {
-  r8_abort(
-    "`@` reads the items of a type; read the field of a value with `$`: x$",
-    as.character(substitute(name)),
-    ".",
+  r8_fail(
+    "r8_value_reads_items_of",
+    as_character = as.character(substitute(name)),
     class = "r8_value_error"
   )
 } # /R8::@.r8_value
@@ -1417,12 +1279,7 @@ fields_refused <- function(x, fields, values, res = NULL) {
 guard <- function(what) {
   force(what)
   function(x, ..., value) {
-    r8_abort(
-      "`",
-      what,
-      "` would change an R8 value without validation; `$<-` and `[<-` replace fields.",
-      class = "r8_value_error"
-    )
+    r8_fail("guard", what = what, class = "r8_value_error")
   }
 }
 
@@ -1487,9 +1344,7 @@ guard <- function(what) {
 r8to_json <- function(x, declarations = FALSE) {
   check_flag(declarations, "declarations", "r8_type_error")
   if (inherits(x, "r8_function")) {
-    return(r8_function_document(names(call_functions(x, "r8to_json", "x"))[[
-      1L
-    ]]))
+    return(r8_function_document(names(call_functions(list(x), "r8to_json"))))
   }
   if (inherits(x, "r8_type")) {
     ensure_registered(x)
@@ -1500,7 +1355,7 @@ r8to_json <- function(x, declarations = FALSE) {
   }
   if (!is_value(x)) {
     if (inherits(x, "r8_value")) {
-      r8_abort("`x` ", not_value_text(x), class = "r8_type_error")
+      r8_fail("r8_table_x", class = "r8_type_error")
     }
     refuse_argument("r8to_json", "x", x, "json")
   }
@@ -1548,10 +1403,7 @@ r8from_json <- function(type, json, load = NULL, declaration = "registered") {
     refuse_argument("r8from_json", "type", type, "type")
   }
   if (!identical(declaration, "registered") && !identical(declaration, "any")) {
-    r8_abort(
-      "`declaration` is \"registered\" or \"any\".",
-      class = "r8_type_error"
-    )
+    r8_fail("r8from_json_declaration_is_registered", class = "r8_type_error")
   }
   json <- document_text(json)
   load_packages(load)
@@ -1590,11 +1442,7 @@ r8from_json <- function(type, json, load = NULL, declaration = "registered") {
 #' @noRd
 document_text <- function(json) {
   if (!is.character(json) || anyNA(json)) {
-    r8_abort(
-      "`json` is the text of a document: one string, or its lines, such as ",
-      "readLines(file) gives.",
-      class = "r8_type_error"
-    )
+    r8_fail("document_text_json_is_text", class = "r8_type_error")
   }
   json <- if (length(json) == 1L) {
     enc2utf8(as.vector(json))
@@ -1602,11 +1450,7 @@ document_text <- function(json) {
     paste(enc2utf8(as.vector(json)), collapse = "\n")
   }
   if (!validUTF8(json)) {
-    r8_abort(
-      "`json` is not valid UTF-8. Read the file with its encoding, such as ",
-      "readLines(file, encoding = \"latin1\"), and pass the text to enc2utf8().",
-      class = "r8_type_error"
-    )
+    r8_fail("document_text_json_is_not", class = "r8_type_error")
   }
   json
 } # /R8::document_text
@@ -1648,19 +1492,11 @@ load_packages <- function(load) {
     return(invisible(NULL))
   }
   if (!is.character(load) || anyNA(load)) {
-    r8_abort(
-      "`load` names packages, such as load = \"rtemis.ml\".",
-      class = "r8_type_error"
-    )
+    r8_fail("load_packages_load_names_packages", class = "r8_type_error")
   }
   for (p in load) {
     if (!requireNamespace(p, quietly = TRUE)) {
-      r8_abort(
-        "Package '",
-        p,
-        "' of `load` is not installed.",
-        class = "r8_type_error"
-      )
+      r8_fail("load_packages_package", p = p, class = "r8_type_error")
     }
   }
   invisible(NULL)
@@ -1822,10 +1658,10 @@ r8_namespace_providers <- function() {
 #'   struct or enum value, and an `r8_field_type` of a table.
 #'
 #' @examples
-#' r8schema(Raven(iris))
-#' Iris <- new_table_type("Iris", columns = r8schema(Raven(iris)))
+#' r8schema(r8to_raven(iris))
+#' Iris <- new_table_type("Iris", columns = r8schema(r8to_raven(iris)))
 #' Iris
-#' cat(r8to_json(r8schema(Raven(head(iris, 2L)))))
+#' cat(r8to_json(r8schema(r8to_raven(head(iris, 2L)))))
 #'
 #' @export
 r8schema <- function(x) {
@@ -1838,7 +1674,7 @@ r8schema <- function(x) {
   }
   if (!is_value(x)) {
     if (inherits(x, "r8_value")) {
-      r8_abort("`x` ", not_value_text(x), class = "r8_type_error")
+      r8_fail("r8_table_x", class = "r8_type_error")
     }
     refuse_argument("r8schema", "x", x, "schema")
   }
@@ -1903,7 +1739,7 @@ r8schema <- function(x) {
 r8to_json_schema <- function(x, closed = FALSE) {
   check_flag(closed, "closed", "r8_type_error")
   if (inherits(x, "r8_function")) {
-    fs <- call_functions(x, "r8to_json_schema", "x")
+    fs <- call_functions(list(x), "r8to_json_schema")
     return(r8_function_schema(names(fs), closed)[["schema"]])
   }
   if (!inherits(x, "r8_type")) {
@@ -1941,12 +1777,5 @@ type_object <- function(qname) {
       }
     }
   }
-  r8_abort(
-    "The type object of `",
-    qname,
-    "` is in no loaded namespace; the value states its type, `",
-    qname,
-    "`.",
-    class = "r8_type_error"
-  )
+  r8_fail("type_object_type_object_of", qname = qname, class = "r8_type_error")
 } # /R8::type_object

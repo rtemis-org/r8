@@ -128,20 +128,15 @@ r8explain <- function(call) {
   e <- substitute(call)
   env <- parent.frame()
   if (!is.call(e)) {
-    r8_abort(
-      "r8explain() takes a call of a table function, unevaluated: ",
-      "r8explain(r8map(x, f, by = \"g\")).",
-      class = "r8_argument_error"
-    )
+    r8_fail("r8explain_r8explain_takes_call", class = "r8_argument_error")
   }
   fn <- eval(e[[1L]], env)
   known <- list(r8map = r8map, r8summarize = r8summarize, r8set = r8set)
   which <- names(known)[vapply(known, identical, NA, fn)]
   if (length(which) == 0L) {
-    r8_abort(
-      "r8explain() explains a call of r8map(), r8summarize(), or r8set(); `",
-      paste(deparse(e[[1L]]), collapse = " "),
-      "` is another function.",
+    r8_fail(
+      "explain_other_function",
+      fn = paste(deparse(e[[1L]]), collapse = " "),
       class = "r8_argument_error"
     )
   }
@@ -179,10 +174,9 @@ r8explain <- function(call) {
     r8_explained = identity
   )
   if (is.null(ended)) {
-    r8_abort(
-      "r8explain(): the call of ",
-      which,
-      "() ended before its plan.",
+    r8_fail(
+      "r8explain_r8explain_call_of",
+      which = which,
       class = "r8_value_error"
     )
   }

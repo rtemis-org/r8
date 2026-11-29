@@ -56,17 +56,16 @@ r8hash <- function(x) {
 #' @export
 r8equal <- function(x, y) {
   if (!is_value(x) || !is_value(y)) {
-    r8_abort("`x` and `y` are R8 values.", class = "r8_type_error")
+    r8_fail("r8equal_x_and_y", class = "r8_type_error")
   }
   res <- r8_values_equal(x, y)
   if (is.list(res)) {
     if (!is.null(res[["stale"]])) {
       stale_abort(value_type(x), res[["stale"]], "r8_value_error")
     }
-    r8_abort(
-      "A value that is compared was ",
-      res[["message"]],
-      " [declaration_changed].",
+    r8_fail(
+      "r8equal_value_that_is",
+      message = res[["message"]],
       class = c("r8_other_declaration_error", "r8_value_error")
     )
   }
@@ -94,12 +93,10 @@ ordering <- function(o, type) {
   ) {
     return(as.integer(o))
   }
-  r8_abort(
-    "Invalid result of `r8partial_cmp()` from the PartialOrd impl of `",
-    type,
-    "`: it returns -1L, 0L, or 1L, or NA when the values are not ordered; found ",
-    paste(utils::capture.output(utils::str(o)), collapse = " "),
-    " [return_type].",
+  r8_fail(
+    "partial_cmp_result",
+    type = type,
+    found = paste(utils::capture.output(utils::str(o)), collapse = " "),
     class = c("r8_result_error", "r8_type_error")
   )
 } # /R8::ordering
@@ -127,10 +124,9 @@ Ops.r8_value <- function(e1, e2) {
   }
   if (op %in% c("<", "<=", ">", ">=")) {
     if (!identical(value_type(e1), value_type(e2))) {
-      r8_abort(
-        "`",
-        op,
-        "` compares two values of one type.",
+      r8_fail(
+        "ops_r8_value_compares_two_values",
+        op = op,
         class = "r8_dispatch_error"
       )
     }
@@ -146,12 +142,7 @@ Ops.r8_value <- function(e1, e2) {
       ">=" = o >= 0
     ))
   }
-  r8_abort(
-    "`",
-    op,
-    "` is not defined for R8 values; `==` and `!=` compare them, and a type that implements PartialOrd orders them.",
-    class = "r8_dispatch_error"
-  )
+  r8_fail("ops_r8_value_not_defined_for", op = op, class = "r8_dispatch_error")
 } # /R8::Ops.r8_value
 
 

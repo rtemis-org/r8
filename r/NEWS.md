@@ -1,5 +1,16 @@
 # R8 0.7.0
 
+- `Raven()` and the constructor of a declared table type take the columns by name, `Raven(age = c(40, 52))`, and `do.call(Raven, cols)` a named list of them. `Raven(iris)` is an error that names `r8to_raven(x)`, and `Vitals(df)` one that names `r8convert(x, Vitals)`.
+- `r8convert(x, Type)` converts a data frame, a tibble, a data.table, or a value of another table to a table type, with every problem of its columns in one error; `r8converter(Type)` lists the conversion as `R8::Tabular`.
+- The standard trait `Tabular` gives named columns, `columns(x)`. R8 implements it for every table type and for data frames, whose class tibbles and data.tables hold, and a package implements it for a class of its own; `r8to_raven()` and `r8check()` take a value of any implementor, and a list is refused with `do.call(Raven, cols)`.
+- A parameter of `dyn(Trait)`, of a typed function or a generic, takes an object of a class with an impl of the trait, as it is; a field of `dyn()` holds R8 values alone.
+- `r8check(x, type, rules)` and `r8validate(x, type, rules, complete)` take a table type, a list of rules, or both, in place of `against`; with both, the report lists the type's columns and rules, then the rules given. `r8check()` takes a table and a table type alone.
+- `rules` of `new_struct()`, `variant()`, `new_function()`, `generic()`, `trait_method()`, `type_table()`, and `new_table_type()` is a list of `rule()` calls; one `rule()` is an error that names `rules = list(rule(...))`.
+- `columns`, `by`, `from`, and `descending` of `r8select()`, `r8drop()`, `r8rename()`, `r8set()`, `r8summarize()`, `r8map()`, and `r8sort()` take the names of columns; a position is an error that names `names(x)[i]`, and `x[i, j]` takes positions.
+- `r8check_call(functions, json)` and `r8call_from_json(functions, json)` take a list of typed functions, `functions = list(clip)`, in place of `f`; `r8call_to_json(f, ...)` takes one function.
+- `r8write_rds(compression = "gzip")` takes one of `"gzip"`, `"none"`, `"bzip2"`, and `"xz"`, in place of `compress`.
+- `impl()` takes `target`, one type, for a trait of one dispatched argument, and `targets`, a named list by dispatched argument, for a trait of several: `impl(Join, targets = list(x = A, y = B), methods = ...)`.
+- An error that names a conversion to a raven names `r8to_raven(x)`, and an argument of a typed function names its typed function by its qualified name.
 - `r8schema(x)` gives the R8 type object that states what `x` is: a type or a typed function itself, the type of a struct or enum value, and the columns of a table as `type_table()`, with every level of a factor, units, and descriptions, which `new_table_type(columns = )` takes. The JSON Schema of a type, or of a typed function's arguments, is `r8to_json_schema(x, closed)`.
 - `r8to_json()` writes a type, a typed function, and a field type as their declarations in R8's IR; `r8declaration()` is removed.
 - A declared table column takes any name that a column of a raven takes, such as `Sepal.Length` or `` `Age (years)` ``, and no column's name holds a control character.
@@ -10,10 +21,12 @@
 - The error of a table type for a column of texts where another type is declared names `R8.io::r8set_types()`, which reads texts as their types.
 - `r8annotate(x, of = c(crp.text = "crp"))` states that a column of text holds the original texts of another, which holds no `of` of its own; `r8columns()` gives `of`, and a document writes it in `"$facts"`. `r8rename()` renames the column that `of` names, and a column loses `of` when its column is left out or replaced; `of` is outside `r8equal()` and `r8hash()`.
 - A table of 64 columns or more prints, as a narrower one does.
-- A table holds no row names: `Raven()`, a table type's constructor, and a table field take a data frame whose row names are the default integers, as `head(iris)` leaves them, and refuse any other. `r8to_raven(x, rownames_to, drop_rownames)` converts a data frame, its row names kept in a new first column or dropped.
+- A raven's column of doubles is finite, with `NA`: NaN and infinite values are refused, with the call that admits them. `r8to_raven(x, types = list(ratio = type_double(infinite = TRUE, nan = TRUE)))` admits them in a column, and `calc(expr, type = type_double(infinite = TRUE))` admits the infinite values of a computed column, such as an overflow. Operations, documents, saved values, `r8equal()`, and `r8hash()` keep what a column admits; `rbind()` of columns that admit different values is refused, and a replaced column is finite.
+- `r8to_raven()` of a value of a table type keeps what its declared columns of doubles admit beyond finite values.
+- A table holds no row names: `r8to_raven()`, `r8convert()` to a table type, and a table field take a data frame whose row names are the default integers, as `head(iris)` leaves them, and refuse any other. `r8to_raven(x, rownames_to, drop_rownames)` converts a data frame, its row names kept in a new first column or dropped.
 - A table field of a struct takes a raven with its rows.
 - `r8columns()` writes a column's type as `r8schema()` states it, a factor with its levels.
-- A table of no columns keeps its rows: `Raven()` of a data frame of no columns, `r8select(x, character())`, the removal of the last column, `rbind()`, documents, and saved values; the first column it takes has one cell per row.
+- A table of no columns keeps its rows: `r8to_raven()` of a data frame of no columns, `r8select(x, character())`, the removal of the last column, `rbind()`, documents, and saved values; the first column it takes has one cell per row.
 - A table prints in a box of light lines, with a missing text as `<NA>` and missing cells in orange; `options(r8.table_style = "grid")` and `print(x, style = "grid")` give the grid without lines, which an output without UTF-8 prints too. Columns align by the display width of their texts, and a table of no rows prints its header in a closed box.
 - `r8upcast(x, Raven)` gives the raven of a value of any table type, and a typed argument of `Raven` that receives another table names it.
 - `r8map()` checks the constants of `args` against their parameters before its first call, and refuses a matrix, an array, a factor, a `Date`, and a `POSIXct` with the conversions that map them.

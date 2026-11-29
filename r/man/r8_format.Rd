@@ -86,7 +86,7 @@ rule(lo <= hi, message = "lo is at most hi.", id = "ORDER")
 Interval <- new_struct(
   "Interval",
   fields = list(lo = field(type_double(), default = 0), hi = type_double()),
-  rules = rule(lo <= hi, id = "ORDER")
+  rules = list(rule(lo <= hi, id = "ORDER"))
 )
 Interval
 format(Interval)

@@ -100,6 +100,9 @@ pub(crate) fn sym_class() -> SEXP {
 pub(crate) fn sym_r8_name() -> SEXP {
     symbol!(c"r8_name")
 }
+pub(crate) fn sym_r8_function() -> SEXP {
+    symbol!(c"r8_function")
+}
 pub(crate) fn sym_dim() -> SEXP {
     symbol!(c"dim")
 }

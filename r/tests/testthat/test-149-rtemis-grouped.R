@@ -18,7 +18,7 @@ test_that("the tuner's summary of each metric by combination is a map", {
     brier = runif(20L, 0.1, 0.2)
   )
   df[7L, metric_names] <- NA
-  metrics <- Raven(df)
+  metrics <- r8to_raven(df)
   # The tuner's configuration names the function of the summary.
   summaries <- list(mean = calc(mean(col())), median = calc(median(col())))
   for (fn in names(summaries)) {
@@ -68,7 +68,7 @@ test_that("the ROC curve's vertices are counted and each curve down-sampled", {
     })
   )
   max_points <- 10L
-  curves <- Raven(df)
+  curves <- r8to_raven(df)
   # Counted before the down-sample, so that a reader of the table can tell.
   curves <- r8set(curves, list(n_vertices = calc(n())), by = keys)
   expect_identical(

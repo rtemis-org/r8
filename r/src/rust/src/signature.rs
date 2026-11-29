@@ -830,6 +830,36 @@ pub(crate) fn errors_of(
     errors
 }
 
+/// Whether `x`, an object of no R8 type, is of a host class with an impl of the
+/// trait of a parameter of type `dyn()`, or `option()` of one: such a
+/// parameter takes it through the impl, as a field of `dyn()` does not.
+fn host_implementor(x: SEXP, ty: &FieldType, docs: &DocumentSet) -> bool {
+    match ty {
+        FieldType::Option { inner } => !is_null(x) && host_implementor(x, inner, docs),
+        FieldType::Dyn { r#trait } => {
+            type_of(x).is_none()
+                && !is_null(x)
+                && rtemis_r8::ir::dispatch::impls_by_namespace(docs, r#trait)
+                    .into_iter()
+                    .any(|(_, i)| {
+                        matches!(&i.target, TypeRef::HostClass { host, class, .. }
+                            if host == "r" && is_host_class(x, class))
+                    })
+        }
+        _ => false,
+    }
+}
+
+/// The errors of the argument `x` of the parameter `name` of type `ty`: none for
+/// an object that a parameter of `dyn()` takes through an impl for its class
+/// (`host_implementor()`), and those of `errors_of()` otherwise.
+fn argument_errors(x: SEXP, ty: &FieldType, docs: &DocumentSet, name: &str) -> Vec<ValueError> {
+    if host_implementor(x, ty, docs) {
+        return Vec::new();
+    }
+    errors_of(x, ty, docs, Some(name))
+}
+
 /// Validates the arguments of a call that the tests did not pass.
 ///
 /// @param key The method's key, a symbol.
@@ -872,11 +902,11 @@ fn r8_check_constants(key: Robj, values: List) -> Result<Robj> {
     let mut errors = Vec::new();
     for (name, v) in values.iter() {
         if let Some(slot) = sig.slots.iter().find(|s| &*s.name == name) {
-            errors.extend(errors_of(
+            errors.extend(argument_errors(
                 unsafe { v.get() },
                 &slot.ty,
                 &docs,
-                Some(&slot.name),
+                &slot.name,
             ));
         }
     }
@@ -903,13 +933,16 @@ fn validated(
         .collect();
     let errors: Vec<ValueError> = checked
         .iter()
-        .flat_map(|(s, x)| errors_of(*x, &s.ty, docs, Some(&s.name)))
+        .flat_map(|(s, x)| argument_errors(*x, &s.ty, docs, &s.name))
         .collect();
     if !errors.is_empty() {
         return Ok(Err(errors));
     }
     let mut out: Vec<Option<Robj>> = vec![None; sig.forced.len()];
     for (s, x) in checked {
+        if host_implementor(x, &s.ty, docs) {
+            continue;
+        }
         s.test.admit(x);
         out[s.at] = normalize(x, &s.ty, docs)?;
     }

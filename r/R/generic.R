@@ -184,10 +184,9 @@ generic_formals <- function(f) {
 #' @noRd
 check_method_formals <- function(fn, gen_args, label) {
   if (!is.function(fn)) {
-    r8_abort(
-      "The method of `",
-      label,
-      "` is a function.",
+    r8_fail(
+      "check_method_formals_method_of_method_function",
+      label = label,
       class = "r8_declaration_error"
     )
   }
@@ -195,13 +194,10 @@ check_method_formals <- function(fn, gen_args, label) {
   own <- names(fmls) %||% character()
   for (a in own) {
     if (is.call(fmls[[a]]) && calls_arg(fmls[[a]], environment(fn))) {
-      r8_abort(
-        "The method of `",
-        label,
-        "` declares `",
-        a,
-        "` with arg(); a parameter's type belongs to the generic or trait ",
-        "method, in params().",
+      r8_fail(
+        "check_method_formals_method_of_method_declares_with",
+        label = label,
+        a = a,
         class = "r8_declaration_error"
       )
     }
@@ -213,16 +209,11 @@ check_method_formals <- function(fn, gen_args, label) {
     identical(own, gen_args)
   }
   if (!fits) {
-    r8_abort(
-      "The method of `",
-      label,
-      if (dots) {
-        "` takes the generic's parameters first, `...` included, and may add named ones: function("
-      } else {
-        "` takes exactly the generic's parameters: function("
-      },
-      paste(gen_args, collapse = ", "),
-      ").",
+    r8_fail(
+      "method_formals",
+      label = label,
+      dots = dots,
+      formals = gen_args,
       class = "r8_declaration_error"
     )
   }
@@ -282,7 +273,7 @@ check_method_formals <- function(fn, gen_args, label) {
 #'   first dispatched argument. A method may declare a type that fits it
 #'   ([implement<-]). A replacement generic returns a value of its argument's
 #'   type and declares none.
-#' @param rules A [rule()], or a list of rules, over the typed parameters, which
+#' @param rules List of [rule()]: The rules over the typed parameters, which
 #'   every call satisfies once each argument satisfies its type, before the method
 #'   is chosen.
 #'
@@ -329,12 +320,9 @@ generic <- function(
     endsWith(name, "<-")
   base <- if (replacement) substr(name, 1L, nchar(name) - 2L) else name
   if (!is_name(base)) {
-    r8_abort(
-      "A generic's name follows the rule of trait names in new_trait(): ",
-      "a letter, then letters, digits, or underscores, such as \"describe\", ",
-      "or such a name followed by `<-` for a replacement generic",
-      name_reason(base),
-      ".",
+    r8_fail(
+      "generic_generic_s_name",
+      base = base,
       class = "r8_declaration_error"
     )
   }
@@ -344,19 +332,16 @@ generic <- function(
     replacement &&
       (length(args) < 2L || !identical(args[[length(args)]], "value"))
   ) {
-    r8_abort(
-      "A replacement generic takes the value it replaces in and the ",
-      "replacement, the last parameter `value`: generic(\"",
-      name,
-      "\", params(x, value)).",
+    r8_fail(
+      "generic_replacement_generic_takes",
+      name = name,
       class = "r8_declaration_error"
     )
   }
   if (name %in% names(RESERVED_METHODS)[!nzchar(RESERVED_METHODS)]) {
-    r8_abort(
-      "`",
-      name,
-      "` is reserved for R8 and its standard traits.",
+    r8_fail(
+      "generic_reserved_for_and",
+      name = name,
       class = "r8_declaration_error"
     )
   }
@@ -364,25 +349,18 @@ generic <- function(
   existing <- existing_generic(name, env)
   if (!is.null(existing)) {
     if (!is.null(s3_generic_info(existing[["fn"]]))) {
-      r8_abort(
-        "`",
-        name,
-        "` is a generic of '",
-        existing[["package"]],
-        "'; declare its method for a type with implement(",
-        if (make.names(name) == name) name else paste0("`", name, "`"),
-        ", Type) <- function(",
-        paste(generic_formals(existing[["fn"]]), collapse = ", "),
-        ") ...",
+      r8_fail(
+        "generic_of_package",
+        name = name,
+        package = existing[["package"]],
+        formals = generic_formals(existing[["fn"]]),
         class = "r8_declaration_error"
       )
     }
-    r8_abort(
-      "`",
-      name,
-      "` is a function of '",
-      existing[["package"]],
-      "'; name the generic otherwise.",
+    r8_fail(
+      "generic_function_name_generic",
+      name = name,
+      package = existing[["package"]],
       class = "r8_declaration_error"
     )
   }
@@ -456,15 +434,11 @@ check_generic_trait <- function(qname, method) {
   ir <- trait_ir(t)
   other <- ir[["methods"]][[1L]][["name"]]
   if (isTRUE(ir[["generic"]]) && !identical(other, method)) {
-    r8_abort(
-      "The generics `",
-      method,
-      "` and `",
-      other,
-      "` share the trait `",
-      qname,
-      "`: the trait of a replacement generic `f<-` is `with_f`; ",
-      "name the generic otherwise.",
+    r8_fail(
+      "check_generic_trait_generics",
+      method = method,
+      other = other,
+      qname = qname,
       class = "r8_declaration_error"
     )
   }
@@ -490,21 +464,18 @@ check_generic_trait <- function(qname, method) {
 #' @noRd
 classify_generic <- function(g, type_label = "Type") {
   if (!is.function(g)) {
-    r8_abort(
-      "implement() takes a generic, written as its name: ",
-      "implement(describe, ",
-      type_label,
-      ") <- function(x) ...",
+    r8_fail(
+      "classify_generic_implement_takes_generic",
+      type_label = type_label,
       class = "r8_declaration_error"
     )
   }
   if (inherits(g, "r8_generic")) {
     trait <- .r8_traits[[attr(g, "r8_trait")]]
     if (is.null(trait)) {
-      r8_abort(
-        "The trait `",
-        attr(g, "r8_trait"),
-        "` of this generic is not registered; load its package.",
+      r8_fail(
+        "generic_trait_unregistered",
+        trait_name = attr(g, "r8_trait"),
         class = "r8_declaration_error"
       )
     }
@@ -568,20 +539,17 @@ classify_generic <- function(g, type_label = "Type") {
   )
   for (r in refused) {
     if (any(vapply(r[["fns"]], identical, logical(1), g))) {
-      r8_abort(
-        "implement() does not declare this method: ",
-        r[["reason"]],
-        ".",
+      r8_fail(
+        "classify_generic_implement_does_not",
+        reason = r[["reason"]],
         class = "r8_declaration_error"
       )
     }
   }
   if (is_s4_generic(g)) {
-    r8_abort(
-      "`",
-      g@generic,
-      "` is an S4 generic; implement() declares methods of S3 generics and ",
-      "of R8 generics.",
+    r8_fail(
+      "classify_generic",
+      fact = g@generic,
       class = "r8_declaration_error"
     )
   }
@@ -595,29 +563,20 @@ classify_generic <- function(g, type_label = "Type") {
     ))
   }
   if (identical(g, r8convert) || identical(g, r8converter)) {
-    r8_abort(
-      "A conversion is a method of the target's converter: as_target <- ",
-      "r8converter(Target), then implement(as_target, ",
-      type_label,
-      ") <- function(x) ... declares the conversion from ",
-      type_label,
-      " to Target, as impl(From(source), Target, ...) does.",
+    r8_fail(
+      "classify_generic_conversion_is_method",
+      type_label = type_label,
       class = "r8_declaration_error"
     )
   }
   if (identical(g, base::nrow) || identical(g, base::ncol)) {
-    r8_abort(
-      "nrow() and ncol() follow dim(); implement(dim, ",
-      type_label,
-      ") <- function(x) ... defines them.",
+    r8_fail(
+      "classify_generic_nrow_and_ncol",
+      type_label = type_label,
       class = "r8_declaration_error"
     )
   }
-  r8_abort(
-    "This function is not a generic; declare one with generic(), such as ",
-    "describe <- generic(\"describe\", params(x)).",
-    class = "r8_declaration_error"
-  )
+  r8_fail("classify_generic_this_function_is", class = "r8_declaration_error")
 } # /R8::classify_generic
 
 
@@ -703,23 +662,15 @@ classify_generic <- function(g, type_label = "Type") {
   }
   env <- parent.frame()
   if (!is.null(return_type) && !inherits(generic, "r8_generic")) {
-    r8_abort(
-      "A method's return type fits the one its R8 generic declares; ",
-      if (inherits(generic, "r8_converter")) {
-        "a conversion returns a value of the converter's target."
-      } else {
-        "this generic declares none."
-      },
+    r8_fail(
+      "method_return_type",
+      converter = inherits(generic, "r8_converter"),
       class = "r8_declaration_error"
     )
   }
   if (inherits(generic, "r8_converter")) {
     if (length(types) != 1L) {
-      r8_abort(
-        "A converter's method is declared for one source: ",
-        "implement(as_target, Source) <- function(x) ...",
-        class = "r8_declaration_error"
-      )
+      r8_fail("implement_converter_s_method", class = "r8_declaration_error")
     }
     declare_conversion(generic, types[[1L]], value, env)
     return(generic)
@@ -729,20 +680,11 @@ classify_generic <- function(g, type_label = "Type") {
     position_of(NULL)
   }
   if (single && !is_position(types[[1L]])) {
-    r8_abort(
-      "`type` is an R8 type object or a class: a string such as ",
-      "\"data.frame\", host_class(), or an S4 class object.",
-      class = "r8_declaration_error"
-    )
+    r8_fail("implement_type_is_r8", class = "r8_declaration_error")
   }
   host <- single && !inherits(types[[1L]], "r8_type")
   if (!single && !inherits(generic, "r8_generic")) {
-    r8_abort(
-      "A method of this generic is declared for one R8 type; several types, ",
-      "or a type by name, are given to an R8 generic that dispatches on ",
-      "several arguments.",
-      class = "r8_declaration_error"
-    )
+    r8_fail("implement_method_of_this", class = "r8_declaration_error")
   }
   type <- if (single) types[[1L]] else types
   bare <- if (single && !host) {
@@ -752,14 +694,10 @@ classify_generic <- function(g, type_label = "Type") {
   }
   target <- classify_generic(generic, bare)
   if (host && !identical(target[["kind"]], "trait")) {
-    r8_abort(
-      "A method on a class of another class system is declared for an R8 ",
-      "generic or trait; a method of `",
-      target[["package"]] %||% "",
-      if (!is.null(target[["package"]])) "::",
-      target[["name"]] %||% "this generic",
-      "` for a class R8 did not declare belongs to the package of the ",
-      "generic or of the class.",
+    r8_fail(
+      "method_other_system",
+      package = target[["package"]],
+      name = target[["name"]],
       class = "r8_declaration_error"
     )
   }
@@ -816,17 +754,12 @@ declare_s3_method <- function(target, type, fn, env) {
   namespace <- declaring_namespace(env)
   claim_namespace(namespace, declaring_package(env))
   if (!identical(namespace, sub("::.*", "", type_name))) {
-    r8_abort(
-      "A method of `",
-      target[["package"]],
-      "::",
-      target[["name"]],
-      "` for `",
-      type_name,
-      "` is declared in the namespace of the type (Rust's orphan rule); ",
-      "this code is in `",
-      namespace,
-      "`.",
+    r8_fail(
+      "declare_s3_method_method_of",
+      package = target[["package"]],
+      name = target[["name"]],
+      type_name = type_name,
+      namespace = namespace,
       class = "r8_declaration_error"
     )
   }
@@ -932,11 +865,7 @@ r8method <- function(...) {
       (!is.null(names(types)) && nzchar(names(types)[[1L]])) ||
       !is.function(types[[1L]])
   ) {
-    r8_abort(
-      "r8method() takes a generic, without an argument name, then the types ",
-      "of one of its methods: r8method(describe, GBM).",
-      class = "r8_dispatch_error"
-    )
+    r8_fail("r8method_r8method_takes_generic", class = "r8_dispatch_error")
   }
   generic <- types[[1L]]
   types <- types[-1L]
@@ -963,12 +892,10 @@ r8method <- function(...) {
     )
     fn <- .r8_impls[[key]]
     if (is.null(fn)) {
-      r8_abort(
-        "`",
-        attr(generic, "r8_method"),
-        "` has no method for (",
-        paste(positions, collapse = ", "),
-        ").",
+      r8_fail(
+        "generic_no_method",
+        method = attr(generic, "r8_method"),
+        positions = positions,
         class = "r8_dispatch_error"
       )
     }
@@ -981,12 +908,10 @@ r8method <- function(...) {
     target <- attr(converter_target(generic), "r8_name")
     fn <- .r8_impls[[paste("R8::From", source, target, sep = "|")]]
     if (is.null(fn)) {
-      r8_abort(
-        "`",
-        target,
-        "` has no conversion from `",
-        source,
-        "`.",
+      r8_fail(
+        "r8method_has_no_conversion",
+        target = target,
+        source = source,
         class = "r8_dispatch_error"
       )
     }
@@ -1015,10 +940,9 @@ r8method <- function(...) {
   }
   fn <- .r8_impls[[key]]
   if (is.null(fn)) {
-    r8_abort(
-      "`",
-      type_name,
-      "` has no method of this generic.",
+    r8_fail(
+      "r8method_has_no_method",
+      type_name = type_name,
       class = "r8_dispatch_error"
     )
   }

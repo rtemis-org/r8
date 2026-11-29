@@ -124,12 +124,12 @@ test_that("a struct that extends another renders with its own members", {
         hi = field(type_double(), default = 10),
         unit = option(type_character())
       ),
-      rules = rule(lo <= hi, id = "ordered")
+      rules = list(rule(lo <= hi, id = "ordered"))
     )
     Window <- new_struct(
       "Window",
       fields = list(label = type_character()),
-      rules = rule(label != "", id = "labeled"),
+      rules = list(rule(label != "", id = "labeled")),
       extends = Range,
       defaults = list(lo = 0, unit = "s")
     )

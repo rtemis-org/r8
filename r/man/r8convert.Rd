@@ -27,11 +27,20 @@ object's superclasses. The impl receives \code{x}
 unchanged, and its result must be a value of \code{type}. Conversions are not
 chained.
 }
+\details{
+A table type converts, after the impls of the sources, any value that gives
+named columns (\link{Tabular}): a data frame or a value of another table. The
+columns are checked as the constructor checks them, with every problem in
+one error; a value of a table keeps the units and descriptions of the
+columns that the type does not declare.
+}
 \examples{
 op <- options(r8.namespace = "demo")
 Pct <- new_struct("Pct", fields = list(p = type_double(min = 0, max = 100)))
 impl(From("numeric"), Pct, methods = list(from = function(x) Pct(p = x * 100)))
 r8convert(0.25, Pct)$p
+Ages <- new_table_type("Ages", columns = list(age = type_double(min = 0)))
+r8convert(data.frame(age = c(40, 52)), Ages)
 options(op)
 
 }

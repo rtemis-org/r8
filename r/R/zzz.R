@@ -33,6 +33,17 @@
 #'   invisibly; `format()` keeps the `Display` text.
 #' - `Shape`: `dim(x)`; `nrow()` and `ncol()` follow.
 #'
+#' One is R8's own:
+#'
+#' - `Tabular`: `columns(x)`, the columns of `x`, a named list of vectors of
+#'   one length. R8 implements it for every table type and for
+#'   `host_class("data.frame")`, whose class tibbles and data.tables hold;
+#'   another package implements it for a class of its own. [r8to_raven()],
+#'   [r8check()], and [r8convert()] to a table type take a value of any
+#'   implementor, and a parameter of `dyn(Tabular)` takes an object of a class
+#'   with an impl. A list has no impl: `do.call(Raven, cols)` takes a named
+#'   list of columns.
+#'
 #' Every type has, without an impl, the behavior of Rust's `PartialEq`
 #' (`==` and `r8equal()`), `Hash` (`r8hash()`, the hash of the canonical
 #' form), `Serialize` and `Deserialize` (`r8to_json()` and
@@ -138,6 +149,22 @@ Print <- build_trait(
 
 #' @rdname standard_traits
 #' @export
+Tabular <- build_trait(
+  "Tabular",
+  list(
+    columns = trait_method(
+      params(x),
+      description = "The columns, a named list of vectors of one length."
+    )
+  ),
+  "A value that gives named columns.",
+  NULL,
+  "R8",
+  environment()
+)
+
+#' @rdname standard_traits
+#' @export
 r8partial_cmp <- unclass(PartialOrd)[["generics"]][["partial_cmp"]]
 
 # The declaration of `From`, one trait whose impls carry their source as a
@@ -176,24 +203,6 @@ From <- function(source) {
 } # /R8::From
 
 
-# %% from_text ----
-#' A `From()` source as R code, for messages
-#'
-#' @param s Character: A source key, a qualified type name or a class.
-#'
-#' @return Character: The type's name, or the class in double quotes.
-#'
-#' @keywords internal
-#' @noRd
-from_text <- function(s) {
-  if (grepl("::", s, fixed = TRUE)) {
-    sub("^.*::", "", s)
-  } else {
-    paste0("\"", s, "\"")
-  }
-} # /R8::from_text
-
-
 # %% r8convert ----
 #' Convert a value to an R8 type
 #'
@@ -207,6 +216,12 @@ from_text <- function(s) {
 #' unchanged, and its result must be a value of `type`. Conversions are not
 #' chained.
 #'
+#' A table type converts, after the impls of the sources, any value that gives
+#' named columns ([Tabular]): a data frame or a value of another table. The
+#' columns are checked as the constructor checks them, with every problem in
+#' one error; a value of a table keeps the units and descriptions of the
+#' columns that the type does not declare.
+#'
 #' @param x The value to convert.
 #' @param type An R8 type object.
 #'
@@ -219,6 +234,8 @@ from_text <- function(s) {
 #' Pct <- new_struct("Pct", fields = list(p = type_double(min = 0, max = 100)))
 #' impl(From("numeric"), Pct, methods = list(from = function(x) Pct(p = x * 100)))
 #' r8convert(0.25, Pct)$p
+#' Ages <- new_table_type("Ages", columns = list(age = type_double(min = 0)))
+#' r8convert(data.frame(age = c(40, 52)), Ages)
 #' options(op)
 #'
 #' @export
@@ -250,33 +267,27 @@ r8convert <- function(x, type) {
     if (!is.null(fn)) {
       out <- fn(x)
       if (!is_value(out) || !identical(value_type(out), target)) {
-        r8_abort(
-          "The From(",
-          from_text(s),
-          ") impl of `",
-          target,
-          "` returned ",
-          if (is_value(out)) {
-            paste0("a value of `", value_type(out), "`")
-          } else {
-            paste0(
-              "an object of class ",
-              paste0("\"", class(out), "\"", collapse = ", ")
-            )
-          },
-          "; a From impl returns a value of its target.",
+        r8_fail(
+          "from_impl_result",
+          source = s,
+          target = target,
+          value_type = if (is_value(out)) value_type(out),
+          classes = class(out),
           class = c("r8_result_error", "r8_type_error")
         )
       }
       return(out)
     }
   }
-  r8_abort(
-    "`",
-    target,
-    "` has no From impl for ",
-    paste0("\"", sources, "\"", collapse = ", "),
-    ".",
+  if (inherits(type, "r8_table_type") && is_tabular(x)) {
+    given <- tabular_value(x, "r8convert")
+    check_rownames(x)
+    return(table_new(target, given, type))
+  }
+  r8_fail(
+    "no_from_impl",
+    target = target,
+    sources = sources,
     class = "r8_dispatch_error"
   )
 } # /R8::r8convert
@@ -350,6 +361,9 @@ print.r8_converter <- function(x, ...) {
     nchar("R8::From|") + 1L,
     nchar(keys) - nchar(target) - 1L
   )
+  if (inherits(converter_target(x), "r8_table_type")) {
+    sources <- c(sources, "R8::Tabular")
+  }
   if (length(sources) > 0L) {
     cat("Methods for: ", paste(sort(sources), collapse = ", "), "\n", sep = "")
   }
@@ -375,12 +389,9 @@ print.r8_converter <- function(x, ...) {
 declare_conversion <- function(converter, source, fn, env) {
   target <- converter_target(converter)
   if (!is_position(source)) {
-    r8_abort(
-      "A converter's method is declared for the class of `x`: an R8 type ",
-      "object, a class name, host_class(), or an S4 class object, such as ",
-      "implement(as_",
-      tolower(sub("^.*::", "", attr(target, "r8_name"))),
-      ", \"character\") <- function(x) ...",
+    r8_fail(
+      "converter_method_class",
+      name = attr(target, "r8_name"),
       class = "r8_declaration_error"
     )
   }
@@ -411,12 +422,10 @@ declare_conversion <- function(converter, source, fn, env) {
   if (identical(name, "from")) {
     return(r8converter(object))
   }
-  r8_abort(
-    "`",
-    name,
-    "` is not an item of `",
-    attr(object, "r8_name"),
-    "`.",
+  r8_fail(
+    "not_an_item",
+    name = name,
+    type = attr(object, "r8_name"),
     class = "r8_dispatch_error"
   )
 } # /R8::@.r8_struct_type
@@ -462,7 +471,7 @@ declare_conversion <- function(converter, source, fn, env) {
   assign(".r8_c_check", .r8_native[["check"]], envir = ns)
   assign(".r8_c_native", .r8_native[["native"]], envir = ns)
   claim_namespace("R8", "R8")
-  for (t in list(Display, Debug, Shape, PartialOrd, Print)) {
+  for (t in list(Display, Debug, Shape, PartialOrd, Print, Tabular)) {
     register_trait(t, "R8")
   }
   register_trait(
@@ -487,6 +496,7 @@ declare_conversion <- function(converter, source, fn, env) {
     ),
     envir = ns
   )
+  declare_tabular(ns)
   declare_report()
   declare_map(ns)
 }

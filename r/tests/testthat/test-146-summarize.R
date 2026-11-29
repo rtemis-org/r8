@@ -118,8 +118,13 @@ test_that("two keys order by the first, then the second; strings by code point",
     c("ICU", "Cardiology", "Oncology", "ICU", "Cardiology", "Oncology", NA)
   )
   expect_identical(s$w, c(62, 70, 55, 79, 88, 81, 92))
-  # Keys by position.
-  expect_identical(r8summarize(x, list(n = calc(n())), by = 2L)$n, c(4L, 4L))
+  # Keys by name; a position names the call that gives its name.
+  expect_error(
+    r8summarize(x, list(n = calc(n())), by = 2L),
+    "by = names(x)[2L]",
+    fixed = TRUE,
+    class = "r8_argument_error"
+  )
 })
 
 test_that("a summary without keys is one row, also of no rows", {
@@ -526,11 +531,14 @@ test_that("r8map() applies to a declared table as to a raven", {
     ),
     open = TRUE
   )
-  v <- Visits(data.frame(
-    ward = c("a", "b", "a"),
-    age = c(30, 40, 50),
-    w = c(1, 2, 3)
-  ))
+  v <- r8convert(
+    data.frame(
+      ward = c("a", "b", "a"),
+      age = c(30, 40, 50),
+      w = c(1, 2, 3)
+    ),
+    Visits
+  )
   m <- r8map(v, calc(mean(col())), by = "ward")
   expect_identical(class(m)[[1L]], "R8::Raven")
   expect_identical(m$age, c(40, 40))

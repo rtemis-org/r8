@@ -19,7 +19,7 @@ patients <- function(ns, open = TRUE) {
         id = column(type_integer(), unique = TRUE, required = FALSE)
       ),
       open = open,
-      rules = rule(height < 3)
+      rules = list(rule(height < 3))
     )
   })
 }
@@ -74,11 +74,12 @@ test_that("r8drop() gives a table without columns", {
   r <- Raven(a = 1:2, b = 3:4, c = 5:6)
   expect_identical(names(r8drop(r, "b")), c("a", "c"))
   expect_identical(names(r8drop(r, c("c", "a"))), "b")
-  expect_identical(names(r8drop(r, 2:3)), "a")
+  refuses(r8drop(r, 2:3), "columns = names(r)[2:3]", "r8_argument_error")
   expect_identical(r8drop(r, character()), r)
   refuses(r8drop(r, "z"), "`z` is not a column")
   refuses(r8drop(r, c("a", "a")), "twice")
-  refuses(r8drop(r, -1), "are names", "r8_argument_error")
+  refuses(r8drop(r, -1), "holds positions", "r8_argument_error")
+  refuses(r8drop(r, TRUE), "holds the names of columns", "r8_argument_error")
   refuses(r8drop(r, b), "c(\"b\")")
   P <- patients("col2")
   p <- P(weight = 60, height = 1.6, extra = 1)
@@ -99,7 +100,7 @@ test_that("r8rename() gives columns other names, and their facts go with them", 
   expect_identical(x$b, 1:2)
   expect_identical(r8columns(x)$unit, c(NA, "m", NA))
   expect_identical(names(x), c("b", "a", "c"))
-  expect_identical(names(r8rename(r, 3, "z")), c("a", "b", "z"))
+  refuses(r8rename(r, 3, "z"), "from = names(r)[3]", "r8_argument_error")
   refuses(r8rename(r, "z", "y"), "`z` is not a column")
   refuses(r8rename(r, "a", "b"), "columns are named `b`")
   refuses(r8rename(r, c("a", "b"), "z"), "one name for each column")
@@ -125,14 +126,17 @@ test_that("r8rename() gives columns other names, and their facts go with them", 
 })
 
 test_that("r8sort() orders the rows, missing cells last", {
-  x <- Raven(
-    row = 1:6,
-    d = c(2, NA, -1, NaN, 0, -0),
-    i = c(3L, NA, -5L, 3L, 0L, 1L),
-    s = c("b", "a", NA, "B", "é", "a"),
-    f = factor(c("lo", "hi", NA, "lo", "mid", "hi"), c("lo", "mid", "hi")),
-    l = c(TRUE, FALSE, NA, TRUE, FALSE, TRUE),
-    t = as.Date("2020-01-01") + c(5, 1, NA, 0, 2, 2)
+  x <- r8to_raven(
+    data.frame(
+      row = 1:6,
+      d = c(2, NA, -1, NaN, 0, -0),
+      i = c(3L, NA, -5L, 3L, 0L, 1L),
+      s = c("b", "a", NA, "B", "é", "a"),
+      f = factor(c("lo", "hi", NA, "lo", "mid", "hi"), c("lo", "mid", "hi")),
+      l = c(TRUE, FALSE, NA, TRUE, FALSE, TRUE),
+      t = as.Date("2020-01-01") + c(5, 1, NA, 0, 2, 2)
+    ),
+    types = list(d = type_double(nan = TRUE))
   )
   by <- function(...) r8sort(x, ...)$row
   expect_identical(by("d"), c(3L, 5L, 6L, 1L, 2L, 4L))
@@ -155,7 +159,12 @@ test_that("r8sort() orders the rows, missing cells last", {
   expect_identical(r8sort(e, "s")$row, 1:3)
   refuses(r8sort(x, "z"), "`z` is not a column")
   refuses(r8sort(x, "d", "i"), "`i` descends, and is not among")
-  refuses(r8sort(x, TRUE), "`by` are names", "r8_argument_error")
+  refuses(
+    r8sort(x, TRUE),
+    "`by` holds the names of columns",
+    "r8_argument_error"
+  )
+  refuses(r8sort(x, 2L), "by = names(x)[2L]", "r8_argument_error")
 })
 
 test_that("r8sort() gives R's order, with ties in the order they are in", {
@@ -167,7 +176,7 @@ test_that("r8sort() gives R's order, with ties in the order they are in", {
     b = sample(c(NA, -3:3), n, TRUE),
     s = sample(c(NA, "x", "yy", "Z", "zz"), n, TRUE)
   )
-  r <- Raven(d)
+  r <- r8to_raven(d, types = list(a = type_double(infinite = TRUE, nan = TRUE)))
   same <- function(by, descending = NULL) {
     keys <- lapply(by, function(k) d[[k]])
     o <- do.call(
@@ -206,7 +215,7 @@ test_that("long columns are in R's order", {
     id = sprintf("id-%07d", sample.int(n)),
     s = sample(c(NA, "", "a", "ab", "\u00e9", strrep("x", 30)), n, TRUE)
   )
-  r <- Raven(d)
+  r <- r8to_raven(d, types = list(b = type_double(infinite = TRUE, nan = TRUE)))
   same <- function(by, descending = NULL) {
     o <- do.call(
       order,
@@ -230,5 +239,14 @@ test_that("long columns are in R's order", {
   # Two threads.
   n <- 6e5
   x <- c(runif(n - 2), NA, NaN)
-  expect_identical(r8sort(Raven(x = x, row = seq_len(n)), "x")$row, order(x))
+  expect_identical(
+    r8sort(
+      r8to_raven(
+        data.frame(x = x, row = seq_len(n)),
+        types = list(x = type_double(nan = TRUE))
+      ),
+      "x"
+    )$row,
+    order(x)
+  )
 })

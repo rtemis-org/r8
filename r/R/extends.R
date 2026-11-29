@@ -65,8 +65,8 @@ type_name_of <- function(type) {
 #' from them. The result is valid: the child's rules include the
 #' ancestor's, which read the ancestor's fields only. `r8convert(x, Parent)`
 #' returns the same value, and an impl of the ancestor in compiled code
-#' receives it. A value of any table type upcasts to [Raven], as `Raven(x)` gives
-#' it, since every table dispatches as a raven after its own type.
+#' receives it. A value of any table type upcasts to [Raven], as [r8to_raven()]
+#' gives it, since every table dispatches as a raven after its own type.
 #'
 #' @param x A value of a struct with `extends`, or of a table.
 #' @param type An R8 struct type object: `x`'s type or one of its ancestors; or
@@ -89,7 +89,7 @@ r8upcast <- function(x, type) {
       inherits(x, "r8_table") &&
       identical(attr(type, "r8_name", exact = TRUE), "R8::Raven")
   ) {
-    return(Raven(x))
+    return(r8to_raven(x))
   }
   if (!is_value(x) || !is.null(value_variant(x))) {
     refuse_argument("r8upcast", "x", x, "struct_value")
@@ -109,18 +109,11 @@ r8upcast <- function(x, type) {
     stale_abort(source, a[["parent"]], "r8_type_error")
   }
   if (!target %in% a[["ancestors"]]) {
-    r8_abort(
-      "`",
-      target,
-      "` is not an ancestor of `",
-      source,
-      "`, whose ancestors are ",
-      if (length(a[["ancestors"]]) == 0L) {
-        "none"
-      } else {
-        paste0("`", a[["ancestors"]], "`", collapse = ", ")
-      },
-      ".",
+    r8_fail(
+      "not_ancestor",
+      target = target,
+      source = source,
+      ancestors = a[["ancestors"]],
       class = "r8_type_error"
     )
   }
@@ -170,18 +163,10 @@ r8next_impl <- function(...) {
   caller <- sys.function(sys.parent())
   provider <- attr(caller, "r8_provider")
   if (is.null(provider)) {
-    r8_abort(
-      "r8next_impl() is called from the body of an impl that R8 registers: ",
-      "a method declared with implement() or impl().",
-      class = "r8_dispatch_error"
-    )
+    r8_fail("r8next_impl_r8next_impl_is", class = "r8_dispatch_error")
   }
   if (identical(provider[[1L]], "R8::From")) {
-    r8_abort(
-      "A From impl has no next impl; convert the value of an ancestor ",
-      "explicitly, as r8convert(r8upcast(x, Parent), Target).",
-      class = "r8_dispatch_error"
-    )
+    r8_fail("r8next_impl_from_impl_has", class = "r8_dispatch_error")
   }
   frame <- parent.frame()
   formal_names <- names(formals(caller))
@@ -216,20 +201,12 @@ r8next_impl <- function(...) {
     return(do.call("NextMethod", list(), envir = dispatch_frame))
   }
   if (is.null(fn)) {
-    r8_abort(
-      "The impl of `",
-      trait_name,
-      "` (method `",
-      method,
-      "`) for (",
-      paste(vapply(values, value_type_text, character(1)), collapse = ", "),
-      ") has no next impl: no impl after `",
-      if (nzchar(after)) {
-        gsub(",", ", ", after, fixed = TRUE)
-      } else {
-        "the trait's default implementation"
-      },
-      "` applies.",
+    r8_fail(
+      "no_next_impl",
+      trait_name = trait_name,
+      method = method,
+      types = vapply(values, value_type_text, character(1)),
+      after = after,
       class = "r8_dispatch_error"
     )
   }
@@ -307,14 +284,10 @@ next_in_chain <- function(trait_name, method, x, after) {
   if (nzchar(after)) {
     chain <- chain_keys(x)
     if (!after %in% chain) {
-      r8_abort(
-        "r8next_impl() continues the impl for `",
-        after,
-        "` on a value of `",
-        type,
-        "`, which is neither `",
-        after,
-        "` nor one of its descendants.",
+      r8_fail(
+        "next_in_chain_r8next_impl_continues",
+        after = after,
+        type = type,
         class = "r8_dispatch_error"
       )
     }
@@ -375,12 +348,10 @@ chosen_impl <- function(trait_name, method, dispatch, values, chosen) {
       inherits = FALSE
     )
   ) {
-    r8_abort(
-      "`",
-      trait_name,
-      "` has no impl for (",
-      paste(positions, collapse = ", "),
-      ").",
+    r8_fail(
+      "trait_no_impl_for",
+      trait_name = trait_name,
+      positions = positions,
       class = "r8_dispatch_error"
     )
   }
@@ -388,16 +359,12 @@ chosen_impl <- function(trait_name, method, dispatch, values, chosen) {
     p <- positions[[i]]
     v <- values[[i]]
     if (!identical(p, "any") && !p %in% chain_keys(v)) {
-      r8_abort(
-        "The impl of `",
-        trait_name,
-        "` for (",
-        paste(positions, collapse = ", "),
-        ") does not apply to `",
-        dispatch[[i]],
-        "`, a value of `",
-        value_type_text(v),
-        "`.",
+      r8_fail(
+        "impl_does_not_apply",
+        trait_name = trait_name,
+        positions = positions,
+        arg = dispatch[[i]],
+        type = value_type_text(v),
         class = "r8_dispatch_error"
       )
     }

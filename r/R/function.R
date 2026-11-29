@@ -54,7 +54,7 @@
 #' @param name Character: The function's name, an R8 name, under which it is
 #'   registered.
 #' @param fn Function: The function, whose formals declare the parameters.
-#' @param rules A [rule()], or a list of rules, over the typed parameters.
+#' @param rules List of [rule()]: The rules over the typed parameters.
 #' @param return_type Optional: The type of the value that the function returns: a
 #'   field type, such as `type_double()`, or an R8 type.
 #' @param description Character: What the function does.
@@ -87,10 +87,9 @@ new_function <- function(
   typed = "mixed"
 ) {
   if (!is_name(name)) {
-    r8_abort(
-      "A function's name is an R8 name, such as \"clip\"",
-      name_reason(name),
-      ".",
+    r8_fail(
+      "new_function_function_s_name",
+      name = name,
       class = "r8_declaration_error"
     )
   }
@@ -108,13 +107,10 @@ new_function <- function(
       length(typed) != 1L ||
       !typed %in% c("mixed", "strict")
   ) {
-    r8_abort(
-      "`typed` is \"mixed\" or \"strict\".",
-      class = "r8_declaration_error"
-    )
+    r8_fail("new_function_typed_is_mixed", class = "r8_declaration_error")
   }
   if (!is.character(description) || length(description) != 1L) {
-    r8_abort("`description` is one string.", class = "r8_declaration_error")
+    r8_fail("new_function_description_is_one", class = "r8_declaration_error")
   }
   env <- parent.frame()
   namespace <- declaring_namespace(env)
@@ -123,10 +119,9 @@ new_function <- function(
   # Before the declaration, so that a refused body leaves none.
   in_rust <- rust_body(fn)
   if (in_rust && !nzchar(declaring_package(env))) {
-    r8_abort(
-      "A function whose body is rust() is declared in a package, whose Rust code holds the body; `",
-      qname,
-      "()` is declared outside a package.",
+    r8_fail(
+      "new_function_function_whose_body",
+      qname = qname,
       class = "r8_declaration_error"
     )
   }
@@ -377,10 +372,7 @@ returns_checked <- function(e, check) {
 #'
 #' @export
 rust <- function() {
-  r8_abort(
-    "rust() is the body of a function given to new_function() in a package, whose Rust code holds the function's body; called by itself, it computes nothing.",
-    class = "r8_declaration_error"
-  )
+  r8_fail("rust_rust_is_body", class = "r8_declaration_error")
 } # /R8::rust
 
 
@@ -436,10 +428,7 @@ rust_body <- function(fn) {
     any(vapply(as.list(e), calls_rust, NA))
   }
   if (calls_rust(body(fn))) {
-    r8_abort(
-      "rust() is the whole body of a function whose body is in Rust, such as function(x = arg_double()) rust(); R code around a Rust body is a function of its own that calls the function whose body is rust().",
-      class = "r8_declaration_error"
-    )
+    r8_fail("rust_body_rust_is_whole", class = "r8_declaration_error")
   }
   FALSE
 } # /R8::rust_body
@@ -586,21 +575,18 @@ function_unregistered <- function(key, env, ...) {
       if (isTRUE(loaded)) {
         return(invisible(NULL))
       }
-      r8_abort(
-        "`",
-        key,
-        "()` is not registered, and its package `",
-        pkg,
-        "` does not load: ",
-        conditionMessage(loaded),
+      r8_fail(
+        "function_unregistered_not_registered_and",
+        key_text = key,
+        pkg = pkg,
+        condition = conditionMessage(loaded),
         class = "r8_dispatch_error",
         data = list(parent = loaded)
       )
     }
-    r8_abort(
-      "`",
-      key,
-      "()` is not registered; load the package that declares it.",
+    r8_fail(
+      "function_unregistered_not_registered_load",
+      key_text = key,
       class = "r8_dispatch_error"
     )
   }

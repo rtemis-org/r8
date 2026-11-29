@@ -1042,7 +1042,7 @@ fn table_get(x: Robj, i: Robj, j: Robj) -> Result<Robj> {
                 .find(|&&r| std::mem::replace(&mut seen[r as usize], true))
             {
                 return Ok(refused(format!(
-                    "the index asks for row {} twice, and the values of column `{}` are distinct; Raven(x)[i, ] gives the rows without the type",
+                    "the index asks for row {} twice, and the values of column `{}` are distinct; r8to_raven(x)[i, ] gives the rows without the type",
                     r + 1,
                     unique[0]
                 )));
@@ -1955,7 +1955,7 @@ fn facts_refused(facts: SEXP, h: &Held, names: &[&str]) -> Option<String> {
         }
         if def.columns.iter().any(|c| c.field.name.as_str() == k) {
             return Some(format!(
-                "column `{k}` is declared by `{}`, with its unit and description; Raven(x) gives a value without them",
+                "column `{k}` is declared by `{}`, with its unit and description; r8to_raven(x) gives a value without them",
                 h.q
             ));
         }
@@ -1991,7 +1991,7 @@ fn bound(xs: &List) -> Result<Robj> {
     for (k, h) in held.iter().enumerate().skip(1) {
         if h.q != first.q {
             return Ok(refused(format!(
-                "value {} is a `{}`, and the first a `{}`; Raven() gives values of one type",
+                "value {} is a `{}`, and the first a `{}`; r8to_raven() gives values of one type",
                 k + 1,
                 h.q,
                 first.q

@@ -49,7 +49,7 @@ test_that("a function whose body is in Rust computes, checks, and errs as its de
       "say('after', fraction(1, 4))",
       "say('print', any(grepl(\"body in Rust, package 'r8pkgR'\", utils::capture.output(print(clip)), fixed = TRUE)))",
       # Calls from documents reach the body.
-      "say('document', identical(R8::r8call_from_json(level, '{\"$function\": \"pkgr::level\", \"arguments\": {\"x\": [1, 2, 3], \"hi\": 2.5}}'), c(1, 2.5, 2.5)))",
+      "say('document', identical(R8::r8call_from_json(list(level), '{\"$function\": \"pkgr::level\", \"arguments\": {\"x\": [1, 2, 3], \"hi\": 2.5}}'), c(1, 2.5, 2.5)))",
       "say('written', R8::r8call_to_json(level, c(1, 2), hi = 3))"
     )
   )

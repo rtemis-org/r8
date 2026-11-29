@@ -224,7 +224,7 @@
         }
       },
       "expect": {
-        "hash": "sha256:786f434805eb2933951f6adba6ecd6cb79b7cfcc5a60bf454d9878f87db96ac2"
+        "hash": "sha256:64cba149d5718cef3b92c923dcce37d18d6280b315a57c42c8a6e8971e21a468"
       }
     },
     {
@@ -340,7 +340,7 @@
         }
       },
       "expect": {
-        "hash": "sha256:3f27dd9a367ea5da23886534443ea384ca9d15ddde0e21f75e23c4b1af403291"
+        "hash": "sha256:b99ab14e04ace7789a27572bcf5bb393ab68e662f91a743ee93f2786b03c9551"
       }
     },
     {
@@ -454,7 +454,7 @@
         }
       },
       "expect": {
-        "hash": "sha256:a7613ba6bed980ec10260859f915bb36c8ff8d9207ec8060c20c17ce575e698a"
+        "hash": "sha256:6098931abf14a641582a7e964d2fe5356709c9e04c0902f87f4e8115dd8f5976"
       }
     },
     {
@@ -570,7 +570,7 @@
         }
       },
       "expect": {
-        "hash": "sha256:786f434805eb2933951f6adba6ecd6cb79b7cfcc5a60bf454d9878f87db96ac2"
+        "hash": "sha256:64cba149d5718cef3b92c923dcce37d18d6280b315a57c42c8a6e8971e21a468"
       }
     },
     {
@@ -693,7 +693,7 @@
         }
       },
       "expect": {
-        "hash": "sha256:786f434805eb2933951f6adba6ecd6cb79b7cfcc5a60bf454d9878f87db96ac2"
+        "hash": "sha256:64cba149d5718cef3b92c923dcce37d18d6280b315a57c42c8a6e8971e21a468"
       },
       "description": "`of` is outside the hash, as a description is."
     },
@@ -914,7 +914,7 @@
         }
       },
       "expect": {
-        "hash": "sha256:a40f94df2d96bffe7656cfb45de3f219f023e51ed1be7ded794d12a0ed297ee0"
+        "hash": "sha256:94312d09cc0725d3a4d491a8b99cfc9407fa89efd1cba39c3c86fa131851f3ff"
       }
     },
     {
@@ -937,6 +937,31 @@
       },
       "expect": {
         "hash": "sha256:9dc773d8b5703f58f00d279d70bd944107554f07f7d0019999e5fab2b6b5b1d9"
+      }
+    },
+    {
+      "id": "raven-admits",
+      "description": "A column of doubles that admits infinite values hashes apart from one of the same cells that does not.",
+      "op": "hash",
+      "type": "ns::Raven",
+      "input": {
+        "$length": 2,
+        "x": [
+          1.0,
+          "Infinity"
+        ],
+        "$columns": {
+          "x": {
+            "kind": "option",
+            "inner": {
+              "kind": "double",
+              "infinite": true
+            }
+          }
+        }
+      },
+      "expect": {
+        "hash": "sha256:235a673bdeab3957905f1e60fa0cad6d9b2897406eebf680a880755a5db1bbc6"
       }
     },
     {

@@ -292,6 +292,29 @@ pub fn unread_error(
                 .to_string(),
         );
     }
+    // An infinite value or NaN is a number that a column whose kind is inferred,
+    // which is finite, does not hold, and a declared type that admits it reads.
+    let non_finite: Vec<&str> = {
+        let mut cols: Vec<&str> = unread
+            .iter()
+            .filter(|u| u.text.as_deref().is_some_and(crate::text::non_finite))
+            .map(|u| u.column.as_str())
+            .collect();
+        cols.dedup();
+        cols
+    };
+    if !non_finite.is_empty() {
+        lines.push(match host {
+            Host::R => format!(
+                "A column whose type is inferred is finite; a declared type admits infinite values and NaN: type = type_table(columns = list({}), open = TRUE).",
+                non_finite
+                    .iter()
+                    .map(|c| format!("{c} = option(type_double(infinite = TRUE, nan = TRUE))"))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ),
+        });
+    }
     lines.push(
         "`recode_in` gives what each text reads as, and `na_strings_in` those that are missing:"
             .to_string(),

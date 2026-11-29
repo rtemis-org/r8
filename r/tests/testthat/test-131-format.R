@@ -19,7 +19,7 @@ format_types <- function(ns) {
     Interval <- new_struct(
       "Interval",
       fields = list(lo = type_double(), hi = type_double()),
-      rules = rule(lo <= hi, message = "lo is at most hi.", id = "ORDER")
+      rules = list(rule(lo <= hi, message = "lo is at most hi.", id = "ORDER"))
     )
     Window <- new_struct(
       "Window",
@@ -142,7 +142,7 @@ test_that("a rule and a variant print as R writes them", {
         b = field(type_integer(), default = 3L),
         c = option(type_double())
       ),
-      rules = rule(b > 1L),
+      rules = list(rule(b > 1L)),
       description = "A variant."
     )),
     c(

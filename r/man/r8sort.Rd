@@ -9,10 +9,9 @@ r8sort(x, by, descending = NULL, n_threads = NULL)
 \arguments{
 \item{x}{A value of a table.}
 
-\item{by}{Character or numeric: The columns, the first foremost, by name or by
-position.}
+\item{by}{Character: The columns, the first foremost, by name.}
 
-\item{descending}{Optional character or numeric: The columns of \code{by} that descend.}
+\item{descending}{Optional Character: The columns of \code{by} that descend.}
 
 \item{n_threads}{Optional Integer [1, Inf): The threads that the work in Rust may
 use; \code{NULL} takes \code{getOption("r8.n_threads")}, whose default is half the logical

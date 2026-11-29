@@ -2,16 +2,17 @@
 % Please edit documentation in R/report.R
 \name{r8check}
 \alias{r8check}
-\title{Check a table against rules or a type}
+\title{Check a table against a type and rules}
 \usage{
-r8check(x, against, limit = 1000L, n_threads = NULL)
+r8check(x, type = NULL, rules = NULL, limit = 1000L, n_threads = NULL)
 }
 \arguments{
-\item{x}{A value of a table, or a data frame. Any other object for a type of other
-values, which is checked as a whole.}
+\item{x}{A value of \code{dyn(Tabular)}: a data frame or a value of a table.}
 
-\item{against}{A \code{\link[=rule]{rule()}}, a list of rules, or a type: an R8 type object, or a field
-type such as \code{\link[=type_table]{type_table()}}.}
+\item{type}{Optional: A table type, an R8 table type object or \code{\link[=type_table]{type_table()}}.}
+
+\item{rules}{Optional List of \code{\link[=rule]{rule()}}: Rules, such as
+\code{list(adult = rule(age >= 18))}.}
 
 \item{limit}{Integer: The problems listed for each rule.}
 
@@ -25,10 +26,10 @@ A value of the struct \code{R8::Report}, with the fields \code{type}, the type t
 table was held against or \code{NULL}, \code{rows}, \code{rules}, and \code{problems}.
 }
 \description{
-\code{r8check()} holds every row of a table against rules, or against the columns and
-the rules of a type, and reports what it finds. It refuses nothing: data that were
-read from a file are checked as they are, before they are converted or cleaned.
-\code{\link[=r8validate]{r8validate()}} requires, and raises an error.
+\code{r8check()} holds every row of a table against the columns and the rules of a
+table type, against rules, or against both, and reports what it finds. It refuses
+nothing: data that were read from a file are checked as they are, before they are
+converted or cleaned. \code{\link[=r8validate]{r8validate()}} requires, and raises an error.
 }
 \section{The report}{
 
@@ -47,6 +48,7 @@ A rule (\code{\link[=rule]{rule()}}) reads the cells of a row by the names of th
 that reads whole columns only, such as \code{rule(mean(age) > 18)}, is checked once. A
 name in the list is the rule's ID, as in a declaration. A list of rules is saved
 as any R object, and is checked against any table with the columns it names.
+With a type, the report lists its columns and rules, then the rules given.
 }
 
 \examples{
@@ -57,7 +59,7 @@ visits <- data.frame(
 )
 report <- r8check(
   visits,
-  list(pressures = rule(dbp < sbp), age = rule(age <= 130))
+  rules = list(pressures = rule(dbp < sbp), age = rule(age <= 130))
 )
 report
 report$problems

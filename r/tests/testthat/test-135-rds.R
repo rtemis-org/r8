@@ -10,14 +10,14 @@ test_that("an object is read as it was saved, with each compression", {
   })
   file <- tempfile(fileext = ".rds")
   on.exit(unlink(file))
-  for (compress in list(TRUE, FALSE, "gzip", "bzip2", "xz")) {
+  for (compression in c("gzip", "none", "bzip2", "xz")) {
     for (x in list(
       Point(x = 1, y = 2),
       list(a = 1, Point(x = 3, y = 4)),
       NULL,
       1:1e5
     )) {
-      expect_identical(r8write_rds(x, file, compress), file)
+      expect_identical(r8write_rds(x, file, compression), file)
       expect_identical(r8read_rds(file), x)
       expect_identical(readRDS(file), x)
     }
@@ -31,8 +31,8 @@ test_that("a file with a damaged byte is an error, whichever byte it is", {
   file <- tempfile(fileext = ".rds")
   on.exit(unlink(file))
   x <- Point(x = 1, y = 2)
-  for (compress in list(FALSE, "gzip", "bzip2", "xz")) {
-    r8write_rds(x, file, compress)
+  for (compression in c("none", "gzip", "bzip2", "xz")) {
+    r8write_rds(x, file, compression)
     whole <- readBin(file, "raw", file.size(file))
     read <- function(bytes) {
       writeBin(bytes, file)
@@ -70,4 +70,24 @@ test_that("a file that r8write_rds() did not write is refused, with what reads i
   expect_error(r8read_rds(1), class = "r8_type_error")
   expect_error(r8write_rds(1, NA_character_), class = "r8_type_error")
   expect_error(r8write_rds(1, file, "zip"), class = "r8_type_error")
+})
+
+test_that("the compression is one string, gzip by default", {
+  file <- tempfile(fileext = ".rds")
+  on.exit(unlink(file))
+  r8write_rds(1:3, file)
+  # The two bytes that begin a gzip stream.
+  expect_identical(readBin(file, "raw", 2L), as.raw(c(0x1f, 0x8b)))
+  expect_identical(r8read_rds(file), 1:3)
+  e <- expect_error(r8write_rds(1, file, TRUE), class = "r8_type_error")
+  expect_identical(
+    conditionMessage(e),
+    "`compression` is a logical value; r8write_rds() takes one of \"gzip\", \"none\", \"bzip2\", and \"xz\": compression = \"gzip\" compresses the file."
+  )
+  e <- expect_error(r8write_rds(1, file, FALSE), class = "r8_type_error")
+  expect_match(
+    conditionMessage(e),
+    "compression = \"none\" writes",
+    fixed = TRUE
+  )
 })

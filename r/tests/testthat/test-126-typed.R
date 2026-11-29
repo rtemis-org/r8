@@ -244,6 +244,39 @@ test_that("R8 types, subtype(), and dyn() are checked exactly", {
   expect_identical(f(a, NULL, NULL, NULL), "ok")
 })
 
+test_that("a parameter of dyn() takes an object of a class with an impl", {
+  t <- declare_in("ty6h", {
+    Sized <- new_trait("Sized", methods = list(size = trait_method(params(x))))
+    impl(Sized, host_class("data.frame"), methods = list(size = nrow))
+    Box <- new_struct("Box", fields = list(n = type_integer()))
+    impl(Sized, Box, methods = list(size = function(x) x$n))
+    total <- new_function(
+      "total",
+      function(x = arg(dyn(Sized)), y = arg_option(dyn(Sized))) {
+        Sized@size(x) + if (is.null(y)) 0L else Sized@size(y)
+      }
+    )
+    Holder <- new_struct("Holder", fields = list(x = dyn(Sized)))
+    list(total = total, Box = Box, Holder = Holder)
+  })
+  total <- t[["total"]]
+  for (i in 1:2) {
+    expect_identical(total(iris), 150L)
+    expect_identical(total(t[["Box"]](n = 2L), head(iris)), 8L)
+  }
+  expect_error(total(list(a = 1)), "`x`", class = "r8_argument_error")
+  expect_error(total(1:3), "`x`", class = "r8_argument_error")
+  # A field of dyn() holds R8 values alone.
+  expect_error(t[["Holder"]](x = iris), "`x`", class = "r8_value_error")
+  # R8's Tabular: tables and data frames give named columns.
+  rows <- declare_in("ty6h", {
+    new_function("rows", function(x = arg(dyn(Tabular))) nrow(x))
+  })
+  expect_identical(rows(iris), 150L)
+  expect_identical(rows(Raven(a = 1:3)), 3L)
+  expect_error(rows(list(a = 1:3)), "`x`", class = "r8_argument_error")
+})
+
 test_that("a vector argument passes the test of its elements as a field does", {
   # The test of a call admits a vector of logicals, integers, or doubles
   # without the validator; each argument has the outcome of the same value in

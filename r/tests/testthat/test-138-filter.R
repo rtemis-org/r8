@@ -20,15 +20,18 @@ declared <- function(...) {
 kept <- function(x, rule) r8filter(x, rule)$row
 
 visits <- function() {
-  Raven(
-    row = 1:6,
-    age = c(17, 18, NA, NaN, 80, 0),
-    sex = c("f", "m", "f", NA, "m", "f"),
-    stage = factor(c("I", "II", NA, "I", "III", "II")),
-    day = as.Date("2020-01-01") + c(0, 1, NA, 3, 4, 5),
-    at = as.POSIXct("2020-01-01", tz = "UTC") + c(0, 1, 2, NA, 4.25, 5),
-    smoker = c(TRUE, FALSE, NA, TRUE, FALSE, TRUE),
-    n = c(1L, NA, 3L, 4L, 5L, 6L)
+  r8to_raven(
+    data.frame(
+      row = 1:6,
+      age = c(17, 18, NA, NaN, 80, 0),
+      sex = c("f", "m", "f", NA, "m", "f"),
+      stage = factor(c("I", "II", NA, "I", "III", "II")),
+      day = as.Date("2020-01-01") + c(0, 1, NA, 3, 4, 5),
+      at = as.POSIXct("2020-01-01", tz = "UTC") + c(0, 1, 2, NA, 4.25, 5),
+      smoker = c(TRUE, FALSE, NA, TRUE, FALSE, TRUE),
+      n = c(1L, NA, 3L, 4L, 5L, 6L)
+    ),
+    types = list(age = type_double(nan = TRUE))
   )
 }
 
@@ -64,7 +67,7 @@ test_that("a rule on numbers keeps what R's condition keeps", {
     s = sample(c(NA, "a", "bb", "\u00e9"), n, TRUE),
     f = factor(sample(c(NA, "u", "v"), n, TRUE))
   )
-  r <- Raven(d)
+  r <- r8to_raven(d, types = list(y = type_double(infinite = TRUE, nan = TRUE)))
   same <- function(rule, rows) expect_identical(kept(r, rule), which(rows))
   same(rule(x > 0.5), d$x > 0.5)
   same(rule(x + y * 2 >= i), d$x + d$y * 2 >= d$i)
@@ -147,7 +150,7 @@ test_that("a rule is a value: it is saved, combined, and applied to other tables
   other <- Raven(age = c(3, 30), name = c("a", "b"))
   expect_identical(r8filter(other, adult)$name, "b")
   # One rule checks the rows of a type and chooses those of another table.
-  Adults <- declared("Adults", list(age = type_double()), rules = adult)
+  Adults <- declared("Adults", list(age = type_double()), rules = list(adult))
   expect_error(Adults(age = 3), "age >= 18")
   expect_identical(r8filter(other, adult)$age, 30)
   # A negated rule states another requirement, so that it has no message.
@@ -214,7 +217,7 @@ test_that("a rule is checked against the columns before a row is read", {
   Labs <- declared(
     "Labs",
     list(a = type_double(), b = column(type_double(), required = FALSE)),
-    rules = rule(b > a)
+    rules = list(rule(b > a))
   )
   refuses(r8filter(Labs(a = 1), rule(b > 1)), "`b` is not a column")
 })
@@ -253,7 +256,7 @@ test_that("names of columns are whole, and `$` makes a path", {
       new_struct(
         "P",
         list(kernel = type_json()),
-        rules = rule(kernel.gamma > 1)
+        rules = list(rule(kernel.gamma > 1))
       )
     ),
     "`kernel.gamma` is not a field in scope"
@@ -285,14 +288,14 @@ test_that("the rows of a declared table are checked by column", {
     fixed = TRUE
   )
   expect_error(
-    declared("L3", list(a = type_double()), rules = rule(mean(a) > 1)),
+    declared("L3", list(a = type_double()), rules = list(rule(mean(a) > 1))),
     "reads one row"
   )
   expect_error(
     declared(
       "L3",
       list(a = type_double(), b = type_double()),
-      rules = rule(min(a, b) > 1)
+      rules = list(rule(min(a, b) > 1))
     ),
     "`pmin` is the least of the cells of a row"
   )
@@ -300,21 +303,37 @@ test_that("the rows of a declared table are checked by column", {
     declared(
       "L3",
       list(s = type_factor(c("lo", "hi"))),
-      rules = rule(s == "mid")
+      rules = list(rule(s == "mid"))
     ),
     "is not a level of `s`, whose levels are"
   )
 })
 
-test_that("r8select() gives columns by name or by position", {
+test_that("r8select() gives columns by name, and x[, j] by position", {
   x <- visits()
   expect_identical(names(r8select(x, c("sex", "age"))), c("sex", "age"))
-  expect_identical(names(r8select(x, 2:1)), c("age", "row"))
+  expect_identical(names(x[, 2:1]), c("age", "row"))
   refuses(r8select(x, "Age"), "the nearest column is `age`")
   refuses(r8select(x, c("age", "age")), "twice")
-  refuses(r8select(x, 99), "there are 8 columns")
-  for (bad in list(-1, TRUE, NULL, NA_real_, factor("age"), rule(age > 1))) {
-    expect_error(r8select(x, bad), "are names", class = "r8_argument_error")
+  e <- expect_error(r8select(x, 2:1), class = "r8_argument_error")
+  expect_identical(
+    conditionMessage(e),
+    "`columns` holds positions; r8select() takes the names of columns: columns = names(x)[2:1]."
+  )
+  for (bad in list(-1, 99, NA_real_)) {
+    expect_error(
+      r8select(x, bad),
+      "holds positions",
+      class = "r8_argument_error"
+    )
+  }
+  for (bad in list(TRUE, NULL, factor("age"), rule(age > 1))) {
+    expect_error(
+      r8select(x, bad),
+      "`columns` holds the names of columns: r8select(x, columns = c(\"age\", \"sex\")).",
+      fixed = TRUE,
+      class = "r8_argument_error"
+    )
   }
   expect_error(r8select(x, age), "c(\"age\")", fixed = TRUE)
   Labs <- declared("Labs4", list(a = type_double(), b = type_double()))

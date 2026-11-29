@@ -19,8 +19,8 @@ use; \code{NULL} takes \code{getOption("r8.n_threads")}, whose default is half t
 cores, at most 2 where \verb{R CMD check} limits the cores, and at most
 \code{OMP_THREAD_LIMIT}. A result is the same for any number of threads.}
 
-\item{columns}{Character or numeric: The columns, by name or by position, each
-once.}
+\item{columns}{Character: The columns, by name, each once; \code{x[, j]} takes
+positions.}
 }
 \value{
 A value of the type of \code{x}. \code{r8select()} without a column that the type
@@ -62,7 +62,7 @@ is false where \code{x} is 0.
 }
 
 \examples{
-r <- Raven(iris)
+r <- r8to_raven(iris)
 wide <- rule(Petal.Width > mean(Petal.Width))
 r8filter(r, wide)
 r8filter(r, wide & rule(Species == "versicolor"))

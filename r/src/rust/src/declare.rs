@@ -1000,6 +1000,80 @@ fn r8_variant_problem(has_of: bool, has_fields: bool, has_rules: bool) -> String
     }
 }
 
+/// The problem of a type object given as the columns or the fields of a
+/// declaration, or `""`: a declaration copies the columns of a table type, or
+/// the fields of a struct type, and no rule and no openness of it, so a rule
+/// that the object holds, or a table open to other columns, is stated in the
+/// call.
+///
+/// @param x A registered type object or a field type.
+/// @param kind Character \{"table", "struct"\}: What the declaration takes.
+/// @param no_rules Logical: The call does not state `rules`.
+/// @param no_open Logical: The call does not state `open`.
+/// @param name Character: The declared type's name.
+/// @return Character: The message, or `""`.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_copied_parts(
+    x: Robj,
+    kind: &str,
+    no_rules: bool,
+    no_open: bool,
+    name: crate::utf8::Utf8,
+) -> Result<String> {
+    use rtemis_r8::ir::FieldType;
+    let name: &str = &name;
+    let xs = unsafe { x.get() };
+    let (arg, ctor) = if kind == "table" {
+        ("columns", "new_table_type")
+    } else {
+        ("fields", "new_struct")
+    };
+    // The kind of the object, its number of rules, and whether it is open.
+    let (what, of, rules, open) = if crate::rview::inherits(xs, "r8_type") {
+        let qname = crate::rview::attr_string(xs, crate::rview::sym_r8_name())
+            .map(|s| s.into_owned())
+            .unwrap_or_default();
+        let q = QualifiedName::parse(&qname).map_err(|e| fail(e.to_string()))?;
+        let reg = registry().snapshot();
+        let def = rtemis_r8::rules::TypeLookup::find(&*reg, &q)
+            .ok_or_else(|| fail(format!("`{qname}` is not registered")))?;
+        let (of, rules, open) = match def {
+            TypeDef::Struct(s) => ("struct", s.rules.len(), false),
+            TypeDef::Table(t) => ("table", t.rules.len(), t.open),
+            TypeDef::Enum(_) => ("enum", 0, false),
+        };
+        (format!("`{qname}`"), of.to_string(), rules, open)
+    } else {
+        let ty: FieldType =
+            crate::irde::from_r(xs).map_err(|e| fail(format!("the type does not read: {e}")))?;
+        let of = serde_json::to_value(&ty)
+            .ok()
+            .and_then(|v| v.get("kind").and_then(Value::as_str).map(str::to_string))
+            .unwrap_or_default();
+        let (rules, open) = match &ty {
+            FieldType::Table { rules, open, .. } => (rules.len(), *open),
+            _ => (0, false),
+        };
+        ("the table type object".to_string(), of, rules, open)
+    };
+    Ok(if of != kind {
+        format!("`{arg}` of `{name}` is a named list or a {kind} type; {what} is a {of}.")
+    } else if rules > 0 && no_rules {
+        format!(
+            "`{arg}` of `{name}` is {what}, which holds {rules}{}, and {ctor}() copies its {arg} alone; state the rules in the call, as `rules = list()` for none.",
+            if rules == 1 { " rule" } else { " rules" }
+        )
+    } else if open && no_open {
+        format!(
+            "`{arg}` of `{name}` is {what}, which is open to other columns, and {ctor}() copies its {arg} alone; state `open = TRUE` or `open = FALSE` in the call."
+        )
+    } else {
+        String::new()
+    })
+}
+
 /// Why `x` is not an R8 name, or `""` for a name: one string that
 /// `rtemis_r8::name::Name::new()` accepts, the grammar every host shares.
 ///
@@ -1051,6 +1125,7 @@ extendr_module! {
     fn r8_claim_namespace;
     fn r8_name_problem;
     fn r8_variant_problem;
+    fn r8_copied_parts;
     fn r8_namespace_owner;
     fn r8_package_namespaces;
     fn r8_check_namespaces;

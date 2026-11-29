@@ -1150,7 +1150,7 @@ impl<'s> Reading<'s> {
         // not read in it: a column whose kind is inferred is finite.
         let s = text::trimmed(t);
         if text::non_finite(s) && self.numbers_so_far() {
-            self.to_double();
+            self.make_double();
             self.cells.push_missing();
             self.unreadable(t, row, limit);
             return false;
@@ -1170,7 +1170,7 @@ impl<'s> Reading<'s> {
 
     /// Makes the column one of doubles: its integers become doubles, and a column
     /// without a value becomes one of missing doubles.
-    fn to_double(&mut self) {
+    fn make_double(&mut self) {
         if let Column::Logical(x) = &self.cells {
             self.cells = Column::Double(vec![missing_double(); x.len()]);
             self.seen = true;

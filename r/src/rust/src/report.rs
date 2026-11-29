@@ -1,4 +1,5 @@
-//! The report of a check: a table held against rules or a type, as R vectors.
+//! The report of a check: a table held against a type, rules, or both, as R
+//! vectors.
 //!
 //! spec: R8/raven#checks
 
@@ -10,7 +11,6 @@ use rtemis_r8::report::{Kind, Line, Of, check_rules, check_table};
 use rtemis_r8::rules::{Diagnosis, Shown, TypeLookup};
 use rtemis_r8::validate::ValueError;
 
-use crate::construct::with_cache;
 use crate::declare::registry;
 use crate::fieldtype::in_r;
 use crate::rview::{RView, is_null};
@@ -136,7 +136,8 @@ fn value_message(e: &ValueError) -> String {
     }
 }
 
-/// The rows of a table held against rules, or against a table type.
+/// The rows of a table held against rules, against a table type, or against both:
+/// the type's columns and rules, then the rules given.
 ///
 /// @param columns List: The columns by name.
 /// @param value A value of a table, or `NULL`.
@@ -159,29 +160,29 @@ fn r8_report(columns: Robj, value: Robj, rules: Robj, r#type: Robj, limit: i32) 
         } else {
             RView::Whole(unsafe { value.get() })
         };
+        let given = match crate::reader::rules(unsafe { rules.get() }, "/rules") {
+            Ok(r) => r,
+            Err(p) => return Ok(Robj::from(p.message)),
+        };
         let done = if is_null(unsafe { r#type.get() }) {
-            let given = match crate::reader::rules(unsafe { rules.get() }, "/rules") {
-                Ok(r) => r,
-                Err(p) => return Ok(Robj::from(p.message)),
-            };
             check_rules(view, &given, lookup, limit)
         } else {
             let ty = crate::fieldtype::field_type(unsafe { r#type.get() })
                 .map_err(|e| fail(e.to_string()))?;
-            match &ty {
+            let (columns, open, own) = match &ty {
                 FieldType::Table {
                     columns,
                     open,
                     rules,
-                } => check_table(view, columns, *open, rules, lookup, limit),
+                } => (columns.to_vec(), *open, rules.to_vec()),
                 FieldType::Named { name } => match lookup.find(name) {
-                    Some(TypeDef::Table(t)) => {
-                        check_table(view, &t.columns, t.open, &t.rules, lookup, limit)
-                    }
+                    Some(TypeDef::Table(t)) => (t.columns.to_vec(), t.open, t.rules.to_vec()),
                     _ => return Ok(Robj::from(format!("`{name}` is not a table type"))),
                 },
                 _ => return Ok(Robj::from("the type is not one of tables")),
-            }
+            };
+            let all: Vec<_> = own.into_iter().chain(given).collect();
+            check_table(view, &columns, open, &all, lookup, limit)
         };
         match done {
             Ok((rows, lines)) => written(rows, &lines),
@@ -190,52 +191,7 @@ fn r8_report(columns: Robj, value: Robj, rules: Robj, r#type: Robj, limit: i32) 
     })
 }
 
-/// The problems of an object that is not a table, held against a type.
-///
-/// @param x An object.
-/// @param type A field type, or an R8 type.
-/// @return List, as `written()` gives it.
-/// @keywords internal
-/// @noRd
-#[extendr]
-fn r8_report_object(x: Robj, r#type: Robj) -> Result<Robj> {
-    let xs = unsafe { x.get() };
-    let ty =
-        crate::fieldtype::field_type(unsafe { r#type.get() }).map_err(|e| fail(e.to_string()))?;
-    crate::interrupt::interruptible(xs, || {
-        let docs = registry().snapshot();
-        let lookup: &dyn TypeLookup = &*docs;
-        let errors = with_cache(|cache| {
-            rtemis_r8::validate::validate_field_access(RView::Whole(xs), &ty, lookup, cache)
-        });
-        let (mut path, mut row, mut found) = (Vec::new(), Vec::new(), Vec::new());
-        let (mut code, mut message) = (Vec::new(), Vec::new());
-        for e in &errors {
-            path.push(r_path(&e.segments));
-            row.push(match e.segments.as_slice() {
-                [rtemis_r8::problem::Segment::Element(i)] => Rfloat::from(*i as f64 + 1.0),
-                _ => Rfloat::na(),
-            });
-            found.push(e.found.as_ref().and_then(shown_value).unwrap_or_default());
-            code.push(e.code);
-            message.push(match &e.diagnosis {
-                Some(d) if e.message.is_empty() => read(d),
-                _ => value_message(e),
-            });
-        }
-        Ok(list!(
-            path = path,
-            row = row.into_iter().collect::<Doubles>(),
-            found = found,
-            code = code,
-            message = message
-        )
-        .into())
-    })
-}
-
 extendr_module! {
     mod report;
     fn r8_report;
-    fn r8_report_object;
 }

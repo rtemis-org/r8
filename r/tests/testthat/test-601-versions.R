@@ -386,13 +386,13 @@ scenario(
     first <- install_version(write_package(
       tempfile("src"),
       "pd",
-      "P <- R8::new_struct('P', fields = list(a = R8::field(R8::type_double(), default = 1, description = 'A.'), b = R8::type_double()), rules = R8::rule(a <= b, message = 'a is at most b.', id = 'AB'))",
+      "P <- R8::new_struct('P', fields = list(a = R8::field(R8::type_double(), default = 1, description = 'A.'), b = R8::type_double()), rules = list(R8::rule(a <= b, message = 'a is at most b.', id = 'AB')))",
       "P"
     ))
     later <- install_version(write_package(
       tempfile("src"),
       "pd",
-      "P <- R8::new_struct('P', fields = list(a = R8::field(R8::type_double(), default = 2, description = 'The lower end.'), b = R8::type_double()), rules = R8::rule(a <= b, message = 'The ends are in order.', id = 'ORDER'))",
+      "P <- R8::new_struct('P', fields = list(a = R8::field(R8::type_double(), default = 2, description = 'The lower end.'), b = R8::type_double()), rules = list(R8::rule(a <= b, message = 'The ends are in order.', id = 'ORDER')))",
       "P",
       version = "2.0.0"
     ))

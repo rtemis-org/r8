@@ -4,11 +4,11 @@
 \alias{r8check_call}
 \title{Check a document of a call of a typed function}
 \usage{
-r8check_call(f, json, load = NULL)
+r8check_call(functions, json, load = NULL)
 }
 \arguments{
-\item{f}{A typed function of \code{\link[=new_function]{new_function()}}, or a list of them: the
-functions that the document may call. The document never selects other
+\item{functions}{List: The typed functions of \code{\link[=new_function]{new_function()}} that the
+document may call, such as \code{list(clip)}. The document never selects other
 code.}
 
 \item{json}{Character: The document, one string or its lines.}
@@ -27,7 +27,7 @@ written in R, which the function checks when it runs.
 \description{
 Reads a document of a call, \verb{\{"$function": "ns::f", "arguments": \{...\}\}}, and
 checks it without running the function: its form, that \code{"$function"} names one
-of the functions \code{f}, each argument against its parameter's type, the versions
+of \code{functions}, each argument against its parameter's type, the versions
 of \code{"$types"} when the document holds it, and, when every argument holds, the
 function's rules, with the defaults written as constants of the arguments it
 omits. A rule that reads an omitted argument whose default is written in R,
@@ -43,7 +43,10 @@ clip <- new_function(
   },
   rules = list(order = rule(lo <= hi))
 )
-r8check_call(clip, '{"$function": "demo::clip", "arguments": {"x": [1], "lo": 2, "hi": 1}}')
+r8check_call(
+  list(clip),
+  '{"$function": "demo::clip", "arguments": {"x": [1], "lo": 2, "hi": 1}}'
+)
 options(op)
 
 }

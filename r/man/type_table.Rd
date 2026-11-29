@@ -11,8 +11,7 @@ type_table(columns = list(), open = FALSE, rules = list(), of = NULL)
 
 \item{open}{Logical: Accept columns the declaration does not name.}
 
-\item{rules}{A \code{rule()}, or a list of \code{rule()} calls, over a row's
-columns.}
+\item{rules}{List of \code{\link[=rule]{rule()}}: The rules over a row's columns.}
 
 \item{of}{Optional R8 struct type: The struct whose fields are the columns,
 in place of \code{columns}, \code{open}, and \code{rules}.}

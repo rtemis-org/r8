@@ -16,18 +16,18 @@ r8rename(x, from, to)
 \item{x}{A value of a table.}
 
 \item{columns}{\code{r8set()}: Named list, data frame, or table: The columns, each a
-vector with one element for each row, or a \code{\link[=calc]{calc()}}. \code{r8drop()}: Character or
-numeric: The columns, by name or by position, each once.}
+vector with one element for each row, or a \code{\link[=calc]{calc()}}. \code{r8drop()}: Character:
+The columns, by name, each once.}
 
-\item{by}{Optional Character or numeric: The key columns whose groups the
-aggregates of \code{\link[=calc]{calc()}} entries are over, by name or by position.}
+\item{by}{Optional Character: The key columns whose groups the aggregates of
+\code{\link[=calc]{calc()}} entries are over, by name.}
 
 \item{n_threads}{Optional Integer [1, Inf): The threads that the work in Rust may
 use; \code{NULL} takes \code{getOption("r8.n_threads")}, whose default is half the logical
 cores, at most 2 where \verb{R CMD check} limits the cores, and at most
 \code{OMP_THREAD_LIMIT}. A result is the same for any number of threads.}
 
-\item{from}{Character or numeric: The columns, by name or by position, each once.}
+\item{from}{Character: The columns, by name, each once.}
 
 \item{to}{Character: The new names, one for each column of \code{from}.}
 }

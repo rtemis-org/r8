@@ -61,11 +61,7 @@ arg_default <- function(default, constructor) {
       }
     }
   }
-  r8_abort(
-    "arg() and its shorthands declare a parameter in params(), such as ",
-    "params(x, n = arg_integer(min = 0L)).",
-    class = "r8_declaration_error"
-  )
+  r8_fail("arg_default_arg_and_its", class = "r8_declaration_error")
 } # /R8::arg_default
 
 
@@ -444,12 +440,10 @@ constant_value <- function(e, env) {
     )
     kinds <- unique(vapply(elements, typeof, character(1)))
     if (length(kinds) > 1L && !all(kinds %in% c("integer", "double"))) {
-      r8_abort(
-        "The default `",
-        deparse1(e),
-        "` mixes ",
-        paste(kinds, collapse = " and "),
-        " elements, which c() coerces; write every element of one kind.",
+      r8_fail(
+        "default_mixes_kinds",
+        expr = deparse1(e),
+        kinds = kinds,
         class = "r8_declaration_error"
       )
     }
@@ -463,20 +457,16 @@ constant_value <- function(e, env) {
 #' Refuse a parameter
 #'
 #' @param name Character: The parameter's name.
-#' @param ... Character: The reason.
+#' @param .key Character: The message, by its key (`r8_error_text()`), which
+#'   names the parameter first.
+#' @param ... The facts of the message, by name.
 #'
 #' @return Does not return.
 #'
 #' @keywords internal
 #' @noRd
-param_abort <- function(name, ...) {
-  r8_abort(
-    "Parameter `",
-    name,
-    "`: ",
-    ...,
-    class = "r8_declaration_error"
-  )
+param_abort <- function(name, .key, ...) {
+  r8_fail(.key, name = name, ..., class = "r8_declaration_error")
 } # /R8::param_abort
 
 
@@ -535,11 +525,7 @@ params <- function(...) {
 read_params <- function(exprs, env, generic = TRUE) {
   n <- length(exprs)
   if (n == 0L && generic) {
-    r8_abort(
-      "params() declares at least one parameter, the value dispatched on: ",
-      "params(x).",
-      class = "r8_declaration_error"
-    )
+    r8_fail("read_params_params_declares_at", class = "r8_declaration_error")
   }
   given <- names(exprs) %||% rep("", n)
   nms <- character(n)
@@ -547,17 +533,12 @@ read_params <- function(exprs, env, generic = TRUE) {
     nms[[i]] <- param_name(given[[i]], exprs, i, env)
   }
   if (generic && identical(nms[[1L]], "...")) {
-    r8_abort(
-      "The first parameter is the value dispatched on, a name; `...` ",
-      "follows it.",
-      class = "r8_declaration_error"
-    )
+    r8_fail("read_params_first_parameter_is", class = "r8_declaration_error")
   }
   if (anyDuplicated(nms) > 0L) {
-    r8_abort(
-      "Parameter `",
-      nms[[anyDuplicated(nms)]],
-      "` is declared twice.",
+    r8_fail(
+      "read_params_parameter",
+      nms = nms[[anyDuplicated(nms)]],
       class = "r8_declaration_error"
     )
   }
@@ -577,20 +558,7 @@ read_params <- function(exprs, env, generic = TRUE) {
     }
     e <- p[["default"]][[1L]]
     if (is_visible_type(e, env, nms) && !isTRUE(p[["type_default"]])) {
-      param_abort(
-        nms[[i]],
-        "its default `",
-        deparse1(e),
-        "` is a type; a type is given as ",
-        nms[[i]],
-        " = arg(",
-        deparse1(e),
-        "), and a default that is a type as ",
-        nms[[i]],
-        " = arg(default = ",
-        deparse1(e),
-        ")."
-      )
+      param_abort(nms[[i]], "param_default_is_type", expr = deparse1(e))
     }
     fmls[i] <- list(e)
     texts[[i]] <- deparse1(e, collapse = "\n")
@@ -632,89 +600,61 @@ param_name <- function(given, exprs, i, env) {
   empty <- identical(exprs[[i]], quote(expr = ))
   if (nzchar(given)) {
     if (identical(given, "...")) {
-      r8_abort(
-        "`...` takes no type and no default; params() takes it as the ",
-        "string \"...\".",
-        class = "r8_declaration_error"
-      )
+      r8_fail("param_name_takes_no_type", class = "r8_declaration_error")
     }
     if (startsWith(given, ".r8_")) {
-      r8_abort(
-        "`",
-        given,
-        "` is reserved: the names that begin with `.r8_` are those of R8 in ",
-        "a generic's frame.",
+      r8_fail(
+        "param_name_reserved_names_that",
+        given = given,
         class = "r8_declaration_error"
       )
     }
     if (make.names(given) != given) {
-      r8_abort(
-        "`",
-        given,
-        "` is not a parameter's name, a syntactic R name.",
+      r8_fail(
+        "param_name_not_parameter_s",
+        given = given,
         class = "r8_declaration_error"
       )
     }
     if (given %in% GENERIC_BODY_CALLS) {
       # The check that R8 writes at the top of the body calls these functions
       # by name, and R finds a parameter of the name first, forcing it.
-      r8_abort(
-        "`",
-        given,
-        "` is reserved: the body of a typed generic or function calls `",
-        given,
-        "()` before its own code, and a parameter of that name would take ",
-        "its place.",
+      r8_fail(
+        "param_name_reserved_body_typed",
+        given = given,
         class = "r8_declaration_error"
       )
     }
     if (empty) {
-      param_abort(
-        given,
-        "a parameter without a type or a default is its bare name, params(",
-        given,
-        ")."
-      )
+      param_abort(given, "param_bare_name")
     }
     return(given)
   }
   if (empty) {
-    r8_abort(
-      "Argument ",
-      i,
-      " of params() is empty.",
-      class = "r8_declaration_error"
-    )
+    r8_fail("param_name_argument", i = i, class = "r8_declaration_error")
   }
   e <- exprs[[i]]
   if (identical(e, "...")) {
     return("...")
   }
   if (identical(e, quote(...))) {
-    r8_abort(
-      "params() takes `...` as the string \"...\".",
-      class = "r8_declaration_error"
-    )
+    r8_fail("param_name_params_takes_as", class = "r8_declaration_error")
   }
   if (is.name(e)) {
     return(param_name(as.character(e), list(TRUE), 1L, env))
   }
   if (is.character(e) && length(e) == 1L && !is.na(e)) {
-    r8_abort(
-      "params() takes a parameter's name bare, params(",
-      e,
-      "), and \"...\" as a string.",
+    r8_fail(
+      "param_name_params_takes_parameter",
+      e = e,
       class = "r8_declaration_error"
     )
   }
-  r8_abort(
-    "Argument ",
-    i,
-    " of params(), `",
-    deparse1(e),
-    "`, has no name; a parameter with a type or a default is named, such as ",
-    if (calls_arg(e, env)) paste0("n = ", deparse1(e)) else "n = length(x)",
-    ".",
+  r8_fail(
+    "params_unnamed",
+    i = i,
+    expr = deparse1(e),
+    typed = calls_arg(e, env),
     class = "r8_declaration_error"
   )
 } # /R8::param_name
@@ -741,20 +681,16 @@ read_param <- function(name, e, env, params) {
   }
   if (is.null(constructor)) {
     if (calls_arg(e, env)) {
-      param_abort(
-        name,
-        "arg() and its shorthands stand alone as a parameter's declaration, ",
-        "not inside `",
-        deparse1(e),
-        "`."
-      )
+      param_abort(name, "param_arg_alone", expr = deparse1(e))
     }
     return(list(default = list(e)))
   }
   f <- called_function(e[[1L]], env)
   matched <- tryCatch(
     as.list(match.call(f, e, envir = env))[-1L],
-    error = function(cond) param_abort(name, conditionMessage(cond))
+    error = function(cond) {
+      param_abort(name, "param_failed", condition = conditionMessage(cond))
+    }
   )
   given <- vapply(
     seq_along(matched),
@@ -778,13 +714,9 @@ read_param <- function(name, e, env, params) {
   if (length(positional) > 0L) {
     param_abort(
       name,
-      "`",
-      positional[[1L]],
-      "` follows the type's arguments, by name: ",
-      positional[[1L]],
-      " = ",
-      deparse1(matched[[positional[[1L]]]]),
-      "."
+      "param_positional",
+      arg = positional[[1L]],
+      expr = deparse1(matched[[positional[[1L]]]])
     )
   }
   default <- if ("default" %in% names(matched)) {
@@ -802,21 +734,12 @@ read_param <- function(name, e, env, params) {
   if (!is.null(default)) {
     default <- list(default[[1L]])
     if (calls_arg(default[[1L]], env)) {
-      param_abort(
-        name,
-        "its default calls arg(), which declares a parameter."
-      )
+      param_abort(name, "param_default_calls_arg")
     }
   }
   if (identical(constructor, "arg") && length(matched) == 0L) {
     if (is.null(default) && !nzchar(description)) {
-      param_abort(
-        name,
-        "arg() gives a type, a default, or a description; a parameter without ",
-        "them is its bare name, params(",
-        name,
-        ")."
-      )
+      param_abort(name, "param_arg_empty")
     }
     return(list(
       default = default,
@@ -826,12 +749,7 @@ read_param <- function(name, e, env, params) {
   }
   for (i in seq_along(matched)) {
     if (is.call(matched[[i]]) && calls_arg(matched[[i]], env)) {
-      param_abort(
-        name,
-        "`",
-        deparse1(matched[[i]]),
-        "` declares a parameter; a type is type_double(), vec(), and so on."
-      )
+      param_abort(name, "param_type_declares", expr = deparse1(matched[[i]]))
     }
   }
   type <- tryCatch(
@@ -843,7 +761,9 @@ read_param <- function(name, e, env, params) {
         env
       )
     },
-    error = function(cond) param_abort(name, conditionMessage(cond))
+    error = function(cond) {
+      param_abort(name, "param_failed", condition = conditionMessage(cond))
+    }
   )
   if (inherits(type, S7_KINDS)) {
     type <- s7_host_class(type)
@@ -867,14 +787,12 @@ read_param <- function(name, e, env, params) {
 param_description <- function(name, e, env) {
   text <- tryCatch(
     eval(e, env),
-    error = function(cond) param_abort(name, conditionMessage(cond))
+    error = function(cond) {
+      param_abort(name, "param_failed", condition = conditionMessage(cond))
+    }
   )
   if (!is.character(text) || length(text) != 1L || is.na(text)) {
-    param_abort(
-      name,
-      "its description is one string, such as description = \"The number ",
-      "of folds.\"."
-    )
+    param_abort(name, "param_description")
   }
   enc2utf8(text)
 } # /R8::param_description
@@ -896,16 +814,11 @@ check_param_type <- function(name, type) {
   } else if (inherits(type, "r8_trait")) {
     param_abort(
       name,
-      "a value of any implementor of a trait is dyn() of the trait: arg(dyn(",
-      sub("^.*::", "", unclass(type)[["name"]]),
-      "))."
+      "param_trait_dyn",
+      trait_name = unclass(type)[["name"]]
     )
   } else if (!inherits(type, "r8_field_type")) {
-    param_abort(
-      name,
-      "its type is a field type, such as type_double(), subtype(), dyn(), or ",
-      "host_class(), or an R8 type."
-    )
+    param_abort(name, "param_type_kind")
   }
   invisible(NULL)
 } # /R8::check_param_type
@@ -994,13 +907,7 @@ return_type_ir <- function(x, self) {
   if (inherits(x, "r8_field_type")) {
     return(unclass(x))
   }
-  r8_abort(
-    "A return type is a field type, such as type_double(), subtype(), dyn(), ",
-    "or host_class(), an R8 type",
-    if (self) ", or \"Self\", the type of the first dispatched argument",
-    ".",
-    class = "r8_declaration_error"
-  )
+  r8_fail("return_type_kind", self = self, class = "r8_declaration_error")
 } # /R8::return_type_ir
 
 
@@ -1023,19 +930,10 @@ as_params <- function(x, fn) {
   } else if (is.function(x)) {
     names(formals(x))
   }
-  r8_abort(
-    fn,
-    " takes its parameters as params()",
-    if (length(names) > 0L) {
-      paste0(
-        ": params(",
-        paste(ifelse(names == "...", "\"...\"", names), collapse = ", "),
-        ")"
-      )
-    } else {
-      ", such as params(x, n = arg_integer())"
-    },
-    ".",
+  r8_fail(
+    "params_form",
+    fn = fn,
+    names = names,
     class = "r8_declaration_error"
   )
 } # /R8::as_params

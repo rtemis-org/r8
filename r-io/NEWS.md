@@ -1,6 +1,8 @@
 # R8.io 0.7.0
 
+- The error of `r8write_table()` for an object that is no table names `r8to_raven()`.
 - R8.io imports R8 0.7.0, whose `new_table_type()` declares the table types that `r8read_table()` and `r8check_file()` take.
+- Without a type, a column of doubles is finite: `Inf`, `-Inf`, and `NaN`, as texts of a CSV file or as stored values of a Parquet file, keep the column one of doubles and do not read, and the error names the declared type that reads them, `type_double(infinite = TRUE, nan = TRUE)`.
 - Without a type, a whole number beyond 2^53 without a point, such as `9007199254740993`, is read as text.
 - Without a type, a column whose cells are missing but for a quoted `""` or `"NA"` is text, which holds those cells as texts.
 - `infer_types = "smart"` gives each column the type that 90% of its sampled cells fit, from 100 rows at each of 100 places through a file; a text without a digit that does not fit is missing and counted, a text with a digit stops the read, and a number with a leading zero, `+`, or beyond 2^53 keeps its column as text.

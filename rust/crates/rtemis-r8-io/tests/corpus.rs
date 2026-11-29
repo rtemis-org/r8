@@ -88,11 +88,16 @@ fn column_json(c: &Column, levels: Option<&Vec<String>>) -> Value {
                 v => json!(v),
             })
             .collect(),
+        // A double that is not finite is the string of R8's documents.
         Column::Double(x) => x
             .iter()
             .map(|&v| {
                 if is_missing_double(v) {
                     Value::Null
+                } else if v.is_nan() {
+                    json!("NaN")
+                } else if v.is_infinite() {
+                    json!(if v > 0.0 { "Infinity" } else { "-Infinity" })
                 } else {
                     json!(v)
                 }

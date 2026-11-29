@@ -328,7 +328,7 @@ scenario(
         "say('schema', s$title, paste(names(s$properties), collapse = ','), s$properties$x$description)",
         "e <- tryCatch(level(x, lo = 5, hi = 4), error = identity)",
         "say('refused', class(e)[1], e$problems$code)",
-        "say('document', identical(r8call_from_json(level, '{\"$function\": \"pkgr::level\", \"arguments\": {\"x\": [2, 3, -9, 4, 1], \"hi\": 4}}'), level_r(x, hi = 4)))"
+        "say('document', identical(r8call_from_json(list(level), '{\"$function\": \"pkgr::level\", \"arguments\": {\"x\": [2, 3, -9, 4, 1], \"hi\": 4}}'), level_r(x, hi = 4)))"
       )
     )
     info <- paste(out, collapse = "\n")

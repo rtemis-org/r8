@@ -4,11 +4,11 @@
 \alias{r8call_from_json}
 \title{Call a typed function from a document of a call}
 \usage{
-r8call_from_json(f, json, load = NULL)
+r8call_from_json(functions, json, load = NULL)
 }
 \arguments{
-\item{f}{A typed function of \code{\link[=new_function]{new_function()}}, or a list of them: the
-functions that the document may call. The document never selects other
+\item{functions}{List: The typed functions of \code{\link[=new_function]{new_function()}} that the
+document may call, such as \code{list(clip)}. The document never selects other
 code.}
 
 \item{json}{Character: The document, one string or its lines.}
@@ -36,7 +36,10 @@ clip <- new_function(
     pmin(pmax(x, lo), hi)
   }
 )
-r8call_from_json(clip, '{"$function": "demo::clip", "arguments": {"x": [-1, 0.5, 3], "hi": 1}}')
+r8call_from_json(
+  list(clip),
+  '{"$function": "demo::clip", "arguments": {"x": [-1, 0.5, 3], "hi": 1}}'
+)
 options(op)
 
 }

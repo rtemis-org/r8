@@ -8,6 +8,10 @@ calc(expr, type = NULL)
 }
 \arguments{
 \item{expr}{Expression: The expression, over the columns of a table.}
+
+\item{type}{Optional \code{r8_field_type}: \code{type_double(infinite = TRUE)}, with no
+bounds, or \code{option()} of it, which admits the infinite values that the
+expression gives in a column of doubles, finite otherwise.}
 }
 \value{
 An \code{r8_calc}.

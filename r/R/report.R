@@ -7,12 +7,12 @@
 # spec: R8/raven#checks
 
 # %% r8check ----
-#' Check a table against rules or a type
+#' Check a table against a type and rules
 #'
-#' `r8check()` holds every row of a table against rules, or against the columns and
-#' the rules of a type, and reports what it finds. It refuses nothing: data that were
-#' read from a file are checked as they are, before they are converted or cleaned.
-#' [r8validate()] requires, and raises an error.
+#' `r8check()` holds every row of a table against the columns and the rules of a
+#' table type, against rules, or against both, and reports what it finds. It refuses
+#' nothing: data that were read from a file are checked as they are, before they are
+#' converted or cleaned. [r8validate()] requires, and raises an error.
 #'
 #' @section The report:
 #' The report is an R8 value of two tables. `rules` has a row for each rule, or each
@@ -28,11 +28,12 @@
 #' that reads whole columns only, such as `rule(mean(age) > 18)`, is checked once. A
 #' name in the list is the rule's ID, as in a declaration. A list of rules is saved
 #' as any R object, and is checked against any table with the columns it names.
+#' With a type, the report lists its columns and rules, then the rules given.
 #'
-#' @param x A value of a table, or a data frame. Any other object for a type of other
-#'   values, which is checked as a whole.
-#' @param against A [rule()], a list of rules, or a type: an R8 type object, or a field
-#'   type such as [type_table()].
+#' @param x A value of `dyn(Tabular)`: a data frame or a value of a table.
+#' @param type Optional: A table type, an R8 table type object or [type_table()].
+#' @param rules Optional List of [rule()]: Rules, such as
+#'   `list(adult = rule(age >= 18))`.
 #' @param limit Integer: The problems listed for each rule.
 #' @param n_threads Optional Integer [1, Inf): The threads that the work in Rust may
 #'   use; `NULL` takes `getOption("r8.n_threads")`, whose default is half the logical
@@ -50,14 +51,20 @@
 #' )
 #' report <- r8check(
 #'   visits,
-#'   list(pressures = rule(dbp < sbp), age = rule(age <= 130))
+#'   rules = list(pressures = rule(dbp < sbp), age = rule(age <= 130))
 #' )
 #' report
 #' report$problems
 #' r8filter(report$problems, rule(rule == "age"))
 #'
 #' @export
-r8check <- function(x, against, limit = 1000L, n_threads = NULL) {
+r8check <- function(
+  x,
+  type = NULL,
+  rules = NULL,
+  limit = 1000L,
+  n_threads = NULL
+) {
   threads_of(n_threads)
   if (
     !is.numeric(limit) ||
@@ -69,15 +76,12 @@ r8check <- function(x, against, limit = 1000L, n_threads = NULL) {
   ) {
     refuse_argument("r8check", "limit", limit, "rows", "r8_argument_error")
   }
-  against <- checked_against(against)
+  against <- checked_against(type, rules, "r8check")
   type <- against[["type"]]
-  table <- table_given(x)
-  if (is.null(table) && is.null(type)) {
-    refuse_argument("r8check", "x", x, "table", "r8_argument_error")
+  if (!is.null(type) && !is_table_type(type)) {
+    refuse_argument("r8check", "type", type, "check_type", "r8_argument_error")
   }
-  if (is.null(table) || (!is.null(type) && !is_table_type(type))) {
-    return(object_report(x, type))
-  }
+  table <- table_given(x, "r8check")
   res <- r8_report(
     table[["columns"]],
     table[["value"]],
@@ -86,12 +90,7 @@ r8check <- function(x, against, limit = 1000L, n_threads = NULL) {
     as.integer(limit)
   )
   if (is.character(res)) {
-    r8_abort(
-      toupper(substr(res, 1L, 1L)),
-      substring(res, 2L),
-      ".",
-      class = "r8_argument_error"
-    )
+    r8_fail("refused_sentence", message = res, class = "r8_argument_error")
   }
   table_report(res, against)
 } # /R8::r8check
@@ -102,12 +101,15 @@ r8check <- function(x, against, limit = 1000L, n_threads = NULL) {
 #'
 #' `r8validate(x)` checks an R8 value against its own type again, rules included: a
 #' value built by its constructor is valid, and one that other code changed in place
-#' may not be. With `against`, any object is held against a type or rules. What does
-#' not satisfy them is an error; [r8check()] reports it instead.
+#' may not be. With `type`, any object is held against a type, and with `rules`, a
+#' table against rules, with a table type too. What does not satisfy them is an
+#' error; [r8check()] reports it instead.
 #'
-#' @param x An R8 value, or, with `against`, any object.
-#' @param against Optional: A field type, such as `type_table(...)` or
-#'   `vec(type_double())`, an R8 type object, a [rule()], or a list of rules.
+#' @param x An R8 value; with `type`, any object; with `rules`, a value of
+#'   `dyn(Tabular)`.
+#' @param type Optional: A field type, such as `type_table(...)` or
+#'   `vec(type_double())`, or an R8 type object.
+#' @param rules Optional List of [rule()]: Rules over the rows of a table.
 #' @param complete Logical: Require every context and computed field of an R8 value to
 #'   be present.
 #'
@@ -121,31 +123,44 @@ r8check <- function(x, against, limit = 1000L, n_threads = NULL) {
 #' r8validate(Fit())
 #' try(r8validate(Fit(), complete = TRUE))
 #' try(r8validate(c(1, -1), vec(type_double(min = 0))))
-#' try(r8validate(data.frame(lo = 2, hi = 1), rule(lo <= hi)))
+#' try(r8validate(data.frame(lo = 2, hi = 1), rules = list(rule(lo <= hi))))
 #' options(op)
 #'
 #' @export
-r8validate <- function(x, against = NULL, complete = FALSE) {
+r8validate <- function(x, type = NULL, rules = NULL, complete = FALSE) {
   check_flag(complete, "complete", "r8_argument_error")
-  if (!is.null(against)) {
+  if (!is.null(type) || !is.null(rules)) {
     name <- substitute(x)
     name <- if (is.symbol(name)) as.character(name) else "x"
-    held <- checked_against(against)
-    if (is.null(held[["type"]])) {
-      report <- r8check(x, against, limit = 5L)
+    held <- checked_against(type, rules, "r8validate")
+    if (!is.null(held[["rules"]])) {
+      if (!is.null(held[["type"]]) && !is_table_type(held[["type"]])) {
+        refuse_argument(
+          "r8validate",
+          "type",
+          held[["type"]],
+          "check_type",
+          "r8_argument_error"
+        )
+      }
+      if (!is_tabular(x)) {
+        refuse_argument("r8validate", "x", x, "tabular", "r8_argument_error")
+      }
+      report <- r8check(x, held[["type"]], held[["rules"]], limit = 5L)
       if (!report_holds(report)) {
-        r8_abort(
-          "Invalid `",
-          name,
-          "`: ",
-          paste(report_lines(report), collapse = "\n"),
+        r8_fail(
+          "report_invalid",
+          name = name,
+          lines = report_lines(report),
           class = "r8_value_error",
           data = list(report = report)
         )
       }
       return(invisible(x))
     }
-    table <- if (is_table_type(held[["type"]])) table_given(x)
+    table <- if (is_table_type(held[["type"]]) && is_tabular(x)) {
+      table_given(x, "r8validate")
+    }
     res <- r8_check_object(x, table[["columns"]], held[["type"]], name)
     if (!is.null(res)) {
       value_abort(
@@ -167,12 +182,11 @@ r8validate <- function(x, against = NULL, complete = FALSE) {
   if (complete) {
     pending <- pending_fields(x)
     if (length(pending) > 0L) {
-      r8_abort(
-        "`",
-        value_type(x),
-        "` has pending fields: ",
-        paste0("`", names(pending), "` (", pending, ")", collapse = ", "),
-        ". r8resolve() fills them.",
+      r8_fail(
+        "pending_fields",
+        type = value_type(x),
+        fields = names(pending),
+        policies = unname(pending),
         class = "r8_value_error"
       )
     }
@@ -184,43 +198,49 @@ r8validate <- function(x, against = NULL, complete = FALSE) {
 # %% checked_against ----
 #' What an object is held against
 #'
-#' @param against A rule, a list of rules, or a type.
+#' @param type Optional: An R8 type object or a field type.
+#' @param rules Optional List: Rules.
+#' @param fun Character: The function, for messages.
 #'
-#' @return List: `type`, or `rules`; signals `r8_argument_error`.
+#' @return List: `type` and `rules`, each `NULL` when not given; signals
+#'   `r8_argument_error`.
 #'
 #' @keywords internal
 #' @noRd
-checked_against <- function(against) {
-  if (inherits(against, "r8_type")) {
-    ensure_registered(against)
-    return(list(type = against))
+checked_against <- function(type, rules, fun) {
+  if (is.list(rules) && !is.object(rules) && length(rules) == 0L) {
+    rules <- NULL
   }
-  if (inherits(against, "r8_field_type")) {
-    return(list(type = against))
+  if (is.null(type) && is.null(rules)) {
+    r8_fail("checked_against_nothing", fun = fun, class = "r8_argument_error")
   }
-  if (inherits(against, "r8_rule")) {
-    against <- list(against)
+  if (inherits(type, "r8_type")) {
+    ensure_registered(type)
+  } else if (!is.null(type) && !inherits(type, "r8_field_type")) {
+    refuse_argument(fun, "type", type, "check_type", "r8_argument_error")
   }
-  if (!is.list(against) || is.object(against) || length(against) == 0L) {
-    refuse_argument(
-      "r8check",
-      "against",
-      against,
-      "against",
-      "r8_argument_error"
-    )
+  if (is.null(rules)) {
+    return(list(type = type, rules = NULL))
   }
-  rules <- as_rules(against, "against", "r8_argument_error")
-  ids <- unlist(lapply(rules, `[[`, "id"))
+  if (!inherits(rules, "r8_rule") && (!is.list(rules) || is.object(rules))) {
+    refuse_argument(fun, "rules", rules, "rules", "r8_argument_error")
+  }
+  rules <- as_rules(rules, "rules", "r8_argument_error")
+  # The IDs of the type's rules and of the rules given are one set.
+  own <- if (inherits(type, "r8_table_type")) {
+    r8_type_ir(attr(type, "r8_name"))[["rules"]]
+  } else if (inherits(type, "r8_field_type")) {
+    type[["rules"]]
+  }
+  ids <- unlist(lapply(c(own, rules), `[[`, "id"))
   if (anyDuplicated(ids) > 0L) {
-    r8_abort(
-      "Two rules of `against` have the ID `",
-      ids[[anyDuplicated(ids)]],
-      "`.",
+    r8_fail(
+      "checked_against_two_rules_of",
+      ids = ids[[anyDuplicated(ids)]],
       class = "r8_argument_error"
     )
   }
-  list(rules = rules)
+  list(type = type, rules = rules)
 } # /R8::checked_against
 
 
@@ -242,23 +262,19 @@ is_table_type <- function(type) {
 # %% table_given ----
 #' The columns of a table given to a check
 #'
-#' @param x Object.
+#' @param x Object: A value of `dyn(Tabular)`.
+#' @param fun Character: The function, for messages.
 #'
 #' @return List with `columns`, a list by name, and `value`, a value of a table or
-#'   `NULL`; `NULL` for an object that is no table.
+#'   `NULL`; an object without an impl of `Tabular` raises `r8_argument_error`.
 #'
 #' @keywords internal
 #' @noRd
-table_given <- function(x) {
+table_given <- function(x, fun) {
   if (inherits(x, "r8_table") && is_value(x)) {
     return(list(columns = as.list(x), value = x))
   }
-  if (!is.data.frame(x)) {
-    return(NULL)
-  }
-  columns <- as.list(unclass(x))
-  attributes(columns) <- list(names = names(x))
-  list(columns = columns, value = NULL)
+  list(columns = tabular_value(x, fun)[["columns"]], value = NULL)
 } # /R8::table_given
 
 
@@ -277,11 +293,12 @@ table_report <- function(res, against) {
   type <- against[["type"]]
   rules <- against[["rules"]]
   if (!is.null(type)) {
-    rules <- if (inherits(type, "r8_type")) {
+    own <- if (inherits(type, "r8_type")) {
       r8_type_ir(attr(type, "r8_name"))[["rules"]]
     } else {
       type[["rules"]]
     }
+    rules <- c(own, rules)
   }
   labels <- vapply(
     seq_along(rules),
@@ -399,43 +416,6 @@ column_requirement <- function(type, lines) {
   }
   out
 } # /R8::column_requirement
-
-
-# %% object_report ----
-#' The report of an object that is no table
-#'
-#' @param x Object.
-#' @param type A type.
-#'
-#' @return A value of `R8::Report`, with one row in `rules`.
-#'
-#' @keywords internal
-#' @noRd
-object_report <- function(x, type) {
-  found <- r8_report_object(x, type)
-  n <- length(found[["code"]])
-  name <- type_label(type)
-  type_report(
-    type = name,
-    rows = 1L,
-    rules = report_rules_type(
-      rule = name,
-      requirement = name,
-      checked = 1L,
-      failed = as.integer(n > 0L),
-      missing = 0L,
-      errors = 0L
-    ),
-    problems = report_problems_type(
-      rule = rep(name, n),
-      row = as.integer(found[["row"]]),
-      columns = as.character(found[["path"]]),
-      found = as.character(found[["found"]]),
-      code = as.character(found[["code"]]),
-      message = as.character(found[["message"]])
-    )
-  )
-} # /R8::object_report
 
 
 # %% type_label ----

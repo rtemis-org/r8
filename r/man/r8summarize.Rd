@@ -12,8 +12,7 @@ r8summarize(x, columns, by = NULL, n_threads = NULL)
 \item{columns}{Named list of \code{\link[=calc]{calc()}} values: The summaries, by the names of the
 result's columns.}
 
-\item{by}{Optional Character or numeric: The key columns, by name or by
-position.}
+\item{by}{Optional Character: The key columns, by name.}
 
 \item{n_threads}{Optional Integer [1, Inf): The threads that the work in Rust may
 use; \code{NULL} takes \code{getOption("r8.n_threads")}, whose default is half the logical

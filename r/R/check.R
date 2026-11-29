@@ -38,30 +38,15 @@ signature_abort <- function(key, ...) {
   # A function's key is its qualified name, and a method's `"Trait|method"`.
   if (!grepl("|", key, fixed = TRUE)) {
     pkg <- r8_namespace_owner(sub("::.*$", "", key))
-    r8_abort(
-      "`",
-      key,
-      "()` is not registered",
-      if (nzchar(pkg) && isNamespaceLoaded(pkg)) {
-        paste0(
-          ", and `",
-          pkg,
-          "` is loaded: its `.onLoad()` registers its declarations with ",
-          "R8::r8register()"
-        )
-      } else {
-        "; load the package that declares it"
-      },
-      ".",
+    r8_fail(
+      "function_not_registered",
+      key_text = key,
+      pkg = pkg,
+      loaded = nzchar(pkg) && isNamespaceLoaded(pkg),
       class = "r8_dispatch_error"
     )
   }
-  r8_abort(
-    "`",
-    sub("|", "` is not a registered trait (method `", key, fixed = TRUE),
-    "`); load the package that declares it.",
-    class = "r8_dispatch_error"
-  )
+  r8_fail("trait_unregistered", key_text = key, class = "r8_dispatch_error")
 } # /R8::signature_abort
 
 
@@ -242,18 +227,11 @@ compiled_abort <- function(code, message, call) {
     message <- "the compiled code returned an error without a message"
   }
   panic <- identical(code, "panic")
-  r8_abort(
-    if (panic) {
-      paste0(
-        "the compiled code panicked, which is a defect of its package: ",
-        message
-      )
-    } else {
-      message
-    },
-    " [",
-    code,
-    "]",
+  r8_fail(
+    "compiled_error",
+    message = message,
+    code = code,
+    panic = panic,
     class = c(if (panic) "r8_panic", "r8_compiled_error"),
     call = call,
     data = list(code = code)
@@ -273,20 +251,10 @@ compiled_abort <- function(code, message, call) {
 #' @noRd
 native_abort <- function(key, ...) {
   pkg <- r8_namespace_owner(sub("::.*$", "", key))
-  r8_abort(
-    "The body of `",
-    key,
-    "()` is in Rust, and ",
-    if (nzchar(pkg)) {
-      paste0(
-        "package '",
-        pkg,
-        "' has not registered it; load the package again"
-      )
-    } else {
-      "no loaded package registers it; load the package that declares it"
-    },
-    ".",
+  r8_fail(
+    "rust_body_unregistered",
+    key_text = key,
+    pkg = pkg,
     class = "r8_dispatch_error"
   )
 } # /R8::native_abort

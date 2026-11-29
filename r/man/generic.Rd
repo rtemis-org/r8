@@ -49,7 +49,7 @@ first dispatched argument. A method may declare a type that fits it
 (\link{implement<-}). A replacement generic returns a value of its argument's
 type and declares none.}
 
-\item{rules}{A \code{\link[=rule]{rule()}}, or a list of rules, over the typed parameters, which
+\item{rules}{List of \code{\link[=rule]{rule()}}: The rules over the typed parameters, which
 every call satisfies once each argument satisfies its type, before the method
 is chosen.}
 

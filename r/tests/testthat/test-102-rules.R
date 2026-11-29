@@ -8,12 +8,12 @@
 # reported, and that rules on one field, across fields, and under a
 # condition hold or report a violation.
 
-test_that("rules takes one rule() or a list of them", {
+test_that("rules takes a list of rule() calls, of one rule too", {
   declare_in("rulesone", {
     S <- new_struct(
       "S",
       fields = list(lo = type_double(), hi = type_double()),
-      rules = rule(lo < hi, message = "lo is below hi.", id = "LO_HI")
+      rules = list(rule(lo < hi, message = "lo is below hi.", id = "LO_HI"))
     )
     expect_s3_class(S(lo = 1, hi = 2), "r8_value")
     expect_error(
@@ -28,6 +28,40 @@ test_that("rules takes one rule() or a list of them", {
         rules = list(rule(lo > 0, message = "m", id = "A"), "lo > 0")
       ),
       "`rules[[2]]` is not a rule()",
+      fixed = TRUE,
+      class = "r8_declaration_error"
+    )
+    refused <- function(expr) {
+      expect_error(
+        expr,
+        "`rules` is one rule(); `rules` takes a list of rules: rules = list(rule(lo > 0, when = hi > 1)).",
+        fixed = TRUE,
+        class = "r8_declaration_error"
+      )
+    }
+    one <- rule(lo > 0, when = hi > 1)
+    fields <- list(lo = type_double(), hi = type_double())
+    refused(new_struct("T", fields = fields, rules = one))
+    refused(new_table_type("T", columns = fields, rules = one))
+    refused(type_table(fields, rules = one))
+    refused(variant(fields = fields, rules = one))
+    refused(new_function(
+      "f",
+      function(lo = arg_double(), hi = arg_double()) lo,
+      rules = one
+    ))
+    refused(generic(
+      "g",
+      params(lo = arg_double(), hi = arg_double()),
+      rules = one
+    ))
+    refused(trait_method(
+      params(lo = arg_double(), hi = arg_double()),
+      rules = one
+    ))
+    expect_error(
+      new_struct("T", fields = fields, rules = "lo > 0"),
+      "`rules` is a list of rule() calls.",
       fixed = TRUE,
       class = "r8_declaration_error"
     )
@@ -101,7 +135,7 @@ test_that("a name that is not a field names the nearest field and val()", {
       new_struct(
         "S",
         fields = list(values = vec(type_double())),
-        rules = rule(length(valeus) > 0, message = "m", id = "A")
+        rules = list(rule(length(valeus) > 0, message = "m", id = "A"))
       ),
       "the nearest field is `values`; if `valeus` is an R variable, write `val(valeus)`",
       fixed = TRUE,
@@ -161,7 +195,7 @@ test_that("strict equality of computed doubles is a declaration error", {
       new_struct(
         "S",
         fields = list(a = type_double(), b = type_double()),
-        rules = rule(a + b == 1, message = "m", id = "SUM")
+        rules = list(rule(a + b == 1, message = "m", id = "SUM"))
       ),
       "abs(a - b) <= 1e-9",
       fixed = TRUE,
@@ -416,7 +450,7 @@ test_that("the name of a rule in a list is its ID", {
   )
   # A name is no part of a value: one made before is of the type after.
   x <- declare_in("rn6", {
-    T <- new_struct("T", fields = fields, rules = rule(lo <= hi))
+    T <- new_struct("T", fields = fields, rules = list(rule(lo <= hi)))
     T(lo = 1, hi = 2)
   })
   T <- declare_in("rn6", {
@@ -460,7 +494,7 @@ test_that("a comparison with a missing constant is refused, in R and in JSONLogi
     refused(new_struct(
       "Seeded",
       fields = list(seed = option(type_integer())),
-      rules = rule(json_ir("{\"!==\":[{\"var\":\"seed\"},null]}"))
+      rules = list(rule(json_ir("{\"!==\":[{\"var\":\"seed\"},null]}")))
     )),
     "rule_missing_constant",
     fixed = TRUE
@@ -468,10 +502,10 @@ test_that("a comparison with a missing constant is refused, in R and in JSONLogi
   S <- new_struct(
     "Seeded",
     fields = list(seed = option(type_integer()), n = type_integer()),
-    rules = rule(
+    rules = list(rule(
       n > 0L,
       when = json_ir("{\"!\":{\"is_null\":{\"var\":\"seed\"}}}")
-    )
+    ))
   )
   expect_true(inherits(S(seed = 1L, n = 1L), "r8_value"))
 })

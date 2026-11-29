@@ -301,6 +301,22 @@ r8_name_problem <- function(x) .Call(wrap__r8_name_problem, x)
 #' @noRd
 r8_variant_problem <- function(has_of, has_fields, has_rules) .Call(wrap__r8_variant_problem, has_of, has_fields, has_rules)
 
+#' The problem of a type object given as the columns or the fields of a
+#' declaration, or `""`: a declaration copies the columns of a table type, or
+#' the fields of a struct type, and no rule and no openness of it, so a rule
+#' that the object holds, or a table open to other columns, is stated in the
+#' call.
+#'
+#' @param x A registered type object or a field type.
+#' @param kind Character \{"table", "struct"\}: What the declaration takes.
+#' @param no_rules Logical: The call does not state `rules`.
+#' @param no_open Logical: The call does not state `open`.
+#' @param name Character: The declared type's name.
+#' @return Character: The message, or `""`.
+#' @keywords internal
+#' @noRd
+r8_copied_parts <- function(x, kind, no_rules, no_open, name) .Call(wrap__r8_copied_parts, x, kind, no_rules, no_open, name)
+
 #' The package that owns a namespace, without claiming it.
 #'
 #' @param namespace Character: The namespace.
@@ -506,6 +522,15 @@ r8_function_document <- function(name) .Call(wrap__r8_function_document, name)
 #' @keywords internal
 #' @noRd
 r8_field_type_json <- function(type) .Call(wrap__r8_field_type_json, type)
+
+#' The text of the error `key`, with the facts it names.
+#'
+#' @param key Character: The message.
+#' @param facts List: The facts, by name.
+#' @return Character: The message.
+#' @keywords internal
+#' @noRd
+r8_error_text <- function(key, facts) .Call(wrap__r8_error_text, key, facts)
 
 #' Removes the function bodies that `package` registered, whose library
 #' unloads.
@@ -725,6 +750,41 @@ r8_date_literals <- function(x, datetime) .Call(wrap__r8_date_literals, x, datet
 #' @keywords internal
 #' @noRd
 r8_rule_operators <- function() .Call(wrap__r8_rule_operators)
+
+#' The text of a registered type object: the header `<r8 kind name vN>`, with
+#' the type it extends, its description, its fields, columns, or variants, and
+#' its rules.
+#'
+#' @param name Character: The qualified name.
+#' @param texts List: `defaults`, `invariants`, and `whens`, the R texts of the
+#'   declaration's defaults and rules (`declaration_texts()`).
+#' @return Character: The lines.
+#' @keywords internal
+#' @noRd
+r8_type_lines <- function(name, texts) .Call(wrap__r8_type_lines, name, texts)
+
+#' The text of a field type: its notation, and for a table one line per column,
+#' as a table type prints.
+#'
+#' @param type An `r8_field_type`.
+#' @param texts List: `defaults`, `invariants`, and `whens`, the R texts of a
+#'   table's defaults and rules (`declaration_texts()`).
+#' @return Character: The lines.
+#' @keywords internal
+#' @noRd
+r8_field_type_lines <- function(type, texts) .Call(wrap__r8_field_type_lines, type, texts)
+
+#' The text of an object that a declaration is written with: a field, a rule,
+#' a variant, parameters, a method, or a host class, from its members.
+#'
+#' @param kind Character \{"field", "rule", "calc", "variant", "params",
+#'   "trait_method", "impl_method", "host_class"\}: The object.
+#' @param facts List: The object's members, and the R texts of its rules and
+#'   defaults; `format()` of each class names them.
+#' @return Character: The lines.
+#' @keywords internal
+#' @noRd
+r8_format_lines <- function(kind, facts) .Call(wrap__r8_format_lines, kind, facts)
 
 #' The closing line of the problems of a table whose extra columns of doubles
 #' hold infinite values (`not_finite`) or NaN (`nan_value`): the call that admits
@@ -1095,7 +1155,8 @@ r8_ft_table <- function(columns, open, rules) .Call(wrap__r8_ft_table, columns, 
 #' @noRd
 r8_default_canonical <- function(x, type) .Call(wrap__r8_default_canonical, x, type)
 
-#' The rows of a table held against rules, or against a table type.
+#' The rows of a table held against rules, against a table type, or against both:
+#' the type's columns and rules, then the rules given.
 #'
 #' @param columns List: The columns by name.
 #' @param value A value of a table, or `NULL`.
@@ -1106,15 +1167,6 @@ r8_default_canonical <- function(x, type) .Call(wrap__r8_default_canonical, x, t
 #' @keywords internal
 #' @noRd
 r8_report <- function(columns, value, rules, type, limit) .Call(wrap__r8_report, columns, value, rules, type, limit)
-
-#' The problems of an object that is not a table, held against a type.
-#'
-#' @param x An object.
-#' @param type A field type, or an R8 type.
-#' @return List, as `written()` gives it.
-#' @keywords internal
-#' @noRd
-r8_report_object <- function(x, type) .Call(wrap__r8_report_object, x, type)
 
 #' The notation of a field type (`rtemis_r8::ir::notation`).
 #'

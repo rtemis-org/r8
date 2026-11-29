@@ -66,10 +66,7 @@
 r8register <- function(pkgname = NULL) {
   ns <- if (is.null(pkgname)) topenv(parent.frame()) else asNamespace(pkgname)
   if (!isNamespace(ns)) {
-    r8_abort(
-      "r8register() is called from a package's .onLoad().",
-      class = "r8_declaration_error"
-    )
+    r8_fail("r8register_r8register_is_called", class = "r8_declaration_error")
   }
   pkg <- getNamespaceName(ns)
   table <- if (exists(".__r8__", envir = ns, inherits = FALSE)) {
@@ -157,22 +154,13 @@ check_namespaces <- function(pkg) {
   )))
   p <- r8_check_namespaces(r8_package_namespaces(pkg), as.character(imports))
   if (length(p[["code"]]) > 0L) {
-    r8_abort(
-      "The declarations of package '",
-      pkg,
-      "' do not agree:\n",
-      paste0(
-        "- ",
-        p[["message"]],
-        " [",
-        p[["code"]],
-        " at ",
-        p[["namespace"]],
-        ":",
-        p[["path"]],
-        "]",
-        collapse = "\n"
-      ),
+    r8_fail(
+      "package_declarations_disagree",
+      pkg = pkg,
+      messages = p[["message"]],
+      codes = p[["code"]],
+      namespaces = p[["namespace"]],
+      paths = p[["path"]],
       class = "r8_declaration_error"
     )
   }
@@ -421,12 +409,10 @@ check_signatures <- function(problems, pkg) {
     },
     character(1)
   )
-  r8_abort(
-    "The compiled impls of package '",
-    pkg,
-    "' do not have the signatures that their traits declare:\n",
-    paste(lines, collapse = "\n"),
-    "\nThe Rust method or the declaration of its trait changes [impl_signature].",
+  r8_fail(
+    "impl_signatures_differ",
+    pkg = pkg,
+    lines = lines,
     class = "r8_declaration_error"
   )
 } # /R8::check_signatures
@@ -455,34 +441,16 @@ check_trait_registered <- function(name, pkg) {
   namespace <- sub("::.*$", "", name)
   owner <- r8_namespace_owner(namespace)
   provider <- r8_namespace_providers()[[namespace]]
-  r8_abort(
-    if (nzchar(pkg)) {
-      paste0("Package '", pkg, "' implements `")
-    } else {
-      "An impl of `"
-    },
-    name,
-    "`, which is not registered: ",
-    if (nzchar(owner)) {
-      paste0(
-        "package '",
-        owner,
-        "' ",
-        utils::packageVersion(owner),
-        " is loaded and declares no such trait."
-      )
-    } else if (length(provider) > 0L) {
-      paste0(
-        "package '",
-        provider[[1L]],
-        "' declares the namespace `",
-        namespace,
-        "` and is not loaded. Import from it in NAMESPACE, so that it loads first: ",
-        import_directive(provider[[1L]], sub("^.*::", "", name)),
-        "."
-      )
-    } else {
-      paste0("no installed package declares the namespace `", namespace, "`.")
+  r8_fail(
+    "impl_trait_unregistered",
+    pkg = pkg,
+    name = name,
+    owner = owner,
+    version = if (nzchar(owner)) as.character(utils::packageVersion(owner)),
+    provider = if (length(provider) > 0L) provider[[1L]],
+    namespace = namespace,
+    imports = if (!nzchar(owner) && length(provider) > 0L) {
+      import_directive(provider[[1L]], sub("^.*::", "", name))
     },
     class = "r8_declaration_error"
   )
@@ -618,12 +586,10 @@ check_functions <- function(pkg, exported, in_rust, in_r) {
     }
   }
   if (length(problems) > 0L) {
-    r8_abort(
-      "The functions of package '",
-      pkg,
-      "' whose bodies are in Rust do not match its compiled exports:\n",
-      paste0("- ", problems, collapse = "\n"),
-      "\nThe Rust function or the declaration in R changes [function_signature].",
+    r8_fail(
+      "rust_functions_differ",
+      pkg = pkg,
+      problems = problems,
       class = "r8_declaration_error"
     )
   }
@@ -670,17 +636,11 @@ check_exports <- function(pkg, compared, rust_stored) {
   )
   if (length(problems) > 0L) {
     regenerate <- any(status %in% c("missing", "differs"))
-    r8_abort(
-      "The R8 declarations of package '",
-      pkg,
-      "' do not match its compiled exports:\n",
-      paste0("- ", problems, collapse = "\n"),
-      if (regenerate) {
-        paste0(
-          "\nR8::r8document_rust() regenerates R/r8-types.R from the ",
-          "declarations in Rust."
-        )
-      },
+    r8_fail(
+      "declarations_differ_exports",
+      pkg = pkg,
+      problems = problems,
+      regenerate = regenerate,
       class = "r8_declaration_error"
     )
   }
@@ -707,10 +667,9 @@ check_exports <- function(pkg, compared, rust_stored) {
 compiled_method <- function(trait_name, tuple, method, pkg) {
   trait <- .r8_traits[[trait_name]]
   if (is.null(trait)) {
-    r8_abort(
-      "The trait `",
-      trait_name,
-      "` of a compiled impl is not registered.",
+    r8_fail(
+      "compiled_method_trait",
+      trait_name = trait_name,
       class = "r8_declaration_error"
     )
   }

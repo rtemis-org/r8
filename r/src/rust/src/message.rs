@@ -115,33 +115,36 @@ fn r8_message_line(timestamp: &str, text: &str, caller: &str) -> String {
     line(timestamp, text, Some(caller))
 }
 
+/// The first string of the attribute `name` of `x`, or `""`.
+fn attr_text(x: extendr_api::SEXP, name: extendr_api::SEXP) -> String {
+    use crate::rview::{attr, sexptype, string_elt};
+    let a = attr(x, name);
+    if sexptype(a) == extendr_ffi::SEXPTYPE::STRSXP {
+        string_elt(a, 0).map(|s| s.into_owned()).unwrap_or_default()
+    } else {
+        String::new()
+    }
+}
+
 /// What the R object `x` is, as a message names it: `a data frame`, `a value of
 /// `R8::Raven``.
 fn input_text(x: extendr_api::SEXP) -> String {
     use crate::rview::{
-        attr, inherits, is_null, sexptype, string_elt, sym_class, sym_r8_name, xlen,
+        attr, inherits, is_null, sexptype, string_elt, sym_class, sym_r8_function, sym_r8_name,
+        xlen,
     };
     use extendr_ffi::SEXPTYPE;
     if is_null(x) {
         return "NULL".to_string();
     }
-    let named = |what: &str| {
-        let name = attr(x, sym_r8_name());
-        let n = if sexptype(name) == SEXPTYPE::STRSXP {
-            string_elt(name, 0).unwrap_or_default()
-        } else {
-            Default::default()
-        };
-        format!("{what} `{n}`")
-    };
     if let Some(t) = crate::value::type_name(x) {
         return format!("a value of `{t}`");
     }
     if inherits(x, "r8_function") {
-        return named("the typed function");
+        return format!("the typed function `{}`", attr_text(x, sym_r8_function()));
     }
     if inherits(x, "r8_type") {
-        return named("the R8 type");
+        return format!("the R8 type `{}`", attr_text(x, sym_r8_name()));
     }
     if inherits(x, "r8_field_type") {
         return "a field type".to_string();
@@ -186,8 +189,8 @@ fn expected(key: &str) -> (&'static str, Wants) {
         "value" => ("an R8 value", Wants::Value),
         "typed_function" => ("a typed function of new_function()", Wants::TypedFunction),
         "typed_functions" => (
-            "a typed function of new_function(), or a list of them",
-            Wants::TypedFunction,
+            "a list of typed functions of new_function()",
+            Wants::TypedFunctions,
         ),
         "function_body" => (
             "a function written in R, such as function(x = arg_double()) x",
@@ -200,14 +203,29 @@ fn expected(key: &str) -> (&'static str, Wants) {
         "context" => ("a named list of the values of context fields", Wants::Other),
         "rows" => ("a number of rows, such as 1000", Wants::Other),
         "table" => (
-            "a table, such as Raven(data), or a data frame",
+            "a table, such as r8to_raven(data), or a data frame",
             Wants::Table,
         ),
-        "against" => ("a rule(), a list of rules, or a type", Wants::Other),
+        "tabular" => (
+            "a value of dyn(R8::Tabular), such as a data frame or a table",
+            Wants::Tabular,
+        ),
+        "check_type" => (
+            "a table type, an R8 table type object or type_table()",
+            Wants::CheckType,
+        ),
+        "rules" => (
+            "a list of rules, such as list(rule(age >= 0))",
+            Wants::Other,
+        ),
         "layout" => ("an R8 value, a list, or a data frame", Wants::Other),
         "rule" => ("a rule, such as rule(age >= 18)", Wants::Other),
         "columns_list" => ("a named list, such as list(bmi = w / h^2)", Wants::Other),
         "column_name" => ("the name of a new column, one string", Wants::Other),
+        "compression" => (
+            "one of \"gzip\", \"none\", \"bzip2\", and \"xz\"",
+            Wants::Compression,
+        ),
         "flags_type" => (
             "type_double() with `infinite = TRUE`, `nan = TRUE`, or both, and no bounds",
             Wants::Other,
@@ -241,16 +259,22 @@ enum Wants {
     Type,
     Value,
     TypedFunction,
+    TypedFunctions,
     Table,
+    Tabular,
+    CheckType,
     Schema,
     Json,
     JsonSchema,
+    Compression,
     Other,
 }
 
 /// The call that gives what an argument wants from what `x` is, or `""`.
 fn hint(x: extendr_api::SEXP, arg: &str, wants: Wants) -> String {
-    use crate::rview::{attr, inherits, is_null, sexptype, string_elt, sym_class, sym_r8_name};
+    use crate::rview::{
+        attr, inherits, is_null, sexptype, string_elt, sym_class, sym_dim, sym_r8_name, xlen,
+    };
     use extendr_ffi::SEXPTYPE;
     let value = crate::value::type_name(x).is_some();
     let data_frame = inherits(x, "data.frame");
@@ -277,17 +301,36 @@ fn hint(x: extendr_api::SEXP, arg: &str, wants: Wants) -> String {
                 short(type_name())
             )
         }
-        Wants::Value | Wants::Table if data_frame || list => {
-            format!("; Raven({arg}) makes a table of a data frame or of a named list of columns")
+        Wants::Value | Wants::Table if data_frame => {
+            format!("; r8to_raven({arg}) makes a table of a data frame")
         }
-        Wants::TypedFunction if function => {
+        Wants::Value | Wants::Table | Wants::Tabular if list => {
+            format!("; do.call(Raven, {arg}) makes a table of a named list of columns")
+        }
+        Wants::Tabular if sexptype(x) != SEXPTYPE::VECSXP && !is_null(attr(x, sym_dim())) => {
+            format!("; as.data.frame({arg}) gives a data frame of a matrix")
+        }
+        Wants::CheckType if list || inherits(x, "r8_rule") => {
+            "; `rules` takes a list of rules".to_string()
+        }
+        Wants::TypedFunction | Wants::TypedFunctions if function => {
             "; new_function() declares a typed function".to_string()
         }
-        Wants::Schema if data_frame || list => {
-            format!("; r8schema(Raven({arg})) gives the schema of its columns")
+        Wants::TypedFunctions if inherits(x, "r8_function") => {
+            let q = attr_text(x, crate::rview::sym_r8_function());
+            format!(": {arg} = list({})", crate::format::r_symbol(&short(q)))
         }
-        Wants::Json if data_frame || list => {
-            format!("; r8to_json(Raven({arg})) writes it as a table")
+        Wants::Schema if data_frame => {
+            format!("; r8schema(r8to_raven({arg})) gives the schema of its columns")
+        }
+        Wants::Schema if list => {
+            format!("; r8schema(do.call(Raven, {arg})) gives the schema of its columns")
+        }
+        Wants::Json if data_frame => {
+            format!("; r8to_json(r8to_raven({arg})) writes it as a table")
+        }
+        Wants::Json if list => {
+            format!("; r8to_json(do.call(Raven, {arg})) writes it as a table")
         }
         Wants::Schema | Wants::Json if function => {
             "; new_function() declares a typed function".to_string()
@@ -301,6 +344,13 @@ fn hint(x: extendr_api::SEXP, arg: &str, wants: Wants) -> String {
             format!("; declare a type of it first, new_table_type(\"Name\", columns = {arg})")
         }
         Wants::JsonSchema if function => "; new_function() declares a typed function".to_string(),
+        Wants::Compression if sexptype(x) == SEXPTYPE::LGLSXP && xlen(x) == 1 => {
+            if unsafe { *extendr_ffi::LOGICAL(x) } == 0 {
+                ": compression = \"none\" writes the file without one".to_string()
+            } else {
+                ": compression = \"gzip\" compresses the file".to_string()
+            }
+        }
         _ => String::new(),
     }
 }

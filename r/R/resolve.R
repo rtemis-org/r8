@@ -53,18 +53,10 @@ r8resolve <- function(x, context = list()) {
   pending <- pending_fields(x)
   unknown <- setdiff(names(context), names(pending[pending == "context"]))
   if (length(unknown) > 0L) {
-    r8_abort(
-      "`context` names ",
-      paste0("`", unknown, "`", collapse = ", "),
-      ", which ",
-      if (length(unknown) == 1L) {
-        "is not an absent context field"
-      } else {
-        "are not absent context fields"
-      },
-      " of `",
-      value_type(x),
-      "`.",
+    r8_fail(
+      "context_unknown",
+      unknown = unknown,
+      type = value_type(x),
       class = "r8_value_error"
     )
   }

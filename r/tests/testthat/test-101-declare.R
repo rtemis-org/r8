@@ -764,12 +764,12 @@ test_that("variant() refuses parts it would drop", {
       class = "r8_declaration_error"
     )
     expect_error(
-      variant(of = S, rules = rule(x > 0)),
+      variant(of = S, rules = list(rule(x > 0))),
       "takes no rules of its own",
       class = "r8_declaration_error"
     )
     expect_error(
-      variant(rules = rule(x > 0)),
+      variant(rules = list(rule(x > 0))),
       "a variant without fields takes no rules",
       class = "r8_declaration_error"
     )

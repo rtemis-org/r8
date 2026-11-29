@@ -69,13 +69,10 @@ check_dispatch <- function(dispatch, args, label, replacement = FALSE) {
   # The arguments of `implement<-` after the types it names.
   reserved <- intersect(dispatch %||% args[[1L]], c("return_type", "value"))
   if (length(reserved) > 0L) {
-    r8_abort(
-      "`",
-      label,
-      "` dispatches on `",
-      reserved[[1L]],
-      "`, which names an argument of implement(); name the parameter ",
-      "otherwise.",
+    r8_fail(
+      "check_dispatch_dispatches_on_which",
+      label = label,
+      reserved = reserved[[1L]],
       class = "r8_declaration_error"
     )
   }
@@ -88,41 +85,34 @@ check_dispatch <- function(dispatch, args, label, replacement = FALSE) {
       anyNA(dispatch) ||
       anyDuplicated(dispatch) > 0L
   ) {
-    r8_abort(
-      "`dispatch` names the arguments of `",
-      label,
-      "` it dispatches on, distinct names such as c(\"x\", \"y\").",
+    r8_fail(
+      "check_dispatch_dispatch_names_arguments",
+      label = label,
       class = "r8_declaration_error"
     )
   }
   unknown <- setdiff(dispatch, setdiff(args, "..."))
   if (length(unknown) > 0L) {
-    r8_abort(
-      "`",
-      label,
-      "` dispatches on its named arguments (",
-      paste(setdiff(args, "..."), collapse = ", "),
-      "); `",
-      paste(unknown, collapse = "`, `"),
-      "` is not one.",
+    r8_fail(
+      "dispatch_unknown_arguments",
+      label = label,
+      args = setdiff(args, "..."),
+      unknown = unknown,
       class = "r8_declaration_error"
     )
   }
   if (length(dispatch) > MAX_DISPATCH) {
-    r8_abort(
-      "`",
-      label,
-      "` dispatches on at most ",
-      MAX_DISPATCH,
-      " arguments.",
+    r8_fail(
+      "check_dispatch_dispatches_on_at",
+      label = label,
+      max_dispatch = MAX_DISPATCH,
       class = "r8_declaration_error"
     )
   }
   if (replacement && length(dispatch) > 1L) {
-    r8_abort(
-      "The replacement generic `",
-      label,
-      "` dispatches on its first argument only.",
+    r8_fail(
+      "check_dispatch_replacement_generic",
+      label = label,
       class = "r8_declaration_error"
     )
   }
@@ -188,12 +178,10 @@ tuple_key <- function(positions) {
 #' @noRd
 impl_tuple <- function(types, dispatch, label) {
   if (length(types) == 0L) {
-    r8_abort(
-      "An impl of `",
-      label,
-      "` names a type for at least one of its dispatched arguments (",
-      paste(dispatch, collapse = ", "),
-      ").",
+    r8_fail(
+      "impl_names_a_type",
+      label = label,
+      dispatch = dispatch,
       class = "r8_declaration_error"
     )
   }
@@ -201,17 +189,11 @@ impl_tuple <- function(types, dispatch, label) {
   named <- nms[nzchar(nms)]
   bad <- setdiff(named, dispatch)
   if (length(bad) > 0L || anyDuplicated(named) > 0L) {
-    r8_abort(
-      "`",
-      label,
-      "` dispatches on ",
-      paste0("`", dispatch, "`", collapse = ", "),
-      if (length(bad) > 0L) {
-        paste0("; `", paste(bad, collapse = "`, `"), "` is not one of them")
-      } else {
-        "; each is named at most once"
-      },
-      ".",
+    r8_fail(
+      "dispatch_names",
+      label = label,
+      dispatch = dispatch,
+      bad = bad,
       class = "r8_declaration_error"
     )
   }
@@ -228,16 +210,12 @@ impl_tuple <- function(types, dispatch, label) {
   free <- setdiff(dispatch, named)
   unnamed <- types[!nzchar(nms)]
   if (length(unnamed) > length(free)) {
-    r8_abort(
-      "`",
-      label,
-      "` dispatches on ",
-      length(dispatch),
-      " arguments (",
-      paste(dispatch, collapse = ", "),
-      "); this impl names ",
-      length(types),
-      " types.",
+    r8_fail(
+      "impl_types_count",
+      label = label,
+      n_dispatch = length(dispatch),
+      dispatch = dispatch,
+      n_types = length(types),
       class = "r8_declaration_error"
     )
   }
@@ -337,83 +315,55 @@ host_class <- function(
       is.na(class) ||
       !nzchar(class)
   ) {
-    r8_abort(
-      "`class` is a class name, a string such as \"data.frame\".",
-      class = "r8_declaration_error"
-    )
+    r8_fail("host_class_class_is_class", class = "r8_declaration_error")
   }
   if (!is.character(package) || length(package) != 1L || is.na(package)) {
-    r8_abort(
-      "`package` is a package name, or \"\" for an S3 class of no package.",
-      class = "r8_declaration_error"
-    )
+    r8_fail("host_class_package_is_package", class = "r8_declaration_error")
   }
   if (grepl("::", class, fixed = TRUE)) {
     parts <- strsplit(class, "::", fixed = TRUE)[[1L]]
-    r8_abort(
-      "`",
-      class,
-      "` is written as an R8 type's qualified name; a position or source ",
-      "names an R8 type by its type object, and a class name has no `::`. ",
-      "An S7 class is host_class(\"",
-      parts[[length(parts)]],
-      "\", package = \"",
-      parts[[1L]],
-      "\", system = \"s7\"), or its class object.",
+    r8_fail(
+      "host_class_written_as_type",
+      x_class = class,
+      parts = parts[[length(parts)]],
+      parts_2 = parts[[1L]],
       class = "r8_declaration_error"
     )
   }
   if (identical(class, "ANY")) {
-    r8_abort(
-      "A position that matches any value is left out of the impl, as ",
-      "implement(f, y = B) for a method that specializes `y` only.",
-      class = "r8_declaration_error"
-    )
+    r8_fail("host_class_position_that_matches", class = "r8_declaration_error")
   }
   if (identical(class, "r8_value")) {
-    r8_abort(
-      "A host class names a class of another class system; an R8 value ",
-      "matches the positions of its type and its ancestors.",
-      class = "r8_declaration_error"
-    )
+    r8_fail("host_class_host_class_names", class = "r8_declaration_error")
   }
   if (identical(system, "s4") && !nzchar(package)) {
-    r8_abort(
-      "An S4 class names its package: host_class(\"",
-      class,
-      "\", package = \"pkg\", system = \"s4\").",
+    r8_fail(
+      "host_class_s4_class_names",
+      x_class = class,
       class = "r8_declaration_error"
     )
   }
   if (class %in% IMPLICIT_CLASSES) {
     if (given && !identical(system, "implicit")) {
-      r8_abort(
-        "`",
-        class,
-        "` is an implicit class: host_class(\"",
-        class,
-        "\", system = \"implicit\"), or the string \"",
-        class,
-        "\".",
+      r8_fail(
+        "host_class_implicit_class_host",
+        x_class = class,
         class = "r8_declaration_error"
       )
     }
     system <- "implicit"
   } else if (identical(system, "implicit")) {
-    r8_abort(
-      "The implicit classes are ",
-      paste(IMPLICIT_CLASSES, collapse = ", "),
-      "; `",
-      class,
-      "` is not one.",
+    r8_fail(
+      "implicit_classes",
+      implicit = IMPLICIT_CLASSES,
+      class_name = class,
       class = "r8_declaration_error"
     )
   }
   if (identical(system, "implicit") && nzchar(package)) {
-    r8_abort(
-      "An implicit class belongs to no package; host_class(\"",
-      class,
-      "\") names it.",
+    r8_fail(
+      "host_class_implicit_class_belongs",
+      x_class = class,
       class = "r8_declaration_error"
     )
   }
@@ -459,11 +409,7 @@ s7_host_class <- function(x) {
       length(name) != 1L ||
       !nzchar(name)
   ) {
-    r8_abort(
-      "An S7 type is a class of S7::new_class(); a union, a base class such ",
-      "as class_double, and a class of new_S3_class() are no S7 classes.",
-      class = "r8_declaration_error"
-    )
+    r8_fail("s7_host_class_s7_type_is", class = "r8_declaration_error")
   }
   package <- attr(x, "package", exact = TRUE) %||% ""
   host_class(name, package = package, system = "s7")
@@ -485,12 +431,9 @@ as_host_class <- function(x) {
   }
   if (methods::is(x, "classRepresentation")) {
     if (methods::extends(x, "oldClass")) {
-      r8_abort(
-        "`",
-        x@className,
-        "` is an S3 class registered with S4; name it as a string, \"",
-        x@className,
-        "\".",
+      r8_fail(
+        "as_host_class",
+        fact = x@className,
         class = "r8_declaration_error"
       )
     }
@@ -542,17 +485,15 @@ position_of <- function(type) {
     return(list(key = name, ir = list(kind = "named", name = name)))
   }
   if (is.null(type)) {
-    r8_abort(
-      "A dispatched position names an R8 type object or a class; the class ",
-      "of NULL is written as the string \"NULL\".",
+    r8_fail(
+      "dispatched_position_null",
       class = "r8_declaration_error"
     )
   }
   h <- as_host_class(type)
   if (is.null(h)) {
-    r8_abort(
-      "A dispatched position names an R8 type object or a class: a string ",
-      "such as \"data.frame\", host_class(), or an S4 class object.",
+    r8_fail(
+      "dispatched_position_class",
       class = "r8_declaration_error"
     )
   }
@@ -692,13 +633,10 @@ select_tuple <- function(trait_name, method, args, above = NULL) {
         class = "r8_dispatch_error"
       )
     } else if (inherits(x, "r8_value")) {
-      r8_abort(
-        "An argument of the call of `",
-        trait_name,
-        "` (method `",
-        method,
-        "`) ",
-        not_value_text(x),
+      r8_fail(
+        "select_tuple_argument_of_call",
+        trait_name = trait_name,
+        method = method,
         class = "r8_dispatch_error"
       )
     }
@@ -745,29 +683,15 @@ select_tuple <- function(trait_name, method, args, above = NULL) {
   }
   switch(
     r[["kind"]],
-    ambiguous = r8_abort(
-      "The call of `",
-      trait_name,
-      "` (method `",
-      method,
-      "`) on (",
-      paste(
-        ifelse(is.na(types), "a value of no R8 type", types),
-        collapse = ", "
-      ),
-      ") is ambiguous",
-      if (!is.null(above)) " after the running impl",
-      ": the impls for (",
-      paste(r[["tuple"]], collapse = ", "),
-      ") and for (",
-      paste(r[["other"]], collapse = ", "),
-      ") are each more specific in one position; ",
-      if (is.null(above)) {
-        paste0("implement it for (", paste(r[["meet"]], collapse = ", "), ")")
-      } else {
-        "name the impl to continue to, as r8next_impl(Type, ...)"
-      },
-      " [dispatch_ambiguous].",
+    ambiguous = r8_fail(
+      "dispatch_ambiguous",
+      trait_name = trait_name,
+      method = method,
+      types = types,
+      above = !is.null(above),
+      tuple = r[["tuple"]],
+      other = r[["other"]],
+      meet = r[["meet"]],
       class = "r8_dispatch_error"
     ),
     stale = stale_abort(

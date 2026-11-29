@@ -5,7 +5,7 @@
 \alias{r8read_rds}
 \title{Write and read an object with a checksum}
 \usage{
-r8write_rds(x, file, compress = TRUE)
+r8write_rds(x, file, compression = "gzip")
 
 r8read_rds(file)
 }
@@ -14,8 +14,8 @@ r8read_rds(file)
 
 \item{file}{Character: The path of the file.}
 
-\item{compress}{Logical or Character \{"gzip", "bzip2", "xz"\}: The
-compression, as that of \code{saveRDS()}.}
+\item{compression}{Character \{"gzip", "none", "bzip2", "xz"\}: The
+compression of the file.}
 }
 \value{
 \code{r8write_rds()}: \code{file}, invisibly. \code{r8read_rds()}: The object. A file

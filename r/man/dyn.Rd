@@ -18,9 +18,11 @@ An \code{r8_field_type}.
 that extends a type that does, as Rust's \verb{dyn Trait}. Its JSON form names
 the type in the trait's tag member, or else in \code{"$type"}. \code{dyn(generic)},
 for a generic from \code{\link[=generic]{generic()}} that dispatches on one argument, holds a
-value of any type with a method of the generic. A value of a class of
-another class system is not held, even when the class has an impl of the
-trait; \code{\link[=r8convert]{r8convert()}} through a \code{From} impl turns it into an R8 value. A
+value of any type with a method of the generic. A parameter of \code{dyn()}, of
+a typed function or a generic, also takes an object of a class of another
+class system whose class has an impl of the trait, as it is. A field of
+\code{dyn()} holds R8 values alone, since a document holds its fields;
+\code{\link[=r8convert]{r8convert()}} through a \code{From} impl turns such an object into an R8 value. A
 struct and the structs that extend it are \code{\link[=subtype]{subtype()}}.
 }
 \examples{

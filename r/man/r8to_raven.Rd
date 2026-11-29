@@ -2,12 +2,12 @@
 % Please edit documentation in R/table.R
 \name{r8to_raven}
 \alias{r8to_raven}
-\title{A data frame as a raven}
+\title{A data frame or a table as a raven}
 \usage{
 r8to_raven(x, rownames_to = NULL, drop_rownames = FALSE, types = NULL)
 }
 \arguments{
-\item{x}{A data frame, a named list of columns, or a table.}
+\item{x}{A value of \code{dyn(Tabular)}: a data frame or a table.}
 
 \item{rownames_to}{Optional Character: The name of a new first column that
 holds the row names, as R stores them.}
@@ -22,12 +22,16 @@ those values in it. A raven's column of doubles is finite otherwise.}
 A value of \code{R8::Raven}.
 }
 \description{
-Converts a data frame, or a named list of columns, to a raven. A table holds no
-row names: \code{Raven()} takes a data frame whose row names are the default
-integers, the compact form or \code{1:n}, and refuses any other. \code{r8to_raven()}
-keeps them in a new first column, or drops them.
+Converts a value that gives named columns (\link{Tabular}) to a raven: a data frame,
+a tibble, a data.table, a value of a table, or an object of another class with
+an impl of \code{Tabular}. A value of a table keeps the units, the descriptions,
+and what its columns of doubles admit. A table holds no row names:
+\code{r8to_raven()} takes a data frame whose row names are the default integers,
+the compact form or \code{1:n}, refuses any other, and keeps them in a new first
+column, or drops them. \code{do.call(Raven, cols)} takes a named list of columns.
 }
 \examples{
+r8to_raven(iris)
 r8to_raven(mtcars, rownames_to = "model")
 r8to_raven(iris[51:53, ], drop_rownames = TRUE)
 r8to_raven(

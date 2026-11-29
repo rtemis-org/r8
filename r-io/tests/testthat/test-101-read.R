@@ -361,3 +361,24 @@ test_that("limits that no column reads are refused", {
     "r8_argument_error"
   )
 })
+
+test_that("an inferred column of doubles is finite, and a declared type admits more", {
+  f <- tempfile(fileext = ".csv")
+  on.exit(unlink(f))
+  writeLines(c("x,y", "1,1", "Inf,2", "NaN,3"), f)
+  e <- expect_error(r8read_table(f), class = "r8_value_error")
+  expect_match(
+    conditionMessage(e),
+    "type = type_table(columns = list(x = option(type_double(infinite = TRUE, nan = TRUE))), open = TRUE)",
+    fixed = TRUE
+  )
+  t <- R8::type_table(
+    columns = list(
+      x = R8::option(R8::type_double(infinite = TRUE, nan = TRUE))
+    ),
+    open = TRUE
+  )
+  r <- r8read_table(f, type = t)
+  expect_identical(r$x, c(1, Inf, NaN))
+  expect_identical(r$y, c(1L, 2L, 3L))
+})

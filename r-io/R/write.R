@@ -45,11 +45,11 @@
 #' @export
 r8write_table <- function(x, file, format = NULL, delimiter = NULL) {
   if (is.data.frame(x)) {
-    x <- R8::Raven(x)
+    x <- R8::r8to_raven(x)
   }
   if (!inherits(x, "r8_table")) {
     io_abort(
-      "`x` is a table, such as Raven(data), or a data frame.",
+      "`x` is a table, such as r8to_raven(data), or a data frame.",
       class = "r8_argument_error"
     )
   }

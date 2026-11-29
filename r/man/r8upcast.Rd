@@ -22,8 +22,8 @@ objects, not copies, and a Rust-stored ancestor's codec builds its state
 from them. The result is valid: the child's rules include the
 ancestor's, which read the ancestor's fields only. \code{r8convert(x, Parent)}
 returns the same value, and an impl of the ancestor in compiled code
-receives it. A value of any table type upcasts to \link{Raven}, as \code{Raven(x)} gives
-it, since every table dispatches as a raven after its own type.
+receives it. A value of any table type upcasts to \link{Raven}, as \code{\link[=r8to_raven]{r8to_raven()}}
+gives it, since every table dispatches as a raven after its own type.
 }
 \examples{
 op <- options(r8.namespace = "demo")

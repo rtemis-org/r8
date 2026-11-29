@@ -3,27 +3,11 @@
 # 2026- EDG rtemis.org
 
 # The text of declaration objects: a header that names the kind of object, in
-# angle brackets, then one line per member. `format()` returns the lines, and
-# `print()` writes them. Types are in the notation of the runtime
-# (`r8_type_notation()`), rules and defaults as R writes them.
+# angle brackets, then one line per member. `format()` returns the lines, which
+# the binding composes (`r8_type_lines()`, `r8_field_type_lines()`,
+# `r8_format_lines()`), and `print()` writes them. R writes the R source of
+# rules and defaults, and passes it as text.
 # spec: R8/class-system#notation-of-a-type
-
-# %% type_text ----
-#' The notation of a field type or of a type object
-#'
-#' @param type An `r8_field_type` or an R8 type.
-#'
-#' @return Character: The notation, without backticks.
-#'
-#' @keywords internal
-#' @noRd
-type_text <- function(type) {
-  if (inherits(type, "r8_type")) {
-    return(attr(type, "r8_name", exact = TRUE))
-  }
-  plain_notation(r8_type_notation(unclass(type)))
-} # /R8::type_text
-
 
 # %% default_text ----
 #' A default as R writes it, on one line
@@ -234,88 +218,68 @@ rule_text <- function(x) {
 } # /R8::rule_text
 
 
-# %% rule_lines ----
-#' The lines of a declaration's rules
+# %% declaration_texts ----
+#' The R texts of the defaults and rules of a declaration
 #'
-#' @param rules List: The rules.
-#' @param indent Character: The indentation.
+#' @param ir List: A type's declaration, or a field type, as R lists.
 #'
-#' @return Character: One line per rule.
+#' @return List: `defaults`, one per field or column, `NA` for one without a
+#'   default; `invariants` and `whens`, one per rule, `NA` for a rule without
+#'   `when`. Each is in the order of the declaration: the members of each
+#'   variant, then those of the type.
 #'
 #' @keywords internal
 #' @noRd
-rule_lines <- function(rules, indent) {
-  vapply(
-    rules,
-    function(r) {
-      id <- r[["id"]]
-      paste0(
-        indent,
-        "rule",
-        if (!is.null(id) && !is.na(id)) paste0(" ", id),
-        ": ",
-        rule_text(r)
-      )
-    },
-    ""
+declaration_texts <- function(ir) {
+  parts <- c(ir[["variants"]], list(ir))
+  fields <- unlist(
+    lapply(parts, function(p) c(p[["fields"]], p[["columns"]])),
+    recursive = FALSE
   )
-} # /R8::rule_lines
-
-
-# %% field_lines ----
-#' The lines of a type's fields
-#'
-#' @param fields List: The fields of a declaration.
-#' @param indent Character: The indentation.
-#'
-#' @return Character: One line per field, `name: type [unit] = default`, and its
-#'   description on the next line. A name that R does not parse as a symbol is
-#'   quoted with backticks.
-#'
-#' @keywords internal
-#' @noRd
-field_lines <- function(fields, indent) {
-  vapply(
-    fields,
-    function(f) {
-      name <- f[["name"]]
-      unit <- f[["unit"]]
-      description <- f[["description"]]
-      paste0(
-        indent,
-        if (identical(make.names(name), name)) name else paste0("`", name, "`"),
-        ": ",
-        plain_notation(r8_type_notation(f[["type"]])),
-        if (!is.null(unit) && nzchar(unit)) paste0(" [", unit, "]"),
-        if (!is.null(f[["default"]])) {
-          paste0(" = ", declared_default_text(f))
-        },
-        if (!is.null(description) && nzchar(description)) {
-          paste0("\n", indent, "  ", description)
-        }
-      )
-    },
-    ""
+  rules <- unlist(lapply(parts, `[[`, "rules"), recursive = FALSE)
+  list(
+    defaults = vapply(
+      fields,
+      function(f) {
+        if (is.null(f[["default"]])) NA_character_ else declared_default_text(f)
+      },
+      ""
+    ),
+    invariants = vapply(rules, function(r) logic_text(r[["invariant"]]), ""),
+    whens = vapply(
+      rules,
+      function(r) {
+        if (is.null(r[["when"]])) NA_character_ else logic_text(r[["when"]])
+      },
+      ""
+    )
   )
-} # /R8::field_lines
+} # /R8::declaration_texts
 
 
-# %% described ----
-#' A description as a line
+# %% rule_texts ----
+#' The R texts of rules
 #'
-#' @param text Optional character: The description.
+#' @param rules List: Rules, `r8_rule` objects or rules of a declaration.
 #'
-#' @return Character: The line, or a vector of length 0.
+#' @return List: `id`, `invariant`, and `when`, one per rule, `NA` for a rule
+#'   without an ID or without `when`.
 #'
 #' @keywords internal
 #' @noRd
-described <- function(text) {
-  if (is.null(text) || !nzchar(text)) {
-    return(character())
-  }
-  # Each line of a description of several lines is indented.
-  paste0("  ", strsplit(text, "\n", fixed = TRUE)[[1L]])
-} # /R8::described
+rule_texts <- function(rules) {
+  list(
+    id = vapply(rules, function(r) r[["id"]] %||% NA_character_, ""),
+    invariant = vapply(rules, function(r) logic_text(r[["invariant"]]), ""),
+    when = vapply(
+      rules,
+      function(r) {
+        if (is.null(r[["when"]])) NA_character_ else logic_text(r[["when"]])
+      },
+      ""
+    )
+  )
+} # /R8::rule_texts
 
 
 # %% print_lines ----
@@ -355,7 +319,7 @@ print_lines <- function(x) {
 #' Interval <- new_struct(
 #'   "Interval",
 #'   fields = list(lo = field(type_double(), default = 0), hi = type_double()),
-#'   rules = rule(lo <= hi, id = "ORDER")
+#'   rules = list(rule(lo <= hi, id = "ORDER"))
 #' )
 #' Interval
 #' format(Interval)
@@ -364,62 +328,8 @@ print_lines <- function(x) {
 #' @name r8_format
 #' @export
 format.r8_type <- function(x, ...) {
-  ir <- type_ir(x)
-  # "table" alone names a value of the type; its values print as
-  # `<ns::Name table>`.
-  kind <- if (identical(ir[["kind"]], "table")) "table type" else ir[["kind"]]
-  header <- paste0(
-    "<r8 ",
-    kind,
-    " ",
-    attr(x, "r8_name", exact = TRUE),
-    " v",
-    ir[["version"]],
-    if (!is.null(ir[["extends"]])) paste0(" extends ", ir[["extends"]]),
-    ">"
-  )
-  members <- switch(
-    ir[["kind"]],
-    struct = field_lines(ir[["fields"]], "  "),
-    table = c(
-      field_lines(ir[["columns"]], "  "),
-      if (isTRUE(ir[["open"]])) "  and other columns"
-    ),
-    unlist(lapply(ir[["variants"]], variant_lines))
-  )
-  lines <- c(
-    header,
-    described(ir[["description"]]),
-    members,
-    rule_lines(ir[["rules"]], "  ")
-  )
-  unlist(strsplit(lines, "\n", fixed = TRUE))
+  r8_type_lines(attr(x, "r8_name", exact = TRUE), declaration_texts(type_ir(x)))
 } # /R8::format.r8_type
-
-
-# %% variant_lines ----
-#' The lines of a variant of an enum
-#'
-#' @param v The variant, of the enum's declaration.
-#'
-#' @return Character: The variant's name, then its fields and rules.
-#'
-#' @keywords internal
-#' @noRd
-variant_lines <- function(v) {
-  name <- v[["name"]]
-  if (identical(v[["kind"]], "unit")) {
-    return(paste0("  ", name))
-  }
-  if (identical(v[["kind"]], "newtype")) {
-    return(paste0("  ", name, ": ", v[["of"]]))
-  }
-  c(
-    paste0("  ", name),
-    field_lines(v[["fields"]], "    "),
-    rule_lines(v[["rules"]], "    ")
-  )
-} # /R8::variant_lines
 
 
 # %% print.r8_type ----
@@ -432,18 +342,7 @@ print.r8_type <- function(x, ...) print_lines(x)
 #' @rdname r8_format
 #' @export
 format.r8_field_type <- function(x, ...) {
-  ir <- unclass(x)
-  if (!identical(ir[["kind"]], "table")) {
-    return(paste("<r8 field type>", type_text(x)))
-  }
-  # A table, one line per column, as a table type prints.
-  lines <- c(
-    "<r8 field type> table",
-    field_lines(ir[["columns"]], "  "),
-    if (isTRUE(ir[["open"]])) "  and other columns",
-    rule_lines(ir[["rules"]], "  ")
-  )
-  unlist(strsplit(lines, "\n", fixed = TRUE))
+  r8_field_type_lines(x, declaration_texts(unclass(x)))
 } # /R8::format.r8_field_type
 
 #' @rdname r8_format
@@ -455,16 +354,7 @@ print.r8_field_type <- function(x, ...) print_lines(x)
 #' @rdname r8_format
 #' @export
 format.r8_host_class <- function(x, ...) {
-  h <- unclass(x)
-  paste0(
-    "<r8 host class \"",
-    h[["class"]],
-    "\"",
-    if (nzchar(h[["package"]])) paste0(" of ", h[["package"]]),
-    ", ",
-    toupper(h[["system"]]),
-    ">"
-  )
+  r8_format_lines("host_class", unclass(x))
 } # /R8::format.r8_host_class
 
 #' @rdname r8_format
@@ -477,26 +367,22 @@ print.r8_host_class <- function(x, ...) print_lines(x)
 #' @export
 format.r8_field <- function(x, ...) {
   f <- unclass(x)
-  column <- inherits(x, "r8_column")
-  policy <- f[["resolve"]][["policy"]]
-  c(
-    paste0(
-      if (column) "<r8 column> " else "<r8 field> ",
-      type_text(f[["type"]]),
-      if (isTRUE(f[["has_default"]])) {
-        paste0(" = ", default_text(f[["default"]]))
-      }
-    ),
-    described(f[["description"]]),
-    if (!is.null(f[["unit"]])) paste0("  unit: ", f[["unit"]]),
-    if (isTRUE(f[["unique"]])) "  unique",
-    if (column && isFALSE(f[["required"]])) "  may be absent",
-    if (isTRUE(f[["sensitive"]])) "  sensitive",
-    if (identical(policy, "computed")) {
-      paste0("  computed: ", logic_text(f[["resolve"]][["expr"]]))
-    } else if (!is.null(policy)) {
-      "  filled from the context"
-    }
+  resolve <- f[["resolve"]]
+  computed <- identical(resolve[["policy"]], "computed")
+  r8_format_lines(
+    "field",
+    list(
+      column = inherits(x, "r8_column"),
+      type = f[["type"]],
+      default = if (isTRUE(f[["has_default"]])) default_text(f[["default"]]),
+      description = f[["description"]],
+      unit = f[["unit"]],
+      unique = isTRUE(f[["unique"]]),
+      absent = isFALSE(f[["required"]]),
+      sensitive = isTRUE(f[["sensitive"]]),
+      policy = resolve[["policy"]],
+      computed = if (computed) logic_text(resolve[["expr"]])
+    )
   )
 } # /R8::format.r8_field
 
@@ -510,14 +396,9 @@ print.r8_field <- function(x, ...) print_lines(x)
 #' @export
 format.r8_rule <- function(x, ...) {
   r <- unclass(x)
-  c(
-    paste0(
-      "<r8 rule",
-      if (!is.null(r[["id"]])) paste0(" ", r[["id"]]),
-      "> ",
-      rule_text(r)
-    ),
-    described(r[["message"]])
+  r8_format_lines(
+    "rule",
+    c(lapply(rule_texts(list(r)), `[[`, 1L), list(message = r[["message"]]))
   )
 } # /R8::format.r8_rule
 
@@ -530,7 +411,7 @@ print.r8_rule <- function(x, ...) print_lines(x)
 #' @rdname r8_format
 #' @export
 format.r8_calc <- function(x, ...) {
-  paste0("<r8 calc> ", logic_text(unclass(x)[["expr"]]))
+  r8_format_lines("calc", list(expr = logic_text(unclass(x)[["expr"]])))
 } # /R8::format.r8_calc
 
 #' @rdname r8_format
@@ -543,35 +424,23 @@ print.r8_calc <- function(x, ...) print_lines(x)
 #' @export
 format.r8_variant <- function(x, ...) {
   v <- unclass(x)
-  fields <- vapply(
-    names(v[["fields"]]),
-    function(n) {
-      f <- v[["fields"]][[n]]
-      paste0(
-        "  ",
-        n,
-        ": ",
-        if (inherits(f, "r8_field")) {
-          sub("^<r8 field> ", "", format(f)[[1L]])
-        } else {
-          type_text(f)
-        }
-      )
+  defaults <- vapply(
+    v[["fields"]],
+    function(f) {
+      has <- inherits(f, "r8_field") && isTRUE(unclass(f)[["has_default"]])
+      if (has) default_text(unclass(f)[["default"]]) else NA_character_
     },
     ""
   )
-  c(
-    paste0(
-      "<r8 variant>",
-      if (!is.null(v[["of"]])) {
-        paste0(" of ", type_text(v[["of"]]))
-      } else if (length(fields) == 0L) {
-        " unit"
-      }
-    ),
-    described(v[["description"]]),
-    unname(fields),
-    rule_lines(as_rules(v[["rules"]]), "  ")
+  r8_format_lines(
+    "variant",
+    list(
+      of = v[["of"]],
+      description = v[["description"]],
+      fields = v[["fields"]],
+      defaults = unname(defaults),
+      rules = rule_texts(as_rules(v[["rules"]]))
+    )
   )
 } # /R8::format.r8_variant
 
@@ -580,43 +449,11 @@ format.r8_variant <- function(x, ...) {
 print.r8_variant <- function(x, ...) print_lines(x)
 
 
-# %% param_lines ----
-#' The lines of parameters
-#'
-#' @param p An `r8_params`.
-#'
-#' @return Character: One line per parameter, `name: type = default`, each
-#'   followed by its description when it has one.
-#'
-#' @keywords internal
-#' @noRd
-param_lines <- function(p) {
-  p <- unclass(p)
-  descriptions <- p[["descriptions"]] %||% character(length(p[["names"]]))
-  unlist(lapply(
-    seq_along(p[["names"]]),
-    function(i) {
-      type <- p[["types"]][[i]]
-      c(
-        paste0(
-          "  ",
-          p[["names"]][[i]],
-          if (!is.null(type)) paste0(": ", type_text(type)),
-          if (nzchar(p[["texts"]][[i]])) paste0(" = ", p[["texts"]][[i]])
-        ),
-        if (nzchar(descriptions[[i]])) paste0("    ", descriptions[[i]])
-      )
-    }
-  )) %||%
-    character()
-} # /R8::param_lines
-
-
 # %% format.r8_params ----
 #' @rdname r8_format
 #' @export
 format.r8_params <- function(x, ...) {
-  c("<r8 params>", param_lines(x))
+  r8_format_lines("params", unclass(x))
 } # /R8::format.r8_params
 
 #' @rdname r8_format
@@ -629,19 +466,8 @@ print.r8_params <- function(x, ...) print_lines(x)
 #' @export
 format.r8_trait_method <- function(x, ...) {
   m <- unclass(x)
-  c(
-    "<r8 trait method>",
-    described(m[["description"]]),
-    param_lines(m[["params"]]),
-    if (!is.null(m[["return_type"]])) {
-      paste0("  returns ", returned_text(m[["return_type"]]))
-    },
-    if (length(m[["dispatch"]]) > 1L) {
-      paste0("  dispatches on ", paste(m[["dispatch"]], collapse = ", "))
-    },
-    if (!is.null(m[["default_impl"]])) "  with a default implementation",
-    if (isTRUE(m[["stochastic"]])) "  stochastic"
-  )
+  m[["params"]] <- unclass(m[["params"]])
+  r8_format_lines("trait_method", m)
 } # /R8::format.r8_trait_method
 
 #' @rdname r8_format
@@ -649,34 +475,17 @@ format.r8_trait_method <- function(x, ...) {
 print.r8_trait_method <- function(x, ...) print_lines(x)
 
 
-# %% returned_text ----
-#' The notation of a return type as a declaration holds it
-#'
-#' @param type An `r8_field_type`, an R8 type, the IR of one, or `"Self"`.
-#'
-#' @return Character: The notation.
-#'
-#' @keywords internal
-#' @noRd
-returned_text <- function(type) {
-  if (is.character(type)) type else type_text(type)
-} # /R8::returned_text
-
-
 # %% format.r8_impl_method ----
 #' @rdname r8_format
 #' @export
 format.r8_impl_method <- function(x, ...) {
   m <- unclass(x)
-  c(
-    paste0(
-      "<r8 impl method> function(",
-      paste(names(formals(m[["fn"]])), collapse = ", "),
-      ")"
-    ),
-    if (!is.null(m[["return_type"]])) {
-      paste0("  returns ", returned_text(m[["return_type"]]))
-    }
+  r8_format_lines(
+    "impl_method",
+    list(
+      formals = names(formals(m[["fn"]])),
+      return_type = m[["return_type"]]
+    )
   )
 } # /R8::format.r8_impl_method
 

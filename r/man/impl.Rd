@@ -4,21 +4,24 @@
 \alias{impl}
 \title{Implement a trait for a type}
 \usage{
-impl(trait, target, methods = list(), tag_value = NULL)
+impl(trait, target = NULL, methods = list(), tag_value = NULL, targets = NULL)
 }
 \arguments{
 \item{trait}{A trait object.}
 
-\item{target}{What the trait is implemented for: an R8 type object or a
-class (\code{\link[=host_class]{host_class()}}); for a trait whose methods dispatch on several
-arguments, a list of them, one per dispatched argument the impl
-specializes, by position or by name, as \code{list(A, B)} or \code{list(y = B)}.}
+\item{target}{For a trait whose methods dispatch on one argument: what the
+trait is implemented for, an R8 type object or a class (\code{\link[=host_class]{host_class()}}).}
 
 \item{methods}{Named list: One function per method, or \code{\link[=impl_method]{impl_method()}} for
 a method with its own return type.}
 
 \item{tag_value}{Optional Character: The value of the trait's tag member
 for this type; defaults to the type's name.}
+
+\item{targets}{For a trait whose methods dispatch on several arguments: a
+named list of R8 type objects or classes, by the dispatched arguments that
+the impl specializes, such as \code{list(x = A, y = B)} or \code{list(y = B)}. An
+impl takes \code{target} or \code{targets}, as the trait's dispatch decides.}
 }
 \value{
 \code{NULL}, invisibly.
@@ -38,6 +41,12 @@ Point <- new_struct("Point", fields = list(x = type_double(), y = type_double())
 impl(Describe, Point, methods = list(describe = function(x) sprintf("(\%g, \%g)", x$x, x$y)))
 describe <- Describe@describe
 describe(Point(x = 1, y = 2))
+Join <- new_trait("Join", methods = list(
+  join = trait_method(params(x, y), dispatch = c("x", "y"))
+))
+impl(Join, targets = list(x = Point, y = Point), methods = list(
+  join = function(x, y) Point(x = x$x + y$x, y = x$y + y$y)
+))
 options(op)
 
 }

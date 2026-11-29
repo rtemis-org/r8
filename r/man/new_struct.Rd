@@ -29,8 +29,8 @@ stated in the call where it holds rules.}
 
 \item{version}{Integer: The type's version, from 1.}
 
-\item{rules}{A \code{rule()}, or a list of \code{rule()} calls, over the fields.
-A child's rules add to the rules it inherits.}
+\item{rules}{List of \code{\link[=rule]{rule()}}: The rules over the fields, such as
+\code{list(rule(lo <= hi))}. A child's rules add to the rules it inherits.}
 
 \item{extends}{Optional R8 struct type: The parent. The child holds the
 parent's fields, then its own \code{fields}, and the parent's rules, then its
@@ -103,7 +103,7 @@ op <- options(r8.namespace = "demo")
 Point <- new_struct("Point", fields = list(x = type_double(), y = type_double()),
   description = "A point.")
 Range <- new_struct("Range", fields = list(lo = type_double(), hi = type_double()),
-  rules = rule(lo <= hi, message = "lo is at most hi."))
+  rules = list(rule(lo <= hi, message = "lo is at most hi.")))
 Window <- new_struct("Window", fields = list(label = type_character()),
   extends = Range)
 w <- Window(lo = 1, hi = 2, label = "w")

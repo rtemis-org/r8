@@ -30,7 +30,7 @@ clip <- new_function(
 )
 doc <- r8call_to_json(clip, c(-1, 0.5, 3), hi = 1)
 doc
-r8call_from_json(clip, doc)
+r8call_from_json(list(clip), doc)
 options(op)
 
 }

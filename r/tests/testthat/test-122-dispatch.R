@@ -154,13 +154,29 @@ test_that("a trait's methods dispatch on several arguments, with one impl per tu
     )
     impl(
       Pair,
-      list(A, B),
+      targets = list(x = A, y = B),
       methods = list(
         join = function(x, y) "A+B",
         label = function(p, q) "A, B label"
       )
     )
-    impl(Pair, list(A1, B), methods = list(join = function(x, y) "A1+B"))
+    impl(
+      Pair,
+      targets = list(x = A1, y = B),
+      methods = list(join = function(x, y) "A1+B")
+    )
+    # A trait of several dispatched arguments takes `targets`, by name.
+    refused <- function(expr, text) {
+      expect_error(expr, text, fixed = TRUE, class = "r8_declaration_error")
+    }
+    refused(
+      impl(Pair, A, methods = list(join = function(x, y) 1)),
+      "`target` is the type of a trait of one dispatched argument; `md5::Pair` dispatches on `x` and `y`: impl(Pair, targets = list(x = A, y = B), methods = ...)"
+    )
+    refused(
+      impl(Pair, targets = list(A, B), methods = list(join = function(x, y) 1)),
+      "`targets` is a named list of types"
+    )
     join <- Pair@join
     label <- Pair@label
     a1 <- A1(a = 1, a1 = 2)

@@ -228,8 +228,8 @@ file_report <- function(file, read, type, declared, limit) {
   type_file_report(
     type = checked[["type"]],
     rows = checked[["rows"]],
-    rules = of[["rules"]](rules),
-    problems = of[["problems"]](problems),
+    rules = do.call(of[["rules"]], rules),
+    problems = do.call(of[["problems"]], problems),
     file = basename(file),
     unread = file_unread_type(
       column = unread[["column"]],

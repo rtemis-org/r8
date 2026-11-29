@@ -67,22 +67,19 @@ r8document_rust <- function(path = ".", check = FALSE) {
     namespace <- pkg
   }
   if (isNamespaceLoaded(pkg)) {
-    r8_abort(
-      "r8document_rust() runs in an R session without '",
-      pkg,
-      "' loaded: Rscript -e \"R8::r8document_rust()\".",
+    r8_fail(
+      "r8document_rust_r8document_rust_runs",
+      pkg = pkg,
       class = "r8_declaration_error"
     )
   }
   if (!pkg %in% names(getLoadedDLLs())) {
     so <- file.path(path, "src", paste0(pkg, .Platform[["dynlib.ext"]]))
     if (!file.exists(so)) {
-      r8_abort(
-        "The shared object ",
-        so,
-        " of '",
-        pkg,
-        "' is compiled first: pkgbuild::compile_dll().",
+      r8_fail(
+        "r8document_rust_shared_object",
+        so = so,
+        pkg = pkg,
         class = "r8_declaration_error"
       )
     }
@@ -96,12 +93,9 @@ r8document_rust <- function(path = ".", check = FALSE) {
     error = function(e) NULL
   )
   if (is.null(ptr)) {
-    r8_abort(
-      "Package '",
-      pkg,
-      "' registers no R8 exports (R_RegisterCCallable(\"",
-      pkg,
-      "\", \"r8_exports\", ...)).",
+    r8_fail(
+      "r8document_rust_package",
+      pkg = pkg,
       class = "r8_declaration_error"
     )
   }
@@ -143,11 +137,10 @@ r8document_rust <- function(path = ".", check = FALSE) {
   current <- same_code(old, lines)
   if (check) {
     if (!current) {
-      r8_abort(
-        file,
-        " differs from the declarations in the compiled exports of '",
-        pkg,
-        "'; R8::r8document_rust() regenerates it.",
+      r8_fail(
+        "r8document_rust_differs_from_declarations",
+        file = file,
+        pkg = pkg,
         class = "r8_declaration_error"
       )
     }
@@ -209,15 +202,7 @@ foreign_refs <- function(doc, path) {
     ns <- sub("::.*", "", q)
     owner <- r8_namespace_owner(ns)
     if (!nzchar(owner) || !owner %in% deps) {
-      r8_abort(
-        "`",
-        q,
-        "` belongs to the namespace `",
-        ns,
-        "`, which no package of the Imports of the package's DESCRIPTION owns; ",
-        "the package that declares it is listed in Imports.",
-        class = "r8_declaration_error"
-      )
+      r8_fail("foreign_refs", q = q, ns = ns, class = "r8_declaration_error")
     }
     # A generic of one method is a trait without an object of its own.
     values <- lapply(
@@ -237,14 +222,11 @@ foreign_refs <- function(doc, path) {
       binding <- names(Filter(of_trait, values))
     }
     if (length(binding) == 0L) {
-      r8_abort(
-        "Package '",
-        owner,
-        "' owns the namespace `",
-        ns,
-        "` and exports no type or trait object of `",
-        q,
-        "`.",
+      r8_fail(
+        "foreign_refs_package",
+        owner = owner,
+        ns = ns,
+        q = q,
         class = "r8_declaration_error"
       )
     }
@@ -320,11 +302,9 @@ verify_document <- function(lines, namespace, ptr, own_traits) {
   compared <- r8_exports_compare(ptr, namespace)
   bad <- compared[["type_name"]][compared[["status"]] != "same"]
   if (length(bad) > 0L) {
-    r8_abort(
-      "The rendered R declarations of `",
-      paste(bad, collapse = "`, `"),
-      "` differ from the declarations in the compiled exports; R8 has no R ",
-      "rendering for some part of them.",
+    r8_fail(
+      "rendered_declarations_differ",
+      bad = bad,
       class = "r8_declaration_error"
     )
   }
@@ -394,10 +374,9 @@ type_order <- function(types, ns) {
       return(invisible(NULL))
     }
     if (n %in% path) {
-      r8_abort(
-        "The declarations `",
-        paste(c(path, n), collapse = "` -> `"),
-        "` name each other in a cycle.",
+      r8_fail(
+        "declarations_cycle",
+        path = c(path, n),
         class = "r8_declaration_error"
       )
     }
@@ -485,11 +464,10 @@ check_renderable <- function(x, members, what) {
     logical(1)
   )]
   if (length(present) > 0L) {
-    r8_abort(
-      what,
-      " declares `",
-      paste(present, collapse = "`, `"),
-      "`, which the R declaration calls do not take.",
+    r8_fail(
+      "declares_untaken",
+      what = what,
+      present = present,
       class = "r8_declaration_error"
     )
   }
@@ -596,16 +574,12 @@ render_extends <- function(t, ns) {
       if (!identical(f[["description"]], p[["description"]])) "description"
     )
     if (length(changed) > 0L) {
-      r8_abort(
-        "`",
-        ns,
-        "::",
-        t[["name"]],
-        "` changes `",
-        paste(changed, collapse = "` and `"),
-        "` of the inherited field `",
-        f[["name"]],
-        "`; an R declaration changes an inherited field's default only.",
+      r8_fail(
+        "inherited_field_changed",
+        ns = ns,
+        name = t[["name"]],
+        changed = changed,
+        field = f[["name"]],
         class = "r8_declaration_error"
       )
     }
@@ -667,14 +641,11 @@ render_enum <- function(t, ns, rust_stored = FALSE) {
           # The runtime's declaration check finds a newtype's struct within
           # the document's namespace only.
           if (!startsWith(v[["of"]], paste0(ns, "::"))) {
-            r8_abort(
-              "The variant `",
-              v[["name"]],
-              "` of `",
-              qname,
-              "` holds `",
-              v[["of"]],
-              "`, a struct of another namespace; a newtype variant holds a struct of its enum's namespace.",
+            r8_fail(
+              "render_enum_variant",
+              name = v[["name"]],
+              qname = qname,
+              of = v[["of"]],
               class = "r8_declaration_error"
             )
           }
@@ -1293,10 +1264,9 @@ render_type <- function(t, ns) {
       }
     ),
     table_of = call("type_table", arg("of", type_ref(t[["of"]], ns))),
-    r8_abort(
-      "The field type `",
-      kind,
-      "` has no R declaration call.",
+    r8_fail(
+      "render_type_field_type",
+      kind = kind,
       class = "r8_declaration_error"
     )
   )
@@ -1330,13 +1300,7 @@ type_ref <- function(qname, ns) {
   if (startsWith(qname, prefix)) {
     return(backtick(substring(qname, nchar(prefix) + 1L)))
   }
-  r8_abort(
-    "`",
-    qname,
-    "` belongs to another namespace, whose package r8document_rust() ",
-    "finds among the Imports of the package's DESCRIPTION.",
-    class = "r8_declaration_error"
-  )
+  r8_fail("type_ref", qname = qname, class = "r8_declaration_error")
 } # /R8::type_ref
 
 
