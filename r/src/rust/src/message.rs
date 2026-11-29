@@ -115,8 +115,232 @@ fn r8_message_line(timestamp: &str, text: &str, caller: &str) -> String {
     line(timestamp, text, Some(caller))
 }
 
+/// What the R object `x` is, as a message names it: `a data frame`, `a value of
+/// `R8::Raven``.
+fn input_text(x: extendr_api::SEXP) -> String {
+    use crate::rview::{
+        attr, inherits, is_null, sexptype, string_elt, sym_class, sym_r8_name, xlen,
+    };
+    use extendr_ffi::SEXPTYPE;
+    if is_null(x) {
+        return "NULL".to_string();
+    }
+    let named = |what: &str| {
+        let name = attr(x, sym_r8_name());
+        let n = if sexptype(name) == SEXPTYPE::STRSXP {
+            string_elt(name, 0).unwrap_or_default()
+        } else {
+            Default::default()
+        };
+        format!("{what} `{n}`")
+    };
+    if let Some(t) = crate::value::type_name(x) {
+        return format!("a value of `{t}`");
+    }
+    if inherits(x, "r8_function") {
+        return named("the typed function");
+    }
+    if inherits(x, "r8_type") {
+        return named("the R8 type");
+    }
+    if inherits(x, "r8_field_type") {
+        return "a field type".to_string();
+    }
+    if inherits(x, "data.frame") {
+        return "a data frame".to_string();
+    }
+    let class = attr(x, sym_class());
+    if sexptype(class) == SEXPTYPE::STRSXP
+        && let Some(c) = string_elt(class, 0)
+    {
+        return format!("an object of class `{c}`");
+    }
+    let n = xlen(x);
+    let vector = |one: &str, many: &str| {
+        if n == 1 {
+            one.to_string()
+        } else {
+            format!("{many} of length {n}")
+        }
+    };
+    match sexptype(x) {
+        SEXPTYPE::CLOSXP | SEXPTYPE::BUILTINSXP | SEXPTYPE::SPECIALSXP => "a function".to_string(),
+        SEXPTYPE::VECSXP => "a list".to_string(),
+        SEXPTYPE::STRSXP => vector("a string", "a character vector"),
+        SEXPTYPE::REALSXP | SEXPTYPE::INTSXP => vector("a number", "a numeric vector"),
+        SEXPTYPE::LGLSXP => vector("a logical value", "a logical vector"),
+        SEXPTYPE::ENVSXP => "an environment".to_string(),
+        _ => "an object R8 does not hold".to_string(),
+    }
+}
+
+/// What a function takes as an argument, by the key that its R code names:
+/// the words, and what the argument is of R8's (a type object, a value, a
+/// typed function, a table), which chooses the call that gives it.
+fn expected(key: &str) -> (&'static str, Wants) {
+    match key {
+        "type" => ("an R8 type object", Wants::Type),
+        "struct_type" => ("an R8 struct type object", Wants::Type),
+        "struct_type_or_value" => ("an R8 struct type object or a value of one", Wants::Type),
+        "struct_value" => ("a value of an R8 struct", Wants::Value),
+        "value" => ("an R8 value", Wants::Value),
+        "typed_function" => ("a typed function of new_function()", Wants::TypedFunction),
+        "typed_functions" => (
+            "a typed function of new_function(), or a list of them",
+            Wants::TypedFunction,
+        ),
+        "function_body" => (
+            "a function written in R, such as function(x = arg_double()) x",
+            Wants::Other,
+        ),
+        "function" => ("a function", Wants::Other),
+        "trait" => ("a trait object of new_trait()", Wants::Other),
+        "generic_or_trait" => ("a generic of generic() or a trait object", Wants::Other),
+        "named_fields" => ("a named list of fields", Wants::Other),
+        "context" => ("a named list of the values of context fields", Wants::Other),
+        "rows" => ("a number of rows, such as 1000", Wants::Other),
+        "table" => (
+            "a table, such as Raven(data), or a data frame",
+            Wants::Table,
+        ),
+        "against" => ("a rule(), a list of rules, or a type", Wants::Other),
+        "layout" => ("an R8 value, a list, or a data frame", Wants::Other),
+        "rule" => ("a rule, such as rule(age >= 18)", Wants::Other),
+        "columns_list" => ("a named list, such as list(bmi = w / h^2)", Wants::Other),
+        "column_name" => ("the name of a new column, one string", Wants::Other),
+        "schema" => (
+            "an R8 type, a typed function of new_function(), or an R8 value",
+            Wants::Schema,
+        ),
+        "json" => (
+            "an R8 value, an R8 type, a field type, or a typed function of new_function()",
+            Wants::Json,
+        ),
+        _ => (
+            "an R8 type or a typed function of new_function()",
+            Wants::JsonSchema,
+        ),
+    }
+}
+
+/// What an argument is of R8's, for the call that gives it.
+#[derive(Clone, Copy, PartialEq)]
+enum Wants {
+    Type,
+    Value,
+    TypedFunction,
+    Table,
+    Schema,
+    Json,
+    JsonSchema,
+    Other,
+}
+
+/// The call that gives what an argument wants from what `x` is, or `""`.
+fn hint(x: extendr_api::SEXP, arg: &str, wants: Wants) -> String {
+    use crate::rview::{attr, inherits, is_null, sexptype, string_elt, sym_class, sym_r8_name};
+    use extendr_ffi::SEXPTYPE;
+    let value = crate::value::type_name(x).is_some();
+    let data_frame = inherits(x, "data.frame");
+    let list = !data_frame && sexptype(x) == SEXPTYPE::VECSXP && is_null(attr(x, sym_class()));
+    let function = matches!(
+        sexptype(x),
+        SEXPTYPE::CLOSXP | SEXPTYPE::BUILTINSXP | SEXPTYPE::SPECIALSXP
+    ) && !inherits(x, "r8_type")
+        && !inherits(x, "r8_function");
+    let type_name = || {
+        let n = attr(x, sym_r8_name());
+        if sexptype(n) == SEXPTYPE::STRSXP {
+            string_elt(n, 0).map(|s| s.into_owned()).unwrap_or_default()
+        } else {
+            String::new()
+        }
+    };
+    let short = |q: String| q.rsplit("::").next().unwrap_or_default().to_string();
+    match wants {
+        Wants::Type if value => format!("; r8schema({arg}) gives the type of a value"),
+        Wants::Value if inherits(x, "r8_type") => {
+            format!(
+                "; the type object constructs one, such as {}(...)",
+                short(type_name())
+            )
+        }
+        Wants::Value | Wants::Table if data_frame || list => {
+            format!("; Raven({arg}) makes a table of a data frame or of a named list of columns")
+        }
+        Wants::TypedFunction if function => {
+            "; new_function() declares a typed function".to_string()
+        }
+        Wants::Schema if data_frame || list => {
+            format!("; r8schema(Raven({arg})) gives the schema of its columns")
+        }
+        Wants::Json if data_frame || list => {
+            format!("; r8to_json(Raven({arg})) writes it as a table")
+        }
+        Wants::Schema | Wants::Json if function => {
+            "; new_function() declares a typed function".to_string()
+        }
+        Wants::JsonSchema if value || data_frame => {
+            format!(
+                "; declare the type of a table first, new_table_type(\"Name\", columns = r8schema({arg}))"
+            )
+        }
+        Wants::JsonSchema if inherits(x, "r8_field_type") => {
+            format!("; declare a type of it first, new_table_type(\"Name\", columns = {arg})")
+        }
+        Wants::JsonSchema if function => "; new_function() declares a typed function".to_string(),
+        _ => String::new(),
+    }
+}
+
+/// The message of the argument `arg` of the function `fun`, given `x`, where the
+/// function takes what the key `expected` names: what `x` is, what the function
+/// takes, and, where `x` is a common mistake, the call that gives what it takes.
+///
+/// @param fun Character: The function, such as `"r8upcast"`.
+/// @param arg Character: The argument.
+/// @param x The argument's value.
+/// @param expected Character: The key of what the function takes, such as
+///   `"struct_type"`.
+/// @return Character: The message.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_argument_refused(fun: &str, arg: &str, x: Robj, expected: &str) -> String {
+    let xs = unsafe { x.get() };
+    let (takes, wants) = self::expected(expected);
+    format!(
+        "`{arg}` is {}; {fun}() takes {takes}{}.",
+        input_text(xs),
+        hint(xs, arg, wants)
+    )
+}
+
+/// The message of the row names of a data frame, which a table does not hold:
+/// `"refused"`, row names other than 1 to n; `"both"`, `r8to_raven()` given
+/// `rownames_to` and `drop_rownames = TRUE`; `"exists"`, a `rownames_to` that names
+/// a column of the data frame, `name`.
+///
+/// @param kind Character: The case.
+/// @param name Character: The column that `rownames_to` names, for `"exists"`.
+/// @return Character: The message.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_rownames_message(kind: &str, name: &str) -> String {
+    match kind {
+        "both" => "`rownames_to` keeps the row names in a column, and `drop_rownames = TRUE` drops them; a call gives one of them.".to_string(),
+        "exists" => format!(
+            "`rownames_to` names `{name}`, which is a column of `x`; it names a new column, such as rownames_to = \"rowname\"."
+        ),
+        _ => "The data frame has row names other than 1 to n, which a table does not hold; r8to_raven(x, drop_rownames = TRUE) drops them, and r8to_raven(x, rownames_to = \"rowname\") keeps them in a column.".to_string(),
+    }
+}
+
 extendr_module! {
     mod message;
+    fn r8_rownames_message;
+    fn r8_argument_refused;
     fn r8_body_in_rust;
     fn r8_map_message;
     fn r8_message_line;

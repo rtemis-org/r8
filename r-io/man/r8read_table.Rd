@@ -11,6 +11,7 @@ r8read_table(
   infer_types = "strict",
   na_strings = c("", "NA"),
   na_strings_in = NULL,
+  na_quoted = TRUE,
   recode_in = NULL,
   limits = NULL,
   limits_in = NULL,
@@ -31,6 +32,7 @@ r8check_file(
   infer_types = "strict",
   na_strings = c("", "NA"),
   na_strings_in = NULL,
+  na_quoted = TRUE,
   recode_in = NULL,
   limits = NULL,
   limits_in = NULL,
@@ -56,6 +58,9 @@ a declared type are read.}
 
 \item{na_strings_in}{Optional named list: Further texts of missing cells, by column:
 \code{list(age = "-99")}.}
+
+\item{na_quoted}{Logical: Whether a missing code makes a quoted cell of a CSV or TSV
+file missing, as it does an unquoted one.}
 
 \item{recode_in}{Optional named list: The values that texts read as, by column:
 \code{list(lab = c("<0.1" = 0.1))}.}
@@ -105,10 +110,10 @@ read, and \code{r8_file_error} for a malformed file.
 not read, with the number of their cells and the first row; \code{recoded}, a table of
 the texts that \code{recode_in} names, with their values and the number of their cells;
 \code{lines}, the lines that have another number of cells than the header; \code{columns},
-a table of each column's type, how it was reached (\code{declared}, \code{inferred},
-\verb{few cells}, \verb{text again}, \code{identifiers}, or \code{factor}), its cells, its missing
-cells, the share of its cells that fit where samples decided it, and its distinct
-values; and \code{replaced}, a table of the texts read as missing cells or as other
+a table of each column's type, the basis of the type, \code{type_basis} (\code{declared},
+\code{inferred}, \code{kept}, \verb{few cells}, \verb{text again}, \code{identifiers}, or \verb{few values}),
+its cells, its missing cells, the share of its cells that fit where samples
+decided it, and its distinct values; and \code{replaced}, a table of the texts read as missing cells or as other
 values, with their values, cells, first rows, and why. The
 cells that do not read are among \code{problems} with the code \code{unread}, and a rule has
 no answer in their rows.
@@ -127,7 +132,9 @@ numbers are one decision. \code{recode_in} gives what such a text reads as, and
 \code{na_strings_in} the texts that are missing. Both are lists by column, which a script
 keeps beside the type and uses for the next file, where a new text is an error again.
 The value of a recoded text is of the column's type; a text that reads as it is
-cannot be recoded.
+cannot be recoded. A declared double reads a whole number where a double holds it
+exactly: \code{9007199254740993} (2^53 + 1) does not read, and a number with a fraction
+reads as the nearest double.
 
 A column of the file that the type does not declare is read, with
 \code{infer_types}, where the type is open, and is an error where it is not.
@@ -153,8 +160,10 @@ missing, and counted by its text; a text with a digit that does not fit, and a
 limit whose side has no factor, are errors that list each text; and a column of
 which fewer than 90\% of the cells fit, or one with a cell that marks identifiers,
 is read again as text. A column of fewer than 10 sampled cells is read as
-\code{"strict"} reads it. At \code{verbosity} 1, the read writes a message of the types and
-the texts it decided.
+\code{"strict"} reads it. \code{recode_in} and \code{limits_in} of such a column are checked
+against the type that the samples decide, and one that does not apply, such as a
+text that reads as it is, is an error. At \code{verbosity} 1, the read writes a message
+of the types and the texts it decided.
 }
 
 \section{Limits}{
@@ -165,6 +174,8 @@ decided by \code{"smart"}, \code{limits} reads it as its number times the factor
 \code{limits = limits(below = 0.5)} reads \verb{<0.3} as 0.15. \code{limits_in} gives the factors
 of single columns, \code{limits_in = list(ferritin = limits(above = 1))}, and a side it
 does not give keeps that of \code{limits}. A text of \code{recode_in} takes precedence.
+\code{limits} is an error where no column holds numbers, as a declared column or one
+that \code{"smart"} decides, and so is \code{limits_in} of a column that holds none.
 }
 
 \section{Original texts}{
@@ -194,9 +205,11 @@ numeric order. A declared column is never changed.
 \section{Texts of each type}{
 
 A logical is \code{TRUE}, \code{True}, or \code{true}, or their opposites. A number has a decimal
-point. A date is \code{2024-01-31}. A date-time is \verb{2024-01-31T10:00:00Z}, with an
-offset, or \verb{2024-01-31 10:00:00}, without one, which is the clock reading of
-\code{time_zone}. Spaces around one of these are not part of it.
+point. A date is \code{2024-01-31}. A date-time is \verb{2024-01-31T10:00:00Z} or
+\verb{2024-01-31 10:00:00+01:00}, with an offset, or \verb{2024-01-31 10:00:00}, without
+one, which is the clock reading of \code{time_zone}; the seconds may be left out,
+\verb{2024-01-31 10:00}, and an offset is \code{Z}, \code{+01:00}, \code{+0100}, or \code{+01}. Spaces
+around one of these are not part of it.
 }
 
 \section{Parquet}{
@@ -228,9 +241,14 @@ package, the same on every platform.
 
 \section{Missing cells}{
 
-A cell is missing where its text is one of \code{na_strings}, exactly. In a column of
-text, a quoted \code{""} is an empty text, and a quoted \code{"NA"} is that text;
-\code{na_strings_in} makes them missing.
+A cell is missing where its text is exactly one of \code{na_strings} or of the column's
+\code{na_strings_in}, and a quoted cell as an unquoted one, as \code{read.csv()} and readr
+read it: a quoted \code{""} is missing under the default codes, and is counted among the replaced
+texts. \code{na_strings = ""} keeps the text \code{"NA"}. With \code{na_quoted = FALSE}, a quoted
+\code{""} or \code{"NA"} is a text in a column of text, unless \code{na_strings_in} names it, as
+\code{data.table::fread()} reads it: the files of \code{write.csv()}, of PostgreSQL, and of
+\code{\link[=r8write_table]{r8write_table()}} quote a text and leave a missing cell unquoted. A string \code{""} or
+\code{"NA"} of a Parquet file is a text, and the file's nulls are its missing cells.
 }
 
 \section{Malformed files}{

@@ -202,6 +202,18 @@
       }
     },
     {
+      "id": "rows-without-columns",
+      "description": "A table of rows and no columns, as the metadata columns of a GRanges without any.",
+      "op": "decode",
+      "type": "ns::Raven",
+      "input": {
+        "$length": 3
+      },
+      "expect": {
+        "valid": true
+      }
+    },
+    {
       "id": "bound",
       "op": "decode",
       "type": "ns::Vitals",

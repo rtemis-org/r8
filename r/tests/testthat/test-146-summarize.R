@@ -305,7 +305,7 @@ test_that("r8map() calls a typed function on each column of each group, as a dir
   )
   refuses(
     r8map(x, scaled, columns = "weight", args = list(by = c(1, 2))),
-    "gives one value to each parameter in `args`, and `by` holds 2 values",
+    "`by` must be one value; found length 2",
     class = "r8_argument_error"
   )
   refuses(r8map(x, median, by = "ward"), "new_function()")
@@ -666,4 +666,30 @@ test_that("a long table's column of doubles is the column that base R computes",
   # A zero divisor is an error at its row.
   z <- Raven(w = w, d = c(rep(1, n - 1L), 0))
   refuses(r8set(z, list(q = calc(w / d))), paste0("row ", n))
+})
+
+test_that("options(r8.math) chooses the library of powers, exponentials, and logarithms", {
+  op <- options(r8.math = NULL)
+  on.exit({
+    options(op)
+    R8:::sync_math()
+  })
+  x <- Raven(v = seq(0.001, 50, length.out = 2000L))
+  # The platform's library gives R's own results.
+  platform <- r8set(
+    x,
+    list(e = calc(exp(v)), l = calc(log(v)), p = calc(v^1.7))
+  )
+  expect_identical(platform$e, exp(x$v))
+  expect_identical(platform$l, log(x$v))
+  expect_identical(platform$p, x$v^1.7)
+  options(r8.math = "portable")
+  portable <- r8set(
+    x,
+    list(e = calc(exp(v)), l = calc(log(v)), p = calc(v^1.7))
+  )
+  expect_equal(portable$e, exp(x$v), tolerance = 1e-15)
+  expect_equal(portable$p, x$v^1.7, tolerance = 1e-15)
+  options(r8.math = "fast")
+  expect_error(r8set(x, list(e = calc(exp(v)))), "\"platform\" or \"portable\"")
 })

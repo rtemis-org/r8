@@ -68,10 +68,11 @@ inference_report_lines <- function(rows, columns, replaced, unread) .Call(wrap__
 #' @param time_zone Character: The zone of the date-times without an offset.
 #' @param label Character: The name of the file in a message.
 #' @param profile Logical: Whether the read describes each column for a report.
+#' @param na_quoted Logical: Whether a missing code makes a quoted cell missing.
 #' @return List: what was read, or `refused` and `message`.
 #' @keywords internal
 #' @noRd
-read_delimited <- function(bytes, path, delimiter, encoding, names, kinds, levels, other, na_strings, na_strings_in, recode_in, limits, limits_in, keep_text_in, open, categoricals, limit, time_zone, label, profile) .Call(wrap__read_delimited, bytes, path, delimiter, encoding, names, kinds, levels, other, na_strings, na_strings_in, recode_in, limits, limits_in, keep_text_in, open, categoricals, limit, time_zone, label, profile)
+read_delimited <- function(bytes, path, delimiter, encoding, names, kinds, levels, other, na_strings, na_strings_in, recode_in, limits, limits_in, keep_text_in, open, categoricals, limit, time_zone, label, profile, na_quoted) .Call(wrap__read_delimited, bytes, path, delimiter, encoding, names, kinds, levels, other, na_strings, na_strings_in, recode_in, limits, limits_in, keep_text_in, open, categoricals, limit, time_zone, label, profile, na_quoted)
 
 #' Reads a Parquet file.
 #'

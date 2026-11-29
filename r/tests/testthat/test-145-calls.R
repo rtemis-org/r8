@@ -55,7 +55,7 @@ test_that("a parameter's description is in its declaration", {
   expect_identical(v[["description"]], "A value.")
   expect_true("  v" %in% capture.output(print(g)))
   expect_identical(g(1, 2), 2)
-  e <- expect_error(r8schema(g), class = "r8_type_error")
+  e <- expect_error(r8to_json_schema(g), class = "r8_type_error")
   expect_match(conditionMessage(e), "`x`, `v`", fixed = TRUE)
   # params() reads the same.
   p <- params(x, n = arg_integer(description = "Draws."))
@@ -71,7 +71,7 @@ test_that("a parameter's description is in its declaration", {
   expect_error(f(), "missing", class = "error")
 })
 
-test_that("r8schema() writes the schema of a function's arguments", {
+test_that("r8to_json_schema() writes the schema of a function's arguments", {
   f <- declare_in("call2", {
     new_function(
       "f",
@@ -87,7 +87,7 @@ test_that("r8schema() writes the schema of a function's arguments", {
     )
   })
   # The schema's text without its white space.
-  s <- gsub("[[:space:]]", "", r8schema(f))
+  s <- gsub("[[:space:]]", "", r8to_json_schema(f))
   has <- function(text) expect_true(grepl(text, s, fixed = TRUE), info = text)
   has('"title":"call2::f"')
   has('"description":"F."')
@@ -100,7 +100,7 @@ test_that("r8schema() writes the schema of a function's arguments", {
   dots <- declare_in("call2", {
     new_function("dots", function(x = arg_double(), ...) x)
   })
-  expect_error(r8schema(dots), "`...`", class = "r8_type_error")
+  expect_error(r8to_json_schema(dots), "`...`", class = "r8_type_error")
 })
 
 test_that("r8check_call() reports every problem of a document", {
@@ -280,7 +280,7 @@ test_that("the schema writes each rule's text, as R writes the rule", {
       )
     )
   })
-  s <- gsub("[[:space:]]+", " ", r8schema(f))
+  s <- gsub("[[:space:]]+", " ", r8to_json_schema(f))
   expect_match(s, '"text": "lo <= hi"', fixed = TRUE)
   expect_match(s, '"message": "lo is at most hi."', fixed = TRUE)
   # The text in Rust is the text that R writes of the same rule, but for the

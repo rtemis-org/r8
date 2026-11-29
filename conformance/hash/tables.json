@@ -938,6 +938,28 @@
       "expect": {
         "hash": "sha256:9dc773d8b5703f58f00d279d70bd944107554f07f7d0019999e5fab2b6b5b1d9"
       }
+    },
+    {
+      "id": "rows-without-columns-canonical",
+      "op": "canonical",
+      "type": "ns::Raven",
+      "input": {
+        "$length": 3
+      },
+      "expect": {
+        "json": "{\"$length\":3}"
+      }
+    },
+    {
+      "id": "rows-without-columns",
+      "op": "hash",
+      "type": "ns::Raven",
+      "input": {
+        "$length": 3
+      },
+      "expect": {
+        "hash": "sha256:8ae76144997174c2e4172b343ae8fe60c870fe866f59d58b7846136f44174e4c"
+      }
     }
   ]
 }

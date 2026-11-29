@@ -17,10 +17,7 @@ fn read_as(path: &str, kind: impl Fn(&str) -> Kind, options: &ReadOptions) -> (V
     let specs: Vec<ColumnSpec> = p
         .header()
         .iter()
-        .map(|h| ColumnSpec {
-            missing: vec![String::new(), "NA".to_string()],
-            ..ColumnSpec::new(kind(h))
-        })
+        .map(|h| ColumnSpec::new(kind(h)).missing(vec![String::new(), "NA".to_string()]))
         .collect();
     (p.header().to_vec(), p.read(&specs, options).unwrap())
 }
@@ -56,7 +53,12 @@ const TS: i64 = 1_580_464_800_000_000;
 
 #[test]
 fn the_files_of_arrow_read_as_their_types() {
-    for codec in ["snappy", "zstd", "gzip"] {
+    let codecs: &[&str] = if cfg!(feature = "parquet-zstd") {
+        &["snappy", "zstd", "gzip"]
+    } else {
+        &["snappy", "gzip"]
+    };
+    for codec in codecs {
         let c = inferred(&fixture(&format!("arrow_{codec}.parquet")));
         assert_eq!(*column(&c, "i"), Column::Integer(vec![1, NA, 3]));
         let d = doubles(column(&c, "d"));
@@ -113,10 +115,7 @@ fn the_files_of_nanoparquet_and_duckdb_read() {
 
 #[test]
 fn a_clock_reading_is_an_instant_of_the_zone() {
-    let options = ReadOptions {
-        zone: Zone::named("America/New_York").unwrap(),
-        ..ReadOptions::default()
-    };
+    let options = ReadOptions::default().zone(Zone::named("America/New_York").unwrap());
     let (h, r) = read_as(&fixture("duck_flat.parquet"), |_| Kind::Infer, &options);
     let ts = h.iter().position(|n| n == "ts").unwrap();
     // 10:00 in New York on 2020-01-01 is 15:00 UTC.
@@ -206,15 +205,10 @@ fn a_typed_value_is_recoded_and_made_missing_by_its_text() {
         .header()
         .iter()
         .map(|h| match h.as_str() {
-            "d" => ColumnSpec {
-                recode: vec![("1.5".to_string(), Scalar::Integer(2))],
-                missing_here: vec!["NaN".to_string()],
-                ..ColumnSpec::new(Kind::Integer)
-            },
-            "i" => ColumnSpec {
-                missing_here: vec!["3".to_string()],
-                ..ColumnSpec::new(Kind::Infer)
-            },
+            "d" => ColumnSpec::new(Kind::Integer)
+                .recode(vec![("1.5".to_string(), Scalar::Integer(2))])
+                .missing_here(vec!["NaN".to_string()]),
+            "i" => ColumnSpec::new(Kind::Infer).missing_here(vec!["3".to_string()]),
             _ => ColumnSpec::new(Kind::Infer),
         })
         .collect();
@@ -291,13 +285,7 @@ fn a_table_that_is_written_reads_back() {
     let path = path.to_str().unwrap().to_string();
     let p = Parquet::open(&path).unwrap();
     // No text is missing by a code: what was written reads back.
-    let specs = vec![
-        ColumnSpec {
-            missing: Vec::new(),
-            ..ColumnSpec::new(Kind::Infer)
-        };
-        7
-    ];
+    let specs = vec![ColumnSpec::new(Kind::Infer).missing(Vec::<String>::new()); 7];
     let r = p.read(&specs, &ReadOptions::default()).unwrap();
     std::fs::remove_file(&path).unwrap();
     assert_eq!(r.rows, n as u64);

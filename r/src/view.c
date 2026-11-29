@@ -300,6 +300,15 @@ static R8Status api_protect(SEXP (*fn)(void *data), void *data, SEXP *value,
 // have not returned (`r8_compiled_enter()`, `r8_compiled_returned()`).
 static int depth = 0;
 
+// The calls of package_protect() of the current call of compiled code that
+// have not returned; a jump that one nested in another catches belongs to the
+// code that called the outer one, such as a package's own .Call() that R code
+// reaches from inside the call. Each call of compiled code starts from 0, and
+// `saved` keeps the count of the calls around it.
+#define SAVED_DEPTH 1024
+static int frames = 0;
+static int saved[SAVED_DEPTH];
+
 // Whether the R8Api.protect of a package's compiled code, which R8 called from
 // a C frame, caught a jump that R8 has not yet continued or dropped. While it
 // holds, the package's R8Api.protect reports the same jump without running its
@@ -316,8 +325,10 @@ static R8Status package_protect(SEXP (*fn)(void *data), void *data, SEXP *value,
     set_error(err, "unwind", "a jump of R is pending; the compiled code returns before it calls R");
     return R8_UNWIND;
   }
+  frames++;
   R8Status status = protect_on(package_continuation, fn, data, value, err);
-  if (status == R8_UNWIND && depth > 0) {
+  frames--;
+  if (status == R8_UNWIND && depth > 0 && frames == 0) {
     pending = 1;
   }
   return status;
@@ -331,7 +342,22 @@ R8Status r8_package_protect(SEXP (*fn)(void *data), void *data, SEXP *value, R8E
 }
 
 // Before R8 calls a package's compiled code, from a C frame or a Rust frame.
-void r8_compiled_enter(void) { depth++; }
+void r8_compiled_enter(void) {
+  if (depth < SAVED_DEPTH) {
+    saved[depth] = frames;
+  }
+  frames = 0;
+  depth++;
+}
+
+// The count of the calls of package_protect() around the call of compiled code
+// that returns.
+static void compiled_left(void) {
+  if (depth > 0) {
+    depth--;
+    frames = depth < SAVED_DEPTH ? saved[depth] : 0;
+  }
+}
 
 // The error of compiled code that returned R8_UNWIND without a jump that its
 // R8Api.protect caught.
@@ -345,9 +371,7 @@ const char *r8_unwound_text(void) {
 // code returns, so an interrupt stays an interrupt; R8_UNWIND without a jump is
 // an error.
 void r8_compiled_returned(R8Status status) {
-  if (depth > 0) {
-    depth--;
-  }
+  compiled_left();
   if (pending) {
     pending = 0;
     R_ContinueUnwind(package_continuation);
@@ -362,9 +386,7 @@ void r8_compiled_returned(R8Status status) {
 // R8Api.protect runs nothing, until the Rust frames have returned and
 // `r8_continue_held()` continues it.
 int r8_compiled_held(void) {
-  if (depth > 0) {
-    depth--;
-  }
+  compiled_left();
   return pending;
 }
 

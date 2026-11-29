@@ -91,6 +91,11 @@ test_that("what a Parquet file cannot hold, and the arguments of CSV, are refuse
     "r8_argument_error"
   )
   refuses(
+    r8read_table(fixture("duck_flat.parquet"), na_quoted = FALSE),
+    "`na_quoted` is an argument of a CSV or TSV file",
+    "r8_argument_error"
+  )
+  refuses(
     r8read_table(fixture("duck_flat.parquet"), time_zone = "Mars/Olympus"),
     "\"Mars/Olympus\" is not one",
     "r8_argument_error"
@@ -145,4 +150,17 @@ test_that("nanoparquet reads what R8.io writes", {
   expect_identical(y$f, c("b", NA))
   expect_equal(y$u, as.Date(c("2020-01-31", NA)))
   expect_equal(as.numeric(y$t), as.numeric(x$t))
+})
+
+test_that("a string of a Parquet file is a text, and its nulls are missing", {
+  skip_if_not_installed("nanoparquet")
+  write <- getExportedValue("nanoparquet", "write_parquet")
+  f <- tempfile(fileext = ".parquet")
+  on.exit(unlink(f))
+  write(data.frame(s = c("", "NA", NA, "NULL", "x")), f)
+  expect_identical(r8read_table(f)$s, c("", "NA", NA, "NULL", "x"))
+  expect_identical(
+    r8read_table(f, na_strings = c("", "NA", "NULL"))$s,
+    c("", "NA", NA, NA, "x")
+  )
 })

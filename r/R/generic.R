@@ -994,7 +994,7 @@ r8method <- function(...) {
     return(fn)
   }
   if (!inherits(type, "r8_type")) {
-    r8_abort("`type` is an R8 type object.", class = "r8_dispatch_error")
+    refuse_argument("r8method", "type", type, "type", "r8_dispatch_error")
   }
   type_name <- attr(type, "r8_name")
   target <- classify_generic(generic, sub("^.*::", "", type_name))

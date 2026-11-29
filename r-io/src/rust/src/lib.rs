@@ -15,8 +15,8 @@ use rtemis_r8::canonical::{date_text, datetime_text};
 use rtemis_r8_io::parquet::{Column as Out, Parquet, ParquetError, TextColumn, write_parquet};
 use rtemis_r8_io::{
     Categoricals, Cells, Column, ColumnSpec, Csv, Encoding, Kind, Limits, MISSING_DATETIME,
-    MISSING_INTEGER, Options, Read, ReadOptions, Refused, Replacement, Scalar, Stored, Texts, Zone,
-    decode, is_missing_double, number_text, read_stored, text_column_name,
+    MISSING_INTEGER, Options, Placed, Read, ReadOptions, Replacement, Scalar, Stored, Texts, Zone,
+    decode, is_missing_double, number_text, read_stored,
 };
 
 const NA_INTEGER: i32 = i32::MIN;
@@ -308,23 +308,7 @@ fn column_specs(
 ) -> std::result::Result<Vec<ColumnSpec>, Robj> {
     let (names, kinds) = (given(names), given(kinds));
     let keep = given(keep_text_in);
-    for (i, k) in keep.iter().enumerate() {
-        let t = text_column_name(k);
-        let why = if keep[..i].contains(k) {
-            format!("`keep_text_in` names `{k}` twice")
-        } else if !header.contains(k) {
-            format!("`keep_text_in` names `{k}`, which is not a column of the file")
-        } else if header.contains(&t) {
-            format!(
-                "`keep_text_in` names `{k}`, whose column of original texts, `{t}`, is a column of the file already"
-            )
-        } else if !open {
-            format!(
-                "`keep_text_in` adds the column `{t}`, which a closed table type does not hold; a type declared with `open = TRUE` holds it"
-            )
-        } else {
-            continue;
-        };
+    if let Some(why) = rtemis_r8_io::message::keep_text_refused(header, &keep, open) {
         return Err(refused("argument", why));
     }
     let levels: Vec<Robj> = levels
@@ -366,67 +350,30 @@ fn column_specs(
                     None => {
                         return Err(refused(
                             "argument",
-                            format!(
-                                "`recode_in` gives a value of another type for \"{t}\" of `{h}`"
-                            ),
+                            rtemis_r8_io::message::recode_of_another_type(t, h),
                         ));
                     }
                 }
             }
         }
-        let spec = ColumnSpec {
-            kind: k,
-            missing: missing.clone(),
-            missing_here: missing_in
-                .iter()
-                .filter(|(n, _)| n == h)
-                .flat_map(|(_, v)| given(v))
-                .collect(),
-            recode,
-            limits: match limits_in.iter().find(|(n, _)| n == h) {
-                Some((_, l)) => {
-                    let own = factors(l);
-                    Limits {
-                        below: own.below.or(all_limits.below),
-                        above: own.above.or(all_limits.above),
-                    }
-                }
-                None => all_limits,
-            },
-            declared,
-            keep_text: keep.contains(h),
-        };
-        if limits_in.iter().any(|(n, _)| n == h)
-            && !matches!(spec.kind, Kind::Integer | Kind::Double | Kind::Smart)
-        {
-            return Err(refused(
-                "argument",
-                format!(
-                    "`limits_in` names `{h}`, which is not a declared column of numbers or one that `infer_types = \"smart\"` decides"
-                ),
-            ));
-        }
-        if let Some((i, why)) = spec.refused() {
-            let t = &spec.recode[i].0;
-            return Err(refused(
-                "argument",
-                match why {
-                    Refused::Inferred => format!(
-                        "`recode_in` names `{h}`, whose type is not declared; a value is of a declared column"
-                    ),
-                    Refused::Twice => format!("`recode_in` gives \"{t}\" of `{h}` two values"),
-                    Refused::Missing => format!(
-                        "`recode_in` gives a value for \"{t}\" of `{h}`, which `na_strings` or `na_strings_in` makes missing"
-                    ),
-                    Refused::Reads => format!(
-                        "`recode_in` gives a value for \"{t}\" of `{h}`, which reads as it is"
-                    ),
-                    Refused::Kind => {
-                        format!("`recode_in` gives a value of another type for \"{t}\" of `{h}`")
-                    }
-                },
-            ));
-        }
+        let spec = ColumnSpec::new(k)
+            .declared(declared)
+            .missing(missing.clone())
+            .missing_here(
+                missing_in
+                    .iter()
+                    .filter(|(n, _)| n == h)
+                    .flat_map(|(_, v)| given(v)),
+            )
+            .recode(recode)
+            .limits(all_limits)
+            .limits_here(
+                limits_in
+                    .iter()
+                    .find(|(n, _)| n == h)
+                    .map_or(Limits::default(), |(_, l)| factors(l)),
+            )
+            .keep_text(keep.contains(h));
         specs.push(spec);
     }
     Ok(specs)
@@ -440,10 +387,7 @@ fn factors(x: &Robj) -> Limits {
             .and_then(|s| s.get(i).copied())
             .filter(|v| !v.is_nan())
     };
-    Limits {
-        below: side(0),
-        above: side(1),
-    }
+    Limits::new(side(0), side(1))
 }
 
 /// The options of a read, or the refusal of the time zone.
@@ -453,6 +397,7 @@ fn read_options(
     categoricals: &Robj,
     every_cell: bool,
     profile: bool,
+    na_quoted: bool,
 ) -> std::result::Result<ReadOptions, Robj> {
     let Some(zone) = Zone::named(time_zone) else {
         return Err(refused(
@@ -469,20 +414,23 @@ fn read_options(
             .and_then(|v| usize::try_from(v).ok())
             .unwrap_or(0)
     };
-    Ok(ReadOptions {
-        limit: usize::try_from(limit).unwrap_or(0),
-        zone,
-        every_cell,
-        profile,
-        categoricals: Categoricals {
-            text: most(0),
-            integer: most(1),
-        },
-    })
+    Ok(ReadOptions::default()
+        .limit(usize::try_from(limit).unwrap_or(0))
+        .zone(zone)
+        .every_cell(every_cell)
+        .profile(profile)
+        .na_quoted(na_quoted)
+        .categoricals(Categoricals::new(most(0), most(1))))
 }
 
 /// What was read, or what is refused, for R.
 fn outcome(header: &[String], specs: &[ColumnSpec], read: Read, label: &str) -> Result<Robj> {
+    if let Some(r) = &read.refused {
+        return Ok(refused(
+            "argument",
+            rtemis_r8_io::message::refusal(header, specs, r),
+        ));
+    }
     if read.rows > i32::MAX as u64 {
         return Ok(refused(
             "rows",
@@ -528,6 +476,7 @@ macro_rules! or_refused {
 /// @param time_zone Character: The zone of the date-times without an offset.
 /// @param label Character: The name of the file in a message.
 /// @param profile Logical: Whether the read describes each column for a report.
+/// @param na_quoted Logical: Whether a missing code makes a quoted cell missing.
 /// @return List: what was read, or `refused` and `message`.
 /// @keywords internal
 /// @noRd
@@ -554,6 +503,7 @@ fn read_delimited(
     time_zone: &str,
     label: &str,
     profile: bool,
+    na_quoted: bool,
 ) -> Result<Robj> {
     interruptible(|| {
         let options = or_refused!(read_options(
@@ -561,7 +511,8 @@ fn read_delimited(
             time_zone,
             &categoricals,
             false,
-            profile
+            profile,
+            na_quoted
         ));
         let held;
         let bytes: &[u8] = match bytes.as_raw_slice() {
@@ -582,7 +533,7 @@ fn read_delimited(
             Err(e) => return Ok(refused("encoding", e.to_string())),
         };
         let delimiter = u8::try_from(delimiter).unwrap_or(0);
-        let csv = match Csv::new(&text, Options { delimiter }) {
+        let csv = match Csv::new(&text, Options::default().delimiter(delimiter)) {
             Ok(c) => c,
             Err(e) => return Ok(refused("malformed", e.to_string())),
         };
@@ -647,7 +598,8 @@ fn read_parquet(
             time_zone,
             &categoricals,
             false,
-            profile
+            profile,
+            false
         ));
         let file = match Parquet::open(path) {
             Ok(f) => f,
@@ -712,7 +664,14 @@ fn read_vectors(
     profile: bool,
 ) -> Result<Robj> {
     interruptible(|| {
-        let options = or_refused!(read_options(limit, time_zone, &categoricals, true, profile));
+        let options = or_refused!(read_options(
+            limit,
+            time_zone,
+            &categoricals,
+            true,
+            profile,
+            true
+        ));
         let header: Vec<String> = columns.iter().map(|(k, _)| k.to_string()).collect();
         let held: Vec<Robj> = columns.values().collect();
         let vectors = held.iter().map(Vector::of).collect::<Result<Vec<_>>>()?;
@@ -762,26 +721,41 @@ fn parquet_refused(e: ParquetError) -> Robj {
 fn written(header: &[String], specs: &[ColumnSpec], mut read: Read, label: &str) -> Result<Robj> {
     let row = |r: u64| r as i32 + 1;
     let message = rtemis_r8_io::message::smart_read(label, header, &read);
-    // Each column of original texts follows its column.
-    let n = header.len() + read.texts.len();
-    let (mut columns, mut names): (Vec<Robj>, Vec<String>) =
-        (Vec::with_capacity(n), Vec::with_capacity(n));
-    let mut of: Vec<(String, String)> = Vec::with_capacity(read.texts.len());
-    let mut kept = std::mem::take(&mut read.texts).into_iter().peekable();
-    for (k, (c, s)) in read.columns.drain(..).zip(specs).enumerate() {
-        let kind = match read.categoricals.iter().find(|(column, _)| *column == k) {
-            Some((_, levels)) => Kind::Factor(levels.clone()),
-            None => s.kind.clone(),
-        };
-        columns.push(vector(&c, &kind)?);
-        names.push(header[k].clone());
-        if let Some((_, t)) = kept.next_if(|(column, _)| *column == k) {
-            let name = text_column_name(&header[k]);
-            columns.push(texts(&t));
-            names.push(name.clone());
-            of.push((name, header[k].clone()));
+    // The kinds of the columns whose texts a message states.
+    let forms: Vec<Option<&str>> = read
+        .columns
+        .iter()
+        .map(|c| match c.kind() {
+            Kind::Date => Some("date"),
+            Kind::DateTime => Some("date-time"),
+            _ => None,
+        })
+        .collect();
+    let placed = read.table_columns(header);
+    let (mut columns, mut names): (Vec<Robj>, Vec<String>) = (
+        Vec::with_capacity(placed.len()),
+        Vec::with_capacity(placed.len()),
+    );
+    let mut of: Vec<(String, String)> = Vec::new();
+    for (name, place) in placed {
+        match place {
+            Placed::Column(k) => {
+                let kind = match read.categoricals.iter().find(|(column, _)| *column == k) {
+                    Some((_, levels)) => Kind::Factor(levels.clone()),
+                    None => specs[k].kind.clone(),
+                };
+                columns.push(vector(&read.columns[k], &kind)?);
+            }
+            Placed::Texts(k) => {
+                let t = read.texts_of(k).expect("the texts of a placed column");
+                columns.push(texts(t));
+                of.push((name.clone(), header[k].clone()));
+            }
+            _ => unreachable!("a column of the header or of its texts"),
         }
+        names.push(name);
     }
+    read.columns.clear();
     let mut columns: Robj = List::from_values(columns).into();
     columns.set_attrib("names", strings(names.len(), |i| Some(&names[i])))?;
     let of: Robj = if of.is_empty() {
@@ -796,6 +770,7 @@ fn written(header: &[String], specs: &[ColumnSpec], mut read: Read, label: &str)
         column = strings(unread.len(), |i| Some(&header[unread[i].column])),
         text = strings(unread.len(), |i| unread[i].text.as_deref()),
         cells = unread.iter().map(|u| u.cells as f64).collect::<Vec<_>>(),
+        form = strings(unread.len(), |i| forms[unread[i].column]),
         rows = List::from_values(
             unread
                 .iter()
@@ -880,7 +855,10 @@ fn written(header: &[String], specs: &[ColumnSpec], mut read: Read, label: &str)
     let profiles = &read.profiles;
     let profiles: Robj = list!(
         column = strings(profiles.len(), |i| Some(&header[i])),
-        decided = profiles.iter().map(|p| p.how.name()).collect::<Vec<_>>(),
+        type_basis = profiles
+            .iter()
+            .map(|p| p.type_basis.name())
+            .collect::<Vec<_>>(),
         missing = profiles
             .iter()
             .map(|p| p.missing as f64)
@@ -1162,6 +1140,19 @@ fn write_delimited(columns: List, path: &str, delimiter: i32) -> Result<Robj> {
 /// The texts of a character vector of UTF-8.
 struct Strings(SEXP);
 
+impl Strings {
+    /// Whether the text at `i` is not missing and not UTF-8.
+    fn not_utf8(&self, i: usize) -> bool {
+        unsafe {
+            let c = STRING_ELT(self.0, i as R_xlen_t);
+            c != R_NaString
+                && std::ffi::CStr::from_ptr(extendr_ffi::R_CHAR(c))
+                    .to_str()
+                    .is_err()
+        }
+    }
+}
+
 impl TextColumn for Strings {
     fn text(&self, i: usize) -> Option<&str> {
         unsafe {
@@ -1264,6 +1255,18 @@ fn write_parquet_file(columns: List, path: &str) -> Result<Robj> {
                 },
             })
             .collect();
+        // A text that is not UTF-8 has no Parquet form; a null would be another value.
+        for (k, text) in strings.iter().enumerate() {
+            if !text.0.is_null()
+                && unsafe { TYPEOF(text.0) } == SEXPTYPE::STRSXP
+                && (0..rows).any(|i| text.not_utf8(i))
+            {
+                return Ok(Robj::from(format!(
+                    "the column `{}` holds a text that is not UTF-8",
+                    names[k]
+                )));
+            }
+        }
         let done = std::fs::File::create(path)
             .map_err(|e| e.to_string())
             .and_then(|f| {
@@ -1319,12 +1322,14 @@ fn rview_element(l: &List, name: &str) -> Robj {
 fn unread_rows(l: &List) -> Vec<rtemis_r8_io::message::UnreadRow> {
     let (column, text) = (column_texts(l, "column"), column_texts(l, "text"));
     let (cells, first) = (column_numbers(l, "cells"), column_numbers(l, "first_row"));
+    let form = column_texts(l, "form");
     (0..column.len())
         .map(|i| rtemis_r8_io::message::UnreadRow {
             column: column[i].clone().unwrap_or_default(),
             text: text[i].clone(),
             cells: cells[i] as u64,
             first_row: first[i] as u64,
+            form: form.get(i).cloned().flatten(),
         })
         .collect()
 }
@@ -1346,14 +1351,14 @@ fn replaced_rows(l: &List) -> Vec<rtemis_r8_io::message::ReplacedRow> {
 
 fn column_rows(l: &List) -> Vec<rtemis_r8_io::message::ColumnRow> {
     let (column, kind) = (column_texts(l, "column"), column_texts(l, "type"));
-    let decided = column_texts(l, "decided");
+    let type_basis = column_texts(l, "type_basis");
     let (missing, fits) = (column_numbers(l, "missing"), column_numbers(l, "fits"));
     let distinct = column_numbers(l, "distinct");
     (0..column.len())
         .map(|i| rtemis_r8_io::message::ColumnRow {
             column: column[i].clone().unwrap_or_default(),
             kind: kind[i].clone().unwrap_or_default(),
-            decided: decided[i].clone().unwrap_or_default(),
+            type_basis: type_basis[i].clone().unwrap_or_default(),
             missing: missing[i] as u64,
             fits: Some(fits[i]).filter(|f| !f.is_nan()),
             distinct: distinct[i] as u64,

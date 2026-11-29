@@ -104,11 +104,22 @@ run_read_case <- function(case) {
       NULL,
       o[["time_zone"]] %||% "UTC",
       limit = 1000L,
-      keep_text_in = as.character(unlist(o[["keep_text_in"]]))
+      keep_text_in = as.character(unlist(o[["keep_text_in"]])),
+      na_quoted = o[["na_quoted"]] %||% TRUE
     ),
-    r8_file_error = function(e) e
+    r8_file_error = function(e) e,
+    r8_argument_error = function(e) e
   )
   expect <- case[["expect"]]
+  if (inherits(res, "r8_argument_error")) {
+    return(identical(
+      sub("[.]$", "", conditionMessage(res)),
+      expect[["refused"]]
+    ))
+  }
+  if (!is.null(expect[["refused"]])) {
+    return(FALSE)
+  }
   if (inherits(res, "r8_file_error")) {
     line <- as.integer(sub(".* line ([0-9]+).*", "\\1", conditionMessage(res)))
     return(identical(line, as.integer(expect[["malformed"]][["line"]])))
@@ -261,5 +272,5 @@ test_that("the read cases of the conformance corpus pass", {
       n <- n + 1L
     }
   }
-  expect_gte(n, 14L)
+  expect_gte(n, 22L)
 })

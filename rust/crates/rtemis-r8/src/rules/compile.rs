@@ -120,6 +120,20 @@ pub enum Op {
     Count,
 }
 
+/// Whether an expression is the missing constant, or arithmetic of constants of
+/// which one is missing, such as `-NA` and `NA + 1`.
+fn missing_constant(e: &Expr) -> bool {
+    match e {
+        Expr::Lit(Scalar::Null) => true,
+        Expr::Op(Op::Add | Op::Sub | Op::Mul | Op::Div | Op::Mod, args) => {
+            args.iter()
+                .all(|a| matches!(a, Expr::Lit(_)) || missing_constant(a))
+                && args.iter().any(missing_constant)
+        }
+        _ => false,
+    }
+}
+
 /// A column of the table whose rows an expression reads.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Cell {
@@ -1495,24 +1509,25 @@ impl Compiler<'_> {
         }
         let before = self.errors.len();
         let mut parts = self.operands(args, path);
-        // In a table, a comparison with the missing constant is missing in
-        // every row; in a value, `null` is an absent field. An operand with an
+        // A comparison with the missing constant, or with arithmetic of
+        // constants of which one is missing, is missing for every value; a
+        // value's absent field has one test, `is_null`. An operand with an
         // error compiles as the constant too.
         if self.errors.len() == before
-            && matches!(self.names, Names::Columns { .. })
             && matches!(
                 code,
                 Op::Eq | Op::Ne | Op::Lt | Op::Le | Op::Gt | Op::Ge | Op::In
             )
-            && parts
-                .iter()
-                .any(|(e, _)| matches!(e, Expr::Lit(Scalar::Null)))
+            && parts.iter().any(|(e, _)| missing_constant(e))
         {
-            return self.error(
-                "rule_missing_constant",
-                path,
-                format!("`{op}` with `NA` is missing in every row; `is_na` tests a missing cell"),
-            );
+            let message = if matches!(self.names, Names::Columns { .. }) {
+                format!("`{op}` with `NA` is missing in every row; `is_na` tests a missing cell")
+            } else {
+                format!(
+                    "`{op}` with `null` is missing for every value; `is_null` tests an absent field, and `is_na` a missing value"
+                )
+            };
+            return self.error("rule_missing_constant", path, message);
         }
         if matches!(
             code,

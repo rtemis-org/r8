@@ -445,3 +445,33 @@ test_that("an argument that is TRUE or FALSE takes nothing else", {
     }
   }
 })
+
+test_that("a comparison with a missing constant is refused, in R and in JSONLogic", {
+  refused <- function(e) tryCatch(e, error = conditionMessage)
+  expect_match(refused(rule(v == -NA)), "compares with NA", fixed = TRUE)
+  expect_match(refused(rule(v == NA + 1)), "compares with NA", fixed = TRUE)
+  expect_match(
+    refused(rule(v %in% c(1, NA))),
+    "c() in a rule holds no NA",
+    fixed = TRUE
+  )
+  # A struct's rule in JSONLogic tests presence with is_null alone.
+  expect_match(
+    refused(new_struct(
+      "Seeded",
+      fields = list(seed = option(type_integer())),
+      rules = rule(json_ir("{\"!==\":[{\"var\":\"seed\"},null]}"))
+    )),
+    "rule_missing_constant",
+    fixed = TRUE
+  )
+  S <- new_struct(
+    "Seeded",
+    fields = list(seed = option(type_integer()), n = type_integer()),
+    rules = rule(
+      n > 0L,
+      when = json_ir("{\"!\":{\"is_null\":{\"var\":\"seed\"}}}")
+    )
+  )
+  expect_true(inherits(S(seed = 1L, n = 1L), "r8_value"))
+})

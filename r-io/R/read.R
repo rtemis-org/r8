@@ -21,7 +21,9 @@
 #' `na_strings_in` the texts that are missing. Both are lists by column, which a script
 #' keeps beside the type and uses for the next file, where a new text is an error again.
 #' The value of a recoded text is of the column's type; a text that reads as it is
-#' cannot be recoded.
+#' cannot be recoded. A declared double reads a whole number where a double holds it
+#' exactly: `9007199254740993` (2^53 + 1) does not read, and a number with a fraction
+#' reads as the nearest double.
 #'
 #' A column of the file that the type does not declare is read, with
 #' `infer_types`, where the type is open, and is an error where it is not.
@@ -45,8 +47,10 @@
 #' limit whose side has no factor, are errors that list each text; and a column of
 #' which fewer than 90% of the cells fit, or one with a cell that marks identifiers,
 #' is read again as text. A column of fewer than 10 sampled cells is read as
-#' `"strict"` reads it. At `verbosity` 1, the read writes a message of the types and
-#' the texts it decided.
+#' `"strict"` reads it. `recode_in` and `limits_in` of such a column are checked
+#' against the type that the samples decide, and one that does not apply, such as a
+#' text that reads as it is, is an error. At `verbosity` 1, the read writes a message
+#' of the types and the texts it decided.
 #'
 #' @section Limits:
 #' A limit is a text of `<`, `<=`, `>`, `>=`, or their signs of one character, then
@@ -55,6 +59,8 @@
 #' `limits = limits(below = 0.5)` reads `<0.3` as 0.15. `limits_in` gives the factors
 #' of single columns, `limits_in = list(ferritin = limits(above = 1))`, and a side it
 #' does not give keeps that of `limits`. A text of `recode_in` takes precedence.
+#' `limits` is an error where no column holds numbers, as a declared column or one
+#' that `"smart"` decides, and so is `limits_in` of a column that holds none.
 #'
 #' @section Original texts:
 #' `keep_text_in` names columns whose original texts the read keeps. For each column
@@ -78,9 +84,11 @@
 #'
 #' @section Texts of each type:
 #' A logical is `TRUE`, `True`, or `true`, or their opposites. A number has a decimal
-#' point. A date is `2024-01-31`. A date-time is `2024-01-31T10:00:00Z`, with an
-#' offset, or `2024-01-31 10:00:00`, without one, which is the clock reading of
-#' `time_zone`. Spaces around one of these are not part of it.
+#' point. A date is `2024-01-31`. A date-time is `2024-01-31T10:00:00Z` or
+#' `2024-01-31 10:00:00+01:00`, with an offset, or `2024-01-31 10:00:00`, without
+#' one, which is the clock reading of `time_zone`; the seconds may be left out,
+#' `2024-01-31 10:00`, and an offset is `Z`, `+01:00`, `+0100`, or `+01`. Spaces
+#' around one of these are not part of it.
 #'
 #' @section Parquet:
 #' A column has the type that the file stores: BOOLEAN is logical; INT32, INT64, and
@@ -106,9 +114,14 @@
 #' package, the same on every platform.
 #'
 #' @section Missing cells:
-#' A cell is missing where its text is one of `na_strings`, exactly. In a column of
-#' text, a quoted `""` is an empty text, and a quoted `"NA"` is that text;
-#' `na_strings_in` makes them missing.
+#' A cell is missing where its text is exactly one of `na_strings` or of the column's
+#' `na_strings_in`, and a quoted cell as an unquoted one, as `read.csv()` and readr
+#' read it: a quoted `""` is missing under the default codes, and is counted among the replaced
+#' texts. `na_strings = ""` keeps the text `"NA"`. With `na_quoted = FALSE`, a quoted
+#' `""` or `"NA"` is a text in a column of text, unless `na_strings_in` names it, as
+#' `data.table::fread()` reads it: the files of `write.csv()`, of PostgreSQL, and of
+#' [r8write_table()] quote a text and leave a missing cell unquoted. A string `""` or
+#' `"NA"` of a Parquet file is a text, and the file's nulls are its missing cells.
 #'
 #' @section Malformed files:
 #' A quote that is not closed, characters after a closing quote, a line with another
@@ -124,6 +137,8 @@
 #' @param na_strings Character: The texts of missing cells.
 #' @param na_strings_in Optional named list: Further texts of missing cells, by column:
 #'   `list(age = "-99")`.
+#' @param na_quoted Logical: Whether a missing code makes a quoted cell of a CSV or TSV
+#'   file missing, as it does an unquoted one.
 #' @param recode_in Optional named list: The values that texts read as, by column:
 #'   `list(lab = c("<0.1" = 0.1))`.
 #' @param limits Optional [limits()]: The factors of the limits of every column of
@@ -175,6 +190,7 @@ r8read_table <- function(
   infer_types = "strict",
   na_strings = c("", "NA"),
   na_strings_in = NULL,
+  na_quoted = TRUE,
   recode_in = NULL,
   limits = NULL,
   limits_in = NULL,
@@ -206,7 +222,8 @@ r8read_table <- function(
     time_zone,
     limit = 1000L,
     profile = !is.null(type),
-    keep_text_in = keep_text_in
+    keep_text_in = keep_text_in,
+    na_quoted = na_quoted
   )
   if (nrow(read[["unread"]]) > 0L || read[["lines"]][["all"]] > 0) {
     report <- if (is.null(type)) {
@@ -266,10 +283,10 @@ r8read_table <- function(
 #'   not read, with the number of their cells and the first row; `recoded`, a table of
 #'   the texts that `recode_in` names, with their values and the number of their cells;
 #'   `lines`, the lines that have another number of cells than the header; `columns`,
-#'   a table of each column's type, how it was reached (`declared`, `inferred`,
-#'   `few cells`, `text again`, `identifiers`, or `factor`), its cells, its missing
-#'   cells, the share of its cells that fit where samples decided it, and its distinct
-#'   values; and `replaced`, a table of the texts read as missing cells or as other
+#'   a table of each column's type, the basis of the type, `type_basis` (`declared`,
+#'   `inferred`, `kept`, `few cells`, `text again`, `identifiers`, or `few values`),
+#'   its cells, its missing cells, the share of its cells that fit where samples
+#'   decided it, and its distinct values; and `replaced`, a table of the texts read as missing cells or as other
 #'   values, with their values, cells, first rows, and why. The
 #'   cells that do not read are among `problems` with the code `unread`, and a rule has
 #'   no answer in their rows.
@@ -282,6 +299,7 @@ r8check_file <- function(
   infer_types = "strict",
   na_strings = c("", "NA"),
   na_strings_in = NULL,
+  na_quoted = TRUE,
   recode_in = NULL,
   limits = NULL,
   limits_in = NULL,
@@ -325,7 +343,8 @@ r8check_file <- function(
     encoding,
     time_zone,
     limit = as.integer(limit),
-    profile = TRUE
+    profile = TRUE,
+    na_quoted = na_quoted
   )
   file_report(file, read, against, columns, as.integer(limit))
 } # /R8.io::r8check_file
@@ -622,7 +641,7 @@ file_format <- function(file, format, delimiter, encoding = NULL) {
 #' @param declared What `declared_columns()` gives.
 #' @param limit Integer: The cells that do not read that each column lists.
 #' @param profile Logical: Whether the read describes each column for a report.
-#' @param keep_text_in Optional character: As [r8read_table()] takes it.
+#' @param keep_text_in,na_quoted As [r8read_table()] takes them.
 #'
 #' @return What `read_delimited()` or `read_parquet()` gives, with data frames; signals
 #'   `r8_argument_error` and `r8_file_error`.
@@ -646,10 +665,24 @@ read_file <- function(
   time_zone,
   limit,
   profile = FALSE,
-  keep_text_in = NULL
+  keep_text_in = NULL,
+  na_quoted = TRUE
 ) {
   form <- file_format(file, format, delimiter, encoding)
   keep_text_in <- check_column_names(keep_text_in, "keep_text_in")
+  if (!is.logical(na_quoted) || length(na_quoted) != 1L || is.na(na_quoted)) {
+    io_abort(
+      "`na_quoted` is TRUE or FALSE: whether a missing code makes a quoted cell missing.",
+      class = "r8_argument_error"
+    )
+  }
+  if (identical(form[["format"]], "parquet") && !na_quoted) {
+    io_abort(
+      "`na_quoted` is an argument of a CSV or TSV file; the nulls of a Parquet file ",
+      "are its missing cells.",
+      class = "r8_argument_error"
+    )
+  }
   open <- is.null(declared) || isTRUE(declared[["open"]])
   cell <- cell_arguments(
     infer_types,
@@ -708,7 +741,8 @@ read_file <- function(
       limit,
       cell[["time_zone"]],
       basename(file),
-      profile
+      profile,
+      na_quoted
     )
   }
   read_outcome(res, basename(file), declared, cell[["recode_in"]])
@@ -1046,7 +1080,8 @@ unread_message <- function(label, read, type, report) {
           column = unread[["column"]],
           text = unread[["text"]],
           cells = unread[["cells"]],
-          first_row = vapply(unread[["rows"]], `[[`, 0L, 1L)
+          first_row = vapply(unread[["rows"]], `[[`, 0L, 1L),
+          form = unread[["form"]]
         )
       ),
       report

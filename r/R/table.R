@@ -22,10 +22,14 @@
 #' [type_table()] declares a table type without a name, for a field.
 #'
 #' @param name Character: The type name, an R8 name.
-#' @param columns Named list: The columns, each a field type, such as
-#'   `type_double(min = 0)`, or a [column()], which takes a unit, a description, and
-#'   whether the values are distinct. The cells of a column may be missing where
-#'   its type is `option()`.
+#' @param columns Named list, or a table type: The columns, each a field type,
+#'   such as `type_double(min = 0)`, or a [column()], which takes a unit, a
+#'   description, and whether the values are distinct; or a table type object,
+#'   such as [r8schema()] gives of a table, or a declared table type, whose
+#'   columns these are. A table type that holds rules, or that is open, needs
+#'   `rules` and `open` stated in the call. The cells of a column may be missing
+#'   where its type is `option()`. A column's name is not empty, does not begin
+#'   with `$`, and holds no control character.
 #' @param open Logical: If TRUE, values have other columns too.
 #' @param description Character: The description.
 #' @param version Integer: The version, which a migration increments.
@@ -96,7 +100,9 @@ new_table_type <- function(
       class = "r8_declaration_error"
     )
   }
-  if (length(columns) > 0L) {
+  if (inherits(columns, "r8_field_type") || inherits(columns, "r8_type")) {
+    copied_parts(columns, "table", missing(rules), missing(open), name)
+  } else if (length(columns) > 0L) {
     check_members(columns, "columns", paste0("`", name, "`"))
   }
   check_flag(open, "open")
@@ -215,27 +221,28 @@ table_columns <- function(args, name) {
         f[!vapply(f, is.na, NA)]
       })
       names(facts) <- about[["name"]]
+      columns <- as.list(x)
+      # A table of no columns gives its row count.
+      if (length(columns) == 0L) {
+        attr(columns, "row.names") <- .set_row_names(nrow(x))
+      }
       return(list(
-        columns = as.list(x),
+        columns = columns,
         own = FALSE,
         facts = facts[lengths(facts) > 0L]
       ))
     }
     if (is.data.frame(x)) {
-      if (.row_names_info(x) > 0L) {
-        r8_abort(
-          "The data frame has row names, which a table does not hold; give them ",
-          "as a column, ",
-          name,
-          "(cbind(name = rownames(x), x, row.names = NULL)), or remove them, ",
-          name,
-          "(r8conform(x)).",
-          class = "r8_value_error"
-        )
+      if (!default_rownames(x)) {
+        r8_abort(r8_rownames_message("refused", ""), class = "r8_value_error")
       }
       own <- inherits(x, "data.table")
       columns <- as.list(unclass(x))
       attributes(columns) <- list(names = names(x))
+      # A data frame of no columns gives its row count.
+      if (length(columns) == 0L) {
+        attr(columns, "row.names") <- .set_row_names(nrow(x))
+      }
       return(list(columns = columns, own = own, facts = NULL))
     }
     if (is.list(x) && !is.object(x) && length(x) > 0L) {
@@ -268,6 +275,97 @@ table_columns <- function(args, name) {
   attributes(args) <- list(names = keys)
   list(columns = args, own = FALSE, facts = NULL)
 } # /R8::table_columns
+
+
+# %% default_rownames ----
+#' Whether a data frame has the default row names
+#'
+#' @param x A data frame.
+#'
+#' @return Logical: `TRUE` for the compact form `c(NA, -n)` or the integers
+#'   `1:n`, which subsetting leaves; `FALSE` for other integers and for
+#'   characters.
+#'
+#' @keywords internal
+#' @noRd
+default_rownames <- function(x) {
+  if (.row_names_info(x) <= 0L) {
+    return(TRUE)
+  }
+  rn <- attr(x, "row.names", exact = TRUE)
+  is.integer(rn) && identical(rn, seq_along(rn))
+} # /R8::default_rownames
+
+
+# %% r8to_raven ----
+#' A data frame as a raven
+#'
+#' Converts a data frame, or a named list of columns, to a raven. A table holds no
+#' row names: `Raven()` takes a data frame whose row names are the default
+#' integers, the compact form or `1:n`, and refuses any other. `r8to_raven()`
+#' keeps them in a new first column, or drops them.
+#'
+#' @param x A data frame, a named list of columns, or a table.
+#' @param rownames_to Optional Character: The name of a new first column that
+#'   holds the row names, as R stores them.
+#' @param drop_rownames Logical: Drop row names other than the default integers.
+#'
+#' @return A value of `R8::Raven`.
+#'
+#' @examples
+#' r8to_raven(mtcars, rownames_to = "model")
+#' r8to_raven(iris[51:53, ], drop_rownames = TRUE)
+#'
+#' @export
+r8to_raven <- function(x, rownames_to = NULL, drop_rownames = FALSE) {
+  check_flag(drop_rownames, "drop_rownames", "r8_argument_error")
+  if (
+    !is.null(rownames_to) &&
+      (!is.character(rownames_to) ||
+        length(rownames_to) != 1L ||
+        is.na(rownames_to) ||
+        is.object(rownames_to))
+  ) {
+    refuse_argument(
+      "r8to_raven",
+      "rownames_to",
+      rownames_to,
+      "column_name",
+      "r8_argument_error"
+    )
+  }
+  if (!is.null(rownames_to) && drop_rownames) {
+    r8_abort(r8_rownames_message("both", ""), class = "r8_argument_error")
+  }
+  if (is_value(x) && inherits(x, "r8_table")) {
+    return(Raven(x))
+  }
+  if (!is.data.frame(x)) {
+    if (is.list(x) && !is.object(x)) {
+      return(Raven(x))
+    }
+    refuse_argument("r8to_raven", "x", x, "table", "r8_argument_error")
+  }
+  if (!is.null(rownames_to)) {
+    if (rownames_to %in% names(x)) {
+      r8_abort(
+        r8_rownames_message("exists", rownames_to),
+        class = "r8_argument_error"
+      )
+    }
+    rn <- if (.row_names_info(x) <= 0L) {
+      seq_len(nrow(x))
+    } else {
+      attr(x, "row.names", exact = TRUE)
+    }
+    columns <- c(stats::setNames(list(rn), rownames_to), as.list(x))
+    return(Raven(columns))
+  }
+  if (drop_rownames && !default_rownames(x)) {
+    attr(x, "row.names") <- .set_row_names(nrow(x))
+  }
+  Raven(x)
+} # /R8::r8to_raven
 
 
 # %% table_result ----
@@ -813,10 +911,7 @@ r8filter <- function(x, rule, n_threads = NULL) {
   check_table(x)
   rule <- index_value(rule, x, substitute(rule), parent.frame(), "rule")
   if (!inherits(rule, "r8_rule")) {
-    r8_abort(
-      "`rule` is a rule, such as rule(age >= 18).",
-      class = "r8_argument_error"
-    )
+    refuse_argument("r8filter", "rule", rule, "rule", "r8_argument_error")
   }
   table_result(r8_table_get(x, list(rule), NULL, threads_of(n_threads)), x)
 } # /R8::r8filter
@@ -848,9 +943,10 @@ r8select <- function(x, columns) {
 # %% dim.r8_table ----
 #' @export
 dim.r8_table <- function(x) {
-  # A plain integer vector, as ggplot2 requires.
+  # A plain integer vector, as ggplot2 requires. A table of no columns holds its
+  # rows in compact row names.
   n <- length(x)
-  c(if (n == 0L) 0L else length(.subset2(x, 1L)), n)
+  c(if (n == 0L) .row_names_info(x, 2L) else length(.subset2(x, 1L)), n)
 } # /R8::dim.r8_table
 
 
@@ -1112,9 +1208,12 @@ r8set <- function(x, columns, by = NULL, n_threads = NULL) {
       anyNA(keys) ||
       !all(nzchar(keys))
   ) {
-    r8_abort(
-      "`columns` is a named list: r8set(x, list(bmi = w / h^2)).",
-      class = "r8_argument_error"
+    refuse_argument(
+      "r8set",
+      "columns",
+      columns,
+      "columns_list",
+      "r8_argument_error"
     )
   }
   own <- inherits(columns, "data.table")
@@ -1200,6 +1299,28 @@ r8set <- function(x, columns, by = NULL, n_threads = NULL) {
 } # /R8::r8set
 
 
+# %% sync_math ----
+#' Set the math library of the session from the option `r8.math`
+#'
+#' R8 reads the option when it loads and when a function of tables or a check
+#' runs; the binding refuses another library than `"platform"` and `"portable"`.
+#'
+#' @return `NULL`, invisibly.
+#'
+#' @keywords internal
+#' @noRd
+sync_math <- function() {
+  library <- getOption("r8.math", "platform")
+  if (!is.character(library) || length(library) != 1L || is.na(library)) {
+    r8_abort(
+      "The option `r8.math` is \"platform\" or \"portable\".",
+      class = "r8_argument_error"
+    )
+  }
+  invisible(r8_set_math(library))
+} # /R8::sync_math
+
+
 # %% threads_of ----
 #' The threads of a call
 #'
@@ -1211,6 +1332,7 @@ r8set <- function(x, columns, by = NULL, n_threads = NULL) {
 #' @keywords internal
 #' @noRd
 threads_of <- function(n_threads) {
+  sync_math()
   n <- n_threads %||% getOption("r8.n_threads") %||% r8_default_threads()
   if (
     !is.numeric(n) ||
@@ -1402,7 +1524,11 @@ summary_table <- function(x, by, first, columns, units, names) {
       f <- list(
         unit = about[["unit"]][[k]],
         description = about[["description"]][[k]],
-        of = about[["of"]][[k]]
+        of = if (about[["of"]][[k]] %in% by) {
+          about[["of"]][[k]]
+        } else {
+          NA_character_
+        }
       )
       f <- f[!vapply(f, function(v) is.na(v) || !nzchar(v), NA)]
       if (length(f) > 0L) {
@@ -1581,9 +1707,41 @@ declare_map <- function(ns) {
     implement(r8map, kind, host_class("r8_calc")) <- map_items_calc
     implement(r8map, kind, host_class("function")) <- map_function
   }
+  # A vector of a class and an array, which a map of their elements would give
+  # without their class or their dimensions.
+  for (kind in c("factor", "Date", "POSIXct", "matrix", "array")) {
+    for (f_class in c("r8_function", "r8_calc", "function")) {
+      implement(r8map, kind, host_class(f_class)) <- map_refused
+    }
+  }
   assign("r8map", r8map, envir = ns)
   invisible(NULL)
 } # /R8::declare_map
+
+
+# %% map_refused ----
+#' The method of r8map() for a vector of a class or an array, which it refuses
+#'
+#' @keywords internal
+#' @noRd
+map_refused <- function(x, f, columns, by, args, n_threads, verbosity) {
+  r8_abort(
+    "r8map() maps the columns of a table, and the elements of a list or of a ",
+    "logical, integer, double, or character vector; `x` is ",
+    if (is.array(x)) {
+      "an array"
+    } else {
+      paste0("a vector of class `", class(x)[[1L]], "`")
+    },
+    ": ",
+    if (is.array(x)) {
+      "asplit(x, 1) gives its rows, and c(x) its cells."
+    } else {
+      "as.list(x) gives a list of its elements, and as.character(x) their texts."
+    },
+    class = "r8_argument_error"
+  )
+} # /R8::map_refused
 
 
 # %% map_columns ----
@@ -2162,6 +2320,19 @@ map_signature <- function(f, args) {
       class = "r8_argument_error"
     )
   }
+  # Each constant passes the type of its parameter before the first call, so
+  # that an input without items checks them too.
+  res <- r8_check_constants(as.name(name), args)
+  if (inherits(res, "r8_problems")) {
+    r8_abort(
+      "`args` of r8map() holds a value that a parameter of `",
+      name,
+      "` does not take:\n",
+      problems_message(res[["errors"]]),
+      class = "r8_argument_error",
+      data = list(problems = problems_data(res[["errors"]]))
+    )
+  }
   list(name = name, item = item, returns = ir[["return_type"]], args = args)
 } # /R8::map_signature
 
@@ -2489,10 +2660,16 @@ r8annotate <- function(x, unit = NULL, description = NULL, of = NULL) {
   }
   given <- list(unit = unit, description = description, of = of)
   for (fact in names(given)) {
-    facts <- column_facts(facts, fact, given[[fact]], about, x)
+    facts <- column_facts(facts, fact, given[[fact]])
   }
   facts <- facts[lengths(facts) > 0L]
-  r8_table_set_facts(x, if (length(facts) > 0L) facts)
+  res <- r8_table_set_facts(x, if (length(facts) > 0L) facts)
+  if (inherits(res, "r8_refused")) {
+    message <- res[["message"]]
+    substr(message, 1L, 1L) <- toupper(substr(message, 1L, 1L))
+    r8_abort(message, ".", class = "r8_argument_error")
+  }
+  res
 } # /R8::r8annotate
 
 
@@ -2502,14 +2679,12 @@ r8annotate <- function(x, unit = NULL, description = NULL, of = NULL) {
 #' @param held List: The facts by the names of columns.
 #' @param fact Character: The fact.
 #' @param given Named character, or `NULL`: The fact by the names of columns.
-#' @param about List: The columns of the table.
-#' @param x The table.
 #'
-#' @return List; signals `r8_argument_error`.
+#' @return List; signals `r8_argument_error` for a `given` of another shape.
 #'
 #' @keywords internal
 #' @noRd
-column_facts <- function(held, fact, given, about, x) {
+column_facts <- function(held, fact, given) {
   if (is.null(given)) {
     return(held)
   }
@@ -2538,47 +2713,12 @@ column_facts <- function(held, fact, given, about, x) {
       ")."
     )
   }
+  # The binding checks each fact against the columns of `x`.
   for (key in keys) {
-    at <- match(key, about[["name"]])
-    if (is.na(at)) {
-      refuse("`", key, "` is not a column of `x`.")
-    }
-    if (about[["declared"]][[at]]) {
-      refuse(
-        "Column `",
-        key,
-        "` is declared by `",
-        value_type(x),
-        "`, with its unit and description; Raven(x) gives a value without them."
-      )
-    }
     v <- as.character(given[[key]])
     if (is.na(v)) {
       held[[key]][[fact]] <- NULL
       next
-    }
-    if (
-      identical(fact, "of") && (!v %in% about[["name"]] || identical(v, key))
-    ) {
-      refuse(
-        "`of` names, for column `",
-        key,
-        "`, another column of `x`; `",
-        v,
-        "` is ",
-        if (identical(v, key)) "the column itself." else "not a column of `x`."
-      )
-    }
-    if (!nzchar(v) || (identical(fact, "unit") && !identical(trimws(v), v))) {
-      refuse(
-        "The ",
-        fact,
-        " of column `",
-        key,
-        "` is not empty",
-        if (identical(fact, "unit")) " and has no surrounding spaces",
-        "."
-      )
     }
     of <- as.list(held[[key]])
     of[[fact]] <- v

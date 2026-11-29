@@ -34,6 +34,35 @@ pub struct LayoutOptions {
     pub width: usize,
     /// Characters outside ASCII are written.
     pub unicode: bool,
+    /// The style of a table, which draws its lines where `unicode` holds.
+    pub table_style: TableStyle,
+}
+
+/// The style of the print of a table.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum TableStyle {
+    /// A box of light lines around the grid, the header block, and the rows.
+    #[default]
+    Box,
+    /// The grid without lines.
+    Grid,
+}
+
+impl TableStyle {
+    /// The style named `name`: `"box"` or `"grid"`.
+    pub fn parse(name: &str) -> Option<TableStyle> {
+        match name {
+            "box" => Some(TableStyle::Box),
+            "grid" => Some(TableStyle::Grid),
+            _ => None,
+        }
+    }
+}
+
+/// The display width of a text: two columns for a wide character, none for a
+/// combining mark.
+fn shown_width(s: &str) -> usize {
+    unicode_width::UnicodeWidthStr::width(s)
 }
 
 impl Default for LayoutOptions {
@@ -46,6 +75,7 @@ impl Default for LayoutOptions {
             max_depth: 3,
             width: 80,
             unicode: true,
+            table_style: TableStyle::Box,
         }
     }
 }
@@ -191,6 +221,9 @@ struct GridColumn {
     missing: u64,
     /// The text of each cell shown, `None` for a missing one.
     cells: Vec<Option<String>>,
+    /// The text of a missing cell: `<NA>` of a column of text or of a factor,
+    /// which a text `"NA"` differs from, and `NA` otherwise.
+    missing_text: &'static str,
     right: bool,
     width: usize,
 }
@@ -241,8 +274,21 @@ fn table_grid<'a, A: Access<'a>>(
         (0..END_ROWS).chain(n - END_ROWS..n).collect()
     };
     let counted = t.rows.saturating_mul(k as u64) <= COUNTED_CELLS;
-    let numbers = count(n as u64).chars().count();
-    let mut room = options.width.saturating_sub(numbers);
+    // The width of the row numbers; a table of no rows has no column of them.
+    let numbers = if n == 0 {
+        0
+    } else {
+        shown_width(&count(n as u64))
+    };
+    let boxed = options.unicode && options.table_style == TableStyle::Box;
+    // A grid takes two spaces before each column; a box, a line and a space
+    // before each cell and a space after it, and the closing line.
+    let (lead, gap) = match (boxed, numbers) {
+        (true, 0) => (1, 3),
+        (true, _) => (numbers + 4, 3),
+        (false, _) => (numbers, 2),
+    };
+    let mut room = options.width.saturating_sub(lead);
     let mut columns: Vec<GridColumn> = Vec::new();
     for (name, cells) in &t.columns {
         let declared = def
@@ -266,80 +312,116 @@ fn table_grid<'a, A: Access<'a>>(
             other => other,
         };
         let c = grid_column(name, inner, unit, sensitive, *cells, &shown, n, counted);
-        // Two spaces stand between columns; the first column is always shown.
-        if c.width + 2 > room && !columns.is_empty() {
+        // The first column is always shown.
+        if c.width + gap > room && !columns.is_empty() {
             break;
         }
-        room = room.saturating_sub(c.width + 2);
+        room = room.saturating_sub(c.width + gap);
         columns.push(c);
     }
-    let margin = " ".repeat(numbers);
-    // The text before a cell, and the cell; the last one ends its line.
-    let aligned = |s: &str, c: &GridColumn, last: bool| {
-        let pad = " ".repeat(c.width.saturating_sub(s.chars().count()));
-        match (c.right, last) {
-            (true, _) if s.is_empty() && last => (String::new(), String::new()),
-            (true, _) => (format!("  {pad}"), s.to_string()),
-            (false, true) => ("  ".to_string(), s.to_string()),
-            (false, false) => ("  ".to_string(), format!("{s}{pad}")),
-        }
-    };
-    let row = |text: &dyn Fn(&GridColumn) -> (String, Role)| {
-        let mut line = vec![Span::new(margin.clone(), Role::Plain)];
-        // Nothing follows the last text of the line.
-        let texts: Vec<(String, Role)> = columns.iter().map(text).collect();
-        let end = texts.iter().rposition(|(s, _)| !s.is_empty());
-        for (i, (c, (s, role))) in columns.iter().zip(texts).enumerate() {
-            if end.is_none_or(|e| i > e) {
-                break;
-            }
-            let (pad, s) = aligned(&s, c, Some(i) == end);
-            line.push(Span::new(pad, Role::Plain));
-            line.push(Span::new(s, role));
-        }
-        Line::new(0, line)
-    };
-    lines.push(row(&|c| (c.name.clone(), Role::FieldName)));
-    lines.push(row(&|c| (c.ty.clone(), c.role)));
-    if columns.iter().any(|c| c.unit.is_some()) {
-        lines.push(row(&|c| {
-            let unit = c.unit.as_ref().map_or(String::new(), |u| format!("[{u}]"));
-            (unit, Role::Summary)
-        }));
-    }
-    if columns.iter().any(|c| c.missing > 0) {
-        lines.push(row(&|c| {
-            let missing = if c.missing > 0 {
-                format!("{} NA", count(c.missing))
-            } else {
-                String::new()
-            };
-            (missing, Role::Highlight)
-        }));
-    }
     let hidden_rows = n - shown.len();
-    for (i, &r) in shown.iter().enumerate() {
-        if hidden_rows > 0 && i == END_ROWS {
-            let dots = format!(
-                "{}  ... {} not shown",
-                " ".repeat(numbers),
-                of(hidden_rows, "row")
+    let cell_of = |c: &GridColumn, i: usize| -> (String, Role) {
+        match &c.cells[i] {
+            Some(s) => (s.clone(), Role::Plain),
+            None => (c.missing_text.to_string(), Role::Missing),
+        }
+    };
+    let header_rows: Vec<Vec<(String, Role)>> = {
+        let mut rows = vec![
+            columns
+                .iter()
+                .map(|c| (c.name.clone(), Role::FieldName))
+                .collect(),
+            columns.iter().map(|c| (c.ty.clone(), c.role)).collect(),
+        ];
+        if columns.iter().any(|c| c.unit.is_some()) {
+            rows.push(
+                columns
+                    .iter()
+                    .map(|c| {
+                        let unit = c.unit.as_ref().map_or(String::new(), |u| format!("[{u}]"));
+                        (unit, Role::Summary)
+                    })
+                    .collect(),
             );
-            lines.push(Line::new(0, vec![Span::new(dots, Role::Muted)]));
         }
-        let number = count(r as u64 + 1);
-        let pad = " ".repeat(numbers - number.chars().count());
-        let mut line = vec![Span::new(format!("{pad}{number}"), Role::Muted)];
-        for (j, c) in columns.iter().enumerate() {
-            let (s, role) = match &c.cells[i] {
-                Some(s) => (s.as_str(), Role::Plain),
-                None => ("NA", Role::Highlight),
-            };
-            let (pad, s) = aligned(s, c, j + 1 == columns.len());
-            line.push(Span::new(pad, Role::Plain));
-            line.push(Span::new(s, role));
+        if columns.iter().any(|c| c.missing > 0) {
+            rows.push(
+                columns
+                    .iter()
+                    .map(|c| {
+                        let missing = if c.missing > 0 {
+                            format!("{} NA", count(c.missing))
+                        } else {
+                            String::new()
+                        };
+                        (missing, Role::Missing)
+                    })
+                    .collect(),
+            );
         }
-        lines.push(Line::new(0, line));
+        rows
+    };
+    if boxed {
+        box_lines(
+            &mut lines,
+            &columns,
+            &header_rows,
+            &shown,
+            hidden_rows,
+            numbers,
+            &cell_of,
+        );
+        if hidden_rows > 0 {
+            let line = format!("{} not shown", of(hidden_rows, "row"));
+            lines.push(Line::new(0, vec![Span::new(line, Role::Muted)]));
+        }
+    } else {
+        let margin = " ".repeat(numbers);
+        // The text before a cell, and the cell; the last one ends its line.
+        let aligned = |s: &str, c: &GridColumn, last: bool| {
+            let pad = " ".repeat(c.width.saturating_sub(shown_width(s)));
+            match (c.right, last) {
+                (true, _) if s.is_empty() && last => (String::new(), String::new()),
+                (true, _) => (format!("  {pad}"), s.to_string()),
+                (false, true) => ("  ".to_string(), s.to_string()),
+                (false, false) => ("  ".to_string(), format!("{s}{pad}")),
+            }
+        };
+        for texts in &header_rows {
+            let mut line = vec![Span::new(margin.clone(), Role::Plain)];
+            // Nothing follows the last text of the line.
+            let end = texts.iter().rposition(|(s, _)| !s.is_empty());
+            for (i, (c, (s, role))) in columns.iter().zip(texts).enumerate() {
+                if end.is_none_or(|e| i > e) {
+                    break;
+                }
+                let (pad, s) = aligned(s, c, Some(i) == end);
+                line.push(Span::new(pad, Role::Plain));
+                line.push(Span::new(s, *role));
+            }
+            lines.push(Line::new(0, line));
+        }
+        for (i, &r) in shown.iter().enumerate() {
+            if hidden_rows > 0 && i == END_ROWS {
+                let dots = format!(
+                    "{}  ... {} not shown",
+                    " ".repeat(numbers),
+                    of(hidden_rows, "row")
+                );
+                lines.push(Line::new(0, vec![Span::new(dots, Role::Muted)]));
+            }
+            let number = count(r as u64 + 1);
+            let pad = " ".repeat(numbers - shown_width(&number));
+            let mut line = vec![Span::new(format!("{pad}{number}"), Role::Muted)];
+            for (j, c) in columns.iter().enumerate() {
+                let (s, role) = cell_of(c, i);
+                let (pad, s) = aligned(&s, c, j + 1 == columns.len());
+                line.push(Span::new(pad, Role::Plain));
+                line.push(Span::new(s, role));
+            }
+            lines.push(Line::new(0, line));
+        }
     }
     let hidden = k - columns.len();
     if hidden > 0 {
@@ -367,6 +449,87 @@ fn table_grid<'a, A: Access<'a>>(
         lines.push(Line::new(0, vec![Span::new(line, Role::Muted)]));
     }
     Some(lines)
+}
+
+/// The lines of a table's box: the top line, the header block, a rule, the
+/// rows with a row of `…` where rows are left out, and the bottom line, each
+/// cell between a line and a space and a space; numbers and their names
+/// right-aligned, and texts and theirs left-aligned. A table of no rows, whose
+/// `numbers` is 0, has the top line, the header block, and the bottom line.
+#[allow(clippy::too_many_arguments)]
+fn box_lines(
+    lines: &mut Vec<Line>,
+    columns: &[GridColumn],
+    header_rows: &[Vec<(String, Role)>],
+    shown: &[usize],
+    hidden_rows: usize,
+    numbers: usize,
+    cell_of: &dyn Fn(&GridColumn, usize) -> (String, Role),
+) {
+    let widths: Vec<usize> = std::iter::once(numbers)
+        .filter(|&w| w > 0)
+        .chain(columns.iter().map(|c| c.width))
+        .collect();
+    let rule = |left: char, mid: char, right: char| {
+        let mut t = String::new();
+        t.push(left);
+        for (i, w) in widths.iter().enumerate() {
+            if i > 0 {
+                t.push(mid);
+            }
+            t.extend(std::iter::repeat_n('\u{2500}', w + 2));
+        }
+        t.push(right);
+        Line::new(0, vec![Span::new(t, Role::Muted)])
+    };
+    let padded = |s: &str, width: usize, right: bool| {
+        let pad = " ".repeat(width.saturating_sub(shown_width(s)));
+        if right {
+            format!("{pad}{s}")
+        } else {
+            format!("{s}{pad}")
+        }
+    };
+    // A line of cells: the row number's, then one for each column.
+    let row = |number: &str, cells: &[(String, Role)]| {
+        let bar = || Span::new("\u{2502}", Role::Muted);
+        let mut line = Vec::new();
+        if numbers > 0 {
+            line.extend([
+                bar(),
+                Span::new(" ", Role::Plain),
+                Span::new(padded(number, numbers, true), Role::Muted),
+                Span::new(" ", Role::Plain),
+            ]);
+        }
+        for (c, (s, role)) in columns.iter().zip(cells) {
+            line.push(bar());
+            line.push(Span::new(" ", Role::Plain));
+            line.push(Span::new(padded(s, c.width, c.right), *role));
+            line.push(Span::new(" ", Role::Plain));
+        }
+        line.push(bar());
+        Line::new(0, line)
+    };
+    lines.push(rule('\u{250c}', '\u{252c}', '\u{2510}'));
+    for cells in header_rows {
+        lines.push(row("", cells));
+    }
+    if !shown.is_empty() {
+        lines.push(rule('\u{251c}', '\u{253c}', '\u{2524}'));
+    }
+    for (i, &r) in shown.iter().enumerate() {
+        if hidden_rows > 0 && i == END_ROWS {
+            let dots: Vec<(String, Role)> = columns
+                .iter()
+                .map(|_| ("\u{2026}".to_string(), Role::Muted))
+                .collect();
+            lines.push(row("\u{2026}", &dots));
+        }
+        let cells: Vec<(String, Role)> = columns.iter().map(|c| cell_of(c, i)).collect();
+        lines.push(row(&count(r as u64 + 1), &cells));
+    }
+    lines.push(rule('\u{2514}', '\u{2534}', '\u{2518}'));
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -442,19 +605,26 @@ fn grid_column<'a, A: Access<'a>>(
     if let FieldType::Factor { ordered: true, .. } = ty {
         label = "ordered".into();
     }
-    let chars = |s: &str| s.chars().count();
+    let missing_text = if matches!(ty, FieldType::Character(_) | FieldType::Factor { .. }) {
+        "<NA>"
+    } else {
+        "NA"
+    };
     let width = [
-        chars(name),
-        chars(&label),
-        unit.as_ref().map_or(0, |u| chars(u) + 2),
+        shown_width(name),
+        shown_width(&label),
+        unit.as_ref().map_or(0, |u| shown_width(u) + 2),
         if missing > 0 {
-            chars(&count(missing)) + 3
+            shown_width(&count(missing)) + 3
         } else {
             0
         },
     ]
     .into_iter()
-    .chain(text.iter().map(|c| c.as_ref().map_or(2, |s| chars(s))))
+    .chain(
+        text.iter()
+            .map(|c| c.as_ref().map_or(missing_text.len(), |s| shown_width(s))),
+    )
     .max()
     .unwrap_or(0);
     GridColumn {
@@ -464,6 +634,7 @@ fn grid_column<'a, A: Access<'a>>(
         unit,
         missing,
         cells: text,
+        missing_text,
         right: numeric,
         width,
     }

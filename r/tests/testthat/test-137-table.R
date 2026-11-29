@@ -150,7 +150,7 @@ test_that("construction checks a table against its declaration", {
   refuses(V(age = 1, 2), "Every column of Vitals() has a name")
   refuses(V(1:3), "takes a data frame")
   refuses(V(matrix(1:4, 2)), "as.data.frame() gives one of a matrix")
-  refuses(Raven(mtcars), "cbind(name = rownames(x), x, row.names = NULL)")
+  refuses(Raven(mtcars), "r8to_raven(x, rownames_to = \"rowname\")")
   Closed <- declare_in("tb2", {
     new_table_type(
       "Closed",
@@ -292,7 +292,7 @@ test_that("rbind() binds values of one table", {
       Raven(x = 1),
       r8annotate(Raven(x = 1), unit = c(x = "kg"))
     ),
-    "units, descriptions, or `of`"
+    "unit of column `x` of value 2 differs"
   )
   U <- declare_in("tb5", {
     new_table_type(
@@ -316,7 +316,10 @@ test_that("the columns of a table have units and descriptions", {
   expect_identical(about$declared, c(TRUE, TRUE, TRUE, FALSE))
   expect_identical(
     r8columns(Raven(iris))$type,
-    c(rep("double", 4L), "factor")
+    c(
+      rep("optional double [-Inf, Inf] or NaN", 4L),
+      "optional factor {\"setosa\", \"versicolor\", \"virginica\"}"
+    )
   )
   r <- Raven(v)
   expect_identical(r8columns(r)$unit, c("a", NA, NA, NA))
@@ -386,9 +389,13 @@ test_that("a column of original texts names its column, which it follows", {
     r8columns(r8set(r, list(crp = c(1, 2, 3))))$of,
     rep(NA_character_, 3L)
   )
-  # A document carries it; equality and the hash leave it out.
+  # A document and a saved value carry it; equality and the hash leave it out.
   back <- r8from_json(Raven, r8to_json(r))
   expect_identical(r8columns(back)$of, c(NA, NA, "crp"))
+  saved <- unserialize(serialize(r, NULL))
+  expect_identical(r8columns(saved)$of, c(NA, NA, "crp"))
+  f <- new_function("rows_of", function(t = arg(Raven)) nrow(t))
+  expect_match(r8call_to_json(f, r), "\"of\":\"crp\"")
   expect_true(r8equal(r, lab))
   expect_identical(r8hash(r), r8hash(lab))
   # A summary by both columns keeps it; by the texts alone, it is of none.
@@ -408,8 +415,15 @@ test_that("a column of original texts names its column, which it follows", {
   bad(r8annotate(r, of = "crp"), "of = c(crp.text = \"crp\")")
   expect_error(
     rbind(r, lab),
-    "units, descriptions, or `of`",
+    "`of` of column `crp.text` of value 2 differs",
     fixed = TRUE
+  )
+  # `of` holds on a column of text, and names a column that holds no `of`.
+  bad(r8annotate(r, of = c(id = "crp")), "`id` holds no texts")
+  two <- r8set(r, list(crp.note = c("a", "b", "c")))
+  bad(
+    r8annotate(two, of = c(crp.note = "crp.text")),
+    "holds no `of` of its own"
   )
 })
 
@@ -619,7 +633,7 @@ test_that("no operation on a table copies a column that it does not change", {
 })
 
 test_that("a table prints as a grid that says what it leaves out", {
-  withr_width <- options(width = 80L)
+  withr_width <- options(width = 80L, r8.table_style = "grid")
   on.exit(options(withr_width))
   # A session that does not write UTF-8 has an ASCII sign.
   lines <- function(x) sub("\u2a09", "x", unclass(format(x)), fixed = TRUE)
@@ -651,7 +665,7 @@ test_that("a table prints as a grid that says what it leaves out", {
       "     [kg]",
       "     1 NA  1 NA",
       "1    1.25  x",
-      "2      NA  NA",
+      "2      NA  <NA>",
       "3  100.00  long text that is cut..."
     )
   )
@@ -885,4 +899,225 @@ test_that("a slip in an index is an error that gives the form", {
   # Another error of the index is R's own.
   expect_error(r[stop("mine"), ], "mine")
   expect_error(r[nothing_here > 1, ], "nothing_here")
+})
+
+test_that("a table prints in a box, a missing text as <NA>, by display widths", {
+  op <- options(width = 80L, r8.table_style = NULL)
+  on.exit(options(op))
+  skip_if_not(isTRUE(l10n_info()[["UTF-8"]]), "the box needs UTF-8")
+  r <- r8annotate(
+    Raven(
+      a = c(1.25, NA, 100),
+      b = c("x", NA, "long text that is cut somewhere")
+    ),
+    unit = c(a = "kg")
+  )
+  expect_identical(
+    unclass(format(r))[-1L],
+    c(
+      "\u250c\u2500\u2500\u2500\u252c\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u252c\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2510",
+      "\u2502   \u2502      a \u2502 b                        \u2502",
+      "\u2502   \u2502 double \u2502 character                \u2502",
+      "\u2502   \u2502   [kg] \u2502                          \u2502",
+      "\u2502   \u2502   1 NA \u2502 1 NA                     \u2502",
+      "\u251c\u2500\u2500\u2500\u253c\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u253c\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2524",
+      "\u2502 1 \u2502   1.25 \u2502 x                        \u2502",
+      "\u2502 2 \u2502     NA \u2502 <NA>                     \u2502",
+      "\u2502 3 \u2502 100.00 \u2502 long text that is cut... \u2502",
+      "\u2514\u2500\u2500\u2500\u2534\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2534\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2518"
+    )
+  )
+  # A wide character takes two columns, and the lines stay aligned.
+  w <- unclass(format(Raven(name = c("\u6771\u4eac", "x"))))
+  expect_identical(length(unique(nchar(w[-1L], type = "width"))), 1L)
+  expect_error(print(r, style = "fancy"), "\"box\" or \"grid\"")
+})
+
+test_that("a table of no rows prints its header in a closed box", {
+  op <- options(width = 80L, r8.table_style = NULL)
+  on.exit(options(op))
+  skip_if_not(isTRUE(l10n_info()[["UTF-8"]]), "the box needs UTF-8")
+  line_of <- function(left, mid, right, widths) {
+    paste0(left, paste(strrep("\u2500", widths + 2L), collapse = mid), right)
+  }
+  none <- r8filter(Raven(a = c(1.5, 2), b = c("x", "y")), rule(a > 10))
+  expect_identical(
+    unclass(format(none))[-1L],
+    c(
+      line_of("\u250c", "\u252c", "\u2510", c(6L, 9L)),
+      "\u2502      a \u2502 b         \u2502",
+      "\u2502 double \u2502 character \u2502",
+      line_of("\u2514", "\u2534", "\u2518", c(6L, 9L))
+    )
+  )
+  # One column, the narrowest box.
+  expect_identical(
+    unclass(format(none[, "a"]))[-1L],
+    c(
+      line_of("\u250c", "", "\u2510", 6L),
+      "\u2502      a \u2502",
+      "\u2502 double \u2502",
+      line_of("\u2514", "", "\u2518", 6L)
+    )
+  )
+  # The grid has no margin of row numbers.
+  options(r8.table_style = "grid")
+  expect_identical(
+    unclass(format(none))[-1L],
+    c("       a  b", "  double  character")
+  )
+})
+
+test_that("a table of no columns keeps its rows", {
+  d <- data.frame(a = 1:3)
+  x <- Raven(d)
+  none <- c(3L, 0L)
+  expect_identical(dim(Raven(d[, 0L, drop = FALSE])), none)
+  expect_identical(dim(r8select(x, character())), none)
+  expect_identical(dim(x[2:3, character()]), c(2L, 0L))
+  y <- r8drop(x, "a")
+  expect_identical(dim(y), none)
+  z <- x
+  z$a <- NULL
+  expect_true(r8equal(y, z))
+  expect_identical(dim(as.data.frame(y)), none)
+  expect_identical(dim(Raven(y)), none)
+  expect_identical(dim(rbind(y, y)), c(6L, 0L))
+  expect_match(format(y)[[1L]], "3 rows", fixed = TRUE)
+  # The first column it takes has a cell per row.
+  expect_error(z$b <- 1:5, "3 cells")
+  z$b <- c("p", "q", "r")
+  expect_identical(dim(z), c(3L, 1L))
+  expect_null(attr(z, "row.names"))
+  # Documents, saved values, equality, and the hash keep the rows.
+  doc <- r8to_json(y)
+  expect_match(doc, "\"$length\":3", fixed = TRUE)
+  expect_true(r8equal(r8from_json(R8::Raven, doc), y))
+  expect_true(r8equal(unserialize(serialize(y, NULL)), y))
+  empty <- Raven(data.frame())
+  expect_identical(dim(empty), c(0L, 0L))
+  expect_false(r8equal(y, empty))
+  expect_false(identical(r8hash(y), r8hash(empty)))
+  # A table of no rows has no row names.
+  expect_identical(dim(r8select(x[integer(0), ], character())), c(0L, 0L))
+  expect_identical(r8drop(x, character()), x)
+})
+
+test_that("r8schema() of a table gives its columns, which declare a table type", {
+  d <- iris[c(1L, 51L), ]
+  rownames(d) <- NULL
+  x <- r8annotate(
+    Raven(d),
+    unit = c(Sepal.Length = "cm"),
+    description = c(Species = "The species.")
+  )
+  s <- r8schema(x)
+  expect_s3_class(s, "r8_field_type")
+  cols <- unclass(s)[["columns"]]
+  expect_identical(vapply(cols, `[[`, "", "name"), names(d))
+  expect_identical(cols[[1L]][["unit"]], "cm")
+  # Every level of a factor, also one that no row holds.
+  expect_identical(
+    unlist(cols[[5L]][["type"]][["inner"]][["levels"]]),
+    levels(iris[["Species"]])
+  )
+  declare_in("schema1", {
+    Iris <- new_table_type("Iris", columns = s)
+    expect_true(is_value(Iris(d)))
+    expect_identical(r8schema(Iris), Iris)
+    expect_true(
+      "  Sepal.Length: optional double [-Inf, Inf] or NaN [cm]" %in%
+        format(Iris)
+    )
+    expect_true("    The species." %in% format(Iris))
+    expect_match(r8to_json(Iris), "\"name\":\"Iris\"", fixed = TRUE)
+    # A declared column takes the name of any column.
+    Ages <- new_table_type(
+      "Ages",
+      columns = list(`Age (years)` = type_double())
+    )
+    expect_identical(format(Ages)[[2L]], "  `Age (years)`: double")
+    expect_error(
+      new_table_type("Bad", columns = list(`$x` = type_double())),
+      "not a name of a column"
+    )
+    # A declaration copies columns and fields, and states rules and openness.
+    L <- new_table_type(
+      "L",
+      columns = list(a = type_double()),
+      rules = list(rule(a > 0))
+    )
+    expect_error(new_table_type("L2", columns = L), "state the rules")
+    expect_identical(
+      format(new_table_type("L3", columns = L, rules = list()))[-1L],
+      "  a: double"
+    )
+    P <- new_struct(
+      "P",
+      fields = list(x = type_double(), y = field(type_double(), default = 0))
+    )
+    expect_identical(new_struct("P2", fields = P)(x = 1)[["y"]], 0)
+    expect_identical(r8schema(P(x = 1)), P)
+  })
+  expect_match(r8to_json(s), "\"kind\": \"table\"", fixed = TRUE)
+  # An input that is not R8's is named, with the call that works.
+  expect_error(
+    r8schema(d),
+    "`x` is a data frame; r8schema() takes",
+    fixed = TRUE
+  )
+  expect_error(r8to_json(d), "r8to_json(Raven(x))", fixed = TRUE)
+  expect_error(
+    r8to_json_schema(x),
+    "new_table_type(\"Name\", columns = r8schema(x))",
+    fixed = TRUE
+  )
+})
+
+test_that("a table holds no row names, and r8to_raven() keeps or drops them", {
+  # The default integers, the compact form or 1:n after a subset, are no row names.
+  expect_identical(dim(Raven(head(iris, 3L))), c(3L, 5L))
+  refuses(Raven(iris[51:53, ]), "r8to_raven(x, drop_rownames = TRUE)")
+  refuses(Raven(mtcars), "other than 1 to n")
+  m <- r8to_raven(mtcars, rownames_to = "model")
+  expect_identical(names(m)[1:2], c("model", "mpg"))
+  expect_identical(m[["model"]], rownames(mtcars))
+  expect_identical(
+    r8to_raven(iris[51:53, ], rownames_to = "row")[["row"]],
+    51:53
+  )
+  expect_identical(dim(r8to_raven(mtcars, drop_rownames = TRUE)), dim(mtcars))
+  expect_identical(r8to_raven(Raven(a = 1:2)), Raven(a = 1:2))
+  bad <- function(expr, text) {
+    expect_error(expr, text, fixed = TRUE, class = "r8_argument_error")
+  }
+  bad(r8to_raven(mtcars, rownames_to = "mpg"), "names `mpg`, which is a column")
+  bad(
+    r8to_raven(mtcars, rownames_to = "m", drop_rownames = TRUE),
+    "a call gives one of them"
+  )
+  bad(
+    r8to_raven(mtcars, rownames_to = TRUE),
+    "`rownames_to` is a logical value; r8to_raven() takes the name of a new column"
+  )
+  # A table field takes a raven with its rows.
+  declare_in("rn1", {
+    S <- new_struct(
+      "S",
+      fields = list(t = type_table(columns = list(a = type_double())))
+    )
+    expect_identical(nrow(S(t = Raven(a = c(1, 2)))[["t"]]), 2L)
+  })
+  # r8columns() writes a column's type with its levels.
+  expect_match(
+    r8columns(Raven(head(iris, 2L)))[["type"]][[5L]],
+    "factor {\"setosa\", \"versicolor\", \"virginica\"}",
+    fixed = TRUE
+  )
+})
+
+test_that("a table of 64 columns or more prints", {
+  wide <- Raven(as.data.frame(matrix(seq_len(5L * 70L) + 0, 5L)))
+  expect_match(format(wide)[[1L]], "5 rows", fixed = TRUE)
+  expect_true(is_value(wide))
 })

@@ -173,7 +173,7 @@ other_abort <- function(
 #' @export
 r8update <- function(x) {
   if (!is_value(x) && (!is.list(x) || inherits(x, "r8_value"))) {
-    value_required(x)
+    value_required(x, "r8update")
   }
   res <- r8_updated_value(x)
   if (!is.null(res[["message"]])) {
@@ -200,17 +200,41 @@ r8update <- function(x) {
 #' Signal that an argument is not an R8 value
 #'
 #' @param x The argument, `x` of the caller.
+#' @param fun Character: The caller, for the message.
 #'
 #' @return Does not return; signals `r8_type_error`.
 #'
 #' @keywords internal
 #' @noRd
-value_required <- function(x) {
+value_required <- function(x, fun) {
   if (inherits(x, "r8_value")) {
     r8_abort("`x` ", not_value_text(x), class = "r8_type_error")
   }
-  r8_abort("`x` is an R8 value.", class = "r8_type_error")
+  refuse_argument(fun, "x", x, "value")
 } # /R8::value_required
+
+
+# %% refuse_argument ----
+#' Signal that a function does not take an argument
+#'
+#' The message, worded in the binding (`r8_argument_refused()`), names what the
+#' argument is, what the function takes, and, for a common mistake, the call that
+#' gives it.
+#'
+#' @param fun Character: The function, such as `"r8upcast"`.
+#' @param arg Character: The argument.
+#' @param x The argument's value.
+#' @param expected Character: The key of what the function takes, such as
+#'   `"struct_type"`.
+#' @param class Character: The condition class.
+#'
+#' @return Does not return; signals `class`.
+#'
+#' @keywords internal
+#' @noRd
+refuse_argument <- function(fun, arg, x, expected, class = "r8_type_error") {
+  r8_abort(r8_argument_refused(fun, arg, x, expected), class = class)
+} # /R8::refuse_argument
 
 # %% problems_message ----
 #' The message of a list of problems
@@ -1432,31 +1456,54 @@ guard <- function(what) {
 
 
 # %% r8to_json ----
-#' Write an R8 value as JSON
+#' Write an R8 value or declaration as JSON
 #'
-#' The value's document: `"$type"`, `"$types"` (the version of every type it
-#' contains), `"$declarations"` (the hash of what the declaration of each says about
-#' a value), then its fields in declaration order.
+#' Writes the JSON form of `x`. A value's form is its document: `"$type"`,
+#' `"$types"` (the version of every type it contains), `"$declarations"` (the hash
+#' of what the declaration of each says about a value), then its fields in
+#' declaration order; [r8from_json()] reads it back. A type's and a typed
+#' function's form is its IR document, its namespace and declaration, and a field
+#' type's is its IR, such as the schema of a table that [r8schema()]
+#' gives. [r8to_json_schema()] writes the standard JSON Schema of a type.
 #'
-#' @param x An R8 value.
+#' @param x An R8 value, an R8 type, a field type, or a typed function of
+#'   [new_function()].
 #' @param declarations Logical: Write the declarations of the types too, as IR
 #'   documents in `"$ir"`, so that [r8from_json()] can tell what differs after a
 #'   declaration changes, and read the document where its fields mean the same.
+#'   Applies to a value.
 #'
-#' @return Character: The JSON document.
+#' @return Character: The JSON text.
 #'
 #' @examples
 #' op <- options(r8.namespace = "demo")
 #' Point <- new_struct("Point", fields = list(x = type_double(), y = type_double()))
 #' r8to_json(Point(x = 1, y = 2))
+#' r8to_json(Point)
+#' r8to_json(r8schema(Raven(a = 1:2, b = c("x", "y"))))
 #' options(op)
 #'
 #' @export
 r8to_json <- function(x, declarations = FALSE) {
-  if (!is_value(x)) {
-    value_required(x)
-  }
   check_flag(declarations, "declarations", "r8_type_error")
+  if (inherits(x, "r8_function")) {
+    return(r8_function_document(names(call_functions(x, "r8to_json", "x"))[[
+      1L
+    ]]))
+  }
+  if (inherits(x, "r8_type")) {
+    ensure_registered(x)
+    return(r8_type_document(attr(x, "r8_name", exact = TRUE)))
+  }
+  if (inherits(x, "r8_field_type")) {
+    return(r8_field_type_json(unclass(x)))
+  }
+  if (!is_value(x)) {
+    if (inherits(x, "r8_value")) {
+      r8_abort("`x` ", not_value_text(x), class = "r8_type_error")
+    }
+    refuse_argument("r8to_json", "x", x, "json")
+  }
   res <- r8_value_to_document(x, declarations)
   if (!is.null(res[["errors"]])) {
     value_abort("Cannot write", value_type(x), res[["errors"]])
@@ -1498,7 +1545,7 @@ r8to_json <- function(x, declarations = FALSE) {
 #' @export
 r8from_json <- function(type, json, load = NULL, declaration = "registered") {
   if (!inherits(type, "r8_type")) {
-    r8_abort("`type` is an R8 type object.", class = "r8_type_error")
+    refuse_argument("r8from_json", "type", type, "type")
   }
   if (!identical(declaration, "registered") && !identical(declaration, "any")) {
     r8_abort(
@@ -1757,6 +1804,53 @@ r8_namespace_providers <- function() {
 
 
 # %% r8schema ----
+#' The schema of a value, a type, or a typed function
+#'
+#' The R8 type object that states what `x` is. A type and a typed function are
+#' their own schemas. A value of a struct or an enum has the schema of its type.
+#' A table has a table type object of the columns it holds, [type_table()], with
+#' each column's exact type, unit, and description, and the rules of its type:
+#' the columns of a raven, extra columns, and units set by [r8annotate()] are in
+#' it, which its type does not state. [new_table_type()] takes it as `columns`,
+#' which declares a table type of a table's columns; [r8to_json()] writes it in
+#' R8's IR. [r8columns()] gives the same columns as a table, with the facts of
+#' the value.
+#'
+#' @param x An R8 type, an R8 value, or a typed function of [new_function()].
+#'
+#' @return An R8 type object: `x` for a type or a typed function, the type of a
+#'   struct or enum value, and an `r8_field_type` of a table.
+#'
+#' @examples
+#' r8schema(Raven(iris))
+#' Iris <- new_table_type("Iris", columns = r8schema(Raven(iris)))
+#' Iris
+#' cat(r8to_json(r8schema(Raven(head(iris, 2L)))))
+#'
+#' @export
+r8schema <- function(x) {
+  if (
+    inherits(x, "r8_type") ||
+      inherits(x, "r8_function") ||
+      inherits(x, "r8_field_type")
+  ) {
+    return(x)
+  }
+  if (!is_value(x)) {
+    if (inherits(x, "r8_value")) {
+      r8_abort("`x` ", not_value_text(x), class = "r8_type_error")
+    }
+    refuse_argument("r8schema", "x", x, "schema")
+  }
+  require_current(x)
+  if (inherits(x, "r8_table")) {
+    return(r8_table_schema(x))
+  }
+  type_object(value_type(x))
+} # /R8::r8schema
+
+
+# %% r8to_json_schema ----
 #' The JSON Schema of a type's values, or of a function's arguments
 #'
 #' Writes the JSON Schema (draft 2020-12) that the documents of a type
@@ -1776,6 +1870,9 @@ r8_namespace_providers <- function() {
 #' parameter of type `host_class()` has no schema, and raises
 #' `r8_type_error`, which names them.
 #'
+#' [r8schema()] gives the schema of a value or a type as R8's type object, and
+#' [r8to_json()] writes that in R8's IR.
+#'
 #' @param x An R8 type object, or a typed function of [new_function()].
 #' @param closed Logical: Write each `dyn()` field as the closed list of the
 #'   implementors registered in the session, each with its tag value as a
@@ -1789,7 +1886,7 @@ r8_namespace_providers <- function() {
 #' @examples
 #' op <- options(r8.namespace = "demo")
 #' Point <- new_struct("Point", fields = list(x = type_double(), y = type_double()))
-#' cat(r8schema(Point))
+#' cat(r8to_json_schema(Point))
 #' clip <- new_function(
 #'   "clip",
 #'   function(
@@ -1799,22 +1896,57 @@ r8_namespace_providers <- function() {
 #'     pmax(x, lo)
 #'   }
 #' )
-#' cat(r8schema(clip))
+#' cat(r8to_json_schema(clip))
 #' options(op)
 #'
 #' @export
-r8schema <- function(x, closed = FALSE) {
+r8to_json_schema <- function(x, closed = FALSE) {
   check_flag(closed, "closed", "r8_type_error")
   if (inherits(x, "r8_function")) {
-    fs <- call_functions(x)
+    fs <- call_functions(x, "r8to_json_schema", "x")
     return(r8_function_schema(names(fs), closed)[["schema"]])
   }
   if (!inherits(x, "r8_type")) {
-    r8_abort(
-      "`x` is an R8 type object, or a typed function of new_function().",
-      class = "r8_type_error"
-    )
+    refuse_argument("r8to_json_schema", "x", x, "json_schema")
   }
   ensure_registered(x)
   r8_type_schema(attr(x, "r8_name"), closed)
-} # /R8::r8schema
+} # /R8::r8to_json_schema
+
+
+# %% type_object ----
+#' The type object of a qualified name
+#'
+#' @param qname Character: The qualified type name.
+#'
+#' @return The type object, from the session's types or from a loaded
+#'   namespace; an `r8_type_error` where neither holds it.
+#'
+#' @keywords internal
+#' @noRd
+type_object <- function(qname) {
+  found <- get0(qname, envir = .r8_types, inherits = FALSE)
+  if (!is.null(found)) {
+    return(found)
+  }
+  for (ns in loadedNamespaces()) {
+    env <- asNamespace(ns)
+    for (n in ls(env, all.names = TRUE)) {
+      obj <- get0(n, envir = env, inherits = FALSE)
+      if (
+        inherits(obj, "r8_type") &&
+          identical(attr(obj, "r8_name", exact = TRUE), qname)
+      ) {
+        return(obj)
+      }
+    }
+  }
+  r8_abort(
+    "The type object of `",
+    qname,
+    "` is in no loaded namespace; the value states its type, `",
+    qname,
+    "`.",
+    class = "r8_type_error"
+  )
+} # /R8::type_object

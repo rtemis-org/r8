@@ -95,14 +95,58 @@
       }
     },
     {
-      "id": "quoted-codes-are-texts",
-      "description": "A quoted empty cell and a quoted NA are texts of a column of text, also where no other text decides the column.",
+      "id": "quoted-codes-are-missing",
+      "description": "A missing code makes a quoted cell missing, as it does an unquoted one: a quoted empty cell and a quoted NA are missing in a column of text too, and are counted among the replaced texts.",
       "op": "read",
       "input": {
         "text": "s,n\n,1\n\"\",2\nNA,3\n\"NA\",4\n"
       },
       "options": {
         "infer_types": "strict"
+      },
+      "expect": {
+        "columns": {
+          "s": {
+            "kind": "logical",
+            "cells": [
+              null,
+              null,
+              null,
+              null
+            ]
+          },
+          "n": {
+            "kind": "integer",
+            "cells": [
+              1,
+              2,
+              3,
+              4
+            ]
+          }
+        },
+        "replaced": [
+          {
+            "column": "s",
+            "text": "NA",
+            "value": null,
+            "cells": 2,
+            "first_row": 2,
+            "why": "missing code"
+          }
+        ]
+      }
+    },
+    {
+      "id": "quoted-codes-are-texts-without-na-quoted",
+      "description": "With `na_quoted` false, a quoted empty cell and a quoted NA are texts of a column of text, also where no other text decides the column.",
+      "op": "read",
+      "input": {
+        "text": "s,n\n,1\n\"\",2\nNA,3\n\"NA\",4\n"
+      },
+      "options": {
+        "infer_types": "strict",
+        "na_quoted": false
       },
       "expect": {
         "columns": {
@@ -926,6 +970,100 @@
             "NA"
           ]
         }
+      }
+    },
+    {
+      "id": "datetimes-without-seconds-and-short-offsets",
+      "description": "A date-time reads without seconds, and an offset reads as `+01:00`, `+01`, or `+0100`; under inference, the column is a date-time.",
+      "op": "read",
+      "input": {
+        "text": "at\n2024-03-10 08:15\n2024-01-31 10:00:00+01\n2024-01-31T10:00:00+0100\n2024-01-31 10:00+01:00\n"
+      },
+      "options": {
+        "infer_types": "strict",
+        "time_zone": "UTC"
+      },
+      "expect": {
+        "columns": {
+          "at": {
+            "kind": "posixct",
+            "cells": [
+              "2024-03-10T08:15:00Z",
+              "2024-01-31T09:00:00Z",
+              "2024-01-31T09:00:00Z",
+              "2024-01-31T09:00:00Z"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "declared-double-refuses-an-inexact-whole-number",
+      "description": "A declared double reads a whole number where a double holds it exactly: 2^60 reads, and 2^53 + 1 does not; a number with a fraction reads as the nearest double.",
+      "op": "read",
+      "input": {
+        "text": "x\n1152921504606846976\n9007199254740993\n0.1\n"
+      },
+      "options": {
+        "columns": {
+          "x": "double"
+        }
+      },
+      "expect": {
+        "columns": {
+          "x": {
+            "kind": "double",
+            "cells": [
+              1.152921504606847e+18,
+              null,
+              0.1
+            ]
+          }
+        },
+        "unread": [
+          {
+            "column": "x",
+            "text": "9007199254740993",
+            "cells": 1,
+            "first_row": 1
+          }
+        ]
+      }
+    },
+    {
+      "id": "smart-recode-of-a-text-that-reads",
+      "description": "Under \"smart\", a text of `recode_in` that reads as the kind that the samples decided is an error of the arguments, as under a declared type.",
+      "op": "read",
+      "input": {
+        "text": "x\n12\n12\n12\n12\n12\n12\n12\n12\n12\n12\n12\n12\n"
+      },
+      "options": {
+        "infer_types": "smart",
+        "recode_in": {
+          "x": {
+            "12": 99
+          }
+        }
+      },
+      "expect": {
+        "refused": "`recode_in` gives a value for \"12\" of `x`, which reads as it is: `infer_types = \"smart\"` reads `x` as integer"
+      }
+    },
+    {
+      "id": "limits-of-no-column",
+      "description": "`limits` where no column holds numbers, declared or decided by \"smart\", is an error of the arguments.",
+      "op": "read",
+      "input": {
+        "text": "x\n<0.3\n"
+      },
+      "options": {
+        "infer_types": "strict",
+        "limits": {
+          "below": 0.5
+        }
+      },
+      "expect": {
+        "refused": "`limits` gives the factors of limits, and no column holds numbers: a type declares a column of numbers, or `infer_types = \"smart\"` decides one"
       }
     }
   ]

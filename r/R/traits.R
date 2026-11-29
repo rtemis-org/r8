@@ -1355,7 +1355,7 @@ impl <- function(trait, target, methods = list(), tag_value = NULL) {
 #' @export
 impl_method <- function(fn, return_type) {
   if (!is.function(fn)) {
-    r8_abort("`fn` is a function.", class = "r8_declaration_error")
+    refuse_argument("impl_method", "fn", fn, "function", "r8_declaration_error")
   }
   if (is.null(return_type)) {
     r8_abort(
@@ -1397,7 +1397,7 @@ impl_declare <- function(
   dispatch = NULL
 ) {
   if (!inherits(trait, "r8_trait")) {
-    r8_abort("`trait` is a trait object.", class = "r8_declaration_error")
+    refuse_argument("impl", "trait", trait, "trait", "r8_declaration_error")
   }
   t <- unclass(trait)
   from <- inherits(trait, "r8_from_trait")

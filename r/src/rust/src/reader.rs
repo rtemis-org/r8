@@ -54,6 +54,11 @@ fn built(path: &str, e: BuildError) -> Problem {
     problem(code, path, e.to_string())
 }
 
+/// The name `s` of a declared column ([`Name::column`]).
+fn column_name(s: &str, path: &str) -> Read<Name> {
+    Name::column(s).map_err(|e| problem("column_name", path, e.to_string()))
+}
+
 fn name(s: &str, path: &str) -> Read<Name> {
     Name::new(s).map_err(|e| {
         let code = match e {
@@ -167,11 +172,16 @@ fn field_def(
     lookup: &impl TypeLookup,
     path: &str,
     column: bool,
+    in_table: bool,
 ) -> Read<FieldDef> {
     if !column && inherits(x, "r8_column") {
         return Err(built(path, BuildError::ColumnOutsideTable));
     }
-    let n = name(n, &format!("{path}/name"))?;
+    let n = if in_table {
+        column_name(n, &format!("{path}/name"))?
+    } else {
+        name(n, &format!("{path}/name"))?
+    };
     let type_path = format!("{path}/type");
     if !inherits(x, "r8_field") {
         return Ok(FieldDef {
@@ -235,29 +245,80 @@ fn field_def(
 
 /// The fields of a named list of field objects.
 pub(crate) fn fields(x: SEXP, lookup: &impl TypeLookup, path: &str) -> Read<Vec<FieldDef>> {
+    // A struct type gives its fields (`new_struct(fields = Type)`).
+    if let Some(q) = inherits(x, "r8_struct_fields")
+        .then(|| type_object_name(member(x, "type")))
+        .flatten()
+    {
+        return match lookup.find(&q) {
+            // A field that the struct inherits is a field of the new struct's own.
+            Some(TypeDef::Struct(s)) => Ok(s
+                .fields
+                .iter()
+                .cloned()
+                .map(|mut f| {
+                    f.inherited_from = None;
+                    f
+                })
+                .collect()),
+            _ => Err(problem(
+                "field_type",
+                path,
+                format!("`{q}` is not a struct type; `fields` takes a named list or a struct type"),
+            )),
+        };
+    }
     // Sized exactly: the registry keeps the vector for the session, and a
     // collect through `Result` grows it by doubling.
     let items = entries(x);
     let mut out = Vec::with_capacity(items.len());
     for (i, (n, f)) in items.into_iter().enumerate() {
-        out.push(field_def(&n, f, lookup, &format!("{path}/{i}"), false)?);
+        out.push(field_def(
+            &n,
+            f,
+            lookup,
+            &format!("{path}/{i}"),
+            false,
+            false,
+        )?);
     }
     Ok(out)
 }
 
 /// The columns of `type_table(columns)`: each a field type, a `field()`, or
-/// a `column()`, which adds `unique` and `required`.
+/// a `column()`, which adds `unique` and `required`; or a table type object, of
+/// `type_table()` or a declared table type, whose columns these are.
 pub(crate) fn columns(
     x: SEXP,
     lookup: &impl TypeLookup,
     path: &str,
 ) -> Read<Vec<rtemis_r8::ir::ColumnDef>> {
+    if inherits(x, "r8_field_type") {
+        return match crate::irde::from_r::<FieldType>(x) {
+            Ok(FieldType::Table { columns, .. }) => Ok(columns.to_vec()),
+            _ => Err(problem(
+                "field_type",
+                path,
+                "the field type is not a table; `columns` takes a named list or a table type",
+            )),
+        };
+    }
+    if let Some(q) = type_object_name(x) {
+        return match lookup.find(&q) {
+            Some(TypeDef::Table(t)) => Ok(t.columns.to_vec()),
+            _ => Err(problem(
+                "field_type",
+                path,
+                format!("`{q}` is not a table type; `columns` takes a named list or a table type"),
+            )),
+        };
+    }
     let items = entries(x);
     let mut out = Vec::with_capacity(items.len());
     for (i, (n, c)) in items.into_iter().enumerate() {
         let p = format!("{path}/{i}");
         let column = inherits(c, "r8_column");
-        let field = field_def(&n, c, lookup, &p, column)?;
+        let field = field_def(&n, c, lookup, &p, column, true)?;
         if field.resolve.is_some() {
             return Err(problem(
                 "resolve_position",
@@ -274,6 +335,15 @@ pub(crate) fn columns(
         });
     }
     Ok(out)
+}
+
+/// The qualified name of an R8 type object, or `None` for another object.
+fn type_object_name(x: SEXP) -> Option<QualifiedName> {
+    if !inherits(x, "r8_type") {
+        return None;
+    }
+    let name = crate::rview::attr(x, crate::rview::sym_r8_name());
+    string_elt(name, 0).and_then(|n| QualifiedName::parse(&n).ok())
 }
 
 /// The rules of a list of `rule()` objects.
@@ -511,7 +581,13 @@ fn struct_formals(
 ) -> (Robj, Vec<bool>) {
     let mut b = crate::irser::Builder::named(def.fields.len());
     let mut required = Vec::with_capacity(def.fields.len());
-    let own = entries(members);
+    // The fields of a struct type give the defaults of its constructor.
+    let copied = inherits(members, "r8_struct_fields");
+    let own = if copied {
+        entries(member(members, "formals"))
+    } else {
+        entries(members)
+    };
     let parent = entries(parent_formals);
     let given = entries(defaults);
     for f in &def.fields {
@@ -534,6 +610,10 @@ fn struct_formals(
                 .iter()
                 .find(|(k, _)| k == n)
                 .map_or_else(crate::rview::nil, |(_, x)| *x);
+            if copied {
+                b.object(n, x);
+                continue;
+            }
             let d = member(x, "default");
             if inherits(x, "r8_field")
                 && is_true(member(x, "has_default"))

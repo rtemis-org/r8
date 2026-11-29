@@ -44,8 +44,10 @@ fn in_domain(v: i64) -> bool {
     v.unsigned_abs() <= i32::MAX as u64
 }
 
-/// How the cells of a file are read.
+/// How the cells of a file are read. A host builds it from `default()` and its
+/// setters.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct ReadOptions {
     /// The most cells that do not read that each column lists, with their rows.
     pub limit: usize,
@@ -58,6 +60,48 @@ pub struct ReadOptions {
     pub categoricals: Categoricals,
     /// Whether the read describes each column in [`Read::profiles`].
     pub profile: bool,
+    /// Whether a missing code makes a quoted cell missing, as it does an unquoted
+    /// one; where it does not, a quoted `""` or `"NA"` is a text in a column of text
+    /// or of a factor, unless [`ColumnSpec::missing_here`] names it.
+    pub na_quoted: bool,
+}
+
+impl ReadOptions {
+    /// With `limit`.
+    pub fn limit(mut self, limit: usize) -> Self {
+        self.limit = limit;
+        self
+    }
+
+    /// With `zone`.
+    pub fn zone(mut self, zone: Zone) -> Self {
+        self.zone = zone;
+        self
+    }
+
+    /// With `every_cell`.
+    pub fn every_cell(mut self, every_cell: bool) -> Self {
+        self.every_cell = every_cell;
+        self
+    }
+
+    /// With `categoricals`.
+    pub fn categoricals(mut self, categoricals: Categoricals) -> Self {
+        self.categoricals = categoricals;
+        self
+    }
+
+    /// With `profile`.
+    pub fn profile(mut self, profile: bool) -> Self {
+        self.profile = profile;
+        self
+    }
+
+    /// With `na_quoted`.
+    pub fn na_quoted(mut self, na_quoted: bool) -> Self {
+        self.na_quoted = na_quoted;
+        self
+    }
 }
 
 /// The most distinct values of an inferred column that is read as categorical: a
@@ -65,11 +109,19 @@ pub struct ReadOptions {
 /// values are exactly `0..k` or `1..k`; 0 reads none. Every cell counts, and a
 /// column has at least 5 cells for each value.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct Categoricals {
     /// The most values of a column of text.
     pub text: usize,
     /// The most values of a column of integer codes.
     pub integer: usize,
+}
+
+impl Categoricals {
+    /// The most values of a column of text and of a column of integer codes.
+    pub fn new(text: usize, integer: usize) -> Categoricals {
+        Categoricals { text, integer }
+    }
 }
 
 impl Default for ReadOptions {
@@ -80,6 +132,7 @@ impl Default for ReadOptions {
             every_cell: false,
             categoricals: Categoricals::default(),
             profile: false,
+            na_quoted: true,
         }
     }
 }
@@ -107,6 +160,14 @@ pub enum Kind {
     Factor(Vec<String>),
 }
 
+impl Kind {
+    /// Whether a column of the kind holds numbers, or one that `"smart"` decides
+    /// may.
+    pub fn holds_numbers(&self) -> bool {
+        matches!(self, Kind::Integer | Kind::Double | Kind::Smart)
+    }
+}
+
 /// The value that a text is read as.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Scalar {
@@ -124,8 +185,10 @@ pub enum Scalar {
     DateTime(i64),
 }
 
-/// How a column is read.
+/// How a column is read. A host builds it from [`ColumnSpec::new()`] and its
+/// setters.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct ColumnSpec {
     /// What its cells are.
     pub kind: Kind,
@@ -136,8 +199,11 @@ pub struct ColumnSpec {
     pub missing_here: Vec<String>,
     /// The values that texts are read as.
     pub recode: Vec<(String, Scalar)>,
-    /// The factors of the limits of a column of numbers.
+    /// The factors of the limits of every column of numbers.
     pub limits: Limits,
+    /// The factors of the limits of this column, each side in place of that of
+    /// `limits`; a column that holds no numbers refuses them.
+    pub limits_here: Limits,
     /// Whether a type declares the kind; a column of text that `"none"` reads is
     /// not declared.
     pub declared: bool,
@@ -157,8 +223,63 @@ impl ColumnSpec {
             missing_here: Vec::new(),
             recode: Vec::new(),
             limits: Limits::default(),
+            limits_here: Limits::default(),
             declared,
             keep_text: false,
+        }
+    }
+
+    /// With the texts of a missing cell of any column.
+    pub fn missing<T: Into<String>>(mut self, texts: impl IntoIterator<Item = T>) -> Self {
+        self.missing = texts.into_iter().map(Into::into).collect();
+        self
+    }
+
+    /// With the texts of a missing cell of this column.
+    pub fn missing_here<T: Into<String>>(mut self, texts: impl IntoIterator<Item = T>) -> Self {
+        self.missing_here = texts.into_iter().map(Into::into).collect();
+        self
+    }
+
+    /// With the values that texts are read as.
+    pub fn recode<T: Into<String>>(
+        mut self,
+        recode: impl IntoIterator<Item = (T, Scalar)>,
+    ) -> Self {
+        self.recode = recode.into_iter().map(|(t, v)| (t.into(), v)).collect();
+        self
+    }
+
+    /// With the factors of the limits of every column.
+    pub fn limits(mut self, limits: Limits) -> Self {
+        self.limits = limits;
+        self
+    }
+
+    /// With the factors of the limits of this column.
+    pub fn limits_here(mut self, limits: Limits) -> Self {
+        self.limits_here = limits;
+        self
+    }
+
+    /// With whether a type declares the kind.
+    pub fn declared(mut self, declared: bool) -> Self {
+        self.declared = declared;
+        self
+    }
+
+    /// With whether the read keeps the original texts.
+    pub fn keep_text(mut self, keep_text: bool) -> Self {
+        self.keep_text = keep_text;
+        self
+    }
+
+    /// The factors of the limits that the column reads: each side of
+    /// `limits_here`, or that of `limits`.
+    pub fn limits_read(&self) -> Limits {
+        Limits {
+            below: self.limits_here.below.or(self.limits.below),
+            above: self.limits_here.above.or(self.limits.above),
         }
     }
 }
@@ -167,6 +288,7 @@ impl ColumnSpec {
 /// `below`, and `>1000` as 1000 times `above`. A limit whose side has no factor
 /// does not read.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
+#[non_exhaustive]
 pub struct Limits {
     /// The factor of a limit below its number.
     pub below: Option<f64>,
@@ -174,49 +296,144 @@ pub struct Limits {
     pub above: Option<f64>,
 }
 
-/// A value of [`ColumnSpec::recode`] that does not apply.
+impl Limits {
+    /// The factors of the two sides.
+    pub fn new(below: Option<f64>, above: Option<f64>) -> Limits {
+        Limits { below, above }
+    }
+
+    /// Whether neither side has a factor.
+    pub fn is_empty(&self) -> bool {
+        self.below.is_none() && self.above.is_none()
+    }
+}
+
+/// Why an argument of a read does not apply to a column.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Refused {
-    /// The kind of the column is inferred.
-    Inferred,
-    /// The text has two values.
-    Twice,
-    /// The text is one of a missing cell.
-    Missing,
-    /// The text reads as the kind of the column.
-    Reads,
-    /// The value is not of the kind of the column.
-    Kind,
+    /// The text of `recode` at this place is of a column whose kind is inferred.
+    Inferred(usize),
+    /// The text of `recode` at this place has two values.
+    Twice(usize),
+    /// The text of `recode` at this place is one of a missing cell.
+    Missing(usize),
+    /// The text of `recode` at this place reads as the kind of the column.
+    Reads(usize),
+    /// The value of `recode` at this place is not of the kind of the column.
+    Kind(usize),
+    /// `limits_here` gives factors to a column that holds no numbers.
+    Limits,
+    /// `limits` gives factors, and no column holds numbers.
+    LimitsNowhere,
+}
+
+/// What the samples of `"smart"` decided for a column.
+#[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
+pub enum Decision {
+    /// The kind that 90% of the sampled cells fit, or text.
+    Kind(Kind),
+    /// Fewer than 10 sampled cells, so the column is read as [`Kind::Infer`] reads
+    /// it.
+    FewCells,
+    /// The column keeps the kind that the file or the table stores.
+    Kept,
+}
+
+/// An argument of a read that does not apply, which a host reports as an error of
+/// its arguments ([`crate::message::refusal`]). A read that refuses an argument
+/// reads no cell.
+#[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
+pub struct Refusal {
+    /// The place of the column, from 0; `None` for an argument of every column.
+    pub column: Option<usize>,
+    /// Why the argument does not apply.
+    pub why: Refused,
+    /// What the samples of `"smart"` decided, where the refusal follows from it.
+    pub decision: Option<Decision>,
 }
 
 impl ColumnSpec {
-    /// The first place of `recode` whose text or value does not apply, and why.
-    pub fn refused(&self) -> Option<(usize, Refused)> {
+    /// What of the column's arguments does not apply: the first text of `recode`
+    /// whose text or value does not, or `limits_here` of a column that holds no
+    /// numbers. A column of [`Kind::Smart`] is checked again against the kind that
+    /// its samples decide.
+    pub fn refused(&self) -> Option<Refused> {
         let levels: HashMap<&str, i32> = match &self.kind {
             Kind::Factor(l) => l.iter().zip(1..).map(|(l, k)| (l.as_str(), k)).collect(),
             _ => HashMap::new(),
         };
-        self.recode.iter().enumerate().find_map(|(k, (t, v))| {
+        let recode = self.recode.iter().enumerate().find_map(|(k, (t, v))| {
             let mut cells = Column::new(&self.kind);
-            let why = if self.kind == Kind::Infer {
-                Refused::Inferred
+            if self.kind == Kind::Infer {
+                Some(Refused::Inferred(k))
             } else if self.recode[..k].iter().any(|(u, _)| u == t) {
-                Refused::Twice
+                Some(Refused::Twice(k))
             } else if self.missing.contains(t) || self.missing_here.contains(t) {
-                Refused::Missing
+                Some(Refused::Missing(k))
             } else if self.kind == Kind::Smart {
-                // The kind that the samples decide checks the rest.
-                return None;
+                None
             } else if self.kind != Kind::Text && cells.push(t, true, &levels, &Zone::utc()) {
-                Refused::Reads
+                Some(Refused::Reads(k))
             } else if !cells.push_scalar(v, &levels) {
-                Refused::Kind
+                Some(Refused::Kind(k))
             } else {
-                return None;
-            };
-            Some((k, why))
+                None
+            }
+        });
+        recode.or_else(|| {
+            (!self.limits_here.is_empty() && !self.kind.holds_numbers()).then_some(Refused::Limits)
         })
     }
+}
+
+/// The first argument of a read of `specs` that does not apply: an argument of a
+/// column ([`ColumnSpec::refused()`]), or limits of every column where no column
+/// holds numbers.
+pub fn refused(specs: &[ColumnSpec]) -> Option<Refusal> {
+    let of_column = specs.iter().enumerate().find_map(|(k, s)| {
+        s.refused().map(|why| Refusal {
+            column: Some(k),
+            why,
+            decision: None,
+        })
+    });
+    of_column.or_else(|| {
+        let nowhere = specs.first().is_some_and(|s| !s.limits.is_empty())
+            && !specs.iter().any(|s| s.kind.holds_numbers());
+        nowhere.then_some(Refusal {
+            column: None,
+            why: Refused::LimitsNowhere,
+            decision: None,
+        })
+    })
+}
+
+/// The first argument of a column of `"smart"` that does not apply to what its
+/// samples decided.
+fn decided_refused(
+    decided: &[ColumnSpec],
+    decisions: &[Option<(Kind, u64, u64, bool)>],
+    kept: impl Fn(usize) -> bool,
+) -> Option<Refusal> {
+    decisions.iter().enumerate().find_map(|(k, d)| {
+        let (kind, sampled, _, _) = d.as_ref()?;
+        let why = decided[k].refused()?;
+        let decision = if kept(k) {
+            Decision::Kept
+        } else if *kind == Kind::Infer && *sampled < 10 {
+            Decision::FewCells
+        } else {
+            Decision::Kind(kind.clone())
+        };
+        Some(Refusal {
+            column: Some(k),
+            why,
+            decision: Some(decision),
+        })
+    })
 }
 
 /// The texts of a column.
@@ -380,7 +597,7 @@ impl Column {
     }
 
     /// Adds a typed value where it is one of the column's kind exactly: a whole
-    /// double as an integer, an integer within 2^53 as a double, a date-time at
+    /// double as an integer, an integer that a double holds exactly as a double, a date-time at
     /// midnight as a date, any value as its text; `false` otherwise.
     fn push_stored(&mut self, s: &Stored<'_>, levels: &HashMap<&str, i32>, zone: &Zone) -> bool {
         const DAY: i64 = 86_400_000_000;
@@ -393,7 +610,8 @@ impl Column {
                 x.push(*v as i32);
             }
             (Column::Double(x), Stored::Double(v)) => x.push(*v),
-            (Column::Double(x), Stored::Integer(v)) if v.unsigned_abs() <= WHOLE as u64 => {
+            // A whole number reads where a double holds it exactly.
+            (Column::Double(x), Stored::Integer(v)) if (*v as f64) as i128 == i128::from(*v) => {
                 x.push(*v as f64);
             }
             (Column::Date(x), Stored::Date(d)) => x.push(*d),
@@ -451,6 +669,7 @@ impl Column {
 
 /// A text that does not read as its column, with its cells.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct Unread {
     /// The place of the column, from 0.
     pub column: usize,
@@ -464,6 +683,7 @@ pub struct Unread {
 
 /// A cell that does not read as its column.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct UnreadCell {
     /// The place of the column, from 0.
     pub column: usize,
@@ -475,6 +695,7 @@ pub struct UnreadCell {
 
 /// A text that was read as a given value.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct Recoded {
     /// The place of the column, from 0.
     pub column: usize,
@@ -501,6 +722,7 @@ pub enum Replacement {
 
 /// A text that was read as a missing cell or as another value.
 #[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
 pub struct Replaced {
     /// The place of the column, from 0.
     pub column: usize,
@@ -518,6 +740,7 @@ pub struct Replaced {
 
 /// The kind that `"smart"` decided for a column, and the cells it rests on.
 #[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
 pub struct Decided {
     /// The place of the column, from 0.
     pub column: usize,
@@ -540,9 +763,10 @@ pub struct Decided {
     pub identifiers: bool,
 }
 
-/// How the kind of a column was reached.
+/// The basis of the kind of a column.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum How {
+#[non_exhaustive]
+pub enum TypeBasis {
     /// A type declares it.
     Declared,
     /// `"strict"` inferred it, or the samples of `"smart"` decided it.
@@ -556,29 +780,30 @@ pub enum How {
     /// A number of the declared grammar alone marks identifiers, which are text.
     Identifiers,
     /// An inferred column of few values, read as categorical.
-    Factor,
+    FewValues,
 }
 
-impl How {
+impl TypeBasis {
     /// The word of a report.
     pub fn name(self) -> &'static str {
         match self {
-            How::Declared => "declared",
-            How::Inferred => "inferred",
-            How::Kept => "kept",
-            How::FewCells => "few cells",
-            How::TextAgain => "text again",
-            How::Identifiers => "identifiers",
-            How::Factor => "factor",
+            TypeBasis::Declared => "declared",
+            TypeBasis::Inferred => "inferred",
+            TypeBasis::Kept => "kept",
+            TypeBasis::FewCells => "few cells",
+            TypeBasis::TextAgain => "text again",
+            TypeBasis::Identifiers => "identifiers",
+            TypeBasis::FewValues => "few values",
         }
     }
 }
 
 /// What a report states of a column.
 #[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
 pub struct Profile {
-    /// How its kind was reached.
-    pub how: How,
+    /// The basis of its kind.
+    pub type_basis: TypeBasis,
     /// Its missing cells.
     pub missing: u64,
     /// Its distinct values other than missing ones ([`rtemis_r8::sets`]).
@@ -590,6 +815,7 @@ pub struct Profile {
 
 /// A line that has another number of cells than the header.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct Width {
     /// The line, from 1.
     pub line: u64,
@@ -599,7 +825,10 @@ pub struct Width {
 
 /// What was read.
 #[derive(Debug, Clone, Default)]
+#[non_exhaustive]
 pub struct Read {
+    /// An argument that does not apply; a read that refuses one reads no cell.
+    pub refused: Option<Refusal>,
     /// The number of rows, without those of another width.
     pub rows: u64,
     /// The columns, in the order of the header.
@@ -636,10 +865,47 @@ pub struct Read {
     pub texts: Vec<(usize, Texts)>,
 }
 
+/// A column of the table that a read gives.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum Placed {
+    /// The column of the header at this place.
+    Column(usize),
+    /// The original texts of the column of the header at this place
+    /// ([`Read::texts`]).
+    Texts(usize),
+}
+
+impl Read {
+    /// The columns of the table that the read gives, in order, with their names:
+    /// each column of the header, followed by the column of its original texts,
+    /// named by [`text_column_name()`], where the read keeps them.
+    pub fn table_columns(&self, header: &[String]) -> Vec<(String, Placed)> {
+        let mut out = Vec::with_capacity(header.len() + self.texts.len());
+        for (k, h) in header.iter().enumerate() {
+            out.push((h.clone(), Placed::Column(k)));
+            if self.texts.iter().any(|(c, _)| *c == k) {
+                out.push((text_column_name(h), Placed::Texts(k)));
+            }
+        }
+        out
+    }
+
+    /// The original texts of the column at place `k` of the header, where the read
+    /// keeps them.
+    pub fn texts_of(&self, k: usize) -> Option<&Texts> {
+        self.texts.iter().find(|(c, _)| *c == k).map(|(_, t)| t)
+    }
+}
+
 /// A column while it is read.
 struct Reading<'s> {
     spec: &'s ColumnSpec,
     zone: &'s Zone,
+    /// The factors of the limits that the column reads.
+    limits_read: Limits,
+    /// Whether a missing code makes a quoted cell missing ([`ReadOptions::na_quoted`]).
+    na_quoted: bool,
     cells: Column,
     levels: HashMap<&'s str, i32>,
     /// The length of the longest text of a missing cell.
@@ -706,7 +972,8 @@ enum Seen {
 }
 
 impl<'s> Reading<'s> {
-    fn new(spec: &'s ColumnSpec, zone: &'s Zone) -> Reading<'s> {
+    fn new(spec: &'s ColumnSpec, options: &'s ReadOptions) -> Reading<'s> {
+        let zone = &options.zone;
         let levels = match &spec.kind {
             Kind::Factor(l) => l.iter().zip(1..).map(|(l, k)| (l.as_str(), k)).collect(),
             _ => HashMap::new(),
@@ -715,6 +982,8 @@ impl<'s> Reading<'s> {
         Reading {
             spec,
             zone,
+            limits_read: spec.limits_read(),
+            na_quoted: options.na_quoted,
             cells: Column::new(&spec.kind),
             levels,
             longest_missing: codes().map(String::len).max().unwrap_or(0),
@@ -768,7 +1037,7 @@ impl<'s> Reading<'s> {
             return Some(self.spec.missing.len() + k);
         }
         let text = matches!(self.cells, Column::Text(_) | Column::Factor(_));
-        let says_text = quoted && text && (t.is_empty() || t == "NA");
+        let says_text = !self.na_quoted && quoted && text && (t.is_empty() || t == "NA");
         if says_text {
             return None;
         }
@@ -839,7 +1108,8 @@ impl<'s> Reading<'s> {
     /// Reads the text of a cell; `true` where it reads as written.
     fn read_text(&mut self, t: &str, quoted: bool, row: u64, limit: usize) -> bool {
         if let Some(code) = self.missing_code(t, quoted) {
-            self.quoted |= quoted
+            self.quoted |= !self.na_quoted
+                && quoted
                 && (t.is_empty() || t == "NA")
                 && !self.spec.missing_here.iter().any(|m| m == t);
             if !t.is_empty() {
@@ -930,8 +1200,8 @@ impl<'s> Reading<'s> {
             return false;
         };
         let factor = match side {
-            Side::Below => self.spec.limits.below,
-            Side::Above => self.spec.limits.above,
+            Side::Below => self.limits_read.below,
+            Side::Above => self.limits_read.above,
         };
         let Some(f) = factor else {
             return false;
@@ -1219,25 +1489,25 @@ fn finish(columns: Vec<Reading<'_>>, options: &ReadOptions, out: &mut Read) {
         }
         if options.profile {
             let how = if c.spec.declared {
-                How::Declared
+                TypeBasis::Declared
             } else if c.kept {
-                How::Kept
+                TypeBasis::Kept
             } else {
                 let how = match c.decided {
-                    Some(_) if c.smart_again => How::TextAgain,
-                    Some((_, _, identifiers)) if identifiers || c.marked => How::Identifiers,
-                    Some((sampled, _, _)) if sampled < 10 => How::FewCells,
-                    _ => How::Inferred,
+                    Some(_) if c.smart_again => TypeBasis::TextAgain,
+                    Some((_, _, identifiers)) if identifiers || c.marked => TypeBasis::Identifiers,
+                    Some((sampled, _, _)) if sampled < 10 => TypeBasis::FewCells,
+                    _ => TypeBasis::Inferred,
                 };
-                if factor && matches!(how, How::Inferred | How::FewCells) {
-                    How::Factor
+                if factor && matches!(how, TypeBasis::Inferred | TypeBasis::FewCells) {
+                    TypeBasis::FewValues
                 } else {
                     how
                 }
             };
             let (missing, distinct) = counts(&cells);
             out.profiles.push(Profile {
-                how,
+                type_basis: how,
                 missing,
                 distinct,
                 fits: (c.decided.is_some() && c.considered > 0)
@@ -1366,6 +1636,12 @@ pub fn read_stored<'c, I>(
 where
     I: Iterator<Item = Stored<'c>>,
 {
+    if let Some(r) = refused(specs) {
+        return Read {
+            refused: Some(r),
+            ..Read::default()
+        };
+    }
     // A column of `"smart"` whose stored cells are texts has the kind that samples
     // of them decide; one of another stored type keeps its kind.
     let places = smart::stored_places(rows, options.every_cell);
@@ -1391,10 +1667,13 @@ where
         decisions[k] = Some((kind, d.sampled, fits, d.marked));
     }
     let specs = decided_specs(specs, &decisions);
-    let mut columns: Vec<Reading<'_>> = specs
-        .iter()
-        .map(|s| Reading::new(s, &options.zone))
-        .collect();
+    if let Some(r) = decided_refused(&specs, &decisions, |k| empty(k) != Kind::Text) {
+        return Read {
+            refused: Some(r),
+            ..Read::default()
+        };
+    }
+    let mut columns: Vec<Reading<'_>> = specs.iter().map(|s| Reading::new(s, options)).collect();
     for (k, c) in columns.iter_mut().enumerate() {
         if let Some((_, sampled, fits, marked)) = decisions[k] {
             c.decided(sampled, fits, marked);
@@ -1436,6 +1715,16 @@ fn decided_specs<'s>(
             .iter()
             .zip(decisions)
             .map(|(s, d)| match d {
+                // A value of `recode` with a fraction makes a column of integers
+                // double, also where its text does not occur.
+                Some((Kind::Integer, _, _, _))
+                    if s.recode.iter().any(|(_, v)| matches!(v, Scalar::Double(_))) =>
+                {
+                    ColumnSpec {
+                        kind: Kind::Double,
+                        ..s.clone()
+                    }
+                }
                 Some((kind, _, _, _)) => ColumnSpec {
                     kind: kind.clone(),
                     ..s.clone()
@@ -1456,6 +1745,10 @@ impl Csv<'_> {
     pub fn read(&self, specs: &[ColumnSpec], options: &ReadOptions) -> Result<Read, Malformed> {
         assert_eq!(specs.len(), self.header().len(), "one column for each name");
         let mut out = Read::default();
+        if let Some(r) = refused(specs) {
+            out.refused = Some(r);
+            return Ok(out);
+        }
         // The kinds of `"smart"`, which samples of the rows decide.
         let mut decisions: Vec<Option<(Kind, u64, u64, bool)>> = vec![None; specs.len()];
         if specs.iter().any(|s| s.kind == Kind::Smart) {
@@ -1469,10 +1762,12 @@ impl Csv<'_> {
             }
         }
         let specs = decided_specs(specs, &decisions);
-        let mut columns: Vec<Reading<'_>> = specs
-            .iter()
-            .map(|s| Reading::new(s, &options.zone))
-            .collect();
+        if let Some(r) = decided_refused(&specs, &decisions, |_| false) {
+            out.refused = Some(r);
+            return Ok(out);
+        }
+        let mut columns: Vec<Reading<'_>> =
+            specs.iter().map(|s| Reading::new(s, options)).collect();
         for (c, d) in columns.iter_mut().zip(&decisions) {
             if let Some((_, sampled, fits, marked)) = d {
                 c.decided(*sampled, *fits, *marked);

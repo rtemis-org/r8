@@ -6,11 +6,12 @@
 #' Write a table to a file
 #'
 #' Writes the columns of a table as a CSV, TSV, or Parquet file, so that
-#' [r8read_table()] with the type of the table reads the same values. Units and
-#' descriptions are not written.
+#' [r8read_table()] with the type of the table reads the same values, a CSV or TSV
+#' file with `na_quoted = FALSE`. Units and descriptions are not written.
 #'
-#' A CSV or TSV file is UTF-8. A missing cell is empty. A text is quoted where it needs
-#' to be, and where it is empty or `NA`. A number has the shortest form that reads back
+#' A CSV or TSV file is UTF-8. A missing cell is empty and unquoted. A text is quoted
+#' where it needs to be, and where it is empty or `NA`, which `na_quoted = FALSE` reads
+#' back as texts. A number has the shortest form that reads back
 #' exactly. A date and a date-time are in ISO 8601, a date-time in UTC. The cell of a
 #' factor is its label.
 #'

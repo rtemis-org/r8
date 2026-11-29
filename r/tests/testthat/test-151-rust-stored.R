@@ -297,8 +297,8 @@ test_that("the conformance tests pass against the Rust-stored pkgr::Probe", {
       "suppressPackageStartupMessages({ library(R8); library(r8pkgR) })",
       sprintf("source(%s)", deparse(file.path(dir, "helper-conformance.R"))),
       "mirror <- conformance_r_types()[['Probe']]",
-      "rust <- gsub('pkgr', 'conf', r8declaration(r8pkgR::Probe), fixed = TRUE)",
-      "cat('mirror', identical(rust, r8declaration(mirror)), '\\n')"
+      "rust <- gsub('pkgr', 'conf', r8to_json(r8pkgR::Probe), fixed = TRUE)",
+      "cat('mirror', identical(rust, r8to_json(mirror)), '\\n')"
     )
   )
   expect_true("mirror TRUE " %in% out, info = paste(out, collapse = "\n"))

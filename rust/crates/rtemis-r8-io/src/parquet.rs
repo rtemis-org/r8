@@ -39,7 +39,8 @@ pub enum ParquetError {
     Column {
         /// The name of the column.
         column: String,
-        /// Its type in the file.
+        /// Its type in the file, or its form where it is no column of values: a
+        /// nested group, or a repeated field.
         stored: String,
     },
 }
@@ -49,9 +50,16 @@ impl fmt::Display for ParquetError {
         match self {
             ParquetError::File(m) => f.write_str(m),
             ParquetError::Column { column, stored } => {
+                // A group or a repeated field is a form of column, and the rest
+                // are types.
+                let of = if stored.starts_with("a ") {
+                    ""
+                } else {
+                    "of the type "
+                };
                 write!(
                     f,
-                    "the column `{column}` is of the type {stored}, which R8 does not read"
+                    "the column `{column}` is {of}{stored}, which R8 does not read"
                 )
             }
         }
@@ -162,12 +170,16 @@ impl Parquet {
 
     /// The cells, as the columns of `specs`, one for each name of the header. A
     /// column whose kind is inferred and that has no value has the kind of its type.
+    /// A string `""` or `"NA"` is a text in a column of text or of a factor, as a
+    /// quoted cell is where [`ReadOptions::na_quoted`] is false: the file's nulls
+    /// are its missing cells, and `na_quoted` is an option of delimited texts.
     ///
     /// # Panics
     ///
     /// Where `specs` has another length than the header.
     pub fn read(&self, specs: &[ColumnSpec], options: &ReadOptions) -> Result<Read, ParquetError> {
         assert_eq!(specs.len(), self.header.len(), "one column for each name");
+        let options = &options.clone().na_quoted(false);
         let mut stocks = Vec::with_capacity(self.header.len());
         for (k, of) in self.of.iter().enumerate() {
             let of = of.clone().map_err(|stored| ParquetError::Column {

@@ -357,6 +357,45 @@ fn r8_declare_function(ir: Robj, namespace: crate::utf8::Utf8) -> Result<List> {
     Ok(problems_list(&out.problems))
 }
 
+/// The IR document of a registered function, as JSON text: its namespace and
+/// its declaration.
+///
+/// @param name Character: The qualified name, `namespace::f`.
+/// @return Character: The IR document.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_function_document(name: crate::utf8::Utf8) -> Result<String> {
+    let name: &str = &name;
+    let q = QualifiedName::parse(name).map_err(|e| fail(e.to_string()))?;
+    let reg = registry().snapshot();
+    let def = rtemis_r8::rules::TypeLookup::function_of(&*reg, &q)
+        .cloned()
+        .ok_or_else(|| fail(format!("`{name}` is not a registered function")))?;
+    let doc = IrDocument {
+        ir_version: IR_VERSION,
+        namespace: q.namespace,
+        types: Vec::new(),
+        traits: Vec::new(),
+        impls: Vec::new(),
+        functions: vec![def],
+    };
+    Ok(doc.to_json())
+}
+
+/// The IR of a field type, as JSON text.
+///
+/// @param type An `r8_field_type`.
+/// @return Character: The IR of the field type.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_field_type_json(r#type: Robj) -> Result<String> {
+    let ty: rtemis_r8::ir::FieldType = crate::irde::from_r(unsafe { r#type.get() })
+        .map_err(|e| fail(format!("the field type does not read: {e}")))?;
+    serde_json::to_string_pretty(&ty).map_err(|e| fail(e.to_string()))
+}
+
 /// The declaration record of a registered function, with the types that it
 /// names.
 ///
@@ -1030,4 +1069,6 @@ extendr_module! {
     fn r8_stale_types;
     fn r8_type_schema;
     fn r8_type_document;
+    fn r8_function_document;
+    fn r8_field_type_json;
 }

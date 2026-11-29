@@ -50,10 +50,7 @@ fn scalar(v: &Value, kind: &Kind) -> Scalar {
 
 fn limits_of(v: Option<&Value>) -> Limits {
     let side = |s: &str| v.and_then(|v| v.get(s)).and_then(Value::as_f64);
-    Limits {
-        below: side("below"),
-        above: side("above"),
-    }
+    Limits::new(side("below"), side("above"))
 }
 
 fn texts(v: Option<&Value>) -> Vec<String> {
@@ -242,7 +239,7 @@ fn run(case: &Value) -> Option<String> {
         .get("delimiter")
         .and_then(Value::as_str)
         .map_or(b',', |d| d.as_bytes()[0]);
-    let csv = match Csv::new(text, Options { delimiter }) {
+    let csv = match Csv::new(text, Options::default().delimiter(delimiter)) {
         Ok(c) => c,
         Err(e) => return compare_malformed(case, e.line),
     };
@@ -271,24 +268,20 @@ fn run(case: &Value) -> Option<String> {
                 .map(|o| {
                     o.iter()
                         .map(|(t, v)| (t.clone(), scalar(v, &kind)))
-                        .collect()
+                        .collect::<Vec<_>>()
                 })
                 .unwrap_or_default();
             let own = limits_of(options.get("limits_in").and_then(|l| l.get(h)));
             let declared = options.get("columns").and_then(|c| c.get(h)).is_some();
             let keep_text = texts(options.get("keep_text_in")).contains(h);
-            ColumnSpec {
-                declared,
-                keep_text,
-                kind,
-                missing: missing.clone(),
-                missing_here: texts(options.get("na_strings_in").and_then(|n| n.get(h))),
-                recode,
-                limits: Limits {
-                    below: own.below.or(all_limits.below),
-                    above: own.above.or(all_limits.above),
-                },
-            }
+            ColumnSpec::new(kind)
+                .declared(declared)
+                .keep_text(keep_text)
+                .missing(missing.clone())
+                .missing_here(texts(options.get("na_strings_in").and_then(|n| n.get(h))))
+                .recode(recode)
+                .limits(all_limits)
+                .limits_here(own)
         })
         .collect();
     let most = |name: &str| {
@@ -297,26 +290,42 @@ fn run(case: &Value) -> Option<String> {
             .and_then(Value::as_u64)
             .map_or(0, |v| v as usize)
     };
-    let read_options = ReadOptions {
-        zone: Zone::named(
-            options
-                .get("time_zone")
-                .and_then(Value::as_str)
-                .unwrap_or("UTC"),
+    let read_options = ReadOptions::default()
+        .zone(
+            Zone::named(
+                options
+                    .get("time_zone")
+                    .and_then(Value::as_str)
+                    .unwrap_or("UTC"),
+            )
+            .unwrap(),
         )
-        .unwrap(),
-        categoricals: Categoricals {
-            text: most("categorical_text_max_levels"),
-            integer: most("categorical_integer_max_levels"),
-        },
-        ..ReadOptions::default()
-    };
+        .categoricals(Categoricals::new(
+            most("categorical_text_max_levels"),
+            most("categorical_integer_max_levels"),
+        ))
+        .na_quoted(
+            options
+                .get("na_quoted")
+                .and_then(Value::as_bool)
+                .unwrap_or(true),
+        );
     let read = match csv.read(&specs, &read_options) {
         Ok(r) => r,
         Err(e) => return compare_malformed(case, e.line),
     };
-    let got = outcome(&header, &specs, &read);
     let expect = &case["expect"];
+    if let Some(r) = &read.refused {
+        let got = rtemis_r8_io::message::refusal(&header, &specs, r);
+        return match expect["refused"].as_str() {
+            Some(want) if want == got => None,
+            _ => Some(format!("refused: {got}")),
+        };
+    }
+    if expect.get("refused").is_some() {
+        return Some("read, where the case expects a refusal".to_string());
+    }
+    let got = outcome(&header, &specs, &read);
     if expect.get("malformed").is_some() {
         return Some("read, where the case expects a malformed text".to_string());
     }
@@ -365,5 +374,5 @@ fn the_read_cases_of_the_corpus_pass() {
         }
     }
     assert!(failures.is_empty(), "{failures:#?}");
-    assert!(passed >= 14, "{passed} cases passed");
+    assert!(passed >= 22, "{passed} cases passed");
 }

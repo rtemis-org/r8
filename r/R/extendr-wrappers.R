@@ -490,6 +490,23 @@ r8_type_schema <- function(name, closed) .Call(wrap__r8_type_schema, name, close
 #' @noRd
 r8_type_document <- function(name) .Call(wrap__r8_type_document, name)
 
+#' The IR document of a registered function, as JSON text: its namespace and
+#' its declaration.
+#'
+#' @param name Character: The qualified name, `namespace::f`.
+#' @return Character: The IR document.
+#' @keywords internal
+#' @noRd
+r8_function_document <- function(name) .Call(wrap__r8_function_document, name)
+
+#' The IR of a field type, as JSON text.
+#'
+#' @param type An `r8_field_type`.
+#' @return Character: The IR of the field type.
+#' @keywords internal
+#' @noRd
+r8_field_type_json <- function(type) .Call(wrap__r8_field_type_json, type)
+
 #' Removes the function bodies that `package` registered, whose library
 #' unloads.
 #'
@@ -709,6 +726,32 @@ r8_date_literals <- function(x, datetime) .Call(wrap__r8_date_literals, x, datet
 #' @noRd
 r8_rule_operators <- function() .Call(wrap__r8_rule_operators)
 
+#' The message of the row names of a data frame, which a table does not hold:
+#' `"refused"`, row names other than 1 to n; `"both"`, `r8to_raven()` given
+#' `rownames_to` and `drop_rownames = TRUE`; `"exists"`, a `rownames_to` that names
+#' a column of the data frame, `name`.
+#'
+#' @param kind Character: The case.
+#' @param name Character: The column that `rownames_to` names, for `"exists"`.
+#' @return Character: The message.
+#' @keywords internal
+#' @noRd
+r8_rownames_message <- function(kind, name) .Call(wrap__r8_rownames_message, kind, name)
+
+#' The message of the argument `arg` of the function `fun`, given `x`, where the
+#' function takes what the key `expected` names: what `x` is, what the function
+#' takes, and, where `x` is a common mistake, the call that gives what it takes.
+#'
+#' @param fun Character: The function, such as `"r8upcast"`.
+#' @param arg Character: The argument.
+#' @param x The argument's value.
+#' @param expected Character: The key of what the function takes, such as
+#'   `"struct_type"`.
+#' @return Character: The message.
+#' @keywords internal
+#' @noRd
+r8_argument_refused <- function(fun, arg, x, expected) .Call(wrap__r8_argument_refused, fun, arg, x, expected)
+
 #' Whether a package registered the body of each function in compiled code.
 #'
 #' @param qnames Character: The qualified names, or a vector of length 0.
@@ -807,6 +850,17 @@ r8_table_get <- function(x, i, j, threads) .Call(wrap__r8_table_get, x, i, j, th
 #' @noRd
 r8_table_columns <- function(x) .Call(wrap__r8_table_columns, x)
 
+#' The type object of the columns of the table value `x`, as `r8schema()` gives
+#' it: `type_table()` of each column with its exact type, unit, and description,
+#' closed, with the rules of the value's type. An extra column has the type
+#' that its vector holds as a column of a raven.
+#'
+#' @param x A value of a table.
+#' @return An `r8_field_type`.
+#' @keywords internal
+#' @noRd
+r8_table_schema <- function(x) .Call(wrap__r8_table_schema, x)
+
 #' The table value `x` with the facts `facts` of its extra columns.
 #'
 #' @param x A value of a table.
@@ -882,6 +936,15 @@ r8_table_calc <- function(x, exprs, by, run, functions, callers) .Call(wrap__r8_
 #' @keywords internal
 #' @noRd
 r8_default_threads <- function() .Call(wrap__r8_default_threads)
+
+#' Sets the library of the powers, exponentials, and logarithms of R8's
+#' expressions for the session (`rtemis_r8::math`).
+#'
+#' @param library Character: `"platform"` or `"portable"`.
+#' @return `NULL`; an error for another library.
+#' @keywords internal
+#' @noRd
+r8_set_math <- function(library) .Call(wrap__r8_set_math, library)
 
 #' The expressions of a map of `f` over `columns`: `f` with `col()` set to
 #' each column.
@@ -1046,6 +1109,18 @@ r8_method_returns <- function(trait_name, method) .Call(wrap__r8_method_returns,
 #' @noRd
 r8_check_args <- function(key, values) .Call(wrap__r8_check_args, key, values)
 
+#' Validates the constants of a map, each against the type of its parameter
+#' alone, before the first call; a rule of the function, which may read the
+#' item, is checked at each call.
+#'
+#' @param key The function's key, a symbol.
+#' @param values List: The constants, by the names of their parameters.
+#' @return `NULL` when every constant passes, or the problems, of class
+#'   `r8_problems`.
+#' @keywords internal
+#' @noRd
+r8_check_constants <- function(key, values) .Call(wrap__r8_check_constants, key, values)
+
 #' Validates a result that the test did not pass.
 #'
 #' @param key The method's key, a symbol.
@@ -1081,10 +1156,13 @@ r8_stored_form <- function(x, type) .Call(wrap__r8_stored_form, x, type)
 #' @param summary Character or `NULL`: Text after the header, as a
 #'   `summary` span.
 #' @param head Integer: The number of items a vector's head shows.
+#' @param width Integer: The characters of a line.
+#' @param unicode Logical: Whether the output shows characters outside ASCII.
+#' @param style Character: The style of a table, `"box"` or `"grid"`.
 #' @return List: The lists of an `r8_text`.
 #' @keywords internal
 #' @noRd
-r8_layout_value <- function(x, display_types, display, summary, head, width, unicode) .Call(wrap__r8_layout_value, x, display_types, display, summary, head, width, unicode)
+r8_layout_value <- function(x, display_types, display, summary, head, width, unicode, style) .Call(wrap__r8_layout_value, x, display_types, display, summary, head, width, unicode, style)
 
 #' The default layout of a list or a data frame, as the lists of an
 #' `r8_text`: a header naming the class with the number of elements, or
@@ -1162,6 +1240,16 @@ r8_determine_output <- function(facts) .Call(wrap__r8_determine_output, facts)
 #' @keywords internal
 #' @noRd
 r8_call_site <- function() .Call(wrap__r8_call_site)
+
+#' A shallow duplicate of the value `x`, with its identity: R's `unclass()`
+#' and `attr<-` wrap a list of 64 elements or more in an object of another
+#' class, which is no value.
+#'
+#' @param x An R8 value.
+#' @return The duplicate.
+#' @keywords internal
+#' @noRd
+r8_value_copy <- function(x) .Call(wrap__r8_value_copy, x)
 
 #' The variants of the enum of the value `x` under the declaration that `x`
 #' carries, for a type that is not registered.

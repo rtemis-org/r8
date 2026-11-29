@@ -292,7 +292,7 @@ scenario(
         rules = list(order = rule(lo <= hi))
       )
     })
-    schema <- gsub("[[:space:]]+", " ", r8schema(clip))
+    schema <- gsub("[[:space:]]+", " ", r8to_json_schema(clip))
     expect_match(
       schema,
       '"hi": { "type": "number", "description": "The upper bound." }',

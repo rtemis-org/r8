@@ -1151,6 +1151,11 @@ impl<'a> R<'a> {
         let s = self.str()?;
         Name::new(s).map_err(|_| RecordError::Name(s.to_string()))
     }
+    /// The name of a declared column ([`Name::column`]).
+    fn column_name(&mut self) -> Res<Name> {
+        let s = self.str()?;
+        Name::column(s).map_err(|_| RecordError::Name(s.to_string()))
+    }
     fn qn(&mut self) -> Res<QualifiedName> {
         Ok(QualifiedName::new(self.name()?, self.name()?))
     }
@@ -1493,6 +1498,11 @@ fn r_type(r: &mut R) -> Res<FieldType> {
 
 fn r_field(r: &mut R) -> Res<FieldDef> {
     let name = r.name()?;
+    r_field_named(r, name)
+}
+
+/// A field whose name `name` was read.
+fn r_field_named(r: &mut R, name: Name) -> Res<FieldDef> {
     let f = r.flags(0xf3, "field")?;
     let ty = r_type(r)?;
     let description = r.str()?.into();
@@ -1538,7 +1548,8 @@ fn r_field(r: &mut R) -> Res<FieldDef> {
 }
 
 fn r_column(r: &mut R) -> Res<ColumnDef> {
-    let field = r_field(r)?;
+    let name = r.column_name()?;
+    let field = r_field_named(r, name)?;
     let f = r.flags(3, "column")?;
     Ok(ColumnDef {
         field,

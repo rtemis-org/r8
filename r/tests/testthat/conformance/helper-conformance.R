@@ -57,7 +57,7 @@ conformance_r_types <- function() {
       rules = list(
         rule(
           seed < count,
-          when = json_ir('{"!==":[{"var":"seed"},null]}'),
+          when = json_ir('{"!":{"is_null":{"var":"seed"}}}'),
           message = "The seed is below the count.",
           id = "seed_below_count"
         ),

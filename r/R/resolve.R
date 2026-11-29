@@ -44,13 +44,10 @@ pending_fields <- function(x) {
 #' @export
 r8resolve <- function(x, context = list()) {
   if (!is_value(x) || !is.null(value_variant(x))) {
-    r8_abort("`x` is an R8 struct value.", class = "r8_type_error")
+    refuse_argument("r8resolve", "x", x, "struct_value")
   }
   if (!is.list(context) || (length(context) > 0L && is.null(names(context)))) {
-    r8_abort(
-      "`context` is a named list of context field values.",
-      class = "r8_type_error"
-    )
+    refuse_argument("r8resolve", "context", context, "context")
   }
   require_current(x)
   pending <- pending_fields(x)

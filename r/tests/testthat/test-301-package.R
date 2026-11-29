@@ -324,7 +324,7 @@ scenario(
         "x <- c(2, 3, -9, 4, 1)",
         "say('same', identical(level(x, hi = 4), level_r(x, hi = 4)))",
         "say('formals', paste(names(formals(level)), collapse = ','))",
-        "s <- jsonlite::fromJSON(r8schema(level), simplifyVector = FALSE)",
+        "s <- jsonlite::fromJSON(r8to_json_schema(level), simplifyVector = FALSE)",
         "say('schema', s$title, paste(names(s$properties), collapse = ','), s$properties$x$description)",
         "e <- tryCatch(level(x, lo = 5, hi = 4), error = identity)",
         "say('refused', class(e)[1], e$problems$code)",

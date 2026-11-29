@@ -287,9 +287,15 @@ test_that("an object that is no table is held against its type", {
   bad <- function(expr, text) {
     expect_error(expr, text, fixed = TRUE, class = "r8_argument_error")
   }
-  bad(r8check(1, rule(a > 1)), "`x` is a table")
-  bad(r8check(visits(), "a"), "`against` is a rule()")
-  bad(r8check(visits(), list()), "`against` is a rule()")
+  bad(r8check(1, rule(a > 1)), "`x` is a number; r8check() takes a table")
+  bad(
+    r8check(visits(), "a"),
+    "r8check() takes a rule(), a list of rules, or a type"
+  )
+  bad(
+    r8check(visits(), list()),
+    "r8check() takes a rule(), a list of rules, or a type"
+  )
   bad(r8check(visits(), list(1)), "`against[[1]]` is not a rule()")
 })
 

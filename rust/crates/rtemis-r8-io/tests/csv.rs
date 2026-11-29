@@ -6,22 +6,25 @@ use rtemis_r8_io::{
 };
 
 fn limit(limit: usize) -> ReadOptions {
-    ReadOptions {
-        limit,
-        ..ReadOptions::default()
-    }
+    ReadOptions::default().limit(limit)
 }
 
 fn read(t: &str, kinds: &[Kind]) -> Read {
+    read_options(t, kinds, &limit(5))
+}
+
+/// A read in which a quoted `""` or `"NA"` is a text of a column of text.
+fn read_quoted(t: &str, kinds: &[Kind]) -> Read {
+    read_options(t, kinds, &limit(5).na_quoted(false))
+}
+
+fn read_options(t: &str, kinds: &[Kind], options: &ReadOptions) -> Read {
     let csv = Csv::new(t, Options::default()).unwrap();
     let specs: Vec<ColumnSpec> = kinds
         .iter()
-        .map(|k| ColumnSpec {
-            missing: vec![String::new(), "NA".to_string()],
-            ..ColumnSpec::new(k.clone())
-        })
+        .map(|k| ColumnSpec::new(k.clone()).missing(vec![String::new(), "NA".to_string()]))
         .collect();
-    csv.read(&specs, &limit(5)).unwrap()
+    csv.read(&specs, options).unwrap()
 }
 
 fn inferred(t: &str) -> Vec<Column> {
@@ -74,7 +77,7 @@ fn a_text_that_does_not_split_gives_its_line() {
     assert_eq!(of("a,b\n1,2\n\"x,2\n3,4\n"), (3, MalformedKind::Unclosed));
     assert_eq!(of("a\n\"x\ny\"\n\"z"), (4, MalformedKind::Unclosed));
     assert_eq!(of("\n\n"), (1, MalformedKind::Empty));
-    let e = Csv::new("a", Options { delimiter: b'"' }).unwrap_err();
+    let e = Csv::new("a", Options::default().delimiter(b'"')).unwrap_err();
     assert_eq!(e.kind, MalformedKind::Delimiter);
     // A line of another width is counted, and the others are read.
     let r = read("a,b\n1,2\n3\n4,5,6\n7,8\n", &[Kind::Infer, Kind::Infer]);
@@ -198,14 +201,31 @@ fn a_declared_column_reads_every_text_of_one_meaning() {
     for t in [
         "2020-01-31T10:00:00",
         "2020-01-31T24:00:00Z",
-        "2020-01-31T10:00Z",
+        "2020-01-31T10:00.5Z",
         "2020-01-31T10:00:00.Z",
         "2020-01-31T10:00:00.1234567Z",
-        "2020-01-31T10:00:00+0100",
+        "2020-01-31T10:00:00+1",
+        "2020-01-31T10:00:00+01:0",
+        "2020-01-31T10:00:00+010",
         "2020-01-31T10:00:00Zx",
+        "2020-01-31T10",
     ] {
         assert_eq!(text::datetime(t), None, "{t}");
     }
+    // Without seconds, and with an offset of two or four digits.
+    let at = text::datetime("2020-01-31T10:00:00+01:00");
+    for t in [
+        "2020-01-31T10:00+01:00",
+        "2020-01-31 10:00:00+01",
+        "2020-01-31 10:00:00+0100",
+        "2020-01-31T10:00+0100",
+    ] {
+        assert_eq!(text::datetime(t), at, "{t}");
+    }
+    assert_eq!(
+        text::clock("2020-01-31 10:00"),
+        text::clock("2020-01-31 10:00:00")
+    );
     assert_eq!(
         text::datetime("1969-12-31T23:59:59.5-00:30"),
         Some(1_799_500_000)
@@ -226,7 +246,7 @@ fn a_text_that_does_not_read_is_collected_once() {
     let kinds = [
         Kind::Integer,
         Kind::Double,
-        Kind::Factor(vec!["I".into(), "II".into()]),
+        Kind::Factor(vec!["I".to_string(), "II".to_string()]),
     ];
     let r = read(&t, &kinds);
     let of: Vec<_> = r
@@ -267,25 +287,17 @@ fn a_text_reads_as_a_given_value() {
     let t = "lab,g,d\n<0.1,hi,never\n2,lo,2020-01-31\n<0.1,I,never\nhemol,I,\n";
     let csv = Csv::new(t, Options::default()).unwrap();
     let specs = vec![
-        ColumnSpec {
-            recode: vec![
-                ("<0.1".into(), Scalar::Double(0.1)),
-                ("<0.2".into(), Scalar::Integer(0)),
-            ],
-            missing_here: vec!["hemol".into()],
-            ..ColumnSpec::new(Kind::Double)
-        },
-        ColumnSpec {
-            recode: vec![
-                ("hi".into(), Scalar::Text("II".into())),
-                ("lo".into(), Scalar::Text("I".into())),
-            ],
-            ..ColumnSpec::new(Kind::Factor(vec!["I".into(), "II".into()]))
-        },
-        ColumnSpec {
-            recode: vec![("never".into(), Scalar::Date(0))],
-            ..ColumnSpec::new(Kind::Date)
-        },
+        ColumnSpec::new(Kind::Double)
+            .recode(vec![
+                ("<0.1".to_string(), Scalar::Double(0.1)),
+                ("<0.2".to_string(), Scalar::Integer(0)),
+            ])
+            .missing_here(vec!["hemol".to_string()]),
+        ColumnSpec::new(Kind::Factor(vec!["I".to_string(), "II".to_string()])).recode(vec![
+            ("hi".to_string(), Scalar::Text("II".to_string())),
+            ("lo".to_string(), Scalar::Text("I".to_string())),
+        ]),
+        ColumnSpec::new(Kind::Date).recode(vec![("never".to_string(), Scalar::Date(0))]),
     ];
     assert!(specs.iter().all(|s| s.refused().is_none()));
     let r = csv.read(&specs, &limit(5)).unwrap();
@@ -306,54 +318,53 @@ fn a_text_reads_as_a_given_value() {
         [(0, 0, 2), (0, 1, 0), (1, 0, 1), (1, 1, 1), (2, 0, 2)]
     );
     let refused = |kind: Kind, recode: &[(&str, Scalar)]| {
-        ColumnSpec {
-            recode: recode
-                .iter()
-                .map(|(t, v)| (t.to_string(), v.clone()))
-                .collect(),
-            missing_here: vec!["unk".into()],
-            ..ColumnSpec::new(kind)
-        }
-        .refused()
+        ColumnSpec::new(kind)
+            .recode(recode.iter().map(|(t, v)| (*t, v.clone())))
+            .missing_here(vec!["unk".to_string()])
+            .refused()
     };
     let d = Scalar::Double(0.1);
     assert_eq!(
         refused(Kind::Double, &[("5", d.clone())]),
-        Some((0, Refused::Reads))
+        Some(Refused::Reads(0))
     );
     assert_eq!(
         refused(Kind::Double, &[("unk", d.clone())]),
-        Some((0, Refused::Missing))
+        Some(Refused::Missing(0))
     );
     assert_eq!(
         refused(Kind::Double, &[("", d.clone())]),
-        Some((0, Refused::Missing))
+        Some(Refused::Missing(0))
     );
     assert_eq!(
         refused(Kind::Integer, &[("x", d.clone())]),
-        Some((0, Refused::Kind))
+        Some(Refused::Kind(0))
     );
     assert_eq!(
         refused(Kind::Infer, &[("x", d.clone())]),
-        Some((0, Refused::Inferred))
+        Some(Refused::Inferred(0))
     );
     assert_eq!(
         refused(Kind::Double, &[("x", d.clone()), ("x", d.clone())]),
-        Some((1, Refused::Twice))
+        Some(Refused::Twice(1))
     );
     assert_eq!(
         refused(
-            Kind::Factor(vec!["I".into()]),
-            &[("x", Scalar::Text("II".into()))]
+            Kind::Factor(vec!["I".to_string()]),
+            &[("x", Scalar::Text("II".to_string()))]
         ),
-        Some((0, Refused::Kind))
+        Some(Refused::Kind(0))
     );
 }
 
 #[test]
 fn a_missing_cell_and_a_text_are_apart() {
     let t = "s,x\n,\n\"\",\"\"\nNA,NA\n\"NA\",\"NA\"\na,1\n";
+    // A missing code makes a quoted cell missing, as it does an unquoted one.
     let r = read(t, &[Kind::Infer, Kind::Infer]);
+    assert_eq!(texts(&r.columns[0]), [None, None, None, None, Some("a")]);
+    // Where it does not, a quoted `""` and `"NA"` are texts of a column of text.
+    let r = read_quoted(t, &[Kind::Infer, Kind::Infer]);
     assert_eq!(
         texts(&r.columns[0]),
         [None, Some(""), None, Some("NA"), Some("a")]
@@ -370,18 +381,16 @@ fn a_missing_cell_and_a_text_are_apart() {
     );
     // A column of missing cells and quoted `""` and `"NA"` alone is text; a column
     // whose quoted cells are missing codes of it alone is not.
-    let r = read(
+    let r = read_quoted(
         "s,n\n,1\n\"\",2\nNA,3\n\"NA\",4\n",
         &[Kind::Infer, Kind::Infer],
     );
     assert_eq!(texts(&r.columns[0]), [None, Some(""), None, Some("NA")]);
     let csv = Csv::new("s\n\"\"\n\"NA\"\n", Options::default()).unwrap();
-    let spec = ColumnSpec {
-        missing: vec![String::new(), "NA".to_string()],
-        missing_here: vec![String::new(), "NA".to_string()],
-        ..ColumnSpec::new(Kind::Infer)
-    };
-    let r = csv.read(&[spec], &limit(5)).unwrap();
+    let spec = ColumnSpec::new(Kind::Infer)
+        .missing(vec![String::new(), "NA".to_string()])
+        .missing_here(vec![String::new(), "NA".to_string()]);
+    let r = csv.read(&[spec], &limit(5).na_quoted(false)).unwrap();
     assert_eq!(r.columns[0], Column::Logical(vec![MISSING_INTEGER; 2]));
 }
 
@@ -448,7 +457,7 @@ fn what_is_written_is_read() {
                 .join(",");
             t += end;
         }
-        let r = read(&t, &vec![Kind::Text; n]);
+        let r = read_quoted(&t, &vec![Kind::Text; n]);
         assert_eq!(
             (r.rows as usize, r.other_widths),
             (m, 0),
@@ -460,7 +469,11 @@ fn what_is_written_is_read() {
         }
         // Inference changes no text: a column of text has the texts of the file, and
         // a column of another kind has a cell for each row.
-        for (k, c) in read(&t, &vec![Kind::Infer; n]).columns.iter().enumerate() {
+        for (k, c) in read_quoted(&t, &vec![Kind::Infer; n])
+            .columns
+            .iter()
+            .enumerate()
+        {
             assert_eq!(c.len(), m);
             if matches!(c, Column::Text(_)) {
                 let expected: Vec<Option<&str>> = cells.iter().map(|row| Some(&*row[k])).collect();
@@ -521,16 +534,11 @@ fn a_table_that_is_written_reads_back() {
         let delimiter = b",\t;"[g.below(3)];
         rtemis_r8_io::write(&mut out, &names, &cells, m, delimiter).unwrap();
         let t = String::from_utf8(out).unwrap();
-        let csv = Csv::new(&t, Options { delimiter }).unwrap();
+        let csv = Csv::new(&t, Options::default().delimiter(delimiter)).unwrap();
         assert_eq!(csv.header(), names, "seed {seed}: {t:?}");
-        let specs = vec![
-            ColumnSpec {
-                missing: vec![String::new(), "NA".to_string()],
-                ..ColumnSpec::new(Kind::Text)
-            };
-            n
-        ];
-        let r = csv.read(&specs, &limit(0)).unwrap();
+        let specs =
+            vec![ColumnSpec::new(Kind::Text).missing(vec![String::new(), "NA".to_string()]); n];
+        let r = csv.read(&specs, &limit(0).na_quoted(false)).unwrap();
         for (c, written) in r.columns.iter().zip(&columns) {
             let expected: Vec<Option<&str>> = written.0.iter().map(Option::as_deref).collect();
             assert_eq!(texts(c), expected, "seed {seed}: {t:?}");
@@ -540,9 +548,13 @@ fn a_table_that_is_written_reads_back() {
 
 #[test]
 fn a_quoted_text_is_a_level() {
-    let r = read(
+    let r = read_quoted(
         "g\n\"\"\n\"NA\"\n\nNA\nx\n",
-        &[Kind::Factor(vec!["".into(), "NA".into(), "x".into()])],
+        &[Kind::Factor(vec![
+            "".to_string(),
+            "NA".to_string(),
+            "x".to_string(),
+        ])],
     );
     assert_eq!(
         r.columns[0],
@@ -556,11 +568,7 @@ fn a_clock_reading_is_an_instant_of_its_zone() {
         "at\n2024-06-01 08:15:00\n2024-03-10 02:30:00\n2024-11-03 01:30:00\n2024-06-01T08:15:00Z\n";
     let csv = Csv::new(t, Options::default()).unwrap();
     let zone = Zone::named("America/New_York").unwrap();
-    let options = ReadOptions {
-        limit: 5,
-        zone: zone.clone(),
-        ..ReadOptions::default()
-    };
+    let options = ReadOptions::default().limit(5).zone(zone.clone());
     let declared = csv
         .read(&[ColumnSpec::new(Kind::DateTime)], &options)
         .unwrap();

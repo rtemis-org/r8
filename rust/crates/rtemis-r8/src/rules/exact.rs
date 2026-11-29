@@ -250,9 +250,15 @@ impl PairSum {
         // covers); it rounds to `r` where it lies strictly between the
         // midpoints of `r` and its neighbors, whose gaps differ at a power of
         // 2.
+        // At the largest finite magnitude a neighbor is infinite, and the
+        // midpoint test has no gap to measure: the exact sum decides.
+        let (above, below) = (r.next_up(), r.next_down());
+        if !above.is_finite() || !below.is_finite() {
+            return None;
+        }
         let bound = 2.0 * self.err;
-        let up = (r.next_up() - r) / 2.0 - t;
-        let down = (r - r.next_down()) / 2.0 + t;
+        let up = (above - r) / 2.0 - t;
+        let down = (r - below) / 2.0 + t;
         (up > 2.0 * bound && down > 2.0 * bound).then_some(r)
     }
 }
@@ -260,6 +266,19 @@ impl PairSum {
 #[cfg(test)]
 mod pair_tests {
     use super::{ExactSum, PairSum};
+
+    #[test]
+    fn a_sum_at_the_largest_double_leaves_the_bound() {
+        let big = f64::MAX;
+        let xs = [big, 2f64.powi(970) - 2f64.powi(918)]
+            .into_iter()
+            .chain(std::iter::repeat_n(2f64.powi(915), 8));
+        let mut s = PairSum::default();
+        for x in xs {
+            s.add(x);
+        }
+        assert_eq!(s.value(), None);
+    }
 
     struct Random(u64);
 

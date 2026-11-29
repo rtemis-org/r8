@@ -759,7 +759,12 @@ fn sparse(x: SEXP) -> Result<Option<Robj>> {
 /// column in place. A list of its own keeps `setDT()` of the data frame given from
 /// the value's.
 fn table<C: rtemis_r8::ir::Column>(x: SEXP, columns: &[C]) -> Result<Option<Robj>> {
-    let n = table_rows(x).map_err(|f| fail(f.message))? as i32;
+    // A table value holds its rows in its columns; a data frame in its row names.
+    let n = if crate::rview::is_table_value(x) {
+        crate::rview::list_rows(x)
+    } else {
+        table_rows(x).map_err(|f| fail(f.message))?
+    } as i32;
     let names = attr(x, sym_names());
     let k = xlen(x);
     let by_reference = inherits(x, "data.table");

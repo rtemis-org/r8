@@ -116,3 +116,32 @@ test_that("a Parquet file keeps the texts of its cells", {
   expect_identical(x$crp, c(1.2, 0.15, NA, 2.5))
   expect_identical(x$crp.text, c(NA, "<0.3", "-99", NA))
 })
+
+test_that("r8set_types keeps the original texts of a table in memory", {
+  raw <- data.frame(
+    id = 1:12,
+    crp = c(rep("1.2", 10L), "<0.3", "pending"),
+    stringsAsFactors = FALSE
+  )
+  x <- r8set_types(
+    raw,
+    infer_types = "smart",
+    limits = limits(below = 0.5),
+    keep_text_in = "crp",
+    verbosity = 0L
+  )
+  expect_identical(names(x), c("id", "crp", "crp.text"))
+  expect_identical(x$crp.text[11:12], c("<0.3", "pending"))
+  expect_identical(R8::r8columns(x)$of, c(NA, NA, "crp"))
+  raw$crp.text <- "a"
+  refuses(
+    r8set_types(raw, infer_types = "smart", keep_text_in = "crp"),
+    "is a column of `x` already",
+    "r8_argument_error"
+  )
+  refuses(
+    r8set_types(raw, keep_text_in = "id"),
+    "`keep_text_in` names `id`, which is not a column that is read",
+    "r8_argument_error"
+  )
+})

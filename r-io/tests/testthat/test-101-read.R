@@ -22,10 +22,12 @@ test_that("a file without a type has the types that all its cells have", {
       flag = c(TRUE, FALSE, NA),
       seen = as.Date(c("2024-01-31", "2024-02-29", NA)),
       at = as.POSIXct(c(1706695200, 1706695200, NA), tz = "UTC"),
-      note = c("a, b", NA, ""),
+      note = c("a, b", NA, NA),
       none = c(NA, NA, NA)
     )
   )
+  # With `na_quoted = FALSE`, a quoted "" is an empty text.
+  expect_identical(r8read_table(f, na_quoted = FALSE)$note, c("a, b", NA, ""))
   x <- r8read_table(f, infer_types = "none")
   expect_true(all(vapply(as.list(x), is.character, NA)))
   expect_identical(x$age, c("40", NA, NA))
@@ -191,13 +193,27 @@ test_that("missing cells are the texts that are given", {
     na_strings_in = list(a = "-99")
   )
   expect_identical(x$a, c(NA, 1L, NA, NA, NA, 2L))
+  # A missing code makes a quoted cell missing, as read.csv() and readr read it.
+  expect_identical(x$s, c("x", "-99", NA, NA, NA, NA))
+  x <- r8read_table(f, na_strings = "")
+  expect_identical(x$s, c("x", "-99", NA, "NA", "NA", NA))
+  # With `na_quoted = FALSE`, a quoted "" and "NA" are texts, unless `na_strings_in`
+  # names them.
+  x <- r8read_table(f, na_strings = c("", "NA", "unk"), na_quoted = FALSE)
   expect_identical(x$s, c("x", "-99", NA, NA, "NA", ""))
-  x <- r8read_table(f, na_strings_in = list(s = c("NA", "")))
+  x <- r8read_table(
+    f,
+    na_strings_in = list(s = c("NA", "")),
+    na_quoted = FALSE
+  )
   expect_identical(x$s, c("x", "-99", NA, NA, NA, NA))
   expect_identical(r8read_table(f, na_strings = character())$s[[4]], "NA")
-  # A column of missing cells and quoted texts alone holds the texts.
-  x <- r8read_table(file_of("id,s", "1,", "2,\"\"", "3,NA", "4,\"NA\""))
-  expect_identical(x$s, c(NA, "", NA, "NA"))
+  # A column of missing cells and quoted texts alone holds the texts, with
+  # `na_quoted = FALSE`, and is missing otherwise.
+  g <- file_of("id,s", "1,", "2,\"\"", "3,NA", "4,\"NA\"")
+  expect_identical(r8read_table(g, na_quoted = FALSE)$s, c(NA, "", NA, "NA"))
+  expect_identical(r8read_table(g)$s, rep(NA, 4L))
+  refuses(r8read_table(g, na_quoted = NA), "TRUE or FALSE", "r8_argument_error")
   T <- R8::new_table_type(
     "M",
     list(a = R8::type_integer(), s = R8::option(R8::type_character()))
@@ -310,4 +326,38 @@ test_that("a long read ends at a time limit", {
   }
   expect_error(read(), "time limit")
   expect_identical(nrow(r8read_table(f)), as.integer(n))
+})
+
+test_that("a date-time reads without seconds and with offsets of two and four digits", {
+  f <- file_of(
+    "at",
+    "2024-03-10 08:15",
+    "2024-01-31 10:00:00+01",
+    "2024-01-31T10:00:00+0100",
+    "2024-01-31 10:00+01:00"
+  )
+  x <- r8read_table(f)
+  expect_identical(
+    x$at,
+    as.POSIXct(c(1710058500, 1706691600, 1706691600, 1706691600), tz = "UTC")
+  )
+})
+
+test_that("a declared double refuses a whole number that it does not hold exactly", {
+  T <- R8::new_table_type("D", columns = list(x = R8::type_double()))
+  f <- file_of("x", "1152921504606846976", "0.1")
+  expect_identical(r8read_table(f, T)$x, c(2^60, 0.1))
+  refuses(
+    r8read_table(file_of("x", "9007199254740993"), T),
+    "\"9007199254740993\""
+  )
+})
+
+test_that("limits that no column reads are refused", {
+  f <- file_of("x", "<0.3")
+  refuses(
+    r8read_table(f, limits = limits(below = 0.5)),
+    "no column holds numbers",
+    "r8_argument_error"
+  )
 })

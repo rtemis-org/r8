@@ -69,11 +69,11 @@ test_that("Kernel and Svm declared in R produce the IR of the fixture", {
     list(Kernel = Kernel, Svm = Svm)
   })
   expect_identical(
-    R8:::r8_canonical_json(r8declaration(types[["Kernel"]])),
+    R8:::r8_canonical_json(r8to_json(types[["Kernel"]])),
     fixture_canonical("kernel.ir.json")
   )
   expect_identical(
-    R8:::r8_canonical_json(r8declaration(types[["Svm"]])),
+    R8:::r8_canonical_json(r8to_json(types[["Svm"]])),
     fixture_canonical("svm.ir.json")
   )
   expect_s3_class(types[["Svm"]], c("r8_struct_type", "r8_type"))
@@ -274,9 +274,9 @@ test_that("a type object outside a package carries its record, which registers i
     "package 'somepkg' do not read: the record's checksum does not match its content; reinstall 'somepkg'"
   )
   # Registering the record again changes nothing.
-  before <- r8declaration(P)
+  before <- r8to_json(P)
   R8:::register_records(list(record))
-  expect_identical(r8declaration(P), before)
+  expect_identical(r8to_json(P), before)
 })
 
 test_that("a restored registry takes back the declarations made after its save", {
@@ -307,7 +307,7 @@ test_that("re-declaring a type replaces it", {
     "demo",
     new_struct("Again", fields = list(x = type_double(), y = type_logical()))
   )
-  expect_match(r8declaration(T2), "\"y\"")
+  expect_match(r8to_json(T2), "\"y\"")
 })
 
 test_that("a computed field compiles its expression", {
@@ -325,7 +325,7 @@ test_that("a computed field compiles its expression", {
       )
     )
   )
-  expect_match(r8declaration(T), "\"policy\":\"computed\"")
+  expect_match(r8to_json(T), "\"policy\":\"computed\"")
   expect_error(
     declare_in(
       "demo",
@@ -428,7 +428,7 @@ test_that("a failed declaration leaves the registry unchanged", {
     "regfail",
     new_struct("Point", fields = list(x = type_double(min = 0)))
   )
-  before <- r8declaration(Point)
+  before <- r8to_json(Point)
   # A failed replacement keeps the registered declaration.
   expect_error(
     declare_in(
@@ -440,7 +440,7 @@ test_that("a failed declaration leaves the registry unchanged", {
     ),
     class = "r8_declaration_error"
   )
-  expect_identical(r8declaration(Point), before)
+  expect_identical(r8to_json(Point), before)
   expect_s3_class(Point(x = 1), "regfail::Point")
   # A failed new declaration registers nothing.
   expect_error(
@@ -472,7 +472,7 @@ test_that("a failed declaration leaves the registry unchanged", {
     "regfail",
     new_struct("Point", fields = list(x = type_double(min = 0)))
   ))
-  expect_identical(r8declaration(Point), before)
+  expect_identical(r8to_json(Point), before)
 })
 
 test_that("a type and a trait of one name are refused in either order", {

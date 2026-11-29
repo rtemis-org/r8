@@ -1309,35 +1309,29 @@ impl<'l> Validator<'l, '_> {
         for f in v.column_order(&extra) {
             self.form(f, path);
         }
+        // The columns of the table, as the checks of facts read them.
+        let typed = crate::access::extra_columns(&def.columns, def.open, v);
+        let text = |ft: &FieldType| matches!(unwrap_option(ft).0, FieldType::Character(_));
+        use crate::ir::Column as _;
+        let columns: Vec<crate::access::FactColumn<'_>> = def
+            .columns
+            .iter()
+            .map(|c| crate::access::FactColumn {
+                name: c.field().name.as_str(),
+                text: text(&c.field().ty),
+                of: None,
+            })
+            .chain(typed.iter().map(|(k, ft, f)| crate::access::FactColumn {
+                name: k,
+                text: text(ft),
+                of: f.of.as_deref(),
+            }))
+            .collect();
         for k in &extra {
             match v.column_facts(k) {
                 Ok(facts) => {
-                    if let Some(unit) = &facts.unit
-                        && (unit.is_empty() || unit.trim() != unit)
-                    {
-                        self.error(
-                            "unit_blank",
-                            &P::Col(path, k),
-                            "a unit is not empty and has no surrounding spaces".to_string(),
-                        );
-                    }
-                    if let Some(of) = &facts.of {
-                        let column = def.columns.iter().any(|c| c.name.as_str() == of)
-                            || extra.iter().any(|e| e == of);
-                        if !column || of == k {
-                            self.error(
-                                "column_of",
-                                &P::Col(path, k),
-                                format!(
-                                    "`of` names another column of the table; `{of}` is {}",
-                                    if column {
-                                        "the column itself"
-                                    } else {
-                                        "not a column"
-                                    }
-                                ),
-                            );
-                        }
+                    if let Some((code, message)) = facts.refused(k, &columns) {
+                        self.error(code, &P::Col(path, k), message);
                     }
                 }
                 Err(f) => self.form(f, path),
@@ -1423,11 +1417,7 @@ impl<'l> Validator<'l, '_> {
                 continue;
             }
             if !crate::access::is_column_name(k) {
-                self.error(
-                    "column_name",
-                    path,
-                    format!("`{k}` is not a name of a column: a name is not empty and does not begin with `$`"),
-                );
+                self.error("column_name", path, crate::name::column_name_text(k));
                 continue;
             }
             match v.extra_column_type(k, *x) {

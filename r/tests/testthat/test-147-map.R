@@ -381,3 +381,32 @@ test_that("every message of R8 reaches one channel in one layout", {
   )
   expect_s3_class(seen[["time"]], "POSIXct")
 })
+
+test_that("r8map() checks the constants of args first, and refuses arrays and classed vectors", {
+  scaled_by <- new_function(
+    "scaled_by",
+    function(x = arg_double(), by = arg_double(min = 0)) x * by,
+    return_type = type_double()
+  )
+  bad <- function(expr, text) {
+    expect_error(expr, text, fixed = TRUE, class = "r8_argument_error")
+  }
+  # An input without items checks the constants too.
+  bad(
+    r8map(double(), scaled_by, args = list(by = "a")),
+    "`by` must be a numeric"
+  )
+  bad(
+    r8map(c(1, 2), scaled_by, args = list(by = -1)),
+    "`by` must be at least 0"
+  )
+  expect_identical(r8map(c(1, 2), scaled_by, args = list(by = 2)), c(2, 4))
+  bad(r8map(matrix(c(1, 2, 3, 4), 2), scaled_by), "asplit(x, 1)")
+  bad(r8map(factor("a"), scaled_by), "as.character(x)")
+  bad(r8map(Sys.Date(), scaled_by), "vector of class `Date`")
+  # A table of any type upcasts to a raven.
+  V <- new_table_type("UpV", columns = list(a = type_double()))
+  expect_s3_class(r8upcast(V(a = 1), Raven), "R8::Raven")
+  rows_of <- new_function("rows_of", function(d = arg(Raven)) nrow(d))
+  expect_error(rows_of(V(a = 1)), "r8upcast(x, Raven)", fixed = TRUE)
+})

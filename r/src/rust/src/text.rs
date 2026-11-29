@@ -230,10 +230,14 @@ fn display_text<'f, 'a>(
 /// @param summary Character or `NULL`: Text after the header, as a
 ///   `summary` span.
 /// @param head Integer: The number of items a vector's head shows.
+/// @param width Integer: The characters of a line.
+/// @param unicode Logical: Whether the output shows characters outside ASCII.
+/// @param style Character: The style of a table, `"box"` or `"grid"`.
 /// @return List: The lists of an `r8_text`.
 /// @keywords internal
 /// @noRd
 #[extendr]
+#[allow(clippy::too_many_arguments)]
 fn r8_layout_value(
     x: Robj,
     display_types: Robj,
@@ -242,7 +246,13 @@ fn r8_layout_value(
     head: i32,
     width: i32,
     unicode: bool,
+    style: &str,
 ) -> Result<List> {
+    let table_style = rtemis_r8::layout::TableStyle::parse(style).ok_or_else(|| {
+        fail(format!(
+            "The style of a table is \"box\" or \"grid\"; \"{style}\" is not one: options(r8.table_style = \"grid\")."
+        ))
+    })?;
     let xs = unsafe { x.get() };
     let type_name = crate::value::type_name(xs).ok_or_else(|| fail("`x` is not an R8 value"))?;
     let q = QualifiedName::parse(&type_name).map_err(|e| fail(e.to_string()))?;
@@ -263,6 +273,7 @@ fn r8_layout_value(
         },
         width: width.max(20) as usize,
         unicode,
+        table_style,
         ..LayoutOptions::default()
     };
     let mut failure: Option<Error> = None;

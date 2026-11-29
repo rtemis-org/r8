@@ -811,10 +811,7 @@ r8ambiguities <- function(x) {
   } else if (inherits(x, "r8_trait")) {
     unclass(x)[["name"]]
   } else {
-    r8_abort(
-      "`x` is a generic of class `r8_generic` or a trait object.",
-      class = "r8_type_error"
-    )
+    refuse_argument("r8ambiguities", "x", x, "generic_or_trait")
   }
   r8_dispatch_ambiguities(trait_name)
 } # /R8::r8ambiguities

@@ -16,10 +16,14 @@ new_table_type(
 \arguments{
 \item{name}{Character: The type name, an R8 name.}
 
-\item{columns}{Named list: The columns, each a field type, such as
-\code{type_double(min = 0)}, or a \code{\link[=column]{column()}}, which takes a unit, a description, and
-whether the values are distinct. The cells of a column may be missing where
-its type is \code{option()}.}
+\item{columns}{Named list, or a table type: The columns, each a field type,
+such as \code{type_double(min = 0)}, or a \code{\link[=column]{column()}}, which takes a unit, a
+description, and whether the values are distinct; or a table type object,
+such as \code{\link[=r8schema]{r8schema()}} gives of a table, or a declared table type, whose
+columns these are. A table type that holds rules, or that is open, needs
+\code{rules} and \code{open} stated in the call. The cells of a column may be missing
+where its type is \code{option()}. A column's name is not empty, does not begin
+with \code{$}, and holds no control character.}
 
 \item{open}{Logical: If TRUE, values have other columns too.}
 

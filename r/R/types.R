@@ -515,10 +515,7 @@ type_matrix <- function(type = NULL, nrow = NULL, ncol = NULL, of = NULL) {
 #' @noRd
 struct_columns <- function(kind, of, fn, alone) {
   if (!inherits(of, "r8_struct_type")) {
-    r8_abort(
-      "`of` is an R8 struct type object.",
-      class = "r8_declaration_error"
-    )
+    refuse_argument(fn, "of", of, "struct_type", "r8_declaration_error")
   }
   if (!alone) {
     r8_abort(

@@ -43,8 +43,11 @@ test_that("r8set() adds and replaces columns, and leaves its table as it is", {
   expect_identical(r8set(r, Raven(a = 1:2)), r8set(r, list(a = 1:2)))
   expect_identical(r8set(r, list()), r)
   bad <- function(expr, text) refuses(expr, text, "r8_argument_error")
-  bad(r8set(r, c(a = 1)), "r8set(x, list(bmi = w / h^2))")
-  bad(r8set(r, list(1:2)), "is a named list")
+  bad(
+    r8set(r, c(a = 1)),
+    "r8set() takes a named list, such as list(bmi = w / h^2)"
+  )
+  bad(r8set(r, list(1:2)), "takes a named list")
   bad(r8set(r, list(w = NULL)), "r8drop()")
   bad(r8set(iris, list(a = 1)), "a value of a table")
   refuses(r8set(r, list(a = 1)), "must have 2 cells")

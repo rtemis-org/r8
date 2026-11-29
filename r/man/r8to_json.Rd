@@ -2,29 +2,37 @@
 % Please edit documentation in R/values.R
 \name{r8to_json}
 \alias{r8to_json}
-\title{Write an R8 value as JSON}
+\title{Write an R8 value or declaration as JSON}
 \usage{
 r8to_json(x, declarations = FALSE)
 }
 \arguments{
-\item{x}{An R8 value.}
+\item{x}{An R8 value, an R8 type, a field type, or a typed function of
+\code{\link[=new_function]{new_function()}}.}
 
 \item{declarations}{Logical: Write the declarations of the types too, as IR
 documents in \code{"$ir"}, so that \code{\link[=r8from_json]{r8from_json()}} can tell what differs after a
-declaration changes, and read the document where its fields mean the same.}
+declaration changes, and read the document where its fields mean the same.
+Applies to a value.}
 }
 \value{
-Character: The JSON document.
+Character: The JSON text.
 }
 \description{
-The value's document: \code{"$type"}, \code{"$types"} (the version of every type it
-contains), \code{"$declarations"} (the hash of what the declaration of each says about
-a value), then its fields in declaration order.
+Writes the JSON form of \code{x}. A value's form is its document: \code{"$type"},
+\code{"$types"} (the version of every type it contains), \code{"$declarations"} (the hash
+of what the declaration of each says about a value), then its fields in
+declaration order; \code{\link[=r8from_json]{r8from_json()}} reads it back. A type's and a typed
+function's form is its IR document, its namespace and declaration, and a field
+type's is its IR, such as the schema of a table that \code{\link[=r8schema]{r8schema()}}
+gives. \code{\link[=r8to_json_schema]{r8to_json_schema()}} writes the standard JSON Schema of a type.
 }
 \examples{
 op <- options(r8.namespace = "demo")
 Point <- new_struct("Point", fields = list(x = type_double(), y = type_double()))
 r8to_json(Point(x = 1, y = 2))
+r8to_json(Point)
+r8to_json(r8schema(Raven(a = 1:2, b = c("x", "y"))))
 options(op)
 
 }

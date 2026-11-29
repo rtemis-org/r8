@@ -461,7 +461,8 @@ test_that("impl_method() gives an impl's method its own return type", {
     )
     expect_error(
       impl_method(1, Linear),
-      "`fn` is a function",
+      "`fn` is a number; impl_method() takes a function.",
+      fixed = TRUE,
       class = "r8_declaration_error"
     )
     expect_error(

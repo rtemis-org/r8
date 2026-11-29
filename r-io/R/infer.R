@@ -55,9 +55,10 @@ limits <- function(below = NULL, above = NULL) {
 #'
 #' @return A value of the struct `R8io::InferenceReport`: `rows`; `types`, the named
 #'   list of the type of each column, `option()` of it where the column has a missing
-#'   cell; `columns`, a table of each column's type, how it was reached (`inferred`,
-#'   `kept`, `few cells`, `text again`, `identifiers`, or `factor`), its cells, its
-#'   missing cells, the share of its cells that fit, and its distinct values;
+#'   cell; `columns`, a table of each column's type, the basis of the type,
+#'   `type_basis` (`inferred`, `kept`, `few cells`, `text again`, `identifiers`, or
+#'   `few values`), its cells, its missing cells, the share of its cells that fit, and
+#'   its distinct values;
 #'   `replaced`, a table of the texts read as missing cells or as other values;
 #'   `unread`, a table of the texts that do not read; and `na_strings_in`, by column,
 #'   the texts that `"smart"` made missing.
@@ -125,12 +126,15 @@ r8infer <- function(
 #' `r8set_types()` gives the table with each column that `types` names converted to
 #' its type: a column of text read as a file's column of that declared type is read,
 #' a column of the type kept, and a column of another type converted where its values
-#' are of the type exactly (a whole double as an integer, an integer within 2^53 as a
-#' double, a date-time at midnight as a date, and any value as text). With
+#' are of the type exactly (a whole double as an integer, an integer that a double
+#' holds exactly as a double, a date-time at midnight as a date, and any value as
+#' text). With
 #' `infer_types` of `"smart"` or `"strict"`, the other columns of text are inferred,
 #' as [r8read_table()] infers them, so that `r8set_types(x, infer_types = "smart")`
 #' decides and converts in one call. The other columns stay as they are. A text that
 #' does not read is an error that lists each text, with the call that completes it.
+#' `keep_text_in` keeps the original texts of the columns it names, each in a column
+#' `<name>.text` after it, as [r8read_table()] keeps them.
 #'
 #' @param x A table: a data frame, an R8 table, or a named list of vectors of one
 #'   length.
@@ -139,7 +143,7 @@ r8infer <- function(
 #'   `list(id = type_integer(), glucose = option(type_double(min = 0)))`.
 #' @param infer_types Character \{"none", "strict", "smart"\}: How the other columns
 #'   of text are read.
-#' @param na_strings,na_strings_in,recode_in,limits,limits_in,categorical_text_max_levels,categorical_integer_max_levels,time_zone,verbosity
+#' @param na_strings,na_strings_in,recode_in,limits,limits_in,categorical_text_max_levels,categorical_integer_max_levels,keep_text_in,time_zone,verbosity
 #'   As [r8read_table()] takes them.
 #'
 #' @return An [R8::Raven], whose columns of `types` satisfy their types; raises
@@ -165,12 +169,25 @@ r8set_types <- function(
   limits_in = NULL,
   categorical_text_max_levels = NULL,
   categorical_integer_max_levels = NULL,
+  keep_text_in = NULL,
   time_zone = "UTC",
   verbosity = 1L
 ) {
   verbosity <- check_verbosity(verbosity)
   check_string(infer_types, "infer_types", c("none", "strict", "smart"))
   columns <- table_columns(x)
+  taken <- intersect(
+    paste0(check_column_names(keep_text_in, "keep_text_in"), ".text"),
+    names(columns)
+  )
+  if (length(taken) > 0L) {
+    io_abort(
+      "`keep_text_in` adds the column `",
+      taken[[1L]],
+      "`, which is a column of `x` already.",
+      class = "r8_argument_error"
+    )
+  }
   types <- check_types(types, names(columns))
   declared <- if (length(types) > 0L) {
     declared_columns(R8::type_table(columns = types, open = TRUE))
@@ -192,7 +209,8 @@ r8set_types <- function(
     categorical_integer_max_levels,
     time_zone,
     label,
-    infer = !identical(infer_types, "none")
+    infer = !identical(infer_types, "none"),
+    keep_text_in = keep_text_in
   )
   if (nrow(read[["unread"]]) > 0L) {
     io_abort(
@@ -209,11 +227,17 @@ r8set_types <- function(
     R8::.message(read[["message"]], "r8set_types")
   }
   columns[read_here] <- read[["columns"]][names(columns)[read_here]]
+  # Each column of original texts follows its column.
+  of <- read[["of"]]
+  for (k in rev(seq_along(of))) {
+    at <- match(of[[k]], names(columns))
+    columns <- append(columns, read[["columns"]][names(of)[[k]]], after = at)
+  }
   out <- R8::Raven(columns)
   if (length(types) > 0L) {
     R8::r8validate(out, R8::type_table(columns = types, open = TRUE))
   }
-  out
+  if (is.null(of)) out else R8::r8annotate(out, of = of)
 } # /R8.io::r8set_types
 
 
@@ -296,6 +320,7 @@ check_types <- function(types, columns) {
 #' @param infer Logical: Whether the columns without a declared type are inferred;
 #'   otherwise they are not among `columns`.
 #' @param profile Logical: Whether the read describes each column for a report.
+#' @param keep_text_in Optional character: The columns whose original texts are kept.
 #'
 #' @return What `read_outcome()` gives.
 #'
@@ -315,8 +340,10 @@ read_columns <- function(
   time_zone,
   label,
   infer = TRUE,
-  profile = FALSE
+  profile = FALSE,
+  keep_text_in = NULL
 ) {
+  keep_text_in <- check_column_names(keep_text_in, "keep_text_in")
   cell <- cell_arguments(
     infer_types,
     na_strings,
@@ -328,8 +355,12 @@ read_columns <- function(
     categorical_integer_max_levels,
     time_zone
   )
-  for (arg in c("na_strings_in", "recode_in", "limits_in")) {
-    named <- names(cell[[arg]])
+  for (arg in c("na_strings_in", "recode_in", "limits_in", "keep_text_in")) {
+    named <- if (identical(arg, "keep_text_in")) {
+      keep_text_in
+    } else {
+      names(cell[[arg]])
+    }
     if (length(setdiff(named, names(columns))) > 0L) {
       io_abort(
         "`",
@@ -353,7 +384,7 @@ read_columns <- function(
     cell[["recode_in"]],
     cell[["limits"]],
     cell[["limits_in"]],
-    character(),
+    keep_text_in,
     TRUE,
     cell[["categoricals"]],
     1000L,

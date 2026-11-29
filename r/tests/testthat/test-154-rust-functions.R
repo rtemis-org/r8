@@ -93,7 +93,7 @@ test_that("a body moved to Rust leaves the declaration, its schema, and its reco
       "op <- options(r8.namespace = 'other')",
       "level_r <- new_function('level', function(x = arg_vec(type_double(), description = 'Inflows, in order.'), lo = arg_double(default = 0, description = 'The floor.'), hi = arg_double(description = 'The capacity.')) x, rules = list(order = rule(lo <= hi)), return_type = vec(type_double()), description = 'Holds a running sum between `lo` and `hi`.')",
       "say('ir', identical(R8:::r8_function_ir('pkgr::level'), R8:::r8_function_ir('other::level')))",
-      "schema <- function(f) { s <- jsonlite::fromJSON(r8schema(f), simplifyVector = FALSE); s$title <- NULL; s[['x-r8']]$`function` <- NULL; s }",
+      "schema <- function(f) { s <- jsonlite::fromJSON(r8to_json_schema(f), simplifyVector = FALSE); s$title <- NULL; s[['x-r8']]$`function` <- NULL; s }",
       "say('schema', identical(schema(level), schema(level_r)))",
       "say('formals', identical(formals(level), formals(level_r)))",
       # The Rust signature that r8rust_signature() writes is that of the

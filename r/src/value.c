@@ -337,8 +337,10 @@ static int is_facts(SEXP facts, SEXP names) {
     for (R_xlen_t k = 0; k < XLENGTH(f); k++) {
       const char *key = CHAR(STRING_ELT(keys, k));
       SEXP v = VECTOR_ELT(f, k);
-      if ((strcmp(key, "unit") != 0 && strcmp(key, "description") != 0) || TYPEOF(v) != STRSXP ||
-          XLENGTH(v) != 1 || STRING_ELT(v, 0) == NA_STRING) {
+      // The facts of `ColumnFacts` in rust/crates/rtemis-r8/src/access.rs.
+      int fact = strcmp(key, "unit") == 0 || strcmp(key, "description") == 0 ||
+                 strcmp(key, "of") == 0;
+      if (!fact || TYPEOF(v) != STRSXP || XLENGTH(v) != 1 || STRING_ELT(v, 0) == NA_STRING) {
         return 0;
       }
     }
@@ -359,6 +361,14 @@ SEXP r8_identity_of_state(SEXP state, SEXP attr, R_xlen_t n) {
       (VECTOR_ELT(state, 1) != R_NilValue && TYPEOF(VECTOR_ELT(state, 1)) != SYMSXP) ||
       !is_symbols(VECTOR_ELT(state, 3)) || (cls != R_NilValue && TYPEOF(cls) != STRSXP) ||
       (names != R_NilValue && TYPEOF(names) != STRSXP)) {
+    Rf_error("a saved R8 value is damaged");
+  }
+  // A table's value of no columns holds its rows in compact row names,
+  // c(NA, -n), and a value of fields holds no row names.
+  SEXP rows = attribute(attr, R_RowNamesSymbol);
+  if (rows != R_NilValue &&
+      (n != 0 || TYPEOF(rows) != INTSXP || XLENGTH(rows) != 2 ||
+       INTEGER(rows)[0] != NA_INTEGER || INTEGER(rows)[1] == NA_INTEGER)) {
     Rf_error("a saved R8 value is damaged");
   }
   PROTECT(names = names == R_NilValue ? Rf_allocVector(STRSXP, 0) : names);

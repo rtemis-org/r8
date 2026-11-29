@@ -8,8 +8,12 @@
 - `categorical_text_max_levels` and `categorical_integer_max_levels` read an inferred column of few values, of text or of integer codes, as a factor.
 - `r8infer(x)` gives the types of a table in memory, with what they rest on, as an `R8io::InferenceReport`; `r8set_types(x, types)` converts columns to their types, and `r8set_types(x, infer_types = "smart")` infers and converts in one call.
 - A read with `infer_types = "smart"` writes a message of the types and the texts it decided, which `verbosity = 0L` silences.
-- `keep_text_in` of `r8read_table()` keeps the original text of each cell that did not read as written, such as `<0.3`, in a column `crp.text` of `crp`.
-- The report of `r8check_file()` holds `columns`, each column's type and how it was reached, and `replaced`, the texts read as missing cells or as other values.
+- `keep_text_in` of `r8read_table()` and `r8set_types()` keeps the original text of each cell that did not read as written, such as `<0.3`, in a column `crp.text` of `crp`.
+- A missing code makes a quoted cell missing, as `read.csv()` and readr read it, so a quoted `""` and `"NA"` are missing by default; `na_quoted = FALSE` reads them as texts of a column of text, as `data.table::fread()` does.
+- A date-time reads without seconds, `2024-03-10 08:15`, and with the offsets `+01` and `+0100`.
+- A declared double reads a whole number where a double holds it exactly, from CSV as from Parquet: `9007199254740993` does not read, and 2^60 does.
+- The error of the texts that do not read states the forms of a date and of a date-time.
+- The report of `r8check_file()` holds `columns`, each column's type and the basis of the type, and `replaced`, the texts read as missing cells or as other values.
 
 # R8.io 0.6.0
 

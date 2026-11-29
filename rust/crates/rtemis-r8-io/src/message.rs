@@ -4,7 +4,7 @@
 
 use rtemis_r8::message::counted;
 
-use crate::read::{Kind, Read, Replacement, Scalar};
+use crate::read::{ColumnSpec, Decision, Kind, Read, Refusal, Refused, Replacement, Scalar};
 use crate::stored::number_text;
 
 /// The most names of one kind, and of texts, that a message lists.
@@ -180,6 +180,9 @@ pub struct UnreadRow {
     pub cells: u64,
     /// Its first row, from 1.
     pub first_row: u64,
+    /// The kind of a column of dates or date-times, `"date"` or `"date-time"`, whose
+    /// texts the message states.
+    pub form: Option<String>,
 }
 
 /// A text of `recode_in`, as a report holds it.
@@ -220,8 +223,8 @@ pub struct ColumnRow {
     pub column: String,
     /// Its type.
     pub kind: String,
-    /// How its type was reached ([`crate::How::name`]).
-    pub decided: String,
+    /// The basis of its type ([`crate::TypeBasis::name`]).
+    pub type_basis: String,
     /// Its missing cells.
     pub missing: u64,
     /// The share of its cells that fit.
@@ -278,6 +281,17 @@ pub fn unread_error(
         counted(rows, "row", "rows")
     )];
     lines.extend(unread_lines(unread));
+    let has = |form: &str| unread.iter().any(|u| u.form.as_deref() == Some(form));
+    if has("date") {
+        lines.push("A date reads as 2024-01-31.".to_string());
+    }
+    if has("date-time") {
+        lines.push(
+            "A date-time reads as 2024-01-31 10:00:00 or 2024-01-31 10:00, and with an \
+             offset, 2024-01-31T10:00:00Z or 2024-01-31 10:00:00+01:00."
+                .to_string(),
+        );
+    }
     lines.push(
         "`recode_in` gives what each text reads as, and `na_strings_in` those that are missing:"
             .to_string(),
@@ -412,8 +426,11 @@ pub fn file_report(
         out.push("Texts that do not read ($unread)".to_string());
         out.extend(unread_lines(unread));
     }
-    let inferred: Vec<&ColumnRow> = columns.iter().filter(|c| c.decided != "declared").collect();
-    if inferred.iter().any(|c| c.decided != "kept") {
+    let inferred: Vec<&ColumnRow> = columns
+        .iter()
+        .filter(|c| c.type_basis != "declared")
+        .collect();
+    if inferred.iter().any(|c| c.type_basis != "kept") {
         out.push("Inferred columns ($columns)".to_string());
         let names = padded(
             &inferred
@@ -423,7 +440,7 @@ pub fn file_report(
         );
         let kinds = padded(&inferred.iter().map(|c| c.kind.clone()).collect::<Vec<_>>());
         for (i, c) in inferred.iter().enumerate() {
-            out.push(format!("  {}  {}  {}", names[i], kinds[i], c.decided));
+            out.push(format!("  {}  {}  {}", names[i], kinds[i], c.type_basis));
         }
         let decided: Vec<ReplacedRow> = replaced
             .iter()
@@ -474,7 +491,7 @@ pub fn inference_report(
     let mut table: Vec<[String; 6]> = vec![[
         "column".to_string(),
         "type".to_string(),
-        "decided".to_string(),
+        "type_basis".to_string(),
         "missing".to_string(),
         "fits".to_string(),
         "distinct".to_string(),
@@ -483,7 +500,7 @@ pub fn inference_report(
         table.push([
             c.column.clone(),
             c.kind.clone(),
-            c.decided.clone(),
+            c.type_basis.clone(),
             rtemis_r8::message::grouped(c.missing),
             c.fits.map_or("-".to_string(), |f| format!("{f:.2}")),
             rtemis_r8::message::grouped(c.distinct),
@@ -525,4 +542,107 @@ pub fn inference_report(
         out.extend(unread_lines(unread));
     }
     out
+}
+
+/// What the samples of `"smart"` decided, as a refusal says it.
+fn decision_text(decision: &Decision) -> String {
+    match decision {
+        Decision::Kind(kind) => format!(
+            "which `infer_types = \"smart\"` reads as {}",
+            kind_name(kind)
+        ),
+        Decision::FewCells => "which has fewer than 10 sampled cells and is read as \
+            `infer_types = \"strict\"` reads it"
+            .to_string(),
+        Decision::Kept => "which keeps the type that the file stores".to_string(),
+    }
+}
+
+/// The message of an argument of a read that does not apply ([`Refusal`]), without
+/// a final period: `header` names the columns, and `specs` hold the texts of
+/// `recode`.
+pub fn refusal(header: &[String], specs: &[ColumnSpec], r: &Refusal) -> String {
+    let nowhere = || {
+        "`limits` gives the factors of limits, and no column holds numbers: a type declares \
+         a column of numbers, or `infer_types = \"smart\"` decides one"
+            .to_string()
+    };
+    let Some(k) = r.column else {
+        return nowhere();
+    };
+    let h = &header[k];
+    let text = |i: usize| quoted(&specs[k].recode[i].0);
+    let decided = r.decision.as_ref().map(decision_text);
+    match (r.why, decided) {
+        (Refused::Inferred(_), None) => format!(
+            "`recode_in` names `{h}`, whose type is not declared; a value is of a declared column"
+        ),
+        (Refused::Inferred(_), Some(d)) | (Refused::Kind(_), Some(d)) => {
+            format!("`recode_in` names `{h}`, {d}; a value is of a declared column")
+        }
+        (Refused::Twice(i), _) => format!("`recode_in` gives {} of `{h}` two values", text(i)),
+        (Refused::Missing(i), _) => format!(
+            "`recode_in` gives a value for {} of `{h}`, which `na_strings` or `na_strings_in` \
+             makes missing",
+            text(i)
+        ),
+        (Refused::Reads(i), None) => format!(
+            "`recode_in` gives a value for {} of `{h}`, which reads as it is",
+            text(i)
+        ),
+        (Refused::Reads(i), Some(_)) => format!(
+            "`recode_in` gives a value for {} of `{h}`, which reads as it is: \
+             `infer_types = \"smart\"` reads `{h}` as {}",
+            text(i),
+            match &r.decision {
+                Some(Decision::Kind(kind)) => kind_name(kind),
+                _ => "text",
+            }
+        ),
+        (Refused::Kind(i), None) => recode_of_another_type(&specs[k].recode[i].0, h),
+        (Refused::Limits, None) => format!(
+            "`limits_in` names `{h}`, which is not a declared column of numbers or one that \
+             `infer_types = \"smart\"` decides"
+        ),
+        (Refused::Limits, Some(d)) => format!("`limits_in` names `{h}`, {d}"),
+        (Refused::LimitsNowhere, _) => nowhere(),
+    }
+}
+
+/// The message of a value of `recode_in` of another type than its column's,
+/// without a final period.
+pub fn recode_of_another_type(text: &str, column: &str) -> String {
+    format!(
+        "`recode_in` gives a value of another type for {} of `{column}`",
+        quoted(text)
+    )
+}
+
+/// The refusal of `keep_text_in`, without a final period, or `None`: a name given
+/// twice, a name that is no column of `header`, a column whose column of original
+/// texts ([`crate::text_column_name()`]) is in `header` already, and a closed type,
+/// which holds no column that it does not declare.
+pub fn keep_text_refused(header: &[String], keep: &[String], open: bool) -> Option<String> {
+    keep.iter().enumerate().find_map(|(i, k)| {
+        let t = crate::text_column_name(k);
+        if keep[..i].contains(k) {
+            Some(format!("`keep_text_in` names `{k}` twice"))
+        } else if !header.contains(k) {
+            Some(format!(
+                "`keep_text_in` names `{k}`, which is not a column of the file"
+            ))
+        } else if header.contains(&t) {
+            Some(format!(
+                "`keep_text_in` names `{k}`, whose column of original texts, `{t}`, is a column \
+                 of the file already"
+            ))
+        } else if !open {
+            Some(format!(
+                "`keep_text_in` adds the column `{t}`, which a closed table type does not hold; a \
+                 type declared with `open = TRUE` holds it"
+            ))
+        } else {
+            None
+        }
+    })
 }

@@ -669,6 +669,89 @@ type_ir <- function(type) {
 } # /R8::type_ir
 
 
+# %% copied_parts ----
+#' Check a type object given as the columns or the fields of a declaration
+#'
+#' A declaration copies the columns of a table type object, or the fields of a
+#' struct type, and no rule and no openness of it: a rule that the object holds,
+#' or a table open to other columns, is stated in the call, so that none is
+#' left out without a word.
+#'
+#' @param x The type object.
+#' @param kind Character \{"table", "struct"\}: What the declaration takes.
+#' @param no_rules Logical: The call does not state `rules`.
+#' @param no_open Logical: The call does not state `open`.
+#' @param name Character: The declared type's name.
+#'
+#' @return `NULL`, invisibly; an `r8_declaration_error` otherwise.
+#'
+#' @keywords internal
+#' @noRd
+copied_parts <- function(x, kind, no_rules, no_open, name) {
+  arg <- if (kind == "table") "columns" else "fields"
+  ctor <- if (kind == "table") "new_table_type" else "new_struct"
+  ir <- if (inherits(x, "r8_type")) type_ir(x) else unclass(x)
+  what <- if (inherits(x, "r8_type")) {
+    paste0("`", attr(x, "r8_name", exact = TRUE), "`")
+  } else {
+    "the table type object"
+  }
+  if (!identical(ir[["kind"]], kind)) {
+    r8_abort(
+      "`",
+      arg,
+      "` of `",
+      name,
+      "` is a named list or a ",
+      kind,
+      " type; ",
+      what,
+      " is a ",
+      ir[["kind"]],
+      ".",
+      class = "r8_declaration_error"
+    )
+  }
+  n_rules <- length(ir[["rules"]])
+  if (n_rules > 0L && no_rules) {
+    r8_abort(
+      "`",
+      arg,
+      "` of `",
+      name,
+      "` is ",
+      what,
+      ", which holds ",
+      n_rules,
+      if (n_rules == 1L) " rule" else " rules",
+      ", and ",
+      ctor,
+      "() copies its ",
+      arg,
+      " alone; state the rules in the call, as `rules = list()` for none.",
+      class = "r8_declaration_error"
+    )
+  }
+  if (isTRUE(ir[["open"]]) && no_open) {
+    r8_abort(
+      "`",
+      arg,
+      "` of `",
+      name,
+      "` is ",
+      what,
+      ", which is open to other columns, and ",
+      ctor,
+      "() copies its ",
+      arg,
+      " alone; state `open = TRUE` or `open = FALSE` in the call.",
+      class = "r8_declaration_error"
+    )
+  }
+  invisible(NULL)
+} # /R8::copied_parts
+
+
 # %% new_struct ----
 #' Declare a struct
 #'
@@ -680,8 +763,9 @@ type_ir <- function(type) {
 #' console belong to the option `r8.namespace`, `"global"` by default.
 #'
 #' @param name Character: The type name, an R8 name such as `"Svm"`.
-#' @param fields Named list: The fields, `field(...)` calls or bare field
-#'   types.
+#' @param fields Named list, or a struct type: The fields, `field(...)` calls or
+#'   bare field types; or a struct type, whose fields these are, with `rules`
+#'   stated in the call where it holds rules.
 #' @param description Character: What the type is.
 #' @param version Integer: The type's version, from 1.
 #' @param rules A `rule()`, or a list of `rule()` calls, over the fields.
@@ -764,7 +848,17 @@ new_struct <- function(
       class = "r8_declaration_error"
     )
   }
-  check_members(fields, "fields", paste0("`", name, "`"))
+  if (inherits(fields, "r8_type")) {
+    copied_parts(fields, "struct", missing(rules), TRUE, name)
+    # The core reads the fields of the type, and the defaults of its
+    # constructor give those of the new type's.
+    fields <- structure(
+      list(type = fields, formals = as.list(formals(fields))),
+      class = "r8_struct_fields"
+    )
+  } else {
+    check_members(fields, "fields", paste0("`", name, "`"))
+  }
   if (length(defaults) > 0L) {
     check_members(defaults, "defaults", paste0("`", name, "`"))
   }
@@ -1065,32 +1159,6 @@ build_variant <- function(v, qname, name, rust_stored, package = "") {
     envir = asNamespace("R8")
   )
 } # /R8::build_variant
-
-
-# %% r8declaration ----
-#' Declaration of a type
-#'
-#' The IR document of a type: its namespace and its declaration, as JSON
-#' text.
-#'
-#' @param type An R8 type object.
-#'
-#' @return Character: The IR document.
-#'
-#' @examples
-#' op <- options(r8.namespace = "demo")
-#' Point <- new_struct("Point", fields = list(x = type_double(), y = type_double()))
-#' r8declaration(Point)
-#' options(op)
-#'
-#' @export
-r8declaration <- function(type) {
-  if (!inherits(type, "r8_type")) {
-    r8_abort("`type` is an R8 type object.", class = "r8_type_error")
-  }
-  ensure_registered(type)
-  r8_type_document(attr(type, "r8_name"))
-} # /R8::r8declaration
 
 
 # %% nameOfClass.r8_type ----

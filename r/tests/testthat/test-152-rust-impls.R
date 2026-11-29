@@ -459,7 +459,7 @@ test_that("the signatures of compiled impls are those of their traits", {
     c(
       "suppressPackageStartupMessages({ library(R8); library(r8pkgR) })",
       "say <- function(...) cat(..., '\\n')",
-      "i <- jsonlite::fromJSON(r8declaration(Interval), simplifyVector = FALSE)$impls",
+      "i <- jsonlite::fromJSON(r8to_json(Interval), simplifyVector = FALSE)$impls",
       "own <- Filter(function(x) identical(x$trait, 'pkgr::middle'), i)[[1]]$methods[[1]]",
       "say('own', own$name, own$return_type$name)",
       "x <- Interval(lo = 0, hi = 4); say('default', shifted(x)$lo, shifted(x, 2)$lo)",

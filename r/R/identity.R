@@ -26,7 +26,7 @@
 #' @export
 r8hash <- function(x) {
   if (!is_value(x)) {
-    value_required(x)
+    value_required(x, "r8hash")
   }
   res <- r8_value_hash(x)
   if (is.list(res)) {
@@ -176,7 +176,7 @@ Ops.r8_value <- function(e1, e2) {
 #' @export
 r8size <- function(x) {
   if (!is_value(x)) {
-    value_required(x)
+    value_required(x, "r8size")
   }
   parts <- r8_rust_stored_parts(x)
   if (is.null(parts)) {

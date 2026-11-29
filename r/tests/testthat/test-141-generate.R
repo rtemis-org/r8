@@ -351,10 +351,10 @@ test_that("a declaration read back from the registry as R lists declares the sam
     list(K, S)
   })
   for (t in types) {
-    before <- r8declaration(t)
+    before <- r8to_json(t)
     problems <- R8:::r8_declare_type(R8:::type_ir(t), "ir_lists")
     expect_length(problems[["code"]], 0L)
-    expect_identical(r8declaration(t), before)
+    expect_identical(r8to_json(t), before)
   }
 })
 

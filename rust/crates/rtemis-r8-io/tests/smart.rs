@@ -6,10 +6,7 @@ use rtemis_r8_io::{
 };
 
 fn spec(kind: Kind) -> ColumnSpec {
-    ColumnSpec {
-        missing: vec![String::new(), "NA".to_string()],
-        ..ColumnSpec::new(kind)
-    }
+    ColumnSpec::new(kind).missing(vec![String::new(), "NA".to_string()])
 }
 
 fn read_with(t: &str, specs: &[ColumnSpec]) -> Read {
@@ -160,10 +157,7 @@ fn a_column_whose_cells_do_not_fit_in_the_read_is_read_again_as_text() {
 #[test]
 fn a_limit_reads_as_its_number_times_its_side_factor() {
     let mut s = spec(Kind::Smart);
-    s.limits = Limits {
-        below: Some(0.5),
-        above: None,
-    };
+    s.limits = Limits::new(Some(0.5), None);
     let t = file(&repeat(&[("1.2", 15), ("<0.3", 3), (">1000", 2)]));
     let r = read_with(&t, &[s, spec(Kind::Infer)]);
     let Column::Double(x) = &r.columns[0] else {
@@ -181,10 +175,7 @@ fn a_limit_reads_as_its_number_times_its_side_factor() {
     assert_eq!(unread(&r), [(Some(">1000"), 2)]);
     // Under a declared type as under `"smart"`; an integer column takes whole values.
     let mut s = spec(Kind::Integer);
-    s.limits = Limits {
-        below: Some(1.0),
-        above: Some(2.0),
-    };
+    s.limits = Limits::new(Some(1.0), Some(2.0));
     let r = read_with("x\n4\n<3\n>5\n<0.5\n", &[s]);
     assert_eq!(
         r.columns[0],
@@ -268,13 +259,7 @@ fn stored_texts_are_decided_by_their_samples() {
 
 #[test]
 fn an_inferred_column_of_few_values_is_categorical() {
-    let options = ReadOptions {
-        categoricals: rtemis_r8_io::Categoricals {
-            text: 3,
-            integer: 4,
-        },
-        ..ReadOptions::default()
-    };
+    let options = ReadOptions::default().categoricals(rtemis_r8_io::Categoricals::new(3, 4));
     let read = |t: &str, kinds: &[Kind]| {
         let specs: Vec<ColumnSpec> = kinds.iter().map(|k| spec(k.clone())).collect();
         Csv::new(t, Options::default())

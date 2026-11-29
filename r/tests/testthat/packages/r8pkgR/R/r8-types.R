@@ -146,7 +146,7 @@ Probe <- R8::new_struct(
   rules = list(
     R8::rule(
       seed < count,
-      when = R8::json_ir('{"!==":[{"var":"seed"},null]}'),
+      when = R8::json_ir('{"!":{"is_null":{"var":"seed"}}}'),
       message = "The seed is below the count.",
       id = "seed_below_count"
     ),

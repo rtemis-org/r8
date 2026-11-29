@@ -773,6 +773,11 @@ pub(crate) fn not_named_message(x: Option<SEXP>, name: &QualifiedName) -> String
     }
     let classed = x.filter(|&x| inherits(x, "r8_value"));
     match classed.map(|x| (x, crate::value::type_name(x))) {
+        Some((x, Some(table))) if name.to_string() == "R8::Raven" && inherits(x, "r8_table") => {
+            format!(
+                "expected a value of `{name}`, found a table of `{table}`; r8upcast(x, Raven) gives its raven"
+            )
+        }
         Some((x, Some(child))) if inherits(x, &name.to_string()) => format!(
             "expected a value of `{name}`, found one of its descendant `{child}`; r8upcast() gives its value of `{name}`"
         ),
@@ -1623,12 +1628,39 @@ pub(crate) fn too_many_rows(rows: u64) -> Form {
     )
 }
 
-/// The number of rows of a list of columns: the length of the first.
+/// The number of rows of a list of columns: the count of its compact row names,
+/// which a table of no columns holds, and otherwise the length of the first
+/// column.
 pub(crate) fn list_rows(x: SEXP) -> u64 {
-    if sexptype(x) != SEXPTYPE::VECSXP || xlen(x) == 0 {
+    if sexptype(x) != SEXPTYPE::VECSXP {
+        return 0;
+    }
+    if let Some(n) = compact_rows(x) {
+        return n;
+    }
+    if xlen(x) == 0 {
         return 0;
     }
     xlen(unsafe { VECTOR_ELT(x, 0) }) as u64
+}
+
+/// The count of the compact row names of `x`, `c(NA, -n)` or `c(NA, n)`, read
+/// without expanding them.
+pub(crate) fn compact_rows(x: SEXP) -> Option<u64> {
+    let rn = attrib_raw(x, sym_row_names());
+    (sexptype(rn) == SEXPTYPE::INTSXP && xlen(rn) == 2 && int_elt(rn, 0) == NA_INT)
+        .then(|| u64::from(int_elt(rn, 1).unsigned_abs()))
+}
+
+/// Sets on `x` the compact row names of `rows` rows, at most [`MAX_ROWS`].
+pub(crate) fn set_rows(x: SEXP, rows: u64) {
+    unsafe {
+        let rn = extendr_ffi::Rf_protect(extendr_ffi::Rf_allocVector(SEXPTYPE::INTSXP, 2));
+        *INTEGER(rn) = NA_INT;
+        *INTEGER(rn).add(1) = -(rows.min(MAX_ROWS) as i32);
+        extendr_ffi::Rf_setAttrib(x, sym_row_names(), rn);
+        extendr_ffi::Rf_unprotect(1);
+    }
 }
 
 pub(crate) fn table_rows(x: SEXP) -> Read<u64> {
@@ -1656,7 +1688,7 @@ pub(crate) fn table_rows(x: SEXP) -> Read<u64> {
     }
     Err(Form::new(
         "r_row_names",
-        "a table has automatic row names; r8conform() resets them",
+        "a table holds no row names, and the data frame has row names other than 1 to n; r8to_raven(x, drop_rownames = TRUE) drops them, and r8to_raven(x, rownames_to = \"rowname\") keeps them in a column",
     ))
 }
 

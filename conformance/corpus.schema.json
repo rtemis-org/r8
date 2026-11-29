@@ -1327,6 +1327,9 @@
                   "minLength": 1,
                   "maxLength": 1
                 },
+                "na_quoted": {
+                  "type": "boolean"
+                },
                 "keep_text_in": {
                   "type": "array",
                   "uniqueItems": true,
@@ -1516,6 +1519,19 @@
                           "minimum": 1
                         }
                       }
+                    }
+                  }
+                },
+                {
+                  "type": "object",
+                  "required": [
+                    "refused"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "refused": {
+                      "type": "string",
+                      "minLength": 1
                     }
                   }
                 }

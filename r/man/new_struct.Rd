@@ -21,8 +21,9 @@ new_struct(
 \arguments{
 \item{name}{The item's name.}
 
-\item{fields}{Named list: The fields, \code{field(...)} calls or bare field
-types.}
+\item{fields}{Named list, or a struct type: The fields, \code{field(...)} calls or
+bare field types; or a struct type, whose fields these are, with \code{rules}
+stated in the call where it holds rules.}
 
 \item{description}{Character: What the type is.}
 

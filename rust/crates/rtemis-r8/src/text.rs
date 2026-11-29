@@ -44,6 +44,8 @@ pub enum Role {
     Muted,
     /// Text to draw the eye to.
     Highlight,
+    /// A missing value, such as a missing cell of a table and the count of them.
+    Missing,
     /// Text without a role, such as separators and indentation.
     Plain,
 }
@@ -70,6 +72,7 @@ impl Role {
             Role::Emphasis => "emphasis",
             Role::Muted => "muted",
             Role::Highlight => "highlight",
+            Role::Missing => "missing",
             Role::Plain => "plain",
         }
     }
@@ -95,6 +98,7 @@ impl Role {
             "emphasis" => Role::Emphasis,
             "muted" => Role::Muted,
             "highlight" => Role::Highlight,
+            "missing" => Role::Missing,
             "plain" => Role::Plain,
             _ => return None,
         })
@@ -392,6 +396,11 @@ const TEAL: Color = Color {
     rgb: [0x6C, 0xA3, 0xA0],
     index: 73,
 };
+/// rtemis orange, `#F08904`, the color of a missing value.
+const ORANGE: Color = Color {
+    rgb: [0xF0, 0x89, 0x04],
+    index: 208,
+};
 /// Gray, `#808080`.
 const GRAY: Color = Color {
     rgb: [0x80, 0x80, 0x80],
@@ -476,6 +485,13 @@ impl Theme {
                 (Role::Bracket, teal),
                 (Role::Variant, teal),
                 (Role::Highlight, Style { bold: true, ..teal }),
+                (
+                    Role::Missing,
+                    Style {
+                        color: Some(ORANGE),
+                        ..Style::default()
+                    },
+                ),
                 (Role::TypeName, bold),
                 (Role::Strong, bold),
                 (Role::Summary, gray),
@@ -668,7 +684,7 @@ pub fn css(theme: &Theme, light: &Theme, dark: &Theme) -> String {
 }
 
 /// Every role, in declaration order.
-pub const ALL_ROLES: [Role; 19] = [
+pub const ALL_ROLES: [Role; 20] = [
     Role::Bracket,
     Role::TypeName,
     Role::Variant,
@@ -687,6 +703,7 @@ pub const ALL_ROLES: [Role; 19] = [
     Role::Emphasis,
     Role::Muted,
     Role::Highlight,
+    Role::Missing,
     Role::Plain,
 ];
 
@@ -824,6 +841,7 @@ mod tests {
             Role::Emphasis,
             Role::Muted,
             Role::Highlight,
+            Role::Missing,
             Role::Plain,
         ] {
             assert_eq!(Role::from_name(r.name()), Some(r));

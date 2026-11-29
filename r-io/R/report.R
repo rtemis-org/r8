@@ -70,7 +70,7 @@ declare_file_report <- function() {
       columns = list(
         column = text,
         type = text,
-        decided = R8::type_character(
+        type_basis = R8::type_character(
           values = c(
             "declared",
             "inferred",
@@ -78,7 +78,7 @@ declare_file_report <- function() {
             "few cells",
             "text again",
             "identifiers",
-            "factor"
+            "few values"
           )
         ),
         cells = count,
@@ -86,7 +86,7 @@ declare_file_report <- function() {
         fits = R8::option(R8::type_double(min = 0, max = 1)),
         distinct = count
       ),
-      description = "The type of each column, how it was reached, its cells that are not missing, its missing cells, the share of its cells that fit the type where samples decided it, and its distinct values that are not missing."
+      description = "The type of each column, the basis of the type, its cells that are not missing, its missing cells, the share of its cells that fit the type where samples decided it, and its distinct values that are not missing."
     )
   )
   set(
@@ -137,7 +137,7 @@ declare_file_report <- function() {
         unread = file_unread_type,
         na_strings_in = R8::option(R8::host_class("list"))
       ),
-      description = "The types of a table decided by `r8infer()`: the named list of column types, how each was reached, the texts read as missing or as other values, the texts with a digit that do not read, and the texts that `\"smart\"` made missing, by column."
+      description = "The types of a table decided by `r8infer()`: the named list of column types, the basis of each, the texts read as missing or as other values, the texts with a digit that do not read, and the texts that `\"smart\"` made missing, by column."
     )
   )
   R8::impl(
@@ -345,7 +345,7 @@ columns_table <- function(read) {
       "",
       USE.NAMES = FALSE
     ),
-    decided = p[["decided"]],
+    type_basis = p[["type_basis"]],
     cells = as.integer(
       lengths(read[["columns"]][p[["column"]]]) - p[["missing"]]
     ),

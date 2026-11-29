@@ -35,6 +35,27 @@ key_method <- function(key) {
 #' @keywords internal
 #' @noRd
 signature_abort <- function(key, ...) {
+  # A function's key is its qualified name, and a method's `"Trait|method"`.
+  if (!grepl("|", key, fixed = TRUE)) {
+    pkg <- r8_namespace_owner(sub("::.*$", "", key))
+    r8_abort(
+      "`",
+      key,
+      "()` is not registered",
+      if (nzchar(pkg) && isNamespaceLoaded(pkg)) {
+        paste0(
+          ", and `",
+          pkg,
+          "` is loaded: its `.onLoad()` registers its declarations with ",
+          "R8::r8register()"
+        )
+      } else {
+        "; load the package that declares it"
+      },
+      ".",
+      class = "r8_dispatch_error"
+    )
+  }
   r8_abort(
     "`",
     sub("|", "` is not a registered trait (method `", key, fixed = TRUE),

@@ -800,6 +800,11 @@ pub struct Groups {
     pub count: usize,
     /// The first row of each group.
     pub first: Vec<u32>,
+    /// The row of each group whose keys a summary shows: the first whose
+    /// numbers are neither a negative zero nor a `NaN` that is no `NA`, or the
+    /// first row, so that the keys of a group do not depend on the order of its
+    /// rows.
+    pub shown: Vec<u32>,
     /// The number of rows of each group.
     sizes: Vec<u32>,
     /// The rows of each group in order, made when a median asks for them:
@@ -823,6 +828,7 @@ impl Groups {
         Groups {
             ids,
             count,
+            shown: first.clone(),
             first,
             sizes,
             order: std::sync::OnceLock::new(),
@@ -835,10 +841,28 @@ impl Groups {
         Groups {
             ids,
             count: sizes.len(),
+            shown: first.clone(),
             first,
             sizes,
             order: std::sync::OnceLock::new(),
         }
+    }
+
+    /// The groups with the rows they show: of each group, the first row that
+    /// `odd` does not mark, or its first row.
+    pub(super) fn showing(mut self, odd: &[bool]) -> Groups {
+        let mut found = vec![false; self.count];
+        for (g, &r) in self.first.iter().enumerate() {
+            found[g] = !odd[r as usize];
+        }
+        for (r, &g) in self.ids.iter().enumerate() {
+            let g = g as usize;
+            if !found[g] && !odd[r] {
+                self.shown[g] = r as u32;
+                found[g] = true;
+            }
+        }
+        self
     }
 
     /// The rows of group `k`, in order.

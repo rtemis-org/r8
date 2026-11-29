@@ -847,8 +847,22 @@ fn r8_value_variants(x: Robj) -> Robj {
     }
 }
 
+/// A shallow duplicate of the value `x`, with its identity: R's `unclass()`
+/// and `attr<-` wrap a list of 64 elements or more in an object of another
+/// class, which is no value.
+///
+/// @param x An R8 value.
+/// @return The duplicate.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_value_copy(x: Robj) -> Robj {
+    unsafe { Robj::from_sexp(Rf_shallow_duplicate(x.get())) }
+}
+
 extendr_module! {
     mod value;
+    fn r8_value_copy;
     fn r8_value_variants;
     fn r8_sha256;
     fn r8_value_other;

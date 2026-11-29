@@ -17,12 +17,14 @@ NULL
 #' The functions that a document of a call may name
 #'
 #' @param f A typed function, or a list of them.
+#' @param fun Character: The function whose argument `f` is, for a message.
+#' @param arg Character: The name of the argument, for a message.
 #'
 #' @return Named list: The functions, by qualified name, each registered.
 #'
 #' @keywords internal
 #' @noRd
-call_functions <- function(f) {
+call_functions <- function(f, fun, arg = "f") {
   if (inherits(f, "r8_function")) {
     q <- attr(f, "r8_function")
     if (length(function_undocumented(f)) == 0L) {
@@ -35,10 +37,7 @@ call_functions <- function(f) {
       length(fs) == 0L ||
       !all(vapply(fs, inherits, NA, what = "r8_function"))
   ) {
-    r8_abort(
-      "`f` is a typed function of new_function(), or a list of them.",
-      class = "r8_type_error"
-    )
+    refuse_argument(fun, arg, f, "typed_functions")
   }
   names(fs) <- vapply(fs, attr, "", which = "r8_function")
   for (q in names(fs)) {
@@ -136,7 +135,7 @@ read_call <- function(fs, json, load) {
 #'   the same form, the rules that read an omitted argument whose default is
 #'   written in R, which the function checks when it runs.
 #'
-#' @seealso [r8call_from_json()], [r8call_to_json()], and [r8schema()].
+#' @seealso [r8call_from_json()], [r8call_to_json()], and [r8to_json_schema()].
 #'
 #' @examples
 #' op <- options(r8.namespace = "demo")
@@ -152,7 +151,7 @@ read_call <- function(fs, json, load) {
 #'
 #' @export
 r8check_call <- function(f, json, load = NULL) {
-  fs <- call_functions(f)
+  fs <- call_functions(f, "r8check_call")
   res <- read_call(fs, json, load)
   errors <- res[["errors"]]
   undocumented_abort(errors, fs)
@@ -197,7 +196,7 @@ r8check_call <- function(f, json, load = NULL) {
 #'
 #' @export
 r8call_from_json <- function(f, json, load = NULL) {
-  fs <- call_functions(f)
+  fs <- call_functions(f, "r8call_from_json")
   res <- read_call(fs, json, load)
   errors <- res[["errors"]]
   if (!is.null(errors)) {
@@ -262,7 +261,7 @@ r8call_to_json <- function(...) {
       class = "r8_type_error"
     )
   }
-  fs <- call_functions(f)
+  fs <- call_functions(f, "r8call_to_json")
   q <- names(fs)
   given <- list(...)[-1L]
   # The arguments, named by their parameters as R matches a call.

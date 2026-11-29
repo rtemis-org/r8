@@ -48,5 +48,5 @@ options(op)
 
 }
 \seealso{
-\code{\link[=r8call_from_json]{r8call_from_json()}}, \code{\link[=r8call_to_json]{r8call_to_json()}}, and \code{\link[=r8schema]{r8schema()}}.
+\code{\link[=r8call_from_json]{r8call_from_json()}}, \code{\link[=r8call_to_json]{r8call_to_json()}}, and \code{\link[=r8to_json_schema]{r8to_json_schema()}}.
 }

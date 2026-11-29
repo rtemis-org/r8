@@ -1289,8 +1289,8 @@ pub(super) const POWER: &str = "a negative number to a power that is not a whole
 
 /// `x^y`, or the error of a power without a real value: a negative number to
 /// a power that is not a whole number, and 0 to a negative power, a division
-/// by zero. `x^2` is `x * x`, rounded once; another power is the platform's
-/// `pow()`.
+/// by zero. `x^2` is `x * x`, rounded once; another power is `pow()` of the
+/// session's library ([`crate::math`]).
 pub(super) fn power(x: f64, y: f64) -> Result<f64, &'static str> {
     if x < 0.0 && y.is_finite() && y.fract() != 0.0 {
         return Err(POWER);
@@ -1302,7 +1302,7 @@ pub(super) fn power(x: f64, y: f64) -> Result<f64, &'static str> {
     if y == 2.0 {
         return Ok(x * x);
     }
-    Ok(x.powf(y))
+    Ok(crate::math::pow(x, y))
 }
 
 /// Division by zero.
@@ -1352,9 +1352,9 @@ fn apply(op: Op, a: &[Scalar]) -> Result<Scalar, String> {
         },
         Op::Log => match want_number(&a[0], "log")? {
             x if x <= 0.0 => Err(LOGARITHM.to_string()),
-            x => Ok(Scalar::Num(x.ln())),
+            x => Ok(Scalar::Num(crate::math::log(x))),
         },
-        Op::Exp => Ok(Scalar::Num(want_number(&a[0], "exp")?.exp())),
+        Op::Exp => Ok(Scalar::Num(crate::math::exp(want_number(&a[0], "exp")?))),
         Op::Pow => {
             let (x, y) = (want_number(&a[0], "^")?, want_number(&a[1], "^")?);
             power(x, y).map(Scalar::Num).map_err(str::to_string)

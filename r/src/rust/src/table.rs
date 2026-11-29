@@ -22,8 +22,8 @@ use rtemis_r8::validate::{ValueError, validate_access, validate_field_access};
 use crate::construct::{atomic, factor, problems, with_cache};
 use crate::declare::registry;
 use crate::rview::{
-    MAX_ROWS, RView, attr, inherits, is_null, list_rows, sexptype, string_elt, strings, sym_names,
-    too_many_rows, xlen,
+    MAX_ROWS, RView, attr, compact_rows, inherits, is_null, list_rows, set_rows, sexptype,
+    string_elt, strings, sym_names, too_many_rows, xlen,
 };
 
 #[allow(improper_ctypes)]
@@ -43,10 +43,33 @@ fn threads() -> usize {
 
 /// `f` with `n` threads for the current call.
 fn with_threads<T>(n: i32, f: impl FnOnce() -> T) -> T {
-    let before = THREADS.replace(usize::try_from(n).unwrap_or(1).max(1));
-    let out = f();
-    THREADS.set(before);
-    out
+    /// Restores the threads of the call before, also where `f` unwinds.
+    struct Restore(usize);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            THREADS.set(self.0);
+        }
+    }
+    let _restore = Restore(THREADS.replace(usize::try_from(n).unwrap_or(1).max(1)));
+    f()
+}
+
+/// Sets the library of the powers, exponentials, and logarithms of R8's
+/// expressions for the session (`rtemis_r8::math`).
+///
+/// @param library Character: `"platform"` or `"portable"`.
+/// @return `NULL`; an error for another library.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_set_math(library: &str) -> Result<()> {
+    let l = rtemis_r8::math::MathLibrary::parse(library).ok_or_else(|| {
+        Error::Other(format!(
+            "The option `r8.math` is \"platform\" or \"portable\"; \"{library}\" is not one."
+        ))
+    })?;
+    rtemis_r8::math::set_library(l);
+    Ok(())
 }
 
 /// The threads of a table function by default: half of the logical cores, at
@@ -112,7 +135,8 @@ fn named_list(columns: &[SEXP], names: &[&str]) -> Robj {
 }
 
 /// The value of the table `q` over `columns`, a list of columns in their stored
-/// forms, the declared ones first, whose names are `names`.
+/// forms, the declared ones first, whose names are `names`; a value of no columns
+/// holds its `rows` in compact row names.
 ///
 /// # Safety
 ///
@@ -123,6 +147,7 @@ pub(crate) unsafe fn value(
     names: &[&str],
     facts: SEXP,
     lookup: &dyn TypeLookup,
+    rows: u64,
 ) -> Result<Robj> {
     unsafe {
         let n = xlen(columns);
@@ -135,6 +160,9 @@ pub(crate) unsafe fn value(
         let out = id.map(|id| {
             let id = Rf_protect(id);
             let x = own(crate::value::new(list, id));
+            if n == 0 && rows > 0 {
+                set_rows(x.get(), rows);
+            }
             Rf_unprotect(1);
             x
         });
@@ -279,7 +307,8 @@ pub(crate) fn assemble(
     let names: Vec<&str> = order.iter().map(|&i| given[i]).collect();
     let facts = facts_of(facts, def, &names);
     let list = List::from_values(&held);
-    unsafe { value(q, list.get(), &names, facts.get(), lookup) }
+    let rows = list_rows(fields);
+    unsafe { value(q, list.get(), &names, facts.get(), lookup, rows) }
 }
 
 /// The value of the table `q` of the columns of `fields`, whose names are
@@ -297,6 +326,9 @@ pub(crate) fn checked(
         .collect();
     let names: Vec<&str> = names.iter().map(String::as_str).collect();
     let draft = named_list(&cols, &names);
+    if let Some(n) = compact_rows(fields) {
+        set_rows(unsafe { draft.get() }, n);
+    }
     let errors = with_cache(|cache| {
         validate_access(RView::Draft(unsafe { draft.get() }, ""), q, lookup, cache)
     });
@@ -313,6 +345,7 @@ struct Held {
     names: Vec<String>,
     columns: SEXP,
     facts: SEXP,
+    rows: u64,
 }
 
 impl Held {
@@ -333,6 +366,7 @@ impl Held {
             names: names_of(x),
             columns: crate::value::fields(x),
             facts: crate::value::table_facts(x),
+            rows: list_rows(x),
         })
     }
 
@@ -440,9 +474,14 @@ fn all_facts(h: &Held, names: &[&str]) -> Result<Robj> {
     Ok(r)
 }
 
-/// The value of the columns at `at`, 0-based, over the columns of `columns`: of
-/// the type of `h` when they satisfy it, and otherwise a raven.
-fn with_columns(h: &Held, at: &[usize], columns: &dyn Fn(usize) -> SEXP) -> Result<Robj> {
+/// The value of the columns at `at`, 0-based, over the columns of `columns`, of
+/// `rows` rows: of the type of `h` when they satisfy it, and otherwise a raven.
+fn with_columns(
+    h: &Held,
+    at: &[usize],
+    rows: u64,
+    columns: &dyn Fn(usize) -> SEXP,
+) -> Result<Robj> {
     let names: Vec<&str> = at.iter().map(|&i| h.names[i].as_str()).collect();
     let set: HashSet<&str> = names.iter().copied().collect();
     let keeps = satisfies(h.def(), &set);
@@ -465,7 +504,7 @@ fn with_columns(h: &Held, at: &[usize], columns: &dyn Fn(usize) -> SEXP) -> Resu
     let names: Vec<&str> = order.iter().map(|&k| names[k]).collect();
     let facts = facts_of(unsafe { facts.get() }, def, &names);
     let list = named_list(&list, &names);
-    unsafe { value(&q, list.get(), &names, facts.get(), &*h.docs) }
+    unsafe { value(&q, list.get(), &names, facts.get(), &*h.docs, rows) }
 }
 
 /// The 0-based positions of the `TRUE` of a logical vector; `None` where one is
@@ -969,10 +1008,10 @@ fn table_get(x: Robj, i: Robj, j: Robj) -> Result<Robj> {
                 Err(m) => return Ok(refused(m)),
             }
         };
+        let n = h.rows as usize;
         if is_null(is) {
-            return with_columns(&h, &cols, &|k| h.column(k));
+            return with_columns(&h, &cols, h.rows, &|k| h.column(k));
         }
-        let n = list_rows(h.columns) as usize;
         let by_rule = sexptype(is) == SEXPTYPE::VECSXP;
         let asked = if by_rule {
             chosen(&h, unsafe { x.get() }, is)
@@ -1007,7 +1046,9 @@ fn table_get(x: Robj, i: Robj, j: Robj) -> Result<Robj> {
         let from: Vec<SEXP> = cols.iter().map(|&k| h.column(k)).collect();
         let rows = gathered(&from, &at);
         let place: HashMap<usize, usize> = cols.iter().enumerate().map(|(i, &k)| (k, i)).collect();
-        with_columns(&h, &cols, &|k| unsafe { rows[place[&k]].get() })
+        with_columns(&h, &cols, at.len() as u64, &|k| unsafe {
+            rows[place[&k]].get()
+        })
     })
 }
 
@@ -1103,6 +1144,10 @@ pub(crate) fn replaced(
         &pick.iter().map(|&i| cols[i]).collect::<Vec<_>>(),
         &pick.iter().map(|&i| names[i]).collect::<Vec<_>>(),
     );
+    // The rows of a table of no columns are those of each column it takes.
+    if h.names.is_empty() && h.rows > 0 {
+        set_rows(unsafe { draft.get() }, h.rows);
+    }
     let mut columns = columns;
     if let Some(k) = keep
         && !part(names[k])
@@ -1126,6 +1171,10 @@ pub(crate) fn replaced(
         return Ok(Err(errors));
     }
     let list = named_list(&cols, &names);
+    // A table that has or keeps no columns keeps its rows.
+    if (h.names.is_empty() || names.is_empty()) && h.rows > 0 {
+        set_rows(unsafe { list.get() }, h.rows);
+    }
     // The unit and the description of an extra column are those of its vector.
     let facts = facts_without(h.facts, &changed);
     assemble(
@@ -1177,9 +1226,7 @@ fn renamed(x: &Robj, from: &Robj, to: &Robj) -> Result<Robj> {
     for (&k, name) in at.iter().zip(&given) {
         let name = name.as_deref().unwrap_or_default();
         if !rtemis_r8::access::is_column_name(name) {
-            return Ok(refused(format!(
-                "`{name}` is not a name of a column: a name is not empty and does not begin with `$`"
-            )));
+            return Ok(refused(rtemis_r8::name::column_name_text(name)));
         }
         names[k as usize] = name.to_string();
     }
@@ -1248,7 +1295,7 @@ fn renamed(x: &Robj, from: &Robj, to: &Robj) -> Result<Robj> {
     let refs: Vec<&str> = order.iter().map(|&k| refs[k]).collect();
     let facts = facts_of(unsafe { facts.get() }, def, &refs);
     let list = named_list(&list, &refs);
-    unsafe { value(&q, list.get(), &refs, facts.get(), &*h.docs) }
+    unsafe { value(&q, list.get(), &refs, facts.get(), &*h.docs, h.rows) }
 }
 
 /// The key of a missing cell, above every other.
@@ -1597,7 +1644,7 @@ fn table_sort(x: Robj, by: Robj, descending: Robj) -> Result<Robj> {
                 h.names[*k as usize]
             )));
         }
-        let n = list_rows(h.columns) as usize;
+        let n = h.rows as usize;
         let mut at: Vec<u32> = (0..n as u32).collect();
         for k in by.iter().rev() {
             let keys = sort_keys(h.column(*k as usize), down.contains(k));
@@ -1608,7 +1655,7 @@ fn table_sort(x: Robj, by: Robj, descending: Robj) -> Result<Robj> {
         let cols: Vec<usize> = (0..h.names.len()).collect();
         let from: Vec<SEXP> = cols.iter().map(|&k| h.column(k)).collect();
         let rows = gathered(&from, &at);
-        with_columns(&h, &cols, &|k| unsafe { rows[k].get() })
+        with_columns(&h, &cols, h.rows, &|k| unsafe { rows[k].get() })
     })
 }
 
@@ -1640,17 +1687,11 @@ fn r8_table_columns(x: Robj) -> Result<List> {
                 companion_of.push(None);
             }
             None => {
-                let t = crate::rview::infer_column(h.column(i));
-                let of = match &t {
-                    Some(FieldType::Option { inner, .. }) => Some(inner.as_ref()),
-                    other => other.as_ref(),
-                };
-                // The type of an extra column has no constraints.
-                ty.push(match of {
-                    Some(FieldType::Double(_)) => "double".to_string(),
-                    Some(t) => rtemis_r8::ir::notation::notation(t),
-                    None => String::new(),
-                });
+                ty.push(
+                    extra_type(h.column(i), k)
+                        .map(|t| rtemis_r8::ir::notation::notation(&t))
+                        .unwrap_or_default(),
+                );
                 let f = rtemis_r8::access::Access::column_facts(v, k).unwrap_or_default();
                 unit.push(f.unit);
                 description.push(f.description);
@@ -1676,6 +1717,84 @@ fn r8_table_columns(x: Robj) -> Result<List> {
     Ok(out)
 }
 
+/// The type object of the columns of the table value `x`, as `r8schema()` gives
+/// it: `type_table()` of each column with its exact type, unit, and description,
+/// closed, with the rules of the value's type. An extra column has the type
+/// that its vector holds as a column of a raven.
+///
+/// @param x A value of a table.
+/// @return An `r8_field_type`.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_table_schema(x: Robj) -> Result<Robj> {
+    let h = Held::of(unsafe { x.get() }).map_err(fail)?;
+    let def = h.def();
+    let v = RView::Whole(unsafe { x.get() });
+    let mut columns = Vec::with_capacity(h.names.len());
+    for (i, k) in h.names.iter().enumerate() {
+        if let Some(c) = def.columns.iter().find(|c| c.name.as_str() == k) {
+            columns.push(c.clone());
+            continue;
+        }
+        let ty = extra_type(h.column(i), k)?;
+        let f = rtemis_r8::access::Access::column_facts(v, k).unwrap_or_default();
+        columns.push(rtemis_r8::ir::ColumnDef {
+            field: rtemis_r8::ir::FieldDef {
+                name: rtemis_r8::name::Name::column(k.as_str()).map_err(|e| fail(e.to_string()))?,
+                ty,
+                default: None,
+                description: f.description.unwrap_or_default().into(),
+                sensitive: false,
+                unit: f.unit.map(String::into_boxed_str),
+                resolve: None,
+                inherited_from: None,
+                extensions: None,
+            },
+            unique: false,
+            required: true,
+        });
+    }
+    let t = FieldType::Table {
+        columns: columns.into_boxed_slice(),
+        open: false,
+        rules: def.rules.clone().into(),
+    };
+    let mut out = crate::irser::to_r(&t).map_err(|e| fail(e.to_string()))?;
+    out.set_class(["r8_field_type"])?;
+    Ok(out)
+}
+
+/// The type of the extra column `col`, named `k`, as `r8schema()` and
+/// `r8columns()` state it: the type its vector holds as a raven's column, a
+/// factor with every level of the column, also one that no row holds.
+fn extra_type(col: SEXP, k: &str) -> Result<FieldType> {
+    let ty = crate::rview::infer_column(col)
+        .ok_or_else(|| fail(format!("column `{k}` has no type of a column")))?;
+    Ok(match ty {
+        FieldType::Option { inner, .. } if matches!(*inner, FieldType::Factor { .. }) => {
+            rtemis_r8::ir::build::option(factor_levels(col, *inner))
+                .map_err(|e| fail(e.to_string()))?
+        }
+        FieldType::Factor { .. } => factor_levels(col, ty),
+        other => other,
+    })
+}
+
+/// The factor type `ty` of the column `col`, with the column's levels.
+fn factor_levels(col: SEXP, ty: FieldType) -> FieldType {
+    let levels: Option<Vec<String>> = strings(attr(col, crate::rview::sym_levels()))
+        .into_iter()
+        .map(|s| s.map(std::borrow::Cow::into_owned))
+        .collect();
+    match (ty, levels) {
+        (FieldType::Factor { ordered, .. }, Some(levels)) => {
+            rtemis_r8::ir::build::factor(Some(levels), ordered)
+        }
+        (ty, _) => ty,
+    }
+}
+
 /// The table value `x` with the facts `facts` of its extra columns.
 ///
 /// @param x A value of a table.
@@ -1687,8 +1806,66 @@ fn r8_table_columns(x: Robj) -> Result<List> {
 fn r8_table_set_facts(x: Robj, facts: Robj) -> Result<Robj> {
     let h = Held::of(unsafe { x.get() }).map_err(fail)?;
     let names: Vec<&str> = h.names.iter().map(String::as_str).collect();
+    if let Some(why) = facts_refused(unsafe { facts.get() }, &h, &names) {
+        return Ok(refused(why));
+    }
     let facts = facts_of(unsafe { facts.get() }, h.def(), &names);
-    unsafe { value(&h.q, h.columns, &names, facts.get(), &*h.docs) }
+    unsafe { value(&h.q, h.columns, &names, facts.get(), &*h.docs, h.rows) }
+}
+
+/// The first of `facts`, a named list by column, that does not hold for the
+/// table `h` of the columns `names`: a name that is no column, a declared column,
+/// whose facts are its type's, and a fact that the core refuses
+/// (`ColumnFacts::refused()`).
+fn facts_refused(facts: SEXP, h: &Held, names: &[&str]) -> Option<String> {
+    if is_null(facts) || sexptype(facts) != SEXPTYPE::VECSXP {
+        return None;
+    }
+    let keys = names_of(facts);
+    let given = |k: &str| -> rtemis_r8::access::ColumnFacts {
+        let mut out = rtemis_r8::access::ColumnFacts::default();
+        if let Some(f) =
+            crate::rview::list_member(facts, k).filter(|f| sexptype(*f) == SEXPTYPE::VECSXP)
+        {
+            let text = |n: &str| {
+                crate::rview::list_member(f, n)
+                    .and_then(|s| string_elt(s, 0))
+                    .map(std::borrow::Cow::into_owned)
+            };
+            out.unit = text("unit");
+            out.description = text("description");
+            out.of = text("of");
+        }
+        out
+    };
+    let all: Vec<rtemis_r8::access::ColumnFacts> = names.iter().map(|n| given(n)).collect();
+    let columns: Vec<rtemis_r8::access::FactColumn<'_>> = names
+        .iter()
+        .enumerate()
+        .map(|(i, n)| {
+            let c = h.column(i);
+            rtemis_r8::access::FactColumn {
+                name: n,
+                text: sexptype(c) == SEXPTYPE::STRSXP,
+                of: all[i].of.as_deref(),
+            }
+        })
+        .collect();
+    let def = h.def();
+    keys.iter().find_map(|k| {
+        if !names.contains(&k.as_str()) {
+            return Some(format!("`{k}` is not a column of `x`"));
+        }
+        if def.columns.iter().any(|c| c.field.name.as_str() == k) {
+            return Some(format!(
+                "column `{k}` is declared by `{}`, with its unit and description; Raven(x) gives a value without them",
+                h.q
+            ));
+        }
+        given(k)
+            .refused(k, &columns)
+            .map(|(_, m)| format!("the facts of column `{k}`: {m}"))
+    })
 }
 
 /// The rows of the table values `xs`, of one type and with the same columns.
@@ -1736,10 +1913,29 @@ fn bound(xs: &List) -> Result<Robj> {
             a == b
         };
         if !same {
-            return Ok(refused(format!(
-                "the units, descriptions, or `of` of the columns of value {} differ from those of the first; r8annotate() sets them",
-                k + 1
-            )));
+            let fact = |facts: SEXP, column: &str, name: &str| {
+                crate::rview::list_member(facts, column)
+                    .and_then(|f| crate::rview::list_member(f, name))
+                    .and_then(|t| string_elt(t, 0))
+                    .map(std::borrow::Cow::into_owned)
+            };
+            let differs = first.names.iter().find_map(|n| {
+                ["unit", "description", "of"]
+                    .into_iter()
+                    .find(|f| fact(first.facts, n, f) != fact(h.facts, n, f))
+                    .map(|f| (n, f))
+            });
+            return Ok(refused(match differs {
+                Some((column, f)) => format!(
+                    "the {} of column `{column}` of value {} differs from that of the first; r8annotate() sets the facts of a column",
+                    if f == "of" { "`of`" } else { f },
+                    k + 1
+                ),
+                None => format!(
+                    "the units, descriptions, or `of` of the columns of value {} differ from those of the first; r8annotate() sets them",
+                    k + 1
+                ),
+            }));
         }
         for (i, n) in first.names.iter().enumerate() {
             let (a, b) = (first.column(i), h.column(i));
@@ -1757,7 +1953,7 @@ fn bound(xs: &List) -> Result<Robj> {
             }
         }
     }
-    let rows: usize = held.iter().map(|h| list_rows(h.columns) as usize).sum();
+    let rows: usize = held.iter().map(|h| h.rows as usize).sum();
     if rows as u64 > MAX_ROWS {
         return Ok(refused(too_many_rows(rows as u64).message));
     }
@@ -1785,7 +1981,16 @@ fn bound(xs: &List) -> Result<Robj> {
             Err(errors) => problems(&errors),
         };
     }
-    unsafe { value(&first.q, list.get(), &names, first.facts, &*first.docs) }
+    unsafe {
+        value(
+            &first.q,
+            list.get(),
+            &names,
+            first.facts,
+            &*first.docs,
+            rows as u64,
+        )
+    }
 }
 
 fn attr_text(x: SEXP, name: &str) -> Vec<Option<String>> {
@@ -2136,7 +2341,7 @@ fn r8_table_calc(
         let units: Vec<Option<String>> = out.columns.iter().map(|c| c.unit.clone()).collect();
         let first: Robj = match &out.groups {
             Some(g) => g
-                .first
+                .shown
                 .iter()
                 .map(|&r| r as i32 + 1)
                 .collect::<Vec<i32>>()
@@ -2336,12 +2541,14 @@ extendr_module! {
     fn r8_table_new;
     fn r8_table_get;
     fn r8_table_columns;
+    fn r8_table_schema;
     fn r8_table_set_facts;
     fn r8_table_rename;
     fn r8_table_sort;
     fn r8_table_bind;
     fn r8_table_calc;
     fn r8_default_threads;
+    fn r8_set_math;
     fn r8_calc_mapped;
     fn r8_table_plan;
     fn r8_list_plan;

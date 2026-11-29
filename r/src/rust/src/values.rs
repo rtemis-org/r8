@@ -614,7 +614,7 @@ impl Encoder<'_> {
                     return self.err(
                         "r_row_names",
                         path,
-                        "a table has automatic row names; r8conform() resets them".to_string(),
+                        "a table holds no row names, and the data frame has row names other than 1 to n; r8to_raven(x, drop_rownames = TRUE) drops them, and r8to_raven(x, rownames_to = \"rowname\") keeps them in a column".to_string(),
                     );
                 }
             },
@@ -774,16 +774,7 @@ impl Encoder<'_> {
                 }
                 let facts: Map<String, Value> = extras
                     .iter()
-                    .filter_map(|(k, _, f)| {
-                        let mut o = Map::new();
-                        if let Some(u) = &f.unit {
-                            o.insert("unit".into(), Value::from(u.as_str()));
-                        }
-                        if let Some(d) = &f.description {
-                            o.insert("description".into(), Value::from(d.as_str()));
-                        }
-                        (!o.is_empty()).then(|| (k.to_string(), Value::Object(o)))
-                    })
+                    .filter_map(|(k, _, f)| f.members().map(|o| (k.to_string(), Value::Object(o))))
                     .collect();
                 if !facts.is_empty() {
                     m.insert("$facts".into(), Value::Object(facts));
@@ -1297,9 +1288,10 @@ impl Decoder<'_> {
                 r
             }
         };
+        let rows = crate::rview::list_rows(unsafe { df.get() });
         df = List::from_values(at.iter().map(|&i| cols[i].clone())).into();
         let names: Vec<&str> = at.iter().map(|&i| listed[i].as_str()).collect();
-        unsafe { crate::table::value(name, df.get(), &names, facts.get(), self.lookup) }
+        unsafe { crate::table::value(name, df.get(), &names, facts.get(), self.lookup, rows) }
     }
 
     fn json<'a, N: Node<'a>>(&self, v: N) -> Result<Robj> {

@@ -166,12 +166,12 @@ test_that("a document naming an unregistered type names its namespace", {
   )
 })
 
-test_that("r8schema() writes a dyn() field open or as its registered implementors", {
+test_that("r8to_json_schema() writes a dyn() field open or as its registered implementors", {
   e <- dyn_types("dyn6")
-  open <- R8:::r8_json_parse(r8schema(e$Model))
+  open <- R8:::r8_json_parse(r8to_json_schema(e$Model))
   algo <- open[["properties"]][["algo"]][["anyOf"]][[1L]]
   expect_identical(algo[["x-r8"]][["dyn"]], "dyn6::Algorithm")
-  closed <- R8:::r8_json_parse(r8schema(e$Model, closed = TRUE))
+  closed <- R8:::r8_json_parse(r8to_json_schema(e$Model, closed = TRUE))
   alts <- closed[["properties"]][["algo"]][["anyOf"]][[1L]][["anyOf"]]
   tags <- vapply(
     alts,

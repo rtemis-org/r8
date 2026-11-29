@@ -80,6 +80,8 @@ pub enum BuildError {
     /// An array literal in a rule that holds an operand other than a
     /// constant.
     ArrayLiteral,
+    /// `c()` in a rule holds `NA`, which is missing for every value.
+    ArrayMissing,
     /// The variant operand of `is_variant()` that is not a string.
     VariantName,
     /// A list of strings that is not a character vector.
@@ -202,6 +204,9 @@ impl fmt::Display for BuildError {
             ),
             BuildError::InfiniteConstant => f.write_str("A number in a rule is finite."),
             BuildError::ArrayLiteral => f.write_str("c() in a rule holds literal values."),
+            BuildError::ArrayMissing => f.write_str(
+                "c() in a rule holds no NA, which is missing for every value; is.na() tests a missing value.",
+            ),
             BuildError::NotStrings { arg } => write!(f, "`{arg}` is a character vector."),
             BuildError::NotFieldType => f.write_str(
                 "A field type is a type_*(), vec(), option(), btree_map(), or index_map() call, or an R8 type.",
@@ -635,8 +640,30 @@ pub fn is_constant(x: &Logic) -> bool {
     matches!(x, Logic::Bool(_) | Logic::Number(_) | Logic::String(_))
 }
 
+/// Whether a rule's operand is the missing constant, or arithmetic of constants
+/// of which one is missing, such as `-NA` and `NA + 1`: missing for every value.
+pub fn is_missing_constant(x: &Logic) -> bool {
+    use super::Operator as O;
+    match x {
+        Logic::Null => true,
+        Logic::Call {
+            op: O::Add | O::Sub | O::Mul | O::Div | O::Mod,
+            args,
+            ..
+        } => {
+            args.iter()
+                .all(|a| is_constant(a) || is_missing_constant(a))
+                && args.iter().any(is_missing_constant)
+        }
+        _ => false,
+    }
+}
+
 /// An array literal of a rule, `c(...)`, whose items are constants.
 pub fn array_literal(items: Vec<Logic>) -> Built<Logic> {
+    if items.iter().any(is_missing_constant) {
+        return Err(BuildError::ArrayMissing);
+    }
     if items.iter().all(is_constant) {
         Ok(Logic::Array(items.into_boxed_slice()))
     } else {

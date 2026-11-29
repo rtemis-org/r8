@@ -29,9 +29,10 @@ read, as \code{\link[=r8read_table]{r8read_table()}} reads them.}
 \value{
 A value of the struct \code{R8io::InferenceReport}: \code{rows}; \code{types}, the named
 list of the type of each column, \code{option()} of it where the column has a missing
-cell; \code{columns}, a table of each column's type, how it was reached (\code{inferred},
-\code{kept}, \verb{few cells}, \verb{text again}, \code{identifiers}, or \code{factor}), its cells, its
-missing cells, the share of its cells that fit, and its distinct values;
+cell; \code{columns}, a table of each column's type, the basis of the type,
+\code{type_basis} (\code{inferred}, \code{kept}, \verb{few cells}, \verb{text again}, \code{identifiers}, or
+\verb{few values}), its cells, its missing cells, the share of its cells that fit, and
+its distinct values;
 \code{replaced}, a table of the texts read as missing cells or as other values;
 \code{unread}, a table of the texts that do not read; and \code{na_strings_in}, by column,
 the texts that \code{"smart"} made missing.

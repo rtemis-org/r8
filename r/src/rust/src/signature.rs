@@ -140,12 +140,8 @@ impl Test {
             Test::Double(t) => {
                 if is_scalar(x, SEXPTYPE::REALSXP) {
                     let v = unsafe { *REAL(x) };
-                    // A negative zero is stored as zero.
-                    let negative_zero = v == 0.0 && v.is_sign_negative();
-                    outcome(
-                        !rtemis_r8::access::is_na_real(v) && !negative_zero && t.admits(v),
-                        PASS,
-                    )
+                    // A negative zero passes as it is, as the validator keeps it.
+                    outcome(!rtemis_r8::access::is_na_real(v) && t.admits(v), PASS)
                 } else if is_scalar(x, SEXPTYPE::INTSXP) {
                     let v = unsafe { *INTEGER(x) };
                     outcome(v != i32::MIN && t.admits(f64::from(v)), TO_DOUBLE)
@@ -859,6 +855,38 @@ fn r8_check_args(key: Robj, values: Robj) -> Result<Robj> {
     })
 }
 
+/// Validates the constants of a map, each against the type of its parameter
+/// alone, before the first call; a rule of the function, which may read the
+/// item, is checked at each call.
+///
+/// @param key The function's key, a symbol.
+/// @param values List: The constants, by the names of their parameters.
+/// @return `NULL` when every constant passes, or the problems, of class
+///   `r8_problems`.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_check_constants(key: Robj, values: List) -> Result<Robj> {
+    let sig = signature(unsafe { key.get() }).ok_or_else(no_signature)?;
+    let docs = crate::declare::registry().snapshot();
+    let mut errors = Vec::new();
+    for (name, v) in values.iter() {
+        if let Some(slot) = sig.slots.iter().find(|s| &*s.name == name) {
+            errors.extend(errors_of(
+                unsafe { v.get() },
+                &slot.ty,
+                &docs,
+                Some(&slot.name),
+            ));
+        }
+    }
+    if errors.is_empty() {
+        Ok(().into())
+    } else {
+        problems(&errors)
+    }
+}
+
 /// The validation of the values of the forced parameters, `list`, whose tests
 /// did not pass: the errors, or for each forced parameter its value in its
 /// stored form where that differs from the value given.
@@ -1154,6 +1182,7 @@ extendr_module! {
     fn r8_type_notation;
     fn r8_method_returns;
     fn r8_check_args;
+    fn r8_check_constants;
     fn r8_check_result;
     fn r8_stored_form;
 }

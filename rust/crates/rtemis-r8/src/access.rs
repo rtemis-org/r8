@@ -336,6 +336,7 @@ pub struct Table<'a, A> {
 
 /// What a value says of an extra column of a table beyond its type.
 #[derive(Debug, Clone, Default, PartialEq)]
+#[non_exhaustive]
 pub struct ColumnFacts {
     /// The unit of the cells.
     pub unit: Option<String>,
@@ -346,10 +347,84 @@ pub struct ColumnFacts {
     pub of: Option<String>,
 }
 
-/// Whether `name` is a name that an extra column of a table may have: a
-/// document keeps the names that begin with `$`.
+/// A column of a table as the checks of facts read it: its name, whether it
+/// holds texts, and the column that its fact `of` names.
+#[derive(Debug, Clone, Copy)]
+pub struct FactColumn<'a> {
+    /// The name.
+    pub name: &'a str,
+    /// Whether its cells are texts.
+    pub text: bool,
+    /// The column that its fact `of` names.
+    pub of: Option<&'a str>,
+}
+
+impl ColumnFacts {
+    /// The first fact of the column `name` that does not hold, as the code of its
+    /// problem and its message, among `columns`, the columns of its table: a unit
+    /// is not empty and has no surrounding spaces (`unit_blank`); a description is
+    /// not empty (`description_blank`); and `of` names another column of the
+    /// table, which holds no `of` of its own, from a column of text
+    /// (`column_of`).
+    pub fn refused(
+        &self,
+        name: &str,
+        columns: &[FactColumn<'_>],
+    ) -> Option<(&'static str, String)> {
+        if let Some(unit) = &self.unit
+            && (unit.is_empty() || unit.trim() != unit)
+        {
+            return Some((
+                "unit_blank",
+                "a unit is not empty and has no surrounding spaces".to_string(),
+            ));
+        }
+        if self.description.as_deref() == Some("") {
+            return Some((
+                "description_blank",
+                "a description is not empty".to_string(),
+            ));
+        }
+        let of = self.of.as_deref()?;
+        let named = columns.iter().find(|c| c.name == of);
+        let own = columns.iter().find(|c| c.name == name);
+        let why = match named {
+            None => format!("`of` names another column of the table; `{of}` is not a column"),
+            Some(_) if of == name => {
+                format!("`of` names another column of the table; `{of}` is the column itself")
+            }
+            Some(_) if own.is_some_and(|c| !c.text) => {
+                format!("`of` is a fact of a column of text, and `{name}` holds no texts")
+            }
+            Some(c) if c.of.is_some() => format!(
+                "`of` names a column that holds no `of` of its own; `{of}` is `of` `{}`",
+                c.of.unwrap_or_default()
+            ),
+            Some(_) => return None,
+        };
+        Some(("column_of", why))
+    }
+
+    /// The facts as the members of their object in `"$facts"`, by name; `None`
+    /// where the column has none.
+    pub fn members(&self) -> Option<serde_json::Map<String, serde_json::Value>> {
+        let mut m = serde_json::Map::new();
+        for (k, v) in [
+            ("description", &self.description),
+            ("of", &self.of),
+            ("unit", &self.unit),
+        ] {
+            if let Some(v) = v {
+                m.insert(k.into(), serde_json::Value::from(v.as_str()));
+            }
+        }
+        (!m.is_empty()).then_some(m)
+    }
+}
+
+/// Whether `name` is the name of a column of a table ([`crate::name::is_column_name`]).
 pub fn is_column_name(name: &str) -> bool {
-    !name.is_empty() && !name.starts_with('$')
+    crate::name::is_column_name(name)
 }
 
 /// The 1-based codes of a factor: `i32::MIN` for a missing cell, and, in

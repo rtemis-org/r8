@@ -268,7 +268,9 @@ rule_lines <- function(rules, indent) {
 #' @param fields List: The fields of a declaration.
 #' @param indent Character: The indentation.
 #'
-#' @return Character: One line per field, `name: type = default`.
+#' @return Character: One line per field, `name: type [unit] = default`, and its
+#'   description on the next line. A name that R does not parse as a symbol is
+#'   quoted with backticks.
 #'
 #' @keywords internal
 #' @noRd
@@ -276,13 +278,20 @@ field_lines <- function(fields, indent) {
   vapply(
     fields,
     function(f) {
+      name <- f[["name"]]
+      unit <- f[["unit"]]
+      description <- f[["description"]]
       paste0(
         indent,
-        f[["name"]],
+        if (identical(make.names(name), name)) name else paste0("`", name, "`"),
         ": ",
         plain_notation(r8_type_notation(f[["type"]])),
+        if (!is.null(unit) && nzchar(unit)) paste0(" [", unit, "]"),
         if (!is.null(f[["default"]])) {
           paste0(" = ", declared_default_text(f))
+        },
+        if (!is.null(description) && nzchar(description)) {
+          paste0("\n", indent, "  ", description)
         }
       )
     },
@@ -378,12 +387,13 @@ format.r8_type <- function(x, ...) {
     ),
     unlist(lapply(ir[["variants"]], variant_lines))
   )
-  c(
+  lines <- c(
     header,
     described(ir[["description"]]),
     members,
     rule_lines(ir[["rules"]], "  ")
   )
+  unlist(strsplit(lines, "\n", fixed = TRUE))
 } # /R8::format.r8_type
 
 
@@ -422,7 +432,18 @@ print.r8_type <- function(x, ...) print_lines(x)
 #' @rdname r8_format
 #' @export
 format.r8_field_type <- function(x, ...) {
-  paste("<r8 field type>", type_text(x))
+  ir <- unclass(x)
+  if (!identical(ir[["kind"]], "table")) {
+    return(paste("<r8 field type>", type_text(x)))
+  }
+  # A table, one line per column, as a table type prints.
+  lines <- c(
+    "<r8 field type> table",
+    field_lines(ir[["columns"]], "  "),
+    if (isTRUE(ir[["open"]])) "  and other columns",
+    rule_lines(ir[["rules"]], "  ")
+  )
+  unlist(strsplit(lines, "\n", fixed = TRUE))
 } # /R8::format.r8_field_type
 
 #' @rdname r8_format

@@ -8,12 +8,21 @@
 use std::borrow::Cow;
 use std::fmt;
 
-/// The form of a delimited text.
+/// The form of a delimited text. A host builds it from `default()` and its setters.
 #[derive(Debug, Clone, Copy)]
+#[non_exhaustive]
 pub struct Options {
     /// The character between two cells, an ASCII character other than a quote and
     /// the ends of a line.
     pub delimiter: u8,
+}
+
+impl Options {
+    /// With `delimiter`.
+    pub fn delimiter(mut self, delimiter: u8) -> Self {
+        self.delimiter = delimiter;
+        self
+    }
 }
 
 impl Default for Options {

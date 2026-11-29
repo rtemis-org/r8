@@ -136,12 +136,45 @@ fn yes() -> bool {
     true
 }
 
+/// The name of a declared column, any name of a column
+/// ([`crate::name::is_column_name`]), in place of the identifier of a field.
+struct ColumnName(Name);
+
+impl Serialize for ColumnName {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        self.0.serialize(s)
+    }
+}
+
+impl<'de> Deserialize<'de> for ColumnName {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        let s = String::deserialize(d)?;
+        Name::column(s)
+            .map(ColumnName)
+            .map_err(serde::de::Error::custom)
+    }
+}
+
+#[cfg(feature = "schema")]
+impl schemars::JsonSchema for ColumnName {
+    fn schema_name() -> std::borrow::Cow<'static, str> {
+        "ColumnName".into()
+    }
+    fn json_schema(_: &mut schemars::SchemaGenerator) -> schemars::Schema {
+        schemars::json_schema!({
+            "description": "The name of a column: not empty, not beginning with `$`, and without a control character.",
+            "type": "string",
+            "pattern": "^[^$\\u0000-\\u001f\\u007f-\\u009f][^\\u0000-\\u001f\\u007f-\\u009f]*$"
+        })
+    }
+}
+
 /// The JSON form of a [`ColumnDef`].
 #[derive(Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 struct ColumnJson {
-    name: Name,
+    name: ColumnName,
     #[serde(rename = "type")]
     ty: FieldType,
     #[serde(
@@ -175,7 +208,7 @@ impl Serialize for ColumnDef {
     fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
         let f = &self.field;
         ColumnJson {
-            name: f.name.clone(),
+            name: ColumnName(f.name.clone()),
             ty: f.ty.clone(),
             default: f.default.clone(),
             description: f.description.clone(),
@@ -194,7 +227,7 @@ impl<'de> Deserialize<'de> for ColumnDef {
         let c = ColumnJson::deserialize(d)?;
         Ok(ColumnDef {
             field: FieldDef {
-                name: c.name,
+                name: c.name.0,
                 ty: c.ty,
                 default: c.default,
                 description: c.description,

@@ -962,7 +962,7 @@ pub(crate) fn logic(x: SEXP) -> Built<Logic> {
                         | Operator::Ge
                         | Operator::In
                 );
-                if compares && operands.iter().any(|o| matches!(o, Logic::Null)) {
+                if compares && operands.iter().any(build::is_missing_constant) {
                     return Err(BuildError::MissingComparison { expr: deparsed(x) });
                 }
                 Ok(build::call(op, operands))

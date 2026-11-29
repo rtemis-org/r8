@@ -224,7 +224,7 @@ from_text <- function(s) {
 #' @export
 r8convert <- function(x, type) {
   if (!inherits(type, "r8_type")) {
-    r8_abort("`type` is an R8 type object.", class = "r8_type_error")
+    refuse_argument("r8convert", "type", type, "type")
   }
   target <- attr(type, "r8_name")
   r8 <- is_value(x)
@@ -309,7 +309,7 @@ r8convert <- function(x, type) {
 #' @export
 r8converter <- function(type) {
   if (!inherits(type, "r8_type")) {
-    r8_abort("`type` is an R8 type object.", class = "r8_type_error")
+    refuse_argument("r8converter", "type", type, "type")
   }
   force(type)
   structure(
@@ -437,6 +437,8 @@ declare_conversion <- function(converter, source, fn, env) {
 # %% .onLoad ----
 .onLoad <- function(libname, pkgname) {
   list2env(r8_native_symbols(), envir = .r8_native)
+  # An unknown value of the option waits for the first call that reads it.
+  try(sync_math(), silent = TRUE)
   for (w in rule_word_names()) {
     assign(w, TRUE, envir = .r8_rule_words)
   }

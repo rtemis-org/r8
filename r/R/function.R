@@ -39,7 +39,7 @@
 #' package's Rust code: a function marked `#[r8::function]` of the same name,
 #' listed in `functions` of the package's `r8::exports!`. The declaration stays
 #' the function's: its parameters, types, defaults, descriptions, rules, return
-#' type, help page, and [r8schema()]. Each call checks and converts the
+#' type, help page, and [r8to_json_schema()]. Each call checks and converts the
 #' arguments, evaluates every parameter, a default written in R included, and
 #' passes the values to the Rust function in the order of the parameters, `...`
 #' as a list; the result is checked as an R body's is. An error that the Rust
@@ -95,9 +95,12 @@ new_function <- function(
     )
   }
   if (!is.function(fn) || is.primitive(fn) || inherits(fn, "r8_function")) {
-    r8_abort(
-      "`fn` is a function, such as function(x = arg_double()) x.",
-      class = "r8_declaration_error"
+    refuse_argument(
+      "new_function",
+      "fn",
+      fn,
+      "function_body",
+      "r8_declaration_error"
     )
   }
   if (
@@ -483,10 +486,7 @@ rust_body <- function(fn) {
 #' @export
 r8rust_signature <- function(f) {
   if (!inherits(f, "r8_function")) {
-    r8_abort(
-      "`f` is a typed function of new_function().",
-      class = "r8_type_error"
-    )
+    refuse_argument("r8rust_signature", "f", f, "typed_function")
   }
   qname <- attr(f, "r8_function")
   if (is.null(r8_function_ir(qname)) && !is.null(attr(f, "r8_record"))) {
@@ -575,8 +575,27 @@ function_unregistered <- function(key, env, ...) {
     if (!nzchar(pkg)) {
       pkg <- r8_namespace_owner(sub("::.*$", "", key))
     }
-    if (nzchar(pkg) && requireNamespace(pkg, quietly = TRUE)) {
-      return(invisible(NULL))
+    if (nzchar(pkg)) {
+      loaded <- tryCatch(
+        {
+          loadNamespace(pkg)
+          TRUE
+        },
+        error = function(e) e
+      )
+      if (isTRUE(loaded)) {
+        return(invisible(NULL))
+      }
+      r8_abort(
+        "`",
+        key,
+        "()` is not registered, and its package `",
+        pkg,
+        "` does not load: ",
+        conditionMessage(loaded),
+        class = "r8_dispatch_error",
+        data = list(parent = loaded)
+      )
     }
     r8_abort(
       "`",

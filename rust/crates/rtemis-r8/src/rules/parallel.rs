@@ -40,21 +40,36 @@ pub(super) fn over_rows<T: Send>(
     let bounds: Vec<(usize, usize)> = (0..threads)
         .map(|t| (rows * t / threads, rows * (t + 1) / threads))
         .collect();
+    // A range that panics stops the others through the cancel flag.
+    let run = |lo: usize, hi: usize| {
+        let r = catch_unwind(AssertUnwindSafe(|| f(lo, hi, &cancel)));
+        if r.is_err() {
+            cancel.store(true, Ordering::Relaxed);
+        }
+        r
+    };
     std::thread::scope(|s| {
         let others: Vec<_> = bounds[1..]
             .iter()
             .map(|&(lo, hi)| {
-                let (f, cancel) = (&f, &cancel);
-                s.spawn(move || f(lo, hi, cancel))
+                let run = &run;
+                // A platform without threads, such as webR, runs the range on
+                // the calling thread.
+                let handle = std::thread::Builder::new()
+                    .spawn_scoped(s, move || run(lo, hi))
+                    .ok();
+                (handle, lo, hi)
             })
             .collect();
-        let first = catch_unwind(AssertUnwindSafe(|| f(bounds[0].0, bounds[0].1, &cancel)));
-        if first.is_err() {
-            cancel.store(true, Ordering::Relaxed);
-        }
-        let rest: Vec<_> = others.into_iter().map(|h| h.join()).collect();
-        let first = first.unwrap_or_else(|p| resume_unwind(p));
-        let mut out = vec![first];
+        let first = run(bounds[0].0, bounds[0].1);
+        let rest: Vec<_> = others
+            .into_iter()
+            .map(|(handle, lo, hi)| match handle {
+                Some(h) => h.join().unwrap_or_else(Err),
+                None => run(lo, hi),
+            })
+            .collect();
+        let mut out = vec![first.unwrap_or_else(|p| resume_unwind(p))];
         for r in rest {
             out.push(r.unwrap_or_else(|p| resume_unwind(p)));
         }

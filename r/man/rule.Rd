@@ -119,6 +119,13 @@ sum, rounded once, and \code{mean()} that sum over the count; and
 \code{==} on a double computed by arithmetic, \code{sum()}, or \code{mean()} is a declaration
 error, since rounding makes it inexact: \code{abs(sum(p) - 1) <= 1e-9} states the
 tolerance.
+
+A power other than \code{x^2}, which is \code{x * x}, \code{exp()}, and \code{log()} take the
+platform's math library, as R does, so a result equals R's on the same
+machine and may differ in its last bit between platforms.
+\code{options(r8.math = "portable")} takes a library of Rust, the crate \code{libm},
+whose results are the same bits on every platform and in every host. R8 reads
+the option when it loads and when a function of tables or a check runs.
 }
 
 \section{Rules of rules}{

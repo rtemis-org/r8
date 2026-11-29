@@ -145,7 +145,7 @@ test_that("From converts through r8convert(), Type@from(), and r8converter()", {
     class = "r8_dispatch_error"
   )
   expect_error(Money@nothing, class = "r8_dispatch_error")
-  expect_match(r8declaration(Money), "MoneyS")
+  expect_match(r8to_json(Money), "MoneyS")
 })
 
 test_that("a converter is the generic of the conversions to its target", {

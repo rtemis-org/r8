@@ -1,8 +1,27 @@
 # R8 0.7.0
 
+- `r8schema(x)` gives the R8 type object that states what `x` is: a type or a typed function itself, the type of a struct or enum value, and the columns of a table as `type_table()`, with every level of a factor, units, and descriptions, which `new_table_type(columns = )` takes. The JSON Schema of a type, or of a typed function's arguments, is `r8to_json_schema(x, closed)`.
+- `r8to_json()` writes a type, a typed function, and a field type as their declarations in R8's IR; `r8declaration()` is removed.
+- A declared table column takes any name that a column of a raven takes, such as `Sepal.Length` or `` `Age (years)` ``, and no column's name holds a control character.
+- `new_table_type(columns = )` takes a table type, and `new_struct(fields = )` a struct type; a call states the rules, and whether the table is open, of the type it copies.
+- The print of a type shows the unit and the description of each column and field.
+- An error of an argument that a function does not take names what the argument is and what the function takes, and, for a common mistake, the call that works: "`type` is a value of `demo::Point`; r8upcast() takes an R8 struct type object; r8schema(x) gives the type of a value."
 - `new_table()` is `new_table_type()`, and a table type prints as `<r8 table type ns::Name v1>`. The error of `type_table("Name")` names `new_table_type()`, and that of `new_table_type(list(...))` names `type_table()`.
 - The error of a table type for a column of texts where another type is declared names `R8.io::r8set_types()`, which reads texts as their types.
-- `r8annotate(x, of = c(crp.text = "crp"))` states that a column holds the original texts of another, `r8columns()` gives `of`, and a document writes it in `"$facts"`. `r8rename()` renames the column that `of` names, and a column loses `of` when its column is left out or replaced; `of` is outside `r8equal()` and `r8hash()`.
+- `r8annotate(x, of = c(crp.text = "crp"))` states that a column of text holds the original texts of another, which holds no `of` of its own; `r8columns()` gives `of`, and a document writes it in `"$facts"`. `r8rename()` renames the column that `of` names, and a column loses `of` when its column is left out or replaced; `of` is outside `r8equal()` and `r8hash()`.
+- A table of 64 columns or more prints, as a narrower one does.
+- A table holds no row names: `Raven()`, a table type's constructor, and a table field take a data frame whose row names are the default integers, as `head(iris)` leaves them, and refuse any other. `r8to_raven(x, rownames_to, drop_rownames)` converts a data frame, its row names kept in a new first column or dropped.
+- A table field of a struct takes a raven with its rows.
+- `r8columns()` writes a column's type as `r8schema()` states it, a factor with its levels.
+- A table of no columns keeps its rows: `Raven()` of a data frame of no columns, `r8select(x, character())`, the removal of the last column, `rbind()`, documents, and saved values; the first column it takes has one cell per row.
+- A table prints in a box of light lines, with a missing text as `<NA>` and missing cells in orange; `options(r8.table_style = "grid")` and `print(x, style = "grid")` give the grid without lines, which an output without UTF-8 prints too. Columns align by the display width of their texts, and a table of no rows prints its header in a closed box.
+- `r8upcast(x, Raven)` gives the raven of a value of any table type, and a typed argument of `Raven` that receives another table names it.
+- `r8map()` checks the constants of `args` against their parameters before its first call, and refuses a matrix, an array, a factor, a `Date`, and a `POSIXct` with the conversions that map them.
+- `options(r8.math = "portable")` computes powers other than `x^2`, `exp()`, and `log()` of R8's expressions with the Rust crate `libm`, the same bits on every platform; the default, `"platform"`, gives R's results on the same machine.
+- A comparison with `null` in a rule written in JSONLogic is refused, as in R, with `is_null` the test of an absent field; `v == -NA`, `v == NA + 1`, and `c(1, NA)` in a rule are refused as a comparison with `NA` is.
+- The key of a group of `0` and `-0`, or of `NA` and `NaN`, is `0` and `NA`, whatever the order of its rows; a sum whose exact value is the largest double is exact in every order of its rows.
+- `rbind()` of tables whose facts differ names the column and the fact.
+- A function of a package that does not register its declarations names `R8::r8register()`, and one whose package does not load gives the reason.
 - `.message(text, caller)` writes a message of R8, or of a package built on R8, as `r8map()` writes its own: to `message(event)` of the hook `r8.progress`, or by `message()` as `<timestamp> <text> [<caller>]`.
 
 # R8 0.6.0

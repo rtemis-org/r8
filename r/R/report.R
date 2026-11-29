@@ -67,19 +67,13 @@ r8check <- function(x, against, limit = 1000L, n_threads = NULL) {
       limit != round(limit) ||
       limit > .Machine[["integer.max"]]
   ) {
-    r8_abort(
-      "`limit` is a number of rows, such as 1000.",
-      class = "r8_argument_error"
-    )
+    refuse_argument("r8check", "limit", limit, "rows", "r8_argument_error")
   }
   against <- checked_against(against)
   type <- against[["type"]]
   table <- table_given(x)
   if (is.null(table) && is.null(type)) {
-    r8_abort(
-      "`x` is a table, such as Raven(data), or a data frame; rules read its rows.",
-      class = "r8_argument_error"
-    )
+    refuse_argument("r8check", "x", x, "table", "r8_argument_error")
   }
   if (is.null(table) || (!is.null(type) && !is_table_type(type))) {
     return(object_report(x, type))
@@ -164,7 +158,7 @@ r8validate <- function(x, against = NULL, complete = FALSE) {
     return(invisible(x))
   }
   if (!is_value(x)) {
-    value_required(x)
+    value_required(x, "r8validate")
   }
   res <- r8_value_check(x)
   if (!is.null(res)) {
@@ -208,9 +202,12 @@ checked_against <- function(against) {
     against <- list(against)
   }
   if (!is.list(against) || is.object(against) || length(against) == 0L) {
-    r8_abort(
-      "`against` is a rule(), a list of rules, or a type.",
-      class = "r8_argument_error"
+    refuse_argument(
+      "r8check",
+      "against",
+      against,
+      "against",
+      "r8_argument_error"
     )
   }
   rules <- as_rules(against, "against", "r8_argument_error")

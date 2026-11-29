@@ -1001,7 +1001,7 @@
       "additionalProperties": false,
       "properties": {
         "name": {
-          "$ref": "#/$defs/Name"
+          "$ref": "#/$defs/ColumnName"
         },
         "type": {
           "$ref": "#/$defs/FieldType"
@@ -1036,6 +1036,11 @@
         "type"
       ],
       "description": "The JSON form of a [`ColumnDef`]."
+    },
+    "ColumnName": {
+      "description": "The name of a column: not empty, not beginning with `$`, and without a control character.",
+      "type": "string",
+      "pattern": "^[^$\\u0000-\\u001f\\u007f-\\u009f][^\\u0000-\\u001f\\u007f-\\u009f]*$"
     },
     "RuleDef": {
       "type": "object",

@@ -343,7 +343,7 @@ display_impl <- function(x) {
 #'
 #' @keywords internal
 #' @noRd
-value_text <- function(x, summary = NULL) {
+value_text <- function(x, summary = NULL, style = NULL) {
   if (!is_value(x)) {
     return(as_r8_text(c(
       paste("This object", not_value_text(x)),
@@ -355,7 +355,7 @@ value_text <- function(x, summary = NULL) {
     note <- sub("^made", "Made", other[["message"]])
     # The fields of a saved Rust-stored value read under its own declaration only.
     layout <- tryCatch(
-      layout_value(x, summary = summary),
+      layout_value(x, summary = summary, style = style),
       error = function(e) r8text("<", value_type(x), ">")
     )
     return(c(
@@ -370,7 +370,7 @@ value_text <- function(x, summary = NULL) {
   if (inherits(x, "R8::Report")) {
     return(report_text(x))
   }
-  layout_value(x, summary = summary)
+  layout_value(x, summary = summary, style = style)
 } # /R8::value_text
 
 
@@ -389,15 +389,16 @@ value_text <- function(x, summary = NULL) {
 #'
 #' @keywords internal
 #' @noRd
-layout_value <- function(x, summary = NULL, head = 8L) {
+layout_value <- function(x, summary = NULL, head = 8L, style = NULL) {
   if (is.null(summary)) {
     parts <- r8_rust_stored_parts(x)
     if (!is.null(parts)) {
       summary <- r8_format_size(parts[["state"]])
     }
   }
-  copy <- unclass(x)
-  class(copy) <- oldClass(x)
+  # A duplicate that keeps the identity of the value; unclass() wraps a list of
+  # 64 elements or more in an object that is no value.
+  copy <- r8_value_copy(x)
   new_r8_text(r8_layout_value(
     copy,
     display_types(),
@@ -405,9 +406,57 @@ layout_value <- function(x, summary = NULL, head = 8L) {
     summary,
     as.integer(head),
     getOption("width", 80L),
-    isTRUE(l10n_info()[["UTF-8"]])
+    shows_unicode(),
+    table_style(style)
   ))
 } # /R8::layout_value
+
+
+# %% table_style ----
+#' The style of the print of a table
+#'
+#' @param style Optional character: The style given to the print, `NULL` for the
+#'   option `r8.table_style`.
+#'
+#' @return Character: The style, which the binding checks.
+#'
+#' @keywords internal
+#' @noRd
+table_style <- function(style = NULL) {
+  style <- style %||% getOption("r8.table_style", "box")
+  if (!is.character(style) || length(style) != 1L || is.na(style)) {
+    r8_abort(
+      "The style of a table is \"box\" or \"grid\": options(r8.table_style = \"grid\").",
+      class = "r8_argument_error"
+    )
+  }
+  style
+} # /R8::table_style
+
+
+# %% shows_unicode ----
+#' Whether the output shows characters outside ASCII
+#'
+#' A UTF-8 locale shows them, except in a knitr document whose output is LaTeX,
+#' whose fonts may lack the lines of a box.
+#'
+#' @return Logical.
+#'
+#' @keywords internal
+#' @noRd
+shows_unicode <- function() {
+  if (!isTRUE(l10n_info()[["UTF-8"]])) {
+    return(FALSE)
+  }
+  if (
+    isTRUE(getOption("knitr.in.progress")) &&
+      requireNamespace("knitr", quietly = TRUE)
+  ) {
+    latex <- getExportedValue("knitr", "is_latex_output")
+    return(!isTRUE(latex()))
+  }
+  TRUE
+} # /R8::shows_unicode
 
 
 # %% r8layout ----
@@ -464,10 +513,7 @@ r8layout <- function(x, head = 8L) {
       as.integer(head)
     )))
   }
-  r8_abort(
-    "`x` is an R8 value, a list, or a data frame.",
-    class = "r8_text_error"
-  )
+  refuse_argument("r8layout", "x", x, "layout", "r8_text_error")
 } # /R8::r8layout
 
 
@@ -871,6 +917,10 @@ with_print_state <- function(determined, theme, expr) {
 #'   applies. `NULL` reads `getOption("r8.html_style")`, then `"inline"`;
 #'   `print()`, knitr, and Jupyter read the option. Only for the output type
 #'   `"html"`.
+#' @param style Optional character \{"box", "grid"\}: The style of a table,
+#'   `"box"`, a box of light lines around the grid, or `"grid"`, the grid without
+#'   lines; `NULL` reads `getOption("r8.table_style")`, then `"box"`. An output
+#'   that shows no UTF-8, such as LaTeX of a knitr document, prints the grid.
 #' @param ... Passed to a `Display` impl by `format()`, and to a `Print`
 #'   impl by `print()`.
 #'
@@ -952,8 +1002,14 @@ format.r8_value <- function(
 # %% print.r8_value ----
 #' @rdname r8_value_text
 #' @export
-print.r8_value <- function(x, output_type = NULL, theme = NULL, ...) {
-  print(value_text(x), output_type = output_type, theme = theme)
+print.r8_value <- function(
+  x,
+  output_type = NULL,
+  theme = NULL,
+  style = NULL,
+  ...
+) {
+  print(value_text(x, style = style), output_type = output_type, theme = theme)
   invisible(x)
 } # /R8::print.r8_value
 

@@ -264,6 +264,28 @@ fn integer_key(x: i64) -> u64 {
     (x as u64) ^ (1 << 63)
 }
 
+/// The rows whose numbers among the key columns are a negative zero or a
+/// `NaN` that is no `NA`, which share a group with `0` and `NA`; `None` where
+/// no row is.
+fn odd_keys<'a, A: Access<'a>>(eval: &Eval<'a, A>, keys: usize, rows: usize) -> Option<Vec<bool>> {
+    let mut odd: Option<Vec<bool>> = None;
+    for k in 0..keys {
+        for lo in (0..rows).step_by(BLOCK) {
+            let hi = (lo + BLOCK).min(rows);
+            if let Block::Number(x, s) = eval.cells(k, lo, hi) {
+                for (i, &v) in x.all().iter().enumerate() {
+                    let missing =
+                        s.as_ref().is_some_and(|s| s[i] != 0) || crate::access::is_na_real(v);
+                    if !missing && ((v == 0.0 && v.is_sign_negative()) || v.is_nan()) {
+                        odd.get_or_insert_with(|| vec![false; rows])[lo + i] = true;
+                    }
+                }
+            }
+        }
+    }
+    odd
+}
+
 /// The keys of the rows of the column `k`, which order as `r8sort()` orders
 /// the column.
 fn column_keys<'a, A: Access<'a>>(eval: &Eval<'a, A>, k: usize, rows: usize) -> Vec<u64> {
@@ -388,10 +410,12 @@ fn integer_groups(x: &[i32]) -> Option<Groups> {
         .iter()
         .filter(|&&v| v != i32::MIN)
         .fold((i32::MAX, i32::MIN), |(lo, hi), &v| (lo.min(v), hi.max(v)));
+    // The range in 64 bits, so that a target of 32 bits takes the hash where
+    // it does not fit.
     let width = if lo > hi {
         1
     } else {
-        (i64::from(hi) - i64::from(lo)) as usize + 2
+        usize::try_from(i64::from(hi) - i64::from(lo) + 2).ok()?
     };
     if width > DIRECT.max(2 * rows) {
         return None;
@@ -504,20 +528,28 @@ fn group_ids(keys: &[Vec<u64>], rows: usize) -> Groups {
             .iter()
             .filter(|&&k| k != MISSING_KEY)
             .fold((u64::MAX, 0u64), |(lo, hi), &k| (lo.min(k), hi.max(k)));
-        // The places of the key's values, and one for a missing cell.
-        let width = if lo > hi { 1 } else { (hi - lo) as usize + 2 };
-        let place = |k: u64| {
-            if k == MISSING_KEY {
-                width - 1
-            } else {
-                (k - lo) as usize
-            }
+        // The places of the key's values, and one for a missing cell; the
+        // range in 64 bits, so that a target of 32 bits takes the hash where it
+        // does not fit.
+        let width = if lo > hi {
+            Some(1)
+        } else {
+            usize::try_from(hi - lo).ok().and_then(|w| w.checked_add(2))
         };
-        if sorted
-            && count
-                .checked_mul(width)
-                .is_some_and(|w| w <= DIRECT.max(2 * rows))
-        {
+        let direct = width.filter(|&w| {
+            sorted
+                && count
+                    .checked_mul(w)
+                    .is_some_and(|n| n <= DIRECT.max(2 * rows))
+        });
+        if let Some(width) = direct {
+            let place = |k: u64| {
+                if k == MISSING_KEY {
+                    width - 1
+                } else {
+                    (k - lo) as usize
+                }
+            };
             // Each place in use, by the group so far and the key's value,
             // takes its rank among those in use, which orders as the keys.
             let mut at = vec![u32::MAX; count * width];
@@ -868,13 +900,17 @@ fn prepared<'a, A: Access<'a>, R>(
             .then(|| eval.integers(0))
             .flatten()
             .and_then(|x| integer_groups(&x[..rows]));
-        Some(Arc::new(match one {
+        let groups = match one {
             Some(g) => g,
             None => {
                 let keys: Vec<Vec<u64>> =
                     (0..by.len()).map(|k| column_keys(&eval, k, rows)).collect();
                 group_ids(&keys, rows)
             }
+        };
+        Some(Arc::new(match odd_keys(&eval, by.len(), rows) {
+            Some(odd) => groups.showing(&odd),
+            None => groups,
         }))
     };
     then(scope, rows, groups, begun)

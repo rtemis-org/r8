@@ -52,10 +52,7 @@ type_name_of <- function(type) {
   if (is_value(type) && is.null(value_variant(type))) {
     return(value_type(type))
   }
-  r8_abort(
-    "`type` is an R8 struct type object or a value of one.",
-    class = "r8_type_error"
-  )
+  refuse_argument("r8ancestors", "type", type, "struct_type_or_value")
 } # /R8::type_name_of
 
 
@@ -68,10 +65,12 @@ type_name_of <- function(type) {
 #' from them. The result is valid: the child's rules include the
 #' ancestor's, which read the ancestor's fields only. `r8convert(x, Parent)`
 #' returns the same value, and an impl of the ancestor in compiled code
-#' receives it.
+#' receives it. A value of any table type upcasts to [Raven], as `Raven(x)` gives
+#' it, since every table dispatches as a raven after its own type.
 #'
-#' @param x A value of a struct with `extends`.
-#' @param type An R8 struct type object: `x`'s type or one of its ancestors.
+#' @param x A value of a struct with `extends`, or of a table.
+#' @param type An R8 struct type object: `x`'s type or one of its ancestors; or
+#'   [Raven] for a table.
 #'
 #' @return A value of `type`; `x` itself when `type` is its type.
 #'
@@ -84,11 +83,19 @@ type_name_of <- function(type) {
 #'
 #' @export
 r8upcast <- function(x, type) {
+  # Every table is a raven, as it dispatches.
+  if (
+    is_value(x) &&
+      inherits(x, "r8_table") &&
+      identical(attr(type, "r8_name", exact = TRUE), "R8::Raven")
+  ) {
+    return(Raven(x))
+  }
   if (!is_value(x) || !is.null(value_variant(x))) {
-    r8_abort("`x` is an R8 struct value.", class = "r8_type_error")
+    refuse_argument("r8upcast", "x", x, "struct_value")
   }
   if (!inherits(type, "r8_struct_type")) {
-    r8_abort("`type` is an R8 struct type object.", class = "r8_type_error")
+    refuse_argument("r8upcast", "type", type, "struct_type")
   }
   ensure_registered(type)
   require_current(x)

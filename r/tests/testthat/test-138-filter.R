@@ -174,7 +174,7 @@ test_that("a number with a sign is a constant", {
   declares(rule(y < 1e400), "A number in a rule is finite.")
   declares(rule(y %in% c(1, Inf)), "A number in a rule is finite.")
   declares(rule(y == NA), "compares with NA")
-  declares(rule(y %in% c(1, NA)), "literal values")
+  declares(rule(y %in% c(1, NA)), "c() in a rule holds no NA")
   # An error of a rule is that error, whatever the names in it.
   declares(r8filter(r, rule(y == NA)), "compares with NA")
   declares(r[rule(y == NA), ], "compares with NA")
@@ -201,7 +201,8 @@ test_that("a rule is checked against the columns before a row is read", {
   )
   expect_error(
     r8filter(x, TRUE),
-    "`rule` is a rule",
+    "`rule` is a logical value; r8filter() takes a rule",
+    fixed = TRUE,
     class = "r8_argument_error"
   )
   expect_error(

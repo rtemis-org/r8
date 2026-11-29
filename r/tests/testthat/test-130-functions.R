@@ -237,7 +237,10 @@ test_that("a declaration refuses what is no typed function", {
   }
   refuses(new_function("2a", function(x) x), "R8 name")
   refuses(new_function("f", sum), "`fn` is a function")
-  refuses(new_function("f", "x"), "`fn` is a function")
+  refuses(
+    new_function("f", "x"),
+    "`fn` is a string; new_function() takes a function"
+  )
   refuses(new_function("f", function(x) x, typed = "all"), "`typed` is")
   refuses(
     new_function("f", function(x) x, return_type = "Self"),

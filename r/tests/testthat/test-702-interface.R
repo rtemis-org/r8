@@ -52,6 +52,14 @@ scenario(
         "f <- R8:::r8_impl_fn('pkgr::Norm', 'pkgr::Signal', 'magnitude')",
         "cat('unwind', tryCatch(.Call(R8:::.r8_c_invoke, f, list(s)), error = function(e) conditionMessage(e)), '\\n')",
         "cat('status', suppressMessages(r8pkgAbi:::protect_status()), '\\n')",
+        "# A jump that a package's own .Call() catches, in R code that a map's hook",
+        "# runs inside R8's call, is the package's, and the map completes.",
+        "slow <- R8::new_function('slow', function(x = R8::arg_vec(R8::type_double())) { Sys.sleep(0.05); sum(x) }, return_type = R8::type_double())",
+        "options(r8.progress = list(begin = function(total, label, kind) 1L, update = function(h, current) suppressMessages(r8pkgAbi:::protect_status()), end = function(h, status) NULL))",
+        "tb <- R8::Raven(g = rep(letters[1:8], each = 2L), v = as.double(1:16))",
+        "m <- tryCatch(nrow(R8::r8map(tb, slow, by = 'g', columns = 'v', verbosity = 0L)), error = function(e) conditionMessage(e))",
+        "options(r8.progress = NULL)",
+        "cat('hooked', m, '\\n')",
         "invisible(R8::r8register('r8pkgR'))",
         "cat('again', magnitude(s), '\\n')",
         "# A closure kept after its package unloads refuses the call.",
@@ -77,6 +85,7 @@ scenario(
     expect_true("after 5 " %in% out, info = info)
     expect_true("unwind `by` is NA " %in% out, info = info)
     expect_true("status 2 " %in% out, info = info)
+    expect_true("hooked 8 " %in% out, info = info)
     expect_true("again 5 " %in% out, info = info)
     expect_true("unloaded TRUE " %in% out, info = info)
   }

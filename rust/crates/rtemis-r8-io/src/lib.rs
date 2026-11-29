@@ -25,9 +25,10 @@ mod write;
 pub use csv::{Cell, Csv, Malformed, MalformedKind, Options};
 pub use decode::{Encoding, NotText, decode};
 pub use read::{
-    Categoricals, Column, ColumnSpec, Decided, How, Kind, Limits, MISSING_DATETIME,
-    MISSING_INTEGER, Profile, Read, ReadOptions, Recoded, Refused, Replaced, Replacement, Scalar,
-    Texts, Unread, UnreadCell, Width, missing_double, read_stored, text_column_name,
+    Categoricals, Column, ColumnSpec, Decided, Decision, Kind, Limits, MISSING_DATETIME,
+    MISSING_INTEGER, Placed, Profile, Read, ReadOptions, Recoded, Refusal, Refused, Replaced,
+    Replacement, Scalar, Texts, TypeBasis, Unread, UnreadCell, Width, missing_double, read_stored,
+    refused, text_column_name,
 };
 pub use smart::Places;
 pub use stored::{Stored, Zone, number_text};

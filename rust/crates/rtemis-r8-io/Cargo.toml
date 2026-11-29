@@ -19,13 +19,15 @@ exclude = ["tests/fixtures", "tests/parquet.rs", "tests/corpus.rs"]
 all-features = true
 
 [features]
-## Reading and writing Parquet files, with the codecs snappy, gzip, lz4, and zstd.
+## Reading and writing Parquet files, with the codecs snappy, gzip, and lz4, all in Rust.
 parquet = ["dep:parquet"]
+## The codec zstd of Parquet files, whose C code `zstd-sys` compiles.
+parquet-zstd = ["parquet", "parquet/zstd"]
 
 [dependencies]
 jiff = { version = "0.2", default-features = false, features = ["std", "tzdb-bundle-always"] }
 memchr = "2"
-parquet = { version = "60", default-features = false, features = ["snap", "flate2-zlib-rs", "lz4", "zstd"], optional = true }
+parquet = { version = "60", default-features = false, features = ["snap", "flate2-zlib-rs", "lz4"], optional = true }
 rtemis-r8 = { path = "../rtemis-r8", version = "0.7" }
 
 [dev-dependencies]

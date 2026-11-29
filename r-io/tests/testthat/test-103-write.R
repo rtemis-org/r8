@@ -48,7 +48,13 @@ test_that("a table that is written reads back as it was", {
   for (ext in c(".csv", ".tsv", ".parquet")) {
     f <- tempfile(fileext = ext)
     expect_identical(r8write_table(x, f), f)
-    expect_true(R8::r8equal(r8read_table(f, T), x))
+    # A CSV file keeps a text equal to a missing code where quotes mark texts.
+    back <- if (identical(ext, ".parquet")) {
+      r8read_table(f, T)
+    } else {
+      r8read_table(f, T, na_quoted = FALSE)
+    }
+    expect_true(R8::r8equal(back, x))
     unlink(f)
   }
 })

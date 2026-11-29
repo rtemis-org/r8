@@ -15,6 +15,7 @@ r8set_types(
   limits_in = NULL,
   categorical_text_max_levels = NULL,
   categorical_integer_max_levels = NULL,
+  keep_text_in = NULL,
   time_zone = "UTC",
   verbosity = 1L
 )
@@ -30,7 +31,7 @@ length.}
 \item{infer_types}{Character \{"none", "strict", "smart"\}: How the other columns
 of text are read.}
 
-\item{na_strings, na_strings_in, recode_in, limits, limits_in, categorical_text_max_levels, categorical_integer_max_levels, time_zone, verbosity}{As \code{\link[=r8read_table]{r8read_table()}} takes them.}
+\item{na_strings, na_strings_in, recode_in, limits, limits_in, categorical_text_max_levels, categorical_integer_max_levels, keep_text_in, time_zone, verbosity}{As \code{\link[=r8read_table]{r8read_table()}} takes them.}
 }
 \value{
 An \link[R8:Raven]{R8::Raven}, whose columns of \code{types} satisfy their types; raises
@@ -40,12 +41,15 @@ An \link[R8:Raven]{R8::Raven}, whose columns of \code{types} satisfy their types
 \code{r8set_types()} gives the table with each column that \code{types} names converted to
 its type: a column of text read as a file's column of that declared type is read,
 a column of the type kept, and a column of another type converted where its values
-are of the type exactly (a whole double as an integer, an integer within 2^53 as a
-double, a date-time at midnight as a date, and any value as text). With
+are of the type exactly (a whole double as an integer, an integer that a double
+holds exactly as a double, a date-time at midnight as a date, and any value as
+text). With
 \code{infer_types} of \code{"smart"} or \code{"strict"}, the other columns of text are inferred,
 as \code{\link[=r8read_table]{r8read_table()}} infers them, so that \code{r8set_types(x, infer_types = "smart")}
 decides and converts in one call. The other columns stay as they are. A text that
 does not read is an error that lists each text, with the call that completes it.
+\code{keep_text_in} keeps the original texts of the columns it names, each in a column
+\verb{<name>.text} after it, as \code{\link[=r8read_table]{r8read_table()}} keeps them.
 }
 \examples{
 raw <- data.frame(id = c("1", "2", "3"), glucose = c("5.4", "pending", "6.1"))

@@ -1205,19 +1205,7 @@ impl<'l, S: Sink> Emitter<'l, S> {
             .collect();
         let facts: serde_json::Map<String, Value> = extras
             .iter()
-            .filter_map(|(k, _, f)| {
-                let mut m = serde_json::Map::new();
-                if let Some(d) = &f.description {
-                    m.insert("description".into(), Value::from(d.as_str()));
-                }
-                if let Some(o) = &f.of {
-                    m.insert("of".into(), Value::from(o.as_str()));
-                }
-                if let Some(u) = &f.unit {
-                    m.insert("unit".into(), Value::from(u.as_str()));
-                }
-                (!m.is_empty()).then(|| (k.to_string(), Value::Object(m)))
-            })
+            .filter_map(|(k, _, f)| f.members().map(|m| (k.to_string(), Value::Object(m))))
             .collect();
         enum Member {
             Column(usize),

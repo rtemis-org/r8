@@ -35,11 +35,16 @@ resources = ["dep:libc"]
 rtemis-r8-macros = { path = "../rtemis-r8-macros", version = "0.7", optional = true }
 schemars = { version = "1", optional = true }
 hashbrown = { version = "0.17", default-features = false, features = ["default-hasher"] }
+# The portable library of powers, exponentials, and logarithms (`math`).
+libm = "0.2"
 regex = "1"
 ryu-js = "0.2"
 sha2 = "0.11"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["float_roundtrip", "preserve_order"] }
+# The display widths of texts, so that wide characters keep the columns of a
+# printed table aligned.
+unicode-width = "0.2"
 
 [target.'cfg(unix)'.dependencies]
 libc = { version = "0.2", optional = true }

@@ -129,7 +129,7 @@ test_that("a check of a file reports each column's type and the replaced texts",
   rep <- r8check_file(f, T, infer_types = "smart", limits = limits(below = 0.5))
   columns <- as.list(rep$columns)
   expect_identical(
-    columns$decided,
+    columns$type_basis,
     c("identifiers", "declared", "inferred", "inferred", "inferred", "inferred")
   )
   expect_identical(columns$missing[[3L]], 2L)
@@ -157,11 +157,11 @@ test_that("r8infer() gives the types of a table in memory and what they rest on"
   expect_identical(rep$na_strings_in, list(glucose = c("pending", "?")))
   expect_identical(as.list(rep$unread)$text, "<0.3")
   columns <- as.list(rep$columns)
-  expect_identical(columns$decided[columns$column == "sex"], "factor")
+  expect_identical(columns$type_basis[columns$column == "sex"], "few values")
   expect_identical(columns$distinct[columns$column == "id"], 40L)
   # A column that is not text keeps its type.
   kept <- r8infer(data.frame(a = c(1.5, 2), b = c("1", "2")))
-  expect_identical(as.list(kept$columns)$decided, c("kept", "few cells"))
+  expect_identical(as.list(kept$columns)$type_basis, c("kept", "few cells"))
   expect_match(paste(format(rep), collapse = "\n"), "InferenceReport")
 })
 
@@ -222,4 +222,31 @@ test_that("r8set_types() converts columns by their types, or infers them", {
     "r8infer() gives it as `$types`",
     "r8_argument_error"
   )
+})
+
+test_that("recode_in and limits_in are checked against the type that smart decides", {
+  f <- file_of("x", rep("12", 12L))
+  refuses(
+    r8read_table(f, infer_types = "smart", recode_in = list(x = c("12" = 99L))),
+    "which reads as it is: `infer_types = \"smart\"` reads `x` as integer",
+    "r8_argument_error"
+  )
+  g <- file_of("x", rep("abc", 12L))
+  refuses(
+    r8read_table(
+      g,
+      infer_types = "smart",
+      limits_in = list(x = limits(below = 0.5))
+    ),
+    "`limits_in` names `x`, which `infer_types = \"smart\"` reads as text",
+    "r8_argument_error"
+  )
+  # A fraction of `recode_in` makes a column of integers double.
+  x <- r8read_table(
+    f,
+    infer_types = "smart",
+    recode_in = list(x = c("<0.3" = 0.15)),
+    verbosity = 0L
+  )
+  expect_identical(x$x, rep(12, 12L))
 })

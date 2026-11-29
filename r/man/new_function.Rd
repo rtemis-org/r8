@@ -72,7 +72,7 @@ A function of a package whose body is exactly \code{\link[=rust]{rust()}} has it
 package's Rust code: a function marked \verb{#[r8::function]} of the same name,
 listed in \code{functions} of the package's \verb{r8::exports!}. The declaration stays
 the function's: its parameters, types, defaults, descriptions, rules, return
-type, help page, and \code{\link[=r8schema]{r8schema()}}. Each call checks and converts the
+type, help page, and \code{\link[=r8to_json_schema]{r8to_json_schema()}}. Each call checks and converts the
 arguments, evaluates every parameter, a default written in R included, and
 passes the values to the Rust function in the order of the parameters, \code{...}
 as a list; the result is checked as an R body's is. An error that the Rust

@@ -7,11 +7,9 @@ use rtemis_r8_io::{
 };
 
 fn spec(kind: Kind, keep_text: bool) -> ColumnSpec {
-    ColumnSpec {
-        missing: vec![String::new(), "NA".to_string()],
-        keep_text,
-        ..ColumnSpec::new(kind)
-    }
+    ColumnSpec::new(kind)
+        .missing(vec![String::new(), "NA".to_string()])
+        .keep_text(keep_text)
 }
 
 fn all(t: &Texts) -> Vec<Option<&str>> {
@@ -51,11 +49,9 @@ fn stored_cells_keep_their_texts() {
         Stored::Double(2.5),
         Stored::Double(3.5),
     ];
-    let specs = [ColumnSpec {
-        missing_here: vec!["-99".to_string()],
-        recode: vec![("2.5".to_string(), Scalar::Integer(2))],
-        ..spec(Kind::Integer, true)
-    }];
+    let specs = [spec(Kind::Integer, true)
+        .missing_here(vec!["-99".to_string()])
+        .recode(vec![("2.5".to_string(), Scalar::Integer(2))])];
     let r = read_stored(
         &specs,
         5,

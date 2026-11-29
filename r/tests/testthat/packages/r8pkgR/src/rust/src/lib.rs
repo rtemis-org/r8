@@ -77,7 +77,7 @@ impl r8::Display for Signal {
 #[r8(rule(
     id = "seed_below_count",
     invariant = r#"{"<": [{"var": "seed"}, {"var": "count"}]}"#,
-    when = r#"{"!==": [{"var": "seed"}, null]}"#,
+    when = r#"{"!": {"is_null": {"var": "seed"}}}"#,
     message = "The seed is below the count."
 ))]
 #[r8(rule(
