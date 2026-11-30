@@ -299,10 +299,11 @@ fn integer_key(x: i64) -> u64 {
 
 /// The rows whose numbers among the key columns are a negative zero or a
 /// `NaN` that is no `NA`, which share a group with `0` and `NA`; `None` where
-/// no row is.
+/// no row is. Only a column of doubles holds such a number, so the others are
+/// not read.
 fn odd_keys<'a, A: Access<'a>>(eval: &Eval<'a, A>, keys: usize, rows: usize) -> Option<Vec<bool>> {
     let mut odd: Option<Vec<bool>> = None;
-    for k in 0..keys {
+    for k in (0..keys).filter(|&k| eval.is_double(k)) {
         for lo in (0..rows).step_by(BLOCK) {
             let hi = (lo + BLOCK).min(rows);
             if let Block::Number(x, s) = eval.cells(k, lo, hi) {

@@ -31,7 +31,7 @@ W <- max(tables$columns)
 # The captions that name the headline configuration.
 size_text <- paste0(format(R, big.mark = ",", scientific = FALSE), " rows and ", W, " columns")
 cap <- list(
-  `tbl-summary` = paste0("R8, base R, and data.table on a table of ", size_text, " without missing cells: the median time of each operation on one thread and on the default threads, and R8's peak memory beside the least peak memory of base R and data.table. Lower is less time or less memory."),
+  `tbl-summary` = paste0("R8, base R, and data.table on a table of ", size_text, " without missing cells: the median time of each operation on one thread and on the default threads (R8 ", meta$threads$r8_default, ", data.table ", meta$threads$data_table_default, "), and R8's peak memory beside the least peak memory of base R and data.table. Lower is less time or less memory."),
   `fig-filter` = paste0("Filters and selections of a table of ", size_text, ", by system. Median times; lower is less time."),
   `fig-sort` = paste0("Descending sorts of a table of ", size_text, " by one or three keys of numbers or of texts, by system. Median times; lower is less time."),
   `fig-bind` = paste0("A bind of 2 and of 100 tables whose rows make a table of ", size_text, ", by system. Median times; lower is less time."),
@@ -47,28 +47,26 @@ m <- function(scenario, system, threads = "1", metric = "time", kind = "table",
   v <- medians[key_of(kind, rows, columns, missing, groups, key, threads, scenario, system, metric)]
   if (length(v) == 0L || is.na(v)) NA_real_ else unname(v)
 }
-# Each system on each thread setting it runs on.
-variants <- list(
-  "R8" = c("R8", "1"),
-  "R8, default threads" = c("R8", "default"),
-  "base R" = c("base R", "1"),
-  "data.table" = c("data.table", "1"),
-  "data.table, default threads" = c("data.table", "default"),
-  "collapse" = c("collapse", "1"),
-  "dplyr" = c("dplyr", "1"),
-  "DuckDB" = c("DuckDB", "1"),
-  "DuckDB, default threads" = c("DuckDB", "default")
+# Each system on each thread setting it runs on, labeled by its threads, which
+# the run records (`meta$threads`).
+threads_label <- function(n) {
+  if (is.null(n) || is.na(n)) "default threads" else if (n == 1) "1 thread" else paste(n, "threads")
+}
+L <- c(
+  r8 = "R8, 1 thread",
+  r8d = paste0("R8, ", threads_label(meta$threads$r8_default)),
+  dt = "data.table, 1 thread",
+  dtd = paste0("data.table, ", threads_label(meta$threads$data_table_default)),
+  duck = "DuckDB, 1 thread",
+  duckd = paste0("DuckDB, ", threads_label(meta$threads$duckdb_default))
 )
-colors <- c(
-  "R8" = rtemis_colors[["teal"]],
-  "R8, default threads" = rtemis_colors[["green"]],
-  "base R" = rtemis_colors[["blue"]],
-  "data.table" = rtemis_colors[["orange"]],
-  "data.table, default threads" = rtemis_colors[["light_orange"]],
-  "collapse" = rtemis_colors[["magenta"]],
-  "dplyr" = rtemis_colors[["purple"]],
-  "DuckDB" = rtemis_colors[["sunset_gold"]],
-  "DuckDB, default threads" = rtemis_colors[["terracotta"]]
+variants <- stats::setNames(
+  list(c("R8", "1"), c("R8", "default"), c("base R", "1"), c("data.table", "1"), c("data.table", "default"), c("collapse", "1"), c("dplyr", "1"), c("DuckDB", "1"), c("DuckDB", "default")),
+  c(L[["r8"]], L[["r8d"]], "base R", L[["dt"]], L[["dtd"]], "collapse", "dplyr", L[["duck"]], L[["duckd"]])
+)
+colors <- stats::setNames(
+  c(rtemis_colors[["teal"]], rtemis_colors[["green"]], rtemis_colors[["blue"]], rtemis_colors[["orange"]], rtemis_colors[["light_orange"]], rtemis_colors[["magenta"]], rtemis_colors[["purple"]], rtemis_colors[["sunset_gold"]], rtemis_colors[["terracotta"]]),
+  names(variants)
 )
 code <- meta$code
 label_of <- function(id) {
@@ -231,7 +229,7 @@ if (length(progress_runs) == 0L) {
     progress_tab[["Last / first"]] <- ifelse(is.na(progress_ratio), "", sprintf("%.2f", progress_ratio))
   }
   cat(
-    "R8 alone, on its default threads, in each run of the tier `quick` in the progress directory, in the order the runs started: ",
+    "R8 alone, on its default threads (", paste(unique(unlist(lapply(progress_runs, function(f) unique(jsonlite::stream_in(file(f), verbose = FALSE)$r8_threads)))), collapse = " or "), "), in each run of the tier `quick` in the progress directory, in the order the runs started: ",
     paste0("`", progress_labels, "`", collapse = ", "),
     ". Each figure is the median time of the run's rounds; the last column is the last run's time over the first's.\n\n",
     sep = ""
@@ -268,7 +266,9 @@ summary_table <- do.call(rbind, lapply(ops, function(id) {
     check.names = FALSE
   )
 }))
-knitr::kable(summary_table[, 1:8], align = "lrrrrrrr")
+shown_table <- summary_table[, 1:8]
+names(shown_table)[match(c("R8", "data.table", "R8, default threads", "data.table, default threads"), names(shown_table))] <- c(L[["r8"]], L[["dt"]], L[["r8d"]], L[["dtd"]])
+knitr::kable(shown_table, align = "lrrrrrrr")
 ```
 
 On one thread, R8's median time is the lowest of the three systems in `r sum(summary_table$lowest)` of these `r nrow(summary_table)` operations; on any thread setting, R8's least median is the lowest in `r sum(summary_table$lowest_any)`. The sections below show each operation with every system that runs it, and [All measurements](#all-measurements) gives every size, width, and setting of the run.
@@ -417,7 +417,7 @@ panels(ids_of("compute"))
 @fig-compute shows a column computed by element, `d1 * d1 + 1`, and the rows and the mean of `d1` in each group of `s1`, of `r format(min(1e4, R), big.mark = ",")` groups.
 
 - **A column computed by element**: R8 evaluates `calc()` in Rust, with its checks of the expression against the columns and of each value; base R and data.table evaluate R's vectorized arithmetic. R8 takes `r shown(m("calc_element", "R8"))`, base R `r shown(m("calc_element", "base R"))`.
-- **A grouped summary**: R8 takes `r shown(m("summarize_grouped", "R8"))` on one thread and `r shown(m("summarize_grouped", "R8", "default"))` on the default threads; data.table `r shown(m("summarize_grouped", "data.table"))` and `r shown(m("summarize_grouped", "data.table", "default"))`; collapse `r shown(m("summarize_grouped", "collapse"))`. [Summaries](#summaries) measures summaries by kinds of keys and numbers of groups.
+- **A grouped summary**: R8 takes `r shown(m("summarize_grouped", "R8"))` on one thread and `r shown(m("summarize_grouped", "R8", "default"))` on its `r meta$threads$r8_default` threads; data.table `r shown(m("summarize_grouped", "data.table"))` and `r shown(m("summarize_grouped", "data.table", "default"))`; collapse `r shown(m("summarize_grouped", "collapse"))`. [Summaries](#summaries) measures summaries by kinds of keys and numbers of groups.
 
 ## Set and rename
 
@@ -542,7 +542,7 @@ draw_bar(klabel, series, horizontal = TRUE, palette = unname(colors[of]), xlab =
 rid <- c(ids_of("summaries"))
 rid <- rid[!grepl("^summary_by_key$|^tuner", rid)]
 kinds <- c(summary_median_missing = "summary_missing", summary_mean_sum_strict = "summary_missing", summary_mean_sum_na_rm = "summary_missing", rows_group_size = "summary_rows", rows_bmi = "summary_rows")
-of <- c("R8", "R8, default threads", "base R", "data.table", "data.table, default threads", "collapse", "dplyr")
+of <- c(L[["r8"]], L[["r8d"]], "base R", L[["dt"]], L[["dtd"]], "collapse", "dplyr")
 knitr::kable(do.call(rbind, lapply(rid, function(id) {
   cells <- vapply(of, function(n) shown(m(id, variants[[n]][[1L]], variants[[n]][[2L]], kind = kinds[[id]], rows = 1e7, columns = 0L, groups = 1e3)), "")
   data.frame(Operation = label_of(id), t(cells), check.names = FALSE)
@@ -556,7 +556,7 @@ knitr::kable(do.call(rbind, lapply(rid, function(id) {
 #| tbl-cap: "The maps of rtemis's tuner: 20 combinations of 10 resamples, 3 metrics, by system, on one thread. Median times per call."
 tid <- ids_of("summaries")
 tid <- tid[grepl("^tuner", tid)]
-of <- c("R8", "base R", "data.table", "collapse")
+of <- c(L[["r8"]], "base R", L[["dt"]], "collapse")
 knitr::kable(do.call(rbind, lapply(tid, function(id) {
   cells <- vapply(of, function(n) shown(m(id, variants[[n]][[1L]], variants[[n]][[2L]], kind = "tuner", rows = 200, columns = 4L, groups = 20), list(us, 1e6)), "")
   data.frame(Operation = label_of(id), t(cells), check.names = FALSE)
@@ -582,7 +582,7 @@ if (has_small) {
 #| fig-cap: "A call on a table of 10 rows, of 2 and of 50 columns, by operation and system, on one thread. Median time per call in µs; lower is less time."
 small_bars <- function(w) {
   ids <- unique(small$scenario[small$columns == w])
-  of <- c("R8", "base R", "data.table", "collapse")
+  of <- c(L[["r8"]], "base R", L[["dt"]], "collapse")
   series <- lapply(stats::setNames(of, of), function(n) {
     unname(vapply(ids, function(id) m(id, variants[[n]][[1L]], "1", rows = 10, columns = w) * 1e6, 0))
   })
@@ -603,7 +603,7 @@ draw_panels(lapply(sort(unique(small$columns)), small_bars), ncol = 2L)
 #| label: fig-peak
 #| fig-cap: !expr cap[["fig-peak"]]
 pids <- ops
-series <- lapply(stats::setNames(c("R8", "base R", "data.table"), c("R8", "base R", "data.table")), function(n) {
+series <- lapply(stats::setNames(c("R8", "base R", "data.table"), c(L[["r8"]], "base R", L[["dt"]])), function(n) {
   unname(vapply(pids, function(id) m(id, n, "1", metric = "rss_peak") / 2^20, 0))
 })
 draw_bar(vapply(pids, label_of, ""), series, horizontal = TRUE, palette = unname(colors[names(series)]), xlab = "MiB", height = 160 + 40 * length(pids))

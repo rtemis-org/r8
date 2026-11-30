@@ -198,7 +198,13 @@ tables_meta <- function(lib, label, started, ended, args) {
   rscript <- file.path(R.home("bin"), "Rscript")
   threads <- system2(
     rscript,
-    c("--vanilla", "-e", shQuote("cat(R8:::r8_default_threads(), data.table::getDTthreads())")),
+    c("--vanilla", "-e", shQuote(paste(
+      "duck <- if (requireNamespace('duckdb', quietly = TRUE)) {",
+      "con <- DBI::dbConnect(duckdb::duckdb());",
+      "n <- DBI::dbGetQuery(con, \"SELECT current_setting('threads') AS t\")$t;",
+      "DBI::dbDisconnect(con, shutdown = TRUE); n } else NA;",
+      "cat(R8:::r8_default_threads(), data.table::getDTthreads(), duck)"
+    ))),
     stdout = TRUE,
     env = paste0("R_LIBS=", paste(c(lib, .libPaths()), collapse = .Platform$path.sep))
   )
@@ -218,7 +224,7 @@ tables_meta <- function(lib, label, started, ended, args) {
         performance = sysctl("hw.perflevel0.physicalcpu"),
         efficiency = sysctl("hw.perflevel1.physicalcpu")
       ),
-      threads = list(r8_default = threads[[1L]], data_table_default = threads[[2L]]),
+      threads = list(r8_default = threads[[1L]], data_table_default = threads[[2L]], duckdb_default = threads[[3L]]),
       started = format(started, "%Y-%m-%dT%H:%M:%S%z"),
       ended = format(ended, "%Y-%m-%dT%H:%M:%S%z"),
       arguments = args[setdiff(names(args), c("library", "out"))]

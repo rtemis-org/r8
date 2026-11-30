@@ -1213,6 +1213,12 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
         }
     }
 
+    /// Whether the column `k` is of doubles, the one kind of column that holds
+    /// a negative zero or a `NaN`.
+    pub(super) fn is_double(&self, k: usize) -> bool {
+        matches!(self.columns[k], Column::Double(..))
+    }
+
     /// The host's keys of the strings of the column `k` from the row `lo`, of
     /// which equal ones have equal texts, where the host has them.
     pub(super) fn text_keys(&self, k: usize, lo: usize, out: &mut [usize]) -> bool {
