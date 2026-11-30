@@ -42,7 +42,7 @@ cap <- list(
   `fig-bind` = paste0("A bind of 2 and of 100 tables whose rows make a table of ", size_text, ", by system. Median times; lower is less time."),
   `fig-compute` = paste0("A column computed by element and a grouped summary of a table of ", size_text, ", by system. Median times; lower is less time."),
   `fig-change` = paste0("A column set from a vector, and a rename, of a table of ", size_text, ", by system: the median time and the peak memory beyond the table. Lower is less time or less memory."),
-  `fig-interop` = paste0("as.data.frame() and lm() of a table of ", size_text, ", by system. Median times; lower is less time."),
+  `fig-interop` = paste0("as.data.frame() of a table of ", size_text, ", by system. Median times; lower is less time."),
   `fig-peak` = paste0("The peak memory of each operation on a table of ", size_text, " beyond the table, by system, on one thread: the most resident memory of the process during the run beyond its resident memory at the run's start. Lower is less memory."),
   `tbl-missing` = paste0("The median time of each operation on a table of ", size_text, " with 5% of its cells missing, over its time without them, by system, on one thread.")
 )
@@ -338,9 +338,9 @@ A table of the run has `r paste(vapply(sort(unique(tables$rows)), rows_text, "")
 | Set a column from a vector | `r8set(v, list(z = z))` | `d$z <- z` | `dt[, z := z]` |
 | Rename one column | `r8rename(v, "d1", "d1_new")` | `names(d)[1] <- "d1_new"` | `setnames(dt, 1, "d1_new")` |
 | A table from a data frame | `r8to_raven(d)` | | `as.data.table(d)` |
-| `as.data.frame()` and `lm(d1 ~ d2 + i1 + l1)` | of the raven | of the data frame | of the data.table |
+| `as.data.frame()` | of the raven | of the data frame | of the data.table |
 
-A sort by three keys of numbers orders by `i1`, `i2`, and `d1`, and one by three keys of texts by `s1`, `s2`, and `s3`; the 2 columns hold one key of each kind, so the sorts by three keys, and `lm()`, run at 50 columns alone. The rule is a value made once (`rule(d1 < q)`, with `q` the quantile of the standard normal at 1%, 50%, or 99%); `calc()` is written inside each call. Base R's `[` with `which()` leaves out the rows where `d1` is missing, as R8's filter and data.table's do. Base R's and data.table's sorts put missing cells last, as R8's does; all three sort strings by code point.
+A sort by three keys of numbers orders by `i1`, `i2`, and `d1`, and one by three keys of texts by `s1`, `s2`, and `s3`; the 2 columns hold one key of each kind, so the sorts by three keys run at 50 columns alone. The rule is a value made once (`rule(d1 < q)`, with `q` the quantile of the standard normal at 1%, 50%, or 99%); `calc()` is written inside each call. Base R's `[` with `which()` leaves out the rows where `d1` is missing, as R8's filter and data.table's do. Base R's and data.table's sorts put missing cells last, as R8's does; all three sort strings by code point.
 
 ### What R8 does beyond the operation
 
@@ -358,7 +358,7 @@ R8's work in each operation is of four kinds: the operation itself (compiling an
 | Set a column from a vector | Checks that the vector is of a kind that a column holds, that its length is the table's rows, that a double column's values are finite or missing, and the rules of the table's type that read the column; shares the other columns without reading them. |
 | Rename | Checks that the new name is not empty, does not begin with `$`, and is distinct; checks no data where the new name is not one of the table type's declared columns. |
 | A table from a data frame | Checks every column, since values that enter R8 are not known to satisfy its types: a double column's values are finite or missing, a character column's strings are text (read from R's ASCII marks where every string has one, and string by string otherwise), a factor's codes lie within its levels; shares the columns without a copy. data.table's `as.data.table()` copies the columns and checks none. |
-| `as.data.frame()` and `lm()` | Gives a data frame that shares the raven's columns. |
+| `as.data.frame()` | Gives a data frame that shares the raven's columns. |
 
 The code of every operation, as the benchmark runs it, from `bench/tables/scenarios.R` at the run. `D$v` is the raven, `D$d` the data frame, and `D$dt` the data.table; `S` holds what the operation's setup builds, outside the time.
 
@@ -456,7 +456,7 @@ draw_panels(Filter(Negate(is.null), c(
 panels(ids_of("interop"))
 ```
 
-R's functions read a raven as a data frame (@fig-interop): `as.data.frame()` of a raven gives a data frame whose columns are views of the raven's (ALTREP vectors over the same memory), and `lm()` calls it through `model.frame()`. The peak of `as.data.frame()` is `r mib(m("as_data_frame", "R8", metric = "rss_peak"))` for a raven and `r mib(m("as_data_frame", "data.table", metric = "rss_peak"))` for a data.table, whose `as.data.frame()` copies the columns. `lm(d1 ~ d2 + i1 + l1)` takes `r shown(m("lm", "R8"))` on a raven, `r shown(m("lm", "base R"))` on a data frame, and `r shown(m("lm", "data.table"))` on a data.table.
+R's functions read a raven as a data frame (@fig-interop): `as.data.frame()` of a raven gives a data frame whose columns are views of the raven's (ALTREP vectors over the same memory). The peak of `as.data.frame()` is `r mib(m("as_data_frame", "R8", metric = "rss_peak"))` for a raven and `r mib(m("as_data_frame", "data.table", metric = "rss_peak"))` for a data.table, whose `as.data.frame()` copies the columns.
 
 ```{r}
 #| echo: false

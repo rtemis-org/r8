@@ -448,3 +448,32 @@ test_that("r8to_data_frame() gives the columns as a data frame", {
   )
   expect_error(r8to_data_frame(iris), class = "r8_error_check_table")
 })
+
+test_that("r8to_data_frame(copy = TRUE) gives columns of their own", {
+  r <- Raven(
+    i = 1:4,
+    d = c(1.5, NA, 3, 4),
+    s = c("a", NA, "c", "d"),
+    f = factor(c("lo", "hi", "lo", NA), levels = c("lo", "hi")),
+    t = as.Date("2026-01-01") + 0:3,
+    l = c(TRUE, FALSE, NA, TRUE)
+  )
+  copy <- r8to_data_frame(r, copy = TRUE)
+  expect_identical(copy, r8to_data_frame(r))
+  expect_identical(levels(copy$f), c("lo", "hi"))
+  # A table of no columns keeps its rows.
+  none <- r8to_data_frame(r8select(r, character()), copy = TRUE)
+  expect_identical(dim(none), c(4L, 0L))
+  expect_error(
+    r8to_data_frame(r, copy = NA),
+    class = "r8_error_check_flag_argument"
+  )
+  # A change in place of a copy leaves the table as it is.
+  skip_if_not_installed("data.table")
+  set <- getExportedValue("data.table", "set")
+  set(copy, 1L, "d", -1)
+  set(copy, 1L, "s", "z")
+  expect_identical(copy$d[[1L]], -1)
+  expect_identical(r$d, c(1.5, NA, 3, 4))
+  expect_identical(r$s, c("a", NA, "c", "d"))
+})

@@ -288,18 +288,6 @@ table_kind <- function(cfg) {
       data.table = sys(function(D, S) as.data.frame(D$dt))
     )
   ))
-  if (has("d2", "i1", "l1") && !small) {
-    add(scenario(
-      "lm",
-      "interop",
-      "lm(d1 ~ d2 + i1 + l1)",
-      systems = list(
-        R8 = sys(function(D, S) stats::lm(d1 ~ d2 + i1 + l1, data = D$v)),
-        `base R` = sys(function(D, S) stats::lm(d1 ~ d2 + i1 + l1, data = D$d)),
-        data.table = sys(function(D, S) stats::lm(d1 ~ d2 + i1 + l1, data = D$dt))
-      )
-    ))
-  }
   out
 }
 

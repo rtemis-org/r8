@@ -90,7 +90,7 @@ bench_configs <- function(
 # 10^6 rows and `QUICK_SMALL_ROUNDS` on 10 rows: in comparisons of one build
 # against itself, 10 rounds at 10^6 rows gave every ratio of medians within
 # 5%, and 7 did not; 4 rounds on 10 rows gave every ratio within 6%; one
-# round of the memory pass gave a peak 24% apart for lm(), whose transient
+# round of the memory pass gave peaks 24% apart for a call whose transient
 # peak the sampler of 10 ms reads in one process and misses in another
 # (raven's notes, "The benchmark of table operations: the baseline,
 # 2026-11-29").

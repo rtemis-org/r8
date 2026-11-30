@@ -31,6 +31,7 @@ use crate::rview::{
 #[allow(improper_ctypes)]
 unsafe extern "C" {
     fn SHALLOW_DUPLICATE_ATTRIB(to: SEXP, from: SEXP);
+    fn DUPLICATE_ATTRIB(to: SEXP, from: SEXP);
 }
 
 thread_local! {
@@ -2416,6 +2417,66 @@ fn r8_table_to_raven(x: Robj) -> Result<Robj> {
     unsafe { value_of(&q, &cols, h.names_of, facts.get(), &*h.docs, h.rows) }
 }
 
+/// Each column of the table value `x` as a vector of its own: a copy of the
+/// table's vector, with its attributes, which no other object shares and which
+/// R holds in memory, so that base R's loops over elements read it directly.
+///
+/// @param x A value of a table.
+/// @return List: The copies, in the order of the columns, or an object of class
+///   `r8_refused`.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_table_copy(x: Robj) -> Result<Robj> {
+    let h = match Held::of(unsafe { x.get() }) {
+        Ok(h) => h,
+        Err(m) => return Ok(refused(m)),
+    };
+    let n = h.names.len();
+    let out = own(unsafe { Rf_allocVector(SEXPTYPE::VECSXP, n as R_xlen_t) });
+    for i in 0..n {
+        unsafe { SET_VECTOR_ELT(out.get(), i as R_xlen_t, copied(h.column(i))) };
+    }
+    Ok(out)
+}
+
+/// A copy of the vector `x` in memory, unprotected: `Rf_duplicate()` of a vector
+/// that R holds in memory, and, of an ALTREP vector, a new vector of its
+/// elements, read by regions, with a copy of its attributes.
+fn copied(x: SEXP) -> SEXP {
+    unsafe {
+        if extendr_ffi::ALTREP(x) == 0 {
+            return Rf_duplicate(x);
+        }
+        let t = sexptype(x);
+        let n = xlen(x) as R_xlen_t;
+        let v = Rf_protect(Rf_allocVector(t, n));
+        match t {
+            SEXPTYPE::REALSXP => {
+                REAL_GET_REGION(x, 0, n, REAL(v));
+            }
+            SEXPTYPE::INTSXP => {
+                INTEGER_GET_REGION(x, 0, n, INTEGER(v));
+            }
+            SEXPTYPE::LGLSXP => {
+                LOGICAL_GET_REGION(x, 0, n, LOGICAL(v));
+            }
+            SEXPTYPE::STRSXP => {
+                for i in 0..n {
+                    SET_STRING_ELT(v, i, STRING_ELT(x, i));
+                }
+            }
+            _ => {
+                Rf_unprotect(1);
+                return Rf_duplicate(x);
+            }
+        }
+        DUPLICATE_ATTRIB(v, x);
+        Rf_unprotect(1);
+        v
+    }
+}
+
 /// The facts that the key columns `by` of the table value `x` keep in a
 /// summary, by key: the unit and the description of each, as `r8columns()`
 /// gives them; its fact `of` where that column is a key too; and the flags
@@ -3485,6 +3546,7 @@ extendr_module! {
     fn r8_table_facts;
     fn r8_key_facts;
     fn r8_table_to_raven;
+    fn r8_table_copy;
     fn r8_table_set;
     fn r8_table_set_facts;
     fn r8_table_rename;
