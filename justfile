@@ -89,7 +89,7 @@ bench-publish docs="~/Docs/docs-rtemis/src/r/r8" commit=`git rev-parse --short H
     cp "bench/results/{{ commit }}.code.json" {{ docs }}/_data/bench-code.json
     @echo "Published the run of {{ commit }}; clear {{ docs }}/_freeze/benchmarks and render with just render-r8 in docs-rtemis."
 
-# Run the benchmark of table operations (bench/tables/) on a release build of the tree and print its tables; with uncommitted changes, give label=<label> out=<directory>
+# Run the benchmark of table operations (bench/tables/) on a release build of the tree and print its tables; `just bench-tables quick` runs the tier `quick`; with uncommitted changes, give label=<label> out=<directory>
 bench-tables *args:
     sh bench/tables/bench.sh {{ args }}
 
@@ -97,13 +97,12 @@ bench-tables *args:
 bench-tables-install library mode="warm":
     sh bench/tables/install.sh {{ library }} {{ mode }}
 
-# Compare R8 in two libraries on the table benchmark: baseline=<library> candidate=<library> out=<stem>
+# Compare R8 in two libraries on the table benchmark: baseline=<library> candidate=<library> out=<stem>, and `quick` for the tier `quick`
 bench-tables-compare *args:
     Rscript --vanilla bench/tables/compare.R {{ args }}
 
-# Copy a run of the table benchmark (the stem of its files) into the R8 user guide, whose chapter benchmarks-tables.qmd renders it
-bench-tables-publish stem docs="~/Docs/docs-rtemis/src/r/r8":
+# Render the report of a run of the table benchmark (the stem of its files) from bench/tables/report.qmd into a local HTML file under out
+bench-tables-report stem out="target/bench-tables":
     test -f "{{ stem }}.tables.jsonl"
-    mkdir -p {{ docs }}/_data
-    cp "{{ stem }}.tables.jsonl" {{ docs }}/_data/bench-tables.jsonl
-    cp "{{ stem }}.tables.meta.json" {{ docs }}/_data/bench-tables-meta.json
+    mkdir -p {{ out }}
+    R8_BENCH_STEM="$(cd "$(dirname '{{ stem }}')" && pwd)/$(basename '{{ stem }}')" quarto render bench/tables/report.qmd --output-dir "$(cd {{ out }} && pwd)"

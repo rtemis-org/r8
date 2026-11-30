@@ -82,6 +82,40 @@ bench_configs <- function(
   out
 }
 
+# The tier `quick`: R8 alone, on its default threads, at 10^6 rows of 2
+# columns and of 15 (three of each kind, so that every scenario of a table
+# applies), without and with missing cells, with `QUICK_MEMORY_ROUNDS` rounds
+# of the memory pass; and the call on a table of 10 rows of 2 and of 15
+# columns, 10,000 calls a run. Its time pass runs `QUICK_ROUNDS` rounds at
+# 10^6 rows and `QUICK_SMALL_ROUNDS` on 10 rows: in comparisons of one build
+# against itself, 10 rounds at 10^6 rows gave every ratio of medians within
+# 5%, and 7 did not; 4 rounds on 10 rows gave every ratio within 6%; one
+# round of the memory pass gave a peak 24% apart for lm(), whose transient
+# peak the sampler of 10 ms reads in one process and misses in another
+# (raven's notes, "The benchmark of table operations: the baseline,
+# 2026-11-29").
+QUICK_ROUNDS <- 10L
+QUICK_SMALL_ROUNDS <- 4L
+QUICK_MEMORY_ROUNDS <- 3L
+
+quick_configs <- function() {
+  out <- list()
+  add <- function(...) out[[length(out) + 1L]] <<- list(...)
+  for (w in c(2L, 15L)) {
+    add(
+      kind = "table", rows = 10, columns = w, missing = "0", threads = "default",
+      calls = 10000L, passes = "time", systems = "R8", rounds = QUICK_SMALL_ROUNDS
+    )
+  }
+  for (w in c(2L, 15L)) for (m in c("0", "1")) {
+    add(
+      kind = "table", rows = 1e6, columns = w, missing = m, threads = "default",
+      calls = 0L, passes = c("time", "memory"), systems = "R8", rounds = QUICK_ROUNDS
+    )
+  }
+  out
+}
+
 config_name <- function(cfg, pass = NULL) {
   paste(
     c(

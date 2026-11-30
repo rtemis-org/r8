@@ -239,15 +239,11 @@ enum Chunk<'c> {
 fn chunk_ok(inner: &FieldType, optional: bool, chunk: Chunk) -> bool {
     let na_ok = |missing: bool, ok: bool| if missing { optional } else { ok };
     match (inner, chunk) {
-        (FieldType::Double(c), Chunk::F64(s)) => s
-            .iter()
-            .all(|&x| na_ok(crate::access::is_na_real(x), c.admits(x))),
+        (FieldType::Double(c), Chunk::F64(s)) => doubles_ok(c, optional, s),
         (FieldType::Double(c), Chunk::I32(s)) => s
             .iter()
             .all(|&x| na_ok(x == i32::MIN, c.admits(f64::from(x)))),
-        (FieldType::Integer(c), Chunk::I32(s)) => s
-            .iter()
-            .all(|&x| na_ok(x == i32::MIN, c.admits(i64::from(x)))),
+        (FieldType::Integer(c), Chunk::I32(s)) => integers_ok(c, optional, s),
         (FieldType::Integer(c), Chunk::F64(s)) => s.iter().all(|&x| {
             na_ok(
                 crate::access::is_na_real(x),
@@ -258,10 +254,92 @@ fn chunk_ok(inner: &FieldType, optional: bool, chunk: Chunk) -> bool {
     }
 }
 
+/// The number of items of a numeric sequence that a scan tests together.
+const BLOCK: usize = 64;
+
+/// Whether every double of `s` satisfies `c`, a missing one satisfying it when
+/// `optional`. Without a closed set of values, each block of [`BLOCK`] items is
+/// tested without a branch per item: its least and greatest numbers, which
+/// `f64::min()` and `f64::max()` find without regard to a `NaN`, against the
+/// bounds made inclusive (an exclusive bound's neighbor, `next_up()` or
+/// `next_down()`), and its items that are not finite numbers, which pass when
+/// each is a missing value and `optional`. A block that does not pass, one
+/// with an infinity, a `NaN`, a value outside the bounds, or a missing value
+/// that is not admitted, is read item by item.
+fn doubles_ok(c: &DoubleType, optional: bool, s: &[f64]) -> bool {
+    use crate::access::{has_non_finite, non_finite_are_missing};
+    let item = |x: f64| {
+        if crate::access::is_na_real(x) {
+            optional
+        } else {
+            c.admits(x)
+        }
+    };
+    if c.values.is_some() {
+        return s.iter().all(|&x| item(x));
+    }
+    let lo = match c.lower {
+        Some(b) if b.exclusive => b.value.next_up(),
+        Some(b) => b.value,
+        None => f64::NEG_INFINITY,
+    };
+    let hi = match c.upper {
+        Some(b) if b.exclusive => b.value.next_down(),
+        Some(b) => b.value,
+        None => f64::INFINITY,
+    };
+    let bounded = c.lower.is_some() || c.upper.is_some();
+    let within = |b: &[f64; BLOCK]| {
+        let least = b.iter().fold(f64::INFINITY, |m, &x| m.min(x));
+        let greatest = b.iter().fold(f64::NEG_INFINITY, |m, &x| m.max(x));
+        least >= lo && greatest <= hi
+    };
+    let fits = |b: &[f64; BLOCK]| {
+        (!bounded || within(b)) && (!has_non_finite(b) || (optional && non_finite_are_missing(b)))
+    };
+    let (blocks, rest) = s.as_chunks::<BLOCK>();
+    blocks.iter().all(|b| fits(b) || b.iter().all(|&x| item(x))) && rest.iter().all(|&x| item(x))
+}
+
+/// Whether every integer of `s` satisfies `c`, a missing one, R's
+/// `NA_integer_`, satisfying it when `optional`; the scan of [`doubles_ok`],
+/// where a missing integer lies below every bound.
+fn integers_ok(c: &IntegerType, optional: bool, s: &[i32]) -> bool {
+    let item = |x: i32| {
+        if x == i32::MIN {
+            optional
+        } else {
+            c.admits(i64::from(x))
+        }
+    };
+    if c.values.is_some() {
+        return s.iter().all(|&x| item(x));
+    }
+    let lo = match c.lower {
+        Some(b) if b.exclusive => b.value.saturating_add(1),
+        Some(b) => b.value,
+        None => -i32::MAX,
+    };
+    let hi = match c.upper {
+        Some(b) if b.exclusive => b.value.saturating_sub(1),
+        Some(b) => b.value,
+        None => i32::MAX,
+    };
+    // A missing integer lies below every bound and passes where `optional`.
+    let fits = |b: &[i32; BLOCK]| -> bool {
+        b.iter().fold(0u32, |f, &x| {
+            f | u32::from(!(((x >= lo) & (x <= hi)) | (optional & (x == i32::MIN))))
+        }) == 0
+    };
+    let (blocks, rest) = s.as_chunks::<BLOCK>();
+    blocks.iter().all(|b| fits(b) || b.iter().all(|&x| item(x))) && rest.iter().all(|&x| item(x))
+}
+
 /// Whether a scalar type has nothing to check in an item of its own host type:
 /// a logical, an integer, or a double without bounds, of which `NaN` and the
-/// infinities are values.
-fn is_unconstrained(ty: &FieldType) -> bool {
+/// infinities are values. A host's [`Access::holds_only`] answers for these
+/// types from the type of its sequence alone.
+pub fn is_unconstrained(ty: &FieldType) -> bool {
     match ty {
         FieldType::Logical => true,
         FieldType::Integer(c) => *c == IntegerType::default(),
@@ -664,10 +742,7 @@ impl<'l> Validator<'l, '_> {
         // A sequence held as one array, or read by region in chunks, is
         // scanned first; items are read one by one only when the scan finds a
         // problem.
-        if !unique
-            && ((optional && is_unconstrained(inner) && v.holds_only(inner))
-                || scan_clean(inner, optional, v, n))
-        {
+        if !unique && ((optional && v.holds_only(inner)) || scan_clean(inner, optional, v, n)) {
             return;
         }
         let mut seen: HashSet<Key> = HashSet::new();
@@ -2027,4 +2102,70 @@ pub fn constrains(ty: &QualifiedName, lookup: &dyn TypeLookup) -> bool {
         }
     }
     named(ty, lookup, &mut HashSet::new())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{BLOCK, doubles_ok, integers_ok};
+    use crate::ir::{Bound, DoubleType, IntegerType};
+
+    const NA: f64 = f64::from_bits(crate::abi::NA_DOUBLE_BITS);
+
+    /// A sequence of `BLOCK * 2 + 3` ones with `x` at `at`, so that blocks and
+    /// the rest are both read.
+    fn with(x: f64, at: usize) -> Vec<f64> {
+        let mut v = vec![1.0; BLOCK * 2 + 3];
+        v[at] = x;
+        v
+    }
+
+    #[test]
+    fn a_block_scan_of_doubles_agrees_with_each_item() {
+        let finite = DoubleType::default();
+        for at in [0, BLOCK - 1, BLOCK, BLOCK * 2 + 2] {
+            assert!(doubles_ok(&finite, false, &with(2.0, at)));
+            assert!(!doubles_ok(&finite, false, &with(f64::INFINITY, at)));
+            assert!(!doubles_ok(&finite, false, &with(f64::NAN, at)));
+            assert!(!doubles_ok(&finite, false, &with(NA, at)));
+            assert!(doubles_ok(&finite, true, &with(NA, at)));
+        }
+        let open = DoubleType {
+            infinite: true,
+            nan: true,
+            ..Default::default()
+        };
+        assert!(doubles_ok(&open, false, &with(f64::NEG_INFINITY, BLOCK)));
+        assert!(doubles_ok(&open, false, &with(f64::NAN, BLOCK)));
+        let above_zero = DoubleType {
+            lower: Some(Bound::exclusive(0.0)),
+            upper: Some(Bound::inclusive(1.0)),
+            ..Default::default()
+        };
+        assert!(!doubles_ok(&above_zero, false, &with(0.0, BLOCK + 1)));
+        assert!(doubles_ok(
+            &above_zero,
+            false,
+            &with(0.0f64.next_up(), BLOCK + 1)
+        ));
+        assert!(!doubles_ok(&above_zero, false, &with(1.0f64.next_up(), 3)));
+    }
+
+    #[test]
+    fn a_block_scan_of_integers_agrees_with_each_item() {
+        let mut v = vec![5i32; BLOCK * 2 + 3];
+        let any = IntegerType::default();
+        assert!(integers_ok(&any, false, &v));
+        v[BLOCK] = i32::MIN;
+        assert!(!integers_ok(&any, false, &v));
+        assert!(integers_ok(&any, true, &v));
+        let between = IntegerType {
+            lower: Some(Bound::exclusive(0)),
+            upper: Some(Bound::exclusive(10)),
+            ..Default::default()
+        };
+        v[BLOCK] = 9;
+        assert!(integers_ok(&between, false, &v));
+        v[BLOCK * 2 + 1] = 10;
+        assert!(!integers_ok(&between, false, &v));
+    }
 }

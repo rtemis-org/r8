@@ -989,10 +989,14 @@ r8_table_facts <- function(x) .Call(wrap__r8_table_facts, x)
 #' @param keys Character: The columns.
 #' @param columns List: The vectors.
 #' @param facts List or `NULL`: The facts of the columns, by name.
+#' @param finite Logical or `NULL`: By column, whether the vector is known to
+#'   hold only finite numbers and missing cells, as `r8_table_calc()` reports
+#'   for a column that it computed; such a column is not scanned against a
+#'   double type without bounds.
 #' @return The value, or the problems.
 #' @keywords internal
 #' @noRd
-r8_table_set <- function(x, keys, columns, facts) .Call(wrap__r8_table_set, x, keys, columns, facts)
+r8_table_set <- function(x, keys, columns, facts, finite) .Call(wrap__r8_table_set, x, keys, columns, facts, finite)
 
 #' The table value `x` with the facts `facts` of its extra columns.
 #'
@@ -1052,7 +1056,9 @@ r8_table_bind <- function(xs) .Call(wrap__r8_table_bind, xs)
 #'   that reports the calls done to the progress hook, or `NULL`, as `call`,
 #'   `settle`, and `report`; or `NULL` without functions.
 #' @return A list of `first`, the first row of each group from 1 or `NULL`
-#'   without keys, `columns`, the computed vectors, and `units`, or an
+#'   without keys, `columns`, the computed vectors, `units`, and `finite`, by
+#'   column, whether its vector of doubles holds only finite numbers and
+#'   missing cells, or an
 #'   `r8_refused`, which for an error of a call holds `call`, the function,
 #'   the column, and the first row of the group, and `failed`, the condition,
 #'   and for an error of the progress hook holds `hook`, its condition; with a

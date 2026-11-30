@@ -921,12 +921,17 @@ impl Numbers {
 }
 
 /// The elements `at` of each vector of `columns`, with its attributes. The
-/// positions lie within the vectors. Columns of numbers that R holds as arrays are
-/// gathered by two threads when they are many.
+/// positions lie within the vectors. Every new vector is allocated first; the
+/// columns of numbers that R holds as arrays are then gathered by the call's
+/// threads, when they are many, while R's thread copies the character vectors,
+/// whose writes go through R's write barrier.
 fn gathered(columns: &[SEXP], at: &[u32]) -> Vec<Robj> {
     let m = at.len();
     let mut out = Vec::with_capacity(columns.len());
     let mut numbers: Vec<Numbers> = Vec::new();
+    // Character vectors held in memory: their arrays of string pointers, and the
+    // new vectors.
+    let mut texts: Vec<(*const SEXP, SEXP)> = Vec::new();
     for &x in columns {
         let t = sexptype(x);
         unsafe {
@@ -946,17 +951,22 @@ fn gathered(columns: &[SEXP], at: &[u32]) -> Vec<Robj> {
                 SEXPTYPE::LGLSXP if !p.is_null() => {
                     numbers.push(Numbers::Integers(p.cast(), LOGICAL(v)));
                 }
+                // An ALTREP character vector, whose array would materialize, is
+                // read element by element below.
+                SEXPTYPE::STRSXP if extendr_ffi::ALTREP(x) == 0 => {
+                    texts.push((extendr_ffi::STRING_PTR_RO(x), v));
+                }
                 _ => {
-                    for (i, &k) in at.iter().enumerate() {
-                        if i % 1024 == 0 {
-                            tick_block();
-                        }
-                        let (i, k) = (i as R_xlen_t, k as R_xlen_t);
-                        match t {
-                            SEXPTYPE::REALSXP => *REAL(v).offset(i) = REAL_ELT(x, k),
-                            SEXPTYPE::INTSXP => *INTEGER(v).offset(i) = INTEGER_ELT(x, k),
-                            SEXPTYPE::LGLSXP => *LOGICAL(v).offset(i) = LOGICAL_ELT(x, k),
-                            _ => SET_STRING_ELT(v, i, STRING_ELT(x, k)),
+                    for (c, chunk) in at.chunks(1024).enumerate() {
+                        tick_block();
+                        for (j, &k) in chunk.iter().enumerate() {
+                            let (i, k) = ((c * 1024 + j) as R_xlen_t, k as R_xlen_t);
+                            match t {
+                                SEXPTYPE::REALSXP => *REAL(v).offset(i) = REAL_ELT(x, k),
+                                SEXPTYPE::INTSXP => *INTEGER(v).offset(i) = INTEGER_ELT(x, k),
+                                SEXPTYPE::LGLSXP => *LOGICAL(v).offset(i) = LOGICAL_ELT(x, k),
+                                _ => SET_STRING_ELT(v, i, STRING_ELT(x, k)),
+                            }
                         }
                     }
                 }
@@ -966,19 +976,48 @@ fn gathered(columns: &[SEXP], at: &[u32]) -> Vec<Robj> {
             Rf_unprotect(1);
         }
     }
-    let one = |ns: &[Numbers]| ns.iter().for_each(|n| unsafe { n.gather(at) });
-    if threads() > 1 && numbers.len() > 1 && numbers.len() * m >= CELLS_FOR_THREADS {
-        let (a, b) = numbers.split_at(numbers.len() / 2);
+    let gather = |ns: &[Numbers]| ns.iter().for_each(|n| unsafe { n.gather(at) });
+    let copy_texts = || {
+        for &(from, v) in &texts {
+            for (c, chunk) in at.chunks(1024).enumerate() {
+                tick_block();
+                for (j, &k) in chunk.iter().enumerate() {
+                    unsafe { SET_STRING_ELT(v, (c * 1024 + j) as R_xlen_t, *from.add(k as usize)) };
+                }
+            }
+        }
+    };
+    let threads = threads();
+    if threads > 1 && !numbers.is_empty() && numbers.len() * m >= CELLS_FOR_THREADS {
+        // R's thread takes a share of the numbers only where there are no texts
+        // to copy.
+        let workers = if texts.is_empty() {
+            threads - 1
+        } else {
+            threads.min(numbers.len() + 1) - 1
+        };
+        let shares = workers + usize::from(texts.is_empty());
+        let size = numbers.len().div_ceil(shares.max(1));
+        let mut parts = numbers.chunks(size);
         std::thread::scope(|s| {
-            // A platform without threads, such as webR, gathers in one.
-            let other = std::thread::Builder::new().spawn_scoped(s, || one(a));
-            one(b);
-            if other.is_err() {
-                one(a);
+            // A platform without threads, such as webR, gathers on R's thread.
+            let mut not_started = Vec::new();
+            for part in parts.by_ref().take(workers) {
+                if std::thread::Builder::new()
+                    .spawn_scoped(s, move || gather(part))
+                    .is_err()
+                {
+                    not_started.push(part);
+                }
+            }
+            copy_texts();
+            for part in parts.chain(not_started) {
+                gather(part);
             }
         });
     } else {
-        one(&numbers);
+        gather(&numbers);
+        copy_texts();
     }
     out
 }
@@ -1067,6 +1106,7 @@ pub(crate) fn replaced(
     changes: &[(&str, SEXP)],
     lookup: &dyn TypeLookup,
     new_facts: SEXP,
+    known_finite: &[SEXP],
 ) -> Result<std::result::Result<Robj, Vec<ValueError>>> {
     let h = match Held::of(x) {
         Ok(h) => h,
@@ -1142,28 +1182,19 @@ pub(crate) fn replaced(
         .filter(|c| part(c.name.as_str()))
         .cloned()
         .collect();
-    // A column that did not change gives the length.
-    let keep = names.iter().position(|n| !changed.contains(*n));
-    let mut pick: Vec<usize> = keep.into_iter().collect();
-    pick.extend((0..names.len()).filter(|&i| part(names[i]) && Some(i) != keep));
+    // The draft holds what changed and what its rules read. Its compact row
+    // names hold the table's row count, against which each of its columns is
+    // checked, so the columns that did not change, which are valid, are not
+    // read. A table whose columns all change takes the length of its new
+    // columns; a table of no columns gives its rows to each column it takes.
+    let pick: Vec<usize> = (0..names.len()).filter(|&i| part(names[i])).collect();
     let draft = named_list(
         &pick.iter().map(|&i| cols[i]).collect::<Vec<_>>(),
         &pick.iter().map(|&i| names[i]).collect::<Vec<_>>(),
     );
-    // The rows of a table of no columns are those of each column it takes.
-    if h.names.is_empty() && h.rows > 0 {
+    let keeps_one = names.iter().any(|n| !changed.contains(*n));
+    if keeps_one || (h.names.is_empty() && h.rows > 0) {
         set_rows(unsafe { draft.get() }, h.rows);
-    }
-    let mut columns = columns;
-    if let Some(k) = keep
-        && !part(names[k])
-        && let Some(c) = def.columns.iter().find(|c| c.name.as_str() == names[k])
-    {
-        // The type of the column that gives the length, without its constraints,
-        // which it satisfies.
-        let mut c = c.clone();
-        c.unique = false;
-        columns.push(c);
     }
     let ty = FieldType::Table {
         columns: columns.into_boxed_slice(),
@@ -1175,8 +1206,10 @@ pub(crate) fn replaced(
     let mut flags = crate::rview::flags_of(unsafe { kept.get() });
     flags.extend(crate::rview::flags_of(new_facts));
     let errors = crate::rview::with_column_flags(flags, || {
-        with_cache(|cache| {
-            validate_field_access(RView::Draft(unsafe { draft.get() }, ""), &ty, lookup, cache)
+        crate::rview::with_known_finite(known_finite, || {
+            with_cache(|cache| {
+                validate_field_access(RView::Draft(unsafe { draft.get() }, ""), &ty, lookup, cache)
+            })
         })
     });
     if !errors.is_empty() {
@@ -1236,11 +1269,15 @@ fn with_facts(facts: SEXP, more: SEXP) -> Robj {
 /// @param keys Character: The columns.
 /// @param columns List: The vectors.
 /// @param facts List or `NULL`: The facts of the columns, by name.
+/// @param finite Logical or `NULL`: By column, whether the vector is known to
+///   hold only finite numbers and missing cells, as `r8_table_calc()` reports
+///   for a column that it computed; such a column is not scanned against a
+///   double type without bounds.
 /// @return The value, or the problems.
 /// @keywords internal
 /// @noRd
 #[extendr]
-fn r8_table_set(x: Robj, keys: Robj, columns: Robj, facts: Robj) -> Result<Robj> {
+fn r8_table_set(x: Robj, keys: Robj, columns: Robj, facts: Robj, finite: Robj) -> Result<Robj> {
     crate::interrupt::interruptible(unsafe { columns.get() }, || {
         let xs = unsafe { x.get() };
         let type_name = crate::value::type_name(xs).ok_or_else(|| fail("not an R8 value"))?;
@@ -1259,7 +1296,26 @@ fn r8_table_set(x: Robj, keys: Robj, columns: Robj, facts: Robj) -> Result<Robj>
             .enumerate()
             .map(|(i, k)| (k.as_str(), unsafe { VECTOR_ELT(vs, i as R_xlen_t) }))
             .collect();
-        match replaced(xs, &q, def, &changes, &*docs, unsafe { facts.get() })? {
+        let finite = unsafe { finite.get() };
+        let known: Vec<SEXP> = changes
+            .iter()
+            .enumerate()
+            .filter(|&(i, _)| {
+                sexptype(finite) == SEXPTYPE::LGLSXP
+                    && i < xlen(finite)
+                    && unsafe { LOGICAL_ELT(finite, i as R_xlen_t) } == 1
+            })
+            .map(|(_, &(_, v))| v)
+            .collect();
+        match replaced(
+            xs,
+            &q,
+            def,
+            &changes,
+            &*docs,
+            unsafe { facts.get() },
+            &known,
+        )? {
             Ok(v) => Ok(v),
             Err(errors) => problems(&errors),
         }
@@ -2290,7 +2346,9 @@ fn not_computed(e: rtemis_r8::rules::calc::NotComputed, names: &[String], summar
 ///   that reports the calls done to the progress hook, or `NULL`, as `call`,
 ///   `settle`, and `report`; or `NULL` without functions.
 /// @return A list of `first`, the first row of each group from 1 or `NULL`
-///   without keys, `columns`, the computed vectors, and `units`, or an
+///   without keys, `columns`, the computed vectors, `units`, and `finite`, by
+///   column, whether its vector of doubles holds only finite numbers and
+///   missing cells, or an
 ///   `r8_refused`, which for an error of a call holds `call`, the function,
 ///   the column, and the first row of the group, and `failed`, the condition,
 ///   and for an error of the progress hook holds `hook`, its condition; with a
@@ -2472,11 +2530,17 @@ fn r8_table_calc(
             None => Rstr::na(),
         }))
         .into();
+        let finite: Vec<bool> = out
+            .columns
+            .iter()
+            .map(|c| c.non_finite == Some(rtemis_r8::rules::calc::NonFinite::default()))
+            .collect();
         Ok(with_plan(
             list!(
                 first = first,
                 columns = List::from_values(columns),
-                units = units
+                units = units,
+                finite = finite
             )
             .into(),
         ))

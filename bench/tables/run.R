@@ -13,7 +13,8 @@
 # thread setting, without missing cells. "altrep" runs the scenarios of the
 # ALTREP inputs on ALTREP vectors and on ordinary vectors of the same values.
 # "summaries" runs the grid of bench/summarize.R (summaries.R), whose sizes
-# `sizes` does not change. Base R, dplyr, and collapse run in the processes
+# `sizes` does not change. The argument `quick` runs the tier `quick` of
+# matrix.R (`quick_configs()`) in place of the matrix. Base R, dplyr, and collapse run in the processes
 # of one thread alone: their code runs on one thread in both settings
 # (collapse's default `nthreads` is 1). bench.sh runs this script from the
 # repository root.
@@ -42,15 +43,21 @@ dir.create(dirname(out), recursive = TRUE, showWarnings = FALSE)
 if (file.exists(out)) file.remove(out)
 
 source(file.path(bench_dir, "matrix.R"))
-configs <- bench_configs(
-  sizes = as.numeric(list_arg("sizes", "1e4,1e6,1e7")),
-  columns = as.integer(list_arg("columns", "2,50")),
-  missing = list_arg("missing", "0,1"),
-  threads = list_arg("threads", "1,default"),
-  kinds = list_arg("kinds", "table,small,altrep,summaries")
-)
-rounds <- arg("rounds", "10")
-memory_rounds <- arg("memory_rounds", "3")
+quick <- "quick" %in% names(ARGS)
+configs <- if (quick) {
+  quick_configs()
+} else {
+  bench_configs(
+    sizes = as.numeric(list_arg("sizes", "1e4,1e6,1e7")),
+    columns = as.integer(list_arg("columns", "2,50")),
+    missing = list_arg("missing", "0,1"),
+    threads = list_arg("threads", "1,default"),
+    kinds = list_arg("kinds", "table,small,altrep,summaries")
+  )
+}
+# An argument `rounds` replaces the rounds of every configuration.
+rounds <- arg("rounds")
+memory_rounds <- arg("memory_rounds", if (quick) QUICK_MEMORY_ROUNDS else "3")
 started <- Sys.time()
 for (cfg in configs) {
   for (pass in cfg$passes) {
@@ -59,7 +66,7 @@ for (cfg in configs) {
       lib,
       cfg,
       pass = pass,
-      rounds = if (pass == "time") rounds else memory_rounds,
+      rounds = if (pass == "time") rounds %||% cfg$rounds %||% 10L else memory_rounds,
       label = label,
       out = out,
       bench_dir = bench_dir

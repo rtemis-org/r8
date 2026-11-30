@@ -1,5 +1,7 @@
 # R8 0.7.0
 
+- A filter and a row index of a table read character columns through their arrays, and gather the columns of numbers on the call's threads while they copy the strings: at 10^6 rows of 50 columns, a filter of 99% of the rows takes about a fifth less time, on one thread and on five.
+- `r8set()`, `x$a <- value`, and `x[["a"]] <- value` read only the columns they change and those their rules read, the check of a column of numbers runs in vectorized blocks, and `calc()` checks its values as it writes them: at 10^7 rows, a column computed by `calc()` takes about a third of the time, a new double column about a ninth, and a new integer column microseconds.
 - `Raven()` and the constructor of a declared table type take the columns by name, `Raven(age = c(40, 52))`, and `do.call(Raven, cols)` a named list of them. `Raven(iris)` is an error that names `r8to_raven(x)`, and `Vitals(df)` one that names `r8convert(x, Vitals)`.
 - `r8convert(x, Type)` converts a data frame, a tibble, a data.table, or a value of another table to a table type, with every problem of its columns in one error; `r8converter(Type)` lists the conversion as `R8::Tabular`.
 - The standard trait `Tabular` gives named columns, `columns(x)`. R8 implements it for every table type and for data frames, whose class tibbles and data.tables hold, and a package implements it for a class of its own; `r8to_raven()` and `r8check()` take a value of any implementor, and a list is refused with `do.call(Raven, cols)`.

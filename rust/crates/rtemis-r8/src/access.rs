@@ -782,8 +782,11 @@ pub trait Access<'a>: Copy + 'a {
         Vec::new()
     }
     /// Whether every item of a sequence is known, from its host form, to be a
-    /// value of the scalar type `ty`, which has no constraints, or missing, so
-    /// that no item has anything to check.
+    /// value of the scalar type `ty` or missing, so that no item has anything to
+    /// check: for a type of [`crate::validate::is_unconstrained`], a sequence
+    /// of its host type, and for another, a sequence that the host knows to
+    /// satisfy it, such as a column of numbers that it computed. The validator
+    /// asks only where a missing item is valid and the type is not unique.
     fn holds_only(self, _ty: &FieldType) -> bool {
         false
     }
@@ -875,10 +878,38 @@ impl TypeLookup for NoTypes {
     }
 }
 
-/// R's `NA_real_`: a `NaN` whose low word is 1954.
+/// The exponent field of a double, all ones for an infinity and a `NaN`.
+const EXPONENT: u64 = 0x7FF0_0000_0000_0000;
+
+/// Whether `cells` hold a double whose exponent is all ones: an infinity, a
+/// `NaN`, or R's missing value. One test per item, OR'd without a branch,
+/// which a compiler vectorizes.
+#[inline(always)]
+pub fn has_non_finite(cells: &[f64]) -> bool {
+    cells.iter().fold(0u64, |f, &x| {
+        f | u64::from((x.to_bits() & EXPONENT) == EXPONENT)
+    }) != 0
+}
+
+/// Whether every double of `cells` that is not a finite number is R's missing
+/// value, tested as [`has_non_finite`] tests.
+#[inline(always)]
+pub fn non_finite_are_missing(cells: &[f64]) -> bool {
+    cells.iter().fold(0u64, |f, &x| {
+        let u = x.to_bits();
+        f | u64::from(
+            ((u & EXPONENT) == EXPONENT) & ((u & 0x7FF0_0000_FFFF_FFFF) != 0x7FF0_0000_0000_07A2),
+        )
+    }) == 0
+}
+
+/// R's `NA_real_`: a `NaN` whose low word is 1954. The test compares the
+/// exponent and the low word under one mask, which a compiler vectorizes; the
+/// exponent of all ones with a low word that is not zero is a `NaN`, whatever
+/// its sign and whether it is quiet.
 #[inline(always)]
 pub fn is_na_real(x: f64) -> bool {
-    x.is_nan() && (x.to_bits() as u32) == 1954
+    (x.to_bits() & 0x7FF0_0000_FFFF_FFFF) == 0x7FF0_0000_0000_07A2
 }
 
 /// The kind of a JSON value, for messages.

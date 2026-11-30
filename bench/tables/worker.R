@@ -8,10 +8,15 @@
 # `rows`, `columns`, `missing` (0 or 1), `groups` and `key` (summaries.R),
 # `threads` ("1" or "default"), `pass` ("time" or "memory"), `rounds`,
 # `calls`, `systems` and `scenarios` (comma-separated, or "all"), `label`
-# (written into each line), and `out`. A run of R8 makes `calls` calls where
-# `calls` is above 0; every other run makes as many calls as take 20 ms, from
-# 1 to 1,000, and at most `calls`, by the time of its first run. A run of the
-# ALTREP inputs makes one call. With `threads=1`, R8,
+# (written into each line), and `out`. A run of the ALTREP inputs makes one
+# call, and so does a run on a table of 10^5 rows or more whose first run
+# took 100 microseconds or more. Otherwise a run of R8 makes `calls` calls
+# where `calls` is above 0, and every other run makes as many calls as took
+# 20 ms in its first run, from 1 to 1,000, and at most `calls`. One call per
+# run on a large table keeps a collection of R's heap out of the timed calls:
+# a loop of calls whose results each hold megabytes triggers one, which
+# doubles the time per call. An operation of microseconds on a large table
+# allocates little, and a loop times it within the clock's resolution. With `threads=1`, R8,
 # data.table, and DuckDB run on one thread; otherwise each takes its default.
 #
 # The time pass runs each scenario's systems once, untimed except for the
@@ -118,7 +123,17 @@ meta_of <- list(
   threads = cfg$threads,
   r8_threads = getOption("r8.n_threads") %||%
     tryCatch(R8:::r8_default_threads(), error = function(e) NA_integer_),
-  dt_threads = getDTthreads()
+  dt_threads = getDTthreads(),
+  duckdb_threads = if (!is.null(D$con)) {
+    as.integer(DBI::dbGetQuery(D$con, "SELECT current_setting('threads') AS t")$t)
+  } else {
+    NA_integer_
+  },
+  collapse_threads = if ("collapse" %in% systems) {
+    as.integer(collapse::get_collapse("nthreads"))
+  } else {
+    NA_integer_
+  }
 )
 emit <- function(sc, system, metric, value, unit, round, k = NA_integer_) {
   rec <- c(
@@ -180,7 +195,7 @@ for (sc in scenarios) {
     for (s in sys_here) {
       w <- time_once(sc$systems[[s]], S, 1L)
       emit(sc, s, "result_rows", unname(w[["rows"]]), "rows", 0L)
-      k[[s]] <- if (cfg$kind %in% c("altrep", "materialized")) {
+      k[[s]] <- if (cfg$kind %in% c("altrep", "materialized") || (cfg$rows >= 1e5 && w[["time"]] >= 1e-4)) {
         1L
       } else if (s == "R8" && calls > 0L) {
         calls

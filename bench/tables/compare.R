@@ -26,7 +26,8 @@
 # Arguments are `key=value` pairs: `baseline`, `candidate` (libraries),
 # `out` (the stem of <out>.compare.jsonl and <out>.compare.md), `rounds`
 # (10), `memory_rounds` (3), `scenarios` (comma-separated, or "all"), and
-# the matrix's keys of run.R. Run from the repository root:
+# the matrix's keys of run.R; the argument `quick` compares on the tier
+# `quick` of matrix.R, with its rounds. Run from the repository root:
 # Rscript --vanilla bench/tables/compare.R baseline=<lib> candidate=<lib> out=<stem>.
 # spec: R8/raven#table-benchmarks
 
@@ -48,20 +49,26 @@ bench_dir <- normalizePath(file.path("bench", "tables"))
 source(file.path(bench_dir, "matrix.R"))
 libs <- c(baseline = normalizePath(arg("baseline")), candidate = normalizePath(arg("candidate")))
 stem <- arg("out")
-rounds <- as.integer(arg("rounds", "10"))
-memory_rounds <- as.integer(arg("memory_rounds", "3"))
+quick <- "quick" %in% names(ARGS)
+# An argument `rounds` replaces the rounds of every configuration.
+rounds <- if (is.null(arg("rounds"))) NULL else as.integer(arg("rounds"))
+memory_rounds <- as.integer(arg("memory_rounds", if (quick) QUICK_MEMORY_ROUNDS else "3"))
 scenarios <- list_arg("scenarios", "all")
 out <- paste0(stem, ".compare.jsonl")
 dir.create(dirname(out), recursive = TRUE, showWarnings = FALSE)
 if (file.exists(out)) file.remove(out)
 
-configs <- bench_configs(
-  sizes = as.numeric(list_arg("sizes", "1e4,1e6,1e7")),
-  columns = as.integer(list_arg("columns", "2,50")),
-  missing = list_arg("missing", "0,1"),
-  threads = list_arg("threads", "1,default"),
-  kinds = list_arg("kinds", "table,small,altrep,summaries")
-)
+configs <- if (quick) {
+  quick_configs()
+} else {
+  bench_configs(
+    sizes = as.numeric(list_arg("sizes", "1e4,1e6,1e7")),
+    columns = as.integer(list_arg("columns", "2,50")),
+    missing = list_arg("missing", "0,1"),
+    threads = list_arg("threads", "1,default"),
+    kinds = list_arg("kinds", "table,small,altrep,summaries")
+  )
+}
 
 alternate <- function(cfg, pass, n) {
   for (r in seq_len(n)) {
@@ -77,7 +84,7 @@ alternate <- function(cfg, pass, n) {
 }
 for (cfg in configs) {
   t0 <- Sys.time()
-  alternate(cfg, "time", rounds)
+  alternate(cfg, "time", rounds %||% cfg$rounds %||% 10L)
   if ("memory" %in% cfg$passes) alternate(cfg, "memory", memory_rounds)
   message(sprintf("%s: %.0f s", config_name(cfg), as.numeric(difftime(Sys.time(), t0, units = "secs"))))
 }
@@ -155,8 +162,8 @@ md <- c(
   sprintf("- Baseline: `%s` (commit %s).", libs[["baseline"]], ba$commit %||% "unknown"),
   sprintf("- Candidate: `%s` (commit %s).", libs[["candidate"]], bb$commit %||% "unknown"),
   sprintf(
-    "- Time: median of %d alternated runs, each in its own process, one run of each scenario after one untimed run; peak memory: median of %d.",
-    rounds, memory_rounds
+    "- Time: median of %s alternated runs, each in its own process, one run of each scenario after one untimed run; peak memory: median of %d.",
+    paste(unique(vapply(configs, function(cfg) as.integer(rounds %||% cfg$rounds %||% 10L), 0L)), collapse = " or "), memory_rounds
   ),
   sprintf(
     "- Shared object: %s B against %s B, ratio %.3f: %s.",

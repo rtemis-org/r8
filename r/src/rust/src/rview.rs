@@ -314,10 +314,10 @@ pub(crate) fn attr_string<'a>(x: SEXP, name: SEXP) -> Option<Cow<'a, str>> {
     (sexptype(a) == SEXPTYPE::STRSXP && xlen(a) == 1).then(|| string_elt(a, 0))?
 }
 
-/// `R_IsNA()`: a `NaN` whose low word is 1954.
-#[inline]
+/// `R_IsNA()`: a `NaN` whose low word is 1954, the core's test.
+#[inline(always)]
 pub(crate) fn is_na_real(x: f64) -> bool {
-    x.is_nan() && (x.to_bits() as u32) == 1954
+    rtemis_r8::access::is_na_real(x)
 }
 
 const NA_INT: i32 = i32::MIN;
@@ -1431,12 +1431,19 @@ impl<'a> Access<'a> for RView<'a> {
         let RView::Whole(x) = self else {
             return false;
         };
-        matches!(
+        let held = matches!(
             (ty, sexptype(x)),
             (FieldType::Logical, SEXPTYPE::LGLSXP)
                 | (FieldType::Integer(_), SEXPTYPE::INTSXP)
                 | (FieldType::Double(_), SEXPTYPE::REALSXP)
-        )
+        );
+        // A double type without bounds or a closed set of values admits every
+        // number, which a column known to be finite holds alone.
+        let finite_suffices = matches!(
+            ty,
+            FieldType::Double(c) if c.lower.is_none() && c.upper.is_none() && c.values.is_none()
+        );
+        held && (rtemis_r8::validate::is_unconstrained(ty) || (finite_suffices && known_finite(x)))
     }
 
     fn row(self, i: usize) -> Self {
@@ -1723,6 +1730,29 @@ pub(crate) fn with_column_flags<T>(
     let out = f();
     COLUMN_FLAGS.with(|c| c.replace(before));
     out
+}
+
+thread_local! {
+    /// The double vectors of the call in progress that hold only finite
+    /// numbers and missing cells, by address.
+    static KNOWN_FINITE: std::cell::RefCell<Vec<usize>> = std::cell::RefCell::default();
+}
+
+/// Runs `f` with `columns` as the double vectors known to hold only finite
+/// numbers and missing cells, such as the columns that `calc()` computed and
+/// found so, and restores those of the caller.
+pub(crate) fn with_known_finite<T>(columns: &[SEXP], f: impl FnOnce() -> T) -> T {
+    let known: Vec<usize> = columns.iter().map(|&c| c as usize).collect();
+    let before = KNOWN_FINITE.with(|k| k.replace(known));
+    let out = f();
+    KNOWN_FINITE.with(|k| k.replace(before));
+    out
+}
+
+/// Whether the vector `x` is known to hold only finite numbers and missing
+/// cells.
+fn known_finite(x: SEXP) -> bool {
+    KNOWN_FINITE.with(|k| k.borrow().contains(&(x as usize)))
 }
 
 /// The flags of the extra column `name` of the table that a call makes.

@@ -1260,6 +1260,21 @@ test_that("a raven's column of doubles is finite unless a call admits more", {
   )
   y <- r8set(x, list(e = calc(exp(v), type = type_double(infinite = TRUE))))
   expect_identical(y$e, c(exp(1), Inf))
+  # Over many blocks, an infinity in the last row of a computed column, and
+  # one in row 130 of a vector, are refused; a missing cell is kept.
+  n <- 10000L
+  expect_error(
+    r8set(Raven(v = c(rep(1, n - 1L), 1000)), list(e = calc(exp(v)))),
+    class = "r8_error_value_problems"
+  )
+  y <- r8set(Raven(v = c(rep(1, n - 1L), NA)), list(e = calc(v + 1)))
+  expect_identical(y$e, c(rep(2, n - 1L), NA))
+  z <- rep(1, 200L)
+  z[[130L]] <- Inf
+  expect_error(
+    r8set(Raven(v = rep(1, 200L)), list(z = z)),
+    class = "r8_error_value_problems"
+  )
   s <- r8summarize(
     Raven(g = c("a", "a", "b"), v = c(1, 1000, 2)),
     list(m = calc(max(exp(v)), type = type_double(infinite = TRUE))),

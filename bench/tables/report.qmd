@@ -1,0 +1,605 @@
+---
+title: "Table operations"
+format:
+  html:
+    embed-resources: true
+    toc: true
+---
+
+```{r}
+#| include: false
+library(rtemis.draw)
+# The run's files, `<stem>.tables.jsonl` and `<stem>.tables.meta.json`, named
+# by the environment variable R8_BENCH_STEM (`just bench-tables-report`).
+stem <- Sys.getenv("R8_BENCH_STEM")
+meta <- jsonlite::fromJSON(paste0(stem, ".tables.meta.json"), simplifyVector = FALSE)
+d <- jsonlite::stream_in(file(paste0(stem, ".tables.jsonl")), verbose = FALSE)
+d$columns[is.na(d$columns)] <- 0L
+d$groups[is.na(d$groups)] <- 0
+d$key[is.na(d$key)] <- ""
+key_of <- function(kind, rows, columns, missing, groups, key, threads, scenario, system, metric) {
+  paste(kind, sprintf("%.0f", rows), columns, missing, sprintf("%.0f", groups), key, threads, scenario, system, metric, sep = "|")
+}
+d$k <- key_of(d$kind, d$rows, d$columns, d$missing, d$groups, d$key, d$threads, d$scenario, d$system, d$metric)
+medians <- tapply(d$value, d$k, stats::median, na.rm = TRUE)
+counts <- tapply(d$value, d$k, function(v) sum(!is.na(v)))
+tables <- d[d$kind == "table" & d$rows >= 1e3, ]
+# The headline configuration: the most rows and columns of the run, without
+# missing cells.
+R <- max(tables$rows)
+W <- max(tables$columns)
+# The captions that name the headline configuration.
+size_text <- paste0(format(R, big.mark = ",", scientific = FALSE), " rows and ", W, " columns")
+cap <- list(
+  `tbl-summary` = paste0("R8, base R, and data.table on a table of ", size_text, " without missing cells: the median time of each operation on one thread and on the default threads, and R8's peak memory beside the least peak memory of base R and data.table. Lower is less time or less memory."),
+  `fig-filter` = paste0("Filters and selections of a table of ", size_text, ", by system. Median times; lower is less time."),
+  `fig-sort` = paste0("Descending sorts of a table of ", size_text, " by one or three keys of numbers or of texts, by system. Median times; lower is less time."),
+  `fig-bind` = paste0("A bind of 2 and of 100 tables whose rows make a table of ", size_text, ", by system. Median times; lower is less time."),
+  `fig-compute` = paste0("A column computed by element and a grouped summary of a table of ", size_text, ", by system. Median times; lower is less time."),
+  `fig-change` = paste0("A column set from a vector, and a rename, of a table of ", size_text, ", by system: the median time and the peak memory beyond the table. Lower is less time or less memory."),
+  `fig-interop` = paste0("as.data.frame() and lm() of a table of ", size_text, ", by system. Median times; lower is less time."),
+  `fig-peak` = paste0("The peak memory of each operation on a table of ", size_text, " beyond the table, by system, on one thread: the most resident memory of the process during the run beyond its resident memory at the run's start. Lower is less memory."),
+  `tbl-missing` = paste0("The median time of each operation on a table of ", size_text, " with 5% of its cells missing, over its time without them, by system, on one thread.")
+)
+# The median of a measurement.
+m <- function(scenario, system, threads = "1", metric = "time", kind = "table",
+              rows = R, columns = W, missing = FALSE, groups = 0, key = "") {
+  v <- medians[key_of(kind, rows, columns, missing, groups, key, threads, scenario, system, metric)]
+  if (length(v) == 0L || is.na(v)) NA_real_ else unname(v)
+}
+# Each system on each thread setting it runs on.
+variants <- list(
+  "R8" = c("R8", "1"),
+  "R8, default threads" = c("R8", "default"),
+  "base R" = c("base R", "1"),
+  "data.table" = c("data.table", "1"),
+  "data.table, default threads" = c("data.table", "default"),
+  "collapse" = c("collapse", "1"),
+  "dplyr" = c("dplyr", "1"),
+  "DuckDB" = c("DuckDB", "1"),
+  "DuckDB, default threads" = c("DuckDB", "default")
+)
+colors <- c(
+  "R8" = rtemis_colors[["teal"]],
+  "R8, default threads" = rtemis_colors[["green"]],
+  "base R" = rtemis_colors[["blue"]],
+  "data.table" = rtemis_colors[["orange"]],
+  "data.table, default threads" = rtemis_colors[["light_orange"]],
+  "collapse" = rtemis_colors[["magenta"]],
+  "dplyr" = rtemis_colors[["purple"]],
+  "DuckDB" = rtemis_colors[["sunset_gold"]],
+  "DuckDB, default threads" = rtemis_colors[["terracotta"]]
+)
+code <- meta$code
+label_of <- function(id) {
+  if (identical(id, "summary_by_key")) "n, mean(x), and sum(y) by the key" else code[[id]]$label %||% id
+}
+ids_of <- function(family) names(Filter(function(x) identical(x$family, family), code))
+us <- "\u00b5s"
+# A time in the unit that suits it.
+unit_of <- function(v) {
+  top <- max(v, na.rm = TRUE)
+  if (top < 1e-3) list(us, 1e6) else if (top < 1) list("ms", 1e3) else list("s", 1)
+}
+shown <- function(v, unit = NULL) {
+  if (is.na(v)) return("")
+  u <- unit %||% unit_of(v)
+  paste(format(signif(v * u[[2L]], 3), big.mark = ",", scientific = FALSE, drop0trailing = TRUE, trim = TRUE), u[[1L]])
+}
+mib <- function(b) if (is.na(b)) "" else paste(format(signif(b / 2^20, 3), big.mark = ",", scientific = FALSE, trim = TRUE), "MiB")
+# One horizontal bar per system for a scenario at a configuration.
+bars <- function(id, metric = "time", of = names(variants), title = label_of(id), ...) {
+  v <- vapply(of, function(n) m(id, variants[[n]][[1L]], variants[[n]][[2L]], metric = metric, ...), 0)
+  keep <- !is.na(v)
+  if (!any(keep)) return(NULL)
+  u <- if (metric == "time") unit_of(v[keep]) else list("MiB", 2^-20)
+  draw_bar(
+    names(v)[keep], unname(v[keep]) * u[[2L]],
+    horizontal = TRUE, palette = unname(colors[names(v)[keep]]),
+    title = title, xlab = u[[1L]], height = 70 + 26 * sum(keep)
+  )
+}
+panels <- function(ids, ...) {
+  p <- Filter(Negate(is.null), lapply(ids, bars, ...))
+  draw_panels(p, ncol = 2L)
+}
+# The ratio of R8's time to another system's, as text.
+ratio <- function(id, system = "base R", threads = "1", r8_threads = "1", ...) {
+  sprintf("%.2f", m(id, "R8", r8_threads, ...) / m(id, system, threads, ...))
+}
+fence <- function(x) paste0("```r\n", x, "\n```\n")
+tabs <- function(panels) {
+  cat("::: {.panel-tabset}\n\n")
+  for (n in names(panels)) cat("#### ", n, "\n\n", panels[[n]], "\n\n", sep = "")
+  cat(":::\n")
+}
+# The code of the scenarios of a family, one tab per system.
+code_tabs <- function(ids) {
+  systems <- unique(unlist(lapply(code[ids], function(x) names(x$systems))))
+  panels <- lapply(stats::setNames(systems, systems), function(s) {
+    parts <- lapply(ids, function(id) {
+      x <- code[[id]]$systems[[s]]
+      if (is.null(x)) return(NULL)
+      paste0(
+        "**", label_of(id), "**\n\n",
+        if (!is.null(x$before)) paste0("Before each run:\n\n", fence(x$before), "\nTimed:\n\n"),
+        fence(x$run),
+        if (!is.null(x$after)) paste0("\nAfter each run:\n\n", fence(x$after))
+      )
+    })
+    paste(unlist(parts), collapse = "\n")
+  })
+  tabs(panels)
+}
+rows_text <- function(n) {
+  e <- log10(n)
+  if (abs(e - round(e)) < 1e-9 && n >= 1e4) paste0("10^", round(e), "^") else format(n, big.mark = ",", scientific = FALSE)
+}
+commit <- meta$build$commit %||% meta$commit
+# The bytes of the cells of a table of data.R: 8 a double and a character,
+# 4 an integer, a logical, and a factor.
+table_bytes <- function(n, w) {
+  kinds <- rep_len(c("d", "s", "i", "l", "f"), w)
+  n * sum(ifelse(kinds %in% c("d", "s"), 8, 4))
+}
+build <- meta$build
+tick <- "\x60"
+# The paths that the benchmark reads: its scripts and the justfile.
+paths <- trimws(sub("^..", "", unlist(meta$tree)))
+paths <- paths[startsWith(paths, "bench/tables") | paths == "justfile"]
+tree_text <- if (length(paths)) {
+  paste0("with uncommitted changes in ", paste0(tick, paths, tick, collapse = ", "))
+} else {
+  paste0("with no uncommitted change in ", tick, "bench/tables/", tick)
+}
+build_text <- if (identical(build$uncommitted_build_paths, 0L)) {
+  paste0("with no uncommitted change under ", tick, "r/", tick, " and ", tick, "rust/", tick)
+} else {
+  paste(build$uncommitted_build_paths, "paths under r/ and rust/ with uncommitted changes")
+}
+small <- d[d$kind == "table" & d$rows < 1e3, ]
+has_small <- nrow(small) > 0L
+has_altrep <- any(d$kind == "altrep")
+big_runs <- d[d$metric == "time" & d$rows >= 1e5, ]
+n_large <- nrow(unique(big_runs[c("kind", "rows", "columns", "missing", "groups", "key", "threads", "scenario", "system")]))
+loops <- big_runs[!is.na(big_runs$calls) & big_runs$calls > 1 & big_runs$value >= 1e-4, ]
+n_loops <- nrow(unique(loops[c("kind", "rows", "columns", "missing", "groups", "key", "threads", "scenario", "system")]))
+has_summaries <- any(d$kind %in% c("summary", "summary_missing", "summary_rows", "tuner"))
+has_grid <- any(d$kind == "summary" & d$key == "integer")
+has_keys <- any(d$kind == "summary" & d$rows == 1e7 & d$groups == 1e3)
+has_rows <- any(d$kind %in% c("summary_missing", "summary_rows") & d$rows == 1e7)
+has_tuner <- any(d$kind == "tuner")
+```
+
+This chapter measures R8's table functions on a raven (filters, selections, sorts, binds, computed columns, summaries, sets, and renames), a table's use by R's own functions, and ALTREP inputs, beside the same work in base R and data.table, and, for grouped summaries, collapse, dplyr, and DuckDB. The measurements come from one run of the benchmark of table operations in the r8 repository, [`bench/tables/`](https://github.com/rtemis-org/r8/tree/`r meta$bench_commit`/bench/tables), of R8 `r meta$packages$R8` built from commit `` `r commit` ``, on `r meta$date`: `r meta$machine`, `r meta$memory_gb` GB, `r meta$os`; R `r meta$r`, rustc `r meta$rustc`, data.table `r meta$packages$data.table`, collapse `r meta$packages$collapse`, dplyr `r meta$packages$dplyr`, DuckDB `r meta$packages$duckdb`. The numbers describe that machine; `just bench-tables` reproduces them on another.
+
+## Summary
+
+@tbl-summary sets R8 beside base R and data.table on a table of `r rows_text(R)` rows and `r W` columns without missing cells. Each row is one operation; the times are medians of alternated runs, and the peak memory is the most resident memory a run holds beyond the table it starts from.
+
+```{r}
+#| echo: false
+#| label: tbl-summary
+#| tbl-cap: !expr cap[["tbl-summary"]]
+ops <- names(Filter(function(x) x$family %in% c("filter", "sort", "bind", "compute", "change", "interop"), code))
+ops <- ops[vapply(ops, function(id) !is.na(m(id, "R8")), NA)]
+summary_table <- do.call(rbind, lapply(ops, function(id) {
+  others <- c(m(id, "base R"), m(id, "data.table"))
+  peaks <- c(m(id, "base R", metric = "rss_peak"), m(id, "data.table", metric = "rss_peak"))
+  data.frame(
+    Operation = label_of(id),
+    R8 = shown(m(id, "R8")),
+    `base R` = shown(m(id, "base R")),
+    data.table = shown(m(id, "data.table")),
+    `R8, default threads` = shown(m(id, "R8", "default")),
+    `data.table, default threads` = shown(m(id, "data.table", "default")),
+    `R8 peak` = mib(m(id, "R8", metric = "rss_peak")),
+    `Least other peak` = if (all(is.na(peaks))) "" else mib(min(peaks, na.rm = TRUE)),
+    lowest = m(id, "R8") <= min(others, na.rm = TRUE),
+    lowest_any = min(m(id, "R8"), m(id, "R8", "default"), na.rm = TRUE) <=
+      min(c(others, m(id, "data.table", "default")), na.rm = TRUE),
+    check.names = FALSE
+  )
+}))
+knitr::kable(summary_table[, 1:8], align = "lrrrrrrr")
+```
+
+On one thread, R8's median time is the lowest of the three systems in `r sum(summary_table$lowest)` of these `r nrow(summary_table)` operations; on any thread setting, R8's least median is the lowest in `r sum(summary_table$lowest_any)`. The sections below show each operation with every system that runs it, and [All measurements](#all-measurements) gives every size, width, and setting of the run.
+
+## Method
+
+### The systems
+
+- **R8**: a raven (`r8to_raven()` of the data frame, which shares its columns), and the table functions of R8 (`r8filter()`, `[`, `r8select()`, `r8sort()`, `rbind()`, `r8set()` with `calc()`, `r8summarize()`, `r8rename()`, and `r8map()`). The work of R8 runs in its Rust core, on the threads that `n_threads` and the option `r8.n_threads` give.
+- **base R**: a data frame, with `[`, `order()`, `rbind()`, `$<-`, `names<-`, `table()`, and `tapply()`.
+- **data.table**: a data.table of the same columns (`setDT()` of a list of them), in its idiom: `dt[i]`, `dt[order(...)]`, `rbindlist()`, `:=`, `setnames()`, and `dt[, j, keyby = ]`. `:=` and `setnames()` change the table in place; the benchmark restores it after each run, outside the time.
+- **collapse**, **dplyr**, and **DuckDB**, in the grouped summaries alone: `fsummarise()` of `fgroup_by()`, `summarise(.by = )`, and SQL over the data frame registered in DuckDB (`duckdb_register()`), whose result returns to R.
+
+### Threads
+
+```{r}
+#| echo: false
+# The threads of each system in each configuration, as the run recorded them.
+threads_text <- function(config, column) {
+  if (!column %in% names(d)) {
+    return("not recorded")
+  }
+  v <- unique(d[[column]][d$threads == config])
+  v <- sort(v[!is.na(v)])
+  if (length(v) == 0L) "not recorded" else paste(v, collapse = ", ")
+}
+threads_table <- data.frame(
+  System = c("R8", "data.table", "DuckDB", "collapse", "base R", "dplyr"),
+  `One thread` = c(threads_text("1", "r8_threads"), threads_text("1", "dt_threads"), threads_text("1", "duckdb_threads"), threads_text("1", "collapse_threads"), "1", "1"),
+  `Default threads` = c(threads_text("default", "r8_threads"), threads_text("default", "dt_threads"), threads_text("default", "duckdb_threads"), threads_text("default", "collapse_threads"), "1", "1"),
+  check.names = FALSE
+)
+knitr::kable(threads_table, align = "lrr")
+```
+
+The threads that each system may use: R8's `n_threads` (`options(r8.n_threads = )`, by default half the logical cores), data.table's `setDTthreads()`, DuckDB's setting `threads`, and collapse's `nthreads`. In the configuration "one thread", the benchmark sets each to 1; in "default threads", each takes its own default. Base R and dplyr run these operations on one thread. A run that recorded no count for a system states "not recorded".
+
+### The data
+
+A table of the run has `r paste(vapply(sort(unique(tables$rows)), rows_text, ""), collapse = ", ")` rows and `r paste(sort(unique(tables$columns)), collapse = " or ")` columns, whose kinds cycle through double, character, integer, logical, and factor: `d1`, `s1`, `i1`, `l1`, `f1`, `d2`, `s2`, and so on, so that 2 columns are a double and a character, and 50 columns hold ten of each kind. Doubles are standard normal; characters are drawn from 10,000 strings of 8 random lowercase letters; integers from 1 to 1,000; logicals are `TRUE` or `FALSE`; factors have 20 levels. A table with missing cells has 5% of the cells of each column missing, at random positions. The same seed gives every system and every thread setting the same data.
+
+### The operations
+
+| Operation | R8 | base R | data.table |
+|---|---|---|---|
+| Filter by a rule at 1%, 50%, and 99% of rows | `r8filter(v, rule(d1 < q))` | `d[which(d$d1 < q), ]` | `dt[d1 < q]` |
+| Rows by an index: half the rows, in random order | `v[p, ]` | `d[p, ]` | `dt[p]` |
+| Select every second column | `r8select(v, cols)` | `d[cols]` | `dt[, cols, with = FALSE]` |
+| Sort by one or three keys, descending | `r8sort(v, keys, descending = keys)` | `d[order(..., decreasing = TRUE, method = "radix"), ]` | `dt[order(-k1, -k2, -k3)]` |
+| Bind 2 or 100 tables whose rows, in order, are the table's | `do.call(rbind, vs)` | `do.call(rbind, ds)` | `rbindlist(dts)` |
+| A column computed by element | `r8set(v, list(z = calc(d1 * d1 + 1)))` | `d$z <- d$d1 * d$d1 + 1` | `dt[, z := d1 * d1 + 1]` |
+| Rows and mean of `d1` by `s1` | `r8summarize(v, list(n = calc(n()), m = calc(mean(d1, na.rm = TRUE))), by = "s1")` | `table()` and `tapply()` | `dt[, list(n = .N, m = mean(d1, na.rm = TRUE)), keyby = s1]` |
+| Set a column from a vector | `r8set(v, list(z = z))` | `d$z <- z` | `dt[, z := z]` |
+| Rename one column | `r8rename(v, "d1", "d1_new")` | `names(d)[1] <- "d1_new"` | `setnames(dt, 1, "d1_new")` |
+| `as.data.frame()` and `lm(d1 ~ d2 + i1 + l1)` | of the raven | of the data frame | of the data.table |
+
+A sort by three keys of numbers orders by `i1`, `i2`, and `d1`, and one by three keys of texts by `s1`, `s2`, and `s3`; the 2 columns hold one key of each kind, so the sorts by three keys, and `lm()`, run at 50 columns alone. The rule is a value made once (`rule(d1 < q)`, with `q` the quantile of the standard normal at 1%, 50%, or 99%); `calc()` is written inside each call. Base R's `[` with `which()` leaves out the rows where `d1` is missing, as R8's filter and data.table's do. Base R's and data.table's sorts put missing cells last, as R8's does; all three sort strings by code point.
+
+### What R8 does beyond the operation
+
+R8's work in each operation is of four kinds: the operation itself (compiling and evaluating a rule, gathering rows); checks of its arguments, which cost per argument and not per cell (a name is a column, an index lies within the rows), as base R's and data.table's own checks do; a check of the data, made only where new values enter a table (construction, `r8set()`, `calc()`, and a bind of tables whose columns differ in their facts); and the table's type, which the result carries, a cost per column. The ravens of the benchmark carry no units or descriptions, which base R and data.table cannot hold. Filter, select, sort, rename, and the row index check no data: they rearrange values that are already valid.
+
+| Operation | What R8 checks or keeps beyond the operation |
+|---|---|
+| Filter by a rule | Compiles the rule against the columns and their types, so a name that is no column, or a comparison with a value of another kind, is an error; evaluates it in Rust, leaving out a row where the rule is missing; checks no data. |
+| Rows by an index | Checks that the index holds whole numbers within the rows; checks no data. |
+| Select | Checks that each name is a column, naming the nearest for one that is not; shares the columns without a copy; checks no data. |
+| Sort | Checks that each key is a column of a kind that orders; checks no data. |
+| Bind | Checks that the tables have one type, the same columns in one order, and the same types, levels, and facts, naming the first that differs; validates the result where a column is unique. |
+| A computed column | Compiles the expression against the columns' types and units, and infers the column's type and unit; evaluates it in Rust, keeping a missing cell apart from an error in a row (the logarithm of a negative number, a division by zero); tests, as it writes each block, that every value is a finite number or missing, unless `calc(type = )` admits infinities or NaN; records the column's type in the table. |
+| Rows and mean by a key | Checks the key column; compiles and evaluates each summary as a computed column; gives a raven whose key column keeps its facts. |
+| Set a column from a vector | Checks that the vector is of a kind that a column holds, that its length is the table's rows, that a double column's values are finite or missing, and the rules of the table's type that read the column; shares the other columns without reading them. |
+| Rename | Checks that the new name is not empty, does not begin with `$`, and is distinct; checks no data where the new name is not one of the table type's declared columns. |
+| `as.data.frame()` and `lm()` | Gives a data frame that shares the raven's columns. |
+
+The code of every operation, as the benchmark runs it, from `bench/tables/scenarios.R` at the run. `D$v` is the raven, `D$d` the data frame, and `D$dt` the data.table; `S` holds what the operation's setup builds, outside the time.
+
+::: {.callout-note collapse="true"}
+## The code of the operations
+
+```{r}
+#| echo: false
+#| results: asis
+code_tabs(names(Filter(function(x) x$family %in% c("filter", "sort", "bind", "compute", "change", "interop"), code)))
+```
+:::
+
+### Measurement
+
+- **Time.** Each configuration of the data runs in a fresh `Rscript --vanilla` that loads the installed release build of R8. Each operation runs once per system untimed, then in `r meta$arguments$rounds %||% 10` rounds, one run per system per round, the order of the systems rotating each round, so that a change in the machine's state during the run reaches every system alike. A run calls `gc()`, outside the time, then the operation as many times as took 20 ms in the untimed run (from 1 to 1,000), or 10,000 times for R8 on a table of 10 rows, timed by `bench::hires_time()`; its time is per call. The figure is the median of the rounds.
+- **Peak memory.** A second process of the same configuration runs each operation `r meta$arguments$memory_rounds %||% 3` times per system, inside `r8bench()` between `gc(reset = TRUE)` and `gc()`: the peak is the most resident memory of the process beyond its resident memory at the run's start, read every 10 ms by a thread of R8 that calls no function of R, and the figure is the median. The process runs with `MallocLargeCache=0`, so that macOS returns a large block to the system as it is freed, and a run's start excludes the blocks of earlier runs. The benchmark also records the most memory of R's heap beyond its use at the start (`r_heap_peak`, in [All measurements](#all-measurements)), which excludes memory allocated outside R's heap, in Rust or in C.
+- **Threads.** In the processes of one thread, R8 (`options(r8.n_threads = 1L)`), data.table (`setDTthreads(1L)`), and DuckDB (`SET threads TO 1`) run on one thread; in those of the default threads, R8 runs on `r meta$threads$r8_default` threads (half the logical cores), data.table on `r meta$threads$data_table_default`, and DuckDB on its default. Base R, collapse (whose default `nthreads` is 1), and dplyr run in the processes of one thread alone.
+
+### The machine and the run
+
+The run took place on `r meta$machine` with `r meta$cores$logical` cores (`r meta$cores$performance` performance and `r meta$cores$efficiency` efficiency), `r meta$memory_gb` GB of memory, and `r meta$os`, from `r meta$started` to `r meta$ended`. R8 is the release build of `bench/tables/install.sh` (the CRAN build, against the checkout's crates, without the oracle) of commit `` `r commit` ``, `r build_text`; its installation took `r build$install_seconds` s from `r if (identical(build$target, "cold")) "an empty Cargo target directory" else "a Cargo target directory of earlier builds"`, and its shared object holds `r format(build$shared_object_bytes, big.mark = ",")` B. The scripts of the benchmark are those of commit `` `r meta$bench_commit` ``, `r tree_text`.
+
+## Filter and select
+
+```{r}
+#| echo: false
+#| label: fig-filter
+#| fig-cap: !expr cap[["fig-filter"]]
+panels(ids_of("filter"))
+```
+
+@fig-filter shows a filter by a rule at three selectivities, rows by an index, and a selection of columns.
+
+- **A filter by a rule** keeps the rows where the rule is true; R8 evaluates the rule in Rust. The time grows with the rows kept: at 1% R8 takes `r shown(m("filter_rule_01", "R8"))`, at 99% `r shown(m("filter_rule_99", "R8"))`, against `r shown(m("filter_rule_99", "base R"))` in base R and `r shown(m("filter_rule_99", "data.table"))` in data.table.
+- **Rows by an index** gathers half the rows in random order, as code that samples or splits rows does.
+- **A selection of columns** gives a table of the same rows. R8 and base R share the columns: `r shown(m("select_columns", "R8"))` and `r shown(m("select_columns", "base R"))`, with peaks of `r mib(m("select_columns", "R8", metric = "rss_peak"))` and `r mib(m("select_columns", "base R", metric = "rss_peak"))`. data.table's `[, cols, with = FALSE]` copies them: `r shown(m("select_columns", "data.table"))`, with a peak of `r mib(m("select_columns", "data.table", metric = "rss_peak"))`.
+
+## Sort
+
+```{r}
+#| echo: false
+#| label: fig-sort
+#| fig-cap: !expr cap[["fig-sort"]]
+panels(ids_of("sort"))
+```
+
+A sort orders the rows by its keys and gathers every column in that order (@fig-sort). On one thread, R8's time is `r ratio("sort_number_1", "data.table")` times data.table's for one key of numbers and `r ratio("sort_text_1", "data.table")` times for one key of texts; on the default threads, `r ratio("sort_number_1", "data.table", "default", "default")` and `r ratio("sort_text_1", "data.table", "default", "default")` times.
+
+## Bind
+
+```{r}
+#| echo: false
+#| label: fig-bind
+#| fig-cap: !expr cap[["fig-bind"]]
+panels(ids_of("bind"))
+```
+
+A bind gives one table of the rows of several (@fig-bind), as code that reads a file in parts or combines the results of resamples does. R8's `rbind()` binds tables whose columns agree in name, type, and, for a factor, levels, and refuses others; the parts here share the table's levels. A bind of 100 tables takes `r shown(m("bind_100", "R8"))` in R8, `r shown(m("bind_100", "base R"))` in base R, and `r shown(m("bind_100", "data.table"))` in data.table.
+
+## Computed columns and summaries
+
+```{r}
+#| echo: false
+#| label: fig-compute
+#| fig-cap: !expr cap[["fig-compute"]]
+panels(ids_of("compute"))
+```
+
+@fig-compute shows a column computed by element, `d1 * d1 + 1`, and the rows and the mean of `d1` in each group of `s1`, of `r format(min(1e4, R), big.mark = ",")` groups.
+
+- **A column computed by element**: R8 evaluates `calc()` in Rust, with its checks of the expression against the columns and of each value; base R and data.table evaluate R's vectorized arithmetic. R8 takes `r shown(m("calc_element", "R8"))`, base R `r shown(m("calc_element", "base R"))`.
+- **A grouped summary**: R8 takes `r shown(m("summarize_grouped", "R8"))` on one thread and `r shown(m("summarize_grouped", "R8", "default"))` on the default threads; data.table `r shown(m("summarize_grouped", "data.table"))` and `r shown(m("summarize_grouped", "data.table", "default"))`; collapse `r shown(m("summarize_grouped", "collapse"))`. [Summaries](#summaries) measures summaries by kinds of keys and numbers of groups.
+
+## Set and rename
+
+```{r}
+#| echo: false
+#| label: fig-change
+#| fig-cap: !expr cap[["fig-change"]]
+draw_panels(Filter(Negate(is.null), c(
+  lapply(ids_of("change"), bars),
+  lapply(ids_of("change"), function(id) bars(id, metric = "rss_peak", of = c("R8", "base R", "data.table"), title = paste0(label_of(id), ", peak memory")))
+)), ncol = 2L)
+```
+
+`r8set()` of a vector and `r8rename()` give a new raven that shares every column of the old one (@fig-change). `r8set()` checks the new column: its length, and, for a column of doubles, that each cell is finite, since a raven's doubles are finite unless its type admits more. The peak memory of `r8set()` of a column of `r rows_text(R)` doubles is `r mib(m("set_column", "R8", metric = "rss_peak"))` and its R heap's peak `r mib(m("set_column", "R8", metric = "r_heap_peak"))`, against `r mib(R * 8)` for a copy of the column; that of `r8rename()` is `r mib(m("rename", "R8", metric = "rss_peak"))`. data.table changes its table in place.
+
+## Interoperation with R
+
+```{r}
+#| echo: false
+#| label: fig-interop
+#| fig-cap: !expr cap[["fig-interop"]]
+panels(ids_of("interop"))
+```
+
+R's functions read a raven as a data frame (@fig-interop): `as.data.frame()` of a raven gives a data frame whose columns are views of the raven's (ALTREP vectors over the same memory), and `lm()` calls it through `model.frame()`. The peak of `as.data.frame()` is `r mib(m("as_data_frame", "R8", metric = "rss_peak"))` for a raven and `r mib(m("as_data_frame", "data.table", metric = "rss_peak"))` for a data.table, whose `as.data.frame()` copies the columns. `lm(d1 ~ d2 + i1 + l1)` takes `r shown(m("lm", "R8"))` on a raven, `r shown(m("lm", "base R"))` on a data frame, and `r shown(m("lm", "data.table"))` on a data.table.
+
+```{r}
+#| echo: false
+#| results: asis
+if (has_altrep) {
+  RA <- max(d$rows[d$kind == "altrep"])
+  am <- function(id, system, kind, metric = "time", threads = "1") m(id, system, threads, metric = metric, kind = kind, rows = RA, columns = 3L)
+  cat("## ALTREP inputs\n\n")
+  cat(
+    "R stores `1:n` as a compact sequence and `as.character()` of integers as a deferred string conversion, without their elements; an R function that reads every element of a deferred string conversion expands it in place. A table of ", format(RA, big.mark = ",", scientific = FALSE),
+    " rows holds `id = 1:n`, `label = as.character(id)`, and a column of doubles, as ALTREP vectors and as ordinary vectors of the same values. Each run with ALTREP inputs builds its tables from new ALTREP vectors, outside the time, so that it starts from vectors that no earlier run expanded. @tbl-altrep gives the median times and the peaks of R's heap.\n\n", sep = ""
+  )
+}
+```
+
+```{r}
+#| echo: false
+#| eval: !expr has_altrep
+#| label: tbl-altrep
+#| tbl-cap: "The same operations on ALTREP vectors and on ordinary vectors of the same values, by system, on one thread: median times, and the most memory of R's heap beyond its use at the start of R8's runs."
+aids <- ids_of("altrep")
+knitr::kable(do.call(rbind, lapply(aids, function(id) {
+  data.frame(
+    Operation = label_of(id),
+    `R8, ALTREP` = shown(am(id, "R8", "altrep")),
+    `R8, ordinary` = shown(am(id, "R8", "materialized")),
+    `base R, ALTREP` = shown(am(id, "base R", "altrep")),
+    `base R, ordinary` = shown(am(id, "base R", "materialized")),
+    `data.table, ALTREP` = shown(am(id, "data.table", "altrep")),
+    `data.table, ordinary` = shown(am(id, "data.table", "materialized")),
+    `R8 heap, ALTREP` = mib(am(id, "R8", "altrep", "r_heap_peak")),
+    `R8 heap, ordinary` = mib(am(id, "R8", "materialized", "r_heap_peak")),
+    check.names = FALSE
+  )
+})), align = "lrrrrrrrr")
+```
+
+```{r}
+#| echo: false
+#| results: asis
+if (has_altrep) {
+  cat(
+    "A raven built from the ALTREP columns (`Raven(id = id, label = label, x = x)`) takes ", shown(am("altrep_construct", "R8", "altrep")),
+    " against ", shown(am("altrep_construct", "R8", "materialized")), " from ordinary vectors, and its R heap's peak is ",
+    mib(am("altrep_construct", "R8", "altrep", "r_heap_peak")), " against ", mib(am("altrep_construct", "R8", "materialized", "r_heap_peak")),
+    ". R creates the elements of a deferred string conversion as they are read, and keeps them with the vector; after the construction, R's heap holds the strings of `label`, and the operations after it read them from there.\n\n", sep = ""
+  )
+}
+```
+
+```{r}
+#| echo: false
+#| results: asis
+if (has_summaries) {
+  cat("## Summaries\n\n")
+  cat("Grouped summaries with the data and the calls of `bench/summarize.R`, which `bench/tables/summaries.R` holds: n, `mean(x)`, and `sum(y)` by a key of 10 to 10^6^ groups, over 10^6^ and 10^7^ rows of a key and two doubles. dplyr runs up to 10^4^ groups, and base R (`tapply()` and `tabulate()`) for an integer key up to 10^5^ groups. @fig-summaries shows them by the number of groups, and @fig-summary-keys by the kind of key.\n\n")
+}
+```
+
+```{r}
+#| echo: false
+#| eval: !expr has_grid
+#| label: fig-summaries
+#| fig-cap: "n, mean(x), and sum(y) by an integer key, by the number of groups and system, over 10^6 and 10^7 rows. Median times in ms; lower is less time."
+sm <- d[d$kind == "summary" & d$key == "integer" & d$metric == "time", ]
+grid <- unique(sm[c("rows", "groups")])
+grid <- grid[order(grid$rows, grid$groups), ]
+glabel <- paste0(format(grid$rows, scientific = TRUE), " rows, ", format(grid$groups, big.mark = ",", scientific = FALSE, trim = TRUE), " groups")
+of <- names(variants)[vapply(names(variants), function(n) any(sm$system == variants[[n]][[1L]] & sm$threads == variants[[n]][[2L]]), NA)]
+series <- lapply(stats::setNames(of, of), function(n) {
+  unname(mapply(function(r, g) m("summary_by_key", variants[[n]][[1L]], variants[[n]][[2L]], kind = "summary", rows = r, columns = 0L, groups = g, key = "integer") * 1e3, grid$rows, grid$groups))
+})
+draw_bar(glabel, series, horizontal = TRUE, palette = unname(colors[of]), xlab = "ms", height = 120 + 30 * nrow(grid) * 1.6)
+```
+
+```{r}
+#| echo: false
+#| eval: !expr has_keys
+#| label: fig-summary-keys
+#| fig-cap: "n, mean(x), and sum(y) over 10^7 rows by a key of 10^3 groups of each kind, and of 10^5 strings, by system. Median times in ms; lower is less time."
+sk <- d[d$kind == "summary" & d$rows == 1e7 & d$metric == "time" & (d$groups == 1e3 | (d$groups == 1e5 & d$key == "string")), ]
+kg <- unique(sk[c("key", "groups")])
+kg <- kg[order(kg$groups, match(kg$key, c("integer", "factor", "string", "sparse", "two"))), ]
+klabel <- paste0(kg$key, ", ", format(kg$groups, big.mark = ",", scientific = FALSE, trim = TRUE), " groups")
+of <- names(variants)[vapply(names(variants), function(n) any(sk$system == variants[[n]][[1L]] & sk$threads == variants[[n]][[2L]]), NA)]
+series <- lapply(stats::setNames(of, of), function(n) {
+  unname(mapply(function(k, g) m("summary_by_key", variants[[n]][[1L]], variants[[n]][[2L]], kind = "summary", rows = 1e7, columns = 0L, groups = g, key = k) * 1e3, kg$key, kg$groups))
+})
+draw_bar(klabel, series, horizontal = TRUE, palette = unname(colors[of]), xlab = "ms", height = 120 + 30 * nrow(kg) * 1.6)
+```
+
+```{r}
+#| echo: false
+#| eval: !expr has_rows
+#| label: tbl-summary-rows
+#| tbl-cap: "Over 10^7 rows by a key of 10^3 groups: summaries of a column with 5% of its cells missing, the size of each row's group written into the row, and a column of arithmetic, by system. Median times."
+rid <- c(ids_of("summaries"))
+rid <- rid[!grepl("^summary_by_key$|^tuner", rid)]
+kinds <- c(summary_median_missing = "summary_missing", summary_mean_sum_strict = "summary_missing", summary_mean_sum_na_rm = "summary_missing", rows_group_size = "summary_rows", rows_bmi = "summary_rows")
+of <- c("R8", "R8, default threads", "base R", "data.table", "data.table, default threads", "collapse", "dplyr")
+knitr::kable(do.call(rbind, lapply(rid, function(id) {
+  cells <- vapply(of, function(n) shown(m(id, variants[[n]][[1L]], variants[[n]][[2L]], kind = kinds[[id]], rows = 1e7, columns = 0L, groups = 1e3)), "")
+  data.frame(Operation = label_of(id), t(cells), check.names = FALSE)
+})), align = paste0("l", strrep("r", length(of))))
+```
+
+```{r}
+#| echo: false
+#| eval: !expr has_tuner
+#| label: tbl-tuner
+#| tbl-cap: "The maps of rtemis's tuner: 20 combinations of 10 resamples, 3 metrics, by system, on one thread. Median times per call."
+tid <- ids_of("summaries")
+tid <- tid[grepl("^tuner", tid)]
+of <- c("R8", "base R", "data.table", "collapse")
+knitr::kable(do.call(rbind, lapply(tid, function(id) {
+  cells <- vapply(of, function(n) shown(m(id, variants[[n]][[1L]], variants[[n]][[2L]], kind = "tuner", rows = 200, columns = 4L, groups = 20), list(us, 1e6)), "")
+  data.frame(Operation = label_of(id), t(cells), check.names = FALSE)
+})), align = "lrrrr")
+```
+
+```{r}
+#| echo: false
+#| results: asis
+if (has_small) {
+  cat("## The cost of a call on a small table\n\n")
+  cat(
+    "A call on a table of 10 rows measures the work of a call apart from its data: the checks of the arguments, the conversions between R and Rust, and the result's assembly. It applies to code that calls a table function many times on small tables, such as one call per group or per resample. Each run of R8 makes 10,000 calls; @fig-small gives the median time per call, on one thread.\n\n",
+    sep = ""
+  )
+}
+```
+
+```{r}
+#| echo: false
+#| eval: !expr has_small
+#| label: fig-small
+#| fig-cap: "A call on a table of 10 rows, of 2 and of 50 columns, by operation and system, on one thread. Median time per call in µs; lower is less time."
+small_bars <- function(w) {
+  ids <- unique(small$scenario[small$columns == w])
+  of <- c("R8", "base R", "data.table", "collapse")
+  series <- lapply(stats::setNames(of, of), function(n) {
+    unname(vapply(ids, function(id) m(id, variants[[n]][[1L]], "1", rows = 10, columns = w) * 1e6, 0))
+  })
+  series <- Filter(function(v) any(!is.na(v)), series)
+  draw_bar(
+    vapply(ids, label_of, ""), series,
+    horizontal = TRUE, palette = unname(colors[names(series)]),
+    title = paste(w, "columns"), xlab = us, height = 160 + 34 * length(ids)
+  )
+}
+draw_panels(lapply(sort(unique(small$columns)), small_bars), ncol = 2L)
+```
+
+## Peak memory
+
+```{r}
+#| echo: false
+#| label: fig-peak
+#| fig-cap: !expr cap[["fig-peak"]]
+pids <- ops
+series <- lapply(stats::setNames(c("R8", "base R", "data.table"), c("R8", "base R", "data.table")), function(n) {
+  unname(vapply(pids, function(id) m(id, n, "1", metric = "rss_peak") / 2^20, 0))
+})
+draw_bar(vapply(pids, label_of, ""), series, horizontal = TRUE, palette = unname(colors[names(series)]), xlab = "MiB", height = 160 + 40 * length(pids))
+```
+
+The table of `r rows_text(R)` rows and `r W` columns holds about `r mib(table_bytes(R, W))` of its own: 8 B a cell of doubles and of characters, whose 10,000 strings it holds once, and 4 B a cell of integers, logicals, and factors. @fig-peak shows what each operation holds beyond it, its result included: a filter, a sort, and a bind hold the cells of their result, and a selection, a set, a rename, and `as.data.frame()` of a raven share the table's columns.
+
+## Missing cells
+
+```{r}
+#| echo: false
+#| label: tbl-missing
+#| tbl-cap: !expr cap[["tbl-missing"]]
+knitr::kable(do.call(rbind, lapply(ops, function(id) {
+  data.frame(
+    Operation = label_of(id),
+    R8 = sprintf("%.2f", m(id, "R8", missing = TRUE) / m(id, "R8")),
+    `base R` = sprintf("%.2f", m(id, "base R", missing = TRUE) / m(id, "base R")),
+    data.table = sprintf("%.2f", m(id, "data.table", missing = TRUE) / m(id, "data.table")),
+    check.names = FALSE
+  )
+})), align = "lrrr")
+```
+
+@tbl-missing compares each operation with 5% of the cells missing against the same operation without missing cells. With missing cells, a filter by a rule on `d1` keeps 5% fewer rows, since it leaves out a row whose `d1` is missing.
+
+## Reading the results
+
+- One machine and one run; times on another machine differ, and the order of close systems can change.
+- The times of a configuration are medians of `r meta$arguments$rounds %||% 10` rounds in one process, and a process's medians differ from another's: in comparisons of one build against itself at 10^6^ rows, single pairs of processes gave ratios from 0.94 to 1.08 for a gather of rows in random order and from 0.62 to 1.67 for a sort by a key of texts, while the medians of 10 processes of each lay within 4.3% of each other for every operation of a millisecond or more. A difference of a few percent between two systems in one configuration is within that variation. The comparison of builds (`just bench-tables-compare`) alternates processes of the two builds.
+- The resident memory is read every 10 ms; a peak shorter than that, as in an operation that takes less than 10 ms, can fall between two reads.
+- The resident memory shows a block of 2 MB or more as it is allocated, and not a block of 0.5 MB, which the process serves from memory it holds: in a process with `MallocLargeCache=0`, 20 vectors of 0.5 MB read as 0.1 MiB, and 20 of 2 MB as 40 MiB. A result whose columns hold less than about 1 MB each reads below its size: R8's filter of 1% of `r rows_text(R)` rows reads `r mib(m("filter_rule_01", "R8", metric = "rss_peak"))`, and its peak of R's heap is `r mib(m("filter_rule_01", "R8", metric = "r_heap_peak"))`. The peaks of a table of 10^4^ rows are of that kind; R's heap peak, in [All measurements](#all-measurements), counts every allocation in R's heap.
+- A run of several calls keeps each result until the next call replaces it, and a loop whose results hold megabytes can trigger a collection of R's heap inside the timed calls: in a comparison of one build against itself at 10^6^ rows, a filter that keeps 99% of 2 columns took 5 ms a call in runs of 4 calls and 10 ms in runs of 5. `r n_loops` of the run's `r n_large` figures on tables of 10^5^ rows or more come from runs of 2 or more calls of 100 µs or more.
+- Base R's `[` of a data frame gives row names of the rows kept, which R8 and data.table do not build.
+- data.table changes its table in place with `:=` and `setnames()`, where R8 and base R give a new table that shares the columns.
+
+## All measurements
+
+::: {.callout-note collapse="true"}
+## The tables of the run
+
+```{r}
+#| echo: false
+#| results: asis
+cfgs <- unique(d[d$metric == "time", c("kind", "rows", "columns", "missing", "groups", "key")])
+cfgs <- cfgs[order(match(cfgs$kind, c("table", "altrep", "materialized", "summary", "summary_missing", "summary_rows", "tuner")), cfgs$rows, cfgs$columns, cfgs$missing, cfgs$groups, cfgs$key), ]
+for (i in seq_len(nrow(cfgs))) {
+  cf <- cfgs[i, ]
+  x <- d[d$kind == cf$kind & d$rows == cf$rows & d$columns == cf$columns & d$missing == cf$missing & d$groups == cf$groups & d$key == cf$key, ]
+  title <- paste0(
+    cf$kind, ", ", format(cf$rows, big.mark = ",", scientific = FALSE), " rows",
+    if (cf$columns > 0L) paste0(", ", cf$columns, " columns") else "",
+    if (isTRUE(cf$missing)) ", 5% missing" else "",
+    if (cf$groups > 0) paste0(", ", format(cf$groups, big.mark = ",", scientific = FALSE), " groups") else "",
+    if (nzchar(cf$key)) paste0(", key ", cf$key) else ""
+  )
+  of <- names(variants)[vapply(names(variants), function(n) any(x$system == variants[[n]][[1L]] & x$threads == variants[[n]][[2L]] & x$metric == "time"), NA)]
+  cat("\n**", title, "**\n\n", sep = "")
+  cat("| Operation | ", paste(of, collapse = " | "), " | R8 peak | R8 heap peak |\n", sep = "")
+  cat("|---|", paste(rep("---:", length(of) + 2L), collapse = "|"), "|\n", sep = "")
+  for (id in unique(x$scenario)) {
+    at <- function(n, metric = "time") m(id, variants[[n]][[1L]], variants[[n]][[2L]], metric = metric, kind = cf$kind, rows = cf$rows, columns = cf$columns, missing = cf$missing, groups = cf$groups, key = cf$key)
+    cells <- vapply(of, function(n) shown(at(n)), "")
+    cat("| ", label_of(id), " | ", paste(cells, collapse = " | "), " | ", mib(at("R8", "rss_peak")), " | ", mib(at("R8", "r_heap_peak")), " |\n", sep = "")
+  }
+}
+```
+:::

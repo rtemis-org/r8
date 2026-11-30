@@ -1113,7 +1113,8 @@ fn replaced(x: &Robj, changes: &[(&str, SEXP)]) -> Result<Replaced> {
     let (fields, rules): (&[FieldDef], &[rtemis_r8::ir::RuleDef]) = match def {
         TypeDef::Table(t) => {
             return Ok(
-                match crate::table::replaced(xs, &q, t, changes, lookup, crate::rview::nil())? {
+                match crate::table::replaced(xs, &q, t, changes, lookup, crate::rview::nil(), &[])?
+                {
                     Ok(v) => Replaced::Value(v),
                     Err(errors) => Replaced::Problems(errors),
                 },

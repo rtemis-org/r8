@@ -1570,6 +1570,7 @@ r8set <- function(x, columns, by = NULL, n_threads = NULL) {
     table_calc(x, list(), by %||% character(), FALSE, n_threads, "r8set")
   }
   facts <- NULL
+  finite <- NULL
   if (any(computed)) {
     flags <- lapply(columns[computed], function(cl) unclass(cl)[["flags"]])
     names(flags) <- keys[computed]
@@ -1584,8 +1585,10 @@ r8set <- function(x, columns, by = NULL, n_threads = NULL) {
     )
     columns[computed] <- res[["columns"]]
     units <- stats::setNames(res[["units"]], keys[computed])
+    finite <- logical(length(keys))
+    finite[computed] <- res[["finite"]]
   }
-  res <- r8_table_set(x, keys, unname(columns), facts)
+  res <- r8_table_set(x, keys, unname(columns), facts, finite)
   if (!is_value(res)) {
     if (inherits(res, "r8_problems")) {
       construct_error(

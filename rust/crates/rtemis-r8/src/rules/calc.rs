@@ -82,6 +82,39 @@ pub struct Computed {
     /// The date-time column whose time zone the column takes, if it reads
     /// one.
     pub zone_of: Option<String>,
+    /// For a column of doubles in the host's buffer, the values other than
+    /// numbers and missing cells that it holds, found as each block is
+    /// written; `None` for another column.
+    pub non_finite: Option<NonFinite>,
+}
+
+/// The values of a column of doubles other than finite numbers and missing
+/// cells.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct NonFinite {
+    /// An infinity.
+    pub infinite: bool,
+    /// A NaN other than R's missing value.
+    pub nan: bool,
+}
+
+impl NonFinite {
+    /// Notes the values of `cells`, in chunks of 64 cells, whose length the
+    /// compiler knows: a pass without a branch per item finds whether a cell is
+    /// not a finite number, a second whether each such cell is missing, and
+    /// only then are the cells read item by item.
+    fn note(&mut self, cells: &[f64]) {
+        use crate::access::{has_non_finite, non_finite_are_missing};
+        let usual = |b: &[f64]| !has_non_finite(b) || non_finite_are_missing(b);
+        let (chunks, rest) = cells.as_chunks::<64>();
+        if chunks.iter().all(|b| usual(b)) && usual(rest) {
+            return;
+        }
+        for &v in cells {
+            self.infinite |= v.is_infinite();
+            self.nan |= v.is_nan() && !crate::access::is_na_real(v);
+        }
+    }
 }
 
 /// The argument of one parameter in a call of a typed function, for one
@@ -1188,8 +1221,10 @@ pub fn computed_into<'a, A: Access<'a>>(
                 None
             };
             let started = Instant::now();
+            let mut non_finite = None;
             let data = match buffer {
                 Some(buf) => {
+                    let mut seen = NonFinite::default();
                     for lo in (0..n).step_by(BLOCK) {
                         crate::progress::tick_block();
                         let hi = (lo + BLOCK).min(n);
@@ -1203,7 +1238,9 @@ pub fn computed_into<'a, A: Access<'a>>(
                             }
                             Placed::Block(b) => write_doubles(cells, &b, lo, &mut error),
                         }
+                        seen.note(cells);
                     }
+                    non_finite = Some(seen);
                     None
                 }
                 None => {
@@ -1240,6 +1277,7 @@ pub fn computed_into<'a, A: Access<'a>>(
                 unit,
                 data,
                 zone_of: zone_of(&calc.rows.cells),
+                non_finite,
             });
         }
         Ok(Outcome {

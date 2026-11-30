@@ -5,11 +5,13 @@
 
 # Runs the benchmark of table operations on a release build of the tree:
 # installs R8 into a temporary library (install.sh), runs run.R against it,
-# prints the tables of report.R, and removes the library. On a committed
-# tree it writes bench/results/<commit>.tables.jsonl and
-# <commit>.tables.meta.json. On a tree with uncommitted changes it requires
-# `label=<label>` and `out=<directory>` outside bench/results, and writes
-# <directory>/<label>.tables.jsonl and <label>.tables.meta.json. With
+# adds the scenarios' code to the provenance (code.R), prints the tables of
+# report.R, and removes the library. On a committed tree it writes
+# bench/results/<commit>.tables.jsonl and <commit>.tables.meta.json. On a
+# tree with uncommitted changes it requires `label=<label>` and
+# `out=<directory>` outside bench/results, and writes
+# <directory>/<label>.tables.jsonl and <label>.tables.meta.json. The argument
+# `quick` runs the tier `quick` (matrix.R) and adds `-quick` to the stem. With
 # `library=<path>`, it runs against that library and installs nothing. Every
 # other `key=value` argument passes to run.R. `just bench-tables` runs this
 # from the repository root.
@@ -21,8 +23,10 @@ label=""
 out=""
 library=""
 rest=""
+tier=""
 for a in "$@"; do
   case "$a" in
+    quick) tier="-quick"; rest="$rest quick" ;;
     label=*) label=${a#label=} ;;
     out=*) out=${a#out=} ;;
     library=*) library=${a#library=} ;;
@@ -33,7 +37,7 @@ done
 sha=$(git rev-parse --short HEAD)
 if [ -z "$(git status --porcelain)" ]; then
   label=${label:-$sha}
-  stem="bench/results/$label"
+  stem="bench/results/$label$tier"
 else
   if [ -z "$label" ] || [ -z "$out" ]; then
     echo "The tree has uncommitted changes; give label=<label> and out=<directory>." >&2
@@ -47,7 +51,7 @@ else
       exit 1
       ;;
   esac
-  stem="$out/$label"
+  stem="$out/$label$tier"
 fi
 
 work=""
@@ -58,6 +62,7 @@ if [ -z "$library" ]; then
 fi
 # shellcheck disable=SC2086
 Rscript --vanilla bench/tables/run.R library="$library" out="$stem" label="$label" $rest
+R_LIBS="$library" Rscript --vanilla bench/tables/code.R "$stem"
 Rscript --vanilla bench/tables/report.R "$stem"
 if [ -n "$work" ]; then
   rm -rf "$work"
