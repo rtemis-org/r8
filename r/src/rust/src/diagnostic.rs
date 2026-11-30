@@ -291,8 +291,39 @@ fn r8_call_text(json: &str, syntax: &str) -> extendr_api::Result<String> {
     })
 }
 
+/// The description of an R object as JSON, as a package of R8's runtime gives
+/// it to its own records (`rtemis_r8::diagnostic::Received::to_json()`).
+///
+/// @param x Object.
+/// @return Character: The JSON text.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_received_json(x: Robj) -> String {
+    received_of(unsafe { x.get() }).to_json().to_string()
+}
+
+/// The record of a message from its JSON form, as a package of R8's runtime
+/// words it (`rtemis_r8::diagnostic::Diagnostic::from_json()`), as the list
+/// from which R raises its condition.
+///
+/// @param json Character: The record's JSON text.
+/// @return List: The record, as `r8_message()` returns it.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_record_from_json(json: &str) -> extendr_api::Result<List> {
+    let v: serde_json::Value =
+        serde_json::from_str(json).map_err(|e| extendr_api::Error::Other(e.to_string()))?;
+    let d = Diagnostic::from_json(&v)
+        .ok_or_else(|| extendr_api::Error::Other("the JSON is not a record of R8".to_string()))?;
+    Ok(record_r(&d))
+}
+
 extendr_module! {
     mod diagnostic;
     fn r8_received;
+    fn r8_received_json;
+    fn r8_record_from_json;
     fn r8_call_text;
 }

@@ -91,8 +91,8 @@ test_that("limits apply to a declared column of numbers", {
   )
   refuses(
     r8read_table(f, T, limits = 0.5),
-    "`limits` takes limits()",
-    "r8_argument_error"
+    "not a value of limits()",
+    "r8_error_not_limits"
   )
   expect_error(limits(below = -1), class = "r8_error_value_problems")
 })
@@ -118,8 +118,8 @@ test_that("an inferred column of few values is categorical where the call asks",
   )
   refuses(
     r8read_table(f, categorical_text_max_levels = 0L),
-    "`categorical_text_max_levels` is a whole number of at least 1",
-    "r8_argument_error"
+    "`categorical_text_max_levels` fails its declared type.",
+    "r8_error_value_problems_argument"
   )
 })
 
@@ -200,21 +200,21 @@ test_that("r8infer() and r8set_types() take a value of dyn(R8::Tabular)", {
   )
   refuses(
     r8infer(data.frame()),
-    "`x` has no column; r8infer() reads a table of one column or more.",
-    "r8_argument_error"
+    "`x` has no column.",
+    "r8_error_no_columns"
   )
   twice <- data.frame(a = "1", a = "2", check.names = FALSE)
   refuses(
     r8set_types(twice),
-    "`x` has two columns named `a`; r8set_types() reads columns of distinct names.",
-    "r8_argument_error"
+    "`x` names `a` twice.",
+    "r8_error_name_repeated"
   )
   listed <- data.frame(a = 1:2)
   listed$b <- list(1, 2)
   refuses(
     r8infer(listed),
-    "`x` has the column `b`, which is not a vector of one element for each row; r8infer() reads columns of vectors.",
-    "r8_argument_error"
+    "The column `b` of `x` is no vector of one element for each row.",
+    "r8_error_column_not_vector"
   )
 })
 
@@ -267,13 +267,13 @@ test_that("r8set_types() converts columns by their types, or infers them", {
   expect_identical(v$n, 1:2)
   refuses(
     r8set_types(raw, list(nope = R8::type_integer())),
-    "`types` names `nope`, which is not a column of `x`",
-    "r8_argument_error"
+    "`nope` is not a column of the table.",
+    "r8_error_unknown_column"
   )
   refuses(
     r8set_types(raw, rep),
-    "r8infer() gives it as `$types`",
-    "r8_argument_error"
+    "r8infer() gives in `$types`",
+    "r8_error_not_types"
   )
 })
 

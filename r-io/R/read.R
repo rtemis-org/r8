@@ -232,7 +232,7 @@ r8read_table <- function(
       file_report(file, read, type, columns, 1000L)
     }
     file_expr <- written_as(substitute(file), "file")
-    io_abort(
+    R8::.raise(
       unread_message(
         basename(file),
         read,
@@ -241,7 +241,7 @@ r8read_table <- function(
           paste0(
             "r8infer(r8read_table(",
             file_expr,
-            ", infer_types = \"none\")) gives a report."
+            ", infer_types = \"none\")) gives a report"
           )
         } else {
           paste0(
@@ -249,11 +249,11 @@ r8read_table <- function(
             file_expr,
             ", ",
             written_as(substitute(type), "type"),
-            ") gives a report."
+            ") gives a report"
           )
-        }
+        },
+        file
       ),
-      class = "r8_value_error",
       data = list(report = report)
     )
   }
@@ -372,14 +372,11 @@ r8check_file <- function(
       limit != round(limit) ||
       limit > .Machine[["integer.max"]]
   ) {
-    io_abort(
-      "`limit` is a number of rows, such as 1000.",
-      class = "r8_argument_error"
-    )
+    limit <- R8::.argument_value(limit, "limit", R8::type_integer(min = 0L))
   }
   columns <- declared_columns(against, "against")
   if (is.null(columns)) {
-    type_refused("against")
+    type_refused("against", against)
   }
   read <- read_file(
     file,
@@ -421,18 +418,13 @@ declared_columns <- function(type, arg = "type") {
   }
   columns <- R8::.table_type(type)
   if (is.null(columns)) {
-    type_refused(arg)
+    type_refused(arg, type)
   }
   columns
 } # /R8.io::declared_columns
 
-type_refused <- function(arg) {
-  io_abort(
-    "`",
-    arg,
-    "` is a table type, of new_table_type() or of type_table().",
-    class = "r8_argument_error"
-  )
+type_refused <- function(arg, type) {
+  R8::.refuse_argument(arg, type, "table_type")
 } # /R8.io::type_refused
 
 
@@ -449,20 +441,7 @@ type_refused <- function(arg) {
 #' @noRd
 check_string <- function(x, arg, values) {
   if (!is.character(x) || length(x) != 1L || is.na(x) || !x %in% values) {
-    said <- paste0("\"", values, "\"")
-    n <- length(said)
-    io_abort(
-      "`",
-      arg,
-      "` is ",
-      if (n == 2L) {
-        paste(said, collapse = " or ")
-      } else {
-        paste0(paste(said[-n], collapse = ", "), ", or ", said[[n]])
-      },
-      ".",
-      class = "r8_argument_error"
-    )
+    x <- R8::.argument_value(x, arg, R8::type_character(values = values))
   }
   x
 } # /R8.io::check_string
@@ -480,12 +459,7 @@ check_string <- function(x, arg, values) {
 #' @noRd
 check_texts <- function(x, arg) {
   if (!is.character(x) || is.object(x) || anyNA(x)) {
-    io_abort(
-      "`",
-      arg,
-      "` holds texts of missing cells, such as c(\"\", \"NA\").",
-      class = "r8_argument_error"
-    )
+    x <- R8::.argument_value(x, arg, R8::vec(R8::type_character()))
   }
   enc2utf8(x)
 } # /R8.io::check_texts
@@ -506,12 +480,7 @@ check_column_names <- function(x, arg) {
     return(character())
   }
   if (!is.character(x) || is.object(x) || anyNA(x) || !is.null(names(x))) {
-    io_abort(
-      "`",
-      arg,
-      "` holds names of columns, such as c(\"crp\", \"ferritin\").",
-      class = "r8_argument_error"
-    )
+    x <- R8::.argument_value(x, arg, R8::vec(R8::type_character()))
   }
   enc2utf8(x)
 } # /R8.io::check_column_names
@@ -541,16 +510,7 @@ check_by_column <- function(x, arg, form) {
       !all(nzchar(keys)) ||
       anyDuplicated(keys) > 0L
   ) {
-    io_abort(
-      "`",
-      arg,
-      "` is a list by the names of columns: ",
-      arg,
-      " = ",
-      form,
-      ".",
-      class = "r8_argument_error"
-    )
+    R8::.refuse_argument(arg, x, "by_column")
   }
   names(x) <- enc2utf8(keys)
   x
@@ -578,25 +538,14 @@ check_recode <- function(x) {
         is.null(names(v)) ||
         anyNA(names(v))
     ) {
-      io_abort(
-        "`recode_in` gives, for each column, values named by their texts: recode_in = ",
-        form,
-        ".",
-        class = "r8_argument_error"
-      )
+      R8::.refuse_argument(paste0("recode_in$", key), v, "recodes")
     }
     if (anyNA(v)) {
-      io_abort(
-        "`recode_in` gives NA for ",
-        quoted(names(v)[is.na(v)][[1L]]),
-        " of `",
-        key,
-        "`; na_strings_in = list(",
-        key,
-        " = ",
-        quoted(names(v)[is.na(v)][[1L]]),
-        ") makes the cells missing.",
-        class = "r8_argument_error"
+      io_fail(
+        "recode_missing",
+        column = key,
+        text = names(v)[is.na(v)][[1L]],
+        received = v[is.na(v)][1L]
       )
     }
     if (is.character(v)) {
@@ -621,7 +570,7 @@ check_recode <- function(x) {
 #' @noRd
 file_format <- function(file, format, delimiter, encoding = NULL) {
   if (!is.character(file) || length(file) != 1L || is.na(file)) {
-    io_abort("`file` is one path.", class = "r8_argument_error")
+    file <- R8::.argument_value(file, "file", R8::type_character())
   }
   formats <- c("csv", "tsv", "parquet")
   compressed <- grepl("\\.gz$", file, ignore.case = TRUE)
@@ -629,12 +578,10 @@ file_format <- function(file, format, delimiter, encoding = NULL) {
     name <- tolower(sub("\\.gz$", "", file, ignore.case = TRUE))
     format <- sub("^.*\\.", "", basename(name))
     if (!format %in% formats) {
-      io_abort(
-        "The name of `",
-        basename(file),
-        "` does not end in .csv, .tsv, or .parquet; `format` gives the format: ",
-        "format = \"csv\".",
-        class = "r8_argument_error"
+      io_fail(
+        "format_unknown",
+        file = basename(file),
+        received = basename(file)
       )
     }
   } else {
@@ -643,19 +590,11 @@ file_format <- function(file, format, delimiter, encoding = NULL) {
   if (identical(format, "parquet")) {
     for (arg in c("delimiter", "encoding")) {
       if (!is.null(get(arg))) {
-        io_abort(
-          "`",
-          arg,
-          "` is an argument of a CSV or TSV file; a Parquet file has none.",
-          class = "r8_argument_error"
-        )
+        io_fail("argument_of_delimited", argument = arg, received = get(arg))
       }
     }
     if (compressed) {
-      io_abort(
-        "A Parquet file compresses its own pages; its name does not end in .gz.",
-        class = "r8_argument_error"
-      )
+      io_fail("parquet_compressed", received = file)
     }
     return(list(format = format, compressed = FALSE))
   }
@@ -668,11 +607,7 @@ file_format <- function(file, format, delimiter, encoding = NULL) {
     utf8ToInt(enc2utf8(delimiter))
   }
   if (length(code) != 1L || code > 127L || code %in% c(0L, 10L, 13L, 34L)) {
-    io_abort(
-      "`delimiter` is one ASCII character other than a quote and the end of a line, ",
-      "such as \";\".",
-      class = "r8_argument_error"
-    )
+    io_fail("delimiter_invalid", received = delimiter)
   }
   if (is.null(encoding)) {
     encoding <- "UTF-8"
@@ -724,17 +659,14 @@ read_file <- function(
 ) {
   form <- file_format(file, format, delimiter, encoding)
   keep_text_in <- check_column_names(keep_text_in, "keep_text_in")
-  if (!is.logical(na_quoted) || length(na_quoted) != 1L || is.na(na_quoted)) {
-    io_abort(
-      "`na_quoted` is TRUE or FALSE: whether a missing code makes a quoted cell missing.",
-      class = "r8_argument_error"
-    )
+  if (!isTRUE(na_quoted) && !isFALSE(na_quoted)) {
+    na_quoted <- R8::.argument_value(na_quoted, "na_quoted", R8::type_logical())
   }
   if (identical(form[["format"]], "parquet") && !na_quoted) {
-    io_abort(
-      "`na_quoted` is an argument of a CSV or TSV file; the nulls of a Parquet file ",
-      "are its missing cells.",
-      class = "r8_argument_error"
+    io_fail(
+      "argument_of_delimited",
+      argument = "na_quoted",
+      received = na_quoted
     )
   }
   open <- is.null(declared) || isTRUE(declared[["open"]])
@@ -751,7 +683,7 @@ read_file <- function(
   )
   path <- path.expand(file)
   if (!file.exists(path) || dir.exists(path)) {
-    io_abort("`", file, "` is not a file.", class = "r8_file_error")
+    io_fail("file_missing", file = file)
   }
   columns <- declared[["columns"]]
   res <- if (identical(form[["format"]], "parquet")) {
@@ -827,9 +759,10 @@ cell_arguments <- function(
 ) {
   check_string(infer_types, "infer_types", c("strict", "smart", "none"))
   if (!is.character(time_zone) || length(time_zone) != 1L || is.na(time_zone)) {
-    io_abort(
-      "`time_zone` is the IANA name of a time zone, such as \"America/New_York\".",
-      class = "r8_argument_error"
+    time_zone <- R8::.argument_value(
+      time_zone,
+      "time_zone",
+      R8::type_character()
     )
   }
   categoricals <- c(
@@ -840,11 +773,7 @@ cell_arguments <- function(
     )
   )
   if (identical(infer_types, "none") && any(categoricals > 0L)) {
-    io_abort(
-      "`infer_types = \"none\"` reads every column as text; categorical columns are ",
-      "inferred with `infer_types = \"strict\"` or `\"smart\"`.",
-      class = "r8_argument_error"
-    )
+    io_fail("categorical_without_inference", received = infer_types)
   }
   na_strings_in <- check_by_column(
     na_strings_in,
@@ -896,12 +825,7 @@ check_levels <- function(x, arg) {
       x != round(x) ||
       x > .Machine[["integer.max"]]
   ) {
-    io_abort(
-      "`",
-      arg,
-      "` is a whole number of at least 1, such as 10, or NULL.",
-      class = "r8_argument_error"
-    )
+    x <- R8::.argument_value(x, arg, R8::type_integer(min = 1L))
   }
   as.integer(x)
 } # /R8.io::check_levels
@@ -918,10 +842,7 @@ check_levels <- function(x, arg) {
 #' @noRd
 check_verbosity <- function(x) {
   if (!is.numeric(x) || length(x) != 1L || is.na(x) || x < 0 || x != round(x)) {
-    io_abort(
-      "`verbosity` is a whole number of at least 0: 0 writes no message.",
-      class = "r8_argument_error"
-    )
+    x <- R8::.argument_value(x, "verbosity", R8::type_integer(min = 0L))
   }
   as.integer(x)
 } # /R8.io::check_verbosity
@@ -942,19 +863,14 @@ check_verbosity <- function(x) {
 read_outcome <- function(res, label, declared, recode_in) {
   columns <- declared[["columns"]]
   if (!is.null(res[["refused"]])) {
-    if (identical(res[["refused"]], "argument")) {
-      io_abort(res[["message"]], ".", class = "r8_argument_error")
+    if (!is.null(res[["record"]])) {
+      R8::.raise(res[["record"]])
     }
-    io_abort(
-      "`",
-      label,
-      "` does not read: ",
-      res[["message"]],
-      if (identical(res[["refused"]], "encoding")) {
-        "; `encoding` gives the encoding of the file, such as \"latin1\""
-      },
-      ".",
-      class = "r8_file_error"
+    io_fail(
+      "file_unreadable",
+      file = label,
+      why = res[["message"]],
+      encoding = if (identical(res[["refused"]], "encoding")) TRUE
     )
   }
   # A factor whose levels are not declared has those of its cells.
@@ -998,12 +914,7 @@ limits_factors <- function(x, arg) {
     return(c(NA_real_, NA_real_))
   }
   if (!inherits(x, "R8io::Limits")) {
-    io_abort(
-      "`",
-      arg,
-      "` takes limits(), such as limits(below = 0.5).",
-      class = "r8_argument_error"
-    )
+    R8::.refuse_argument(arg, x, "limits")
   }
   side <- function(v) if (is.null(v)) NA_real_ else as.double(v)
   c(side(x[["below"]]), side(x[["above"]]))
@@ -1043,12 +954,10 @@ unpacked <- function(path) {
     part <- tryCatch(
       readBin(con, "raw", 2^24),
       error = function(e) {
-        io_abort(
-          "`",
-          basename(path),
-          "` does not decompress: ",
-          conditionMessage(e),
-          class = "r8_file_error"
+        io_fail(
+          "file_not_decompressed",
+          file = basename(path),
+          why = conditionMessage(e)
         )
       }
     )
@@ -1087,20 +996,16 @@ check_recoded_values <- function(recoded, recode_in, declared) {
           R8::r8validate(value, type)
           NULL
         },
-        # The first problem's sentence, from the condition's data.
-        r8_value_error = function(e) {
-          sub("^`value` ", "", e[["problems"]][["message"]][[1L]])
-        }
+        # What the type takes, from the condition's data.
+        r8_value_error = function(e) e[["problems"]][["expected"]][[1L]]
       )
       if (!is.null(ok)) {
-        io_abort(
-          "`recode_in` gives a value that `",
-          key,
-          "` does not admit for ",
-          quoted(text),
-          ": ",
-          ok,
-          class = "r8_argument_error"
+        io_fail(
+          "recode_not_admitted",
+          column = key,
+          text = text,
+          expected = ok,
+          received = value
         )
       }
     }
@@ -1110,40 +1015,38 @@ check_recoded_values <- function(recoded, recode_in, declared) {
 
 
 # %% unread_message ----
-#' The message of a file that does not read
+#' The record of a file or a table that does not read
 #'
 #' @param label Character: The name of the file or the table.
 #' @param read What `read_file()` gives.
 #' @param type The type, or `NULL`.
-#' @param report Character: The line that names the call that gives a report.
+#' @param report Character: The call that gives a report, with its gloss.
+#' @param x The file's path or the table, which the record's Received describes.
 #'
-#' @return Character.
+#' @return Character: The JSON text of the record `lines_unequal` or
+#'   `cells_unread`, which `R8::.raise()` raises.
 #'
 #' @keywords internal
 #' @noRd
-unread_message <- function(label, read, type, report) {
+unread_message <- function(label, read, type, report, x) {
   lines <- read[["lines"]]
   if (lines[["all"]] > 0) {
-    return(lines_text(label, lines[["width"]], lines))
+    return(lines_record(label, lines[["width"]], lines))
   }
   unread <- read[["unread"]]
-  paste(
-    c(
-      unread_text(
-        label,
-        if (is.null(type)) NA_character_ else type_name(type),
-        read[["rows"]],
-        list(
-          column = unread[["column"]],
-          text = unread[["text"]],
-          cells = unread[["cells"]],
-          first_row = vapply(unread[["rows"]], `[[`, 0L, 1L),
-          form = unread[["form"]]
-        )
-      ),
-      report
+  unread_record(
+    label,
+    if (is.null(type)) NA_character_ else type_name(type),
+    read[["rows"]],
+    list(
+      column = unread[["column"]],
+      text = unread[["text"]],
+      cells = unread[["cells"]],
+      first_row = vapply(unread[["rows"]], `[[`, 0L, 1L),
+      form = unread[["form"]]
     ),
-    collapse = "\n"
+    R8::.received(x),
+    report
   )
 } # /R8.io::unread_message
 

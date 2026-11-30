@@ -124,6 +124,30 @@ impl Kind {
         }
     }
 
+    /// The kind of the name `name` ([`Kind::name`]).
+    pub fn from_name(name: &str) -> Option<Kind> {
+        [
+            Kind::Declaration,
+            Kind::Argument,
+            Kind::Value,
+            Kind::Type,
+            Kind::Result,
+            Kind::Dispatch,
+            Kind::Text,
+            Kind::File,
+            Kind::Compiled,
+            Kind::Panic,
+            Kind::CodecMissing,
+            Kind::OtherDeclaration,
+            Kind::OtherDeclarationDispatch,
+            Kind::Stale,
+            Kind::Operation,
+            Kind::Called,
+        ]
+        .into_iter()
+        .find(|k| k.name() == name)
+    }
+
     /// The condition classes of the kind at `severity`, the most specific
     /// first, before `r8_error` or `r8_warning`: a kind's own class, then the
     /// class of the kind it refines, such as `r8_result_error` before
@@ -203,6 +227,8 @@ pub enum StateKind {
     Operation,
     /// [`Kind::Called`].
     Called,
+    /// [`Kind::File`].
+    File,
 }
 
 impl From<StateKind> for Kind {
@@ -213,6 +239,7 @@ impl From<StateKind> for Kind {
             StateKind::Stale => Kind::Stale,
             StateKind::Operation => Kind::Operation,
             StateKind::Called => Kind::Called,
+            StateKind::File => Kind::File,
         }
     }
 }
@@ -306,6 +333,11 @@ impl Object {
         }
     }
 
+    /// The kind of the name `name` ([`Object::name`]).
+    pub fn from_name(name: &str) -> Option<Object> {
+        Object::ALL.into_iter().find(|o| o.name() == name)
+    }
+
     /// The object as the subject of a headline, with its article: `a value`,
     /// `a table`.
     pub fn noun(self) -> &'static str {
@@ -347,6 +379,48 @@ pub struct Received {
 }
 
 impl Received {
+    /// The description as a JSON object: `kind`, and `class`, `length`,
+    /// `rows`, `columns`, and `text` where they apply.
+    pub fn to_json(&self) -> Value {
+        let mut m = serde_json::Map::new();
+        m.insert("kind".into(), Value::from(self.object.name()));
+        if let Some(c) = &self.class {
+            m.insert("class".into(), Value::from(c.as_str()));
+        }
+        for (k, v) in [
+            ("length", self.length),
+            ("rows", self.rows),
+            ("columns", self.columns),
+        ] {
+            if let Some(v) = v {
+                m.insert(k.into(), Value::from(v));
+            }
+        }
+        if let Some(t) = &self.text {
+            m.insert("text".into(), Value::from(t.as_str()));
+        }
+        Value::Object(m)
+    }
+
+    /// The description of the JSON text of its object ([`Received::to_json`]).
+    pub fn from_json_text(text: &str) -> Option<Received> {
+        Received::from_json(&serde_json::from_str(text).ok()?)
+    }
+
+    /// The description of its JSON object ([`Received::to_json`]).
+    pub fn from_json(v: &Value) -> Option<Received> {
+        let text = |k: &str| v.get(k).and_then(Value::as_str).map(String::from);
+        let number = |k: &str| v.get(k).and_then(Value::as_u64);
+        Some(Received {
+            object: Object::from_name(v.get("kind")?.as_str()?)?,
+            class: text("class"),
+            length: number("length"),
+            rows: number("rows"),
+            columns: number("columns"),
+            text: text("text"),
+        })
+    }
+
     /// The description of an object of the kind `object`, without a class or
     /// sizes.
     pub fn of(object: Object) -> Received {
@@ -589,6 +663,77 @@ impl Diagnostic {
         }
     }
 
+    /// The record as a JSON object, which a host reads back
+    /// ([`Diagnostic::from_json`]): `code`, `kind`, `severity`, `function`,
+    /// `headline`, `detail`, `expected`, `received`, `suggestions` (each `call`
+    /// and `gloss`), and `cause`; a member that does not apply is null.
+    pub fn to_json(&self) -> Value {
+        let text = |t: &Option<String>| t.as_deref().map_or(Value::Null, Value::from);
+        serde_json::json!({
+            "code": self.code,
+            "kind": self.kind.name(),
+            "severity": self.severity.name(),
+            "function": text(&self.function),
+            "headline": self.headline,
+            "detail": text(&self.detail),
+            "expected": text(&self.expected),
+            "received": self.received.as_ref().map_or(Value::Null, Received::to_json),
+            "suggestions": self.suggestions.iter().map(|s| serde_json::json!({
+                "call": s.call.clone().unwrap_or(Value::Null),
+                "gloss": s.gloss,
+            })).collect::<Vec<_>>(),
+            "cause": self.cause.as_ref().map_or(Value::Null, |c| serde_json::json!({
+                "code": text(&c.code),
+                "headline": c.headline,
+            })),
+        })
+    }
+
+    /// The record of its JSON object ([`Diagnostic::to_json`]), without
+    /// problems.
+    pub fn from_json(v: &Value) -> Option<Diagnostic> {
+        let text = |k: &str| v.get(k).and_then(Value::as_str).map(String::from);
+        let severity = match v.get("severity")?.as_str()? {
+            "warning" => Severity::Warning,
+            _ => Severity::Error,
+        };
+        Some(Diagnostic {
+            code: text("code")?,
+            kind: Kind::from_name(v.get("kind")?.as_str()?)?,
+            severity,
+            function: text("function"),
+            headline: text("headline")?,
+            detail: text("detail"),
+            expected: text("expected"),
+            received: v.get("received").and_then(Received::from_json),
+            suggestions: v
+                .get("suggestions")
+                .and_then(Value::as_array)
+                .map(|a| {
+                    a.iter()
+                        .map(|s| Suggestion {
+                            call: s.get("call").filter(|c| !c.is_null()).cloned(),
+                            gloss: s
+                                .get("gloss")
+                                .and_then(Value::as_str)
+                                .unwrap_or_default()
+                                .to_string(),
+                        })
+                        .collect()
+                })
+                .unwrap_or_default(),
+            problems: Vec::new(),
+            cause: v.get("cause").filter(|c| !c.is_null()).map(|c| Cause {
+                code: c.get("code").and_then(Value::as_str).map(String::from),
+                headline: c
+                    .get("headline")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .to_string(),
+            }),
+        })
+    }
+
     /// The record with the function that refused, by its qualified name, where
     /// the facts name it and the record has none.
     pub fn with_function(mut self, function: Option<String>) -> Diagnostic {
@@ -720,6 +865,33 @@ mod tests {
         );
     }
 
+    /// A record reads back from its JSON object.
+    #[test]
+    fn a_record_reads_back_from_its_json() {
+        let d = Diagnostic {
+            code: "raven_one_table".into(),
+            kind: Kind::Value,
+            severity: Severity::Error,
+            function: Some("R8::Raven".into()),
+            headline: "One argument is a table, not a column.".into(),
+            detail: None,
+            expected: Some("columns by name".into()),
+            received: Some(Received {
+                class: Some("data.frame".into()),
+                rows: Some(150),
+                columns: Some(5),
+                ..Received::of(Object::Table)
+            }),
+            suggestions: vec![Suggestion::words("convert the table")],
+            problems: Vec::new(),
+            cause: Some(Cause {
+                code: Some("below_min".into()),
+                headline: "`n` fails its declared type.".into(),
+            }),
+        };
+        assert_eq!(Diagnostic::from_json(&d.to_json()), Some(d));
+    }
+
     /// Every kind of an argument or a value error requires the pair, and no
     /// other kind does.
     #[test]
@@ -738,6 +910,7 @@ mod tests {
             StateKind::Stale,
             StateKind::Operation,
             StateKind::Called,
+            StateKind::File,
         ] {
             assert!(!Kind::from(k).requires_pair());
         }

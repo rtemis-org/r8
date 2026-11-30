@@ -113,7 +113,7 @@ run_read_case <- function(case) {
   expect <- case[["expect"]]
   if (inherits(res, "r8_argument_error")) {
     return(identical(
-      sub("[.]$", "", conditionMessage(res)),
+      sub("[.]$", "", res[["headline"]]),
       expect[["refused"]]
     ))
   }

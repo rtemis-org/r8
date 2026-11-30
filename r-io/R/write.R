@@ -48,17 +48,11 @@ r8write_table <- function(x, file, format = NULL, delimiter = NULL) {
     x <- R8::r8to_raven(x)
   }
   if (!inherits(x, "r8_table")) {
-    io_abort(
-      "`x` is a table, such as r8to_raven(data), or a data frame.",
-      class = "r8_argument_error"
-    )
+    R8::.refuse_argument("x", x, "tabular")
   }
   form <- file_format(file, format, delimiter)
   if (form[["compressed"]]) {
-    io_abort(
-      "A CSV or TSV file is written without compression; its name does not end in .gz.",
-      class = "r8_argument_error"
-    )
+    io_fail("delimited_compressed", received = file)
   }
   columns <- as.list(R8::r8to_data_frame(x))
   columns <- lapply(columns, function(v) {
@@ -72,10 +66,7 @@ r8write_table <- function(x, file, format = NULL, delimiter = NULL) {
   })
   names(columns) <- enc2utf8(names(columns))
   if (length(columns) == 0L) {
-    io_abort(
-      "`x` has no column; a file has a header with one name or more.",
-      class = "r8_argument_error"
-    )
+    io_fail("no_columns", received = x)
   }
   res <- if (identical(form[["format"]], "parquet")) {
     write_parquet_file(columns, path.expand(file))
@@ -83,7 +74,7 @@ r8write_table <- function(x, file, format = NULL, delimiter = NULL) {
     write_delimited(columns, path.expand(file), form[["delimiter"]])
   }
   if (!is.null(res)) {
-    io_abort("`", file, "` is not written: ", res, ".", class = "r8_file_error")
+    io_fail("file_not_written", file = file, why = res)
   }
   invisible(file)
 } # /R8.io::r8write_table

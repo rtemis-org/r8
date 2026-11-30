@@ -379,6 +379,79 @@ argument_rules <- function(fun, values, hints = NULL) {
 } # /R8::.refuse_argument
 
 
+# %% .fail ----
+#' Raise an error of R8's catalog
+#'
+#' For packages of R8's runtime: raises the error of the message `.key` of R8's
+#' catalog, worded from its facts, as R8's functions raise it, with the call and
+#' the function of the user's call.
+#'
+#' @param .key Character: The message, by its key, such as `"unknown_column"`.
+#' @param ... The facts that the message names, by name.
+#' @param data List: Further fields of the condition.
+#'
+#' @return Does not return.
+#'
+#' @examples
+#' tryCatch(
+#'   .fail("unknown_column", name = "agee", fields = c("age", "sex")),
+#'   error = conditionMessage
+#' )
+#'
+#' @keywords internal
+#' @export
+.fail <- function(.key, ..., data = list()) {
+  r8_raise(r8_message(.key, list(...), "error"), data = data)
+} # /R8::.fail
+
+
+# %% .raise ----
+#' Raise the condition of a record in its JSON form
+#'
+#' For packages of R8's runtime that word their own records: raises the record
+#' that `json` holds (`rtemis_r8::diagnostic::Diagnostic::to_json()`), with the
+#' classes of its code and kind, the call and the function of the user's call.
+#'
+#' @param json Character: The record's JSON text.
+#' @param data List: Further fields of the condition.
+#'
+#' @return `NULL`, invisibly, for a warning; an error does not return.
+#'
+#' @examples
+#' json <- paste0(
+#'   "{\"code\": \"no_columns\", \"kind\": \"argument\", ",
+#'   "\"severity\": \"error\", \"headline\": \"`x` has no column.\"}"
+#' )
+#' tryCatch(.raise(json), error = conditionMessage)
+#'
+#' @keywords internal
+#' @export
+.raise <- function(json, data = list()) {
+  r8_raise(r8_record_from_json(json), data = data)
+} # /R8::.raise
+
+
+# %% .received ----
+#' The description of an R object in a record
+#'
+#' For packages of R8's runtime: the line Received of an object as R8
+#' describes it, in its JSON form (`rtemis_r8::diagnostic::Received`).
+#'
+#' @param x Object.
+#'
+#' @return Character: The JSON text: `kind`, and `class`, `length`, `rows`,
+#'   `columns`, and `text` where they apply.
+#'
+#' @examples
+#' .received(iris)
+#'
+#' @keywords internal
+#' @export
+.received <- function(x) {
+  r8_received_json(x)
+} # /R8::.received
+
+
 # %% problems_message ----
 #' The message of a list of problems
 #'
@@ -611,6 +684,7 @@ problems_data <- function(errors) {
     rule = errors[["rule"]] %||% rep(NA_character_, n),
     rule_index = errors[["rule_index"]] %||% rep(NA_integer_, n),
     message = errors[["message"]] %||% character(),
+    expected = errors[["expected"]] %||% rep(NA_character_, n),
     where = errors[["where"]] %||% rep(NA_character_, n),
     suggestion = errors[["suggestion"]] %||% rep(NA_character_, n),
     hint = errors[["hint"]] %||% rep(NA_character_, n)

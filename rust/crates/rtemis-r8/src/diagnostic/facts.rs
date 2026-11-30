@@ -93,11 +93,19 @@ pub enum Takes {
     Args,
     /// A plain list of new values of fields.
     PlainList,
+    /// A value of `R8io::limits()`.
+    Limits,
+    /// A named list by the names of columns.
+    ByColumn,
+    /// Values named by their texts.
+    Recodes,
+    /// A named list of field types by column.
+    Types,
 }
 
 impl Takes {
     /// Every kind of argument, in the order of this enum.
-    pub const ALL: [Takes; 37] = [
+    pub const ALL: [Takes; 41] = [
         Takes::Type,
         Takes::StructType,
         Takes::StructTypeOrValue,
@@ -135,6 +143,10 @@ impl Takes {
         Takes::ColumnFacts,
         Takes::Args,
         Takes::PlainList,
+        Takes::Limits,
+        Takes::ByColumn,
+        Takes::Recodes,
+        Takes::Types,
     ];
 
     /// The kind of argument that a host's key names, its name
@@ -183,6 +195,10 @@ impl Takes {
             Takes::ColumnFacts => "column_facts",
             Takes::Args => "args",
             Takes::PlainList => "plain_list",
+            Takes::Limits => "limits",
+            Takes::ByColumn => "by_column",
+            Takes::Recodes => "recodes",
+            Takes::Types => "types",
         }
     }
 
@@ -216,7 +232,11 @@ impl Takes {
             | Takes::MapFunction
             | Takes::Calcs
             | Takes::ColumnFacts
-            | Takes::Args => Kind::Argument,
+            | Takes::Args
+            | Takes::Limits
+            | Takes::ByColumn
+            | Takes::Recodes
+            | Takes::Types => Kind::Argument,
             Takes::PlainList => Kind::Value,
             _ => Kind::Type,
         }
@@ -278,6 +298,12 @@ impl Takes {
                 "a named list of the constant arguments of every call, such as args = list(trim = 0.2)"
             }
             Takes::PlainList => "a plain list of one new value per field, such as list(v, w)",
+            Takes::Limits => "a value of limits(), such as limits(below = 0.5)",
+            Takes::ByColumn => "a list named by the names of columns, each name once",
+            Takes::Recodes => "values named by their texts, such as c(\"<0.1\" = 0.1)",
+            Takes::Types => {
+                "a named list of field types by column, such as r8infer() gives in `$types`"
+            }
         }
     }
 
@@ -318,6 +344,10 @@ impl Takes {
             Takes::ColumnFacts => "a named character vector",
             Takes::Args => "a named list of arguments",
             Takes::PlainList => "a plain list",
+            Takes::Limits => "a value of limits()",
+            Takes::ByColumn => "a list by column",
+            Takes::Recodes => "values named by their texts",
+            Takes::Types => "a named list of types",
         }
     }
 }

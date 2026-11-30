@@ -88,7 +88,7 @@ r8infer <- function(
   time_zone = "UTC"
 ) {
   check_string(infer_types, "infer_types", c("smart", "strict"))
-  columns <- table_columns(x, "r8infer")
+  columns <- table_columns(x)
   read <- read_columns(
     columns,
     NULL,
@@ -177,17 +177,18 @@ r8set_types <- function(
 ) {
   verbosity <- check_verbosity(verbosity)
   check_string(infer_types, "infer_types", c("none", "strict", "smart"))
-  columns <- table_columns(x, "r8set_types")
+  columns <- table_columns(x)
   taken <- intersect(
     paste0(check_column_names(keep_text_in, "keep_text_in"), ".text"),
     names(columns)
   )
   if (length(taken) > 0L) {
-    io_abort(
-      "`keep_text_in` adds the column `",
-      taken[[1L]],
-      "`, which is a column of `x` already.",
-      class = "r8_argument_error"
+    R8::.fail(
+      "column_exists",
+      argument = "keep_text_in",
+      name = taken[[1L]],
+      of = "table",
+      received = taken[[1L]]
     )
   }
   types <- check_types(types, names(columns))
@@ -215,15 +216,13 @@ r8set_types <- function(
     keep_text_in = keep_text_in
   )
   if (nrow(read[["unread"]]) > 0L) {
-    io_abort(
-      unread_message(
-        label,
-        read,
-        NULL,
-        paste0("r8infer(", label, ") gives a report.")
-      ),
-      class = "r8_value_error"
-    )
+    R8::.raise(unread_message(
+      label,
+      read,
+      NULL,
+      paste0("r8infer(", label, ") gives a report"),
+      x
+    ))
   }
   if (verbosity >= 1L && !is.null(read[["message"]])) {
     R8::.message(read[["message"]], "r8set_types")
@@ -252,43 +251,29 @@ r8set_types <- function(
 #' The columns of a table
 #'
 #' @param x A value of `dyn(R8::Tabular)`.
-#' @param fun Character: The function whose argument `x` is, for messages.
 #'
 #' @return Named list of vectors; signals `r8_argument_error`.
 #'
 #' @keywords internal
 #' @noRd
-table_columns <- function(x, fun) {
+table_columns <- function(x) {
   columns <- R8::.tabular_columns(x)
   keys <- names(columns)
   vectors <- vapply(columns, function(v) is.atomic(v) && is.null(dim(v)), NA)
   if (length(columns) == 0L) {
-    io_abort(
-      "`x` has no column; ",
-      fun,
-      "() reads a table of one column or more.",
-      class = "r8_argument_error"
-    )
+    io_fail("no_columns", received = x)
   }
   if (anyDuplicated(keys) > 0L) {
-    io_abort(
-      "`x` has two columns named `",
-      keys[[anyDuplicated(keys)]],
-      "`; ",
-      fun,
-      "() reads columns of distinct names.",
-      class = "r8_argument_error"
+    R8::.fail(
+      "name_repeated",
+      argument = "x",
+      name = keys[[anyDuplicated(keys)]],
+      received = keys[[anyDuplicated(keys)]]
     )
   }
   if (!all(vectors) || length(unique(lengths(columns))) != 1L) {
-    io_abort(
-      "`x` has the column `",
-      keys[!vectors | lengths(columns) != length(columns[[1L]])][[1L]],
-      "`, which is not a vector of one element for each row; ",
-      fun,
-      "() reads columns of vectors.",
-      class = "r8_argument_error"
-    )
+    at <- which(!vectors | lengths(columns) != length(columns[[1L]]))[[1L]]
+    io_fail("column_not_vector", column = keys[[at]], received = columns[[at]])
   }
   columns
 } # /R8.io::table_columns
@@ -309,20 +294,12 @@ check_types <- function(types, columns) {
     return(list())
   }
   if (inherits(types, "R8io::InferenceReport")) {
-    io_abort(
-      "`types` is the named list of types; r8infer() gives it as `$types`.",
-      class = "r8_argument_error"
-    )
+    R8::.refuse_argument("types", types, "types")
   }
   types <- check_by_column(types, "types", "list(id = type_integer())")
   missing <- setdiff(names(types), columns)
   if (length(missing) > 0L) {
-    io_abort(
-      "`types` names `",
-      missing[[1L]],
-      "`, which is not a column of `x`.",
-      class = "r8_argument_error"
-    )
+    R8::.fail("unknown_column", name = missing[[1L]], fields = columns)
   }
   types
 } # /R8.io::check_types
@@ -382,13 +359,12 @@ read_columns <- function(
       names(cell[[arg]])
     }
     if (length(setdiff(named, names(columns))) > 0L) {
-      io_abort(
-        "`",
-        arg,
-        "` names `",
-        setdiff(named, names(columns))[[1L]],
-        "`, which is not a column that is read.",
-        class = "r8_argument_error"
+      io_fail(
+        "column_not_read",
+        argument = arg,
+        name = setdiff(named, names(columns))[[1L]],
+        read = names(columns),
+        received = setdiff(named, names(columns))[[1L]]
       )
     }
   }

@@ -17,6 +17,7 @@ pub mod message;
 #[cfg(feature = "parquet")]
 pub mod parquet;
 mod read;
+pub mod records;
 mod smart;
 mod stored;
 pub mod text;

@@ -113,7 +113,11 @@ test_that("texts that do not read are listed once, with the call that converts t
     "recode_in = list(seen = c(\"2024-02-30\" = ), stage = c(\"III\" = ), lab = c(\"<0.1\" = , \"hemol\" = ))",
     fixed = TRUE
   )
-  expect_match(text, "r8check_file(f, T) gives a report.", fixed = TRUE)
+  expect_match(
+    text,
+    "Suggestion: r8check_file(f, T) gives a report",
+    fixed = TRUE
+  )
   expect_true(inherits(e[["report"]], "R8io::FileReport"))
   codes <- list(
     seen = c("2024-02-30" = as.Date("2024-03-01")),
@@ -154,7 +158,7 @@ test_that("a value that a text reads as is one that the column admits", {
       "r8_argument_error"
     )
   }
-  argument(list(lab = c("<0.1" = -1)), "must be at least 0; found -1")
+  argument(list(lab = c("<0.1" = -1)), "Expected:   a number at least 0")
   argument(
     list(lab = c("<0.1" = "low")),
     "a value of another type for \"<0.1\""
@@ -170,7 +174,11 @@ test_that("a value that a text reads as is one that the column admits", {
   argument(list(lab = c("x" = 1, "x" = 2)), "two values")
   argument(list(lab = 1), "values named by their texts")
   argument(list(1), "by the names of columns")
-  argument(list(labs = c("x" = 1)), "`labs`, which is not a column of the file")
+  refuses(
+    r8read_table(f, T, recode_in = list(labs = c("x" = 1))),
+    "`labs` is not a column of the table.",
+    "r8_error_unknown_column"
+  )
   argument(list(stage = c("III" = "IV")), "another type")
   refuses(
     r8read_table(f, recode_in = list(lab = c("<0.1" = 1))),
@@ -232,8 +240,8 @@ test_that("missing cells are the texts that are given", {
   )
   refuses(
     r8read_table(f, na_strings_in = list(z = "1")),
-    "`z`, which is not a column of the file",
-    "r8_argument_error"
+    "`z` is not a column of the table.",
+    "r8_error_unknown_column"
   )
   refuses(
     r8read_table(f, na_strings_in = c(a = "1")),
@@ -253,7 +261,8 @@ test_that("a malformed file is an error that gives the line", {
   broken(character(), "no header")
   refuses(
     r8read_table(file_of("a,b", "1,2", "3", "4,5,6")),
-    "2 lines with another number of cells than the 2 of the header: line 3 has 1, line 4 has 3."
+    "2 lines with another number of cells than the 2 of the header: line 3 has 1, line 4 has 3.",
+    "r8_error_lines_unequal"
   )
   f <- tempfile(fileext = ".csv")
   on.exit(unlink(f))
@@ -280,8 +289,8 @@ test_that("the format is the name's, or the argument's", {
   f <- file_of("a;b", "1;2", ext = ".txt")
   refuses(
     r8read_table(f),
-    "does not end in .csv, .tsv, or .parquet",
-    "r8_argument_error"
+    "ends in no format that is read",
+    "r8_error_format_unknown"
   )
   expect_identical(
     as.list(r8read_table(f, format = "csv", delimiter = ";")),
@@ -296,23 +305,23 @@ test_that("the format is the name's, or the argument's", {
   argument <- function(text, ...) {
     refuses(r8read_table(...), text, "r8_argument_error")
   }
-  argument("`delimiter` is one ASCII character", "x.csv", delimiter = ";;")
+  argument("one ASCII character other than a quote", "x.csv", delimiter = ";;")
   argument("`delimiter`", "x.csv", delimiter = "é")
   argument("`delimiter`", "x.csv", delimiter = "\"")
   argument(
-    "`format` is \"csv\", \"tsv\", or \"parquet\".",
+    "`format` fails its declared type.",
     "x.csv",
     format = "xls"
   )
   argument(
-    "`infer_types` is \"strict\", \"smart\", or \"none\".",
+    "`infer_types` fails its declared type.",
     "x.csv",
     infer_types = TRUE
   )
-  argument("`encoding` is ", "x.csv", encoding = "utf8")
-  argument("`file` is one path.", c("a", "b"))
-  argument("is a table type", "x.csv", type = 1)
-  argument("is a table type", "x.csv", type = R8::vec(R8::type_double()))
+  argument("`encoding` fails its declared type.", "x.csv", encoding = "utf8")
+  argument("`file` fails its declared type.", c("a", "b"))
+  argument("not a table type", "x.csv", type = 1)
+  argument("not a table type", "x.csv", type = R8::vec(R8::type_double()))
   refuses(r8read_table("no-such.csv"), "is not a file", "r8_file_error")
 })
 

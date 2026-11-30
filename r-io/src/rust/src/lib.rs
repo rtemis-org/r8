@@ -271,6 +271,24 @@ fn refused(kind: &str, message: String) -> Robj {
     list!(refused = kind, message = message).into()
 }
 
+/// The JSON text of a record, which R raises with `R8::.raise()`.
+fn record_json(d: &rtemis_r8::diagnostic::Diagnostic) -> String {
+    d.to_json().to_string()
+}
+
+/// What is refused as a record: its kind and the record's JSON text.
+fn refused_record(kind: &str, d: &rtemis_r8::diagnostic::Diagnostic) -> Robj {
+    list!(refused = kind, record = record_json(d)).into()
+}
+
+/// The record of an argument that a read refuses, of R8's records or R8.io's.
+fn argument_record(r: &dyn rtemis_r8::diagnostic::Refusal) -> Robj {
+    refused_record(
+        "argument",
+        &rtemis_r8::diagnostic::Diagnostic::refusal(r, &rtemis_r8::problem::RSyntax),
+    )
+}
+
 /// The names of a header that are missing or repeat.
 fn header_refused(header: &[String]) -> Option<Robj> {
     for (k, h) in header.iter().enumerate() {
@@ -288,6 +306,47 @@ fn header_refused(header: &[String]) -> Option<Robj> {
         }
     }
     None
+}
+
+/// The record of the refusal of `keep_text_in`, or `None`: a name given twice,
+/// a name that is no column of `header`, a column whose column of original
+/// texts is in `header` already, and a closed type, which holds no column that
+/// it does not declare.
+fn keep_text_record(header: &[String], keep: &[String], open: bool) -> Option<Robj> {
+    use rtemis_r8::diagnostic::facts::UnknownColumn;
+    use rtemis_r8::diagnostic::relations::{ColumnOf, Relation};
+    use rtemis_r8_io::records::{IoRefusal, text};
+    keep.iter().enumerate().find_map(|(i, k)| {
+        let t = rtemis_r8_io::text_column_name(k);
+        let argument = "keep_text_in".to_string();
+        if keep[..i].contains(k) {
+            Some(argument_record(&Relation::NameRepeated {
+                argument,
+                name: k.clone(),
+                received: text(k),
+            }))
+        } else if !header.contains(k) {
+            Some(argument_record(&UnknownColumn {
+                name: k.clone(),
+                columns: header.to_vec(),
+                received: text(k),
+            }))
+        } else if header.contains(&t) {
+            Some(argument_record(&Relation::ColumnExists {
+                argument,
+                name: t.clone(),
+                of: ColumnOf::Table,
+                received: text(&t),
+            }))
+        } else if !open {
+            Some(argument_record(&IoRefusal::KeepTextClosed {
+                column: t.clone(),
+                received: text(&t),
+            }))
+        } else {
+            None
+        }
+    })
 }
 
 /// How the columns of a header are read, or what is refused.
@@ -308,8 +367,8 @@ fn column_specs(
 ) -> std::result::Result<Vec<ColumnSpec>, Robj> {
     let (names, kinds) = (given(names), given(kinds));
     let keep = given(keep_text_in);
-    if let Some(why) = rtemis_r8_io::message::keep_text_refused(header, &keep, open) {
-        return Err(refused("argument", why));
+    if let Some(r) = keep_text_record(header, &keep, open) {
+        return Err(r);
     }
     let levels: Vec<Robj> = levels
         .as_list()
@@ -326,9 +385,13 @@ fn column_specs(
         ("limits_in", &limits_in),
     ] {
         if let Some((k, _)) = of.iter().find(|(k, _)| !header.contains(k)) {
-            return Err(refused(
-                "argument",
-                format!("`{arg}` names `{k}`, which is not a column of the file"),
+            let _ = arg;
+            return Err(argument_record(
+                &rtemis_r8::diagnostic::facts::UnknownColumn {
+                    name: k.clone(),
+                    columns: header.to_vec(),
+                    received: rtemis_r8_io::records::text(k),
+                },
             ));
         }
     }
@@ -348,10 +411,11 @@ fn column_specs(
                         recode.push((t.to_string(), Scalar::Logical(true)));
                     }
                     None => {
-                        return Err(refused(
-                            "argument",
-                            rtemis_r8_io::message::recode_of_another_type(t, h),
-                        ));
+                        return Err(argument_record(&rtemis_r8_io::records::IoRefusal::Read {
+                            why: rtemis_r8_io::Refused::Kind(0),
+                            sentence: rtemis_r8_io::message::recode_of_another_type(t, h),
+                            received: rtemis_r8_io::records::text(t),
+                        }));
                     }
                 }
             }
@@ -400,11 +464,10 @@ fn read_options(
     na_quoted: bool,
 ) -> std::result::Result<ReadOptions, Robj> {
     let Some(zone) = Zone::named(time_zone) else {
-        return Err(refused(
-            "argument",
-            format!(
-                "`time_zone` is the IANA name of a time zone, such as \"America/New_York\"; \"{time_zone}\" is not one"
-            ),
+        return Err(argument_record(
+            &rtemis_r8_io::records::IoRefusal::TimeZoneUnknown {
+                received: rtemis_r8_io::records::text(time_zone),
+            },
         ));
     };
     let most = |i: usize| -> usize {
@@ -426,17 +489,20 @@ fn read_options(
 /// What was read, or what is refused, for R.
 fn outcome(header: &[String], specs: &[ColumnSpec], read: Read, label: &str) -> Result<Robj> {
     if let Some(r) = &read.refused {
-        return Ok(refused(
+        return Ok(refused_record(
             "argument",
-            rtemis_r8_io::message::refusal(header, specs, r),
+            &rtemis_r8_io::records::read_refusal(header, specs, r, &rtemis_r8::problem::RSyntax),
         ));
     }
     if read.rows > i32::MAX as u64 {
-        return Ok(refused(
+        return Ok(refused_record(
             "rows",
-            format!(
-                "a table has at most 2,147,483,647 rows; the file has {}",
-                read.rows
+            &rtemis_r8::diagnostic::Diagnostic::condition(
+                &rtemis_r8_io::records::FileState::TooManyRows {
+                    file: label.to_string(),
+                    rows: read.rows,
+                },
+                &rtemis_r8::problem::RSyntax,
             ),
         ));
     }
@@ -1366,40 +1432,171 @@ fn column_rows(l: &List) -> Vec<rtemis_r8_io::message::ColumnRow> {
         .collect()
 }
 
-/// The message of the texts that do not read, without the call that gives a report.
+/// The record of the texts that do not read (`cells_unread`): its headline,
+/// the texts and the arguments that complete the read as its detail, and the
+/// call that gives a report as its suggestion.
 ///
 /// @param label Character: The name of the file or the table.
 /// @param type_name Character: The type, or `NA` for none.
 /// @param rows Double: The rows read.
 /// @param unread List: `column`, `text`, `cells`, and `first_row` of the texts.
-/// @return Character.
+/// @param received Character: The file or the table, as R8 describes it in JSON
+///   (`R8::.received()`).
+/// @param report Character: The call that gives a report, with its gloss.
+/// @return Character: The record's JSON text.
 /// @keywords internal
 /// @noRd
 #[extendr]
-fn unread_text(label: &str, type_name: Robj, rows: f64, unread: List) -> String {
+fn unread_record(
+    label: &str,
+    type_name: Robj,
+    rows: f64,
+    unread: List,
+    received: &str,
+    report: &str,
+) -> String {
     let type_name = type_name
         .as_str()
         .filter(|_| !type_name.is_na())
         .map(str::to_string);
-    rtemis_r8_io::message::unread_error(
+    let text = rtemis_r8_io::message::unread_error(
         label,
         type_name.as_deref(),
         rows as u64,
         &unread_rows(&unread),
         &rtemis_r8::problem::RSyntax,
-    )
+    );
+    record_json(&rtemis_r8_io::records::unread_record(
+        &text,
+        received_of(received),
+        report,
+    ))
 }
 
-/// The message of the lines of another width than the header.
+/// The record of R8.io's message `key` from its facts, as R raises it with
+/// `R8::.raise()` (`rtemis_r8_io::records`): an argument of a read or a write
+/// that does not apply, or a file that does not read or write. A fact
+/// `received` is the JSON text of `R8::.received()`.
+///
+/// @param key Character: The record's code.
+/// @param facts List: The facts, by name.
+/// @return Character: The record's JSON text.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn io_record(key: &str, facts: List) -> Result<String> {
+    use rtemis_r8::diagnostic::Diagnostic;
+    use rtemis_r8_io::records::{FileState, IoRefusal};
+    let fact = |name: &str| -> Option<String> {
+        facts
+            .iter()
+            .find(|(n, _)| *n == name)
+            .and_then(|(_, v)| v.as_str().map(str::to_string))
+    };
+    let text = |name: &str| -> Result<String> {
+        fact(name)
+            .ok_or_else(|| Error::Other(format!("the record `{key}` takes the fact `{name}`")))
+    };
+    let received = || received_of(&fact("received").unwrap_or_default());
+    let s = rtemis_r8::problem::RSyntax;
+    let refusal = match key {
+        "no_columns" => Some(IoRefusal::NoColumns {
+            received: received(),
+        }),
+        "column_not_vector" => Some(IoRefusal::ColumnNotVector {
+            column: text("column")?,
+            received: received(),
+        }),
+        "recode_missing" => Some(IoRefusal::RecodeMissing {
+            column: text("column")?,
+            text: text("text")?,
+            received: received(),
+        }),
+        "recode_not_admitted" => Some(IoRefusal::RecodeNotAdmitted {
+            column: text("column")?,
+            text: text("text")?,
+            expected: text("expected")?,
+            received: received(),
+        }),
+        "format_unknown" => Some(IoRefusal::FormatUnknown {
+            file: text("file")?,
+            received: received(),
+        }),
+        "argument_of_delimited" => Some(IoRefusal::ArgumentOfDelimited {
+            argument: text("argument")?,
+            received: received(),
+        }),
+        "parquet_compressed" => Some(IoRefusal::ParquetCompressed {
+            received: received(),
+        }),
+        "delimited_compressed" => Some(IoRefusal::DelimitedCompressed {
+            received: received(),
+        }),
+        "delimiter_invalid" => Some(IoRefusal::DelimiterInvalid {
+            received: received(),
+        }),
+        "categorical_without_inference" => Some(IoRefusal::CategoricalWithoutInference {
+            received: received(),
+        }),
+        "column_not_read" => Some(IoRefusal::ColumnNotRead {
+            argument: text("argument")?,
+            name: text("name")?,
+            read: facts
+                .iter()
+                .find(|(n, _)| *n == "read")
+                .and_then(|(_, v)| {
+                    v.as_str_vector()
+                        .map(|v| v.into_iter().map(str::to_string).collect())
+                })
+                .unwrap_or_default(),
+            received: received(),
+        }),
+        _ => None,
+    };
+    if let Some(r) = refusal {
+        return Ok(record_json(&Diagnostic::refusal(&r, &s)));
+    }
+    let state = match key {
+        "file_missing" => FileState::Missing {
+            file: text("file")?,
+        },
+        "file_unreadable" => FileState::Unreadable {
+            file: text("file")?,
+            why: text("why")?,
+            encoding: fact("encoding").is_some(),
+        },
+        "file_not_decompressed" => FileState::NotDecompressed {
+            file: text("file")?,
+            why: text("why")?,
+        },
+        "file_not_written" => FileState::NotWritten {
+            file: text("file")?,
+            why: text("why")?,
+        },
+        _ => return Err(Error::Other(format!("no record `{key}` of R8.io"))),
+    };
+    Ok(record_json(&Diagnostic::condition(&state, &s)))
+}
+
+/// The description of an object in its JSON form, as R8 gives it
+/// (`R8::.received()`).
+fn received_of(json: &str) -> rtemis_r8::diagnostic::Received {
+    rtemis_r8::diagnostic::Received::from_json_text(json).unwrap_or_else(|| {
+        rtemis_r8::diagnostic::Received::of(rtemis_r8::diagnostic::Object::Other)
+    })
+}
+
+/// The record of the lines of another width than the header
+/// (`lines_unequal`).
 ///
 /// @param label Character: The name of the file.
 /// @param width Integer: The cells of the header.
 /// @param lines List: `line` and `cells` of the first lines, and `all`, their number.
-/// @return Character.
+/// @return Character: The record's JSON text.
 /// @keywords internal
 /// @noRd
 #[extendr]
-fn lines_text(label: &str, width: i32, lines: List) -> String {
+fn lines_record(label: &str, width: i32, lines: List) -> String {
     let (line, cells) = (
         column_numbers(&lines, "line"),
         column_numbers(&lines, "cells"),
@@ -1413,7 +1610,15 @@ fn lines_text(label: &str, width: i32, lines: List) -> String {
         .zip(&cells)
         .map(|(&l, &c)| (l as u64, c as usize))
         .collect();
-    rtemis_r8_io::message::lines_error(label, width.max(0) as usize, &shown, all as u64)
+    record_json(&rtemis_r8::diagnostic::Diagnostic::condition(
+        &rtemis_r8_io::records::FileState::LinesUnequal {
+            file: label.to_string(),
+            width: width.max(0) as usize,
+            lines: shown,
+            other: all as u64,
+        },
+        &rtemis_r8::problem::RSyntax,
+    ))
 }
 
 /// The lines that a report of a file adds to those of its check.
@@ -1475,8 +1680,9 @@ fn inference_report_lines(rows: f64, columns: List, replaced: List, unread: List
 
 extendr_module! {
     mod R8_io;
-    fn unread_text;
-    fn lines_text;
+    fn unread_record;
+    fn lines_record;
+    fn io_record;
     fn file_report_lines;
     fn inference_report_lines;
     fn read_delimited;

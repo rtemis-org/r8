@@ -103,8 +103,8 @@ test_that("what a Parquet file cannot hold, and the arguments of CSV, are refuse
   )
   refuses(
     r8read_table(fixture("duck_flat.parquet"), time_zone = "Mars/Olympus"),
-    "\"Mars/Olympus\" is not one",
-    "r8_argument_error"
+    "`time_zone` names no time zone.",
+    "r8_error_time_zone_unknown"
   )
   f <- file_of("a,b", "1,2")
   refuses(

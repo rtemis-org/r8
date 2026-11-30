@@ -92,7 +92,7 @@ pub fn smart_read(label: &str, header: &[String], read: &Read) -> Option<String>
 }
 
 /// The name of a kind as a message writes it.
-fn kind_name(kind: &Kind) -> &'static str {
+pub(crate) fn kind_name(kind: &Kind) -> &'static str {
     match kind {
         Kind::Logical => "logical",
         Kind::Integer => "integer",
@@ -575,7 +575,7 @@ pub fn inference_report(
 }
 
 /// What the samples of `"smart"` decided, as a refusal says it.
-fn decision_text(decision: &Decision) -> String {
+pub(crate) fn decision_text(decision: &Decision) -> String {
     match decision {
         Decision::Kind(kind) => format!(
             "which `infer_types = \"smart\"` reads as {}",

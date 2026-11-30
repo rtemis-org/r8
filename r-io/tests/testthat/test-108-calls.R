@@ -6,18 +6,20 @@
 # the calls that a message writes read back with R's parser.
 
 test_that("each exported function's refusal names the user's call", {
-  # Each export with one refusal, the call and the function that refused,
-  # `NULL` where the message does not name it.
+  # Each export with one refusal, the call and the function that refused.
   refusals <- list(
     limits = list(quote(limits(below = "a")), "R8io::Limits"),
     r8check_file = list(
       quote(r8check_file(1, against = R8::type_table(open = TRUE))),
-      NULL
+      "R8io::check_file"
     ),
     r8infer = list(quote(r8infer(1)), "R8io::infer"),
-    r8read_table = list(quote(r8read_table(1)), NULL),
+    r8read_table = list(quote(r8read_table(1)), "R8io::read_table"),
     r8set_types = list(quote(r8set_types(1)), "R8io::set_types"),
-    r8write_table = list(quote(r8write_table(1, tempfile())), NULL)
+    r8write_table = list(
+      quote(r8write_table(1, tempfile())),
+      "R8io::write_table"
+    )
   )
   expect_setequal(names(refusals), getNamespaceExports("R8.io"))
   for (name in names(refusals)) {
@@ -46,9 +48,9 @@ test_that("the calls that a message of texts writes read back with R's parser", 
   e <- expect_error(r8read_table(f, T), class = "r8_value_error")
   lines <- strsplit(conditionMessage(e), "\n", fixed = TRUE)[[1L]]
   recode <- sub(
-    "^  recode_in = ",
+    "^ *recode_in = ",
     "",
-    grep("^  recode_in = ", lines, value = TRUE)
+    grep("^ *recode_in = ", lines, value = TRUE)
   )
   expect_length(recode, 1L)
   # A name that R does not read as a symbol, a reserved word among them, is in

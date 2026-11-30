@@ -5,26 +5,44 @@
 #' @useDynLib R8.io, .registration = TRUE
 NULL
 
-#' The message of the texts that do not read, without the call that gives a report.
+#' The record of the texts that do not read (`cells_unread`): its headline,
+#' the texts and the arguments that complete the read as its detail, and the
+#' call that gives a report as its suggestion.
 #'
 #' @param label Character: The name of the file or the table.
 #' @param type_name Character: The type, or `NA` for none.
 #' @param rows Double: The rows read.
 #' @param unread List: `column`, `text`, `cells`, and `first_row` of the texts.
-#' @return Character.
+#' @param received Character: The file or the table, as R8 describes it in JSON
+#'   (`R8::.received()`).
+#' @param report Character: The call that gives a report, with its gloss.
+#' @return Character: The record's JSON text.
 #' @keywords internal
 #' @noRd
-unread_text <- function(label, type_name, rows, unread) .Call(wrap__unread_text, label, type_name, rows, unread)
+unread_record <- function(label, type_name, rows, unread, received, report) .Call(wrap__unread_record, label, type_name, rows, unread, received, report)
 
-#' The message of the lines of another width than the header.
+#' The record of the lines of another width than the header
+#' (`lines_unequal`).
 #'
 #' @param label Character: The name of the file.
 #' @param width Integer: The cells of the header.
 #' @param lines List: `line` and `cells` of the first lines, and `all`, their number.
-#' @return Character.
+#' @return Character: The record's JSON text.
 #' @keywords internal
 #' @noRd
-lines_text <- function(label, width, lines) .Call(wrap__lines_text, label, width, lines)
+lines_record <- function(label, width, lines) .Call(wrap__lines_record, label, width, lines)
+
+#' The record of R8.io's message `key` from its facts, as R raises it with
+#' `R8::.raise()` (`rtemis_r8_io::records`): an argument of a read or a write
+#' that does not apply, or a file that does not read or write. A fact
+#' `received` is the JSON text of `R8::.received()`.
+#'
+#' @param key Character: The record's code.
+#' @param facts List: The facts, by name.
+#' @return Character: The record's JSON text.
+#' @keywords internal
+#' @noRd
+io_record <- function(key, facts) .Call(wrap__io_record, key, facts)
 
 #' The lines that a report of a file adds to those of its check.
 #'

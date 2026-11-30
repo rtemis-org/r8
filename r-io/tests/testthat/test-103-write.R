@@ -70,11 +70,11 @@ test_that("a file is written as it is read", {
   Encoding(latin1) <- "latin1"
   r8write_table(R8::Raven(a = latin1), f)
   expect_identical(r8read_table(f)$a, "café")
-  refuses(r8write_table(1, f), "`x` is a table", "r8_argument_error")
+  refuses(r8write_table(1, f), "not a table", "r8_error_not_tabular")
   refuses(
     r8write_table(R8::Raven(a = 1), "x.txt"),
-    ".csv, .tsv, or .parquet",
-    "r8_argument_error"
+    "ends in no format that is read",
+    "r8_error_format_unknown"
   )
   refuses(
     r8write_table(R8::Raven(a = 1), "x.csv.gz"),

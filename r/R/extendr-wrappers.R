@@ -532,6 +532,25 @@ r8_field_type_json <- function(type) .Call(wrap__r8_field_type_json, type)
 #' @noRd
 r8_received <- function(x) .Call(wrap__r8_received, x)
 
+#' The description of an R object as JSON, as a package of R8's runtime gives
+#' it to its own records (`rtemis_r8::diagnostic::Received::to_json()`).
+#'
+#' @param x Object.
+#' @return Character: The JSON text.
+#' @keywords internal
+#' @noRd
+r8_received_json <- function(x) .Call(wrap__r8_received_json, x)
+
+#' The record of a message from its JSON form, as a package of R8's runtime
+#' words it (`rtemis_r8::diagnostic::Diagnostic::from_json()`), as the list
+#' from which R raises its condition.
+#'
+#' @param json Character: The record's JSON text.
+#' @return List: The record, as `r8_message()` returns it.
+#' @keywords internal
+#' @noRd
+r8_record_from_json <- function(json) .Call(wrap__r8_record_from_json, json)
+
 #' The text of a call document in R's syntax, or in the neutral syntax of the
 #' shell.
 #'

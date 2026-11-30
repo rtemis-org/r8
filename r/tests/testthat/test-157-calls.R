@@ -29,6 +29,10 @@ test_that("each exported function's refusal names its function and the user's ca
   # the export's qualified name.
   refusals <- list(
     .argument_value = quote(.argument_value(0, "n", type_integer(min = 1L))),
+    .fail = quote(.fail("unknown_column", name = "a", fields = "b")),
+    .raise = quote(.raise(
+      "{\"code\": \"x\", \"kind\": \"argument\", \"severity\": \"error\", \"headline\": \"A.\"}"
+    )),
     .refuse_argument = quote(.refuse_argument("type", 1, "table_type")),
     .tabular_columns = quote(.tabular_columns(1)),
     arg = quote(arg()),
@@ -139,6 +143,7 @@ test_that("each exported function's refusal names its function and the user's ca
   # which takes any value, and `arg_option()`, whose default is `NULL`.
   without <- c(
     ".message",
+    ".received",
     ".report_types",
     ".table_type",
     ".user_call",

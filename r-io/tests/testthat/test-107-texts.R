@@ -70,12 +70,25 @@ test_that("the 37 cells of <0.3 are found by their texts after a read", {
 test_that("keep_text_in names columns of the file", {
   f <- labs_limits()
   bad <- function(expr, text) refuses(expr, text, "r8_argument_error")
-  bad(r8read_table(f, keep_text_in = "nope"), "`nope`, which is not a column")
+  refuses(
+    r8read_table(f, keep_text_in = "nope"),
+    "`nope` is not a column of the table.",
+    "r8_error_unknown_column"
+  )
   bad(r8read_table(f, keep_text_in = c("crp", "crp")), "names `crp` twice")
-  bad(r8read_table(f, keep_text_in = 1), "holds names of columns")
-  bad(r8read_table(f, keep_text_in = NA_character_), "holds names of columns")
+  bad(
+    r8read_table(f, keep_text_in = 1),
+    "`keep_text_in` fails its declared type."
+  )
+  bad(
+    r8read_table(f, keep_text_in = NA_character_),
+    "`keep_text_in` fails its declared type."
+  )
   g <- file_of("crp,crp.text", "1,a")
-  bad(r8read_table(g, keep_text_in = "crp"), "is a column of the file already")
+  bad(
+    r8read_table(g, keep_text_in = "crp"),
+    "`keep_text_in` names `crp.text`, a column of the table."
+  )
   Closed <- R8::new_table_type(
     "Closed",
     columns = list(
@@ -136,12 +149,12 @@ test_that("r8set_types keeps the original texts of a table in memory", {
   raw$crp.text <- "a"
   refuses(
     r8set_types(raw, infer_types = "smart", keep_text_in = "crp"),
-    "is a column of `x` already",
-    "r8_argument_error"
+    "`keep_text_in` names `crp.text`, a column of the table.",
+    "r8_error_column_exists"
   )
   refuses(
     r8set_types(raw, keep_text_in = "id"),
-    "`keep_text_in` names `id`, which is not a column that is read",
-    "r8_argument_error"
+    "`keep_text_in` names `id`, which is not a column that is read.",
+    "r8_error_column_not_read"
   )
 })
