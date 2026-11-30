@@ -41,7 +41,7 @@ cap <- list(
   `fig-sort` = paste0("Descending sorts of a table of ", size_text, " by one or three keys of numbers or of texts, by system. Median times; lower is less time."),
   `fig-bind` = paste0("A bind of 2 and of 100 tables whose rows make a table of ", size_text, ", by system. Median times; lower is less time."),
   `fig-compute` = paste0("A column computed by element and a grouped summary of a table of ", size_text, ", by system. Median times; lower is less time."),
-  `fig-change` = paste0("A column set from a vector, and a rename, of a table of ", size_text, ", by system: the median time and the peak memory beyond the table. Lower is less time or less memory."),
+  `fig-change` = paste0("A column set from a vector, and a rename, of a table of ", size_text, ", by system: the median time and the peak of R's heap during the call, which counts every allocation, where the resident memory does not show a block under about 1 MB. Lower is less time or less memory."),
   `fig-interop` = paste0("as.data.frame() of a table of ", size_text, ", by system. Median times; lower is less time."),
   `fig-peak` = paste0("The peak memory of each operation on a table of ", size_text, " beyond the table, by system, on one thread: the most resident memory of the process during the run beyond its resident memory at the run's start. Lower is less memory."),
   `tbl-missing` = paste0("The median time of each operation on a table of ", size_text, " with 5% of its cells missing, over its time without them, by system, on one thread.")
@@ -162,6 +162,12 @@ build_text <- if (identical(build$uncommitted_build_paths, 0L)) {
 }
 small <- d[d$kind == "table" & d$rows < 1e3, ]
 has_small <- nrow(small) > 0L
+small_widths <- sort(unique(small$columns))
+cap[["fig-small"]] <- paste0(
+  "A call on a table of 10 rows, of ",
+  paste(small_widths, collapse = " and of "),
+  " columns, by operation and system, on one thread. Median time per call in \u00b5s; lower is less time."
+)
 has_altrep <- any(d$kind == "altrep")
 big_runs <- d[d$metric == "time" & d$rows >= 1e5, ]
 n_large <- nrow(unique(big_runs[c("kind", "rows", "columns", "missing", "groups", "key", "threads", "scenario", "system")]))
@@ -179,7 +185,9 @@ This chapter measures R8's table functions on a raven (filters, selections, sort
 ```{r}
 #| echo: false
 #| results: asis
-progress_dir <- Sys.getenv("R8_BENCH_PROGRESS")
+# The progress of the tier `quick` is of the local report alone; the guide shows
+# the run.
+progress_dir <- if (in_guide) "" else Sys.getenv("R8_BENCH_PROGRESS")
 progress_runs <- if (nzchar(progress_dir) && dir.exists(progress_dir)) {
   Sys.glob(file.path(progress_dir, "*-quick.tables.jsonl"))
 } else {
@@ -441,7 +449,7 @@ panels(ids_of("compute"))
 #| fig-cap: !expr cap[["fig-change"]]
 draw_panels(Filter(Negate(is.null), c(
   lapply(ids_of("change"), bars),
-  lapply(ids_of("change"), function(id) bars(id, metric = "rss_peak", of = c("R8", "base R", "data.table"), title = paste0(label_of(id), ", peak memory")))
+  lapply(ids_of("change"), function(id) bars(id, metric = "r_heap_peak", of = c(L[["r8"]], "base R", L[["dt"]]), title = paste0(label_of(id), ", R heap peak")))
 )), ncol = 2L)
 ```
 
@@ -593,7 +601,7 @@ if (has_small) {
 #| echo: false
 #| eval: !expr has_small
 #| label: fig-small
-#| fig-cap: "A call on a table of 10 rows, of 2 and of 50 columns, by operation and system, on one thread. Median time per call in µs; lower is less time."
+#| fig-cap: !expr cap[["fig-small"]]
 small_bars <- function(w) {
   ids <- unique(small$scenario[small$columns == w])
   of <- c(L[["r8"]], "base R", L[["dt"]], "collapse")
@@ -607,7 +615,7 @@ small_bars <- function(w) {
     title = paste(w, "columns"), xlab = us, height = 160 + 34 * length(ids)
   )
 }
-draw_panels(lapply(sort(unique(small$columns)), small_bars), ncol = 2L)
+draw_panels(lapply(small_widths, small_bars), ncol = 1L)
 ```
 
 ## Peak memory
