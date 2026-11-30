@@ -59,6 +59,7 @@ Collate:
     'message.R'
     'types.R'
     'params.R'
+    'preview.R'
     'rds.R'
     'register.R'
     'report.R'

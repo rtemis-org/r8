@@ -1585,6 +1585,32 @@ pub fn planned<'a, A: Access<'a>>(
     })
 }
 
+/// The kind and the unit of the column that each expression of `exprs`
+/// computes over a value of the table `def`, or, where `summary`, for each group
+/// of its rows: the expressions are compiled against the types of the table's
+/// columns, and no cell is read.
+pub fn kinds<'a, A: Access<'a>>(
+    table: A,
+    def: &TableDef,
+    exprs: &[&Logic],
+    lookup: &dyn TypeLookup,
+    summary: bool,
+) -> Result<Vec<(Kind, Option<String>)>, NotComputed> {
+    prepared(table, def, &[], 1, |scope, _, _, _| {
+        Ok(compiled(exprs, scope, lookup, summary)?
+            .iter()
+            .map(|(calc, _)| {
+                let unit = match &calc.ty {
+                    Ty::Number { unit, .. } => unit.clone(),
+                    _ => None,
+                };
+                let kind = kind_of(&calc.ty, integer(&calc.rows.invariant, &calc.rows.cells));
+                (kind, unit)
+            })
+            .collect())
+    })
+}
+
 /// Adds the calls and the aggregates of `e` to `w`.
 fn work(e: &Expr, w: &mut ExprWork) {
     match e {

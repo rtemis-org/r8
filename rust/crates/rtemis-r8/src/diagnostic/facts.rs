@@ -497,6 +497,73 @@ impl Refusal for UnknownColumn {
     }
 }
 
+/// The table functions whose changes `preview(call)` gives, by qualified name.
+pub const PREVIEWED: [&str; 8] = [
+    "R8::rename",
+    "R8::clean_names",
+    "R8::select",
+    "R8::drop",
+    "R8::set",
+    "R8::map",
+    "R8::summarize",
+    "R8::filter",
+];
+
+/// An argument of `preview()` that is not a call of a table function whose
+/// changes it gives ([`PREVIEWED`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PreviewCall {
+    /// The argument, as the host describes it.
+    pub received: Received,
+}
+
+impl Refusal for PreviewCall {
+    fn code(&self) -> String {
+        "preview_call".to_string()
+    }
+    fn kind(&self) -> PairKind {
+        PairKind::Argument
+    }
+    fn headline(&self, s: &dyn Syntax) -> String {
+        format!(
+            "{} takes a call of a table function.",
+            s.call(&call("R8::preview", &[]))
+        )
+    }
+    fn expected(&self, s: &dyn Syntax) -> String {
+        let calls: Vec<String> = PREVIEWED.iter().map(|f| s.call(&call(f, &[]))).collect();
+        format!("a call of {}", or_list(&calls))
+    }
+    fn received(&self) -> Received {
+        self.received.clone()
+    }
+    fn suggestions(&self, s: &dyn Syntax) -> Vec<Suggestion> {
+        vec![Suggestion::call(
+            call(
+                "R8::preview",
+                &[(
+                    "call",
+                    call(
+                        "R8::rename",
+                        &[
+                            ("x", reference("x")),
+                            ("from", serde_json::Value::from("a")),
+                            ("to", serde_json::Value::from("b")),
+                        ],
+                    ),
+                )],
+            ),
+            format!(
+                "gives what the call would change; {} gives how a call runs",
+                s.call(&call("R8::explain", &[]))
+            ),
+        )]
+    }
+    fn function(&self) -> Option<String> {
+        Some("R8::preview".to_string())
+    }
+}
+
 /// A style of clean names that is not one of the six
 /// ([`crate::name::clean::Style`]).
 #[derive(Debug, Clone, PartialEq, Eq)]

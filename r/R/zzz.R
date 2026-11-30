@@ -508,5 +508,6 @@ declare_conversion <- function(converter, source, fn, env) {
   )
   declare_tabular(ns)
   declare_report()
+  declare_changes()
   declare_map(ns)
 }

@@ -1953,7 +1953,7 @@ fn record(key: &str, f: &Facts) -> Result<rtemis_r8::diagnostic::Diagnostic> {
 /// The record of the message `key`, without the function of [`record()`].
 fn worded_record(key: &str, f: &Facts) -> Result<rtemis_r8::diagnostic::Diagnostic> {
     use rtemis_r8::diagnostic::facts::{
-        LeavesStale, OneArgument, RavenInput, UnknownColumn, UnknownStyle,
+        LeavesStale, OneArgument, PreviewCall, RavenInput, UnknownColumn, UnknownStyle,
     };
     use rtemis_r8::diagnostic::{Diagnostic, catalog};
     let s = rtemis_r8::problem::RSyntax;
@@ -1995,6 +1995,14 @@ fn worded_record(key: &str, f: &Facts) -> Result<rtemis_r8::diagnostic::Diagnost
                         .then(|| string_elt(style, 0).map(|s| s.into_owned()))
                         .flatten(),
                     received: crate::diagnostic::received_of(style),
+                },
+                &s,
+            ));
+        }
+        "r8preview_call" => {
+            return Ok(Diagnostic::refusal(
+                &PreviewCall {
+                    received: crate::diagnostic::received_of(f.get("call")?),
                 },
                 &s,
             ));

@@ -1272,6 +1272,14 @@ r8filter <- function(x, rule, n_threads = NULL) {
   if (!inherits(rule, "r8_rule")) {
     refuse_argument("r8filter", "rule", rule, "rule")
   }
+  if (previewing()) {
+    # The rule is compiled against the columns; its rows need the cells.
+    preview_kinds(x, list(rule = unclass(rule)[["invariant"]]), FALSE)
+    previewed(
+      preview_result(names(x), type = r8_table_columns(x)[["type"]]),
+      NULL
+    )
+  }
   table_result(r8_table_get(x, list(rule), NULL, threads_of(n_threads)), x)
 } # /R8::r8filter
 
@@ -1290,7 +1298,11 @@ r8select <- function(x, columns) {
     "r8select",
     substitute(x)
   )
-  table_result(r8_table_get(x, NULL, columns, 1L), x)
+  res <- table_result(r8_table_get(x, NULL, columns, 1L), x)
+  if (previewing()) {
+    preview_table(res, names(res), nrow(x))
+  }
+  res
 } # /R8::r8select
 
 
@@ -1592,6 +1604,9 @@ r8set <- function(x, columns, by = NULL, n_threads = NULL) {
     if (explaining()) {
       table_calc(x, list(), character(), FALSE, n_threads, "r8set")
     }
+    if (previewing()) {
+      preview_table(x, names(x), nrow(x))
+    }
     return(x)
   }
   computed <- kinds == 1L
@@ -1608,6 +1623,9 @@ r8set <- function(x, columns, by = NULL, n_threads = NULL) {
     if (!any(computed)) {
       r8_fail("r8set_by_groups_rows")
     }
+  }
+  if (previewing()) {
+    preview_set(x, columns, computed)
   }
   units <- NULL
   if (explaining() && !any(computed)) {
@@ -1817,6 +1835,19 @@ r8summarize <- function(x, columns, by = NULL, n_threads = NULL) {
       "by",
       "r8summarize",
       substitute(x)
+    )
+  }
+  if (previewing()) {
+    clash <- names(columns)[names(columns) %in% by]
+    if (length(clash) > 0L) {
+      r8_fail("summary_table_summary", clash = clash[[1L]])
+    }
+    preview_summary(
+      x,
+      lapply(columns, function(cl) unclass(cl)[["expr"]]),
+      by,
+      rep(NA_character_, length(columns)),
+      lapply(columns, function(cl) unclass(cl)[["flags"]])
     )
   }
   res <- table_calc(x, columns, by, TRUE, n_threads, "r8summarize")
@@ -2111,6 +2142,9 @@ map_calc <- function(x, f, columns, by, args, n_threads, verbosity) {
   }
   by <- map_by(x, by)
   columns <- map_columns(x, columns, by)
+  if (previewing()) {
+    preview_map(x, f, columns, by)
+  }
   map_progress(
     NULL,
     paste0("calc(", sub("^<r8 calc> ", "", format(f)), ")"),
@@ -2286,6 +2320,9 @@ map_typed <- function(x, f, columns, by, args, n_threads, verbosity) {
   value <- do.call(calc, list(call("quote", e)), envir = env)
   by <- map_by(x, by)
   columns <- map_columns(x, columns, by)
+  if (previewing()) {
+    preview_map(x, value, columns, by)
+  }
   map_progress(
     NULL,
     sig[["name"]],
@@ -2772,7 +2809,11 @@ r8drop <- function(x, columns) {
     "r8drop",
     substitute(x)
   )
-  table_result(r8_table_drop(x, columns), x)
+  res <- table_result(r8_table_drop(x, columns), x)
+  if (previewing()) {
+    preview_table(res, names(res), nrow(x))
+  }
+  res
 } # /R8::r8drop
 
 
@@ -2793,7 +2834,16 @@ r8rename <- function(x, from, to) {
   if (!is.character(to) || is.object(to) || anyNA(to)) {
     r8_fail("r8rename_to_holds_names")
   }
-  table_result(r8_table_rename(x, from, to), x)
+  res <- table_result(r8_table_rename(x, from, to), x)
+  if (previewing()) {
+    renamed <- match(names(res), to)
+    preview_table(
+      res,
+      ifelse(is.na(renamed), names(res), from[renamed]),
+      nrow(x)
+    )
+  }
+  res
 } # /R8::r8rename
 
 
@@ -2870,9 +2920,15 @@ r8clean_names <- function(
   }
   changed <- to != from
   if (!any(changed)) {
+    if (previewing()) {
+      preview_table(x, from, nrow(x))
+    }
     return(x)
   }
   out <- table_result(r8_table_rename(x, from[changed], to[changed]), x)
+  if (previewing()) {
+    preview_table(out, from[match(names(out), to)], nrow(x))
+  }
   if (!keep_names) {
     return(out)
   }

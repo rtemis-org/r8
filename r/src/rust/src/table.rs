@@ -3578,6 +3578,119 @@ fn r8_clean_names(names: Robj, style: Robj, like_names: Robj, like_sources: Robj
     own(unsafe { crate::value::strings(&refs) })
 }
 
+/// The type of each column that the expressions `exprs` compute over the table
+/// value `x`, every row or, where `summary`, each group of rows, as `r8columns()`
+/// writes the type of an extra column, and its unit; the expressions are compiled
+/// against the types of the columns, and no cell is read
+/// (`rules::calc::kinds()`).
+///
+/// @param x A value of a table.
+/// @param exprs List: The expressions, by the names of the columns.
+/// @param summary Logical: One value for each group.
+/// @param flags List: For each expression, `NULL` or the list of `infinite` and
+///   `nan` of its `calc(type = )`.
+/// @return A list of `type` and `unit`, character vectors, or an `r8_refused`.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_table_kinds(x: Robj, exprs: Robj, summary: bool, flags: Robj) -> Result<Robj> {
+    use rtemis_r8::rules::calc::Kind;
+    let h = match Held::of(unsafe { x.get() }) {
+        Ok(h) => h,
+        Err(m) => return Ok(refused(m)),
+    };
+    let es = unsafe { exprs.get() };
+    let names: Vec<String> = names_of(es);
+    let mut logic = Vec::with_capacity(names.len());
+    for (i, name) in names.iter().enumerate() {
+        match crate::irde::from_r::<rtemis_r8::ir::Logic>(unsafe { VECTOR_ELT(es, i as R_xlen_t) })
+        {
+            Ok(l) => logic.push(l),
+            Err(m) => return Ok(refused(format!("`{name}` does not read: {}", m.0))),
+        }
+    }
+    let refs: Vec<&rtemis_r8::ir::Logic> = logic.iter().collect();
+    let kinds = match rtemis_r8::rules::calc::kinds(
+        RView::Whole(unsafe { x.get() }),
+        h.def(),
+        &refs,
+        &*h.docs,
+        summary,
+    ) {
+        Ok(k) => k,
+        Err(e) => return Ok(refused(not_computed(e, &names, summary))),
+    };
+    let fl = unsafe { flags.get() };
+    let flag = |i: usize, k: &str| -> bool {
+        sexptype(fl) == SEXPTYPE::VECSXP
+            && i < xlen(fl)
+            && crate::rview::list_member(unsafe { VECTOR_ELT(fl, i as R_xlen_t) }, k).is_some_and(
+                |v| {
+                    sexptype(v) == SEXPTYPE::LGLSXP
+                        && xlen(v) == 1
+                        && unsafe { LOGICAL_ELT(v, 0) } == 1
+                },
+            )
+    };
+    let mut types: Vec<String> = Vec::with_capacity(kinds.len());
+    let mut units: Vec<Option<String>> = Vec::with_capacity(kinds.len());
+    for (i, (kind, unit)) in kinds.into_iter().enumerate() {
+        let base = match kind {
+            Kind::Logical => FieldType::Logical,
+            Kind::Integer => FieldType::Integer(Default::default()),
+            Kind::Double => FieldType::Double(Default::default()),
+            Kind::Character => FieldType::Character(Default::default()),
+            Kind::Date => FieldType::Date,
+            Kind::DateTime => FieldType::Posixct,
+        };
+        let ty = crate::rview::with_flags(
+            FieldType::Option {
+                inner: Box::new(base),
+            },
+            (flag(i, "infinite"), flag(i, "nan")),
+        );
+        types.push(rtemis_r8::ir::notation::notation(&ty));
+        units.push(unit);
+    }
+    let unit_text: Robj = units
+        .iter()
+        .map(|u| u.as_deref().map_or_else(Rstr::na, Rstr::from))
+        .collect::<Strings>()
+        .into();
+    let types: Robj = types.into();
+    Ok(named_list(
+        &[unsafe { types.get() }, unsafe { unit_text.get() }],
+        &["type", "unit"],
+    ))
+}
+
+/// The type of each vector of the list `columns` as a raven's extra column, as
+/// `r8columns()` writes it; `NA` for a vector that is no column.
+///
+/// @param columns List: The vectors.
+/// @return Character.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_column_types(columns: Robj) -> Robj {
+    let l = unsafe { columns.get() };
+    let n = if sexptype(l) == SEXPTYPE::VECSXP {
+        xlen(l)
+    } else {
+        0
+    };
+    let none = rtemis_r8::access::ColumnFacts::default();
+    (0..n)
+        .map(|i| {
+            extra_type(unsafe { VECTOR_ELT(l, i as R_xlen_t) }, "", &none).map_or_else(
+                |_| Rstr::na(),
+                |t| Rstr::from(rtemis_r8::ir::notation::notation(&t)),
+            )
+        })
+        .collect::<Strings>()
+        .into()
+}
+
 /// The kind of each element of the list `columns` that `r8set()` takes: 0 for
 /// a vector, 1 for a `calc()` value, and 2 for `NULL`.
 ///
@@ -3609,6 +3722,8 @@ fn r8_column_kinds(columns: Robj) -> Robj {
 extendr_module! {
     mod table;
     fn r8_column_kinds;
+    fn r8_table_kinds;
+    fn r8_column_types;
     fn r8_clean_names;
     fn r8_table_new;
     fn r8_table_get;

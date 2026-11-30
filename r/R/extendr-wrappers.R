@@ -938,6 +938,31 @@ r8_native_symbols <- function() .Call(wrap__r8_native_symbols)
 #' @noRd
 r8_column_kinds <- function(columns) .Call(wrap__r8_column_kinds, columns)
 
+#' The type of each column that the expressions `exprs` compute over the table
+#' value `x`, every row or, where `summary`, each group of rows, as `r8columns()`
+#' writes the type of an extra column, and its unit; the expressions are compiled
+#' against the types of the columns, and no cell is read
+#' (`rules::calc::kinds()`).
+#'
+#' @param x A value of a table.
+#' @param exprs List: The expressions, by the names of the columns.
+#' @param summary Logical: One value for each group.
+#' @param flags List: For each expression, `NULL` or the list of `infinite` and
+#'   `nan` of its `calc(type = )`.
+#' @return A list of `type` and `unit`, character vectors, or an `r8_refused`.
+#' @keywords internal
+#' @noRd
+r8_table_kinds <- function(x, exprs, summary, flags) .Call(wrap__r8_table_kinds, x, exprs, summary, flags)
+
+#' The type of each vector of the list `columns` as a raven's extra column, as
+#' `r8columns()` writes it; `NA` for a vector that is no column.
+#'
+#' @param columns List: The vectors.
+#' @return Character.
+#' @keywords internal
+#' @noRd
+r8_column_types <- function(columns) .Call(wrap__r8_column_types, columns)
+
 #' The clean names of the columns `names` in the style `style`
 #' (`rtemis_r8::name::clean::clean_names()`), after the names of the columns
 #' `like_names` of another table and their source names `like_sources`, `NA`

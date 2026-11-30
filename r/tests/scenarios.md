@@ -4,7 +4,7 @@
 
 ## Essentials
 
-What each feature does, in 51 files of 490 tests. The runtime has its own tests in Rust (`rust/crates/`), and the behavior that every host language shares is in `conformance/`.
+What each feature does, in 52 files of 494 tests. The runtime has its own tests in Rust (`rust/crates/`), and the behavior that every host language shares is in `conformance/`.
 
 | File | What it tests | Tests |
 |:--|:--|--:|
@@ -59,6 +59,7 @@ What each feature does, in 51 files of 490 tests. The runtime has its own tests 
 | `test-155-text-corpus.R` | The text of a rule in every host: the cases of `conformance/text/`, which R writes and reads back. | 1 |
 | `test-156-records.R` | Messages as records: the condition's classes and fields, the text of a headline and its labeled lines, and the call of each suggestion, which R's parser reads back to the same call document. | 7 |
 | `test-157-calls.R` | An error names the function that refused, by its qualified name, and the user's own call: the outermost frame of an R8 function whose caller is not one, found by the walk of `user_call()`. | 9 |
+| `test-158-preview.R` | What a call of a table function would change, before it runs: r8preview() and the type R8::Changes. | 4 |
 
 ## Scenarios
 

@@ -97,6 +97,7 @@ test_that("each exported function's refusal names its function and the user's ca
     r8next_impl = list(quote(r8next_impl(1)), NULL),
     r8output_type = list(quote(r8output_type(1)), NULL),
     r8partial_cmp = list(quote(r8partial_cmp(1, 2)), "R8::partial_cmp"),
+    r8preview = list(quote(r8preview(1)), "R8::preview"),
     r8read_rds = list(quote(r8read_rds(1)), NULL),
     r8rename = list(quote(r8rename(1, "a", "b")), NULL),
     r8resolve = list(quote(r8resolve(1)), "R8::resolve"),

@@ -436,6 +436,7 @@ pub static ENTRIES: &[Entry] = &[
     warning("compiled_against", Declaration),
     warning("package_leaves_stale", Stale),
     record("clean_names_style", Argument, Severity::Error),
+    record("preview_call", Argument, Severity::Error),
     record("raven_one_list", Value, Severity::Error),
     record("raven_one_matrix", Value, Severity::Error),
     record("raven_one_table", Value, Severity::Error),
@@ -457,6 +458,7 @@ pub static RECORD_KEYS: &[(&str, &[&str])] = &[
         ],
     ),
     ("r8clean_names_style", &["clean_names_style"]),
+    ("r8preview_call", &["preview_call"]),
     ("unknown_column", &["unknown_column"]),
     (
         "warn_declaration_leaves_stale",
