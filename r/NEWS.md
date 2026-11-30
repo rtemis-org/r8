@@ -1,5 +1,8 @@
 # R8 0.7.0
 
+- A filter, an index, a sort, and a bind read an ALTREP column of numbers, such as `seq_len(n)`, by runs of its elements, without materializing it: a filter of a compact sequence takes half the time.
+- `library(R8)` prints one line: R8's version, that of its Rust core, and the threads of the table functions (option `r8.n_threads`).
+- A column that `calc()` computes is checked for infinities in the loop that writes it: with missing cells, `r8set()` with `calc()` takes about three quarters of the time.
 - `r8summarize()` by a key of texts reads each distinct string once: at 10^6 rows, a summary by a key of 10,000 texts takes half the time.
 - `rbind()` of tables copies their columns of numbers as blocks, on the call's threads, and checks the values of unique columns alone: at 10^6 rows of 50 columns, a bind of 2 tables takes about a quarter of the time. `r8rename()` checks only a column that takes a declared column's name.
 - `r8to_raven()` and the constructors of tables read a character column whose strings R marks as ASCII from those marks: at 10^6 rows of 50 columns, a raven from a data frame takes about a seventh of the time.

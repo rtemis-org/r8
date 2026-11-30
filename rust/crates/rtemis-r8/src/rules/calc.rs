@@ -83,8 +83,9 @@ pub struct Computed {
     /// one.
     pub zone_of: Option<String>,
     /// For a column of doubles in the host's buffer, the values other than
-    /// numbers and missing cells that it holds, found as each block is
-    /// written; `None` for another column.
+    /// numbers and missing cells that it holds, found in the loops that write
+    /// each block; a cell that its state then makes missing may count, so the
+    /// finding errs toward a check. `None` for another column.
     pub non_finite: Option<NonFinite>,
 }
 
@@ -96,25 +97,6 @@ pub struct NonFinite {
     pub infinite: bool,
     /// A NaN other than R's missing value.
     pub nan: bool,
-}
-
-impl NonFinite {
-    /// Notes the values of `cells`, in chunks of 64 cells, whose length the
-    /// compiler knows: a pass without a branch per item finds whether a cell is
-    /// not a finite number, a second whether each such cell is missing, and
-    /// only then are the cells read item by item.
-    fn note(&mut self, cells: &[f64]) {
-        use crate::access::{has_non_finite, non_finite_are_missing};
-        let usual = |b: &[f64]| !has_non_finite(b) || non_finite_are_missing(b);
-        let (chunks, rest) = cells.as_chunks::<64>();
-        if chunks.iter().all(|b| usual(b)) && usual(rest) {
-            return;
-        }
-        for &v in cells {
-            self.infinite |= v.is_infinite();
-            self.nan |= v.is_nan() && !crate::access::is_na_real(v);
-        }
-    }
 }
 
 /// The argument of one parameter in a call of a typed function, for one
@@ -744,22 +726,34 @@ pub(super) fn write_doubles(
     b: &Block<'_, '_>,
     lo: usize,
     error: &mut Option<RowError>,
-) {
-    // Numbers of a block without states: `NaN` is missing.
+) -> NonFinite {
+    // Numbers of a block without states: `NaN` is missing, so only an
+    // infinity is found, in the loop that writes.
     if let Block::Number(x, None) = b {
         let n = buf.len();
+        let mut infinite = 0u64;
         for (o, &v) in buf.iter_mut().zip(&x.all()[..n]) {
-            *o = if v.is_nan() { NA_NUMBER } else { v };
+            let w = if v.is_nan() { NA_NUMBER } else { v };
+            *o = w;
+            infinite |= u64::from(w.is_infinite());
         }
-        return;
+        return NonFinite {
+            infinite: infinite != 0,
+            nan: false,
+        };
     }
+    let mut seen = NonFinite::default();
     for (i, o) in buf.iter_mut().enumerate() {
         let s = cell_state(b, i);
         if s > MISSING {
             note_error(error, lo + i, s);
         }
-        *o = if s == 0 { number(b, i) } else { NA_NUMBER };
+        let w = if s == 0 { number(b, i) } else { NA_NUMBER };
+        *o = w;
+        seen.infinite |= w.is_infinite();
+        seen.nan |= w.is_nan() && !crate::access::is_na_real(w);
     }
+    seen
 }
 
 /// Sets the cells of `buf`, rows from `lo`, to `NA_NUMBER` where their state
@@ -791,7 +785,7 @@ pub(super) fn append(
     if let Data::Double(v) = out {
         let at = v.len();
         v.resize(at + n, 0.0);
-        write_doubles(&mut v[at..], b, lo, error);
+        let _ = write_doubles(&mut v[at..], b, lo, error);
         return;
     }
     for i in 0..n {
@@ -1234,12 +1228,16 @@ pub fn computed_into<'a, A: Access<'a>>(
                             .numbers_into(&calc.rows.invariant, lo, hi, cells)
                             .map_err(NotComputed::Table)?
                         {
-                            Placed::Written(states) => {
-                                finish_doubles(cells, states.as_deref(), lo, &mut error)
+                            Placed::Written(states, infinite) => {
+                                finish_doubles(cells, states.as_deref(), lo, &mut error);
+                                seen.infinite |= infinite;
                             }
-                            Placed::Block(b) => write_doubles(cells, &b, lo, &mut error),
+                            Placed::Block(b) => {
+                                let found = write_doubles(cells, &b, lo, &mut error);
+                                seen.infinite |= found.infinite;
+                                seen.nan |= found.nan;
+                            }
                         }
-                        seen.note(cells);
                     }
                     non_finite = Some(seen);
                     None

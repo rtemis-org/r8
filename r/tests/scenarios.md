@@ -4,7 +4,7 @@
 
 ## Essentials
 
-What each feature does, in 51 files of 479 tests. The runtime has its own tests in Rust (`rust/crates/`), and the behavior that every host language shares is in `conformance/`.
+What each feature does, in 51 files of 481 tests. The runtime has its own tests in Rust (`rust/crates/`), and the behavior that every host language shares is in `conformance/`.
 
 | File | What it tests | Tests |
 |:--|:--|--:|
@@ -18,7 +18,7 @@ What each feature does, in 51 files of 479 tests. The runtime has its own tests 
 | `test-114-variant.R` | The name of an enum value's variant, and the test of one. | 4 |
 | `test-115-resolve.R` | Fields that are filled when a value is resolved: computed from other fields, or given by the context of a call. | 3 |
 | `test-116-idioms.R` | R's own functions on values and type objects: as.list(), `[`, inherits(), lapply(), and others give the fields, several fields, and a value's type. | 3 |
-| `test-117-altrep.R` | Vectors that R has not written out in memory, such as 1:1e9, stay so. | 7 |
+| `test-117-altrep.R` | Vectors that R has not written out in memory, such as 1:1e9, stay so. | 8 |
 | `test-118-messages.R` | The messages of a value that does not satisfy its type: the subject in R syntax, the requirement, the value found, the nearest name, hints for R objects, and the header. | 10 |
 | `test-119-representation.R` | A value as an R object: its identity and fields are in an ALTREP object, where R code does not reach, and its attributes are its names and its class. | 6 |
 | `test-120-update.R` | Values of another declaration of their type than the registered one: what reads them, what refuses them, and what r8update() does with them. The scenarios tell the same of users' work. | 18 |
@@ -44,7 +44,7 @@ What each feature does, in 51 files of 479 tests. The runtime has its own tests 
 | `test-140-check.R` | Checks: r8check() holds a table against a type, rules, or both and reports what it finds, and r8validate() requires. | 14 |
 | `test-141-generate.R` | The R declarations that R8 writes for types declared in Rust. | 13 |
 | `test-142-public.R` | The examples of the help pages and the test packages use R8's functions, and none of its internals. | 2 |
-| `test-143-version.R` | The version of the runtime that the package is built with. | 1 |
+| `test-143-version.R` | The version of the runtime that the package is built with. | 2 |
 | `test-144-scenarios.R` | The written list of the scenarios is that of the test files. | 3 |
 | `test-145-calls.R` | Descriptions of parameters, the JSON Schema of a function's arguments, and documents of a call: r8check_call(), r8call_from_json(), and r8call_to_json(). | 7 |
 | `test-146-summarize.R` | Expressions as values, columns computed from them, summaries of the groups of a table's rows, and maps of one expression or typed function over columns. The conformance corpus (conformance/summarize/) has the semantics of each aggregate. | 19 |

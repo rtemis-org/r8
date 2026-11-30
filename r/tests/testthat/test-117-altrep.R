@@ -160,3 +160,14 @@ test_that("a compact sequence validates from its ends, and a violation names its
     fixed = TRUE
   )
 })
+
+test_that("a filter, an index, and a bind read ALTREP numbers by region", {
+  # Runs of consecutive rows are read as regions; rows apart, one by one.
+  r <- Raven(id = seq_len(100L), x = as.numeric(seq_len(100L)))
+  expect_identical(r8filter(r, rule(id > 60L))$id, 61:100)
+  expect_identical(r8filter(r, rule(id > 60L))$x, as.numeric(61:100))
+  at <- c(1:20, 3L, 50L, 99:100)
+  expect_identical(r[at, ]$id, at)
+  b <- rbind(Raven(id = seq_len(5L)), Raven(id = 6:10 + 0L))
+  expect_identical(b$id, 1:10)
+})

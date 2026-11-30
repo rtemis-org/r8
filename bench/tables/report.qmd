@@ -10,10 +10,15 @@ format:
 #| include: false
 library(rtemis.draw)
 # The run's files, `<stem>.tables.jsonl` and `<stem>.tables.meta.json`, named
-# by the environment variable R8_BENCH_STEM (`just bench-tables-report`).
+# by the environment variable R8_BENCH_STEM (`just bench-tables-report`); in
+# the user guide, which `just bench-tables-publish` writes this file into, the
+# guide's `_data/bench-tables.jsonl` and `_data/bench-tables-meta.json`.
 stem <- Sys.getenv("R8_BENCH_STEM")
-meta <- jsonlite::fromJSON(paste0(stem, ".tables.meta.json"), simplifyVector = FALSE)
-d <- jsonlite::stream_in(file(paste0(stem, ".tables.jsonl")), verbose = FALSE)
+in_guide <- !nzchar(stem)
+meta_file <- if (in_guide) "_data/bench-tables-meta.json" else paste0(stem, ".tables.meta.json")
+data_file <- if (in_guide) "_data/bench-tables.jsonl" else paste0(stem, ".tables.jsonl")
+meta <- jsonlite::fromJSON(meta_file, simplifyVector = FALSE)
+d <- jsonlite::stream_in(file(data_file), verbose = FALSE)
 d$columns[is.na(d$columns)] <- 0L
 d$groups[is.na(d$groups)] <- 0
 d$key[is.na(d$key)] <- ""
@@ -171,7 +176,23 @@ has_tuner <- any(d$kind == "tuner")
 
 This chapter measures R8's table functions on a raven (filters, selections, sorts, binds, computed columns, summaries, sets, and renames), a table's use by R's own functions, and ALTREP inputs, beside the same work in base R and data.table, and, for grouped summaries, collapse, dplyr, and DuckDB. The measurements come from one run of the benchmark of table operations in the r8 repository, [`bench/tables/`](https://github.com/rtemis-org/r8/tree/`r meta$bench_commit`/bench/tables), of R8 `r meta$packages$R8` built from commit `` `r commit` ``, on `r meta$date`: `r meta$machine`, `r meta$memory_gb` GB, `r meta$os`; R `r meta$r`, rustc `r meta$rustc`, data.table `r meta$packages$data.table`, collapse `r meta$packages$collapse`, dplyr `r meta$packages$dplyr`, DuckDB `r meta$packages$duckdb`. The numbers describe that machine; `just bench-tables` reproduces them on another.
 
-## Progress
+```{r}
+#| echo: false
+#| results: asis
+progress_dir <- Sys.getenv("R8_BENCH_PROGRESS")
+progress_runs <- if (nzchar(progress_dir) && dir.exists(progress_dir)) {
+  Sys.glob(file.path(progress_dir, "*-quick.tables.jsonl"))
+} else {
+  character()
+}
+cat(
+  "::: {.callout-note}\n",
+  "These results are of the run `", meta$label, "` of R8 at commit `", meta$commit %||% meta$build$commit %||% "", "`, which started ", meta$started %||% meta$date, ", beside base R and data.table on one machine (Method).",
+  if (length(progress_runs) > 0L) " Progress shows the later runs of the tier `quick`, of R8 alone.",
+  "\n:::\n\n",
+  sep = ""
+)
+```
 
 ```{r}
 #| echo: false
@@ -179,12 +200,6 @@ This chapter measures R8's table functions on a raven (filters, selections, sort
 # The runs of the tier `quick` that `just bench-tables-progress` adds, in the order they
 # started: R8's median time of each operation in each run, and the last run's
 # time over the first's.
-progress_dir <- Sys.getenv("R8_BENCH_PROGRESS")
-progress_runs <- if (nzchar(progress_dir) && dir.exists(progress_dir)) {
-  Sys.glob(file.path(progress_dir, "*-quick.tables.jsonl"))
-} else {
-  character()
-}
 progress_time_text <- function(s) {
   if (is.na(s)) {
     ""
@@ -194,9 +209,8 @@ progress_time_text <- function(s) {
     sprintf("%.2f ms", s * 1e3)
   }
 }
-if (length(progress_runs) == 0L) {
-  cat("No run of the tier `quick` is in the progress directory; `just bench-tables-progress <library> <label>` adds one.\n")
-} else {
+if (length(progress_runs) > 0L) {
+  cat("## Progress\n\n")
   progress_metas <- lapply(sub("\\.jsonl$", ".meta.json", progress_runs), jsonlite::fromJSON, simplifyVector = FALSE)
   progress_started <- vapply(progress_metas, function(m) as.character(m$started %||% m$date %||% ""), "")
   progress_runs <- progress_runs[order(progress_started)]

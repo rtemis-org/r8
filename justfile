@@ -106,6 +106,19 @@ bench-tables-progress library label stem="target/bench-baseline/f496ff9/results/
     sh bench/tables/bench.sh quick library={{ library }} label={{ label }} out=target/bench-tables/progress
     just bench-tables-report {{ stem }}
 
+# Run the tier `peers` of the table benchmark (R8 beside base R and data.table at 10^6 rows, about five minutes) against an installed library into target/bench-tables/peers/<label>, and render the report from it: just bench-tables-peers <library> <label>
+bench-tables-peers library label:
+    sh bench/tables/bench.sh peers library={{ library }} label={{ label }} out=target/bench-tables/peers
+    just bench-tables-report target/bench-tables/peers/{{ label }}-peers
+
+# Write the report of a run (the stem of its files) into the R8 user guide as the chapter benchmarks-tables.qmd, with the run's files as the guide's _data/bench-tables.jsonl and _data/bench-tables-meta.json
+bench-tables-publish stem docs="~/Docs/docs-rtemis/src/r/r8":
+    test -f "{{ stem }}.tables.jsonl"
+    mkdir -p {{ docs }}/_data
+    cp "{{ stem }}.tables.jsonl" {{ docs }}/_data/bench-tables.jsonl
+    cp "{{ stem }}.tables.meta.json" {{ docs }}/_data/bench-tables-meta.json
+    { printf -- '---\ntitle: "Table operations"\n---\n\n<!-- Written by `just bench-tables-publish` from bench/tables/report.qmd in the R8 repository, where it is edited. -->\n'; awk '/^---$/ && n < 2 { n++; next } n >= 2 { print }' bench/tables/report.qmd; } > {{ docs }}/benchmarks-tables.qmd
+
 # Render the report of a run of the table benchmark (the stem of its files) from bench/tables/report.qmd into a local HTML file under out
 bench-tables-report stem out="target/bench-tables":
     test -f "{{ stem }}.tables.jsonl"

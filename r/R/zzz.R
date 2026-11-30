@@ -439,6 +439,20 @@ declare_conversion <- function(converter, source, fn, env) {
 # which a compiled method's wrapper calls.
 .r8_c_invoke <- NULL
 
+# %% .onAttach ----
+.onAttach <- function(libname, pkgname) {
+  # The threads of the table functions; an invalid option waits for the first
+  # call that reads it.
+  threads <- tryCatch(threads_of(NULL), error = function(e) {
+    r8_default_threads()
+  })
+  packageStartupMessage(r8_startup_text(
+    getNamespaceVersion(pkgname)[["version"]],
+    threads
+  ))
+}
+
+
 # %% .onLoad ----
 .onLoad <- function(libname, pkgname) {
   list2env(r8_native_symbols(), envir = .r8_native)

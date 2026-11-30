@@ -10,9 +10,9 @@ use extendr_api::SEXP;
 use extendr_api::prelude::*;
 use extendr_api::{Error, Result};
 use extendr_ffi::{
-    DATAPTR_OR_NULL, INTEGER, INTEGER_ELT, LOGICAL, LOGICAL_ELT, R_xlen_t, REAL, REAL_ELT,
-    Rf_allocVector, Rf_duplicate, Rf_protect, Rf_unprotect, SET_STRING_ELT, SET_VECTOR_ELT,
-    SEXPTYPE, STRING_ELT, VECTOR_ELT,
+    DATAPTR_OR_NULL, INTEGER, INTEGER_ELT, INTEGER_GET_REGION, LOGICAL, LOGICAL_ELT,
+    LOGICAL_GET_REGION, R_xlen_t, REAL, REAL_ELT, REAL_GET_REGION, Rf_allocVector, Rf_duplicate,
+    Rf_protect, Rf_unprotect, SET_STRING_ELT, SET_VECTOR_ELT, SEXPTYPE, STRING_ELT, VECTOR_ELT,
 };
 use rtemis_r8::ir::{FieldType, TableDef, TypeDef};
 use rtemis_r8::name::QualifiedName;
@@ -922,6 +922,90 @@ impl Numbers {
     }
 }
 
+/// The runs of consecutive positions at least this long are read from an ALTREP
+/// vector of numbers as one region.
+const REGION_RUN: usize = 8;
+
+/// Copies `len` elements of `x`, an ALTREP vector of numbers (`t`), from
+/// `start`, into `v` from `to`, through `*_GET_REGION()`, which may copy fewer
+/// than it is asked for and is then called again from where it stopped; a call
+/// that copies none leaves the rest to `*_ELT()`.
+///
+/// # Safety
+///
+/// On R's main thread; the ranges lie within `x` and within `v`, of type `t`.
+unsafe fn copy_region(x: SEXP, v: SEXP, t: SEXPTYPE, start: R_xlen_t, len: usize, to: usize) {
+    let mut done = 0usize;
+    unsafe {
+        while done < len {
+            let (from, want, at) = (
+                start + done as R_xlen_t,
+                (len - done) as R_xlen_t,
+                to + done,
+            );
+            let got = match t {
+                SEXPTYPE::REALSXP => REAL_GET_REGION(x, from, want, REAL(v).add(at)),
+                SEXPTYPE::INTSXP => INTEGER_GET_REGION(x, from, want, INTEGER(v).add(at)),
+                _ => LOGICAL_GET_REGION(x, from, want, LOGICAL(v).add(at)),
+            };
+            if got <= 0 {
+                for k in done..len {
+                    let p = start + k as R_xlen_t;
+                    match t {
+                        SEXPTYPE::REALSXP => *REAL(v).add(to + k) = REAL_ELT(x, p),
+                        SEXPTYPE::INTSXP => *INTEGER(v).add(to + k) = INTEGER_ELT(x, p),
+                        _ => *LOGICAL(v).add(to + k) = LOGICAL_ELT(x, p),
+                    }
+                }
+                return;
+            }
+            done += got as usize;
+        }
+    }
+}
+
+/// The elements `at` of `x`, an ALTREP vector of numbers (`t`), which R does not
+/// hold as an array, written into `v`: each run of at least [`REGION_RUN`]
+/// consecutive positions through one call of `*_GET_REGION()`, which the
+/// vector's class answers without materializing it (a compact sequence computes
+/// its elements), and the other positions element by element.
+///
+/// # Safety
+///
+/// On R's main thread; `v` has one element of type `t` for each position, and
+/// every position lies within `x`.
+unsafe fn gather_regions(x: SEXP, v: SEXP, t: SEXPTYPE, at: &[u32]) {
+    let mut i = 0usize;
+    let mut since_tick = 0usize;
+    while i < at.len() {
+        let mut j = i + 1;
+        while j < at.len() && at[j] == at[j - 1] + 1 {
+            j += 1;
+        }
+        let (start, len) = (at[i] as R_xlen_t, j - i);
+        unsafe {
+            if len >= REGION_RUN {
+                copy_region(x, v, t, start, len, i);
+            } else {
+                for (k, &p) in at.iter().enumerate().take(j).skip(i) {
+                    let p = p as R_xlen_t;
+                    match t {
+                        SEXPTYPE::REALSXP => *REAL(v).add(k) = REAL_ELT(x, p),
+                        SEXPTYPE::INTSXP => *INTEGER(v).add(k) = INTEGER_ELT(x, p),
+                        _ => *LOGICAL(v).add(k) = LOGICAL_ELT(x, p),
+                    }
+                }
+            }
+        }
+        since_tick += len;
+        if since_tick >= 1024 {
+            tick_block();
+            since_tick = 0;
+        }
+        i = j;
+    }
+}
+
 /// Runs `work` over `jobs`, numbers that no R API reads or writes, on the
 /// call's threads, while R's thread runs `on_r`, the work that only R's thread
 /// may do (writes of strings, through R's write barrier); R's thread takes a
@@ -1003,17 +1087,15 @@ fn gathered(columns: &[SEXP], at: &[u32]) -> Vec<Robj> {
                 SEXPTYPE::STRSXP if extendr_ffi::ALTREP(x) == 0 => {
                     texts.push((extendr_ffi::STRING_PTR_RO(x), v));
                 }
+                SEXPTYPE::REALSXP | SEXPTYPE::INTSXP | SEXPTYPE::LGLSXP => {
+                    gather_regions(x, v, t, at);
+                }
                 _ => {
                     for (c, chunk) in at.chunks(1024).enumerate() {
                         tick_block();
                         for (j, &k) in chunk.iter().enumerate() {
                             let (i, k) = ((c * 1024 + j) as R_xlen_t, k as R_xlen_t);
-                            match t {
-                                SEXPTYPE::REALSXP => *REAL(v).offset(i) = REAL_ELT(x, k),
-                                SEXPTYPE::INTSXP => *INTEGER(v).offset(i) = INTEGER_ELT(x, k),
-                                SEXPTYPE::LGLSXP => *LOGICAL(v).offset(i) = LOGICAL_ELT(x, k),
-                                _ => SET_STRING_ELT(v, i, STRING_ELT(x, k)),
-                            }
+                            SET_STRING_ELT(v, i, STRING_ELT(x, k));
                         }
                     }
                 }
@@ -2346,18 +2428,17 @@ fn appended(columns: &[Vec<SEXP>], n: usize) -> Vec<Robj> {
                     SEXPTYPE::STRSXP if extendr_ffi::ALTREP(x) == 0 => {
                         texts.push((extendr_ffi::STRING_PTR_RO(x), m, v, at));
                     }
+                    // An ALTREP part of numbers is one region, which its class
+                    // answers without materializing it.
+                    SEXPTYPE::REALSXP | SEXPTYPE::INTSXP | SEXPTYPE::LGLSXP => {
+                        copy_region(x, v, t, 0, m, at);
+                    }
                     _ => {
                         for k in 0..m {
                             if k % 1024 == 0 {
                                 tick_block();
                             }
-                            let (i, j) = ((at + k) as R_xlen_t, k as R_xlen_t);
-                            match t {
-                                SEXPTYPE::REALSXP => *REAL(v).add(at + k) = REAL_ELT(x, j),
-                                SEXPTYPE::INTSXP => *INTEGER(v).add(at + k) = INTEGER_ELT(x, j),
-                                SEXPTYPE::LGLSXP => *LOGICAL(v).add(at + k) = LOGICAL_ELT(x, j),
-                                _ => SET_STRING_ELT(v, i, STRING_ELT(x, j)),
-                            }
+                            SET_STRING_ELT(v, (at + k) as R_xlen_t, STRING_ELT(x, k as R_xlen_t));
                         }
                     }
                 }

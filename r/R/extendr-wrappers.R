@@ -1516,4 +1516,17 @@ r8_value_from_document <- function(text, type_name, any) .Call(wrap__r8_value_fr
 #' @export
 r8runtime_version <- function() .Call(wrap__r8runtime_version)
 
+#' The line that R prints when R8 is attached: the package's version, that of
+#' its Rust core, and the threads of its table functions, which the option
+#' `r8.n_threads` sets; a build without checks of values (the feature
+#' `unchecked`, for the table benchmark) says so, since it reads only values
+#' that are valid for their types.
+#'
+#' @param package Character: The package's version.
+#' @param threads Integer: The threads of a table function.
+#' @return Character: The line.
+#' @keywords internal
+#' @noRd
+r8_startup_text <- function(package, threads) .Call(wrap__r8_startup_text, package, threads)
+
 # nolint end

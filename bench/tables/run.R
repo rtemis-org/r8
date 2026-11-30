@@ -13,7 +13,8 @@
 # thread setting, without missing cells. "altrep" runs the scenarios of the
 # ALTREP inputs on ALTREP vectors and on ordinary vectors of the same values.
 # "summaries" runs the grid of bench/summarize.R (summaries.R), whose sizes
-# `sizes` does not change. The argument `quick` runs the tier `quick` of
+# `sizes` does not change. The argument `peers` runs the tier `peers` of
+# matrix.R (`peers_configs()`). The argument `quick` runs the tier `quick` of
 # matrix.R (`quick_configs()`) in place of the matrix. Base R, dplyr, and collapse run in the processes
 # of one thread alone: their code runs on one thread in both settings
 # (collapse's default `nthreads` is 1). bench.sh runs this script from the
@@ -44,8 +45,11 @@ if (file.exists(out)) file.remove(out)
 
 source(file.path(bench_dir, "matrix.R"))
 quick <- "quick" %in% names(ARGS)
+peers <- "peers" %in% names(ARGS)
 configs <- if (quick) {
   quick_configs()
+} else if (peers) {
+  peers_configs()
 } else {
   bench_configs(
     sizes = as.numeric(list_arg("sizes", "1e4,1e6,1e7")),
@@ -57,7 +61,7 @@ configs <- if (quick) {
 }
 # An argument `rounds` replaces the rounds of every configuration.
 rounds <- arg("rounds")
-memory_rounds <- arg("memory_rounds", if (quick) QUICK_MEMORY_ROUNDS else "3")
+memory_rounds <- arg("memory_rounds", if (quick || peers) QUICK_MEMORY_ROUNDS else "3")
 started <- Sys.time()
 for (cfg in configs) {
   for (pass in cfg$passes) {

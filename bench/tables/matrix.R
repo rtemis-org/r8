@@ -98,6 +98,37 @@ QUICK_ROUNDS <- 10L
 QUICK_SMALL_ROUNDS <- 4L
 QUICK_MEMORY_ROUNDS <- 3L
 
+# The tier `peers`: R8 beside base R and data.table at 10^6 rows of 2 and of 15
+# columns; with missing cells and without; on one thread and on the default
+# threads (R8 and data.table, which take threads); the call on a table of 10
+# rows; and the ALTREP inputs at 10^6 rows; with the rounds of the tier
+# `quick`. The report renders from a run of it in place of the full matrix.
+peers_configs <- function() {
+  out <- list()
+  add <- function(...) out[[length(out) + 1L]] <<- list(...)
+  peers <- c("R8", "base R", "data.table")
+  of <- function(t) if (t == "1") peers else intersect(peers, THREADED)
+  for (w in c(2L, 15L)) for (t in c("1", "default")) {
+    add(
+      kind = "table", rows = 10, columns = w, missing = "0", threads = t,
+      calls = 10000L, passes = "time", systems = of(t), rounds = QUICK_SMALL_ROUNDS
+    )
+  }
+  for (w in c(2L, 15L)) for (m in c("0", "1")) for (t in c("1", "default")) {
+    add(
+      kind = "table", rows = 1e6, columns = w, missing = m, threads = t,
+      calls = 0L, passes = c("time", "memory"), systems = of(t), rounds = QUICK_ROUNDS
+    )
+  }
+  for (k in c("altrep", "materialized")) for (t in c("1", "default")) {
+    add(
+      kind = k, rows = 1e6, columns = 3L, missing = "0", threads = t,
+      calls = 0L, passes = c("time", "memory"), systems = of(t), rounds = QUICK_ROUNDS
+    )
+  }
+  out
+}
+
 quick_configs <- function() {
   out <- list()
   add <- function(...) out[[length(out) + 1L]] <<- list(...)

@@ -632,29 +632,42 @@ impl Operand<'_> {
     }
 
     /// `f` of each pair of cells, written into `out`, with `NA_NUMBER` where
-    /// it is `NaN`.
-    fn write_with(self, other: Operand<'_>, out: &mut [f64], f: impl Fn(f64, f64) -> f64) {
+    /// it is `NaN`; whether a written value is an infinity, found in the same
+    /// loop, so that no pass over `out` follows.
+    fn write_with(self, other: Operand<'_>, out: &mut [f64], f: impl Fn(f64, f64) -> f64) -> bool {
         // A select, which the compiler vectorizes, where a store under a
-        // condition stays scalar.
+        // condition stays scalar; the OR of the infinities, likewise.
         let na = |v: f64| if v.is_nan() { NA_NUMBER } else { v };
+        let mut infinite = 0u64;
         match (self, other) {
             (Operand::Many(a), Operand::Many(b)) => {
                 for ((o, &a), &b) in out.iter_mut().zip(a).zip(b) {
-                    *o = na(f(a, b));
+                    let v = na(f(a, b));
+                    *o = v;
+                    infinite |= u64::from(v.is_infinite());
                 }
             }
             (Operand::Many(a), Operand::One(b)) => {
                 for (o, &a) in out.iter_mut().zip(a) {
-                    *o = na(f(a, b));
+                    let v = na(f(a, b));
+                    *o = v;
+                    infinite |= u64::from(v.is_infinite());
                 }
             }
             (Operand::One(a), Operand::Many(b)) => {
                 for (o, &b) in out.iter_mut().zip(b) {
-                    *o = na(f(a, b));
+                    let v = na(f(a, b));
+                    *o = v;
+                    infinite |= u64::from(v.is_infinite());
                 }
             }
-            (Operand::One(a), Operand::One(b)) => out.fill(na(f(a, b))),
+            (Operand::One(a), Operand::One(b)) => {
+                let v = na(f(a, b));
+                out.fill(v);
+                infinite = u64::from(v.is_infinite() && !out.is_empty());
+            }
         }
+        infinite != 0
     }
 }
 
@@ -663,8 +676,9 @@ impl Operand<'_> {
 /// compute in place.
 pub(super) enum Placed<'e, 'a> {
     /// The numbers are in the caller's cells, `NA_NUMBER` where missing,
-    /// with the states of the cells.
-    Written(States),
+    /// with the states of the cells, and whether a written number is an
+    /// infinity (a cell that its state then makes missing may count).
+    Written(States, bool),
     /// The expression's block.
     Block(Block<'e, 'a>),
 }
@@ -1720,13 +1734,13 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
                 states = mark(states, &zero, ZERO_STATE);
             }
         }
-        match op {
+        let infinite = match op {
             Op::Add => x.write_with(y, out, |a, b| a + b),
             Op::Sub => x.write_with(y, out, |a, b| a - b),
             Op::Mul => x.write_with(y, out, |a, b| a * b),
             _ => x.write_with(y, out, |a, b| a / b),
-        }
-        Ok(Placed::Written(states))
+        };
+        Ok(Placed::Written(states, infinite))
     }
 
     /// The numbers of the column `k`, where the host holds them as one array of

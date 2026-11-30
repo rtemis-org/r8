@@ -12,7 +12,8 @@
 # `out=<directory>` outside bench/results, and writes
 # <directory>/<label>.tables.jsonl and <label>.tables.meta.json, as it does on
 # any tree given `out=` (and `label=`). The argument
-# `quick` runs the tier `quick` (matrix.R) and adds `-quick` to the stem. With
+# `quick` runs the tier `quick` (matrix.R) and adds `-quick` to the stem, and
+# `peers` the tier `peers`, adding `-peers`. With
 # `library=<path>`, it runs against that library and installs nothing. Every
 # other `key=value` argument passes to run.R. `just bench-tables` runs this
 # from the repository root.
@@ -28,6 +29,7 @@ tier=""
 for a in "$@"; do
   case "$a" in
     quick) tier="-quick"; rest="$rest quick" ;;
+    peers) tier="-peers"; rest="$rest peers" ;;
     label=*) label=${a#label=} ;;
     out=*) out=${a#out=} ;;
     library=*) library=${a#library=} ;;
