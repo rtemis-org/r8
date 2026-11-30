@@ -42,6 +42,7 @@ const ID_NAMES: isize = 2;
 const ID_DECLARATION: isize = 3;
 const ID_RECORD: isize = 5;
 const ID_STAMP: isize = 6;
+const ID_BASE: isize = 7;
 const ID_FACTS: isize = 8;
 
 /// Receives the functions of `value.c` from `R_init_R8()`.
@@ -361,6 +362,19 @@ pub(crate) fn table_identity(
     let f: unsafe extern "C" fn(SEXP, SEXP, SEXP) -> SEXP =
         unsafe { std::mem::transmute(loaded(&TABLE)) };
     Ok(unsafe { f(base, names, facts) })
+}
+
+/// Whether the identity `id` of a table's value was made from the identity of
+/// the registered declaration of `q`, either as that identity or with it as its
+/// base.
+pub(crate) fn of_registered(id: SEXP, q: &QualifiedName, lookup: &dyn TypeLookup) -> bool {
+    let base = unsafe { VECTOR_ELT(id, ID_BASE) };
+    let base = if base == unsafe { R_NilValue } {
+        id
+    } else {
+        base
+    };
+    identity(q, None, lookup).is_ok_and(|registered| registered == base)
 }
 
 /// The facts of the extra columns of the table value `x`, a named list, or

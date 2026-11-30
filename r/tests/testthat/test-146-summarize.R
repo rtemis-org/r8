@@ -635,6 +635,27 @@ test_that("a summary is the same for any number of threads", {
     r8summarize(x, sums, n_threads = 0L),
     "threads_of_n_threads_is"
   )
+  # Threads are one whole number from 1 to 2147483647.
+  expect_true(r8equal(whole, r8summarize(x, sums, n_threads = 2)))
+  for (n in list(
+    1.5,
+    NA,
+    NA_integer_,
+    NaN,
+    Inf,
+    2^31,
+    "2",
+    c(1L, 2L),
+    factor(2)
+  )) {
+    refuses(r8summarize(x, sums, n_threads = n), "threads_of_n_threads_is")
+  }
+  op <- options(r8.n_threads = -1L, r8.math = NULL)
+  on.exit(options(op), add = TRUE)
+  refuses(r8sort(x, "k"), "threads_of_n_threads_is")
+  options(r8.n_threads = NULL, r8.math = TRUE)
+  refuses(r8sort(x, "k"), "sync_math_option_r8_math")
+  options(op)
 })
 
 test_that("a long table's column of doubles is the column that base R computes", {

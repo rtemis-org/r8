@@ -97,6 +97,20 @@ pub(crate) fn sym_names() -> SEXP {
 pub(crate) fn sym_class() -> SEXP {
     symbol!(c"class")
 }
+/// The value of the R option `tag`, a symbol, or `NULL`.
+pub(crate) fn option(tag: SEXP) -> SEXP {
+    #[allow(improper_ctypes)]
+    unsafe extern "C" {
+        fn Rf_GetOption1(tag: SEXP) -> SEXP;
+    }
+    unsafe { Rf_GetOption1(tag) }
+}
+pub(crate) fn sym_r8_n_threads() -> SEXP {
+    symbol!(c"r8.n_threads")
+}
+pub(crate) fn sym_r8_math() -> SEXP {
+    symbol!(c"r8.math")
+}
 pub(crate) fn sym_r8_name() -> SEXP {
     symbol!(c"r8_name")
 }

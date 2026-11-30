@@ -290,16 +290,27 @@ rule_expr <- function(e, env, calls = NULL) {
     return(e)
   }
   head <- e[[1L]]
-  if (is_rule_fn(head, "val")) {
+  # The callee's name, written `name` or `R8::name`, as is_rule_fn() reads it.
+  own <- if (is.name(head)) {
+    as.character(head)
+  } else if (
+    is.call(head) &&
+      identical(head[[1L]], as.name("::")) &&
+      identical(head[[2L]], as.name("R8")) &&
+      is.name(head[[3L]])
+  ) {
+    as.character(head[[3L]])
+  } else {
+    ""
+  }
+  if (own == "val") {
     return(val_value(e, env))
   }
-  if (is_rule_fn(head, "col") && length(e) > 1L) {
+  if (own == "col" && length(e) > 1L) {
     return(col_name(e, env))
   }
-  for (fn in c("all", "any")) {
-    if (is_rule_fn(head, fn) && length(e) == 2L) {
-      elementwise_error(fn, rule_expr(e[[2L]], env, calls))
-    }
+  if ((own == "all" || own == "any") && length(e) == 2L) {
+    elementwise_error(own, rule_expr(e[[2L]], env, calls))
   }
   word <- if (is.name(head)) {
     !is.null(.r8_rule_words[[as.character(head)]])
@@ -318,8 +329,9 @@ rule_expr <- function(e, env, calls = NULL) {
       untyped_call(e)
     }
   }
+  # An argument that is no call is as it is.
   for (i in seq_along(e)[-1L]) {
-    if (!is.null(e[[i]])) {
+    if (is.call(e[[i]])) {
       e[[i]] <- rule_expr(e[[i]], env, calls)
     }
   }

@@ -16,7 +16,8 @@ test_that("the line on attach names the versions and the threads", {
   expect_identical(
     text,
     paste0(
-      "R8 1.2.3 (rtemis-r8 ", r8runtime_version(),
+      "R8 1.2.3 (rtemis-r8 ",
+      r8runtime_version(),
       "), 5 threads for table functions (option r8.n_threads)"
     )
   )

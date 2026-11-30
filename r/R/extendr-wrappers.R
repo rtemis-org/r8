@@ -953,6 +953,15 @@ r8_table_new <- function(columns, type_name, own, facts) .Call(wrap__r8_table_ne
 #' @noRd
 r8_table_get <- function(x, i, j, threads) .Call(wrap__r8_table_get, x, i, j, threads)
 
+#' The table value `x` without the columns `j`.
+#'
+#' @param x A value of a table.
+#' @param j The columns.
+#' @return The value, or an object of class `r8_refused`.
+#' @keywords internal
+#' @noRd
+r8_table_drop <- function(x, j) .Call(wrap__r8_table_drop, x, j)
+
 #' The columns of the table value `x`.
 #'
 #' @param x A value of a table.
@@ -1075,6 +1084,18 @@ r8_table_calc <- function(x, exprs, by, run, functions, callers) .Call(wrap__r8_
 #' @keywords internal
 #' @noRd
 r8_default_threads <- function() .Call(wrap__r8_default_threads)
+
+#' The threads of a call: `n`, the argument; the option `r8.n_threads` for
+#' `NULL`; and those of `r8_default_threads()` where both are `NULL`. It first
+#' sets the library of R8's expressions from the option `r8.math`, `"platform"`
+#' where it is unset, as `r8_set_math()` does.
+#' @param n Optional Numeric: The threads.
+#' @return Integer: The threads; -2 where the option `r8.math` is not one
+#'   string, and -1 where the threads are not a whole number from 1 to
+#'   2147483647. An error for a string that names no library.
+#' @keywords internal
+#' @noRd
+r8_threads <- function(n) .Call(wrap__r8_threads, n)
 
 #' Sets the library of the powers, exponentials, and logarithms of R8's
 #' expressions for the session (`rtemis_r8::math`).

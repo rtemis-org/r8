@@ -3,6 +3,7 @@
 //!
 //! spec: R8/raven#values
 
+use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 
 use crate::checks::{validate_access, validate_field_access};
@@ -81,7 +82,9 @@ fn r8_set_math(library: &str) -> Result<()> {
 /// @noRd
 #[extendr]
 fn r8_default_threads() -> i32 {
-    let cores = std::thread::available_parallelism().map_or(1, |n| n.get());
+    // The cores, read once: the query is a system call.
+    static CORES: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+    let cores = *CORES.get_or_init(|| std::thread::available_parallelism().map_or(1, |n| n.get()));
     let mut n = (cores / 2).max(1);
     let limited = std::env::var("_R_CHECK_LIMIT_CORES_")
         .is_ok_and(|v| !v.is_empty() && !v.eq_ignore_ascii_case("false"));
@@ -96,6 +99,56 @@ fn r8_default_threads() -> i32 {
         n = n.min(max);
     }
     i32::try_from(n).unwrap_or(1)
+}
+
+/// The threads of a call: `n`, the argument; the option `r8.n_threads` for
+/// `NULL`; and those of `r8_default_threads()` where both are `NULL`. It first
+/// sets the library of R8's expressions from the option `r8.math`, `"platform"`
+/// where it is unset, as `r8_set_math()` does.
+/// @param n Optional Numeric: The threads.
+/// @return Integer: The threads; -2 where the option `r8.math` is not one
+///   string, and -1 where the threads are not a whole number from 1 to
+///   2147483647. An error for a string that names no library.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_threads(n: Robj) -> Result<i32> {
+    let m = crate::rview::option(crate::rview::sym_r8_math());
+    if is_null(m) {
+        r8_set_math("platform")?;
+    } else {
+        if sexptype(m) != SEXPTYPE::STRSXP || xlen(m) != 1 {
+            return Ok(-2);
+        }
+        let Some(library) = string_elt(m, 0) else {
+            return Ok(-2);
+        };
+        r8_set_math(&library)?;
+    }
+    let mut v = unsafe { n.get() };
+    if is_null(v) {
+        v = crate::rview::option(crate::rview::sym_r8_n_threads());
+    }
+    if is_null(v) {
+        return Ok(r8_default_threads());
+    }
+    // R's is.numeric() is false for these classes.
+    let classed = ["factor", "Date", "POSIXt", "difftime"]
+        .iter()
+        .any(|c| inherits(v, c));
+    let x = match sexptype(v) {
+        _ if classed || xlen(v) != 1 => return Ok(-1),
+        SEXPTYPE::INTSXP => match unsafe { INTEGER_ELT(v, 0) } {
+            i32::MIN => return Ok(-1),
+            i => f64::from(i),
+        },
+        SEXPTYPE::REALSXP => unsafe { REAL_ELT(v, 0) },
+        _ => return Ok(-1),
+    };
+    if !(1.0..=f64::from(i32::MAX)).contains(&x) || x != x.round() {
+        return Ok(-1);
+    }
+    Ok(x as i32)
 }
 
 fn fail(m: impl Into<String>) -> Error {
@@ -151,30 +204,68 @@ pub(crate) unsafe fn value(
     rows: u64,
 ) -> Result<Robj> {
     unsafe {
-        let n = xlen(columns);
-        let list = Rf_protect(Rf_allocVector(SEXPTYPE::VECSXP, n as R_xlen_t));
-        for i in 0..n as R_xlen_t {
-            SET_VECTOR_ELT(list, i, VECTOR_ELT(columns, i));
-        }
+        let columns: Vec<SEXP> = (0..xlen(columns) as R_xlen_t)
+            .map(|i| VECTOR_ELT(columns, i))
+            .collect();
         let names = Rf_protect(crate::value::strings(names));
+        let out = value_of(q, &columns, names, facts, lookup, rows);
+        Rf_unprotect(1);
+        out
+    }
+}
+
+/// [`value`] of the columns `columns`, whose names are the character vector
+/// `names`.
+///
+/// # Safety
+///
+/// On R's main thread, with protected columns, names, and facts.
+unsafe fn value_of(
+    q: &QualifiedName,
+    columns: &[SEXP],
+    names: SEXP,
+    facts: SEXP,
+    lookup: &dyn TypeLookup,
+    rows: u64,
+) -> Result<Robj> {
+    unsafe {
+        let list = Rf_protect(list_of(columns));
         let id = crate::value::table_identity(q, names, facts, lookup);
         let out = id.map(|id| {
             let id = Rf_protect(id);
             let x = own(crate::value::new(list, id));
-            if n == 0 && rows > 0 {
+            if columns.is_empty() && rows > 0 {
                 set_rows(x.get(), rows);
             }
             Rf_unprotect(1);
             x
         });
-        Rf_unprotect(2);
+        Rf_unprotect(1);
         out.map_err(|(_, m)| fail(m))
+    }
+}
+
+/// A list of `columns`, without attributes, unprotected.
+///
+/// # Safety
+///
+/// On R's main thread, with protected columns.
+unsafe fn list_of(columns: &[SEXP]) -> SEXP {
+    unsafe {
+        let list = Rf_allocVector(SEXPTYPE::VECSXP, columns.len() as R_xlen_t);
+        for (i, &c) in columns.iter().enumerate() {
+            SET_VECTOR_ELT(list, i as R_xlen_t, c);
+        }
+        list
     }
 }
 
 /// The columns of `names` by their place in a value of the table `def`: the
 /// declared ones in declaration order, then the others in the order given.
 fn placed(def: &TableDef, names: &[&str]) -> Vec<usize> {
+    if def.columns.is_empty() {
+        return (0..names.len()).collect();
+    }
     let at: HashMap<&str, usize> = names.iter().enumerate().map(|(i, n)| (*n, i)).collect();
     let mut out: Vec<usize> = def
         .columns
@@ -346,7 +437,13 @@ pub(crate) fn checked(
 struct Held {
     q: QualifiedName,
     docs: std::sync::Arc<rtemis_r8::rules::DocumentSet>,
-    names: Vec<String>,
+    /// The names of the columns, read from the strings of `x`, which the caller
+    /// keeps protected for the call: a `Held` lives within one call.
+    names: Vec<Cow<'static, str>>,
+    /// The character vector of the names.
+    names_of: SEXP,
+    /// The identity of the value.
+    id: SEXP,
     columns: SEXP,
     facts: SEXP,
     rows: u64,
@@ -355,19 +452,27 @@ struct Held {
 impl Held {
     /// The table value `x`; the text of what refuses another object.
     fn of(x: SEXP) -> std::result::Result<Held, String> {
+        let id = crate::value::id(x).ok_or("the object is not an R8 value")?;
         let name = crate::value::type_name(x).ok_or("the object is not an R8 value")?;
         let q = QualifiedName::parse(&name).map_err(|e| e.to_string())?;
         let docs = registry().snapshot();
         if !matches!(docs.find(&q), Some(TypeDef::Table(_))) {
             return Err(format!("`{q}` is not a table"));
         }
-        if let Some(o) = crate::value::other(x) {
+        if !crate::value::current(id)
+            && let Some(o) = crate::value::other(x)
+        {
             return Err(format!("the value was {}", o.message()));
         }
+        let names_of = crate::value::names_of(id);
         Ok(Held {
             q,
             docs,
-            names: names_of(x),
+            names: (0..xlen(names_of))
+                .map(|i| string_elt(names_of, i).unwrap_or_default())
+                .collect(),
+            names_of,
+            id,
             columns: crate::value::fields(x),
             facts: crate::value::table_facts(x),
             rows: list_rows(x),
@@ -481,15 +586,30 @@ fn all_facts(h: &Held, names: &[&str]) -> Result<Robj> {
     Ok(r)
 }
 
-/// The value of the columns at `at`, 0-based, over the columns of `columns`, of
-/// `rows` rows: of the type of `h` when they satisfy it, and otherwise a raven.
+/// The value of the columns of `h` at `at`, 0-based, of `rows` rows, whose
+/// vectors `columns` gives by their place in `at`: of the type of `h` when they
+/// satisfy it, and otherwise a raven.
 fn with_columns(
     h: &Held,
     at: &[usize],
     rows: u64,
     columns: &dyn Fn(usize) -> SEXP,
 ) -> Result<Robj> {
-    let names: Vec<&str> = at.iter().map(|&i| h.names[i].as_str()).collect();
+    // Every column, in its place: the type, the order, and the facts of `x`
+    // hold, and the value shares the identity of `x` where it is of the
+    // registered declaration.
+    let every =
+        !at.is_empty() && at.len() == h.names.len() && at.iter().enumerate().all(|(i, &k)| i == k);
+    if every && crate::value::of_registered(h.id, &h.q, &*h.docs) {
+        let cols: Vec<SEXP> = (0..at.len()).map(columns).collect();
+        return Ok(unsafe {
+            let list = Rf_protect(list_of(&cols));
+            let x = own(crate::value::new(list, h.id));
+            Rf_unprotect(1);
+            x
+        });
+    }
+    let names: Vec<&str> = at.iter().map(|&i| &*h.names[i]).collect();
     let set: HashSet<&str> = names.iter().copied().collect();
     let keeps = satisfies(h.def(), &set);
     let facts = if keeps {
@@ -507,11 +627,22 @@ fn with_columns(
         }
     };
     let order = placed(def, &names);
-    let list: Vec<SEXP> = order.iter().map(|&k| columns(at[k])).collect();
-    let names: Vec<&str> = order.iter().map(|&k| names[k]).collect();
+    let list: Vec<SEXP> = order.iter().map(|&k| columns(k)).collect();
     let facts = facts_of(unsafe { facts.get() }, def, &names);
-    let list = named_list(&list, &names);
-    unsafe { value(&q, list.get(), &names, facts.get(), &*h.docs, rows) }
+    unsafe {
+        // The names are the strings of `x`.
+        let strings = Rf_protect(Rf_allocVector(SEXPTYPE::STRSXP, order.len() as R_xlen_t));
+        for (i, &k) in order.iter().enumerate() {
+            SET_STRING_ELT(
+                strings,
+                i as R_xlen_t,
+                STRING_ELT(h.names_of, at[k] as R_xlen_t),
+            );
+        }
+        let out = value_of(&q, &list, strings, facts.get(), &*h.docs, rows);
+        Rf_unprotect(1);
+        out
+    }
 }
 
 /// The 0-based positions of the `TRUE` of a logical vector; `None` where one is
@@ -774,41 +905,57 @@ fn positions(i: SEXP, n: usize, what: &str) -> Asked {
 
 /// The 0-based positions of the columns that `j` asks for: names, or what
 /// [`positions`] reads.
-fn column_positions(j: SEXP, names: &[String]) -> Asked {
+fn column_positions<S: AsRef<str>>(j: SEXP, names: &[S]) -> Asked {
     if sexptype(j) != SEXPTYPE::STRSXP {
         let at = positions(j, names.len(), "column")?;
         let mut seen = HashSet::new();
         if let Some(p) = at.iter().find(|p| !seen.insert(**p)) {
             return Err(format!(
                 "the index asks for column `{}` twice; the columns of a table have distinct names",
-                names[*p as usize]
+                names[*p as usize].as_ref()
             ));
         }
         return Ok(at);
     }
-    let index: HashMap<&str, u32> = names
-        .iter()
-        .enumerate()
-        .map(|(i, n)| (n.as_str(), i as u32))
-        .collect();
-    let mut out = Vec::with_capacity(xlen(j));
-    let mut seen = HashSet::new();
-    for k in strings(j) {
-        let k = k.ok_or_else(|| "a column name is NA".to_string())?;
-        let Some(&p) = index.get(k.as_ref()) else {
-            let near = rtemis_r8::name::nearest(&k, names.iter().map(String::as_str));
+    let asked = xlen(j);
+    // A few names are found by a scan of the columns; many, through a map of them.
+    let index: Option<HashMap<&str, u32>> = (asked > 8).then(|| {
+        names
+            .iter()
+            .enumerate()
+            .map(|(i, n)| (n.as_ref(), i as u32))
+            .collect()
+    });
+    let mut seen: Option<HashSet<u32>> = index.as_ref().map(|_| HashSet::new());
+    let mut out: Vec<u32> = Vec::with_capacity(asked);
+    for i in 0..asked {
+        let k = string_elt(j, i).ok_or_else(|| "a column name is NA".to_string())?;
+        let found = match &index {
+            Some(index) => index.get(k.as_ref()).copied(),
+            None => names
+                .iter()
+                .position(|n| n.as_ref() == k.as_ref())
+                .map(|p| p as u32),
+        };
+        let Some(p) = found else {
+            let near = rtemis_r8::name::nearest(&k, names.iter().map(AsRef::as_ref));
             return Err(match near {
                 Some(n) => format!("`{k}` is not a column; the nearest column is `{n}`"),
                 None if names.len() <= 8 => {
+                    let all: Vec<&str> = names.iter().map(AsRef::as_ref).collect();
                     format!(
                         "`{k}` is not a column; the columns are `{}`",
-                        names.join("`, `")
+                        all.join("`, `")
                     )
                 }
                 None => format!("`{k}` is not a column of the {}", names.len()),
             });
         };
-        if !seen.insert(p) {
+        let twice = match &mut seen {
+            Some(seen) => !seen.insert(p),
+            None => out.contains(&p),
+        };
+        if twice {
             return Err(format!(
                 "the index asks for column `{k}` twice; the columns of a table have distinct names"
             ));
@@ -1051,22 +1198,24 @@ fn beside_r<J: Sync>(
     });
 }
 
-/// The elements `at` of each vector of `columns`, with its attributes. The
-/// positions lie within the vectors. Every new vector is allocated first; the
+/// A list of the elements `at` of each vector of `columns`, with its attributes.
+/// The positions lie within the vectors. Every new vector is allocated first; the
 /// columns of numbers that R holds as arrays are then gathered by the call's
 /// threads, when they are many, while R's thread copies the character vectors,
 /// whose writes go through R's write barrier.
-fn gathered(columns: &[SEXP], at: &[u32]) -> Vec<Robj> {
+fn gathered(columns: &[SEXP], at: &[u32]) -> Robj {
     let m = at.len();
-    let mut out = Vec::with_capacity(columns.len());
+    // The list protects each new vector.
+    let out = own(unsafe { Rf_allocVector(SEXPTYPE::VECSXP, columns.len() as R_xlen_t) });
     let mut numbers: Vec<Numbers> = Vec::new();
     // Character vectors held in memory: their arrays of string pointers, and the
     // new vectors.
     let mut texts: Vec<(*const SEXP, SEXP)> = Vec::new();
-    for &x in columns {
+    for (col, &x) in columns.iter().enumerate() {
         let t = sexptype(x);
         unsafe {
-            let v = Rf_protect(Rf_allocVector(t, m as R_xlen_t));
+            let v = Rf_allocVector(t, m as R_xlen_t);
+            SET_VECTOR_ELT(out.get(), col as R_xlen_t, v);
             let p = if t == SEXPTYPE::STRSXP {
                 std::ptr::null()
             } else {
@@ -1101,8 +1250,6 @@ fn gathered(columns: &[SEXP], at: &[u32]) -> Vec<Robj> {
                 }
             }
             SHALLOW_DUPLICATE_ATTRIB(v, x);
-            out.push(own(v));
-            Rf_unprotect(1);
         }
     }
     let gather = |ns: &[Numbers]| ns.iter().for_each(|n| unsafe { n.gather(at) });
@@ -1166,7 +1313,7 @@ fn table_get(x: Robj, i: Robj, j: Robj) -> Result<Robj> {
         };
         let n = h.rows as usize;
         if is_null(is) {
-            return with_columns(&h, &cols, h.rows, &|k| h.column(k));
+            return with_columns(&h, &cols, h.rows, &|i| h.column(cols[i]));
         }
         let by_rule = sexptype(is) == SEXPTYPE::VECSXP;
         let asked = if by_rule {
@@ -1201,11 +1348,40 @@ fn table_get(x: Robj, i: Robj, j: Robj) -> Result<Robj> {
         }
         let from: Vec<SEXP> = cols.iter().map(|&k| h.column(k)).collect();
         let rows = gathered(&from, &at);
-        let place: HashMap<usize, usize> = cols.iter().enumerate().map(|(i, &k)| (k, i)).collect();
-        with_columns(&h, &cols, at.len() as u64, &|k| unsafe {
-            rows[place[&k]].get()
+        with_columns(&h, &cols, at.len() as u64, &|i| unsafe {
+            VECTOR_ELT(rows.get(), i as R_xlen_t)
         })
     })
+}
+
+/// The table value `x` without the columns `j`.
+///
+/// @param x A value of a table.
+/// @param j The columns.
+/// @return The value, or an object of class `r8_refused`.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_table_drop(x: Robj, j: Robj) -> Result<Robj> {
+    table_drop(&x, &j)
+}
+
+/// [`r8_table_drop`]. It checks that the names in `j` are columns, each once, and
+/// no values: the columns left are valid. The result keeps the type where it holds
+/// every required column and every column that the rules read (`satisfies()`), and
+/// is a raven otherwise.
+fn table_drop(x: &Robj, j: &Robj) -> Result<Robj> {
+    let h = match Held::of(unsafe { x.get() }) {
+        Ok(h) => h,
+        Err(m) => return Ok(refused(m)),
+    };
+    let mut dropped = vec![false; h.names.len()];
+    match column_positions(unsafe { j.get() }, &h.names) {
+        Ok(at) => at.into_iter().for_each(|k| dropped[k as usize] = true),
+        Err(m) => return Ok(refused(m)),
+    }
+    let kept: Vec<usize> = (0..h.names.len()).filter(|&k| !dropped[k]).collect();
+    with_columns(&h, &kept, h.rows, &|i| h.column(kept[i]))
 }
 
 /// The table value `x` with the columns of `changes` replaced, added, or, for
@@ -1237,7 +1413,7 @@ pub(crate) fn replaced(
             }]));
         }
     };
-    let mut names: Vec<&str> = h.names.iter().map(String::as_str).collect();
+    let mut names: Vec<&str> = h.names.iter().map(|s| &**s).collect();
     let mut cols: Vec<SEXP> = (0..names.len()).map(|i| h.column(i)).collect();
     for (k, v) in changes {
         let at = names.iter().position(|n| n == k);
@@ -1559,7 +1735,7 @@ fn renamed(x: &Robj, from: &Robj, to: &Robj) -> Result<Robj> {
             at.len()
         )));
     }
-    let mut names = h.names.clone();
+    let mut names: Vec<String> = h.names.iter().map(|s| s.to_string()).collect();
     for (&k, name) in at.iter().zip(&given) {
         let name = name.as_deref().unwrap_or_default();
         if !rtemis_r8::access::is_column_name(name) {
@@ -1574,7 +1750,7 @@ fn renamed(x: &Robj, from: &Robj, to: &Robj) -> Result<Robj> {
         )));
     }
     // The facts by the new names, those of the type included.
-    let old: Vec<&str> = h.names.iter().map(String::as_str).collect();
+    let old: Vec<&str> = h.names.iter().map(|s| &**s).collect();
     let mut facts = all_facts(&h, &old)?;
     if !is_null(unsafe { facts.get() }) {
         let keys: Vec<String> = names_of(unsafe { facts.get() })
@@ -2037,7 +2213,9 @@ fn table_sort(x: Robj, by: Robj, descending: Robj) -> Result<Robj> {
         let cols: Vec<usize> = (0..h.names.len()).collect();
         let from: Vec<SEXP> = cols.iter().map(|&k| h.column(k)).collect();
         let rows = gathered(&from, &at);
-        with_columns(&h, &cols, h.rows, &|k| unsafe { rows[k].get() })
+        with_columns(&h, &cols, h.rows, &|i| unsafe {
+            VECTOR_ELT(rows.get(), i as R_xlen_t)
+        })
     })
 }
 
@@ -2092,7 +2270,7 @@ fn r8_table_columns(x: Robj) -> Result<List> {
             .into()
     };
     let mut out = List::from_values([
-        h.names.clone().into(),
+        h.names.iter().map(|s| &**s).collect::<Vec<&str>>().into(),
         ty.into(),
         text(unit),
         text(description),
@@ -2140,7 +2318,7 @@ fn r8_table_schema(x: Robj) -> Result<Robj> {
         let ty = extra_type(h.column(i), k, &f)?;
         columns.push(rtemis_r8::ir::ColumnDef {
             field: rtemis_r8::ir::FieldDef {
-                name: rtemis_r8::name::Name::column(k.as_str()).map_err(|e| fail(e.to_string()))?,
+                name: rtemis_r8::name::Name::column(&**k).map_err(|e| fail(e.to_string()))?,
                 ty,
                 default: None,
                 description: f.description.unwrap_or_default().into(),
@@ -2205,7 +2383,7 @@ fn factor_levels(col: SEXP, ty: FieldType) -> FieldType {
 #[extendr]
 fn r8_table_set_facts(x: Robj, facts: Robj) -> Result<Robj> {
     let h = Held::of(unsafe { x.get() }).map_err(fail)?;
-    let names: Vec<&str> = h.names.iter().map(String::as_str).collect();
+    let names: Vec<&str> = h.names.iter().map(|s| &**s).collect();
     if let Some(why) = facts_refused(unsafe { facts.get() }, &h, &names) {
         return Ok(refused(why));
     }
@@ -2389,7 +2567,7 @@ fn bound(xs: &List) -> Result<Robj> {
         .map(|i| held.iter().map(|h| h.column(i)).collect())
         .collect();
     let out = appended(&parts, rows);
-    let names: Vec<&str> = first.names.iter().map(String::as_str).collect();
+    let names: Vec<&str> = first.names.iter().map(|s| &**s).collect();
     let list = named_list(
         &out.iter().map(|c| unsafe { c.get() }).collect::<Vec<_>>(),
         &names,
@@ -2756,8 +2934,9 @@ fn r8_table_calc(
             .collect();
         let keys: Vec<&str> = keys.iter().map(String::as_str).collect();
         let refs: Vec<&rtemis_r8::ir::Logic> = logic.iter().collect();
+        let owned_names: Vec<String> = h.names.iter().map(|s| s.to_string()).collect();
         let host = crate::typed_calls::RFunctions::new(
-            &h.names,
+            &owned_names,
             h.columns,
             &h.docs,
             &functions,
@@ -3083,6 +3262,7 @@ extendr_module! {
     mod table;
     fn r8_table_new;
     fn r8_table_get;
+    fn r8_table_drop;
     fn r8_table_columns;
     fn r8_table_schema;
     fn r8_table_facts;
@@ -3093,6 +3273,7 @@ extendr_module! {
     fn r8_table_bind;
     fn r8_table_calc;
     fn r8_default_threads;
+    fn r8_threads;
     fn r8_set_math;
     fn r8_calc_mapped;
     fn r8_table_plan;

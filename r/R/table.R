@@ -1092,7 +1092,8 @@ check_table <- function(x, arg = "x") {
         )
       )
     }
-    return(table_result(r8_table_get(x, NULL, cols, threads_of(NULL)), x))
+    # A selection of columns gathers no rows.
+    return(table_result(r8_table_get(x, NULL, cols, 1L), x))
   }
   rows <- if (!missing(i)) {
     row_index(x, index_value(i, x, substitute(i), env, "rule"), substitute(i))
@@ -1124,7 +1125,10 @@ check_table <- function(x, arg = "x") {
 #' @noRd
 index_value <- function(value, x, e, env, form) {
   # The handler words an error only for a variable of `e` that is a column of
-  # `x`; an index without one is evaluated as it is.
+  # `x`, outside a rule(); an index without one is evaluated as it is.
+  if (is.call(e) && is_rule_fn(e[[1L]], "rule")) {
+    return(value)
+  }
   vars <- all.vars(e)
   if (length(vars) == 0L || !any(vars %in% base::names(x))) {
     return(value)
@@ -1642,24 +1646,20 @@ sync_math <- function() {
 #' @param n_threads Optional Integer: The argument `n_threads`.
 #'
 #' @return Integer: The threads, from the argument, the option `r8.n_threads`, or
-#'   `r8_default_threads()`.
+#'   `r8_default_threads()`, after the library of R8's expressions is set from the
+#'   option `r8.math` (`r8_threads()`).
 #'
 #' @keywords internal
 #' @noRd
 threads_of <- function(n_threads) {
-  sync_math()
-  n <- n_threads %||% getOption("r8.n_threads") %||% r8_default_threads()
-  if (
-    !is.numeric(n) ||
-      length(n) != 1L ||
-      is.na(n) ||
-      n < 1 ||
-      n != round(n) ||
-      n > .Machine[["integer.max"]]
-  ) {
+  n <- r8_threads(n_threads)
+  if (n == -2L) {
+    r8_fail("sync_math_option_r8_math")
+  }
+  if (n == -1L) {
     r8_fail("threads_of_n_threads_is")
   }
-  as.integer(n)
+  n
 } # /R8::threads_of
 
 
@@ -2763,13 +2763,7 @@ r8drop <- function(x, columns) {
     "r8drop",
     substitute(x)
   )
-  # The names are read as r8select() reads them.
-  at <- match(
-    names(table_result(r8_table_get(x, NULL, columns, 1L), x)),
-    names(x)
-  )
-  kept <- seq_along(x)
-  table_result(r8_table_get(x, NULL, kept[!kept %in% at], 1L), x)
+  table_result(r8_table_drop(x, columns), x)
 } # /R8::r8drop
 
 
