@@ -1,0 +1,79 @@
+# run.R
+# ::r8 bench::
+# 2026- EDG rtemis.org
+
+# Runs the benchmark of table operations against one library: for each
+# configuration of the data, a time pass and a memory pass of worker.R, each
+# in a fresh `Rscript --vanilla`, and writes <out>.tables.jsonl and
+# <out>.tables.meta.json. Arguments are `key=value` pairs: `library`, `out`,
+# `label`, and, each comma-separated, `sizes` (1e4,1e6,1e7), `columns`
+# (2,50), `missing` (0,1), `threads` (1,default), and `kinds` (table, small,
+# altrep, summaries); `rounds` (10) and `memory_rounds` (3). "small" is the
+# call on a table of 10 rows, 10,000 calls of R8 a run, at each width and
+# thread setting, without missing cells. "altrep" runs the scenarios of the
+# ALTREP inputs on ALTREP vectors and on ordinary vectors of the same values.
+# "summaries" runs the grid of bench/summarize.R (summaries.R), whose sizes
+# `sizes` does not change. Base R, dplyr, and collapse run in the processes
+# of one thread alone: their code runs on one thread in both settings
+# (collapse's default `nthreads` is 1). bench.sh runs this script from the
+# repository root.
+# spec: R8/raven#table-benchmarks
+
+ARGS <- local({
+  a <- commandArgs(trailingOnly = TRUE)
+  kv <- strsplit(a, "=", fixed = TRUE)
+  stats::setNames(
+    lapply(kv, function(x) paste(x[-1L], collapse = "=")),
+    vapply(kv, `[[`, "", 1L)
+  )
+})
+arg <- function(name, default = NULL) {
+  v <- ARGS[[name]]
+  if (is.null(v) || !nzchar(v)) default else v
+}
+list_arg <- function(name, default) strsplit(arg(name, default), ",", fixed = TRUE)[[1L]]
+
+lib <- normalizePath(arg("library"))
+stem <- arg("out")
+label <- arg("label", basename(stem))
+bench_dir <- normalizePath(file.path("bench", "tables"))
+out <- paste0(stem, ".tables.jsonl")
+dir.create(dirname(out), recursive = TRUE, showWarnings = FALSE)
+if (file.exists(out)) file.remove(out)
+
+source(file.path(bench_dir, "matrix.R"))
+configs <- bench_configs(
+  sizes = as.numeric(list_arg("sizes", "1e4,1e6,1e7")),
+  columns = as.integer(list_arg("columns", "2,50")),
+  missing = list_arg("missing", "0,1"),
+  threads = list_arg("threads", "1,default"),
+  kinds = list_arg("kinds", "table,small,altrep,summaries")
+)
+rounds <- arg("rounds", "10")
+memory_rounds <- arg("memory_rounds", "3")
+started <- Sys.time()
+for (cfg in configs) {
+  for (pass in cfg$passes) {
+    t0 <- Sys.time()
+    run_worker(
+      lib,
+      cfg,
+      pass = pass,
+      rounds = if (pass == "time") rounds else memory_rounds,
+      label = label,
+      out = out,
+      bench_dir = bench_dir
+    )
+    message(sprintf(
+      "%s: %.0f s",
+      config_name(cfg, pass),
+      as.numeric(difftime(Sys.time(), t0, units = "secs"))
+    ))
+  }
+}
+meta <- tables_meta(lib, label, started, Sys.time(), ARGS)
+writeLines(
+  jsonlite::toJSON(meta, auto_unbox = TRUE, pretty = TRUE, na = "null"),
+  paste0(stem, ".tables.meta.json")
+)
+message("results: ", out)
