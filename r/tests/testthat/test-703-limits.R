@@ -204,11 +204,11 @@ scenario(
     )
     expect_error(
       r8from_json(T, doc),
-      class = "r8_error_document_text_json_is_not"
+      class = "r8_error_json_not_utf8"
     )
     expect_error(
       r8from_json(T, globalenv()),
-      class = "r8_error_document_text_json_is_text"
+      class = "r8_error_value_problems_argument"
     )
   }
 )

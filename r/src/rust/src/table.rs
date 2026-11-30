@@ -107,9 +107,9 @@ fn r8_default_threads() -> i32 {
 /// sets the library of R8's expressions from the option `r8.math`, `"platform"`
 /// where it is unset, as `r8_set_math()` does.
 /// @param n Optional Numeric: The threads.
-/// @return Integer: The threads; -2 where the option `r8.math` is not one
-///   string, and -1 where the threads are not a whole number from 1 to
-///   2147483647. An error for a string that names no library.
+/// @return Integer: The threads; -2 where the option `r8.math` names no
+///   library, and -1 where the threads are not a whole number from 1 to
+///   2147483647.
 /// @keywords internal
 /// @noRd
 #[extendr]
@@ -124,6 +124,9 @@ fn r8_threads(n: Robj) -> Result<i32> {
         let Some(library) = string_elt(m, 0) else {
             return Ok(-2);
         };
+        if rtemis_r8::math::MathLibrary::parse(&library).is_none() {
+            return Ok(-2);
+        }
         r8_set_math(&library)?;
     }
     let mut v = unsafe { n.get() };

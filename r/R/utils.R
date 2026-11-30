@@ -6,12 +6,13 @@
 #' Raise the condition of a message's record
 #'
 #' The condition's call is the user's call that the frames give
-#' (`user_call()`), the function that the user called, however deep the helper
-#' that raises.
+#' (`user_frame()`), the function that the user called, however deep the helper
+#' that raises; where the record names no function, its `function` is the
+#' qualified name of that call's function (`frame_function()`).
 #'
 #' @param record List: The record, as the binding gives it (`r8_message()`):
 #'   `class`, `severity`, `message`, `code`, `function`, `headline`,
-#'   `expected`, `received`, and `suggestions`.
+#'   `expected`, `received`, `suggestions`, and `cause`.
 #' @param data List: Further fields of the condition, such as `problems`.
 #'
 #' @return `NULL`, invisibly, for a warning; an error does not return.
@@ -19,16 +20,22 @@
 #' @keywords internal
 #' @noRd
 r8_raise <- function(record, data = list()) {
+  found <- user_frame(sys.nframe())
+  fun <- record[["function"]]
+  if (is.null(fun) && found > 0L) {
+    fun <- frame_function(sys.function(found))
+  }
   fields <- c(
     record["message"],
-    list(call = user_call(sys.nframe())),
+    list(call = if (found > 0L) sys.call(found)),
+    record["code"],
+    list(`function` = fun),
     record[c(
-      "code",
-      "function",
       "headline",
       "expected",
       "received",
-      "suggestions"
+      "suggestions",
+      "cause"
     )],
     list(problems = data[["problems"]]),
     data[setdiff(names(data), "problems")]
@@ -84,12 +91,87 @@ r8_warn <- function(.key, ...) {
 
 # %% RUNTIME_PACKAGES ----
 # The names of the packages whose closures are R8 functions to the walk of
-# `user_call()`: R8 and R8.io.
+# `user_frame()`: R8 and R8.io, each with its R8 namespace.
 RUNTIME_PACKAGES <- c("R8", "R8.io")
+RUNTIME_NAMESPACES <- c("R8", "R8io")
+
+
+# %% .r8_exports ----
+# The exported functions of each package of R8's runtime and their qualified
+# names, built at the first raise that names one (`export_table()`).
+.r8_exports <- new.env(parent = emptyenv())
+
+
+# %% export_table ----
+#' The exported functions of a package of R8's runtime
+#'
+#' @param i Integer: The package's position in `RUNTIME_PACKAGES`.
+#'
+#' @return List: `functions`, the exported functions, and `names`, their
+#'   qualified names, such as `R8::to_raven` (`r8_qualified_names()`).
+#'
+#' @keywords internal
+#' @noRd
+export_table <- function(i) {
+  ns <- asNamespace(RUNTIME_PACKAGES[[i]])
+  exports <- sort(getNamespaceExports(ns))
+  objects <- mget(exports, envir = ns, inherits = FALSE)
+  keep <- vapply(objects, is.function, NA)
+  list(
+    functions = unname(objects[keep]),
+    names = r8_qualified_names(RUNTIME_NAMESPACES[[i]], exports[keep])
+  )
+} # /R8::export_table
+
+
+# %% frame_function ----
+#' The qualified name of the function of a user's call
+#'
+#' @param f Function: The function of the frame that `user_frame()` gives.
+#'
+#' @return Character: The qualified name of a typed function, of a generic's
+#'   method (`ns::method`), of a type object, or of an export of R8 or R8.io
+#'   found by identity; `NULL` for another function, such as an S3 method.
+#'
+#' @keywords internal
+#' @noRd
+frame_function <- function(f) {
+  cls <- oldClass(f)
+  if (!is.null(cls)) {
+    if (any(cls == "r8_function")) {
+      return(attr(f, "r8_function"))
+    }
+    if (any(cls == "r8_generic")) {
+      return(r8_qualified_names(
+        sub("::[^:]*$", "", attr(f, "r8_trait")),
+        attr(f, "r8_method")
+      ))
+    }
+    if (any(cls == "r8_type")) {
+      return(attr(f, "r8_name"))
+    }
+  }
+  for (i in seq_along(RUNTIME_PACKAGES)) {
+    pkg <- RUNTIME_PACKAGES[[i]]
+    if (!isNamespaceLoaded(pkg)) {
+      next
+    }
+    table <- .r8_exports[[pkg]]
+    if (is.null(table)) {
+      table <- .r8_exports[[pkg]] <- export_table(i)
+    }
+    for (j in seq_along(table[["functions"]])) {
+      if (identical(table[["functions"]][[j]], f)) {
+        return(table[["names"]][[j]])
+      }
+    }
+  }
+  NULL
+} # /R8::frame_function
 
 
 # %% frame_kind ----
-#' What a frame's function is to the walk of `user_call()`
+#' What a frame's function is to the walk of `user_frame()`
 #'
 #' @param f Function: The frame's function.
 #' @param r8,io Environment: The namespaces of R8 and of R8.io, `NULL` for one
@@ -133,12 +215,12 @@ frame_kind <- function(f, r8, io) {
 } # /R8::frame_kind
 
 
-# %% user_call ----
-#' The user's call that an R8 condition names
+# %% user_frame ----
+#' The frame of the user's call that an R8 condition names
 #'
 #' Walks from the frame `frame` outward, from each frame to its caller, and
-#' gives the call of the outermost frame of an R8 function whose caller is not
-#' one: the function that the user called. A frame of a typed function, a
+#' gives the outermost frame of an R8 function whose caller is not one: the
+#' function that the user called. A frame of a typed function, a
 #' generic, or a closure of R8's runtime is R8's (`frame_kind()`). A frame of
 #' base R, such as that of `lapply()`, `do.call()`, `Reduce()`, `tryCatch()`,
 #' or `withCallingHandlers()`, continues the walk without being R8's; a frame
@@ -155,11 +237,11 @@ frame_kind <- function(f, r8, io) {
 #'
 #' @param frame Integer: The frame that raises.
 #'
-#' @return The call, or `NULL` where no frame is R8's.
+#' @return Integer: The frame, or 0 where no frame is R8's.
 #'
 #' @keywords internal
 #' @noRd
-user_call <- function(frame) {
+user_frame <- function(frame) {
   parents <- sys.parents()
   r8 <- environment(sys.function())
   io <- if (isNamespaceLoaded(RUNTIME_PACKAGES[[2L]])) {
@@ -193,6 +275,22 @@ user_call <- function(frame) {
     }
     i <- p
   }
+  found
+} # /R8::user_frame
+
+
+# %% user_call ----
+#' The user's call that an R8 condition names
+#'
+#' @param frame Integer: The frame that raises.
+#'
+#' @return The call of the frame that `user_frame()` gives, or `NULL` where no
+#'   frame is R8's.
+#'
+#' @keywords internal
+#' @noRd
+user_call <- function(frame) {
+  found <- user_frame(frame)
   if (found > 0L) sys.call(found)
 } # /R8::user_call
 

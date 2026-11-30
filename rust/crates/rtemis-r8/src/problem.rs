@@ -300,8 +300,8 @@ impl Problem {
             ),
             Problem::Cells(n) => format!("{n} cells, one per row"),
             Problem::Code(k) => format!("a code from 1 to {k}"),
-            Problem::Present => "a value".to_string(),
-            Problem::Kind(k) => k.clone(),
+            Problem::Present => noun.unwrap_or("a value").to_string(),
+            Problem::Kind(k) => noun.map_or_else(|| k.clone(), String::from),
             Problem::OneValue => "one value".to_string(),
             Problem::NonEmptyKey => "a key that is not empty".to_string(),
             Problem::Required

@@ -214,13 +214,13 @@ stack_parts <- function(parts) {
 #' r8text("GBM ", r8span("trained", "highlight"), " in 12 s")
 r8span <- function(text, role) {
   if (!is.character(text) || length(text) != 1L || is.na(text)) {
-    r8_fail("r8span_text_is_one")
+    argument_value(text, "text", "string")
   }
   if (grepl("\n", text, fixed = TRUE)) {
     r8_fail("r8span_text_holds_line")
   }
   if (!is.character(role) || length(role) != 1L || !role %in% r8_roles()) {
-    r8_fail("role_one_of", roles = r8_roles())
+    argument_value(role, "role", "role")
   }
   n <- nchar(text)
   styled <- n > 0L && role != "plain"
@@ -415,11 +415,21 @@ layout_value <- function(x, summary = NULL, head = 8L, style = NULL) {
 #' @keywords internal
 #' @noRd
 table_style <- function(style = NULL) {
-  style <- style %||% getOption("r8.table_style", "box")
-  if (!is.character(style) || length(style) != 1L || is.na(style)) {
-    r8_fail("table_style_style_of_table")
+  ok <- function(s) identical(s, "box") || identical(s, "grid")
+  if (!is.null(style)) {
+    return(
+      if (ok(style)) style else argument_value(style, "style", "table_style")
+    )
   }
-  style
+  style <- getOption("r8.table_style", "box")
+  if (ok(style)) {
+    return(style)
+  }
+  option_value(
+    "r8.table_style",
+    "table_style",
+    hints = "options(r8.table_style = \"box\") sets the option"
+  )
 } # /R8::table_style
 
 
@@ -489,7 +499,7 @@ shows_unicode <- function() {
 #' r8layout(iris)
 r8layout <- function(x, head = 8L) {
   if (!is.numeric(head) || length(head) != 1L || is.na(head) || head < 0) {
-    r8_fail("r8layout_head_is_one")
+    head <- argument_value(head, "head", "count")
   }
   if (is_value(x)) {
     return(layout_value(x, head = head))
@@ -502,7 +512,7 @@ r8layout <- function(x, head = 8L) {
       as.integer(head)
     )))
   }
-  refuse_argument("r8layout", "x", x, "layout")
+  refuse_argument("x", x, "layout")
 } # /R8::r8layout
 
 
@@ -563,7 +573,7 @@ check_output_type <- function(output_type) {
         length(output_type) == 1L &&
         output_type %in% types)
   ) {
-    r8_fail("check_output_type_output_type_is")
+    argument_value(output_type, "output_type", "output_type")
   }
   invisible(NULL)
 } # /R8::check_output_type
@@ -738,9 +748,12 @@ print.r8_theme <- function(x, ...) {
 #'   style_element = TRUE
 #' ))
 r8css <- function(theme = NULL, style_element = FALSE) {
+  if (!is.null(theme) && !inherits(theme, "r8_theme")) {
+    refuse_argument("theme", theme, "theme")
+  }
   theme <- theme %||% getOption("r8.theme")
   if (!is.null(theme) && !inherits(theme, "r8_theme")) {
-    r8_fail("r8css_theme_is_r8")
+    refuse_argument("r8.theme", theme, "theme")
   }
   named <- if (is.null(theme)) {
     character()
@@ -767,7 +780,7 @@ determine_theme <- function(theme) {
     return(NULL)
   }
   if (!inherits(theme, "r8_theme")) {
-    r8_fail("r8css_theme_is_r8")
+    refuse_argument("theme", theme, "theme")
   }
   unclass(theme)
 } # /R8::determine_theme
@@ -827,13 +840,21 @@ determine_html_style <- function(html_style, output_type) {
   if (!is.null(html_style) && !identical(output_type, "html")) {
     r8_fail("determine_html_style_html_style_applies")
   }
-  style <- html_style %||% getOption("r8.html_style") %||% "inline"
   if (
-    !(is.character(style) &&
-      length(style) == 1L &&
-      style %in% c("inline", "classes"))
+    !is.null(html_style) &&
+      !(is.character(html_style) &&
+        length(html_style) == 1L &&
+        html_style %in% c("inline", "classes"))
   ) {
-    r8_fail("determine_html_style_html_style_is")
+    argument_value(html_style, "html_style", "html_style")
+  }
+  style <- html_style %||% getOption("r8.html_style") %||% "inline"
+  if (!identical(style, "inline") && !identical(style, "classes")) {
+    style <- option_value(
+      "r8.html_style",
+      "html_style",
+      hints = "options(r8.html_style = \"inline\") sets the option"
+    )
   }
   style
 } # /R8::determine_html_style

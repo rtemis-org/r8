@@ -55,8 +55,11 @@ test_that("a parameter's description is in its declaration", {
   expect_identical(v[["description"]], "A value.")
   expect_true("  v" %in% capture.output(print(g)))
   expect_identical(g(1, 2), 2)
-  e <- expect_error(r8to_json_schema(g), class = "r8_error_document_parameters")
-  expect_match(conditionMessage(e), "`x`, `v`", fixed = TRUE)
+  e <- expect_error(
+    r8to_json_schema(g),
+    class = "r8_error_function_not_documented"
+  )
+  expect_match(conditionMessage(e), "`x` and `v`", fixed = TRUE)
   # params() reads the same.
   p <- params(x, n = arg_integer(description = "Draws."))
   expect_identical(unclass(p)[["descriptions"]], c("", "Draws."))
@@ -99,7 +102,10 @@ test_that("r8to_json_schema() writes the schema of a function's arguments", {
   dots <- declare_in("call2", {
     new_function("dots", function(x = arg_double(), ...) x)
   })
-  expect_error(r8to_json_schema(dots), class = "r8_error_document_parameters")
+  expect_error(
+    r8to_json_schema(dots),
+    class = "r8_error_function_not_documented"
+  )
 })
 
 test_that("r8check_call() reports every problem of a document", {
@@ -159,20 +165,25 @@ test_that("r8check_call() reports every problem of a document", {
   expect_identical(other[["code"]], "unknown_function")
   expect_error(
     r8check_call(list(), "{}"),
-    class = "r8_error_typed_functions_is_list"
+    class = "r8_error_not_typed_functions"
   )
   # The functions are a list, of one function too.
   e <- expect_error(
     r8check_call(clip, "{}"),
-    class = "r8_error_typed_functions_is_typed_function"
+    class = "r8_error_not_typed_functions"
   )
   expect_identical(
     conditionMessage(e),
-    "`functions` is the typed function `call3::clip`; r8check_call() takes a list of typed functions of new_function(): functions = list(clip). [typed_functions_is_typed_function]"
+    paste0(
+      "`functions` is a typed function, not a list of typed functions. [not_typed_functions]\n",
+      "  Expected:   a list of typed functions of new_function()\n",
+      "  Received:   the typed function `call3::clip`\n",
+      "  Suggestion: give a list of typed functions, such as `list(clip)`"
+    )
   )
   expect_error(
     r8call_from_json(clip, "{}"),
-    class = "r8_error_typed_functions_is_typed_function"
+    class = "r8_error_not_typed_functions"
   )
 })
 
@@ -195,7 +206,7 @@ test_that("r8call_from_json() runs a call that holds and raises one that does no
   )
   expect_match(
     conditionMessage(e),
-    "Invalid arguments of `clip()`",
+    "`w` fails its declared type.",
     fixed = TRUE
   )
   expect_identical(e[["problems"]][["code"]], "missing_argument")
@@ -251,7 +262,7 @@ test_that("r8call_to_json() writes a document that reads back", {
   expect_identical(e[["problems"]][["path"]], "/arguments/x")
   expect_error(
     r8call_to_json(clip, 1, zz = 2),
-    class = "r8_error_call_arguments_invalid"
+    class = "r8_error_call_arguments_unmatched"
   )
   # A parameter named `f` is given by name.
   g <- declare_in("call5", new_function("g", function(f = arg_double()) f))

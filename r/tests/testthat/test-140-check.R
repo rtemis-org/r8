@@ -111,16 +111,16 @@ test_that("a rule is named by the list, its id, or its place", {
   }
   bad(
     list(low = rule(dbp >= 0, id = "LOW")),
-    "as_rules_rule_named_argument"
+    "rule_named_with_id"
   )
-  bad(list(`age ok` = rule(age > 1)), "as_rules_name_of_rule_argument")
+  bad(list(`age ok` = rule(age > 1)), "rule_name_invalid")
   bad(
     list(a = rule(dbp >= 0), a = rule(id > 0)),
-    "checked_against_two_rules_of"
+    "rule_id_repeated"
   )
   bad(
     list(a = rule(dbp >= 0), rule(id > 0, id = "a")),
-    "checked_against_two_rules_of"
+    "rule_id_repeated"
   )
 })
 
@@ -290,35 +290,35 @@ test_that("r8check() takes a table, a table type, and a list of rules", {
   }
   bad(
     r8check(1, rules = list(rule(a > 1))),
-    "tabular_is_number"
+    "not_tabular"
   )
   bad(
     r8check(list(a = 1), rules = list(rule(a > 1))),
-    "tabular_is_list"
+    "not_tabular"
   )
   bad(
     r8check(c(1, -1), vec(type_double(min = 0))),
-    "table_type_is_field_type"
+    "not_table_type"
   )
   bad(
     r8check(visits(), "a"),
-    "table_type_is_text"
+    "not_table_type"
   )
   bad(
     r8check(visits(), list(rule(a > 1))),
-    "table_type_is_list"
+    "not_table_type"
   )
   bad(
     r8check(visits(), rules = rule(a > 1)),
-    "as_rules_one_rule_argument"
+    "not_rules"
   )
   bad(
     r8check(visits()),
-    "checked_against_nothing"
+    "type_and_rules_null"
   )
-  bad(r8check(visits(), rules = list()), "checked_against_nothing")
-  bad(r8check(visits(), rules = list(1)), "as_rules_not_rule_argument")
-  bad(r8check(visits(), rules = "a"), "rules_is_text")
+  bad(r8check(visits(), rules = list()), "type_and_rules_null")
+  bad(r8check(visits(), rules = list(1)), "not_rule")
+  bad(r8check(visits(), rules = "a"), "not_rules")
 })
 
 test_that("r8check() holds a table against a type and rules together", {
@@ -336,7 +336,7 @@ test_that("r8check() holds a table against a type and rules together", {
   )
   expect_error(
     r8check(x, V, list(PRESSURES = rule(age < 100))),
-    class = "r8_error_checked_against_two_rules_of"
+    class = "r8_error_rule_id_repeated"
   )
   e <- expect_error(
     r8validate(x, V, list(young = rule(age < 100))),
@@ -346,11 +346,11 @@ test_that("r8check() holds a table against a type and rules together", {
   expect_match(conditionMessage(e), "PRESSURES")
   expect_error(
     r8validate(1, type_double(), list(rule(a > 0))),
-    class = "r8_error_table_type_is_field_type"
+    class = "r8_error_not_table_type"
   )
   expect_error(
     r8validate(1, rules = list(rule(a > 0))),
-    class = "r8_error_tabular_is_number"
+    class = "r8_error_not_tabular"
   )
 })
 
@@ -388,7 +388,11 @@ test_that("r8validate() requires what r8check() reports", {
     error = identity
   )
   expect_s3_class(e, "r8_value_error")
-  expect_match(conditionMessage(e), "Invalid `x`: 1 of 2 rules holds on 5 rows")
+  expect_match(
+    conditionMessage(e),
+    "`x` breaks its type or its rules. [report_invalid]\n1 of 2 rules holds on 5 rows",
+    fixed = TRUE
+  )
   expect_match(conditionMessage(e), "adult .* 1 row fails")
   expect_s3_class(e$report, "R8::Report")
   expect_error(
@@ -397,10 +401,10 @@ test_that("r8validate() requires what r8check() reports", {
   )
   V <- visits_type("chk3")
   expect_error(r8validate(x, V), class = "r8_error_value_problems")
-  expect_error(r8validate(x, 1), class = "r8_error_table_type_is_number")
+  expect_error(r8validate(x, 1), class = "r8_error_not_table_type")
   expect_error(
     r8validate(x, rule(id > 0)),
-    class = "r8_error_table_type_is_other"
+    class = "r8_error_not_table_type"
   )
 })
 
@@ -439,7 +443,7 @@ test_that("r8validate() of a table gives the problems that the type finds", {
   expect_error(r8validate(1, T), class = "r8_error_value_problems")
   expect_error(
     r8validate(r8convert(good, T), complete = "yes"),
-    class = "r8_error_check_flag_argument"
+    class = "r8_error_value_problems_argument"
   )
 })
 
@@ -450,7 +454,7 @@ test_that("r8to_data_frame() gives the columns as a data frame", {
     r8to_data_frame(r),
     data.frame(a = 1:3, b = c("x", "y", "z"))
   )
-  expect_error(r8to_data_frame(iris), class = "r8_error_check_table")
+  expect_error(r8to_data_frame(iris), class = "r8_error_not_table")
 })
 
 test_that("r8to_data_frame(copy = TRUE) gives columns of their own", {
@@ -470,7 +474,7 @@ test_that("r8to_data_frame(copy = TRUE) gives columns of their own", {
   expect_identical(dim(none), c(4L, 0L))
   expect_error(
     r8to_data_frame(r, copy = NA),
-    class = "r8_error_check_flag_argument"
+    class = "r8_error_value_problems_argument"
   )
   # A change in place of a copy leaves the table as it is.
   skip_if_not_installed("data.table")

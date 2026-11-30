@@ -4,7 +4,7 @@
 
 # An error names the function that refused, by its qualified name, and the
 # user's own call: the outermost frame of an R8 function whose caller is not
-# one, found by the walk of `user_call()`.
+# one, found by the walk of `user_frame()`.
 
 # A closure of the user's: `f` enclosed by an environment of the global
 # environment, outside R8's namespace, whose child the tests run in.
@@ -25,118 +25,114 @@ test_that("each exported function's refusal names its function and the user's ca
   )
   p <- P(x = 1)
   g <- declare_in("calls1", generic("g", params(x)))
-  # Each export with one refusal, the call and the function that refused,
-  # `NULL` where the message's facts do not name it.
+  # Each export with one refusal, by its call; the function that refused is
+  # the export's qualified name.
   refusals <- list(
-    .tabular_columns = list(quote(.tabular_columns(1, "f")), "R8::f"),
-    arg = list(quote(arg()), NULL),
-    arg_array = list(quote(arg_array()), NULL),
-    arg_btree_map = list(quote(arg_btree_map()), NULL),
-    arg_character = list(quote(arg_character()), NULL),
-    arg_date = list(quote(arg_date()), NULL),
-    arg_double = list(quote(arg_double()), NULL),
-    arg_factor = list(quote(arg_factor()), NULL),
-    arg_index_map = list(quote(arg_index_map()), NULL),
-    arg_integer = list(quote(arg_integer()), NULL),
-    arg_json = list(quote(arg_json()), NULL),
-    arg_logical = list(quote(arg_logical()), NULL),
-    arg_matrix = list(quote(arg_matrix()), NULL),
-    arg_posixct = list(quote(arg_posixct()), NULL),
-    arg_raw = list(quote(arg_raw()), NULL),
-    arg_sparse_matrix = list(quote(arg_sparse_matrix()), NULL),
-    arg_table = list(quote(arg_table()), NULL),
-    arg_vec = list(quote(arg_vec()), NULL),
-    btree_map = list(quote(btree_map(1)), NULL),
-    calc = list(quote(calc(age, type = 1)), "R8::calc"),
-    column = list(quote(column(1)), NULL),
-    dyn = list(quote(dyn(1)), NULL),
-    field = list(quote(field(1)), NULL),
-    From = list(quote(From(1)), NULL),
-    generic = list(quote(generic(1, params(x))), NULL),
-    host_class = list(quote(host_class(1)), NULL),
-    impl = list(quote(impl(1, P)), "R8::impl"),
-    impl_method = list(quote(impl_method(1)), "R8::impl_method"),
-    `implement<-` = list(quote(implement(g, P) <- 1), NULL),
-    index_map = list(quote(index_map(1)), NULL),
-    int64 = list(quote(int64(1)), NULL),
-    json_ir = list(quote(json_ir(1)), NULL),
-    new_enum = list(quote(new_enum(1)), NULL),
-    new_function = list(quote(new_function(1, function() 1)), NULL),
-    new_struct = list(quote(new_struct(1)), NULL),
-    new_table_type = list(quote(new_table_type(1)), NULL),
-    new_trait = list(quote(new_trait(1)), NULL),
-    option = list(quote(option(1)), NULL),
-    params = list(quote(params(1)), NULL),
-    r8ambiguities = list(quote(r8ambiguities(1)), "R8::ambiguities"),
-    r8ancestors = list(quote(r8ancestors(1)), "R8::ancestors"),
-    r8annotate = list(quote(r8annotate(1)), NULL),
-    r8bench = list(quote(r8bench(1, gc = "a")), NULL),
-    r8call_from_json = list(
-      quote(r8call_from_json(1, "{}")),
-      "R8::call_from_json"
-    ),
-    r8call_to_json = list(quote(r8call_to_json(1)), NULL),
-    r8check = list(quote(r8check(iris)), "R8::check"),
-    r8check_call = list(quote(r8check_call(1, "{}")), "R8::check_call"),
-    r8clean_names = list(quote(r8clean_names(1)), NULL),
-    r8columns = list(quote(r8columns(1)), NULL),
-    r8conform = list(quote(r8conform(list(x = 1), 1)), "R8::conform"),
-    r8convert = list(quote(r8convert(1, type = 1)), "R8::convert"),
-    r8converter = list(quote(r8converter(1)), "R8::converter"),
-    r8css = list(quote(r8css(1)), NULL),
-    r8drop = list(quote(r8drop(1, "a")), NULL),
-    r8equal = list(quote(r8equal(1, 2)), NULL),
-    r8explain = list(quote(r8explain(1)), NULL),
-    r8filter = list(quote(r8filter(1, rule(a > 1))), NULL),
-    r8from_json = list(quote(r8from_json(1, "{}")), "R8::from_json"),
-    r8hash = list(quote(r8hash(1)), "R8::hash"),
-    r8is_variant = list(quote(r8is_variant(1, "a")), NULL),
-    r8layout = list(quote(r8layout(mean)), "R8::layout"),
-    r8map = list(quote(r8map(1, function(x) x)), NULL),
-    r8method = list(quote(r8method(1)), NULL),
-    r8next_impl = list(quote(r8next_impl(1)), NULL),
-    r8output_type = list(quote(r8output_type(1)), NULL),
-    r8partial_cmp = list(quote(r8partial_cmp(1, 2)), "R8::partial_cmp"),
-    r8preview = list(quote(r8preview(1)), "R8::preview"),
-    r8read_rds = list(quote(r8read_rds(1)), NULL),
-    r8rename = list(quote(r8rename(1, "a", "b")), NULL),
-    r8resolve = list(quote(r8resolve(1)), "R8::resolve"),
-    r8rust_signature = list(quote(r8rust_signature(1)), "R8::rust_signature"),
-    r8schema = list(quote(r8schema(mean)), "R8::schema"),
-    r8select = list(quote(r8select(1, "a")), NULL),
-    r8set = list(quote(r8set(1, list())), NULL),
-    r8size = list(quote(r8size(1)), "R8::size"),
-    r8sort = list(quote(r8sort(1, "a")), NULL),
-    r8span = list(quote(r8span(1)), NULL),
-    r8summarize = list(quote(r8summarize(1, list())), NULL),
-    r8theme = list(quote(r8theme(1)), NULL),
-    r8to_data_frame = list(quote(r8to_data_frame(1)), NULL),
-    r8to_json = list(quote(r8to_json(mean)), "R8::to_json"),
-    r8to_json_schema = list(quote(r8to_json_schema(1)), "R8::to_json_schema"),
-    r8to_raven = list(quote(r8to_raven(1)), "R8::to_raven"),
-    r8upcast = list(quote(r8upcast(p, p)), "R8::upcast"),
-    r8update = list(quote(r8update(1)), "R8::update"),
-    r8validate = list(quote(r8validate(1)), "R8::validate"),
-    r8variant = list(quote(r8variant(1)), NULL),
-    r8write_rds = list(
-      quote(r8write_rds(p, tempfile(), compression = TRUE)),
-      "R8::write_rds"
-    ),
-    Raven = list(quote(Raven(iris)), "R8::Raven"),
-    rule = list(quote(rule(a > 1, id = 1)), NULL),
-    rust = list(quote(rust()), NULL),
-    subtype = list(quote(subtype(1)), NULL),
-    trait_method = list(quote(trait_method(1)), "R8::trait_method"),
-    type_array = list(quote(type_array(1)), NULL),
-    type_character = list(quote(type_character(pattern = 1)), NULL),
-    type_double = list(quote(type_double(min = "a")), NULL),
-    type_factor = list(quote(type_factor(levels = 1)), NULL),
-    type_integer = list(quote(type_integer(min = "a")), NULL),
-    type_matrix = list(quote(type_matrix(1)), NULL),
-    type_sparse_matrix = list(quote(type_sparse_matrix(1)), NULL),
-    type_table = list(quote(type_table(columns = 1)), NULL),
-    variant = list(quote(variant(1)), NULL),
-    vec = list(quote(vec(1)), NULL)
+    .argument_value = quote(.argument_value(0, "n", type_integer(min = 1L))),
+    .refuse_argument = quote(.refuse_argument("type", 1, "table_type")),
+    .tabular_columns = quote(.tabular_columns(1)),
+    arg = quote(arg()),
+    arg_array = quote(arg_array()),
+    arg_btree_map = quote(arg_btree_map()),
+    arg_character = quote(arg_character()),
+    arg_date = quote(arg_date()),
+    arg_double = quote(arg_double()),
+    arg_factor = quote(arg_factor()),
+    arg_index_map = quote(arg_index_map()),
+    arg_integer = quote(arg_integer()),
+    arg_json = quote(arg_json()),
+    arg_logical = quote(arg_logical()),
+    arg_matrix = quote(arg_matrix()),
+    arg_posixct = quote(arg_posixct()),
+    arg_raw = quote(arg_raw()),
+    arg_sparse_matrix = quote(arg_sparse_matrix()),
+    arg_table = quote(arg_table()),
+    arg_vec = quote(arg_vec()),
+    btree_map = quote(btree_map(1)),
+    calc = quote(calc(age, type = 1)),
+    column = quote(column(1)),
+    dyn = quote(dyn(1)),
+    field = quote(field(1)),
+    From = quote(From(1)),
+    generic = quote(generic(1, params(x))),
+    host_class = quote(host_class(1)),
+    impl = quote(impl(1, P)),
+    impl_method = quote(impl_method(1)),
+    `implement<-` = quote(implement(g, P) <- 1),
+    index_map = quote(index_map(1)),
+    int64 = quote(int64(1)),
+    json_ir = quote(json_ir(1)),
+    new_enum = quote(new_enum(1)),
+    new_function = quote(new_function(1, function() 1)),
+    new_struct = quote(new_struct(1)),
+    new_table_type = quote(new_table_type(1)),
+    new_trait = quote(new_trait(1)),
+    option = quote(option(1)),
+    params = quote(params(1)),
+    r8ambiguities = quote(r8ambiguities(1)),
+    r8ancestors = quote(r8ancestors(1)),
+    r8annotate = quote(r8annotate(1)),
+    r8bench = quote(r8bench(1, gc = "a")),
+    r8call_from_json = quote(r8call_from_json(1, "{}")),
+    r8call_to_json = quote(r8call_to_json(1)),
+    r8check = quote(r8check(iris)),
+    r8check_call = quote(r8check_call(1, "{}")),
+    r8clean_names = quote(r8clean_names(1)),
+    r8columns = quote(r8columns(1)),
+    r8conform = quote(r8conform(list(x = 1), 1)),
+    r8convert = quote(r8convert(1, type = 1)),
+    r8converter = quote(r8converter(1)),
+    r8css = quote(r8css(1)),
+    r8drop = quote(r8drop(1, "a")),
+    r8equal = quote(r8equal(1, 2)),
+    r8explain = quote(r8explain(1)),
+    r8filter = quote(r8filter(1, rule(a > 1))),
+    r8from_json = quote(r8from_json(1, "{}")),
+    r8hash = quote(r8hash(1)),
+    r8is_variant = quote(r8is_variant(1, "a")),
+    r8layout = quote(r8layout(mean)),
+    r8map = quote(r8map(1, function(x) x)),
+    r8method = quote(r8method(1)),
+    r8next_impl = quote(r8next_impl(1)),
+    r8output_type = quote(r8output_type(1)),
+    r8partial_cmp = quote(r8partial_cmp(1, 2)),
+    r8preview = quote(r8preview(1)),
+    r8read_rds = quote(r8read_rds(1)),
+    r8rename = quote(r8rename(1, "a", "b")),
+    r8resolve = quote(r8resolve(1)),
+    r8rust_signature = quote(r8rust_signature(1)),
+    r8schema = quote(r8schema(mean)),
+    r8select = quote(r8select(1, "a")),
+    r8set = quote(r8set(1, list())),
+    r8size = quote(r8size(1)),
+    r8sort = quote(r8sort(1, "a")),
+    r8span = quote(r8span(1)),
+    r8summarize = quote(r8summarize(1, list())),
+    r8theme = quote(r8theme(1)),
+    r8to_data_frame = quote(r8to_data_frame(1)),
+    r8to_json = quote(r8to_json(mean)),
+    r8to_json_schema = quote(r8to_json_schema(1)),
+    r8to_raven = quote(r8to_raven(1)),
+    r8upcast = quote(r8upcast(p, p)),
+    r8update = quote(r8update(1)),
+    r8validate = quote(r8validate(1)),
+    r8variant = quote(r8variant(1)),
+    r8write_rds = quote(r8write_rds(p, tempfile(), compression = TRUE)),
+    Raven = quote(Raven(iris)),
+    rule = quote(rule(a > 1, id = 1)),
+    rust = quote(rust()),
+    subtype = quote(subtype(1)),
+    trait_method = quote(trait_method(1)),
+    type_array = quote(type_array(1)),
+    type_character = quote(type_character(pattern = 1)),
+    type_double = quote(type_double(min = "a")),
+    type_factor = quote(type_factor(levels = 1)),
+    type_integer = quote(type_integer(min = "a")),
+    type_matrix = quote(type_matrix(1)),
+    type_sparse_matrix = quote(type_sparse_matrix(1)),
+    type_table = quote(type_table(columns = 1)),
+    variant = quote(variant(1)),
+    vec = quote(vec(1))
   )
   # The exports without a refusal of R8's to test: trait objects, functions of
   # no argument, functions whose refusals R or the binding raises, `val()`,
@@ -168,10 +164,13 @@ test_that("each exported function's refusal names its function and the user's ca
   )
   expect_setequal(c(names(refusals), without), getNamespaceExports("R8"))
   for (name in names(refusals)) {
-    e <- condition_of(suppressWarnings(eval(refusals[[name]][[1L]])))
+    e <- condition_of(suppressWarnings(eval(refusals[[name]])))
     expect_s3_class(e, "r8_error")
-    expect_true("function" %in% names(e), info = name)
-    expect_identical(e[["function"]], refusals[[name]][[2L]], info = name)
+    expect_identical(
+      e[["function"]],
+      r8_qualified_names("R8", name),
+      info = name
+    )
     expect_identical(conditionCall(e)[[1L]], as.name(name), info = name)
   }
 })
@@ -348,7 +347,7 @@ test_that("R prints the user's call before the headline", {
   expect_identical(out[[1L]], "Error in r8upcast(p, p) : ")
   expect_identical(
     out[[2L]],
-    "  `type` is a value, not a struct type. [struct_type_is_value]"
+    "  `type` is a value, not a struct type. [not_struct_type]"
   )
   expect_identical(out[[3L]], "  Expected:   an R8 struct type object")
   # A warning names the user's call too.
@@ -362,7 +361,7 @@ test_that("R prints the user's call before the headline", {
   ))
   expect_s3_class(w, "r8_warning_declaration_leaves_stale")
   expect_identical(conditionCall(w)[[1L]], quote(new_struct))
-  expect_null(w[["function"]])
+  expect_identical(w[["function"]], "R8::new_struct")
 })
 
 test_that(".user_call() gives the user's call to a package of R8's runtime", {

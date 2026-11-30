@@ -103,7 +103,7 @@ test_that("replacing a field returns a new, validated value", {
   expect_error(y$ratio <- 2, "above_max", class = "r8_value_error")
   expect_error(y$seed <- 10L, "seed_below_count", class = "r8_value_error")
   expect_error(y[1] <- list(3), class = "r8_value_error")
-  expect_error(names(y) <- letters[1:9], class = "r8_value_error")
+  expect_error(names(y) <- letters[1:9], class = "r8_error_attr_set_of_value")
   expect_identical(y$count, 4L)
 })
 

@@ -1,0 +1,1311 @@
+//! The records of an argument related to another argument, to the table, or
+//! to a function ([`Relation`]); of an operation of another interface that R8
+//! provides through its own function ([`Operation`]); and of an error of a
+//! function that R8 called for the user ([`Called`]).
+//!
+//! A relation's Received is the one object at fault, usually a name; a
+//! conflict of arguments that each pass their types is a rule over the call's
+//! arguments ([`crate::arguments::rules`]). An operation and a called function
+//! are errors of state, without Expected and Received.
+//!
+//! spec: R8/class-system#declaring-types-in-r
+
+use super::call::{call, hole, reference};
+use super::{Condition, PairKind, Received, Refusal, Severity, StateKind, Suggestion};
+use crate::problem::Syntax;
+
+/// Items separated by commas, the last after `or`.
+fn or_list(items: &[String]) -> String {
+    match items {
+        [] => String::new(),
+        [a] => a.clone(),
+        [a, b] => format!("{a} or {b}"),
+        _ => format!(
+            "{}, or {}",
+            items[..items.len() - 1].join(", "),
+            items[items.len() - 1]
+        ),
+    }
+}
+
+/// Items separated by commas, the last after `and`.
+fn and_list(items: &[String]) -> String {
+    match items {
+        [] => String::new(),
+        [a] => a.clone(),
+        [a, b] => format!("{a} and {b}"),
+        _ => format!(
+            "{}, and {}",
+            items[..items.len() - 1].join(", "),
+            items[items.len() - 1]
+        ),
+    }
+}
+
+/// The names `names`, each written by the syntax `s`.
+fn names(names: &[String], s: &dyn Syntax) -> Vec<String> {
+    names.iter().map(|n| s.name(n)).collect()
+}
+
+/// What a typed function lacks that `map()` needs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MapNeed {
+    /// A first parameter that declares its type, which takes each item.
+    ItemType,
+    /// A return type, whose container collects the results.
+    ReturnType,
+    /// `args` without the parameter that takes each item.
+    ItemNotInArgs,
+    /// A return type of one value of a column, over the columns of a table.
+    ScalarReturn,
+}
+
+/// Whose column a new name takes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ColumnOf {
+    /// A column of the table.
+    Table,
+    /// A key column of a summary.
+    Keys,
+}
+
+/// An argument related to another argument, to the table, or to a function.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Relation {
+    /// A new name that a column has: `rownames_to`, or a summary named as a
+    /// key column.
+    ColumnExists {
+        /// The argument that names it.
+        argument: String,
+        /// The name.
+        name: String,
+        /// Whose column has it.
+        of: ColumnOf,
+        /// The name, as the host describes it.
+        received: Received,
+    },
+    /// A key column of a map that `columns` names too.
+    KeyColumnMapped {
+        /// The column.
+        name: String,
+        /// The name, as the host describes it.
+        received: Received,
+    },
+    /// A name that an argument holds twice.
+    NameRepeated {
+        /// The argument.
+        argument: String,
+        /// The name.
+        name: String,
+        /// The name, as the host describes it.
+        received: Received,
+    },
+    /// An entry of `columns` that is null.
+    ColumnNull {
+        /// The column.
+        name: String,
+        /// The entry, as the host describes it.
+        received: Received,
+    },
+    /// `by` without an entry that aggregates the rows of its groups.
+    ByWithoutAggregate {
+        /// `by`, as the host describes it.
+        received: Received,
+    },
+    /// `columns` or `by` for a map over a list or a vector.
+    ColumnsOfItems {
+        /// `x`, as the host describes it.
+        received: Received,
+    },
+    /// `args` of a map of a calc(), which takes none.
+    ArgsOfCalc {
+        /// `args`, as the host describes it.
+        received: Received,
+    },
+    /// A constant argument of a map over a table's columns that is not one
+    /// value.
+    ArgsNotOneValue {
+        /// The argument's name in `args`.
+        name: String,
+        /// The argument, as the host describes it.
+        received: Received,
+    },
+    /// A name in `args` that is no parameter of the function mapped.
+    UnknownParameter {
+        /// The typed function, by its qualified name.
+        function: String,
+        /// The name.
+        name: String,
+        /// The function's parameters after the first.
+        parameters: Vec<String>,
+        /// The name, as the host describes it.
+        received: Received,
+    },
+    /// A typed function that `map()` cannot call on each item.
+    NotMappable {
+        /// The typed function, by its qualified name.
+        function: String,
+        /// What it lacks.
+        need: MapNeed,
+        /// The parameter that takes each item, for [`MapNeed::ItemNotInArgs`].
+        item: Option<String>,
+        /// The function, as the host describes it.
+        received: Received,
+    },
+    /// Neither `type` nor `rules` given to a check.
+    TypeAndRulesNull {
+        /// The function, by its qualified name, such as `R8::check`.
+        function: String,
+        /// `type`, as the host describes it.
+        received: Received,
+    },
+    /// An ID of a rule given that a rule of the type has.
+    RuleIdRepeated {
+        /// The ID.
+        id: String,
+        /// The ID, as the host describes it.
+        received: Received,
+    },
+    /// The name of a rule in a list of rules that is not an R8 name.
+    RuleNameInvalid {
+        /// The argument.
+        argument: String,
+        /// The name.
+        name: String,
+        /// Why it is not an R8 name.
+        why: String,
+        /// The name, as the host describes it.
+        received: Received,
+    },
+    /// A rule named in a list of rules that has an ID of its own.
+    RuleNamedWithId {
+        /// The argument.
+        argument: String,
+        /// The name.
+        name: String,
+        /// The rule's ID.
+        id: String,
+        /// The name, as the host describes it.
+        received: Received,
+    },
+    /// A rule with `when` combined with another.
+    RuleWithWhen {
+        /// The operator, such as `&`.
+        operator: String,
+        /// The rule, as the host describes it.
+        received: Received,
+    },
+    /// A package of `load` that is not installed.
+    PackageNotInstalled {
+        /// The package.
+        package: String,
+        /// The name, as the host describes it.
+        received: Received,
+    },
+    /// The text of a document that is not valid UTF-8.
+    JsonNotUtf8 {
+        /// The text, as the host describes it.
+        received: Received,
+    },
+    /// A type that is not an ancestor of a value's type.
+    NotAncestor {
+        /// The type, by its qualified name.
+        target: String,
+        /// The value's type, by its qualified name.
+        source: String,
+        /// The ancestors of the value's type.
+        ancestors: Vec<String>,
+        /// The type, as the host describes it.
+        received: Received,
+    },
+    /// A type declared against another declaration of its parent than the
+    /// registered one.
+    TypeStale {
+        /// The type, by its qualified name.
+        type_name: String,
+        /// Its parent, by its qualified name.
+        parent: String,
+        /// The type or the value, as the host describes it.
+        received: Received,
+    },
+    /// A value whose type object is in no loaded namespace.
+    TypeObjectNotLoaded {
+        /// The type, by its qualified name.
+        type_name: String,
+        /// The value, as the host describes it.
+        received: Received,
+    },
+    /// An object of the class of an R8 value that is not one.
+    ValueWithoutIdentity {
+        /// The object, as the host describes it.
+        received: Received,
+    },
+    /// An argument of `explain()` that is not a call of a table function that
+    /// it explains.
+    ExplainCall {
+        /// The argument, as the host describes it.
+        received: Received,
+    },
+    /// A typed function with parameters that a document cannot hold.
+    FunctionNotDocumented {
+        /// The function, by its qualified name.
+        function: String,
+        /// The parameters.
+        parameters: Vec<String>,
+        /// The function, as the host describes it.
+        received: Received,
+    },
+    /// The arguments of a call document that match no parameter.
+    CallArgumentsUnmatched {
+        /// The function, by its qualified name.
+        function: String,
+        /// Its parameters.
+        parameters: Vec<String>,
+        /// The arguments, as the host describes them.
+        received: Received,
+    },
+    /// A rule after the comma of an index of a table.
+    RuleAfterComma {
+        /// The rule, as the host describes it.
+        received: Received,
+    },
+    /// A condition of an index of rows that is missing in rows.
+    ConditionMissing {
+        /// The rows where it is missing.
+        rows: u64,
+        /// The condition, as the host writes it.
+        condition: String,
+        /// The condition's values, as the host describes them.
+        received: Received,
+    },
+    /// A name of `context` that is no pending context field.
+    ContextUnknown {
+        /// The value's type, by its qualified name.
+        type_name: String,
+        /// The name.
+        name: String,
+        /// The pending context fields.
+        pending: Vec<String>,
+        /// The name, as the host describes it.
+        received: Received,
+    },
+    /// A name that is no field of a value's type.
+    UnknownField {
+        /// The type, by its qualified name, and its variant after `@`.
+        type_name: String,
+        /// The name.
+        name: String,
+        /// The type's fields.
+        fields: Vec<String>,
+        /// The name, as the host describes it.
+        received: Received,
+    },
+    /// New values of fields whose number differs from the fields'.
+    ValuesCount {
+        /// The fields of the index.
+        fields: u64,
+        /// The values.
+        values: u64,
+        /// The values, as the host describes them.
+        received: Received,
+    },
+    /// New values of fields named otherwise than the fields of the index.
+    ValuesNames {
+        /// The fields of the index.
+        fields: Vec<String>,
+        /// The values, as the host describes them.
+        received: Received,
+    },
+    /// The result of a From impl that is no value of its target.
+    FromImplResult {
+        /// The source, as the impl names it.
+        source: String,
+        /// The target, by its qualified name.
+        target: String,
+        /// The result, as the host describes it.
+        received: Received,
+    },
+    /// An index that reads a column of the table as a variable of the host.
+    IndexReadsColumn {
+        /// The column.
+        name: String,
+        /// The rule that the index means, as the host writes it, for an
+        /// index of rows.
+        rule: Option<String>,
+        /// The index of columns by name, as the host writes it.
+        by_name: Option<String>,
+        /// The name, as the host describes it.
+        received: Received,
+    },
+    /// A name that is no variant of an enum.
+    UnknownVariant {
+        /// The enum, by its qualified name.
+        type_name: String,
+        /// The name.
+        name: String,
+        /// The variants.
+        variants: Vec<String>,
+        /// The name, as the host describes it.
+        received: Received,
+    },
+    /// A value with fields that `resolve()` has not filled.
+    PendingFields {
+        /// The value's type, by its qualified name.
+        type_name: String,
+        /// The fields and who fills each, `context` or `computed`.
+        fields: Vec<(String, String)>,
+        /// The value, as the host describes it.
+        received: Received,
+    },
+    /// The result of a `PartialOrd` impl other than an ordering.
+    PartialCmpResult {
+        /// The type, by its qualified name.
+        type_name: String,
+        /// The result, as the host describes it.
+        received: Received,
+    },
+    /// The result of a replacement method that is no value of its argument's
+    /// type.
+    ReplacementType {
+        /// The method, as the host writes it, such as ``method `lo<-` of
+        /// `demo::Bounds` ``.
+        what: String,
+        /// The argument's type, by its qualified name.
+        type_name: String,
+        /// The result, as the host describes it.
+        received: Received,
+    },
+    /// A table that breaks its type or its rules, at a validation.
+    ReportInvalid {
+        /// The table, as the call names it.
+        name: String,
+        /// The table, as the host describes it.
+        received: Received,
+    },
+    /// A data frame with row names other than 1 to n.
+    RownamesRefused {
+        /// The data frame, as the host describes it.
+        received: Received,
+    },
+    /// A column of a table constructor without a name.
+    ColumnWithoutName {
+        /// The constructor, by its qualified name.
+        constructor: String,
+        /// The columns, as the host describes them.
+        received: Received,
+    },
+    /// The columns of an impl of `Tabular` that are no named list.
+    TabularColumnsResult {
+        /// The classes of the object.
+        classes: Vec<String>,
+        /// The result, as the host describes it.
+        received: Received,
+    },
+}
+
+impl Refusal for Relation {
+    fn code(&self) -> String {
+        match self {
+            Relation::ColumnExists { .. } => "column_exists",
+            Relation::KeyColumnMapped { .. } => "key_column_mapped",
+            Relation::NameRepeated { .. } => "name_repeated",
+            Relation::ColumnNull { .. } => "column_null",
+            Relation::ByWithoutAggregate { .. } => "by_without_aggregate",
+            Relation::ColumnsOfItems { .. } => "columns_of_items",
+            Relation::ArgsOfCalc { .. } => "args_of_calc",
+            Relation::ArgsNotOneValue { .. } => "args_not_one_value",
+            Relation::UnknownParameter { .. } => "unknown_parameter",
+            Relation::NotMappable { .. } => "not_mappable_function",
+            Relation::TypeAndRulesNull { .. } => "type_and_rules_null",
+            Relation::RuleIdRepeated { .. } => "rule_id_repeated",
+            Relation::RuleNameInvalid { .. } => "rule_name_invalid",
+            Relation::RuleNamedWithId { .. } => "rule_named_with_id",
+            Relation::RuleWithWhen { .. } => "rule_with_when",
+            Relation::PackageNotInstalled { .. } => "package_not_installed",
+            Relation::JsonNotUtf8 { .. } => "json_not_utf8",
+            Relation::NotAncestor { .. } => "not_ancestor",
+            Relation::TypeStale { .. } => "type_stale",
+            Relation::TypeObjectNotLoaded { .. } => "type_object_not_loaded",
+            Relation::ValueWithoutIdentity { .. } => "value_without_identity",
+            Relation::ExplainCall { .. } => "explain_call",
+            Relation::FunctionNotDocumented { .. } => "function_not_documented",
+            Relation::CallArgumentsUnmatched { .. } => "call_arguments_unmatched",
+            Relation::RuleAfterComma { .. } => "rule_after_comma",
+            Relation::ConditionMissing { .. } => "condition_missing",
+            Relation::ContextUnknown { .. } => "context_unknown",
+            Relation::UnknownField { .. } => "unknown_field",
+            Relation::ValuesCount { .. } => "values_count",
+            Relation::ValuesNames { .. } => "values_names",
+            Relation::FromImplResult { .. } => "from_impl_result",
+            Relation::IndexReadsColumn { .. } => "index_reads_column",
+            Relation::UnknownVariant { .. } => "unknown_variant",
+            Relation::PendingFields { .. } => "pending_fields",
+            Relation::PartialCmpResult { .. } => "partial_cmp_result",
+            Relation::ReplacementType { .. } => "replacement_type",
+            Relation::ReportInvalid { .. } => "report_invalid",
+            Relation::RownamesRefused { .. } => "rownames_refused",
+            Relation::ColumnWithoutName { .. } => "column_without_name",
+            Relation::TabularColumnsResult { .. } => "tabular_columns_result",
+        }
+        .to_string()
+    }
+
+    fn kind(&self) -> PairKind {
+        match self {
+            Relation::NotAncestor { .. }
+            | Relation::TypeStale { .. }
+            | Relation::TypeObjectNotLoaded { .. }
+            | Relation::ValueWithoutIdentity { .. }
+            | Relation::RuleWithWhen { .. }
+            | Relation::JsonNotUtf8 { .. }
+            | Relation::PackageNotInstalled { .. }
+            | Relation::FunctionNotDocumented { .. } => PairKind::Type,
+            Relation::FromImplResult { .. }
+            | Relation::PartialCmpResult { .. }
+            | Relation::ReplacementType { .. }
+            | Relation::TabularColumnsResult { .. } => PairKind::Result,
+            Relation::RuleAfterComma { .. }
+            | Relation::ConditionMissing { .. }
+            | Relation::ContextUnknown { .. }
+            | Relation::UnknownField { .. }
+            | Relation::ValuesCount { .. }
+            | Relation::ValuesNames { .. }
+            | Relation::IndexReadsColumn { .. }
+            | Relation::UnknownVariant { .. }
+            | Relation::PendingFields { .. }
+            | Relation::ReportInvalid { .. }
+            | Relation::RownamesRefused { .. }
+            | Relation::ColumnWithoutName { .. } => PairKind::Value,
+            _ => PairKind::Argument,
+        }
+    }
+
+    fn headline(&self, s: &dyn Syntax) -> String {
+        match self {
+            Relation::ColumnExists {
+                argument, name, of, ..
+            } => format!(
+                "{} names {}, a {} of the table.",
+                s.name(argument),
+                s.name(name),
+                match of {
+                    ColumnOf::Table => "column",
+                    ColumnOf::Keys => "key column",
+                }
+            ),
+            Relation::KeyColumnMapped { name, .. } => format!(
+                "{} is a key column and a column of `columns`.",
+                s.name(name)
+            ),
+            Relation::NameRepeated { argument, name, .. } => {
+                format!("{} names {} twice.", s.name(argument), s.name(name))
+            }
+            Relation::ColumnNull { name, .. } => {
+                format!("The entry {} of `columns` is null.", s.name(name))
+            }
+            Relation::ByWithoutAggregate { .. } => {
+                "`by` groups rows for no entry that aggregates them.".to_string()
+            }
+            Relation::ColumnsOfItems { .. } => {
+                "`columns` and `by` choose columns of a table, and `x` is a list or a vector."
+                    .to_string()
+            }
+            Relation::ArgsOfCalc { .. } => "`f` is a calc(), which takes no `args`.".to_string(),
+            Relation::ArgsNotOneValue { name, .. } => format!(
+                "The constant argument {} of `args` holds other than one value.",
+                s.name(name)
+            ),
+            Relation::UnknownParameter { function, name, .. } => {
+                format!("{} is not a parameter of `{function}`.", s.name(name))
+            }
+            Relation::NotMappable { function, need, .. } => match need {
+                MapNeed::ItemType => format!(
+                    "The first parameter of `{function}`, which takes each item, declares no type."
+                ),
+                MapNeed::ReturnType => format!("`{function}` declares no return type."),
+                MapNeed::ItemNotInArgs => {
+                    format!("`args` gives the parameter of `{function}` that takes each item.")
+                }
+                MapNeed::ScalarReturn => {
+                    format!("`{function}` returns another type than one value of a column.")
+                }
+            },
+            Relation::TypeAndRulesNull { .. } => "`type` and `rules` are both null.".to_string(),
+            Relation::RuleIdRepeated { id, .. } => format!(
+                "A rule of `rules` and a rule of the type have the ID {}.",
+                s.name(id)
+            ),
+            Relation::RuleNameInvalid { argument, name, .. } => format!(
+                "The name {} of a rule in {} is not an R8 name.",
+                s.name(name),
+                s.name(argument)
+            ),
+            Relation::RuleNamedWithId {
+                argument, name, id, ..
+            } => format!(
+                "The rule named {} in {} has the ID {}.",
+                s.name(name),
+                s.name(argument),
+                s.name(id)
+            ),
+            Relation::RuleWithWhen { operator, .. } => {
+                format!("`{operator}` combines a rule that has `when`.")
+            }
+            Relation::PackageNotInstalled { package, .. } => {
+                format!("The package {} is not installed.", s.name(package))
+            }
+            Relation::JsonNotUtf8 { .. } => "`json` is not valid UTF-8.".to_string(),
+            Relation::NotAncestor { target, source, .. } => {
+                format!("`{target}` is not an ancestor of `{source}`.")
+            }
+            Relation::TypeStale {
+                type_name, parent, ..
+            } => format!(
+                "`{type_name}` is declared against another declaration of `{parent}` than the registered one."
+            ),
+            Relation::TypeObjectNotLoaded { type_name, .. } => {
+                format!("The type object of `{type_name}` is in no loaded namespace.")
+            }
+            Relation::ValueWithoutIdentity { .. } => {
+                "`x` has the class of an R8 value and is not one.".to_string()
+            }
+            Relation::ExplainCall { .. } => format!(
+                "{} takes a call of a table function.",
+                s.call(&call("R8::explain", &[]))
+            ),
+            Relation::FunctionNotDocumented {
+                function,
+                parameters,
+                ..
+            } => format!(
+                "`{function}` has parameters that a document cannot hold: {}.",
+                and_list(&names(parameters, s))
+            ),
+            Relation::CallArgumentsUnmatched { function, .. } => {
+                format!("An argument of the call matches no parameter of `{function}`.")
+            }
+            Relation::RuleAfterComma { .. } => {
+                "A rule chooses rows, which an index takes before its comma.".to_string()
+            }
+            Relation::ConditionMissing {
+                rows, condition, ..
+            } => format!(
+                "The condition `{condition}` is missing in {}.",
+                crate::message::counted(*rows, "row", "rows")
+            ),
+            Relation::ContextUnknown {
+                type_name, name, ..
+            } => format!(
+                "`context` names {}, which is no pending context field of `{type_name}`.",
+                s.name(name)
+            ),
+            Relation::UnknownField {
+                type_name, name, ..
+            } => format!("{} is not a field of `{type_name}`.", s.name(name)),
+            Relation::ValuesCount { fields, values, .. } => format!(
+                "`value` holds {} for {}.",
+                crate::message::counted(*values, "value", "values"),
+                crate::message::counted(*fields, "field", "fields")
+            ),
+            Relation::ValuesNames { .. } => {
+                "The names of `value` differ from the fields of the index.".to_string()
+            }
+            Relation::FromImplResult { source, target, .. } => {
+                format!("The From impl of `{target}` for {source} returned no value of `{target}`.")
+            }
+            Relation::IndexReadsColumn { name, .. } => format!(
+                "The index reads {}, a column of the table and no variable.",
+                s.name(name)
+            ),
+            Relation::UnknownVariant {
+                type_name, name, ..
+            } => format!("{} is not a variant of `{type_name}`.", s.name(name)),
+            Relation::PendingFields {
+                type_name, fields, ..
+            } => {
+                let shown: Vec<String> = fields
+                    .iter()
+                    .map(|(f, p)| format!("{} ({p})", s.name(f)))
+                    .collect();
+                format!("`{type_name}` has pending fields: {}.", and_list(&shown))
+            }
+            Relation::PartialCmpResult { type_name, .. } => {
+                format!("The PartialOrd impl of `{type_name}` returned no ordering.")
+            }
+            Relation::ReplacementType {
+                what, type_name, ..
+            } => format!("The replacement {what} returned no value of `{type_name}`."),
+            Relation::ReportInvalid { name, .. } => {
+                format!("{} breaks its type or its rules.", s.name(name))
+            }
+            Relation::RownamesRefused { .. } => {
+                "The data frame has row names other than 1 to n.".to_string()
+            }
+            Relation::ColumnWithoutName { constructor, .. } => format!(
+                "A column of {} has no name.",
+                s.call(&call(constructor, &[]))
+            ),
+            Relation::TabularColumnsResult { classes, .. } => {
+                let c: Vec<String> = classes.iter().map(|c| format!("`{c}`")).collect();
+                format!(
+                    "The impl of `R8::Tabular` for {} gives no named list of columns.",
+                    and_list(&c)
+                )
+            }
+        }
+    }
+
+    fn expected(&self, s: &dyn Syntax) -> String {
+        match self {
+            Relation::ColumnExists { of, .. } => match of {
+                ColumnOf::Table => "the name of a new column".to_string(),
+                ColumnOf::Keys => "a name that no key column has".to_string(),
+            },
+            Relation::KeyColumnMapped { .. } => {
+                "columns other than the key columns of `by`".to_string()
+            }
+            Relation::NameRepeated { .. } => "names that differ".to_string(),
+            Relation::ColumnNull { .. } => {
+                "a column for each name: a vector, or a calc()".to_string()
+            }
+            Relation::ByWithoutAggregate { .. } => {
+                "a calc() entry that aggregates, such as calc(n())".to_string()
+            }
+            Relation::ColumnsOfItems { .. } => {
+                "a table where `columns` or `by` is given".to_string()
+            }
+            Relation::ArgsOfCalc { .. } => {
+                "no `args`; a calc() reads columns and val()".to_string()
+            }
+            Relation::ArgsNotOneValue { .. } => {
+                "one value for each constant argument, such as args = list(trim = 0.2)".to_string()
+            }
+            Relation::UnknownParameter { parameters, .. } => {
+                if parameters.is_empty() {
+                    "no constant argument; the function has one parameter".to_string()
+                } else {
+                    format!("one of the parameters {}", or_list(&names(parameters, s)))
+                }
+            }
+            Relation::NotMappable { need, item, .. } => match need {
+                MapNeed::ItemType => {
+                    "a typed function whose first parameter declares its type, such as function(x = arg_double(), ...)".to_string()
+                }
+                MapNeed::ReturnType => {
+                    "a typed function with a return type, whose container collects the results".to_string()
+                }
+                MapNeed::ItemNotInArgs => format!(
+                    "`args` for the parameters other than {}",
+                    s.name(item.as_deref().unwrap_or("x"))
+                ),
+                MapNeed::ScalarReturn => {
+                    "a typed function that returns one logical, integer, double, character, date, or date-time value".to_string()
+                }
+            },
+            Relation::TypeAndRulesNull { .. } => "`type`, `rules`, or both".to_string(),
+            Relation::RuleIdRepeated { .. } => {
+                "IDs other than those of the type's rules".to_string()
+            }
+            Relation::RuleNameInvalid { why, .. } => {
+                format!("an R8 name, the rule's ID{why}")
+            }
+            Relation::RuleNamedWithId { .. } => {
+                "the name in the list or the `id` of rule(), one of the two".to_string()
+            }
+            Relation::RuleWithWhen { .. } => "rules without `when`, each one condition".to_string(),
+            Relation::PackageNotInstalled { .. } => "an installed package".to_string(),
+            Relation::JsonNotUtf8 { .. } => "text in UTF-8".to_string(),
+            Relation::NotAncestor { ancestors, .. } => {
+                if ancestors.is_empty() {
+                    "an ancestor; the type extends none".to_string()
+                } else {
+                    let a: Vec<String> = ancestors.iter().map(|x| format!("`{x}`")).collect();
+                    format!("one of the ancestors {}", or_list(&a))
+                }
+            }
+            Relation::TypeStale { parent, .. } => {
+                format!("a type declared against the registered declaration of `{parent}`")
+            }
+            Relation::TypeObjectNotLoaded { .. } => {
+                "a value whose type object is in a loaded namespace".to_string()
+            }
+            Relation::ValueWithoutIdentity { .. } => {
+                "an R8 value, constructed by its type".to_string()
+            }
+            Relation::ExplainCall { .. } => {
+                let calls: Vec<String> = ["R8::map", "R8::summarize", "R8::set"]
+                    .iter()
+                    .map(|f| s.call(&call(f, &[])))
+                    .collect();
+                format!("a call of {}, unevaluated", or_list(&calls))
+            }
+            Relation::FunctionNotDocumented { .. } => {
+                "a typed function whose parameters have a JSON form".to_string()
+            }
+            Relation::CallArgumentsUnmatched { parameters, .. } => {
+                format!(
+                    "arguments of the parameters {}",
+                    and_list(&names(parameters, s))
+                )
+            }
+            Relation::RuleAfterComma { .. } => "a rule before the comma, x[rule, ]".to_string(),
+            Relation::ConditionMissing { .. } => "TRUE or FALSE in each row".to_string(),
+            Relation::ContextUnknown {
+                type_name, pending, ..
+            } => {
+                if pending.is_empty() {
+                    format!("no context; `{type_name}` has no pending context field")
+                } else {
+                    format!(
+                        "a pending context field: {}",
+                        or_list(&names(pending, s))
+                    )
+                }
+            }
+            Relation::UnknownField {
+                type_name, fields, ..
+            } => {
+                if fields.is_empty() {
+                    format!("no field; `{type_name}` has none")
+                } else {
+                    format!("one of the fields {}", or_list(&names(fields, s)))
+                }
+            }
+            Relation::ValuesCount { fields, .. } => format!(
+                "one new value for each field of the index, {}",
+                crate::message::counted(*fields, "value", "values")
+            ),
+            Relation::ValuesNames { fields, .. } => format!(
+                "the names {}, or no names",
+                and_list(&names(fields, s))
+            ),
+            Relation::FromImplResult { target, .. } => format!("a value of `{target}`"),
+            Relation::IndexReadsColumn { rule, by_name, .. } => match (rule, by_name) {
+                (Some(r), _) => format!("a rule for a condition on columns, {r}"),
+                (None, Some(b)) => format!("the names of columns, {b}"),
+                _ => "the names of columns or a rule".to_string(),
+            },
+            Relation::UnknownVariant { variants, .. } => {
+                format!("one of the variants {}", or_list(&names(variants, s)))
+            }
+            Relation::PendingFields { .. } => "a value without pending fields".to_string(),
+            Relation::PartialCmpResult { .. } => {
+                "-1L, 0L, or 1L, or NA where the values have no order".to_string()
+            }
+            Relation::ReplacementType { type_name, .. } => {
+                format!("a value of `{type_name}`, such as x after x$field <- value")
+            }
+            Relation::ReportInvalid { .. } => {
+                "a table that holds its type and its rules".to_string()
+            }
+            Relation::RownamesRefused { .. } => {
+                "a data frame whose row names are 1 to n".to_string()
+            }
+            Relation::ColumnWithoutName { constructor, .. } => format!(
+                "columns by name, such as {}",
+                s.call(&call(
+                    constructor,
+                    &[("a", serde_json::json!([1, 2])), ("b", serde_json::json!(["x", "y"]))]
+                ))
+            ),
+            Relation::TabularColumnsResult { .. } => {
+                "a named list of columns, such as list(a = 1:2, b = c(\"x\", \"y\"))".to_string()
+            }
+        }
+    }
+
+    fn received(&self) -> Received {
+        match self {
+            Relation::ColumnExists { received, .. }
+            | Relation::KeyColumnMapped { received, .. }
+            | Relation::NameRepeated { received, .. }
+            | Relation::ColumnNull { received, .. }
+            | Relation::ByWithoutAggregate { received }
+            | Relation::ColumnsOfItems { received }
+            | Relation::ArgsOfCalc { received }
+            | Relation::ArgsNotOneValue { received, .. }
+            | Relation::UnknownParameter { received, .. }
+            | Relation::NotMappable { received, .. }
+            | Relation::TypeAndRulesNull { received, .. }
+            | Relation::RuleIdRepeated { received, .. }
+            | Relation::RuleNameInvalid { received, .. }
+            | Relation::RuleNamedWithId { received, .. }
+            | Relation::RuleWithWhen { received, .. }
+            | Relation::PackageNotInstalled { received, .. }
+            | Relation::JsonNotUtf8 { received }
+            | Relation::NotAncestor { received, .. }
+            | Relation::TypeStale { received, .. }
+            | Relation::TypeObjectNotLoaded { received, .. }
+            | Relation::ValueWithoutIdentity { received }
+            | Relation::ExplainCall { received }
+            | Relation::FunctionNotDocumented { received, .. }
+            | Relation::CallArgumentsUnmatched { received, .. }
+            | Relation::RuleAfterComma { received }
+            | Relation::ConditionMissing { received, .. }
+            | Relation::ContextUnknown { received, .. }
+            | Relation::UnknownField { received, .. }
+            | Relation::ValuesCount { received, .. }
+            | Relation::ValuesNames { received, .. }
+            | Relation::FromImplResult { received, .. }
+            | Relation::IndexReadsColumn { received, .. }
+            | Relation::UnknownVariant { received, .. }
+            | Relation::PendingFields { received, .. }
+            | Relation::PartialCmpResult { received, .. }
+            | Relation::ReplacementType { received, .. }
+            | Relation::ReportInvalid { received, .. }
+            | Relation::RownamesRefused { received }
+            | Relation::ColumnWithoutName { received, .. }
+            | Relation::TabularColumnsResult { received, .. } => received.clone(),
+        }
+    }
+
+    fn suggestions(&self, s: &dyn Syntax) -> Vec<Suggestion> {
+        match self {
+            Relation::ConditionMissing { condition, .. } => vec![Suggestion::words(format!(
+                "index by which({condition}), which leaves out the rows where it is missing"
+            ))],
+            Relation::UnknownField { name, fields, .. }
+            | Relation::UnknownVariant {
+                name,
+                variants: fields,
+                ..
+            } => crate::name::nearest(name, fields.iter().map(String::as_str))
+                .map(|n| {
+                    vec![Suggestion::words(format!(
+                        "use {}, whose name is nearest",
+                        s.name(n)
+                    ))]
+                })
+                .unwrap_or_default(),
+            Relation::PendingFields { .. } => vec![Suggestion::call(
+                call("R8::resolve", &[("x", reference("x"))]),
+                "fills them",
+            )],
+            Relation::RownamesRefused { .. } => vec![
+                Suggestion::call(
+                    call(
+                        "R8::to_raven",
+                        &[
+                            ("x", reference("x")),
+                            ("drop_rownames", serde_json::Value::Bool(true)),
+                        ],
+                    ),
+                    "drops them",
+                ),
+                Suggestion::call(
+                    call(
+                        "R8::to_raven",
+                        &[
+                            ("x", reference("x")),
+                            ("rownames_to", serde_json::Value::from("rowname")),
+                        ],
+                    ),
+                    "keeps them in a column",
+                ),
+            ],
+            Relation::NotMappable {
+                need: MapNeed::ScalarReturn,
+                ..
+            } => vec![Suggestion::words(
+                "map over the tables of the groups, such as r8map(split(x, x[[\"g\"]]), f)",
+            )],
+            Relation::ColumnNull { name, .. } => vec![Suggestion::call(
+                call(
+                    "R8::drop",
+                    &[
+                        ("x", reference("x")),
+                        ("columns", serde_json::Value::from(name.as_str())),
+                    ],
+                ),
+                "gives the table without the column",
+            )],
+            Relation::ByWithoutAggregate { .. } => vec![Suggestion::words(
+                "give `by` with a calc() entry that aggregates, such as calc(n()), or leave it out",
+            )],
+            Relation::ColumnsOfItems { .. } => vec![Suggestion::words(
+                "leave out `columns` and `by`, and the map calls `f` on each element",
+            )],
+            Relation::UnknownParameter {
+                name, parameters, ..
+            } => crate::name::nearest(name, parameters.iter().map(String::as_str))
+                .map(|n| {
+                    vec![Suggestion::words(format!(
+                        "use the parameter {}, whose name is nearest",
+                        s.name(n)
+                    ))]
+                })
+                .unwrap_or_default(),
+            Relation::TypeAndRulesNull { function, .. } => vec![Suggestion::call(
+                call(
+                    function,
+                    &[
+                        ("x", reference("x")),
+                        (
+                            "rules",
+                            serde_json::Value::Array(vec![call(
+                                "R8::rule",
+                                &[("x", hole("a condition, such as age >= 0"))],
+                            )]),
+                        ),
+                    ],
+                ),
+                "checks the table against rules",
+            )],
+            Relation::PackageNotInstalled { .. } => {
+                vec![Suggestion::words("install the package, then call again")]
+            }
+            Relation::JsonNotUtf8 { .. } => vec![Suggestion::words(
+                "read the file in its encoding, and convert the text to UTF-8",
+            )],
+            Relation::TypeStale {
+                type_name, parent, ..
+            } => vec![Suggestion::words(format!(
+                "declare `{type_name}` again after `{parent}`, or reload the package that declares it"
+            ))],
+            Relation::TypeObjectNotLoaded { type_name, .. } => vec![Suggestion::words(format!(
+                "load the package that declares `{type_name}`"
+            ))],
+            Relation::ValueWithoutIdentity { .. } => vec![Suggestion::words(
+                "construct the value with its type; `dput()`, copied attributes, and a write of its elements in C give a list",
+            )],
+            _ => Vec::new(),
+        }
+    }
+}
+
+/// An operation of another interface on a table or an R8 value, which R8
+/// provides through its own function.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Operation {
+    /// `cbind()` of a table.
+    CbindOfTable,
+    /// `rbind()` of a table with another value.
+    RbindOfTable,
+    /// `transform()` of a table.
+    TransformOfTable,
+    /// `aggregate()` of a table.
+    AggregateOfTable,
+    /// `sort()` of a table.
+    SortOfTable,
+    /// `subset()` of a table.
+    SubsetOfTable,
+    /// The replacement of a table's cells by an index.
+    CellsSetOfTable,
+    /// An index of a table with `drop` or further arguments.
+    DropOfTable,
+    /// `x@name` of a value.
+    AtOfValue,
+    /// A replacement function that would change a value without validation.
+    AttrSetOfValue,
+    /// An operator other than `!`, `&`, and `|` on rules.
+    OperatorOfRule,
+    /// `bench()` inside another.
+    BenchNested,
+}
+
+/// An operation of [`Operation`] and the function or the operator that the
+/// call used.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OperationRefused {
+    /// The operation.
+    pub operation: Operation,
+    /// The function or the operator, such as `attr<-` or `+`.
+    pub what: Option<String>,
+    /// A name that the call reads, such as the name after `@`.
+    pub name: Option<String>,
+}
+
+impl Condition for OperationRefused {
+    fn code(&self) -> String {
+        match self.operation {
+            Operation::CbindOfTable => "cbind_of_table",
+            Operation::RbindOfTable => "rbind_of_table",
+            Operation::TransformOfTable => "transform_of_table",
+            Operation::AggregateOfTable => "aggregate_of_table",
+            Operation::SortOfTable => "sort_of_table",
+            Operation::SubsetOfTable => "subset_of_table",
+            Operation::CellsSetOfTable => "cells_set_of_table",
+            Operation::DropOfTable => "drop_of_table",
+            Operation::AtOfValue => "at_of_value",
+            Operation::AttrSetOfValue => "attr_set_of_value",
+            Operation::OperatorOfRule => "operator_of_rule",
+            Operation::BenchNested => "bench_nested",
+        }
+        .to_string()
+    }
+    fn kind(&self) -> StateKind {
+        StateKind::Operation
+    }
+    fn severity(&self) -> Severity {
+        Severity::Error
+    }
+    fn headline(&self, _s: &dyn Syntax) -> String {
+        let what = self.what.as_deref().unwrap_or_default();
+        match self.operation {
+            Operation::CbindOfTable => "A table gains columns through r8set().".to_string(),
+            Operation::RbindOfTable => "rbind() of a table binds tables of one type.".to_string(),
+            Operation::TransformOfTable => {
+                "A table adds and replaces columns through r8set().".to_string()
+            }
+            Operation::AggregateOfTable => {
+                "A table summarizes the groups of its rows through r8summarize().".to_string()
+            }
+            Operation::SortOfTable => "A table orders its rows through r8sort().".to_string(),
+            Operation::SubsetOfTable => {
+                "A table chooses rows through r8filter() and columns through r8select()."
+                    .to_string()
+            }
+            Operation::CellsSetOfTable => "A table replaces its cells by column.".to_string(),
+            Operation::DropOfTable => "An index of a table gives a table.".to_string(),
+            Operation::AtOfValue => "`@` reads the items of a type.".to_string(),
+            Operation::AttrSetOfValue => {
+                format!("`{what}` would change an R8 value without validation.")
+            }
+            Operation::OperatorOfRule => {
+                format!("`{what}` makes no rule; `!`, `&`, and `|` combine rules.")
+            }
+            Operation::BenchNested => {
+                "r8bench() measures one expression at a time, outside another.".to_string()
+            }
+        }
+    }
+    fn suggestions(&self, s: &dyn Syntax) -> Vec<Suggestion> {
+        let x = || reference("x");
+        let one = |c: serde_json::Value, gloss: &str| vec![Suggestion::call(c, gloss)];
+        match self.operation {
+            Operation::CbindOfTable => vec![
+                Suggestion::call(
+                    call(
+                        "R8::set",
+                        &[
+                            ("x", x()),
+                            ("columns", call("list", &[("name", hole("value"))])),
+                        ],
+                    ),
+                    "adds columns",
+                ),
+                Suggestion::call(
+                    call(
+                        "R8::set",
+                        &[
+                            ("x", x()),
+                            ("columns", call("as.list", &[("x", reference("y"))])),
+                        ],
+                    ),
+                    "adds the columns of another table",
+                ),
+            ],
+            Operation::RbindOfTable => one(
+                call("R8::to_raven", &[("x", x())]),
+                "gives a table of a data frame",
+            ),
+            Operation::TransformOfTable => one(
+                call(
+                    "R8::set",
+                    &[
+                        ("x", x()),
+                        ("columns", call("list", &[("name", hole("value"))])),
+                    ],
+                ),
+                "adds and replaces columns",
+            ),
+            Operation::AggregateOfTable => one(
+                call(
+                    "R8::summarize",
+                    &[
+                        ("x", x()),
+                        ("columns", call("list", &[("name", hole("calc(...)"))])),
+                        ("by", hole("the key columns")),
+                    ],
+                ),
+                "summarizes the groups",
+            ),
+            Operation::SortOfTable => one(
+                call("R8::sort", &[("x", x()), ("by", hole("the columns"))]),
+                "orders the rows",
+            ),
+            Operation::SubsetOfTable => vec![
+                Suggestion::call(
+                    call("R8::filter", &[("x", x()), ("rule", hole("rule(...)"))]),
+                    "chooses rows",
+                ),
+                Suggestion::call(
+                    call("R8::select", &[("x", x()), ("columns", hole("names"))]),
+                    "chooses columns",
+                ),
+            ],
+            Operation::CellsSetOfTable => vec![Suggestion::words(
+                "replace a column with its cells changed, such as x$a <- replace(x$a, i, value)",
+            )],
+            Operation::DropOfTable => {
+                vec![Suggestion::words("read a column as a vector with `x$name`")]
+            }
+            Operation::AtOfValue => {
+                let name = self.name.as_deref().unwrap_or("name");
+                vec![Suggestion::words(format!(
+                    "read the field of a value with `$`: x${}",
+                    s.name(name).trim_matches('`')
+                ))]
+            }
+            Operation::AttrSetOfValue => vec![Suggestion::words(
+                "replace fields with `$<-` and `[<-`, which validate the value",
+            )],
+            Operation::OperatorOfRule => Vec::new(),
+            Operation::BenchNested => vec![Suggestion::words(
+                "measure each expression in an r8bench() of its own",
+            )],
+        }
+    }
+}
+
+/// Where a function that R8 called for the user failed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CalledAt {
+    /// A typed function of a computed column, in a group where the call has
+    /// groups.
+    Column {
+        /// The column.
+        column: String,
+        /// The typed function, by its qualified name.
+        function: String,
+        /// The group's keys, as the host writes them, such as `sex = "M"`.
+        group: Option<String>,
+    },
+    /// The function of an item of a map.
+    Item {
+        /// The function, by its qualified name.
+        function: String,
+        /// The item, from 1.
+        item: u64,
+        /// The item's name, where the items have names.
+        name: Option<String>,
+    },
+    /// The hook of the progress of a long call.
+    ProgressHook,
+    /// A call that `explain()` runs, which ended before its plan.
+    Explained {
+        /// The function, by its qualified name.
+        function: String,
+    },
+}
+
+/// An error of a function that R8 called for the user; the record holds the
+/// error as its cause ([`super::Cause`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Called {
+    /// Where the function failed.
+    pub at: CalledAt,
+}
+
+impl Condition for Called {
+    fn code(&self) -> String {
+        match self.at {
+            CalledAt::Column { .. } => "calc_call_failed",
+            CalledAt::Item { .. } => "map_item_failed",
+            CalledAt::ProgressHook => "progress_hook_failed",
+            CalledAt::Explained { .. } => "explain_ended",
+        }
+        .to_string()
+    }
+    fn kind(&self) -> StateKind {
+        StateKind::Called
+    }
+    fn severity(&self) -> Severity {
+        Severity::Error
+    }
+    fn headline(&self, s: &dyn Syntax) -> String {
+        match &self.at {
+            CalledAt::Column {
+                column,
+                function,
+                group,
+            } => format!(
+                "{} calls `{function}()`{}, which failed.",
+                s.name(column),
+                group
+                    .as_deref()
+                    .map(|g| format!(" in the group {g}"))
+                    .unwrap_or_default()
+            ),
+            CalledAt::Item {
+                function,
+                item,
+                name,
+            } => format!(
+                "`{function}()` failed on item {item}{}.",
+                name.as_deref()
+                    .map(|n| format!(" ({})", s.name(n)))
+                    .unwrap_or_default()
+            ),
+            CalledAt::ProgressHook => "The progress hook of the call failed.".to_string(),
+            CalledAt::Explained { function } => format!(
+                "The call of {} ended before its plan.",
+                s.call(&call(function, &[]))
+            ),
+        }
+    }
+    fn suggestions(&self, _s: &dyn Syntax) -> Vec<Suggestion> {
+        match self.at {
+            CalledAt::ProgressHook => vec![Suggestion::words(
+                "remove the hook with options(r8.progress = NULL)",
+            )],
+            _ => Vec::new(),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::diagnostic::{Diagnostic, Object};
+    use crate::problem::Neutral;
+
+    #[test]
+    fn a_relation_names_the_object_at_fault() {
+        let f = Relation::ColumnExists {
+            argument: "rownames_to".into(),
+            name: "mpg".into(),
+            of: ColumnOf::Table,
+            received: Received {
+                length: Some(1),
+                text: Some("mpg".into()),
+                ..Received::of(Object::Text)
+            },
+        };
+        assert_eq!(
+            Diagnostic::refusal(&f, &Neutral).render(&Neutral),
+            "`rownames_to` names `mpg`, a column of the table. [column_exists]\n  \
+             Expected:   the name of a new column\n  \
+             Received:   the text \"mpg\""
+        );
+    }
+
+    #[test]
+    fn an_operation_and_a_called_function_are_errors_of_state() {
+        let d = Diagnostic::condition(
+            &OperationRefused {
+                operation: Operation::SortOfTable,
+                what: None,
+                name: None,
+            },
+            &Neutral,
+        );
+        assert_eq!(d.kind, crate::diagnostic::Kind::Operation);
+        assert!(d.expected.is_none());
+        let d = Diagnostic::condition(
+            &Called {
+                at: CalledAt::Column {
+                    column: "sbp".into(),
+                    function: "demo::trimmed_mean".into(),
+                    group: Some("sex = \"M\"".into()),
+                },
+            },
+            &Neutral,
+        );
+        assert_eq!(
+            d.headline,
+            "`sbp` calls `demo::trimmed_mean()` in the group sex = \"M\", which failed."
+        );
+        assert_eq!(d.kind, crate::diagnostic::Kind::Called);
+    }
+}

@@ -57,16 +57,24 @@ test_that("r8variant() refuses a struct value and any other object", {
   )
   e <- expect_error(
     r8variant(Point(x = 1)),
-    class = "r8_error_enum_value_required"
+    class = "r8_error_not_enum_value"
   )
   expect_identical(
     conditionMessage(e),
-    "`x` is an R8 enum value; `variant2::Point` is a struct. [enum_value_required]"
+    paste0(
+      "`x` is a value, not an enum value. [not_enum_value]\n",
+      "  Expected:   a value of an R8 enum\n",
+      "  Received:   a value of `variant2::Point`"
+    )
   )
-  e <- expect_error(r8variant(1), class = "r8_error_enum_value_required")
+  e <- expect_error(r8variant(1), class = "r8_error_not_enum_value")
   expect_identical(
     conditionMessage(e),
-    "`x` is an R8 enum value. [enum_value_required]"
+    paste0(
+      "`x` is a number, not an enum value. [not_enum_value]\n",
+      "  Expected:   a value of an R8 enum\n",
+      "  Received:   a number"
+    )
   )
   others <- list(
     NULL,
@@ -87,10 +95,10 @@ test_that("r8variant() refuses a struct value and any other object", {
     structure(list(), class = class(Resampler@KFold()))
   )
   for (x in others) {
-    expect_error(r8variant(x), class = "r8_error_enum_value_required")
+    expect_error(r8variant(x), class = "r8_error_not_enum_value")
     expect_error(
       r8is_variant(x, "KFold"),
-      class = "r8_error_enum_value_required"
+      class = "r8_error_not_enum_value"
     )
   }
 })
@@ -104,15 +112,20 @@ test_that("r8is_variant() tests one variant that the enum declares", {
   expect_true(r8is_variant(Resampler@Loocv, "Loocv"))
   expect_true(r8is_variant(Resampler@Custom(train = 1L), "Custom"))
   # A name the enum does not declare, with the nearest one.
-  e <- expect_error(r8is_variant(cv, "KFol"), class = "r8_error_not_a_variant")
+  e <- expect_error(
+    r8is_variant(cv, "KFol"),
+    class = "r8_error_unknown_variant"
+  )
   expect_identical(
     conditionMessage(e),
     paste0(
-      "`KFol` is not a variant of `variant3::Resampler`; the nearest variant ",
-      "is `KFold`. Variants: KFold, Bootstrap, Custom, Loocv. [not_a_variant]"
+      "`KFol` is not a variant of `variant3::Resampler`. [unknown_variant]\n",
+      "  Expected:   one of the variants `KFold`, `Bootstrap`, `Custom`, or `Loocv`\n",
+      "  Received:   the text \"KFol\"\n",
+      "  Suggestion: use `KFold`, whose name is nearest"
     )
   )
-  e <- expect_error(r8is_variant(cv, ""), class = "r8_error_not_a_variant")
+  e <- expect_error(r8is_variant(cv, ""), class = "r8_error_unknown_variant")
   expect_no_match(conditionMessage(e), "nearest")
   # `variant` is one string.
   for (v in list(
@@ -128,12 +141,16 @@ test_that("r8is_variant() tests one variant that the enum declares", {
   )) {
     expect_error(
       r8is_variant(cv, v),
-      class = "r8_error_other_variant_variant_is_name"
+      class = "r8_error_value_problems_argument"
     )
   }
   # The type object's `@` reports an unknown variant with the same text.
-  e <- expect_error(Resampler@KFol, class = "r8_error_not_a_variant")
-  expect_match(conditionMessage(e), "the nearest variant is `KFold`")
+  e <- expect_error(Resampler@KFol, class = "r8_error_unknown_variant")
+  expect_match(
+    conditionMessage(e),
+    "use `KFold`, whose name is nearest",
+    fixed = TRUE
+  )
 })
 
 test_that("r8is_variant() follows a declaration made again, and an unregistered type", {
@@ -141,7 +158,7 @@ test_that("r8is_variant() follows a declaration made again, and an unregistered 
   cv <- Resampler@KFold()
   expect_error(
     r8is_variant(cv, "Jackknife"),
-    class = "r8_error_not_a_variant"
+    class = "r8_error_unknown_variant"
   )
   declare_in(
     "variant4",
@@ -151,7 +168,7 @@ test_that("r8is_variant() follows a declaration made again, and an unregistered 
     )
   )
   expect_false(r8is_variant(cv, "Jackknife"))
-  expect_error(r8is_variant(cv, "Loocv"), class = "r8_error_not_a_variant")
+  expect_error(r8is_variant(cv, "Loocv"), class = "r8_error_unknown_variant")
   skip_without_oracle()
   # A value whose type no declaration of the session names.
   x <- oracle_any_value(list(), "nowhere::Shape", "Circle", "elsewhere")
@@ -160,6 +177,6 @@ test_that("r8is_variant() follows a declaration made again, and an unregistered 
   expect_false(r8is_variant(x, "Square"))
   expect_error(
     r8is_variant(x, 1),
-    class = "r8_error_other_variant_variant_is_name"
+    class = "r8_error_value_problems_argument"
   )
 })

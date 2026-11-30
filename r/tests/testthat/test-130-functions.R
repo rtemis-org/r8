@@ -29,7 +29,7 @@ test_that("a typed function checks and converts its arguments", {
   )
   expect_match(
     conditionMessage(e),
-    "Invalid arguments of `clip()`: 2 problems",
+    "The call has 2 type failures.",
     fixed = TRUE
   )
   expect_match(conditionMessage(e), "`lo` [r_type]", fixed = TRUE)
@@ -122,7 +122,7 @@ test_that("a return type checks each return() and the last value", {
   e <- expect_error(pick(-1), class = "r8_error_value_problems_result")
   expect_match(
     conditionMessage(e),
-    "Invalid result of `pick()`: 1 problem",
+    "Invalid result of `pick()`: 1 type failure",
     fixed = TRUE
   )
   none <- declare_in("fn3", {
@@ -238,10 +238,10 @@ test_that("a declaration refuses what is no typed function", {
     expect_error(expr, class = paste0("r8_error_", code))
   }
   refuses(new_function("2a", function(x) x), "new_function_function_s_name")
-  refuses(new_function("f", sum), "r_function_is_function")
+  refuses(new_function("f", sum), "not_r_function")
   refuses(
     new_function("f", "x"),
-    "r_function_is_text"
+    "not_r_function"
   )
   refuses(
     new_function("f", function(x) x, typed = "all"),
@@ -519,6 +519,6 @@ test_that("r8rust_signature() writes the Rust function of a declaration", {
   expect_output(print(text), "fn level(", fixed = TRUE)
   expect_error(
     r8rust_signature(sum),
-    class = "r8_error_typed_function_is_function"
+    class = "r8_error_not_typed_function"
   )
 })

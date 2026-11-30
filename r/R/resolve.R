@@ -44,10 +44,10 @@ pending_fields <- function(x) {
 #' @export
 r8resolve <- function(x, context = list()) {
   if (!is_value(x) || !is.null(value_variant(x))) {
-    refuse_argument("r8resolve", "x", x, "struct_value")
+    refuse_argument("x", x, "struct_value")
   }
   if (!is.list(context) || (length(context) > 0L && is.null(names(context)))) {
-    refuse_argument("r8resolve", "context", context, "context")
+    refuse_argument("context", context, "context")
   }
   require_current(x)
   pending <- pending_fields(x)
@@ -55,8 +55,10 @@ r8resolve <- function(x, context = list()) {
   if (length(unknown) > 0L) {
     r8_fail(
       "context_unknown",
-      unknown = unknown,
-      type = value_type(x)
+      type_name = value_type(x),
+      name = unknown[[1L]],
+      pending = names(pending[pending == "context"]),
+      received = unknown[[1L]]
     )
   }
   fields <- unclass(x)

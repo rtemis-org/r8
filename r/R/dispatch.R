@@ -717,7 +717,7 @@ r8ambiguities <- function(x) {
   } else if (inherits(x, "r8_trait")) {
     unclass(x)[["name"]]
   } else {
-    refuse_argument("r8ambiguities", "x", x, "generic_or_trait")
+    refuse_argument("x", x, "generic_or_trait")
   }
   r8_dispatch_ambiguities(trait_name)
 } # /R8::r8ambiguities

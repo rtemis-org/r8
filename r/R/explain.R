@@ -128,16 +128,13 @@ r8explain <- function(call) {
   e <- substitute(call)
   env <- parent.frame()
   if (!is.call(e)) {
-    r8_fail("r8explain_r8explain_takes_call")
+    r8_fail("explain_call", received = e)
   }
   fn <- eval(e[[1L]], env)
   known <- list(r8map = r8map, r8summarize = r8summarize, r8set = r8set)
   which <- names(known)[vapply(known, identical, NA, fn)]
   if (length(which) == 0L) {
-    r8_fail(
-      "explain_other_function",
-      fn = paste(deparse(e[[1L]]), collapse = " ")
-    )
+    r8_fail("explain_call", received = e)
   }
   # The arguments evaluate before the call, so that a table function in an
   # argument runs and only the outer call is explained. The call reads them as
@@ -173,10 +170,7 @@ r8explain <- function(call) {
     r8_explained = identity
   )
   if (is.null(ended)) {
-    r8_fail(
-      "r8explain_r8explain_call_of",
-      which = which
-    )
+    r8_fail("explain_ended", called = which)
   }
   plan_of(ended[["plan"]][["nodes"]], e, ended[["functions"]])
 } # /R8::r8explain

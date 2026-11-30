@@ -841,27 +841,32 @@ r8_format_lines <- function(kind, facts) .Call(wrap__r8_format_lines, kind, fact
 #' @noRd
 r8_flags_closing <- function(codes, paths, context) .Call(wrap__r8_flags_closing, codes, paths, context)
 
-#' The record of the refusal of the argument `arg` of the function `fun`, given
-#' `x`, where the function takes what the key `expected` names. Its code is
-#' `<takes>_is_<object>` (`rtemis_r8::diagnostic::facts::refused_code()`). A value
-#' where a type object is taken is a record with Expected and Received; any
-#' other refusal is its text: what `x` is, what the function takes, and, where
-#' `x` is a common mistake, the call that gives what it takes.
+#' The record of the refusal of the argument `arg`, given `x`, where the
+#' function takes the kind of object that the key `expected` names
+#' (`rtemis_r8::diagnostic::facts::Takes`): its code is `not_<expected>`, its
+#' Received describes `x`, and its suggestions give what the function takes
+#' from what `x` is. The record's `function` comes from the call
+#' (`r8_raise()`).
 #'
-#' The record's `function` is the qualified name of `fun` in `namespace`
-#' (`rtemis_r8::problem::r::qualified()`), such as `R8::upcast`.
-#'
-#' @param fun Character: The function, by its name in R, such as `"r8upcast"`.
 #' @param arg Character: The argument.
 #' @param x The argument's value.
-#' @param expected Character: The key of what the function takes, such as
-#'   `"struct_type"`.
-#' @param namespace Character: The R8 namespace of the package of `fun`, such
-#'   as `"R8"`.
+#' @param expected Character: The kind of object that the function takes, such
+#'   as `"struct_type"`.
 #' @return List: The record, as `r8_message()` returns it.
 #' @keywords internal
 #' @noRd
-r8_argument_refused <- function(fun, arg, x, expected, namespace) .Call(wrap__r8_argument_refused, fun, arg, x, expected, namespace)
+r8_argument_refused <- function(arg, x, expected) .Call(wrap__r8_argument_refused, arg, x, expected)
+
+#' The qualified names of the functions `names` of the R8 namespace
+#' `namespace` (`rtemis_r8::problem::r::qualified()`), such as `R8::to_raven`
+#' for `r8to_raven`.
+#'
+#' @param namespace Character: The R8 namespace, such as `"R8"`.
+#' @param names Character: The functions, by their names in R.
+#' @return Character.
+#' @keywords internal
+#' @noRd
+r8_qualified_names <- function(namespace, names) .Call(wrap__r8_qualified_names, namespace, names)
 
 #' Whether a package registered the body of each function in compiled code.
 #'
@@ -1178,9 +1183,9 @@ r8_default_threads <- function() .Call(wrap__r8_default_threads)
 #' sets the library of R8's expressions from the option `r8.math`, `"platform"`
 #' where it is unset, as `r8_set_math()` does.
 #' @param n Optional Numeric: The threads.
-#' @return Integer: The threads; -2 where the option `r8.math` is not one
-#'   string, and -1 where the threads are not a whole number from 1 to
-#'   2147483647. An error for a string that names no library.
+#' @return Integer: The threads; -2 where the option `r8.math` names no
+#'   library, and -1 where the threads are not a whole number from 1 to
+#'   2147483647.
 #' @keywords internal
 #' @noRd
 r8_threads <- function(n) .Call(wrap__r8_threads, n)
@@ -1381,6 +1386,32 @@ r8_check_result <- function(key, tuple, value) .Call(wrap__r8_check_result, key,
 #' @keywords internal
 #' @noRd
 r8_stored_form <- function(x, type) .Call(wrap__r8_stored_form, x, type)
+
+#' Checks the argument `x` that holds one value against its declared type, as
+#' a typed function's parameter is checked: the type of a key of R8's
+#' functions (`rtemis_r8::arguments::field_type()`), or a field type.
+#'
+#' @param x The argument.
+#' @param arg Character: The argument's name.
+#' @param key Character or `r8_field_type`: The key of its type, such as
+#'   `"flag"`, or the type.
+#' @return The value in its stored form, or the problems, of class
+#'   `r8_problems`.
+#' @keywords internal
+#' @noRd
+r8_argument_value <- function(x, arg, key) .Call(wrap__r8_argument_value, x, arg, key)
+
+#' Checks the arguments `values` of the function `fun` against the rules
+#' that it declares over its arguments (`rtemis_r8::arguments::rules()`).
+#'
+#' @param fun Character: The function's qualified name, such as
+#'   `"R8::to_raven"`.
+#' @param values List: The arguments that the rules read, by name.
+#' @return `NULL` where every rule holds, or the problems, of class
+#'   `r8_problems`.
+#' @keywords internal
+#' @noRd
+r8_argument_rules <- function(fun, values) .Call(wrap__r8_argument_rules, fun, values)
 
 #' The default layout of an R8 value, as the lists of an `r8_text`.
 #'

@@ -215,7 +215,7 @@ test_that("a unit variant is an R8 value, and an unknown variant is an error", {
   v <- K@Circle
   expect_s3_class(v, c("demo::Figure@Circle", "demo::Figure", "r8_value"))
   expect_identical(R8:::value_variant(v), "Circle")
-  expect_error(K@Hexagon, class = "r8_error_not_a_variant")
+  expect_error(K@Hexagon, class = "r8_error_unknown_variant")
 })
 
 test_that("enum variants are built once and rebuilt after a redeclaration", {
@@ -232,7 +232,7 @@ test_that("enum variants are built once and rebuilt after a redeclaration", {
   expect_identical(E@B, E@B)
   expect_identical(E@A, E@A)
   expect_identical(E@B(x = 1)$x, 1)
-  expect_error(E@C, class = "r8_error_not_a_variant")
+  expect_error(E@C, class = "r8_error_unknown_variant")
   E <- declare_in(
     "variants",
     new_enum(
@@ -244,7 +244,7 @@ test_that("enum variants are built once and rebuilt after a redeclaration", {
     )
   )
   expect_identical(E@C(y = 2L)$y, 2L)
-  expect_error(E@B, class = "r8_error_not_a_variant")
+  expect_error(E@B, class = "r8_error_unknown_variant")
 })
 
 test_that("a type object outside a package carries its record, which registers it", {
@@ -399,7 +399,7 @@ test_that("qualified rule functions compile like bare ones, and r8is_variant() t
   )
   expect_true(r8is_variant(K@A, "A"))
   expect_false(r8is_variant(K@A, "B"))
-  expect_error(r8is_variant(1, "A"), class = "r8_error_enum_value_required")
+  expect_error(r8is_variant(1, "A"), class = "r8_error_not_enum_value")
   expect_false(exists(
     "is_variant",
     envir = asNamespace("R8"),

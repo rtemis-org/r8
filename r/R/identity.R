@@ -26,7 +26,7 @@
 #' @export
 r8hash <- function(x) {
   if (!is_value(x)) {
-    value_required(x, "r8hash")
+    value_required(x)
   }
   res <- r8_value_hash(x)
   if (is.list(res)) {
@@ -55,8 +55,11 @@ r8hash <- function(x) {
 #'
 #' @export
 r8equal <- function(x, y) {
-  if (!is_value(x) || !is_value(y)) {
-    r8_fail("r8equal_x_and_y")
+  if (!is_value(x)) {
+    refuse_argument("x", x, "value")
+  }
+  if (!is_value(y)) {
+    refuse_argument("y", y, "value")
   }
   res <- r8_values_equal(x, y)
   if (is.list(res)) {
@@ -92,11 +95,7 @@ ordering <- function(o, type) {
   ) {
     return(as.integer(o))
   }
-  r8_fail(
-    "partial_cmp_result",
-    type = type,
-    found = paste(utils::capture.output(utils::str(o)), collapse = " ")
-  )
+  r8_fail("partial_cmp_result", type_name = type, received = o)
 } # /R8::ordering
 
 
@@ -164,7 +163,7 @@ Ops.r8_value <- function(e1, e2) {
 #' @export
 r8size <- function(x) {
   if (!is_value(x)) {
-    value_required(x, "r8size")
+    value_required(x)
   }
   parts <- r8_rust_stored_parts(x)
   if (is.null(parts)) {

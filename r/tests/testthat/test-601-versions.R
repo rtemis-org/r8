@@ -75,7 +75,7 @@ scenario(
       short = "^error: .*declaration_changed",
       holder = "^3$",
       saved = "^error: .*`z` was added as an optional field; r8update\\(\\) gives",
-      field = "^error: `z` is not a field of `pa::Point`. Fields: x, y",
+      field = "^error: `z` is not a field of `pa::Point`. \\[unknown_field\\] +Expected: +one of the fields `x` or `y`",
       updated = "^ *3 103 +1$"
     )
   }
@@ -101,7 +101,10 @@ scenario(
         "say('update', R8::r8update(p))"
       )
     )
-    added <- "^error: .*`z` was added without a default.*declaration_changed"
+    added <- paste0(
+      "^error: .*(`z` was added without a default.*declaration_changed|",
+      "declaration_changed.*`z` was added without a default)"
+    )
     expect_said(
       out,
       load = "^loaded$",
@@ -138,7 +141,7 @@ scenario(
       load = "^loaded$",
       new = "^error: .*y",
       document = "^error: .*`y`.*unknown_field",
-      validate = "^error: .*`y` was removed.*declaration_changed",
+      validate = "^error: .*declaration_changed.*`y` was removed",
       update = "^error: .*`y` was removed.*declaration_changed"
     )
   }
@@ -165,11 +168,11 @@ scenario(
     expect_said(
       out,
       load = "^loaded$",
-      new = "^error: .*at least 5; found 3",
-      document = "^error: .*at least 5; found 3",
+      new = "^error: .*a number at least 5 +Received: +3",
+      document = "^error: .*a number at least 5 +Received: +3",
       validate = "^error: .*\\[0, Inf\\), and is double \\[5, Inf\\)",
       field = "^error: .*\\[0, Inf\\), and is double \\[5, Inf\\)",
-      update = "^error: .*at least 5; found 3"
+      update = "^error: .*a number at least 5 +Received: +3"
     )
   }
 )
@@ -462,7 +465,7 @@ scenario(
       out,
       load = "^loaded$",
       make = "^error: .*z",
-      read = "^error: `z` is not a field of `pa::Point`. Fields: x, y"
+      read = "^error: `z` is not a field of `pa::Point`. \\[unknown_field\\] +Expected: +one of the fields `x` or `y`"
     )
   }
 )

@@ -95,7 +95,7 @@ test_that("r8preview() of a summary, a map, and a filter leaves the rows it cann
   )
   refuses(
     r8preview(r8summarize(r, list(sex = calc(n())), by = "sex")),
-    "summary_table_summary"
+    "column_exists"
   )
   m <- changed(r8preview(r8map(
     r,
@@ -114,7 +114,7 @@ test_that("r8preview() takes a call of a table function", {
   r <- Raven(a = 1)
   refuses(r8preview(mean(1)), "preview_call")
   refuses(r8preview(r), "preview_call")
-  refuses(r8preview(r8rename(list(a = 1), "a", "b")), "check_table")
+  refuses(r8preview(r8rename(list(a = 1), "a", "b")), "not_table")
   # An argument that is a table function's call runs; the outer call is previewed.
   p <- r8preview(r8rename(r8set(r, list(b = 2)), "b", "c"))
   expect_identical(changed(p)$change, c("kept", "renamed"))

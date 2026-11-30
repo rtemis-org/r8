@@ -161,12 +161,12 @@ test_that("a rule is a value: it is saved, combined, and applied to other tables
   expect_identical(unclass(!named), unclass(!adult))
   expect_error(
     !rule(age > 1, when = sex == "f"),
-    class = "r8_error_ops_r8_rule_takes_rules_without"
+    class = "r8_error_rule_with_when"
   )
-  expect_error(adult & TRUE, class = "r8_error_ops_r8_rule_makes_rule_two")
+  expect_error(adult & TRUE, class = "r8_error_not_rule")
   expect_error(
     adult == woman,
-    class = "r8_error_ops_r8_rule_not_operation_on"
+    class = "r8_error_operator_of_rule"
   )
 })
 
@@ -206,9 +206,9 @@ test_that("a rule is checked against the columns before a row is read", {
   refuses(r8filter(x, rule(is.null(age))), "refused_sentence_value")
   refuses(r8filter(x, rule(length(age) > 1)), "refused_sentence_value")
   refuses(r8filter(x, rule(age > 1, when = n > 2)), "refused_sentence_value")
-  expect_error(r8filter(x, age >= 18), class = "r8_error_index_no_variable")
-  expect_error(r8filter(x, TRUE), class = "r8_error_rule_is_logical")
-  expect_error(r8filter(iris, rule(a > 1)), class = "r8_error_check_table")
+  expect_error(r8filter(x, age >= 18), class = "r8_error_index_reads_column")
+  expect_error(r8filter(x, TRUE), class = "r8_error_not_rule")
+  expect_error(r8filter(iris, rule(a > 1)), class = "r8_error_not_table")
   # A column of a declared type that this value does not have.
   Labs <- declared(
     "Labs",
@@ -312,19 +312,25 @@ test_that("r8select() gives columns by name, and x[, j] by position", {
   refuses(r8select(x, c("age", "age")), "refused_sentence_value")
   e <- expect_error(
     r8select(x, 2:1),
-    class = "r8_error_table_columns_positions"
+    class = "r8_error_value_problems_argument"
   )
   expect_identical(
     conditionMessage(e),
-    "`columns` holds positions; r8select() takes the names of columns: columns = names(x)[2:1]. [table_columns_positions]"
+    paste0(
+      "`columns` fails its declared type. [value_problems_argument]\n",
+      "  `columns` [r_type]\n",
+      "    Expected:   a character vector\n",
+      "    Received:   an integer vector\n",
+      "  Suggestion: names(x)[2:1] gives the names of the columns at these positions"
+    )
   )
   for (bad in list(-1, 99, NA_real_)) {
-    expect_error(r8select(x, bad), class = "r8_error_table_columns_positions")
+    expect_error(r8select(x, bad), class = "r8_error_value_problems_argument")
   }
   for (bad in list(TRUE, NULL, factor("age"), rule(age > 1))) {
-    expect_error(r8select(x, bad), class = "r8_error_table_columns_arg")
+    expect_error(r8select(x, bad), class = "r8_error_value_problems_argument")
   }
-  expect_error(r8select(x, age), class = "r8_error_index_no_variable")
+  expect_error(r8select(x, age), class = "r8_error_index_reads_column")
   Labs <- declared("Labs4", list(a = type_double(), b = type_double()))
   expect_s3_class(r8select(Labs(a = 1, b = 2), "a"), "R8::Raven")
 })

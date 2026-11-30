@@ -103,7 +103,7 @@ test_that("the default layout names the type, then each field, nested values ind
     "\033[38;5;32mdouble\033[0m\033[38;5;244m[9]\033[0m",
     fixed = TRUE
   )
-  expect_error(r8layout(1), class = "r8_error_layout_is_number")
+  expect_error(r8layout(1), class = "r8_error_not_layout")
 })
 
 test_that("each output type reduces to the plain text", {
@@ -134,7 +134,7 @@ test_that("each output type reduces to the plain text", {
   expect_length(format(x, output_type = "markdown", inline = TRUE), 1L)
   expect_error(
     format(x, output_type = "rtf"),
-    class = "r8_error_check_output_type_output_type_is"
+    class = "r8_error_value_problems_argument"
   )
 })
 
@@ -154,14 +154,14 @@ test_that("r8span() and r8text() join pieces on one line, and c() stacks lines",
     "<pre class=\"r8\"><span class=\"r8-line\" data-depth=\"0\"><span class=\"r8-strong\" style=\"font-weight:bold\">é&lt;b&gt;</span></span></pre>"
   )
   expect_identical(format(r8text()), character())
-  expect_error(r8span("a", "red"), class = "r8_error_role_one_of")
+  expect_error(r8span("a", "red"), class = "r8_error_value_problems_argument")
   expect_error(
     r8span("a\nb", "strong"),
     class = "r8_error_r8span_text_holds_line"
   )
   expect_error(
     r8span(c("a", "b"), "strong"),
-    class = "r8_error_r8span_text_is_one"
+    class = "r8_error_value_problems_argument"
   )
 })
 
@@ -237,7 +237,7 @@ test_that("r8output_type() determines the choice, the setting, and the environme
   })
   expect_error(
     r8output_type("rtf"),
-    class = "r8_error_check_output_type_output_type_is"
+    class = "r8_error_value_problems_argument"
   )
 })
 
@@ -275,7 +275,7 @@ test_that("r8theme() replaces the styles of the roles it names", {
   )
   expect_error(
     format(x, theme = list()),
-    class = "r8_error_r8css_theme_is_r8"
+    class = "r8_error_not_theme"
   )
 })
 
@@ -333,7 +333,7 @@ test_that("a list lays out its elements with types inferred from R objects", {
   )
   expect_error(
     r8layout(lm(mpg ~ wt, mtcars)),
-    class = "r8_error_layout_is_other"
+    class = "r8_error_not_layout"
   )
 })
 

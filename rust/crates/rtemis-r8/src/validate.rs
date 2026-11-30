@@ -627,22 +627,22 @@ impl<'l> Validator<'l, '_> {
             ),
             FieldType::Logical => {
                 if let Err(f) = v.logical() {
-                    self.form(f, path);
+                    self.as_noun("TRUE or FALSE", |s| s.form(f, path));
                 }
             }
             FieldType::Integer(c) => match v.integer() {
                 Ok(x) if c.admits(x) => {}
                 Ok(x) => self.integer(c, x, path),
-                Err(f) => self.form(f, path),
+                Err(f) => self.as_noun("an integer", |s| s.form(f, path)),
             },
             FieldType::Double(c) => match v.double() {
                 Ok(x) if c.admits(x) => {}
                 Ok(x) => self.double(c, x, path),
-                Err(f) => self.form(f, path),
+                Err(f) => self.as_noun("a number", |s| s.form(f, path)),
             },
             FieldType::Character(c) => match v.character() {
                 Ok(s) => self.character(c, &s, path),
-                Err(f) => self.form(f, path),
+                Err(f) => self.as_noun("a string", |s| s.form(f, path)),
             },
             FieldType::Raw => {
                 if let Err(f) = v.raw() {

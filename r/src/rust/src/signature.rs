@@ -1075,19 +1075,31 @@ fn rule_errors(
     docs: &DocumentSet,
 ) -> Vec<ValueError> {
     let held = named(values, names);
-    let view = RView::Draft(unsafe { held.get() }, "");
+    rules_broken(&sig.rules, &sig.scope, unsafe { held.get() }, docs)
+}
+
+/// The problems of the rules `rules` over the named list `held`, whose
+/// members are the fields of `scope`: a violation at each path that breaks a
+/// rule, or the error of a rule that does not evaluate.
+fn rules_broken(
+    rules: &[RuleDef],
+    scope: &[FieldDef],
+    held: SEXP,
+    docs: &DocumentSet,
+) -> Vec<ValueError> {
+    let view = RView::Draft(held, "");
     let mut errors = Vec::new();
     with_cache(|cache| {
-        for (ri, r) in sig.rules.iter().enumerate() {
-            let Some(rule) = cache.compiled(r, &sig.scope, docs) else {
+        for (ri, r) in rules.iter().enumerate() {
+            let Some(rule) = cache.compiled(r, scope, docs) else {
                 continue;
             };
-            let found = rule.check_access(view, &sig.scope, docs);
+            let found = rule.check_access(view, scope, docs);
             match found {
                 Ok(rtemis_r8::rules::Outcome::Holds) => {}
                 Ok(rtemis_r8::rules::Outcome::Violated(paths)) => {
                     for p in paths.into_iter().take(rtemis_r8::validate::DIAGNOSED) {
-                        let d = rule.diagnose_access(view, &sig.scope, docs, &p);
+                        let d = rule.diagnose_access(view, scope, docs, &p);
                         errors.push(ValueError {
                             code: "rule_violation",
                             path: rtemis_r8::problem::pointer(&p),
@@ -1103,7 +1115,7 @@ fn rule_errors(
                 Err(e) => {
                     let mut d = rtemis_r8::validate::diagnosis(
                         r,
-                        rule.diagnose_access(view, &sig.scope, docs, &[]),
+                        rule.diagnose_access(view, scope, docs, &[]),
                     );
                     d.operands.clear();
                     errors.push(ValueError {
@@ -1178,6 +1190,60 @@ fn r8_stored_form(x: Robj, r#type: Robj) -> Result<Robj> {
     Ok(normalize(unsafe { x.get() }, &ty, &*docs)?.unwrap_or(x))
 }
 
+/// Checks the argument `x` that holds one value against its declared type, as
+/// a typed function's parameter is checked: the type of a key of R8's
+/// functions (`rtemis_r8::arguments::field_type()`), or a field type.
+///
+/// @param x The argument.
+/// @param arg Character: The argument's name.
+/// @param key Character or `r8_field_type`: The key of its type, such as
+///   `"flag"`, or the type.
+/// @return The value in its stored form, or the problems, of class
+///   `r8_problems`.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_argument_value(x: Robj, arg: &str, key: Robj) -> Result<Robj> {
+    let ks = unsafe { key.get() };
+    let ty = if sexptype(ks) == SEXPTYPE::STRSXP {
+        let k = string_elt(ks, 0).unwrap_or_default();
+        rtemis_r8::arguments::field_type(&k)
+            .ok_or_else(|| Error::Other(format!("no type of argument `{k}`")))?
+    } else {
+        crate::fieldtype::field_type(ks).map_err(|e| Error::Other(e.to_string()))?
+    };
+    let docs = crate::declare::registry().snapshot();
+    let xs = unsafe { x.get() };
+    let errors = errors_of(xs, &ty, &docs, Some(arg));
+    if !errors.is_empty() {
+        return problems(&errors);
+    }
+    Ok(normalize(xs, &ty, &*docs)?.unwrap_or(x))
+}
+
+/// Checks the arguments `values` of the function `fun` against the rules
+/// that it declares over its arguments (`rtemis_r8::arguments::rules()`).
+///
+/// @param fun Character: The function's qualified name, such as
+///   `"R8::to_raven"`.
+/// @param values List: The arguments that the rules read, by name.
+/// @return `NULL` where every rule holds, or the problems, of class
+///   `r8_problems`.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_argument_rules(fun: &str, values: List) -> Result<Robj> {
+    let r = rtemis_r8::arguments::rules(fun)
+        .ok_or_else(|| Error::Other(format!("no rules over the arguments of `{fun}`")))?;
+    let docs = crate::declare::registry().snapshot();
+    let values: Robj = values.into();
+    let errors = rules_broken(&r.rules, &r.fields, unsafe { values.get() }, &docs);
+    if errors.is_empty() {
+        return Ok(().into());
+    }
+    problems(&errors)
+}
+
 /// The notation of a field type (`rtemis_r8::ir::notation`).
 ///
 /// @param type List: The field type in its IR form.
@@ -1219,4 +1285,6 @@ extendr_module! {
     fn r8_check_constants;
     fn r8_check_result;
     fn r8_stored_form;
+    fn r8_argument_value;
+    fn r8_argument_rules;
 }

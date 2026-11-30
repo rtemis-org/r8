@@ -38,7 +38,7 @@ test_that("a constraint names the field in R, the requirement, and the value fou
     m <- conditionMessage(e)
     expect_match(
       m,
-      "`msgform::P` has 4 problems. [value_problems]\n",
+      "`msgform::P` has 4 type failures. [value_problems]\n",
       fixed = TRUE
     )
     expect_match(
@@ -167,7 +167,7 @@ test_that("an R object gets a hint for a lossless conversion", {
     e <- tryCatch(P(n = NA_integer_, s = "a"), error = identity)
     expect_match(
       conditionMessage(e),
-      "`n` [na_value]\n    Expected:   a value\n    Received:   NA\n  Suggestion: admit a missing value with `option()` in the type",
+      "`n` [na_value]\n    Expected:   an integer\n    Received:   NA\n  Suggestion: admit a missing value with `option()` in the type",
       fixed = TRUE
     )
     expect_identical(
@@ -189,7 +189,7 @@ test_that("an R object gets a hint for a lossless conversion", {
     e <- tryCatch(P(n = 1L, s = 1), error = identity)
     expect_match(
       conditionMessage(e),
-      "`s` [r_type]\n    Expected:   a character vector\n    Received:   a numeric vector",
+      "`s` [r_type]\n    Expected:   a string\n    Received:   a numeric vector",
       fixed = TRUE
     )
   })
@@ -212,7 +212,7 @@ test_that("a closing line says when rules were not evaluated, and $<- names its 
     e <- tryCatch(p$lo <- 3, error = identity)
     expect_match(
       conditionMessage(e),
-      "`msgskipped::P` from `x$lo <- value` has 1 problem. [value_problems]\n  rule 1 [rule_violation]\n    Expected:   lo < hi\n    Received:   lo = 3, hi = 2",
+      "`msgskipped::P` from `x$lo <- value` has 1 cross-field rule violation. [value_problems]\n  rule 1 [rule_violation]\n    Expected:   lo < hi\n    Received:   lo = 3, hi = 2",
       fixed = TRUE
     )
     e <- tryCatch(p$lo <- 8, error = identity)

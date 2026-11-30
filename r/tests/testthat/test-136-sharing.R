@@ -218,7 +218,7 @@ test_that("r8validate() checks an object against a type, with every problem", {
   P <- declare_in("sh5", new_struct("P", fields = list(x = type_double())))
   expect_identical(r8validate(P(x = 1), P), P(x = 1))
   expect_error(r8validate(1, P), class = "r8_error_value_problems")
-  expect_error(r8validate(1, "double"), class = "r8_error_table_type_is_text")
+  expect_error(r8validate(1, "double"), class = "r8_error_not_table_type")
   skip_if_not_installed("data.table")
   dt <- data.table::as.data.table(data)
   expect_identical(r8validate(dt, Features), dt)

@@ -183,15 +183,20 @@ test_that("r8infer() and r8set_types() take a value of dyn(R8::Tabular)", {
   # A named list of columns is refused, with the call that makes a table of it.
   e <- expect_error(
     r8infer(list(a = c("1", "2"))),
-    class = "r8_error_tabular_is_list"
+    class = "r8_error_not_tabular"
   )
   expect_identical(
     conditionMessage(e),
-    "`x` is a list; r8infer() takes a value of dyn(R8::Tabular), such as a data frame or a table; do.call(R8::Raven, x) makes a table of a named list of columns. [tabular_is_list]"
+    paste0(
+      "`x` is a list, not a table. [not_tabular]\n",
+      "  Expected:   a value of dyn(R8::Tabular), such as a data frame or a table\n",
+      "  Received:   a list of 1 element\n",
+      "  Suggestion: do.call(Raven, x) makes a table of a named list of columns"
+    )
   )
   expect_error(
     r8set_types(list(a = "1"), list(a = R8::type_integer())),
-    class = "r8_error_tabular_is_list"
+    class = "r8_error_not_tabular"
   )
   refuses(
     r8infer(data.frame()),

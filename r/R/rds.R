@@ -48,7 +48,16 @@ r8write_rds <- function(x, file, compression = "gzip") {
       length(compression) != 1L ||
       !compression %in% names(opens)
   ) {
-    refuse_argument("r8write_rds", "compression", compression, "compression")
+    argument_value(
+      compression,
+      "compression",
+      "compression",
+      hints = if (isTRUE(compression)) {
+        "compression = \"gzip\" compresses the file"
+      } else if (isFALSE(compression)) {
+        "compression = \"none\" writes the file without one"
+      }
+    )
   }
   open <- opens[[compression]]
   bytes <- serialize(x, NULL)
@@ -97,10 +106,11 @@ r8read_rds <- function(file) {
 #' @keywords internal
 #' @noRd
 check_path <- function(file) {
-  if (
-    !is.character(file) || length(file) != 1L || is.na(file) || !nzchar(file)
-  ) {
-    r8_fail("check_path_file_is_one")
+  if (!is.character(file) || length(file) != 1L || is.na(file)) {
+    argument_value(file, "file", "string")
+  }
+  if (!nzchar(file)) {
+    r8_fail("path_empty", file = file)
   }
   invisible(NULL)
 } # /R8::check_path

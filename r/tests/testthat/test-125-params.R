@@ -442,7 +442,7 @@ test_that("impl_method() gives an impl's method its own return type", {
       ),
       class = "r8_error_declaration_failed"
     )
-    expect_error(impl_method(1, Linear), class = "r8_error_function_is_number")
+    expect_error(impl_method(1, Linear), class = "r8_error_not_function")
     expect_error(
       impl_method(function(spec) 1, NULL),
       class = "r8_error_impl_method_impl_method_gives"

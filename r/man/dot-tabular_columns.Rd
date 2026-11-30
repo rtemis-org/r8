@@ -4,12 +4,10 @@
 \alias{.tabular_columns}
 \title{The columns of a value that gives named columns}
 \usage{
-.tabular_columns(x, fun, arg = "x")
+.tabular_columns(x, arg = "x")
 }
 \arguments{
 \item{x}{A value of \code{dyn(Tabular)}.}
-
-\item{fun}{Character: The function whose argument \code{x} is, for messages.}
 
 \item{arg}{Character: The argument, for messages.}
 }
@@ -20,12 +18,12 @@ Named list: The columns, each a vector with one element for each row.
 For packages built on R8: the named list of the columns of a value of
 \code{dyn(Tabular)}, a data frame, an R8 table, or an object of another class that
 implements \link{Tabular}, as \code{\link[=r8to_raven]{r8to_raven()}} reads them. An object without an impl of
-\code{Tabular} raises \code{r8_argument_error}, whose message names \code{do.call(R8::Raven, x)}
+\code{Tabular} raises \code{r8_argument_error}, whose message suggests \code{do.call(Raven, x)}
 for a named list of columns.
 }
 \examples{
-names(.tabular_columns(iris, "f"))
-tryCatch(.tabular_columns(list(a = 1), "f"), error = conditionMessage)
+names(.tabular_columns(iris))
+tryCatch(.tabular_columns(list(a = 1)), error = conditionMessage)
 
 }
 \keyword{internal}

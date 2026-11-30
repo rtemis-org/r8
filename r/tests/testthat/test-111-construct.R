@@ -350,7 +350,7 @@ test_that("$<- validates the field and the rules that read it", {
   )
   expect_error(r$lo <- 3, class = "r8_error_value_problems")
   expect_error(r$lo <- "a", class = "r8_error_value_problems")
-  expect_error(r$nope <- 1, class = "r8_error_field_set")
+  expect_error(r$nope <- 1, class = "r8_error_unknown_field")
   r$hi <- 5L
   expect_identical(r$hi, 5)
 })

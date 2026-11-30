@@ -259,7 +259,7 @@ r8set_types <- function(
 #' @keywords internal
 #' @noRd
 table_columns <- function(x, fun) {
-  columns <- R8::.tabular_columns(x, fun)
+  columns <- R8::.tabular_columns(x)
   keys <- names(columns)
   vectors <- vapply(columns, function(v) is.atomic(v) && is.null(dim(v)), NA)
   if (length(columns) == 0L) {

@@ -156,10 +156,10 @@ test_that("r8update() converts the values that a value holds", {
 })
 
 test_that("r8update() takes an R8 value or a list", {
-  expect_error(r8update(1), class = "r8_error_value_is_number")
+  expect_error(r8update(1), class = "r8_error_not_value")
   expect_error(
     r8update(structure(list(), class = c("a::B", "r8_value"))),
-    class = "r8_error_r8_table_x_type"
+    class = "r8_error_value_without_identity"
   )
   expect_identical(r8update(list(1, "a")), list(1, "a"))
 })
@@ -303,7 +303,7 @@ test_that("a value of a stale type refuses a write and a comparison", {
     new_struct("P", fields = list(a = type_double(min = 5)))
   }))
   expect_error(x$b <- 9, class = "r8_error_value_problems")
-  expect_error(r8equal(x, y), class = "r8_error_stale_abort_value")
+  expect_error(r8equal(x, y), class = "r8_error_type_stale")
 })
 
 test_that("factor levels that are added or removed are checked, and reordered ones refused", {
@@ -383,11 +383,11 @@ test_that("a document of another declaration is refused unless it shows the same
   expect_identical(r8from_json(S, hand)$a, 2)
   expect_error(
     r8from_json(S, hand, declaration = "none"),
-    class = "r8_error_r8from_json_declaration_is_registered"
+    class = "r8_error_value_problems_argument"
   )
   expect_error(
     r8to_json(x, declarations = 1),
-    class = "r8_error_check_flag_type"
+    class = "r8_error_value_problems_argument"
   )
 })
 

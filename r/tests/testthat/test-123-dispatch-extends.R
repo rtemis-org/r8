@@ -123,8 +123,8 @@ test_that("a stale child refuses ancestors, upcast, and forwarded dispatch", {
       A <- new_struct("A", fields = list(a = type_double(), z = type_double())),
       class = "r8_warning_declaration_leaves_stale"
     )
-    expect_error(r8ancestors(B), class = "r8_error_stale_abort")
-    expect_error(r8upcast(b, A), class = "r8_error_stale_abort")
+    expect_error(r8ancestors(B), class = "r8_error_type_stale")
+    expect_error(r8upcast(b, A), class = "r8_error_type_stale")
     expect_error(label(b), class = "r8_error_stale_abort_dispatch")
   })
 })

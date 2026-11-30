@@ -138,7 +138,7 @@ test_that("two keys order by the first, then the second; strings by code point",
   # Keys by name; a position names the call that gives its name.
   expect_error(
     r8summarize(x, list(n = calc(n())), by = 2L),
-    class = "r8_error_table_columns_positions"
+    class = "r8_error_value_problems_argument"
   )
 })
 
@@ -179,7 +179,7 @@ test_that("a summary reads cells within aggregates, and is named apart from its 
   refuses(r8summarize(x, list(a = calc(age + 1))), "refused_sentence_value")
   refuses(
     r8summarize(x, list(ward = calc(n())), by = "ward"),
-    "summary_table_summary"
+    "column_exists"
   )
   refuses(
     calc(n(na.rm = TRUE)),
@@ -191,9 +191,9 @@ test_that("a summary reads cells within aggregates, and is named apart from its 
   )
   refuses(
     r8summarize(x, list(n = 1)),
-    "check_calcs_columns_is_named"
+    "not_calcs"
   )
-  refuses(aggregate(x), "aggregate_r8_table_r8summarize_x_list")
+  refuses(aggregate(x), "aggregate_of_table")
 })
 
 test_that("r8set() stores the columns that calc() computes, over groups with `by`", {
@@ -233,7 +233,7 @@ test_that("r8set() stores the columns that calc() computes, over groups with `by
   refuses(calc(sbp == NA), "calc_refused")
   refuses(
     r8set(x, list(a = x$age), by = "ward"),
-    "r8set_by_groups_rows"
+    "by_without_aggregate"
   )
 })
 
@@ -267,7 +267,7 @@ test_that("r8map() maps calc() over columns, with col() as each column", {
   )
   refuses(
     r8map(x, calc(n()), columns = "ward", by = "ward"),
-    "map_columns"
+    "key_column_mapped"
   )
 })
 
@@ -287,12 +287,12 @@ test_that("r8map() calls a typed function on each column of each group, as a dir
   # A group with a missing cell is the error of a direct call.
   e <- expect_error(
     r8map(x, spread, columns = "sbp", by = "sex"),
-    class = "r8_error_table_calc_call_failed"
+    class = "r8_error_calc_call_failed"
   )
   expect_match(
     conditionMessage(e),
     paste0(
-      "r8map(): `sbp` calls `",
+      "`sbp` calls `",
       attr(spread, "r8_function"),
       "()` in the group sex = \"M\""
     ),
@@ -323,9 +323,9 @@ test_that("r8map() calls a typed function on each column of each group, as a dir
   )
   refuses(
     r8map(x, scaled, columns = "weight", args = list(by = c(1, 2))),
-    "map_signature_args_of_r8map"
+    "value_problems_argument"
   )
-  refuses(r8map(x, median, by = "ward"), "map_function_r8map_maps_typed")
+  refuses(r8map(x, median, by = "ward"), "not_map_function")
 })
 
 test_that("calc() calls a typed function, once over all rows or for each group", {
@@ -416,12 +416,12 @@ test_that("a call in calc() is checked as a direct call", {
   # A group with a missing cell is the error of a direct call.
   e <- expect_error(
     r8summarize(x, list(s = calc(spread(sbp))), by = "sex"),
-    class = "r8_error_table_calc_call_failed"
+    class = "r8_error_calc_call_failed"
   )
   expect_match(
     conditionMessage(e),
     paste0(
-      "r8summarize(): `s` calls `",
+      "`s` calls `",
       attr(spread, "r8_function"),
       "()` in the group sex = \"M\""
     ),
@@ -443,11 +443,11 @@ test_that("a call in calc() is checked as a direct call", {
   )
   e <- expect_error(
     r8summarize(x, list(f = calc(fails(weight))), by = "ward"),
-    class = "r8_error_table_calc_call_failed"
+    class = "r8_error_calc_call_failed"
   )
   expect_match(
     conditionMessage(e),
-    "in the group ward = \"ICU\": too many",
+    "in the group ward = \"ICU\", which failed. [calc_call_failed]\n  Cause:      too many",
     fixed = TRUE
   )
   expect_identical(conditionMessage(e$parent), "too many")
@@ -653,7 +653,7 @@ test_that("a summary is the same for any number of threads", {
   expect_equal(one$s, as.vector(tapply(x$v, x$k, sum)), tolerance = 1e-12)
   refuses(
     r8summarize(x, sums, n_threads = 0L),
-    "threads_of_n_threads_is"
+    "value_problems_argument"
   )
   # Threads are one whole number from 1 to 2147483647.
   expect_true(r8equal(whole, r8summarize(x, sums, n_threads = 2)))
@@ -668,13 +668,13 @@ test_that("a summary is the same for any number of threads", {
     c(1L, 2L),
     factor(2)
   )) {
-    refuses(r8summarize(x, sums, n_threads = n), "threads_of_n_threads_is")
+    refuses(r8summarize(x, sums, n_threads = n), "value_problems_argument")
   }
   op <- options(r8.n_threads = -1L, r8.math = NULL)
   on.exit(options(op), add = TRUE)
-  refuses(r8sort(x, "k"), "threads_of_n_threads_is")
+  refuses(r8sort(x, "k"), "value_problems_option")
   options(r8.n_threads = NULL, r8.math = TRUE)
-  refuses(r8sort(x, "k"), "sync_math_option_r8_math")
+  refuses(r8sort(x, "k"), "value_problems_option")
   options(op)
 })
 

@@ -499,14 +499,6 @@ replacement_abort <- function(key, x, out) {
     error = function(e) NULL
   )
   provider <- attr(fn, "r8_provider")[3L]
-  got <- if (is_value(out)) {
-    paste0("a value of `", value_type(out), "`")
-  } else {
-    paste0(
-      "an object of class ",
-      paste0("\"", class(out), "\"", collapse = ", ")
-    )
-  }
   t <- .r8_traits[[trait_name]]
   # A generic is named by its method, which differs from its trait's name
   # for a replacement generic.
@@ -518,13 +510,26 @@ replacement_abort <- function(key, x, out) {
   } else {
     paste0("method `", method, "` of `", trait_name, "`")
   }
+  from <- if (is.na(provider %||% NA_character_)) {
+    ""
+  } else if (!nzchar(provider)) {
+    ", from the trait's default implementation,"
+  } else {
+    paste0(
+      if (startsWith(what, "generic")) {
+        ", from the method for `"
+      } else {
+        ", from the impl for `"
+      },
+      provider,
+      "`,"
+    )
+  }
   r8_fail(
     "replacement_type",
-    what = what,
-    provider = provider,
-    got = got,
-    type = type,
-    r8 = r8
+    what = paste0(what, from),
+    type_name = type,
+    received = out
   )
 } # /R8::replacement_abort
 
@@ -736,6 +741,9 @@ ancestry <- function(type) {
 #' @keywords internal
 #' @noRd
 stale_abort <- function(type, parent, key = "stale_abort") {
+  if (key %in% c("stale_abort", "stale_abort_value")) {
+    r8_fail("type_stale", type_name = type, parent = parent)
+  }
   r8_fail(key, type = type, parent = parent)
 } # /R8::stale_abort
 
@@ -1223,7 +1231,7 @@ impl <- function(
   targets = NULL
 ) {
   if (!inherits(trait, "r8_trait") || inherits(trait, "r8_generic")) {
-    refuse_argument("impl", "trait", trait, "trait")
+    refuse_argument("trait", trait, "trait")
   }
   t <- unclass(trait)
   dispatch <- if (inherits(trait, "r8_from_trait")) {
@@ -1305,7 +1313,7 @@ impl <- function(
 #' @export
 impl_method <- function(fn, return_type) {
   if (!is.function(fn)) {
-    refuse_argument("impl_method", "fn", fn, "function")
+    refuse_argument("fn", fn, "function")
   }
   if (is.null(return_type)) {
     r8_fail("impl_method_impl_method_gives")
@@ -1343,7 +1351,7 @@ impl_declare <- function(
   dispatch = NULL
 ) {
   if (!inherits(trait, "r8_trait")) {
-    refuse_argument("impl", "trait", trait, "trait")
+    refuse_argument("trait", trait, "trait")
   }
   t <- unclass(trait)
   from <- inherits(trait, "r8_from_trait")

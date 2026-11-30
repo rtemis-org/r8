@@ -52,7 +52,7 @@ type_name_of <- function(type) {
   if (is_value(type) && is.null(value_variant(type))) {
     return(value_type(type))
   }
-  refuse_argument("r8ancestors", "type", type, "struct_type_or_value")
+  refuse_argument("type", type, "struct_type_or_value")
 } # /R8::type_name_of
 
 
@@ -92,10 +92,10 @@ r8upcast <- function(x, type) {
     return(r8to_raven(x))
   }
   if (!is_value(x) || !is.null(value_variant(x))) {
-    refuse_argument("r8upcast", "x", x, "struct_value")
+    refuse_argument("x", x, "struct_value")
   }
   if (!inherits(type, "r8_struct_type")) {
-    refuse_argument("r8upcast", "type", type, "struct_type")
+    refuse_argument("type", type, "struct_type")
   }
   ensure_registered(type)
   require_current(x)
@@ -113,7 +113,8 @@ r8upcast <- function(x, type) {
       "not_ancestor",
       target = target,
       source = source,
-      ancestors = a[["ancestors"]]
+      ancestors = a[["ancestors"]],
+      received = type
     )
   }
   if (identical(attr(type, "r8_storage"), "rust")) {

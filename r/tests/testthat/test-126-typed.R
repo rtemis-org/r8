@@ -95,7 +95,7 @@ test_that("every problem of every argument is in one condition", {
   lines <- strsplit(conditionMessage(e), "\n")[[1L]]
   expect_identical(
     lines[[1L]],
-    "Invalid arguments of `f()`: 2 problems. [value_problems_argument]"
+    "The call has 2 type failures. [value_problems_argument]"
   )
   expect_identical(lines[[2L]], "  `n` [below_min]")
   expect_identical(lines[[3L]], "    Expected:   an integer at least 0")
@@ -104,7 +104,7 @@ test_that("every problem of every argument is in one condition", {
   expect_identical(e[["problems"]][["path"]], c("/n", "/tol"))
   expect_match(
     message_of(f(a, n = -1L, tol = 1)),
-    "f\\(\\)`: 1 problem. \\[value_problems_argument\\]\n"
+    "^`n` fails its declared type. \\[value_problems_argument\\]\n"
   )
 })
 
@@ -528,7 +528,7 @@ test_that("a result is checked, converted, and keeps its visibility", {
   expect_identical(
     conditionMessage(e),
     paste0(
-      "Invalid result of `f()` from its method for `ty11::A`: 1 problem. [value_problems_result]\n",
+      "Invalid result of `f()` from its method for `ty11::A`: 1 type failure. [value_problems_result]\n",
       "  the value [below_min]\n",
       "    Expected:   an integer at least 0\n",
       "    Received:   -1"

@@ -23,10 +23,10 @@ test_that("rules takes a list of rule() calls, of one rule too", {
         fields = list(lo = type_double()),
         rules = list(rule(lo > 0, message = "m", id = "A"), "lo > 0")
       ),
-      class = "r8_error_as_rules_not_rule"
+      class = "r8_error_not_rule"
     )
     refused <- function(expr) {
-      expect_error(expr, class = "r8_error_as_rules_one_rule")
+      expect_error(expr, class = "r8_error_not_rules")
     }
     one <- rule(lo > 0, when = hi > 1)
     fields <- list(lo = type_double(), hi = type_double())
@@ -50,7 +50,7 @@ test_that("rules takes a list of rule() calls, of one rule too", {
     ))
     expect_error(
       new_struct("T", fields = fields, rules = "lo > 0"),
-      class = "r8_error_as_rules_rule_or_list"
+      class = "r8_error_not_rules"
     )
   })
 })
@@ -392,9 +392,9 @@ test_that("the name of a rule in a list is its ID", {
   }
   bad(
     list(order = rule(lo <= hi, id = "LO_HI")),
-    "as_rules_rule_named"
+    "rule_named_with_id"
   )
-  bad(list(`lo hi` = rule(lo <= hi)), "as_rules_name_of_rule")
+  bad(list(`lo hi` = rule(lo <= hi)), "rule_name_invalid")
   bad(list(a = rule(lo <= hi), a = rule(lo > 0)), "declaration_failed")
   bad(list(a = rule(lo <= hi), rule(lo > 0, id = "a")), "declaration_failed")
   # A child's rule does not take the ID of its parent's.
@@ -427,14 +427,19 @@ test_that("an argument that is TRUE or FALSE takes nothing else", {
       function() type_factor("a", ordered = x),
       function() vec(type_double(), unique = x),
       function() field(type_double(), sensitive = x),
-      function() field(type_double(), context = x),
+      function() field(type_double(), context = x)
+    )) {
+      expect_error(f(), "is TRUE or FALSE", class = "r8_declaration_error")
+    }
+    # An argument that R checks against `type_logical()`.
+    for (f in list(
       function() column(type_double(), unique = x),
       function() column(type_double(), required = x),
       function() type_table(open = x),
       function() new_table_type("T", open = x),
       function() trait_method(params(x), stochastic = x)
     )) {
-      expect_error(f(), "is TRUE or FALSE", class = "r8_declaration_error")
+      expect_error(f(), class = "r8_error_value_problems_argument")
     }
   }
 })

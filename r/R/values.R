@@ -168,7 +168,7 @@ other_abort <- function(x, ..., what = "The value", key = "other_abort_was") {
 #' @export
 r8update <- function(x) {
   if (!is_value(x) && (!is.list(x) || inherits(x, "r8_value"))) {
-    value_required(x, "r8update")
+    value_required(x)
   }
   res <- r8_updated_value(x)
   if (!is.null(res[["message"]])) {
@@ -195,37 +195,189 @@ r8update <- function(x) {
 #'
 #' @keywords internal
 #' @noRd
-value_required <- function(x, fun) {
+value_required <- function(x) {
   if (inherits(x, "r8_value")) {
-    r8_fail("r8_table_x_type")
+    r8_fail("value_without_identity", received = x)
   }
-  refuse_argument(fun, "x", x, "value")
+  refuse_argument("x", x, "value")
 } # /R8::value_required
 
 
 # %% refuse_argument ----
-#' Signal that a function does not take an argument
+#' Signal that a function does not take an argument of this kind of object
 #'
 #' The record, worded in the binding (`r8_argument_refused()`), names what the
 #' argument is, what the function takes, and, for a common mistake, the call that
-#' gives it.
+#' gives it; `r8_raise()` names the function of the user's call.
 #'
-#' @param fun Character: The function, by its name in R, such as `"r8upcast"`.
 #' @param arg Character: The argument.
 #' @param x The argument's value.
-#' @param expected Character: The key of what the function takes, such as
-#'   `"struct_type"`.
-#' @param namespace Character: The R8 namespace of the package of `fun`, from
-#'   which the binding gives the condition's `function`, such as `R8::upcast`.
+#' @param expected Character: The kind of object that the function takes, such
+#'   as `"struct_type"`.
 #'
-#' @return Does not return; signals the error of the code
-#'   `<expected>_is_<object>`, of the kind of what the function takes.
+#' @return Does not return; signals the error of the code `not_<expected>`, of
+#'   the kind of what the function takes.
 #'
 #' @keywords internal
 #' @noRd
-refuse_argument <- function(fun, arg, x, expected, namespace = "R8") {
-  r8_raise(r8_argument_refused(fun, arg, x, expected, namespace))
+refuse_argument <- function(arg, x, expected) {
+  r8_raise(r8_argument_refused(arg, x, expected))
 } # /R8::refuse_argument
+
+# %% argument_value ----
+#' Check an argument that holds one value against its declared type
+#'
+#' The core's validator checks `x` against the declared type of the key `key`
+#' (`r8_argument_value()`), as it checks a typed function's parameter; a value
+#' that the type does not take is refused with the record of a call's
+#' arguments. A caller passes here a value that its own test refused.
+#'
+#' @param x The argument.
+#' @param arg Character: The argument's name.
+#' @param key Character or `r8_field_type`: The key of its type
+#'   (`rtemis_r8::arguments`), such as `"flag"`, or the type.
+#' @param hints Optional character: Suggestions of the argument, each beginning
+#'   with its action, after those of its problems.
+#'
+#' @return `x` in its stored form, where the type takes it; otherwise signals
+#'   `value_problems_argument`.
+#'
+#' @keywords internal
+#' @noRd
+argument_value <- function(x, arg, key, hints = NULL) {
+  res <- r8_argument_value(x, arg, key)
+  if (!inherits(res, "r8_problems")) {
+    return(res)
+  }
+  # The type is R8's own: the hints of the inputs, which change a declared
+  # type, do not apply.
+  value_abort(
+    "Invalid",
+    arg,
+    res[["errors"]],
+    key = "value_problems_argument",
+    closing = hints
+  )
+} # /R8::argument_value
+
+
+# %% option_value ----
+#' Check an option of one value against its declared type
+#'
+#' The core's validator checks the option `name` against the declared type of
+#' the key `key` (`r8_argument_value()`); a value that the type does not take is
+#' refused with the record of options, `value_problems_option`.
+#'
+#' @param name Character: The option, such as `"r8.math"`.
+#' @param key Character: The key of its type (`rtemis_r8::arguments`).
+#' @param hints Optional character: Suggestions, each beginning with its action,
+#'   such as the call that sets the option.
+#'
+#' @return The option's value in its stored form, where the type takes it;
+#'   otherwise signals `value_problems_option`.
+#'
+#' @keywords internal
+#' @noRd
+option_value <- function(name, key, hints = NULL) {
+  res <- r8_argument_value(getOption(name), name, key)
+  if (!inherits(res, "r8_problems")) {
+    return(res)
+  }
+  value_abort(
+    "Invalid",
+    name,
+    res[["errors"]],
+    key = "value_problems_option",
+    closing = hints
+  )
+} # /R8::option_value
+
+
+# %% argument_rules ----
+#' Check a function's arguments against the rules over them
+#'
+#' The core checks the arguments `values` against the rules that the function
+#' declares over its arguments (`r8_argument_rules()`), as a typed function's
+#' rules over its parameters; a rule that they break is refused with the record
+#' of a call's arguments. A caller passes arguments that its own test refused.
+#'
+#' @param fun Character: The function's qualified name, such as
+#'   `"R8::to_raven"`.
+#' @param values Named list: The arguments that the rules read.
+#' @param hints Optional character: Suggestions, each beginning with its action.
+#'
+#' @return `NULL`, invisibly, where every rule holds; otherwise signals
+#'   `value_problems_argument`.
+#'
+#' @keywords internal
+#' @noRd
+argument_rules <- function(fun, values, hints = NULL) {
+  res <- r8_argument_rules(fun, values)
+  if (inherits(res, "r8_problems")) {
+    value_abort(
+      "Invalid",
+      fun,
+      res[["errors"]],
+      key = "value_problems_argument",
+      closing = hints
+    )
+  }
+  invisible(NULL)
+} # /R8::argument_rules
+
+
+# %% .argument_value ----
+#' Check an argument of one value against its declared type
+#'
+#' For packages of R8's runtime: checks the argument `x` against the field type
+#' `type` with R8's validator, as a typed function's parameter is checked, and
+#' refuses another value with the record `value_problems_argument`, whose
+#' function is that of the user's call. The caller passes a value that its own
+#' test refused.
+#'
+#' @param x The argument.
+#' @param arg Character: The argument's name.
+#' @param type `r8_field_type`: Its declared type, such as
+#'   `type_character(values = c("csv", "tsv"))`.
+#' @param hints Optional Character: Suggestions of the argument, each beginning
+#'   with its action.
+#'
+#' @return `x` in its stored form, where the type takes it; otherwise signals
+#'   `r8_error_value_problems_argument`.
+#'
+#' @examples
+#' .argument_value(2, "n", type_integer(min = 1L))
+#' tryCatch(.argument_value(0, "n", type_integer(min = 1L)), error = conditionMessage)
+#'
+#' @keywords internal
+#' @export
+.argument_value <- function(x, arg, type, hints = NULL) {
+  argument_value(x, arg, type, hints)
+} # /R8::.argument_value
+
+
+# %% .refuse_argument ----
+#' Signal that a function does not take an argument of this kind of object
+#'
+#' For packages of R8's runtime: the record `not_<expected>` of an argument of
+#' the wrong kind of object, as R8's functions raise it.
+#'
+#' @param arg Character: The argument.
+#' @param x The argument's value.
+#' @param expected Character: The kind of object that the function takes, such
+#'   as `"table_type"` or `"tabular"`.
+#'
+#' @return Does not return; signals `r8_error_not_<expected>`.
+#'
+#' @examples
+#' tryCatch(.refuse_argument("type", 1, "table_type"), error = conditionMessage)
+#'
+#' @keywords internal
+#' @export
+.refuse_argument <- function(arg, x, expected) {
+  refuse_argument(arg, x, expected)
+} # /R8::.refuse_argument
+
 
 # %% problems_message ----
 #' The message of a list of problems
@@ -601,7 +753,8 @@ problem_items <- function(errors) {
       "received",
       "nearest",
       "rename",
-      "note"
+      "note",
+      "reads"
     )]
     # `options(r8.show_values = FALSE)` withholds the values that rules read.
     if (isFALSE(getOption("r8.show_values"))) {
@@ -620,7 +773,8 @@ problem_items <- function(errors) {
     received = na,
     nearest = na,
     rename = rep(FALSE, n),
-    note = na
+    note = na,
+    reads = na
   )
 } # /R8::problem_items
 
@@ -962,7 +1116,7 @@ check_codec <- function(qname, package = "") {
 #' @noRd
 new_dgc <- function(i, p, x, dim) {
   if (!requireNamespace("Matrix", quietly = TRUE)) {
-    r8_fail("new_dgc_sparse_matrix_field")
+    r8_fail("package_not_installed", package = "Matrix", received = "Matrix")
   }
   methods::new("dgCMatrix", i = i, p = p, x = x, Dim = dim)
 } # /R8::new_dgc
@@ -1080,7 +1234,7 @@ as.list.r8_value <- function(x, ...) {
     fields_refused(x, NULL, value)
   }
   if (!is_value(x)) {
-    r8_fail("r8_table_x")
+    r8_fail("value_without_identity", received = x)
   }
   res <- .Call(wrap__r8_set_fields, x, i, value)
   if (!is_value(res)) {
@@ -1166,9 +1320,12 @@ unknown_field <- function(x, name) {
   r8_fail(
     "unknown_field",
     name = name,
-    type = value_type(x),
-    variant = variant,
-    fields = fields
+    type_name = paste0(
+      value_type(x),
+      if (!is.null(variant)) paste0("@", variant)
+    ),
+    fields = fields,
+    received = name
   )
 } # /R8::unknown_field
 
@@ -1186,14 +1343,16 @@ unknown_field <- function(x, name) {
 #' @noRd
 field_set <- function(x, name, value) {
   if (!is_value(x)) {
-    r8_fail("r8_table_x")
+    r8_fail("value_without_identity", received = x)
   }
   res <- .Call(wrap__r8_set_field, x, name, value)
   if (is.null(res)) {
     r8_fail(
-      "field_set",
+      "unknown_field",
       name = name,
-      value_type = value_type(x)
+      type_name = value_type(x),
+      fields = attr(x, "names", exact = TRUE),
+      received = name
     )
   }
   if (inherits(res, "r8_problems")) {
@@ -1229,7 +1388,12 @@ field_set <- function(x, name, value) {
 fields_refused <- function(x, fields, values, res = NULL) {
   refuse <- function(key, ...) r8_fail(key, ...)
   if (!is.character(fields)) {
-    refuse("fields_by_name")
+    argument_value(
+      fields,
+      "i",
+      "strings",
+      hints = "x[c(\"a\", \"b\")] <- list(v, w) replaces fields by name"
+    )
   }
   unknown <- is.na(match(fields, attr(x, "names", exact = TRUE)))
   # A table may take a column that it does not have.
@@ -1239,20 +1403,26 @@ fields_refused <- function(x, fields, values, res = NULL) {
     unknown_field(x, fields[unknown][[1L]])
   }
   if (anyDuplicated(fields)) {
-    refuse("field_replaced_twice", field = fields[[anyDuplicated(fields)]])
+    refuse(
+      "name_repeated",
+      argument = "i",
+      name = fields[[anyDuplicated(fields)]],
+      received = fields[[anyDuplicated(fields)]]
+    )
   }
   if (!is.vector(values, "list")) {
-    refuse("fields_plain_list")
+    refuse_argument("value", values, "plain_list")
   }
   if (length(values) != length(fields)) {
     refuse(
-      "fields_values_count",
-      n_fields = length(fields),
-      n_values = length(values)
+      "values_count",
+      fields = length(fields),
+      values = length(values),
+      received = values
     )
   }
   if (!is.null(names(values)) && !identical(names(values), fields)) {
-    refuse("fields_values_names", fields = fields, names = names(values))
+    refuse("values_names", fields = fields, received = values)
   }
   shown <- if (length(fields) > 4L) c(fields[1:3], "...") else fields
   index <- paste(
@@ -1289,10 +1459,7 @@ fields_refused <- function(x, fields, values, res = NULL) {
 #' @rdname r8_value_fields
 #' @export
 `@.r8_value` <- function(object, name) {
-  r8_fail(
-    "r8_value_reads_items_of",
-    as_character = as.character(substitute(name))
-  )
+  r8_fail("at_of_value", name = as.character(substitute(name)))
 } # /R8::@.r8_value
 
 
@@ -1301,7 +1468,7 @@ fields_refused <- function(x, fields, values, res = NULL) {
 guard <- function(what) {
   force(what)
   function(x, ..., value) {
-    r8_fail("guard", what = what)
+    r8_fail("attr_set_of_value", what = what)
   }
 }
 
@@ -1364,9 +1531,9 @@ guard <- function(what) {
 #'
 #' @export
 r8to_json <- function(x, declarations = FALSE) {
-  check_flag(declarations, "declarations", "check_flag_type")
+  check_flag(declarations, "declarations")
   if (inherits(x, "r8_function")) {
-    return(r8_function_document(names(call_functions(list(x), "r8to_json"))))
+    return(r8_function_document(names(call_functions(list(x)))))
   }
   if (inherits(x, "r8_type")) {
     ensure_registered(x)
@@ -1377,9 +1544,9 @@ r8to_json <- function(x, declarations = FALSE) {
   }
   if (!is_value(x)) {
     if (inherits(x, "r8_value")) {
-      r8_fail("r8_table_x_type")
+      r8_fail("value_without_identity", received = x)
     }
-    refuse_argument("r8to_json", "x", x, "json")
+    refuse_argument("x", x, "json")
   }
   res <- r8_value_to_document(x, declarations)
   if (!is.null(res[["errors"]])) {
@@ -1422,10 +1589,10 @@ r8to_json <- function(x, declarations = FALSE) {
 #' @export
 r8from_json <- function(type, json, load = NULL, declaration = "registered") {
   if (!inherits(type, "r8_type")) {
-    refuse_argument("r8from_json", "type", type, "type")
+    refuse_argument("type", type, "type")
   }
   if (!identical(declaration, "registered") && !identical(declaration, "any")) {
-    r8_fail("r8from_json_declaration_is_registered")
+    argument_value(declaration, "declaration", "declaration")
   }
   json <- document_text(json)
   load_packages(load)
@@ -1445,7 +1612,8 @@ r8from_json <- function(type, json, load = NULL, declaration = "registered") {
     value_abort(
       "Cannot read",
       attr(type, "r8_name"),
-      declaration_hint(res[["errors"]])
+      res[["errors"]],
+      closing = declaration_hint(res[["errors"]])
     )
   }
   res[["value"]]
@@ -1464,7 +1632,7 @@ r8from_json <- function(type, json, load = NULL, declaration = "registered") {
 #' @noRd
 document_text <- function(json) {
   if (!is.character(json) || anyNA(json)) {
-    r8_fail("document_text_json_is_text")
+    json <- argument_value(json, "json", "strings")
   }
   json <- if (length(json) == 1L) {
     enc2utf8(as.vector(json))
@@ -1472,31 +1640,36 @@ document_text <- function(json) {
     paste(enc2utf8(as.vector(json)), collapse = "\n")
   }
   if (!validUTF8(json)) {
-    r8_fail("document_text_json_is_not")
+    r8_fail("json_not_utf8", received = json)
   }
   json
 } # /R8::document_text
 
 
 # %% declaration_hint ----
-#' What reads a document of another declaration, in its problems
+#' What reads a document of another declaration, as suggestions
 #'
 #' @param errors List: The problems of a document.
 #'
-#' @return List: `errors`, with a sentence after the message of a document that
-#'   does not hold its declarations.
+#' @return Character: For a document that does not hold its declarations, the
+#'   calls that write one that does and that read it as one of the registered;
+#'   otherwise `NULL`.
 #'
 #' @keywords internal
 #' @noRd
 declaration_hint <- function(errors) {
-  at <- errors[["code"]] == "declaration_changed" &
-    errors[["path"]] == "/$declarations"
-  errors[["message"]][at] <- paste0(
-    errors[["message"]][at],
-    "; `r8to_json(x, declarations = TRUE)` writes one that does, and ",
-    "`r8from_json(declaration = \"any\")` reads it as one of the registered"
+  if (
+    !any(
+      errors[["code"]] == "declaration_changed" &
+        errors[["path"]] == "/$declarations"
+    )
+  ) {
+    return(NULL)
+  }
+  c(
+    "r8to_json(x, declarations = TRUE) writes a document that holds its declarations",
+    "r8from_json(type, json, declaration = \"any\") reads it as one of the registered"
   )
-  errors
 } # /R8::declaration_hint
 
 
@@ -1514,11 +1687,11 @@ load_packages <- function(load) {
     return(invisible(NULL))
   }
   if (!is.character(load) || anyNA(load)) {
-    r8_fail("load_packages_load_names_packages")
+    load <- argument_value(load, "load", "strings")
   }
   for (p in load) {
     if (!requireNamespace(p, quietly = TRUE)) {
-      r8_fail("load_packages_package", p = p)
+      r8_fail("package_not_installed", package = p, received = p)
     }
   }
   invisible(NULL)
@@ -1696,9 +1869,9 @@ r8schema <- function(x) {
   }
   if (!is_value(x)) {
     if (inherits(x, "r8_value")) {
-      r8_fail("r8_table_x_type")
+      r8_fail("value_without_identity", received = x)
     }
-    refuse_argument("r8schema", "x", x, "schema")
+    refuse_argument("x", x, "schema")
   }
   require_current(x)
   if (inherits(x, "r8_table")) {
@@ -1759,13 +1932,13 @@ r8schema <- function(x) {
 #'
 #' @export
 r8to_json_schema <- function(x, closed = FALSE) {
-  check_flag(closed, "closed", "check_flag_type")
+  check_flag(closed, "closed")
   if (inherits(x, "r8_function")) {
-    fs <- call_functions(list(x), "r8to_json_schema")
+    fs <- call_functions(list(x))
     return(r8_function_schema(names(fs), closed)[["schema"]])
   }
   if (!inherits(x, "r8_type")) {
-    refuse_argument("r8to_json_schema", "x", x, "json_schema")
+    refuse_argument("x", x, "json_schema")
   }
   ensure_registered(x)
   r8_type_schema(attr(x, "r8_name"), closed)
@@ -1799,5 +1972,5 @@ type_object <- function(qname) {
       }
     }
   }
-  r8_fail("type_object_type_object_of", qname = qname)
+  r8_fail("type_object_not_loaded", type_name = qname)
 } # /R8::type_object

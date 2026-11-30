@@ -1,6 +1,14 @@
 # R8 0.7.0
 
 - An error of a value's problems groups them by column or field and code: each group names its rows, `Expected:` what the type admits, and `Received:` the values found, with their counts, and the suggestions follow, such as the nearest allowed value.
+- An argument of the wrong kind of object is refused with a code that names what the function takes, such as `not_table` or `not_struct_value`, and the lines `Expected:`, `Received:`, and a suggestion such as `do.call(Raven, x)`.
+- An argument of one value, such as `n_threads`, `compression`, or a flag such as `drop_rownames`, is checked against its declared type as a typed function's parameter is, and refused with `value_problems_argument`, whose headline reads `The call has 1 invalid argument.` for R8's functions and typed functions alike.
+- The field `function` of every R8 error names the function of the user's call, such as `R8::to_raven` for `r8to_raven()`.
+- An error's headline states the kind of its problems: `` `n_threads` fails its declared type. ``, `` `n` violates a rule. ``, or `` `rownames_to` and `drop_rownames` violate a cross-argument rule. ``, and their counts, for R8's functions, typed functions, and values alike.
+- An error that relates an argument to another or to the table names the object at fault, such as `` `rownames_to` names `mpg`, a column of the table. [column_exists] ``.
+- `cbind()`, `rbind()`, `transform()`, `aggregate()`, `sort()`, and `subset()` of a table, and the replacement functions that would change a value without validation, raise an error of class `r8_operation_error` with R8's call as a suggestion.
+- An error of a function that R8 calls for the user, in a computed column, a summary, or a map, is of class `r8_called_error` and shows the inner error on the line `Cause:`.
+- An invalid option, such as `options(r8.math = "fast")`, is refused as the option, `value_problems_option`, with the call that sets it.
 - `r8preview(call)` gives what a call of `r8rename()`, `r8clean_names()`, `r8select()`, `r8drop()`, `r8set()`, `r8map()`, `r8summarize()`, or `r8filter()` would change, before it runs, as a value of `R8::Changes`: the rows before and after, and each column's name and type before and after. It runs the call's checks and reads no cell.
 - `r8clean_names(x, style)` renames a table's columns to identifiers in one of six styles, sharing every column: `"snake"` (`age_years`, the default), `"camel"`, `"pascal"`, `"upper_snake"`, `"sentence"`, and `"title"`. `keep_names = TRUE` records each column's earlier name as its fact `source_name`, which `r8columns()` shows, and `like = ` gives a new version of a data set the names of the first.
 - `r8to_data_frame(x, copy = TRUE)` gives a data frame whose columns are copies of the table's, which base R's functions read as any vector: `lm()` of 10^6 rows on a copy of its columns takes about a sixth less time, the copy included.
@@ -60,7 +68,7 @@
 - The error of an unknown column names the nearest column by the edit distance of names, in a table of any size, and lists the columns of a table of at most 8.
 - `r8set(x, columns)` takes a named list of columns alone; `as.list(y)` gives the columns of another table or data frame `y`, which itself is refused with that call.
 - A field of `dyn(Trait)` takes a value of any table type where `Raven` implements the trait, as dispatch does.
-- `.tabular_columns(x, fun)` gives the columns of a value of `dyn(Tabular)` to a package built on R8.
+- `.tabular_columns(x)` gives the columns of a value of `dyn(Tabular)` to a package built on R8.
 
 # R8 0.6.0
 

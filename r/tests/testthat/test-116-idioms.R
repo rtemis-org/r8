@@ -73,12 +73,16 @@ test_that("x[names] reads fields by name", {
   e <- expect_error(w["nope"], class = "r8_error_unknown_field")
   expect_identical(
     conditionMessage(e),
-    "`nope` is not a field of `idiom2::Window`. Fields: lo, hi, label. [unknown_field]"
+    paste0(
+      "`nope` is not a field of `idiom2::Window`. [unknown_field]\n",
+      "  Expected:   one of the fields `lo`, `hi`, or `label`\n",
+      "  Received:   the text \"nope\""
+    )
   )
   expect_error(w[c("lo", "nope")], class = "r8_error_unknown_field")
   expect_error(w[NA_character_], class = "r8_error_unknown_field")
   e <- expect_error(t$Shape@Empty["r"], class = "r8_error_unknown_field")
-  expect_match(conditionMessage(e), "which has no fields", fixed = TRUE)
+  expect_match(conditionMessage(e), "has none", fixed = TRUE)
   expect_error(w[], class = "r8_error_not_by_name")
   expect_error(w["lo", "hi"], class = "r8_error_not_by_name")
   expect_error(w["lo", drop = TRUE], class = "r8_error_not_by_name")

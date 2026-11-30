@@ -237,11 +237,11 @@ test_that("a plan writes its Mermaid flowchart", {
 test_that("r8explain() refuses what it cannot explain, and raises the call's errors", {
   expect_error(
     r8explain(r8map),
-    class = "r8_error_r8explain_r8explain_takes_call"
+    class = "r8_error_explain_call"
   )
   expect_error(
     r8explain(mean(1:3)),
-    class = "r8_error_explain_other_function"
+    class = "r8_error_explain_call"
   )
   expect_error(
     r8explain(r8map(m, spread, by = "nope")),
@@ -249,7 +249,7 @@ test_that("r8explain() refuses what it cannot explain, and raises the call's err
   )
   expect_error(
     r8explain(r8map(m, spread, args = list(nope = 1))),
-    class = "r8_error_map_no_parameter"
+    class = "r8_error_unknown_parameter"
   )
   # After an error, a call runs.
   expect_false(explaining())

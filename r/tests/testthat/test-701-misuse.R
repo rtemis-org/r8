@@ -64,10 +64,10 @@ scenario(
     forged <- unclass(p)
     forged$x <- -1
     class(forged) <- class(p)
-    expect_error(r8validate(forged), class = "r8_error_r8_table_x_type")
-    expect_error(r8to_json(forged), class = "r8_error_r8_table_x_type")
-    expect_error(r8hash(forged), class = "r8_error_r8_table_x_type")
-    expect_error(forged$x <- 1, class = "r8_error_r8_table_x")
+    expect_error(r8validate(forged), class = "r8_error_value_without_identity")
+    expect_error(r8to_json(forged), class = "r8_error_value_without_identity")
+    expect_error(r8hash(forged), class = "r8_error_value_without_identity")
+    expect_error(forged$x <- 1, class = "r8_error_value_without_identity")
     expect_match(format(forged)[[1L]], "is not one")
     renamed <- p
     class(renamed) <- c("f3::Other", "r8_value")
@@ -87,9 +87,9 @@ scenario(
   result = "Each is an error, and the value is as it was.",
   code = {
     p <- misuse_type("f4")(x = 1, y = 2)
-    expect_error(names(p) <- c("y", "x"), class = "r8_error_guard")
-    expect_error(length(p) <- 1L, class = "r8_error_guard")
-    expect_error(p[1] <- list(5), class = "r8_error_fields_by_name")
+    expect_error(names(p) <- c("y", "x"), class = "r8_error_attr_set_of_value")
+    expect_error(length(p) <- 1L, class = "r8_error_attr_set_of_value")
+    expect_error(p[1] <- list(5), class = "r8_error_value_problems_argument")
     expect_error(p[[1]] <- 5, class = "r8_error_not_by_name")
     expect_identical(as.list(p), list(x = 1, y = 2))
   }
@@ -162,7 +162,7 @@ scenario(
     expect_identical(older(r), 3)
     r$cutoff <- c(0, 0, 0)
     expect_identical(older(r), 3)
-    expect_error(r[score > 1, ], class = "r8_error_index_no_variable")
+    expect_error(r[score > 1, ], class = "r8_error_index_reads_column")
     expect_error(
       r8filter(r, rule(age >= limit)),
       class = "r8_error_refused_sentence_value"
@@ -264,7 +264,7 @@ scenario(
     )
     e <- expect_error(
       r8summarize(v, list(sbp = calc(trimmed(sbp))), by = "ward"),
-      class = "r8_error_table_calc_call_failed"
+      class = "r8_error_calc_call_failed"
     )
     expect_s3_class(e$parent, "r8_argument_error")
     s <- r8summarize(

@@ -90,11 +90,11 @@ test_that("a value where a type object is taken is a record of its kind", {
     new_struct("Point", fields = list(x = type_double(), y = type_double()))
   )
   p <- P(x = 1, y = 2)
-  e <- expect_error(r8upcast(p, p), class = "r8_error_struct_type_is_value")
+  e <- expect_error(r8upcast(p, p), class = "r8_error_not_struct_type")
   expect_identical(
     class(e),
     c(
-      "r8_error_struct_type_is_value",
+      "r8_error_not_struct_type",
       "r8_type_error",
       "r8_error",
       "error",
@@ -104,13 +104,13 @@ test_that("a value where a type object is taken is a record of its kind", {
   expect_identical(
     conditionMessage(e),
     paste0(
-      "`type` is a value, not a struct type. [struct_type_is_value]\n",
+      "`type` is a value, not a struct type. [not_struct_type]\n",
       "  Expected:   an R8 struct type object\n",
       "  Received:   a value of `rec1::Point`\n",
       "  Suggestion: r8schema(type) gives the type of a value"
     )
   )
-  expect_identical(e[["code"]], "struct_type_is_value")
+  expect_identical(e[["code"]], "not_struct_type")
   expect_identical(e[["headline"]], "`type` is a value, not a struct type.")
   expect_identical(e[["expected"]], "an R8 struct type object")
   expect_identical(e[["received"]], list(kind = "value", class = "rec1::Point"))

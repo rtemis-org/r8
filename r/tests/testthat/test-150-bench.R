@@ -176,9 +176,9 @@ test_that("r8bench() collects R's heap on request, and refuses a nested call", {
   expect_gt(b$r_heap_peak, 0)
   expect_error(
     r8bench(r8bench(1)),
-    class = "r8_error_r8bench_r8bench_measures_one"
+    class = "r8_error_bench_nested"
   )
-  expect_error(r8bench(1, gc = NA), class = "r8_error_r8bench_gc_is_true")
+  expect_error(r8bench(1, gc = NA), class = "r8_error_value_problems_argument")
   expect_error(r8bench(stop("boom")), "boom")
   expect_null(R8:::.r8_watch[["collecting"]])
   expect_null(R8:::.r8_watch[["plans"]])
@@ -226,7 +226,7 @@ test_that("a progress hook with stages() takes the run's plan before end()", {
   seen <- character()
   expect_error(
     r8map(m2, slow, by = "combo", verbosity = 0L),
-    class = "r8_error_table_calc_call_failed"
+    class = "r8_error_calc_call_failed"
   )
   expect_identical(seen, c("stages", "end failed"))
   stages <- as.data.frame(got)
@@ -252,6 +252,6 @@ test_that("a progress hook with stages() takes the run's plan before end()", {
   )
   expect_error(
     r8map(m2, slow, by = "combo"),
-    class = "r8_error_map_hook_option_r8_progress"
+    class = "r8_error_not_progress_hook"
   )
 })

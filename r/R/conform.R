@@ -195,10 +195,10 @@ conform_struct <- function(x, qname, path, changes) {
 #' @export
 r8conform <- function(x, type) {
   if (!inherits(type, "r8_struct_type")) {
-    refuse_argument("r8conform", "type", type, "struct_type")
+    refuse_argument("type", type, "struct_type")
   }
   if (!is.list(x) || is.null(names(x))) {
-    refuse_argument("r8conform", "x", x, "named_fields")
+    refuse_argument("x", x, "named_fields")
   }
   changes <- new.env(parent = emptyenv())
   changes[["log"]] <- character()

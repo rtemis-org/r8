@@ -1524,6 +1524,7 @@ pub(crate) fn errors_list(errors: &[ValueError]) -> List {
             "nearest",
             "rename",
             "note",
+            "reads",
         ],
         [
             Robj::from(code),
@@ -1542,6 +1543,8 @@ pub(crate) fn errors_list(errors: &[ValueError]) -> List {
             item_text(&|i| i.nearest.clone()),
             Robj::from(items.iter().map(|i| i.rename).collect::<Vec<bool>>()),
             item_text(&|i| i.note.clone()),
+            // The names that a rule reads, separated by U+001F.
+            item_text(&|i| (!i.reads.is_empty()).then(|| i.reads.join("\u{1f}"))),
         ],
     )
     .unwrap_or_default()

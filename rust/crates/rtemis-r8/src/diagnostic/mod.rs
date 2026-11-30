@@ -33,6 +33,7 @@ pub mod call;
 pub mod catalog;
 pub mod facts;
 pub mod problems;
+pub mod relations;
 
 use serde_json::Value;
 
@@ -93,6 +94,11 @@ pub enum Kind {
     OtherDeclarationDispatch,
     /// A warning that a declaration leaves structs stale.
     Stale,
+    /// An operation of another interface on a value of R8, which R8 provides
+    /// through its own function.
+    Operation,
+    /// An error of a function that R8 called for the user.
+    Called,
 }
 
 impl Kind {
@@ -113,6 +119,8 @@ impl Kind {
             Kind::OtherDeclaration => "other_declaration",
             Kind::OtherDeclarationDispatch => "other_declaration_dispatch",
             Kind::Stale => "stale",
+            Kind::Operation => "operation",
+            Kind::Called => "called",
         }
     }
 
@@ -140,6 +148,8 @@ impl Kind {
             (Kind::OtherDeclarationDispatch, _) => {
                 &["r8_other_declaration_error", "r8_dispatch_error"]
             }
+            (Kind::Operation, _) => &["r8_operation_error"],
+            (Kind::Called, _) => &["r8_called_error"],
         }
     }
 
@@ -189,6 +199,10 @@ pub enum StateKind {
     Dispatch,
     /// [`Kind::Stale`].
     Stale,
+    /// [`Kind::Operation`].
+    Operation,
+    /// [`Kind::Called`].
+    Called,
 }
 
 impl From<StateKind> for Kind {
@@ -197,6 +211,28 @@ impl From<StateKind> for Kind {
             StateKind::Declaration => Kind::Declaration,
             StateKind::Dispatch => Kind::Dispatch,
             StateKind::Stale => Kind::Stale,
+            StateKind::Operation => Kind::Operation,
+            StateKind::Called => Kind::Called,
+        }
+    }
+}
+
+/// The error that caused an error of a function that R8 called: its code
+/// where it is R8's, and its headline, or its text where it is not R8's.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Cause {
+    /// The code of an error of R8.
+    pub code: Option<String>,
+    /// The headline, or the first line of another error's text.
+    pub headline: String,
+}
+
+impl Cause {
+    /// The line of the cause: its headline, and its code in brackets.
+    pub fn text(&self) -> String {
+        match &self.code {
+            Some(c) => format!("{} [{c}]", self.headline),
+            None => self.headline.clone(),
         }
     }
 }
@@ -430,6 +466,8 @@ pub struct Diagnostic {
     pub suggestions: Vec<Suggestion>,
     /// The problems of a value.
     pub problems: Vec<crate::validate::ValueError>,
+    /// The error that caused an error of a called function.
+    pub cause: Option<Cause>,
 }
 
 /// The facts of an argument error or a value error: the headline, what the call
@@ -492,6 +530,7 @@ impl Diagnostic {
             received: Some(f.received()),
             suggestions: f.suggestions(s),
             problems: Vec::new(),
+            cause: None,
         }
     }
 
@@ -508,6 +547,7 @@ impl Diagnostic {
             received: None,
             suggestions: f.suggestions(s),
             problems: Vec::new(),
+            cause: None,
         }
     }
 
@@ -545,6 +585,7 @@ impl Diagnostic {
             received: None,
             suggestions: Vec::new(),
             problems: Vec::new(),
+            cause: None,
         }
     }
 
@@ -559,7 +600,7 @@ impl Diagnostic {
 
     /// The message's text in the syntax `s`: the headline and its code in
     /// brackets, the detail, then the labeled lines `Expected:`, `Received:`,
-    /// and one `Suggestion:` per suggestion, each indented two spaces, the
+    /// `Cause:`, and one `Suggestion:` per suggestion, each indented two spaces, the
     /// labels aligned, and none ending with a period.
     pub fn render(&self, s: &dyn Syntax) -> String {
         let mut out = format!("{} [{}]", self.headline, self.code);
@@ -575,6 +616,9 @@ impl Diagnostic {
         }
         if let Some(r) = &self.received {
             line("Received:", &r.words(s));
+        }
+        if let Some(c) = &self.cause {
+            line("Cause:", &c.text());
         }
         for x in &self.suggestions {
             line("Suggestion:", &x.text(s));
@@ -606,6 +650,7 @@ mod tests {
             }),
             suggestions: vec![Suggestion::words("convert the table")],
             problems: Vec::new(),
+            cause: None,
         };
         assert_eq!(
             d.render(&Neutral),
@@ -691,6 +736,8 @@ mod tests {
             StateKind::Declaration,
             StateKind::Dispatch,
             StateKind::Stale,
+            StateKind::Operation,
+            StateKind::Called,
         ] {
             assert!(!Kind::from(k).requires_pair());
         }

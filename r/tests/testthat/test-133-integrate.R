@@ -121,7 +121,7 @@ test_that("the classes mode marks spans by class, styled by r8css()", {
   )
   expect_error(
     format(x, output_type = "html", html_style = "css"),
-    class = "r8_error_determine_html_style_html_style_is"
+    class = "r8_error_value_problems_argument"
   )
   css <- r8css()
   expect_match(
@@ -151,7 +151,7 @@ test_that("the classes mode marks spans by class, styled by r8css()", {
     "  .r8 .r8-variant { color:var(--r8-variant,#0F6A66) }",
     fixed = TRUE
   )
-  expect_error(r8css(list()), class = "r8_error_r8css_theme_is_r8")
+  expect_error(r8css(list()), class = "r8_error_not_theme")
 })
 
 test_that("repr dispatches to R8's methods once repr loads", {

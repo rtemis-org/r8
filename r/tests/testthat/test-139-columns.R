@@ -46,23 +46,23 @@ test_that("r8set() adds and replaces columns, and leaves its table as it is", {
   bad <- function(expr, code) refuses(expr, code)
   bad(
     r8set(r, c(a = 1)),
-    "columns_list_is_number"
+    "not_columns_list"
   )
-  bad(r8set(r, list(1:2)), "columns_list_is_list")
+  bad(r8set(r, list(1:2)), "not_columns_list")
   bad(
     r8set(r, data.frame(a = 1:2)),
-    "columns_list_is_table"
+    "not_columns_list"
   )
   bad(
     r8set(r, Raven(a = 1:2)),
-    "columns_list_is_value"
+    "not_columns_list"
   )
-  bad(r8set(r, list(w = NULL)), "r8set_column")
-  bad(r8set(iris, list(a = 1)), "check_table")
+  bad(r8set(r, list(w = NULL)), "column_null")
+  bad(r8set(iris, list(a = 1)), "not_table")
   refuses(r8set(r, list(a = 1)), "value_problems")
   refuses(
     r8set(r, list(a = 1:2, a = 3:4)),
-    "r8set_two_entries_of"
+    "name_repeated"
   )
   # A declared column is checked, with its rules.
   P <- patients("col1")
@@ -74,7 +74,7 @@ test_that("r8set() adds and replaces columns, and leaves its table as it is", {
   # which data.table changes in place.
   skip_if_not_installed("data.table")
   dt <- data.table::data.table(a = c(1, 2))
-  bad(r8set(r, dt), "columns_list_is_table")
+  bad(r8set(r, dt), "not_columns_list")
   s <- r8set(r, as.list(r8to_raven(dt)))
   data.table::set(dt, 1L, "a", -1)
   expect_identical(s$a, c(1, 2))
@@ -84,13 +84,13 @@ test_that("r8drop() gives a table without columns", {
   r <- Raven(a = 1:2, b = 3:4, c = 5:6)
   expect_identical(names(r8drop(r, "b")), c("a", "c"))
   expect_identical(names(r8drop(r, c("c", "a"))), "b")
-  refuses(r8drop(r, 2:3), "table_columns_positions")
+  refuses(r8drop(r, 2:3), "value_problems_argument")
   expect_identical(r8drop(r, character()), r)
   refuses(r8drop(r, "z"), "refused_sentence_value")
   refuses(r8drop(r, c("a", "a")), "refused_sentence_value")
-  refuses(r8drop(r, -1), "table_columns_positions")
-  refuses(r8drop(r, TRUE), "table_columns_arg")
-  refuses(r8drop(r, b), "index_no_variable")
+  refuses(r8drop(r, -1), "value_problems_argument")
+  refuses(r8drop(r, TRUE), "value_problems_argument")
+  refuses(r8drop(r, b), "index_reads_column")
   none <- r8drop(r, c("a", "b", "c"))
   expect_identical(c(length(none), nrow(none)), c(0L, 2L))
   u <- r8annotate(r, unit = c(c = "s"))
@@ -119,16 +119,16 @@ test_that("r8rename() gives columns other names, and their facts go with them", 
   expect_identical(x$b, 1:2)
   expect_identical(r8columns(x)$unit, c(NA, "m", NA))
   expect_identical(names(x), c("b", "a", "c"))
-  refuses(r8rename(r, 3, "z"), "table_columns_positions")
+  refuses(r8rename(r, 3, "z"), "value_problems_argument")
   refuses(r8rename(r, "z", "y"), "refused_sentence_value")
   refuses(r8rename(r, "a", "b"), "refused_sentence_value")
   refuses(r8rename(r, c("a", "b"), "z"), "refused_sentence_value")
   refuses(r8rename(r, "a", "$a"), "refused_sentence_value")
-  refuses(r8rename(r, "a", 1), "r8rename_to_holds_names")
+  refuses(r8rename(r, "a", 1), "value_problems_argument")
   refuses(r8rename(r, c("a", "a"), c("x", "y")), "refused_sentence_value")
   refuses(r8rename(r, c("a", "b"), c("x", "x")), "refused_sentence_value")
-  refuses(r8rename(r, "a", NA_character_), "r8rename_to_holds_names")
-  refuses(r8rename(r, a, "z"), "index_no_variable")
+  refuses(r8rename(r, "a", NA_character_), "value_problems_argument")
+  refuses(r8rename(r, a, "z"), "index_reads_column")
   # An extra column of a declared type under another name: the type holds.
   P <- patients("col3")
   e <- r8annotate(
@@ -247,9 +247,9 @@ test_that("r8clean_names() gives identifiers in a style, and shares the columns"
   )
   # A clean table is its own cleaning.
   expect_identical(r8clean_names(s), s)
-  refuses(r8clean_names(r, "kebab"), "clean_names_style")
-  refuses(r8clean_names(r, keep_names = NA), "check_flag_argument")
-  refuses(r8clean_names(r, like = data.frame(a = 1)), "check_table")
+  refuses(r8clean_names(r, "kebab"), "value_problems_argument")
+  refuses(r8clean_names(r, keep_names = NA), "value_problems_argument")
+  refuses(r8clean_names(r, like = data.frame(a = 1)), "not_table")
   # A declared column under another name: the table is a raven.
   P <- declare_in("col7", {
     new_table_type("P", columns = list(`Weight kg` = column(type_double())))
@@ -343,9 +343,9 @@ test_that("r8sort() orders the rows, missing cells last", {
   refuses(r8sort(x, "d", "i"), "refused_sentence_value")
   refuses(
     r8sort(x, TRUE),
-    "table_columns_arg"
+    "value_problems_argument"
   )
-  refuses(r8sort(x, 2L), "table_columns_positions")
+  refuses(r8sort(x, 2L), "value_problems_argument")
 })
 
 test_that("r8sort() gives R's order, with ties in the order they are in", {

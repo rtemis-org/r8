@@ -214,18 +214,16 @@ rule <- function(invariant, when = NULL, message = NULL, id = NULL) {
 Ops.r8_rule <- function(e1, e2) {
   fn <- .Generic
   if (!fn %in% c("!", "&", "|")) {
-    r8_fail("ops_r8_rule_not_operation_on", fn = fn)
+    r8_fail("operator_of_rule", what = fn)
   }
-  given <- if (missing(e2)) list(e1) else list(e1, e2)
-  for (r in given) {
+  given <- if (missing(e2)) list(e1 = e1) else list(e1 = e1, e2 = e2)
+  for (arg in names(given)) {
+    r <- given[[arg]]
     if (!inherits(r, "r8_rule")) {
-      r8_fail("ops_r8_rule_makes_rule_two", fn = fn)
+      refuse_argument(arg, r, "rule")
     }
     if (!is.null(r[["when"]])) {
-      r8_fail(
-        "ops_r8_rule_takes_rules_without",
-        fn = fn
-      )
+      r8_fail("rule_with_when", operator = fn, received = r)
     }
   }
   parts <- lapply(unname(given), `[[`, "invariant")
@@ -570,7 +568,7 @@ col_name <- function(e, env) {
 #'
 #' @export
 calc <- function(expr, type = NULL) {
-  flags <- calc_flags(type, "calc", "type", nan = FALSE)
+  flags <- calc_flags(type, "type", nan = FALSE)
   env <- parent.frame()
   e <- substitute(expr)
   if (is.call(e) && identical(e[[1L]], as.name("quote"))) {
@@ -614,15 +612,14 @@ check_calcs <- function(columns, fn) {
       !all(nzchar(keys)) ||
       !all(r8_column_kinds(columns) == 1L)
   ) {
-    r8_fail(
-      "check_calcs_columns_is_named",
-      fn = fn
-    )
+    refuse_argument("columns", columns, "calcs")
   }
   if (anyDuplicated(keys) > 0L) {
     r8_fail(
-      "r8set_two_entries_of",
-      keys = keys[[anyDuplicated(keys)]]
+      "name_repeated",
+      argument = "columns",
+      name = keys[[anyDuplicated(keys)]],
+      received = keys[[anyDuplicated(keys)]]
     )
   }
   invisible(NULL)
@@ -813,47 +810,40 @@ elementwise_error <- function(fn, arg) {
 #'
 #' @param rules A list of `rule()` calls.
 #' @param arg Character: The argument's name, for messages.
-#' @param argument Logical: The rules are an argument of a check, whose errors
-#'   are argument errors, and not of a declaration.
 #'
 #' @return List: The rules, without names.
 #'
 #' @keywords internal
 #' @noRd
-as_rules <- function(rules, arg = "rules", argument = FALSE) {
-  # The messages of an argument of a check are of their own codes.
-  key <- function(k) if (argument) paste0(k, "_argument") else k
-  if (inherits(rules, "r8_rule")) {
-    r <- unclass(rules)
-    r8_fail(
-      key("as_rules_one_rule"),
-      arg = arg,
-      invariant = r8_rule_text(r[["invariant"]]),
-      when = if (!is.null(r[["when"]])) r8_rule_text(r[["when"]])
-    )
-  }
-  if (!is.list(rules) || is.object(rules)) {
-    r8_fail(key("as_rules_rule_or_list"), arg = arg)
+as_rules <- function(rules, arg = "rules") {
+  if (inherits(rules, "r8_rule") || !is.list(rules) || is.object(rules)) {
+    refuse_argument(arg, rules, "rules")
   }
   given <- names(rules) %||% rep("", length(rules))
   for (i in seq_along(rules)) {
     if (!inherits(rules[[i]], "r8_rule")) {
-      r8_fail(key("as_rules_not_rule"), arg = arg, i = i)
+      refuse_argument(sprintf("%s[[%d]]", arg, i), rules[[i]], "rule")
     }
     name <- given[[i]]
     if (is.na(name) || !nzchar(name)) {
       next
     }
     if (!is_name(name)) {
-      r8_fail(key("as_rules_name_of_rule"), arg = arg, name = name)
+      r8_fail(
+        "rule_name_invalid",
+        argument = arg,
+        name = name,
+        received = name
+      )
     }
     id <- rules[[i]][["id"]]
     if (!is.null(id) && !identical(id, name)) {
       r8_fail(
-        key("as_rules_rule_named"),
+        "rule_named_with_id",
+        argument = arg,
         name = name,
-        arg = arg,
-        id = id
+        id = id,
+        received = name
       )
     }
     rules[[i]][["id"]] <- name

@@ -93,12 +93,7 @@ new_function <- function(
     )
   }
   if (!is.function(fn) || is.primitive(fn) || inherits(fn, "r8_function")) {
-    refuse_argument(
-      "new_function",
-      "fn",
-      fn,
-      "function_body"
-    )
+    refuse_argument("fn", fn, "r_function")
   }
   if (
     !is.character(typed) ||
@@ -472,7 +467,7 @@ rust_body <- function(fn) {
 #' @export
 r8rust_signature <- function(f) {
   if (!inherits(f, "r8_function")) {
-    refuse_argument("r8rust_signature", "f", f, "typed_function")
+    refuse_argument("f", f, "typed_function")
   }
   qname <- attr(f, "r8_function")
   if (is.null(r8_function_ir(qname)) && !is.null(attr(f, "r8_record"))) {

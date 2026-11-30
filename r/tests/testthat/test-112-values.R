@@ -82,7 +82,7 @@ test_that("a struct value is constructed, validated, and read by field", {
   expect_identical(x$kernel$gamma, 0.5)
   expect_identical(Svm()$cost, 1)
   expect_error(x$colour, class = "r8_error_unknown_field")
-  expect_error(x@cost, class = "r8_error_r8_value_reads_items_of")
+  expect_error(x@cost, class = "r8_error_at_of_value")
   expect_error(x[[1]], class = "r8_error_not_by_name")
 })
 
@@ -120,9 +120,12 @@ test_that("values are immutable: replacing a field returns a new, validated valu
   expect_identical(x$cost, 2)
   expect_identical(y$cost, 5)
   expect_error(y$cost <- -1, class = "r8_error_value_problems")
-  expect_error(names(y) <- c("a", "b", "c", "d"), class = "r8_error_guard")
-  expect_error(y[1] <- list(3), class = "r8_error_fields_by_name")
-  expect_error(length(y) <- 1, class = "r8_error_guard")
+  expect_error(
+    names(y) <- c("a", "b", "c", "d"),
+    class = "r8_error_attr_set_of_value"
+  )
+  expect_error(y[1] <- list(3), class = "r8_error_value_problems_argument")
+  expect_error(length(y) <- 1, class = "r8_error_attr_set_of_value")
 })
 
 test_that("a field write runs the rules whose invariant or condition reads the field", {

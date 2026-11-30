@@ -172,7 +172,7 @@ test_that("a document naming an unregistered type names its namespace", {
   )
   expect_error(
     r8from_json(e$Model, json, load = "no.such.package.r8"),
-    class = "r8_error_load_packages_package"
+    class = "r8_error_package_not_installed"
   )
 })
 

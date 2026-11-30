@@ -46,9 +46,37 @@ pub struct Item {
     pub rename: bool,
     /// The message that a rule declares, which its group shows under its line.
     pub note: Option<String>,
+    /// The fields, columns, or arguments that a rule reads, in order; empty
+    /// for another problem.
+    pub reads: Vec<String>,
+}
+
+/// What a problem is, which a headline names: a value that fails its declared
+/// type, the violation of a rule that reads one field, column, or argument,
+/// and the violation of a rule that reads several.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ProblemKind {
+    /// A value that fails its declared type.
+    Type,
+    /// The violation of a rule that reads one field, column, or argument, or
+    /// none.
+    Rule,
+    /// The violation of a rule that reads several.
+    CrossRule,
 }
 
 impl Item {
+    /// What the problem is.
+    pub fn kind(&self) -> ProblemKind {
+        if !matches!(self.code.as_str(), "rule_violation" | "rule_error") {
+            ProblemKind::Type
+        } else if self.reads.len() > 1 {
+            ProblemKind::CrossRule
+        } else {
+            ProblemKind::Rule
+        }
+    }
+
     /// The item of the problem `e`, written in the syntax `s`.
     pub fn of(e: &ValueError, s: &dyn Syntax) -> Item {
         let seg = &e.segments;
@@ -63,6 +91,7 @@ impl Item {
             nearest: None,
             rename: false,
             note: None,
+            reads: Vec::new(),
         };
         if matches!(e.code, "rule_violation" | "rule_error") {
             item.note = Some(e.message.clone()).filter(|m| !m.is_empty());
@@ -72,6 +101,13 @@ impl Item {
                 (None, None) => "a rule".to_string(),
             };
             if let Some(d) = e.diagnosis.as_deref() {
+                for logic in d.invariant.iter().chain(d.when.iter()) {
+                    for name in crate::rules::reads(logic) {
+                        if !item.reads.contains(&name) {
+                            item.reads.push(name);
+                        }
+                    }
+                }
                 if let Some(inv) = &d.invariant {
                     let mut t = crate::rules::text::text(inv);
                     if let Some(w) = &d.when {
@@ -365,40 +401,160 @@ pub fn detail(groups: &[Group]) -> String {
     out.join("\n")
 }
 
-/// The headline of the problems `items` of the value `label`, written as code:
-/// the invalid values of a table and the columns that hold them, the invalid
-/// fields of a struct, or the problems where they are of both or of neither.
-/// `what` is the action that failed for another operation than a check
-/// (`"Cannot write"`), and `from` what the value comes from.
+/// `n` and the noun of one or of several, `1 problem` and `2 problems`.
+fn counted(n: usize, one: &str, many: &str) -> String {
+    format!("{n} {}", if n == 1 { one } else { many })
+}
+
+/// Items separated by commas, the last after `and`.
+fn and_list(items: &[String]) -> String {
+    match items {
+        [] => String::new(),
+        [a] => a.clone(),
+        [a, b] => format!("{a} and {b}"),
+        _ => format!(
+            "{}, and {}",
+            items[..items.len() - 1].join(", "),
+            items[items.len() - 1]
+        ),
+    }
+}
+
+/// Whether `i` is the problem of a rule.
+fn is_rule(i: &Item) -> bool {
+    matches!(i.code.as_str(), "rule_violation" | "rule_error")
+}
+
+/// The rule violations of `items` by their kind, `1 rule violation` and `2
+/// cross-column rule violations`, where `across` names what a rule of several
+/// reads, such as `column`.
+fn rule_parts(items: &[Item], across: &str) -> Vec<String> {
+    let rule = items
+        .iter()
+        .filter(|i| i.kind() == ProblemKind::Rule)
+        .count();
+    let cross = items
+        .iter()
+        .filter(|i| i.kind() == ProblemKind::CrossRule)
+        .count();
+    let mut out = Vec::new();
+    if rule > 0 {
+        out.push(counted(rule, "rule violation", "rule violations"));
+    }
+    if cross > 0 {
+        out.push(counted(
+            cross,
+            &format!("cross-{across} rule violation"),
+            &format!("cross-{across} rule violations"),
+        ));
+    }
+    out
+}
+
+/// The headline of the problems `items` of the value `label`, written as code,
+/// which names their kinds: the values that fail their types, as invalid
+/// values in columns for a table and invalid fields for a struct; the
+/// violations of rules that read one field or column; and those of rules that
+/// read several, cross-field or cross-column. `what` is the action that failed
+/// for another operation than a check (`"Cannot write"`), and `from` what the
+/// value comes from.
 pub fn headline(what: Option<&str>, label: &str, from: Option<&str>, items: &[Item]) -> String {
     let n = items.len();
-    let plural =
-        |k: usize, one: &str, many: &str| format!("{k} {}", if k == 1 { one } else { many });
     let subject = match from {
         Some(f) => format!("{label} from {f}"),
         None => label.to_string(),
     };
-    if let Some(w) = what {
-        return format!("{w} {subject}: {}.", plural(n, "problem", "problems"));
+    let types: Vec<&Item> = items.iter().filter(|i| !is_rule(i)).collect();
+    let table = items.iter().any(|i| i.row);
+    let mut parts = Vec::new();
+    if !types.is_empty() {
+        let t = types.len();
+        parts.push(if types.iter().all(|i| i.row) {
+            let mut columns: Vec<&str> = types.iter().map(|i| i.subject.as_str()).collect();
+            columns.sort_unstable();
+            columns.dedup();
+            format!(
+                "{} in {}",
+                counted(t, "invalid value", "invalid values"),
+                counted(columns.len(), "column", "columns")
+            )
+        } else if types
+            .iter()
+            .all(|i| i.place.is_none() && i.subject != "the value")
+        {
+            counted(t, "invalid field", "invalid fields")
+        } else {
+            counted(t, "type failure", "type failures")
+        });
     }
-    let rule = |i: &Item| i.subject.starts_with("rule ") || i.subject == "a rule";
-    if n > 0 && items.iter().all(|i| i.row && !rule(i)) {
-        let mut columns: Vec<&str> = items.iter().map(|i| i.subject.as_str()).collect();
-        columns.sort_unstable();
-        columns.dedup();
-        return format!(
-            "{subject} has {} in {}.",
-            plural(n, "invalid value", "invalid values"),
-            plural(columns.len(), "column", "columns")
-        );
+    parts.extend(rule_parts(items, if table { "column" } else { "field" }));
+    if parts.is_empty() {
+        parts.push(counted(n, "problem", "problems"));
     }
-    if n > 0 && items.iter().all(|i| i.place.is_none() && !rule(i)) {
-        return format!(
-            "{subject} has {}.",
-            plural(n, "invalid field", "invalid fields")
-        );
+    match what {
+        Some(w) => format!("{w} {subject}: {}.", and_list(&parts)),
+        None if parts.len() > 1 => format!(
+            "{subject} has {}: {}.",
+            counted(n, "problem", "problems"),
+            and_list(&parts)
+        ),
+        None => format!("{subject} has {}.", parts[0]),
     }
-    format!("{subject} has {}.", plural(n, "problem", "problems"))
+}
+
+/// The headline of the problems `items` of a call's arguments, which names the
+/// arguments and the kind of the problem, not the function: `` `n_threads`
+/// fails its declared type. ``, `` `n` violates a rule. ``, `` `rownames_to`
+/// and `drop_rownames` violate a cross-argument rule. ``, `The call has 2 type
+/// failures.`, and `The call has 3 problems: 1 type failure, 1 rule
+/// violation, and 1 cross-argument rule violation.`
+pub fn arguments_headline(items: &[Item], s: &dyn Syntax) -> String {
+    let n = items.len();
+    if let [i] = items {
+        return match i.kind() {
+            ProblemKind::Type => format!("{} fails its declared type.", i.subject),
+            ProblemKind::Rule => match i.reads.first() {
+                Some(a) => format!("{} violates a rule.", s.name(a)),
+                None => "The call violates a rule.".to_string(),
+            },
+            ProblemKind::CrossRule => {
+                let names: Vec<String> = i.reads.iter().map(|a| s.name(a)).collect();
+                format!("{} violate a cross-argument rule.", and_list(&names))
+            }
+        };
+    }
+    let types = items.iter().filter(|i| !is_rule(i)).count();
+    let mut parts = Vec::new();
+    if types > 0 {
+        parts.push(counted(types, "type failure", "type failures"));
+    }
+    parts.extend(rule_parts(items, "argument"));
+    if parts.len() > 1 {
+        format!(
+            "The call has {}: {}.",
+            counted(n, "problem", "problems"),
+            and_list(&parts)
+        )
+    } else {
+        format!(
+            "The call has {}.",
+            parts
+                .pop()
+                .unwrap_or_else(|| counted(n, "problem", "problems"))
+        )
+    }
+}
+
+/// The headline of the problems `items` of options: `` `r8.math` fails its
+/// declared type. `` for one, and `2 options fail their declared types.`
+pub fn options_headline(items: &[Item]) -> String {
+    match items {
+        [i] => format!("{} fails its declared type.", i.subject),
+        _ => format!(
+            "{} fail their declared types.",
+            counted(items.len(), "option", "options")
+        ),
+    }
 }
 
 /// The suggestions of the groups: for each value with a nearest allowed value,
@@ -439,6 +595,7 @@ mod tests {
             nearest: None,
             rename: false,
             note: None,
+            reads: Vec::new(),
         }
     }
 
@@ -505,6 +662,7 @@ mod tests {
             nearest: None,
             rename: false,
             note: None,
+            reads: Vec::new(),
         };
         let items = vec![
             field("n", "below_min", "an integer at least 1", "0"),
@@ -525,7 +683,91 @@ mod tests {
         );
         assert_eq!(
             headline(Some("Cannot write"), "`global::S`", None, &items),
-            "Cannot write `global::S`: 2 problems."
+            "Cannot write `global::S`: 2 invalid fields."
+        );
+    }
+
+    /// A rule's problem, reading `reads`.
+    fn rule(reads: &[&str], row: Option<usize>) -> Item {
+        Item {
+            subject: "rule `r`".into(),
+            place: row.map(|r| r.to_string()),
+            row: row.is_some(),
+            code: "rule_violation".into(),
+            expected: "lo <= hi".into(),
+            received: None,
+            nearest: None,
+            rename: false,
+            note: None,
+            reads: reads.iter().map(|r| r.to_string()).collect(),
+        }
+    }
+
+    /// A field's or an argument's problem of its type.
+    fn typed(subject: &str) -> Item {
+        Item {
+            subject: format!("`{subject}`"),
+            place: None,
+            row: false,
+            code: "below_min".into(),
+            expected: "an integer at least 1".into(),
+            received: Some("0".into()),
+            nearest: None,
+            rename: false,
+            note: None,
+            reads: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn a_headline_names_the_kinds_of_the_problems() {
+        use crate::problem::Neutral;
+        assert_eq!(
+            arguments_headline(&[typed("n_threads")], &Neutral),
+            "`n_threads` fails its declared type."
+        );
+        assert_eq!(
+            arguments_headline(&[rule(&["n"], None)], &Neutral),
+            "`n` violates a rule."
+        );
+        assert_eq!(
+            arguments_headline(&[rule(&["rownames_to", "drop_rownames"], None)], &Neutral),
+            "`rownames_to` and `drop_rownames` violate a cross-argument rule."
+        );
+        assert_eq!(
+            arguments_headline(&[typed("a"), typed("b")], &Neutral),
+            "The call has 2 type failures."
+        );
+        assert_eq!(
+            arguments_headline(
+                &[typed("a"), rule(&["n"], None), rule(&["lo", "hi"], None)],
+                &Neutral
+            ),
+            "The call has 3 problems: 1 type failure, 1 rule violation, and 1 cross-argument rule violation."
+        );
+        assert_eq!(
+            headline(None, "`global::S`", None, &[rule(&["lo", "hi"], None)]),
+            "`global::S` has 1 cross-field rule violation."
+        );
+        assert_eq!(
+            headline(
+                None,
+                "`global::P`",
+                None,
+                &[
+                    cell("age", 1, "below_min", "a number at least 0", "-1"),
+                    rule(&["lo", "hi"], Some(2)),
+                ]
+            ),
+            "`global::P` has 2 problems: 1 invalid value in 1 column and 1 cross-column rule violation."
+        );
+        assert_eq!(
+            options_headline(&[typed("r8.math")]),
+            "`r8.math` fails its declared type."
+        );
+        assert_eq!(
+            options_headline(&[typed("r8.math"), typed("r8.table_style")]),
+            "2 options fail their declared types."
         );
     }
 }

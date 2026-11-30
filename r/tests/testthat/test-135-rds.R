@@ -62,14 +62,14 @@ test_that("a file that r8write_rds() did not write is refused, with what reads i
   )
   expect_error(r8read_rds(tempfile()), class = "r8_error_r8read_rds_not_file")
   expect_error(r8read_rds(tempdir()), class = "r8_error_r8read_rds_not_file")
-  expect_error(r8read_rds(1), class = "r8_error_check_path_file_is_one")
+  expect_error(r8read_rds(1), class = "r8_error_value_problems_argument")
   expect_error(
     r8write_rds(1, NA_character_),
-    class = "r8_error_check_path_file_is_one"
+    class = "r8_error_value_problems_argument"
   )
   expect_error(
     r8write_rds(1, file, "zip"),
-    class = "r8_error_compression_is_text"
+    class = "r8_error_value_problems_argument"
   )
 })
 
@@ -82,15 +82,21 @@ test_that("the compression is one string, gzip by default", {
   expect_identical(r8read_rds(file), 1:3)
   e <- expect_error(
     r8write_rds(1, file, TRUE),
-    class = "r8_error_compression_is_logical"
+    class = "r8_error_value_problems_argument"
   )
   expect_identical(
     conditionMessage(e),
-    "`compression` is a logical value; r8write_rds() takes one of \"gzip\", \"none\", \"bzip2\", and \"xz\": compression = \"gzip\" compresses the file. [compression_is_logical]"
+    paste0(
+      "`compression` fails its declared type. [value_problems_argument]\n",
+      "  `compression` [r_type]\n",
+      "    Expected:   a string\n",
+      "    Received:   a logical vector\n",
+      "  Suggestion: compression = \"gzip\" compresses the file"
+    )
   )
   e <- expect_error(
     r8write_rds(1, file, FALSE),
-    class = "r8_error_compression_is_logical"
+    class = "r8_error_value_problems_argument"
   )
   expect_match(
     conditionMessage(e),

@@ -241,7 +241,7 @@ From <- function(source) {
 #' @export
 r8convert <- function(x, type) {
   if (!inherits(type, "r8_type")) {
-    refuse_argument("r8convert", "type", type, "type")
+    refuse_argument("type", type, "type")
   }
   target <- attr(type, "r8_name")
   r8 <- is_value(x)
@@ -269,17 +269,20 @@ r8convert <- function(x, type) {
       if (!is_value(out) || !identical(value_type(out), target)) {
         r8_fail(
           "from_impl_result",
-          source = s,
+          source = if (grepl("::", s, fixed = TRUE)) {
+            paste0("`", s, "`")
+          } else {
+            encodeString(s, quote = "\"")
+          },
           target = target,
-          value_type = if (is_value(out)) value_type(out),
-          classes = class(out)
+          received = out
         )
       }
       return(out)
     }
   }
   if (inherits(type, "r8_table_type") && is_tabular(x)) {
-    given <- tabular_value(x, "r8convert")
+    given <- tabular_value(x)
     check_rownames(x)
     return(table_new(target, given, type))
   }
@@ -318,7 +321,7 @@ r8convert <- function(x, type) {
 #' @export
 r8converter <- function(type) {
   if (!inherits(type, "r8_type")) {
-    refuse_argument("r8converter", "type", type, "type")
+    refuse_argument("type", type, "type")
   }
   force(type)
   structure(

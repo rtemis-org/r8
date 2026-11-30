@@ -39,6 +39,7 @@
 
 pub mod abi;
 pub mod access;
+pub mod arguments;
 pub mod call;
 pub mod canonical;
 pub mod derive;

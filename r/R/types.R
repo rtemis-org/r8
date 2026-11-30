@@ -32,19 +32,17 @@ declared <- function(x) {
 #'
 #' @param x The argument.
 #' @param arg Character: Its name.
-#' @param key Character: The key of the error: `"check_flag"` for an argument of
-#'   a declaration, `"check_flag_argument"` for an argument of a function's
-#'   options, and `"check_flag_type"` for an argument of the wrong kind.
 #'
-#' @return `x`; signals the error of `key`.
+#' @return `x`; any other value than `TRUE` or `FALSE` is refused as an argument
+#'   of the type `type_logical()` (`argument_value()`).
 #'
 #' @keywords internal
 #' @noRd
-check_flag <- function(x, arg, key = "check_flag") {
-  if (!isTRUE(x) && !isFALSE(x)) {
-    r8_fail(key, arg = arg)
+check_flag <- function(x, arg) {
+  if (isTRUE(x) || isFALSE(x)) {
+    return(x)
   }
-  x
+  argument_value(x, arg, "flag")
 } # /R8::check_flag
 
 
@@ -498,7 +496,7 @@ type_matrix <- function(type = NULL, nrow = NULL, ncol = NULL, of = NULL) {
 #' @noRd
 struct_columns <- function(kind, of, fn, alone) {
   if (!inherits(of, "r8_struct_type")) {
-    refuse_argument(fn, "of", of, "struct_columns")
+    refuse_argument("of", of, "struct_columns")
   }
   if (!alone) {
     r8_fail(

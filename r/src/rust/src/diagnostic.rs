@@ -223,6 +223,7 @@ pub(crate) fn record_r(d: &Diagnostic) -> List {
             "expected",
             "received",
             "suggestions",
+            "cause",
         ],
         [
             Robj::from(class),
@@ -240,6 +241,20 @@ pub(crate) fn record_r(d: &Diagnostic) -> List {
                 .as_ref()
                 .map_or_else(|| Robj::from(()), received_r),
             Robj::from(suggestions),
+            d.cause.as_ref().map_or_else(
+                || Robj::from(()),
+                |c| {
+                    List::from_names_and_values(
+                        ["code", "headline"],
+                        [
+                            c.code.as_deref().map_or_else(|| Robj::from(()), Robj::from),
+                            Robj::from(c.headline.as_str()),
+                        ],
+                    )
+                    .map(Robj::from)
+                    .unwrap_or_default()
+                },
+            ),
         ],
     )
     .unwrap_or_default()

@@ -233,7 +233,6 @@ flags_closing <- function(res, context) {
 #'
 #' @param type Optional `r8_field_type`: `type_double()` with `infinite = TRUE`,
 #'   `nan = TRUE`, or both, and no bounds, or `option()` of one.
-#' @param fun Character: The function, for a message.
 #' @param arg Character: The argument, for a message.
 #' @param nan Logical: Whether the type may admit NaN; `calc()` refuses it, since
 #'   a rule's expression gives no NaN.
@@ -243,7 +242,7 @@ flags_closing <- function(res, context) {
 #'
 #' @keywords internal
 #' @noRd
-calc_flags <- function(type, fun, arg, nan = TRUE) {
+calc_flags <- function(type, arg, nan = TRUE) {
   if (is.null(type)) {
     return(NULL)
   }
@@ -258,12 +257,7 @@ calc_flags <- function(type, fun, arg, nan = TRUE) {
       !(isTRUE(ir[["infinite"]]) || isTRUE(ir[["nan"]])) ||
       (!nan && isTRUE(ir[["nan"]]))
   ) {
-    refuse_argument(
-      fun,
-      arg,
-      type,
-      if (nan) "flags_type" else "flag_infinite"
-    )
+    refuse_argument(arg, type, if (nan) "flags_type" else "flag_infinite")
   }
   list(infinite = TRUE, nan = TRUE)[c(
     isTRUE(ir[["infinite"]]),
@@ -326,9 +320,10 @@ table_columns <- function(args, qname) {
     length(args) > 0L && (is.null(keys) || anyNA(keys) || !all(nzchar(keys)))
   ) {
     r8_fail(
-      "table_columns_every_column_of",
-      name = sub("^.*::", "", qname),
-      `function` = qname
+      "column_without_name",
+      constructor = qname,
+      `function` = qname,
+      received = args
     )
   }
   attributes(args) <- list(names = keys)
@@ -375,23 +370,22 @@ tabular_impl <- function(x) {
 #' For packages built on R8: the named list of the columns of a value of
 #' `dyn(Tabular)`, a data frame, an R8 table, or an object of another class that
 #' implements [Tabular], as [r8to_raven()] reads them. An object without an impl of
-#' `Tabular` raises `r8_argument_error`, whose message names `do.call(R8::Raven, x)`
+#' `Tabular` raises `r8_argument_error`, whose message suggests `do.call(Raven, x)`
 #' for a named list of columns.
 #'
 #' @param x A value of `dyn(Tabular)`.
-#' @param fun Character: The function whose argument `x` is, for messages.
 #' @param arg Character: The argument, for messages.
 #'
 #' @return Named list: The columns, each a vector with one element for each row.
 #'
 #' @examples
-#' names(.tabular_columns(iris, "f"))
-#' tryCatch(.tabular_columns(list(a = 1), "f"), error = conditionMessage)
+#' names(.tabular_columns(iris))
+#' tryCatch(.tabular_columns(list(a = 1)), error = conditionMessage)
 #'
 #' @keywords internal
 #' @export
-.tabular_columns <- function(x, fun, arg = "x") {
-  tabular_value(x, fun, arg, "tabular_qualified")[["columns"]]
+.tabular_columns <- function(x, arg = "x") {
+  tabular_value(x, arg)[["columns"]]
 } # /R8::.tabular_columns
 
 
@@ -403,13 +397,7 @@ tabular_impl <- function(x) {
 #' value gives the columns of its impl of `Tabular`.
 #'
 #' @param x Object: A value of `dyn(Tabular)`.
-#' @param fun Character: The function whose argument `x` is, for messages.
 #' @param arg Character: The argument, for messages.
-#' @param expected Character \{"tabular", "tabular_qualified"\}: What the
-#'   function takes, by its key of `r8_argument_refused()`; `"tabular_qualified"`
-#'   for a function of another package, whose hints qualify R8's functions,
-#'   and whose R8 namespace (`declaring_namespace()`) is that of the caller of
-#'   `.tabular_columns()`, which calls this function.
 #'
 #' @return List with `columns`, a named list; `own`, whether a value made of
 #'   them copies them; and `facts`, those of a table's value, or `NULL`. An
@@ -417,7 +405,7 @@ tabular_impl <- function(x) {
 #'
 #' @keywords internal
 #' @noRd
-tabular_value <- function(x, fun, arg = "x", expected = "tabular") {
+tabular_value <- function(x, arg = "x") {
   if (is_value(x) && inherits(x, "r8_table")) {
     require_current(x)
     about <- r8_table_columns(x)
@@ -464,17 +452,7 @@ tabular_value <- function(x, fun, arg = "x", expected = "tabular") {
   }
   impl <- tabular_impl(x)
   if (is.null(impl)) {
-    refuse_argument(
-      fun,
-      arg,
-      x,
-      expected,
-      if (identical(expected, "tabular_qualified")) {
-        declaring_namespace(parent.frame(2L))
-      } else {
-        "R8"
-      }
-    )
+    refuse_argument(arg, x, "tabular")
   }
   columns <- impl(x)
   # The construction of a table checks each name.
@@ -485,7 +463,8 @@ tabular_value <- function(x, fun, arg = "x", expected = "tabular") {
   ) {
     r8_fail(
       "tabular_columns_result",
-      classes = class(x)
+      classes = class(x),
+      received = columns
     )
   }
   # data.table changes its columns in place.
@@ -602,7 +581,7 @@ r8to_raven <- function(
   drop_rownames = FALSE,
   types = NULL
 ) {
-  check_flag(drop_rownames, "drop_rownames", "check_flag_argument")
+  check_flag(drop_rownames, "drop_rownames")
   facts <- types_facts(types)
   if (
     !is.null(rownames_to) &&
@@ -611,15 +590,19 @@ r8to_raven <- function(
         is.na(rownames_to) ||
         is.object(rownames_to))
   ) {
-    refuse_argument(
-      "r8to_raven",
-      "rownames_to",
-      rownames_to,
-      "column_name"
-    )
+    rownames_to <- argument_value(rownames_to, "rownames_to", "optional_string")
   }
   if (!is.null(rownames_to) && drop_rownames) {
-    r8_fail("rownames_both")
+    argument_rules(
+      "R8::to_raven",
+      list(rownames_to = rownames_to, drop_rownames = drop_rownames),
+      hints = paste0(
+        "r8to_raven(x, rownames_to = ",
+        encodeString(rownames_to, quote = "\""),
+        ") keeps the row names in the column ",
+        encodeString(rownames_to, quote = "`")
+      )
+    )
   }
   if (is.null(facts) && is_value(x) && inherits(x, "r8_table")) {
     res <- r8_table_to_raven(x)
@@ -627,10 +610,16 @@ r8to_raven <- function(
       return(res)
     }
   }
-  given <- tabular_value(x, "r8to_raven")
+  given <- tabular_value(x)
   if (is.data.frame(x) && !is.null(rownames_to)) {
     if (rownames_to %in% names(x)) {
-      r8_fail("rownames_exists", name = rownames_to)
+      r8_fail(
+        "column_exists",
+        argument = "rownames_to",
+        name = rownames_to,
+        of = "table",
+        received = rownames_to
+      )
     }
     rn <- if (.row_names_info(x) <= 0L) {
       seq_len(nrow(x))
@@ -659,7 +648,7 @@ r8to_raven <- function(
 #' @noRd
 check_rownames <- function(x) {
   if (is.data.frame(x) && !default_rownames(x)) {
-    r8_fail("rownames_refused")
+    r8_fail("rownames_refused", received = x)
   }
   invisible(NULL)
 } # /R8::check_rownames
@@ -688,15 +677,10 @@ types_facts <- function(types) {
       !all(nzchar(keys)) ||
       anyDuplicated(keys) > 0L
   ) {
-    refuse_argument(
-      "r8to_raven",
-      "types",
-      types,
-      "flags_types"
-    )
+    refuse_argument("types", types, "flags_types")
   }
   out <- lapply(keys, function(k) {
-    calc_flags(types[[k]], "r8to_raven", paste0("types$", k))
+    calc_flags(types[[k]], paste0("types$", k))
   })
   names(out) <- keys
   out
@@ -716,7 +700,7 @@ types_facts <- function(types) {
 #' @noRd
 raven_from <- function(given, facts) {
   for (k in setdiff(names(facts), names(given[["columns"]]))) {
-    r8_fail("rownames_types", name = k)
+    r8_fail("unknown_column", name = k, fields = names(given[["columns"]]))
   }
   all <- given[["facts"]]
   for (k in names(facts)) {
@@ -865,12 +849,12 @@ table_calc <- function(
         site <- r8_call_site()
         if (!is.null(site)) {
           r8_fail(
-            "table_calc_call_failed",
-            fn = fn,
+            "calc_call_failed",
             column = names(exprs)[[site[["at"]]]],
-            fun = site[["function"]],
+            called = site[["function"]],
             group = group_text(x, by, site[["first_row"]]),
-            condition = conditionMessage(cnd),
+            cause_code = cnd[["code"]],
+            cause = cnd[["headline"]] %||% conditionMessage(cnd),
             data = list(parent = cnd)
           )
         }
@@ -885,23 +869,23 @@ table_calc <- function(
     if (inherits(hook, "condition")) {
       stop(hook)
     }
-    r8_fail(
-      "table_calc_progress_hook",
-      fn = fn,
-      hook = hook
-    )
+    r8_fail("progress_hook_failed", cause = hook)
   }
   if (inherits(res, "r8_refused") && !is.null(res[["call"]])) {
     call <- res[["call"]]
     failed <- res[["failed"]]
     cnd <- if (inherits(failed, "r8_call_failed")) failed[["condition"]]
     r8_fail(
-      "table_calc_call_failed",
-      fn = fn,
+      "calc_call_failed",
       column = call[["column"]],
-      fun = call[["function"]],
+      called = call[["function"]],
       group = group_text(x, by, call[["first_row"]]),
-      condition = if (is.null(cnd)) res[["message"]] else conditionMessage(cnd),
+      cause_code = cnd[["code"]],
+      cause = if (is.null(cnd)) {
+        res[["message"]]
+      } else {
+        cnd[["headline"]] %||% conditionMessage(cnd)
+      },
       data = if (!is.null(cnd)) list(parent = cnd)
     )
   }
@@ -992,13 +976,13 @@ call_settled <- function(f, qname, kind, payload) {
 #' @param by Character: The key columns.
 #' @param row Optional integer: The first row of the group, from 1.
 #'
-#' @return Character: `" in the group k = \"a\""`, or `""` without keys.
+#' @return Character: The keys, `k = "a"`, or `NULL` without keys.
 #'
 #' @keywords internal
 #' @noRd
 group_text <- function(x, by, row) {
   if (length(by) == 0L || is.null(row)) {
-    return("")
+    return(NULL)
   }
   shown <- vapply(
     by,
@@ -1016,7 +1000,7 @@ group_text <- function(x, by, row) {
     },
     ""
   )
-  paste0(" in the group ", paste(shown, collapse = ", "))
+  paste(shown, collapse = ", ")
 } # /R8::group_text
 
 
@@ -1074,7 +1058,7 @@ column_closing <- function(x, name, errors) {
 #' @noRd
 check_table <- function(x, arg = "x") {
   if (!is_value(x) || !inherits(x, "r8_table")) {
-    r8_fail("check_table", arg = arg)
+    refuse_argument(arg, x, "table")
   }
   invisible(x)
 } # /R8::check_table
@@ -1084,10 +1068,10 @@ check_table <- function(x, arg = "x") {
 #' @export
 `[.r8_table` <- function(x, i, j, ..., drop = FALSE) {
   if (!is_value(x)) {
-    r8_fail("r8_table_x")
+    r8_fail("value_without_identity", received = x)
   }
   if (!isFALSE(drop) || ...length() > 0L) {
-    r8_fail("r8_table_x_i_j")
+    r8_fail("drop_of_table")
   }
   env <- parent.frame()
   n <- nargs() - !missing(drop)
@@ -1098,11 +1082,8 @@ check_table <- function(x, arg = "x") {
     cols <- index_value(i, x, substitute(i), env, "x[c(%s)]")
     if (inherits(cols, "r8_rule")) {
       r8_fail(
-        "index_rule_before_comma",
-        index = paste(
-          deparse(substitute(i), width.cutoff = 60L),
-          collapse = " "
-        )
+        "rule_after_comma",
+        received = cols
       )
     }
     # A selection of columns gathers no rows.
@@ -1160,10 +1141,13 @@ index_value <- function(value, x, e, env, form) {
       }
       text <- paste(deparse(e, width.cutoff = 60L), collapse = " ")
       r8_fail(
-        "index_no_variable",
-        lost = lost,
-        form = form,
-        text = if (identical(form, "rule")) text
+        "index_reads_column",
+        name = lost[[1L]],
+        rule = if (identical(form, "rule")) paste0("rule(", text, ")"),
+        by_name = if (!identical(form, "rule")) {
+          sprintf(form, paste0("\"", lost, "\"", collapse = ", "))
+        },
+        received = lost[[1L]]
       )
     }
   )
@@ -1209,8 +1193,9 @@ row_index <- function(x, i, e) {
     k <- sum(is.na(i))
     r8_fail(
       "condition_missing",
-      k = k,
-      expr = paste(deparse(e, width.cutoff = 60L), collapse = " ")
+      rows = k,
+      condition = paste(deparse(e, width.cutoff = 60L), collapse = " "),
+      received = i
     )
   }
   i
@@ -1272,7 +1257,7 @@ r8filter <- function(x, rule, n_threads = NULL) {
   check_table(x)
   rule <- index_value(rule, x, substitute(rule), parent.frame(), "rule")
   if (!inherits(rule, "r8_rule")) {
-    refuse_argument("r8filter", "rule", rule, "rule")
+    refuse_argument("rule", rule, "rule")
   }
   if (previewing()) {
     # The rule is compiled against the columns; its rows need the cells.
@@ -1297,7 +1282,6 @@ r8select <- function(x, columns) {
     substitute(columns),
     parent.frame(),
     "columns",
-    "r8select",
     substitute(x)
   )
   res <- table_result(r8_table_get(x, NULL, columns, 1L), x)
@@ -1312,7 +1296,7 @@ r8select <- function(x, columns) {
 #' @export
 `[<-.r8_table` <- function(x, i, j, ..., value) {
   if (nargs() > 3L) {
-    r8_fail("r8_table_cells_of_table")
+    r8_fail("cells_set_of_table")
   }
   NextMethod()
 } # /R8::[<-.r8_table
@@ -1386,7 +1370,7 @@ as.data.frame.r8_table <- function(
 #' @export
 r8to_data_frame <- function(x, copy = FALSE) {
   check_table(x)
-  check_flag(copy, "copy", "check_flag_argument")
+  check_flag(copy, "copy")
   if (!copy) {
     return(as.data.frame(x))
   }
@@ -1425,7 +1409,7 @@ rbind.r8_table <- function(..., deparse.level = 1) {
   xs <- xs[!vapply(xs, is.null, NA)]
   for (x in xs) {
     if (!is_value(x) || !inherits(x, "r8_table")) {
-      r8_fail("rbind_r8_table_rbind_of_table")
+      r8_fail("rbind_of_table")
     }
   }
   if (length(xs) == 1L) {
@@ -1487,37 +1471,37 @@ na.omit.r8_table <- function(object, ...) {
 
 #' @export
 cbind.r8_table <- function(..., deparse.level = 1) {
-  r8_fail("cbind_r8_table_r8set_x_list")
+  r8_fail("cbind_of_table")
 }
 
 #' @export
 transform.r8_table <- function(`_data`, ...) {
-  r8_fail("transform_r8_table_r8set_x_list")
+  r8_fail("transform_of_table")
 }
 
 #' @export
 within.r8_table <- function(data, expr, ...) {
-  r8_fail("transform_r8_table_r8set_x_list")
+  r8_fail("transform_of_table")
 }
 
 #' @export
 sort.r8_table <- function(x, decreasing = FALSE, ...) {
-  r8_fail("sort_r8_table_r8sort_x_by")
+  r8_fail("sort_of_table")
 }
 
 #' @export
 xtfrm.r8_table <- function(x) {
-  r8_fail("sort_r8_table_r8sort_x_by")
+  r8_fail("sort_of_table")
 }
 
 #' @exportS3Method stats::aggregate
 aggregate.r8_table <- function(x, ...) {
-  r8_fail("aggregate_r8_table_r8summarize_x_list")
+  r8_fail("aggregate_of_table")
 }
 
 #' @export
 subset.r8_table <- function(x, ...) {
-  r8_fail("subset_r8_table_r8filter_x_rule")
+  r8_fail("subset_of_table")
 }
 
 
@@ -1580,27 +1564,21 @@ r8set <- function(x, columns, by = NULL, n_threads = NULL) {
       anyNA(keys) ||
       !all(nzchar(keys))
   ) {
-    refuse_argument(
-      "r8set",
-      "columns",
-      columns,
-      "columns_list"
-    )
+    refuse_argument("columns", columns, "columns_list")
   }
   attributes(columns) <- list(names = keys)
   if (anyDuplicated(keys) > 0L) {
     r8_fail(
-      "r8set_two_entries_of",
-      keys = keys[[anyDuplicated(keys)]]
+      "name_repeated",
+      argument = "columns",
+      name = keys[[anyDuplicated(keys)]],
+      received = keys[[anyDuplicated(keys)]]
     )
   }
   kinds <- r8_column_kinds(columns)
   absent <- kinds == 2L
   if (any(absent)) {
-    r8_fail(
-      "r8set_column",
-      keys = keys[absent][[1L]]
-    )
+    r8_fail("column_null", name = keys[absent][[1L]], received = NULL)
   }
   if (length(columns) == 0L) {
     if (explaining()) {
@@ -1619,11 +1597,10 @@ r8set <- function(x, columns, by = NULL, n_threads = NULL) {
       substitute(by),
       parent.frame(),
       "by",
-      "r8set",
       substitute(x)
     )
     if (!any(computed)) {
-      r8_fail("r8set_by_groups_rows")
+      r8_fail("by_without_aggregate", received = by)
     }
   }
   if (previewing()) {
@@ -1687,12 +1664,33 @@ r8set <- function(x, columns, by = NULL, n_threads = NULL) {
 #' @keywords internal
 #' @noRd
 sync_math <- function() {
-  library <- getOption("r8.math", "platform")
-  if (!is.character(library) || length(library) != 1L || is.na(library)) {
-    r8_fail("sync_math_option_r8_math")
+  library <- getOption("r8.math")
+  if (
+    !is.null(library) &&
+      !identical(library, "platform") &&
+      !identical(library, "portable")
+  ) {
+    library <- math_option()
   }
-  invisible(r8_set_math(library))
+  invisible(r8_set_math(library %||% "platform"))
 } # /R8::sync_math
+
+
+# %% math_option ----
+#' The option `r8.math`, checked against its declared type
+#'
+#' @return Character: The option's value; another value is refused as an
+#'   option (`option_value()`).
+#'
+#' @keywords internal
+#' @noRd
+math_option <- function() {
+  option_value(
+    "r8.math",
+    "math",
+    hints = "options(r8.math = \"platform\") sets the option"
+  )
+} # /R8::math_option
 
 
 # %% threads_of ----
@@ -1709,10 +1707,22 @@ sync_math <- function() {
 threads_of <- function(n_threads) {
   n <- r8_threads(n_threads)
   if (n == -2L) {
-    r8_fail("sync_math_option_r8_math")
+    math_option()
   }
   if (n == -1L) {
-    r8_fail("threads_of_n_threads_is")
+    if (is.null(n_threads)) {
+      option_value(
+        "r8.n_threads",
+        "threads",
+        hints = "options(r8.n_threads = NULL) uses the default"
+      )
+    }
+    argument_value(
+      n_threads,
+      "n_threads",
+      "threads",
+      hints = "options(r8.n_threads = 2L) sets the default"
+    )
   }
   n
 } # /R8::threads_of
@@ -1751,7 +1761,7 @@ with_units <- function(x, units) {
 #' @param by Character: The keys, by name.
 #' @param e The unevaluated argument.
 #' @param env Environment: Where the function is called.
-#' @param arg,fn,of As `table_columns_arg()` takes them.
+#' @param arg,of As `table_columns_arg()` takes them.
 #'
 #' @return Character: The names, each once.
 #'
@@ -1763,12 +1773,11 @@ key_columns <- function(
   e,
   env,
   arg = "by",
-  fn = "r8summarize",
   of = quote(x)
 ) {
-  by <- table_columns_arg(x, by, e, env, arg, fn, of)
+  by <- table_columns_arg(x, by, e, env, arg, of)
   if (anyNA(by) || anyDuplicated(by) > 0L) {
-    r8_fail("key_columns_by_names_each", arg = arg)
+    by <- argument_value(by, arg, "distinct_strings")
   }
   by
 } # /R8::key_columns
@@ -1835,14 +1844,19 @@ r8summarize <- function(x, columns, by = NULL, n_threads = NULL) {
       substitute(by),
       parent.frame(),
       "by",
-      "r8summarize",
       substitute(x)
     )
   }
   if (previewing()) {
     clash <- names(columns)[names(columns) %in% by]
     if (length(clash) > 0L) {
-      r8_fail("summary_table_summary", clash = clash[[1L]])
+      r8_fail(
+        "column_exists",
+        argument = "columns",
+        name = clash[[1L]],
+        of = "keys",
+        received = clash[[1L]]
+      )
     }
     preview_summary(
       x,
@@ -1889,8 +1903,11 @@ summary_table <- function(x, by, first, columns, units, names, flags = NULL) {
   clash <- names[names %in% by]
   if (length(clash) > 0L) {
     r8_fail(
-      "summary_table_summary",
-      clash = clash[[1L]]
+      "column_exists",
+      argument = "columns",
+      name = clash[[1L]],
+      of = "keys",
+      received = clash[[1L]]
     )
   }
   names(columns) <- names
@@ -2089,11 +2106,7 @@ declare_map <- function(ns) {
 #' @keywords internal
 #' @noRd
 map_refused <- function(x, f, columns, by, args, n_threads, verbosity) {
-  r8_fail(
-    "map_refused_input",
-    array = is.array(x),
-    x_class = class(x)[[1L]]
-  )
+  refuse_argument("x", x, "mappable")
 } # /R8::map_refused
 
 
@@ -2118,12 +2131,11 @@ map_columns <- function(x, columns, by) {
     columns,
     quote(columns),
     environment(),
-    "columns",
-    "r8map"
+    "columns"
   )
   keyed <- columns[columns %in% by]
   if (length(keyed) > 0L) {
-    r8_fail("map_columns", keyed = keyed[[1L]])
+    r8_fail("key_column_mapped", name = keyed[[1L]], received = keyed[[1L]])
   }
   columns
 } # /R8::map_columns
@@ -2140,7 +2152,7 @@ map_calc <- function(x, f, columns, by, args, n_threads, verbosity) {
   }
   verbosity <- verbosity_of(verbosity)
   if (!is.null(args)) {
-    r8_fail("map_calc_args_are_constant")
+    r8_fail("args_of_calc", received = args)
   }
   by <- map_by(x, by)
   columns <- map_columns(x, columns, by)
@@ -2179,7 +2191,7 @@ map_by <- function(x, by) {
   if (is.null(by)) {
     return(character())
   }
-  key_columns(x, by, quote(by), environment(), "by", "r8map")
+  key_columns(x, by, quote(by), environment(), "by")
 } # /R8::map_by
 
 
@@ -2221,7 +2233,7 @@ verbosity_of <- function(verbosity) {
       verbosity < 0 ||
       verbosity != trunc(verbosity)
   ) {
-    r8_fail("verbosity_of_verbosity_is_whole")
+    return(argument_value(verbosity, "verbosity", "count"))
   }
   as.integer(verbosity)
 } # /R8::verbosity_of
@@ -2292,19 +2304,16 @@ map_typed <- function(x, f, columns, by, args, n_threads, verbosity) {
       c("logical", "integer", "double", "character", "date", "posixct")
   ) {
     r8_fail(
-      "map_typed_map_over_columns",
-      name = sig[["name"]]
+      "not_mappable_function",
+      typed = sig[["name"]],
+      need = "scalar_return",
+      received = f
     )
   }
   for (a in names(sig[["args"]])) {
     v <- sig[["args"]][[a]]
     if (!is.atomic(v) || is.object(v) || length(v) != 1L) {
-      r8_fail(
-        "map_args_values",
-        arg = a,
-        n = length(v),
-        object = is.object(v)
-      )
+      r8_fail("args_not_one_value", name = a, received = v)
     }
   }
   # The map of calc(f(col(), <args>)): the column takes the first parameter,
@@ -2360,7 +2369,7 @@ map_hook <- function() {
         (!is.null(hook[["message"]]) && !is.function(hook[["message"]])) ||
         (!is.null(hook[["stages"]]) && !is.function(hook[["stages"]])))
   ) {
-    r8_fail("map_hook_option_r8_progress")
+    refuse_argument("r8.progress", hook, "progress_hook")
   }
   hook
 } # /R8::map_hook
@@ -2602,14 +2611,18 @@ map_signature <- function(f, args) {
   params <- ir[["params"]]
   if (length(params) == 0L || is.null(params[[1L]][["type"]])) {
     r8_fail(
-      "map_signature_r8map_gives_each",
-      name = name
+      "not_mappable_function",
+      typed = name,
+      need = "item_type",
+      received = f
     )
   }
   if (is.null(ir[["return_type"]])) {
     r8_fail(
-      "map_signature_r8map_collects_results",
-      name = name
+      "not_mappable_function",
+      typed = name,
+      need = "return_type",
+      received = f
     )
   }
   item <- params[[1L]][["name"]]
@@ -2623,40 +2636,45 @@ map_signature <- function(f, args) {
       anyNA(keys) ||
       !all(nzchar(keys))
   ) {
-    r8_fail("map_signature_args_is_named")
+    refuse_argument("args", args, "args")
   }
   if (anyDuplicated(keys) > 0L) {
     r8_fail(
-      "map_signature_args_names",
-      keys = keys[[anyDuplicated(keys)]]
+      "name_repeated",
+      argument = "args",
+      name = keys[[anyDuplicated(keys)]],
+      received = keys[[anyDuplicated(keys)]]
     )
   }
   if (item %in% keys) {
     r8_fail(
-      "map_signature",
+      "not_mappable_function",
+      typed = name,
+      need = "item_not_in_args",
       item = item,
-      name = name
+      received = f
     )
   }
   unknown <- keys[!keys %in% others]
   if (length(unknown) > 0L) {
-    near <- r8_nearest_name(unknown[[1L]], others)
     r8_fail(
-      "map_no_parameter",
-      name = name,
-      unknown = unknown[[1L]],
-      near = near
+      "unknown_parameter",
+      typed = name,
+      name = unknown[[1L]],
+      parameters = others,
+      received = unknown[[1L]]
     )
   }
   # Each constant passes the type of its parameter before the first call, so
   # that an input without items checks them too.
   res <- r8_check_constants(as.name(name), args)
   if (inherits(res, "r8_problems")) {
-    r8_fail(
-      "map_signature_args_of_r8map",
-      name = name,
-      problems = problems_message(res[["errors"]]),
-      data = list(problems = problems_data(res[["errors"]]))
+    value_abort(
+      "Invalid",
+      name,
+      res[["errors"]],
+      key = "value_problems_argument",
+      fun = name
     )
   }
   list(name = name, item = item, returns = ir[["return_type"]], args = args)
@@ -2674,10 +2692,7 @@ map_items <- function(x, f, columns, by, args, n_threads, verbosity) {
   }
   verbosity <- verbosity_of(verbosity)
   if (!is.null(columns) || !is.null(by)) {
-    r8_fail(
-      "map_items_columns_by",
-      list = is.list(x)
-    )
+    r8_fail("columns_of_items", received = x)
   }
   # A body in R runs on R's thread.
   threads_of(n_threads)
@@ -2721,10 +2736,11 @@ map_items <- function(x, f, columns, by, args, n_threads, verbosity) {
     at <<- 0L
     r8_fail(
       "map_item_failed",
-      name = sig[["name"]],
-      i = i,
-      item = name,
-      condition = conditionMessage(cnd),
+      called = sig[["name"]],
+      item = i,
+      item_name = name,
+      cause_code = cnd[["code"]],
+      cause = cnd[["headline"]] %||% conditionMessage(cnd),
       data = list(parent = cnd)
     )
   }
@@ -2783,7 +2799,7 @@ map_items <- function(x, f, columns, by, args, n_threads, verbosity) {
 #' @keywords internal
 #' @noRd
 map_items_calc <- function(x, f, columns, by, args, n_threads, verbosity) {
-  r8_fail("map_items_calc_calc_maps_over")
+  refuse_argument("f", f, "typed_function")
 } # /R8::map_items_calc
 
 
@@ -2793,7 +2809,7 @@ map_items_calc <- function(x, f, columns, by, args, n_threads, verbosity) {
 #' @keywords internal
 #' @noRd
 map_function <- function(x, f, columns, by, args, n_threads, verbosity) {
-  r8_fail("map_function_r8map_maps_typed")
+  refuse_argument("f", f, "map_function")
 } # /R8::map_function
 
 
@@ -2808,7 +2824,6 @@ r8drop <- function(x, columns) {
     substitute(columns),
     parent.frame(),
     "columns",
-    "r8drop",
     substitute(x)
   )
   res <- table_result(r8_table_drop(x, columns), x)
@@ -2830,11 +2845,10 @@ r8rename <- function(x, from, to) {
     substitute(from),
     parent.frame(),
     "from",
-    "r8rename",
     substitute(x)
   )
   if (!is.character(to) || is.object(to) || anyNA(to)) {
-    r8_fail("r8rename_to_holds_names")
+    to <- argument_value(to, "to", "strings")
   }
   res <- table_result(r8_table_rename(x, from, to), x)
   if (previewing()) {
@@ -2902,7 +2916,7 @@ r8clean_names <- function(
   like = NULL
 ) {
   check_table(x)
-  check_flag(keep_names, "keep_names", "check_flag_argument")
+  check_flag(keep_names, "keep_names")
   like_names <- like_sources <- character()
   if (!is.null(like)) {
     check_table(like, "like")
@@ -2918,7 +2932,7 @@ r8clean_names <- function(
   from <- names(x)
   to <- r8_clean_names(from, style, like_names, like_sources)
   if (is.null(to)) {
-    r8_fail("r8clean_names_style", style = style)
+    argument_value(style, "style", "clean_style")
   }
   changed <- to != from
   if (!any(changed)) {
@@ -2980,7 +2994,6 @@ r8sort <- function(x, by, descending = NULL, n_threads = NULL) {
     substitute(by),
     parent.frame(),
     "by",
-    "r8sort",
     substitute(x)
   )
   if (!is.null(descending)) {
@@ -2990,7 +3003,6 @@ r8sort <- function(x, by, descending = NULL, n_threads = NULL) {
       substitute(descending),
       parent.frame(),
       "descending",
-      "r8sort",
       substitute(x)
     )
   }
@@ -3011,7 +3023,6 @@ r8sort <- function(x, by, descending = NULL, n_threads = NULL) {
 #' @param e Language object: The argument as written.
 #' @param env Environment: The caller's.
 #' @param arg Character: The argument's name.
-#' @param fn Character: The function, for messages.
 #' @param of Language object: The table as written, for messages.
 #'
 #' @return Character: The names; signals `r8_argument_error`.
@@ -3024,28 +3035,21 @@ table_columns_arg <- function(
   e,
   env,
   arg = "columns",
-  fn = "r8select",
   of = quote(x)
 ) {
   value <- index_value(value, x, e, env, "c(%s)")
-  if (is.numeric(value) && !is.object(value)) {
+  if (is.character(value) && !is.object(value)) {
+    return(value)
+  }
+  hints <- if (is.numeric(value) && !is.object(value)) {
     index <- paste(deparse(value, width.cutoff = 500L), collapse = "")
-    r8_fail(
-      "table_columns_positions",
-      arg = arg,
-      fn = fn,
-      of = if (is.symbol(of)) as.character(of) else "x",
-      index = if (nchar(index) <= 40L) index else "i"
+    sprintf(
+      "names(%s)[%s] gives the names of the columns at these positions",
+      if (is.symbol(of)) as.character(of) else "x",
+      if (nchar(index) <= 40L) index else "i"
     )
   }
-  if (!is.character(value) || is.object(value)) {
-    r8_fail(
-      "table_columns_arg",
-      arg = arg,
-      fn = fn
-    )
-  }
-  value
+  argument_value(value, arg, "strings", hints = hints)
 } # /R8::table_columns_arg
 
 
@@ -3166,7 +3170,7 @@ column_facts <- function(held, fact, given) {
       !all(nzchar(keys)) ||
       anyDuplicated(keys) > 0L
   ) {
-    r8_fail("column_facts_shape", fact = fact)
+    refuse_argument(fact, given, "column_facts")
   }
   # The binding checks each fact against the columns of `x`.
   for (key in keys) {

@@ -145,15 +145,6 @@ impl Facts<'_> {
         fact_text(self.key, name, self.get(name)?)
     }
 
-    /// The string of the fact `name`, `None` where it is `NULL` or `NA`.
-    fn string(&self, name: &str) -> Result<Option<String>> {
-        let x = self.get(name)?;
-        if xlen(x) == 0 || (sexptype(x) == SEXPTYPE::STRSXP && string_elt(x, 0).is_none()) {
-            return Ok(None);
-        }
-        self.text(name).map(Some)
-    }
-
     /// The text of the fact `name`, `None` where R does not give it or gives
     /// `NULL`.
     fn named(&self, name: &str) -> Result<Option<String>> {
@@ -345,20 +336,6 @@ fn items(x: &[String]) -> String {
         .map(|s| format!("- {s}"))
         .collect::<Vec<_>>()
         .join("\n")
-}
-
-/// A whole number with a comma between each group of three digits, as R's
-/// `format(x, big.mark = ",")` writes it.
-fn big_mark(n: i64) -> String {
-    let digits = n.unsigned_abs().to_string();
-    let mut out = String::new();
-    for (i, c) in digits.chars().enumerate() {
-        if i > 0 && (digits.len() - i).is_multiple_of(3) {
-            out.push(',');
-        }
-        out.push(c);
-    }
-    if n < 0 { format!("-{out}") } else { out }
 }
 
 /// The text of `s` with its first character in upper case.
@@ -594,16 +571,6 @@ fn worded(key: &str, f: &Facts) -> Result<Option<String>> {
         }
         // A refusal of the binding as a sentence.
         "refused_sentence" => format!("{}.", capitalized(&f.text("message")?)),
-        "as_rules_one_rule" => {
-            let arg = f.text("arg")?;
-            let when = f
-                .opt("when")?
-                .map_or_else(String::new, |w| format!(", when = {w}"));
-            format!(
-                "`{arg}` is one rule(); `{arg}` takes a list of rules: {arg} = list(rule({}{when})).",
-                f.text("invariant")?
-            )
-        }
         "impl_targets" => {
             let dispatch = f.strings("dispatch")?;
             let letters = ["A", "B", "C"];
@@ -640,94 +607,6 @@ fn worded(key: &str, f: &Facts) -> Result<Option<String>> {
                 name.rsplit("::").next().unwrap_or_default()
             )
         }
-        "index_no_variable" => {
-            let lost = f.strings("lost")?;
-            let form = f.text("form")?;
-            let how = if form == "rule" {
-                format!(
-                    "a condition on columns is a rule: rule({})",
-                    f.text("text")?
-                )
-            } else {
-                let quoted: Vec<String> = lost.iter().map(|l| format!("\"{l}\"")).collect();
-                format!(
-                    "columns are asked for by name: {}",
-                    form.replacen("%s", &quoted.join(", "), 1)
-                )
-            };
-            format!(
-                "R has no variable `{}`, which is a column of the table; {how}.",
-                lost.first().map_or("", String::as_str)
-            )
-        }
-        "condition_missing" => {
-            let k = f.count("k")?;
-            format!(
-                "The condition is missing (NA) in {}{}; which({}) leaves {} out.",
-                big_mark(k),
-                if k == 1 { " row" } else { " rows" },
-                f.text("expr")?,
-                if k == 1 { "it" } else { "them" }
-            )
-        }
-        "map_refused_input" => {
-            let array = f.flag("array")?;
-            format!(
-                "r8map() maps the columns of a table, and the elements of a list or of a logical, integer, double, or character vector; `x` is {}: {}",
-                if array {
-                    "an array".to_string()
-                } else {
-                    format!("a vector of class `{}`", f.text("x_class")?)
-                },
-                if array {
-                    "asplit(x, 1) gives its rows, and c(x) its cells."
-                } else {
-                    "as.list(x) gives a list of its elements, and as.character(x) their texts."
-                }
-            )
-        }
-        "map_args_values" => format!(
-            "A map over the columns of a table gives one value to each parameter in `args`, and `{}` holds {}{}: r8map(x, f, args = list(trim = 0.2)).",
-            f.text("arg")?,
-            f.text("n")?,
-            if f.flag("object")? {
-                " values of a class"
-            } else {
-                " values"
-            }
-        ),
-        "map_no_parameter" => format!(
-            "`{}` has no parameter `{}`{}.",
-            f.text("name")?,
-            f.text("unknown")?,
-            f.given("near")?
-                .map(|n| format!("; the nearest is `{n}`"))
-                .unwrap_or_default()
-        ),
-        "map_items_columns_by" => format!(
-            "`columns` and `by` choose the columns and the groups of a table; r8map() of a {} calls `f` on each element.",
-            if f.flag("list")? { "list" } else { "vector" }
-        ),
-        "map_item_failed" => format!(
-            "r8map(): `{}` of item {}{}: {}",
-            f.text("name")?,
-            f.text("i")?,
-            f.given("item")?
-                .map(|n| format!(" (`{n}`)"))
-                .unwrap_or_default(),
-            f.text("condition")?
-        ),
-        "column_facts_shape" => {
-            let fact = f.text("fact")?;
-            let example = match fact.as_str() {
-                "unit" => "age = \"a\"",
-                "of" => "crp.text = \"crp\"",
-                _ => "age = \"Age at admission\"",
-            };
-            format!(
-                "`{fact}` is a character vector by the names of columns: {fact} = c({example})."
-            )
-        }
         "update_refused" => format!(
             "Cannot update the value: {} [{}].",
             f.text("message")?,
@@ -742,52 +621,6 @@ fn worded(key: &str, f: &Facts) -> Result<Option<String>> {
                 .unwrap_or_default()
         ),
         "not_by_name" => not_by_name(f)?,
-        "unknown_field" => {
-            let fields = f.strings("fields")?;
-            format!(
-                "`{}` is not a field of `{}{}`{}",
-                f.text("name")?,
-                f.text("type")?,
-                f.opt("variant")?
-                    .map(|v| format!("@{v}"))
-                    .unwrap_or_default(),
-                if fields.is_empty() {
-                    ", which has no fields.".to_string()
-                } else {
-                    format!(". Fields: {}.", fields.join(", "))
-                }
-            )
-        }
-        "fields_values_count" => {
-            let (nf, nv) = (f.count("n_fields")?, f.count("n_values")?);
-            format!(
-                "x[names] <- value takes one new value per field; found {nf}{}{nv}{}",
-                if nf == 1 {
-                    " field and "
-                } else {
-                    " fields and "
-                },
-                if nv == 1 { " value." } else { " values." }
-            )
-        }
-        "fields_values_names" => {
-            let found: Vec<String> = f
-                .strings("names")?
-                .into_iter()
-                .map(|n| {
-                    if n.is_empty() {
-                        "<unnamed>".to_string()
-                    } else {
-                        n
-                    }
-                })
-                .collect();
-            format!(
-                "The names of the list are the fields it replaces, in their order: {}; found {}.",
-                f.strings("fields")?.join(", "),
-                found.join(", ")
-            )
-        }
         "method_formals" => format!(
             "The method of `{}{}{}).",
             f.text("label")?,
@@ -825,33 +658,6 @@ fn worded(key: &str, f: &Facts) -> Result<Option<String>> {
                 } else {
                     format!("`{p} = {default}`")
                 }
-            )
-        }
-        "replacement_type" => {
-            let what = f.text("what")?;
-            let ty = f.text("type")?;
-            let provider = f.string("provider")?;
-            let from = match provider.as_deref() {
-                Some(p) if !p.is_empty() => format!(
-                    "{}{p}`,",
-                    if what.starts_with("generic") {
-                        ", from the method for `"
-                    } else {
-                        ", from the impl for `"
-                    }
-                ),
-                Some(_) => ", from the trait's default implementation,".to_string(),
-                None => String::new(),
-            };
-            let declare = match provider.as_deref() {
-                Some(p) if f.flag("r8")? && !p.is_empty() && p != ty => {
-                    format!(", or declare the method for `{ty}`")
-                }
-                _ => String::new(),
-            };
-            format!(
-                "The replacement {what}{from} returned {} for a value of `{ty}`; a replacement method returns a value of its argument's type, such as x after `x$field <- value`{declare} [replacement_type].",
-                f.text("got")?
             )
         }
         "method_name_reserved" => format!(
@@ -1037,19 +843,6 @@ fn worded(key: &str, f: &Facts) -> Result<Option<String>> {
                 ""
             }
         ),
-        "not_ancestor" => {
-            let ancestors = f.strings("ancestors")?;
-            format!(
-                "`{}` is not an ancestor of `{}`, whose ancestors are {}.",
-                f.text("target")?,
-                f.text("source")?,
-                if ancestors.is_empty() {
-                    "none".to_string()
-                } else {
-                    ticked(&ancestors)
-                }
-            )
-        }
         "no_next_impl" => format!(
             "The impl of `{}` (method `{}`) for ({}) has no next impl: no impl after `{}` applies.",
             f.text("trait_name")?,
@@ -1059,27 +852,6 @@ fn worded(key: &str, f: &Facts) -> Result<Option<String>> {
                 .map(|a| a.replace(',', ", "))
                 .unwrap_or_else(|| "the trait's default implementation".to_string())
         ),
-        "from_impl_result" => {
-            let source = f.text("source")?;
-            let quoted: Vec<String> = f
-                .strings("classes")?
-                .iter()
-                .map(|c| format!("\"{c}\""))
-                .collect();
-            format!(
-                "The From({}) impl of `{}` returned {}; a From impl returns a value of its target.",
-                if source.contains("::") {
-                    source.rsplit("::").next().unwrap_or_default().to_string()
-                } else {
-                    format!("\"{source}\"")
-                },
-                f.text("target")?,
-                match f.opt("value_type")? {
-                    Some(t) => format!("a value of `{t}`"),
-                    None => format!("an object of class {}", quoted.join(", ")),
-                }
-            )
-        }
         "converter_method_class" => format!(
             "A converter's method is declared for the class of `x`: an R8 type object, a class name, host_class(), or an S4 class object, such as implement(as_{}, \"character\") <- function(x) ...",
             f.text("name")?
@@ -1088,20 +860,6 @@ fn worded(key: &str, f: &Facts) -> Result<Option<String>> {
                 .unwrap_or_default()
                 .to_lowercase()
         ),
-        "pending_fields" => {
-            let policies = f.strings("policies")?;
-            let shown: Vec<String> = f
-                .strings("fields")?
-                .iter()
-                .zip(&policies)
-                .map(|(n, p)| format!("`{n}` ({p})"))
-                .collect();
-            format!(
-                "`{}` has pending fields: {}. r8resolve() fills them.",
-                f.text("type")?,
-                shown.join(", ")
-            )
-        }
         "function_not_registered" => format!(
             "`{}()` is not registered{}.",
             f.text("key_text")?,
@@ -1141,21 +899,6 @@ fn worded(key: &str, f: &Facts) -> Result<Option<String>> {
                 }
             }
         ),
-        "enum_value_required" => format!(
-            "`x` is an R8 enum value{}.",
-            f.opt("type")?
-                .map(|t| format!("; `{t}` is a struct"))
-                .unwrap_or_default()
-        ),
-        "not_a_variant" => format!(
-            "`{}` is not a variant of `{}`{}. Variants: {}.",
-            f.text("name")?,
-            f.text("qname")?,
-            f.opt("near")?
-                .map(|n| format!("; the nearest variant is `{n}`"))
-                .unwrap_or_default(),
-            f.strings("variants")?.join(", ")
-        ),
         "namespace_owned" => format!(
             "The R8 namespace `{}` belongs to the package '{}'{}. Declare into another namespace (`Config/R8/namespace` or the option `r8.namespace`).",
             f.text("namespace")?,
@@ -1164,19 +907,6 @@ fn worded(key: &str, f: &Facts) -> Result<Option<String>> {
                 .map(|p| format!("; package '{p}' declares into it"))
                 .unwrap_or_default()
         ),
-        "context_unknown" => {
-            let unknown = f.strings("unknown")?;
-            format!(
-                "`context` names {}, which {} of `{}`.",
-                ticked(&unknown),
-                if unknown.len() == 1 {
-                    "is not an absent context field"
-                } else {
-                    "are not absent context fields"
-                },
-                f.text("type")?
-            )
-        }
         _ => return Ok(None),
     }))
 }
@@ -1190,115 +920,8 @@ fn template(key: &str) -> Option<&'static str> {
         "new_table_type_type_name_is" => {
             "A type name is an R8 name, such as \"Vitals\"{why_not_name:name}."
         }
-        "table_columns_every_column_of" => {
-            "Every column of {name}() has a name: {name}(a = 1:2, b = c(\"x\", \"y\"))."
-        }
-        "table_calc_progress_hook" => "{fn}(): the progress hook: {hook}",
-        "check_table" => "`{arg}` is a value of a table, such as r8to_raven(data).",
-        "r8_table_x" => {
-            "`x` has the class of an R8 value and is not one: it is a list, as `dput()`, copied attributes, and a write of its elements in C code give. Construct the value with its type."
-        }
-        "r8_table_x_i_j" => "x[i, j] of a table is a table; x$name gives a column as a vector.",
-        "r8_table_cells_of_table" => {
-            "The cells of a table are replaced by column: x$a <- replace(x$a, i, value)."
-        }
-        "rbind_r8_table_rbind_of_table" => {
-            "rbind() of a table takes values of one table; r8to_raven() gives one of a data frame."
-        }
-        "cbind_r8_table_r8set_x_list" => {
-            "r8set(x, list(name = value)) adds columns to a table, and r8set(x, y) those of another table."
-        }
-        "transform_r8_table_r8set_x_list" => {
-            "r8set(x, list(name = value)) adds and replaces columns of a table."
-        }
-        "sort_r8_table_r8sort_x_by" => "r8sort(x, by) orders the rows of a table.",
-        "aggregate_r8_table_r8summarize_x_list" => {
-            "r8summarize(x, list(name = calc(...)), by) summarizes the groups of a table's rows."
-        }
-        "subset_r8_table_r8filter_x_rule" => {
-            "r8filter(x, rule(...)) chooses rows of a table, and r8select(x, names) columns."
-        }
-        "r8set_two_entries_of" => "Two entries of `columns` are named `{keys}`.",
-        "r8set_column" => "Column `{keys}` is NULL; r8drop() gives the table without a column.",
-        "r8set_by_groups_rows" => {
-            "`by` groups the rows that the aggregates of calc() entries read: r8set(x, list(n = calc(n())), by = \"ward\")."
-        }
-        "sync_math_option_r8_math" => "The option `r8.math` is \"platform\" or \"portable\".",
-        "threads_of_n_threads_is" => {
-            "`n_threads` is a whole number of threads, at least 1, such as 2L; options(r8.n_threads = ) sets the default."
-        }
-        "key_columns_by_names_each" => "`{arg}` names each column once.",
-        "summary_table_summary" => {
-            "The summary `{clash}` is named as a key column; name it otherwise."
-        }
-        "map_columns" => "`{keyed}` is a key column and a column mapped.",
-        "map_calc_args_are_constant" => {
-            "`args` are the constant arguments of a typed function; a calc() reads columns and val()."
-        }
-        "verbosity_of_verbosity_is_whole" => {
-            "`verbosity` is a whole number of at least 0: 0 prints nothing, and 1 the start and the end of a map that takes longer than 0.2 s."
-        }
-        "map_hook_option_r8_progress" => {
-            "The option `r8.progress` is NULL or a list of the functions `begin`, `update`, and `end`, and optionally `message` and `stages`."
-        }
-        "map_signature_r8map_gives_each" => {
-            "r8map() gives each item to the first parameter of `{name}`, which declares its type: function(x = arg_double(), ...)."
-        }
-        "map_signature_r8map_collects_results" => {
-            "r8map() collects the results of `{name}` in the container of its return type: new_function(..., return_type = )."
-        }
-        "map_signature_args_is_named" => {
-            "`args` is a named list of the constant arguments of every call: args = list(data = d)."
-        }
-        "map_signature_args_names" => "`args` names `{keys}` twice.",
-        "map_signature" => "`{item}` of `{name}` takes each item of `x`; `args` holds the others.",
-        "map_items_calc_calc_maps_over" => {
-            "A calc() maps over the columns of a table, with col() as each column; a list or a vector takes a typed function: r8map(x, f) with f of new_function()."
-        }
-        "map_function_r8map_maps_typed" => {
-            "r8map() maps a typed function of R8, declared with new_function(), whose return type gives the container of the results, or, over the columns of a table, calc() with col(). lapply(x, f) applies an R function, and split() gives the tables of a table's groups."
-        }
-        "r8rename_to_holds_names" => "`to` holds names, such as c(\"age\", \"sex\").",
-        "table_columns_arg" => {
-            "`{arg}` holds the names of columns: {fn}(x, {arg} = c(\"age\", \"sex\"))."
-        }
-        "table_columns_positions" => {
-            "`{arg}` holds positions; {fn}() takes the names of columns: {arg} = names({of})[{index}]."
-        }
-        "table_calc_call_failed" => "{fn}(): `{column}` calls `{fun}()`{group}: {condition}",
-        "map_typed_map_over_columns" => {
-            "A map over the columns of a table gives one value of each column in a column of the result, and `{name}` returns another type; r8map(split(x, x[[\"g\"]]), f) maps it over the tables of the groups."
-        }
-        "map_signature_args_of_r8map" => {
-            "`args` of r8map() holds a value that a parameter of `{name}` does not take:\n{problems}"
-        }
         "refused_period" => "{message}.",
-        "index_rule_before_comma" => {
-            "A rule chooses rows, which are asked for before a comma: x[{index}, ]."
-        }
         "other_abort_was" => "{what} was {message} [declaration_changed].",
-        "new_dgc_sparse_matrix_field" => "A sparse matrix field needs the package 'Matrix'.",
-        "field_set" => "`{name}` is not a field of `{value_type}`.",
-        "r8_value_reads_items_of" => {
-            "`@` reads the items of a type; read the field of a value with `$`: x${as_character}."
-        }
-        "guard" => {
-            "`{what}` would change an R8 value without validation; `$<-` and `[<-` replace fields."
-        }
-        "r8from_json_declaration_is_registered" => "`declaration` is \"registered\" or \"any\".",
-        "document_text_json_is_text" => {
-            "`json` is the text of a document: one string, or its lines, such as readLines(file) gives."
-        }
-        "document_text_json_is_not" => {
-            "`json` is not valid UTF-8. Read the file with its encoding, such as readLines(file, encoding = \"latin1\"), and pass the text to enc2utf8()."
-        }
-        "load_packages_load_names_packages" => {
-            "`load` names packages, such as load = \"rtemis.ml\"."
-        }
-        "load_packages_package" => "Package '{p}' of `load` is not installed.",
-        "type_object_type_object_of" => {
-            "The type object of `{qname}` is in no loaded namespace; the value states its type, `{qname}`."
-        }
         "check_method_formals_method_of_method_function" => {
             "The method of `{label}` is a function."
         }
@@ -1441,15 +1064,6 @@ fn template(key: &str) -> Option<&'static str> {
         "rule_rule_s_first" => {
             "A rule's first argument is its invariant, an R expression; the ID and message are named: rule(lo < hi, message = \"lo is below hi.\", id = \"LO_HI\")."
         }
-        "ops_r8_rule_not_operation_on" => {
-            "`{fn}` is not an operation on rules; !, &, and | make a rule of others."
-        }
-        "ops_r8_rule_makes_rule_two" => {
-            "`{fn}` makes a rule of two rules; a condition is a rule(), such as rule(age >= 18)."
-        }
-        "ops_r8_rule_takes_rules_without" => {
-            "`{fn}` takes rules without `when`, which are one condition."
-        }
         "typed_call_typed_function_which" => {
             "`{text}`: `{qname}()` is a typed function, which a rule does not call; an expression of calc() in r8set(), r8summarize(), or r8map() calls it."
         }
@@ -1459,9 +1073,6 @@ fn template(key: &str) -> Option<&'static str> {
         "col_name" => {
             "`{text}`: col() takes one unnamed argument, an R expression that gives a column's name."
         }
-        "check_calcs_columns_is_named" => {
-            "`columns` is a named list of calc() values: {fn}(x, list(n = calc(n()), age = calc(mean(age))))."
-        }
         "val_value_val_takes_one" => "`{text}`: val() takes one unnamed argument.",
         "val_value_val_does_not" => "`{text}`: val() does not nest.",
         "val_value_not_constant_rule" => {
@@ -1469,14 +1080,6 @@ fn template(key: &str) -> Option<&'static str> {
         }
         "elementwise_error" => {
             "`{fn}()` in a rule takes a vector and a condition on each of its elements, `.x`: write `{form}`."
-        }
-        "as_rules_rule_or_list" => "`{arg}` is a list of rule() calls.",
-        "as_rules_not_rule" => "`{arg}[[{i}]]` is not a rule().",
-        "as_rules_name_of_rule" => {
-            "The name of a rule in `{arg}` is its ID, an R8 name{why_not_name:name}; `message` holds text."
-        }
-        "as_rules_rule_named" => {
-            "The rule named `{name}` in `{arg}` has the ID `{id}`; give one of the two."
         }
         "json_ir_text_is_one" => "`text` is one string of JSON.",
         "json_ir_text_of_json" => "The text of json_ir() is JSON: {condition}",
@@ -1523,7 +1126,6 @@ fn template(key: &str) -> Option<&'static str> {
         "param_name_params_takes_parameter" => {
             "params() takes a parameter's name bare, params({e}), and \"...\" as a string."
         }
-        "check_flag" => "`{arg}` is TRUE or FALSE.",
         "dyn_dyn_takes_trait" => {
             "dyn() takes a trait object, such as dyn(Planar), or a generic of one dispatched argument."
         }
@@ -1565,21 +1167,11 @@ fn template(key: &str) -> Option<&'static str> {
         "type_ref" => {
             "`{qname}` belongs to another namespace, whose package r8document_rust() finds among the Imports of the package's DESCRIPTION."
         }
-        "r8span_text_is_one" => "`text` is one string.",
         "r8span_text_holds_line" => "`text` holds a line break; stack lines with c().",
-        "table_style_style_of_table" => {
-            "The style of a table is \"box\" or \"grid\": options(r8.table_style = \"grid\")."
-        }
-        "r8layout_head_is_one" => "`head` is one non-negative integer.",
-        "check_output_type_output_type_is" => {
-            "`output_type` is \"plain\", \"ansi\", \"html\", or \"markdown\"."
-        }
         "r8theme_each_argument_of" => "Each argument of r8theme() names a role.",
-        "r8css_theme_is_r8" => "A theme is an `r8_theme` object, from r8theme().",
         "determine_html_style_html_style_applies" => {
             "`html_style` applies to the output type \"html\" only."
         }
-        "determine_html_style_html_style_is" => "`html_style` is \"inline\" or \"classes\".",
         "new_function_function_s_name" => {
             "A function's name is an R8 name, such as \"clip\"{why_not_name:name}."
         }
@@ -1618,53 +1210,21 @@ fn template(key: &str) -> Option<&'static str> {
         "r8read_rds_damaged_its_content" => {
             "`{file}` is damaged: its content is not that of its checksum. Restore it from a copy, or write it again."
         }
-        "check_path_file_is_one" => "`file` is one path.",
-        "r8equal_x_and_y" => "`x` and `y` are R8 values.",
         "r8equal_value_that_is" => "A value that is compared was {message} [declaration_changed].",
         "ops_r8_value_compares_two_values" => "`{op}` compares two values of one type.",
         "ops_r8_value_not_defined_for" => {
             "`{op}` is not defined for R8 values; `==` and `!=` compare them, and a type that implements PartialOrd orders them."
         }
         "function_undocumented" => "`{q}()` is not registered; load the package that declares it.",
-        "r8call_to_json_first_argument_without" => {
-            "The first argument, without a name, is a typed function of new_function(): r8call_to_json(f, x = 1)."
-        }
-        "checked_against_two_rules_of" => {
-            "Two rules of `rules` and of the type have the ID `{ids}`."
-        }
-        "checked_against_nothing" => {
-            "{fun}() takes `type`, `rules`, or both: {fun}(x, rules = list(rule(age >= 0)))."
-        }
-        "tabular_columns_result" => {
-            "The impl of `R8::Tabular` for {quoted:classes} gives no named list of columns; `columns(x)` returns list(a = 1:2, b = c(\"x\", \"y\"))."
-        }
-        "other_variant_variant_is_name" => {
-            "`variant` is the name of one variant; `r8variant(x) %in% c(...)` tests for several."
-        }
         "declaring_namespace_package" => {
             "Package '{pkg}' declares R8 types; its namespace `{ns}` is not an R8 name{why_not_name:ns}. Set `Config/R8/namespace` in its DESCRIPTION."
         }
         "declaring_namespace_option_r8_namespace" => {
             "The option `r8.namespace` is not an R8 name: `{ns}`{why_not_name:ns}."
         }
-        "r8explain_r8explain_takes_call" => {
-            "r8explain() takes a call of a table function, unevaluated: r8explain(r8map(x, f, by = \"g\"))."
-        }
-        "r8explain_r8explain_call_of" => {
-            "r8explain(): the call of {which}() ended before its plan."
-        }
         "r8rd_roclet_r8rd_needs" => "The roclet r8rd() needs the package 'roxygen2'.",
         "refuse_described" => {
             "{fact}:{fact_2}: parameter `{n}` has its description in its declaration, \"{descriptions}\", and in @param, \"{fact_3}\"; a described parameter takes no @param."
-        }
-        "r8bench_gc_is_true" => "`gc` is TRUE or FALSE.",
-        "r8bench_r8bench_measures_one" => {
-            "r8bench() measures one expression at a time; an r8bench() inside another is refused."
-        }
-        "fields_by_name" => "Fields are replaced by name: x[c(\"a\", \"b\")] <- list(v, w).",
-        "field_replaced_twice" => "The field `{field}` is replaced twice.",
-        "fields_plain_list" => {
-            "x[names] <- value takes a plain list, such as list(v, w); x$name <- v replaces one field."
         }
         "generic_of_package" => {
             "`{name}` is a generic of '{package}'; declare its method for a type with implement({symbol:name}, Type) <- function({list:formals}) ..."
@@ -1760,7 +1320,6 @@ fn template(key: &str) -> Option<&'static str> {
         "inherited_field_changed" => {
             "`{ns}::{name}` changes `{codes_and:changed}` of the inherited field `{field}`; an R declaration changes an inherited field's default only."
         }
-        "role_one_of" => "`role` is one of {quoted:roles}.",
         "impl_signatures_differ" => {
             "The compiled impls of package '{pkg}' do not have the signatures that their traits declare:\n{lines:lines}\nThe Rust method or the declaration of its trait changes [impl_signature]."
         }
@@ -1771,39 +1330,14 @@ fn template(key: &str) -> Option<&'static str> {
         "impl_does_not_apply" => {
             "The impl of `{trait_name}` for ({list:positions}) does not apply to `{arg}`, a value of `{type}`."
         }
-        "partial_cmp_result" => {
-            "Invalid result of `r8partial_cmp()` from the PartialOrd impl of `{type}`: it returns -1L, 0L, or 1L, or NA when the values are not ordered; found {found} [return_type]."
-        }
-        "document_parameters" => {
-            "`{q}()` has parameters that a document cannot hold: {ticked:undocumented}. A parameter of a document has a type with a JSON form: not `...`, and not host_class() outside option()."
-        }
-        "call_arguments_invalid" => {
-            "Invalid arguments of `{short:q}()`: {condition}; its parameters are {ticked:params}."
-        }
         "no_from_impl" => "`{target}` has no From impl for {quoted:sources}.",
         "not_an_item" => "`{name}` is not an item of `{type}`.",
-        "report_invalid" => "Invalid `{name}`: {lines:lines}",
         "copied_parts" => "{message}",
         "variant_parts" => "{message}",
         "rule_refused" => "{message}",
         "calc_refused" => "{message}",
         "field_type_refused" => "{message}",
         "result_refused" => "{message}",
-        "rownames_both" => {
-            "`rownames_to` keeps the row names in a column, and `drop_rownames = TRUE` drops them; a call gives one of them."
-        }
-        "rownames_types" => {
-            "`types` names `{name}`, which is not a column of `x`; it names columns of doubles of `x`."
-        }
-        "rownames_exists" => {
-            "`rownames_to` names `{name}`, which is a column of `x`; it names a new column, such as rownames_to = \"rowname\"."
-        }
-        "rownames_refused" => {
-            "The data frame has row names other than 1 to n, which a table does not hold; r8to_raven(x, drop_rownames = TRUE) drops them, and r8to_raven(x, rownames_to = \"rowname\") keeps them in a column."
-        }
-        "explain_other_function" => {
-            "r8explain() explains a call of r8map(), r8summarize(), or r8set(); `{fn}` is another function."
-        }
         _ => return None,
     })
 }
@@ -1820,36 +1354,14 @@ fn wording_key(key: &str) -> &str {
 
 /// The keys of a message of several kinds, each with the key whose wording it
 /// reads.
-const SPLITS: [(&str, &str); 16] = [
-    ("as_rules_one_rule_argument", "as_rules_one_rule"),
-    ("as_rules_rule_or_list_argument", "as_rules_rule_or_list"),
-    ("as_rules_not_rule_argument", "as_rules_not_rule"),
-    ("as_rules_name_of_rule_argument", "as_rules_name_of_rule"),
-    ("as_rules_rule_named_argument", "as_rules_rule_named"),
-    ("stale_abort_value", "stale_abort"),
+const SPLITS: [(&str, &str); 7] = [
     ("stale_abort_dispatch", "stale_abort"),
     ("stale_abort_declaration", "stale_abort"),
-    ("check_flag_argument", "check_flag"),
-    ("check_flag_type", "check_flag"),
     ("refused_period_type", "refused_period"),
     ("refused_sentence_value", "refused_sentence"),
-    ("r8_table_x_type", "r8_table_x"),
     ("other_abort_was_dispatch", "other_abort_was"),
     ("update_refused_value", "update_refused"),
     ("compiled_panic", "compiled_error"),
-];
-
-/// The keys whose facts name the function that refused by R's name of a
-/// function of R8, each with its fact.
-const FUNCTION_FACTS: [(&str, &str); 8] = [
-    ("check_calcs_columns_is_named", "fn"),
-    ("checked_against_nothing", "fun"),
-    ("params_form", "fn"),
-    ("struct_columns_of_takes_its", "fn"),
-    ("table_calc_call_failed", "fn"),
-    ("table_calc_progress_hook", "fn"),
-    ("table_columns_arg", "fn"),
-    ("table_columns_positions", "fn"),
 ];
 
 /// The keys of a call of a generic that dispatch refuses, whose facts
@@ -1876,9 +1388,9 @@ fn key_function(key: &str) -> String {
 
 /// The qualified name of the function that refused, where the facts of the
 /// message `key` name it: the fact `function`, a qualified name or the key of
-/// a call ([`key_function()`]); the trait and the method of a key of
-/// [`DISPATCH_FACTS`]; or the fact that [`FUNCTION_FACTS`] gives for the key,
-/// in the namespace `R8`.
+/// a call ([`key_function()`]), or the trait and the method of a key of
+/// [`DISPATCH_FACTS`]. Elsewhere `r8_raise()` names the function of the
+/// user's call.
 fn function_of(key: &str, f: &Facts) -> Result<Option<String>> {
     if let Some(q) = f.named("function")? {
         return Ok(Some(key_function(&q)));
@@ -1889,12 +1401,7 @@ fn function_of(key: &str, f: &Facts) -> Result<Option<String>> {
     {
         return Ok(Some(key_function(&format!("{t}|{m}"))));
     }
-    match FUNCTION_FACTS.iter().find(|(k, _)| *k == key) {
-        Some((_, fact)) => Ok(f
-            .named(fact)?
-            .map(|n| rtemis_r8::problem::r::qualified("R8", &n))),
-        None => Ok(None),
-    }
+    Ok(None)
 }
 
 /// The text of the message `key` with the facts it names, as the dispatcher
@@ -1924,7 +1431,9 @@ fn record(key: &str, f: &Facts) -> Result<rtemis_r8::diagnostic::Diagnostic> {
 /// suggestions, those of the groups, then R's hints of the inputs and the
 /// closing lines, each once.
 fn value_problems(key: &str, f: &Facts) -> Result<rtemis_r8::diagnostic::Diagnostic> {
-    use rtemis_r8::diagnostic::problems::{Item, detail, grouped, headline, suggestions};
+    use rtemis_r8::diagnostic::problems::{
+        Item, arguments_headline, detail, grouped, headline, options_headline, suggestions,
+    };
     use rtemis_r8::diagnostic::{Diagnostic, Suggestion, catalog};
     let entry = catalog::record_entry(key)
         .ok_or_else(|| fail(format!("the record `{key}` is not in the catalog")))?;
@@ -1951,6 +1460,7 @@ fn value_problems(key: &str, f: &Facts) -> Result<rtemis_r8::diagnostic::Diagnos
     let (subject, place, code) = (column("subject"), column("place"), column("code"));
     let (expected, received, nearest) = (column("expected"), column("received"), column("nearest"));
     let (row, rename, note) = (flags("row"), flags("rename"), column("note"));
+    let reads = column("reads");
     let at = |v: &[Option<String>], i: usize| v.get(i).cloned().flatten();
     let items: Vec<Item> = (0..code.len())
         .map(|i| Item {
@@ -1963,6 +1473,9 @@ fn value_problems(key: &str, f: &Facts) -> Result<rtemis_r8::diagnostic::Diagnos
             nearest: at(&nearest, i),
             rename: rename.get(i).copied().unwrap_or(false),
             note: at(&note, i),
+            reads: at(&reads, i)
+                .map(|r| r.split('\u{1f}').map(String::from).collect())
+                .unwrap_or_default(),
         })
         .collect();
     let groups = grouped(&items);
@@ -1972,12 +1485,18 @@ fn value_problems(key: &str, f: &Facts) -> Result<rtemis_r8::diagnostic::Diagnos
         (None, Some(s)) => Some(s),
         (None, None) => None,
     };
-    let head = headline(
-        (what != "Invalid").then_some(what.as_str()),
-        &format!("`{}`", f.text("label")?),
-        from.as_deref(),
-        &items,
-    );
+    let head = if key == "value_problems_argument" {
+        arguments_headline(&items, &rtemis_r8::problem::RSyntax)
+    } else if key == "value_problems_option" {
+        options_headline(&items)
+    } else {
+        headline(
+            (what != "Invalid").then_some(what.as_str()),
+            &format!("`{}`", f.text("label")?),
+            from.as_deref(),
+            &items,
+        )
+    };
     let mut lines = detail(&groups);
     let skipped = f.count("skipped")?;
     if skipped > 0 {
@@ -2012,13 +1531,291 @@ fn value_problems(key: &str, f: &Facts) -> Result<rtemis_r8::diagnostic::Diagnos
         received: None,
         suggestions: texts.into_iter().map(Suggestion::words).collect(),
         problems: Vec::new(),
+        cause: None,
     })
+}
+
+/// The record of a relation, an operation, or a called function
+/// (`rtemis_r8::diagnostic::relations`), where `key` names one.
+fn relation_record(key: &str, f: &Facts) -> Result<Option<rtemis_r8::diagnostic::Diagnostic>> {
+    use rtemis_r8::diagnostic::relations::{
+        Called, CalledAt, ColumnOf, MapNeed, Operation, OperationRefused, Relation,
+    };
+    use rtemis_r8::diagnostic::{Cause, Diagnostic, Object, Received};
+    let s = rtemis_r8::problem::RSyntax;
+    let received =
+        || -> Result<Received> { Ok(crate::diagnostic::received_of(f.get("received")?)) };
+    let relation = match key {
+        "column_exists" => Relation::ColumnExists {
+            argument: f.text("argument")?,
+            name: f.text("name")?,
+            of: if f.text("of")? == "keys" {
+                ColumnOf::Keys
+            } else {
+                ColumnOf::Table
+            },
+            received: received()?,
+        },
+        "key_column_mapped" => Relation::KeyColumnMapped {
+            name: f.text("name")?,
+            received: received()?,
+        },
+        "name_repeated" => Relation::NameRepeated {
+            argument: f.text("argument")?,
+            name: f.text("name")?,
+            received: received()?,
+        },
+        "column_null" => Relation::ColumnNull {
+            name: f.text("name")?,
+            received: received()?,
+        },
+        "by_without_aggregate" => Relation::ByWithoutAggregate {
+            received: received()?,
+        },
+        "columns_of_items" => Relation::ColumnsOfItems {
+            received: received()?,
+        },
+        "args_of_calc" => Relation::ArgsOfCalc {
+            received: received()?,
+        },
+        "args_not_one_value" => Relation::ArgsNotOneValue {
+            name: f.text("name")?,
+            received: received()?,
+        },
+        "unknown_parameter" => Relation::UnknownParameter {
+            function: f.text("typed")?,
+            name: f.text("name")?,
+            parameters: f.strings("parameters")?,
+            received: received()?,
+        },
+        "not_mappable_function" => Relation::NotMappable {
+            function: f.text("typed")?,
+            need: match f.text("need")?.as_str() {
+                "item_type" => MapNeed::ItemType,
+                "return_type" => MapNeed::ReturnType,
+                "scalar_return" => MapNeed::ScalarReturn,
+                _ => MapNeed::ItemNotInArgs,
+            },
+            item: f.named("item")?,
+            received: received()?,
+        },
+        "type_and_rules_null" => Relation::TypeAndRulesNull {
+            function: rtemis_r8::problem::r::qualified("R8", &f.text("fun")?),
+            received: received()?,
+        },
+        "rule_id_repeated" => Relation::RuleIdRepeated {
+            id: f.text("id")?,
+            received: received()?,
+        },
+        "rule_name_invalid" => Relation::RuleNameInvalid {
+            argument: f.text("argument")?,
+            name: f.text("name")?,
+            why: f.why_not_name("name")?,
+            received: received()?,
+        },
+        "rule_named_with_id" => Relation::RuleNamedWithId {
+            argument: f.text("argument")?,
+            name: f.text("name")?,
+            id: f.text("id")?,
+            received: received()?,
+        },
+        "rule_with_when" => Relation::RuleWithWhen {
+            operator: f.text("operator")?,
+            received: received()?,
+        },
+        "package_not_installed" => Relation::PackageNotInstalled {
+            package: f.text("package")?,
+            received: received()?,
+        },
+        "json_not_utf8" => Relation::JsonNotUtf8 {
+            received: received()?,
+        },
+        "not_ancestor" => Relation::NotAncestor {
+            target: f.text("target")?,
+            source: f.text("source")?,
+            ancestors: f.strings("ancestors")?,
+            received: received()?,
+        },
+        "type_stale" => {
+            let type_name = f.text("type_name")?;
+            Relation::TypeStale {
+                received: Received {
+                    class: Some(type_name.clone()),
+                    ..Received::of(Object::Type)
+                },
+                type_name,
+                parent: f.text("parent")?,
+            }
+        }
+        "type_object_not_loaded" => {
+            let type_name = f.text("type_name")?;
+            Relation::TypeObjectNotLoaded {
+                received: Received {
+                    class: Some(type_name.clone()),
+                    ..Received::of(Object::Value)
+                },
+                type_name,
+            }
+        }
+        "value_without_identity" => Relation::ValueWithoutIdentity {
+            received: received()?,
+        },
+        "explain_call" => Relation::ExplainCall {
+            received: received()?,
+        },
+        "function_not_documented" => Relation::FunctionNotDocumented {
+            function: f.text("typed")?,
+            parameters: f.strings("parameters")?,
+            received: received()?,
+        },
+        "call_arguments_unmatched" => Relation::CallArgumentsUnmatched {
+            function: f.text("typed")?,
+            parameters: f.strings("parameters")?,
+            received: received()?,
+        },
+        "rule_after_comma" => Relation::RuleAfterComma {
+            received: received()?,
+        },
+        "condition_missing" => Relation::ConditionMissing {
+            rows: f.count("rows")?.max(0) as u64,
+            condition: f.text("condition")?,
+            received: received()?,
+        },
+        "context_unknown" => Relation::ContextUnknown {
+            type_name: f.text("type_name")?,
+            name: f.text("name")?,
+            pending: f.strings("pending")?,
+            received: received()?,
+        },
+        "unknown_field" => Relation::UnknownField {
+            type_name: f.text("type_name")?,
+            name: f.text("name")?,
+            fields: f.strings("fields")?,
+            received: received()?,
+        },
+        "values_count" => Relation::ValuesCount {
+            fields: f.count("fields")?.max(0) as u64,
+            values: f.count("values")?.max(0) as u64,
+            received: received()?,
+        },
+        "values_names" => Relation::ValuesNames {
+            fields: f.strings("fields")?,
+            received: received()?,
+        },
+        "from_impl_result" => Relation::FromImplResult {
+            source: f.text("source")?,
+            target: f.text("target")?,
+            received: received()?,
+        },
+        "index_reads_column" => Relation::IndexReadsColumn {
+            name: f.text("name")?,
+            rule: f.named("rule")?,
+            by_name: f.named("by_name")?,
+            received: received()?,
+        },
+        "unknown_variant" => Relation::UnknownVariant {
+            type_name: f.text("type_name")?,
+            name: f.text("name")?,
+            variants: f.strings("variants")?,
+            received: received()?,
+        },
+        "pending_fields" => Relation::PendingFields {
+            type_name: f.text("type_name")?,
+            fields: f
+                .strings("fields")?
+                .into_iter()
+                .zip(f.strings("policies")?)
+                .collect(),
+            received: received()?,
+        },
+        "partial_cmp_result" => Relation::PartialCmpResult {
+            type_name: f.text("type_name")?,
+            received: received()?,
+        },
+        "replacement_type" => Relation::ReplacementType {
+            what: f.text("what")?,
+            type_name: f.text("type_name")?,
+            received: received()?,
+        },
+        "report_invalid" => {
+            let r = Relation::ReportInvalid {
+                name: f.text("name")?,
+                received: received()?,
+            };
+            let mut d = Diagnostic::refusal(&r, &s);
+            let lines = f.strings("lines")?;
+            d.detail = (!lines.is_empty()).then(|| lines.join("\n"));
+            return Ok(Some(d));
+        }
+        "rownames_refused" => Relation::RownamesRefused {
+            received: received()?,
+        },
+        "column_without_name" => Relation::ColumnWithoutName {
+            constructor: f.text("constructor")?,
+            received: received()?,
+        },
+        "tabular_columns_result" => Relation::TabularColumnsResult {
+            classes: f.strings("classes")?,
+            received: received()?,
+        },
+        _ => {
+            let operation = match key {
+                "cbind_of_table" => Some(Operation::CbindOfTable),
+                "rbind_of_table" => Some(Operation::RbindOfTable),
+                "transform_of_table" => Some(Operation::TransformOfTable),
+                "aggregate_of_table" => Some(Operation::AggregateOfTable),
+                "sort_of_table" => Some(Operation::SortOfTable),
+                "subset_of_table" => Some(Operation::SubsetOfTable),
+                "cells_set_of_table" => Some(Operation::CellsSetOfTable),
+                "drop_of_table" => Some(Operation::DropOfTable),
+                "at_of_value" => Some(Operation::AtOfValue),
+                "attr_set_of_value" => Some(Operation::AttrSetOfValue),
+                "operator_of_rule" => Some(Operation::OperatorOfRule),
+                "bench_nested" => Some(Operation::BenchNested),
+                _ => None,
+            };
+            if let Some(operation) = operation {
+                return Ok(Some(Diagnostic::condition(
+                    &OperationRefused {
+                        operation,
+                        what: f.named("what")?,
+                        name: f.named("name")?,
+                    },
+                    &s,
+                )));
+            }
+            let at = match key {
+                "calc_call_failed" => CalledAt::Column {
+                    column: f.text("column")?,
+                    function: f.text("called")?,
+                    group: f.named("group")?,
+                },
+                "map_item_failed" => CalledAt::Item {
+                    function: f.text("called")?,
+                    item: f.count("item")?.max(0) as u64,
+                    name: f.named("item_name")?.filter(|n| !n.is_empty() && n != "NA"),
+                },
+                "progress_hook_failed" => CalledAt::ProgressHook,
+                "explain_ended" => CalledAt::Explained {
+                    function: rtemis_r8::problem::r::qualified("R8", &f.text("called")?),
+                },
+                _ => return Ok(None),
+            };
+            let mut d = Diagnostic::condition(&Called { at }, &s);
+            d.cause = f.named("cause")?.map(|text| Cause {
+                code: f.named("cause_code").ok().flatten(),
+                headline: text.lines().next().unwrap_or_default().to_string(),
+            });
+            return Ok(Some(d));
+        }
+    };
+    Ok(Some(Diagnostic::refusal(&relation, &s)))
 }
 
 /// The record of the message `key`, without the function of [`record()`].
 fn worded_record(key: &str, f: &Facts) -> Result<rtemis_r8::diagnostic::Diagnostic> {
     use rtemis_r8::diagnostic::facts::{
-        LeavesStale, OneArgument, PreviewCall, RavenInput, UnknownColumn, UnknownStyle,
+        EmptyPath, LeavesStale, OneArgument, PreviewCall, RavenInput, UnknownColumn,
     };
     use rtemis_r8::diagnostic::{Diagnostic, catalog};
     let s = rtemis_r8::problem::RSyntax;
@@ -2052,19 +1849,17 @@ fn worded_record(key: &str, f: &Facts) -> Result<rtemis_r8::diagnostic::Diagnost
                 &s,
             ));
         }
-        "r8clean_names_style" => {
-            let style = f.get("style")?;
+        "path_empty" => {
             return Ok(Diagnostic::refusal(
-                &UnknownStyle {
-                    style: (sexptype(style) == SEXPTYPE::STRSXP && xlen(style) == 1)
-                        .then(|| string_elt(style, 0).map(|s| s.into_owned()))
-                        .flatten(),
-                    received: crate::diagnostic::received_of(style),
+                &EmptyPath {
+                    argument: "file".to_string(),
+                    received: crate::diagnostic::received_of(f.get("file")?),
                 },
                 &s,
             ));
         }
         "value_problems" => return value_problems(key, f),
+        "value_problems_option" => return value_problems(key, f),
         "value_problems_argument" => return value_problems(key, f),
         "value_problems_result" => return value_problems(key, f),
         "r8preview_call" => {
@@ -2085,6 +1880,9 @@ fn worded_record(key: &str, f: &Facts) -> Result<rtemis_r8::diagnostic::Diagnost
             ));
         }
         _ => {}
+    }
+    if let Some(d) = relation_record(key, f)? {
+        return Ok(d);
     }
     let entry = catalog::by_key(key)
         .ok_or_else(|| fail(format!("the message `{key}` is not in the catalog")))?;

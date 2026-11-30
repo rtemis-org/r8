@@ -17,14 +17,12 @@ NULL
 #' The functions that a document of a call may name
 #'
 #' @param functions List: Typed functions.
-#' @param fun Character: The function whose argument `functions` is, for a
-#'   message.
 #'
 #' @return Named list: The functions, by qualified name, each registered.
 #'
 #' @keywords internal
 #' @noRd
-call_functions <- function(functions, fun) {
+call_functions <- function(functions) {
   fs <- functions
   if (
     !is.list(fs) ||
@@ -32,16 +30,17 @@ call_functions <- function(functions, fun) {
       length(fs) == 0L ||
       !all(vapply(fs, inherits, NA, what = "r8_function"))
   ) {
-    refuse_argument(fun, "functions", functions, "typed_functions")
+    refuse_argument("functions", functions, "typed_functions")
   }
   names(fs) <- vapply(fs, attr, "", which = "r8_function")
   for (q in names(fs)) {
     undocumented <- function_undocumented(fs[[q]])
     if (length(undocumented) > 0L) {
       r8_fail(
-        "document_parameters",
-        q = q,
-        undocumented = undocumented
+        "function_not_documented",
+        typed = q,
+        parameters = undocumented,
+        received = fs[[q]]
       )
     }
   }
@@ -140,7 +139,7 @@ read_call <- function(fs, json, load) {
 #'
 #' @export
 r8check_call <- function(functions, json, load = NULL) {
-  fs <- call_functions(functions, "r8check_call")
+  fs <- call_functions(functions)
   res <- read_call(fs, json, load)
   errors <- res[["errors"]]
   undocumented_abort(errors, fs)
@@ -188,7 +187,7 @@ r8check_call <- function(functions, json, load = NULL) {
 #'
 #' @export
 r8call_from_json <- function(functions, json, load = NULL) {
-  fs <- call_functions(functions, "r8call_from_json")
+  fs <- call_functions(functions)
   res <- read_call(fs, json, load)
   errors <- res[["errors"]]
   if (!is.null(errors)) {
@@ -247,9 +246,9 @@ r8call_to_json <- function(...) {
   nms <- ...names()
   f <- if (...length() > 0L && (is.null(nms) || !nzchar(nms[[1L]]))) ..1
   if (!inherits(f, "r8_function")) {
-    r8_fail("r8call_to_json_first_argument_without")
+    refuse_argument("..1", f, "typed_function")
   }
-  fs <- call_functions(list(f), "r8call_to_json")
+  fs <- call_functions(list(f))
   q <- names(fs)
   given <- list(...)[-1L]
   # The arguments, named by their parameters as R matches a call.
@@ -258,10 +257,10 @@ r8call_to_json <- function(...) {
     as.list(match.call(proto, as.call(c(list(quote(f)), given))))[-1L],
     error = function(cond) {
       r8_fail(
-        "call_arguments_invalid",
-        q = q,
-        condition = conditionMessage(cond),
-        params = names(formals(f))
+        "call_arguments_unmatched",
+        typed = q,
+        parameters = names(formals(f)),
+        received = given
       )
     }
   )

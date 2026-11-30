@@ -79,33 +79,33 @@ test_that("the tables of groups are items of a list", {
   # A table's columns take a function of one value per column.
   refuses(
     r8map(scores, site_fit, by = "site"),
-    "map_typed_map_over_columns"
+    "not_mappable_function"
   )
 })
 
 test_that("the arguments of a map are checked before its calls", {
   refuses(
     r8map(folds, fold_auc, args = list(dat = scores)),
-    "map_no_parameter"
+    "unknown_parameter"
   )
   refuses(
     r8map(folds, fold_auc, args = list(fold = 1)),
-    "map_signature"
+    "not_mappable_function"
   )
   refuses(
     r8map(folds, fold_auc, args = list(scores)),
-    "map_signature_args_is_named"
+    "not_args"
   )
   refuses(
     r8map(folds, fold_auc, columns = "auc"),
-    "map_items_columns_by"
+    "columns_of_items"
   )
   untyped <- declared(new_function("untyped", function(v = arg_double()) v))
-  refuses(r8map(1:2 + 0, untyped), "map_signature_r8map_collects_results")
-  refuses(r8map(folds, function(f) 1), "map_function_r8map_maps_typed")
+  refuses(r8map(1:2 + 0, untyped), "not_mappable_function")
+  refuses(r8map(folds, function(f) 1), "not_map_function")
   refuses(
     r8map(folds, calc(mean(col()))),
-    "map_items_calc_calc_maps_over"
+    "not_typed_function"
   )
 })
 
@@ -114,7 +114,7 @@ test_that("an error of a call names its item, and the map gives nothing", {
     r8map(list(one = folds$one, two = 1), fold_auc, args = list(data = scores)),
     class = "r8_error_map_item_failed"
   )
-  expect_match(conditionMessage(e), "of item 2 (`two`)", fixed = TRUE)
+  expect_match(conditionMessage(e), "failed on item 2 (`two`).", fixed = TRUE)
   expect_s3_class(e$parent, "r8_value_error")
 })
 
@@ -231,7 +231,7 @@ test_that("a map of a table's columns counts groups times columns", {
   expect_identical(log[["events"]][[1L]][["total"]], 12L)
   refuses(
     with_hook(list(begin = 1), r8map(c(1, 2), slow)),
-    "map_hook_option_r8_progress"
+    "not_progress_hook"
   )
 })
 
@@ -324,7 +324,7 @@ test_that("a long map writes where it runs at verbosity 1, and nothing at 0", {
   expect_silent(r8map(c(1, 2), fast))
   refuses(
     r8map(c(1, 2), slow, verbosity = -1),
-    "verbosity_of_verbosity_is_whole"
+    "value_problems_argument"
   )
   # A hook with `message` receives the events; one without receives begin and
   # end in their place.
@@ -387,16 +387,16 @@ test_that("r8map() checks the constants of args first, and refuses arrays and cl
   # An input without items checks the constants too.
   bad(
     r8map(double(), scaled_by, args = list(by = "a")),
-    "map_signature_args_of_r8map"
+    "value_problems_argument"
   )
   bad(
     r8map(c(1, 2), scaled_by, args = list(by = -1)),
-    "map_signature_args_of_r8map"
+    "value_problems_argument"
   )
   expect_identical(r8map(c(1, 2), scaled_by, args = list(by = 2)), c(2, 4))
-  bad(r8map(matrix(c(1, 2, 3, 4), 2), scaled_by), "map_refused_input")
-  bad(r8map(factor("a"), scaled_by), "map_refused_input")
-  bad(r8map(Sys.Date(), scaled_by), "map_refused_input")
+  bad(r8map(matrix(c(1, 2, 3, 4), 2), scaled_by), "not_mappable")
+  bad(r8map(factor("a"), scaled_by), "not_mappable")
+  bad(r8map(Sys.Date(), scaled_by), "not_mappable")
   # A table of any type upcasts to a raven.
   V <- new_table_type("UpV", columns = list(a = type_double()))
   expect_s3_class(r8upcast(V(a = 1), Raven), "R8::Raven")

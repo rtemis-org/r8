@@ -2,21 +2,20 @@
 //! error or a value error implements [`Refusal`], and an error of state or a
 //! warning implements [`Condition`].
 //!
-//! The family of refusals of an argument of the wrong kind has one code for
-//! each pair of what the function takes ([`Takes`]) and what it got
-//! ([`Object`]): `<takes>_is_<object>`, such as `struct_type_is_value`
-//! ([`refused_code`]).
+//! The refusal of an argument of the wrong kind of object has one code for each
+//! kind that the function takes ([`Takes`]): `not_<takes>`, such as
+//! `not_struct_value` ([`WrongKind`]).
 //!
 //! spec: R8/class-system#declaring-types-in-r
 
 use serde_json::json;
 
-use super::call::{call, reference, splice, type_object};
+use super::call::{call, hole, reference, splice, type_object};
 use super::{Condition, Object, PairKind, Received, Refusal, Severity, StateKind, Suggestion};
 use crate::problem::Syntax;
 
 /// What a function takes as an argument, in a refusal of an argument of the
-/// wrong kind.
+/// wrong kind: a kind of object that no field type states.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Takes {
     /// An R8 type object.
@@ -27,6 +26,8 @@ pub enum Takes {
     StructTypeOrValue,
     /// A value of an R8 struct.
     StructValue,
+    /// A value of an R8 enum.
+    EnumValue,
     /// An R8 value.
     Value,
     /// A typed function.
@@ -45,8 +46,6 @@ pub enum Takes {
     NamedFields,
     /// A named list of the values of context fields.
     Context,
-    /// A number of rows.
-    Rows,
     /// A table.
     Table,
     /// A value of `dyn(R8::Tabular)`.
@@ -61,10 +60,6 @@ pub enum Takes {
     Rule,
     /// A named list of columns.
     ColumnsList,
-    /// The name of a new column.
-    ColumnName,
-    /// A compression of a file.
-    Compression,
     /// A type of doubles that admits non-finite values.
     FlagsType,
     /// A type of doubles that admits infinite values.
@@ -81,15 +76,33 @@ pub enum Takes {
     MethodType,
     /// The struct whose fields are the columns of a table or a matrix type.
     StructColumns,
+    /// The hooks of the progress of a long call.
+    ProgressHook,
+    /// A theme of text.
+    Theme,
+    /// What `map()` maps: a table, a list, or a vector.
+    Mappable,
+    /// What `map()` calls: a typed function, or a calc() over a table's
+    /// columns.
+    MapFunction,
+    /// A named list of computed columns.
+    Calcs,
+    /// The facts of columns, by column.
+    ColumnFacts,
+    /// A named list of the constant arguments of a map's calls.
+    Args,
+    /// A plain list of new values of fields.
+    PlainList,
 }
 
 impl Takes {
     /// Every kind of argument, in the order of this enum.
-    pub const ALL: [Takes; 31] = [
+    pub const ALL: [Takes; 37] = [
         Takes::Type,
         Takes::StructType,
         Takes::StructTypeOrValue,
         Takes::StructValue,
+        Takes::EnumValue,
         Takes::Value,
         Takes::TypedFunction,
         Takes::TypedFunctions,
@@ -99,7 +112,6 @@ impl Takes {
         Takes::GenericOrTrait,
         Takes::NamedFields,
         Takes::Context,
-        Takes::Rows,
         Takes::Table,
         Takes::Tabular,
         Takes::TableType,
@@ -107,8 +119,6 @@ impl Takes {
         Takes::Layout,
         Takes::Rule,
         Takes::ColumnsList,
-        Takes::ColumnName,
-        Takes::Compression,
         Takes::FlagsType,
         Takes::FlagInfinite,
         Takes::FlagsTypes,
@@ -117,55 +127,30 @@ impl Takes {
         Takes::JsonSchema,
         Takes::MethodType,
         Takes::StructColumns,
+        Takes::ProgressHook,
+        Takes::Theme,
+        Takes::Mappable,
+        Takes::MapFunction,
+        Takes::Calcs,
+        Takes::ColumnFacts,
+        Takes::Args,
+        Takes::PlainList,
     ];
 
-    /// The kind of argument that a host's key names, such as `"struct_type"`;
-    /// `"tabular_qualified"` is [`Takes::Tabular`] for a function of another
-    /// package, and `"check_type"` [`Takes::TableType`].
+    /// The kind of argument that a host's key names, its name
+    /// ([`Takes::name`]), such as `"struct_type"`.
     pub fn from_key(key: &str) -> Option<Takes> {
-        Some(match key {
-            "type" => Takes::Type,
-            "struct_type" => Takes::StructType,
-            "struct_type_or_value" => Takes::StructTypeOrValue,
-            "struct_value" => Takes::StructValue,
-            "value" => Takes::Value,
-            "typed_function" => Takes::TypedFunction,
-            "typed_functions" => Takes::TypedFunctions,
-            "function_body" => Takes::RFunction,
-            "function" => Takes::Function,
-            "trait" => Takes::Trait,
-            "generic_or_trait" => Takes::GenericOrTrait,
-            "named_fields" => Takes::NamedFields,
-            "context" => Takes::Context,
-            "rows" => Takes::Rows,
-            "table" => Takes::Table,
-            "tabular" | "tabular_qualified" => Takes::Tabular,
-            "check_type" => Takes::TableType,
-            "rules" => Takes::Rules,
-            "layout" => Takes::Layout,
-            "rule" => Takes::Rule,
-            "columns_list" => Takes::ColumnsList,
-            "column_name" => Takes::ColumnName,
-            "compression" => Takes::Compression,
-            "flags_type" => Takes::FlagsType,
-            "flag_infinite" => Takes::FlagInfinite,
-            "flags_types" => Takes::FlagsTypes,
-            "schema" => Takes::Schema,
-            "json" => Takes::Json,
-            "json_schema" => Takes::JsonSchema,
-            "method_type" => Takes::MethodType,
-            "struct_columns" => Takes::StructColumns,
-            _ => return None,
-        })
+        Takes::ALL.into_iter().find(|t| t.name() == key)
     }
 
-    /// The name of the kind of argument in a code.
+    /// The name of the kind of argument, which its code holds.
     pub fn name(self) -> &'static str {
         match self {
             Takes::Type => "type",
             Takes::StructType => "struct_type",
             Takes::StructTypeOrValue => "struct_type_or_value",
             Takes::StructValue => "struct_value",
+            Takes::EnumValue => "enum_value",
             Takes::Value => "value",
             Takes::TypedFunction => "typed_function",
             Takes::TypedFunctions => "typed_functions",
@@ -175,7 +160,6 @@ impl Takes {
             Takes::GenericOrTrait => "generic_or_trait",
             Takes::NamedFields => "named_fields",
             Takes::Context => "context",
-            Takes::Rows => "rows",
             Takes::Table => "table",
             Takes::Tabular => "tabular",
             Takes::TableType => "table_type",
@@ -183,8 +167,6 @@ impl Takes {
             Takes::Layout => "layout",
             Takes::Rule => "rule",
             Takes::ColumnsList => "columns_list",
-            Takes::ColumnName => "column_name",
-            Takes::Compression => "compression",
             Takes::FlagsType => "flags_type",
             Takes::FlagInfinite => "flag_infinite",
             Takes::FlagsTypes => "flags_types",
@@ -193,12 +175,26 @@ impl Takes {
             Takes::JsonSchema => "json_schema",
             Takes::MethodType => "method_type",
             Takes::StructColumns => "struct_columns",
+            Takes::ProgressHook => "progress_hook",
+            Takes::Theme => "theme",
+            Takes::Mappable => "mappable",
+            Takes::MapFunction => "map_function",
+            Takes::Calcs => "calcs",
+            Takes::ColumnFacts => "column_facts",
+            Takes::Args => "args",
+            Takes::PlainList => "plain_list",
         }
     }
 
+    /// The code of the refusal of an argument where a function takes this
+    /// kind: `not_<name>`, such as `not_struct_value`.
+    pub fn code(self) -> String {
+        format!("not_{}", self.name())
+    }
+
     /// The kind of a refusal of the argument: an argument of the wrong kind,
-    /// or an argument of a declaration, of a dispatched call, of a function's
-    /// options, or of text output.
+    /// or an argument of a declaration, of a dispatched call, or of text
+    /// output.
     pub fn kind(self) -> super::Kind {
         use super::Kind;
         match self {
@@ -206,28 +202,34 @@ impl Takes {
                 Kind::Declaration
             }
             Takes::MethodType => Kind::Dispatch,
-            Takes::Layout => Kind::Text,
-            Takes::Rows
-            | Takes::Tabular
+            Takes::Layout | Takes::Theme => Kind::Text,
+            Takes::Tabular
             | Takes::TableType
             | Takes::Rules
             | Takes::Rule
             | Takes::ColumnsList
-            | Takes::ColumnName
             | Takes::FlagsType
             | Takes::FlagInfinite
-            | Takes::FlagsTypes => Kind::Argument,
+            | Takes::FlagsTypes
+            | Takes::ProgressHook
+            | Takes::Mappable
+            | Takes::MapFunction
+            | Takes::Calcs
+            | Takes::ColumnFacts
+            | Takes::Args => Kind::Argument,
+            Takes::PlainList => Kind::Value,
             _ => Kind::Type,
         }
     }
 
-    /// What the function takes, as the line Expected and a refusal state it.
+    /// What the function takes, as the line Expected states it.
     pub fn phrase(self) -> &'static str {
         match self {
             Takes::Type | Takes::MethodType => "an R8 type object",
             Takes::StructType | Takes::StructColumns => "an R8 struct type object",
             Takes::StructTypeOrValue => "an R8 struct type object or a value of one",
             Takes::StructValue => "a value of an R8 struct",
+            Takes::EnumValue => "a value of an R8 enum",
             Takes::Value => "an R8 value",
             Takes::TypedFunction => "a typed function of new_function()",
             Takes::TypedFunctions => "a list of typed functions of new_function()",
@@ -237,16 +239,13 @@ impl Takes {
             Takes::GenericOrTrait => "a generic of generic() or a trait object",
             Takes::NamedFields => "a named list of fields",
             Takes::Context => "a named list of the values of context fields",
-            Takes::Rows => "a number of rows, such as 1000",
-            Takes::Table => "a table, such as r8to_raven(data), or a data frame",
+            Takes::Table => "a value of a table, such as r8to_raven(data)",
             Takes::Tabular => "a value of dyn(R8::Tabular), such as a data frame or a table",
             Takes::TableType => "a table type, an R8 table type object or type_table()",
             Takes::Rules => "a list of rules, such as list(rule(age >= 0))",
             Takes::Layout => "an R8 value, a list, or a data frame",
             Takes::Rule => "a rule, such as rule(age >= 18)",
             Takes::ColumnsList => "a named list, such as list(bmi = w / h^2)",
-            Takes::ColumnName => "the name of a new column, one string",
-            Takes::Compression => "one of \"gzip\", \"none\", \"bzip2\", and \"xz\"",
             Takes::FlagsType => {
                 "type_double() with `infinite = TRUE`, `nan = TRUE`, or both, and no bounds"
             }
@@ -261,92 +260,214 @@ impl Takes {
                 "an R8 value, an R8 type, a field type, or a typed function of new_function()"
             }
             Takes::JsonSchema => "an R8 type or a typed function of new_function()",
-        }
-    }
-}
-
-/// The code of the refusal of `object` where a function takes `takes`:
-/// `<takes>_is_<object>`.
-pub fn refused_code(takes: Takes, object: Object) -> String {
-    format!("{}_is_{}", takes.name(), object.name())
-}
-
-/// A type object that a function takes, where a call gave a value.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum TypeTakes {
-    /// [`Takes::Type`].
-    Type,
-    /// [`Takes::StructType`].
-    StructType,
-    /// [`Takes::StructTypeOrValue`].
-    StructTypeOrValue,
-}
-
-impl TypeTakes {
-    /// The kind of argument, if it is a type object of an argument of the wrong
-    /// kind.
-    pub fn of(takes: Takes) -> Option<TypeTakes> {
-        match takes {
-            Takes::Type => Some(TypeTakes::Type),
-            Takes::StructType => Some(TypeTakes::StructType),
-            Takes::StructTypeOrValue => Some(TypeTakes::StructTypeOrValue),
-            _ => None,
+            Takes::ProgressHook => {
+                "NULL or a list of the functions `begin`, `update`, and `end`, and optionally `message` and `stages`"
+            }
+            Takes::Theme => "a theme of r8theme()",
+            Takes::Mappable => {
+                "a table, a list, or a logical, integer, double, or character vector"
+            }
+            Takes::MapFunction => {
+                "a typed function of new_function(), whose return type gives the container of the results, or calc() with col() over the columns of a table"
+            }
+            Takes::Calcs => "a named list of calc() values, such as list(n = calc(n()))",
+            Takes::ColumnFacts => {
+                "a character vector named by columns, such as c(age = \"years\"), with NA to remove a fact"
+            }
+            Takes::Args => {
+                "a named list of the constant arguments of every call, such as args = list(trim = 0.2)"
+            }
+            Takes::PlainList => "a plain list of one new value per field, such as list(v, w)",
         }
     }
 
-    fn takes(self) -> Takes {
+    /// The kind as the headline names it, after `not`: `a struct type`.
+    pub fn noun(self) -> &'static str {
         match self {
-            TypeTakes::Type => Takes::Type,
-            TypeTakes::StructType => Takes::StructType,
-            TypeTakes::StructTypeOrValue => Takes::StructTypeOrValue,
-        }
-    }
-
-    fn noun(self) -> &'static str {
-        match self {
-            TypeTakes::Type => "a type",
-            TypeTakes::StructType | TypeTakes::StructTypeOrValue => "a struct type",
+            Takes::Type | Takes::MethodType => "a type",
+            Takes::StructType | Takes::StructColumns => "a struct type",
+            Takes::StructTypeOrValue => "a struct type or a struct value",
+            Takes::StructValue => "a struct value",
+            Takes::EnumValue => "an enum value",
+            Takes::Value => "an R8 value",
+            Takes::TypedFunction => "a typed function",
+            Takes::TypedFunctions => "a list of typed functions",
+            Takes::RFunction => "a function written in R",
+            Takes::Function => "a function",
+            Takes::Trait => "a trait",
+            Takes::GenericOrTrait => "a generic or a trait",
+            Takes::NamedFields => "a named list of fields",
+            Takes::Context => "a named list of context fields",
+            Takes::Table | Takes::Tabular => "a table",
+            Takes::TableType => "a table type",
+            Takes::Rules => "a list of rules",
+            Takes::Layout => "a value to lay out",
+            Takes::Rule => "a rule",
+            Takes::ColumnsList => "a named list of columns",
+            Takes::FlagsType => "a type of doubles that admits non-finite values",
+            Takes::FlagInfinite => "a type of doubles that admits infinite values",
+            Takes::FlagsTypes => "a named list of types of doubles",
+            Takes::Schema => "a value with a schema",
+            Takes::Json => "a value with a JSON form",
+            Takes::JsonSchema => "a type with a JSON Schema",
+            Takes::ProgressHook => "a progress hook",
+            Takes::Theme => "a theme",
+            Takes::Mappable => "a table, a list, or a vector",
+            Takes::MapFunction => "a typed function or a calc()",
+            Takes::Calcs => "a named list of calc() values",
+            Takes::ColumnFacts => "a named character vector",
+            Takes::Args => "a named list of arguments",
+            Takes::PlainList => "a plain list",
         }
     }
 }
 
-/// A value where a function takes a type object: `` `type` is a value, not a
-/// struct type. [struct_type_is_value] ``.
+/// An argument of the wrong kind of object: `` `x` is a list, not a struct
+/// value. [not_struct_value] ``.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ValueForType {
+pub struct WrongKind {
     /// The argument.
     pub argument: String,
     /// What the function takes.
-    pub takes: TypeTakes,
-    /// The value, as the host describes it.
+    pub takes: Takes,
+    /// The argument, as the host describes it.
     pub received: Received,
 }
 
-impl Refusal for ValueForType {
+impl WrongKind {
+    /// The record, of the kind of what the function takes ([`Takes::kind`]).
+    pub fn record(&self, s: &dyn Syntax) -> super::Diagnostic {
+        let mut d = super::Diagnostic::refusal(self, s);
+        d.kind = self.takes.kind();
+        d
+    }
+}
+
+impl Refusal for WrongKind {
     fn code(&self) -> String {
-        refused_code(self.takes.takes(), Object::Value)
+        self.takes.code()
     }
     fn kind(&self) -> PairKind {
-        PairKind::Type
+        match self.takes.kind() {
+            super::Kind::Argument => PairKind::Argument,
+            _ => PairKind::Type,
+        }
     }
     fn headline(&self, s: &dyn Syntax) -> String {
+        let noun = self.received.object.noun();
+        let what = match self.received.object {
+            Object::Other | Object::Null => self.received.words(s),
+            _ if noun == self.takes.noun() => self.received.words(s),
+            _ => noun.to_string(),
+        };
         format!(
-            "{} is a value, not {}.",
+            "{} is {what}, not {}.",
             s.name(&self.argument),
             self.takes.noun()
         )
     }
     fn expected(&self, _s: &dyn Syntax) -> String {
-        self.takes.takes().phrase().to_string()
+        self.takes.phrase().to_string()
     }
     fn received(&self) -> Received {
         self.received.clone()
     }
     fn suggestions(&self, _s: &dyn Syntax) -> Vec<Suggestion> {
-        vec![Suggestion::call(
-            call("R8::schema", &[("x", reference(&self.argument))]),
-            "gives the type of a value",
-        )]
+        use Takes as T;
+        let x = || reference(&self.argument);
+        let object = self.received.object;
+        let class = self.received.class.as_deref().unwrap_or_default();
+        let short = super::call::short_name(class);
+        let table = object == Object::Table;
+        let list = object == Object::List;
+        let function = object == Object::Function;
+        let of_list = || splice("R8::Raven", x());
+        let typed = || Suggestion::call(call("R8::new_function", &[]), "declares a typed function");
+        let one = |c: serde_json::Value, gloss: &str| vec![Suggestion::call(c, gloss)];
+        match self.takes {
+            T::Type | T::StructType | T::StructTypeOrValue | T::MethodType | T::StructColumns
+                if object == Object::Value =>
+            {
+                one(
+                    call("R8::schema", &[("x", x())]),
+                    "gives the type of a value",
+                )
+            }
+            T::Value | T::StructValue | T::EnumValue if object == Object::Type => {
+                vec![Suggestion::words(format!(
+                    "construct a value with its type object, such as `{short}(...)`"
+                ))]
+            }
+            T::Value | T::Table if table => one(
+                call("R8::to_raven", &[("x", x())]),
+                "makes a table of a data frame",
+            ),
+            T::Value | T::Table | T::Tabular if list => {
+                one(of_list(), "makes a table of a named list of columns")
+            }
+            T::Tabular if object == Object::Matrix => one(
+                call("as.data.frame", &[("x", x())]),
+                "gives a data frame of a matrix",
+            ),
+            T::ColumnsList if table || self.received.rows.is_some() => one(
+                call("as.list", &[("x", x())]),
+                "gives the named list of its columns",
+            ),
+            // R's class of a rule.
+            T::Rules if class == "r8_rule" => one(
+                serde_json::Value::Array(vec![x()]),
+                "gives a list of one rule",
+            ),
+            T::MapFunction if function => vec![typed()],
+            // R's class of a rule.
+            T::TableType if list || class == "r8_rule" => {
+                vec![Suggestion::words("give rules as `rules`, a list of rules")]
+            }
+            T::TypedFunction | T::TypedFunctions | T::Schema | T::Json | T::JsonSchema
+                if function =>
+            {
+                vec![typed()]
+            }
+            T::TypedFunctions if object == Object::TypedFunction => {
+                vec![Suggestion::words(format!(
+                    "give a list of typed functions, such as `list({short})`"
+                ))]
+            }
+            T::Schema if table => one(
+                call("R8::schema", &[("x", call("R8::to_raven", &[("x", x())]))]),
+                "gives the schema of its columns",
+            ),
+            T::Schema if list => one(
+                call("R8::schema", &[("x", of_list())]),
+                "gives the schema of its columns",
+            ),
+            T::Json if table => one(
+                call("R8::to_json", &[("x", call("R8::to_raven", &[("x", x())]))]),
+                "writes it as a table",
+            ),
+            T::Json if list => one(
+                call("R8::to_json", &[("x", of_list())]),
+                "writes it as a table",
+            ),
+            T::JsonSchema if table || object == Object::Value => one(
+                call(
+                    "R8::new_table_type",
+                    &[
+                        ("name", hole("the type's name")),
+                        ("columns", call("R8::schema", &[("x", x())])),
+                    ],
+                ),
+                "declares the type of a table first",
+            ),
+            T::JsonSchema if object == Object::FieldType => one(
+                call(
+                    "R8::new_table_type",
+                    &[("name", hole("the type's name")), ("columns", x())],
+                ),
+                "declares a type of it first",
+            ),
+            _ => Vec::new(),
+        }
     }
 }
 
@@ -564,56 +685,30 @@ impl Refusal for PreviewCall {
     }
 }
 
-/// A style of clean names that is not one of the six
-/// ([`crate::name::clean::Style`]).
+/// An empty string where a function takes the path of a file.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct UnknownStyle {
-    /// The style given, where it is one string.
-    pub style: Option<String>,
+pub struct EmptyPath {
+    /// The argument.
+    pub argument: String,
     /// The argument, as the host describes it.
     pub received: Received,
 }
 
-impl Refusal for UnknownStyle {
+impl Refusal for EmptyPath {
     fn code(&self) -> String {
-        "clean_names_style".to_string()
+        "path_empty".to_string()
     }
     fn kind(&self) -> PairKind {
         PairKind::Argument
     }
     fn headline(&self, s: &dyn Syntax) -> String {
-        format!("{} is not a style of clean names.", s.name("style"))
+        format!("{} is an empty string, not a path.", s.name(&self.argument))
     }
     fn expected(&self, _s: &dyn Syntax) -> String {
-        let names: Vec<String> = crate::name::clean::Style::ALL
-            .iter()
-            .map(|(n, _)| format!("\"{n}\""))
-            .collect();
-        format!("one of {}", or_list(&names))
+        "the path of a file".to_string()
     }
     fn received(&self) -> Received {
         self.received.clone()
-    }
-    fn suggestions(&self, _s: &dyn Syntax) -> Vec<Suggestion> {
-        let styles = crate::name::clean::Style::ALL.iter().map(|(n, _)| *n);
-        let near = self
-            .style
-            .as_deref()
-            .and_then(|t| crate::name::nearest(t, styles))
-            .unwrap_or("snake");
-        vec![Suggestion::call(
-            call(
-                "R8::clean_names",
-                &[
-                    ("x", reference("x")),
-                    ("style", serde_json::Value::from(near)),
-                ],
-            ),
-            "cleans the names in that style",
-        )]
-    }
-    fn function(&self) -> Option<String> {
-        Some("R8::clean_names".to_string())
     }
 }
 
@@ -694,22 +789,61 @@ mod tests {
     use crate::problem::Neutral;
 
     #[test]
-    fn a_value_for_a_type_reads_as_a_record() {
-        let f = ValueForType {
+    fn an_argument_of_the_wrong_kind_reads_as_a_record() {
+        let f = WrongKind {
             argument: "type".into(),
-            takes: TypeTakes::StructType,
+            takes: Takes::StructType,
             received: Received {
                 class: Some("demo::Point".into()),
                 ..Received::of(Object::Value)
             },
         };
         assert_eq!(
-            Diagnostic::refusal(&f, &Neutral).render(&Neutral),
-            "`type` is a value, not a struct type. [struct_type_is_value]\n  \
+            f.record(&Neutral).render(&Neutral),
+            "`type` is a value, not a struct type. [not_struct_type]\n  \
              Expected:   an R8 struct type object\n  \
              Received:   a value of `demo::Point`\n  \
              Suggestion: schema(type) gives the type of a value"
         );
+        let f = WrongKind {
+            argument: "x".into(),
+            takes: Takes::StructValue,
+            received: Received {
+                length: Some(3),
+                ..Received::of(Object::List)
+            },
+        };
+        let d = f.record(&Neutral);
+        assert_eq!(d.kind, crate::diagnostic::Kind::Type);
+        assert_eq!(
+            d.render(&Neutral),
+            "`x` is a list, not a struct value. [not_struct_value]\n  \
+             Expected:   a value of an R8 struct\n  \
+             Received:   a list of 3 elements"
+        );
+        let f = WrongKind {
+            argument: "x".into(),
+            takes: Takes::Tabular,
+            received: Received {
+                class: Some("factor".into()),
+                ..Received::of(Object::Other)
+            },
+        };
+        assert_eq!(
+            f.headline(&Neutral),
+            "`x` is an object of class `factor`, not a table."
+        );
+        assert_eq!(f.record(&Neutral).kind, crate::diagnostic::Kind::Argument);
+    }
+
+    /// Each kind of argument has its code, `not_` and its name, and a name that
+    /// reads back as the kind.
+    #[test]
+    fn each_kind_of_argument_has_its_code() {
+        for t in Takes::ALL {
+            assert_eq!(Takes::from_key(t.name()), Some(t));
+            assert_eq!(t.code(), format!("not_{}", t.name()));
+        }
     }
 
     #[test]

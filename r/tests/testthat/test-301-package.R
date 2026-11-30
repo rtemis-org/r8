@@ -375,8 +375,8 @@ scenario(
     info <- paste(out, collapse = "\n")
     for (line in c(
       "values TRUE ",
-      "once 2 r8_error_table_calc_call_failed r8_error_negative TRUE ",
-      "r r8_error_table_calc_call_failed simpleError "
+      "once 2 r8_error_calc_call_failed r8_error_negative TRUE ",
+      "r r8_error_calc_call_failed simpleError "
     )) {
       expect_true(line %in% out, info = paste(line, info, sep = "\n"))
     }
