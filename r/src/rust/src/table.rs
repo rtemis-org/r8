@@ -1452,7 +1452,90 @@ fn r8_table_set(x: Robj, keys: Robj, columns: Robj, facts: Robj, finite: Robj) -
 /// @noRd
 #[extendr]
 fn r8_table_rename(x: Robj, from: Robj, to: Robj) -> Result<Robj> {
+    if let Some(out) = renamed_extra(unsafe { x.get() }, unsafe { from.get() }, unsafe {
+        to.get()
+    }) {
+        return out;
+    }
     crate::interrupt::interruptible(unsafe { x.get() }, || renamed(&x, &from, &to))
+}
+
+/// [`renamed`] where no name of `from` or of `to` is a column that the type of `x`
+/// declares. The type, the order of the columns, and the values of every column
+/// hold, so the result holds the columns of `x` under the new names, with the facts
+/// of `x` by those names, and reads no column. `None` for any other call, which
+/// [`renamed`] answers, its refusals included: a name that is missing, not a
+/// column, repeated, or not a column name, and a value of another declaration.
+fn renamed_extra(x: SEXP, from: SEXP, to: SEXP) -> Option<Result<Robj>> {
+    if sexptype(from) != SEXPTYPE::STRSXP
+        || sexptype(to) != SEXPTYPE::STRSXP
+        || xlen(from) != xlen(to)
+    {
+        return None;
+    }
+    let id = crate::value::id(x)?;
+    if !crate::value::current(id) {
+        return None;
+    }
+    let q = QualifiedName::parse(&crate::value::type_name(x)?).ok()?;
+    let docs = registry().snapshot();
+    let Some(TypeDef::Table(def)) = docs.find(&q) else {
+        return None;
+    };
+    let declared = |n: &str| def.columns.iter().any(|c| c.name.as_str() == n);
+    let old = crate::value::names_of(id);
+    let n = xlen(old);
+    let mut names: Vec<std::borrow::Cow<'_, str>> = (0..n)
+        .map(|j| string_elt(old, j).unwrap_or_default())
+        .collect();
+    let mut at: Vec<usize> = Vec::with_capacity(xlen(from));
+    for i in 0..xlen(from) {
+        let (f, t) = (string_elt(from, i)?, string_elt(to, i)?);
+        if declared(&f) || declared(&t) || !rtemis_r8::access::is_column_name(&t) {
+            return None;
+        }
+        // The positions are read from the names of `x`, so that a column named
+        // in `from` twice reaches `renamed`, which refuses it.
+        let p = (0..n).find(|&j| string_elt(old, j).as_deref() == Some(&*f))?;
+        if at.contains(&p) {
+            return None;
+        }
+        at.push(p);
+        names[p] = std::borrow::Cow::Owned(t.into_owned());
+    }
+    if at
+        .iter()
+        .any(|&p| (0..n).any(|j| j != p && names[j] == names[p]))
+    {
+        return None;
+    }
+    let refs: Vec<&str> = names.iter().map(|s| s.as_ref()).collect();
+    let facts = crate::value::table_facts(x);
+    let facts = if is_null(facts) {
+        ().into()
+    } else {
+        // The new name of the column of `x` named `t`.
+        let moved = |t: &str| {
+            Some(
+                at.iter()
+                    .find(|&&p| string_elt(old, p).as_deref() == Some(t))
+                    .map_or(t.to_string(), |&p| refs[p].to_string()),
+            )
+        };
+        let keys: Vec<String> = names_of(facts)
+            .into_iter()
+            .map(|k| moved(&k).unwrap_or(k))
+            .collect();
+        let each: Vec<Robj> = (0..keys.len())
+            .map(|i| with_of(unsafe { VECTOR_ELT(facts, i as R_xlen_t) }, &moved))
+            .collect();
+        let cols: Vec<SEXP> = each.iter().map(|r| unsafe { r.get() }).collect();
+        let keys: Vec<&str> = keys.iter().map(String::as_str).collect();
+        let renamed = named_list(&cols, &keys);
+        facts_of(unsafe { renamed.get() }, def, &refs)
+    };
+    let columns = crate::value::fields(x);
+    Some(unsafe { value(&q, columns, &refs, facts.get(), &*docs, list_rows(x)) })
 }
 
 /// [`r8_table_rename`]. It checks the new names, each a column name and all

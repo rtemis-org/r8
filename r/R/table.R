@@ -1123,6 +1123,12 @@ check_table <- function(x, arg = "x") {
 #' @keywords internal
 #' @noRd
 index_value <- function(value, x, e, env, form) {
+  # The handler words an error only for a variable of `e` that is a column of
+  # `x`; an index without one is evaluated as it is.
+  vars <- all.vars(e)
+  if (length(vars) == 0L || !any(vars %in% base::names(x))) {
+    return(value)
+  }
   tryCatch(
     value,
     error = function(cond) {

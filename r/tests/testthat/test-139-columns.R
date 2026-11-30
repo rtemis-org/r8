@@ -116,8 +116,22 @@ test_that("r8rename() gives columns other names, and their facts go with them", 
   refuses(r8rename(r, c("a", "b"), "z"), "refused_sentence_value")
   refuses(r8rename(r, "a", "$a"), "refused_sentence_value")
   refuses(r8rename(r, "a", 1), "r8rename_to_holds_names")
-  # A declared column under another name: the table is a raven.
+  refuses(r8rename(r, c("a", "a"), c("x", "y")), "refused_sentence_value")
+  refuses(r8rename(r, c("a", "b"), c("x", "x")), "refused_sentence_value")
+  refuses(r8rename(r, "a", NA_character_), "r8rename_to_holds_names")
+  refuses(r8rename(r, a, "z"), "index_no_variable")
+  # An extra column of a declared type under another name: the type holds.
   P <- patients("col3")
+  e <- r8annotate(
+    P(weight = 60, height = 1.6, number = 7L, site = "a"),
+    unit = c(number = "n")
+  )
+  f <- r8rename(e, "number", "count")
+  expect_s3_class(f, "col3::Patients")
+  expect_identical(names(f), c("weight", "height", "count", "site"))
+  expect_identical(r8columns(f)$unit, c("kg", "m", "n", NA))
+  expect_identical(f$count, 7L)
+  # A declared column under another name: the table is a raven.
   p <- P(weight = 60, height = 1.6, number = 7L)
   q <- r8rename(p, "weight", "mass")
   expect_s3_class(q, "R8::Raven")
