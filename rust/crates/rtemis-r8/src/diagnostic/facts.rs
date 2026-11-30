@@ -497,6 +497,59 @@ impl Refusal for UnknownColumn {
     }
 }
 
+/// A style of clean names that is not one of the six
+/// ([`crate::name::clean::Style`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UnknownStyle {
+    /// The style given, where it is one string.
+    pub style: Option<String>,
+    /// The argument, as the host describes it.
+    pub received: Received,
+}
+
+impl Refusal for UnknownStyle {
+    fn code(&self) -> String {
+        "clean_names_style".to_string()
+    }
+    fn kind(&self) -> PairKind {
+        PairKind::Argument
+    }
+    fn headline(&self, s: &dyn Syntax) -> String {
+        format!("{} is not a style of clean names.", s.name("style"))
+    }
+    fn expected(&self, _s: &dyn Syntax) -> String {
+        let names: Vec<String> = crate::name::clean::Style::ALL
+            .iter()
+            .map(|(n, _)| format!("\"{n}\""))
+            .collect();
+        format!("one of {}", or_list(&names))
+    }
+    fn received(&self) -> Received {
+        self.received.clone()
+    }
+    fn suggestions(&self, _s: &dyn Syntax) -> Vec<Suggestion> {
+        let styles = crate::name::clean::Style::ALL.iter().map(|(n, _)| *n);
+        let near = self
+            .style
+            .as_deref()
+            .and_then(|t| crate::name::nearest(t, styles))
+            .unwrap_or("snake");
+        vec![Suggestion::call(
+            call(
+                "R8::clean_names",
+                &[
+                    ("x", reference("x")),
+                    ("style", serde_json::Value::from(near)),
+                ],
+            ),
+            "cleans the names in that style",
+        )]
+    }
+    fn function(&self) -> Option<String> {
+        Some("R8::clean_names".to_string())
+    }
+}
+
 /// Items separated by commas, the last after `or`.
 fn or_list(items: &[String]) -> String {
     match items {

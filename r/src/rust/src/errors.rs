@@ -1952,7 +1952,9 @@ fn record(key: &str, f: &Facts) -> Result<rtemis_r8::diagnostic::Diagnostic> {
 
 /// The record of the message `key`, without the function of [`record()`].
 fn worded_record(key: &str, f: &Facts) -> Result<rtemis_r8::diagnostic::Diagnostic> {
-    use rtemis_r8::diagnostic::facts::{LeavesStale, OneArgument, RavenInput, UnknownColumn};
+    use rtemis_r8::diagnostic::facts::{
+        LeavesStale, OneArgument, RavenInput, UnknownColumn, UnknownStyle,
+    };
     use rtemis_r8::diagnostic::{Diagnostic, catalog};
     let s = rtemis_r8::problem::RSyntax;
     match key {
@@ -1981,6 +1983,18 @@ fn worded_record(key: &str, f: &Facts) -> Result<rtemis_r8::diagnostic::Diagnost
                     name: f.text("name")?,
                     columns: f.strings("fields")?,
                     received: crate::diagnostic::received_of(f.get("name")?),
+                },
+                &s,
+            ));
+        }
+        "r8clean_names_style" => {
+            let style = f.get("style")?;
+            return Ok(Diagnostic::refusal(
+                &UnknownStyle {
+                    style: (sexptype(style) == SEXPTYPE::STRSXP && xlen(style) == 1)
+                        .then(|| string_elt(style, 0).map(|s| s.into_owned()))
+                        .flatten(),
+                    received: crate::diagnostic::received_of(style),
                 },
                 &s,
             ));

@@ -121,7 +121,8 @@
             "message",
             "plan",
             "read",
-            "text"
+            "text",
+            "clean_names"
           ]
         },
         "type": {
@@ -1581,6 +1582,91 @@
                   "options"
                 ]
               }
+            ]
+          }
+        },
+        {
+          "required": [
+            "input",
+            "options"
+          ],
+          "properties": {
+            "op": {
+              "const": "clean_names"
+            },
+            "input": {
+              "type": "object",
+              "required": [
+                "names"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "names": {
+                  "description": "The names of a table's columns, in order.",
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "like": {
+                  "description": "The columns of the table whose names the cleaning takes: each name, and its fact `source_name` where it has one.",
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "required": [
+                      "name"
+                    ],
+                    "additionalProperties": false,
+                    "properties": {
+                      "name": {
+                        "type": "string"
+                      },
+                      "source_name": {
+                        "type": "string"
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "options": {
+              "type": "object",
+              "required": [
+                "style"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "style": {
+                  "enum": [
+                    "snake",
+                    "camel",
+                    "pascal",
+                    "upper_snake",
+                    "sentence",
+                    "title"
+                  ]
+                }
+              }
+            },
+            "expect": {
+              "type": "object",
+              "required": [
+                "names"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "names": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          },
+          "not": {
+            "required": [
+              "type"
             ]
           }
         }

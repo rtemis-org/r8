@@ -78,6 +78,7 @@ test_that("each exported function's refusal names its function and the user's ca
     r8call_to_json = list(quote(r8call_to_json(1)), NULL),
     r8check = list(quote(r8check(iris)), "R8::check"),
     r8check_call = list(quote(r8check_call(1, "{}")), "R8::check_call"),
+    r8clean_names = list(quote(r8clean_names(1)), NULL),
     r8columns = list(quote(r8columns(1)), NULL),
     r8conform = list(quote(r8conform(list(x = 1), 1)), "R8::conform"),
     r8convert = list(quote(r8convert(1, type = 1)), "R8::convert"),

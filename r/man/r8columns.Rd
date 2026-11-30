@@ -20,13 +20,16 @@ holds, by the names of columns; \code{NA} removes one.}
 }
 \value{
 \code{r8columns()}, a data frame with the variables \code{name}, \code{type}, \code{unit},
-\code{description}, \code{of}, and \code{declared}. \code{r8annotate()}, the new value.
+\code{description}, \code{of}, \code{source_name}, and \code{declared}. \code{r8annotate()}, the new
+value.
 }
 \description{
 \code{r8columns()} describes the columns of a value of a table type (\code{\link[=new_table_type]{new_table_type()}}), and
 \code{r8annotate()} sets the facts of the columns that the type does not declare: a
 unit, a description, and \code{of}, the column whose original texts a column holds.
 The facts of a declared column are its type's. A column that is replaced has none.
+\code{\link[=r8clean_names]{r8clean_names()}} with \code{keep_names = TRUE} gives a renamed column the fact
+\code{source_name}, its name before the cleaning.
 }
 \details{
 A column \code{of} another holds the original texts of the cells of that column that a

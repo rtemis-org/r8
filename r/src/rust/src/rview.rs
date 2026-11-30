@@ -1436,6 +1436,7 @@ impl<'a> Access<'a> for RView<'a> {
             out.unit = text("unit");
             out.description = text("description");
             out.of = text("of");
+            out.source_name = text("source_name");
             out.infinite = is_flag(list_member(of, "infinite"));
             out.nan = is_flag(list_member(of, "nan"));
         }

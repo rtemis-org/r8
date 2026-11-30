@@ -1,5 +1,6 @@
 # R8 0.7.0
 
+- `r8clean_names(x, style)` renames a table's columns to identifiers in one of six styles, sharing every column: `"snake"` (`age_years`, the default), `"camel"`, `"pascal"`, `"upper_snake"`, `"sentence"`, and `"title"`. `keep_names = TRUE` records each column's earlier name as its fact `source_name`, which `r8columns()` shows, and `like = ` gives a new version of a data set the names of the first.
 - `r8to_data_frame(x, copy = TRUE)` gives a data frame whose columns are copies of the table's, which base R's functions read as any vector: `lm()` of 10^6 rows on a copy of its columns takes about a sixth less time, the copy included.
 - A table function on a small table takes between a quarter and three quarters of the time: `r8select()`, `r8drop()`, `r8sort()`, `r8rename()`, `r8filter()`, `x[i, j]`, `r8set()`, `calc()`, `r8summarize()`, `r8annotate()`, and the constructors of tables.
 - `r8summarize()` by one key of texts or of integers numbers its groups on the call's threads: at 10^6 rows on 5 threads, a summary by a key of texts takes about 55% of the time.

@@ -425,7 +425,8 @@ tabular_value <- function(x, fun, arg = "x", expected = "tabular") {
       f <- list(
         unit = about[["unit"]][[k]],
         description = about[["description"]][[k]],
-        of = about[["of"]][[k]]
+        of = about[["of"]][[k]],
+        source_name = about[["source_name"]][[k]]
       )
       f[!vapply(f, is.na, NA)]
     })
@@ -2796,6 +2797,99 @@ r8rename <- function(x, from, to) {
 } # /R8::r8rename
 
 
+# %% r8clean_names ----
+#' Clean the names of a table's columns
+#'
+#' The columns of `x` under names that are identifiers in every host language, in
+#' one of six styles; every column is shared, as [r8rename()] shares it, and its
+#' facts go with it. Each name is split into words and joined again in the style:
+#' letters of the Latin script are written in ASCII by one table in every locale,
+#' after ICAO Doc 9303, where a German umlaut is its vowel and `e` and another
+#' diacritic is dropped, and letters of other scripts are dropped; `%`, `#`, `&`, and `+` are the words `percent`, `number`, `and`, and
+#' `plus`; words split at any other character, at a change from a lowercase letter
+#' to an uppercase one, and before the last capital of an acronym that a word
+#' follows (`"HTTPCode"` is `http_code`). A name whose first word begins with a
+#' digit takes `x` before it, a name without words is `x` and the column's
+#' position, and a reserved word of R, Rust, Python, or JavaScript takes `_` after
+#' it. A name that is already clean in the style stays, and a clean name that would
+#' repeat another takes `_2`, `_3`, in column order, so that a second cleaning
+#' changes nothing.
+#'
+#' @param x A value of a table.
+#' @param style Character \{"snake", "camel", "pascal", "upper_snake", "sentence",
+#'   "title"\}: The style: `age_years`, `ageYears`, `AgeYears`, `AGE_YEARS`,
+#'   `Age_years`, or `Age_Years`.
+#' @param keep_names Logical: Whether each renamed column keeps its name before
+#'   the cleaning, as its fact `source_name` ([r8columns()]); a column that holds
+#'   one keeps it.
+#' @param like Optional table: A table whose names the cleaning takes. A column
+#'   whose name equals a name or a `source_name` of `like` takes that name, and the
+#'   other names are cleaned and numbered after the names of `like`, so that the
+#'   columns of a new version of a data set take the names of the first.
+#'
+#' @return A value of the type of `x`, or a raven where a declared column takes
+#'   another name.
+#'
+#' @examples
+#' cols <- list(c(40, 52), c(21, 30), c(1.7, 1.8))
+#' names(cols) <- c("Age (years)", "% fat", "Gr\u00f6\u00dfe")
+#' r <- do.call(Raven, cols)
+#' r8clean_names(r)
+#' r8clean_names(r, "camel")
+#' clean <- r8clean_names(r, keep_names = TRUE)
+#' r8columns(clean)[c("name", "source_name")]
+#' # A second version of the data takes the names of the first.
+#' v2 <- Raven(`% fat` = 25, `Age (years)` = 61, BMI = 24)
+#' r8clean_names(v2, like = clean)
+#'
+#' @export
+r8clean_names <- function(
+  x,
+  style = "snake",
+  keep_names = FALSE,
+  like = NULL
+) {
+  check_table(x)
+  check_flag(keep_names, "keep_names", "check_flag_argument")
+  like_names <- like_sources <- character()
+  if (!is.null(like)) {
+    check_table(like, "like")
+    like_names <- names(like)
+    held <- r8_table_facts(like)
+    like_sources <- vapply(
+      like_names,
+      function(n) held[[n]][["source_name"]] %||% NA_character_,
+      "",
+      USE.NAMES = FALSE
+    )
+  }
+  from <- names(x)
+  to <- r8_clean_names(from, style, like_names, like_sources)
+  if (is.null(to)) {
+    r8_fail("r8clean_names_style", style = style)
+  }
+  changed <- to != from
+  if (!any(changed)) {
+    return(x)
+  }
+  out <- table_result(r8_table_rename(x, from[changed], to[changed]), x)
+  if (!keep_names) {
+    return(out)
+  }
+  # Each renamed column keeps its first name.
+  facts <- r8_table_facts(out) %||% list()
+  extra <- !r8_table_columns(out)[["declared"]]
+  for (k in which(changed)) {
+    n <- to[[k]]
+    if (extra[match(n, names(out))] && is.null(facts[[n]][["source_name"]])) {
+      facts[[n]] <- c(facts[[n]], list(source_name = from[[k]]))
+    }
+  }
+  facts <- lapply(facts, facts_in_order)
+  table_result(r8_table_set_facts(out, if (length(facts) > 0L) facts), out)
+} # /R8::r8clean_names
+
+
 # %% r8sort ----
 #' Order the rows of a table
 #'
@@ -2904,6 +2998,8 @@ table_columns_arg <- function(
 #' `r8annotate()` sets the facts of the columns that the type does not declare: a
 #' unit, a description, and `of`, the column whose original texts a column holds.
 #' The facts of a declared column are its type's. A column that is replaced has none.
+#' [r8clean_names()] with `keep_names = TRUE` gives a renamed column the fact
+#' `source_name`, its name before the cleaning.
 #'
 #' A column `of` another holds the original texts of the cells of that column that a
 #' read replaced: `R8.io::r8read_table(keep_text_in = "crp")` writes `crp.text` of
@@ -2919,7 +3015,8 @@ table_columns_arg <- function(
 #'   holds, by the names of columns; `NA` removes one.
 #'
 #' @return `r8columns()`, a data frame with the variables `name`, `type`, `unit`,
-#'   `description`, `of`, and `declared`. `r8annotate()`, the new value.
+#'   `description`, `of`, `source_name`, and `declared`. `r8annotate()`, the new
+#'   value.
 #'
 #' @examples
 #' r <- Raven(age = c(40, 52), sex = c("f", "m"))
@@ -2944,6 +3041,25 @@ r8columns <- function(x) {
 } # /R8::r8columns
 
 
+# %% facts_in_order ----
+#' The facts of a column in one order
+#'
+#' Two values whose columns hold one set of facts are equal and bind only where
+#' each column's facts are in one order: `unit`, `description`, `of`,
+#' `source_name`, `infinite`, then `nan`.
+#'
+#' @param f Named list: The facts of a column.
+#'
+#' @return `f`, in that order, without another fact.
+#'
+#' @keywords internal
+#' @noRd
+facts_in_order <- function(f) {
+  known <- c("unit", "description", "of", "source_name", "infinite", "nan")
+  f[known[known %in% names(f)]]
+} # /R8::facts_in_order
+
+
 # %% r8annotate ----
 #' @rdname r8columns
 #' @export
@@ -2951,14 +3067,12 @@ r8annotate <- function(x, unit = NULL, description = NULL, of = NULL) {
   check_table(x)
   # The facts of the extra columns, the flags of a column of doubles among
   # them, each in one order of its facts, as tabular_value() gives them.
-  known <- c("unit", "description", "of", "infinite", "nan")
-  in_order <- function(f) f[known[known %in% names(f)]]
-  facts <- lapply(r8_table_facts(x) %||% list(), in_order)
+  facts <- lapply(r8_table_facts(x) %||% list(), facts_in_order)
   given <- list(unit = unit, description = description, of = of)
   for (fact in names(given)) {
     facts <- column_facts(facts, fact, given[[fact]])
   }
-  facts <- lapply(facts[lengths(facts) > 0L], in_order)
+  facts <- lapply(facts[lengths(facts) > 0L], facts_in_order)
   res <- r8_table_set_facts(x, if (length(facts) > 0L) facts)
   if (inherits(res, "r8_refused")) {
     r8_fail(

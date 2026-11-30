@@ -345,6 +345,9 @@ pub struct ColumnFacts {
     /// The column whose original texts this column holds, as a companion column
     /// of a read holds those of the cells that the read replaced.
     pub of: Option<String>,
+    /// The name that the column had before a cleaning of names
+    /// (`name::clean`), where the cleaning keeps it.
+    pub source_name: Option<String>,
     /// The column of doubles admits infinite values, which an extra column of
     /// doubles does not without it.
     pub infinite: bool,
@@ -370,7 +373,8 @@ impl ColumnFacts {
     /// The first fact of the column `name` that does not hold, as the code of its
     /// problem and its message, among `columns`, the columns of its table: a unit
     /// is not empty and has no surrounding spaces (`unit_blank`); a description is
-    /// not empty (`description_blank`); `infinite` and `nan` are of a column of
+    /// not empty (`description_blank`); a source name is not empty
+    /// (`source_name_blank`); `infinite` and `nan` are of a column of
     /// doubles (`column_flags`); and `of` names another column of the table,
     /// which holds no `of` of its own, from a column of text (`column_of`).
     pub fn refused(
@@ -390,6 +394,12 @@ impl ColumnFacts {
             return Some((
                 "description_blank",
                 "a description is not empty".to_string(),
+            ));
+        }
+        if self.source_name.as_deref() == Some("") {
+            return Some((
+                "source_name_blank",
+                "a source name is not empty".to_string(),
             ));
         }
         let own = columns.iter().find(|c| c.name == name);
@@ -428,6 +438,7 @@ impl ColumnFacts {
         for (k, v) in [
             ("description", &self.description),
             ("of", &self.of),
+            ("source_name", &self.source_name),
             ("unit", &self.unit),
         ] {
             if let Some(v) = v {
@@ -1760,10 +1771,13 @@ impl<'a, N: Node<'a> + std::fmt::Debug> Access<'a> for JsonOf<N> {
                 "unit" => &mut facts.unit,
                 "description" => &mut facts.description,
                 "of" => &mut facts.of,
+                "source_name" => &mut facts.source_name,
                 _ => {
                     return Err(Form::new(
                         "column_facts",
-                        format!("`{k}` is not a fact of a column: `unit`, `description`, or `of`"),
+                        format!(
+                            "`{k}` is not a fact of a column: `unit`, `description`, `of`, or `source_name`"
+                        ),
                     )
                     .at(format!("/$facts/{}", esc(name))));
                 }

@@ -340,7 +340,7 @@ static int is_facts(SEXP facts, SEXP names) {
       SEXP v = VECTOR_ELT(f, k);
       // The facts of `ColumnFacts` in rust/crates/rtemis-r8/src/access.rs.
       int text = strcmp(key, "unit") == 0 || strcmp(key, "description") == 0 ||
-                 strcmp(key, "of") == 0;
+                 strcmp(key, "of") == 0 || strcmp(key, "source_name") == 0;
       int flag = strcmp(key, "infinite") == 0 || strcmp(key, "nan") == 0;
       if (text && TYPEOF(v) == STRSXP && XLENGTH(v) == 1 && STRING_ELT(v, 0) != NA_STRING) {
         continue;

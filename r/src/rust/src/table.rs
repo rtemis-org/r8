@@ -2312,6 +2312,7 @@ fn r8_table_columns(x: Robj) -> Result<List> {
     let mut unit: Vec<Option<String>> = Vec::with_capacity(n);
     let mut description: Vec<Option<String>> = Vec::with_capacity(n);
     let mut companion_of: Vec<Option<String>> = Vec::with_capacity(n);
+    let mut source_name: Vec<Option<String>> = Vec::with_capacity(n);
     let mut declared = Vec::with_capacity(n);
     for (i, k) in h.names.iter().enumerate() {
         let found = def.columns.iter().find(|c| c.name.as_str() == k);
@@ -2322,6 +2323,7 @@ fn r8_table_columns(x: Robj) -> Result<List> {
                 unit.push(c.unit.as_deref().map(str::to_string));
                 description.push(Some(c.description.to_string()).filter(|d| !d.is_empty()));
                 companion_of.push(None);
+                source_name.push(None);
             }
             None => {
                 ty.push(
@@ -2337,6 +2339,7 @@ fn r8_table_columns(x: Robj) -> Result<List> {
                 unit.push(f.unit);
                 description.push(f.description);
                 companion_of.push(f.of);
+                source_name.push(f.source_name);
             }
         }
     }
@@ -2352,9 +2355,18 @@ fn r8_table_columns(x: Robj) -> Result<List> {
         text(unit),
         text(description),
         text(companion_of),
+        text(source_name),
         Robj::from(declared),
     ]);
-    out.set_names(["name", "type", "unit", "description", "of", "declared"])?;
+    out.set_names([
+        "name",
+        "type",
+        "unit",
+        "description",
+        "of",
+        "source_name",
+        "declared",
+    ])?;
     Ok(out)
 }
 
@@ -2478,8 +2490,9 @@ fn copied(x: SEXP) -> SEXP {
 }
 
 /// The facts that the key columns `by` of the table value `x` keep in a
-/// summary, by key: the unit and the description of each, as `r8columns()`
-/// gives them; its fact `of` where that column is a key too; and the flags
+/// summary, by key: the unit, the description, and the source name of each, as
+/// `r8columns()` gives them; its fact `of` where that column is a key too; and
+/// the flags
 /// `infinite` and `nan` that the value holds for it. A key without facts is
 /// absent.
 ///
@@ -2501,20 +2514,27 @@ fn r8_key_facts(x: Robj, by: Robj) -> Result<Robj> {
     let mut lists: Vec<SEXP> = Vec::new();
     let mut named: Vec<&str> = Vec::new();
     for k in &keys {
-        let (unit, description, of) = match def.columns.iter().find(|c| c.name.as_str() == k) {
-            Some(c) => (
-                c.unit.as_deref().map(str::to_string),
-                Some(c.description.to_string()),
-                None,
-            ),
-            None => {
-                let f = rtemis_r8::access::Access::column_facts(v, k).unwrap_or_default();
-                (f.unit, f.description, f.of)
-            }
-        };
+        let (unit, description, of, source_name) =
+            match def.columns.iter().find(|c| c.name.as_str() == k) {
+                Some(c) => (
+                    c.unit.as_deref().map(str::to_string),
+                    Some(c.description.to_string()),
+                    None,
+                    None,
+                ),
+                None => {
+                    let f = rtemis_r8::access::Access::column_facts(v, k).unwrap_or_default();
+                    (f.unit, f.description, f.of, f.source_name)
+                }
+            };
         let of = of.filter(|o| keys.contains(o));
         let mut parts: Vec<(&str, Robj)> = Vec::new();
-        for (name, text) in [("unit", unit), ("description", description), ("of", of)] {
+        for (name, text) in [
+            ("unit", unit),
+            ("description", description),
+            ("of", of),
+            ("source_name", source_name),
+        ] {
             if let Some(t) = text.filter(|t| !t.is_empty()) {
                 parts.push((name, Robj::from(t)));
             }
@@ -2657,6 +2677,7 @@ fn facts_refused(facts: SEXP, h: &Held, names: &[&str]) -> Option<String> {
             out.unit = text("unit");
             out.description = text("description");
             out.of = text("of");
+            out.source_name = text("source_name");
         }
         out
     };
@@ -2770,7 +2791,7 @@ fn bound(xs: &List) -> Result<Robj> {
                 )));
             }
             let differs = first.names.iter().find_map(|n| {
-                ["unit", "description", "of"]
+                ["unit", "description", "of", "source_name"]
                     .into_iter()
                     .find(|f| fact(first.facts, n, f) != fact(h.facts, n, f))
                     .map(|f| (n, f))
@@ -2778,7 +2799,11 @@ fn bound(xs: &List) -> Result<Robj> {
             return Ok(refused(match differs {
                 Some((column, f)) => format!(
                     "the {} of column `{column}` of value {} differs from that of the first; r8annotate() sets the facts of a column",
-                    if f == "of" { "`of`" } else { f },
+                    match f {
+                        "of" => "`of`",
+                        "source_name" => "source name",
+                        _ => f,
+                    },
                     k + 1
                 ),
                 None => format!(
@@ -3507,6 +3532,52 @@ fn r8_calc_mapped(f: Robj, columns: Robj) -> Robj {
     }
 }
 
+/// The clean names of the columns `names` in the style `style`
+/// (`rtemis_r8::name::clean::clean_names()`), after the names of the columns
+/// `like_names` of another table and their source names `like_sources`, `NA`
+/// for none.
+///
+/// @param names Character: The names.
+/// @param style Character: The style.
+/// @param like_names Character: The names of the other table's columns.
+/// @param like_sources Character: Their source names, `NA` for none.
+/// @return Character: The clean names, or `NULL` for a style that is not one of
+///   the six.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_clean_names(names: Robj, style: Robj, like_names: Robj, like_sources: Robj) -> Robj {
+    use rtemis_r8::name::clean::{Like, Style, clean_names};
+    let st = unsafe { style.get() };
+    let Some(style) = (sexptype(st) == SEXPTYPE::STRSXP && xlen(st) == 1)
+        .then(|| string_elt(st, 0))
+        .flatten()
+        .and_then(|s| Style::parse(&s))
+    else {
+        return ().into();
+    };
+    let text = |x: &Robj| strings(unsafe { x.get() });
+    let given = text(&names);
+    let given: Vec<&str> = given
+        .iter()
+        .map(|s| s.as_deref().unwrap_or_default())
+        .collect();
+    let (ln, ls) = (text(&like_names), text(&like_sources));
+    let like: Vec<Like<'_>> = ln
+        .iter()
+        .zip(ls.iter().chain(std::iter::repeat(&None)))
+        .filter_map(|(n, s)| {
+            Some(Like {
+                name: n.as_deref()?,
+                source_name: s.as_deref(),
+            })
+        })
+        .collect();
+    let out = clean_names(&given, style, &like);
+    let refs: Vec<&str> = out.iter().map(String::as_str).collect();
+    own(unsafe { crate::value::strings(&refs) })
+}
+
 /// The kind of each element of the list `columns` that `r8set()` takes: 0 for
 /// a vector, 1 for a `calc()` value, and 2 for `NULL`.
 ///
@@ -3538,6 +3609,7 @@ fn r8_column_kinds(columns: Robj) -> Robj {
 extendr_module! {
     mod table;
     fn r8_column_kinds;
+    fn r8_clean_names;
     fn r8_table_new;
     fn r8_table_get;
     fn r8_table_drop;

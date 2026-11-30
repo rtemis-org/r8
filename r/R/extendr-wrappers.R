@@ -938,6 +938,21 @@ r8_native_symbols <- function() .Call(wrap__r8_native_symbols)
 #' @noRd
 r8_column_kinds <- function(columns) .Call(wrap__r8_column_kinds, columns)
 
+#' The clean names of the columns `names` in the style `style`
+#' (`rtemis_r8::name::clean::clean_names()`), after the names of the columns
+#' `like_names` of another table and their source names `like_sources`, `NA`
+#' for none.
+#'
+#' @param names Character: The names.
+#' @param style Character: The style.
+#' @param like_names Character: The names of the other table's columns.
+#' @param like_sources Character: Their source names, `NA` for none.
+#' @return Character: The clean names, or `NULL` for a style that is not one of
+#'   the six.
+#' @keywords internal
+#' @noRd
+r8_clean_names <- function(names, style, like_names, like_sources) .Call(wrap__r8_clean_names, names, style, like_names, like_sources)
+
 #' A value of the table `type_name` of the columns of `columns`, a named list of
 #' vectors, or the problems of one.
 #'
@@ -1000,8 +1015,9 @@ r8_table_schema <- function(x) .Call(wrap__r8_table_schema, x)
 r8_table_facts <- function(x) .Call(wrap__r8_table_facts, x)
 
 #' The facts that the key columns `by` of the table value `x` keep in a
-#' summary, by key: the unit and the description of each, as `r8columns()`
-#' gives them; its fact `of` where that column is a key too; and the flags
+#' summary, by key: the unit, the description, and the source name of each, as
+#' `r8columns()` gives them; its fact `of` where that column is a key too; and
+#' the flags
 #' `infinite` and `nan` that the value holds for it. A key without facts is
 #' absent.
 #'

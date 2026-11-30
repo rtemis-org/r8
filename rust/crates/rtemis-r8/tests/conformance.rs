@@ -325,6 +325,7 @@ fn conformance_corpus() {
                 "call" => run_call(ir.as_ref(), case),
                 "message" => run_message(case),
                 "text" => run_text(case),
+                "clean_names" => run_clean_names(case),
                 "plan" => run_plan(ir.as_ref(), case),
                 "refine" => run_refine(ir.as_ref(), &case["type"], &case["input"], &case["expect"]),
                 op @ ("canonical" | "hash") => run_canonical(
@@ -405,6 +406,38 @@ fn run_message(case: &Value) -> Option<String> {
         "engine": place.engine().name(),
     });
     (got != case["expect"]).then(|| format!("expected {}, got {got}", case["expect"]))
+}
+
+/// Runs one `clean_names` case: the clean names of the input's names in the
+/// style of `options.style`, after the names of `like`, compared exactly.
+fn run_clean_names(case: &Value) -> Option<String> {
+    use rtemis_r8::name::clean::{Like, Style, clean_names};
+    let style = Style::parse(case["options"]["style"].as_str()?)?;
+    let names: Vec<&str> = case["input"]["names"]
+        .as_array()?
+        .iter()
+        .filter_map(Value::as_str)
+        .collect();
+    let like: Vec<Like<'_>> = case["input"]["like"]
+        .as_array()
+        .map(|a| {
+            a.iter()
+                .filter_map(|l| {
+                    Some(Like {
+                        name: l["name"].as_str()?,
+                        source_name: l["source_name"].as_str(),
+                    })
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    let got = clean_names(&names, style, &like);
+    let want: Vec<&str> = case["expect"]["names"]
+        .as_array()?
+        .iter()
+        .filter_map(Value::as_str)
+        .collect();
+    (got != want).then(|| format!("expected {want:?}, got {got:?}"))
 }
 
 /// Runs one `text` case: the text of an expression of the IR, compared

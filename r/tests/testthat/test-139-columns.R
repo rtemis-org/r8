@@ -230,6 +230,83 @@ test_that("r8to_raven() of a table is the raven that its columns give", {
   }
 })
 
+test_that("r8clean_names() gives identifiers in a style, and shares the columns", {
+  cols <- list(c(40, 52), c(21, 30), c(1.7, 1.8), c(1, 2), c(3, 4))
+  names(cols) <- c("Age (years)", "% fat", "Gr\u00f6\u00dfe", "if_", "if")
+  r <- r8annotate(do.call(Raven, cols), unit = c(`Age (years)` = "a"))
+  s <- r8clean_names(r)
+  expect_identical(
+    names(s),
+    c("age_years", "percent_fat", "groesse", "if_", "if_2")
+  )
+  expect_identical(s$age_years, r$`Age (years)`)
+  expect_identical(r8columns(s)$unit, c("a", NA, NA, NA, NA))
+  expect_identical(
+    names(r8clean_names(r, "camel")),
+    c("ageYears", "percentFat", "groesse", "if_", "if_2")
+  )
+  # A clean table is its own cleaning.
+  expect_identical(r8clean_names(s), s)
+  refuses(r8clean_names(r, "kebab"), "clean_names_style")
+  refuses(r8clean_names(r, keep_names = NA), "check_flag_argument")
+  refuses(r8clean_names(r, like = data.frame(a = 1)), "check_table")
+  # A declared column under another name: the table is a raven.
+  P <- declare_in("col7", {
+    new_table_type("P", columns = list(`Weight kg` = column(type_double())))
+  })
+  q <- r8clean_names(P(`Weight kg` = 60))
+  expect_s3_class(q, "R8::Raven")
+  expect_identical(names(q), "weight_kg")
+})
+
+test_that("r8clean_names() keeps the names before a cleaning on request", {
+  r <- Raven(`Age (years)` = c(40, 52), sex = c("f", "m"))
+  s <- r8clean_names(r, keep_names = TRUE)
+  expect_identical(r8columns(s)$source_name, c("Age (years)", NA))
+  # A second cleaning, and a rename, keep the first name.
+  t <- r8clean_names(r8rename(s, "age_years", "Age"), keep_names = TRUE)
+  expect_identical(names(t), c("age", "sex"))
+  expect_identical(r8columns(t)$source_name, c("Age (years)", NA))
+  # Selections, filters, and sorts keep it; a replaced column drops it.
+  expect_identical(
+    r8columns(r8select(s, "age_years"))$source_name,
+    "Age (years)"
+  )
+  expect_identical(
+    r8columns(r8sort(s, "sex"))$source_name,
+    c("Age (years)", NA)
+  )
+  expect_identical(
+    r8columns(r8set(s, list(age_years = c(1, 2))))$source_name,
+    c(NA_character_, NA)
+  )
+  # The keys of a summary keep theirs.
+  k <- r8summarize(s, list(n = calc(n())), by = "age_years")
+  expect_identical(r8columns(k)$source_name, c("Age (years)", NA))
+  # Documents and saved values hold it, outside equality and the hash.
+  expect_identical(r8from_json(Raven, r8to_json(s)), s)
+  path <- tempfile(fileext = ".rds")
+  saveRDS(s, path)
+  expect_identical(readRDS(path), s)
+  plain <- r8clean_names(r)
+  expect_true(r8equal(s, plain))
+  expect_identical(r8hash(s), r8hash(plain))
+  # Tables bind where their source names agree.
+  refuses(rbind(s, plain), "refused_sentence_value")
+  expect_identical(nrow(rbind(s, s)), 4L)
+})
+
+test_that("r8clean_names(like = ) gives a new version the names of the first", {
+  v1 <- r8clean_names(
+    Raven(`Age (y)` = 40, Sex = "f", `Weight kg` = 60),
+    keep_names = TRUE
+  )
+  v2 <- Raven(Sex = "m", BMI = 24, `Age (y)` = 61, weight = 70)
+  w <- r8clean_names(v2, like = v1)
+  expect_identical(names(w), c("sex", "bmi", "age_y", "weight"))
+  expect_identical(w$age_y, 61)
+})
+
 test_that("r8sort() orders the rows, missing cells last", {
   x <- r8to_raven(
     data.frame(
