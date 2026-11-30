@@ -1,5 +1,9 @@
 # R8 0.7.0
 
+- `r8to_data_frame(x, copy = TRUE)` gives a data frame whose columns are copies of the table's, which base R's functions read as any vector: `lm()` of 10^6 rows on a copy of its columns takes about a sixth less time, the copy included.
+- A table function on a small table takes between a quarter and three quarters of the time: `r8select()`, `r8drop()`, `r8sort()`, `r8rename()`, `r8filter()`, `x[i, j]`, `r8set()`, `calc()`, `r8summarize()`, `r8annotate()`, and the constructors of tables.
+- `r8summarize()` by one key of texts or of integers numbers its groups on the call's threads: at 10^6 rows on 5 threads, a summary by a key of texts takes about 55% of the time.
+- `r8to_raven()` of a value of a table type reads no column, and takes microseconds.
 - A filter, an index, a sort, and a bind read an ALTREP column of numbers, such as `seq_len(n)`, by runs of its elements, without materializing it: a filter of a compact sequence takes half the time.
 - `library(R8)` prints one line: R8's version, that of its Rust core, and the threads of the table functions (option `r8.n_threads`).
 - A column that `calc()` computes is checked for infinities in the loop that writes it: with missing cells, `r8set()` with `calc()` takes about three quarters of the time.

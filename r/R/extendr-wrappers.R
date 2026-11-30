@@ -1026,6 +1026,17 @@ r8_key_facts <- function(x, by) .Call(wrap__r8_key_facts, x, by)
 #' @noRd
 r8_table_to_raven <- function(x) .Call(wrap__r8_table_to_raven, x)
 
+#' Each column of the table value `x` as a vector of its own: a copy of the
+#' table's vector, with its attributes, which no other object shares and which
+#' R holds in memory, so that base R's loops over elements read it directly.
+#'
+#' @param x A value of a table.
+#' @return List: The copies, in the order of the columns, or an object of class
+#'   `r8_refused`.
+#' @keywords internal
+#' @noRd
+r8_table_copy <- function(x) .Call(wrap__r8_table_copy, x)
+
 #' The table value `x` with the columns `keys` set to `columns`, a list, each new
 #' or replaced, with the facts `facts` of the new ones, such as the flags of a
 #' column that `calc(type = )` computes, or the problems of it.

@@ -1353,8 +1353,9 @@ as.data.frame.r8_table <- function(
 #' With `copy = TRUE`, each column is a vector of its own, copied from the table's.
 #' Base R's loops over elements, such as those of `is.na()` and of comparisons in
 #' `model.frame()`, read a view one element at a time and a vector of its own
-#' directly: `lm()` of 10^6 rows takes about a fifth less time on a copy. A copy
-#' takes the memory of the columns it holds, so a fit selects its columns first.
+#' directly: `lm()` of 10^6 rows on a copy of its columns takes about a sixth less
+#' time, the copy included. A copy takes the memory of the columns it holds, so a
+#' fit selects its columns first.
 #'
 #' @param x A value of a table.
 #' @param copy Logical: Whether each column is a copy of the table's vector rather
