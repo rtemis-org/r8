@@ -270,6 +270,15 @@ table_kind <- function(cfg) {
     )
   ))
   add(scenario(
+    "from_data_frame",
+    "interop",
+    "A table from a data frame",
+    systems = list(
+      R8 = sys(function(D, S) R8::r8to_raven(D$d)),
+      data.table = sys(function(D, S) data.table::as.data.table(D$d))
+    )
+  ))
+  add(scenario(
     "as_data_frame",
     "interop",
     "as.data.frame()",

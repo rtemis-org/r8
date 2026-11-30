@@ -5,6 +5,7 @@
 
 use std::collections::{HashMap, HashSet};
 
+use crate::checks::{validate_access, validate_field_access};
 use extendr_api::SEXP;
 use extendr_api::prelude::*;
 use extendr_api::{Error, Result};
@@ -17,7 +18,7 @@ use rtemis_r8::ir::{FieldType, TableDef, TypeDef};
 use rtemis_r8::name::QualifiedName;
 use rtemis_r8::progress::{self, tick, tick_block};
 use rtemis_r8::rules::{NotChosen, TypeLookup, choose_rows};
-use rtemis_r8::validate::{ValueError, validate_access, validate_field_access};
+use rtemis_r8::validate::ValueError;
 
 use crate::construct::{atomic, factor, problems, with_cache};
 use crate::declare::registry;
@@ -312,7 +313,8 @@ pub(crate) fn assemble(
 }
 
 /// The value of the table `q` of the columns of `fields`, whose names are
-/// `names`, or the problems of one.
+/// `names`, or the problems of one. Every column is checked: values that enter a
+/// table from R are not known to satisfy its type.
 pub(crate) fn checked(
     fields: SEXP,
     names: &[String],
@@ -920,6 +922,51 @@ impl Numbers {
     }
 }
 
+/// Runs `work` over `jobs`, numbers that no R API reads or writes, on the
+/// call's threads, while R's thread runs `on_r`, the work that only R's thread
+/// may do (writes of strings, through R's write barrier); R's thread takes a
+/// share of `jobs` only where `r_busy` is false. One thread does all where the
+/// call has one thread or `cells` are few. A share whose thread does not start,
+/// as on webR, runs on R's thread after `on_r`. `std::thread::scope` joins every
+/// thread before it returns, also when `on_r` unwinds on the user's interrupt.
+fn beside_r<J: Sync>(
+    jobs: &[J],
+    cells: usize,
+    r_busy: bool,
+    work: impl Fn(&[J]) + Sync + Copy + Send,
+    on_r: impl FnOnce(),
+) {
+    let threads = threads();
+    if threads <= 1 || jobs.is_empty() || cells < CELLS_FOR_THREADS {
+        work(jobs);
+        on_r();
+        return;
+    }
+    let workers = if r_busy {
+        threads.min(jobs.len() + 1) - 1
+    } else {
+        threads.min(jobs.len()) - 1
+    };
+    let shares = workers + usize::from(!r_busy);
+    let size = jobs.len().div_ceil(shares.max(1));
+    let mut parts = jobs.chunks(size);
+    std::thread::scope(|s| {
+        let mut not_started = Vec::new();
+        for part in parts.by_ref().take(workers) {
+            if std::thread::Builder::new()
+                .spawn_scoped(s, move || work(part))
+                .is_err()
+            {
+                not_started.push(part);
+            }
+        }
+        on_r();
+        for part in parts.chain(not_started) {
+            work(part);
+        }
+    });
+}
+
 /// The elements `at` of each vector of `columns`, with its attributes. The
 /// positions lie within the vectors. Every new vector is allocated first; the
 /// columns of numbers that R holds as arrays are then gathered by the call's
@@ -987,38 +1034,13 @@ fn gathered(columns: &[SEXP], at: &[u32]) -> Vec<Robj> {
             }
         }
     };
-    let threads = threads();
-    if threads > 1 && !numbers.is_empty() && numbers.len() * m >= CELLS_FOR_THREADS {
-        // R's thread takes a share of the numbers only where there are no texts
-        // to copy.
-        let workers = if texts.is_empty() {
-            threads - 1
-        } else {
-            threads.min(numbers.len() + 1) - 1
-        };
-        let shares = workers + usize::from(texts.is_empty());
-        let size = numbers.len().div_ceil(shares.max(1));
-        let mut parts = numbers.chunks(size);
-        std::thread::scope(|s| {
-            // A platform without threads, such as webR, gathers on R's thread.
-            let mut not_started = Vec::new();
-            for part in parts.by_ref().take(workers) {
-                if std::thread::Builder::new()
-                    .spawn_scoped(s, move || gather(part))
-                    .is_err()
-                {
-                    not_started.push(part);
-                }
-            }
-            copy_texts();
-            for part in parts.chain(not_started) {
-                gather(part);
-            }
-        });
-    } else {
-        gather(&numbers);
-        copy_texts();
-    }
+    beside_r(
+        &numbers,
+        numbers.len() * m,
+        !texts.is_empty(),
+        gather,
+        copy_texts,
+    );
     out
 }
 
@@ -1037,6 +1059,14 @@ fn r8_table_get(x: Robj, i: Robj, j: Robj, threads: i32) -> Result<Robj> {
     with_threads(threads, || table_get(x, i, j))
 }
 
+/// [`r8_table_get`]: a filter by a rule, a row index, and a selection of
+/// columns. It checks its arguments: the names in `j` are columns, the positions
+/// in `i` are whole numbers within the rows, a rule compiles against the columns
+/// and their types; and, where a column is unique, that the index asks for no row
+/// twice. It checks no values: they are valid for the type and are gathered as they
+/// are, and a table type's rules are rules over each row, which hold for any of its
+/// rows. The result keeps the type where it holds every required column and every
+/// column that the rules read (`satisfies()`), and is a raven otherwise.
 fn table_get(x: Robj, i: Robj, j: Robj) -> Result<Robj> {
     crate::interrupt::interruptible(unsafe { x.get() }, || {
         let h = match Held::of(unsafe { x.get() }) {
@@ -1098,7 +1128,12 @@ fn table_get(x: Robj, i: Robj, j: Robj) -> Result<Robj> {
 
 /// The table value `x` with the columns of `changes` replaced, added, or, for
 /// `NULL`, removed, or the problems of it. The other columns are shared, and a
-/// replaced one has no unit and no description but its type's.
+/// replaced one has no unit and no description but its type's. The values of the
+/// new and replaced columns are checked, as values that enter the table, with the
+/// type's rules that read them and the table's length; the columns that did not
+/// change are valid and are not read, and a column that `calc()` computed and
+/// found finite (`known_finite`) is not scanned against a double type without
+/// bounds.
 pub(crate) fn replaced(
     x: SEXP,
     q: &QualifiedName,
@@ -1338,7 +1373,10 @@ fn r8_table_rename(x: Robj, from: Robj, to: Robj) -> Result<Robj> {
     crate::interrupt::interruptible(unsafe { x.get() }, || renamed(&x, &from, &to))
 }
 
-/// [`r8_table_rename`].
+/// [`r8_table_rename`]. It checks the new names, each a column name and all
+/// distinct, and the values of a column that takes a declared column's name,
+/// which are new to that column's type; the other columns keep their values and
+/// types and are not read.
 fn renamed(x: &Robj, from: &Robj, to: &Robj) -> Result<Robj> {
     let h = match Held::of(unsafe { x.get() }) {
         Ok(h) => h,
@@ -1412,17 +1450,59 @@ fn renamed(x: &Robj, from: &Robj, to: &Robj) -> Result<Robj> {
             _ => return Err(fail("`R8::Raven` is not registered")),
         }
     };
-    // A column that takes a declared name is checked as that column.
-    let takes = at.iter().any(|&k| {
-        def.columns
-            .iter()
-            .any(|c| c.name.as_str() == names[k as usize])
-    });
-    if takes {
-        return match checked(h.columns, &names, &q, def, unsafe { facts.get() }, &*h.docs)? {
-            Ok(v) => Ok(v),
-            Err(errors) => problems(&errors),
+    // A column renamed to a declared column's name is new to that column's type,
+    // so its values are checked as that column, with the type's rules that read
+    // it. Every other column keeps its values and its type under its new name and
+    // is not read.
+    let taken: HashSet<&str> = at
+        .iter()
+        .map(|&k| names[k as usize].as_str())
+        .filter(|n| def.columns.iter().any(|c| c.name.as_str() == *n))
+        .collect();
+    if !taken.is_empty() {
+        let mut rules = Vec::new();
+        let mut read: HashSet<String> = HashSet::new();
+        for r in &def.rules {
+            let mut of = rtemis_r8::rules::reads(&r.invariant);
+            if let Some(w) = &r.when {
+                of.extend(rtemis_r8::rules::reads(w));
+            }
+            if of.iter().any(|n| taken.contains(n.as_str())) {
+                read.extend(of);
+                rules.push(r.clone());
+            }
+        }
+        let part = |n: &str| taken.contains(n) || read.contains(n);
+        let pick: Vec<usize> = (0..names.len()).filter(|&i| part(&names[i])).collect();
+        let draft = named_list(
+            &pick.iter().map(|&i| h.column(i)).collect::<Vec<_>>(),
+            &pick.iter().map(|&i| names[i].as_str()).collect::<Vec<_>>(),
+        );
+        set_rows(unsafe { draft.get() }, h.rows);
+        let ty = FieldType::Table {
+            columns: def
+                .columns
+                .iter()
+                .filter(|c| part(c.name.as_str()))
+                .cloned()
+                .collect(),
+            open: def.open,
+            rules: rules.into_boxed_slice(),
         };
+        let errors =
+            crate::rview::with_column_flags(crate::rview::flags_of(unsafe { facts.get() }), || {
+                with_cache(|cache| {
+                    validate_field_access(
+                        RView::Draft(unsafe { draft.get() }, ""),
+                        &ty,
+                        &*h.docs,
+                        cache,
+                    )
+                })
+            });
+        if !errors.is_empty() {
+            return problems(&errors);
+        }
     }
     let order = placed(def, &refs);
     let list: Vec<SEXP> = order.iter().map(|&k| h.column(k)).collect();
@@ -1761,6 +1841,9 @@ fn r8_table_sort(x: Robj, by: Robj, descending: Robj, threads: i32) -> Result<Ro
     with_threads(threads, || table_sort(x, by, descending))
 }
 
+/// [`r8_table_sort`]. It checks its arguments, the columns of `by` and of
+/// `descending`, and no values: a sort permutes rows that are valid, and a table
+/// type's rules over each row hold in any order.
 fn table_sort(x: Robj, by: Robj, descending: Robj) -> Result<Robj> {
     crate::interrupt::interruptible(unsafe { x.get() }, || {
         let h = match Held::of(unsafe { x.get() }) {
@@ -2032,7 +2115,12 @@ fn r8_table_bind(xs: List) -> Result<Robj> {
     crate::interrupt::interruptible_if(true, || bound(&xs))
 }
 
-/// The rows of the table values `xs`.
+/// The rows of the table values `xs`. It checks, per table and per column, that
+/// the tables have one type, the same columns in one order, the same flags and
+/// facts, and the same column types and levels, since each column of the result is
+/// one column of one type; these cost per column, not per cell. It checks no
+/// values but those of a unique column, the one constraint that values valid in
+/// each table can break together.
 fn bound(xs: &List) -> Result<Robj> {
     let mut held = Vec::with_capacity(xs.len());
     for x in xs.values() {
@@ -2132,29 +2220,60 @@ fn bound(xs: &List) -> Result<Robj> {
     if rows as u64 > MAX_ROWS {
         return Ok(refused(too_many_rows(rows as u64).message));
     }
-    let mut out: Vec<Robj> = Vec::with_capacity(first.names.len());
-    for i in 0..first.names.len() {
-        let parts: Vec<SEXP> = held.iter().map(|h| h.column(i)).collect();
-        out.push(append(&parts, rows));
-    }
+    let parts: Vec<Vec<SEXP>> = (0..first.names.len())
+        .map(|i| held.iter().map(|h| h.column(i)).collect())
+        .collect();
+    let out = appended(&parts, rows);
     let names: Vec<&str> = first.names.iter().map(String::as_str).collect();
     let list = named_list(
         &out.iter().map(|c| unsafe { c.get() }).collect::<Vec<_>>(),
         &names,
     );
-    if first.def().columns.iter().any(|c| c.unique) {
-        let names: Vec<String> = first.names.clone();
-        return match checked(
-            unsafe { list.get() },
-            &names,
-            &first.q,
-            first.def(),
-            first.facts,
-            &*first.docs,
-        )? {
-            Ok(v) => Ok(v),
-            Err(errors) => problems(&errors),
+    // The values of each table are valid for the type, and binding keeps each
+    // value and each row as it is, so the type's rules over rows hold. Only a
+    // unique column can fail, by a value that two tables both hold; its column
+    // alone is checked, in a draft of the unique columns with the rows of the
+    // result.
+    let def = first.def();
+    let unique: Vec<usize> = (0..names.len())
+        .filter(|&i| {
+            def.columns
+                .iter()
+                .any(|c| c.unique && c.name.as_str() == names[i])
+        })
+        .collect();
+    if !unique.is_empty() {
+        let draft = named_list(
+            &unique
+                .iter()
+                .map(|&i| unsafe { out[i].get() })
+                .collect::<Vec<_>>(),
+            &unique.iter().map(|&i| names[i]).collect::<Vec<_>>(),
+        );
+        set_rows(unsafe { draft.get() }, rows as u64);
+        let ty = FieldType::Table {
+            columns: def
+                .columns
+                .iter()
+                .filter(|c| c.unique && names.contains(&c.name.as_str()))
+                .cloned()
+                .collect(),
+            open: false,
+            rules: Box::default(),
         };
+        let errors = crate::rview::with_column_flags(crate::rview::flags_of(first.facts), || {
+            with_cache(|cache| {
+                validate_field_access(
+                    RView::Draft(unsafe { draft.get() }, ""),
+                    &ty,
+                    &*first.docs,
+                    cache,
+                )
+            })
+        });
+        if !errors.is_empty() {
+            return problems(&errors);
+        }
     }
     unsafe {
         value(
@@ -2176,33 +2295,110 @@ fn attr_text(x: SEXP, name: &str) -> Vec<Option<String>> {
         .collect()
 }
 
-/// The elements of `parts`, vectors of one type, one after another.
-fn append(parts: &[SEXP], n: usize) -> Robj {
-    let t = sexptype(parts[0]);
-    unsafe {
-        let out = Rf_protect(Rf_allocVector(t, n as R_xlen_t));
-        let mut at = 0usize;
-        for &x in parts {
-            let m = xlen(x);
-            for k in 0..m {
-                if k % 1024 == 0 {
-                    tick_block();
-                }
-                let (i, j) = ((at + k) as R_xlen_t, k as R_xlen_t);
+/// A part of a column of numbers to copy into a new vector: the part's array,
+/// the place in the new vector where it begins, and its length.
+#[derive(Clone, Copy)]
+enum Part {
+    Doubles(*const f64, *mut f64, usize),
+    Integers(*const i32, *mut i32, usize),
+}
+
+// SAFETY: a thread reads a part that no thread writes, and writes a range of a new
+// vector that no other thread writes.
+unsafe impl Send for Part {}
+unsafe impl Sync for Part {}
+
+/// For each column of the result, the vectors of `columns[i]`, of one type, one
+/// after another, `n` elements in all, with the attributes of the first. Every
+/// new vector is allocated first; the parts of numbers that R holds as arrays
+/// are copied as blocks on the call's threads while R's thread copies the
+/// character vectors, read through their arrays of string pointers and written
+/// through `SET_STRING_ELT()`; an ALTREP part, whose array reading would
+/// materialize, is read element by element.
+fn appended(columns: &[Vec<SEXP>], n: usize) -> Vec<Robj> {
+    let mut out = Vec::with_capacity(columns.len());
+    let mut parts: Vec<Part> = Vec::new();
+    // Parts of character vectors held in memory: the array, its length, the new
+    // vector, and the place in it.
+    let mut texts: Vec<(*const SEXP, usize, SEXP, usize)> = Vec::new();
+    for column in columns {
+        let t = sexptype(column[0]);
+        unsafe {
+            let v = Rf_protect(Rf_allocVector(t, n as R_xlen_t));
+            let mut at = 0usize;
+            for &x in column {
+                let m = xlen(x);
+                let p = if t == SEXPTYPE::STRSXP {
+                    std::ptr::null()
+                } else {
+                    DATAPTR_OR_NULL(x)
+                };
                 match t {
-                    SEXPTYPE::REALSXP => *REAL(out).add(at + k) = REAL_ELT(x, j),
-                    SEXPTYPE::INTSXP => *INTEGER(out).add(at + k) = INTEGER_ELT(x, j),
-                    SEXPTYPE::LGLSXP => *LOGICAL(out).add(at + k) = LOGICAL_ELT(x, j),
-                    _ => SET_STRING_ELT(out, i, STRING_ELT(x, j)),
+                    SEXPTYPE::REALSXP if !p.is_null() => {
+                        parts.push(Part::Doubles(p.cast(), REAL(v).add(at), m));
+                    }
+                    SEXPTYPE::INTSXP if !p.is_null() => {
+                        parts.push(Part::Integers(p.cast(), INTEGER(v).add(at), m));
+                    }
+                    SEXPTYPE::LGLSXP if !p.is_null() => {
+                        parts.push(Part::Integers(p.cast(), LOGICAL(v).add(at), m));
+                    }
+                    SEXPTYPE::STRSXP if extendr_ffi::ALTREP(x) == 0 => {
+                        texts.push((extendr_ffi::STRING_PTR_RO(x), m, v, at));
+                    }
+                    _ => {
+                        for k in 0..m {
+                            if k % 1024 == 0 {
+                                tick_block();
+                            }
+                            let (i, j) = ((at + k) as R_xlen_t, k as R_xlen_t);
+                            match t {
+                                SEXPTYPE::REALSXP => *REAL(v).add(at + k) = REAL_ELT(x, j),
+                                SEXPTYPE::INTSXP => *INTEGER(v).add(at + k) = INTEGER_ELT(x, j),
+                                SEXPTYPE::LGLSXP => *LOGICAL(v).add(at + k) = LOGICAL_ELT(x, j),
+                                _ => SET_STRING_ELT(v, i, STRING_ELT(x, j)),
+                            }
+                        }
+                    }
+                }
+                at += m;
+            }
+            SHALLOW_DUPLICATE_ATTRIB(v, column[0]);
+            out.push(own(v));
+            Rf_unprotect(1);
+        }
+    }
+    let copy = |ps: &[Part]| {
+        for &p in ps {
+            tick_block();
+            // SAFETY: each part lies within its column, and its range of the new
+            // vector within that vector.
+            unsafe {
+                match p {
+                    Part::Doubles(from, to, m) => std::ptr::copy_nonoverlapping(from, to, m),
+                    Part::Integers(from, to, m) => std::ptr::copy_nonoverlapping(from, to, m),
                 }
             }
-            at += m;
         }
-        SHALLOW_DUPLICATE_ATTRIB(out, parts[0]);
-        let r = own(out);
-        Rf_unprotect(1);
-        r
-    }
+    };
+    let copy_texts = || {
+        for &(from, m, v, at) in &texts {
+            for lo in (0..m).step_by(1024) {
+                tick_block();
+                for k in lo..(lo + 1024).min(m) {
+                    unsafe { SET_STRING_ELT(v, (at + k) as R_xlen_t, *from.add(k)) };
+                }
+            }
+        }
+    };
+    let cells: usize = parts
+        .iter()
+        .map(|p| match p {
+            Part::Doubles(_, _, m) | Part::Integers(_, _, m) => *m,
+        })
+        .sum();
+    beside_r(&parts, cells, !texts.is_empty(), copy, copy_texts);
+    out
 }
 
 /// The R vector of a computed column of the table value `x`; a date-time

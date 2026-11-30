@@ -1437,6 +1437,12 @@ impl<'a> Access<'a> for RView<'a> {
                 | (FieldType::Integer(_), SEXPTYPE::INTSXP)
                 | (FieldType::Double(_), SEXPTYPE::REALSXP)
         );
+        // A character type without a pattern or a closed set of values admits
+        // every text; a string that R marks as ASCII is one, read from its flag
+        // alone. A vector with another string is read string by string.
+        if let FieldType::Character(c) = ty {
+            return c.pattern.is_none() && c.values.is_none() && ascii_or_missing(x);
+        }
         // A double type without bounds or a closed set of values admits every
         // number, which a column known to be finite holds alone.
         let finite_suffices = matches!(
@@ -1730,6 +1736,26 @@ pub(crate) fn with_column_flags<T>(
     let out = f();
     COLUMN_FLAGS.with(|c| c.replace(before));
     out
+}
+
+#[allow(improper_ctypes)]
+unsafe extern "C" {
+    /// R's flag of a `CHARSXP` that holds ASCII alone, set when R makes it.
+    fn Rf_charIsASCII(c: SEXP) -> extendr_ffi::Rboolean;
+}
+
+/// Whether every element of `x`, a character vector that R holds in memory, is
+/// `NA` or a string that R marks as ASCII, read through its array of string
+/// pointers; `false` for another vector, which is then read string by string.
+fn ascii_or_missing(x: SEXP) -> bool {
+    if sexptype(x) != SEXPTYPE::STRSXP || unsafe { extendr_ffi::ALTREP(x) } != 0 {
+        return false;
+    }
+    let n = xlen(x);
+    let na = unsafe { extendr_ffi::R_NaString };
+    let from = unsafe { std::slice::from_raw_parts(extendr_ffi::STRING_PTR_RO(x), n) };
+    from.iter()
+        .all(|&c| c == na || unsafe { Rf_charIsASCII(c) } != extendr_ffi::Rboolean::FALSE)
 }
 
 thread_local! {

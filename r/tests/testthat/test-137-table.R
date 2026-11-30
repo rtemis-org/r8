@@ -1275,6 +1275,19 @@ test_that("a raven's column of doubles is finite unless a call admits more", {
     r8set(Raven(v = rep(1, 200L)), list(z = z)),
     class = "r8_error_value_problems"
   )
+  # A column of texts that R marks as ASCII is read from the marks; one with
+  # another string is read string by string, so bytes that are no text are
+  # refused, and Latin-1 is text.
+  bytes <- rawToChar(as.raw(c(0xff, 0xfe)))
+  Encoding(bytes) <- "bytes"
+  expect_error(
+    r8to_raven(data.frame(s = c(rep("a", 100L), bytes))),
+    class = "r8_error_value_problems"
+  )
+  latin1 <- rawToChar(as.raw(c(0x63, 0x61, 0x66, 0xe9)))
+  Encoding(latin1) <- "latin1"
+  r <- r8to_raven(data.frame(s = c("a", latin1)))
+  expect_identical(enc2utf8(r$s[[2L]]), "caf\u00e9")
   s <- r8summarize(
     Raven(g = c("a", "a", "b"), v = c(1, 1000, 2)),
     list(m = calc(max(exp(v)), type = type_double(infinite = TRUE))),

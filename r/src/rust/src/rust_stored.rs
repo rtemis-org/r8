@@ -243,7 +243,7 @@ pub(crate) fn build(x: SEXP) -> Result<(), (&'static str, String)> {
     }
     let errors = crate::construct::with_cache(|cache| {
         let v = crate::rview::RView::Whole(x);
-        rtemis_r8::validate::validate_access(v, &q, lookup, cache)
+        crate::checks::validate_access(v, &q, lookup, cache)
     });
     if let Some(e) = errors.first() {
         return Err((
@@ -792,7 +792,7 @@ fn checked(
     let errors = guarded_report(|| unsafe {
         extendr_ffi::Rf_protect(x);
         let found = crate::construct::with_cache(|cache| {
-            rtemis_r8::validate::validate_access(crate::rview::RView::Whole(x), q, lookup, cache)
+            crate::checks::validate_access(crate::rview::RView::Whole(x), q, lookup, cache)
         });
         extendr_ffi::Rf_unprotect(1);
         found

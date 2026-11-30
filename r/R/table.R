@@ -1858,6 +1858,8 @@ summary_table <- function(x, by, first, columns, units, names, flags = NULL) {
   for (k in which(lengths(flags) > 0L)) {
     facts[[names[[k]]]] <- c(facts[[names[[k]]]], flags[[k]])
   }
+  # The result is a new table, checked as one: its summaries are new values,
+  # and its keys, one row for each group, are checked with them.
   raven_of(c(keys, columns), if (length(facts) > 0L) facts)
 } # /R8::summary_table
 

@@ -173,6 +173,73 @@ has_tuner <- any(d$kind == "tuner")
 
 This chapter measures R8's table functions on a raven (filters, selections, sorts, binds, computed columns, summaries, sets, and renames), a table's use by R's own functions, and ALTREP inputs, beside the same work in base R and data.table, and, for grouped summaries, collapse, dplyr, and DuckDB. The measurements come from one run of the benchmark of table operations in the r8 repository, [`bench/tables/`](https://github.com/rtemis-org/r8/tree/`r meta$bench_commit`/bench/tables), of R8 `r meta$packages$R8` built from commit `` `r commit` ``, on `r meta$date`: `r meta$machine`, `r meta$memory_gb` GB, `r meta$os`; R `r meta$r`, rustc `r meta$rustc`, data.table `r meta$packages$data.table`, collapse `r meta$packages$collapse`, dplyr `r meta$packages$dplyr`, DuckDB `r meta$packages$duckdb`. The numbers describe that machine; `just bench-tables` reproduces them on another.
 
+## Progress
+
+```{r}
+#| echo: false
+#| results: asis
+# The runs of the tier `quick` that `just bench-tables-progress` adds, in the order they
+# started: R8's median time of each operation in each run, and the last run's
+# time over the first's.
+progress_dir <- Sys.getenv("R8_BENCH_PROGRESS")
+progress_runs <- if (nzchar(progress_dir) && dir.exists(progress_dir)) {
+  Sys.glob(file.path(progress_dir, "*-quick.tables.jsonl"))
+} else {
+  character()
+}
+progress_time_text <- function(s) {
+  if (is.na(s)) {
+    ""
+  } else if (s < 1e-3) {
+    sprintf("%.1f \u00b5s", s * 1e6)
+  } else {
+    sprintf("%.2f ms", s * 1e3)
+  }
+}
+if (length(progress_runs) == 0L) {
+  cat("No run of the tier `quick` is in the progress directory; `just bench-tables-progress <library> <label>` adds one.\n")
+} else {
+  progress_metas <- lapply(sub("\\.jsonl$", ".meta.json", progress_runs), jsonlite::fromJSON, simplifyVector = FALSE)
+  progress_started <- vapply(progress_metas, function(m) as.character(m$started %||% m$date %||% ""), "")
+  progress_runs <- progress_runs[order(progress_started)]
+  progress_metas <- progress_metas[order(progress_started)]
+  progress_labels <- vapply(progress_metas, function(m) as.character(m$label), "")
+  progress_medians_of <- function(f) {
+    x <- jsonlite::stream_in(file(f), verbose = FALSE)
+    x <- x[x$system == "R8" & x$metric == "time", , drop = FALSE]
+    key <- paste(x$scenario, sprintf("%.0f", x$rows), x$columns, x$missing, sep = "|")
+    tapply(x$value, key, stats::median)
+  }
+  progress_med <- lapply(progress_runs, progress_medians_of)
+  progress_keys <- sort(unique(unlist(lapply(progress_med, names))))
+  progress_parts <- do.call(rbind, strsplit(progress_keys, "|", fixed = TRUE))
+  progress_tab <- data.frame(
+    Operation = progress_parts[, 1L],
+    Table = sprintf(
+      "%s x %s%s",
+      format(as.numeric(progress_parts[, 2L]), big.mark = ",", scientific = FALSE, trim = TRUE),
+      progress_parts[, 3L],
+      ifelse(progress_parts[, 4L] == "TRUE", ", 5% missing", "")
+    ),
+    check.names = FALSE
+  )
+  for (i in seq_along(progress_med)) {
+    progress_tab[[progress_labels[[i]]]] <- vapply(progress_keys, function(k) progress_time_text(unname(progress_med[[i]][k])), "")
+  }
+  if (length(progress_med) > 1L) {
+    progress_ratio <- unname(progress_med[[length(progress_med)]][progress_keys] / progress_med[[1L]][progress_keys])
+    progress_tab[["Last / first"]] <- ifelse(is.na(progress_ratio), "", sprintf("%.2f", progress_ratio))
+  }
+  cat(
+    "R8 alone, on its default threads, in each run of the tier `quick` in the progress directory, in the order the runs started: ",
+    paste0("`", progress_labels, "`", collapse = ", "),
+    ". Each figure is the median time of the run's rounds; the last column is the last run's time over the first's.\n\n",
+    sep = ""
+  )
+  print(knitr::kable(progress_tab, align = c("l", "l", rep("r", ncol(progress_tab) - 2L)), row.names = FALSE))
+}
+```
+
 ## Summary
 
 @tbl-summary sets R8 beside base R and data.table on a table of `r rows_text(R)` rows and `r W` columns without missing cells. Each row is one operation; the times are medians of alternated runs, and the peak memory is the most resident memory a run holds beyond the table it starts from.
@@ -256,6 +323,7 @@ A table of the run has `r paste(vapply(sort(unique(tables$rows)), rows_text, "")
 | Rows and mean of `d1` by `s1` | `r8summarize(v, list(n = calc(n()), m = calc(mean(d1, na.rm = TRUE))), by = "s1")` | `table()` and `tapply()` | `dt[, list(n = .N, m = mean(d1, na.rm = TRUE)), keyby = s1]` |
 | Set a column from a vector | `r8set(v, list(z = z))` | `d$z <- z` | `dt[, z := z]` |
 | Rename one column | `r8rename(v, "d1", "d1_new")` | `names(d)[1] <- "d1_new"` | `setnames(dt, 1, "d1_new")` |
+| A table from a data frame | `r8to_raven(d)` | | `as.data.table(d)` |
 | `as.data.frame()` and `lm(d1 ~ d2 + i1 + l1)` | of the raven | of the data frame | of the data.table |
 
 A sort by three keys of numbers orders by `i1`, `i2`, and `d1`, and one by three keys of texts by `s1`, `s2`, and `s3`; the 2 columns hold one key of each kind, so the sorts by three keys, and `lm()`, run at 50 columns alone. The rule is a value made once (`rule(d1 < q)`, with `q` the quantile of the standard normal at 1%, 50%, or 99%); `calc()` is written inside each call. Base R's `[` with `which()` leaves out the rows where `d1` is missing, as R8's filter and data.table's do. Base R's and data.table's sorts put missing cells last, as R8's does; all three sort strings by code point.
@@ -275,6 +343,7 @@ R8's work in each operation is of four kinds: the operation itself (compiling an
 | Rows and mean by a key | Checks the key column; compiles and evaluates each summary as a computed column; gives a raven whose key column keeps its facts. |
 | Set a column from a vector | Checks that the vector is of a kind that a column holds, that its length is the table's rows, that a double column's values are finite or missing, and the rules of the table's type that read the column; shares the other columns without reading them. |
 | Rename | Checks that the new name is not empty, does not begin with `$`, and is distinct; checks no data where the new name is not one of the table type's declared columns. |
+| A table from a data frame | Checks every column, since values that enter R8 are not known to satisfy its types: a double column's values are finite or missing, a character column's strings are text (read from R's ASCII marks where every string has one, and string by string otherwise), a factor's codes lie within its levels; shares the columns without a copy. data.table's `as.data.table()` copies the columns and checks none. |
 | `as.data.frame()` and `lm()` | Gives a data frame that shares the raven's columns. |
 
 The code of every operation, as the benchmark runs it, from `bench/tables/scenarios.R` at the run. `D$v` is the raven, `D$d` the data frame, and `D$dt` the data.table; `S` holds what the operation's setup builds, outside the time.

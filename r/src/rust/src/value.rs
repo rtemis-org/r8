@@ -766,7 +766,7 @@ fn updated(
     let v = variant.as_deref().unwrap_or("");
     let errors = crate::construct::with_cache(|cache| {
         let draft = crate::rview::RView::Draft(xs, v);
-        rtemis_r8::validate::validate_access(draft, &q, lookup, cache)
+        crate::checks::validate_access(draft, &q, lookup, cache)
     });
     if !errors.is_empty() {
         return Err(Refused::Invalid(q.to_string(), errors));

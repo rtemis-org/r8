@@ -28,6 +28,7 @@ use std::os::raw::c_int;
 use std::rc::Rc;
 use std::sync::atomic::Ordering;
 
+use crate::checks::validate_field_access;
 use extendr_api::prelude::*;
 use extendr_api::{Error, Result};
 use extendr_ffi::{
@@ -40,7 +41,7 @@ use rtemis_r8::ir::{
 use rtemis_r8::name::QualifiedName;
 use rtemis_r8::problem::Segment;
 use rtemis_r8::rules::{DocumentSet, TypeLookup};
-use rtemis_r8::validate::{ValueError, validate_field_access};
+use rtemis_r8::validate::ValueError;
 
 use crate::construct::{GENERATION, normalize, problems, with_cache};
 

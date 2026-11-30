@@ -1593,7 +1593,7 @@ fn r8_value_identity(x: Robj) -> Result<List> {
         let lookup: &dyn TypeLookup = &*docs;
         let v = crate::rview::RView::Whole(xs);
         let errors = crate::construct::with_cache(|cache| {
-            rtemis_r8::validate::validate_access(v, &q, lookup, cache)
+            crate::checks::validate_access(v, &q, lookup, cache)
         });
         if !errors.is_empty() {
             return Ok(list!(errors = errors_list(&errors)));
@@ -1623,7 +1623,7 @@ fn r8_value_hash(x: Robj) -> Result<Robj> {
         let lookup: &dyn TypeLookup = &*docs;
         let v = crate::rview::RView::Whole(xs);
         let errors = crate::construct::with_cache(|cache| {
-            rtemis_r8::validate::validate_access(v, &q, lookup, cache)
+            crate::checks::validate_access(v, &q, lookup, cache)
         });
         if !errors.is_empty() {
             return Ok(list!(errors = errors_list(&errors)).into());
@@ -1695,7 +1695,7 @@ fn r8_value_to_document(x: Robj, declarations: bool) -> Result<List> {
         let lookup: &dyn TypeLookup = &*docs;
         let v = crate::rview::RView::Whole(xs);
         let errors = crate::construct::with_cache(|cache| {
-            rtemis_r8::validate::validate_access(v, &q, lookup, cache)
+            crate::checks::validate_access(v, &q, lookup, cache)
         });
         if !errors.is_empty() {
             return Ok(list!(errors = errors_list(&errors)));
@@ -1935,12 +1935,7 @@ fn r8_resolve_value(fields: Robj, type_name: crate::utf8::Utf8) -> Result<List> 
             return Ok(list!(errors = errors_list(&errors)));
         }
         let problems = crate::construct::with_cache(|cache| {
-            rtemis_r8::validate::validate_access(
-                crate::rview::RView::Draft(ws, ""),
-                &q,
-                lookup,
-                cache,
-            )
+            crate::checks::validate_access(crate::rview::RView::Draft(ws, ""), &q, lookup, cache)
         });
         if !problems.is_empty() {
             return Ok(list!(errors = errors_list(&problems)));
@@ -1971,7 +1966,7 @@ fn r8_check_object(x: Robj, columns: Robj, r#type: Robj, name: crate::utf8::Utf8
         let docs = registry().snapshot();
         let lookup: &dyn TypeLookup = &*docs;
         let mut errors = crate::construct::with_cache(|cache| {
-            use rtemis_r8::validate::{validate_access, validate_field_access};
+            use crate::checks::{validate_access, validate_field_access};
             if crate::rview::is_null(columns) {
                 let v = crate::rview::RView::Whole(xs);
                 return validate_field_access(v, &ty, lookup, cache);
@@ -2016,7 +2011,7 @@ fn r8_value_check(x: Robj) -> Result<Robj> {
         let (q, docs) = value_type(xs)?;
         let lookup: &dyn TypeLookup = &*docs;
         let errors = crate::construct::with_cache(|cache| {
-            rtemis_r8::validate::validate_access(crate::rview::RView::Whole(xs), &q, lookup, cache)
+            crate::checks::validate_access(crate::rview::RView::Whole(xs), &q, lookup, cache)
         });
         if errors.is_empty() {
             Ok(().into())

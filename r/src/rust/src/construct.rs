@@ -18,6 +18,7 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
 
+use crate::checks::validate_access;
 use extendr_api::SEXP;
 use extendr_api::prelude::*;
 use extendr_api::{Error, Result};
@@ -30,7 +31,7 @@ use rtemis_r8::access::Access;
 use rtemis_r8::ir::{FieldDef, FieldType, TypeDef, VariantKind};
 use rtemis_r8::name::QualifiedName;
 use rtemis_r8::rules::TypeLookup;
-use rtemis_r8::validate::{RuleCache, ValueError, validate_access};
+use rtemis_r8::validate::{RuleCache, ValueError};
 
 use crate::declare::registry;
 use crate::rview::*;
@@ -1193,7 +1194,7 @@ fn replaced(x: &Robj, changes: &[(&str, SEXP)]) -> Result<Replaced> {
             continue;
         }
         let mut found = with_cache(|cache| {
-            rtemis_r8::validate::validate_field_access(RView::Whole(vs), &f.ty, lookup, cache)
+            crate::checks::validate_field_access(RView::Whole(vs), &f.ty, lookup, cache)
         });
         if !found.is_empty() {
             for e in &mut found {

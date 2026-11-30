@@ -152,7 +152,7 @@ fn default_value(
             let lookup: &dyn TypeLookup = lookup;
             let view = crate::rview::RView::Whole(x);
             let errors = crate::construct::with_cache(|cache| {
-                rtemis_r8::validate::validate_field_access(view, ty, lookup, cache)
+                crate::checks::validate_field_access(view, ty, lookup, cache)
             });
             match errors.iter().find(|e| e.code != "unknown_type") {
                 Some(e) => Err(invalid(&format!("{path}{}", e.path), &e.message)),

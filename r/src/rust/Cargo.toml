@@ -23,6 +23,8 @@ path = 'document.rs'
 [features]
 oracle = []
 alloc-stats = []
+# For the table benchmark alone: every check of values reports no problem.
+unchecked = []
 
 [dependencies]
 extendr-api = '0.9'

@@ -93,16 +93,21 @@ bench-publish docs="~/Docs/docs-rtemis/src/r/r8" commit=`git rev-parse --short H
 bench-tables *args:
     sh bench/tables/bench.sh {{ args }}
 
-# Install the release build of R8 into a library for bench-tables-compare; mode=cold builds from an empty Cargo target directory and times it
-bench-tables-install library mode="warm":
-    sh bench/tables/install.sh {{ library }} {{ mode }}
+# Install the release build of R8 into a library for bench-tables-compare; mode=cold builds from an empty Cargo target directory and times it; checks=unchecked builds R8 whose checks of values report no problem, to measure their time
+bench-tables-install library mode="warm" checks="checked":
+    sh bench/tables/install.sh {{ library }} {{ mode }} {{ checks }}
 
 # Compare R8 in two libraries on the table benchmark: baseline=<library> candidate=<library> out=<stem>, and `quick` for the tier `quick`
 bench-tables-compare *args:
     Rscript --vanilla bench/tables/compare.R {{ args }}
 
+# Run the tier `quick` of the table benchmark (R8 alone, about 80 s) against an installed library, add it to the progress under target/bench-tables/progress as <label>, and render the report: just bench-tables-progress <library> <label>
+bench-tables-progress library label stem="target/bench-baseline/f496ff9/results/f496ff9":
+    sh bench/tables/bench.sh quick library={{ library }} label={{ label }} out=target/bench-tables/progress
+    just bench-tables-report {{ stem }}
+
 # Render the report of a run of the table benchmark (the stem of its files) from bench/tables/report.qmd into a local HTML file under out
 bench-tables-report stem out="target/bench-tables":
     test -f "{{ stem }}.tables.jsonl"
     mkdir -p {{ out }}
-    R8_BENCH_STEM="$(cd "$(dirname '{{ stem }}')" && pwd)/$(basename '{{ stem }}')" quarto render bench/tables/report.qmd --output-dir "$(cd {{ out }} && pwd)"
+    R8_BENCH_STEM="$(cd "$(dirname '{{ stem }}')" && pwd)/$(basename '{{ stem }}')" R8_BENCH_PROGRESS="$PWD/target/bench-tables/progress" quarto render bench/tables/report.qmd --output-dir "$(cd {{ out }} && pwd)"

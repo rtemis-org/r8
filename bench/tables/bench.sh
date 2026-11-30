@@ -10,7 +10,8 @@
 # bench/results/<commit>.tables.jsonl and <commit>.tables.meta.json. On a
 # tree with uncommitted changes it requires `label=<label>` and
 # `out=<directory>` outside bench/results, and writes
-# <directory>/<label>.tables.jsonl and <label>.tables.meta.json. The argument
+# <directory>/<label>.tables.jsonl and <label>.tables.meta.json, as it does on
+# any tree given `out=` (and `label=`). The argument
 # `quick` runs the tier `quick` (matrix.R) and adds `-quick` to the stem. With
 # `library=<path>`, it runs against that library and installs nothing. Every
 # other `key=value` argument passes to run.R. `just bench-tables` runs this
@@ -35,7 +36,8 @@ for a in "$@"; do
 done
 
 sha=$(git rev-parse --short HEAD)
-if [ -z "$(git status --porcelain)" ]; then
+clean=$([ -z "$(git status --porcelain)" ] && echo yes || echo no)
+if [ -z "$out" ] && [ "$clean" = yes ]; then
   label=${label:-$sha}
   stem="bench/results/$label$tier"
 else
@@ -47,8 +49,10 @@ else
   out=$(cd "$out" && pwd)
   case "$out" in
     "$PWD"/bench/results*)
-      echo "The results of a tree with uncommitted changes go outside bench/results." >&2
-      exit 1
+      if [ "$clean" = no ]; then
+        echo "The results of a tree with uncommitted changes go outside bench/results." >&2
+        exit 1
+      fi
       ;;
   esac
   stem="$out/$label$tier"
