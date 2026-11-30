@@ -57,6 +57,10 @@ pub struct ValueError {
     pub found: Option<crate::rules::Shown>,
     /// The nearest allowed name or value.
     pub suggestion: Option<String>,
+    /// The kind of the value that a constraint of a scalar type holds, as the
+    /// noun phrase of what a message expects (`an integer`, `a number`, `a
+    /// string`, `a date`, `a date-time`); `None` for another problem.
+    pub noun: Option<&'static str>,
 }
 
 /// The number of violations of one rule in one validation that carry a
@@ -449,6 +453,9 @@ struct Validator<'l, 'c> {
     sensitive: u32,
     /// The nesting of the value being checked.
     nesting: u32,
+    /// The kind of the scalar being checked, which a problem of its
+    /// constraints records ([`ValueError::noun`]).
+    noun: Option<&'static str>,
 }
 
 impl<'l, 'c> Validator<'l, 'c> {
@@ -463,6 +470,7 @@ impl<'l, 'c> Validator<'l, 'c> {
             cache,
             sensitive: 0,
             nesting: 0,
+            noun: None,
         }
     }
 
@@ -533,8 +541,16 @@ impl<'l> Validator<'l, '_> {
             problem: Some(problem),
             found,
             suggestion,
+            noun: self.noun,
             ..ValueError::default()
         });
+    }
+
+    /// `check` with `noun` as the kind of the scalar being checked.
+    fn as_noun(&mut self, noun: &'static str, check: impl FnOnce(&mut Self)) {
+        let before = self.noun.replace(noun);
+        check(self);
+        self.noun = before;
     }
 
     fn form(&mut self, f: Form, path: &P) {
@@ -941,6 +957,10 @@ impl<'l> Validator<'l, '_> {
     }
 
     fn integer(&mut self, c: &IntegerType, x: i64, path: &P) {
+        self.as_noun("an integer", |v| v.integer_checks(c, x, path));
+    }
+
+    fn integer_checks(&mut self, c: &IntegerType, x: i64, path: &P) {
         if !(INT_MIN..=INT_MAX).contains(&x) {
             return self.report(
                 "out_of_range",
@@ -975,6 +995,10 @@ impl<'l> Validator<'l, '_> {
     }
 
     fn double(&mut self, c: &DoubleType, x: f64, path: &P) {
+        self.as_noun("a number", |v| v.double_checks(c, x, path));
+    }
+
+    fn double_checks(&mut self, c: &DoubleType, x: f64, path: &P) {
         if x.is_nan() {
             if !c.nan {
                 self.report(
@@ -1076,6 +1100,10 @@ impl<'l> Validator<'l, '_> {
     }
 
     fn character(&mut self, c: &CharacterType, s: &str, path: &P) {
+        self.as_noun("a string", |v| v.character_checks(c, s, path));
+    }
+
+    fn character_checks(&mut self, c: &CharacterType, s: &str, path: &P) {
         if s.contains('\0') {
             return self.report("nul_character", path, Problem::NoNul, None, None);
         }
@@ -1083,12 +1111,20 @@ impl<'l> Validator<'l, '_> {
     }
 
     fn date(&mut self, d: i64, path: &P) {
+        self.as_noun("a date", |v| v.date_checks(d, path));
+    }
+
+    fn date_checks(&mut self, d: i64, path: &P) {
         if !(DATE_MIN_DAYS..=DATE_MAX_DAYS).contains(&d) {
             self.report("invalid_date", path, Problem::DateRange, None, None);
         }
     }
 
     fn datetime(&mut self, m: i64, path: &P) {
+        self.as_noun("a date-time", |v| v.datetime_checks(m, path));
+    }
+
+    fn datetime_checks(&mut self, m: i64, path: &P) {
         if !(-POSIXCT_MICROS..=POSIXCT_MICROS).contains(&m) {
             self.report("invalid_posixct", path, Problem::DateTimeRange, None, None);
         }

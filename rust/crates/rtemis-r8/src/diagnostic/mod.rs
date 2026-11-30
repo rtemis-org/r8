@@ -32,6 +32,7 @@
 pub mod call;
 pub mod catalog;
 pub mod facts;
+pub mod problems;
 
 use serde_json::Value;
 

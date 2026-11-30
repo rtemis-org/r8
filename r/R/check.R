@@ -53,7 +53,7 @@ signature_abort <- function(key, ...) {
 #' Signal the problems of a call's arguments
 #'
 #' Names an argument that the call omitted by its default: "`n`, its default
-#' `length(x)`, must be at least 1; found 0."
+#' `length(x)`".
 #'
 #' @param key Character: `"Trait|method"`, or a function's qualified name.
 #' @param res The problems, of class `r8_problems`.
@@ -83,6 +83,14 @@ argument_abort <- function(key, res, env) {
         identical(fmls[[p]], quote(expr = ))
     ) {
       next
+    }
+    if (!is.null(errors[["subject"]])) {
+      errors[["subject"]][[i]] <- paste0(
+        errors[["subject"]][[i]],
+        ", its default `",
+        deparse1(fmls[[p]]),
+        "`"
+      )
     }
     where <- paste0("`", errors[["where"]][[i]], "`")
     if (startsWith(errors[["message"]][[i]], where)) {

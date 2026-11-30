@@ -540,20 +540,20 @@ coercion_hints <- function(errors, inputs, table = FALSE) {
     }
     obj <- inputs[[where]]
     out[[i]] <- if (code %in% c("missing_value", "na_value")) {
-      "`option()` admits a missing value."
+      "admit a missing value with `option()` in the type"
     } else if (
       code %in% c("type_mismatch", "r_type", "r_attributes") && is.factor(obj)
     ) {
-      "`as.character()` gives its labels."
+      "give the factor's labels with `as.character()`"
     } else if (code == "r_attributes") {
-      "`r8conform()` removes them."
+      "remove the attributes with `r8conform()`"
     } else if (
       table &&
         code %in% c("type_mismatch", "r_type") &&
         is.character(obj) &&
         !grepl("must be a character", msg, fixed = TRUE)
     ) {
-      "`R8.io::r8set_types()` reads texts as their types."
+      "read the texts as their types with `R8.io::r8set_types()`"
     } else if (
       code %in%
         c("type_mismatch", "r_type") &&
@@ -564,7 +564,7 @@ coercion_hints <- function(errors, inputs, table = FALSE) {
         obj == round(obj) &&
         abs(obj) <= .Machine[["integer.max"]]
     ) {
-      paste0("The integer is `", format(obj, scientific = FALSE), "L`.")
+      paste0("write the integer as `", format(obj, scientific = FALSE), "L`")
     } else {
       NA_character_
     }
@@ -573,33 +573,70 @@ coercion_hints <- function(errors, inputs, table = FALSE) {
 } # /R8::coercion_hints
 
 
+# %% problem_items ----
+#' The problems of a value as a message groups them
+#'
+#' The binding gives each problem's subject, place, expected value, and received
+#' value (`errors_list()`, `rtemis_r8::diagnostic::problems::Item`); a problem
+#' without them takes its path as its subject and its message as what is
+#' expected.
+#'
+#' @param errors List: As `problems_message()` takes it.
+#'
+#' @return List: `subject`, `place`, `row`, `code`, `expected`, `received`,
+#'   `nearest`, `rename`, and `note`.
+#'
+#' @keywords internal
+#' @noRd
+problem_items <- function(errors) {
+  n <- length(errors[["code"]])
+  na <- rep(NA_character_, n)
+  if (!is.null(errors[["subject"]])) {
+    out <- errors[c(
+      "subject",
+      "place",
+      "row",
+      "code",
+      "expected",
+      "received",
+      "nearest",
+      "rename",
+      "note"
+    )]
+    # `options(r8.show_values = FALSE)` withholds the values that rules read.
+    if (isFALSE(getOption("r8.show_values"))) {
+      rule <- out[["code"]] %in% c("rule_violation", "rule_error")
+      out[["received"]][rule] <- NA_character_
+    }
+    return(out)
+  }
+  where <- errors[["where"]] %||% sub("^/", "", errors[["path"]] %||% na)
+  list(
+    subject = ifelse(nzchar(where), paste0("`", where, "`"), "the value"),
+    place = na,
+    row = rep(FALSE, n),
+    code = errors[["code"]],
+    expected = errors[["message"]],
+    received = na,
+    nearest = na,
+    rename = rep(FALSE, n),
+    note = na
+  )
+} # /R8::problem_items
+
+
 # %% nan_hint ----
 #' The hint for a value that is NaN
 #'
 #' @param inputs Named list: The R objects given for the fields.
 #' @param where Character: The path of the value.
 #'
-#' @return Character: The number of the elements that are `NaN`, for a vector given
-#'   for a field, and what admits them.
+#' @return Character: The suggestion that admits NaN.
 #'
 #' @keywords internal
 #' @noRd
 nan_hint <- function(inputs, where) {
-  given <- inputs[[sub("\\[\\[[0-9]+\\]\\]$", "", where)]]
-  n <- length(given)
-  count <- if (is.double(given) && n > 1L) sum(is.nan(given)) else 0L
-  paste0(
-    if (count > 0L) {
-      paste0(
-        format(count, big.mark = ","),
-        " of ",
-        format(n, big.mark = ","),
-        " elements",
-        if (count == 1L) " is NaN. " else " are NaN. "
-      )
-    },
-    "Where a calculation may give no number, `nan = TRUE` in the type admits NaN."
-  )
+  "admit NaN with `nan = TRUE` in the type, where a calculation may give no number"
 } # /R8::nan_hint
 
 
@@ -652,12 +689,14 @@ rules_skipped <- function(errors, type_name, variant = "") {
 #' @param key Character: The key of the error: `"value_problems"` for a value,
 #'   `"value_problems_argument"` for the arguments of a call, and
 #'   `"value_problems_result"` for a result.
-#' @param closing Optional character: The last line.
+#' @param closing Optional character: Suggestions after those of the problems,
+#'   each beginning with its action.
 #' @param fun Optional character: The qualified name of the function that
 #'   refused, the condition's `function`.
 #'
 #' @return Does not return; signals the error of `key`, whose field `problems`
-#'   holds `problems_data(errors)`.
+#'   holds `problems_data(errors)`; the dispatcher groups the problems
+#'   (`problem_items()`).
 #'
 #' @keywords internal
 #' @noRd
@@ -675,8 +714,11 @@ value_abort <- function(
   closing = NULL,
   fun = NULL
 ) {
-  errors[["hint"]] <- coercion_hints(errors, inputs, table)
-  n <- length(unique(problem_keys(errors)))
+  errors[["hint"]] <- hints <- coercion_hints(errors, inputs, table)
+  # The call that admits non-finite values covers the hint of NaN.
+  if (any(grepl("admits these values", closing, fixed = TRUE))) {
+    hints <- hints[hints != nan_hint(NULL, NULL)]
+  }
   skipped <- rules_skipped(errors, type_name, variant)
   r8_fail(
     key,
@@ -684,8 +726,8 @@ value_abort <- function(
     label = label,
     assignment = assignment,
     source = source,
-    n = n,
-    problems = problems_message(errors),
+    items = problem_items(errors),
+    hints = unique(hints[!is.na(hints)]),
     skipped = skipped,
     closing = closing,
     `function` = fun,

@@ -1,0 +1,531 @@
+//! A value's problems, grouped for a message: one group for each subject and
+//! code, with its number of problems, its first rows or paths, and the lines
+//! `Expected:` and `Received:`; the suggestions follow every group.
+//!
+//! ```text
+//! `global::P` has 5 invalid values in 2 columns. [value_problems]
+//!   `age`: 2 values at rows 1, 4 [below_min]
+//!     Expected:   a number at least 0
+//!     Received:   -1, -3
+//!   Suggestion: replace "x" with "f", the nearest allowed value of `sex`
+//! ```
+//!
+//! spec: R8/class-system#the-messages-of-r8s-errors-in-r
+
+use crate::problem::{Problem, Segment, Syntax};
+use crate::rules::Shown;
+use crate::validate::ValueError;
+
+/// The rows, the paths, and the values that a group lists before it elides the
+/// rest.
+const LISTED: usize = 5;
+
+/// The suggestions of nearest values that one group gives at most.
+const NEAREST: usize = 3;
+
+/// One problem of a value, as a message groups it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Item {
+    /// What the problem is of: a column, a field, or a rule, as the host writes
+    /// it.
+    pub subject: String,
+    /// Where in the subject: a row from 1, or a path as the host writes it;
+    /// `None` for the subject itself.
+    pub place: Option<String>,
+    /// Whether `place` is a row of a table.
+    pub row: bool,
+    /// The problem's code.
+    pub code: String,
+    /// What the value is expected to be.
+    pub expected: String,
+    /// The value received, as the host writes it; `None` where none is shown.
+    pub received: Option<String>,
+    /// The nearest allowed value or name, as the host writes it.
+    pub nearest: Option<String>,
+    /// Whether `nearest` is a name, which a rename gives, rather than a value.
+    pub rename: bool,
+    /// The message that a rule declares, which its group shows under its line.
+    pub note: Option<String>,
+}
+
+impl Item {
+    /// The item of the problem `e`, written in the syntax `s`.
+    pub fn of(e: &ValueError, s: &dyn Syntax) -> Item {
+        let seg = &e.segments;
+        let (subject, place, row) = place_of(seg, s);
+        let mut item = Item {
+            subject,
+            place,
+            row,
+            code: e.code.to_string(),
+            expected: e.message.clone(),
+            received: e.found.as_ref().map(|f| s.shown(f)),
+            nearest: None,
+            rename: false,
+            note: None,
+        };
+        if matches!(e.code, "rule_violation" | "rule_error") {
+            item.note = Some(e.message.clone()).filter(|m| !m.is_empty());
+            item.subject = match (&e.rule, e.rule_index) {
+                (Some(id), _) => format!("rule {}", s.name(id.as_str())),
+                (None, Some(i)) => format!("rule {}", i + 1),
+                (None, None) => "a rule".to_string(),
+            };
+            if let Some(d) = e.diagnosis.as_deref() {
+                if let Some(inv) = &d.invariant {
+                    let mut t = crate::rules::text::text(inv);
+                    if let Some(w) = &d.when {
+                        t.push_str(&format!(", when {}", crate::rules::text::text(w)));
+                    }
+                    item.expected = t;
+                }
+                // The element of `all()` that fails, or each field that the rule read.
+                if let Some(x) = &d.element {
+                    item.received = Some(s.shown(x));
+                } else {
+                    let read: Vec<String> = d
+                        .fields
+                        .iter()
+                        .map(|(path, v)| {
+                            let p = plain(&s.path(path)).to_string();
+                            match v {
+                                Shown::Length(n) => format!("length({p}) = {n}"),
+                                Shown::Dim(dims) => format!(
+                                    "dim({p}) = {}",
+                                    dims.iter()
+                                        .map(u64::to_string)
+                                        .collect::<Vec<_>>()
+                                        .join(" x ")
+                                ),
+                                _ => format!("{p} = {}", s.shown(v)),
+                            }
+                        })
+                        .collect();
+                    if !read.is_empty() {
+                        item.received = Some(read.join(", "));
+                    }
+                }
+            }
+            return item;
+        }
+        let Some(problem) = &e.problem else {
+            return item;
+        };
+        if let Some(x) = problem.expected(e.noun, s) {
+            item.expected = x;
+            item.nearest = e
+                .suggestion
+                .as_ref()
+                .map(|n| s.lit(&crate::problem::Lit::Str(n.clone())));
+            return item;
+        }
+        let whole = if seg.is_empty() {
+            "the value".to_string()
+        } else {
+            s.path(seg)
+        };
+        match problem {
+            Problem::Required => {
+                item.expected = format!("the field {whole}");
+                item.received = Some(format!("no {whole}"));
+            }
+            Problem::UnknownField { of, names } => {
+                item.expected = if names.is_empty() {
+                    format!("a field of `{of}`")
+                } else {
+                    let n: Vec<String> = names.iter().map(|x| s.name(x)).collect();
+                    format!("a field of `{of}`: {}", n.join(", "))
+                };
+                item.received = Some(whole);
+                item.nearest = e.suggestion.as_ref().map(|n| s.name(n));
+                item.rename = true;
+            }
+            Problem::UnknownColumn { names } => {
+                item.expected = if names.is_empty() {
+                    "a column of the table".to_string()
+                } else {
+                    let n: Vec<String> = names.iter().map(|x| s.name(x)).collect();
+                    format!("a column of the table: {}", n.join(", "))
+                };
+                item.received = Some(whole);
+                item.nearest = e.suggestion.as_ref().map(|n| s.name(n));
+                item.rename = true;
+            }
+            Problem::Repeats { first } => {
+                item.expected = "a value that repeats no other".to_string();
+                item.received = Some(format!(
+                    "{}, as {}",
+                    item.received
+                        .clone()
+                        .unwrap_or_else(|| "a value".to_string()),
+                    s.path(first)
+                ));
+            }
+            Problem::Attributes(names) => {
+                item.expected = "a value without attributes of its own".to_string();
+                let n: Vec<String> = names
+                    .iter()
+                    .map(|x| s.lit(&crate::problem::Lit::Str(x.clone())))
+                    .collect();
+                item.received = Some(format!("the attributes {}", n.join(", ")));
+            }
+            Problem::UnknownType(t) => {
+                item.expected = "a value of a registered type".to_string();
+                item.received = Some(format!("a value of `{t}`"));
+            }
+            Problem::Text(t) if e.code == "not_unique" => {
+                item.expected = "a value that no other row holds".to_string();
+                if item.received.is_none() {
+                    item.received = Some(t.clone());
+                }
+            }
+            Problem::Text(t) => item.expected = t.clone(),
+            _ => {}
+        }
+        item
+    }
+}
+
+/// A path written as code, without its quotes.
+fn plain(path: &str) -> &str {
+    path.trim_matches('`')
+}
+
+/// The subject of the problem at `seg`, its place, and whether the place is a
+/// row: a table's cell is its column, at any depth, and its row; a field or a
+/// column alone is itself; a deeper path is its first part and the whole path.
+fn place_of(seg: &[Segment], s: &dyn Syntax) -> (String, Option<String>, bool) {
+    match seg {
+        [] => ("the value".to_string(), None, false),
+        [Segment::Element(i)] => ("the table".to_string(), Some((i + 1).to_string()), true),
+        [.., Segment::Column(_), Segment::Element(i)] => (
+            s.path(&seg[..seg.len() - 1]),
+            Some((i + 1).to_string()),
+            true,
+        ),
+        [_] => (s.path(seg), None, false),
+        _ => {
+            let (subject, whole) = (s.path(&seg[..1]), s.path(seg));
+            // A part of the host's form that its path does not write, such as
+            // an enum's tag, is the field itself.
+            let place = (whole != subject).then_some(whole);
+            (subject, place, false)
+        }
+    }
+}
+
+/// The problems of one subject and one code.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Group {
+    /// The subject.
+    pub subject: String,
+    /// The code.
+    pub code: String,
+    /// What a value is expected to be.
+    pub expected: String,
+    /// Whether the places are rows.
+    pub row: bool,
+    /// The places, in order, each once.
+    pub places: Vec<String>,
+    /// The number of problems.
+    pub count: usize,
+    /// The distinct values received, in the order they come, with their counts.
+    pub values: Vec<(String, usize)>,
+    /// The values received with their nearest allowed value or name, each once.
+    pub nearest: Vec<(String, String)>,
+    /// Whether the nearest are names.
+    pub rename: bool,
+    /// The message that a rule declares.
+    pub note: Option<String>,
+}
+
+/// The groups of `items`: one for each subject, code, and expectation, in the
+/// order of their first item.
+pub fn grouped(items: &[Item]) -> Vec<Group> {
+    let mut out: Vec<Group> = Vec::new();
+    for it in items {
+        let at = out.iter().position(|g| {
+            g.subject == it.subject && g.code == it.code && g.expected == it.expected
+        });
+        let g = match at {
+            Some(i) => &mut out[i],
+            None => {
+                out.push(Group {
+                    subject: it.subject.clone(),
+                    code: it.code.clone(),
+                    expected: it.expected.clone(),
+                    row: it.row,
+                    places: Vec::new(),
+                    count: 0,
+                    values: Vec::new(),
+                    nearest: Vec::new(),
+                    rename: it.rename,
+                    note: it.note.clone(),
+                });
+                out.last_mut().expect("a group")
+            }
+        };
+        g.count += 1;
+        if let Some(p) = &it.place
+            && !g.places.contains(p)
+        {
+            g.places.push(p.clone());
+        }
+        if let Some(v) = &it.received {
+            match g.values.iter_mut().find(|(x, _)| x == v) {
+                Some((_, n)) => *n += 1,
+                None => g.values.push((v.clone(), 1)),
+            }
+            if let Some(n) = &it.nearest
+                && !g.nearest.iter().any(|(x, _)| x == v)
+            {
+                g.nearest.push((v.clone(), n.clone()));
+            }
+        }
+    }
+    out
+}
+
+/// The first items of `items`, then `…` and the total where there are more.
+fn elided(items: &[String], total_word: &str) -> String {
+    let shown = items
+        .iter()
+        .take(LISTED)
+        .cloned()
+        .collect::<Vec<_>>()
+        .join(", ");
+    if items.len() > LISTED {
+        format!("{shown}, … ({} {total_word})", items.len())
+    } else {
+        shown
+    }
+}
+
+impl Group {
+    /// The group's line: its subject, its count and places, and its code.
+    fn line(&self) -> String {
+        if self.places.is_empty() {
+            return format!("{} [{}]", self.subject, self.code);
+        }
+        let values = if self.count == 1 { "value" } else { "values" };
+        let at = if self.row {
+            let rows = if self.places.len() == 1 {
+                "row"
+            } else {
+                "rows"
+            };
+            format!("{rows} {}", elided(&self.places, "in total"))
+        } else {
+            elided(&self.places, "in total")
+        };
+        format!(
+            "{}: {} {values} at {at} [{}]",
+            self.subject, self.count, self.code
+        )
+    }
+
+    /// The values received, each with its count where one repeats.
+    fn received(&self) -> Option<String> {
+        if self.values.is_empty() {
+            return None;
+        }
+        let counted = self.values.iter().any(|(_, n)| *n > 1);
+        let items: Vec<String> = self
+            .values
+            .iter()
+            .map(|(v, n)| {
+                if counted {
+                    format!("{v} ({n})")
+                } else {
+                    v.clone()
+                }
+            })
+            .collect();
+        Some(elided(&items, "distinct"))
+    }
+}
+
+/// The lines of `groups`: each group's line, indented two spaces, and its
+/// lines `Expected:` and `Received:`, indented four, the labels aligned as a
+/// message aligns its own.
+pub fn detail(groups: &[Group]) -> String {
+    let mut out = Vec::new();
+    for g in groups {
+        out.push(format!("  {}", g.line()));
+        if let Some(n) = &g.note {
+            out.push(format!("    {n}"));
+        }
+        if !g.expected.is_empty() {
+            out.push(format!("    {:<12}{}", "Expected:", g.expected));
+        }
+        if let Some(r) = g.received() {
+            out.push(format!("    {:<12}{}", "Received:", r));
+        }
+    }
+    out.join("\n")
+}
+
+/// The headline of the problems `items` of the value `label`, written as code:
+/// the invalid values of a table and the columns that hold them, the invalid
+/// fields of a struct, or the problems where they are of both or of neither.
+/// `what` is the action that failed for another operation than a check
+/// (`"Cannot write"`), and `from` what the value comes from.
+pub fn headline(what: Option<&str>, label: &str, from: Option<&str>, items: &[Item]) -> String {
+    let n = items.len();
+    let plural =
+        |k: usize, one: &str, many: &str| format!("{k} {}", if k == 1 { one } else { many });
+    let subject = match from {
+        Some(f) => format!("{label} from {f}"),
+        None => label.to_string(),
+    };
+    if let Some(w) = what {
+        return format!("{w} {subject}: {}.", plural(n, "problem", "problems"));
+    }
+    let rule = |i: &Item| i.subject.starts_with("rule ") || i.subject == "a rule";
+    if n > 0 && items.iter().all(|i| i.row && !rule(i)) {
+        let mut columns: Vec<&str> = items.iter().map(|i| i.subject.as_str()).collect();
+        columns.sort_unstable();
+        columns.dedup();
+        return format!(
+            "{subject} has {} in {}.",
+            plural(n, "invalid value", "invalid values"),
+            plural(columns.len(), "column", "columns")
+        );
+    }
+    if n > 0 && items.iter().all(|i| i.place.is_none() && !rule(i)) {
+        return format!(
+            "{subject} has {}.",
+            plural(n, "invalid field", "invalid fields")
+        );
+    }
+    format!("{subject} has {}.", plural(n, "problem", "problems"))
+}
+
+/// The suggestions of the groups: for each value with a nearest allowed value,
+/// at most [`NEAREST`] for each group, its replacement, and for each name with
+/// a nearest name, its rename.
+pub fn suggestions(groups: &[Group]) -> Vec<String> {
+    let mut out = Vec::new();
+    for g in groups {
+        for (v, n) in g.nearest.iter().take(NEAREST) {
+            let s = if g.rename {
+                format!("rename {v} to {n}")
+            } else {
+                format!(
+                    "replace {v} with {n}, the nearest allowed value of {}",
+                    g.subject
+                )
+            };
+            if !out.contains(&s) {
+                out.push(s);
+            }
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn cell(column: &str, row: usize, code: &str, expected: &str, received: &str) -> Item {
+        Item {
+            subject: format!("`{column}`"),
+            place: Some(row.to_string()),
+            row: true,
+            code: code.into(),
+            expected: expected.into(),
+            received: Some(received.into()),
+            nearest: None,
+            rename: false,
+            note: None,
+        }
+    }
+
+    #[test]
+    fn groups_a_table_by_column_and_code() {
+        let mut x = cell("sex", 2, "not_in_values", "one of \"f\" or \"m\"", "\"x\"");
+        x.nearest = Some("\"f\"".into());
+        let items = vec![
+            cell("age", 1, "below_min", "a number at least 0", "-1"),
+            cell("age", 2, "above_max", "a number at most 120", "130"),
+            x,
+            cell("age", 4, "below_min", "a number at least 0", "-3"),
+            cell("sex", 4, "not_in_values", "one of \"f\" or \"m\"", "\"y\""),
+        ];
+        let g = grouped(&items);
+        assert_eq!(
+            headline(None, "`global::P`", None, &items),
+            "`global::P` has 5 invalid values in 2 columns."
+        );
+        assert_eq!(
+            detail(&g),
+            "  `age`: 2 values at rows 1, 4 [below_min]\n    \
+             Expected:   a number at least 0\n    \
+             Received:   -1, -3\n  \
+             `age`: 1 value at row 2 [above_max]\n    \
+             Expected:   a number at most 120\n    \
+             Received:   130\n  \
+             `sex`: 2 values at rows 2, 4 [not_in_values]\n    \
+             Expected:   one of \"f\" or \"m\"\n    \
+             Received:   \"x\", \"y\""
+        );
+        assert_eq!(
+            suggestions(&g),
+            ["replace \"x\" with \"f\", the nearest allowed value of `sex`"]
+        );
+    }
+
+    #[test]
+    fn counts_repeated_values_and_elides_long_lists() {
+        let items: Vec<Item> = (1..=8)
+            .map(|r| {
+                let v = if r % 3 == 0 { "-Inf" } else { "Inf" };
+                cell("a", r, "not_finite", "a finite number", v)
+            })
+            .collect();
+        let g = grouped(&items);
+        assert_eq!(
+            detail(&g),
+            "  `a`: 8 values at rows 1, 2, 3, 4, 5, … (8 in total) [not_finite]\n    \
+             Expected:   a finite number\n    \
+             Received:   Inf (6), -Inf (2)"
+        );
+    }
+
+    #[test]
+    fn a_struct_has_invalid_fields() {
+        let field = |name: &str, code: &str, e: &str, r: &str| Item {
+            subject: format!("`{name}`"),
+            place: None,
+            row: false,
+            code: code.into(),
+            expected: e.into(),
+            received: Some(r.into()),
+            nearest: None,
+            rename: false,
+            note: None,
+        };
+        let items = vec![
+            field("n", "below_min", "an integer at least 1", "0"),
+            field("k", "r_type", "a character vector", "a numeric vector"),
+        ];
+        assert_eq!(
+            headline(None, "`global::S`", None, &items),
+            "`global::S` has 2 invalid fields."
+        );
+        assert_eq!(
+            detail(&grouped(&items)),
+            "  `n` [below_min]\n    \
+             Expected:   an integer at least 1\n    \
+             Received:   0\n  \
+             `k` [r_type]\n    \
+             Expected:   a character vector\n    \
+             Received:   a numeric vector"
+        );
+        assert_eq!(
+            headline(Some("Cannot write"), "`global::S`", None, &items),
+            "Cannot write `global::S`: 2 problems."
+        );
+    }
+}

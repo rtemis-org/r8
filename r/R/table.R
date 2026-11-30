@@ -1049,13 +1049,15 @@ column_closing <- function(x, name, errors) {
   if (!name %in% about[["name"]][about[["declared"]]]) {
     return(NULL)
   }
-  paste0(
-    "`",
-    name,
-    "` is declared by `",
-    value_type(x),
-    "`. A transformed column takes another name, or r8to_raven(x) gives the ",
-    "columns without the type."
+  c(
+    paste0(
+      "give a transformed column a name other than `",
+      name,
+      "`, which `",
+      value_type(x),
+      "` declares"
+    ),
+    "r8to_raven(x) gives the columns without the type"
   )
 } # /R8::column_closing
 

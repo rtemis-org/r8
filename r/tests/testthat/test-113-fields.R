@@ -95,7 +95,7 @@ test_that("new values convert, take defaults, and may be absent, as in a single 
     x[c("lo", "hi")] <- list(NULL, NULL),
     class = "r8_error_value_problems"
   )
-  expect_match(conditionMessage(e), "2 problems", fixed = TRUE)
+  expect_match(conditionMessage(e), "2 invalid fields", fixed = TRUE)
   expect_match(conditionMessage(e), "`lo`")
   expect_match(conditionMessage(e), "`hi`")
 })
@@ -109,7 +109,7 @@ test_that("every problem is in one error that names the assignment", {
   )
   expect_match(
     conditionMessage(e),
-    "Invalid `fields3::Window` from `x[c(\"lo\", \"n\", \"label\")] <- value`: 3 problems",
+    "`fields3::Window` from `x[c(\"lo\", \"n\", \"label\")] <- value` has 3 invalid fields.",
     fixed = TRUE
   )
   expect_setequal(e$problems$code, c("r_type", "below_min", "r_type"))

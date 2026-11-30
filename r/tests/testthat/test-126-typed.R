@@ -95,17 +95,16 @@ test_that("every problem of every argument is in one condition", {
   lines <- strsplit(conditionMessage(e), "\n")[[1L]]
   expect_identical(
     lines[[1L]],
-    "Invalid arguments of `f()`: 2 problems [value_problems_argument]"
+    "Invalid arguments of `f()`: 2 problems. [value_problems_argument]"
   )
-  expect_identical(
-    lines[[2L]],
-    "- `n` must be at least 0; found -1. [below_min]"
-  )
-  expect_match(lines[[3L]], "^- `tol` must be")
+  expect_identical(lines[[2L]], "  `n` [below_min]")
+  expect_identical(lines[[3L]], "    Expected:   an integer at least 0")
+  expect_identical(lines[[4L]], "    Received:   -1")
+  expect_match(lines[[5L]], "^  `tol` ")
   expect_identical(e[["problems"]][["path"]], c("/n", "/tol"))
   expect_match(
     message_of(f(a, n = -1L, tol = 1)),
-    "f\\(\\)`: 1 problem \\[value_problems_argument\\]\n"
+    "f\\(\\)`: 1 problem. \\[value_problems_argument\\]\n"
   )
 })
 
@@ -128,18 +127,18 @@ test_that("a default that fails is named by its expression", {
   expect_identical(f(A(v = c(1, 2))), 2L)
   expect_match(
     message_of(f(A(v = numeric()))),
-    "`n`, its default `length(x$v)`, must be at least 1; found 0.",
+    "`n`, its default `length(x$v)` [below_min]\n    Expected:   an integer at least 1\n    Received:   0",
     fixed = TRUE
   )
   expect_match(
     message_of(f(A(v = c(1, 0)))),
-    "`w[[2]]`, of its default `x$v - 1`, must be at least 0; found -1.",
+    "`w`, its default `x$v - 1`: 1 value at `w[[2]]` [below_min]\n    Expected:   a number at least 0\n    Received:   -1",
     fixed = TRUE
   )
   # An argument given is named alone.
   expect_match(
     message_of(f(A(v = c(1, 2)), n = 0L)),
-    "- `n` must be at least 1; found 0.",
+    "  `n` [below_min]\n    Expected:   an integer at least 1\n    Received:   0",
     fixed = TRUE
   )
 })
@@ -529,8 +528,10 @@ test_that("a result is checked, converted, and keeps its visibility", {
   expect_identical(
     conditionMessage(e),
     paste0(
-      "Invalid result of `f()` from its method for `ty11::A`: 1 problem [value_problems_result]\n",
-      "- The value must be at least 0; found -1. [below_min]"
+      "Invalid result of `f()` from its method for `ty11::A`: 1 problem. [value_problems_result]\n",
+      "  the value [below_min]\n",
+      "    Expected:   an integer at least 0\n",
+      "    Received:   -1"
     )
   )
   expect_error(f(a, NULL), class = "r8_error_value_problems_result")

@@ -260,6 +260,60 @@ impl Problem {
         })
     }
 
+    /// What a value is expected to be, as a noun phrase that states its kind
+    /// ("a number at least 0", "one of \"f\" or \"m\""): `noun` is the kind of
+    /// the scalar that holds the constraint ([`crate::validate::ValueError::noun`]),
+    /// and each phrase without one names its own. `None` for a fact.
+    pub fn expected(&self, noun: Option<&str>, s: &dyn Syntax) -> Option<String> {
+        let lit = |x: &Lit| s.lit(x);
+        let number = noun.unwrap_or("a number");
+        Some(match self {
+            Problem::AtLeast(b) => format!("{number} at least {}", lit(b)),
+            Problem::Above(b) => format!("{number} above {}", lit(b)),
+            Problem::AtMost(b) => format!("{number} at most {}", lit(b)),
+            Problem::Below(b) => format!("{number} below {}", lit(b)),
+            Problem::IntegerRange => "an integer from -2147483647 to 2147483647".to_string(),
+            Problem::Finite => "a finite number".to_string(),
+            Problem::Number => "a number".to_string(),
+            Problem::OneOf { values, total } => format!("one of {}", one_of(values, *total, &lit)),
+            Problem::Level { levels, total } => {
+                format!("one of the levels {}", one_of(levels, *total, &lit))
+            }
+            Problem::Variant {
+                of,
+                variants,
+                total,
+            } => format!("a variant of `{of}`: {}", one_of(variants, *total, &lit)),
+            Problem::Pattern(p) => format!(
+                "{} that matches {}",
+                noun.unwrap_or("a string"),
+                lit(&Lit::Str(p.clone()))
+            ),
+            Problem::LengthAtLeast(n) => format!("a length of at least {n}"),
+            Problem::LengthAtMost(n) => format!("a length of at most {n}"),
+            Problem::NoNul => "a string without U+0000".to_string(),
+            Problem::DateRange => "a date in the years 0000 to 9999".to_string(),
+            Problem::DateTimeRange => "a date-time from 0000-01-01 to 9999-12-31".to_string(),
+            Problem::Dims(d) => format!(
+                "the dimensions {}",
+                d.iter().map(u64::to_string).collect::<Vec<_>>().join(" x ")
+            ),
+            Problem::Cells(n) => format!("{n} cells, one per row"),
+            Problem::Code(k) => format!("a code from 1 to {k}"),
+            Problem::Present => "a value".to_string(),
+            Problem::Kind(k) => k.clone(),
+            Problem::OneValue => "one value".to_string(),
+            Problem::NonEmptyKey => "a key that is not empty".to_string(),
+            Problem::Required
+            | Problem::Attributes(_)
+            | Problem::UnknownField { .. }
+            | Problem::UnknownColumn { .. }
+            | Problem::Repeats { .. }
+            | Problem::UnknownType(_)
+            | Problem::Text(_) => return None,
+        })
+    }
+
     /// The problem's sentence, ending with a period: `subject must
     /// requirement; found value.` for a requirement, and the fact
     /// otherwise; `suggestion` is the nearest name.

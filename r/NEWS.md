@@ -1,5 +1,6 @@
 # R8 0.7.0
 
+- An error of a value's problems groups them by column or field and code: each group names its rows, `Expected:` what the type admits, and `Received:` the values found, with their counts, and the suggestions follow, such as the nearest allowed value.
 - `r8preview(call)` gives what a call of `r8rename()`, `r8clean_names()`, `r8select()`, `r8drop()`, `r8set()`, `r8map()`, `r8summarize()`, or `r8filter()` would change, before it runs, as a value of `R8::Changes`: the rows before and after, and each column's name and type before and after. It runs the call's checks and reads no cell.
 - `r8clean_names(x, style)` renames a table's columns to identifiers in one of six styles, sharing every column: `"snake"` (`age_years`, the default), `"camel"`, `"pascal"`, `"upper_snake"`, `"sentence"`, and `"title"`. `keep_names = TRUE` records each column's earlier name as its fact `source_name`, which `r8columns()` shows, and `like = ` gives a new version of a data set the names of the first.
 - `r8to_data_frame(x, copy = TRUE)` gives a data frame whose columns are copies of the table's, which base R's functions read as any vector: `lm()` of 10^6 rows on a copy of its columns takes about a sixth less time, the copy included.

@@ -422,10 +422,14 @@ test_that("r8validate() of a table gives the problems that the type finds", {
     e <- expect_error(r8validate(f(bad), T), class = "r8_error_value_problems")
     expect_match(
       conditionMessage(e),
-      "$x[[2]]` must be at most 5; found 9",
+      "x`: 1 value at row 2 [above_max]\n    Expected:   a number at most 5\n    Received:   9",
       fixed = TRUE
     )
-    expect_match(conditionMessage(e), "1 appears more than once", fixed = TRUE)
+    expect_match(
+      conditionMessage(e),
+      "[not_unique]\n    Expected:   a value that no other row holds\n    Received:   1",
+      fixed = TRUE
+    )
   }
   expect_identical(r8validate(r8convert(good, T), T), r8convert(good, T))
   expect_error(

@@ -428,15 +428,15 @@ pub static ENTRIES: &[Entry] = &[
     error("val_value_not_constant_rule", Declaration),
     error("val_value_val_does_not", Declaration),
     error("val_value_val_takes_one", Declaration),
-    error("value_problems", Value),
-    error("value_problems_argument", Argument),
-    error("value_problems_result", Result),
     error("variant_parts", Declaration),
     error("verbosity_of_verbosity_is_whole", Argument),
     warning("compiled_against", Declaration),
     warning("package_leaves_stale", Stale),
     record("clean_names_style", Argument, Severity::Error),
     record("preview_call", Argument, Severity::Error),
+    record("value_problems", Value, Severity::Error),
+    record("value_problems_argument", Argument, Severity::Error),
+    record("value_problems_result", Result, Severity::Error),
     record("raven_one_list", Value, Severity::Error),
     record("raven_one_matrix", Value, Severity::Error),
     record("raven_one_table", Value, Severity::Error),
@@ -459,6 +459,9 @@ pub static RECORD_KEYS: &[(&str, &[&str])] = &[
     ),
     ("r8clean_names_style", &["clean_names_style"]),
     ("r8preview_call", &["preview_call"]),
+    ("value_problems", &["value_problems"]),
+    ("value_problems_argument", &["value_problems_argument"]),
+    ("value_problems_result", &["value_problems_result"]),
     ("unknown_column", &["unknown_column"]),
     (
         "warn_declaration_leaves_stale",
@@ -482,6 +485,13 @@ pub fn refusals() -> Vec<(String, Kind, Form)> {
         }
     }
     out
+}
+
+/// The entry of the record of the code `code`, an error.
+pub fn record_entry(code: &str) -> Option<&'static Entry> {
+    ENTRIES
+        .iter()
+        .find(|e| e.code == code && e.severity == Severity::Error && e.form == Form::Record)
 }
 
 /// The entry of the message that a host's dispatcher names by `key`, of the
@@ -578,7 +588,7 @@ mod tests {
     }
 
     /// The number of entries of argument and value errors worded as text.
-    const UNMIGRATED_PAIRS: usize = 113;
+    const UNMIGRATED_PAIRS: usize = 110;
     /// The number of refusals of argument and type errors worded as text.
     const UNMIGRATED_REFUSALS: usize = 322;
 }

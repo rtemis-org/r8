@@ -38,27 +38,32 @@ test_that("a constraint names the field in R, the requirement, and the value fou
     m <- conditionMessage(e)
     expect_match(
       m,
-      "Invalid `msgform::P`: 4 problems [value_problems]\n",
+      "`msgform::P` has 4 problems. [value_problems]\n",
       fixed = TRUE
     )
     expect_match(
       m,
-      "- `x` must be at most 0; found 4. [above_max]",
+      "`x` [above_max]\n    Expected:   a number at most 0\n    Received:   4",
       fixed = TRUE
     )
     expect_match(
       m,
-      "- `s` must be one of \"linear\" or \"rbf\"; found \"rbff\"; the nearest value is \"rbf\". [not_in_values]",
+      "`s` [not_in_values]\n    Expected:   one of \"linear\" or \"rbf\"\n    Received:   \"rbff\"",
       fixed = TRUE
     )
     expect_match(
       m,
-      "- `w[[2]]` must be at least 0; found -2. [below_min]",
+      "Suggestion: replace \"rbff\" with \"rbf\", the nearest allowed value of `s`",
       fixed = TRUE
     )
     expect_match(
       m,
-      "- `m[[\"b\"]]` must be at least 0; found -1. [below_min]",
+      "`w`: 1 value at `w[[2]]` [below_min]\n    Expected:   a number at least 0\n    Received:   -2",
+      fixed = TRUE
+    )
+    expect_match(
+      m,
+      "`m`: 1 value at `m[[\"b\"]]` [below_min]\n    Expected:   an integer at least 0\n    Received:   -1",
       fixed = TRUE
     )
     p <- e$problems
@@ -76,7 +81,7 @@ test_that("a constraint names the field in R, the requirement, and the value fou
     e <- tryCatch(r8from_json(P, bad), error = identity)
     expect_match(
       conditionMessage(e),
-      "`k` must be a variant of `msgform::K`: \"Linear\" or \"Rbf\"; found \"Rbff\"; the nearest value is \"Rbf\".",
+      "`k` [unknown_variant]\n    Expected:   a variant of `msgform::K`: \"Linear\" or \"Rbf\"\n    Received:   \"Rbff\"\n  Suggestion: replace \"Rbff\" with \"Rbf\", the nearest allowed value of `k`",
       fixed = TRUE
     )
   })
@@ -95,7 +100,12 @@ test_that("an unknown field names the nearest field, or lists the fields", {
     )
     expect_match(
       conditionMessage(e),
-      "`valeus` is not a field of `msgunknown::P`; the nearest field is `values`.",
+      "`valeus` [unknown_field]\n    Expected:   a field of `msgunknown::P`: `values`, `lo`\n    Received:   `valeus`",
+      fixed = TRUE
+    )
+    expect_match(
+      conditionMessage(e),
+      "Suggestion: rename `valeus` to `values`",
       fixed = TRUE
     )
     e <- tryCatch(
@@ -104,7 +114,7 @@ test_that("an unknown field names the nearest field, or lists the fields", {
     )
     expect_match(
       conditionMessage(e),
-      "`zz` is not a field of `msgunknown::P`, whose fields are `values` and `lo`.",
+      "`zz` [unknown_field]\n    Expected:   a field of `msgunknown::P`: `values`, `lo`\n    Received:   `zz`",
       fixed = TRUE
     )
   })
@@ -125,12 +135,12 @@ test_that("a sensitive field's value is withheld from constraint messages", {
     expect_false(grepl("99", m, fixed = TRUE))
     expect_match(
       m,
-      "`token` must match \"^[a-z]+$\"; found <sensitive>.",
+      "`token` [pattern_mismatch]\n    Expected:   a string that matches \"^[a-z]+$\"\n    Received:   <sensitive>",
       fixed = TRUE
     )
     expect_match(
       m,
-      "`dose` must be at most 10; found <sensitive>.",
+      "`dose` [above_max]\n    Expected:   a number at most 10\n    Received:   <sensitive>",
       fixed = TRUE
     )
   })
@@ -142,7 +152,7 @@ test_that("a long string is cut in a message", {
     e <- tryCatch(P(s = strrep("b", 100)), error = identity)
     expect_match(
       conditionMessage(e),
-      paste0("found \"", strrep("b", 40), "...\""),
+      paste0("Received:   \"", strrep("b", 40), "...\""),
       fixed = TRUE
     )
   })
@@ -157,26 +167,29 @@ test_that("an R object gets a hint for a lossless conversion", {
     e <- tryCatch(P(n = NA_integer_, s = "a"), error = identity)
     expect_match(
       conditionMessage(e),
-      "`n` must be a value; found NA. `option()` admits a missing value. [na_value]",
+      "`n` [na_value]\n    Expected:   a value\n    Received:   NA\n  Suggestion: admit a missing value with `option()` in the type",
       fixed = TRUE
     )
-    expect_identical(e$problems$hint, "`option()` admits a missing value.")
+    expect_identical(
+      e$problems$hint,
+      "admit a missing value with `option()` in the type"
+    )
     e <- tryCatch(P(n = 1L, s = factor("a")), error = identity)
     expect_match(
       conditionMessage(e),
-      "`as.character()` gives its labels.",
+      "Suggestion: give the factor's labels with `as.character()`",
       fixed = TRUE
     )
     e <- tryCatch(P(n = 1:2, s = "a"), error = identity)
     expect_match(
       conditionMessage(e),
-      "`n` must be one value; found length 2.",
+      "`n` [r_length]\n    Expected:   one value\n    Received:   length 2",
       fixed = TRUE
     )
     e <- tryCatch(P(n = 1L, s = 1), error = identity)
     expect_match(
       conditionMessage(e),
-      "`s` must be a character vector; found a numeric vector.",
+      "`s` [r_type]\n    Expected:   a character vector\n    Received:   a numeric vector",
       fixed = TRUE
     )
   })
@@ -192,20 +205,20 @@ test_that("a closing line says when rules were not evaluated, and $<- names its 
     e <- tryCatch(P(lo = 9, hi = 10), error = identity)
     expect_match(
       conditionMessage(e),
-      "\nRules were not evaluated: 1 field is invalid.",
+      "\n  The rules were not evaluated: 1 field is invalid",
       fixed = TRUE
     )
     p <- P(lo = 1, hi = 2)
     e <- tryCatch(p$lo <- 3, error = identity)
     expect_match(
       conditionMessage(e),
-      "Invalid `msgskipped::P` from `x$lo <- value`: 1 problem [value_problems]\n- Rule: lo < hi; found lo = 3, hi = 2.",
+      "`msgskipped::P` from `x$lo <- value` has 1 problem. [value_problems]\n  rule 1 [rule_violation]\n    Expected:   lo < hi\n    Received:   lo = 3, hi = 2",
       fixed = TRUE
     )
     e <- tryCatch(p$lo <- 8, error = identity)
     expect_match(
       conditionMessage(e),
-      "- `lo` must be at most 5; found 8. [above_max]",
+      "`lo` [above_max]\n    Expected:   a number at most 5\n    Received:   8",
       fixed = TRUE
     )
   })
@@ -221,7 +234,11 @@ test_that("a rule violation in a map names the key or the item in R", {
     e <- tryCatch(H(m = list(a = 1, `2` = -1, `a/b` = -2)), error = identity)
     expect_identical(e$problems$where, c('m[["2"]]', 'm[["a/b"]]'))
     expect_identical(e$problems$path, c("/m/2", "/m/a~1b"))
-    expect_match(conditionMessage(e), '.x = -1 at m[["2"]]', fixed = TRUE)
+    expect_match(
+      conditionMessage(e),
+      'rule `POS`: 2 values at `m[["2"]]`, `m[["a/b"]]` [rule_violation]',
+      fixed = TRUE
+    )
     O <- new_struct(
       "O",
       fields = list(om = index_map(type_double())),
@@ -230,7 +247,11 @@ test_that("a rule violation in a map names the key or the item in R", {
     e <- tryCatch(O(om = list(a = 1, b = -1)), error = identity)
     expect_identical(e$problems$where, "om[[2]]")
     expect_identical(e$problems$path, "/om/1/value")
-    expect_match(conditionMessage(e), ".x = -1 at om[[2]]", fixed = TRUE)
+    expect_match(
+      conditionMessage(e),
+      "rule `POS`: 1 value at `om[[2]]` [rule_violation]",
+      fixed = TRUE
+    )
   })
 })
 
@@ -258,7 +279,7 @@ test_that("list() is the empty map, and NULL stays absent", {
   })
 })
 
-test_that("the problems of one kind in a vector are one entry", {
+test_that("the problems of one kind in a vector are one group", {
   out <- declare_in("msg_many", {
     new_struct(
       "S",
@@ -271,20 +292,24 @@ test_that("the problems of one kind in a vector are one entry", {
   })
   msg <- function(...) conditionMessage(tryCatch(out(...), error = identity))
   m <- msg(x = c(1, -1, -2, 3, -4, -5, -6), y = c(1, NaN, Inf, NaN), z = NaN)
-  expect_match(m, "4 problems", fixed = TRUE)
   expect_match(
     m,
-    "- `x[[2]]` must be at least 0; found -1. Also at x[[3]], x[[5]], x[[6]], and 1 more. [below_min]",
+    "`x`: 5 values at `x[[2]]`, `x[[3]]`, `x[[5]]`, `x[[6]]`, `x[[7]]` [below_min]\n    Expected:   a number at least 0\n    Received:   -1, -2, -4, -5, -6",
     fixed = TRUE
   )
   expect_match(
     m,
-    "- `y[[2]]` must be a number; found NaN. 2 of 4 elements are NaN. Where a calculation may give no number, `nan = TRUE` in the type admits NaN. [nan_value]",
+    "`y`: 2 values at `y[[2]]`, `y[[4]]` [nan_value]\n    Expected:   a number\n    Received:   NaN (2)",
     fixed = TRUE
   )
   expect_match(
     m,
-    "- `z` must be a number; found NaN. Where a calculation may give no number, `nan = TRUE` in the type admits NaN. [nan_value]",
+    "`z` [nan_value]\n    Expected:   a number\n    Received:   NaN",
+    fixed = TRUE
+  )
+  expect_match(
+    m,
+    "Suggestion: admit NaN with `nan = TRUE` in the type, where a calculation may give no number",
     fixed = TRUE
   )
   e <- tryCatch(out(x = c(-1, -2), y = 1), error = identity)

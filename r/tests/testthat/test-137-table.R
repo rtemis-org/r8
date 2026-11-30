@@ -190,7 +190,7 @@ test_that("a table type converts a value that gives named columns", {
   d$age[[2L]] <- -1
   d$sbp[[1L]] <- "a"
   e <- expect_error(r8convert(d, V), class = "r8_error_value_problems")
-  expect_match(conditionMessage(e), "`age[[2]]`", fixed = TRUE)
+  expect_match(conditionMessage(e), "`age`: 1 value at row 2", fixed = TRUE)
   expect_match(conditionMessage(e), "`sbp`", fixed = TRUE)
   refuses(r8convert(mtcars, Raven), "rownames_refused")
   expect_output(print(r8converter(V)), "Methods for: R8::Tabular")
@@ -1222,7 +1222,7 @@ test_that("a raven's column of doubles is finite unless a call admits more", {
   e <- expect_error(r8to_raven(d), class = "r8_error_value_problems")
   expect_match(
     conditionMessage(e),
-    "r8to_raven(x, types = list(ratio = type_double(infinite = TRUE, nan = TRUE))) admits these values.",
+    "Suggestion: r8to_raven(x, types = list(ratio = type_double(infinite = TRUE, nan = TRUE))) admits these values in a raven",
     fixed = TRUE
   )
   types <- list(ratio = type_double(infinite = TRUE, nan = TRUE))

@@ -55,7 +55,7 @@ test_that("construction reports every problem with its path and rule", {
   expect_true("above_max /ratio" %in% got)
   expect_true("below_min /count" %in% got)
   expect_true("pattern_mismatch /label" %in% got)
-  expect_match(conditionMessage(e), "`ratio` must be", fixed = TRUE)
+  expect_match(conditionMessage(e), "`ratio` [above_max]", fixed = TRUE)
   expect_error(
     conform_value(p, seed = 5L),
     "seed_below_count",

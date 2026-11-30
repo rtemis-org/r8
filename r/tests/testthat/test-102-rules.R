@@ -226,15 +226,19 @@ test_that("a violation shows the rule in R and the values it read", {
       error = identity
     )
     m <- conditionMessage(e)
-    expect_match(m, "  lo < hi; found lo = 2, hi = 1", fixed = TRUE)
     expect_match(
       m,
-      "[rule_violation at values[[2]], values[[4]], values[[5]], and 2 more]",
+      "lo is below hi.\n    Expected:   lo < hi\n    Received:   lo = 2, hi = 1",
       fixed = TRUE
     )
     expect_match(
       m,
-      "all(values, .x > 0); found length(values) = 7, .x = -1 at values[[2]]",
+      "rule `POS`: 5 values at `values[[2]]`, `values[[4]]`, `values[[5]]`, `values[[6]]`, `values[[7]]` [rule_violation]",
+      fixed = TRUE
+    )
+    expect_match(
+      m,
+      "Expected:   all(values, .x > 0)\n    Received:   -1, -2, -5, -6, -7",
       fixed = TRUE
     )
     expect_match(m, "secret = <sensitive>", fixed = TRUE)
@@ -250,7 +254,7 @@ test_that("a violation shows the rule in R and the values it read", {
       S(lo = 2, hi = 1, values = 1, secret = 1),
       error = identity
     )
-    expect_match(conditionMessage(e), "  lo < hi\n?$")
+    expect_match(conditionMessage(e), "Expected:   lo < hi$")
     expect_null(e$problems$diagnosis)
   })
 })
@@ -280,12 +284,12 @@ test_that("a rule needs neither an ID nor a message", {
     m <- conditionMessage(e)
     expect_match(
       m,
-      "- Rule: lo < hi; found lo = -2, hi = -3. [rule_violation]",
+      "rule 1 [rule_violation]\n    Expected:   lo < hi\n    Received:   lo = -2, hi = -3",
       fixed = TRUE
     )
     expect_match(
       m,
-      "- Rule: lo is positive. [rule_violation]\n  lo > 0; found lo = -2",
+      "rule 2 [rule_violation]\n    lo is positive.\n    Expected:   lo > 0\n    Received:   lo = -2",
       fixed = TRUE
     )
     expect_identical(e$problems$rule, c(NA_character_, NA_character_))
@@ -293,7 +297,7 @@ test_that("a rule needs neither an ID nor a message", {
     e <- tryCatch(U(lo = 1, hi = 20), error = identity)
     expect_match(
       conditionMessage(e),
-      "- Rule HI_MAX: hi < 10; found hi = 20. [rule_violation]",
+      "rule `HI_MAX` [rule_violation]\n    Expected:   hi < 10\n    Received:   hi = 20",
       fixed = TRUE
     )
     expect_identical(e$problems$rule, "HI_MAX")

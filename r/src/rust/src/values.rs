@@ -1498,6 +1498,14 @@ pub(crate) fn errors_list(errors: &[ValueError]) -> List {
             .iter()
             .map(|e| e.diagnosis.as_deref().map_or(Robj::from(()), diagnosis_r)),
     );
+    // Each problem as a message groups it (`rtemis_r8::diagnostic::problems`).
+    let items: Vec<rtemis_r8::diagnostic::problems::Item> = errors
+        .iter()
+        .map(|e| rtemis_r8::diagnostic::problems::Item::of(e, &RSyntax))
+        .collect();
+    let item_text = |f: &dyn Fn(&rtemis_r8::diagnostic::problems::Item) -> Option<String>| {
+        Robj::from(items.iter().map(f).collect::<Vec<Option<String>>>())
+    };
     List::from_names_and_values(
         [
             "code",
@@ -1508,6 +1516,14 @@ pub(crate) fn errors_list(errors: &[ValueError]) -> List {
             "where",
             "suggestion",
             "diagnosis",
+            "subject",
+            "place",
+            "row",
+            "expected",
+            "received",
+            "nearest",
+            "rename",
+            "note",
         ],
         [
             Robj::from(code),
@@ -1518,6 +1534,14 @@ pub(crate) fn errors_list(errors: &[ValueError]) -> List {
             Robj::from(where_),
             Robj::from(suggestion),
             Robj::from(diagnosis),
+            item_text(&|i| Some(i.subject.clone())),
+            item_text(&|i| i.place.clone()),
+            Robj::from(items.iter().map(|i| i.row).collect::<Vec<bool>>()),
+            item_text(&|i| Some(i.expected.clone())),
+            item_text(&|i| i.received.clone()),
+            item_text(&|i| i.nearest.clone()),
+            Robj::from(items.iter().map(|i| i.rename).collect::<Vec<bool>>()),
+            item_text(&|i| i.note.clone()),
         ],
     )
     .unwrap_or_default()

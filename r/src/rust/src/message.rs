@@ -421,7 +421,7 @@ fn r8_flags_closing(codes: Vec<String>, paths: Vec<String>, context: &str) -> St
             (a.0, a.1 | c.1, a.2 | c.2)
         });
         return format!(
-            "A computed column of doubles is finite; calc(expr, type = {}) admits these values.",
+            "calc(expr, type = {}) admits these values in a computed column",
             ty(infinite, nan)
         );
     }
@@ -430,7 +430,7 @@ fn r8_flags_closing(codes: Vec<String>, paths: Vec<String>, context: &str) -> St
         .map(|(c, i, n)| format!("{} = {}", rtemis_r8::problem::r::r_name(c), ty(*i, *n)))
         .collect();
     format!(
-        "A raven's column of doubles is finite; r8to_raven(x, types = list({})) admits these values.",
+        "r8to_raven(x, types = list({})) admits these values in a raven",
         listed.join(", ")
     )
 }

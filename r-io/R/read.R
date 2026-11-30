@@ -1087,7 +1087,10 @@ check_recoded_values <- function(recoded, recode_in, declared) {
           R8::r8validate(value, type)
           NULL
         },
-        r8_value_error = conditionMessage
+        # The first problem's sentence, from the condition's data.
+        r8_value_error = function(e) {
+          sub("^`value` ", "", e[["problems"]][["message"]][[1L]])
+        }
       )
       if (!is.null(ok)) {
         io_abort(
@@ -1096,7 +1099,7 @@ check_recoded_values <- function(recoded, recode_in, declared) {
           "` does not admit for ",
           quoted(text),
           ": ",
-          sub("^.*\n- `value` ", "", ok),
+          ok,
           class = "r8_argument_error"
         )
       }

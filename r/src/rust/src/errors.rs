@@ -734,36 +734,6 @@ fn worded(key: &str, f: &Facts) -> Result<Option<String>> {
             f.opt("code")?
                 .unwrap_or_else(|| "declaration_changed".to_string())
         ),
-        "value_problems" => {
-            let n = f.count("n")?;
-            let skipped = f.count("skipped")?;
-            let mut m = format!("{} `{}`", f.text("what")?, f.text("label")?);
-            if let Some(a) = f.opt("assignment")? {
-                m.push_str(&format!(" from `{a}`"));
-            }
-            if let Some(s) = f.opt("source")? {
-                m.push_str(&format!(" from {s}"));
-            }
-            m.push_str(&format!(
-                ": {n}{}\n{}",
-                if n == 1 { " problem" } else { " problems" },
-                f.text("problems")?
-            ));
-            if skipped > 0 {
-                m.push_str(&format!(
-                    "\nRules were not evaluated: {skipped}{}",
-                    if skipped == 1 {
-                        " field is invalid."
-                    } else {
-                        " fields are invalid."
-                    }
-                ));
-            }
-            if let Some(c) = f.opt("closing")? {
-                m.push_str(&format!("\n{c}"));
-            }
-            m
-        }
         "codec_missing" => format!(
             "`{}` is a Rust-stored type, whose values the codec in a package's compiled exports builds; no codec of it is registered.{}",
             f.text("qname")?,
@@ -1850,7 +1820,7 @@ fn wording_key(key: &str) -> &str {
 
 /// The keys of a message of several kinds, each with the key whose wording it
 /// reads.
-const SPLITS: [(&str, &str); 18] = [
+const SPLITS: [(&str, &str); 16] = [
     ("as_rules_one_rule_argument", "as_rules_one_rule"),
     ("as_rules_rule_or_list_argument", "as_rules_rule_or_list"),
     ("as_rules_not_rule_argument", "as_rules_not_rule"),
@@ -1861,8 +1831,6 @@ const SPLITS: [(&str, &str); 18] = [
     ("stale_abort_declaration", "stale_abort"),
     ("check_flag_argument", "check_flag"),
     ("check_flag_type", "check_flag"),
-    ("value_problems_argument", "value_problems"),
-    ("value_problems_result", "value_problems"),
     ("refused_period_type", "refused_period"),
     ("refused_sentence_value", "refused_sentence"),
     ("r8_table_x_type", "r8_table_x"),
@@ -1950,6 +1918,103 @@ fn record(key: &str, f: &Facts) -> Result<rtemis_r8::diagnostic::Diagnostic> {
     Ok(d.with_function(function_of(key, f)?))
 }
 
+/// The record of a value's problems (`rtemis_r8::diagnostic::problems`): the
+/// headline that counts them, a group for each subject and code with its lines
+/// `Expected:` and `Received:`, the line of the rules not evaluated, and the
+/// suggestions, those of the groups, then R's hints of the inputs and the
+/// closing lines, each once.
+fn value_problems(key: &str, f: &Facts) -> Result<rtemis_r8::diagnostic::Diagnostic> {
+    use rtemis_r8::diagnostic::problems::{Item, detail, grouped, headline, suggestions};
+    use rtemis_r8::diagnostic::{Diagnostic, Suggestion, catalog};
+    let entry = catalog::record_entry(key)
+        .ok_or_else(|| fail(format!("the record `{key}` is not in the catalog")))?;
+    let x = f.get("items")?;
+    let column = |name: &str| -> Vec<Option<String>> {
+        crate::rview::list_member(x, name)
+            .map(|v| {
+                crate::rview::strings(v)
+                    .into_iter()
+                    .map(|s| s.map(|s| s.into_owned()))
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
+    let flags = |name: &str| -> Vec<bool> {
+        crate::rview::list_member(x, name)
+            .map(|v| {
+                (0..xlen(v))
+                    .map(|i| crate::rview::int_elt(v, i) == 1)
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
+    let (subject, place, code) = (column("subject"), column("place"), column("code"));
+    let (expected, received, nearest) = (column("expected"), column("received"), column("nearest"));
+    let (row, rename, note) = (flags("row"), flags("rename"), column("note"));
+    let at = |v: &[Option<String>], i: usize| v.get(i).cloned().flatten();
+    let items: Vec<Item> = (0..code.len())
+        .map(|i| Item {
+            subject: at(&subject, i).unwrap_or_default(),
+            place: at(&place, i),
+            row: row.get(i).copied().unwrap_or(false),
+            code: at(&code, i).unwrap_or_default(),
+            expected: at(&expected, i).unwrap_or_default(),
+            received: at(&received, i),
+            nearest: at(&nearest, i),
+            rename: rename.get(i).copied().unwrap_or(false),
+            note: at(&note, i),
+        })
+        .collect();
+    let groups = grouped(&items);
+    let what = f.text("what")?;
+    let from = match (f.opt("assignment")?, f.opt("source")?) {
+        (Some(a), _) => Some(format!("`{a}`")),
+        (None, Some(s)) => Some(s),
+        (None, None) => None,
+    };
+    let head = headline(
+        (what != "Invalid").then_some(what.as_str()),
+        &format!("`{}`", f.text("label")?),
+        from.as_deref(),
+        &items,
+    );
+    let mut lines = detail(&groups);
+    let skipped = f.count("skipped")?;
+    if skipped > 0 {
+        lines.push_str(&format!(
+            "\n  The rules were not evaluated: {skipped} {} invalid",
+            if skipped == 1 {
+                "field is"
+            } else {
+                "fields are"
+            }
+        ));
+    }
+    let mut texts = suggestions(&groups);
+    for t in f
+        .strings_na("hints")?
+        .into_iter()
+        .flatten()
+        .chain(f.strings_na("closing")?.into_iter().flatten())
+    {
+        if !t.is_empty() && !texts.contains(&t) {
+            texts.push(t);
+        }
+    }
+    Ok(Diagnostic {
+        code: entry.code(),
+        kind: entry.kind,
+        severity: entry.severity,
+        function: None,
+        headline: head,
+        detail: (!lines.is_empty()).then_some(lines),
+        expected: None,
+        received: None,
+        suggestions: texts.into_iter().map(Suggestion::words).collect(),
+        problems: Vec::new(),
+    })
+}
+
 /// The record of the message `key`, without the function of [`record()`].
 fn worded_record(key: &str, f: &Facts) -> Result<rtemis_r8::diagnostic::Diagnostic> {
     use rtemis_r8::diagnostic::facts::{
@@ -1999,6 +2064,9 @@ fn worded_record(key: &str, f: &Facts) -> Result<rtemis_r8::diagnostic::Diagnost
                 &s,
             ));
         }
+        "value_problems" => return value_problems(key, f),
+        "value_problems_argument" => return value_problems(key, f),
+        "value_problems_result" => return value_problems(key, f),
         "r8preview_call" => {
             return Ok(Diagnostic::refusal(
                 &PreviewCall {
