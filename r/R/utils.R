@@ -83,8 +83,8 @@ r8_warn <- function(.key, ...) {
 
 
 # %% RUNTIME_PACKAGES ----
-# The packages of R8's runtime, whose closures are R8 functions to the walk of
-# `user_call()`.
+# The names of the packages whose closures are R8 functions to the walk of
+# `user_call()`: R8 and R8.io.
 RUNTIME_PACKAGES <- c("R8", "R8.io")
 
 
@@ -92,34 +92,44 @@ RUNTIME_PACKAGES <- c("R8", "R8.io")
 #' What a frame's function is to the walk of `user_call()`
 #'
 #' @param f Function: The frame's function.
+#' @param r8,io Environment: The namespaces of R8 and of R8.io, `NULL` for one
+#'   not loaded.
 #'
 #' @return Character: `"typed"` for a typed function (class `r8_function`);
 #'   `"r8"` for a generic (class `r8_generic`) and a closure of the namespace
-#'   of a package of `RUNTIME_PACKAGES`, R8's generated constructors and type
-#'   objects among them; `"base"` for a function of base R; `"other"`
-#'   otherwise.
+#'   of R8 or R8.io, R8's generated constructors and type objects among them;
+#'   `"base"` for a function of base R; `"other"` otherwise.
 #'
 #' @keywords internal
 #' @noRd
-frame_kind <- function(f) {
-  if (inherits(f, "r8_function")) {
-    return("typed")
-  }
-  if (inherits(f, "r8_generic")) {
+frame_kind <- function(f, r8, io) {
+  env <- environment(f)
+  if (identical(env, r8)) {
     return("r8")
   }
-  env <- environment(f)
+  cls <- oldClass(f)
+  if (!is.null(cls)) {
+    if (any(cls == "r8_function")) {
+      return("typed")
+    }
+    if (any(cls == "r8_generic")) {
+      return("r8")
+    }
+  }
   if (is.null(env)) {
     return("base")
   }
-  top <- topenv(env)
-  if (identical(top, .BaseNamespaceEnv)) {
-    return("base")
+  # A closure that a function defines is enclosed by its frame.
+  if (!identical(env, io) && !identical(env, .BaseNamespaceEnv)) {
+    env <- topenv(env, NULL)
   }
-  if (isNamespace(top) && environmentName(top) %in% RUNTIME_PACKAGES) {
-    return("r8")
+  if (identical(env, r8) || identical(env, io)) {
+    "r8"
+  } else if (identical(env, .BaseNamespaceEnv)) {
+    "base"
+  } else {
+    "other"
   }
-  "other"
 } # /R8::frame_kind
 
 
@@ -151,27 +161,35 @@ frame_kind <- function(f) {
 #' @noRd
 user_call <- function(frame) {
   parents <- sys.parents()
+  r8 <- environment(sys.function())
+  io <- if (isNamespaceLoaded(RUNTIME_PACKAGES[[2L]])) {
+    asNamespace(RUNTIME_PACKAGES[[2L]])
+  }
+  kinds <- character(length(parents))
   found <- 0L
   i <- frame
   while (i > 0L) {
-    kind <- frame_kind(sys.function(i))
-    if (identical(kind, "other")) {
+    if (!nzchar(kinds[[i]])) {
+      kinds[[i]] <- frame_kind(sys.function(i), r8, io)
+    }
+    if (identical(kinds[[i]], "other")) {
       break
     }
-    if (!identical(kind, "base")) {
+    if (!identical(kinds[[i]], "base")) {
       found <- i
     }
     p <- parents[[i]]
-    if (
-      p >= i ||
-        (p == 0L &&
-          i > 1L &&
-          is.function(sys.call(i)[[1L]]) &&
-          frame_kind(sys.function(i - 1L)) %in% c("r8", "typed"))
-    ) {
+    if (p >= i) {
       p <- i - 1L
-    } else if (p > 0L && identical(frame_kind(sys.function(p)), "typed")) {
-      break
+    } else if (p == 0L && i > 1L && is.function(sys.call(i)[[1L]])) {
+      if (frame_kind(sys.function(i - 1L), r8, io) %in% c("r8", "typed")) {
+        p <- i - 1L
+      }
+    } else if (p > 0L) {
+      kinds[[p]] <- frame_kind(sys.function(p), r8, io)
+      if (identical(kinds[[p]], "typed")) {
+        break
+      }
     }
     i <- p
   }

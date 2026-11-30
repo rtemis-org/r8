@@ -168,7 +168,8 @@ table_value <- function(qname, args, type) {
 #' @param given List: As `table_columns()` gives it.
 #' @param type Function: The constructor.
 #'
-#' @return The value; signals `r8_value_error` with every problem of the columns.
+#' @return The value; signals `r8_value_error` with every problem of the
+#'   columns, whose function is the table type's constructor.
 #'
 #' @keywords internal
 #' @noRd
@@ -198,7 +199,8 @@ table_new <- function(qname, given, type) {
       "",
       inputs = given[["columns"]],
       table = TRUE,
-      closing = flags_closing(res, "raven")
+      closing = flags_closing(res, "raven"),
+      fun = qname
     )
   }
   res
@@ -390,13 +392,7 @@ tabular_impl <- function(x) {
 #' @keywords internal
 #' @export
 .tabular_columns <- function(x, fun, arg = "x") {
-  tabular_value(
-    x,
-    fun,
-    arg,
-    "tabular_qualified",
-    caller = parent.frame()
-  )[["columns"]]
+  tabular_value(x, fun, arg, "tabular_qualified")[["columns"]]
 } # /R8::.tabular_columns
 
 
@@ -412,10 +408,9 @@ tabular_impl <- function(x) {
 #' @param arg Character: The argument, for messages.
 #' @param expected Character \{"tabular", "tabular_qualified"\}: What the
 #'   function takes, by its key of `r8_argument_refused()`; `"tabular_qualified"`
-#'   for a function of another package, whose hints qualify R8's functions.
-#' @param caller Optional environment: Where a function of another package
-#'   calls, whose R8 namespace (`declaring_namespace()`) is that of `fun`;
-#'   `NULL` for a function of R8.
+#'   for a function of another package, whose hints qualify R8's functions,
+#'   and whose R8 namespace (`declaring_namespace()`) is that of the caller of
+#'   `.tabular_columns()`, which calls this function.
 #'
 #' @return List with `columns`, a named list; `own`, whether a value made of
 #'   them copies them; and `facts`, those of a table's value, or `NULL`. An
@@ -423,13 +418,7 @@ tabular_impl <- function(x) {
 #'
 #' @keywords internal
 #' @noRd
-tabular_value <- function(
-  x,
-  fun,
-  arg = "x",
-  expected = "tabular",
-  caller = NULL
-) {
+tabular_value <- function(x, fun, arg = "x", expected = "tabular") {
   if (is_value(x) && inherits(x, "r8_table")) {
     require_current(x)
     about <- r8_table_columns(x)
@@ -475,7 +464,11 @@ tabular_value <- function(
       arg,
       x,
       expected,
-      if (is.null(caller)) "R8" else declaring_namespace(caller)
+      if (identical(expected, "tabular_qualified")) {
+        declaring_namespace(parent.frame(2L))
+      } else {
+        "R8"
+      }
     )
   }
   columns <- impl(x)

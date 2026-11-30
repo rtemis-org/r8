@@ -225,6 +225,55 @@ test_that("each suggested call reads back with R's parser to its document", {
   }
 })
 
+test_that("R's syntax writes names and strings that R's parser reads back", {
+  # The JSON text of the string `s`.
+  json_string <- function(s) {
+    parts <- vapply(
+      utf8ToInt(s),
+      function(c) {
+        if (c == 34L) {
+          "\\\""
+        } else if (c == 92L) {
+          "\\\\"
+        } else if (c < 32L) {
+          sprintf("\\u%04x", c)
+        } else {
+          intToUtf8(c)
+        }
+      },
+      ""
+    )
+    paste0("\"", paste(parts, collapse = ""), "\"")
+  }
+  # A name that R does not read as a symbol, a reserved word among them, is
+  # in backticks.
+  for (n in c(
+    "age",
+    "if",
+    "TRUE",
+    "Sepal Length",
+    ".1a",
+    "a`b",
+    "gr\u00f6\u00dfe"
+  )) {
+    text <- r8_call_text(paste0("{\"$ref\":", json_string(n), "}"), "r")
+    expect_identical(str2lang(text), as.name(n), info = text)
+  }
+  expect_identical(r8_call_text("{\"$ref\":\"if\"}", "r"), "`if`")
+  # Control characters, text other than ASCII, a combining mark, and a
+  # character above U+FFFF.
+  for (s in c(
+    "a\"b\\c'd",
+    "\u0001\t\n\r\u007f",
+    "gr\u00f6\u00dfe \U0001F600",
+    "e\u0301\u200b\ufeff",
+    "\U000E0001"
+  )) {
+    text <- r8_call_text(json_string(s), "r")
+    expect_identical(eval(str2lang(text)), s, info = text)
+  }
+})
+
 test_that("a call document reads as R's call and as the shell's typed call", {
   doc <- paste0(
     "{\"$function\":\"R8::to_raven\",\"arguments\":{",
