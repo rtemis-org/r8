@@ -153,10 +153,11 @@ pub(crate) fn nil() -> SEXP {
 /// no element of that name. It reads the names, where `Robj::dollar()` parses
 /// and evaluates a call of R's `$` at each use.
 pub(crate) fn element(x: &extendr_api::Robj, name: &str) -> extendr_api::Robj {
-    use extendr_api::Conversions;
-    x.as_list()
-        .and_then(|l| l.iter().find(|(n, _)| *n == name).map(|(_, v)| v))
-        .unwrap_or_else(|| extendr_api::Robj::from(()))
+    use extendr_api::GetSexp;
+    match list_member(unsafe { x.get() }, name) {
+        Some(v) => unsafe { extendr_api::Robj::from_sexp(v) },
+        None => extendr_api::Robj::from(()),
+    }
 }
 
 pub(crate) fn is_null(x: SEXP) -> bool {
@@ -1855,14 +1856,16 @@ pub(crate) fn infer_column(col: SEXP) -> Option<FieldType> {
     if !is_null(class) && !known.iter().any(|c| inherits(col, c)) {
         return None;
     }
-    let base = if inherits(col, "factor") {
+    // A vector without a class is read by its type alone.
+    let classed = !is_null(class);
+    let base = if classed && inherits(col, "factor") {
         FieldType::Factor {
             levels: None,
             ordered: inherits(col, "ordered"),
         }
-    } else if inherits(col, "Date") {
+    } else if classed && inherits(col, "Date") {
         FieldType::Date
-    } else if inherits(col, "POSIXct") {
+    } else if classed && inherits(col, "POSIXct") {
         FieldType::Posixct
     } else {
         match sexptype(col) {

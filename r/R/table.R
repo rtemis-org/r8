@@ -311,7 +311,6 @@ raven_of <- function(columns, facts) {
 #' @noRd
 table_columns <- function(args, qname) {
   keys <- names(args)
-  name <- sub("^.*::", "", qname)
   if (length(args) == 1L && (is.null(keys) || !nzchar(keys))) {
     x <- args[[1L]]
     r8_fail(
@@ -328,7 +327,7 @@ table_columns <- function(args, qname) {
   ) {
     r8_fail(
       "table_columns_every_column_of",
-      name = name,
+      name = sub("^.*::", "", qname),
       `function` = qname
     )
   }
@@ -457,6 +456,11 @@ tabular_value <- function(x, fun, arg = "x", expected = "tabular") {
       facts = facts[lengths(facts) > 0L]
     ))
   }
+  # A data frame of no other class takes R8's impl, the one impl of Tabular for
+  # data.frame.
+  if (identical(oldClass(x), "data.frame")) {
+    return(list(columns = data_frame_columns(x), own = FALSE, facts = NULL))
+  }
   impl <- tabular_impl(x)
   if (is.null(impl)) {
     refuse_argument(
@@ -499,7 +503,7 @@ tabular_value <- function(x, fun, arg = "x", expected = "tabular") {
 #' @keywords internal
 #' @noRd
 data_frame_columns <- function(x) {
-  columns <- as.list(unclass(x))
+  columns <- unclass(x)
   attributes(columns) <- list(names = names(x))
   if (length(columns) == 0L) {
     attr(columns, "row.names") <- .set_row_names(nrow(x))
@@ -615,6 +619,12 @@ r8to_raven <- function(
   }
   if (!is.null(rownames_to) && drop_rownames) {
     r8_fail("rownames_both")
+  }
+  if (is.null(facts) && is_value(x) && inherits(x, "r8_table")) {
+    res <- r8_table_to_raven(x)
+    if (!is.null(res)) {
+      return(res)
+    }
   }
   given <- tabular_value(x, "r8to_raven")
   if (is.data.frame(x) && !is.null(rownames_to)) {
@@ -1546,7 +1556,8 @@ r8set <- function(x, columns, by = NULL, n_threads = NULL) {
       keys = keys[[anyDuplicated(keys)]]
     )
   }
-  absent <- vapply(columns, is.null, NA)
+  kinds <- r8_column_kinds(columns)
+  absent <- kinds == 2L
   if (any(absent)) {
     r8_fail(
       "r8set_column",
@@ -1559,7 +1570,7 @@ r8set <- function(x, columns, by = NULL, n_threads = NULL) {
     }
     return(x)
   }
-  computed <- vapply(columns, inherits, NA, "r8_calc")
+  computed <- kinds == 1L
   if (!is.null(by)) {
     by <- key_columns(
       x,
@@ -1675,12 +1686,13 @@ threads_of <- function(n_threads) {
 #' @keywords internal
 #' @noRd
 with_units <- function(x, units) {
-  if (is.null(units)) {
+  units <- units[!is.na(units)]
+  if (length(units) == 0L) {
     return(x)
   }
   about <- r8_table_columns(x)
   extra <- about[["name"]][!about[["declared"]]]
-  units <- units[!is.na(units) & names(units) %in% extra]
+  units <- units[names(units) %in% extra]
   if (length(units) == 0L) {
     return(x)
   }
@@ -1830,34 +1842,7 @@ summary_table <- function(x, by, first, columns, units, names, flags = NULL) {
   }
   # The facts of the keys, and the units and the flags of the summaries. A key
   # keeps `of` when its column is a key too.
-  facts <- list()
-  if (length(by) > 0L) {
-    about <- r8_table_columns(x)
-    for (k in match(by, about[["name"]])) {
-      f <- list(
-        unit = about[["unit"]][[k]],
-        description = about[["description"]][[k]],
-        of = if (about[["of"]][[k]] %in% by) {
-          about[["of"]][[k]]
-        } else {
-          NA_character_
-        }
-      )
-      f <- f[!vapply(f, function(v) is.na(v) || !nzchar(v), NA)]
-      if (length(f) > 0L) {
-        facts[[about[["name"]][[k]]]] <- f
-      }
-    }
-  }
-  if (length(by) > 0L) {
-    held <- r8_table_facts(x)
-    for (k in intersect(by, names(held))) {
-      facts[[k]] <- c(
-        facts[[k]],
-        held[[k]][intersect(c("infinite", "nan"), names(held[[k]]))]
-      )
-    }
-  }
+  facts <- if (length(by) > 0L) r8_key_facts(x, by) else list()
   for (k in which(!is.na(units))) {
     facts[[names[[k]]]] <- list(unit = units[[k]])
   }
@@ -2941,21 +2926,16 @@ r8columns <- function(x) {
 #' @export
 r8annotate <- function(x, unit = NULL, description = NULL, of = NULL) {
   check_table(x)
-  about <- r8_table_columns(x)
-  facts <- list()
-  for (k in which(!about[["declared"]])) {
-    f <- list(
-      unit = about[["unit"]][[k]],
-      description = about[["description"]][[k]],
-      of = about[["of"]][[k]]
-    )
-    facts[[about[["name"]][[k]]]] <- f[!vapply(f, is.na, NA)]
-  }
+  # The facts of the extra columns, the flags of a column of doubles among
+  # them, each in one order of its facts, as tabular_value() gives them.
+  known <- c("unit", "description", "of", "infinite", "nan")
+  in_order <- function(f) f[known[known %in% names(f)]]
+  facts <- lapply(r8_table_facts(x) %||% list(), in_order)
   given <- list(unit = unit, description = description, of = of)
   for (fact in names(given)) {
     facts <- column_facts(facts, fact, given[[fact]])
   }
-  facts <- facts[lengths(facts) > 0L]
+  facts <- lapply(facts[lengths(facts) > 0L], in_order)
   res <- r8_table_set_facts(x, if (length(facts) > 0L) facts)
   if (inherits(res, "r8_refused")) {
     r8_fail(

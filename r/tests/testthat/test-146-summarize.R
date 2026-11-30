@@ -76,6 +76,26 @@ test_that("calc() holds an expression of the dialect", {
   )
 })
 
+test_that("the keys of a summary keep their units, descriptions, and flags", {
+  r <- r8annotate(
+    Raven(g = c(1, 1, 2), v = c(1, 2, 3)),
+    unit = c(g = "kg"),
+    description = c(g = "Group")
+  )
+  s <- r8summarize(r, list(m = calc(mean(v))), by = "g")
+  expect_identical(r8columns(s)$unit, c("kg", NA))
+  expect_identical(r8columns(s)$description, c("Group", NA))
+  # A key that holds an infinite value keeps the flag that admits it.
+  w <- r8set(
+    Raven(v = c(1, 10, 10)),
+    list(g = calc(v * 1e308, type = type_double(infinite = TRUE)))
+  )
+  k <- r8summarize(w, list(n = calc(n())), by = "g")
+  expect_identical(k$g, c(1e308, Inf))
+  expect_identical(k$n, c(1L, 2L))
+  expect_no_error(r8validate(k))
+})
+
 test_that("r8summarize() gives one row for each group, in the order of the keys", {
   s <- r8summarize(
     vitals(),
@@ -656,6 +676,32 @@ test_that("a summary is the same for any number of threads", {
   options(r8.n_threads = NULL, r8.math = TRUE)
   refuses(r8sort(x, "k"), "sync_math_option_r8_math")
   options(op)
+})
+
+test_that("groups by a key of texts or of integers are the same on one thread and on several", {
+  # Rows enough for several ranges of 2^16 rows; missing keys, and one text in
+  # two encodings, which is one group.
+  set.seed(7)
+  n <- 3e5
+  k <- sample(c("b", "a", "c\u00e9", NA), n, TRUE)
+  latin <- iconv("c\u00e9", "UTF-8", "latin1")
+  k[seq(1, n, by = 997)] <- latin
+  x <- Raven(k = k, v = as.numeric(seq_len(n)))
+  sums <- list(n = calc(n()), s = calc(sum(v)))
+  one <- r8summarize(x, sums, by = "k", n_threads = 1L)
+  four <- r8summarize(x, sums, by = "k", n_threads = 4L)
+  expect_true(r8equal(one, four))
+  expect_identical(one$k, c("a", "b", "c\u00e9", NA))
+  expect_identical(sum(one$n), as.integer(n))
+  expect_identical(one$n[[3L]], sum(k %in% c("c\u00e9", latin)))
+  # A key of integers, with missing cells.
+  y <- Raven(
+    i = sample(c(-3L, 5L, 900L, NA), n, TRUE),
+    v = as.numeric(seq_len(n))
+  )
+  i1 <- r8summarize(y, sums, by = "i", n_threads = 1L)
+  expect_true(r8equal(i1, r8summarize(y, sums, by = "i", n_threads = 4L)))
+  expect_identical(i1$i, c(-3L, 5L, 900L, NA))
 })
 
 test_that("a long table's column of doubles is the column that base R computes", {

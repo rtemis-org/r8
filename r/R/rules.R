@@ -582,15 +582,14 @@ calc <- function(expr, type = NULL) {
   if (is.character(out)) {
     r8_fail("calc_refused", message = out)
   }
-  structure(
-    list(
-      expr = out[["invariant"]],
-      call = e,
-      functions = as.list(calls),
-      flags = flags
-    ),
-    class = "r8_calc"
+  out <- list(
+    expr = out[["invariant"]],
+    call = e,
+    functions = as.list(calls),
+    flags = flags
   )
+  class(out) <- "r8_calc"
+  out
 } # /R8::calc
 
 
@@ -613,7 +612,7 @@ check_calcs <- function(columns, fn) {
       length(keys) != length(columns) ||
       anyNA(keys) ||
       !all(nzchar(keys)) ||
-      !all(vapply(columns, inherits, NA, "r8_calc"))
+      !all(r8_column_kinds(columns) == 1L)
   ) {
     r8_fail(
       "check_calcs_columns_is_named",

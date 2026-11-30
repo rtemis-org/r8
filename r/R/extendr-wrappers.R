@@ -929,6 +929,15 @@ r8_format_size <- function(bytes) .Call(wrap__r8_format_size, bytes)
 #' @noRd
 r8_native_symbols <- function() .Call(wrap__r8_native_symbols)
 
+#' The kind of each element of the list `columns` that `r8set()` takes: 0 for
+#' a vector, 1 for a `calc()` value, and 2 for `NULL`.
+#'
+#' @param columns List: The columns.
+#' @return Integer: The kinds.
+#' @keywords internal
+#' @noRd
+r8_column_kinds <- function(columns) .Call(wrap__r8_column_kinds, columns)
+
 #' A value of the table `type_name` of the columns of `columns`, a named list of
 #' vectors, or the problems of one.
 #'
@@ -989,6 +998,33 @@ r8_table_schema <- function(x) .Call(wrap__r8_table_schema, x)
 #' @keywords internal
 #' @noRd
 r8_table_facts <- function(x) .Call(wrap__r8_table_facts, x)
+
+#' The facts that the key columns `by` of the table value `x` keep in a
+#' summary, by key: the unit and the description of each, as `r8columns()`
+#' gives them; its fact `of` where that column is a key too; and the flags
+#' `infinite` and `nan` that the value holds for it. A key without facts is
+#' absent.
+#'
+#' @param x A value of a table.
+#' @param by Character: The key columns.
+#' @return List.
+#' @keywords internal
+#' @noRd
+r8_key_facts <- function(x, by) .Call(wrap__r8_key_facts, x, by)
+
+#' The table value `x` as a raven of its columns, in their order, with the
+#' units, descriptions, and flags of its declared columns and the facts of its
+#' extra ones; `NULL` where a declared column's type is not one that a raven's
+#' column holds in the same stored form, or where `x` is no value of a current
+#' declaration, which `r8to_raven()` then reads by `Tabular`. No column is read:
+#' a raven's column of a type admits every value of the declared type, with the
+#' flags that the declared type gives it.
+#'
+#' @param x A value of a table.
+#' @return A value of `R8::Raven`, or `NULL`.
+#' @keywords internal
+#' @noRd
+r8_table_to_raven <- function(x) .Call(wrap__r8_table_to_raven, x)
 
 #' The table value `x` with the columns `keys` set to `columns`, a list, each new
 #' or replaced, with the facts `facts` of the new ones, such as the flags of a

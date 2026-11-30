@@ -367,40 +367,98 @@ pub(crate) fn assemble(
 ) -> Result<Robj> {
     let given = names_of(fields);
     let given: Vec<&str> = given.iter().map(String::as_str).collect();
-    let order = placed(def, &given);
-    let mut held: Vec<Robj> = Vec::with_capacity(order.len());
+    let cols: Vec<SEXP> = (0..given.len())
+        .map(|i| unsafe { VECTOR_ELT(fields, i as R_xlen_t) })
+        .collect();
+    assembled(
+        &cols,
+        &given,
+        &|_| true,
+        q,
+        def,
+        facts,
+        own_vectors,
+        lookup,
+        list_rows(fields),
+    )
+}
+
+/// [`assemble`] of the columns `cols`, whose names are `names`, of which those
+/// that `new` answers for are put in their stored forms; the others are in their
+/// stored forms already. `rows` is the row count of a value of no columns.
+#[allow(clippy::too_many_arguments)]
+fn assembled(
+    cols: &[SEXP],
+    names: &[&str],
+    new: &dyn Fn(&str) -> bool,
+    q: &QualifiedName,
+    def: &TableDef,
+    facts: SEXP,
+    own_vectors: bool,
+    lookup: &dyn TypeLookup,
+    rows: u64,
+) -> Result<Robj> {
+    let order = placed(def, names);
+    let mut held: Vec<Robj> = Vec::new();
+    let mut out: Vec<SEXP> = Vec::with_capacity(order.len());
     for &i in &order {
-        let col = unsafe { VECTOR_ELT(fields, i as R_xlen_t) };
-        let ty = match def.columns.iter().find(|c| c.name.as_str() == given[i]) {
-            Some(c) => Some(c.ty.clone()),
-            None => crate::rview::infer_column(col),
-        };
-        let inner = match &ty {
-            Some(FieldType::Option { inner, .. }) => Some(inner.as_ref()),
-            other => other.as_ref(),
-        };
-        let stored = match inner {
-            Some(FieldType::Factor { levels, ordered }) => {
-                factor(col, levels.as_deref(), *ordered, own_vectors)
-            }
-            Some(t) => atomic(col, t, own_vectors),
-            None => return Err(fail(format!("column `{}` has no type", given[i]))),
-        };
-        held.push(match stored {
-            Some(r) => r,
-            None if own_vectors => unsafe {
-                let r = own(Rf_protect(Rf_duplicate(col)));
-                Rf_unprotect(1);
-                r
-            },
-            None => own(crate::value::viewed(col)),
-        });
+        if new(names[i]) {
+            let r = stored_column(cols[i], names[i], def, own_vectors)?;
+            out.push(unsafe { r.get() });
+            held.push(r);
+        } else {
+            out.push(cols[i]);
+        }
     }
-    let names: Vec<&str> = order.iter().map(|&i| given[i]).collect();
+    let names: Vec<&str> = order.iter().map(|&i| names[i]).collect();
     let facts = facts_of(facts, def, &names);
-    let list = List::from_values(&held);
-    let rows = list_rows(fields);
-    unsafe { value(q, list.get(), &names, facts.get(), lookup, rows) }
+    unsafe {
+        let strings = Rf_protect(crate::value::strings(&names));
+        let value = value_of(q, &out, strings, facts.get(), lookup, rows);
+        Rf_unprotect(1);
+        value
+    }
+}
+
+/// The column `col`, named `name`, of a value of the table `def`, in its stored
+/// form: a factor of the declared levels, an atomic vector of its type, or a
+/// view of `col`; a copy with `own_vectors`.
+fn stored_column(col: SEXP, name: &str, def: &TableDef, own_vectors: bool) -> Result<Robj> {
+    let declared = def.columns.iter().find(|c| c.name.as_str() == name);
+    // An extra column that is a logical, integer, double, or character vector
+    // without attributes is in its stored form.
+    let bare = declared.is_none()
+        && crate::rview::attrib_count(col) == 0
+        && matches!(
+            sexptype(col),
+            SEXPTYPE::LGLSXP | SEXPTYPE::INTSXP | SEXPTYPE::REALSXP | SEXPTYPE::STRSXP
+        );
+    let ty = match declared {
+        _ if bare => None,
+        Some(c) => Some(c.ty.clone()),
+        None => crate::rview::infer_column(col),
+    };
+    let inner = match &ty {
+        Some(FieldType::Option { inner, .. }) => Some(inner.as_ref()),
+        other => other.as_ref(),
+    };
+    let stored = match inner {
+        _ if bare => None,
+        Some(FieldType::Factor { levels, ordered }) => {
+            factor(col, levels.as_deref(), *ordered, own_vectors)
+        }
+        Some(t) => atomic(col, t, own_vectors),
+        None => return Err(fail(format!("column `{name}` has no type"))),
+    };
+    Ok(match stored {
+        Some(r) => r,
+        None if own_vectors => unsafe {
+            let r = own(Rf_protect(Rf_duplicate(col)));
+            Rf_unprotect(1);
+            r
+        },
+        None => own(crate::value::viewed(col)),
+    })
 }
 
 /// The value of the table `q` of the columns of `fields`, whose names are
@@ -547,8 +605,8 @@ fn satisfies(def: &TableDef, names: &HashSet<&str>) -> bool {
         })
 }
 
-/// The facts of a value that becomes a raven: its own, and the units and
-/// descriptions that its type declares.
+/// The facts of a value that becomes a raven: its own, and the units,
+/// descriptions, and flags `infinite` and `nan` that its type declares.
 fn all_facts(h: &Held, names: &[&str]) -> Result<Robj> {
     let mut keys: Vec<String> = Vec::new();
     let mut of: Vec<Robj> = Vec::new();
@@ -564,6 +622,20 @@ fn all_facts(h: &Held, names: &[&str]) -> Result<Robj> {
         if !c.description.is_empty() {
             k.push("description");
             v.push(c.description.to_string().into());
+        }
+        // What a declared column of doubles admits beyond finite values, which
+        // a raven's column holds as its facts.
+        let inner = match &c.ty {
+            FieldType::Option { inner, .. } => inner.as_ref(),
+            t => t,
+        };
+        if let FieldType::Double(d) = inner {
+            for (flag, set) in [("infinite", d.infinite), ("nan", d.nan)] {
+                if set {
+                    k.push(flag);
+                    v.push(true.into());
+                }
+            }
         }
         if !k.is_empty() {
             let mut l: Robj = List::from_values(v).into();
@@ -1508,20 +1580,24 @@ pub(crate) fn replaced(
     if !errors.is_empty() {
         return Ok(Err(errors));
     }
-    let list = named_list(&cols, &names);
-    // A table that has or keeps no columns keeps its rows.
-    if (h.names.is_empty() || names.is_empty()) && h.rows > 0 {
-        set_rows(unsafe { list.get() }, h.rows);
-    }
     // The unit and the description of an extra column are those of its vector.
     let facts = with_facts(unsafe { kept.get() }, new_facts);
-    assemble(
-        unsafe { list.get() },
+    // The columns kept are in their stored forms; a table that has or keeps no
+    // columns keeps its rows.
+    assembled(
+        &cols,
+        &names,
+        &|n| changed.contains(n),
         q,
         def,
         unsafe { facts.get() },
         false,
         lookup,
+        if h.names.is_empty() || names.is_empty() {
+            h.rows
+        } else {
+            0
+        },
     )
     .map(Ok)
 }
@@ -2294,6 +2370,113 @@ fn r8_table_facts(x: Robj) -> Result<Robj> {
     Ok(unsafe { Robj::from_sexp(h.facts) })
 }
 
+/// The table value `x` as a raven of its columns, in their order, with the
+/// units, descriptions, and flags of its declared columns and the facts of its
+/// extra ones; `NULL` where a declared column's type is not one that a raven's
+/// column holds in the same stored form, or where `x` is no value of a current
+/// declaration, which `r8to_raven()` then reads by `Tabular`. No column is read:
+/// a raven's column of a type admits every value of the declared type, with the
+/// flags that the declared type gives it.
+///
+/// @param x A value of a table.
+/// @return A value of `R8::Raven`, or `NULL`.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_table_to_raven(x: Robj) -> Result<Robj> {
+    let Ok(h) = Held::of(unsafe { x.get() }) else {
+        return Ok(().into());
+    };
+    let plain = h.def().columns.iter().all(|c| {
+        let inner = match &c.ty {
+            FieldType::Option { inner, .. } => inner.as_ref(),
+            t => t,
+        };
+        matches!(
+            inner,
+            FieldType::Logical
+                | FieldType::Integer(_)
+                | FieldType::Double(_)
+                | FieldType::Character(_)
+                | FieldType::Factor { .. }
+                | FieldType::Date
+        )
+    });
+    if !plain {
+        return Ok(().into());
+    }
+    let q = raven();
+    let Some(TypeDef::Table(def)) = h.docs.find(&q) else {
+        return Err(fail("`R8::Raven` is not registered"));
+    };
+    let names: Vec<&str> = h.names.iter().map(|s| &**s).collect();
+    let facts = all_facts(&h, &names)?;
+    let facts = facts_of(unsafe { facts.get() }, def, &names);
+    let cols: Vec<SEXP> = (0..names.len()).map(|i| h.column(i)).collect();
+    unsafe { value_of(&q, &cols, h.names_of, facts.get(), &*h.docs, h.rows) }
+}
+
+/// The facts that the key columns `by` of the table value `x` keep in a
+/// summary, by key: the unit and the description of each, as `r8columns()`
+/// gives them; its fact `of` where that column is a key too; and the flags
+/// `infinite` and `nan` that the value holds for it. A key without facts is
+/// absent.
+///
+/// @param x A value of a table.
+/// @param by Character: The key columns.
+/// @return List.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_key_facts(x: Robj, by: Robj) -> Result<Robj> {
+    let h = Held::of(unsafe { x.get() }).map_err(fail)?;
+    let def = h.def();
+    let v = RView::Whole(unsafe { x.get() });
+    let keys: Vec<String> = strings(unsafe { by.get() })
+        .into_iter()
+        .map(|k| k.map(|k| k.into_owned()).unwrap_or_default())
+        .collect();
+    let mut held: Vec<Robj> = Vec::new();
+    let mut lists: Vec<SEXP> = Vec::new();
+    let mut named: Vec<&str> = Vec::new();
+    for k in &keys {
+        let (unit, description, of) = match def.columns.iter().find(|c| c.name.as_str() == k) {
+            Some(c) => (
+                c.unit.as_deref().map(str::to_string),
+                Some(c.description.to_string()),
+                None,
+            ),
+            None => {
+                let f = rtemis_r8::access::Access::column_facts(v, k).unwrap_or_default();
+                (f.unit, f.description, f.of)
+            }
+        };
+        let of = of.filter(|o| keys.contains(o));
+        let mut parts: Vec<(&str, Robj)> = Vec::new();
+        for (name, text) in [("unit", unit), ("description", description), ("of", of)] {
+            if let Some(t) = text.filter(|t| !t.is_empty()) {
+                parts.push((name, Robj::from(t)));
+            }
+        }
+        let own_facts = crate::rview::list_member(h.facts, k);
+        for flag in ["infinite", "nan"] {
+            if let Some(f) = own_facts.and_then(|f| crate::rview::list_member(f, flag)) {
+                parts.push((flag, own(f)));
+            }
+        }
+        if parts.is_empty() {
+            continue;
+        }
+        let cols: Vec<SEXP> = parts.iter().map(|(_, r)| unsafe { r.get() }).collect();
+        let names: Vec<&str> = parts.iter().map(|(n, _)| *n).collect();
+        let list = named_list(&cols, &names);
+        lists.push(unsafe { list.get() });
+        held.push(list);
+        named.push(k);
+    }
+    Ok(named_list(&lists, &named))
+}
+
 /// The type object of the columns of the table value `x`, as `r8schema()` gives
 /// it: `type_table()` of each column with its exact type, unit, and description,
 /// closed, with the rules of the value's type. An extra column has the type
@@ -2897,7 +3080,7 @@ fn not_computed(e: rtemis_r8::rules::calc::NotComputed, names: &[String], summar
 #[extendr]
 fn r8_table_calc(
     x: Robj,
-    exprs: List,
+    exprs: Robj,
     by: Robj,
     run: List,
     functions: Robj,
@@ -2917,15 +3100,14 @@ fn r8_table_calc(
             Ok(h) => h,
             Err(m) => return Ok(refused(m)),
         };
-        let names: Vec<String> = exprs
-            .names()
-            .map(|n| n.map(str::to_string).collect())
-            .unwrap_or_default();
-        let mut logic = Vec::with_capacity(exprs.len());
-        for (i, (_, e)) in exprs.iter().enumerate() {
-            match crate::irde::from_r::<rtemis_r8::ir::Logic>(unsafe { e.get() }) {
+        let es = unsafe { exprs.get() };
+        let names: Vec<String> = names_of(es);
+        let mut logic = Vec::with_capacity(xlen(es));
+        for (i, name) in names.iter().enumerate() {
+            let e = unsafe { VECTOR_ELT(es, i as R_xlen_t) };
+            match crate::irde::from_r::<rtemis_r8::ir::Logic>(e) {
                 Ok(l) => logic.push(l),
-                Err(m) => return Ok(refused(format!("`{}` does not read: {}", names[i], m.0))),
+                Err(m) => return Ok(refused(format!("`{name}` does not read: {}", m.0))),
             }
         }
         let keys: Vec<String> = strings(unsafe { by.get() })
@@ -3064,25 +3246,31 @@ fn r8_table_calc(
                 .into(),
             None => ().into(),
         };
-        let units: Robj = Strings::from_values(units.iter().map(|u| match u {
-            Some(u) => Rstr::from(u.as_str()),
-            None => Rstr::na(),
-        }))
-        .into();
+        let units: Robj = unsafe {
+            let v = own(Rf_allocVector(SEXPTYPE::STRSXP, units.len() as R_xlen_t));
+            for (i, u) in units.iter().enumerate() {
+                let c = match u {
+                    Some(u) => crate::construct::mkchar(u),
+                    None => extendr_ffi::R_NaString,
+                };
+                SET_STRING_ELT(v.get(), i as R_xlen_t, c);
+            }
+            v
+        };
         let finite: Vec<bool> = out
             .columns
             .iter()
             .map(|c| c.non_finite == Some(rtemis_r8::rules::calc::NonFinite::default()))
             .collect();
-        Ok(with_plan(
-            list!(
-                first = first,
-                columns = List::from_values(columns),
-                units = units,
-                finite = finite
-            )
-            .into(),
-        ))
+        let columns: Vec<SEXP> = columns.iter().map(|c| unsafe { c.get() }).collect();
+        let columns = own(unsafe { list_of(&columns) });
+        let finite: Robj = finite.into();
+        let parts = [first, columns, units, finite];
+        let parts: Vec<SEXP> = parts.iter().map(|p| unsafe { p.get() }).collect();
+        Ok(with_plan(named_list(
+            &parts,
+            &["first", "columns", "units", "finite"],
+        )))
     })
 }
 
@@ -3258,14 +3446,45 @@ fn r8_calc_mapped(f: Robj, columns: Robj) -> Robj {
     }
 }
 
+/// The kind of each element of the list `columns` that `r8set()` takes: 0 for
+/// a vector, 1 for a `calc()` value, and 2 for `NULL`.
+///
+/// @param columns List: The columns.
+/// @return Integer: The kinds.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_column_kinds(columns: Robj) -> Robj {
+    let l = unsafe { columns.get() };
+    let n = if sexptype(l) == SEXPTYPE::VECSXP {
+        xlen(l)
+    } else {
+        0
+    };
+    let kinds: Vec<i32> = (0..n)
+        .map(|i| {
+            let c = unsafe { VECTOR_ELT(l, i as R_xlen_t) };
+            if is_null(c) {
+                2
+            } else {
+                i32::from(inherits(c, "r8_calc"))
+            }
+        })
+        .collect();
+    kinds.into()
+}
+
 extendr_module! {
     mod table;
+    fn r8_column_kinds;
     fn r8_table_new;
     fn r8_table_get;
     fn r8_table_drop;
     fn r8_table_columns;
     fn r8_table_schema;
     fn r8_table_facts;
+    fn r8_key_facts;
+    fn r8_table_to_raven;
     fn r8_table_set;
     fn r8_table_set_facts;
     fn r8_table_rename;

@@ -420,12 +420,21 @@ fn column_keys<'a, A: Access<'a>>(eval: &Eval<'a, A>, k: usize, rows: usize) -> 
 /// The groups of one key column of integers, `i32::MIN` missing, numbered in
 /// the order of the integers, the missing last; `None` where their range is
 /// too wide for a direct index.
-fn integer_groups(x: &[i32]) -> Option<Groups> {
+fn integer_groups(x: &[i32], threads: usize) -> Option<Groups> {
     let rows = x.len();
-    let (lo, hi) = x
-        .iter()
-        .filter(|&&v| v != i32::MIN)
-        .fold((i32::MAX, i32::MIN), |(lo, hi), &v| (lo.min(v), hi.max(v)));
+    let threads = super::parallel::threads_for(rows, threads);
+    let ranges = |f: &RangeWork<'_>| {
+        super::parallel::over_rows(rows, threads, |lo, hi, _| f(&x[lo..hi], lo))
+    };
+    let bounds = super::parallel::over_rows(rows, threads, |lo, hi, _| {
+        x[lo..hi]
+            .iter()
+            .filter(|&&v| v != i32::MIN)
+            .fold((i32::MAX, i32::MIN), |(lo, hi), &v| (lo.min(v), hi.max(v)))
+    });
+    let (lo, hi) = bounds
+        .into_iter()
+        .fold((i32::MAX, i32::MIN), |(a, b), (c, d)| (a.min(c), b.max(d)));
     // The range in 64 bits, so that a target of 32 bits takes the hash where
     // it does not fit.
     let width = if lo > hi {
@@ -443,9 +452,22 @@ fn integer_groups(x: &[i32]) -> Option<Groups> {
             (i64::from(v) - i64::from(lo)) as usize
         }
     };
+    // A count of each place for each range of rows, on threads where the places
+    // are few enough for a count in each.
+    let several = threads > 1 && width <= PLACES_PER_THREAD;
     let mut at = vec![0u32; width];
-    for &v in x {
-        at[place(v)] += 1;
+    if several {
+        for part in ranges(&|xs, _| {
+            let mut n = vec![0u32; width];
+            xs.iter().for_each(|&v| n[place(v)] += 1);
+            (n, Vec::new())
+        }) {
+            at.iter_mut().zip(&part.0).for_each(|(a, &n)| *a += n);
+        }
+    } else {
+        for &v in x {
+            at[place(v)] += 1;
+        }
     }
     // Each place in use takes its rank, which orders as the integers.
     let mut sizes = Vec::new();
@@ -458,6 +480,33 @@ fn integer_groups(x: &[i32]) -> Option<Groups> {
         }
     }
     let count = sizes.len();
+    if several {
+        // Each range numbers its rows and finds the first row of each group in
+        // it; the first range that holds a group holds its first row.
+        let parts = ranges(&|xs, lo| {
+            let mut first = vec![u32::MAX; count];
+            let mut ids = Vec::with_capacity(xs.len());
+            for (r, &v) in xs.iter().enumerate() {
+                let g = at[place(v)];
+                ids.push(g);
+                if first[g as usize] == u32::MAX {
+                    first[g as usize] = (lo + r) as u32;
+                }
+            }
+            (ids, first)
+        });
+        let mut ids = Vec::with_capacity(rows);
+        let mut first = vec![u32::MAX; count];
+        for (part, firsts) in &parts {
+            ids.extend_from_slice(part);
+            for (f, &p) in first.iter_mut().zip(firsts) {
+                if *f == u32::MAX {
+                    *f = p;
+                }
+            }
+        }
+        return Some(Groups::from_parts(ids, sizes, first));
+    }
     let mut ids = vec![0u32; rows];
     let mut first = vec![0u32; count];
     // Backward, so that each group's first row is written last.
@@ -469,6 +518,14 @@ fn integer_groups(x: &[i32]) -> Option<Groups> {
     Some(Groups::from_parts(ids, sizes, first))
 }
 
+/// The work of [`integer_groups`] on one range of keys, which starts at a row:
+/// two vectors of its own.
+type RangeWork<'a> = dyn Fn(&[i32], usize) -> (Vec<u32>, Vec<u32>) + Sync + 'a;
+
+/// The places of a direct index of integer keys at most, for which each thread
+/// keeps a count of its own.
+const PLACES_PER_THREAD: usize = 1 << 16;
+
 /// The places of a direct index of groups: above them, a hash.
 const DIRECT: usize = 1 << 22;
 
@@ -476,13 +533,37 @@ const DIRECT: usize = 1 << 22;
 /// code point, where the host has keys of its strings: each text is read
 /// once.
 fn text_ranks<'a, A: Access<'a>>(eval: &Eval<'a, A>, k: usize, rows: usize) -> Option<Vec<u64>> {
+    let (ranks, _) = dense_text_ranks(eval, k, rows)?;
+    Some(
+        ranks
+            .into_iter()
+            .map(|r| {
+                if r == u32::MAX {
+                    MISSING_KEY
+                } else {
+                    u64::from(r)
+                }
+            })
+            .collect(),
+    )
+}
+
+/// [`text_ranks`] as ranks of 32 bits, `u32::MAX` for a missing cell, with the
+/// number of distinct texts: the ranks are `0..` that number.
+fn dense_text_ranks<'a, A: Access<'a>>(
+    eval: &Eval<'a, A>,
+    k: usize,
+    rows: usize,
+) -> Option<(Vec<u32>, usize)> {
     if rows == 0 || !eval.text_keys(k, 0, &mut [0usize]) {
         return None;
     }
-    let mut out = Vec::with_capacity(rows);
+    let mut out: Vec<u32> = Vec::with_capacity(rows);
     let mut of_key: MixMap<usize, u32> = MixMap::default();
     let mut texts: Vec<String> = Vec::new();
     let mut host = vec![0usize; BLOCK];
+    // The key of the cell before and its place: runs of one text skip the map.
+    let (mut last, mut last_at) = (usize::MAX, 0u32);
     for lo in (0..rows).step_by(BLOCK) {
         crate::progress::tick_block();
         let hi = (lo + BLOCK).min(rows);
@@ -491,6 +572,10 @@ fn text_ranks<'a, A: Access<'a>>(eval: &Eval<'a, A>, k: usize, rows: usize) -> O
             return None;
         }
         for (i, &h) in host.iter().enumerate() {
+            if h == last {
+                out.push(last_at);
+                continue;
+            }
             let at = match of_key.get(&h) {
                 Some(&at) => at,
                 None => {
@@ -505,29 +590,135 @@ fn text_ranks<'a, A: Access<'a>>(eval: &Eval<'a, A>, k: usize, rows: usize) -> O
                     at
                 }
             };
-            out.push(if at == u32::MAX {
-                MISSING_KEY
-            } else {
-                u64::from(at)
-            });
+            (last, last_at) = (h, at);
+            out.push(at);
         }
     }
     // One text may have two keys, in two encodings: equal texts take one
     // rank.
     let mut order: Vec<u32> = (0..texts.len() as u32).collect();
     order.sort_unstable_by(|&a, &b| texts[a as usize].cmp(&texts[b as usize]));
-    let mut rank = vec![0u64; texts.len()];
-    let mut r = 0u64;
+    let mut rank = vec![0u32; texts.len()];
+    let mut r = 0u32;
     for (i, &t) in order.iter().enumerate() {
         if i > 0 && texts[t as usize] != texts[order[i - 1] as usize] {
             r += 1;
         }
         rank[t as usize] = r;
     }
-    for x in out.iter_mut().filter(|x| **x != MISSING_KEY) {
+    let distinct = if texts.is_empty() { 0 } else { r as usize + 1 };
+    for x in out.iter_mut().filter(|x| **x != u32::MAX) {
         *x = rank[*x as usize];
     }
-    Some(out)
+    Some((out, distinct))
+}
+
+/// [`dense_text_ranks`] of the key column 0 over `threads` threads: the host's
+/// keys are read on the calling thread, each range of rows numbers its keys on
+/// a thread of its own, and the texts of the distinct keys are read and ranked
+/// on the calling thread.
+fn parallel_text_ranks<'a, A: Access<'a>>(
+    eval: &Eval<'a, A>,
+    rows: usize,
+    threads: usize,
+) -> Option<(Vec<u32>, usize)> {
+    let mut keys = vec![0usize; rows];
+    for lo in (0..rows).step_by(BLOCK) {
+        crate::progress::tick_block();
+        let hi = (lo + BLOCK).min(rows);
+        if !eval.text_keys(0, lo, &mut keys[lo..hi]) {
+            return None;
+        }
+    }
+    // Each range: the local number of each row's key, and the distinct keys
+    // with the first row of each.
+    let parts = super::parallel::over_rows(rows, threads, |lo, hi, _| {
+        let mut of_key: MixMap<usize, u32> = MixMap::default();
+        let mut firsts: Vec<u32> = Vec::new();
+        let mut local: Vec<u32> = Vec::with_capacity(hi - lo);
+        let (mut last, mut last_at) = (usize::MAX, 0u32);
+        for (r, &h) in keys[lo..hi].iter().enumerate() {
+            if h != last {
+                last_at = *of_key.entry(h).or_insert_with(|| {
+                    firsts.push((lo + r) as u32);
+                    (firsts.len() - 1) as u32
+                });
+                last = h;
+            }
+            local.push(last_at);
+        }
+        (local, firsts)
+    });
+    // The texts of the distinct keys, each key once.
+    let mut of_key: MixMap<usize, u32> = MixMap::default();
+    let mut texts: Vec<String> = Vec::new();
+    let globals: Vec<Vec<u32>> = parts
+        .iter()
+        .map(|(_, firsts)| {
+            firsts
+                .iter()
+                .map(|&r| {
+                    *of_key.entry(keys[r as usize]).or_insert_with(|| {
+                        match eval.text_at(0, r as usize) {
+                            Some(t) => {
+                                texts.push(t);
+                                (texts.len() - 1) as u32
+                            }
+                            None => u32::MAX,
+                        }
+                    })
+                })
+                .collect()
+        })
+        .collect();
+    // One text may have two keys, in two encodings: equal texts take one
+    // rank.
+    let mut order: Vec<u32> = (0..texts.len() as u32).collect();
+    order.sort_unstable_by(|&a, &b| texts[a as usize].cmp(&texts[b as usize]));
+    let mut rank = vec![0u32; texts.len()];
+    let mut r = 0u32;
+    for (i, &t) in order.iter().enumerate() {
+        if i > 0 && texts[t as usize] != texts[order[i - 1] as usize] {
+            r += 1;
+        }
+        rank[t as usize] = r;
+    }
+    let distinct = if texts.is_empty() { 0 } else { r as usize + 1 };
+    let mut out: Vec<u32> = Vec::with_capacity(rows);
+    for ((local, _), global) in parts.iter().zip(&globals) {
+        let ranked: Vec<u32> = global
+            .iter()
+            .map(|&g| {
+                if g == u32::MAX {
+                    u32::MAX
+                } else {
+                    rank[g as usize]
+                }
+            })
+            .collect();
+        out.extend(local.iter().map(|&l| ranked[l as usize]));
+    }
+    Some((out, distinct))
+}
+
+/// The groups of one key column of texts whose host gives a key of each cell,
+/// numbered in the order of the texts by code point, the missing last.
+fn text_groups<'a, A: Access<'a>>(
+    eval: &Eval<'a, A>,
+    rows: usize,
+    threads: usize,
+) -> Option<Groups> {
+    let (mut ids, distinct) = if super::parallel::threads_for(rows, threads) > 1 {
+        parallel_text_ranks(eval, rows, threads)?
+    } else {
+        dense_text_ranks(eval, 0, rows)?
+    };
+    let mut missing = false;
+    for x in ids.iter_mut().filter(|x| **x == u32::MAX) {
+        *x = distinct as u32;
+        missing = true;
+    }
+    Some(Groups::new(ids, distinct + usize::from(missing)))
 }
 
 /// The groups of the rows by the keys of their columns, numbered in the
@@ -876,6 +1067,7 @@ fn prepared<'a, A: Access<'a>, R>(
     table: A,
     def: &TableDef,
     by: &[&str],
+    threads: usize,
     then: impl FnOnce(&dyn RowScope, usize, Option<Arc<Groups>>, Instant) -> Result<R, NotComputed>,
 ) -> Result<R, NotComputed> {
     let begun = Instant::now();
@@ -927,7 +1119,12 @@ fn prepared<'a, A: Access<'a>, R>(
         let one = (by.len() == 1)
             .then(|| eval.integers(0))
             .flatten()
-            .and_then(|x| integer_groups(&x[..rows]));
+            .and_then(|x| integer_groups(&x[..rows], threads))
+            .or_else(|| {
+                (by.len() == 1)
+                    .then(|| text_groups(&eval, rows, threads))
+                    .flatten()
+            });
         let groups = match one {
             Some(g) => g,
             None => {
@@ -1107,7 +1304,7 @@ pub fn computed_into<'a, A: Access<'a>>(
 ) -> Result<Outcome, NotComputed> {
     let entered = Instant::now();
     let mut timer: Option<Timer> = None;
-    let result = prepared(table, def, by, |scope, rows, groups, begun| {
+    let result = prepared(table, def, by, threads, |scope, rows, groups, begun| {
         let grouped = Instant::now();
         let compiled_exprs = compiled(exprs, scope, lookup, summary)?;
         let done_compiling = Instant::now();
@@ -1377,7 +1574,7 @@ pub fn planned<'a, A: Access<'a>>(
     summary: bool,
     threads: usize,
 ) -> Result<Planned, NotComputed> {
-    prepared(table, def, by, |scope, rows, groups, _| {
+    prepared(table, def, by, threads, |scope, rows, groups, _| {
         let exprs = compiled(exprs, scope, lookup, summary)?;
         Ok(Planned {
             rows,

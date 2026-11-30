@@ -158,6 +158,78 @@ test_that("r8rename() gives columns other names, and their facts go with them", 
   )
 })
 
+test_that("a table that becomes a raven keeps what its columns of doubles admit", {
+  W <- declare_in("col5", {
+    new_table_type(
+      "W",
+      columns = list(
+        a = column(type_double(infinite = TRUE, nan = TRUE)),
+        b = column(type_double())
+      )
+    )
+  })
+  w <- W(a = c(1, Inf, NaN), b = c(1, 2, 3))
+  for (r in list(r8select(w, "a"), r8drop(w, "b"), r8rename(w, "a", "z"))) {
+    expect_s3_class(r, "R8::Raven")
+    expect_no_error(r8validate(r))
+  }
+  expect_identical(r8select(w, "a")$a, c(1, Inf, NaN))
+})
+
+test_that("r8annotate() keeps what a column of doubles admits", {
+  w <- r8set(
+    Raven(v = c(1, 10)),
+    list(g = calc(v * 1e308, type = type_double(infinite = TRUE)))
+  )
+  a <- r8annotate(w, unit = c(g = "m", v = "s"))
+  expect_no_error(r8validate(a))
+  expect_identical(r8columns(a)$unit, c("s", "m"))
+  # The facts of a column are in one order, whatever the order of the calls.
+  b <- r8annotate(r8annotate(w, unit = c(v = "s")), unit = c(g = "m"))
+  expect_identical(r8_table_facts(a), r8_table_facts(b))
+  expect_no_error(rbind(a, b))
+})
+
+test_that("r8to_raven() of a table is the raven that its columns give", {
+  V <- declare_in("col6", {
+    new_table_type(
+      "V",
+      columns = list(
+        l = column(type_logical()),
+        i = column(type_integer(min = 0L), unit = "n"),
+        d = column(
+          type_double(infinite = TRUE),
+          unit = "kg",
+          description = "Mass"
+        ),
+        s = column(type_character()),
+        f = column(type_factor(levels = c("lo", "hi"))),
+        t = column(type_date()),
+        o = column(option(type_double()))
+      ),
+      open = TRUE
+    )
+  })
+  v <- V(
+    l = c(TRUE, FALSE),
+    i = c(1L, 2L),
+    d = c(Inf, 2),
+    s = c("a", "b"),
+    f = factor(c("hi", "lo"), levels = c("lo", "hi")),
+    t = as.Date(c("2026-01-01", "2026-02-01")),
+    o = c(NA, 1),
+    e = c(5, 6),
+    e.text = c(NA, "x")
+  )
+  v <- r8annotate(v, unit = c(e = "m"), of = c(e.text = "e"))
+  for (x in list(v, r8to_raven(v), Raven())) {
+    expect_identical(
+      r8to_raven(x),
+      raven_from(tabular_value(x, "r8to_raven"), NULL)
+    )
+  }
+})
+
 test_that("r8sort() orders the rows, missing cells last", {
   x <- r8to_raven(
     data.frame(
