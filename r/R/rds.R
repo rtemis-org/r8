@@ -67,21 +67,20 @@ r8write_rds <- function(x, file, compression = "gzip") {
 r8read_rds <- function(file) {
   check_path(file)
   if (!file.exists(file) || dir.exists(file)) {
-    r8_fail("r8read_rds_not_file", file = file, class = "r8_file_error")
+    r8_fail("r8read_rds_not_file", file = file)
   }
   bytes <- read_bytes(file)
   n <- length(bytes)
   tail <- length(RDS_MAGIC) + 32L
   at <- seq.int(n - tail + 1L, length.out = length(RDS_MAGIC))
   if (n <= tail || !identical(bytes[at], RDS_MAGIC)) {
-    r8_fail("r8read_rds_has_no_checksum", file = file, class = "r8_file_error")
+    r8_fail("r8read_rds_has_no_checksum", file = file)
   }
   content <- bytes[seq_len(n - tail)]
   if (!identical(r8_sha256(content), bytes[seq.int(n - 31L, n)])) {
     r8_fail(
       "r8read_rds_damaged_its_content",
-      file = file,
-      class = "r8_file_error"
+      file = file
     )
   }
   unserialize(content)
@@ -101,7 +100,7 @@ check_path <- function(file) {
   if (
     !is.character(file) || length(file) != 1L || is.na(file) || !nzchar(file)
   ) {
-    r8_fail("check_path_file_is_one", class = "r8_type_error")
+    r8_fail("check_path_file_is_one")
   }
   invisible(NULL)
 } # /R8::check_path

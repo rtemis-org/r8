@@ -48,8 +48,8 @@ test_that("a trait method dispatches on the type of its first argument", {
   expect_equal(area(out[["Circle"]](r = 1)), pi)
   expect_identical(label(out[["Square"]](side = 1)), "a square")
   expect_identical(label(out[["Circle"]](r = 1)), "a shape")
-  expect_error(area(1), "does not implement", class = "r8_dispatch_error")
-  expect_error(out[["Area"]]@volume, class = "r8_dispatch_error")
+  expect_error(area(1), class = "r8_error_r8_find_impl")
+  expect_error(out[["Area"]]@volume, class = "r8_error_r8_trait")
 })
 
 test_that("a method named as an existing S3 generic becomes its method", {
@@ -87,8 +87,7 @@ test_that("the methods of R8 and its standard traits are reserved", {
           )
         )
       ),
-      "reserved for R8",
-      class = "r8_declaration_error"
+      class = "r8_error_method_name_reserved"
     )
   }
 })
@@ -103,8 +102,7 @@ test_that("two traits of one namespace declare no method of one name", {
       "dupgen",
       new_trait("Train", methods = list(fit = trait_method(params(x))))
     ),
-    "duplicate_generic",
-    class = "r8_declaration_error"
+    class = "r8_error_declaration_failed"
   )
 })
 
@@ -114,8 +112,7 @@ test_that("plain functions, mismatched signatures, and orphan impls are refused"
       "tr",
       new_trait("Rows", methods = list(nrow = trait_method(params(x))))
     ),
-    "not a generic",
-    class = "r8_declaration_error"
+    class = "r8_error_build_trait"
   )
   expect_error(
     declare_in(
@@ -125,8 +122,7 @@ test_that("plain functions, mismatched signatures, and orphan impls are refused"
         methods = list(summary = trait_method(params(self)))
       )
     ),
-    "begin with",
-    class = "r8_declaration_error"
+    class = "r8_error_trait_s3_formals"
   )
   parts <- declare_in(
     "tr",
@@ -143,13 +139,11 @@ test_that("plain functions, mismatched signatures, and orphan impls are refused"
       "elsewhere",
       impl(parts[["Tr"]], parts[["Ty"]], methods = list(go = function(x) 1))
     ),
-    "orphan rule",
-    class = "r8_declaration_error"
+    class = "r8_error_declaration_failed"
   )
   expect_error(
     declare_in("tr", impl(parts[["Tr"]], parts[["Ty"]])),
-    "no default",
-    class = "r8_declaration_error"
+    class = "r8_error_impl_declare_impl_of"
   )
 })
 
@@ -244,8 +238,7 @@ test_that("a trait's required fields are checked against each implementor", {
     Point <- new_struct("Point", fields = list(x = type_double()))
     expect_error(
       impl(Measured, Point, methods = list(span = function(x) 0)),
-      "required_field_missing",
-      class = "r8_declaration_error"
+      class = "r8_error_declaration_failed"
     )
     Ints <- new_struct(
       "Ints",
@@ -253,8 +246,7 @@ test_that("a trait's required fields are checked against each implementor", {
     )
     expect_error(
       impl(Measured, Ints, methods = list(span = function(x) 0)),
-      "required_field_type",
-      class = "r8_declaration_error"
+      class = "r8_error_declaration_failed"
     )
     expect_error(
       new_trait(
@@ -262,14 +254,12 @@ test_that("a trait's required fields are checked against each implementor", {
         methods = list(f = trait_method(params(x))),
         required_fields = list(a = field(type_double(), default = 1))
       ),
-      "required_field_form",
-      class = "r8_declaration_error"
+      class = "r8_error_field_type_refused"
     )
     # A redeclared struct keeps the required fields of its impls.
     expect_error(
       new_struct("Range", fields = list(hi = type_double())),
-      "required_field_missing",
-      class = "r8_declaration_error"
+      class = "r8_error_declaration_failed"
     )
   })
 })

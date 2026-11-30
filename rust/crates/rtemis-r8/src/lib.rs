@@ -21,6 +21,8 @@
 //!   was compiled against;
 //! - [`equal`]: equality of two values by their normalized forms;
 //! - [`value_schema`]: the JSON Schema of a type's values;
+//! - [`diagnostic`]: the record of an error or a warning, its catalog of codes,
+//!   and its text in a host's syntax;
 //! - [`derive`](mod@derive): the traits behind `#[derive(R8)]`, which the
 //!   `macros` feature re-exports;
 //! - [`abi`]: the types of the interface between R8 and the compiled code of R
@@ -40,6 +42,7 @@ pub mod access;
 pub mod call;
 pub mod canonical;
 pub mod derive;
+pub mod diagnostic;
 mod emit;
 pub mod equal;
 pub mod exports;

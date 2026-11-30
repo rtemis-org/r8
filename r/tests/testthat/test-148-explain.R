@@ -235,21 +235,21 @@ test_that("a plan writes its Mermaid flowchart", {
 })
 
 test_that("r8explain() refuses what it cannot explain, and raises the call's errors", {
-  expect_error(r8explain(r8map), "unevaluated", class = "r8_argument_error")
+  expect_error(
+    r8explain(r8map),
+    class = "r8_error_r8explain_r8explain_takes_call"
+  )
   expect_error(
     r8explain(mean(1:3)),
-    "`mean` is another function",
-    class = "r8_argument_error"
+    class = "r8_error_explain_other_function"
   )
   expect_error(
     r8explain(r8map(m, spread, by = "nope")),
-    "`nope` is not a column",
-    class = "r8_value_error"
+    class = "r8_error_refused_sentence_value"
   )
   expect_error(
     r8explain(r8map(m, spread, args = list(nope = 1))),
-    "has no parameter `nope`",
-    class = "r8_argument_error"
+    class = "r8_error_map_no_parameter"
   )
   # After an error, a call runs.
   expect_false(explaining())

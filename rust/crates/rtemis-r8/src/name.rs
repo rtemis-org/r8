@@ -183,6 +183,14 @@ fn matches_pattern(s: &str) -> bool {
     chars.all(|c| c.is_ascii_alphanumeric() || c == '_')
 }
 
+/// `true` when `s` is an identifier, a name that satisfies rules 1 and 2
+/// ([`Name::new`]): the text of a rule writes an identifier as it is, and any
+/// other name of a column or a field in backticks
+/// ([`crate::rules::text::text`]).
+pub fn is_identifier(s: &str) -> bool {
+    matches_pattern(s) && !R_RESERVED.contains(&s) && !RUST_UNESCAPABLE.contains(&s)
+}
+
 /// `true` when `s` is a reserved word of Rust, Python, or ECMAScript (rule 3).
 pub fn is_host_keyword(s: &str) -> bool {
     RUST_KEYWORDS.contains(&s) || PYTHON_KEYWORDS.contains(&s) || ECMASCRIPT_RESERVED.contains(&s)
@@ -199,7 +207,7 @@ impl Name {
         if !matches_pattern(&s) {
             return Err(NameError::Pattern(s));
         }
-        if R_RESERVED.contains(&s.as_str()) || RUST_UNESCAPABLE.contains(&s.as_str()) {
+        if !is_identifier(&s) {
             return Err(NameError::Reserved(s));
         }
         Ok(Name(s.into_boxed_str()))
@@ -489,6 +497,27 @@ mod tests {
                 matches!(Name::new(bad), Err(NameError::Reserved(_))),
                 "{bad}"
             );
+        }
+    }
+
+    #[test]
+    fn identifiers_follow_rules_one_and_two() {
+        for ok in ["age", "Sepal_Length", "x1", "lambda"] {
+            assert!(is_identifier(ok), "{ok}");
+        }
+        for bad in [
+            "",
+            "Sepal.Length",
+            "Age (years)",
+            "_x",
+            "1x",
+            ".x",
+            "if",
+            "TRUE",
+            "self",
+            "\u{e9}t\u{e9}",
+        ] {
+            assert!(!is_identifier(bad), "{bad}");
         }
     }
 

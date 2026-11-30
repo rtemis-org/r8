@@ -2,7 +2,10 @@
 //! `print()` writes: a header that names the kind of object in angle brackets,
 //! then one line per member. Types are in the notation of the runtime
 //! (`rtemis_r8::ir::notation`), without the backticks of their names. Rules and
-//! defaults are R source, which R writes and passes as text.
+//! computed expressions are in the core's syntax of rules
+//! (`rtemis_r8::rules::text::text()`), and defaults are R source, which
+//! [`declared_default`] writes from the IR and [`r8_default_text`] from an R
+//! value; R writes with `deparse()` the default of a kind that neither writes.
 //!
 //! spec: R8/class-system#notation-of-a-type
 
@@ -11,8 +14,10 @@ use std::borrow::Cow;
 use extendr_api::prelude::*;
 use extendr_api::{Error, Result, SEXP};
 use extendr_ffi::SEXPTYPE;
-use rtemis_r8::ir::{ColumnDef, FieldDef, FieldType, RuleDef, TypeDef, VariantKind};
+use rtemis_r8::ir::{ColumnDef, FieldDef, FieldType, Logic, Number, RuleDef, TypeDef, VariantKind};
 use rtemis_r8::name::QualifiedName;
+use rtemis_r8::rules::TypeLookup;
+use rtemis_r8::tree::Tree;
 
 use crate::rview::{
     attr_string, inherits, is_null, sexptype, string_elt, strings, sym_r8_name, xlen,
@@ -106,65 +111,329 @@ pub(crate) fn r_symbol(name: &str) -> Cow<'_, str> {
     }
 }
 
-/// The R texts of a declaration's defaults and rules, from R, read in the
-/// order of the declaration's members: the fields of each variant, then the
-/// fields or the columns of the type; the rules of each variant, then the
-/// rules of the type. A default is `None` for a field without one, and a
-/// condition `None` for a rule without `when`.
-struct Texts<'a> {
-    defaults: Vec<Option<Cow<'a, str>>>,
-    invariants: Vec<Option<Cow<'a, str>>>,
-    whens: Vec<Option<Cow<'a, str>>>,
-    next_default: usize,
-    next_rule: usize,
+/// A text of at most 60 characters: the text, or its first 57 characters and
+/// `...`.
+fn cut(text: String) -> String {
+    if text.chars().count() > 60 {
+        let mut t: String = text.chars().take(57).collect();
+        t.push_str("...");
+        t
+    } else {
+        text
+    }
 }
 
-impl<'a> Texts<'a> {
-    /// The texts of the list `x`: `defaults`, `invariants`, and `whens`.
-    fn read(x: &Robj) -> Self {
-        let get = |name: &str| strings(unsafe { crate::rview::element(x, name).get() });
-        Texts {
-            defaults: get("defaults"),
-            invariants: get("invariants"),
-            whens: get("whens"),
-            next_default: 0,
-            next_rule: 0,
+/// A string as R source, in double quotes, as R's `encodeString(x, quote =
+/// "\"")` writes it in a UTF-8 session.
+fn r_string(s: &str) -> String {
+    let mut out = String::with_capacity(s.len() + 2);
+    out.push('"');
+    for c in s.chars() {
+        match c {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\t' => out.push_str("\\t"),
+            '\r' => out.push_str("\\r"),
+            '\u{7}' => out.push_str("\\a"),
+            '\u{8}' => out.push_str("\\b"),
+            '\u{c}' => out.push_str("\\f"),
+            '\u{b}' => out.push_str("\\v"),
+            c if (c as u32) < 0x20 || c as u32 == 0x7f => {
+                out.push_str(&format!("\\{:03o}", c as u32));
+            }
+            c => out.push(c),
         }
     }
+    out.push('"');
+    out
+}
 
-    /// The text of the next field's default.
-    fn default(&mut self) -> Result<Option<String>> {
-        let d = self.defaults.get(self.next_default).ok_or_else(|| {
-            fail("the texts of the declaration's defaults are fewer than its fields")
-        })?;
-        self.next_default += 1;
-        Ok(d.as_deref().map(str::to_string))
+/// R source of the items of a vector: the item alone for one item without a
+/// name, and `c(...)` otherwise, each named item `name = item`.
+fn vector_text(items: Vec<String>, names: Option<Vec<Option<String>>>) -> String {
+    let items: Vec<String> = match &names {
+        Some(names) => items
+            .into_iter()
+            .zip(names.iter())
+            .map(|(item, n)| {
+                let n = n.as_deref().unwrap_or("NA");
+                format!(
+                    "{} = {item}",
+                    if syntactic(n) {
+                        n.to_string()
+                    } else {
+                        format!("`{n}`")
+                    }
+                )
+            })
+            .collect(),
+        None => items,
+    };
+    if items.len() == 1 && names.is_none() {
+        items.into_iter().next().unwrap_or_default()
+    } else {
+        format!("c({})", items.join(", "))
     }
+}
 
-    /// The texts of the next rule's invariant and condition.
-    fn rule(&mut self) -> Result<(String, Option<String>)> {
-        let i = self.next_rule;
-        let invariant = self
-            .invariants
-            .get(i)
-            .ok_or_else(|| fail("the texts of the declaration's rules are fewer than its rules"))?;
-        self.next_rule += 1;
-        Ok((
-            invariant.as_deref().unwrap_or_default().to_string(),
-            self.whens
-                .get(i)
-                .and_then(|w| w.as_deref().map(str::to_string)),
+/// A double as R source: the fewest digits that identify it, as R8's JSON
+/// writer writes it (ECMAScript's shortest form), and `NA`, `NaN`, `Inf`, or
+/// `-Inf`.
+fn double_text(x: f64) -> String {
+    if crate::rview::is_na_real(x) {
+        "NA".to_string()
+    } else if x.is_nan() {
+        "NaN".to_string()
+    } else if x.is_infinite() {
+        if x > 0.0 { "Inf" } else { "-Inf" }.to_string()
+    } else {
+        serde_json::Number::from_f64(x)
+            .map(|n| rtemis_r8::canonical::canonical_text(&serde_json::Value::Number(n)))
+            .unwrap_or_default()
+    }
+}
+
+/// A number of the IR as R source of a double: an integer by its digits as
+/// written, and a fraction or an exponent by its shortest form.
+fn number_text(n: &Number) -> String {
+    match n {
+        Number::I64(i) => i.to_string(),
+        Number::U64(u) => u.to_string(),
+        Number::F64(x) => double_text(*x),
+    }
+}
+
+/// A date-time of R8's canonical form, `YYYY-MM-DDTHH:MM:SS.ffffffZ`, as
+/// `as.POSIXct()` reads it: `YYYY-MM-DD HH:MM:SS`, with the fraction of a second
+/// where it is not zero.
+fn datetime_source(x: &str) -> String {
+    let x = x.strip_suffix('Z').unwrap_or(x).replacen('T', " ", 1);
+    match x.split_once('.') {
+        Some((whole, frac)) => {
+            let frac = frac.trim_end_matches('0');
+            if frac.is_empty() {
+                whole.to_string()
+            } else {
+                format!("{whole}.{frac}")
+            }
+        }
+        None => x,
+    }
+}
+
+/// The JSON text of a default.
+fn json_text(t: &Tree) -> String {
+    t.to_value().to_string()
+}
+
+/// The text of the default of the field `f` of a declaration, on one line and
+/// cut at 60 characters: R source of a logical, integer, double, or character
+/// value or vector, a date, a date-time, and the type and variant of an R8
+/// value, and the JSON text of any other default; `None` for a field without
+/// a default.
+fn declared_default(f: &FieldDef, lookup: &dyn TypeLookup) -> Option<String> {
+    // R reads a default of `null` as `NULL`, a field without a default.
+    let d = f.default.as_deref().filter(|d| !matches!(d, Tree::Null))?;
+    let base = match &f.ty {
+        FieldType::Option { inner } => &**inner,
+        t => t,
+    };
+    // One element of a scalar kind as R source, `None` where R's reading of the
+    // source would not give the value.
+    let scalar = |t: &Tree, kind: &FieldType| -> Option<String> {
+        match (kind, t) {
+            (FieldType::Logical, Tree::Bool(b)) => {
+                Some(if *b { "TRUE" } else { "FALSE" }.to_string())
+            }
+            (FieldType::Integer(_), Tree::Num(n)) => {
+                let v = match n {
+                    Number::I64(i) => i32::try_from(*i).ok(),
+                    Number::U64(u) => i32::try_from(*u).ok(),
+                    Number::F64(x) if x.fract() == 0.0 && x.abs() <= f64::from(i32::MAX) => {
+                        Some(*x as i32)
+                    }
+                    Number::F64(_) => None,
+                };
+                v.filter(|&v| v != i32::MIN).map(|v| format!("{v}L"))
+            }
+            (FieldType::Double(_), Tree::Num(n)) => Some(number_text(n)),
+            (FieldType::Character(_), Tree::Str(s)) => Some(r_string(s)),
+            _ => None,
+        }
+    };
+    let text = match (base, d) {
+        (FieldType::Named { name }, _) => {
+            // A value of an enum is its variant's name, or an object with a tag.
+            let tag = match lookup.find(name) {
+                Some(TypeDef::Enum(e)) => Some(e.tag.as_str().to_string()),
+                _ => None,
+            };
+            let variant = match d {
+                Tree::Str(v) => Some(v.to_string()),
+                Tree::Object(_) => tag.as_deref().and_then(|t| d.get(t)).and_then(|v| match v {
+                    Tree::Str(v) => Some(v.to_string()),
+                    _ => None,
+                }),
+                _ => None,
+            };
+            let members = match d {
+                Tree::Object(m) => m.len(),
+                Tree::Array(a) => a.len(),
+                _ => 0,
+            };
+            let more = matches!(d, Tree::Object(_) | Tree::Array(_))
+                && members > usize::from(variant.is_some());
+            format!(
+                "{name}{}{}",
+                variant.map(|v| format!("@{v}")).unwrap_or_default(),
+                if more { "(...)" } else { "" }
+            )
+        }
+        // A non-finite number, which JSON writes as a string.
+        (FieldType::Double(_), Tree::Str(s)) => match &**s {
+            "Infinity" => "Inf".to_string(),
+            "-Infinity" => "-Inf".to_string(),
+            s => s.to_string(),
+        },
+        (FieldType::Date, Tree::Str(s)) => format!("as.Date({})", r_string(s)),
+        (FieldType::Posixct, Tree::Str(s)) => {
+            format!("as.POSIXct(\"{}\", tz = \"UTC\")", datetime_source(s))
+        }
+        (FieldType::Vec { element, .. }, Tree::Array(items)) if !items.is_empty() => {
+            let texts: Option<Vec<String>> = items.iter().map(|t| scalar(t, element)).collect();
+            texts.map_or_else(|| json_text(d), |t| vector_text(t, None))
+        }
+        (kind, t) => scalar(t, kind).unwrap_or_else(|| json_text(t)),
+    };
+    Some(cut(text))
+}
+
+/// The text of a rule, its invariant and `when` with its condition, in the
+/// core's syntax of rules.
+fn rule_text(invariant: &Logic, when: Option<&Logic>) -> String {
+    let invariant = rtemis_r8::rules::text::text(invariant);
+    match when {
+        Some(w) => format!("{invariant}, when {}", rtemis_r8::rules::text::text(w)),
+        None => invariant,
+    }
+}
+
+/// The text of the rule `x`, an R list of `rule()` or of a declaration: its
+/// invariant and `when` with its condition.
+///
+/// @param x List: The rule.
+/// @return Character.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_rule_line_text(x: Robj) -> Result<String> {
+    let r: RuleDef = crate::irde::from_r(unsafe { x.get() })
+        .map_err(|e| fail(format!("the rule does not read: {e}")))?;
+    Ok(rule_text(&r.invariant, r.when.as_ref()))
+}
+
+/// Whether `x` has no attribute but its names.
+fn plain_vector(x: SEXP) -> bool {
+    match crate::rview::attrib_count(x) {
+        0 => true,
+        1 => !is_null(crate::rview::attr(x, crate::rview::sym_names())),
+        _ => false,
+    }
+}
+
+/// The names of `x`, `None` where it has none.
+fn names_of(x: SEXP) -> Option<Vec<Option<String>>> {
+    let n = crate::rview::attr(x, crate::rview::sym_names());
+    if is_null(n) {
+        return None;
+    }
+    Some(
+        strings(n)
+            .into_iter()
+            .map(|s| s.map(|s| s.into_owned()))
+            .collect(),
+    )
+}
+
+/// The R source of an R value, on one line and cut at 60 characters: the type
+/// and the variant of an R8 value; a date as `as.Date()`, a date-time as
+/// `as.POSIXct(tz = "UTC")`, a double in the fewest digits that identify it, an
+/// integer with `L`, each vector with its names. Another value is the text
+/// `deparsed`, which R's `deparse()` writes, cut; `NULL` where `deparsed` is
+/// `NULL`.
+///
+/// @param x The value.
+/// @param deparsed Optional Character: `deparse1(x)`.
+/// @return Character, or `NULL`.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_default_text(x: Robj, deparsed: Robj) -> Robj {
+    let xs = unsafe { x.get() };
+    let n = xlen(xs);
+    let text = if let Some(t) = crate::value::type_name(xs) {
+        let variant = crate::value::variant(xs);
+        let named = xlen(crate::rview::attr(xs, crate::rview::sym_names())) > 0;
+        Some(format!(
+            "{t}{}{}",
+            variant.map(|v| format!("@{v}")).unwrap_or_default(),
+            if named { "(...)" } else { "" }
         ))
-    }
-
-    /// An error where R gave more texts than the declaration has members.
-    fn done(&self) -> Result<()> {
-        if self.next_default != self.defaults.len() || self.next_rule != self.invariants.len() {
-            return Err(fail(
-                "the texts of the declaration's defaults and rules are more than its members",
-            ));
+    } else if inherits(xs, "Date")
+        && n > 0
+        && matches!(sexptype(xs), SEXPTYPE::REALSXP | SEXPTYPE::INTSXP)
+    {
+        let items: Vec<String> = (0..n)
+            .map(|i| match crate::rview::number_elt(xs, i) {
+                Some(d) if d.is_finite() => {
+                    format!("\"{}\"", rtemis_r8::canonical::date_text(d.floor() as i64))
+                }
+                _ => "NA".to_string(),
+            })
+            .collect();
+        Some(format!("as.Date({})", vector_text(items, None)))
+    } else if inherits(xs, "POSIXct")
+        && n > 0
+        && matches!(sexptype(xs), SEXPTYPE::REALSXP | SEXPTYPE::INTSXP)
+    {
+        let items: Vec<String> = (0..n)
+            .map(|i| match crate::rview::number_elt(xs, i) {
+                Some(s) if s.is_finite() => format!(
+                    "\"{}\"",
+                    datetime_source(&rtemis_r8::canonical::datetime_text(
+                        (s * 1e6).round() as i64
+                    ))
+                ),
+                _ => "NA".to_string(),
+            })
+            .collect();
+        Some(format!(
+            "as.POSIXct({}, tz = \"UTC\")",
+            vector_text(items, None)
+        ))
+    } else if sexptype(xs) == SEXPTYPE::REALSXP && plain_vector(xs) && n > 0 {
+        let items = (0..n)
+            .map(|i| double_text(crate::rview::real_elt(xs, i)))
+            .collect();
+        Some(vector_text(items, names_of(xs)))
+    } else if sexptype(xs) == SEXPTYPE::INTSXP && plain_vector(xs) && n > 0 {
+        let items = (0..n)
+            .map(|i| match crate::rview::int_elt(xs, i) {
+                i32::MIN => "NA_integer_".to_string(),
+                v => format!("{v}L"),
+            })
+            .collect();
+        Some(vector_text(items, names_of(xs)))
+    } else {
+        None
+    };
+    match text {
+        Some(t) => Robj::from(cut(t)),
+        None if sexptype(unsafe { deparsed.get() }) == SEXPTYPE::STRSXP => {
+            Robj::from(cut(deparsed.as_str().unwrap_or_default().to_string()))
         }
-        Ok(())
+        None => Robj::from(()),
     }
 }
 
@@ -189,49 +458,30 @@ fn field_lines<'f>(
     lines: &mut Vec<String>,
     fields: impl Iterator<Item = &'f FieldDef>,
     indent: &str,
-    texts: &mut Texts,
-) -> Result<()> {
+    lookup: &dyn TypeLookup,
+) {
     for f in fields {
-        let default = texts.default()?;
-        lines.push(field_line(indent, f, default));
-    }
-    Ok(())
-}
-
-/// The text of a rule, its invariant and `when` with its condition.
-fn rule_text(invariant: &str, when: Option<&str>) -> String {
-    match when {
-        Some(w) => format!("{invariant}, when {w}"),
-        None => invariant.to_string(),
+        lines.push(field_line(indent, f, declared_default(f, lookup)));
     }
 }
 
 /// The line of a rule, `rule ID: invariant`.
-fn rule_line(indent: &str, id: Option<&str>, invariant: &str, when: Option<&str>) -> String {
+fn rule_line(indent: &str, id: Option<&str>, text: &str) -> String {
     format!(
-        "{indent}rule{}: {}",
+        "{indent}rule{}: {text}",
         id.map(|id| format!(" {id}")).unwrap_or_default(),
-        rule_text(invariant, when)
     )
 }
 
 /// The lines of a declaration's rules.
-fn rule_lines(
-    lines: &mut Vec<String>,
-    rules: &[RuleDef],
-    indent: &str,
-    texts: &mut Texts,
-) -> Result<()> {
+fn rule_lines(lines: &mut Vec<String>, rules: &[RuleDef], indent: &str) {
     for r in rules {
-        let (invariant, when) = texts.rule()?;
         lines.push(rule_line(
             indent,
             r.id.as_ref().map(|id| id.as_str()),
-            &invariant,
-            when.as_deref(),
+            &rule_text(&r.invariant, r.when.as_ref()),
         ));
     }
-    Ok(())
 }
 
 /// The lines of a table's columns, and the line of a table open to other
@@ -240,13 +490,12 @@ fn column_lines(
     lines: &mut Vec<String>,
     columns: &[ColumnDef],
     open: bool,
-    texts: &mut Texts,
-) -> Result<()> {
-    field_lines(lines, columns.iter().map(|c| &c.field), "  ", texts)?;
+    lookup: &dyn TypeLookup,
+) {
+    field_lines(lines, columns.iter().map(|c| &c.field), "  ", lookup);
     if open {
         lines.push("  and other columns".to_string());
     }
-    Ok(())
 }
 
 /// The text of a registered type object: the header `<r8 kind name vN>`, with
@@ -254,20 +503,18 @@ fn column_lines(
 /// its rules.
 ///
 /// @param name Character: The qualified name.
-/// @param texts List: `defaults`, `invariants`, and `whens`, the R texts of the
-///   declaration's defaults and rules (`declaration_texts()`).
 /// @return Character: The lines.
 /// @keywords internal
 /// @noRd
 #[extendr]
-fn r8_type_lines(name: crate::utf8::Utf8, texts: List) -> Result<Vec<String>> {
+fn r8_type_lines(name: crate::utf8::Utf8) -> Result<Vec<String>> {
     let name: &str = &name;
     let q = QualifiedName::parse(name).map_err(|e| fail(e.to_string()))?;
     let reg = crate::declare::registry().snapshot();
-    let def = rtemis_r8::rules::TypeLookup::find(&*reg, &q)
+    let lookup: &dyn TypeLookup = &*reg;
+    let def = lookup
+        .find(&q)
         .ok_or_else(|| fail(format!("`{name}` is not registered")))?;
-    let texts: Robj = texts.into();
-    let mut texts = Texts::read(&texts);
     // "table" alone names a value of the type; its values print as
     // `<ns::Name table>`.
     let (kind, extends, description) = match def {
@@ -283,12 +530,12 @@ fn r8_type_lines(name: crate::utf8::Utf8, texts: List) -> Result<Vec<String>> {
     lines.extend(described(Some(description)));
     match def {
         TypeDef::Struct(s) => {
-            field_lines(&mut lines, s.fields.iter(), "  ", &mut texts)?;
-            rule_lines(&mut lines, &s.rules, "  ", &mut texts)?;
+            field_lines(&mut lines, s.fields.iter(), "  ", lookup);
+            rule_lines(&mut lines, &s.rules, "  ");
         }
         TypeDef::Table(t) => {
-            column_lines(&mut lines, &t.columns, t.open, &mut texts)?;
-            rule_lines(&mut lines, &t.rules, "  ", &mut texts)?;
+            column_lines(&mut lines, &t.columns, t.open, lookup);
+            rule_lines(&mut lines, &t.rules, "  ");
         }
         TypeDef::Enum(e) => {
             for v in &e.variants {
@@ -298,14 +545,13 @@ fn r8_type_lines(name: crate::utf8::Utf8, texts: List) -> Result<Vec<String>> {
                     VariantKind::Newtype { of } => lines.push(format!("  {n}: {of}")),
                     VariantKind::Struct { fields, rules } => {
                         lines.push(format!("  {n}"));
-                        field_lines(&mut lines, fields.iter(), "    ", &mut texts)?;
-                        rule_lines(&mut lines, rules, "    ", &mut texts)?;
+                        field_lines(&mut lines, fields.iter(), "    ", lookup);
+                        rule_lines(&mut lines, rules, "    ");
                     }
                 }
             }
         }
     }
-    texts.done()?;
     Ok(split(lines))
 }
 
@@ -313,13 +559,11 @@ fn r8_type_lines(name: crate::utf8::Utf8, texts: List) -> Result<Vec<String>> {
 /// as a table type prints.
 ///
 /// @param type An `r8_field_type`.
-/// @param texts List: `defaults`, `invariants`, and `whens`, the R texts of a
-///   table's defaults and rules (`declaration_texts()`).
 /// @return Character: The lines.
 /// @keywords internal
 /// @noRd
 #[extendr]
-fn r8_field_type_lines(r#type: Robj, texts: List) -> Result<Vec<String>> {
+fn r8_field_type_lines(r#type: Robj) -> Result<Vec<String>> {
     let ty: FieldType = crate::irde::from_r(unsafe { r#type.get() })
         .map_err(|e| fail(format!("the type does not read: {e}")))?;
     let FieldType::Table {
@@ -330,12 +574,10 @@ fn r8_field_type_lines(r#type: Robj, texts: List) -> Result<Vec<String>> {
     else {
         return Ok(vec![format!("<r8 field type> {}", plain(&ty))]);
     };
-    let texts: Robj = texts.into();
-    let mut texts = Texts::read(&texts);
+    let reg = crate::declare::registry().snapshot();
     let mut lines = vec!["<r8 field type> table".to_string()];
-    column_lines(&mut lines, columns, *open, &mut texts)?;
-    rule_lines(&mut lines, rules, "  ", &mut texts)?;
-    texts.done()?;
+    column_lines(&mut lines, columns, *open, &*reg);
+    rule_lines(&mut lines, rules, "  ");
     Ok(split(lines))
 }
 
@@ -434,24 +676,33 @@ fn param_lines(p: &Facts) -> Result<Vec<String>> {
     Ok(lines)
 }
 
-/// The rules of an object, `rule_texts()` of R: `id`, `invariant`, and `when`,
-/// one of each per rule.
-fn object_rule_lines(rules: &Facts, indent: &str) -> Vec<String> {
-    let ids = rules.texts("id");
-    let whens = rules.texts("when");
-    rules
-        .texts("invariant")
-        .iter()
-        .enumerate()
-        .map(|(i, inv)| {
-            rule_line(
+/// A rule of an object, read from its R list: an `r8_rule`.
+fn read_rule(x: SEXP) -> Result<RuleDef> {
+    crate::irde::from_r(x).map_err(|e| fail(format!("the rule does not read: {e}")))
+}
+
+/// The lines of the rules of an object, a list of `r8_rule`.
+fn object_rule_lines(rules: SEXP, indent: &str) -> Result<Vec<String>> {
+    if sexptype(rules) != SEXPTYPE::VECSXP {
+        return Ok(Vec::new());
+    }
+    (0..xlen(rules))
+        .map(|i| {
+            let r = read_rule(unsafe { extendr_ffi::VECTOR_ELT(rules, i as isize) })?;
+            Ok(rule_line(
                 indent,
-                ids.get(i).cloned().flatten().as_deref(),
-                inv.as_deref().unwrap_or_default(),
-                whens.get(i).cloned().flatten().as_deref(),
-            )
+                r.id.as_ref().map(|id| id.as_str()),
+                &rule_text(&r.invariant, r.when.as_ref()),
+            ))
         })
         .collect()
+}
+
+/// The text of an expression of the rule dialect, from its R list.
+fn expr_text(x: SEXP) -> Result<String> {
+    let e: Logic =
+        crate::irde::from_r(x).map_err(|e| fail(format!("the expression does not read: {e}")))?;
+    Ok(rtemis_r8::rules::text::text(&e))
 }
 
 /// The text of an object that a declaration is written with: a field, a rule,
@@ -459,8 +710,8 @@ fn object_rule_lines(rules: &Facts, indent: &str) -> Vec<String> {
 ///
 /// @param kind Character \{"field", "rule", "calc", "variant", "params",
 ///   "trait_method", "impl_method", "host_class"\}: The object.
-/// @param facts List: The object's members, and the R texts of its rules and
-///   defaults; `format()` of each class names them.
+/// @param facts List: The object's members, and the R texts of its defaults;
+///   `format()` of each class names them.
 /// @return Character: The lines.
 /// @keywords internal
 /// @noRd
@@ -498,26 +749,23 @@ fn r8_format_lines(kind: &str, facts: List) -> Result<Vec<String>> {
                 lines.push("  sensitive".to_string());
             }
             match f.text("policy").as_deref() {
-                Some("computed") => lines.push(format!(
-                    "  computed: {}",
-                    f.text("computed").unwrap_or_default()
-                )),
+                Some("computed") => {
+                    lines.push(format!("  computed: {}", expr_text(f.get("computed"))?));
+                }
                 Some(_) => lines.push("  filled from the context".to_string()),
                 None => {}
             }
         }
         "rule" => {
+            let r = read_rule(unsafe { f.0.get() })?;
             lines.push(format!(
                 "<r8 rule{}> {}",
-                f.text("id").map(|id| format!(" {id}")).unwrap_or_default(),
-                rule_text(
-                    &f.text("invariant").unwrap_or_default(),
-                    f.text("when").as_deref()
-                )
+                r.id.as_ref().map(|id| format!(" {id}")).unwrap_or_default(),
+                rule_text(&r.invariant, r.when.as_ref())
             ));
-            lines.extend(described(f.text("message").as_deref()));
+            lines.extend(described(r.message.as_deref()));
         }
-        "calc" => lines.push(format!("<r8 calc> {}", f.text("expr").unwrap_or_default())),
+        "calc" => lines.push(format!("<r8 calc> {}", expr_text(f.get("expr"))?)),
         "variant" => {
             let fields = f.get("fields");
             let names = strings(crate::rview::attr(fields, crate::rview::sym_names()));
@@ -561,10 +809,7 @@ fn r8_format_lines(kind: &str, facts: List) -> Result<Vec<String>> {
                 };
                 lines.push(format!("  {}: {text}", name.as_deref().unwrap_or("NA")));
             }
-            lines.extend(object_rule_lines(
-                &Facts(crate::rview::element(&f.0, "rules")),
-                "  ",
-            ));
+            lines.extend(object_rule_lines(f.get("rules"), "  ")?);
         }
         "params" => {
             lines.push("<r8 params>".to_string());
@@ -620,6 +865,8 @@ fn r8_format_lines(kind: &str, facts: List) -> Result<Vec<String>> {
 
 extendr_module! {
     mod format;
+    fn r8_default_text;
+    fn r8_rule_line_text;
     fn r8_type_lines;
     fn r8_field_type_lines;
     fn r8_format_lines;

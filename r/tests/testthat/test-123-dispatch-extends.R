@@ -82,16 +82,8 @@ test_that("r8next_impl() continues from the provider, level by level", {
     expect_identical(path(C(a = 1, b = 2, c = 3), sep = "/"), "C/B/A")
     expect_identical(path(B(a = 1, b = 2), sep = "-"), "B-A")
     implement(path, A) <- function(x, sep) r8next_impl()
-    expect_error(
-      path(A(a = 1), sep = "/"),
-      "has no next impl",
-      class = "r8_dispatch_error"
-    )
-    expect_error(
-      r8next_impl(),
-      "from the body of an impl",
-      class = "r8_dispatch_error"
-    )
+    expect_error(path(A(a = 1), sep = "/"), class = "r8_error_no_next_impl")
+    expect_error(r8next_impl(), class = "r8_error_r8next_impl_r8next_impl_is")
   })
 })
 
@@ -112,11 +104,10 @@ test_that("r8upcast() and r8convert() return the value of an ancestor", {
     expect_identical(r8ancestors(C), c("dx4::B", "dx4::A"))
     expect_identical(r8ancestors(x), c("dx4::B", "dx4::A"))
     expect_identical(r8ancestors(A), character())
-    expect_error(r8upcast(a, C), "not an ancestor", class = "r8_type_error")
+    expect_error(r8upcast(a, C), class = "r8_error_not_ancestor")
     expect_error(
       impl(From(C), A, methods = list(from = function(x) A(a = x$a))),
-      "reserved",
-      class = "r8_declaration_error"
+      class = "r8_error_from_reserved"
     )
   })
 })
@@ -130,10 +121,10 @@ test_that("a stale child refuses ancestors, upcast, and forwarded dispatch", {
     b <- B(a = 1, b = 2)
     expect_warning(
       A <- new_struct("A", fields = list(a = type_double(), z = type_double())),
-      class = "r8_stale_warning"
+      class = "r8_warning_declaration_leaves_stale"
     )
-    expect_error(r8ancestors(B), "type_stale", class = "r8_type_error")
-    expect_error(r8upcast(b, A), "type_stale", class = "r8_type_error")
-    expect_error(label(b), "type_stale", class = "r8_dispatch_error")
+    expect_error(r8ancestors(B), class = "r8_error_stale_abort")
+    expect_error(r8upcast(b, A), class = "r8_error_stale_abort")
+    expect_error(label(b), class = "r8_error_stale_abort_dispatch")
   })
 })

@@ -272,8 +272,7 @@ r8convert <- function(x, type) {
           source = s,
           target = target,
           value_type = if (is_value(out)) value_type(out),
-          classes = class(out),
-          class = c("r8_result_error", "r8_type_error")
+          classes = class(out)
         )
       }
       return(out)
@@ -287,8 +286,7 @@ r8convert <- function(x, type) {
   r8_fail(
     "no_from_impl",
     target = target,
-    sources = sources,
-    class = "r8_dispatch_error"
+    sources = sources
   )
 } # /R8::r8convert
 
@@ -391,8 +389,7 @@ declare_conversion <- function(converter, source, fn, env) {
   if (!is_position(source)) {
     r8_fail(
       "converter_method_class",
-      name = attr(target, "r8_name"),
-      class = "r8_declaration_error"
+      name = attr(target, "r8_name")
     )
   }
   check_method_formals(
@@ -425,8 +422,7 @@ declare_conversion <- function(converter, source, fn, env) {
   r8_fail(
     "not_an_item",
     name = name,
-    type = attr(object, "r8_name"),
-    class = "r8_dispatch_error"
+    type = attr(object, "r8_name")
   )
 } # /R8::@.r8_struct_type
 

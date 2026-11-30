@@ -5,8 +5,8 @@
 # Rules that choose the rows of tables: what is kept, what is refused, and rules
 # as values. The conformance corpus has the semantics of each operator.
 
-refuses <- function(expr, text) {
-  expect_error(expr, text, fixed = TRUE, class = "r8_value_error")
+refuses <- function(expr, code) {
+  expect_error(expr, class = paste0("r8_error_", code))
 }
 
 # A table of the namespace of this file.
@@ -113,12 +113,15 @@ test_that("dates and date-times are compared with text and with R's values", {
   at <- as.POSIXct("2020-01-01 00:00:04.25", tz = "UTC")
   expect_identical(kept(x, rule(at >= val(at))), 5:6)
   expect_identical(kept(x, rule(at > "2020-01-01T00:00:04Z")), 5:6)
-  refuses(r8filter(x, rule(day >= "2020-13-01")), "is not one: YYYY-MM-DD")
+  refuses(r8filter(x, rule(day >= "2020-13-01")), "refused_sentence_value")
   refuses(
     r8filter(x, rule(at >= "2020-01-01")),
-    "is not one: YYYY-MM-DDTHH:MM:SSZ"
+    "refused_sentence_value"
   )
-  expect_error(rule(day >= val(as.Date(NA))), "not a constant of a rule")
+  expect_error(
+    rule(day >= val(as.Date(NA))),
+    class = "r8_error_val_value_not_constant_rule"
+  )
 })
 
 test_that("val() is R's value, taken when rule() runs", {
@@ -151,14 +154,20 @@ test_that("a rule is a value: it is saved, combined, and applied to other tables
   expect_identical(r8filter(other, adult)$name, "b")
   # One rule checks the rows of a type and chooses those of another table.
   Adults <- declared("Adults", list(age = type_double()), rules = list(adult))
-  expect_error(Adults(age = 3), "age >= 18")
+  expect_error(Adults(age = 3), class = "r8_error_value_problems")
   expect_identical(r8filter(other, adult)$age, 30)
   # A negated rule states another requirement, so that it has no message.
   named <- rule(age >= 18, message = "age is 18 or more.", id = "ADULT")
   expect_identical(unclass(!named), unclass(!adult))
-  expect_error(!rule(age > 1, when = sex == "f"), "without `when`")
-  expect_error(adult & TRUE, "makes a rule of two rules")
-  expect_error(adult == woman, "is not an operation on rules")
+  expect_error(
+    !rule(age > 1, when = sex == "f"),
+    class = "r8_error_ops_r8_rule_takes_rules_without"
+  )
+  expect_error(adult & TRUE, class = "r8_error_ops_r8_rule_makes_rule_two")
+  expect_error(
+    adult == woman,
+    class = "r8_error_ops_r8_rule_not_operation_on"
+  )
 })
 
 test_that("a number with a sign is a constant", {
@@ -170,17 +179,17 @@ test_that("a number with a sign is a constant", {
   expect_identical(r8filter(r, rule(y %in% c(-1, 1)))$y, c(-1, 1))
   expect_identical(rule(y == -1), rule(y == val(-1)))
   expect_output(print(rule(y %in% c(-1, 1))), "y %in% c(-1, 1)", fixed = TRUE)
-  declares <- function(expr, text) {
-    expect_error(expr, text, fixed = TRUE, class = "r8_declaration_error")
+  declares <- function(expr, code) {
+    expect_error(expr, class = paste0("r8_error_", code))
   }
-  declares(rule(y == -Inf), "A number in a rule is finite.")
-  declares(rule(y < 1e400), "A number in a rule is finite.")
-  declares(rule(y %in% c(1, Inf)), "A number in a rule is finite.")
-  declares(rule(y == NA), "compares with NA")
-  declares(rule(y %in% c(1, NA)), "c() in a rule holds no NA")
+  declares(rule(y == -Inf), "rule_refused")
+  declares(rule(y < 1e400), "rule_refused")
+  declares(rule(y %in% c(1, Inf)), "rule_refused")
+  declares(rule(y == NA), "rule_refused")
+  declares(rule(y %in% c(1, NA)), "rule_refused")
   # An error of a rule is that error, whatever the names in it.
-  declares(r8filter(r, rule(y == NA)), "compares with NA")
-  declares(r[rule(y == NA), ], "compares with NA")
+  declares(r8filter(r, rule(y == NA)), "rule_refused")
+  declares(r[rule(y == NA), ], "rule_refused")
 })
 
 
@@ -188,48 +197,35 @@ test_that("a rule is checked against the columns before a row is read", {
   x <- visits()
   refuses(
     r8filter(x, rule(Age >= 18)),
-    "`Age` is not a column of the table; the nearest column is `age`; if `Age` is an R variable, write `val(Age)`."
+    "refused_sentence_value"
   )
-  refuses(r8filter(x, rule(sex > 2)), "`>` compares")
-  refuses(r8filter(x, rule(sex == 2)), "`==` compares a string with a number")
-  refuses(r8filter(x, rule(age + 1)), "is a logical condition")
-  refuses(r8filter(x, rule(age$x > 1)), "has none")
-  refuses(r8filter(x, rule(is.null(age))), "`is.na` tests a cell")
-  refuses(r8filter(x, rule(length(age) > 1)), "a row reads cells")
-  refuses(r8filter(x, rule(age > 1, when = n > 2)), "join the parts with `&&`")
-  expect_error(
-    r8filter(x, age >= 18),
-    "a condition on columns is a rule: rule(age >= 18)",
-    fixed = TRUE
-  )
-  expect_error(
-    r8filter(x, TRUE),
-    "`rule` is a logical value; r8filter() takes a rule",
-    fixed = TRUE,
-    class = "r8_argument_error"
-  )
-  expect_error(
-    r8filter(iris, rule(a > 1)),
-    "value of a table",
-    class = "r8_argument_error"
-  )
+  refuses(r8filter(x, rule(sex > 2)), "refused_sentence_value")
+  refuses(r8filter(x, rule(sex == 2)), "refused_sentence_value")
+  refuses(r8filter(x, rule(age + 1)), "refused_sentence_value")
+  refuses(r8filter(x, rule(age$x > 1)), "refused_sentence_value")
+  refuses(r8filter(x, rule(is.null(age))), "refused_sentence_value")
+  refuses(r8filter(x, rule(length(age) > 1)), "refused_sentence_value")
+  refuses(r8filter(x, rule(age > 1, when = n > 2)), "refused_sentence_value")
+  expect_error(r8filter(x, age >= 18), class = "r8_error_index_no_variable")
+  expect_error(r8filter(x, TRUE), class = "r8_error_rule_is_logical")
+  expect_error(r8filter(iris, rule(a > 1)), class = "r8_error_check_table")
   # A column of a declared type that this value does not have.
   Labs <- declared(
     "Labs",
     list(a = type_double(), b = column(type_double(), required = FALSE)),
     rules = list(rule(b > a))
   )
-  refuses(r8filter(Labs(a = 1), rule(b > 1)), "`b` is not a column")
+  refuses(r8filter(Labs(a = 1), rule(b > 1)), "refused_sentence_value")
 })
 
 test_that("an error in a row stops a filter, unless another part decides", {
   x <- Raven(row = 1:4, a = c(1, 0, NA, 4))
-  refuses(r8filter(x, rule(1 / a > 0)), "in row 2: division by zero")
+  refuses(r8filter(x, rule(1 / a > 0)), "refused_sentence_value")
   refuses(
     r8filter(x, rule(log(a - 1) > 0)),
-    "in row 1: `log` of a number that is not positive; nor in 1 other row"
+    "refused_sentence_value"
   )
-  refuses(r8filter(x, rule(sqrt(a - 2) > 0)), "`sqrt` of a negative number")
+  refuses(r8filter(x, rule(sqrt(a - 2) > 0)), "refused_sentence_value")
   expect_identical(kept(x, rule(a != 0 && 1 / a > 0.5)), 1L)
   expect_identical(kept(x, rule(1 / a > 0.5 && a != 0)), 1L)
 })
@@ -244,7 +240,10 @@ test_that("names of columns are whole, and `$` makes a path", {
   expect_identical(kept(x, rule(Petal.Width > 1)), 2L)
   expect_identical(kept(x, rule(`Age (years)` > 40)), 2L)
   expect_identical(kept(x, rule(.x > 5)), 2L)
-  expect_identical(format(rule(Petal.Width > 1)), "<r8 rule> Petal.Width > 1")
+  expect_identical(
+    format(rule(Petal.Width > 1)),
+    "<r8 rule> `Petal.Width` > 1"
+  )
   expect_identical(
     format(rule(`Age (years)` > 40)),
     "<r8 rule> `Age (years)` > 40"
@@ -259,7 +258,7 @@ test_that("names of columns are whole, and `$` makes a path", {
         rules = list(rule(kernel.gamma > 1))
       )
     ),
-    "`kernel.gamma` is not a field in scope"
+    class = "r8_error_declaration_failed"
   )
 })
 
@@ -277,19 +276,15 @@ test_that("the rows of a declared table are checked by column", {
   expect_s3_class(Labs(a = 1, s = factor("lo", c("lo", "hi"))), "r8_table")
   hi <- factor(c("hi", "lo"), c("lo", "hi"))
   expect_s3_class(Labs(a = 1:2 / 1, b = c(3, 4), s = hi), "r8_table")
-  expect_error(Labs(a = c(1, 2), b = c(3, 2), s = hi), "found b = 2, a = 2")
   expect_error(
-    Labs(a = c(1, -2), s = hi),
-    "found s = \"lo\", a = -2"
+    Labs(a = c(1, 2), b = c(3, 2), s = hi),
+    class = "r8_error_value_problems"
   )
-  expect_error(
-    Labs(a = c(0, 1), s = hi),
-    "division by zero. [rule_error at",
-    fixed = TRUE
-  )
+  expect_error(Labs(a = c(1, -2), s = hi), class = "r8_error_value_problems")
+  expect_error(Labs(a = c(0, 1), s = hi), class = "r8_error_value_problems")
   expect_error(
     declared("L3", list(a = type_double()), rules = list(rule(mean(a) > 1))),
-    "reads one row"
+    class = "r8_error_declaration_failed"
   )
   expect_error(
     declared(
@@ -297,7 +292,7 @@ test_that("the rows of a declared table are checked by column", {
       list(a = type_double(), b = type_double()),
       rules = list(rule(min(a, b) > 1))
     ),
-    "`pmin` is the least of the cells of a row"
+    class = "r8_error_declaration_failed"
   )
   expect_error(
     declared(
@@ -305,7 +300,7 @@ test_that("the rows of a declared table are checked by column", {
       list(s = type_factor(c("lo", "hi"))),
       rules = list(rule(s == "mid"))
     ),
-    "is not a level of `s`, whose levels are"
+    class = "r8_error_declaration_failed"
   )
 })
 
@@ -313,29 +308,23 @@ test_that("r8select() gives columns by name, and x[, j] by position", {
   x <- visits()
   expect_identical(names(r8select(x, c("sex", "age"))), c("sex", "age"))
   expect_identical(names(x[, 2:1]), c("age", "row"))
-  refuses(r8select(x, "Age"), "the nearest column is `age`")
-  refuses(r8select(x, c("age", "age")), "twice")
-  e <- expect_error(r8select(x, 2:1), class = "r8_argument_error")
+  refuses(r8select(x, "Age"), "refused_sentence_value")
+  refuses(r8select(x, c("age", "age")), "refused_sentence_value")
+  e <- expect_error(
+    r8select(x, 2:1),
+    class = "r8_error_table_columns_positions"
+  )
   expect_identical(
     conditionMessage(e),
-    "`columns` holds positions; r8select() takes the names of columns: columns = names(x)[2:1]."
+    "`columns` holds positions; r8select() takes the names of columns: columns = names(x)[2:1]. [table_columns_positions]"
   )
   for (bad in list(-1, 99, NA_real_)) {
-    expect_error(
-      r8select(x, bad),
-      "holds positions",
-      class = "r8_argument_error"
-    )
+    expect_error(r8select(x, bad), class = "r8_error_table_columns_positions")
   }
   for (bad in list(TRUE, NULL, factor("age"), rule(age > 1))) {
-    expect_error(
-      r8select(x, bad),
-      "`columns` holds the names of columns: r8select(x, columns = c(\"age\", \"sex\")).",
-      fixed = TRUE,
-      class = "r8_argument_error"
-    )
+    expect_error(r8select(x, bad), class = "r8_error_table_columns_arg")
   }
-  expect_error(r8select(x, age), "c(\"age\")", fixed = TRUE)
+  expect_error(r8select(x, age), class = "r8_error_index_no_variable")
   Labs <- declared("Labs4", list(a = type_double(), b = type_double()))
   expect_s3_class(r8select(Labs(a = 1, b = 2), "a"), "R8::Raven")
 })

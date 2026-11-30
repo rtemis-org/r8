@@ -5,8 +5,8 @@
 # The functions on tables that change columns and order rows: r8set(), r8drop(),
 # r8rename(), and r8sort().
 
-refuses <- function(expr, text, class = "r8_value_error") {
-  expect_error(expr, text, fixed = TRUE, class = class)
+refuses <- function(expr, code) {
+  expect_error(expr, class = paste0("r8_error_", code))
 }
 
 patients <- function(ns, open = TRUE) {
@@ -35,37 +35,47 @@ test_that("r8set() adds and replaces columns, and leaves its table as it is", {
   odd <- r8set(r, list(x = 1:2, columns = 3:4, `a b` = 5:6))
   expect_identical(odd$x, 1:2)
   expect_identical(odd$columns, 3:4)
-  # A data frame or a table gives its columns.
+  # Another table gives its columns by as.list(); a data frame or a table
+  # itself is refused, with the call that gives them.
   expect_identical(
-    names(r8set(r, data.frame(a = 1:2, b = 3:4))),
+    names(r8set(r, as.list(data.frame(a = 1:2, b = 3:4)))),
     c("w", "h", "a", "b")
   )
-  expect_identical(r8set(r, Raven(a = 1:2)), r8set(r, list(a = 1:2)))
+  expect_identical(r8set(r, as.list(Raven(a = 1:2))), r8set(r, list(a = 1:2)))
   expect_identical(r8set(r, list()), r)
-  bad <- function(expr, text) refuses(expr, text, "r8_argument_error")
+  bad <- function(expr, code) refuses(expr, code)
   bad(
     r8set(r, c(a = 1)),
-    "r8set() takes a named list, such as list(bmi = w / h^2)"
+    "columns_list_is_number"
   )
-  bad(r8set(r, list(1:2)), "takes a named list")
-  bad(r8set(r, list(w = NULL)), "r8drop()")
-  bad(r8set(iris, list(a = 1)), "a value of a table")
-  refuses(r8set(r, list(a = 1)), "must have 2 cells")
+  bad(r8set(r, list(1:2)), "columns_list_is_list")
+  bad(
+    r8set(r, data.frame(a = 1:2)),
+    "columns_list_is_table"
+  )
+  bad(
+    r8set(r, Raven(a = 1:2)),
+    "columns_list_is_value"
+  )
+  bad(r8set(r, list(w = NULL)), "r8set_column")
+  bad(r8set(iris, list(a = 1)), "check_table")
+  refuses(r8set(r, list(a = 1)), "value_problems")
   refuses(
     r8set(r, list(a = 1:2, a = 3:4)),
-    "Two entries of `columns` are named `a`.",
-    "r8_argument_error"
+    "r8set_two_entries_of"
   )
   # A declared column is checked, with its rules.
   P <- patients("col1")
   p <- P(weight = c(60, 82), height = c(1.6, 1.8))
   expect_s3_class(r8set(p, list(bmi = 1:2)), "col1::Patients")
-  refuses(r8set(p, list(weight = c(-1, 2))), "at least 0")
-  refuses(r8set(p, list(height = c(1, 4))), "height < 3")
-  # The columns of a data.table are copied.
+  refuses(r8set(p, list(weight = c(-1, 2))), "value_problems")
+  refuses(r8set(p, list(height = c(1, 4))), "value_problems")
+  # A data.table is refused as a data frame is; r8to_raven() copies its columns,
+  # which data.table changes in place.
   skip_if_not_installed("data.table")
   dt <- data.table::data.table(a = c(1, 2))
-  s <- r8set(r, dt)
+  bad(r8set(r, dt), "columns_list_is_table")
+  s <- r8set(r, as.list(r8to_raven(dt)))
   data.table::set(dt, 1L, "a", -1)
   expect_identical(s$a, c(1, 2))
 })
@@ -74,13 +84,13 @@ test_that("r8drop() gives a table without columns", {
   r <- Raven(a = 1:2, b = 3:4, c = 5:6)
   expect_identical(names(r8drop(r, "b")), c("a", "c"))
   expect_identical(names(r8drop(r, c("c", "a"))), "b")
-  refuses(r8drop(r, 2:3), "columns = names(r)[2:3]", "r8_argument_error")
+  refuses(r8drop(r, 2:3), "table_columns_positions")
   expect_identical(r8drop(r, character()), r)
-  refuses(r8drop(r, "z"), "`z` is not a column")
-  refuses(r8drop(r, c("a", "a")), "twice")
-  refuses(r8drop(r, -1), "holds positions", "r8_argument_error")
-  refuses(r8drop(r, TRUE), "holds the names of columns", "r8_argument_error")
-  refuses(r8drop(r, b), "c(\"b\")")
+  refuses(r8drop(r, "z"), "refused_sentence_value")
+  refuses(r8drop(r, c("a", "a")), "refused_sentence_value")
+  refuses(r8drop(r, -1), "table_columns_positions")
+  refuses(r8drop(r, TRUE), "table_columns_arg")
+  refuses(r8drop(r, b), "index_no_variable")
   P <- patients("col2")
   p <- P(weight = 60, height = 1.6, extra = 1)
   expect_s3_class(r8drop(p, "extra"), "col2::Patients")
@@ -100,12 +110,12 @@ test_that("r8rename() gives columns other names, and their facts go with them", 
   expect_identical(x$b, 1:2)
   expect_identical(r8columns(x)$unit, c(NA, "m", NA))
   expect_identical(names(x), c("b", "a", "c"))
-  refuses(r8rename(r, 3, "z"), "from = names(r)[3]", "r8_argument_error")
-  refuses(r8rename(r, "z", "y"), "`z` is not a column")
-  refuses(r8rename(r, "a", "b"), "columns are named `b`")
-  refuses(r8rename(r, c("a", "b"), "z"), "one name for each column")
-  refuses(r8rename(r, "a", "$a"), "not a name of a column")
-  refuses(r8rename(r, "a", 1), "`to` holds names", "r8_argument_error")
+  refuses(r8rename(r, 3, "z"), "table_columns_positions")
+  refuses(r8rename(r, "z", "y"), "refused_sentence_value")
+  refuses(r8rename(r, "a", "b"), "refused_sentence_value")
+  refuses(r8rename(r, c("a", "b"), "z"), "refused_sentence_value")
+  refuses(r8rename(r, "a", "$a"), "refused_sentence_value")
+  refuses(r8rename(r, "a", 1), "r8rename_to_holds_names")
   # A declared column under another name: the table is a raven.
   P <- patients("col3")
   p <- P(weight = 60, height = 1.6, number = 7L)
@@ -116,7 +126,7 @@ test_that("r8rename() gives columns other names, and their facts go with them", 
   # A column that takes a declared name is checked as that column.
   expect_s3_class(r8rename(p, "number", "id"), "col3::Patients")
   twice <- P(weight = c(60, 61), height = c(1.6, 1.7), number = c(7L, 7L))
-  refuses(r8rename(twice, "number", "id"), "more than once")
+  refuses(r8rename(twice, "number", "id"), "value_problems")
   # A closed table takes no other name.
   C <- patients("col4", open = FALSE)
   expect_s3_class(
@@ -157,14 +167,13 @@ test_that("r8sort() orders the rows, missing cells last", {
     s = c("é", iconv("é", "UTF-8", "latin1"), "é")
   )
   expect_identical(r8sort(e, "s")$row, 1:3)
-  refuses(r8sort(x, "z"), "`z` is not a column")
-  refuses(r8sort(x, "d", "i"), "`i` descends, and is not among")
+  refuses(r8sort(x, "z"), "refused_sentence_value")
+  refuses(r8sort(x, "d", "i"), "refused_sentence_value")
   refuses(
     r8sort(x, TRUE),
-    "`by` holds the names of columns",
-    "r8_argument_error"
+    "table_columns_arg"
   )
-  refuses(r8sort(x, 2L), "by = names(x)[2L]", "r8_argument_error")
+  refuses(r8sort(x, 2L), "table_columns_positions")
 })
 
 test_that("r8sort() gives R's order, with ties in the order they are in", {

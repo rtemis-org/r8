@@ -42,11 +42,10 @@ signature_abort <- function(key, ...) {
       "function_not_registered",
       key_text = key,
       pkg = pkg,
-      loaded = nzchar(pkg) && isNamespaceLoaded(pkg),
-      class = "r8_dispatch_error"
+      loaded = nzchar(pkg) && isNamespaceLoaded(pkg)
     )
   }
-  r8_fail("trait_unregistered", key_text = key, class = "r8_dispatch_error")
+  r8_fail("trait_unregistered", key_text = key)
 } # /R8::signature_abort
 
 
@@ -111,7 +110,8 @@ argument_abort <- function(key, res, env) {
     paste0(key_method(key), "()"),
     errors,
     inputs = inputs,
-    class = c("r8_argument_error", "r8_value_error")
+    key = "value_problems_argument",
+    fun = key
   )
 } # /R8::argument_abort
 
@@ -156,7 +156,8 @@ result_abort <- function(key, tuple, res) {
     paste0(key_method(key), "()"),
     res[["errors"]],
     source = if (grepl("|", key, fixed = TRUE)) provider_text(tuple),
-    class = c("r8_result_error", "r8_type_error")
+    key = "value_problems_result",
+    fun = key
   )
 } # /R8::result_abort
 
@@ -212,14 +213,13 @@ self_abort <- function(key, x, out) {
 #'   gives `"no_code"`.
 #' @param message Character: The compiled code's message; `""` names the
 #'   missing message.
-#' @param call The call of the generic or the function, or `NULL`.
 #'
 #' @return Does not return; signals `r8_compiled_error`, or `r8_panic` for a
 #'   panic.
 #'
 #' @keywords internal
 #' @noRd
-compiled_abort <- function(code, message, call) {
+compiled_abort <- function(code, message) {
   if (!nzchar(code)) {
     code <- "no_code"
   }
@@ -228,13 +228,10 @@ compiled_abort <- function(code, message, call) {
   }
   panic <- identical(code, "panic")
   r8_fail(
-    "compiled_error",
+    if (panic) "compiled_panic" else "compiled_error",
     message = message,
     code = code,
-    panic = panic,
-    class = c(if (panic) "r8_panic", "r8_compiled_error"),
-    call = call,
-    data = list(code = code)
+    panic = panic
   )
 } # /R8::compiled_abort
 
@@ -254,7 +251,6 @@ native_abort <- function(key, ...) {
   r8_fail(
     "rust_body_unregistered",
     key_text = key,
-    pkg = pkg,
-    class = "r8_dispatch_error"
+    pkg = pkg
   )
 } # /R8::native_abort

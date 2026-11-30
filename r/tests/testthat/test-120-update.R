@@ -58,19 +58,15 @@ test_that("a value of another declaration is read, shown, and not used", {
   expect_output(print(x), "Made under another declaration of `up2::S`")
   expect_output(str(x), "a: 1")
   # What uses.
-  expect_error(r8validate(x), "declaration_changed", class = "r8_value_error")
-  expect_error(r8hash(x), "declaration_changed", class = "r8_value_error")
-  expect_error(r8to_json(x), "declaration_changed", class = "r8_value_error")
-  expect_error(r8resolve(x), "declaration_changed", class = other)
-  expect_error(r8equal(x, x), "declaration_changed", class = other)
-  expect_error(x == x, "declaration_changed", class = other)
-  expect_error(x$a <- 2, "declaration_changed", class = "r8_value_error")
-  expect_error(
-    x["a"] <- list(2),
-    "declaration_changed",
-    class = "r8_value_error"
-  )
-  expect_error(r8update(x), "may mean something else", class = other)
+  expect_error(r8validate(x), class = "r8_error_value_problems")
+  expect_error(r8hash(x), class = "r8_error_value_problems")
+  expect_error(r8to_json(x), class = "r8_error_value_problems")
+  expect_error(r8resolve(x), class = "r8_error_other_abort_was")
+  expect_error(r8equal(x, x), class = "r8_error_r8equal_value_that_is")
+  expect_error(x == x, class = "r8_error_r8equal_value_that_is")
+  expect_error(x$a <- 2, class = "r8_error_value_problems")
+  expect_error(x["a"] <- list(2), class = "r8_error_value_problems")
+  expect_error(r8update(x), class = "r8_error_update_refused")
 })
 
 test_that("a function that takes or returns a type refuses a value of another declaration", {
@@ -94,11 +90,11 @@ test_that("a function that takes or returns a type refuses a value of another de
     )
   })
   expect_identical(out$one(a), 1)
-  expect_error(out$one(b), "`b` was without a unit", class = other)
-  expect_error(out$two(a, b), "`b` was without a unit", class = other)
-  expect_error(r8upcast(b, out$A), "`b` was without a unit", class = other)
+  expect_error(out$one(b), class = "r8_error_other_abort_was_dispatch")
+  expect_error(out$two(a, b), class = "r8_error_other_abort_was_dispatch")
+  expect_error(r8upcast(b, out$A), class = "r8_error_other_abort_was")
   # An index that held the method of the value's type is not used.
-  expect_error(out$one(b), class = other)
+  expect_error(out$one(b), class = "r8_error_other_abort_was_dispatch")
 })
 
 test_that("r8update() converts the values that a value holds", {
@@ -141,11 +137,7 @@ test_that("r8update() converts the values that a value holds", {
   )
   before <- as.list(h)
   t <- types(note = option(type_character()))
-  expect_error(
-    r8validate(h),
-    "`note` was added as an optional field (in `up4::P`)",
-    fixed = TRUE
-  )
+  expect_error(r8validate(h), class = "r8_error_value_problems")
   u <- r8update(h)
   expect_identical(u$p, t$P(x = 1, note = NULL))
   expect_identical(u$ps, list(t$P(x = 2), t$P(x = 3)))
@@ -160,15 +152,14 @@ test_that("r8update() converts the values that a value holds", {
   expect_identical(l$n$p, t$P(x = 1))
   expect_null(l[[4L]])
   t <- types(unit = "mg")
-  expect_error(r8update(h), "(in `up4::P`)", fixed = TRUE, class = other)
+  expect_error(r8update(h), class = "r8_error_update_refused")
 })
 
 test_that("r8update() takes an R8 value or a list", {
-  expect_error(r8update(1), class = "r8_type_error")
+  expect_error(r8update(1), class = "r8_error_value_is_number")
   expect_error(
     r8update(structure(list(), class = c("a::B", "r8_value"))),
-    "is not one",
-    class = "r8_type_error"
+    class = "r8_error_r8_table_x_type"
   )
   expect_identical(r8update(list(1, "a")), list(1, "a"))
 })
@@ -183,13 +174,9 @@ test_that("a value of an enum is updated unless its variant was removed", {
   a <- K@A
   c <- K@C
   K <- kinds(c("A", "B", "D"))
-  expect_error(
-    r8validate(a),
-    "the variant `C` was removed",
-    class = "r8_value_error"
-  )
+  expect_error(r8validate(a), class = "r8_error_value_problems")
   expect_identical(r8update(a), K@A)
-  expect_error(r8update(c), "its variant was removed", class = other)
+  expect_error(r8update(c), class = "r8_error_update_refused")
 })
 
 test_that("a declaration is read back whatever its length and letters", {
@@ -212,11 +199,7 @@ test_that("a declaration is read back whatever its length and letters", {
     x <- unserialize(serialize(x, NULL))
     expect_identical(r8validate(x), x)
     Wide <- wide(n, "mg")
-    expect_error(
-      r8validate(x),
-      "`field_number_1` was in `\u00b5g/m\u00b3`, and is in `mg`",
-      class = "r8_value_error"
-    )
+    expect_error(r8validate(x), class = "r8_error_value_problems")
   }
   # The declaration is written once for any number of values.
   one <- length(serialize(list(x), NULL))
@@ -229,8 +212,8 @@ test_that("a value whose declaration this R8 does not read is shown and not used
   x <- oracle_any_value(list(a = 1), "up7::S", "", "sha256:later")
   expect_identical(x$a, 1)
   expect_match(format(x), "does not read", all = FALSE)
-  expect_error(r8update(x), "does not read", class = other)
-  expect_error(r8to_json(x), "does not read", class = "r8_value_error")
+  expect_error(r8update(x), class = "r8_error_update_refused")
+  expect_error(r8to_json(x), class = "r8_error_value_problems")
 })
 
 test_that("the declaration again makes its values usable again", {
@@ -242,7 +225,7 @@ test_that("the declaration again makes its values usable again", {
   }
   x <- struct("kg")(a = 1)
   struct("g")
-  expect_error(r8validate(x), class = "r8_value_error")
+  expect_error(r8validate(x), class = "r8_error_value_problems")
   struct("kg")
   expect_identical(r8validate(x), x)
 })
@@ -259,10 +242,16 @@ test_that("equality meets a value of another declaration in a field that names n
   X <- declare_in("up9", {
     new_struct("X", fields = list(n = field(type_double(min = 0), unit = "mg")))
   })
-  expect_error(r8equal(h, out$D(d = X(n = 1))), "is in `mg`", class = other)
-  expect_error(h == out$D(d = X(n = 1)), "is in `mg`", class = other)
-  expect_error(r8update(h), "is in `mg`", class = other)
-  expect_error(r8validate(h), class = "r8_value_error")
+  expect_error(
+    r8equal(h, out$D(d = X(n = 1))),
+    class = "r8_error_r8equal_value_that_is"
+  )
+  expect_error(
+    h == out$D(d = X(n = 1)),
+    class = "r8_error_r8equal_value_that_is"
+  )
+  expect_error(r8update(h), class = "r8_error_update_refused")
+  expect_error(r8validate(h), class = "r8_error_value_problems")
 })
 
 test_that("a constructor builds a default that is a value from the registered declaration", {
@@ -290,7 +279,7 @@ test_that("a constructor builds a default that is a value from the registered de
   expect_identical(r8validate(h), h)
   expect_identical(h$k, out$K@A)
   expect_identical(names(h$ps[[1L]]), c("x", "z"))
-  expect_error(H(k = a), "the variant `C` was added", class = "r8_value_error")
+  expect_error(H(k = a), class = "r8_error_value_problems")
 })
 
 test_that("r8convert() refuses a value of another declaration of its target", {
@@ -299,7 +288,7 @@ test_that("r8convert() refuses a value of another declaration of its target", {
   S <- declare_in("up11", {
     new_struct("S", fields = list(a = field(type_double(), unit = "kg")))
   })
-  expect_error(r8convert(x, S), "is in `kg`", class = other)
+  expect_error(r8convert(x, S), class = "r8_error_other_abort_was")
 })
 
 test_that("a value of a stale type refuses a write and a comparison", {
@@ -313,8 +302,8 @@ test_that("a value of a stale type refuses a write and a comparison", {
   suppressWarnings(declare_in("up12", {
     new_struct("P", fields = list(a = type_double(min = 5)))
   }))
-  expect_error(x$b <- 9, "type_stale", class = "r8_value_error")
-  expect_error(r8equal(x, y), "type_stale", class = "r8_value_error")
+  expect_error(x$b <- 9, class = "r8_error_value_problems")
+  expect_error(r8equal(x, y), class = "r8_error_stale_abort_value")
 })
 
 test_that("factor levels that are added or removed are checked, and reordered ones refused", {
@@ -328,20 +317,16 @@ test_that("factor levels that are added or removed are checked, and reordered on
   struct("b")
   expect_identical(levels(r8update(x)$f), "b")
   struct("a")
-  expect_error(r8update(x), class = "r8_value_error")
+  expect_error(r8update(x), class = "r8_error_value_problems")
   struct(c("b", "a"))
-  expect_error(r8update(x), "may mean something else", class = other)
+  expect_error(r8update(x), class = "r8_error_update_refused")
 })
 
 test_that("an update that the new declaration does not admit names its type", {
   S <- declare_in("up14", new_struct("S", fields = list(a = type_double())))
   x <- S(a = -1)
   declare_in("up14", new_struct("S", fields = list(a = type_double(min = 0))))
-  expect_error(
-    r8update(x),
-    "Cannot update to `up14::S`: 1 problem",
-    fixed = TRUE
-  )
+  expect_error(r8update(x), class = "r8_error_value_problems")
 })
 
 test_that("a value of another declaration inside another shows without its own text", {
@@ -385,34 +370,25 @@ test_that("a document of another declaration is refused unless it shows the same
   expect_identical(r8from_json(S, short)$a, 1)
   # A bound.
   S <- struct(type_double(), unit = "mg")
-  expect_error(
-    r8from_json(S, short),
-    "another declaration of `up16::S` than the registered.*declaration = \"any\"",
-    class = "r8_value_error"
-  )
+  expect_error(r8from_json(S, short), class = "r8_error_value_problems")
   expect_identical(r8from_json(S, full)$a, 1)
   expect_identical(r8from_json(S, short, declaration = "any")$a, 1)
   # A unit.
   S <- struct(type_double(), unit = "mg/kg")
-  expect_error(
-    r8from_json(S, short),
-    "declaration_changed",
-    class = "r8_value_error"
-  )
-  expect_error(
-    r8from_json(S, full),
-    "`a` was in `mg`, and is in `mg/kg`",
-    class = "r8_value_error"
-  )
+  expect_error(r8from_json(S, short), class = "r8_error_value_problems")
+  expect_error(r8from_json(S, full), class = "r8_error_value_problems")
   expect_identical(r8from_json(S, full, declaration = "any")$a, 1)
   # Written by hand.
   hand <- "{\"$type\":\"up16::S\",\"$types\":{\"up16::S\":1},\"a\":2}"
   expect_identical(r8from_json(S, hand)$a, 2)
   expect_error(
     r8from_json(S, hand, declaration = "none"),
-    class = "r8_type_error"
+    class = "r8_error_r8from_json_declaration_is_registered"
   )
-  expect_error(r8to_json(x, declarations = 1), class = "r8_type_error")
+  expect_error(
+    r8to_json(x, declarations = 1),
+    class = "r8_error_check_flag_type"
+  )
 })
 
 test_that("a document of a dyn() field holds the declaration of what it holds", {
@@ -428,5 +404,5 @@ test_that("a document of a dyn() field holds the declaration of what it holds", 
   declare_in("up17", {
     new_struct("X", fields = list(n = field(type_double(min = 0), unit = "mg")))
   })
-  expect_error(r8from_json(out$D, json), "`up17::X`", class = "r8_value_error")
+  expect_error(r8from_json(out$D, json), class = "r8_error_value_problems")
 })

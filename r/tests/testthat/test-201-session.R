@@ -54,15 +54,14 @@ scenario(
     expect_match(shown, "x: 6")
     expect_match(shown, "in the order x, y, and are in the order y, x")
     other <- "another declaration.*in the order x, y.*r8update\\(\\) gives"
-    expect_error(p$y <- 9, other, class = "r8_value_error")
-    expect_error(p["y"] <- list(9), other, class = "r8_value_error")
-    expect_error(p[["y"]] <- 9, other, class = "r8_value_error")
+    expect_error(p$y <- 9, class = "r8_error_value_problems")
+    expect_error(p["y"] <- list(9), class = "r8_error_value_problems")
+    expect_error(p[["y"]] <- 9, class = "r8_error_value_problems")
     expect_error(
       r8equal(p, Point(x = 6, y = 2)),
-      other,
-      class = "r8_other_declaration_error"
+      class = "r8_error_r8equal_value_that_is"
     )
-    expect_error(r8to_json(p), other, class = "r8_value_error")
+    expect_error(r8to_json(p), class = "r8_error_value_problems")
     q <- r8update(p)
     expect_true(r8equal(q, Point(x = 6, y = 2)))
     expect_identical(q, Point(x = 6, y = 2))
@@ -91,31 +90,19 @@ scenario(
     Holder <- declare_in("a3", {
       new_struct("Holder", fields = list(p = Point))
     })
-    expect_error(
-      r8validate(p),
-      "declaration_changed",
-      class = "r8_value_error"
-    )
-    expect_error(r8to_json(p), "declaration_changed", class = "r8_value_error")
-    expect_error(r8hash(p), "declaration_changed", class = "r8_value_error")
-    expect_error(Holder(p = p), "declaration_changed", class = "r8_value_error")
-    expect_error(p$x <- 6, "declaration_changed", class = "r8_value_error")
-    expect_error(
-      r8update(p),
-      "`z` was added without a default.*lacks a field",
-      class = "r8_other_declaration_error"
-    )
+    expect_error(r8validate(p), class = "r8_error_value_problems")
+    expect_error(r8to_json(p), class = "r8_error_value_problems")
+    expect_error(r8hash(p), class = "r8_error_value_problems")
+    expect_error(Holder(p = p), class = "r8_error_value_problems")
+    expect_error(p$x <- 6, class = "r8_error_value_problems")
+    expect_error(r8update(p), class = "r8_error_update_refused")
     declare_in("a3", {
       new_struct(
         "Point",
         fields = list(x = type_double(min = 5), z = option(type_double()))
       )
     })
-    expect_error(
-      r8update(p),
-      "`x` must be at least 5",
-      class = "r8_value_error"
-    )
+    expect_error(r8update(p), class = "r8_error_value_problems")
   }
 )
 
@@ -147,11 +134,11 @@ scenario(
       )
     })
     other <- "was double \\[0, Inf\\), and is double \\[0, 100\\]"
-    expect_error(out$give(2, d), other, class = "r8_error")
-    expect_error(out$size(d), other, class = "r8_other_declaration_error")
-    expect_error(summary(d), other, class = "r8_other_declaration_error")
+    expect_error(out$give(2, d), class = "r8_error_value_problems_argument")
+    expect_error(out$size(d), class = "r8_error_other_abort_was_dispatch")
+    expect_error(summary(d), class = "r8_error_other_abort_was")
     # A value of the new declaration, and the earlier declaration again.
-    expect_error(r8update(d), "at most 100", class = "r8_value_error")
+    expect_error(r8update(d), class = "r8_error_value_problems")
     d2 <- out$Dose(mg = 50)
     expect_identical(
       c(out$give(2, d2), out$size(d2), summary(d2)),
@@ -188,11 +175,10 @@ scenario(
           fields = list(a = type_double(), c = type_double())
         )
       }),
-      "stale|Child",
-      class = "r8_stale_warning"
+      class = "r8_warning_declaration_leaves_stale"
     )
-    expect_error(ty$Child(a = 1, b = 2), "type_stale", class = "r8_error")
-    expect_error(r8validate(x), "type_stale", class = "r8_error")
+    expect_error(ty$Child(a = 1, b = 2), class = "r8_error_value_problems")
+    expect_error(r8validate(x), class = "r8_error_value_problems")
   }
 )
 
@@ -215,9 +201,9 @@ scenario(
     })
     expect_identical(r8variant(k), "C")
     gone <- "the variant `C` was removed"
-    expect_error(r8validate(k), gone, class = "r8_value_error")
-    expect_error(r8to_json(k), gone, class = "r8_value_error")
-    expect_error(r8update(k), gone, class = "r8_other_declaration_error")
+    expect_error(r8validate(k), class = "r8_error_value_problems")
+    expect_error(r8to_json(k), class = "r8_error_value_problems")
+    expect_error(r8update(k), class = "r8_error_update_refused")
   }
 )
 
@@ -241,12 +227,12 @@ scenario(
       )
     })
     differ <- "the rules of `a7::I` differ"
-    expect_error(r8validate(good), differ, class = "r8_value_error")
-    expect_error(good$hi <- 9, differ, class = "r8_value_error")
-    expect_error(r8update(bad), "rule_violation", class = "r8_value_error")
+    expect_error(r8validate(good), class = "r8_error_value_problems")
+    expect_error(good$hi <- 9, class = "r8_error_value_problems")
+    expect_error(r8update(bad), class = "r8_error_value_problems")
     x <- r8update(list(a = good, b = 1))
     expect_identical(x$b, 1)
-    expect_error(x$a$hi <- 0, "rule_violation", class = "r8_value_error")
+    expect_error(x$a$hi <- 0, class = "r8_error_value_problems")
     x$a$hi <- 9
     expect_identical(x$a$hi, 9)
   }
@@ -311,7 +297,7 @@ scenario(
         list(clip),
         '{"$function": "a9::clip", "arguments": {"x": ["a"], "lo": 2, "hi": "b"}}'
       ),
-      class = "r8_argument_error"
+      class = "r8_error_value_problems_argument"
     )
     expect_setequal(
       e[["problems"]][["path"]],

@@ -21,8 +21,9 @@ r8set_types(
 )
 }
 \arguments{
-\item{x}{A table: a data frame, an R8 table, or a named list of vectors of one
-length.}
+\item{x}{A value of \code{dyn(R8::Tabular)}: a data frame, an R8 table, or an object
+of another class that implements \link[R8:Tabular]{R8::Tabular}. \code{do.call(R8::Raven, x)} makes a
+table of a named list of columns.}
 
 \item{types}{Optional named list: The types of columns, by name, as
 \code{columns} of \code{\link[R8:new_table_type]{R8::new_table_type()}} takes them, or \verb{$types} of \code{\link[=r8infer]{r8infer()}}:

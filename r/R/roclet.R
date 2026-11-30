@@ -47,7 +47,7 @@
 #' @export
 r8rd <- function() {
   if (!requireNamespace("roxygen2", quietly = TRUE)) {
-    r8_fail("r8rd_roclet_r8rd_needs", class = "r8_declaration_error")
+    r8_fail("r8rd_roclet_r8rd_needs")
   }
   roxygen2::roclet(c("r8_rd", "rd"))
 } # /R8::r8rd
@@ -737,8 +737,7 @@ refuse_described <- function(block, descriptions) {
         fact_2 = block$line,
         n = n,
         descriptions = descriptions[[n]],
-        fact_3 = tag$val$description,
-        class = "r8_declaration_error"
+        fact_3 = tag$val$description
       )
     }
   }

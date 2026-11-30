@@ -177,79 +177,28 @@ fn input_text(x: extendr_api::SEXP) -> String {
     }
 }
 
-/// What a function takes as an argument, by the key that its R code names:
-/// the words, and what the argument is of R8's (a type object, a value, a
-/// typed function, a table), which chooses the call that gives it.
-fn expected(key: &str) -> (&'static str, Wants) {
+/// What an argument is of R8's, by the key of what the function takes that its
+/// R code names, which chooses the call that gives it.
+fn wants(key: &str) -> Wants {
     match key {
-        "type" => ("an R8 type object", Wants::Type),
-        "struct_type" => ("an R8 struct type object", Wants::Type),
-        "struct_type_or_value" => ("an R8 struct type object or a value of one", Wants::Type),
-        "struct_value" => ("a value of an R8 struct", Wants::Value),
-        "value" => ("an R8 value", Wants::Value),
-        "typed_function" => ("a typed function of new_function()", Wants::TypedFunction),
-        "typed_functions" => (
-            "a list of typed functions of new_function()",
-            Wants::TypedFunctions,
-        ),
-        "function_body" => (
-            "a function written in R, such as function(x = arg_double()) x",
-            Wants::Other,
-        ),
-        "function" => ("a function", Wants::Other),
-        "trait" => ("a trait object of new_trait()", Wants::Other),
-        "generic_or_trait" => ("a generic of generic() or a trait object", Wants::Other),
-        "named_fields" => ("a named list of fields", Wants::Other),
-        "context" => ("a named list of the values of context fields", Wants::Other),
-        "rows" => ("a number of rows, such as 1000", Wants::Other),
-        "table" => (
-            "a table, such as r8to_raven(data), or a data frame",
-            Wants::Table,
-        ),
-        "tabular" => (
-            "a value of dyn(R8::Tabular), such as a data frame or a table",
-            Wants::Tabular,
-        ),
-        "check_type" => (
-            "a table type, an R8 table type object or type_table()",
-            Wants::CheckType,
-        ),
-        "rules" => (
-            "a list of rules, such as list(rule(age >= 0))",
-            Wants::Other,
-        ),
-        "layout" => ("an R8 value, a list, or a data frame", Wants::Other),
-        "rule" => ("a rule, such as rule(age >= 18)", Wants::Other),
-        "columns_list" => ("a named list, such as list(bmi = w / h^2)", Wants::Other),
-        "column_name" => ("the name of a new column, one string", Wants::Other),
-        "compression" => (
-            "one of \"gzip\", \"none\", \"bzip2\", and \"xz\"",
-            Wants::Compression,
-        ),
-        "flags_type" => (
-            "type_double() with `infinite = TRUE`, `nan = TRUE`, or both, and no bounds",
-            Wants::Other,
-        ),
-        "flag_infinite" => (
-            "type_double(infinite = TRUE), with no bounds; a rule's expression gives no NaN, which it reads as missing",
-            Wants::Other,
-        ),
-        "flags_types" => (
-            "a named list of type_double() with `infinite = TRUE`, `nan = TRUE`, or both, by column",
-            Wants::Other,
-        ),
-        "schema" => (
-            "an R8 type, a typed function of new_function(), or an R8 value",
-            Wants::Schema,
-        ),
-        "json" => (
-            "an R8 value, an R8 type, a field type, or a typed function of new_function()",
-            Wants::Json,
-        ),
-        _ => (
-            "an R8 type or a typed function of new_function()",
-            Wants::JsonSchema,
-        ),
+        "type" | "struct_type" | "struct_type_or_value" | "method_type" | "struct_columns" => {
+            Wants::Type
+        }
+        "struct_value" | "value" => Wants::Value,
+        "typed_function" => Wants::TypedFunction,
+        "typed_functions" => Wants::TypedFunctions,
+        "table" => Wants::Table,
+        "tabular" => Wants::Tabular,
+        // The argument of a function of another package, whose hints qualify
+        // R8's functions.
+        "tabular_qualified" => Wants::TabularQualified,
+        "check_type" => Wants::CheckType,
+        "columns_list" => Wants::ColumnsList,
+        "compression" => Wants::Compression,
+        "schema" => Wants::Schema,
+        "json" => Wants::Json,
+        "json_schema" => Wants::JsonSchema,
+        _ => Wants::Other,
     }
 }
 
@@ -262,11 +211,13 @@ enum Wants {
     TypedFunctions,
     Table,
     Tabular,
+    TabularQualified,
     CheckType,
     Schema,
     Json,
     JsonSchema,
     Compression,
+    ColumnsList,
     Other,
 }
 
@@ -307,8 +258,16 @@ fn hint(x: extendr_api::SEXP, arg: &str, wants: Wants) -> String {
         Wants::Value | Wants::Table | Wants::Tabular if list => {
             format!("; do.call(Raven, {arg}) makes a table of a named list of columns")
         }
-        Wants::Tabular if sexptype(x) != SEXPTYPE::VECSXP && !is_null(attr(x, sym_dim())) => {
+        Wants::TabularQualified if list => {
+            format!("; do.call(R8::Raven, {arg}) makes a table of a named list of columns")
+        }
+        Wants::Tabular | Wants::TabularQualified
+            if sexptype(x) != SEXPTYPE::VECSXP && !is_null(attr(x, sym_dim())) =>
+        {
             format!("; as.data.frame({arg}) gives a data frame of a matrix")
+        }
+        Wants::ColumnsList if data_frame || (value && inherits(x, "r8_table")) => {
+            format!("; as.list({arg}) gives the named list of its columns")
         }
         Wants::CheckType if list || inherits(x, "r8_rule") => {
             "; `rules` takes a list of rules".to_string()
@@ -355,67 +314,63 @@ fn hint(x: extendr_api::SEXP, arg: &str, wants: Wants) -> String {
     }
 }
 
-/// The message of the argument `arg` of the function `fun`, given `x`, where the
-/// function takes what the key `expected` names: what `x` is, what the function
-/// takes, and, where `x` is a common mistake, the call that gives what it takes.
+/// The record of the refusal of the argument `arg` of the function `fun`, given
+/// `x`, where the function takes what the key `expected` names. Its code is
+/// `<takes>_is_<object>` (`rtemis_r8::diagnostic::facts::refused_code()`). A value
+/// where a type object is taken is a record with Expected and Received; any
+/// other refusal is its text: what `x` is, what the function takes, and, where
+/// `x` is a common mistake, the call that gives what it takes.
 ///
-/// @param fun Character: The function, such as `"r8upcast"`.
+/// The record's `function` is the qualified name of `fun` in `namespace`
+/// (`rtemis_r8::problem::r::qualified()`), such as `R8::upcast`.
+///
+/// @param fun Character: The function, by its name in R, such as `"r8upcast"`.
 /// @param arg Character: The argument.
 /// @param x The argument's value.
 /// @param expected Character: The key of what the function takes, such as
 ///   `"struct_type"`.
-/// @return Character: The message.
+/// @param namespace Character: The R8 namespace of the package of `fun`, such
+///   as `"R8"`.
+/// @return List: The record, as `r8_message()` returns it.
 /// @keywords internal
 /// @noRd
 #[extendr]
-fn r8_argument_refused(fun: &str, arg: &str, x: Robj, expected: &str) -> String {
+fn r8_argument_refused(
+    fun: &str,
+    arg: &str,
+    x: Robj,
+    expected: &str,
+    namespace: &str,
+) -> Result<List> {
+    use rtemis_r8::diagnostic::facts::{Takes, TypeTakes, ValueForType, refused_code};
+    use rtemis_r8::diagnostic::{Diagnostic, Object, Severity};
     let xs = unsafe { x.get() };
-    let (takes, wants) = self::expected(expected);
-    format!(
-        "`{arg}` is {}; {fun}() takes {takes}{}.",
-        input_text(xs),
-        hint(xs, arg, wants)
-    )
-}
-
-/// The message of the row names of a data frame, which a table does not hold:
-/// `"refused"`, row names other than 1 to n; `"both"`, `r8to_raven()` given
-/// `rownames_to` and `drop_rownames = TRUE`; `"exists"`, a `rownames_to` that names
-/// a column of the data frame, `name`.
-///
-/// @param kind Character: The case.
-/// @param name Character: The column that `rownames_to` names, for `"exists"`.
-/// @return Character: The message.
-/// @keywords internal
-/// @noRd
-#[extendr]
-fn r8_rownames_message(kind: &str, name: &str) -> String {
-    match kind {
-        "both" => "`rownames_to` keeps the row names in a column, and `drop_rownames = TRUE` drops them; a call gives one of them.".to_string(),
-        "types" => format!(
-            "`types` names `{name}`, which is not a column of `x`; it names columns of doubles of `x`."
+    let takes = Takes::from_key(expected)
+        .ok_or_else(|| Error::Other(format!("no kind of argument `{expected}`")))?;
+    let received = crate::diagnostic::received_of(xs);
+    let d = match TypeTakes::of(takes) {
+        Some(t) if received.object == Object::Value => Diagnostic::refusal(
+            &ValueForType {
+                argument: arg.to_string(),
+                takes: t,
+                received,
+            },
+            &rtemis_r8::problem::RSyntax,
         ),
-        "exists" => format!(
-            "`rownames_to` names `{name}`, which is a column of `x`; it names a new column, such as rownames_to = \"rowname\"."
+        _ => Diagnostic::coded(
+            refused_code(takes, received.object),
+            takes.kind(),
+            Severity::Error,
+            &format!(
+                "`{arg}` is {}; {fun}() takes {}{}.",
+                input_text(xs),
+                takes.phrase(),
+                hint(xs, arg, wants(expected))
+            ),
         ),
-        _ => "The data frame has row names other than 1 to n, which a table does not hold; r8to_raven(x, drop_rownames = TRUE) drops them, and r8to_raven(x, rownames_to = \"rowname\") keeps them in a column.".to_string(),
-    }
-}
-
-/// A column name as R code writes it: as it is where it is a syntactic name,
-/// and in backticks otherwise.
-fn r_name(n: &str) -> String {
-    let mut c = n.chars();
-    let syntactic = c
-        .next()
-        .is_some_and(|f| f.is_ascii_alphabetic() || f == '.')
-        && n.chars()
-            .all(|ch| ch.is_ascii_alphanumeric() || ch == '.' || ch == '_');
-    if syntactic {
-        n.to_string()
-    } else {
-        format!("`{n}`")
-    }
+    };
+    let d = d.with_function(Some(rtemis_r8::problem::r::qualified(namespace, fun)));
+    Ok(crate::diagnostic::record_r(&d))
 }
 
 /// The closing line of the problems of a table whose extra columns of doubles
@@ -472,7 +427,7 @@ fn r8_flags_closing(codes: Vec<String>, paths: Vec<String>, context: &str) -> St
     }
     let listed: Vec<String> = columns
         .iter()
-        .map(|(c, i, n)| format!("{} = {}", r_name(c), ty(*i, *n)))
+        .map(|(c, i, n)| format!("{} = {}", rtemis_r8::problem::r::r_name(c), ty(*i, *n)))
         .collect();
     format!(
         "A raven's column of doubles is finite; r8to_raven(x, types = list({})) admits these values.",
@@ -483,7 +438,6 @@ fn r8_flags_closing(codes: Vec<String>, paths: Vec<String>, context: &str) -> St
 extendr_module! {
     mod message;
     fn r8_flags_closing;
-    fn r8_rownames_message;
     fn r8_argument_refused;
     fn r8_body_in_rust;
     fn r8_map_message;

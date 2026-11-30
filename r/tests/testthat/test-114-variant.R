@@ -55,13 +55,19 @@ test_that("r8variant() refuses a struct value and any other object", {
     "variant2",
     new_struct("Point", fields = list(x = type_double()))
   )
-  e <- expect_error(r8variant(Point(x = 1)), class = "r8_type_error")
+  e <- expect_error(
+    r8variant(Point(x = 1)),
+    class = "r8_error_enum_value_required"
+  )
   expect_identical(
     conditionMessage(e),
-    "`x` is an R8 enum value; `variant2::Point` is a struct."
+    "`x` is an R8 enum value; `variant2::Point` is a struct. [enum_value_required]"
   )
-  e <- expect_error(r8variant(1), class = "r8_type_error")
-  expect_identical(conditionMessage(e), "`x` is an R8 enum value.")
+  e <- expect_error(r8variant(1), class = "r8_error_enum_value_required")
+  expect_identical(
+    conditionMessage(e),
+    "`x` is an R8 enum value. [enum_value_required]"
+  )
   others <- list(
     NULL,
     "KFold",
@@ -81,8 +87,11 @@ test_that("r8variant() refuses a struct value and any other object", {
     structure(list(), class = class(Resampler@KFold()))
   )
   for (x in others) {
-    expect_error(r8variant(x), class = "r8_type_error")
-    expect_error(r8is_variant(x, "KFold"), class = "r8_type_error")
+    expect_error(r8variant(x), class = "r8_error_enum_value_required")
+    expect_error(
+      r8is_variant(x, "KFold"),
+      class = "r8_error_enum_value_required"
+    )
   }
 })
 
@@ -95,15 +104,15 @@ test_that("r8is_variant() tests one variant that the enum declares", {
   expect_true(r8is_variant(Resampler@Loocv, "Loocv"))
   expect_true(r8is_variant(Resampler@Custom(train = 1L), "Custom"))
   # A name the enum does not declare, with the nearest one.
-  e <- expect_error(r8is_variant(cv, "KFol"), class = "r8_value_error")
+  e <- expect_error(r8is_variant(cv, "KFol"), class = "r8_error_not_a_variant")
   expect_identical(
     conditionMessage(e),
     paste0(
       "`KFol` is not a variant of `variant3::Resampler`; the nearest variant ",
-      "is `KFold`. Variants: KFold, Bootstrap, Custom, Loocv."
+      "is `KFold`. Variants: KFold, Bootstrap, Custom, Loocv. [not_a_variant]"
     )
   )
-  e <- expect_error(r8is_variant(cv, ""), class = "r8_value_error")
+  e <- expect_error(r8is_variant(cv, ""), class = "r8_error_not_a_variant")
   expect_no_match(conditionMessage(e), "nearest")
   # `variant` is one string.
   for (v in list(
@@ -117,17 +126,23 @@ test_that("r8is_variant() tests one variant that the enum declares", {
     quote(KFold),
     list("KFold")
   )) {
-    expect_error(r8is_variant(cv, v), class = "r8_type_error")
+    expect_error(
+      r8is_variant(cv, v),
+      class = "r8_error_other_variant_variant_is_name"
+    )
   }
   # The type object's `@` reports an unknown variant with the same text.
-  e <- expect_error(Resampler@KFol, class = "r8_value_error")
+  e <- expect_error(Resampler@KFol, class = "r8_error_not_a_variant")
   expect_match(conditionMessage(e), "the nearest variant is `KFold`")
 })
 
 test_that("r8is_variant() follows a declaration made again, and an unregistered type", {
   Resampler <- resampler("variant4")
   cv <- Resampler@KFold()
-  expect_error(r8is_variant(cv, "Jackknife"), class = "r8_value_error")
+  expect_error(
+    r8is_variant(cv, "Jackknife"),
+    class = "r8_error_not_a_variant"
+  )
   declare_in(
     "variant4",
     new_enum(
@@ -136,12 +151,15 @@ test_that("r8is_variant() follows a declaration made again, and an unregistered 
     )
   )
   expect_false(r8is_variant(cv, "Jackknife"))
-  expect_error(r8is_variant(cv, "Loocv"), class = "r8_value_error")
+  expect_error(r8is_variant(cv, "Loocv"), class = "r8_error_not_a_variant")
   skip_without_oracle()
   # A value whose type no declaration of the session names.
   x <- oracle_any_value(list(), "nowhere::Shape", "Circle", "elsewhere")
   expect_identical(r8variant(x), "Circle")
   expect_true(r8is_variant(x, "Circle"))
   expect_false(r8is_variant(x, "Square"))
-  expect_error(r8is_variant(x, 1), class = "r8_type_error")
+  expect_error(
+    r8is_variant(x, 1),
+    class = "r8_error_other_variant_variant_is_name"
+  )
 })

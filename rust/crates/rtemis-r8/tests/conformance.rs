@@ -324,6 +324,7 @@ fn conformance_corpus() {
                 "check" => run_check(ir.as_ref(), case),
                 "call" => run_call(ir.as_ref(), case),
                 "message" => run_message(case),
+                "text" => run_text(case),
                 "plan" => run_plan(ir.as_ref(), case),
                 "refine" => run_refine(ir.as_ref(), &case["type"], &case["input"], &case["expect"]),
                 op @ ("canonical" | "hash") => run_canonical(
@@ -404,6 +405,18 @@ fn run_message(case: &Value) -> Option<String> {
         "engine": place.engine().name(),
     });
     (got != case["expect"]).then(|| format!("expected {}, got {got}", case["expect"]))
+}
+
+/// Runs one `text` case: the text of an expression of the IR, compared
+/// exactly.
+fn run_text(case: &Value) -> Option<String> {
+    let e: rtemis_r8::ir::Logic = match serde_json::from_value(case["input"].clone()) {
+        Ok(e) => e,
+        Err(e) => return Some(format!("the expression does not read: {e}")),
+    };
+    let got = rtemis_r8::rules::text::text(&e);
+    let want = case["expect"]["text"].as_str()?;
+    (got != want).then(|| format!("expected {want:?}, got {got:?}"))
 }
 
 fn run_plan(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {

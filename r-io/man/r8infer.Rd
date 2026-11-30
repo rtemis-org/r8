@@ -18,8 +18,9 @@ r8infer(
 )
 }
 \arguments{
-\item{x}{A table: a data frame, an R8 table, or a named list of vectors of one
-length.}
+\item{x}{A value of \code{dyn(R8::Tabular)}: a data frame, an R8 table, or an object
+of another class that implements \link[R8:Tabular]{R8::Tabular}. \code{do.call(R8::Raven, x)} makes a
+table of a named list of columns.}
 
 \item{infer_types}{Character \{"smart", "strict"\}: How the columns of text are
 read, as \code{\link[=r8read_table]{r8read_table()}} reads them.}

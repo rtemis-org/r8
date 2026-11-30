@@ -7,6 +7,9 @@
 
 use crate::rules::Shown;
 
+pub mod r;
+pub use r::RSyntax;
+
 /// The number of allowed values a message lists before it counts the rest.
 pub const LISTED: usize = 5;
 
@@ -202,6 +205,9 @@ pub trait Syntax {
     fn shown(&self, x: &Shown) -> String;
     /// A field or column name, quoted as code.
     fn name(&self, n: &str) -> String;
+    /// A call document, or a value of one, as the host writes it in code
+    /// ([`crate::diagnostic::call`]).
+    fn call(&self, doc: &serde_json::Value) -> String;
 }
 
 impl Problem {
@@ -332,7 +338,8 @@ impl Problem {
 }
 
 /// The host-neutral syntax, for logs and for hosts without a syntax of their
-/// own: a path is a JSON Pointer, and a literal or a value is JSON.
+/// own: a path is a JSON Pointer, a literal or a value is JSON, and a call is
+/// a typed call of the shell. R's syntax is [`RSyntax`].
 pub struct Neutral;
 
 impl Syntax for Neutral {
@@ -368,5 +375,8 @@ impl Syntax for Neutral {
     }
     fn name(&self, n: &str) -> String {
         format!("`{n}`")
+    }
+    fn call(&self, doc: &serde_json::Value) -> String {
+        crate::diagnostic::call::Writer::write(self, doc)
     }
 }

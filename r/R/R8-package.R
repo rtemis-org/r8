@@ -24,7 +24,18 @@
 #' variable `R8_OUTPUT_TYPE`.
 #'
 #' @section Conditions:
-#' Every error R8 signals has the class `r8_error`, after one of:
+#' Every error R8 signals is the record of a message of R8's catalog, worded in
+#' Rust. Its message is a headline that ends with the message's code in
+#' brackets, such as `[unknown_column]`, and, where they apply, the labeled
+#' lines `Expected:`, `Received:`, and one `Suggestion:` per action. Its fields
+#' are `code`; `headline`; `expected`, a string or `NULL`; `received`, the
+#' description of the object that the call got (`kind`, and `class`, `length`,
+#' `rows`, `columns`, and `text` where they apply) or `NULL`; `suggestions`, a
+#' list whose elements hold `text` and, where the action is a call, `call`, its
+#' call document; and `problems`, a data frame of a value's problems or `NULL`.
+#' Its classes are `r8_error_<code>`, the classes of its kind, `r8_error`,
+#' `error`, and `condition`, so that `tryCatch(f(), r8_error_unknown_column = h)`
+#' handles one code. The classes of the kinds are:
 #' - `r8_declaration_error`: a declaration of a type, trait, impl, or generic
 #'   that does not pass its checks, or a package whose declarations do not
 #'   register.
@@ -33,7 +44,8 @@
 #'   result that does not satisfy the return type, or a replacement method or
 #'   `From` impl that returns a value of another type.
 #' - `r8_value_error`: a value that does not satisfy its type; its subclasses
-#'   are `r8_argument_error`, the arguments of a generic's call that do not
+#'   are `r8_argument_error`, an argument that does not satisfy what the
+#'   function takes, such as the arguments of a generic's call that do not
 #'   satisfy their types, `r8_codec_missing_error`, a Rust-stored type whose
 #'   codec is not registered, and `r8_unknown_type_error`, a document that
 #'   names a type no loaded package declares.
@@ -44,13 +56,16 @@
 #'   `r8_dispatch_error`: a value made under another declaration of its type
 #'   than the registered one, which [r8update()] converts or refuses.
 #' - `r8_compiled_error`: an error that a package's compiled code returned, a
-#'   compiled method or the body of a function whose body is [rust()], with its
-#'   code in the field `code` and the call of the generic or the function; its
-#'   subclass `r8_panic` is a panic of the compiled code.
+#'   compiled method or the body of a function whose body is [rust()], whose
+#'   code is the one that the compiled code returned, with the call of the
+#'   generic or the function; its subclass `r8_panic` is a panic of the
+#'   compiled code, of the code `panic`.
 #' - `r8_file_error`: a damaged file ([r8read_rds()]).
 #' - `r8_text_error`: text output given invalid arguments.
 #'
-#' Every warning R8 signals has the class `r8_warning`:
+#' Every warning R8 signals is a record of the same fields, of the classes
+#' `r8_warning_<code>`, the class of its kind, `r8_warning`, `warning`, and
+#' `condition`:
 #'
 #' - `r8_stale_warning`: a declaration that leaves structs stale, which extend an
 #'   earlier declaration of their parent.

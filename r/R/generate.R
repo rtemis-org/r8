@@ -69,8 +69,7 @@ r8document_rust <- function(path = ".", check = FALSE) {
   if (isNamespaceLoaded(pkg)) {
     r8_fail(
       "r8document_rust_r8document_rust_runs",
-      pkg = pkg,
-      class = "r8_declaration_error"
+      pkg = pkg
     )
   }
   if (!pkg %in% names(getLoadedDLLs())) {
@@ -79,8 +78,7 @@ r8document_rust <- function(path = ".", check = FALSE) {
       r8_fail(
         "r8document_rust_shared_object",
         so = so,
-        pkg = pkg,
-        class = "r8_declaration_error"
+        pkg = pkg
       )
     }
     # The package's R_init_<pkg>() registers `r8_exports` with
@@ -95,8 +93,7 @@ r8document_rust <- function(path = ".", check = FALSE) {
   if (is.null(ptr)) {
     r8_fail(
       "r8document_rust_package",
-      pkg = pkg,
-      class = "r8_declaration_error"
+      pkg = pkg
     )
   }
   doc <- r8_exports_document(ptr, namespace)
@@ -140,8 +137,7 @@ r8document_rust <- function(path = ".", check = FALSE) {
       r8_fail(
         "r8document_rust_differs_from_declarations",
         file = file,
-        pkg = pkg,
-        class = "r8_declaration_error"
+        pkg = pkg
       )
     }
   } else if (!current) {
@@ -202,7 +198,7 @@ foreign_refs <- function(doc, path) {
     ns <- sub("::.*", "", q)
     owner <- r8_namespace_owner(ns)
     if (!nzchar(owner) || !owner %in% deps) {
-      r8_fail("foreign_refs", q = q, ns = ns, class = "r8_declaration_error")
+      r8_fail("foreign_refs", q = q, ns = ns)
     }
     # A generic of one method is a trait without an object of its own.
     values <- lapply(
@@ -226,8 +222,7 @@ foreign_refs <- function(doc, path) {
         "foreign_refs_package",
         owner = owner,
         ns = ns,
-        q = q,
-        class = "r8_declaration_error"
+        q = q
       )
     }
     out[[q]] <- paste0(owner, "::", backtick(binding[[1L]]))
@@ -304,8 +299,7 @@ verify_document <- function(lines, namespace, ptr, own_traits) {
   if (length(bad) > 0L) {
     r8_fail(
       "rendered_declarations_differ",
-      bad = bad,
-      class = "r8_declaration_error"
+      bad = bad
     )
   }
   invisible(NULL)
@@ -376,8 +370,7 @@ type_order <- function(types, ns) {
     if (n %in% path) {
       r8_fail(
         "declarations_cycle",
-        path = c(path, n),
-        class = "r8_declaration_error"
+        path = c(path, n)
       )
     }
     for (d in deps[[n]]) {
@@ -467,8 +460,7 @@ check_renderable <- function(x, members, what) {
     r8_fail(
       "declares_untaken",
       what = what,
-      present = present,
-      class = "r8_declaration_error"
+      present = present
     )
   }
   invisible(NULL)
@@ -579,8 +571,7 @@ render_extends <- function(t, ns) {
         ns = ns,
         name = t[["name"]],
         changed = changed,
-        field = f[["name"]],
-        class = "r8_declaration_error"
+        field = f[["name"]]
       )
     }
     if (!identical(default_ir(f), default_ir(p))) {
@@ -645,8 +636,7 @@ render_enum <- function(t, ns, rust_stored = FALSE) {
               "render_enum_variant",
               name = v[["name"]],
               qname = qname,
-              of = v[["of"]],
-              class = "r8_declaration_error"
+              of = v[["of"]]
             )
           }
           paste0("of = ", type_ref(v[["of"]], ns))
@@ -1266,8 +1256,7 @@ render_type <- function(t, ns) {
     table_of = call("type_table", arg("of", type_ref(t[["of"]], ns))),
     r8_fail(
       "render_type_field_type",
-      kind = kind,
-      class = "r8_declaration_error"
+      kind = kind
     )
   )
 } # /R8::render_type
@@ -1300,7 +1289,7 @@ type_ref <- function(qname, ns) {
   if (startsWith(qname, prefix)) {
     return(backtick(substring(qname, nchar(prefix) + 1L)))
   }
-  r8_fail("type_ref", qname = qname, class = "r8_declaration_error")
+  r8_fail("type_ref", qname = qname)
 } # /R8::type_ref
 
 

@@ -66,7 +66,7 @@
 r8register <- function(pkgname = NULL) {
   ns <- if (is.null(pkgname)) topenv(parent.frame()) else asNamespace(pkgname)
   if (!isNamespace(ns)) {
-    r8_fail("r8register_r8register_is_called", class = "r8_declaration_error")
+    r8_fail("r8register_r8register_is_called")
   }
   pkg <- getNamespaceName(ns)
   table <- if (exists(".__r8__", envir = ns, inherits = FALSE)) {
@@ -160,8 +160,7 @@ check_namespaces <- function(pkg) {
       messages = p[["message"]],
       codes = p[["code"]],
       namespaces = p[["namespace"]],
-      paths = p[["path"]],
-      class = "r8_declaration_error"
+      paths = p[["path"]]
     )
   }
   invisible(NULL)
@@ -188,27 +187,11 @@ stale_elsewhere <- function(pkg) {
   }
   stale <- r8_stale_types(own)
   if (length(stale) > 0L) {
-    owners <- vapply(
-      sub("::.*$", "", stale),
-      function(n) {
-        o <- r8_namespace_owner(n)
-        if (nzchar(o)) paste0("package '", o, "'") else "the console"
-      },
-      ""
-    )
     r8_warn(
-      "Package '",
-      pkg,
-      "' leaves ",
-      paste0("`", stale, "` (", owners, ")", collapse = ", "),
-      " stale: ",
-      if (length(stale) == 1L) "it extends" else "each extends",
-      " an earlier declaration of a type of '",
-      pkg,
-      "'. Load or reinstall the package that declares ",
-      if (length(stale) == 1L) "it" else "each",
-      " again.",
-      class = "r8_stale_warning"
+      "warn_package_leaves_stale",
+      pkg = pkg,
+      stale = stale,
+      owners = unname(vapply(sub("::.*$", "", stale), r8_namespace_owner, ""))
     )
   }
   invisible(NULL)
@@ -329,38 +312,26 @@ warn_changed <- function(changed, pkg) {
   if (length(types) == 0L) {
     return(invisible(NULL))
   }
-  owners <- vapply(sub("::.*$", "", types), r8_namespace_owner, character(1L))
-  versioned <- function(p) {
-    paste0("'", p, "' ", as.character(getNamespaceVersion(p)))
-  }
-  lines <- vapply(
-    seq_along(types),
-    function(i) {
-      of <- changed[["message"]][changed[["type_name"]] == types[[i]]]
-      paste0(
-        "`",
-        types[[i]],
-        "` of ",
-        if (nzchar(owners[[i]])) versioned(owners[[i]]) else "another package",
-        "\n",
-        paste0("- ", of, collapse = "\n")
-      )
-    },
+  owners <- unname(vapply(
+    sub("::.*$", "", types),
+    r8_namespace_owner,
     character(1L)
-  )
+  ))
+  version <- function(p) as.character(getNamespaceVersion(p))
   r8_warn(
-    "Package ",
-    versioned(pkg),
-    " was compiled against another declaration of ",
-    paste(lines, collapse = "\n"),
-    "\nIts compiled methods that read ",
-    if (length(types) == 1L) "a value of it" else "a value of these types",
-    " raise an error. Install versions of '",
-    pkg,
-    "' and of ",
-    paste0("'", unique(owners[nzchar(owners)]), "'", collapse = " and "),
-    " that were built for each other.",
-    class = "r8_declaration_warning"
+    "warn_compiled_against",
+    pkg = pkg,
+    version = version(pkg),
+    types = types,
+    owners = owners,
+    owner_versions = vapply(
+      owners,
+      function(o) if (nzchar(o)) version(o) else "",
+      character(1L),
+      USE.NAMES = FALSE
+    ),
+    change_types = changed[["type_name"]],
+    changes = changed[["message"]]
   )
 } # /R8::warn_changed
 
@@ -412,8 +383,7 @@ check_signatures <- function(problems, pkg) {
   r8_fail(
     "impl_signatures_differ",
     pkg = pkg,
-    lines = lines,
-    class = "r8_declaration_error"
+    lines = lines
   )
 } # /R8::check_signatures
 
@@ -451,8 +421,7 @@ check_trait_registered <- function(name, pkg) {
     namespace = namespace,
     imports = if (!nzchar(owner) && length(provider) > 0L) {
       import_directive(provider[[1L]], sub("^.*::", "", name))
-    },
-    class = "r8_declaration_error"
+    }
   )
 } # /R8::check_trait_registered
 
@@ -589,8 +558,7 @@ check_functions <- function(pkg, exported, in_rust, in_r) {
     r8_fail(
       "rust_functions_differ",
       pkg = pkg,
-      problems = problems,
-      class = "r8_declaration_error"
+      problems = problems
     )
   }
   invisible(NULL)
@@ -640,8 +608,7 @@ check_exports <- function(pkg, compared, rust_stored) {
       "declarations_differ_exports",
       pkg = pkg,
       problems = problems,
-      regenerate = regenerate,
-      class = "r8_declaration_error"
+      regenerate = regenerate
     )
   }
   invisible(NULL)
@@ -669,8 +636,7 @@ compiled_method <- function(trait_name, tuple, method, pkg) {
   if (is.null(trait)) {
     r8_fail(
       "compiled_method_trait",
-      trait_name = trait_name,
-      class = "r8_declaration_error"
+      trait_name = trait_name
     )
   }
   t <- unclass(trait)

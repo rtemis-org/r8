@@ -150,7 +150,7 @@ test_that("Rust-stored structs extend one another, and compiled impls apply to d
       "say('shifted', class(x)[1], x$lo, x$hi, x$label, x$weights, x$number, class(y)[1], y$lo, y$label, class(z)[1], z$lo)",
       "say('stored', stored(x, 'Strip'), stored(y, 'Band'), stored(z, 'Interval'), grepl('[not_finite]', msg(shifted(s, Inf)), fixed = TRUE))",
       "say('made', grepl('must be finite', msg(shifted(Interval(lo = 1e308, hi = 1.5e308), 1.5e308)), fixed = TRUE))",
-      "no <- function(y) grepl('Invalid arguments of `overlap()`: 1 problem\\n- `y` must be a value', msg(overlap(s, y)), fixed = TRUE)",
+      "no <- function(y) grepl('Invalid arguments of `overlap()`: 1 problem [value_problems_argument]\\n- `y` must be a value', msg(overlap(s, y)), fixed = TRUE)",
       "say('argument', overlap(s, Interval(lo = 1, hi = 9)), no(s), no(1), no(NULL))",
       "say('format', format(s))",
       "say('other', grepl('`x` is not a `pkgr::Interval`', msg(r8method(width, Interval)(Signal(name = 'a', values = 1))), fixed = TRUE))",
@@ -342,7 +342,7 @@ test_that("compiled impls dispatch on several arguments, replace, and convert", 
     info = info
   )
   expect_true(
-    "none r8_dispatch_error r8_dispatch_error " %in% out,
+    "none r8_error_trait_no_impl r8_error_trait_no_impl " %in% out,
     info = info
   )
   expect_true(
@@ -360,14 +360,17 @@ test_that("compiled impls dispatch on several arguments, replace, and convert", 
     "replace pkgr::Band new 1 5 pkgr::Strip strip 1 " %in% out,
     info = info
   )
-  expect_true("upper 9 r8_result_error TRUE " %in% out, info = info)
-  expect_true("argument r8_argument_error " %in% out, info = info)
+  expect_true("upper 9 r8_error_replacement_type TRUE " %in% out, info = info)
+  expect_true(
+    "argument r8_error_value_problems_argument " %in% out,
+    info = info
+  )
   expect_true(
     "convert [2, 8] [2, 8] pkgr::Signal new 1 5 " %in% out,
     info = info
   )
   expect_true(
-    "child Signal strip (1 values) r8_dispatch_error " %in% out,
+    "child Signal strip (1 values) r8_error_no_from_impl " %in% out,
     info = info
   )
   expect_true("empty TRUE " %in% out, info = info)
@@ -434,7 +437,7 @@ test_that("the signatures of compiled impls are those of their traits", {
     "members distance middle overlap ratio upper<- width " %in% out,
     info = info
   )
-  expect_true("class r8_declaration_error " %in% out, info = info)
+  expect_true("class r8_error_impl_signatures_differ " %in% out, info = info)
   for (line in c(
     "- `width` of `pkgr::width` for `pkgr::Interval`: it takes the parameters (x), and the declaration (x, digits). Its parameters are declared in R as params(x).",
     "- `middle` of `pkgr::middle` for `pkgr::Interval`: it returns `pkgr::Interval`, and the declaration double. Its parameters are declared in R as params(x).",
@@ -470,5 +473,5 @@ test_that("the signatures of compiled impls are those of their traits", {
   )
   info <- paste(out, collapse = "\n")
   expect_true("default 1 2 " %in% out, info = info)
-  expect_true("pattern r8_argument_error " %in% out, info = info)
+  expect_true("pattern r8_error_value_problems_argument " %in% out, info = info)
 })

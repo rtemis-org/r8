@@ -34,7 +34,7 @@ test_that("PartialOrd orders values; without it, ordering is an error", {
   Money <- money()
   a <- Money(cents = 100L)
   b <- Money(cents = 200L)
-  expect_error(a < b, "does not implement", class = "r8_dispatch_error")
+  expect_error(a < b, class = "r8_error_r8_find_impl")
   declare_in(
     "demo",
     impl(
@@ -71,18 +71,14 @@ test_that("PartialOrd's result is -1L, 0L, 1L, or NA, and NA orders nothing", {
     expect_false(n == a)
     Bad <- new_struct("Bad", fields = list(v = type_double()))
     impl(PartialOrd, Bad, methods = list(partial_cmp = function(x, y) "a"))
-    expect_error(
-      Bad(v = 1) < Bad(v = 2),
-      "return_type",
-      class = "r8_result_error"
-    )
+    expect_error(Bad(v = 1) < Bad(v = 2), class = "r8_error_partial_cmp_result")
     Far <- new_struct("Far", fields = list(v = type_double()))
     impl(
       PartialOrd,
       Far,
       methods = list(partial_cmp = function(x, y) x$v - y$v)
     )
-    expect_error(Far(v = 1) < Far(v = 5), "found", class = "r8_result_error")
+    expect_error(Far(v = 1) < Far(v = 5), class = "r8_error_partial_cmp_result")
   })
 })
 
@@ -130,21 +126,13 @@ test_that("From converts through r8convert(), Type@from(), and r8converter()", {
   expect_identical(as_money(0.1)$cents, 10L)
   m <- Money(cents = 5L)
   expect_identical(r8convert(m, Money), m)
-  expect_error(
-    r8convert(TRUE, Money),
-    "no From impl",
-    class = "r8_dispatch_error"
-  )
+  expect_error(r8convert(TRUE, Money), class = "r8_error_no_from_impl")
   Count <- declare_in(
     "demo",
     new_struct("Count", fields = list(n = type_integer()))
   )
-  expect_error(
-    r8convert(5, Count),
-    'no From impl for "double", "numeric"\\.$',
-    class = "r8_dispatch_error"
-  )
-  expect_error(Money@nothing, class = "r8_dispatch_error")
+  expect_error(r8convert(5, Count), class = "r8_error_no_from_impl")
+  expect_error(Money@nothing, class = "r8_error_not_an_item")
   expect_match(r8to_json(Money), "MoneyS")
 })
 
@@ -170,20 +158,14 @@ test_that("a converter is the generic of the conversions to its target", {
     )
     expect_error(
       implement(as_target, "integer") <- function(x, y) NULL,
-      "r8converter\\(Target\\).*function\\(x\\)",
-      class = "r8_declaration_error"
+      class = "r8_error_method_formals"
     )
     expect_error(
       implement(as_target, 1) <- function(x) NULL,
-      "an R8 type object, a class name",
-      class = "r8_declaration_error"
+      class = "r8_error_converter_method_class"
     )
     implement(as_target, "numeric") <- function(x) Range(lo = 0, hi = x)
-    expect_error(
-      as_target(1),
-      "returned a value of `cv1::Range`",
-      class = "r8_type_error"
-    )
+    expect_error(as_target(1), class = "r8_error_from_impl_result")
   })
 })
 
@@ -216,23 +198,11 @@ test_that("a From impl of an ancestor converts a descendant, which it receives u
       Range,
       methods = list(from = function(x) Range(lo = 0, hi = 1))
     )
-    expect_error(
-      r8convert("a", Window),
-      "no From impl",
-      class = "r8_dispatch_error"
-    )
+    expect_error(r8convert("a", Window), class = "r8_error_no_from_impl")
     implement(as_target, Frame) <- function(x) r8next_impl()
-    expect_error(
-      as_target(f),
-      "r8convert\\(r8upcast\\(x, Parent\\), Target\\)",
-      class = "r8_dispatch_error"
-    )
+    expect_error(as_target(f), class = "r8_error_r8next_impl_from_impl_has")
     Holder <- new_struct("Holder", fields = list(r = Range))
-    expect_error(
-      Holder(r = f),
-      "descendant `cv2::Frame`; r8upcast\\(\\)",
-      class = "r8_value_error"
-    )
+    expect_error(Holder(r = f), class = "r8_error_value_problems")
   })
 })
 
@@ -246,8 +216,7 @@ test_that("a From impl names its source by type object and follows the orphan ru
       "cv3",
       impl(From("cv3::Rnage"), Target, methods = list(from = function(x) x))
     ),
-    "by its type object",
-    class = "r8_declaration_error"
+    class = "r8_error_host_class_written_as_type"
   )
   Local <- declare_in(
     "cv4",
@@ -271,8 +240,7 @@ test_that("a From impl names its source by type object and follows the orphan ru
         methods = list(from = function(x) Target(n = 1))
       )
     ),
-    "orphan rule",
-    class = "r8_declaration_error"
+    class = "r8_error_declaration_failed"
   )
 })
 
@@ -287,8 +255,7 @@ test_that("Enum@from converts, and from is a reserved variant name", {
     expect_identical(R8:::value_variant(as_kind("b")), "B")
     expect_error(
       new_enum("K2", variants = list(from = variant())),
-      "variant name `from` is reserved",
-      class = "r8_declaration_error"
+      class = "r8_error_declaration_failed"
     )
   })
 })

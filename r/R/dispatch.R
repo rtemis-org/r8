@@ -72,8 +72,7 @@ check_dispatch <- function(dispatch, args, label, replacement = FALSE) {
     r8_fail(
       "check_dispatch_dispatches_on_which",
       label = label,
-      reserved = reserved[[1L]],
-      class = "r8_declaration_error"
+      reserved = reserved[[1L]]
     )
   }
   if (is.null(dispatch)) {
@@ -87,8 +86,7 @@ check_dispatch <- function(dispatch, args, label, replacement = FALSE) {
   ) {
     r8_fail(
       "check_dispatch_dispatch_names_arguments",
-      label = label,
-      class = "r8_declaration_error"
+      label = label
     )
   }
   unknown <- setdiff(dispatch, setdiff(args, "..."))
@@ -97,23 +95,20 @@ check_dispatch <- function(dispatch, args, label, replacement = FALSE) {
       "dispatch_unknown_arguments",
       label = label,
       args = setdiff(args, "..."),
-      unknown = unknown,
-      class = "r8_declaration_error"
+      unknown = unknown
     )
   }
   if (length(dispatch) > MAX_DISPATCH) {
     r8_fail(
       "check_dispatch_dispatches_on_at",
       label = label,
-      max_dispatch = MAX_DISPATCH,
-      class = "r8_declaration_error"
+      max_dispatch = MAX_DISPATCH
     )
   }
   if (replacement && length(dispatch) > 1L) {
     r8_fail(
       "check_dispatch_replacement_generic",
-      label = label,
-      class = "r8_declaration_error"
+      label = label
     )
   }
   args[args %in% dispatch]
@@ -181,8 +176,7 @@ impl_tuple <- function(types, dispatch, label) {
     r8_fail(
       "impl_names_a_type",
       label = label,
-      dispatch = dispatch,
-      class = "r8_declaration_error"
+      dispatch = dispatch
     )
   }
   nms <- names(types) %||% rep("", length(types))
@@ -193,8 +187,7 @@ impl_tuple <- function(types, dispatch, label) {
       "dispatch_names",
       label = label,
       dispatch = dispatch,
-      bad = bad,
-      class = "r8_declaration_error"
+      bad = bad
     )
   }
   out <- stats::setNames(rep("any", length(dispatch)), dispatch)
@@ -215,8 +208,7 @@ impl_tuple <- function(types, dispatch, label) {
       label = label,
       n_dispatch = length(dispatch),
       dispatch = dispatch,
-      n_types = length(types),
-      class = "r8_declaration_error"
+      n_types = length(types)
     )
   }
   for (k in seq_along(unnamed)) {
@@ -315,10 +307,10 @@ host_class <- function(
       is.na(class) ||
       !nzchar(class)
   ) {
-    r8_fail("host_class_class_is_class", class = "r8_declaration_error")
+    r8_fail("host_class_class_is_class")
   }
   if (!is.character(package) || length(package) != 1L || is.na(package)) {
-    r8_fail("host_class_package_is_package", class = "r8_declaration_error")
+    r8_fail("host_class_package_is_package")
   }
   if (grepl("::", class, fixed = TRUE)) {
     parts <- strsplit(class, "::", fixed = TRUE)[[1L]]
@@ -326,29 +318,26 @@ host_class <- function(
       "host_class_written_as_type",
       x_class = class,
       parts = parts[[length(parts)]],
-      parts_2 = parts[[1L]],
-      class = "r8_declaration_error"
+      parts_2 = parts[[1L]]
     )
   }
   if (identical(class, "ANY")) {
-    r8_fail("host_class_position_that_matches", class = "r8_declaration_error")
+    r8_fail("host_class_position_that_matches")
   }
   if (identical(class, "r8_value")) {
-    r8_fail("host_class_host_class_names", class = "r8_declaration_error")
+    r8_fail("host_class_host_class_names")
   }
   if (identical(system, "s4") && !nzchar(package)) {
     r8_fail(
       "host_class_s4_class_names",
-      x_class = class,
-      class = "r8_declaration_error"
+      x_class = class
     )
   }
   if (class %in% IMPLICIT_CLASSES) {
     if (given && !identical(system, "implicit")) {
       r8_fail(
         "host_class_implicit_class_host",
-        x_class = class,
-        class = "r8_declaration_error"
+        x_class = class
       )
     }
     system <- "implicit"
@@ -356,15 +345,13 @@ host_class <- function(
     r8_fail(
       "implicit_classes",
       implicit = IMPLICIT_CLASSES,
-      class_name = class,
-      class = "r8_declaration_error"
+      class_name = class
     )
   }
   if (identical(system, "implicit") && nzchar(package)) {
     r8_fail(
       "host_class_implicit_class_belongs",
-      x_class = class,
-      class = "r8_declaration_error"
+      x_class = class
     )
   }
   if (identical(system, "s7") && nzchar(package)) {
@@ -409,7 +396,7 @@ s7_host_class <- function(x) {
       length(name) != 1L ||
       !nzchar(name)
   ) {
-    r8_fail("s7_host_class_s7_type_is", class = "r8_declaration_error")
+    r8_fail("s7_host_class_s7_type_is")
   }
   package <- attr(x, "package", exact = TRUE) %||% ""
   host_class(name, package = package, system = "s7")
@@ -433,8 +420,7 @@ as_host_class <- function(x) {
     if (methods::extends(x, "oldClass")) {
       r8_fail(
         "as_host_class",
-        fact = x@className,
-        class = "r8_declaration_error"
+        fact = x@className
       )
     }
     return(host_class(x@className, x@package, "s4"))
@@ -486,15 +472,13 @@ position_of <- function(type) {
   }
   if (is.null(type)) {
     r8_fail(
-      "dispatched_position_null",
-      class = "r8_declaration_error"
+      "dispatched_position_null"
     )
   }
   h <- as_host_class(type)
   if (is.null(h)) {
     r8_fail(
-      "dispatched_position_class",
-      class = "r8_declaration_error"
+      "dispatched_position_class"
     )
   }
   h <- unclass(h)
@@ -630,14 +614,13 @@ select_tuple <- function(trait_name, method, args, above = NULL) {
           method,
           "`)"
         ),
-        class = "r8_dispatch_error"
+        key = "other_abort_was_dispatch"
       )
     } else if (inherits(x, "r8_value")) {
       r8_fail(
         "select_tuple_argument_of_call",
         trait_name = trait_name,
-        method = method,
-        class = "r8_dispatch_error"
+        method = method
       )
     }
   }
@@ -691,13 +674,12 @@ select_tuple <- function(trait_name, method, args, above = NULL) {
       above = !is.null(above),
       tuple = r[["tuple"]],
       other = r[["other"]],
-      meet = r[["meet"]],
-      class = "r8_dispatch_error"
+      meet = r[["meet"]]
     ),
     stale = stale_abort(
       r[["stale"]],
       ancestry(r[["stale"]])[["parent"]],
-      "r8_dispatch_error"
+      "stale_abort_dispatch"
     )
   )
 } # /R8::select_tuple

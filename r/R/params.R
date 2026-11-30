@@ -61,7 +61,7 @@ arg_default <- function(default, constructor) {
       }
     }
   }
-  r8_fail("arg_default_arg_and_its", class = "r8_declaration_error")
+  r8_fail("arg_default_arg_and_its")
 } # /R8::arg_default
 
 
@@ -443,8 +443,7 @@ constant_value <- function(e, env) {
       r8_fail(
         "default_mixes_kinds",
         expr = deparse1(e),
-        kinds = kinds,
-        class = "r8_declaration_error"
+        kinds = kinds
       )
     }
     return(list(eval(e, baseenv())))
@@ -457,7 +456,7 @@ constant_value <- function(e, env) {
 #' Refuse a parameter
 #'
 #' @param name Character: The parameter's name.
-#' @param .key Character: The message, by its key (`r8_error_text()`), which
+#' @param .key Character: The message, by its key (`r8_message()`), which
 #'   names the parameter first.
 #' @param ... The facts of the message, by name.
 #'
@@ -466,7 +465,7 @@ constant_value <- function(e, env) {
 #' @keywords internal
 #' @noRd
 param_abort <- function(name, .key, ...) {
-  r8_fail(.key, name = name, ..., class = "r8_declaration_error")
+  r8_fail(.key, name = name, ...)
 } # /R8::param_abort
 
 
@@ -525,7 +524,7 @@ params <- function(...) {
 read_params <- function(exprs, env, generic = TRUE) {
   n <- length(exprs)
   if (n == 0L && generic) {
-    r8_fail("read_params_params_declares_at", class = "r8_declaration_error")
+    r8_fail("read_params_params_declares_at")
   }
   given <- names(exprs) %||% rep("", n)
   nms <- character(n)
@@ -533,13 +532,12 @@ read_params <- function(exprs, env, generic = TRUE) {
     nms[[i]] <- param_name(given[[i]], exprs, i, env)
   }
   if (generic && identical(nms[[1L]], "...")) {
-    r8_fail("read_params_first_parameter_is", class = "r8_declaration_error")
+    r8_fail("read_params_first_parameter_is")
   }
   if (anyDuplicated(nms) > 0L) {
     r8_fail(
       "read_params_parameter",
-      nms = nms[[anyDuplicated(nms)]],
-      class = "r8_declaration_error"
+      nms = nms[[anyDuplicated(nms)]]
     )
   }
   fmls <- stats::setNames(rep(list(quote(expr = )), n), nms)
@@ -600,20 +598,18 @@ param_name <- function(given, exprs, i, env) {
   empty <- identical(exprs[[i]], quote(expr = ))
   if (nzchar(given)) {
     if (identical(given, "...")) {
-      r8_fail("param_name_takes_no_type", class = "r8_declaration_error")
+      r8_fail("param_name_takes_no_type")
     }
     if (startsWith(given, ".r8_")) {
       r8_fail(
         "param_name_reserved_names_that",
-        given = given,
-        class = "r8_declaration_error"
+        given = given
       )
     }
     if (make.names(given) != given) {
       r8_fail(
         "param_name_not_parameter_s",
-        given = given,
-        class = "r8_declaration_error"
+        given = given
       )
     }
     if (given %in% GENERIC_BODY_CALLS) {
@@ -621,8 +617,7 @@ param_name <- function(given, exprs, i, env) {
       # by name, and R finds a parameter of the name first, forcing it.
       r8_fail(
         "param_name_reserved_body_typed",
-        given = given,
-        class = "r8_declaration_error"
+        given = given
       )
     }
     if (empty) {
@@ -631,14 +626,14 @@ param_name <- function(given, exprs, i, env) {
     return(given)
   }
   if (empty) {
-    r8_fail("param_name_argument", i = i, class = "r8_declaration_error")
+    r8_fail("param_name_argument", i = i)
   }
   e <- exprs[[i]]
   if (identical(e, "...")) {
     return("...")
   }
   if (identical(e, quote(...))) {
-    r8_fail("param_name_params_takes_as", class = "r8_declaration_error")
+    r8_fail("param_name_params_takes_as")
   }
   if (is.name(e)) {
     return(param_name(as.character(e), list(TRUE), 1L, env))
@@ -646,16 +641,14 @@ param_name <- function(given, exprs, i, env) {
   if (is.character(e) && length(e) == 1L && !is.na(e)) {
     r8_fail(
       "param_name_params_takes_parameter",
-      e = e,
-      class = "r8_declaration_error"
+      e = e
     )
   }
   r8_fail(
     "params_unnamed",
     i = i,
     expr = deparse1(e),
-    typed = calls_arg(e, env),
-    class = "r8_declaration_error"
+    typed = calls_arg(e, env)
   )
 } # /R8::param_name
 
@@ -907,7 +900,7 @@ return_type_ir <- function(x, self) {
   if (inherits(x, "r8_field_type")) {
     return(unclass(x))
   }
-  r8_fail("return_type_kind", self = self, class = "r8_declaration_error")
+  r8_fail("return_type_kind", self = self)
 } # /R8::return_type_ir
 
 
@@ -915,7 +908,7 @@ return_type_ir <- function(x, self) {
 #' The parameters given to `generic()` or `trait_method()`
 #'
 #' @param x The argument.
-#' @param fn Character: The function, for messages.
+#' @param fn Character: The function, by its name in R, for messages.
 #'
 #' @return `x`, an `r8_params`.
 #'
@@ -933,7 +926,6 @@ as_params <- function(x, fn) {
   r8_fail(
     "params_form",
     fn = fn,
-    names = names,
-    class = "r8_declaration_error"
+    names = names
   )
 } # /R8::as_params

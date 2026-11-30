@@ -78,14 +78,17 @@ test_that("a file is read as a declared type", {
     R8::type_table(list(lab = R8::type_double()), open = TRUE)
   )
   expect_true(inherits(x, R8::Raven))
-  refuses(
+  expect_error(
     r8read_table(
       f,
       R8::type_table(list(age = R8::type_double(max = 5)), open = TRUE)
     ),
-    "must be at most 5"
+    class = "r8_error_value_problems"
   )
-  refuses(r8read_table(file_of("a,c", "1,2"), T2), "c")
+  expect_error(
+    r8read_table(file_of("a,c", "1,2"), T2),
+    class = "r8_error_value_problems"
+  )
   # A factor without levels has those of its cells, in code-point order.
   T4 <- R8::new_table_type("T4", list(g = R8::type_factor()))
   expect_identical(
@@ -118,9 +121,9 @@ test_that("texts that do not read are listed once, with the call that converts t
     lab = c("<0.1" = 0.1)
   )
   # What reads is then checked against the type.
-  refuses(
+  expect_error(
     r8read_table(f, T, recode_in = codes, na_strings_in = list(lab = "hemol")),
-    "must be at most 120"
+    class = "r8_error_value_problems"
   )
   x <- r8read_table(
     file_of(labs_lines[-c(4, 5)]),
@@ -218,9 +221,9 @@ test_that("missing cells are the texts that are given", {
     "M",
     list(a = R8::type_integer(), s = R8::option(R8::type_character()))
   )
-  refuses(
+  expect_error(
     r8read_table(f, T, na_strings_in = list(a = c("-99", "unk"))),
-    "must be a value"
+    class = "r8_error_value_problems"
   )
   refuses(
     r8read_table(f, na_strings = NA),

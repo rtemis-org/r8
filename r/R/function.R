@@ -89,8 +89,7 @@ new_function <- function(
   if (!is_name(name)) {
     r8_fail(
       "new_function_function_s_name",
-      name = name,
-      class = "r8_declaration_error"
+      name = name
     )
   }
   if (!is.function(fn) || is.primitive(fn) || inherits(fn, "r8_function")) {
@@ -98,8 +97,7 @@ new_function <- function(
       "new_function",
       "fn",
       fn,
-      "function_body",
-      "r8_declaration_error"
+      "function_body"
     )
   }
   if (
@@ -107,10 +105,10 @@ new_function <- function(
       length(typed) != 1L ||
       !typed %in% c("mixed", "strict")
   ) {
-    r8_fail("new_function_typed_is_mixed", class = "r8_declaration_error")
+    r8_fail("new_function_typed_is_mixed")
   }
   if (!is.character(description) || length(description) != 1L) {
-    r8_fail("new_function_description_is_one", class = "r8_declaration_error")
+    r8_fail("new_function_description_is_one")
   }
   env <- parent.frame()
   namespace <- declaring_namespace(env)
@@ -121,8 +119,7 @@ new_function <- function(
   if (in_rust && !nzchar(declaring_package(env))) {
     r8_fail(
       "new_function_function_whose_body",
-      qname = qname,
-      class = "r8_declaration_error"
+      qname = qname
     )
   }
   p <- function_params(fn)
@@ -372,7 +369,7 @@ returns_checked <- function(e, check) {
 #'
 #' @export
 rust <- function() {
-  r8_fail("rust_rust_is_body", class = "r8_declaration_error")
+  r8_fail("rust_rust_is_body")
 } # /R8::rust
 
 
@@ -428,7 +425,7 @@ rust_body <- function(fn) {
     any(vapply(as.list(e), calls_rust, NA))
   }
   if (calls_rust(body(fn))) {
-    r8_fail("rust_body_rust_is_whole", class = "r8_declaration_error")
+    r8_fail("rust_body_rust_is_whole")
   }
   FALSE
 } # /R8::rust_body
@@ -580,14 +577,12 @@ function_unregistered <- function(key, env, ...) {
         key_text = key,
         pkg = pkg,
         condition = conditionMessage(loaded),
-        class = "r8_dispatch_error",
         data = list(parent = loaded)
       )
     }
     r8_fail(
       "function_unregistered_not_registered_load",
-      key_text = key,
-      class = "r8_dispatch_error"
+      key_text = key
     )
   }
   register_records(list(record))
@@ -624,7 +619,7 @@ print.r8_function <- function(x, ...) {
         "  rule",
         if (!is.null(r[["id"]])) paste0(" ", r[["id"]]),
         ": ",
-        rule_text(r),
+        r8_rule_line_text(r),
         "\n",
         sep = ""
       )

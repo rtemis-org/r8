@@ -76,7 +76,7 @@
 \code{format()} gives the text of a type object, or of an object that a
 declaration is written with, such as a field type or a rule, as lines, and
 \code{print()} writes them. The first line names the kind of object in angle
-brackets. Types are in one notation (\verb{integer [1, Inf)}, \verb{optional vector of double}), and rules and defaults as R writes them.
+brackets. Types are in one notation (\verb{integer [1, Inf)}, \verb{optional vector of double}), rules in the notation of R8's rules in every host (\code{a / 2 > 100000}, \code{`Sepal.Length` > 5}), and defaults as R source.
 }
 \examples{
 op <- options(r8.namespace = "demo")

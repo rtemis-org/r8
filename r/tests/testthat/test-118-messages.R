@@ -36,7 +36,11 @@ test_that("a constraint names the field in R, the requirement, and the value fou
       error = identity
     )
     m <- conditionMessage(e)
-    expect_match(m, "Invalid `msgform::P`: 4 problems\n", fixed = TRUE)
+    expect_match(
+      m,
+      "Invalid `msgform::P`: 4 problems [value_problems]\n",
+      fixed = TRUE
+    )
     expect_match(
       m,
       "- `x` must be at most 0; found 4. [above_max]",
@@ -195,7 +199,7 @@ test_that("a closing line says when rules were not evaluated, and $<- names its 
     e <- tryCatch(p$lo <- 3, error = identity)
     expect_match(
       conditionMessage(e),
-      "Invalid `msgskipped::P` from `x$lo <- value`: 1 problem\n- Rule: lo < hi; found lo = 3, hi = 2.",
+      "Invalid `msgskipped::P` from `x$lo <- value`: 1 problem [value_problems]\n- Rule: lo < hi; found lo = 3, hi = 2.",
       fixed = TRUE
     )
     e <- tryCatch(p$lo <- 8, error = identity)
@@ -248,13 +252,9 @@ test_that("list() is the empty map, and NULL stays absent", {
     v$h <- list()
     expect_length(v$h, 0L)
     for (x in list(numeric(), character())) {
-      expect_error(
-        M(h = x, o = list()),
-        "`list()` is the empty map",
-        fixed = TRUE
-      )
+      expect_error(M(h = x, o = list()), class = "r8_error_value_problems")
     }
-    expect_error(M(h = NULL, o = list()), "`h` is required.", fixed = TRUE)
+    expect_error(M(h = NULL, o = list()), class = "r8_error_value_problems")
   })
 })
 
@@ -289,4 +289,73 @@ test_that("the problems of one kind in a vector are one entry", {
   )
   e <- tryCatch(out(x = c(-1, -2), y = 1), error = identity)
   expect_identical(e$problems$where, c("x[[1]]", "x[[2]]"))
+})
+
+test_that("a warning is a key and facts, which the binding words", {
+  expect_identical(
+    r8_message(
+      "warn_package_leaves_stale",
+      list(pkg = "pa", stale = c("pb::B", "global::C"), owners = c("pb", "")),
+      "warning"
+    )[["message"]],
+    "Package 'pa' leaves `pb::B` (package 'pb'), `global::C` (the console) stale: each extends an earlier declaration of a type of 'pa'. Load or reinstall the package that declares each again. [package_leaves_stale]"
+  )
+  expect_identical(
+    r8_message(
+      "warn_compiled_against",
+      list(
+        pkg = "pa",
+        version = "1.0",
+        types = "pb::B",
+        owners = "pb",
+        owner_versions = "2.1",
+        change_types = c("pb::B", "pb::B"),
+        changes = c("`x` is added", "`y` is removed")
+      ),
+      "warning"
+    )[["message"]],
+    paste0(
+      "Package 'pa' 1.0 was compiled against another declaration of `pb::B` of 'pb' 2.1 [compiled_against]\n",
+      "- `x` is added\n- `y` is removed\n",
+      "Its compiled methods that read a value of it raise an error. Install versions of 'pa' and of 'pb' that were built for each other."
+    )
+  )
+  # A warning is a record with its code and its suggestion.
+  w <- tryCatch(
+    r8_warn(
+      "warn_declaration_leaves_stale",
+      qname = "a::P",
+      stale = c("a::Q", "a::R")
+    ),
+    warning = identity
+  )
+  expect_identical(
+    class(w),
+    c(
+      "r8_warning_declaration_leaves_stale",
+      "r8_stale_warning",
+      "r8_warning",
+      "warning",
+      "condition"
+    )
+  )
+  expect_identical(w$code, "declaration_leaves_stale")
+  expect_identical(
+    conditionMessage(w),
+    paste0(
+      "The declaration of `a::P` leaves `a::Q` and `a::R` stale: each extends an earlier declaration. [declaration_leaves_stale]\n",
+      "  Suggestion: declare `a::Q` and `a::R` again, parent before child"
+    )
+  )
+  expect_identical(
+    w$suggestions,
+    list(list(text = "declare `a::Q` and `a::R` again, parent before child"))
+  )
+  expect_null(w$expected)
+  expect_null(w$received)
+  # The severity of a key is the catalog's.
+  expect_error(
+    r8_warn("unknown_column", name = "a", fields = "b"),
+    "is a error"
+  )
 })

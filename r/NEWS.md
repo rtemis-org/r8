@@ -16,7 +16,10 @@
 - A declared table column takes any name that a column of a raven takes, such as `Sepal.Length` or `` `Age (years)` ``, and no column's name holds a control character.
 - `new_table_type(columns = )` takes a table type, and `new_struct(fields = )` a struct type; a call states the rules, and whether the table is open, of the type it copies.
 - The print of a type shows the unit and the description of each column and field.
-- An error of an argument that a function does not take names what the argument is and what the function takes, and, for a common mistake, the call that works: "`type` is a value of `demo::Point`; r8upcast() takes an R8 struct type object; r8schema(x) gives the type of a value."
+- An error of an argument that a function does not take names what the argument is and what the function takes, and, for a common mistake, the call that works; a value where a type object is taken reads "`type` is a value, not a struct type. [struct_type_is_value]", then `Expected: an R8 struct type object`, `Received: a value of `demo::Point``, and `Suggestion: r8schema(type) gives the type of a value`.
+- Every error and warning of R8 is the record of a message of R8's catalog, worded in Rust: its headline ends with the message's code in brackets, such as `[unknown_column]`, and the labeled lines `Expected:`, `Received:`, and `Suggestion:` follow where they apply. A condition holds the fields `code`, `headline`, `expected`, `received` (what the call got: `kind`, `class`, and sizes), `suggestions` (each a `text` and, for a call, its call document), and `problems`, and its first class is `r8_error_<code>` or `r8_warning_<code>`, before the class of its kind, so that `tryCatch(f(), r8_error_unknown_column = h)` handles one code.
+- `Raven(iris)` reads "One argument is a table, not a column. [raven_one_table]", with `Expected:`, `Received: a `data.frame` of 150 rows and 5 columns`, and `Suggestion: r8to_raven(x) converts a data frame or a table`; an unknown column of a table names the columns expected, the name received, and the column of the nearest name; and the warning of a declaration that leaves structs stale suggests their declaration again.
+- `r8_argument_error` is a subclass of `r8_value_error` for every error of an argument that does not satisfy what a function takes.
 - `new_table()` is `new_table_type()`, and a table type prints as `<r8 table type ns::Name v1>`. The error of `type_table("Name")` names `new_table_type()`, and that of `new_table_type(list(...))` names `type_table()`.
 - The error of a table type for a column of texts where another type is declared names `R8.io::r8set_types()`, which reads texts as their types.
 - `r8annotate(x, of = c(crp.text = "crp"))` states that a column of text holds the original texts of another, which holds no `of` of its own; `r8columns()` gives `of`, and a document writes it in `"$facts"`. `r8rename()` renames the column that `of` names, and a column loses `of` when its column is left out or replaced; `of` is outside `r8equal()` and `r8hash()`.
@@ -36,6 +39,11 @@
 - `rbind()` of tables whose facts differ names the column and the fact.
 - A function of a package that does not register its declarations names `R8::r8register()`, and one whose package does not load gives the reason.
 - `.message(text, caller)` writes a message of R8, or of a package built on R8, as `r8map()` writes its own: to `message(event)` of the hook `r8.progress`, or by `message()` as `<timestamp> <text> [<caller>]`.
+- A rule and a computed expression print, and appear in errors and reports, in the notation of R8's rules in every host: binary operators between spaces, numbers in their shortest exact form without an integer suffix, and a name that is not an identifier in backticks: `a / 2 > 100000`, `n >= 100`, `` `Sepal.Length` > 5 ``.
+- The error of an unknown column names the nearest column by the edit distance of names, in a table of any size, and lists the columns of a table of at most 8.
+- `r8set(x, columns)` takes a named list of columns alone; `as.list(y)` gives the columns of another table or data frame `y`, which itself is refused with that call.
+- A field of `dyn(Trait)` takes a value of any table type where `Raven` implements the trait, as dispatch does.
+- `.tabular_columns(x, fun)` gives the columns of a value of `dyn(Tabular)` to a package built on R8.
 
 # R8 0.6.0
 

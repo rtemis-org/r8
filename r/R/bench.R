@@ -66,10 +66,10 @@
 #' options(op)
 r8bench <- function(expr, gc = FALSE) {
   if (!is.logical(gc) || length(gc) != 1L || is.na(gc)) {
-    r8_fail("r8bench_gc_is_true", class = "r8_argument_error")
+    r8_fail("r8bench_gc_is_true")
   }
   if (isTRUE(.r8_watch[["collecting"]])) {
-    r8_fail("r8bench_r8bench_measures_one", class = "r8_argument_error")
+    r8_fail("r8bench_r8bench_measures_one")
   }
   if (gc) {
     # Collected before the time measured; the most memory used is counted

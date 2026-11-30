@@ -57,17 +57,17 @@ test_that("a function whose body is in Rust computes, checks, and errs as its de
   for (line in c(
     "same TRUE ",
     "converted TRUE ",
-    "rule r8_argument_error rule_violation ",
-    "type r8_argument_error r_type ",
+    "rule r8_error_value_problems_argument rule_violation ",
+    "type r8_error_value_problems_argument r_type ",
     "missing TRUE ",
     "tally n: sum 6, flags 2, bytes 3, na.rm false, k 3, 2 more, data NULL ",
     "named s: sum 3, flags none, bytes 3, na.rm true, k 2, 0 more, data an R value ",
     "utf8 TRUE ",
-    "na r8_argument_error missing_value ",
+    "na r8_error_value_problems_argument missing_value ",
     "fraction 0.25 ",
-    "error r8_compiled_error,r8_error,error,condition zero_whole fraction(1, 0) `whole` is not 0 [zero_whole] ",
-    "panic r8_panic panic ",
-    "result r8_result_error above_max ",
+    "error r8_error_zero_whole,r8_compiled_error,r8_error,error,condition zero_whole fraction(1, 0) `whole` is not 0 [zero_whole] ",
+    "panic r8_error_panic panic ",
+    "result r8_error_value_problems_result above_max ",
     "unwound TRUE ",
     "after 0.25 ",
     "print TRUE ",
@@ -216,7 +216,7 @@ test_that("a function whose body is in Rust needs its package's registration", {
   info <- paste(out, collapse = "\n")
   for (line in c(
     "before TRUE ",
-    "after r8_dispatch_error TRUE ",
+    "after r8_error_rust_body_unregistered TRUE ",
     "again TRUE "
   )) {
     expect_true(line %in% out, info = paste(line, info, sep = "\n"))
@@ -313,17 +313,17 @@ test_that("an expression of calc() calls a body in Rust through its entry, as a 
     "by TRUE ",
     "map TRUE ",
     "entry TRUE ",
-    "body r8_value_error r8_compiled_error zero_whole TRUE ",
-    "rule r8_value_error r8_argument_error rule_violation ",
-    "result r8_value_error r8_result_error below_min ",
-    "missing r8_value_error r8_argument_error missing_value TRUE ",
-    "once 2 r8_value_error r8_compiled_error negative TRUE ",
+    "body r8_error_table_calc_call_failed r8_error_zero_whole zero_whole TRUE ",
+    "rule r8_error_table_calc_call_failed r8_error_value_problems_argument rule_violation ",
+    "result r8_error_table_calc_call_failed r8_error_value_problems_result below_min ",
+    "missing r8_error_table_calc_call_failed r8_error_value_problems_argument missing_value TRUE ",
+    "once 2 r8_error_table_calc_call_failed r8_error_negative negative TRUE ",
     "direct TRUE TRUE ",
-    "panic r8_panic ",
-    "unwound r8_value_error TRUE ",
-    "jump r8_value_error simpleError TRUE ",
+    "panic r8_error_panic ",
+    "unwound r8_error_table_calc_call_failed TRUE ",
+    "jump r8_error_table_calc_call_failed simpleError TRUE ",
     "after TRUE ",
-    "unloaded r8_value_error r8_dispatch_error "
+    "unloaded r8_error_table_calc_call_failed r8_error_rust_body_unregistered "
   )) {
     expect_true(line %in% out, info = paste(line, info, sep = "\n"))
   }

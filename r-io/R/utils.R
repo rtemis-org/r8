@@ -5,6 +5,9 @@
 # %% io_abort ----
 #' Raise an error
 #'
+#' The condition's call is the user's call of the function of R8.io or R8 that
+#' raises it, as R8's conditions name it (`R8::.user_call()`).
+#'
 #' @param ... Character: Message parts, pasted without a separator.
 #' @param class Character: Condition classes, before `r8_error`.
 #' @param data List: Further fields of the condition.
@@ -16,7 +19,7 @@
 io_abort <- function(..., class, data = list()) {
   stop(structure(
     class = c(class, "r8_error", "error", "condition"),
-    c(list(message = paste0(...), call = NULL), data)
+    c(list(message = paste0(...), call = R8::.user_call()), data)
   ))
 } # /R8.io::io_abort
 

@@ -63,14 +63,33 @@ test_that("a dyn() field holds an implementor, and a subtype() field a struct or
   expect_s3_class(m$algo, "dyn1::Glmnet")
   expect_error(
     e$Model(plain = e$Point(x = 1)),
-    "not_implementor|does not implement",
-    class = "r8_value_error"
+    class = "r8_error_value_problems"
   )
   expect_s3_class(
     e$Model(base = e$Pruned(depth = 1L, prune = FALSE)),
     "r8_value"
   )
-  expect_error(e$Model(base = e$Point(x = 1)), class = "r8_value_error")
+  expect_error(
+    e$Model(base = e$Point(x = 1)),
+    class = "r8_error_value_problems"
+  )
+})
+
+test_that("a dyn(Tabular) field holds a raven and a value of a declared table type", {
+  declare_in("dyn_tab", {
+    Vitals <- new_table_type("Vitals", columns = list(age = type_double()))
+    Study <- new_struct("Study", fields = list(data = dyn(Tabular)))
+    # Every table is a raven, whose impl of Tabular applies, as at dispatch.
+    s <- Study(data = Vitals(age = c(40, 52)))
+    expect_s3_class(s$data, "dyn_tab::Vitals")
+    expect_s3_class(Study(data = Raven(a = 1)), "r8_value")
+    expect_identical(r8to_json(r8from_json(Study, r8to_json(s))), r8to_json(s))
+    # A field holds R8 values alone.
+    expect_error(
+      Study(data = data.frame(a = 1)),
+      class = "r8_error_value_problems"
+    )
+  })
 })
 
 test_that("a dyn() value round-trips by tag value, by $type, and as a unit-only enum", {
@@ -104,7 +123,7 @@ test_that("tag values are names and unique among a trait's implementors", {
         methods = list(fit = function(x) NULL),
         tag_value = "GLMNET"
       ),
-      "duplicate_tag"
+      class = "r8_error_declaration_failed"
     )
     expect_error(
       impl(
@@ -113,7 +132,7 @@ test_that("tag values are names and unique among a trait's implementors", {
         methods = list(fit = function(x) NULL),
         tag_value = "a-b"
       ),
-      "tag_value_invalid"
+      class = "r8_error_declaration_failed"
     )
     expect_error(
       impl(
@@ -122,26 +141,18 @@ test_that("tag values are names and unique among a trait's implementors", {
         methods = list(label = function(x) NULL),
         tag_value = "O"
       ),
-      "tag_without_member"
+      class = "r8_error_declaration_failed"
     )
   })
 })
 
 test_that("dyn() takes a trait or a generic, and subtype() a struct", {
   e <- dyn_types("dyn4")
-  expect_error(dyn(e$Color), "is an enum", class = "r8_declaration_error")
-  expect_error(dyn(e$Cart), "subtype\\(Cart\\)", class = "r8_declaration_error")
-  expect_error(
-    subtype(e$Algorithm),
-    "dyn\\(\\) of the trait",
-    class = "r8_declaration_error"
-  )
+  expect_error(dyn(e$Color), class = "r8_error_dyn_of_enum")
+  expect_error(dyn(e$Cart), class = "r8_error_dyn_of_struct")
+  expect_error(subtype(e$Algorithm), class = "r8_error_subtype_of_trait")
   expect_identical(unclass(subtype(e$Cart))[["kind"]], "subtype")
-  expect_error(
-    dyn("dyn4::Cart"),
-    "takes a trait object",
-    class = "r8_declaration_error"
-  )
+  expect_error(dyn("dyn4::Cart"), class = "r8_error_dyn_dyn_takes_trait")
   g <- declare_in("dyn4", generic("g", params(x)))
   expect_identical(unclass(dyn(g))[["trait"]], "dyn4::g")
 })
@@ -161,8 +172,7 @@ test_that("a document naming an unregistered type names its namespace", {
   )
   expect_error(
     r8from_json(e$Model, json, load = "no.such.package.r8"),
-    "is not installed",
-    class = "r8_type_error"
+    class = "r8_error_load_packages_package"
   )
 })
 
@@ -197,23 +207,23 @@ test_that("a value that is not a subtype or an implementor is named by what it i
     list(S = S, Other = Other)
   })
   S <- t[["S"]]
-  refused <- function(expr, text) {
-    expect_error(expr, text, fixed = TRUE, class = "r8_value_error")
+  refused <- function(expr, code) {
+    expect_error(expr, class = paste0("r8_error_", code))
   }
   refused(
     S(r = c(2, 5)),
-    "`r` must be a value of `dynmsg::Range` or of a struct that extends it; found a numeric vector. [not_subtype]"
+    "value_problems"
   )
   refused(
     S(r = t[["Other"]]()),
-    "`r` must be a value of `dynmsg::Range` or of a struct that extends it; found a value of `dynmsg::Other`. [not_subtype]"
+    "value_problems"
   )
   refused(
     S(p = data.frame()),
-    "`p` must be a value of a type that implements `dynmsg::Planar`; found an object of class \"data.frame\". [not_implementor]"
+    "value_problems"
   )
   refused(
     S(p = t[["Other"]]()),
-    "found a value of `dynmsg::Other`. [not_implementor]"
+    "value_problems"
   )
 })

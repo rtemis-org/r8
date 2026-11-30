@@ -523,14 +523,37 @@ r8_function_document <- function(name) .Call(wrap__r8_function_document, name)
 #' @noRd
 r8_field_type_json <- function(type) .Call(wrap__r8_field_type_json, type)
 
-#' The text of the error `key`, with the facts it names.
+#' The description of an R object, as the line Received of a message words it.
+#'
+#' @param x Object.
+#' @return List: `kind`, and `class`, `length`, `rows`, `columns`, and `text`
+#'   where they apply.
+#' @keywords internal
+#' @noRd
+r8_received <- function(x) .Call(wrap__r8_received, x)
+
+#' The text of a call document in R's syntax, or in the neutral syntax of the
+#' shell.
+#'
+#' @param json Character: The call document.
+#' @param syntax Character \{"r", "neutral"\}.
+#' @return Character.
+#' @keywords internal
+#' @noRd
+r8_call_text <- function(json, syntax) .Call(wrap__r8_call_text, json, syntax)
+
+#' The record of the message `key`, an error or a warning, with the facts it
+#' names, as the list from which R raises its condition.
 #'
 #' @param key Character: The message.
 #' @param facts List: The facts, by name.
-#' @return Character: The message.
+#' @param severity Character \{"error", "warning"\}: The severity that R raises,
+#'   which the catalog's must be.
+#' @return List: `class`, `severity`, `message`, `code`, `headline`,
+#'   `expected`, `received`, and `suggestions`.
 #' @keywords internal
 #' @noRd
-r8_error_text <- function(key, facts) .Call(wrap__r8_error_text, key, facts)
+r8_message <- function(key, facts, severity) .Call(wrap__r8_message, key, facts, severity)
 
 #' Removes the function bodies that `package` registered, whose library
 #' unloads.
@@ -751,36 +774,55 @@ r8_date_literals <- function(x, datetime) .Call(wrap__r8_date_literals, x, datet
 #' @noRd
 r8_rule_operators <- function() .Call(wrap__r8_rule_operators)
 
+#' The R source of an R value, on one line and cut at 60 characters: the type
+#' and the variant of an R8 value; a date as `as.Date()`, a date-time as
+#' `as.POSIXct(tz = "UTC")`, a double in the fewest digits that identify it, an
+#' integer with `L`, each vector with its names. Another value is the text
+#' `deparsed`, which R's `deparse()` writes, cut; `NULL` where `deparsed` is
+#' `NULL`.
+#'
+#' @param x The value.
+#' @param deparsed Optional Character: `deparse1(x)`.
+#' @return Character, or `NULL`.
+#' @keywords internal
+#' @noRd
+r8_default_text <- function(x, deparsed) .Call(wrap__r8_default_text, x, deparsed)
+
+#' The text of the rule `x`, an R list of `rule()` or of a declaration: its
+#' invariant and `when` with its condition.
+#'
+#' @param x List: The rule.
+#' @return Character.
+#' @keywords internal
+#' @noRd
+r8_rule_line_text <- function(x) .Call(wrap__r8_rule_line_text, x)
+
 #' The text of a registered type object: the header `<r8 kind name vN>`, with
 #' the type it extends, its description, its fields, columns, or variants, and
 #' its rules.
 #'
 #' @param name Character: The qualified name.
-#' @param texts List: `defaults`, `invariants`, and `whens`, the R texts of the
-#'   declaration's defaults and rules (`declaration_texts()`).
 #' @return Character: The lines.
 #' @keywords internal
 #' @noRd
-r8_type_lines <- function(name, texts) .Call(wrap__r8_type_lines, name, texts)
+r8_type_lines <- function(name) .Call(wrap__r8_type_lines, name)
 
 #' The text of a field type: its notation, and for a table one line per column,
 #' as a table type prints.
 #'
 #' @param type An `r8_field_type`.
-#' @param texts List: `defaults`, `invariants`, and `whens`, the R texts of a
-#'   table's defaults and rules (`declaration_texts()`).
 #' @return Character: The lines.
 #' @keywords internal
 #' @noRd
-r8_field_type_lines <- function(type, texts) .Call(wrap__r8_field_type_lines, type, texts)
+r8_field_type_lines <- function(type) .Call(wrap__r8_field_type_lines, type)
 
 #' The text of an object that a declaration is written with: a field, a rule,
 #' a variant, parameters, a method, or a host class, from its members.
 #'
 #' @param kind Character \{"field", "rule", "calc", "variant", "params",
 #'   "trait_method", "impl_method", "host_class"\}: The object.
-#' @param facts List: The object's members, and the R texts of its rules and
-#'   defaults; `format()` of each class names them.
+#' @param facts List: The object's members, and the R texts of its defaults;
+#'   `format()` of each class names them.
 #' @return Character: The lines.
 #' @keywords internal
 #' @noRd
@@ -799,31 +841,27 @@ r8_format_lines <- function(kind, facts) .Call(wrap__r8_format_lines, kind, fact
 #' @noRd
 r8_flags_closing <- function(codes, paths, context) .Call(wrap__r8_flags_closing, codes, paths, context)
 
-#' The message of the row names of a data frame, which a table does not hold:
-#' `"refused"`, row names other than 1 to n; `"both"`, `r8to_raven()` given
-#' `rownames_to` and `drop_rownames = TRUE`; `"exists"`, a `rownames_to` that names
-#' a column of the data frame, `name`.
+#' The record of the refusal of the argument `arg` of the function `fun`, given
+#' `x`, where the function takes what the key `expected` names. Its code is
+#' `<takes>_is_<object>` (`rtemis_r8::diagnostic::facts::refused_code()`). A value
+#' where a type object is taken is a record with Expected and Received; any
+#' other refusal is its text: what `x` is, what the function takes, and, where
+#' `x` is a common mistake, the call that gives what it takes.
 #'
-#' @param kind Character: The case.
-#' @param name Character: The column that `rownames_to` names, for `"exists"`.
-#' @return Character: The message.
-#' @keywords internal
-#' @noRd
-r8_rownames_message <- function(kind, name) .Call(wrap__r8_rownames_message, kind, name)
-
-#' The message of the argument `arg` of the function `fun`, given `x`, where the
-#' function takes what the key `expected` names: what `x` is, what the function
-#' takes, and, where `x` is a common mistake, the call that gives what it takes.
+#' The record's `function` is the qualified name of `fun` in `namespace`
+#' (`rtemis_r8::problem::r::qualified()`), such as `R8::upcast`.
 #'
-#' @param fun Character: The function, such as `"r8upcast"`.
+#' @param fun Character: The function, by its name in R, such as `"r8upcast"`.
 #' @param arg Character: The argument.
 #' @param x The argument's value.
 #' @param expected Character: The key of what the function takes, such as
 #'   `"struct_type"`.
-#' @return Character: The message.
+#' @param namespace Character: The R8 namespace of the package of `fun`, such
+#'   as `"R8"`.
+#' @return List: The record, as `r8_message()` returns it.
 #' @keywords internal
 #' @noRd
-r8_argument_refused <- function(fun, arg, x, expected) .Call(wrap__r8_argument_refused, fun, arg, x, expected)
+r8_argument_refused <- function(fun, arg, x, expected, namespace) .Call(wrap__r8_argument_refused, fun, arg, x, expected, namespace)
 
 #' Whether a package registered the body of each function in compiled code.
 #'

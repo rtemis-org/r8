@@ -15,9 +15,9 @@ r8rename(x, from, to)
 \arguments{
 \item{x}{A value of a table.}
 
-\item{columns}{\code{r8set()}: Named list, data frame, or table: The columns, each a
-vector with one element for each row, or a \code{\link[=calc]{calc()}}. \code{r8drop()}: Character:
-The columns, by name, each once.}
+\item{columns}{\code{r8set()}: Named list: The columns, each a vector with one element
+for each row, or a \code{\link[=calc]{calc()}}; \code{as.list(y)} gives the columns of another table \code{y}.
+\code{r8drop()}: Character: The columns, by name, each once.}
 
 \item{by}{Optional Character: The key columns whose groups the aggregates of
 \code{\link[=calc]{calc()}} entries are over, by name.}

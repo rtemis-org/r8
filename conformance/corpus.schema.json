@@ -120,7 +120,8 @@
             "map",
             "message",
             "plan",
-            "read"
+            "read",
+            "text"
           ]
         },
         "type": {
@@ -1541,6 +1542,45 @@
           "not": {
             "required": [
               "type"
+            ]
+          }
+        },
+        {
+          "required": [
+            "input"
+          ],
+          "properties": {
+            "op": {
+              "const": "text"
+            },
+            "input": {
+              "description": "A rule's or a computed column's expression, as the IR holds it (JSONLogic)."
+            },
+            "expect": {
+              "type": "object",
+              "required": [
+                "text"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "text": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "not": {
+            "anyOf": [
+              {
+                "required": [
+                  "type"
+                ]
+              },
+              {
+                "required": [
+                  "options"
+                ]
+              }
             ]
           }
         }

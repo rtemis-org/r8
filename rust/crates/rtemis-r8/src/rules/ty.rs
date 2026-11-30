@@ -56,15 +56,26 @@ pub trait TypeLookup {
     }
 
     /// The type whose impl of the trait `tr` applies to the type `ty`: `ty`,
-    /// or its nearest ancestor through `extends` with an impl, as dispatch
-    /// finds it; `None` when neither has one.
+    /// its nearest ancestor through `extends` with an impl, or, for a table
+    /// type, `R8::Raven`, the open table of no declared column that every
+    /// table is, in the order of the chain that dispatch follows; `None` when
+    /// none has one.
     fn implements(&self, tr: &QualifiedName, ty: &QualifiedName) -> Option<QualifiedName> {
         if self.impl_for(tr, ty).is_some() {
             return Some(ty.clone());
         }
-        self.ancestors(ty)
+        if let Some(a) = self
+            .ancestors(ty)
             .into_iter()
             .find(|a| self.impl_for(tr, a).is_some())
+        {
+            return Some(a);
+        }
+        let raven = QualifiedName::parse(crate::ir::dispatch::RAVEN).ok()?;
+        (*ty != raven
+            && matches!(self.find(ty), Some(TypeDef::Table(_)))
+            && self.impl_for(tr, &raven).is_some())
+        .then_some(raven)
     }
 
     /// The written tag value of the type `ty` for the trait `tr`, when the

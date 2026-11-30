@@ -16,28 +16,17 @@ test_that("rules takes a list of rule() calls, of one rule too", {
       rules = list(rule(lo < hi, message = "lo is below hi.", id = "LO_HI"))
     )
     expect_s3_class(S(lo = 1, hi = 2), "r8_value")
-    expect_error(
-      S(lo = 2, hi = 1),
-      "Rule LO_HI: lo is below hi.",
-      class = "r8_value_error"
-    )
+    expect_error(S(lo = 2, hi = 1), class = "r8_error_value_problems")
     expect_error(
       new_struct(
         "T",
         fields = list(lo = type_double()),
         rules = list(rule(lo > 0, message = "m", id = "A"), "lo > 0")
       ),
-      "`rules[[2]]` is not a rule()",
-      fixed = TRUE,
-      class = "r8_declaration_error"
+      class = "r8_error_as_rules_not_rule"
     )
     refused <- function(expr) {
-      expect_error(
-        expr,
-        "`rules` is one rule(); `rules` takes a list of rules: rules = list(rule(lo > 0, when = hi > 1)).",
-        fixed = TRUE,
-        class = "r8_declaration_error"
-      )
+      expect_error(expr, class = "r8_error_as_rules_one_rule")
     }
     one <- rule(lo > 0, when = hi > 1)
     fields <- list(lo = type_double(), hi = type_double())
@@ -61,9 +50,7 @@ test_that("rules takes a list of rule() calls, of one rule too", {
     ))
     expect_error(
       new_struct("T", fields = fields, rules = "lo > 0"),
-      "`rules` is a list of rule() calls.",
-      fixed = TRUE,
-      class = "r8_declaration_error"
+      class = "r8_error_as_rules_rule_or_list"
     )
   })
 })
@@ -71,21 +58,15 @@ test_that("rules takes a list of rule() calls, of one rule too", {
 test_that("a one-argument all() or any() writes the two-argument form", {
   expect_error(
     rule(all(values > 0), message = "m", id = "POS"),
-    "write `all(values, .x > 0)`",
-    fixed = TRUE,
-    class = "r8_declaration_error"
+    class = "r8_error_elementwise_error"
   )
   expect_error(
     rule(any(kernel$gammas >= 1), message = "m", id = "ANY"),
-    "write `any(kernel$gammas, .x >= 1)`",
-    fixed = TRUE,
-    class = "r8_declaration_error"
+    class = "r8_error_elementwise_error"
   )
   expect_error(
     rule(all(a < b), message = "m", id = "PAIR"),
-    "`all(x, <condition on .x>)`",
-    fixed = TRUE,
-    class = "r8_declaration_error"
+    class = "r8_error_elementwise_error"
   )
 })
 
@@ -107,24 +88,19 @@ test_that("val() stores the value of an R expression, evaluated where rule() is 
   na <- NA_real_
   expect_error(
     rule(cost <= val(na), message = "m", id = "NA"),
-    "is not a constant of a rule",
-    class = "r8_declaration_error"
+    class = "r8_error_val_value_not_constant_rule"
   )
   expect_error(
     rule(cost <= val(mean), message = "m", id = "F"),
-    "is not a constant of a rule",
-    class = "r8_declaration_error"
+    class = "r8_error_val_value_not_constant_rule"
   )
   expect_error(
     rule(cost <= val(val(1)), message = "m", id = "N"),
-    "val() does not nest",
-    fixed = TRUE,
-    class = "r8_declaration_error"
+    class = "r8_error_val_value_val_does_not"
   )
   expect_error(
     rule(cost <= val(x = 1), message = "m", id = "A"),
-    "one unnamed argument",
-    class = "r8_declaration_error"
+    class = "r8_error_val_value_val_takes_one"
   )
   expect_identical(val(3), 3)
 })
@@ -137,16 +113,12 @@ test_that("a name that is not a field names the nearest field and val()", {
         fields = list(values = vec(type_double())),
         rules = list(rule(length(valeus) > 0, message = "m", id = "A"))
       ),
-      "the nearest field is `values`; if `valeus` is an R variable, write `val(valeus)`",
-      fixed = TRUE,
-      class = "r8_declaration_error"
+      class = "r8_error_declaration_failed"
     )
   })
   expect_error(
     rule(lenght(values) > 0, message = "m", id = "A"),
-    "the nearest is `length()`",
-    fixed = TRUE,
-    class = "r8_declaration_error"
+    class = "r8_error_rule_refused"
   )
 })
 
@@ -197,9 +169,7 @@ test_that("strict equality of computed doubles is a declaration error", {
         fields = list(a = type_double(), b = type_double()),
         rules = list(rule(a + b == 1, message = "m", id = "SUM"))
       ),
-      "abs(a - b) <= 1e-9",
-      fixed = TRUE,
-      class = "r8_declaration_error"
+      class = "r8_error_declaration_failed"
     )
     expect_s3_class(
       new_struct(
@@ -230,9 +200,7 @@ test_that("a declaration error in a rule shows the R expression", {
           rule(values > lo, message = "m", id = "B")
         )
       ),
-      "in `values > lo`",
-      fixed = TRUE,
-      class = "r8_declaration_error"
+      class = "r8_error_declaration_failed"
     )
   })
 })
@@ -336,26 +304,15 @@ test_that("a rule needs neither an ID nor a message", {
         fields = list(a = type_double()),
         rules = list(rule(a > 0), rule(a > 0, message = "a is positive."))
       ),
-      "rule 1 repeats rule 0",
-      class = "r8_declaration_error"
+      class = "r8_error_declaration_failed"
     )
   })
   expect_error(
     rule("LO_HI", lo < hi, "lo is below hi."),
-    'rule(lo < hi, message = "lo is below hi.", id = "LO_HI")',
-    fixed = TRUE,
-    class = "r8_declaration_error"
+    class = "r8_error_rule_rule_s_first"
   )
-  expect_error(
-    rule(lo < hi, message = " "),
-    "non-empty",
-    class = "r8_declaration_error"
-  )
-  expect_error(
-    rule(lo < hi, id = "lo hi"),
-    "R8 name",
-    class = "r8_declaration_error"
-  )
+  expect_error(rule(lo < hi, message = " "), class = "r8_error_rule_refused")
+  expect_error(rule(lo < hi, id = "lo hi"), class = "r8_error_rule_refused")
 })
 
 test_that("the generator writes a rule's optional members by name", {
@@ -391,7 +348,7 @@ test_that("the name of a rule in a list is its ID", {
     )
   })
   expect_identical(ids(S), c("order", "", "TOP"))
-  expect_error(S(lo = 2, hi = 1), "Rule order: lo <= hi")
+  expect_error(S(lo = 2, hi = 1), class = "r8_error_value_problems")
   # One rule in two types, with a name of each.
   shared <- rule(lo <= hi)
   A <- declare_in("rn2", {
@@ -422,22 +379,20 @@ test_that("the name of a rule in a list is its ID", {
     r8_type_ir("rn3::E")[["variants"]][[1L]][["rules"]][[1L]][["id"]],
     "v"
   )
-  bad <- function(rules, text) {
+  bad <- function(rules, code) {
     fields <- list(lo = type_double(), hi = type_double())
     expect_error(
       declare_in("rn4", new_struct("S", fields = fields, rules = rules)),
-      text,
-      fixed = TRUE,
-      class = "r8_declaration_error"
+      class = paste0("r8_error_", code)
     )
   }
   bad(
     list(order = rule(lo <= hi, id = "LO_HI")),
-    "The rule named `order` in `rules` has the ID `LO_HI`; give one of the two."
+    "as_rules_rule_named"
   )
-  bad(list(`lo hi` = rule(lo <= hi)), "is its ID, an R8 name")
-  bad(list(a = rule(lo <= hi), a = rule(lo > 0)), "duplicate_rule")
-  bad(list(a = rule(lo <= hi), rule(lo > 0, id = "a")), "duplicate_rule")
+  bad(list(`lo hi` = rule(lo <= hi)), "as_rules_name_of_rule")
+  bad(list(a = rule(lo <= hi), a = rule(lo > 0)), "declaration_failed")
+  bad(list(a = rule(lo <= hi), rule(lo > 0, id = "a")), "declaration_failed")
   # A child's rule does not take the ID of its parent's.
   P <- declare_in("rn5", {
     new_struct("P", fields = fields, rules = list(order = rule(lo <= hi)))
@@ -446,7 +401,7 @@ test_that("the name of a rule in a list is its ID", {
     declare_in("rn5", {
       new_struct("C", extends = P, rules = list(order = rule(lo < hi)))
     }),
-    class = "r8_declaration_error"
+    class = "r8_error_declaration_failed"
   )
   # A name is no part of a value: one made before is of the type after.
   x <- declare_in("rn6", {

@@ -1,0 +1,529 @@
+{
+  "$corpus": 1,
+  "description": "The text of a rule's or a computed column's expression, from the IR: binary operators spaced, numbers in their shortest exact form without an integer suffix, vectors as `c(...)`, and a name that is not an identifier in backticks (`rtemis_r8::rules::text::text()`).",
+  "cases": [
+    {
+      "id": "binary-operators-spaced",
+      "description": "A binary operator stands between spaces.",
+      "op": "text",
+      "input": {
+        "<=": [
+          {
+            "var": "lo"
+          },
+          {
+            "var": "hi"
+          }
+        ]
+      },
+      "expect": {
+        "text": "lo <= hi"
+      }
+    },
+    {
+      "id": "division-and-a-large-number",
+      "description": "A whole number below 1e21 is written in full digits.",
+      "op": "text",
+      "input": {
+        ">": [
+          {
+            "/": [
+              {
+                "var": "a"
+              },
+              2
+            ]
+          },
+          100000
+        ]
+      },
+      "expect": {
+        "text": "a / 2 > 100000"
+      }
+    },
+    {
+      "id": "integer-without-suffix",
+      "description": "An integer constant has no integer suffix.",
+      "op": "text",
+      "input": {
+        ">=": [
+          {
+            "var": "n"
+          },
+          100
+        ]
+      },
+      "expect": {
+        "text": "n >= 100"
+      }
+    },
+    {
+      "id": "fraction",
+      "description": "A fraction is its shortest exact text.",
+      "op": "text",
+      "input": {
+        "<": [
+          {
+            "var": "p"
+          },
+          0.05
+        ]
+      },
+      "expect": {
+        "text": "p < 0.05"
+      }
+    },
+    {
+      "id": "small-number-exponent",
+      "description": "A small number takes an exponent, as ECMAScript writes it.",
+      "op": "text",
+      "input": {
+        "<": [
+          {
+            "var": "p"
+          },
+          1e-07
+        ]
+      },
+      "expect": {
+        "text": "p < 1e-7"
+      }
+    },
+    {
+      "id": "large-number-exponent",
+      "description": "A number of 1e21 or more takes an exponent with its sign.",
+      "op": "text",
+      "input": {
+        "<": [
+          {
+            "var": "p"
+          },
+          1e+21
+        ]
+      },
+      "expect": {
+        "text": "p < 1e+21"
+      }
+    },
+    {
+      "id": "negative-constant",
+      "description": "A negative constant follows its operator.",
+      "op": "text",
+      "input": {
+        ">": [
+          {
+            "var": "x"
+          },
+          -1.5
+        ]
+      },
+      "expect": {
+        "text": "x > -1.5"
+      }
+    },
+    {
+      "id": "parentheses-by-precedence",
+      "description": "An operand that binds less tightly is in parentheses.",
+      "op": "text",
+      "input": {
+        "*": [
+          {
+            "+": [
+              {
+                "var": "a"
+              },
+              1
+            ]
+          },
+          2
+        ]
+      },
+      "expect": {
+        "text": "(a + 1) * 2"
+      }
+    },
+    {
+      "id": "right-operand-of-equal-precedence",
+      "description": "A right operand of the same precedence is in parentheses.",
+      "op": "text",
+      "input": {
+        "-": [
+          {
+            "var": "a"
+          },
+          {
+            "-": [
+              {
+                "var": "b"
+              },
+              1
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "text": "a - (b - 1)"
+      }
+    },
+    {
+      "id": "power-unspaced",
+      "description": "`^` binds most tightly and has no spaces.",
+      "op": "text",
+      "input": {
+        "/": [
+          {
+            "var": "w"
+          },
+          {
+            "^": [
+              {
+                "var": "h"
+              },
+              2
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "text": "w / h^2"
+      }
+    },
+    {
+      "id": "negated-base-of-power",
+      "description": "A negated base of `^` is in parentheses.",
+      "op": "text",
+      "input": {
+        "^": [
+          {
+            "-": {
+              "var": "a"
+            }
+          },
+          2
+        ]
+      },
+      "expect": {
+        "text": "(-a)^2"
+      }
+    },
+    {
+      "id": "and-binds-tighter-than-or",
+      "description": "`&&` binds more tightly than `||`.",
+      "op": "text",
+      "input": {
+        "or": [
+          {
+            "and": [
+              {
+                "var": "a"
+              },
+              {
+                "var": "b"
+              }
+            ]
+          },
+          {
+            "var": "c"
+          }
+        ]
+      },
+      "expect": {
+        "text": "a && b || c"
+      }
+    },
+    {
+      "id": "not-of-a-function",
+      "description": "`!` precedes its operand, and a function is called by its name in rules.",
+      "op": "text",
+      "input": {
+        "!": {
+          "is_null": {
+            "var": "x"
+          }
+        }
+      },
+      "expect": {
+        "text": "!is.null(x)"
+      }
+    },
+    {
+      "id": "membership-in-a-vector",
+      "description": "A vector of constants is `c(...)`.",
+      "op": "text",
+      "input": {
+        "in": [
+          {
+            "var": "k"
+          },
+          [
+            "a",
+            "b"
+          ]
+        ]
+      },
+      "expect": {
+        "text": "k %in% c(\"a\", \"b\")"
+      }
+    },
+    {
+      "id": "field-of-a-field",
+      "description": "A path of fields is joined by `$`.",
+      "op": "text",
+      "input": {
+        "<=": [
+          {
+            "var": "kernel.gamma"
+          },
+          10
+        ]
+      },
+      "expect": {
+        "text": "kernel$gamma <= 10"
+      }
+    },
+    {
+      "id": "dotted-column-name",
+      "description": "A name with a period is not an identifier, and is in backticks.",
+      "op": "text",
+      "input": {
+        ">": [
+          {
+            "path": [
+              "Sepal.Length"
+            ]
+          },
+          5
+        ]
+      },
+      "expect": {
+        "text": "`Sepal.Length` > 5"
+      }
+    },
+    {
+      "id": "column-name-with-a-space",
+      "description": "A name with a space or parentheses is in backticks.",
+      "op": "text",
+      "input": {
+        ">=": [
+          {
+            "path": [
+              "Age (years)"
+            ]
+          },
+          18
+        ]
+      },
+      "expect": {
+        "text": "`Age (years)` >= 18"
+      }
+    },
+    {
+      "id": "backtick-in-a-name",
+      "description": "A backtick inside a name follows a backslash.",
+      "op": "text",
+      "input": {
+        "===": [
+          {
+            "path": [
+              "a`b"
+            ]
+          },
+          1
+        ]
+      },
+      "expect": {
+        "text": "`a\\`b` == 1"
+      }
+    },
+    {
+      "id": "backslash-in-a-name",
+      "description": "A backslash inside a name follows a backslash.",
+      "op": "text",
+      "input": {
+        "===": [
+          {
+            "path": [
+              "a\\b"
+            ]
+          },
+          1
+        ]
+      },
+      "expect": {
+        "text": "`a\\\\b` == 1"
+      }
+    },
+    {
+      "id": "reserved-word-name",
+      "description": "A reserved word is not an identifier, and is in backticks.",
+      "op": "text",
+      "input": {
+        "===": [
+          {
+            "var": "if"
+          },
+          1
+        ]
+      },
+      "expect": {
+        "text": "`if` == 1"
+      }
+    },
+    {
+      "id": "non-ascii-name",
+      "description": "A name with a letter outside ASCII is in backticks.",
+      "op": "text",
+      "input": {
+        ">": [
+          {
+            "path": [
+              "débit"
+            ]
+          },
+          0
+        ]
+      },
+      "expect": {
+        "text": "`débit` > 0"
+      }
+    },
+    {
+      "id": "element-of-all",
+      "description": "`.x` is the element of an enclosing `all()` or `any()`.",
+      "op": "text",
+      "input": {
+        "all": [
+          {
+            "var": "v"
+          },
+          {
+            ">": [
+              {
+                "var": ".x"
+              },
+              0.5
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "text": "all(v, .x > 0.5)"
+      }
+    },
+    {
+      "id": "quoted-field-of-the-element",
+      "description": "A field of the element that is not an identifier is in backticks after `.x$`.",
+      "op": "text",
+      "input": {
+        "any": [
+          {
+            "var": "v"
+          },
+          {
+            ">": [
+              {
+                "path": [
+                  ".x",
+                  "a b"
+                ]
+              },
+              0
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "text": "any(v, .x$`a b` > 0)"
+      }
+    },
+    {
+      "id": "aggregate-without-missing-cells",
+      "description": "An aggregate of the cells that are not missing takes `na.rm = TRUE`.",
+      "op": "text",
+      "input": {
+        "mean": {
+          "na_rm": {
+            "var": "sbp"
+          }
+        }
+      },
+      "expect": {
+        "text": "mean(sbp, na.rm = TRUE)"
+      }
+    },
+    {
+      "id": "condition-with-a-missing-branch",
+      "description": "`if` with `else`, and the missing constant as `NA`.",
+      "op": "text",
+      "input": {
+        "if": [
+          {
+            "===": [
+              {
+                "var": "d"
+              },
+              0
+            ]
+          },
+          null,
+          {
+            "var": "d"
+          }
+        ]
+      },
+      "expect": {
+        "text": "if (d == 0) NA else d"
+      }
+    },
+    {
+      "id": "string-with-a-quote",
+      "description": "A string constant is in double quotes, with JSON's escapes.",
+      "op": "text",
+      "input": {
+        "===": [
+          {
+            "var": "s"
+          },
+          "a\"b"
+        ]
+      },
+      "expect": {
+        "text": "s == \"a\\\"b\""
+      }
+    },
+    {
+      "id": "logical-constant",
+      "description": "A logical constant is `TRUE` or `FALSE`.",
+      "op": "text",
+      "input": {
+        "===": [
+          {
+            "var": "flag"
+          },
+          true
+        ]
+      },
+      "expect": {
+        "text": "flag == TRUE"
+      }
+    },
+    {
+      "id": "count-of-rows",
+      "description": "An aggregate of a condition over rows.",
+      "op": "text",
+      "input": {
+        "count": {
+          ">": [
+            {
+              "var": "x"
+            },
+            0
+          ]
+        }
+      },
+      "expect": {
+        "text": "count(x > 0)"
+      }
+    }
+  ]
+}

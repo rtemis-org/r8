@@ -618,23 +618,11 @@ static SEXP r8_upcast(SEXP x, SEXP type) {
   return out;
 }
 
-static void r8_abort3(const char *name, SEXP a, SEXP b, SEXP c, SEXP ns);
-
-// The call of the generic whose method's frame is running: R's
-// `sys.call(sys.parent())` in that frame.
-static SEXP generic_call(void) {
-  SEXP parent = PROTECT(Rf_lang1(Rf_install("sys.parent")));
-  SEXP call = PROTECT(Rf_lang2(Rf_install("sys.call"), parent));
-  SEXP env = PROTECT(R_GetCurrentEnv());
-  int failed = 0;
-  SEXP out = R_tryEvalSilent(call, env, &failed);
-  UNPROTECT(3);
-  return failed || TYPEOF(out) != LANGSXP ? R_NilValue : out;
-}
+static void r8_abort2(const char *name, SEXP a, SEXP b, SEXP ns);
 
 // Calls the impl function at the address of `fn` with the elements of the
-// list `args`; R8_ERROR raises an R error of the impl's message and code, from
-// the generic's call, and R8_UNWIND continues the jump that R8Api.protect
+// list `args`; R8_ERROR raises an R error of the impl's message and code, and
+// R8_UNWIND continues the jump that R8Api.protect
 // caught. R calls it through `.Call()` on a native symbol, so the jump
 // continues from a C frame.
 static SEXP r8_invoke(SEXP fn, SEXP args) {
@@ -664,13 +652,13 @@ static SEXP r8_invoke(SEXP fn, SEXP args) {
     err.code[sizeof(err.code) - 1] = '\0';
     err.message[sizeof(err.message) - 1] = '\0';
     // R8's `compiled_abort()` raises the classed condition, r8_compiled_error
-    // or r8_panic, from the generic's call.
+    // or r8_panic, whose call is the user's call of the generic.
     SEXP ns = PROTECT(R_FindNamespace(PROTECT(Rf_mkString("R8"))));
     // `compiled_abort()` names an empty code or message.
     SEXP code = PROTECT(Rf_mkString(err.code));
     SEXP message = PROTECT(Rf_mkString(err.message));
-    r8_abort3("compiled_abort", code, message, PROTECT(generic_call()), ns);
-    UNPROTECT(5);
+    r8_abort2("compiled_abort", code, message, ns);
+    UNPROTECT(4);
   }
   Rf_error("the impl function returned the status %d, none of R8_OK, R8_ERROR, and R8_UNWIND",
            (int) status);
@@ -985,6 +973,15 @@ static int is_problems(SEXP x) {
   return TYPEOF(x) == VECSXP && Rf_inherits(x, "r8_problems");
 }
 
+// Calls R8's function `name` with two values; it raises an R error.
+static void r8_abort2(const char *name, SEXP a, SEXP b, SEXP ns) {
+  a = PROTECT(quoted(a));
+  b = PROTECT(quoted(b));
+  SEXP call = PROTECT(Rf_lang3(Rf_install(name), a, b));
+  Rf_eval(call, ns);
+  UNPROTECT(3);
+}
+
 // Calls R8's function `name` with three values; it raises an R error.
 static void r8_abort3(const char *name, SEXP a, SEXP b, SEXP c, SEXP ns) {
   a = PROTECT(quoted(a));
@@ -1224,10 +1221,8 @@ static SEXP r8_native(SEXP env, SEXP key, SEXP dispatch) {
     SEXP ns = r8_namespace(dispatch);
     SEXP code = PROTECT(Rf_mkString(err.code));
     SEXP message = PROTECT(Rf_mkString(err.message));
-    SEXP sys_call = PROTECT(Rf_lang1(Rf_install("sys.call")));
-    SEXP fcall = PROTECT(Rf_eval(sys_call, env));
-    r8_abort3("compiled_abort", code, message, fcall, ns);
-    UNPROTECT(4);
+    r8_abort2("compiled_abort", code, message, ns);
+    UNPROTECT(2);
   }
   if (status != R8_OK) {
     Rf_error("the compiled body returned the status %d, none of R8_OK, R8_ERROR, and R8_UNWIND",

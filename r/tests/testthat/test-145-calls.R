@@ -55,7 +55,7 @@ test_that("a parameter's description is in its declaration", {
   expect_identical(v[["description"]], "A value.")
   expect_true("  v" %in% capture.output(print(g)))
   expect_identical(g(1, 2), 2)
-  e <- expect_error(r8to_json_schema(g), class = "r8_type_error")
+  e <- expect_error(r8to_json_schema(g), class = "r8_error_document_parameters")
   expect_match(conditionMessage(e), "`x`, `v`", fixed = TRUE)
   # params() reads the same.
   p <- params(x, n = arg_integer(description = "Draws."))
@@ -63,8 +63,7 @@ test_that("a parameter's description is in its declaration", {
   expect_true("    Draws." %in% capture.output(print(p)))
   expect_error(
     params(x, n = arg_integer(description = 1)),
-    "one string",
-    class = "r8_declaration_error"
+    class = "r8_error_param_description"
   )
   # Outside a declaration, arg() still gives R's error for a missing argument.
   f <- function(v = arg(description = "A value.")) v
@@ -100,7 +99,7 @@ test_that("r8to_json_schema() writes the schema of a function's arguments", {
   dots <- declare_in("call2", {
     new_function("dots", function(x = arg_double(), ...) x)
   })
-  expect_error(r8to_json_schema(dots), "`...`", class = "r8_type_error")
+  expect_error(r8to_json_schema(dots), class = "r8_error_document_parameters")
 })
 
 test_that("r8check_call() reports every problem of a document", {
@@ -158,18 +157,22 @@ test_that("r8check_call() reports every problem of a document", {
     '{"$function": "call3::other", "arguments": {}}'
   )
   expect_identical(other[["code"]], "unknown_function")
-  expect_error(r8check_call(list(), "{}"), class = "r8_type_error")
+  expect_error(
+    r8check_call(list(), "{}"),
+    class = "r8_error_typed_functions_is_list"
+  )
   # The functions are a list, of one function too.
-  e <- expect_error(r8check_call(clip, "{}"), class = "r8_type_error")
+  e <- expect_error(
+    r8check_call(clip, "{}"),
+    class = "r8_error_typed_functions_is_typed_function"
+  )
   expect_identical(
     conditionMessage(e),
-    "`functions` is the typed function `call3::clip`; r8check_call() takes a list of typed functions of new_function(): functions = list(clip)."
+    "`functions` is the typed function `call3::clip`; r8check_call() takes a list of typed functions of new_function(): functions = list(clip). [typed_functions_is_typed_function]"
   )
   expect_error(
     r8call_from_json(clip, "{}"),
-    "functions = list(clip)",
-    fixed = TRUE,
-    class = "r8_type_error"
+    class = "r8_error_typed_functions_is_typed_function"
   )
 })
 
@@ -188,7 +191,7 @@ test_that("r8call_from_json() runs a call that holds and raises one that does no
       list(clip),
       doc_of("call4", '{"x": [1], "lo": 2, "hi": 1}')
     ),
-    class = "r8_argument_error"
+    class = "r8_error_value_problems_argument"
   )
   expect_match(
     conditionMessage(e),
@@ -202,7 +205,7 @@ test_that("r8call_from_json() runs a call that holds and raises one that does no
       list(clip),
       doc_of("call4", '{"x": [], "hi": 1, "w": null}')
     ),
-    class = "r8_argument_error"
+    class = "r8_error_value_problems_argument"
   )
   expect_match(conditionMessage(e), "count", fixed = TRUE)
   # null is NULL: a parameter with a default that is not option() refuses it.
@@ -211,7 +214,7 @@ test_that("r8call_from_json() runs a call that holds and raises one that does no
       list(clip),
       doc_of("call4", '{"x": [1], "lo": null, "hi": 1, "w": null}')
     ),
-    class = "r8_argument_error"
+    class = "r8_error_value_problems_argument"
   )
   expect_identical(e[["problems"]][["path"]], "/arguments/lo")
 })
@@ -239,18 +242,16 @@ test_that("r8call_to_json() writes a document that reads back", {
   )
   expect_error(
     r8call_to_json(clip, 1, lo = 2, hi = 1, n = 1L, w = NULL),
-    "order",
-    class = "r8_argument_error"
+    class = "r8_error_value_problems_argument"
   )
   e <- expect_error(
     r8call_to_json(clip, "a", hi = 1, w = NULL),
-    class = "r8_argument_error"
+    class = "r8_error_value_problems_argument"
   )
   expect_identical(e[["problems"]][["path"]], "/arguments/x")
   expect_error(
     r8call_to_json(clip, 1, zz = 2),
-    "unused argument",
-    class = "r8_argument_error"
+    class = "r8_error_call_arguments_invalid"
   )
   # A parameter named `f` is given by name.
   g <- declare_in("call5", new_function("g", function(f = arg_double()) f))
@@ -281,12 +282,11 @@ test_that("the roclet writes a described parameter's @param", {
   )[[1L]]
   expect_error(
     generic_block(block, list(block), env),
-    "described parameter takes no @param",
-    class = "r8_declaration_error"
+    class = "r8_error_refuse_described"
   )
 })
 
-test_that("the schema writes each rule's text, as R writes the rule", {
+test_that("the schema writes each rule's text, as a print writes the rule", {
   f <- declare_in("call7", {
     new_function(
       "f",
@@ -307,12 +307,16 @@ test_that("the schema writes each rule's text, as R writes the rule", {
   s <- gsub("[[:space:]]+", " ", r8to_json_schema(f))
   expect_match(s, '"text": "lo <= hi"', fixed = TRUE)
   expect_match(s, '"message": "lo is at most hi."', fixed = TRUE)
-  # The text in Rust is the text that R writes of the same rule, but for the
-  # integer suffix: the IR holds a number, which every host reads alike.
+  # A rule has one text, which the schema and R's print of the function hold.
+  shown <- utils::capture.output(print(f))
   for (r in r8_function_ir("call7::f")[["rules"]]) {
-    expect_identical(
-      r8_rule_text(r[["invariant"]]),
-      gsub("([0-9])L\\b", "\\1", logic_text(r[["invariant"]]))
-    )
+    text <- r8_rule_text(r[["invariant"]])
+    expect_match(s, paste0('"text": "', text, '"'), fixed = TRUE)
+    expect_true(any(grepl(text, shown, fixed = TRUE)), info = text)
   }
+  expect_match(
+    s,
+    '"text": "length(v) >= 1 && (lo + 1) * 2 <= hi"',
+    fixed = TRUE
+  )
 })

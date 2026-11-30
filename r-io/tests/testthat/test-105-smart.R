@@ -94,7 +94,7 @@ test_that("limits apply to a declared column of numbers", {
     "`limits` takes limits()",
     "r8_argument_error"
   )
-  expect_error(limits(below = -1), "at least 0")
+  expect_error(limits(below = -1), class = "r8_error_value_problems")
 })
 
 test_that("an inferred column of few values is categorical where the call asks", {
@@ -165,6 +165,54 @@ test_that("r8infer() gives the types of a table in memory and what they rest on"
   expect_match(paste(format(rep), collapse = "\n"), "InferenceReport")
 })
 
+test_that("r8infer() and r8set_types() take a value of dyn(R8::Tabular)", {
+  # A table of R8 reads as a data frame does.
+  df <- data.frame(a = c("1", "2"), b = c("x", "y"))
+  expect_identical(
+    as.list(r8infer(R8::r8to_raven(df))$columns),
+    as.list(r8infer(df)$columns)
+  )
+  expect_identical(
+    as.list(r8set_types(
+      R8::r8to_raven(df),
+      list(a = R8::type_integer()),
+      verbosity = 0L
+    )),
+    as.list(r8set_types(df, list(a = R8::type_integer()), verbosity = 0L))
+  )
+  # A named list of columns is refused, with the call that makes a table of it.
+  e <- expect_error(
+    r8infer(list(a = c("1", "2"))),
+    class = "r8_error_tabular_is_list"
+  )
+  expect_identical(
+    conditionMessage(e),
+    "`x` is a list; r8infer() takes a value of dyn(R8::Tabular), such as a data frame or a table; do.call(R8::Raven, x) makes a table of a named list of columns. [tabular_is_list]"
+  )
+  expect_error(
+    r8set_types(list(a = "1"), list(a = R8::type_integer())),
+    class = "r8_error_tabular_is_list"
+  )
+  refuses(
+    r8infer(data.frame()),
+    "`x` has no column; r8infer() reads a table of one column or more.",
+    "r8_argument_error"
+  )
+  twice <- data.frame(a = "1", a = "2", check.names = FALSE)
+  refuses(
+    r8set_types(twice),
+    "`x` has two columns named `a`; r8set_types() reads columns of distinct names.",
+    "r8_argument_error"
+  )
+  listed <- data.frame(a = 1:2)
+  listed$b <- list(1, 2)
+  refuses(
+    r8infer(listed),
+    "`x` has the column `b`, which is not a vector of one element for each row; r8infer() reads columns of vectors.",
+    "r8_argument_error"
+  )
+})
+
 test_that("r8set_types() converts columns by their types, or infers them", {
   raw <- r8read_table(labs_smart(), infer_types = "none")
   rep <- r8infer(raw, limits = limits(below = 0.5))
@@ -203,7 +251,7 @@ test_that("r8set_types() converts columns by their types, or infers them", {
   expect_type(w$glucose, "character")
   expect_error(
     r8set_types(raw, list(age = R8::type_integer(max = 30L))),
-    "at most 30"
+    class = "r8_error_value_problems"
   )
   # A column of another type converts where its values are of the type exactly.
   v <- r8set_types(

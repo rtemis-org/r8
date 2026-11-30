@@ -1,6 +1,8 @@
 //! The texts of the errors that R8's R functions raise: R names a message by
 //! its key and passes the facts it names (names, counts, the texts of R
-//! expressions), and [`r8_error_text`] returns the message.
+//! expressions), and [`r8_message_text`] returns the message. A key that
+//! begins with `warn_` names a warning, which R raises with `r8_warn()`, and
+//! every other key an error, which R raises with `r8_fail()`.
 //!
 //! A message is a template, whose placeholders `{fact}` take the text of the
 //! fact as R's `paste0()` writes it; `{list:fact}` the elements of the fact
@@ -150,6 +152,16 @@ impl Facts<'_> {
             return Ok(None);
         }
         self.text(name).map(Some)
+    }
+
+    /// The text of the fact `name`, `None` where R does not give it or gives
+    /// `NULL`.
+    fn named(&self, name: &str) -> Result<Option<String>> {
+        let given = self
+            .list
+            .as_list()
+            .is_some_and(|l| l.iter().any(|(n, _)| n == name));
+        if given { self.opt(name) } else { Ok(None) }
     }
 
     /// The text of the fact `name`, `None` where it is `NULL`.
@@ -510,6 +522,76 @@ fn variable_name(message: &str) -> Option<&str> {
 /// The messages whose words depend on their facts beyond a template.
 fn worded(key: &str, f: &Facts) -> Result<Option<String>> {
     Ok(Some(match key {
+        // Warnings, which R raises with `r8_warn()`.
+        "warn_package_leaves_stale" => {
+            let pkg = f.text("pkg")?;
+            let stale = f.strings("stale")?;
+            let owners = f.strings("owners")?;
+            let listed: Vec<String> = stale
+                .iter()
+                .enumerate()
+                .map(|(i, s)| match owners.get(i).filter(|o| !o.is_empty()) {
+                    Some(o) => format!("`{s}` (package '{o}')"),
+                    None => format!("`{s}` (the console)"),
+                })
+                .collect();
+            let one = stale.len() == 1;
+            format!(
+                "Package '{pkg}' leaves {} stale: {} an earlier declaration of a type of '{pkg}'. Load or reinstall the package that declares {} again.",
+                listed.join(", "),
+                if one { "it extends" } else { "each extends" },
+                if one { "it" } else { "each" }
+            )
+        }
+        "warn_compiled_against" => {
+            let pkg = f.text("pkg")?;
+            let types = f.strings("types")?;
+            let owners = f.strings("owners")?;
+            let versions = f.strings("owner_versions")?;
+            let change_types = f.strings("change_types")?;
+            let changes = f.strings("changes")?;
+            let lines: Vec<String> = types
+                .iter()
+                .enumerate()
+                .map(|(i, t)| {
+                    let of: Vec<String> = change_types
+                        .iter()
+                        .zip(&changes)
+                        .filter(|(c, _)| *c == t)
+                        .map(|(_, m)| m.clone())
+                        .collect();
+                    let owner = match owners.get(i).filter(|o| !o.is_empty()) {
+                        Some(o) => {
+                            format!("'{o}' {}", versions.get(i).cloned().unwrap_or_default())
+                        }
+                        None => "another package".to_string(),
+                    };
+                    format!("`{t}` of {owner}\n{}", items(&of))
+                })
+                .collect();
+            let mut named: Vec<&String> = Vec::new();
+            for o in owners.iter().filter(|o| !o.is_empty()) {
+                if !named.contains(&o) {
+                    named.push(o);
+                }
+            }
+            let named: Vec<String> = named.iter().map(|o| format!("'{o}'")).collect();
+            format!(
+                "Package '{pkg}' {} was compiled against another declaration of {}\nIts compiled methods that read {} raise an error. Install versions of '{pkg}' and of {} that were built for each other.",
+                f.text("version")?,
+                lines.join("\n"),
+                if types.len() == 1 {
+                    "a value of it"
+                } else {
+                    "a value of these types"
+                },
+                if named.is_empty() {
+                    "''".to_string()
+                } else {
+                    named.join(" and ")
+                }
+            )
+        }
         // A refusal of the binding as a sentence.
         "refused_sentence" => format!("{}.", capitalized(&f.text("message")?)),
         "as_rules_one_rule" => {
@@ -557,26 +639,6 @@ fn worded(key: &str, f: &Facts) -> Result<Option<String>> {
                 "{lead}: impl({}, Type, methods = ...) implements it for `Type`.",
                 name.rsplit("::").next().unwrap_or_default()
             )
-        }
-        "raven_input" => {
-            let name = f.text("name")?;
-            let convert = |x: &str| {
-                if f.flag("raven")? {
-                    Ok::<String, Error>(format!("r8to_raven({x})"))
-                } else {
-                    Ok(format!("r8convert({x}, {name})"))
-                }
-            };
-            let hint = if f.flag("tabular")? {
-                format!("; {} converts a data frame or a table", convert("x")?)
-            } else if f.flag("list")? {
-                format!("; do.call({name}, x) takes a named list of columns")
-            } else if f.flag("matrix")? {
-                format!("; {} converts a matrix", convert("as.data.frame(x)")?)
-            } else {
-                String::new()
-            };
-            format!("{name}() takes the columns by name, such as {name}(a = 1:2){hint}.")
         }
         "index_no_variable" => {
             let lost = f.strings("lost")?;
@@ -710,21 +772,6 @@ fn worded(key: &str, f: &Facts) -> Result<Option<String>> {
                 .unwrap_or_default()
         ),
         "not_by_name" => not_by_name(f)?,
-        "unknown_column" => {
-            let fields = f.strings("fields")?;
-            let n = fields.len();
-            let rest = if n > 0 && n <= 8 {
-                format!("; the columns are `{}`", fields.join("`, `"))
-            } else if n > 8 {
-                match f.given("near")? {
-                    Some(near) => format!("; a column is named `{near}`"),
-                    None => format!(" of the {n}"),
-                }
-            } else {
-                String::new()
-            };
-            format!("`{}` is not a column{rest}.", f.text("name")?)
-        }
         "unknown_field" => {
             let fields = f.strings("fields")?;
             format!(
@@ -951,7 +998,7 @@ fn worded(key: &str, f: &Facts) -> Result<Option<String>> {
         "params_form" => {
             let names = f.strings("names")?;
             format!(
-                "{} takes its parameters as params(){}.",
+                "{}() takes its parameters as params(){}.",
                 f.text("fn")?,
                 if names.is_empty() {
                     ", such as params(x, n = arg_integer())".to_string()
@@ -1766,6 +1813,24 @@ fn template(key: &str) -> Option<&'static str> {
         "no_from_impl" => "`{target}` has no From impl for {quoted:sources}.",
         "not_an_item" => "`{name}` is not an item of `{type}`.",
         "report_invalid" => "Invalid `{name}`: {lines:lines}",
+        "copied_parts" => "{message}",
+        "variant_parts" => "{message}",
+        "rule_refused" => "{message}",
+        "calc_refused" => "{message}",
+        "field_type_refused" => "{message}",
+        "result_refused" => "{message}",
+        "rownames_both" => {
+            "`rownames_to` keeps the row names in a column, and `drop_rownames = TRUE` drops them; a call gives one of them."
+        }
+        "rownames_types" => {
+            "`types` names `{name}`, which is not a column of `x`; it names columns of doubles of `x`."
+        }
+        "rownames_exists" => {
+            "`rownames_to` names `{name}`, which is a column of `x`; it names a new column, such as rownames_to = \"rowname\"."
+        }
+        "rownames_refused" => {
+            "The data frame has row names other than 1 to n, which a table does not hold; r8to_raven(x, drop_rownames = TRUE) drops them, and r8to_raven(x, rownames_to = \"rowname\") keeps them in a column."
+        }
         "explain_other_function" => {
             "r8explain() explains a call of r8map(), r8summarize(), or r8set(); `{fn}` is another function."
         }
@@ -1773,51 +1838,344 @@ fn template(key: &str) -> Option<&'static str> {
     })
 }
 
-/// The text of the error `key`, with the facts it names.
-///
-/// @param key Character: The message.
-/// @param facts List: The facts, by name.
-/// @return Character: The message.
-/// @keywords internal
-/// @noRd
-#[extendr]
-fn r8_error_text(key: &str, facts: List) -> Result<String> {
-    let facts = Facts {
-        key,
-        list: facts.into(),
-    };
-    if let Some(text) = worded(key, &facts)? {
+/// The key whose wording a key of another kind of the same message reads: a
+/// message whose call sites raise it as errors of several kinds has one key
+/// for each kind (`rtemis_r8::diagnostic::catalog`).
+fn wording_key(key: &str) -> &str {
+    SPLITS
+        .iter()
+        .find(|(k, _)| *k == key)
+        .map_or(key, |(_, w)| w)
+}
+
+/// The keys of a message of several kinds, each with the key whose wording it
+/// reads.
+const SPLITS: [(&str, &str); 18] = [
+    ("as_rules_one_rule_argument", "as_rules_one_rule"),
+    ("as_rules_rule_or_list_argument", "as_rules_rule_or_list"),
+    ("as_rules_not_rule_argument", "as_rules_not_rule"),
+    ("as_rules_name_of_rule_argument", "as_rules_name_of_rule"),
+    ("as_rules_rule_named_argument", "as_rules_rule_named"),
+    ("stale_abort_value", "stale_abort"),
+    ("stale_abort_dispatch", "stale_abort"),
+    ("stale_abort_declaration", "stale_abort"),
+    ("check_flag_argument", "check_flag"),
+    ("check_flag_type", "check_flag"),
+    ("value_problems_argument", "value_problems"),
+    ("value_problems_result", "value_problems"),
+    ("refused_period_type", "refused_period"),
+    ("refused_sentence_value", "refused_sentence"),
+    ("r8_table_x_type", "r8_table_x"),
+    ("other_abort_was_dispatch", "other_abort_was"),
+    ("update_refused_value", "update_refused"),
+    ("compiled_panic", "compiled_error"),
+];
+
+/// The keys whose facts name the function that refused by R's name of a
+/// function of R8, each with its fact.
+const FUNCTION_FACTS: [(&str, &str); 8] = [
+    ("check_calcs_columns_is_named", "fn"),
+    ("checked_against_nothing", "fun"),
+    ("params_form", "fn"),
+    ("struct_columns_of_takes_its", "fn"),
+    ("table_calc_call_failed", "fn"),
+    ("table_calc_progress_hook", "fn"),
+    ("table_columns_arg", "fn"),
+    ("table_columns_positions", "fn"),
+];
+
+/// The keys of a call of a generic that dispatch refuses, whose facts
+/// `trait_name` and `method` name the generic.
+const DISPATCH_FACTS: [&str; 4] = [
+    "dispatch_ambiguous",
+    "r8_find_impl",
+    "select_tuple_argument_of_call",
+    "trait_no_impl",
+];
+
+/// The qualified name of the function of a call's key: a typed function's
+/// qualified name, or `ns::Trait|method` of a generic or a trait method, whose
+/// function is `ns::method`.
+fn key_function(key: &str) -> String {
+    match key.split_once('|') {
+        Some((trait_name, method)) => {
+            let ns = trait_name.rsplit_once("::").map_or("", |(ns, _)| ns);
+            format!("{ns}::{method}")
+        }
+        None => key.to_string(),
+    }
+}
+
+/// The qualified name of the function that refused, where the facts of the
+/// message `key` name it: the fact `function`, a qualified name or the key of
+/// a call ([`key_function()`]); the trait and the method of a key of
+/// [`DISPATCH_FACTS`]; or the fact that [`FUNCTION_FACTS`] gives for the key,
+/// in the namespace `R8`.
+fn function_of(key: &str, f: &Facts) -> Result<Option<String>> {
+    if let Some(q) = f.named("function")? {
+        return Ok(Some(key_function(&q)));
+    }
+    let key = wording_key(key);
+    if DISPATCH_FACTS.contains(&key)
+        && let (Some(t), Some(m)) = (f.named("trait_name")?, f.named("method")?)
+    {
+        return Ok(Some(key_function(&format!("{t}|{m}"))));
+    }
+    match FUNCTION_FACTS.iter().find(|(k, _)| *k == key) {
+        Some((_, fact)) => Ok(f
+            .named(fact)?
+            .map(|n| rtemis_r8::problem::r::qualified("R8", &n))),
+        None => Ok(None),
+    }
+}
+
+/// The text of the message `key` with the facts it names, as the dispatcher
+/// words it.
+fn worded_text(key: &str, facts: &Facts) -> Result<String> {
+    let key = wording_key(key);
+    if let Some(text) = worded(key, facts)? {
         return Ok(text);
     }
     match template(key) {
-        Some(t) => fill(t, &facts),
+        Some(t) => fill(t, facts),
         None => Err(fail(format!("no message `{key}`"))),
     }
 }
 
+/// The record of the message `key`: from its typed facts for a key of
+/// `rtemis_r8::diagnostic::catalog::RECORD_KEYS`, and otherwise its text; with
+/// the function that refused where the facts name it ([`function_of()`]).
+fn record(key: &str, f: &Facts) -> Result<rtemis_r8::diagnostic::Diagnostic> {
+    let d = worded_record(key, f)?;
+    Ok(d.with_function(function_of(key, f)?))
+}
+
+/// The record of the message `key`, without the function of [`record()`].
+fn worded_record(key: &str, f: &Facts) -> Result<rtemis_r8::diagnostic::Diagnostic> {
+    use rtemis_r8::diagnostic::facts::{LeavesStale, OneArgument, RavenInput, UnknownColumn};
+    use rtemis_r8::diagnostic::{Diagnostic, catalog};
+    let s = rtemis_r8::problem::RSyntax;
+    match key {
+        "raven_input" => {
+            let argument = if f.flag("tabular")? {
+                OneArgument::Table
+            } else if f.flag("list")? {
+                OneArgument::List
+            } else if f.flag("matrix")? {
+                OneArgument::Matrix
+            } else {
+                OneArgument::Column
+            };
+            return Ok(Diagnostic::refusal(
+                &RavenInput {
+                    constructor: f.text("qname")?,
+                    argument,
+                    received: crate::diagnostic::received_of(f.get("x")?),
+                },
+                &s,
+            ));
+        }
+        "unknown_column" => {
+            return Ok(Diagnostic::refusal(
+                &UnknownColumn {
+                    name: f.text("name")?,
+                    columns: f.strings("fields")?,
+                    received: crate::diagnostic::received_of(f.get("name")?),
+                },
+                &s,
+            ));
+        }
+        "warn_declaration_leaves_stale" => {
+            return Ok(Diagnostic::condition(
+                &LeavesStale {
+                    qname: f.text("qname")?,
+                    stale: f.strings("stale")?,
+                },
+                &s,
+            ));
+        }
+        _ => {}
+    }
+    let entry = catalog::by_key(key)
+        .ok_or_else(|| fail(format!("the message `{key}` is not in the catalog")))?;
+    let text = worded_text(key, f)?;
+    if catalog::COMPILED.contains(&key) {
+        // The code that the compiled code returned, which its text ends with.
+        return Ok(Diagnostic::coded(
+            f.text("code")?,
+            entry.kind,
+            entry.severity,
+            &text,
+        ));
+    }
+    Ok(Diagnostic::text(entry, &text))
+}
+
+/// The record of the message `key`, an error or a warning, with the facts it
+/// names, as the list from which R raises its condition.
+///
+/// @param key Character: The message.
+/// @param facts List: The facts, by name.
+/// @param severity Character \{"error", "warning"\}: The severity that R raises,
+///   which the catalog's must be.
+/// @return List: `class`, `severity`, `message`, `code`, `headline`,
+///   `expected`, `received`, and `suggestions`.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_message(key: &str, facts: List, severity: &str) -> Result<List> {
+    let facts = Facts {
+        key,
+        list: facts.into(),
+    };
+    let d = record(key, &facts)?;
+    if d.severity.name() != severity {
+        return Err(fail(format!(
+            "the message `{key}` is a {}, which `r8_{}()` does not raise",
+            d.severity.name(),
+            if severity == "warning" {
+                "warn"
+            } else {
+                "fail"
+            }
+        )));
+    }
+    Ok(crate::diagnostic::record_r(&d))
+}
+
 extendr_module! {
     mod errors;
-    fn r8_error_text;
+    fn r8_message;
 }
 
 #[cfg(test)]
 mod tests {
     use super::r_double;
 
+    use rtemis_r8::diagnostic::catalog::{self, Form};
+
     /// The keys of the templates and of the worded messages, each an arm at the
     /// first depth of its `match`.
+    fn arms() -> Vec<&'static str> {
+        include_str!("errors.rs")
+            .lines()
+            .filter_map(|l| l.strip_prefix("        \""))
+            .filter_map(|r| r.split_once("\" =>").map(|(k, _)| k))
+            .collect()
+    }
+
     #[test]
     fn each_key_names_one_message() {
         let mut seen = std::collections::HashSet::new();
-        for line in include_str!("errors.rs").lines() {
-            let Some(rest) = line.strip_prefix("        \"") else {
-                continue;
-            };
-            if let Some((key, _)) = rest.split_once("\" =>") {
-                assert!(seen.insert(key), "the key `{key}` names two messages");
-            }
+        for key in arms() {
+            assert!(seen.insert(key), "the key `{key}` names two messages");
         }
         assert!(seen.len() > 100);
+    }
+
+    /// Every message of the catalog worded as text has a wording in the
+    /// dispatcher, and every wording is a message of the catalog.
+    #[test]
+    fn each_message_of_the_catalog_is_worded() {
+        let arms: std::collections::HashSet<&str> = arms().into_iter().collect();
+        let mut worded = std::collections::HashSet::new();
+        for e in catalog::ENTRIES.iter().filter(|e| e.form == Form::Text) {
+            let key = e.key();
+            let w = super::wording_key(&key).to_string();
+            assert!(
+                arms.contains(w.as_str()),
+                "the message `{key}` has no wording"
+            );
+            worded.insert(w);
+        }
+        for a in &arms {
+            assert!(
+                worded.contains(*a) || catalog::RECORD_KEYS.iter().any(|(r, _)| r == a),
+                "the wording `{a}` is no message of the catalog"
+            );
+        }
+    }
+
+    /// The literal keys of the calls `call(` in `text`, after `skip` arguments.
+    fn keys_of<'a>(text: &'a str, call: &str, skip: usize) -> Vec<&'a str> {
+        let mut out = Vec::new();
+        for (at, _) in text.match_indices(call) {
+            let mut rest = &text[at + call.len()..];
+            for _ in 0..skip {
+                match rest.find(',') {
+                    Some(i) => rest = &rest[i + 1..],
+                    None => rest = "",
+                }
+            }
+            let rest = rest.trim_start();
+            if let Some(quoted) = rest.strip_prefix('"')
+                && let Some(end) = quoted.find('"')
+            {
+                out.push(&quoted[..end]);
+            }
+        }
+        out
+    }
+
+    /// Each key that R names is a message of the catalog, of the severity of
+    /// the function that raises it: `r8_warn()` a warning, whose key begins
+    /// with `warn_`, and `r8_fail()` an error.
+    #[test]
+    fn each_key_has_one_severity() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../R");
+        let mut warnings = std::collections::HashSet::new();
+        let mut errors = std::collections::HashSet::new();
+        for entry in std::fs::read_dir(&dir).expect("the R code of the package") {
+            let path = entry.expect("an entry").path();
+            if path.extension().and_then(|e| e.to_str()) != Some("R") {
+                continue;
+            }
+            let text = std::fs::read_to_string(&path).expect("an R file");
+            let text: String = text
+                .lines()
+                .filter(|l| !l.trim_start().starts_with('#'))
+                .collect::<Vec<_>>()
+                .join("\n");
+            warnings.extend(
+                keys_of(&text, "r8_warn(", 0)
+                    .into_iter()
+                    .map(str::to_string),
+            );
+            errors.extend(
+                keys_of(&text, "r8_fail(", 0)
+                    .into_iter()
+                    .map(str::to_string),
+            );
+            errors.extend(
+                keys_of(&text, "param_abort(", 1)
+                    .into_iter()
+                    .map(str::to_string),
+            );
+        }
+        assert!(warnings.len() >= 3, "{warnings:?}");
+        assert!(errors.len() > 100);
+        let record = |k: &str| catalog::RECORD_KEYS.iter().any(|(r, _)| *r == k);
+        for k in &warnings {
+            assert!(
+                k.starts_with("warn_"),
+                "r8_warn() raises `{k}`, a key of an error"
+            );
+            assert!(!errors.contains(k), "`{k}` is a warning and an error");
+            assert!(
+                record(k) || catalog::by_key(k).is_some(),
+                "R names `{k}`, which is no message of the catalog"
+            );
+        }
+        for k in &errors {
+            assert!(
+                !k.starts_with("warn_"),
+                "r8_fail() raises `{k}`, a key of a warning"
+            );
+            assert!(
+                record(k) || catalog::by_key(k).is_some(),
+                "R names `{k}`, which is no message of the catalog"
+            );
+        }
     }
 
     #[test]

@@ -325,8 +325,8 @@ test_that("roxygen2 documents R8 declarations and the package passes check", {
       "9 3",
       "a resampler and a method | anything and a resampler | a data frame and a resampler",
       "r-r r+r+r",
-      "r8_argument_error r",
-      "2 1 r8_argument_error"
+      "r8_error_value_problems_argument r",
+      "2 1 r8_error_value_problems_argument"
     ),
     info = paste(used, collapse = "\n")
   )
@@ -375,8 +375,11 @@ test_that("roxygen2 documents R8 declarations and the package passes check", {
   expect_true(paste0("future|", expected) %in% workers, info = info)
   # Unserializing the generic loads its package.
   expect_true(
-    "sent|TRUE|r-r|2 resamples|r8_argument_error" %in% workers,
+    "sent|TRUE|r-r|2 resamples|r8_error_value_problems_argument" %in% workers,
     info = info
   )
-  expect_true("function|TRUE|1|r8_argument_error" %in% workers, info = info)
+  expect_true(
+    "function|TRUE|1|r8_error_value_problems_argument" %in% workers,
+    info = info
+  )
 })

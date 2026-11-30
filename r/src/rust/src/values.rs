@@ -24,6 +24,8 @@ use rtemis_r8::access::Node;
 use rtemis_r8::canonical::{date_days, date_text, datetime_micros, datetime_text};
 use rtemis_r8::ir::{FieldDef, FieldType, TypeDef, VariantKind};
 use rtemis_r8::name::QualifiedName;
+use rtemis_r8::problem::RSyntax;
+use rtemis_r8::problem::r::{r_path, shown_value};
 use rtemis_r8::rules::{DocumentSet, TypeLookup};
 use rtemis_r8::validate::ValueError;
 use serde_json::{Map, Value};
@@ -1519,117 +1521,6 @@ pub(crate) fn errors_list(errors: &[ValueError]) -> List {
         ],
     )
     .unwrap_or_default()
-}
-
-/// A name as R writes it in code: bare when syntactic, in backticks
-/// otherwise.
-fn r_name(n: &str) -> String {
-    let syntactic = n
-        .chars()
-        .next()
-        .is_some_and(|c| c.is_ascii_alphabetic() || c == '.')
-        && n.chars()
-            .all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '_');
-    if syntactic {
-        n.to_string()
-    } else {
-        format!("`{}`", n.replace('`', "\\`"))
-    }
-}
-
-/// A problem's path as an R expression: `kernel$gamma`, `w[[3]]` (1-based),
-/// `params[["key"]]`, `levels(g)[[2]]`, `dim(m)[[1]]`, `names(m)[[4]]`; `""`
-/// for the value itself. The parts of a value's JSON form that R does not
-/// spell, such as an enum's tag, are skipped.
-pub(crate) fn r_path(segments: &[rtemis_r8::problem::Segment]) -> String {
-    use rtemis_r8::problem::Segment as S;
-    let mut out = String::new();
-    let mut i = 0;
-    while i < segments.len() {
-        match &segments[i] {
-            S::Field(k) | S::Column(k) => {
-                if out.is_empty() {
-                    out = r_name(k);
-                } else {
-                    out = format!("{out}${}", r_name(k));
-                }
-            }
-            S::Key(k) => out = format!("{out}[[{k:?}]]"),
-            S::Element(n) => {
-                // An ordered map's item: its name or its value.
-                match segments.get(i + 1) {
-                    Some(S::Form(f)) if f == "/name" => {
-                        out = format!("names({out})[[{}]]", n + 1);
-                        i += 1;
-                    }
-                    Some(S::Form(f)) if f == "/value" => {
-                        out = format!("{out}[[{}]]", n + 1);
-                        i += 1;
-                    }
-                    _ => out = format!("{out}[[{}]]", n + 1),
-                }
-            }
-            S::Form(f) => match f.as_str() {
-                "/levels" => out = format!("levels({out})"),
-                "/shape" => out = format!("dim({out})"),
-                _ => {}
-            },
-        }
-        i += 1;
-    }
-    out
-}
-
-/// How R writes the parts of a validation message.
-pub(crate) struct RSyntax;
-
-impl rtemis_r8::problem::Syntax for RSyntax {
-    fn path(&self, segments: &[rtemis_r8::problem::Segment]) -> String {
-        format!("`{}`", r_path(segments))
-    }
-    fn lit(&self, x: &rtemis_r8::problem::Lit) -> String {
-        match x {
-            rtemis_r8::problem::Lit::Num(n) => rtemis_r8::problem::number_text(*n),
-            rtemis_r8::problem::Lit::Str(t) => format!("{t:?}"),
-        }
-    }
-    fn shown(&self, x: &rtemis_r8::rules::Shown) -> String {
-        use rtemis_r8::rules::Shown;
-        match x {
-            Shown::Length(n) => format!("length {n}"),
-            Shown::Dim(d) => d.iter().map(u64::to_string).collect::<Vec<_>>().join(" x "),
-            Shown::Other => "a value of another kind".to_string(),
-            _ => shown_value(x).unwrap_or_default(),
-        }
-    }
-    fn name(&self, n: &str) -> String {
-        format!("`{}`", r_name(n))
-    }
-}
-
-/// A scalar value of a diagnosis as R writes it: a number in its shortest
-/// exact form, `TRUE` or `FALSE`, a quoted string, a date, `NULL` for an
-/// absent value, and `<sensitive>`; `None` for a value shown by its size or
-/// not shown.
-pub(crate) fn shown_value(s: &rtemis_r8::rules::Shown) -> Option<String> {
-    use rtemis_r8::rules::Shown;
-    Some(match s {
-        Shown::Number(t) | Shown::Date(t) | Shown::DateTime(t) => t.clone(),
-        Shown::Bool(b) => (if *b { "TRUE" } else { "FALSE" }).to_string(),
-        Shown::String { text, cut } => {
-            let q = format!("{text:?}");
-            if *cut {
-                format!("{}...\"", &q[..q.len() - 1])
-            } else {
-                q
-            }
-        }
-        Shown::Sensitive => "<sensitive>".to_string(),
-        Shown::Absent => "NULL".to_string(),
-        Shown::Missing => "NA".to_string(),
-        Shown::Kind(k) => k.clone(),
-        Shown::Length(_) | Shown::Dim(_) | Shown::Other => return None,
-    })
 }
 
 /// The line of a value of a diagnosis at `path`, as R writes it: `lo = 2`,

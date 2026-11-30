@@ -14,7 +14,9 @@ use rtemis_r8::validate::ValueError;
 use crate::declare::registry;
 use crate::fieldtype::in_r;
 use crate::rview::{RView, is_null};
-use crate::values::{RSyntax, r_path, shown_text, shown_value};
+use crate::values::shown_text;
+use rtemis_r8::problem::RSyntax;
+use rtemis_r8::problem::r::{r_path, shown_value};
 
 fn fail(m: impl Into<String>) -> Error {
     Error::Other(m.into())

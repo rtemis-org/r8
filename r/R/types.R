@@ -22,7 +22,7 @@
 #' @noRd
 declared <- function(x) {
   if (is.character(x)) {
-    r8_abort(x, class = "r8_declaration_error")
+    r8_fail("field_type_refused", message = x)
   }
   x
 } # /R8::declared
@@ -32,15 +32,17 @@ declared <- function(x) {
 #'
 #' @param x The argument.
 #' @param arg Character: Its name.
-#' @param class Character: The class of the error.
+#' @param key Character: The key of the error: `"check_flag"` for an argument of
+#'   a declaration, `"check_flag_argument"` for an argument of a function's
+#'   options, and `"check_flag_type"` for an argument of the wrong kind.
 #'
-#' @return `x`; signals an error of `class`.
+#' @return `x`; signals the error of `key`.
 #'
 #' @keywords internal
 #' @noRd
-check_flag <- function(x, arg, class = "r8_declaration_error") {
+check_flag <- function(x, arg, key = "check_flag") {
   if (!isTRUE(x) && !isFALSE(x)) {
-    r8_fail("check_flag", arg = arg, class = class)
+    r8_fail(key, arg = arg)
   }
   x
 } # /R8::check_flag
@@ -284,8 +286,7 @@ dyn <- function(trait) {
       r8_fail(
         "dyn_generic_dispatch",
         method = attr(trait, "r8_method"),
-        n = length(attr(trait, "r8_dispatch")),
-        class = "r8_declaration_error"
+        n = length(attr(trait, "r8_dispatch"))
       )
     }
     return(structure(
@@ -302,18 +303,16 @@ dyn <- function(trait) {
   if (inherits(trait, "r8_struct_type")) {
     r8_fail(
       "dyn_of_struct",
-      name = attr(trait, "r8_name"),
-      class = "r8_declaration_error"
+      name = attr(trait, "r8_name")
     )
   }
   if (inherits(trait, "r8_enum_type")) {
     r8_fail(
       "dyn_of_enum",
-      name = attr(trait, "r8_name"),
-      class = "r8_declaration_error"
+      name = attr(trait, "r8_name")
     )
   }
-  r8_fail("dyn_dyn_takes_trait", class = "r8_declaration_error")
+  r8_fail("dyn_dyn_takes_trait")
 } # /R8::dyn
 
 
@@ -343,16 +342,16 @@ dyn <- function(trait) {
 #' @export
 subtype <- function(struct) {
   if (inherits(struct, "r8_trait") || inherits(struct, "r8_generic")) {
-    r8_fail("subtype_of_trait", class = "r8_declaration_error")
+    r8_fail("subtype_of_trait")
   }
   if (!inherits(struct, "r8_struct_type")) {
-    r8_fail("subtype_of_struct", class = "r8_declaration_error")
+    r8_fail("subtype_of_struct")
   }
   ensure_registered(struct)
   name <- attr(struct, "r8_name")
   a <- ancestry(name)
   if (isTRUE(a[["stale"]])) {
-    stale_abort(name, a[["parent"]], "r8_declaration_error")
+    stale_abort(name, a[["parent"]], "stale_abort_declaration")
   }
   structure(list(kind = "subtype", of = name), class = "r8_field_type")
 } # /R8::subtype
@@ -478,8 +477,7 @@ type_matrix <- function(type = NULL, nrow = NULL, ncol = NULL, of = NULL) {
   if (inherits(type, "r8_struct_type")) {
     r8_fail(
       "matrix_of_struct",
-      name = attr(type, "r8_name"),
-      class = "r8_declaration_error"
+      name = attr(type, "r8_name")
     )
   }
   declared(r8_ft_matrix(type, nrow, ncol, NULL, "matrix"))
@@ -500,13 +498,12 @@ type_matrix <- function(type = NULL, nrow = NULL, ncol = NULL, of = NULL) {
 #' @noRd
 struct_columns <- function(kind, of, fn, alone) {
   if (!inherits(of, "r8_struct_type")) {
-    refuse_argument(fn, "of", of, "struct_type", "r8_declaration_error")
+    refuse_argument(fn, "of", of, "struct_columns")
   }
   if (!alone) {
     r8_fail(
       "struct_columns_of_takes_its",
-      fn = fn,
-      class = "r8_declaration_error"
+      fn = fn
     )
   }
   ensure_registered(of)
@@ -615,22 +612,20 @@ type_table <- function(
   ) {
     r8_fail(
       "type_table_type_table_declares",
-      first = first[[1L]],
-      class = "r8_declaration_error"
+      first = first[[1L]]
     )
   }
   if (inherits(columns, "r8_struct_type")) {
     r8_fail(
       "table_of_struct",
-      name = attr(columns, "r8_name"),
-      class = "r8_declaration_error"
+      name = attr(columns, "r8_name")
     )
   }
   if (
     length(columns) > 0L &&
       (is.null(names(columns)) || any(!nzchar(names(columns))))
   ) {
-    r8_fail("type_table_every_field_of", class = "r8_declaration_error")
+    r8_fail("type_table_every_field_of")
   }
   check_flag(open, "open")
   declared(r8_ft_table(columns, open, as_rules(rules)))

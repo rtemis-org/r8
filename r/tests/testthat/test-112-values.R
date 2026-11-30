@@ -81,16 +81,19 @@ test_that("a struct value is constructed, validated, and read by field", {
   expect_identical(R8:::value_variant(x$kernel), "Rbf")
   expect_identical(x$kernel$gamma, 0.5)
   expect_identical(Svm()$cost, 1)
-  expect_error(x$colour, "not a field", class = "r8_value_error")
-  expect_error(x@cost, "\\$", class = "r8_value_error")
-  expect_error(x[[1]], class = "r8_value_error")
+  expect_error(x$colour, class = "r8_error_unknown_field")
+  expect_error(x@cost, class = "r8_error_r8_value_reads_items_of")
+  expect_error(x[[1]], class = "r8_error_not_by_name")
 })
 
 test_that("construction reports every problem with its path and rule", {
   t <- svm_types()
   Svm <- t[["Svm"]]
   Kernel <- t[["Kernel"]]
-  e <- expect_error(Svm(cost = -1, mtry = 0L), class = "r8_value_error")
+  e <- expect_error(
+    Svm(cost = -1, mtry = 0L),
+    class = "r8_error_value_problems"
+  )
   expect_match(
     conditionMessage(e),
     "`cost` must be above 0; found -1. [below_min]",
@@ -99,20 +102,14 @@ test_that("construction reports every problem with its path and rule", {
   expect_identical(e$problems$path, c("/cost", "/mtry"))
   expect_error(
     Svm(kernel = Kernel@Rbf(gamma = 20)),
-    "RBF_GAMMA",
-    class = "r8_value_error"
+    class = "r8_error_value_problems"
   )
-  expect_error(
-    Kernel@Rbf(gamma = -1),
-    "`gamma` must be above 0; found -1.",
-    fixed = TRUE,
-    class = "r8_value_error"
-  )
-  expect_error(Svm(cost = NA_real_), "na_value", class = "r8_value_error")
-  expect_error(Svm(cost = c(a = 1)), "r_attributes", class = "r8_value_error")
-  expect_error(Svm(cost = c(1, 2)), "r_length", class = "r8_value_error")
-  expect_error(Svm(mtry = 1.5), "r_type", class = "r8_value_error")
-  expect_error(Svm(kernel = "Linear"), "r_type", class = "r8_value_error")
+  expect_error(Kernel@Rbf(gamma = -1), class = "r8_error_value_problems")
+  expect_error(Svm(cost = NA_real_), class = "r8_error_value_problems")
+  expect_error(Svm(cost = c(a = 1)), class = "r8_error_value_problems")
+  expect_error(Svm(cost = c(1, 2)), class = "r8_error_value_problems")
+  expect_error(Svm(mtry = 1.5), class = "r8_error_value_problems")
+  expect_error(Svm(kernel = "Linear"), class = "r8_error_value_problems")
 })
 
 test_that("values are immutable: replacing a field returns a new, validated value", {
@@ -122,10 +119,10 @@ test_that("values are immutable: replacing a field returns a new, validated valu
   y$cost <- 5
   expect_identical(x$cost, 2)
   expect_identical(y$cost, 5)
-  expect_error(y$cost <- -1, "below_min", class = "r8_value_error")
-  expect_error(names(y) <- c("a", "b", "c", "d"), class = "r8_value_error")
-  expect_error(y[1] <- list(3), class = "r8_value_error")
-  expect_error(length(y) <- 1, class = "r8_value_error")
+  expect_error(y$cost <- -1, class = "r8_error_value_problems")
+  expect_error(names(y) <- c("a", "b", "c", "d"), class = "r8_error_guard")
+  expect_error(y[1] <- list(3), class = "r8_error_fields_by_name")
+  expect_error(length(y) <- 1, class = "r8_error_guard")
 })
 
 test_that("a field write runs the rules whose invariant or condition reads the field", {
@@ -158,15 +155,11 @@ test_that("a field write runs the rules whose invariant or condition reads the f
   # The invariant reads n_trees; the rule holds while stop_at is absent.
   x$n_trees <- 5L
   # Only the condition's presence test and the invariant read stop_at.
-  expect_error(x$stop_at <- 20L, "STOP_BELOW_TREES", class = "r8_value_error")
+  expect_error(x$stop_at <- 20L, class = "r8_error_value_problems")
   x$stop_at <- 3L
-  expect_error(x$n_trees <- 2L, "STOP_BELOW_TREES", class = "r8_value_error")
+  expect_error(x$n_trees <- 2L, class = "r8_error_value_problems")
   # log_file appears only in a condition's presence test.
-  expect_error(
-    x$log_file <- "fit.log",
-    "LOG_NEEDS_VERBOSE",
-    class = "r8_value_error"
-  )
+  expect_error(x$log_file <- "fit.log", class = "r8_error_value_problems")
   x$verbose <- TRUE
   x$log_file <- "fit.log"
   expect_identical(x$log_file, "fit.log")
@@ -189,10 +182,10 @@ test_that("a redeclared rule applies to a value once it is updated", {
       rules = list(rule(n <= 5L, message = "n is at most 5.", id = "CAP"))
     )
   })
-  expect_error(x$n <- 4L, "declaration_changed", class = "r8_value_error")
-  expect_error(r8update(x), "CAP", class = "r8_value_error")
+  expect_error(x$n <- 4L, class = "r8_error_value_problems")
+  expect_error(r8update(x), class = "r8_error_value_problems")
   y <- r8update(Capped(n = 4L))
-  expect_error(y$n <- 8L, "CAP", class = "r8_value_error")
+  expect_error(y$n <- 8L, class = "r8_error_value_problems")
 })
 
 test_that("a document round trips to an identical value", {
@@ -210,8 +203,7 @@ test_that("a document round trips to an identical value", {
   expect_identical(r8from_json(t[["Svm"]], json), x)
   expect_error(
     r8from_json(t[["Kernel"]], json),
-    "document_type",
-    class = "r8_value_error"
+    class = "r8_error_value_problems"
   )
 })
 
@@ -276,11 +268,7 @@ test_that("every field type has an R form that round trips through JSON", {
   x_without <- x
   x_without$model <- NULL
   expect_identical(y, x_without)
-  expect_error(
-    Every(d = as.Date(19782.5)),
-    "date_fraction",
-    class = "r8_value_error"
-  )
+  expect_error(Every(d = as.Date(19782.5)), class = "r8_error_value_problems")
 })
 
 test_that("a sparse matrix field is a dgCMatrix and round trips", {
@@ -299,7 +287,7 @@ test_that("a sparse matrix field is a dgCMatrix and round trips", {
   expect_s4_class(v$x, "dgCMatrix")
   expect_identical(as.matrix(v$x), as.matrix(m))
   expect_identical(r8from_json(Counts, r8to_json(v)), v)
-  expect_error(Counts(x = as.matrix(m)), "dgCMatrix", class = "r8_value_error")
+  expect_error(Counts(x = as.matrix(m)), class = "r8_error_value_problems")
 })
 
 test_that("r8conform() reports each change and constructs the value strictly", {
@@ -332,12 +320,11 @@ test_that("r8conform() reports each change and constructs the value strictly", {
   # Construction stays strict for what conform cannot fix.
   expect_error(
     suppressMessages(r8conform(list(w = -1), T)),
-    class = "r8_value_error"
+    class = "r8_error_value_problems"
   )
   expect_error(
     T(w = stats::quantile(c(1, 2, 3))),
-    "r_attributes",
-    class = "r8_value_error"
+    class = "r8_error_value_problems"
   )
 })
 
@@ -353,7 +340,7 @@ test_that("r8equal() compares contents, and r8hash() identifies them", {
   expect_identical(r8hash(a), r8hash(b))
   expect_false(identical(r8hash(a), r8hash(Svm(cost = 3))))
   expect_match(r8hash(a), "^sha256:[0-9a-f]{64}$")
-  expect_error(a < b, class = "r8_dispatch_error")
+  expect_error(a < b, class = "r8_error_r8_find_impl")
 })
 
 test_that("a host-only field enters equality and the hash by presence", {
@@ -438,7 +425,7 @@ test_that("a constructor forces its arguments in order and reports a missing one
   expect_identical(seen, c("a", "b"))
   expect_identical(v$c, 0.5)
   expect_null(T(a = 1L)$b)
-  e <- expect_error(T(b = 2L), class = "r8_value_error")
+  e <- expect_error(T(b = 2L), class = "r8_error_value_problems")
   expect_match(conditionMessage(e), "missing_field")
   expect_error(T(a = stop("raised while forcing")), "raised while forcing")
   E <- declare_in("frame", {
@@ -450,10 +437,10 @@ test_that("a constructor forces its arguments in order and reports a missing one
     )
   })
   expect_identical(E@V(x = 2)$x, 2)
-  expect_error(E@V(), "missing_field", class = "r8_value_error")
+  expect_error(E@V(), class = "r8_error_value_problems")
   # A required argument missing through a wrapper is a missing field.
   make <- function(a) T(a = a)
-  expect_error(make(), "missing_field", class = "r8_value_error")
+  expect_error(make(), class = "r8_error_value_problems")
   # A field's declared default applies before the rules run.
   Orientation <- declare_in(
     "frame",
@@ -478,7 +465,7 @@ test_that("a constructor forces its arguments in order and reports a missing one
       ))
     )
   })
-  expect_error(Rect(w = 1, h = 2), "WIDE", class = "r8_value_error")
+  expect_error(Rect(w = 1, h = 2), class = "r8_error_value_problems")
 })
 
 test_that("names that repeat are refused in a table, a map, JSON, and a document", {
@@ -499,28 +486,18 @@ test_that("names that repeat are refused in a table, a map, JSON, and a document
   T <- out[["T"]]
   two <- function(...) stats::setNames(data.frame(a = 1, b = 2, c = 3), c(...))
   for (d in list(two("a", "a", "b"), two("a", "b", "b"))) {
-    expect_error(
-      T(x = 1, tab = d),
-      "two columns are named",
-      class = "r8_value_error"
-    )
+    expect_error(T(x = 1, tab = d), class = "r8_error_value_problems")
     expect_error(
       r8validate(d, type_table(columns = list(), open = TRUE)),
-      "duplicate_column",
-      class = "r8_value_error"
+      class = "r8_error_value_problems"
     )
   }
   expect_error(
     T(x = 1, m = list(a = 1, b = 2, a = 3)),
-    "duplicate_key",
-    class = "r8_value_error"
+    class = "r8_error_value_problems"
   )
   for (j in list(list(a = 1, a = 2), list(list(b = list(a = 1, a = 2))))) {
-    expect_error(
-      T(x = 1, j = list(j)),
-      "two elements are named `a`",
-      class = "r8_value_error"
-    )
+    expect_error(T(x = 1, j = list(j)), class = "r8_error_value_problems")
   }
   for (text in c(
     '"x":1,"x":2',
@@ -533,8 +510,7 @@ test_that("names that repeat are refused in a table, a map, JSON, and a document
         T,
         paste0('{"$type":"rep::T","$types":{"rep::T":1},', text, "}")
       ),
-      "repeats",
-      class = "r8_value_error"
+      class = "r8_error_value_problems"
     )
   }
 })

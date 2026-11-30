@@ -187,10 +187,17 @@ scenario(
       info = info
     )
     expect_true(
-      paste("refit_refused", strrep("r8_argument_error ", 4L)) %in% out,
+      paste(
+        "refit_refused",
+        strrep("r8_error_value_problems_argument ", 4L)
+      ) %in%
+        out,
       info = info
     )
-    expect_true("scaled 6 4 square r8_argument_error " %in% out, info = info)
+    expect_true(
+      "scaled 6 4 square r8_error_value_problems_argument " %in% out,
+      info = info
+    )
     expect_true("required TRUE " %in% out, info = info)
     expect_true("grid 4 b 1 4 b 1 4 b 1 TRUE TRUE " %in% out, info = info)
     expect_true(

@@ -70,22 +70,22 @@ test_that("x[names] reads fields by name", {
   expect_identical(w["lo"], list(lo = 1))
   expect_identical(w[c("label", "lo")], list(label = NULL, lo = 1))
   expect_identical(w[character()], structure(list(), names = character()))
-  e <- expect_error(w["nope"], class = "r8_value_error")
+  e <- expect_error(w["nope"], class = "r8_error_unknown_field")
   expect_identical(
     conditionMessage(e),
-    "`nope` is not a field of `idiom2::Window`. Fields: lo, hi, label."
+    "`nope` is not a field of `idiom2::Window`. Fields: lo, hi, label. [unknown_field]"
   )
-  expect_error(w[c("lo", "nope")], "`nope`", class = "r8_value_error")
-  expect_error(w[NA_character_], class = "r8_value_error")
-  e <- expect_error(t$Shape@Empty["r"], class = "r8_value_error")
+  expect_error(w[c("lo", "nope")], class = "r8_error_unknown_field")
+  expect_error(w[NA_character_], class = "r8_error_unknown_field")
+  e <- expect_error(t$Shape@Empty["r"], class = "r8_error_unknown_field")
   expect_match(conditionMessage(e), "which has no fields", fixed = TRUE)
-  expect_error(w[], class = "r8_value_error")
-  expect_error(w["lo", "hi"], class = "r8_value_error")
-  expect_error(w["lo", drop = TRUE], class = "r8_value_error")
+  expect_error(w[], class = "r8_error_not_by_name")
+  expect_error(w["lo", "hi"], class = "r8_error_not_by_name")
+  expect_error(w["lo", drop = TRUE], class = "r8_error_not_by_name")
   for (i in list(1, 1L, -1, TRUE, NULL, factor("lo"), list("lo"), quote(lo))) {
-    expect_error(w[i], class = "r8_value_error")
+    expect_error(w[i], class = "r8_error_not_by_name")
   }
-  expect_error(head(w, 1), class = "r8_value_error")
+  expect_error(head(w, 1), class = "r8_error_not_by_name")
   # R's other reads of a value are as they were.
   expect_identical(names(w), c("lo", "hi", "label"))
   expect_length(w, 3L)

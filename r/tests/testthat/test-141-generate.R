@@ -206,8 +206,7 @@ test_that("a field of any implementor of a trait renders as dyn()", {
       list(kind = "dyn", trait = "elsewhere::Figure"),
       "gen_dyn"
     ),
-    "`elsewhere::Figure` belongs to another namespace",
-    class = "r8_declaration_error"
+    class = "r8_error_type_ref"
   )
 })
 
@@ -310,8 +309,7 @@ test_that("a change to an inherited field without an R form is refused", {
   ir[["fields"]][[1L]][["description"]] <- "The lower end."
   expect_error(
     R8:::render_struct(ir, "gen_changed", rust_stored = FALSE),
-    "`gen_changed::Window` changes `sensitive` and `description` of the inherited field `lo`",
-    class = "r8_declaration_error"
+    class = "r8_error_inherited_field_changed"
   )
 })
 
@@ -460,8 +458,8 @@ test_that("json_ir() carries JSON into the IR as written", {
     R8:::r8_ir_json(unclass(r)),
     '{"id":"BIG","invariant":{">":[{"var":"a"},9007199254740993]},"message":"m"}'
   )
-  expect_error(json_ir("{not json"), class = "r8_declaration_error")
-  expect_error(json_ir(c("1", "2")), class = "r8_declaration_error")
+  expect_error(json_ir("{not json"), class = "r8_error_json_ir_text_of_json")
+  expect_error(json_ir(c("1", "2")), class = "r8_error_json_ir_text_is_one")
   expect_output(print(json_ir("[1, 2]")), "<r8 json_ir> [1, 2]", fixed = TRUE)
 })
 
@@ -470,8 +468,8 @@ test_that("a Rust-stored type constructs values once its codec is registered", {
     new_struct("S", fields = list(x = type_double()), storage = "rust")
   })
   expect_identical(attr(S, "r8_storage"), "rust")
-  expect_error(S(x = 1), class = "r8_codec_missing_error")
-  expect_error(r8from_json(S, '{"x": 1}'), class = "r8_codec_missing_error")
+  expect_error(S(x = 1), class = "r8_error_codec_missing")
+  expect_error(r8from_json(S, '{"x": 1}'), class = "r8_error_codec_missing")
 })
 
 test_that("registration lists every difference between R declarations and the exports", {
@@ -482,7 +480,7 @@ test_that("registration lists every difference between R declarations and the ex
   )
   err <- expect_error(
     R8:::check_exports("p", compared, rust_stored = c("p::D")),
-    class = "r8_declaration_error"
+    class = "r8_error_declarations_differ_exports"
   )
   msg <- conditionMessage(err)
   expect_match(
@@ -509,7 +507,7 @@ test_that("registration lists every difference between R declarations and the ex
   ))
   expect_error(
     R8:::check_exports("p", NULL, rust_stored = "p::A"),
-    class = "r8_declaration_error"
+    class = "r8_error_declarations_differ_exports"
   )
 })
 
@@ -525,8 +523,8 @@ test_that("a Rust-stored enum's variants and unit values wait for its codec", {
     )
   })
   expect_identical(attr(E, "r8_storage"), "rust")
-  expect_error(E@A(x = 1), class = "r8_codec_missing_error")
-  expect_error(E@B, class = "r8_codec_missing_error")
+  expect_error(E@A(x = 1), class = "r8_error_codec_missing")
+  expect_error(E@B, class = "r8_error_codec_missing")
   lines <- R8:::render_enum(
     R8:::type_ir(E),
     "gen_rust_enum",

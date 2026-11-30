@@ -46,8 +46,9 @@ limits <- function(below = NULL, above = NULL) {
 #' A text with a digit that does not fit is listed in `unread`, where
 #' [r8set_types()] stops until `recode_in`, `na_strings_in`, or `limits` names it.
 #'
-#' @param x A table: a data frame, an R8 table, or a named list of vectors of one
-#'   length.
+#' @param x A value of `dyn(R8::Tabular)`: a data frame, an R8 table, or an object
+#'   of another class that implements [R8::Tabular]. `do.call(R8::Raven, x)` makes a
+#'   table of a named list of columns.
 #' @param infer_types Character \{"smart", "strict"\}: How the columns of text are
 #'   read, as [r8read_table()] reads them.
 #' @param na_strings,na_strings_in,recode_in,limits,limits_in,categorical_text_max_levels,categorical_integer_max_levels,time_zone
@@ -87,7 +88,7 @@ r8infer <- function(
   time_zone = "UTC"
 ) {
   check_string(infer_types, "infer_types", c("smart", "strict"))
-  columns <- table_columns(x)
+  columns <- table_columns(x, "r8infer")
   read <- read_columns(
     columns,
     NULL,
@@ -136,8 +137,9 @@ r8infer <- function(
 #' `keep_text_in` keeps the original texts of the columns it names, each in a column
 #' `<name>.text` after it, as [r8read_table()] keeps them.
 #'
-#' @param x A table: a data frame, an R8 table, or a named list of vectors of one
-#'   length.
+#' @param x A value of `dyn(R8::Tabular)`: a data frame, an R8 table, or an object
+#'   of another class that implements [R8::Tabular]. `do.call(R8::Raven, x)` makes a
+#'   table of a named list of columns.
 #' @param types Optional named list: The types of columns, by name, as
 #'   `columns` of [R8::new_table_type()] takes them, or `$types` of [r8infer()]:
 #'   `list(id = type_integer(), glucose = option(type_double(min = 0)))`.
@@ -175,7 +177,7 @@ r8set_types <- function(
 ) {
   verbosity <- check_verbosity(verbosity)
   check_string(infer_types, "infer_types", c("none", "strict", "smart"))
-  columns <- table_columns(x)
+  columns <- table_columns(x, "r8set_types")
   taken <- intersect(
     paste0(check_column_names(keep_text_in, "keep_text_in"), ".text"),
     names(columns)
@@ -249,29 +251,42 @@ r8set_types <- function(
 # %% table_columns ----
 #' The columns of a table
 #'
-#' @param x A data frame, an R8 table, or a named list of vectors of one length.
+#' @param x A value of `dyn(R8::Tabular)`.
+#' @param fun Character: The function whose argument `x` is, for messages.
 #'
 #' @return Named list of vectors; signals `r8_argument_error`.
 #'
 #' @keywords internal
 #' @noRd
-table_columns <- function(x) {
-  columns <- if (is.data.frame(x) || inherits(x, "r8_table")) {
-    as.list(x)
-  } else {
-    x
-  }
-  ok <- is.list(columns) &&
-    length(columns) > 0L &&
-    !is.null(names(columns)) &&
-    all(nzchar(names(columns))) &&
-    !anyDuplicated(names(columns)) &&
-    all(vapply(columns, function(v) is.atomic(v) && is.null(dim(v)), NA)) &&
-    length(unique(lengths(columns))) == 1L
-  if (!ok) {
+table_columns <- function(x, fun) {
+  columns <- R8::.tabular_columns(x, fun)
+  keys <- names(columns)
+  vectors <- vapply(columns, function(v) is.atomic(v) && is.null(dim(v)), NA)
+  if (length(columns) == 0L) {
     io_abort(
-      "`x` is a table: a data frame, an R8 table, or a named list of vectors of one ",
-      "length.",
+      "`x` has no column; ",
+      fun,
+      "() reads a table of one column or more.",
+      class = "r8_argument_error"
+    )
+  }
+  if (anyDuplicated(keys) > 0L) {
+    io_abort(
+      "`x` has two columns named `",
+      keys[[anyDuplicated(keys)]],
+      "`; ",
+      fun,
+      "() reads columns of distinct names.",
+      class = "r8_argument_error"
+    )
+  }
+  if (!all(vectors) || length(unique(lengths(columns))) != 1L) {
+    io_abort(
+      "`x` has the column `",
+      keys[!vectors | lengths(columns) != length(columns[[1L]])][[1L]],
+      "`, which is not a vector of one element for each row; ",
+      fun,
+      "() reads columns of vectors.",
       class = "r8_argument_error"
     )
   }

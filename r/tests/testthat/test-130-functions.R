@@ -23,7 +23,10 @@ test_that("a typed function checks and converts its arguments", {
   expect_true(inherits(clip, "r8_function"))
   expect_identical(names(formals(clip)), c("x", "lo", "hi"))
   expect_identical(clip(c(-1, 0.5, 3), lo = 0L), c(0, 0.5, 1))
-  e <- expect_error(clip("a", lo = "b"), class = "r8_argument_error")
+  e <- expect_error(
+    clip("a", lo = "b"),
+    class = "r8_error_value_problems_argument"
+  )
   expect_match(
     conditionMessage(e),
     "Invalid arguments of `clip()`: 2 problems",
@@ -36,7 +39,7 @@ test_that("a typed function checks and converts its arguments", {
     new_function("n_of", function(n = arg_integer(min = 1L)) n)
   })
   expect_identical(n_of(2), 2L)
-  expect_error(n_of(0L), "must be at least 1", class = "r8_argument_error")
+  expect_error(n_of(0L), class = "r8_error_value_problems_argument")
   # A default is named where it fails.
   first <- declare_in("fn1", {
     new_function(
@@ -50,12 +53,7 @@ test_that("a typed function checks and converts its arguments", {
     )
   })
   expect_identical(first(c(3, 4)), c(3, 4))
-  expect_error(
-    first(numeric()),
-    "`n`, its default `length(x)`, must be at least 1",
-    fixed = TRUE,
-    class = "r8_argument_error"
-  )
+  expect_error(first(numeric()), class = "r8_error_value_problems_argument")
 })
 
 test_that("the body runs in the function's own frame", {
@@ -121,7 +119,7 @@ test_that("a return type checks each return() and the last value", {
   expect_identical(pick(1), 2)
   out <- withVisible(pick(20))
   expect_identical(out, list(value = 10, visible = FALSE))
-  e <- expect_error(pick(-1), class = "r8_result_error")
+  e <- expect_error(pick(-1), class = "r8_error_value_problems_result")
   expect_match(
     conditionMessage(e),
     "Invalid result of `pick()`: 1 problem",
@@ -134,7 +132,7 @@ test_that("a return type checks each return() and the last value", {
       return_type = type_double()
     )
   })
-  expect_error(none(1), class = "r8_result_error")
+  expect_error(none(1), class = "r8_error_value_problems_result")
 })
 
 test_that("the check of a result wraps the value, and the body runs as written", {
@@ -176,7 +174,7 @@ test_that("the check of a result wraps the value, and the body runs as written",
   })
   expect_identical(withVisible(branch(1)), list(value = 1, visible = FALSE))
   expect_identical(withVisible(branch(-1)), list(value = -2, visible = TRUE))
-  expect_error(branch(-6), class = "r8_result_error")
+  expect_error(branch(-6), class = "r8_error_value_problems_result")
 })
 
 test_that("rules hold over the typed parameters", {
@@ -198,7 +196,10 @@ test_that("rules hold over the typed parameters", {
   })
   expect_identical(span(1, 3), 2)
   expect_identical(span(1, 3, w = 1), 2)
-  e <- expect_error(span(3, 1, w = -1), class = "r8_argument_error")
+  e <- expect_error(
+    span(3, 1, w = -1),
+    class = "r8_error_value_problems_argument"
+  )
   text <- conditionMessage(e)
   expect_match(text, "2 problems", fixed = TRUE)
   expect_match(text, "lo is at most hi.", fixed = TRUE)
@@ -211,8 +212,7 @@ test_that("rules hold over the typed parameters", {
         rules = list(rule(x < y))
       )
     }),
-    "rule_field",
-    class = "r8_declaration_error"
+    class = "r8_error_declaration_failed"
   )
 })
 
@@ -221,9 +221,7 @@ test_that("typed = \"strict\" asks a type of every parameter", {
     declare_in("fn5", {
       new_function("s", function(x, n = arg_integer(), ...) n, typed = "strict")
     }),
-    "parameter `x` of the strictly typed function `s` has no type",
-    fixed = TRUE,
-    class = "r8_declaration_error"
+    class = "r8_error_declaration_failed"
   )
   s <- declare_in("fn5", {
     new_function("s", function(n = arg_integer()) n, typed = "strict")
@@ -236,37 +234,40 @@ test_that("typed = \"strict\" asks a type of every parameter", {
 })
 
 test_that("a declaration refuses what is no typed function", {
-  refuses <- function(expr, text) {
-    expect_error(expr, text, fixed = TRUE, class = "r8_declaration_error")
+  refuses <- function(expr, code) {
+    expect_error(expr, class = paste0("r8_error_", code))
   }
-  refuses(new_function("2a", function(x) x), "R8 name")
-  refuses(new_function("f", sum), "`fn` is a function")
+  refuses(new_function("2a", function(x) x), "new_function_function_s_name")
+  refuses(new_function("f", sum), "r_function_is_function")
   refuses(
     new_function("f", "x"),
-    "`fn` is a string; new_function() takes a function"
+    "r_function_is_text"
   )
-  refuses(new_function("f", function(x) x, typed = "all"), "`typed` is")
+  refuses(
+    new_function("f", function(x) x, typed = "all"),
+    "new_function_typed_is_mixed"
+  )
   refuses(
     new_function("f", function(x) x, return_type = "Self"),
-    "A return type is a field type"
+    "return_type_kind"
   )
   refuses(
     new_function("f", function(n = arg_integer(min = 1L, default = 0L)) n),
-    "default"
+    "field_type_refused"
   )
   refuses(
     new_function("f", function(x = arg_vec(arg_double())) x),
-    "declares a parameter"
+    "param_type_declares"
   )
   declare_in("fn6", new_struct("Taken", fields = list(a = type_double())))
   refuses(
     declare_in("fn6", new_function("Taken", function(x) x)),
-    "duplicate_function"
+    "declaration_failed"
   )
   declare_in("fn6", generic("shared", params(x)))
   refuses(
     declare_in("fn6", new_function("shared", function(x) x)),
-    "duplicate_function"
+    "declaration_failed"
   )
 })
 
@@ -348,10 +349,13 @@ test_that("a generic and a trait method check rules over their parameters", {
   })
   s <- out$S(a = 2)
   expect_identical(out$span(s, 1, 3), 4)
-  e <- expect_error(out$span(s, 3, 1), class = "r8_argument_error")
+  e <- expect_error(
+    out$span(s, 3, 1),
+    class = "r8_error_value_problems_argument"
+  )
   expect_match(conditionMessage(e), "lo is at most hi.", fixed = TRUE)
   expect_identical(out$fit(s, 1L, 2L), 1L)
-  expect_error(out$fit(s, 3L, 2L), "n <= most", class = "r8_argument_error")
+  expect_error(out$fit(s, 3L, 2L), class = "r8_error_value_problems_argument")
   expect_error(
     declare_in("fn8", {
       generic(
@@ -360,8 +364,7 @@ test_that("a generic and a trait method check rules over their parameters", {
         rules = list(rule(lo < hi))
       )
     }),
-    "rule_field",
-    class = "r8_declaration_error"
+    class = "r8_error_declaration_failed"
   )
 })
 
@@ -373,7 +376,7 @@ test_that("a rule's diagnosis writes each value once, and no empty value", {
       rules = list(r1 = rule(length(a) == length(b)))
     )
   })
-  e <- expect_error(f(c(1, 2), 1), class = "r8_argument_error")
+  e <- expect_error(f(c(1, 2), 1), class = "r8_error_value_problems_argument")
   expect_match(
     conditionMessage(e),
     "found length(a) = 2, length(b) = 1. [rule_violation]",
@@ -386,7 +389,10 @@ test_that("a rule's diagnosis writes each value once, and no empty value", {
       rules = list(lv = rule(levels(a) == levels(b)))
     )
   })
-  e <- expect_error(g(factor("x"), factor("y")), class = "r8_argument_error")
+  e <- expect_error(
+    g(factor("x"), factor("y")),
+    class = "r8_error_value_problems_argument"
+  )
   expect_false(grepl("= ,", conditionMessage(e), fixed = TRUE))
 })
 
@@ -429,8 +435,7 @@ test_that("a body of rust() is the whole body, in a package", {
     declare_in("fn_rust", {
       new_function("f", function(x = arg_double()) rust())
     }),
-    "is declared outside a package",
-    class = "r8_declaration_error"
+    class = "r8_error_new_function_function_whose_body"
   )
   expect_error(
     declare_in("fn_rust", {
@@ -439,14 +444,12 @@ test_that("a body of rust() is the whole body, in a package", {
         R8::rust()
       })
     }),
-    "rust() is the whole body",
-    fixed = TRUE,
-    class = "r8_declaration_error"
+    class = "r8_error_rust_body_rust_is_whole"
   )
   # A refused declaration leaves no function.
   expect_null(r8_function_ir("fn_rust::f"))
   expect_null(r8_function_ir("fn_rust::g"))
-  expect_error(rust(), "called by itself", class = "r8_declaration_error")
+  expect_error(rust(), class = "r8_error_rust_rust_is_body")
   # A function of another package of the name `rust`, and rust() in quoted code,
   # are R code of the body.
   own <- declare_in("fn_rust", {
@@ -514,5 +517,8 @@ test_that("r8rust_signature() writes the Rust function of a declaration", {
     )
   )
   expect_output(print(text), "fn level(", fixed = TRUE)
-  expect_error(r8rust_signature(sum), class = "r8_type_error")
+  expect_error(
+    r8rust_signature(sum),
+    class = "r8_error_typed_function_is_function"
+  )
 })

@@ -29,7 +29,7 @@ r8ancestors <- function(type) {
   name <- type_name_of(type)
   a <- ancestry(name)
   if (isTRUE(a[["stale"]])) {
-    stale_abort(name, a[["parent"]], "r8_type_error")
+    stale_abort(name, a[["parent"]])
   }
   a[["ancestors"]]
 } # /R8::r8ancestors
@@ -106,15 +106,14 @@ r8upcast <- function(x, type) {
   }
   a <- ancestry(source)
   if (isTRUE(a[["stale"]])) {
-    stale_abort(source, a[["parent"]], "r8_type_error")
+    stale_abort(source, a[["parent"]])
   }
   if (!target %in% a[["ancestors"]]) {
     r8_fail(
       "not_ancestor",
       target = target,
       source = source,
-      ancestors = a[["ancestors"]],
-      class = "r8_type_error"
+      ancestors = a[["ancestors"]]
     )
   }
   if (identical(attr(type, "r8_storage"), "rust")) {
@@ -163,10 +162,10 @@ r8next_impl <- function(...) {
   caller <- sys.function(sys.parent())
   provider <- attr(caller, "r8_provider")
   if (is.null(provider)) {
-    r8_fail("r8next_impl_r8next_impl_is", class = "r8_dispatch_error")
+    r8_fail("r8next_impl_r8next_impl_is")
   }
   if (identical(provider[[1L]], "R8::From")) {
-    r8_fail("r8next_impl_from_impl_has", class = "r8_dispatch_error")
+    r8_fail("r8next_impl_from_impl_has")
   }
   frame <- parent.frame()
   formal_names <- names(formals(caller))
@@ -206,8 +205,7 @@ r8next_impl <- function(...) {
       trait_name = trait_name,
       method = method,
       types = vapply(values, value_type_text, character(1)),
-      after = after,
-      class = "r8_dispatch_error"
+      after = after
     )
   }
   args <- list()
@@ -287,8 +285,7 @@ next_in_chain <- function(trait_name, method, x, after) {
       r8_fail(
         "next_in_chain_r8next_impl_continues",
         after = after,
-        type = type,
-        class = "r8_dispatch_error"
+        type = type
       )
     }
   } else {
@@ -351,8 +348,7 @@ chosen_impl <- function(trait_name, method, dispatch, values, chosen) {
     r8_fail(
       "trait_no_impl_for",
       trait_name = trait_name,
-      positions = positions,
-      class = "r8_dispatch_error"
+      positions = positions
     )
   }
   for (i in seq_along(positions)) {
@@ -364,8 +360,7 @@ chosen_impl <- function(trait_name, method, dispatch, values, chosen) {
         trait_name = trait_name,
         positions = positions,
         arg = dispatch[[i]],
-        type = value_type_text(v),
-        class = "r8_dispatch_error"
+        type = value_type_text(v)
       )
     }
   }

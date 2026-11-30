@@ -41,8 +41,7 @@ call_functions <- function(functions, fun) {
       r8_fail(
         "document_parameters",
         q = q,
-        undocumented = undocumented,
-        class = "r8_type_error"
+        undocumented = undocumented
       )
     }
   }
@@ -69,7 +68,7 @@ function_undocumented <- function(f) {
   if (is.null(out)) {
     record <- attr(f, "r8_record")
     if (is.null(record)) {
-      r8_fail("function_undocumented", q = q, class = "r8_dispatch_error")
+      r8_fail("function_undocumented", q = q)
     }
     register_records(list(record))
     out <- r8_function_undocumented(q)
@@ -202,7 +201,7 @@ r8call_from_json <- function(functions, json, load = NULL) {
       "Invalid arguments of",
       paste0(sub("^.*::", "", q), "()"),
       errors,
-      class = c("r8_argument_error", "r8_value_error")
+      key = "value_problems_argument"
     )
   }
   # The call names its arguments by symbols bound in its own environment, so
@@ -248,7 +247,7 @@ r8call_to_json <- function(...) {
   nms <- ...names()
   f <- if (...length() > 0L && (is.null(nms) || !nzchar(nms[[1L]]))) ..1
   if (!inherits(f, "r8_function")) {
-    r8_fail("r8call_to_json_first_argument_without", class = "r8_type_error")
+    r8_fail("r8call_to_json_first_argument_without")
   }
   fs <- call_functions(list(f), "r8call_to_json")
   q <- names(fs)
@@ -262,8 +261,7 @@ r8call_to_json <- function(...) {
         "call_arguments_invalid",
         q = q,
         condition = conditionMessage(cond),
-        params = names(formals(f)),
-        class = c("r8_argument_error", "r8_value_error")
+        params = names(formals(f))
       )
     }
   )
@@ -274,7 +272,7 @@ r8call_to_json <- function(...) {
       paste0(sub("^.*::", "", q), "()"),
       res[["errors"]],
       inputs = args,
-      class = c("r8_argument_error", "r8_value_error")
+      key = "value_problems_argument"
     )
   }
   structure(res[["json"]], class = "json")
@@ -295,9 +293,8 @@ undocumented_abort <- function(errors, fs) {
   at <- which(errors[["code"]] == "function_undocumented")
   if (length(at) > 0L) {
     r8_fail(
-      "refused_period",
-      message = errors[["message"]][[at[[1L]]]],
-      class = "r8_type_error"
+      "refused_period_type",
+      message = errors[["message"]][[at[[1L]]]]
     )
   }
   invisible(NULL)

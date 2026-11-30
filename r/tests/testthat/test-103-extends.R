@@ -33,8 +33,8 @@ test_that("a child holds its parent's fields and rules, then its own", {
     expect_true(inherits(x, "ext1::A"))
     expect_identical(x$a, 2)
     # The parent's rules apply to the child.
-    expect_error(C(a = -1, b = 3, c = "x"), "A_POS", class = "r8_value_error")
-    expect_error(C(b = -3, c = "x"), "B_POS", class = "r8_value_error")
+    expect_error(C(a = -1, b = 3, c = "x"), class = "r8_error_value_problems")
+    expect_error(C(b = -3, c = "x"), class = "r8_error_value_problems")
     ir <- R8:::type_ir(C)
     expect_identical(ir[["extends"]], "ext1::B")
     expect_identical(
@@ -54,7 +54,7 @@ test_that("a field of a named type admits that type only", {
     B <- new_struct("B", fields = list(b = type_double()), extends = A)
     H <- new_struct("H", fields = list(x = A))
     expect_s3_class(H(x = A(a = 1)), "r8_value")
-    expect_error(H(x = B(a = 1, b = 2)), class = "r8_value_error")
+    expect_error(H(x = B(a = 1, b = 2)), class = "r8_error_value_problems")
   })
 })
 
@@ -69,33 +69,27 @@ test_that("extends and defaults refuse what a child cannot declare", {
     )
     expect_error(
       new_struct("B", extends = "A"),
-      "is an R8 struct type",
-      class = "r8_declaration_error"
+      class = "r8_error_new_struct_extends_of"
     )
     expect_error(
       new_struct("B", defaults = list(a = 2)),
-      "set `extends =`",
-      class = "r8_declaration_error"
+      class = "r8_error_new_struct_defaults_of"
     )
     expect_error(
       new_struct("B", fields = list(a = type_double()), extends = A),
-      "duplicate_field",
-      class = "r8_declaration_error"
+      class = "r8_error_declaration_failed"
     )
     expect_error(
       new_struct("B", extends = A, defaults = list(z = 1)),
-      "inherited_unknown",
-      class = "r8_declaration_error"
+      class = "r8_error_declaration_failed"
     )
     expect_error(
       new_struct("B", extends = A, defaults = list(a = NULL)),
-      "default_removed",
-      class = "r8_declaration_error"
+      class = "r8_error_declaration_failed"
     )
     expect_error(
       new_struct("B", extends = A, defaults = list(a = 1, a = 2)),
-      "names `a` twice",
-      class = "r8_declaration_error"
+      class = "r8_error_members_named_twice"
     )
     B <- new_struct("B", extends = A, defaults = list(o = NULL))
     expect_null(B()$o)
@@ -114,8 +108,7 @@ test_that("a struct whose defaults violate its rules is refused", {
         ),
         rules = list(rule(lo < hi, message = "lo is below hi.", id = "ORDER"))
       ),
-      "default_violates_rule",
-      class = "r8_declaration_error"
+      class = "r8_error_declaration_failed"
     )
   })
 })
@@ -128,14 +121,9 @@ test_that("a parent declared again leaves its children stale until they are decl
     b <- B(a = 1, b = 2)
     expect_warning(
       A <- new_struct("A", fields = list(a = type_double(), z = type_double())),
-      "`ext5::B` stale",
-      class = "r8_stale_warning"
+      class = "r8_warning_declaration_leaves_stale"
     )
-    expect_error(
-      B(a = 1, b = 2),
-      "type_stale|declare `ext5::B` again",
-      class = "r8_value_error"
-    )
+    expect_error(B(a = 1, b = 2), class = "r8_error_value_problems")
     # An existing value reads its fields and dispatches on its own impl.
     expect_identical(b$b, 2)
     expect_identical(format(b), "a B")

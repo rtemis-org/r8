@@ -74,12 +74,12 @@ r8check <- function(
       limit != round(limit) ||
       limit > .Machine[["integer.max"]]
   ) {
-    refuse_argument("r8check", "limit", limit, "rows", "r8_argument_error")
+    refuse_argument("r8check", "limit", limit, "rows")
   }
   against <- checked_against(type, rules, "r8check")
   type <- against[["type"]]
   if (!is.null(type) && !is_table_type(type)) {
-    refuse_argument("r8check", "type", type, "check_type", "r8_argument_error")
+    refuse_argument("r8check", "type", type, "check_type")
   }
   table <- table_given(x, "r8check")
   res <- r8_report(
@@ -90,7 +90,7 @@ r8check <- function(
     as.integer(limit)
   )
   if (is.character(res)) {
-    r8_fail("refused_sentence", message = res, class = "r8_argument_error")
+    r8_fail("refused_sentence", message = res)
   }
   table_report(res, against)
 } # /R8::r8check
@@ -128,7 +128,7 @@ r8check <- function(
 #'
 #' @export
 r8validate <- function(x, type = NULL, rules = NULL, complete = FALSE) {
-  check_flag(complete, "complete", "r8_argument_error")
+  check_flag(complete, "complete", "check_flag_argument")
   if (!is.null(type) || !is.null(rules)) {
     name <- substitute(x)
     name <- if (is.symbol(name)) as.character(name) else "x"
@@ -139,12 +139,11 @@ r8validate <- function(x, type = NULL, rules = NULL, complete = FALSE) {
           "r8validate",
           "type",
           held[["type"]],
-          "check_type",
-          "r8_argument_error"
+          "check_type"
         )
       }
       if (!is_tabular(x)) {
-        refuse_argument("r8validate", "x", x, "tabular", "r8_argument_error")
+        refuse_argument("r8validate", "x", x, "tabular")
       }
       report <- r8check(x, held[["type"]], held[["rules"]], limit = 5L)
       if (!report_holds(report)) {
@@ -152,7 +151,6 @@ r8validate <- function(x, type = NULL, rules = NULL, complete = FALSE) {
           "report_invalid",
           name = name,
           lines = report_lines(report),
-          class = "r8_value_error",
           data = list(report = report)
         )
       }
@@ -186,8 +184,7 @@ r8validate <- function(x, type = NULL, rules = NULL, complete = FALSE) {
         "pending_fields",
         type = value_type(x),
         fields = names(pending),
-        policies = unname(pending),
-        class = "r8_value_error"
+        policies = unname(pending)
       )
     }
   }
@@ -212,20 +209,20 @@ checked_against <- function(type, rules, fun) {
     rules <- NULL
   }
   if (is.null(type) && is.null(rules)) {
-    r8_fail("checked_against_nothing", fun = fun, class = "r8_argument_error")
+    r8_fail("checked_against_nothing", fun = fun)
   }
   if (inherits(type, "r8_type")) {
     ensure_registered(type)
   } else if (!is.null(type) && !inherits(type, "r8_field_type")) {
-    refuse_argument(fun, "type", type, "check_type", "r8_argument_error")
+    refuse_argument(fun, "type", type, "check_type")
   }
   if (is.null(rules)) {
     return(list(type = type, rules = NULL))
   }
   if (!inherits(rules, "r8_rule") && (!is.list(rules) || is.object(rules))) {
-    refuse_argument(fun, "rules", rules, "rules", "r8_argument_error")
+    refuse_argument(fun, "rules", rules, "rules")
   }
-  rules <- as_rules(rules, "rules", "r8_argument_error")
+  rules <- as_rules(rules, "rules", argument = TRUE)
   # The IDs of the type's rules and of the rules given are one set.
   own <- if (inherits(type, "r8_table_type")) {
     r8_type_ir(attr(type, "r8_name"))[["rules"]]
@@ -236,8 +233,7 @@ checked_against <- function(type, rules, fun) {
   if (anyDuplicated(ids) > 0L) {
     r8_fail(
       "checked_against_two_rules_of",
-      ids = ids[[anyDuplicated(ids)]],
-      class = "r8_argument_error"
+      ids = ids[[anyDuplicated(ids)]]
     )
   }
   list(type = type, rules = rules)
@@ -305,7 +301,7 @@ table_report <- function(res, against) {
     function(k) rules[[k]][["id"]] %||% paste("rule", k),
     ""
   )
-  texts <- vapply(rules, rule_text, "")
+  texts <- vapply(rules, r8_rule_line_text, "")
   said <- vapply(rules, function(r) r[["message"]] %||% "", "")
   of_rule <- !is.na(lines[["rule"]])
   at <- lines[["rule"]]
@@ -371,7 +367,7 @@ with_operands <- function(found, rules, at) {
   text <- vapply(
     first,
     function(i) {
-      logic_text(logic_at(rules[[rule[[i]]]][["invariant"]], place[[i]]))
+      r8_rule_text(logic_at(rules[[rule[[i]]]][["invariant"]], place[[i]]))
     },
     ""
   )

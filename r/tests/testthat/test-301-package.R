@@ -336,7 +336,7 @@ scenario(
       "same TRUE ",
       "formals x,lo,hi ",
       "schema pkgr::level x,lo,hi Inflows, in order. ",
-      "refused r8_argument_error rule_violation ",
+      "refused r8_error_value_problems_argument rule_violation ",
       "document TRUE "
     )) {
       expect_true(line %in% out, info = paste(line, info, sep = "\n"))
@@ -375,8 +375,8 @@ scenario(
     info <- paste(out, collapse = "\n")
     for (line in c(
       "values TRUE ",
-      "once 2 r8_value_error r8_compiled_error TRUE ",
-      "r r8_value_error simpleError "
+      "once 2 r8_error_table_calc_call_failed r8_error_negative TRUE ",
+      "r r8_error_table_calc_call_failed simpleError "
     )) {
       expect_true(line %in% out, info = paste(line, info, sep = "\n"))
     }

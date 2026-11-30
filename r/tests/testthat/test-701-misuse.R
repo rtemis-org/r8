@@ -34,12 +34,12 @@ scenario(
     forged <- unclass(p)
     forged$x <- -1
     class(forged) <- class(p)
-    expect_error(f(forged, p), "is not one", class = "r8_error")
-    expect_error(f(p, forged), "dput", class = "r8_error")
+    expect_error(f(forged, p), class = "r8_error_select_tuple_argument_of_call")
+    expect_error(f(p, forged), class = "r8_error_value_problems_argument")
     copied <- list(x = -1, y = 2)
     attributes(copied) <- attributes(p)
-    expect_error(f(copied, p), "is not one", class = "r8_error")
-    expect_error(f(p, copied), "dput", class = "r8_error")
+    expect_error(f(copied, p), class = "r8_error_select_tuple_argument_of_call")
+    expect_error(f(p, copied), class = "r8_error_value_problems_argument")
     expect_identical(f(p, p), 2)
     # A value that was only looked at is a value.
     same <- unclass(p)
@@ -64,10 +64,10 @@ scenario(
     forged <- unclass(p)
     forged$x <- -1
     class(forged) <- class(p)
-    expect_error(r8validate(forged), class = "r8_error")
-    expect_error(r8to_json(forged), class = "r8_error")
-    expect_error(r8hash(forged), class = "r8_error")
-    expect_error(forged$x <- 1, "is not one", class = "r8_error")
+    expect_error(r8validate(forged), class = "r8_error_r8_table_x_type")
+    expect_error(r8to_json(forged), class = "r8_error_r8_table_x_type")
+    expect_error(r8hash(forged), class = "r8_error_r8_table_x_type")
+    expect_error(forged$x <- 1, class = "r8_error_r8_table_x")
     expect_match(format(forged)[[1L]], "is not one")
     renamed <- p
     class(renamed) <- c("f3::Other", "r8_value")
@@ -75,7 +75,7 @@ scenario(
     expect_identical(r8to_json(renamed), r8to_json(p))
     expect_true(r8equal(renamed, p))
     Holder <- declare_in("f3", new_struct("Holder", fields = list(o = Other)))
-    expect_error(Holder(o = renamed), class = "r8_value_error")
+    expect_error(Holder(o = renamed), class = "r8_error_value_problems")
   }
 )
 
@@ -87,10 +87,10 @@ scenario(
   result = "Each is an error, and the value is as it was.",
   code = {
     p <- misuse_type("f4")(x = 1, y = 2)
-    expect_error(names(p) <- c("y", "x"), class = "r8_error")
-    expect_error(length(p) <- 1L, class = "r8_error")
-    expect_error(p[1] <- list(5), class = "r8_error")
-    expect_error(p[[1]] <- 5, class = "r8_error")
+    expect_error(names(p) <- c("y", "x"), class = "r8_error_guard")
+    expect_error(length(p) <- 1L, class = "r8_error_guard")
+    expect_error(p[1] <- list(5), class = "r8_error_fields_by_name")
+    expect_error(p[[1]] <- 5, class = "r8_error_not_by_name")
     expect_identical(as.list(p), list(x = 1, y = 2))
   }
 )
@@ -162,11 +162,10 @@ scenario(
     expect_identical(older(r), 3)
     r$cutoff <- c(0, 0, 0)
     expect_identical(older(r), 3)
-    expect_error(r[score > 1, ], "rule(score > 1)", fixed = TRUE)
+    expect_error(r[score > 1, ], class = "r8_error_index_no_variable")
     expect_error(
       r8filter(r, rule(age >= limit)),
-      "write `val(limit)`",
-      fixed = TRUE
+      class = "r8_error_refused_sentence_value"
     )
   }
 )
@@ -192,7 +191,10 @@ scenario(
         )
       })
       expect_identical(nrow(Doses(dose = c(1, NA), arm = c("a", "a"))), 2L)
-      expect_error(Doses(dose = NA_real_, arm = "b"), "arm = \"b\"")
+      expect_error(
+        Doses(dose = NA_real_, arm = "b"),
+        class = "r8_error_value_problems"
+      )
     }
   }
 )
@@ -223,15 +225,11 @@ scenario(
     p$bmi <- p$weight / p$height^2
     expect_error(
       p$log_dose <- suppressWarnings(log(p$weight - 70)),
-      "must be a number; found NaN"
+      class = "r8_error_value_problems"
     )
     expect_identical(r8columns(p)$unit, c("kg", "m", NA, NA, NA))
-    expect_error(
-      p$weight <- z,
-      "A transformed column takes another name, or r8to_raven(x)",
-      fixed = TRUE
-    )
-    expect_error(p$auc <- c(0.4, NaN), "auc >= 0.5", fixed = TRUE)
+    expect_error(p$weight <- z, class = "r8_error_value_problems")
+    expect_error(p$auc <- c(0.4, NaN), class = "r8_error_value_problems")
     r <- r8to_raven(p)
     r$weight <- z
     expect_identical(r8columns(r)$unit[1:2], c(NA, "m"))
@@ -266,9 +264,7 @@ scenario(
     )
     e <- expect_error(
       r8summarize(v, list(sbp = calc(trimmed(sbp))), by = "ward"),
-      "in the group ward = \"ICU\"",
-      fixed = TRUE,
-      class = "r8_value_error"
+      class = "r8_error_table_calc_call_failed"
     )
     expect_s3_class(e$parent, "r8_argument_error")
     s <- r8summarize(
@@ -283,8 +279,7 @@ scenario(
     )
     expect_error(
       calc(stats::weighted.mean(sbp, trim = 0.1)),
-      "is an R function",
-      class = "r8_declaration_error"
+      class = "r8_error_calc_r_function"
     )
   }
 )

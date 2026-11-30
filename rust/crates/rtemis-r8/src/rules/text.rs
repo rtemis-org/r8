@@ -2,10 +2,18 @@
 //! are written in: `lo <= hi`, `length(x) == length(y)`, `kernel$gamma <= 10`.
 //!
 //! [`text`] writes operators infix with R's precedence and parentheses where
-//! the precedence needs them, functions by the names that rules call them,
-//! fields with `$`, and constants as literals; an expression without such a
-//! form, such as an operator that the dialect does not define, is its JSON
-//! text.
+//! the precedence needs them, binary operators between spaces, functions by
+//! the names that rules call them, fields with `$`, and constants as literals;
+//! an expression without such a form, such as an operator that the dialect
+//! does not define, is its JSON text. A name of a field or a column that is not
+//! an identifier ([`crate::name::is_identifier`]) is written in backticks, with
+//! a backslash before each backtick and backslash inside it, as R reads it:
+//! `` `Sepal.Length` ``, `` `Age (years)` ``. A number is its shortest exact
+//! text, without an integer suffix, and a vector of constants is `c(...)`.
+//!
+//! Every host writes the text of a rule and of a computed expression with this
+//! function, so that one rule has one text in every print, message, and
+//! document.
 
 use crate::ir::{Logic, Number, Operator};
 
@@ -103,18 +111,37 @@ fn is_na_rm(e: &Logic) -> bool {
     matches!(e, Logic::Call { op: Operator::NaRm, args, .. } if args.len() == 1)
 }
 
+/// A name of a field or a column: as it is where it is an identifier, and in
+/// backticks otherwise, each backtick and backslash inside them after a
+/// backslash.
+fn name(s: &str) -> String {
+    if crate::name::is_identifier(s) {
+        return s.to_string();
+    }
+    let mut out = String::with_capacity(s.len() + 2);
+    out.push('`');
+    for c in s.chars() {
+        if c == '`' || c == '\\' {
+            out.push('\\');
+        }
+        out.push(c);
+    }
+    out.push('`');
+    out
+}
+
 /// A field path as `a$b`, `.x` the element of an enclosing `all()` or
 /// `any()`.
 fn path(p: &str) -> String {
     let (head, rest) = match p.strip_prefix(".x") {
-        Some(r) => (".x", r.strip_prefix('.').unwrap_or(r)),
-        None => ("", p),
+        Some(r) if r.is_empty() || r.starts_with('.') => (".x", r.strip_prefix('.').unwrap_or(r)),
+        _ => ("", p),
     };
-    let mut parts: Vec<&str> = Vec::new();
+    let mut parts: Vec<String> = Vec::new();
     if !head.is_empty() {
-        parts.push(head);
+        parts.push(head.to_string());
     }
-    parts.extend(rest.split('.').filter(|s| !s.is_empty()));
+    parts.extend(rest.split('.').filter(|s| !s.is_empty()).map(name));
     parts.join("$")
 }
 
@@ -172,8 +199,21 @@ fn write(e: &Logic) -> String {
                     Logic::String(p) => path(p),
                     _ => json(e),
                 },
+                // `.x` first is the element of an enclosing `all()` or `any()`.
                 (Operator::Path, _) => {
-                    let parts: Option<Vec<&str>> = args.iter().map(Logic::as_str).collect();
+                    let parts: Option<Vec<String>> = args
+                        .iter()
+                        .enumerate()
+                        .map(|(i, a)| {
+                            a.as_str().map(|s| {
+                                if i == 0 && s == ".x" {
+                                    s.to_string()
+                                } else {
+                                    name(s)
+                                }
+                            })
+                        })
+                        .collect();
                     parts.map_or_else(|| json(e), |p| p.join("$"))
                 }
                 (Operator::Not, 1) => format!("!{}", operand(&args[0], 3, false)),
@@ -318,5 +358,40 @@ mod tests {
             t(json!({"call": ["pkg::trimmed_mean", "x", {"col": []}, "trim", 0.2]})),
             "pkg::trimmed_mean(x = col(), trim = 0.2)"
         );
+    }
+
+    #[test]
+    fn quotes_a_name_that_is_not_an_identifier() {
+        use serde_json::json;
+        assert_eq!(
+            t(json!({">": [{"path": ["Sepal.Length"]}, 5]})),
+            "`Sepal.Length` > 5"
+        );
+        assert_eq!(
+            t(json!({">=": [{"var": "Age (years)"}, 18]})),
+            "`Age (years)` >= 18"
+        );
+        assert_eq!(t(json!({"var": "a`b"})), "`a\\`b`");
+        assert_eq!(t(json!({"var": "a\\b"})), "`a\\\\b`");
+        assert_eq!(t(json!({"var": "if"})), "`if`");
+        assert_eq!(t(json!({"var": "kernel.gamma"})), "kernel$gamma");
+        assert_eq!(
+            t(json!({"all": [{"var": "v"}, {">": [{"path": [".x", "a b"]}, 0]}]})),
+            "all(v, .x$`a b` > 0)"
+        );
+        assert_eq!(t(json!({"var": ".x.Sepal_Width"})), ".x$Sepal_Width");
+    }
+
+    #[test]
+    fn writes_numbers_in_their_shortest_exact_form() {
+        use serde_json::json;
+        assert_eq!(
+            t(json!({">": [{"/": [{"var": "a"}, 2]}, 100000.0]})),
+            "a / 2 > 100000"
+        );
+        assert_eq!(t(json!({">=": [{"var": "n"}, 100]})), "n >= 100");
+        assert_eq!(t(json!({"<": [{"var": "p"}, 0.05]})), "p < 0.05");
+        assert_eq!(t(json!({"<": [{"var": "p"}, 1e-7]})), "p < 1e-7");
+        assert_eq!(t(json!({"<": [{"var": "p"}, 1e21]})), "p < 1e+21");
     }
 }

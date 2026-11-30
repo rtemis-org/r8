@@ -125,13 +125,6 @@ fn value_text(v: &Scalar) -> String {
     }
 }
 
-/// The host whose syntax a message writes a call in.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Host {
-    /// R: `recode_in = list(crp = c("<0.3" = ))`.
-    R,
-}
-
 /// The most texts that a message or a report lists, then a count of the others.
 const SHOWN: usize = 10;
 
@@ -263,16 +256,18 @@ fn unread_lines(unread: &[UnreadRow]) -> Vec<String> {
     out
 }
 
-/// The message of a file or a table whose texts do not read: the texts, the call
-/// that completes the read in the host's syntax, and the factors of the limits among
-/// them. The host adds the call that gives a report.
+/// The message of a file or a table whose texts do not read: the texts, the
+/// arguments that complete the read, written by the host's syntax `syntax`, such
+/// as R's `recode_in = list(crp = c("<0.3" = ))`, and the factors of the limits
+/// among them. The host adds the call that gives a report.
 pub fn unread_error(
     label: &str,
     type_name: Option<&str>,
     rows: u64,
     unread: &[UnreadRow],
-    host: Host,
+    syntax: &dyn rtemis_r8::problem::Syntax,
 ) -> String {
+    use rtemis_r8::diagnostic::call::{Map, Value, call, hole};
     let cells: u64 = unread.iter().map(|u| u.cells).sum();
     let mut lines = vec![format!(
         "`{label}` does not read{}: {} of {}",
@@ -304,16 +299,33 @@ pub fn unread_error(
         cols
     };
     if !non_finite.is_empty() {
-        lines.push(match host {
-            Host::R => format!(
-                "A column whose type is inferred is finite; a declared type admits infinite values and NaN: type = type_table(columns = list({}), open = TRUE).",
-                non_finite
-                    .iter()
-                    .map(|c| format!("{c} = option(type_double(infinite = TRUE, nan = TRUE))"))
-                    .collect::<Vec<_>>()
-                    .join(", ")
-            ),
-        });
+        let mut columns = Map::new();
+        for c in &non_finite {
+            columns.insert(
+                (*c).to_string(),
+                call(
+                    "R8::option",
+                    &[(
+                        "type",
+                        call(
+                            "R8::double",
+                            &[("infinite", Value::Bool(true)), ("nan", Value::Bool(true))],
+                        ),
+                    )],
+                ),
+            );
+        }
+        let declared = call(
+            "R8::table",
+            &[
+                ("columns", Value::Object(columns)),
+                ("open", Value::Bool(true)),
+            ],
+        );
+        lines.push(format!(
+            "A column whose type is inferred is finite; a declared type admits infinite values and NaN: type = {}.",
+            syntax.call(&declared)
+        ));
     }
     lines.push(
         "`recode_in` gives what each text reads as, and `na_strings_in` those that are missing:"
@@ -329,26 +341,21 @@ pub fn unread_error(
             None => by.push((&u.column, vec![t])),
         }
     }
-    match host {
-        Host::R => {
-            let form: Vec<String> = by
-                .iter()
-                .map(|(c, texts)| {
-                    let shown: Vec<String> = texts
-                        .iter()
-                        .take(4)
-                        .map(|t| format!("{} = ", quoted(t)))
-                        .collect();
-                    format!(
-                        "{c} = c({}{})",
-                        shown.join(", "),
-                        if texts.len() > 4 { ", ..." } else { "" }
-                    )
-                })
-                .collect();
-            lines.push(format!("  recode_in = list({})", form.join(", ")));
+    let mut recode = Map::new();
+    for (c, texts) in &by {
+        let mut values = Map::new();
+        for t in texts.iter().take(4) {
+            values.insert((*t).to_string(), hole("value"));
         }
+        if texts.len() > 4 {
+            values.insert("...".to_string(), Value::Bool(true));
+        }
+        recode.insert((*c).to_string(), Value::Object(values));
     }
+    lines.push(format!(
+        "  recode_in = {}",
+        syntax.call(&Value::Object(recode))
+    ));
     let limits: Vec<crate::text::Side> = by
         .iter()
         .flat_map(|(_, texts)| texts.iter())
@@ -668,4 +675,37 @@ pub fn keep_text_refused(header: &[String], keep: &[String], open: bool) -> Opti
             None
         }
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The arguments that complete a read are written in the host's syntax; the
+    /// neutral syntax writes the shell's typed calls.
+    #[test]
+    fn writes_the_arguments_of_a_read_in_the_hosts_syntax() {
+        let unread = |text: &str| UnreadRow {
+            column: "lab".into(),
+            text: Some(text.into()),
+            cells: 1,
+            first_row: 2,
+            form: None,
+        };
+        let m = unread_error(
+            "f.csv",
+            None,
+            3,
+            &[unread("<0.1"), unread("Inf")],
+            &rtemis_r8::problem::Neutral,
+        );
+        assert!(
+            m.contains("type = table(columns = {lab: option(double(infinite = true, nan = true))}, open = true)."),
+            "{m}"
+        );
+        assert!(
+            m.contains("  recode_in = {lab: {\"<0.1\": ?, Inf: ?}}"),
+            "{m}"
+        );
+    }
 }

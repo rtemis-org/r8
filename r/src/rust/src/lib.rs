@@ -15,6 +15,7 @@ mod bench;
 mod call;
 mod construct;
 mod declare;
+mod diagnostic;
 mod errors;
 mod exports;
 mod fieldtype;
@@ -48,6 +49,7 @@ extendr_module! {
     use call;
     use construct;
     use declare;
+    use diagnostic;
     use errors;
     use exports;
     use fieldtype;
@@ -73,6 +75,7 @@ extendr_module! {
     use call;
     use construct;
     use declare;
+    use diagnostic;
     use errors;
     use exports;
     use fieldtype;

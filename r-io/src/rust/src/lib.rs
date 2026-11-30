@@ -1386,7 +1386,7 @@ fn unread_text(label: &str, type_name: Robj, rows: f64, unread: List) -> String 
         type_name.as_deref(),
         rows as u64,
         &unread_rows(&unread),
-        rtemis_r8_io::message::Host::R,
+        &rtemis_r8::problem::RSyntax,
     )
 }
 

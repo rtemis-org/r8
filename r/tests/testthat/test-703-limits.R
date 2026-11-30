@@ -51,18 +51,13 @@ scenario(
     expect_length(format(x), 201L)
     expect_true(r8equal(r8from_json(Node, r8to_json(x)), x))
     expect_identical(r8hash(unserialize(serialize(x, NULL))), r8hash(x))
-    expect_error(
-      chain(200L),
-      "at most 100 levels deep.*vec\\(\\)",
-      class = "r8_value_error"
-    )
+    expect_error(chain(200L), class = "r8_error_value_problems")
     J <- declare_in("f7", new_struct("J", fields = list(j = type_json())))
     for (n in c(200L, 1e5L)) {
-      expect_error(J(j = nested_list(n)), "too_deep", class = "r8_value_error")
+      expect_error(J(j = nested_list(n)), class = "r8_error_value_problems")
       expect_error(
         r8update(nested_list(n)),
-        "too_deep",
-        class = "r8_value_error"
+        class = "r8_error_update_refused_value"
       )
       expect_error(
         r8from_json(
@@ -74,7 +69,7 @@ scenario(
             "}"
           )
         ),
-        class = "r8_value_error"
+        class = "r8_error_value_problems"
       )
     }
   }
@@ -101,8 +96,7 @@ scenario(
           )
         )
       }),
-      "default_recursive",
-      class = "r8_declaration_error"
+      class = "r8_error_declaration_failed"
     )
     nest <- function(n) {
       t <- type_double()
@@ -111,12 +105,8 @@ scenario(
       }
       declare_in("f8", new_struct("Deep", fields = list(a = t)))
     }
-    expect_error(
-      nest(150L),
-      "at most 100 levels",
-      class = "r8_declaration_error"
-    )
-    expect_error(nest(1e4L), class = "r8_declaration_error")
+    expect_error(nest(150L), class = "r8_error_declaration_failed")
+    expect_error(nest(1e4L), class = "r8_error_declaration_failed")
   }
 )
 
@@ -190,24 +180,21 @@ scenario(
     expect_identical(r8to_json(x), r8to_json(y))
     for (bad in list(cut, bytes, unmarked)) {
       text <- "valid UTF-8"
-      expect_error(T(s = bad, j = 1), text, class = "r8_value_error")
-      expect_error(T(s = "a", j = list(bad)), text, class = "r8_value_error")
+      expect_error(T(s = bad, j = 1), class = "r8_error_value_problems")
+      expect_error(T(s = "a", j = list(bad)), class = "r8_error_value_problems")
       expect_error(
         T(s = "a", j = setNames(list(1), bad)),
-        text,
-        class = "r8_value_error"
+        class = "r8_error_value_problems"
       )
       expect_error(
         T(s = "a", j = 1, m = setNames(1, bad)),
-        text,
-        class = "r8_value_error"
+        class = "r8_error_value_problems"
       )
       expect_error(
         T(s = "a", j = 1, v = c("a", bad)),
-        text,
-        class = "r8_value_error"
+        class = "r8_error_value_problems"
       )
-      expect_error(Raven(a = c("a", bad)), text, class = "r8_value_error")
+      expect_error(Raven(a = c("a", bad)), class = "r8_error_value_problems")
       expect_error(r8is_variant(E@Warm, bad), text)
     }
     doc <- paste0(
@@ -217,13 +204,11 @@ scenario(
     )
     expect_error(
       r8from_json(T, doc),
-      "latin1.*enc2utf8",
-      class = "r8_type_error"
+      class = "r8_error_document_text_json_is_not"
     )
     expect_error(
       r8from_json(T, globalenv()),
-      "readLines",
-      class = "r8_type_error"
+      class = "r8_error_document_text_json_is_text"
     )
   }
 )
@@ -307,10 +292,10 @@ scenario(
     w <- W(tab = df)
     data.table::setDT(df)
     data.table::set(df, 1L, "a", -1)
-    expect_error(r8validate(w), "0", class = "r8_value_error")
+    expect_error(r8validate(w), class = "r8_error_value_problems")
     w <- W(tab = data.frame(a = runif(1000)))
     data.table::set(w$tab, 1L, "a", -1)
-    expect_error(r8validate(w), "0", class = "r8_value_error")
+    expect_error(r8validate(w), class = "r8_error_value_problems")
     D <- declare_in("f12b", {
       new_struct("D", fields = list(data = option(host_class("data.table"))))
     })
@@ -318,6 +303,6 @@ scenario(
     data.table::set(d$data, 1L, "a", 2)
     expect_identical(d$data$a, c(2, -1))
     type <- type_table(columns = list(a = column(type_double(min = 0))))
-    expect_error(r8validate(d$data, type), "0", class = "r8_value_error")
+    expect_error(r8validate(d$data, type), class = "r8_error_value_problems")
   }
 )

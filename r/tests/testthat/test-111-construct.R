@@ -348,9 +348,9 @@ test_that("$<- validates the field and the rules that read it", {
     .Internal(address(unclass(r)[["big"]])),
     .Internal(address(x))
   )
-  expect_error(r$lo <- 3, class = "r8_value_error")
-  expect_error(r$lo <- "a", class = "r8_value_error")
-  expect_error(r$nope <- 1, class = "r8_value_error")
+  expect_error(r$lo <- 3, class = "r8_error_value_problems")
+  expect_error(r$lo <- "a", class = "r8_error_value_problems")
+  expect_error(r$nope <- 1, class = "r8_error_field_set")
   r$hi <- 5L
   expect_identical(r$hi, 5)
 })
@@ -533,14 +533,10 @@ test_that("an R object of any type is refused where its type does not admit it",
     "anyobj",
     new_struct("Last", fields = list(n = type_integer()))
   )
-  expect_error(
-    S(n = quote(not_bound)),
-    "r_type|r_length",
-    class = "r8_value_error"
-  )
+  expect_error(S(n = quote(not_bound)), class = "r8_error_value_problems")
   expect_identical(S(n = 1L)$n, 1L)
   x <- S(n = 1L)
-  expect_error(x$n <- quote(not_bound), class = "r8_value_error")
+  expect_error(x$n <- quote(not_bound), class = "r8_error_value_problems")
   x$n <- 2L
   expect_identical(x$n, 2L)
 })

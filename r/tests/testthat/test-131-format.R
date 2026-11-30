@@ -96,7 +96,7 @@ test_that("a field and a column print their type, default, and facts", {
       "<r8 field> optional double",
       "  unit: g",
       "  sensitive",
-      "  computed: a/2"
+      "  computed: a / 2"
     )
   )
   expect_identical(
@@ -115,12 +115,16 @@ test_that("a field and a column print their type, default, and facts", {
     lines(column(type_character(), unique = TRUE, required = FALSE)),
     c("<r8 column> character", "  unique", "  may be absent")
   )
+  expect_identical(
+    lines(field(type_json(), default = json_ir("[1,2]"))),
+    "<r8 field> JSON = \"[1,2]\""
+  )
   long <- lines(field(type_character(), default = strrep("x", 90)))
   expect_match(long, "x\\.\\.\\.$")
   expect_lte(nchar(long), 100L)
 })
 
-test_that("a rule and a variant print as R writes them", {
+test_that("a rule and a variant print in the notation of rules", {
   t <- format_types("fmt3")
   expect_identical(
     lines(rule(lo <= hi, message = "lo is at most hi.", id = "ORDER")),
@@ -151,7 +155,7 @@ test_that("a rule and a variant print as R writes them", {
       "  a: fmt3::Interval",
       "  b: integer = 3L",
       "  c: optional double",
-      "  rule: b > 1L"
+      "  rule: b > 1"
     )
   )
 })
@@ -218,7 +222,7 @@ test_that("a type object prints its fields, defaults, and rules", {
       "  KFold",
       "    n: integer [2, Inf) = 10L",
       "    seed: optional integer [0, Inf)",
-      "    rule: n < 100L",
+      "    rule: n < 100",
       "  Custom: fmt5::Interval",
       "  Loocv"
     )
@@ -254,6 +258,28 @@ test_that("a type object prints its fields, defaults, and rules", {
       "TRUE"
     )
   )
+})
+
+test_that("a rule prints in the notation of rules of every host", {
+  # Binary operators spaced, numbers in their shortest exact form without an
+  # integer suffix, and a name that is not an identifier in backticks.
+  expect_identical(
+    lines(rule(a / 2 > 1e5)),
+    "<r8 rule> a / 2 > 100000"
+  )
+  expect_identical(lines(rule(n >= 100L)), "<r8 rule> n >= 100")
+  expect_identical(
+    lines(rule(`Sepal.Length` > 5 && `Age (years)` >= 18)),
+    "<r8 rule> `Sepal.Length` > 5 && `Age (years)` >= 18"
+  )
+  expect_identical(lines(rule(`if` == 1)), "<r8 rule> `if` == 1")
+  expect_identical(lines(calc(`a b` * 2)), "<r8 calc> `a b` * 2")
+  # The text reads back to the same rule.
+  r <- rule(`a.b` / 2 > 1e5 && k %in% c("x", "y"))
+  again <- eval(parse(
+    text = paste0("rule(", r8_rule_text(unclass(r)[["invariant"]]), ")")
+  ))
+  expect_identical(unclass(again)[["invariant"]], unclass(r)[["invariant"]])
 })
 
 test_that("a default prints in one exact R form in a field and in its type", {

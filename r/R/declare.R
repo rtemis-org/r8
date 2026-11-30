@@ -96,8 +96,7 @@ calc_call <- function(e, env, arg) {
     r8_fail(
       "calc_argument",
       arg = arg,
-      expr = paste(deparse(e), collapse = " "),
-      class = "r8_declaration_error"
+      expr = paste(deparse(e), collapse = " ")
     )
   }
   unclass(given)[["call"]]
@@ -193,15 +192,14 @@ column <- function(
 #' @export
 json_ir <- function(text) {
   if (!is.character(text) || length(text) != 1L || is.na(text)) {
-    r8_fail("json_ir_text_is_one", class = "r8_declaration_error")
+    r8_fail("json_ir_text_is_one")
   }
   tryCatch(
     r8_canonical_json(text),
     error = function(e) {
       r8_fail(
         "json_ir_text_of_json",
-        condition = conditionMessage(e),
-        class = "r8_declaration_error"
+        condition = conditionMessage(e)
       )
     }
   )
@@ -233,7 +231,7 @@ int64 <- function(text) {
       is.na(text) ||
       !grepl("^-?[0-9]+$", text)
   ) {
-    r8_fail("int64_text_is_decimal", class = "r8_declaration_error")
+    r8_fail("int64_text_is_decimal")
   }
   structure(text, class = "r8_int64")
 } # /R8::int64
@@ -285,8 +283,7 @@ check_members <- function(x, what, owner) {
     r8_fail(
       "check_members",
       what = what,
-      owner = owner,
-      class = "r8_declaration_error"
+      owner = owner
     )
   }
   if (length(x) > 0L) {
@@ -295,8 +292,7 @@ check_members <- function(x, what, owner) {
       r8_fail(
         "check_members_every_member_of",
         what = what,
-        owner = owner,
-        class = "r8_declaration_error"
+        owner = owner
       )
     }
     dup <- unique(n[duplicated(n)])
@@ -305,8 +301,7 @@ check_members <- function(x, what, owner) {
         "members_named_twice",
         what = what,
         owner = owner,
-        dup = dup,
-        class = "r8_declaration_error"
+        dup = dup
       )
     }
   }
@@ -547,8 +542,7 @@ declaration_failed <- function(qname, problems, decl = NULL) {
     paths = problems[["path"]],
     wheres = if (!is.null(decl)) {
       vapply(problems[["path"]], problem_expr, "", decl = decl)
-    },
-    class = "r8_declaration_error"
+    }
   )
 } # /R8::declaration_failed
 
@@ -595,7 +589,7 @@ problem_expr <- function(path, decl) {
     pointer <- sub("/[^/]*$", "", pointer)
   }
   x <- tryCatch(logic_at(r, pointer), error = function(e) NULL)
-  if (is.null(x)) "" else logic_text(x)
+  if (is.null(x)) "" else r8_rule_text(x)
 } # /R8::problem_expr
 
 
@@ -653,7 +647,7 @@ copied_parts <- function(x, kind, no_rules, no_open, name) {
   }
   problem <- r8_copied_parts(x, kind, no_rules, no_open, name)
   if (nzchar(problem)) {
-    r8_abort(problem, class = "r8_declaration_error")
+    r8_fail("copied_parts", message = problem)
   }
   invisible(NULL)
 } # /R8::copied_parts
@@ -750,8 +744,7 @@ new_struct <- function(
   if (!is_name(name)) {
     r8_fail(
       "new_struct_type_name_is",
-      name = name,
-      class = "r8_declaration_error"
+      name = name
     )
   }
   if (inherits(fields, "r8_type")) {
@@ -772,8 +765,7 @@ new_struct <- function(
     if (!inherits(extends, "r8_struct_type")) {
       r8_fail(
         "new_struct_extends_of",
-        name = name,
-        class = "r8_declaration_error"
+        name = name
       )
     }
     ensure_registered(extends)
@@ -783,15 +775,13 @@ new_struct <- function(
         "storage_same",
         name = name,
         parent = attr(extends, "r8_name"),
-        parent_rust = parent_rust,
-        class = "r8_declaration_error"
+        parent_rust = parent_rust
       )
     }
   } else if (length(defaults) > 0L) {
     r8_fail(
       "new_struct_defaults_of",
-      name = name,
-      class = "r8_declaration_error"
+      name = name
     )
   }
   declare(
@@ -823,16 +813,9 @@ new_struct <- function(
 #' @noRd
 stale_warning <- function(qname, stale) {
   r8_warn(
-    "The declaration of `",
-    qname,
-    "` leaves ",
-    paste0("`", stale, "`", collapse = ", "),
-    " stale: ",
-    if (length(stale) == 1L) "it extends" else "each extends",
-    " an earlier declaration. Declare ",
-    if (length(stale) == 1L) "it" else "them",
-    " again, parent before child.",
-    class = "r8_stale_warning"
+    "warn_declaration_leaves_stale",
+    qname = qname,
+    stale = stale
   )
 } # /R8::stale_warning
 
@@ -870,7 +853,7 @@ variant <- function(
     length(rules) > 0L
   )
   if (nzchar(problem)) {
-    r8_abort(problem, class = "r8_declaration_error")
+    r8_fail("variant_parts", message = problem)
   }
   structure(
     list(
@@ -931,8 +914,7 @@ new_enum <- function(
   if (!is_name(name)) {
     r8_fail(
       "new_enum_type_name_is",
-      name = name,
-      class = "r8_declaration_error"
+      name = name
     )
   }
   check_members(variants, "variants", paste0("`", name, "`"))
@@ -941,7 +923,7 @@ new_enum <- function(
       is.null(names(variants)) ||
       any(!nzchar(names(variants)))
   ) {
-    r8_fail("new_enum_enum_has_named", class = "r8_declaration_error")
+    r8_fail("new_enum_enum_has_named")
   }
   declare(
     "enum",

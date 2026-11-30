@@ -56,8 +56,7 @@ r8resolve <- function(x, context = list()) {
     r8_fail(
       "context_unknown",
       unknown = unknown,
-      type = value_type(x),
-      class = "r8_value_error"
+      type = value_type(x)
     )
   }
   fields <- unclass(x)

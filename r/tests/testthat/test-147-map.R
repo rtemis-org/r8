@@ -6,8 +6,8 @@
 # arguments, in the container of the function's return type.
 # spec: R8/raven#summaries
 
-refuses <- function(expr, text, class = "r8_value_error") {
-  expect_error(expr, text, fixed = TRUE, class = class)
+refuses <- function(expr, code) {
+  expect_error(expr, class = paste0("r8_error_", code))
 }
 
 declared <- function(expr) {
@@ -79,44 +79,40 @@ test_that("the tables of groups are items of a list", {
   # A table's columns take a function of one value per column.
   refuses(
     r8map(scores, site_fit, by = "site"),
-    "r8map(split(x, x[[\"g\"]]), f)"
+    "map_typed_map_over_columns"
   )
 })
 
 test_that("the arguments of a map are checked before its calls", {
   refuses(
     r8map(folds, fold_auc, args = list(dat = scores)),
-    "has no parameter `dat`; the nearest is `data`",
-    class = "r8_argument_error"
+    "map_no_parameter"
   )
   refuses(
     r8map(folds, fold_auc, args = list(fold = 1)),
-    "takes each item of `x`",
-    class = "r8_argument_error"
+    "map_signature"
   )
   refuses(
     r8map(folds, fold_auc, args = list(scores)),
-    "`args` is a named list",
-    class = "r8_argument_error"
+    "map_signature_args_is_named"
   )
   refuses(
     r8map(folds, fold_auc, columns = "auc"),
-    "`columns` and `by` choose the columns and the groups of a table",
-    class = "r8_argument_error"
+    "map_items_columns_by"
   )
   untyped <- declared(new_function("untyped", function(v = arg_double()) v))
-  refuses(r8map(1:2 + 0, untyped), "return_type", class = "r8_argument_error")
-  refuses(r8map(folds, function(f) 1), "new_function()")
+  refuses(r8map(1:2 + 0, untyped), "map_signature_r8map_collects_results")
+  refuses(r8map(folds, function(f) 1), "map_function_r8map_maps_typed")
   refuses(
     r8map(folds, calc(mean(col()))),
-    "A calc() maps over the columns of a table"
+    "map_items_calc_calc_maps_over"
   )
 })
 
 test_that("an error of a call names its item, and the map gives nothing", {
   e <- expect_error(
     r8map(list(one = folds$one, two = 1), fold_auc, args = list(data = scores)),
-    class = "r8_value_error"
+    class = "r8_error_map_item_failed"
   )
   expect_match(conditionMessage(e), "of item 2 (`two`)", fixed = TRUE)
   expect_s3_class(e$parent, "r8_value_error")
@@ -209,8 +205,7 @@ test_that("a map that fails ends its progress with the error", {
   ))
   expect_error(
     with_hook(log[["hook"]], r8map(as.double(1:12), failing)),
-    "too large",
-    class = "r8_value_error"
+    class = "r8_error_map_item_failed"
   )
   last <- log[["events"]][[length(log[["events"]])]]
   expect_identical(
@@ -236,8 +231,7 @@ test_that("a map of a table's columns counts groups times columns", {
   expect_identical(log[["events"]][[1L]][["total"]], 12L)
   refuses(
     with_hook(list(begin = 1), r8map(c(1, 2), slow)),
-    "`r8.progress` is NULL or a list of the functions",
-    class = "r8_argument_error"
+    "map_hook_option_r8_progress"
   )
 })
 
@@ -330,8 +324,7 @@ test_that("a long map writes where it runs at verbosity 1, and nothing at 0", {
   expect_silent(r8map(c(1, 2), fast))
   refuses(
     r8map(c(1, 2), slow, verbosity = -1),
-    "`verbosity` is a whole number of at least 0",
-    class = "r8_argument_error"
+    "verbosity_of_verbosity_is_whole"
   )
   # A hook with `message` receives the events; one without receives begin and
   # end in their place.
@@ -388,25 +381,25 @@ test_that("r8map() checks the constants of args first, and refuses arrays and cl
     function(x = arg_double(), by = arg_double(min = 0)) x * by,
     return_type = type_double()
   )
-  bad <- function(expr, text) {
-    expect_error(expr, text, fixed = TRUE, class = "r8_argument_error")
+  bad <- function(expr, code) {
+    expect_error(expr, class = paste0("r8_error_", code))
   }
   # An input without items checks the constants too.
   bad(
     r8map(double(), scaled_by, args = list(by = "a")),
-    "`by` must be a numeric"
+    "map_signature_args_of_r8map"
   )
   bad(
     r8map(c(1, 2), scaled_by, args = list(by = -1)),
-    "`by` must be at least 0"
+    "map_signature_args_of_r8map"
   )
   expect_identical(r8map(c(1, 2), scaled_by, args = list(by = 2)), c(2, 4))
-  bad(r8map(matrix(c(1, 2, 3, 4), 2), scaled_by), "asplit(x, 1)")
-  bad(r8map(factor("a"), scaled_by), "as.character(x)")
-  bad(r8map(Sys.Date(), scaled_by), "vector of class `Date`")
+  bad(r8map(matrix(c(1, 2, 3, 4), 2), scaled_by), "map_refused_input")
+  bad(r8map(factor("a"), scaled_by), "map_refused_input")
+  bad(r8map(Sys.Date(), scaled_by), "map_refused_input")
   # A table of any type upcasts to a raven.
   V <- new_table_type("UpV", columns = list(a = type_double()))
   expect_s3_class(r8upcast(V(a = 1), Raven), "R8::Raven")
   rows_of <- new_function("rows_of", function(d = arg(Raven)) nrow(d))
-  expect_error(rows_of(V(a = 1)), "r8upcast(x, Raven)", fixed = TRUE)
+  expect_error(rows_of(V(a = 1)), class = "r8_error_value_problems_argument")
 })

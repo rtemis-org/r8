@@ -159,7 +159,10 @@ test_that("a map over the items of a list leaves its plan", {
     return_type = type_double()
   ))
   # The hook begins after 0.2 s, by the third call.
-  expect_error(r8map(list(1, 2, 2, 3), slow_plus, verbosity = 0L), "over two")
+  expect_error(
+    r8map(list(1, 2, 2, 3), slow_plus, verbosity = 0L),
+    class = "r8_error_map_item_failed"
+  )
   call <- got$nodes[[3L]]
   expect_identical(call$status, "failed")
   expect_identical(call$meta$row, 4L)
@@ -173,10 +176,9 @@ test_that("r8bench() collects R's heap on request, and refuses a nested call", {
   expect_gt(b$r_heap_peak, 0)
   expect_error(
     r8bench(r8bench(1)),
-    "one expression at a time",
-    class = "r8_argument_error"
+    class = "r8_error_r8bench_r8bench_measures_one"
   )
-  expect_error(r8bench(1, gc = NA), "`gc`", class = "r8_argument_error")
+  expect_error(r8bench(1, gc = NA), class = "r8_error_r8bench_gc_is_true")
   expect_error(r8bench(stop("boom")), "boom")
   expect_null(R8:::.r8_watch[["collecting"]])
   expect_null(R8:::.r8_watch[["plans"]])
@@ -222,7 +224,10 @@ test_that("a progress hook with stages() takes the run's plan before end()", {
   # group, its first row, the message, and the time it ran, and the stages
   # after it stay pending.
   seen <- character()
-  expect_error(r8map(m2, slow, by = "combo", verbosity = 0L), "too high")
+  expect_error(
+    r8map(m2, slow, by = "combo", verbosity = 0L),
+    class = "r8_error_table_calc_call_failed"
+  )
   expect_identical(seen, c("stages", "end failed"))
   stages <- as.data.frame(got)
   expect_identical(got$nodes[[1L]]$status, "failed")
@@ -247,7 +252,6 @@ test_that("a progress hook with stages() takes the run's plan before end()", {
   )
   expect_error(
     r8map(m2, slow, by = "combo"),
-    "optionally `message` and `stages`",
-    class = "r8_argument_error"
+    class = "r8_error_map_hook_option_r8_progress"
   )
 })
