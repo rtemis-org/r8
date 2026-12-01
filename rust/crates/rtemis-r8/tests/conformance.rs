@@ -139,6 +139,10 @@ fn run_dispatch(
         .iter()
         .map(|a| match a {
             Value::String(s) => Arg::Type(QualifiedName::parse(s).unwrap()),
+            Value::Object(o) if o.contains_key("base") => Arg::Base {
+                storage: o["base"]["storage"].as_str().unwrap().to_string(),
+                dims: o["base"]["dims"].as_u64().unwrap() as usize,
+            },
             Value::Object(o) => Arg::Classes(
                 o["classes"]
                     .as_array()

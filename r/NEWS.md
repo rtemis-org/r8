@@ -1,5 +1,6 @@
 # R8 0.7.0
 
+- A method for objects without a class names their kind by its field type, `implement(f, type_vec(type_double()))` or `implement(f, type_matrix())` for a matrix of any element, and matches that kind alone: a matrix of doubles reaches no method for vectors of doubles. Strings that name such a kind, such as `"double"`, `"numeric"`, or `"matrix"`, are refused with the field type to write.
 - Every function that builds a field type begins with `type_`: `type_vec()`, `type_option()`, `type_index_map()`, `type_btree_map()`, `type_dyn()`, and `type_subtype()`, beside `type_double()` and `type_matrix()`, as the parameters' `arg_vec()` and `arg_option()` do.
 - An error of a value's problems groups them by column or field and code: each group names its rows, `Expected:` what the type admits, and `Received:` the values found, with their counts, and the suggestions follow, such as the nearest allowed value.
 - An argument of the wrong kind of object is refused with a code that names what the function takes, such as `not_table` or `not_struct_value`, and the lines `Expected:`, `Received:`, and a suggestion such as `do.call(Raven, x)`.

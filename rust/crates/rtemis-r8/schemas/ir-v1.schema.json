@@ -1969,6 +1969,36 @@
         },
         {
           "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "base"
+            },
+            "shape": {
+              "$ref": "#/$defs/BaseShape",
+              "description": "The shape."
+            },
+            "element": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/BaseElement"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The storage type of the elements; `None` for any."
+            }
+          },
+          "required": [
+            "kind",
+            "shape"
+          ],
+          "description": "An object of a base kind of the host, without a class: a vector, a\nmatrix, or an array of a storage type, as a field type writes it."
+        },
+        {
+          "type": "object",
           "properties": {
             "kind": {
               "type": "string",
@@ -1983,6 +2013,56 @@
         }
       ],
       "description": "A type an impl names: its target, or one of its type arguments."
+    },
+    "BaseShape": {
+      "oneOf": [
+        {
+          "type": "string",
+          "const": "vector",
+          "description": "Without `dim`."
+        },
+        {
+          "type": "string",
+          "const": "matrix",
+          "description": "With a `dim` of two."
+        },
+        {
+          "type": "string",
+          "const": "array",
+          "description": "With a `dim` of one or of more than two."
+        }
+      ],
+      "description": "The shape of an object of a base kind, by its `dim`."
+    },
+    "BaseElement": {
+      "oneOf": [
+        {
+          "type": "string",
+          "const": "logical",
+          "description": "Logical values."
+        },
+        {
+          "type": "string",
+          "const": "integer",
+          "description": "Integers."
+        },
+        {
+          "type": "string",
+          "const": "double",
+          "description": "Doubles."
+        },
+        {
+          "type": "string",
+          "const": "character",
+          "description": "Strings."
+        },
+        {
+          "type": "string",
+          "const": "raw",
+          "description": "Bytes."
+        }
+      ],
+      "description": "The storage type of the elements of an object of a base kind, of a\nscalar field type."
     },
     "ImplMethod": {
       "anyOf": [

@@ -24,10 +24,10 @@ pub use check::{
     is_column_type, report,
 };
 pub use decl::{
-    ClassSystem, Column, ColumnDef, EnumDef, FieldDef, FunctionDef, HostDefault, ImplDef,
-    ImplMethod, MethodDef, Migration, MigrationStep, Param, ParamDef, RequiredField, ReturnType,
-    RuleDef, SelfMarker, SplitTarget, StructDef, TableDef, TraitDef, TypeRef, Typed,
-    TypedImplMethod, VariantDef, VariantKind,
+    BaseElement, BaseShape, ClassSystem, Column, ColumnDef, EnumDef, FieldDef, FunctionDef,
+    HostDefault, ImplDef, ImplMethod, MethodDef, Migration, MigrationStep, Param, ParamDef,
+    RequiredField, ReturnType, RuleDef, SelfMarker, SplitTarget, StructDef, TableDef, TraitDef,
+    TypeRef, Typed, TypedImplMethod, VariantDef, VariantKind,
 };
 pub use document::{IR_VERSION, IrDocument, ReadError, TypeDef};
 pub use fit::fits;

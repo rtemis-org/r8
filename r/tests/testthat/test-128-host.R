@@ -46,14 +46,14 @@ test_that("host_class() records S3, implicit, and S4 classes", {
   )
 })
 
-test_that("an R8 generic dispatches on S3 and implicit classes", {
+test_that("an R8 generic dispatches on S3 classes, base kinds, and implicit classes", {
   declare_in("hc1", {
     describe <- generic("describe", params(x))
     implement(describe, "data.frame") <- function(x) "a data frame"
     implement(describe, "tbl") <- function(x) "a tibble"
-    implement(describe, "matrix") <- function(x) "a matrix"
+    implement(describe, type_matrix()) <- function(x) "a matrix"
     implement(describe, "NULL") <- function(x) "nothing"
-    implement(describe, host_class("integer")) <- function(x) "integers"
+    implement(describe, type_vec(type_integer())) <- function(x) "integers"
     expect_identical(describe(data.frame(a = 1)), "a data frame")
     # The class nearer the front of the class vector is more specific.
     tbl <- structure(list(a = 1), class = c("tbl_df", "tbl", "data.frame"))
@@ -62,6 +62,39 @@ test_that("an R8 generic dispatches on S3 and implicit classes", {
     expect_identical(describe(NULL), "nothing")
     expect_identical(describe(1:3), "integers")
     expect_error(describe(1.5), class = "r8_error_r8_find_impl")
+    # A matrix of integers is a matrix, and no vector of integers; a matrix of
+    # one element type is more specific than a matrix of any.
+    expect_identical(describe(matrix(1L)), "a matrix")
+    implement(describe, type_matrix(type_integer())) <- function(x) {
+      "integers by row and column"
+    }
+    expect_identical(describe(matrix(1L)), "integers by row and column")
+    expect_identical(describe(diag(2)), "a matrix")
+    # One value and a vector are one kind: the later method replaces the
+    # earlier, as for any tuple declared again.
+    implement(describe, type_integer()) <- function(x) "one integer"
+    expect_identical(describe(1:3), "one integer")
+    # The names of kinds that a field type states are refused.
+    for (name in c("double", "numeric", "matrix", "factor")) {
+      expect_error(
+        implement(describe, name) <- function(x) name,
+        class = "r8_error_dispatched_position_kind"
+      )
+    }
+    expect_error(
+      implement(describe, type_double(min = 0)) <- function(x) "positive",
+      class = "r8_error_dispatched_position_type"
+    )
+    positions <- R8:::impl_tuple(
+      list(type_vec(type_double())),
+      "x",
+      "describe"
+    )
+    expect_identical(as.vector(positions), "vector of double")
+    expect_identical(
+      attr(positions, "ir")[[1L]],
+      list(kind = "base", shape = "vector", element = "double")
+    )
     expect_identical(r8method(describe, "tbl")(tbl), "a tibble")
     positions <- R8:::impl_tuple(list("data.frame"), "x", "describe")
     expect_identical(as.vector(positions), "\"data.frame\"")
@@ -79,8 +112,8 @@ test_that("the dispatch cache keys a value by its whole chain", {
     which_one <- generic("which_one", params(x))
     implement(which_one, "b") <- function(x) "b"
     implement(which_one, "c") <- function(x) "c"
-    implement(which_one, "integer") <- function(x) "integer"
-    implement(which_one, "double") <- function(x) "double"
+    implement(which_one, type_matrix(type_integer())) <- function(x) "integer"
+    implement(which_one, type_matrix(type_double())) <- function(x) "double"
     # One first class, two chains.
     expect_identical(which_one(structure(list(), class = c("a", "b"))), "b")
     expect_identical(which_one(structure(list(), class = c("a", "c"))), "c")
@@ -105,10 +138,16 @@ test_that("host classes take part in multiple dispatch", {
   declare_in("hc3", {
     Sel <- new_struct("Sel", fields = list(cols = type_vec(type_character())))
     exc <- generic("exc", params(x, idx), dispatch = c("x", "idx"))
-    implement(exc, "data.frame", "character") <- function(x, idx) {
+    implement(exc, "data.frame", type_vec(type_character())) <- function(
+      x,
+      idx
+    ) {
       x[, setdiff(names(x), idx), drop = FALSE]
     }
-    implement(exc, "data.frame", "numeric") <- function(x, idx) {
+    implement(exc, "data.frame", type_vec(type_integer())) <- function(x, idx) {
+      x[, -idx, drop = FALSE]
+    }
+    implement(exc, "data.frame", type_vec(type_double())) <- function(x, idx) {
       x[, -idx, drop = FALSE]
     }
     implement(exc, "data.frame", Sel) <- function(x, idx) {
@@ -129,11 +168,15 @@ test_that("host classes take part in multiple dispatch", {
     # Each impl more specific in one position, at the call.
     pick <- generic("pick", params(x, y), dispatch = c("x", "y"))
     implement(pick, "tbl") <- function(x, y) "tbl, any"
-    implement(pick, y = "character") <- function(x, y) "any, character"
+    implement(pick, y = type_vec(type_character())) <- function(x, y) {
+      "any, character"
+    }
     tbl <- structure(list(), class = c("tbl", "data.frame"))
     expect_identical(pick(tbl, 1), "tbl, any")
     expect_error(pick(tbl, "a"), class = "r8_error_dispatch_ambiguous")
-    implement(pick, "tbl", "character") <- function(x, y) "tbl, character"
+    implement(pick, "tbl", type_vec(type_character())) <- function(x, y) {
+      "tbl, character"
+    }
     expect_identical(pick(tbl, "a"), "tbl, character")
   })
 })
@@ -261,17 +304,22 @@ test_that("a type_dyn() field admits R8 values only", {
   })
 })
 
-test_that("r8convert() reads the class vector as .class2() gives it", {
+test_that("r8convert() reads an object's base kind, then its shape of any element", {
   declare_in("hc10", {
     Pct <- new_struct("Pct", fields = list(p = type_double()))
     impl(
-      From("numeric"),
+      From(type_vec(type_double())),
       Pct,
-      methods = list(from = function(x) Pct(p = as.vector(x) * 100))
+      methods = list(from = function(x) Pct(p = x * 100))
+    )
+    impl(
+      From(type_matrix()),
+      Pct,
+      methods = list(from = function(x) Pct(p = as.vector(x)[[1L]] * 100))
     )
     expect_identical(r8convert(0.5, Pct)$p, 50)
-    expect_identical(r8convert(1L, Pct)$p, 100)
     expect_identical(r8convert(matrix(1), Pct)$p, 100)
+    expect_error(r8convert(1L, Pct), class = "r8_dispatch_error")
   })
 })
 

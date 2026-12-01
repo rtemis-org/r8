@@ -213,7 +213,7 @@ test_that("roxygen2 documents R8 declarations and the package passes check", {
   )
   expect_match(
     rd("as_resampler.Rd"),
-    "## R8 method for class 'character'\n\\special{as_resampler(x)}",
+    "## R8 method for kind 'vector of character'\n\\special{as_resampler(x)}",
     fixed = TRUE
   )
   # The methods of a generic that dispatches on two arguments.

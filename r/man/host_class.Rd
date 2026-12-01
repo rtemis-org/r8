@@ -32,17 +32,28 @@ class vector contains \code{"lm"}, host-only, absent from documents and from
 the content hash.
 }
 \description{
-Names a class that R8 did not declare: an S3 class, an implicit class
-such as \code{"matrix"} or \code{"NULL"}, an S4 class, or an S7 class. It is a dispatched
-position of an impl of an R8 generic or trait, and a field type inside
-\code{type_option()}. A dispatched position matches an object whose class vector,
-as \code{\link[=.class2]{.class2()}} reports it, contains the class; the nearer the class is to
-the front of that vector, the more specific the impl. In \code{implement()},
+Names a class that R8 did not declare: an S3 class, an implicit class of a
+kind without a field type, such as \code{"list"}, \code{"function"}, or \code{"NULL"}, an
+S4 class, or an S7 class. It is a dispatched position of an impl of an R8
+generic or trait, and a field type inside \code{type_option()}. A dispatched
+position on a class matches an object whose class vector, as \code{\link[=.class2]{.class2()}}
+reports it, contains the class; the nearer the class is to the front of that
+vector, the more specific the impl. An implicit class matches an object of
+its kind without a class attribute and without \code{dim}. In \code{implement()},
 \code{impl()}, \code{r8method()}, and \code{r8next_impl()}, a string is shorthand for
 \code{host_class()} of an S3 or implicit class, and an S4 class object, as
 \code{methods::getClass()} returns it, for \code{host_class()} of that S4 class.
 }
 \details{
+A dispatched position names the objects that a field type states by the
+field type, which matches one kind exactly: \code{type_vec(type_double())} a
+double vector without \code{dim}, \code{type_matrix(type_double())} a matrix of
+doubles, \code{type_matrix()} a matrix of any element, after one of its element
+type, and \code{type_factor()}, \code{type_date()}, and \code{type_posixct()} the classes
+\code{factor}, \code{Date}, and \code{POSIXct}. A matrix matches no vector position. The
+names of these kinds as strings, such as \code{"double"}, \code{"numeric"}, or
+\code{"matrix"}, are refused with the field type to write.
+
 An impl on a host class is declared by the package of the generic or
 trait, or by the package that \code{package} names.
 }
@@ -50,7 +61,7 @@ trait, or by the package that \code{package} names.
 op <- options(r8.namespace = "hosts")
 shape_text <- generic("shape_text", params(x))
 implement(shape_text, "data.frame") <- function(x) paste(nrow(x), "rows")
-implement(shape_text, host_class("matrix")) <- function(x) {
+implement(shape_text, type_matrix()) <- function(x) {
   paste(nrow(x), "by", ncol(x))
 }
 shape_text(data.frame(a = 1:3))

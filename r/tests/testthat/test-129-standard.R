@@ -102,7 +102,7 @@ test_that("From converts through r8convert(), Type@from(), and r8converter()", {
   declare_in(
     "demo",
     impl(
-      From("numeric"),
+      From(type_vec(type_double())),
       Money,
       methods = list(from = function(x) {
         Money(cents = as.integer(round(x * 100)))
@@ -112,7 +112,15 @@ test_that("From converts through r8convert(), Type@from(), and r8converter()", {
   declare_in(
     "demo",
     impl(
-      From("character"),
+      From(type_vec(type_integer())),
+      Money,
+      methods = list(from = function(x) Money(cents = x * 100L))
+    )
+  )
+  declare_in(
+    "demo",
+    impl(
+      From(type_character()),
       Money,
       methods = list(from = function(x) {
         Money(cents = as.integer(sub("c$", "", x)))
@@ -146,25 +154,34 @@ test_that("a converter is the generic of the conversions to its target", {
     as_target <- r8converter(Target)
     expect_s3_class(as_target, "r8_converter")
     implement(as_target, Range) <- function(x) Target(width = x$hi - x$lo)
-    implement(as_target, "character") <- function(x) Target(width = nchar(x))
+    implement(as_target, type_character()) <- function(x) {
+      Target(width = nchar(x))
+    }
     expect_identical(as_target(Range(lo = 1, hi = 4))$width, 3)
     expect_identical(r8convert("abcd", Target)$width, 4)
     expect_identical(Target@from("ab")$width, 2)
     expect_output(print(as_target), "<r8 converter cv1::Target>")
-    expect_output(print(as_target), "Methods for: character, cv1::Range")
+    expect_output(
+      print(as_target),
+      "Methods for: cv1::Range, vector of character"
+    )
     expect_identical(
-      body(r8method(as_target, "character")),
-      quote(Target(width = nchar(x)))
+      body(r8method(as_target, type_character())),
+      quote({
+        Target(width = nchar(x))
+      })
     )
     expect_error(
-      implement(as_target, "integer") <- function(x, y) NULL,
+      implement(as_target, type_integer()) <- function(x, y) NULL,
       class = "r8_error_method_formals"
     )
     expect_error(
       implement(as_target, 1) <- function(x) NULL,
       class = "r8_error_converter_method_class"
     )
-    implement(as_target, "numeric") <- function(x) Range(lo = 0, hi = x)
+    implement(as_target, type_vec(type_double())) <- function(x) {
+      Range(lo = 0, hi = x)
+    }
     expect_error(as_target(1), class = "r8_error_from_impl_result")
   })
 })
@@ -194,7 +211,7 @@ test_that("a From impl of an ancestor converts a descendant, which it receives u
     expect_identical(as_target(f)$what, "window impl")
     expect_identical(as_target(Range(lo = 1, hi = 2))$what, "cv2::Range")
     impl(
-      From("character"),
+      From(type_character()),
       Range,
       methods = list(from = function(x) Range(lo = 0, hi = 1))
     )
@@ -235,7 +252,7 @@ test_that("a From impl names its source by type object and follows the orphan ru
     declare_in(
       "cv5",
       impl(
-        From("character"),
+        From(type_character()),
         Target,
         methods = list(from = function(x) Target(n = 1))
       )
@@ -248,7 +265,7 @@ test_that("Enum@from converts, and from is a reserved variant name", {
   declare_in("cv6", {
     Kind <- new_enum("Kind", variants = list(A = variant(), B = variant()))
     as_kind <- r8converter(Kind)
-    implement(as_kind, "character") <- function(x) {
+    implement(as_kind, type_character()) <- function(x) {
       if (x == "a") Kind@A else Kind@B
     }
     expect_identical(R8:::value_variant(Kind@from("a")), "A")

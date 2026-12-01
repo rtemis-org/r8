@@ -116,7 +116,7 @@ scenario(
     out <- declare_in("a4", {
       Dose <- new_struct("Dose", fields = list(mg = type_double(min = 0)))
       give <- generic("give", params(x, dose = arg(Dose)))
-      implement(give, "numeric") <- function(x, dose) x * dose$mg
+      implement(give, type_vec(type_double())) <- function(x, dose) x * dose$mg
       size <- generic("size", params(x))
       implement(size, Dose) <- function(x) x$mg
       implement(summary, Dose) <- function(object, ...) object$mg

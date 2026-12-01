@@ -150,7 +150,9 @@ pub static ENTRIES: &[Entry] = &[
     error("dispatch_names", Declaration),
     error("dispatch_unknown_arguments", Declaration),
     error("dispatched_position_class", Declaration),
+    error("dispatched_position_kind", Declaration),
     error("dispatched_position_null", Declaration),
+    error("dispatched_position_type", Declaration),
     error("dyn_dyn_takes_trait", Declaration),
     error("dyn_generic_dispatch", Declaration),
     error("dyn_of_enum", Declaration),
@@ -251,7 +253,6 @@ pub static ENTRIES: &[Entry] = &[
     error("param_type_kind", Declaration),
     error("params_form", Declaration),
     error("params_unnamed", Declaration),
-    error("r8_find_impl", Dispatch),
     error("r8_trait", Dispatch),
     error("r8document_rust_differs_from_declarations", Declaration),
     error("r8document_rust_package", Declaration),
@@ -294,7 +295,6 @@ pub static ENTRIES: &[Entry] = &[
     error("subtype_of_struct", Declaration),
     error("subtype_of_trait", Declaration),
     error("table_of_struct", Declaration),
-    error("trait_no_impl", Dispatch),
     error("trait_no_impl_for", Dispatch),
     error("trait_s3_formals", Declaration),
     error("trait_unregistered", Dispatch),
@@ -403,6 +403,7 @@ pub static ENTRIES: &[Entry] = &[
     record("object_altered", Value, Severity::Error),
     record("too_deep", Value, Severity::Error),
     record("internal", Internal, Severity::Error),
+    record("no_method", Dispatch, Severity::Error),
     record("declaration_leaves_stale", Stale, Severity::Warning),
 ];
 

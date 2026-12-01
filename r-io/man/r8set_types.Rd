@@ -21,13 +21,13 @@ r8set_types(
 )
 }
 \arguments{
-\item{x}{A value of \code{dyn(R8::Tabular)}: a data frame, an R8 table, or an object
+\item{x}{A value of \code{type_dyn(R8::Tabular)}: a data frame, an R8 table, or an object
 of another class that implements \link[R8:Tabular]{R8::Tabular}. \code{do.call(R8::Raven, x)} makes a
 table of a named list of columns.}
 
 \item{types}{Optional named list: The types of columns, by name, as
 \code{columns} of \code{\link[R8:new_table_type]{R8::new_table_type()}} takes them, or \verb{$types} of \code{\link[=r8infer]{r8infer()}}:
-\code{list(id = type_integer(), glucose = option(type_double(min = 0)))}.}
+\code{list(id = type_integer(), glucose = type_option(type_double(min = 0)))}.}
 
 \item{infer_types}{Character \{"none", "strict", "smart"\}: How the other columns
 of text are read.}
@@ -56,7 +56,7 @@ does not read is an error that lists each text, with the call that completes it.
 raw <- data.frame(id = c("1", "2", "3"), glucose = c("5.4", "pending", "6.1"))
 r8set_types(
   raw,
-  list(id = R8::type_integer(), glucose = R8::option(R8::type_double())),
+  list(id = R8::type_integer(), glucose = R8::type_option(R8::type_double())),
   na_strings_in = list(glucose = "pending")
 )
 

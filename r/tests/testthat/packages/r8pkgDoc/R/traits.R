@@ -81,7 +81,7 @@ R8::impl(
 )
 
 R8::impl(
-  R8::From("numeric"),
+  R8::From(R8::type_vec(R8::type_double())),
   Resampler,
   methods = list(
     from = function(x) {

@@ -31,6 +31,7 @@
 
 pub mod call;
 pub mod catalog;
+pub mod dispatch;
 pub mod facts;
 pub mod problems;
 pub mod relations;

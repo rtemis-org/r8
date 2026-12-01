@@ -2102,31 +2102,21 @@ declare_map <- function(ns) {
   implement(r8map, Raven, host_class("r8_calc")) <- map_calc
   implement(r8map, Raven, host_class("r8_function")) <- map_typed
   implement(r8map, Raven, host_class("function")) <- map_function
-  for (kind in c("list", "logical", "integer", "double", "character")) {
+  kinds <- list(
+    "list",
+    type_vec(type_logical()),
+    type_vec(type_integer()),
+    type_vec(type_double()),
+    type_vec(type_character())
+  )
+  for (kind in kinds) {
     implement(r8map, kind, host_class("r8_function")) <- map_items
     implement(r8map, kind, host_class("r8_calc")) <- map_items_calc
     implement(r8map, kind, host_class("function")) <- map_function
   }
-  # A vector of a class and an array, which a map of their elements would give
-  # without their class or their dimensions.
-  for (kind in c("factor", "Date", "POSIXct", "matrix", "array")) {
-    for (f_class in c("r8_function", "r8_calc", "function")) {
-      implement(r8map, kind, host_class(f_class)) <- map_refused
-    }
-  }
   assign("r8map", r8map, envir = ns)
   invisible(NULL)
 } # /R8::declare_map
-
-
-# %% map_refused ----
-#' The method of r8map() for a vector of a class or an array, which it refuses
-#'
-#' @keywords internal
-#' @noRd
-map_refused <- function(x, f, columns, by, args, n_threads, verbosity) {
-  refuse_argument("x", x, "mappable")
-} # /R8::map_refused
 
 
 # %% map_columns ----

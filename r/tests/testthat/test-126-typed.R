@@ -602,7 +602,7 @@ test_that("Self is the type of the first dispatched argument", {
     B <- new_struct("B", extends = A)
     same <- generic("same", params(x, out), return_type = "Self")
     implement(same, A) <- function(x, out) out
-    implement(same, "numeric") <- function(x, out) out
+    implement(same, type_vec(type_double())) <- function(x, out) out
     implement(same, "name") <- function(x, out) out
     list(same = same, A = A, B = B)
   })
@@ -801,7 +801,11 @@ test_that("a From impl's result of another type is a result error", {
   t <- declare_in("ty19", {
     A <- new_struct("A")
     B <- new_struct("B")
-    impl(From("numeric"), A, methods = list(from = function(x) B()))
+    impl(
+      From(type_vec(type_double())),
+      A,
+      methods = list(from = function(x) B())
+    )
     A
   })
   expect_error(r8convert(1, t), class = "r8_error_from_impl_result")

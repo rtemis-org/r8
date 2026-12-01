@@ -286,6 +286,32 @@
                     }
                   },
                   {
+                    "type": "object",
+                    "required": [
+                      "base"
+                    ],
+                    "additionalProperties": false,
+                    "properties": {
+                      "base": {
+                        "type": "object",
+                        "required": [
+                          "storage",
+                          "dims"
+                        ],
+                        "additionalProperties": false,
+                        "properties": {
+                          "storage": {
+                            "type": "string"
+                          },
+                          "dims": {
+                            "type": "integer",
+                            "minimum": 0
+                          }
+                        }
+                      }
+                    }
+                  },
+                  {
                     "type": "null"
                   }
                 ]

@@ -20,10 +20,11 @@ A value of \code{type}. A source without an impl raises
 Returns \code{x} when it is a value of \code{type}, and its upcast when \code{type} is an
 ancestor of its type (\code{r8upcast()}). Otherwise calls the \code{From(source)}
 impl of \code{type} for the nearest source with one: for an R8 value, its type,
-then its ancestors through \code{extends}, nearest first; for any other object,
-its class vector as \code{\link[=.class2]{.class2()}} gives it, which includes the implicit
-classes, such as \code{"matrix"}, \code{"integer"}, and \code{"numeric"}, and an S4
-object's superclasses. The impl receives \code{x}
+then its ancestors through \code{extends}, nearest first; for an object with a
+class, its class vector as \code{\link[=.class2]{.class2()}} gives it, with an S4 object's
+superclasses; for an object without a class, its base kind, such as
+\code{type_vec(type_double())}, then, for a matrix or an array, the shape of any
+element, \code{type_matrix()}. The impl receives \code{x}
 unchanged, and its result must be a value of \code{type}. Conversions are not
 chained.
 }
@@ -37,7 +38,7 @@ columns that the type does not declare.
 \examples{
 op <- options(r8.namespace = "demo")
 Pct <- new_struct("Pct", fields = list(p = type_double(min = 0, max = 100)))
-impl(From("numeric"), Pct, methods = list(from = function(x) Pct(p = x * 100)))
+impl(From(type_vec(type_double())), Pct, methods = list(from = function(x) Pct(p = x * 100)))
 r8convert(0.25, Pct)$p
 Ages <- new_table_type("Ages", columns = list(age = type_double(min = 0)))
 r8convert(data.frame(age = c(40, 52)), Ages)

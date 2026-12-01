@@ -241,18 +241,66 @@ IMPLICIT_CLASSES <- c(
 )
 
 
+# The classes of R whose objects a field type states, which a dispatched
+# position names by the field type (`position_of()`).
+FIELD_TYPE_CLASSES <- c(
+  "logical",
+  "integer",
+  "double",
+  "numeric",
+  "character",
+  "raw",
+  "matrix",
+  "array",
+  "factor",
+  "Date",
+  "POSIXct"
+)
+
+
+# %% dispatch_facts ----
+#' What dispatch reads of an object other than an R8 value
+#'
+#' @param x An object.
+#'
+#' @return For an object with a class attribute, an S4 object, or a language
+#'   object, its class vector as `.class2()` gives it; for another, a list of
+#'   `typeof`, its type, and `dims`, the number of elements of its `dim`, from
+#'   which the core decides its base kind.
+#'
+#' @keywords internal
+#' @noRd
+dispatch_facts <- function(x) {
+  if (is.object(x) || isS4(x) || is.language(x)) {
+    return(.class2(x))
+  }
+  list(typeof = typeof(x), dims = length(dim(x)))
+} # /R8::dispatch_facts
+
+
 # %% host_class ----
 #' A class of another class system
 #'
-#' Names a class that R8 did not declare: an S3 class, an implicit class
-#' such as `"matrix"` or `"NULL"`, an S4 class, or an S7 class. It is a dispatched
-#' position of an impl of an R8 generic or trait, and a field type inside
-#' `type_option()`. A dispatched position matches an object whose class vector,
-#' as [.class2()] reports it, contains the class; the nearer the class is to
-#' the front of that vector, the more specific the impl. In `implement()`,
+#' Names a class that R8 did not declare: an S3 class, an implicit class of a
+#' kind without a field type, such as `"list"`, `"function"`, or `"NULL"`, an
+#' S4 class, or an S7 class. It is a dispatched position of an impl of an R8
+#' generic or trait, and a field type inside `type_option()`. A dispatched
+#' position on a class matches an object whose class vector, as [.class2()]
+#' reports it, contains the class; the nearer the class is to the front of that
+#' vector, the more specific the impl. An implicit class matches an object of
+#' its kind without a class attribute and without `dim`. In `implement()`,
 #' `impl()`, `r8method()`, and `r8next_impl()`, a string is shorthand for
 #' `host_class()` of an S3 or implicit class, and an S4 class object, as
 #' `methods::getClass()` returns it, for `host_class()` of that S4 class.
+#'
+#' A dispatched position names the objects that a field type states by the
+#' field type, which matches one kind exactly: `type_vec(type_double())` a
+#' double vector without `dim`, `type_matrix(type_double())` a matrix of
+#' doubles, `type_matrix()` a matrix of any element, after one of its element
+#' type, and `type_factor()`, `type_date()`, and `type_posixct()` the classes
+#' `factor`, `Date`, and `POSIXct`. A matrix matches no vector position. The
+#' names of these kinds as strings, such as `"double"`, `"numeric"`, or
+#' `"matrix"`, are refused with the field type to write.
 #'
 #' An impl on a host class is declared by the package of the generic or
 #' trait, or by the package that `package` names.
@@ -282,7 +330,7 @@ IMPLICIT_CLASSES <- c(
 #' op <- options(r8.namespace = "hosts")
 #' shape_text <- generic("shape_text", params(x))
 #' implement(shape_text, "data.frame") <- function(x) paste(nrow(x), "rows")
-#' implement(shape_text, host_class("matrix")) <- function(x) {
+#' implement(shape_text, type_matrix()) <- function(x) {
 #'   paste(nrow(x), "by", ncol(x))
 #' }
 #' shape_text(data.frame(a = 1:3))
@@ -440,27 +488,34 @@ as_host_class <- function(x) {
 #'
 #' @param x An object.
 #'
-#' @return Logical: `TRUE` for an R8 type object, a string, an
-#'   `r8_host_class`, and an S4 class object.
+#' @return Logical: `TRUE` for an R8 type object, a field type, a string,
+#'   an `r8_host_class`, and an S4 class object.
 #'
 #' @keywords internal
 #' @noRd
 is_position <- function(x) {
-  inherits(x, c("r8_type", "r8_host_class")) ||
+  inherits(x, c("r8_type", "r8_field_type", "r8_host_class")) ||
     (is.character(x) && length(x) == 1L) ||
     methods::is(x, "classRepresentation")
 } # /R8::is_position
 
 
 # %% position_of ----
-#' The dispatched position that an R8 type object or a host class names
+#' The dispatched position that an R8 type object, a field type, or a host
+#' class names
 #'
-#' @param type An R8 type object, a string naming a class, an
+#' A field type names an object without a class of one base kind
+#' (`type_vec(type_double())`, `type_matrix()`), or a class of R that a field
+#' type states (`type_factor()`); the binding decides which
+#' (`r8_position_of_field_type()`). A class whose objects a field type states
+#' is refused as a string or a `host_class()`.
+#'
+#' @param type An R8 type object, a field type, a string naming a class, an
 #'   `r8_host_class`, or an S4 class object.
 #'
 #' @return List: `key`, the position as R8's tables key it (a qualified type
-#'   name, or a host class's name in double quotes), and `ir`, the position
-#'   in the IR.
+#'   name, a host class's name in double quotes, or a base kind as
+#'   `vector of double`), and `ir`, the position in the IR.
 #'
 #' @keywords internal
 #' @noRd
@@ -475,6 +530,14 @@ position_of <- function(type) {
       "dispatched_position_null"
     )
   }
+  # A host class is a field type too, and names its class.
+  if (inherits(type, "r8_field_type") && !inherits(type, "r8_host_class")) {
+    p <- r8_position_of_field_type(type)
+    if (is.null(p)) {
+      r8_fail("dispatched_position_type", received = type)
+    }
+    return(p)
+  }
   h <- as_host_class(type)
   if (is.null(h)) {
     r8_fail(
@@ -482,6 +545,9 @@ position_of <- function(type) {
     )
   }
   h <- unclass(h)
+  if (!nzchar(h[["package"]]) && h[["class"]] %in% FIELD_TYPE_CLASSES) {
+    r8_fail("dispatched_position_kind", class = h[["class"]])
+  }
   ir <- list(kind = "host_class", host = "r", class = h[["class"]])
   if (nzchar(h[["package"]])) {
     ir[["package"]] <- h[["package"]]
@@ -633,7 +699,7 @@ select_tuple <- function(trait_name, method, args, above = NULL) {
     } else {
       r8 <- FALSE
       types <- NA_character_
-      chains <- list(.class2(x))
+      chains <- list(dispatch_facts(x))
     }
   } else {
     r8 <- vapply(args, is_value, logical(1))
@@ -643,7 +709,7 @@ select_tuple <- function(trait_name, method, args, above = NULL) {
       NA_character_
     )
     chains <- lapply(seq_along(args), function(i) {
-      if (!r8[[i]]) .class2(args[[i]])
+      if (!r8[[i]]) dispatch_facts(args[[i]])
     })
   }
   above_positions <- if (!is.null(above)) {

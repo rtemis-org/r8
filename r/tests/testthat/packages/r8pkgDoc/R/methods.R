@@ -83,7 +83,7 @@ implement(`seed<-`, Resampler) <- function(x, value) {
   x
 }
 
-implement(as_resampler, "character") <- function(x) {
+implement(as_resampler, R8::type_character()) <- function(x) {
   Resampler(method = Method@Bootstrap, n_resamples = nchar(x))
 }
 

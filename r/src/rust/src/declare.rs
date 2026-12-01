@@ -572,6 +572,107 @@ fn tuple_strings(imp: &rtemis_r8::ir::ImplDef, arity: usize) -> Vec<String> {
         .collect()
 }
 
+/// The storage of an object of the host's type `type_of`, as `typeof()`
+/// names it, as an implicit class names it: `function` for a closure or a
+/// primitive, `name` for a symbol, and the type otherwise.
+fn storage_of(type_of: &str) -> &str {
+    match type_of {
+        "closure" | "builtin" | "special" => "function",
+        "symbol" => "name",
+        "language" => "call",
+        t => t,
+    }
+}
+
+/// The argument of dispatch of an object without a class, from its facts
+/// `list(typeof, dims)`.
+fn base_arg(facts: &Robj) -> rtemis_r8::ir::dispatch::Arg {
+    use rtemis_r8::ir::dispatch::Arg;
+    let l = unsafe { facts.get() };
+    let type_of = crate::rview::list_member(l, "typeof")
+        .and_then(|t| crate::rview::string_elt(t, 0).map(|s| s.into_owned()));
+    let dims = crate::rview::list_member(l, "dims")
+        .map(|d| crate::rview::int_elt(d, 0).max(0) as usize)
+        .unwrap_or(0);
+    match type_of {
+        Some(t) => Arg::Base {
+            storage: storage_of(&t).to_string(),
+            dims,
+        },
+        None => Arg::Other,
+    }
+}
+
+/// The dispatched position that a field type names, for a base kind or a
+/// class of R's that a field type states: a scalar type, or `type_vec()`, a
+/// matrix, or an array of one, without constraints (`base_position()`); a
+/// matrix or an array of any element, `type_matrix()` and `type_array()`
+/// without an element type; and `type_factor()`, `type_date()`, and
+/// `type_posixct()`, the S3 classes `factor`, `Date`, and `POSIXct`.
+///
+/// @param x An `r8_field_type`.
+/// @return List: `key`, the position's key, and `ir`, its IR; `NULL` for
+///   another field type.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_position_of_field_type(x: Robj) -> Result<Robj> {
+    use rtemis_r8::ir::{BaseShape, ClassSystem, FieldType, TypeRef};
+    let xs = unsafe { x.get() };
+    let kind = crate::rview::list_member(xs, "kind")
+        .and_then(|k| crate::rview::string_elt(k, 0).map(|s| s.into_owned()))
+        .unwrap_or_default();
+    let has = |m: &str| crate::rview::list_member(xs, m).is_some_and(|v| !crate::rview::is_null(v));
+    let any_element = match kind.as_str() {
+        "matrix" if !has("element") && !has("nrow") && !has("ncol") => Some(BaseShape::Matrix),
+        "array" if !has("element") && !has("dim") => Some(BaseShape::Array),
+        _ => None,
+    };
+    let position = match any_element {
+        Some(shape) => Some(TypeRef::Base {
+            shape,
+            element: None,
+        }),
+        None => {
+            let ft = crate::fieldtype::field_type(xs).map_err(|e| fail(e.to_string()))?;
+            let s3 = |class: &str| TypeRef::HostClass {
+                host: "r".to_string(),
+                package: String::new(),
+                class: class.to_string(),
+                system: ClassSystem::S3,
+            };
+            match &ft {
+                FieldType::Factor { levels: None, .. } => Some(s3("factor")),
+                FieldType::Date => Some(s3("Date")),
+                FieldType::Posixct => Some(s3("POSIXct")),
+                other => rtemis_r8::ir::dispatch::base_position(other),
+            }
+        }
+    };
+    let Some(p) = position else {
+        return Ok(Robj::from(()));
+    };
+    let key = match &p {
+        TypeRef::HostClass { class, .. } => format!("\"{class}\""),
+        other => other.to_string(),
+    };
+    let ir = crate::irser::to_r(&p).map_err(|e| fail(e.to_string()))?;
+    Ok(list!(key = key, ir = ir).into())
+}
+
+/// The keys of the positions that an object without a class matches, most
+/// specific first (`rtemis_r8::ir::dispatch::base_keys()`).
+///
+/// @param type_of Character: The object's `typeof()`.
+/// @param dims Integer: The number of elements of its `dim`.
+/// @return Character.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_base_keys(type_of: &str, dims: i32) -> Vec<String> {
+    rtemis_r8::ir::dispatch::base_keys(storage_of(type_of), dims.max(0) as usize)
+}
+
 /// Selects the impl for a call of a trait among its registered impls, with the core's
 /// rule of multiple dispatch.
 ///
@@ -615,6 +716,7 @@ fn r8_dispatch_select(
         .into_iter()
         .zip(chains.values())
         .map(|(s, chain)| match s {
+            None if chain.is_list() => base_arg(&chain),
             None => crate::utf8::all(&chain).map_or(Arg::Other, |c| {
                 Arg::Classes(c.into_iter().flatten().collect())
             }),
@@ -1130,6 +1232,8 @@ extendr_module! {
     fn r8_package_namespaces;
     fn r8_check_namespaces;
     fn r8_dispatch_select;
+    fn r8_position_of_field_type;
+    fn r8_base_keys;
     fn r8_dispatch_ambiguities;
     fn r8_declare_trait;
     fn r8_declare_function;

@@ -15,7 +15,7 @@
 //! spec: R8/class-system#multiple-dispatch
 
 use super::check::DeclError;
-use super::decl::{ImplDef, RequiredField, ReturnType, TraitDef, TypeRef};
+use super::decl::{BaseShape, ClassSystem, ImplDef, RequiredField, ReturnType, TraitDef, TypeRef};
 use super::types::FieldType;
 use crate::name::{Name, QualifiedName};
 use crate::rules::{DocumentSet, TypeLookup};
@@ -290,7 +290,7 @@ fn names_own_type(ns: &Name, imp: &ImplDef) -> bool {
             TypeRef::HostClass { package, .. } if package.as_str() == ns.as_str() => {
                 return true;
             }
-            TypeRef::Named { .. } | TypeRef::HostClass { .. } => {}
+            TypeRef::Named { .. } | TypeRef::HostClass { .. } | TypeRef::Base { .. } => {}
             TypeRef::Any => return false,
         }
     }
@@ -355,11 +355,29 @@ enum Order {
 }
 
 fn order(lookup: &dyn TypeLookup, a: &TypeRef, b: &TypeRef) -> Order {
-    use TypeRef::{Any, HostClass, Named};
+    use TypeRef::{Any, Base, HostClass, Named};
     match (a, b) {
         (Any, Any) => Order::Equal,
         (Any, _) => Order::Above,
         (_, Any) => Order::Below,
+        // A base kind of one element type is more specific than its shape of
+        // any element.
+        (
+            Base {
+                shape: sa,
+                element: ea,
+            },
+            Base {
+                shape: sb,
+                element: eb,
+            },
+        ) if sa == sb => match (ea, eb) {
+            (Some(x), Some(y)) if x == y => Order::Equal,
+            (Some(_), Some(_)) => Order::Apart,
+            (Some(_), None) => Order::Below,
+            (None, Some(_)) => Order::Above,
+            (None, None) => Order::Equal,
+        },
         (Named { name: x }, Named { name: y }) => {
             if x == y {
                 Order::Equal
@@ -452,6 +470,81 @@ pub fn ambiguities(
     out
 }
 
+/// The dispatched position of a base kind that the field type `ft` names: a
+/// scalar type, or `vec()`, a matrix, or an array of one, without
+/// constraints; `None` for another field type. A scalar and `vec()` of it
+/// name one position, since dispatch reads the kind and not the length.
+pub fn base_position(ft: &FieldType) -> Option<TypeRef> {
+    use super::types::{CharacterType, DoubleType, IntegerType};
+    use crate::ir::{BaseElement, BaseShape};
+    fn element(ft: &FieldType) -> Option<BaseElement> {
+        match ft {
+            FieldType::Logical => Some(BaseElement::Logical),
+            FieldType::Integer(t) if *t == IntegerType::default() => Some(BaseElement::Integer),
+            FieldType::Double(t) if *t == DoubleType::default() => Some(BaseElement::Double),
+            FieldType::Character(t) if *t == CharacterType::default() => {
+                Some(BaseElement::Character)
+            }
+            FieldType::Raw => Some(BaseElement::Raw),
+            _ => None,
+        }
+    }
+    let (shape, e) = match ft {
+        FieldType::Vec {
+            element: e,
+            min_length: None,
+            max_length: None,
+            unique: false,
+        } => (BaseShape::Vector, element(e)?),
+        FieldType::Matrix {
+            element: e,
+            nrow: None,
+            ncol: None,
+        } => (BaseShape::Matrix, element(e)?),
+        FieldType::Array {
+            element: e,
+            dim: None,
+        } => (BaseShape::Array, element(e)?),
+        scalar => (BaseShape::Vector, element(scalar)?),
+    };
+    Some(TypeRef::Base {
+        shape,
+        element: Some(e),
+    })
+}
+
+/// The keys of the base positions that an object of the storage `storage`,
+/// as the host's implicit class names it, with a `dim` of `dims` elements,
+/// matches, most specific first: the shape of its element type, the shape of
+/// any element, and, without `dim`, its implicit class, as
+/// [`TypeRef::to_string`] and a host class's key (`"\"list\""`) write them.
+pub fn base_keys(storage: &str, dims: usize) -> Vec<String> {
+    use crate::ir::{BaseElement, BaseShape};
+    let shape = BaseShape::of_dims(dims);
+    let mut out = Vec::new();
+    if let Some(e) = BaseElement::from_name(storage) {
+        out.push(
+            TypeRef::Base {
+                shape,
+                element: Some(e),
+            }
+            .to_string(),
+        );
+    }
+    if shape != BaseShape::Vector {
+        out.push(
+            TypeRef::Base {
+                shape,
+                element: None,
+            }
+            .to_string(),
+        );
+    } else {
+        out.push(format!("\"{storage}\""));
+    }
+    out
+}
+
 /// The type of a call's argument in one dispatched position.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Arg {
@@ -459,6 +552,15 @@ pub enum Arg {
     Type(QualifiedName),
     /// An object of a host class, its class vector in the host's order.
     Classes(Vec<String>),
+    /// An object of the host without a class: the name of its storage, as
+    /// the host's implicit class names it (`double`, `list`, `function`), and
+    /// the number of elements of its `dim`.
+    Base {
+        /// The storage's name.
+        storage: String,
+        /// The number of elements of the object's `dim`; 0 without one.
+        dims: usize,
+    },
     /// A value that no position names but any, such as `NULL`.
     Other,
 }
@@ -487,7 +589,69 @@ pub const RAVEN: &str = "R8::Raven";
 enum Chain {
     Type(Vec<QualifiedName>),
     Host(Vec<String>),
+    /// An object of a base kind: its storage and its shape.
+    Base(String, BaseShape),
     None,
+}
+
+/// The chain of an argument: an R8 value's type, its ancestors, and, for a
+/// table, `R8::Raven`; an object's class vector; or an object's base kind.
+fn chain(lookup: &dyn TypeLookup, a: &Arg) -> Chain {
+    match a {
+        Arg::Type(t) => {
+            // Every table is a raven, the open table of no declared column:
+            // an impl for `R8::Raven` applies to a value of any table type,
+            // after one for the value's own type.
+            let raven = QualifiedName::parse(RAVEN).expect("a qualified name");
+            let table = matches!(lookup.find(t), Some(crate::ir::TypeDef::Table(_)));
+            Chain::Type(
+                std::iter::once(t.clone())
+                    .chain(lookup.ancestors(t))
+                    .chain((table && *t != raven).then_some(raven))
+                    .collect(),
+            )
+        }
+        Arg::Classes(c) => Chain::Host(c.clone()),
+        Arg::Base { storage, dims } => Chain::Base(storage.clone(), BaseShape::of_dims(*dims)),
+        Arg::Other => Chain::None,
+    }
+}
+
+/// For each of `impls`, of a trait of `arity` dispatched positions, the
+/// positions that apply to the arguments `args`, each `true` where its type
+/// matches the argument's.
+pub fn applying(
+    lookup: &dyn TypeLookup,
+    impls: &[&ImplDef],
+    arity: usize,
+    args: &[Arg],
+) -> Vec<Vec<bool>> {
+    let chains: Vec<Chain> = args.iter().map(|a| chain(lookup, a)).collect();
+    impls
+        .iter()
+        .map(|imp| {
+            positions(imp, arity)
+                .iter()
+                .zip(&chains)
+                .map(|(p, c)| rank(p, c).is_some())
+                .collect()
+        })
+        .collect()
+}
+
+/// An argument's kind in words: an R8 value's type, an object's first class,
+/// an object's base kind (`vector of double`, `function`), or `another object`.
+pub fn arg_text(a: &Arg) -> String {
+    match a {
+        Arg::Type(t) => t.to_string(),
+        Arg::Classes(c) => c.first().cloned().unwrap_or_default(),
+        Arg::Base { storage, dims } => base_keys(storage, *dims)
+            .into_iter()
+            .next()
+            .unwrap_or_default()
+            .replace('"', ""),
+        Arg::Other => "another object".to_string(),
+    }
 }
 
 /// The rank of an impl's position for an argument: its index in the
@@ -498,6 +662,22 @@ fn rank(p: &TypeRef, chain: &Chain) -> Option<usize> {
         (TypeRef::Any, _) => Some(usize::MAX),
         (TypeRef::Named { name }, Chain::Type(c)) => c.iter().position(|x| x == name),
         (TypeRef::HostClass { class, .. }, Chain::Host(c)) => c.iter().position(|x| x == class),
+        // An implicit class names one base kind without `dim`, such as
+        // `list` or `function`.
+        (
+            TypeRef::HostClass {
+                class,
+                system: ClassSystem::Implicit,
+                ..
+            },
+            Chain::Base(storage, BaseShape::Vector),
+        ) => (class == storage).then_some(0),
+        (TypeRef::Base { shape, element }, Chain::Base(storage, s)) if shape == s => {
+            match element {
+                Some(e) => (e.name() == storage).then_some(0),
+                None => Some(1),
+            }
+        }
         _ => None,
     }
 }
@@ -516,26 +696,12 @@ pub fn select(
 ) -> Selection {
     let mut chains: Vec<Chain> = Vec::with_capacity(args.len());
     for a in args {
-        chains.push(match a {
-            Arg::Type(t) => {
-                if lookup.is_stale(t) {
-                    return Selection::Stale(t.clone());
-                }
-                // Every table is a raven, the open table of no declared
-                // column: an impl for `R8::Raven` applies to a value of
-                // any table type, after one for the value's own type.
-                let raven = QualifiedName::parse(RAVEN).expect("a qualified name");
-                let table = matches!(lookup.find(t), Some(crate::ir::TypeDef::Table(_)));
-                Chain::Type(
-                    std::iter::once(t.clone())
-                        .chain(lookup.ancestors(t))
-                        .chain((table && *t != raven).then_some(raven))
-                        .collect(),
-                )
-            }
-            Arg::Classes(c) => Chain::Host(c.clone()),
-            Arg::Other => Chain::None,
-        });
+        if let Arg::Type(t) = a
+            && lookup.is_stale(t)
+        {
+            return Selection::Stale(t.clone());
+        }
+        chains.push(chain(lookup, a));
     }
     let ranks: Vec<Option<Vec<usize>>> = impls
         .iter()

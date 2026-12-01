@@ -25,11 +25,11 @@ use std::fmt;
 use serde_json::{Map, Number, Value};
 
 use crate::ir::{
-    Bound, CharacterType, ClassSystem, ColumnDef, DoubleType, EnumDef, FieldDef, FieldType,
-    FunctionDef, HostDefault, ImplDef, ImplMethod, IntegerType, Logic, MethodDef, Migration,
-    MigrationStep, Operator, Param, ParamDef, RequiredField, Resolve, ReturnType, RuleDef,
-    SelfMarker, SplitTarget, StructDef, TableDef, TraitDef, TypeDef, TypeRef, Typed,
-    TypedImplMethod, VariantDef, VariantKind,
+    BaseElement, BaseShape, Bound, CharacterType, ClassSystem, ColumnDef, DoubleType, EnumDef,
+    FieldDef, FieldType, FunctionDef, HostDefault, ImplDef, ImplMethod, IntegerType, Logic,
+    MethodDef, Migration, MigrationStep, Operator, Param, ParamDef, RequiredField, Resolve,
+    ReturnType, RuleDef, SelfMarker, SplitTarget, StructDef, TableDef, TraitDef, TypeDef, TypeRef,
+    Typed, TypedImplMethod, VariantDef, VariantKind,
 };
 use crate::name::{MethodName, Name, QualifiedName};
 
@@ -37,7 +37,7 @@ use crate::name::{MethodName, Name, QualifiedName};
 pub const MAGIC: [u8; 4] = *b"R8D\0";
 
 /// The format version this crate writes.
-pub const FORMAT: u32 = 10;
+pub const FORMAT: u32 = 11;
 
 /// The deepest nesting of field types, expressions, and JSON values a record
 /// holds.
@@ -885,6 +885,17 @@ fn w_target(w: &mut W, t: &TypeRef) {
             w_class_system(w, *system);
         }
         TypeRef::Any => w.u8(2),
+        TypeRef::Base { shape, element } => {
+            w.u8(3);
+            w.u8(match shape {
+                BaseShape::Vector => 0,
+                BaseShape::Matrix => 1,
+                BaseShape::Array => 2,
+            });
+            w.u8(element.map_or(0, |e| {
+                1 + BaseElement::ALL.iter().position(|x| *x == e).unwrap_or(0) as u8
+            }));
+        }
     }
 }
 
@@ -1760,6 +1771,22 @@ fn r_target(r: &mut R) -> Res<TypeRef> {
             system: r_class_system(r)?,
         },
         2 => TypeRef::Any,
+        3 => TypeRef::Base {
+            shape: match r.u8()? {
+                0 => BaseShape::Vector,
+                1 => BaseShape::Matrix,
+                2 => BaseShape::Array,
+                t => return Err(RecordError::Tag("base shape", t)),
+            },
+            element: match r.u8()? {
+                0 => None,
+                t => Some(
+                    *BaseElement::ALL
+                        .get(usize::from(t) - 1)
+                        .ok_or(RecordError::Tag("base element", t))?,
+                ),
+            },
+        },
         t => return Err(RecordError::Tag("impl target", t)),
     })
 }

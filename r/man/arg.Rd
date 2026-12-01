@@ -68,7 +68,7 @@ arg_matrix(
   description = ""
 )
 
-arg_array(type, dim = NULL, default, description = "")
+arg_array(type = NULL, dim = NULL, default, description = "")
 
 arg_sparse_matrix(
   type = type_double(),

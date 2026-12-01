@@ -591,8 +591,9 @@ classify_generic <- function(g, type_label = "Type") {
 #'   `r8_declaration_error`. For `r8convert` and `r8converter`, the error
 #'   names the converter's form. A converter from `r8converter(Target)` is
 #'   the generic of the conversions to `Target`: `implement(as_target,
-#'   Source)` and `implement(as_target, "character")` declare the conversion
-#'   from an R8 type or a class, an impl of `From(source)` for `Target`, and
+#'   Source)` and `implement(as_target, type_vec(type_character()))` declare
+#'   the conversion from an R8 type or a kind of R's objects, an impl of
+#'   `From(source)` for `Target`, and
 #'   the method takes exactly `(x)`.
 #'
 #' An impl is declared in the namespace of its generic or of its type.

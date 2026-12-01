@@ -508,6 +508,27 @@ fn worded(key: &str, f: &Facts) -> Result<Option<String>> {
             )
         }
         "update_refused" => format!("Cannot update the value: {}.", f.text("message")?),
+        "dispatched_position_kind" => {
+            let class = f.text("class")?;
+            let write =
+                match class.as_str() {
+                    "numeric" => {
+                        "type_vec(type_integer()) and type_vec(type_double()), one method each"
+                            .to_string()
+                    }
+                    "matrix" => "type_matrix(), or type_matrix(type_double()) for one element type"
+                        .to_string(),
+                    "array" => "type_array(), or type_array(type_double()) for one element type"
+                        .to_string(),
+                    "factor" => "type_factor()".to_string(),
+                    "Date" => "type_date()".to_string(),
+                    "POSIXct" => "type_posixct()".to_string(),
+                    base => format!("type_vec(type_{base}())"),
+                };
+            format!(
+                "A dispatched position names the objects of `{class}` by their field type: {write}."
+            )
+        }
         "codec_missing" => format!(
             "`{}` is a Rust-stored type, whose values the codec in a package's compiled exports builds; no codec of it is registered.{}",
             f.text("qname")?,
@@ -947,6 +968,9 @@ fn template(key: &str) -> Option<&'static str> {
         }
         "dispatched_position_null" => {
             "A dispatched position names an R8 type object or a class; the class of NULL is written as the string \"NULL\"."
+        }
+        "dispatched_position_type" => {
+            "A dispatched position names a field type of a base kind, without constraints: a scalar type or type_vec() of one, type_matrix(), type_array(), type_factor(), type_date(), or type_posixct()."
         }
         "dispatched_position_class" => {
             "A dispatched position names an R8 type object or a class: a string such as \"data.frame\", host_class(), or an S4 class object."

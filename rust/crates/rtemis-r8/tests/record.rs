@@ -8,10 +8,10 @@ use std::path::{Path, PathBuf};
 
 use rtemis_r8::canonical::declaration_hash;
 use rtemis_r8::ir::{
-    Bound, CharacterType, ClassSystem, ColumnDef, DoubleType, FieldDef, FieldType, HostDefault,
-    ImplDef, ImplMethod, IntegerType, IrDocument, Logic, MethodDef, Migration, MigrationStep,
-    Param, ParamDef, RequiredField, Resolve, ReturnType, RuleDef, SelfMarker, SplitTarget,
-    StructDef, TraitDef, TypeDef, TypeRef, TypedImplMethod,
+    BaseElement, BaseShape, Bound, CharacterType, ClassSystem, ColumnDef, DoubleType, FieldDef,
+    FieldType, HostDefault, ImplDef, ImplMethod, IntegerType, IrDocument, Logic, MethodDef,
+    Migration, MigrationStep, Param, ParamDef, RequiredField, Resolve, ReturnType, RuleDef,
+    SelfMarker, SplitTarget, StructDef, TraitDef, TypeDef, TypeRef, TypedImplMethod,
 };
 use rtemis_r8::name::{MethodName, Name, QualifiedName};
 use rtemis_r8::record::{self, Declaration, DeclarationRef, Entry, RecordError};
@@ -566,6 +566,14 @@ fn sample_impls() -> Vec<ImplDef> {
                     system: ClassSystem::S3,
                 },
                 TypeRef::Any,
+                TypeRef::Base {
+                    shape: BaseShape::Matrix,
+                    element: Some(BaseElement::Double),
+                },
+                TypeRef::Base {
+                    shape: BaseShape::Array,
+                    element: None,
+                },
             ],
             target: TypeRef::HostClass {
                 host: "r".into(),

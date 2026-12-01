@@ -18,7 +18,7 @@ r8infer(
 )
 }
 \arguments{
-\item{x}{A value of \code{dyn(R8::Tabular)}: a data frame, an R8 table, or an object
+\item{x}{A value of \code{type_dyn(R8::Tabular)}: a data frame, an R8 table, or an object
 of another class that implements \link[R8:Tabular]{R8::Tabular}. \code{do.call(R8::Raven, x)} makes a
 table of a named list of columns.}
 
@@ -29,7 +29,7 @@ read, as \code{\link[=r8read_table]{r8read_table()}} reads them.}
 }
 \value{
 A value of the struct \code{R8io::InferenceReport}: \code{rows}; \code{types}, the named
-list of the type of each column, \code{option()} of it where the column has a missing
+list of the type of each column, \code{type_option()} of it where the column has a missing
 cell; \code{columns}, a table of each column's type, the basis of the type,
 \code{type_basis} (\code{inferred}, \code{kept}, \verb{few cells}, \verb{text again}, \code{identifiers}, or
 \verb{few values}), its cells, its missing cells, the share of its cells that fit, and

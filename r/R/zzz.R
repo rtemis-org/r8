@@ -64,7 +64,7 @@
 #' Money <- new_struct("Money", fields = list(cents = type_integer()))
 #' impl(Display, Money, methods = list(format = function(x, ...) sprintf("$%.2f", x$cents / 100)))
 #' impl(PartialOrd, Money, methods = list(partial_cmp = function(x, y) sign(x$cents - y$cents)))
-#' impl(From("numeric"), Money, methods = list(
+#' impl(From(type_vec(type_double())), Money, methods = list(
 #'   from = function(x) Money(cents = as.integer(round(x * 100)))
 #' ))
 #' m <- r8convert(1.5, Money)
@@ -183,19 +183,22 @@ FROM_IR <- list(
 #' @rdname standard_traits
 #' @export
 From <- function(source) {
-  p <- position_of(source)[["ir"]]
+  pos <- position_of(source)
+  p <- pos[["ir"]]
   structure(
     list(
       name = "R8::From",
       ir = FROM_IR,
       generics = list(),
       defaults = list(),
-      # The key of the source's impls: a qualified type name or a class.
-      source = if (identical(p[["kind"]], "named")) {
-        p[["name"]]
-      } else {
-        p[["class"]]
-      },
+      # The key of the source's impls: a qualified type name, a class, or a
+      # base kind (`vector of double`).
+      source = switch(
+        p[["kind"]],
+        named = p[["name"]],
+        host_class = p[["class"]],
+        pos[["key"]]
+      ),
       source_ir = p
     ),
     class = c("r8_from_trait", "r8_trait")
@@ -209,10 +212,11 @@ From <- function(source) {
 #' Returns `x` when it is a value of `type`, and its upcast when `type` is an
 #' ancestor of its type (`r8upcast()`). Otherwise calls the `From(source)`
 #' impl of `type` for the nearest source with one: for an R8 value, its type,
-#' then its ancestors through `extends`, nearest first; for any other object,
-#' its class vector as [.class2()] gives it, which includes the implicit
-#' classes, such as `"matrix"`, `"integer"`, and `"numeric"`, and an S4
-#' object's superclasses. The impl receives `x`
+#' then its ancestors through `extends`, nearest first; for an object with a
+#' class, its class vector as [.class2()] gives it, with an S4 object's
+#' superclasses; for an object without a class, its base kind, such as
+#' `type_vec(type_double())`, then, for a matrix or an array, the shape of any
+#' element, `type_matrix()`. The impl receives `x`
 #' unchanged, and its result must be a value of `type`. Conversions are not
 #' chained.
 #'
@@ -232,7 +236,7 @@ From <- function(source) {
 #' @examples
 #' op <- options(r8.namespace = "demo")
 #' Pct <- new_struct("Pct", fields = list(p = type_double(min = 0, max = 100)))
-#' impl(From("numeric"), Pct, methods = list(from = function(x) Pct(p = x * 100)))
+#' impl(From(type_vec(type_double())), Pct, methods = list(from = function(x) Pct(p = x * 100)))
 #' r8convert(0.25, Pct)$p
 #' Ages <- new_table_type("Ages", columns = list(age = type_double(min = 0)))
 #' r8convert(data.frame(age = c(40, 52)), Ages)
@@ -259,8 +263,10 @@ r8convert <- function(x, type) {
   }
   sources <- if (r8) {
     c(value_type(x), ancestors)
+  } else if (is.list(f <- dispatch_facts(x))) {
+    gsub("\"", "", r8_base_keys(f[["typeof"]], f[["dims"]]), fixed = TRUE)
   } else {
-    .class2(x)
+    f
   }
   for (s in sources) {
     fn <- .r8_impls[[paste("R8::From", s, target, sep = "|")]]
@@ -301,8 +307,9 @@ r8convert <- function(x, type) {
 #' under a name of its choice, such as `as_granges()`. The converter is also
 #' the generic of the conversions to `type`: `implement(as_target, Source)
 #' <- function(x) ...` declares the conversion from the R8 type `Source`, and
-#' `implement(as_target, "character") <- function(x) ...` the conversion from
-#' a class, each an impl of `From(source)` for `type`.
+#' `implement(as_target, type_vec(type_character())) <- function(x) ...` the
+#' conversion from character vectors, each an impl of `From(source)` for
+#' `type`.
 #'
 #' @param type An R8 type object.
 #'
@@ -313,7 +320,7 @@ r8convert <- function(x, type) {
 #' op <- options(r8.namespace = "demo")
 #' Pct <- new_struct("Pct2", fields = list(p = type_double(min = 0, max = 100)))
 #' as_pct <- r8converter(Pct)
-#' implement(as_pct, "numeric") <- function(x) Pct(p = x * 100)
+#' implement(as_pct, type_vec(type_double())) <- function(x) Pct(p = x * 100)
 #' as_pct(0.5)$p
 #' as_pct
 #' options(op)

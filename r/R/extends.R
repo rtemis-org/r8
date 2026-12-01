@@ -305,9 +305,10 @@ next_in_chain <- function(trait_name, method, x, after) {
 #'
 #' @param x The value.
 #'
-#' @return Character: For an R8 value, its type and its ancestors; for
-#'   another object, its class vector as `.class2()` gives it, each class in
-#'   double quotes, as host-class positions are keyed.
+#' @return Character: For an R8 value, its type and its ancestors; for an
+#'   object with a class, its class vector as `.class2()` gives it, each class
+#'   in double quotes, as host-class positions are keyed; for another object,
+#'   the keys of the base positions it matches (`r8_base_keys()`).
 #'
 #' @keywords internal
 #' @noRd
@@ -315,8 +316,10 @@ chain_keys <- function(x) {
   if (is_value(x)) {
     type <- value_type(x)
     if (is.null(value_variant(x))) c(type, r8ancestors(x)) else type
+  } else if (is.list(f <- dispatch_facts(x))) {
+    r8_base_keys(f[["typeof"]], f[["dims"]])
   } else {
-    paste0("\"", .class2(x), "\"")
+    paste0("\"", f, "\"")
   }
 } # /R8::chain_keys
 

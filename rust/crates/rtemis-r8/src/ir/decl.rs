@@ -900,17 +900,110 @@ pub enum TypeRef {
         /// The class system.
         system: ClassSystem,
     },
+    /// An object of a base kind of the host, without a class: a vector, a
+    /// matrix, or an array of a storage type, as a field type writes it.
+    Base {
+        /// The shape.
+        shape: BaseShape,
+        /// The storage type of the elements; `None` for any.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        element: Option<BaseElement>,
+    },
     /// Any value: a dispatched position that an impl does not specialize.
     Any,
 }
 
+/// The shape of an object of a base kind, by its `dim`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum BaseShape {
+    /// Without `dim`.
+    Vector,
+    /// With a `dim` of two.
+    Matrix,
+    /// With a `dim` of one or of more than two.
+    Array,
+}
+
+/// The storage type of the elements of an object of a base kind, of a
+/// scalar field type.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum BaseElement {
+    /// Logical values.
+    Logical,
+    /// Integers.
+    Integer,
+    /// Doubles.
+    Double,
+    /// Strings.
+    Character,
+    /// Bytes.
+    Raw,
+}
+
+impl BaseElement {
+    /// Every storage type, in the order of this enum.
+    pub const ALL: [BaseElement; 5] = [
+        BaseElement::Logical,
+        BaseElement::Integer,
+        BaseElement::Double,
+        BaseElement::Character,
+        BaseElement::Raw,
+    ];
+
+    /// The storage type's name, as a field type's kind and the host's type
+    /// name write it: `double`.
+    pub fn name(self) -> &'static str {
+        match self {
+            BaseElement::Logical => "logical",
+            BaseElement::Integer => "integer",
+            BaseElement::Double => "double",
+            BaseElement::Character => "character",
+            BaseElement::Raw => "raw",
+        }
+    }
+
+    /// The storage type of the name `name` ([`BaseElement::name`]).
+    pub fn from_name(name: &str) -> Option<BaseElement> {
+        BaseElement::ALL.into_iter().find(|e| e.name() == name)
+    }
+}
+
+impl BaseShape {
+    /// The shape's name: `vector`, `matrix`, or `array`.
+    pub fn name(self) -> &'static str {
+        match self {
+            BaseShape::Vector => "vector",
+            BaseShape::Matrix => "matrix",
+            BaseShape::Array => "array",
+        }
+    }
+
+    /// The shape of an object whose `dim` has `dims` elements.
+    pub fn of_dims(dims: usize) -> BaseShape {
+        match dims {
+            0 => BaseShape::Vector,
+            2 => BaseShape::Matrix,
+            _ => BaseShape::Array,
+        }
+    }
+}
+
 impl std::fmt::Display for TypeRef {
-    /// The qualified name of an R8 type, the class name of a host class, or
+    /// The qualified name of an R8 type, the class name of a host class, a
+    /// base kind in the notation of types (`vector of double`, `matrix`), or
     /// `any`.
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             TypeRef::Named { name } => write!(f, "{name}"),
             TypeRef::HostClass { class, .. } => f.write_str(class),
+            TypeRef::Base { shape, element } => match element {
+                Some(e) => write!(f, "{} of {}", shape.name(), e.name()),
+                None => f.write_str(shape.name()),
+            },
             TypeRef::Any => f.write_str("any"),
         }
     }

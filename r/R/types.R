@@ -453,10 +453,11 @@ type_index_map <- function(type, keys = NULL) {
 #'
 #' A dense matrix of a scalar type, an atomic vector with `dim` in R; with
 #' `of`, a matrix whose columns are the fields of a struct, all of one scalar
-#' type.
+#' type. Without arguments, a matrix of any element, which a dispatched
+#' position of [implement()] takes, after a matrix of one element type.
 #'
 #' @param type An `r8_field_type` of a scalar type, or `type_option()` of one for
-#'   missing cells.
+#'   missing cells; `NULL` for any element, in a dispatched position.
 #' @param nrow Optional Integer: The number of rows.
 #' @param ncol Optional Integer: The number of columns.
 #' @param of Optional R8 struct type: The struct whose fields are the
@@ -466,9 +467,13 @@ type_index_map <- function(type, keys = NULL) {
 #'
 #' @examples
 #' type_matrix(type_option(type_double()), nrow = 2L)
+#' type_matrix()
 #'
 #' @export
 type_matrix <- function(type = NULL, nrow = NULL, ncol = NULL, of = NULL) {
+  if (is.null(type) && is.null(nrow) && is.null(ncol) && is.null(of)) {
+    return(structure(list(kind = "matrix"), class = "r8_field_type"))
+  }
   if (!is.null(of)) {
     return(struct_columns(
       "matrix_of",
@@ -520,9 +525,12 @@ struct_columns <- function(kind, of, fn, alone) {
 # %% type_array ----
 #' Array field type
 #'
-#' A dense array of a scalar type, an atomic vector with `dim` in R.
+#' A dense array of a scalar type, an atomic vector with `dim` in R. Without
+#' arguments, an array of any element, which a dispatched position of
+#' [implement()] takes, after an array of one element type.
 #'
-#' @param type An `r8_field_type` of a scalar type, or `type_option()` of one.
+#' @param type An `r8_field_type` of a scalar type, or `type_option()` of one;
+#'   `NULL` for any element, in a dispatched position.
 #' @param dim Optional Integer: The dimensions.
 #'
 #' @return An `r8_field_type`.
@@ -531,7 +539,10 @@ struct_columns <- function(kind, of, fn, alone) {
 #' type_array(type_integer(), dim = c(2L, 3L, 4L))
 #'
 #' @export
-type_array <- function(type, dim = NULL) {
+type_array <- function(type = NULL, dim = NULL) {
+  if (is.null(type) && is.null(dim)) {
+    return(structure(list(kind = "array"), class = "r8_field_type"))
+  }
   declared(r8_ft_matrix(type, NULL, NULL, dim, "array"))
 } # /R8::type_array
 

@@ -91,7 +91,7 @@ op <- options(r8.namespace = "demo")
 Money <- new_struct("Money", fields = list(cents = type_integer()))
 impl(Display, Money, methods = list(format = function(x, ...) sprintf("$\%.2f", x$cents / 100)))
 impl(PartialOrd, Money, methods = list(partial_cmp = function(x, y) sign(x$cents - y$cents)))
-impl(From("numeric"), Money, methods = list(
+impl(From(type_vec(type_double())), Money, methods = list(
   from = function(x) Money(cents = as.integer(round(x * 100)))
 ))
 m <- r8convert(1.5, Money)

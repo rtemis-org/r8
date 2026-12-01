@@ -397,9 +397,9 @@ test_that("r8map() checks the constants of args first, and refuses arrays and cl
     "value_problems_argument"
   )
   expect_identical(r8map(c(1, 2), scaled_by, args = list(by = 2)), c(2, 4))
-  bad(r8map(matrix(c(1, 2, 3, 4), 2), scaled_by), "not_mappable")
-  bad(r8map(factor("a"), scaled_by), "not_mappable")
-  bad(r8map(Sys.Date(), scaled_by), "not_mappable")
+  bad(r8map(matrix(c(1, 2, 3, 4), 2), scaled_by), "trait_no_impl")
+  bad(r8map(factor("a"), scaled_by), "trait_no_impl")
+  bad(r8map(Sys.Date(), scaled_by), "trait_no_impl")
   # A table of any type upcasts to a raven.
   V <- new_table_type("UpV", columns = list(a = type_double()))
   expect_s3_class(r8upcast(V(a = 1), Raven), "R8::Raven")

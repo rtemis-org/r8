@@ -4,10 +4,11 @@
 \alias{type_array}
 \title{Array field type}
 \usage{
-type_array(type, dim = NULL)
+type_array(type = NULL, dim = NULL)
 }
 \arguments{
-\item{type}{An \code{r8_field_type} of a scalar type, or \code{type_option()} of one.}
+\item{type}{An \code{r8_field_type} of a scalar type, or \code{type_option()} of one;
+\code{NULL} for any element, in a dispatched position.}
 
 \item{dim}{Optional Integer: The dimensions.}
 }
@@ -15,7 +16,9 @@ type_array(type, dim = NULL)
 An \code{r8_field_type}.
 }
 \description{
-A dense array of a scalar type, an atomic vector with \code{dim} in R.
+A dense array of a scalar type, an atomic vector with \code{dim} in R. Without
+arguments, an array of any element, which a dispatched position of
+\code{\link[=implement]{implement()}} takes, after an array of one element type.
 }
 \examples{
 type_array(type_integer(), dim = c(2L, 3L, 4L))

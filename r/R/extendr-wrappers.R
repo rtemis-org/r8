@@ -369,6 +369,30 @@ r8_check_namespaces <- function(namespaces, imports = character()) .Call(wrap__r
 #' @noRd
 r8_dispatch_select <- function(trait_name, types, chains, above) .Call(wrap__r8_dispatch_select, trait_name, types, chains, above)
 
+#' The dispatched position that a field type names, for a base kind or a
+#' class of R's that a field type states: a scalar type, or `type_vec()`, a
+#' matrix, or an array of one, without constraints (`base_position()`); a
+#' matrix or an array of any element, `type_matrix()` and `type_array()`
+#' without an element type; and `type_factor()`, `type_date()`, and
+#' `type_posixct()`, the S3 classes `factor`, `Date`, and `POSIXct`.
+#'
+#' @param x An `r8_field_type`.
+#' @return List: `key`, the position's key, and `ir`, its IR; `NULL` for
+#'   another field type.
+#' @keywords internal
+#' @noRd
+r8_position_of_field_type <- function(x) .Call(wrap__r8_position_of_field_type, x)
+
+#' The keys of the positions that an object without a class matches, most
+#' specific first (`rtemis_r8::ir::dispatch::base_keys()`).
+#'
+#' @param type_of Character: The object's `typeof()`.
+#' @param dims Integer: The number of elements of its `dim`.
+#' @return Character.
+#' @keywords internal
+#' @noRd
+r8_base_keys <- function(type_of, dims) .Call(wrap__r8_base_keys, type_of, dims)
+
 #' The ambiguous pairs among a trait's registered impls.
 #'
 #' @param trait_name Character: The trait's qualified name.

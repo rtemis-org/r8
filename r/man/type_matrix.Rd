@@ -8,7 +8,7 @@ type_matrix(type = NULL, nrow = NULL, ncol = NULL, of = NULL)
 }
 \arguments{
 \item{type}{An \code{r8_field_type} of a scalar type, or \code{type_option()} of one for
-missing cells.}
+missing cells; \code{NULL} for any element, in a dispatched position.}
 
 \item{nrow}{Optional Integer: The number of rows.}
 
@@ -23,9 +23,11 @@ An \code{r8_field_type}.
 \description{
 A dense matrix of a scalar type, an atomic vector with \code{dim} in R; with
 \code{of}, a matrix whose columns are the fields of a struct, all of one scalar
-type.
+type. Without arguments, a matrix of any element, which a dispatched
+position of \code{\link[=implement]{implement()}} takes, after a matrix of one element type.
 }
 \examples{
 type_matrix(type_option(type_double()), nrow = 2L)
+type_matrix()
 
 }
