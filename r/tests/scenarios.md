@@ -4,7 +4,7 @@
 
 ## Essentials
 
-What each feature does, in 53 files of 510 tests. The runtime has its own tests in Rust (`rust/crates/`), and the behavior that every host language shares is in `conformance/`.
+What each feature does, in 53 files of 511 tests. The runtime has its own tests in Rust (`rust/crates/`), and the behavior that every host language shares is in `conformance/`.
 
 | File | What it tests | Tests |
 |:--|:--|--:|
@@ -32,7 +32,7 @@ What each feature does, in 53 files of 510 tests. The runtime has its own tests 
 | `test-128-host.R` | Methods for classes of R, such as data.frame, matrix, and lm. | 16 |
 | `test-129-standard.R` | The standard traits: the text of a value (Display, Debug, and Print), order (PartialOrd), dimensions (Shape), and conversion (From). | 9 |
 | `test-130-functions.R` | Typed functions: new_function(), the check of arguments and results in the function's own frame, rules over parameters, and the declaration. | 18 |
-| `test-131-format.R` | How types, fields, rules, and the other objects of a declaration print. | 7 |
+| `test-131-format.R` | How types, fields, rules, and the other objects of a declaration print. | 8 |
 | `test-132-text.R` | The text of values at the console: the layout of a value without a method of its own, colors, and the output types. | 11 |
 | `test-133-integrate.R` | The text of values in documents and notebooks: knitr, repr, and pillar. | 5 |
 | `test-134-conformance.R` | The same behavior of a type with fields of every kind, stored by R and by Rust. | 1 |

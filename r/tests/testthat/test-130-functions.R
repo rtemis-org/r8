@@ -683,6 +683,17 @@ test_that("a parameter names the columns of an earlier parameter of a table", {
     )
   })
   expect_identical(f(Raven(a = 1, b = 2), c("a", "b")), c("a", "b"))
+  # Positions in place of names: the names at those positions, where each is
+  # within the table's columns.
+  r <- Raven(a = 1, b = 2, c = 3)
+  e <- expect_error(f(r, c(1, 3)), class = "r8_error_value_problems_argument")
+  expect_match(
+    conditionMessage(e),
+    'columns = c("a", "c") names the columns at these positions',
+    fixed = TRUE
+  )
+  e <- expect_error(f(r, 1:5), class = "r8_error_value_problems_argument")
+  expect_no_match(conditionMessage(e), "names the columns", fixed = TRUE)
   # Distinct strings are tested in place, as a field of the type is.
   e <- expect_error(
     f(Raven(a = 1), c("a", "a")),

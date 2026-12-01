@@ -564,6 +564,16 @@ fn r8_type_lines(name: crate::utf8::Utf8) -> Result<Vec<String>> {
 /// @noRd
 #[extendr]
 fn r8_field_type_lines(r#type: Robj) -> Result<Vec<String>> {
+    // `type_matrix()` and `type_array()` without arguments, a matrix or an
+    // array of any element, which a dispatched position takes and no field
+    // does: the core writes them as a base kind without an element.
+    if let Some(shape) = any_element_shape(unsafe { r#type.get() }) {
+        let kind = rtemis_r8::ir::TypeRef::Base {
+            shape,
+            element: None,
+        };
+        return Ok(vec![format!("<r8 field type> {kind}")]);
+    }
     let ty: FieldType = crate::irde::from_r(unsafe { r#type.get() })
         .map_err(|e| fail(format!("the type does not read: {e}")))?;
     let FieldType::Table {
@@ -579,6 +589,21 @@ fn r8_field_type_lines(r#type: Robj) -> Result<Vec<String>> {
     column_lines(&mut lines, columns, *open, &*reg);
     rule_lines(&mut lines, rules, "  ");
     Ok(split(lines))
+}
+
+/// The shape of `x` where it is `list(kind = "matrix")` or `list(kind =
+/// "array")` alone, the field type of R8's `type_matrix()` and `type_array()`
+/// without arguments.
+fn any_element_shape(x: SEXP) -> Option<rtemis_r8::ir::BaseShape> {
+    if crate::rview::sexptype(x) != SEXPTYPE::VECSXP || crate::rview::xlen(x) != 1 {
+        return None;
+    }
+    let kind = crate::rview::list_member(x, "kind").and_then(crate::rview::first_string)?;
+    match &*kind {
+        "matrix" => Some(rtemis_r8::ir::BaseShape::Matrix),
+        "array" => Some(rtemis_r8::ir::BaseShape::Array),
+        _ => None,
+    }
 }
 
 /// The members of an object that R passes to [`r8_format_lines`], by name.

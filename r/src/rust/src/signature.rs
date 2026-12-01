@@ -434,6 +434,9 @@ struct Slot {
     name: Box<str>,
     ty: FieldType,
     test: Test,
+    /// The position among the forced parameters of the parameter whose
+    /// columns this one's strings name (`columns_of`).
+    columns_of: Option<usize>,
 }
 
 /// What a method returns.
@@ -630,6 +633,7 @@ fn build_params(
     generation: u64,
 ) -> Option<Signature> {
     let mut forced = Vec::new();
+    let mut forced_names: Vec<&str> = Vec::new();
     let mut at = Vec::new();
     let mut slots = Vec::new();
     for (i, p) in params.iter().enumerate() {
@@ -641,16 +645,27 @@ fn build_params(
             at.push(forced.len() as c_int);
         }
         if let Some(ty) = p.ty() {
+            // The check of the declaration makes the target an earlier, typed
+            // parameter, which is forced before this one.
+            let columns_of = match p {
+                ParamDef::Full(q) => q
+                    .columns_of
+                    .as_deref()
+                    .and_then(|target| forced_names.iter().position(|n| *n == target)),
+                ParamDef::Name(_) => None,
+            };
             slots.push(Slot {
                 at: forced.len(),
                 name: p.name().into(),
                 ty: ty.clone(),
                 test: Test::of(ty),
+                columns_of,
             });
         }
         // The generic's formals installed the symbol.
         let name = CString::new(p.name()).ok()?;
         forced.push(unsafe { Rf_install(name.as_ptr()) });
+        forced_names.push(p.name());
     }
     let returned = match return_type {
         None => Returned::Any,
@@ -921,7 +936,10 @@ fn r8_check_args(key: Robj, values: Robj) -> Result<Robj> {
         let sig = signature(unsafe { key.get() }).ok_or_else(no_signature)?;
         let docs = crate::declare::registry().snapshot();
         match validated(&sig, unsafe { values.get() }, &docs)? {
-            Err(errors) => problems(&errors),
+            Err(errors) => with_suggestions(
+                problems(&errors)?,
+                columns_suggestions(&sig, unsafe { values.get() }),
+            ),
             Ok(out) if out.iter().all(Option::is_none) => Ok(().into()),
             Ok(out) => Ok(List::from_values(
                 out.into_iter().map(|v| v.unwrap_or_else(|| Robj::from(()))),
@@ -1271,6 +1289,63 @@ fn r8_argument_value(x: Robj, arg: &str, key: Robj, facts: Robj) -> Result<Robj>
         return with_suggestions(problems(&errors)?, found);
     }
     Ok(normalize(xs, &ty, &*docs)?.unwrap_or(x))
+}
+
+/// The suggestions of the parameters that name the columns of another
+/// (`columns_of`) and received positions: each parameter with the names of the
+/// columns at those positions, as R writes them, `columns = c("a", "b")`,
+/// where every position is a whole number within the columns of the table and
+/// there are at most eight.
+fn columns_suggestions(sig: &Signature, list: SEXP) -> Vec<String> {
+    use rtemis_r8::diagnostic::call::Writer;
+    let s = &rtemis_r8::problem::RSyntax;
+    let mut out = Vec::new();
+    for slot in &sig.slots {
+        let Some(t) = slot.columns_of else { continue };
+        let (x, table) = unsafe {
+            (
+                VECTOR_ELT(list, slot.at as isize),
+                VECTOR_ELT(list, t as isize),
+            )
+        };
+        let names = attr(table, sym_names());
+        if sexptype(names) != SEXPTYPE::STRSXP || attrib_count(x) != 0 {
+            continue;
+        }
+        let n = xlen(x);
+        let positions: Option<Vec<usize>> = match sexptype(x) {
+            SEXPTYPE::INTSXP => {
+                data::<i32>(x).map(|v| v.iter().filter(|&&p| p > 0).map(|&p| p as usize).collect())
+            }
+            SEXPTYPE::REALSXP => data::<f64>(x).map(|v| {
+                v.iter()
+                    .filter(|p| p.fract() == 0.0 && **p >= 1.0)
+                    .map(|&p| p as usize)
+                    .collect()
+            }),
+            _ => None,
+        };
+        let Some(positions) = positions.filter(|p| p.len() == n && (1..=8).contains(&n)) else {
+            continue;
+        };
+        let columns: Option<Vec<serde_json::Value>> = positions
+            .iter()
+            .map(|&p| {
+                (p <= xlen(names))
+                    .then(|| string_elt(names, p - 1))
+                    .flatten()
+                    .map(|c| serde_json::Value::from(c.into_owned()))
+            })
+            .collect();
+        if let Some(columns) = columns {
+            out.push(format!(
+                "{} = {} names the columns at these positions",
+                s.symbol(&slot.name),
+                s.array(&columns)
+            ));
+        }
+    }
+    out
 }
 
 /// The problems `res` with the suggestions `found` as the member

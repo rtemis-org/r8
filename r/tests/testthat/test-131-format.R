@@ -311,3 +311,10 @@ test_that("a default prints in one exact R form in a field and in its type", {
     "<r8 field> vector of double = c(1, 0.30000000000000004)"
   )
 })
+
+test_that("a matrix and an array of any element print as their shape", {
+  # The field types of a dispatched position, which no field takes.
+  expect_identical(format(type_matrix()), "<r8 field type> matrix")
+  expect_identical(format(type_array()), "<r8 field type> array")
+  expect_output(print(type_matrix()), "<r8 field type> matrix", fixed = TRUE)
+})

@@ -56,7 +56,8 @@ signature_abort <- function(key, ...) {
 #' `length(x)`".
 #'
 #' @param key Character: `"Trait|method"`, or a function's qualified name.
-#' @param res The problems, of class `r8_problems`.
+#' @param res The problems, of class `r8_problems`, with `suggestions`, the
+#'   closing lines of the record.
 #' @param env Environment: The frame of the generic or the function.
 #'
 #' @return Does not return; signals `r8_argument_error`.
@@ -119,7 +120,8 @@ argument_abort <- function(key, res, env) {
     errors,
     inputs = inputs,
     key = "value_problems_argument",
-    fun = key
+    fun = key,
+    closing = res[["suggestions"]]
   )
 } # /R8::argument_abort
 
