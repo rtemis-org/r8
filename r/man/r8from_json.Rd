@@ -13,7 +13,7 @@ r8from_json(type, json, load = NULL, declaration = "registered")
 
 \item{load}{Optional Character: Packages to load, with \code{loadNamespace()},
 before the read, such as the package that declares an implementor of a
-\code{dyn()} field.}
+\code{type_dyn()} field.}
 
 \item{declaration}{Character \{"registered", "any"\}: \code{"registered"} refuses a
 document that was written under another declaration of a type than the

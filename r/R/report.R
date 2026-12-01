@@ -30,7 +30,7 @@
 #' as any R object, and is checked against any table with the columns it names.
 #' With a type, the report lists its columns and rules, then the rules given.
 #'
-#' @param x A value of `dyn(Tabular)`: a data frame or a value of a table.
+#' @param x A value of `type_dyn(Tabular)`: a data frame or a value of a table.
 #' @param type Optional: A table type, an R8 table type object or [type_table()].
 #' @param rules Optional List of [rule()]: Rules, such as
 #'   `list(adult = rule(age >= 18))`.
@@ -106,9 +106,9 @@ r8check <- function(
 #' error; [r8check()] reports it instead.
 #'
 #' @param x An R8 value; with `type`, any object; with `rules`, a value of
-#'   `dyn(Tabular)`.
+#'   `type_dyn(Tabular)`.
 #' @param type Optional: A field type, such as `type_table(...)` or
-#'   `vec(type_double())`, or an R8 type object.
+#'   `type_vec(type_double())`, or an R8 type object.
 #' @param rules Optional List of [rule()]: Rules over the rows of a table.
 #' @param complete Logical: Require every context and computed field of an R8 value to
 #'   be present.
@@ -118,11 +118,11 @@ r8check <- function(
 #' @examples
 #' op <- options(r8.namespace = "demo")
 #' Fit <- new_struct("FitSettings", fields = list(
-#'   mtry = field(option(type_integer(min = 1L)), context = TRUE)
+#'   mtry = field(type_option(type_integer(min = 1L)), context = TRUE)
 #' ))
 #' r8validate(Fit())
 #' try(r8validate(Fit(), complete = TRUE))
-#' try(r8validate(c(1, -1), vec(type_double(min = 0))))
+#' try(r8validate(c(1, -1), type_vec(type_double(min = 0))))
 #' try(r8validate(data.frame(lo = 2, hi = 1), rules = list(rule(lo <= hi))))
 #' options(op)
 #'
@@ -256,7 +256,7 @@ is_table_type <- function(type) {
 # %% table_given ----
 #' The columns of a table given to a check
 #'
-#' @param x Object: A value of `dyn(Tabular)`.
+#' @param x Object: A value of `type_dyn(Tabular)`.
 #'
 #' @return List with `columns`, a list by name, and `value`, a value of a table or
 #'   `NULL`; an object without an impl of `Tabular` raises `r8_argument_error`.
@@ -459,7 +459,7 @@ declare_report <- function() {
       "ReportProblems",
       columns = list(
         rule = type_character(),
-        row = option(type_integer(min = 1L)),
+        row = type_option(type_integer(min = 1L)),
         columns = type_character(),
         found = type_character(),
         code = type_character(),
@@ -474,7 +474,7 @@ declare_report <- function() {
     new_struct(
       "Report",
       fields = list(
-        type = option(type_character()),
+        type = type_option(type_character()),
         rows = type_integer(min = 0L),
         rules = report_rules_type,
         problems = report_problems_type

@@ -23,7 +23,7 @@
 #' the shared object loads, and `r8register()` checks at load that each R
 #' declaration has the hash of its Rust declaration.
 #'
-#' A `dyn()` field names its trait's object. A trait that the package declares
+#' A `type_dyn()` field names its trait's object. A trait that the package declares
 #' in R is bound to its name there, in a file that precedes `R/r8-types.R` in
 #' the `Collate` field of `DESCRIPTION`. A trait of another package is its
 #' exported object.
@@ -159,7 +159,7 @@ r8document_rust <- function(path = ".", check = FALSE) {
 #' The R objects of the types and traits of other namespaces that a document
 #' names
 #'
-#' For each type, and each trait of a `dyn()` field, of another namespace that
+#' For each type, and each trait of a `type_dyn()` field, of another namespace that
 #' the document's types reach, the exported binding of the package that owns
 #' the namespace, as R source: `"r8resample::Resampler"`. A trait's binding is
 #' its trait object or its generic. The owner is found among the packages of the
@@ -274,7 +274,7 @@ same_code <- function(a, b) {
 #' @param namespace Character: The exports' namespace.
 #' @param ptr The external pointer that `r8_exports` returned.
 #' @param own_traits Character: The qualified names of the namespace's traits
-#'   that `dyn()` fields name.
+#'   that `type_dyn()` fields name.
 #'
 #' @return `NULL`, invisibly; signals `r8_declaration_error` naming each type
 #'   whose rendering differs.
@@ -390,7 +390,7 @@ type_order <- function(types, ns) {
 #'
 #' @param x An IR value: a declaration, field, or field type.
 #'
-#' @return Character: The names of types and of the traits of `dyn()` fields.
+#' @return Character: The names of types and of the traits of `type_dyn()` fields.
 #'
 #' @keywords internal
 #' @noRd
@@ -419,7 +419,7 @@ named_refs <- function(x) {
 
 
 # %% dyn_traits ----
-#' The traits that the `dyn()` fields of an IR value name
+#' The traits that the `type_dyn()` fields of an IR value name
 #'
 #' @param x An IR value: a declaration, field, or field type.
 #'
@@ -733,7 +733,7 @@ render_arg <- function(p, ns) {
   }
   text <- render_type(type, ns)
   shorthand <- sub(
-    "^R8::(type_|(?=vec\\(|btree_map\\(|index_map\\())",
+    "^R8::type_(?!dyn\\(|subtype\\(|option\\()",
     "R8::arg_",
     text,
     perl = TRUE
@@ -1193,16 +1193,16 @@ render_type <- function(t, ns) {
       if (identical(t[["system"]], "s4")) "system = \"s4\""
     ),
     vec = call(
-      "vec",
+      "type_vec",
       render_type(t[["element"]], ns),
       arg("min_length", int(t[["min_length"]])),
       arg("max_length", int(t[["max_length"]])),
       if (isTRUE(t[["unique"]])) "unique = TRUE"
     ),
-    option = call("option", render_type(t[["inner"]], ns)),
+    option = call("type_option", render_type(t[["inner"]], ns)),
     btree_map = ,
     index_map = call(
-      kind,
+      paste0("type_", kind),
       render_type(t[["value"]], ns),
       if (length(t[["keys"]]) > 0L) {
         arg(
@@ -1212,8 +1212,8 @@ render_type <- function(t, ns) {
       }
     ),
     named = type_ref(t[["name"]], ns),
-    subtype = call("subtype", type_ref(t[["of"]], ns)),
-    dyn = call("dyn", type_ref(t[["trait"]], ns)),
+    subtype = call("type_subtype", type_ref(t[["of"]], ns)),
+    dyn = call("type_dyn", type_ref(t[["trait"]], ns)),
     matrix = call(
       "type_matrix",
       render_type(t[["element"]], ns),

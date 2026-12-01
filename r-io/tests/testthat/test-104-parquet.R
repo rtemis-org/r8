@@ -10,7 +10,7 @@ fixture <- function(name) testthat::test_path("fixtures", name)
 test_that("a Parquet file of arrow reads as the types it stores", {
   # The column `d` holds NaN, which a declared type admits.
   t <- R8::type_table(
-    columns = list(d = R8::option(R8::type_double(nan = TRUE))),
+    columns = list(d = R8::type_option(R8::type_double(nan = TRUE))),
     open = TRUE
   )
   x <- r8read_table(fixture("arrow_zstd.parquet"), t)
@@ -42,8 +42,8 @@ test_that("a value of another type is reported by its text and recoded", {
   T <- R8::new_table_type(
     "Counts",
     columns = list(
-      d = R8::option(R8::type_integer()),
-      dec = R8::option(R8::type_integer())
+      d = R8::type_option(R8::type_integer()),
+      dec = R8::type_option(R8::type_integer())
     ),
     open = TRUE
   )

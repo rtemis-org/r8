@@ -278,7 +278,7 @@ impl Checker<'_> {
                         "resolve_option",
                         &format!("{fpath}/resolve"),
                         format!(
-                            "field `{}` has a fill policy, which applies to an absent value: declare it option()",
+                            "field `{}` has a fill policy, which applies to an absent value: declare it type_option()",
                             f.name
                         ),
                     );
@@ -482,7 +482,7 @@ impl Checker<'_> {
                     self.report(
                         "matrix_element",
                         &format!("{path}/element"),
-                        "a matrix or array element is a scalar base type, or `option()` of one"
+                        "a matrix or array element is a scalar base type, or `type_option()` of one"
                             .to_string(),
                     );
                 }
@@ -494,7 +494,7 @@ impl Checker<'_> {
                 self.report(
                     "host_outside_option",
                     path,
-                    format!("`host_class(\"{class}\")` is host-only, absent from documents; declare the field `option(host_class(\"{class}\"))`"),
+                    format!("`host_class(\"{class}\")` is host-only, absent from documents; declare the field `type_option(host_class(\"{class}\"))`"),
                 );
             }
             FieldType::Vec {
@@ -519,13 +519,13 @@ impl Checker<'_> {
                     FieldType::Option { .. } => self.report(
                         "option_option",
                         path,
-                        "`option(option(T))` has two meanings of absent; declare `option(T)`"
+                        "`type_option(type_option(T))` has two meanings of absent; declare `type_option(T)`"
                             .to_string(),
                     ),
                     FieldType::Json => self.report(
                         "option_json",
                         path,
-                        "`option(type_json())` cannot tell an absent value from JSON `null`"
+                        "`type_option(type_json())` cannot tell an absent value from JSON `null`"
                             .to_string(),
                     ),
                     FieldType::HostClass { .. } if at_field => return,
@@ -568,7 +568,7 @@ impl Checker<'_> {
                         "dyn_dispatch",
                         path,
                         format!(
-                            "`{trait}` dispatches on {} parameters; `dyn()` takes a trait that dispatches on one",
+                            "`{trait}` dispatches on {} parameters; `type_dyn()` takes a trait that dispatches on one",
                             t.dispatch_arity()
                         ),
                     );
@@ -642,7 +642,7 @@ impl Checker<'_> {
                     "dispatch_param_type",
                     &format!("{path}/params/{i}/type"),
                     format!(
-                        "dispatched parameter `{}` has a type that names its values' types: an R8 type, `subtype()`, `dyn()`, or `host_class()`",
+                        "dispatched parameter `{}` has a type that names its values' types: an R8 type, `type_subtype()`, `type_dyn()`, or `host_class()`",
                         m.params[i].name()
                     ),
                 );
@@ -808,7 +808,7 @@ impl Checker<'_> {
                     "table_column",
                     &format!("{path}/columns/{i}/type"),
                     format!(
-                        "column `{}` of a table holds a scalar, a factor, or `option()` of a scalar",
+                        "column `{}` of a table holds a scalar, a factor, or `type_option()` of a scalar",
                         c.name
                     ),
                 );
@@ -1034,7 +1034,7 @@ impl Checker<'_> {
                 "dispatch_tag",
                 &format!("{path}/tag"),
                 format!(
-                    "trait `{}` dispatches on {arity} parameters and has no tag member; a `dyn()` value implements a trait of one",
+                    "trait `{}` dispatches on {arity} parameters and has no tag member; a `type_dyn()` value implements a trait of one",
                     t.name
                 ),
             );

@@ -237,8 +237,8 @@ pub(crate) fn declare_type(def: TypeDef, namespace: &str) -> Result<(List, Vec<S
 /// `name` (`value_schema::json_schema_with()`).
 ///
 /// @param name Character: The qualified type name.
-/// @param closed Logical: Write each `dyn()` field as the closed list of the
-///   registered implementors, and each `subtype()` field as the struct and
+/// @param closed Logical: Write each `type_dyn()` field as the closed list of the
+///   registered implementors, and each `type_subtype()` field as the struct and
 ///   its registered descendants.
 /// @return Character: The schema as indented JSON text.
 /// @keywords internal

@@ -5,7 +5,7 @@
 - An error of R8 that a function of R8.io raises, such as the refusal of a list where a table is taken, is a record of R8's catalog: its headline ends with its code in brackets, and its first class is `r8_error_<code>`.
 - The error of the texts that do not read writes each text of `recode_in` in full, and a column name that R does not parse as a name, a reserved word such as `if` among them, in backticks.
 - An error of R8.io names the call that the user wrote, such as `r8read_table(f, T)`.
-- `r8infer(x)` and `r8set_types(x)` take a value of `dyn(R8::Tabular)`, a data frame, an R8 table, or an object of a class that implements `R8::Tabular`; a named list of columns is refused with `do.call(R8::Raven, x)`.
+- `r8infer(x)` and `r8set_types(x)` take a value of `type_dyn(R8::Tabular)`, a data frame, an R8 table, or an object of a class that implements `R8::Tabular`; a named list of columns is refused with `do.call(R8::Raven, x)`.
 - The error of `r8write_table()` for an object that is no table names `r8to_raven()`.
 - R8.io imports R8 0.7.0, whose `new_table_type()` declares the table types that `r8read_table()` and `r8check_file()` take.
 - Without a type, a column of doubles is finite: `Inf`, `-Inf`, and `NaN`, as texts of a CSV file or as stored values of a Parquet file, keep the column one of doubles and do not read, and the error names the declared type that reads them, `type_double(infinite = TRUE, nan = TRUE)`.

@@ -2,8 +2,8 @@
 # ::R8::
 # 2026- EDG rtemis.org
 
-# Fields that hold a value of any type that implements a trait, dyn(Trait),
-# or of any struct that extends another, subtype(Struct).
+# Fields that hold a value of any type that implements a trait, type_dyn(Trait),
+# or of any struct that extends another, type_subtype(Struct).
 #
 # spec: R8/class-system#dyn
 
@@ -45,16 +45,16 @@ dyn_types <- function(ns) {
     Model <- new_struct(
       "Model",
       fields = list(
-        algo = option(dyn(Algorithm)),
-        plain = option(dyn(Plain)),
-        base = option(subtype(Cart))
+        algo = type_option(type_dyn(Algorithm)),
+        plain = type_option(type_dyn(Plain)),
+        base = type_option(type_subtype(Cart))
       )
     )
     environment()
   })
 }
 
-test_that("a dyn() field holds an implementor, and a subtype() field a struct or a descendant", {
+test_that("a type_dyn() field holds an implementor, and a type_subtype() field a struct or a descendant", {
   e <- dyn_types("dyn1")
   m <- e$Model(
     algo = e$Glmnet(alpha = 0.5),
@@ -75,10 +75,10 @@ test_that("a dyn() field holds an implementor, and a subtype() field a struct or
   )
 })
 
-test_that("a dyn(Tabular) field holds a raven and a value of a declared table type", {
+test_that("a type_dyn(Tabular) field holds a raven and a value of a declared table type", {
   declare_in("dyn_tab", {
     Vitals <- new_table_type("Vitals", columns = list(age = type_double()))
-    Study <- new_struct("Study", fields = list(data = dyn(Tabular)))
+    Study <- new_struct("Study", fields = list(data = type_dyn(Tabular)))
     # Every table is a raven, whose impl of Tabular applies, as at dispatch.
     s <- Study(data = Vitals(age = c(40, 52)))
     expect_s3_class(s$data, "dyn_tab::Vitals")
@@ -92,7 +92,7 @@ test_that("a dyn(Tabular) field holds a raven and a value of a declared table ty
   })
 })
 
-test_that("a dyn() value round-trips by tag value, by $type, and as a unit-only enum", {
+test_that("a type_dyn() value round-trips by tag value, by $type, and as a unit-only enum", {
   e <- dyn_types("dyn2")
   m <- e$Model(
     algo = e$Glmnet(alpha = 0.5),
@@ -146,15 +146,15 @@ test_that("tag values are names and unique among a trait's implementors", {
   })
 })
 
-test_that("dyn() takes a trait or a generic, and subtype() a struct", {
+test_that("type_dyn() takes a trait or a generic, and type_subtype() a struct", {
   e <- dyn_types("dyn4")
-  expect_error(dyn(e$Color), class = "r8_error_dyn_of_enum")
-  expect_error(dyn(e$Cart), class = "r8_error_dyn_of_struct")
-  expect_error(subtype(e$Algorithm), class = "r8_error_subtype_of_trait")
-  expect_identical(unclass(subtype(e$Cart))[["kind"]], "subtype")
-  expect_error(dyn("dyn4::Cart"), class = "r8_error_dyn_dyn_takes_trait")
+  expect_error(type_dyn(e$Color), class = "r8_error_dyn_of_enum")
+  expect_error(type_dyn(e$Cart), class = "r8_error_dyn_of_struct")
+  expect_error(type_subtype(e$Algorithm), class = "r8_error_subtype_of_trait")
+  expect_identical(unclass(type_subtype(e$Cart))[["kind"]], "subtype")
+  expect_error(type_dyn("dyn4::Cart"), class = "r8_error_dyn_dyn_takes_trait")
   g <- declare_in("dyn4", generic("g", params(x)))
-  expect_identical(unclass(dyn(g))[["trait"]], "dyn4::g")
+  expect_identical(unclass(type_dyn(g))[["trait"]], "dyn4::g")
 })
 
 test_that("a document naming an unregistered type names its namespace", {
@@ -176,7 +176,7 @@ test_that("a document naming an unregistered type names its namespace", {
   )
 })
 
-test_that("r8to_json_schema() writes a dyn() field open or as its registered implementors", {
+test_that("r8to_json_schema() writes a type_dyn() field open or as its registered implementors", {
   e <- dyn_types("dyn6")
   open <- R8:::r8_json_parse(r8to_json_schema(e$Model))
   algo <- open[["properties"]][["algo"]][["anyOf"]][[1L]]
@@ -202,7 +202,10 @@ test_that("a value that is not a subtype or an implementor is named by what it i
     impl(Planar, Range, methods = list(area = function(x) x$lo))
     S <- new_struct(
       "S",
-      fields = list(r = option(subtype(Range)), p = option(dyn(Planar)))
+      fields = list(
+        r = type_option(type_subtype(Range)),
+        p = type_option(type_dyn(Planar))
+      )
     )
     list(S = S, Other = Other)
   })

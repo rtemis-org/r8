@@ -40,8 +40,8 @@ g_scalar <- typed_generic(
   one
 )
 g_struct <- typed_generic("g_struct", params(x, n = R8::arg(Cfg), tol), one)
-g_dyn <- typed_generic("g_dyn", params(x, n = R8::arg(dyn(Tunable)), tol), one)
-g_sub <- typed_generic("g_sub", params(x, n = R8::arg(subtype(Cfg)), tol), one)
+g_dyn <- typed_generic("g_dyn", params(x, n = R8::arg(type_dyn(Tunable)), tol), one)
+g_sub <- typed_generic("g_sub", params(x, n = R8::arg(type_subtype(Cfg)), tol), one)
 g_vec <- typed_generic("g_vec", params(x, n = R8::arg_vec(type_double(min = 0)), tol), one)
 g_out <- typed_generic("g_out", params(x, n, tol), one, type_double())
 t_scalar <- compiler::cmpfun(new_function(
@@ -147,8 +147,8 @@ rows <- list(
   row("a struct", "R8", g_struct, g_none, cfg, 1e5),
   row("a struct", "hand-written", f_hand_class, f_none, cfg, 1e5),
   row("a struct", "checkmate assert_class()", f_assert_class, f_none, cfg, 2e4),
-  row("subtype() of a struct", "R8", g_sub, g_none, cfg2, 1e5),
-  row("dyn() of a trait", "R8", g_dyn, g_none, cfg, 1e5),
+  row("type_subtype() of a struct", "R8", g_sub, g_none, cfg2, 1e5),
+  row("type_dyn() of a trait", "R8", g_dyn, g_none, cfg, 1e5),
   row("10^6 doubles", "R8", g_vec, g_none, v, 100),
   row("10^6 doubles", "hand-written", f_hand_vec, f_none, v, 20),
   row("10^6 doubles", "checkmate assert_numeric()", f_assert_vec, f_none, v, 20),

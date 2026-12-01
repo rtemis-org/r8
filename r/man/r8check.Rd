@@ -7,7 +7,7 @@
 r8check(x, type = NULL, rules = NULL, limit = 1000L, n_threads = NULL)
 }
 \arguments{
-\item{x}{A value of \code{dyn(Tabular)}: a data frame or a value of a table.}
+\item{x}{A value of \code{type_dyn(Tabular)}: a data frame or a value of a table.}
 
 \item{type}{Optional: A table type, an R8 table type object or \code{\link[=type_table]{type_table()}}.}
 

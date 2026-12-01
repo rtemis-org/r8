@@ -28,7 +28,7 @@
 #'   such as [r8schema()] gives of a table, or a declared table type, whose
 #'   columns these are. A table type that holds rules, or that is open, needs
 #'   `rules` and `open` stated in the call. The cells of a column may be missing
-#'   where its type is `option()`. A column's name is not empty, does not begin
+#'   where its type is `type_option()`. A column's name is not empty, does not begin
 #'   with `$`, and holds no control character.
 #' @param open Logical: If TRUE, values have other columns too.
 #' @param description Character: The description.
@@ -232,7 +232,7 @@ flags_closing <- function(res, context) {
 #' The flags of a type that admits non-finite doubles
 #'
 #' @param type Optional `r8_field_type`: `type_double()` with `infinite = TRUE`,
-#'   `nan = TRUE`, or both, and no bounds, or `option()` of one.
+#'   `nan = TRUE`, or both, and no bounds, or `type_option()` of one.
 #' @param arg Character: The argument, for a message.
 #' @param nan Logical: Whether the type may admit NaN; `calc()` refuses it, since
 #'   a rule's expression gives no NaN.
@@ -368,12 +368,12 @@ tabular_impl <- function(x) {
 #' The columns of a value that gives named columns
 #'
 #' For packages built on R8: the named list of the columns of a value of
-#' `dyn(Tabular)`, a data frame, an R8 table, or an object of another class that
+#' `type_dyn(Tabular)`, a data frame, an R8 table, or an object of another class that
 #' implements [Tabular], as [r8to_raven()] reads them. An object without an impl of
 #' `Tabular` raises `r8_argument_error`, whose message suggests `do.call(Raven, x)`
 #' for a named list of columns.
 #'
-#' @param x A value of `dyn(Tabular)`.
+#' @param x A value of `type_dyn(Tabular)`.
 #' @param arg Character: The argument, for messages.
 #'
 #' @return Named list: The columns, each a vector with one element for each row.
@@ -396,7 +396,7 @@ tabular_impl <- function(x) {
 #' `of`, and what a column of doubles admits beyond finite values. Any other
 #' value gives the columns of its impl of `Tabular`.
 #'
-#' @param x Object: A value of `dyn(Tabular)`.
+#' @param x Object: A value of `type_dyn(Tabular)`.
 #' @param arg Character: The argument, for messages.
 #'
 #' @return List with `columns`, a named list; `own`, whether a value made of
@@ -555,7 +555,7 @@ default_rownames <- function(x) {
 #' the compact form or `1:n`, refuses any other, and keeps them in a new first
 #' column, or drops them. `do.call(Raven, cols)` takes a named list of columns.
 #'
-#' @param x A value of `dyn(Tabular)`: a data frame or a table.
+#' @param x A value of `type_dyn(Tabular)`: a data frame or a table.
 #' @param rownames_to Optional Character: The name of a new first column that
 #'   holds the row names, as R stores them.
 #' @param drop_rownames Logical: Drop row names other than the default integers.
@@ -2007,7 +2007,7 @@ summary_table <- function(x, by, first, columns, units, names, flags = NULL) {
 #' The map is that of `calc(f(col()))`: a body in Rust is called from R8's Rust
 #' code, and a body in R in one loop of R for each column. Its arguments are
 #' checked as those of a direct call: a group with a missing cell is an error
-#' unless the parameter's type is `option()`. On a table, `args` gives one value
+#' unless the parameter's type is `type_option()`. On a table, `args` gives one value
 #' to each of `f`'s other parameters, `args = list(trim = 0.2)`. Moving its body
 #' from R to Rust changes no call.
 #'
@@ -2055,7 +2055,7 @@ summary_table <- function(x, by, first, columns, units, names, flags = NULL) {
 #' )
 #' r8map(m, spread, columns = "auc", by = "combo")
 #' # A resample is the indices of its training rows; the data is a constant.
-#' Fold <- new_struct("Fold", fields = list(train = vec(type_integer())))
+#' Fold <- new_struct("Fold", fields = list(train = type_vec(type_integer())))
 #' folds <- list(a = Fold(train = 1:2), b = Fold(train = 3:4))
 #' fold_auc <- new_function(
 #'   "fold_auc",

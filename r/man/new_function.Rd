@@ -95,7 +95,7 @@ clip <- new_function(
     pmin(pmax(x, lo), hi)
   },
   rules = list(order = rule(lo <= hi)),
-  return_type = vec(type_double())
+  return_type = type_vec(type_double())
 )
 clip(c(-1, 0.5, 3), lo = 0, hi = 1)
 try(clip(c(-1, 0.5, 3), lo = 1, hi = 0))

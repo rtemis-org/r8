@@ -278,7 +278,7 @@ test_that("a generic that does more than dispatch takes methods", {
   # A body with an empty argument, x[i, ].
   expect_null(s3_generic_info(stats::filter))
   Tab <- declare_in("disp", {
-    Tab <- new_struct("Tab", fields = list(a = vec(type_double())))
+    Tab <- new_struct("Tab", fields = list(a = type_vec(type_double())))
     implement(as.data.frame, Tab) <- function(
       x,
       row.names = NULL,

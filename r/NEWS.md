@@ -1,5 +1,6 @@
 # R8 0.7.0
 
+- Every function that builds a field type begins with `type_`: `type_vec()`, `type_option()`, `type_index_map()`, `type_btree_map()`, `type_dyn()`, and `type_subtype()`, beside `type_double()` and `type_matrix()`, as the parameters' `arg_vec()` and `arg_option()` do.
 - An error of a value's problems groups them by column or field and code: each group names its rows, `Expected:` what the type admits, and `Received:` the values found, with their counts, and the suggestions follow, such as the nearest allowed value.
 - An argument of the wrong kind of object is refused with a code that names what the function takes, such as `not_table` or `not_struct_value`, and the lines `Expected:`, `Received:`, and a suggestion such as `do.call(Raven, x)`.
 - An argument of one value, such as `n_threads`, `compression`, or a flag such as `drop_rownames`, is checked against its declared type as a typed function's parameter is, and refused with `value_problems_argument`, whose headline reads `The call has 1 invalid argument.` for R8's functions and typed functions alike.
@@ -29,7 +30,7 @@
 - `Raven()` and the constructor of a declared table type take the columns by name, `Raven(age = c(40, 52))`, and `do.call(Raven, cols)` a named list of them. `Raven(iris)` is an error that names `r8to_raven(x)`, and `Vitals(df)` one that names `r8convert(x, Vitals)`.
 - `r8convert(x, Type)` converts a data frame, a tibble, a data.table, or a value of another table to a table type, with every problem of its columns in one error; `r8converter(Type)` lists the conversion as `R8::Tabular`.
 - The standard trait `Tabular` gives named columns, `columns(x)`. R8 implements it for every table type and for data frames, whose class tibbles and data.tables hold, and a package implements it for a class of its own; `r8to_raven()` and `r8check()` take a value of any implementor, and a list is refused with `do.call(Raven, cols)`.
-- A parameter of `dyn(Trait)`, of a typed function or a generic, takes an object of a class with an impl of the trait, as it is; a field of `dyn()` holds R8 values alone.
+- A parameter of `type_dyn(Trait)`, of a typed function or a generic, takes an object of a class with an impl of the trait, as it is; a field of `type_dyn()` holds R8 values alone.
 - `r8check(x, type, rules)` and `r8validate(x, type, rules, complete)` take a table type, a list of rules, or both, in place of `against`; with both, the report lists the type's columns and rules, then the rules given. `r8check()` takes a table and a table type alone.
 - `rules` of `new_struct()`, `variant()`, `new_function()`, `generic()`, `trait_method()`, `type_table()`, and `new_table_type()` is a list of `rule()` calls; one `rule()` is an error that names `rules = list(rule(...))`.
 - `columns`, `by`, `from`, and `descending` of `r8select()`, `r8drop()`, `r8rename()`, `r8set()`, `r8summarize()`, `r8map()`, and `r8sort()` take the names of columns; a position is an error that names `names(x)[i]`, and `x[i, j]` takes positions.
@@ -70,8 +71,8 @@
 - A rule and a computed expression print, and appear in errors and reports, in the notation of R8's rules in every host: binary operators between spaces, numbers in their shortest exact form without an integer suffix, and a name that is not an identifier in backticks: `a / 2 > 100000`, `n >= 100`, `` `Sepal.Length` > 5 ``.
 - The error of an unknown column names the nearest column by the edit distance of names, in a table of any size, and lists the columns of a table of at most 8.
 - `r8set(x, columns)` takes a named list of columns alone; `as.list(y)` gives the columns of another table or data frame `y`, which itself is refused with that call.
-- A field of `dyn(Trait)` takes a value of any table type where `Raven` implements the trait, as dispatch does.
-- `.tabular_columns(x)` gives the columns of a value of `dyn(Tabular)` to a package built on R8.
+- A field of `type_dyn(Trait)` takes a value of any table type where `Raven` implements the trait, as dispatch does.
+- `.tabular_columns(x)` gives the columns of a value of `type_dyn(Tabular)` to a package built on R8.
 
 # R8 0.6.0
 

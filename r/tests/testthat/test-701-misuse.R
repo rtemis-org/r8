@@ -186,7 +186,7 @@ scenario(
       Doses <- declare_in("f14", {
         new_table_type(
           "Doses",
-          list(dose = option(type_double()), arm = type_character()),
+          list(dose = type_option(type_double()), arm = type_character()),
           rules = list(r)
         )
       })
@@ -234,7 +234,7 @@ scenario(
     r$weight <- z
     expect_identical(r8columns(r)$unit[1:2], c(NA, "m"))
     # A check, and a rule, for what is new.
-    expect_identical(r8validate(p$bmi, vec(type_double(min = 0))), p$bmi)
+    expect_identical(r8validate(p$bmi, type_vec(type_double(min = 0))), p$bmi)
     expect_identical(nrow(r8filter(p, rule(bmi > 24))), 1L)
   }
 )
@@ -244,7 +244,7 @@ scenario(
   "a function that a summary calls for each group is checked as a direct call",
   situation = "A user summarizes each ward's blood pressure with a trimmed mean of their own, where one ward has a missing reading, and writes the same summary with R's own mean(x, trim =).",
   risk = "The function receives cells that its declaration refuses, a missing cell is dropped without notice, or an R function runs with a meaning that the expression does not show.",
-  result = "The function is called once for each group with the group's cells and checked as each direct call is: a missing cell is the call's error, with the ward, and a function of option() cells receives it. An R function that is not a typed function is refused, with new_function().",
+  result = "The function is called once for each group with the group's cells and checked as each direct call is: a missing cell is the call's error, with the ward, and a function of type_option() cells receives it. An R function that is not a typed function is refused, with new_function().",
   code = {
     trimmed <- new_function(
       "trimmed",
@@ -255,7 +255,7 @@ scenario(
     )
     counted <- new_function(
       "counted",
-      function(v = arg_vec(option(type_double()))) sum(!is.na(v)),
+      function(v = arg_vec(type_option(type_double()))) sum(!is.na(v)),
       return_type = type_integer()
     )
     v <- Raven(

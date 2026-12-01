@@ -30,10 +30,10 @@
 #'   differences.
 #' @param unit Optional Character: A unit code, by convention UCUM, such as
 #'   `"mg"`.
-#' @param compute Optional `r8_calc`: For a field of type `option()`, its
+#' @param compute Optional `r8_calc`: For a field of type `type_option()`, its
 #'   value as an expression over the other fields, a [calc()], which
 #'   `r8resolve()` fills.
-#' @param context Logical: For a field of type `option()`, `r8resolve(x,
+#' @param context Logical: For a field of type `type_option()`, `r8resolve(x,
 #'   context)` fills the value from `context`. At most one of `compute` and
 #'   `context` is given.
 #' @param extensions Optional named list: Namespaced extensions, such as
@@ -43,8 +43,8 @@
 #'
 #' @examples
 #' field(type_double(exclusive_min = 0), default = 1, description = "Cost.")
-#' field(option(type_double()), compute = calc(dose_mg / 1000))
-#' field(option(type_integer(min = 1L)), context = TRUE)
+#' field(type_option(type_double()), compute = calc(dose_mg / 1000))
+#' field(type_option(type_integer(min = 1L)), context = TRUE)
 #'
 #' @export
 field <- function(
@@ -109,11 +109,11 @@ calc_call <- function(e, env, arg) {
 #' The facts of one column of [type_table()]: those of a field, and whether
 #' the column's values are distinct and whether every table holds it. A
 #' column that may be absent differs from a present column with missing
-#' cells, which is `option()`. A bare field type or a [field()] is the short
+#' cells, which is `type_option()`. A bare field type or a [field()] is the short
 #' form of a column that is required and not unique.
 #'
 #' @param type An `r8_field_type`: The column's type, a scalar, a factor, or
-#'   `option()` of one.
+#'   `type_option()` of one.
 #' @param default Optional: The default value.
 #' @param description Character: What the column holds.
 #' @param sensitive Logical: Mask the values in printing, events, errors,
@@ -130,7 +130,7 @@ calc_call <- function(e, env, arg) {
 #' @examples
 #' type_table(list(
 #'   id = column(type_character(), unique = TRUE),
-#'   note = column(option(type_character()), required = FALSE)
+#'   note = column(type_option(type_character()), required = FALSE)
 #' ))
 #'
 #' @export
@@ -676,7 +676,7 @@ copied_parts <- function(x, kind, no_rules, no_open, name) {
 #'   own `rules`; its values belong to the parent's class, and impls of the
 #'   parent apply to them where the child has none.
 #' @param defaults Named list: The child's defaults of inherited fields, by
-#'   field name. `NULL` removes the default of an `option()` field.
+#'   field name. `NULL` removes the default of a `type_option()` field.
 #' @param storage Character \{"r", "rust"\}: Where values hold their fields.
 #'   `"rust"`: a Rust-stored type, whose values the codec in the package's
 #'   compiled exports builds and holds. Its constructor signals
@@ -696,7 +696,7 @@ copied_parts <- function(x, kind, no_rules, no_open, name) {
 #'   packages use"). A new required field and a tightened bound or rule break
 #'   code that constructs values. Every change of a struct's fields or rules
 #'   requires the structs that extend it to be built again.
-#' - A new field of type `option()` is the change that breaks the least. For a
+#' - A new field of type `type_option()` is the change that breaks the least. For a
 #'   change of another kind, consider a new type, with a conversion
 #'   ([r8convert()]), and leave the published one as it is.
 #' - When a published type has to change, raise the package's version, and the

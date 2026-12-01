@@ -16,7 +16,10 @@ declared <- function(expr) {
   expr
 }
 
-Fold <- declared(new_struct("Fold", fields = list(rows = vec(type_integer()))))
+Fold <- declared(new_struct(
+  "Fold",
+  fields = list(rows = type_vec(type_integer()))
+))
 Model <- declared(new_struct(
   "Model",
   fields = list(n = type_integer(), m = type_double())

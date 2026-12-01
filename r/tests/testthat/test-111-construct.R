@@ -77,7 +77,7 @@ test_that("scalars construct identically on both paths", {
         s = type_character(pattern = "^[a-z]+$"),
         dt = type_date(),
         ct = type_posixct(),
-        o = option(type_double()),
+        o = type_option(type_double()),
         dflt = field(type_integer(), default = 7L)
       )
     )
@@ -124,13 +124,13 @@ test_that("vectors construct identically and keep the input", {
     new_struct(
       "Vectors",
       fields = list(
-        d = vec(type_double(min = 0)),
-        i = vec(type_integer()),
-        s = vec(type_character()),
-        od = vec(option(type_double())),
-        u = vec(type_integer(), unique = TRUE),
-        n = vec(type_double(), min_length = 2L),
-        dt = vec(type_date())
+        d = type_vec(type_double(min = 0)),
+        i = type_vec(type_integer()),
+        s = type_vec(type_character()),
+        od = type_vec(type_option(type_double())),
+        u = type_vec(type_integer(), unique = TRUE),
+        n = type_vec(type_double(), min_length = 2L),
+        dt = type_vec(type_date())
       )
     )
   )
@@ -164,9 +164,9 @@ test_that("factors, maps, and JSON construct identically", {
       fields = list(
         f = type_factor(levels = c("lo", "mid", "hi")),
         fd = type_factor(),
-        h = btree_map(type_double()),
-        hl = btree_map(vec(type_integer())),
-        om = index_map(type_character()),
+        h = type_btree_map(type_double()),
+        hl = type_btree_map(type_vec(type_integer())),
+        om = type_index_map(type_character()),
         j = type_json()
       )
     )
@@ -253,7 +253,7 @@ test_that("matrices and tables construct identically", {
           columns = list(
             x = type_double(min = 0),
             g = type_factor(levels = c("a", "b")),
-            o = option(type_integer()),
+            o = type_option(type_integer()),
             d = type_date()
           ),
           rules = list(rule(x < 100, message = "x is below 100", id = "pos"))
@@ -303,7 +303,7 @@ test_that("nested values, enums, and rules construct identically", {
       "Outer",
       fields = list(
         inner = Inner,
-        items = vec(Inner),
+        items = type_vec(Inner),
         kind = Kind,
         lo = type_double(),
         hi = type_double()
@@ -334,7 +334,7 @@ test_that("$<- validates the field and the rules that read it", {
       fields = list(
         lo = type_double(),
         hi = type_double(),
-        big = vec(type_double())
+        big = type_vec(type_double())
       ),
       rules = list(rule(lo <= hi, message = "lo is at most hi", id = "ordered"))
     )
@@ -361,8 +361,8 @@ test_that("r8equal() compares normalized forms in place", {
     new_struct(
       "Eq",
       fields = list(
-        d = vec(option(type_double(infinite = TRUE, nan = TRUE))),
-        h = btree_map(type_integer()),
+        d = type_vec(type_option(type_double(infinite = TRUE, nan = TRUE))),
+        h = type_btree_map(type_integer()),
         n = field(type_double(), default = 1)
       )
     )
@@ -389,8 +389,8 @@ test_that("== compares maps and matrices in place and keeps string literals", {
     new_struct(
       "Pairs",
       fields = list(
-        a = btree_map(type_double()),
-        b = btree_map(type_double()),
+        a = type_btree_map(type_double()),
+        b = type_btree_map(type_double()),
         m = type_matrix(type_double()),
         n = type_matrix(type_double()),
         s = type_character()
@@ -434,7 +434,7 @@ test_that("a computed field of a matrix type is the matrix it names", {
       "Computed",
       fields = list(
         m = type_matrix(type_double()),
-        n = field(option(type_matrix(type_double())), compute = calc(m))
+        n = field(type_option(type_matrix(type_double())), compute = calc(m))
       )
     )
   )
@@ -504,11 +504,11 @@ test_that("an R object of any type is refused where its type does not admit it",
     type_sparse_matrix(),
     type_table(list(k = type_integer())),
     type_json(),
-    vec(type_double()),
-    vec(vec(type_double())),
-    btree_map(type_double()),
-    index_map(type_double()),
-    option(host_class("lm"))
+    type_vec(type_double()),
+    type_vec(type_vec(type_double())),
+    type_btree_map(type_double()),
+    type_index_map(type_double()),
+    type_option(host_class("lm"))
   )
   for (i in seq_along(types)) {
     S <- declare_in(

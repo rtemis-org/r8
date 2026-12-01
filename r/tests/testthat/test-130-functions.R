@@ -146,7 +146,7 @@ test_that("the check of a result wraps the value, and the body runs as written",
         }
         y
       },
-      return_type = vec(type_double())
+      return_type = type_vec(type_double())
     )
   })
   expect_identical(run(c(1, 2)), c(2, 4))
@@ -277,7 +277,7 @@ test_that("a typed function prints its parameters and registers its record", {
       "clip",
       function(x = arg_vec(type_double()), lo = arg_double(default = 0)) x,
       rules = list(order = rule(lo <= 1)),
-      return_type = vec(type_double())
+      return_type = type_vec(type_double())
     )
   })
   expect_output(
@@ -485,7 +485,7 @@ test_that("r8rust_signature() writes the Rust function of a declaration", {
         x
       },
       rules = list(rule(lo <= hi)),
-      return_type = vec(type_double()),
+      return_type = type_vec(type_double()),
       description = "Holds a running sum between `lo` and `hi`."
     )
   })

@@ -103,7 +103,7 @@ test_that("the dispatch cache keys a value by its whole chain", {
 
 test_that("host classes take part in multiple dispatch", {
   declare_in("hc3", {
-    Sel <- new_struct("Sel", fields = list(cols = vec(type_character())))
+    Sel <- new_struct("Sel", fields = list(cols = type_vec(type_character())))
     exc <- generic("exc", params(x, idx), dispatch = c("x", "idx"))
     implement(exc, "data.frame", "character") <- function(x, idx) {
       x[, setdiff(names(x), idx), drop = FALSE]
@@ -243,7 +243,7 @@ test_that("an impl on a host class reaches the next R8 impl of its chain", {
   })
 })
 
-test_that("a dyn() field admits R8 values only", {
+test_that("a type_dyn() field admits R8 values only", {
   declare_in("hc9", {
     Describe <- new_trait(
       "Describe",
@@ -252,7 +252,7 @@ test_that("a dyn() field admits R8 values only", {
     impl(Describe, "data.frame", methods = list(describe = function(x) "df"))
     A <- new_struct("A", fields = list(a = type_double()))
     impl(Describe, A, methods = list(describe = function(x) "A"))
-    Report <- new_struct("Report", fields = list(body = dyn(Describe)))
+    Report <- new_struct("Report", fields = list(body = type_dyn(Describe)))
     expect_s3_class(Report(body = A(a = 1)), "r8_value")
     expect_error(
       Report(body = data.frame(a = 1)),
@@ -308,14 +308,14 @@ test_that("S4 classes are host classes by name and by class object", {
   })
 })
 
-test_that("dyn() of a generic holds a value with a method of it", {
+test_that("type_dyn() of a generic holds a value with a method of it", {
   declare_in("hc12", {
     describe <- generic("describe", params(x))
     A <- new_struct("A", fields = list(a = type_double()))
     B <- new_struct("B", fields = list(b = type_double()))
     implement(describe, A) <- function(x) "A"
     implement(describe, "data.frame") <- function(x) "df"
-    Report <- new_struct("Report", fields = list(body = dyn(describe)))
+    Report <- new_struct("Report", fields = list(body = type_dyn(describe)))
     r <- Report(body = A(a = 1))
     expect_identical(describe(r$body), "A")
     expect_error(Report(body = B(b = 1)), class = "r8_error_value_problems")
@@ -323,7 +323,7 @@ test_that("dyn() of a generic holds a value with a method of it", {
     back <- r8from_json(Report, r8to_json(r))
     expect_true(r8equal(back, r))
     pair <- generic("pair", params(x, y), dispatch = c("x", "y"))
-    expect_error(dyn(pair), class = "r8_error_dyn_generic_dispatch")
+    expect_error(type_dyn(pair), class = "r8_error_dyn_generic_dispatch")
   })
 })
 

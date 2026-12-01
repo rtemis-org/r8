@@ -41,7 +41,7 @@ test_that("the 37 cells of <0.3 are found by their texts after a read", {
     "Labs",
     columns = list(
       id = R8::type_integer(),
-      crp = R8::option(R8::type_double())
+      crp = R8::type_option(R8::type_double())
     ),
     open = TRUE
   )
@@ -115,7 +115,7 @@ test_that("a Parquet file keeps the texts of its cells", {
     "Labs",
     columns = list(
       id = R8::type_integer(),
-      crp = R8::option(R8::type_double())
+      crp = R8::type_option(R8::type_double())
     ),
     open = TRUE
   )

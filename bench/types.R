@@ -509,12 +509,12 @@ r8_declarations <- function() {
         n_trees = R8::type_integer(min = 1L),
         max_depth = R8::type_integer(min = 1L, max = 32L),
         objective = R8::type_character(pattern = "^(regression|binary|multiclass)$"),
-        num_class = R8::option(R8::type_integer(min = 2L)),
-        early_stopping_rounds = R8::option(R8::type_integer(min = 1L)),
-        seed = R8::option(R8::type_integer()),
+        num_class = R8::type_option(R8::type_integer(min = 2L)),
+        early_stopping_rounds = R8::type_option(R8::type_integer(min = 1L)),
+        seed = R8::type_option(R8::type_integer()),
         verbose = R8::type_logical(),
-        weights = R8::vec(R8::type_double(min = 0)),
-        feature_idx = R8::vec(R8::type_integer(min = 1L))
+        weights = R8::type_vec(R8::type_double(min = 0)),
+        feature_idx = R8::type_vec(R8::type_integer(min = 1L))
       ),
       rules = list(
         R8::rule(
@@ -563,7 +563,7 @@ declare_r8 <- function(where = globalenv(), storage = "r") {
         created = R8::type_date(),
         outcome = R8::type_factor(levels = c("control", "case")),
         importance = R8::type_matrix(R8::type_double(), ncol = 2L),
-        folds = R8::vec(where$Resampler)
+        folds = R8::type_vec(where$Resampler)
       ),
       rules = list(
         R8::rule(length(folds) == resampler$n, message = "There is one fold per resample.", id = "folds_per_resample")

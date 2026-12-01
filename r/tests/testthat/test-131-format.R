@@ -33,7 +33,7 @@ format_types <- function(ns) {
         KFold = variant(
           fields = list(
             n = field(type_integer(min = 2L), default = 10L),
-            seed = option(type_integer(min = 0L))
+            seed = type_option(type_integer(min = 0L))
           ),
           rules = list(rule(n < 100L))
         ),
@@ -57,19 +57,19 @@ test_that("a field type prints its notation", {
     "<r8 field type> integer [1, Inf)"
   )
   expect_identical(
-    lines(vec(type_double(min = 0, max = 1))),
+    lines(type_vec(type_double(min = 0, max = 1))),
     "<r8 field type> vector of double [0, 1]"
   )
   expect_identical(
-    lines(option(t$Interval)),
+    lines(type_option(t$Interval)),
     "<r8 field type> optional fmt1::Interval"
   )
   expect_identical(
-    lines(subtype(t$Interval)),
+    lines(type_subtype(t$Interval)),
     "<r8 field type> subtype of fmt1::Interval"
   )
   expect_identical(
-    lines(dyn(t$Fit)),
+    lines(type_dyn(t$Fit)),
     "<r8 field type> implementor of fmt1::Fit"
   )
   expect_identical(lines(host_class("lm")), "<r8 host class \"lm\", S3>")
@@ -87,7 +87,7 @@ test_that("a field and a column print their type, default, and facts", {
   )
   expect_identical(
     lines(field(
-      option(type_double()),
+      type_option(type_double()),
       compute = calc(a / 2),
       unit = "g",
       sensitive = TRUE
@@ -100,7 +100,7 @@ test_that("a field and a column print their type, default, and facts", {
     )
   )
   expect_identical(
-    lines(field(option(type_double()), context = TRUE)),
+    lines(field(type_option(type_double()), context = TRUE)),
     c("<r8 field> optional double", "  filled from the context")
   )
   expect_identical(
@@ -144,7 +144,7 @@ test_that("a rule and a variant print in the notation of rules", {
       fields = list(
         a = t$Interval,
         b = field(type_integer(), default = 3L),
-        c = option(type_double())
+        c = type_option(type_double())
       ),
       rules = list(rule(b > 1L)),
       description = "A variant."
@@ -232,15 +232,15 @@ test_that("a type object prints its fields, defaults, and rules", {
     new_struct(
       "Every",
       fields = list(
-        a = field(vec(type_double()), default = c(0.1, 0.2)),
+        a = field(type_vec(type_double()), default = c(0.1, 0.2)),
         b = field(type_date(), default = as.Date("2026-01-02")),
         c = field(t$Resampler, default = t$Resampler@Loocv),
         d = field(t$Resampler, default = t$Resampler@KFold(n = 3L)),
         e = field(t$Loss, default = t$Loss@Absolute),
         f = field(t$Interval, default = t$Interval(lo = 0, hi = 1)),
-        g = field(btree_map(type_integer()), default = c(k = 1L)),
+        g = field(type_btree_map(type_integer()), default = c(k = 1L)),
         h = field(type_double(infinite = TRUE), default = -Inf),
-        i = field(option(type_logical()), default = TRUE)
+        i = field(type_option(type_logical()), default = TRUE)
       )
     )
   )
@@ -292,7 +292,7 @@ test_that("a default prints in one exact R form in a field and in its type", {
           type_posixct(),
           default = as.POSIXct("2026-01-01 10:00:00", tz = "UTC")
         ),
-        v = field(vec(type_double()), default = c(1, 0.1 + 0.2))
+        v = field(type_vec(type_double()), default = c(1, 0.1 + 0.2))
       )
     )
   })
@@ -307,7 +307,7 @@ test_that("a default prints in one exact R form in a field and in its type", {
     '<r8 field> date = as.Date("2026-01-01")'
   )
   expect_identical(
-    format(field(vec(type_double()), default = c(1, 0.1 + 0.2)))[[1L]],
+    format(field(type_vec(type_double()), default = c(1, 0.1 + 0.2)))[[1L]],
     "<r8 field> vector of double = c(1, 0.30000000000000004)"
   )
 })

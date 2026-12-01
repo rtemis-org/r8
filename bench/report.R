@@ -159,10 +159,10 @@ table_of("Types: 200 GBM types", list(
   "S7, R6, and RC lazy-load their class objects, which reading the bindings brings into memory; R8 registers its types as its package loads and compiles a type's rules at its first value."
 ))
 cat("\n### R8: 10^6 values of a two-double struct\n\n")
-cat("| | `vec(S)` | `type_table(S)` |\n|---|---:|---:|\n")
-cat("| Construction, s | ", fmt(value_of("table", "R8", "vec(S) 1e6", "construct"), "s"), " | ",
+cat("| | `type_vec(S)` | `type_table(S)` |\n|---|---:|---:|\n")
+cat("| Construction, s | ", fmt(value_of("table", "R8", "type_vec(S) 1e6", "construct"), "s"), " | ",
     fmt(value_of("table", "R8", "type_table(S) 1e6", "construct"), "s"), " |\n", sep = "")
-cat("| Size (obj_size()), MB | ", fmt(value_of("table", "R8", "vec(S) 1e6", "size"), "MB"), " | ",
+cat("| Size (obj_size()), MB | ", fmt(value_of("table", "R8", "type_vec(S) 1e6", "size"), "MB"), " | ",
     fmt(value_of("table", "R8", "type_table(S) 1e6", "size"), "MB"), " |\n", sep = "")
 cat("| Peak resident memory beyond the input, MB | ", fmt_delta(peak_delta("peak", "R8", "vec", "rows"), "MB"), " | ",
     fmt_delta(peak_delta("peak", "R8", "table", "rows"), "MB"), " |\n", sep = "")

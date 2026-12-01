@@ -74,7 +74,7 @@ run_read_case <- function(case) {
   columns <- o[["columns"]]
   declared <- if (length(columns) > 0L) {
     declared_columns(R8::type_table(
-      columns = lapply(columns, function(k) R8::option(corpus_type(k))),
+      columns = lapply(columns, function(k) R8::type_option(corpus_type(k))),
       open = TRUE
     ))
   }

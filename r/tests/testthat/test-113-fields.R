@@ -14,7 +14,7 @@ field_types <- function(ns) {
       fields = list(
         lo = type_double(),
         hi = type_double(),
-        unit = option(type_character()),
+        unit = type_option(type_character()),
         n = field(type_integer(min = 1L), default = 3L)
       ),
       rules = list(

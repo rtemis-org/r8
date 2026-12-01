@@ -10,7 +10,7 @@ calc(expr, type = NULL)
 \item{expr}{Expression: The expression, over the columns of a table.}
 
 \item{type}{Optional \code{r8_field_type}: \code{type_double(infinite = TRUE)}, with no
-bounds, or \code{option()} of it, which admits the infinite values that the
+bounds, or \code{type_option()} of it, which admits the infinite values that the
 expression gives in a column of doubles, finite otherwise.}
 }
 \value{
@@ -24,7 +24,7 @@ value of an R expression, and \code{col(expr)} is the column whose name an R
 expression gives. \code{\link[=r8set]{r8set()}} stores the column that an expression computes
 for every row, \code{\link[=r8summarize]{r8summarize()}} the value of an expression of aggregates for
 each group, and \code{\link[=r8map]{r8map()}} one expression over many columns, in which \code{col()}
-is each column in turn. \code{field(option(T), compute = calc(expr))} declares a
+is each column in turn. \code{field(type_option(T), compute = calc(expr))} declares a
 field that \code{\link[=r8resolve]{r8resolve()}} computes from the others.
 }
 \section{Results}{
@@ -58,14 +58,14 @@ A call of a name that is no function of the dialect calls a typed function
 of \code{\link[=new_function]{new_function()}}, found where \code{calc()} is called and matched to its
 parameters as R matches a call: \code{calc(trimmed_mean(sbp, trim = 0.2))}. The
 functions of the dialect come first, so a typed function named \code{mean} is
-not called by \code{mean()}. A parameter of \code{vec(T)} or of a factor takes the
+not called by \code{mean()}. A parameter of \code{type_vec(T)} or of a factor takes the
 cells of its argument in the rows of each group, or of the table without
 \code{by}; a scalar parameter takes a constant or \code{val()}; an omitted parameter
 takes its constant default, and a default written in R is an error. The
 function returns one logical, integer, double, string, date, or date-time,
-or \code{option()} of one, and its value has no unit. Each call is checked as a
-direct call: a missing cell for a parameter of \code{vec(T)} is the call's error,
-with the group's keys, and a parameter of \code{vec(option(T))} receives the
+or \code{type_option()} of one, and its value has no unit. Each call is checked as a
+direct call: a missing cell for a parameter of \code{type_vec(T)} is the call's error,
+with the group's keys, and a parameter of \code{type_vec(type_option(T))} receives the
 missing cells. A function whose body is \code{\link[=rust]{rust()}} is called from R8's Rust
 code through the body that its package registers, with the cells of each
 group as an R vector, and its body runs at most once for each call: a call

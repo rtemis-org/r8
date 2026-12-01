@@ -17,7 +17,10 @@ Signal <- R8::new_struct(
   "Signal",
   fields = list(
     name = R8::field(R8::type_character(), description = "The name."),
-    values = R8::field(R8::vec(R8::type_double()), description = "The values.")
+    values = R8::field(
+      R8::type_vec(R8::type_double()),
+      description = "The values."
+    )
   ),
   description = "A named series of values.",
   version = 1L,
@@ -38,11 +41,11 @@ Split <- R8::new_struct(
   "Split",
   fields = list(
     train = R8::field(
-      R8::vec(R8::type_integer()),
+      R8::type_vec(R8::type_integer()),
       description = "The indices of the training cases."
     ),
     test = R8::field(
-      R8::vec(R8::type_integer()),
+      R8::type_vec(R8::type_integer()),
       description = "The indices of the test cases."
     )
   ),
@@ -80,7 +83,7 @@ Resampler <- R8::new_enum(
     Fixed = R8::variant(
       fields = list(
         train = R8::field(
-          R8::vec(R8::type_integer()),
+          R8::type_vec(R8::type_integer()),
           description = "The indices of the training cases."
         )
       ),
@@ -130,16 +133,19 @@ Probe <- R8::new_struct(
       description = "A lowercase label."
     ),
     seed = R8::field(
-      R8::option(R8::type_integer()),
+      R8::type_option(R8::type_integer()),
       description = "An optional seed."
     ),
-    weights = R8::field(R8::vec(R8::type_double()), description = "Weights."),
+    weights = R8::field(
+      R8::type_vec(R8::type_double()),
+      description = "Weights."
+    ),
     index = R8::field(
-      R8::vec(R8::type_integer()),
+      R8::type_vec(R8::type_integer()),
       description = "Case indices."
     ),
     bytes = R8::field(R8::type_raw(), description = "Bytes."),
-    mask = R8::field(R8::vec(R8::type_logical()), description = "A mask.")
+    mask = R8::field(R8::type_vec(R8::type_logical()), description = "A mask.")
   ),
   description = "A field of every Rust field type, with constraints, a default, and rules.",
   version = 1L,
@@ -182,7 +188,7 @@ Interval <- R8::new_struct(
       description = "The upper end."
     ),
     unit = R8::field(
-      R8::option(R8::type_character()),
+      R8::type_option(R8::type_character()),
       description = "The unit of the ends."
     )
   ),
@@ -212,7 +218,7 @@ Band <- R8::new_struct(
   fields = list(
     label = R8::field(R8::type_character(), description = "The label."),
     weights = R8::field(
-      R8::vec(R8::type_double()),
+      R8::type_vec(R8::type_double()),
       description = "The weights."
     )
   ),
@@ -349,17 +355,17 @@ scaled <- Figure@scaled
 Panel <- R8::new_struct(
   "Panel",
   fields = list(
-    range = R8::field(R8::subtype(Interval), description = "The range."),
+    range = R8::field(R8::type_subtype(Interval), description = "The range."),
     inset = R8::field(
-      R8::option(R8::subtype(Band)),
+      R8::type_option(R8::type_subtype(Band)),
       description = "The band of an inset."
     ),
     frame = R8::field(Interval, description = "The frame."),
     method = R8::field(
-      R8::option(Resampler),
+      R8::type_option(Resampler),
       description = "The resampling method."
     ),
-    figure = R8::field(R8::dyn(Figure), description = "The figure.")
+    figure = R8::field(R8::type_dyn(Figure), description = "The figure.")
   ),
   description = "A panel of a plot.",
   version = 1L,
@@ -482,7 +488,7 @@ held <- R8::generic(
   "held",
   R8::params(x),
   description = "The value of the range.",
-  return_type = R8::subtype(Interval)
+  return_type = R8::type_subtype(Interval)
 )
 
 #' refit
@@ -502,10 +508,10 @@ refit <- R8::generic(
   "refit",
   R8::params(
     x,
-    range = R8::arg(R8::subtype(Interval)),
-    figure = R8::arg(R8::dyn(Figure)),
+    range = R8::arg(R8::type_subtype(Interval)),
+    figure = R8::arg(R8::type_dyn(Figure)),
     frame = R8::arg_option(Interval),
-    weights = R8::arg_option(R8::vec(R8::type_double(min = 0)))
+    weights = R8::arg_option(R8::type_vec(R8::type_double(min = 0)))
   ),
   description = "The panel with other values of its open fields, where they are given.",
   return_type = Panel

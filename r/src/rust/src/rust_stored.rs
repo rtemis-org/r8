@@ -780,7 +780,7 @@ fn constrained(q: &QualifiedName, lookup: &dyn TypeLookup) -> bool {
 /// Validates `x`, a value of the type `q` that Rust code made, when its type
 /// constrains it: every problem, as `invalid_value` with their text, or an R
 /// error raised while a field was read, such as the build of a replaced
-/// `subtype()` field.
+/// `type_subtype()` field.
 fn checked(
     x: SEXP,
     q: &QualifiedName,

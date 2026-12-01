@@ -268,7 +268,7 @@ test_that("the rows of a declared table are checked by column", {
     list(
       a = type_double(),
       b = column(type_double(), required = FALSE),
-      s = option(type_factor(c("lo", "hi")))
+      s = type_option(type_factor(c("lo", "hi")))
     ),
     rules = list(rule(b > a), rule(s == "hi" || a > 0), rule(1 / a > -1))
   )

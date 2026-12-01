@@ -22,7 +22,7 @@ fn qualified(name: &str) -> Result<QualifiedName> {
 /// function (`rtemis_r8::call::arguments_schema()`).
 ///
 /// @param name Character: The function's qualified name.
-/// @param closed Logical: Write `dyn()` and `subtype()` types as the closed
+/// @param closed Logical: Write `type_dyn()` and `type_subtype()` types as the closed
 ///   lists of the registered types.
 /// @return List: `schema`, the schema as indented JSON text, or
 ///   `undocumented`, the names of the parameters that a document cannot hold.

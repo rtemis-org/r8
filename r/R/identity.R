@@ -8,7 +8,7 @@
 #' The SHA-256 of the RFC 8785 canonical JSON of the type's name, its
 #' declaration hash, and the value, written `sha256:<hex>`. Values that differ
 #' only in member order or in defaults written out hash the same. A matrix,
-#' an array, a sparse matrix, a table, and a `vec()` of logical, integer,
+#' an array, a sparse matrix, a table, and a `type_vec()` of logical, integer,
 #' double, date, or date-time values enter through the digest of their
 #' canonical binary form. A host-only field's value stays out of the hash;
 #' its presence enters it. The hash is computed from the R objects in place.

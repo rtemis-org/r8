@@ -64,7 +64,7 @@ test_that("extends and defaults refuse what a child cannot declare", {
       "A",
       fields = list(
         a = field(type_double(), default = 1),
-        o = field(option(type_double()), default = 1)
+        o = field(type_option(type_double()), default = 1)
       )
     )
     expect_error(

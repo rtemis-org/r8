@@ -459,7 +459,7 @@ check_string <- function(x, arg, values) {
 #' @noRd
 check_texts <- function(x, arg) {
   if (!is.character(x) || is.object(x) || anyNA(x)) {
-    x <- R8::.argument_value(x, arg, R8::vec(R8::type_character()))
+    x <- R8::.argument_value(x, arg, R8::type_vec(R8::type_character()))
   }
   enc2utf8(x)
 } # /R8.io::check_texts
@@ -480,7 +480,7 @@ check_column_names <- function(x, arg) {
     return(character())
   }
   if (!is.character(x) || is.object(x) || anyNA(x) || !is.null(names(x))) {
-    x <- R8::.argument_value(x, arg, R8::vec(R8::type_character()))
+    x <- R8::.argument_value(x, arg, R8::type_vec(R8::type_character()))
   }
   enc2utf8(x)
 } # /R8.io::check_column_names

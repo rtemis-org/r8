@@ -159,7 +159,7 @@ other_abort <- function(x, ..., what = "The value", key = "other_abort_was") {
 #' v <- Visit(age = 40L)
 #' Visit <- new_struct("Visit", fields = list(
 #'   age = type_integer(min = 0L),
-#'   site = option(type_character())
+#'   site = type_option(type_character())
 #' ))
 #' try(r8to_json(v))
 #' r8update(v)
@@ -735,7 +735,7 @@ problem_keys <- function(errors) {
 #'
 #' A hint states the lossless conversion of a common R mistake: a whole
 #' double for an integer field, a factor for a character field, more than
-#' one value for a scalar field, `NA` for a field that is not an `option()`, and
+#' one value for a scalar field, `NA` for a field that is not a `type_option()`, and
 #' `NaN` for a type that does not admit it.
 #'
 #' @param errors List: As `problems_message()` takes it, with `where`.
@@ -765,7 +765,7 @@ coercion_hints <- function(errors, inputs, table = FALSE) {
     }
     obj <- inputs[[where]]
     out[[i]] <- if (code %in% c("missing_value", "na_value")) {
-      "admit a missing value with `option()` in the type"
+      "admit a missing value with `type_option()` in the type"
     } else if (
       code %in% c("type_mismatch", "r_type", "r_attributes") && is.factor(obj)
     ) {
@@ -1641,7 +1641,7 @@ r8to_json <- function(x, declarations = FALSE) {
 #' @param json Character: The JSON document.
 #' @param load Optional Character: Packages to load, with `loadNamespace()`,
 #'   before the read, such as the package that declares an implementor of a
-#'   `dyn()` field.
+#'   `type_dyn()` field.
 #' @param declaration Character \{"registered", "any"\}: `"registered"` refuses a
 #'   document that was written under another declaration of a type than the
 #'   registered one, unless it holds the declarations
@@ -1966,7 +1966,7 @@ r8schema <- function(x) {
 #' arguments object of a document of a call ([r8call_from_json()]), which a
 #' tool's input schema takes: one property per parameter, with its
 #' description, and `additionalProperties: false`. A parameter without a
-#' default is required, and one of type `option()` admits `null`. A default
+#' default is required, and one of type `type_option()` admits `null`. A default
 #' written as a constant is `default`; a default written in R is optional,
 #' annotated `x-r8.host_default` with its text, which the function evaluates
 #' when it runs. The function's name, rules, and return type are annotations
@@ -1978,9 +1978,9 @@ r8schema <- function(x) {
 #' [r8to_json()] writes that in R8's IR.
 #'
 #' @param x An R8 type object, or a typed function of [new_function()].
-#' @param closed Logical: Write each `dyn()` field as the closed list of the
+#' @param closed Logical: Write each `type_dyn()` field as the closed list of the
 #'   implementors registered in the session, each with its tag value as a
-#'   constant, and each `subtype()` field as the struct and its registered
+#'   constant, and each `type_subtype()` field as the struct and its registered
 #'   descendants, each with `"$type"` as a constant, in place of an object
 #'   that names its type. The annotation `x-r8.closed` is then
 #'   `"registered"`.

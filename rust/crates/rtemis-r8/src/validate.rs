@@ -1563,7 +1563,7 @@ impl<'l> Validator<'l, '_> {
                 Ok(_) => self.error(
                     "column_type",
                     &P::Raw(&P::Raw(path, "/$columns"), &format!("/{}", esc(k))),
-                    format!("column `{k}` of an open table needs its type in `$columns`: a scalar, a factor, or option() of one"),
+                    format!("column `{k}` of an open table needs its type in `$columns`: a scalar, a factor, or type_option() of one"),
                 ),
                 Err(f) => self.form(f, path),
             }

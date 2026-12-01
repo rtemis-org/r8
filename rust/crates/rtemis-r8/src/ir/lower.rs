@@ -117,7 +117,7 @@ pub fn extend(
                 "default_removed",
                 format!("/defaults/{i}"),
                 format!(
-                    "`{}` is not an `option()` field; a child removes the default of an `option()` field only",
+                    "`{}` is not a `type_option()` field; a child removes the default of a `type_option()` field only",
                     c.name
                 ),
             ),

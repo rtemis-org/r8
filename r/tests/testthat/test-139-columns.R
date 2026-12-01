@@ -205,7 +205,7 @@ test_that("r8to_raven() of a table is the raven that its columns give", {
         s = column(type_character()),
         f = column(type_factor(levels = c("lo", "hi"))),
         t = column(type_date()),
-        o = column(option(type_double()))
+        o = column(type_option(type_double()))
       ),
       open = TRUE
     )

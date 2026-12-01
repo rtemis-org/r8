@@ -19,7 +19,7 @@ test_that("a rule over a compact sequence leaves it compact", {
     "altrep",
     new_struct(
       "S",
-      fields = list(x = vec(type_integer())),
+      fields = list(x = type_vec(type_integer())),
       rules = list(rule(
         all(x, .x > 0),
         message = "every element is positive",
@@ -37,7 +37,7 @@ test_that("a rule over a compact sequence leaves it compact", {
 test_that("operations on a field holding a compact sequence leave it compact", {
   V <- declare_in(
     "altrep",
-    new_struct("V", fields = list(x = vec(type_integer())))
+    new_struct("V", fields = list(x = type_vec(type_integer())))
   )
   x <- 1:100000
   v <- V(x = x)
@@ -108,7 +108,7 @@ test_that("%in% and subset() over a compact sequence leave it compact", {
     "altrep",
     new_struct(
       "W",
-      fields = list(x = vec(type_integer()), k = type_integer()),
+      fields = list(x = type_vec(type_integer()), k = type_integer()),
       rules = list(
         rule(k %in% x, message = "x holds k", id = "has_k"),
         rule(
@@ -131,7 +131,7 @@ test_that("a compact sequence validates from its ends, and a violation names its
   Idx <- declare_in("altrep_bounds", {
     new_struct(
       "Idx",
-      fields = list(i = vec(type_integer(min = 1L, max = 1000000L)))
+      fields = list(i = type_vec(type_integer(min = 1L, max = 1000000L)))
     )
   })
   expect_identical(length(Idx(i = 1:1000000)$i), 1000000L)
@@ -150,7 +150,7 @@ test_that("a compact sequence validates from its ends, and a violation names its
   Few <- declare_in("altrep_bounds", {
     new_struct(
       "Few",
-      fields = list(i = vec(type_integer(values = c(1L, 2L, 4L))))
+      fields = list(i = type_vec(type_integer(values = c(1L, 2L, 4L))))
     )
   })
   e <- expect_error(Few(i = 1:4), class = "r8_error_value_problems")

@@ -209,7 +209,7 @@ impl fmt::Display for BuildError {
             ),
             BuildError::NotStrings { arg } => write!(f, "`{arg}` is a character vector."),
             BuildError::NotFieldType => f.write_str(
-                "A field type is a type_*(), vec(), option(), btree_map(), or index_map() call, or an R8 type.",
+                "A field type is a type_*(), type_vec(), type_option(), type_btree_map(), or type_index_map() call, or an R8 type.",
             ),
             BuildError::RuleId => f.write_str("A rule's `id` is an R8 name, such as \"COST_MAX\"."),
             BuildError::RuleMessage => f.write_str("A rule's `message` is one non-empty string."),

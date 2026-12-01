@@ -40,7 +40,7 @@
 #'   `host_class("data.frame")`, whose class tibbles and data.tables hold;
 #'   another package implements it for a class of its own. [r8to_raven()],
 #'   [r8check()], and [r8convert()] to a table type take a value of any
-#'   implementor, and a parameter of `dyn(Tabular)` takes an object of a class
+#'   implementor, and a parameter of `type_dyn(Tabular)` takes an object of a class
 #'   with an impl. A list has no impl: `do.call(Raven, cols)` takes a named
 #'   list of columns.
 #'

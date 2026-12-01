@@ -139,11 +139,11 @@ take it.}
 
 \item{rules}{List: As \code{\link[=type_table]{type_table()}} takes it.}
 
-\item{min_length, max_length}{Optional Integer: As \code{\link[=vec]{vec()}} takes them.}
+\item{min_length, max_length}{Optional Integer: As \code{\link[=type_vec]{type_vec()}} takes them.}
 
-\item{unique}{Logical: As \code{\link[=vec]{vec()}} takes it.}
+\item{unique}{Logical: As \code{\link[=type_vec]{type_vec()}} takes it.}
 
-\item{keys}{Optional \code{r8_field_type}: As \code{\link[=btree_map]{btree_map()}} takes it.}
+\item{keys}{Optional \code{r8_field_type}: As \code{\link[=type_btree_map]{type_btree_map()}} takes it.}
 }
 \value{
 In \code{\link[=params]{params()}}, a parameter's declaration. In a function that R
@@ -161,7 +161,7 @@ named \code{default}: \code{arg_double(min = 0, default = 1)} is
 \details{
 A parameter without a default is required. \code{arg_option(type)} has the
 default \code{NULL}: the argument may be omitted and is then absent;
-\code{arg(option(type))} is required and may be \code{NULL}. \code{arg(default = expr)}
+\code{arg(type_option(type))} is required and may be \code{NULL}. \code{arg(default = expr)}
 gives a parameter without a type a default that is itself a type, such as
 \code{arg(default = GBM)}.
 
@@ -172,13 +172,13 @@ Each call of the generic checks and converts its typed arguments
 (\code{\link[=generic]{generic()}}).
 
 A type means the same in a parameter as in a field: \code{arg(Range)} admits a
-value of exactly \code{Range}, \code{arg(subtype(Range))} also the structs that
-extend it, \code{arg(dyn(Fit))} any implementor of the trait \code{Fit}, and
+value of exactly \code{Range}, \code{arg(type_subtype(Range))} also the structs that
+extend it, \code{arg(type_dyn(Fit))} any implementor of the trait \code{Fit}, and
 \code{arg(host_class("data.frame"))} an object of that class.
 }
 \examples{
 params(x, verbosity = arg_integer(min = 0L, default = 1L))
-params(x, n = arg_integer(default = length(x)), weights = arg_option(vec(type_double())))
+params(x, n = arg_integer(default = length(x)), weights = arg_option(type_vec(type_double())))
 
 }
 \seealso{

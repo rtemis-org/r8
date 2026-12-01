@@ -189,7 +189,7 @@ test_that("a trait's methods dispatch on several arguments, with one impl per tu
       class = "r8_error_declaration_failed"
     )
     expect_error(
-      new_struct("Holder", fields = list(p = dyn(Pair))),
+      new_struct("Holder", fields = list(p = type_dyn(Pair))),
       class = "r8_error_declaration_failed"
     )
   })

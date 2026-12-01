@@ -317,7 +317,7 @@ fn message(e: BuildError) -> Robj {
     Robj::from(e.to_string())
 }
 
-/// `vec()`.
+/// `type_vec()`.
 /// @keywords internal
 /// @noRd
 #[extendr]
@@ -342,7 +342,7 @@ fn r8_ft_vec(r#type: Robj, min_length: Robj, max_length: Robj, unique: Robj) -> 
     built.unwrap_or_else(message)
 }
 
-/// `option()`.
+/// `type_option()`.
 /// @keywords internal
 /// @noRd
 #[extendr]
@@ -357,7 +357,7 @@ fn r8_ft_option(r#type: Robj) -> Robj {
     built.unwrap_or_else(message)
 }
 
-/// `btree_map()` and, with `ordered = TRUE`, `index_map()`.
+/// `type_btree_map()` and, with `ordered = TRUE`, `type_index_map()`.
 /// @keywords internal
 /// @noRd
 #[extendr]

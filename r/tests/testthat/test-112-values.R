@@ -41,11 +41,11 @@ svm_types <- function() {
           description = "Kernel function."
         ),
         weights = field(
-          option(vec(type_double(min = 0))),
+          type_option(type_vec(type_double(min = 0))),
           description = "Case weights."
         ),
         mtry = field(
-          option(type_integer(min = 1L)),
+          type_option(type_integer(min = 1L)),
           context = TRUE,
           description = "Variables per split."
         )
@@ -134,9 +134,9 @@ test_that("a field write runs the rules whose invariant or condition reads the f
       "Fit",
       fields = list(
         n_trees = type_integer(min = 1L),
-        stop_at = option(type_integer(min = 1L)),
+        stop_at = type_option(type_integer(min = 1L)),
         verbose = type_logical(),
-        log_file = option(type_character())
+        log_file = type_option(type_character())
       ),
       rules = list(
         rule(
@@ -223,21 +223,21 @@ test_that("every field type has an R form that round trips through JSON", {
         t = type_posixct(),
         f = type_factor(levels = c("lo", "hi")),
         fd = type_factor(),
-        m = type_matrix(option(type_double())),
-        v = vec(option(type_integer())),
-        hm = btree_map(type_double()),
-        om = index_map(type_character()),
+        m = type_matrix(type_option(type_double())),
+        v = type_vec(type_option(type_integer())),
+        hm = type_btree_map(type_double()),
+        om = type_index_map(type_character()),
         j = type_json(),
         b = type_raw(),
         s = field(Figure),
         tb = type_table(
           list(
             id = column(type_character(), unique = TRUE),
-            n = option(type_integer())
+            n = type_option(type_integer())
           ),
           open = TRUE
         ),
-        model = field(option(host_class("lm")), context = TRUE)
+        model = field(type_option(host_class("lm")), context = TRUE)
       )
     )
   })
@@ -299,7 +299,7 @@ test_that("r8conform() reports each change and constructs the value strictly", {
     new_struct(
       "Conformed",
       fields = list(
-        w = vec(type_double(min = 0)),
+        w = type_vec(type_double(min = 0)),
         g = type_factor(levels = c("lo", "hi")),
         when = type_posixct(),
         tb = type_table(list(id = type_character())),
@@ -353,7 +353,7 @@ test_that("a host-only field enters equality and the hash by presence", {
       "WithModel",
       fields = list(
         count = type_integer(),
-        model = field(option(host_class("lm")), context = TRUE)
+        model = field(type_option(host_class("lm")), context = TRUE)
       )
     )
   )
@@ -409,7 +409,7 @@ test_that("a constructor forces its arguments in order and reports a missing one
       "T",
       fields = list(
         a = type_integer(),
-        b = option(type_integer()),
+        b = type_option(type_integer()),
         c = field(type_double(), default = 0.5)
       )
     )
@@ -435,7 +435,9 @@ test_that("a constructor forces its arguments in order and reports a missing one
     new_enum(
       "E",
       variants = list(
-        V = variant(fields = list(x = type_double(), y = option(type_double())))
+        V = variant(
+          fields = list(x = type_double(), y = type_option(type_double()))
+        )
       )
     )
   })
@@ -479,9 +481,9 @@ test_that("names that repeat are refused in a table, a map, JSON, and a document
         "T",
         fields = list(
           x = type_double(),
-          tab = option(table),
-          m = option(btree_map(type_double())),
-          j = option(vec(type_json()))
+          tab = type_option(table),
+          m = type_option(type_btree_map(type_double())),
+          j = type_option(type_vec(type_json()))
         )
       )
     )

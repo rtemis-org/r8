@@ -8,10 +8,10 @@ r8validate(x, type = NULL, rules = NULL, complete = FALSE)
 }
 \arguments{
 \item{x}{An R8 value; with \code{type}, any object; with \code{rules}, a value of
-\code{dyn(Tabular)}.}
+\code{type_dyn(Tabular)}.}
 
 \item{type}{Optional: A field type, such as \code{type_table(...)} or
-\code{vec(type_double())}, or an R8 type object.}
+\code{type_vec(type_double())}, or an R8 type object.}
 
 \item{rules}{Optional List of \code{\link[=rule]{rule()}}: Rules over the rows of a table.}
 
@@ -31,11 +31,11 @@ error; \code{\link[=r8check]{r8check()}} reports it instead.
 \examples{
 op <- options(r8.namespace = "demo")
 Fit <- new_struct("FitSettings", fields = list(
-  mtry = field(option(type_integer(min = 1L)), context = TRUE)
+  mtry = field(type_option(type_integer(min = 1L)), context = TRUE)
 ))
 r8validate(Fit())
 try(r8validate(Fit(), complete = TRUE))
-try(r8validate(c(1, -1), vec(type_double(min = 0))))
+try(r8validate(c(1, -1), type_vec(type_double(min = 0))))
 try(r8validate(data.frame(lo = 2, hi = 1), rules = list(rule(lo <= hi))))
 options(op)
 

@@ -165,7 +165,7 @@ test_that("r8infer() gives the types of a table in memory and what they rest on"
   expect_match(paste(format(rep), collapse = "\n"), "InferenceReport")
 })
 
-test_that("r8infer() and r8set_types() take a value of dyn(R8::Tabular)", {
+test_that("r8infer() and r8set_types() take a value of type_dyn(R8::Tabular)", {
   # A table of R8 reads as a data frame does.
   df <- data.frame(a = c("1", "2"), b = c("x", "y"))
   expect_identical(
@@ -189,7 +189,7 @@ test_that("r8infer() and r8set_types() take a value of dyn(R8::Tabular)", {
     conditionMessage(e),
     paste0(
       "`x` is a list, not a table. [not_tabular]\n",
-      "  Expected:   a value of dyn(R8::Tabular), such as a data frame or a table\n",
+      "  Expected:   a value of type_dyn(R8::Tabular), such as a data frame or a table\n",
       "  Received:   a list of 1 element\n",
       "  Suggestion: do.call(Raven, x) makes a table of a named list of columns"
     )

@@ -101,7 +101,7 @@ type_integer <- function(
 #' `type_double(min = 0, infinite = TRUE)` is `[0, Inf]`. `nan = TRUE` admits `NaN`,
 #' the result of a calculation that is undefined, which is in no range:
 #' `type_double(min = 0, max = 1, nan = TRUE)` is `[0, 1] or NaN`. A missing value,
-#' `NA`, is admitted by [option()], as of every type.
+#' `NA`, is admitted by [type_option()], as of every type.
 #'
 #' A calculation on a value's field is R's and has no type. Its result is checked
 #' where it enters a field, a column, an argument, or a result that declares one.
@@ -249,19 +249,19 @@ type_json <- function() {
 } # /R8::type_json
 
 
-# %% dyn ----
+# %% type_dyn ----
 #' A field of any implementor of a trait
 #'
-#' `dyn(Trait)` holds a value of any R8 type that implements `Trait`, or
+#' `type_dyn(Trait)` holds a value of any R8 type that implements `Trait`, or
 #' that extends a type that does, as Rust's `dyn Trait`. Its JSON form names
-#' the type in the trait's tag member, or else in `"$type"`. `dyn(generic)`,
+#' the type in the trait's tag member, or else in `"$type"`. `type_dyn(generic)`,
 #' for a generic from [generic()] that dispatches on one argument, holds a
-#' value of any type with a method of the generic. A parameter of `dyn()`, of
+#' value of any type with a method of the generic. A parameter of `type_dyn()`, of
 #' a typed function or a generic, also takes an object of a class of another
 #' class system whose class has an impl of the trait, as it is. A field of
-#' `dyn()` holds R8 values alone, since a document holds its fields;
+#' `type_dyn()` holds R8 values alone, since a document holds its fields;
 #' [r8convert()] through a `From` impl turns such an object into an R8 value. A
-#' struct and the structs that extend it are [subtype()].
+#' struct and the structs that extend it are [type_subtype()].
 #'
 #' @param trait A trait object from [new_trait()], or a generic from
 #'   [generic()] that dispatches on one argument.
@@ -273,12 +273,12 @@ type_json <- function() {
 #' Planar <- new_trait("Planar", methods = list(area = trait_method(params(x))))
 #' Square <- new_struct("Square", fields = list(side = type_double()))
 #' impl(Planar, Square, methods = list(area = function(x) x$side^2))
-#' Drawing <- new_struct("Drawing", fields = list(shape = dyn(Planar)))
+#' Drawing <- new_struct("Drawing", fields = list(shape = type_dyn(Planar)))
 #' Drawing(shape = Square(side = 2))
 #' options(op)
 #'
 #' @export
-dyn <- function(trait) {
+type_dyn <- function(trait) {
   if (inherits(trait, "r8_generic")) {
     if (length(attr(trait, "r8_dispatch")) > 1L) {
       r8_fail(
@@ -311,19 +311,19 @@ dyn <- function(trait) {
     )
   }
   r8_fail("dyn_dyn_takes_trait")
-} # /R8::dyn
+} # /R8::type_dyn
 
 
-# %% subtype ----
+# %% type_subtype ----
 #' A field of a struct or of any struct that extends it
 #'
-#' `subtype(Struct)` holds a value of `Struct` or of a struct that extends a
+#' `type_subtype(Struct)` holds a value of `Struct` or of a struct that extends a
 #' subtype of it: a type is a subtype of itself and of every ancestor
 #' through `extends`. Such a value has the struct's fields and satisfies its
 #' rules, and [r8upcast()] gives its value of `Struct`. A plain struct type
 #' holds exactly that struct. Its JSON form names the value's type in
 #' `"$type"`. Any implementor of a trait, related by `extends` or not, is
-#' [dyn()].
+#' [type_dyn()].
 #'
 #' @param struct An R8 struct type object.
 #'
@@ -333,12 +333,12 @@ dyn <- function(trait) {
 #' op <- options(r8.namespace = "demo")
 #' Range <- new_struct("Range", fields = list(lo = type_double(), hi = type_double()))
 #' Window <- new_struct("Window", fields = list(label = type_character()), extends = Range)
-#' Plot <- new_struct("Plot", fields = list(x = subtype(Range)))
+#' Plot <- new_struct("Plot", fields = list(x = type_subtype(Range)))
 #' Plot(x = Window(lo = 0, hi = 1, label = "w"))
 #' options(op)
 #'
 #' @export
-subtype <- function(struct) {
+type_subtype <- function(struct) {
   if (inherits(struct, "r8_trait") || inherits(struct, "r8_generic")) {
     r8_fail("subtype_of_trait")
   }
@@ -352,10 +352,10 @@ subtype <- function(struct) {
     stale_abort(name, a[["parent"]], "stale_abort_declaration")
   }
   structure(list(kind = "subtype", of = name), class = "r8_field_type")
-} # /R8::subtype
+} # /R8::type_subtype
 
 
-# %% vec ----
+# %% type_vec ----
 #' Vector field type
 #'
 #' `Vec<T>`: an atomic vector for a scalar `T`, a list otherwise.
@@ -368,15 +368,20 @@ subtype <- function(struct) {
 #' @return An `r8_field_type`.
 #'
 #' @examples
-#' vec(type_double(min = 0), min_length = 1L)
+#' type_vec(type_double(min = 0), min_length = 1L)
 #'
 #' @export
-vec <- function(type, min_length = NULL, max_length = NULL, unique = FALSE) {
+type_vec <- function(
+  type,
+  min_length = NULL,
+  max_length = NULL,
+  unique = FALSE
+) {
   declared(r8_ft_vec(type, min_length, max_length, unique))
-} # /R8::vec
+} # /R8::type_vec
 
 
-# %% option ----
+# %% type_option ----
 #' Optional field type
 #'
 #' `Option<T>`: the value may be absent, `NULL` for a field and `NA` for an
@@ -389,15 +394,15 @@ vec <- function(type, min_length = NULL, max_length = NULL, unique = FALSE) {
 #' @return An `r8_field_type`.
 #'
 #' @examples
-#' option(type_integer(min = 1L))
+#' type_option(type_integer(min = 1L))
 #'
 #' @export
-option <- function(type) {
+type_option <- function(type) {
   declared(r8_ft_option(type))
-} # /R8::option
+} # /R8::type_option
 
 
-# %% btree_map ----
+# %% type_btree_map ----
 #' Sorted map field type
 #'
 #' `BTreeMap<String, T>`: unique string keys in code-point order, a named
@@ -413,15 +418,15 @@ option <- function(type) {
 #' @return An `r8_field_type`.
 #'
 #' @examples
-#' btree_map(type_integer())
+#' type_btree_map(type_integer())
 #'
 #' @export
-btree_map <- function(type, keys = NULL) {
+type_btree_map <- function(type, keys = NULL) {
   declared(r8_ft_map(type, keys, FALSE))
-} # /R8::btree_map
+} # /R8::type_btree_map
 
 
-# %% index_map ----
+# %% type_index_map ----
 #' Insertion-ordered map field type
 #'
 #' `IndexMap<String, T>`: unique string keys in insertion order, a named
@@ -435,12 +440,12 @@ btree_map <- function(type, keys = NULL) {
 #' @return An `r8_field_type`.
 #'
 #' @examples
-#' index_map(type_double())
+#' type_index_map(type_double())
 #'
 #' @export
-index_map <- function(type, keys = NULL) {
+type_index_map <- function(type, keys = NULL) {
   declared(r8_ft_map(type, keys, TRUE))
-} # /R8::index_map
+} # /R8::type_index_map
 
 
 # %% type_matrix ----
@@ -450,7 +455,7 @@ index_map <- function(type, keys = NULL) {
 #' `of`, a matrix whose columns are the fields of a struct, all of one scalar
 #' type.
 #'
-#' @param type An `r8_field_type` of a scalar type, or `option()` of one for
+#' @param type An `r8_field_type` of a scalar type, or `type_option()` of one for
 #'   missing cells.
 #' @param nrow Optional Integer: The number of rows.
 #' @param ncol Optional Integer: The number of columns.
@@ -460,7 +465,7 @@ index_map <- function(type, keys = NULL) {
 #' @return An `r8_field_type`.
 #'
 #' @examples
-#' type_matrix(option(type_double()), nrow = 2L)
+#' type_matrix(type_option(type_double()), nrow = 2L)
 #'
 #' @export
 type_matrix <- function(type = NULL, nrow = NULL, ncol = NULL, of = NULL) {
@@ -517,7 +522,7 @@ struct_columns <- function(kind, of, fn, alone) {
 #'
 #' A dense array of a scalar type, an atomic vector with `dim` in R.
 #'
-#' @param type An `r8_field_type` of a scalar type, or `option()` of one.
+#' @param type An `r8_field_type` of a scalar type, or `type_option()` of one.
 #' @param dim Optional Integer: The dimensions.
 #'
 #' @return An `r8_field_type`.
@@ -556,7 +561,7 @@ type_sparse_matrix <- function(type = type_double(), nrow = NULL, ncol = NULL) {
 #' Table field type
 #'
 #' A `data.frame` of equal-length columns, each a scalar type, a factor, or
-#' `option()` of one, with automatic row names. An open table also accepts
+#' `type_option()` of one, with automatic row names. An open table also accepts
 #' columns its declaration does not name. A table's rules run once per row
 #' and read the row's columns by name. With `of`, a table whose columns are
 #' the fields of a struct. [new_table_type()] declares a table type with a name,

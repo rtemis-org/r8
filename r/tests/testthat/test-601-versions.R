@@ -50,7 +50,7 @@ scenario(
 scenario(
   "E2",
   "a package is updated and adds an optional field to a type",
-  situation = "pa 2.0.0 adds a field of type option() to its type. pb is not installed again, and the user reads a saved value and a document.",
+  situation = "pa 2.0.0 adds a field of type type_option() to its type. pb is not installed again, and the user reads a saved value and a document.",
   risk = "Code of pb that does not know the field fails.",
   result = "pb loads and works, and a document that holds its declarations is read. A value saved before has no such field: reading it is an error that says so, and r8update() gives the value with the field absent.",
   how = "installed",

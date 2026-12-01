@@ -27,7 +27,7 @@ name and package.}
 }
 \value{
 An object of class \code{r8_host_class}, which is also a field type:
-\code{option(host_class("lm"))} declares a field that holds an object whose
+\code{type_option(host_class("lm"))} declares a field that holds an object whose
 class vector contains \code{"lm"}, host-only, absent from documents and from
 the content hash.
 }
@@ -35,7 +35,7 @@ the content hash.
 Names a class that R8 did not declare: an S3 class, an implicit class
 such as \code{"matrix"} or \code{"NULL"}, an S4 class, or an S7 class. It is a dispatched
 position of an impl of an R8 generic or trait, and a field type inside
-\code{option()}. A dispatched position matches an object whose class vector,
+\code{type_option()}. A dispatched position matches an object whose class vector,
 as \code{\link[=.class2]{.class2()}} reports it, contains the class; the nearer the class is to
 the front of that vector, the more specific the impl. In \code{implement()},
 \code{impl()}, \code{r8method()}, and \code{r8next_impl()}, a string is shorthand for
@@ -55,7 +55,7 @@ implement(shape_text, host_class("matrix")) <- function(x) {
 }
 shape_text(data.frame(a = 1:3))
 shape_text(diag(2))
-field(option(host_class("lm")), context = TRUE)
+field(type_option(host_class("lm")), context = TRUE)
 options(op)
 
 }

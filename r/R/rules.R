@@ -22,7 +22,7 @@
 #' A bound, a set of allowed values, a pattern, or a length on one field is
 #' an argument of the field's type, checked before any rule:
 #' `type_double(min = 0)`, `type_integer(values = 1:3)`,
-#' `type_character(pattern = "^[A-Z]")`, `vec(type_double(), min_length = 1)`.
+#' `type_character(pattern = "^[A-Z]")`, `type_vec(type_double(), min_length = 1)`.
 #' A rule on one field states what those arguments do not: `k %% 2 == 0`,
 #' `abs(x) <= 1`, `nchar(name) <= 20`.
 #'
@@ -34,7 +34,7 @@
 #'
 #' @section Optional fields:
 #' A rule holds when a field it reads is absent, so a rule over an
-#' `option()` field applies once the field is present. `is.null(x)` tests
+#' `type_option()` field applies once the field is present. `is.null(x)` tests
 #' presence and is not a read: `is.null(a) || !is.null(b)` requires `b`
 #' whenever `a` is present.
 #'
@@ -164,7 +164,7 @@
 #'     kernel = Kernel,
 #'     lo = type_double(),
 #'     hi = type_double(),
-#'     weights = vec(type_double(min = 0))
+#'     weights = type_vec(type_double(min = 0))
 #'   ),
 #'   rules = list(
 #'     rule(lo < hi),
@@ -497,7 +497,7 @@ col_name <- function(e, env) {
 #' expression gives. [r8set()] stores the column that an expression computes
 #' for every row, [r8summarize()] the value of an expression of aggregates for
 #' each group, and [r8map()] one expression over many columns, in which `col()`
-#' is each column in turn. `field(option(T), compute = calc(expr))` declares a
+#' is each column in turn. `field(type_option(T), compute = calc(expr))` declares a
 #' field that [r8resolve()] computes from the others.
 #'
 #' @section Results:
@@ -526,14 +526,14 @@ col_name <- function(e, env) {
 #' of [new_function()], found where `calc()` is called and matched to its
 #' parameters as R matches a call: `calc(trimmed_mean(sbp, trim = 0.2))`. The
 #' functions of the dialect come first, so a typed function named `mean` is
-#' not called by `mean()`. A parameter of `vec(T)` or of a factor takes the
+#' not called by `mean()`. A parameter of `type_vec(T)` or of a factor takes the
 #' cells of its argument in the rows of each group, or of the table without
 #' `by`; a scalar parameter takes a constant or `val()`; an omitted parameter
 #' takes its constant default, and a default written in R is an error. The
 #' function returns one logical, integer, double, string, date, or date-time,
-#' or `option()` of one, and its value has no unit. Each call is checked as a
-#' direct call: a missing cell for a parameter of `vec(T)` is the call's error,
-#' with the group's keys, and a parameter of `vec(option(T))` receives the
+#' or `type_option()` of one, and its value has no unit. Each call is checked as a
+#' direct call: a missing cell for a parameter of `type_vec(T)` is the call's error,
+#' with the group's keys, and a parameter of `type_vec(type_option(T))` receives the
 #' missing cells. A function whose body is [rust()] is called from R8's Rust
 #' code through the body that its package registers, with the cells of each
 #' group as an R vector, and its body runs at most once for each call: a call
@@ -545,7 +545,7 @@ col_name <- function(e, env) {
 #'
 #' @param expr Expression: The expression, over the columns of a table.
 #' @param type Optional `r8_field_type`: `type_double(infinite = TRUE)`, with no
-#'   bounds, or `option()` of it, which admits the infinite values that the
+#'   bounds, or `type_option()` of it, which admits the infinite values that the
 #'   expression gives in a column of doubles, finite otherwise.
 #'
 #' @return An `r8_calc`.

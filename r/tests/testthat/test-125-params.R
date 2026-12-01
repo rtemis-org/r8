@@ -44,8 +44,8 @@ test_that("the IR of typed parameters holds types, JSON defaults, and host defau
         tol = arg_double(min = 0, default = 1e-3),
         n = arg_integer(default = length(x)),
         ids = arg_vec(type_integer(), default = c(1L, -2L)),
-        weights = arg_option(vec(type_double())),
-        label = arg(option(type_character())),
+        weights = arg_option(type_vec(type_double())),
+        label = arg(type_option(type_character())),
         seed = 1L,
         "..."
       )
@@ -108,16 +108,14 @@ test_that("every type constructor has a shorthand with its arguments", {
     arg_array = "type_array",
     arg_sparse_matrix = "type_sparse_matrix",
     arg_table = "type_table",
-    arg_vec = "vec",
-    arg_option = "option",
-    arg_btree_map = "btree_map",
-    arg_index_map = "index_map"
+    arg_vec = "type_vec",
+    arg_option = "type_option",
+    arg_btree_map = "type_btree_map",
+    arg_index_map = "type_index_map"
   )
   types <- grep("^type_", getNamespaceExports("R8"), value = TRUE)
-  expect_setequal(
-    setdiff(shorthand, c("vec", "option", "btree_map", "index_map")),
-    types
-  )
+  # A trait-typed or a subtype field has no shorthand: arg(type_dyn(Trait)).
+  expect_setequal(shorthand, setdiff(types, c("type_dyn", "type_subtype")))
   for (n in names(shorthand)) {
     f <- get(n, envir = asNamespace("R8"))
     constructor <- get(shorthand[[n]], envir = asNamespace("R8"))
@@ -154,7 +152,7 @@ test_that("a type in a variable is a parameter's type", {
   p <- params(x, a = arg(Positive, 1), b = arg(Point), c = arg_vec(Positive))
   expect_identical(p[["types"]][[2L]], Positive)
   expect_identical(p[["formals"]][["a"]], 1)
-  expect_identical(p[["types"]][[4L]], vec(Positive))
+  expect_identical(p[["types"]][[4L]], type_vec(Positive))
   g <- declare_in("par2", generic("shift", params(x, by = arg(Point))))
   expect_identical(
     method_ir(g)[["params"]][[2L]][["type"]],
@@ -206,7 +204,7 @@ test_that("params() refuses a type outside arg() and arg() outside a parameter",
   refused(params(x, n = type_integer()), "param_default_is_type")
   refused(params(x, n = Prob), "param_default_is_type")
   refused(params(x, n = Point), "param_default_is_type")
-  refused(params(x, n = R8::vec(Prob)), "param_default_is_type")
+  refused(params(x, n = R8::type_vec(Prob)), "param_default_is_type")
   refused(params(x, n = arg(Prob, Point)), "param_default_is_type")
   refused(
     params(x, n = arg_vec(arg_double())),
@@ -258,7 +256,7 @@ test_that("a constant default is checked against its type at the declaration", {
         x,
         d = arg_date(default = as.Date("2026-01-01")),
         w = arg_double(infinite = TRUE, default = -Inf),
-        v = arg_vec(option(type_double()), default = c(1, NA)),
+        v = arg_vec(type_option(type_double()), default = c(1, NA)),
         h = arg(host_class("function"), NULL)
       )
     )
@@ -334,7 +332,7 @@ test_that("a dispatched parameter's type bounds its methods", {
       extends = Range
     )
     Other <- new_struct("Other")
-    width <- generic("width", params(x = arg(subtype(Range))))
+    width <- generic("width", params(x = arg(type_subtype(Range))))
     implement(width, Range) <- function(x) x$hi - x$lo
     expect_identical(width(Window(lo = 0, hi = 2, label = "w")), 2)
     expect_error(
@@ -349,7 +347,7 @@ test_that("a dispatched parameter's type bounds its methods", {
       "combine",
       params(
         x = arg(Range),
-        y = arg(subtype(Range)),
+        y = arg(type_subtype(Range)),
         n = arg_integer(default = 1L)
       ),
       dispatch = c("x", "y")
@@ -372,7 +370,7 @@ test_that("return types are declared by the generic and narrowed by a method", {
     Other <- new_struct("Other")
     A <- new_struct("A")
     B <- new_struct("B")
-    fit <- generic("fit", params(x), return_type = subtype(Model))
+    fit <- generic("fit", params(x), return_type = type_subtype(Model))
     expect_identical(
       ir_of(fit)[["return_type"]],
       list(kind = "subtype", of = "par8::Model")
@@ -415,7 +413,7 @@ test_that("impl_method() gives an impl's method its own return type", {
     Train <- new_trait(
       "Train",
       methods = list(
-        train = trait_method(params(spec), return_type = subtype(Model)),
+        train = trait_method(params(spec), return_type = type_subtype(Model)),
         note = trait_method(params(spec), default_impl = function(spec) "note")
       )
     )
@@ -452,7 +450,7 @@ test_that("impl_method() gives an impl's method its own return type", {
 
 test_that("a default is evaluated in the generic's frame and where params() is called", {
   out <- declare_in("par10", {
-    A <- new_struct("A", fields = list(v = vec(type_double())))
+    A <- new_struct("A", fields = list(v = type_vec(type_double())))
     my_option <- "declared here"
     setup_x <- function() "made here"
     f <- generic(

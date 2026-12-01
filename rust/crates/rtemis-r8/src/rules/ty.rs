@@ -147,7 +147,7 @@ pub(crate) fn dollar_type(value: &serde_json::Value) -> Result<(QualifiedName, S
     let s = value
         .get("$type")
         .and_then(serde_json::Value::as_str)
-        .ok_or("a `dyn()` value names its type in `$type`")?;
+        .ok_or("a `type_dyn()` value names its type in `$type`")?;
     QualifiedName::parse(s)
         .map(|q| (q, "$type".to_string()))
         .map_err(|e| e.to_string())
@@ -233,7 +233,7 @@ fn implementor_of(
     let written = value
         .get(tag.as_str())
         .and_then(serde_json::Value::as_str)
-        .ok_or_else(|| format!("a `dyn({tr})` value names its type in `{tag}`"))?;
+        .ok_or_else(|| format!("a `type_dyn({tr})` value names its type in `{tag}`"))?;
     implementor_of_tag(lookup, tr, written)
         .map(|q| (q, tag.clone()))
         .ok_or_else(|| {

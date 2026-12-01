@@ -4,7 +4,7 @@
 //! The evaluator gives the calls of one function at once, one for each group.
 //! A function whose body a package registered as compiled code
 //! (`#[r8::function]`, `crate::exports`) is called through that body from
-//! here: the cells of each argument of `vec(T)` as an R vector, the
+//! here: the cells of each argument of `type_vec(T)` as an R vector, the
 //! arguments checked as a call from R checks them, and the result checked
 //! against the return type (`crate::signature::CallChecks`); the body runs at
 //! most once. A call whose arguments the checks refuse runs through the
@@ -354,7 +354,7 @@ fn constant_of(c: &rtemis_r8::ir::Logic) -> std::result::Result<Robj, String> {
 /// The value that a call gives, one element of a vector.
 fn call_value(s: SEXP) -> std::result::Result<CallValue, String> {
     use CallValue as V;
-    // `NULL` is the absent value of a return type of `option()`.
+    // `NULL` is the absent value of a return type of `type_option()`.
     if is_null(s) {
         return Ok(V::Missing);
     }

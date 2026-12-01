@@ -7,7 +7,7 @@
 type_array(type, dim = NULL)
 }
 \arguments{
-\item{type}{An \code{r8_field_type} of a scalar type, or \code{option()} of one.}
+\item{type}{An \code{r8_field_type} of a scalar type, or \code{type_option()} of one.}
 
 \item{dim}{Optional Integer: The dimensions.}
 }

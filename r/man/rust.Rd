@@ -25,7 +25,7 @@ signature from the declaration.
 #   "level",
 #   function(x = arg_vec(type_double()), lo = arg_double(), hi = arg_double()) rust(),
 #   rules = list(rule(lo <= hi)),
-#   return_type = vec(type_double())
+#   return_type = type_vec(type_double())
 # )
 try(rust())
 

@@ -6,7 +6,7 @@
 //! accepted form is converted to the stored form: an integer vector for a
 //! double field, a `Date` stored as integers, a `POSIXct` in another time
 //! zone or below microsecond precision, a factor whose levels differ from
-//! the declared levels, a `btree_map()` in unsorted order, a tibble, and the
+//! the declared levels, a `type_btree_map()` in unsorted order, a tibble, and the
 //! others. The stored forms are listed in `values.rs`.
 //!
 //! Compiled rules and patterns are kept between constructions in a
@@ -589,9 +589,9 @@ pub(crate) fn factor(
     }
 }
 
-/// A `btree_map()` (`ordered = false`), stored with its keys sorted, as a named
+/// A `type_btree_map()` (`ordered = false`), stored with its keys sorted, as a named
 /// atomic vector for scalar values and a named list otherwise; or an
-/// `index_map()`, stored as a named list in its order.
+/// `type_index_map()`, stored as a named list in its order.
 fn map(x: SEXP, value: &FieldType, ordered: bool, lookup: &dyn TypeLookup) -> Result<Option<Robj>> {
     let names = attr(x, sym_names());
     let keys: Vec<String> = strings(names)

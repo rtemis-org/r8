@@ -227,7 +227,7 @@ test_that("missing cells are the texts that are given", {
   refuses(r8read_table(g, na_quoted = NA), "TRUE or FALSE", "r8_argument_error")
   T <- R8::new_table_type(
     "M",
-    list(a = R8::type_integer(), s = R8::option(R8::type_character()))
+    list(a = R8::type_integer(), s = R8::type_option(R8::type_character()))
   )
   expect_error(
     r8read_table(f, T, na_strings_in = list(a = c("-99", "unk"))),
@@ -321,7 +321,7 @@ test_that("the format is the name's, or the argument's", {
   argument("`encoding` fails its declared type.", "x.csv", encoding = "utf8")
   argument("`file` fails its declared type.", c("a", "b"))
   argument("not a table type", "x.csv", type = 1)
-  argument("not a table type", "x.csv", type = R8::vec(R8::type_double()))
+  argument("not a table type", "x.csv", type = R8::type_vec(R8::type_double()))
   refuses(r8read_table("no-such.csv"), "is not a file", "r8_file_error")
 })
 
@@ -381,12 +381,12 @@ test_that("an inferred column of doubles is finite, and a declared type admits m
   e <- expect_error(r8read_table(f), class = "r8_value_error")
   expect_match(
     conditionMessage(e),
-    "type = type_table(columns = list(x = option(type_double(infinite = TRUE, nan = TRUE))), open = TRUE)",
+    "type = type_table(columns = list(x = type_option(type_double(infinite = TRUE, nan = TRUE))), open = TRUE)",
     fixed = TRUE
   )
   t <- R8::type_table(
     columns = list(
-      x = R8::option(R8::type_double(infinite = TRUE, nan = TRUE))
+      x = R8::type_option(R8::type_double(infinite = TRUE, nan = TRUE))
     ),
     open = TRUE
   )

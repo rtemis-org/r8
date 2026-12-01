@@ -40,14 +40,17 @@ gbm_types <- function() {
   declare_in("demo", {
     Split <- new_struct(
       "SplitT",
-      fields = list(train = vec(type_integer()), test = vec(type_integer()))
+      fields = list(
+        train = type_vec(type_integer()),
+        test = type_vec(type_integer())
+      )
     )
     GBM <- new_struct(
       "GBMT",
       fields = list(
         n_trees = type_integer(),
         shrinkage = type_double(),
-        coef = vec(type_double()),
+        coef = type_vec(type_double()),
         split = Split
       )
     )
@@ -285,7 +288,10 @@ test_that("a list lays out its elements with types inferred from R objects", {
     "demo",
     new_struct(
       "SplitL",
-      fields = list(train = vec(type_integer()), test = vec(type_integer()))
+      fields = list(
+        train = type_vec(type_integer()),
+        test = type_vec(type_integer())
+      )
     )
   )
   x <- list(
@@ -372,7 +378,7 @@ test_that("a sensitive field is withheld from the text of a value", {
       fields = list(
         user = type_character(),
         token = field(type_character(), sensitive = TRUE),
-        pin = field(option(type_integer()), sensitive = TRUE)
+        pin = field(type_option(type_integer()), sensitive = TRUE)
       )
     )
   })

@@ -1177,7 +1177,7 @@ impl Compiler<'_> {
                         Shape::Operand,
                         format!("`{q}()`"),
                         "returns",
-                        "one logical, integer, double, string, date, or date-time, or `option()` of one",
+                        "one logical, integer, double, string, date, or date-time, or `type_option()` of one",
                     )
                     .found(found),
                 );
@@ -1348,7 +1348,7 @@ impl Compiler<'_> {
                         Shape::Place,
                         "a parameter that an expression gives",
                         "is",
-                        "of `vec()`, of a factor, or of a scalar type",
+                        "of `type_vec()`, of a factor, or of a scalar type",
                     )
                     .found(format!(
                         "`{pname}` of `{q}()`, of {}",

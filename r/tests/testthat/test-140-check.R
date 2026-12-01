@@ -22,8 +22,8 @@ visits_type <- function(ns, open = TRUE) {
       "Visits",
       columns = list(
         id = column(type_integer(min = 1), unique = TRUE),
-        age = option(type_double(min = 0, max = 130)),
-        sbp = option(type_double(min = 0)),
+        age = type_option(type_double(min = 0, max = 130)),
+        sbp = type_option(type_double(min = 0)),
         dbp = type_double(min = 0),
         ward = type_factor(c("ED", "ICU"))
       ),
@@ -130,8 +130,8 @@ test_that("one list of rules declares, checks, and reports under the same names"
     new_table_type(
       "V",
       columns = list(
-        age = option(type_double()),
-        sbp = option(type_double()),
+        age = type_option(type_double()),
+        sbp = type_option(type_double()),
         dbp = type_double()
       ),
       open = TRUE,
@@ -297,7 +297,7 @@ test_that("r8check() takes a table, a table type, and a list of rules", {
     "not_tabular"
   )
   bad(
-    r8check(c(1, -1), vec(type_double(min = 0))),
+    r8check(c(1, -1), type_vec(type_double(min = 0))),
     "not_table_type"
   )
   bad(

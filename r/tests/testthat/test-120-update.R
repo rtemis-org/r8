@@ -113,10 +113,10 @@ test_that("r8update() converts the values that a value holds", {
         "H",
         fields = list(
           p = P,
-          ps = vec(P),
-          map = index_map(P),
+          ps = type_vec(P),
+          map = type_index_map(P),
           k = K,
-          maybe = option(P),
+          maybe = type_option(P),
           when = type_date(),
           m = type_matrix(type_double())
         )
@@ -136,7 +136,7 @@ test_that("r8update() converts the values that a value holds", {
     m = matrix(c(1, 2, 3, 4), 2)
   )
   before <- as.list(h)
-  t <- types(note = option(type_character()))
+  t <- types(note = type_option(type_character()))
   expect_error(r8validate(h), class = "r8_error_value_problems")
   u <- r8update(h)
   expect_identical(u$p, t$P(x = 1, note = NULL))
@@ -235,7 +235,7 @@ test_that("equality meets a value of another declaration in a field that names n
     Sized <- new_trait("Sized", methods = list(size = trait_method(params(x))))
     X <- new_struct("X", fields = list(n = type_double(min = 0)))
     impl(Sized, X, methods = list(size = function(x) x$n))
-    D <- new_struct("D", fields = list(d = dyn(Sized)))
+    D <- new_struct("D", fields = list(d = type_dyn(Sized)))
     list(X = X, D = D)
   })
   h <- out$D(d = out$X(n = 1))
@@ -262,7 +262,7 @@ test_that("a constructor builds a default that is a value from the registered de
       "H",
       fields = list(
         k = field(K, default = K@A),
-        ps = field(vec(P), default = list(P(x = 1)))
+        ps = field(type_vec(P), default = list(P(x = 1)))
       )
     )
     list(K = K, P = P, H = H)
@@ -273,7 +273,10 @@ test_that("a constructor builds a default that is a value from the registered de
   H <- out$H
   declare_in("up10", {
     new_enum("K", variants = list(A = variant(), B = variant(), C = variant()))
-    new_struct("P", fields = list(x = type_double(), z = option(type_double())))
+    new_struct(
+      "P",
+      fields = list(x = type_double(), z = type_option(type_double()))
+    )
   })
   h <- H()
   expect_identical(r8validate(h), h)
@@ -335,7 +338,7 @@ test_that("a value of another declaration inside another shows without its own t
     X <- new_struct("X", fields = list(n = type_double()))
     impl(Sized, X, methods = list(size = function(x) x$n))
     implement(format, X) <- function(x, ...) "its own text"
-    D <- new_struct("D", fields = list(d = dyn(Sized)))
+    D <- new_struct("D", fields = list(d = type_dyn(Sized)))
     list(X = X, D = D)
   })
   h <- out$D(d = out$X(n = 1))
@@ -391,12 +394,12 @@ test_that("a document of another declaration is refused unless it shows the same
   )
 })
 
-test_that("a document of a dyn() field holds the declaration of what it holds", {
+test_that("a document of a type_dyn() field holds the declaration of what it holds", {
   out <- declare_in("up17", {
     Sized <- new_trait("Sized", methods = list(size = trait_method(params(x))))
     X <- new_struct("X", fields = list(n = type_double(min = 0)))
     impl(Sized, X, methods = list(size = function(x) x$n))
-    D <- new_struct("D", fields = list(d = dyn(Sized)))
+    D <- new_struct("D", fields = list(d = type_dyn(Sized)))
     list(X = X, D = D)
   })
   json <- r8to_json(out$D(d = out$X(n = 1)))

@@ -104,7 +104,7 @@ arg_shorthand <- function(constructor) {
 #'
 #' A parameter without a default is required. `arg_option(type)` has the
 #' default `NULL`: the argument may be omitted and is then absent;
-#' `arg(option(type))` is required and may be `NULL`. `arg(default = expr)`
+#' `arg(type_option(type))` is required and may be `NULL`. `arg(default = expr)`
 #' gives a parameter without a type a default that is itself a type, such as
 #' `arg(default = GBM)`.
 #'
@@ -116,8 +116,8 @@ arg_shorthand <- function(constructor) {
 #' ([generic()]).
 #'
 #' A type means the same in a parameter as in a field: `arg(Range)` admits a
-#' value of exactly `Range`, `arg(subtype(Range))` also the structs that
-#' extend it, `arg(dyn(Fit))` any implementor of the trait `Fit`, and
+#' value of exactly `Range`, `arg(type_subtype(Range))` also the structs that
+#' extend it, `arg(type_dyn(Fit))` any implementor of the trait `Fit`, and
 #' `arg(host_class("data.frame"))` an object of that class.
 #'
 #' @param type An `r8_field_type` or an R8 type: The parameter's type; for
@@ -142,9 +142,9 @@ arg_shorthand <- function(constructor) {
 #' @param columns Named list: As [type_table()] takes it.
 #' @param open Logical: As [type_table()] takes it.
 #' @param rules List: As [type_table()] takes it.
-#' @param min_length,max_length Optional Integer: As [vec()] takes them.
-#' @param unique Logical: As [vec()] takes it.
-#' @param keys Optional `r8_field_type`: As [btree_map()] takes it.
+#' @param min_length,max_length Optional Integer: As [type_vec()] takes them.
+#' @param unique Logical: As [type_vec()] takes it.
+#' @param keys Optional `r8_field_type`: As [type_btree_map()] takes it.
 #'
 #' @return In [params()], a parameter's declaration. In a function that R
 #'   calls without a declaration, such as `function(x = arg_double()) x`,
@@ -154,7 +154,7 @@ arg_shorthand <- function(constructor) {
 #'
 #' @examples
 #' params(x, verbosity = arg_integer(min = 0L, default = 1L))
-#' params(x, n = arg_integer(default = length(x)), weights = arg_option(vec(type_double())))
+#' params(x, n = arg_integer(default = length(x)), weights = arg_option(type_vec(type_double())))
 #'
 #' @export
 arg <- function(type, default, description = "") {
@@ -216,21 +216,21 @@ arg_table <- arg_shorthand("type_table")
 
 #' @rdname arg
 #' @export
-arg_vec <- arg_shorthand("vec")
+arg_vec <- arg_shorthand("type_vec")
 
 #' @rdname arg
 #' @export
 arg_option <- function(type, default = NULL, description = "") {
-  arg_default(default, option)
+  arg_default(default, type_option)
 }
 
 #' @rdname arg
 #' @export
-arg_btree_map <- arg_shorthand("btree_map")
+arg_btree_map <- arg_shorthand("type_btree_map")
 
 #' @rdname arg
 #' @export
-arg_index_map <- arg_shorthand("index_map")
+arg_index_map <- arg_shorthand("type_index_map")
 
 
 # %% arg_constructor ----
@@ -274,12 +274,12 @@ TYPE_CONSTRUCTORS <- c(
   "type_array",
   "type_sparse_matrix",
   "type_table",
-  "vec",
-  "option",
-  "btree_map",
-  "index_map",
-  "dyn",
-  "subtype",
+  "type_vec",
+  "type_option",
+  "type_btree_map",
+  "type_index_map",
+  "type_dyn",
+  "type_subtype",
   "host_class",
   "field"
 )

@@ -658,7 +658,7 @@ fn worded(key: &str, f: &Facts) -> Result<Option<String>> {
             )
         }
         "return_type_kind" => format!(
-            "A return type is a field type, such as type_double(), subtype(), dyn(), or host_class(), an R8 type{}.",
+            "A return type is a field type, such as type_double(), type_subtype(), type_dyn(), or host_class(), an R8 type{}.",
             if f.flag("self")? {
                 ", or \"Self\", the type of the first dispatched argument"
             } else {
@@ -1020,12 +1020,14 @@ fn template(key: &str) -> Option<&'static str> {
             "params() takes a parameter's name bare, params({e}), and \"...\" as a string."
         }
         "dyn_dyn_takes_trait" => {
-            "dyn() takes a trait object, such as dyn(Planar), or a generic of one dispatched argument."
+            "type_dyn() takes a trait object, such as type_dyn(Planar), or a generic of one dispatched argument."
         }
         "subtype_of_trait" => {
-            "subtype() takes a struct type object; any implementor of a trait is dyn() of the trait."
+            "type_subtype() takes a struct type object; any implementor of a trait is type_dyn() of the trait."
         }
-        "subtype_of_struct" => "subtype() takes a struct type object, such as subtype(Interval).",
+        "subtype_of_struct" => {
+            "type_subtype() takes a struct type object, such as type_subtype(Interval)."
+        }
         "struct_columns_of_takes_its" => {
             "{fn}(of = ) takes its columns from the struct and no other argument."
         }
@@ -1174,28 +1176,28 @@ fn template(key: &str) -> Option<&'static str> {
             "Parameter `{name}`: arg() gives a type, a default, or a description; a parameter without them is its bare name, params({name})."
         }
         "param_type_declares" => {
-            "Parameter `{name}`: `{expr}` declares a parameter; a type is type_double(), vec(), and so on."
+            "Parameter `{name}`: `{expr}` declares a parameter; a type is type_double(), type_vec(), and so on."
         }
         "param_description" => {
             "Parameter `{name}`: its description is one string, such as description = \"The number of folds.\"."
         }
         "param_trait_dyn" => {
-            "Parameter `{name}`: a value of any implementor of a trait is dyn() of the trait: arg(dyn({short:trait_name}))."
+            "Parameter `{name}`: a value of any implementor of a trait is type_dyn() of the trait: arg(type_dyn({short:trait_name}))."
         }
         "param_type_kind" => {
-            "Parameter `{name}`: its type is a field type, such as type_double(), subtype(), dyn(), or host_class(), or an R8 type."
+            "Parameter `{name}`: its type is a field type, such as type_double(), type_subtype(), type_dyn(), or host_class(), or an R8 type."
         }
         "default_mixes_kinds" => {
             "The default `{expr}` mixes {and:kinds} elements, which c() coerces; write every element of one kind."
         }
         "dyn_generic_dispatch" => {
-            "dyn() of a generic holds a value with a method of it; `{method}` dispatches on {n} arguments, so no single value has one."
+            "type_dyn() of a generic holds a value with a method of it; `{method}` dispatches on {n} arguments, so no single value has one."
         }
         "dyn_of_struct" => {
-            "dyn() takes a trait, as Rust's `dyn` does; a struct and the structs that extend it are subtype({short:name})."
+            "type_dyn() takes a trait, as Rust's `dyn` does; a struct and the structs that extend it are type_subtype({short:name})."
         }
         "dyn_of_enum" => {
-            "dyn() takes a trait object; `{name}` is an enum, a closed set of variants: use it as the field type."
+            "type_dyn() takes a trait object; `{name}` is an enum, a closed set of variants: use it as the field type."
         }
         "matrix_of_struct" => {
             "A matrix whose columns are a struct's fields is type_matrix(of = {short:name})."

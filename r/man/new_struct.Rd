@@ -38,7 +38,7 @@ own \code{rules}; its values belong to the parent's class, and impls of the
 parent apply to them where the child has none.}
 
 \item{defaults}{Named list: The child's defaults of inherited fields, by
-field name. \code{NULL} removes the default of an \code{option()} field.}
+field name. \code{NULL} removes the default of a \code{type_option()} field.}
 
 \item{storage}{Character \{"r", "rust"\}: Where values hold their fields.
 \code{"rust"}: a Rust-stored type, whose values the codec in the package's
@@ -78,7 +78,7 @@ from reading values of the type (\code{\link[=r8register]{r8register()}}, sectio
 packages use"). A new required field and a tightened bound or rule break
 code that constructs values. Every change of a struct's fields or rules
 requires the structs that extend it to be built again.
-\item A new field of type \code{option()} is the change that breaks the least. For a
+\item A new field of type \code{type_option()} is the change that breaks the least. For a
 change of another kind, consider a new type, with a conversion
 (\code{\link[=r8convert]{r8convert()}}), and leave the published one as it is.
 \item When a published type has to change, raise the package's version, and the

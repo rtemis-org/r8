@@ -110,7 +110,7 @@ test_that("a name that is not a field names the nearest field and val()", {
     expect_error(
       new_struct(
         "S",
-        fields = list(values = vec(type_double())),
+        fields = list(values = type_vec(type_double())),
         rules = list(rule(length(valeus) > 0, message = "m", id = "A"))
       ),
       class = "r8_error_declaration_failed"
@@ -128,8 +128,8 @@ test_that("abs(), sum(), nchar(), and min() and max() of a vector evaluate", {
       "S",
       fields = list(
         x = type_double(),
-        p = vec(type_double()),
-        k = vec(type_integer()),
+        p = type_vec(type_double()),
+        k = type_vec(type_integer()),
         name = type_character()
       ),
       rules = list(
@@ -194,7 +194,7 @@ test_that("a declaration error in a rule shows the R expression", {
     expect_error(
       new_struct(
         "S",
-        fields = list(values = vec(type_double()), lo = type_double()),
+        fields = list(values = type_vec(type_double()), lo = type_double()),
         rules = list(
           rule(lo > 0, message = "m", id = "A"),
           rule(values > lo, message = "m", id = "B")
@@ -212,7 +212,7 @@ test_that("a violation shows the rule in R and the values it read", {
       fields = list(
         lo = type_double(),
         hi = type_double(),
-        values = vec(type_double()),
+        values = type_vec(type_double()),
         secret = field(type_double(), sensitive = TRUE)
       ),
       rules = list(
@@ -425,7 +425,7 @@ test_that("an argument that is TRUE or FALSE takes nothing else", {
       function() type_double(infinite = x),
       function() type_double(nan = x),
       function() type_factor("a", ordered = x),
-      function() vec(type_double(), unique = x),
+      function() type_vec(type_double(), unique = x),
       function() field(type_double(), sensitive = x),
       function() field(type_double(), context = x)
     )) {
@@ -457,7 +457,7 @@ test_that("a comparison with a missing constant is refused, in R and in JSONLogi
   expect_match(
     refused(new_struct(
       "Seeded",
-      fields = list(seed = option(type_integer())),
+      fields = list(seed = type_option(type_integer())),
       rules = list(rule(json_ir("{\"!==\":[{\"var\":\"seed\"},null]}")))
     )),
     "rule_missing_constant",
@@ -465,7 +465,7 @@ test_that("a comparison with a missing constant is refused, in R and in JSONLogi
   )
   S <- new_struct(
     "Seeded",
-    fields = list(seed = option(type_integer()), n = type_integer()),
+    fields = list(seed = type_option(type_integer()), n = type_integer()),
     rules = list(rule(
       n > 0L,
       when = json_ir("{\"!\":{\"is_null\":{\"var\":\"seed\"}}}")

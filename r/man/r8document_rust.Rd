@@ -31,7 +31,7 @@ the shared object loads, and \code{r8register()} checks at load that each R
 declaration has the hash of its Rust declaration.
 }
 \details{
-A \code{dyn()} field names its trait's object. A trait that the package declares
+A \code{type_dyn()} field names its trait's object. A trait that the package declares
 in R is bound to its name there, in a file that precedes \code{R/r8-types.R} in
 the \code{Collate} field of \code{DESCRIPTION}. A trait of another package is its
 exported object.

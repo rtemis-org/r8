@@ -32,7 +32,7 @@ pub struct RSyntax;
 const NAMESPACES: [&str; 2] = ["R8", "R8io"];
 
 /// The field types of R8 whose R constructor is `type_` and the name.
-pub const FIELD_TYPES: [&str; 13] = [
+pub const FIELD_TYPES: [&str; 19] = [
     "logical",
     "integer",
     "double",
@@ -46,33 +46,33 @@ pub const FIELD_TYPES: [&str; 13] = [
     "array",
     "sparse_matrix",
     "table",
+    "vec",
+    "option",
+    "index_map",
+    "btree_map",
+    "dyn",
+    "subtype",
 ];
 
 /// The functions of R8 and R8.io that declare, whose R name is the name itself;
 /// every other function of theirs in lower case is `r8` and the name in R.
-pub const DECLARING: [&str; 22] = [
+pub const DECLARING: [&str; 16] = [
     "arg",
-    "btree_map",
     "calc",
     "col",
     "column",
-    "dyn",
     "field",
     "generic",
     "host_class",
     "impl",
     "impl_method",
     "implement",
-    "index_map",
     "int64",
     "limits",
-    "option",
     "params",
     "rule",
     "rust",
-    "subtype",
     "val",
-    "vec",
 ];
 
 /// A name as R code writes it: bare where it is a syntactic name of R and not
@@ -426,7 +426,8 @@ mod tests {
             ("R8::to_raven", "r8to_raven"),
             ("R8::double", "type_double"),
             ("R8::table", "type_table"),
-            ("R8::option", "option"),
+            ("R8::option", "type_option"),
+            ("R8::vec", "type_vec"),
             ("R8::Raven", "Raven"),
             ("R8::new_struct", "new_struct"),
             ("R8::arg_double", "arg_double"),

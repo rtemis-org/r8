@@ -270,7 +270,7 @@ impl Takes {
             Takes::NamedFields => "a named list of fields",
             Takes::Context => "a named list of the values of context fields",
             Takes::Table => "a value of a table, such as r8to_raven(data)",
-            Takes::Tabular => "a value of dyn(R8::Tabular), such as a data frame or a table",
+            Takes::Tabular => "a value of type_dyn(R8::Tabular), such as a data frame or a table",
             Takes::TableType => "a table type, an R8 table type object or type_table()",
             Takes::Rules => "a list of rules, such as list(rule(age >= 0))",
             Takes::Layout => "an R8 value, a list, or a data frame",

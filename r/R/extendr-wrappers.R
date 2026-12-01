@@ -83,7 +83,7 @@ r8_rule_text <- function(x) .Call(wrap__r8_rule_text, x)
 #' function (`rtemis_r8::call::arguments_schema()`).
 #'
 #' @param name Character: The function's qualified name.
-#' @param closed Logical: Write `dyn()` and `subtype()` types as the closed
+#' @param closed Logical: Write `type_dyn()` and `type_subtype()` types as the closed
 #'   lists of the registered types.
 #' @return List: `schema`, the schema as indented JSON text, or
 #'   `undocumented`, the names of the parameters that a document cannot hold.
@@ -489,8 +489,8 @@ r8_stale_types <- function(namespaces) .Call(wrap__r8_stale_types, namespaces)
 #' `name` (`value_schema::json_schema_with()`).
 #'
 #' @param name Character: The qualified type name.
-#' @param closed Logical: Write each `dyn()` field as the closed list of the
-#'   registered implementors, and each `subtype()` field as the struct and
+#' @param closed Logical: Write each `type_dyn()` field as the closed list of the
+#'   registered implementors, and each `type_subtype()` field as the struct and
 #'   its registered descendants.
 #' @return Character: The schema as indented JSON text.
 #' @keywords internal
@@ -745,17 +745,17 @@ r8_ft_character <- function(pattern, values) .Call(wrap__r8_ft_character, patter
 #' @noRd
 r8_ft_factor <- function(levels, ordered) .Call(wrap__r8_ft_factor, levels, ordered)
 
-#' `vec()`.
+#' `type_vec()`.
 #' @keywords internal
 #' @noRd
 r8_ft_vec <- function(type, min_length, max_length, unique) .Call(wrap__r8_ft_vec, type, min_length, max_length, unique)
 
-#' `option()`.
+#' `type_option()`.
 #' @keywords internal
 #' @noRd
 r8_ft_option <- function(type) .Call(wrap__r8_ft_option, type)
 
-#' `btree_map()` and, with `ordered = TRUE`, `index_map()`.
+#' `type_btree_map()` and, with `ordered = TRUE`, `type_index_map()`.
 #' @keywords internal
 #' @noRd
 r8_ft_map <- function(type, keys, ordered) .Call(wrap__r8_ft_map, type, keys, ordered)

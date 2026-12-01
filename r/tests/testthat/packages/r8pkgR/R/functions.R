@@ -17,7 +17,7 @@ clip <- R8::new_function(
     R8::rust()
   },
   rules = list(order = R8::rule(lo <= hi)),
-  return_type = R8::vec(R8::type_double()),
+  return_type = R8::type_vec(R8::type_double()),
   description = "Holds each element between `lo` and `hi`."
 )
 
@@ -31,7 +31,7 @@ level <- R8::new_function(
     R8::rust()
   },
   rules = list(order = R8::rule(lo <= hi)),
-  return_type = R8::vec(R8::type_double()),
+  return_type = R8::type_vec(R8::type_double()),
   description = "Holds a running sum between `lo` and `hi`."
 )
 
@@ -40,7 +40,7 @@ tally <- R8::new_function(
   function(
     x = R8::arg_vec(R8::type_integer()),
     label = R8::arg_character(default = "n"),
-    flags = R8::arg_option(R8::vec(R8::type_logical())),
+    flags = R8::arg_option(R8::type_vec(R8::type_logical())),
     bytes = R8::arg_raw(default = as.raw(1:3)),
     na.rm = R8::arg_logical(default = FALSE),
     data = NULL,

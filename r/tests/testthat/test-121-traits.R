@@ -219,7 +219,7 @@ test_that("a trait's required fields are checked against each implementor", {
       methods = list(span = trait_method(params(x))),
       required_fields = list(
         lo = type_double(),
-        hi = field(option(type_double()), description = "The upper end.")
+        hi = field(type_option(type_double()), description = "The upper end.")
       )
     )
     Range <- new_struct(
@@ -232,7 +232,7 @@ test_that("a trait's required fields are checked against each implementor", {
       fields = list(label = type_character()),
       extends = Range
     )
-    Report <- new_struct("Report", fields = list(m = dyn(Measured)))
+    Report <- new_struct("Report", fields = list(m = type_dyn(Measured)))
     r <- Report(m = Window(lo = 1, hi = 3, label = "w"))
     expect_identical(Measured@span(r$m), 2)
     Point <- new_struct("Point", fields = list(x = type_double()))

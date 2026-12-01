@@ -219,8 +219,8 @@ declare_changes <- function() {
     new_table_type(
       "ChangedColumns",
       columns = list(
-        column = option(type_character()),
-        to = option(type_character()),
+        column = type_option(type_character()),
+        to = type_option(type_character()),
         change = type_character(
           values = c(
             "kept",
@@ -231,8 +231,8 @@ declare_changes <- function() {
             "retyped"
           )
         ),
-        type = option(type_character()),
-        type_to = option(type_character())
+        type = type_option(type_character()),
+        type_to = type_option(type_character())
       ),
       description = "The columns of a table before and after a call."
     ),
@@ -245,7 +245,7 @@ declare_changes <- function() {
       fields = list(
         call = type_character(),
         rows = type_integer(min = 0L),
-        rows_after = option(type_integer(min = 0L)),
+        rows_after = type_option(type_integer(min = 0L)),
         columns = changes_columns_type
       ),
       description = "What a call of a table function would change."

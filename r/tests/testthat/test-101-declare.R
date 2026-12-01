@@ -41,11 +41,11 @@ test_that("Kernel and Svm declared in R produce the IR of the fixture", {
           description = "Kernel function."
         ),
         weights = field(
-          option(vec(type_double(min = 0))),
+          type_option(type_vec(type_double(min = 0))),
           description = "Case weights."
         ),
         mtry = field(
-          option(type_integer(min = 1L)),
+          type_option(type_integer(min = 1L)),
           context = TRUE,
           description = "Variables per split."
         )
@@ -305,7 +305,7 @@ test_that("a computed field compiles its expression", {
       fields = list(
         dose_mg = field(type_double(), unit = "mg"),
         dose_g = field(
-          option(type_double()),
+          type_option(type_double()),
           compute = calc(dose_mg / 1000),
           unit = "g"
         )
@@ -321,7 +321,7 @@ test_that("a computed field compiles its expression", {
         fields = list(
           dose_mg = field(type_double(), unit = "mg"),
           dose_g = field(
-            option(type_double()),
+            type_option(type_double()),
             compute = calc(dose_mg + 1),
             unit = "g"
           )
@@ -501,7 +501,7 @@ test_that("declaring a type takes time independent of the namespace's size", {
       "scaling",
       new_struct(
         paste0("T", i),
-        fields = list(a = type_double(min = 0), b = vec(type_integer())),
+        fields = list(a = type_double(min = 0), b = type_vec(type_integer())),
         rules = list(rule(a >= 0, message = "a is not negative.", id = "ORDER"))
       )
     )
@@ -540,20 +540,20 @@ test_that("field-type arguments are checked at their call, with the core's messa
     class = "r8_error_field_type_refused"
   )
   expect_error(
-    vec(type_logical(), min_length = 3, max_length = 2),
+    type_vec(type_logical(), min_length = 3, max_length = 2),
     class = "r8_error_field_type_refused"
   )
-  expect_error(vec(1), class = "r8_error_field_type_refused")
+  expect_error(type_vec(1), class = "r8_error_field_type_refused")
   expect_error(
-    btree_map(type_logical(), keys = type_logical()),
+    type_btree_map(type_logical(), keys = type_logical()),
     class = "r8_error_field_type_refused"
   )
   expect_error(
-    field(option(type_logical()), compute = calc(x + 1), context = TRUE),
+    field(type_option(type_logical()), compute = calc(x + 1), context = TRUE),
     class = "r8_error_field_type_refused"
   )
   expect_identical(
-    unclass(vec(type_double(min = 0), max_length = 3L)),
+    unclass(type_vec(type_double(min = 0), max_length = 3L)),
     list(
       kind = "vec",
       element = type_double(min = 0),
@@ -640,9 +640,15 @@ test_that("a default is an R value of its type, written in its JSON form", {
         ),
         limit = field(type_double(infinite = TRUE), default = Inf),
         bytes = field(type_raw(), default = as.raw(1:3)),
-        cells = field(vec(option(type_double())), default = c(1, NA)),
-        weights = field(btree_map(type_double()), default = c(a = 1, b = 2)),
-        steps = field(index_map(type_double()), default = list(b = 1, a = 2)),
+        cells = field(type_vec(type_option(type_double())), default = c(1, NA)),
+        weights = field(
+          type_btree_map(type_double()),
+          default = c(a = 1, b = 2)
+        ),
+        steps = field(
+          type_index_map(type_double()),
+          default = list(b = 1, a = 2)
+        ),
         group = field(
           type_factor(levels = c("a", "b")),
           default = factor("b", levels = c("a", "b"))
@@ -698,7 +704,7 @@ test_that("a default outside its type in R is a declaration error", {
   refused(Point, Spot(x = 1))
   refused(Point, list(x = 1), "declaration_failed")
   refused(
-    option(host_class("lm")),
+    type_option(host_class("lm")),
     structure(list(), class = "lm"),
     "declaration_failed"
   )
@@ -742,7 +748,7 @@ test_that("variant() refuses parts it would drop", {
   })
 })
 
-test_that("a fill policy is a struct field's, of type option()", {
+test_that("a fill policy is a struct field's, of type type_option()", {
   declare_in("fill1", {
     expect_error(
       new_struct("A", fields = list(a = field(type_double(), context = TRUE))),
@@ -752,7 +758,9 @@ test_that("a fill policy is a struct field's, of type option()", {
       new_struct(
         "B",
         fields = list(
-          t = type_table(list(c = field(option(type_double()), context = TRUE)))
+          t = type_table(list(
+            c = field(type_option(type_double()), context = TRUE)
+          ))
         )
       ),
       class = "r8_error_field_type_refused"
@@ -761,7 +769,7 @@ test_that("a fill policy is a struct field's, of type option()", {
       "C",
       fields = list(
         mg = type_double(),
-        g = field(option(type_double()), compute = calc(mg / 1000))
+        g = field(type_option(type_double()), compute = calc(mg / 1000))
       )
     )
     expect_identical(r8resolve(C(mg = 500))$g, 0.5)
@@ -775,7 +783,7 @@ test_that("column() declares a table column's own facts", {
       fields = list(
         t = type_table(list(
           id = column(type_character(), unique = TRUE),
-          note = column(option(type_character()), required = FALSE)
+          note = column(type_option(type_character()), required = FALSE)
         ))
       )
     )

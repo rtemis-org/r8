@@ -187,7 +187,7 @@ conform_struct <- function(x, qname, path, changes) {
 #'
 #' @examples
 #' op <- options(r8.namespace = "demo")
-#' Weights <- new_struct("Weights", fields = list(w = vec(type_double(min = 0))))
+#' Weights <- new_struct("Weights", fields = list(w = type_vec(type_double(min = 0))))
 #' q <- stats::quantile(c(1, 2, 3))
 #' x <- r8conform(list(w = q), Weights)
 #' options(op)

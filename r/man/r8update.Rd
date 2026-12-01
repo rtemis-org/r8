@@ -45,7 +45,7 @@ Visit <- new_struct("Visit", fields = list(age = type_integer()))
 v <- Visit(age = 40L)
 Visit <- new_struct("Visit", fields = list(
   age = type_integer(min = 0L),
-  site = option(type_character())
+  site = type_option(type_character())
 ))
 try(r8to_json(v))
 r8update(v)

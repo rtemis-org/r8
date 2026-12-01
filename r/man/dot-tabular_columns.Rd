@@ -7,7 +7,7 @@
 .tabular_columns(x, arg = "x")
 }
 \arguments{
-\item{x}{A value of \code{dyn(Tabular)}.}
+\item{x}{A value of \code{type_dyn(Tabular)}.}
 
 \item{arg}{Character: The argument, for messages.}
 }
@@ -16,7 +16,7 @@ Named list: The columns, each a vector with one element for each row.
 }
 \description{
 For packages built on R8: the named list of the columns of a value of
-\code{dyn(Tabular)}, a data frame, an R8 table, or an object of another class that
+\code{type_dyn(Tabular)}, a data frame, an R8 table, or an object of another class that
 implements \link{Tabular}, as \code{\link[=r8to_raven]{r8to_raven()}} reads them. An object without an impl of
 \code{Tabular} raises \code{r8_argument_error}, whose message suggests \code{do.call(Raven, x)}
 for a named list of columns.

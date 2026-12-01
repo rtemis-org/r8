@@ -1848,7 +1848,7 @@ pub(crate) fn with_flags(t: FieldType, (infinite, nan): (bool, bool)) -> FieldTy
 }
 
 /// The column type of an extra column of an open table, from its R class;
-/// cells may be missing, so the type is `option()` of the class's type.
+/// cells may be missing, so the type is `type_option()` of the class's type.
 pub(crate) fn infer_column(col: SEXP) -> Option<FieldType> {
     // A vector of another class, such as a `difftime` or an `integer64`, has a
     // meaning that its numbers alone do not have.

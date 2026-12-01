@@ -410,7 +410,7 @@ test_that("a call in calc() is checked as a direct call", {
   )
   present <- new_function(
     "present",
-    function(v = arg_vec(option(type_double()))) sum(!is.na(v)),
+    function(v = arg_vec(type_option(type_double()))) sum(!is.na(v)),
     return_type = type_integer()
   )
   # A group with a missing cell is the error of a direct call.
@@ -428,7 +428,7 @@ test_that("a call in calc() is checked as a direct call", {
     fixed = TRUE
   )
   expect_s3_class(e$parent, "r8_argument_error")
-  # A function of option() cells receives them.
+  # A function of type_option() cells receives them.
   expect_identical(
     r8summarize(x, list(n = calc(present(sbp))), by = "sex")$n,
     c(4L, 2L)
@@ -497,7 +497,7 @@ test_that("calc() refuses a call that the declaration of its function does not a
   centered <- new_function(
     "centered",
     function(v = arg_vec(type_double())) v - mean(v),
-    return_type = vec(type_double())
+    return_type = type_vec(type_double())
   )
   refuses(
     r8summarize(x, list(s = calc(centered(weight)))),
@@ -516,8 +516,8 @@ test_that("calc() refuses a call that the declaration of its function does not a
     new_struct(
       "Dosed",
       fields = list(
-        mg = vec(type_double()),
-        g = field(option(type_double()), compute = calc(scaled(mg)))
+        mg = type_vec(type_double()),
+        g = field(type_option(type_double()), compute = calc(scaled(mg)))
       )
     ),
     class = "r8_error_declaration_failed"
@@ -557,12 +557,12 @@ test_that("a computed field takes calc()", {
     "Dose",
     fields = list(
       mg = type_double(),
-      g = field(option(type_double()), compute = calc(mg / 1000))
+      g = field(type_option(type_double()), compute = calc(mg / 1000))
     )
   )
   expect_identical(r8resolve(Dose(mg = 250))$g, 0.25)
   refuses(
-    field(option(type_double()), compute = mg / 1000),
+    field(type_option(type_double()), compute = mg / 1000),
     "calc_argument"
   )
 })

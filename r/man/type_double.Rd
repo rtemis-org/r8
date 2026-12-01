@@ -40,7 +40,7 @@ infinities that the bounds do not exclude, so that
 \code{type_double(min = 0, infinite = TRUE)} is \verb{[0, Inf]}. \code{nan = TRUE} admits \code{NaN},
 the result of a calculation that is undefined, which is in no range:
 \code{type_double(min = 0, max = 1, nan = TRUE)} is \verb{[0, 1] or NaN}. A missing value,
-\code{NA}, is admitted by \code{\link[=option]{option()}}, as of every type.
+\code{NA}, is admitted by \code{\link[=type_option]{type_option()}}, as of every type.
 }
 \details{
 A calculation on a value's field is R's and has no type. Its result is checked

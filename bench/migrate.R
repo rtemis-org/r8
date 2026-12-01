@@ -53,7 +53,7 @@ typed <- function(name, body) {
     name,
     fn,
     rules = list(rule(lo <= hi)),
-    return_type = vec(type_double())
+    return_type = type_vec(type_double())
   ))
 }
 fns <- list(
@@ -159,7 +159,7 @@ parts <- list(
   "a vector, two doubles, a vector result" = part(
     "p_vec_out",
     quote(arg_vec(type_double())),
-    return_type = vec(type_double())
+    return_type = type_vec(type_double())
   )
 )
 base <- cf(function(x, lo, hi) x)

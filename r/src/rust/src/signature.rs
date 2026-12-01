@@ -16,7 +16,7 @@
 //! doubles without attributes whose elements are all values of its element
 //! type (`VectorTest`), a value whose `r8_type` is the
 //! declared type or one that the validator has admitted under the declared
-//! `subtype()` or `dyn()`, or an object of a declared S3 class. Every other
+//! `type_subtype()` or `type_dyn()`, or an object of a declared S3 class. Every other
 //! value goes to the validator (`r8_check_args`, `r8_check_result`).
 //! spec: R8/class-system#checks-at-a-call
 
@@ -72,7 +72,7 @@ enum Test {
     Character(Option<Box<[Box<str>]>>),
     /// A value of exactly the named type.
     Type(Box<str>),
-    /// A value of a type admitted before, under `subtype()` or `dyn()`.
+    /// A value of a type admitted before, under `type_subtype()` or `type_dyn()`.
     Admitted(RefCell<Vec<Box<str>>>),
     /// An object whose class attribute holds the class.
     Class(Box<str>),
@@ -265,7 +265,7 @@ impl Element {
     }
 }
 
-/// The test of `vec(T)` of a logical, integer, or double `T`: a vector of
+/// The test of `type_vec(T)` of a logical, integer, or double `T`: a vector of
 /// `T`'s type without attributes, whose elements R holds as one array, of the
 /// declared lengths, each element a value of `T`. A vector of distinct
 /// elements of more than one element, a vector that needs a conversion (an
@@ -832,8 +832,8 @@ pub(crate) fn errors_of(
 }
 
 /// Whether `x`, an object of no R8 type, is of a host class with an impl of the
-/// trait of a parameter of type `dyn()`, or `option()` of one: such a
-/// parameter takes it through the impl, as a field of `dyn()` does not.
+/// trait of a parameter of type `type_dyn()`, or `type_option()` of one: such a
+/// parameter takes it through the impl, as a field of `type_dyn()` does not.
 fn host_implementor(x: SEXP, ty: &FieldType, docs: &DocumentSet) -> bool {
     match ty {
         FieldType::Option { inner } => !is_null(x) && host_implementor(x, inner, docs),
@@ -852,7 +852,7 @@ fn host_implementor(x: SEXP, ty: &FieldType, docs: &DocumentSet) -> bool {
 }
 
 /// The errors of the argument `x` of the parameter `name` of type `ty`: none for
-/// an object that a parameter of `dyn()` takes through an impl for its class
+/// an object that a parameter of `type_dyn()` takes through an impl for its class
 /// (`host_implementor()`), and those of `errors_of()` otherwise.
 fn argument_errors(x: SEXP, ty: &FieldType, docs: &DocumentSet, name: &str) -> Vec<ValueError> {
     if host_implementor(x, ty, docs) {

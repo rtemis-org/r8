@@ -37,7 +37,10 @@ scenario(
       new_struct("Node", fields = list(v = type_double()))
     )
     Node <- declare_in("f7", {
-      new_struct("Node", fields = list(v = type_double(), nx = option(Node)))
+      new_struct(
+        "Node",
+        fields = list(v = type_double(), nx = type_option(Node))
+      )
     })
     chain <- function(n) {
       x <- Node(v = 0)
@@ -92,7 +95,7 @@ scenario(
           "Node",
           fields = list(
             v = type_double(),
-            nx = field(option(Node), default = Node(v = 1))
+            nx = field(type_option(Node), default = Node(v = 1))
           )
         )
       }),
@@ -101,7 +104,7 @@ scenario(
     nest <- function(n) {
       t <- type_double()
       for (i in seq_len(n)) {
-        t <- vec(t)
+        t <- type_vec(t)
       }
       declare_in("f8", new_struct("Deep", fields = list(a = t)))
     }
@@ -147,9 +150,9 @@ scenario(
         fields = list(
           s = type_character(),
           j = type_json(),
-          m = option(index_map(type_double())),
-          f = option(type_factor()),
-          v = option(vec(type_character()))
+          m = type_option(type_index_map(type_double())),
+          f = type_option(type_factor()),
+          v = type_option(type_vec(type_character()))
         )
       )
     })
@@ -222,7 +225,7 @@ scenario(
   code = {
     out <- declare_in("f10", {
       P <- new_struct("P", fields = list(x = type_double()))
-      list(P = P, H = new_struct("H", fields = list(ps = vec(P))))
+      list(P = P, H = new_struct("H", fields = list(ps = type_vec(P))))
     })
     # R looks at the time every 0.05 s, so each call takes longer than that in
     # a release build: a gather of 3 x 10^6 rows, 0.04 s, does not.
@@ -297,7 +300,10 @@ scenario(
     data.table::set(w$tab, 1L, "a", -1)
     expect_error(r8validate(w), class = "r8_error_value_problems")
     D <- declare_in("f12b", {
-      new_struct("D", fields = list(data = option(host_class("data.table"))))
+      new_struct(
+        "D",
+        fields = list(data = type_option(host_class("data.table")))
+      )
     })
     d <- D(data = data.table::data.table(a = c(1, -1)))
     data.table::set(d$data, 1L, "a", 2)

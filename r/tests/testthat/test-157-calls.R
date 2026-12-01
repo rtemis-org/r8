@@ -52,10 +52,10 @@ test_that("each exported function's refusal names its function and the user's ca
     arg_sparse_matrix = quote(arg_sparse_matrix()),
     arg_table = quote(arg_table()),
     arg_vec = quote(arg_vec()),
-    btree_map = quote(btree_map(1)),
+    type_btree_map = quote(type_btree_map(1)),
     calc = quote(calc(age, type = 1)),
     column = quote(column(1)),
-    dyn = quote(dyn(1)),
+    type_dyn = quote(type_dyn(1)),
     field = quote(field(1)),
     From = quote(From(1)),
     generic = quote(generic(1, params(x))),
@@ -63,7 +63,7 @@ test_that("each exported function's refusal names its function and the user's ca
     impl = quote(impl(1, P)),
     impl_method = quote(impl_method(1)),
     `implement<-` = quote(implement(g, P) <- 1),
-    index_map = quote(index_map(1)),
+    type_index_map = quote(type_index_map(1)),
     int64 = quote(int64(1)),
     json_ir = quote(json_ir(1)),
     new_enum = quote(new_enum(1)),
@@ -71,7 +71,7 @@ test_that("each exported function's refusal names its function and the user's ca
     new_struct = quote(new_struct(1)),
     new_table_type = quote(new_table_type(1)),
     new_trait = quote(new_trait(1)),
-    option = quote(option(1)),
+    type_option = quote(type_option(1)),
     params = quote(params(1)),
     r8ambiguities = quote(r8ambiguities(1)),
     r8ancestors = quote(r8ancestors(1)),
@@ -125,7 +125,7 @@ test_that("each exported function's refusal names its function and the user's ca
     Raven = quote(Raven(iris)),
     rule = quote(rule(a > 1, id = 1)),
     rust = quote(rust()),
-    subtype = quote(subtype(1)),
+    type_subtype = quote(type_subtype(1)),
     trait_method = quote(trait_method(1)),
     type_array = quote(type_array(1)),
     type_character = quote(type_character(pattern = 1)),
@@ -136,7 +136,7 @@ test_that("each exported function's refusal names its function and the user's ca
     type_sparse_matrix = quote(type_sparse_matrix(1)),
     type_table = quote(type_table(columns = 1)),
     variant = quote(variant(1)),
-    vec = quote(vec(1))
+    type_vec = quote(type_vec(1))
   )
   # The exports without a refusal of R8's to test: trait objects, functions of
   # no argument, functions whose refusals R or the binding raises, `val()`,

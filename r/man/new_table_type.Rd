@@ -22,7 +22,7 @@ description, and whether the values are distinct; or a table type object,
 such as \code{\link[=r8schema]{r8schema()}} gives of a table, or a declared table type, whose
 columns these are. A table type that holds rules, or that is open, needs
 \code{rules} and \code{open} stated in the call. The cells of a column may be missing
-where its type is \code{option()}. A column's name is not empty, does not begin
+where its type is \code{type_option()}. A column's name is not empty, does not begin
 with \code{$}, and holds no control character.}
 
 \item{open}{Logical: If TRUE, values have other columns too.}

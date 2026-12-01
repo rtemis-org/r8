@@ -45,7 +45,7 @@ level <- new_function(
     y
   },
   rules = list(rule(lo <= hi)),
-  return_type = vec(type_double()),
+  return_type = type_vec(type_double()),
   description = "Holds a running level between `lo` and `hi`."
 )
 r8rust_signature(level)

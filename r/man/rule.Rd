@@ -36,7 +36,7 @@ gives the rule a stable name by which code and tests refer to it.
 A bound, a set of allowed values, a pattern, or a length on one field is
 an argument of the field's type, checked before any rule:
 \code{type_double(min = 0)}, \code{type_integer(values = 1:3)},
-\code{type_character(pattern = "^[A-Z]")}, \code{vec(type_double(), min_length = 1)}.
+\code{type_character(pattern = "^[A-Z]")}, \code{type_vec(type_double(), min_length = 1)}.
 A rule on one field states what those arguments do not: \code{k \%\% 2 == 0},
 \code{abs(x) <= 1}, \code{nchar(name) <= 20}.
 }
@@ -52,7 +52,7 @@ A rule reads any fields by name, and nested fields with \code{$}:
 \section{Optional fields}{
 
 A rule holds when a field it reads is absent, so a rule over an
-\code{option()} field applies once the field is present. \code{is.null(x)} tests
+\code{type_option()} field applies once the field is present. \code{is.null(x)} tests
 presence and is not a read: \code{is.null(a) || !is.null(b)} requires \code{b}
 whenever \code{a} is present.
 }
@@ -188,7 +188,7 @@ Model <- new_struct(
     kernel = Kernel,
     lo = type_double(),
     hi = type_double(),
-    weights = vec(type_double(min = 0))
+    weights = type_vec(type_double(min = 0))
   ),
   rules = list(
     rule(lo < hi),

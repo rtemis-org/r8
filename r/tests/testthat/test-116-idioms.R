@@ -15,7 +15,7 @@ idiom_types <- function(ns) {
     )
     Window <- new_struct(
       "Window",
-      fields = list(label = option(type_character())),
+      fields = list(label = type_option(type_character())),
       extends = Interval
     )
     Holder <- new_struct("Holder", fields = list(interval = Interval))

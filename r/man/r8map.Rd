@@ -106,7 +106,7 @@ returns one value of its declared return type:
 The map is that of \code{calc(f(col()))}: a body in Rust is called from R8's Rust
 code, and a body in R in one loop of R for each column. Its arguments are
 checked as those of a direct call: a group with a missing cell is an error
-unless the parameter's type is \code{option()}. On a table, \code{args} gives one value
+unless the parameter's type is \code{type_option()}. On a table, \code{args} gives one value
 to each of \code{f}'s other parameters, \code{args = list(trim = 0.2)}. Moving its body
 from R to Rust changes no call.
 }
@@ -134,7 +134,7 @@ spread <- new_function(
 )
 r8map(m, spread, columns = "auc", by = "combo")
 # A resample is the indices of its training rows; the data is a constant.
-Fold <- new_struct("Fold", fields = list(train = vec(type_integer())))
+Fold <- new_struct("Fold", fields = list(train = type_vec(type_integer())))
 folds <- list(a = Fold(train = 1:2), b = Fold(train = 3:4))
 fold_auc <- new_function(
   "fold_auc",

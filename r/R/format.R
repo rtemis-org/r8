@@ -62,7 +62,7 @@ print_lines <- function(x) {
 #'
 #' @examples
 #' op <- options(r8.namespace = "demo")
-#' vec(type_double(min = 0), min_length = 1L)
+#' type_vec(type_double(min = 0), min_length = 1L)
 #' field(type_integer(min = 1L), default = 10L, description = "Number of folds.")
 #' rule(lo <= hi, message = "lo is at most hi.", id = "ORDER")
 #' Interval <- new_struct(

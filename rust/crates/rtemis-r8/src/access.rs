@@ -132,7 +132,7 @@ pub fn too_deep() -> Form {
     Form::new(
         "too_deep",
         format!(
-            "a value nests at most {max} levels deep, so that every JSON parser reads its document; hold a longer chain in a vec()"
+            "a value nests at most {max} levels deep, so that every JSON parser reads its document; hold a longer chain in a type_vec()"
         ),
     )
 }
@@ -1740,7 +1740,7 @@ impl<'a, N: Node<'a> + std::fmt::Debug> Access<'a> for JsonOf<N> {
         let fail = || {
             Form::new(
                 "column_type",
-                format!("column `{name}` of an open table needs its type in `$columns`: a scalar, a factor, or option() of one"),
+                format!("column `{name}` of an open table needs its type in `$columns`: a scalar, a factor, or type_option() of one"),
             )
             .at(format!("/$columns/{}", esc(name)))
         };

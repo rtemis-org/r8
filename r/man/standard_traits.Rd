@@ -74,7 +74,7 @@ one length. R8 implements it for every table type and for
 \code{host_class("data.frame")}, whose class tibbles and data.tables hold;
 another package implements it for a class of its own. \code{\link[=r8to_raven]{r8to_raven()}},
 \code{\link[=r8check]{r8check()}}, and \code{\link[=r8convert]{r8convert()}} to a table type take a value of any
-implementor, and a parameter of \code{dyn(Tabular)} takes an object of a class
+implementor, and a parameter of \code{type_dyn(Tabular)} takes an object of a class
 with an impl. A list has no impl: \code{do.call(Raven, cols)} takes a named
 list of columns.
 }

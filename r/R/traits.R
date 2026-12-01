@@ -882,17 +882,17 @@ value_type_text <- function(x) {
 #' @param name Character: The trait name.
 #' @param methods Named list: The methods, `trait_method()` calls.
 #' @param description Character: What the trait is.
-#' @param tag Optional Character: The member of a `dyn()` value's JSON form
+#' @param tag Optional Character: The member of a `type_dyn()` value's JSON form
 #'   that holds the implementor's type, by its tag value; without it, the
 #'   member `"$type"` holds the qualified type name. An enum's `tag` is
 #'   another member, which holds a variant's name.
 #' @param required_fields Named list: The fields every implementor has, each a
 #'   field type, an R8 type object, or `field(type, description = )`. An
 #'   implementor is a struct whose field of each name has a type that fits the
-#'   required one: the same type; `T` or `option(T)` for `option(T)`; a subtype
-#'   of the struct for `subtype()`; an implementor of the trait for `dyn()`. A
+#'   required one: the same type; `T` or `type_option(T)` for `type_option(T)`; a subtype
+#'   of the struct for `type_subtype()`; an implementor of the trait for `type_dyn()`. A
 #'   constraint narrows nothing, so a field of `type_double(min = 0)` fits
-#'   `type_double(min = 0)` only. Code that receives a `dyn()` value of the
+#'   `type_double(min = 0)` only. Code that receives a `type_dyn()` value of the
 #'   trait reads these fields.
 #'
 #' @return The trait object, of class `r8_trait`.
@@ -1278,10 +1278,10 @@ impl <- function(
 #' returns, which fits the return type of the trait's method:
 #' `impl(Train, GLMNET, methods = list(train = impl_method(fn, return_type =
 #' GLMNETModel)))`, where `train` is declared with
-#' `return_type = subtype(Model)`. The same type fits; a struct, or
-#' `subtype()` of it, fits `subtype()` of a struct it extends; a type with an
-#' impl of the trait fits `dyn()` of it; and `T` or `option(T)` fits
-#' `option(T)`. A constraint narrows nothing: `type_double(min = 0)` fits
+#' `return_type = type_subtype(Model)`. The same type fits; a struct, or
+#' `type_subtype()` of it, fits `type_subtype()` of a struct it extends; a type with an
+#' impl of the trait fits `type_dyn()` of it; and `T` or `type_option(T)` fits
+#' `type_option(T)`. A constraint narrows nothing: `type_double(min = 0)` fits
 #' `type_double(min = 0)` only. `implement(generic, Type, return_type = T) <-
 #' fn` declares the same for a generic.
 #'
@@ -1299,7 +1299,7 @@ impl <- function(
 #' LinearModel <- new_struct("LinearModel", extends = Model)
 #' Linear <- new_struct("Linear")
 #' Train <- new_trait("Train", methods = list(
-#'   train = trait_method(params(spec, y), return_type = subtype(Model))
+#'   train = trait_method(params(spec, y), return_type = type_subtype(Model))
 #' ))
 #' impl(Train, Linear, methods = list(
 #'   train = impl_method(

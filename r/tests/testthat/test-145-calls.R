@@ -21,7 +21,7 @@ clip_of <- function(ns) {
         lo = arg_double(default = 0, description = "The lower bound."),
         hi = arg_double(),
         n = arg_integer(default = length(x)),
-        w = arg(option(Range)),
+        w = arg(type_option(Range)),
         verbose = arg_logical(default = FALSE, description = "Print progress.")
       ) {
         list(call = sys.call(), value = pmin(pmax(x, lo), hi), n = n)
@@ -219,7 +219,7 @@ test_that("r8call_from_json() runs a call that holds and raises one that does no
     class = "r8_error_value_problems_argument"
   )
   expect_match(conditionMessage(e), "count", fixed = TRUE)
-  # null is NULL: a parameter with a default that is not option() refuses it.
+  # null is NULL: a parameter with a default that is not type_option() refuses it.
   e <- expect_error(
     r8call_from_json(
       list(clip),

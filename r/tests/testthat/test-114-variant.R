@@ -9,7 +9,7 @@ resampler <- function(ns) {
   declare_in(ns, {
     Split <- new_struct(
       "Split",
-      fields = list(train = vec(type_integer(min = 1L)))
+      fields = list(train = type_vec(type_integer(min = 1L)))
     )
     new_enum(
       "Resampler",

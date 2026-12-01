@@ -14,7 +14,7 @@ vitals <- function(ns) {
       columns = list(
         age = column(type_double(min = 0), unit = "a", description = "Age"),
         sbp = type_double(min = 0, max = 400),
-        grp = option(type_factor(c("a", "b")))
+        grp = type_option(type_factor(c("a", "b")))
       ),
       open = TRUE,
       rules = list(rule(age < 130, id = "OLD"))
@@ -83,7 +83,7 @@ test_that("a table is declared, and its values hold its columns", {
   }
   expect_error(
     declare_in("tb1", {
-      new_table_type("W", columns = list(x = vec(type_double())))
+      new_table_type("W", columns = list(x = type_vec(type_double())))
     }),
     class = "r8_error_declaration_failed"
   )
@@ -534,9 +534,9 @@ test_that("a table is a field, an implementor, and an argument", {
       "Fit",
       fields = list(
         cases = V,
-        more = option(Raven),
-        many = vec(Raven),
-        any = option(dyn(Size))
+        more = type_option(Raven),
+        many = type_vec(Raven),
+        any = type_option(type_dyn(Size))
       )
     )
     list(V = V, size = size, total = total, Fit = Fit)
@@ -869,7 +869,7 @@ test_that("a table of another declaration is refused and updated", {
       columns = list(
         sbp = type_double(min = 0, max = 400),
         age = column(type_double(min = 0), unit = "a"),
-        grp = option(type_factor(c("a", "b")))
+        grp = type_option(type_factor(c("a", "b")))
       ),
       open = TRUE,
       rules = list(rule(age < 130, id = "OLD"))

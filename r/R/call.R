@@ -57,7 +57,7 @@ call_functions <- function(functions) {
 #' @param f A typed function.
 #'
 #' @return Character: The names of the parameters without a type, `...`, and
-#'   those of a type `host_class()` outside `option()`.
+#'   those of a type `host_class()` outside `type_option()`.
 #'
 #' @keywords internal
 #' @noRd

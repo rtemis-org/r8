@@ -18,7 +18,7 @@ labs_type <- function() {
     columns = list(
       mrn = R8::column(R8::type_character(), unique = TRUE),
       age = R8::type_integer(min = 0L, max = 120L),
-      seen = R8::option(R8::type_date()),
+      seen = R8::type_option(R8::type_date()),
       stage = R8::type_factor(c("I", "II")),
       lab = R8::type_double(min = 0)
     ),

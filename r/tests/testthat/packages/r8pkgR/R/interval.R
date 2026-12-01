@@ -9,7 +9,7 @@ width <- R8::generic("width", R8::params(x), return_type = R8::type_double())
 middle <- R8::generic(
   "middle",
   R8::params(x),
-  return_type = R8::subtype(Interval)
+  return_type = R8::type_subtype(Interval)
 )
 overlap <- R8::generic("overlap", R8::params(x, y = R8::arg(Interval)))
 total <- R8::generic("total", R8::params(x))

@@ -70,7 +70,7 @@
 #'     pmin(pmax(x, lo), hi)
 #'   },
 #'   rules = list(order = rule(lo <= hi)),
-#'   return_type = vec(type_double())
+#'   return_type = type_vec(type_double())
 #' )
 #' clip(c(-1, 0.5, 3), lo = 0, hi = 1)
 #' try(clip(c(-1, 0.5, 3), lo = 1, hi = 0))
@@ -358,7 +358,7 @@ returns_checked <- function(e, check) {
 #' #   "level",
 #' #   function(x = arg_vec(type_double()), lo = arg_double(), hi = arg_double()) rust(),
 #' #   rules = list(rule(lo <= hi)),
-#' #   return_type = vec(type_double())
+#' #   return_type = type_vec(type_double())
 #' # )
 #' try(rust())
 #'
@@ -458,7 +458,7 @@ rust_body <- function(fn) {
 #'     y
 #'   },
 #'   rules = list(rule(lo <= hi)),
-#'   return_type = vec(type_double()),
+#'   return_type = type_vec(type_double()),
 #'   description = "Holds a running level between `lo` and `hi`."
 #' )
 #' r8rust_signature(level)

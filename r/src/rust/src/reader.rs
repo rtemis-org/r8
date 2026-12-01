@@ -113,7 +113,7 @@ fn one_string(x: SEXP) -> Option<String> {
 /// `ty`: an R value of the type, whose normalized form it takes, as a tree
 /// whose numbers are kept as written. `json_ir()` gives the JSON form itself,
 /// and `int64()` an integer by its digits. `NULL` is the default of a type
-/// that admits an absent value, `option()`.
+/// that admits an absent value, `type_option()`.
 fn default_value(
     x: SEXP,
     ty: &FieldType,
@@ -671,7 +671,7 @@ fn extended(
         let n = name(&n, &path)?;
         let default = match p.fields.iter().find(|f| f.name == n) {
             // `NULL` removes the default, which the lowering admits for an
-            // `option()` field only.
+            // `type_option()` field only.
             Some(_) if is_null(x) => Some(None),
             Some(f) => Some(Some(Box::new(default_value(
                 x,

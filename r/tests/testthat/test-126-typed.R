@@ -110,7 +110,7 @@ test_that("every problem of every argument is in one condition", {
 
 test_that("a default that fails is named by its expression", {
   f <- declare_in("ty3", {
-    A <- new_struct("A", fields = list(v = vec(type_double())))
+    A <- new_struct("A", fields = list(v = type_vec(type_double())))
     f <- generic(
       "f",
       params(
@@ -191,7 +191,7 @@ test_that("typed and dispatched arguments are forced in the order of the formals
   expect_identical(order, c("a", "x", "b"))
 })
 
-test_that("R8 types, subtype(), and dyn() are checked exactly", {
+test_that("R8 types, type_subtype(), and type_dyn() are checked exactly", {
   t <- declare_in("ty6", {
     Range <- new_struct(
       "Range",
@@ -216,8 +216,8 @@ test_that("R8 types, subtype(), and dyn() are checked exactly", {
       params(
         x,
         exact = arg_option(Range),
-        sub = arg_option(subtype(Range)),
-        shape = arg_option(dyn(Planar))
+        sub = arg_option(type_subtype(Range)),
+        shape = arg_option(type_dyn(Planar))
       )
     )
     implement(f, A) <- function(x, exact, sub, shape) "ok"
@@ -254,7 +254,7 @@ test_that("R8 types, subtype(), and dyn() are checked exactly", {
   expect_identical(f(a, NULL, NULL, NULL), "ok")
 })
 
-test_that("a parameter of dyn() takes an object of a class with an impl", {
+test_that("a parameter of type_dyn() takes an object of a class with an impl", {
   t <- declare_in("ty6h", {
     Sized <- new_trait("Sized", methods = list(size = trait_method(params(x))))
     impl(Sized, host_class("data.frame"), methods = list(size = nrow))
@@ -262,11 +262,11 @@ test_that("a parameter of dyn() takes an object of a class with an impl", {
     impl(Sized, Box, methods = list(size = function(x) x$n))
     total <- new_function(
       "total",
-      function(x = arg(dyn(Sized)), y = arg_option(dyn(Sized))) {
+      function(x = arg(type_dyn(Sized)), y = arg_option(type_dyn(Sized))) {
         Sized@size(x) + if (is.null(y)) 0L else Sized@size(y)
       }
     )
-    Holder <- new_struct("Holder", fields = list(x = dyn(Sized)))
+    Holder <- new_struct("Holder", fields = list(x = type_dyn(Sized)))
     list(total = total, Box = Box, Holder = Holder)
   })
   total <- t[["total"]]
@@ -276,11 +276,11 @@ test_that("a parameter of dyn() takes an object of a class with an impl", {
   }
   expect_error(total(list(a = 1)), class = "r8_error_value_problems_argument")
   expect_error(total(1:3), class = "r8_error_value_problems_argument")
-  # A field of dyn() holds R8 values alone.
+  # A field of type_dyn() holds R8 values alone.
   expect_error(t[["Holder"]](x = iris), class = "r8_error_value_problems")
   # R8's Tabular: tables and data frames give named columns.
   rows <- declare_in("ty6h", {
-    new_function("rows", function(x = arg(dyn(Tabular))) nrow(x))
+    new_function("rows", function(x = arg(type_dyn(Tabular))) nrow(x))
   })
   expect_identical(rows(iris), 150L)
   expect_identical(rows(Raven(a = 1:3)), 3L)
@@ -295,17 +295,17 @@ test_that("a vector argument passes the test of its elements as a field does", {
   # without the validator; each argument has the outcome of the same value in
   # a field of the same type.
   types <- list(
-    d = vec(type_double()),
-    d_min = vec(type_double(min = 0)),
-    d_open = vec(type_double(exclusive_min = 0, exclusive_max = 1)),
-    d_inf = vec(type_double(infinite = TRUE)),
-    d_nan = vec(type_double(nan = TRUE)),
-    d_set = vec(type_double(values = c(0.5, 1))),
-    i = vec(type_integer()),
-    i_range = vec(type_integer(exclusive_min = 0L, max = 3L)),
-    l = vec(type_logical()),
-    d_len = vec(type_double(), min_length = 2L, max_length = 3L),
-    d_unique = vec(type_double(), unique = TRUE)
+    d = type_vec(type_double()),
+    d_min = type_vec(type_double(min = 0)),
+    d_open = type_vec(type_double(exclusive_min = 0, exclusive_max = 1)),
+    d_inf = type_vec(type_double(infinite = TRUE)),
+    d_nan = type_vec(type_double(nan = TRUE)),
+    d_set = type_vec(type_double(values = c(0.5, 1))),
+    i = type_vec(type_integer()),
+    i_range = type_vec(type_integer(exclusive_min = 0L, max = 3L)),
+    l = type_vec(type_logical()),
+    d_len = type_vec(type_double(), min_length = 2L, max_length = 3L),
+    d_unique = type_vec(type_double(), unique = TRUE)
   )
   values <- list(
     numeric(),
@@ -418,7 +418,7 @@ test_that("a typed generic of several dispatched arguments checks, then dispatch
     snap <- generic(
       "snap",
       params(
-        x = arg(subtype(Range)),
+        x = arg(type_subtype(Range)),
         n = arg_integer(default = 1L),
         grid,
         "..."
@@ -500,7 +500,11 @@ test_that("a result is checked, converted, and keeps its visibility", {
       return_type = type_double()
     )
     implement(both, A) <- function(x, n) n
-    maybe <- generic("maybe", params(x), return_type = option(type_double()))
+    maybe <- generic(
+      "maybe",
+      params(x),
+      return_type = type_option(type_double())
+    )
     implement(maybe, A) <- function(x) NULL
     list(f = f, quiet = quiet, both = both, maybe = maybe, a = A())
   })
@@ -552,7 +556,7 @@ test_that("a method's own return type is the one checked", {
         fit = trait_method(
           params(x, out),
           default_impl = function(x, out) out,
-          return_type = subtype(Model)
+          return_type = type_subtype(Model)
         )
       )
     )
@@ -724,13 +728,13 @@ test_that("a field of a host class holds an object of the class only", {
     S <- new_struct(
       "S",
       fields = list(
-        fit = option(host_class("lm")),
-        fn = option(host_class("function")),
-        m = option(host_class("matrix")),
-        num = option(host_class("numeric")),
-        sym = option(host_class("name")),
-        call = option(host_class("call")),
-        cond = option(host_class("if"))
+        fit = type_option(host_class("lm")),
+        fn = type_option(host_class("function")),
+        m = type_option(host_class("matrix")),
+        num = type_option(host_class("numeric")),
+        sym = type_option(host_class("name")),
+        call = type_option(host_class("call")),
+        cond = type_option(host_class("if"))
       )
     )
     S
@@ -816,11 +820,11 @@ test_that("print() of a generic and of a trait shows types, defaults, and return
         y,
         n = arg_integer(min = 0L, default = 1),
         loss = arg_character(values = c("sq", "log")),
-        w = arg_option(vec(type_double(min = 0))),
+        w = arg_option(type_vec(type_double(min = 0))),
         k = length(x),
         "..."
       ),
-      return_type = subtype(Model)
+      return_type = type_subtype(Model)
     )
     implement(train, A, return_type = Linear) <- function(
       x,

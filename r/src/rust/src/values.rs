@@ -8,14 +8,14 @@
 //! over from the input.
 //!
 //! R forms: a scalar is a length-one atomic vector without attributes (an
-//! integer converts to a double, a whole double to an integer); `vec()` of a
+//! integer converts to a double, a whole double to an integer); `type_vec()` of a
 //! scalar is an atomic vector, otherwise an unnamed list; an absent
-//! `option()` is `NULL`, and a missing element of `vec(option(T))` is `NA`; a
+//! `type_option()` is `NULL`, and a missing element of `type_vec(type_option(T))` is `NA`; a
 //! date is a `Date`, a date-time a `POSIXct`; a factor a `factor`; a matrix or
 //! array an atomic vector with `dim`; a sparse matrix a `dgCMatrix`; a table
 //! a `data.frame` with automatic row names (a tibble or a data.table is
-//! accepted); a `btree_map()` a named atomic vector or a named list; an
-//! `index_map()` a named list; `type_json()` nested lists; and a struct or
+//! accepted); a `type_btree_map()` a named atomic vector or a named list; an
+//! `type_index_map()` a named list; `type_json()` nested lists; and a struct or
 //! enum value an R8 value of its type.
 
 use extendr_api::prelude::*;
@@ -307,7 +307,7 @@ impl Encoder<'_> {
                     return self.err(
                         "na_value",
                         path,
-                        "NA is not a value of this field; an absent value is declared option()"
+                        "NA is not a value of this field; an absent value is declared type_option()"
                             .to_string(),
                     );
                 }
@@ -830,7 +830,7 @@ impl Encoder<'_> {
         }
     }
 
-    /// The JSON form of a value of a `dyn()` field, as the emitter writes
+    /// The JSON form of a value of a `type_dyn()` field, as the emitter writes
     /// it: the type member, the trait's tag member with the type's tag value
     /// or `"$type"` with the qualified name, beside the value's members; a
     /// unit-only enum is an object of the type member and its own tag.
@@ -840,7 +840,7 @@ impl Encoder<'_> {
             return self.err(
                 "r_type",
                 path,
-                "a dyn() field holds an R8 value".to_string(),
+                "a type_dyn() field holds an R8 value".to_string(),
             );
         };
         let (member, written) = match ft {
@@ -1097,7 +1097,7 @@ impl Decoder<'_> {
                     .get("$type")
                     .and_then(|t| t.as_str())
                     .and_then(|t| QualifiedName::parse(t).ok())
-                    .ok_or_else(|| fail("a `dyn()` value names its type in `$type`"))?;
+                    .ok_or_else(|| fail("a `type_dyn()` value names its type in `$type`"))?;
                 self.named(v, &ty, None)
             }
         }
@@ -1370,7 +1370,7 @@ impl Decoder<'_> {
                     .variants
                     .iter()
                     .all(|x| matches!(x.kind, VariantKind::Unit));
-                // Inside `dyn()`, a unit-only enum is an object of the type
+                // Inside `type_dyn()`, a unit-only enum is an object of the type
                 // member and its tag.
                 let variant = if unit_only && v.object_len().is_none() {
                     v.as_str().unwrap_or_default().to_string()

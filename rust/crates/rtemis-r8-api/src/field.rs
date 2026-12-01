@@ -257,7 +257,7 @@ impl ElementType for Logical {
             .map(|l| {
                 l.get()
                     .map(Value::Bool)
-                    .ok_or_else(|| "NA has no form in a vec(type_logical())".to_string())
+                    .ok_or_else(|| "NA has no form in a type_vec(type_logical())".to_string())
             })
             .collect::<std::result::Result<Vec<_>, _>>()
             .map(Value::Array)

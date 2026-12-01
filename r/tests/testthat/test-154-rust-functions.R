@@ -91,7 +91,7 @@ test_that("a body moved to Rust leaves the declaration, its schema, and its reco
       "say <- function(...) cat(..., '\\n')",
       # The same declaration with a body in R, in another namespace.
       "op <- options(r8.namespace = 'other')",
-      "level_r <- new_function('level', function(x = arg_vec(type_double(), description = 'Inflows, in order.'), lo = arg_double(default = 0, description = 'The floor.'), hi = arg_double(description = 'The capacity.')) x, rules = list(order = rule(lo <= hi)), return_type = vec(type_double()), description = 'Holds a running sum between `lo` and `hi`.')",
+      "level_r <- new_function('level', function(x = arg_vec(type_double(), description = 'Inflows, in order.'), lo = arg_double(default = 0, description = 'The floor.'), hi = arg_double(description = 'The capacity.')) x, rules = list(order = rule(lo <= hi)), return_type = type_vec(type_double()), description = 'Holds a running sum between `lo` and `hi`.')",
       "say('ir', identical(R8:::r8_function_ir('pkgr::level'), R8:::r8_function_ir('other::level')))",
       "schema <- function(f) { s <- jsonlite::fromJSON(r8to_json_schema(f), simplifyVector = FALSE); s$title <- NULL; s[['x-r8']]$`function` <- NULL; s }",
       "say('schema', identical(schema(level), schema(level_r)))",
@@ -152,7 +152,7 @@ test_that("load compares each Rust body with its declaration", {
       "check <- function(in_rust = rust_names, in_r = character()) tryCatch({ R8:::check_functions('r8pkgR', R8:::r8_exports_functions(ptr, 'pkgr'), in_rust, in_r); 'agree' }, error = conditionMessage)",
       "clip <- new_function('clip', function(x = arg_vec(type_double()), lo = arg_double(), hi = arg_double()) x)",
       "level <- new_function('level', function(x = arg_vec(type_double()), lo = arg_double(default = 0), hi = arg_double()) x)",
-      "tally <- new_function('tally', function(x = arg_vec(type_integer()), label = arg_character(default = 'n'), flags = arg_option(vec(type_logical())), bytes = arg_raw(default = as.raw(1:3)), na.rm = arg_logical(default = FALSE), data = NULL, k = arg_integer(default = length(x)), ...) x)",
+      "tally <- new_function('tally', function(x = arg_vec(type_integer()), label = arg_character(default = 'n'), flags = arg_option(type_vec(type_logical())), bytes = arg_raw(default = as.raw(1:3)), na.rm = arg_logical(default = FALSE), data = NULL, k = arg_integer(default = length(x)), ...) x)",
       "fraction <- new_function('fraction', function(part = arg_double(), whole = arg_double()) part)",
       "unwound <- new_function('unwound', function() 1)",
       "spread <- new_function('spread', function(x = arg_vec(type_double())) 0, return_type = type_double())",

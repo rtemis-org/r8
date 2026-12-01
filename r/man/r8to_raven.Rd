@@ -7,7 +7,7 @@
 r8to_raven(x, rownames_to = NULL, drop_rownames = FALSE, types = NULL)
 }
 \arguments{
-\item{x}{A value of \code{dyn(Tabular)}: a data frame or a table.}
+\item{x}{A value of \code{type_dyn(Tabular)}: a data frame or a table.}
 
 \item{rownames_to}{Optional Character: The name of a new first column that
 holds the row names, as R stores them.}

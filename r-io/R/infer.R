@@ -46,7 +46,7 @@ limits <- function(below = NULL, above = NULL) {
 #' A text with a digit that does not fit is listed in `unread`, where
 #' [r8set_types()] stops until `recode_in`, `na_strings_in`, or `limits` names it.
 #'
-#' @param x A value of `dyn(R8::Tabular)`: a data frame, an R8 table, or an object
+#' @param x A value of `type_dyn(R8::Tabular)`: a data frame, an R8 table, or an object
 #'   of another class that implements [R8::Tabular]. `do.call(R8::Raven, x)` makes a
 #'   table of a named list of columns.
 #' @param infer_types Character \{"smart", "strict"\}: How the columns of text are
@@ -55,7 +55,7 @@ limits <- function(below = NULL, above = NULL) {
 #'   As [r8read_table()] takes them.
 #'
 #' @return A value of the struct `R8io::InferenceReport`: `rows`; `types`, the named
-#'   list of the type of each column, `option()` of it where the column has a missing
+#'   list of the type of each column, `type_option()` of it where the column has a missing
 #'   cell; `columns`, a table of each column's type, the basis of the type,
 #'   `type_basis` (`inferred`, `kept`, `few cells`, `text again`, `identifiers`, or
 #'   `few values`), its cells, its missing cells, the share of its cells that fit, and
@@ -137,12 +137,12 @@ r8infer <- function(
 #' `keep_text_in` keeps the original texts of the columns it names, each in a column
 #' `<name>.text` after it, as [r8read_table()] keeps them.
 #'
-#' @param x A value of `dyn(R8::Tabular)`: a data frame, an R8 table, or an object
+#' @param x A value of `type_dyn(R8::Tabular)`: a data frame, an R8 table, or an object
 #'   of another class that implements [R8::Tabular]. `do.call(R8::Raven, x)` makes a
 #'   table of a named list of columns.
 #' @param types Optional named list: The types of columns, by name, as
 #'   `columns` of [R8::new_table_type()] takes them, or `$types` of [r8infer()]:
-#'   `list(id = type_integer(), glucose = option(type_double(min = 0)))`.
+#'   `list(id = type_integer(), glucose = type_option(type_double(min = 0)))`.
 #' @param infer_types Character \{"none", "strict", "smart"\}: How the other columns
 #'   of text are read.
 #' @param na_strings,na_strings_in,recode_in,limits,limits_in,categorical_text_max_levels,categorical_integer_max_levels,keep_text_in,time_zone,verbosity
@@ -155,7 +155,7 @@ r8infer <- function(
 #' raw <- data.frame(id = c("1", "2", "3"), glucose = c("5.4", "pending", "6.1"))
 #' r8set_types(
 #'   raw,
-#'   list(id = R8::type_integer(), glucose = R8::option(R8::type_double())),
+#'   list(id = R8::type_integer(), glucose = R8::type_option(R8::type_double())),
 #'   na_strings_in = list(glucose = "pending")
 #' )
 #'
@@ -250,7 +250,7 @@ r8set_types <- function(
 # %% table_columns ----
 #' The columns of a table
 #'
-#' @param x A value of `dyn(R8::Tabular)`.
+#' @param x A value of `type_dyn(R8::Tabular)`.
 #'
 #' @return Named list of vectors; signals `r8_argument_error`.
 #'

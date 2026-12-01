@@ -31,7 +31,7 @@ declare_file_report <- function() {
       "Unread",
       columns = list(
         column = text,
-        text = R8::option(text),
+        text = R8::type_option(text),
         cells = count,
         first_row = row
       ),
@@ -53,7 +53,7 @@ declare_file_report <- function() {
       columns = list(
         column = text,
         text = text,
-        value = R8::option(text),
+        value = R8::type_option(text),
         cells = count,
         first_row = row,
         why = R8::type_character(
@@ -83,7 +83,7 @@ declare_file_report <- function() {
         ),
         cells = count,
         missing = count,
-        fits = R8::option(R8::type_double(min = 0, max = 1)),
+        fits = R8::type_option(R8::type_double(min = 0, max = 1)),
         distinct = count
       ),
       description = "The type of each column, the basis of the type, its cells that are not missing, its missing cells, the share of its cells that fit the type where samples decided it, and its distinct values that are not missing."
@@ -94,8 +94,8 @@ declare_file_report <- function() {
     R8::new_struct(
       "Limits",
       fields = list(
-        below = R8::option(R8::type_double(min = 0)),
-        above = R8::option(R8::type_double(min = 0))
+        below = R8::type_option(R8::type_double(min = 0)),
+        above = R8::type_option(R8::type_double(min = 0))
       ),
       description = "The factors of the limits of a column of numbers: `<0.3` reads as 0.3 times `below`, and `>1000` as 1000 times `above`."
     )
@@ -131,11 +131,11 @@ declare_file_report <- function() {
       "InferenceReport",
       fields = list(
         rows = count,
-        types = R8::option(R8::host_class("list")),
+        types = R8::type_option(R8::host_class("list")),
         columns = file_columns_type,
         replaced = file_replaced_type,
         unread = file_unread_type,
-        na_strings_in = R8::option(R8::host_class("list"))
+        na_strings_in = R8::type_option(R8::host_class("list"))
       ),
       description = "The types of a table decided by `r8infer()`: the named list of column types, the basis of each, the texts read as missing or as other values, the texts with a digit that do not read, and the texts that `\"smart\"` made missing, by column."
     )
@@ -297,7 +297,7 @@ file_report_text <- function(x) {
 #' @param x A column: a logical, integer, double, character, factor, Date, or POSIXct
 #'   vector.
 #'
-#' @return An R8 field type, `option()` of it where `x` has a missing cell.
+#' @return An R8 field type, `type_option()` of it where `x` has a missing cell.
 #'
 #' @keywords internal
 #' @noRd
@@ -317,7 +317,7 @@ type_of <- function(x) {
   } else {
     R8::type_character()
   }
-  if (anyNA(x)) R8::option(type) else type
+  if (anyNA(x)) R8::type_option(type) else type
 } # /R8.io::type_of
 
 type_text <- function(type) {

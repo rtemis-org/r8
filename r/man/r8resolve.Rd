@@ -15,9 +15,9 @@ r8resolve(x, context = list())
 The resolved R8 value.
 }
 \description{
-Fills the absent fields of type \code{option()} that a struct declares with a
-fill policy: a field of \code{field(option(T), context = TRUE)} from
-\code{context}, and a field of \code{field(option(T), compute = calc(expr))} from its
+Fills the absent fields of type \code{type_option()} that a struct declares with a
+fill policy: a field of \code{field(type_option(T), context = TRUE)} from
+\code{context}, and a field of \code{field(type_option(T), compute = calc(expr))} from its
 expression over the other fields, in dependency order. The result is a new
 value, validated; \code{x} is unchanged. A context field missing from
 \code{context} stays absent.
@@ -25,8 +25,8 @@ value, validated; \code{x} is unchanged. A context field missing from
 \examples{
 op <- options(r8.namespace = "demo")
 Dose <- new_struct("Dose", fields = list(
-  mg = field(option(type_double()), context = TRUE, unit = "mg"),
-  g = field(option(type_double()), compute = calc(mg / 1000), unit = "g")
+  mg = field(type_option(type_double()), context = TRUE, unit = "mg"),
+  g = field(type_option(type_double()), compute = calc(mg / 1000), unit = "g")
 ))
 r8resolve(Dose(), context = list(mg = 250))$g
 options(op)

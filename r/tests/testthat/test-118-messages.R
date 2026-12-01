@@ -20,8 +20,8 @@ test_that("a constraint names the field in R, the requirement, and the value fou
       fields = list(
         x = type_double(max = 0),
         s = type_character(values = c("linear", "rbf")),
-        w = vec(type_double(min = 0)),
-        m = btree_map(type_integer(min = 0L)),
+        w = type_vec(type_double(min = 0)),
+        m = type_btree_map(type_integer(min = 0L)),
         k = K
       )
     )
@@ -91,7 +91,7 @@ test_that("an unknown field names the nearest field, or lists the fields", {
   declare_in("msgunknown", {
     P <- new_struct(
       "P",
-      fields = list(values = vec(type_double()), lo = type_double())
+      fields = list(values = type_vec(type_double()), lo = type_double())
     )
     json <- r8to_json(P(values = 1, lo = 1))
     e <- tryCatch(
@@ -167,12 +167,12 @@ test_that("an R object gets a hint for a lossless conversion", {
     e <- tryCatch(P(n = NA_integer_, s = "a"), error = identity)
     expect_match(
       conditionMessage(e),
-      "`n` [na_value]\n    Expected:   an integer\n    Received:   NA\n  Suggestion: admit a missing value with `option()` in the type",
+      "`n` [na_value]\n    Expected:   an integer\n    Received:   NA\n  Suggestion: admit a missing value with `type_option()` in the type",
       fixed = TRUE
     )
     expect_identical(
       e$problems$hint,
-      "admit a missing value with `option()` in the type"
+      "admit a missing value with `type_option()` in the type"
     )
     e <- tryCatch(P(n = 1L, s = factor("a")), error = identity)
     expect_match(
@@ -228,7 +228,7 @@ test_that("a rule violation in a map names the key or the item in R", {
   declare_in("msgmappaths", {
     H <- new_struct(
       "H",
-      fields = list(m = btree_map(type_double())),
+      fields = list(m = type_btree_map(type_double())),
       rules = list(rule(all(m, .x > 0), id = "POS"))
     )
     e <- tryCatch(H(m = list(a = 1, `2` = -1, `a/b` = -2)), error = identity)
@@ -241,7 +241,7 @@ test_that("a rule violation in a map names the key or the item in R", {
     )
     O <- new_struct(
       "O",
-      fields = list(om = index_map(type_double())),
+      fields = list(om = type_index_map(type_double())),
       rules = list(rule(all(om, .x > 0), id = "POS"))
     )
     e <- tryCatch(O(om = list(a = 1, b = -1)), error = identity)
@@ -260,9 +260,9 @@ test_that("list() is the empty map, and NULL stays absent", {
     M <- new_struct(
       "M",
       fields = list(
-        h = btree_map(type_double()),
-        o = index_map(type_character()),
-        oh = option(btree_map(type_double()))
+        h = type_btree_map(type_double()),
+        o = type_index_map(type_character()),
+        oh = type_option(type_btree_map(type_double()))
       )
     )
     v <- M(h = list(), o = list())
@@ -284,9 +284,9 @@ test_that("the problems of one kind in a vector are one group", {
     new_struct(
       "S",
       fields = list(
-        x = vec(type_double(min = 0)),
-        y = vec(type_double()),
-        z = option(type_double())
+        x = type_vec(type_double(min = 0)),
+        y = type_vec(type_double()),
+        z = type_option(type_double())
       )
     )
   })
