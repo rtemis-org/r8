@@ -178,7 +178,7 @@ test_that("params() refuses what declares no parameter", {
   refused(params(x, n = arg_double(0, 1, , , , , , 5)), "param_positional")
   refused(params(x, n = arg(type_double(), 1, "d")), "param_positional")
   refused(params(x, quote), "param_name_reserved_body_typed")
-  refused(params(x, environment = 1), "param_name_reserved_body_typed")
+  refused(params(x, withVisible = 1), "param_name_reserved_body_typed")
   refused(params(x, a = R8::Raven), "param_default_is_type")
   refused(
     params(x, v = arg_vec(type_integer(), default = c(1L, TRUE))),

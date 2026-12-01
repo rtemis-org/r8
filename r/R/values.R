@@ -853,8 +853,9 @@ construct_error <- function(
 # %% constructor_body ----
 #' The body of a constructor
 #'
-#' One `.Call()` of R8's C routine `construct` with the call's frame, the
-#' field names, and which fields are required, constant vectors: the routine
+#' One `.Call()` of R8's C routine `construct` with the call's frame, passed as
+#' a closure made in it (`frame_closure()`), whose environment the routine reads,
+#' the field names, and which fields are required, constant vectors: the routine
 #' forces the arguments in the order of the formals, an error raised while
 #' forcing one propagates, a formal's default (a field's declared default)
 #' applies to an argument not supplied, and a missing required argument
@@ -895,7 +896,7 @@ constructor_body <- function(
       call(
         ".Call",
         quote(.r8_native[["construct"]]),
-        quote(environment()),
+        frame_closure(),
         as.character(fields),
         required,
         qname,

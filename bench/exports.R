@@ -1,0 +1,113 @@
+# exports.R
+# ::r8 bench::
+# 2026- EDG rtemis.org
+
+# The time of a call of `r8select()` of a table of 10 rows and 4 columns, two
+# columns selected, in the forms that an export of R8 can take: R8's export, a
+# plain function whose checks are R code; the same body without the checks; a
+# typed function (`new_function()`) of that body in R, whose parameters `x` and
+# `columns` carry types; the same typed function with its body in Rust, which
+# R8's routine `native` calls, where the installed build has a routine
+# `r8_bench_select_body()` that registers a compiled body of the selection under
+# the function's key; and the binding's routine alone, through `.Call()`. Each row is the minimum of `rounds` rounds of a byte-compiled loop,
+# all in one process.
+# Usage: Rscript bench/exports.R lib [rounds], with the release build of R8
+# installed in the library `lib`.
+# spec: R8/class-system#typed-functions
+
+arg <- commandArgs(trailingOnly = TRUE)
+if (length(arg) == 0L) {
+  stop("Usage: Rscript bench/exports.R lib [rounds]")
+}
+.libPaths(c(arg[[1L]], .libPaths()))
+rounds <- if (length(arg) > 1L) as.integer(arg[[2L]]) else 11L
+suppressPackageStartupMessages(library(R8))
+options(r8.namespace = "benchexports")
+cf <- compiler::cmpfun
+ns <- asNamespace("R8")
+
+r <- Raven(
+  a = as.double(1:10),
+  b = 1:10,
+  c = letters[1:10],
+  d = rep(c(TRUE, FALSE), 5L)
+)
+cols <- c("a", "c")
+
+# The body of R8's r8select() after its checks, in R8's namespace, as R8's
+# exports are.
+body <- quote({
+  res <- table_result(r8_table_get(x, NULL, columns, 1L, c(NA, "columns")), x)
+  if (previewing()) {
+    preview_table(res, names(res), nrow(x))
+  }
+  res
+})
+plain <- cf(as.function(c(alist(x = , columns = ), body), envir = ns))
+typed_r <- cf(new_function(
+  "select_r",
+  as.function(
+    c(alist(x = arg(host_class("r8_table")), columns = arg_vec(type_character())), body),
+    envir = ns
+  )
+))
+direct <- cf(as.function(
+  c(
+    alist(x = , columns = ),
+    quote(.Call(wrap__r8_table_get, x, NULL, columns, 1L, c(NA, "columns")))
+  ),
+  envir = ns
+))
+rows <- list(
+  list("R8's r8select()", cf(r8select)),
+  list("the body without checks", plain),
+  list("a typed function, its body in R", typed_r)
+)
+if (exists("wrap__r8_bench_select_body", envir = ns)) {
+  declared <- new_function(
+    "select_rust",
+    function(x = arg(host_class("r8_table")), columns = arg_vec(type_character())) NULL
+  )
+  .Call(ns[["wrap__r8_bench_select_body"]], "benchexports::select_rust")
+  # The closure that new_function() writes for a body in Rust, from the
+  # installed R8's own writer.
+  fn <- function(x = arg(host_class("r8_table")), columns = arg_vec(type_character())) {
+    rust()
+  }
+  typed_rust <- cf(ns[["make_function"]](
+    "benchexports::select_rust",
+    fn,
+    ns[["stored_defaults"]](ns[["function_params"]](fn)),
+    list(),
+    rust = TRUE
+  ))
+  stopifnot(identical(as.list(typed_rust(r, cols)), as.list(r8select(r, cols))))
+  rows <- c(rows, list(list("a typed function, its body in Rust", typed_rust)))
+}
+rows <- c(rows, list(list("the binding's routine alone, through .Call()", direct)))
+stopifnot(identical(as.list(typed_r(r, cols)), as.list(r8select(r, cols))))
+
+loop <- cf(function(f, x, columns, k) {
+  for (i in seq_len(k)) {
+    f(x, columns)
+  }
+})
+time <- function(expr, k) {
+  t0 <- Sys.time()
+  expr
+  as.numeric(Sys.time() - t0, units = "secs") / k * 1e9
+}
+k <- 2e4
+for (row in rows) {
+  time(loop(row[[2L]], r, cols, k), k)
+}
+m <- replicate(rounds, vapply(rows, function(row) time(loop(row[[2L]], r, cols, k), k), 0))
+best <- apply(m, 1L, min)
+print(
+  data.frame(
+    form = vapply(rows, `[[`, "", 1L),
+    call_ns = round(best),
+    beyond_routine_ns = round(best - best[[length(best)]])
+  ),
+  row.names = FALSE
+)

@@ -487,6 +487,7 @@ declare_conversion <- function(converter, source, fn, env) {
   assign(".r8_c_fields", .r8_native[["fields"]], envir = ns)
   assign(".r8_c_check", .r8_native[["check"]], envir = ns)
   assign(".r8_c_native", .r8_native[["native"]], envir = ns)
+  assign(".r8_c_value", .r8_native[["value"]], envir = ns)
   claim_namespace("R8", "R8")
   for (t in list(Display, Debug, Shape, PartialOrd, Print, Tabular)) {
     register_trait(t, "R8")

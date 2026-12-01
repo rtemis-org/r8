@@ -291,9 +291,9 @@ test_that("a parameter of type_dyn() takes an object of a class with an impl", {
 })
 
 test_that("a vector argument passes the test of its elements as a field does", {
-  # The test of a call admits a vector of logicals, integers, or doubles
-  # without the validator; each argument has the outcome of the same value in
-  # a field of the same type.
+  # The test of a call admits a vector of logicals, integers, doubles, or
+  # ASCII strings without the validator; each argument has the outcome of the
+  # same value in a field of the same type.
   types <- list(
     d = type_vec(type_double()),
     d_min = type_vec(type_double(min = 0)),
@@ -305,7 +305,11 @@ test_that("a vector argument passes the test of its elements as a field does", {
     i_range = type_vec(type_integer(exclusive_min = 0L, max = 3L)),
     l = type_vec(type_logical()),
     d_len = type_vec(type_double(), min_length = 2L, max_length = 3L),
-    d_unique = type_vec(type_double(), unique = TRUE)
+    d_unique = type_vec(type_double(), unique = TRUE),
+    s = type_vec(type_character()),
+    s_set = type_vec(type_character(values = c("a", "b"))),
+    s_pattern = type_vec(type_character(pattern = "^[a-z]$")),
+    s_unique = type_vec(type_character(), unique = TRUE)
   )
   values <- list(
     numeric(),
@@ -324,7 +328,17 @@ test_that("a vector argument passes the test of its elements as a field does", {
     c(1L, NA),
     c(TRUE, FALSE),
     c(TRUE, NA),
-    seq_len(5L)
+    seq_len(5L),
+    character(),
+    c("a", "b"),
+    c("a", "c"),
+    c("a", NA),
+    c("a", "\u00e9"),
+    c(k = "a"),
+    c("a", "a"),
+    c("ab", ""),
+    factor("a"),
+    as.character(1:3)
   )
   fns <- declare_in("ty_vec", {
     lapply(names(types), function(n) {

@@ -196,10 +196,10 @@ loop_direct <- compiler::cmpfun(function(k) {
   for (i in seq_len(k)) t_doc(c(1, 2, 3), 0, 1)
 })
 loop_from <- compiler::cmpfun(function(k) {
-  for (i in seq_len(k)) r8call_from_json(t_doc, doc)
+  for (i in seq_len(k)) r8call_from_json(list(t_doc), doc)
 })
 loop_check <- compiler::cmpfun(function(k) {
-  for (i in seq_len(k)) r8check_call(t_doc, doc)
+  for (i in seq_len(k)) r8check_call(list(t_doc), doc)
 })
 loop_to <- compiler::cmpfun(function(k) {
   for (i in seq_len(k)) r8call_to_json(t_doc, c(1, 2, 3), 0, 1)

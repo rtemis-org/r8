@@ -208,7 +208,10 @@ function_params <- function(fn) {
 #' form, and its body: before it, the C routine `check`, which forces, checks, and
 #' converts the typed arguments in the frame; with a return type, each `return()`
 #' and the expression that gives the body's value pass through the C routine
-#' `result` (`value_checked()`).
+#' `value` (`value_checked()`, `result_checked()`).
+#'
+#' The routines take the frame as a closure made in it (`frame_closure()`), and a
+#' typed function passes no dispatch cache.
 #'
 #' A function whose body is in Rust has the body of the C routine `native`
 #' alone, which checks the arguments, calls the compiled body, and checks the
@@ -235,9 +238,9 @@ make_function <- function(qname, fn, p, ir, rust = FALSE) {
         as.call(list(
           quote(.Call),
           at(".r8_c_native"),
-          quote(environment()),
+          frame_closure(),
           key,
-          at(".r8_dispatch")
+          NULL
         ))
       ),
       envir = environment(fn)
@@ -250,38 +253,28 @@ make_function <- function(qname, fn, p, ir, rust = FALSE) {
       r8_body = "rust"
     ))
   }
-  typed <- !all(vapply(p[["types"]], is.null, NA)) || length(ir[["rules"]]) > 0L
+  is_typed <- !vapply(p[["types"]], is.null, NA)
+  typed <- any(is_typed) || length(ir[["rules"]]) > 0L
   body <- body(fn)
   if (!is.null(ir[["return_type"]])) {
-    checked <- function(e) {
-      call(
-        "{",
-        call("<-", quote(.r8_v), call("withVisible", e)),
-        call(
-          "if",
-          as.call(list(
-            quote(.Call),
-            at(".r8_c_result"),
-            quote(.r8_v),
-            NULL,
-            key,
-            NULL,
-            at(".r8_dispatch")
-          )),
-          quote(.r8_v[[1L]]),
-          quote(invisible(.r8_v[[1L]]))
-        )
-      )
-    }
-    body <- value_checked(returns_checked(body, checked), checked)
+    checked <- result_checked(
+      fn,
+      p[["names"]][is_typed],
+      at(".r8_c_value"),
+      key
+    )
+    body <- value_checked(
+      returns_checked(body, function(e) checked(e, final = FALSE)),
+      function(e) checked(e, final = TRUE)
+    )
   }
   if (typed) {
     check <- as.call(list(
       quote(.Call),
       at(".r8_c_check"),
-      quote(environment()),
+      frame_closure(),
       key,
-      at(".r8_dispatch")
+      NULL
     ))
     body <- call("{", check, body)
   }
@@ -293,6 +286,269 @@ make_function <- function(qname, fn, p, ir, rust = FALSE) {
     r8_source = fn
   )
 } # /R8::make_function
+
+
+# %% result_checked ----
+#' The check of the expressions that give a typed function's value
+#'
+#' Returns the function that wraps an expression `e` of the value of `fn`'s body
+#' in the C routine `value`, which returns the value checked against the return
+#' type, in its stored form, and keeps the value's visibility: a value visible by
+#' its form (`value_visibility()`) passes as `.Call(value, key, e)`; an invisible
+#' one as `invisible(.Call(value, key, e))`, the argument of `invisible()` in
+#' place of the call; any other through `withVisible()`, whose visibility decides
+#' between the two.
+#'
+#' Names visible by their form: the typed parameters, which the check forces
+#' before the body runs, and, for the body's last value (`final`), the names that
+#' a statement of the body's block assigns before its last expression
+#' (`block_assigned()`). A body that calls a function that binds or removes names
+#' in the frame by other means (`binds_names()`) has no name visible by its form.
+#'
+#' @param fn Function: The function given to `new_function()`.
+#' @param forced Character: The typed parameters.
+#' @param routine Language object: The routine `value`, as the closure reaches it.
+#' @param key Language object: `quote()` of the function's qualified name.
+#'
+#' @return Function: Of an expression and `final`, whether it gives the body's
+#'   last value, the expression checked.
+#'
+#' @keywords internal
+#' @noRd
+result_checked <- function(fn, forced, routine, key) {
+  b <- body(fn)
+  other <- binds_names(b)
+  visible <- if (other) character() else forced
+  final_visible <- if (other) {
+    character()
+  } else {
+    union(forced, setdiff(block_assigned(b), names(formals(fn))))
+  }
+  # `invisible` is base R's where the body runs (`check_base_names()`) unless the
+  # body assigns the name.
+  base_invisible <- !"invisible" %in% assigned_names(b)
+  value <- function(e) as.call(list(quote(.Call), routine, key, e))
+  # The value that an invisible expression gives: the argument of
+  # `invisible()`, NULL for none, or the assignment itself.
+  inner <- function(e) {
+    if (!is_invisible_call(e)) {
+      return(e)
+    }
+    if (length(e) > 1L) e[[2L]]
+  }
+  function(e, final) {
+    names <- if (final) final_visible else visible
+    switch(
+      value_visibility(e, names, base_invisible),
+      visible = value(e),
+      invisible = call("invisible", value(inner(e))),
+      call(
+        "{",
+        call("<-", quote(.r8_v), call("withVisible", e)),
+        call(
+          "if",
+          quote(.r8_v[[2L]]),
+          value(quote(.r8_v[[1L]])),
+          call("invisible", value(quote(.r8_v[[1L]])))
+        )
+      )
+    )
+  }
+} # /R8::result_checked
+
+
+# %% value_visibility ----
+#' The visibility of a value by the form of its expression
+#'
+#' A constant, and a name of `visible`, which holds a value and no promise when
+#' the expression runs, give a visible value; an assignment and a call of base
+#' R's `invisible()` give an invisible one. A name that may hold a promise, whose
+#' expression may give an invisible value, and a call of any other function have
+#' a visibility known when they run.
+#'
+#' @param e Language object: The expression.
+#' @param visible Character: The names visible by their form.
+#' @param base_invisible Logical: Whether `invisible` names base R's function
+#'   where the body runs.
+#'
+#' @return Character: `"visible"` or `"invisible"`; `"unknown"` otherwise.
+#'
+#' @keywords internal
+#' @noRd
+value_visibility <- function(e, visible, base_invisible) {
+  if (!is.language(e)) {
+    return("visible")
+  }
+  if (is.name(e)) {
+    return(if (as.character(e) %in% visible) "visible" else "unknown")
+  }
+  if (is.call(e) && is.name(e[[1L]])) {
+    head <- as.character(e[[1L]])
+    if (head %in% c("<-", "=", "<<-")) {
+      return("invisible")
+    }
+    if (base_invisible && is_invisible_call(e)) {
+      return("invisible")
+    }
+  }
+  "unknown"
+} # /R8::value_visibility
+
+
+# %% is_invisible_call ----
+#' Whether an expression is a call of `invisible()` of one argument or none
+#'
+#' The argument is not `...`, whose length is known when the call runs.
+#'
+#' @param e Language object.
+#'
+#' @return Logical.
+#'
+#' @keywords internal
+#' @noRd
+is_invisible_call <- function(e) {
+  is.call(e) &&
+    identical(e[[1L]], as.name("invisible")) &&
+    is.null(names(e)) &&
+    (length(e) == 1L ||
+      (length(e) == 2L && !identical(e[[2L]], quote(...))))
+} # /R8::is_invisible_call
+
+
+# %% block_assigned ----
+#' The names that the statements of a body's block assign before its last
+#' expression
+#'
+#' The targets of `<-` and `=` whose left side is a name, each a statement of
+#' the block, which run before the block's last expression.
+#'
+#' @param b Language object: The body.
+#'
+#' @return Character.
+#'
+#' @keywords internal
+#' @noRd
+block_assigned <- function(b) {
+  if (!is.call(b) || !identical(b[[1L]], as.name("{")) || length(b) < 3L) {
+    return(character())
+  }
+  statements <- as.list(b)[-c(1L, length(b))]
+  out <- vapply(
+    statements,
+    function(e) {
+      if (
+        is.call(e) &&
+          length(e) == 3L &&
+          is.name(e[[1L]]) &&
+          as.character(e[[1L]]) %in% c("<-", "=") &&
+          is.name(e[[2L]])
+      ) {
+        as.character(e[[2L]])
+      } else {
+        NA_character_
+      }
+    },
+    ""
+  )
+  unique(out[!is.na(out)])
+} # /R8::block_assigned
+
+
+# %% binds_names ----
+#' Whether a body calls a function that binds or removes names in its frame
+#'
+#' `assign()`, `delayedAssign()`, `makeActiveBinding()`, `rm()`, `remove()`,
+#' `list2env()`, `eval()`, `evalq()`, `sys.function()`, and `environment()` can
+#' bind a name of the frame to a promise or an active binding, or reach the
+#' frame to do so.
+#'
+#' @param e Language object: The body, or a part of it.
+#'
+#' @return Logical.
+#'
+#' @keywords internal
+#' @noRd
+binds_names <- function(e) {
+  if (!is.call(e)) {
+    return(FALSE)
+  }
+  head <- e[[1L]]
+  if (is.name(head)) {
+    fn <- as.character(head)
+    if (fn %in% c("quote", "~")) {
+      return(FALSE)
+    }
+    if (
+      fn %in%
+        c(
+          "assign",
+          "delayedAssign",
+          "makeActiveBinding",
+          "rm",
+          "remove",
+          "list2env",
+          "eval",
+          "evalq",
+          "sys.function",
+          "environment",
+          "sys.frame",
+          "parent.frame"
+        )
+    ) {
+      return(TRUE)
+    }
+  }
+  any(vapply(
+    as.list(e),
+    function(x) !is.null(x) && !identical(x, quote(expr = )) && binds_names(x),
+    NA
+  ))
+} # /R8::binds_names
+
+
+# %% assigned_names ----
+#' The names that a body assigns in its own frame
+#'
+#' The targets of `<-` and `=` whose left side is a name, and the variables of
+#' `for` loops, outside functions that the body defines, `quote()`, `bquote()`,
+#' `substitute()`, `local()`, `evalq()`, and formulas.
+#'
+#' @param e Language object: The body, or a part of it.
+#'
+#' @return Character.
+#'
+#' @keywords internal
+#' @noRd
+assigned_names <- function(e) {
+  if (!is.call(e)) {
+    return(character())
+  }
+  head <- e[[1L]]
+  own <- character()
+  if (is.name(head)) {
+    fn <- as.character(head)
+    if (
+      fn %in%
+        c("function", "quote", "bquote", "substitute", "~", "local", "evalq")
+    ) {
+      return(character())
+    }
+    if (fn %in% c("<-", "=") && length(e) == 3L && is.name(e[[2L]])) {
+      own <- as.character(e[[2L]])
+    }
+    if (identical(fn, "for") && length(e) == 4L && is.name(e[[2L]])) {
+      own <- as.character(e[[2L]])
+    }
+  }
+  parts <- lapply(as.list(e)[-1L], function(x) {
+    if (is.null(x) || identical(x, quote(expr = ))) {
+      character()
+    } else {
+      assigned_names(x)
+    }
+  })
+  unique(c(own, unlist(parts, use.names = FALSE)))
+} # /R8::assigned_names
 
 
 # %% returns_checked ----

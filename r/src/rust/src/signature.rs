@@ -224,6 +224,9 @@ enum Element {
     /// Doubles of a set of admitted values, or with `NaN` admitted, read
     /// element by element.
     Double(DoubleType),
+    /// Strings that R marks as ASCII, each one of the admitted values when
+    /// they are declared, of a type without a pattern.
+    Character(Option<Box<[Box<str>]>>),
 }
 
 impl Element {
@@ -260,17 +263,19 @@ impl Element {
                 infinite: t.infinite,
             },
             FieldType::Double(t) => Element::Double(t.clone()),
+            FieldType::Character(t) if t.pattern.is_none() => Element::Character(t.values.clone()),
             _ => return None,
         })
     }
 }
 
-/// The test of `type_vec(T)` of a logical, integer, or double `T`: a vector of
-/// `T`'s type without attributes, whose elements R holds as one array, of the
-/// declared lengths, each element a value of `T`. A vector of distinct
-/// elements of more than one element, a vector that needs a conversion (an
-/// integer vector for doubles, or a negative zero), and an ALTREP vector
-/// without an array go to the validator.
+/// The test of `type_vec(T)` of a logical, integer, double, or character `T`: a
+/// vector of `T`'s type without attributes, whose elements R holds as one array,
+/// of the declared lengths, each element a value of `T`; a string passes where R
+/// marks it as ASCII. A vector of distinct elements of more than one element, a
+/// vector that needs a conversion (an integer vector for doubles, or a negative
+/// zero), an ALTREP vector without an array, and a string that is not ASCII go
+/// to the validator.
 struct VectorTest {
     element: Element,
     min_length: Option<u64>,
@@ -291,6 +296,7 @@ impl VectorTest {
             Element::Logical => SEXPTYPE::LGLSXP,
             Element::IntegerRange { .. } | Element::Integer(_) => SEXPTYPE::INTSXP,
             Element::DoubleRange { .. } | Element::Double(_) => SEXPTYPE::REALSXP,
+            Element::Character(_) => SEXPTYPE::STRSXP,
         };
         if sexptype(x) != kind || attrib_count(x) != 0 {
             return false;
@@ -336,8 +342,29 @@ impl VectorTest {
                     !rtemis_r8::access::is_na_real(v) && v.to_bits() != NEGATIVE_ZERO && t.admits(v)
                 })
             }),
+            Element::Character(values) => strings_in(x, n, values.as_deref()),
         }
     }
+}
+
+/// Whether every element of the character vector `x` of `n` elements is a
+/// string that R marks as ASCII and, where `values` are declared, one of them,
+/// read through its array of string pointers; `false` for an ALTREP vector,
+/// whose elements a read may compute.
+fn strings_in(x: SEXP, n: usize, values: Option<&[Box<str>]>) -> bool {
+    if unsafe { extendr_ffi::ALTREP(x) } != 0 {
+        return false;
+    }
+    let na = unsafe { R_NaString };
+    let from = unsafe { slice(extendr_ffi::STRING_PTR_RO(x), n) };
+    from.iter().all(|&c| {
+        c != na
+            && char_is_ascii(c)
+            && values.is_none_or(|v| {
+                let bytes = char_bytes(c);
+                v.iter().any(|s| s.as_bytes() == bytes)
+            })
+    })
 }
 
 /// Whether `ok` holds for every element of `s`: a block at a time, each

@@ -712,6 +712,21 @@ SEXP r8_get_var(SEXP sym, SEXP env, SEXP absent) {
 #endif
 }
 
+// The frame of a call that R8's generated code passes: the environment of `f`,
+// a closure that the code makes and binds in the frame, `.r8_frame <- function()
+// NULL` (R8's `frame_closure()`), or `f` itself, an environment.
+// spec: R8/class-system#checks-at-a-call
+static SEXP frame_of(SEXP f) {
+  if (TYPEOF(f) != CLOSXP) {
+    return f;
+  }
+#if R_VERSION >= R_Version(4, 5, 0)
+  return R_ClosureEnv(f);
+#else
+  return CLOENV(f);
+#endif
+}
+
 // The Rust routine behind `.Call(wrap__r8_new_value, ...)`.
 SEXP wrap__r8_new_value(SEXP fields, SEXP type_name, SEXP variant);
 
@@ -750,6 +765,7 @@ static SEXP r8_construct_frame(SEXP env, SEXP names, SEXP required, SEXP type_na
     test = Rf_lang2(Rf_install("missing"), R_NilValue);
     R_PreserveObject(test);
   }
+  env = frame_of(env);
   if (TYPEOF(env) != ENVSXP || TYPEOF(names) != STRSXP || TYPEOF(required) != LGLSXP ||
       XLENGTH(required) != XLENGTH(names)) {
     Rf_error("a constructor calls R8 with its frame and its fields");
@@ -872,8 +888,16 @@ static SEXP quoted(SEXP x) {
   return TYPEOF(x) == SYMSXP || TYPEOF(x) == LANGSXP ? Rf_lang2(Rf_install("quote"), x) : x;
 }
 
-// R8's namespace, the parent of `.r8_dispatch`, which a reload replaces.
+// R8's namespace, the parent of `.r8_dispatch`, which a reload replaces; a
+// typed function passes no dispatch cache, and its errors find the namespace
+// by name.
 static SEXP r8_namespace(SEXP dispatch) {
+  if (TYPEOF(dispatch) != ENVSXP) {
+    // The namespace registry holds the namespace.
+    SEXP ns = R_FindNamespace(PROTECT(Rf_mkString("R8")));
+    UNPROTECT(1);
+    return ns;
+  }
 #if R_VERSION >= R_Version(4, 5, 0)
   return R_ParentEnv(dispatch);
 #else
@@ -996,8 +1020,8 @@ static void r8_abort3(const char *name, SEXP a, SEXP b, SEXP c, SEXP ns) {
 #define R8_FORCED 32
 
 // Checks the arguments of a call of the typed generic of the method `key`,
-// whose frame is `env`, and returns the method's impl for them, as
-// `find_n()` does.
+// whose frame is `env` (`frame_of()`), and returns the method's impl for them,
+// as `find_n()` does.
 //
 // The typed and the dispatched parameters are forced in the order of the
 // formals with R's own evaluation, so a missing argument without a default
@@ -1011,13 +1035,16 @@ static void r8_abort3(const char *name, SEXP a, SEXP b, SEXP c, SEXP ns) {
 // spec: R8/class-system#checks-at-a-call
 //
 // A function of new_function() (`find` 0) has no dispatched parameter; its key
-// is its qualified name, and the routine returns NULL once the arguments are
-// checked. A function whose declaration is not registered, as in another
-// process, registers the record that it carries (R8's `function_unregistered()`)
-// and is checked once more.
+// is its qualified name, it passes no dispatch cache (`dispatch` NULL), and the
+// routine returns NULL once the arguments are checked. A function whose
+// declaration is not registered, as in another process, registers the record
+// that it carries (R8's `function_unregistered()`) and is checked once more.
 static SEXP checked_call(SEXP env, SEXP key, SEXP dispatch, int find) {
-  if (TYPEOF(env) != ENVSXP || TYPEOF(key) != SYMSXP || TYPEOF(dispatch) != ENVSXP) {
-    Rf_error("a typed generic calls R8 with its frame, its key, and the dispatch cache");
+  env = frame_of(env);
+  if (TYPEOF(env) != ENVSXP || TYPEOF(key) != SYMSXP ||
+      (find && TYPEOF(dispatch) != ENVSXP)) {
+    Rf_error("a typed generic or function calls R8 with its frame and its key, and a "
+             "generic with the dispatch cache");
   }
   SEXP few[R8_FORCED], few_values[R8_FORCED];
   int few_outcomes[R8_FORCED];
@@ -1137,6 +1164,17 @@ static SEXP function_result(SEXP value, SEXP key, SEXP dispatch) {
   return value;
 }
 
+// The result `value` of the typed function `key`, checked against its return
+// type, in its stored form: the routine `value`, which the closure of a function
+// whose body is R code calls on each value that the body gives.
+// spec: R8/class-system#typed-functions
+static SEXP r8_value(SEXP key, SEXP value) {
+  if (TYPEOF(key) != SYMSXP) {
+    Rf_error("a typed function calls R8 with its key and its result");
+  }
+  return function_result(value, key, R_NilValue);
+}
+
 // The body that the package of the typed function `key` registered, and the
 // symbols of its parameters, copied for the call; R8's `native_abort()` raises
 // the error when no package registered one.
@@ -1168,6 +1206,7 @@ static R8MethodFn native_body(SEXP key, SEXP dispatch, SEXP **params, int *n) {
 // that R8Api.protect caught continues (`r8_compiled_returned()`).
 // spec: R8/class-system#typed-functions
 static SEXP r8_native(SEXP env, SEXP key, SEXP dispatch) {
+  env = frame_of(env);
   static SEXP list_fn = NULL;
   if (list_fn == NULL) {
     // base's list(), whatever `list` names in the function's frame.
@@ -1397,11 +1436,11 @@ static SEXP r8_require(SEXP x) {
 // The C routines that R calls through `.Call()` on a native symbol:
 // list(invoke, exports, construct, find, replaced, find2, find3, call,
 // result, upcast, variant, is_variant, type, variant_of, is_value, names,
-// require, get, fields, check, native). R8's `.Call` routines
+// require, get, fields, check, native, value). R8's `.Call` routines
 // are the Rust code's, registered by extendr; these continue a jump, call R_GetCCallable(), evaluate R code, or
 // read the fields of Rust-stored values from C frames.
 SEXP r8_native_symbols(void) {
-  SEXP out = PROTECT(Rf_allocVector(VECSXP, 21));
+  SEXP out = PROTECT(Rf_allocVector(VECSXP, 22));
   SET_VECTOR_ELT(out, 0, native_symbol((DL_FUNC) r8_invoke));
   SET_VECTOR_ELT(out, 1, native_symbol((DL_FUNC) r8_package_exports));
   SET_VECTOR_ELT(out, 2, native_symbol((DL_FUNC) r8_construct_frame));
@@ -1423,7 +1462,8 @@ SEXP r8_native_symbols(void) {
   SET_VECTOR_ELT(out, 18, native_symbol((DL_FUNC) r8_c_fields));
   SET_VECTOR_ELT(out, 19, native_symbol((DL_FUNC) r8_check_call));
   SET_VECTOR_ELT(out, 20, native_symbol((DL_FUNC) r8_native));
-  SEXP names = PROTECT(Rf_allocVector(STRSXP, 21));
+  SET_VECTOR_ELT(out, 21, native_symbol((DL_FUNC) r8_value));
+  SEXP names = PROTECT(Rf_allocVector(STRSXP, 22));
   SET_STRING_ELT(names, 0, Rf_mkChar("invoke"));
   SET_STRING_ELT(names, 1, Rf_mkChar("exports"));
   SET_STRING_ELT(names, 2, Rf_mkChar("construct"));
@@ -1445,6 +1485,7 @@ SEXP r8_native_symbols(void) {
   SET_STRING_ELT(names, 18, Rf_mkChar("fields"));
   SET_STRING_ELT(names, 19, Rf_mkChar("check"));
   SET_STRING_ELT(names, 20, Rf_mkChar("native"));
+  SET_STRING_ELT(names, 21, Rf_mkChar("value"));
   Rf_setAttrib(out, R_NamesSymbol, names);
   UNPROTECT(2);
   return out;

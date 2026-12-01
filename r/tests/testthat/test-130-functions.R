@@ -151,12 +151,24 @@ test_that("the check of a result wraps the value, and the body runs as written",
   })
   expect_identical(run(c(1, 2)), c(2, 4))
   # After the check of the arguments, the body's statements, then the check of
-  # its last value alone.
+  # its last value alone: `y`, which the body assigns, is visible by its form,
+  # and passes to the routine `value` without withVisible().
   b <- body(run)[[3L]]
   expect_identical(b[[1L]], as.name("{"))
   expect_identical(b[[2L]], quote(y <- numeric(length(x))))
   expect_identical(b[[3L]][[1L]], as.name("for"))
-  expect_identical(b[[4L]][[2L]], quote(.r8_v <- withVisible(y)))
+  expect_identical(b[[4L]][[1L]], as.name(".Call"))
+  expect_identical(b[[4L]][[4L]], quote(y))
+  # The check of the arguments takes the frame as a closure made and bound in
+  # it, without a source reference.
+  expect_identical(
+    body(run)[[2L]][[3L]],
+    call(
+      "<-",
+      quote(.r8_frame),
+      as.call(list(as.name("function"), NULL, NULL, NULL))
+    )
+  )
   branch <- declare_in("fn_value", {
     new_function(
       "branch",
@@ -175,6 +187,141 @@ test_that("the check of a result wraps the value, and the body runs as written",
   expect_identical(withVisible(branch(1)), list(value = 1, visible = FALSE))
   expect_identical(withVisible(branch(-1)), list(value = -2, visible = TRUE))
   expect_error(branch(-6), class = "r8_error_value_problems_result")
+})
+
+test_that("a typed function's result has the visibility of the plain function's", {
+  # A value visible or invisible by its form passes the routine `value` alone;
+  # a name that may hold a promise, and a call, pass withVisible().
+  bodies <- list(
+    local = quote({
+      y <- x + 1
+      y
+    }),
+    constant = quote(2),
+    assigned = quote(y <- x),
+    invisible = quote(invisible(x)),
+    invisible_none = quote(invisible()),
+    param = quote(x),
+    call = quote(identity(x)),
+    call_invisible = quote(identity(invisible(x))),
+    returned = quote({
+      if (x > 100) {
+        return(invisible(x))
+      }
+      return(x)
+    }),
+    branch_local = quote({
+      if (x > 100) {
+        z <- x
+      }
+      if (x > 100) z else x
+    }),
+    delayed = quote({
+      y <- 1
+      delayedAssign("y", invisible(x))
+      y
+    })
+  )
+  fns <- declare_in("fn_visible", {
+    lapply(names(bodies), function(n) {
+      fn <- as.function(c(alist(x = arg_double()), bodies[[n]]))
+      list(
+        plain = as.function(c(alist(x = ), bodies[[n]])),
+        typed = new_function(
+          paste0("v_", n),
+          fn,
+          return_type = type_option(type_double())
+        )
+      )
+    })
+  })
+  names(fns) <- names(bodies)
+  for (n in names(bodies)) {
+    plain <- fns[[n]][["plain"]]
+    typed <- fns[[n]][["typed"]]
+    # Interpreted, then byte-compiled.
+    for (compiled in c(FALSE, TRUE)) {
+      if (compiled) {
+        plain <- compiler::cmpfun(plain)
+        typed <- compiler::cmpfun(typed)
+      }
+      # The check forces the argument, so an argument of invisible() gives a
+      # visible parameter, as in a function that forces it first.
+      for (arg in list(quote(1), quote(200))) {
+        expect_identical(
+          eval(call("withVisible", as.call(list(typed, arg)))),
+          eval(call("withVisible", as.call(list(plain, arg)))),
+          label = paste(n, deparse(arg), if (compiled) "compiled")
+        )
+      }
+    }
+  }
+  # A local that the block assigns, and a typed parameter, which the check
+  # forces, pass no withVisible(); a body that binds names by other means
+  # passes it.
+  for (n in c("local", "param", "assigned", "constant")) {
+    b <- body(fns[[n]][["typed"]])
+    expect_false(any(grepl("withVisible", deparse(b), fixed = TRUE)), label = n)
+  }
+  for (n in c("delayed", "branch_local", "call")) {
+    b <- body(fns[[n]][["typed"]])
+    expect_true(any(grepl("withVisible", deparse(b), fixed = TRUE)), label = n)
+  }
+  # invisible(...) has a visibility known when it runs.
+  dots <- declare_in("fn_visible", {
+    new_function(
+      "v_dots",
+      function(x = arg_double(), ...) invisible(...),
+      return_type = type_option(type_double())
+    )
+  })
+  expect_identical(withVisible(dots(1, 2)), list(value = 2, visible = FALSE))
+  expect_identical(withVisible(dots(1)), list(value = NULL, visible = FALSE))
+})
+
+test_that("a typed call leaves no reference to its arguments once it returns", {
+  # The frame passes to R8's routines as a closure bound in it, which R
+  # discounts when it releases the frame, so the caller's vector is not copied
+  # at its next change, as after a call of a plain function.
+  skip_if_not(capabilities("profmem"), "R without memory profiling")
+  t <- declare_in("fn_frame", {
+    A <- new_struct("A")
+    g <- generic("g", params(x, v = arg_vec(type_double())))
+    implement(g, A) <- function(x, v) length(v)
+    list(
+      f = new_function("f", function(v = arg_vec(type_double())) length(v)),
+      r = new_function(
+        "r",
+        function(v = arg_vec(type_double())) {
+          n <- length(v)
+          n
+        },
+        return_type = type_integer()
+      ),
+      g = g,
+      a = A()
+    )
+  })
+  # Each call is made from a function of its own; `plain` calls a function bound
+  # here, since a closure made and left unbound in a frame keeps that frame.
+  p <- function(v) length(v)
+  calls <- list(
+    plain = function(v) p(v),
+    f = function(v) t[["f"]](v),
+    r = function(v) t[["r"]](v),
+    g = function(v) t[["g"]](t[["a"]], v),
+    f_compiled = function(v) compiler::cmpfun(t[["f"]])(v)
+  )
+  for (n in names(calls)) {
+    v <- numeric(10)
+    out <- capture.output({
+      tracemem(v)
+      calls[[n]](v)
+      v[[1L]] <- 1
+      untracemem(v)
+    })
+    expect_false(any(grepl("tracemem[", out, fixed = TRUE)), label = n)
+  }
 })
 
 test_that("rules hold over the typed parameters", {

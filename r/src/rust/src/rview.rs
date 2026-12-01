@@ -1790,6 +1790,11 @@ unsafe extern "C" {
     fn Rf_charIsASCII(c: SEXP) -> extendr_ffi::Rboolean;
 }
 
+/// Whether R marks the `CHARSXP` `c` as ASCII.
+pub(crate) fn char_is_ascii(c: SEXP) -> bool {
+    (unsafe { Rf_charIsASCII(c) }) != extendr_ffi::Rboolean::FALSE
+}
+
 /// Whether every element of `x`, a character vector that R holds in memory, is
 /// `NA` or a string that R marks as ASCII, read through its array of string
 /// pointers; `false` for another vector, which is then read string by string.
@@ -1800,8 +1805,7 @@ fn ascii_or_missing(x: SEXP) -> bool {
     let n = xlen(x);
     let na = unsafe { extendr_ffi::R_NaString };
     let from = unsafe { slice(extendr_ffi::STRING_PTR_RO(x), n) };
-    from.iter()
-        .all(|&c| c == na || unsafe { Rf_charIsASCII(c) } != extendr_ffi::Rboolean::FALSE)
+    from.iter().all(|&c| c == na || char_is_ascii(c))
 }
 
 thread_local! {

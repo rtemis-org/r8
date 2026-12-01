@@ -44,13 +44,15 @@
 
 # The native symbols of the C routines `call`, which checks the arguments of
 # a typed generic's call and finds the impl, `result`, which checks its
-# result, `check`, which checks the arguments of a typed function's call, and
-# `native`, which checks them and calls the function's compiled body, bound
-# when the package loads.
+# result, `check`, which checks the arguments of a typed function's call,
+# `native`, which checks them and calls the function's compiled body, and
+# `value`, which checks a typed function's result, bound when the package
+# loads.
 .r8_c_call <- NULL
 .r8_c_result <- NULL
 .r8_c_check <- NULL
 .r8_c_native <- NULL
+.r8_c_value <- NULL
 
 # Trait objects by qualified name, for the impls of compiled code.
 .r8_traits <- new.env(parent = emptyenv())
@@ -283,10 +285,12 @@ make_generic <- function(
   ns <- asNamespace("R8")
   at <- function(name) call("$", ns, as.name(name))
   typed <- !all(vapply(p[["types"]], is.null, logical(1))) || rules
+  # A typed generic passes its frame as a closure made in it
+  # (`frame_closure()`), whose environment the routine reads.
   find <- as.call(c(
     list(quote(.Call)),
     if (typed) {
-      list(at(".r8_c_call"), quote(environment()))
+      list(at(".r8_c_call"), frame_closure())
     } else {
       c(
         at(c(".r8_c_find", ".r8_c_find2", ".r8_c_find3")[[length(dispatch)]]),
@@ -336,12 +340,36 @@ make_generic <- function(
 } # /R8::make_generic
 
 
+# %% frame_closure ----
+#' The frame of a call, as R8's generated code passes it to a C routine
+#'
+#' `.r8_frame <- function() NULL`: a closure made in the frame, whose
+#' environment the routine reads, one allocation where `environment()` calls a
+#' closure of base R. The closure is bound in the frame: R releases the frame's
+#' bindings when the call returns where every reference to the frame comes from
+#' its own bindings, so that the caller's arguments keep no reference from it,
+#' and a closure that only the routine's arguments hold would keep the frame's
+#' promises, and the caller's vectors that they hold, until a collection. The
+#' `function` call carries no source reference, so that a call allocates none.
+#'
+#' @return A call.
+#'
+#' @keywords internal
+#' @noRd
+frame_closure <- function() {
+  call(
+    "<-",
+    quote(.r8_frame),
+    as.call(list(as.name("function"), NULL, NULL, NULL))
+  )
+} # /R8::frame_closure
+
+
 # The functions of base R that a generic's body calls.
 GENERIC_BODY_CALLS <- c(
   ".Call",
   "$",
   "quote",
-  "environment",
   "withVisible",
   "invisible",
   "[[",
