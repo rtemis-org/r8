@@ -6,23 +6,42 @@
 # field type (`kind` and its members), which `r8_ir_json()` writes as JSON.
 # Members that are JSON arrays are lists, so that a length-one array stays an
 # array. The constructors with arguments build in Rust (`fieldtype.rs`, through
-# `rtemis_r8::ir::build`), which checks the arguments and holds the messages;
-# a routine returns the message of an argument that does not build, which
-# declared() raises from the constructor's call.
+# `rtemis_r8::ir::build`), which checks the arguments; a routine returns what
+# refuses them, which declared() raises from the constructor's call.
 
 # %% declared ----
-#' A field type built in Rust, or the error of its arguments
+#' A field type built in Rust, or the refusal of its arguments
 #'
-#' @param x An `r8_field_type`, or the message of an argument that does not
-#'   build.
+#' @param x An `r8_field_type`, or what refuses the arguments: the problems of
+#'   arguments that fail their declared types or the rules over them
+#'   (`r8_problems`), the record of an argument of the wrong kind or of a
+#'   pattern that does not compile (`r8_refused`), the problem of a declaration
+#'   that does not read (`r8_declaration_problems`), or the message of a fault
+#'   of a rule's expression.
+#' @param qname Character: The declaration that a problem of a declaration
+#'   names.
 #'
-#' @return `x`; aborts with `r8_declaration_error` for a message.
+#' @return `x`; otherwise raises the refusal.
 #'
 #' @keywords internal
 #' @noRd
-declared <- function(x) {
+declared <- function(x, qname = "type_table()") {
+  if (inherits(x, "r8_problems")) {
+    value_abort(
+      "Invalid",
+      "R8::type",
+      x[["errors"]],
+      key = "value_problems_argument"
+    )
+  }
+  if (inherits(x, "r8_refused")) {
+    r8_raise(x[["record"]])
+  }
+  if (inherits(x, "r8_declaration_problems")) {
+    declaration_failed(qname, unclass(x))
+  }
   if (is.character(x)) {
-    r8_fail("field_type_refused", message = x)
+    r8_fail("rule_refused", message = x)
   }
   x
 } # /R8::declared
@@ -71,9 +90,11 @@ type_logical <- function() {
 #' @param min Optional Integer: Smallest admitted value.
 #' @param max Optional Integer: Largest admitted value.
 #' @param exclusive_min Optional Integer: The value must be above it. Given
-#'   with `min`, it raises `r8_declaration_error`.
+#'   with `min`, it breaks the rule `min_side` and raises
+#'   `value_problems_argument`.
 #' @param exclusive_max Optional Integer: The value must be below it. Given
-#'   with `max`, it raises `r8_declaration_error`.
+#'   with `max`, it breaks the rule `max_side` and raises
+#'   `value_problems_argument`.
 #' @param values Optional Integer: The admitted values.
 #'
 #' @return An `r8_field_type`.
@@ -109,9 +130,11 @@ type_integer <- function(
 #' @param min Optional Numeric: Smallest admitted value.
 #' @param max Optional Numeric: Largest admitted value.
 #' @param exclusive_min Optional Numeric: The value must be above it. Given
-#'   with `min`, it raises `r8_declaration_error`.
+#'   with `min`, it breaks the rule `min_side` and raises
+#'   `value_problems_argument`.
 #' @param exclusive_max Optional Numeric: The value must be below it. Given
-#'   with `max`, it raises `r8_declaration_error`.
+#'   with `max`, it breaks the rule `max_side` and raises
+#'   `value_problems_argument`.
 #' @param infinite Logical: If TRUE, admit `Inf` and `-Inf` within the bounds.
 #' @param nan Logical: If TRUE, admit `NaN`, whatever the bounds and `values` are.
 #' @param values Optional Numeric: The admitted values.

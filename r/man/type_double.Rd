@@ -20,10 +20,12 @@ type_double(
 \item{max}{Optional Numeric: Largest admitted value.}
 
 \item{exclusive_min}{Optional Numeric: The value must be above it. Given
-with \code{min}, it raises \code{r8_declaration_error}.}
+with \code{min}, it breaks the rule \code{min_side} and raises
+\code{value_problems_argument}.}
 
 \item{exclusive_max}{Optional Numeric: The value must be below it. Given
-with \code{max}, it raises \code{r8_declaration_error}.}
+with \code{max}, it breaks the rule \code{max_side} and raises
+\code{value_problems_argument}.}
 
 \item{infinite}{Logical: If TRUE, admit \code{Inf} and \code{-Inf} within the bounds.}
 

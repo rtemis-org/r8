@@ -142,6 +142,16 @@ pub enum Relation {
         /// The argument, as the host describes it.
         received: Received,
     },
+    /// A regular expression that does not compile, of the argument
+    /// `argument`.
+    PatternInvalid {
+        /// The argument, such as `pattern`.
+        argument: String,
+        /// The pattern.
+        pattern: String,
+        /// The pattern, as the host describes it.
+        received: Received,
+    },
     /// A name in `args` that is no parameter of the function mapped.
     UnknownParameter {
         /// The typed function, by its qualified name.
@@ -427,6 +437,7 @@ impl Refusal for Relation {
             Relation::ArgsOfCalc { .. } => "args_of_calc",
             Relation::ArgsNotOneValue { .. } => "args_not_one_value",
             Relation::ArgumentUnnamed { .. } => "argument_unnamed",
+            Relation::PatternInvalid { .. } => "pattern_invalid",
             Relation::UnknownParameter { .. } => "unknown_parameter",
             Relation::NotMappable { .. } => "not_mappable_function",
             Relation::TypeAndRulesNull { .. } => "type_and_rules_null",
@@ -531,6 +542,9 @@ impl Refusal for Relation {
             Relation::ArgumentUnnamed {
                 function, position, ..
             } => format!("Argument {position} of `{function}` has no name."),
+            Relation::PatternInvalid { argument, .. } => {
+                format!("{} is not a regular expression.", s.name(argument))
+            }
             Relation::UnknownParameter { function, name, .. } => {
                 format!("{} is not a parameter of `{function}`.", s.name(name))
             }
@@ -699,6 +713,9 @@ impl Refusal for Relation {
             Relation::ArgumentUnnamed { named_by, .. } => {
                 format!("each argument named by {named_by}")
             }
+            Relation::PatternInvalid { .. } => {
+                "a regular expression in Rust regex syntax".to_string()
+            }
             Relation::UnknownParameter { parameters, .. } => {
                 if parameters.is_empty() {
                     "no constant argument; the function has one parameter".to_string()
@@ -844,6 +861,7 @@ impl Refusal for Relation {
             | Relation::ArgsOfCalc { received }
             | Relation::ArgsNotOneValue { received, .. }
             | Relation::ArgumentUnnamed { received, .. }
+            | Relation::PatternInvalid { received, .. }
             | Relation::UnknownParameter { received, .. }
             | Relation::NotMappable { received, .. }
             | Relation::TypeAndRulesNull { received, .. }
@@ -945,6 +963,18 @@ impl Refusal for Relation {
             Relation::ColumnsOfItems { .. } => vec![Suggestion::words(
                 "leave out `columns` and `by`, and the map calls `f` on each element",
             )],
+            // Rust's regex syntax has no lookaround and no backreferences,
+            // which R's PCRE patterns use.
+            Relation::PatternInvalid { pattern, .. }
+                if ["(?=", "(?!", "(?<=", "(?<!"]
+                    .iter()
+                    .any(|l| pattern.contains(l))
+                    || (1..=9).any(|d| pattern.contains(&format!("\\{d}"))) =>
+            {
+                vec![Suggestion::words(
+                    "write the pattern without lookaround and backreferences, which Rust's regex syntax does not have",
+                )]
+            }
             Relation::UnknownParameter {
                 name, parameters, ..
             } => crate::name::nearest(name, parameters.iter().map(String::as_str))

@@ -825,12 +825,14 @@ check_param_type <- function(name, type) {
 #'
 #' @param p An `r8_params`.
 #' @param dispatch Character: The dispatched parameters' names.
+#' @param qname Character: The generic, function, or method, which a problem
+#'   of its parameters names.
 #'
 #' @return List: The IR `params`.
 #'
 #' @keywords internal
 #' @noRd
-params_ir <- function(p, dispatch) {
+params_ir <- function(p, dispatch, qname) {
   descriptions <- p[["descriptions"]] %||% character(length(p[["names"]]))
   if (
     !any(nzchar(p[["texts"]])) &&
@@ -839,14 +841,17 @@ params_ir <- function(p, dispatch) {
   ) {
     return(dispatch_params(p[["names"]], dispatch))
   }
-  declared(r8_params_ir(
-    p[["names"]],
-    p[["types"]],
-    p[["constants"]],
-    p[["texts"]],
-    descriptions,
-    dispatch
-  ))
+  declared(
+    r8_params_ir(
+      p[["names"]],
+      p[["types"]],
+      p[["constants"]],
+      p[["texts"]],
+      descriptions,
+      dispatch
+    ),
+    qname
+  )
 } # /R8::params_ir
 
 

@@ -66,6 +66,8 @@ pub enum BuildError {
     Pattern {
         /// The pattern.
         pattern: String,
+        /// The error of the regular expression's parser, its last line.
+        error: String,
     },
     /// The smallest length is above the largest.
     LengthOrder,
@@ -190,7 +192,7 @@ impl fmt::Display for BuildError {
             BuildError::NotFinite { arg } => write!(f, "`{arg}` holds finite numbers."),
             BuildError::NotOneString { arg } => write!(f, "`{arg}` is one string."),
             BuildError::MissingString { arg } => write!(f, "`{arg}` holds no missing string."),
-            BuildError::Pattern { pattern } => write!(
+            BuildError::Pattern { pattern, .. } => write!(
                 f,
                 "`pattern` is a regular expression in Rust `regex` syntax; \"{pattern}\" does not compile."
             ),
@@ -416,12 +418,26 @@ pub fn character_type(pattern: Option<&str>, values: Option<Vec<String>>) -> Bui
     {
         return Err(BuildError::Pattern {
             pattern: p.to_string(),
+            error: pattern_error(p),
         });
     }
     Ok(CharacterType {
         pattern: pattern.map(Box::from),
         values: values.map(|v| v.into_iter().map(String::into_boxed_str).collect()),
     })
+}
+
+/// The error of the regular expression's parser for `pattern`, its last line
+/// without the prefix `error: `, such as `unclosed group`.
+pub fn pattern_error(pattern: &str) -> String {
+    regex::Regex::new(pattern)
+        .err()
+        .map(|e| {
+            let text = e.to_string();
+            let last = text.lines().last().unwrap_or_default().trim().to_string();
+            last.strip_prefix("error: ").unwrap_or(&last).to_string()
+        })
+        .unwrap_or_default()
 }
 
 /// `type_character(pattern, values)`.
@@ -767,7 +783,8 @@ mod tests {
         assert_eq!(
             character(Some("(a"), None).unwrap_err(),
             BuildError::Pattern {
-                pattern: "(a".into()
+                pattern: "(a".into(),
+                error: "unclosed group".into()
             }
         );
     }

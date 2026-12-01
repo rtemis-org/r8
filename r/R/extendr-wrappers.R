@@ -1350,8 +1350,8 @@ r8_text_hash <- function(text) .Call(wrap__r8_text_hash, text)
 #' @param texts Character: Each default's source text, or `""`.
 #' @param descriptions Character: Each parameter's description, or `""`.
 #' @param dispatch Character: The names of the dispatched parameters.
-#' @return List: The IR parameters, or the message of one that does not
-#'   read.
+#' @return List: The IR parameters, or the problem of one that does not read,
+#'   of class `r8_declaration_problems`.
 #' @keywords internal
 #' @noRd
 r8_params_ir <- function(names, types, constants, texts, descriptions, dispatch) .Call(wrap__r8_params_ir, names, types, constants, texts, descriptions, dispatch)

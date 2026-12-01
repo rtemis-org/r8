@@ -234,20 +234,20 @@ test_that("a constant default is checked against its type at the declaration", {
   }
   refused(
     generic("f1", params(x, n = arg_integer(min = 0L, default = -1L))),
-    "field_type_refused"
+    "declaration_failed"
   )
   refused(
     generic("f1", params(x, n = arg_integer(default = NULL))),
-    "field_type_refused"
+    "declaration_failed"
   )
   refused(
     generic("f1", params(x, n = arg_option(type_integer(), default = NA))),
-    "field_type_refused"
+    "declaration_failed"
   )
   # An R value of the type: the JSON form of a date is not a Date.
   refused(
     generic("f1", params(x, d = arg_date(default = "2026-01-01"))),
-    "field_type_refused"
+    "declaration_failed"
   )
   g <- declare_in("par4", {
     generic(

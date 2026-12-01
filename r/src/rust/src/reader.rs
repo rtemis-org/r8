@@ -728,7 +728,7 @@ fn r8_ft_table(columns: Robj, open: Robj, rules: Robj) -> extendr_api::Result<Ro
             out.set_class(["r8_field_type"])?;
             out
         }
-        Err(p) => Robj::from(format!("{} [{} at {}]", p.message, p.code, p.path)),
+        Err(p) => declaration_problem(&p.message, p.code, &p.path)?,
     })
 }
 
@@ -789,8 +789,17 @@ fn r8_required_fields(required_fields: Robj) -> extendr_api::Result<Robj> {
     })();
     Ok(match built {
         Ok(r) => crate::irser::to_r(&r).map_err(|e| extendr_api::Error::Other(e.to_string()))?,
-        Err(p) => Robj::from(format!("{} [{} at {}]", p.message, p.code, p.path)),
+        Err(p) => declaration_problem(&p.message, p.code, &p.path)?,
     })
+}
+
+/// The problem of a declaration that does not read, as
+/// `declaration_failed()` in R takes it: `message`, `code`, and `path`, of
+/// class `r8_declaration_problems`.
+fn declaration_problem(message: &str, code: &str, path: &str) -> extendr_api::Result<Robj> {
+    let mut r: Robj = list!(message = message, code = code, path = path).into();
+    r.set_class(["r8_declaration_problems"])?;
+    Ok(r)
 }
 
 /// Whether a call of R holds a default of type `ty` in its JSON form: a
@@ -813,8 +822,8 @@ fn has_json_form(ty: &FieldType, default: SEXP) -> bool {
 /// @param texts Character: Each default's source text, or `""`.
 /// @param descriptions Character: Each parameter's description, or `""`.
 /// @param dispatch Character: The names of the dispatched parameters.
-/// @return List: The IR parameters, or the message of one that does not
-///   read.
+/// @return List: The IR parameters, or the problem of one that does not read,
+///   of class `r8_declaration_problems`.
 /// @keywords internal
 /// @noRd
 #[extendr]
@@ -888,7 +897,7 @@ fn r8_params_ir(
     })();
     Ok(match built {
         Ok(p) => crate::irser::to_r(&p).map_err(|e| extendr_api::Error::Other(e.to_string()))?,
-        Err(p) => Robj::from(format!("{} [{} at {}]", p.message, p.code, p.path)),
+        Err(p) => declaration_problem(&p.message, p.code, &p.path)?,
     })
 }
 

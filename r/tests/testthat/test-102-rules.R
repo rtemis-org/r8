@@ -429,7 +429,7 @@ test_that("an argument that is TRUE or FALSE takes nothing else", {
       function() field(type_double(), sensitive = x),
       function() field(type_double(), context = x)
     )) {
-      expect_error(f(), "is TRUE or FALSE", class = "r8_declaration_error")
+      expect_error(f(), class = "r8_error_value_problems_argument")
     }
     # An argument that R checks against `type_logical()`.
     for (f in list(

@@ -1055,7 +1055,7 @@ build_trait <- function(
     method_ir <- list(
       name = m,
       description = tm[["description"]],
-      params = params_ir(p, dispatch)
+      params = params_ir(p, dispatch, paste0(qname, "@", m))
     )
     method_ir[["return_type"]] <- tm[["return_type"]]
     method_ir[["rules"]] <- tm[["rules"]]
@@ -1080,7 +1080,10 @@ build_trait <- function(
   ir <- list(name = name, description = description, methods = methods_ir)
   if (length(required_fields) > 0L) {
     check_members(required_fields, "required_fields", paste0("`", qname, "`"))
-    ir[["required_fields"]] <- declared(r8_required_fields(required_fields))
+    ir[["required_fields"]] <- declared(
+      r8_required_fields(required_fields),
+      qname
+    )
   }
   if (!is.null(tag)) {
     ir[["tag"]] <- tag

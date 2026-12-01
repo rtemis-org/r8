@@ -122,7 +122,7 @@ new_function <- function(
     name = name,
     description = description,
     params = if (length(p[["names"]]) > 0L) {
-      params_ir(p, character())
+      params_ir(p, character(), qname)
     } else {
       list()
     }

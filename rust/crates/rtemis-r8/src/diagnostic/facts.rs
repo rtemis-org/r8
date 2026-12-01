@@ -100,11 +100,15 @@ pub enum Takes {
     RowIndex,
     /// An index of columns: names, positions, or a logical vector.
     ColumnIndex,
+    /// A field type: a `type_*()` call or an R8 type object.
+    FieldType,
+    /// A character type, `type_character()`.
+    CharacterType,
 }
 
 impl Takes {
     /// Every kind of argument, in the order of this enum.
-    pub const ALL: [Takes; 41] = [
+    pub const ALL: [Takes; 43] = [
         Takes::Type,
         Takes::StructType,
         Takes::StructTypeOrValue,
@@ -146,6 +150,8 @@ impl Takes {
         Takes::Types,
         Takes::RowIndex,
         Takes::ColumnIndex,
+        Takes::FieldType,
+        Takes::CharacterType,
     ];
 
     /// The kind of argument that a host's key names, its name
@@ -198,6 +204,8 @@ impl Takes {
             Takes::ColumnIndex => "column_index",
             Takes::Recodes => "recodes",
             Takes::Types => "types",
+            Takes::FieldType => "field_type",
+            Takes::CharacterType => "character_type",
         }
     }
 
@@ -303,6 +311,12 @@ impl Takes {
             Takes::Types => {
                 "a named list of field types by column, such as r8infer() gives in `$types`"
             }
+            Takes::FieldType => {
+                "a field type: a type_*() call, such as type_double(), or an R8 type object"
+            }
+            Takes::CharacterType => {
+                "a character type, type_character(), such as type_character(pattern = \"^[a-z]+$\")"
+            }
         }
     }
 
@@ -347,6 +361,8 @@ impl Takes {
             Takes::ColumnIndex => "an index of columns",
             Takes::Recodes => "values named by their texts",
             Takes::Types => "a named list of types",
+            Takes::FieldType => "a field type",
+            Takes::CharacterType => "a character type",
         }
     }
 }

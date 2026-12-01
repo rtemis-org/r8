@@ -183,15 +183,15 @@ test_that("declaration errors name the problem and its location", {
 test_that("a numeric type takes one bound per side", {
   expect_error(
     type_double(min = 0, exclusive_min = 0),
-    class = "r8_error_field_type_refused"
+    class = "r8_error_value_problems_argument"
   )
   expect_error(
     type_double(max = 1, exclusive_max = 2),
-    class = "r8_error_field_type_refused"
+    class = "r8_error_value_problems_argument"
   )
   expect_error(
     type_integer(min = 1L, exclusive_min = 0L),
-    class = "r8_error_field_type_refused"
+    class = "r8_error_value_problems_argument"
   )
   T <- declare_in("bounds", {
     new_struct(
@@ -525,32 +525,52 @@ test_that("declaring a type takes time independent of the namespace's size", {
 })
 
 test_that("field-type arguments are checked at their call, with the core's messages", {
-  expect_error(type_integer(min = 1.5), class = "r8_error_field_type_refused")
+  # NA is a missing bound, refused; NULL is no bound.
+  expect_error(
+    type_integer(min = NA),
+    class = "r8_error_value_problems_argument"
+  )
+  expect_error(
+    type_double(max = NA_real_),
+    class = "r8_error_value_problems_argument"
+  )
+  expect_identical(
+    unclass(type_integer(min = 1)),
+    unclass(type_integer(min = 1L))
+  )
+  expect_error(
+    type_integer(min = 1.5),
+    class = "r8_error_value_problems_argument"
+  )
   expect_error(
     type_integer(values = c(1, NA)),
-    class = "r8_error_field_type_refused"
+    class = "r8_error_value_problems_argument"
   )
-  expect_error(type_double(min = Inf), class = "r8_error_field_type_refused")
+  expect_error(
+    type_double(min = Inf),
+    class = "r8_error_value_problems_argument"
+  )
   expect_error(
     type_double(min = 0, exclusive_min = 0),
-    class = "r8_error_field_type_refused"
+    class = "r8_error_value_problems_argument"
   )
-  expect_error(
+  e <- expect_error(
     type_character(pattern = "(a"),
-    class = "r8_error_field_type_refused"
+    class = "r8_error_pattern_invalid"
   )
+  expect_identical(e[["cause"]][["headline"]], "unclosed group")
   expect_error(
     type_vec(type_logical(), min_length = 3, max_length = 2),
-    class = "r8_error_field_type_refused"
+    class = "r8_error_value_problems_argument"
   )
-  expect_error(type_vec(1), class = "r8_error_field_type_refused")
+  expect_error(type_vec(1), class = "r8_error_not_field_type")
   expect_error(
     type_btree_map(type_logical(), keys = type_logical()),
-    class = "r8_error_field_type_refused"
+    class = "r8_error_not_character_type"
   )
   expect_error(
     field(type_option(type_logical()), compute = calc(x + 1), context = TRUE),
-    class = "r8_error_field_type_refused"
+    class = "r8_error_value_problems_argument"
   )
   expect_identical(
     unclass(type_vec(type_double(min = 0), max_length = 3L)),
@@ -763,7 +783,7 @@ test_that("a fill policy is a struct field's, of type type_option()", {
           ))
         )
       ),
-      class = "r8_error_field_type_refused"
+      class = "r8_error_declaration_failed"
     )
     C <- new_struct(
       "C",

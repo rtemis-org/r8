@@ -12,11 +12,17 @@
 //!
 //! spec: R8/class-system#declaring-types-in-r
 
-use crate::ir::{Bound, CharacterType, FieldDef, FieldType, IntegerType, RuleDef};
+use crate::ir::{Bound, CharacterType, DoubleType, FieldDef, FieldType, IntegerType, RuleDef};
 
 /// The keys of the declared types, in the order of [`field_type`].
-pub const KEYS: [&str; 17] = [
+pub const KEYS: [&str; 23] = [
     "flag",
+    "bound",
+    "integer_bound",
+    "length",
+    "lengths",
+    "numbers",
+    "integer_numbers",
     "threads",
     "count",
     "string",
@@ -41,6 +47,25 @@ fn at_least(min: i32) -> FieldType {
         lower: Some(Bound::inclusive(min)),
         ..IntegerType::default()
     })
+}
+
+/// A finite double from `lo` to `hi`, both included where given.
+fn double_from(lo: Option<f64>, hi: Option<f64>) -> FieldType {
+    FieldType::Double(DoubleType {
+        lower: lo.map(Bound::inclusive),
+        upper: hi.map(Bound::inclusive),
+        ..DoubleType::default()
+    })
+}
+
+/// A vector of `element`.
+fn vec_of(element: FieldType) -> FieldType {
+    FieldType::Vec {
+        element: Box::new(element),
+        min_length: None,
+        max_length: None,
+        unique: false,
+    }
 }
 
 /// A string.
@@ -76,6 +101,14 @@ fn option(inner: FieldType) -> FieldType {
 /// The declared type of the key `key`:
 ///
 /// - `flag`, `TRUE` or `FALSE`: `type_logical()`;
+/// - the arguments of the type constructors: `bound`, a bound of
+///   `type_double()`, a finite number, `type_double()`; `integer_bound`, a bound
+///   of `type_integer()`, `type_integer()`, which takes a whole double; `length`,
+///   a length or a dimension, `type_integer(min = 0L)`; `lengths`, the
+///   dimensions of an array, `type_vec(type_integer(min = 0L))`; `numbers`, the
+///   values of `type_double()`, `type_vec(type_double())`; and
+///   `integer_numbers`, the values of `type_integer()`,
+///   `type_vec(type_integer())`;
 /// - `threads`, the threads of a call, `NULL` for the default:
 ///   `type_option(type_integer(min = 1L))`;
 /// - `count`, a whole number at least 0: `type_integer(min = 0L)`;
@@ -99,6 +132,12 @@ fn option(inner: FieldType) -> FieldType {
 pub fn field_type(key: &str) -> Option<FieldType> {
     Some(match key {
         "flag" => FieldType::Logical,
+        "bound" => double_from(None, None),
+        "integer_bound" => FieldType::Integer(IntegerType::default()),
+        "length" => at_least(0),
+        "lengths" => vec_of(at_least(0)),
+        "numbers" => vec_of(double_from(None, None)),
+        "integer_numbers" => vec_of(FieldType::Integer(IntegerType::default())),
         "threads" => option(at_least(1)),
         "count" => at_least(0),
         "string" => string(),
@@ -143,8 +182,44 @@ pub struct ArgumentRules {
 ///   names in a column, or `drop_rownames` drops them;
 /// - `R8::format`, the methods of `format()` of R8's text, the rule
 ///   `html_style_of_html`: `html_style` applies to the output type `"html"`
-///   only.
-pub fn rules(function: &str) -> Option<ArgumentRules> {
+///   only;
+/// - the type constructors: `R8::type_integer` and `R8::type_double`, one
+///   bound of each side (`min_side`, `max_side`); `R8::type_vec`, the least
+///   length at most the greatest (`lengths_order`); and `R8::field`, a field
+///   filled by `compute` or from the context, not both
+///   (`compute_or_context`).
+///
+/// The rules of each function are built once for the process: the cache of
+/// compiled rules (`validate::RuleCache`) keys a rule by its address.
+pub fn rules(function: &str) -> Option<&'static ArgumentRules> {
+    static ALL: std::sync::OnceLock<std::collections::HashMap<&'static str, ArgumentRules>> =
+        std::sync::OnceLock::new();
+    ALL.get_or_init(|| {
+        FUNCTIONS
+            .iter()
+            .filter_map(|f| declared_rules(f).map(|r| (*f, r)))
+            .collect()
+    })
+    .get(function)
+}
+
+/// The functions that declare rules over their arguments.
+const FUNCTIONS: [&str; 6] = [
+    "R8::to_raven",
+    "R8::format",
+    "R8::type_integer",
+    "R8::type_double",
+    "R8::type_vec",
+    "R8::field",
+];
+
+/// The rules over the arguments of `function`, read from their declaration.
+fn declared_rules(function: &str) -> Option<ArgumentRules> {
+    if let Some(doc) = constructor_rules(function) {
+        let fields = serde_json::from_value(doc["fields"].clone()).ok()?;
+        let rules = serde_json::from_value(doc["rules"].clone()).ok()?;
+        return Some(ArgumentRules { fields, rules });
+    }
     let doc = match function {
         "R8::to_raven" => serde_json::json!({
             "fields": [
@@ -181,6 +256,63 @@ pub fn rules(function: &str) -> Option<ArgumentRules> {
     Some(ArgumentRules { fields, rules })
 }
 
+/// The field of the argument `name` that may be `NULL`, a number.
+fn optional_number(name: &str) -> serde_json::Value {
+    serde_json::json!({"name": name, "type": {"kind": "option", "inner": {"kind": "double"}}})
+}
+
+/// The rule that one of the arguments `a` and `b` bounds a side.
+fn one_side(id: &str, a: &str, b: &str) -> serde_json::Value {
+    serde_json::json!({
+        "id": id,
+        "invariant": {"or": [{"is_null": [{"var": a}]}, {"is_null": [{"var": b}]}]},
+        "message": format!("`{a}` and `{b}` bound the same side; give one of them.")
+    })
+}
+
+/// The rules over the arguments of a type constructor or of `field()`, as a
+/// document of `fields` and `rules`.
+fn constructor_rules(function: &str) -> Option<serde_json::Value> {
+    let bounds = ["min", "max", "exclusive_min", "exclusive_max"];
+    let sides = || {
+        vec![
+            one_side("min_side", "min", "exclusive_min"),
+            one_side("max_side", "max", "exclusive_max"),
+        ]
+    };
+    Some(match function {
+        "R8::type_integer" | "R8::type_double" => serde_json::json!({
+            "fields": bounds.iter().map(|b| optional_number(b)).collect::<Vec<_>>(),
+            "rules": sides()
+        }),
+        "R8::type_vec" => serde_json::json!({
+            "fields": [optional_number("min_length"), optional_number("max_length")],
+            "rules": [
+                {
+                    "id": "lengths_order",
+                    "invariant": {"or": [
+                        {"or": [{"is_null": [{"var": "min_length"}]}, {"is_null": [{"var": "max_length"}]}]},
+                        {"<=": [{"var": "min_length"}, {"var": "max_length"}]}
+                    ]},
+                    "message": "`min_length` is at most `max_length`."
+                }
+            ]
+        }),
+        "R8::field" => serde_json::json!({
+            "fields": [
+                {"name": "compute", "type": {"kind": "logical"}},
+                {"name": "context", "type": {"kind": "logical"}}
+            ],
+            "rules": [{
+                "id": "compute_or_context",
+                "invariant": {"!": [{"and": [{"var": "compute"}, {"var": "context"}]}]},
+                "message": "A field is filled by `compute` or from the `context` of r8resolve(), not both."
+            }]
+        }),
+        _ => return None,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -201,6 +333,15 @@ mod tests {
             let r = rules(f).expect("the rules of the function");
             assert_eq!(r.fields.len(), 2);
             assert_eq!(r.rules.len(), 1);
+        }
+        for (f, n) in [
+            ("R8::type_integer", 2),
+            ("R8::type_double", 2),
+            ("R8::type_vec", 1),
+            ("R8::field", 1),
+        ] {
+            let r = rules(f).expect("the rules of the constructor");
+            assert_eq!(r.rules.len(), n, "{f}");
         }
         assert!(rules("R8::select").is_none());
     }

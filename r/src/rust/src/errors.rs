@@ -1259,7 +1259,6 @@ fn template(key: &str) -> Option<&'static str> {
         "variant_parts" => "{message}",
         "rule_refused" => "{message}",
         "calc_refused" => "{message}",
-        "field_type_refused" => "{message}",
         _ => return None,
     })
 }

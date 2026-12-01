@@ -1081,7 +1081,7 @@ fn rule_errors(
 /// The problems of the rules `rules` over the named list `held`, whose
 /// members are the fields of `scope`: a violation at each path that breaks a
 /// rule, or the error of a rule that does not evaluate.
-fn rules_broken(
+pub(crate) fn rules_broken(
     rules: &[RuleDef],
     scope: &[FieldDef],
     held: SEXP,

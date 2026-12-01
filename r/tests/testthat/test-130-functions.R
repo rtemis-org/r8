@@ -253,7 +253,7 @@ test_that("a declaration refuses what is no typed function", {
   )
   refuses(
     new_function("f", function(n = arg_integer(min = 1L, default = 0L)) n),
-    "field_type_refused"
+    "declaration_failed"
   )
   refuses(
     new_function("f", function(x = arg_vec(arg_double())) x),

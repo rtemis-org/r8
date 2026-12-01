@@ -254,7 +254,7 @@ test_that("a trait's required fields are checked against each implementor", {
         methods = list(f = trait_method(params(x))),
         required_fields = list(a = field(type_double(), default = 1))
       ),
-      class = "r8_error_field_type_refused"
+      class = "r8_error_declaration_failed"
     )
     # A redeclared struct keeps the required fields of its impls.
     expect_error(
