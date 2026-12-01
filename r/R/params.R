@@ -243,32 +243,6 @@ arg_btree_map <- arg_shorthand("type_btree_map")
 arg_index_map <- arg_shorthand("type_index_map")
 
 
-# %% ARG_FUNCTIONS ----
-# `arg()` and its shorthands, by name, whose calls the reader of parameters in
-# Rust reads (`r8_read_params()`, `shorthand_of()`); a test compares the list
-# with the functions that `arg_constructor()` recognizes.
-ARG_FUNCTIONS <- c(
-  "arg",
-  "arg_array",
-  "arg_btree_map",
-  "arg_character",
-  "arg_date",
-  "arg_double",
-  "arg_factor",
-  "arg_index_map",
-  "arg_integer",
-  "arg_json",
-  "arg_logical",
-  "arg_matrix",
-  "arg_option",
-  "arg_posixct",
-  "arg_raw",
-  "arg_sparse_matrix",
-  "arg_table",
-  "arg_vec"
-)
-
-
 # %% arg_constructor ----
 #' The type constructor of `arg()` or a shorthand
 #'
@@ -379,136 +353,6 @@ calls_arg <- function(e, env) {
 } # /R8::calls_arg
 
 
-# %% is_visible_type ----
-#' Whether a default expression is visibly a type
-#'
-#' A call of a type constructor, or the name of a type, a field type, or a
-#' trait.
-#'
-#' @param e The default expression.
-#' @param env Environment: Where it is written.
-#' @param params Character: The parameters' names, which a default reads
-#'   before the environment's.
-#'
-#' @return Logical.
-#'
-#' @keywords internal
-#' @noRd
-is_visible_type <- function(e, env, params) {
-  x <- e
-  # `pkg::name` names an object as a bare name does.
-  if (
-    is.call(e) &&
-      length(e) == 3L &&
-      (identical(e[[1L]], quote(`::`)) || identical(e[[1L]], quote(`:::`))) &&
-      is.name(e[[3L]])
-  ) {
-    x <- tryCatch(eval(e, baseenv()), error = function(cond) NULL)
-    return(inherits(x, c("r8_type", "r8_field_type", "r8_trait")))
-  }
-  if (is.call(e)) {
-    f <- called_function(e[[1L]], env)
-    if (!is.function(f) || !identical(environment(f), topenv())) {
-      return(FALSE)
-    }
-    ns <- topenv()
-    return(any(vapply(
-      TYPE_CONSTRUCTORS,
-      function(n) identical(f, get(n, envir = ns, inherits = FALSE)),
-      logical(1)
-    )))
-  }
-  if (is.name(e)) {
-    if (as.character(e) %in% params) {
-      return(FALSE)
-    }
-    x <- get0(as.character(e), envir = env)
-  }
-  inherits(x, c("r8_type", "r8_field_type", "r8_trait"))
-} # /R8::is_visible_type
-
-
-# %% constant_value ----
-#' The value of a syntactic constant
-#'
-#' A number, a string, a logical, `NULL`, a negated number, or `c()` of
-#' unnamed constants, with `-` and `c` those of base R.
-#'
-#' @param e An expression.
-#' @param env Environment: Where it is written.
-#'
-#' @return A list of the value, or `NULL` for any other expression.
-#'
-#' @keywords internal
-#' @noRd
-constant_value <- function(e, env) {
-  if (is.null(e)) {
-    return(list(NULL))
-  }
-  is_constant <- function(x) {
-    (is.numeric(x) || is.logical(x) || is.character(x)) &&
-      length(x) == 1L &&
-      is.null(attributes(x))
-  }
-  is_signed <- function(x) {
-    is.call(x) &&
-      length(x) == 2L &&
-      identical(called_function(x[[1L]], env), base::`-`) &&
-      is.numeric(x[[2L]]) &&
-      is_constant(x[[2L]])
-  }
-  if (is_constant(e) || is_signed(e)) {
-    return(list(eval(e, baseenv())))
-  }
-  if (
-    is.call(e) &&
-      length(e) > 1L &&
-      is.null(names(e)) &&
-      identical(called_function(e[[1L]], env), base::c) &&
-      all(vapply(
-        as.list(e)[-1L],
-        function(x) is_constant(x) || is_signed(x),
-        logical(1)
-      ))
-  ) {
-    # A constant vector is of one kind: c(1L, TRUE) is an expression, which a
-    # call evaluates, not a value that c() coerces.
-    # NA, a logical constant, is a missing element of any kind.
-    elements <- Filter(
-      function(x) !identical(x, NA),
-      lapply(as.list(e)[-1L], eval, baseenv())
-    )
-    kinds <- unique(vapply(elements, typeof, character(1)))
-    if (length(kinds) > 1L && !all(kinds %in% c("integer", "double"))) {
-      r8_fail(
-        "default_mixes_kinds",
-        expr = deparse1(e),
-        kinds = kinds
-      )
-    }
-    return(list(eval(e, baseenv())))
-  }
-  NULL
-} # /R8::constant_value
-
-
-# %% param_abort ----
-#' Refuse a parameter
-#'
-#' @param name Character: The parameter's name.
-#' @param .key Character: The message, by its key (`r8_message()`), which
-#'   names the parameter first.
-#' @param ... The facts of the message, by name.
-#'
-#' @return Does not return.
-#'
-#' @keywords internal
-#' @noRd
-param_abort <- function(name, .key, ...) {
-  r8_fail(.key, name = name, ...)
-} # /R8::param_abort
-
-
 # %% params ----
 #' Declare the parameters of a generic or trait method
 #'
@@ -562,343 +406,81 @@ params <- function(...) {
 #' @keywords internal
 #' @noRd
 read_params <- function(exprs, env, generic = TRUE) {
-  n <- length(exprs)
-  if (n == 0L && generic) {
-    r8_fail("read_params_params_declares_at")
+  read_in(exprs, env, generic = generic, formals = FALSE)
+} # /R8::read_params
+
+
+# %% read_in ----
+#' The parameters that the reader in Rust reads, or its refusal raised
+#'
+#' @param x List or pairlist: The arguments of `params()` unevaluated, or a
+#'   function's formals.
+#' @param env Environment: Where the parameters are declared.
+#' @param generic Logical: The parameters are a generic's.
+#' @param formals Logical: `x` is a function's formals.
+#'
+#' @return An `r8_params`.
+#'
+#' @keywords internal
+#' @noRd
+read_in <- function(x, env, generic, formals) {
+  if (is.null(.r8_reader[["loaded"]])) {
+    return(bare_params(x, env, formals))
   }
-  given <- names(exprs) %||% rep("", n)
-  nms <- character(n)
-  for (i in seq_len(n)) {
-    nms[[i]] <- param_name(given[[i]], exprs, i, env)
+  p <- r8_read_params(x, env, param_reader(), generic, formals)
+  if (inherits(p, "r8_params")) {
+    return(p)
   }
-  if (generic && identical(nms[[1L]], "...")) {
-    r8_fail("read_params_first_parameter_is")
+  if (inherits(p, "r8_param_refusal")) {
+    do.call(r8_fail, unclass(p))
   }
-  if (anyDuplicated(nms) > 0L) {
-    r8_fail(
-      "read_params_parameter",
-      nms = nms[[anyDuplicated(nms)]]
+  stop(p)
+} # /R8::read_in
+
+
+# %% bare_params ----
+#' The parameters of R8's own declarations made before its shared object loads
+#'
+#' R8's files declare the standard traits when they are sourced, at install
+#' and in `load_all()`, before `.onLoad`; their parameters are bare names and
+#' the dots, which this reads without the reader in Rust.
+#'
+#' @param x List or pairlist: The arguments of `params()`, or formals.
+#' @param env Environment: Where the parameters are declared.
+#' @param formals Logical: `x` is a function's formals.
+#'
+#' @return An `r8_params`.
+#'
+#' @keywords internal
+#' @noRd
+bare_params <- function(x, env, formals) {
+  nms <- if (formals) {
+    names(x)
+  } else {
+    vapply(
+      as.list(x),
+      function(e) if (identical(e, "...")) "..." else as.character(e),
+      ""
     )
   }
-  fmls <- stats::setNames(rep(list(quote(expr = )), n), nms)
-  types <- vector("list", n)
-  constants <- vector("list", n)
-  texts <- character(n)
-  descriptions <- character(n)
-  columns_of <- character(n)
-  for (i in which(nzchar(given))) {
-    p <- read_param(nms[[i]], exprs[[i]], env, nms)
-    if (!is.null(p[["type"]])) {
-      types[[i]] <- p[["type"]]
-    }
-    descriptions[[i]] <- p[["description"]] %||% ""
-    columns_of[[i]] <- p[["columns_of"]] %||% ""
-    if (is.null(p[["default"]])) {
-      next
-    }
-    e <- p[["default"]][[1L]]
-    if (is_visible_type(e, env, nms) && !isTRUE(p[["type_default"]])) {
-      param_abort(nms[[i]], "param_default_is_type", expr = deparse1(e))
-    }
-    fmls[i] <- list(e)
-    texts[[i]] <- deparse1(e, collapse = "\n")
-    constant <- constant_value(e, env)
-    if (!is.null(constant)) {
-      # The formal holds the value, as the IR does.
-      fmls[i] <- constant
-      constants[[i]] <- constant
-    }
+  if (!formals && !is.null(names(x)) && any(nzchar(names(x)))) {
+    stop("R8's shared object is not loaded: a parameter with a default.")
   }
+  n <- length(nms)
   structure(
     list(
       names = nms,
-      formals = fmls,
-      types = types,
-      constants = constants,
-      texts = texts,
-      descriptions = descriptions,
-      columns_of = columns_of,
+      formals = stats::setNames(rep(list(quote(expr = )), n), nms),
+      types = vector("list", n),
+      constants = vector("list", n),
+      texts = character(n),
+      descriptions = character(n),
+      columns_of = character(n),
       env = env
     ),
     class = "r8_params"
   )
-} # /R8::read_params
-
-
-# %% param_name ----
-#' The name of a parameter of `params()`
-#'
-#' @param given Character: The argument's name, or `""`.
-#' @param exprs List: The unevaluated arguments.
-#' @param i Integer: The argument's position.
-#' @param env Environment: Where `params()` is called.
-#'
-#' @return Character.
-#'
-#' @keywords internal
-#' @noRd
-param_name <- function(given, exprs, i, env) {
-  empty <- identical(exprs[[i]], quote(expr = ))
-  if (nzchar(given)) {
-    if (identical(given, "...")) {
-      r8_fail("param_name_takes_no_type")
-    }
-    if (startsWith(given, ".r8_")) {
-      r8_fail(
-        "param_name_reserved_names_that",
-        given = given
-      )
-    }
-    if (make.names(given) != given) {
-      r8_fail(
-        "param_name_not_parameter_s",
-        given = given
-      )
-    }
-    if (given %in% GENERIC_BODY_CALLS) {
-      # The check that R8 writes at the top of the body calls these functions
-      # by name, and R finds a parameter of the name first, forcing it.
-      r8_fail(
-        "param_name_reserved_body_typed",
-        given = given
-      )
-    }
-    if (empty) {
-      param_abort(given, "param_bare_name")
-    }
-    return(given)
-  }
-  if (empty) {
-    r8_fail("param_name_argument", i = i)
-  }
-  e <- exprs[[i]]
-  if (identical(e, "...")) {
-    return("...")
-  }
-  if (identical(e, quote(...))) {
-    r8_fail("param_name_params_takes_as")
-  }
-  if (is.name(e)) {
-    return(param_name(as.character(e), list(TRUE), 1L, env))
-  }
-  if (is.character(e) && length(e) == 1L && !is.na(e)) {
-    r8_fail(
-      "param_name_params_takes_parameter",
-      e = e
-    )
-  }
-  r8_fail(
-    "params_unnamed",
-    i = i,
-    expr = deparse1(e),
-    typed = calls_arg(e, env)
-  )
-} # /R8::param_name
-
-
-# %% read_param ----
-#' A named parameter of `params()`
-#'
-#' @param name Character: The parameter's name.
-#' @param e Its expression.
-#' @param env Environment: Where `params()` is called.
-#' @param params Character: The parameters' names.
-#'
-#' @return List: `type`, a field type or an R8 type object, or `NULL`;
-#'   `default`, a list of the default expression, or `NULL`; and
-#'   `type_default`, `TRUE` for `arg(default = )` without a type, whose
-#'   default may be a type; and `description`, a string.
-#'
-#' @keywords internal
-#' @noRd
-read_param <- function(name, e, env, params) {
-  f <- if (is.call(e)) called_function(e[[1L]], env)
-  constructor <- arg_constructor(f)
-  if (is.null(constructor)) {
-    if (calls_arg(e, env)) {
-      param_abort(name, "param_arg_alone", expr = deparse1(e))
-    }
-    return(list(default = list(e)))
-  }
-  matched <- tryCatch(
-    as.list(match.call(f, e, envir = env))[-1L],
-    error = function(cond) {
-      param_abort(name, "param_failed", condition = conditionMessage(cond))
-    }
-  )
-  given <- vapply(
-    seq_along(matched),
-    function(i) !identical(matched[[i]], quote(expr = )),
-    logical(1)
-  )
-  matched <- matched[given]
-  # `default` and `description` follow the type's arguments, whose number
-  # differs by shorthand, so they are named: arg_integer(1L) is min = 1L.
-  # arg(type, default) takes its default by position.
-  written <- names(e)
-  by_position <- names(matched)[!names(matched) %in% written[nzchar(written)]]
-  positional <- by_position[
-    by_position %in%
-      if (identical(constructor, "arg")) {
-        c("description", "columns_of")
-      } else {
-        c("default", "description", "columns_of")
-      }
-  ]
-  if (length(positional) > 0L) {
-    param_abort(
-      name,
-      "param_positional",
-      arg = positional[[1L]],
-      expr = deparse1(matched[[positional[[1L]]]])
-    )
-  }
-  default <- if ("default" %in% names(matched)) {
-    matched["default"]
-  } else if (!identical(formals(f)[["default"]], quote(expr = ))) {
-    unname(formals(f)["default"])
-  }
-  matched <- matched[names(matched) != "default"]
-  description <- if ("description" %in% names(matched)) {
-    param_description(name, matched[["description"]], env)
-  } else {
-    ""
-  }
-  matched <- matched[names(matched) != "description"]
-  columns_of <- if ("columns_of" %in% names(matched)) {
-    param_columns_of(name, matched[["columns_of"]], env)
-  } else {
-    ""
-  }
-  matched <- matched[names(matched) != "columns_of"]
-  if (!is.null(default)) {
-    default <- list(default[[1L]])
-    if (calls_arg(default[[1L]], env)) {
-      param_abort(name, "param_default_calls_arg")
-    }
-  }
-  if (identical(constructor, "arg") && length(matched) == 0L) {
-    if (is.null(default) && !nzchar(description)) {
-      param_abort(name, "param_arg_empty")
-    }
-    return(list(
-      default = default,
-      type_default = TRUE,
-      description = description,
-      columns_of = columns_of
-    ))
-  }
-  for (i in seq_along(matched)) {
-    if (is.call(matched[[i]]) && calls_arg(matched[[i]], env)) {
-      param_abort(name, "param_type_declares", expr = deparse1(matched[[i]]))
-    }
-  }
-  type <- tryCatch(
-    if (identical(constructor, "arg")) {
-      eval(matched[["type"]], env)
-    } else {
-      eval(
-        as.call(c(list(get(constructor, envir = topenv())), matched)),
-        env
-      )
-    },
-    error = function(cond) {
-      param_abort(name, "param_failed", condition = conditionMessage(cond))
-    }
-  )
-  if (inherits(type, S7_KINDS)) {
-    type <- s7_host_class(type)
-  }
-  check_param_type(name, type)
-  list(
-    type = type,
-    default = default,
-    description = description,
-    columns_of = columns_of
-  )
-} # /R8::read_param
-
-
-# %% param_description ----
-#' The description of a parameter
-#'
-#' @param name Character: The parameter's name.
-#' @param e The expression of `description`.
-#' @param env Environment: Where the parameter is declared.
-#'
-#' @return Character: One string.
-#'
-#' @keywords internal
-#' @noRd
-param_description <- function(name, e, env) {
-  if (is.character(e) && length(e) == 1L && !is.na(e)) {
-    return(enc2utf8(e))
-  }
-  text <- tryCatch(
-    eval(e, env),
-    error = function(cond) {
-      param_abort(name, "param_failed", condition = conditionMessage(cond))
-    }
-  )
-  if (!is.character(text) || length(text) != 1L || is.na(text)) {
-    param_abort(name, "param_description")
-  }
-  enc2utf8(text)
-} # /R8::param_description
-
-
-# %% param_columns_of ----
-#' The parameter whose columns a parameter names
-#'
-#' @param name Character: The parameter's name, for messages.
-#' @param e Language object: The `columns_of` argument as written.
-#' @param env Environment: Where `params()` or the function is declared.
-#'
-#' @return Character: The parameter's name.
-#'
-#' @keywords internal
-#' @noRd
-param_columns_of <- function(name, e, env) {
-  if (is.character(e) && length(e) == 1L && !is.na(e) && nzchar(e)) {
-    return(e)
-  }
-  of <- tryCatch(
-    eval(e, env),
-    error = function(cond) {
-      param_abort(name, "param_failed", condition = conditionMessage(cond))
-    }
-  )
-  if (!is.character(of) || length(of) != 1L || is.na(of) || !nzchar(of)) {
-    param_abort(name, "param_columns_of_name")
-  }
-  of
-} # /R8::param_columns_of
-
-
-# %% check_param_type ----
-#' Refuse a parameter's type that is not one
-#'
-#' @param name Character: The parameter's name.
-#' @param type The type.
-#'
-#' @return `NULL`, invisibly.
-#'
-#' @keywords internal
-#' @noRd
-check_param_type <- function(name, type) {
-  if (inherits(type, "r8_type")) {
-    ensure_registered(type)
-  } else if (inherits(type, "r8_trait")) {
-    param_abort(
-      name,
-      "param_trait_dyn",
-      trait_name = unclass(type)[["name"]]
-    )
-  } else if (!inherits(type, "r8_field_type")) {
-    param_abort(name, "param_type_kind")
-  }
-  invisible(NULL)
-} # /R8::check_param_type
+} # /R8::bare_params
 
 
 # %% params_ir ----

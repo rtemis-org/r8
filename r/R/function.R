@@ -171,11 +171,6 @@ new_function <- function(
 # %% function_params ----
 #' The parameters that the formals of a function declare
 #'
-#' The reader in Rust (`r8_read_params()`) reads bare names, `...`, constant
-#' defaults, and calls of `arg()` and its shorthands with constant arguments;
-#' it gives `NULL` for any other parameter, and `read_formals()` reads the
-#' function, with its refusals.
-#'
 #' @param fn Function.
 #'
 #' @return An `r8_params`, as `params()` gives it.
@@ -183,48 +178,23 @@ new_function <- function(
 #' @keywords internal
 #' @noRd
 function_params <- function(fn) {
-  r8_read_params(formals(fn), environment(fn), param_reader()) %||%
-    read_formals(fn)
+  read_in(formals(fn), environment(fn), generic = FALSE, formals = TRUE)
 } # /R8::function_params
 
 
-# %% read_formals ----
-#' The parameters that the formals of a function declare, read in R
-#'
-#' @param fn Function.
-#'
-#' @return An `r8_params`, as `params()` gives it.
-#'
-#' @keywords internal
-#' @noRd
-read_formals <- function(fn) {
-  fmls <- formals(fn)
-  nms <- names(fmls) %||% character()
-  exprs <- vector("list", length(fmls))
-  given <- nms
-  for (i in seq_along(fmls)) {
-    if (identical(nms[[i]], "...")) {
-      exprs[[i]] <- "..."
-      given[[i]] <- ""
-    } else if (identical(fmls[[i]], quote(expr = ))) {
-      exprs[[i]] <- as.name(nms[[i]])
-      given[[i]] <- ""
-    } else {
-      exprs[i] <- list(fmls[[i]])
-    }
-  }
-  names(exprs) <- given
-  read_params(exprs, environment(fn), generic = FALSE)
-} # /R8::read_formals
-
-
 # %% param_reader ----
-#' What the reader of parameters in Rust takes from R
+#' The helpers that the reader of parameters in Rust calls
 #'
-#' Built at the first declaration of a session and kept: the names of `arg()`
-#' and its shorthands (`ARG_FUNCTIONS`); a lookup of the functions that the
-#' defaults call, each with what the reader takes of a shorthand of that name
-#' (`shorthand_of()`); and a deparse of constant defaults.
+#' Built at the first declaration of a session and kept: `lookup`, the
+#' functions of names where the parameters are declared; `info`, what R8 holds
+#' of a function (`function_info()`), kept by the name that calls it;
+#' `qualified`, the function of `pkg::name`; `evaluate`, the value of an
+#' expression or the message of its error; `matched`, `match.call()` or the
+#' message of its error; `deparse` and `texts`, the text of an expression and
+#' of each default; `name_ok`, whether `make.names()` keeps a name;
+#' `type_object`, whether a name or `pkg::name` gives a type; `finish`, a type
+#' with an S7 class as its host class and an R8 type registered, or the
+#' condition raised; and base R's `c` and `-`, which a constant default calls.
 #'
 #' @return List, as `r8_read_params()` takes it.
 #'
@@ -235,64 +205,110 @@ param_reader <- function() {
   if (!is.null(reader)) {
     return(reader)
   }
+  failed <- function(cond) conditionMessage(cond)
   reader <- list(
-    names = ARG_FUNCTIONS,
     lookup = function(names, env) {
-      list(
-        found = mget(
-          names,
-          envir = env,
-          mode = "function",
-          inherits = TRUE,
-          ifnotfound = list(NULL)
-        ),
-        shorthands = lapply(names, shorthand_of)
+      mget(
+        names,
+        envir = env,
+        mode = "function",
+        inherits = TRUE,
+        ifnotfound = list(NULL)
       )
     },
-    texts = function(x, env) vapply(x, deparse1, "", collapse = "\n")
+    info = function(f, name) {
+      hit <- if (nzchar(name)) .r8_info[[name]]
+      if (!is.null(hit) && identical(hit[["fn"]], f)) {
+        return(hit)
+      }
+      info <- function_info(f)
+      if (nzchar(name)) {
+        .r8_info[[name]] <- info
+      }
+      info
+    },
+    qualified = function(e, env) {
+      f <- tryCatch(eval(e, env), error = function(cond) NULL)
+      if (is.function(f)) f
+    },
+    evaluate = function(e, env) {
+      tryCatch(list(eval(e, env)), error = failed)
+    },
+    matched = function(f, e, env) {
+      tryCatch(as.list(match.call(f, e, envir = env))[-1L], error = failed)
+    },
+    deparse = function(e) deparse1(e),
+    texts = function(x) vapply(x, deparse1, "", collapse = "\n"),
+    name_ok = function(x) identical(make.names(x), x),
+    type_object = function(e, env) {
+      x <- if (is.name(e)) {
+        get0(as.character(e), envir = env)
+      } else {
+        tryCatch(eval(e, baseenv()), error = function(cond) NULL)
+      }
+      inherits(x, c("r8_type", "r8_field_type", "r8_trait"))
+    },
+    finish = function(type) {
+      tryCatch(
+        {
+          if (inherits(type, S7_KINDS)) {
+            type <- s7_host_class(type)
+          }
+          if (inherits(type, "r8_type")) {
+            ensure_registered(type)
+          }
+          list(type)
+        },
+        error = identity
+      )
+    },
+    c = base::c,
+    minus = base::`-`
   )
   .r8_reader[["reader"]] <- reader
   reader
 } # /R8::param_reader
 
 
-# %% shorthand_of ----
-#' What the reader of parameters takes of a shorthand of `arg()`
+# %% function_info ----
+#' What R8 holds of a function that a parameter's expression calls
 #'
-#' Read at the first declaration that calls the shorthand, and kept.
+#' @param f Function.
 #'
-#' @param name Character: A function's name.
-#'
-#' @return `NULL` for a name that is no shorthand of R8; otherwise a list of
-#'   `fn`, the shorthand, `formals`, its formals as a list, and `constructor`,
-#'   its type constructor, `NULL` for `arg()`.
+#' @return List: `fn`, `f`; `kind`, `"arg"` for [arg()], `"shorthand"` for a
+#'   shorthand, `"type"` for a type constructor, or `""`; and, for `arg()` and
+#'   a shorthand, `formals`, its formals as a list, and `constructor`, its type
+#'   constructor, `NULL` for `arg()`.
 #'
 #' @keywords internal
 #' @noRd
-shorthand_of <- function(name) {
-  info <- .r8_reader[[name]]
-  if (!is.null(info) || !name %in% ARG_FUNCTIONS) {
-    return(info)
-  }
+function_info <- function(f) {
   ns <- environment(arg_constructor)
-  f <- get(name, envir = ns)
-  k <- arg_constructor(f)
-  if (is.null(k)) {
-    return(NULL)
+  if (!is.function(f) || is.primitive(f) || !identical(environment(f), ns)) {
+    return(list(fn = f, kind = ""))
   }
-  info <- list(
-    fn = f,
-    formals = as.list(formals(f)),
-    constructor = if (!identical(k, "arg")) get(k, envir = ns)
-  )
-  .r8_reader[[name]] <- info
-  info
-} # /R8::shorthand_of
+  k <- arg_constructor(f)
+  if (!is.null(k)) {
+    return(list(
+      fn = f,
+      kind = if (identical(k, "arg")) "arg" else "shorthand",
+      formals = as.list(formals(f)),
+      constructor = if (!identical(k, "arg")) get(k, envir = ns)
+    ))
+  }
+  for (n in TYPE_CONSTRUCTORS) {
+    if (identical(f, get(n, envir = ns, inherits = FALSE))) {
+      return(list(fn = f, kind = "type"))
+    }
+  }
+  list(fn = f, kind = "")
+} # /R8::function_info
 
 
-# The reader of parameters that `param_reader()` builds once, and what
-# `shorthand_of()` reads of each shorthand.
+# The helpers that `param_reader()` builds once, and what `function_info()`
+# gives of each function, by the name that calls it.
 .r8_reader <- new.env(parent = emptyenv())
+.r8_info <- new.env(parent = emptyenv())
 
 
 # %% make_function ----

@@ -479,6 +479,8 @@ declare_conversion <- function(converter, source, fn, env) {
 # %% .onLoad ----
 .onLoad <- function(libname, pkgname) {
   list2env(r8_native_symbols(), envir = .r8_native)
+  # From here, the reader of parameters in Rust reads every declaration.
+  .r8_reader[["loaded"]] <- TRUE
   # An unknown value of the option waits for the first call that reads it.
   try(sync_math(), silent = TRUE)
   for (w in rule_word_names()) {
