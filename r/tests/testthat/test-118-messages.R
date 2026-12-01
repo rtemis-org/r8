@@ -374,7 +374,10 @@ test_that("a warning is a key and facts, which the binding words", {
   )
   expect_identical(
     w$suggestions,
-    list(list(text = "declare `a::Q` and `a::R` again, parent before child"))
+    list(list(
+      text = "declare `a::Q` and `a::R` again, parent before child",
+      gloss = "declare `a::Q` and `a::R` again, parent before child"
+    ))
   )
   expect_null(w$expected)
   expect_null(w$received)

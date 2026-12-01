@@ -1499,6 +1499,30 @@ fn value_problems(key: &str, f: &Facts) -> Result<rtemis_r8::diagnostic::Diagnos
             texts.push(t);
         }
     }
+    let neutral = column("neutral_message");
+    let rule = column("rule");
+    let suggestion = column("suggestion");
+    let rule_index: Vec<Option<u64>> = crate::rview::list_member(x, "rule_index")
+        .map(|v| {
+            (0..xlen(v))
+                .map(|i| {
+                    crate::rview::number_elt(v, i)
+                        .filter(|n| *n >= 0.0)
+                        .map(|n| n as u64)
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    let problems = (0..code.len())
+        .map(|i| rtemis_r8::diagnostic::ProblemRow {
+            code: at(&code, i).unwrap_or_default(),
+            path: at(&paths, i).unwrap_or_default(),
+            rule: at(&rule, i),
+            rule_index: rule_index.get(i).copied().flatten(),
+            message: at(&neutral, i).unwrap_or_default(),
+            suggestion: at(&suggestion, i),
+        })
+        .collect();
     Ok(Diagnostic {
         code: entry.code(),
         kind: entry.kind,
@@ -1509,7 +1533,7 @@ fn value_problems(key: &str, f: &Facts) -> Result<rtemis_r8::diagnostic::Diagnos
         expected: None,
         received: None,
         suggestions: texts.into_iter().map(Suggestion::words).collect(),
-        problems: Vec::new(),
+        problems,
         cause: None,
     })
 }

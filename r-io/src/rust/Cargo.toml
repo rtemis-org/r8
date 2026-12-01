@@ -26,3 +26,9 @@ rtemis-r8-io = { version = '0.7', features = ['parquet', 'parquet-zstd'] }
 [profile.release]
 lto = true
 codegen-units = 1
+
+# A development build carries no debug information: on macOS, a build with it
+# keeps every object file beside its library, about 1 GB for each
+# configuration of features and patches.
+[profile.dev]
+debug = false

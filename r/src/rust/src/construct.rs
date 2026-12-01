@@ -566,7 +566,7 @@ pub(crate) fn factor(
             Some(v) => Rf_protect(v),
             None => {
                 let v = Rf_protect(Rf_allocVector(SEXPTYPE::INTSXP, n as R_xlen_t));
-                let out = std::slice::from_raw_parts_mut(INTEGER(v), n);
+                let out = crate::rview::slice_mut(INTEGER(v), n);
                 for_ints(x, 0, n, |k, c| {
                     out[k] = c
                         .checked_sub(1)

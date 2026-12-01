@@ -337,8 +337,38 @@ pub(crate) fn is_na_real(x: f64) -> bool {
 
 const NA_INT: i32 = i32::MIN;
 
+/// The `n` elements at `p`, the data of an R vector; the empty slice for
+/// `n` of 0, whose data pointer R sets to an address that no slice takes, since
+/// it is not aligned.
+///
+/// # Safety
+///
+/// `p` points to `n` elements of `T` that live for `'a`, where `n` is above 0.
+pub(crate) unsafe fn slice<'a, T>(p: *const T, n: usize) -> &'a [T] {
+    if n == 0 {
+        &[]
+    } else {
+        unsafe { std::slice::from_raw_parts(p, n) }
+    }
+}
+
+/// The `n` elements at `p`, the data of an R vector, to write; the empty slice
+/// for `n` of 0, as [`slice()`] reads it.
+///
+/// # Safety
+///
+/// `p` points to `n` elements of `T` that live for `'a` and that nothing else
+/// reads or writes, where `n` is above 0.
+pub(crate) unsafe fn slice_mut<'a, T>(p: *mut T, n: usize) -> &'a mut [T] {
+    if n == 0 {
+        &mut []
+    } else {
+        unsafe { std::slice::from_raw_parts_mut(p, n) }
+    }
+}
+
 pub(crate) fn ints<'a>(x: SEXP) -> &'a [i32] {
-    unsafe { std::slice::from_raw_parts(INTEGER(x), xlen(x)) }
+    unsafe { slice(INTEGER(x), xlen(x)) }
 }
 
 /// Element `i` of a double vector. `REAL_ELT()` reads an ALTREP vector
@@ -366,7 +396,7 @@ pub(crate) fn int_elt(x: SEXP, i: usize) -> i32 {
 pub(crate) fn data<'a, T>(x: SEXP) -> Option<&'a [T]> {
     let x = payload(x)?;
     let p = unsafe { DATAPTR_OR_NULL(x) };
-    (!p.is_null()).then(|| unsafe { std::slice::from_raw_parts(p.cast::<T>(), xlen(x)) })
+    (!p.is_null()).then(|| unsafe { slice(p.cast::<T>(), xlen(x)) })
 }
 
 /// The elements between two ticks of a walk.
@@ -1769,7 +1799,7 @@ fn ascii_or_missing(x: SEXP) -> bool {
     }
     let n = xlen(x);
     let na = unsafe { extendr_ffi::R_NaString };
-    let from = unsafe { std::slice::from_raw_parts(extendr_ffi::STRING_PTR_RO(x), n) };
+    let from = unsafe { slice(extendr_ffi::STRING_PTR_RO(x), n) };
     from.iter()
         .all(|&c| c == na || unsafe { Rf_charIsASCII(c) } != extendr_ffi::Rboolean::FALSE)
 }

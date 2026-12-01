@@ -83,6 +83,7 @@ test_that("each exported function's refusal names its function and the user's ca
     r8check_call = quote(r8check_call(1, "{}")),
     r8clean_names = quote(r8clean_names(1)),
     r8columns = quote(r8columns(1)),
+    r8diagnostic = quote(r8diagnostic(1)),
     r8conform = quote(r8conform(list(x = 1), 1)),
     r8convert = quote(r8convert(1, type = 1)),
     r8converter = quote(r8converter(1)),
@@ -172,7 +173,7 @@ test_that("each exported function's refusal names its function and the user's ca
     e <- condition_of(suppressWarnings(eval(refusals[[name]])))
     expect_s3_class(e, "r8_error")
     expect_identical(
-      e[["function"]],
+      e[["function_name"]],
       r8_qualified_names("R8", name),
       info = name
     )
@@ -188,7 +189,7 @@ test_that("the call is the user's, however deep the helper that raises", {
   p <- P(x = 1)
   e <- condition_of(r8upcast(p, p))
   expect_identical(conditionCall(e), quote(r8upcast(p, p)))
-  expect_identical(e[["function"]], "R8::upcast")
+  expect_identical(e[["function_name"]], "R8::upcast")
   # A user's wrapper, two frames deep: the call is the one in the wrapper.
   wrap <- users(function(a) r8upcast(a, a))
   deep <- users(function(a) wrap(a))
@@ -264,7 +265,7 @@ test_that("a method of the user's is the user's code", {
   g <- declare_in("calls4", generic("g", params(x)))
   e <- condition_of(g(p))
   expect_identical(conditionCall(e), quote(g(p)))
-  expect_identical(e[["function"]], "calls4::g")
+  expect_identical(e[["function_name"]], "calls4::g")
   declare_in("calls4", implement(g, P) <- function(x) r8upcast(x, x))
   e <- condition_of(g(p))
   expect_identical(conditionCall(e), quote(r8upcast(x, x)))
@@ -281,16 +282,16 @@ test_that("a generated constructor is R8's, and names itself", {
   )
   e <- condition_of(Vitals(iris))
   expect_identical(conditionCall(e), quote(Vitals(iris)))
-  expect_identical(e[["function"]], "calls5::Vitals")
+  expect_identical(e[["function_name"]], "calls5::Vitals")
   e <- condition_of(Vitals(age = "a"))
   expect_identical(conditionCall(e), quote(Vitals(age = "a")))
-  expect_identical(e[["function"]], "calls5::Vitals")
+  expect_identical(e[["function_name"]], "calls5::Vitals")
   e <- condition_of(P(x = "a"))
   expect_identical(conditionCall(e), quote(P(x = "a")))
-  expect_identical(e[["function"]], "calls5::Point")
+  expect_identical(e[["function_name"]], "calls5::Point")
   e <- condition_of(Raven(1:3))
   expect_identical(conditionCall(e), quote(Raven(1:3)))
-  expect_identical(e[["function"]], "R8::Raven")
+  expect_identical(e[["function_name"]], "R8::Raven")
   # A conversion that constructs the table names the conversion's call.
   e <- condition_of(r8convert(data.frame(age = "a"), type = Vitals))
   expect_identical(
@@ -306,7 +307,7 @@ test_that("a typed function is R8's at its call, and its body is the user's", {
   )
   e <- condition_of(f("a"))
   expect_identical(conditionCall(e), quote(f("a")))
-  expect_identical(e[["function"]], "calls6::f")
+  expect_identical(e[["function_name"]], "calls6::f")
   # A typed function whose body calls another names the inner call.
   h <- declare_in(
     "calls6",
@@ -315,7 +316,7 @@ test_that("a typed function is R8's at its call, and its body is the user's", {
   environment(h)[["f"]] <- f
   e <- condition_of(h(1))
   expect_identical(conditionCall(e), quote(f("a")))
-  expect_identical(e[["function"]], "calls6::f")
+  expect_identical(e[["function_name"]], "calls6::f")
   # And one whose body calls R8 wrongly names the call in the body.
   k <- declare_in(
     "calls6",
@@ -323,7 +324,7 @@ test_that("a typed function is R8's at its call, and its body is the user's", {
   )
   e <- condition_of(k(1))
   expect_identical(conditionCall(e), quote(r8upcast(x, x)))
-  expect_identical(e[["function"]], "R8::upcast")
+  expect_identical(e[["function_name"]], "R8::upcast")
 })
 
 test_that("a call of R8 inside another of R8 names the outer one", {
@@ -337,7 +338,7 @@ test_that("a call of R8 inside another of R8 names the outer one", {
   # r8check() refuses its `type` through the helper of its arguments.
   e <- condition_of(r8check(iris, type = P))
   expect_identical(conditionCall(e), quote(r8check(iris, type = P)))
-  expect_identical(e[["function"]], "R8::check")
+  expect_identical(e[["function_name"]], "R8::check")
 })
 
 test_that("R prints the user's call before the headline", {
@@ -366,7 +367,7 @@ test_that("R prints the user's call before the headline", {
   ))
   expect_s3_class(w, "r8_warning_declaration_leaves_stale")
   expect_identical(conditionCall(w)[[1L]], quote(new_struct))
-  expect_identical(w[["function"]], "R8::new_struct")
+  expect_identical(w[["function_name"]], "R8::new_struct")
 })
 
 test_that(".user_call() gives the user's call to a package of R8's runtime", {

@@ -21,6 +21,11 @@ default:
 _msg msg:
     @printf '\033[38;2;108;163;160m[%s] %s\033[0m\n' "$(date '+%Y-%m-%d %H:%M:%S')" "{{ msg }}"
 
+# Remove the build artifacts that no build has touched in 7 days, by the root's
+# `prune`
+_prune:
+    @just --justfile "{{ parent_directory(justfile_directory()) }}/justfile" --working-directory "{{ parent_directory(justfile_directory()) }}" prune
+
 # Format R code with air CLI (if available)
 format:
     @just _msg "─── Formatting {{ pkg }} package... ───"
@@ -83,7 +88,7 @@ spell-update:
 
 # Document, build the source tarball in a temporary directory, install it, and
 # remove the directory
-install: document
+install: _prune document
     @just _msg "─── Installing {{ pkg }} package... ───"
     tmp="$(mktemp -d)" && cd "$tmp" && {{ r }} CMD build --no-build-vignettes --no-manual "{{ justfile_directory() }}" && {{ r }} CMD INSTALL {{ tarball_glob }}; status=$?; rm -rf "$tmp"; exit $status
     @just _msg "Done"
@@ -151,7 +156,7 @@ revdep:
     @just _msg "Done"
 
 # Run the Rust tests, clippy, and rustfmt check of the binding crate
-rust-check:
+rust-check: _prune
     @just _msg "─── Checking Rust code of {{ pkg }}... ───"
     # The patch rewrites the lock's entries of the crates.
     cd src/rust && export CARGO_TARGET_DIR="$R8_TARGET_DIR" && cp Cargo.lock Cargo.lock.saved && (cargo fmt --check && cargo clippy --all-targets {{ cargo_config }} -- -D warnings && cargo test {{ cargo_config }}); status=$?; cp Cargo.lock.saved Cargo.lock; rm -f Cargo.lock.saved; exit $status

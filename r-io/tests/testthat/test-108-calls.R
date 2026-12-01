@@ -25,7 +25,7 @@ test_that("each exported function's refusal names the user's call", {
   for (name in names(refusals)) {
     e <- tryCatch(eval(refusals[[name]][[1L]]), error = identity)
     expect_s3_class(e, "r8_error")
-    expect_identical(e[["function"]], refusals[[name]][[2L]], info = name)
+    expect_identical(e[["function_name"]], refusals[[name]][[2L]], info = name)
     expect_identical(conditionCall(e)[[1L]], as.name(name), info = name)
   }
 })

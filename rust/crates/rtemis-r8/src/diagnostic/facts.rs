@@ -104,11 +104,13 @@ pub enum Takes {
     FieldType,
     /// A character type, `type_character()`.
     CharacterType,
+    /// The condition of an R8 error or warning.
+    Condition,
 }
 
 impl Takes {
     /// Every kind of argument, in the order of this enum.
-    pub const ALL: [Takes; 43] = [
+    pub const ALL: [Takes; 44] = [
         Takes::Type,
         Takes::StructType,
         Takes::StructTypeOrValue,
@@ -152,6 +154,7 @@ impl Takes {
         Takes::ColumnIndex,
         Takes::FieldType,
         Takes::CharacterType,
+        Takes::Condition,
     ];
 
     /// The kind of argument that a host's key names, its name
@@ -206,6 +209,7 @@ impl Takes {
             Takes::Types => "types",
             Takes::FieldType => "field_type",
             Takes::CharacterType => "character_type",
+            Takes::Condition => "r8_condition",
         }
     }
 
@@ -317,6 +321,9 @@ impl Takes {
             Takes::CharacterType => {
                 "a character type, type_character(), such as type_character(pattern = \"^[a-z]+$\")"
             }
+            Takes::Condition => {
+                "the condition of an R8 error or warning, such as tryCatch(f(), error = identity) gives"
+            }
         }
     }
 
@@ -363,6 +370,7 @@ impl Takes {
             Takes::Types => "a named list of types",
             Takes::FieldType => "a field type",
             Takes::CharacterType => "a character type",
+            Takes::Condition => "an R8 condition",
         }
     }
 }

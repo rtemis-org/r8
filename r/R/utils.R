@@ -7,12 +7,12 @@
 #'
 #' The condition's call is the user's call that the frames give
 #' (`user_frame()`), the function that the user called, however deep the helper
-#' that raises; where the record names no function, its `function` is the
-#' qualified name of that call's function (`frame_function()`).
+#' that raises; where the record names no function, its `function_name` is
+#' the qualified name of that call's function (`frame_function()`).
 #'
 #' @param record List: The record, as the binding gives it (`r8_message()`):
-#'   `class`, `severity`, `message`, `code`, `function`, `headline`,
-#'   `expected`, `received`, `suggestions`, and `cause`.
+#'   `class`, `severity`, `kind`, `message`, `code`, `function_name`,
+#'   `headline`, `detail`, `expected`, `received`, `suggestions`, and `cause`.
 #' @param data List: Further fields of the condition, such as `problems`.
 #'
 #' @return `NULL`, invisibly, for a warning; an error does not return.
@@ -21,17 +21,18 @@
 #' @noRd
 r8_raise <- function(record, data = list()) {
   found <- user_frame(sys.nframe())
-  fun <- record[["function"]]
+  fun <- record[["function_name"]]
   if (is.null(fun) && found > 0L) {
     fun <- frame_function(sys.function(found))
   }
   fields <- c(
     record["message"],
     list(call = if (found > 0L) sys.call(found)),
-    record["code"],
-    list(`function` = fun),
+    record[c("code", "kind", "severity")],
+    list(function_name = fun),
     record[c(
       "headline",
+      "detail",
       "expected",
       "received",
       "suggestions",

@@ -1,6 +1,9 @@
 # R8 0.7.0
 
 - `print()` of a converter, of `int64()` and `json_ir()`, of `r8rust_signature()`, of a theme, and of a report writes through R8's text, in color in the console and in html in knitr; a converter lists its sources with base classes first, and a theme writes each role's name in its own style.
+- `r8diagnostic(cnd)` returns the record of an R8 error or warning as a value of `R8::Diagnostic`, whose `r8to_json()` is the record's JSON form: its code, kind, headline, the object received, each suggestion's call as a document that each host writes, and a value's problems by JSON Pointer.
+- The condition of an R8 error carries `kind`, `severity`, `detail`, and `function_name`, which replaces `function`, and each suggestion its `gloss`.
+- `type_option(type_json())` declares an optional JSON value: `null` reads as absent.
 - A type constructor's argument fails as any argument fails: `type_integer(min = 1.5)` and `type_double(min = NA)` raise `value_problems_argument`, both bounds of one side or `min_length` above `max_length` break a cross-argument rule, `type_vec(1)` raises `not_field_type`, and a pattern that does not compile raises `pattern_invalid` with the regex parser's error.
 - `r8theme(...)` takes the roles as its parameters, each a style of the type `R8::Style` (`color`, `bold`, `italic`): a misspelled member or a color that is not a hex code raises `value_problems_argument` with the nearest member, a name that is no role `unknown_parameter` with the nearest role, and an argument without a name `argument_unnamed`; `NA` clears a member.
 - `r8span(text, role)` with a line break in `text` gives a line for each line of `text`, each in the role.

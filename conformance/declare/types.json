@@ -226,7 +226,7 @@
     },
     {
       "id": "option-of-json",
-      "description": "An absent value and JSON `null` would be indistinguishable.",
+      "description": "An optional JSON value is a JSON value other than `null`, or absent: `null` reads as absence.",
       "op": "declare",
       "input": {
         "$ir": 1,
@@ -251,12 +251,7 @@
         ]
       },
       "expect": {
-        "errors": [
-          {
-            "code": "option_json",
-            "path": "/types/0/fields/0/type"
-          }
-        ]
+        "errors": []
       }
     },
     {
@@ -658,7 +653,10 @@
                 "type": {
                   "kind": "option",
                   "inner": {
-                    "kind": "json"
+                    "kind": "option",
+                    "inner": {
+                      "kind": "logical"
+                    }
                   }
                 }
               }
@@ -677,7 +675,7 @@
             "path": "/types/0/fields/0/type"
           },
           {
-            "code": "option_json",
+            "code": "option_option",
             "path": "/types/0/fields/1/type"
           }
         ]

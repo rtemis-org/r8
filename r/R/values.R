@@ -432,6 +432,186 @@ argument_rules <- function(fun, values) {
 } # /R8::.raise
 
 
+# %% r8diagnostic ----
+#' The record of an R8 error or warning
+#'
+#' Returns the record that an R8 condition carries as a value of the declared
+#' type `R8::Diagnostic`, which mirrors the record's JSON form member for
+#' member, so that `r8to_json(r8diagnostic(cnd))` is the record that the shell
+#' and an agent read: `code`; `kind` and `severity`; `function_name`, the
+#' qualified name of the function that refused; `headline`; `detail`;
+#' `expected`; `received`, the description of the object received; each
+#' suggestion's call document, which each host writes in its own syntax, and
+#' its gloss; `cause`; and `problems`, the problems of a value by code, path as
+#' a JSON Pointer, rule, and sentence.
+#'
+#' @param cnd The condition of an R8 error or warning, such as
+#'   `tryCatch(f(), error = identity)` gives.
+#'
+#' @return A value of `R8::Diagnostic`.
+#'
+#' @author EDG
+#' @export
+#'
+#' @examples
+#' cnd <- tryCatch(r8to_raven(1), error = identity)
+#' d <- r8diagnostic(cnd)
+#' d$code
+#' r8to_json(d)
+r8diagnostic <- function(cnd) {
+  if (!inherits(cnd, c("r8_error", "r8_warning")) || is.null(cnd[["code"]])) {
+    refuse_argument("cnd", cnd, "r8_condition")
+  }
+  r <- cnd[["received"]]
+  received <- if (!is.null(r)) {
+    type_diagnostic_received(
+      kind = r[["kind"]],
+      class = r[["class"]],
+      length = r[["length"]],
+      rows = r[["rows"]],
+      columns = r[["columns"]],
+      text = r[["text"]],
+      at = r[["at"]]
+    )
+  }
+  suggestions <- lapply(cnd[["suggestions"]], function(x) {
+    type_diagnostic_suggestion(
+      call = if (!is.null(x[["call"]])) r8_json_value(x[["call"]]),
+      gloss = x[["gloss"]] %||% ""
+    )
+  })
+  cause <- cnd[["cause"]]
+  p <- cnd[["problems"]]
+  given <- !is.null(p) && !is.null(p[["neutral_message"]])
+  column <- function(name, empty) if (given) p[[name]] else empty
+  type_diagnostic(
+    code = cnd[["code"]],
+    kind = cnd[["kind"]],
+    severity = cnd[["severity"]],
+    function_name = cnd[["function_name"]],
+    headline = cnd[["headline"]],
+    detail = cnd[["detail"]],
+    expected = cnd[["expected"]],
+    received = received,
+    suggestions = suggestions,
+    cause = if (!is.null(cause)) {
+      type_diagnostic_cause(
+        code = cause[["code"]],
+        headline = cause[["headline"]]
+      )
+    },
+    problems = type_diagnostic_problems(
+      code = column("code", character()),
+      path = column("path", character()),
+      rule = column("rule", character()),
+      rule_index = column("rule_index", integer()),
+      message = column("neutral_message", character()),
+      suggestion = column("suggestion", character())
+    )
+  )
+} # /R8::r8diagnostic
+
+
+# %% declare_diagnostic ----
+#' Declare the types of a record
+#'
+#' `R8::Diagnostic` and its members' types, which `.onLoad()` declares:
+#' `R8::DiagnosticReceived`, `R8::DiagnosticSuggestion`,
+#' `R8::DiagnosticCause`, and the table type `R8::DiagnosticProblems`.
+#'
+#' @return `NULL`, invisibly.
+#'
+#' @keywords internal
+#' @noRd
+declare_diagnostic <- function() {
+  ns <- topenv()
+  text <- type_option(type_character())
+  count <- type_option(type_integer(min = 0L))
+  assign(
+    "type_diagnostic_received",
+    new_struct(
+      "DiagnosticReceived",
+      fields = list(
+        kind = type_character(values = r8_received_kinds()),
+        class = text,
+        length = count,
+        rows = count,
+        columns = count,
+        text = text,
+        at = count
+      ),
+      description = "The object that a call received, as a record describes it."
+    ),
+    envir = ns
+  )
+  assign(
+    "type_diagnostic_suggestion",
+    new_struct(
+      "DiagnosticSuggestion",
+      fields = list(call = type_option(type_json()), gloss = type_character()),
+      description = "An action of a record: its call document, null for an action in words, and its gloss."
+    ),
+    envir = ns
+  )
+  assign(
+    "type_diagnostic_cause",
+    new_struct(
+      "DiagnosticCause",
+      fields = list(code = text, headline = type_character()),
+      description = "The error that caused an error of a function that R8 called."
+    ),
+    envir = ns
+  )
+  assign(
+    "type_diagnostic_problems",
+    new_table_type(
+      "DiagnosticProblems",
+      columns = list(
+        code = type_character(),
+        path = type_character(),
+        rule = text,
+        rule_index = count,
+        message = type_character(),
+        suggestion = text
+      ),
+      description = "The problems of a value, by code, path, rule, and sentence."
+    ),
+    envir = ns
+  )
+  assign(
+    "type_diagnostic",
+    new_struct(
+      "Diagnostic",
+      fields = list(
+        code = type_character(),
+        kind = type_character(values = r8_record_kinds()),
+        severity = type_character(values = c("error", "warning")),
+        function_name = text,
+        headline = type_character(),
+        detail = text,
+        expected = text,
+        received = type_option(type_diagnostic_received),
+        suggestions = type_vec(type_diagnostic_suggestion),
+        cause = type_option(type_diagnostic_cause),
+        problems = type_diagnostic_problems
+      ),
+      description = "The record of an R8 error or warning, as its JSON form holds it."
+    ),
+    envir = ns
+  )
+  invisible(NULL)
+} # /R8::declare_diagnostic
+
+
+# %% the types of a record ----
+# The types of a record, which declare_diagnostic() declares at load.
+type_diagnostic <- NULL
+type_diagnostic_received <- NULL
+type_diagnostic_suggestion <- NULL
+type_diagnostic_cause <- NULL
+type_diagnostic_problems <- NULL
+
+
 # %% .received ----
 #' The description of an R object in a record
 #'
@@ -482,7 +662,9 @@ logic_at <- function(x, pointer) {
 #' @param errors List: The problems, as the binding gives them, with `hint`.
 #'
 #' @return A data frame: `code`, `path`, `rule`, `rule_index`, `message`,
-#'   `where` (the path in R), `suggestion`, and `hint`, and, unless
+#'   `neutral_message` (the sentence under the neutral syntax, which
+#'   `r8diagnostic()` reads), `where` (the path in R), `suggestion`, and
+#'   `hint`, and, unless
 #'   the option `r8.show_values` is `FALSE`, the list column `diagnosis`.
 #'
 #' @keywords internal
@@ -495,6 +677,8 @@ problems_data <- function(errors) {
     rule = errors[["rule"]] %||% rep(NA_character_, n),
     rule_index = errors[["rule_index"]] %||% rep(NA_integer_, n),
     message = errors[["message"]] %||% character(),
+    neutral_message = errors[["neutral_message"]] %||%
+      (errors[["message"]] %||% character()),
     expected = errors[["expected"]] %||% rep(NA_character_, n),
     where = errors[["where"]] %||% rep(NA_character_, n),
     suggestion = errors[["suggestion"]] %||% rep(NA_character_, n),

@@ -560,6 +560,31 @@ r8_function_document <- function(name) .Call(wrap__r8_function_document, name)
 #' @noRd
 r8_field_type_json <- function(type) .Call(wrap__r8_field_type_json, type)
 
+#' The names of the kinds of a record, in the order of the core's
+#' `diagnostic::Kind::ALL`.
+#'
+#' @return Character.
+#' @keywords internal
+#' @noRd
+r8_record_kinds <- function() .Call(wrap__r8_record_kinds)
+
+#' The names of the kinds of an object that the line Received describes, in
+#' the order of the core's `diagnostic::Object::ALL`.
+#'
+#' @return Character.
+#' @keywords internal
+#' @noRd
+r8_received_kinds <- function() .Call(wrap__r8_received_kinds)
+
+#' A JSON text as R holds a value of `type_json()`: an object as a named
+#' list, an array as an unnamed list, and a number as a double.
+#'
+#' @param text Character: The JSON text.
+#' @return The R value.
+#' @keywords internal
+#' @noRd
+r8_json_value <- function(text) .Call(wrap__r8_json_value, text)
+
 #' The description of an R object, as the line Received of a message words it.
 #'
 #' @param x Object.

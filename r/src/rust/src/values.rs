@@ -1491,6 +1491,20 @@ pub(crate) fn errors_list(errors: &[ValueError]) -> List {
             None => e.message.clone(),
         })
         .collect();
+    // The sentence under the neutral syntax, which the JSON form of a record
+    // holds.
+    let neutral: Vec<String> = errors
+        .iter()
+        .map(|e| match &e.problem {
+            Some(p) => p.sentence(
+                &e.segments,
+                e.found.as_ref(),
+                e.suggestion.as_deref(),
+                &rtemis_r8::problem::Neutral,
+            ),
+            None => e.message.clone(),
+        })
+        .collect();
     let where_: Vec<String> = errors.iter().map(|e| r_path(&e.segments)).collect();
     let suggestion: Vec<Option<String>> = errors.iter().map(|e| e.suggestion.clone()).collect();
     let diagnosis = List::from_values(
@@ -1513,6 +1527,7 @@ pub(crate) fn errors_list(errors: &[ValueError]) -> List {
             "rule",
             "rule_index",
             "message",
+            "neutral_message",
             "where",
             "suggestion",
             "diagnosis",
@@ -1532,6 +1547,7 @@ pub(crate) fn errors_list(errors: &[ValueError]) -> List {
             Robj::from(rule),
             Robj::from(rule_index),
             Robj::from(message),
+            Robj::from(neutral),
             Robj::from(where_),
             Robj::from(suggestion),
             Robj::from(diagnosis),

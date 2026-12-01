@@ -522,12 +522,6 @@ impl Checker<'_> {
                         "`type_option(type_option(T))` has two meanings of absent; declare `type_option(T)`"
                             .to_string(),
                     ),
-                    FieldType::Json => self.report(
-                        "option_json",
-                        path,
-                        "`type_option(type_json())` cannot tell an absent value from JSON `null`"
-                            .to_string(),
-                    ),
                     FieldType::HostClass { .. } if at_field => return,
                     _ => {}
                 }

@@ -778,7 +778,7 @@ pub unsafe extern "C" fn r8_extract(v: SEXP, indx: SEXP) -> SEXP {
             ($from:expr, $to:expr, $na:expr) => {{
                 let (from, to) = ($from, $to);
                 if sexptype(indx) == SEXPTYPE::INTSXP {
-                    let at = std::slice::from_raw_parts(q.cast::<i32>(), m);
+                    let at = crate::rview::slice(q.cast::<i32>(), m);
                     for (k, &i) in at.iter().enumerate() {
                         let i = i as u32 as usize;
                         *to.add(k) = if i.wrapping_sub(1) < n && i <= i32::MAX as usize {
@@ -788,7 +788,7 @@ pub unsafe extern "C" fn r8_extract(v: SEXP, indx: SEXP) -> SEXP {
                         };
                     }
                 } else {
-                    let at = std::slice::from_raw_parts(q.cast::<f64>(), m);
+                    let at = crate::rview::slice(q.cast::<f64>(), m);
                     for (k, &i) in at.iter().enumerate() {
                         *to.add(k) = if i >= 1.0 && i < n as f64 + 1.0 {
                             *from.add(i as usize - 1)
@@ -826,7 +826,7 @@ pub unsafe extern "C" fn r8_extreme(v: SEXP, greatest: i32, out: *mut f64) -> i3
     const LANES: usize = 16;
     let found = match sexptype(v) {
         SEXPTYPE::REALSXP => {
-            let x = unsafe { std::slice::from_raw_parts(p.cast::<f64>(), n) };
+            let x = unsafe { crate::rview::slice(p.cast::<f64>(), n) };
             let sign = if greatest != 0 { -1.0 } else { 1.0 };
             let mut least = [f64::INFINITY; LANES];
             let mut nan = false;
@@ -851,7 +851,7 @@ pub unsafe extern "C" fn r8_extreme(v: SEXP, greatest: i32, out: *mut f64) -> i3
                 .filter(|x| *x != 0.0)
         }
         SEXPTYPE::INTSXP => {
-            let x = unsafe { std::slice::from_raw_parts(p.cast::<i32>(), n) };
+            let x = unsafe { crate::rview::slice(p.cast::<i32>(), n) };
             let (mut low, mut high) = (i32::MAX, i32::MIN);
             for &v in x {
                 low = low.min(v);
@@ -895,7 +895,7 @@ fn ints(x: SEXP) -> Cow<'static, [i32]> {
     let len = xlen(x);
     let p = unsafe { DATAPTR_OR_NULL(x) };
     if !p.is_null() {
-        return Cow::Borrowed(unsafe { std::slice::from_raw_parts(p.cast::<i32>(), len) });
+        return Cow::Borrowed(unsafe { crate::rview::slice(p.cast::<i32>(), len) });
     }
     let logical = sexptype(x) == SEXPTYPE::LGLSXP;
     Cow::Owned(
@@ -916,7 +916,7 @@ fn doubles(x: SEXP) -> Cow<'static, [f64]> {
     let len = xlen(x);
     let p = unsafe { DATAPTR_OR_NULL(x) };
     if !p.is_null() {
-        return Cow::Borrowed(unsafe { std::slice::from_raw_parts(p.cast::<f64>(), len) });
+        return Cow::Borrowed(unsafe { crate::rview::slice(p.cast::<f64>(), len) });
     }
     Cow::Owned(
         (0..len)
@@ -2080,7 +2080,7 @@ fn sort_keys(x: SEXP, descending: bool) -> Vec<u64> {
             if p.is_null() {
                 out.extend((0..n).map(|i| key(unsafe { REAL_ELT(x, i as R_xlen_t) })));
             } else {
-                let s = unsafe { std::slice::from_raw_parts(p.cast::<f64>(), n) };
+                let s = unsafe { crate::rview::slice(p.cast::<f64>(), n) };
                 out.extend(s.iter().map(|&v| key(v)));
             }
         }
@@ -2104,7 +2104,7 @@ fn sort_keys(x: SEXP, descending: bool) -> Vec<u64> {
                     })
                 }));
             } else {
-                let s = unsafe { std::slice::from_raw_parts(p.cast::<i32>(), n) };
+                let s = unsafe { crate::rview::slice(p.cast::<i32>(), n) };
                 out.extend(s.iter().map(|&v| key(v)));
             }
         }
@@ -3190,7 +3190,7 @@ impl rtemis_r8::rules::calc::Output for RColumns {
         let p = unsafe { REAL(v.get()) };
         self.vectors[at] = Some(v);
         // The vector lives in `vectors`, protected, until the column is taken.
-        Some(unsafe { std::slice::from_raw_parts_mut(p, n) })
+        Some(unsafe { crate::rview::slice_mut(p, n) })
     }
 }
 

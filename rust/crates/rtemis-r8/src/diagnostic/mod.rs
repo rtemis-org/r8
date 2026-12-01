@@ -130,29 +130,30 @@ impl Kind {
         }
     }
 
+    /// Every kind, in the order of this enum.
+    pub const ALL: [Kind; 17] = [
+        Kind::Declaration,
+        Kind::Argument,
+        Kind::Value,
+        Kind::Type,
+        Kind::Result,
+        Kind::Dispatch,
+        Kind::Text,
+        Kind::File,
+        Kind::Compiled,
+        Kind::Panic,
+        Kind::CodecMissing,
+        Kind::OtherDeclaration,
+        Kind::OtherDeclarationDispatch,
+        Kind::Stale,
+        Kind::Operation,
+        Kind::Called,
+        Kind::Internal,
+    ];
+
     /// The kind of the name `name` ([`Kind::name`]).
     pub fn from_name(name: &str) -> Option<Kind> {
-        [
-            Kind::Declaration,
-            Kind::Argument,
-            Kind::Value,
-            Kind::Type,
-            Kind::Result,
-            Kind::Dispatch,
-            Kind::Text,
-            Kind::File,
-            Kind::Compiled,
-            Kind::Panic,
-            Kind::CodecMissing,
-            Kind::OtherDeclaration,
-            Kind::OtherDeclarationDispatch,
-            Kind::Stale,
-            Kind::Operation,
-            Kind::Called,
-            Kind::Internal,
-        ]
-        .into_iter()
-        .find(|k| k.name() == name)
+        Kind::ALL.into_iter().find(|k| k.name() == name)
     }
 
     /// The condition classes of the kind at `severity`, the most specific
@@ -272,6 +273,58 @@ impl Cause {
             Some(c) => format!("{} [{c}]", self.headline),
             None => self.headline.clone(),
         }
+    }
+}
+
+/// A problem of a value, as the JSON form of a record holds it: its code, its
+/// place as a JSON Pointer, the rule that it breaks by its ID and position, its
+/// sentence under the neutral syntax, and the nearest allowed value or name.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct ProblemRow {
+    /// The problem's code, such as `below_min`.
+    pub code: String,
+    /// The place, a JSON Pointer such as `/w/1`.
+    pub path: String,
+    /// The ID of the rule that the value breaks.
+    pub rule: Option<String>,
+    /// The position of that rule among the type's rules, from 0.
+    pub rule_index: Option<u64>,
+    /// The sentence of the problem under the neutral syntax.
+    pub message: String,
+    /// The nearest allowed value or name.
+    pub suggestion: Option<String>,
+}
+
+impl ProblemRow {
+    /// The rows `rows` in the JSON form of a table of R8: its number of rows
+    /// as `$length`, and a column for each member.
+    pub fn table(rows: &[ProblemRow]) -> Value {
+        serde_json::json!({
+            "$length": rows.len(),
+            "code": rows.iter().map(|r| r.code.as_str()).collect::<Vec<_>>(),
+            "path": rows.iter().map(|r| r.path.as_str()).collect::<Vec<_>>(),
+            "rule": rows.iter().map(|r| r.rule.as_deref()).collect::<Vec<_>>(),
+            "rule_index": rows.iter().map(|r| r.rule_index).collect::<Vec<_>>(),
+            "message": rows.iter().map(|r| r.message.as_str()).collect::<Vec<_>>(),
+            "suggestion": rows.iter().map(|r| r.suggestion.as_deref()).collect::<Vec<_>>(),
+        })
+    }
+
+    /// The rows of a table in its JSON form ([`ProblemRow::table`]).
+    pub fn from_table(v: &Value) -> Vec<ProblemRow> {
+        let n = v.get("$length").and_then(Value::as_u64).unwrap_or(0) as usize;
+        let at = |k: &str, i: usize| v.get(k).and_then(|c| c.get(i));
+        let text = |k: &str, i: usize| at(k, i).and_then(Value::as_str).map(String::from);
+        (0..n)
+            .map(|i| ProblemRow {
+                code: text("code", i).unwrap_or_default(),
+                path: text("path", i).unwrap_or_default(),
+                rule: text("rule", i),
+                rule_index: at("rule_index", i).and_then(Value::as_u64),
+                message: text("message", i).unwrap_or_default(),
+                suggestion: text("suggestion", i),
+            })
+            .collect()
     }
 }
 
@@ -397,27 +450,15 @@ impl Received {
     /// The description as a JSON object: `kind`, and `class`, `length`,
     /// `rows`, `columns`, and `text` where they apply.
     pub fn to_json(&self) -> Value {
-        let mut m = serde_json::Map::new();
-        m.insert("kind".into(), Value::from(self.object.name()));
-        if let Some(c) = &self.class {
-            m.insert("class".into(), Value::from(c.as_str()));
-        }
-        for (k, v) in [
-            ("length", self.length),
-            ("rows", self.rows),
-            ("columns", self.columns),
-        ] {
-            if let Some(v) = v {
-                m.insert(k.into(), Value::from(v));
-            }
-        }
-        if let Some(t) = &self.text {
-            m.insert("text".into(), Value::from(t.as_str()));
-        }
-        if let Some(a) = self.at {
-            m.insert("at".into(), Value::from(a));
-        }
-        Value::Object(m)
+        serde_json::json!({
+            "kind": self.object.name(),
+            "class": self.class,
+            "length": self.length,
+            "rows": self.rows,
+            "columns": self.columns,
+            "text": self.text,
+            "at": self.at,
+        })
     }
 
     /// The description of the JSON text of its object ([`Received::to_json`]).
@@ -580,7 +621,7 @@ pub struct Diagnostic {
     /// The actions that the runtime computes, each a line.
     pub suggestions: Vec<Suggestion>,
     /// The problems of a value.
-    pub problems: Vec<crate::validate::ValueError>,
+    pub problems: Vec<ProblemRow>,
     /// The error that caused an error of a called function.
     pub cause: Option<Cause>,
 }
@@ -714,7 +755,7 @@ impl Diagnostic {
             "code": self.code,
             "kind": self.kind.name(),
             "severity": self.severity.name(),
-            "function": text(&self.function),
+            "function_name": text(&self.function),
             "headline": self.headline,
             "detail": text(&self.detail),
             "expected": text(&self.expected),
@@ -727,11 +768,11 @@ impl Diagnostic {
                 "code": text(&c.code),
                 "headline": c.headline,
             })),
+            "problems": ProblemRow::table(&self.problems),
         })
     }
 
-    /// The record of its JSON object ([`Diagnostic::to_json`]), without
-    /// problems.
+    /// The record of its JSON object ([`Diagnostic::to_json`]).
     pub fn from_json(v: &Value) -> Option<Diagnostic> {
         let text = |k: &str| v.get(k).and_then(Value::as_str).map(String::from);
         let severity = match v.get("severity")?.as_str()? {
@@ -742,7 +783,7 @@ impl Diagnostic {
             code: text("code")?,
             kind: Kind::from_name(v.get("kind")?.as_str()?)?,
             severity,
-            function: text("function"),
+            function: text("function_name"),
             headline: text("headline")?,
             detail: text("detail"),
             expected: text("expected"),
@@ -763,7 +804,10 @@ impl Diagnostic {
                         .collect()
                 })
                 .unwrap_or_default(),
-            problems: Vec::new(),
+            problems: v
+                .get("problems")
+                .map(ProblemRow::from_table)
+                .unwrap_or_default(),
             cause: v.get("cause").filter(|c| !c.is_null()).map(|c| Cause {
                 code: c.get("code").and_then(Value::as_str).map(String::from),
                 headline: c

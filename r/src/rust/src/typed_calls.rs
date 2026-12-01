@@ -276,7 +276,7 @@ unsafe fn copy_rows<T: Copy>(
     to: *mut T,
     element: impl Fn(SEXP, R_xlen_t) -> T,
 ) {
-    let to = unsafe { std::slice::from_raw_parts_mut(to, rows.len()) };
+    let to = unsafe { crate::rview::slice_mut(to, rows.len()) };
     match crate::rview::data::<T>(x) {
         Some(from) => {
             for (t, &r) in to.iter_mut().zip(rows) {

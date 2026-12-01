@@ -10,10 +10,33 @@ default:
 
 # rustfmt check, clippy with warnings as errors, and tests of the workspace crates
 [working-directory: "rust"]
-rust-check:
+rust-check: prune
     cargo fmt --all --check
     cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
     cargo test --workspace --all-features --locked
+
+# The Cargo build directories of the repository, each marked by the
+# .rustc_info.json that every cargo command writes at its root: target/ and the
+# builds under it, the workspace's rust/target, and the directories that an
+# editor's checks or a direct cargo command leave in the binding crates and the
+# test packages
+[private]
+build-dirs:
+    @find . -name .rustc_info.json -not -path '*/node_modules/*' -not -path './.git/*' -exec dirname {} \; 2>/dev/null | sort
+
+# The size of each build directory
+target-size:
+    @just build-dirs | xargs du -sh 2>/dev/null | sort -h
+
+# Remove the build artifacts that no build has touched in `days` days from
+# every build directory (their profile directories' deps, incremental, build,
+# and .fingerprint); a later build rebuilds what it needs. rust-check, and in
+# r/ and r-io/ install and rust-check, run it first.
+prune days="7":
+    @just build-dirs | while read -r d; do \
+        find "$d" -type f \( -path '*/debug/*' -o -path '*/release/*' \) \( -path '*/deps/*' -o -path '*/incremental/*' -o -path '*/build/*' -o -path '*/.fingerprint/*' \) -mtime +{{ days }} -delete 2>/dev/null; \
+        find "$d" -mindepth 2 -type d -empty \( -path '*/debug/*' -o -path '*/release/*' \) -delete 2>/dev/null; \
+    done; true
 
 # Format the workspace crates
 [working-directory: "rust"]

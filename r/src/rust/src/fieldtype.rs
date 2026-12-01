@@ -51,11 +51,9 @@ fn numbers(x: SEXP, arg: &'static str) -> Built<Option<Vec<f64>>> {
     }
     let n = xlen(x);
     match sexptype(x) {
-        SEXPTYPE::REALSXP => Ok(Some(
-            unsafe { std::slice::from_raw_parts(REAL(x), n) }.to_vec(),
-        )),
+        SEXPTYPE::REALSXP => Ok(Some(unsafe { crate::rview::slice(REAL(x), n) }.to_vec())),
         SEXPTYPE::INTSXP => Ok(Some(
-            unsafe { std::slice::from_raw_parts(INTEGER(x), n) }
+            unsafe { crate::rview::slice(INTEGER(x), n) }
                 .iter()
                 .map(|&i| {
                     if i == NA_INTEGER {
