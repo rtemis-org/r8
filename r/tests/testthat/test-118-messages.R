@@ -402,16 +402,18 @@ test_that("an index, an expression, and an altered object name what is at fault"
       "  Received:   3, at element 1"
     )
   )
+  # A column asked for twice fails the declared type of `columns`, distinct
+  # strings.
   e <- tryCatch(r8select(x, c("sex", "weight", "sex")), error = identity)
-  expect_identical(e$code, "index_repeated")
+  expect_identical(e$code, "value_problems_argument")
   expect_match(
     conditionMessage(e),
-    "`columns` asks for column `sex` twice",
+    "`columns`: 1 value at `columns[[3]]` [not_unique]",
     fixed = TRUE
   )
   expect_match(
     conditionMessage(e),
-    "the text \"sex\", at element 3",
+    "Expected:   a value that no other element holds",
     fixed = TRUE
   )
   # An expression that does not fit the columns names each problem, the

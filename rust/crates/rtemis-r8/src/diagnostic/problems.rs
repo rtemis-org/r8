@@ -210,7 +210,18 @@ impl Item {
                 item.received = Some(format!("a value of `{t}`"));
             }
             Problem::Text(t) if e.code == "not_unique" => {
-                item.expected = "a value that no other row holds".to_string();
+                // A cell of a table's column, whose path names the column, or an
+                // element of a vector.
+                let column = e
+                    .segments
+                    .iter()
+                    .any(|g| matches!(g, crate::problem::Segment::Column(_)));
+                item.expected = if column {
+                    "a value that no other row holds"
+                } else {
+                    "a value that no other element holds"
+                }
+                .to_string();
                 if item.received.is_none() {
                     item.received = Some(t.clone());
                 }

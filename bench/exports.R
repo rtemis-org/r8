@@ -2,7 +2,7 @@
 # ::r8 bench::
 # 2026- EDG rtemis.org
 
-# The time of a call of `r8select()` of a table of 10 rows and 4 columns, two
+# The time of a call of `r8select()` of a table of `rows` rows and 4 columns, two
 # columns selected, in the forms that an export of R8 can take: R8's export, a
 # plain function whose checks are R code; the same body without the checks; a
 # typed function (`new_function()`) of that body in R, whose parameters `x` and
@@ -14,8 +14,8 @@
 # `r8_bench_select_body()` that registers a compiled body of the selection under
 # the function's key; and the binding's routine alone, through `.Call()`. Each row is the minimum of `rounds` rounds of a byte-compiled loop,
 # all in one process.
-# Usage: Rscript bench/exports.R lib [rounds], with the release build of R8
-# installed in the library `lib`.
+# Usage: Rscript bench/exports.R lib [rounds] [rows], with the release build of R8
+# installed in the library `lib`; `rows`, 10 by default, the rows of the table.
 # spec: R8/class-system#typed-functions
 
 arg <- commandArgs(trailingOnly = TRUE)
@@ -24,16 +24,17 @@ if (length(arg) == 0L) {
 }
 .libPaths(c(arg[[1L]], .libPaths()))
 rounds <- if (length(arg) > 1L) as.integer(arg[[2L]]) else 11L
+n_rows <- if (length(arg) > 2L) as.integer(arg[[3L]]) else 10L
 suppressPackageStartupMessages(library(R8))
 options(r8.namespace = "benchexports")
 cf <- compiler::cmpfun
 ns <- asNamespace("R8")
 
 r <- Raven(
-  a = as.double(1:10),
-  b = 1:10,
-  c = letters[1:10],
-  d = rep(c(TRUE, FALSE), 5L)
+  a = as.double(seq_len(n_rows)),
+  b = seq_len(n_rows),
+  c = rep_len(letters, n_rows),
+  d = rep_len(c(TRUE, FALSE), n_rows)
 )
 cols <- c("a", "c")
 

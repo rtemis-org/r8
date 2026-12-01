@@ -54,6 +54,10 @@
 .r8_c_native <- NULL
 .r8_c_value <- NULL
 
+# The native symbol of the C routine `previewing`, which sets whether calls run
+# for r8preview(), bound when the package loads.
+.r8_c_previewing <- NULL
+
 # Trait objects by qualified name, for the impls of compiled code.
 .r8_traits <- new.env(parent = emptyenv())
 

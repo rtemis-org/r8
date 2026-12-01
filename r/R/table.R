@@ -1233,22 +1233,63 @@ r8filter <- function(x, rule, n_threads = NULL) {
 # %% r8select ----
 #' @rdname r8filter
 #' @export
-r8select <- function(x, columns) {
-  check_table(x)
-  columns <- table_columns_arg(
-    x,
-    columns,
-    substitute(columns),
-    parent.frame(),
-    "columns",
-    substitute(x)
+r8select <- function(
+  x = arg(type_dyn(Table), description = "A value of a table."),
+  columns = arg_vec(
+    type_character(),
+    unique = TRUE,
+    columns_of = "x",
+    description = "The columns, by name, each once."
   )
-  res <- table_result(r8_table_get(x, NULL, columns, 1L, c(NA, "columns")), x)
-  if (previewing()) {
-    preview_table(res, names(res), nrow(x))
-  }
-  res
+) {
+  rust()
 } # /R8::r8select
+
+
+# %% OWN_FUNCTIONS ----
+# The exports of R8 whose bodies are in Rust, which `.onLoad` declares from
+# their functions in R8's namespace (`declare_exports()`): by the export's
+# name, its name in the IR, its description, and its return type, an
+# expression evaluated at load.
+OWN_FUNCTIONS <- list(
+  r8select = list(
+    name = "select",
+    description = "The columns of a table, by name.",
+    return_type = quote(type_dyn(Table))
+  )
+)
+
+
+# %% declare_exports ----
+#' Declare R8's exports whose bodies are in Rust
+#'
+#' Replaces each function of `OWN_FUNCTIONS` in R8's namespace, whose body is
+#' `rust()`, with the typed function that [new_function()] declares of it, and
+#' registers their bodies in Rust (`r8_register_own()`), which refuses a body
+#' whose parameters differ from its function's.
+#'
+#' @param ns Environment: R8's namespace, before it is locked.
+#'
+#' @return `NULL`, invisibly.
+#'
+#' @keywords internal
+#' @noRd
+declare_exports <- function(ns) {
+  declared <- character()
+  for (export in names(OWN_FUNCTIONS)) {
+    row <- OWN_FUNCTIONS[[export]]
+    f <- new_function(
+      row[["name"]],
+      get(export, envir = ns),
+      return_type = eval(row[["return_type"]], ns),
+      description = row[["description"]]
+    )
+    assign(export, f, envir = ns)
+    declared <- c(declared, attr(f, "r8_function"))
+  }
+  r8_register_own(declared)
+  invisible(NULL)
+} # /R8::declare_exports
 
 
 # %% [<-.r8_table ----

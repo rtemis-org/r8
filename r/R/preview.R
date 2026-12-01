@@ -43,6 +43,24 @@ previewed <- function(result, rows_after) {
 } # /R8::previewed
 
 
+# %% previewed_from ----
+#' Stop a call with the description of a preview body
+#'
+#' The routine `native` calls it with what the preview body of a function of R8
+#' whose body is in Rust gives.
+#'
+#' @param description List: `result` and `rows_after`, as `previewed()` takes
+#'   them.
+#'
+#' @return No return; signals a condition of class `r8_previewed`.
+#'
+#' @keywords internal
+#' @noRd
+previewed_from <- function(description) {
+  previewed(description[["result"]], description[["rows_after"]])
+} # /R8::previewed_from
+
+
 # %% preview_result ----
 #' The columns of a result, for previewed()
 #'
@@ -328,7 +346,15 @@ r8preview <- function(call) {
   check_table(x)
   before <- .r8_watch[["previewing"]]
   .r8_watch[["previewing"]] <- TRUE
-  on.exit(.r8_watch[["previewing"]] <- before, add = TRUE)
+  # The flag of R8's C code, which a function of R8 whose body is in Rust reads.
+  before_c <- .Call(.r8_c_previewing, TRUE)
+  on.exit(
+    {
+      .r8_watch[["previewing"]] <- before
+      .Call(.r8_c_previewing, before_c)
+    },
+    add = TRUE
+  )
   ended <- tryCatch(
     {
       eval(run, frame)
@@ -337,6 +363,7 @@ r8preview <- function(call) {
     r8_previewed = identity
   )
   .r8_watch[["previewing"]] <- before
+  .Call(.r8_c_previewing, before_c)
   changes_of(
     x,
     ended[["result"]],

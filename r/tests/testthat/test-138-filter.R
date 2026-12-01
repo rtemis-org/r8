@@ -309,7 +309,7 @@ test_that("r8select() gives columns by name, and x[, j] by position", {
   expect_identical(names(r8select(x, c("sex", "age"))), c("sex", "age"))
   expect_identical(names(x[, 2:1]), c("age", "row"))
   refuses(r8select(x, "Age"), "unknown_column")
-  refuses(r8select(x, c("age", "age")), "index_repeated")
+  refuses(r8select(x, c("age", "age")), "value_problems_argument")
   e <- expect_error(
     r8select(x, 2:1),
     class = "r8_error_value_problems_argument"
@@ -321,7 +321,7 @@ test_that("r8select() gives columns by name, and x[, j] by position", {
       "  `columns` [r_type]\n",
       "    Expected:   a character vector\n",
       "    Received:   an integer vector\n",
-      "  Suggestion: names(x)[2:1] gives the names of the columns at these positions"
+      "  Suggestion: columns = c(\"age\", \"row\") names the columns at these positions"
     )
   )
   for (bad in list(-1, 99, NA_real_)) {

@@ -1501,6 +1501,109 @@ fn table_get(x: Robj, i: Robj, j: Robj, rows_arg: &str, columns_arg: &str) -> Re
     })
 }
 
+/// The row of `r8select()` among R8's functions whose bodies are in Rust
+/// (`crate::exports::r8_register_own()`).
+pub(crate) const SELECT: crate::exports::Own = crate::exports::Own {
+    name: "R8::select",
+    params: &["x", "columns"],
+    body: select_body,
+    preview: Some(select_preview),
+};
+
+/// The columns `columns` of the table `x`, the arguments of `r8select()`,
+/// which the routine `native` checked: `x` a value of a table and `columns`
+/// distinct strings. A refusal, such as a name that is no column, is the
+/// slot's (`crate::exports::refused()`).
+fn selected(argv: *const rtemis_r8::abi::Sexp, n: usize) -> Option<Result<Robj>> {
+    if n != 2 {
+        return None;
+    }
+    let (x, j) = unsafe { (*argv as SEXP, *argv.add(1) as SEXP) };
+    Some(with_threads(1, || {
+        table_get(
+            unsafe { Robj::from_sexp(x) },
+            Robj::from(()),
+            unsafe { Robj::from_sexp(j) },
+            "i",
+            "columns",
+        )
+    }))
+}
+
+/// Whether `v` is a refusal of `table_get()`.
+fn is_refusal(v: &Robj) -> bool {
+    let x = unsafe { v.get() };
+    inherits(x, "r8_refused") || inherits(x, "r8_problems")
+}
+
+/// The body of `r8select()`.
+///
+/// # Safety
+///
+/// R8's routine `native` calls it with the two checked arguments.
+unsafe extern "C" fn select_body(
+    _inputs: *const rtemis_r8::abi::CallInputs,
+    argv: *const rtemis_r8::abi::Sexp,
+    n: usize,
+    result: *mut rtemis_r8::abi::Sexp,
+    err: *mut rtemis_r8::abi::Error,
+) -> rtemis_r8::abi::Status {
+    match selected(argv, n) {
+        Some(Ok(v)) if is_refusal(&v) => crate::exports::refused(v, err),
+        Some(Ok(v)) => {
+            unsafe { *result = v.get() as rtemis_r8::abi::Sexp };
+            rtemis_r8::abi::OK
+        }
+        _ => rtemis_r8::abi::ERROR,
+    }
+}
+
+/// The preview body of `r8select()`: what the call would change, for
+/// `r8preview()`, a list of `result`, the selected columns with `name`,
+/// `from`, the column of `x` each comes from, `type`, and `replaced`, and
+/// `rows_after`, the rows of `x`. The selection shares the columns of `x`.
+///
+/// # Safety
+///
+/// R8's routine `native` calls it with the two checked arguments.
+unsafe extern "C" fn select_preview(
+    _inputs: *const rtemis_r8::abi::CallInputs,
+    argv: *const rtemis_r8::abi::Sexp,
+    n: usize,
+    result: *mut rtemis_r8::abi::Sexp,
+    err: *mut rtemis_r8::abi::Error,
+) -> rtemis_r8::abi::Status {
+    let v = match selected(argv, n) {
+        Some(Ok(v)) if is_refusal(&v) => return crate::exports::refused(v, err),
+        Some(Ok(v)) => v,
+        _ => return rtemis_r8::abi::ERROR,
+    };
+    let rows = Held::of(unsafe { *argv as SEXP })
+        .map(|h| h.rows as f64)
+        .ok();
+    let Ok(columns) = r8_table_columns(v) else {
+        return rtemis_r8::abi::ERROR;
+    };
+    let name = columns.dollar("name").unwrap_or_default();
+    let ty = columns.dollar("type").unwrap_or_default();
+    let k = name.len();
+    let changes = List::from_names_and_values(
+        ["name", "from", "type", "replaced"],
+        [name.clone(), name, ty, Robj::from(vec![false; k])],
+    );
+    let Ok(changes) = changes else {
+        return rtemis_r8::abi::ERROR;
+    };
+    let description = list!(
+        result = changes,
+        rows_after = rows.map_or(Robj::from(()), Robj::from)
+    );
+    let out: Robj = description.into();
+    // The routine `native` protects the result as the body returns.
+    unsafe { *result = out.get() as rtemis_r8::abi::Sexp };
+    rtemis_r8::abi::OK
+}
+
 /// The table value `x` without the columns `j`.
 ///
 /// @param x A value of a table.

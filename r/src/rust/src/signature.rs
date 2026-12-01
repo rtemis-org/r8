@@ -1329,19 +1329,22 @@ fn columns_suggestions(sig: &Signature, list: SEXP) -> Vec<String> {
             continue;
         }
         let n = xlen(x);
+        if !(1..=8).contains(&n) {
+            continue;
+        }
+        // Read element by element, which serves an ALTREP vector such as `1:2`.
         let positions: Option<Vec<usize>> = match sexptype(x) {
-            SEXPTYPE::INTSXP => {
-                data::<i32>(x).map(|v| v.iter().filter(|&&p| p > 0).map(|&p| p as usize).collect())
-            }
-            SEXPTYPE::REALSXP => data::<f64>(x).map(|v| {
-                v.iter()
-                    .filter(|p| p.fract() == 0.0 && **p >= 1.0)
-                    .map(|&p| p as usize)
-                    .collect()
-            }),
+            SEXPTYPE::INTSXP => (0..n)
+                .map(|k| unsafe { extendr_ffi::INTEGER_ELT(x, k as isize) })
+                .map(|p| (p > 0).then_some(p as usize))
+                .collect(),
+            SEXPTYPE::REALSXP => (0..n)
+                .map(|k| unsafe { extendr_ffi::REAL_ELT(x, k as isize) })
+                .map(|p| (p.fract() == 0.0 && p >= 1.0).then_some(p as usize))
+                .collect(),
             _ => None,
         };
-        let Some(positions) = positions.filter(|p| p.len() == n && (1..=8).contains(&n)) else {
+        let Some(positions) = positions else {
             continue;
         };
         let columns: Option<Vec<serde_json::Value>> = positions
@@ -1645,7 +1648,14 @@ fn r8_function_text(
     let d = defaults_of(&defaults);
     let (sig, rules) = match docs.function_of(&q) {
         Some(f) => (
-            callable_signature(f.name.as_str(), &f.params, &[], f.return_type.as_ref(), &d),
+            // The call as R names the function: `r8select` for `R8::select`.
+            callable_signature(
+                &rtemis_r8::problem::r::r_function(&q.to_string()),
+                &f.params,
+                &[],
+                f.return_type.as_ref(),
+                &d,
+            ),
             f.rules
                 .iter()
                 .map(|r| {

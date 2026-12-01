@@ -243,7 +243,11 @@ test_that("positions where names are taken fail as an argument, whatever the tab
     r8select(r, 1:2),
     class = "r8_error_value_problems_argument"
   )
-  expect_match(conditionMessage(e), "names(r)[1:2]", fixed = TRUE)
+  expect_match(
+    conditionMessage(e),
+    'columns = c("a", "b") names the columns at these positions',
+    fixed = TRUE
+  )
 })
 
 test_that("Table admits a value of any table and nothing else", {

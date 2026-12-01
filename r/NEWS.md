@@ -1,5 +1,6 @@
 # R8 0.7.0
 
+- `r8select()` is a typed function, `R8::select`, whose body is in Rust: `print(r8select)` shows its types, `r8to_json_schema(r8select)` writes its schema, and a call takes about a third of the time. A column asked for twice, an argument that is no table, and positions in place of names fail as typed arguments, with the names at those positions as the suggestion.
 - `arg(..., columns_of = "x")` declares that a parameter's strings name columns of the earlier table parameter `x`; the schema writes it as `x-r8.columns_of`, and `print()` shows it. On R 4.6, bare names of columns in such an argument raise `index_reads_column` with the names as strings, and positions in its place close the error with the names at those positions. Records of declarations have format 12; packages built with an earlier R8 are reinstalled.
 - `new_trait(name, methods = list())` declares a trait without methods, which marks a family of types that `type_dyn()` reads by `tag`.
 - The standard trait `Table`, which R8 implements for every table type and no other package implements: a parameter of `type_dyn(Table)` takes a value of any table and no data frame, and an impl of `Table` is refused with `impl_sealed`.

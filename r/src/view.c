@@ -1210,6 +1210,21 @@ static SEXP r8_check_call(SEXP env, SEXP key, SEXP dispatch) {
 }
 
 int r8_native_function(SEXP key, R8MethodFn *call, const SEXP **params);
+R8MethodFn r8_native_preview(SEXP key);
+SEXP r8_own_refused(void);
+
+// Whether a call runs for r8preview(), which sets it through the routine
+// `previewing`: a body of R8 with a preview body then describes what the call
+// would change in place of making it.
+static int r8_preview_on = 0;
+
+// Sets whether calls run for r8preview(); returns the setting before.
+// spec: R8/io#a-preview-of-changes
+static SEXP r8_previewing(SEXP on) {
+  int before = r8_preview_on;
+  r8_preview_on = Rf_asLogical(on) == 1;
+  return Rf_ScalarLogical(before);
+}
 
 // The result `value` of the typed function `key`, checked against its return
 // type, in its stored form; R8's `result_abort()` raises the error.
@@ -1336,6 +1351,11 @@ static SEXP r8_native(SEXP env, SEXP key, SEXP dispatch) {
               R_NilValue, r8_namespace(dispatch));
   }
   call = now;
+  // For r8preview(), the preview body of a function of R8 describes the call.
+  R8MethodFn preview = r8_preview_on ? r8_native_preview(key) : NULL;
+  if (preview != NULL) {
+    call = preview;
+  }
   const SEXP *argv = n > 0 ? (const SEXP *) R_alloc((size_t) n, sizeof(SEXP)) : NULL;
   for (int i = 0; i < n; i++) {
     ((SEXP *) argv)[i] = VECTOR_ELT(args, i);
@@ -1347,6 +1367,15 @@ static SEXP r8_native(SEXP env, SEXP key, SEXP dispatch) {
   R8Status status = call(&inputs, argv, (size_t) n, &result, &err);
   r8_compiled_returned(status);
   if (status == R8_ERROR) {
+    // A body of R8 whose work refused left the refusal, which R8 raises from
+    // the function's frame as the export's own error.
+    SEXP refusal = r8_own_refused();
+    if (refusal != R_NilValue) {
+      PROTECT(refusal);
+      r8_abort2("table_result", refusal, n > 0 ? VECTOR_ELT(args, 0) : R_NilValue,
+                r8_namespace(dispatch));
+      UNPROTECT(1);
+    }
     err.code[sizeof(err.code) - 1] = '\0';
     err.message[sizeof(err.message) - 1] = '\0';
     SEXP ns = r8_namespace(dispatch);
@@ -1360,6 +1389,11 @@ static SEXP r8_native(SEXP env, SEXP key, SEXP dispatch) {
              (int) status);
   }
   PROTECT(result);
+  if (preview != NULL) {
+    SEXP desc = PROTECT(Rf_lang2(Rf_install("previewed_from"), result));
+    Rf_eval(desc, r8_namespace(dispatch));
+    UNPROTECT(1);
+  }
   SEXP out = function_result(result, key, dispatch);
   UNPROTECT(2);
   return out;
@@ -1528,11 +1562,11 @@ static SEXP r8_require(SEXP x) {
 // The C routines that R calls through `.Call()` on a native symbol:
 // list(invoke, exports, construct, find, replaced, find2, find3, call,
 // result, upcast, variant, is_variant, type, variant_of, is_value, names,
-// require, get, fields, check, native, value). R8's `.Call` routines
+// require, get, fields, check, native, value, previewing). R8's `.Call` routines
 // are the Rust code's, registered by extendr; these continue a jump, call R_GetCCallable(), evaluate R code, or
 // read the fields of Rust-stored values from C frames.
 SEXP r8_native_symbols(void) {
-  SEXP out = PROTECT(Rf_allocVector(VECSXP, 22));
+  SEXP out = PROTECT(Rf_allocVector(VECSXP, 23));
   SET_VECTOR_ELT(out, 0, native_symbol((DL_FUNC) r8_invoke));
   SET_VECTOR_ELT(out, 1, native_symbol((DL_FUNC) r8_package_exports));
   SET_VECTOR_ELT(out, 2, native_symbol((DL_FUNC) r8_construct_frame));
@@ -1555,7 +1589,8 @@ SEXP r8_native_symbols(void) {
   SET_VECTOR_ELT(out, 19, native_symbol((DL_FUNC) r8_check_call));
   SET_VECTOR_ELT(out, 20, native_symbol((DL_FUNC) r8_native));
   SET_VECTOR_ELT(out, 21, native_symbol((DL_FUNC) r8_value));
-  SEXP names = PROTECT(Rf_allocVector(STRSXP, 22));
+  SET_VECTOR_ELT(out, 22, native_symbol((DL_FUNC) r8_previewing));
+  SEXP names = PROTECT(Rf_allocVector(STRSXP, 23));
   SET_STRING_ELT(names, 0, Rf_mkChar("invoke"));
   SET_STRING_ELT(names, 1, Rf_mkChar("exports"));
   SET_STRING_ELT(names, 2, Rf_mkChar("construct"));
@@ -1578,6 +1613,7 @@ SEXP r8_native_symbols(void) {
   SET_STRING_ELT(names, 19, Rf_mkChar("check"));
   SET_STRING_ELT(names, 20, Rf_mkChar("native"));
   SET_STRING_ELT(names, 21, Rf_mkChar("value"));
+  SET_STRING_ELT(names, 22, Rf_mkChar("previewing"));
   Rf_setAttrib(out, R_NamesSymbol, names);
   UNPROTECT(2);
   return out;

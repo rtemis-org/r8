@@ -504,6 +504,7 @@ declare_conversion <- function(converter, source, fn, env) {
   assign(".r8_c_check", .r8_native[["check"]], envir = ns)
   assign(".r8_c_native", .r8_native[["native"]], envir = ns)
   assign(".r8_c_value", .r8_native[["value"]], envir = ns)
+  assign(".r8_c_previewing", .r8_native[["previewing"]], envir = ns)
   claim_namespace("R8", "R8")
   for (t in list(Display, Debug, Shape, PartialOrd, Print, Tabular, Table)) {
     register_trait(t, "R8")
@@ -536,4 +537,5 @@ declare_conversion <- function(converter, source, fn, env) {
   declare_diagnostic()
   declare_changes()
   declare_map(ns)
+  declare_exports(ns)
 }
