@@ -1682,8 +1682,15 @@ fn r8_function_text(
     let body = (sexptype(r) == SEXPTYPE::STRSXP && xlen(r) == 1)
         .then(|| string_elt(r, 0).map(|s| s.into_owned()))
         .flatten();
+    // The function as R names it, `R8::r8select` for `R8::select`: the header
+    // and the call write the name that R reaches.
+    let r_name = format!(
+        "{}::{}",
+        q.namespace,
+        rtemis_r8::problem::r::r_function(&q.to_string())
+    );
     let text = rtemis_r8::callable::function_text(
-        &q.to_string(),
+        &r_name,
         &sig,
         &rules,
         body.as_deref(),

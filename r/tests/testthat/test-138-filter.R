@@ -331,6 +331,10 @@ test_that("r8select() gives columns by name, and x[, j] by position", {
     expect_error(r8select(x, bad), class = "r8_error_value_problems_argument")
   }
   expect_error(r8select(x, age), class = "r8_error_index_reads_column")
+  # The print names the function as R reaches it, and records host-neutrally.
+  expect_identical(format(r8select)[[1L]], "<r8 function R8::r8select>")
+  e <- tryCatch(r8select(x, "Age"), error = identity)
+  expect_identical(e[["function_name"]], "R8::select")
   Labs <- declared("Labs4", list(a = type_double(), b = type_double()))
   expect_s3_class(r8select(Labs(a = 1, b = 2), "a"), "R8::Raven")
 })
