@@ -1192,43 +1192,125 @@ fn r8_stored_form(x: Robj, r#type: Robj) -> Result<Robj> {
 
 /// Checks the argument `x` that holds one value against its declared type, as
 /// a typed function's parameter is checked: the type of a key of R8's
-/// functions (`rtemis_r8::arguments::field_type()`), or a field type.
+/// functions (`rtemis_r8::arguments::field_type()`), or a field type. The
+/// problems carry the suggestions of the site (`argument_suggestions()`).
 ///
 /// @param x The argument.
-/// @param arg Character: The argument's name.
+/// @param arg Character: The argument's name, or the option's, such as
+///   `"r8.math"`.
 /// @param key Character or `r8_field_type`: The key of its type, such as
 ///   `"flag"`, or the type.
+/// @param facts Optional list: The facts of the suggestions of the site, `of`
+///   and `index` for the key `"column_names"`.
 /// @return The value in its stored form, or the problems, of class
-///   `r8_problems`.
+///   `r8_problems`, with `suggestions`.
 /// @keywords internal
 /// @noRd
 #[extendr]
-fn r8_argument_value(x: Robj, arg: &str, key: Robj) -> Result<Robj> {
+fn r8_argument_value(x: Robj, arg: &str, key: Robj, facts: Robj) -> Result<Robj> {
     let ks = unsafe { key.get() };
-    let ty = if sexptype(ks) == SEXPTYPE::STRSXP {
-        let k = string_elt(ks, 0).unwrap_or_default();
-        rtemis_r8::arguments::field_type(&k)
-            .ok_or_else(|| Error::Other(format!("no type of argument `{k}`")))?
+    let (k, ty) = if sexptype(ks) == SEXPTYPE::STRSXP {
+        let k = string_elt(ks, 0).unwrap_or_default().into_owned();
+        let ty = rtemis_r8::arguments::field_type(&k)
+            .ok_or_else(|| Error::Other(format!("no type of argument `{k}`")))?;
+        (k, ty)
     } else {
-        crate::fieldtype::field_type(ks).map_err(|e| Error::Other(e.to_string()))?
+        let ty = crate::fieldtype::field_type(ks).map_err(|e| Error::Other(e.to_string()))?;
+        (String::new(), ty)
     };
     let docs = crate::declare::registry().snapshot();
     let xs = unsafe { x.get() };
     let errors = errors_of(xs, &ty, &docs, Some(arg));
     if !errors.is_empty() {
-        return problems(&errors);
+        let found = argument_suggestions(&k, arg, &ty, xs, unsafe { facts.get() });
+        return with_suggestions(problems(&errors)?, found);
     }
     Ok(normalize(xs, &ty, &*docs)?.unwrap_or(x))
 }
 
+/// The problems `res` with the suggestions `found` as the member
+/// `suggestions`.
+fn with_suggestions(res: Robj, found: Vec<String>) -> Result<Robj> {
+    let mut l = res
+        .as_list()
+        .ok_or_else(|| Error::Other("the problems are not a list".into()))?;
+    let mut names: Vec<String> = l
+        .names()
+        .map(|n| n.map(String::from).collect())
+        .unwrap_or_default();
+    let mut values: Vec<Robj> = l.values().collect();
+    names.push("suggestions".into());
+    values.push(Robj::from(found));
+    l = List::from_names_and_values(names, values)?;
+    let mut r: Robj = l.into();
+    r.set_class(["r8_problems"])?;
+    Ok(r)
+}
+
+/// The suggestions of the site of an argument `arg` of the key `key` and the
+/// type `ty` that refuses its value `x`, each beginning with its action: for an
+/// option, the call that sets it to its first value or to the default; for
+/// `n_threads`, the option that sets the default; for `compression`, the
+/// string of `TRUE` or `FALSE`; for `field_names`, the assignment by name; and
+/// for `column_names` given as positions, the names at those positions, from
+/// the facts `of` (the table's name in the call) and `index` (the positions as
+/// R writes them).
+fn argument_suggestions(key: &str, arg: &str, ty: &FieldType, x: SEXP, facts: SEXP) -> Vec<String> {
+    use rtemis_r8::ir::CharacterType;
+    let fact = |name: &str| {
+        crate::rview::list_member(facts, name)
+            .and_then(|v| string_elt(v, 0))
+            .map(|s| s.into_owned())
+    };
+    if arg.starts_with("r8.") {
+        return match ty {
+            FieldType::Character(CharacterType {
+                values: Some(v), ..
+            }) if !v.is_empty() => vec![format!("options({arg} = \"{}\") sets the option", v[0])],
+            FieldType::Option { .. } => vec![format!("options({arg} = NULL) uses the default")],
+            _ => Vec::new(),
+        };
+    }
+    let flag = || {
+        (sexptype(x) == SEXPTYPE::LGLSXP && xlen(x) == 1)
+            .then(|| unsafe { *extendr_ffi::LOGICAL(x) })
+    };
+    match key {
+        "threads" => vec!["options(r8.n_threads = 2L) sets the default".to_string()],
+        "compression" => match flag() {
+            Some(1) => vec!["compression = \"gzip\" compresses the file".to_string()],
+            Some(0) => vec!["compression = \"none\" writes the file without one".to_string()],
+            _ => Vec::new(),
+        },
+        "field_names" => {
+            vec!["x[c(\"a\", \"b\")] <- list(v, w) replaces fields by name".to_string()]
+        }
+        "column_names"
+            if matches!(sexptype(x), SEXPTYPE::INTSXP | SEXPTYPE::REALSXP)
+                && unsafe { extendr_ffi::Rf_isObject(x) } == extendr_ffi::Rboolean::FALSE =>
+        {
+            let index = fact("index").filter(|i| i.chars().count() <= 40);
+            vec![format!(
+                "names({})[{}] gives the names of the columns at these positions",
+                fact("of").unwrap_or_else(|| "x".to_string()),
+                index.as_deref().unwrap_or("i")
+            )]
+        }
+        _ => Vec::new(),
+    }
+}
+
 /// Checks the arguments `values` of the function `fun` against the rules
-/// that it declares over its arguments (`rtemis_r8::arguments::rules()`).
+/// that it declares over its arguments (`rtemis_r8::arguments::rules()`). The
+/// problems carry the suggestions of the rules that the arguments break: for
+/// `rownames_both` of `R8::to_raven`, the call that keeps the row names in the
+/// column `rownames_to`.
 ///
 /// @param fun Character: The function's qualified name, such as
 ///   `"R8::to_raven"`.
 /// @param values List: The arguments that the rules read, by name.
 /// @return `NULL` where every rule holds, or the problems, of class
-///   `r8_problems`.
+///   `r8_problems`, with `suggestions`.
 /// @keywords internal
 /// @noRd
 #[extendr]
@@ -1237,11 +1319,30 @@ fn r8_argument_rules(fun: &str, values: List) -> Result<Robj> {
         .ok_or_else(|| Error::Other(format!("no rules over the arguments of `{fun}`")))?;
     let docs = crate::declare::registry().snapshot();
     let values: Robj = values.into();
-    let errors = rules_broken(&r.rules, &r.fields, unsafe { values.get() }, &docs);
+    let vs = unsafe { values.get() };
+    let errors = rules_broken(&r.rules, &r.fields, vs, &docs);
     if errors.is_empty() {
         return Ok(().into());
     }
-    problems(&errors)
+    let mut found = Vec::new();
+    for e in &errors {
+        if fun == "R8::to_raven"
+            && e.rule
+                .as_ref()
+                .is_some_and(|id| id.as_str() == "rownames_both")
+            && let Some(to) =
+                crate::rview::list_member(vs, "rownames_to").and_then(|v| string_elt(v, 0))
+        {
+            let s = &rtemis_r8::problem::RSyntax;
+            use rtemis_r8::diagnostic::call::Writer;
+            found.push(format!(
+                "r8to_raven(x, rownames_to = {}) keeps the row names in the column `{}`",
+                s.string(&to),
+                to.replace('\\', "\\\\").replace('`', "\\`")
+            ));
+        }
+    }
+    with_suggestions(problems(&errors)?, found)
 }
 
 /// The notation of a field type (`rtemis_r8::ir::notation`).
@@ -1462,6 +1563,30 @@ fn r8_trait_text(trait_name: crate::utf8::Utf8, defaults: List) -> Result<List> 
     )))
 }
 
+/// The text of a converter (`rtemis_r8::callable::converter_text()`).
+///
+/// @param target Character: The qualified name of the type it converts to.
+/// @param sources Character: The types its methods convert from.
+/// @return List: The parts of an `r8_text`.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_converter_text(target: crate::utf8::Utf8, sources: Vec<String>) -> List {
+    crate::text::text_to_r(&rtemis_r8::callable::converter_text(&target, &sources))
+}
+
+/// The text of a literal of a rule (`rtemis_r8::callable::literal_text()`).
+///
+/// @param kind Character: `"int64"` or `"json_ir"`.
+/// @param text Character: The literal's text.
+/// @return List: The parts of an `r8_text`.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_literal_text(kind: crate::utf8::Utf8, text: crate::utf8::Utf8) -> List {
+    crate::text::text_to_r(&rtemis_r8::callable::literal_text(&kind, &text))
+}
+
 /// The return types that the methods of a generic or trait method declare.
 ///
 /// @param trait_name Character: The qualified trait name.
@@ -1489,6 +1614,8 @@ extendr_module! {
     fn r8_generic_text;
     fn r8_function_text;
     fn r8_trait_text;
+    fn r8_converter_text;
+    fn r8_literal_text;
     fn r8_check_args;
     fn r8_check_constants;
     fn r8_check_result;

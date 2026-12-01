@@ -683,6 +683,78 @@ pub fn css(theme: &Theme, light: &Theme, dark: &Theme) -> String {
     out.join("\n")
 }
 
+/// The text of `text` in the role `role`: one line for each line of `text`,
+/// split at `\n` and at `\r\n`, each line one span in the role, and an empty
+/// line without a span.
+pub fn span_text(text: &str, role: Role) -> Text {
+    Text {
+        lines: text
+            .split('\n')
+            .map(|l| {
+                let l = l.strip_suffix('\r').unwrap_or(l);
+                Line::new(
+                    0,
+                    if l.is_empty() {
+                        Vec::new()
+                    } else {
+                        vec![Span::new(l, role)]
+                    },
+                )
+            })
+            .collect(),
+    }
+}
+
+/// The text of a theme: the header `<r8 theme>` and a line for each role, in
+/// the order of [`ALL_ROLES`], its name aligned and written in its own style,
+/// then its color as a hex code with its index in the 256-color palette, `bold`,
+/// and `italic`, or `default` for an unstyled role.
+pub fn theme_text(theme: &Theme) -> Text {
+    let width = ALL_ROLES
+        .iter()
+        .map(|r| r.name().chars().count())
+        .max()
+        .unwrap_or(0);
+    let mut lines = vec![Line::new(
+        0,
+        vec![
+            Span::new("<", Role::Bracket),
+            Span::new("r8 theme", Role::Muted),
+            Span::new(">", Role::Bracket),
+        ],
+    )];
+    for r in ALL_ROLES {
+        let style = theme.style(r);
+        let mut words = Vec::new();
+        if let Some(c) = style.color {
+            words.push(format!("{} ({})", c.hex(), c.index));
+        }
+        if style.bold {
+            words.push("bold".to_string());
+        }
+        if style.italic {
+            words.push("italic".to_string());
+        }
+        let shown = if words.is_empty() {
+            "default".to_string()
+        } else {
+            words.join(" ")
+        };
+        let name = r.name();
+        lines.push(Line::new(
+            0,
+            vec![
+                Span::new(name, r),
+                Span::new(
+                    format!("{} {shown}", " ".repeat(width - name.chars().count())),
+                    Role::Plain,
+                ),
+            ],
+        ));
+    }
+    Text { lines }
+}
+
 /// Every role, in declaration order.
 pub const ALL_ROLES: [Role; 20] = [
     Role::Bracket,
@@ -826,6 +898,24 @@ pub fn format_size(bytes: u64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A span's text of several lines is a line for each, `\r\n` included,
+    /// and an empty line holds no span.
+    #[test]
+    fn a_span_of_several_lines_is_a_line_for_each() {
+        let t = span_text("GBM\r\n\n500 trees", Role::Highlight);
+        assert_eq!(t.plain_lines(), vec!["GBM", "", "500 trees"]);
+        assert_eq!(t.lines[1].spans.len(), 0);
+        assert_eq!(t.lines[2].spans[0].role, Role::Highlight);
+    }
+
+    /// A theme writes a line for each role, its color with its index.
+    #[test]
+    fn a_theme_writes_each_role() {
+        let t = theme_text(&Theme::rtemis());
+        assert_eq!(t.lines.len(), 1 + ALL_ROLES.len());
+        assert_eq!(t.plain_lines()[0], "<r8 theme>");
+    }
 
     #[test]
     fn roles_round_trip_through_their_names() {

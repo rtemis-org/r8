@@ -1,8 +1,10 @@
-//! The text of a callable: a typed function, a generic, and a trait, as lines
-//! of spans with roles ([`crate::text`]), which every encoder writes: a header,
-//! the usage line of the parameters' names, an aligned row for each parameter
-//! (its type, `dispatched`, and its default), the return type after `->`, and,
-//! for a generic, its methods by the shape of their set, wrapped at a width.
+//! The text of a callable: a typed function, a generic, a trait, and a
+//! converter, as lines of spans with roles ([`crate::text`]), which every
+//! encoder writes: a header, the usage line of the parameters' names, an
+//! aligned row for each parameter (its type, `dispatched`, and its default),
+//! the return type after `->`, and, for a generic, its methods by the shape of
+//! their set, wrapped at a width. A literal of a rule, `int64()` and
+//! `json_ir()`, is its header and its text ([`literal_text`]).
 //!
 //! spec: R8/class-system#text-output
 
@@ -366,9 +368,64 @@ pub fn trait_text(name: &str, methods: &[Signature]) -> Text {
     Text { lines }
 }
 
+/// The text of the converter to the type `target`, whose methods convert from
+/// the types `sources`: the header and the line `Methods for:` with the sources
+/// in the order of classes of a generic's methods, base classes first.
+pub fn converter_text(target: &str, sources: &[String]) -> Text {
+    let mut lines = vec![header("converter", target)];
+    if !sources.is_empty() {
+        let mut sorted: Vec<&String> = sources.iter().collect();
+        sorted.sort_by_key(|t| order_key(t));
+        let mut spans = vec![Span::new("Methods for: ", Role::Plain)];
+        for (i, t) in sorted.iter().enumerate() {
+            if i > 0 {
+                spans.push(Span::new(", ", Role::Plain));
+            }
+            spans.push(type_span(t));
+        }
+        lines.push(Line::new(0, spans));
+    }
+    Text { lines }
+}
+
+/// The text of a literal of a rule of the kind `kind`, `int64` or `json_ir`,
+/// whose text is `text`: `<r8 int64> 9007199254740993`.
+pub fn literal_text(kind: &str, text: &str) -> Text {
+    Text {
+        lines: vec![Line::new(
+            0,
+            vec![
+                Span::new("<", Role::Bracket),
+                Span::new(format!("r8 {kind}"), Role::Muted),
+                Span::new(">", Role::Bracket),
+                Span::new(" ", Role::Plain),
+                Span::new(text, Role::Scalar),
+            ],
+        )],
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A converter lists its sources, base classes first; a literal is its
+    /// header and its text.
+    #[test]
+    fn a_converter_and_a_literal_read_as_one_line_each() {
+        let t = converter_text(
+            "demo::Range",
+            &["R8::Tabular".to_string(), "list".to_string()],
+        );
+        assert_eq!(
+            crate::text::encode_plain(&t),
+            "<r8 converter demo::Range>\nMethods for: list, R8::Tabular"
+        );
+        assert_eq!(
+            crate::text::encode_plain(&literal_text("int64", "9007199254740993")),
+            "<r8 int64> 9007199254740993"
+        );
+    }
 
     fn p(name: &str) -> Param {
         Param {

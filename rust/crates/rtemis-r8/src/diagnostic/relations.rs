@@ -130,6 +130,18 @@ pub enum Relation {
         /// The argument, as the host describes it.
         received: Received,
     },
+    /// An argument without a name, of a function whose arguments in `...` are
+    /// taken by their names, such as `r8theme()`.
+    ArgumentUnnamed {
+        /// The function, by its qualified name.
+        function: String,
+        /// The argument's position, from 1.
+        position: u64,
+        /// What the names of the arguments are, such as `a role`.
+        named_by: String,
+        /// The argument, as the host describes it.
+        received: Received,
+    },
     /// A name in `args` that is no parameter of the function mapped.
     UnknownParameter {
         /// The typed function, by its qualified name.
@@ -414,6 +426,7 @@ impl Refusal for Relation {
             Relation::ColumnsOfItems { .. } => "columns_of_items",
             Relation::ArgsOfCalc { .. } => "args_of_calc",
             Relation::ArgsNotOneValue { .. } => "args_not_one_value",
+            Relation::ArgumentUnnamed { .. } => "argument_unnamed",
             Relation::UnknownParameter { .. } => "unknown_parameter",
             Relation::NotMappable { .. } => "not_mappable_function",
             Relation::TypeAndRulesNull { .. } => "type_and_rules_null",
@@ -515,6 +528,9 @@ impl Refusal for Relation {
                 "The constant argument {} of `args` holds other than one value.",
                 s.name(name)
             ),
+            Relation::ArgumentUnnamed {
+                function, position, ..
+            } => format!("Argument {position} of `{function}` has no name."),
             Relation::UnknownParameter { function, name, .. } => {
                 format!("{} is not a parameter of `{function}`.", s.name(name))
             }
@@ -680,6 +696,9 @@ impl Refusal for Relation {
             Relation::ArgsNotOneValue { .. } => {
                 "one value for each constant argument, such as args = list(trim = 0.2)".to_string()
             }
+            Relation::ArgumentUnnamed { named_by, .. } => {
+                format!("each argument named by {named_by}")
+            }
             Relation::UnknownParameter { parameters, .. } => {
                 if parameters.is_empty() {
                     "no constant argument; the function has one parameter".to_string()
@@ -824,6 +843,7 @@ impl Refusal for Relation {
             | Relation::ColumnsOfItems { received }
             | Relation::ArgsOfCalc { received }
             | Relation::ArgsNotOneValue { received, .. }
+            | Relation::ArgumentUnnamed { received, .. }
             | Relation::UnknownParameter { received, .. }
             | Relation::NotMappable { received, .. }
             | Relation::TypeAndRulesNull { received, .. }

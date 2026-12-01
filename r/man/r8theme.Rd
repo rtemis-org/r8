@@ -13,7 +13,10 @@ r8theme(...)
 \method{print}{r8_theme}(x, ...)
 }
 \arguments{
-\item{...}{Styles by role, each a list of \code{color}, \code{bold}, and \code{italic}.}
+\item{...}{Styles by role, each a list of the fields of \code{R8::Style}:
+\code{color}, a hex code such as \code{"#6CA3A0"}, and \code{bold} and \code{italic}, \code{TRUE} or
+\code{FALSE}. A field left out keeps the default theme's style, and \code{NA} or
+\code{NULL} clears it.}
 
 \item{x}{An \code{r8_theme} object.}
 }

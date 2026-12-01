@@ -199,33 +199,12 @@ table_new <- function(qname, given, type) {
       "",
       inputs = given[["columns"]],
       table = TRUE,
-      closing = flags_closing(res, "raven"),
+      flags = "raven",
       fun = qname
     )
   }
   res
 } # /R8::table_new
-
-
-# %% flags_closing ----
-#' The closing line of problems of non-finite values in extra columns
-#'
-#' @param res An `r8_problems` object.
-#' @param context Character \{"raven", "calc"\}: Where the columns come from.
-#'
-#' @return Character: The line, or `NULL`.
-#'
-#' @keywords internal
-#' @noRd
-flags_closing <- function(res, context) {
-  errors <- res[["errors"]]
-  line <- r8_flags_closing(
-    as.character(errors[["code"]]),
-    as.character(errors[["path"]]),
-    context
-  )
-  if (nzchar(line)) line
-} # /R8::flags_closing
 
 
 # %% calc_flags ----
@@ -285,7 +264,7 @@ raven_of <- function(columns, facts) {
       "",
       inputs = columns,
       table = TRUE,
-      closing = flags_closing(res, "calc")
+      flags = "calc"
     )
   }
   res
@@ -595,13 +574,7 @@ r8to_raven <- function(
   if (!is.null(rownames_to) && drop_rownames) {
     argument_rules(
       "R8::to_raven",
-      list(rownames_to = rownames_to, drop_rownames = drop_rownames),
-      hints = paste0(
-        "r8to_raven(x, rownames_to = ",
-        encodeString(rownames_to, quote = "\""),
-        ") keeps the row names in the column ",
-        encodeString(rownames_to, quote = "`")
-      )
+      list(rownames_to = rownames_to, drop_rownames = drop_rownames)
     )
   }
   if (is.null(facts) && is_value(x) && inherits(x, "r8_table")) {
@@ -717,7 +690,7 @@ raven_from <- function(given, facts) {
       "",
       inputs = given[["columns"]],
       table = TRUE,
-      closing = flags_closing(res, "raven")
+      flags = "raven"
     )
   }
   res
@@ -850,7 +823,9 @@ table_calc <- function(
             "calc_call_failed",
             column = names(exprs)[[site[["at"]]]],
             called = site[["function"]],
-            group = group_text(x, by, site[["first_row"]]),
+            table = x,
+            by = by,
+            row = site[["first_row"]],
             cause_code = cnd[["code"]],
             cause = cnd[["headline"]] %||% conditionMessage(cnd),
             data = list(parent = cnd)
@@ -875,11 +850,9 @@ table_calc <- function(
       "expression_no_value",
       column = no_value[["column"]],
       groups = no_value[["groups"]] && length(by) > 0L,
-      first = if (no_value[["groups"]] && length(by) > 0L) {
-        group_text(x, by, no_value[["first_row"]])
-      } else {
-        as.character(no_value[["first_row"]])
-      },
+      table = x,
+      by = by,
+      row = no_value[["first_row"]],
       count = no_value[["count"]],
       cause = no_value[["cause"]]
     )
@@ -892,7 +865,9 @@ table_calc <- function(
       "calc_call_failed",
       column = call[["column"]],
       called = call[["function"]],
-      group = group_text(x, by, call[["first_row"]]),
+      table = x,
+      by = by,
+      row = call[["first_row"]],
       cause_code = cnd[["code"]],
       cause = if (is.null(cnd)) {
         res[["message"]]
@@ -980,83 +955,6 @@ call_settled <- function(f, qname, kind, payload) {
     class = "r8_call_failed"
   )
 } # /R8::call_settled
-
-
-# %% group_text ----
-#' The keys of a group, for a message
-#'
-#' @param x The table.
-#' @param by Character: The key columns.
-#' @param row Optional integer: The first row of the group, from 1.
-#'
-#' @return Character: The keys, `k = "a"`, or `NULL` without keys.
-#'
-#' @keywords internal
-#' @noRd
-group_text <- function(x, by, row) {
-  if (length(by) == 0L || is.null(row)) {
-    return(NULL)
-  }
-  shown <- vapply(
-    by,
-    function(b) {
-      v <- x[[b]][[row]]
-      paste0(
-        b,
-        " = ",
-        if (is.character(v) || is.factor(v)) {
-          if (is.na(v)) "NA" else paste0("\"", as.character(v), "\"")
-        } else {
-          format(v)
-        }
-      )
-    },
-    ""
-  )
-  paste(shown, collapse = ", ")
-} # /R8::group_text
-
-
-# %% column_closing ----
-#' What an assignment that a declared column refuses may be instead
-#'
-#' A column of a declared type is checked when it is replaced. The result of a
-#' calculation on it, such as a standardized one, is another quantity.
-#'
-#' @param x The table.
-#' @param name Character: The column.
-#' @param errors List: The problems.
-#'
-#' @return Character, or `NULL` for a problem that another name does not meet.
-#'
-#' @keywords internal
-#' @noRd
-column_closing <- function(x, name, errors) {
-  other <- c(
-    "column_length",
-    "column_name",
-    "column_type",
-    "declaration_changed",
-    "unknown_column"
-  )
-  if (any(errors[["code"]] %in% other)) {
-    return(NULL)
-  }
-  about <- r8_table_columns(x)
-  if (!name %in% about[["name"]][about[["declared"]]]) {
-    return(NULL)
-  }
-  c(
-    paste0(
-      "give a transformed column a name other than `",
-      name,
-      "`, which `",
-      value_type(x),
-      "` declares"
-    ),
-    "r8to_raven(x) gives the columns without the type"
-  )
-} # /R8::column_closing
 
 
 # %% table_of ----
@@ -1657,11 +1555,10 @@ r8set <- function(x, columns, by = NULL, n_threads = NULL) {
         value_type(x),
         "",
         inputs = columns,
-        assignment = "r8set()",
-        closing = c(
-          if (length(keys) == 1L) column_closing(x, keys, res[["errors"]]),
-          flags_closing(res, if (any(computed)) "calc" else "raven")
-        )
+        assign_op = "r8set",
+        flags = if (any(computed)) "calc" else "raven",
+        column = if (length(keys) == 1L) keys,
+        column_of = value_type(x)
       )
     }
     fields_refused(x, keys, columns, res)
@@ -1704,11 +1601,7 @@ sync_math <- function() {
 #' @keywords internal
 #' @noRd
 math_option <- function() {
-  option_value(
-    "r8.math",
-    "math",
-    hints = "options(r8.math = \"platform\") sets the option"
-  )
+  option_value("r8.math", "math")
 } # /R8::math_option
 
 
@@ -1730,18 +1623,9 @@ threads_of <- function(n_threads) {
   }
   if (n == -1L) {
     if (is.null(n_threads)) {
-      option_value(
-        "r8.n_threads",
-        "threads",
-        hints = "options(r8.n_threads = NULL) uses the default"
-      )
+      option_value("r8.n_threads", "threads")
     }
-    argument_value(
-      n_threads,
-      "n_threads",
-      "threads",
-      hints = "options(r8.n_threads = 2L) sets the default"
-    )
+    argument_value(n_threads, "n_threads", "threads")
   }
   n
 } # /R8::threads_of
@@ -3024,15 +2908,13 @@ table_columns_arg <- function(
   if (is.character(value) && !is.object(value)) {
     return(value)
   }
-  hints <- if (is.numeric(value) && !is.object(value)) {
-    index <- paste(deparse(value, width.cutoff = 500L), collapse = "")
-    sprintf(
-      "names(%s)[%s] gives the names of the columns at these positions",
-      if (is.symbol(of)) as.character(of) else "x",
-      if (nchar(index) <= 40L) index else "i"
+  facts <- if (is.numeric(value) && !is.object(value)) {
+    list(
+      of = if (is.symbol(of)) as.character(of),
+      index = paste(deparse(value, width.cutoff = 500L), collapse = "")
     )
   }
-  argument_value(value, arg, "strings", hints = hints)
+  argument_value(value, arg, "column_names", facts)
 } # /R8::table_columns_arg
 
 

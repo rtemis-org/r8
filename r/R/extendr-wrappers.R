@@ -884,18 +884,34 @@ r8_field_type_lines <- function(type) .Call(wrap__r8_field_type_lines, type)
 #' @noRd
 r8_format_lines <- function(kind, facts) .Call(wrap__r8_format_lines, kind, facts)
 
-#' The closing line of the problems of a table whose extra columns of doubles
-#' hold infinite values (`not_finite`) or NaN (`nan_value`): the call that admits
-#' them, `r8to_raven(x, types = )` for a table made from data, and
-#' `calc(type = )` for a computed column; `""` where no problem is of these.
+#' The suggestion of each of a value's problems that the R object given for
+#' its field decides, the lossless conversion of a common R mistake: `type_option()`
+#' in the type for `NA`, `as.character()` for a factor, `r8conform()` for
+#' attributes, `R8.io::r8set_types()` for a column of texts of a table where
+#' another type is declared, `3L` for a whole double where an integer is
+#' declared, and `nan = TRUE` in the type for NaN.
 #'
-#' @param codes Character: The codes of the problems.
-#' @param paths Character: Their paths.
-#' @param context Character \{"raven", "calc"\}.
-#' @return Character: The line.
+#' @param errors List: The problems, with `code`, `where` (the path in R), and
+#'   `message`.
+#' @param inputs Optional named list: The R objects given for the fields.
+#' @param table Logical: Whether the fields are the columns of a table.
+#' @return Character: One suggestion per problem, `NA` where none applies.
 #' @keywords internal
 #' @noRd
-r8_flags_closing <- function(codes, paths, context) .Call(wrap__r8_flags_closing, codes, paths, context)
+r8_input_hints <- function(errors, inputs, table) .Call(wrap__r8_input_hints, errors, inputs, table)
+
+#' The problem of a method that returns `Self` and returns a value of another
+#' type, as the problems of a result: the value expected, of the type
+#' `type_text` of the first dispatched argument, and the object received,
+#' `value`.
+#'
+#' @param type_text Character: The type of the first dispatched argument, its R8
+#'   type or its first class.
+#' @param value The result.
+#' @return List: The problem, as `errors_list()` gives a value's problems.
+#' @keywords internal
+#' @noRd
+r8_self_problems <- function(type_text, value) .Call(wrap__r8_self_problems, type_text, value)
 
 #' The record of the refusal of the argument `arg`, given `x`, where the
 #' function takes the kind of object that the key `expected` names
@@ -1303,6 +1319,19 @@ r8_list_plan <- function(name, typed, items) .Call(wrap__r8_list_plan, name, typ
 #' @noRd
 r8_plan_text <- function(nodes, form) .Call(wrap__r8_plan_text, nodes, form)
 
+#' The lines of the text of a plan, as `format()` gives them: the header with
+#' the plan's headline `headline`; a line for each stage with its node, its
+#' engine, and its text, the nodes and the engines aligned; the line that names
+#' the functions whose bodies in R run on R's thread, with the call that writes
+#' the signature of a body in Rust; and the line of what a plan does not state.
+#'
+#' @param nodes List: The nodes of the plan.
+#' @param headline Character: The plan's headline.
+#' @return Character: The lines.
+#' @keywords internal
+#' @noRd
+r8_plan_lines <- function(nodes, headline) .Call(wrap__r8_plan_lines, nodes, headline)
+
 #' The SHA-256 of a text's UTF-8 bytes, for the identity of a body of R code.
 #'
 #' @param text Character: The text.
@@ -1384,6 +1413,14 @@ r8_default_canonical <- function(x, type) .Call(wrap__r8_default_canonical, x, t
 #' @noRd
 r8_report <- function(columns, value, rules, type, limit) .Call(wrap__r8_report, columns, value, rules, type, limit)
 
+#' The text of a value of `R8::Report` (`rtemis_r8::report::summary_text()`).
+#'
+#' @param x A value of `R8::Report`.
+#' @return List: The parts of an `r8_text`.
+#' @keywords internal
+#' @noRd
+r8_report_text <- function(x) .Call(wrap__r8_report_text, x)
+
 #' The notation of a field type (`rtemis_r8::ir::notation`).
 #'
 #' @param type List: The field type in its IR form.
@@ -1435,6 +1472,24 @@ r8_function_text <- function(qname, defaults, rust) .Call(wrap__r8_function_text
 #' @noRd
 r8_trait_text <- function(trait_name, defaults) .Call(wrap__r8_trait_text, trait_name, defaults)
 
+#' The text of a converter (`rtemis_r8::callable::converter_text()`).
+#'
+#' @param target Character: The qualified name of the type it converts to.
+#' @param sources Character: The types its methods convert from.
+#' @return List: The parts of an `r8_text`.
+#' @keywords internal
+#' @noRd
+r8_converter_text <- function(target, sources) .Call(wrap__r8_converter_text, target, sources)
+
+#' The text of a literal of a rule (`rtemis_r8::callable::literal_text()`).
+#'
+#' @param kind Character: `"int64"` or `"json_ir"`.
+#' @param text Character: The literal's text.
+#' @return List: The parts of an `r8_text`.
+#' @keywords internal
+#' @noRd
+r8_literal_text <- function(kind, text) .Call(wrap__r8_literal_text, kind, text)
+
 #' Validates the arguments of a call that the tests did not pass.
 #'
 #' @param key The method's key, a symbol.
@@ -1481,26 +1536,33 @@ r8_stored_form <- function(x, type) .Call(wrap__r8_stored_form, x, type)
 
 #' Checks the argument `x` that holds one value against its declared type, as
 #' a typed function's parameter is checked: the type of a key of R8's
-#' functions (`rtemis_r8::arguments::field_type()`), or a field type.
+#' functions (`rtemis_r8::arguments::field_type()`), or a field type. The
+#' problems carry the suggestions of the site (`argument_suggestions()`).
 #'
 #' @param x The argument.
-#' @param arg Character: The argument's name.
+#' @param arg Character: The argument's name, or the option's, such as
+#'   `"r8.math"`.
 #' @param key Character or `r8_field_type`: The key of its type, such as
 #'   `"flag"`, or the type.
+#' @param facts Optional list: The facts of the suggestions of the site, `of`
+#'   and `index` for the key `"column_names"`.
 #' @return The value in its stored form, or the problems, of class
-#'   `r8_problems`.
+#'   `r8_problems`, with `suggestions`.
 #' @keywords internal
 #' @noRd
-r8_argument_value <- function(x, arg, key) .Call(wrap__r8_argument_value, x, arg, key)
+r8_argument_value <- function(x, arg, key, facts) .Call(wrap__r8_argument_value, x, arg, key, facts)
 
 #' Checks the arguments `values` of the function `fun` against the rules
-#' that it declares over its arguments (`rtemis_r8::arguments::rules()`).
+#' that it declares over its arguments (`rtemis_r8::arguments::rules()`). The
+#' problems carry the suggestions of the rules that the arguments break: for
+#' `rownames_both` of `R8::to_raven`, the call that keeps the row names in the
+#' column `rownames_to`.
 #'
 #' @param fun Character: The function's qualified name, such as
 #'   `"R8::to_raven"`.
 #' @param values List: The arguments that the rules read, by name.
 #' @return `NULL` where every rule holds, or the problems, of class
-#'   `r8_problems`.
+#'   `r8_problems`, with `suggestions`.
 #' @keywords internal
 #' @noRd
 r8_argument_rules <- function(fun, values) .Call(wrap__r8_argument_rules, fun, values)
@@ -1552,6 +1614,37 @@ r8_layout_object <- function(x, display_types, display, head) .Call(wrap__r8_lay
 #' @keywords internal
 #' @noRd
 r8_theme_table <- function(overrides) .Call(wrap__r8_theme_table, overrides)
+
+#' Checks the arguments of `r8theme()`, `overrides`, as the parameters of a
+#' function whose parameters are the roles, each `type_option(R8::Style)`: an
+#' argument without a name is `argument_unnamed`, a name that is no role is
+#' `unknown_parameter` with the nearest role, and the style of each role is
+#' checked by the core's validator as the fields of an `R8::Style`.
+#'
+#' @param overrides List: The arguments of `r8theme()`.
+#' @return `NULL` where they pass; an object of class `r8_refused` holding the
+#'   record of a name; or the problems of the styles, of class `r8_problems`.
+#' @keywords internal
+#' @noRd
+r8_theme_check <- function(overrides) .Call(wrap__r8_theme_check, overrides)
+
+#' The text of a theme (`rtemis_r8::text::theme_text()`).
+#'
+#' @param theme List: A theme table, as `r8_theme_table()` gives it.
+#' @return List: The parts of an `r8_text`.
+#' @keywords internal
+#' @noRd
+r8_theme_text <- function(theme) .Call(wrap__r8_theme_text, theme)
+
+#' The text of a string in a role, a line for each of its lines
+#' (`rtemis_r8::text::span_text()`).
+#'
+#' @param text Character: One string.
+#' @param role Character: The role, one of `r8_roles()`.
+#' @return List: The parts of an `r8_text`.
+#' @keywords internal
+#' @noRd
+r8_span_text <- function(text, role) .Call(wrap__r8_span_text, text, role)
 
 #' The names of R8's roles.
 #'

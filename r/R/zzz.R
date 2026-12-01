@@ -355,11 +355,10 @@ converter_target <- function(f) {
 # %% print.r8_converter ----
 #' @rdname r8converter
 #' @param x A function of class `r8_converter`.
-#' @param ... Not used.
+#' @param ... Passed to `print()` of the text: `output_type` and `theme`.
 #' @export
 print.r8_converter <- function(x, ...) {
   target <- attr(converter_target(x), "r8_name")
-  cat("<r8 converter ", target, ">\n", sep = "")
   keys <- ls(.r8_impls, all.names = TRUE)
   keys <- keys[
     startsWith(keys, "R8::From|") & endsWith(keys, paste0("|", target))
@@ -372,9 +371,7 @@ print.r8_converter <- function(x, ...) {
   if (inherits(converter_target(x), "r8_table_type")) {
     sources <- c(sources, "R8::Tabular")
   }
-  if (length(sources) > 0L) {
-    cat("Methods for: ", paste(sort(sources), collapse = ", "), "\n", sep = "")
-  }
+  print(new_r8_text(r8_converter_text(target, sources)), ...)
   invisible(x)
 } # /R8::print.r8_converter
 
@@ -518,6 +515,7 @@ declare_conversion <- function(converter, source, fn, env) {
   )
   declare_tabular(ns)
   declare_report()
+  declare_style()
   declare_changes()
   declare_map(ns)
 }

@@ -292,3 +292,265 @@ fn rule_line<'a, A: Access<'a>>(
     }
     line
 }
+
+/// The counts of a rule or a column of a report, as its table `rules` holds
+/// them.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Count {
+    /// The rule's ID, or the column.
+    pub rule: String,
+    /// The rows read: 0 where it was not read.
+    pub checked: u64,
+    /// The rows that do not satisfy it.
+    pub failed: u64,
+    /// The rows where a rule is an error.
+    pub errors: u64,
+    /// The rows where a rule has no answer.
+    pub missing: u64,
+}
+
+/// A problem that a report lists, as its table `problems` holds it.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Listed {
+    /// The rule's ID, or the column.
+    pub rule: String,
+    /// What was found.
+    pub message: String,
+    /// The row, from 1.
+    pub row: Option<u64>,
+}
+
+/// A whole number with a comma between each group of three digits:
+/// `1,234,567`.
+fn big(n: u64) -> String {
+    let digits = n.to_string();
+    let mut out = String::with_capacity(digits.len() + digits.len() / 3);
+    for (i, c) in digits.chars().enumerate() {
+        if i > 0 && (digits.len() - i).is_multiple_of(3) {
+            out.push(',');
+        }
+        out.push(c);
+    }
+    out
+}
+
+/// `1 row` or `n rows`.
+fn rows_text(n: u64) -> String {
+    format!("{}{}", big(n), if n == 1 { " row" } else { " rows" })
+}
+
+/// The lines of a report of `rows` rows, the counts `rules`, and the problems
+/// `problems` that it lists: a headline of the rules or checks that hold,
+/// of the type `of` where a type was checked; a line for each rule, those
+/// that do not hold first where there are more than `most`, with what it
+/// found and its first rows; the number of the others; and the number of the
+/// problems listed.
+pub fn summary_lines(
+    rows: u64,
+    of: Option<&str>,
+    rules: &[Count],
+    problems: &[Listed],
+    most: usize,
+) -> Vec<String> {
+    let n = rules.len();
+    let unread: Vec<bool> = rules
+        .iter()
+        .map(|r| r.checked == 0 && problems.iter().any(|p| p.rule == r.rule))
+        .collect();
+    let holds: Vec<bool> = rules
+        .iter()
+        .zip(&unread)
+        .map(|(r, u)| r.failed == 0 && r.errors == 0 && !u)
+        .collect();
+    let (one, many) = if of.is_none() {
+        ("rule", "rules")
+    } else {
+        ("check", "checks")
+    };
+    let held = holds.iter().filter(|h| **h).count();
+    let of_type = match of {
+        Some(t) if n > 1 => format!(" of {t}"),
+        _ => String::new(),
+    };
+    let mut head = if n == 1 {
+        format!(
+            "The {one} {}",
+            if held == 1 { "holds" } else { "does not hold" }
+        )
+    } else if held == n {
+        format!(
+            "{}{many}{of_type} hold",
+            if n == 2 {
+                "Both ".to_string()
+            } else {
+                format!("All {} ", big(n as u64))
+            }
+        )
+    } else {
+        format!(
+            "{} of {} {many}{of_type}{}",
+            big(held as u64),
+            big(n as u64),
+            if held == 1 { " holds" } else { " hold" }
+        )
+    };
+    head.push_str(&format!(" on {}", rows_text(rows)));
+    let shown: Vec<usize> = if n > most {
+        (0..n).filter(|&k| !holds[k]).take(most).collect()
+    } else {
+        (0..n).collect()
+    };
+    let status = |k: usize| -> String {
+        let r = &rules[k];
+        let at: Vec<&Listed> = problems.iter().filter(|p| p.rule == r.rule).collect();
+        if unread[k] {
+            return format!(
+                "is not checked: {}",
+                at.first().map_or("", |p| p.message.as_str())
+            );
+        }
+        let mut parts = Vec::new();
+        if r.failed > 0 {
+            parts.push(format!(
+                "{}{}",
+                rows_text(r.failed),
+                if r.failed == 1 { " fails" } else { " fail" }
+            ));
+        }
+        if r.errors > 0 {
+            parts.push(format!("{} with an error", rows_text(r.errors)));
+        }
+        if parts.is_empty() {
+            parts.push("holds".to_string());
+        }
+        if r.missing > 0 {
+            parts.push(format!("{} without an answer", rows_text(r.missing)));
+        }
+        let mut out = parts.join(", ");
+        let found: Vec<u64> = at.iter().filter_map(|p| p.row).collect();
+        if !found.is_empty() {
+            let failed = r.failed + r.errors;
+            out.push_str(&format!(
+                "{}{}{})",
+                if failed == 1 { " (row " } else { " (rows " },
+                found
+                    .iter()
+                    .take(3)
+                    .map(|v| big(*v))
+                    .collect::<Vec<_>>()
+                    .join(", "),
+                if failed > 3 { ", ..." } else { "" }
+            ));
+        }
+        out
+    };
+    let width = shown
+        .iter()
+        .map(|&k| rules[k].rule.chars().count())
+        .max()
+        .unwrap_or(0);
+    let mut lines = vec![head];
+    for &k in &shown {
+        let name = &rules[k].rule;
+        let pad = width - name.chars().count();
+        lines.push(format!("  {name}{}  {}", " ".repeat(pad), status(k)));
+    }
+    let not_held = holds.iter().filter(|h| !**h).count();
+    if not_held > shown.len() {
+        lines.push(format!(
+            "  and {} more that do not hold",
+            big((not_held - shown.len()) as u64)
+        ));
+    }
+    let listed = problems.len() as u64;
+    let total: u64 = rules.iter().map(|r| r.failed + r.errors).sum();
+    if listed > 0 {
+        lines.push(format!(
+            "  $problems lists {}{}",
+            if listed < total {
+                format!("{} of {}", big(listed), big(total))
+            } else {
+                big(listed)
+            },
+            if listed == 1 && total <= 1 {
+                " problem"
+            } else {
+                " problems"
+            }
+        ));
+    }
+    lines
+}
+
+/// The text of a report's lines ([`summary_lines`]): the headline in the role of
+/// a type's name, and the others as the user's text.
+pub fn summary_text(lines: &[String]) -> crate::text::Text {
+    use crate::text::{Line as TextLine, Role, Span, Text};
+    Text {
+        lines: lines
+            .iter()
+            .enumerate()
+            .map(|(i, l)| {
+                let role = if i == 0 {
+                    Role::TypeName
+                } else {
+                    Role::UserText
+                };
+                TextLine::new(
+                    0,
+                    if l.is_empty() {
+                        Vec::new()
+                    } else {
+                        vec![Span::new(l.clone(), role)]
+                    },
+                )
+            })
+            .collect(),
+    }
+}
+
+#[cfg(test)]
+mod summary_tests {
+    use super::*;
+
+    fn count(rule: &str, failed: u64) -> Count {
+        Count {
+            rule: rule.into(),
+            checked: 10,
+            failed,
+            ..Count::default()
+        }
+    }
+
+    /// A report names the rules that hold and those that do not, with their
+    /// first rows, and counts the problems that it lists.
+    #[test]
+    fn a_report_counts_what_holds() {
+        let rules = [count("pos", 0), count("bounded", 2)];
+        let problems = [
+            Listed {
+                rule: "bounded".into(),
+                message: String::new(),
+                row: Some(3),
+            },
+            Listed {
+                rule: "bounded".into(),
+                message: String::new(),
+                row: Some(1500),
+            },
+        ];
+        assert_eq!(
+            summary_lines(10, None, &rules, &problems, 20),
+            vec![
+                "1 of 2 rules holds on 10 rows",
+                "  pos      holds",
+                "  bounded  2 rows fail (rows 3, 1,500)",
+                "  $problems lists 2 problems",
+            ]
+        );
+        assert_eq!(
+            summary_lines(1_234_567, Some("demo::T"), &rules[..1], &[], 20),
+            vec!["The check holds on 1,234,567 rows", "  pos  holds"]
+        );
+    }
+}

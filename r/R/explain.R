@@ -276,36 +276,7 @@ format.r8_plan <- function(x, form = c("text", "mermaid"), ...) {
   if (form == "mermaid") {
     return(r8_plan_text(x[["nodes"]], "mermaid"))
   }
-  stages <- as.data.frame(x)
-  texts <- r8_plan_text(x[["nodes"]], "stages")
-  lines <- paste0(
-    "  ",
-    format(stages[["node_id"]]),
-    "  ",
-    format(ifelse(stages[["engine"]] == "rust", "Rust", "R")),
-    "  ",
-    texts
-  )
-  in_r <- unique(stages[["function"]][
-    stages[["stage"]] == "call" & stages[["language"]] == "r"
-  ])
-  c(
-    paste0("<r8 plan> ", x[["headline"]]),
-    lines,
-    if (length(in_r) > 0L) {
-      paste0(
-        "  A body in R runs on R's thread; ",
-        paste0(
-          "r8rust_signature(",
-          sub("^.*::", "", in_r),
-          ")",
-          collapse = ", "
-        ),
-        " writes the signature of its body in Rust."
-      )
-    },
-    "  The plan does not state what a body in R does inside, or whether a body in Rust calls R."
-  )
+  r8_plan_lines(x[["nodes"]], x[["headline"]])
 } # /R8::format.r8_plan
 
 

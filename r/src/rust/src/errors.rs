@@ -34,6 +34,13 @@ fn fail(message: impl Into<String>) -> Error {
 /// A double as R's `as.character()` writes it: 15 significant digits, in fixed
 /// notation where it is no wider than the scientific one.
 fn r_double(x: f64) -> String {
+    r_number(x, 15)
+}
+
+/// A double with `digits` significant digits, in fixed notation where it is no
+/// wider than the scientific one: 15 as R's `as.character()` writes it, 7 as
+/// its `format()` does.
+fn r_number(x: f64, digits: usize) -> String {
     if is_na_real(x) {
         return "NA".to_string();
     }
@@ -46,7 +53,7 @@ fn r_double(x: f64) -> String {
     if x == 0.0 {
         return "0".to_string();
     }
-    let sci = format!("{x:.14e}");
+    let sci = format!("{x:.prec$e}", prec = digits.saturating_sub(1));
     let (mantissa, exponent) = sci.split_once('e').unwrap_or((&sci, "0"));
     let exponent: i32 = exponent.parse().unwrap_or(0);
     let negative = mantissa.starts_with('-');
@@ -666,6 +673,11 @@ fn worded(key: &str, f: &Facts) -> Result<Option<String>> {
             if f.flag("parent_rust")? { "rust" } else { "r" }
         ),
         "declaration_failed" => declaration_failed(f)?,
+        "impl_signatures_differ" => format!(
+            "The compiled impls of package '{}' do not have the signatures that their traits declare:\n{}\nThe Rust method or the declaration of its trait changes [impl_signature].",
+            f.text("pkg")?,
+            signature_lines(f)?.join("\n")
+        ),
         "params_unnamed" => {
             let expr = f.text("expr")?;
             format!(
@@ -734,7 +746,13 @@ fn worded(key: &str, f: &Facts) -> Result<Option<String>> {
                 ),
                 (None, Some(provider)) => format!(
                     "package '{provider}' declares the namespace `{namespace}` and is not loaded. Import from it in NAMESPACE, so that it loads first: {}.",
-                    f.text("imports")?
+                    if f.flag("by_name")? {
+                        let name = f.text("name")?;
+                        let bare = name.rsplit("::").next().unwrap_or_default().to_string();
+                        format!("importFrom({provider}, {bare})")
+                    } else {
+                        format!("import({provider})")
+                    }
                 ),
                 (None, None) => {
                     format!("no installed package declares the namespace `{namespace}`.")
@@ -1083,11 +1101,6 @@ fn template(key: &str) -> Option<&'static str> {
         "type_ref" => {
             "`{qname}` belongs to another namespace, whose package r8document_rust() finds among the Imports of the package's DESCRIPTION."
         }
-        "r8span_text_holds_line" => "`text` holds a line break; stack lines with c().",
-        "r8theme_each_argument_of" => "Each argument of r8theme() names a role.",
-        "determine_html_style_html_style_applies" => {
-            "`html_style` applies to the output type \"html\" only."
-        }
         "new_function_function_s_name" => {
             "A function's name is an R8 name, such as \"clip\"{why_not_name:name}."
         }
@@ -1233,9 +1246,6 @@ fn template(key: &str) -> Option<&'static str> {
         "inherited_field_changed" => {
             "`{ns}::{name}` changes `{codes_and:changed}` of the inherited field `{field}`; an R declaration changes an inherited field's default only."
         }
-        "impl_signatures_differ" => {
-            "The compiled impls of package '{pkg}' do not have the signatures that their traits declare:\n{lines:lines}\nThe Rust method or the declaration of its trait changes [impl_signature]."
-        }
         "rust_functions_differ" => {
             "The functions of package '{pkg}' whose bodies are in Rust do not match its compiled exports:\n{items:problems}\nThe Rust function or the declaration in R changes [function_signature]."
         }
@@ -1329,11 +1339,48 @@ fn record(key: &str, f: &Facts) -> Result<rtemis_r8::diagnostic::Diagnostic> {
     Ok(d.with_function(function_of(key, f)?))
 }
 
+/// The lines of the compiled impls whose signatures differ from their traits'
+/// declarations, one per impl: the member, its trait, and its target, from
+/// the facts `members`, `ofs`, and `targets`; the differences, from the list
+/// `messages`; and the parameters as R declares them, from `declared` (`NA`
+/// where no signature is known).
+fn signature_lines(f: &Facts) -> Result<Vec<String>> {
+    let (members, ofs, targets) = (
+        f.strings("members")?,
+        f.strings("ofs")?,
+        f.strings("targets")?,
+    );
+    let declared = f.strings_na("declared")?;
+    let messages = f.get("messages")?;
+    Ok(members
+        .iter()
+        .enumerate()
+        .map(|(i, m)| {
+            let said: Vec<String> =
+                crate::rview::strings(unsafe { extendr_ffi::VECTOR_ELT(messages, i as isize) })
+                    .into_iter()
+                    .map(|s| s.map_or_else(|| "NA".to_string(), |s| s.into_owned()))
+                    .collect();
+            let mut line = format!("- `{m}` of `{}`", ofs.get(i).map_or("", String::as_str));
+            if let Some(t) = targets.get(i).filter(|t| !t.is_empty()) {
+                line.push_str(&format!(" for {t}"));
+            }
+            line.push_str(&format!(": {}.", said.join("; ")));
+            if let Some(d) = declared.get(i).cloned().flatten() {
+                line.push_str(&format!(" Its parameters are declared in R as {d}."));
+            }
+            line
+        })
+        .collect())
+}
+
 /// The record of a value's problems (`rtemis_r8::diagnostic::problems`): the
 /// headline that counts them, a group for each subject and code with its lines
 /// `Expected:` and `Received:`, the line of the rules not evaluated, and the
-/// suggestions, those of the groups, then R's hints of the inputs and the
-/// closing lines, each once.
+/// suggestions, each once: those of the groups, the hints of the inputs, the
+/// closings that the problems decide ([`column_closing()`],
+/// `message::flags_closing()`, and [`declaration_hint()`]), and the
+/// suggestions of the site.
 fn value_problems(key: &str, f: &Facts) -> Result<rtemis_r8::diagnostic::Diagnostic> {
     use rtemis_r8::diagnostic::problems::{
         Item, arguments_headline, detail, grouped, headline, options_headline, suggestions,
@@ -1362,9 +1409,18 @@ fn value_problems(key: &str, f: &Facts) -> Result<rtemis_r8::diagnostic::Diagnos
             .unwrap_or_default()
     };
     let (subject, place, code) = (column("subject"), column("place"), column("code"));
-    let (expected, received, nearest) = (column("expected"), column("received"), column("nearest"));
+    let (expected, mut received, nearest) =
+        (column("expected"), column("received"), column("nearest"));
     let (row, rename, note) = (flags("row"), flags("rename"), column("note"));
-    let reads = column("reads");
+    let (reads, paths, wheres) = (column("reads"), column("path"), column("where"));
+    // `options(r8.show_values = FALSE)` withholds the values that rules read.
+    if f.flag("hide_values")? {
+        for (r, c) in received.iter_mut().zip(&code) {
+            if matches!(c.as_deref(), Some("rule_violation" | "rule_error")) {
+                *r = None;
+            }
+        }
+    }
     let at = |v: &[Option<String>], i: usize| v.get(i).cloned().flatten();
     let items: Vec<Item> = (0..code.len())
         .map(|i| Item {
@@ -1384,8 +1440,11 @@ fn value_problems(key: &str, f: &Facts) -> Result<rtemis_r8::diagnostic::Diagnos
         .collect();
     let groups = grouped(&items);
     let what = f.text("what")?;
-    let from = match (f.opt("assignment")?, f.opt("source")?) {
-        (Some(a), _) => Some(format!("`{a}`")),
+    let from = match (f.named("assign_op")?, f.named("source")?) {
+        (Some(op), _) => Some(format!(
+            "`{}`",
+            assignment_text(&op, &f.strings("assign_names")?)
+        )),
         (None, Some(s)) => Some(s),
         (None, None) => None,
     };
@@ -1402,7 +1461,12 @@ fn value_problems(key: &str, f: &Facts) -> Result<rtemis_r8::diagnostic::Diagnos
         )
     };
     let mut lines = detail(&groups);
-    let skipped = f.count("skipped")?;
+    let skipped = rules_skipped(
+        f.named("type_name")?.as_deref(),
+        f.named("variant")?.as_deref().unwrap_or_default(),
+        &code,
+        &wheres,
+    );
     if skipped > 0 {
         lines.push_str(&format!(
             "\n  The rules were not evaluated: {skipped} {} invalid",
@@ -1413,11 +1477,23 @@ fn value_problems(key: &str, f: &Facts) -> Result<rtemis_r8::diagnostic::Diagnos
             }
         ));
     }
+    let admits = match f.named("flags")? {
+        Some(context) => crate::message::flags_closing(&code, &paths, &context),
+        None => None,
+    };
+    let column_lines = match (f.named("column")?, f.named("column_of")?) {
+        (Some(name), Some(of)) => column_closing(&of, &name, &code),
+        _ => Vec::new(),
+    };
     let mut texts = suggestions(&groups);
-    for t in f
-        .strings_na("hints")?
-        .into_iter()
-        .flatten()
+    let hints = f.strings_na("hints")?.into_iter().flatten();
+    // The call that admits non-finite values covers the hint of NaN.
+    let admitted = admits.is_some();
+    let hints = hints.filter(|h| !admitted || h != crate::message::NAN_HINT);
+    for t in hints
+        .chain(column_lines)
+        .chain(admits)
+        .chain(declaration_hint(&code, &paths))
         .chain(f.strings_na("closing")?.into_iter().flatten())
     {
         if !t.is_empty() && !texts.contains(&t) {
@@ -1437,6 +1513,194 @@ fn value_problems(key: &str, f: &Facts) -> Result<rtemis_r8::diagnostic::Diagnos
         problems: Vec::new(),
         cause: None,
     })
+}
+
+/// The text of the assignment that caused a value's problems: `x$n <- value`
+/// for the operator `$`, `x[c("a", "b")] <- value` for `[`, with the first
+/// three names of more than four, and `op()` for the function `op`.
+fn assignment_text(op: &str, names: &[String]) -> String {
+    let quoted = |n: &String| format!("\"{n}\"");
+    if op == "$" {
+        return format!("x${} <- value", names.first().map_or("", String::as_str));
+    }
+    if op != "[" {
+        return format!("{op}()");
+    }
+    let shown: Vec<String> = if names.len() > 4 {
+        names[..3]
+            .iter()
+            .map(quoted)
+            .chain(std::iter::once("...".to_string()))
+            .collect()
+    } else {
+        names.iter().map(quoted).collect()
+    };
+    let index = shown.join(", ");
+    if names.len() == 1 {
+        format!("x[{index}] <- value")
+    } else {
+        format!("x[c({index})] <- value")
+    }
+}
+
+/// The number of invalid top-level fields that kept the rules of the type
+/// `type_name`, or of its variant `variant`, from running: 0 where the type has
+/// no rules or a rule ran, a code of `codes` beginning with `rule_`.
+fn rules_skipped(
+    type_name: Option<&str>,
+    variant: &str,
+    codes: &[Option<String>],
+    wheres: &[Option<String>],
+) -> usize {
+    use rtemis_r8::ir::{TypeDef, VariantKind};
+    use rtemis_r8::rules::TypeLookup;
+    let Some(q) = type_name.and_then(|t| rtemis_r8::name::QualifiedName::parse(t).ok()) else {
+        return 0;
+    };
+    if codes
+        .iter()
+        .any(|c| c.as_deref().is_some_and(|c| c.starts_with("rule_")))
+    {
+        return 0;
+    }
+    let docs = crate::declare::registry().snapshot();
+    let has_rules = match docs.find(&q) {
+        Some(TypeDef::Struct(t)) => !t.rules.is_empty(),
+        Some(TypeDef::Table(t)) => !t.rules.is_empty(),
+        Some(TypeDef::Enum(e)) => e.variants.iter().any(|v| {
+            v.name.as_str() == variant
+                && matches!(&v.kind, VariantKind::Struct { rules, .. } if !rules.is_empty())
+        }),
+        None => false,
+    };
+    if !has_rules {
+        return 0;
+    }
+    let mut fields: Vec<&str> = Vec::new();
+    for w in wheres.iter().flatten().filter(|w| !w.is_empty()) {
+        let top = w.split(['$', '[']).next().unwrap_or_default();
+        if !fields.contains(&top) {
+            fields.push(top);
+        }
+    }
+    fields.len()
+}
+
+/// What an assignment to the column `name` of a table of the type `of` may be
+/// instead, where the type declares the column and the problems, with the
+/// codes `codes`, are of its values: a transformed column is another quantity,
+/// under another name, or a column of a raven.
+fn column_closing(of: &str, name: &str, codes: &[Option<String>]) -> Vec<String> {
+    use rtemis_r8::ir::TypeDef;
+    use rtemis_r8::rules::TypeLookup;
+    const OTHER: [&str; 5] = [
+        "column_length",
+        "column_name",
+        "column_type",
+        "declaration_changed",
+        "unknown_column",
+    ];
+    if codes
+        .iter()
+        .any(|c| c.as_deref().is_some_and(|c| OTHER.contains(&c)))
+    {
+        return Vec::new();
+    }
+    let docs = crate::declare::registry().snapshot();
+    let declared = rtemis_r8::name::QualifiedName::parse(of)
+        .ok()
+        .and_then(|q| match docs.find(&q) {
+            Some(TypeDef::Table(t)) => Some(t.columns.iter().any(|c| c.name.as_str() == name)),
+            _ => None,
+        })
+        .unwrap_or(false);
+    if !declared {
+        return Vec::new();
+    }
+    vec![
+        format!("give a transformed column a name other than `{name}`, which `{of}` declares"),
+        "r8to_raven(x) gives the columns without the type".to_string(),
+    ]
+}
+
+/// The calls that write and read a document of another declaration, where a
+/// problem, with the codes `codes` and the paths `paths`, is a document that does
+/// not hold its declarations (`declaration_changed` at `/$declarations`).
+fn declaration_hint(codes: &[Option<String>], paths: &[Option<String>]) -> Vec<String> {
+    let held = codes.iter().zip(paths).any(|(c, p)| {
+        c.as_deref() == Some("declaration_changed") && p.as_deref() == Some("/$declarations")
+    });
+    if !held {
+        return Vec::new();
+    }
+    vec![
+        "r8to_json(x, declarations = TRUE) writes a document that holds its declarations"
+            .to_string(),
+        "r8from_json(type, json, declaration = \"any\") reads it as one of the registered"
+            .to_string(),
+    ]
+}
+
+/// The keys of the group of a table function's call that failed, as R writes
+/// them (`k = "a", n = 2`), from the facts `table`, `by`, and the group's first
+/// row from 1, `row`; `None` without keys or row.
+fn group_text(f: &Facts) -> Result<Option<String>> {
+    let by = f.strings("by")?;
+    let row = crate::rview::number_elt(f.get("row")?, 0).filter(|r| r.is_finite() && *r >= 1.0);
+    let (false, Some(row)) = (by.is_empty(), row) else {
+        return Ok(None);
+    };
+    let table = f.get("table")?;
+    let i = row as usize - 1;
+    let shown: Vec<String> = by
+        .iter()
+        .map(|b| {
+            let v = crate::rview::list_member(table, b);
+            format!(
+                "{b} = {}",
+                v.map_or_else(|| "NA".to_string(), |v| cell_text(v, i))
+            )
+        })
+        .collect();
+    Ok(Some(shown.join(", ")))
+}
+
+/// The element `i` of the column `v` as R's `format()` writes a key: a string
+/// or a factor's label in double quotes, a date as `2026-11-30`, a number with
+/// 7 significant digits, and `NA`.
+fn cell_text(v: SEXP, i: usize) -> String {
+    if crate::rview::inherits(v, "factor") {
+        let code = crate::rview::int_elt(v, i);
+        let levels = unsafe { extendr_ffi::Rf_getAttrib(v, extendr_ffi::R_LevelsSymbol) };
+        return match code {
+            i32::MIN => "NA".to_string(),
+            c => string_elt(levels, (c - 1) as usize)
+                .map_or_else(|| "NA".to_string(), |s| format!("\"{s}\"")),
+        };
+    }
+    match sexptype(v) {
+        SEXPTYPE::STRSXP => {
+            string_elt(v, i).map_or_else(|| "NA".to_string(), |s| format!("\"{s}\""))
+        }
+        SEXPTYPE::LGLSXP => match unsafe { *extendr_ffi::LOGICAL(v).add(i) } {
+            0 => "FALSE".to_string(),
+            i32::MIN => "NA".to_string(),
+            _ => "TRUE".to_string(),
+        },
+        SEXPTYPE::INTSXP => match crate::rview::int_elt(v, i) {
+            i32::MIN => "NA".to_string(),
+            n => n.to_string(),
+        },
+        SEXPTYPE::REALSXP => {
+            let x = crate::rview::real_elt(v, i);
+            if crate::rview::inherits(v, "Date") && x.is_finite() {
+                rtemis_r8::canonical::date_text(x.floor() as i64)
+            } else {
+                r_number(x, 7)
+            }
+        }
+        _ => "NA".to_string(),
+    }
 }
 
 /// The record of a relation, an operation, or a called function
@@ -1647,7 +1911,7 @@ fn relation_record(key: &str, f: &Facts) -> Result<Option<rtemis_r8::diagnostic:
                 received: received()?,
             };
             let mut d = Diagnostic::refusal(&r, &s);
-            let lines = f.strings("lines")?;
+            let lines = crate::report::report_lines(f.get("report")?, 20);
             d.detail = (!lines.is_empty()).then(|| lines.join("\n"));
             return Ok(Some(d));
         }
@@ -1692,7 +1956,7 @@ fn relation_record(key: &str, f: &Facts) -> Result<Option<rtemis_r8::diagnostic:
                 "calc_call_failed" => CalledAt::Column {
                     column: f.text("column")?,
                     function: f.text("called")?,
-                    group: f.named("group")?,
+                    group: group_text(f)?,
                 },
                 "map_item_failed" => CalledAt::Item {
                     function: f.text("called")?,
@@ -1774,7 +2038,11 @@ fn worded_record(key: &str, f: &Facts) -> Result<rtemis_r8::diagnostic::Diagnost
                 &ExpressionNoValue {
                     name: Some(f.text("column")?),
                     groups: f.flag("groups")?,
-                    first: f.text("first")?,
+                    first: if f.flag("groups")? {
+                        group_text(f)?.unwrap_or_default()
+                    } else {
+                        f.text("row")?
+                    },
                     count: f.count("count")?.max(0) as u64,
                     cause: rtemis_r8::rules::Undefined::from_name(&cause)
                         .ok_or_else(|| fail(format!("`{cause}` is no cause of a missing value")))?,

@@ -241,13 +241,13 @@ int64 <- function(text) {
 #' Print an integer beyond R's range
 #'
 #' @param x An `r8_int64`.
-#' @param ... Not used.
+#' @param ... Passed to `print()` of the text: `output_type` and `theme`.
 #'
 #' @return `x`, invisibly.
 #'
 #' @export
 print.r8_int64 <- function(x, ...) {
-  cat("<r8 int64>", unclass(x), "\n")
+  print(new_r8_text(r8_literal_text("int64", unclass(x))), ...)
   invisible(x)
 } # /R8::print.r8_int64
 
@@ -256,13 +256,13 @@ print.r8_int64 <- function(x, ...) {
 #' Print IR as JSON text
 #'
 #' @param x An `r8_json_ir`.
-#' @param ... Not used.
+#' @param ... Passed to `print()` of the text: `output_type` and `theme`.
 #'
 #' @return `x`, invisibly.
 #'
 #' @export
 print.r8_json_ir <- function(x, ...) {
-  cat("<r8 json_ir>", unclass(x), "\n")
+  print(new_r8_text(r8_literal_text("json_ir", unclass(x))), ...)
   invisible(x)
 } # /R8::print.r8_json_ir
 

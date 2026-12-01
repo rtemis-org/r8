@@ -145,7 +145,7 @@ r8validate <- function(x, type = NULL, rules = NULL, complete = FALSE) {
         r8_fail(
           "report_invalid",
           name = name,
-          lines = report_lines(report),
+          report = report,
           received = x,
           data = list(report = report)
         )
@@ -501,133 +501,12 @@ report_holds <- function(x) {
 } # /R8::report_holds
 
 
-# %% report_lines ----
-#' A report as lines of text
-#'
-#' @param x A value of `R8::Report`.
-#' @param most Integer: The rules shown.
-#'
-#' @return Character.
-#'
-#' @keywords internal
-#' @noRd
-report_lines <- function(x, most = 20L) {
-  rules <- as.list(x[["rules"]])
-  problems <- as.list(x[["problems"]])
-  n <- length(rules[["rule"]])
-  big <- function(v) format(v, big.mark = ",", trim = TRUE)
-  rows_text <- function(v) paste0(big(v), if (v == 1) " row" else " rows")
-  unread <- rules[["checked"]] == 0L & rules[["rule"]] %in% problems[["rule"]]
-  holds <- rules[["failed"]] == 0L & rules[["errors"]] == 0L & !unread
-  of <- x[["type"]]
-  word <- if (is.null(of)) c("rule", "rules") else c("check", "checks")
-  held <- sum(holds)
-  of_type <- if (!is.null(of) && n > 1L) paste0(" of ", of)
-  head <- if (n == 1L) {
-    paste("The", word[[1L]], if (held == 1L) "holds" else "does not hold")
-  } else if (held == n) {
-    paste0(
-      if (n == 2L) "Both " else paste0("All ", big(n), " "),
-      word[[2L]],
-      of_type,
-      " hold"
-    )
-  } else {
-    paste0(
-      big(held),
-      " of ",
-      big(n),
-      " ",
-      word[[2L]],
-      of_type,
-      if (held == 1L) " holds" else " hold"
-    )
-  }
-  head <- paste0(head, " on ", rows_text(x[["rows"]]))
-  shown <- seq_len(n)
-  if (n > most) {
-    # Those that do not hold first, and the others as a number.
-    shown <- utils::head(which(!holds), most)
-  }
-  status <- vapply(
-    shown,
-    function(k) {
-      at <- which(problems[["rule"]] == rules[["rule"]][[k]])
-      if (unread[[k]]) {
-        return(paste0("is not checked: ", problems[["message"]][at][[1L]]))
-      }
-      parts <- character()
-      if (rules[["failed"]][[k]] > 0L) {
-        parts <- c(
-          parts,
-          paste0(
-            rows_text(rules[["failed"]][[k]]),
-            if (rules[["failed"]][[k]] == 1L) " fails" else " fail"
-          )
-        )
-      }
-      if (rules[["errors"]][[k]] > 0L) {
-        parts <- c(
-          parts,
-          paste0(rows_text(rules[["errors"]][[k]]), " with an error")
-        )
-      }
-      if (length(parts) == 0L) {
-        parts <- "holds"
-      }
-      if (rules[["missing"]][[k]] > 0L) {
-        parts <- c(
-          parts,
-          paste0(rows_text(rules[["missing"]][[k]]), " without an answer")
-        )
-      }
-      row <- problems[["row"]][at]
-      row <- row[!is.na(row)]
-      out <- paste(parts, collapse = ", ")
-      if (length(row) > 0L) {
-        failed <- rules[["failed"]][[k]] + rules[["errors"]][[k]]
-        out <- paste0(
-          out,
-          if (failed == 1L) " (row " else " (rows ",
-          paste(big(utils::head(row, 3L)), collapse = ", "),
-          if (failed > 3L) ", ...",
-          ")"
-        )
-      }
-      out
-    },
-    ""
-  )
-  names <- format(rules[["rule"]][shown])
-  listed <- nrow(x[["problems"]])
-  total <- sum(rules[["failed"]], rules[["errors"]])
-  c(
-    head,
-    if (length(shown) > 0L) paste0("  ", names, "  ", status),
-    if (sum(!holds) > length(shown)) {
-      paste0(
-        "  and ",
-        big(sum(!holds) - length(shown)),
-        " more that do not hold"
-      )
-    },
-    if (listed > 0L) {
-      paste0(
-        "  $problems lists ",
-        if (listed < total) {
-          paste0(big(listed), " of ", big(total))
-        } else {
-          big(listed)
-        },
-        if (listed == 1L && total <= 1L) " problem" else " problems"
-      )
-    }
-  )
-} # /R8::report_lines
-
-
 # %% report_text ----
 #' A report as styled text
+#'
+#' The core writes the lines (`rtemis_r8::report::summary_lines()`): the
+#' rules or checks that hold, a line for each rule with what it found, and the
+#' number of the problems listed.
 #'
 #' @param x A value of `R8::Report`.
 #'
@@ -636,14 +515,7 @@ report_lines <- function(x, most = 20L) {
 #' @keywords internal
 #' @noRd
 report_text <- function(x) {
-  lines <- report_lines(x)
-  do.call(
-    c,
-    c(
-      list(r8text(r8span(lines[[1L]], "type_name"))),
-      lapply(lines[-1L], as_r8_text)
-    )
-  )
+  new_r8_text(r8_report_text(x))
 } # /R8::report_text
 
 

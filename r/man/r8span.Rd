@@ -7,7 +7,7 @@
 r8span(text, role)
 }
 \arguments{
-\item{text}{Character: One string, without line breaks.}
+\item{text}{Character: One string; a line break starts a line.}
 
 \item{role}{Character: The role.}
 }
@@ -16,8 +16,9 @@ An \code{r8_text} object: a character vector of plain lines, with the
 spans of its roles and the depth of each line as attributes.
 }
 \description{
-Marks text with a role, which the theme styles: \code{r8span()} makes one line
-of one span, which \code{r8text()} joins with other text and \code{c()} stacks.
+Marks text with a role, which the theme styles: \code{r8span()} makes a line of
+one span for each line of \code{text}, which \code{r8text()} joins with other text and
+\code{c()} stacks.
 Text output names roles, never colors, so the theme restyles every
 encoding: ANSI, HTML, and markdown, which keeps \code{strong} and \code{emphasis}.
 }

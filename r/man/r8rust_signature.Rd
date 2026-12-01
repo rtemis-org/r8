@@ -14,7 +14,7 @@ r8rust_signature(f)
 
 \item{x}{Character: Rust text.}
 
-\item{...}{Not used.}
+\item{...}{Passed to \code{print()} of the text: \code{output_type} and \code{theme}.}
 }
 \value{
 Character: The Rust text, of class \code{r8_rust_text}, which prints as

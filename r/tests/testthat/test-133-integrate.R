@@ -115,9 +115,14 @@ test_that("the classes mode marks spans by class, styled by r8css()", {
   on.exit(options(op))
   expect_identical(format(x, output_type = "html"), classes)
   options(op)
-  expect_error(
+  e <- expect_error(
     format(x, html_style = "classes"),
-    class = "r8_error_determine_html_style_html_style_applies"
+    class = "r8_error_value_problems_argument"
+  )
+  expect_match(
+    conditionMessage(e),
+    "`html_style` and `output_type` violate a cross-argument rule.",
+    fixed = TRUE
   )
   expect_error(
     format(x, output_type = "html", html_style = "css"),

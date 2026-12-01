@@ -3679,6 +3679,70 @@ fn r8_plan_text(nodes: Robj, form: &str) -> Result<Robj> {
     }
 }
 
+/// The lines of the text of a plan, as `format()` gives them: the header with
+/// the plan's headline `headline`; a line for each stage with its node, its
+/// engine, and its text, the nodes and the engines aligned; the line that names
+/// the functions whose bodies in R run on R's thread, with the call that writes
+/// the signature of a body in Rust; and the line of what a plan does not state.
+///
+/// @param nodes List: The nodes of the plan.
+/// @param headline Character: The plan's headline.
+/// @return Character: The lines.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_plan_lines(nodes: Robj, headline: &str) -> Result<Vec<String>> {
+    let plan = rtemis_r8::plan::Plan {
+        nodes: crate::irde::from_r(unsafe { nodes.get() }).map_err(|e| Error::Other(e.0))?,
+    };
+    let texts = rtemis_r8::plan::stage_texts(&plan);
+    let stages = &plan.nodes[plan.nodes.len().min(1)..];
+    let engine = |n: &rtemis_r8::plan::Node| match n.meta.engine.as_deref() {
+        Some("rust") => "Rust",
+        Some(_) => "R",
+        None => "NA",
+    };
+    let id_width = stages
+        .iter()
+        .map(|n| n.node_id.chars().count())
+        .max()
+        .unwrap_or(0);
+    let engine_width = stages.iter().map(|n| engine(n).len()).max().unwrap_or(0);
+    let mut lines = vec![format!("<r8 plan> {headline}")];
+    for (n, text) in stages.iter().zip(&texts) {
+        lines.push(format!(
+            "  {:<id_width$}  {:<engine_width$}  {text}",
+            n.node_id,
+            engine(n)
+        ));
+    }
+    let mut in_r: Vec<&str> = Vec::new();
+    for n in stages {
+        if n.kind.strip_prefix("r8.").unwrap_or(&n.kind) == "call"
+            && n.meta.language.as_deref() == Some("r")
+            && let Some(f) = n.meta.function.as_deref()
+            && !in_r.contains(&f)
+        {
+            in_r.push(f);
+        }
+    }
+    if !in_r.is_empty() {
+        let calls: Vec<String> = in_r
+            .iter()
+            .map(|f| format!("r8rust_signature({})", f.rsplit("::").next().unwrap_or(f)))
+            .collect();
+        lines.push(format!(
+            "  A body in R runs on R's thread; {} writes the signature of its body in Rust.",
+            calls.join(", ")
+        ));
+    }
+    lines.push(
+        "  The plan does not state what a body in R does inside, or whether a body in Rust calls R."
+            .to_string(),
+    );
+    Ok(lines)
+}
+
 /// The SHA-256 of a text's UTF-8 bytes, for the identity of a body of R code.
 ///
 /// @param text Character: The text.
@@ -3948,5 +4012,6 @@ extendr_module! {
     fn r8_table_plan;
     fn r8_list_plan;
     fn r8_plan_text;
+    fn r8_plan_lines;
     fn r8_text_hash;
 }

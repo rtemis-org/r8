@@ -48,16 +48,7 @@ r8write_rds <- function(x, file, compression = "gzip") {
       length(compression) != 1L ||
       !compression %in% names(opens)
   ) {
-    argument_value(
-      compression,
-      "compression",
-      "compression",
-      hints = if (isTRUE(compression)) {
-        "compression = \"gzip\" compresses the file"
-      } else if (isFALSE(compression)) {
-        "compression = \"none\" writes the file without one"
-      }
-    )
+    argument_value(compression, "compression", "compression")
   }
   open <- opens[[compression]]
   bytes <- serialize(x, NULL)

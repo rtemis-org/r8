@@ -15,13 +15,15 @@
 use crate::ir::{Bound, CharacterType, FieldDef, FieldType, IntegerType, RuleDef};
 
 /// The keys of the declared types, in the order of [`field_type`].
-pub const KEYS: [&str; 15] = [
+pub const KEYS: [&str; 17] = [
     "flag",
     "threads",
     "count",
     "string",
     "optional_string",
     "strings",
+    "field_names",
+    "column_names",
     "distinct_strings",
     "compression",
     "declaration",
@@ -64,7 +66,7 @@ fn strings(unique: bool) -> FieldType {
     }
 }
 
-/// `option(T)`.
+/// `type_option(T)`.
 fn option(inner: FieldType) -> FieldType {
     FieldType::Option {
         inner: Box::new(inner),
@@ -75,13 +77,14 @@ fn option(inner: FieldType) -> FieldType {
 ///
 /// - `flag`, `TRUE` or `FALSE`: `type_logical()`;
 /// - `threads`, the threads of a call, `NULL` for the default:
-///   `option(type_integer(min = 1L))`;
+///   `type_option(type_integer(min = 1L))`;
 /// - `count`, a whole number at least 0: `type_integer(min = 0L)`;
 /// - `string`, one string: `type_character()`, and `optional_string`,
-///   `option()` of it;
-/// - `strings`, such as the names of columns: `vec(type_character())`, and
-///   `distinct_strings`, such as the names of distinct columns:
-///   `vec(type_character(), unique = TRUE)`;
+///   `type_option()` of it;
+/// - `strings`, such as the paths of files, `field_names`, the names of a
+///   value's fields, and `column_names`, the names of a table's columns:
+///   `type_vec(type_character())`; and `distinct_strings`, such as the names of
+///   distinct columns: `type_vec(type_character(), unique = TRUE)`;
 /// - `compression`, a compression of a file: `"gzip"`, `"none"`, `"bzip2"`,
 ///   or `"xz"`;
 /// - `declaration`, the declarations that a document reads: `"registered"`
@@ -100,7 +103,7 @@ pub fn field_type(key: &str) -> Option<FieldType> {
         "count" => at_least(0),
         "string" => string(),
         "optional_string" => option(string()),
-        "strings" => strings(false),
+        "strings" | "field_names" | "column_names" => strings(false),
         "distinct_strings" => strings(true),
         "compression" => one_of(&["gzip", "none", "bzip2", "xz"]),
         "declaration" => one_of(&["registered", "any"]),
@@ -137,7 +140,10 @@ pub struct ArgumentRules {
 /// name, where it declares any:
 ///
 /// - `R8::to_raven`, the rule `rownames_both`: `rownames_to` keeps the row
-///   names in a column, or `drop_rownames` drops them.
+///   names in a column, or `drop_rownames` drops them;
+/// - `R8::format`, the methods of `format()` of R8's text, the rule
+///   `html_style_of_html`: `html_style` applies to the output type `"html"`
+///   only.
 pub fn rules(function: &str) -> Option<ArgumentRules> {
     let doc = match function {
         "R8::to_raven" => serde_json::json!({
@@ -152,6 +158,20 @@ pub fn rules(function: &str) -> Option<ArgumentRules> {
                     {"!": [{"var": "drop_rownames"}]}
                 ]},
                 "message": "`rownames_to` keeps the row names in a column, or `drop_rownames` drops them."
+            }]
+        }),
+        "R8::format" => serde_json::json!({
+            "fields": [
+                {"name": "html_style", "type": {"kind": "option", "inner": {"kind": "character"}}},
+                {"name": "output_type", "type": {"kind": "character"}}
+            ],
+            "rules": [{
+                "id": "html_style_of_html",
+                "invariant": {"or": [
+                    {"is_null": [{"var": "html_style"}]},
+                    {"===": [{"var": "output_type"}, "html"]}
+                ]},
+                "message": "`html_style` applies to the output type \"html\" only."
             }]
         }),
         _ => return None,
@@ -177,9 +197,11 @@ mod tests {
     /// The rules of a function read back from their declaration.
     #[test]
     fn a_function_declares_its_rules_over_arguments() {
-        let r = rules("R8::to_raven").expect("the rules of `R8::to_raven`");
-        assert_eq!(r.fields.len(), 2);
-        assert_eq!(r.rules.len(), 1);
+        for f in ["R8::to_raven", "R8::format"] {
+            let r = rules(f).expect("the rules of the function");
+            assert_eq!(r.fields.len(), 2);
+            assert_eq!(r.rules.len(), 1);
+        }
         assert!(rules("R8::select").is_none());
     }
 }

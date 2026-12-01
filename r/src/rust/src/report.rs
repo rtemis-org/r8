@@ -222,7 +222,84 @@ fn r8_report(columns: Robj, value: Robj, rules: Robj, r#type: Robj, limit: i32) 
     })
 }
 
+/// The lines of a value of `R8::Report`, `x` (`rtemis_r8::report::summary_lines()`),
+/// from its fields `rows` and `type` and its tables `rules` and `problems`, with
+/// at most `most` rules.
+pub(crate) fn report_lines(x: SEXP, most: usize) -> Vec<String> {
+    use crate::rview::{int_elt, list_member, number_elt, strings};
+    use rtemis_r8::report::{Count, Listed, summary_lines};
+    let text = |t: SEXP, name: &str| -> Vec<String> {
+        list_member(t, name)
+            .map(|v| {
+                strings(v)
+                    .into_iter()
+                    .map(|s| s.map(|s| s.into_owned()).unwrap_or_default())
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
+    let counts = |t: SEXP, name: &str, n: usize| -> Vec<u64> {
+        let v = list_member(t, name);
+        (0..n)
+            .map(|i| {
+                v.and_then(|v| number_elt(v, i))
+                    .filter(|x| x.is_finite() && *x >= 0.0)
+                    .map_or(0, |x| x as u64)
+            })
+            .collect()
+    };
+    let rules_t = list_member(x, "rules").unwrap_or(x);
+    let names = text(rules_t, "rule");
+    let n = names.len();
+    let (checked, failed) = (counts(rules_t, "checked", n), counts(rules_t, "failed", n));
+    let (errors, missing) = (counts(rules_t, "errors", n), counts(rules_t, "missing", n));
+    let rules: Vec<Count> = (0..n)
+        .map(|k| Count {
+            rule: names[k].clone(),
+            checked: checked[k],
+            failed: failed[k],
+            errors: errors[k],
+            missing: missing[k],
+        })
+        .collect();
+    let problems_t = list_member(x, "problems").unwrap_or(x);
+    let (rule, message) = (text(problems_t, "rule"), text(problems_t, "message"));
+    let row = list_member(problems_t, "row");
+    let problems: Vec<Listed> = (0..rule.len())
+        .map(|i| Listed {
+            rule: rule[i].clone(),
+            message: message.get(i).cloned().unwrap_or_default(),
+            row: row
+                .map(|v| int_elt(v, i))
+                .filter(|r| *r != i32::MIN && *r > 0)
+                .map(|r| r as u64),
+        })
+        .collect();
+    let rows = list_member(x, "rows")
+        .and_then(|v| number_elt(v, 0))
+        .filter(|v| v.is_finite() && *v >= 0.0)
+        .map_or(0, |v| v as u64);
+    let of = list_member(x, "type")
+        .filter(|v| !is_null(*v))
+        .and_then(|v| crate::rview::string_elt(v, 0))
+        .map(|s| s.into_owned());
+    summary_lines(rows, of.as_deref(), &rules, &problems, most)
+}
+
+/// The text of a value of `R8::Report` (`rtemis_r8::report::summary_text()`).
+///
+/// @param x A value of `R8::Report`.
+/// @return List: The parts of an `r8_text`.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_report_text(x: Robj) -> List {
+    let lines = report_lines(unsafe { x.get() }, 20);
+    crate::text::text_to_r(&rtemis_r8::report::summary_text(&lines))
+}
+
 extendr_module! {
     mod report;
     fn r8_report;
+    fn r8_report_text;
 }

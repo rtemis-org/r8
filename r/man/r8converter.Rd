@@ -14,7 +14,7 @@ r8converter(type)
 
 \item{x}{A function of class \code{r8_converter}.}
 
-\item{...}{Not used.}
+\item{...}{Passed to \code{print()} of the text: \code{output_type} and \code{theme}.}
 }
 \value{
 \code{r8converter()}: A function of class \code{r8_converter}.

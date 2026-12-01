@@ -158,10 +158,10 @@ test_that("r8span() and r8text() join pieces on one line, and c() stacks lines",
   )
   expect_identical(format(r8text()), character())
   expect_error(r8span("a", "red"), class = "r8_error_value_problems_argument")
-  expect_error(
-    r8span("a\nb", "strong"),
-    class = "r8_error_r8span_text_holds_line"
-  )
+  # A line break starts a line, each in the role.
+  two <- r8span("a\r\nb", "strong")
+  expect_identical(format(two), c("a", "b"))
+  expect_identical(format(r8text("x ", two)), c("x a", "b"))
   expect_error(
     r8span(c("a", "b"), "strong"),
     class = "r8_error_value_problems_argument"
@@ -269,13 +269,46 @@ test_that("r8theme() replaces the styles of the roles it names", {
       out
     )
   })
-  expect_error(r8theme(colour = list(bold = TRUE)), "not a role")
-  expect_error(r8theme(bracket = list(color = "teal")), "hex code")
-  expect_error(r8theme(bracket = list(weight = 2)), "not a member")
-  expect_error(
-    r8theme(list(bold = TRUE)),
-    class = "r8_error_r8theme_each_argument_of"
+  # The roles are the parameters, each of the type `R8::Style`.
+  e <- expect_error(
+    r8theme(mutd = list(bold = TRUE)),
+    class = "r8_error_unknown_parameter"
   )
+  expect_match(
+    conditionMessage(e),
+    "parameter `muted`, whose name is nearest",
+    fixed = TRUE
+  )
+  e <- expect_error(
+    r8theme(bracket = list(color = "teal")),
+    class = "r8_error_value_problems_argument"
+  )
+  expect_match(
+    conditionMessage(e),
+    "`bracket$color` [pattern_mismatch]",
+    fixed = TRUE
+  )
+  e <- expect_error(
+    r8theme(muted = list(colour = "#000000")),
+    class = "r8_error_value_problems_argument"
+  )
+  expect_match(conditionMessage(e), "`color`", fixed = TRUE)
+  expect_error(
+    r8theme(muted = list(bold = "yes")),
+    class = "r8_error_value_problems_argument"
+  )
+  e <- expect_error(
+    r8theme(list(bold = TRUE)),
+    class = "r8_error_argument_unnamed"
+  )
+  expect_match(
+    conditionMessage(e),
+    "Argument 1 of `R8::theme` has no name.",
+    fixed = TRUE
+  )
+  # A field left out keeps the default; NA clears it.
+  expect_identical(r8theme(muted = NULL)[["muted"]], r8theme()[["muted"]])
+  expect_false(r8theme(strong = list(bold = NA))[["strong"]][["bold"]])
   expect_error(
     format(x, theme = list()),
     class = "r8_error_not_theme"

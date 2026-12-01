@@ -636,6 +636,9 @@ fn r8_theme_table(overrides: List) -> Result<List> {
                 ALL_ROLES.map(|r| r.name()).join(", ")
             ))
         })?;
+        if value.is_null() {
+            continue;
+        }
         let l: List = value
             .try_into()
             .map_err(|_| fail(format!("the style of `{name}` is a list")))?;
@@ -652,9 +655,14 @@ fn r8_theme_table(overrides: List) -> Result<List> {
                     None => return Err(fail(format!("the color of `{name}` is a hex code"))),
                 },
                 "bold" | "italic" => {
-                    let b = v
-                        .as_bool()
-                        .ok_or_else(|| fail(format!("`{member}` of `{name}` is TRUE or FALSE")))?;
+                    // `NA` and `NULL` clear the weight or the slant.
+                    let b = if v.is_null() || v.is_na() {
+                        false
+                    } else {
+                        v.as_bool().ok_or_else(|| {
+                            fail(format!("`{member}` of `{name}` is TRUE or FALSE"))
+                        })?
+                    };
                     if member == "bold" {
                         style.bold = b;
                     } else {
@@ -671,6 +679,147 @@ fn r8_theme_table(overrides: List) -> Result<List> {
         theme = theme.with(role, style);
     }
     Ok(theme_to_r(&theme))
+}
+
+/// The text of a string in a role, a line for each of its lines
+/// (`rtemis_r8::text::span_text()`).
+///
+/// @param text Character: One string.
+/// @param role Character: The role, one of `r8_roles()`.
+/// @return List: The parts of an `r8_text`.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_span_text(text: crate::utf8::Utf8, role: &str) -> Result<List> {
+    let role = Role::from_name(role).ok_or_else(|| fail(format!("`{role}` is not a role")))?;
+    Ok(text_to_r(&rtemis_r8::text::span_text(&text, role)))
+}
+
+/// The text of a theme (`rtemis_r8::text::theme_text()`).
+///
+/// @param theme List: A theme table, as `r8_theme_table()` gives it.
+/// @return List: The parts of an `r8_text`.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_theme_text(theme: List) -> Result<List> {
+    Ok(text_to_r(&rtemis_r8::text::theme_text(&theme_from_r(
+        &theme,
+    )?)))
+}
+
+/// Checks the arguments of `r8theme()`, `overrides`, as the parameters of a
+/// function whose parameters are the roles, each `type_option(R8::Style)`: an
+/// argument without a name is `argument_unnamed`, a name that is no role is
+/// `unknown_parameter` with the nearest role, and the style of each role is
+/// checked by the core's validator as the fields of an `R8::Style`.
+///
+/// @param overrides List: The arguments of `r8theme()`.
+/// @return `NULL` where they pass; an object of class `r8_refused` holding the
+///   record of a name; or the problems of the styles, of class `r8_problems`.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_theme_check(overrides: List) -> Result<Robj> {
+    use rtemis_r8::diagnostic::Diagnostic;
+    use rtemis_r8::diagnostic::relations::Relation;
+    use rtemis_r8::problem::{RSyntax, Segment};
+    let function = rtemis_r8::problem::r::qualified("R8", "r8theme");
+    let roles: Vec<String> = ALL_ROLES.iter().map(|r| r.name().to_string()).collect();
+    let x: Robj = overrides.clone().into();
+    let xs = unsafe { x.get() };
+    let names: Vec<Option<String>> = {
+        let nm = unsafe { extendr_ffi::Rf_getAttrib(xs, extendr_ffi::R_NamesSymbol) };
+        let given: Vec<Option<String>> = strings(nm)
+            .into_iter()
+            .map(|s| s.map(|s| s.into_owned()).filter(|s| !s.is_empty()))
+            .collect();
+        (0..xlen(xs))
+            .map(|i| given.get(i).cloned().flatten())
+            .collect()
+    };
+    for (i, name) in names.iter().enumerate() {
+        let value = unsafe { VECTOR_ELT(xs, i as R_xlen_t) };
+        let d = match name {
+            None => Relation::ArgumentUnnamed {
+                function: function.clone(),
+                position: (i + 1) as u64,
+                named_by: "a role".to_string(),
+                received: crate::diagnostic::received_of(value),
+            },
+            Some(n) if !roles.contains(n) => Relation::UnknownParameter {
+                function: function.clone(),
+                name: n.clone(),
+                parameters: roles.clone(),
+                received: {
+                    let given = Robj::from(n.as_str());
+                    crate::diagnostic::received_of(unsafe { given.get() })
+                },
+            },
+            _ => continue,
+        };
+        return Ok(crate::table::refusal(&Diagnostic::refusal(&d, &RSyntax)));
+    }
+    let style = QualifiedName::parse("R8::Style").map_err(|e| fail(e.to_string()))?;
+    let docs = crate::declare::registry().snapshot();
+    let mut errors = Vec::new();
+    for (i, name) in names.iter().enumerate() {
+        let value = unsafe { VECTOR_ELT(xs, i as R_xlen_t) };
+        let role = name.clone().unwrap_or_default();
+        let found = if sexptype(value) == SEXPTYPE::VECSXP {
+            // A member that is `NULL` or one `NA` clears the role's style, and
+            // the check reads the other members.
+            let given: List = unsafe { Robj::from_sexp(value) }
+                .try_into()
+                .map_err(|_| fail("a style is a list"))?;
+            let kept: Vec<(String, Robj)> = given
+                .iter()
+                .filter(|(_, v)| !(v.is_null() || (v.len() == 1 && v.is_na())))
+                .map(|(n, v)| (n.to_string(), v))
+                .collect();
+            let draft = List::from_names_and_values(
+                kept.iter().map(|(n, _)| n.as_str()),
+                kept.iter().map(|(_, v)| v.clone()),
+            )?;
+            let draft: Robj = draft.into();
+            crate::construct::with_cache(|cache| {
+                crate::checks::validate_access(
+                    crate::rview::RView::Draft(unsafe { draft.get() }, ""),
+                    &style,
+                    &*docs,
+                    cache,
+                )
+            })
+        } else {
+            crate::signature::errors_of(
+                value,
+                &FieldType::Option {
+                    inner: Box::new(FieldType::Named {
+                        name: style.clone(),
+                    }),
+                },
+                &docs,
+                None,
+            )
+        };
+        for mut e in found {
+            e.path = format!("/{role}{}", e.path);
+            e.segments.insert(0, Segment::Field(role.clone()));
+            if let Some(p) = &e.problem {
+                e.message = p.sentence(
+                    &e.segments,
+                    e.found.as_ref(),
+                    e.suggestion.as_deref(),
+                    &rtemis_r8::problem::Neutral,
+                );
+            }
+            errors.push(e);
+        }
+    }
+    if errors.is_empty() {
+        return Ok(().into());
+    }
+    crate::construct::problems(&errors)
 }
 
 /// The names of R8's roles.
@@ -833,6 +982,9 @@ extendr_module! {
     fn r8_layout_value;
     fn r8_layout_object;
     fn r8_theme_table;
+    fn r8_theme_check;
+    fn r8_theme_text;
+    fn r8_span_text;
     fn r8_roles;
     fn r8_text_encode;
     fn r8_css_text;

@@ -163,7 +163,7 @@ test_that("a converter is the generic of the conversions to its target", {
     expect_output(print(as_target), "<r8 converter cv1::Target>")
     expect_output(
       print(as_target),
-      "Methods for: cv1::Range, vector of character"
+      "Methods for: vector of character, cv1::Range"
     )
     expect_identical(
       body(r8method(as_target, type_character())),

@@ -480,10 +480,10 @@ r8rust_signature <- function(f) {
 # %% print.r8_rust_text ----
 #' @rdname r8rust_signature
 #' @param x Character: Rust text.
-#' @param ... Not used.
+#' @param ... Passed to `print()` of the text: `output_type` and `theme`.
 #' @export
 print.r8_rust_text <- function(x, ...) {
-  cat(x)
+  print(as_r8_text(unclass(x)), ...)
   invisible(x)
 } # /R8::print.r8_rust_text
 

@@ -182,34 +182,10 @@ result_abort <- function(key, tuple, res) {
 #' @keywords internal
 #' @noRd
 self_abort <- function(key, x, out) {
-  value <- out[[1L]]
   result_abort(
     key,
     out[[2L]][[3L]],
-    list(
-      errors = list(
-        code = "return_type",
-        path = "",
-        rule = NA_character_,
-        rule_index = NA_integer_,
-        message = paste0(
-          "The value must be a value of `",
-          value_type_text(x),
-          "`, the type of the first dispatched argument; found ",
-          if (is_value(value)) {
-            paste0("a value of `", value_type(value), "`")
-          } else {
-            paste0(
-              "an object of class ",
-              paste0("\"", class(value), "\"", collapse = ", ")
-            )
-          },
-          "."
-        ),
-        where = "",
-        suggestion = NA_character_
-      )
-    )
+    list(errors = r8_self_problems(value_type_text(x), out[[1L]]))
   )
 } # /R8::self_abort
 

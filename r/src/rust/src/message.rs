@@ -162,26 +162,26 @@ fn r8_qualified_names(namespace: &str, names: Vec<String>) -> Vec<String> {
 }
 
 /// The closing line of the problems of a table whose extra columns of doubles
-/// hold infinite values (`not_finite`) or NaN (`nan_value`): the call that admits
-/// them, `r8to_raven(x, types = )` for a table made from data, and
-/// `calc(type = )` for a computed column; `""` where no problem is of these.
-///
-/// @param codes Character: The codes of the problems.
-/// @param paths Character: Their paths.
-/// @param context Character \{"raven", "calc"\}.
-/// @return Character: The line.
-/// @keywords internal
-/// @noRd
-#[extendr]
-fn r8_flags_closing(codes: Vec<String>, paths: Vec<String>, context: &str) -> String {
+/// hold infinite values (`not_finite`) or NaN (`nan_value`), with the codes
+/// `codes` and the paths `paths`: the call that admits them,
+/// `r8to_raven(x, types = )` for a table made from data (`context`
+/// `"raven"`), and `calc(type = )` for a computed column (`"calc"`); `None`
+/// where no problem is of these.
+pub(crate) fn flags_closing(
+    codes: &[Option<String>],
+    paths: &[Option<String>],
+    context: &str,
+) -> Option<String> {
     let mut columns: Vec<(String, bool, bool)> = Vec::new();
-    for (code, path) in codes.iter().zip(&paths) {
-        let (infinite, nan) = match code.as_str() {
-            "not_finite" => (true, false),
-            "nan_value" => (false, true),
+    for (code, path) in codes.iter().zip(paths) {
+        let (infinite, nan) = match code.as_deref() {
+            Some("not_finite") => (true, false),
+            Some("nan_value") => (false, true),
             _ => continue,
         };
         let column = path
+            .as_deref()
+            .unwrap_or_default()
             .trim_start_matches('/')
             .split('/')
             .next()
@@ -197,7 +197,7 @@ fn r8_flags_closing(codes: Vec<String>, paths: Vec<String>, context: &str) -> St
         }
     }
     if columns.is_empty() {
-        return String::new();
+        return None;
     }
     let ty = |infinite: bool, nan: bool| match (infinite, nan) {
         (true, true) => "type_double(infinite = TRUE, nan = TRUE)",
@@ -205,27 +205,154 @@ fn r8_flags_closing(codes: Vec<String>, paths: Vec<String>, context: &str) -> St
         _ => "type_double(nan = TRUE)",
     };
     if context == "calc" {
-        let (_, infinite, nan) = columns.iter().fold((String::new(), false, false), |a, c| {
-            (a.0, a.1 | c.1, a.2 | c.2)
-        });
-        return format!(
+        let (infinite, nan) = columns
+            .iter()
+            .fold((false, false), |a, c| (a.0 | c.1, a.1 | c.2));
+        return Some(format!(
             "calc(expr, type = {}) admits these values in a computed column",
             ty(infinite, nan)
-        );
+        ));
     }
     let listed: Vec<String> = columns
         .iter()
         .map(|(c, i, n)| format!("{} = {}", rtemis_r8::problem::r::r_name(c), ty(*i, *n)))
         .collect();
-    format!(
+    Some(format!(
         "r8to_raven(x, types = list({})) admits these values in a raven",
         listed.join(", ")
-    )
+    ))
+}
+
+/// The suggestion of a value that is NaN where its type does not admit it.
+pub(crate) const NAN_HINT: &str =
+    "admit NaN with `nan = TRUE` in the type, where a calculation may give no number";
+
+/// The suggestion of each of a value's problems that the R object given for
+/// its field decides, the lossless conversion of a common R mistake: `type_option()`
+/// in the type for `NA`, `as.character()` for a factor, `r8conform()` for
+/// attributes, `R8.io::r8set_types()` for a column of texts of a table where
+/// another type is declared, `3L` for a whole double where an integer is
+/// declared, and `nan = TRUE` in the type for NaN.
+///
+/// @param errors List: The problems, with `code`, `where` (the path in R), and
+///   `message`.
+/// @param inputs Optional named list: The R objects given for the fields.
+/// @param table Logical: Whether the fields are the columns of a table.
+/// @return Character: One suggestion per problem, `NA` where none applies.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_input_hints(errors: List, inputs: Robj, table: bool) -> Strings {
+    use crate::rview::{inherits, list_member, number_elt, sexptype, strings, xlen};
+    use extendr_ffi::SEXPTYPE;
+    let e: Robj = errors.into();
+    let e = unsafe { e.get() };
+    let column = |name: &str| -> Vec<Option<String>> {
+        list_member(e, name)
+            .map(|v| {
+                strings(v)
+                    .into_iter()
+                    .map(|s| s.map(|s| s.into_owned()))
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
+    let (codes, wheres, messages) = (column("code"), column("where"), column("message"));
+    let n = codes.len();
+    let x = unsafe { inputs.get() };
+    if crate::rview::is_null(x) || list_member(e, "where").is_none() {
+        return Strings::from_values(vec![Rstr::na(); n]);
+    }
+    let names: Vec<Option<String>> = {
+        let nm = unsafe { extendr_ffi::Rf_getAttrib(x, extendr_ffi::R_NamesSymbol) };
+        strings(nm)
+            .into_iter()
+            .map(|s| s.map(|s| s.into_owned()))
+            .collect()
+    };
+    let hint = |i: usize| -> Option<String> {
+        let code = codes[i].as_deref().unwrap_or_default();
+        if code == "nan_value" {
+            return Some(NAN_HINT.to_string());
+        }
+        let place = wheres.get(i).cloned().flatten().unwrap_or_default();
+        if place.is_empty() {
+            return None;
+        }
+        let k = names
+            .iter()
+            .position(|m| m.as_deref() == Some(place.as_str()))?;
+        let obj = unsafe { extendr_ffi::VECTOR_ELT(x, k as isize) };
+        let message = messages.get(i).cloned().flatten().unwrap_or_default();
+        let of_type = matches!(code, "type_mismatch" | "r_type");
+        Some(match code {
+            "missing_value" | "na_value" => {
+                "admit a missing value with `type_option()` in the type".to_string()
+            }
+            _ if (of_type || code == "r_attributes") && inherits(obj, "factor") => {
+                "give the factor's labels with `as.character()`".to_string()
+            }
+            "r_attributes" => "remove the attributes with `r8conform()`".to_string(),
+            _ if table
+                && of_type
+                && sexptype(obj) == SEXPTYPE::STRSXP
+                && !message.contains("must be a character") =>
+            {
+                "read the texts as their types with `R8.io::r8set_types()`".to_string()
+            }
+            _ if of_type
+                && message.contains("integer")
+                && sexptype(obj) == SEXPTYPE::REALSXP
+                && xlen(obj) == 1 =>
+            {
+                let v = number_elt(obj, 0).filter(|v| {
+                    v.is_finite() && *v == v.round() && v.abs() <= f64::from(i32::MAX)
+                })?;
+                format!("write the integer as `{}L`", v as i64)
+            }
+            _ => return None,
+        })
+    };
+    Strings::from_values((0..n).map(|i| match hint(i) {
+        Some(h) => Rstr::from(h),
+        None => Rstr::na(),
+    }))
+}
+
+/// The problem of a method that returns `Self` and returns a value of another
+/// type, as the problems of a result: the value expected, of the type
+/// `type_text` of the first dispatched argument, and the object received,
+/// `value`.
+///
+/// @param type_text Character: The type of the first dispatched argument, its R8
+///   type or its first class.
+/// @param value The result.
+/// @return List: The problem, as `errors_list()` gives a value's problems.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_self_problems(type_text: &str, value: Robj) -> List {
+    let received = crate::diagnostic::received_of(unsafe { value.get() });
+    let e = rtemis_r8::validate::ValueError {
+        code: "return_type",
+        message: format!("a value of `{type_text}`, the type of the first dispatched argument"),
+        ..Default::default()
+    };
+    let mut list = crate::values::errors_list(&[e]);
+    let words = received.words(&rtemis_r8::problem::RSyntax);
+    let _ = list.set_elt(
+        list.names()
+            .and_then(|mut n| n.position(|m| m == "received"))
+            .unwrap_or(0),
+        Robj::from(words),
+    );
+    list
 }
 
 extendr_module! {
     mod message;
-    fn r8_flags_closing;
+    fn r8_input_hints;
+    fn r8_self_problems;
     fn r8_argument_refused;
     fn r8_qualified_names;
     fn r8_body_in_rust;

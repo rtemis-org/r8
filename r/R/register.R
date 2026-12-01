@@ -353,37 +353,27 @@ check_signatures <- function(problems, pkg) {
   }
   .r8_render_refs[["bare"]] <- TRUE
   on.exit(.r8_render_refs[["bare"]] <- NULL)
-  lines <- vapply(
-    problems,
-    function(p) {
-      paste0(
-        "- `",
-        p[["member"]],
-        "` of `",
-        p[["of"]],
-        "`",
-        if (nzchar(p[["target"]])) paste0(" for ", p[["target"]]),
-        ": ",
-        paste(p[["messages"]], collapse = "; "),
-        ".",
-        if (!is.null(p[["signature"]])) {
-          sig <- p[["signature"]]
-          # The result of a method is of one impl; the declaration is of all.
-          sig[["return_type"]] <- NULL
-          paste0(
-            " Its parameters are declared in R as ",
-            gsub("R8::", "", render_params(sig[["params"]], ""), fixed = TRUE),
-            "."
-          )
-        }
-      )
-    },
-    character(1)
-  )
+  item <- function(name) vapply(problems, function(p) p[[name]], "")
   r8_fail(
     "impl_signatures_differ",
     pkg = pkg,
-    lines = lines
+    members = item("member"),
+    ofs = item("of"),
+    targets = item("target"),
+    messages = lapply(problems, function(p) p[["messages"]]),
+    # The parameters as R declares them; the result of a method is of one
+    # impl, and its declaration of all.
+    declared = vapply(
+      problems,
+      function(p) {
+        sig <- p[["signature"]]
+        if (is.null(sig)) {
+          return(NA_character_)
+        }
+        gsub("R8::", "", render_params(sig[["params"]], ""), fixed = TRUE)
+      },
+      ""
+    )
   )
 } # /R8::check_signatures
 
@@ -419,35 +409,34 @@ check_trait_registered <- function(name, pkg) {
     version = if (nzchar(owner)) as.character(utils::packageVersion(owner)),
     provider = if (length(provider) > 0L) provider[[1L]],
     namespace = namespace,
-    imports = if (!nzchar(owner) && length(provider) > 0L) {
-      import_directive(provider[[1L]], sub("^.*::", "", name))
-    }
+    by_name = !nzchar(owner) &&
+      length(provider) > 0L &&
+      file_exports_name(provider[[1L]], sub("^.*::", "", name))
   )
 } # /R8::check_trait_registered
 
 
-# %% import_directive ----
-#' The NAMESPACE directive that imports from a package
+# %% file_exports_name ----
+#' Whether the NAMESPACE file of a package exports a name by name
+#'
+#' Reads the NAMESPACE file, so the package stays unloaded; `exports_name()`
+#' loads the namespace.
 #'
 #' @param pkg Character: An installed package, which is not loaded.
-#' @param name Character: The name to import.
+#' @param name Character: The name.
 #'
-#' @return Character: `importFrom()` of `name` when the package's NAMESPACE
-#'   exports it by name, and `import()` of the package otherwise.
+#' @return Logical: `TRUE` when the package's NAMESPACE file lists `name` in
+#'   an `export()` directive.
 #'
 #' @keywords internal
 #' @noRd
-import_directive <- function(pkg, name) {
+file_exports_name <- function(pkg, name) {
   exports <- tryCatch(
     parseNamespaceFile(pkg, dirname(system.file(package = pkg)))[["exports"]],
     error = function(e) character()
   )
-  if (name %in% exports) {
-    paste0("importFrom(", pkg, ", ", name, ")")
-  } else {
-    paste0("import(", pkg, ")")
-  }
-} # /R8::import_directive
+  name %in% exports
+} # /R8::file_exports_name
 
 
 # %% clear_compiled ----

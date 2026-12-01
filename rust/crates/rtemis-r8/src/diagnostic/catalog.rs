@@ -60,7 +60,7 @@ impl Entry {
 
 use Kind::{
     Argument, Called, CodecMissing, Compiled, Declaration, Dispatch, File, Internal, Operation,
-    OtherDeclaration, OtherDeclarationDispatch, Panic, Result, Stale, Text, Type, Value,
+    OtherDeclaration, OtherDeclarationDispatch, Panic, Result, Stale, Type, Value,
 };
 
 const fn error(code: &'static str, kind: Kind) -> Entry {
@@ -145,7 +145,6 @@ pub static ENTRIES: &[Entry] = &[
     error("declaring_namespace_option_r8_namespace", Declaration),
     error("declaring_namespace_package", Declaration),
     error("default_mixes_kinds", Declaration),
-    error("determine_html_style_html_style_applies", Text),
     error("dispatch_ambiguous", Dispatch),
     error("dispatch_names", Declaration),
     error("dispatch_unknown_arguments", Declaration),
@@ -269,8 +268,6 @@ pub static ENTRIES: &[Entry] = &[
     error("r8read_rds_has_no_checksum", File),
     error("r8read_rds_not_file", File),
     error("r8register_r8register_is_called", Declaration),
-    error("r8span_text_holds_line", Text),
-    error("r8theme_each_argument_of", Text),
     error("read_params_first_parameter_is", Declaration),
     error("read_params_parameter", Declaration),
     error("read_params_params_declares_at", Declaration),
@@ -322,6 +319,7 @@ pub static ENTRIES: &[Entry] = &[
     record("not_ancestor", Type, Severity::Error),
     record("args_not_one_value", Argument, Severity::Error),
     record("unknown_parameter", Argument, Severity::Error),
+    record("argument_unnamed", Argument, Severity::Error),
     record("not_mappable_function", Argument, Severity::Error),
     record("type_and_rules_null", Argument, Severity::Error),
     record("rule_id_repeated", Argument, Severity::Error),
