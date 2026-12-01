@@ -40,9 +40,28 @@ pub fn same_tuple(a: &ImplDef, b: &ImplDef) -> bool {
 /// trait's default implementation serves (`impl_all_any`), any in a type
 /// parameter (`impl_type_param`), and an impl outside the trait's namespace
 /// that names no type of its own namespace in a position with only types before
-/// it (`impl_orphan`, Rust's orphan rule over the tuple). The checks that read
-/// the trait run when `lookup` holds it.
+/// it (`impl_orphan`, Rust's orphan rule over the tuple). An impl of
+/// [`TABLE`] other than R8's own, for [`RAVEN`] in R8's namespace, is
+/// `impl_sealed` alone: R8 implements the trait for every table type, so that
+/// `dyn(R8::Table)` admits the values of tables alone. The checks that read the
+/// trait run when `lookup` holds it.
 pub fn check_impl(lookup: &dyn TypeLookup, ns: &Name, imp: &ImplDef, path: &str) -> Vec<DeclError> {
+    let tuple = || tuple_text(std::iter::once(&imp.target).chain(&imp.type_args));
+    if is_table_trait(&imp.r#trait) {
+        let own = ns.as_str() == "R8"
+            && imp.type_args.is_empty()
+            && matches!(&imp.target, TypeRef::Named { name } if name.namespace.as_str() == "R8" && name.name.as_str() == "Raven");
+        if !own {
+            return vec![DeclError {
+                code: "impl_sealed",
+                path: path.to_string(),
+                message: format!(
+                    "`{TABLE}` is implemented by R8 alone, for every table type through `{RAVEN}`; this impl of the namespace `{ns}` is for ({})",
+                    tuple()
+                ),
+            }];
+        }
+    }
     let mut out = check_impl_arity(lookup, imp, path);
     out.extend(check_required(lookup, imp, path));
     out.extend(check_signatures(lookup, imp, path));
@@ -53,11 +72,16 @@ pub fn check_impl(lookup: &dyn TypeLookup, ns: &Name, imp: &ImplDef, path: &str)
             message: format!(
                 "an impl of `{}` outside its namespace names a type of the declaring namespace `{ns}` in one of its positions, after types only (Rust's orphan rule); this impl is for ({})",
                 imp.r#trait,
-                tuple_text(std::iter::once(&imp.target).chain(&imp.type_args))
+                tuple()
             ),
         });
     }
     out
+}
+
+/// Whether `q` is [`TABLE`].
+fn is_table_trait(q: &QualifiedName) -> bool {
+    q.namespace.as_str() == "R8" && q.name.as_str() == "Table"
 }
 
 /// The required fields of the trait `tr` and of its supertraits, each once,
@@ -581,6 +605,10 @@ pub enum Selection {
 
 /// The open table of no declared column, which every table is.
 pub const RAVEN: &str = "R8::Raven";
+
+/// The trait of R8 that every table type implements, through its impl for
+/// [`RAVEN`], and no other type: a value of a table.
+pub const TABLE: &str = "R8::Table";
 
 /// The chain of an argument in one position: the R8 type and its
 /// ancestors, or a host object's class vector. A type position matches an

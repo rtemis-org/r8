@@ -55,7 +55,8 @@ fn has_default(p: &ParamDef) -> bool {
 /// the names of its parameters that a document cannot hold
 /// ([`undocumented_params`]). A parameter without a default is required; one
 /// of type `option()` admits `null`. A default in JSON form is `default`, and
-/// one written in a host's language is the annotation `x-r8.host_default`.
+/// one written in a host's language is the annotation `x-r8.host_default`,
+/// and the parameter whose columns a parameter names `x-r8.columns_of`.
 /// The function's rules and return type are annotations under `x-r8`. With
 /// `closed`, `dyn()` and `subtype()` types are the closed lists of
 /// [`crate::value_schema::json_schema_with`].
@@ -84,8 +85,18 @@ pub fn arguments_schema(
         if let Some(d) = &q.default {
             s["default"] = d.to_value();
         }
+        // The annotations under `x-r8` join those of the type, such as `dyn`.
+        let mut annotate = |key: &str, v: Value| {
+            if !s["x-r8"].is_object() {
+                s["x-r8"] = json!({});
+            }
+            s["x-r8"][key] = v;
+        };
         if let Some(h) = &q.host_default {
-            s["x-r8"] = json!({"host_default": {"host": &*h.host, "text": &*h.text}});
+            annotate("host_default", json!({"host": &*h.host, "text": &*h.text}));
+        }
+        if let Some(c) = &q.columns_of {
+            annotate("columns_of", json!(&**c));
         }
         if !has_default(p) {
             required.push(Value::from(q.name.as_str()));

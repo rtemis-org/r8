@@ -230,3 +230,21 @@ test_that("a value that is not a subtype or an implementor is named by what it i
     "value_problems"
   )
 })
+
+test_that("a trait without methods marks a family of types read by its tag", {
+  t <- declare_in("dynmark", {
+    H <- new_trait("Hyperparameters", tag = "algorithm")
+    G <- new_struct("GLMNET", fields = list(alpha = type_double()))
+    R <- new_struct("Ranger", fields = list(trees = type_integer()))
+    impl(H, G, tag_value = "glmnet")
+    impl(H, R, tag_value = "ranger")
+    S <- new_struct("Setup", fields = list(hp = type_dyn(H)))
+    list(G = G, R = R, S = S)
+  })
+  s <- t[["S"]](hp = t[["R"]](trees = 10L))
+  j <- r8to_json(s)
+  expect_match(j, '"algorithm":"ranger"', fixed = TRUE)
+  expect_true(r8equal(r8from_json(t[["S"]], j), s))
+  e <- expect_error(t[["S"]](hp = 1), class = "r8_error_value_problems")
+  expect_identical(e[["problems"]][["code"]], "not_implementor")
+})

@@ -424,8 +424,11 @@ check_generic_trait <- function(qname, method) {
     return(invisible(NULL))
   }
   ir <- trait_ir(t)
+  if (!isTRUE(ir[["generic"]])) {
+    return(invisible(NULL))
+  }
   other <- ir[["methods"]][[1L]][["name"]]
-  if (isTRUE(ir[["generic"]]) && !identical(other, method)) {
+  if (!identical(other, method)) {
     r8_fail(
       "check_generic_trait_generics",
       method = method,

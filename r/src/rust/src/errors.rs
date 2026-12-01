@@ -1212,6 +1212,9 @@ fn template(key: &str) -> Option<&'static str> {
         "param_description" => {
             "Parameter `{name}`: its description is one string, such as description = \"The number of folds.\"."
         }
+        "param_columns_of_name" => {
+            "Parameter `{name}`: `columns_of` names another parameter by one string, such as columns_of = \"x\"."
+        }
         "param_trait_dyn" => {
             "Parameter `{name}`: a value of any implementor of a trait is type_dyn() of the trait: arg(type_dyn({short:trait_name}))."
         }

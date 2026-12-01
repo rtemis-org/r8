@@ -4,14 +4,14 @@
 
 ## Essentials
 
-What each feature does, in 53 files of 506 tests. The runtime has its own tests in Rust (`rust/crates/`), and the behavior that every host language shares is in `conformance/`.
+What each feature does, in 53 files of 510 tests. The runtime has its own tests in Rust (`rust/crates/`), and the behavior that every host language shares is in `conformance/`.
 
 | File | What it tests | Tests |
 |:--|:--|--:|
 | `test-101-declare.R` | Declarations: structs, enums, traits, and impls written in R. | 27 |
 | `test-102-rules.R` | Rules: conditions that a value as a whole satisfies, such as lo <= hi. | 14 |
 | `test-103-extends.R` | Structs that extend another struct. | 5 |
-| `test-104-dyn.R` | Fields that hold a value of any type that implements a trait, type_dyn(Trait), or of any struct that extends another, type_subtype(Struct). | 8 |
+| `test-104-dyn.R` | Fields that hold a value of any type that implements a trait, type_dyn(Trait), or of any struct that extends another, type_subtype(Struct). | 9 |
 | `test-111-construct.R` | Construction from R objects, checked against an independent path. | 13 |
 | `test-112-values.R` | Values: construction, the read and the write of a field, documents, equality, and hashes. | 15 |
 | `test-113-fields.R` | Several fields replaced at once, x[names] <- list(...), with one check of the rules between them. | 6 |
@@ -31,14 +31,14 @@ What each feature does, in 53 files of 506 tests. The runtime has its own tests 
 | `test-127-replacement.R` | Generics that replace a part of a value, such as label(x) <- "a". | 10 |
 | `test-128-host.R` | Methods for classes of R, such as data.frame, matrix, and lm. | 16 |
 | `test-129-standard.R` | The standard traits: the text of a value (Display, Debug, and Print), order (PartialOrd), dimensions (Shape), and conversion (From). | 9 |
-| `test-130-functions.R` | Typed functions: new_function(), the check of arguments and results in the function's own frame, rules over parameters, and the declaration. | 17 |
+| `test-130-functions.R` | Typed functions: new_function(), the check of arguments and results in the function's own frame, rules over parameters, and the declaration. | 18 |
 | `test-131-format.R` | How types, fields, rules, and the other objects of a declaration print. | 7 |
 | `test-132-text.R` | The text of values at the console: the layout of a value without a method of its own, colors, and the output types. | 11 |
 | `test-133-integrate.R` | The text of values in documents and notebooks: knitr, repr, and pillar. | 5 |
 | `test-134-conformance.R` | The same behavior of a type with fields of every kind, stored by R and by Rust. | 1 |
 | `test-135-rds.R` | Files with a checksum: `r8write_rds()` and `r8read_rds()`. | 4 |
 | `test-136-sharing.R` | What a value shares with the code around it: a vector or a data frame given, and what a read gives, are not copied, and R's own functions and data.table's change no value. | 9 |
-| `test-137-table.R` | Tables: the declaration of a table, its values, the operations on their columns and rows, documents, and saved values. | 36 |
+| `test-137-table.R` | Tables: the declaration of a table, its values, the operations on their columns and rows, documents, and saved values. | 38 |
 | `test-138-filter.R` | Rules that choose the rows of tables: what is kept, what is refused, and rules as values. The conformance corpus has the semantics of each operator. | 12 |
 | `test-139-columns.R` | The functions on tables that change columns and order rows: r8set(), r8drop(), r8rename(), and r8sort(). | 12 |
 | `test-140-check.R` | Checks: r8check() holds a table against a type, rules, or both and reports what it finds, and r8validate() requires. | 15 |

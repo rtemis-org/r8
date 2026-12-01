@@ -584,6 +584,63 @@ impl Checker<'_> {
         }
     }
 
+    /// The parameters' `columns_of` (`param_columns_of`): the parameter
+    /// named is an earlier one, of `dyn(R8::Table)` or of a table type, a
+    /// type of another namespace accepted as the registry holds it, and the
+    /// parameter is of a string, a vector of strings, or `option()` of either.
+    fn columns_of(&mut self, params: &[ParamDef], path: &str) {
+        for (i, p) in params.iter().enumerate() {
+            let ParamDef::Full(q) = p else { continue };
+            let Some(target) = q.columns_of.as_deref() else {
+                continue;
+            };
+            let at = format!("{path}/params/{i}/columns_of");
+            let strings = |t: &FieldType| match t {
+                FieldType::Character(_) => true,
+                FieldType::Vec { element, .. } => matches!(**element, FieldType::Character(_)),
+                _ => false,
+            };
+            let own = match &q.ty {
+                Some(FieldType::Option { inner }) => strings(inner),
+                Some(t) => strings(t),
+                None => false,
+            };
+            if !own {
+                self.report(
+                    "param_columns_of",
+                    &at,
+                    format!(
+                        "parameter `{}` names columns of `{target}`, and is of a string or a vector of strings",
+                        q.name
+                    ),
+                );
+            }
+            let earlier = params[..i].iter().find(|o| o.name() == target);
+            let table = earlier.and_then(ParamDef::ty).is_some_and(|t| match t {
+                FieldType::Dyn { r#trait } => {
+                    r#trait.namespace.as_str() == "R8" && r#trait.name.as_str() == "Table"
+                }
+                FieldType::Named { name } if name.namespace == self.doc.namespace => self
+                    .doc
+                    .types
+                    .iter()
+                    .any(|d| d.name() == &name.name && matches!(d, TypeDef::Table(_))),
+                FieldType::Named { .. } => true,
+                _ => false,
+            });
+            if !table {
+                self.report(
+                    "param_columns_of",
+                    &at,
+                    format!(
+                        "`{target}`, whose columns parameter `{}` names, is an earlier parameter of a table type or of `dyn(R8::Table)`",
+                        q.name
+                    ),
+                );
+            }
+        }
+    }
+
     fn method(&mut self, m: &MethodDef, path: &str) {
         let mut seen = HashSet::new();
         for (i, p) in m.params.iter().enumerate() {
@@ -607,6 +664,7 @@ impl Checker<'_> {
                 self.param(q, &ppath);
             }
         }
+        self.columns_of(&m.params, path);
         let marked: Vec<usize> = (0..m.params.len())
             .filter(|&i| m.params[i].is_dispatch())
             .collect();
@@ -959,6 +1017,7 @@ impl Checker<'_> {
                 );
             }
         }
+        self.columns_of(&f.params, &path);
         match &f.return_type {
             Some(ReturnType::SelfType(_)) => self.report(
                 "return_type_self",

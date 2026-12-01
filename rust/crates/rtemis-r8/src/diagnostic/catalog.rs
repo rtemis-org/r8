@@ -236,6 +236,7 @@ pub static ENTRIES: &[Entry] = &[
     error("param_bare_name", Declaration),
     error("param_default_calls_arg", Declaration),
     error("param_default_is_type", Declaration),
+    error("param_columns_of_name", Declaration),
     error("param_description", Declaration),
     error("param_failed", Declaration),
     error("param_name_argument", Declaration),

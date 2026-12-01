@@ -1799,6 +1799,13 @@
         "description": {
           "type": "string",
           "description": "The parameter's description."
+        },
+        "columns_of": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The earlier parameter, of a table type or of `dyn(R8::Table)`, whose\ncolumns this parameter's strings name."
         }
       },
       "required": [

@@ -6,7 +6,9 @@
 # columns selected, in the forms that an export of R8 can take: R8's export, a
 # plain function whose checks are R code; the same body without the checks; a
 # typed function (`new_function()`) of that body in R, whose parameters `x` and
-# `columns` carry types; the same typed function with its body in Rust, which
+# `columns` carry types, `x` as `host_class("r8_table")` and, where the build
+# has the trait, as `type_dyn(Table)`; the same typed function with its body
+# in Rust, which
 # R8's routine `native` calls, where the installed build has a routine
 # `r8_bench_select_body()` that registers a compiled body of the selection under
 # the function's key; and the binding's routine alone, through `.Call()`. Each row is the minimum of `rounds` rounds of a byte-compiled loop,
@@ -63,6 +65,17 @@ rows <- list(
   list("the body without checks", plain),
   list("a typed function, its body in R", typed_r)
 )
+# `x` of the trait that every table type implements, where the build has it.
+if (exists("Table", envir = ns)) {
+  typed_table <- cf(new_function(
+    "select_table",
+    as.function(
+      c(alist(x = arg(type_dyn(Table)), columns = arg_vec(type_character())), body),
+      envir = ns
+    )
+  ))
+  rows <- c(rows, list(list("the same, `x` of type_dyn(Table)", typed_table)))
+}
 if (exists("wrap__r8_bench_select_body", envir = ns)) {
   declared <- new_function(
     "select_rust",

@@ -122,7 +122,7 @@ test_that("every type constructor has a shorthand with its arguments", {
     expect_identical(R8:::arg_constructor(f), shorthand[[n]])
     expect_identical(
       names(formals(f)),
-      c(names(formals(constructor)), "default", "description")
+      c(names(formals(constructor)), "default", "description", "columns_of")
     )
   }
   expect_identical(R8:::arg_constructor(arg), "arg")

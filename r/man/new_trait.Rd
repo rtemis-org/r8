@@ -18,7 +18,8 @@ new_trait(
 \arguments{
 \item{name}{Character: The trait name.}
 
-\item{methods}{Named list: The methods, \code{trait_method()} calls.}
+\item{methods}{Named list: The methods, \code{trait_method()} calls; an empty
+list for a trait without methods.}
 
 \item{description}{Character: What the trait is.}
 
@@ -48,12 +49,16 @@ generic that dispatches on the type of its first argument, reached as
 \code{fit <- Fit@fit}. A method named as an S3 generic of the base packages or
 of the package's imports, such as \code{summary} or \code{format}, becomes an S3
 method of that generic, and its signature begins with the generic's
-arguments.
+arguments. A trait without methods marks a family of types: a field or a
+parameter of \code{type_dyn(Trait)} takes a value of any of them, by \code{tag} in
+JSON.
 }
 \examples{
 op <- options(r8.namespace = "demo")
 Fit <- new_trait("Fit", methods = list(fit = trait_method(params(spec, x, y))))
 fit <- Fit@fit
+# A family of types, read by its tag.
+Hyperparameters <- new_trait("Hyperparameters", tag = "algorithm")
 options(op)
 
 }

@@ -80,7 +80,7 @@ arg_shorthand <- function(constructor) {
   as.function(
     c(
       formals(f),
-      alist(default = , description = ""),
+      alist(default = , description = "", columns_of = NULL),
       as.call(list(
         quote(arg_default),
         quote(default),
@@ -128,6 +128,11 @@ arg_shorthand <- function(constructor) {
 #' @param description Character: What the parameter is, one string, which the
 #'   declaration keeps: [r8to_json_schema()] writes it, and the roclet [r8rd()]
 #'   writes it as the parameter's `@param`.
+#' @param columns_of Optional Character: The earlier parameter, of a table type or
+#'   of `type_dyn(Table)`, whose columns the parameter's strings name, for a
+#'   parameter of a string or a vector of strings, as `columns` of [r8select()]:
+#'   `arg_vec(type_character(), columns_of = "x")`. The schema writes it under
+#'   `x-r8`.
 #' @param min,max,exclusive_min,exclusive_max,values Optional Numeric: The
 #'   bounds and admitted values, as [type_integer()] and [type_double()] take
 #'   them; `values` of `arg_character()` as [type_character()] takes it.
@@ -157,7 +162,7 @@ arg_shorthand <- function(constructor) {
 #' params(x, n = arg_integer(default = length(x)), weights = arg_option(type_vec(type_double())))
 #'
 #' @export
-arg <- function(type, default, description = "") {
+arg <- function(type, default, description = "", columns_of = NULL) {
   arg_default(default, arg)
 } # /R8::arg
 
@@ -220,7 +225,12 @@ arg_vec <- arg_shorthand("type_vec")
 
 #' @rdname arg
 #' @export
-arg_option <- function(type, default = NULL, description = "") {
+arg_option <- function(
+  type,
+  default = NULL,
+  description = "",
+  columns_of = NULL
+) {
   arg_default(default, type_option)
 }
 
@@ -545,12 +555,14 @@ read_params <- function(exprs, env, generic = TRUE) {
   constants <- vector("list", n)
   texts <- character(n)
   descriptions <- character(n)
+  columns_of <- character(n)
   for (i in which(nzchar(given))) {
     p <- read_param(nms[[i]], exprs[[i]], env, nms)
     if (!is.null(p[["type"]])) {
       types[[i]] <- p[["type"]]
     }
     descriptions[[i]] <- p[["description"]] %||% ""
+    columns_of[[i]] <- p[["columns_of"]] %||% ""
     if (is.null(p[["default"]])) {
       next
     }
@@ -575,6 +587,7 @@ read_params <- function(exprs, env, generic = TRUE) {
       constants = constants,
       texts = texts,
       descriptions = descriptions,
+      columns_of = columns_of,
       env = env
     ),
     class = "r8_params"
@@ -699,9 +712,9 @@ read_param <- function(name, e, env, params) {
   positional <- intersect(
     by_name,
     if (identical(constructor, "arg")) {
-      "description"
+      c("description", "columns_of")
     } else {
-      c("default", "description")
+      c("default", "description", "columns_of")
     }
   )
   if (length(positional) > 0L) {
@@ -724,6 +737,12 @@ read_param <- function(name, e, env, params) {
     ""
   }
   matched <- matched[names(matched) != "description"]
+  columns_of <- if ("columns_of" %in% names(matched)) {
+    param_columns_of(name, matched[["columns_of"]], env)
+  } else {
+    ""
+  }
+  matched <- matched[names(matched) != "columns_of"]
   if (!is.null(default)) {
     default <- list(default[[1L]])
     if (calls_arg(default[[1L]], env)) {
@@ -737,7 +756,8 @@ read_param <- function(name, e, env, params) {
     return(list(
       default = default,
       type_default = TRUE,
-      description = description
+      description = description,
+      columns_of = columns_of
     ))
   }
   for (i in seq_along(matched)) {
@@ -762,7 +782,12 @@ read_param <- function(name, e, env, params) {
     type <- s7_host_class(type)
   }
   check_param_type(name, type)
-  list(type = type, default = default, description = description)
+  list(
+    type = type,
+    default = default,
+    description = description,
+    columns_of = columns_of
+  )
 } # /R8::read_param
 
 
@@ -789,6 +814,31 @@ param_description <- function(name, e, env) {
   }
   enc2utf8(text)
 } # /R8::param_description
+
+
+# %% param_columns_of ----
+#' The parameter whose columns a parameter names
+#'
+#' @param name Character: The parameter's name, for messages.
+#' @param e Language object: The `columns_of` argument as written.
+#' @param env Environment: Where `params()` or the function is declared.
+#'
+#' @return Character: The parameter's name.
+#'
+#' @keywords internal
+#' @noRd
+param_columns_of <- function(name, e, env) {
+  of <- tryCatch(
+    eval(e, env),
+    error = function(cond) {
+      param_abort(name, "param_failed", condition = conditionMessage(cond))
+    }
+  )
+  if (!is.character(of) || length(of) != 1L || is.na(of) || !nzchar(of)) {
+    param_abort(name, "param_columns_of_name")
+  }
+  of
+} # /R8::param_columns_of
 
 
 # %% check_param_type ----
@@ -834,9 +884,11 @@ check_param_type <- function(name, type) {
 #' @noRd
 params_ir <- function(p, dispatch, qname) {
   descriptions <- p[["descriptions"]] %||% character(length(p[["names"]]))
+  columns_of <- p[["columns_of"]] %||% character(length(p[["names"]]))
   if (
     !any(nzchar(p[["texts"]])) &&
       !any(nzchar(descriptions)) &&
+      !any(nzchar(columns_of)) &&
       all(vapply(p[["types"]], is.null, NA))
   ) {
     return(dispatch_params(p[["names"]], dispatch))
@@ -848,6 +900,7 @@ params_ir <- function(p, dispatch, qname) {
       p[["constants"]],
       p[["texts"]],
       descriptions,
+      columns_of,
       dispatch
     ),
     qname

@@ -472,9 +472,10 @@ data_frame_columns <- function(x) {
 
 
 # %% declare_tabular ----
-#' Implement `Tabular` for R8's tables and for data frames
+#' Implement `Tabular` for R8's tables and for data frames, and `Table` for
+#' R8's tables
 #'
-#' The impl for [Raven] applies to a value of every table type, which
+#' The impls for [Raven] apply to a value of every table type, which
 #' dispatches as a raven after its own type; the impl for `data.frame` applies
 #' to tibbles and data.tables, whose class vectors hold it.
 #'
@@ -499,6 +500,7 @@ declare_tabular <- function(ns) {
     NULL,
     ns
   )
+  impl_declare(Table, Raven, list(), NULL, ns)
   invisible(NULL)
 } # /R8::declare_tabular
 

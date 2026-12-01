@@ -153,6 +153,7 @@ test_that("each exported function's refusal names its function and the user's ca
     "PartialOrd",
     "Print",
     "Shape",
+    "Table",
     "Tabular",
     "arg_option",
     "r8clear_dispatch",

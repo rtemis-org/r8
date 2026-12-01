@@ -272,10 +272,11 @@ impl Element {
 /// The test of `type_vec(T)` of a logical, integer, double, or character `T`: a
 /// vector of `T`'s type without attributes, whose elements R holds as one array,
 /// of the declared lengths, each element a value of `T`; a string passes where R
-/// marks it as ASCII. A vector of distinct elements of more than one element, a
-/// vector that needs a conversion (an integer vector for doubles, or a negative
-/// zero), an ALTREP vector without an array, and a string that is not ASCII go
-/// to the validator.
+/// marks it as ASCII, and distinct strings by their addresses
+/// (`distinct_strings()`). A vector of distinct numbers or logicals of more
+/// than one element, a vector that needs a conversion (an integer vector for
+/// doubles, or a negative zero), an ALTREP vector without an array, and a string
+/// that is not ASCII go to the validator.
 struct VectorTest {
     element: Element,
     min_length: Option<u64>,
@@ -303,9 +304,12 @@ impl VectorTest {
         }
         let n = xlen(x);
         let len = n as u64;
+        // Distinct strings are tested in place; other distinct elements go to
+        // the validator.
+        let strings = matches!(self.element, Element::Character(_));
         if self.min_length.is_some_and(|m| len < m)
             || self.max_length.is_some_and(|m| len > m)
-            || (self.unique && n > 1)
+            || (self.unique && n > 1 && !strings)
         {
             return false;
         }
@@ -342,9 +346,23 @@ impl VectorTest {
                     !rtemis_r8::access::is_na_real(v) && v.to_bits() != NEGATIVE_ZERO && t.admits(v)
                 })
             }),
-            Element::Character(values) => strings_in(x, n, values.as_deref()),
+            Element::Character(values) => {
+                strings_in(x, n, values.as_deref()) && (!self.unique || distinct_strings(x, n))
+            }
         }
     }
+}
+
+/// Whether the strings of `x`, a character vector of `n` elements that R holds
+/// in memory, each marked as ASCII, are distinct: R's cache of strings gives
+/// equal ASCII strings one `CHARSXP`, so their addresses decide it.
+fn distinct_strings(x: SEXP, n: usize) -> bool {
+    let from = unsafe { slice(extendr_ffi::STRING_PTR_RO(x), n) };
+    if n <= 32 {
+        return (1..n).all(|i| !from[..i].contains(&from[i]));
+    }
+    let mut seen = std::collections::HashSet::with_capacity(n);
+    from.iter().all(|&c| seen.insert(c as usize))
 }
 
 /// Whether every element of the character vector `x` of `n` elements is a
@@ -1286,7 +1304,7 @@ fn argument_suggestions(key: &str, arg: &str, ty: &FieldType, x: SEXP, facts: SE
     use rtemis_r8::ir::CharacterType;
     let fact = |name: &str| {
         crate::rview::list_member(facts, name)
-            .and_then(|v| string_elt(v, 0))
+            .and_then(first_string)
             .map(|s| s.into_owned())
     };
     if arg.starts_with("r8.") {
@@ -1358,7 +1376,7 @@ fn r8_argument_rules(fun: &str, values: List) -> Result<Robj> {
                 .as_ref()
                 .is_some_and(|id| id.as_str() == "rownames_both")
             && let Some(to) =
-                crate::rview::list_member(vs, "rownames_to").and_then(|v| string_elt(v, 0))
+                crate::rview::list_member(vs, "rownames_to").and_then(crate::rview::first_string)
         {
             let s = &rtemis_r8::problem::RSyntax;
             use rtemis_r8::diagnostic::call::Writer;
@@ -1407,9 +1425,13 @@ fn callable_signature(
         .iter()
         .enumerate()
         .map(|(i, p)| {
-            let (ty, description) = match p {
-                ParamDef::Full(f) => (f.ty.as_ref().map(plain_notation), f.description.to_string()),
-                ParamDef::Name(_) => (None, String::new()),
+            let (ty, description, columns_of) = match p {
+                ParamDef::Full(f) => (
+                    f.ty.as_ref().map(plain_notation),
+                    f.description.to_string(),
+                    f.columns_of.as_deref().map(String::from),
+                ),
+                ParamDef::Name(_) => (None, String::new(), None),
             };
             Param {
                 name: p.name().to_string(),
@@ -1417,6 +1439,7 @@ fn callable_signature(
                 ty,
                 default: defaults.get(p.name()).cloned(),
                 description,
+                columns_of,
             }
         })
         .collect();

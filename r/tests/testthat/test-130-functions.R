@@ -669,3 +669,50 @@ test_that("r8rust_signature() writes the Rust function of a declaration", {
     class = "r8_error_not_typed_function"
   )
 })
+
+test_that("a parameter names the columns of an earlier parameter of a table", {
+  f <- declare_in("fn_columns", {
+    new_function(
+      "pick",
+      function(
+        x = arg(type_dyn(Table)),
+        columns = arg_vec(type_character(), unique = TRUE, columns_of = "x")
+      ) {
+        columns
+      }
+    )
+  })
+  expect_identical(f(Raven(a = 1, b = 2), c("a", "b")), c("a", "b"))
+  # Distinct strings are tested in place, as a field of the type is.
+  e <- expect_error(
+    f(Raven(a = 1), c("a", "a")),
+    class = "r8_error_value_problems_argument"
+  )
+  s <- gsub("[[:space:]]", "", r8to_json_schema(f))
+  expect_true(grepl('"x-r8":{"columns_of":"x"}', s, fixed = TRUE))
+  expect_true(any(grepl("columns of x", format(f), fixed = TRUE)))
+  e <- expect_error(
+    declare_in("fn_columns", {
+      new_function(
+        "bad",
+        function(n = arg_double(columns_of = "x"), x = arg(type_dyn(Table))) n
+      )
+    }),
+    class = "r8_declaration_error"
+  )
+  expect_match(conditionMessage(e), "[param_columns_of", fixed = TRUE)
+  expect_error(
+    declare_in("fn_columns", {
+      new_function(
+        "bad2",
+        function(
+          x = arg(type_dyn(Table)),
+          cols = arg_character(columns_of = 1)
+        ) {
+          x
+        }
+      )
+    }),
+    class = "r8_error_param_columns_of_name"
+  )
+})

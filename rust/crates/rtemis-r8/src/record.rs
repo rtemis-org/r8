@@ -37,7 +37,7 @@ use crate::name::{MethodName, Name, QualifiedName};
 pub const MAGIC: [u8; 4] = *b"R8D\0";
 
 /// The format version this crate writes.
-pub const FORMAT: u32 = 11;
+pub const FORMAT: u32 = 12;
 
 /// The deepest nesting of field types, expressions, and JSON values a record
 /// holds.
@@ -913,6 +913,7 @@ fn w_param(w: &mut W, p: &ParamDef) {
             host_default,
             compute,
             description,
+            columns_of,
         }) => {
             w.u8(1);
             w.str(name);
@@ -920,7 +921,8 @@ fn w_param(w: &mut W, p: &ParamDef) {
                 | u8::from(ty.is_some()) << 1
                 | u8::from(default.is_some()) << 2
                 | u8::from(host_default.is_some()) << 3
-                | u8::from(compute.is_some()) << 4);
+                | u8::from(compute.is_some()) << 4
+                | u8::from(columns_of.is_some()) << 5);
             if let Some(t) = ty {
                 w_type(w, t);
             }
@@ -935,6 +937,9 @@ fn w_param(w: &mut W, p: &ParamDef) {
                 w_logic(w, l);
             }
             w.str(description);
+            if let Some(c) = columns_of {
+                w.str(c);
+            }
         }
     }
 }
@@ -1796,7 +1801,7 @@ fn r_param(r: &mut R) -> Res<ParamDef> {
         0 => ParamDef::Name(r.str()?.to_owned()),
         1 => {
             let name = r.str()?.to_owned();
-            let f = r.flags(0b1_1111, "parameter")?;
+            let f = r.flags(0b11_1111, "parameter")?;
             let ty = if f & 2 != 0 { Some(r_type(r)?) } else { None };
             let default = if f & 4 != 0 {
                 Some(Box::new(r_tree(r)?))
@@ -1812,6 +1817,12 @@ fn r_param(r: &mut R) -> Res<ParamDef> {
                 None
             };
             let compute = if f & 16 != 0 { Some(r_logic(r)?) } else { None };
+            let description = r.str()?.into();
+            let columns_of = if f & 32 != 0 {
+                Some(r.str()?.into())
+            } else {
+                None
+            };
             ParamDef::Full(Param {
                 name,
                 dispatch: f & 1 != 0,
@@ -1819,7 +1830,8 @@ fn r_param(r: &mut R) -> Res<ParamDef> {
                 default,
                 host_default,
                 compute,
-                description: r.str()?.into(),
+                description,
+                columns_of,
             })
         }
         t => return Err(RecordError::Tag("parameter", t)),

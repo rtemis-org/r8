@@ -821,6 +821,8 @@ fn has_json_form(ty: &FieldType, default: SEXP) -> bool {
 ///   of its value; otherwise `NULL`.
 /// @param texts Character: Each default's source text, or `""`.
 /// @param descriptions Character: Each parameter's description, or `""`.
+/// @param columns_of Character: For each parameter, the earlier parameter whose
+///   columns its strings name, or `""`.
 /// @param dispatch Character: The names of the dispatched parameters.
 /// @return List: The IR parameters, or the problem of one that does not read,
 ///   of class `r8_declaration_problems`.
@@ -833,11 +835,13 @@ fn r8_params_ir(
     constants: Robj,
     texts: crate::utf8::Utf8s,
     descriptions: crate::utf8::Utf8s,
+    columns_of: crate::utf8::Utf8s,
     dispatch: crate::utf8::Utf8s,
 ) -> extendr_api::Result<Robj> {
     let names: Vec<String> = names.to_vec();
     let texts: Vec<String> = texts.to_vec();
     let descriptions: Vec<String> = descriptions.to_vec();
+    let columns_of: Vec<String> = columns_of.to_vec();
     let dispatch: Vec<String> = dispatch.to_vec();
     use rtemis_r8::ir::{HostDefault, Param, ParamDef};
     let snapshot = crate::declare::snapshot()?;
@@ -891,6 +895,10 @@ fn r8_params_ir(
                     .map(String::as_str)
                     .unwrap_or_default()
                     .into(),
+                columns_of: columns_of
+                    .get(i)
+                    .filter(|c| !c.is_empty())
+                    .map(|c| c.as_str().into()),
             }));
         }
         Ok(out)

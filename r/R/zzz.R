@@ -33,7 +33,7 @@
 #'   invisibly; `format()` keeps the `Display` text.
 #' - `Shape`: `dim(x)`; `nrow()` and `ncol()` follow.
 #'
-#' One is R8's own:
+#' Two are R8's own:
 #'
 #' - `Tabular`: `columns(x)`, the columns of `x`, a named list of vectors of
 #'   one length. R8 implements it for every table type and for
@@ -43,6 +43,11 @@
 #'   implementor, and a parameter of `type_dyn(Tabular)` takes an object of a class
 #'   with an impl. A list has no impl: `do.call(Raven, cols)` takes a named
 #'   list of columns.
+#' - `Table`: no method; a value of a table type of [new_table_type()]. R8
+#'   implements it for every table type, and no other package implements it,
+#'   so a parameter of `type_dyn(Table)` takes a value of any table and no
+#'   data frame. arrow also exports `Table`; with both packages attached, write
+#'   `arrow::Table` for arrow's.
 #'
 #' Every type has, without an impl, the behavior of Rust's `PartialEq`
 #' (`==` and `r8equal()`), `Hash` (`r8hash()`, the hash of the canonical
@@ -158,6 +163,17 @@ Tabular <- build_trait(
     )
   ),
   "A value that gives named columns.",
+  NULL,
+  "R8",
+  environment()
+)
+
+#' @rdname standard_traits
+#' @export
+Table <- build_trait(
+  "Table",
+  list(),
+  "A value of a table type.",
   NULL,
   "R8",
   environment()
@@ -489,7 +505,7 @@ declare_conversion <- function(converter, source, fn, env) {
   assign(".r8_c_native", .r8_native[["native"]], envir = ns)
   assign(".r8_c_value", .r8_native[["value"]], envir = ns)
   claim_namespace("R8", "R8")
-  for (t in list(Display, Debug, Shape, PartialOrd, Print, Tabular)) {
+  for (t in list(Display, Debug, Shape, PartialOrd, Print, Tabular, Table)) {
     register_trait(t, "R8")
   }
   register_trait(

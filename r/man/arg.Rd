@@ -21,9 +21,9 @@
 \alias{arg_index_map}
 \title{Declare a parameter's type and default}
 \usage{
-arg(type, default, description = "")
+arg(type, default, description = "", columns_of = NULL)
 
-arg_logical(default, description = "")
+arg_logical(default, description = "", columns_of = NULL)
 
 arg_integer(
   min = NULL,
@@ -32,7 +32,8 @@ arg_integer(
   exclusive_max = NULL,
   values = NULL,
   default,
-  description = ""
+  description = "",
+  columns_of = NULL
 )
 
 arg_double(
@@ -44,20 +45,33 @@ arg_double(
   nan = FALSE,
   values = NULL,
   default,
-  description = ""
+  description = "",
+  columns_of = NULL
 )
 
-arg_character(pattern = NULL, values = NULL, default, description = "")
+arg_character(
+  pattern = NULL,
+  values = NULL,
+  default,
+  description = "",
+  columns_of = NULL
+)
 
-arg_raw(default, description = "")
+arg_raw(default, description = "", columns_of = NULL)
 
-arg_date(default, description = "")
+arg_date(default, description = "", columns_of = NULL)
 
-arg_posixct(default, description = "")
+arg_posixct(default, description = "", columns_of = NULL)
 
-arg_factor(levels = NULL, ordered = FALSE, default, description = "")
+arg_factor(
+  levels = NULL,
+  ordered = FALSE,
+  default,
+  description = "",
+  columns_of = NULL
+)
 
-arg_json(default, description = "")
+arg_json(default, description = "", columns_of = NULL)
 
 arg_matrix(
   type = NULL,
@@ -65,17 +79,25 @@ arg_matrix(
   ncol = NULL,
   of = NULL,
   default,
-  description = ""
+  description = "",
+  columns_of = NULL
 )
 
-arg_array(type = NULL, dim = NULL, default, description = "")
+arg_array(
+  type = NULL,
+  dim = NULL,
+  default,
+  description = "",
+  columns_of = NULL
+)
 
 arg_sparse_matrix(
   type = type_double(),
   nrow = NULL,
   ncol = NULL,
   default,
-  description = ""
+  description = "",
+  columns_of = NULL
 )
 
 arg_table(
@@ -84,7 +106,8 @@ arg_table(
   rules = list(),
   of = NULL,
   default,
-  description = ""
+  description = "",
+  columns_of = NULL
 )
 
 arg_vec(
@@ -93,14 +116,15 @@ arg_vec(
   max_length = NULL,
   unique = FALSE,
   default,
-  description = ""
+  description = "",
+  columns_of = NULL
 )
 
-arg_option(type, default = NULL, description = "")
+arg_option(type, default = NULL, description = "", columns_of = NULL)
 
-arg_btree_map(type, keys = NULL, default, description = "")
+arg_btree_map(type, keys = NULL, default, description = "", columns_of = NULL)
 
-arg_index_map(type, keys = NULL, default, description = "")
+arg_index_map(type, keys = NULL, default, description = "", columns_of = NULL)
 }
 \arguments{
 \item{type}{An \code{r8_field_type} or an R8 type: The parameter's type; for
@@ -113,6 +137,12 @@ the elements or of a present value.}
 \item{description}{Character: What the parameter is, one string, which the
 declaration keeps: \code{\link[=r8to_json_schema]{r8to_json_schema()}} writes it, and the roclet \code{\link[=r8rd]{r8rd()}}
 writes it as the parameter's \verb{@param}.}
+
+\item{columns_of}{Optional Character: The earlier parameter, of a table type or
+of \code{type_dyn(Table)}, whose columns the parameter's strings name, for a
+parameter of a string or a vector of strings, as \code{columns} of \code{\link[=r8select]{r8select()}}:
+\code{arg_vec(type_character(), columns_of = "x")}. The schema writes it under
+\code{x-r8}.}
 
 \item{min, max, exclusive_min, exclusive_max, values}{Optional Numeric: The
 bounds and admitted values, as \code{\link[=type_integer]{type_integer()}} and \code{\link[=type_double]{type_double()}} take

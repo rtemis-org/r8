@@ -698,8 +698,11 @@ render_enum <- function(t, ns, rust_stored = FALSE) {
 replacement_refs <- function(traits, ns) {
   out <- character()
   for (t in traits) {
+    if (!isTRUE(t[["generic"]])) {
+      next
+    }
     m <- t[["methods"]][[1L]][["name"]]
-    if (isTRUE(t[["generic"]]) && endsWith(m, "<-")) {
+    if (endsWith(m, "<-")) {
       out[[paste0(ns, "::", t[["name"]])]] <- backtick(m)
     }
   }

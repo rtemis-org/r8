@@ -471,6 +471,7 @@ fn sample_trait() -> TraitDef {
                         host_default: None,
                         compute: None,
                         description: "".into(),
+                        columns_of: None,
                     }),
                     ParamDef::Full(Param {
                         name: "y".into(),
@@ -483,6 +484,7 @@ fn sample_trait() -> TraitDef {
                         }),
                         compute: None,
                         description: "The other.".into(),
+                        columns_of: Some("x".into()),
                     }),
                     ParamDef::Full(Param {
                         name: "scale".into(),
@@ -496,6 +498,7 @@ fn sample_trait() -> TraitDef {
                             serde_json::from_value(json!({"length": [{"var": "x"}]})).unwrap(),
                         ),
                         description: "".into(),
+                        columns_of: None,
                     }),
                     "...".into(),
                 ],

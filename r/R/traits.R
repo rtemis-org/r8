@@ -902,10 +902,13 @@ value_type_text <- function(x) {
 #' `fit <- Fit@fit`. A method named as an S3 generic of the base packages or
 #' of the package's imports, such as `summary` or `format`, becomes an S3
 #' method of that generic, and its signature begins with the generic's
-#' arguments.
+#' arguments. A trait without methods marks a family of types: a field or a
+#' parameter of `type_dyn(Trait)` takes a value of any of them, by `tag` in
+#' JSON.
 #'
 #' @param name Character: The trait name.
-#' @param methods Named list: The methods, `trait_method()` calls.
+#' @param methods Named list: The methods, `trait_method()` calls; an empty
+#'   list for a trait without methods.
 #' @param description Character: What the trait is.
 #' @param tag Optional Character: The member of a `type_dyn()` value's JSON form
 #'   that holds the implementor's type, by its tag value; without it, the
@@ -926,6 +929,8 @@ value_type_text <- function(x) {
 #' op <- options(r8.namespace = "demo")
 #' Fit <- new_trait("Fit", methods = list(fit = trait_method(params(spec, x, y))))
 #' fit <- Fit@fit
+#' # A family of types, read by its tag.
+#' Hyperparameters <- new_trait("Hyperparameters", tag = "algorithm")
 #' options(op)
 #'
 #' @export
@@ -1014,10 +1019,10 @@ build_trait <- function(
 ) {
   qname <- paste0(namespace, "::", name)
   check_members(methods, "methods", paste0("`", qname, "`"))
+  # An empty list declares a trait without methods.
   if (
-    length(methods) == 0L ||
-      is.null(names(methods)) ||
-      any(!nzchar(names(methods)))
+    length(methods) > 0L &&
+      (is.null(names(methods)) || any(!nzchar(names(methods))))
   ) {
     r8_fail("build_trait_trait_has_named")
   }
@@ -1262,10 +1267,12 @@ impl <- function(
     refuse_argument("trait", trait, "trait")
   }
   t <- unclass(trait)
-  dispatch <- if (inherits(trait, "r8_from_trait")) {
+  # A trait without methods, as R8's `Table`, dispatches on one position.
+  declared <- trait_ir(t)[["methods"]]
+  dispatch <- if (inherits(trait, "r8_from_trait") || length(declared) == 0L) {
     "x"
   } else {
-    dispatch_names(trait_ir(t)[["methods"]][[1L]][["params"]])
+    dispatch_names(declared[[1L]][["params"]])
   }
   if (length(dispatch) > 1L) {
     keys <- names(targets)
@@ -1384,12 +1391,13 @@ impl_declare <- function(
   t <- unclass(trait)
   from <- inherits(trait, "r8_from_trait")
   # The dispatched arguments of the method declared, or else of the trait's
-  # first method.
+  # first method; a trait without methods dispatches on one position.
+  declared <- trait_ir(t)[["methods"]]
   dispatch <- dispatch %||%
-    if (from) {
+    if (from || length(declared) == 0L) {
       "x"
     } else {
-      dispatch_names(trait_ir(t)[["methods"]][[1L]][["params"]])
+      dispatch_names(declared[[1L]][["params"]])
     }
   types <- if (is_position(type)) {
     list(type)

@@ -233,6 +233,70 @@ test_that("Tabular gives the columns of a class that another package implements"
   expect_identical(do.call(Raven, list(a = 1:2)), Raven(a = 1:2))
 })
 
+test_that("positions where names are taken fail as an argument, whatever the table's expression", {
+  e <- expect_error(
+    r8select(Raven(a = 1, b = 2), 1:2),
+    class = "r8_error_value_problems_argument"
+  )
+  r <- Raven(a = 1, b = 2)
+  e <- expect_error(
+    r8select(r, 1:2),
+    class = "r8_error_value_problems_argument"
+  )
+  expect_match(conditionMessage(e), "names(r)[1:2]", fixed = TRUE)
+})
+
+test_that("Table admits a value of any table and nothing else", {
+  # R8 implements Table for every table type through Raven, and no other
+  # package implements it, so a parameter of type_dyn(Table) takes the values
+  # of tables alone, and the function has a document form.
+  t <- declare_in("tbtable", {
+    P <- new_table_type("P", columns = list(age = type_double()))
+    S <- new_struct("S", fields = list(a = type_double()))
+    f <- new_function(
+      "f",
+      function(x = arg(type_dyn(Table))) class(x)[[1L]]
+    )
+    list(P = P, S = S, f = f)
+  })
+  f <- t[["f"]]
+  expect_identical(f(t[["P"]](age = c(1, 2))), "tbtable::P")
+  expect_identical(f(Raven(a = 1)), "R8::Raven")
+  forged <- structure(list(), class = c("R8::Raven", "r8_table", "r8_value"))
+  for (x in list(data.frame(a = 1), list(a = 1), t[["S"]](a = 1), forged)) {
+    e <- expect_error(f(x), class = "r8_error_value_problems_argument")
+    expect_identical(e[["problems"]][["code"]], "not_implementor")
+  }
+  expect_error(f(NULL), class = "r8_error_value_problems_argument")
+  # Only R8's impl for Raven: neither a struct nor the namespace's own table type.
+  for (target in list(t[["S"]], t[["P"]], host_class("data.frame"))) {
+    e <- expect_error(
+      declare_in("tbtable", impl(Table, target)),
+      class = "r8_declaration_error"
+    )
+    expect_match(conditionMessage(e), "[impl_sealed]", fixed = TRUE)
+    expect_no_match(conditionMessage(e), "impl_orphan", fixed = TRUE)
+  }
+  # A value of an earlier declaration of its type.
+  old <- t[["P"]](age = 1)
+  declare_in(
+    "tbtable",
+    new_table_type("P", columns = list(age = type_integer()))
+  )
+  expect_error(f(old), class = "r8_error_value_problems_argument")
+  schema <- gsub("[[:space:]]", "", r8to_json_schema(f))
+  expect_true(grepl(
+    '"x":{"type":"object","required":["$type"],"x-r8":{"dyn":"R8::Table"}}',
+    schema,
+    fixed = TRUE
+  ))
+  doc <- sprintf(
+    '{"$function": "tbtable::f", "arguments": {"x": %s}}',
+    r8to_json(t[["P"]](age = c(1, 2)))
+  )
+  expect_identical(r8call_from_json(list(f), doc), "tbtable::P")
+})
+
 test_that("an extra column has any name and any of the column types", {
   r <- r8to_raven(
     data.frame(

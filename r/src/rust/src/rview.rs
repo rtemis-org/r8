@@ -191,6 +191,14 @@ pub(crate) fn xlen(x: SEXP) -> usize {
     }
 }
 
+/// The first string of `x` where it is a character vector of at least one
+/// element that is not `NA`; `None` for any other object, such as `NULL`.
+pub(crate) fn first_string<'a>(x: SEXP) -> Option<Cow<'a, str>> {
+    (sexptype(x) == SEXPTYPE::STRSXP && xlen(x) > 0)
+        .then(|| string_elt(x, 0))
+        .flatten()
+}
+
 /// A string element of a character vector, `None` for `NA`. A string that is no
 /// text is converted with replacement characters; the validator reports it.
 pub(crate) fn string_elt<'a>(x: SEXP, i: usize) -> Option<Cow<'a, str>> {

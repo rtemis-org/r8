@@ -599,6 +599,10 @@ pub struct Param {
     /// The parameter's description.
     #[serde(default, skip_serializing_if = "str::is_empty")]
     pub description: Box<str>,
+    /// The earlier parameter, of a table type or of `dyn(R8::Table)`, whose
+    /// columns this parameter's strings name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub columns_of: Option<Box<str>>,
 }
 
 /// A parameter's default written in a host's language, such as R's
@@ -646,6 +650,7 @@ impl From<Param> for ParamDef {
             && p.host_default.is_none()
             && p.compute.is_none()
             && p.description.is_empty()
+            && p.columns_of.is_none()
         {
             ParamDef::Name(p.name)
         } else {

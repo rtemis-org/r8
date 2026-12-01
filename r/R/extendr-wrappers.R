@@ -1374,12 +1374,14 @@ r8_text_hash <- function(text) .Call(wrap__r8_text_hash, text)
 #'   of its value; otherwise `NULL`.
 #' @param texts Character: Each default's source text, or `""`.
 #' @param descriptions Character: Each parameter's description, or `""`.
+#' @param columns_of Character: For each parameter, the earlier parameter whose
+#'   columns its strings name, or `""`.
 #' @param dispatch Character: The names of the dispatched parameters.
 #' @return List: The IR parameters, or the problem of one that does not read,
 #'   of class `r8_declaration_problems`.
 #' @keywords internal
 #' @noRd
-r8_params_ir <- function(names, types, constants, texts, descriptions, dispatch) .Call(wrap__r8_params_ir, names, types, constants, texts, descriptions, dispatch)
+r8_params_ir <- function(names, types, constants, texts, descriptions, columns_of, dispatch) .Call(wrap__r8_params_ir, names, types, constants, texts, descriptions, columns_of, dispatch)
 
 #' The required fields of `new_trait(required_fields = )`: each a field type,
 #' an R8 type object, or `field(type, description = )`; a default, a fill

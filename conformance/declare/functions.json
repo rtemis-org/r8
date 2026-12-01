@@ -411,6 +411,156 @@
           }
         ]
       }
+    },
+    {
+      "id": "function-columns-of",
+      "description": "A parameter that names columns of an earlier parameter of dyn(R8::Table).",
+      "op": "declare",
+      "input": {
+        "$ir": 1,
+        "namespace": "ns",
+        "functions": [
+          {
+            "name": "pick",
+            "description": "",
+            "params": [
+              {
+                "name": "x",
+                "type": {
+                  "kind": "dyn",
+                  "trait": "R8::Table"
+                }
+              },
+              {
+                "name": "columns",
+                "type": {
+                  "kind": "vec",
+                  "element": {
+                    "kind": "character"
+                  },
+                  "unique": true
+                },
+                "columns_of": "x"
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "errors": []
+      }
+    },
+    {
+      "id": "function-columns-of-own-table",
+      "description": "A parameter that names columns of an earlier parameter of the namespace's table type.",
+      "op": "declare",
+      "input": {
+        "$ir": 1,
+        "namespace": "ns",
+        "types": [
+          {
+            "kind": "table",
+            "name": "P",
+            "description": "",
+            "version": 1,
+            "columns": [
+              {
+                "name": "age",
+                "type": {
+                  "kind": "double"
+                },
+                "description": ""
+              }
+            ]
+          }
+        ],
+        "functions": [
+          {
+            "name": "pick",
+            "description": "",
+            "params": [
+              {
+                "name": "x",
+                "type": {
+                  "kind": "named",
+                  "name": "ns::P"
+                }
+              },
+              {
+                "name": "by",
+                "type": {
+                  "kind": "option",
+                  "inner": {
+                    "kind": "character"
+                  }
+                },
+                "columns_of": "x"
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "errors": []
+      }
+    },
+    {
+      "id": "function-columns-of-refused",
+      "description": "columns_of on a parameter of doubles, naming a later parameter, and naming a parameter of no table type.",
+      "op": "declare",
+      "input": {
+        "$ir": 1,
+        "namespace": "ns",
+        "functions": [
+          {
+            "name": "pick",
+            "description": "",
+            "params": [
+              {
+                "name": "n",
+                "type": {
+                  "kind": "double"
+                },
+                "columns_of": "x"
+              },
+              {
+                "name": "x",
+                "type": {
+                  "kind": "dyn",
+                  "trait": "R8::Table"
+                }
+              },
+              {
+                "name": "columns",
+                "type": {
+                  "kind": "vec",
+                  "element": {
+                    "kind": "character"
+                  },
+                  "unique": true
+                },
+                "columns_of": "n"
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "param_columns_of",
+            "path": "/functions/0/params/0/columns_of"
+          },
+          {
+            "code": "param_columns_of",
+            "path": "/functions/0/params/0/columns_of"
+          },
+          {
+            "code": "param_columns_of",
+            "path": "/functions/0/params/2/columns_of"
+          }
+        ]
+      }
     }
   ]
 }

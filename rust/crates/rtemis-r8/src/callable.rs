@@ -23,6 +23,8 @@ pub struct Param {
     pub default: Option<String>,
     /// Its description.
     pub description: String,
+    /// The parameter whose columns its strings name; `None` without one.
+    pub columns_of: Option<String>,
 }
 
 /// The signature of a function or a method.
@@ -139,6 +141,10 @@ fn rows(sig: &Signature, depth: usize) -> Vec<Line> {
             (None, true) => spans.push(Span::new("dispatched", Role::Dispatch)),
             (Some(t), false) => spans.push(type_span(t)),
             (None, false) => spans.push(Span::new("any", Role::Muted)),
+        }
+        if let Some(of) = &p.columns_of {
+            spans.push(Span::new(", columns of ", Role::Plain));
+            spans.push(Span::new(of.clone(), Role::FieldName));
         }
         out.push(Line::new(depth, spans));
         if !p.description.is_empty() {
