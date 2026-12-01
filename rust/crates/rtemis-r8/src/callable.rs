@@ -70,32 +70,54 @@ fn header(kind: &str, name: &str) -> Line {
     )
 }
 
-/// The usage line of a signature: its name and its parameters' names, a
-/// replacement function as its call, `labels(x) <- value`.
-fn usage(sig: &Signature, depth: usize) -> Line {
-    let names: Vec<&str> = sig.params.iter().map(|p| p.name.as_str()).collect();
-    let text = match sig.name.strip_suffix("<-") {
-        Some(base) if names.len() >= 2 => format!(
-            "{base}({}) <- {}",
-            names[..names.len() - 1].join(", "),
-            names[names.len() - 1]
-        ),
-        _ => format!("{}({})", sig.name, names.join(", ")),
+/// The usage lines of a signature at `depth`: its call with each default
+/// inline, as R's `args()` shows it, wrapped at `width` columns with a hanging
+/// indent; a replacement function as its call, `labels(x) <- value`; the names
+/// of the dispatched parameters in the role [`Role::Dispatch`].
+fn usage(sig: &Signature, depth: usize, width: usize) -> Vec<Line> {
+    let item = |p: &Param| {
+        let mut spans = vec![Span::new(
+            p.name.clone(),
+            if p.dispatched {
+                Role::Dispatch
+            } else {
+                Role::Plain
+            },
+        )];
+        if let Some(d) = &p.default {
+            spans.push(Span::new(" = ", Role::Plain));
+            spans.push(Span::new(d.clone(), Role::Scalar));
+        }
+        spans
     };
-    Line::new(depth, vec![Span::new(text, Role::Plain)])
+    let n = sig.params.len();
+    let (name, args, tail): (&str, &[Param], Vec<Span>) = match sig.name.strip_suffix("<-") {
+        Some(base) if n >= 2 => {
+            let mut tail = vec![Span::new(") <- ", Role::Plain)];
+            tail.extend(item(&sig.params[n - 1]));
+            (base, &sig.params[..n - 1], tail)
+        }
+        _ => (
+            sig.name.as_str(),
+            &sig.params[..],
+            vec![Span::new(")", Role::Plain)],
+        ),
+    };
+    let lead = vec![Span::new(format!("{name}("), Role::Plain)];
+    let mut items: Vec<Vec<Span>> = args.iter().map(item).collect();
+    match items.last_mut() {
+        Some(last) => last.extend(tail),
+        None => items.push(tail),
+    }
+    wrapped(depth, lead, items, width)
 }
 
 /// The rows of a signature's parameters at `depth`, names aligned: each
-/// parameter with a type, a dispatch, a default, or a description, then the
-/// return type after `->`.
+/// parameter's type in the notation of types, `dispatched` for a parameter that
+/// a generic dispatches on, or `any` for one without a type, with its
+/// description beneath; then the return type after `->`. The dots have no row.
 fn rows(sig: &Signature, depth: usize) -> Vec<Line> {
-    let shown: Vec<&Param> = sig
-        .params
-        .iter()
-        .filter(|p| {
-            p.ty.is_some() || p.dispatched || p.default.is_some() || !p.description.is_empty()
-        })
-        .collect();
+    let shown: Vec<&Param> = sig.params.iter().filter(|p| p.name != "...").collect();
     let pad = shown
         .iter()
         .map(|p| p.name.chars().count())
@@ -104,30 +126,19 @@ fn rows(sig: &Signature, depth: usize) -> Vec<Line> {
         + 2;
     let mut out = Vec::new();
     for p in shown {
-        // A row of a name alone, as for a parameter with a description only,
-        // carries no padding after the name.
-        let alone = p.ty.is_none() && !p.dispatched && p.default.is_none();
-        let name = if alone {
-            p.name.clone()
-        } else {
-            format!("{:<pad$}", p.name, pad = pad)
-        };
-        let mut spans = vec![Span::new(name, Role::FieldName)];
-        let mut first = true;
-        if let Some(t) = &p.ty {
-            spans.push(type_span(t));
-            first = false;
-        }
-        if p.dispatched {
-            if !first {
+        let mut spans = vec![Span::new(
+            format!("{:<pad$}", p.name, pad = pad),
+            Role::FieldName,
+        )];
+        match (&p.ty, p.dispatched) {
+            (Some(t), true) => {
+                spans.push(type_span(t));
                 spans.push(Span::new(", ", Role::Plain));
+                spans.push(Span::new("dispatched", Role::Dispatch));
             }
-            spans.push(Span::new("dispatched", Role::Muted));
-            first = false;
-        }
-        if let Some(d) = &p.default {
-            spans.push(Span::new(if first { "= " } else { " = " }, Role::Plain));
-            spans.push(Span::new(d.clone(), Role::Scalar));
+            (None, true) => spans.push(Span::new("dispatched", Role::Dispatch)),
+            (Some(t), false) => spans.push(type_span(t)),
+            (None, false) => spans.push(Span::new("any", Role::Muted)),
         }
         out.push(Line::new(depth, spans));
         if !p.description.is_empty() {
@@ -288,10 +299,15 @@ fn methods_lines(dispatched: &[String], methods: &[Method], width: usize) -> Vec
         out.extend(own_lines);
         return out;
     }
-    out.push(count(vec![
-        colon(),
-        Span::new(format!(" ({})", names.join(", ")), Role::Muted),
-    ]));
+    let mut head = vec![colon(), Span::new(" (", Role::Plain)];
+    for (i, n) in names.iter().enumerate() {
+        if i > 0 {
+            head.push(Span::new(", ", Role::Plain));
+        }
+        head.push(Span::new(n.clone(), Role::Dispatch));
+    }
+    head.push(Span::new(")", Role::Plain));
+    out.push(count(head));
     let firsts = &sets[0];
     let pad = firsts.iter().map(|t| t.chars().count()).max().unwrap_or(0) + 2;
     for f in firsts {
@@ -313,7 +329,8 @@ fn methods_lines(dispatched: &[String], methods: &[Method], width: usize) -> Vec
 /// The text of a generic named `name`, its signature `sig`, and its methods,
 /// wrapped at `width` columns.
 pub fn generic_text(name: &str, sig: &Signature, methods: &[Method], width: usize) -> Text {
-    let mut lines = vec![header("generic", name), usage(sig, 0)];
+    let mut lines = vec![header("generic", name)];
+    lines.extend(usage(sig, 0, width));
     lines.extend(rows(sig, 1));
     let dispatched: Vec<String> = sig
         .params
@@ -327,14 +344,16 @@ pub fn generic_text(name: &str, sig: &Signature, methods: &[Method], width: usiz
 
 /// The text of a typed function named `name`: its signature `sig`, its rules,
 /// each with its ID where it has one and its text, and, for a body in
-/// compiled code, the package that holds it.
+/// compiled code, the package that holds it, wrapped at `width` columns.
 pub fn function_text(
     name: &str,
     sig: &Signature,
     rules: &[(Option<String>, String)],
     body: Option<&str>,
+    width: usize,
 ) -> Text {
-    let mut lines = vec![header("function", name), usage(sig, 0)];
+    let mut lines = vec![header("function", name)];
+    lines.extend(usage(sig, 0, width));
     if let Some(p) = body {
         lines.push(Line::new(
             1,
@@ -358,11 +377,11 @@ pub fn function_text(
 }
 
 /// The text of a trait named `name`, with the signature of each of its
-/// methods.
-pub fn trait_text(name: &str, methods: &[Signature]) -> Text {
+/// methods, wrapped at `width` columns.
+pub fn trait_text(name: &str, methods: &[Signature], width: usize) -> Text {
     let mut lines = vec![header("trait", name)];
     for m in methods {
-        lines.push(usage(m, 1));
+        lines.extend(usage(m, 1, width));
         lines.extend(rows(m, 2));
     }
     Text { lines }
@@ -468,10 +487,10 @@ mod tests {
             t.plain_lines(),
             [
                 "<r8 generic R8::r8map>",
-                "r8map(x, f, columns)",
+                "r8map(x, f, columns = NULL)",
                 "  x        dispatched",
                 "  f        dispatched",
-                "  columns  = NULL",
+                "  columns  any",
                 "Methods (4): (x, f)",
                 "  list              r8_function",
                 "  vector of double  r8_function",
@@ -493,10 +512,64 @@ mod tests {
         assert_eq!(lines[5], "Methods (6): every combination of");
         assert_eq!(lines[6], "  x (3): a, b, c");
         assert_eq!(lines[7], "  f (2): g, h");
-        let narrow = generic_text("ns::g", &map_sig(), &methods, 12);
+        let narrow = generic_text("ns::g", &map_sig(), &methods, 12).plain_lines();
+        let at = narrow
+            .iter()
+            .position(|l| l.starts_with("Methods"))
+            .expect("the methods' header");
         assert_eq!(
-            &narrow.plain_lines()[6..9],
+            &narrow[at + 1..at + 4],
             ["  x (3): a,", "         b,", "         c"]
+        );
+    }
+
+    /// The call holds the defaults, wrapped with a hanging indent; each row
+    /// holds the type, with the description beneath; a replacement function
+    /// reads as its call.
+    #[test]
+    fn the_call_holds_the_defaults_and_the_rows_the_types() {
+        let mut x = p("x");
+        x.ty = Some("vector of double".into());
+        let mut n = p("n");
+        n.ty = Some("integer [0, Inf)".into());
+        n.default = Some("10L".into());
+        n.description = "The number of rows drawn.".into();
+        let mut seed = p("seed");
+        seed.ty = Some("optional integer".into());
+        seed.default = Some("NULL".into());
+        let sig = Signature {
+            name: "draw".into(),
+            params: vec![x, n, seed, p("...")],
+            returns: Some("double".into()),
+        };
+        assert_eq!(
+            function_text("ns::draw", &sig, &[], None, 80).plain_lines(),
+            [
+                "<r8 function ns::draw>",
+                "draw(x, n = 10L, seed = NULL, ...)",
+                "  x     vector of double",
+                "  n     integer [0, Inf)",
+                "    The number of rows drawn.",
+                "  seed  optional integer",
+                "  -> double",
+            ]
+        );
+        assert_eq!(
+            &function_text("ns::draw", &sig, &[], None, 24).plain_lines()[1..4],
+            [
+                "draw(x, n = 10L,",
+                "     seed = NULL, ...)",
+                "  x     vector of double"
+            ]
+        );
+        let replace = Signature {
+            name: "labels<-".into(),
+            params: vec![p("x"), p("value")],
+            returns: None,
+        };
+        assert_eq!(
+            function_text("ns::labels<-", &replace, &[], None, 80).plain_lines()[1],
+            "labels(x) <- value"
         );
     }
 

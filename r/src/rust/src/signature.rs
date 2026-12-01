@@ -1487,12 +1487,18 @@ fn r8_generic_text(
 /// @param qname Character: The function's qualified name.
 /// @param defaults Character: As `r8_generic_text()` takes them.
 /// @param rust Character or `NULL`: The package that holds its body in Rust.
+/// @param width Integer: The width of the console.
 /// @return List: The parts of an `r8_text`; for a function that is not
 ///   registered, its header and the names of its formals.
 /// @keywords internal
 /// @noRd
 #[extendr]
-fn r8_function_text(qname: crate::utf8::Utf8, defaults: Robj, rust: Robj) -> Result<Robj> {
+fn r8_function_text(
+    qname: crate::utf8::Utf8,
+    defaults: Robj,
+    rust: Robj,
+    width: i32,
+) -> Result<Robj> {
     let q = QualifiedName::parse(&qname).map_err(|e| Error::Other(e.to_string()))?;
     let docs = crate::declare::registry().snapshot();
     let d = defaults_of(&defaults);
@@ -1525,7 +1531,13 @@ fn r8_function_text(qname: crate::utf8::Utf8, defaults: Robj, rust: Robj) -> Res
     let body = (sexptype(r) == SEXPTYPE::STRSXP && xlen(r) == 1)
         .then(|| string_elt(r, 0).map(|s| s.into_owned()))
         .flatten();
-    let text = rtemis_r8::callable::function_text(&q.to_string(), &sig, &rules, body.as_deref());
+    let text = rtemis_r8::callable::function_text(
+        &q.to_string(),
+        &sig,
+        &rules,
+        body.as_deref(),
+        usize::try_from(width).unwrap_or(80).max(20),
+    );
     Ok(crate::text::text_to_r(&text).into())
 }
 
@@ -1534,11 +1546,12 @@ fn r8_function_text(qname: crate::utf8::Utf8, defaults: Robj, rust: Robj) -> Res
 /// @param trait_name Character: The trait's qualified name.
 /// @param defaults List: For each method, by name, its defaults as
 ///   `r8_generic_text()` takes them.
+/// @param width Integer: The width of the console.
 /// @return List: The parts of an `r8_text`.
 /// @keywords internal
 /// @noRd
 #[extendr]
-fn r8_trait_text(trait_name: crate::utf8::Utf8, defaults: List) -> Result<List> {
+fn r8_trait_text(trait_name: crate::utf8::Utf8, defaults: List, width: i32) -> Result<List> {
     let q = QualifiedName::parse(&trait_name).map_err(|e| Error::Other(e.to_string()))?;
     let docs = crate::declare::registry().snapshot();
     let t = docs
@@ -1554,12 +1567,19 @@ fn r8_trait_text(trait_name: crate::utf8::Utf8, defaults: List) -> Result<List> 
                 .get(m.name.as_str())
                 .map(defaults_of)
                 .unwrap_or_default();
-            callable_signature(m.name.as_str(), &m.params, &[], m.return_type.as_ref(), &d)
+            callable_signature(
+                m.name.as_str(),
+                &m.params,
+                &m.dispatched(),
+                m.return_type.as_ref(),
+                &d,
+            )
         })
         .collect();
     Ok(crate::text::text_to_r(&rtemis_r8::callable::trait_text(
         &q.to_string(),
         &methods,
+        usize::try_from(width).unwrap_or(80).max(20),
     )))
 }
 

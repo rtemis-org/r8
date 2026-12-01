@@ -39,7 +39,8 @@ are gray (\verb{#808080}). Emphasis is italic.
 The names of base types take rtemislive's colors of column types, at a
 lightness that reads on light and dark backgrounds: double \verb{#2E81CC},
 integer \verb{#008C92}, factor \verb{#128F5A}, character \verb{#CC566E}, logical
-\verb{#866BD8}, and Date and POSIXct \verb{#C056AC}.
+\verb{#866BD8}, and Date and POSIXct \verb{#C056AC}. The parameters that a generic
+dispatches on are mauve (\verb{#A8737F}).
 }
 \examples{
 th <- r8theme(type_name = list(color = "#0F6A66"), muted = list(italic = TRUE))

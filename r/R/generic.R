@@ -980,8 +980,8 @@ formal_defaults <- function(f) {
 #' @param x A generic of class `r8_generic`.
 #'
 #' @return An `r8_text`, which the binding composes (`r8_generic_text()`):
-#'   the header, the usage line, a row for each parameter, the return type,
-#'   and the methods, wrapped at `getOption("width")`.
+#'   the header, the call with its defaults, a row for each parameter, the
+#'   return type, and the methods, wrapped at `getOption("width")`.
 #'
 #' @keywords internal
 #' @noRd

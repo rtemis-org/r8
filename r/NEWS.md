@@ -1,6 +1,7 @@
 # R8 0.7.0
 
 - `print()` of a converter, of `int64()` and `json_ir()`, of `r8rust_signature()`, of a theme, and of a report writes through R8's text, in color in the console and in html in knitr; a converter lists its sources with base classes first, and a theme writes each role's name in its own style.
+- `print()` of a generic, a typed function, and a trait shows the call with its defaults, then a row for each parameter with its type, `dispatched`, or `any`, and its description; the parameters that a generic dispatches on are mauve, the new role `dispatch` of `r8theme()`. `r8map()` declares the types of its parameters.
 - `r8diagnostic(cnd)` returns the record of an R8 error or warning as a value of `R8::Diagnostic`, whose `r8to_json()` is the record's JSON form: its code, kind, headline, the object received, each suggestion's call as a document that each host writes, and a value's problems by JSON Pointer.
 - The condition of an R8 error carries `kind`, `severity`, `detail`, and `function_name`, which replaces `function`, and each suggestion its `gloss`.
 - `type_option(type_json())` declares an optional JSON value: `null` reads as absent.

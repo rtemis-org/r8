@@ -284,9 +284,9 @@ test_that("a typed function prints its parameters and registers its record", {
     print(clip),
     paste(
       "<r8 function fn7::clip>",
-      "clip(x, lo)",
+      "clip(x, lo = 0)",
       "  x   vector of double",
-      "  lo  double = 0",
+      "  lo  double",
       "  -> vector of double",
       "  rule order: lo <= 1",
       sep = "\n"

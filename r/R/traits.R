@@ -1763,8 +1763,8 @@ trait_ir <- function(trait) {
 #' @param x A trait object.
 #'
 #' @return An `r8_text`, which the binding composes (`r8_trait_text()`): the
-#'   header, then each method's usage line, a row for each parameter, and its
-#'   return type.
+#'   header, then each method's call with its defaults, a row for each
+#'   parameter, and its return type.
 #'
 #' @keywords internal
 #' @noRd
@@ -1774,7 +1774,8 @@ trait_text <- function(x) {
     t[["name"]],
     lapply(t[["generics"]], function(g) {
       if (is.function(g)) formal_defaults(g) else character()
-    })
+    }),
+    as.integer(getOption("width", 80L))
   ))
 } # /R8::trait_text
 

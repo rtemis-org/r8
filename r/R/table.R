@@ -1970,11 +1970,11 @@ declare_map <- function(ns) {
     params(
       x,
       f,
-      columns = NULL,
-      by = NULL,
-      args = NULL,
-      n_threads = NULL,
-      verbosity = 1L
+      columns = arg(type_option(type_vec(type_character())), default = NULL),
+      by = arg(type_option(type_vec(type_character())), default = NULL),
+      args = arg(type_option(host_class("list")), default = NULL),
+      n_threads = arg(type_option(type_integer(min = 1L)), default = NULL),
+      verbosity = arg(type_integer(min = 0L), default = 1L)
     )
   )
   r8map <- generic(

@@ -591,8 +591,8 @@ function_unregistered <- function(key, env, ...) {
 #' @param x A typed function.
 #'
 #' @return An `r8_text`, which the binding composes (`r8_function_text()`):
-#'   the header, the usage line, the package of a body in Rust, a row for each
-#'   parameter, the return type, and the rules.
+#'   the header, the call with its defaults, the package of a body in Rust,
+#'   a row for each parameter, the return type, and the rules.
 #'
 #' @keywords internal
 #' @noRd
@@ -603,7 +603,8 @@ function_text <- function(x) {
   new_r8_text(r8_function_text(
     attr(x, "r8_function"),
     formal_defaults(x),
-    rust
+    rust,
+    as.integer(getOption("width", 80L))
   ))
 } # /R8::function_text
 

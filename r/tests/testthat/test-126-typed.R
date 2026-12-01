@@ -860,12 +860,13 @@ test_that("print() of a generic and of a trait shows types, defaults, and return
     utils::capture.output(print(t[["train"]])),
     c(
       "<r8 generic ty20::train>",
-      "train(x, y, n, loss, w, k, ...)",
+      "train(x, y, n = 1L, loss, w = NULL, k = length(x), ...)",
       "  x     dispatched",
-      "  n     integer [0, Inf) = 1L",
+      "  y     any",
+      "  n     integer [0, Inf)",
       "  loss  character {\"sq\", \"log\"}",
-      "  w     optional vector of double [0, Inf) = NULL",
-      "  k     = length(x)",
+      "  w     optional vector of double [0, Inf)",
+      "  k     any",
       "  -> subtype of ty20::Model",
       "Methods (2):",
       "  ty20::B",
@@ -878,21 +879,24 @@ test_that("print() of a generic and of a trait shows types, defaults, and return
       "<r8 generic ty20::plain>",
       "plain(x, y)",
       "  x  dispatched",
+      "  y  any",
       "Methods (0)"
     )
   )
   expect_identical(
-    utils::capture.output(print(t[["same"]]))[[4L]],
+    utils::capture.output(print(t[["same"]]))[[5L]],
     "  -> the type of x"
   )
   expect_identical(
     utils::capture.output(print(t[["Fit"]])),
     c(
       "<r8 trait ty20::Fit>",
-      "  fit(x, n)",
-      "    n  double = 1",
+      "  fit(x, n = 1)",
+      "    x  dispatched",
+      "    n  double",
       "    -> ty20::Model",
-      "  note(x)"
+      "  note(x)",
+      "    x  dispatched"
     )
   )
 })

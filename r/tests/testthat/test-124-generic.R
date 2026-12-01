@@ -317,8 +317,8 @@ test_that("the text of a generic is styled in every output type and wraps at the
     format(r8map)[1:3],
     c(
       "<r8 generic R8::r8map>",
-      "r8map(x, f, columns, by, args, n_threads, verbosity)",
-      "  x          dispatched"
+      "r8map(x, f, columns = NULL, by = NULL, args = NULL, n_threads = NULL,",
+      "      verbosity = 1L)"
     )
   )
   declare_in("genwrap", {

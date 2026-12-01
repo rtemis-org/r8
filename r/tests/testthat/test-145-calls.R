@@ -53,7 +53,7 @@ test_that("a parameter's description is in its declaration", {
   v <- r8_function_ir("call1::g")[["params"]][[2L]]
   expect_null(v[["type"]])
   expect_identical(v[["description"]], "A value.")
-  expect_true("  v" %in% capture.output(print(g)))
+  expect_true("  v  any" %in% capture.output(print(g)))
   expect_identical(g(1, 2), 2)
   e <- expect_error(
     r8to_json_schema(g),

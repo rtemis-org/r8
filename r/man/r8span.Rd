@@ -24,8 +24,9 @@ encoding: ANSI, HTML, and markdown, which keeps \code{strong} and \code{emphasis
 }
 \details{
 The roles are \code{bracket}, \code{type_name}, \code{variant}, \code{field_name}, \code{scalar},
-\code{summary}, \code{user_text}, \code{strong}, \code{emphasis}, \code{muted}, \code{highlight}, and
-\code{plain}, and the roles of base-type names after rtemislive's column types:
+\code{summary}, \code{user_text}, \code{strong}, \code{emphasis}, \code{muted}, \code{highlight},
+\code{dispatch} (the parameters that a generic dispatches on), and \code{plain}, and
+the roles of base-type names after rtemislive's column types:
 \code{type_number} (double), \code{type_integer}, \code{type_categorical} (factor),
 \code{type_string} (character), \code{type_boolean} (logical), \code{type_datetime} (Date
 and POSIXct), and \code{type_other}.

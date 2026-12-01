@@ -1481,21 +1481,23 @@ r8_generic_text <- function(trait_name, method, defaults, width) .Call(wrap__r8_
 #' @param qname Character: The function's qualified name.
 #' @param defaults Character: As `r8_generic_text()` takes them.
 #' @param rust Character or `NULL`: The package that holds its body in Rust.
+#' @param width Integer: The width of the console.
 #' @return List: The parts of an `r8_text`; for a function that is not
 #'   registered, its header and the names of its formals.
 #' @keywords internal
 #' @noRd
-r8_function_text <- function(qname, defaults, rust) .Call(wrap__r8_function_text, qname, defaults, rust)
+r8_function_text <- function(qname, defaults, rust, width) .Call(wrap__r8_function_text, qname, defaults, rust, width)
 
 #' The text of a trait (`rtemis_r8::callable::trait_text()`).
 #'
 #' @param trait_name Character: The trait's qualified name.
 #' @param defaults List: For each method, by name, its defaults as
 #'   `r8_generic_text()` takes them.
+#' @param width Integer: The width of the console.
 #' @return List: The parts of an `r8_text`.
 #' @keywords internal
 #' @noRd
-r8_trait_text <- function(trait_name, defaults) .Call(wrap__r8_trait_text, trait_name, defaults)
+r8_trait_text <- function(trait_name, defaults, width) .Call(wrap__r8_trait_text, trait_name, defaults, width)
 
 #' The text of a converter (`rtemis_r8::callable::converter_text()`).
 #'

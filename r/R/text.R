@@ -196,8 +196,9 @@ stack_parts <- function(parts) {
 #' encoding: ANSI, HTML, and markdown, which keeps `strong` and `emphasis`.
 #'
 #' The roles are `bracket`, `type_name`, `variant`, `field_name`, `scalar`,
-#' `summary`, `user_text`, `strong`, `emphasis`, `muted`, `highlight`, and
-#' `plain`, and the roles of base-type names after rtemislive's column types:
+#' `summary`, `user_text`, `strong`, `emphasis`, `muted`, `highlight`,
+#' `dispatch` (the parameters that a generic dispatches on), and `plain`, and
+#' the roles of base-type names after rtemislive's column types:
 #' `type_number` (double), `type_integer`, `type_categorical` (factor),
 #' `type_string` (character), `type_boolean` (logical), `type_datetime` (Date
 #' and POSIXct), and `type_other`.
@@ -637,7 +638,8 @@ r8output_type <- function(output_type = NULL) {
 #' The names of base types take rtemislive's colors of column types, at a
 #' lightness that reads on light and dark backgrounds: double `#2E81CC`,
 #' integer `#008C92`, factor `#128F5A`, character `#CC566E`, logical
-#' `#866BD8`, and Date and POSIXct `#C056AC`.
+#' `#866BD8`, and Date and POSIXct `#C056AC`. The parameters that a generic
+#' dispatches on are mauve (`#A8737F`).
 #'
 #' @param ... Styles by role, each a list of the fields of `R8::Style`:
 #'   `color`, a hex code such as `"#6CA3A0"`, and `bold` and `italic`, `TRUE` or

@@ -46,6 +46,8 @@ pub enum Role {
     Highlight,
     /// A missing value, such as a missing cell of a table and the count of them.
     Missing,
+    /// A parameter that a generic dispatches on, in its print.
+    Dispatch,
     /// Text without a role, such as separators and indentation.
     Plain,
 }
@@ -73,6 +75,7 @@ impl Role {
             Role::Muted => "muted",
             Role::Highlight => "highlight",
             Role::Missing => "missing",
+            Role::Dispatch => "dispatch",
             Role::Plain => "plain",
         }
     }
@@ -99,6 +102,7 @@ impl Role {
             "muted" => Role::Muted,
             "highlight" => Role::Highlight,
             "missing" => Role::Missing,
+            "dispatch" => Role::Dispatch,
             "plain" => Role::Plain,
             _ => return None,
         })
@@ -430,6 +434,13 @@ const TYPE_COLORS: [&str; 6] = [
     "#2E81CC", "#008C92", "#128F5A", "#CC566E", "#866BD8", "#C056AC",
 ];
 
+/// The mauve of a dispatched parameter, with a WCAG contrast of 3.9 on white
+/// and 4.3 on `#1E1E1E`; on light pages, 5.5 on white; on dark pages, 8.3 on
+/// `#1E1E1E`.
+const DISPATCH: &str = "#A8737F";
+const DISPATCH_LIGHT: &str = "#8E5A66";
+const DISPATCH_DARK: &str = "#D2AEB6";
+
 /// rtemislive's colors of column types on light pages.
 const TYPE_COLORS_LIGHT: [&str; 6] = [
     "#006BB9", "#00757A", "#00784A", "#7D0830", "#7550D1", "#AE379B",
@@ -447,7 +458,21 @@ impl Theme {
     /// of base types in rtemislive's colors of column types; and the default
     /// color elsewhere.
     pub fn rtemis() -> Theme {
-        Theme::rtemis_base().with_type_colors(&TYPE_COLORS)
+        Theme::rtemis_base()
+            .with_type_colors(&TYPE_COLORS)
+            .with_dispatch(DISPATCH)
+    }
+
+    /// The theme with the role [`Role::Dispatch`] in the color `hex`.
+    fn with_dispatch(self, hex: &str) -> Theme {
+        let color = Color::from_hex(hex).expect("the dispatch color is a hex code");
+        self.with(
+            Role::Dispatch,
+            Style {
+                color: Some(color),
+                ..Style::default()
+            },
+        )
     }
 
     /// The theme with the base-type roles in `colors`, in the order of
@@ -517,12 +542,15 @@ impl Theme {
             }
         }
         t.with_type_colors(&TYPE_COLORS_LIGHT)
+            .with_dispatch(DISPATCH_LIGHT)
     }
 
     /// R8's theme for dark pages: rtemislive's colors of column types on
     /// dark pages.
     pub fn rtemis_dark() -> Theme {
-        Theme::rtemis_base().with_type_colors(&TYPE_COLORS_DARK)
+        Theme::rtemis_base()
+            .with_type_colors(&TYPE_COLORS_DARK)
+            .with_dispatch(DISPATCH_DARK)
     }
 
     /// The style of a role; unstyled for a role the theme leaves out.
@@ -756,7 +784,7 @@ pub fn theme_text(theme: &Theme) -> Text {
 }
 
 /// Every role, in declaration order.
-pub const ALL_ROLES: [Role; 20] = [
+pub const ALL_ROLES: [Role; 21] = [
     Role::Bracket,
     Role::TypeName,
     Role::Variant,
@@ -776,6 +804,7 @@ pub const ALL_ROLES: [Role; 20] = [
     Role::Muted,
     Role::Highlight,
     Role::Missing,
+    Role::Dispatch,
     Role::Plain,
 ];
 
@@ -932,6 +961,7 @@ mod tests {
             Role::Muted,
             Role::Highlight,
             Role::Missing,
+            Role::Dispatch,
             Role::Plain,
         ] {
             assert_eq!(Role::from_name(r.name()), Some(r));
