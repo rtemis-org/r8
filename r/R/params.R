@@ -243,6 +243,32 @@ arg_btree_map <- arg_shorthand("type_btree_map")
 arg_index_map <- arg_shorthand("type_index_map")
 
 
+# %% ARG_FUNCTIONS ----
+# `arg()` and its shorthands, by name, whose calls the reader of parameters in
+# Rust reads (`r8_read_params()`, `shorthand_of()`); a test compares the list
+# with the functions that `arg_constructor()` recognizes.
+ARG_FUNCTIONS <- c(
+  "arg",
+  "arg_array",
+  "arg_btree_map",
+  "arg_character",
+  "arg_date",
+  "arg_double",
+  "arg_factor",
+  "arg_index_map",
+  "arg_integer",
+  "arg_json",
+  "arg_logical",
+  "arg_matrix",
+  "arg_option",
+  "arg_posixct",
+  "arg_raw",
+  "arg_sparse_matrix",
+  "arg_table",
+  "arg_vec"
+)
+
+
 # %% arg_constructor ----
 #' The type constructor of `arg()` or a shorthand
 #'

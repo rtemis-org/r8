@@ -756,3 +756,61 @@ test_that("a bare name of a column in a columns_of argument raises R8's hint", {
   cols <- "Species"
   expect_identical(f(r, cols), "Species")
 })
+
+test_that("the reader of parameters in Rust reads what R's reader reads, or leaves the function to it", {
+  recognized <- Filter(
+    function(n) !is.null(arg_constructor(get(n, asNamespace("R8")))),
+    ls(asNamespace("R8"), pattern = "^arg(_|$)")
+  )
+  expect_identical(sort(ARG_FUNCTIONS), sort(recognized))
+  rust <- function(fn) {
+    r8_read_params(formals(fn), environment(fn), param_reader())
+  }
+  # Bare names, `...`, constants, and calls of arg() and its shorthands with
+  # constant arguments, by full names and positions.
+  read <- list(
+    function(
+      x = arg(type_dyn(Table), description = "A table."),
+      columns = arg_vec(
+        type_character(),
+        unique = TRUE,
+        columns_of = "x",
+        description = "The columns."
+      )
+    ) {
+      x
+    },
+    function(x, y = 2, ..., z = NULL, s = "a", b = TRUE, i = 3L) x,
+    function(k = arg_option(type_integer(min = 1L))) k,
+    function(v = arg(type_double(), 0.5)) v,
+    function(..., n = arg_integer(default = 2L)) n,
+    function(flag = arg_logical(default = FALSE, description = "A flag.")) flag
+  )
+  for (fn in read) {
+    p <- rust(fn)
+    expect_s3_class(p, "r8_params")
+    expect_identical(p, read_formals(fn))
+  }
+  # A default that calls a function, a type object, a partial name, a text
+  # beyond ASCII, a negated number, and an alias of a shorthand are R's to read.
+  shorthand <- arg_integer
+  left <- list(
+    function(x, n = length(x)) n,
+    function(x = arg(Raven)) x,
+    function(n = arg_integer(mi = 0L)) n,
+    function(n = arg_integer(description = "\u00e9t\u00e9")) n,
+    function(n = arg_double(default = -1)) n,
+    function(n = shorthand(min = 0L)) n
+  )
+  for (fn in left) {
+    expect_null(rust(fn))
+    expect_s3_class(function_params(fn), "r8_params")
+  }
+  # A refusal is R's: `default` by position.
+  positional <- function(n = arg_integer(0L, 1L, NULL, NULL, NULL, 1L)) n
+  expect_null(rust(positional))
+  expect_error(
+    function_params(positional),
+    class = "r8_error_param_positional"
+  )
+})

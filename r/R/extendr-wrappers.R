@@ -1011,6 +1011,22 @@ r8_map_message <- function(phase, fields) .Call(wrap__r8_map_message, phase, fie
 #' @noRd
 r8_message_line <- function(timestamp, text, caller) .Call(wrap__r8_message_line, timestamp, text, caller)
 
+#' The parameters of a function from its formals, as `read_params()` gives
+#' them, or `NULL` where a parameter takes the full reader.
+#'
+#' @param formals Pairlist: The function's formals.
+#' @param env Environment: The function's environment.
+#' @param reader List: `names`, the names of `arg()` and its shorthands;
+#'   `lookup`, a function of names and an environment that gives `found`, the
+#'   function of each name or `NULL`, and `shorthands`, for each name that is
+#'   a shorthand's, the shorthand (`fn`), its `formals`, and its type
+#'   `constructor`, `NULL` for `arg()`; and `texts`, a function that deparses
+#'   a list of defaults.
+#' @return An `r8_params`, or `NULL`.
+#' @keywords internal
+#' @noRd
+r8_read_params <- function(formals, env, reader) .Call(wrap__r8_read_params, formals, env, reader)
+
 #' The parts of a Rust-stored value that `r8size()` adds up: the bytes of
 #' its state and the cached fields that are not views of the state.
 #'

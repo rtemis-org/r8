@@ -27,6 +27,7 @@ mod irser;
 mod message;
 #[cfg(feature = "oracle")]
 mod oracle;
+mod params;
 mod pins;
 mod reader;
 mod report;
@@ -56,6 +57,7 @@ extendr_module! {
     use fieldtype;
     use format;
     use message;
+    use params;
     use rust_stored;
     use table;
     use reader;
@@ -82,6 +84,7 @@ extendr_module! {
     use fieldtype;
     use format;
     use message;
+    use params;
     use rust_stored;
     use table;
     use reader;
