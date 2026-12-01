@@ -69,7 +69,7 @@ test_that("r8preview() of r8set() gives the columns added, replaced, and retyped
   # The checks of the call run: an expression that does not fit the table.
   refuses(
     r8preview(r8set(r, list(z = calc(nope + 1)))),
-    "refused_sentence_value"
+    "expression_problems"
   )
 })
 
@@ -107,7 +107,7 @@ test_that("r8preview() of a summary, a map, and a filter leaves the rows it cann
   f <- r8preview(r8filter(r, rule(sbp > 125)))
   expect_null(f$rows_after)
   expect_identical(changed(f)$change, c("kept", "kept", "kept"))
-  refuses(r8preview(r8filter(r, rule(nope > 1))), "refused_sentence_value")
+  refuses(r8preview(r8filter(r, rule(nope > 1))), "expression_problems")
 })
 
 test_that("r8preview() takes a call of a table function", {

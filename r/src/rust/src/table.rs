@@ -15,17 +15,28 @@ use extendr_ffi::{
     LOGICAL_GET_REGION, R_xlen_t, REAL, REAL_ELT, REAL_GET_REGION, Rf_allocVector, Rf_duplicate,
     Rf_protect, Rf_unprotect, SET_STRING_ELT, SET_VECTOR_ELT, SEXPTYPE, STRING_ELT, VECTOR_ELT,
 };
+use rtemis_r8::diagnostic::facts::{Takes, UnknownColumn, WrongKind};
+use rtemis_r8::diagnostic::relations::{ColumnOf, Relation};
+use rtemis_r8::diagnostic::tables::{
+    Altered, ExpressionNoValue, IndexRefusal, Internal, ObjectAltered, Part as IndexPart,
+    TableRefusal, expression_problems,
+};
+use rtemis_r8::diagnostic::{Diagnostic, Object, Received};
+use rtemis_r8::index::IndexFault;
 use rtemis_r8::ir::{FieldType, TableDef, TypeDef};
 use rtemis_r8::name::QualifiedName;
+use rtemis_r8::problem::RSyntax;
 use rtemis_r8::progress::{self, tick, tick_block};
-use rtemis_r8::rules::{NotChosen, TypeLookup, choose_rows};
+use rtemis_r8::rules::{Fault, NotChosen, RuleError, Shape, TypeLookup, choose_rows};
 use rtemis_r8::validate::ValueError;
+
+use crate::diagnostic::received_of;
 
 use crate::construct::{atomic, factor, problems, with_cache};
 use crate::declare::registry;
 use crate::rview::{
     MAX_ROWS, RView, attr, compact_rows, inherits, is_null, list_rows, set_rows, sexptype,
-    string_elt, strings, sym_class, sym_names, too_many_rows, xlen,
+    string_elt, strings, sym_class, sym_names, xlen,
 };
 
 #[allow(improper_ctypes)]
@@ -511,20 +522,42 @@ struct Held {
     rows: u64,
 }
 
+/// Why [`Held::of`] does not read an object as a table value.
+enum NotHeld {
+    /// An object that is no value of a table type.
+    Kind,
+    /// A value whose type or declaration does not read, in words.
+    Other(String),
+}
+
+impl std::fmt::Display for NotHeld {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            NotHeld::Kind => write!(f, "the object is not a value of a table"),
+            NotHeld::Other(m) => write!(f, "{m}"),
+        }
+    }
+}
+
 impl Held {
     /// The table value `x`; the text of what refuses another object.
     fn of(x: SEXP) -> std::result::Result<Held, String> {
-        let id = crate::value::id(x).ok_or("the object is not an R8 value")?;
-        let name = crate::value::type_name(x).ok_or("the object is not an R8 value")?;
-        let q = QualifiedName::parse(&name).map_err(|e| e.to_string())?;
+        Held::checked(x).map_err(|e| e.to_string())
+    }
+
+    /// The table value `x`, or why it is none.
+    fn checked(x: SEXP) -> std::result::Result<Held, NotHeld> {
+        let id = crate::value::id(x).ok_or(NotHeld::Kind)?;
+        let name = crate::value::type_name(x).ok_or(NotHeld::Kind)?;
+        let q = QualifiedName::parse(&name).map_err(|e| NotHeld::Other(e.to_string()))?;
         let docs = registry().snapshot();
         if !matches!(docs.find(&q), Some(TypeDef::Table(_))) {
-            return Err(format!("`{q}` is not a table"));
+            return Err(NotHeld::Kind);
         }
         if !crate::value::current(id)
             && let Some(o) = crate::value::other(x)
         {
-            return Err(format!("the value was {}", o.message()));
+            return Err(NotHeld::Other(format!("the value was {}", o.message())));
         }
         let names_of = crate::value::names_of(id);
         Ok(Held {
@@ -721,28 +754,6 @@ fn with_columns(
     }
 }
 
-/// The 0-based positions of the `TRUE` of a logical vector; `None` where one is
-/// missing.
-fn set_positions(given: &[i32]) -> Option<Vec<u32>> {
-    let (mut set, mut missing) = (0usize, false);
-    for &v in given {
-        set += usize::from(v != 0);
-        missing |= v == i32::MIN;
-    }
-    if missing {
-        return None;
-    }
-    // Each position is written, and kept where the value is set.
-    let mut out = vec![0u32; set + 1];
-    let mut at = 0usize;
-    for (k, &v) in given.iter().enumerate() {
-        out[at] = k as u32;
-        at += usize::from(v != 0);
-    }
-    out.truncate(set);
-    Some(out)
-}
-
 /// The elements that `indx` asks for of the numbers of `v`, for `x[indx]` of a view
 /// of `v` (`field.c`): R gives positions from 1, and a missing one and one past the
 /// end are missing elements. NULL for another vector, which R extracts.
@@ -860,243 +871,280 @@ pub unsafe extern "C" fn r8_extreme(v: SEXP, greatest: i32, out: *mut f64) -> i3
     }
 }
 
-/// A number as R writes it.
-fn number_text(x: f64) -> String {
-    match rtemis_r8::rules::Shown::number(x) {
-        rtemis_r8::rules::Shown::Number(t) => t,
-        _ => x.to_string(),
+/// Why an index asks for nothing.
+enum NotAsked {
+    /// A fault that the core finds in the index.
+    Fault(IndexFault),
+    /// An index of another kind of object than the index takes.
+    Kind,
+    /// The record of another refusal, such as a rule's.
+    Record(Box<Diagnostic>),
+}
+
+impl From<IndexFault> for NotAsked {
+    fn from(f: IndexFault) -> Self {
+        NotAsked::Fault(f)
     }
 }
 
 /// What an index asks for, or why it asks for nothing.
-type Asked = std::result::Result<Vec<u32>, String>;
+type Asked = std::result::Result<Vec<u32>, NotAsked>;
 
-/// The 0-based positions that the index `i` asks for among `n` of `what`:
-/// positive or negative whole numbers, or a logical vector of length `n`.
-fn positions(i: SEXP, n: usize, what: &str) -> Asked {
-    let len = xlen(i);
-    let count = |n: usize| format!("{n} {what}{}", if n == 1 { "" } else { "s" });
-    if sexptype(i) == SEXPTYPE::LGLSXP {
-        if len != n {
-            return Err(format!(
-                "a logical index has one value per {what}; it has {len}, and there are {}",
-                count(n)
-            ));
-        }
-        let p = unsafe { DATAPTR_OR_NULL(i) };
-        if !p.is_null() {
-            let given = unsafe { std::slice::from_raw_parts(p.cast::<i32>(), len) };
-            if let Some(out) = set_positions(given) {
-                return Ok(out);
-            }
-        }
-        let mut out = Vec::with_capacity(n);
-        for k in 0..len {
-            match unsafe { LOGICAL_ELT(i, k as R_xlen_t) } {
-                0 => {}
-                v if v == i32::MIN => {
-                    return Err(format!("element {} of the index is NA", k + 1));
+/// The elements of the R vector `x` of integers or logical values.
+fn ints(x: SEXP) -> Cow<'static, [i32]> {
+    let len = xlen(x);
+    let p = unsafe { DATAPTR_OR_NULL(x) };
+    if !p.is_null() {
+        return Cow::Borrowed(unsafe { std::slice::from_raw_parts(p.cast::<i32>(), len) });
+    }
+    let logical = sexptype(x) == SEXPTYPE::LGLSXP;
+    Cow::Owned(
+        (0..len)
+            .map(|k| unsafe {
+                if logical {
+                    LOGICAL_ELT(x, k as R_xlen_t)
+                } else {
+                    INTEGER_ELT(x, k as R_xlen_t)
                 }
-                _ => out.push(k as u32),
-            }
-        }
-        return Ok(out);
-    }
-    let doubles = match sexptype(i) {
-        SEXPTYPE::INTSXP if !inherits(i, "factor") => false,
-        SEXPTYPE::REALSXP => true,
-        _ => {
-            return Err(format!(
-                "a {what} is asked for by position, or with a logical vector"
-            ));
-        }
-    };
-    let p = unsafe { DATAPTR_OR_NULL(i) };
-    if !doubles && !p.is_null() {
-        // The common case, positive positions, in one pass.
-        let given = unsafe { std::slice::from_raw_parts(p.cast::<i32>(), len) };
-        let top = u32::try_from(n).unwrap_or(u32::MAX);
-        if given.iter().all(|&v| (v as u32).wrapping_sub(1) < top) {
-            return Ok(given.iter().map(|&v| v as u32 - 1).collect());
-        }
-    }
-    let mut out: Vec<u32> = Vec::with_capacity(len);
-    let mut drop: Vec<bool> = Vec::new();
-    for k in 0..len {
-        let p: i64 = if doubles {
-            let d = unsafe { REAL_ELT(i, k as R_xlen_t) };
-            if d.is_nan() {
-                return Err(format!("element {} of the index is NA", k + 1));
-            }
-            if d.is_infinite() || d.fract() != 0.0 {
-                return Err(format!(
-                    "element {} of the index, {}, is not a whole number",
-                    k + 1,
-                    number_text(d)
-                ));
-            }
-            if d.abs() > n as f64 {
-                return Err(format!(
-                    "the index asks for {what} {}; there are {}",
-                    number_text(d),
-                    count(n)
-                ));
-            }
-            d as i64
-        } else {
-            match unsafe { INTEGER_ELT(i, k as R_xlen_t) } {
-                i32::MIN => return Err(format!("element {} of the index is NA", k + 1)),
-                v => i64::from(v),
-            }
-        };
-        if p == 0 {
-            return Err("positions begin at 1; the index holds 0".to_string());
-        }
-        if p.unsigned_abs() > n as u64 {
-            return Err(format!(
-                "the index asks for {what} {p}; there are {}",
-                count(n)
-            ));
-        }
-        if p < 0 {
-            if !out.is_empty() {
-                return Err("an index is all positive or all negative".to_string());
-            }
-            if drop.is_empty() {
-                drop = vec![false; n];
-            }
-            drop[p.unsigned_abs() as usize - 1] = true;
-        } else {
-            if !drop.is_empty() {
-                return Err("an index is all positive or all negative".to_string());
-            }
-            out.push((p - 1) as u32);
-        }
-    }
-    if !drop.is_empty() {
-        out = (0..n as u32).filter(|&k| !drop[k as usize]).collect();
-    }
-    Ok(out)
+            })
+            .collect(),
+    )
 }
 
-/// The 0-based positions of the columns that `j` asks for: names, or what
-/// [`positions`] reads.
+/// The elements of the R vector `x` of doubles.
+fn doubles(x: SEXP) -> Cow<'static, [f64]> {
+    let len = xlen(x);
+    let p = unsafe { DATAPTR_OR_NULL(x) };
+    if !p.is_null() {
+        return Cow::Borrowed(unsafe { std::slice::from_raw_parts(p.cast::<f64>(), len) });
+    }
+    Cow::Owned(
+        (0..len)
+            .map(|k| unsafe { REAL_ELT(x, k as R_xlen_t) })
+            .collect(),
+    )
+}
+
+/// The 0-based positions that the index `i` asks for among `n` parts
+/// (`rtemis_r8::index::positions()`): positive or negative whole numbers, or a
+/// logical vector of length `n`.
+fn positions(i: SEXP, n: usize) -> Asked {
+    use rtemis_r8::index::Positions;
+    match sexptype(i) {
+        SEXPTYPE::LGLSXP => {
+            let v = ints(i);
+            Ok(rtemis_r8::index::positions(
+                Positions::Logical {
+                    values: &v,
+                    missing: i32::MIN,
+                },
+                n,
+            )?)
+        }
+        SEXPTYPE::INTSXP if !inherits(i, "factor") => {
+            let v = ints(i);
+            Ok(rtemis_r8::index::positions(
+                Positions::Integers {
+                    values: &v,
+                    missing: i32::MIN,
+                },
+                n,
+            )?)
+        }
+        SEXPTYPE::REALSXP => {
+            let v = doubles(i);
+            Ok(rtemis_r8::index::positions(Positions::Doubles(&v), n)?)
+        }
+        _ => Err(NotAsked::Kind),
+    }
+}
+
+/// The 0-based positions of the columns that `j` asks for, each once: names
+/// (`rtemis_r8::index::by_name()`), or positions as [`positions`] reads them.
 fn column_positions<S: AsRef<str>>(j: SEXP, names: &[S]) -> Asked {
+    use rtemis_r8::index::Positions;
     if sexptype(j) != SEXPTYPE::STRSXP {
-        let at = positions(j, names.len(), "column")?;
-        let mut seen = HashSet::new();
-        if let Some(p) = at.iter().find(|p| !seen.insert(**p)) {
-            return Err(format!(
-                "the index asks for column `{}` twice; the columns of a table have distinct names",
-                names[*p as usize].as_ref()
-            ));
-        }
-        return Ok(at);
+        let at = match sexptype(j) {
+            SEXPTYPE::LGLSXP => {
+                let v = ints(j);
+                rtemis_r8::index::positions_once(
+                    Positions::Logical {
+                        values: &v,
+                        missing: i32::MIN,
+                    },
+                    names,
+                )
+            }
+            SEXPTYPE::INTSXP if !inherits(j, "factor") => {
+                let v = ints(j);
+                rtemis_r8::index::positions_once(
+                    Positions::Integers {
+                        values: &v,
+                        missing: i32::MIN,
+                    },
+                    names,
+                )
+            }
+            SEXPTYPE::REALSXP => {
+                let v = doubles(j);
+                rtemis_r8::index::positions_once(Positions::Doubles(&v), names)
+            }
+            _ => return Err(NotAsked::Kind),
+        };
+        return Ok(at?);
     }
-    let asked = xlen(j);
-    // A few names are found by a scan of the columns; many, through a map of them.
-    let index: Option<HashMap<&str, u32>> = (asked > 8).then(|| {
-        names
-            .iter()
-            .enumerate()
-            .map(|(i, n)| (n.as_ref(), i as u32))
-            .collect()
-    });
-    let mut seen: Option<HashSet<u32>> = index.as_ref().map(|_| HashSet::new());
-    let mut out: Vec<u32> = Vec::with_capacity(asked);
-    for i in 0..asked {
-        let k = string_elt(j, i).ok_or_else(|| "a column name is NA".to_string())?;
-        let found = match &index {
-            Some(index) => index.get(k.as_ref()).copied(),
-            None => names
-                .iter()
-                .position(|n| n.as_ref() == k.as_ref())
-                .map(|p| p as u32),
-        };
-        let Some(p) = found else {
-            let near = rtemis_r8::name::nearest(&k, names.iter().map(AsRef::as_ref));
-            return Err(match near {
-                Some(n) => format!("`{k}` is not a column; the nearest column is `{n}`"),
-                None if names.len() <= 8 => {
-                    let all: Vec<&str> = names.iter().map(AsRef::as_ref).collect();
-                    format!(
-                        "`{k}` is not a column; the columns are `{}`",
-                        all.join("`, `")
-                    )
-                }
-                None => format!("`{k}` is not a column of the {}", names.len()),
-            });
-        };
-        let twice = match &mut seen {
-            Some(seen) => !seen.insert(p),
-            None => out.contains(&p),
-        };
-        if twice {
-            return Err(format!(
-                "the index asks for column `{k}` twice; the columns of a table have distinct names"
-            ));
-        }
-        out.push(p);
-    }
-    Ok(out)
+    let asked: Vec<Option<Cow<'_, str>>> = (0..xlen(j)).map(|i| string_elt(j, i)).collect();
+    let refs: Vec<Option<&str>> = asked.iter().map(|a| a.as_deref()).collect();
+    Ok(rtemis_r8::index::by_name(&refs, names)?)
 }
 
-fn refused(message: String) -> Robj {
-    let mut r: Robj = list!(message = message).into();
+/// What a table function refuses: an object of class `r8_refused` of the
+/// record, from which R raises its condition, and its text.
+pub(crate) fn refusal(d: &Diagnostic) -> Robj {
+    let mut r: Robj = list!(
+        message = d.render(&RSyntax),
+        record = crate::diagnostic::record_r(d)
+    )
+    .into();
     let _ = r.set_class(["r8_refused"]);
     r
+}
+
+/// The refusal of the index `index` of the argument `argument` that asks for
+/// nothing among `count` parts, named `names` where they are columns.
+fn asked_refusal<S: AsRef<str>>(
+    e: NotAsked,
+    argument: &str,
+    part: IndexPart,
+    names: &[S],
+    count: usize,
+    index: SEXP,
+) -> Robj {
+    let s = RSyntax;
+    let d = match e {
+        NotAsked::Record(d) => *d,
+        NotAsked::Kind => WrongKind {
+            argument: argument.to_string(),
+            takes: match part {
+                IndexPart::Row => Takes::RowIndex,
+                IndexPart::Column => Takes::ColumnIndex,
+            },
+            received: received_of(index),
+        }
+        .record(&s),
+        NotAsked::Fault(fault) => IndexRefusal {
+            argument: argument.to_string(),
+            part,
+            count: count as u64,
+            fault,
+            index: received_of(index),
+            names: names.iter().map(|n| n.as_ref().to_string()).collect(),
+        }
+        .record(&s),
+    };
+    refusal(&d)
+}
+
+/// The refusal of the object `x` that [`Held::of`] does not read as a table
+/// value: of another kind of object, or of R8's own failure.
+fn not_held(e: NotHeld, x: SEXP) -> Robj {
+    let s = RSyntax;
+    let d = match e {
+        NotHeld::Kind => WrongKind {
+            argument: "x".to_string(),
+            takes: Takes::Table,
+            received: received_of(x),
+        }
+        .record(&s),
+        NotHeld::Other(m) => Internal {
+            check: "the declaration of the table".to_string(),
+        }
+        .record(&m, &s),
+    };
+    refusal(&d)
+}
+
+/// The record of R8's own failure while it checks `check`, with the text of
+/// the cause.
+fn internal(check: &str, cause: &str) -> Robj {
+    refusal(
+        &Internal {
+            check: check.to_string(),
+        }
+        .record(cause, &RSyntax),
+    )
+}
+
+/// The record of the stored form of the expression of `column` that does not
+/// read.
+fn altered(column: Option<&str>, why: &str, x: SEXP) -> Robj {
+    refusal(&Diagnostic::refusal(
+        &ObjectAltered {
+            object: Altered::Calc(column.map(str::to_string)),
+            why: why.to_string(),
+            received: received_of(x),
+        },
+        &RSyntax,
+    ))
 }
 
 /// The 0-based positions of the rows of the table value `x` where the rule
 /// `rule`, a list of one `rule()`, is true.
 fn chosen(h: &Held, x: SEXP, rule: SEXP) -> Asked {
+    let s = RSyntax;
     let one = xlen(rule) == 1 && inherits(unsafe { VECTOR_ELT(rule, 0) }, "r8_rule");
     if !one {
-        return Err("a list in the place of the rows holds one rule()".to_string());
+        return Err(NotAsked::Kind);
     }
-    let rules = crate::reader::rules(rule, "/rules").map_err(|e| e.message)?;
+    let rules = crate::reader::rules(rule, "/rules").map_err(|e| {
+        NotAsked::Record(Box::new(Diagnostic::refusal(
+            &ObjectAltered {
+                object: Altered::Rule,
+                why: e.message,
+                received: received_of(unsafe { VECTOR_ELT(rule, 0) }),
+            },
+            &s,
+        )))
+    })?;
     let [rule] = rules.as_slice() else {
-        return Err("rows are chosen by one rule".to_string());
+        return Err(NotAsked::Kind);
     };
     if rule.when.is_some() {
-        return Err(
-            "a rule that chooses rows is one condition, without `when`; join the parts with `&&`"
-                .to_string(),
+        let e = RuleError::new(
+            "rule_when",
+            "/when",
+            Fault::wrong(
+                Shape::Form,
+                "a rule that chooses rows",
+                "is",
+                "one condition, without `when`",
+            )
+            .hint("join the parts with `&&`"),
         );
+        return Err(NotAsked::Record(Box::new(expression_problems(
+            &[(None, vec![e])],
+            &s,
+        ))));
     }
     let found = choose_rows(RView::Whole(x), h.def(), &rule.invariant, &*h.docs);
-    found.map_err(|e| match e {
-        NotChosen::Rule(errors) => format!(
-            "the rule does not fit the table: {}",
-            errors
-                .iter()
-                .map(|e| {
-                    let mut text = crate::fieldtype::in_r(&e.message);
-                    if e.code == "rule_field" {
-                        let name = text.split('`').nth(1).unwrap_or_default().to_string();
-                        text.push_str(&format!(
-                            "; if `{name}` is an R variable, write `val({name})`"
-                        ));
-                    }
-                    text
-                })
-                .collect::<Vec<_>>()
-                .join("; ")
-        ),
-        NotChosen::Row(e) => format!(
-            "the rule has no value in row {}: {}{}",
-            e.row + 1,
-            e.message,
-            match e.count {
-                1 => String::new(),
-                n => format!(
-                    "; nor in {} other row{}",
-                    n - 1,
-                    if n == 2 { "" } else { "s" }
-                ),
+    found.map_err(|e| {
+        NotAsked::Record(Box::new(match e {
+            NotChosen::Rule(errors) => expression_problems(&[(None, in_r(errors))], &s),
+            NotChosen::Row(e) => Diagnostic::refusal(
+                &ExpressionNoValue {
+                    name: None,
+                    groups: false,
+                    first: (e.row + 1).to_string(),
+                    count: e.count as u64,
+                    cause: e.cause,
+                },
+                &s,
+            ),
+            NotChosen::Table(m) => Internal {
+                check: "the rows of the table".to_string(),
             }
-        ),
-        NotChosen::Table(m) => m,
+            .record(&m, &s),
+        }))
     })
 }
 
@@ -1356,12 +1404,22 @@ fn gathered(columns: &[SEXP], at: &[u32]) -> Robj {
 /// @param i,j The indices; `i` is a list of one `rule()` for the rows where it is
 ///   true.
 /// @param threads Integer: The threads that the gathering of rows may use.
+/// @param args Character: The names of the arguments of the user's call that
+///   hold `i` and `j`, which a refusal names.
 /// @return The value, or an object of class `r8_refused` or `r8_problems`.
 /// @keywords internal
 /// @noRd
 #[extendr]
-fn r8_table_get(x: Robj, i: Robj, j: Robj, threads: i32) -> Result<Robj> {
-    with_threads(threads, || table_get(x, i, j))
+fn r8_table_get(x: Robj, i: Robj, j: Robj, threads: i32, args: Robj) -> Result<Robj> {
+    let names = strings(unsafe { args.get() });
+    let arg = |k: usize| {
+        names.get(k).cloned().flatten().map_or_else(
+            || if k == 0 { "i" } else { "j" }.to_string(),
+            Cow::into_owned,
+        )
+    };
+    let (rows_arg, columns_arg) = (arg(0), arg(1));
+    with_threads(threads, || table_get(x, i, j, &rows_arg, &columns_arg))
 }
 
 /// [`r8_table_get`]: a filter by a rule, a row index, and a selection of
@@ -1372,11 +1430,11 @@ fn r8_table_get(x: Robj, i: Robj, j: Robj, threads: i32) -> Result<Robj> {
 /// are, and a table type's rules are rules over each row, which hold for any of its
 /// rows. The result keeps the type where it holds every required column and every
 /// column that the rules read (`satisfies()`), and is a raven otherwise.
-fn table_get(x: Robj, i: Robj, j: Robj) -> Result<Robj> {
+fn table_get(x: Robj, i: Robj, j: Robj, rows_arg: &str, columns_arg: &str) -> Result<Robj> {
     crate::interrupt::interruptible(unsafe { x.get() }, || {
-        let h = match Held::of(unsafe { x.get() }) {
+        let h = match Held::checked(unsafe { x.get() }) {
             Ok(h) => h,
-            Err(m) => return Ok(refused(m)),
+            Err(e) => return Ok(not_held(e, unsafe { x.get() })),
         };
         let (is, js) = unsafe { (i.get(), j.get()) };
         let cols: Vec<usize> = if is_null(js) {
@@ -1384,7 +1442,16 @@ fn table_get(x: Robj, i: Robj, j: Robj) -> Result<Robj> {
         } else {
             match column_positions(js, &h.names) {
                 Ok(at) => at.into_iter().map(|p| p as usize).collect(),
-                Err(m) => return Ok(refused(m)),
+                Err(e) => {
+                    return Ok(asked_refusal(
+                        e,
+                        columns_arg,
+                        IndexPart::Column,
+                        &h.names,
+                        h.names.len(),
+                        js,
+                    ));
+                }
             }
         };
         let n = h.rows as usize;
@@ -1395,11 +1462,14 @@ fn table_get(x: Robj, i: Robj, j: Robj) -> Result<Robj> {
         let asked = if by_rule {
             chosen(&h, unsafe { x.get() }, is)
         } else {
-            positions(is, n, "row")
+            positions(is, n)
         };
         let at = match asked {
             Ok(at) => at,
-            Err(m) => return Ok(refused(m)),
+            Err(e) => {
+                let none: [&str; 0] = [];
+                return Ok(asked_refusal(e, rows_arg, IndexPart::Row, &none, n, is));
+            }
         };
         // A row asked for twice repeats the values of a unique column.
         let unique: Vec<&str> = h
@@ -1410,16 +1480,17 @@ fn table_get(x: Robj, i: Robj, j: Robj) -> Result<Robj> {
             .map(|c| c.name.as_str())
             .collect();
         if !unique.is_empty() && !by_rule {
-            let mut seen = vec![false; n];
-            if let Some(&r) = at
-                .iter()
-                .find(|&&r| std::mem::replace(&mut seen[r as usize], true))
-            {
-                return Ok(refused(format!(
-                    "the index asks for row {} twice, and the values of column `{}` are distinct; r8to_raven(x)[i, ] gives the rows without the type",
-                    r + 1,
-                    unique[0]
-                )));
+            let mut seen: Vec<Option<usize>> = vec![None; n];
+            let repeated = at.iter().enumerate().find_map(|(k, &r)| {
+                let first = seen[r as usize].replace(k);
+                first.map(|f| (k, f))
+            });
+            if let Some((k, first)) = repeated {
+                let errors: Vec<ValueError> = unique
+                    .iter()
+                    .map(|c| rtemis_r8::validate::repeated_cell(c, k, first))
+                    .collect();
+                return problems(&errors);
             }
         }
         let from: Vec<SEXP> = cols.iter().map(|&k| h.column(k)).collect();
@@ -1447,14 +1518,23 @@ fn r8_table_drop(x: Robj, j: Robj) -> Result<Robj> {
 /// every required column and every column that the rules read (`satisfies()`), and
 /// is a raven otherwise.
 fn table_drop(x: &Robj, j: &Robj) -> Result<Robj> {
-    let h = match Held::of(unsafe { x.get() }) {
+    let h = match Held::checked(unsafe { x.get() }) {
         Ok(h) => h,
-        Err(m) => return Ok(refused(m)),
+        Err(e) => return Ok(not_held(e, unsafe { x.get() })),
     };
     let mut dropped = vec![false; h.names.len()];
     match column_positions(unsafe { j.get() }, &h.names) {
         Ok(at) => at.into_iter().for_each(|k| dropped[k as usize] = true),
-        Err(m) => return Ok(refused(m)),
+        Err(e) => {
+            return Ok(asked_refusal(
+                e,
+                "columns",
+                IndexPart::Column,
+                &h.names,
+                h.names.len(),
+                unsafe { j.get() },
+            ));
+        }
     }
     let kept: Vec<usize> = (0..h.names.len()).filter(|&k| !dropped[k]).collect();
     with_columns(&h, &kept, h.rows, &|i| h.column(kept[i]))
@@ -1799,35 +1879,75 @@ fn renamed_extra(x: SEXP, from: SEXP, to: SEXP) -> Option<Result<Robj>> {
 /// which are new to that column's type; the other columns keep their values and
 /// types and are not read.
 fn renamed(x: &Robj, from: &Robj, to: &Robj) -> Result<Robj> {
-    let h = match Held::of(unsafe { x.get() }) {
+    let s = RSyntax;
+    let h = match Held::checked(unsafe { x.get() }) {
         Ok(h) => h,
-        Err(m) => return Ok(refused(m)),
+        Err(e) => return Ok(not_held(e, unsafe { x.get() })),
     };
     let at = match column_positions(unsafe { from.get() }, &h.names) {
         Ok(at) => at,
-        Err(m) => return Ok(refused(m)),
+        Err(e) => {
+            return Ok(asked_refusal(
+                e,
+                "from",
+                IndexPart::Column,
+                &h.names,
+                h.names.len(),
+                unsafe { from.get() },
+            ));
+        }
     };
     let given = strings(unsafe { to.get() });
     if given.len() != at.len() {
-        return Ok(refused(format!(
-            "`to` has one name for each column of `from`; it has {}, and `from` {}",
-            given.len(),
-            at.len()
+        return Ok(refusal(&Diagnostic::refusal(
+            &TableRefusal::RenameCount {
+                from: at.len() as u64,
+                received: received_of(unsafe { to.get() }),
+            },
+            &s,
         )));
     }
     let mut names: Vec<String> = h.names.iter().map(|s| s.to_string()).collect();
-    for (&k, name) in at.iter().zip(&given) {
+    for (i, (&k, name)) in at.iter().zip(&given).enumerate() {
         let name = name.as_deref().unwrap_or_default();
         if !rtemis_r8::access::is_column_name(name) {
-            return Ok(refused(rtemis_r8::name::column_name_text(name)));
+            return Ok(refusal(&Diagnostic::refusal(
+                &TableRefusal::ColumnNameInvalid {
+                    argument: "to".to_string(),
+                    name: name.to_string(),
+                    at: i as u64 + 1,
+                },
+                &s,
+            )));
         }
         names[k as usize] = name.to_string();
     }
     let mut seen = HashSet::new();
     if let Some(k) = names.iter().find(|n| !seen.insert(n.as_str())) {
-        return Ok(refused(format!(
-            "two columns are named `{k}`; the columns of a table have distinct names"
-        )));
+        let twice = given
+            .iter()
+            .filter(|g| g.as_deref() == Some(k.as_str()))
+            .count()
+            > 1;
+        let received = Received {
+            text: Some(k.clone()),
+            ..Received::of(Object::Text)
+        };
+        let relation = if twice {
+            Relation::NameRepeated {
+                argument: "to".to_string(),
+                name: k.clone(),
+                received,
+            }
+        } else {
+            Relation::ColumnExists {
+                argument: "to".to_string(),
+                name: k.clone(),
+                of: ColumnOf::Table,
+                received,
+            }
+        };
+        return Ok(refusal(&Diagnostic::refusal(&relation, &s)));
     }
     // The facts by the new names, those of the type included.
     let old: Vec<&str> = h.names.iter().map(|s| &**s).collect();
@@ -2267,19 +2387,37 @@ fn r8_table_sort(x: Robj, by: Robj, descending: Robj, threads: i32) -> Result<Ro
 /// type's rules over each row hold in any order.
 fn table_sort(x: Robj, by: Robj, descending: Robj) -> Result<Robj> {
     crate::interrupt::interruptible(unsafe { x.get() }, || {
-        let h = match Held::of(unsafe { x.get() }) {
+        let h = match Held::checked(unsafe { x.get() }) {
             Ok(h) => h,
-            Err(m) => return Ok(refused(m)),
+            Err(e) => return Ok(not_held(e, unsafe { x.get() })),
         };
-        let of = |j: &Robj| column_positions(unsafe { j.get() }, &h.names);
-        let (by, down) = match (of(&by), of(&descending)) {
-            (Ok(b), Ok(d)) => (b, d),
-            (Err(m), _) | (_, Err(m)) => return Ok(refused(m)),
+        let of = |j: &Robj, arg: &str| {
+            column_positions(unsafe { j.get() }, &h.names).map_err(|e| {
+                asked_refusal(e, arg, IndexPart::Column, &h.names, h.names.len(), unsafe {
+                    j.get()
+                })
+            })
         };
-        if let Some(k) = down.iter().find(|k| !by.contains(k)) {
-            return Ok(refused(format!(
-                "`{}` descends, and is not among the columns of `by`",
-                h.names[*k as usize]
+        let by_at = match of(&by, "by") {
+            Ok(b) => b,
+            Err(r) => return Ok(r),
+        };
+        let down = match of(&descending, "descending") {
+            Ok(d) => d,
+            Err(r) => return Ok(r),
+        };
+        let by = by_at;
+        if let Some(i) = down.iter().position(|k| !by.contains(k)) {
+            return Ok(refusal(&Diagnostic::refusal(
+                &TableRefusal::DescendingNotInBy {
+                    name: h.names[down[i] as usize].to_string(),
+                    by: by
+                        .iter()
+                        .map(|&k| h.names[k as usize].to_string())
+                        .collect(),
+                    at: i as u64 + 1,
+                },
+                &RSyntax,
             )));
         }
         let n = h.rows as usize;
@@ -2443,9 +2581,9 @@ fn r8_table_to_raven(x: Robj) -> Result<Robj> {
 /// @noRd
 #[extendr]
 fn r8_table_copy(x: Robj) -> Result<Robj> {
-    let h = match Held::of(unsafe { x.get() }) {
+    let h = match Held::checked(unsafe { x.get() }) {
         Ok(h) => h,
-        Err(m) => return Ok(refused(m)),
+        Err(e) => return Ok(not_held(e, unsafe { x.get() })),
     };
     let n = h.names.len();
     let out = own(unsafe { Rf_allocVector(SEXPTYPE::VECSXP, n as R_xlen_t) });
@@ -2651,8 +2789,8 @@ fn factor_levels(col: SEXP, ty: FieldType) -> FieldType {
 fn r8_table_set_facts(x: Robj, facts: Robj) -> Result<Robj> {
     let h = Held::of(unsafe { x.get() }).map_err(fail)?;
     let names: Vec<&str> = h.names.iter().map(|s| &**s).collect();
-    if let Some(why) = facts_refused(unsafe { facts.get() }, &h, &names) {
-        return Ok(refused(why));
+    if let Some(d) = facts_refused(unsafe { facts.get() }, &h, &names) {
+        return Ok(refusal(&d));
     }
     let facts = facts_of(unsafe { facts.get() }, h.def(), &names);
     unsafe { value(&h.q, h.columns, &names, facts.get(), &*h.docs, h.rows) }
@@ -2662,7 +2800,7 @@ fn r8_table_set_facts(x: Robj, facts: Robj) -> Result<Robj> {
 /// table `h` of the columns `names`: a name that is no column, a declared column,
 /// whose facts are its type's, and a fact that the core refuses
 /// (`ColumnFacts::refused()`).
-fn facts_refused(facts: SEXP, h: &Held, names: &[&str]) -> Option<String> {
+fn facts_refused(facts: SEXP, h: &Held, names: &[&str]) -> Option<Diagnostic> {
     if is_null(facts) || sexptype(facts) != SEXPTYPE::VECSXP {
         return None;
     }
@@ -2699,19 +2837,39 @@ fn facts_refused(facts: SEXP, h: &Held, names: &[&str]) -> Option<String> {
         })
         .collect();
     let def = h.def();
+    let s = RSyntax;
     keys.iter().find_map(|k| {
         if !names.contains(&k.as_str()) {
-            return Some(format!("`{k}` is not a column of `x`"));
-        }
-        if def.columns.iter().any(|c| c.field.name.as_str() == k) {
-            return Some(format!(
-                "column `{k}` is declared by `{}`, with its unit and description; r8to_raven(x) gives a value without them",
-                h.q
+            return Some(Diagnostic::refusal(
+                &UnknownColumn {
+                    name: k.clone(),
+                    columns: names.iter().map(|n| n.to_string()).collect(),
+                    received: Received {
+                        text: Some(k.clone()),
+                        ..Received::of(Object::Text)
+                    },
+                },
+                &s,
             ));
         }
-        given(k)
-            .refused(k, &columns)
-            .map(|(_, m)| format!("the facts of column `{k}`: {m}"))
+        if def.columns.iter().any(|c| c.field.name.as_str() == k) {
+            return Some(Diagnostic::refusal(
+                &TableRefusal::FactsOfDeclared {
+                    column: k.clone(),
+                    type_name: h.q.to_string(),
+                },
+                &s,
+            ));
+        }
+        given(k).fault(k, &columns).map(|fault| {
+            Diagnostic::refusal(
+                &TableRefusal::Fact {
+                    column: k.clone(),
+                    fault,
+                },
+                &s,
+            )
+        })
     })
 }
 
@@ -2733,31 +2891,49 @@ fn r8_table_bind(xs: List) -> Result<Robj> {
 /// values but those of a unique column, the one constraint that values valid in
 /// each table can break together.
 fn bound(xs: &List) -> Result<Robj> {
+    let s = RSyntax;
     let mut held = Vec::with_capacity(xs.len());
-    for x in xs.values() {
-        match Held::of(unsafe { x.get() }) {
+    let objects: Vec<Robj> = xs.values().collect();
+    for x in &objects {
+        match Held::checked(unsafe { x.get() }) {
             Ok(h) => held.push(h),
-            Err(m) => return Ok(refused(m)),
+            Err(e) => return Ok(not_held(e, unsafe { x.get() })),
         }
     }
     let Some(first) = held.first() else {
-        return Ok(refused("there is no value to bind".to_string()));
+        return Ok(internal("the tables to bind", "there is no table to bind"));
+    };
+    let differing = |k: usize, column: &str, differs: &str| {
+        refusal(&Diagnostic::refusal(
+            &TableRefusal::BindColumn {
+                k: k as u64 + 1,
+                column: column.to_string(),
+                differs: differs.to_string(),
+                received: received_of(unsafe { objects[k].get() }),
+            },
+            &s,
+        ))
     };
     for (k, h) in held.iter().enumerate().skip(1) {
         if h.q != first.q {
-            return Ok(refused(format!(
-                "value {} is a `{}`, and the first a `{}`; r8to_raven() gives values of one type",
-                k + 1,
-                h.q,
-                first.q
+            return Ok(refusal(&Diagnostic::refusal(
+                &TableRefusal::BindType {
+                    k: k as u64 + 1,
+                    type_name: h.q.to_string(),
+                    first: first.q.to_string(),
+                    received: received_of(unsafe { objects[k].get() }),
+                },
+                &s,
             )));
         }
         if h.names != first.names {
-            return Ok(refused(format!(
-                "value {} has the columns `{}`, and the first `{}`",
-                k + 1,
-                h.names.join("`, `"),
-                first.names.join("`, `")
+            return Ok(refusal(&Diagnostic::refusal(
+                &TableRefusal::BindColumns {
+                    k: k as u64 + 1,
+                    first: first.names.iter().map(|n| n.to_string()).collect(),
+                    received: received_of(unsafe { objects[k].get() }),
+                },
+                &s,
             )));
         }
         let same: bool = {
@@ -2783,15 +2959,7 @@ fn bound(xs: &List) -> Result<Robj> {
                     .find(|f| flag(first.facts, n, f) != flag(h.facts, n, f))
                     .map(|f| (n, f))
             }) {
-                return Ok(refused(format!(
-                    "column `{column}` of value {} admits {} where that of the first does not, or the reverse; columns of doubles bind where their types agree",
-                    k + 1,
-                    if f == "infinite" {
-                        "infinite values"
-                    } else {
-                        "NaN"
-                    }
-                )));
+                return Ok(differing(k, column, f));
             }
             let differs = first.names.iter().find_map(|n| {
                 ["unit", "description", "of", "source_name"]
@@ -2799,41 +2967,28 @@ fn bound(xs: &List) -> Result<Robj> {
                     .find(|f| fact(first.facts, n, f) != fact(h.facts, n, f))
                     .map(|f| (n, f))
             });
-            return Ok(refused(match differs {
-                Some((column, f)) => format!(
-                    "the {} of column `{column}` of value {} differs from that of the first; r8annotate() sets the facts of a column",
-                    match f {
-                        "of" => "`of`",
-                        "source_name" => "source name",
-                        _ => f,
-                    },
-                    k + 1
-                ),
-                None => format!(
-                    "the units, descriptions, or `of` of the columns of value {} differ from those of the first; r8annotate() sets them",
-                    k + 1
-                ),
-            }));
+            let (name, f) = differs.unwrap_or((&first.names[0], "facts"));
+            return Ok(differing(k, name, f));
         }
         for (i, n) in first.names.iter().enumerate() {
             let (a, b) = (first.column(i), h.column(i));
             if sexptype(a) != sexptype(b) || attr_text(a, "class") != attr_text(b, "class") {
-                return Ok(refused(format!(
-                    "column `{n}` of value {} is of another type than that of the first",
-                    k + 1
-                )));
+                return Ok(differing(k, n, "type"));
             }
             if attr_text(a, "levels") != attr_text(b, "levels") {
-                return Ok(refused(format!(
-                    "the levels of factor `{n}` of value {} differ from those of the first",
-                    k + 1
-                )));
+                return Ok(differing(k, n, "levels"));
             }
         }
     }
     let rows: usize = held.iter().map(|h| h.rows as usize).sum();
     if rows as u64 > MAX_ROWS {
-        return Ok(refused(too_many_rows(rows as u64).message));
+        return Ok(refusal(&Diagnostic::refusal(
+            &TableRefusal::BindRows {
+                rows: rows as u64,
+                limit: MAX_ROWS,
+            },
+            &s,
+        )));
     }
     let parts: Vec<Vec<SEXP>> = (0..first.names.len())
         .map(|i| held.iter().map(|h| h.column(i)).collect())
@@ -3091,52 +3246,88 @@ fn computed_vector(c: &rtemis_r8::rules::calc::Computed, x: &Held) -> Robj {
     }
 }
 
-/// A message of an expression of `names` that computes no column.
-fn not_computed(e: rtemis_r8::rules::calc::NotComputed, names: &[String], summary: bool) -> String {
-    use rtemis_r8::rules::calc::NotComputed as N;
+/// The errors `errors` with the texts of their faults in R's syntax.
+fn in_r(errors: Vec<RuleError>) -> Vec<RuleError> {
+    errors
+        .into_iter()
+        .map(|e| {
+            let fault = (*e.fault).map_text(crate::fieldtype::in_r);
+            RuleError::new(e.code, e.path, fault)
+        })
+        .collect()
+}
+
+/// The refusal of expressions of `names` that compute no column: a record, or,
+/// for an expression without a value in some rows, `no_value`, the facts from
+/// which R raises it with the keys of a group (`table_calc()`): `column`,
+/// `first_row` from 1, `count`, `cause`, and `groups`.
+fn not_computed(e: rtemis_r8::rules::calc::NotComputed, names: &[String], summary: bool) -> Robj {
+    use rtemis_r8::rules::calc::{KeyError, NotComputed as N};
+    let s = RSyntax;
     match e {
-        N::Rule { at, errors } => format!(
-            "`{}` does not fit the table: {}",
-            names[at],
-            errors
-                .iter()
-                .map(|e| {
-                    let mut text = crate::fieldtype::in_r(&e.message);
-                    if e.code == "rule_field" {
-                        let name = text.split('`').nth(1).unwrap_or_default().to_string();
-                        text.push_str(&format!(
-                            "; if `{name}` is an R variable, write `val({name})`"
-                        ));
-                    }
-                    text
-                })
-                .collect::<Vec<_>>()
-                .join("; ")
-        ),
-        N::Row { at, error } => format!(
-            "`{}` has no value in {} {}: {}{}",
-            names[at],
-            if summary { "group" } else { "row" },
-            error.row + 1,
-            error.message,
-            match error.count {
-                1 => String::new(),
-                n => format!(
-                    "; nor in {} other {}{}",
-                    n - 1,
-                    if summary { "group" } else { "row" },
-                    if n == 2 { "" } else { "s" }
-                ),
+        N::Rule { at, errors } => refusal(&expression_problems(
+            &[(Some(names[at].clone()), in_r(errors))],
+            &s,
+        )),
+        N::Row {
+            at,
+            error,
+            first_row,
+        } => {
+            let row = first_row.unwrap_or(error.row);
+            let mut r: Robj = list!(
+                message = error.cause.text(),
+                no_value = list!(
+                    column = names[at].clone(),
+                    first_row = row as i32 + 1,
+                    count = error.count as i32,
+                    cause = error.cause.name(),
+                    groups = summary
+                )
+            )
+            .into();
+            let _ = r.set_class(["r8_refused"]);
+            r
+        }
+        N::Key(KeyError::Repeated { name, at }) => refusal(
+            &IndexRefusal {
+                argument: "by".to_string(),
+                part: IndexPart::Column,
+                count: 0,
+                fault: rtemis_r8::index::IndexFault::Repeated {
+                    name: name.clone(),
+                    at: at as u64 + 1,
+                },
+                index: Received::of(Object::Text),
+                names: Vec::new(),
             }
+            .record(&s),
         ),
-        N::Key(m) => format!("`by`: {m}"),
+        N::Key(KeyError::Unknown { name, columns }) => refusal(&Diagnostic::refusal(
+            &UnknownColumn {
+                received: Received {
+                    text: Some(name.clone()),
+                    ..Received::of(Object::Text)
+                },
+                name,
+                columns,
+            },
+            &s,
+        )),
+        N::Key(KeyError::Unread { name, why }) => refusal(&Diagnostic::refusal(
+            &TableRefusal::KeyUnread { name, why },
+            &s,
+        )),
         N::Call {
             at,
             function,
             message,
             ..
-        } => format!("`{}` calls `{function}()`: {message}", names[at]),
-        N::Table(m) => m,
+        } => internal(
+            &format!("the call of `{function}()` that computes `{}`", names[at]),
+            &message,
+        ),
+        N::Table(m) => internal("the columns of the table", &m),
     }
 }
 
@@ -3185,9 +3376,9 @@ fn r8_table_calc(
     let calls = !functions.is_null() && functions.len() > 0;
     let long = crate::interrupt::long(unsafe { x.get() });
     crate::interrupt::interruptible_if(calls || long, || {
-        let h = match Held::of(unsafe { x.get() }) {
+        let h = match Held::checked(unsafe { x.get() }) {
             Ok(h) => h,
-            Err(m) => return Ok(refused(m)),
+            Err(e) => return Ok(not_held(e, unsafe { x.get() })),
         };
         let es = unsafe { exprs.get() };
         let names: Vec<String> = names_of(es);
@@ -3196,7 +3387,7 @@ fn r8_table_calc(
             let e = unsafe { VECTOR_ELT(es, i as R_xlen_t) };
             match crate::irde::from_r::<rtemis_r8::ir::Logic>(e) {
                 Ok(l) => logic.push(l),
-                Err(m) => return Ok(refused(format!("`{name}` does not read: {}", m.0))),
+                Err(m) => return Ok(altered(Some(name), &m.0, e)),
             }
         }
         let keys: Vec<String> = strings(unsafe { by.get() })
@@ -3314,7 +3505,7 @@ fn r8_table_calc(
                 let _ = r.set_class(["r8_refused"]);
                 return Ok(with_plan(r));
             }
-            Err(e) => return Ok(with_plan(refused(not_computed(e, &names, summary)))),
+            Err(e) => return Ok(with_plan(not_computed(e, &names, summary))),
         };
         let columns: Vec<Robj> = out
             .columns
@@ -3378,9 +3569,9 @@ fn r8_table_calc(
 #[extendr]
 fn r8_table_plan(x: Robj, exprs: List, by: Robj, call: List) -> Result<Robj> {
     crate::interrupt::interruptible_if(crate::interrupt::long(unsafe { x.get() }), || {
-        let h = match Held::of(unsafe { x.get() }) {
+        let h = match Held::checked(unsafe { x.get() }) {
             Ok(h) => h,
-            Err(m) => return Ok(refused(m)),
+            Err(e) => return Ok(not_held(e, unsafe { x.get() })),
         };
         let names: Vec<String> = exprs
             .names()
@@ -3390,7 +3581,7 @@ fn r8_table_plan(x: Robj, exprs: List, by: Robj, call: List) -> Result<Robj> {
         for (i, (_, e)) in exprs.iter().enumerate() {
             match crate::irde::from_r::<rtemis_r8::ir::Logic>(unsafe { e.get() }) {
                 Ok(l) => logic.push(l),
-                Err(m) => return Ok(refused(format!("`{}` does not read: {}", names[i], m.0))),
+                Err(m) => return Ok(altered(Some(&names[i]), &m.0, unsafe { e.get() })),
             }
         }
         let keys: Vec<String> = strings(unsafe { by.get() })
@@ -3418,7 +3609,7 @@ fn r8_table_plan(x: Robj, exprs: List, by: Robj, call: List) -> Result<Robj> {
             threads,
         ) {
             Ok(p) => p,
-            Err(e) => return Ok(refused(not_computed(e, &names, summary))),
+            Err(e) => return Ok(not_computed(e, &names, summary)),
         };
         let columns: Vec<&str> = names.iter().map(String::as_str).collect();
         let plan = rtemis_r8::plan::table_plan(
@@ -3514,7 +3705,7 @@ fn r8_text_hash(text: &str) -> String {
 fn r8_calc_mapped(f: Robj, columns: Robj) -> Robj {
     let f = match crate::irde::from_r::<rtemis_r8::ir::Logic>(unsafe { f.get() }) {
         Ok(l) => l,
-        Err(m) => return refused(m.0),
+        Err(m) => return altered(None, &m.0, unsafe { f.get() }),
     };
     let names: Vec<String> = strings(unsafe { columns.get() })
         .into_iter()
@@ -3531,7 +3722,10 @@ fn r8_calc_mapped(f: Robj, columns: Robj) -> Robj {
             let _ = out.set_names(names);
             out
         }
-        Err(e) => refused(crate::fieldtype::in_r(&e.message)),
+        Err(e) => refusal(&expression_problems(
+            &[(Some("f".to_string()), in_r(vec![e]))],
+            &RSyntax,
+        )),
     }
 }
 
@@ -3598,9 +3792,9 @@ fn r8_clean_names(names: Robj, style: Robj, like_names: Robj, like_sources: Robj
 #[extendr]
 fn r8_table_kinds(x: Robj, exprs: Robj, summary: bool, flags: Robj) -> Result<Robj> {
     use rtemis_r8::rules::calc::Kind;
-    let h = match Held::of(unsafe { x.get() }) {
+    let h = match Held::checked(unsafe { x.get() }) {
         Ok(h) => h,
-        Err(m) => return Ok(refused(m)),
+        Err(e) => return Ok(not_held(e, unsafe { x.get() })),
     };
     let es = unsafe { exprs.get() };
     let names: Vec<String> = names_of(es);
@@ -3609,7 +3803,11 @@ fn r8_table_kinds(x: Robj, exprs: Robj, summary: bool, flags: Robj) -> Result<Ro
         match crate::irde::from_r::<rtemis_r8::ir::Logic>(unsafe { VECTOR_ELT(es, i as R_xlen_t) })
         {
             Ok(l) => logic.push(l),
-            Err(m) => return Ok(refused(format!("`{name}` does not read: {}", m.0))),
+            Err(m) => {
+                return Ok(altered(Some(name), &m.0, unsafe {
+                    VECTOR_ELT(es, i as R_xlen_t)
+                }));
+            }
         }
     }
     let refs: Vec<&rtemis_r8::ir::Logic> = logic.iter().collect();
@@ -3621,7 +3819,7 @@ fn r8_table_kinds(x: Robj, exprs: Robj, summary: bool, flags: Robj) -> Result<Ro
         summary,
     ) {
         Ok(k) => k,
-        Err(e) => return Ok(refused(not_computed(e, &names, summary))),
+        Err(e) => return Ok(not_computed(e, &names, summary)),
     };
     let fl = unsafe { flags.get() };
     let flag = |i: usize, k: &str| -> bool {

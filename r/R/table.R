@@ -727,20 +727,18 @@ raven_from <- function(given, facts) {
 # %% table_result ----
 #' The result of an operation on a table
 #'
-#' @param res The value, or what refuses it.
+#' @param res The value, or what refuses it: an `r8_refused` holds the record
+#'   that the binding words.
 #' @param x The table.
 #'
-#' @return `res`; signals `r8_value_error`.
+#' @return `res`; signals the condition of the refusal.
 #'
 #' @keywords internal
 #' @noRd
 table_result <- function(res, x) {
   if (inherits(res, "r8_refused")) {
     require_current(x)
-    r8_fail(
-      "refused_sentence_value",
-      message = res[["message"]]
-    )
+    r8_raise(res[["record"]])
   }
   if (inherits(res, "r8_problems")) {
     construct_error(res, value_type(x), "")
@@ -871,6 +869,21 @@ table_calc <- function(
     }
     r8_fail("progress_hook_failed", cause = hook)
   }
+  no_value <- if (inherits(res, "r8_refused")) res[["no_value"]]
+  if (!is.null(no_value)) {
+    r8_fail(
+      "expression_no_value",
+      column = no_value[["column"]],
+      groups = no_value[["groups"]] && length(by) > 0L,
+      first = if (no_value[["groups"]] && length(by) > 0L) {
+        group_text(x, by, no_value[["first_row"]])
+      } else {
+        as.character(no_value[["first_row"]])
+      },
+      count = no_value[["count"]],
+      cause = no_value[["cause"]]
+    )
+  }
   if (inherits(res, "r8_refused") && !is.null(res[["call"]])) {
     call <- res[["call"]]
     failed <- res[["failed"]]
@@ -951,7 +964,7 @@ call_settled <- function(f, qname, kind, payload) {
       kind,
       compiled = compiled_abort(payload[["code"]], payload[["message"]]),
       result = if (is.character(payload)) {
-        r8_fail("result_refused", message = payload)
+        r8_fail("internal_result", qname = qname, cause = payload)
       } else {
         result_abort(qname, "", payload)
       },
@@ -1087,7 +1100,7 @@ check_table <- function(x, arg = "x") {
       )
     }
     # A selection of columns gathers no rows.
-    return(table_result(r8_table_get(x, NULL, cols, 1L), x))
+    return(table_result(r8_table_get(x, NULL, cols, 1L, c(NA, "i")), x))
   }
   rows <- if (!missing(i)) {
     row_index(x, index_value(i, x, substitute(i), env, "rule"), substitute(i))
@@ -1095,7 +1108,10 @@ check_table <- function(x, arg = "x") {
   cols <- if (!missing(j)) {
     index_value(j, x, substitute(j), env, "x[, c(%s)]")
   }
-  table_result(r8_table_get(x, rows, cols, threads_of(NULL)), x)
+  table_result(
+    r8_table_get(x, rows, cols, threads_of(NULL), c("i", "j")),
+    x
+  )
 } # /R8::[.r8_table
 
 
@@ -1267,7 +1283,10 @@ r8filter <- function(x, rule, n_threads = NULL) {
       NULL
     )
   }
-  table_result(r8_table_get(x, list(rule), NULL, threads_of(n_threads)), x)
+  table_result(
+    r8_table_get(x, list(rule), NULL, threads_of(n_threads), c("rule", NA)),
+    x
+  )
 } # /R8::r8filter
 
 
@@ -1284,7 +1303,7 @@ r8select <- function(x, columns) {
     "columns",
     substitute(x)
   )
-  res <- table_result(r8_table_get(x, NULL, columns, 1L), x)
+  res <- table_result(r8_table_get(x, NULL, columns, 1L, c(NA, "columns")), x)
   if (previewing()) {
     preview_table(res, names(res), nrow(x))
   }
@@ -1912,7 +1931,7 @@ summary_table <- function(x, by, first, columns, units, names, flags = NULL) {
   }
   names(columns) <- names
   keys <- if (length(by) > 0L) {
-    as.list(table_result(r8_table_get(x, first, by, 1L), x))
+    as.list(table_result(r8_table_get(x, first, by, 1L, c(NA, "by")), x))
   }
   # The facts of the keys, and the units and the flags of the summaries. A key
   # keeps `of` when its column is a key too.
@@ -2257,10 +2276,7 @@ verbosity_of <- function(verbosity) {
 map_calc_run <- function(x, f, columns, by, n_threads, report = NULL) {
   exprs <- r8_calc_mapped(unclass(f)[["expr"]], columns)
   if (inherits(exprs, "r8_refused")) {
-    r8_fail(
-      "refused_period",
-      message = exprs[["message"]]
-    )
+    r8_raise(exprs[["record"]])
   }
   res <- table_calc(
     x,
@@ -3137,10 +3153,7 @@ r8annotate <- function(x, unit = NULL, description = NULL, of = NULL) {
   facts <- lapply(facts[lengths(facts) > 0L], facts_in_order)
   res <- r8_table_set_facts(x, if (length(facts) > 0L) facts)
   if (inherits(res, "r8_refused")) {
-    r8_fail(
-      "refused_sentence",
-      message = res[["message"]]
-    )
+    r8_raise(res[["record"]])
   }
   res
 } # /R8::r8annotate

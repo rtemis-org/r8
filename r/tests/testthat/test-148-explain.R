@@ -245,7 +245,7 @@ test_that("r8explain() refuses what it cannot explain, and raises the call's err
   )
   expect_error(
     r8explain(r8map(m, spread, by = "nope")),
-    class = "r8_error_refused_sentence_value"
+    class = "r8_error_unknown_column"
   )
   expect_error(
     r8explain(r8map(m, spread, args = list(nope = 1))),

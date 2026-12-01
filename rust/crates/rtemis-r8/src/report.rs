@@ -9,7 +9,7 @@ use std::collections::HashMap;
 
 use crate::access::{Access, Form};
 use crate::ir::{Column, ColumnDef, RuleDef};
-use crate::rules::{Diagnosis, Held, RowRule, RuleError, TypeLookup};
+use crate::rules::{Among, Diagnosis, Fault, Held, RowRule, RuleError, Shape, TypeLookup};
 use crate::validate::{RuleCache, ValueError, check_column};
 
 /// What a line of a report is of.
@@ -212,16 +212,24 @@ pub fn check_table<'a, A: Access<'a>, C: Column>(
                 .map(str::to_string);
             match lost {
                 Some(c) => {
-                    let (code, message) = if t.columns.iter().any(|(k, _)| **k == *c) {
-                        ("column_type", format!("the cells of `{c}` do not read"))
+                    let (code, fault) = if t.columns.iter().any(|(k, _)| **k == *c) {
+                        (
+                            "column_type",
+                            Fault::wrong(
+                                Shape::Form,
+                                "a rule",
+                                "reads",
+                                "columns whose cells read",
+                            )
+                            .found(format!("column `{c}`, whose cells do not read")),
+                        )
                     } else {
-                        ("rule_field", format!("`{c}` is not a column of the table"))
+                        (
+                            "rule_field",
+                            Fault::unknown(&c, Among::Columns, t.columns.iter().map(|(k, _)| &**k)),
+                        )
                     };
-                    Err(vec![RuleError {
-                        code,
-                        path: String::new(),
-                        message,
-                    }])
+                    Err(vec![RuleError::new(code, "", fault)])
                 }
                 None => Ok(rule),
             }
@@ -270,11 +278,17 @@ fn rule_line<'a, A: Access<'a>>(
                 })
                 .collect();
         }
-        Err(message) => line.problems.push(unread(vec![RuleError {
-            code: "rule_error",
-            path: String::new(),
-            message,
-        }])),
+        Err(message) => line.problems.push(unread(vec![RuleError::new(
+            "rule_error",
+            "",
+            Fault::wrong(
+                Shape::Form,
+                "the table",
+                "is",
+                "a table whose cells the rule reads",
+            )
+            .found(message),
+        )])),
     }
     line
 }

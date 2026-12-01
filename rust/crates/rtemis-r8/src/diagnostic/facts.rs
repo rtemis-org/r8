@@ -101,11 +101,15 @@ pub enum Takes {
     Recodes,
     /// A named list of field types by column.
     Types,
+    /// An index of rows: positions, a logical vector, or one rule.
+    RowIndex,
+    /// An index of columns: names, positions, or a logical vector.
+    ColumnIndex,
 }
 
 impl Takes {
     /// Every kind of argument, in the order of this enum.
-    pub const ALL: [Takes; 41] = [
+    pub const ALL: [Takes; 43] = [
         Takes::Type,
         Takes::StructType,
         Takes::StructTypeOrValue,
@@ -147,6 +151,8 @@ impl Takes {
         Takes::ByColumn,
         Takes::Recodes,
         Takes::Types,
+        Takes::RowIndex,
+        Takes::ColumnIndex,
     ];
 
     /// The kind of argument that a host's key names, its name
@@ -197,6 +203,8 @@ impl Takes {
             Takes::PlainList => "plain_list",
             Takes::Limits => "limits",
             Takes::ByColumn => "by_column",
+            Takes::RowIndex => "row_index",
+            Takes::ColumnIndex => "column_index",
             Takes::Recodes => "recodes",
             Takes::Types => "types",
         }
@@ -235,6 +243,8 @@ impl Takes {
             | Takes::Args
             | Takes::Limits
             | Takes::ByColumn
+            | Takes::RowIndex
+            | Takes::ColumnIndex
             | Takes::Recodes
             | Takes::Types => Kind::Argument,
             Takes::PlainList => Kind::Value,
@@ -300,6 +310,12 @@ impl Takes {
             Takes::PlainList => "a plain list of one new value per field, such as list(v, w)",
             Takes::Limits => "a value of limits(), such as limits(below = 0.5)",
             Takes::ByColumn => "a list named by the names of columns, each name once",
+            Takes::RowIndex => {
+                "positions of rows, a logical vector of one value for each row, or one rule()"
+            }
+            Takes::ColumnIndex => {
+                "names of columns, their positions, or a logical vector of one value for each column"
+            }
             Takes::Recodes => "values named by their texts, such as c(\"<0.1\" = 0.1)",
             Takes::Types => {
                 "a named list of field types by column, such as r8infer() gives in `$types`"
@@ -346,6 +362,8 @@ impl Takes {
             Takes::PlainList => "a plain list",
             Takes::Limits => "a value of limits()",
             Takes::ByColumn => "a list by column",
+            Takes::RowIndex => "an index of rows",
+            Takes::ColumnIndex => "an index of columns",
             Takes::Recodes => "values named by their texts",
             Takes::Types => "a named list of types",
         }
@@ -591,6 +609,158 @@ impl Refusal for RavenInput {
     }
     fn function(&self) -> Option<String> {
         Some(self.constructor.clone())
+    }
+}
+
+/// An index of the fields of a value, or of the columns of a table, by
+/// position, where they are read and replaced by name.
+#[derive(Debug, Clone, PartialEq)]
+pub struct NotByName {
+    /// The value, as the caller's code names it, or `x`.
+    pub of: String,
+    /// The operator, `[[` or `[`.
+    pub op: String,
+    /// The rest of the call, such as ` <- value`; empty for a read.
+    pub then: String,
+    /// The names of the fields or the columns.
+    pub fields: Vec<String>,
+    /// The index where it is numeric: each element and its text.
+    pub positions: Vec<(Option<f64>, String)>,
+    /// Whether the value is a table.
+    pub table: bool,
+    /// The index, as the host describes it.
+    pub received: Received,
+}
+
+impl NotByName {
+    /// The part that the index names: `field` or `column`.
+    fn part(&self) -> &'static str {
+        if self.table { "column" } else { "field" }
+    }
+
+    /// Whether the index reads one part.
+    fn one(&self) -> bool {
+        self.op == "[["
+    }
+
+    /// The call by the names `names`, in the host's syntax.
+    fn call(&self, names: &[String], s: &dyn Syntax) -> String {
+        let quoted: Vec<String> = names
+            .iter()
+            .map(|n| s.lit(&crate::problem::Lit::Str(n.clone())))
+            .collect();
+        let quoted = quoted.join(", ");
+        let index = if self.one() || names.len() == 1 {
+            quoted
+        } else {
+            format!("c({quoted})")
+        };
+        let close = if self.one() { "]]" } else { "]" };
+        format!("{}{}{index}{close}{}", self.of, self.op, self.then)
+    }
+
+    /// The parts that the positions name, where each is a whole number among
+    /// the parts, at most five.
+    fn named(&self) -> Option<Vec<String>> {
+        let n = self.fields.len() as f64;
+        let whole = !self.positions.is_empty()
+            && self.positions.len() <= 5
+            && (!self.one() || self.positions.len() == 1)
+            && self
+                .positions
+                .iter()
+                .all(|(v, _)| v.is_some_and(|v| v == v.trunc() && v >= 1.0 && v <= n));
+        whole.then(|| {
+            self.positions
+                .iter()
+                .map(|(v, _)| self.fields[v.unwrap_or(1.0) as usize - 1].clone())
+                .collect()
+        })
+    }
+}
+
+impl Refusal for NotByName {
+    fn code(&self) -> String {
+        "not_by_name".to_string()
+    }
+    fn kind(&self) -> PairKind {
+        PairKind::Argument
+    }
+    fn headline(&self, _s: &dyn Syntax) -> String {
+        let verb = if self.then.is_empty() {
+            "read"
+        } else {
+            "replaced"
+        };
+        if self.one() {
+            format!("A {} is {verb} by name.", self.part())
+        } else {
+            let mut parts = format!("{}s", self.part());
+            parts.replace_range(..1, &parts[..1].to_uppercase());
+            format!("{parts} are {verb} by name.")
+        }
+    }
+    fn expected(&self, s: &dyn Syntax) -> String {
+        let what = if self.one() {
+            format!("the name of a {}", self.part())
+        } else {
+            format!("names of {}s", self.part())
+        };
+        let n = self.fields.len();
+        if n == 0 {
+            return format!("{what}; `{}` has none", self.of);
+        }
+        let mut listed: Vec<String> = self.fields.iter().take(8).map(|f| s.name(f)).collect();
+        if n > 8 {
+            listed.push(format!("and {} others", n - 8));
+        }
+        format!("{what}: {}", listed.join(", "))
+    }
+    fn received(&self) -> Received {
+        self.received.clone()
+    }
+    fn suggestions(&self, s: &dyn Syntax) -> Vec<Suggestion> {
+        let mut out = Vec::new();
+        match self.named() {
+            Some(names) => {
+                let positions: Vec<&str> = self.positions.iter().map(|(_, t)| t.as_str()).collect();
+                let which = if names.len() == 1 {
+                    format!("{} {} is {}", self.part(), positions[0], s.name(&names[0]))
+                } else {
+                    let quoted: Vec<String> = names.iter().map(|n| s.name(n)).collect();
+                    format!(
+                        "{}s {} are {}",
+                        self.part(),
+                        positions.join(", "),
+                        quoted.join(", ")
+                    )
+                };
+                out.push(Suggestion::words(format!(
+                    "write {}: {which}",
+                    self.call(&names, s)
+                )));
+            }
+            None if self.fields.is_empty() => {}
+            None => {
+                let shown: Vec<String> = if self.one() {
+                    vec![self.fields[0].clone()]
+                } else {
+                    self.fields.iter().take(2).cloned().collect()
+                };
+                out.push(Suggestion::words(format!(
+                    "write the names, as in {}",
+                    self.call(&shown, s)
+                )));
+            }
+        }
+        if self.then.is_empty() {
+            out.push(Suggestion::words(format!(
+                "list the {} names with names({})",
+                self.part(),
+                self.of
+            )));
+        }
+        out
     }
 }
 

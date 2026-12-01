@@ -56,6 +56,63 @@ pub(super) const NA: u8 = stated(MISSING);
 /// A missing number, a `NaN`.
 pub(super) const NA_NUMBER: f64 = f64::from_bits(crate::abi::NA_DOUBLE_BITS);
 
+/// Why an expression has no value in a row.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Undefined {
+    /// A division by zero, or 0 to a negative power.
+    DivisionByZero,
+    /// `sqrt` of a negative number.
+    NegativeRoot,
+    /// `log` of a number that is not positive.
+    NonPositiveLog,
+    /// A negative number to a power that is not a whole number.
+    NegativePower,
+}
+
+impl Undefined {
+    /// The cause of the state `s` of a cell, one of `STATES`' errors.
+    pub(super) fn of_state(s: u8) -> Undefined {
+        match STATES[s as usize] {
+            ZERO => Undefined::DivisionByZero,
+            ROOT => Undefined::NegativeRoot,
+            LOGARITHM => Undefined::NonPositiveLog,
+            _ => Undefined::NegativePower,
+        }
+    }
+
+    /// The cause's name, such as `division_by_zero`.
+    pub fn name(self) -> &'static str {
+        match self {
+            Undefined::DivisionByZero => "division_by_zero",
+            Undefined::NegativeRoot => "negative_root",
+            Undefined::NonPositiveLog => "non_positive_log",
+            Undefined::NegativePower => "negative_power",
+        }
+    }
+
+    /// The cause of the name `name` ([`Undefined::name`]).
+    pub fn from_name(name: &str) -> Option<Undefined> {
+        [
+            Undefined::DivisionByZero,
+            Undefined::NegativeRoot,
+            Undefined::NonPositiveLog,
+            Undefined::NegativePower,
+        ]
+        .into_iter()
+        .find(|u| u.name() == name)
+    }
+
+    /// The cause in words, such as `division by zero`.
+    pub fn text(self) -> &'static str {
+        match self {
+            Undefined::DivisionByZero => ZERO,
+            Undefined::NegativeRoot => ROOT,
+            Undefined::NonPositiveLog => LOGARITHM,
+            Undefined::NegativePower => POWER,
+        }
+    }
+}
+
 /// A row whose rule is an error.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RowError {
@@ -63,8 +120,8 @@ pub struct RowError {
     pub row: usize,
     /// The number of rows with an error.
     pub count: usize,
-    /// What the error is, such as a division by zero.
-    pub message: &'static str,
+    /// Why the first of them has no value.
+    pub cause: Undefined,
 }
 
 /// A rule compiled against the columns of a table.
@@ -195,7 +252,7 @@ impl RowRule {
                             error = Some(RowError {
                                 row: lo + i,
                                 count: 1,
-                                message: STATES[v as usize - 1],
+                                cause: Undefined::of_state(v - 1),
                             })
                         }
                     }
@@ -418,8 +475,8 @@ impl<'a, A: Access<'a>, C: crate::ir::Column> RowScope for Held<'_, 'a, A, C> {
         })
     }
 
-    fn nearest(&self, name: &str) -> Option<String> {
-        crate::name::nearest(name, self.columns.iter().map(|(k, _)| &**k)).map(str::to_string)
+    fn names(&self) -> Vec<String> {
+        self.columns.iter().map(|(k, _)| k.to_string()).collect()
     }
 }
 
@@ -1012,7 +1069,7 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
     ) -> Result<Self, String> {
         Self::calling(of, table, rows, groups, threads, &calc::NoFunctions).map_err(|f| match f {
             Failed::Table(m) => m,
-            Failed::Row(e) => e.message.to_string(),
+            Failed::Row(e) => e.cause.text().to_string(),
             Failed::Call { message, .. } => message,
         })
     }

@@ -48,6 +48,7 @@ mod emit;
 pub mod equal;
 pub mod exports;
 pub mod impl_signature;
+pub mod index;
 pub mod ir;
 pub mod layout;
 pub mod math;

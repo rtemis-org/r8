@@ -384,3 +384,80 @@ test_that("a warning is a key and facts, which the binding words", {
     "is a error"
   )
 })
+
+
+test_that("an index, an expression, and an altered object name what is at fault", {
+  x <- Raven(weight = c(70, 80), height = c(1.7, 0), sex = c("f", "m"))
+  # An index names its argument and the element at fault.
+  e <- tryCatch(x[3, ], error = identity)
+  expect_s3_class(e, "r8_argument_error")
+  expect_identical(
+    conditionMessage(e),
+    paste0(
+      "`i` asks for row 3 of 2. [index_out_of_range]\n",
+      "  Expected:   whole positions from 1 to 2, or from -2 to -1\n",
+      "  Received:   3, at element 1"
+    )
+  )
+  e <- tryCatch(r8select(x, c("sex", "weight", "sex")), error = identity)
+  expect_identical(e$code, "index_repeated")
+  expect_match(
+    conditionMessage(e),
+    "`columns` asks for column `sex` twice",
+    fixed = TRUE
+  )
+  expect_match(
+    conditionMessage(e),
+    "the text \"sex\", at element 3",
+    fixed = TRUE
+  )
+  # An expression that does not fit the columns names each problem, the
+  # nearest column, and val() of a variable of the caller.
+  e <- tryCatch(r8set(x, list(bmi = calc(wieght / height^2))), error = identity)
+  expect_s3_class(e, c("r8_error_expression_problems", "r8_argument_error"))
+  expect_identical(
+    conditionMessage(e),
+    paste0(
+      "`bmi` does not fit the table's columns. [expression_problems]\n",
+      "  `bmi` [rule_field]\n",
+      "    Expected:   a column of the table: `weight`, `height`, `sex`\n",
+      "    Received:   `wieght`\n",
+      "  Suggestion: use `weight`, whose name is nearest\n",
+      "  Suggestion: val(wieght) reads a variable of the caller named `wieght`"
+    )
+  )
+  # An expression that fits and has no value in a row names the cause.
+  e <- tryCatch(r8set(x, list(bmi = calc(weight / height))), error = identity)
+  expect_s3_class(e, c("r8_error_expression_no_value", "r8_value_error"))
+  expect_identical(
+    conditionMessage(e),
+    paste0(
+      "`bmi` has no value in 1 row. [expression_no_value]\n",
+      "  Expected:   a value in every row\n",
+      "  Received:   division by zero in row 2"
+    )
+  )
+  # In a summary, the group is named by its keys.
+  e <- tryCatch(
+    r8summarize(x, list(r = calc(sum(weight) / sum(height))), by = "sex"),
+    error = identity
+  )
+  expect_match(conditionMessage(e), "in the group sex = \"m\"", fixed = TRUE)
+  # A field of a value is read by name; the record is an argument error.
+  declare_in("msgindex", {
+    P <- new_struct("P", fields = list(age = type_integer()))
+    p <- P(age = 1L)
+    e <- tryCatch(p[[1]], error = identity)
+    expect_s3_class(e, c("r8_error_not_by_name", "r8_argument_error"))
+    expect_match(
+      conditionMessage(e),
+      "write p[[\"age\"]]: field 1 is `age`",
+      fixed = TRUE
+    )
+  })
+  # A calc() altered by hand does not read.
+  f <- calc(weight + 1)
+  bad <- structure(list(expr = list(nope = 1)), class = class(f))
+  e <- tryCatch(r8set(x, list(w = bad)), error = identity)
+  expect_s3_class(e, c("r8_error_object_altered", "r8_value_error"))
+})

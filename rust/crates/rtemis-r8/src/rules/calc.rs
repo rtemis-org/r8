@@ -21,9 +21,7 @@ use std::time::Instant;
 
 use super::compile::{ArgValue, Calc, Cell, Expr, Op, RowScope, Rows, RuleError, compile_calc};
 use super::eval::Scalar;
-use super::rows::{
-    Block, Eval, Failed, Groups, Held, MISSING, NA_NUMBER, Placed, RowError, STATES,
-};
+use super::rows::{Block, Eval, Failed, Groups, Held, MISSING, NA_NUMBER, Placed, RowError};
 use super::{Ty, TypeLookup};
 use crate::access::Access;
 use crate::ir::{FieldType, Logic, Operator, TableDef, build};
@@ -199,6 +197,8 @@ pub enum NotComputed {
         at: usize,
         /// The first row, or group, with an error.
         error: RowError,
+        /// For a summary with keys, the first row of the group, from 0.
+        first_row: Option<usize>,
     },
     /// A call of a typed function in expression `at` is an error.
     Call {
@@ -214,9 +214,51 @@ pub enum NotComputed {
         message: String,
     },
     /// A key column does not group rows.
-    Key(String),
+    Key(KeyError),
     /// The table does not read.
     Table(String),
+}
+
+/// Why a key column does not group rows.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum KeyError {
+    /// A name that the keys hold twice; `at` is its second place, from 0.
+    Repeated {
+        /// The name.
+        name: String,
+        /// Its second place among the keys, from 0.
+        at: usize,
+    },
+    /// A name that is no column of the table.
+    Unknown {
+        /// The name.
+        name: String,
+        /// The columns of the table.
+        columns: Vec<String>,
+    },
+    /// A column whose cells do not read.
+    Unread {
+        /// The column.
+        name: String,
+        /// Why its cells do not read.
+        why: String,
+    },
+}
+
+impl KeyError {
+    /// The error in words, as a plan states it.
+    pub fn text(&self) -> String {
+        match self {
+            KeyError::Repeated { name, .. } => format!("`{name}` is a key once"),
+            KeyError::Unknown { name, columns } => {
+                let near = crate::name::nearest(name, columns.iter().map(String::as_str))
+                    .map(|n| format!("; the nearest column is `{n}`"))
+                    .unwrap_or_default();
+                format!("`{name}` is not a column of the table{near}")
+            }
+            KeyError::Unread { why, .. } => why.clone(),
+        }
+    }
 }
 
 /// What [`computed`] gives: the groups of the rows, by the keys, and the
@@ -903,7 +945,7 @@ fn note_error(error: &mut Option<RowError>, row: usize, s: u8) {
             *error = Some(RowError {
                 row,
                 count: 1,
-                message: STATES[s as usize],
+                cause: super::rows::Undefined::of_state(s),
             })
         }
     }
@@ -1051,11 +1093,17 @@ fn has_column(f: &Logic) -> bool {
 /// each column, in order. `f` holds `col()`.
 pub fn mapped(f: &Logic, columns: &[&str]) -> Result<Vec<Logic>, RuleError> {
     if !has_column(f) {
-        return Err(RuleError {
-            code: "map_column",
-            path: String::new(),
-            message: "the expression of a map reads the column it maps as `col()`, as in `calc(mean(col()))`".to_string(),
-        });
+        return Err(RuleError::new(
+            "map_column",
+            "",
+            super::Fault::wrong(
+                super::Shape::Place,
+                "the expression of a map",
+                "reads",
+                "the column it maps as `col()`",
+            )
+            .hint("as in `calc(mean(col()))`"),
+        ));
     }
     Ok(columns.iter().map(|c| set_column(f, c)).collect())
 }
@@ -1090,19 +1138,24 @@ fn prepared<'a, A: Access<'a>, R>(
     let mut cells = Vec::with_capacity(by.len());
     for (i, name) in by.iter().enumerate() {
         if by[..i].contains(name) {
-            return Err(NotComputed::Key(format!("`{name}` is a key once")));
+            return Err(NotComputed::Key(KeyError::Repeated {
+                name: name.to_string(),
+                at: i,
+            }));
         }
         match scope.column(name) {
             Some(Ok((c, _))) => cells.push(c),
-            Some(Err(m)) => return Err(NotComputed::Key(m)),
+            Some(Err(why)) => {
+                return Err(NotComputed::Key(KeyError::Unread {
+                    name: name.to_string(),
+                    why,
+                }));
+            }
             None => {
-                let near = scope
-                    .nearest(name)
-                    .map(|n| format!("; the nearest column is `{n}`"))
-                    .unwrap_or_default();
-                return Err(NotComputed::Key(format!(
-                    "`{name}` is not a column of the table{near}"
-                )));
+                return Err(NotComputed::Key(KeyError::Unknown {
+                    name: name.to_string(),
+                    columns: scope.names(),
+                }));
             }
         }
     }
@@ -1375,9 +1428,18 @@ pub fn computed_into<'a, A: Access<'a>>(
                 Failed::Row(error) => {
                     if let Some(tm) = timer.as_mut() {
                         let i = tm.pending_call(at, None);
-                        tm.fail(i, error.message.to_string(), None, Some(error.row));
+                        tm.fail(i, error.cause.text().to_string(), None, Some(error.row));
                     }
-                    NotComputed::Row { at, error }
+                    let first_row = groups
+                        .as_ref()
+                        .filter(|_| summary)
+                        .and_then(|g| g.first.get(error.row))
+                        .map(|&r| r as usize);
+                    NotComputed::Row {
+                        at,
+                        error,
+                        first_row,
+                    }
                 }
                 Failed::Call {
                     function,
@@ -1460,13 +1522,22 @@ pub fn computed_into<'a, A: Access<'a>>(
                 let ended = Instant::now();
                 if let Some(e) = &error {
                     tm.time(i, started, ended);
-                    tm.fail(Some(i), e.message.to_string(), None, Some(e.row));
+                    tm.fail(Some(i), e.cause.text().to_string(), None, Some(e.row));
                 } else {
                     tm.stamp(i, started, ended);
                 }
             }
             if let Some(error) = error {
-                return Err(NotComputed::Row { at, error });
+                let first_row = groups
+                    .as_ref()
+                    .filter(|_| summary)
+                    .and_then(|g| g.first.get(error.row))
+                    .map(|&r| r as usize);
+                return Err(NotComputed::Row {
+                    at,
+                    error,
+                    first_row,
+                });
             }
             columns.push(Computed {
                 kind,
@@ -1494,7 +1565,7 @@ pub fn computed_into<'a, A: Access<'a>>(
             }
             None => {
                 let (stage, message) = match &result {
-                    Err(NotComputed::Key(m)) => (Some("group"), m.clone()),
+                    Err(NotComputed::Key(k)) => (Some("group"), k.text()),
                     Err(NotComputed::Rule { errors, .. }) => (
                         Some("compile"),
                         errors
@@ -1519,9 +1590,10 @@ fn not_computed_text(e: &NotComputed) -> String {
             .first()
             .map(|e| e.message.clone())
             .unwrap_or_default(),
-        NotComputed::Row { error, .. } => error.message.to_string(),
+        NotComputed::Row { error, .. } => error.cause.text().to_string(),
         NotComputed::Call { message, .. } => message.clone(),
-        NotComputed::Key(m) | NotComputed::Table(m) => m.clone(),
+        NotComputed::Key(k) => k.text(),
+        NotComputed::Table(m) => m.clone(),
     }
 }
 

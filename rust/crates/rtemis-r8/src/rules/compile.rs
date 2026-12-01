@@ -7,6 +7,7 @@
 
 use super::calc::{Kind, integer, kind_of};
 use super::eval::{Scalar, unwrap_option};
+use super::fault::{Among, Fault, Shape};
 use super::ty::{Members, Ty, TypeLookup, VariantFields, members};
 use crate::access::{valid_date, valid_posixct};
 use crate::canonical::{date_days, datetime_micros};
@@ -18,12 +19,28 @@ use crate::tree::Tree;
 /// expression.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RuleError {
-    /// A stable code, such as `unknown_field`.
+    /// A stable code, such as `rule_field`.
     pub code: &'static str,
     /// A JSON Pointer into the expression.
     pub path: String,
-    /// The message.
+    /// The sentence of the fault ([`Fault::sentence`]).
     pub message: String,
+    /// What the expression gets wrong, boxed so that a result of an error stays
+    /// small.
+    pub fault: Box<Fault>,
+}
+
+impl RuleError {
+    /// The error of the code `code` at `path`, its message the fault's
+    /// sentence.
+    pub fn new(code: &'static str, path: impl Into<String>, fault: Fault) -> RuleError {
+        RuleError {
+            code,
+            path: path.into(),
+            message: fault.sentence(),
+            fault: Box::new(fault),
+        }
+    }
 }
 
 /// Where a `var` path starts.
@@ -150,8 +167,8 @@ pub trait RowScope {
     /// The column `name` and its unit, `None` where there is none of the name,
     /// and an error where its cells do not read.
     fn column(&self, name: &str) -> Option<Result<(Cell, Option<String>), String>>;
-    /// The name nearest to `name`.
-    fn nearest(&self, name: &str) -> Option<String>;
+    /// The names of the columns, in order.
+    fn names(&self) -> Vec<String>;
 }
 
 impl<C: crate::ir::Column> RowScope for &[C] {
@@ -168,8 +185,8 @@ impl<C: crate::ir::Column> RowScope for &[C] {
         Some(Ok((cell, f.unit.as_deref().map(str::to_string))))
     }
 
-    fn nearest(&self, name: &str) -> Option<String> {
-        crate::name::nearest(name, self.iter().map(|c| c.field().name.as_str())).map(str::to_string)
+    fn names(&self) -> Vec<String> {
+        self.iter().map(|c| c.field().name.to_string()).collect()
     }
 }
 
@@ -426,12 +443,8 @@ fn evaluated(op: Operator) -> Option<(Op, std::ops::RangeInclusive<usize>)> {
 }
 
 impl Compiler<'_> {
-    fn error(&mut self, code: &'static str, path: &str, message: String) -> (Expr, Ty) {
-        self.errors.push(RuleError {
-            code,
-            path: path.to_string(),
-            message,
-        });
+    fn error(&mut self, code: &'static str, path: &str, fault: Fault) -> (Expr, Ty) {
+        self.errors.push(RuleError::new(code, path, fault));
         (Expr::Lit(Scalar::Null), Ty::Any)
     }
 
@@ -443,10 +456,13 @@ impl Compiler<'_> {
             Logic::Number(n) if !n.is_exact_f64() => self.error(
                 "rule_number",
                 path,
-                format!(
-                    "{} is beyond 2^53, which a double, the number of rules, does not hold exactly",
-                    n.as_f64()
-                ),
+                Fault::wrong(
+                    Shape::Form,
+                    "a number of a rule",
+                    "is",
+                    "at most 2^53, which a double holds exactly",
+                )
+                .found(n.as_f64().to_string()),
             ),
             Logic::Number(n) => (
                 Expr::Lit(Scalar::Num(n.as_f64())),
@@ -466,7 +482,12 @@ impl Compiler<'_> {
                         return self.error(
                             "rule_array_literal",
                             &format!("{path}/{i}"),
-                            "an array literal holds literal values only".to_string(),
+                            Fault::wrong(
+                                Shape::Form,
+                                "an element of an array literal",
+                                "is",
+                                "a literal value",
+                            ),
                         );
                     };
                     elem.get_or_insert(t);
@@ -502,21 +523,19 @@ impl Compiler<'_> {
                     self.error(
                         "rule_operator",
                         &format!("{path}/{}", pointer_segment(op)),
-                        format!("`{op}` is not an operator of R8 rules"),
+                        Fault::unknown(op, Among::Operators, []),
                     )
                 }
                 crate::tree::Tree::Object(m) => self.error(
                     "rule_operation",
                     path,
-                    format!(
-                        "an operation is an object with one member, found {}",
-                        m.len()
-                    ),
+                    Fault::wrong(Shape::Form, "an operation", "is", "an object of one member")
+                        .found(format!("an object of {} members", m.len())),
                 ),
                 _ => self.error(
                     "rule_operation",
                     path,
-                    "an operation is an object with one member".to_string(),
+                    Fault::wrong(Shape::Form, "an operation", "is", "an object of one member"),
                 ),
             },
         }
@@ -542,7 +561,13 @@ impl Compiler<'_> {
         self.error(
             "rule_arity",
             path,
-            format!("`{op}` takes {want} operands, found {}", args.len()),
+            Fault::wrong(
+                Shape::Arity,
+                format!("`{op}`"),
+                "takes",
+                format!("{want} operands"),
+            )
+            .found(args.len().to_string()),
         );
         false
     }
@@ -559,7 +584,7 @@ impl Compiler<'_> {
             self.error(
                 "rule_not_logical",
                 path,
-                format!("{what} is a logical condition, found {}", t.describe()),
+                Fault::wrong(Shape::Operand, what, "is", "a logical condition").found(t.describe()),
             );
         }
     }
@@ -569,7 +594,8 @@ impl Compiler<'_> {
             self.error(
                 "rule_type",
                 path,
-                format!("`{op}` takes numbers, found {}", t.describe()),
+                Fault::wrong(Shape::Operand, format!("`{op}`"), "takes", "numbers")
+                    .found(t.describe()),
             );
         }
     }
@@ -581,7 +607,14 @@ impl Compiler<'_> {
                 self.error(
                     "rule_unit",
                     path,
-                    format!("`{op}` combines `{x}` and `{y}`; convert one operand, for example by multiplying it by a factor"),
+                    Fault::wrong(
+                        Shape::Operand,
+                        format!("`{op}`"),
+                        "combines",
+                        "operands of one unit",
+                    )
+                    .found(format!("`{x}` and `{y}`"))
+                    .hint("convert one operand, for example by multiplying it by a factor"),
                 );
                 None
             }
@@ -605,12 +638,14 @@ impl Compiler<'_> {
             self.error(
                 "rule_type",
                 path,
-                format!(
-                    "`{op}` compares two numbers, two dates, or two date-times, found {} and {}{}",
-                    a.describe(),
-                    b.describe(),
-                    elementwise_hint(a, b)
-                ),
+                Fault::wrong(
+                    Shape::Operand,
+                    format!("`{op}`"),
+                    "compares",
+                    "two numbers, two dates, or two date-times",
+                )
+                .found(format!("{} and {}", a.describe(), b.describe()))
+                .hint(elementwise_hint(a, b)),
             );
         }
     }
@@ -636,7 +671,7 @@ impl Compiler<'_> {
             let hint = match (a, b) {
                 (Ty::Named(q), Ty::String) | (Ty::String, Ty::Named(q)) => {
                     format!(
-                        "; to test an enum's variant, write `is_variant(x, \"Variant\")` for `{q}`"
+                        "to test an enum's variant, write `is_variant(x, \"Variant\")` for `{q}`"
                     )
                 }
                 _ => elementwise_hint(a, b).to_string(),
@@ -644,11 +679,18 @@ impl Compiler<'_> {
             self.error(
                 "rule_type",
                 path,
-                format!(
-                    "`{op}` compares {} with {}, which are never equal{hint}",
+                Fault::wrong(
+                    Shape::Operand,
+                    format!("`{op}`"),
+                    "compares",
+                    "two values of one type",
+                )
+                .found(format!(
+                    "{} and {}, which are never equal",
                     a.describe(),
                     b.describe()
-                ),
+                ))
+                .hint(hint),
             );
             return;
         }
@@ -665,7 +707,11 @@ impl Compiler<'_> {
                 &Logic::Var(args[0].as_str().unwrap_or_default().into()),
                 path,
             ),
-            None => self.error("rule_var", path, "`var` takes a path string".to_string()),
+            None => self.error(
+                "rule_var",
+                path,
+                Fault::wrong(Shape::Form, "the operand of `var`", "is", "a path string"),
+            ),
         }
     }
 
@@ -674,7 +720,11 @@ impl Compiler<'_> {
         let names: Option<Vec<&str>> = args.iter().map(|a| a.as_str()).collect();
         match names {
             Some(names) if !names.is_empty() => self.var_path(&names, path),
-            _ => self.error("rule_var", path, "`path` takes names".to_string()),
+            _ => self.error(
+                "rule_var",
+                path,
+                Fault::wrong(Shape::Form, "the operands of `path`", "are", "names"),
+            ),
         }
     }
 
@@ -693,7 +743,12 @@ impl Compiler<'_> {
                     return self.error(
                         "rule_var",
                         path,
-                        "`.x` is the element of an enclosing `all()` or `any()`".to_string(),
+                        Fault::wrong(
+                            Shape::Place,
+                            "`.x`",
+                            "is",
+                            "the element of an enclosing `all()` or `any()`",
+                        ),
                     );
                 }
             }
@@ -705,19 +760,31 @@ impl Compiler<'_> {
                         (Root::Data, Ty::of(&f.ty, f.unit.as_deref()))
                     }
                     None => {
-                        let near =
-                            crate::name::nearest(first, fields.iter().map(|f| f.name.as_str()))
-                                .map(|n| format!("; the nearest field is `{n}`"))
-                                .unwrap_or_default();
                         return self.error(
                             "rule_field",
                             path,
-                            format!("`{first}` is not a field in scope{near}"),
+                            Fault::unknown(
+                                first,
+                                Among::Fields,
+                                fields.iter().map(|f| f.name.as_str()),
+                            ),
                         );
                     }
                 },
                 Names::Columns { columns, .. } => match columns.column(first) {
-                    Some(Err(message)) => return self.error("column_type", path, message),
+                    Some(Err(message)) => {
+                        return self.error(
+                            "column_type",
+                            path,
+                            Fault::wrong(
+                                Shape::Form,
+                                "a rule",
+                                "reads",
+                                "columns whose cells read",
+                            )
+                            .found(format!("column `{first}`: {message}")),
+                        );
+                    }
                     Some(Ok((c, unit))) => {
                         // A factor's cell is its label.
                         let ty = match Ty::of(&c.ty, unit.as_deref()) {
@@ -736,14 +803,11 @@ impl Compiler<'_> {
                         (Root::Data, ty)
                     }
                     None => {
-                        let near = columns
-                            .nearest(first)
-                            .map(|n| format!("; the nearest column is `{n}`"))
-                            .unwrap_or_default();
+                        let names = columns.names();
                         return self.error(
                             "rule_field",
                             path,
-                            format!("`{first}` is not a column of the table{near}"),
+                            Fault::unknown(first, Among::Columns, names.iter().map(String::as_str)),
                         );
                     }
                 },
@@ -762,10 +826,13 @@ impl Compiler<'_> {
             return self.error(
                 "rule_type",
                 path,
-                format!(
-                    "`{}` is a host-only R value, which rules cannot read",
-                    names.join(".")
-                ),
+                Fault::wrong(
+                    Shape::Operand,
+                    format!("`{}`", names.join(".")),
+                    "is",
+                    "a field that rules read",
+                )
+                .found("a value that only R holds"),
             );
         }
         match cell {
@@ -824,17 +891,19 @@ impl Compiler<'_> {
                 _ => None,
             };
             if let Some(text) = refused {
-                self.errors.push(RuleError {
-                    code: "rule_date",
-                    path: format!("{path}/{i}"),
-                    message: if of == Ty::Date {
-                        format!("\"{text}\" is compared with a date, and is not one: YYYY-MM-DD")
-                    } else {
-                        format!(
-                            "\"{text}\" is compared with a date-time, and is not one: YYYY-MM-DDTHH:MM:SSZ"
-                        )
-                    },
-                });
+                let (subject, form) = if of == Ty::Date {
+                    ("a text compared with a date", "a date, YYYY-MM-DD")
+                } else {
+                    (
+                        "a text compared with a date-time",
+                        "a date-time, YYYY-MM-DDTHH:MM:SSZ",
+                    )
+                };
+                self.errors.push(RuleError::new(
+                    "rule_date",
+                    format!("{path}/{i}"),
+                    Fault::wrong(Shape::Operand, subject, "is", form).found(format!("\"{text}\"")),
+                ));
                 *e = Expr::Lit(Scalar::Null);
                 *t = Ty::Any;
             }
@@ -864,15 +933,15 @@ impl Compiler<'_> {
                 if known.iter().any(|l| **l == **text) {
                     continue;
                 }
-                let listed: Vec<String> = known.iter().map(|l| format!("\"{l}\"")).collect();
-                self.errors.push(RuleError {
-                    code: "rule_level",
-                    path: format!("{path}/{i}"),
-                    message: format!(
-                        "\"{text}\" is not a level of `{name}`, whose levels are {}",
-                        listed.join(", ")
+                self.errors.push(RuleError::new(
+                    "rule_level",
+                    format!("{path}/{i}"),
+                    Fault::unknown(
+                        text,
+                        Among::Levels(name.to_string()),
+                        known.iter().map(|l| &**l),
                     ),
-                });
+                ));
                 return;
             }
         }
@@ -893,7 +962,7 @@ impl Compiler<'_> {
         if !admitted {
             let cells = if many && args.len() > 1 {
                 format!(
-                    "; `p{op}` is the {} of the cells of a row",
+                    "`p{op}` is the {} of the cells of a row; ",
                     if code == Op::Min { "least" } else { "greatest" }
                 )
             } else {
@@ -902,7 +971,9 @@ impl Compiler<'_> {
             return self.error(
                 "rule_aggregate",
                 path,
-                format!("a rule of a table reads one row, and `{op}` reads whole columns{cells}; a rule that filters takes it"),
+                Fault::wrong(Shape::Place, "a rule of a table", "reads", "one row")
+                    .found(format!("`{op}`, which reads whole columns"))
+                    .hint(format!("{cells}a rule that filters takes it")),
             );
         }
         // `na.rm = TRUE`: the operands within `na_rm`.
@@ -918,7 +989,7 @@ impl Compiler<'_> {
                     return self.error(
                         "rule_na_rm",
                         path,
-                        "`n()` counts rows, and takes no `na.rm`".to_string(),
+                        Fault::wrong(Shape::Arity, "`n()`", "takes", "no operand").found("`na.rm`"),
                     );
                 }
                 (inner.iter().collect(), true)
@@ -946,7 +1017,13 @@ impl Compiler<'_> {
             return self.error(
                 "rule_aggregate",
                 path,
-                format!("`{op}` reads whole columns, and its operands read none"),
+                Fault::wrong(
+                    Shape::Operand,
+                    format!("`{op}`"),
+                    "reads",
+                    "the cells of a column",
+                )
+                .found("operands that read none"),
             );
         }
         // An operand of one value for each group, such as `mean(x)`, is that
@@ -956,9 +1033,13 @@ impl Compiler<'_> {
             return self.error(
                 "rule_aggregate",
                 path,
-                format!(
-                    "`{op}` reads the cells of a column, and its operand is one value for the rows"
-                ),
+                Fault::wrong(
+                    Shape::Operand,
+                    format!("`{op}`"),
+                    "reads",
+                    "the cells of a column",
+                )
+                .found("an operand of one value for the rows"),
             );
         }
         let dates = many
@@ -1013,26 +1094,51 @@ impl Compiler<'_> {
             return self.error(
                 "rule_call",
                 path,
-                "an expression of `calc()` in `r8set()`, `r8summarize()`, or `r8map()` calls a typed function; a rule and a computed field call none".to_string(),
+                Fault::wrong(
+                    Shape::Place,
+                    "a typed function",
+                    "is called by",
+                    "an expression of `calc()` in `r8set()`, `r8summarize()`, or `r8map()`",
+                )
+                .found("a rule or a computed field"),
             );
         }
-        let form = "`call` takes a function's qualified name, then the name of each parameter given and its argument";
+        let form = || {
+            Fault::wrong(
+                Shape::Form,
+                "`call`",
+                "takes",
+                "a function's qualified name, then the name of each parameter given and its argument",
+            )
+        };
         let Some(name) = args.first().and_then(|a| a.as_str()) else {
-            return self.error("rule_call", path, form.to_string());
+            return self.error("rule_call", path, form());
         };
         if args.len() % 2 != 1 {
-            return self.error("rule_call", path, form.to_string());
+            return self.error("rule_call", path, form());
         }
         let q = match QualifiedName::parse(name) {
             Ok(q) => q,
-            Err(e) => return self.error("rule_call", &format!("{path}/0"), e.to_string()),
+            Err(e) => {
+                return self.error(
+                    "rule_call",
+                    &format!("{path}/0"),
+                    Fault::wrong(
+                        Shape::Form,
+                        "the function of `call`",
+                        "is",
+                        "a qualified name, such as `ns::f`",
+                    )
+                    .found(e.to_string()),
+                );
+            }
         };
         let lookup = self.lookup;
         let Some(f) = lookup.function_of(&q) else {
             return self.error(
                 "rule_call_unknown",
                 &format!("{path}/0"),
-                format!("`{q}` is not a registered typed function"),
+                Fault::unknown(&q.to_string(), Among::Functions, []),
             );
         };
         // One value of a scalar type.
@@ -1061,13 +1167,19 @@ impl Compiler<'_> {
             Some(FieldType::Posixct) => (Ty::Posixct, Kind::DateTime),
             _ => {
                 let found = match returned {
-                    Some(t) => format!("returns {}", Ty::of(t, None).describe()),
-                    None => "declares no return type".to_string(),
+                    Some(t) => Ty::of(t, None).describe(),
+                    None => "no declared return type".to_string(),
                 };
                 return self.error(
                     "rule_call_type",
                     path,
-                    format!("`{q}()` {found}; a function that an expression calls returns one logical, integer, double, string, date, or date-time, or `option()` of one"),
+                    Fault::wrong(
+                        Shape::Operand,
+                        format!("`{q}()`"),
+                        "returns",
+                        "one logical, integer, double, string, date, or date-time, or `option()` of one",
+                    )
+                    .found(found),
                 );
             }
         };
@@ -1076,20 +1188,25 @@ impl Compiler<'_> {
         for (i, pair) in args[1..].chunks(2).enumerate() {
             let at = 1 + 2 * i;
             let Some(p) = pair[0].as_str() else {
-                return self.error("rule_call", &format!("{path}/{at}"), form.to_string());
+                return self.error("rule_call", &format!("{path}/{at}"), form());
             };
             if !f.params.iter().any(|x| x.name() == p) {
                 return self.error(
                     "rule_call_argument",
                     &format!("{path}/{at}"),
-                    format!("`{q}()` has no parameter `{p}`"),
+                    Fault::unknown(
+                        p,
+                        Among::Parameters(q.to_string()),
+                        f.params.iter().map(|x| x.name()),
+                    ),
                 );
             }
             if given.iter().any(|(g, _, _)| *g == p) {
                 return self.error(
                     "rule_call_argument",
                     &format!("{path}/{at}"),
-                    format!("`{p}` is given twice"),
+                    Fault::wrong(Shape::Form, "each parameter of a call", "is", "given once")
+                        .found(format!("`{p}` twice")),
                 );
             }
             given.push((p, pair[1], at + 1));
@@ -1101,9 +1218,13 @@ impl Compiler<'_> {
                 return self.error(
                     "rule_call_argument",
                     path,
-                    format!(
-                        "`{q}()` takes `...`; an expression calls a function of named parameters"
-                    ),
+                    Fault::wrong(
+                        Shape::Place,
+                        "a function that an expression calls",
+                        "has",
+                        "named parameters",
+                    )
+                    .found(format!("`...` in `{q}()`")),
                 );
             }
             let arg = given.iter().find(|(g, _, _)| *g == pname);
@@ -1113,7 +1234,13 @@ impl Compiler<'_> {
                     return self.error(
                         "rule_call_argument",
                         path,
-                        format!("`{pname}` of `{q}()` has no type; an expression calls a function whose parameters are typed"),
+                        Fault::wrong(
+                            Shape::Place,
+                            "a parameter of a function that an expression calls",
+                            "has",
+                            "a type",
+                        )
+                        .found(format!("`{pname}` of `{q}()`, without one")),
                     );
                 }
             };
@@ -1130,14 +1257,26 @@ impl Compiler<'_> {
                         return self.error(
                             "rule_call_argument",
                             path,
-                            format!("the default of `{pname}` of `{q}()` is an R expression, which an expression does not evaluate; the call gives `{pname}`"),
+                            Fault::wrong(
+                                Shape::Place,
+                                "a default that an expression takes",
+                                "is",
+                                "a constant",
+                            )
+                            .found(format!("the R expression of `{pname}` of `{q}()`"))
+                            .hint(format!("the call gives `{pname}`")),
                         );
                     }
                     (None, None) => {
                         return self.error(
                             "rule_call_argument",
                             path,
-                            format!("`{q}()` requires `{pname}`"),
+                            Fault::wrong(
+                                Shape::Arity,
+                                format!("a call of `{q}()`"),
+                                "gives",
+                                format!("`{pname}`"),
+                            ),
                         );
                     }
                 }
@@ -1167,7 +1306,13 @@ impl Compiler<'_> {
                     return self.error(
                         "rule_call_argument",
                         &at,
-                        format!("`{pname}` of `{q}()` takes the cells of a column in the rows of each group, and its argument is one value for the rows"),
+                        Fault::wrong(
+                            Shape::Operand,
+                            format!("`{pname}` of `{q}()`"),
+                            "takes",
+                            "the cells of a column in the rows of each group",
+                        )
+                        .found("one value for the rows"),
                     );
                 }
                 let kind = kind_of(&t, integer(&e, &self.cells));
@@ -1183,8 +1328,11 @@ impl Compiler<'_> {
                     return self.error(
                         "rule_call_argument",
                         &at,
-                        format!(
-                            "`{pname}` of `{q}()` takes one constant, or `val()` of an R value"
+                        Fault::wrong(
+                            Shape::Operand,
+                            format!("`{pname}` of `{q}()`"),
+                            "takes",
+                            "one constant, or `val()` of an R value",
                         ),
                     );
                 }
@@ -1196,10 +1344,16 @@ impl Compiler<'_> {
                 return self.error(
                     "rule_call_argument",
                     &at,
-                    format!(
-                        "`{pname}` of `{q}()` is of {}; an expression gives the cells of a column to a parameter of `vec()` or a factor, and a constant to one of a scalar type",
+                    Fault::wrong(
+                        Shape::Place,
+                        "a parameter that an expression gives",
+                        "is",
+                        "of `vec()`, of a factor, or of a scalar type",
+                    )
+                    .found(format!(
+                        "`{pname}` of `{q}()`, of {}",
                         Ty::of(ty, None).describe()
-                    ),
+                    )),
                 );
             }
         }
@@ -1232,7 +1386,11 @@ impl Compiler<'_> {
                     self.error(
                         "rule_field",
                         path,
-                        format!("`{seg}` is not a column of this table"),
+                        Fault::unknown(
+                            seg,
+                            Among::FieldColumns,
+                            columns.iter().map(|c| c.name.as_str()),
+                        ),
                     );
                     None
                 }
@@ -1254,7 +1412,11 @@ impl Compiler<'_> {
                             self.error(
                                 "rule_field",
                                 path,
-                                format!("`{seg}` is not a field of `{q}`"),
+                                Fault::unknown(
+                                    seg,
+                                    Among::StructFields(q.to_string()),
+                                    fields.iter().map(|f| f.name.as_str()),
+                                ),
                             );
                             None
                         }
@@ -1280,7 +1442,13 @@ impl Compiler<'_> {
                                     self.error(
                                         "rule_field_ambiguous",
                                         path,
-                                        format!("`{seg}` has different types in different variants of `{q}`"),
+                                        Fault::wrong(
+                                            Shape::Form,
+                                            format!("`{seg}`"),
+                                            "has",
+                                            format!("one type in the variants of `{q}`"),
+                                        )
+                                        .found("different types"),
                                     );
                                     return None;
                                 }
@@ -1295,7 +1463,7 @@ impl Compiler<'_> {
                             self.error(
                                 "rule_field",
                                 path,
-                                format!("no variant of `{q}` has a field `{seg}`"),
+                                Fault::unknown(seg, Among::VariantFields(q.to_string()), []),
                             );
                             None
                         }
@@ -1306,10 +1474,13 @@ impl Compiler<'_> {
                 self.error(
                     "rule_field",
                     path,
-                    format!(
-                        "`{seg}` reads a field of {}, which has none",
-                        other.describe()
-                    ),
+                    Fault::wrong(
+                        Shape::Operand,
+                        format!("`{seg}`"),
+                        "reads",
+                        "a field of a struct, a table, or a map",
+                    )
+                    .found(other.describe()),
                 );
                 None
             }
@@ -1335,8 +1506,9 @@ impl Compiler<'_> {
                     return self.error(
                         "rule_type",
                         path,
-                        "`is_null` tests a field, and a row reads cells; `is_na` tests a cell"
-                            .to_string(),
+                        Fault::wrong(Shape::Place, "`is_null`", "tests", "a field")
+                            .found("a cell of a row")
+                            .hint("`is_na` tests a cell"),
                     );
                 }
                 O::Length
@@ -1353,7 +1525,8 @@ impl Compiler<'_> {
                     return self.error(
                         "rule_type",
                         path,
-                        format!("`{op}` reads a whole field, and a row reads cells"),
+                        Fault::wrong(Shape::Place, format!("`{op}`"), "reads", "a whole field")
+                            .found("a cell of a row"),
                     );
                 }
                 _ => {}
@@ -1364,21 +1537,41 @@ impl Compiler<'_> {
                 return self.error(
                     "rule_aggregate",
                     path,
-                    format!("`{op}` counts the rows of a table, and a rule of a value has none"),
+                    Fault::wrong(
+                        Shape::Place,
+                        format!("`{op}`"),
+                        "counts",
+                        "the rows of a table",
+                    )
+                    .found("a rule of a value, which has none"),
                 );
             }
             Operator::NaRm => {
                 return self.error(
                     "rule_na_rm",
                     path,
-                    "`na.rm = TRUE` leaves out the missing cells of the column that an aggregate reads, as in `mean(x, na.rm = TRUE)`".to_string(),
+                    Fault::wrong(
+                        Shape::Place,
+                        "`na.rm = TRUE`",
+                        "leaves out",
+                        "the missing cells of the column that an aggregate reads",
+                    )
+                    .hint("as in `mean(x, na.rm = TRUE)`"),
                 );
             }
             Operator::Col => {
                 return self.error(
                     "rule_col",
                     path,
-                    "`col()` is the column that `r8map()` maps; another expression names its columns, or `col(name)` for a name held in R".to_string(),
+                    Fault::wrong(
+                        Shape::Place,
+                        "`col()`",
+                        "is",
+                        "the column that `r8map()` maps",
+                    )
+                    .hint(
+                        "another expression names its columns, or `col(name)` for a name held in R",
+                    ),
                 );
             }
             Operator::Var => return self.var(args, path),
@@ -1401,7 +1594,8 @@ impl Compiler<'_> {
                     return self.error(
                         "rule_type",
                         path,
-                        format!("`is_na` takes one value, found {}", t.describe()),
+                        Fault::wrong(Shape::Operand, "`is_na`", "takes", "one value")
+                            .found(t.describe()),
                     );
                 }
                 return (Expr::IsNa(Box::new(e)), Ty::Bool);
@@ -1415,7 +1609,13 @@ impl Compiler<'_> {
                 return self.error(
                     "rule_loose_equality",
                     path,
-                    format!("`{op}` is JSONLogic's loose equality; R8 rules write strict equality as `{strict}`"),
+                    Fault::wrong(
+                        Shape::Form,
+                        "equality in R8 rules",
+                        "is",
+                        format!("strict, `{strict}`"),
+                    )
+                    .found(format!("`{op}`, JSONLogic's loose equality")),
                 );
             }
             Operator::IsNull => {
@@ -1428,7 +1628,11 @@ impl Compiler<'_> {
                     return (Expr::Lit(Scalar::Null), Ty::Bool);
                 }
                 if !matches!(e, Expr::Var { .. }) {
-                    return self.error("rule_type", path, "`is_null` takes a field".to_string());
+                    return self.error(
+                        "rule_type",
+                        path,
+                        Fault::wrong(Shape::Operand, "`is_null`", "takes", "a field"),
+                    );
                 }
                 return (Expr::IsNull(Box::new(e)), Ty::Bool);
             }
@@ -1445,7 +1649,8 @@ impl Compiler<'_> {
                         return self.error(
                             "rule_type",
                             path,
-                            format!("`levels` takes a factor, found {}", other.describe()),
+                            Fault::wrong(Shape::Operand, "`levels`", "takes", "a factor")
+                                .found(other.describe()),
                         );
                     }
                 };
@@ -1465,7 +1670,13 @@ impl Compiler<'_> {
                     return self.error(
                         "rule_arity",
                         path,
-                        "`if` takes condition and value pairs and a final value".to_string(),
+                        Fault::wrong(
+                            Shape::Arity,
+                            "`if`",
+                            "takes",
+                            "condition and value pairs and a final value",
+                        )
+                        .found(format!("{} operands", args.len())),
                     );
                 }
                 let parts = self.operands(args, path);
@@ -1520,14 +1731,26 @@ impl Compiler<'_> {
             )
             && parts.iter().any(|(e, _)| missing_constant(e))
         {
-            let message = if matches!(self.names, Names::Columns { .. }) {
-                format!("`{op}` with `NA` is missing in every row; `is_na` tests a missing cell")
-            } else {
-                format!(
-                    "`{op}` with `null` is missing for every value; `is_null` tests an absent field, and `is_na` a missing value"
+            let fault = if matches!(self.names, Names::Columns { .. }) {
+                Fault::wrong(
+                    Shape::Operand,
+                    format!("`{op}`"),
+                    "compares",
+                    "a value other than `NA`",
                 )
+                .found("`NA`, which is missing in every row")
+                .hint("`is_na` tests a missing cell")
+            } else {
+                Fault::wrong(
+                    Shape::Operand,
+                    format!("`{op}`"),
+                    "compares",
+                    "a value other than `null`",
+                )
+                .found("`null`, which is missing for every value")
+                .hint("`is_null` tests an absent field, and `is_na` a missing value")
             };
-            return self.error("rule_missing_constant", path, message);
+            return self.error("rule_missing_constant", path, fault);
         }
         if matches!(
             code,
@@ -1564,7 +1787,16 @@ impl Compiler<'_> {
                     self.error(
                         "rule_float_equality",
                         &format!("{path}/{i}"),
-                        format!("`{op}` compares a double computed by arithmetic, which rounding makes inexact; compare the difference with a tolerance, as in `abs(a - b) <= 1e-9`"),
+                        Fault::wrong(
+                            Shape::Operand,
+                            format!("`{op}`"),
+                            "compares",
+                            "exact values",
+                        )
+                        .found("a double computed by arithmetic, which rounding makes inexact")
+                        .hint(
+                            "compare the difference with a tolerance, as in `abs(a - b) <= 1e-9`",
+                        ),
                     );
                 }
             }
@@ -1677,10 +1909,13 @@ impl Compiler<'_> {
                     self.error(
                         "rule_type",
                         &format!("{path}/0"),
-                        format!(
-                            "`{op}` takes an array of numbers, found {}",
-                            other.describe()
-                        ),
+                        Fault::wrong(
+                            Shape::Operand,
+                            format!("`{op}`"),
+                            "takes",
+                            "an array of numbers",
+                        )
+                        .found(other.describe()),
                     );
                     num
                 }
@@ -1690,7 +1925,8 @@ impl Compiler<'_> {
                     self.error(
                         "rule_type",
                         &format!("{path}/0"),
-                        format!("`nchar` takes a string, found {}", t[0].describe()),
+                        Fault::wrong(Shape::Operand, "`nchar`", "takes", "a string")
+                            .found(t[0].describe()),
                     );
                 }
                 num
@@ -1703,10 +1939,8 @@ impl Compiler<'_> {
                     self.error(
                         "rule_type",
                         &format!("{path}/1"),
-                        format!(
-                            "`in` searches an array or a string, found {}",
-                            t[1].describe()
-                        ),
+                        Fault::wrong(Shape::Operand, "`in`", "searches", "an array or a string")
+                            .found(t[1].describe()),
                     );
                 }
                 Ty::Bool
@@ -1717,7 +1951,8 @@ impl Compiler<'_> {
                         self.error(
                             "rule_type",
                             &format!("{path}/{i}"),
-                            format!("`cat` joins strings and numbers, found {}", x.describe()),
+                            Fault::wrong(Shape::Operand, "`cat`", "joins", "strings and numbers")
+                                .found(x.describe()),
                         );
                     }
                 }
@@ -1731,24 +1966,41 @@ impl Compiler<'_> {
                         self.error(
                             "rule_type",
                             &format!("{path}/0"),
-                            "`length` counts the elements of a vector or a factor, found a string; `nchar` counts a string's characters".to_string(),
+                            Fault::wrong(
+                                Shape::Operand,
+                                "`length`",
+                                "counts",
+                                "the elements of a vector or a factor",
+                            )
+                            .found("a string")
+                            .hint("`nchar` counts a string's characters"),
                         );
                     }
                     Ty::Table { .. } => {
                         self.error(
                             "rule_type",
                             &format!("{path}/0"),
-                            "`length` counts the elements of a vector or a factor, found a table; `nrow` counts its rows".to_string(),
+                            Fault::wrong(
+                                Shape::Operand,
+                                "`length`",
+                                "counts",
+                                "the elements of a vector or a factor",
+                            )
+                            .found("a table")
+                            .hint("`nrow` counts its rows"),
                         );
                     }
                     other => {
                         self.error(
                             "rule_type",
                             &format!("{path}/0"),
-                            format!(
-                                "`length` counts the elements of a vector or a factor, found {}",
-                                other.describe()
-                            ),
+                            Fault::wrong(
+                                Shape::Operand,
+                                "`length`",
+                                "counts",
+                                "the elements of a vector or a factor",
+                            )
+                            .found(other.describe()),
                         );
                     }
                 }
@@ -1760,7 +2012,8 @@ impl Compiler<'_> {
                         self.error(
                             "rule_type",
                             &format!("{path}/{i}"),
-                            format!("`subset` takes arrays, found {}", x.describe()),
+                            Fault::wrong(Shape::Operand, "`subset`", "takes", "arrays")
+                                .found(x.describe()),
                         );
                     }
                 }
@@ -1778,10 +2031,13 @@ impl Compiler<'_> {
                     self.error(
                         "rule_type",
                         &format!("{path}/0"),
-                        format!(
-                            "`{op}` takes an array of numbers, dates, or date-times, found {}",
-                            t[0].describe()
-                        ),
+                        Fault::wrong(
+                            Shape::Operand,
+                            format!("`{op}`"),
+                            "takes",
+                            "an array of numbers, dates, or date-times",
+                        )
+                        .found(t[0].describe()),
                     );
                 }
                 Ty::Bool
@@ -1792,10 +2048,13 @@ impl Compiler<'_> {
                     self.error(
                         "rule_type",
                         &format!("{path}/0"),
-                        format!(
-                            "`{op}` takes a table or a matrix, found {}",
-                            t[0].describe()
-                        ),
+                        Fault::wrong(
+                            Shape::Operand,
+                            format!("`{op}`"),
+                            "takes",
+                            "a table or a matrix",
+                        )
+                        .found(t[0].describe()),
                     );
                 }
                 num
@@ -1805,10 +2064,8 @@ impl Compiler<'_> {
                     self.error(
                         "rule_type",
                         &format!("{path}/0"),
-                        format!(
-                            "`dim` takes a matrix or an array, found {}",
-                            t[0].describe()
-                        ),
+                        Fault::wrong(Shape::Operand, "`dim`", "takes", "a matrix or an array")
+                            .found(t[0].describe()),
                     );
                 }
                 Ty::Array(Box::new(num))
@@ -1825,7 +2082,12 @@ impl Compiler<'_> {
             return self.error(
                 "rule_type",
                 &format!("{path}/1"),
-                "`is_variant` takes the variant name as a string".to_string(),
+                Fault::wrong(
+                    Shape::Operand,
+                    "the second operand of `is_variant`",
+                    "is",
+                    "the variant's name as a string",
+                ),
             );
         };
         let tag = match &t {
@@ -1835,7 +2097,11 @@ impl Compiler<'_> {
                         return self.error(
                             "rule_variant",
                             &format!("{path}/1"),
-                            format!("`{variant}` is not a variant of `{q}`"),
+                            Fault::unknown(
+                                variant,
+                                Among::Variants(q.to_string()),
+                                variants.iter().map(|(n, _)| &**n),
+                            ),
                         );
                     }
                     match tag {
@@ -1847,7 +2113,8 @@ impl Compiler<'_> {
                     return self.error(
                         "rule_type",
                         &format!("{path}/0"),
-                        format!("`is_variant` takes an enum; `{q}` is a struct"),
+                        Fault::wrong(Shape::Operand, "`is_variant`", "takes", "an enum")
+                            .found(format!("the struct `{q}`")),
                     );
                 }
                 None => VariantTag::Unknown,
@@ -1857,7 +2124,8 @@ impl Compiler<'_> {
                 return self.error(
                     "rule_type",
                     &format!("{path}/0"),
-                    format!("`is_variant` takes an enum, found {}", other.describe()),
+                    Fault::wrong(Shape::Operand, "`is_variant`", "takes", "an enum")
+                        .found(other.describe()),
                 );
             }
         };
@@ -1892,10 +2160,13 @@ impl Compiler<'_> {
                 return self.error(
                     "rule_type",
                     &format!("{path}/0"),
-                    format!(
-                        "`{op}` runs over a vec, an index map, or a btree map, found {}",
-                        other.describe()
-                    ),
+                    Fault::wrong(
+                        Shape::Operand,
+                        format!("`{op}`"),
+                        "runs over",
+                        "a vec, an index map, or a btree map",
+                    )
+                    .found(other.describe()),
                 );
             }
         };
@@ -2029,7 +2300,13 @@ pub fn compile_calc(
             c.error(
                 "calc_summary",
                 "",
-                "a summary reads the cells of its columns within aggregates, such as `mean(x)`; `r8set()` computes a column of every row".to_string(),
+                Fault::wrong(
+                    Shape::Place,
+                    "a summary",
+                    "reads the cells of its columns",
+                    "within aggregates, such as `mean(x)`",
+                )
+                .hint("`r8set()` computes a column of every row"),
             );
         }
         if !matches!(
@@ -2039,10 +2316,13 @@ pub fn compile_calc(
             c.error(
                 "calc_type",
                 "",
-                format!(
-                    "a computed column holds logicals, numbers, strings, dates, or date-times, and the expression gives {}",
-                    ty.describe()
-                ),
+                Fault::wrong(
+                    Shape::Operand,
+                    "a computed column",
+                    "holds",
+                    "logicals, numbers, strings, dates, or date-times",
+                )
+                .found(ty.describe()),
             );
         }
     }

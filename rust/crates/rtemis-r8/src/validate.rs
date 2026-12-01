@@ -67,6 +67,27 @@ pub struct ValueError {
 /// diagnosis.
 pub const DIAGNOSED: usize = 5;
 
+/// The problem of the cell in row `row` of the distinct column `column` that
+/// repeats the cell in row `first`, both from 0, as a validation of the table
+/// reports it.
+pub fn repeated_cell(column: &str, row: usize, first: usize) -> ValueError {
+    let root = P::Root("");
+    let col = P::Col(&root, column);
+    let at = P::Idx(&col, row);
+    let problem = Problem::Repeats {
+        first: P::Idx(&col, first).segments(),
+    };
+    let segments = at.segments();
+    ValueError {
+        code: "not_unique",
+        path: at.render(),
+        message: problem.sentence(&segments, None, None, &crate::problem::Neutral),
+        segments,
+        problem: Some(problem),
+        ..ValueError::default()
+    }
+}
+
 /// A diagnosis with its rule's expressions, as declared.
 pub fn diagnosis(r: &RuleDef, mut d: crate::rules::Diagnosis) -> Box<crate::rules::Diagnosis> {
     d.invariant = Some(r.invariant.clone());

@@ -89,8 +89,8 @@ r8check <- function(
     type,
     as.integer(limit)
   )
-  if (is.character(res)) {
-    r8_fail("refused_sentence", message = res)
+  if (inherits(res, "r8_refused")) {
+    r8_raise(res[["record"]])
   }
   table_report(res, against)
 } # /R8::r8check

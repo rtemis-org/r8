@@ -224,7 +224,7 @@ test_that("r8check() holds data against the columns and the rules of a type", {
   expect_identical(p$found[[2L]], "age = 152")
   expect_identical(p$message[[2L]], "must be at most 130")
   expect_match(p$message[[3L]], "must be a factor")
-  expect_match(p$message[[5L]], "the cells of `ward` do not read")
+  expect_match(p$message[[5L]], "column `ward`, whose cells do not read")
   # A rule is read where its columns read, though other cells are refused.
   x$ward <- factor(x$ward, c("ED", "ICU"))
   r <- r8check(x, V)

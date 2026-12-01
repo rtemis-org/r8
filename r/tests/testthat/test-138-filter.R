@@ -113,10 +113,10 @@ test_that("dates and date-times are compared with text and with R's values", {
   at <- as.POSIXct("2020-01-01 00:00:04.25", tz = "UTC")
   expect_identical(kept(x, rule(at >= val(at))), 5:6)
   expect_identical(kept(x, rule(at > "2020-01-01T00:00:04Z")), 5:6)
-  refuses(r8filter(x, rule(day >= "2020-13-01")), "refused_sentence_value")
+  refuses(r8filter(x, rule(day >= "2020-13-01")), "expression_problems")
   refuses(
     r8filter(x, rule(at >= "2020-01-01")),
-    "refused_sentence_value"
+    "expression_problems"
   )
   expect_error(
     rule(day >= val(as.Date(NA))),
@@ -197,15 +197,15 @@ test_that("a rule is checked against the columns before a row is read", {
   x <- visits()
   refuses(
     r8filter(x, rule(Age >= 18)),
-    "refused_sentence_value"
+    "expression_problems"
   )
-  refuses(r8filter(x, rule(sex > 2)), "refused_sentence_value")
-  refuses(r8filter(x, rule(sex == 2)), "refused_sentence_value")
-  refuses(r8filter(x, rule(age + 1)), "refused_sentence_value")
-  refuses(r8filter(x, rule(age$x > 1)), "refused_sentence_value")
-  refuses(r8filter(x, rule(is.null(age))), "refused_sentence_value")
-  refuses(r8filter(x, rule(length(age) > 1)), "refused_sentence_value")
-  refuses(r8filter(x, rule(age > 1, when = n > 2)), "refused_sentence_value")
+  refuses(r8filter(x, rule(sex > 2)), "expression_problems")
+  refuses(r8filter(x, rule(sex == 2)), "expression_problems")
+  refuses(r8filter(x, rule(age + 1)), "expression_problems")
+  refuses(r8filter(x, rule(age$x > 1)), "expression_problems")
+  refuses(r8filter(x, rule(is.null(age))), "expression_problems")
+  refuses(r8filter(x, rule(length(age) > 1)), "expression_problems")
+  refuses(r8filter(x, rule(age > 1, when = n > 2)), "expression_problems")
   expect_error(r8filter(x, age >= 18), class = "r8_error_index_reads_column")
   expect_error(r8filter(x, TRUE), class = "r8_error_not_rule")
   expect_error(r8filter(iris, rule(a > 1)), class = "r8_error_not_table")
@@ -215,17 +215,17 @@ test_that("a rule is checked against the columns before a row is read", {
     list(a = type_double(), b = column(type_double(), required = FALSE)),
     rules = list(rule(b > a))
   )
-  refuses(r8filter(Labs(a = 1), rule(b > 1)), "refused_sentence_value")
+  refuses(r8filter(Labs(a = 1), rule(b > 1)), "expression_problems")
 })
 
 test_that("an error in a row stops a filter, unless another part decides", {
   x <- Raven(row = 1:4, a = c(1, 0, NA, 4))
-  refuses(r8filter(x, rule(1 / a > 0)), "refused_sentence_value")
+  refuses(r8filter(x, rule(1 / a > 0)), "expression_no_value")
   refuses(
     r8filter(x, rule(log(a - 1) > 0)),
-    "refused_sentence_value"
+    "expression_no_value"
   )
-  refuses(r8filter(x, rule(sqrt(a - 2) > 0)), "refused_sentence_value")
+  refuses(r8filter(x, rule(sqrt(a - 2) > 0)), "expression_no_value")
   expect_identical(kept(x, rule(a != 0 && 1 / a > 0.5)), 1L)
   expect_identical(kept(x, rule(1 / a > 0.5 && a != 0)), 1L)
 })
@@ -308,8 +308,8 @@ test_that("r8select() gives columns by name, and x[, j] by position", {
   x <- visits()
   expect_identical(names(r8select(x, c("sex", "age"))), c("sex", "age"))
   expect_identical(names(x[, 2:1]), c("age", "row"))
-  refuses(r8select(x, "Age"), "refused_sentence_value")
-  refuses(r8select(x, c("age", "age")), "refused_sentence_value")
+  refuses(r8select(x, "Age"), "unknown_column")
+  refuses(r8select(x, c("age", "age")), "index_repeated")
   e <- expect_error(
     r8select(x, 2:1),
     class = "r8_error_value_problems_argument"

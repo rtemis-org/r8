@@ -338,105 +338,6 @@ fn items(x: &[String]) -> String {
         .join("\n")
 }
 
-/// The text of `s` with its first character in upper case.
-fn capitalized(s: &str) -> String {
-    let mut c = s.chars();
-    match c.next() {
-        Some(first) => first.to_uppercase().chain(c).collect(),
-        None => String::new(),
-    }
-}
-
-/// The message of an index of an R8 value by position, `x[[2]]` or `x[1:2]`,
-/// with the call by name that the positions ask for: facts `of`, the value's
-/// name in the caller's code; `then`, the rest of the call; `fields`, the names
-/// of the fields; `op`, `"[["` or `"["`; `i`, the index where it is numeric;
-/// `table`, whether the value is a table.
-fn not_by_name(f: &Facts) -> Result<String> {
-    let of = f.text("of")?;
-    let then = f.text("then")?;
-    let fields = f.strings("fields")?;
-    let one = f.text("op")? == "[[";
-    let i = f.numbers("i")?;
-    let n = fields.len();
-    let part = if f.flag("table")? { "column" } else { "field" };
-    let parts = format!("{part}s");
-    let call = |names: &[String]| {
-        let quoted: Vec<String> = names.iter().map(|n| format!("\"{n}\"")).collect();
-        let quoted = quoted.join(", ");
-        if one {
-            format!("{of}[[{quoted}]]{then}")
-        } else if names.len() == 1 {
-            format!("{of}[{quoted}]{then}")
-        } else {
-            format!("{of}[c({quoted})]{then}")
-        }
-    };
-    let verb = if then.is_empty() { "read" } else { "replaced" };
-    let rule = if one {
-        format!("A {part} is {verb} by name")
-    } else {
-        format!("{} are {verb} by name", capitalized(&parts))
-    };
-    let whole = !i.is_empty()
-        && i.len() <= 5
-        && (!one || i.len() == 1)
-        && i.iter()
-            .all(|(v, _)| v.is_some_and(|v| v == v.trunc() && v >= 1.0));
-    if whole && i.iter().all(|(v, _)| v.is_some_and(|v| v <= n as f64)) {
-        let names: Vec<String> = i
-            .iter()
-            .map(|(v, _)| fields[v.unwrap_or(1.0) as usize - 1].clone())
-            .collect();
-        let positions: Vec<&str> = i.iter().map(|(_, t)| t.as_str()).collect();
-        return Ok(format!(
-            "{rule}; {}{}{}{}`: {}{}.",
-            if i.len() == 1 {
-                format!("{part} ")
-            } else {
-                format!("{parts} ")
-            },
-            positions.join(", "),
-            if i.len() == 1 { " is `" } else { " are `" },
-            names.join("`, `"),
-            call(&names),
-            if then.is_empty() {
-                format!("; names({of}) gives the {part} names")
-            } else {
-                String::new()
-            }
-        ));
-    }
-    if whole {
-        let listed = if n > 0 {
-            format!(
-                ": `{}`{}",
-                fields
-                    .iter()
-                    .take(8)
-                    .cloned()
-                    .collect::<Vec<_>>()
-                    .join("`, `"),
-                if n > 8 { ", and others" } else { "" }
-            )
-        } else {
-            String::new()
-        };
-        return Ok(format!(
-            "{rule}, and `{of}` has {n} {}{listed}.",
-            if n == 1 { part } else { parts.as_str() }
-        ));
-    }
-    let shown: Vec<String> = if n == 0 {
-        vec!["name".to_string()]
-    } else if one {
-        vec![fields[0].clone()]
-    } else {
-        fields.iter().take(2).cloned().collect()
-    };
-    Ok(format!("{rule}: {}.", call(&shown)))
-}
-
 /// The message of a declaration's problems, one line per problem: its
 /// message, its code and path, and the R expression at the path where it is in
 /// a rule. A name that is not a field may be an R variable, whose value
@@ -570,7 +471,6 @@ fn worded(key: &str, f: &Facts) -> Result<Option<String>> {
             )
         }
         // A refusal of the binding as a sentence.
-        "refused_sentence" => format!("{}.", capitalized(&f.text("message")?)),
         "impl_targets" => {
             let dispatch = f.strings("dispatch")?;
             let letters = ["A", "B", "C"];
@@ -607,12 +507,7 @@ fn worded(key: &str, f: &Facts) -> Result<Option<String>> {
                 name.rsplit("::").next().unwrap_or_default()
             )
         }
-        "update_refused" => format!(
-            "Cannot update the value: {} [{}].",
-            f.text("message")?,
-            f.opt("code")?
-                .unwrap_or_else(|| "declaration_changed".to_string())
-        ),
+        "update_refused" => format!("Cannot update the value: {}.", f.text("message")?),
         "codec_missing" => format!(
             "`{}` is a Rust-stored type, whose values the codec in a package's compiled exports builds; no codec of it is registered.{}",
             f.text("qname")?,
@@ -620,7 +515,6 @@ fn worded(key: &str, f: &Facts) -> Result<Option<String>> {
                 .map(|p| format!(" Loading '{p}' registers it (its .onLoad() calls r8register())."))
                 .unwrap_or_default()
         ),
-        "not_by_name" => not_by_name(f)?,
         "method_formals" => format!(
             "The method of `{}{}{}).",
             f.text("label")?,
@@ -920,7 +814,6 @@ fn template(key: &str) -> Option<&'static str> {
         "new_table_type_type_name_is" => {
             "A type name is an R8 name, such as \"Vitals\"{why_not_name:name}."
         }
-        "refused_period" => "{message}.",
         "other_abort_was" => "{what} was {message} [declaration_changed].",
         "check_method_formals_method_of_method_function" => {
             "The method of `{label}` is a function."
@@ -1337,7 +1230,6 @@ fn template(key: &str) -> Option<&'static str> {
         "rule_refused" => "{message}",
         "calc_refused" => "{message}",
         "field_type_refused" => "{message}",
-        "result_refused" => "{message}",
         _ => return None,
     })
 }
@@ -1354,13 +1246,10 @@ fn wording_key(key: &str) -> &str {
 
 /// The keys of a message of several kinds, each with the key whose wording it
 /// reads.
-const SPLITS: [(&str, &str); 7] = [
+const SPLITS: [(&str, &str); 4] = [
     ("stale_abort_dispatch", "stale_abort"),
     ("stale_abort_declaration", "stale_abort"),
-    ("refused_period_type", "refused_period"),
-    ("refused_sentence_value", "refused_sentence"),
     ("other_abort_was_dispatch", "other_abort_was"),
-    ("update_refused_value", "update_refused"),
     ("compiled_panic", "compiled_error"),
 ];
 
@@ -1815,8 +1704,9 @@ fn relation_record(key: &str, f: &Facts) -> Result<Option<rtemis_r8::diagnostic:
 /// The record of the message `key`, without the function of [`record()`].
 fn worded_record(key: &str, f: &Facts) -> Result<rtemis_r8::diagnostic::Diagnostic> {
     use rtemis_r8::diagnostic::facts::{
-        EmptyPath, LeavesStale, OneArgument, PreviewCall, RavenInput, UnknownColumn,
+        EmptyPath, LeavesStale, NotByName, OneArgument, PreviewCall, RavenInput, UnknownColumn,
     };
+    use rtemis_r8::diagnostic::tables::{ExpressionNoValue, Internal};
     use rtemis_r8::diagnostic::{Diagnostic, catalog};
     let s = rtemis_r8::problem::RSyntax;
     match key {
@@ -1848,6 +1738,40 @@ fn worded_record(key: &str, f: &Facts) -> Result<rtemis_r8::diagnostic::Diagnost
                 },
                 &s,
             ));
+        }
+        "not_by_name" => {
+            return Ok(Diagnostic::refusal(
+                &NotByName {
+                    of: f.text("of")?,
+                    op: f.text("op")?,
+                    then: f.text("then")?,
+                    fields: f.strings("fields")?,
+                    positions: f.numbers("i")?,
+                    table: f.flag("table")?,
+                    received: crate::diagnostic::received_of(f.get("i")?),
+                },
+                &s,
+            ));
+        }
+        "expression_no_value" => {
+            let cause = f.text("cause")?;
+            return Ok(Diagnostic::refusal(
+                &ExpressionNoValue {
+                    name: Some(f.text("column")?),
+                    groups: f.flag("groups")?,
+                    first: f.text("first")?,
+                    count: f.count("count")?.max(0) as u64,
+                    cause: rtemis_r8::rules::Undefined::from_name(&cause)
+                        .ok_or_else(|| fail(format!("`{cause}` is no cause of a missing value")))?,
+                },
+                &s,
+            ));
+        }
+        "internal_result" => {
+            return Ok(Internal {
+                check: format!("the result of `{}()`", f.text("qname")?),
+            }
+            .record(&f.text("cause")?, &s));
         }
         "path_empty" => {
             return Ok(Diagnostic::refusal(

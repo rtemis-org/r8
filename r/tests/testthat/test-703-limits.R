@@ -57,7 +57,7 @@ scenario(
       expect_error(J(j = nested_list(n)), class = "r8_error_value_problems")
       expect_error(
         r8update(nested_list(n)),
-        class = "r8_error_update_refused_value"
+        class = "r8_error_too_deep"
       )
       expect_error(
         r8from_json(

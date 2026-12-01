@@ -284,17 +284,25 @@ r8call_to_json <- function(...) {
 #' @param errors List: The problems of a document.
 #' @param fs Named list: The functions given.
 #'
-#' @return `NULL`, invisibly, when no problem is `function_undocumented`.
+#' @return `NULL`, invisibly, where no function of `fs` has a parameter that a
+#'   document cannot hold.
 #'
 #' @keywords internal
 #' @noRd
 undocumented_abort <- function(errors, fs) {
-  at <- which(errors[["code"]] == "function_undocumented")
-  if (length(at) > 0L) {
-    r8_fail(
-      "refused_period_type",
-      message = errors[["message"]][[at[[1L]]]]
-    )
+  if (!any(errors[["code"]] == "function_undocumented")) {
+    return(invisible(NULL))
+  }
+  for (q in names(fs)) {
+    undocumented <- function_undocumented(fs[[q]])
+    if (length(undocumented) > 0L) {
+      r8_fail(
+        "function_not_documented",
+        typed = q,
+        parameters = undocumented,
+        received = fs[[q]]
+      )
+    }
   }
   invisible(NULL)
 } # /R8::undocumented_abort

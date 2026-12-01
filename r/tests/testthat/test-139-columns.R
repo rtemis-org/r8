@@ -86,8 +86,8 @@ test_that("r8drop() gives a table without columns", {
   expect_identical(names(r8drop(r, c("c", "a"))), "b")
   refuses(r8drop(r, 2:3), "value_problems_argument")
   expect_identical(r8drop(r, character()), r)
-  refuses(r8drop(r, "z"), "refused_sentence_value")
-  refuses(r8drop(r, c("a", "a")), "refused_sentence_value")
+  refuses(r8drop(r, "z"), "unknown_column")
+  refuses(r8drop(r, c("a", "a")), "index_repeated")
   refuses(r8drop(r, -1), "value_problems_argument")
   refuses(r8drop(r, TRUE), "value_problems_argument")
   refuses(r8drop(r, b), "index_reads_column")
@@ -98,8 +98,8 @@ test_that("r8drop() gives a table without columns", {
   # Many names are found through a map of the columns, each once.
   w <- do.call(Raven, setNames(as.list(1:12), letters[1:12]))
   expect_identical(names(r8drop(w, letters[2:11])), c("a", "l"))
-  refuses(r8drop(w, letters[c(1:9, 1)]), "refused_sentence_value")
-  refuses(r8drop(w, c(letters[1:9], "z")), "refused_sentence_value")
+  refuses(r8drop(w, letters[c(1:9, 1)]), "index_repeated")
+  refuses(r8drop(w, c(letters[1:9], "z")), "unknown_column")
   P <- patients("col2")
   p <- P(weight = 60, height = 1.6, extra = 1)
   expect_s3_class(r8drop(p, "extra"), "col2::Patients")
@@ -120,13 +120,13 @@ test_that("r8rename() gives columns other names, and their facts go with them", 
   expect_identical(r8columns(x)$unit, c(NA, "m", NA))
   expect_identical(names(x), c("b", "a", "c"))
   refuses(r8rename(r, 3, "z"), "value_problems_argument")
-  refuses(r8rename(r, "z", "y"), "refused_sentence_value")
-  refuses(r8rename(r, "a", "b"), "refused_sentence_value")
-  refuses(r8rename(r, c("a", "b"), "z"), "refused_sentence_value")
-  refuses(r8rename(r, "a", "$a"), "refused_sentence_value")
+  refuses(r8rename(r, "z", "y"), "unknown_column")
+  refuses(r8rename(r, "a", "b"), "column_exists")
+  refuses(r8rename(r, c("a", "b"), "z"), "rename_count")
+  refuses(r8rename(r, "a", "$a"), "column_name_invalid")
   refuses(r8rename(r, "a", 1), "value_problems_argument")
-  refuses(r8rename(r, c("a", "a"), c("x", "y")), "refused_sentence_value")
-  refuses(r8rename(r, c("a", "b"), c("x", "x")), "refused_sentence_value")
+  refuses(r8rename(r, c("a", "a"), c("x", "y")), "index_repeated")
+  refuses(r8rename(r, c("a", "b"), c("x", "x")), "name_repeated")
   refuses(r8rename(r, "a", NA_character_), "value_problems_argument")
   refuses(r8rename(r, a, "z"), "index_reads_column")
   # An extra column of a declared type under another name: the type holds.
@@ -292,7 +292,7 @@ test_that("r8clean_names() keeps the names before a cleaning on request", {
   expect_true(r8equal(s, plain))
   expect_identical(r8hash(s), r8hash(plain))
   # Tables bind where their source names agree.
-  refuses(rbind(s, plain), "refused_sentence_value")
+  refuses(rbind(s, plain), "bind_column")
   expect_identical(nrow(rbind(s, s)), 4L)
 })
 
@@ -339,8 +339,8 @@ test_that("r8sort() orders the rows, missing cells last", {
     s = c("é", iconv("é", "UTF-8", "latin1"), "é")
   )
   expect_identical(r8sort(e, "s")$row, 1:3)
-  refuses(r8sort(x, "z"), "refused_sentence_value")
-  refuses(r8sort(x, "d", "i"), "refused_sentence_value")
+  refuses(r8sort(x, "z"), "unknown_column")
+  refuses(r8sort(x, "d", "i"), "descending_not_in_by")
   refuses(
     r8sort(x, TRUE),
     "value_problems_argument"

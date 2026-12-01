@@ -515,7 +515,7 @@ fn run_plan(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
         let planned = match planned(table, def, &by, &refs, docs, summary, threads) {
             Ok(p) => p,
             Err(NotComputed::Key(m)) => {
-                let got = serde_json::json!({"key_error": m});
+                let got = serde_json::json!({"key_error": m.text()});
                 return (got != case["expect"])
                     .then(|| format!("{got}, expected {}", case["expect"]));
             }
@@ -860,7 +860,7 @@ fn run_calc(op: &str, ir: Option<&DocumentSet>, case: &Value) -> Option<String> 
             }
             got
         }
-        Err(NotComputed::Row { at, error }) => serde_json::json!({
+        Err(NotComputed::Row { at, error, .. }) => serde_json::json!({
             "row_error": {"column": names[at], "row": error.row, "count": error.count}
         }),
         Err(NotComputed::Rule { at, errors }) => {
@@ -874,7 +874,7 @@ fn run_calc(op: &str, ir: Option<&DocumentSet>, case: &Value) -> Option<String> 
             let want = expected_errors(&case["expect"]);
             return (got != want).then(|| format!("errors {got:?}, expected {want:?}"));
         }
-        Err(NotComputed::Key(m)) => serde_json::json!({"key_error": m}),
+        Err(NotComputed::Key(m)) => serde_json::json!({"key_error": m.text()}),
         Err(NotComputed::Call { function, .. }) => serde_json::json!({"call_error": function}),
         Err(NotComputed::Table(m)) => return Some(m),
     };

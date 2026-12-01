@@ -1021,10 +1021,12 @@ r8_table_new <- function(columns, type_name, own, facts) .Call(wrap__r8_table_ne
 #' @param i,j The indices; `i` is a list of one `rule()` for the rows where it is
 #'   true.
 #' @param threads Integer: The threads that the gathering of rows may use.
+#' @param args Character: The names of the arguments of the user's call that
+#'   hold `i` and `j`, which a refusal names.
 #' @return The value, or an object of class `r8_refused` or `r8_problems`.
 #' @keywords internal
 #' @noRd
-r8_table_get <- function(x, i, j, threads) .Call(wrap__r8_table_get, x, i, j, threads)
+r8_table_get <- function(x, i, j, threads, args) .Call(wrap__r8_table_get, x, i, j, threads, args)
 
 #' The table value `x` without the columns `j`.
 #'
@@ -1340,7 +1342,7 @@ r8_default_canonical <- function(x, type) .Call(wrap__r8_default_canonical, x, t
 #' @param rules List of `rule()`, or `NULL`.
 #' @param type An R8 table type, `type_table()`, or `NULL`.
 #' @param limit Integer: The problems kept of each line.
-#' @return List, as `written()` gives it, or the message of what is refused.
+#' @return List, as `written()` gives it, or an object of class `r8_refused`.
 #' @keywords internal
 #' @noRd
 r8_report <- function(columns, value, rules, type, limit) .Call(wrap__r8_report, columns, value, rules, type, limit)
@@ -1575,9 +1577,9 @@ r8_value_other <- function(x) .Call(wrap__r8_value_other, x)
 #' types that it holds.
 #'
 #' @param x An R8 value, or a list that holds some.
-#' @return List: `value`; or `message` and, for a list that nests too deep, its
-#'   code, or `errors` and `of`, the type, why the value
-#'   is not converted.
+#' @return List: `value`; or `record`, the record of the refusal; or
+#'   `message`, why a value of another declaration is not updated; or `errors`
+#'   and `of`, the type, of a value that fails its type.
 #' @keywords internal
 #' @noRd
 r8_updated_value <- function(x) .Call(wrap__r8_updated_value, x)

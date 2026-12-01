@@ -176,7 +176,7 @@ test_that("a summary without keys is one row, also of no rows", {
 
 test_that("a summary reads cells within aggregates, and is named apart from its keys", {
   x <- vitals()
-  refuses(r8summarize(x, list(a = calc(age + 1))), "refused_sentence_value")
+  refuses(r8summarize(x, list(a = calc(age + 1))), "expression_problems")
   refuses(
     r8summarize(x, list(ward = calc(n())), by = "ward"),
     "column_exists"
@@ -187,7 +187,7 @@ test_that("a summary reads cells within aggregates, and is named apart from its 
   )
   refuses(
     r8summarize(x, list(n = calc(n())), by = "wards"),
-    "refused_sentence_value"
+    "unknown_column"
   )
   refuses(
     r8summarize(x, list(n = 1)),
@@ -224,11 +224,11 @@ test_that("r8set() stores the columns that calc() computes, over groups with `by
   expect_equal(sum(z$share), 1)
   refuses(
     r8set(x, list(d = calc(weight / (age - age)))),
-    "refused_sentence_value"
+    "expression_no_value"
   )
   refuses(
     r8set(x, list(r = calc((-weight)^0.5))),
-    "refused_sentence_value"
+    "expression_no_value"
   )
   refuses(calc(sbp == NA), "calc_refused")
   refuses(
@@ -263,7 +263,7 @@ test_that("r8map() maps calc() over columns, with col() as each column", {
   expect_identical(names(all), c("ward", "age", "weight", "sbp"))
   refuses(
     r8map(x, calc(mean(age)), columns = "age"),
-    "refused_period"
+    "expression_problems"
   )
   refuses(
     r8map(x, calc(n()), columns = "ward", by = "ward"),
@@ -467,11 +467,11 @@ test_that("calc() refuses a call that the declaration of its function does not a
   q <- attr(scaled, "r8_function")
   refuses(
     r8summarize(x, list(s = calc(scaled(weight, by = height)))),
-    "refused_sentence_value"
+    "expression_problems"
   )
   refuses(
     r8summarize(x, list(s = calc(scaled(2)))),
-    "refused_sentence_value"
+    "expression_problems"
   )
   k <- 2
   expect_identical(
@@ -490,7 +490,7 @@ test_that("calc() refuses a call that the declaration of its function does not a
   )
   refuses(
     r8summarize(x, list(s = calc(later(weight)))),
-    "refused_sentence_value"
+    "expression_problems"
   )
   expect_identical(r8summarize(x, list(s = calc(later(weight, k = 3))))$s, 3)
   # One value of a scalar type.
@@ -501,7 +501,7 @@ test_that("calc() refuses a call that the declaration of its function does not a
   )
   refuses(
     r8summarize(x, list(s = calc(centered(weight)))),
-    "refused_sentence_value"
+    "expression_problems"
   )
   refuses(
     calc(stats::sd(weight)),
@@ -722,7 +722,7 @@ test_that("a long table's column of doubles is the column that base R computes",
   expect_equal(s$q, as.vector(tapply(w, x$k, mean)), tolerance = 1e-14)
   # A zero divisor is an error at its row.
   z <- Raven(w = w, d = c(rep(1, n - 1L), 0))
-  refuses(r8set(z, list(q = calc(w / d))), "refused_sentence_value")
+  refuses(r8set(z, list(q = calc(w / d))), "expression_no_value")
 })
 
 test_that("options(r8.math) chooses the library of powers, exponentials, and logarithms", {

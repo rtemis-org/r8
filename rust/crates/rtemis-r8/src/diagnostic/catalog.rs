@@ -59,7 +59,7 @@ impl Entry {
 }
 
 use Kind::{
-    Argument, Called, CodecMissing, Compiled, Declaration, Dispatch, File, Operation,
+    Argument, Called, CodecMissing, Compiled, Declaration, Dispatch, File, Internal, Operation,
     OtherDeclaration, OtherDeclarationDispatch, Panic, Result, Stale, Text, Type, Value,
 };
 
@@ -226,7 +226,6 @@ pub static ENTRIES: &[Entry] = &[
     error("no_from_impl", Dispatch),
     error("no_next_impl", Dispatch),
     error("not_an_item", Dispatch),
-    error("not_by_name", Value),
     error("ops_r8_value_compares_two_values", Dispatch),
     error("ops_r8_value_not_defined_for", Dispatch),
     error("other_abort_was", OtherDeclaration),
@@ -275,14 +274,9 @@ pub static ENTRIES: &[Entry] = &[
     error("read_params_parameter", Declaration),
     error("read_params_params_declares_at", Declaration),
     error("refuse_described", Declaration),
-    error("refused_period", Value),
-    error("refused_period_type", Type),
-    error("refused_sentence", Argument),
-    error("refused_sentence_value", Value),
     error("render_enum_variant", Declaration),
     error("render_type_field_type", Declaration),
     error("rendered_declarations_differ", Declaration),
-    error("result_refused", Result),
     error("return_type_kind", Declaration),
     error("rule_expression_failed", Declaration),
     error("rule_refused", Declaration),
@@ -310,7 +304,6 @@ pub static ENTRIES: &[Entry] = &[
     error("typed_call_takes_expression_calc", Declaration),
     error("typed_call_typed_function_which", Declaration),
     error("update_refused", OtherDeclaration),
-    error("update_refused_value", Value),
     error("val_value_not_constant_rule", Declaration),
     error("val_value_val_does_not", Declaration),
     error("val_value_val_takes_one", Declaration),
@@ -384,6 +377,32 @@ pub static ENTRIES: &[Entry] = &[
     record("raven_one_table", Value, Severity::Error),
     record("raven_unnamed_column", Value, Severity::Error),
     record("unknown_column", Value, Severity::Error),
+    record("not_by_name", Argument, Severity::Error),
+    record("index_na", Argument, Severity::Error),
+    record("index_not_whole", Argument, Severity::Error),
+    record("index_out_of_range", Argument, Severity::Error),
+    record("index_mixed_signs", Argument, Severity::Error),
+    record("index_length", Argument, Severity::Error),
+    record("index_repeated", Argument, Severity::Error),
+    record("expression_problems", Argument, Severity::Error),
+    record("expression_no_value", Value, Severity::Error),
+    record("bind_type", Value, Severity::Error),
+    record("bind_columns", Value, Severity::Error),
+    record("bind_column", Value, Severity::Error),
+    record("row_limit", Value, Severity::Error),
+    record("rename_count", Argument, Severity::Error),
+    record("column_name_invalid", Argument, Severity::Error),
+    record("descending_not_in_by", Argument, Severity::Error),
+    record("facts_of_declared", Argument, Severity::Error),
+    record("unit_blank", Argument, Severity::Error),
+    record("description_blank", Argument, Severity::Error),
+    record("source_name_blank", Argument, Severity::Error),
+    record("column_flags", Argument, Severity::Error),
+    record("column_of", Argument, Severity::Error),
+    record("key_unread", Argument, Severity::Error),
+    record("object_altered", Value, Severity::Error),
+    record("too_deep", Value, Severity::Error),
+    record("internal", Internal, Severity::Error),
     record("declaration_leaves_stale", Stale, Severity::Warning),
 ];
 
@@ -462,6 +481,9 @@ pub static RECORD_KEYS: &[(&str, &[&str])] = &[
     ("value_problems_argument", &["value_problems_argument"]),
     ("value_problems_result", &["value_problems_result"]),
     ("unknown_column", &["unknown_column"]),
+    ("not_by_name", &["not_by_name"]),
+    ("expression_no_value", &["expression_no_value"]),
+    ("internal_result", &["internal"]),
     (
         "warn_declaration_leaves_stale",
         &["declaration_leaves_stale"],
@@ -574,5 +596,5 @@ mod tests {
     }
 
     /// The number of entries of argument and value errors worded as text.
-    const UNMIGRATED_PAIRS: usize = 7;
+    const UNMIGRATED_PAIRS: usize = 0;
 }

@@ -199,7 +199,7 @@ preview_set <- function(x, columns, computed) {
 preview_map <- function(x, f, columns, by) {
   exprs <- r8_calc_mapped(unclass(f)[["expr"]], columns)
   if (inherits(exprs, "r8_refused")) {
-    r8_fail("refused_period", message = exprs[["message"]])
+    r8_raise(exprs[["record"]])
   }
   preview_summary(x, exprs, by, from = columns)
 } # /R8::preview_map

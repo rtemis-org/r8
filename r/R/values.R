@@ -171,12 +171,11 @@ r8update <- function(x) {
     value_required(x)
   }
   res <- r8_updated_value(x)
+  if (!is.null(res[["record"]])) {
+    r8_raise(res[["record"]])
+  }
   if (!is.null(res[["message"]])) {
-    r8_fail(
-      if (is.null(res[["code"]])) "update_refused" else "update_refused_value",
-      message = res[["message"]],
-      code = res[["code"]]
-    )
+    r8_fail("update_refused", message = res[["message"]])
   }
   if (!is.null(res[["errors"]])) {
     value_abort("Cannot update to", res[["of"]], res[["errors"]])

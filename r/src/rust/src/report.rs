@@ -5,6 +5,9 @@
 
 use extendr_api::prelude::*;
 use extendr_api::{Error, Result, SEXP};
+use rtemis_r8::diagnostic::Diagnostic;
+use rtemis_r8::diagnostic::facts::{Takes, WrongKind};
+use rtemis_r8::diagnostic::tables::{Altered, Internal, ObjectAltered};
 use rtemis_r8::ir::{FieldType, TypeDef};
 use rtemis_r8::problem::{Problem as Requirement, Syntax};
 use rtemis_r8::report::{Kind, Line, Of, check_rules, check_table};
@@ -138,6 +141,18 @@ fn value_message(e: &ValueError) -> String {
     }
 }
 
+/// The refusal of `type` of a check, which is no type of a table.
+fn not_table_type(ty: SEXP) -> Robj {
+    crate::table::refusal(
+        &WrongKind {
+            argument: "type".to_string(),
+            takes: Takes::TableType,
+            received: crate::diagnostic::received_of(ty),
+        }
+        .record(&RSyntax),
+    )
+}
+
 /// The rows of a table held against rules, against a table type, or against both:
 /// the type's columns and rules, then the rules given.
 ///
@@ -146,7 +161,7 @@ fn value_message(e: &ValueError) -> String {
 /// @param rules List of `rule()`, or `NULL`.
 /// @param type An R8 table type, `type_table()`, or `NULL`.
 /// @param limit Integer: The problems kept of each line.
-/// @return List, as `written()` gives it, or the message of what is refused.
+/// @return List, as `written()` gives it, or an object of class `r8_refused`.
 /// @keywords internal
 /// @noRd
 #[extendr]
@@ -164,7 +179,16 @@ fn r8_report(columns: Robj, value: Robj, rules: Robj, r#type: Robj, limit: i32) 
         };
         let given = match crate::reader::rules(unsafe { rules.get() }, "/rules") {
             Ok(r) => r,
-            Err(p) => return Ok(Robj::from(p.message)),
+            Err(p) => {
+                return Ok(crate::table::refusal(&Diagnostic::refusal(
+                    &ObjectAltered {
+                        object: Altered::Rule,
+                        why: p.message,
+                        received: crate::diagnostic::received_of(unsafe { rules.get() }),
+                    },
+                    &RSyntax,
+                )));
+            }
         };
         let done = if is_null(unsafe { r#type.get() }) {
             check_rules(view, &given, lookup, limit)
@@ -179,16 +203,21 @@ fn r8_report(columns: Robj, value: Robj, rules: Robj, r#type: Robj, limit: i32) 
                 } => (columns.to_vec(), *open, rules.to_vec()),
                 FieldType::Named { name } => match lookup.find(name) {
                     Some(TypeDef::Table(t)) => (t.columns.to_vec(), t.open, t.rules.to_vec()),
-                    _ => return Ok(Robj::from(format!("`{name}` is not a table type"))),
+                    _ => return Ok(not_table_type(unsafe { r#type.get() })),
                 },
-                _ => return Ok(Robj::from("the type is not one of tables")),
+                _ => return Ok(not_table_type(unsafe { r#type.get() })),
             };
             let all: Vec<_> = own.into_iter().chain(given).collect();
             check_table(view, &columns, open, &all, lookup, limit)
         };
         match done {
             Ok((rows, lines)) => written(rows, &lines),
-            Err(f) => Ok(Robj::from(f.message)),
+            Err(f) => Ok(crate::table::refusal(
+                &Internal {
+                    check: "the columns of the table".to_string(),
+                }
+                .record(&f.message, &RSyntax),
+            )),
         }
     })
 }

@@ -34,6 +34,7 @@ pub mod catalog;
 pub mod facts;
 pub mod problems;
 pub mod relations;
+pub mod tables;
 
 use serde_json::Value;
 
@@ -99,6 +100,9 @@ pub enum Kind {
     Operation,
     /// An error of a function that R8 called for the user.
     Called,
+    /// A failure inside one of R8's own checks, which no argument of the user
+    /// causes.
+    Internal,
 }
 
 impl Kind {
@@ -121,6 +125,7 @@ impl Kind {
             Kind::Stale => "stale",
             Kind::Operation => "operation",
             Kind::Called => "called",
+            Kind::Internal => "internal",
         }
     }
 
@@ -143,6 +148,7 @@ impl Kind {
             Kind::Stale,
             Kind::Operation,
             Kind::Called,
+            Kind::Internal,
         ]
         .into_iter()
         .find(|k| k.name() == name)
@@ -174,6 +180,7 @@ impl Kind {
             }
             (Kind::Operation, _) => &["r8_operation_error"],
             (Kind::Called, _) => &["r8_called_error"],
+            (Kind::Internal, _) => &["r8_internal_error"],
         }
     }
 
@@ -229,6 +236,8 @@ pub enum StateKind {
     Called,
     /// [`Kind::File`].
     File,
+    /// [`Kind::Internal`].
+    Internal,
 }
 
 impl From<StateKind> for Kind {
@@ -240,6 +249,7 @@ impl From<StateKind> for Kind {
             StateKind::Operation => Kind::Operation,
             StateKind::Called => Kind::Called,
             StateKind::File => Kind::File,
+            StateKind::Internal => Kind::Internal,
         }
     }
 }
@@ -374,8 +384,12 @@ pub struct Received {
     pub rows: Option<u64>,
     /// The columns of a table or a matrix.
     pub columns: Option<u64>,
-    /// The text of a vector of one text, at most 40 characters.
+    /// The text of a vector of one text, at most 40 characters; for one
+    /// element of an argument, its literal as the host writes it; for another
+    /// object without a class, its description in words.
     pub text: Option<String>,
+    /// For one element of an argument, its place in the argument, from 1.
+    pub at: Option<u64>,
 }
 
 impl Received {
@@ -399,6 +413,9 @@ impl Received {
         if let Some(t) = &self.text {
             m.insert("text".into(), Value::from(t.as_str()));
         }
+        if let Some(a) = self.at {
+            m.insert("at".into(), Value::from(a));
+        }
         Value::Object(m)
     }
 
@@ -418,6 +435,7 @@ impl Received {
             rows: number("rows"),
             columns: number("columns"),
             text: text("text"),
+            at: number("at"),
         })
     }
 
@@ -431,6 +449,17 @@ impl Received {
             rows: None,
             columns: None,
             text: None,
+            at: None,
+        }
+    }
+
+    /// The element `literal` of an argument, of the kind `object`, at the place
+    /// `at` from 1.
+    pub fn element(object: Object, literal: impl Into<String>, at: u64) -> Received {
+        Received {
+            text: Some(literal.into()),
+            at: Some(at),
+            ..Received::of(object)
         }
     }
 
@@ -451,7 +480,14 @@ impl Received {
             Some(1) | None => one.to_string(),
             Some(n) => format!("{many} of length {n}"),
         };
-        match self.object {
+        let base = match self.object {
+            Object::Number | Object::Logical if self.text.is_some() => {
+                self.text.clone().unwrap_or_default()
+            }
+            // A description in words, such as the cause of a missing value.
+            Object::Other if self.class.is_none() && self.text.is_some() => {
+                self.text.clone().unwrap_or_default()
+            }
             Object::Value => format!("a value of `{class}`{sizes}"),
             Object::Type => format!("the R8 type `{class}`"),
             Object::FieldType => "a field type".to_string(),
@@ -472,6 +508,10 @@ impl Received {
             Object::Logical => vector("a logical value", "a logical vector"),
             Object::Null => self.class.clone().unwrap_or_else(|| "null".to_string()),
             Object::Other => format!("an object of class `{class}`"),
+        };
+        match self.at {
+            Some(at) => format!("{base}, at element {at}"),
+            None => base,
         }
     }
 }
@@ -911,6 +951,7 @@ mod tests {
             StateKind::Operation,
             StateKind::Called,
             StateKind::File,
+            StateKind::Internal,
         ] {
             assert!(!Kind::from(k).requires_pair());
         }

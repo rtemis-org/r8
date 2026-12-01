@@ -31,6 +31,7 @@ mod compile;
 mod diagnose;
 mod eval;
 mod exact;
+mod fault;
 mod parallel;
 mod rows;
 pub mod text;
@@ -42,8 +43,9 @@ use crate::access::{Access, Json};
 
 pub use compile::{Cell, RowScope, RuleError};
 pub use diagnose::{Diagnosis, SHOWN_CHARS, Shown};
+pub use fault::{Among, Fault, Shape};
 pub(crate) use rows::Held;
-pub use rows::{Groups, NotChosen, RowError, RowRule, Tally, choose_rows};
+pub use rows::{Groups, NotChosen, RowError, RowRule, Tally, Undefined, choose_rows};
 pub(crate) use ty::dollar_type;
 pub use ty::implementors;
 pub use ty::{DocumentSet, Ty, TypeLookup};

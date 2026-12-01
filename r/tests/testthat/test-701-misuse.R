@@ -165,7 +165,7 @@ scenario(
     expect_error(r[score > 1, ], class = "r8_error_index_reads_column")
     expect_error(
       r8filter(r, rule(age >= limit)),
-      class = "r8_error_refused_sentence_value"
+      class = "r8_error_expression_problems"
     )
   }
 )

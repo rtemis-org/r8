@@ -102,8 +102,8 @@ scenario(
       )
     )
     added <- paste0(
-      "^error: .*(`z` was added without a default.*declaration_changed|",
-      "declaration_changed.*`z` was added without a default)"
+      "^error: .*(`z` was added without a default.*(declaration_changed|",
+      "update_refused)|declaration_changed.*`z` was added without a default)"
     )
     expect_said(
       out,
@@ -142,7 +142,7 @@ scenario(
       new = "^error: .*y",
       document = "^error: .*`y`.*unknown_field",
       validate = "^error: .*declaration_changed.*`y` was removed",
-      update = "^error: .*`y` was removed.*declaration_changed"
+      update = "^error: .*`y` was removed.*update_refused"
     )
   }
 )

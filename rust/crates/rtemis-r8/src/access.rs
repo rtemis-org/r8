@@ -382,52 +382,45 @@ impl ColumnFacts {
         name: &str,
         columns: &[FactColumn<'_>],
     ) -> Option<(&'static str, String)> {
+        self.fault(name, columns)
+            .map(|f| (f.code(), f.message(name)))
+    }
+
+    /// The first fact of the column `name` that does not hold, as
+    /// [`ColumnFacts::refused`] states it.
+    pub fn fault(
+        &self,
+        name: &str,
+        columns: &[FactColumn<'_>],
+    ) -> Option<crate::diagnostic::tables::FactFault> {
+        use crate::diagnostic::tables::FactFault;
         if let Some(unit) = &self.unit
             && (unit.is_empty() || unit.trim() != unit)
         {
-            return Some((
-                "unit_blank",
-                "a unit is not empty and has no surrounding spaces".to_string(),
-            ));
+            return Some(FactFault::UnitBlank);
         }
         if self.description.as_deref() == Some("") {
-            return Some((
-                "description_blank",
-                "a description is not empty".to_string(),
-            ));
+            return Some(FactFault::DescriptionBlank);
         }
         if self.source_name.as_deref() == Some("") {
-            return Some((
-                "source_name_blank",
-                "a source name is not empty".to_string(),
-            ));
+            return Some(FactFault::SourceNameBlank);
         }
         let own = columns.iter().find(|c| c.name == name);
         if (self.infinite || self.nan) && own.is_some_and(|c| !c.double) {
-            return Some((
-                "column_flags",
-                format!(
-                    "`infinite` and `nan` are facts of a column of doubles, and `{name}` holds no doubles"
-                ),
-            ));
+            return Some(FactFault::FlagsNotDouble);
         }
         let of = self.of.as_deref()?;
         let named = columns.iter().find(|c| c.name == of);
-        let why = match named {
-            None => format!("`of` names another column of the table; `{of}` is not a column"),
-            Some(_) if of == name => {
-                format!("`of` names another column of the table; `{of}` is the column itself")
-            }
-            Some(_) if own.is_some_and(|c| !c.text) => {
-                format!("`of` is a fact of a column of text, and `{name}` holds no texts")
-            }
-            Some(c) if c.of.is_some() => format!(
-                "`of` names a column that holds no `of` of its own; `{of}` is `of` `{}`",
-                c.of.unwrap_or_default()
-            ),
-            Some(_) => return None,
-        };
-        Some(("column_of", why))
+        match named {
+            None => Some(FactFault::OfUnknown(of.to_string())),
+            Some(_) if of == name => Some(FactFault::OfItself),
+            Some(_) if own.is_some_and(|c| !c.text) => Some(FactFault::OfNotText),
+            Some(c) if c.of.is_some() => Some(FactFault::OfChained {
+                of: of.to_string(),
+                its: c.of.unwrap_or_default().to_string(),
+            }),
+            Some(_) => None,
+        }
     }
 
     /// The facts as the members of their object in `"$facts"`, by name; `None`

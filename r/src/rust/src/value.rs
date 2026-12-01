@@ -671,14 +671,23 @@ fn r8_value_other(x: Robj) -> Robj {
 
 /// Why a value is not updated.
 enum Refused {
-    Deep(String),
+    /// A list that nests deeper than R8 reads.
+    Deep,
+    /// A value made under another declaration whose meaning changed, in words.
     Other(String),
+    /// A value of a type that no loaded namespace registers.
+    Unregistered(String),
+    /// A value of the type that the user altered, and why it does not read.
+    Altered(String, String),
+    /// R8's own failure, in words.
+    Internal(String),
+    /// A value that fails its type.
     Invalid(String, Vec<ValueError>),
 }
 
 impl From<Error> for Refused {
     fn from(e: Error) -> Self {
-        Refused::Other(e.to_string())
+        Refused::Internal(e.to_string())
     }
 }
 
@@ -690,10 +699,7 @@ fn updated(
     levels: u32,
 ) -> std::result::Result<Option<Robj>, Refused> {
     if levels == 0 {
-        return Err(Refused::Deep(format!(
-            "it nests deeper than {} levels",
-            rtemis_r8::validate::MAX_NESTING
-        )));
+        return Err(Refused::Deep);
     }
     let Some(id) = id(x) else {
         if crate::rview::sexptype(x) != SEXPTYPE::VECSXP || unsafe { extendr_ffi::ALTREP(x) } != 0 {
@@ -710,12 +716,11 @@ fn updated(
         return Ok(out);
     };
     let name = type_name(x).unwrap_or_default();
-    let q = QualifiedName::parse(&name).map_err(|e| Refused::Other(e.to_string()))?;
+    let q = QualifiedName::parse(&name)
+        .map_err(|e| Refused::Altered(name.to_string(), e.to_string()))?;
     let variant = variant(x);
     let Some(def) = lookup.find(&q) else {
-        return Err(Refused::Other(format!(
-            "`{q}` is not a registered type; load the package that declares it"
-        )));
+        return Err(Refused::Unregistered(q.to_string()));
     };
     let is_current = current(id);
     if let Some(o) = other(x)
@@ -728,10 +733,10 @@ fn updated(
         )));
     }
     let Some(names) = field_names(def, variant.as_deref(), lookup) else {
-        return Err(Refused::Other(format!(
-            "`{q}` has no variant `{}`",
-            variant.unwrap_or_default()
-        )));
+        return Err(Refused::Altered(
+            q.to_string(),
+            format!("`{q}` has no variant `{}`", variant.unwrap_or_default()),
+        ));
     };
     let held = names_of(id);
     let from = fields(x);
@@ -747,7 +752,7 @@ fn updated(
         return match crate::table::checked(from, &given, &q, t, table_facts(x), lookup) {
             Ok(Ok(v)) => Ok(Some(v)),
             Ok(Err(errors)) => Err(Refused::Invalid(q.to_string(), errors)),
-            Err(e) => Err(Refused::Other(e.to_string())),
+            Err(e) => Err(Refused::Internal(e.to_string())),
         };
     }
     let mut changed = !is_current;
@@ -792,9 +797,9 @@ fn updated(
 /// types that it holds.
 ///
 /// @param x An R8 value, or a list that holds some.
-/// @return List: `value`; or `message` and, for a list that nests too deep, its
-///   code, or `errors` and `of`, the type, why the value
-///   is not converted.
+/// @return List: `value`; or `record`, the record of the refusal; or
+///   `message`, why a value of another declaration is not updated; or `errors`
+///   and `of`, the type, of a value that fails its type.
 /// @keywords internal
 /// @noRd
 #[extendr]
@@ -806,11 +811,50 @@ fn r8_updated_value(x: Robj) -> Result<List> {
         let read = crate::rust_stored::guarded(|| {
             updated(xs, &docs, 2 * rtemis_r8::validate::MAX_NESTING)
         });
+        let s = rtemis_r8::problem::RSyntax;
+        let received = || crate::diagnostic::received_of(xs);
+        let record =
+            |d: rtemis_r8::diagnostic::Diagnostic| list!(record = crate::diagnostic::record_r(&d));
+        let altered = |ty: String, why: String| {
+            rtemis_r8::diagnostic::Diagnostic::refusal(
+                &rtemis_r8::diagnostic::tables::ObjectAltered {
+                    object: rtemis_r8::diagnostic::tables::Altered::Value(ty),
+                    why,
+                    received: received(),
+                },
+                &s,
+            )
+        };
         Ok(match read {
-            None => list!(message = "its fields do not read"),
+            None => record(altered(
+                type_name(xs).map(|t| t.into_owned()).unwrap_or_default(),
+                "its fields do not read".to_string(),
+            )),
             Some(Ok(None)) => list!(value = x),
             Some(Ok(Some(v))) => list!(value = v),
-            Some(Err(Refused::Deep(message))) => list!(message = message, code = "too_deep"),
+            Some(Err(Refused::Deep)) => record(rtemis_r8::diagnostic::Diagnostic::refusal(
+                &rtemis_r8::diagnostic::tables::TooDeep {
+                    levels: rtemis_r8::validate::MAX_NESTING,
+                    received: received(),
+                },
+                &s,
+            )),
+            Some(Err(Refused::Unregistered(q))) => {
+                record(rtemis_r8::diagnostic::Diagnostic::refusal(
+                    &rtemis_r8::diagnostic::relations::Relation::TypeObjectNotLoaded {
+                        type_name: q,
+                        received: received(),
+                    },
+                    &s,
+                ))
+            }
+            Some(Err(Refused::Altered(ty, why))) => record(altered(ty, why)),
+            Some(Err(Refused::Internal(why))) => record(
+                rtemis_r8::diagnostic::tables::Internal {
+                    check: "the update of the value".to_string(),
+                }
+                .record(&why, &s),
+            ),
             Some(Err(Refused::Other(message))) => list!(message = message),
             Some(Err(Refused::Invalid(ty, errors))) => {
                 list!(errors = crate::values::errors_list(&errors), of = ty)

@@ -298,16 +298,16 @@ test_that("x[i, j] gives rows and columns, always as a table", {
   expect_s3_class(v[1:2, ], "tb3::Vitals")
   expect_s3_class(v[, c("grp", "sbp", "age")], "tb3::Vitals")
   expect_s3_class(v[, c("age", "sex")], "R8::Raven")
-  refuses(v[7, ], "refused_sentence_value")
-  refuses(v[0, ], "refused_sentence_value")
-  refuses(v[c(1, NA), ], "refused_sentence_value")
-  refuses(v[1.5, ], "refused_sentence_value")
-  refuses(v[c(-1, 1), ], "refused_sentence_value")
-  refuses(v[c(TRUE, FALSE), ], "refused_sentence_value")
-  refuses(v["a", ], "refused_sentence_value")
-  refuses(v[, "agee"], "refused_sentence_value")
-  refuses(v[, 5], "refused_sentence_value")
-  refuses(v[, c(1, 1)], "refused_sentence_value")
+  refuses(v[7, ], "index_out_of_range")
+  refuses(v[0, ], "index_out_of_range")
+  refuses(v[c(1, NA), ], "index_na")
+  refuses(v[1.5, ], "index_not_whole")
+  refuses(v[c(-1, 1), ], "index_mixed_signs")
+  refuses(v[c(TRUE, FALSE), ], "index_length")
+  refuses(v["a", ], "not_row_index")
+  refuses(v[, "agee"], "unknown_column")
+  refuses(v[, 5], "index_out_of_range")
+  refuses(v[, c(1, 1)], "index_repeated")
   refuses(v[1, 1, drop = TRUE], "drop_of_table")
   refuses(
     v[[1]],
@@ -378,19 +378,19 @@ test_that("rbind() binds values of one table", {
   expect_identical(rbind(v), v)
   refuses(
     rbind(v, r8to_raven(cases())),
-    "refused_sentence_value"
+    "bind_type"
   )
-  refuses(rbind(v, v[, 1:3]), "refused_sentence_value")
+  refuses(rbind(v, v[, 1:3]), "bind_columns")
   refuses(rbind(v, cases()), "rbind_of_table")
   a <- Raven(f = factor("a"))
-  refuses(rbind(a, Raven(f = factor("b"))), "refused_sentence_value")
-  refuses(rbind(Raven(x = 1), Raven(x = 1L)), "refused_sentence_value")
+  refuses(rbind(a, Raven(f = factor("b"))), "bind_column")
+  refuses(rbind(Raven(x = 1), Raven(x = 1L)), "bind_column")
   refuses(
     rbind(
       Raven(x = 1),
       r8annotate(Raven(x = 1), unit = c(x = "kg"))
     ),
-    "refused_sentence_value"
+    "bind_column"
   )
   U <- declare_in("tb5", {
     new_table_type(
@@ -400,7 +400,7 @@ test_that("rbind() binds values of one table", {
   })
   refuses(rbind(U(id = 1:2), U(id = 2:3)), "value_problems")
   expect_identical(rbind(U(id = 1:2), U(id = 3L))$id, 1:3)
-  refuses(U(id = 1:2)[c(1, 1), ], "refused_sentence_value")
+  refuses(U(id = 1:2)[c(1, 1), ], "value_problems")
   expect_identical(r8to_raven(U(id = 1:2))[c(1, 1), ]$id, c(1L, 1L))
 })
 
@@ -447,10 +447,10 @@ test_that("the columns of a table have units and descriptions", {
   bad <- function(expr, code) {
     expect_error(expr, class = paste0("r8_error_", code))
   }
-  bad(r8annotate(v, unit = c(age = "mo")), "refused_sentence")
-  bad(r8annotate(r, unit = c(nope = "a")), "refused_sentence")
-  bad(r8annotate(r, unit = c(age = " a")), "refused_sentence")
-  bad(r8annotate(r, description = c(age = "")), "refused_sentence")
+  bad(r8annotate(v, unit = c(age = "mo")), "facts_of_declared")
+  bad(r8annotate(r, unit = c(nope = "a")), "unknown_column")
+  bad(r8annotate(r, unit = c(age = " a")), "unit_blank")
+  bad(r8annotate(r, description = c(age = "")), "description_blank")
   bad(r8annotate(r, unit = "a"), "not_column_facts")
   bad(r8annotate(r, unit = list(age = "a")), "not_column_facts")
   bad(r8annotate(r, unit = c(age = "a", age = "b")), "not_column_facts")
@@ -508,16 +508,16 @@ test_that("a column of original texts names its column, which it follows", {
   bad <- function(expr, code) {
     expect_error(expr, class = paste0("r8_error_", code))
   }
-  bad(r8annotate(r, of = c(crp.text = "nope")), "refused_sentence")
-  bad(r8annotate(r, of = c(crp.text = "crp.text")), "refused_sentence")
+  bad(r8annotate(r, of = c(crp.text = "nope")), "column_of")
+  bad(r8annotate(r, of = c(crp.text = "crp.text")), "column_of")
   bad(r8annotate(r, of = "crp"), "not_column_facts")
-  expect_error(rbind(r, lab), class = "r8_error_refused_sentence_value")
+  expect_error(rbind(r, lab), class = "r8_error_bind_column")
   # `of` holds on a column of text, and names a column that holds no `of`.
-  bad(r8annotate(r, of = c(id = "crp")), "refused_sentence")
+  bad(r8annotate(r, of = c(id = "crp")), "column_of")
   two <- r8set(r, list(crp.note = c("a", "b", "c")))
   bad(
     r8annotate(two, of = c(crp.note = "crp.text")),
-    "refused_sentence"
+    "column_of"
   )
 })
 
@@ -971,12 +971,12 @@ test_that("an index that asks for no row says so", {
   refuses <- function(expr, code) {
     expect_error(expr, class = paste0("r8_error_", code))
   }
-  refuses(x[list(1), ], "refused_sentence_value")
-  refuses(x[2^60, ], "refused_sentence_value")
-  refuses(x[1e300, ], "refused_sentence_value")
-  refuses(x[Inf, ], "refused_sentence_value")
-  refuses(x[1.5, ], "refused_sentence_value")
-  refuses(x[, NA], "refused_sentence_value")
+  refuses(x[list(1), ], "not_row_index")
+  refuses(x[2^60, ], "index_out_of_range")
+  refuses(x[1e300, ], "index_out_of_range")
+  refuses(x[Inf, ], "index_not_whole")
+  refuses(x[1.5, ], "index_not_whole")
+  refuses(x[, NA], "index_na")
   d <- data.frame(a = 1, b = 2)
   names(d)[[2L]] <- NA
   refuses(r8to_raven(d), "value_problems")
@@ -1244,7 +1244,7 @@ test_that("a raven's column of doubles is finite unless a call admits more", {
     r8hash(r8to_raven(plain, types = types)),
     r8hash(plain)
   ))
-  expect_error(rbind(r, plain), class = "r8_error_refused_sentence_value")
+  expect_error(rbind(r, plain), class = "r8_error_bind_column")
   # A replaced column is finite again.
   expect_error(
     {
