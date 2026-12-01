@@ -727,3 +727,29 @@ test_that("a parameter names the columns of an earlier parameter of a table", {
     class = "r8_error_param_columns_of_name"
   )
 })
+
+test_that("a bare name of a column in a columns_of argument raises R8's hint", {
+  # Reading a promise's expression is API from R 4.6.
+  skip_if(getRversion() < "4.6.0", "R before 4.6")
+  f <- declare_in("fn_hint", {
+    new_function(
+      "pick",
+      function(
+        x = arg(type_dyn(Table)),
+        columns = arg_vec(type_character(), columns_of = "x")
+      ) {
+        columns
+      }
+    )
+  })
+  r <- Raven(Species = c("a", "b"), Petal.Width = c(1, 2))
+  e <- expect_error(f(r, c(Species, Petal.Width)), class = "r8_error_index_reads_column")
+  expect_match(conditionMessage(e), 'c("Species", "Petal.Width")', fixed = TRUE)
+  # A variable of that name is R's value, and a name that is no column R's error.
+  Species <- "Petal.Width"
+  expect_identical(f(r, c(Species)), "Petal.Width")
+  e <- expect_error(f(r, c(nope)))
+  expect_false(inherits(e, "r8_error"))
+  cols <- "Species"
+  expect_identical(f(r, cols), "Species")
+})

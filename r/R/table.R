@@ -1070,6 +1070,46 @@ index_value <- function(value, x, e, env, form) {
 } # /R8::index_value
 
 
+# %% columns_hint ----
+#' Raise the error of a name that is a column, in the argument of a parameter
+#' that names columns
+#'
+#' Called by R8's C routines from a calling handler of an error raised while they
+#' force the argument of a parameter declared with `columns_of`, whose expression
+#' holds a name that is a column of the table (`naming_value()` in
+#' `r/src/view.c`): where that name is no variable where the argument is
+#' evaluated, raises `index_reads_column` with the names as strings; otherwise
+#' returns, and R raises its own error.
+#'
+#' @param cond The condition raised.
+#' @param e Language object: The argument as written.
+#' @param x The table whose columns the argument names.
+#' @param env Environment: Where the argument is evaluated.
+#' @param arg Character: The parameter.
+#'
+#' @return `NULL`, invisibly, where the error is R's; otherwise does not return.
+#'
+#' @keywords internal
+#' @noRd
+columns_hint <- function(cond, e, x, env, arg) {
+  if (inherits(cond, "r8_error")) {
+    return(invisible(NULL))
+  }
+  names <- index_names(e)
+  names <- names[names %in% base::names(x)]
+  lost <- names[!vapply(names, exists, NA, envir = env)]
+  if (length(lost) == 0L) {
+    return(invisible(NULL))
+  }
+  r8_fail(
+    "index_reads_column",
+    name = lost[[1L]],
+    by_name = sprintf("c(%s)", paste0("\"", lost, "\"", collapse = ", ")),
+    received = lost[[1L]]
+  )
+} # /R8::columns_hint
+
+
 # %% index_names ----
 #' The variables of an index, without the names in its rules
 #'

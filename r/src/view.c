@@ -974,7 +974,7 @@ static SEXP r8_find3(SEXP x, SEXP y, SEXP z, SEXP key, SEXP dispatch) {
 // ...)`, which validate what a test does not pass. The outcomes are the
 // constants of signature.rs.
 enum { R8_PASS = 0, R8_CHECK = 1, R8_TO_INTEGER = 2, R8_TO_DOUBLE = 3, R8_SELF = 4 };
-int r8_signature_forced(SEXP key, SEXP *out, int capacity);
+int r8_signature_forced(SEXP key, SEXP *out, int *columns_of, int capacity);
 int r8_signature_test(SEXP key, const SEXP *symbols, const SEXP *values, int n,
                       int *outcomes, int *dispatched, int *n_dispatched);
 int r8_signature_result(SEXP key, SEXP tuple, SEXP value);
@@ -1019,6 +1019,76 @@ static void r8_abort3(const char *name, SEXP a, SEXP b, SEXP c, SEXP ns) {
 // The parameters a call forces that fit on the C stack.
 #define R8_FORCED 32
 
+// The argument of a parameter that names the columns of `table`
+// (`columns_of`) as it forces it, and R8's `columns_hint()`, which a calling
+// handler gives an error raised while it forces it.
+typedef struct {
+  SEXP sym, env, expr, table, where, ns;
+} R8Naming;
+
+static SEXP naming_forced(void *data) {
+  R8Naming *h = (R8Naming *) data;
+  return r8_get_var(h->sym, h->env, R_MissingArg);
+}
+
+static SEXP naming_hint(SEXP cond, void *data) {
+  R8Naming *h = (R8Naming *) data;
+  SEXP name = PROTECT(Rf_ScalarString(PRINTNAME(h->sym)));
+  SEXP expr = PROTECT(quoted(h->expr));
+  SEXP call = PROTECT(Rf_lang6(Rf_install("columns_hint"), cond, expr, h->table, h->where, name));
+  // The function raises R8's error or returns, and R raises its own.
+  Rf_eval(call, h->ns);
+  UNPROTECT(3);
+  return R_NilValue;
+}
+
+// Whether the expression `e` holds, outside the heads of its calls, a name
+// among the strings `names`.
+static int names_a_column(SEXP e, SEXP names) {
+  if (TYPEOF(e) == SYMSXP) {
+    const char *s = CHAR(PRINTNAME(e));
+    for (R_xlen_t k = 0; k < XLENGTH(names); k++) {
+      if (strcmp(s, CHAR(STRING_ELT(names, k))) == 0) {
+        return 1;
+      }
+    }
+    return 0;
+  }
+  if (TYPEOF(e) == LANGSXP) {
+    for (SEXP a = CDR(e); a != R_NilValue; a = CDR(a)) {
+      if (names_a_column(CAR(a), names)) {
+        return 1;
+      }
+    }
+  }
+  return 0;
+}
+
+// The value of the parameter `sym` of the frame `env`, whose strings name
+// columns of the table `table`: forced as `r8_get_var()` forces it, inside a
+// calling handler of R's errors where the argument's expression holds a name
+// that is a column of the table, so that an error of that name is R8's
+// `index_reads_column` (R8's `columns_hint()`). Reading a promise's expression
+// is API from R 4.6; on earlier R, R raises its own error.
+// spec: R8/class-system#parameters
+static SEXP naming_value(SEXP sym, SEXP env, SEXP table, SEXP dispatch) {
+#if R_VERSION >= R_Version(4, 6, 0)
+  SEXP names = Rf_getAttrib(table, R_NamesSymbol);
+  if (TYPEOF(names) == STRSXP && R_GetBindingType(sym, env) == R_BindingTypeDelayed) {
+    SEXP e = PROTECT(R_DelayedBindingExpression(sym, env));
+    if (names_a_column(e, names)) {
+      SEXP where = PROTECT(R_DelayedBindingEnvironment(sym, env));
+      R8Naming h = {sym, env, e, table, where, r8_namespace(dispatch)};
+      SEXP v = R_withCallingErrorHandler(naming_forced, &h, naming_hint, &h);
+      UNPROTECT(2);
+      return v;
+    }
+    UNPROTECT(1);
+  }
+#endif
+  return r8_get_var(sym, env, R_MissingArg);
+}
+
 // Checks the arguments of a call of the typed generic of the method `key`,
 // whose frame is `env` (`frame_of()`), and returns the method's impl for them,
 // as `find_n()` does.
@@ -1047,17 +1117,18 @@ static SEXP checked_call(SEXP env, SEXP key, SEXP dispatch, int find) {
              "generic with the dispatch cache");
   }
   SEXP few[R8_FORCED], few_values[R8_FORCED];
-  int few_outcomes[R8_FORCED];
+  int few_outcomes[R8_FORCED], few_columns_of[R8_FORCED];
   int registered = 0;
   for (;;) {
     SEXP *symbols = few, *values = few_values;
-    int *outcomes = few_outcomes;
-    int n = r8_signature_forced(key, symbols, R8_FORCED);
+    int *outcomes = few_outcomes, *columns_of = few_columns_of;
+    int n = r8_signature_forced(key, symbols, columns_of, R8_FORCED);
     if (n > R8_FORCED) {
       symbols = (SEXP *) R_alloc((size_t) n, sizeof(SEXP));
       values = (SEXP *) R_alloc((size_t) n, sizeof(SEXP));
       outcomes = (int *) R_alloc((size_t) n, sizeof(int));
-      n = r8_signature_forced(key, symbols, n);
+      columns_of = (int *) R_alloc((size_t) n, sizeof(int));
+      n = r8_signature_forced(key, symbols, columns_of, n);
     }
     if (n < 0 && !find && !registered) {
       r8_abort3("function_unregistered", PROTECT(Rf_ScalarString(PRINTNAME(key))), env,
@@ -1071,7 +1142,10 @@ static SEXP checked_call(SEXP env, SEXP key, SEXP dispatch, int find) {
                 R_NilValue, r8_namespace(dispatch));
     }
     for (int i = 0; i < n; i++) {
-      values[i] = PROTECT(r8_get_var(symbols[i], env, R_MissingArg));
+      // A target is an earlier parameter, forced before.
+      values[i] = PROTECT(columns_of[i] >= 0 && columns_of[i] < i
+                            ? naming_value(symbols[i], env, values[columns_of[i]], dispatch)
+                            : r8_get_var(symbols[i], env, R_MissingArg));
     }
     int at[3], n_at = 0;
     int outcome =
@@ -1215,15 +1289,33 @@ static SEXP r8_native(SEXP env, SEXP key, SEXP dispatch) {
   SEXP *params = NULL;
   int n = 0;
   R8MethodFn call = native_body(key, dispatch, &params, &n);
+  // The forced parameters and their targets of `columns_of`, for the hint of
+  // a name that is a column (`naming_value()`).
+  SEXP few[R8_FORCED];
+  int few_columns_of[R8_FORCED];
+  int n_forced = r8_signature_forced(key, few, few_columns_of, R8_FORCED);
   SEXP args = PROTECT(Rf_allocVector(VECSXP, n));
   for (int i = 0; i < n; i++) {
     if (params[i] == R_DotsSymbol) {
       SEXP dots = PROTECT(Rf_lang2(list_fn, R_DotsSymbol));
       SET_VECTOR_ELT(args, i, Rf_eval(dots, env));
       UNPROTECT(1);
-    } else {
-      SET_VECTOR_ELT(args, i, Rf_eval(params[i], env));
+      continue;
     }
+    SEXP table = R_NilValue;
+    for (int j = 0; j < n_forced && j < R8_FORCED; j++) {
+      if (few[j] != params[i] || few_columns_of[j] < 0) {
+        continue;
+      }
+      for (int k = 0; k < i; k++) {
+        if (params[k] == few[few_columns_of[j]]) {
+          table = VECTOR_ELT(args, k);
+        }
+      }
+    }
+    SET_VECTOR_ELT(args, i,
+                   table == R_NilValue ? Rf_eval(params[i], env)
+                                       : naming_value(params[i], env, table, dispatch));
   }
   checked_call(env, key, dispatch, 0);
   for (int i = 0; i < n; i++) {

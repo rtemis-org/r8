@@ -7,8 +7,9 @@
 # plain function whose checks are R code; the same body without the checks; a
 # typed function (`new_function()`) of that body in R, whose parameters `x` and
 # `columns` carry types, `x` as `host_class("r8_table")` and, where the build
-# has the trait, as `type_dyn(Table)`; the same typed function with its body
-# in Rust, which
+# has the trait, as `type_dyn(Table)`, and `columns` as distinct strings that
+# name columns of `x` (`columns_of`) where the build has it; the same typed
+# function with its body in Rust, which
 # R8's routine `native` calls, where the installed build has a routine
 # `r8_bench_select_body()` that registers a compiled body of the selection under
 # the function's key; and the binding's routine alone, through `.Call()`. Each row is the minimum of `rounds` rounds of a byte-compiled loop,
@@ -75,6 +76,27 @@ if (exists("Table", envir = ns)) {
     )
   ))
   rows <- c(rows, list(list("the same, `x` of type_dyn(Table)", typed_table)))
+}
+# `columns` that names columns of `x`, each once, where the build has
+# `columns_of`.
+if ("columns_of" %in% names(formals(arg_vec))) {
+  typed_columns <- cf(new_function(
+    "select_columns",
+    as.function(
+      c(
+        alist(
+          x = arg(type_dyn(Table)),
+          columns = arg_vec(type_character(), unique = TRUE, columns_of = "x")
+        ),
+        body
+      ),
+      envir = ns
+    )
+  ))
+  rows <- c(
+    rows,
+    list(list("the same, `columns` unique and of columns_of", typed_columns))
+  )
 }
 if (exists("wrap__r8_bench_select_body", envir = ns)) {
   declared <- new_function(

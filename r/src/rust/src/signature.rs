@@ -728,20 +728,36 @@ fn signature(key: SEXP) -> Option<Rc<Signature>> {
 }
 
 /// Writes the symbols of the parameters that a call of the method `key`
-/// forces, in the order of the formals, to `out`, which holds `capacity`;
-/// their number, which may exceed `capacity`, or -1 without a signature.
+/// forces, in the order of the formals, to `out`, and for each the position
+/// among them of the parameter whose columns its strings name (`columns_of`),
+/// or -1, to `columns_of`, each of which holds `capacity`; their number, which
+/// may exceed `capacity`, or -1 without a signature.
 ///
 /// # Safety
 ///
-/// `key` is a symbol and `out` points at `capacity` slots.
+/// `key` is a symbol, and `out` and `columns_of` point at `capacity` slots.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn r8_signature_forced(key: SEXP, out: *mut SEXP, capacity: c_int) -> c_int {
+pub unsafe extern "C" fn r8_signature_forced(
+    key: SEXP,
+    out: *mut SEXP,
+    columns_of: *mut c_int,
+    capacity: c_int,
+) -> c_int {
     unwound(ABSENT, || {
         let Some(sig) = signature(key) else {
             return ABSENT;
         };
-        for (i, s) in sig.forced.iter().take(capacity.max(0) as usize).enumerate() {
-            unsafe { *out.add(i) = *s };
+        let capacity = capacity.max(0) as usize;
+        for (i, s) in sig.forced.iter().take(capacity).enumerate() {
+            unsafe {
+                *out.add(i) = *s;
+                *columns_of.add(i) = -1;
+            }
+        }
+        for slot in sig.slots.iter().filter(|s| s.at < capacity) {
+            if let Some(t) = slot.columns_of {
+                unsafe { *columns_of.add(slot.at) = t as c_int };
+            }
         }
         sig.forced.len() as c_int
     })
