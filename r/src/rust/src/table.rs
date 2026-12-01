@@ -2157,28 +2157,22 @@ fn renamed(x: &Robj, from: &Robj, to: &Robj) -> Result<Robj> {
 }
 
 /// The key of a missing cell, above every other.
-const LAST: u64 = u64::MAX;
+const LAST: u64 = rtemis_r8::rules::calc::MISSING_KEY;
+
+/// The key of a `NaN` that is no `NA`, above every number and below a missing
+/// cell.
+const NAN: u64 = rtemis_r8::rules::calc::NAN_KEY;
 
 /// A key of each cell of `x`, in whose order the cells are: numbers, dates, and
 /// date-times by value, logicals from `FALSE`, strings by code point, and factors by
-/// level; a missing cell and `NaN` last, also where the others descend.
+/// level; then `NaN`, then a missing cell, last also where the others descend. A
+/// double's key is the one that grouping takes (`rules::calc::double_key()`).
 fn sort_keys(x: SEXP, descending: bool) -> Vec<u64> {
     let n = xlen(x);
     let mut out: Vec<u64> = Vec::with_capacity(n);
     match sexptype(x) {
         SEXPTYPE::REALSXP => {
-            let key = |v: f64| {
-                if v.is_nan() {
-                    return LAST;
-                }
-                // Adding 0 makes one zero of the two.
-                let bits = (v + 0.0).to_bits();
-                if bits >> 63 == 1 {
-                    !bits
-                } else {
-                    bits | 1 << 63
-                }
-            };
+            let key = rtemis_r8::rules::calc::double_key;
             let p = unsafe { DATAPTR_OR_NULL(x) };
             if p.is_null() {
                 out.extend((0..n).map(|i| key(unsafe { REAL_ELT(x, i as R_xlen_t) })));
@@ -2213,9 +2207,9 @@ fn sort_keys(x: SEXP, descending: bool) -> Vec<u64> {
         }
     }
     if descending {
-        for k in out.iter_mut().filter(|k| **k != LAST) {
-            // No key but that of a missing cell is the greatest.
-            *k = LAST - 1 - *k;
+        for k in out.iter_mut().filter(|k| **k < NAN) {
+            // The keys of `NaN` and of a missing cell stay above every other.
+            *k = NAN - 1 - *k;
         }
     }
     out
@@ -3523,7 +3517,7 @@ fn r8_table_calc(
             crate::rview::element(&traced, name)
         };
         let (trace_name, trace_label) = (
-            field("name").as_str().unwrap_or("r8map").to_string(),
+            field("name").as_str().unwrap_or("R8::map").to_string(),
             field("label").as_str().unwrap_or("").to_string(),
         );
         let in_rust = |f: &QualifiedName| crate::message::in_rust(&f.to_string());
@@ -3700,7 +3694,7 @@ fn r8_table_plan(x: Robj, exprs: List, by: Robj, call: List) -> Result<Robj> {
             .as_integer()
             .map(|n| usize::try_from(n).unwrap_or(1).max(1))
             .unwrap_or(1);
-        let function = get("name").as_str().unwrap_or("r8map").to_string();
+        let function = get("name").as_str().unwrap_or("R8::map").to_string();
         let label = get("label").as_str().unwrap_or("").to_string();
         let planned = match rtemis_r8::rules::calc::planned(
             RView::Whole(unsafe { x.get() }),
@@ -3738,7 +3732,8 @@ fn r8_table_plan(x: Robj, exprs: List, by: Robj, call: List) -> Result<Robj> {
 /// The plan of a map of the typed function `typed` over the items of a list
 /// or a vector, whose calls a loop of R makes.
 ///
-/// @param name Character: The table function, `"r8map"`.
+/// @param name Character: The table function, by its qualified name,
+///   `"R8::map"`.
 /// @param typed Character: The typed function's qualified name.
 /// @param items Integer: The items.
 /// @return A list of `nodes`.
@@ -3775,7 +3770,7 @@ fn r8_plan_text(nodes: Robj, form: &str) -> Result<Robj> {
         nodes: crate::irde::from_r(unsafe { nodes.get() }).map_err(|e| Error::Other(e.0))?,
     };
     match form {
-        "mermaid" => Ok(rtemis_r8::plan::mermaid(&plan).into()),
+        "mermaid" => Ok(rtemis_r8::plan::mermaid(&plan, "R").into()),
         "headline" => Ok(rtemis_r8::plan::headline(&plan, "R").into()),
         "stages" => Ok(Strings::from_values(rtemis_r8::plan::stage_texts(&plan)).into()),
         other => Err(Error::Other(format!("no text `{other}` of a plan"))),

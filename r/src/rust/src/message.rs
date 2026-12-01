@@ -99,20 +99,22 @@ fn r8_map_message(phase: &str, fields: List) -> Result<List> {
         ),
         other => return Err(Error::Other(format!("no message `{other}`"))),
     };
-    Ok(list!(text = text, engine = place.engine().name()))
+    Ok(list!(text = text, engine = place.engine().name(HOST)))
 }
 
-/// The line of a message, `<timestamp> <text> [<caller>]`.
+/// The line of a message, `<timestamp> <text> [<caller>]`, the caller named as
+/// R names it: `[r8map]` for `R8::map`.
 ///
 /// @param timestamp Character: The time, as `"%Y-%m-%d %H:%M:%S"` writes it.
 /// @param text Character: The message.
-/// @param caller Character: The function that writes it, or `""`.
+/// @param caller Character: The qualified name of the function that writes
+///   it, such as `"R8::map"`, or `""`.
 /// @return Character.
 /// @keywords internal
 /// @noRd
 #[extendr]
 fn r8_message_line(timestamp: &str, text: &str, caller: &str) -> String {
-    line(timestamp, text, Some(caller))
+    line(timestamp, text, Some(caller), HOST)
 }
 
 /// The record of the refusal of the argument `arg`, given `x`, where the

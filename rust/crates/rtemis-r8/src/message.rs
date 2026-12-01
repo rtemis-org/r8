@@ -17,7 +17,8 @@ pub struct Event {
     pub phase: &'static str,
     /// The message.
     pub text: String,
-    /// The function that writes it, such as `"r8map"`.
+    /// The function that writes it, by its qualified name for a function of R8,
+    /// such as `"R8::map"`.
     pub caller: String,
 }
 
@@ -62,13 +63,13 @@ pub enum Engine {
 }
 
 impl Engine {
-    /// The engine's name for a host whose language is R: `"rust"`, `"r"`, or
-    /// `"rust+r"`.
-    pub fn name(self) -> &'static str {
+    /// The engine's name, of the host whose language is `host`: `"rust"`, the
+    /// host's language in lower case, such as `"r"`, or both, `"rust+r"`.
+    pub fn name(self, host: &str) -> String {
         match self {
-            Engine::Rust => "rust",
-            Engine::Host => "r",
-            Engine::Both => "rust+r",
+            Engine::Rust => "rust".to_string(),
+            Engine::Host => host.to_lowercase(),
+            Engine::Both => format!("rust+{}", host.to_lowercase()),
         }
     }
 }
@@ -129,11 +130,12 @@ pub struct Size {
 /// The text of the start of a long map of `label`:
 /// `r8map(): pkgr::f over 10 columns and 100,000 groups, 1,000,000 calls, in Rust`.
 pub fn map_started(label: &str, size: &Size, place: &Place, host: &str) -> String {
-    started("r8map", label, size, place, host)
+    started("R8::map", label, size, place, host)
 }
 
-/// The text of the start of the work of `function`, as [`map_started`]
-/// writes it for `r8map`.
+/// The text of the start of the work of `function`, a qualified name, as
+/// [`map_started`] writes it for `R8::map`, which the host names
+/// ([`crate::problem::function_as`]).
 pub(crate) fn started(
     function: &str,
     label: &str,
@@ -161,7 +163,11 @@ pub(crate) fn started(
         .calls
         .map(|n| format!(", {}", counted(n, "call", "calls")))
         .unwrap_or_default();
-    format!("{function}(): {label}{over}{calls}, {}", place.text(host))
+    format!(
+        "{}(): {label}{over}{calls}, {}",
+        crate::problem::function_as(function, host),
+        place.text(host)
+    )
 }
 
 /// The text of the end of a long map: its wall time, the CPU time of the
@@ -169,7 +175,8 @@ pub(crate) fn started(
 /// `r8map(): completed in 3.3 s, CPU 3.2 s of 1 thread, in Rust`.
 pub fn map_ended(wall: f64, cpu: f64, threads: u64, place: &Place, host: &str) -> String {
     format!(
-        "r8map(): completed in {} s, CPU {} s of {}, {}",
+        "{}(): completed in {} s, CPU {} s of {}, {}",
+        crate::problem::function_as("R8::map", host),
         seconds(wall),
         seconds(cpu),
         counted(threads, "thread", "threads"),
@@ -182,26 +189,28 @@ pub fn map_ended(wall: f64, cpu: f64, threads: u64, place: &Place, host: &str) -
 /// the most memory that the process held, and the languages of R8's work,
 /// where the expression ran a table function of R8:
 /// `r8bench(): 3.3 s, CPU 3.2 s (1.0 of 4 threads), memory peak 1.2 GiB, in Rust`.
-/// A time under 1 s is in milliseconds.
+/// A time under 1 s is in milliseconds. `host` names the host's language.
 pub fn bench_ended(
     wall: f64,
     cpu: f64,
     threads: u64,
     peak: Option<u64>,
     engine: Option<Engine>,
+    host: &str,
 ) -> String {
     let ratio = if wall > 0.0 { cpu / wall } else { 0.0 };
     let memory = peak
         .map(|p| format!(", memory peak {}", bytes(p)))
         .unwrap_or_default();
     let place = match engine {
-        Some(Engine::Rust) => ", in Rust",
-        Some(Engine::Host) => ", in R",
-        Some(Engine::Both) => ", in Rust and R",
-        None => "",
+        Some(Engine::Rust) => ", in Rust".to_string(),
+        Some(Engine::Host) => format!(", in {host}"),
+        Some(Engine::Both) => format!(", in Rust and {host}"),
+        None => String::new(),
     };
     format!(
-        "r8bench(): {}, CPU {} ({ratio:.1} of {}){memory}{place}",
+        "{}(): {}, CPU {} ({ratio:.1} of {}){memory}{place}",
+        crate::problem::function_as("R8::bench", host),
         duration(wall),
         duration(cpu),
         counted(threads, "thread", "threads"),
@@ -227,11 +236,15 @@ fn bytes(n: u64) -> String {
     }
 }
 
-/// The line of a message, `<timestamp> <text> [<caller>]`; without a caller,
-/// the timestamp and the text.
-pub fn line(timestamp: &str, text: &str, caller: Option<&str>) -> String {
+/// The line of a message, `<timestamp> <text> [<caller>]`, the caller as the
+/// host of the language `host` names it; without a caller, the timestamp and
+/// the text.
+pub fn line(timestamp: &str, text: &str, caller: Option<&str>, host: &str) -> String {
     match caller.filter(|c| !c.is_empty()) {
-        Some(c) => format!("{timestamp} {text} [{c}]"),
+        Some(c) => format!(
+            "{timestamp} {text} [{}]",
+            crate::problem::function_as(c, host)
+        ),
         None => format!("{timestamp} {text}"),
     }
 }
@@ -316,7 +329,7 @@ mod tests {
         let p = place(Path::Rust, &[("pkgr::spread", true)]);
         assert_eq!((p.engine(), p.text("R")), (Engine::Rust, "in Rust".into()));
         let p = place(Path::Rust, &[("pkgr::a", false), ("pkgr::b", true)]);
-        assert_eq!(p.engine().name(), "rust+r");
+        assert_eq!(p.engine().name("R"), "rust+r");
         assert_eq!(p.text("R"), "in Rust, with the body of `pkgr::a` in R");
         let p = place(Path::Host, &[("pkgr::a", true), ("pkgr::b", true)]);
         assert_eq!(
@@ -344,15 +357,20 @@ mod tests {
             "r8map(): completed in 3.3 s, CPU 3.2 s of 1 thread, in Rust"
         );
         assert_eq!(
-            line("2026-11-27 10:04:12", "r8map(): completed", Some("r8map")),
+            line(
+                "2026-11-27 10:04:12",
+                "r8map(): completed",
+                Some("R8::map"),
+                "R"
+            ),
             "2026-11-27 10:04:12 r8map(): completed [r8map]"
         );
         assert_eq!(
-            bench_ended(3.31, 3.2, 4, Some(1_300_000_000), Some(Engine::Both)),
+            bench_ended(3.31, 3.2, 4, Some(1_300_000_000), Some(Engine::Both), "R"),
             "r8bench(): 3.3 s, CPU 3.2 s (1.0 of 4 threads), memory peak 1.2 GiB, in Rust and R"
         );
         assert_eq!(
-            bench_ended(0.05, 0.0, 1, None, None),
+            bench_ended(0.05, 0.0, 1, None, None, "R"),
             "r8bench(): 50 ms, CPU 0.00 ms (0.0 of 1 thread)"
         );
         assert_eq!(duration(0.000_514), "0.51 ms");

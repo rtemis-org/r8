@@ -1582,7 +1582,7 @@ r8set <- function(x, columns, by = NULL, n_threads = NULL) {
   }
   if (length(columns) == 0L) {
     if (explaining()) {
-      table_calc(x, list(), character(), FALSE, n_threads, "r8set")
+      table_calc(x, list(), character(), FALSE, n_threads, "R8::set")
     }
     if (previewing()) {
       preview_table(x, names(x), nrow(x))
@@ -1609,7 +1609,7 @@ r8set <- function(x, columns, by = NULL, n_threads = NULL) {
   units <- NULL
   if (explaining() && !any(computed)) {
     # A table of R's vectors alone: the plan of its checks and its assembly.
-    table_calc(x, list(), by %||% character(), FALSE, n_threads, "r8set")
+    table_calc(x, list(), by %||% character(), FALSE, n_threads, "R8::set")
   }
   facts <- NULL
   finite <- NULL
@@ -1623,7 +1623,7 @@ r8set <- function(x, columns, by = NULL, n_threads = NULL) {
       by %||% character(),
       FALSE,
       n_threads,
-      "r8set"
+      "R8::set"
     )
     columns[computed] <- res[["columns"]]
     units <- stats::setNames(res[["units"]], keys[computed])
@@ -1852,7 +1852,7 @@ r8summarize <- function(x, columns, by = NULL, n_threads = NULL) {
       lapply(columns, function(cl) unclass(cl)[["flags"]])
     )
   }
-  res <- table_calc(x, columns, by, TRUE, n_threads, "r8summarize")
+  res <- table_calc(x, columns, by, TRUE, n_threads, "R8::summarize")
   out <- summary_table(
     x,
     by,
@@ -1939,9 +1939,10 @@ summary_table <- function(x, by, first, columns, units, names, flags = NULL) {
 #' `r8.progress` to a list of three functions: `begin(total, label, kind)`, which
 #' gives a handle, `update(handle, current)`, and `end(handle, status)`, with the
 #' status `"completed"`, `"failed"`, or `"aborted"`. The total is the calls of `f`, the
-#' label its name, and the kind `"r8map"`; on a table, the total is the groups
-#' times the columns. `begin` is called once the map has run for 0.2 s, so that a
-#' shorter map reports nothing, and `update` about every 0.05 to 0.2 s. Without the
+#' label its name, and the kind `"R8::map"`, the function's qualified name; on a
+#' table, the total is the groups times the columns. `begin` is called once the
+#' map has run for 0.2 s, so that a shorter map reports nothing, and `update`
+#' about every 0.05 to 0.2 s. Without the
 #' option, its default, a map reports nothing. A hook with the function
 #' `stages(handle, plan)` receives, before `end`, the plan of the map's run, the
 #' `r8_plan` of [r8explain()] with each stage's status and times, as [r8bench()]
@@ -1956,8 +1957,9 @@ summary_table <- function(x, by, first, columns, units, names, flags = NULL) {
 #' `2026-11-27 10:04:15 r8map(): completed in 3.3 s, CPU 3.2 s of 1 thread, in Rust [r8map]`.
 #' The lines are messages, which `suppressMessages()` silences. A hook in
 #' `r8.progress` with a fourth function, `message(event)`, receives each as a
-#' list of `level`, `phase` (`"start"` or `"end"`), `text`, `caller`, and `time`;
-#' a hook without one receives `begin` and `end` in their place.
+#' list of `level`, `phase` (`"start"` or `"end"`), `text`, `caller`, the
+#' qualified name `"R8::map"`, and `time`; a hook without one receives `begin`
+#' and `end` in their place.
 #'
 #' @section Tables:
 #' `r8map(x, f, columns, by)` gives one row for each group of the rows of `x` by
@@ -2060,8 +2062,10 @@ declare_map <- function(ns) {
       verbosity = arg(type_integer(min = 0L), default = 1L)
     )
   )
+  # Declared as `map` in the namespace `R8`, as records and plans name it, and
+  # bound in R as `r8map`.
   r8map <- generic(
-    "r8map",
+    "map",
     read_params(as.list(declared)[-1L], environment()),
     description = "`f` of each item of `x`, in the container of its return type.",
     dispatch = c("x", "f")
@@ -2238,7 +2242,7 @@ map_calc_run <- function(x, f, columns, by, n_threads, report = NULL) {
     by,
     TRUE,
     n_threads,
-    "r8map",
+    "R8::map",
     functions = unclass(f)[["functions"]],
     report = report
   )
@@ -2442,7 +2446,7 @@ map_progress <- function(
     text <- r8_map_message(phase, c(list(label = label), place, fields))[[
       "text"
     ]]
-    .message(text, "r8map", phase)
+    .message(text, "R8::map", phase)
   }
   # The size at a report, when the total of the calls is known.
   size_now <- function() {
@@ -2463,7 +2467,7 @@ map_progress <- function(
   # At the first report after 0.2 s.
   gate <- function() {
     if (progress && !begun) {
-      handle <<- hook[["begin"]](total, label, "r8map")
+      handle <<- hook[["begin"]](total, label, "R8::map")
       begun <<- TRUE
     }
     if (talk && !said) {
@@ -2669,7 +2673,7 @@ map_items <- function(x, f, columns, by, args, n_threads, verbosity) {
   sig <- map_signature(f, args)
   if (explaining()) {
     explained(
-      r8_list_plan("r8map", sig[["name"]], length(x)),
+      r8_list_plan("R8::map", sig[["name"]], length(x)),
       functions = stats::setNames(list(f), sig[["name"]])
     )
   }

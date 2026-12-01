@@ -301,12 +301,22 @@ impl Hasher for Mix {
 type MixMap<K, V> = HashMap<K, V, BuildHasherDefault<Mix>>;
 
 /// The key of a missing cell, which orders last.
-const MISSING_KEY: u64 = u64::MAX;
+pub const MISSING_KEY: u64 = u64::MAX;
 
-/// A key of a double that orders as the numbers: `-0` and `0` are one key.
-fn double_key(x: f64) -> u64 {
-    if x.is_nan() {
+/// The key of a `NaN` that is no `NA`, which orders after every number and
+/// before a missing cell.
+pub const NAN_KEY: u64 = u64::MAX - 1;
+
+/// The key of a double in the order of grouping and of `r8sort()`: the
+/// numbers by value, `-0` and `0` one key, then `NaN` ([`NAN_KEY`]), then
+/// R's `NA` ([`crate::access::is_na_real()`], [`MISSING_KEY`]). A cell whose
+/// state is missing takes [`MISSING_KEY`] whatever its bits.
+pub fn double_key(x: f64) -> u64 {
+    if crate::access::is_na_real(x) {
         return MISSING_KEY;
+    }
+    if x.is_nan() {
+        return NAN_KEY;
     }
     let bits = (x + 0.0).to_bits();
     if bits >> 63 == 1 {
@@ -321,10 +331,9 @@ fn integer_key(x: i64) -> u64 {
     (x as u64) ^ (1 << 63)
 }
 
-/// The rows whose numbers among the key columns are a negative zero or a
-/// `NaN` that is no `NA`, which share a group with `0` and `NA`; `None` where
-/// no row is. Only a column of doubles holds such a number, so the others are
-/// not read.
+/// The rows whose numbers among the key columns are a negative zero, which
+/// shares a group with `0`; `None` where no row is. Only a column of doubles
+/// holds such a number, so the others are not read.
 fn odd_keys<'a, A: Access<'a>>(eval: &Eval<'a, A>, keys: usize, rows: usize) -> Option<Vec<bool>> {
     let mut odd: Option<Vec<bool>> = None;
     for k in (0..keys).filter(|&k| eval.is_double(k)) {
@@ -334,7 +343,7 @@ fn odd_keys<'a, A: Access<'a>>(eval: &Eval<'a, A>, keys: usize, rows: usize) -> 
                 for (i, &v) in x.all().iter().enumerate() {
                     let missing =
                         s.as_ref().is_some_and(|s| s[i] != 0) || crate::access::is_na_real(v);
-                    if !missing && ((v == 0.0 && v.is_sign_negative()) || v.is_nan()) {
+                    if !missing && v == 0.0 && v.is_sign_negative() {
                         odd.get_or_insert_with(|| vec![false; rows])[lo + i] = true;
                     }
                 }
@@ -378,7 +387,7 @@ fn column_keys<'a, A: Access<'a>>(eval: &Eval<'a, A>, k: usize, rows: usize) -> 
             Block::Number(x, s) => numbers.extend(
                 x.all().iter().enumerate().map(
                     |(i, &v)| {
-                        if state(&s, i) != 0 { f64::NAN } else { v }
+                        if state(&s, i) != 0 { NA_NUMBER } else { v }
                     },
                 ),
             ),
@@ -431,14 +440,15 @@ fn column_keys<'a, A: Access<'a>>(eval: &Eval<'a, A>, k: usize, rows: usize) -> 
         }
     }
     if !numbers.is_empty() {
-        // Whole numbers as integers, whose keys are dense; others as doubles.
+        // Whole numbers as integers, whose keys are dense; others as doubles;
+        // `NaN` and a missing cell by their own keys.
         let whole = numbers
             .iter()
             .all(|v| v.is_nan() || (v.fract() == 0.0 && v.abs() < 9.0e15));
         out = numbers
             .iter()
             .map(|&v| match v {
-                v if v.is_nan() => MISSING_KEY,
+                v if v.is_nan() => double_key(v),
                 v if whole => integer_key(v as i64),
                 v => double_key(v),
             })
@@ -775,15 +785,15 @@ fn group_ids(keys: &[Vec<u64>], rows: usize) -> Groups {
     for key in keys {
         let (lo, hi) = key
             .iter()
-            .filter(|&&k| k != MISSING_KEY)
+            .filter(|&&k| k < NAN_KEY)
             .fold((u64::MAX, 0u64), |(lo, hi), &k| (lo.min(k), hi.max(k)));
-        // The places of the key's values, and one for a missing cell; the
-        // range in 64 bits, so that a target of 32 bits takes the hash where it
-        // does not fit.
+        // The places of the key's values, then one for `NaN` and one for a
+        // missing cell; the range in 64 bits, so that a target of 32 bits takes
+        // the hash where it does not fit.
         let width = if lo > hi {
-            Some(1)
+            Some(2)
         } else {
-            usize::try_from(hi - lo).ok().and_then(|w| w.checked_add(2))
+            usize::try_from(hi - lo).ok().and_then(|w| w.checked_add(3))
         };
         let direct = width.filter(|&w| {
             sorted
@@ -792,12 +802,10 @@ fn group_ids(keys: &[Vec<u64>], rows: usize) -> Groups {
                     .is_some_and(|n| n <= DIRECT.max(2 * rows))
         });
         if let Some(width) = direct {
-            let place = |k: u64| {
-                if k == MISSING_KEY {
-                    width - 1
-                } else {
-                    (k - lo) as usize
-                }
+            let place = |k: u64| match k {
+                MISSING_KEY => width - 1,
+                NAN_KEY => width - 2,
+                k => (k - lo) as usize,
             };
             // Each place in use, by the group so far and the key's value,
             // takes its rank among those in use, which orders as the keys.

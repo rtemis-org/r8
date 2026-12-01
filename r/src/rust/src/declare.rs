@@ -724,7 +724,13 @@ fn r8_no_method(
             .collect();
     let args = dispatch_args(&types, &chains)?;
     let s = rtemis_r8::problem::RSyntax;
-    let mut d = rtemis_r8::diagnostic::dispatch::no_method(&*docs, t, &method, &impls, &args, &s);
+    // The method as R calls it: a generic of R8, `R8::map`, is `r8map`.
+    let called = if t.generic {
+        rtemis_r8::problem::r::r_function(&format!("{}::{}", tr.namespace, &*method))
+    } else {
+        method.to_string()
+    };
+    let mut d = rtemis_r8::diagnostic::dispatch::no_method(&*docs, t, &called, &impls, &args, &s);
     for (class, function, gloss) in [
         (
             "r8_function",

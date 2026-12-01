@@ -92,7 +92,7 @@ test_that("the call's node holds the call, R8's version, and the plan hash", {
   root <- plan$nodes[[1L]]
   expect_identical(root$node_id, "s1")
   expect_null(root$parent_id)
-  expect_identical(root$kind, "r8map")
+  expect_identical(root$kind, "R8::map")
   expect_identical(root$label, q)
   expect_identical(root$meta$call, "r8map(m, spread, by = \"combo\")")
   expect_identical(
@@ -100,7 +100,7 @@ test_that("the call's node holds the call, R8's version, and the plan hash", {
     as.character(utils::packageVersion("R8"))
   )
   expect_identical(root$meta$platform, R.version$platform)
-  expect_identical(root$meta$format, 1L)
+  expect_identical(root$meta$format, 2L)
   expect_match(root$meta$plan_hash, "^sha256:[0-9a-f]{64}$")
   expect_identical(root$meta$functions[[1L]]$name, q)
   expect_identical(root$meta$functions[[1L]]$language, "r")
@@ -141,7 +141,7 @@ test_that("a summary, a computed column, and a list have their own stages", {
     stages_of(s),
     c("check", "compile", "group", "aggregate", "assemble")
   )
-  expect_identical(s$nodes[[1L]]$kind, "r8summarize")
+  expect_identical(s$nodes[[1L]]$kind, "R8::summarize")
   expect_identical(s$engine, "rust")
   r <- r8explain(r8set(m, list(ratio = calc(auc / brier))))
   expect_identical(stages_of(r), c("check", "compile", "evaluate", "assemble"))
@@ -187,7 +187,7 @@ test_that("the arguments run before the call, and only the call is explained", {
     spread,
     columns = "ratio"
   ))
-  expect_identical(plan$nodes[[1L]]$kind, "r8map")
+  expect_identical(plan$nodes[[1L]]$kind, "R8::map")
   expect_identical(calls, 0L)
   expect_identical(
     as.data.frame(plan)[["label"]][[3L]],

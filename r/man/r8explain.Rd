@@ -32,9 +32,10 @@ An \code{r8_plan}: a list of \code{engine}, the languages of the call's work,
 \code{"rust"}, \code{"r"}, or \code{"rust+r"}; \code{headline}, the call's summary in the words
 of \code{r8map()}'s start line; and \code{nodes}, the call's node, then one node for
 each stage, each with the members of rtemis's session records: \code{node_id}
-(\code{"s1"}, \code{"s2"}, ...), \code{parent_id}, \code{kind} (the function, then \code{"r8.check"},
-\code{"r8.compile"}, ...), \code{label}, \code{status} (\code{"pending"}), \code{t_start}, \code{t_end},
-and \code{meta}. The call's \code{meta} holds the call, R8's version, the record's
+(\code{"s1"}, \code{"s2"}, ...), \code{parent_id}, \code{kind} (the function's qualified name,
+such as \code{"R8::map"}, then \code{"r8.check"}, \code{"r8.compile"}, ...), \code{label},
+\code{status} (\code{"pending"}), \code{t_start}, \code{t_end}, and \code{meta}. The call's \code{meta}
+holds the call, R8's version, the record's
 format, the plan hash, the threads, the platform, and each typed function's
 name and body's language with its body's identity: the package and its
 version, or, for a function of no package, \code{body_hash}, the SHA-256 of its

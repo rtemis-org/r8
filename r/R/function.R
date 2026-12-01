@@ -180,23 +180,20 @@ new_function <- function(
 function_params <- function(fn) {
   fmls <- formals(fn)
   nms <- names(fmls) %||% character()
-  exprs <- lapply(seq_along(fmls), function(i) {
+  exprs <- vector("list", length(fmls))
+  given <- nms
+  for (i in seq_along(fmls)) {
     if (identical(nms[[i]], "...")) {
-      return("...")
+      exprs[[i]] <- "..."
+      given[[i]] <- ""
+    } else if (identical(fmls[[i]], quote(expr = ))) {
+      exprs[[i]] <- as.name(nms[[i]])
+      given[[i]] <- ""
+    } else {
+      exprs[i] <- list(fmls[[i]])
     }
-    if (identical(fmls[[i]], quote(expr = ))) {
-      return(as.name(nms[[i]]))
-    }
-    fmls[[i]]
-  })
-  bare <- vapply(
-    seq_along(fmls),
-    function(i) {
-      identical(nms[[i]], "...") || identical(fmls[[i]], quote(expr = ))
-    },
-    NA
-  )
-  names(exprs) <- ifelse(bare, "", nms)
+  }
+  names(exprs) <- given
   read_params(exprs, environment(fn), generic = FALSE)
 } # /R8::function_params
 

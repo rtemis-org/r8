@@ -8,6 +8,22 @@
 use crate::rules::Shown;
 
 pub mod r;
+
+/// The name that the host `host`, by its language's name, gives the function of
+/// the qualified name `qualified`: R's ([`r::r_function`], `r8map` for
+/// `R8::map`) where the host is R, and the name within the namespace for any
+/// other host. A name without a namespace, such as a host's own function, is
+/// the name given. Data names R8's functions by their qualified names, and text
+/// for a person writes them through this function.
+pub fn function_as(qualified: &str, host: &str) -> String {
+    if host.eq_ignore_ascii_case("r") {
+        return r::r_function(qualified);
+    }
+    qualified
+        .rsplit_once("::")
+        .map_or(qualified, |(_, name)| name)
+        .to_string()
+}
 pub use r::RSyntax;
 
 /// The number of allowed values a message lists before it counts the rest.

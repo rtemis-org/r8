@@ -1,6 +1,7 @@
 # R8 0.7.0
 
 - `r8select()` is a typed function, `R8::select`, whose body is in Rust: `print(r8select)` shows its types, `r8to_json_schema(r8select)` writes its schema, and a call takes about a third of the time. A column asked for twice, an argument that is no table, and positions in place of names fail as typed arguments, with the names at those positions as the suggestion.
+- Data name R8's functions by their qualified names, as records do, and text by their names in R: the root node of a plan of `r8explain()` and `r8bench()` has the kind `R8::map`, `R8::summarize`, or `R8::set`, and a plan's format is 2; the kind that the function `begin()` of a progress hook receives, and the `caller` of a message event, are `R8::map`.
 - `arg(..., columns_of = "x")` declares that a parameter's strings name columns of the earlier table parameter `x`; the schema writes it as `x-r8.columns_of`, and `print()` shows it. On R 4.6, bare names of columns in such an argument raise `index_reads_column` with the names as strings, and positions in its place close the error with the names at those positions. Records of declarations have format 12; packages built with an earlier R8 are reinstalled.
 - `new_trait(name, methods = list())` declares a trait without methods, which marks a family of types that `type_dyn()` reads by `tag`.
 - The standard trait `Table`, which R8 implements for every table type and no other package implements: a parameter of `type_dyn(Table)` takes a value of any table and no data frame, and an impl of `Table` is refused with `impl_sealed`.
@@ -81,10 +82,11 @@
 - `r8map()` checks the constants of `args` against their parameters before its first call, and refuses a matrix, an array, a factor, a `Date`, and a `POSIXct` with the conversions that map them.
 - `options(r8.math = "portable")` computes powers other than `x^2`, `exp()`, and `log()` of R8's expressions with the Rust crate `libm`, the same bits on every platform; the default, `"platform"`, gives R's results on the same machine.
 - A comparison with `null` in a rule written in JSONLogic is refused, as in R, with `is_null` the test of an absent field; `v == -NA`, `v == NA + 1`, and `c(1, NA)` in a rule are refused as a comparison with `NA` is.
-- The key of a group of `0` and `-0`, or of `NA` and `NaN`, is `0` and `NA`, whatever the order of its rows; a sum whose exact value is the largest double is exact in every order of its rows.
+- The key of a group of `0` and `-0` is `0`, whatever the order of its rows; a sum whose exact value is the largest double is exact in every order of its rows.
+- `NaN` in a key column is a group of its own in `r8summarize()`, `r8set(by)`, and `r8map(by)`, after the groups of numbers and before the group of missing cells, as R8.io's counts of distinct values count it; `r8sort()` orders `NaN` before `NA`, last in both directions.
 - `rbind()` of tables whose facts differ names the column and the fact.
 - A function of a package that does not register its declarations names `R8::r8register()`, and one whose package does not load gives the reason.
-- `.message(text, caller)` writes a message of R8, or of a package built on R8, as `r8map()` writes its own: to `message(event)` of the hook `r8.progress`, or by `message()` as `<timestamp> <text> [<caller>]`.
+- `.message(text, caller)` writes a message of R8, or of a package built on R8, as `r8map()` writes its own: to `message(event)` of the hook `r8.progress`, or by `message()` as `<timestamp> <text> [<caller>]`, where `caller` is the function's qualified name, such as `R8io::read_table`, which the line writes as R names it, `r8read_table`.
 - A rule and a computed expression print, and appear in errors and reports, in the notation of R8's rules in every host: binary operators between spaces, numbers in their shortest exact form without an integer suffix, and a name that is not an identifier in backticks: `a / 2 > 100000`, `n >= 100`, `` `Sepal.Length` > 5 ``.
 - The error of an unknown column names the nearest column by the edit distance of names, in a table of any size, and lists the columns of a table of at most 8.
 - `r8set(x, columns)` takes a named list of columns alone; `as.list(y)` gives the columns of another table or data frame `y`, which itself is refused with that call.

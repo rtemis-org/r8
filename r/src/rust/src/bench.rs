@@ -113,6 +113,7 @@ fn r8_bench_line(wall: f64, cpu: f64, threads: i32, peak: f64, engine: &str) -> 
         u64::try_from(threads).unwrap_or(1).max(1),
         peak,
         engine,
+        "R",
     )
 }
 

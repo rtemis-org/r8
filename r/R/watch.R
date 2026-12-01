@@ -109,21 +109,20 @@ watch_leave <- function() {
 # %% table_call ----
 #' The call of the table function that the user wrote
 #'
-#' @return The innermost call of `r8map()`, `r8summarize()`, or `r8set()` on
-#'   the stack, or `NULL`.
+#' @return The call of the innermost frame on the stack whose function is
+#'   `r8map()`, `r8summarize()`, or `r8set()`, by identity, under any name that
+#'   the call gives it; or `NULL`.
 #'
 #' @keywords internal
 #' @noRd
 table_call <- function() {
-  calls <- sys.calls()
-  names <- c("r8map", "r8summarize", "r8set")
-  for (i in rev(seq_along(calls))) {
-    head <- calls[[i]][[1L]]
-    if (is.call(head) && identical(head[[1L]], as.name("::"))) {
-      head <- head[[3L]]
-    }
-    if (is.name(head) && as.character(head) %in% names) {
-      return(calls[[i]])
+  functions <- list(r8map, r8summarize, r8set)
+  for (i in rev(seq_len(sys.nframe()))) {
+    f <- sys.function(i)
+    for (g in functions) {
+      if (identical(f, g)) {
+        return(sys.call(i))
+      }
     }
   }
   NULL
@@ -201,7 +200,7 @@ watch_items <- function(name, items, functions) {
   start <- .r8_watch[["start"]] %||% r8_clock()
   before <- r8_clock() - start
   .r8_watch[["pending"]] <- list(
-    nodes = r8_list_plan("r8map", name, items)[["nodes"]],
+    nodes = r8_list_plan("R8::map", name, items)[["nodes"]],
     before = before,
     functions = functions
   )

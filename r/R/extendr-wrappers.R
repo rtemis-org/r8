@@ -999,11 +999,13 @@ r8_body_in_rust <- function(qnames) .Call(wrap__r8_body_in_rust, qnames)
 #' @noRd
 r8_map_message <- function(phase, fields) .Call(wrap__r8_map_message, phase, fields)
 
-#' The line of a message, `<timestamp> <text> [<caller>]`.
+#' The line of a message, `<timestamp> <text> [<caller>]`, the caller named as
+#' R names it: `[r8map]` for `R8::map`.
 #'
 #' @param timestamp Character: The time, as `"%Y-%m-%d %H:%M:%S"` writes it.
 #' @param text Character: The message.
-#' @param caller Character: The function that writes it, or `""`.
+#' @param caller Character: The qualified name of the function that writes
+#'   it, such as `"R8::map"`, or `""`.
 #' @return Character.
 #' @keywords internal
 #' @noRd
@@ -1339,7 +1341,8 @@ r8_table_plan <- function(x, exprs, by, call) .Call(wrap__r8_table_plan, x, expr
 #' The plan of a map of the typed function `typed` over the items of a list
 #' or a vector, whose calls a loop of R makes.
 #'
-#' @param name Character: The table function, `"r8map"`.
+#' @param name Character: The table function, by its qualified name,
+#'   `"R8::map"`.
 #' @param typed Character: The typed function's qualified name.
 #' @param items Integer: The items.
 #' @return A list of `nodes`.

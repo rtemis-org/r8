@@ -12,14 +12,16 @@
 #' list of `level` (`"info"`), `phase`, `text`, `caller`, and `time`.
 #'
 #' @param text Character: The message, which a function of R8 words.
-#' @param caller Character: The function that writes it, such as `"r8read_table"`.
+#' @param caller Character: The qualified name of the function that writes it,
+#'   such as `"R8io::read_table"`, which the line writes as R names it,
+#'   `r8read_table`.
 #' @param phase Character \{"start", "end"\}: The moment of the work that the message
 #'   marks.
 #'
 #' @return `NULL`, invisibly.
 #'
 #' @examples
-#' .message("2 columns read.", "r8read_table")
+#' .message("2 columns read.", "R8io::read_table")
 #'
 #' @keywords internal
 #' @export

@@ -56,12 +56,12 @@ pub fn distinct_times(x: &[i64], missing: i64) -> u64 {
     seen.len() as u64
 }
 
-/// The number of distinct doubles of `x` other than R's missing value, whose bits
-/// are [`crate::abi::NA_DOUBLE_BITS`].
+/// The number of distinct doubles of `x` other than R's missing value
+/// ([`crate::access::is_na_real()`]).
 pub fn distinct_doubles(x: &[f64]) -> u64 {
     let mut seen: HashSet<u64> = HashSet::new();
     for &v in x {
-        if v.to_bits() == crate::abi::NA_DOUBLE_BITS {
+        if crate::access::is_na_real(v) {
             continue;
         }
         seen.insert(double_key(v));

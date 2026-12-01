@@ -143,8 +143,10 @@ frame_function <- function(f) {
       return(attr(f, "r8_function"))
     }
     if (any(cls == "r8_generic")) {
-      return(r8_qualified_names(
+      # The generic's qualified name, the namespace of its trait and its method.
+      return(paste0(
         sub("::[^:]*$", "", attr(f, "r8_trait")),
+        "::",
         attr(f, "r8_method")
       ))
     }

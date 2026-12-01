@@ -872,9 +872,8 @@ pub struct Groups {
     /// The first row of each group.
     pub first: Vec<u32>,
     /// The row of each group whose keys a summary shows: the first whose
-    /// numbers are neither a negative zero nor a `NaN` that is no `NA`, or the
-    /// first row, so that the keys of a group do not depend on the order of its
-    /// rows.
+    /// numbers hold no negative zero, or the first row, so that the keys of a
+    /// group of `0` and `-0` do not depend on the order of its rows.
     pub shown: Vec<u32>,
     /// The number of rows of each group.
     sizes: Vec<u32>,

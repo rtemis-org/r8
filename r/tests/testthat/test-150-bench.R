@@ -107,7 +107,7 @@ test_that("each table function of the expression leaves its plan", {
   })
   expect_identical(
     vapply(b$plans, function(p) p$nodes[[1L]]$kind, ""),
-    c("r8set", "r8summarize")
+    c("R8::set", "R8::summarize")
   )
   stages <- as.data.frame(b$plans[[1L]])
   expect_identical(

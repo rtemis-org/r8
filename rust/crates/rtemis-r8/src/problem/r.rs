@@ -207,11 +207,15 @@ pub fn r_function(qualified: &str) -> String {
 
 /// The qualified name of the function that R names `name` in the namespace
 /// `namespace`, the inverse of [`r_function`]: `r8upcast` in `R8` is
-/// `R8::upcast`, `type_double` is `R8::double`, and `impl` is `R8::impl`. A
+/// `R8::upcast`, `type_double` is `R8::double`, and `impl` is `R8::impl`; in
+/// a namespace other than R8's and R8.io's, `name` is the name within it. A
 /// name that holds `::` is qualified already.
 pub fn qualified(namespace: &str, name: &str) -> String {
     if name.contains("::") {
         return name.to_string();
+    }
+    if !NAMESPACES.contains(&namespace) {
+        return format!("{namespace}::{name}");
     }
     let short = match name.strip_prefix("type_") {
         Some(t) if namespace == "R8" && FIELD_TYPES.contains(&t) => t,
@@ -447,12 +451,21 @@ mod tests {
             ("R8", "new_struct", "R8::new_struct"),
             ("R8io", "r8infer", "R8io::infer"),
             ("R8", "demo::Vitals", "demo::Vitals"),
+            ("demo", "r8helper", "demo::r8helper"),
         ] {
             assert_eq!(qualified(ns, r), q, "{r}");
             assert_eq!(
                 r_function(&qualified(ns, r)),
                 r.rsplit("::").next().unwrap()
             );
+        }
+        for (q, host, name) in [
+            ("R8::map", "R", "r8map"),
+            ("R8::map", "python", "map"),
+            ("demo::spread", "R", "spread"),
+            ("spread", "python", "spread"),
+        ] {
+            assert_eq!(crate::problem::function_as(q, host), name, "{q} in {host}");
         }
     }
 

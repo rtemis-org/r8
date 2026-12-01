@@ -397,11 +397,18 @@ GENERIC_BODY_CALLS <- c(
 #' @keywords internal
 #' @noRd
 check_base_names <- function(env, method) {
-  for (n in GENERIC_BODY_CALLS) {
-    if (!identical(get(n, envir = env, mode = "function"), get(n, baseenv()))) {
+  found <- mget(
+    GENERIC_BODY_CALLS,
+    envir = env,
+    mode = "function",
+    inherits = TRUE
+  )
+  base <- mget(GENERIC_BODY_CALLS, envir = baseenv())
+  for (i in seq_along(found)) {
+    if (!identical(found[[i]], base[[i]])) {
       r8_fail(
         "check_base_names",
-        n = n,
+        n = GENERIC_BODY_CALLS[[i]],
         method = method
       )
     }

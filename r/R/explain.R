@@ -80,9 +80,10 @@ explained <- function(plan, x = NULL, functions = NULL) {
 #'   `"rust"`, `"r"`, or `"rust+r"`; `headline`, the call's summary in the words
 #'   of `r8map()`'s start line; and `nodes`, the call's node, then one node for
 #'   each stage, each with the members of rtemis's session records: `node_id`
-#'   (`"s1"`, `"s2"`, ...), `parent_id`, `kind` (the function, then `"r8.check"`,
-#'   `"r8.compile"`, ...), `label`, `status` (`"pending"`), `t_start`, `t_end`,
-#'   and `meta`. The call's `meta` holds the call, R8's version, the record's
+#'   (`"s1"`, `"s2"`, ...), `parent_id`, `kind` (the function's qualified name,
+#'   such as `"R8::map"`, then `"r8.check"`, `"r8.compile"`, ...), `label`,
+#'   `status` (`"pending"`), `t_start`, `t_end`, and `meta`. The call's `meta`
+#'   holds the call, R8's version, the record's
 #'   format, the plan hash, the threads, the platform, and each typed function's
 #'   name and body's language with its body's identity: the package and its
 #'   version, or, for a function of no package, `body_hash`, the SHA-256 of its

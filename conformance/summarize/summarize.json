@@ -80,6 +80,32 @@
           }
         ],
         "open": true
+      },
+      {
+        "kind": "table",
+        "name": "Readings",
+        "description": "",
+        "version": 1,
+        "columns": [
+          {
+            "name": "k",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "double",
+                "nan": true
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "v",
+            "type": {
+              "kind": "double"
+            },
+            "description": ""
+          }
+        ]
       }
     ],
     "functions": [
@@ -668,6 +694,133 @@
           "n": {
             "kind": "integer",
             "cells": []
+          }
+        }
+      }
+    },
+    {
+      "id": "summary-by-a-key-of-nan",
+      "description": "`NaN` is one group, apart from the group of the missing cells, and orders after the numbers and before the missing group.",
+      "op": "summarize",
+      "type": "ns::Readings",
+      "input": {
+        "$length": 4,
+        "k": [
+          1.0,
+          "NaN",
+          null,
+          "NaN"
+        ],
+        "v": [
+          1.0,
+          2.0,
+          3.0,
+          4.0
+        ]
+      },
+      "options": {
+        "by": [
+          "k"
+        ],
+        "columns": {
+          "n": {
+            "n": []
+          },
+          "total": {
+            "sum": {
+              "var": "v"
+            }
+          }
+        }
+      },
+      "expect": {
+        "first": [
+          0,
+          1,
+          2
+        ],
+        "columns": {
+          "n": {
+            "kind": "integer",
+            "cells": [
+              1,
+              2,
+              1
+            ]
+          },
+          "total": {
+            "kind": "double",
+            "cells": [
+              1.0,
+              6.0,
+              3.0
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "summary-by-a-key-of-zeros-and-nan",
+      "description": "`-0` and `0` are one group; the groups order as the numbers, then `NaN`, then the missing cells, whatever the order of the rows.",
+      "op": "summarize",
+      "type": "ns::Readings",
+      "input": {
+        "$length": 5,
+        "k": [
+          null,
+          "NaN",
+          0.0,
+          -0.0,
+          2.5
+        ],
+        "v": [
+          1.0,
+          2.0,
+          3.0,
+          4.0,
+          5.0
+        ]
+      },
+      "options": {
+        "by": [
+          "k"
+        ],
+        "columns": {
+          "n": {
+            "n": []
+          },
+          "total": {
+            "sum": {
+              "var": "v"
+            }
+          }
+        }
+      },
+      "expect": {
+        "first": [
+          2,
+          4,
+          1,
+          0
+        ],
+        "columns": {
+          "n": {
+            "kind": "integer",
+            "cells": [
+              2,
+              1,
+              1,
+              1
+            ]
+          },
+          "total": {
+            "kind": "double",
+            "cells": [
+              7.0,
+              5.0,
+              2.0,
+              1.0
+            ]
           }
         }
       }

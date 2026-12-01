@@ -258,7 +258,7 @@ r8read_table <- function(
     )
   }
   if (verbosity >= 1L && !is.null(read[["message"]])) {
-    R8::.message(read[["message"]], "r8read_table")
+    R8::.message(read[["message"]], "R8io::read_table")
   }
   out <- if (is.null(type) || !inherits(type, "r8_type")) {
     raven_of_read(read[["columns"]], columns)

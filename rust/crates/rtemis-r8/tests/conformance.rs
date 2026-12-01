@@ -406,8 +406,8 @@ fn run_message(case: &Value) -> Option<String> {
     };
     let got = serde_json::json!({
         "text": text,
-        "line": line(input["timestamp"].as_str()?, &text, input["caller"].as_str()),
-        "engine": place.engine().name(),
+        "line": line(input["timestamp"].as_str()?, &text, input["caller"].as_str(), host),
+        "engine": place.engine().name(host),
     });
     (got != case["expect"]).then(|| format!("expected {}, got {got}", case["expect"]))
 }
@@ -473,7 +473,7 @@ fn run_plan(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
                 .collect()
         })
         .unwrap_or_default();
-    let function = options["function"].as_str().unwrap_or("r8map");
+    let function = options["function"].as_str().unwrap_or("R8::map");
     let plan = if let Some(typed) = options["typed"].as_str() {
         let typed = QualifiedName::parse(typed).ok()?;
         let items = case["input"].as_array()?.len() as u64;
@@ -584,7 +584,7 @@ fn run_plan(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
     let got = serde_json::json!({
         "plan": serde_json::to_value(&plan).ok()?,
         "headline": headline(&plan, "R"),
-        "mermaid": mermaid(&plan),
+        "mermaid": mermaid(&plan, "R"),
     });
     (got != case["expect"]).then(|| format!("expected {}, got {got}", case["expect"]))
 }

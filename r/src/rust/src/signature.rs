@@ -1593,8 +1593,14 @@ fn r8_generic_text(
         .iter()
         .find(|m| m.name.as_str() == method)
         .ok_or_else(|| Error::Other(format!("`{q}` has no method `{method}`")))?;
+    // The call as R names a generic of R8: `r8map` for `R8::map`.
+    let host_method = if t.generic {
+        rtemis_r8::problem::r::r_function(&format!("{}::{method}", q.namespace))
+    } else {
+        method.to_string()
+    };
     let sig = callable_signature(
-        method,
+        &host_method,
         &m.params,
         &m.dispatched(),
         m.return_type.as_ref(),
@@ -1618,7 +1624,7 @@ fn r8_generic_text(
             })
             .collect();
     let name = if t.generic {
-        format!("{}::{method}", q.namespace)
+        format!("{}::{host_method}", q.namespace)
     } else {
         format!("{q}@{method}")
     };

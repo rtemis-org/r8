@@ -307,7 +307,7 @@ test_that("r8clean_names(like = ) gives a new version the names of the first", {
   expect_identical(w$age_y, 61)
 })
 
-test_that("r8sort() orders the rows, missing cells last", {
+test_that("r8sort() orders the rows, NaN and then missing cells last", {
   x <- r8to_raven(
     data.frame(
       row = 1:6,
@@ -321,8 +321,10 @@ test_that("r8sort() orders the rows, missing cells last", {
     types = list(d = type_double(nan = TRUE))
   )
   by <- function(...) r8sort(x, ...)$row
-  expect_identical(by("d"), c(3L, 5L, 6L, 1L, 2L, 4L))
-  expect_identical(by("d", descending = "d"), c(1L, 5L, 6L, 3L, 2L, 4L))
+  # NaN orders after the numbers and before the missing cells, in both
+  # directions, as the groups of a summary do.
+  expect_identical(by("d"), c(3L, 5L, 6L, 1L, 4L, 2L))
+  expect_identical(by("d", descending = "d"), c(1L, 5L, 6L, 3L, 4L, 2L))
   expect_identical(by("i"), c(3L, 5L, 6L, 1L, 4L, 2L))
   expect_identical(by("i", "i"), c(1L, 4L, 6L, 5L, 3L, 2L))
   expect_identical(by("s"), c(4L, 2L, 6L, 1L, 5L, 3L))
@@ -348,7 +350,29 @@ test_that("r8sort() orders the rows, missing cells last", {
   refuses(r8sort(x, 2L), "value_problems_argument")
 })
 
-test_that("r8sort() gives R's order, with ties in the order they are in", {
+# The order of R's `order()`, in which `NaN` and `NA` tie, with `NaN` before
+# `NA` in both directions, as R8 orders them: a key of their places follows
+# each column of doubles, always ascending.
+r_order <- function(keys, decreasing) {
+  places <- function(v) 2L * (is.na(v) & !is.nan(v)) + is.nan(v)
+  doubles <- vapply(keys, is.double, NA)
+  all <- list()
+  down <- logical()
+  for (i in seq_along(keys)) {
+    all <- c(all, keys[i])
+    down <- c(down, decreasing[[i]])
+    if (doubles[[i]]) {
+      all <- c(all, list(places(keys[[i]])))
+      down <- c(down, FALSE)
+    }
+  }
+  do.call(
+    order,
+    c(unname(all), list(decreasing = down, na.last = TRUE, method = "radix"))
+  )
+}
+
+test_that("r8sort() gives R's order, NaN before NA, with ties in the order they are in", {
   set.seed(1)
   n <- 5000L
   d <- data.frame(
@@ -359,18 +383,7 @@ test_that("r8sort() gives R's order, with ties in the order they are in", {
   )
   r <- r8to_raven(d, types = list(a = type_double(infinite = TRUE, nan = TRUE)))
   same <- function(by, descending = NULL) {
-    keys <- lapply(by, function(k) d[[k]])
-    o <- do.call(
-      order,
-      c(
-        keys,
-        list(
-          decreasing = by %in% descending,
-          na.last = TRUE,
-          method = "radix"
-        )
-      )
-    )
+    o <- r_order(lapply(by, function(k) d[[k]]), by %in% descending)
     expect_identical(r8sort(r, by, descending)$row, o)
   }
   same("a")
@@ -383,7 +396,7 @@ test_that("r8sort() gives R's order, with ties in the order they are in", {
   expect_identical(r8sort(Raven(i = 5:1), "i")$i, 1:5)
 })
 
-test_that("long columns are in R's order", {
+test_that("long columns are in R's order, NaN before NA", {
   set.seed(2)
   n <- 2e5
   d <- data.frame(
@@ -398,13 +411,7 @@ test_that("long columns are in R's order", {
   )
   r <- r8to_raven(d, types = list(b = type_double(infinite = TRUE, nan = TRUE)))
   same <- function(by, descending = NULL) {
-    o <- do.call(
-      order,
-      c(
-        unname(as.list(d[by])),
-        list(decreasing = by %in% descending, na.last = TRUE, method = "radix")
-      )
-    )
+    o <- r_order(unname(as.list(d[by])), by %in% descending)
     expect_identical(r8sort(r, by, descending)$row, o)
   }
   same("a")
@@ -428,6 +435,6 @@ test_that("long columns are in R's order", {
       ),
       "x"
     )$row,
-    order(x)
+    c(order(x[seq_len(n - 2L)]), as.integer(n), as.integer(n) - 1L)
   )
 })

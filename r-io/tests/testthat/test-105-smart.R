@@ -46,7 +46,7 @@ test_that("a smart read decides each column's type and writes a message", {
   op <- options(r8.progress = list(message = function(event) seen <<- event))
   on.exit(options(op), add = TRUE)
   r8read_table(f, infer_types = "smart", limits = limits(below = 0.5))
-  expect_identical(seen[["caller"]], "r8read_table")
+  expect_identical(seen[["caller"]], "R8io::read_table")
   expect_match(seen[["text"]], "\"pending\" \\(1 cell\\) as missing")
   # A read under "strict" writes none.
   options(op)

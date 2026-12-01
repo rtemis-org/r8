@@ -65,9 +65,10 @@ A map of a typed function reports its progress to a host that sets the option
 \code{r8.progress} to a list of three functions: \code{begin(total, label, kind)}, which
 gives a handle, \code{update(handle, current)}, and \code{end(handle, status)}, with the
 status \code{"completed"}, \code{"failed"}, or \code{"aborted"}. The total is the calls of \code{f}, the
-label its name, and the kind \code{"r8map"}; on a table, the total is the groups
-times the columns. \code{begin} is called once the map has run for 0.2 s, so that a
-shorter map reports nothing, and \code{update} about every 0.05 to 0.2 s. Without the
+label its name, and the kind \code{"R8::map"}, the function's qualified name; on a
+table, the total is the groups times the columns. \code{begin} is called once the
+map has run for 0.2 s, so that a shorter map reports nothing, and \code{update}
+about every 0.05 to 0.2 s. Without the
 option, its default, a map reports nothing. A hook with the function
 \code{stages(handle, plan)} receives, before \code{end}, the plan of the map's run, the
 \code{r8_plan} of \code{\link[=r8explain]{r8explain()}} with each stage's status and times, as \code{\link[=r8bench]{r8bench()}}
@@ -84,8 +85,9 @@ process, and the threads that the map may use:
 \verb{2026-11-27 10:04:15 r8map(): completed in 3.3 s, CPU 3.2 s of 1 thread, in Rust [r8map]}.
 The lines are messages, which \code{suppressMessages()} silences. A hook in
 \code{r8.progress} with a fourth function, \code{message(event)}, receives each as a
-list of \code{level}, \code{phase} (\code{"start"} or \code{"end"}), \code{text}, \code{caller}, and \code{time};
-a hook without one receives \code{begin} and \code{end} in their place.
+list of \code{level}, \code{phase} (\code{"start"} or \code{"end"}), \code{text}, \code{caller}, the
+qualified name \code{"R8::map"}, and \code{time}; a hook without one receives \code{begin}
+and \code{end} in their place.
 }
 
 \section{Tables}{

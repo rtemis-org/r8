@@ -174,7 +174,7 @@ test_that("a long map reports its progress to the hook, a short one nothing", {
   begin <- log[["events"]][[1L]]
   expect_identical(
     begin[c("total", "label", "kind")],
-    list(total = 20L, label = attr(slow, "r8_function"), kind = "r8map")
+    list(total = 20L, label = attr(slow, "r8_function"), kind = "R8::map")
   )
   expect_identical(log[["events"]][[length(kinds)]][["status"]], "completed")
   current <- unlist(lapply(
@@ -338,7 +338,7 @@ test_that("a long map writes where it runs at verbosity 1, and nothing at 0", {
   )
   expect_silent(with_hook(hook, r8map(x, slow_sum, by = "g")))
   expect_identical(vapply(events, `[[`, "", "phase"), c("start", "end"))
-  expect_identical(events[[1L]][["caller"]], "r8map")
+  expect_identical(events[[1L]][["caller"]], "R8::map")
   expect_s3_class(events[[1L]][["time"]], "POSIXct")
   quiet <- recorder()
   expect_silent(with_hook(quiet[["hook"]], r8map(x, slow_sum, by = "g")))
@@ -349,7 +349,7 @@ test_that("every message of R8 reaches one channel in one layout", {
   # `.message()` is the writer of r8map() and of the packages built on R8.
   lines <- character()
   withCallingHandlers(
-    .message("labs.csv: 40 rows.", "r8read_table"),
+    .message("labs.csv: 40 rows.", "R8io::read_table"),
     message = function(cnd) {
       lines <<- c(lines, conditionMessage(cnd))
       invokeRestart("muffleMessage")
@@ -362,14 +362,14 @@ test_that("every message of R8 reaches one channel in one layout", {
   seen <- NULL
   op <- options(r8.progress = list(message = function(event) seen <<- event))
   on.exit(options(op))
-  expect_silent(.message("labs.csv: 40 rows.", "r8read_table"))
+  expect_silent(.message("labs.csv: 40 rows.", "R8io::read_table"))
   expect_identical(
     seen[c("level", "phase", "text", "caller")],
     list(
       level = "info",
       phase = "end",
       text = "labs.csv: 40 rows.",
-      caller = "r8read_table"
+      caller = "R8io::read_table"
     )
   )
   expect_s3_class(seen[["time"]], "POSIXct")

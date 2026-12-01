@@ -256,7 +256,11 @@ arg_index_map <- arg_shorthand("type_index_map")
 #' @keywords internal
 #' @noRd
 arg_constructor <- function(f) {
-  if (!is.function(f) || !identical(environment(f), topenv())) {
+  # R8's namespace, the environment of every shorthand.
+  if (
+    !is.function(f) ||
+      !identical(environment(f), environment(arg_constructor))
+  ) {
     return(NULL)
   }
   b <- body(f)
@@ -682,16 +686,14 @@ param_name <- function(given, exprs, i, env) {
 #' @keywords internal
 #' @noRd
 read_param <- function(name, e, env, params) {
-  constructor <- if (is.call(e)) {
-    arg_constructor(called_function(e[[1L]], env))
-  }
+  f <- if (is.call(e)) called_function(e[[1L]], env)
+  constructor <- arg_constructor(f)
   if (is.null(constructor)) {
     if (calls_arg(e, env)) {
       param_abort(name, "param_arg_alone", expr = deparse1(e))
     }
     return(list(default = list(e)))
   }
-  f <- called_function(e[[1L]], env)
   matched <- tryCatch(
     as.list(match.call(f, e, envir = env))[-1L],
     error = function(cond) {
@@ -707,16 +709,16 @@ read_param <- function(name, e, env, params) {
   # `default` and `description` follow the type's arguments, whose number
   # differs by shorthand, so they are named: arg_integer(1L) is min = 1L.
   # arg(type, default) takes its default by position.
-  named <- names(e) %||% character(length(e))
-  by_name <- setdiff(names(matched), named[nzchar(named)])
-  positional <- intersect(
-    by_name,
-    if (identical(constructor, "arg")) {
-      c("description", "columns_of")
-    } else {
-      c("default", "description", "columns_of")
-    }
-  )
+  written <- names(e)
+  by_position <- names(matched)[!names(matched) %in% written[nzchar(written)]]
+  positional <- by_position[
+    by_position %in%
+      if (identical(constructor, "arg")) {
+        c("description", "columns_of")
+      } else {
+        c("default", "description", "columns_of")
+      }
+  ]
   if (length(positional) > 0L) {
     param_abort(
       name,
@@ -803,6 +805,9 @@ read_param <- function(name, e, env, params) {
 #' @keywords internal
 #' @noRd
 param_description <- function(name, e, env) {
+  if (is.character(e) && length(e) == 1L && !is.na(e)) {
+    return(enc2utf8(e))
+  }
   text <- tryCatch(
     eval(e, env),
     error = function(cond) {
@@ -828,6 +833,9 @@ param_description <- function(name, e, env) {
 #' @keywords internal
 #' @noRd
 param_columns_of <- function(name, e, env) {
+  if (is.character(e) && length(e) == 1L && !is.na(e) && nzchar(e)) {
+    return(e)
+  }
   of <- tryCatch(
     eval(e, env),
     error = function(cond) {

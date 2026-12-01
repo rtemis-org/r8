@@ -225,7 +225,7 @@ r8set_types <- function(
     ))
   }
   if (verbosity >= 1L && !is.null(read[["message"]])) {
-    R8::.message(read[["message"]], "r8set_types")
+    R8::.message(read[["message"]], "R8io::set_types")
   }
   columns[read_here] <- read[["columns"]][names(columns)[read_here]]
   # Each column of original texts follows its column.

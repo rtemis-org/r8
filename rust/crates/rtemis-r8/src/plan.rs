@@ -5,7 +5,8 @@
 //! A plan is a list of nodes, each with the members of rtemis's session
 //! records: `node_id` (`s1`, `s2`, ... in the plan's order), `parent_id`,
 //! `kind`, `label`, `status`, `t_start`, `t_end`, and `meta`. The first node
-//! is the call, of the kind of its function (`r8map`), and every other node
+//! is the call, of the kind of its function by its qualified name (`R8::map`),
+//! which a text writes as the host names it (`r8map()` in R), and every other node
 //! is a stage of it, of a kind prefixed `r8.`, whose `meta.inputs` are the
 //! stages that it reads, the arrows of the flow. A stage counts calls and
 //! rows; it is never one group or one call.
@@ -23,7 +24,7 @@ use crate::rules::TypeLookup;
 use crate::rules::calc::Planned;
 
 /// The format of the plan record.
-pub const FORMAT: u32 = 1;
+pub const FORMAT: u32 = 2;
 
 /// The status of a node: `pending` before it starts, `running`, and
 /// `completed`, `failed`, or `aborted` at its end.
@@ -56,7 +57,8 @@ pub struct Node {
     pub node_id: String,
     /// The call's node, for a stage; `null` for the call.
     pub parent_id: Option<String>,
-    /// The function, for the call (`r8map`), or the stage, prefixed `r8.`.
+    /// The function, for the call, by its qualified name (`R8::map`), or the
+    /// stage, prefixed `r8.`.
     pub kind: String,
     /// What tells the node apart from others of its kind, or `""`.
     #[serde(default)]
@@ -184,7 +186,7 @@ pub struct FunctionMeta {
 /// A call of a table function over the columns of a table.
 #[derive(Debug, Clone, Copy)]
 pub struct TableCall<'a> {
-    /// The function, such as `r8map`.
+    /// The function, by its qualified name, such as `R8::map`.
     pub function: &'a str,
     /// The call's label: the function mapped, or the columns computed.
     pub label: &'a str,
@@ -208,7 +210,7 @@ pub struct TableCall<'a> {
 /// calls a loop of the host makes.
 #[derive(Debug, Clone, Copy)]
 pub struct ListCall<'a> {
-    /// The function, such as `r8map`.
+    /// The function, by its qualified name, such as `R8::map`.
     pub function: &'a str,
     /// The typed function mapped.
     pub typed: &'a QualifiedName,
@@ -353,7 +355,7 @@ pub(crate) fn table_plan_indexed(
         .sum::<u64>()
         * per_call;
     let root = Meta {
-        engine: Some(place.engine().name().into()),
+        engine: Some(place.engine().name(call.host)),
         path: Some("rust".into()),
         format: Some(FORMAT),
         plan_hash: Some(table_hash(call, &functions, lookup)),
@@ -562,7 +564,7 @@ pub fn list_plan(call: &ListCall<'_>, lookup: &dyn TypeLookup) -> Plan {
         "functions": {call.typed.to_string(): typed_hash(call.typed, lookup)},
     }));
     let root = Meta {
-        engine: Some(place.engine().name().into()),
+        engine: Some(place.engine().name(call.host)),
         path: Some("host".into()),
         format: Some(FORMAT),
         plan_hash: Some(hash),
@@ -718,8 +720,9 @@ fn quoted(text: &str) -> String {
 /// stage that a stage reads. After a run, a stage that failed, was aborted,
 /// or did not start takes the class of its status (`failed`, `aborted`,
 /// `pending`), and its text ends with its engine, `(Rust)` or `(R)`. The
+/// call's function is written as the host of the language `host` names it. The
 /// text declares no `classDef`; the host that draws it styles the classes.
-pub fn mermaid(plan: &Plan) -> String {
+pub fn mermaid(plan: &Plan, host: &str) -> String {
     let mut out = String::from("flowchart LR\n");
     let Some(root) = plan.nodes.first() else {
         return out;
@@ -728,7 +731,11 @@ pub fn mermaid(plan: &Plan) -> String {
     out.push_str(&format!(
         "  subgraph {}[{}]\n",
         root.node_id,
-        quoted(&format!("{}(): {}", root.kind, root.label))
+        quoted(&format!(
+            "{}(): {}",
+            crate::problem::function_as(&root.kind, host),
+            root.label
+        ))
     ));
     for n in &plan.nodes[1..] {
         let engine = n.meta.engine.as_deref().unwrap_or_default();
@@ -780,7 +787,7 @@ mod tests {
     }
 
     fn plan() -> Plan {
-        let mut root = node("s1", "r8map", "pkgr::spread", "rust", &[]);
+        let mut root = node("s1", "R8::map", "pkgr::spread", "rust", &[]);
         root.parent_id = None;
         let mut call = node("s4", "r8.call", "pkgr::spread: \"sbp\"", "rust", &["s3"]);
         call.meta.calls = Some(3);
@@ -798,7 +805,7 @@ mod tests {
     #[test]
     fn a_plan_writes_a_flowchart_of_its_stages() {
         assert_eq!(
-            mermaid(&plan()),
+            mermaid(&plan(), "R"),
             "flowchart LR\n  subgraph s1[\"r8map(): pkgr::spread\"]\n    s2[\"check\"]:::r\n    s3[\"compile\"]:::rust\n    s4[\"call pkgr::spread: #quot;sbp#quot;, 3 calls\"]:::rust\n    s5[\"assemble\"]:::r\n  end\n  s2 --> s3\n  s3 --> s4\n  s4 --> s5\n"
         );
     }
@@ -810,7 +817,7 @@ mod tests {
         p.nodes[1].status = Status::Completed;
         p.nodes[2].status = Status::Completed;
         p.nodes[3].status = Status::Failed;
-        let text = mermaid(&p);
+        let text = mermaid(&p, "R");
         assert!(text.contains("s2[\"check\"]:::r\n"));
         assert!(text.contains(":::failed\n"));
         assert!(

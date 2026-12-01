@@ -486,7 +486,9 @@ test_that("a call that no method serves names the nearest methods and what diffe
     "new_function() declares a typed function",
     fixed = TRUE
   )
-  expect_identical(e$generic, "R8::r8map")
+  # Data names the function host-neutrally, as `function_name` does.
+  expect_identical(e$generic, "R8::map")
+  expect_identical(e$function_name, "R8::map")
   # A matrix reaches no method for vectors.
   declare_in("msgmiss", {
     sq <- new_function(

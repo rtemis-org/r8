@@ -9,7 +9,9 @@
 \arguments{
 \item{text}{Character: The message, which a function of R8 words.}
 
-\item{caller}{Character: The function that writes it, such as \code{"r8read_table"}.}
+\item{caller}{Character: The qualified name of the function that writes it,
+such as \code{"R8io::read_table"}, which the line writes as R names it,
+\code{r8read_table}.}
 
 \item{phase}{Character \{"start", "end"\}: The moment of the work that the message
 marks.}
@@ -25,7 +27,7 @@ every message of R8 reaches one channel in one layout. The event of the hook is 
 list of \code{level} (\code{"info"}), \code{phase}, \code{text}, \code{caller}, and \code{time}.
 }
 \examples{
-.message("2 columns read.", "r8read_table")
+.message("2 columns read.", "R8io::read_table")
 
 }
 \keyword{internal}
