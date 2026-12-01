@@ -39,7 +39,7 @@ fn fail(message: impl Into<String>) -> Error {
 
 /// The R lists of an `r8_text`: `lines`, `line`, `start`, `end`, `role`,
 /// and `depth`.
-fn text_to_r(t: &Text) -> List {
+pub(crate) fn text_to_r(t: &Text) -> List {
     let mut lines = Vec::with_capacity(t.lines.len());
     let mut depth = Vec::with_capacity(t.lines.len());
     let (mut line, mut start, mut end, mut role) = (vec![], vec![], vec![], vec![]);

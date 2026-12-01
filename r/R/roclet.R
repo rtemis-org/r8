@@ -631,6 +631,24 @@ rd_notation <- function(notation, blocks, env) {
 } # /R8::rd_notation
 
 
+# %% return_notation ----
+#' The notation of a return type
+#'
+#' @param return_type The return type's IR: a field type, or `"Self"`.
+#' @param dispatch Character: The dispatched parameters.
+#'
+#' @return Character.
+#'
+#' @keywords internal
+#' @noRd
+return_notation <- function(return_type, dispatch) {
+  if (identical(return_type, "Self")) {
+    return(paste0("the type of `", dispatch[[1L]], "`"))
+  }
+  r8_type_notation(return_type)
+} # /R8::return_notation
+
+
 # %% generic_block ----
 #' Add the types of a typed generic or function to its block
 #'

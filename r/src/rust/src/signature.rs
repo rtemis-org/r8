@@ -1257,6 +1257,211 @@ fn r8_type_notation(r#type: Robj) -> Result<String> {
     Ok(rtemis_r8::ir::notation::notation(&ty))
 }
 
+/// A notation as the console shows it, without the backticks of its names.
+fn plain_notation(t: &FieldType) -> String {
+    rtemis_r8::ir::notation::notation(t).replace('`', "")
+}
+
+/// The signature of the parameters `params`, as `name` calls them, with the
+/// defaults as R writes them, `defaults` by name (`NA` without one), and the
+/// return type `returns`; `dispatched` holds the positions of the dispatched
+/// parameters.
+fn callable_signature(
+    name: &str,
+    params: &[rtemis_r8::ir::ParamDef],
+    dispatched: &[usize],
+    returns: Option<&rtemis_r8::ir::ReturnType>,
+    defaults: &HashMap<String, String>,
+) -> rtemis_r8::callable::Signature {
+    use rtemis_r8::callable::{Param, Signature};
+    use rtemis_r8::ir::{ParamDef, ReturnType};
+    let out: Vec<Param> = params
+        .iter()
+        .enumerate()
+        .map(|(i, p)| {
+            let (ty, description) = match p {
+                ParamDef::Full(f) => (f.ty.as_ref().map(plain_notation), f.description.to_string()),
+                ParamDef::Name(_) => (None, String::new()),
+            };
+            Param {
+                name: p.name().to_string(),
+                dispatched: dispatched.contains(&i),
+                ty,
+                default: defaults.get(p.name()).cloned(),
+                description,
+            }
+        })
+        .collect();
+    let first = dispatched
+        .first()
+        .and_then(|&i| params.get(i))
+        .map_or("x", |p| p.name());
+    Signature {
+        name: name.to_string(),
+        params: out,
+        returns: returns.map(|r| match r {
+            ReturnType::Type(t) => plain_notation(t),
+            ReturnType::SelfType(_) => format!("the type of {first}"),
+        }),
+    }
+}
+
+/// The defaults of a function's formals as R writes them, by name; `NA` for a
+/// parameter without one.
+fn defaults_of(defaults: &Robj) -> HashMap<String, String> {
+    let d = unsafe { defaults.get() };
+    let names = attr(d, sym_names());
+    (0..xlen(d))
+        .filter_map(|i| {
+            let n = string_elt(names, i)?;
+            string_elt(d, i).map(|v| (n.into_owned(), v.into_owned()))
+        })
+        .collect()
+}
+
+/// The text of a generic (`rtemis_r8::callable::generic_text()`): its
+/// signature from its trait's method, and its methods from the trait's impls.
+///
+/// @param trait_name Character: The trait's qualified name.
+/// @param method Character: The method, as R calls it.
+/// @param defaults Character: The defaults of the generic's formals as R
+///   writes them, by name, `NA` without one.
+/// @param width Integer: The width of the console.
+/// @return List: The parts of an `r8_text`.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_generic_text(
+    trait_name: crate::utf8::Utf8,
+    method: crate::utf8::Utf8,
+    defaults: Robj,
+    width: i32,
+) -> Result<List> {
+    let method: &str = &method;
+    let q = QualifiedName::parse(&trait_name).map_err(|e| Error::Other(e.to_string()))?;
+    let docs = crate::declare::registry().snapshot();
+    let t = docs
+        .trait_of(&q)
+        .ok_or_else(|| Error::Other(format!("`{q}` is not a registered trait")))?;
+    let m = t
+        .methods
+        .iter()
+        .find(|m| m.name.as_str() == method)
+        .ok_or_else(|| Error::Other(format!("`{q}` has no method `{method}`")))?;
+    let sig = callable_signature(
+        method,
+        &m.params,
+        &m.dispatched(),
+        m.return_type.as_ref(),
+        &defaults_of(&defaults),
+    );
+    let arity = t.dispatch_arity();
+    let methods: Vec<rtemis_r8::callable::Method> =
+        rtemis_r8::ir::dispatch::impls_by_namespace(&docs, &q)
+            .into_iter()
+            .map(|(_, imp)| rtemis_r8::callable::Method {
+                tuple: rtemis_r8::ir::dispatch::positions(imp, arity)
+                    .iter()
+                    .map(|p| p.to_string())
+                    .collect(),
+                returns: imp
+                    .methods
+                    .iter()
+                    .find(|i| i.name().as_str() == method)
+                    .and_then(|i| i.return_type())
+                    .map(plain_notation),
+            })
+            .collect();
+    let name = if t.generic {
+        format!("{}::{method}", q.namespace)
+    } else {
+        format!("{q}@{method}")
+    };
+    let text = rtemis_r8::callable::generic_text(&name, &sig, &methods, width.max(20) as usize);
+    Ok(crate::text::text_to_r(&text))
+}
+
+/// The text of a typed function (`rtemis_r8::callable::function_text()`).
+///
+/// @param qname Character: The function's qualified name.
+/// @param defaults Character: As `r8_generic_text()` takes them.
+/// @param rust Character or `NULL`: The package that holds its body in Rust.
+/// @return List: The parts of an `r8_text`; for a function that is not
+///   registered, its header and the names of its formals.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_function_text(qname: crate::utf8::Utf8, defaults: Robj, rust: Robj) -> Result<Robj> {
+    let q = QualifiedName::parse(&qname).map_err(|e| Error::Other(e.to_string()))?;
+    let docs = crate::declare::registry().snapshot();
+    let d = defaults_of(&defaults);
+    let (sig, rules) = match docs.function_of(&q) {
+        Some(f) => (
+            callable_signature(f.name.as_str(), &f.params, &[], f.return_type.as_ref(), &d),
+            f.rules
+                .iter()
+                .map(|r| {
+                    (
+                        r.id.as_ref().map(|i| i.to_string()),
+                        crate::format::rule_text(&r.invariant, r.when.as_ref()),
+                    )
+                })
+                .collect::<Vec<(Option<String>, String)>>(),
+        ),
+        None => {
+            let names = attr(unsafe { defaults.get() }, sym_names());
+            let params: Vec<rtemis_r8::ir::ParamDef> = (0..xlen(names))
+                .filter_map(|i| string_elt(names, i))
+                .map(|n| rtemis_r8::ir::ParamDef::Name(n.into_owned()))
+                .collect();
+            (
+                callable_signature(q.name.as_str(), &params, &[], None, &d),
+                Vec::new(),
+            )
+        }
+    };
+    let r = unsafe { rust.get() };
+    let body = (sexptype(r) == SEXPTYPE::STRSXP && xlen(r) == 1)
+        .then(|| string_elt(r, 0).map(|s| s.into_owned()))
+        .flatten();
+    let text = rtemis_r8::callable::function_text(&q.to_string(), &sig, &rules, body.as_deref());
+    Ok(crate::text::text_to_r(&text).into())
+}
+
+/// The text of a trait (`rtemis_r8::callable::trait_text()`).
+///
+/// @param trait_name Character: The trait's qualified name.
+/// @param defaults List: For each method, by name, its defaults as
+///   `r8_generic_text()` takes them.
+/// @return List: The parts of an `r8_text`.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_trait_text(trait_name: crate::utf8::Utf8, defaults: List) -> Result<List> {
+    let q = QualifiedName::parse(&trait_name).map_err(|e| Error::Other(e.to_string()))?;
+    let docs = crate::declare::registry().snapshot();
+    let t = docs
+        .trait_of(&q)
+        .ok_or_else(|| Error::Other(format!("`{q}` is not a registered trait")))?;
+    let by_method: HashMap<String, Robj> =
+        defaults.iter().map(|(n, v)| (n.to_string(), v)).collect();
+    let methods: Vec<rtemis_r8::callable::Signature> = t
+        .methods
+        .iter()
+        .map(|m| {
+            let d = by_method
+                .get(m.name.as_str())
+                .map(defaults_of)
+                .unwrap_or_default();
+            callable_signature(m.name.as_str(), &m.params, &[], m.return_type.as_ref(), &d)
+        })
+        .collect();
+    Ok(crate::text::text_to_r(&rtemis_r8::callable::trait_text(
+        &q.to_string(),
+        &methods,
+    )))
+}
+
 /// The return types that the methods of a generic or trait method declare.
 ///
 /// @param trait_name Character: The qualified trait name.
@@ -1281,6 +1486,9 @@ extendr_module! {
     mod signature;
     fn r8_type_notation;
     fn r8_method_returns;
+    fn r8_generic_text;
+    fn r8_function_text;
+    fn r8_trait_text;
     fn r8_check_args;
     fn r8_check_constants;
     fn r8_check_result;

@@ -2,6 +2,7 @@
 % Please edit documentation in R/function.R
 \name{new_function}
 \alias{new_function}
+\alias{format.r8_function}
 \alias{print.r8_function}
 \title{Declare a typed function}
 \usage{
@@ -13,6 +14,8 @@ new_function(
   description = "",
   typed = "mixed"
 )
+
+\method{format}{r8_function}(x, ...)
 
 \method{print}{r8_function}(x, ...)
 }
@@ -33,7 +36,7 @@ field type, such as \code{type_double()}, or an R8 type.}
 
 \item{x}{A typed function.}
 
-\item{...}{Not used.}
+\item{...}{Passed to \code{\link[=format.r8_text]{format.r8_text()}}: \code{output_type} and \code{theme}.}
 }
 \value{
 The function, of class \code{r8_function}, with the formals of \code{fn}.

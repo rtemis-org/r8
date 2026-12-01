@@ -896,9 +896,6 @@ fn template(key: &str) -> Option<&'static str> {
         "stale_abort" => {
             "`{type}` was declared against an earlier declaration of `{parent}`; declare `{type}` again, or reload or reinstall the package that declares it [type_stale]."
         }
-        "r8_find_impl" => {
-            "`{value_type_text}` does not implement `{trait_name}` (method `{method}`)."
-        }
         "new_trait_trait_name_is" => {
             "A trait name is an R8 name, such as \"Fit\"{why_not_name:name}."
         }
@@ -1152,9 +1149,6 @@ fn template(key: &str) -> Option<&'static str> {
             "The trait `{trait_name}` of this generic is not registered; load its package."
         }
         "generic_no_method" => "`{method}` has no method for ({list:positions}).",
-        "trait_no_impl" => {
-            "No impl of `{trait_name}` (method `{method}`) applies to ({list:types}), and the trait has no default."
-        }
         "trait_s3_formals" => {
             "Method `{method}` is an S3 method of `{package}::{method}`, so its arguments begin with ({list:formals})."
         }
@@ -1281,12 +1275,7 @@ const SPLITS: [(&str, &str); 4] = [
 
 /// The keys of a call of a generic that dispatch refuses, whose facts
 /// `trait_name` and `method` name the generic.
-const DISPATCH_FACTS: [&str; 4] = [
-    "dispatch_ambiguous",
-    "r8_find_impl",
-    "select_tuple_argument_of_call",
-    "trait_no_impl",
-];
+const DISPATCH_FACTS: [&str; 2] = ["dispatch_ambiguous", "select_tuple_argument_of_call"];
 
 /// The qualified name of the function of a call's key: a typed function's
 /// qualified name, or `ns::Trait|method` of a generic or a trait method, whose

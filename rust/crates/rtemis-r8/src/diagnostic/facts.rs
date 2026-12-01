@@ -80,11 +80,6 @@ pub enum Takes {
     ProgressHook,
     /// A theme of text.
     Theme,
-    /// What `map()` maps: a table, a list, or a vector.
-    Mappable,
-    /// What `map()` calls: a typed function, or a calc() over a table's
-    /// columns.
-    MapFunction,
     /// A named list of computed columns.
     Calcs,
     /// The facts of columns, by column.
@@ -109,7 +104,7 @@ pub enum Takes {
 
 impl Takes {
     /// Every kind of argument, in the order of this enum.
-    pub const ALL: [Takes; 43] = [
+    pub const ALL: [Takes; 41] = [
         Takes::Type,
         Takes::StructType,
         Takes::StructTypeOrValue,
@@ -141,8 +136,6 @@ impl Takes {
         Takes::StructColumns,
         Takes::ProgressHook,
         Takes::Theme,
-        Takes::Mappable,
-        Takes::MapFunction,
         Takes::Calcs,
         Takes::ColumnFacts,
         Takes::Args,
@@ -195,8 +188,6 @@ impl Takes {
             Takes::StructColumns => "struct_columns",
             Takes::ProgressHook => "progress_hook",
             Takes::Theme => "theme",
-            Takes::Mappable => "mappable",
-            Takes::MapFunction => "map_function",
             Takes::Calcs => "calcs",
             Takes::ColumnFacts => "column_facts",
             Takes::Args => "args",
@@ -236,8 +227,6 @@ impl Takes {
             | Takes::FlagInfinite
             | Takes::FlagsTypes
             | Takes::ProgressHook
-            | Takes::Mappable
-            | Takes::MapFunction
             | Takes::Calcs
             | Takes::ColumnFacts
             | Takes::Args
@@ -294,12 +283,6 @@ impl Takes {
                 "NULL or a list of the functions `begin`, `update`, and `end`, and optionally `message` and `stages`"
             }
             Takes::Theme => "a theme of r8theme()",
-            Takes::Mappable => {
-                "a table, a list, or a logical, integer, double, or character vector"
-            }
-            Takes::MapFunction => {
-                "a typed function of new_function(), whose return type gives the container of the results, or calc() with col() over the columns of a table"
-            }
             Takes::Calcs => "a named list of calc() values, such as list(n = calc(n()))",
             Takes::ColumnFacts => {
                 "a character vector named by columns, such as c(age = \"years\"), with NA to remove a fact"
@@ -354,8 +337,6 @@ impl Takes {
             Takes::JsonSchema => "a type with a JSON Schema",
             Takes::ProgressHook => "a progress hook",
             Takes::Theme => "a theme",
-            Takes::Mappable => "a table, a list, or a vector",
-            Takes::MapFunction => "a typed function or a calc()",
             Takes::Calcs => "a named list of calc() values",
             Takes::ColumnFacts => "a named character vector",
             Takes::Args => "a named list of arguments",
@@ -466,7 +447,6 @@ impl Refusal for WrongKind {
                 serde_json::Value::Array(vec![x()]),
                 "gives a list of one rule",
             ),
-            T::MapFunction if function => vec![typed()],
             // R's class of a rule.
             T::TableType if list || class == "r8_rule" => {
                 vec![Suggestion::words("give rules as `rules`, a list of rules")]

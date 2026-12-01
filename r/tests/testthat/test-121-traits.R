@@ -48,7 +48,7 @@ test_that("a trait method dispatches on the type of its first argument", {
   expect_equal(area(out[["Circle"]](r = 1)), pi)
   expect_identical(label(out[["Square"]](side = 1)), "a square")
   expect_identical(label(out[["Circle"]](r = 1)), "a shape")
-  expect_error(area(1), class = "r8_error_r8_find_impl")
+  expect_error(area(1), class = "r8_error_no_method")
   expect_error(out[["Area"]]@volume, class = "r8_error_r8_trait")
 })
 

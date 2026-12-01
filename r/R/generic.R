@@ -931,117 +931,6 @@ r8method <- function(...) {
 } # /R8::r8method
 
 
-# %% usage_line ----
-#' The call of a generic, as its usage
-#'
-#' A replacement generic `f<-` is called as `f(x) <- value`.
-#'
-#' @param method Character: The method's name.
-#' @param args Character: Its formal argument names.
-#'
-#' @return Character: The usage.
-#'
-#' @keywords internal
-#' @noRd
-usage_line <- function(method, args) {
-  if (endsWith(method, "<-") && length(args) >= 2L) {
-    base <- substr(method, 1L, nchar(method) - 2L)
-    return(paste0(
-      base,
-      "(",
-      paste(args[-length(args)], collapse = ", "),
-      ") <- ",
-      args[[length(args)]]
-    ))
-  }
-  paste0(method, "(", paste(args, collapse = ", "), ")")
-} # /R8::usage_line
-
-
-# %% return_notation ----
-#' The notation of a return type
-#'
-#' @param return_type The return type's IR: a field type, or `"Self"`.
-#' @param dispatch Character: The dispatched parameters.
-#'
-#' @return Character.
-#'
-#' @keywords internal
-#' @noRd
-return_notation <- function(return_type, dispatch) {
-  if (identical(return_type, "Self")) {
-    return(paste0("the type of `", dispatch[[1L]], "`"))
-  }
-  r8_type_notation(return_type)
-} # /R8::return_notation
-
-
-# %% signature_lines ----
-#' The lines of a method's signature that its call does not show
-#'
-#' One line per parameter with a type or a default, then the return type.
-#'
-#' @param m List: The method's IR.
-#' @param g Function: Its generic, whose formals hold the defaults; `NULL`
-#'   for a method of an existing S3 generic.
-#' @param indent Character: The indentation of the parameters.
-#'
-#' @return Character.
-#'
-#' @keywords internal
-#' @noRd
-signature_lines <- function(m, g, indent) {
-  out <- character()
-  fmls <- if (inherits(g, c("r8_generic", "r8_function"))) formals(g)
-  for (p in m[["params"]]) {
-    if (!is.list(p)) {
-      next
-    }
-    n <- p[["name"]]
-    has_default <- n %in% names(fmls) && !identical(fmls[[n]], quote(expr = ))
-    description <- p[["description"]] %||% ""
-    if (is.null(p[["type"]]) && !has_default && !nzchar(description)) {
-      next
-    }
-    out <- c(
-      out,
-      paste0(
-        indent,
-        n,
-        if (!is.null(p[["type"]])) {
-          paste0(": ", plain_notation(r8_type_notation(p[["type"]])))
-        },
-        if (has_default) {
-          paste0(
-            " = ",
-            if (is.language(fmls[[n]])) {
-              deparse1(fmls[[n]])
-            } else {
-              default_text(fmls[[n]])
-            }
-          )
-        }
-      ),
-      if (nzchar(description)) paste0(indent, "  ", description)
-    )
-  }
-  if (!is.null(m[["return_type"]])) {
-    out <- c(
-      out,
-      paste0(
-        indent,
-        "returns ",
-        plain_notation(return_notation(
-          m[["return_type"]],
-          dispatch_names(m[["params"]])
-        ))
-      )
-    )
-  }
-  out
-} # /R8::signature_lines
-
-
 # %% plain_notation ----
 #' A notation as the console shows it, without the backticks of its names
 #'
@@ -1056,60 +945,70 @@ plain_notation <- function(x) {
 } # /R8::plain_notation
 
 
-# %% print.r8_generic ----
+# %% formal_defaults ----
+#' The defaults of a function's formals as R writes them
+#'
+#' @param f Function.
+#'
+#' @return Character: By the formals' names, the source of each default, or,
+#'   for a constant, its text (`default_text()`); `NA` for a formal without
+#'   one.
+#'
+#' @keywords internal
+#' @noRd
+formal_defaults <- function(f) {
+  fmls <- formals(f)
+  vapply(
+    names(fmls),
+    function(n) {
+      if (identical(fmls[[n]], quote(expr = ))) {
+        NA_character_
+      } else if (is.language(fmls[[n]])) {
+        deparse1(fmls[[n]])
+      } else {
+        default_text(fmls[[n]])
+      }
+    },
+    ""
+  )
+} # /R8::formal_defaults
+
+
+# %% generic_text ----
+#' The text of a generic
+#'
+#' @param x A generic of class `r8_generic`.
+#'
+#' @return An `r8_text`, which the binding composes (`r8_generic_text()`):
+#'   the header, the usage line, a row for each parameter, the return type,
+#'   and the methods, wrapped at `getOption("width")`.
+#'
+#' @keywords internal
+#' @noRd
+generic_text <- function(x) {
+  new_r8_text(r8_generic_text(
+    attr(x, "r8_trait"),
+    attr(x, "r8_method"),
+    formal_defaults(x),
+    as.integer(getOption("width", 80L))
+  ))
+} # /R8::generic_text
+
+
+# %% format.r8_generic ----
 #' @rdname generic
 #' @param x A generic of class `r8_generic`.
-#' @param ... Not used.
+#' @param ... Passed to [format.r8_text()]: `output_type` and `theme`.
+#' @export
+format.r8_generic <- function(x, ...) {
+  format(generic_text(x), ...)
+} # /R8::format.r8_generic
+
+
+# %% print.r8_generic ----
+#' @rdname generic
 #' @export
 print.r8_generic <- function(x, ...) {
-  trait <- attr(x, "r8_trait")
-  method <- attr(x, "r8_method")
-  t <- .r8_traits[[trait]]
-  is_generic <- !is.null(t) && isTRUE(trait_ir(t)[["generic"]])
-  cat(
-    "<r8 generic ",
-    if (is_generic) {
-      paste0(sub("::.*$", "", trait), "::", method)
-    } else {
-      paste0(trait, "@", method)
-    },
-    ">\n",
-    sep = ""
-  )
-  cat(usage_line(method, names(formals(x))), "\n", sep = "")
-  m <- if (!is.null(t)) {
-    Filter(
-      function(m) identical(m[["name"]], method),
-      trait_ir(t)[["methods"]]
-    )[[1L]]
-  }
-  lines <- signature_lines(m, x, "  ")
-  if (length(lines) > 0L) {
-    cat(lines, sep = "\n")
-  }
-  dispatch <- attr(x, "r8_dispatch")
-  if (length(dispatch) > 1L) {
-    cat("Dispatches on: ", paste(dispatch, collapse = ", "), "\n", sep = "")
-  }
-  prefix <- paste(trait, method, "", sep = "|")
-  keys <- ls(.r8_impls, all.names = TRUE)
-  types <- substring(keys[startsWith(keys, prefix)], nchar(prefix) + 1L)
-  types <- sort(types[nzchar(types)])
-  if (length(types) > 0L) {
-    # A tuple of types, from a generic that dispatches on several arguments.
-    text <- ifelse(
-      grepl(",", types, fixed = TRUE),
-      paste0("(", gsub(",", ", ", types, fixed = TRUE), ")"),
-      types
-    )
-    own <- if (!is.null(m[["return_type"]])) r8_method_returns(trait, method)
-    at <- match(types, own[["tuple"]])
-    text <- ifelse(
-      is.na(at),
-      text,
-      paste0(text, " (returns ", plain_notation(own[["notation"]][at]), ")")
-    )
-    cat("Methods for: ", paste(text, collapse = ", "), "\n", sep = "")
-  }
+  print(generic_text(x), ...)
   invisible(x)
 } # /R8::print.r8_generic

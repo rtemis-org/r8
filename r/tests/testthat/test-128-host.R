@@ -61,7 +61,7 @@ test_that("an R8 generic dispatches on S3 classes, base kinds, and implicit clas
     expect_identical(describe(diag(2)), "a matrix")
     expect_identical(describe(NULL), "nothing")
     expect_identical(describe(1:3), "integers")
-    expect_error(describe(1.5), class = "r8_error_r8_find_impl")
+    expect_error(describe(1.5), class = "r8_error_no_method")
     # A matrix of integers is a matrix, and no vector of integers; a matrix of
     # one element type is more specific than a matrix of any.
     expect_identical(describe(matrix(1L)), "a matrix")
@@ -191,9 +191,9 @@ test_that("R8 values and host objects match their own positions only", {
     expect_identical(kind(list(1)), "list")
     # A class vector that names an R8 type is not a value of that type.
     forged <- structure(list(), class = "hc4::A")
-    expect_error(kind(forged), class = "r8_error_r8_find_impl")
+    expect_error(kind(forged), class = "r8_error_no_method")
     B <- new_struct("B", fields = list(b = type_double()))
-    expect_error(kind(B(b = 1)), class = "r8_error_r8_find_impl")
+    expect_error(kind(B(b = 1)), class = "r8_error_no_method")
     expect_error(
       implement(kind, "hc4::A") <- function(x) "A",
       class = "r8_error_host_class_written_as_type"

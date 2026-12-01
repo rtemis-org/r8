@@ -41,6 +41,7 @@ pub mod abi;
 pub mod access;
 pub mod arguments;
 pub mod call;
+pub mod callable;
 pub mod canonical;
 pub mod derive;
 pub mod diagnostic;

@@ -4,7 +4,7 @@
 
 ## Essentials
 
-What each feature does, in 52 files of 495 tests. The runtime has its own tests in Rust (`rust/crates/`), and the behavior that every host language shares is in `conformance/`.
+What each feature does, in 52 files of 497 tests. The runtime has its own tests in Rust (`rust/crates/`), and the behavior that every host language shares is in `conformance/`.
 
 | File | What it tests | Tests |
 |:--|:--|--:|
@@ -19,13 +19,13 @@ What each feature does, in 52 files of 495 tests. The runtime has its own tests 
 | `test-115-resolve.R` | Fields that are filled when a value is resolved: computed from other fields, or given by the context of a call. | 3 |
 | `test-116-idioms.R` | R's own functions on values and type objects: as.list(), `[`, inherits(), lapply(), and others give the fields, several fields, and a value's type. | 3 |
 | `test-117-altrep.R` | Vectors that R has not written out in memory, such as 1:1e9, stay so. | 8 |
-| `test-118-messages.R` | The messages of a value that does not satisfy its type: the subject in R syntax, the requirement, the value found, the nearest name, hints for R objects, and the header. | 11 |
+| `test-118-messages.R` | The messages of a value that does not satisfy its type: the subject in R syntax, the requirement, the value found, the nearest name, hints for R objects, and the header. | 12 |
 | `test-119-representation.R` | A value as an R object: its identity and fields are in an ALTREP object, where R code does not reach, and its attributes are its names and its class. | 6 |
 | `test-120-update.R` | Values of another declaration of their type than the registered one: what reads them, what refuses them, and what r8update() does with them. The scenarios tell the same of users' work. | 18 |
 | `test-121-traits.R` | Traits: named sets of methods that types implement. | 8 |
 | `test-122-dispatch.R` | Generics that choose a method by the types of several arguments. | 8 |
 | `test-123-dispatch-extends.R` | Methods of a parent called on a child, the method that comes next, and the ancestor that a value holds. | 5 |
-| `test-124-generic.R` | Generics and methods in the style of R: generic(), implement() <-, and r8method(). | 12 |
+| `test-124-generic.R` | Generics and methods in the style of R: generic(), implement() <-, and r8method(). | 13 |
 | `test-125-params.R` | The parameters of generics and trait methods, with their types and defaults: params(), arg() and its shorthands, return types, and impl_method(). | 20 |
 | `test-126-typed.R` | Generics whose arguments and results have types, which each call checks. | 23 |
 | `test-127-replacement.R` | Generics that replace a part of a value, such as label(x) <- "a". | 10 |

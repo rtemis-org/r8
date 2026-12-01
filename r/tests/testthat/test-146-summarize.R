@@ -325,7 +325,7 @@ test_that("r8map() calls a typed function on each column of each group, as a dir
     r8map(x, scaled, columns = "weight", args = list(by = c(1, 2))),
     "value_problems_argument"
   )
-  refuses(r8map(x, median, by = "ward"), "not_map_function")
+  refuses(r8map(x, median, by = "ward"), "no_method")
 })
 
 test_that("calc() calls a typed function, once over all rows or for each group", {

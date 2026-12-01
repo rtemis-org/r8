@@ -311,7 +311,7 @@ fn declared_default(f: &FieldDef, lookup: &dyn TypeLookup) -> Option<String> {
 
 /// The text of a rule, its invariant and `when` with its condition, in the
 /// core's syntax of rules.
-fn rule_text(invariant: &Logic, when: Option<&Logic>) -> String {
+pub(crate) fn rule_text(invariant: &Logic, when: Option<&Logic>) -> String {
     let invariant = rtemis_r8::rules::text::text(invariant);
     match when {
         Some(w) => format!("{invariant}, when {}", rtemis_r8::rules::text::text(w)),

@@ -110,7 +110,7 @@ scenario(
       method = "^106 +6$",
       "wrong field" = "^error: .*`p`",
       "wrong argument" = "^error: .*`p`",
-      "wrong call" = "^error: .*does not implement"
+      "wrong call" = "^error: .*\\[no_method\\]"
     )
   }
 )

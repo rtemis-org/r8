@@ -57,7 +57,12 @@ pub fn no_method(
                 .collect()
         })
         .unwrap_or_default();
-    let name = |i: usize| params.get(i).cloned().unwrap_or_else(|| format!("{}", i + 1));
+    let name = |i: usize| {
+        params
+            .get(i)
+            .cloned()
+            .unwrap_or_else(|| format!("{}", i + 1))
+    };
     let kinds: Vec<String> = args.iter().map(arg_text).collect();
     let call = kinds
         .iter()
@@ -68,7 +73,12 @@ pub fn no_method(
     let fits = applying(lookup, impls, arity, args);
     let tuples: Vec<Vec<String>> = impls
         .iter()
-        .map(|imp| positions(imp, arity).iter().map(ToString::to_string).collect())
+        .map(|imp| {
+            positions(imp, arity)
+                .iter()
+                .map(ToString::to_string)
+                .collect()
+        })
         .collect();
     let mut order: Vec<usize> = (0..impls.len()).collect();
     order.sort_by_key(|&k| std::cmp::Reverse(fits[k].iter().filter(|&&f| f).count()));
@@ -106,7 +116,8 @@ pub fn no_method(
                     .iter()
                     .enumerate()
                     .all(|(i, &f)| if i == d { !f } else { f });
-                if only_d && let Some(c) = tuples[k].get(d)
+                if only_d
+                    && let Some(c) = tuples[k].get(d)
                     && !classes.contains(c)
                 {
                     classes.push(c.clone());
@@ -160,7 +171,7 @@ mod tests {
 
     #[test]
     fn a_miss_names_the_nearest_methods_and_what_differs() {
-        let doc: crate::ir::IrDocument = serde_json::from_value(json!({
+        let doc = crate::ir::IrDocument::from_json(&json!({
             "$ir": 1, "namespace": "demo",
             "traits": [{"name": "m", "description": "", "generic": true, "methods": [{
                 "name": "m", "description": "",
@@ -172,9 +183,10 @@ mod tests {
                 {"trait": "demo::m", "type_args": [{"kind": "host_class", "host": "r", "class": "r8_calc", "system": "s3"}],
                  "target": {"kind": "host_class", "host": "r", "class": "data.frame", "system": "s3"}, "methods": []}
             ]
-        }))
+        })
+        .to_string())
         .unwrap();
-        let docs = DocumentSet::new(vec![doc]);
+        let docs = DocumentSet::from(vec![doc]);
         let tr = QualifiedName::parse("demo::m").unwrap();
         let t = docs.trait_of(&tr).unwrap().clone();
         let impls: Vec<&ImplDef> = crate::ir::dispatch::impls_by_namespace(&docs, &tr)

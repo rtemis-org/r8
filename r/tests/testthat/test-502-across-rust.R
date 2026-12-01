@@ -35,9 +35,9 @@ scenario(
         "v <- r8upcast(t, Interval); m <- middle(t)",
         "say('ancestor', width(t), format(t), class(v)[1], v$hi, class(m)[1], m$lo)",
         # An impl of a trait of r8pkgR's crate, and a parameter of r8pkgR's type.
-        "say('total', total(t), grepl('does not implement', msg(total(v))))",
+        "say('total', total(t), grepl('[no_method]', msg(total(v)), fixed = TRUE))",
         "say('gap', gap(t, Interval(lo = 7, hi = 8)), grepl('[value_problems_argument]', msg(gap(t, t)), fixed = TRUE))",
-        "say('own', grepl('does not implement `pkgs::gap`', msg(gap(v, v)), fixed = TRUE))",
+        "say('own', grepl('No method of `gap()` serves', msg(gap(v, v)), fixed = TRUE))",
         "m <- mirai::mirai({ library(r8pkgS); list(r8pkgR::width(t), class(r8pkgR::shifted(t, 1))[1], inherits(t, r8pkgR::Interval), names(as.list(t))[4]) }, t = t)[]",
         "say('mirai', unlist(m))"
       )

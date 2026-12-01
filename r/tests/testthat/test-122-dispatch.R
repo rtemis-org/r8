@@ -24,7 +24,11 @@ test_that("a generic dispatches on the arguments it names, through extends", {
   declare_in("md1", {
     combine <- generic("combine", params(x, y, "..."), dispatch = c("x", "y"))
     expect_identical(attr(combine, "r8_dispatch"), c("x", "y"))
-    expect_output(print(combine), "Dispatches on: x, y")
+    expect_output(
+      print(combine),
+      "  x  dispatched\n  y  dispatched",
+      fixed = TRUE
+    )
     implement(combine, A, B) <- function(x, y, ...) "A, B"
     implement(combine, A1, B) <- function(x, y, ...) "A1, B"
     implement(combine, A, B1) <- function(x, y, ...) "A, B1"
@@ -43,10 +47,14 @@ test_that("a generic dispatches on the arguments it names, through extends", {
     expect_identical(combine(C(c = 1), NULL), "C, any")
     # The second call of each hits the cache.
     expect_identical(combine(a2, b1), "A1, B1")
-    expect_error(combine(b, a), class = "r8_error_trait_no_impl")
+    expect_error(combine(b, a), class = "r8_error_no_method")
     expect_identical(r8method(combine, A1, B1)(a1, b1), "A1, B1")
     expect_identical(r8method(combine, x = C)(1, 2), "C, any")
-    expect_output(print(combine), "\\(md1::A1, md1::B1\\)")
+    expect_output(
+      print(combine),
+      "Methods (5): (x, y)\n  md1::A   md1::B, md1::B1\n  md1::A1  md1::B, md1::B1\n  md1::C   any",
+      fixed = TRUE
+    )
   })
 })
 

@@ -2101,7 +2101,6 @@ declare_map <- function(ns) {
   )
   implement(r8map, Raven, host_class("r8_calc")) <- map_calc
   implement(r8map, Raven, host_class("r8_function")) <- map_typed
-  implement(r8map, Raven, host_class("function")) <- map_function
   kinds <- list(
     "list",
     type_vec(type_logical()),
@@ -2111,8 +2110,6 @@ declare_map <- function(ns) {
   )
   for (kind in kinds) {
     implement(r8map, kind, host_class("r8_function")) <- map_items
-    implement(r8map, kind, host_class("r8_calc")) <- map_items_calc
-    implement(r8map, kind, host_class("function")) <- map_function
   }
   assign("r8map", r8map, envir = ns)
   invisible(NULL)
@@ -2797,26 +2794,6 @@ map_items <- function(x, f, columns, by, args, n_threads, verbosity) {
   names(out) <- names(x)
   out
 } # /R8::map_items
-
-
-# %% map_items_calc ----
-#' The method of r8map() for a list or an atomic vector and a calc()
-#'
-#' @keywords internal
-#' @noRd
-map_items_calc <- function(x, f, columns, by, args, n_threads, verbosity) {
-  refuse_argument("f", f, "typed_function")
-} # /R8::map_items_calc
-
-
-# %% map_function ----
-#' The method of r8map() for a table and an R function
-#'
-#' @keywords internal
-#' @noRd
-map_function <- function(x, f, columns, by, args, n_threads, verbosity) {
-  refuse_argument("f", f, "map_function")
-} # /R8::map_function
 
 
 # %% r8drop ----

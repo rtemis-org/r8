@@ -461,3 +461,40 @@ test_that("an index, an expression, and an altered object name what is at fault"
   e <- tryCatch(r8set(x, list(w = bad)), error = identity)
   expect_s3_class(e, c("r8_error_object_altered", "r8_value_error"))
 })
+
+
+test_that("a call that no method serves names the nearest methods and what differs", {
+  e <- tryCatch(r8map(as.list(1:3), mean), error = identity)
+  expect_s3_class(e, c("r8_error_no_method", "r8_dispatch_error"))
+  expect_match(
+    conditionMessage(e),
+    "No method of `r8map()` serves (x: list, f: function). [no_method]",
+    fixed = TRUE
+  )
+  expect_match(
+    conditionMessage(e),
+    "give `f` of r8_function, which the methods for this `x` take",
+    fixed = TRUE
+  )
+  expect_match(
+    conditionMessage(e),
+    "new_function() declares a typed function",
+    fixed = TRUE
+  )
+  expect_identical(e$generic, "R8::r8map")
+  # A matrix reaches no method for vectors.
+  declare_in("msgmiss", {
+    sq <- new_function(
+      "sq",
+      function(x = arg_double()) x^2,
+      return_type = type_double()
+    )
+    e <- tryCatch(r8map(diag(2), sq), error = identity)
+    expect_s3_class(e, "r8_error_no_method")
+    expect_match(
+      conditionMessage(e),
+      "(x: matrix of double, f: r8_function)",
+      fixed = TRUE
+    )
+  })
+})

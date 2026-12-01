@@ -673,6 +673,78 @@ fn r8_base_keys(type_of: &str, dims: i32) -> Vec<String> {
     rtemis_r8::ir::dispatch::base_keys(storage_of(type_of), dims.max(0) as usize)
 }
 
+/// The arguments of dispatch from the R8 type of each argument, `NA` for an
+/// object of no R8 type, and the chain or the facts of each such object.
+fn dispatch_args(types: &Robj, chains: &List) -> Result<Vec<rtemis_r8::ir::dispatch::Arg>> {
+    use rtemis_r8::ir::dispatch::Arg;
+    let strings = crate::utf8::all(types).ok_or_else(|| fail("`types` is character"))?;
+    Ok(strings
+        .into_iter()
+        .zip(chains.values())
+        .map(|(s, chain)| match s {
+            None if chain.is_list() => base_arg(&chain),
+            None => crate::utf8::all(&chain).map_or(Arg::Other, |c| {
+                Arg::Classes(c.into_iter().flatten().collect())
+            }),
+            Some(s) => QualifiedName::parse(&s).map_or(Arg::Other, Arg::Type),
+        })
+        .collect())
+}
+
+/// The record of a call of a trait's method that no impl serves
+/// (`rtemis_r8::diagnostic::dispatch::no_method()`), with the constructor of
+/// R8's class of R that a suggestion names: `new_function()` for
+/// `r8_function`, and `calc()` for `r8_calc`.
+///
+/// @param trait_name Character: The trait's qualified name.
+/// @param method Character: The method, as R calls it.
+/// @param types,chains As `r8_dispatch_select()` takes them.
+/// @return List: The record, as `r8_message()` returns it.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_no_method(
+    trait_name: crate::utf8::Utf8,
+    method: crate::utf8::Utf8,
+    types: Robj,
+    chains: List,
+) -> Result<List> {
+    use rtemis_r8::diagnostic::Suggestion;
+    use rtemis_r8::diagnostic::call::call;
+    use rtemis_r8::rules::TypeLookup;
+    let tr = QualifiedName::parse(&trait_name).map_err(|e| fail(e.to_string()))?;
+    let docs = snapshot()?;
+    let t = docs
+        .trait_of(&tr)
+        .ok_or_else(|| fail(format!("`{tr}` is not a registered trait")))?;
+    let impls: Vec<&rtemis_r8::ir::ImplDef> =
+        rtemis_r8::ir::dispatch::impls_by_namespace(&docs, &tr)
+            .into_iter()
+            .map(|(_, i)| i)
+            .collect();
+    let args = dispatch_args(&types, &chains)?;
+    let s = rtemis_r8::problem::RSyntax;
+    let mut d = rtemis_r8::diagnostic::dispatch::no_method(&*docs, t, &method, &impls, &args, &s);
+    for (class, function, gloss) in [
+        (
+            "r8_function",
+            "R8::new_function",
+            "declares a typed function",
+        ),
+        (
+            "r8_calc",
+            "R8::calc",
+            "writes an expression over a table's columns",
+        ),
+    ] {
+        if d.suggestions.iter().any(|x| x.gloss.contains(class)) {
+            d.suggestions
+                .push(Suggestion::call(call(function, &[]), gloss));
+        }
+    }
+    Ok(crate::diagnostic::record_r(&d))
+}
+
 /// Selects the impl for a call of a trait among its registered impls, with the core's
 /// rule of multiple dispatch.
 ///
@@ -698,7 +770,7 @@ fn r8_dispatch_select(
     above: Robj,
 ) -> Result<Robj> {
     let trait_name: &str = &trait_name;
-    use rtemis_r8::ir::dispatch::{Arg, Selection, select};
+    use rtemis_r8::ir::dispatch::{Selection, select};
     use rtemis_r8::rules::TypeLookup;
     let tr = QualifiedName::parse(trait_name).map_err(|e| fail(e.to_string()))?;
     let docs = snapshot()?;
@@ -711,18 +783,7 @@ fn r8_dispatch_select(
             .into_iter()
             .map(|(_, i)| i)
             .collect();
-    let strings = crate::utf8::all(&types).ok_or_else(|| fail("`types` is character"))?;
-    let args: Vec<Arg> = strings
-        .into_iter()
-        .zip(chains.values())
-        .map(|(s, chain)| match s {
-            None if chain.is_list() => base_arg(&chain),
-            None => crate::utf8::all(&chain).map_or(Arg::Other, |c| {
-                Arg::Classes(c.into_iter().flatten().collect())
-            }),
-            Some(s) => QualifiedName::parse(&s).map_or(Arg::Other, Arg::Type),
-        })
-        .collect();
+    let args = dispatch_args(&types, &chains)?;
     let above = match crate::utf8::all(&above) {
         Some(v) => Some(
             impls
@@ -1232,6 +1293,7 @@ extendr_module! {
     fn r8_package_namespaces;
     fn r8_check_namespaces;
     fn r8_dispatch_select;
+    fn r8_no_method;
     fn r8_position_of_field_type;
     fn r8_base_keys;
     fn r8_dispatch_ambiguities;

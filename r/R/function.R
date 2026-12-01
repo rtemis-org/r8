@@ -585,40 +585,43 @@ function_unregistered <- function(key, env, ...) {
 } # /R8::function_unregistered
 
 
-# %% print.r8_function ----
+# %% function_text ----
+#' The text of a typed function
+#'
+#' @param x A typed function.
+#'
+#' @return An `r8_text`, which the binding composes (`r8_function_text()`):
+#'   the header, the usage line, the package of a body in Rust, a row for each
+#'   parameter, the return type, and the rules.
+#'
+#' @keywords internal
+#' @noRd
+function_text <- function(x) {
+  rust <- if (identical(attr(x, "r8_body"), "rust")) {
+    declaring_package(environment(x))
+  }
+  new_r8_text(r8_function_text(
+    attr(x, "r8_function"),
+    formal_defaults(x),
+    rust
+  ))
+} # /R8::function_text
+
+
+# %% format.r8_function ----
 #' @rdname new_function
 #' @param x A typed function.
-#' @param ... Not used.
+#' @param ... Passed to [format.r8_text()]: `output_type` and `theme`.
+#' @export
+format.r8_function <- function(x, ...) {
+  format(function_text(x), ...)
+} # /R8::format.r8_function
+
+
+# %% print.r8_function ----
+#' @rdname new_function
 #' @export
 print.r8_function <- function(x, ...) {
-  qname <- attr(x, "r8_function")
-  name <- sub("^.*::", "", qname)
-  ir <- r8_function_ir(qname)
-  cat("<r8 function ", qname, ">\n", sep = "")
-  cat(usage_line(name, names(formals(x))), "\n", sep = "")
-  if (identical(attr(x, "r8_body"), "rust")) {
-    cat(
-      "  body in Rust, package '",
-      declaring_package(environment(x)),
-      "'\n",
-      sep = ""
-    )
-  }
-  if (!is.null(ir)) {
-    lines <- signature_lines(ir, x, "  ")
-    if (length(lines) > 0L) {
-      cat(lines, sep = "\n")
-    }
-    for (r in ir[["rules"]]) {
-      cat(
-        "  rule",
-        if (!is.null(r[["id"]])) paste0(" ", r[["id"]]),
-        ": ",
-        r8_rule_line_text(r),
-        "\n",
-        sep = ""
-      )
-    }
-  }
+  print(function_text(x), ...)
   invisible(x)
 } # /R8::print.r8_function

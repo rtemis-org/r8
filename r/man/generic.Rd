@@ -2,6 +2,7 @@
 % Please edit documentation in R/generic.R
 \name{generic}
 \alias{generic}
+\alias{format.r8_generic}
 \alias{print.r8_generic}
 \title{Declare a generic}
 \usage{
@@ -13,6 +14,8 @@ generic(
   return_type = NULL,
   rules = list()
 )
+
+\method{format}{r8_generic}(x, ...)
 
 \method{print}{r8_generic}(x, ...)
 }
@@ -55,7 +58,7 @@ is chosen.}
 
 \item{x}{A generic of class \code{r8_generic}.}
 
-\item{...}{Not used.}
+\item{...}{Passed to \code{\link[=format.r8_text]{format.r8_text()}}: \code{output_type} and \code{theme}.}
 }
 \value{
 \code{generic()}: The generic, a function of class \code{r8_generic}. \code{print()}: \code{x}, invisibly.

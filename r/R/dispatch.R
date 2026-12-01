@@ -278,6 +278,39 @@ dispatch_facts <- function(x) {
 } # /R8::dispatch_facts
 
 
+# %% dispatch_args ----
+#' What dispatch reads of the dispatched arguments of a call
+#'
+#' @param args List: The values of the dispatched arguments.
+#'
+#' @return List: `types`, the R8 type of each argument, `NA` for another
+#'   object, and `chains`, for each other object, what `dispatch_facts()`
+#'   gives, `NULL` for an R8 value.
+#'
+#' @keywords internal
+#' @noRd
+dispatch_args <- function(args) {
+  if (length(args) == 1L) {
+    x <- args[[1L]]
+    if (is_value(x)) {
+      return(list(types = value_type(x), chains = list(NULL)))
+    }
+    return(list(types = NA_character_, chains = list(dispatch_facts(x))))
+  }
+  r8 <- vapply(args, is_value, logical(1))
+  list(
+    types = ifelse(
+      r8,
+      vapply(args, function(a) value_type(a) %||% NA_character_, ""),
+      NA_character_
+    ),
+    chains = lapply(seq_along(args), function(i) {
+      if (!r8[[i]]) dispatch_facts(args[[i]])
+    })
+  )
+} # /R8::dispatch_args
+
+
 # %% host_class ----
 #' A class of another class system
 #'
@@ -690,28 +723,9 @@ select_tuple <- function(trait_name, method, args, above = NULL) {
       )
     }
   }
-  if (length(args) == 1L) {
-    x <- args[[1L]]
-    if (is_value(x)) {
-      r8 <- TRUE
-      types <- value_type(x)
-      chains <- list(NULL)
-    } else {
-      r8 <- FALSE
-      types <- NA_character_
-      chains <- list(dispatch_facts(x))
-    }
-  } else {
-    r8 <- vapply(args, is_value, logical(1))
-    types <- ifelse(
-      r8,
-      vapply(args, function(a) value_type(a) %||% NA_character_, ""),
-      NA_character_
-    )
-    chains <- lapply(seq_along(args), function(i) {
-      if (!r8[[i]]) dispatch_facts(args[[i]])
-    })
-  }
+  a <- dispatch_args(args)
+  types <- a[["types"]]
+  chains <- a[["chains"]]
   above_positions <- if (!is.null(above)) {
     strsplit(above, ",", fixed = TRUE)[[1L]]
   }

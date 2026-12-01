@@ -143,7 +143,7 @@ test_that("Rust-stored structs extend one another, and compiled impls apply to d
       "say('width', width(s), width(b), width(Interval(lo = 1, hi = 3)))",
       "say('again', width(s), width(b))",
       "say('total', total(b), total(s))",
-      "say('not_up', grepl('does not implement `pkgr::total`', msg(total(Interval(lo = 1)))))",
+      "say('not_up', grepl('No method of `total()` serves', msg(total(Interval(lo = 1))), fixed = TRUE))",
       "x <- middle(s)",
       "say('middle', class(x)[1], x$lo, x$hi)",
       "x <- shifted(s, 1); y <- shifted(b, 1); z <- shifted(Interval(lo = 1, hi = 3), 1)",
@@ -342,7 +342,7 @@ test_that("compiled impls dispatch on several arguments, replace, and convert", 
     info = info
   )
   expect_true(
-    "none r8_error_trait_no_impl r8_error_trait_no_impl " %in% out,
+    "none r8_error_no_method r8_error_no_method " %in% out,
     info = info
   )
   expect_true(

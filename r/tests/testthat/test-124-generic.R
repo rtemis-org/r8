@@ -40,14 +40,18 @@ test_that("generic() declares a generic and implement() its methods", {
   expect_identical(describe(GBM(n_trees = 5L)), "5 trees")
   expect_identical(describe(Kernel@Rbf(gamma = 0.1)), "a kernel")
   expect_identical(describe(Kernel@Linear), "a kernel")
-  expect_error(describe(1), class = "r8_error_r8_find_impl")
+  expect_error(describe(1), class = "r8_error_no_method")
   ir <- unclass(R8:::.r8_traits[["gen1::describe"]])[["ir"]]
   expect_true(ir[["generic"]])
   expect_identical(ir[["methods"]][[1L]][["name"]], "describe")
   expect_identical(unlist(ir[["methods"]][[1L]][["params"]]), "x")
   expect_identical(r8method(describe, GBM)(GBM(n_trees = 2L)), "2 trees")
   expect_output(print(describe), "<r8 generic gen1::describe>")
-  expect_output(print(describe), "Methods for: gen1::GBM, gen1::Kernel")
+  expect_output(
+    print(describe),
+    "Methods (2):\n  gen1::GBM, gen1::Kernel",
+    fixed = TRUE
+  )
 })
 
 test_that("generic() takes its arguments as given", {
@@ -301,4 +305,43 @@ test_that("a generic that does more than dispatch takes methods", {
     info(data.table::as.data.table),
     c(name = "as.data.table", package = "data.table")
   )
+})
+
+
+test_that("the text of a generic is styled in every output type and wraps at the width", {
+  ansi <- format(r8map, output_type = "ansi")
+  expect_true(any(grepl("\033[", ansi, fixed = TRUE)))
+  html <- paste(format(r8map, output_type = "html"), collapse = "\n")
+  expect_match(html, "<span", fixed = TRUE)
+  expect_identical(
+    format(r8map)[1:3],
+    c(
+      "<r8 generic R8::r8map>",
+      "r8map(x, f, columns, by, args, n_threads, verbosity)",
+      "  x          dispatched"
+    )
+  )
+  declare_in("genwrap", {
+    many <- generic("many", params(x))
+    for (k in c(
+      "a_long_class",
+      "b_long_class",
+      "c_long_class",
+      "d_long_class"
+    )) {
+      implement(many, k) <- function(x) 1
+    }
+    op <- options(width = 40L)
+    on.exit(options(op), add = TRUE)
+    lines <- format(many)
+    expect_true(all(nchar(lines) <= 40L))
+    expect_identical(
+      lines[4:6],
+      c(
+        "Methods (4):",
+        "  a_long_class, b_long_class,",
+        "  c_long_class, d_long_class"
+      )
+    )
+  })
 })

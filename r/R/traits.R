@@ -822,7 +822,9 @@ impl_in_chain <- function(trait_name, method, type, r8 = TRUE, after = NULL) {
 #' @param key Character: `"Trait|method"`, the method's key in the dispatch
 #'   cache.
 #'
-#' @return The impl function.
+#' @return The impl function; a call that no impl serves raises
+#'   `r8_dispatch_error` with the record `no_method`, which the binding
+#'   composes (`r8_no_method()`).
 #'
 #' @keywords internal
 #' @noRd
@@ -837,19 +839,14 @@ r8_find_impl <- function(
     cache_impl(key, args, impl)
     return(impl)
   }
-  if (length(args) == 1L) {
-    r8_fail(
-      "r8_find_impl",
-      value_type_text = value_type_text(args[[1L]]),
-      trait_name = trait_name,
-      method = method
+  a <- dispatch_args(args)
+  r8_raise(
+    r8_no_method(trait_name, method, a[["types"]], a[["chains"]]),
+    data = list(
+      generic = trait_name,
+      method = method,
+      received = vapply(args, value_type_text, character(1))
     )
-  }
-  r8_fail(
-    "trait_no_impl",
-    trait_name = trait_name,
-    method = method,
-    types = vapply(args, value_type_text, character(1))
   )
 } # /R8::r8_find_impl
 
@@ -1757,31 +1754,50 @@ trait_ir <- function(trait) {
 } # /R8::trait_ir
 
 
-# %% print.r8_trait ----
-#' Print a trait object
+# %% trait_text ----
+#' The text of a trait
 #'
 #' @param x A trait object.
-#' @param ... Not used.
 #'
-#' @return `x`, invisibly.
+#' @return An `r8_text`, which the binding composes (`r8_trait_text()`): the
+#'   header, then each method's usage line, a row for each parameter, and its
+#'   return type.
+#'
+#' @keywords internal
+#' @noRd
+trait_text <- function(x) {
+  t <- unclass(x)
+  new_r8_text(r8_trait_text(
+    t[["name"]],
+    lapply(t[["generics"]], function(g) {
+      if (is.function(g)) formal_defaults(g) else character()
+    })
+  ))
+} # /R8::trait_text
+
+
+# %% format.r8_trait ----
+#' Print a trait object
+#'
+#' `format()` gives the lines of a trait's text, its methods with their
+#' parameters and return types, and `print()` writes them, in the output type
+#' of the text of values.
+#'
+#' @param x A trait object.
+#' @param ... Passed to [format.r8_text()]: `output_type` and `theme`.
+#'
+#' @return `format()`: Character, the lines. `print()`: `x`, invisibly.
 #'
 #' @export
+format.r8_trait <- function(x, ...) {
+  format(trait_text(x), ...)
+} # /R8::format.r8_trait
+
+
+# %% print.r8_trait ----
+#' @rdname format.r8_trait
+#' @export
 print.r8_trait <- function(x, ...) {
-  t <- unclass(x)
-  cat("<r8 trait ", t[["name"]], ">\n", sep = "")
-  for (m in trait_ir(t)[["methods"]]) {
-    cat(
-      "  ",
-      m[["name"]],
-      "(",
-      paste(param_names(m[["params"]]), collapse = ", "),
-      ")\n",
-      sep = ""
-    )
-    lines <- signature_lines(m, t[["generics"]][[m[["name"]]]], "    ")
-    if (length(lines) > 0L) {
-      cat(lines, sep = "\n")
-    }
-  }
+  print(trait_text(x), ...)
   invisible(x)
 } # /R8::print.r8_trait

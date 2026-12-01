@@ -369,6 +369,19 @@ r8_check_namespaces <- function(namespaces, imports = character()) .Call(wrap__r
 #' @noRd
 r8_dispatch_select <- function(trait_name, types, chains, above) .Call(wrap__r8_dispatch_select, trait_name, types, chains, above)
 
+#' The record of a call of a trait's method that no impl serves
+#' (`rtemis_r8::diagnostic::dispatch::no_method()`), with the constructor of
+#' R8's class of R that a suggestion names: `new_function()` for
+#' `r8_function`, and `calc()` for `r8_calc`.
+#'
+#' @param trait_name Character: The trait's qualified name.
+#' @param method Character: The method, as R calls it.
+#' @param types,chains As `r8_dispatch_select()` takes them.
+#' @return List: The record, as `r8_message()` returns it.
+#' @keywords internal
+#' @noRd
+r8_no_method <- function(trait_name, method, types, chains) .Call(wrap__r8_no_method, trait_name, method, types, chains)
+
 #' The dispatched position that a field type names, for a base kind or a
 #' class of R's that a field type states: a scalar type, or `type_vec()`, a
 #' matrix, or an array of one, without constraints (`base_position()`); a
@@ -1387,6 +1400,40 @@ r8_type_notation <- function(type) .Call(wrap__r8_type_notation, type)
 #' @keywords internal
 #' @noRd
 r8_method_returns <- function(trait_name, method) .Call(wrap__r8_method_returns, trait_name, method)
+
+#' The text of a generic (`rtemis_r8::callable::generic_text()`): its
+#' signature from its trait's method, and its methods from the trait's impls.
+#'
+#' @param trait_name Character: The trait's qualified name.
+#' @param method Character: The method, as R calls it.
+#' @param defaults Character: The defaults of the generic's formals as R
+#'   writes them, by name, `NA` without one.
+#' @param width Integer: The width of the console.
+#' @return List: The parts of an `r8_text`.
+#' @keywords internal
+#' @noRd
+r8_generic_text <- function(trait_name, method, defaults, width) .Call(wrap__r8_generic_text, trait_name, method, defaults, width)
+
+#' The text of a typed function (`rtemis_r8::callable::function_text()`).
+#'
+#' @param qname Character: The function's qualified name.
+#' @param defaults Character: As `r8_generic_text()` takes them.
+#' @param rust Character or `NULL`: The package that holds its body in Rust.
+#' @return List: The parts of an `r8_text`; for a function that is not
+#'   registered, its header and the names of its formals.
+#' @keywords internal
+#' @noRd
+r8_function_text <- function(qname, defaults, rust) .Call(wrap__r8_function_text, qname, defaults, rust)
+
+#' The text of a trait (`rtemis_r8::callable::trait_text()`).
+#'
+#' @param trait_name Character: The trait's qualified name.
+#' @param defaults List: For each method, by name, its defaults as
+#'   `r8_generic_text()` takes them.
+#' @return List: The parts of an `r8_text`.
+#' @keywords internal
+#' @noRd
+r8_trait_text <- function(trait_name, defaults) .Call(wrap__r8_trait_text, trait_name, defaults)
 
 #' Validates the arguments of a call that the tests did not pass.
 #'

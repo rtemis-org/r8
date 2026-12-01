@@ -438,7 +438,7 @@ test_that("a typed generic of several dispatched arguments checks, then dispatch
     snap(1, 1L, t[["g"]]),
     class = "r8_error_value_problems_argument"
   )
-  expect_error(snap(t[["r"]], 1L, 7), class = "r8_error_trait_no_impl")
+  expect_error(snap(t[["r"]], 1L, 7), class = "r8_error_no_method")
   expect_error(
     snap(t[["w"]], 1L, t[["g"]]),
     class = "r8_error_dispatch_ambiguous"
@@ -861,29 +861,37 @@ test_that("print() of a generic and of a trait shows types, defaults, and return
     c(
       "<r8 generic ty20::train>",
       "train(x, y, n, loss, w, k, ...)",
-      "  n: integer [0, Inf) = 1L",
-      "  loss: character {\"sq\", \"log\"}",
-      "  w: optional vector of double [0, Inf) = NULL",
-      "  k = length(x)",
-      "  returns subtype of ty20::Model",
-      "Methods for: ty20::A (returns ty20::Linear), ty20::B"
+      "  x     dispatched",
+      "  n     integer [0, Inf) = 1L",
+      "  loss  character {\"sq\", \"log\"}",
+      "  w     optional vector of double [0, Inf) = NULL",
+      "  k     = length(x)",
+      "  -> subtype of ty20::Model",
+      "Methods (2):",
+      "  ty20::B",
+      "  ty20::A -> ty20::Linear"
     )
   )
   expect_identical(
     utils::capture.output(print(t[["plain"]])),
-    c("<r8 generic ty20::plain>", "plain(x, y)")
+    c(
+      "<r8 generic ty20::plain>",
+      "plain(x, y)",
+      "  x  dispatched",
+      "Methods (0)"
+    )
   )
   expect_identical(
-    utils::capture.output(print(t[["same"]]))[[3L]],
-    "  returns the type of x"
+    utils::capture.output(print(t[["same"]]))[[4L]],
+    "  -> the type of x"
   )
   expect_identical(
     utils::capture.output(print(t[["Fit"]])),
     c(
       "<r8 trait ty20::Fit>",
       "  fit(x, n)",
-      "    n: double = 1",
-      "    returns ty20::Model",
+      "    n  double = 1",
+      "    -> ty20::Model",
       "  note(x)"
     )
   )

@@ -34,7 +34,7 @@ test_that("PartialOrd orders values; without it, ordering is an error", {
   Money <- money()
   a <- Money(cents = 100L)
   b <- Money(cents = 200L)
-  expect_error(a < b, class = "r8_error_r8_find_impl")
+  expect_error(a < b, class = "r8_error_no_method")
   declare_in(
     "demo",
     impl(

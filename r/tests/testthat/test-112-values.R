@@ -343,7 +343,7 @@ test_that("r8equal() compares contents, and r8hash() identifies them", {
   expect_identical(r8hash(a), r8hash(b))
   expect_false(identical(r8hash(a), r8hash(Svm(cost = 3))))
   expect_match(r8hash(a), "^sha256:[0-9a-f]{64}$")
-  expect_error(a < b, class = "r8_error_r8_find_impl")
+  expect_error(a < b, class = "r8_error_no_method")
 })
 
 test_that("a host-only field enters equality and the hash by presence", {
