@@ -75,6 +75,7 @@ open-version version:
 release-check: check-versions rust-check msrv
     just _publish --dry-run --allow-dirty
     cd r && R8_ORACLE= just check-cran
+    cd r && just load-time
 
 # Publish the workspace crates to crates.io from a committed tree; then run `just update-crates` in r/
 publish-crates: release-check

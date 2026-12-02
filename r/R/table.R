@@ -529,14 +529,14 @@ default_rownames <- function(x) {
 #' A data frame or a table as a raven
 #'
 #' Converts a value that gives named columns ([Tabular]) to a raven: a data frame,
-#' a tibble, a data.table, a value of a table, or an object of another class with
-#' an impl of `Tabular`. A value of a table keeps the units, the descriptions,
-#' and what its columns of doubles admit. A table holds no row names:
+#' a tibble, a data.table, an R8 table, or an object of another class with an impl
+#' of `Tabular`. An R8 table keeps the units, the descriptions, and what its
+#' columns of doubles admit. A table holds no row names:
 #' `r8to_raven()` takes a data frame whose row names are the default integers,
 #' the compact form or `1:n`, refuses any other, and keeps them in a new first
 #' column, or drops them. `do.call(Raven, cols)` takes a named list of columns.
 #'
-#' @param x A value of `type_dyn(Tabular)`: a data frame or a table.
+#' @param x A value of `type_dyn(Tabular)`: a data frame or an R8 table.
 #' @param rownames_to Optional Character: The name of a new first column that
 #'   holds the row names, as R stores them.
 #' @param drop_rownames Logical: Drop row names other than the default integers.
@@ -971,7 +971,7 @@ call_settled <- function(f, qname, kind, payload) {
 #' @noRd
 check_table <- function(x, arg = "x") {
   if (!is_value(x) || !inherits(x, "r8_table")) {
-    refuse_argument(arg, x, "table")
+    refuse_argument(arg, x, "r8_table")
   }
   invisible(x)
 } # /R8::check_table
@@ -1234,7 +1234,7 @@ r8filter <- function(x, rule, n_threads = NULL) {
 #' @rdname r8filter
 #' @export
 r8select <- function(
-  x = arg(type_dyn(Table), description = "A value of a table."),
+  x = arg(type_dyn(Table), description = "An R8 table."),
   columns = arg_vec(
     type_character(),
     unique = TRUE,
@@ -1255,6 +1255,11 @@ OWN_FUNCTIONS <- list(
   r8select = list(
     name = "select",
     description = "The columns of a table, by name.",
+    return_type = quote(type_dyn(Table))
+  ),
+  r8drop = list(
+    name = "drop",
+    description = "A table without the columns named.",
     return_type = quote(type_dyn(Table))
   )
 )
@@ -2770,21 +2775,16 @@ map_items <- function(x, f, columns, by, args, n_threads, verbosity) {
 # %% r8drop ----
 #' @rdname r8set
 #' @export
-r8drop <- function(x, columns) {
-  check_table(x)
-  columns <- table_columns_arg(
-    x,
-    columns,
-    substitute(columns),
-    parent.frame(),
-    "columns",
-    substitute(x)
+r8drop <- function(
+  x = arg(type_dyn(Table), description = "An R8 table."),
+  columns = arg_vec(
+    type_character(),
+    unique = TRUE,
+    columns_of = "x",
+    description = "The columns to leave out, by name, each once."
   )
-  res <- table_result(r8_table_drop(x, columns), x)
-  if (previewing()) {
-    preview_table(res, names(res), nrow(x))
-  }
-  res
+) {
+  rust()
 } # /R8::r8drop
 
 

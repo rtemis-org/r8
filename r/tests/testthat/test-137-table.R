@@ -522,7 +522,7 @@ test_that("the columns of a table have units and descriptions", {
   bad(r8annotate(r, unit = "a"), "not_column_facts")
   bad(r8annotate(r, unit = list(age = "a")), "not_column_facts")
   bad(r8annotate(r, unit = c(age = "a", age = "b")), "not_column_facts")
-  bad(r8columns(cases()), "not_table")
+  bad(r8columns(cases()), "not_r8_table")
 })
 
 test_that("a column of original texts names its column, which it follows", {

@@ -108,6 +108,29 @@ pub enum Takes {
     Condition,
 }
 
+/// The plain phrase of a value of a type that implements R8's trait `tr`,
+/// which a record writes before the trait: `an R8 table` for `R8::Table`;
+/// `None` for another trait, whose record names the trait alone.
+pub fn trait_phrase(tr: &str) -> Option<&'static str> {
+    match tr {
+        "R8::Table" => Some("an R8 table"),
+        "R8::Tabular" => Some("a data frame or an R8 table"),
+        _ => None,
+    }
+}
+
+/// The Expected of a value that a parameter of `type_dyn(tr)` refuses: the
+/// plain phrase of the trait, where R8 has one, then the trait in
+/// parentheses, `an R8 table (a value of a type that implements
+/// `R8::Table`)`; the trait alone otherwise.
+pub fn implementor_expected(tr: &str) -> String {
+    let clause = format!("a value of a type that implements `{tr}`");
+    match trait_phrase(tr) {
+        Some(p) => format!("{p} ({clause})"),
+        None => clause,
+    }
+}
+
 impl Takes {
     /// Every kind of argument, in the order of this enum.
     pub const ALL: [Takes; 44] = [
@@ -180,7 +203,7 @@ impl Takes {
             Takes::GenericOrTrait => "generic_or_trait",
             Takes::NamedFields => "named_fields",
             Takes::Context => "context",
-            Takes::Table => "table",
+            Takes::Table => "r8_table",
             Takes::Tabular => "tabular",
             Takes::TableType => "table_type",
             Takes::Rules => "rules",
@@ -270,8 +293,12 @@ impl Takes {
             Takes::GenericOrTrait => "a generic of generic() or a trait object",
             Takes::NamedFields => "a named list of fields",
             Takes::Context => "a named list of the values of context fields",
-            Takes::Table => "a value of a table, such as r8to_raven(data)",
-            Takes::Tabular => "a value of type_dyn(R8::Tabular), such as a data frame or a table",
+            Takes::Table => {
+                "an R8 table (a value of a type that implements `R8::Table`), such as r8to_raven(data)"
+            }
+            Takes::Tabular => {
+                "a data frame or an R8 table (a value of a type that implements `R8::Tabular`)"
+            }
             Takes::TableType => "a table type, an R8 table type object or type_table()",
             Takes::Rules => "a list of rules, such as list(rule(age >= 0))",
             Takes::Layout => "an R8 value, a list, or a data frame",
@@ -344,7 +371,8 @@ impl Takes {
             Takes::GenericOrTrait => "a generic or a trait",
             Takes::NamedFields => "a named list of fields",
             Takes::Context => "a named list of context fields",
-            Takes::Table | Takes::Tabular => "a table",
+            Takes::Table => "an R8 table",
+            Takes::Tabular => "a data frame or an R8 table",
             Takes::TableType => "a table type",
             Takes::Rules => "a list of rules",
             Takes::Layout => "a value to lay out",
@@ -409,7 +437,9 @@ impl Refusal for WrongKind {
     fn headline(&self, s: &dyn Syntax) -> String {
         let noun = self.received.object.noun();
         let what = match self.received.object {
-            Object::Other | Object::Null => self.received.words(s),
+            // "A table" names a data frame and an R8 table alike: the class
+            // and the size tell them apart.
+            Object::Other | Object::Null | Object::Table => self.received.words(s),
             _ if noun == self.takes.noun() => self.received.words(s),
             _ => noun.to_string(),
         };
@@ -453,11 +483,12 @@ impl Refusal for WrongKind {
             }
             T::Value | T::Table if table => one(
                 call("R8::to_raven", &[("x", x())]),
-                "makes a table of a data frame",
+                "makes a raven, an R8 table, of a data frame",
             ),
-            T::Value | T::Table | T::Tabular if list => {
-                one(of_list(), "makes a table of a named list of columns")
-            }
+            T::Value | T::Table | T::Tabular if list => one(
+                of_list(),
+                "makes a raven, an R8 table, of a named list of columns",
+            ),
             T::Tabular if object == Object::Matrix => one(
                 call("as.data.frame", &[("x", x())]),
                 "gives a data frame of a matrix",
@@ -480,11 +511,10 @@ impl Refusal for WrongKind {
             {
                 vec![typed()]
             }
-            T::TypedFunctions if object == Object::TypedFunction => {
-                vec![Suggestion::words(format!(
-                    "give a list of typed functions, such as `list({short})`"
-                ))]
-            }
+            T::TypedFunctions if object == Object::TypedFunction => one(
+                call("list", &[("x", x())]),
+                "gives a list of the typed function",
+            ),
             T::Schema if table => one(
                 call("R8::schema", &[("x", call("R8::to_raven", &[("x", x())]))]),
                 "gives the schema of its columns",
@@ -1035,7 +1065,7 @@ mod tests {
         };
         assert_eq!(
             f.headline(&Neutral),
-            "`x` is an object of class `factor`, not a table."
+            "`x` is an object of class `factor`, not a data frame or an R8 table."
         );
         assert_eq!(f.record(&Neutral).kind, crate::diagnostic::Kind::Argument);
     }

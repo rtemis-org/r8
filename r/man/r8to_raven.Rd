@@ -7,7 +7,7 @@
 r8to_raven(x, rownames_to = NULL, drop_rownames = FALSE, types = NULL)
 }
 \arguments{
-\item{x}{A value of \code{type_dyn(Tabular)}: a data frame or a table.}
+\item{x}{A value of \code{type_dyn(Tabular)}: a data frame or an R8 table.}
 
 \item{rownames_to}{Optional Character: The name of a new first column that
 holds the row names, as R stores them.}
@@ -23,9 +23,9 @@ A value of \code{R8::Raven}.
 }
 \description{
 Converts a value that gives named columns (\link{Tabular}) to a raven: a data frame,
-a tibble, a data.table, a value of a table, or an object of another class with
-an impl of \code{Tabular}. A value of a table keeps the units, the descriptions,
-and what its columns of doubles admit. A table holds no row names:
+a tibble, a data.table, an R8 table, or an object of another class with an impl
+of \code{Tabular}. An R8 table keeps the units, the descriptions, and what its
+columns of doubles admit. A table holds no row names:
 \code{r8to_raven()} takes a data frame whose row names are the default integers,
 the compact form or \code{1:n}, refuses any other, and keeps them in a new first
 column, or drops them. \code{do.call(Raven, cols)} takes a named list of columns.

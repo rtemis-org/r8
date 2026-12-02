@@ -58,7 +58,7 @@ test_that("r8set() adds and replaces columns, and leaves its table as it is", {
     "not_columns_list"
   )
   bad(r8set(r, list(w = NULL)), "column_null")
-  bad(r8set(iris, list(a = 1)), "not_table")
+  bad(r8set(iris, list(a = 1)), "not_r8_table")
   refuses(r8set(r, list(a = 1)), "value_problems")
   refuses(
     r8set(r, list(a = 1:2, a = 3:4)),
@@ -87,7 +87,8 @@ test_that("r8drop() gives a table without columns", {
   refuses(r8drop(r, 2:3), "value_problems_argument")
   expect_identical(r8drop(r, character()), r)
   refuses(r8drop(r, "z"), "unknown_column")
-  refuses(r8drop(r, c("a", "a")), "index_repeated")
+  # `columns` is declared distinct: a column named twice fails its type.
+  refuses(r8drop(r, c("a", "a")), "value_problems_argument")
   refuses(r8drop(r, -1), "value_problems_argument")
   refuses(r8drop(r, TRUE), "value_problems_argument")
   refuses(r8drop(r, b), "index_reads_column")
@@ -98,7 +99,7 @@ test_that("r8drop() gives a table without columns", {
   # Many names are found through a map of the columns, each once.
   w <- do.call(Raven, setNames(as.list(1:12), letters[1:12]))
   expect_identical(names(r8drop(w, letters[2:11])), c("a", "l"))
-  refuses(r8drop(w, letters[c(1:9, 1)]), "index_repeated")
+  refuses(r8drop(w, letters[c(1:9, 1)]), "value_problems_argument")
   refuses(r8drop(w, c(letters[1:9], "z")), "unknown_column")
   P <- patients("col2")
   p <- P(weight = 60, height = 1.6, extra = 1)
@@ -249,7 +250,7 @@ test_that("r8clean_names() gives identifiers in a style, and shares the columns"
   expect_identical(r8clean_names(s), s)
   refuses(r8clean_names(r, "kebab"), "value_problems_argument")
   refuses(r8clean_names(r, keep_names = NA), "value_problems_argument")
-  refuses(r8clean_names(r, like = data.frame(a = 1)), "not_table")
+  refuses(r8clean_names(r, like = data.frame(a = 1)), "not_r8_table")
   # A declared column under another name: the table is a raven.
   P <- declare_in("col7", {
     new_table_type("P", columns = list(`Weight kg` = column(type_double())))

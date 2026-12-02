@@ -1029,8 +1029,8 @@ pub(crate) struct Own {
 }
 
 /// The functions of R8 whose bodies are in Rust.
-fn own_rows() -> [Own; 1] {
-    [crate::table::SELECT]
+fn own_rows() -> [Own; 2] {
+    [crate::table::SELECT, crate::table::DROP]
 }
 
 /// Registers the bodies of R8's own functions under the package `R8`, after

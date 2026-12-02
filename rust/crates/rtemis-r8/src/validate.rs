@@ -1933,7 +1933,9 @@ impl<'l> Validator<'l, '_> {
         self.report(
             "not_implementor",
             path,
-            Problem::Kind(format!("a value of a type that implements `{tr}`")),
+            Problem::Kind(crate::diagnostic::facts::implementor_expected(
+                &tr.to_string(),
+            )),
             Some(Shown::Kind(found)),
             None,
         );

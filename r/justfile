@@ -110,6 +110,11 @@ test:
     {{ rscript }} -e "testthat::test_local(stop_on_failure = TRUE)"
     @just _msg "Done"
 
+# Install R8, then time library(R8) in 20 fresh processes against its budget in ms
+load-time budget="20": install
+    @just _msg "─── Timing library({{ pkg }})... ───"
+    {{ rscript }} tools/load-time.R {{ budget }}
+
 # Install R8, then run the tests that install packages declaring R8 types, and
 # the scenarios (tests/scenarios.md)
 [doc("Install R8, then run the tests that install packages, and the scenarios")]

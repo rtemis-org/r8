@@ -20,6 +20,7 @@
 ^tools/check-rd-sections\.sh$
 ^tools/document\.R$
 ^tools/scenarios\.R$
+^tools/load-time\.R$
 ^tools/rust-attribution\.R$
 ^tools/notices$
 ^src/\.cargo$

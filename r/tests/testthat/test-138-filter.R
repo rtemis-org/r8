@@ -208,7 +208,7 @@ test_that("a rule is checked against the columns before a row is read", {
   refuses(r8filter(x, rule(age > 1, when = n > 2)), "expression_problems")
   expect_error(r8filter(x, age >= 18), class = "r8_error_index_reads_column")
   expect_error(r8filter(x, TRUE), class = "r8_error_not_rule")
-  expect_error(r8filter(iris, rule(a > 1)), class = "r8_error_not_table")
+  expect_error(r8filter(iris, rule(a > 1)), class = "r8_error_not_r8_table")
   # A column of a declared type that this value does not have.
   Labs <- declared(
     "Labs",

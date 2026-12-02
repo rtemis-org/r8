@@ -1559,9 +1559,7 @@ unsafe extern "C" fn select_body(
 }
 
 /// The preview body of `r8select()`: what the call would change, for
-/// `r8preview()`, a list of `result`, the selected columns with `name`,
-/// `from`, the column of `x` each comes from, `type`, and `replaced`, and
-/// `rows_after`, the rows of `x`. The selection shares the columns of `x`.
+/// `r8preview()`, as [`kept_preview`] gives it.
 ///
 /// # Safety
 ///
@@ -1573,7 +1571,21 @@ unsafe extern "C" fn select_preview(
     result: *mut rtemis_r8::abi::Sexp,
     err: *mut rtemis_r8::abi::Error,
 ) -> rtemis_r8::abi::Status {
-    let v = match selected(argv, n) {
+    kept_preview(argv, selected(argv, n), result, err)
+}
+
+/// The description of a call that keeps some columns of `x`, the first
+/// argument, for `r8preview()`: a list of `result`, the columns of the table
+/// that `v` holds, with `name`, `from`, the column of `x` each comes from,
+/// `type`, and `replaced`, and `rows_after`, the rows of `x`. The columns are
+/// those of `x`, shared; a refusal in `v` is the slot's.
+fn kept_preview(
+    argv: *const rtemis_r8::abi::Sexp,
+    v: Option<Result<Robj>>,
+    result: *mut rtemis_r8::abi::Sexp,
+    err: *mut rtemis_r8::abi::Error,
+) -> rtemis_r8::abi::Status {
+    let v = match v {
         Some(Ok(v)) if is_refusal(&v) => return crate::exports::refused(v, err),
         Some(Ok(v)) => v,
         _ => return rtemis_r8::abi::ERROR,
@@ -1602,6 +1614,64 @@ unsafe extern "C" fn select_preview(
     // The routine `native` protects the result as the body returns.
     unsafe { *result = out.get() as rtemis_r8::abi::Sexp };
     rtemis_r8::abi::OK
+}
+
+/// The row of `r8drop()` among R8's functions whose bodies are in Rust
+/// (`crate::exports::r8_register_own()`).
+pub(crate) const DROP: crate::exports::Own = crate::exports::Own {
+    name: "R8::drop",
+    params: &["x", "columns"],
+    body: drop_body,
+    preview: Some(drop_preview),
+};
+
+/// The table `x` without the columns `columns`, the arguments of `r8drop()`,
+/// which the routine `native` checked. A refusal, such as a name that is no
+/// column, is the slot's.
+fn dropped(argv: *const rtemis_r8::abi::Sexp, n: usize) -> Option<Result<Robj>> {
+    if n != 2 {
+        return None;
+    }
+    let (x, j) = unsafe { (*argv as SEXP, *argv.add(1) as SEXP) };
+    let (x, j) = unsafe { (Robj::from_sexp(x), Robj::from_sexp(j)) };
+    Some(table_drop(&x, &j))
+}
+
+/// The body of `r8drop()`.
+///
+/// # Safety
+///
+/// R8's routine `native` calls it with the two checked arguments.
+unsafe extern "C" fn drop_body(
+    _inputs: *const rtemis_r8::abi::CallInputs,
+    argv: *const rtemis_r8::abi::Sexp,
+    n: usize,
+    result: *mut rtemis_r8::abi::Sexp,
+    err: *mut rtemis_r8::abi::Error,
+) -> rtemis_r8::abi::Status {
+    match dropped(argv, n) {
+        Some(Ok(v)) if is_refusal(&v) => crate::exports::refused(v, err),
+        Some(Ok(v)) => {
+            unsafe { *result = v.get() as rtemis_r8::abi::Sexp };
+            rtemis_r8::abi::OK
+        }
+        _ => rtemis_r8::abi::ERROR,
+    }
+}
+
+/// The preview body of `r8drop()`, as [`kept_preview`] gives it.
+///
+/// # Safety
+///
+/// R8's routine `native` calls it with the two checked arguments.
+unsafe extern "C" fn drop_preview(
+    _inputs: *const rtemis_r8::abi::CallInputs,
+    argv: *const rtemis_r8::abi::Sexp,
+    n: usize,
+    result: *mut rtemis_r8::abi::Sexp,
+    err: *mut rtemis_r8::abi::Error,
+) -> rtemis_r8::abi::Status {
+    kept_preview(argv, dropped(argv, n), result, err)
 }
 
 /// The table value `x` without the columns `j`.

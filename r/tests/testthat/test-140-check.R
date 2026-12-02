@@ -454,7 +454,7 @@ test_that("r8to_data_frame() gives the columns as a data frame", {
     r8to_data_frame(r),
     data.frame(a = 1:3, b = c("x", "y", "z"))
   )
-  expect_error(r8to_data_frame(iris), class = "r8_error_not_table")
+  expect_error(r8to_data_frame(iris), class = "r8_error_not_r8_table")
 })
 
 test_that("r8to_data_frame(copy = TRUE) gives columns of their own", {
