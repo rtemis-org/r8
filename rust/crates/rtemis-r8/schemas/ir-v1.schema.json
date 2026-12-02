@@ -559,17 +559,38 @@
         },
         {
           "type": "object",
+          "additionalProperties": false,
           "properties": {
             "kind": {
               "type": "string",
               "const": "posixct"
+            },
+            "zone": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "The zone's name, or `None` for an unset zone."
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "description": "`type_posixct(zone)`: an instant, in whole microseconds since\n1970-01-01T00:00:00Z, from 1827-04-16T00:06:12.629505Z to\n2112-09-17T23:53:47.370495Z, at most 2^52 - 1 microseconds from 1970\n(`access::POSIXCT_MICROS`), the range in which a double of seconds\nholds each microsecond. Its zone is a member of the type: a name of\nthe IANA database bundled in the crate (`zone::is_known()`), or unset\n(`None`), which R holds as `tzone = \"\"` or no `tzone`. A value of a\nstated zone fits only that zone, and an unset value only the unset\ntype; the instant is the same in every zone, and the zone decides how\nit reads as a date and a time of day. spec:\nR8/class-system#ir-document"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "posixct_open"
             }
           },
           "required": [
             "kind"
           ],
           "additionalProperties": false,
-          "description": "`type_posixct()`: a UTC instant in microseconds, from 0000-01-01 to\n2112-09-17."
+          "description": "`type_posixct_open()`: an instant of a stated or an unset zone, held\nunset; the declaration states that the zone is not part of the value.\nspec: R8/class-system#ir-document"
         },
         {
           "type": "object",
@@ -580,14 +601,30 @@
               "const": "factor"
             },
             "levels": {
-              "type": [
-                "array",
-                "null"
-              ],
+              "type": "array",
               "items": {
                 "type": "string"
               },
-              "description": "The declared levels, or `None` for levels from the data."
+              "description": "The levels, in order."
+            },
+            "ordered": {
+              "type": "boolean",
+              "description": "An ordered factor."
+            }
+          },
+          "required": [
+            "kind",
+            "levels"
+          ],
+          "description": "`type_factor(levels, ordered)`: a vector of categorical values whose\nlevels, in order, unused ones included, and ordered flag are part of\nthe type. A factor has at least one level (`factor_no_levels`), each\ndistinct (`duplicate_level`). spec: R8/class-system#ir-document"
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "factor_open"
             },
             "ordered": {
               "type": "boolean",
@@ -597,7 +634,7 @@
           "required": [
             "kind"
           ],
-          "description": "`type_factor()`: a vector of categorical values."
+          "description": "`type_factor_open(ordered)`: a factor whose levels each value carries,\nat least one, with the declared ordered flag; a type of struct fields,\ntyped arguments, items of `type_vec()`, and table columns. In a table,\neach value's column has its own levels, and a bind combines them in\nthe order of R's `c()`: the first value's levels, then each new level\nof a later value in its order. spec: R8/class-system#ir-document"
         },
         {
           "type": "object",

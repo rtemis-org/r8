@@ -655,7 +655,7 @@ test_that("a default is an R value of its type, written in its JSON form", {
       fields = list(
         day = field(type_date(), default = as.Date("2026-01-02")),
         at = field(
-          type_posixct(),
+          type_posixct(zone = "UTC"),
           default = as.POSIXct("2026-01-02", tz = "UTC")
         ),
         limit = field(type_double(infinite = TRUE), default = Inf),
@@ -683,6 +683,7 @@ test_that("a default is an R value of its type, written in its JSON form", {
   )
   x <- Defaults()
   expect_identical(x$day, as.Date("2026-01-02"))
+  expect_identical(x$at, as.POSIXct("2026-01-02", tz = "UTC"))
   expect_identical(x$limit, Inf)
   expect_identical(x$bytes, as.raw(1:3))
   expect_identical(x$cells, c(1, NA))

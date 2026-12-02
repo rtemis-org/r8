@@ -103,7 +103,9 @@ impl Eq<'_> {
             },
             FieldType::Character(_) => a.character().ok() == b.character().ok(),
             FieldType::Date => a.date().ok() == b.date().ok(),
-            FieldType::Posixct => a.datetime().ok() == b.datetime().ok(),
+            FieldType::Posixct { .. } | FieldType::PosixctOpen => {
+                a.datetime().ok() == b.datetime().ok()
+            }
             FieldType::Raw => a.bytes().ok() == b.bytes().ok(),
             FieldType::HostClass { .. } => a.identical(b),
             FieldType::Vec { element, .. } => match (a.vec(element), b.vec(element)) {
@@ -130,7 +132,10 @@ impl Eq<'_> {
                     _ => false,
                 }
             }
-            FieldType::Factor { levels, ordered } => self.factor(levels.as_deref(), *ordered, a, b),
+            FieldType::Factor { .. } | FieldType::FactorOpen { .. } => {
+                let (levels, ordered) = ft.factor_parts().unwrap_or((None, false));
+                self.factor(levels, ordered, a, b)
+            }
             FieldType::SparseMatrix { element, .. } => self.sparse(element, a, b),
             FieldType::Table { columns, open, .. } => self.table(columns, *open, a, b),
             FieldType::TableOf { of } => match lookup.find(of) {
@@ -204,7 +209,7 @@ impl Eq<'_> {
                 |s, e, out| b.each_date_in(s, e, |_, r| out.push(r)),
                 |p, q| p == q,
             ),
-            FieldType::Posixct => blocks(
+            FieldType::Posixct { .. } | FieldType::PosixctOpen => blocks(
                 n,
                 |s, e, out| a.each_datetime_in(s, e, |_, r| out.push(r)),
                 |s, e, out| b.each_datetime_in(s, e, |_, r| out.push(r)),
@@ -337,7 +342,9 @@ impl Eq<'_> {
                 },
             };
             match unwrap_option(&ty) {
-                FieldType::Factor { .. } => self.value(&ty, *cx, *cy),
+                FieldType::Factor { .. } | FieldType::FactorOpen { .. } => {
+                    self.value(&ty, *cx, *cy)
+                }
                 _ => self.sequence(&ty, *cx, *cy, n),
             }
         })

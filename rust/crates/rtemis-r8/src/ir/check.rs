@@ -456,22 +456,37 @@ impl Checker<'_> {
                 }
             }
             FieldType::Character(c) => self.pattern(c.pattern.as_deref(), path),
+            // A factor has at least one level, each distinct: a type of no
+            // levels admits no cell. spec: R8/class-system#declaration-checks
             FieldType::Factor { levels, .. } => {
-                if let Some(levels) = levels {
-                    if levels.is_empty() {
-                        self.report(
-                            "factor_no_levels",
-                            path,
-                            "declared levels are empty".to_string(),
-                        );
-                    }
-                    self.unique(
-                        levels
-                            .iter()
-                            .enumerate()
-                            .map(|(i, l)| (&**l, format!("{path}/levels/{i}"))),
-                        "factor level",
-                        "duplicate_level",
+                if levels.is_empty() {
+                    self.report(
+                        "factor_no_levels",
+                        path,
+                        "a factor has at least one level".to_string(),
+                    );
+                }
+                self.unique(
+                    levels
+                        .iter()
+                        .enumerate()
+                        .map(|(i, l)| (&**l, format!("{path}/levels/{i}"))),
+                    "factor level",
+                    "duplicate_level",
+                );
+            }
+            // A stated zone is a name of the bundled IANA database, spelled
+            // as it spells it; an unset zone is the member absent.
+            // spec: R8/class-system#declaration-checks
+            FieldType::Posixct { zone: Some(z) } => {
+                if !crate::zone::is_known(z) {
+                    let near = crate::zone::nearest(z)
+                        .map(|n| format!("; the nearest name is \"{n}\""))
+                        .unwrap_or_default();
+                    self.report(
+                        "zone_unknown",
+                        &format!("{path}/zone"),
+                        format!("\"{z}\" names no time zone of the IANA database{near}"),
                     );
                 }
             }
@@ -547,7 +562,9 @@ impl Checker<'_> {
             FieldType::Logical
             | FieldType::Raw
             | FieldType::Date
-            | FieldType::Posixct
+            | FieldType::Posixct { zone: None }
+            | FieldType::PosixctOpen
+            | FieldType::FactorOpen { .. }
             | FieldType::MatrixOf { .. }
             | FieldType::TableOf { .. }
             | FieldType::Json
@@ -1184,10 +1201,13 @@ pub fn is_nominal(t: &FieldType) -> bool {
     )
 }
 
-/// `true` for the types a table column holds: a scalar base type, a factor,
-/// or `option()` of one.
+/// `true` for the types a table column holds: a scalar base type, a factor
+/// (`type_factor()` of stated levels or `type_factor_open()`), or
+/// `option()` of one. A column of `type_factor_open()` holds, in each value,
+/// the levels of that value's vector, and a bind combines them.
+/// spec: R8/class-system#declaration-checks
 pub fn is_column_type(ty: &FieldType) -> bool {
-    let column = |t: &FieldType| t.is_scalar() || matches!(t, FieldType::Factor { .. });
+    let column = |t: &FieldType| t.is_scalar() || t.is_factor();
     column(ty) || matches!(ty, FieldType::Option { inner, .. } if column(inner))
 }
 

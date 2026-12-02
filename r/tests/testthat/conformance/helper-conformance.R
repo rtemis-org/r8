@@ -100,7 +100,7 @@ conformance_r_types <- function() {
       fields = list(
         level = type_factor(levels = c("lo", "hi")),
         day = type_date(),
-        at = type_posixct(),
+        at = type_posixct(zone = "UTC"),
         m = type_matrix(type_double()),
         tb = type_table(list(id = type_character())),
         map = type_btree_map(type_double()),

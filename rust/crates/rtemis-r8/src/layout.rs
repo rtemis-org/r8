@@ -545,9 +545,9 @@ fn grid_column<'a, A: Access<'a>>(
 ) -> GridColumn {
     let numeric = matches!(ty, FieldType::Double(_) | FieldType::Integer(_));
     let mut missing = 0u64;
-    let factor = match ty {
-        FieldType::Factor { levels, ordered } => cells.factor(levels.as_deref(), *ordered).ok(),
-        _ => None,
+    let factor = match ty.factor_parts() {
+        Some((levels, ordered)) => cells.factor(levels, ordered).ok(),
+        None => None,
     };
     if counted {
         match &factor {
@@ -602,10 +602,10 @@ fn grid_column<'a, A: Access<'a>>(
             .collect()
     };
     let mut label = element_label(ty);
-    if let FieldType::Factor { ordered: true, .. } = ty {
+    if let Some((_, true)) = ty.factor_parts() {
         label = "ordered".into();
     }
-    let missing_text = if matches!(ty, FieldType::Character(_) | FieldType::Factor { .. }) {
+    let missing_text = if matches!(ty, FieldType::Character(_)) || ty.is_factor() {
         "<NA>"
     } else {
         "NA"
@@ -754,8 +754,8 @@ fn table_lines<'a, A: Access<'a>>(
 
 /// The text of cell `i` of a column of the type `ty`.
 fn cell_text<'a, A: Access<'a>>(ty: &FieldType, cells: A, i: usize) -> String {
-    if let FieldType::Factor { levels, ordered } = ty {
-        let Ok(f) = cells.factor(levels.as_deref(), *ordered) else {
+    if let Some((levels, ordered)) = ty.factor_parts() {
+        let Ok(f) = cells.factor(levels, ordered) else {
             return String::new();
         };
         let mut code = [crate::access::MISSING_CODE];
@@ -1032,7 +1032,8 @@ fn value<'a, A: Access<'a>>(
         | FieldType::Double(_)
         | FieldType::Character(_)
         | FieldType::Date
-        | FieldType::Posixct => {
+        | FieldType::Posixct { .. }
+        | FieldType::PosixctOpen => {
             line.push(Span::new(scalar_text(ft, x), Role::Scalar));
         }
         FieldType::Raw => {
@@ -1059,7 +1060,10 @@ fn value<'a, A: Access<'a>>(
                 line.push(Span::new(head(element, x, n, options.head), Role::Scalar));
             }
         }
-        FieldType::Factor { levels, ordered } => match x.factor(levels.as_deref(), *ordered) {
+        FieldType::Factor { .. } | FieldType::FactorOpen { .. } => match ft.factor_parts().map_or(
+            Err(crate::access::Form::mismatch("a factor", "another value")),
+            |(levels, ordered)| x.factor(levels, ordered),
+        ) {
             Ok(f) => {
                 let n = f.codes.len();
                 label(
@@ -1207,10 +1211,10 @@ fn type_role(ft: &FieldType) -> Role {
         FieldType::Option { inner, .. } => type_role(inner),
         FieldType::Double(_) => Role::TypeNumber,
         FieldType::Integer(_) => Role::TypeInteger,
-        FieldType::Factor { .. } => Role::TypeCategorical,
+        FieldType::Factor { .. } | FieldType::FactorOpen { .. } => Role::TypeCategorical,
         FieldType::Character(_) => Role::TypeString,
         FieldType::Logical => Role::TypeBoolean,
-        FieldType::Date | FieldType::Posixct => Role::TypeDatetime,
+        FieldType::Date | FieldType::Posixct { .. } | FieldType::PosixctOpen => Role::TypeDatetime,
         _ => Role::TypeOther,
     }
 }
@@ -1225,8 +1229,8 @@ fn element_label(ft: &FieldType) -> String {
         FieldType::Character(_) => "character".into(),
         FieldType::Raw => "raw".into(),
         FieldType::Date => "Date".into(),
-        FieldType::Posixct => "POSIXct".into(),
-        FieldType::Factor { .. } => "factor".into(),
+        FieldType::Posixct { .. } | FieldType::PosixctOpen => "POSIXct".into(),
+        FieldType::Factor { .. } | FieldType::FactorOpen { .. } => "factor".into(),
         FieldType::Json => "json".into(),
         FieldType::Named { name } => name.to_string(),
         FieldType::Dyn { r#trait } => format!("dyn {}", r#trait),
@@ -1267,7 +1271,7 @@ fn head<'a, A: Access<'a>>(element: &FieldType, v: A, n: usize, k: usize) -> Str
         FieldType::Date => v.each_date_in(0, k, |_, r| {
             shown.push(r.ok().flatten().map(date_text).unwrap_or_else(na));
         }),
-        FieldType::Posixct => v.each_datetime_in(0, k, |_, r| {
+        FieldType::Posixct { .. } | FieldType::PosixctOpen => v.each_datetime_in(0, k, |_, r| {
             shown.push(r.ok().flatten().map(datetime_text).unwrap_or_else(na));
         }),
         _ => {}
@@ -1300,7 +1304,7 @@ fn scalar_text<'a, A: Access<'a>>(ft: &FieldType, x: A) -> String {
         FieldType::Double(_) => x.double().map(number),
         FieldType::Character(_) => x.character().map(|s| quote(&s)),
         FieldType::Date => x.date().map(date_text),
-        FieldType::Posixct => x.datetime().map(datetime_text),
+        FieldType::Posixct { .. } | FieldType::PosixctOpen => x.datetime().map(datetime_text),
         _ => return "?".to_string(),
     };
     text.unwrap_or_else(|_| "?".to_string())

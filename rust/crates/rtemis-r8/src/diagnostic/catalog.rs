@@ -321,6 +321,8 @@ pub static ENTRIES: &[Entry] = &[
     record("unknown_parameter", Argument, Severity::Error),
     record("argument_unnamed", Argument, Severity::Error),
     record("pattern_invalid", Argument, Severity::Error),
+    record("zone_unknown", Argument, Severity::Error),
+    record("factor_levels_missing", Argument, Severity::Error),
     record("not_mappable_function", Argument, Severity::Error),
     record("type_and_rules_null", Argument, Severity::Error),
     record("rule_id_repeated", Argument, Severity::Error),

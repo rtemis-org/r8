@@ -532,7 +532,7 @@ test_that("a rule's diagnosis writes each value once, and no empty value", {
   g <- declare_in("fn_diag", {
     new_function(
       "g",
-      function(a = arg_factor(), b = arg_factor()) 1,
+      function(a = arg_factor_open(), b = arg_factor_open()) 1,
       rules = list(lv = rule(levels(a) == levels(b)))
     )
   })

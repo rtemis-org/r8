@@ -29,7 +29,7 @@ test_that("a table that is written reads back as it was", {
       s = R8::type_option(R8::type_character()),
       f = R8::type_option(R8::type_factor(texts)),
       u = R8::type_option(R8::type_date()),
-      t = R8::type_option(R8::type_posixct())
+      t = R8::type_option(R8::type_posixct(zone = "UTC"))
     )
   )
   x <- T(
@@ -70,7 +70,11 @@ test_that("a file is written as it is read", {
   Encoding(latin1) <- "latin1"
   r8write_table(R8::Raven(a = latin1), f)
   expect_identical(r8read_table(f)$a, "café")
-  refuses(r8write_table(1, f), "not a table", "r8_error_not_tabular")
+  refuses(
+    r8write_table(1, f),
+    "not a data frame or an R8 table",
+    "r8_error_not_tabular"
+  )
   refuses(
     r8write_table(R8::Raven(a = 1), "x.txt"),
     "ends in no format that is read",

@@ -386,8 +386,12 @@ r8_no_method <- function(trait_name, method, types, chains) .Call(wrap__r8_no_me
 #' class of R's that a field type states: a scalar type, or `type_vec()`, a
 #' matrix, or an array of one, without constraints (`base_position()`); a
 #' matrix or an array of any element, `type_matrix()` and `type_array()`
-#' without an element type; and `type_factor()`, `type_date()`, and
-#' `type_posixct()`, the S3 classes `factor`, `Date`, and `POSIXct`.
+#' without an element type; and `type_factor_open()`, `type_date()`, and
+#' `type_posixct_open()`, the S3 classes `factor`, `Date`, and `POSIXct`,
+#' which match by class. A factor of stated levels and a date-time of a
+#' stated or unset zone constrain their class, as `type_double(min = 0)`
+#' constrains a double, and name no position.
+#' spec: R8/class-system#host-classes
 #'
 #' @param x An `r8_field_type`.
 #' @return List: `key`, the position's key, and `ir`, its IR; `NULL` for
@@ -815,10 +819,34 @@ r8_ft_double <- function(min, max, exclusive_min, exclusive_max, infinite, nan, 
 #' @noRd
 r8_ft_character <- function(pattern, values) .Call(wrap__r8_ft_character, pattern, values)
 
-#' `type_factor()`.
+#' `type_factor()`: `levels` required, a factor's levels being part of its
+#' type; `NULL` is refused with `factor_levels_missing`, which names
+#' `type_factor_open()` and `type_character()`, and levels that are none or
+#' repeat one fail the argument's type (`levels`).
+#' spec: R8/class-system#ir-document
 #' @keywords internal
 #' @noRd
 r8_ft_factor <- function(levels, ordered) .Call(wrap__r8_ft_factor, levels, ordered)
+
+#' `type_factor_open()`: a factor whose levels each value carries.
+#' spec: R8/class-system#ir-document
+#' @keywords internal
+#' @noRd
+r8_ft_factor_open <- function(ordered) .Call(wrap__r8_ft_factor_open, ordered)
+
+#' `type_posixct()`: an instant whose zone is `zone`, a name of the IANA
+#' database bundled in R8, spelled as it spells it, or unset where `zone`
+#' is `NULL`; another name is refused with `zone_unknown`.
+#' spec: R8/class-system#ir-document
+#' @keywords internal
+#' @noRd
+r8_ft_posixct <- function(zone) .Call(wrap__r8_ft_posixct, zone)
+
+#' `type_posixct_open()`: an instant in any zone, held unset.
+#' spec: R8/class-system#ir-document
+#' @keywords internal
+#' @noRd
+r8_ft_posixct_open <- function() .Call(wrap__r8_ft_posixct_open)
 
 #' `type_vec()`.
 #' @keywords internal
@@ -923,11 +951,13 @@ r8_field_type_lines <- function(type) .Call(wrap__r8_field_type_lines, type)
 r8_format_lines <- function(kind, facts) .Call(wrap__r8_format_lines, kind, facts)
 
 #' The suggestion of each of a value's problems that the R object given for
-#' its field decides, the lossless conversion of a common R mistake: `type_option()`
-#' in the type for `NA`, `as.character()` for a factor, `r8conform()` for
-#' attributes, `R8.io::r8set_types()` for a column of texts of a table where
-#' another type is declared, `3L` for a whole double where an integer is
-#' declared, and `nan = TRUE` in the type for NaN.
+#' its field decides, the lossless conversion of a common R mistake:
+#' `type_option()` in the type for `NA`, `as.ordered()` or
+#' `factor(x, ordered = FALSE)` for a factor of the other ordered flag,
+#' `as.character()` for another factor, `r8conform()` for attributes,
+#' `R8.io::r8set_types()` for a column of texts of a table where another type
+#' is declared, `3L` for a whole double where an integer is declared, and
+#' `nan = TRUE` in the type for NaN.
 #'
 #' @param errors List: The problems, with `code`, `where` (the path in R), and
 #'   `message`.

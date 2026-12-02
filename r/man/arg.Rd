@@ -9,7 +9,9 @@
 \alias{arg_raw}
 \alias{arg_date}
 \alias{arg_posixct}
+\alias{arg_posixct_open}
 \alias{arg_factor}
+\alias{arg_factor_open}
 \alias{arg_json}
 \alias{arg_matrix}
 \alias{arg_array}
@@ -61,15 +63,19 @@ arg_raw(default, description = "", columns_of = NULL)
 
 arg_date(default, description = "", columns_of = NULL)
 
-arg_posixct(default, description = "", columns_of = NULL)
+arg_posixct(zone = NULL, default, description = "", columns_of = NULL)
+
+arg_posixct_open(default, description = "", columns_of = NULL)
 
 arg_factor(
-  levels = NULL,
+  levels,
   ordered = FALSE,
   default,
   description = "",
   columns_of = NULL
 )
+
+arg_factor_open(ordered = FALSE, default, description = "", columns_of = NULL)
 
 arg_json(default, description = "", columns_of = NULL)
 
@@ -152,9 +158,12 @@ them; \code{values} of \code{arg_character()} as \code{\link[=type_character]{ty
 
 \item{pattern}{Optional Character: As \code{\link[=type_character]{type_character()}} takes it.}
 
-\item{levels}{Optional Character: As \code{\link[=type_factor]{type_factor()}} takes it.}
+\item{zone}{Optional Character: As \code{\link[=type_posixct]{type_posixct()}} takes it.}
 
-\item{ordered}{Logical: As \code{\link[=type_factor]{type_factor()}} takes it.}
+\item{levels}{Character: As \code{\link[=type_factor]{type_factor()}} takes it.}
+
+\item{ordered}{Logical: As \code{\link[=type_factor]{type_factor()}} and \code{\link[=type_factor_open]{type_factor_open()}} take
+it.}
 
 \item{nrow, ncol}{Optional Integer: As \code{\link[=type_matrix]{type_matrix()}} takes them.}
 

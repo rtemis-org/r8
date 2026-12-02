@@ -388,7 +388,9 @@ fn call_value(s: SEXP) -> std::result::Result<CallValue, String> {
             return Ok(real(s).map_or(V::Missing, |d| V::Date(d.floor() as i64)));
         }
         if classed && inherits(s, "POSIXct") {
-            return Ok(real(s).map_or(V::Missing, |t| V::DateTime((t * 1e6).round() as i64)));
+            return Ok(real(s).map_or(V::Missing, |t| {
+                V::DateTime(rtemis_r8::access::micros_nearest(t))
+            }));
         }
         Ok(match sexptype(s) {
             SEXPTYPE::REALSXP | SEXPTYPE::INTSXP => real(s).map_or(V::Missing, V::Number),

@@ -151,7 +151,7 @@ scenario(
           s = type_character(),
           j = type_json(),
           m = type_option(type_index_map(type_double())),
-          f = type_option(type_factor()),
+          f = type_option(type_factor_open()),
           v = type_option(type_vec(type_character()))
         )
       )

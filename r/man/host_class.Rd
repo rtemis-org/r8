@@ -49,10 +49,13 @@ A dispatched position names the objects that a field type states by the
 field type, which matches one kind exactly: \code{type_vec(type_double())} a
 double vector without \code{dim}, \code{type_matrix(type_double())} a matrix of
 doubles, \code{type_matrix()} a matrix of any element, after one of its element
-type, and \code{type_factor()}, \code{type_date()}, and \code{type_posixct()} the classes
-\code{factor}, \code{Date}, and \code{POSIXct}. A matrix matches no vector position. The
-names of these kinds as strings, such as \code{"double"}, \code{"numeric"}, or
-\code{"matrix"}, are refused with the field type to write.
+type, and \code{type_factor_open()}, \code{type_date()}, and \code{type_posixct_open()} the
+classes \code{factor}, \code{Date}, and \code{POSIXct}. A type that constrains its class,
+such as \code{type_double(min = 0)}, a factor of stated levels, or a date-time of
+a stated or unset zone, names no position. A matrix matches no vector
+position. The names of these kinds as strings,
+such as \code{"double"}, \code{"numeric"}, or \code{"matrix"}, are refused with the field
+type to write.
 
 An impl on a host class is declared by the package of the generic or
 trait, or by the package that \code{package} names.

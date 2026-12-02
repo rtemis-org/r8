@@ -70,6 +70,30 @@
       "type": "ns::T"
     },
     {
+      "id": "posixct-zone-stated",
+      "description": "A document writes an instant in UTC; a stated zone is the type's.",
+      "op": "decode",
+      "type": "ns::T",
+      "input": {
+        "tz": "2024-02-29T13:45:00.000001Z"
+      },
+      "expect": {
+        "valid": true
+      }
+    },
+    {
+      "id": "posixct-zone-open",
+      "description": "An instant of any zone.",
+      "op": "decode",
+      "type": "ns::T",
+      "input": {
+        "ta": "2024-02-29T13:45:00.000001Z"
+      },
+      "expect": {
+        "valid": true
+      }
+    },
+    {
       "description": "The canonical form has six fraction digits.",
       "expect": {
         "errors": [
@@ -339,6 +363,26 @@
       },
       "op": "decode",
       "type": "ns::T"
+    },
+    {
+      "id": "factor-data-no-levels",
+      "description": "A factor whose levels each value carries has at least one level.",
+      "op": "decode",
+      "type": "ns::T",
+      "input": {
+        "fd": {
+          "levels": [],
+          "codes": []
+        }
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "factor_no_levels",
+            "path": "/fd"
+          }
+        ]
+      }
     },
     {
       "description": "Column-major data, NA as null, dimnames per dimension.",
@@ -1393,6 +1437,27 @@
             "description": ""
           },
           {
+            "name": "tz",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "posixct",
+                "zone": "Asia/Tokyo"
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "ta",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "posixct_open"
+              }
+            },
+            "description": ""
+          },
+          {
             "name": "b",
             "type": {
               "kind": "option",
@@ -1421,7 +1486,7 @@
             "type": {
               "kind": "option",
               "inner": {
-                "kind": "factor"
+                "kind": "factor_open"
               }
             },
             "description": ""

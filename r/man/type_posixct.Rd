@@ -4,16 +4,37 @@
 \alias{type_posixct}
 \title{Date-time field type}
 \usage{
-type_posixct()
+type_posixct(zone = NULL)
+}
+\arguments{
+\item{zone}{Optional Character: A name of the IANA time zone database;
+\code{NULL} for an unset zone.}
 }
 \value{
 An \code{r8_field_type}.
 }
 \description{
-A UTC instant in microseconds, from 1827-04-16T00:06:12.629505Z to
-2112-09-17T23:53:47.370495Z, the range a double holds exactly.
+An instant, a \code{POSIXct} in R, in whole microseconds from
+1827-04-16T00:06:12.629505Z to 2112-09-17T23:53:47.370495Z, the range in
+which a double of seconds holds each microsecond.
+}
+\details{
+The zone is part of the type. \code{zone = NULL} declares an instant whose zone
+is unset: R's \code{tzone = ""} or no \code{tzone}, which R8 keeps as given and base R
+prints in the machine's zone. A name of the IANA time zone database that R8
+bundles, spelled as the database spells it, such as \code{"Asia/Tokyo"} or
+\code{"UTC"}, declares an instant whose \code{tzone} is that name. A value of another
+zone is refused, and the refusal names both zones; \code{"UTC"} and an unset zone
+are two types. The instant is the same in every zone, and the zone decides
+how it reads as a date and a time of day. No type, value, or display of R8
+reads the session's zone.
 }
 \examples{
 type_posixct()
+type_posixct(zone = "Asia/Tokyo")
+try(type_posixct(zone = "Asia/Tokio"))
 
+}
+\seealso{
+\code{\link[=type_posixct_open]{type_posixct_open()}}, an instant in any zone.
 }

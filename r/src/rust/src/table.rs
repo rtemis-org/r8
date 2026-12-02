@@ -32,7 +32,7 @@ use rtemis_r8::validate::ValueError;
 
 use crate::diagnostic::received_of;
 
-use crate::construct::{atomic, factor, problems, with_cache};
+use crate::construct::{atomic, character, factor, problems, set_attr, with_cache};
 use crate::declare::registry;
 use crate::rview::{
     MAX_ROWS, RView, attr, compact_rows, inherits, is_null, list_rows, set_rows, sexptype,
@@ -459,8 +459,9 @@ fn stored_column(col: SEXP, name: &str, def: &TableDef, own_vectors: bool) -> Re
     };
     let stored = match inner {
         _ if bare => None,
-        Some(FieldType::Factor { levels, ordered }) => {
-            factor(col, levels.as_deref(), *ordered, own_vectors)
+        Some(t @ (FieldType::Factor { .. } | FieldType::FactorOpen { .. })) => {
+            let (levels, ordered) = t.factor_parts().unwrap_or((None, false));
+            factor(col, levels, ordered, own_vectors)
         }
         Some(t) => atomic(col, t, own_vectors),
         None => return Err(fail(format!("column `{name}` has no type"))),
@@ -2884,26 +2885,28 @@ fn extra_type(col: SEXP, k: &str) -> Result<FieldType> {
     let ty = crate::rview::infer_column(col)
         .ok_or_else(|| fail(format!("column `{k}` has no type of a column")))?;
     Ok(match ty {
-        FieldType::Option { inner, .. } if matches!(*inner, FieldType::Factor { .. }) => {
+        FieldType::Option { inner, .. } if inner.is_factor() => {
             rtemis_r8::ir::build::option(factor_levels(col, *inner))
                 .map_err(|e| fail(e.to_string()))?
         }
-        FieldType::Factor { .. } => factor_levels(col, ty),
+        FieldType::Factor { .. } | FieldType::FactorOpen { .. } => factor_levels(col, ty),
         other => other,
     })
 }
 
-/// The factor type `ty` of the column `col`, with the column's levels.
+/// The factor type `ty` of the column `col`, with the column's levels; `ty`
+/// where the column's levels are none, missing, or repeated, which the
+/// validation of the column refuses.
 fn factor_levels(col: SEXP, ty: FieldType) -> FieldType {
     let levels: Option<Vec<String>> = strings(attr(col, crate::rview::sym_levels()))
         .into_iter()
         .map(|s| s.map(std::borrow::Cow::into_owned))
         .collect();
-    match (ty, levels) {
-        (FieldType::Factor { ordered, .. }, Some(levels)) => {
-            rtemis_r8::ir::build::factor(Some(levels), ordered)
+    match (ty.factor_parts(), levels) {
+        (Some((_, ordered)), Some(levels)) => {
+            rtemis_r8::ir::build::factor(levels, ordered).unwrap_or(ty)
         }
-        (ty, _) => ty,
+        _ => ty,
     }
 }
 
@@ -3015,10 +3018,13 @@ fn r8_table_bind(xs: List) -> Result<Robj> {
 
 /// The rows of the table values `xs`. It checks, per table and per column, that
 /// the tables have one type, the same columns in one order, the same flags and
-/// facts, and the same column types and levels, since each column of the result is
-/// one column of one type; these cost per column, not per cell. It checks no
-/// values but those of a unique column, the one constraint that values valid in
-/// each table can break together.
+/// facts, and the same column types, levels, and zones, since each column of the
+/// result is one column of one type; these cost per column, not per cell. A
+/// column declared `type_factor_open()` of levels that differ takes the
+/// combined levels ([`combined_levels()`]), and each table's codes are mapped
+/// to them; an ordered one is refused. It checks no values but those of a
+/// unique column, the one constraint that values valid in each table can break
+/// together. spec: R8/raven#operations
 fn bound(xs: &List) -> Result<Robj> {
     let s = RSyntax;
     let mut held = Vec::with_capacity(xs.len());
@@ -3032,17 +3038,38 @@ fn bound(xs: &List) -> Result<Robj> {
     let Some(first) = held.first() else {
         return Ok(internal("the tables to bind", "there is no table to bind"));
     };
-    let differing = |k: usize, column: &str, differs: &str| {
+    let differing_in = |k: usize, column: &str, differs: &str, texts: Option<(String, String)>| {
+        let (first, found) = texts.unzip();
         refusal(&Diagnostic::refusal(
             &TableRefusal::BindColumn {
                 k: k as u64 + 1,
                 column: column.to_string(),
                 differs: differs.to_string(),
+                first,
+                found,
                 received: received_of(unsafe { objects[k].get() }),
             },
             &s,
         ))
     };
+    let differing = |k: usize, column: &str, differs: &str| differing_in(k, column, differs, None);
+    // The columns declared `type_factor_open()`, unordered, whose levels a bind
+    // combines.
+    let def = first.def();
+    let open_factor = |name: &str| -> Option<bool> {
+        def.columns
+            .iter()
+            .find(|c| c.name.as_str() == name)
+            .and_then(|c| match &c.ty {
+                FieldType::FactorOpen { ordered } => Some(*ordered),
+                FieldType::Option { inner } => match inner.as_ref() {
+                    FieldType::FactorOpen { ordered } => Some(*ordered),
+                    _ => None,
+                },
+                _ => None,
+            })
+    };
+    let mut combine: Vec<usize> = Vec::new();
     for (k, h) in held.iter().enumerate().skip(1) {
         if h.q != first.q {
             return Ok(refusal(&Diagnostic::refusal(
@@ -3090,8 +3117,27 @@ fn bound(xs: &List) -> Result<Robj> {
             if sexptype(a) != sexptype(b) || attr_text(a, "class") != attr_text(b, "class") {
                 return Ok(differing(k, n, "type"));
             }
-            if attr_text(a, "levels") != attr_text(b, "levels") {
-                return Ok(differing(k, n, "levels"));
+            let (la, lb) = (attr_text(a, "levels"), attr_text(b, "levels"));
+            if la != lb {
+                if open_factor(n) == Some(false) {
+                    if !combine.contains(&i) {
+                        combine.push(i);
+                    }
+                } else {
+                    let texts = Some((levels_text(&la), levels_text(&lb)));
+                    return Ok(differing_in(k, n, "levels", texts));
+                }
+            }
+            // A date-time's zone is part of its type: `""` and no `tzone` are
+            // one unset zone. spec: R8/raven#operations
+            if inherits(a, "POSIXct") {
+                let (za, zb) = (crate::rview::host_zone(a), crate::rview::host_zone(b));
+                if za.name() != zb.name() {
+                    let text =
+                        |z: Option<&str>| z.map_or("unset".to_string(), |z| format!("\"{z}\""));
+                    let texts = Some((text(za.name()), text(zb.name())));
+                    return Ok(differing_in(k, n, "zone", texts));
+                }
             }
         }
     }
@@ -3109,17 +3155,28 @@ fn bound(xs: &List) -> Result<Robj> {
         .map(|i| held.iter().map(|h| h.column(i)).collect())
         .collect();
     let out = appended(&parts, rows);
+    for &i in &combine {
+        let levels: Vec<Vec<Option<String>>> = held
+            .iter()
+            .map(|h| attr_text(h.column(i), "levels"))
+            .collect();
+        remap_codes(
+            &out[i],
+            &levels,
+            &held.iter().map(|h| h.rows as usize).collect::<Vec<_>>(),
+        );
+    }
     let names: Vec<&str> = first.names.iter().map(|s| &**s).collect();
     let list = named_list(
         &out.iter().map(|c| unsafe { c.get() }).collect::<Vec<_>>(),
         &names,
     );
     // The values of each table are valid for the type, and binding keeps each
-    // value and each row as it is, so the type's rules over rows hold. Only a
-    // unique column can fail, by a value that two tables both hold; its column
-    // alone is checked, in a draft of the unique columns with the rows of the
-    // result.
-    let def = first.def();
+    // value and each row as it is, so the type's rules over rows hold: a row
+    // rule reads a factor's cell as its label, which combined levels keep, and
+    // no row rule reads levels. Only a unique column can fail, by a value that
+    // two tables both hold; its column alone is checked, in a draft of the
+    // unique columns with the rows of the result.
     let unique: Vec<usize> = (0..names.len())
         .filter(|&i| {
             def.columns
@@ -3168,6 +3225,83 @@ fn bound(xs: &List) -> Result<Robj> {
             rows as u64,
         )
     }
+}
+
+/// The levels of a factor as a message writes them: each in double quotes, the
+/// first eight, and the count where there are more.
+fn levels_text(levels: &[Option<String>]) -> String {
+    let shown: Vec<String> = levels
+        .iter()
+        .take(8)
+        .map(|l| {
+            l.as_deref()
+                .map_or("NA".to_string(), |l| format!("\"{l}\""))
+        })
+        .collect();
+    match levels.len() {
+        n if n > 8 => format!("{}, ... ({n} levels)", shown.join(", ")),
+        _ => shown.join(", "),
+    }
+}
+
+/// The levels that a bind gives a factor column of tables whose levels are
+/// `levels`, in the order of R's `c()` of factors: the first table's levels in
+/// their order, then each level of a later table that is not yet among them, in
+/// that table's order. spec: R8/raven#operations
+fn combined_levels(levels: &[Vec<Option<String>>]) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
+    for l in levels.iter().flatten().flatten() {
+        if seen.insert(l.clone()) {
+            out.push(l.clone());
+        }
+    }
+    out
+}
+
+/// Sets the combined levels on the bound factor column `col`, whose parts are
+/// the tables' columns of the levels `levels` and of `rows` rows, one after
+/// another, and maps each part's codes to the combined levels. The first
+/// table's levels begin the combined levels, so its codes stay as they are;
+/// a part whose levels are the combined levels' first ones also stays.
+fn remap_codes(col: &Robj, levels: &[Vec<Option<String>>], rows: &[usize]) {
+    let all = combined_levels(levels);
+    let index: std::collections::HashMap<&str, i32> = all
+        .iter()
+        .enumerate()
+        .map(|(k, l)| (l.as_str(), k as i32 + 1))
+        .collect();
+    let x = unsafe { col.get() };
+    let codes = unsafe { crate::rview::slice_mut(INTEGER(x), xlen(x)) };
+    let mut at = 0usize;
+    for (part, &m) in levels.iter().zip(rows) {
+        let map: Vec<i32> = part
+            .iter()
+            .map(|l| {
+                l.as_deref()
+                    .and_then(|l| index.get(l))
+                    .copied()
+                    .unwrap_or(i32::MIN)
+            })
+            .collect();
+        let same = map.iter().enumerate().all(|(k, &c)| c == k as i32 + 1);
+        if !same {
+            for c in &mut codes[at..at + m] {
+                if *c != i32::MIN {
+                    *c = usize::try_from(*c - 1)
+                        .ok()
+                        .and_then(|k| map.get(k))
+                        .copied()
+                        .unwrap_or(i32::MIN);
+                }
+            }
+        }
+        at += m;
+    }
+    let names: Vec<&str> = all.iter().map(String::as_str).collect();
+    set_attr(col, crate::rview::sym_levels(), unsafe {
+        character(&names).get()
+    });
 }
 
 fn attr_text(x: SEXP, name: &str) -> Vec<Option<String>> {
@@ -4020,7 +4154,7 @@ fn r8_table_kinds(x: Robj, exprs: Robj, summary: bool, flags: Robj) -> Result<Ro
             Kind::Double => FieldType::Double(Default::default()),
             Kind::Character => FieldType::Character(Default::default()),
             Kind::Date => FieldType::Date,
-            Kind::DateTime => FieldType::Posixct,
+            Kind::DateTime => FieldType::Posixct { zone: None },
         };
         // A computed column of doubles is the most permissive, or admits
         // what the flags of its `type =` state.

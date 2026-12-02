@@ -148,12 +148,13 @@ impl Writer<'_> {
             FieldType::Date => {
                 json!({"type": "string", "format": "date", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"})
             }
-            FieldType::Posixct => json!({
+            FieldType::Posixct { .. } | FieldType::PosixctOpen => json!({
                 "type": "string",
                 "format": "date-time",
                 "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{6}Z$"
             }),
-            FieldType::Factor { levels, .. } => self.factor(levels.as_deref(), false),
+            FieldType::Factor { levels, .. } => self.factor(Some(levels), false),
+            FieldType::FactorOpen { .. } => self.factor(None, false),
             FieldType::Matrix {
                 element,
                 nrow,
@@ -347,7 +348,8 @@ impl Writer<'_> {
             other => (other, false),
         };
         let s = match inner {
-            FieldType::Factor { levels, .. } => self.factor(levels.as_deref(), optional),
+            FieldType::Factor { levels, .. } => self.factor(Some(levels), optional),
+            FieldType::FactorOpen { .. } => self.factor(None, optional),
             other => {
                 let cell = self.ty(other);
                 let cell = if optional { nullable(cell) } else { cell };

@@ -69,6 +69,23 @@ pub enum BuildError {
         /// The error of the regular expression's parser, its last line.
         error: String,
     },
+    /// A zone that the bundled IANA database does not name, spelled as it
+    /// spells it.
+    Zone {
+        /// The zone as given.
+        zone: String,
+        /// The database's nearest name.
+        nearest: Option<String>,
+    },
+    /// `type_factor()` without `levels`.
+    LevelsMissing,
+    /// `type_factor()` of no levels.
+    LevelsEmpty,
+    /// `type_factor()` whose levels name one level twice.
+    LevelDuplicate {
+        /// The level given twice.
+        level: String,
+    },
     /// The smallest length is above the largest.
     LengthOrder,
     /// Key constraints that are not a character type.
@@ -196,6 +213,19 @@ impl fmt::Display for BuildError {
                 f,
                 "`pattern` is a regular expression in Rust `regex` syntax; \"{pattern}\" does not compile."
             ),
+            BuildError::Zone { zone, .. } => write!(
+                f,
+                "`zone` is a name of the IANA time zone database, spelled as it spells it; \"{zone}\" is none."
+            ),
+            BuildError::LevelsMissing => f.write_str(
+                "`levels` states a factor's levels in order; type_factor_open() declares a factor whose levels each value carries.",
+            ),
+            BuildError::LevelsEmpty => f.write_str(
+                "`levels` holds at least one level: a factor of no levels admits no value.",
+            ),
+            BuildError::LevelDuplicate { level } => {
+                write!(f, "`levels` names each level once; \"{level}\" is given twice.")
+            }
             BuildError::LengthOrder => f.write_str("`min_length` is at most `max_length`."),
             BuildError::Keys => f.write_str("`keys` is a type_character()."),
             BuildError::ComputeContext => f.write_str(
@@ -445,12 +475,54 @@ pub fn character(pattern: Option<&str>, values: Option<Vec<String>>) -> Built<Fi
     character_type(pattern, values).map(FieldType::Character)
 }
 
-/// `type_factor(levels, ordered)`.
-pub fn factor(levels: Option<Vec<String>>, ordered: bool) -> FieldType {
-    FieldType::Factor {
-        levels: levels.map(|v| v.into_iter().map(String::into_boxed_str).collect()),
-        ordered,
+/// `type_factor(levels, ordered)`: the levels in order, at least one
+/// ([`BuildError::LevelsEmpty`]) and each distinct
+/// ([`BuildError::LevelDuplicate`]), as the declaration checks require of a
+/// document's factor (`factor_no_levels`, `duplicate_level`).
+/// spec: R8/class-system#ir-document
+pub fn factor(levels: Vec<String>, ordered: bool) -> Built<FieldType> {
+    if levels.is_empty() {
+        return Err(BuildError::LevelsEmpty);
     }
+    let mut seen = std::collections::HashSet::with_capacity(levels.len());
+    if let Some(level) = levels.iter().find(|l| !seen.insert(l.as_str())) {
+        return Err(BuildError::LevelDuplicate {
+            level: level.clone(),
+        });
+    }
+    Ok(FieldType::Factor {
+        levels: levels.into_iter().map(String::into_boxed_str).collect(),
+        ordered,
+    })
+}
+
+/// `type_factor_open(ordered)`: a factor whose levels each value carries.
+/// spec: R8/class-system#ir-document
+pub fn factor_open(ordered: bool) -> FieldType {
+    FieldType::FactorOpen { ordered }
+}
+
+/// `type_posixct(zone)`: an instant of the zone `zone`, a name of the
+/// bundled IANA database spelled as it spells it (`zone::is_known()`), or
+/// unset where `zone` is `None`; [`BuildError::Zone`] for another name.
+/// spec: R8/class-system#ir-document
+pub fn posixct(zone: Option<&str>) -> Built<FieldType> {
+    match zone {
+        None => Ok(FieldType::Posixct { zone: None }),
+        Some(z) if crate::zone::is_known(z) => Ok(FieldType::Posixct {
+            zone: Some(z.into()),
+        }),
+        Some(z) => Err(BuildError::Zone {
+            zone: z.to_string(),
+            nearest: crate::zone::nearest(z),
+        }),
+    }
+}
+
+/// `type_posixct_open()`: an instant in any zone, held unset.
+/// spec: R8/class-system#ir-document
+pub fn posixct_open() -> FieldType {
+    FieldType::PosixctOpen
 }
 
 /// `host_class(class, package, system)` as a field type.

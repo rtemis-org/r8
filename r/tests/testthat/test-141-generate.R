@@ -68,7 +68,10 @@ test_that("every field type renders as R that declares the same IR", {
         raw = type_raw(),
         date = type_date(),
         time = type_posixct(),
+        time_zone = type_posixct(zone = "Asia/Tokyo"),
+        time_open = type_posixct_open(),
         f = type_factor(levels = c("lo", "hi"), ordered = TRUE),
+        f_open = type_factor_open(ordered = TRUE),
         js = type_json(),
         r = type_option(host_class("lm")),
         v = type_vec(

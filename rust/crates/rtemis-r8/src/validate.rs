@@ -230,7 +230,8 @@ fn is_scalar(ft: &FieldType) -> bool {
             | FieldType::Double(_)
             | FieldType::Character(_)
             | FieldType::Date
-            | FieldType::Posixct
+            | FieldType::Posixct { .. }
+            | FieldType::PosixctOpen
     )
 }
 
@@ -674,12 +675,20 @@ impl<'l> Validator<'l, '_> {
                 Ok(d) => self.date(d, path),
                 Err(f) => self.form(f, path),
             },
-            FieldType::Posixct => match v.datetime() {
+            FieldType::Posixct { zone } => match v.datetime() {
+                Ok(m) => {
+                    self.zone(zone.as_deref(), v, path);
+                    self.datetime(m, path);
+                }
+                Err(f) => self.form(f, path),
+            },
+            FieldType::PosixctOpen => match v.datetime() {
                 Ok(m) => self.datetime(m, path),
                 Err(f) => self.form(f, path),
             },
-            FieldType::Factor { levels, ordered } => {
-                self.factor(levels.as_deref(), *ordered, false, v, path);
+            FieldType::Factor { .. } | FieldType::FactorOpen { .. } => {
+                let (levels, ordered) = ft.factor_parts().unwrap_or((None, false));
+                self.factor(levels, ordered, false, v, path);
             }
             FieldType::Matrix {
                 element,
@@ -764,6 +773,9 @@ impl<'l> Validator<'l, '_> {
     ) {
         let (inner, optional) = unwrap_option(element);
         let optional = optional || cells_optional;
+        if let FieldType::Posixct { zone } = inner {
+            self.zone(zone.as_deref(), v, path);
+        }
         if !is_scalar(inner) {
             for i in 0..n {
                 let item = v.item(i);
@@ -864,21 +876,23 @@ impl<'l> Validator<'l, '_> {
                 Ok(None) => self.missing(&P::Idx(path, i)),
                 Err(f) => self.form(f, &P::Idx(path, i)),
             }),
-            FieldType::Posixct => v.each_datetime(n, |i, r| match r {
-                Ok(Some(m)) => {
-                    if !(-POSIXCT_MICROS..=POSIXCT_MICROS).contains(&m) {
-                        self.datetime(m, &P::Idx(path, i));
+            FieldType::Posixct { .. } | FieldType::PosixctOpen => {
+                v.each_datetime(n, |i, r| match r {
+                    Ok(Some(m)) => {
+                        if !(-POSIXCT_MICROS..=POSIXCT_MICROS).contains(&m) {
+                            self.datetime(m, &P::Idx(path, i));
+                        }
+                        if unique {
+                            dup(self, i, Key::N(m as u64), &|| {
+                                Shown::DateTime(crate::canonical::datetime_text(m))
+                            });
+                        }
                     }
-                    if unique {
-                        dup(self, i, Key::N(m as u64), &|| {
-                            Shown::DateTime(crate::canonical::datetime_text(m))
-                        });
-                    }
-                }
-                Ok(None) if optional => {}
-                Ok(None) => self.missing(&P::Idx(path, i)),
-                Err(f) => self.form(f, &P::Idx(path, i)),
-            }),
+                    Ok(None) if optional => {}
+                    Ok(None) => self.missing(&P::Idx(path, i)),
+                    Err(f) => self.form(f, &P::Idx(path, i)),
+                })
+            }
             _ => unreachable!("is_scalar"),
         }
     }
@@ -1145,6 +1159,31 @@ impl<'l> Validator<'l, '_> {
         self.as_noun("a date-time", |v| v.datetime_checks(m, path));
     }
 
+    /// The zone of a date-time, or of a sequence of date-times, against the
+    /// zone `zone` of its type, a stated name or unset (`None`): a host form
+    /// that states a zone (`Access::datetime_zone()`) states the type's,
+    /// compared as text; a form that states none, as JSON, takes the
+    /// type's. The instants are not read. spec: R8/class-system#validation
+    fn zone<'a, A: Access<'a>>(&mut self, zone: Option<&str>, v: A, path: &P) {
+        let Some(found) = v.datetime_zone() else {
+            return;
+        };
+        if found.name() == zone {
+            return;
+        }
+        let shown = match found.name() {
+            Some(n) => Shown::Kind(format!("a date-time in the zone \"{n}\"")),
+            None => Shown::Kind("a date-time whose zone is unset".to_string()),
+        };
+        self.report(
+            "zone_mismatch",
+            path,
+            Problem::Zone(zone.map(str::to_string)),
+            Some(shown),
+            None,
+        );
+    }
+
     fn datetime_checks(&mut self, m: i64, path: &P) {
         if !(-POSIXCT_MICROS..=POSIXCT_MICROS).contains(&m) {
             self.report("invalid_posixct", path, Problem::DateTimeRange, None, None);
@@ -1239,6 +1278,19 @@ impl<'l> Validator<'l, '_> {
         for e in problems {
             self.form(e, path);
         }
+        // A factor has at least one level: a value of `type_factor_open()`
+        // with none is refused, as a declaration of `type_factor()` with none
+        // is. spec: R8/class-system#validation
+        if declared.is_none() && f.levels.is_empty() {
+            self.report(
+                "factor_no_levels",
+                path,
+                Problem::Kind("a factor of at least one level".to_string()),
+                Some(Shown::Kind("a factor of no levels".to_string())),
+                None,
+            );
+            return None;
+        }
         let codes_path = P::Raw(path, "/codes");
         let cell_base = if declared.is_some() {
             path
@@ -1295,7 +1347,8 @@ impl<'l> Validator<'l, '_> {
                     let i = start + j;
                     match c {
                         MISSING_CODE if cells_optional => {}
-                        MISSING_CODE if declared.is_some() => self.report(
+                        // A missing cell of a factor of stated or open levels.
+                        MISSING_CODE => self.report(
                             "type_mismatch",
                             &P::Idx(cell_base, i),
                             Problem::Present,
@@ -1624,8 +1677,8 @@ impl<'l> Validator<'l, '_> {
         p: &P,
     ) -> bool {
         let (inner, optional) = unwrap_option(ty);
-        let len = if let FieldType::Factor { levels, ordered } = inner {
-            match self.factor(levels.as_deref(), *ordered, optional, cells, p) {
+        let len = if let Some((levels, ordered)) = inner.factor_parts() {
+            match self.factor(levels, ordered, optional, cells, p) {
                 Some(len) if len as u64 == n => return true,
                 Some(len) => len,
                 None => return false,
@@ -2094,13 +2147,16 @@ pub fn constrains(ty: &QualifiedName, lookup: &dyn TypeLookup) -> bool {
             FieldType::Logical
             | FieldType::Raw
             | FieldType::Date
-            | FieldType::Posixct
+            | FieldType::PosixctOpen
+            | FieldType::FactorOpen { .. }
             | FieldType::Json
             | FieldType::HostClass { .. } => false,
+            // A stated or an unset zone constrains a date-time; levels
+            // constrain a factor.
+            FieldType::Posixct { .. } | FieldType::Factor { .. } => true,
             FieldType::Integer(c) => c.lower.is_some() || c.upper.is_some() || c.values.is_some(),
             FieldType::Double(c) => c.lower.is_some() || c.upper.is_some() || c.values.is_some(),
             FieldType::Character(c) => c.pattern.is_some() || c.values.is_some(),
-            FieldType::Factor { levels, .. } => levels.is_some(),
             FieldType::Matrix {
                 element,
                 nrow,

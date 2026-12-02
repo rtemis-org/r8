@@ -89,12 +89,35 @@ test_that("a file is read as a declared type", {
     r8read_table(file_of("a,c", "1,2"), T2),
     class = "r8_error_value_problems"
   )
-  # A factor without levels has those of its cells, in code-point order.
-  T4 <- R8::new_table_type("T4", list(g = R8::type_factor()))
+  # A factor of open levels has those of its cells, in code-point order.
+  T4 <- R8::new_table_type("T4", list(g = R8::type_factor_open()))
   expect_identical(
     levels(r8read_table(file_of("g", "b", "a", "B"), T4)$g),
     c("B", "a", "b")
   )
+})
+
+test_that("a declared date-time column holds the zone of its type, and an open factor its flag", {
+  T <- R8::new_table_type(
+    "Zoned",
+    list(
+      tokyo = R8::type_posixct(zone = "Asia/Tokyo"),
+      unset = R8::type_posixct(),
+      open = R8::type_posixct_open(),
+      grade = R8::type_factor_open(ordered = TRUE)
+    )
+  )
+  f <- file_of(
+    "tokyo,unset,open,grade",
+    "2026-03-01T00:00:00Z,2026-03-01T00:00:00Z,2026-03-01T00:00:00Z,lo",
+    "2026-03-02T00:00:00Z,2026-03-02T00:00:00Z,2026-03-02T00:00:00Z,hi"
+  )
+  x <- r8read_table(f, T)
+  instants <- as.POSIXct(c("2026-03-01", "2026-03-02"), tz = "UTC")
+  expect_identical(x$tokyo, .POSIXct(as.numeric(instants), tz = "Asia/Tokyo"))
+  expect_identical(x$unset, .POSIXct(as.numeric(instants), tz = ""))
+  expect_identical(x$open, .POSIXct(as.numeric(instants), tz = ""))
+  expect_identical(x$grade, factor(c("lo", "hi"), levels = c("hi", "lo"), ordered = TRUE))
 })
 
 test_that("texts that do not read are listed once, with the call that converts them", {

@@ -873,12 +873,24 @@ read_outcome <- function(res, label, declared, recode_in) {
       encoding = if (identical(res[["refused"]], "encoding")) TRUE
     )
   }
-  # A factor whose levels are not declared has those of its cells.
-  for (k in which(columns[["kind"]] == "factor")) {
+  # A factor of open levels has those of its cells, in code-point order.
+  for (k in which(columns[["kind"]] == "factor_open")) {
     name <- columns[["name"]][[k]]
     x <- res[["columns"]][[name]]
     if (is.character(x)) {
-      res[["columns"]][[name]] <- factor(x, sort(unique(x), method = "radix"))
+      res[["columns"]][[name]] <- factor(
+        x,
+        sort(unique(x[!is.na(x)]), method = "radix"),
+        ordered = columns[["ordered"]][[k]]
+      )
+    }
+  }
+  # A date-time column holds the zone of its type, its instants as read: the
+  # stated zone, or "" for an unset or an open zone.
+  for (k in which(columns[["kind"]] %in% c("posixct", "posixct_open"))) {
+    name <- columns[["name"]][[k]]
+    if (inherits(res[["columns"]][[name]], "POSIXct")) {
+      attr(res[["columns"]][[name]], "tzone") <- columns[["zone"]][[k]]
     }
   }
   for (part in c(

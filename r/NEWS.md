@@ -1,5 +1,13 @@
 # R8 0.7.0
 
+- `type_factor(levels)` requires its levels, at least one and each once; `type_factor()` without them raises `factor_levels_missing`, which names `type_factor_open()` and `type_character()`.
+- `type_factor_open(ordered = FALSE)` declares a factor whose levels each value carries, in a field, an argument (`arg_factor_open()`), and a table column; a factor of no levels is refused with `factor_no_levels`.
+- `rbind()` of tables combines the levels of a column declared `type_factor_open()` as `c()` of two factors does: the first table's levels, then each new level in order, the codes remapped. An ordered open column whose levels differ is refused, and the refusal names both sets of levels.
+- `type_posixct(zone = NULL)` declares an instant whose zone is unset, R's `""` or no `tzone`, kept as given; `type_posixct(zone = "Asia/Tokyo")` states a zone of the IANA time zone database that R8 holds, spelled as it spells it, and a value in another zone is refused with `zone_mismatch`, which names both zones. `type_posixct_open()` (`arg_posixct_open()`) takes an instant in any zone and holds its zone unset.
+- Construction, documents, and `r8to_raven()` keep a date-time's zone, that of its type or of its vector. `rbind()` refuses a date-time column whose zone differs from the first table's.
+- A date-time keeps its microsecond through a field, a document, and a saved file, up to 2^52 microseconds from 1970.
+- A dispatched position names the classes `factor` and `POSIXct` by `type_factor_open()` and `type_posixct_open()`; a factor of stated levels and a date-time of a stated or unset zone name no position.
+- A factor whose ordered flag differs from its type's is refused with both flags and the call that changes it, `as.ordered()` or `factor(x, ordered = FALSE)`.
 - A value that a parameter of `type_dyn(Trait)` refuses is described in plain words, then by its trait: `an R8 table (a value of a type that implements R8::Table)`; an argument that is no R8 table, such as a data frame, raises `not_r8_table` with `r8to_raven(x)`, and a typed function such as `r8select()` names its class, its size, and the same suggestion.
 - `r8drop()` is a typed function, `R8::drop`, whose body is in Rust: a call takes about half the time, and a column named twice fails its declared type.
 - `r8select()` is a typed function, `R8::select`, whose body is in Rust: `print(r8select)` shows its types, `r8to_json_schema(r8select)` writes its schema, and a call takes about a third of the time. A column asked for twice, an argument that is no table, and positions in place of names fail as typed arguments, with the names at those positions as the suggestion.

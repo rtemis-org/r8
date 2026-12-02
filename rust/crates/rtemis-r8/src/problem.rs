@@ -139,6 +139,9 @@ pub enum Problem {
     DateRange,
     /// A date-time in R8's range.
     DateTimeRange,
+    /// A date-time of the zone of its type: a stated zone, or unset (`None`).
+    /// spec: R8/class-system#validation
+    Zone(Option<String>),
     /// The declared dimensions.
     Dims(Vec<u64>),
     /// One cell per row of a table of `rows` rows.
@@ -255,7 +258,14 @@ impl Problem {
             Problem::LengthAtMost(n) => format!("have length at most {n}"),
             Problem::NoNul => "be a string without U+0000".to_string(),
             Problem::DateRange => "be a date in the years 0000 to 9999".to_string(),
-            Problem::DateTimeRange => "be a date-time from 0000-01-01 to 9999-12-31".to_string(),
+            Problem::DateTimeRange => {
+                "be a date-time from 1827-04-16T00:06:12.629505Z to 2112-09-17T23:53:47.370495Z"
+                    .to_string()
+            }
+            Problem::Zone(Some(z)) => {
+                format!("be a date-time in the zone {}", lit(&Lit::Str(z.clone())))
+            }
+            Problem::Zone(None) => "be a date-time whose zone is unset".to_string(),
             Problem::Dims(d) => format!(
                 "have dimensions {}",
                 d.iter().map(u64::to_string).collect::<Vec<_>>().join(" x ")
@@ -309,7 +319,14 @@ impl Problem {
             Problem::LengthAtMost(n) => format!("a length of at most {n}"),
             Problem::NoNul => "a string without U+0000".to_string(),
             Problem::DateRange => "a date in the years 0000 to 9999".to_string(),
-            Problem::DateTimeRange => "a date-time from 0000-01-01 to 9999-12-31".to_string(),
+            Problem::DateTimeRange => {
+                "a date-time from 1827-04-16T00:06:12.629505Z to 2112-09-17T23:53:47.370495Z"
+                    .to_string()
+            }
+            Problem::Zone(Some(z)) => {
+                format!("a date-time in the zone {}", lit(&Lit::Str(z.clone())))
+            }
+            Problem::Zone(None) => "a date-time whose zone is unset".to_string(),
             Problem::Dims(d) => format!(
                 "the dimensions {}",
                 d.iter().map(u64::to_string).collect::<Vec<_>>().join(" x ")

@@ -158,7 +158,7 @@
     {
       "description": "A factor whose levels come from the data, and a logical column.",
       "expect": {
-        "hash": "sha256:db4212960f81f6a9ad4a3df7cac7a9c9f78f7d39be6e3d6c12b164a09fa96d59"
+        "hash": "sha256:0c3eb903cac132226b80715088f7b776adad2e390406ac368f8dc37d493743a4"
       },
       "id": "factor-from-data",
       "input": {
@@ -514,7 +514,7 @@
                   {
                     "name": "f",
                     "type": {
-                      "kind": "factor"
+                      "kind": "factor_open"
                     },
                     "description": ""
                   },

@@ -1331,7 +1331,7 @@ test_that("a raven's column of doubles admits Inf and NaN", {
 })
 
 test_that("a raven keeps a column type that says less than its vector's", {
-  skip("The storage of column types: class-system plan, item 14, step (a)")
+  skip("The storage of column types: class-system plan, item 14, step (c)")
   d <- data.frame(ratio = c(1, Inf, NaN), b = c(2, 3, 4))
   permissive <- "optional double [-Inf, Inf] or NaN"
   # A type that says less refuses them; operations, documents, saved values,

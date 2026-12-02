@@ -403,14 +403,44 @@ pub enum FieldType {
     Raw,
     /// `type_date()`: a calendar date from 0000-01-01 to 9999-12-31.
     Date,
-    /// `type_posixct()`: a UTC instant in microseconds, from 0000-01-01 to
-    /// 2112-09-17.
-    Posixct,
-    /// `type_factor()`: a vector of categorical values.
-    Factor {
+    /// `type_posixct(zone)`: an instant, in whole microseconds since
+    /// 1970-01-01T00:00:00Z, from 1827-04-16T00:06:12.629505Z to
+    /// 2112-09-17T23:53:47.370495Z, at most 2^52 - 1 microseconds from 1970
+    /// (`access::POSIXCT_MICROS`), the range in which a double of seconds
+    /// holds each microsecond. Its zone is a member of the type: a name of
+    /// the IANA database bundled in the crate (`zone::is_known()`), or unset
+    /// (`None`), which R holds as `tzone = ""` or no `tzone`. A value of a
+    /// stated zone fits only that zone, and an unset value only the unset
+    /// type; the instant is the same in every zone, and the zone decides how
+    /// it reads as a date and a time of day. spec:
+    /// R8/class-system#ir-document
+    Posixct {
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        /// The declared levels, or `None` for levels from the data.
-        levels: Option<Box<[Box<str>]>>,
+        /// The zone's name, or `None` for an unset zone.
+        zone: Option<Box<str>>,
+    },
+    /// `type_posixct_open()`: an instant of a stated or an unset zone, held
+    /// unset; the declaration states that the zone is not part of the value.
+    /// spec: R8/class-system#ir-document
+    PosixctOpen,
+    /// `type_factor(levels, ordered)`: a vector of categorical values whose
+    /// levels, in order, unused ones included, and ordered flag are part of
+    /// the type. A factor has at least one level (`factor_no_levels`), each
+    /// distinct (`duplicate_level`). spec: R8/class-system#ir-document
+    Factor {
+        /// The levels, in order.
+        levels: Box<[Box<str>]>,
+        #[serde(default, skip_serializing_if = "is_false")]
+        /// An ordered factor.
+        ordered: bool,
+    },
+    /// `type_factor_open(ordered)`: a factor whose levels each value carries,
+    /// at least one, with the declared ordered flag; a type of struct fields,
+    /// typed arguments, items of `type_vec()`, and table columns. In a table,
+    /// each value's column has its own levels, and a bind combines them in
+    /// the order of R's `c()`: the first value's levels, then each new level
+    /// of a later value in its order. spec: R8/class-system#ir-document
+    FactorOpen {
         #[serde(default, skip_serializing_if = "is_false")]
         /// An ordered factor.
         ordered: bool,
@@ -562,7 +592,32 @@ impl FieldType {
                 | FieldType::Double(_)
                 | FieldType::Character(_)
                 | FieldType::Date
-                | FieldType::Posixct
+                | FieldType::Posixct { .. }
+                | FieldType::PosixctOpen
         )
+    }
+
+    /// The parts of a factor type: its levels, `None` for
+    /// `type_factor_open()`, whose levels each value carries, and its
+    /// ordered flag; `None` for another type.
+    pub fn factor_parts(&self) -> Option<(Option<&[Box<str>]>, bool)> {
+        match self {
+            FieldType::Factor { levels, ordered } => Some((Some(levels), *ordered)),
+            FieldType::FactorOpen { ordered } => Some((None, *ordered)),
+            _ => None,
+        }
+    }
+
+    /// `true` for a factor type, of fixed or open levels.
+    pub fn is_factor(&self) -> bool {
+        matches!(
+            self,
+            FieldType::Factor { .. } | FieldType::FactorOpen { .. }
+        )
+    }
+
+    /// `true` for a date-time instant type, of a stated, unset, or open zone.
+    pub fn is_posixct(&self) -> bool {
+        matches!(self, FieldType::Posixct { .. } | FieldType::PosixctOpen)
     }
 }

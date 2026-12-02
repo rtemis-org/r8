@@ -47,7 +47,7 @@ const micros = (s) => {
 const num = (v) => (v === "Infinity" ? Infinity : v === "-Infinity" ? -Infinity : v === "NaN" ? NaN : v);
 
 const unwrap = (t) => (t.kind === "option" ? t.inner : t);
-const TAG = { logical: 1, integer: 2, double: 3, character: 4, date: 5, posixct: 6, factor: 7 };
+const TAG = { logical: 1, integer: 2, double: 3, character: 4, date: 5, posixct: 6, posixct_open: 6, factor: 7, factor_open: 7 };
 const tagOf = (t) => TAG[unwrap(t).kind] ?? 0;
 
 function bitmap(out, items) {

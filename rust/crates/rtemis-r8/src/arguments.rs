@@ -15,7 +15,7 @@
 use crate::ir::{Bound, CharacterType, DoubleType, FieldDef, FieldType, IntegerType, RuleDef};
 
 /// The keys of the declared types, in the order of [`field_type`].
-pub const KEYS: [&str; 23] = [
+pub const KEYS: [&str; 24] = [
     "flag",
     "bound",
     "integer_bound",
@@ -31,6 +31,7 @@ pub const KEYS: [&str; 23] = [
     "field_names",
     "column_names",
     "distinct_strings",
+    "levels",
     "compression",
     "declaration",
     "clean_style",
@@ -118,6 +119,8 @@ fn option(inner: FieldType) -> FieldType {
 ///   value's fields, and `column_names`, the names of a table's columns:
 ///   `type_vec(type_character())`; and `distinct_strings`, such as the names of
 ///   distinct columns: `type_vec(type_character(), unique = TRUE)`;
+/// - `levels`, the levels of `type_factor()`, at least one, each distinct:
+///   `type_vec(type_character(), min_length = 1L, unique = TRUE)`;
 /// - `compression`, a compression of a file: `"gzip"`, `"none"`, `"bzip2"`,
 ///   or `"xz"`;
 /// - `declaration`, the declarations that a document reads: `"registered"`
@@ -144,6 +147,12 @@ pub fn field_type(key: &str) -> Option<FieldType> {
         "optional_string" => option(string()),
         "strings" | "field_names" | "column_names" => strings(false),
         "distinct_strings" => strings(true),
+        "levels" => FieldType::Vec {
+            element: Box::new(string()),
+            min_length: Some(1),
+            max_length: None,
+            unique: true,
+        },
         "compression" => one_of(&["gzip", "none", "bzip2", "xz"]),
         "declaration" => one_of(&["registered", "any"]),
         "clean_style" => {

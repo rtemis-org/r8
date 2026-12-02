@@ -35,6 +35,9 @@ resources = ["dep:libc"]
 rtemis-r8-macros = { path = "../rtemis-r8-macros", version = "0.7", optional = true }
 schemars = { version = "1", optional = true }
 hashbrown = { version = "0.17", default-features = false, features = ["default-hasher"] }
+# The IANA time zone database, bundled, which names the zone of a date-time
+# type (`zone`), the same in every host and on every machine.
+jiff = { version = "0.2", default-features = false, features = ["std", "tzdb-bundle-always"] }
 # The portable library of powers, exponentials, and logarithms (`math`).
 libm = "0.2"
 regex = "1"

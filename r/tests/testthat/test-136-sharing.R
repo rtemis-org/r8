@@ -20,7 +20,7 @@ sharing_types <- function(ns) {
           s = type_option(type_vec(type_character())),
           r = type_option(type_raw()),
           f = type_option(type_factor(c("a", "b"))),
-          t = type_option(type_vec(type_posixct())),
+          t = type_option(type_vec(type_posixct(zone = "UTC"))),
           m = type_option(type_matrix(type_double()))
         )
       ),
@@ -270,7 +270,7 @@ test_that("no operation on a value copies a vector, a matrix, or a data frame", 
         l = type_option(type_vec(type_logical())),
         s = type_option(type_vec(type_character())),
         f = type_option(type_factor(c("a", "b"))),
-        t = type_option(type_vec(type_posixct())),
+        t = type_option(type_vec(type_posixct(zone = "America/New_York"))),
         date = type_option(type_vec(type_date())),
         m = type_option(type_matrix(type_double())),
         r = type_option(type_raw()),
@@ -350,24 +350,27 @@ test_that("no operation on a value copies a vector, a matrix, or a data frame", 
   )
 })
 
-test_that("a vector in another time zone is shared, and read in UTC", {
+test_that("a date-time vector is shared, and read in the zone of its type", {
   V <- declare_in("tz", {
     new_struct(
       "V",
       fields = list(
-        t = type_vec(type_posixct()),
+        t = type_vec(type_posixct(zone = "America/New_York")),
+        o = type_option(type_vec(type_posixct_open())),
         tab = type_option(type_table(
-          columns = list(t = column(type_posixct()))
+          columns = list(t = column(type_posixct(zone = "America/New_York")))
         ))
       )
     )
   })
   t <- .POSIXct(floor(runif(1000) * 1e9), tz = "America/New_York")
   first <- as.numeric(t[1L])
-  v <- V(t = t, tab = data.frame(t = t))
-  expect_identical(attr(v$t, "tzone"), "UTC")
-  expect_identical(attr(t, "tzone"), "America/New_York")
-  expect_identical(as.numeric(v$t), as.numeric(t))
+  v <- V(t = t, o = t, tab = data.frame(t = t))
+  expect_identical(v$t, t)
+  expect_identical(v$tab$t, t)
+  # An open declaration holds the zone unset, and keeps each instant.
+  expect_identical(attr(v$o, "tzone"), "")
+  expect_identical(as.numeric(v$o), as.numeric(t))
   t[1L] <- t[1L] + 100
   x <- v$t
   x[1L] <- .POSIXct(0)

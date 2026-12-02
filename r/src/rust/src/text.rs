@@ -319,8 +319,7 @@ fn infer_type(x: SEXP, column: bool) -> FieldType {
             .unwrap_or_else(|_| other("r8_value", ClassSystem::S3));
     }
     if inherits(x, "factor") {
-        return FieldType::Factor {
-            levels: None,
+        return FieldType::FactorOpen {
             ordered: inherits(x, "ordered"),
         };
     }
@@ -338,10 +337,13 @@ fn infer_type(x: SEXP, column: bool) -> FieldType {
             ncol: None,
         };
     }
-    for (class, ft) in [("Date", FieldType::Date), ("POSIXct", FieldType::Posixct)] {
-        if inherits(x, class) {
-            return if scalar() { ft } else { vector(ft) };
-        }
+    if inherits(x, "Date") || inherits(x, "POSIXct") {
+        let ft = if inherits(x, "Date") {
+            FieldType::Date
+        } else {
+            crate::rview::posixct_type(x)
+        };
+        return if scalar() { ft } else { vector(ft) };
     }
     let element = match sexptype(x) {
         SEXPTYPE::LGLSXP => FieldType::Logical,

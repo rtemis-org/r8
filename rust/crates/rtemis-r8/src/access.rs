@@ -364,7 +364,7 @@ fn unwrap_type_option(t: &crate::ir::FieldType) -> &crate::ir::FieldType {
 
 /// The most permissive type of a column of the kind of `t`, a column's type:
 /// `type_option()` of the kind, a double admitting infinite values and NaN, a
-/// factor of any levels, a text of any value.
+/// factor of any levels, a date-time of any zone, a text of any value.
 pub fn permissive(t: &crate::ir::FieldType) -> crate::ir::FieldType {
     use crate::ir::FieldType as F;
     let base = match unwrap_type_option(t) {
@@ -375,10 +375,10 @@ pub fn permissive(t: &crate::ir::FieldType) -> crate::ir::FieldType {
         }),
         F::Integer(_) => F::Integer(Default::default()),
         F::Character(_) => F::Character(Default::default()),
-        F::Factor { ordered, .. } => F::Factor {
-            levels: None,
-            ordered: *ordered,
-        },
+        F::Factor { ordered, .. } | F::FactorOpen { ordered } => {
+            F::FactorOpen { ordered: *ordered }
+        }
+        F::Posixct { .. } => F::PosixctOpen,
         other => other.clone(),
     };
     F::Option {
@@ -581,6 +581,26 @@ impl<A> Factor<'_, A> {
     }
 }
 
+/// The zone that the host form of a date-time states. spec:
+/// R8/class-system#validation
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum HostZone<'a> {
+    /// No zone: R's `tzone = ""` or a vector without `tzone`.
+    Unset,
+    /// A stated zone, by its name.
+    Named(Cow<'a, str>),
+}
+
+impl HostZone<'_> {
+    /// The zone's name, `None` where it is unset.
+    pub fn name(&self) -> Option<&str> {
+        match self {
+            HostZone::Unset => None,
+            HostZone::Named(n) => Some(n),
+        }
+    }
+}
+
 /// A read-only view of a value in one host form.
 pub trait Access<'a>: Copy + 'a {
     /// The value is absent: an omitted member or `null` in JSON; `NULL`, or
@@ -600,6 +620,15 @@ pub trait Access<'a>: Copy + 'a {
     fn date(self) -> Read<i64>;
     /// Microseconds since 1970-01-01T00:00:00Z.
     fn datetime(self) -> Read<i64>;
+    /// The zone that the host form of a date-time, or of a sequence of
+    /// date-times, states: R's `tzone`, which a vector holds for all its
+    /// items. `None` where the form carries no zone of its own, as a JSON
+    /// date-time, written in UTC, whose zone is its type's. The validator
+    /// compares it with the zone of the type (`Problem::Zone`).
+    /// spec: R8/class-system#validation
+    fn datetime_zone(self) -> Option<HostZone<'a>> {
+        None
+    }
     /// A `type_raw()` value in its host form.
     fn raw(self) -> Read<()>;
     /// The bytes of a `type_raw()` value.
@@ -984,6 +1013,29 @@ pub const POSIXCT_MIN: &str = "1827-04-16T00:06:12.629505Z";
 pub const POSIXCT_MAX: &str = "2112-09-17T23:53:47.370495Z";
 /// The largest magnitude of a `type_posixct()` value in microseconds.
 pub const POSIXCT_MICROS: i64 = (1 << 52) - 1;
+
+/// The count of whole microseconds `m` whose seconds, `m as f64 / 1e6`, are
+/// the double `s`, or `None` where no count gives `s`, such as for a fraction
+/// of a microsecond, a value that is not finite, or one far outside the range.
+/// The product `s * 1e6` rounds to `m` or to a neighbor of `m`, so the count
+/// is the one of `round(s * 1e6)` and its two neighbors that gives `s` back:
+/// every count of magnitude at most [`POSIXCT_MICROS`] survives the round trip
+/// through seconds. spec: R8/class-system#ir-document
+pub fn micros_of_seconds(s: f64) -> Option<i64> {
+    let r = (s * 1e6).round();
+    if !r.is_finite() || r.abs() > 9.0e18 {
+        return None;
+    }
+    let r = r as i64;
+    [r, r - 1, r + 1].into_iter().find(|&m| m as f64 / 1e6 == s)
+}
+
+/// The count of whole microseconds nearest to the seconds `s`: the exact
+/// count of [`micros_of_seconds()`] where one exists, and `round(s * 1e6)`
+/// otherwise. `s` is finite.
+pub fn micros_nearest(s: f64) -> i64 {
+    micros_of_seconds(s).unwrap_or_else(|| (s * 1e6).round() as i64)
+}
 /// The days of 0000-01-01 and 9999-12-31, the range of `type_date()`.
 pub const DATE_MIN_DAYS: i64 = -719_528;
 /// The day of 9999-12-31.
@@ -1982,5 +2034,47 @@ impl<'a, N: Node<'a> + std::fmt::Debug> Access<'a> for JsonOf<N> {
             }
             _ => self.val().map_or(Value::Null, Node::to_value),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Every count of whole microseconds in the range survives the round trip
+    /// through seconds, including those whose product `s * 1e6` rounds to a
+    /// neighbor.
+    #[test]
+    fn microseconds_survive_seconds() {
+        for m in [
+            0,
+            1,
+            -1,
+            4_503_599_627_370_486,
+            -4_503_599_627_370_486,
+            4_424_640_373_798_288,
+            -4_302_543_486_927_139,
+            -4_489_325_964_652_535,
+            POSIXCT_MICROS,
+            -POSIXCT_MICROS,
+        ] {
+            let s = m as f64 / 1e6;
+            assert_eq!(micros_of_seconds(s), Some(m), "{m}");
+            assert_eq!(micros_nearest(s), m, "{m}");
+        }
+        // A sample across the range, by a linear congruential generator.
+        let mut x: u64 = 0x2545_f491_4f6c_dd1d;
+        for _ in 0..200_000 {
+            x = x
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
+            let m = (x >> 11) as i64 % POSIXCT_MICROS;
+            let m = if x & 1 == 0 { m } else { -m };
+            assert_eq!(micros_of_seconds(m as f64 / 1e6), Some(m), "{m}");
+        }
+        assert_eq!(micros_of_seconds(0.000_000_5), None);
+        assert_eq!(micros_nearest(1.000_000_4), 1_000_000);
+        assert_eq!(micros_of_seconds(f64::NAN), None);
+        assert_eq!(micros_of_seconds(f64::INFINITY), None);
     }
 }

@@ -330,10 +330,13 @@ dispatch_args <- function(args) {
 #' field type, which matches one kind exactly: `type_vec(type_double())` a
 #' double vector without `dim`, `type_matrix(type_double())` a matrix of
 #' doubles, `type_matrix()` a matrix of any element, after one of its element
-#' type, and `type_factor()`, `type_date()`, and `type_posixct()` the classes
-#' `factor`, `Date`, and `POSIXct`. A matrix matches no vector position. The
-#' names of these kinds as strings, such as `"double"`, `"numeric"`, or
-#' `"matrix"`, are refused with the field type to write.
+#' type, and `type_factor_open()`, `type_date()`, and `type_posixct_open()` the
+#' classes `factor`, `Date`, and `POSIXct`. A type that constrains its class,
+#' such as `type_double(min = 0)`, a factor of stated levels, or a date-time of
+#' a stated or unset zone, names no position. A matrix matches no vector
+#' position. The names of these kinds as strings,
+#' such as `"double"`, `"numeric"`, or `"matrix"`, are refused with the field
+#' type to write.
 #'
 #' An impl on a host class is declared by the package of the generic or
 #' trait, or by the package that `package` names.
@@ -539,7 +542,7 @@ is_position <- function(x) {
 #'
 #' A field type names an object without a class of one base kind
 #' (`type_vec(type_double())`, `type_matrix()`), or a class of R that a field
-#' type states (`type_factor()`); the binding decides which
+#' type states (`type_factor_open()`); the binding decides which
 #' (`r8_position_of_field_type()`). A class whose objects a field type states
 #' is refused as a string or a `host_class()`.
 #'

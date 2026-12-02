@@ -322,7 +322,7 @@ pub(crate) fn reads_cell_outside(e: &Expr) -> bool {
 /// The levels that the type of a column declares.
 fn levels(ty: &FieldType) -> Option<&[Box<str>]> {
     match unwrap_option(ty) {
-        FieldType::Factor { levels, .. } => levels.as_deref(),
+        FieldType::Factor { levels, .. } => Some(levels),
         _ => None,
     }
 }
@@ -1164,7 +1164,9 @@ impl Compiler<'_> {
             ),
             Some(FieldType::Character(_)) => (Ty::String, Kind::Character),
             Some(FieldType::Date) => (Ty::Date, Kind::Date),
-            Some(FieldType::Posixct) => (Ty::Posixct, Kind::DateTime),
+            Some(FieldType::Posixct { .. } | FieldType::PosixctOpen) => {
+                (Ty::Posixct, Kind::DateTime)
+            }
             _ => {
                 let found = match returned {
                     Some(t) => Ty::of(t, None).describe(),
@@ -1285,7 +1287,7 @@ impl Compiler<'_> {
             let at = format!("{path}/{at}");
             let cells = matches!(
                 unwrap_option(ty),
-                FieldType::Vec { .. } | FieldType::Factor { .. }
+                FieldType::Vec { .. } | FieldType::Factor { .. } | FieldType::FactorOpen { .. }
             );
             let scalar = matches!(
                 unwrap_option(ty),
@@ -1294,7 +1296,8 @@ impl Compiler<'_> {
                     | FieldType::Double(_)
                     | FieldType::Character(_)
                     | FieldType::Date
-                    | FieldType::Posixct
+                    | FieldType::Posixct { .. }
+                    | FieldType::PosixctOpen
             );
             if cells {
                 let before = self.errors.len();

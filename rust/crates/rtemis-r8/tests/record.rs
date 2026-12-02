@@ -204,15 +204,17 @@ fn sample_types() -> Vec<FieldType> {
         }),
         FieldType::Raw,
         FieldType::Date,
-        FieldType::Posixct,
+        FieldType::Posixct { zone: None },
+        FieldType::Posixct {
+            zone: Some("Asia/Tokyo".into()),
+        },
+        FieldType::PosixctOpen,
         FieldType::Factor {
-            levels: Some(Box::new(["lo".into(), "hi".into()])),
+            levels: Box::new(["lo".into(), "hi".into()]),
             ordered: true,
         },
-        FieldType::Factor {
-            levels: None,
-            ordered: false,
-        },
+        FieldType::FactorOpen { ordered: false },
+        FieldType::FactorOpen { ordered: true },
         FieldType::Matrix {
             element: Box::new(FieldType::Double(DoubleType::default())),
             nrow: Some(2),
@@ -290,8 +292,10 @@ fn sample_types() -> Vec<FieldType> {
             | FieldType::Character(_)
             | FieldType::Raw
             | FieldType::Date
-            | FieldType::Posixct
+            | FieldType::Posixct { .. }
+            | FieldType::PosixctOpen
             | FieldType::Factor { .. }
+            | FieldType::FactorOpen { .. }
             | FieldType::Matrix { .. }
             | FieldType::Array { .. }
             | FieldType::SparseMatrix { .. }

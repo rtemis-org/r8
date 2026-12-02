@@ -289,7 +289,7 @@ test_that("a default prints in one exact R form in a field and in its type", {
       fields = list(
         d = field(type_date(), default = as.Date("2026-01-01")),
         p = field(
-          type_posixct(),
+          type_posixct(zone = "UTC"),
           default = as.POSIXct("2026-01-01 10:00:00", tz = "UTC")
         ),
         v = field(type_vec(type_double()), default = c(1, 0.1 + 0.2))
@@ -299,7 +299,8 @@ test_that("a default prints in one exact R form in a field and in its type", {
   out <- format(S)
   expect_true('  d: date = as.Date("2026-01-01")' %in% out)
   expect_true(
-    '  p: date-time = as.POSIXct("2026-01-01 10:00:00", tz = "UTC")' %in% out
+    '  p: date-time in UTC = as.POSIXct("2026-01-01 10:00:00", tz = "UTC")' %in%
+      out
   )
   expect_true("  v: vector of double = c(1, 0.30000000000000004)" %in% out)
   expect_identical(

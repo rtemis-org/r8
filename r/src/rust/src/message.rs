@@ -230,11 +230,13 @@ pub(crate) const NAN_HINT: &str =
     "admit NaN with `nan = TRUE` in the type, where a calculation may give no number";
 
 /// The suggestion of each of a value's problems that the R object given for
-/// its field decides, the lossless conversion of a common R mistake: `type_option()`
-/// in the type for `NA`, `as.character()` for a factor, `r8conform()` for
-/// attributes, `R8.io::r8set_types()` for a column of texts of a table where
-/// another type is declared, `3L` for a whole double where an integer is
-/// declared, and `nan = TRUE` in the type for NaN.
+/// its field decides, the lossless conversion of a common R mistake:
+/// `type_option()` in the type for `NA`, `as.ordered()` or
+/// `factor(x, ordered = FALSE)` for a factor of the other ordered flag,
+/// `as.character()` for another factor, `r8conform()` for attributes,
+/// `R8.io::r8set_types()` for a column of texts of a table where another type
+/// is declared, `3L` for a whole double where an integer is declared, and
+/// `nan = TRUE` in the type for NaN.
 ///
 /// @param errors List: The problems, with `code`, `where` (the path in R), and
 ///   `message`.
@@ -290,6 +292,18 @@ fn r8_input_hints(errors: List, inputs: Robj, table: bool) -> Strings {
         Some(match code {
             "missing_value" | "na_value" => {
                 "admit a missing value with `type_option()` in the type".to_string()
+            }
+            // A factor whose ordered flag is the other one.
+            _ if of_type
+                && inherits(obj, "factor")
+                && (message.contains("be an ordered factor")
+                    || message.contains("be an unordered factor")) =>
+            {
+                if inherits(obj, "ordered") {
+                    "remove the order with `factor(x, ordered = FALSE)`".to_string()
+                } else {
+                    "order the levels as they stand with `as.ordered()`".to_string()
+                }
             }
             _ if (of_type || code == "r_attributes") && inherits(obj, "factor") => {
                 "give the factor's labels with `as.character()`".to_string()

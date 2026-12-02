@@ -37,7 +37,7 @@ use crate::name::{MethodName, Name, QualifiedName};
 pub const MAGIC: [u8; 4] = *b"R8D\0";
 
 /// The format version this crate writes.
-pub const FORMAT: u32 = 12;
+pub const FORMAT: u32 = 13;
 
 /// The deepest nesting of field types, expressions, and JSON values a record
 /// holds.
@@ -483,14 +483,23 @@ fn w_type(w: &mut W, t: &FieldType) {
         }
         FieldType::Raw => w.u8(4),
         FieldType::Date => w.u8(5),
-        FieldType::Posixct => w.u8(6),
-        FieldType::Factor { levels, ordered } => {
-            w.u8(7);
-            w.u8(u8::from(levels.is_some()) | u8::from(*ordered) << 1);
-            if let Some(l) = levels {
-                w_strs(w, l);
+        FieldType::Posixct { zone } => {
+            w.u8(6);
+            w.u8(u8::from(zone.is_some()));
+            if let Some(z) = zone {
+                w.str(z);
             }
         }
+        FieldType::Factor { levels, ordered } => {
+            w.u8(7);
+            w.u8(u8::from(*ordered));
+            w_strs(w, levels);
+        }
+        FieldType::FactorOpen { ordered } => {
+            w.u8(23);
+            w.u8(u8::from(*ordered));
+        }
+        FieldType::PosixctOpen => w.u8(24),
         FieldType::Matrix {
             element,
             nrow,
@@ -1424,18 +1433,23 @@ fn r_type(r: &mut R) -> Res<FieldType> {
             3 => FieldType::Character(r_character(r)?),
             4 => FieldType::Raw,
             5 => FieldType::Date,
-            6 => FieldType::Posixct,
-            7 => {
-                let f = r.flags(0b11, "factor type")?;
-                FieldType::Factor {
-                    levels: if f & 1 != 0 {
-                        Some(r_boxed_strs(r)?)
-                    } else {
-                        None
-                    },
-                    ordered: f & 2 != 0,
+            6 => {
+                let f = r.flags(1, "date-time type")?;
+                FieldType::Posixct {
+                    zone: if f != 0 { Some(r.str()?.into()) } else { None },
                 }
             }
+            7 => {
+                let f = r.flags(1, "factor type")?;
+                FieldType::Factor {
+                    ordered: f != 0,
+                    levels: r_boxed_strs(r)?,
+                }
+            }
+            23 => FieldType::FactorOpen {
+                ordered: r.flags(1, "open factor type")? != 0,
+            },
+            24 => FieldType::PosixctOpen,
             8 => {
                 let element = Box::new(r_type(r)?);
                 let (nrow, ncol) = r_dims(r)?;

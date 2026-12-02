@@ -607,8 +607,12 @@ fn base_arg(facts: &Robj) -> rtemis_r8::ir::dispatch::Arg {
 /// class of R's that a field type states: a scalar type, or `type_vec()`, a
 /// matrix, or an array of one, without constraints (`base_position()`); a
 /// matrix or an array of any element, `type_matrix()` and `type_array()`
-/// without an element type; and `type_factor()`, `type_date()`, and
-/// `type_posixct()`, the S3 classes `factor`, `Date`, and `POSIXct`.
+/// without an element type; and `type_factor_open()`, `type_date()`, and
+/// `type_posixct_open()`, the S3 classes `factor`, `Date`, and `POSIXct`,
+/// which match by class. A factor of stated levels and a date-time of a
+/// stated or unset zone constrain their class, as `type_double(min = 0)`
+/// constrains a double, and name no position.
+/// spec: R8/class-system#host-classes
 ///
 /// @param x An `r8_field_type`.
 /// @return List: `key`, the position's key, and `ir`, its IR; `NULL` for
@@ -642,9 +646,9 @@ fn r8_position_of_field_type(x: Robj) -> Result<Robj> {
                 system: ClassSystem::S3,
             };
             match &ft {
-                FieldType::Factor { levels: None, .. } => Some(s3("factor")),
+                FieldType::FactorOpen { .. } => Some(s3("factor")),
                 FieldType::Date => Some(s3("Date")),
-                FieldType::Posixct => Some(s3("POSIXct")),
+                FieldType::PosixctOpen => Some(s3("POSIXct")),
                 other => rtemis_r8::ir::dispatch::base_position(other),
             }
         }

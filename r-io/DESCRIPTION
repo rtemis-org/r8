@@ -34,4 +34,4 @@ Config/R8/namespace: R8io
 Roxygen: list(markdown = TRUE)
 Config/rextendr/version: 0.5.0
 SystemRequirements: Cargo (Rust's package manager), rustc >= 1.88.0, xz
-Config/roxygen2/version: 8.1.1
+Config/roxygen2/version: 8.1.2

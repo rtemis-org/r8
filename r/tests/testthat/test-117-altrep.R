@@ -66,7 +66,7 @@ test_that("a matrix over a wrapped compact sequence stays compact", {
 test_that("a factor over a compact sequence stays compact", {
   Fc <- declare_in(
     "altrep",
-    new_struct("Fc", fields = list(f = type_factor()))
+    new_struct("Fc", fields = list(f = type_factor_open()))
   )
   n <- 100000L
   x <- structure(

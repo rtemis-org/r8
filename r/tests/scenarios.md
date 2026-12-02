@@ -4,7 +4,7 @@
 
 ## Essentials
 
-What each feature does, in 53 files of 516 tests. The runtime has its own tests in Rust (`rust/crates/`), and the behavior that every host language shares is in `conformance/`.
+What each feature does, in 55 files of 534 tests. The runtime has its own tests in Rust (`rust/crates/`), and the behavior that every host language shares is in `conformance/`.
 
 | File | What it tests | Tests |
 |:--|:--|--:|
@@ -61,10 +61,12 @@ What each feature does, in 53 files of 516 tests. The runtime has its own tests 
 | `test-157-calls.R` | An error names the function that refused, by its qualified name, and the user's own call: the outermost frame of an R8 function whose caller is not one, found by the walk of `user_frame()`. | 9 |
 | `test-158-preview.R` | What a call of a table function would change, before it runs: r8preview() and the type R8::Changes. | 4 |
 | `test-159-diagnostic.R` | The record of an R8 error as a value of `R8::Diagnostic`, which holds the members of the core's JSON form of the record, and the plain fields of the condition that it is built from. | 7 |
+| `test-160-factors.R` | Factors: `type_factor()` states a factor's levels, at least one and each once, and `type_factor_open()` leaves them to each value; both state the ordered flag. Fields, arguments, dispatched positions, and table columns of both, and the bind of tables whose open columns hold different levels. | 8 |
+| `test-161-zones.R` | Time zones: `type_posixct()` states a zone of the IANA database or leaves it unset, R's `""` or an absent `tzone`, and `type_posixct_open()` takes an instant in any zone and holds it unset. Fields, arguments, dispatched positions, table columns, documents, saved values, and binds, and the microsecond that each of them keeps. | 10 |
 
 ## Scenarios
 
-What happens to a user: 69 scenarios, of which 1 are open, since what R8 is to do is not decided or not implemented. Scenarios of packages install them, at several versions where a package is updated, and run in fresh R sessions.
+What happens to a user: 71 scenarios, of which 1 are open, since what R8 is to do is not decided or not implemented. Scenarios of packages install them, at several versions where a package is updated, and run in fresh R sessions.
 
 ### A. One session: a user declares a type again at the console
 
@@ -164,4 +166,6 @@ What happens to a user: 69 scenarios, of which 1 are open, since what R8 is to d
 | F14 | a missing cell decides nothing that another condition decides | A rule has two conditions, and a cell that one of them reads is missing. The rule checks the rows of a table, and filters another. | The order in which the conditions are written decides whether a row is valid, or whether it is kept. | Conditions combine as R combines them: a false one is false with a missing one, in either order. A check fails where the rule is false, and a filter keeps the rows where it is true; a row where it is missing is neither. | one session |
 | F15 | a calculation gives values that the type of its source does not admit | A user standardizes a column that is declared to be at least 0, takes the logarithm of another, which gives NaN, and computes a column from two. | The calculation is an error that the user did not expect, or its result keeps a range, a rule, or a unit that is not its own. | A calculation is R's, and its result keeps nothing of its source: under another name, it is a column without a range, a rule, or a unit, whose doubles admit Inf and NaN as R's do, so the NaN of the logarithm is kept. Where a result replaces the declared column, the error says so, and gives another name and r8to_raven(), whose replaced column has no unit. | one session |
 | F16 | a function that a summary calls for each group is checked as a direct call | A user summarizes each ward's blood pressure with a trimmed mean of their own, where one ward has a missing reading, and writes the same summary with R's own mean(x, trim =). | The function receives cells that its declaration refuses, a missing cell is dropped without notice, or an R function runs with a meaning that the expression does not show. | The function is called once for each group with the group's cells and checked as each direct call is: a missing cell is the call's error, with the ward, and a function of type_option() cells receives it. An R function that is not a typed function is refused, with new_function(). | one session |
+| F17 | tables of genomic ranges on different sequences bind into one | A user holds the ranges of two experiments in a table type whose column seqnames is type_factor_open(), as Bioconductor's GRanges holds its sequence names. One experiment covers chr1 and chr2, the other chr3 and chr1, and the user binds them with rbind(). | The bind is refused, or the codes of the second table are read against the levels of the first, so a range on chr3 reads as one on chr1. | The bind combines the levels as c() of two GRanges does: the first table's levels, then each new level in the order it appears. Every range keeps its sequence name. A column of fixed levels, such as the strand, keeps its type; an ordered column of open levels whose levels differ is refused, and the refusal names both sets of levels. | one session |
+| F18 | a date-time keeps the zone that its type states | A trial records the time of each dose in Tokyo in a struct whose field is type_posixct(zone = "Asia/Tokyo"). A colleague in New York gives a time that their session read in its own zone, and another gives a time without a zone. | The time is stored in another zone, read back as another day, or depends on the zone of the session that reads it. | A time in Tokyo is stored and read back identical. A time in another zone, or without one, is refused, and the refusal names both zones. type_posixct() states a zone that is unset, R's "", and type_posixct_open() takes a time in any zone and holds its zone unset, its instant unchanged. | one session |
 

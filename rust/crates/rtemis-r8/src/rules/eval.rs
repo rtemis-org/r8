@@ -302,12 +302,17 @@ pub(crate) fn read_scalar<'a, A: Access<'a>>(
             .character()
             .map_or(Scalar::Null, |s| Scalar::Str(s.into_owned())),
         FieldType::Date => a.date().map_or(Scalar::Null, Scalar::Date),
-        FieldType::Posixct => a.datetime().map_or(Scalar::Null, Scalar::DateTime),
+        FieldType::Posixct { .. } | FieldType::PosixctOpen => {
+            a.datetime().map_or(Scalar::Null, Scalar::DateTime)
+        }
         FieldType::Vec { element, .. } => {
             let n = a.vec(element).unwrap_or(0);
             Scalar::Array(read_items(a, element, n, lookup))
         }
-        FieldType::Factor { levels, ordered } => match a.factor(levels.as_deref(), *ordered) {
+        FieldType::Factor { .. } | FieldType::FactorOpen { .. } => match ft.factor_parts().map_or(
+            Err(crate::access::Form::mismatch("a factor", "another value")),
+            |(l, o)| a.factor(l, o),
+        ) {
             Ok(f) => {
                 let mut items = Vec::with_capacity(f.codes.len());
                 f.codes.each_in(0, f.codes.len(), |_, c| {
@@ -333,8 +338,10 @@ pub(crate) fn readable(ft: &FieldType) -> bool {
         | FieldType::Double(_)
         | FieldType::Character(_)
         | FieldType::Date
-        | FieldType::Posixct
-        | FieldType::Factor { .. } => true,
+        | FieldType::Posixct { .. }
+        | FieldType::PosixctOpen
+        | FieldType::Factor { .. }
+        | FieldType::FactorOpen { .. } => true,
         FieldType::Vec { element, .. } => readable(element),
         _ => false,
     }
@@ -351,8 +358,10 @@ fn compared_in_place(ft: &FieldType) -> bool {
             | FieldType::Double(_)
             | FieldType::Character(_)
             | FieldType::Date
-            | FieldType::Posixct
+            | FieldType::Posixct { .. }
+            | FieldType::PosixctOpen
             | FieldType::Factor { .. }
+            | FieldType::FactorOpen { .. }
     )
 }
 
@@ -410,9 +419,11 @@ fn each_item<'a, A: Access<'a>>(
             FieldType::Date => a.each_date_in(start, end, |_, r| {
                 put(or_null(r.ok().flatten().map(Scalar::Date)))
             }),
-            FieldType::Posixct => a.each_datetime_in(start, end, |_, r| {
-                put(or_null(r.ok().flatten().map(Scalar::DateTime)))
-            }),
+            FieldType::Posixct { .. } | FieldType::PosixctOpen => {
+                a.each_datetime_in(start, end, |_, r| {
+                    put(or_null(r.ok().flatten().map(Scalar::DateTime)))
+                })
+            }
             _ => {
                 for i in start..end {
                     let x = a.item(i);
@@ -678,10 +689,10 @@ impl<'a, 'l, A: Access<'a>> Env<'l, A> {
             Expr::Levels { value, declared } => {
                 let v = val!(self.eval(value));
                 if let Val::R(a, Some(ft)) = &v
-                    && let FieldType::Factor { levels, ordered } = unwrap_option(ft)
+                    && let Some((levels, ordered)) = unwrap_option(ft).factor_parts()
                 {
-                    return match a.factor(levels.as_deref(), *ordered) {
-                        Ok(f) => match (levels, declared) {
+                    return match a.factor(levels, ordered) {
+                        Ok(f) => match (levels, declared.as_deref()) {
                             (Some(d), _) | (None, Some(d)) => present(strings(d)),
                             _ => present(Scalar::Array(
                                 f.levels
@@ -936,10 +947,12 @@ impl<'a, 'l, A: Access<'a>> Env<'l, A> {
             (Op::Length, FieldType::Vec { element, .. }) => {
                 a.vec(element).ok().and_then(|k| n(k as u64))
             }
-            (Op::Length, FieldType::Factor { levels, ordered }) => a
-                .factor(levels.as_deref(), *ordered)
-                .ok()
-                .and_then(|f| n(f.codes.len() as u64)),
+            (Op::Length, t @ (FieldType::Factor { .. } | FieldType::FactorOpen { .. })) => {
+                let (levels, ordered) = t.factor_parts()?;
+                a.factor(levels, ordered)
+                    .ok()
+                    .and_then(|f| n(f.codes.len() as u64))
+            }
             (_, FieldType::Matrix { element, .. } | FieldType::Array { element, .. }) => {
                 let d = a.dense(element).ok()?;
                 match op {
@@ -1147,7 +1160,9 @@ fn monotone<'a, A: Access<'a>>(
         FieldType::Double(_) => a.each_double(n, |_, r| step(r.ok().flatten())),
         FieldType::Integer(_) => a.each_integer(n, |_, r| step(r.ok().flatten().map(|x| x as f64))),
         FieldType::Date => a.each_date(n, |_, r| step(r.ok().flatten().map(|d| d as f64))),
-        FieldType::Posixct => a.each_datetime(n, |_, r| step(r.ok().flatten().map(|m| m as f64))),
+        FieldType::Posixct { .. } | FieldType::PosixctOpen => {
+            a.each_datetime(n, |_, r| step(r.ok().flatten().map(|m| m as f64)))
+        }
         _ => {
             let items = read_items(a, element, n, lookup);
             let mut ok = true;

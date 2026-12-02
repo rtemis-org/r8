@@ -434,16 +434,15 @@ impl Comparison<'_> {
             (T::Integer(w), T::Integer(i)) => (w != i).then_some(TypeChange::Constraint),
             (T::Double(w), T::Double(i)) => (w != i).then_some(TypeChange::Constraint),
             (T::Character(w), T::Character(i)) => (w != i).then_some(TypeChange::Constraint),
-            (
-                T::Factor {
-                    levels: w,
-                    ordered: wo,
-                },
-                T::Factor {
-                    levels: i,
-                    ordered: io,
-                },
-            ) => factors(w.as_deref(), i.as_deref(), wo == io),
+            (w, i) if w.is_factor() && i.is_factor() => {
+                let ((wl, wo), (il, io)) = (w.factor_parts()?, i.factor_parts()?);
+                factors(wl, il, wo == io)
+            }
+            // A zone stated, unset, or open: another zone is another
+            // constraint on the same instants.
+            (w, i) if w.is_posixct() && i.is_posixct() => {
+                (w != i).then_some(TypeChange::Constraint)
+            }
             (T::Vec { element: w, .. }, T::Vec { element: i, .. })
             | (T::Matrix { element: w, .. }, T::Matrix { element: i, .. })
             | (T::Array { element: w, .. }, T::Array { element: i, .. })

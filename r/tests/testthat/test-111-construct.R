@@ -76,7 +76,7 @@ test_that("scalars construct identically on both paths", {
         d = type_double(min = 0, max = 10),
         s = type_character(pattern = "^[a-z]+$"),
         dt = type_date(),
-        ct = type_posixct(),
+        ct = type_posixct(zone = "UTC"),
         o = type_option(type_double()),
         dflt = field(type_integer(), default = 7L)
       )
@@ -101,12 +101,13 @@ test_that("scalars construct identically on both paths", {
   )
   same_construction(
     S,
-    modifyList(
-      base,
-      list(ct = as.POSIXct(1704164645.1234567, tz = "America/New_York"))
-    )
+    modifyList(base, list(ct = as.POSIXct(1704164645.1234567, tz = "UTC")))
   )
   # Invalid values.
+  same_construction(
+    S,
+    modifyList(base, list(ct = as.POSIXct(1704164645, tz = "America/New_York")))
+  )
   same_construction(S, modifyList(base, list(i = -1L)))
   same_construction(S, modifyList(base, list(d = 11)))
   same_construction(S, modifyList(base, list(s = "ABC")))
@@ -163,7 +164,7 @@ test_that("factors, maps, and JSON construct identically", {
       "Collections",
       fields = list(
         f = type_factor(levels = c("lo", "mid", "hi")),
-        fd = type_factor(),
+        fd = type_factor_open(),
         h = type_btree_map(type_double()),
         hl = type_btree_map(type_vec(type_integer())),
         om = type_index_map(type_character()),
@@ -194,7 +195,7 @@ test_that("a factor code outside the levels is reported where it occurs", {
       "Codes",
       fields = list(
         f = type_factor(levels = c("lo", "hi")),
-        fd = type_factor()
+        fd = type_factor_open()
       )
     )
   )
@@ -498,7 +499,10 @@ test_that("an R object of any type is refused where its type does not admit it",
     type_raw(),
     type_date(),
     type_posixct(),
+    type_posixct(zone = "UTC"),
+    type_posixct_open(),
     type_factor(levels = "a"),
+    type_factor_open(),
     type_matrix(type_double()),
     type_array(type_double(), dim = 1L),
     type_sparse_matrix(),

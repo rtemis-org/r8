@@ -193,7 +193,7 @@ pub(crate) fn mkchar(s: &str) -> SEXP {
 }
 
 /// A character vector of `items`.
-fn character(items: &[&str]) -> Robj {
+pub(crate) fn character(items: &[&str]) -> Robj {
     unsafe {
         let v = Rf_protect(Rf_allocVector(SEXPTYPE::STRSXP, items.len() as R_xlen_t));
         for (i, s) in items.iter().enumerate() {
@@ -205,7 +205,7 @@ fn character(items: &[&str]) -> Robj {
     }
 }
 
-fn set_attr(x: &Robj, name: SEXP, value: SEXP) {
+pub(crate) fn set_attr(x: &Robj, name: SEXP, value: SEXP) {
     unsafe {
         Rf_setAttrib(x.get(), name, value);
     }
@@ -226,7 +226,7 @@ fn micros_exact(x: SEXP) -> bool {
         exact &= if v.is_nan() {
             is_na_real(v)
         } else {
-            ((v * 1e6).round() as i64) as f64 / 1e6 == v
+            rtemis_r8::access::micros_of_seconds(v).is_some()
         };
     });
     exact
@@ -243,11 +243,21 @@ fn atomic_ok(x: SEXP, inner: &FieldType, extra: usize) -> bool {
         FieldType::Double(_) => t == SEXPTYPE::REALSXP && n == extra,
         FieldType::Character(_) => t == SEXPTYPE::STRSXP && n == extra,
         FieldType::Date => t == SEXPTYPE::REALSXP && class_is(x, &["Date"]) && n == extra + 1,
-        FieldType::Posixct => {
+        // A stated zone is the vector's `tzone`; an unset zone is `""` or no
+        // `tzone`, kept as given, and an open declaration holds an unset zone.
+        // spec: R8/class-system#values-in-r
+        FieldType::Posixct { .. } | FieldType::PosixctOpen => {
+            let tz = attr(x, sym_tzone());
+            let zone_ok = match inner {
+                FieldType::Posixct { zone: Some(z) } => {
+                    attr_string(x, sym_tzone()).as_deref() == Some(&**z)
+                }
+                _ => is_null(tz) || attr_string(x, sym_tzone()).as_deref() == Some(""),
+            };
             t == SEXPTYPE::REALSXP
                 && class_is(x, &["POSIXct", "POSIXt"])
-                && attr_string(x, sym_tzone()).as_deref() == Some("UTC")
-                && n == extra + 2
+                && zone_ok
+                && n == extra + 1 + usize::from(!is_null(tz))
                 && micros_exact(x)
         }
         _ => false,
@@ -263,18 +273,31 @@ fn elements_ok(x: SEXP, inner: &FieldType) -> bool {
         FieldType::Integer(_) => t == SEXPTYPE::INTSXP,
         FieldType::Double(_) | FieldType::Date => t == SEXPTYPE::REALSXP,
         FieldType::Character(_) => t == SEXPTYPE::STRSXP,
-        FieldType::Posixct => t == SEXPTYPE::REALSXP && micros_exact(x),
+        FieldType::Posixct { .. } | FieldType::PosixctOpen => {
+            t == SEXPTYPE::REALSXP && micros_exact(x)
+        }
         _ => false,
     }
 }
 
-/// Sets the attributes of the stored form of the scalar type `inner`.
-fn set_stored_attributes(r: &Robj, inner: &FieldType) {
+/// Sets the attributes of the stored form of the scalar type `inner`, built
+/// from the vector `source` where one vector gives every element. A date-time
+/// of a stated zone has that zone as its `tzone`; an unset zone, and the zone
+/// that an open declaration holds unset, is `""`, or no `tzone` where `source`
+/// has none, so that R reads back the vector it gave.
+/// spec: R8/class-system#values-in-r
+fn set_stored_attributes(r: &Robj, inner: &FieldType, source: Option<SEXP>) {
     match inner {
         FieldType::Date => set_attr(r, sym_class(), unsafe { character(&["Date"]).get() }),
-        FieldType::Posixct => unsafe {
+        FieldType::Posixct { .. } | FieldType::PosixctOpen => unsafe {
             set_attr(r, sym_class(), character(&["POSIXct", "POSIXt"]).get());
-            set_attr(r, sym_tzone(), character(&["UTC"]).get());
+            match inner {
+                FieldType::Posixct { zone: Some(z) } => {
+                    set_attr(r, sym_tzone(), character(&[&**z]).get());
+                }
+                _ if source.is_some_and(|x| is_null(attr(x, sym_tzone()))) => {}
+                _ => set_attr(r, sym_tzone(), character(&[""]).get()),
+            }
         },
         _ => {}
     }
@@ -294,15 +317,20 @@ fn stored(x: SEXP, inner: &FieldType, own_vector: bool) -> Robj {
             Rf_unprotect(1);
             r
         };
-        set_stored_attributes(&r, inner);
+        set_stored_attributes(&r, inner, Some(x));
         return r;
     }
-    build_atomic(inner, (0..xlen(x)).map(|i| (x, i)))
+    build_atomic(inner, (0..xlen(x)).map(|i| (x, i)), Some(x))
 }
 
 /// An atomic vector in the stored form of the scalar type `inner`, from
-/// elements of atomic vectors.
-fn build_atomic(inner: &FieldType, items: impl ExactSizeIterator<Item = (SEXP, usize)>) -> Robj {
+/// elements of atomic vectors, all of the vector `source` where one vector
+/// gives them.
+fn build_atomic(
+    inner: &FieldType,
+    items: impl ExactSizeIterator<Item = (SEXP, usize)>,
+    source: Option<SEXP>,
+) -> Robj {
     let n = items.len() as R_xlen_t;
     let number = number_elt;
     unsafe {
@@ -332,11 +360,11 @@ fn build_atomic(inner: &FieldType, items: impl ExactSizeIterator<Item = (SEXP, u
                 }
                 v
             }
-            FieldType::Posixct => {
+            FieldType::Posixct { .. } | FieldType::PosixctOpen => {
                 let v = Rf_protect(Rf_allocVector(SEXPTYPE::REALSXP, n));
                 for (k, (x, i)) in items.enumerate() {
                     *REAL(v).add(k) = match number(x, i) {
-                        Some(s) if !s.is_nan() => ((s * 1e6).round() as i64) as f64 / 1e6,
+                        Some(s) if !s.is_nan() => rtemis_r8::access::micros_nearest(s) as f64 / 1e6,
                         _ => NA_REAL,
                     };
                 }
@@ -355,7 +383,7 @@ fn build_atomic(inner: &FieldType, items: impl ExactSizeIterator<Item = (SEXP, u
         };
         let r = own(v);
         Rf_unprotect(1);
-        set_stored_attributes(&r, inner);
+        set_stored_attributes(&r, inner, source);
         r
     }
 }
@@ -414,7 +442,10 @@ pub(crate) fn scalar_to_r(v: &rtemis_r8::rules::Scalar, ft: &FieldType) -> Resul
                 for (i, s) in items.iter().enumerate() {
                     *REAL(x).add(i) = match (element, s) {
                         (FieldType::Date, Scalar::Date(d)) => *d as f64,
-                        (FieldType::Posixct, Scalar::DateTime(m)) => *m as f64 / 1e6,
+                        (
+                            FieldType::Posixct { .. } | FieldType::PosixctOpen,
+                            Scalar::DateTime(m),
+                        ) => *m as f64 / 1e6,
                         (_, Scalar::Num(d)) => *d,
                         _ => NA_REAL,
                     };
@@ -424,14 +455,7 @@ pub(crate) fn scalar_to_r(v: &rtemis_r8::rules::Scalar, ft: &FieldType) -> Resul
         };
         let r = own(x);
         Rf_unprotect(1);
-        match element {
-            FieldType::Date => set_attr(&r, sym_class(), character(&["Date"]).get()),
-            FieldType::Posixct => {
-                set_attr(&r, sym_class(), character(&["POSIXct", "POSIXt"]).get());
-                set_attr(&r, sym_tzone(), character(&["UTC"]).get());
-            }
-            _ => {}
-        }
+        set_stored_attributes(&r, element, None);
         Ok(r)
     }
 }
@@ -455,7 +479,8 @@ pub(crate) fn normalize(x: SEXP, ft: &FieldType, lookup: &dyn TypeLookup) -> Res
         | FieldType::Double(_)
         | FieldType::Character(_)
         | FieldType::Date
-        | FieldType::Posixct => atomic(x, ft, false),
+        | FieldType::Posixct { .. }
+        | FieldType::PosixctOpen => atomic(x, ft, false),
         FieldType::Raw
         | FieldType::HostClass { .. }
         | FieldType::Named { .. }
@@ -469,7 +494,10 @@ pub(crate) fn normalize(x: SEXP, ft: &FieldType, lookup: &dyn TypeLookup) -> Res
                 list_items(x, element, lookup)?
             }
         }
-        FieldType::Factor { levels, ordered } => factor(x, levels.as_deref(), *ordered, false),
+        FieldType::Factor { .. } | FieldType::FactorOpen { .. } => {
+            let (levels, ordered) = ft.factor_parts().unwrap_or((None, false));
+            factor(x, levels, ordered, false)
+        }
         FieldType::BtreeMap { value, .. } => map(x, value, false, lookup)?,
         FieldType::IndexMap { value, .. } => map(x, value, true, lookup)?,
         FieldType::Json => json(x),
@@ -624,7 +652,7 @@ fn map(x: SEXP, value: &FieldType, ordered: bool, lookup: &dyn TypeLookup) -> Re
                 }
             })
             .collect();
-        let r = build_atomic(inner, items.into_iter());
+        let r = build_atomic(inner, items.into_iter(), (!input_list).then_some(x));
         set_attr(&r, sym_names(), unsafe { character(&sorted_keys).get() });
         return Ok(Some(r));
     }
@@ -646,7 +674,7 @@ fn map(x: SEXP, value: &FieldType, ordered: bool, lookup: &dyn TypeLookup) -> Re
         } else if RView::Elem(x, k).is_absent() {
             ().into()
         } else {
-            build_atomic(inner, [(x, k)].into_iter())
+            build_atomic(inner, [(x, k)].into_iter(), Some(x))
         };
         items.push(item);
     }
@@ -670,14 +698,20 @@ fn map(x: SEXP, value: &FieldType, ordered: bool, lookup: &dyn TypeLookup) -> Re
 fn json(x: SEXP) -> Option<Robj> {
     match sexptype(x) {
         SEXPTYPE::LGLSXP | SEXPTYPE::STRSXP | SEXPTYPE::REALSXP if attrib_count(x) == 0 => None,
-        SEXPTYPE::LGLSXP => Some(build_atomic(&FieldType::Logical, [(x, 0)].into_iter())),
+        SEXPTYPE::LGLSXP => Some(build_atomic(
+            &FieldType::Logical,
+            [(x, 0)].into_iter(),
+            None,
+        )),
         SEXPTYPE::STRSXP => Some(build_atomic(
             &FieldType::Character(Default::default()),
             [(x, 0)].into_iter(),
+            None,
         )),
         SEXPTYPE::REALSXP | SEXPTYPE::INTSXP => Some(build_atomic(
             &FieldType::Double(Default::default()),
             [(x, 0)].into_iter(),
+            None,
         )),
         SEXPTYPE::VECSXP => {
             let n = xlen(x);
@@ -785,8 +819,9 @@ fn table<C: rtemis_r8::ir::Column>(x: SEXP, columns: &[C]) -> Result<Option<Robj
         };
         let inner = unwrap_option(&ft);
         let r = match inner {
-            FieldType::Factor { levels, ordered } => {
-                factor(col, levels.as_deref(), *ordered, by_reference)
+            FieldType::Factor { .. } | FieldType::FactorOpen { .. } => {
+                let (levels, ordered) = inner.factor_parts().unwrap_or((None, false));
+                factor(col, levels, ordered, by_reference)
             }
             _ => atomic(col, inner, by_reference),
         };

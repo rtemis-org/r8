@@ -1308,11 +1308,14 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
             FieldType::Logical => Column::Logical(a),
             FieldType::Character(_) => Column::Character(a),
             FieldType::Date => Column::Date(a),
-            FieldType::Posixct => Column::Datetime(a),
-            FieldType::Factor { levels, ordered } => match a.factor(levels.as_deref(), *ordered) {
-                Ok(f) => Column::Factor(f),
-                Err(_) => Column::Absent,
-            },
+            FieldType::Posixct { .. } | FieldType::PosixctOpen => Column::Datetime(a),
+            t @ (FieldType::Factor { .. } | FieldType::FactorOpen { .. }) => {
+                let (levels, ordered) = t.factor_parts().unwrap_or((None, false));
+                match a.factor(levels, ordered) {
+                    Ok(f) => Column::Factor(f),
+                    Err(_) => Column::Absent,
+                }
+            }
             _ => Column::Absent,
         }
     }
@@ -1408,15 +1411,12 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
                 let is_date = matches!(self.columns[k], Column::Date(_));
                 // Days, or seconds, where the host holds them as one array.
                 if let Some(x) = a.f64_slice().and_then(|x| x.get(lo..hi)) {
-                    let scale = if is_date { 1.0 } else { 1e6 };
                     let out = x
                         .iter()
-                        .map(|&v| {
-                            if v.is_nan() {
-                                i64::MIN
-                            } else {
-                                (v * scale).round() as i64
-                            }
+                        .map(|&v| match () {
+                            _ if v.is_nan() => i64::MIN,
+                            _ if is_date => v.round() as i64,
+                            _ => crate::access::micros_nearest(v),
                         })
                         .collect::<Vec<i64>>();
                     return instants(out, is_date);
@@ -2527,7 +2527,7 @@ impl CallValues {
 fn first_zone(e: &Expr, cells: &[Cell]) -> Option<String> {
     let mut found = None;
     visit_cells(e, &mut |k| {
-        if found.is_none() && matches!(unwrap_option(&cells[k].ty), FieldType::Posixct) {
+        if found.is_none() && unwrap_option(&cells[k].ty).is_posixct() {
             found = Some(cells[k].name.to_string());
         }
     });

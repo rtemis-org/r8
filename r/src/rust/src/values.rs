@@ -249,10 +249,33 @@ impl Encoder<'_> {
                 }
                 Some(out)
             }
-            FieldType::Posixct => {
+            FieldType::Posixct { .. } | FieldType::PosixctOpen => {
                 if !x.inherits("POSIXct") {
                     self.err("r_type", path, "expected a POSIXct".to_string());
                     return None;
+                }
+                // A stated or unset zone is the vector's own; JSON writes the
+                // instants in UTC, and the type states the zone.
+                // spec: R8/class-system#validation
+                if let FieldType::Posixct { zone } = inner {
+                    let found = crate::rview::host_zone(unsafe { x.get() });
+                    if found.name() != zone.as_deref() {
+                        let said = |z: Option<&str>| {
+                            z.map_or("whose zone is unset".to_string(), |z| {
+                                format!("in the zone \"{z}\"")
+                            })
+                        };
+                        self.err(
+                            "zone_mismatch",
+                            path,
+                            format!(
+                                "expected a date-time {}, found one {}",
+                                said(zone.as_deref()),
+                                said(found.name())
+                            ),
+                        );
+                        return None;
+                    }
                 }
                 let secs: Vec<f64> = match (x.as_real_slice(), x.as_integer_slice()) {
                     (Some(s), _) => s.to_vec(),
@@ -274,7 +297,7 @@ impl Encoder<'_> {
                             if s.is_nan() {
                                 Value::Null
                             } else {
-                                Value::from(datetime_text((s * 1e6).round() as i64))
+                                Value::from(datetime_text(rtemis_r8::access::micros_nearest(s)))
                             }
                         })
                         .collect(),
@@ -287,7 +310,7 @@ impl Encoder<'_> {
     fn scalar(&mut self, x: &Robj, ft: &FieldType, path: &str) -> Value {
         let allowed: &[&str] = match ft {
             FieldType::Date => &["class"],
-            FieldType::Posixct => &["class", "tzone"],
+            FieldType::Posixct { .. } | FieldType::PosixctOpen => &["class", "tzone"],
             _ => &[],
         };
         if !self.plain(x, allowed, path) {
@@ -332,7 +355,8 @@ impl Encoder<'_> {
             | FieldType::Double(_)
             | FieldType::Character(_)
             | FieldType::Date
-            | FieldType::Posixct => self.scalar(x, ft, path),
+            | FieldType::Posixct { .. }
+            | FieldType::PosixctOpen => self.scalar(x, ft, path),
             FieldType::Raw => match x.as_raw_slice() {
                 Some(b) if self.plain(x, &[], path) => {
                     rtemis_r8::derive::Encode::encode(&rtemis_r8::derive::Bytes(b.to_vec()))
@@ -341,15 +365,16 @@ impl Encoder<'_> {
                 Some(_) => Value::Null,
                 None => self.err("r_type", path, "expected a raw vector".to_string()),
             },
-            FieldType::Factor { levels, ordered } => {
-                self.factor(x, levels.as_deref(), *ordered, path)
+            FieldType::Factor { .. } | FieldType::FactorOpen { .. } => {
+                let (levels, ordered) = ft.factor_parts().unwrap_or((None, false));
+                self.factor(x, levels, ordered, path)
             }
             FieldType::Vec { element, .. } => {
                 let (inner, _) = unwrap_option(element);
                 if is_scalar(inner) {
                     let allowed: &[&str] = match inner {
                         FieldType::Date => &["class"],
-                        FieldType::Posixct => &["class", "tzone"],
+                        FieldType::Posixct { .. } | FieldType::PosixctOpen => &["class", "tzone"],
                         _ => &[],
                     };
                     if !self.plain(x, allowed, path) {
@@ -652,8 +677,8 @@ impl Encoder<'_> {
                 }
             };
             let (inner, _) = unwrap_option(&ft);
-            let v = if let FieldType::Factor { levels, ordered } = inner {
-                self.factor(&col, levels.as_deref(), *ordered, &p)
+            let v = if let Some((levels, ordered)) = inner.factor_parts() {
+                self.factor(&col, levels, ordered, &p)
             } else {
                 Value::Array(self.atomic(&col, &ft, &p).unwrap_or_default())
             };
@@ -886,7 +911,8 @@ fn is_scalar(ft: &FieldType) -> bool {
             | FieldType::Double(_)
             | FieldType::Character(_)
             | FieldType::Date
-            | FieldType::Posixct
+            | FieldType::Posixct { .. }
+            | FieldType::PosixctOpen
     )
 }
 
@@ -963,14 +989,21 @@ impl Decoder<'_> {
                 r.set_class(["Date"])?;
                 r
             }
-            FieldType::Posixct => {
+            // The instants of a document, in the zone of the type: a stated
+            // zone as `tzone`, and an unset zone, or the unset zone that an open
+            // declaration holds, as `""`. spec: R8/class-system#values-in-r
+            FieldType::Posixct { .. } | FieldType::PosixctOpen => {
                 let mut r: Robj = Doubles::from_values(items.map(|v| match v.as_str() {
                     Some(s) => Rfloat::from(datetime_micros(s) as f64 / 1e6),
                     None => Rfloat::na(),
                 }))
                 .into();
                 r.set_class(["POSIXct", "POSIXt"])?;
-                r.set_attrib("tzone", "UTC")?;
+                let zone = match inner {
+                    FieldType::Posixct { zone: Some(z) } => &**z,
+                    _ => "",
+                };
+                r.set_attrib("tzone", zone)?;
                 r
             }
             _ => return Err(fail("not a scalar type")),
@@ -1015,12 +1048,16 @@ impl Decoder<'_> {
             | FieldType::Double(_)
             | FieldType::Character(_)
             | FieldType::Date
-            | FieldType::Posixct => self.atomic(std::iter::once(v), ft),
+            | FieldType::Posixct { .. }
+            | FieldType::PosixctOpen => self.atomic(std::iter::once(v), ft),
             FieldType::Raw => {
                 let b = rtemis_r8::access::base64_decode(v.as_str().unwrap_or_default());
                 Ok(Raw::from_bytes(&b).into())
             }
-            FieldType::Factor { levels, ordered } => self.factor(v, levels.as_deref(), *ordered),
+            FieldType::Factor { .. } | FieldType::FactorOpen { .. } => {
+                let (levels, ordered) = ft.factor_parts().unwrap_or((None, false));
+                self.factor(v, levels, ordered)
+            }
             FieldType::Vec { element, .. } => {
                 let (inner, _) = unwrap_option(element);
                 if is_scalar(inner) {
@@ -1230,11 +1267,9 @@ impl Decoder<'_> {
                     .ok_or_else(|| fail(format!("column `{k}` has no type")))?,
             };
             let (inner, _) = unwrap_option(&ft);
-            let col = match inner {
-                FieldType::Factor { levels, ordered } => {
-                    self.factor(cells, levels.as_deref(), *ordered)?
-                }
-                _ => self.sequence(cells, &ft)?,
+            let col = match inner.factor_parts() {
+                Some((levels, ordered)) => self.factor(cells, levels, ordered)?,
+                None => self.sequence(cells, &ft)?,
             };
             names.push(k.to_string());
             cols.push(col);

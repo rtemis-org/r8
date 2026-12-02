@@ -20,11 +20,17 @@ pub fn notation(t: &FieldType) -> String {
         FieldType::Character(c) => format!("character{}", strings(c)),
         FieldType::Raw => "raw".into(),
         FieldType::Date => "date".into(),
-        FieldType::Posixct => "date-time".into(),
+        FieldType::Posixct { zone: None } => "date-time, zone unset".into(),
+        FieldType::Posixct { zone: Some(z) } => format!("date-time in {z}"),
+        FieldType::PosixctOpen => "date-time in any zone".into(),
         FieldType::Factor { levels, ordered } => format!(
             "{}factor{}",
             if *ordered { "ordered " } else { "" },
-            levels.as_ref().map_or_else(String::new, |l| string_set(l))
+            string_set(levels)
+        ),
+        FieldType::FactorOpen { ordered } => format!(
+            "{}factor of any levels",
+            if *ordered { "ordered " } else { "" }
         ),
         FieldType::Matrix {
             element,
@@ -241,7 +247,17 @@ mod tests {
                 json!({"kind": "character", "pattern": "^[a-z]+$"}),
                 "character matching `^[a-z]+$`",
             ),
-            (json!({"kind": "posixct"}), "date-time"),
+            (json!({"kind": "posixct"}), "date-time, zone unset"),
+            (
+                json!({"kind": "posixct", "zone": "Asia/Tokyo"}),
+                "date-time in Asia/Tokyo",
+            ),
+            (json!({"kind": "posixct_open"}), "date-time in any zone"),
+            (json!({"kind": "factor_open"}), "factor of any levels"),
+            (
+                json!({"kind": "factor_open", "ordered": true}),
+                "ordered factor of any levels",
+            ),
             (
                 json!({"kind": "factor", "levels": ["lo", "hi"], "ordered": true}),
                 "ordered factor {\"lo\", \"hi\"}",

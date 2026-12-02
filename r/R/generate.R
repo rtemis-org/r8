@@ -1155,7 +1155,11 @@ render_type <- function(t, ns) {
     logical = call("type_logical"),
     raw = call("type_raw"),
     date = call("type_date"),
-    posixct = call("type_posixct"),
+    posixct = call(
+      "type_posixct",
+      arg("zone", if (!is.null(t[["zone"]])) deparse_string(t[["zone"]]))
+    ),
+    posixct_open = call("type_posixct_open"),
     json = call("type_json"),
     integer = call(
       "type_integer",
@@ -1185,6 +1189,10 @@ render_type <- function(t, ns) {
     factor = call(
       "type_factor",
       arg("levels", strings(t[["levels"]])),
+      if (isTRUE(t[["ordered"]])) "ordered = TRUE"
+    ),
+    factor_open = call(
+      "type_factor_open",
       if (isTRUE(t[["ordered"]])) "ordered = TRUE"
     ),
     host_class = call(

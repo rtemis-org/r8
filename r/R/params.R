@@ -138,8 +138,10 @@ arg_shorthand <- function(constructor) {
 #'   them; `values` of `arg_character()` as [type_character()] takes it.
 #' @param infinite,nan Logical: As [type_double()] takes them.
 #' @param pattern Optional Character: As [type_character()] takes it.
-#' @param levels Optional Character: As [type_factor()] takes it.
-#' @param ordered Logical: As [type_factor()] takes it.
+#' @param levels Character: As [type_factor()] takes it.
+#' @param ordered Logical: As [type_factor()] and [type_factor_open()] take
+#'   it.
+#' @param zone Optional Character: As [type_posixct()] takes it.
 #' @param nrow,ncol Optional Integer: As [type_matrix()] takes them.
 #' @param of Optional R8 struct type: As [type_matrix()] and [type_table()]
 #'   take it.
@@ -197,7 +199,15 @@ arg_posixct <- arg_shorthand("type_posixct")
 
 #' @rdname arg
 #' @export
+arg_posixct_open <- arg_shorthand("type_posixct_open")
+
+#' @rdname arg
+#' @export
 arg_factor <- arg_shorthand("type_factor")
+
+#' @rdname arg
+#' @export
+arg_factor_open <- arg_shorthand("type_factor_open")
 
 #' @rdname arg
 #' @export
@@ -282,7 +292,9 @@ TYPE_CONSTRUCTORS <- c(
   "type_raw",
   "type_date",
   "type_posixct",
+  "type_posixct_open",
   "type_factor",
+  "type_factor_open",
   "type_json",
   "type_matrix",
   "type_array",

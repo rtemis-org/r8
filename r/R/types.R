@@ -221,38 +221,123 @@ type_date <- function() {
 # %% type_posixct ----
 #' Date-time field type
 #'
-#' A UTC instant in microseconds, from 1827-04-16T00:06:12.629505Z to
-#' 2112-09-17T23:53:47.370495Z, the range a double holds exactly.
+#' An instant, a `POSIXct` in R, in whole microseconds from
+#' 1827-04-16T00:06:12.629505Z to 2112-09-17T23:53:47.370495Z, the range in
+#' which a double of seconds holds each microsecond.
+#'
+#' The zone is part of the type. `zone = NULL` declares an instant whose zone
+#' is unset: R's `tzone = ""` or no `tzone`, which R8 keeps as given and base R
+#' prints in the machine's zone. A name of the IANA time zone database that R8
+#' bundles, spelled as the database spells it, such as `"Asia/Tokyo"` or
+#' `"UTC"`, declares an instant whose `tzone` is that name. A value of another
+#' zone is refused, and the refusal names both zones; `"UTC"` and an unset zone
+#' are two types. The instant is the same in every zone, and the zone decides
+#' how it reads as a date and a time of day. No type, value, or display of R8
+#' reads the session's zone.
+#'
+#' @param zone Optional Character: A name of the IANA time zone database;
+#'   `NULL` for an unset zone.
 #'
 #' @return An `r8_field_type`.
 #'
+#' @seealso [type_posixct_open()], an instant in any zone.
+#'
 #' @examples
 #' type_posixct()
+#' type_posixct(zone = "Asia/Tokyo")
+#' try(type_posixct(zone = "Asia/Tokio"))
 #'
 #' @export
-type_posixct <- function() {
-  structure(list(kind = "posixct"), class = "r8_field_type")
+type_posixct <- function(zone = NULL) {
+  declared(r8_ft_posixct(zone))
 } # /R8::type_posixct
+
+
+# %% type_posixct_open ----
+#' Date-time field type of any zone
+#'
+#' An instant of a stated or an unset zone, which R8 holds unset: the
+#' declaration states that the zone is not part of the value. A value of any
+#' zone is accepted with its instants unchanged, and its stored `tzone` is
+#' `""`, or none where the value has none. In a dispatched position, a
+#' date-time type of any zone names the class `POSIXct`.
+#'
+#' @return An `r8_field_type`.
+#'
+#' @seealso [type_posixct()], an instant of one zone.
+#'
+#' @examples
+#' type_posixct_open()
+#'
+#' @export
+type_posixct_open <- function() {
+  declared(r8_ft_posixct_open())
+} # /R8::type_posixct_open
 
 
 # %% type_factor ----
 #' Factor field type
 #'
-#' A vector of categorical values.
+#' A factor whose levels, in order, unused ones included, and ordered flag are
+#' part of its type. `levels` is required and holds at least one level, each
+#' distinct. A factor whose levels each value carries is [type_factor_open()],
+#' and a column of any texts is [type_character()].
 #'
-#' @param levels Optional Character: The declared levels. Without them, the
-#'   levels come from the data.
+#' @param levels Character: The levels, in order.
 #' @param ordered Logical: An ordered factor.
 #'
 #' @return An `r8_field_type`.
 #'
 #' @examples
 #' type_factor(levels = c("+", "-", "*"))
+#' type_factor(levels = c("low", "mid", "high"), ordered = TRUE)
+#' try(type_factor())
 #'
 #' @export
-type_factor <- function(levels = NULL, ordered = FALSE) {
+type_factor <- function(levels, ordered = FALSE) {
+  if (missing(levels)) {
+    levels <- NULL
+  }
   declared(r8_ft_factor(levels, ordered))
 } # /R8::type_factor
+
+
+# %% type_factor_open ----
+#' Factor field type of open levels
+#'
+#' A factor whose levels each value carries, at least one, with the declared
+#' ordered flag: a struct field, a parameter, an item of [type_vec()], or a
+#' column of a table whose levels differ from value to value, such as the
+#' sequence names of genomic ranges. In a table, each value's column has its
+#' own levels, and `rbind()` of two tables combines them in the order of R's
+#' `c()` of factors: the first table's levels in their order, then each level
+#' of a later table that is not yet among them, in that table's order. The
+#' codes of each table are mapped to the combined levels. `rbind()` refuses an
+#' ordered column whose levels differ, and names both sets of levels. In a
+#' dispatched position, `type_factor_open()` names the class `factor`.
+#'
+#' @param ordered Logical: An ordered factor.
+#'
+#' @return An `r8_field_type`.
+#'
+#' @seealso [type_factor()], a factor of stated levels.
+#'
+#' @examples
+#' type_factor_open()
+#' op <- options(r8.namespace = "demo")
+#' Ranges <- new_table_type("Ranges", columns = list(
+#'   seqnames = type_factor_open(),
+#'   start = type_integer()
+#' ))
+#' a <- Ranges(seqnames = factor(c("chr1", "chr2")), start = c(1L, 10L))
+#' b <- Ranges(seqnames = factor(c("chr2", "chr3")), start = c(20L, 30L))
+#' levels(rbind(a, b)$seqnames)
+#' options(op)
+#'
+#' @export
+type_factor_open <- function(ordered = FALSE) {
+  declared(r8_ft_factor_open(ordered))
+} # /R8::type_factor_open
 
 
 # %% type_json ----

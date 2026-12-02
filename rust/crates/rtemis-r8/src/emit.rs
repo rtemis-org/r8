@@ -492,8 +492,8 @@ fn element_tag(ft: &FieldType) -> (u8, &FieldType) {
         FieldType::Double(_) => 3,
         FieldType::Character(_) => 4,
         FieldType::Date => 5,
-        FieldType::Posixct => 6,
-        FieldType::Factor { .. } => 7,
+        FieldType::Posixct { .. } | FieldType::PosixctOpen => 6,
+        FieldType::Factor { .. } | FieldType::FactorOpen { .. } => 7,
         _ => 0,
     };
     (tag, inner)
@@ -689,8 +689,8 @@ pub fn table_binary_access<'a, A: Access<'a>, O: Out, C: crate::ir::Column>(
         let (tag, inner) = element_tag(&ft);
         put_str(out, &name);
         out.put(&[tag]);
-        if let FieldType::Factor { levels, ordered } = inner {
-            let Ok(f) = cells.factor(levels.as_deref(), *ordered) else {
+        if let Some((levels, ordered)) = inner.factor_parts() {
+            let Ok(f) = cells.factor(levels, ordered) else {
                 continue;
             };
             let names: Vec<&str> = match levels {
@@ -827,8 +827,13 @@ impl<'l, S: Sink> Emitter<'l, S> {
                 self.w.string(&base64_encode(&b));
             }
             FieldType::Date => self.w.string(&date_text(v.date().unwrap_or(0))),
-            FieldType::Posixct => self.w.string(&datetime_text(v.datetime().unwrap_or(0))),
-            FieldType::Factor { levels, ordered } => self.factor(levels.as_deref(), *ordered, v),
+            FieldType::Posixct { .. } | FieldType::PosixctOpen => {
+                self.w.string(&datetime_text(v.datetime().unwrap_or(0)))
+            }
+            FieldType::Factor { .. } | FieldType::FactorOpen { .. } => {
+                let (levels, ordered) = ft.factor_parts().unwrap_or((None, false));
+                self.factor(levels, ordered, v)
+            }
             FieldType::Vec { element, .. } => {
                 if self.digest && digestible_vec(element) {
                     let hex = digest_hex(|h| vec_binary_access(element, v, h));
@@ -932,7 +937,8 @@ impl<'l, S: Sink> Emitter<'l, S> {
                 | FieldType::Double(_)
                 | FieldType::Character(_)
                 | FieldType::Date
-                | FieldType::Posixct
+                | FieldType::Posixct { .. }
+                | FieldType::PosixctOpen
         ) {
             self.w.begin_array();
             for i in 0..n {
@@ -1251,11 +1257,9 @@ impl<'l, S: Sink> Emitter<'l, S> {
             match member {
                 Member::Column(i) => {
                     let (_, cells, ft) = &cols[i];
-                    match unwrap_option(ft) {
-                        FieldType::Factor { levels, ordered } => {
-                            self.factor(levels.as_deref(), *ordered, *cells)
-                        }
-                        _ => self.sequence(ft, *cells, n),
+                    match unwrap_option(ft).factor_parts() {
+                        Some((levels, ordered)) => self.factor(levels, ordered, *cells),
+                        None => self.sequence(ft, *cells, n),
                     }
                 }
                 Member::Length => self.w.number(n as f64),

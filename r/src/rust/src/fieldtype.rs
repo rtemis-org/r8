@@ -211,6 +211,22 @@ fn refused(function: &str, args: &[Arg], e: BuildError) -> Robj {
             received: crate::diagnostic::received_of(value("keys")),
         }
         .record(&RSyntax),
+        BuildError::Zone { zone, nearest } => Diagnostic::refusal(
+            &Relation::ZoneUnknown {
+                function: function.to_string(),
+                argument: "zone".into(),
+                zone,
+                nearest,
+                received: crate::diagnostic::received_of(value("zone")),
+            },
+            &RSyntax,
+        ),
+        BuildError::LevelsMissing => Diagnostic::refusal(
+            &Relation::FactorLevelsMissing {
+                received: crate::diagnostic::received_of(value("levels")),
+            },
+            &RSyntax,
+        ),
         BuildError::Pattern { pattern, error } => {
             let mut d = Diagnostic::refusal(
                 &Relation::PatternInvalid {
@@ -400,14 +416,18 @@ fn r8_ft_character(pattern: Robj, values: Robj) -> Robj {
     )
 }
 
-/// `type_factor()`.
+/// `type_factor()`: `levels` required, a factor's levels being part of its
+/// type; `NULL` is refused with `factor_levels_missing`, which names
+/// `type_factor_open()` and `type_character()`, and levels that are none or
+/// repeat one fail the argument's type (`levels`).
+/// spec: R8/class-system#ir-document
 /// @keywords internal
 /// @noRd
 #[extendr]
 fn r8_ft_factor(levels: Robj, ordered: Robj) -> Robj {
     let built = (|| {
-        let l = strings(unsafe { levels.get() }, "levels")?;
-        Ok(build::factor(l, flag(unsafe { ordered.get() }, "ordered")?))
+        let l = strings(unsafe { levels.get() }, "levels")?.ok_or(BuildError::LevelsMissing)?;
+        build::factor(l, flag(unsafe { ordered.get() }, "ordered")?)
     })();
     built.map_or_else(
         |e| {
@@ -416,7 +436,7 @@ fn r8_ft_factor(levels: Robj, ordered: Robj) -> Robj {
                 &[
                     Arg {
                         name: "levels",
-                        key: "strings",
+                        key: "levels",
                         value: &levels,
                     },
                     Arg {
@@ -430,6 +450,62 @@ fn r8_ft_factor(levels: Robj, ordered: Robj) -> Robj {
         },
         |t| field_type_list(&t),
     )
+}
+
+/// `type_factor_open()`: a factor whose levels each value carries.
+/// spec: R8/class-system#ir-document
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_ft_factor_open(ordered: Robj) -> Robj {
+    flag(unsafe { ordered.get() }, "ordered").map_or_else(
+        |e| {
+            refused(
+                "R8::type_factor_open",
+                &[Arg {
+                    name: "ordered",
+                    key: "flag",
+                    value: &ordered,
+                }],
+                e,
+            )
+        },
+        |o| field_type_list(&build::factor_open(o)),
+    )
+}
+
+/// `type_posixct()`: an instant whose zone is `zone`, a name of the IANA
+/// database bundled in R8, spelled as it spells it, or unset where `zone`
+/// is `NULL`; another name is refused with `zone_unknown`.
+/// spec: R8/class-system#ir-document
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_ft_posixct(zone: Robj) -> Robj {
+    let built = string(unsafe { zone.get() }, "zone").and_then(|z| build::posixct(z.as_deref()));
+    built.map_or_else(
+        |e| {
+            refused(
+                "R8::type_posixct",
+                &[Arg {
+                    name: "zone",
+                    key: "string",
+                    value: &zone,
+                }],
+                e,
+            )
+        },
+        |t| field_type_list(&t),
+    )
+}
+
+/// `type_posixct_open()`: an instant in any zone, held unset.
+/// spec: R8/class-system#ir-document
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_ft_posixct_open() -> Robj {
+    field_type_list(&build::posixct_open())
 }
 
 /// A field-type argument as the R list a container holds: an
@@ -816,7 +892,7 @@ fn r8_date_literals(x: Vec<f64>, datetime: bool) -> Vec<String> {
     x.into_iter()
         .map(|v| {
             if datetime {
-                rtemis_r8::canonical::datetime_text((v * 1e6).round() as i64)
+                rtemis_r8::canonical::datetime_text(rtemis_r8::access::micros_nearest(v))
             } else {
                 rtemis_r8::canonical::date_text(v as i64)
             }
@@ -1304,6 +1380,9 @@ extendr_module! {
     fn r8_ft_double;
     fn r8_ft_character;
     fn r8_ft_factor;
+    fn r8_ft_factor_open;
+    fn r8_ft_posixct;
+    fn r8_ft_posixct_open;
     fn r8_ft_vec;
     fn r8_ft_option;
     fn r8_ft_map;

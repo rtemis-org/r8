@@ -12,7 +12,7 @@
 
 use super::call::{call, hole, reference};
 use super::{Condition, PairKind, Received, Refusal, Severity, StateKind, Suggestion};
-use crate::problem::Syntax;
+use crate::problem::{Lit, Syntax};
 
 /// Items separated by commas, the last after `or`.
 fn or_list(items: &[String]) -> String {
@@ -150,6 +150,27 @@ pub enum Relation {
         /// The pattern.
         pattern: String,
         /// The pattern, as the host describes it.
+        received: Received,
+    },
+    /// A time zone that the IANA database bundled in R8 does not name,
+    /// spelled as that database spells it, of the argument `argument` of
+    /// `function`. spec: R8/class-system#ir-document
+    ZoneUnknown {
+        /// The function, by its qualified name, such as `R8::type_posixct`.
+        function: String,
+        /// The argument, such as `zone`.
+        argument: String,
+        /// The zone as given.
+        zone: String,
+        /// The database's name nearest to `zone` (`zone::nearest()`).
+        nearest: Option<String>,
+        /// The zone, as the host describes it.
+        received: Received,
+    },
+    /// `type_factor()` without its levels: a factor's levels are part of its
+    /// type. spec: R8/class-system#ir-document
+    FactorLevelsMissing {
+        /// The levels, as the host describes them: its null.
         received: Received,
     },
     /// A name in `args` that is no parameter of the function mapped.
@@ -438,6 +459,8 @@ impl Refusal for Relation {
             Relation::ArgsNotOneValue { .. } => "args_not_one_value",
             Relation::ArgumentUnnamed { .. } => "argument_unnamed",
             Relation::PatternInvalid { .. } => "pattern_invalid",
+            Relation::ZoneUnknown { .. } => "zone_unknown",
+            Relation::FactorLevelsMissing { .. } => "factor_levels_missing",
             Relation::UnknownParameter { .. } => "unknown_parameter",
             Relation::NotMappable { .. } => "not_mappable_function",
             Relation::TypeAndRulesNull { .. } => "type_and_rules_null",
@@ -545,6 +568,15 @@ impl Refusal for Relation {
             Relation::PatternInvalid { argument, .. } => {
                 format!("{} is not a regular expression.", s.name(argument))
             }
+            Relation::ZoneUnknown { argument, zone, .. } => format!(
+                "{} is {}, which names no time zone of the IANA database.",
+                s.name(argument),
+                s.lit(&Lit::Str(zone.clone()))
+            ),
+            Relation::FactorLevelsMissing { .. } => format!(
+                "{} is missing: a factor's levels are part of its type.",
+                s.name("levels")
+            ),
             Relation::UnknownParameter { function, name, .. } => {
                 format!("{} is not a parameter of `{function}`.", s.name(name))
             }
@@ -716,6 +748,18 @@ impl Refusal for Relation {
             Relation::PatternInvalid { .. } => {
                 "a regular expression in Rust regex syntax".to_string()
             }
+            Relation::ZoneUnknown { .. } => format!(
+                "a name of the IANA time zone database, spelled as it spells it, such as {}, or {} for a zone that is unset",
+                s.lit(&Lit::Str("America/New_York".to_string())),
+                s.call(&serde_json::Value::Null)
+            ),
+            Relation::FactorLevelsMissing { .. } => format!(
+                "the levels in order, such as {}",
+                s.call(&call(
+                    "R8::factor",
+                    &[("levels", serde_json::json!(["low", "high"]))]
+                ))
+            ),
             Relation::UnknownParameter { parameters, .. } => {
                 if parameters.is_empty() {
                     "no constant argument; the function has one parameter".to_string()
@@ -862,6 +906,8 @@ impl Refusal for Relation {
             | Relation::ArgsNotOneValue { received, .. }
             | Relation::ArgumentUnnamed { received, .. }
             | Relation::PatternInvalid { received, .. }
+            | Relation::ZoneUnknown { received, .. }
+            | Relation::FactorLevelsMissing { received }
             | Relation::UnknownParameter { received, .. }
             | Relation::NotMappable { received, .. }
             | Relation::TypeAndRulesNull { received, .. }
@@ -963,6 +1009,25 @@ impl Refusal for Relation {
             Relation::ColumnsOfItems { .. } => vec![Suggestion::words(
                 "leave out `columns` and `by`, and the map calls `f` on each element",
             )],
+            Relation::ZoneUnknown {
+                function,
+                argument,
+                nearest: Some(n),
+                ..
+            } => vec![Suggestion::call(
+                call(
+                    &function.replacen("R8::type_", "R8::", 1),
+                    &[(argument.as_str(), serde_json::Value::from(n.as_str()))],
+                ),
+                "names the zone nearest to it",
+            )],
+            Relation::FactorLevelsMissing { .. } => vec![
+                Suggestion::call(
+                    call("R8::factor_open", &[]),
+                    "declares a factor whose levels each value carries",
+                ),
+                Suggestion::call(call("R8::character", &[]), "declares text of any value"),
+            ],
             // Rust's regex syntax has no lookaround and no backreferences,
             // which R's PCRE patterns use.
             Relation::PatternInvalid { pattern, .. }

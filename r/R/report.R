@@ -550,10 +550,13 @@ report_text <- function(x) {
 #' @param type An R8 table type, or a `type_table()`.
 #'
 #' @return List: `columns`, a data frame with the variables `name`, `kind` (`"logical"`,
-#'   `"integer"`, `"double"`, `"character"`, `"date"`, `"posixct"`, or `"factor"`),
-#'   `optional`, whether cells may be missing, `required`, whether a table has the
-#'   column, and the list `levels`; `types`, the field types by name; and `open`,
-#'   whether a table has other columns.
+#'   `"integer"`, `"double"`, `"character"`, `"date"`, `"posixct"`,
+#'   `"posixct_open"`, `"factor"`, or `"factor_open"`), `optional`, whether cells
+#'   may be missing, `required`, whether a table has the column, the list
+#'   `levels`, `ordered`, whether a factor is ordered, and `zone`, the `tzone` of a
+#'   date-time column: its stated zone, or `""` for an unset or an open zone;
+#'   `types`, the field types by name; and `open`, whether a table has other
+#'   columns.
 #'   `NULL` for an object that is no table type.
 #'
 #' @examples
@@ -592,6 +595,19 @@ report_text <- function(x) {
   out[["levels"]] <- lapply(of, function(c) {
     as.character(unlist(c[["base"]][["levels"]]))
   })
+  out[["ordered"]] <- vapply(
+    of,
+    function(c) isTRUE(c[["base"]][["ordered"]]),
+    NA
+  )
+  out[["zone"]] <- vapply(
+    of,
+    function(c) {
+      zone <- c[["base"]][["zone"]]
+      if (is.null(zone)) "" else zone
+    },
+    ""
+  )
   types <- lapply(columns, function(c) {
     structure(unclass(c[["type"]]), class = "r8_field_type")
   })

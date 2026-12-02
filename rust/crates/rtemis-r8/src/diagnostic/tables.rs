@@ -430,16 +430,20 @@ pub enum TableRefusal {
         /// The value, as the host describes it.
         received: Received,
     },
-    /// A column to bind whose type, flags, facts, or levels differ from the
-    /// first value's.
+    /// A column to bind whose type, flags, facts, levels, or zone differ from
+    /// the first value's.
     BindColumn {
         /// The value's place, from 1.
         k: u64,
         /// The column.
         column: String,
-        /// What differs: `type`, `infinite`, `nan`, `levels`, or a fact,
-        /// `unit`, `description`, `of`, or `source_name`.
+        /// What differs: `type`, `infinite`, `nan`, `levels`, `zone`, or a
+        /// fact, `unit`, `description`, `of`, or `source_name`.
         differs: String,
+        /// The first value's levels or zone, as text, where those differ.
+        first: Option<String>,
+        /// The value's levels or zone, as text, where those differ.
+        found: Option<String>,
         /// The value, as the host describes it.
         received: Received,
     },
@@ -599,6 +603,11 @@ impl Refusal for TableRefusal {
                 let names: Vec<String> = first.iter().map(|c| s.name(c)).collect();
                 format!("the columns {}, in order", names.join(", "))
             }
+            TableRefusal::BindColumn {
+                differs,
+                first: Some(first),
+                ..
+            } => format!("the first value's {differs}, {first}"),
             TableRefusal::BindColumn { .. } => "columns as the first value's".to_string(),
             TableRefusal::BindRows { limit, .. } => format!("at most {} rows", big(*limit)),
             TableRefusal::RenameCount { from, .. } => format!(
@@ -623,6 +632,14 @@ impl Refusal for TableRefusal {
     }
     fn received(&self) -> Received {
         match self {
+            TableRefusal::BindColumn {
+                differs,
+                found: Some(found),
+                ..
+            } => Received {
+                text: Some(format!("{differs} {found}")),
+                ..Received::of(Object::Other)
+            },
             TableRefusal::BindType { received, .. }
             | TableRefusal::BindColumns { received, .. }
             | TableRefusal::BindColumn { received, .. }
@@ -658,7 +675,10 @@ impl Refusal for TableRefusal {
                 "gives a value without its type",
             )],
             TableRefusal::BindColumn { differs, .. }
-                if !matches!(differs.as_str(), "type" | "levels" | "infinite" | "nan") =>
+                if !matches!(
+                    differs.as_str(),
+                    "type" | "levels" | "zone" | "infinite" | "nan"
+                ) =>
             {
                 vec![Suggestion::call(
                     call("R8::annotate", &[("x", reference("x"))]),
@@ -857,6 +877,16 @@ mod tests {
                 k: 2,
                 column: "a".into(),
                 differs: "unit".into(),
+                first: None,
+                found: None,
+                received: r(),
+            },
+            TableRefusal::BindColumn {
+                k: 2,
+                column: "g".into(),
+                differs: "levels".into(),
+                first: Some("\"low\", \"high\"".into()),
+                found: Some("\"high\", \"low\"".into()),
                 received: r(),
             },
             TableRefusal::BindRows { rows: 9, limit: 3 },

@@ -1,5 +1,7 @@
 # R8.io 0.7.0
 
+- A declared date-time column reads with the zone of its type: its stated zone, or `""` for `type_posixct()` and `type_posixct_open()`; the report states the zone of each date-time column that it reads.
+- A column declared `type_factor_open()` reads as a factor of its cells' levels in code-point order, ordered where the type says so.
 - Every error of R8.io is a record with a code, such as `format_unknown`, `cells_unread`, or `file_missing`, the lines `Expected:` and `Received:` for an argument or a value, and suggestions; an argument of one value, such as `limit` or `format`, fails as an argument of R8 fails, `value_problems_argument`, and a file that does not read or write is an error of class `r8_file_error` without them.
 - The field `function` of every error of R8.io names the function of the user's call, such as `R8io::read_table`.
 - An error of R8 that a function of R8.io raises, such as the refusal of a list where a table is taken, is a record of R8's catalog: its headline ends with its code in brackets, and its first class is `r8_error_<code>`.

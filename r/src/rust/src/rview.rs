@@ -545,7 +545,8 @@ pub(crate) fn is_scalar(ft: &FieldType) -> bool {
             | FieldType::Double(_)
             | FieldType::Character(_)
             | FieldType::Date
-            | FieldType::Posixct
+            | FieldType::Posixct { .. }
+            | FieldType::PosixctOpen
     )
 }
 
@@ -553,7 +554,7 @@ pub(crate) fn is_scalar(ft: &FieldType) -> bool {
 fn allowed_attributes(ft: &FieldType) -> &'static [fn() -> SEXP] {
     match ft {
         FieldType::Date => &[sym_class],
-        FieldType::Posixct => &[sym_class, sym_tzone],
+        FieldType::Posixct { .. } | FieldType::PosixctOpen => &[sym_class, sym_tzone],
         _ => &[],
     }
 }
@@ -647,9 +648,12 @@ fn atomic_kind(x: SEXP, ft: &FieldType) -> Read<()> {
         FieldType::Integer(_) | FieldType::Double(_) => numeric,
         FieldType::Character(_) => t == SEXPTYPE::STRSXP,
         FieldType::Date => numeric && inherits(x, "Date"),
-        FieldType::Posixct => numeric && inherits(x, "POSIXct"),
+        FieldType::Posixct { .. } | FieldType::PosixctOpen => numeric && inherits(x, "POSIXct"),
         _ => false,
     };
+    if ok && ft.is_posixct() {
+        return tzone_form(x);
+    }
     if ok {
         return Ok(());
     }
@@ -659,7 +663,7 @@ fn atomic_kind(x: SEXP, ft: &FieldType) -> Read<()> {
         FieldType::Double(_) => "a numeric vector",
         FieldType::Character(_) => "a character vector",
         FieldType::Date => "a Date",
-        FieldType::Posixct => "a POSIXct",
+        FieldType::Posixct { .. } | FieldType::PosixctOpen => "a POSIXct",
         _ => "an atomic vector",
     };
     Err(Form::problem(
@@ -705,6 +709,57 @@ pub(crate) fn number_elt(x: SEXP, i: usize) -> Option<f64> {
             (v != NA_INT).then_some(f64::from(v))
         }
         _ => None,
+    }
+}
+
+/// The `tzone` of a `POSIXct` vector `x`, which R8 reads as its zone: absent,
+/// or one string that is not `NA`. R writes one name; a vector whose `tzone`
+/// holds several names or `NA` states no zone, and is refused.
+/// spec: R8/class-system#values-in-r
+fn tzone_form(x: SEXP) -> Read<()> {
+    let tz = attr(x, sym_tzone());
+    let one = is_null(tz)
+        || (sexptype(tz) == SEXPTYPE::STRSXP && xlen(tz) == 1 && string_elt(tz, 0).is_some());
+    if one {
+        return Ok(());
+    }
+    Err(Form::problem(
+        "r_type",
+        rtemis_r8::problem::Problem::Kind(
+            "a POSIXct whose `tzone` is one zone name, `\"\"`, or absent".to_string(),
+        ),
+        Some(rtemis_r8::rules::Shown::Kind(
+            match (sexptype(tz) == SEXPTYPE::STRSXP, xlen(tz)) {
+                (false, _) => "a POSIXct whose `tzone` is no text".to_string(),
+                (true, 1) => "a POSIXct whose `tzone` is NA".to_string(),
+                (true, n) => format!("a POSIXct whose `tzone` holds {n} strings"),
+            },
+        )),
+    ))
+}
+
+/// The zone that the `POSIXct` vector `x` states: `HostZone::Unset` for a
+/// `tzone` of `""` or none, R's own reading of an instant in no stated zone,
+/// and the name otherwise. spec: R8/class-system#values-in-r
+pub(crate) fn host_zone<'a>(x: SEXP) -> rtemis_r8::access::HostZone<'a> {
+    match attr_string(x, sym_tzone()) {
+        Some(z) if !z.is_empty() => rtemis_r8::access::HostZone::Named(Cow::Owned(z.into_owned())),
+        _ => rtemis_r8::access::HostZone::Unset,
+    }
+}
+
+/// The date-time type of the `POSIXct` vector `x`: its zone, unset for `""`
+/// or no `tzone`, the name where the IANA database holds it, and any zone
+/// (`type_posixct_open()`) for another name. spec: R8/class-system#values-in-r
+pub(crate) fn posixct_type(x: SEXP) -> FieldType {
+    match host_zone(x) {
+        rtemis_r8::access::HostZone::Unset => FieldType::Posixct { zone: None },
+        rtemis_r8::access::HostZone::Named(z) if rtemis_r8::zone::is_known(&z) => {
+            FieldType::Posixct {
+                zone: Some(z.into_owned().into_boxed_str()),
+            }
+        }
+        rtemis_r8::access::HostZone::Named(_) => FieldType::PosixctOpen,
     }
 }
 
@@ -906,8 +961,19 @@ impl<'a> Access<'a> for RView<'a> {
     }
 
     fn datetime(self) -> Read<i64> {
-        let (x, i) = self.scalar(&FieldType::Posixct)?;
-        Ok((number_elt(x, i).unwrap_or(f64::NAN) * 1e6).round() as i64)
+        let (x, i) = self.scalar(&FieldType::PosixctOpen)?;
+        Ok(rtemis_r8::access::micros_nearest(
+            number_elt(x, i).unwrap_or(f64::NAN),
+        ))
+    }
+
+    /// The zone of a whole `POSIXct` vector ([`host_zone()`]); an element
+    /// reads its vector's, which the validator checks once for the vector.
+    fn datetime_zone(self) -> Option<rtemis_r8::access::HostZone<'a>> {
+        match self {
+            RView::Whole(x) if inherits(x, "POSIXct") => Some(host_zone(x)),
+            _ => None,
+        }
     }
 
     fn raw(self) -> Read<()> {
@@ -1201,7 +1267,10 @@ impl<'a> Access<'a> for RView<'a> {
         let Some(x) = self.sexp() else { return };
         match sexptype(x) {
             SEXPTYPE::REALSXP => for_reals(x, start, end, |i, s| {
-                f(i, Ok((!s.is_nan()).then(|| (s * 1e6).round() as i64)))
+                f(
+                    i,
+                    Ok((!s.is_nan()).then(|| rtemis_r8::access::micros_nearest(s))),
+                )
             }),
             SEXPTYPE::INTSXP => for_ints(x, start, end, |i, v| {
                 f(i, Ok((v != NA_INT).then_some(i64::from(v) * 1_000_000)))
@@ -1265,11 +1334,18 @@ impl<'a> Access<'a> for RView<'a> {
         }
         plain(x, &[sym_levels, sym_class])?;
         if inherits(x, "ordered") != ordered {
-            return Err(r_type(if ordered {
-                "expected an ordered factor"
-            } else {
-                "expected an unordered factor"
-            }));
+            let kind = |o: bool| {
+                if o {
+                    "an ordered factor"
+                } else {
+                    "an unordered factor"
+                }
+            };
+            return Err(Form::problem(
+                "r_type",
+                rtemis_r8::problem::Problem::Kind(kind(ordered).to_string()),
+                Some(rtemis_r8::rules::Shown::Kind(kind(!ordered).to_string())),
+            ));
         }
         names_text(attr(x, sym_levels()))?;
         let lv = strings(attr(x, sym_levels()));
@@ -1604,7 +1680,7 @@ fn elem_value(x: SEXP, i: usize, ft: &FieldType) -> Value {
         return Value::Null;
     }
     match (ft, sexptype(x)) {
-        (FieldType::Factor { .. }, SEXPTYPE::INTSXP) => {
+        (FieldType::Factor { .. } | FieldType::FactorOpen { .. }, SEXPTYPE::INTSXP) => {
             let levels = attr(x, sym_levels());
             match usize::try_from(int_elt(x, i) - 1) {
                 Ok(k) if sexptype(levels) == SEXPTYPE::STRSXP && k < xlen(levels) => {
@@ -1616,9 +1692,13 @@ fn elem_value(x: SEXP, i: usize, ft: &FieldType) -> Value {
         (FieldType::Date, _) => number_elt(x, i).map_or(Value::Null, |d| {
             Value::from(rtemis_r8::canonical::date_text(d as i64))
         }),
-        (FieldType::Posixct, _) => number_elt(x, i).map_or(Value::Null, |s| {
-            Value::from(rtemis_r8::canonical::datetime_text((s * 1e6).round() as i64))
-        }),
+        (FieldType::Posixct { .. } | FieldType::PosixctOpen, _) => {
+            number_elt(x, i).map_or(Value::Null, |s| {
+                Value::from(rtemis_r8::canonical::datetime_text(
+                    rtemis_r8::access::micros_nearest(s),
+                ))
+            })
+        }
         (_, SEXPTYPE::LGLSXP) => Value::Bool(int_elt(x, i) != 0),
         (_, SEXPTYPE::STRSXP) => {
             string_elt(x, i).map_or(Value::Null, |s| Value::from(s.into_owned()))
@@ -1822,15 +1902,16 @@ pub(crate) fn infer_column(col: SEXP) -> Option<FieldType> {
     }
     // A vector without a class is read by its type alone.
     let classed = !is_null(class);
+    // A factor column is a factor of any levels; a date-time column has its
+    // vector's zone (`posixct_type()`).
     let base = if classed && inherits(col, "factor") {
-        FieldType::Factor {
-            levels: None,
+        FieldType::FactorOpen {
             ordered: inherits(col, "ordered"),
         }
     } else if classed && inherits(col, "Date") {
         FieldType::Date
     } else if classed && inherits(col, "POSIXct") {
-        FieldType::Posixct
+        posixct_type(col)
     } else {
         match sexptype(col) {
             SEXPTYPE::LGLSXP => FieldType::Logical,

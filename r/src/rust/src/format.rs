@@ -204,6 +204,20 @@ fn number_text(n: &Number) -> String {
     }
 }
 
+/// The R source of a `POSIXct` vector of the instants `items`, each the source
+/// of a UTC text (`datetime_source()`), whose `tzone` is `zone`: the instants
+/// read in UTC, and `tzone` set to the zone, to `""`, or removed (`None`), so
+/// that the source gives the vector's zone as well as its instants.
+/// spec: R8/class-system#values-in-r
+fn posixct_source(items: String, zone: Option<&str>) -> String {
+    let read = format!("as.POSIXct({items}, tz = \"UTC\")");
+    match zone {
+        Some("UTC") => read,
+        Some(z) => format!("structure({read}, tzone = {})", r_string(z)),
+        None => format!("structure({read}, tzone = NULL)"),
+    }
+}
+
 /// A date-time of R8's canonical form, `YYYY-MM-DDTHH:MM:SS.ffffffZ`, as
 /// `as.POSIXct()` reads it: `YYYY-MM-DD HH:MM:SS`, with the fraction of a second
 /// where it is not zero.
@@ -297,8 +311,12 @@ fn declared_default(f: &FieldDef, lookup: &dyn TypeLookup) -> Option<String> {
             s => s.to_string(),
         },
         (FieldType::Date, Tree::Str(s)) => format!("as.Date({})", r_string(s)),
-        (FieldType::Posixct, Tree::Str(s)) => {
-            format!("as.POSIXct(\"{}\", tz = \"UTC\")", datetime_source(s))
+        (FieldType::Posixct { zone }, Tree::Str(s)) => posixct_source(
+            format!("\"{}\"", datetime_source(s)),
+            Some(zone.as_deref().unwrap_or("")),
+        ),
+        (FieldType::PosixctOpen, Tree::Str(s)) => {
+            posixct_source(format!("\"{}\"", datetime_source(s)), Some(""))
         }
         (FieldType::Vec { element, .. }, Tree::Array(items)) if !items.is_empty() => {
             let texts: Option<Vec<String>> = items.iter().map(|t| scalar(t, element)).collect();
@@ -402,15 +420,17 @@ fn r8_default_text(x: Robj, deparsed: Robj) -> Robj {
                 Some(s) if s.is_finite() => format!(
                     "\"{}\"",
                     datetime_source(&rtemis_r8::canonical::datetime_text(
-                        (s * 1e6).round() as i64
+                        rtemis_r8::access::micros_nearest(s)
                     ))
                 ),
                 _ => "NA".to_string(),
             })
             .collect();
-        Some(format!(
-            "as.POSIXct({}, tz = \"UTC\")",
-            vector_text(items, None)
+        let tz = crate::rview::attr(xs, crate::rview::sym_tzone());
+        let zone = (!is_null(tz)).then(|| crate::rview::host_zone(xs));
+        Some(posixct_source(
+            vector_text(items, None),
+            zone.as_ref().map(|z| z.name().unwrap_or("")),
         ))
     } else if sexptype(xs) == SEXPTYPE::REALSXP && plain_vector(xs) && n > 0 {
         let items = (0..n)

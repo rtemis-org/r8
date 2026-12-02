@@ -892,7 +892,7 @@ pub(super) fn integer(e: &Expr, cells: &[Cell]) -> bool {
 pub(super) fn zone_of(cells: &[Cell]) -> Option<String> {
     cells
         .iter()
-        .find(|c| matches!(super::eval::unwrap_option(&c.ty), FieldType::Posixct))
+        .find(|c| super::eval::unwrap_option(&c.ty).is_posixct())
         .map(|c| c.name.to_string())
 }
 

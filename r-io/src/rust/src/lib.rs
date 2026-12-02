@@ -251,7 +251,10 @@ fn kind(k: &str, levels: &Robj) -> Kind {
         "integer" => Kind::Integer,
         "double" => Kind::Double,
         "date" => Kind::Date,
-        "posixct" => Kind::DateTime,
+        "posixct" | "posixct_open" => Kind::DateTime,
+        // A factor of open levels reads as text, which R converts to a factor
+        // of its cells' levels.
+        "factor_open" => Kind::Text,
         "factor" => {
             let l = given(levels);
             if l.is_empty() {

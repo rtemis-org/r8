@@ -220,9 +220,9 @@ test_that("every field type has an R form that round trips through JSON", {
       "Every",
       fields = list(
         d = type_date(),
-        t = type_posixct(),
+        t = type_posixct(zone = "UTC"),
         f = type_factor(levels = c("lo", "hi")),
-        fd = type_factor(),
+        fd = type_factor_open(),
         m = type_matrix(type_option(type_double())),
         v = type_vec(type_option(type_integer())),
         hm = type_btree_map(type_double()),
@@ -301,7 +301,7 @@ test_that("r8conform() reports each change and constructs the value strictly", {
       fields = list(
         w = type_vec(type_double(min = 0)),
         g = type_factor(levels = c("lo", "hi")),
-        when = type_posixct(),
+        when = type_posixct(zone = "UTC"),
         tb = type_table(list(id = type_character())),
         inner = field(Inner)
       )

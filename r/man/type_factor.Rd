@@ -4,11 +4,10 @@
 \alias{type_factor}
 \title{Factor field type}
 \usage{
-type_factor(levels = NULL, ordered = FALSE)
+type_factor(levels, ordered = FALSE)
 }
 \arguments{
-\item{levels}{Optional Character: The declared levels. Without them, the
-levels come from the data.}
+\item{levels}{Character: The levels, in order.}
 
 \item{ordered}{Logical: An ordered factor.}
 }
@@ -16,9 +15,14 @@ levels come from the data.}
 An \code{r8_field_type}.
 }
 \description{
-A vector of categorical values.
+A factor whose levels, in order, unused ones included, and ordered flag are
+part of its type. \code{levels} is required and holds at least one level, each
+distinct. A factor whose levels each value carries is \code{\link[=type_factor_open]{type_factor_open()}},
+and a column of any texts is \code{\link[=type_character]{type_character()}}.
 }
 \examples{
 type_factor(levels = c("+", "-", "*"))
+type_factor(levels = c("low", "mid", "high"), ordered = TRUE)
+try(type_factor())
 
 }

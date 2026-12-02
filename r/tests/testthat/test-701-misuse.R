@@ -281,3 +281,80 @@ scenario(
     )
   }
 )
+
+scenario(
+  "F17",
+  "tables of genomic ranges on different sequences bind into one",
+  situation = "A user holds the ranges of two experiments in a table type whose column seqnames is type_factor_open(), as Bioconductor's GRanges holds its sequence names. One experiment covers chr1 and chr2, the other chr3 and chr1, and the user binds them with rbind().",
+  risk = "The bind is refused, or the codes of the second table are read against the levels of the first, so a range on chr3 reads as one on chr1.",
+  result = "The bind combines the levels as c() of two GRanges does: the first table's levels, then each new level in the order it appears. Every range keeps its sequence name. A column of fixed levels, such as the strand, keeps its type; an ordered column of open levels whose levels differ is refused, and the refusal names both sets of levels.",
+  code = {
+    Ranges <- declare_in("f17", {
+      new_table_type(
+        "Ranges",
+        list(
+          seqnames = type_factor_open(),
+          start = type_integer(min = 1L),
+          strand = type_factor(levels = c("+", "-", "*"))
+        )
+      )
+    })
+    strand <- function(x) factor(x, levels = c("+", "-", "*"))
+    first <- Ranges(
+      seqnames = factor(c("chr1", "chr2", "chr1")),
+      start = c(100L, 200L, 300L),
+      strand = strand(c("+", "-", "+"))
+    )
+    second <- Ranges(
+      seqnames = factor(c("chr3", "chr1"), levels = c("chr3", "chr1")),
+      start = c(50L, 400L),
+      strand = strand(c("*", "-"))
+    )
+    both <- rbind(first, second)
+    expect_identical(levels(both$seqnames), c("chr1", "chr2", "chr3"))
+    expect_identical(
+      as.character(both$seqnames),
+      c(as.character(first$seqnames), as.character(second$seqnames))
+    )
+    expect_identical(both$strand, strand(c("+", "-", "+", "*", "-")))
+    expect_identical(
+      levels(rbind(second, first)$seqnames),
+      c("chr3", "chr1", "chr2")
+    )
+  }
+)
+
+scenario(
+  "F18",
+  "a date-time keeps the zone that its type states",
+  situation = "A trial records the time of each dose in Tokyo in a struct whose field is type_posixct(zone = \"Asia/Tokyo\"). A colleague in New York gives a time that their session read in its own zone, and another gives a time without a zone.",
+  risk = "The time is stored in another zone, read back as another day, or depends on the zone of the session that reads it.",
+  result = "A time in Tokyo is stored and read back identical. A time in another zone, or without one, is refused, and the refusal names both zones. type_posixct() states a zone that is unset, R's \"\", and type_posixct_open() takes a time in any zone and holds its zone unset, its instant unchanged.",
+  code = {
+    Dose <- declare_in("f18", {
+      new_struct(
+        "Dose",
+        fields = list(
+          at = type_posixct(zone = "Asia/Tokyo"),
+          logged = type_option(type_posixct_open())
+        )
+      )
+    })
+    tokyo <- as.POSIXct("2026-03-01 09:00:00", tz = "Asia/Tokyo")
+    d <- Dose(at = tokyo)
+    expect_identical(d$at, tokyo)
+    expect_identical(format(d$at), "2026-03-01 09:00:00")
+    new_york <- as.POSIXct("2026-02-28 19:00:00", tz = "America/New_York")
+    expect_identical(as.numeric(new_york), as.numeric(tokyo))
+    e <- expect_error(Dose(at = new_york), class = "r8_error_value_problems")
+    expect_match(conditionMessage(e), "\"Asia/Tokyo\"", fixed = TRUE)
+    expect_match(conditionMessage(e), "\"America/New_York\"", fixed = TRUE)
+    expect_error(
+      Dose(at = .POSIXct(as.numeric(tokyo))),
+      class = "r8_error_value_problems"
+    )
+    logged <- Dose(at = tokyo, logged = new_york)$logged
+    expect_identical(attr(logged, "tzone"), "")
+    expect_identical(as.numeric(logged), as.numeric(new_york))
+  }
+)

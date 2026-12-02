@@ -857,6 +857,7 @@ name = "rtemis-r8"
 version = "0.7.0"
 dependencies = [
  "hashbrown",
+ "jiff",
  "jsonschema",
  "libc",
  "libm",

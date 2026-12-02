@@ -307,7 +307,10 @@ type_of <- function(x) {
   } else if (inherits(x, "Date")) {
     R8::type_date()
   } else if (inherits(x, "POSIXct")) {
-    R8::type_posixct()
+    zone <- attr(x, "tzone")
+    R8::type_posixct(
+      zone = if (length(zone) == 1L && nzchar(zone)) zone else NULL
+    )
   } else if (is.logical(x)) {
     R8::type_logical()
   } else if (is.integer(x)) {

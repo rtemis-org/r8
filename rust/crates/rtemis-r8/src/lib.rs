@@ -25,6 +25,8 @@
 //!   and its text in a host's syntax;
 //! - [`derive`](mod@derive): the traits behind `#[derive(R8)]`, which the
 //!   `macros` feature re-exports;
+//! - [`zone`]: the names of time zones, from the IANA database bundled in the
+//!   crate;
 //! - [`abi`]: the types of the interface between R8 and the compiled code of R
 //!   packages, which the crate `rtemis-r8-api` implements.
 //!
@@ -74,6 +76,7 @@ pub mod tree;
 pub mod update;
 pub mod validate;
 pub mod value_schema;
+pub mod zone;
 
 /// `#[derive(R8)]`, with the `macros` feature.
 #[cfg(feature = "macros")]

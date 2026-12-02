@@ -527,9 +527,9 @@ fn worded(key: &str, f: &Facts) -> Result<Option<String>> {
                         .to_string(),
                     "array" => "type_array(), or type_array(type_double()) for one element type"
                         .to_string(),
-                    "factor" => "type_factor()".to_string(),
+                    "factor" => "type_factor_open()".to_string(),
                     "Date" => "type_date()".to_string(),
-                    "POSIXct" => "type_posixct()".to_string(),
+                    "POSIXct" => "type_posixct_open()".to_string(),
                     base => format!("type_vec(type_{base}())"),
                 };
             format!(
@@ -985,7 +985,7 @@ fn template(key: &str) -> Option<&'static str> {
             "A dispatched position names an R8 type object or a class; the class of NULL is written as the string \"NULL\"."
         }
         "dispatched_position_type" => {
-            "A dispatched position names a field type of a base kind, without constraints: a scalar type or type_vec() of one, type_matrix(), type_array(), type_factor(), type_date(), or type_posixct()."
+            "A dispatched position names a field type of a base kind, without constraints: a scalar type or type_vec() of one, type_matrix(), type_array(), type_factor_open(), type_date(), or type_posixct_open()."
         }
         "dispatched_position_class" => {
             "A dispatched position names an R8 type object or a class: a string such as \"data.frame\", host_class(), or an S4 class object."
