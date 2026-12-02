@@ -319,8 +319,8 @@ static int is_symbols(SEXP x) {
 }
 
 // Whether `facts` is a list of the facts of columns of `names`, or NULL: each a
-// list of strings with the names `unit`, `description`, and `of`, and of `TRUE`
-// with the names `infinite` and `nan`.
+// list of strings with the names `unit`, `description`, `of`, and
+// `source_name`.
 static int is_facts(SEXP facts, SEXP names) {
   if (facts == R_NilValue) {
     return 1;
@@ -341,14 +341,9 @@ static int is_facts(SEXP facts, SEXP names) {
       // The facts of `ColumnFacts` in rust/crates/rtemis-r8/src/access.rs.
       int text = strcmp(key, "unit") == 0 || strcmp(key, "description") == 0 ||
                  strcmp(key, "of") == 0 || strcmp(key, "source_name") == 0;
-      int flag = strcmp(key, "infinite") == 0 || strcmp(key, "nan") == 0;
-      if (text && TYPEOF(v) == STRSXP && XLENGTH(v) == 1 && STRING_ELT(v, 0) != NA_STRING) {
-        continue;
+      if (!text || TYPEOF(v) != STRSXP || XLENGTH(v) != 1 || STRING_ELT(v, 0) == NA_STRING) {
+        return 0;
       }
-      if (flag && TYPEOF(v) == LGLSXP && XLENGTH(v) == 1 && LOGICAL(v)[0] == 1) {
-        continue;
-      }
-      return 0;
     }
   }
   return 1;

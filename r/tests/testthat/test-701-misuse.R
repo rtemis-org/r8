@@ -204,7 +204,7 @@ scenario(
   "a calculation gives values that the type of its source does not admit",
   situation = "A user standardizes a column that is declared to be at least 0, takes the logarithm of another, which gives NaN, and computes a column from two.",
   risk = "The calculation is an error that the user did not expect, or its result keeps a range, a rule, or a unit that is not its own.",
-  result = "A calculation is R's, and its result keeps nothing of its source: under another name, it is a column without a range, a rule, or a unit. A column of doubles is finite, so the NaN of the logarithm is refused. Where a result replaces the declared column, the error says so, and gives another name and r8to_raven(), whose replaced column has no unit.",
+  result = "A calculation is R's, and its result keeps nothing of its source: under another name, it is a column without a range, a rule, or a unit, whose doubles admit Inf and NaN as R's do, so the NaN of the logarithm is kept. Where a result replaces the declared column, the error says so, and gives another name and r8to_raven(), whose replaced column has no unit.",
   code = {
     Patients <- declare_in("f15", {
       new_table_type(
@@ -223,11 +223,9 @@ scenario(
     z <- (p$weight - mean(p$weight)) / sd(p$weight)
     p$weight_z <- z
     p$bmi <- p$weight / p$height^2
-    expect_error(
-      p$log_dose <- suppressWarnings(log(p$weight - 70)),
-      class = "r8_error_value_problems"
-    )
-    expect_identical(r8columns(p)$unit, c("kg", "m", NA, NA, NA))
+    p$log_dose <- suppressWarnings(log(p$weight - 70))
+    expect_identical(p$log_dose, c(NaN, log(10)))
+    expect_identical(r8columns(p)$unit, c("kg", "m", NA, NA, NA, NA))
     expect_error(p$weight <- z, class = "r8_error_value_problems")
     expect_error(p$auc <- c(0.4, NaN), class = "r8_error_value_problems")
     r <- r8to_raven(p)

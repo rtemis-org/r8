@@ -88,7 +88,10 @@ test_that("r8preview() of a summary, a map, and a filter leaves the rows it cann
   ch <- changed(s)
   expect_identical(ch$to, c("sex", NA, NA, "n", "m"))
   expect_identical(ch$change, c("kept", "dropped", "dropped", "added", "added"))
-  expect_identical(ch$type_to[4:5], c("optional integer", "optional double"))
+  expect_identical(
+    ch$type_to[4:5],
+    c("optional integer", "optional double [-Inf, Inf] or NaN")
+  )
   expect_identical(
     r8preview(r8summarize(r, list(n = calc(n()))))$rows_after,
     1L

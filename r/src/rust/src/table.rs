@@ -495,10 +495,8 @@ pub(crate) fn checked(
     if let Some(n) = compact_rows(fields) {
         set_rows(unsafe { draft.get() }, n);
     }
-    let errors = crate::rview::with_column_flags(crate::rview::flags_of(facts), || {
-        with_cache(|cache| {
-            validate_access(RView::Draft(unsafe { draft.get() }, ""), q, lookup, cache)
-        })
+    let errors = with_cache(|cache| {
+        validate_access(RView::Draft(unsafe { draft.get() }, ""), q, lookup, cache)
     });
     if !errors.is_empty() {
         return Ok(Err(errors));
@@ -614,10 +612,7 @@ fn r8_table_new(
             }]);
         };
         let xs = unsafe { columns.get() };
-        let flags = crate::rview::flags_of(unsafe { facts.get() });
-        let errors = crate::rview::with_column_flags(flags, || {
-            with_cache(|cache| validate_access(RView::Draft(xs, ""), &q, &*docs, cache))
-        });
+        let errors = with_cache(|cache| validate_access(RView::Draft(xs, ""), &q, &*docs, cache));
         if !errors.is_empty() {
             return problems(&errors);
         }
@@ -642,8 +637,8 @@ fn satisfies(def: &TableDef, names: &HashSet<&str>) -> bool {
         })
 }
 
-/// The facts of a value that becomes a raven: its own, and the units,
-/// descriptions, and flags `infinite` and `nan` that its type declares.
+/// The facts of a value that becomes a raven: its own, and the units and
+/// descriptions that its type declares.
 fn all_facts(h: &Held, names: &[&str]) -> Result<Robj> {
     let mut keys: Vec<String> = Vec::new();
     let mut of: Vec<Robj> = Vec::new();
@@ -659,20 +654,6 @@ fn all_facts(h: &Held, names: &[&str]) -> Result<Robj> {
         if !c.description.is_empty() {
             k.push("description");
             v.push(c.description.to_string().into());
-        }
-        // What a declared column of doubles admits beyond finite values, which
-        // a raven's column holds as its facts.
-        let inner = match &c.ty {
-            FieldType::Option { inner, .. } => inner.as_ref(),
-            t => t,
-        };
-        if let FieldType::Double(d) = inner {
-            for (flag, set) in [("infinite", d.infinite), ("nan", d.nan)] {
-                if set {
-                    k.push(flag);
-                    v.push(true.into());
-                }
-            }
         }
         if !k.is_empty() {
             let mut l: Robj = List::from_values(v).into();
@@ -1823,15 +1804,10 @@ pub(crate) fn replaced(
         open: def.open,
         rules: rules.into_boxed_slice(),
     };
-    // The flags of the columns kept, and those that `new_facts` gives the new.
     let kept = facts_without(h.facts, &changed);
-    let mut flags = crate::rview::flags_of(unsafe { kept.get() });
-    flags.extend(crate::rview::flags_of(new_facts));
-    let errors = crate::rview::with_column_flags(flags, || {
-        crate::rview::with_known_finite(known_finite, || {
-            with_cache(|cache| {
-                validate_field_access(RView::Draft(unsafe { draft.get() }, ""), &ty, lookup, cache)
-            })
+    let errors = crate::rview::with_known_finite(known_finite, || {
+        with_cache(|cache| {
+            validate_field_access(RView::Draft(unsafe { draft.get() }, ""), &ty, lookup, cache)
         })
     });
     if !errors.is_empty() {
@@ -2203,17 +2179,14 @@ fn renamed(x: &Robj, from: &Robj, to: &Robj) -> Result<Robj> {
             open: def.open,
             rules: rules.into_boxed_slice(),
         };
-        let errors =
-            crate::rview::with_column_flags(crate::rview::flags_of(unsafe { facts.get() }), || {
-                with_cache(|cache| {
-                    validate_field_access(
-                        RView::Draft(unsafe { draft.get() }, ""),
-                        &ty,
-                        &*h.docs,
-                        cache,
-                    )
-                })
-            });
+        let errors = with_cache(|cache| {
+            validate_field_access(
+                RView::Draft(unsafe { draft.get() }, ""),
+                &ty,
+                &*h.docs,
+                cache,
+            )
+        });
         if !errors.is_empty() {
             return problems(&errors);
         }
@@ -2635,13 +2608,9 @@ fn r8_table_columns(x: Robj) -> Result<List> {
             }
             None => {
                 ty.push(
-                    extra_type(
-                        h.column(i),
-                        k,
-                        &rtemis_r8::access::Access::column_facts(v, k).unwrap_or_default(),
-                    )
-                    .map(|t| rtemis_r8::ir::notation::notation(&t))
-                    .unwrap_or_default(),
+                    extra_type(h.column(i), k)
+                        .map(|t| rtemis_r8::ir::notation::notation(&t))
+                        .unwrap_or_default(),
                 );
                 let f = rtemis_r8::access::Access::column_facts(v, k).unwrap_or_default();
                 unit.push(f.unit);
@@ -2847,12 +2816,6 @@ fn r8_key_facts(x: Robj, by: Robj) -> Result<Robj> {
                 parts.push((name, Robj::from(t)));
             }
         }
-        let own_facts = crate::rview::list_member(h.facts, k);
-        for flag in ["infinite", "nan"] {
-            if let Some(f) = own_facts.and_then(|f| crate::rview::list_member(f, flag)) {
-                parts.push((flag, own(f)));
-            }
-        }
         if parts.is_empty() {
             continue;
         }
@@ -2887,7 +2850,7 @@ fn r8_table_schema(x: Robj) -> Result<Robj> {
             continue;
         }
         let f = rtemis_r8::access::Access::column_facts(v, k).unwrap_or_default();
-        let ty = extra_type(h.column(i), k, &f)?;
+        let ty = extra_type(h.column(i), k)?;
         columns.push(rtemis_r8::ir::ColumnDef {
             field: rtemis_r8::ir::FieldDef {
                 name: rtemis_r8::name::Name::column(&**k).map_err(|e| fail(e.to_string()))?,
@@ -2917,9 +2880,8 @@ fn r8_table_schema(x: Robj) -> Result<Robj> {
 /// The type of the extra column `col`, named `k`, as `r8schema()` and
 /// `r8columns()` state it: the type its vector holds as a raven's column, a
 /// factor with every level of the column, also one that no row holds.
-fn extra_type(col: SEXP, k: &str, facts: &rtemis_r8::access::ColumnFacts) -> Result<FieldType> {
+fn extra_type(col: SEXP, k: &str) -> Result<FieldType> {
     let ty = crate::rview::infer_column(col)
-        .map(|t| crate::rview::with_flags(t, (facts.infinite, facts.nan)))
         .ok_or_else(|| fail(format!("column `{k}` has no type of a column")))?;
     Ok(match ty {
         FieldType::Option { inner, .. } if matches!(*inner, FieldType::Factor { .. }) => {
@@ -3114,20 +3076,6 @@ fn bound(xs: &List) -> Result<Robj> {
                     .and_then(|t| string_elt(t, 0))
                     .map(std::borrow::Cow::into_owned)
             };
-            // The flags of a column of doubles, which types state.
-            let flag = |facts: SEXP, column: &str, name: &str| {
-                crate::rview::flags_of(facts)
-                    .get(column)
-                    .is_some_and(|f| if name == "infinite" { f.0 } else { f.1 })
-            };
-            if let Some((column, f)) = first.names.iter().find_map(|n| {
-                ["infinite", "nan"]
-                    .into_iter()
-                    .find(|f| flag(first.facts, n, f) != flag(h.facts, n, f))
-                    .map(|f| (n, f))
-            }) {
-                return Ok(differing(k, column, f));
-            }
             let differs = first.names.iter().find_map(|n| {
                 ["unit", "description", "of", "source_name"]
                     .into_iter()
@@ -3198,15 +3146,13 @@ fn bound(xs: &List) -> Result<Robj> {
             open: false,
             rules: Box::default(),
         };
-        let errors = crate::rview::with_column_flags(crate::rview::flags_of(first.facts), || {
-            with_cache(|cache| {
-                validate_field_access(
-                    RView::Draft(unsafe { draft.get() }, ""),
-                    &ty,
-                    &*first.docs,
-                    cache,
-                )
-            })
+        let errors = with_cache(|cache| {
+            validate_field_access(
+                RView::Draft(unsafe { draft.get() }, ""),
+                &ty,
+                &*first.docs,
+                cache,
+            )
         });
         if !errors.is_empty() {
             return problems(&errors);
@@ -4076,12 +4022,33 @@ fn r8_table_kinds(x: Robj, exprs: Robj, summary: bool, flags: Robj) -> Result<Ro
             Kind::Date => FieldType::Date,
             Kind::DateTime => FieldType::Posixct,
         };
-        let ty = crate::rview::with_flags(
-            FieldType::Option {
-                inner: Box::new(base),
-            },
-            (flag(i, "infinite"), flag(i, "nan")),
-        );
+        // A computed column of doubles is the most permissive, or admits
+        // what the flags of its `type =` state.
+        let base = match base {
+            FieldType::Double(_) if flag(i, "infinite") || flag(i, "nan") => {
+                FieldType::Double(rtemis_r8::ir::DoubleType {
+                    infinite: flag(i, "infinite"),
+                    nan: flag(i, "nan"),
+                    ..Default::default()
+                })
+            }
+            other => other,
+        };
+        let ty = rtemis_r8::access::permissive(&FieldType::Option {
+            inner: Box::new(base.clone()),
+        });
+        let ty = match base {
+            FieldType::Double(d) if d.infinite || d.nan => {
+                if d.infinite && d.nan {
+                    ty
+                } else {
+                    FieldType::Option {
+                        inner: Box::new(FieldType::Double(d)),
+                    }
+                }
+            }
+            _ => ty,
+        };
         types.push(rtemis_r8::ir::notation::notation(&ty));
         units.push(unit);
     }
@@ -4112,10 +4079,9 @@ fn r8_column_types(columns: Robj) -> Robj {
     } else {
         0
     };
-    let none = rtemis_r8::access::ColumnFacts::default();
     (0..n)
         .map(|i| {
-            extra_type(unsafe { VECTOR_ELT(l, i as R_xlen_t) }, "", &none).map_or_else(
+            extra_type(unsafe { VECTOR_ELT(l, i as R_xlen_t) }, "").map_or_else(
                 |_| Rstr::na(),
                 |t| Rstr::from(rtemis_r8::ir::notation::notation(&t)),
             )

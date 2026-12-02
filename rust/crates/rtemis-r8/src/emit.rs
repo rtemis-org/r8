@@ -1129,28 +1129,19 @@ impl<'l, S: Sink> Emitter<'l, S> {
             return self.table_members(&def.columns, def.open, v, extra, true);
         }
         // The digest covers the cells, the names, and the kinds of the columns;
-        // the order, the units, and what the columns of doubles admit beyond
-        // finite values (`"$admits"`) of the extra ones stand beside it.
+        // the order, the units, and the types that the extra ones store
+        // (`"$types"`) stand beside it.
         let hex = digest_hex(|h| table_binary_access(&def.columns, def.open, v, h));
         let extras = crate::access::extra_columns(&def.columns, def.open, v);
         let units: serde_json::Map<String, Value> = extras
             .iter()
             .filter_map(|(k, _, f)| Some((k.to_string(), Value::from(f.unit.clone()?))))
             .collect();
-        let admits: serde_json::Map<String, Value> = extras
+        let types: serde_json::Map<String, Value> = extras
             .iter()
-            .filter_map(|(k, ft, _)| match unwrap_option(ft) {
-                FieldType::Double(d) if d.infinite || d.nan => {
-                    let mut of = Vec::new();
-                    if d.infinite {
-                        of.push("infinite");
-                    }
-                    if d.nan {
-                        of.push("nan");
-                    }
-                    Some((k.to_string(), Value::from(of)))
-                }
-                _ => None,
+            .filter_map(|(k, _, f)| {
+                let t = f.ty.as_ref()?;
+                Some((k.to_string(), serde_json::to_value(t).ok()?))
             })
             .collect();
         let mut members: Vec<(String, Value)> =
@@ -1162,8 +1153,8 @@ impl<'l, S: Sink> Emitter<'l, S> {
         if !units.is_empty() {
             members.push(("$units".into(), Value::Object(units)));
         }
-        if !admits.is_empty() {
-            members.push(("$admits".into(), Value::Object(admits)));
+        if !types.is_empty() {
+            members.push(("$types".into(), Value::Object(types)));
         }
         if let Some((k, t)) = extra {
             members.push((k, Value::from(t)));

@@ -545,8 +545,8 @@ col_name <- function(e, env) {
 #'
 #' @param expr Expression: The expression, over the columns of a table.
 #' @param type Optional `r8_field_type`: `type_double(infinite = TRUE)`, with no
-#'   bounds, or `type_option()` of it, which admits the infinite values that the
-#'   expression gives in a column of doubles, finite otherwise.
+#'   bounds, or `type_option()` of it. A computed column of doubles admits
+#'   infinite values and NaN.
 #'
 #' @return An `r8_calc`.
 #'

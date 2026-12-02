@@ -14,9 +14,7 @@ holds the row names, as R stores them.}
 
 \item{drop_rownames}{Logical: Drop row names other than the default integers.}
 
-\item{types}{Optional named list: For a column of doubles by name,
-\code{type_double()} with \code{infinite = TRUE}, \code{nan = TRUE}, or both, which admits
-those values in it. A raven's column of doubles is finite otherwise.}
+\item{types}{Optional named list: A field type for each column by name.}
 }
 \value{
 A value of \code{R8::Raven}.
@@ -24,8 +22,9 @@ A value of \code{R8::Raven}.
 \description{
 Converts a value that gives named columns (\link{Tabular}) to a raven: a data frame,
 a tibble, a data.table, an R8 table, or an object of another class with an impl
-of \code{Tabular}. An R8 table keeps the units, the descriptions, and what its
-columns of doubles admit. A table holds no row names:
+of \code{Tabular}. An R8 table keeps the units and the descriptions of its columns.
+Each column of a raven has the most permissive type of its R vector: optional,
+and, for doubles, admitting \code{Inf} and \code{NaN}. A table holds no row names:
 \code{r8to_raven()} takes a data frame whose row names are the default integers,
 the compact form or \code{1:n}, refuses any other, and keeps them in a new first
 column, or drops them. \code{do.call(Raven, cols)} takes a named list of columns.
@@ -34,9 +33,6 @@ column, or drops them. \code{do.call(Raven, cols)} takes a named list of columns
 r8to_raven(iris)
 r8to_raven(mtcars, rownames_to = "model")
 r8to_raven(iris[51:53, ], drop_rownames = TRUE)
-r8to_raven(
-  data.frame(ratio = c(1, Inf)),
-  types = list(ratio = type_double(infinite = TRUE))
-)
+r8to_raven(data.frame(ratio = c(1, Inf, NaN)))
 
 }

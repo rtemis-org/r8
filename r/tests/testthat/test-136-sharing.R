@@ -433,8 +433,7 @@ test_that("elements and extremes of a read are those of the vector", {
     numeric()
   )) {
     r <- r8to_raven(
-      data.frame(x = x, y = as.integer(is.na(x))),
-      types = list(x = type_double(infinite = TRUE, nan = TRUE))
+      data.frame(x = x, y = as.integer(is.na(x)))
     )
     expect_identical(suppressWarnings(min(r$x)), suppressWarnings(min(x)))
     expect_identical(suppressWarnings(max(r$x)), suppressWarnings(max(x)))

@@ -313,10 +313,6 @@ test_that("an extra column has any name and any of the column types", {
       f = factor(c("u", NA, "v"), levels = c("v", "u"), ordered = TRUE),
       d = as.Date(c("2026-01-01", NA, "2026-02-01")),
       t = as.POSIXct(c(0, NA, 1.5), tz = "UTC")
-    ),
-    types = list(
-      `Age (years)` = type_double(infinite = TRUE),
-      Sepal.Length = type_double(nan = TRUE)
     )
   )
   expect_identical(
@@ -483,7 +479,7 @@ test_that("the columns of a table have units and descriptions", {
   expect_identical(
     r8columns(r8to_raven(iris))$type,
     c(
-      rep("optional double", 4L),
+      rep("optional double [-Inf, Inf] or NaN", 4L),
       "optional factor {\"setosa\", \"versicolor\", \"virginica\"}"
     )
   )
@@ -1200,7 +1196,7 @@ test_that("r8schema() of a table gives its columns, which declare a table type",
     expect_s3_class(r8convert(d, Iris), "schema1::Iris")
     expect_identical(r8schema(Iris), Iris)
     expect_true(
-      "  Sepal.Length: optional double [cm]" %in%
+      "  Sepal.Length: optional double [-Inf, Inf] or NaN [cm]" %in%
         format(Iris)
     )
     expect_true("    The species." %in% format(Iris))
@@ -1285,64 +1281,22 @@ test_that("a table holds no row names, and r8to_raven() keeps or drops them", {
   )
 })
 
-test_that("a raven's column of doubles is finite unless a call admits more", {
+test_that("a raven's column of doubles admits Inf and NaN", {
   d <- data.frame(ratio = c(1, Inf, NaN), b = c(2, 3, 4))
-  e <- expect_error(r8to_raven(d), class = "r8_error_value_problems")
-  expect_match(
-    conditionMessage(e),
-    "Suggestion: r8to_raven(x, types = list(ratio = type_double(infinite = TRUE, nan = TRUE))) admits these values in a raven",
-    fixed = TRUE
-  )
-  types <- list(ratio = type_double(infinite = TRUE, nan = TRUE))
-  r <- r8to_raven(d, types = types)
+  permissive <- "optional double [-Inf, Inf] or NaN"
+  r <- r8to_raven(d)
   expect_identical(r$ratio, d$ratio)
-  expect_identical(
-    r8columns(r)[["type"]],
-    c("optional double [-Inf, Inf] or NaN", "optional double")
-  )
-  # Operations, documents, saved values, and the hash keep the flags.
-  expect_identical(
-    r8columns(r[2:3, ])[["type"]][[1L]],
-    "optional double [-Inf, Inf] or NaN"
-  )
-  expect_true(r8equal(r8from_json(R8::Raven, r8to_json(r)), r))
-  expect_true(r8equal(unserialize(serialize(r, NULL)), r))
-  plain <- Raven(ratio = c(1, 2, 3), b = c(2, 3, 4))
-  expect_false(identical(
-    r8hash(r8to_raven(plain, types = types)),
-    r8hash(plain)
-  ))
-  expect_error(rbind(r, plain), class = "r8_error_bind_column")
-  # A replaced column is finite again.
-  expect_error(
-    {
-      r$ratio <- c(1, Inf, 2)
-    },
-    class = "r8_error_value_problems"
-  )
-  # A computed column admits infinite values with calc(type = ).
+  expect_identical(r8columns(r)[["type"]], rep(permissive, 2L))
+  # A column computed without a type is the same.
   x <- Raven(v = c(1, 1000))
-  expect_error(
-    r8set(x, list(e = calc(exp(v)))),
-    class = "r8_error_value_problems"
+  expect_identical(r8set(x, list(e = calc(exp(v))))$e, c(exp(1), Inf))
+  # A type equal to the most permissive type of its kind stores nothing.
+  plain <- Raven(ratio = c(1, NA, 3), b = c(2, 3, 4))
+  same <- r8to_raven(
+    plain,
+    types = list(ratio = type_option(type_double(infinite = TRUE, nan = TRUE)))
   )
-  y <- r8set(x, list(e = calc(exp(v), type = type_double(infinite = TRUE))))
-  expect_identical(y$e, c(exp(1), Inf))
-  # Over many blocks, an infinity in the last row of a computed column, and
-  # one in row 130 of a vector, are refused; a missing cell is kept.
-  n <- 10000L
-  expect_error(
-    r8set(Raven(v = c(rep(1, n - 1L), 1000)), list(e = calc(exp(v)))),
-    class = "r8_error_value_problems"
-  )
-  y <- r8set(Raven(v = c(rep(1, n - 1L), NA)), list(e = calc(v + 1)))
-  expect_identical(y$e, c(rep(2, n - 1L), NA))
-  z <- rep(1, 200L)
-  z[[130L]] <- Inf
-  expect_error(
-    r8set(Raven(v = rep(1, 200L)), list(z = z)),
-    class = "r8_error_value_problems"
-  )
+  expect_identical(r8hash(same), r8hash(plain))
   # A column of texts that R marks as ASCII is read from the marks; one with
   # another string is read string by string, so bytes that are no text are
   # refused, and Latin-1 is text.
@@ -1370,17 +1324,31 @@ test_that("a raven's column of doubles is finite unless a call admits more", {
     "not_flag_infinite"
   )
   bad(
-    calc(exp(v), type = type_double(min = 0)),
-    "not_flag_infinite"
-  )
-  bad(
-    r8to_raven(d, types = list(nope = type_double(nan = TRUE))),
+    r8to_raven(d, types = list(nope = type_double())),
     "unknown_column"
   )
-  bad(
-    r8to_raven(d, types = list(ratio = type_double(min = 0))),
-    "not_flags_type"
+  bad(r8to_raven(d, types = list(ratio = 1)), "not_field_type")
+})
+
+test_that("a raven keeps a column type that says less than its vector's", {
+  skip("The storage of column types: class-system plan, item 14, step (a)")
+  d <- data.frame(ratio = c(1, Inf, NaN), b = c(2, 3, 4))
+  permissive <- "optional double [-Inf, Inf] or NaN"
+  # A type that says less refuses them; operations, documents, saved values,
+  # and the hash keep it.
+  finite <- list(ratio = type_option(type_double()))
+  expect_error(r8to_raven(d, types = finite), class = "r8_error_value_problems")
+  f <- r8to_raven(
+    data.frame(ratio = c(1, NA, 3), b = c(2, 3, 4)),
+    types = finite
   )
+  expect_identical(r8columns(f)[["type"]], c("optional double", permissive))
+  expect_identical(r8columns(f[2:3, ])[["type"]][[1L]], "optional double")
+  expect_true(r8equal(r8from_json(R8::Raven, r8to_json(f)), f))
+  expect_true(r8equal(unserialize(serialize(f, NULL)), f))
+  plain <- Raven(ratio = c(1, NA, 3), b = c(2, 3, 4))
+  expect_false(identical(r8hash(f), r8hash(plain)))
+  expect_error(rbind(f, plain), class = "r8_error_bind_column")
 })
 
 test_that("a table of 64 columns or more prints", {

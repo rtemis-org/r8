@@ -30,8 +30,7 @@ visits <- function() {
       at = as.POSIXct("2020-01-01", tz = "UTC") + c(0, 1, 2, NA, 4.25, 5),
       smoker = c(TRUE, FALSE, NA, TRUE, FALSE, TRUE),
       n = c(1L, NA, 3L, 4L, 5L, 6L)
-    ),
-    types = list(age = type_double(nan = TRUE))
+    )
   )
 }
 
@@ -67,7 +66,7 @@ test_that("a rule on numbers keeps what R's condition keeps", {
     s = sample(c(NA, "a", "bb", "\u00e9"), n, TRUE),
     f = factor(sample(c(NA, "u", "v"), n, TRUE))
   )
-  r <- r8to_raven(d, types = list(y = type_double(infinite = TRUE, nan = TRUE)))
+  r <- r8to_raven(d)
   same <- function(rule, rows) expect_identical(kept(r, rule), which(rows))
   same(rule(x > 0.5), d$x > 0.5)
   same(rule(x + y * 2 >= i), d$x + d$y * 2 >= d$i)

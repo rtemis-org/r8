@@ -348,11 +348,48 @@ pub struct ColumnFacts {
     /// The name that the column had before a cleaning of names
     /// (`name::clean`), where the cleaning keeps it.
     pub source_name: Option<String>,
-    /// The column of doubles admits infinite values, which an extra column of
-    /// doubles does not without it.
-    pub infinite: bool,
-    /// The column of doubles admits NaN.
-    pub nan: bool,
+    /// The column's type where it was given and differs from the most
+    /// permissive type of the column's kind, which a column without one has
+    /// ([`permissive`]).
+    pub ty: Option<crate::ir::FieldType>,
+}
+
+/// The type within `type_option()`, or `t`.
+fn unwrap_type_option(t: &crate::ir::FieldType) -> &crate::ir::FieldType {
+    match t {
+        crate::ir::FieldType::Option { inner } => inner,
+        other => other,
+    }
+}
+
+/// The most permissive type of a column of the kind of `t`, a column's type:
+/// `type_option()` of the kind, a double admitting infinite values and NaN, a
+/// factor of any levels, a text of any value.
+pub fn permissive(t: &crate::ir::FieldType) -> crate::ir::FieldType {
+    use crate::ir::FieldType as F;
+    let base = match unwrap_type_option(t) {
+        F::Double(_) => F::Double(crate::ir::DoubleType {
+            infinite: true,
+            nan: true,
+            ..Default::default()
+        }),
+        F::Integer(_) => F::Integer(Default::default()),
+        F::Character(_) => F::Character(Default::default()),
+        F::Factor { ordered, .. } => F::Factor {
+            levels: None,
+            ordered: *ordered,
+        },
+        other => other.clone(),
+    };
+    F::Option {
+        inner: Box::new(base),
+    }
+}
+
+/// The type of a column that facts store: `t`, or `None` where `t` is the most
+/// permissive type of its kind, which no fact holds.
+pub fn stored_type(t: crate::ir::FieldType) -> Option<crate::ir::FieldType> {
+    (t != permissive(&t)).then_some(t)
 }
 
 /// A column of a table as the checks of facts read it: its name, whether it
@@ -406,7 +443,11 @@ impl ColumnFacts {
             return Some(FactFault::SourceNameBlank);
         }
         let own = columns.iter().find(|c| c.name == name);
-        if (self.infinite || self.nan) && own.is_some_and(|c| !c.double) {
+        let double_type = self
+            .ty
+            .as_ref()
+            .is_some_and(|t| matches!(unwrap_type_option(t), crate::ir::FieldType::Double(_)));
+        if double_type && own.is_some_and(|c| !c.double) {
             return Some(FactFault::FlagsNotDouble);
         }
         let of = self.of.as_deref()?;
