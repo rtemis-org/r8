@@ -114,6 +114,11 @@ argument_abort <- function(key, res, env) {
     envir = env,
     ifnotfound = list(NULL)
   )
+  # One argument of the wrong kind of object at its root, which the record
+  # words by its class and size.
+  root <- length(params) == 1L &&
+    identical(errors[["code"]], "not_implementor") &&
+    identical(errors[["path"]], paste0("/", params))
   value_abort(
     "Invalid arguments of",
     paste0(key_method(key), "()"),
@@ -121,7 +126,8 @@ argument_abort <- function(key, res, env) {
     inputs = inputs,
     key = "value_problems_argument",
     fun = key,
-    closing = res[["suggestions"]]
+    closing = res[["suggestions"]],
+    wrong_kind = if (root) list(argument = params, value = inputs[[params]])
   )
 } # /R8::argument_abort
 

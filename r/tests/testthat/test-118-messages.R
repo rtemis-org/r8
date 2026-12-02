@@ -505,3 +505,30 @@ test_that("a call that no method serves names the nearest methods and what diffe
     )
   })
 })
+
+test_that("an argument that is no R8 table reads the same in a plain and a typed export", {
+  plain <- expect_error(r8columns(iris), class = "r8_error_not_r8_table")
+  expect_identical(
+    conditionMessage(plain),
+    paste0(
+      "`x` is a `data.frame` of 150 rows and 5 columns, not an R8 table. [not_r8_table]\n",
+      "  Expected:   an R8 table (a value of a type that implements `R8::Table`), such as r8to_raven(data)\n",
+      "  Received:   a `data.frame` of 150 rows and 5 columns\n",
+      "  Suggestion: r8to_raven(x) makes a raven, an R8 table, of a data frame"
+    )
+  )
+  typed <- expect_error(
+    r8select(iris, "a"),
+    class = "r8_error_value_problems_argument"
+  )
+  expect_identical(
+    conditionMessage(typed),
+    paste0(
+      "`x` is a `data.frame` of 150 rows and 5 columns, not an R8 table. [value_problems_argument]\n",
+      "  `x` [not_implementor]\n",
+      "    Expected:   an R8 table (a value of a type that implements `R8::Table`)\n",
+      "    Received:   a `data.frame` of 150 rows and 5 columns\n",
+      "  Suggestion: r8to_raven(x) makes a raven, an R8 table, of a data frame"
+    )
+  )
+})

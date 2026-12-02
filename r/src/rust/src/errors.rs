@@ -1424,7 +1424,7 @@ fn value_problems(key: &str, f: &Facts) -> Result<rtemis_r8::diagnostic::Diagnos
         }
     }
     let at = |v: &[Option<String>], i: usize| v.get(i).cloned().flatten();
-    let items: Vec<Item> = (0..code.len())
+    let mut items: Vec<Item> = (0..code.len())
         .map(|i| Item {
             subject: at(&subject, i).unwrap_or_default(),
             place: at(&place, i),
@@ -1440,6 +1440,13 @@ fn value_problems(key: &str, f: &Facts) -> Result<rtemis_r8::diagnostic::Diagnos
                 .unwrap_or_default(),
         })
         .collect();
+    // A typed argument that is no R8 table, or no tabular value, refused at its
+    // root: the facts of a wrong kind of object word it, its headline, its
+    // Received, and its suggestions, as a plain export's record does.
+    let wrong = wrong_kind(key, &items, f);
+    if let Some(w) = &wrong {
+        items[0].received = Some(w.received.words(&rtemis_r8::problem::RSyntax));
+    }
     let groups = grouped(&items);
     let what = f.text("what")?;
     let from = match (f.named("assign_op")?, f.named("source")?) {
@@ -1450,7 +1457,10 @@ fn value_problems(key: &str, f: &Facts) -> Result<rtemis_r8::diagnostic::Diagnos
         (None, Some(s)) => Some(s),
         (None, None) => None,
     };
-    let head = if key == "value_problems_argument" {
+    let head = if let Some(w) = &wrong {
+        use rtemis_r8::diagnostic::Refusal;
+        w.headline(&rtemis_r8::problem::RSyntax)
+    } else if key == "value_problems_argument" {
         arguments_headline(&items, &rtemis_r8::problem::RSyntax)
     } else if key == "value_problems_option" {
         options_headline(&items)
@@ -1535,9 +1545,49 @@ fn value_problems(key: &str, f: &Facts) -> Result<rtemis_r8::diagnostic::Diagnos
         detail: (!lines.is_empty()).then_some(lines),
         expected: None,
         received: None,
-        suggestions: texts.into_iter().map(Suggestion::words).collect(),
+        suggestions: wrong
+            .iter()
+            .flat_map(|w| {
+                use rtemis_r8::diagnostic::Refusal;
+                w.suggestions(&rtemis_r8::problem::RSyntax)
+            })
+            .chain(texts.into_iter().map(Suggestion::words))
+            .collect(),
         problems,
         cause: None,
+    })
+}
+
+/// The facts of a wrong kind of object of the one problem of a call's
+/// arguments, where it is `not_implementor` of `R8::Table` or `R8::Tabular`
+/// at an argument's root and R gives `wrong_kind`, the argument's name and
+/// value; `None` otherwise.
+fn wrong_kind(
+    key: &str,
+    items: &[rtemis_r8::diagnostic::problems::Item],
+    f: &Facts,
+) -> Option<rtemis_r8::diagnostic::facts::WrongKind> {
+    use rtemis_r8::diagnostic::facts::{Takes, WrongKind, implementor_expected};
+    let [item] = items else { return None };
+    if key != "value_problems_argument" || item.code != "not_implementor" || item.place.is_some() {
+        return None;
+    }
+    let takes = [(Takes::Table, "R8::Table"), (Takes::Tabular, "R8::Tabular")]
+        .into_iter()
+        .find(|(_, t)| item.expected == implementor_expected(t))?
+        .0;
+    let given = f
+        .get("wrong_kind")
+        .ok()
+        .filter(|g| !crate::rview::is_null(*g))?;
+    let argument = crate::rview::list_member(given, "argument")
+        .and_then(crate::rview::first_string)?
+        .into_owned();
+    let value = crate::rview::list_member(given, "value").unwrap_or_else(crate::rview::nil);
+    Some(WrongKind {
+        argument,
+        takes,
+        received: crate::diagnostic::received_of(value),
     })
 }
 

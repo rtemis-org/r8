@@ -732,6 +732,9 @@ problems_data <- function(errors) {
 #'   names.
 #' @param fun Optional character: The qualified name of the function that
 #'   refused, the condition's `function`.
+#' @param wrong_kind Optional list: `argument` and `value`, an argument of a
+#'   typed call refused at its root as no R8 table, whose record names its class
+#'   and size.
 #'
 #' @return Does not return; signals the error of `key`, whose field `problems`
 #'   holds `problems_data(errors)`.
@@ -754,7 +757,8 @@ value_abort <- function(
   flags = NULL,
   column = NULL,
   column_of = NULL,
-  fun = NULL
+  fun = NULL,
+  wrong_kind = NULL
 ) {
   errors[["hint"]] <- hints <- r8_input_hints(errors, inputs, table)
   r8_fail(
@@ -774,6 +778,7 @@ value_abort <- function(
     column_of = column_of,
     closing = closing,
     `function` = fun,
+    wrong_kind = wrong_kind,
     data = list(problems = problems_data(errors))
   )
 } # /R8::value_abort

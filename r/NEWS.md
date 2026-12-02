@@ -1,6 +1,6 @@
 # R8 0.7.0
 
-- A value that a parameter of `type_dyn(Trait)` refuses is described in plain words, then by its trait: `an R8 table (a value of a type that implements R8::Table)`; an argument that is no R8 table, such as a data frame, raises `not_r8_table` with `r8to_raven(x)`.
+- A value that a parameter of `type_dyn(Trait)` refuses is described in plain words, then by its trait: `an R8 table (a value of a type that implements R8::Table)`; an argument that is no R8 table, such as a data frame, raises `not_r8_table` with `r8to_raven(x)`, and a typed function such as `r8select()` names its class, its size, and the same suggestion.
 - `r8drop()` is a typed function, `R8::drop`, whose body is in Rust: a call takes about half the time, and a column named twice fails its declared type.
 - `r8select()` is a typed function, `R8::select`, whose body is in Rust: `print(r8select)` shows its types, `r8to_json_schema(r8select)` writes its schema, and a call takes about a third of the time. A column asked for twice, an argument that is no table, and positions in place of names fail as typed arguments, with the names at those positions as the suggestion.
 - Data name R8's functions by their qualified names, as records do, and text by their names in R: the root node of a plan of `r8explain()` and `r8bench()` has the kind `R8::map`, `R8::summarize`, or `R8::set`, and a plan's format is 2; the kind that the function `begin()` of a progress hook receives, and the `caller` of a message event, are `R8::map`.
