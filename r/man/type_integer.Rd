@@ -9,7 +9,8 @@ type_integer(
   max = NULL,
   exclusive_min = NULL,
   exclusive_max = NULL,
-  values = NULL
+  values = NULL,
+  whole_doubles = FALSE
 )
 }
 \arguments{
@@ -26,15 +27,24 @@ with \code{max}, it breaks the rule \code{max_side} and raises
 \code{value_problems_argument}.}
 
 \item{values}{Optional Integer: The admitted values.}
+
+\item{whole_doubles}{Logical: If TRUE, a double of whole numbers in range
+is a form of the value, stored as integers without a message.}
 }
 \value{
 An \code{r8_field_type}.
 }
 \description{
-An integer from -2147483647 to 2147483647. A double given for an integer
-field converts when it is a whole number in range.
+An integer from -2147483647 to 2147483647. A double whose elements are
+finite, whole, and in range is stored as integers, and the change prints
+an \code{r8_conversion} message (\code{stored_as_integer}); a double of another
+element is refused. \code{whole_doubles = TRUE} declares the conversion, which
+is then made without a message: the type of a count that R code often
+writes as \code{10} rather than \code{10L}. \code{-0} is stored as \code{0L}, and \code{NA_real_} as
+\code{NA_integer_} where the type admits a missing value.
 }
 \examples{
 type_integer(min = 1L)
+type_integer(min = 0L, whole_doubles = TRUE)
 
 }

@@ -4,7 +4,12 @@
 \alias{type_posixct_open}
 \title{Date-time field type of any zone}
 \usage{
-type_posixct_open()
+type_posixct_open(round_to_microsecond = FALSE)
+}
+\arguments{
+\item{round_to_microsecond}{Logical: If TRUE, a date-time below the
+microsecond is rounded to the nearest microsecond without a message, as
+for \code{\link[=type_posixct]{type_posixct()}}.}
 }
 \value{
 An \code{r8_field_type}.

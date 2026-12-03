@@ -20,7 +20,7 @@ m <- Raven(
 )
 spread <- declared(new_function(
   "spread",
-  function(x = arg_vec(type_double())) max(x) - min(x),
+  function(x = arg(type_vec(type_double()))) max(x) - min(x),
   return_type = type_double()
 ))
 
@@ -125,7 +125,7 @@ test_that("each table function of the expression leaves its plan", {
 test_that("a map over the items of a list leaves its plan", {
   plus <- declared(new_function(
     "plus",
-    function(x = arg_double()) {
+    function(x = arg(type_double())) {
       if (x > 2) stop("over two") else x + 1
     },
     return_type = type_double()
@@ -152,7 +152,7 @@ test_that("a map over the items of a list leaves its plan", {
   got <- NULL
   slow_plus <- declared(new_function(
     "slow_plus",
-    function(x = arg_double()) {
+    function(x = arg(type_double())) {
       Sys.sleep(0.1)
       if (x > 2) stop("over two") else x + 1
     },
@@ -190,7 +190,7 @@ test_that("a progress hook with stages() takes the run's plan before end()", {
   m2 <- Raven(combo = rep(1:20, each = 10L), v = c(rep(0, 190), rep(1, 10)))
   slow <- declared(new_function(
     "slow",
-    function(x = arg_vec(type_double())) {
+    function(x = arg(type_vec(type_double()))) {
       Sys.sleep(0.02)
       if (x[[1L]] > 0.5) stop("too high") else sum(x)
     },

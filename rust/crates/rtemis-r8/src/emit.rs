@@ -492,7 +492,7 @@ fn element_tag(ft: &FieldType) -> (u8, &FieldType) {
         FieldType::Double(_) => 3,
         FieldType::Character(_) => 4,
         FieldType::Date => 5,
-        FieldType::Posixct { .. } | FieldType::PosixctOpen => 6,
+        FieldType::Posixct { .. } | FieldType::PosixctOpen { .. } => 6,
         FieldType::Factor { .. } | FieldType::FactorOpen { .. } => 7,
         _ => 0,
     };
@@ -850,7 +850,7 @@ impl<'l, S: Sink> Emitter<'l, S> {
                 self.w.string(&base64_encode(&b));
             }
             FieldType::Date => self.w.string(&date_text(v.date().unwrap_or(0))),
-            FieldType::Posixct { .. } | FieldType::PosixctOpen => {
+            FieldType::Posixct { .. } | FieldType::PosixctOpen { .. } => {
                 self.w.string(&datetime_text(v.datetime().unwrap_or(0)))
             }
             FieldType::Factor { .. } | FieldType::FactorOpen { .. } => {
@@ -961,7 +961,7 @@ impl<'l, S: Sink> Emitter<'l, S> {
                 | FieldType::Character(_)
                 | FieldType::Date
                 | FieldType::Posixct { .. }
-                | FieldType::PosixctOpen
+                | FieldType::PosixctOpen { .. }
         ) {
             self.w.begin_array();
             for i in 0..n {

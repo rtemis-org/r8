@@ -105,6 +105,10 @@ pub struct IntegerType {
     pub upper: Option<Bound<i32>>,
     /// The admitted values, when the domain is a closed set.
     pub values: Option<Box<[i32]>>,
+    /// A double whose elements are finite, whole, and within the domain is a
+    /// form of the value, stored as integers without a change to report: the
+    /// declaration states the conversion. spec: R8/class-system#ir-document
+    pub whole_doubles: bool,
 }
 
 impl IntegerType {
@@ -166,6 +170,10 @@ struct IntegerTypeJson {
     /// The admitted values, when the domain is a closed set.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     values: Option<Box<[i32]>>,
+    #[serde(default, skip_serializing_if = "is_false")]
+    /// A double whose elements are finite, whole, and within -2147483647 to
+    /// 2147483647 is a form of the value, stored as integers.
+    whole_doubles: bool,
 }
 
 impl TryFrom<IntegerTypeJson> for IntegerType {
@@ -175,6 +183,7 @@ impl TryFrom<IntegerTypeJson> for IntegerType {
             lower: side(j.min, j.exclusive_min, ("min", "exclusive_min"))?,
             upper: side(j.max, j.exclusive_max, ("max", "exclusive_max"))?,
             values: j.values,
+            whole_doubles: j.whole_doubles,
         })
     }
 }
@@ -189,6 +198,7 @@ impl From<IntegerType> for IntegerTypeJson {
             exclusive_min,
             exclusive_max,
             values: t.values,
+            whole_doubles: t.whole_doubles,
         }
     }
 }
@@ -232,6 +242,10 @@ pub struct DoubleType {
     pub nan: bool,
     /// The admitted values.
     pub values: Option<Box<[f64]>>,
+    /// Integers are a form of the value, stored as doubles without a change to
+    /// report: the declaration states the conversion.
+    /// spec: R8/class-system#ir-document
+    pub integers: bool,
 }
 
 impl DoubleType {
@@ -302,6 +316,9 @@ struct DoubleTypeJson {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     /// The admitted values.
     values: Option<Box<[f64]>>,
+    #[serde(default, skip_serializing_if = "is_false")]
+    /// Integers are a form of the value, stored as doubles.
+    integers: bool,
 }
 
 impl TryFrom<DoubleTypeJson> for DoubleType {
@@ -313,6 +330,7 @@ impl TryFrom<DoubleTypeJson> for DoubleType {
             infinite: j.infinite,
             nan: j.nan,
             values: j.values,
+            integers: j.integers,
         })
     }
 }
@@ -329,6 +347,7 @@ impl From<DoubleType> for DoubleTypeJson {
             infinite: t.infinite,
             nan: t.nan,
             values: t.values,
+            integers: t.integers,
         }
     }
 }
@@ -418,12 +437,23 @@ pub enum FieldType {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         /// The zone's name, or `None` for an unset zone.
         zone: Option<Box<str>>,
+        #[serde(default, skip_serializing_if = "is_false")]
+        /// A date-time below the microsecond is a form of the value, read as
+        /// its nearest whole count of microseconds without a change to
+        /// report: the declaration states the rounding, which is lossy.
+        round_to_microsecond: bool,
     },
     /// `type_posixct_open()`: an instant of a stated or an unset zone, which
     /// keeps its zone; the declaration states that the zone is not part of
     /// the type, so equality and the hash compare the instants.
     /// spec: R8/class-system#ir-document
-    PosixctOpen,
+    PosixctOpen {
+        #[serde(default, skip_serializing_if = "is_false")]
+        /// A date-time below the microsecond is a form of the value, read as
+        /// its nearest whole count of microseconds without a change to
+        /// report: the declaration states the rounding, which is lossy.
+        round_to_microsecond: bool,
+    },
     /// `type_factor(levels, ordered)`: a vector of categorical values whose
     /// levels, in order, unused ones included, and ordered flag are part of
     /// the type. A factor has at least one level (`factor_no_levels`), each
@@ -594,7 +624,7 @@ impl FieldType {
                 | FieldType::Character(_)
                 | FieldType::Date
                 | FieldType::Posixct { .. }
-                | FieldType::PosixctOpen
+                | FieldType::PosixctOpen { .. }
         )
     }
 
@@ -619,6 +649,9 @@ impl FieldType {
 
     /// `true` for a date-time instant type, of a stated, unset, or open zone.
     pub fn is_posixct(&self) -> bool {
-        matches!(self, FieldType::Posixct { .. } | FieldType::PosixctOpen)
+        matches!(
+            self,
+            FieldType::Posixct { .. } | FieldType::PosixctOpen { .. }
+        )
     }
 }

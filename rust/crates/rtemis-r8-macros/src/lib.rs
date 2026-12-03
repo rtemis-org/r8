@@ -16,9 +16,9 @@
 //! and `rule(id = "...", invariant = "<JSONLogic>",
 //! when = "<JSONLogic>", message = "...")`, repeated per rule. On a field:
 //! `min`, `max`, `exclusive_min`, `exclusive_max`, `pattern`, `infinite`,
-//! `nan`, `min_length`, `max_length`, `unique`, `default = "<JSON>"`, `unit`,
-//! `sensitive`, and `context`, for a field of type `Option<T>` that
-//! `r8resolve(x, context)` fills. Doc comments are
+//! `nan`, `whole_doubles`, `integers`, `min_length`, `max_length`, `unique`,
+//! `default = "<JSON>"`, `unit`, `sensitive`, and `context`, for a field of
+//! type `Option<T>` that `r8resolve(x, context)` fills. Doc comments are
 //! descriptions.
 //!
 //! A struct extends another by embedding it: its first field, marked
@@ -401,7 +401,9 @@ fn constraint(
 ) -> Result<bool> {
     let k = match key {
         "min" | "max" | "exclusive_min" | "exclusive_max" | "min_length" | "max_length"
-        | "pattern" | "infinite" | "nan" | "unique" => format_ident!("{}", key),
+        | "pattern" | "infinite" | "nan" | "unique" | "whole_doubles" | "integers" => {
+            format_ident!("{}", key)
+        }
         _ => return Ok(false),
     };
     let value = match key {

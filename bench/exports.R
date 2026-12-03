@@ -51,7 +51,7 @@ plain <- cf(as.function(c(alist(x = , columns = ), body), envir = ns))
 typed_r <- cf(new_function(
   "select_r",
   as.function(
-    c(alist(x = arg(host_class("r8_table")), columns = arg_vec(type_character())), body),
+    c(alist(x = arg(host_class("r8_table")), columns = arg(type_vec(type_character()))), body),
     envir = ns
   )
 ))
@@ -72,7 +72,7 @@ if (exists("Table", envir = ns)) {
   typed_table <- cf(new_function(
     "select_table",
     as.function(
-      c(alist(x = arg(type_dyn(Table)), columns = arg_vec(type_character())), body),
+      c(alist(x = arg(type_dyn(Table)), columns = arg(type_vec(type_character()))), body),
       envir = ns
     )
   ))
@@ -80,14 +80,14 @@ if (exists("Table", envir = ns)) {
 }
 # `columns` that names columns of `x`, each once, where the build has
 # `columns_of`.
-if ("columns_of" %in% names(formals(arg_vec))) {
+if ("columns_of" %in% names(formals(arg))) {
   typed_columns <- cf(new_function(
     "select_columns",
     as.function(
       c(
         alist(
           x = arg(type_dyn(Table)),
-          columns = arg_vec(type_character(), unique = TRUE, columns_of = "x")
+          columns = arg(type_vec(type_character(), unique = TRUE), columns_of = "x")
         ),
         body
       ),
@@ -102,12 +102,12 @@ if ("columns_of" %in% names(formals(arg_vec))) {
 if (exists("wrap__r8_bench_select_body", envir = ns)) {
   declared <- new_function(
     "select_rust",
-    function(x = arg(host_class("r8_table")), columns = arg_vec(type_character())) NULL
+    function(x = arg(host_class("r8_table")), columns = arg(type_vec(type_character()))) NULL
   )
   .Call(ns[["wrap__r8_bench_select_body"]], "benchexports::select_rust")
   # The closure that new_function() writes for a body in Rust, from the
   # installed R8's own writer.
-  fn <- function(x = arg(host_class("r8_table")), columns = arg_vec(type_character())) {
+  fn <- function(x = arg(host_class("r8_table")), columns = arg(type_vec(type_character()))) {
     rust()
   }
   typed_rust <- cf(ns[["make_function"]](

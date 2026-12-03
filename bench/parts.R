@@ -67,7 +67,7 @@ one <- function(x, n, tol) 1
 A <- new_struct("A", fields = list(a = type_double()))
 t_scalar <- cf(new_function(
   "t_scalar",
-  function(x, n = arg_integer(min = 0L), tol = arg_double(min = 0)) 1
+  function(x, n = arg(type_integer(min = 0L)), tol = arg(type_double(min = 0))) 1
 ))
 t_out <- cf(new_function("t_out", function(x, n, tol) one(x, n, tol), return_type = type_double()))
 g_none <- generic("g_none", params(x, n, tol))
@@ -75,7 +75,7 @@ implement(g_none, A) <- one
 g_none <- cf(g_none)
 g_scalar <- generic(
   "g_scalar",
-  params(x, n = R8::arg_integer(min = 0L), tol = R8::arg_double(min = 0))
+  params(x, n = R8::arg(R8::type_integer(min = 0L)), tol = R8::arg(R8::type_double(min = 0)))
 )
 implement(g_scalar, A) <- one
 g_scalar <- cf(g_scalar)

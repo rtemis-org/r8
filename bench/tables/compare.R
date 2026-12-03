@@ -14,7 +14,8 @@
 # median time of each library, their ratio, the range of the ratios of the
 # rounds' pairs, the median peak resident memory beyond the input of each
 # library and their ratio, and a verdict: a table of 10^6 rows or more passes
-# at most 5% slower and with at most 5% more peak memory; a call on a table
+# at most 5% slower and with at most 5% more peak memory, by the median or by
+# the largest of the rounds' peaks (`memory_verdict()`); a call on a table
 # of 10 rows at most 10% or 1 microsecond slower; a table of 10^4 rows has no
 # threshold. A time within 1 microsecond and a peak within 1 MiB of the
 # baseline pass at every size, since the clock and the sampler do not resolve
@@ -102,9 +103,15 @@ time_verdict <- function(a, b, gate) {
   limit <- if (gate == "small") 1.10 else 1.05
   if (b <= a * limit || b - a <= 1e-6) "pass" else "FAIL"
 }
-memory_verdict <- function(a, b, gate) {
+# A peak fails when both the median and the largest of the rounds' readings
+# exceed the thresholds. The sampler reads resident memory about every 10 ms,
+# so it reads a peak shorter than that in some rounds and not in others, which
+# moves the median of a few rounds alone; a high reading of one round moves
+# the largest alone.
+memory_verdict <- function(a, b, a_max, b_max, gate) {
   if (gate != "large" || is.na(a) || is.na(b)) return("")
-  if (b <= a * 1.05 || b - a <= 2^20) "pass" else "FAIL"
+  over <- function(a, b) b > a * 1.05 && b - a > 2^20
+  if (over(a, b) && over(a_max, b_max)) "FAIL" else "pass"
 }
 fmt_time <- function(s) {
   if (is.na(s)) return("")
@@ -112,14 +119,17 @@ fmt_time <- function(s) {
 }
 fmt_mb <- function(b) if (is.na(b)) "" else sprintf("%.1f", b / 2^20)
 med <- function(v) if (length(v)) stats::median(v) else NA_real_
+top <- function(v) if (length(v)) max(v) else NA_real_
 rows <- lapply(unique(x$config), function(cf) {
   first <- x[x$config == cf, ][1L, ]
   ta <- values_of("time", "baseline", cf)
   tb <- values_of("time", "candidate", cf)
   n <- min(length(ta), length(tb))
   paired <- if (n) tb[seq_len(n)] / ta[seq_len(n)] else NA_real_
-  ma <- med(values_of("rss_peak", "baseline", cf))
-  mb <- med(values_of("rss_peak", "candidate", cf))
+  pa <- values_of("rss_peak", "baseline", cf)
+  pb <- values_of("rss_peak", "candidate", cf)
+  ma <- med(pa)
+  mb <- med(pb)
   gate <- gate_of(first$rows)
   data.frame(
     configuration = paste0(
@@ -139,7 +149,7 @@ rows <- lapply(unique(x$config), function(cf) {
     peak_baseline = fmt_mb(ma),
     peak_candidate = fmt_mb(mb),
     peak_ratio = if (is.na(ma) || is.na(mb) || ma <= 0) "" else sprintf("%.3f", mb / ma),
-    memory = memory_verdict(ma, mb, gate)
+    memory = memory_verdict(ma, mb, top(pa), top(pb), gate)
   )
 })
 tab <- do.call(rbind, rows)
@@ -162,7 +172,7 @@ md <- c(
   sprintf("- Baseline: `%s` (commit %s).", libs[["baseline"]], ba$commit %||% "unknown"),
   sprintf("- Candidate: `%s` (commit %s).", libs[["candidate"]], bb$commit %||% "unknown"),
   sprintf(
-    "- Time: median of %s alternated runs, each in its own process, one run of each scenario after one untimed run; peak memory: median of %d.",
+    "- Time: median of %s alternated runs, each in its own process, one run of each scenario after one untimed run; peak memory: median of %d, which fails where the median and the largest reading both exceed the threshold.",
     paste(unique(vapply(configs, function(cfg) as.integer(rounds %||% cfg$rounds %||% 10L), 0L)), collapse = " or "), memory_rounds
   ),
   sprintf(

@@ -94,7 +94,9 @@ impl Encoder<'_> {
         self.err(
             "r_attributes",
             path,
-            format!("the value carries the attributes {extra:?}, which this field's type does not hold; r8conform() removes them"),
+            format!(
+                "the value carries the attributes {extra:?}, which this field's type does not hold"
+            ),
         );
         false
     }
@@ -249,7 +251,7 @@ impl Encoder<'_> {
                 }
                 Some(out)
             }
-            FieldType::Posixct { .. } | FieldType::PosixctOpen => {
+            FieldType::Posixct { .. } | FieldType::PosixctOpen { .. } => {
                 if !x.inherits("POSIXct") {
                     self.err("r_type", path, "expected a POSIXct".to_string());
                     return None;
@@ -257,7 +259,7 @@ impl Encoder<'_> {
                 // A stated or unset zone is the vector's own; JSON writes the
                 // instants in UTC, and the type states the zone.
                 // spec: R8/class-system#validation
-                if let FieldType::Posixct { zone } = inner {
+                if let FieldType::Posixct { zone, .. } = inner {
                     let found = crate::rview::host_zone(unsafe { x.get() });
                     if found.name() != zone.as_deref() {
                         let said = |z: Option<&str>| {
@@ -310,7 +312,7 @@ impl Encoder<'_> {
     fn scalar(&mut self, x: &Robj, ft: &FieldType, path: &str) -> Value {
         let allowed: &[&str] = match ft {
             FieldType::Date => &["class"],
-            FieldType::Posixct { .. } | FieldType::PosixctOpen => &["class", "tzone"],
+            FieldType::Posixct { .. } | FieldType::PosixctOpen { .. } => &["class", "tzone"],
             _ => &[],
         };
         if !self.plain(x, allowed, path) {
@@ -330,7 +332,7 @@ impl Encoder<'_> {
                     return self.err(
                         "na_value",
                         path,
-                        "NA is not a value of this field; an absent value is declared type_option()"
+                        "NA is not a value of this field; its absent value is NULL, which type_option() admits"
                             .to_string(),
                     );
                 }
@@ -356,7 +358,7 @@ impl Encoder<'_> {
             | FieldType::Character(_)
             | FieldType::Date
             | FieldType::Posixct { .. }
-            | FieldType::PosixctOpen => self.scalar(x, ft, path),
+            | FieldType::PosixctOpen { .. } => self.scalar(x, ft, path),
             FieldType::Raw => match x.as_raw_slice() {
                 Some(b) if self.plain(x, &[], path) => {
                     rtemis_r8::derive::Encode::encode(&rtemis_r8::derive::Bytes(b.to_vec()))
@@ -374,7 +376,9 @@ impl Encoder<'_> {
                 if is_scalar(inner) {
                     let allowed: &[&str] = match inner {
                         FieldType::Date => &["class"],
-                        FieldType::Posixct { .. } | FieldType::PosixctOpen => &["class", "tzone"],
+                        FieldType::Posixct { .. } | FieldType::PosixctOpen { .. } => {
+                            &["class", "tzone"]
+                        }
                         _ => &[],
                     };
                     if !self.plain(x, allowed, path) {
@@ -921,7 +925,7 @@ fn is_scalar(ft: &FieldType) -> bool {
             | FieldType::Character(_)
             | FieldType::Date
             | FieldType::Posixct { .. }
-            | FieldType::PosixctOpen
+            | FieldType::PosixctOpen { .. }
     )
 }
 
@@ -1001,7 +1005,7 @@ impl Decoder<'_> {
             // The instants of a document, in the zone of the type: a stated
             // zone as `tzone`, and an unset zone, or the unset zone that an open
             // declaration holds, as `""`. spec: R8/class-system#values-in-r
-            FieldType::Posixct { .. } | FieldType::PosixctOpen => {
+            FieldType::Posixct { .. } | FieldType::PosixctOpen { .. } => {
                 let mut r: Robj = Doubles::from_values(items.map(|v| match v.as_str() {
                     Some(s) => Rfloat::from(datetime_micros(s) as f64 / 1e6),
                     None => Rfloat::na(),
@@ -1009,7 +1013,7 @@ impl Decoder<'_> {
                 .into();
                 r.set_class(["POSIXct", "POSIXt"])?;
                 let zone = match inner {
-                    FieldType::Posixct { zone: Some(z) } => &**z,
+                    FieldType::Posixct { zone: Some(z), .. } => &**z,
                     _ => "",
                 };
                 r.set_attrib("tzone", zone)?;
@@ -1058,7 +1062,7 @@ impl Decoder<'_> {
             | FieldType::Character(_)
             | FieldType::Date
             | FieldType::Posixct { .. }
-            | FieldType::PosixctOpen => self.atomic(std::iter::once(v), ft),
+            | FieldType::PosixctOpen { .. } => self.atomic(std::iter::once(v), ft),
             FieldType::Raw => {
                 let b = rtemis_r8::access::base64_decode(v.as_str().unwrap_or_default());
                 Ok(Raw::from_bytes(&b).into())
@@ -1569,6 +1573,23 @@ pub(crate) fn errors_list(errors: &[ValueError]) -> List {
         .collect();
     let where_: Vec<String> = errors.iter().map(|e| r_path(&e.segments)).collect();
     let suggestion: Vec<Option<String>> = errors.iter().map(|e| e.suggestion.clone()).collect();
+    // The levels of a factor type, all of them, as R writes a character vector,
+    // for the suggestion of `factor(x, levels = )`.
+    let levels: Vec<Option<String>> = errors
+        .iter()
+        .map(|e| match &e.problem {
+            Some(rtemis_r8::problem::Problem::Levels { levels, total, .. })
+                if levels.len() == *total =>
+            {
+                let items: Vec<String> = levels
+                    .iter()
+                    .map(|l| rtemis_r8::problem::Syntax::lit(&RSyntax, l))
+                    .collect();
+                Some(format!("c({})", items.join(", ")))
+            }
+            _ => None,
+        })
+        .collect();
     let diagnosis = List::from_values(
         errors
             .iter()
@@ -1602,6 +1623,7 @@ pub(crate) fn errors_list(errors: &[ValueError]) -> List {
             "rename",
             "note",
             "reads",
+            "levels",
         ],
         [
             Robj::from(code),
@@ -1623,6 +1645,7 @@ pub(crate) fn errors_list(errors: &[ValueError]) -> List {
             item_text(&|i| i.note.clone()),
             // The names that a rule reads, separated by U+001F.
             item_text(&|i| (!i.reads.is_empty()).then(|| i.reads.join("\u{1f}"))),
+            Robj::from(levels),
         ],
     )
     .unwrap_or_default()
@@ -1905,7 +1928,9 @@ fn r8_value_from_document(
 
 /// Resolves a struct value: given its fields, with context fields filled by
 /// the caller, evaluates each absent computed field in dependency order over
-/// the R objects in place, then constructs the value in place.
+/// the R objects in place, then constructs the value in place. The changes
+/// that the fields' stored forms make are the call's message, which the caller
+/// raises (`crate::conversion`).
 ///
 /// @param fields List: The fields, by name.
 /// @param type_name Character: The qualified struct name.
@@ -2039,19 +2064,24 @@ fn r8_resolve_value(fields: Robj, type_name: crate::utf8::Utf8) -> Result<List> 
         if !errors.is_empty() {
             return Ok(list!(errors = errors_list(&errors)));
         }
-        let problems = crate::construct::with_cache(|cache| {
-            crate::checks::validate_access(
+        let checked = crate::construct::with_cache(|cache| {
+            crate::checks::check_access(
                 crate::rview::RView::Draft(ws, "", None),
                 &q,
                 lookup,
                 cache,
+                Default::default(),
             )
         });
-        if !problems.is_empty() {
-            return Ok(list!(errors = errors_list(&problems)));
+        if !checked.errors.is_empty() {
+            return Ok(list!(errors = errors_list(&checked.errors)));
         }
         let value = crate::construct::assemble(ws, &q, "", lookup)?;
         drop(kept);
+        crate::conversion::note(
+            crate::conversion::given_to_type(type_name, ""),
+            checked.changes,
+        );
         Ok(list!(value = value))
     })
 }

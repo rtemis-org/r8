@@ -62,10 +62,10 @@ test_that("a factor column's type states its levels, in their order, and its fla
 })
 
 test_that("a date-time column's type states its zone, or that it is unset", {
-  tokyo <- raven(t = .POSIXct(1:2, tz = "Asia/Tokyo"))
-  utc <- raven(t = .POSIXct(1:2, tz = "UTC"))
-  unset <- raven(t = .POSIXct(1:2, tz = ""))
-  absent <- raven(t = no_tzone(.POSIXct(1:2)))
+  tokyo <- raven(t = .POSIXct(c(1, 2), tz = "Asia/Tokyo"))
+  utc <- raven(t = .POSIXct(c(1, 2), tz = "UTC"))
+  unset <- raven(t = .POSIXct(c(1, 2), tz = ""))
+  absent <- raven(t = no_tzone(.POSIXct(c(1, 2))))
   expect_identical(r8columns(tokyo)$type, "optional date-time in Asia/Tokyo")
   expect_identical(r8columns(unset)$type, "optional date-time, zone unset")
   expect_identical(r8columns(absent)$type, "optional date-time, zone unset")
@@ -287,12 +287,21 @@ test_that("a column given a type keeps it through the operations on rows and col
     ),
     class = "r8_error_value_problems"
   )
+  # A type given for a column admits its numbers in the other storage, which
+  # the raven stores in the type's.
+  expect_identical(
+    r8to_raven(data.frame(x = c(1, 2)), types = list(x = type_integer()))$x,
+    1:2
+  )
   e <- tryCatch(
-    r8to_raven(data.frame(x = c(1, 2)), types = list(x = type_integer())),
+    r8to_raven(
+      data.frame(x = c(TRUE, FALSE)),
+      types = list(x = type_integer())
+    ),
     error = identity
   )
   expect_identical(e[["problems"]][["code"]], "column_type")
-  expect_match(conditionMessage(e), "holds a double", fixed = TRUE)
+  expect_match(conditionMessage(e), "holds a logical", fixed = TRUE)
 })
 
 test_that("an open column holds the open type, and its vector holds its levels or its zone", {

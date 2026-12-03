@@ -129,7 +129,8 @@ r8_write_call <- function(name, values) .Call(wrap__r8_write_call, name, values)
 #' Constructs a value: the fields of `fields`, a named list, form a value of
 #' the struct `type_name`, or of the variant `variant` of the enum
 #' `type_name`. The fields are validated in place and kept by reference
-#' where they are in their stored forms.
+#' where they are in their stored forms; the changes that their stored forms
+#' make are the call's message, which the caller raises (`crate::conversion`).
 #'
 #' Returns the value, or `list(errors = <problems>)` with the class
 #' `r8_problems`.
@@ -175,6 +176,87 @@ r8_set_fields <- function(x, names, values) .Call(wrap__r8_set_fields, x, names,
 #' @keywords internal
 #' @noRd
 r8_type_ancestors <- function(type_name) .Call(wrap__r8_type_ancestors, type_name)
+
+#' Enters the mode `mode` for the changes that the routines of the running
+#' call add, 1 the changes that a permission argument asked for, 2 none, and
+#' 0 every change, and the permission arguments of its validation
+#' ([`options()`]). Within another call's, the stricter mode and each
+#' permission of either hold.
+#'
+#' @param mode Integer: The mode.
+#' @param reorder_levels,round_to_microsecond,remove_attributes,drop_members
+#'   Logical: The permissions.
+#' @param sort_names Logical: Whether the names of a `type_btree_map()` given
+#'   in another order are sorted (`names_sorted`), as `r8conform()` sorts
+#'   them, or refused (`names_order`).
+#' @return Integer: The state before, which `r8_conversion_leave()` restores.
+#' @keywords internal
+#' @noRd
+r8_conversion_enter <- function(mode, reorder_levels, round_to_microsecond, remove_attributes, drop_members, sort_names) .Call(wrap__r8_conversion_enter, mode, reorder_levels, round_to_microsecond, remove_attributes, drop_members, sort_names)
+
+#' Restores the state `state` that `r8_conversion_enter()` returned.
+#'
+#' @param state Integer: The state.
+#' @return `NULL`.
+#' @keywords internal
+#' @noRd
+r8_conversion_leave <- function(state) .Call(wrap__r8_conversion_leave, state)
+
+#' The classes of the condition of a call's changes, the most specific
+#' first, whose handlers hear the call (`count_unheard()` in `view.c`).
+#'
+#' @return Character.
+#' @keywords internal
+#' @noRd
+r8_conversion_classes <- function() .Call(wrap__r8_conversion_classes)
+
+#' The message of the call's changes, which it clears: the condition kept
+#' for the same changes, or else the record from which R builds one, which
+#' `r8_conversion_keep()` keeps, with the changes as data in `changes`;
+#' `NULL` without changes or under a hold.
+#'
+#' @param each Logical: Whether the message lists each change, at a verbosity
+#'   of 2 and above, rather than grouping the changes by kind.
+#' @return A condition, a list (the record), or `NULL`.
+#' @keywords internal
+#' @noRd
+r8_conversion_take <- function(each) .Call(wrap__r8_conversion_take, each)
+
+#' Keeps the condition `cond` that R built from the record that
+#' `r8_conversion_take()` gave, for the next calls of the same changes.
+#'
+#' @param cond A condition.
+#' @return `NULL`.
+#' @keywords internal
+#' @noRd
+r8_conversion_keep <- function(cond) .Call(wrap__r8_conversion_keep, cond)
+
+#' Whether R prints the condition `cond`, which no handler took: 0 when the
+#' command has printed each of its changes, and counts the call; 1 when it
+#' prints; 2 when it prints the command's first message, after which R8's
+#' task callback ends the command (`r8_command_end()`). A condition that the
+#' binding does not keep prints.
+#'
+#' @param cond A condition that `r8_conversion_take()` gave.
+#' @return An integer.
+#' @keywords internal
+#' @noRd
+r8_conversion_unhandled <- function(cond) .Call(wrap__r8_conversion_unhandled, cond)
+
+#' Ends R's top-level command: the record of the message of its counted
+#' calls, or `NULL`; the throttle and the kept conditions start empty.
+#'
+#' @return A list, the record, or `NULL`.
+#' @keywords internal
+#' @noRd
+r8_conversion_end <- function() .Call(wrap__r8_conversion_end)
+
+#' Drops the changes of the call, which an error ends.
+#'
+#' @return `NULL`.
+#' @keywords internal
+#' @noRd
+r8_conversion_drop <- function() .Call(wrap__r8_conversion_drop)
 
 #' Saves the registry's documents and namespace owners, which
 #' `r8_registry_restore()` brings back and `r8_registry_release()`
@@ -801,7 +883,7 @@ r8_nearest_name <- function(name, candidates) .Call(wrap__r8_nearest_name, name,
 #' `type_integer()`.
 #' @keywords internal
 #' @noRd
-r8_ft_integer <- function(min, max, exclusive_min, exclusive_max, values) .Call(wrap__r8_ft_integer, min, max, exclusive_min, exclusive_max, values)
+r8_ft_integer <- function(min, max, exclusive_min, exclusive_max, values, whole_doubles) .Call(wrap__r8_ft_integer, min, max, exclusive_min, exclusive_max, values, whole_doubles)
 
 #' `field()`: the field type, as given or as the `named` type of an R8 type
 #' object, and the field's facts; `has_default` is `!missing(default)`.
@@ -812,7 +894,7 @@ r8_field <- function(type, default, has_default, description, sensitive, unit, c
 #' `type_double()`.
 #' @keywords internal
 #' @noRd
-r8_ft_double <- function(min, max, exclusive_min, exclusive_max, infinite, nan, values) .Call(wrap__r8_ft_double, min, max, exclusive_min, exclusive_max, infinite, nan, values)
+r8_ft_double <- function(min, max, exclusive_min, exclusive_max, infinite, nan, values, integers) .Call(wrap__r8_ft_double, min, max, exclusive_min, exclusive_max, infinite, nan, values, integers)
 
 #' `type_character()`.
 #' @keywords internal
@@ -836,17 +918,19 @@ r8_ft_factor_open <- function(ordered) .Call(wrap__r8_ft_factor_open, ordered)
 
 #' `type_posixct()`: an instant whose zone is `zone`, a name of the IANA
 #' database bundled in R8, spelled as it spells it, or unset where `zone`
-#' is `NULL`; another name is refused with `zone_unknown`.
-#' spec: R8/class-system#ir-document
+#' is `NULL`; another name is refused with `zone_unknown`. With
+#' `round_to_microsecond`, a date-time below the microsecond is read as the
+#' nearest whole count of microseconds. spec: R8/class-system#ir-document
 #' @keywords internal
 #' @noRd
-r8_ft_posixct <- function(zone) .Call(wrap__r8_ft_posixct, zone)
+r8_ft_posixct <- function(zone, round_to_microsecond) .Call(wrap__r8_ft_posixct, zone, round_to_microsecond)
 
-#' `type_posixct_open()`: an instant in any zone, which keeps its zone.
-#' spec: R8/class-system#ir-document
+#' `type_posixct_open()`: an instant in any zone, which keeps its zone. With
+#' `round_to_microsecond`, a date-time below the microsecond is read as the
+#' nearest whole count of microseconds. spec: R8/class-system#ir-document
 #' @keywords internal
 #' @noRd
-r8_ft_posixct_open <- function() .Call(wrap__r8_ft_posixct_open)
+r8_ft_posixct_open <- function(round_to_microsecond) .Call(wrap__r8_ft_posixct_open, round_to_microsecond)
 
 #' `type_vec()`.
 #' @keywords internal
@@ -964,21 +1048,34 @@ r8_format_lines <- function(kind, facts) .Call(wrap__r8_format_lines, kind, fact
 
 #' The suggestion of each of a value's problems that the R object given for
 #' its field decides, the lossless conversion of a common R mistake:
-#' `type_option()` in the type for `NA`, `as.ordered()` or
+#' `NULL`, which `type_option()` in the type admits, for `NA` in a scalar
+#' field, `type_option()` in the type for a missing element, `as.ordered()` or
 #' `factor(x, ordered = FALSE)` for a factor of the other ordered flag,
-#' `as.character()` for another factor, `r8conform()` for attributes,
-#' `R8.io::r8set_types()` for a column of texts of a table where another type
-#' is declared, `3L` for a whole double where an integer is declared, and
-#' `nan = TRUE` in the type for NaN.
+#' `as.character()` for another factor, `unname()` or `attributes(x)[...] <-
+#' NULL` for attributes that leave the values, and `remove_attributes = TRUE`
+#' within `r8conform()`, `drop_members = TRUE` for a member that is not a
+#' field within `r8conform()`, `factor(x, levels = )` for texts given for a
+#' factor, `R8.io::r8set_types()` for a column of texts of a table where
+#' another type is declared, `3L` for a whole double where an integer is
+#' declared,
+#' `nan = TRUE` in the type for NaN, `factor(x, levels = c(...))` with the
+#' declared levels for a factor of other levels or of the declared levels in
+#' another order, and `reorder_levels = TRUE` for the latter, R's `round()`,
+#' `round_to_microsecond = TRUE`, and the type's flag for a date-time below
+#' the microsecond, and `x[order(names(x), method = "radix")]` for a map whose
+#' names are not sorted by code point.
 #'
 #' @param errors List: The problems, with `code`, `where` (the path in R), and
 #'   `message`.
-#' @param inputs Optional named list: The R objects given for the fields.
+#' @param inputs Optional named list: The R objects given for the fields;
+#'   `NULL` gives the suggestions that a problem's code decides alone.
 #' @param table Logical: Whether the fields are the columns of a table.
+#' @param conform Logical: Whether `r8conform()` gave the fields, whose
+#'   permission arguments the suggestions name.
 #' @return Character: One suggestion per problem, `NA` where none applies.
 #' @keywords internal
 #' @noRd
-r8_input_hints <- function(errors, inputs, table) .Call(wrap__r8_input_hints, errors, inputs, table)
+r8_input_hints <- function(errors, inputs, table, conform) .Call(wrap__r8_input_hints, errors, inputs, table, conform)
 
 #' The problem of a method that returns `Self` and returns a value of another
 #' type, as the problems of a result: the value expected, of the type
@@ -1351,7 +1448,9 @@ r8_table_bind <- function(xs) .Call(wrap__r8_table_bind, xs)
 #'   the column, and the first row of the group, and `failed`, the condition,
 #'   and for an error of the progress hook holds `hook`, its condition; with a
 #'   `trace`, either holds `plan`, the nodes of the run's plan. A jump of R
-#'   that a compiled body caught continues instead.
+#'   that a compiled body caught continues instead. The changes that the
+#'   typed functions' stored forms of their arguments and results make are
+#'   the call's message, which the caller raises (`crate::conversion`).
 #' @keywords internal
 #' @noRd
 r8_table_calc <- function(x, exprs, by, run, functions, callers) .Call(wrap__r8_table_calc, x, exprs, by, run, functions, callers)
@@ -1858,16 +1957,24 @@ r8_value_other <- function(x) .Call(wrap__r8_value_other, x)
 #' types that it holds.
 #'
 #' @param x An R8 value, or a list that holds some.
-#' @return List: `value`; or `record`, the record of the refusal; or
-#'   `message`, why a value of another declaration is not updated; or `errors`
-#'   and `of`, the type, of a value that fails its type.
+#' @param differences Logical: Whether the result holds the message that lists
+#'   what differs between the declarations that the values were made under and
+#'   the registered ones (`update::Updated`).
+#' @return List: `value`, and, where `differences` holds and a value was made
+#'   under another declaration, `differences`, the record of the message; or
+#'   `record`, the record of the refusal; or `message`, why a value of another
+#'   declaration is not updated; or `errors` and `of`, the type, of a value that
+#'   fails its type. The changes that the values' stored forms make are the
+#'   call's message, which the caller raises.
 #' @keywords internal
 #' @noRd
-r8_updated_value <- function(x) .Call(wrap__r8_updated_value, x)
+r8_updated_value <- function(x, differences) .Call(wrap__r8_updated_value, x, differences)
 
 #' Resolves a struct value: given its fields, with context fields filled by
 #' the caller, evaluates each absent computed field in dependency order over
-#' the R objects in place, then constructs the value in place.
+#' the R objects in place, then constructs the value in place. The changes
+#' that the fields' stored forms make are the call's message, which the caller
+#' raises (`crate::conversion`).
 #'
 #' @param fields List: The fields, by name.
 #' @param type_name Character: The qualified struct name.

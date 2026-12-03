@@ -228,22 +228,36 @@ fn reachable(
     strip: fn(&mut TypeDef),
     seen: &mut std::collections::BTreeMap<String, Value>,
 ) {
-    let key = ty.to_string();
-    if seen.contains_key(&key) {
+    walk(ty, lookup, &mut |q, def| {
+        let key = q.to_string();
+        if seen.contains_key(&key) {
+            return false;
+        }
+        let v = def.map_or(Value::Null, |def| {
+            let mut def = def.clone();
+            strip(&mut def);
+            serde_json::to_value(&def).expect("a declaration serializes")
+        });
+        seen.insert(key, v);
+        true
+    });
+}
+
+/// Visits `ty` and the named types that its fields reach: `visit` receives
+/// each name with its declaration, `None` for a name outside the lookup, and
+/// returns whether to go on to the types that the declaration reaches.
+fn walk(
+    ty: &QualifiedName,
+    lookup: &dyn TypeLookup,
+    visit: &mut dyn FnMut(&QualifiedName, Option<&TypeDef>) -> bool,
+) {
+    let def = lookup.find(ty);
+    if !visit(ty, def) {
         return;
     }
-    let Some(def) = lookup.find(ty) else {
-        seen.insert(key, Value::Null);
-        return;
-    };
-    let mut def = def.clone();
-    strip(&mut def);
-    seen.insert(
-        key,
-        serde_json::to_value(&def).expect("a declaration serializes"),
-    );
+    let Some(def) = def else { return };
     let mut names = Vec::new();
-    match lookup.find(ty).expect("found above") {
+    match def {
         TypeDef::Struct(s) => s.fields.iter().for_each(|f| named_in(&f.ty, &mut names)),
         TypeDef::Enum(e) => {
             for v in &e.variants {
@@ -259,7 +273,7 @@ fn reachable(
         TypeDef::Table(_) => {}
     }
     for n in names {
-        reachable(&n, lookup, strip, seen);
+        walk(&n, lookup, visit);
     }
 }
 
@@ -353,9 +367,49 @@ pub fn declaration_hash(ty: &QualifiedName, lookup: &dyn TypeLookup) -> String {
     text_hash(&hashed_declaration(ty, lookup))
 }
 
-/// The text whose SHA-256 is the declaration hash of a type.
-pub fn declaration_text(ty: &QualifiedName, lookup: &dyn TypeLookup) -> String {
-    canonical_text(&hashed_declaration(ty, lookup))
+/// The declarations that a value of `ty` is made under, as a declaration
+/// record of the current format ([`crate::record`]): `ty` and every named type
+/// that it reaches, stripped as [`declaration_hash`] strips them, in the order
+/// of their qualified names. A reached type outside the lookup, which maps to
+/// `null` in the hashed text, has no entry. [`crate::update::read_declaration_record`]
+/// reads it back.
+/// spec: R8/class-system#values-in-r
+pub fn declaration_record(ty: &QualifiedName, lookup: &dyn TypeLookup) -> Vec<u8> {
+    let mut seen: std::collections::BTreeMap<String, Option<(QualifiedName, TypeDef)>> =
+        std::collections::BTreeMap::new();
+    walk(ty, lookup, &mut |q, def| {
+        let key = q.to_string();
+        if seen.contains_key(&key) {
+            return false;
+        }
+        let def = def.map(|def| {
+            let mut def = def.clone();
+            strip(&mut def);
+            (q.clone(), def)
+        });
+        seen.insert(key, def);
+        true
+    });
+    crate::record::encode(
+        seen.values()
+            .flatten()
+            .map(|(q, def)| (&q.namespace, crate::record::DeclarationRef::Type(def))),
+    )
+}
+
+/// The number of declarations of `ty` and of the named types that it reaches
+/// that `lookup` holds.
+pub(crate) fn reached(ty: &QualifiedName, lookup: &dyn TypeLookup) -> usize {
+    let mut seen = std::collections::BTreeSet::new();
+    let mut found = 0;
+    walk(ty, lookup, &mut |q, def| {
+        if !seen.insert(q.to_string()) {
+            return false;
+        }
+        found += usize::from(def.is_some());
+        true
+    });
+    found
 }
 
 fn hashed_declaration(ty: &QualifiedName, lookup: &dyn TypeLookup) -> Value {

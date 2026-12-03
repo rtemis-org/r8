@@ -1,5 +1,6 @@
 # R8.io 0.7.0
 
+- `verbosity` of `r8read_table()` and `r8set_types()` is `type_integer(min = 0L, whole_doubles = TRUE)`: `verbosity = 2` is stored as an integer without a message.
 - A declared date-time column reads with the zone of its type: its stated zone, or `""` for `type_posixct()` and `type_posixct_open()`; the report states the zone of each date-time column that it reads.
 - A column declared `type_factor_open()` reads as a factor of its cells' levels in code-point order, ordered where the type says so.
 - Every error of R8.io is a record with a code, such as `format_unknown`, `cells_unread`, or `file_missing`, the lines `Expected:` and `Received:` for an argument or a value, and suggestions; an argument of one value, such as `limit` or `format`, fails as an argument of R8 fails, `value_problems_argument`, and a file that does not read or write is an error of class `r8_file_error` without them.
@@ -9,7 +10,7 @@
 - An error of R8.io names the call that the user wrote, such as `r8read_table(f, T)`.
 - `r8infer(x)` and `r8set_types(x)` take a value of `type_dyn(R8::Tabular)`, a data frame, an R8 table, or an object of a class that implements `R8::Tabular`; a named list of columns is refused with `do.call(R8::Raven, x)`.
 - The error of `r8write_table()` for an object that is no table names `r8to_raven()`.
-- R8.io imports R8 0.7.0, whose `new_table_type()` declares the table types that `r8read_table()` and `r8check_file()` take.
+- R8.io depends on R8 0.7.0: `library(R8.io)` attaches R8, whose `new_table_type()` declares the table types that `r8read_table()` and `r8check_file()` take.
 - Without a type, a column of doubles is finite: `Inf`, `-Inf`, and `NaN`, as texts of a CSV file or as stored values of a Parquet file, keep the column one of doubles and do not read, and the error names the declared type that reads them, `type_double(infinite = TRUE, nan = TRUE)`.
 - Without a type, a whole number beyond 2^53 without a point, such as `9007199254740993`, is read as text.
 - Without a type, a column whose cells are missing but for a quoted `""` or `"NA"` is text, which holds those cells as texts.

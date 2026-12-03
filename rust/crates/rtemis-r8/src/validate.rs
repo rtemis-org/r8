@@ -20,7 +20,7 @@ use serde_json::Value;
 
 use crate::access::{
     Access, CSC_FORM, Codes, DATE_MAX_DAYS, DATE_MIN_DAYS, Form, Json, MISSING_CODE,
-    POSIXCT_MICROS, Unnamed, csc_well_formed,
+    POSIXCT_MICROS, Storage, Unnamed, csc_well_formed,
 };
 use crate::ir::{
     CharacterType, DoubleType, FieldDef, FieldType, IntegerType, RuleDef, TableDef, TypeDef,
@@ -61,6 +61,180 @@ pub struct ValueError {
     /// noun phrase of what a message expects (`an integer`, `a number`, `a
     /// string`, `a date`, `a date-time`); `None` for another problem.
     pub noun: Option<&'static str>,
+}
+
+/// What a validation converts, as the functions of conversion ask for it; by
+/// default it converts neither, and refuses each. spec: R8/class-system#validation
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Options {
+    /// Reorders the levels of a factor whose levels are its type's in another
+    /// order to the declared order (`levels_reordered`), which is refused
+    /// otherwise (`levels_order`).
+    pub reorder_levels: bool,
+    /// Rounds each date-time below the microsecond to the nearest microsecond
+    /// (`datetime_rounded`), which is refused otherwise (`not_microsecond`).
+    pub round_to_microsecond: bool,
+    /// Reads each factor as the stored form of a value made under an earlier
+    /// declaration of its type, whose levels the update re-codes by label
+    /// (`r8update()`): its cells are checked against the declared levels, and
+    /// its levels are not compared with them.
+    pub earlier_levels: bool,
+    /// Reads the type that a table's metadata stores for a column that the
+    /// table does not declare as the type given for its cells, as
+    /// `r8to_raven(types = )` gives it: cells held as doubles for an integer
+    /// type, or as integers for a double type, are checked against it, and
+    /// their change of storage is recorded (`stored_as_integer`,
+    /// `stored_as_double`), which is refused otherwise (`column_type`).
+    pub types_given: bool,
+    /// Removes the attributes that a host form carries beyond those of its
+    /// stored form ([`crate::access::Access::attributes`]), such as the names
+    /// of an R vector given for a scalar (`attributes_removed`), which are
+    /// refused otherwise (`r_attributes`).
+    pub remove_attributes: bool,
+    /// Drops the members of a struct's host form that are not its fields
+    /// (`members_dropped`), which are refused otherwise (`unknown_field`).
+    pub drop_members: bool,
+    /// Sorts by code point the names of a `type_btree_map()` whose host form
+    /// holds them in another order (`names_sorted`), which are refused
+    /// otherwise (`names_order`).
+    pub sort_names: bool,
+}
+
+/// The kind of the items of a change of storage.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Items {
+    /// Numbers.
+    Numbers,
+    /// Dates.
+    Dates,
+    /// Date-times.
+    DateTimes,
+}
+
+/// What a change makes of the value given.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Converted {
+    /// `count` whole numbers held as doubles, stored as integers
+    /// (`stored_as_integer`).
+    Integers {
+        /// The number of items.
+        count: u64,
+    },
+    /// `count` items held as integers, stored as doubles (`stored_as_double`).
+    Doubles {
+        /// The number of items.
+        count: u64,
+        /// What the items are.
+        of: Items,
+    },
+    /// A map held as a list, stored as a vector of its scalar values
+    /// (`from_list`), or held as a vector and stored as a list
+    /// (`stored_as_map`).
+    Map {
+        /// The number of items.
+        count: u64,
+        /// Whether the map was held as a list.
+        from_list: bool,
+    },
+    /// `count` date-times rounded to the nearest microsecond
+    /// (`datetime_rounded`).
+    Rounded {
+        /// The number of items rounded.
+        count: u64,
+    },
+    /// A factor's levels, given in another order, reordered to the declared
+    /// order (`levels_reordered`).
+    Levels {
+        /// The levels given, in their order.
+        given: Vec<String>,
+        /// The declared levels, in their order.
+        declared: Vec<String>,
+        /// Whether the factor is ordered, its order its order relation.
+        ordered: bool,
+    },
+    /// The attributes of a host form beyond those of its stored form,
+    /// removed (`attributes_removed`).
+    Attributes {
+        /// The attributes' names, in the host's order.
+        names: Vec<String>,
+    },
+    /// A member of a struct's host form that is not a field, dropped
+    /// (`members_dropped`); the change's path names it.
+    Member,
+    /// The names of a `type_btree_map()`, given in another order, sorted by
+    /// code point (`names_sorted`).
+    Sorted,
+}
+
+impl Converted {
+    /// The number of items that the change converts, `None` for a change of
+    /// a factor's levels, of attributes, of members, or of the order of a
+    /// map's names. A change of no item, such as `list()` given for a
+    /// `type_btree_map()` or `integer()` for a vector of doubles, converts no
+    /// value: the host stores the value in its declared storage, and the
+    /// message of the call's changes omits it
+    /// ([`crate::diagnostic::conversions::Conversions::add`]).
+    /// spec: R8/class-system#validation
+    pub fn items(&self) -> Option<u64> {
+        match self {
+            Converted::Integers { count }
+            | Converted::Doubles { count, .. }
+            | Converted::Map { count, .. }
+            | Converted::Rounded { count } => Some(*count),
+            Converted::Levels { .. }
+            | Converted::Attributes { .. }
+            | Converted::Member
+            | Converted::Sorted => None,
+        }
+    }
+}
+
+/// A change that a valid value's stored form makes to the value given: a
+/// change of storage that keeps every value, or a conversion that the
+/// validation's [`Options`] ask for. A host converts what each change names,
+/// and states the changes of a call in one message of the severity `info`
+/// ([`crate::diagnostic::conversions`]). spec: R8/class-system#validation
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Change {
+    /// The change's code, such as `stored_as_double`.
+    pub code: &'static str,
+    /// A JSON Pointer into the value's JSON form.
+    pub path: String,
+    /// The path as typed segments, from which a host writes it in its own
+    /// syntax.
+    pub segments: Vec<Segment>,
+    /// What the change makes of the value.
+    pub converted: Converted,
+}
+
+impl Change {
+    /// Whether a permission argument of the call asked for the change
+    /// (`reorder_levels`, `round_to_microsecond`, `remove_attributes`,
+    /// `drop_members`): a reorder of a factor's levels, a rounding to the
+    /// microsecond, a removal of attributes, or a member dropped, which every
+    /// call reports. A change of storage, which the type determines, and a
+    /// sort of a map's names, which `sort_names` asks for, keep every value
+    /// and are not: a call whose purpose is conversion and that names the
+    /// target type, such as R's `r8convert(x, T)`, makes them without a
+    /// message. spec: R8/class-system#validation
+    pub fn permitted(&self) -> bool {
+        matches!(
+            self.converted,
+            Converted::Levels { .. }
+                | Converted::Rounded { .. }
+                | Converted::Attributes { .. }
+                | Converted::Member
+        )
+    }
+}
+
+/// The problems of a value and the changes that its stored form makes.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Checked {
+    /// The problems; a value with any is refused.
+    pub errors: Vec<ValueError>,
+    /// The changes, which apply where `errors` is empty.
+    pub changes: Vec<Change>,
 }
 
 /// The number of violations of one rule in one validation that carry a
@@ -229,6 +403,13 @@ fn same_kind(a: crate::metadata::ColumnKind, b: crate::metadata::ColumnKind) -> 
     matches!((a, b), (Factor { .. }, Factor { .. })) || a == b
 }
 
+/// Whether a column of the kind `held` is a storage of the numbers of the
+/// kind `stored`: doubles for integers, or integers for doubles.
+fn numbers(stored: crate::metadata::ColumnKind, held: crate::metadata::ColumnKind) -> bool {
+    use crate::metadata::ColumnKind::{Double, Integer};
+    matches!((stored, held), (Integer, Double) | (Double, Integer))
+}
+
 fn unwrap_option(ft: &FieldType) -> (&FieldType, bool) {
     match ft {
         FieldType::Option { inner, .. } => (inner.as_ref(), true),
@@ -245,7 +426,7 @@ fn is_scalar(ft: &FieldType) -> bool {
             | FieldType::Character(_)
             | FieldType::Date
             | FieldType::Posixct { .. }
-            | FieldType::PosixctOpen
+            | FieldType::PosixctOpen { .. }
     )
 }
 
@@ -492,10 +673,17 @@ struct Validator<'l, 'c> {
     /// The kind of the scalar being checked, which a problem of its
     /// constraints records ([`ValueError::noun`]).
     noun: Option<&'static str>,
+    /// What the validation converts.
+    options: Options,
+    /// The changes of the value's stored form.
+    changes: Vec<Change>,
+    /// The depth of values whose changes a change of their container covers,
+    /// such as the items of a map held as a list.
+    covered: u32,
 }
 
 impl<'l, 'c> Validator<'l, 'c> {
-    fn new(lookup: &'l dyn TypeLookup, cache: &'c mut RuleCache) -> Self {
+    fn new(lookup: &'l dyn TypeLookup, cache: &'c mut RuleCache, options: Options) -> Self {
         Validator {
             lookup,
             errors: Vec::new(),
@@ -507,7 +695,23 @@ impl<'l, 'c> Validator<'l, 'c> {
             sensitive: 0,
             nesting: 0,
             noun: None,
+            options,
+            changes: Vec::new(),
+            covered: 0,
         }
+    }
+
+    /// Records a change at `path`, unless a change of a container covers it.
+    fn change(&mut self, code: &'static str, path: &P, converted: Converted) {
+        if self.covered > 0 {
+            return;
+        }
+        self.changes.push(Change {
+            code,
+            path: path.render(),
+            segments: path.segments(),
+            converted,
+        });
     }
 
     fn push(&mut self, e: ValueError) {
@@ -523,7 +727,13 @@ impl<'l, 'c> Validator<'l, 'c> {
         }
     }
 
-    fn finish(mut self) -> Vec<ValueError> {
+    fn finish(self) -> Vec<ValueError> {
+        self.checked().errors
+    }
+
+    /// The errors, with an `error_limit` entry past [`ERROR_LIMIT`], and the
+    /// changes.
+    fn checked(mut self) -> Checked {
         if self.count > ERROR_LIMIT {
             let limit = ValueError {
                 code: "error_limit",
@@ -538,7 +748,10 @@ impl<'l, 'c> Validator<'l, 'c> {
             };
             self.errors.push(limit);
         }
-        self.errors
+        Checked {
+            errors: self.errors,
+            changes: self.changes,
+        }
     }
 }
 
@@ -642,16 +855,45 @@ impl<'l> Validator<'l, '_> {
         }
     }
 
+    /// Whether the host form `v` of a value of `ft` is read past its
+    /// attributes ([`Access::attributes`]): a form that carries attributes
+    /// beyond those of its stored form is refused (`r_attributes`), or, where
+    /// they are removable and under [`Options::remove_attributes`], their
+    /// removal is recorded (`attributes_removed`). spec: R8/class-system#validation
+    fn bare<'a, A: Access<'a>>(&mut self, ft: &FieldType, v: A, path: &P) -> bool {
+        let a = v.attributes(ft);
+        if a.names.is_empty() {
+            return true;
+        }
+        if a.removable && self.options.remove_attributes {
+            self.change(
+                "attributes_removed",
+                path,
+                Converted::Attributes { names: a.names },
+            );
+            return true;
+        }
+        self.report(
+            "r_attributes",
+            path,
+            Problem::Attributes(a.names),
+            None,
+            None,
+        );
+        false
+    }
+
     /// [`Validator::value`] of a type whose nesting is counted.
     fn value_of<'a, A: Access<'a>>(&mut self, ft: &FieldType, v: A, path: &P) {
-        match ft {
-            FieldType::Option { inner, .. } => {
-                if !v.is_absent() {
-                    self.value(inner, v, path);
-                }
+        if let FieldType::Option { inner, .. } = ft {
+            if !v.is_absent() {
+                self.value(inner, v, path);
             }
+            return;
+        }
+        if v.is_absent() {
             // An absent value names the type it lacks.
-            _ if v.is_absent() => self.report(
+            self.report(
                 "missing_value",
                 path,
                 Problem::Kind(format!(
@@ -660,19 +902,27 @@ impl<'l> Validator<'l, '_> {
                 )),
                 None,
                 None,
-            ),
+            );
+            return;
+        }
+        if !self.bare(ft, v, path) {
+            return;
+        }
+        match ft {
+            // Read above.
+            FieldType::Option { .. } => {}
             FieldType::Logical => {
                 if let Err(f) = v.logical() {
                     self.as_noun("TRUE or FALSE", |s| s.form(f, path));
                 }
             }
             FieldType::Integer(c) => match v.integer() {
-                Ok(x) if c.admits(x) => {}
+                Ok(x) if c.admits(x) => self.storage(ft, v.storage(), 1, path),
                 Ok(x) => self.integer(c, x, path),
                 Err(f) => self.as_noun("an integer", |s| s.form(f, path)),
             },
             FieldType::Double(c) => match v.double() {
-                Ok(x) if c.admits(x) => {}
+                Ok(x) if c.admits(x) => self.storage(ft, v.storage(), 1, path),
                 Ok(x) => self.double(c, x, path),
                 Err(f) => self.as_noun("a number", |s| s.form(f, path)),
             },
@@ -686,18 +936,32 @@ impl<'l> Validator<'l, '_> {
                 }
             }
             FieldType::Date => match v.date() {
-                Ok(d) => self.date(d, path),
-                Err(f) => self.form(f, path),
-            },
-            FieldType::Posixct { zone } => match v.datetime() {
-                Ok(m) => {
-                    self.zone(zone.as_deref(), v, path);
-                    self.datetime(m, path);
+                Ok(d) => {
+                    self.date(d, path);
+                    self.storage(ft, v.storage(), 1, path);
                 }
                 Err(f) => self.form(f, path),
             },
-            FieldType::PosixctOpen => match v.datetime() {
-                Ok(m) => self.datetime(m, path),
+            FieldType::Posixct {
+                zone,
+                round_to_microsecond,
+            } => match v.datetime() {
+                Ok(m) => {
+                    self.zone(zone.as_deref(), v, path);
+                    self.datetime(m, path);
+                    self.microseconds(v, 1, path, true, *round_to_microsecond);
+                    self.storage(ft, v.storage(), 1, path);
+                }
+                Err(f) => self.form(f, path),
+            },
+            FieldType::PosixctOpen {
+                round_to_microsecond,
+            } => match v.datetime() {
+                Ok(m) => {
+                    self.datetime(m, path);
+                    self.microseconds(v, 1, path, true, *round_to_microsecond);
+                    self.storage(ft, v.storage(), 1, path);
+                }
                 Err(f) => self.form(f, path),
             },
             FieldType::Factor { .. } | FieldType::FactorOpen { .. } => {
@@ -763,6 +1027,7 @@ impl<'l> Validator<'l, '_> {
                     Err(f) => return self.form(f, path),
                 };
                 self.lengths(n, *min_length, *max_length, path);
+                self.held(element, v, n, path);
                 self.sequence(element, v, n, path, false, *unique);
             }
             FieldType::BtreeMap { value, keys } => self.map(value, keys, false, v, path),
@@ -771,6 +1036,26 @@ impl<'l> Validator<'l, '_> {
             FieldType::Dyn { r#trait } => self.dynamic(r#trait, v, path),
             FieldType::Subtype { of } => self.subtype(of, v, path),
         }
+    }
+
+    /// The changes of a sequence of `n` items of `element` as its host form
+    /// holds it: its storage, and its date-times below the microsecond.
+    fn held<'a, A: Access<'a>>(&mut self, element: &FieldType, v: A, n: usize, path: &P) {
+        let (inner, _) = unwrap_option(element);
+        if !is_scalar(inner) {
+            return;
+        }
+        if let FieldType::Posixct {
+            round_to_microsecond,
+            ..
+        }
+        | FieldType::PosixctOpen {
+            round_to_microsecond,
+        } = inner
+        {
+            self.microseconds(v, n, path, false, *round_to_microsecond);
+        }
+        self.storage(inner, v.storage(), n, path);
     }
 
     /// Checks items `0..n` of a sequence of `element`. `cells_optional`
@@ -787,7 +1072,7 @@ impl<'l> Validator<'l, '_> {
     ) {
         let (inner, optional) = unwrap_option(element);
         let optional = optional || cells_optional;
-        if let FieldType::Posixct { zone } = inner {
+        if let FieldType::Posixct { zone, .. } = inner {
             self.zone(zone.as_deref(), v, path);
         }
         if !is_scalar(inner) {
@@ -890,7 +1175,7 @@ impl<'l> Validator<'l, '_> {
                 Ok(None) => self.missing(&P::Idx(path, i)),
                 Err(f) => self.form(f, &P::Idx(path, i)),
             }),
-            FieldType::Posixct { .. } | FieldType::PosixctOpen => {
+            FieldType::Posixct { .. } | FieldType::PosixctOpen { .. } => {
                 v.each_datetime(n, |i, r| match r {
                     Ok(Some(m)) => {
                         if !(-POSIXCT_MICROS..=POSIXCT_MICROS).contains(&m) {
@@ -954,9 +1239,47 @@ impl<'l> Validator<'l, '_> {
         v: A,
         path: &P,
     ) {
-        if let Err(f) = v.map(value, ordered) {
-            return self.form(f, path);
-        }
+        let n = match v.map(value, ordered) {
+            Ok(n) => n,
+            Err(f) => return self.form(f, path),
+        };
+        // A map of scalar values held in another storage than its type's: a
+        // `type_btree_map()` is stored as a vector of its values, which a list
+        // gives item by item, and a `type_index_map()` as a list. The change
+        // of the map covers those of its items. spec: R8/class-system#validation
+        let (inner, _) = unwrap_option(value);
+        let held = v.storage();
+        let covered = is_scalar(inner)
+            && match (ordered, held) {
+                (false, Some(Storage::List)) => {
+                    let c = Converted::Map {
+                        count: n as u64,
+                        from_list: true,
+                    };
+                    self.change("stored_as_map", path, c);
+                    true
+                }
+                (true, Some(Storage::Integers | Storage::Doubles | Storage::Atomic)) => {
+                    let c = Converted::Map {
+                        count: n as u64,
+                        from_list: false,
+                    };
+                    self.change("stored_as_map", path, c);
+                    true
+                }
+                (false, held) => {
+                    self.storage(inner, held, n, path);
+                    false
+                }
+                _ => false,
+            };
+        self.covered += u32::from(covered);
+        // The names of a `type_btree_map()` whose host form orders them are
+        // sorted by code point, the order of their UTF-8 bytes, in which the
+        // type holds them. spec: R8/class-system#validation
+        let check_order = !ordered && v.names_ordered();
+        let mut previous: Option<std::borrow::Cow<'a, str>> = None;
+        let mut unsorted: Option<(String, String)> = None;
         let mut seen: HashMap<std::borrow::Cow<'a, str>, usize> = HashMap::new();
         v.each_entry(|i, entry| {
             let at = P::Idx(path, i);
@@ -981,6 +1304,15 @@ impl<'l> Validator<'l, '_> {
                 self.key(keys, &k, &name);
                 self.value(value, x, &P::Raw(&at, "/value"));
             } else {
+                if check_order {
+                    if unsorted.is_none()
+                        && let Some(before) = &previous
+                        && before.as_bytes() > k.as_bytes()
+                    {
+                        unsorted = Some((before.to_string(), k.to_string()));
+                    }
+                    previous = Some(k.clone());
+                }
                 let p = P::MapKey(path, &k);
                 if seen.insert(k.clone(), i).is_some() {
                     self.error(
@@ -993,6 +1325,26 @@ impl<'l> Validator<'l, '_> {
                 self.value(value, x, &p);
             }
         });
+        self.covered -= u32::from(covered);
+        if let Some((before, after)) = unsorted {
+            if self.options.sort_names {
+                self.change("names_sorted", path, Converted::Sorted);
+                return;
+            }
+            let lit =
+                |t: String| crate::problem::Syntax::lit(&crate::problem::Neutral, &Lit::Str(t));
+            self.report(
+                "names_order",
+                path,
+                Problem::SortedNames,
+                Some(Shown::Kind(format!(
+                    "names in another order, {} before {}",
+                    lit(before),
+                    lit(after)
+                ))),
+                None,
+            );
+        }
     }
 
     fn unknown_type(&mut self, name: &QualifiedName, path: &P) {
@@ -1173,6 +1525,103 @@ impl<'l> Validator<'l, '_> {
         self.as_noun("a date-time", |v| v.datetime_checks(m, path));
     }
 
+    /// The change of storage of `n` items of the scalar type `inner` that the
+    /// host form holds as `held` ([`Access::storage`]): whole numbers held as
+    /// doubles for an integer type (`stored_as_integer`), and integers for a
+    /// double, a date, or a date-time type (`stored_as_double`). A host reads
+    /// each item as its type's; the change keeps every value. An integer type
+    /// of `whole_doubles` and a double type of `integers` declare their
+    /// change, which is no change to report. spec: R8/class-system#validation
+    fn storage(&mut self, inner: &FieldType, held: Option<Storage>, n: usize, path: &P) {
+        let count = n as u64;
+        match (inner, held) {
+            (FieldType::Integer(t), Some(Storage::Doubles)) if !t.whole_doubles => {
+                self.change("stored_as_integer", path, Converted::Integers { count });
+            }
+            (FieldType::Double(t), Some(Storage::Integers)) if !t.integers => self.change(
+                "stored_as_double",
+                path,
+                Converted::Doubles {
+                    count,
+                    of: Items::Numbers,
+                },
+            ),
+            (FieldType::Date, Some(Storage::Integers)) => self.change(
+                "stored_as_double",
+                path,
+                Converted::Doubles {
+                    count,
+                    of: Items::Dates,
+                },
+            ),
+            (
+                FieldType::Posixct { .. } | FieldType::PosixctOpen { .. },
+                Some(Storage::Integers),
+            ) => self.change(
+                "stored_as_double",
+                path,
+                Converted::Doubles {
+                    count,
+                    of: Items::DateTimes,
+                },
+            ),
+            _ => {}
+        }
+    }
+
+    /// The date-times among the `n` items of `v` that are not a whole number
+    /// of microseconds ([`Access::sub_microsecond`]): refused at the first
+    /// (`not_microsecond`, at `path` for a scalar), or rounded to the nearest
+    /// microsecond, a tie to the even count
+    /// ([`crate::access::micros_nearest()`]): without a change to report where
+    /// the type declares the rounding (`declared`,
+    /// `type_posixct(round_to_microsecond = TRUE)`), and as `datetime_rounded`
+    /// where the options ask for it.
+    /// spec: R8/class-system#validation
+    fn microseconds<'a, A: Access<'a>>(
+        &mut self,
+        v: A,
+        n: usize,
+        path: &P,
+        scalar: bool,
+        declared: bool,
+    ) {
+        if declared {
+            return;
+        }
+        let Some((count, first, seconds)) = v.sub_microsecond(n) else {
+            return;
+        };
+        if self.options.round_to_microsecond {
+            return self.change(
+                "datetime_rounded",
+                path,
+                Converted::Rounded {
+                    count: count as u64,
+                },
+            );
+        }
+        let at = P::Idx(path, first);
+        let found = format!(
+            "{} seconds since 1970-01-01T00:00:00Z",
+            crate::problem::number_text(seconds)
+        );
+        let found = if count > 1 {
+            format!("{count} date-times below the microsecond, the first {found}")
+        } else {
+            found
+        };
+        self.as_noun("a date-time", |s| {
+            s.report(
+                "not_microsecond",
+                if scalar { path } else { &at },
+                Problem::Microsecond,
+                Some(Shown::Kind(found)),
+                None,
+            );
+        });
+    }
+
     /// The zone of a date-time, or of a sequence of date-times, against the
     /// zone `zone` of its type, a stated name or unset (`None`): a host form
     /// that states a zone (`Access::datetime_zone()`) states the type's,
@@ -1342,6 +1791,8 @@ impl<'l> Validator<'l, '_> {
             _ => Vec::new(),
         };
         let all_known = known.iter().all(|&k| k);
+        // Whether a cell holds a level that the type lacks (`not_a_level`).
+        let mut used_undeclared = false;
         let k = f.levels.len();
         // Codes read from another form mark a cell whose problem is among
         // `problems` with 0; a host's code 0 is out of range.
@@ -1377,6 +1828,7 @@ impl<'l> Validator<'l, '_> {
                         0 if reported => {}
                         c if (c as u32).wrapping_sub(1) < k as u32 => {
                             if !all_known && !known[c as usize - 1] {
+                                used_undeclared = true;
                                 let found = &*f.levels[c as usize - 1];
                                 let all = declared.unwrap_or_default();
                                 let suggestion =
@@ -1408,7 +1860,143 @@ impl<'l> Validator<'l, '_> {
             }
             start += got;
         }
+        if f.stated
+            && !self.options.earlier_levels
+            && let Some(d) = declared
+            && !same
+            && !used_undeclared
+        {
+            self.stated_levels(d, ordered, &f.levels, path);
+        }
         Some(n)
+    }
+
+    /// The levels `given` that a factor's host form states, against the
+    /// declared levels `d` that they differ from, where no cell holds a level
+    /// that the type lacks (which `not_a_level` reports alone): the declared
+    /// levels in another order are refused (`levels_order`), or reordered to
+    /// the declared order where the options ask for it (`levels_reordered`);
+    /// otherwise the declared levels that the factor lacks (`levels_absent`)
+    /// and the factor's levels that the type lacks (`levels_undeclared`) are
+    /// refused, each named. spec: R8/class-system#validation
+    fn stated_levels(
+        &mut self,
+        d: &[Box<str>],
+        ordered: bool,
+        given: &[std::borrow::Cow<'_, str>],
+        path: &P,
+    ) {
+        let lit = |t: &str| {
+            crate::problem::Syntax::lit(&crate::problem::Neutral, &Lit::Str(t.to_string()))
+        };
+        let text = |items: &[&str]| {
+            let (shown, total) = listed(items);
+            let shown: Vec<Lit> = shown.iter().map(|l| Lit::Str(l.to_string())).collect();
+            crate::problem::levels_text(&shown, total, false, &|x| {
+                crate::problem::Syntax::lit(&crate::problem::Neutral, x)
+            })
+        };
+        let declared: HashSet<&str> = d.iter().map(|l| &**l).collect();
+        let has: HashSet<&str> = given.iter().map(|l| l.as_ref()).collect();
+        let absent: Vec<&str> = d
+            .iter()
+            .map(|l| &**l)
+            .filter(|l| !has.contains(l))
+            .collect();
+        let undeclared: Vec<&str> = given
+            .iter()
+            .map(|l| l.as_ref())
+            .filter(|l| !declared.contains(l))
+            .collect();
+        let problem = || {
+            let (levels, total) = listed(d);
+            Problem::Levels {
+                levels: levels.iter().map(|l| Lit::Str(l.to_string())).collect(),
+                total,
+                ordered,
+            }
+        };
+        if absent.is_empty() && undeclared.is_empty() {
+            if given.len() != d.len() {
+                // A level repeated: the set is the declared one.
+                let lp = P::Raw(path, "/levels");
+                let mut seen: HashMap<&str, usize> = HashMap::new();
+                for (i, l) in given.iter().enumerate() {
+                    match seen.get(l.as_ref()) {
+                        Some(&first) => {
+                            let first = P::Idx(&lp, first).segments();
+                            self.report(
+                                "not_unique",
+                                &P::Idx(&lp, i),
+                                Problem::Repeats { first },
+                                None,
+                                None,
+                            );
+                        }
+                        None => {
+                            seen.insert(l.as_ref(), i);
+                        }
+                    }
+                }
+                return;
+            }
+            if self.options.reorder_levels {
+                return self.change(
+                    "levels_reordered",
+                    path,
+                    Converted::Levels {
+                        given: given.iter().map(|l| l.to_string()).collect(),
+                        declared: d.iter().map(|l| l.to_string()).collect(),
+                        ordered,
+                    },
+                );
+            }
+            let given: Vec<&str> = given.iter().map(|l| l.as_ref()).collect();
+            let (shown, total) = listed(&given);
+            let shown: Vec<Lit> = shown.iter().map(|l| Lit::Str(l.to_string())).collect();
+            let found = crate::problem::levels_text(&shown, total, ordered, &|x| {
+                crate::problem::Syntax::lit(&crate::problem::Neutral, x)
+            });
+            return self.report(
+                "levels_order",
+                path,
+                problem(),
+                Some(Shown::Kind(format!("the levels {found}"))),
+                None,
+            );
+        }
+        if !absent.is_empty() {
+            let found = if absent.len() == 1 {
+                format!("levels without {}", lit(absent[0]))
+            } else {
+                format!("levels without {}", text(&absent))
+            };
+            self.report(
+                "levels_absent",
+                path,
+                problem(),
+                Some(Shown::Kind(found)),
+                None,
+            );
+        }
+        if !undeclared.is_empty() {
+            let found = format!(
+                "the further {} {}, which no cell holds",
+                if undeclared.len() == 1 {
+                    "level"
+                } else {
+                    "levels"
+                },
+                text(&undeclared)
+            );
+            self.report(
+                "levels_undeclared",
+                path,
+                problem(),
+                Some(Shown::Kind(found)),
+                None,
+            );
+        }
     }
 
     fn dense<'a, A: Access<'a>>(
@@ -1468,6 +2056,7 @@ impl<'l> Validator<'l, '_> {
                 ),
             );
         }
+        self.held(element, d.data, d.len, path);
         self.sequence(element, d.data, d.len, &data, false, false);
     }
 
@@ -1497,6 +2086,7 @@ impl<'l> Validator<'l, '_> {
                 );
             }
         }
+        self.held(element, s.data, s.len, path);
         self.sequence(element, s.data, s.len, &P::Raw(path, "/data"), false, false);
     }
 
@@ -1659,22 +2249,31 @@ impl<'l> Validator<'l, '_> {
             }
             match crate::access::column_type(&meta, i, k, None, v, *x) {
                 Ok(ft) if crate::ir::is_column_type(&ft) => {
-                    // A stored type is of the kind of the column's cells.
+                    // A stored type is of the kind of the column's cells; a
+                    // type given for the cells admits them in another
+                    // storage of its numbers, which the check of the cells
+                    // converts.
+                    let given = self.options.types_given;
                     let held = meta
                         .stored(i)
                         .and_then(crate::metadata::ColumnKind::of)
                         .zip(v.column_kind(k, *x).ok())
-                        .filter(|(a, b)| !same_kind(*a, *b));
+                        .filter(|(a, b)| !same_kind(*a, *b) && !(given && numbers(*a, *b)));
                     if let Some((_, kind)) = held {
-                        self.error(
-                            "column_type",
-                            &P::Col(path, k),
+                        let text = if given {
+                            format!(
+                                "column `{k}` holds {}, which the type given for it, {}, does not admit",
+                                kind.noun(),
+                                crate::ir::notation::notation(&ft)
+                            )
+                        } else {
                             format!(
                                 "column `{k}` holds {}, and the table's metadata gives it the type {}",
                                 kind.noun(),
                                 crate::ir::notation::notation(&ft)
-                            ),
-                        );
+                            )
+                        };
+                        self.error("column_type", &P::Col(path, k), text);
                         continue;
                     }
                     let text = matches!(unwrap_option(&ft).0, FieldType::Character(_));
@@ -1760,6 +2359,10 @@ impl<'l> Validator<'l, '_> {
         p: &P,
     ) -> bool {
         let (inner, optional) = unwrap_option(ty);
+        // A column's attributes are those of a vector of its cells' type.
+        if !self.bare(inner, cells, p) {
+            return false;
+        }
         let len = if let Some((levels, ordered)) = inner.factor_parts() {
             match self.factor(levels, ordered, optional, cells, p) {
                 Some(len) if len as u64 == n => return true,
@@ -1769,6 +2372,7 @@ impl<'l> Validator<'l, '_> {
         } else {
             match cells.vec(inner) {
                 Ok(len) if len as u64 == n => {
+                    self.held(inner, cells, len, p);
                     self.sequence(inner, cells, len, p, optional, unique);
                     return true;
                 }
@@ -1869,6 +2473,10 @@ impl<'l> Validator<'l, '_> {
         if !in_order {
             for k in members {
                 if !allowed.contains(&k.as_ref()) && !fields.iter().any(|f| f.name.as_str() == k) {
+                    if self.options.drop_members {
+                        self.change("members_dropped", &P::Key(path, &k), Converted::Member);
+                        continue;
+                    }
                     let suggestion =
                         crate::name::nearest(&k, fields.iter().map(|f| f.name.as_str()))
                             .map(str::to_string);
@@ -2119,6 +2727,8 @@ pub struct ColumnCheck {
     /// The column is of the type's kind and length, so that its cells were
     /// read.
     pub read: bool,
+    /// The changes of the column's stored form.
+    pub changes: Vec<Change>,
 }
 
 /// Checks the cells of the column `name` of a table of `rows` rows against its
@@ -2134,13 +2744,14 @@ pub fn check_column<'a, A: Access<'a>>(
     cache: &mut RuleCache,
     limit: usize,
 ) -> ColumnCheck {
-    let mut v = Validator::new(lookup, cache);
+    let mut v = Validator::new(lookup, cache, Options::default());
     v.limit = limit;
     let read = v.cells(ty, unique, cells, rows, &P::Col(&P::Root(""), name));
     ColumnCheck {
         rows: v.elements,
         read,
         errors: v.errors,
+        changes: v.changes,
     }
 }
 
@@ -2152,9 +2763,7 @@ pub fn validate_field_access<'a, A: Access<'a>>(
     lookup: &dyn TypeLookup,
     cache: &mut RuleCache,
 ) -> Vec<ValueError> {
-    let mut v = Validator::new(lookup, cache);
-    v.value(ty, value, &P::Root(""));
-    v.finish()
+    check_field_access(value, ty, lookup, cache, Options::default()).errors
 }
 
 /// Validates a value in any host form against the named type and returns
@@ -2165,9 +2774,35 @@ pub fn validate_access<'a, A: Access<'a>>(
     lookup: &dyn TypeLookup,
     cache: &mut RuleCache,
 ) -> Vec<ValueError> {
-    let mut v = Validator::new(lookup, cache);
+    check_access(value, ty, lookup, cache, Options::default()).errors
+}
+
+/// [`validate_field_access`] under `options`, with the changes of the value's
+/// stored form. spec: R8/class-system#validation
+pub fn check_field_access<'a, A: Access<'a>>(
+    value: A,
+    ty: &FieldType,
+    lookup: &dyn TypeLookup,
+    cache: &mut RuleCache,
+    options: Options,
+) -> Checked {
+    let mut v = Validator::new(lookup, cache, options);
+    v.value(ty, value, &P::Root(""));
+    v.checked()
+}
+
+/// [`validate_access`] under `options`, with the changes of the value's
+/// stored form. spec: R8/class-system#validation
+pub fn check_access<'a, A: Access<'a>>(
+    value: A,
+    ty: &QualifiedName,
+    lookup: &dyn TypeLookup,
+    cache: &mut RuleCache,
+    options: Options,
+) -> Checked {
+    let mut v = Validator::new(lookup, cache, options);
     v.named(ty, value, &P::Root(""), &[]);
-    v.finish()
+    v.checked()
 }
 
 /// Validates a value's JSON form against a field type, as a field's default
@@ -2191,7 +2826,7 @@ pub fn validate_cached(
     lookup: &dyn TypeLookup,
     cache: &mut RuleCache,
 ) -> Vec<ValueError> {
-    let mut v = Validator::new(lookup, cache);
+    let mut v = Validator::new(lookup, cache, Options::default());
     v.named(ty, Json::new(value), &P::Root(""), &ENVELOPE);
     v.finish()
 }
@@ -2230,7 +2865,7 @@ pub fn constrains(ty: &QualifiedName, lookup: &dyn TypeLookup) -> bool {
             FieldType::Logical
             | FieldType::Raw
             | FieldType::Date
-            | FieldType::PosixctOpen
+            | FieldType::PosixctOpen { .. }
             | FieldType::FactorOpen { .. }
             | FieldType::Json
             | FieldType::HostClass { .. } => false,

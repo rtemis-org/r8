@@ -325,6 +325,49 @@ test_that("factor levels that are added or removed are checked, and reordered on
   expect_error(r8update(x), class = "r8_error_update_refused")
 })
 
+test_that("r8update() writes no message, and at verbosity 2 lists what differs", {
+  S <- declare_in(
+    "up15",
+    new_struct("S", fields = list(f = type_factor(c("a", "b"))))
+  )
+  P <- declare_in("up15", new_struct("P", fields = list(x = type_double())))
+  s <- S(f = factor("b", levels = c("a", "b")))
+  p <- P(x = 1)
+  S <- declare_in("up15", new_struct("S", fields = list(f = type_factor("b"))))
+  P <- declare_in(
+    "up15",
+    new_struct("P", fields = list(x = type_double(min = 0)))
+  )
+  # The factor is re-coded by label, without a message.
+  expect_no_message(u <- r8update(s))
+  expect_identical(u, S(f = factor("b", levels = "b")))
+  expect_no_message(r8update(list(s, p), verbosity = 1L))
+  m <- tryCatch(r8update(s, verbosity = 2L), r8_info_updated = identity)
+  expect_false(inherits(m, "r8_conversion"))
+  expect_identical(
+    conditionMessage(m),
+    paste0(
+      "Updated 1 value of `up15::S` made under another declaration than the registered one. [updated]\n",
+      "  `up15::S`: `f` was factor {\"a\", \"b\"}, and is factor {\"b\"} [constraint_changed]\n"
+    )
+  )
+  m <- tryCatch(
+    r8update(list(s, p, s), verbosity = 2L),
+    r8_info_updated = identity
+  )
+  expect_identical(
+    conditionMessage(m),
+    paste0(
+      "Updated 3 values of 2 types made under other declarations than the registered ones. [updated]\n",
+      "  `up15::S`: `f` was factor {\"a\", \"b\"}, and is factor {\"b\"} [constraint_changed]\n",
+      "  `up15::P`: `x` was double, and is double [0, Inf) [constraint_changed]\n"
+    )
+  )
+  # A value of the registered declaration writes nothing.
+  expect_no_message(r8update(u, verbosity = 2L))
+  expect_no_message(r8update(s, verbosity = 0L))
+})
+
 test_that("an update that the new declaration does not admit names its type", {
   S <- declare_in("up14", new_struct("S", fields = list(a = type_double())))
   x <- S(a = -1)

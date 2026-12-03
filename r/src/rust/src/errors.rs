@@ -582,6 +582,10 @@ fn worded(key: &str, f: &Facts) -> Result<Option<String>> {
                 }
             )
         }
+        "method_verbosity" => format!(
+            "The method of `{}` adds a parameter `verbosity`, which governs R8's messages of a call and which its generic does not declare: `verbosity = arg(type_integer(min = 0L, whole_doubles = TRUE), 1L)` in the generic's params() [method_verbosity].",
+            f.text("label")?
+        ),
         "method_name_reserved" => format!(
             "The method name `{}` is reserved for R8{}.",
             f.text("reserved")?,
@@ -704,7 +708,7 @@ fn worded(key: &str, f: &Facts) -> Result<Option<String>> {
                 "{}() takes its parameters as params(){}.",
                 f.text("fn")?,
                 if names.is_empty() {
-                    ", such as params(x, n = arg_integer())".to_string()
+                    ", such as params(x, n = arg(type_integer()))".to_string()
                 } else {
                     let shown: Vec<String> = names
                         .iter()
@@ -1034,7 +1038,7 @@ fn template(key: &str) -> Option<&'static str> {
         }
         "new_enum_enum_has_named" => "An enum has named variants: Name = variant(...).",
         "arg_default_arg_and_its" => {
-            "arg() and its shorthands declare a parameter in params(), such as params(x, n = arg_integer(min = 0L))."
+            "arg() declares a parameter in params(), such as params(x, n = arg(type_integer(min = 0L)))."
         }
         "read_params_params_declares_at" => {
             "params() declares at least one parameter, the value dispatched on: params(x)."
@@ -1113,7 +1117,7 @@ fn template(key: &str) -> Option<&'static str> {
             "rust() is the body of a function given to new_function() in a package, whose Rust code holds the function's body; called by itself, it computes nothing."
         }
         "rust_body_rust_is_whole" => {
-            "rust() is the whole body of a function whose body is in Rust, such as function(x = arg_double()) rust(); R code around a Rust body is a function of its own that calls the function whose body is rust()."
+            "rust() is the whole body of a function whose body is in Rust, such as function(x = arg(type_double())) rust(); R code around a Rust body is a function of its own that calls the function whose body is rust()."
         }
         "function_unregistered_not_registered_and" => {
             "`{key_text}()` is not registered, and its package `{pkg}` does not load: {condition}"
@@ -1182,7 +1186,7 @@ fn template(key: &str) -> Option<&'static str> {
             "The implicit classes are {list:implicit}; `{class_name}` is not one."
         }
         "calc_r_function" => {
-            "`{expr}`: `{name}()` is an R function; calc() calls the functions of the dialect and typed functions of new_function(), such as new_function(\"f\", function(x = arg_vec(type_double())) ..., return_type = type_double())."
+            "`{expr}`: `{name}()` is an R function; calc() calls the functions of the dialect and typed functions of new_function(), such as new_function(\"f\", function(x = arg(type_vec(type_double()))) ..., return_type = type_double())."
         }
         "rule_expression_failed" => "`{text}`: {condition}",
         "calc_argument" => "`{arg}` takes an expression of calc(): {arg} = calc({expr}).",
@@ -1194,11 +1198,11 @@ fn template(key: &str) -> Option<&'static str> {
             "Parameter `{name}`: a parameter without a type or a default is its bare name, params({name})."
         }
         "param_arg_alone" => {
-            "Parameter `{name}`: arg() and its shorthands stand alone as a parameter's declaration, not inside `{expr}`."
+            "Parameter `{name}`: arg() stands alone as a parameter's declaration, not inside `{expr}`."
         }
         "param_failed" => "Parameter `{name}`: {condition}",
         "param_positional" => {
-            "Parameter `{name}`: `{arg}` follows the type's arguments, by name: {arg} = {expr}."
+            "Parameter `{name}`: `{arg}` follows the type and the default, by name: {arg} = {expr}."
         }
         "param_default_calls_arg" => {
             "Parameter `{name}`: its default calls arg(), which declares a parameter."
@@ -1592,12 +1596,17 @@ fn wrong_kind(
 }
 
 /// The text of the assignment that caused a value's problems: `x$n <- value`
-/// for the operator `$`, `x[c("a", "b")] <- value` for `[`, with the first
-/// three names of more than four, and `op()` for the function `op`.
+/// for the operator `$`, `x[["n"]] <- value` for `[[`, `x[c("a", "b")] <- value`
+/// for `[`, with the first three names of more than four, and `op()` for the
+/// function `op`.
 fn assignment_text(op: &str, names: &[String]) -> String {
     let quoted = |n: &String| format!("\"{n}\"");
+    let first = names.first().map_or("", String::as_str);
     if op == "$" {
-        return format!("x${} <- value", names.first().map_or("", String::as_str));
+        return format!("x${first} <- value");
+    }
+    if op == "[[" {
+        return format!("x[[\"{first}\"]] <- value");
     }
     if op != "[" {
         return format!("{op}()");

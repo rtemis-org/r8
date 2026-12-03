@@ -28,7 +28,7 @@ ms <- function(f, reps = 3L) {
 op <- options(r8.namespace = "bench")
 spread_r <- new_function(
   "spread_r",
-  function(x = arg_vec(type_double())) max(x) - min(x),
+  function(x = arg(type_vec(type_double()))) max(x) - min(x),
   return_type = type_double()
 )
 options(op)

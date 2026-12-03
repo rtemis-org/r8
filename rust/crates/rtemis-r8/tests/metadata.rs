@@ -72,11 +72,15 @@ fn sample() -> TableMetadata {
         (
             Some(opt(FieldType::Posixct {
                 zone: Some("Asia/Tokyo".into()),
+                round_to_microsecond: false,
             })),
             ColumnFacts::default(),
         ),
         (
-            Some(opt(FieldType::Posixct { zone: None })),
+            Some(opt(FieldType::Posixct {
+                zone: None,
+                round_to_microsecond: false,
+            })),
             ColumnFacts::default(),
         ),
         (
@@ -283,7 +287,8 @@ fn a_type_that_is_no_valid_column_type_is_refused() {
     assert!(one(factor(&["a", "a"], false)).contains("fails its check"));
     assert!(
         one(FieldType::Posixct {
-            zone: Some("Asia/Tokio".into())
+            zone: Some("Asia/Tokio".into()),
+            round_to_microsecond: false,
         })
         .contains("Asia/Tokyo")
     );

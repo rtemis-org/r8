@@ -426,6 +426,10 @@
                 "format": "int32"
               },
               "description": "The admitted values, when the domain is a closed set."
+            },
+            "whole_doubles": {
+              "type": "boolean",
+              "description": "A double whose elements are finite, whole, and within -2147483647 to\n2147483647 is a form of the value, stored as integers."
             }
           },
           "description": "`type_integer()`.",
@@ -491,6 +495,10 @@
                 "format": "double"
               },
               "description": "The admitted values."
+            },
+            "integers": {
+              "type": "boolean",
+              "description": "Integers are a form of the value, stored as doubles."
             }
           },
           "description": "`type_double()`.",
@@ -571,6 +579,10 @@
                 "null"
               ],
               "description": "The zone's name, or `None` for an unset zone."
+            },
+            "round_to_microsecond": {
+              "type": "boolean",
+              "description": "A date-time below the microsecond is a form of the value, read as\nits nearest whole count of microseconds without a change to\nreport: the declaration states the rounding, which is lossy."
             }
           },
           "required": [
@@ -580,16 +592,20 @@
         },
         {
           "type": "object",
+          "additionalProperties": false,
           "properties": {
             "kind": {
               "type": "string",
               "const": "posixct_open"
+            },
+            "round_to_microsecond": {
+              "type": "boolean",
+              "description": "A date-time below the microsecond is a form of the value, read as\nits nearest whole count of microseconds without a change to\nreport: the declaration states the rounding, which is lossy."
             }
           },
           "required": [
             "kind"
           ],
-          "additionalProperties": false,
           "description": "`type_posixct_open()`: an instant of a stated or an unset zone, which\nkeeps its zone; the declaration states that the zone is not part of\nthe type, so equality and the hash compare the instants.\nspec: R8/class-system#ir-document"
         },
         {

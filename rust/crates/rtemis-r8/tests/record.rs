@@ -188,14 +188,20 @@ fn sample_types() -> Vec<FieldType> {
             lower: Some(Bound::inclusive(-3)),
             upper: Some(Bound::exclusive(i32::MAX)),
             values: Some(Box::new([1, -2, 3])),
+            whole_doubles: false,
         }),
         FieldType::Integer(IntegerType::default()),
+        FieldType::Integer(IntegerType {
+            whole_doubles: true,
+            ..Default::default()
+        }),
         FieldType::Double(DoubleType {
             lower: Some(Bound::exclusive(0.0)),
             upper: Some(Bound::inclusive(1e300)),
             infinite: true,
             nan: true,
             values: Some(Box::new([0.5, -0.0])),
+            integers: true,
         }),
         FieldType::Double(DoubleType::default()),
         FieldType::Character(CharacterType {
@@ -204,11 +210,24 @@ fn sample_types() -> Vec<FieldType> {
         }),
         FieldType::Raw,
         FieldType::Date,
-        FieldType::Posixct { zone: None },
+        FieldType::Posixct {
+            zone: None,
+            round_to_microsecond: false,
+        },
         FieldType::Posixct {
             zone: Some("Asia/Tokyo".into()),
+            round_to_microsecond: true,
         },
-        FieldType::PosixctOpen,
+        FieldType::Posixct {
+            zone: None,
+            round_to_microsecond: true,
+        },
+        FieldType::PosixctOpen {
+            round_to_microsecond: false,
+        },
+        FieldType::PosixctOpen {
+            round_to_microsecond: true,
+        },
         FieldType::Factor {
             levels: Box::new(["lo".into(), "hi".into()]),
             ordered: true,
@@ -293,7 +312,7 @@ fn sample_types() -> Vec<FieldType> {
             | FieldType::Raw
             | FieldType::Date
             | FieldType::Posixct { .. }
-            | FieldType::PosixctOpen
+            | FieldType::PosixctOpen { .. }
             | FieldType::Factor { .. }
             | FieldType::FactorOpen { .. }
             | FieldType::Matrix { .. }
@@ -814,4 +833,96 @@ fn deep_nesting_is_refused() {
     let ns = name("ns");
     let bytes = record::encode([(&ns, DeclarationRef::Type(&t))]);
     assert_eq!(record::decode(&bytes), Err(RecordError::Depth));
+}
+
+#[test]
+fn the_declarations_of_a_value_read_back_from_their_record() {
+    use rtemis_r8::canonical::declaration_record;
+    use rtemis_r8::update::read_declaration_record;
+    let mut checked = 0;
+    for doc in documents() {
+        let lookup = DocumentSet::from(vec![doc.clone()]);
+        for def in &doc.types {
+            let ty = QualifiedName {
+                namespace: doc.namespace.clone(),
+                name: def.name().clone(),
+            };
+            let bytes = declaration_record(&ty, &lookup);
+            let hash = declaration_hash(&ty, &lookup);
+            let read = read_declaration_record(&bytes, &ty, &hash)
+                .unwrap_or_else(|e| panic!("`{ty}`: {e}"));
+            assert_eq!(declaration_hash(&ty, &read), hash, "`{ty}`");
+            assert!(read_declaration_record(&bytes, &ty, "sha256:other").is_err());
+            checked += 1;
+        }
+    }
+    assert!(checked > 100, "{checked} types");
+}
+
+#[test]
+fn a_record_of_declarations_is_refused_with_its_reason() {
+    use rtemis_r8::canonical::declaration_record;
+    use rtemis_r8::update::read_declaration_record;
+    let doc = IrDocument::from_json(
+        &json!({
+            "$ir": 1,
+            "namespace": "rr",
+            "types": [
+                {"kind": "struct", "name": "Inner", "description": "", "version": 1, "fields": [{"name": "a", "type": {"kind": "double"}, "description": ""}]},
+                {"kind": "struct", "name": "Outer", "description": "", "version": 1, "fields": [{"name": "i", "type": {"kind": "named", "name": "rr::Inner"}, "description": ""}]},
+                {"kind": "struct", "name": "Apart", "description": "", "version": 1, "fields": [{"name": "b", "type": {"kind": "logical"}, "description": ""}]}
+            ]
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let lookup = DocumentSet::from(vec![doc.clone()]);
+    let outer = q("rr::Outer");
+    let bytes = declaration_record(&outer, &lookup);
+    let hash = declaration_hash(&outer, &lookup);
+    // Two entries: the type and the type it reaches.
+    assert_eq!(record::decode(&bytes).unwrap().len(), 2);
+    assert!(read_declaration_record(&bytes, &outer, &hash).is_ok());
+    // Another format.
+    let mut other = bytes.clone();
+    other[4] = record::FORMAT as u8 - 1;
+    let e = read_declaration_record(&other, &outer, &hash)
+        .unwrap_err()
+        .to_string();
+    assert!(
+        e.contains(&format!("has format {}", record::FORMAT - 1)),
+        "{e}"
+    );
+    // Another hash.
+    let e = read_declaration_record(&bytes, &outer, "sha256:other")
+        .unwrap_err()
+        .to_string();
+    assert!(e.contains("do not hash"), "{e}");
+    // A type that the type does not reach, and a type twice.
+    let entries = |names: &[&str]| -> Vec<u8> {
+        record::encode(names.iter().map(|n| {
+            let def = doc.types.iter().find(|t| t.name().as_str() == *n).unwrap();
+            (&doc.namespace, DeclarationRef::Type(def))
+        }))
+    };
+    let e = read_declaration_record(&entries(&["Apart", "Inner", "Outer"]), &outer, &hash)
+        .unwrap_err()
+        .to_string();
+    assert!(e.contains("does not reach"), "{e}");
+    let e = read_declaration_record(&entries(&["Inner", "Inner", "Outer"]), &outer, &hash)
+        .unwrap_err()
+        .to_string();
+    assert!(e.contains("`rr::Inner` twice"), "{e}");
+    // The record of a type that reaches one outside the lookup has no entry for
+    // it, and reads back to the same hash.
+    let alone = DocumentSet::from(vec![
+        IrDocument::from_json(
+            &json!({"$ir": 1, "namespace": "rr", "types": [doc.types[1].clone()]}).to_string(),
+        )
+        .unwrap(),
+    ]);
+    let bytes = declaration_record(&outer, &alone);
+    assert_eq!(record::decode(&bytes).unwrap().len(), 1);
+    let hash = declaration_hash(&outer, &alone);
+    assert!(read_declaration_record(&bytes, &outer, &hash).is_ok());
 }

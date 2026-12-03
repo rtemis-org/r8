@@ -103,6 +103,7 @@ fn a_numeric_type_holds_one_bound_per_side() {
         lower: Some(Bound::inclusive(1)),
         upper: Some(Bound::exclusive(10)),
         values: None,
+        whole_doubles: false,
     };
     assert!(!i.in_range(0) && i.in_range(1) && i.in_range(9) && !i.in_range(10));
 }

@@ -62,7 +62,7 @@ impl ColumnKind {
             FieldType::Double(_) => ColumnKind::Double,
             FieldType::Character(_) => ColumnKind::Character,
             FieldType::Date => ColumnKind::Date,
-            FieldType::Posixct { .. } | FieldType::PosixctOpen => ColumnKind::DateTime,
+            FieldType::Posixct { .. } | FieldType::PosixctOpen { .. } => ColumnKind::DateTime,
             FieldType::Factor { ordered, .. } | FieldType::FactorOpen { ordered } => {
                 ColumnKind::Factor { ordered: *ordered }
             }
@@ -86,7 +86,10 @@ impl ColumnKind {
             }),
             ColumnKind::Character => FieldType::Character(Default::default()),
             ColumnKind::Date => FieldType::Date,
-            ColumnKind::DateTime => FieldType::Posixct { zone: None },
+            ColumnKind::DateTime => FieldType::Posixct {
+                zone: None,
+                round_to_microsecond: false,
+            },
             ColumnKind::Factor { .. } => return None,
         };
         Some(FieldType::Option {
@@ -721,7 +724,10 @@ mod tests {
         let opt = |t: FieldType| FieldType::Option { inner: Box::new(t) };
         assert_eq!(
             ColumnKind::DateTime.default_type(),
-            Some(opt(FieldType::Posixct { zone: None }))
+            Some(opt(FieldType::Posixct {
+                zone: None,
+                round_to_microsecond: false,
+            }))
         );
         assert_eq!(ColumnKind::Factor { ordered: false }.default_type(), None);
         for k in [

@@ -31,7 +31,8 @@ declared <- function(x, qname = "type_table()") {
       "Invalid",
       "R8::type",
       x[["errors"]],
-      key = "value_problems_argument"
+      key = "value_problems_argument",
+      input_hints = FALSE
     )
   }
   if (inherits(x, "r8_refused")) {
@@ -84,8 +85,13 @@ type_logical <- function() {
 # %% type_integer ----
 #' Integer field type
 #'
-#' An integer from -2147483647 to 2147483647. A double given for an integer
-#' field converts when it is a whole number in range.
+#' An integer from -2147483647 to 2147483647. A double whose elements are
+#' finite, whole, and in range is stored as integers, and the change prints
+#' an `r8_conversion` message (`stored_as_integer`); a double of another
+#' element is refused. `whole_doubles = TRUE` declares the conversion, which
+#' is then made without a message: the type of a count that R code often
+#' writes as `10` rather than `10L`. `-0` is stored as `0L`, and `NA_real_` as
+#' `NA_integer_` where the type admits a missing value.
 #'
 #' @param min Optional Integer: Smallest admitted value.
 #' @param max Optional Integer: Largest admitted value.
@@ -96,11 +102,14 @@ type_logical <- function() {
 #'   with `max`, it breaks the rule `max_side` and raises
 #'   `value_problems_argument`.
 #' @param values Optional Integer: The admitted values.
+#' @param whole_doubles Logical: If TRUE, a double of whole numbers in range
+#'   is a form of the value, stored as integers without a message.
 #'
 #' @return An `r8_field_type`.
 #'
 #' @examples
 #' type_integer(min = 1L)
+#' type_integer(min = 0L, whole_doubles = TRUE)
 #'
 #' @export
 type_integer <- function(
@@ -108,9 +117,17 @@ type_integer <- function(
   max = NULL,
   exclusive_min = NULL,
   exclusive_max = NULL,
-  values = NULL
+  values = NULL,
+  whole_doubles = FALSE
 ) {
-  declared(r8_ft_integer(min, max, exclusive_min, exclusive_max, values))
+  declared(r8_ft_integer(
+    min,
+    max,
+    exclusive_min,
+    exclusive_max,
+    values,
+    whole_doubles
+  ))
 } # /R8::type_integer
 
 
@@ -122,7 +139,10 @@ type_integer <- function(
 #' `type_double(min = 0, infinite = TRUE)` is `[0, Inf]`. `nan = TRUE` admits `NaN`,
 #' the result of a calculation that is undefined, which is in no range:
 #' `type_double(min = 0, max = 1, nan = TRUE)` is `[0, 1] or NaN`. A missing value,
-#' `NA`, is admitted by [type_option()], as of every type.
+#' `NA`, is admitted by [type_option()], as of every type. An integer vector is
+#' stored as doubles, and the change prints an `r8_conversion` message
+#' (`stored_as_double`); `integers = TRUE` declares the conversion, which is
+#' then made without a message.
 #'
 #' A calculation on a value's field is R's and has no type. Its result is checked
 #' where it enters a field, a column, an argument, or a result that declares one.
@@ -138,11 +158,14 @@ type_integer <- function(
 #' @param infinite Logical: If TRUE, admit `Inf` and `-Inf` within the bounds.
 #' @param nan Logical: If TRUE, admit `NaN`, whatever the bounds and `values` are.
 #' @param values Optional Numeric: The admitted values.
+#' @param integers Logical: If TRUE, an integer vector is a form of the value,
+#'   stored as doubles without a message.
 #'
 #' @return An `r8_field_type`.
 #'
 #' @examples
 #' type_double(exclusive_min = 0)
+#' type_double(min = 0, integers = TRUE)
 #'
 #' @export
 type_double <- function(
@@ -152,7 +175,8 @@ type_double <- function(
   exclusive_max = NULL,
   infinite = FALSE,
   nan = FALSE,
-  values = NULL
+  values = NULL,
+  integers = FALSE
 ) {
   declared(r8_ft_double(
     min,
@@ -161,7 +185,8 @@ type_double <- function(
     exclusive_max,
     infinite,
     nan,
-    values
+    values,
+    integers
   ))
 } # /R8::type_double
 
@@ -235,8 +260,17 @@ type_date <- function() {
 #' how it reads as a date and a time of day. No type, value, or display of R8
 #' reads the session's zone.
 #'
+#' A double of seconds that is not a whole number of microseconds, such as
+#' some results of `t + 0.001`, is refused with `not_microsecond`.
+#' `round_to_microsecond = TRUE` declares that such a value is read as the
+#' nearest whole number of microseconds, a tie to the even number, without a
+#' message. The rounding is lossy: the stored value differs from the given one
+#' by up to half a microsecond, which `==` detects.
+#'
 #' @param zone Optional Character: A name of the IANA time zone database;
 #'   `NULL` for an unset zone.
+#' @param round_to_microsecond Logical: If TRUE, a date-time below the
+#'   microsecond is rounded to the nearest microsecond without a message.
 #'
 #' @return An `r8_field_type`.
 #'
@@ -245,11 +279,12 @@ type_date <- function() {
 #' @examples
 #' type_posixct()
 #' type_posixct(zone = "Asia/Tokyo")
+#' type_posixct(zone = "UTC", round_to_microsecond = TRUE)
 #' try(type_posixct(zone = "Asia/Tokio"))
 #'
 #' @export
-type_posixct <- function(zone = NULL) {
-  declared(r8_ft_posixct(zone))
+type_posixct <- function(zone = NULL, round_to_microsecond = FALSE) {
+  declared(r8_ft_posixct(zone, round_to_microsecond))
 } # /R8::type_posixct
 
 
@@ -264,6 +299,10 @@ type_posixct <- function(zone = NULL) {
 #' dispatched position, a date-time type of any zone names the class
 #' `POSIXct`.
 #'
+#' @param round_to_microsecond Logical: If TRUE, a date-time below the
+#'   microsecond is rounded to the nearest microsecond without a message, as
+#'   for [type_posixct()].
+#'
 #' @return An `r8_field_type`.
 #'
 #' @seealso [type_posixct()], an instant of one zone.
@@ -272,8 +311,8 @@ type_posixct <- function(zone = NULL) {
 #' type_posixct_open()
 #'
 #' @export
-type_posixct_open <- function() {
-  declared(r8_ft_posixct_open())
+type_posixct_open <- function(round_to_microsecond = FALSE) {
+  declared(r8_ft_posixct_open(round_to_microsecond))
 } # /R8::type_posixct_open
 
 

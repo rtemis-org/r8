@@ -478,7 +478,7 @@ impl Checker<'_> {
             // A stated zone is a name of the bundled IANA database, spelled
             // as it spells it; an unset zone is the member absent.
             // spec: R8/class-system#declaration-checks
-            FieldType::Posixct { zone: Some(z) } => {
+            FieldType::Posixct { zone: Some(z), .. } => {
                 if !crate::zone::is_known(z) {
                     let near = crate::zone::nearest(z)
                         .map(|n| format!("; the nearest name is \"{n}\""))
@@ -562,8 +562,8 @@ impl Checker<'_> {
             FieldType::Logical
             | FieldType::Raw
             | FieldType::Date
-            | FieldType::Posixct { zone: None }
-            | FieldType::PosixctOpen
+            | FieldType::Posixct { zone: None, .. }
+            | FieldType::PosixctOpen { .. }
             | FieldType::FactorOpen { .. }
             | FieldType::MatrixOf { .. }
             | FieldType::TableOf { .. }
@@ -680,6 +680,9 @@ impl Checker<'_> {
             if let ParamDef::Full(q) = p {
                 self.param(q, &ppath);
             }
+            if name == "verbosity" {
+                self.verbosity(p, &ppath);
+            }
         }
         self.columns_of(&m.params, path);
         let marked: Vec<usize> = (0..m.params.len())
@@ -761,6 +764,28 @@ impl Checker<'_> {
             FieldType::HostClass { .. } => {}
             FieldType::Option { inner } if matches!(**inner, FieldType::HostClass { .. }) => {}
             _ => self.field_type(t, path, true),
+        }
+    }
+
+    /// A parameter named `verbosity`, which governs R8's messages of its call
+    /// (`param_verbosity`): of an integer type that admits whole doubles and
+    /// whose smallest value is at least 0, `type_integer(min = 0L,
+    /// whole_doubles = TRUE)`, so that a host reads its value as a count
+    /// before any message of the call. spec: R8/class-system#typed-functions
+    fn verbosity(&mut self, p: &ParamDef, path: &str) {
+        let counts = match p.ty() {
+            Some(FieldType::Integer(t)) => {
+                let smallest = t.lower.map(|b| i64::from(b.value) + i64::from(b.exclusive));
+                t.whole_doubles && smallest.is_some_and(|m| m >= 0)
+            }
+            _ => false,
+        };
+        if !counts {
+            self.report(
+                "param_verbosity",
+                &format!("{path}/type"),
+                "parameter `verbosity` governs R8's messages of its call, and is declared `type_integer(min = 0L, whole_doubles = TRUE)`".to_string(),
+            );
         }
     }
 
@@ -1021,6 +1046,9 @@ impl Checker<'_> {
             }
             if let ParamDef::Full(q) = p {
                 self.param(q, &ppath);
+            }
+            if pname == "verbosity" {
+                self.verbosity(p, &ppath);
             }
             if f.typed == super::decl::Typed::Strict && (pname == "..." || p.ty().is_none()) {
                 self.report(

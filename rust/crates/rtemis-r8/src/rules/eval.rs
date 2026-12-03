@@ -302,7 +302,7 @@ pub(crate) fn read_scalar<'a, A: Access<'a>>(
             .character()
             .map_or(Scalar::Null, |s| Scalar::Str(s.into_owned())),
         FieldType::Date => a.date().map_or(Scalar::Null, Scalar::Date),
-        FieldType::Posixct { .. } | FieldType::PosixctOpen => {
+        FieldType::Posixct { .. } | FieldType::PosixctOpen { .. } => {
             a.datetime().map_or(Scalar::Null, Scalar::DateTime)
         }
         FieldType::Vec { element, .. } => {
@@ -339,7 +339,7 @@ pub(crate) fn readable(ft: &FieldType) -> bool {
         | FieldType::Character(_)
         | FieldType::Date
         | FieldType::Posixct { .. }
-        | FieldType::PosixctOpen
+        | FieldType::PosixctOpen { .. }
         | FieldType::Factor { .. }
         | FieldType::FactorOpen { .. } => true,
         FieldType::Vec { element, .. } => readable(element),
@@ -359,7 +359,7 @@ fn compared_in_place(ft: &FieldType) -> bool {
             | FieldType::Character(_)
             | FieldType::Date
             | FieldType::Posixct { .. }
-            | FieldType::PosixctOpen
+            | FieldType::PosixctOpen { .. }
             | FieldType::Factor { .. }
             | FieldType::FactorOpen { .. }
     )
@@ -419,7 +419,7 @@ fn each_item<'a, A: Access<'a>>(
             FieldType::Date => a.each_date_in(start, end, |_, r| {
                 put(or_null(r.ok().flatten().map(Scalar::Date)))
             }),
-            FieldType::Posixct { .. } | FieldType::PosixctOpen => {
+            FieldType::Posixct { .. } | FieldType::PosixctOpen { .. } => {
                 a.each_datetime_in(start, end, |_, r| {
                     put(or_null(r.ok().flatten().map(Scalar::DateTime)))
                 })
@@ -1160,7 +1160,7 @@ fn monotone<'a, A: Access<'a>>(
         FieldType::Double(_) => a.each_double(n, |_, r| step(r.ok().flatten())),
         FieldType::Integer(_) => a.each_integer(n, |_, r| step(r.ok().flatten().map(|x| x as f64))),
         FieldType::Date => a.each_date(n, |_, r| step(r.ok().flatten().map(|d| d as f64))),
-        FieldType::Posixct { .. } | FieldType::PosixctOpen => {
+        FieldType::Posixct { .. } | FieldType::PosixctOpen { .. } => {
             a.each_datetime(n, |_, r| step(r.ok().flatten().map(|m| m as f64)))
         }
         _ => {

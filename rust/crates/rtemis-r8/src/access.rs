@@ -28,6 +28,19 @@ use crate::metadata::{ColumnKind, TableMetadata};
 use crate::name::QualifiedName;
 use crate::rules::TypeLookup;
 
+/// The attributes that a host form carries beyond those of its stored form
+/// ([`Access::attributes`]). spec: R8/class-system#validation
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct HostAttributes {
+    /// Their names, in the host's order; empty where the form carries none.
+    pub names: Vec<String>,
+    /// Whether the form without them holds the same values: `false` where an
+    /// attribute makes it another kind of object, such as R's `class` of a
+    /// factor or of a `difftime`, or the `dim` of a matrix, which the
+    /// validator refuses whatever its options.
+    pub removable: bool,
+}
+
 /// A problem with a value's host form.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Form {
@@ -527,6 +540,30 @@ pub struct Factor<'a, A> {
     pub codes: Codes<A>,
     /// Problems with the host form that leave the other cells readable.
     pub problems: Vec<Form>,
+    /// Whether the levels are the host form's own statement of them, as R's
+    /// factor states its `levels`, which the validator compares with a fixed
+    /// type's levels (`levels_order`, `levels_absent`, `levels_undeclared`);
+    /// `false` where they are an encoding of the cells' labels, as the labels
+    /// of a JSON document, decoded against the declared levels.
+    /// spec: R8/class-system#validation
+    pub stated: bool,
+}
+
+/// How a host form holds a value, where a host holds one value in more than
+/// one form: the validator compares it with the stored form of the value's
+/// type and reports the difference as a change of storage
+/// ([`crate::validate::Change`]). spec: R8/class-system#validation
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Storage {
+    /// Whole numbers held as integers: R's integer vector, and a `Date` or a
+    /// `POSIXct` of integers.
+    Integers,
+    /// Numbers held as doubles.
+    Doubles,
+    /// Another atomic vector, such as R's logical or character vector.
+    Atomic,
+    /// A list of items, such as R's list.
+    List,
 }
 
 impl<A> Factor<'_, A> {
@@ -785,6 +822,46 @@ pub trait Access<'a>: Copy + 'a {
                 },
             );
         }
+    }
+
+    /// How the host form holds the value, where the host holds one value in
+    /// more than one form ([`Storage`]): R's whole vectors. `None` for a form
+    /// of one storage, such as JSON, and for an item of a sequence, whose
+    /// sequence reports it.
+    fn storage(self) -> Option<Storage> {
+        None
+    }
+
+    /// The attributes that the host form of a value of `ft` carries beyond
+    /// those of its stored form ([`HostAttributes`]), such as the `names` of an
+    /// R vector given for a scalar: the validator refuses them
+    /// (`r_attributes`), or, where they are removable, records their removal
+    /// under [`crate::validate::Options::remove_attributes`]
+    /// (`attributes_removed`) and reads the value past them. A form that the
+    /// type's read refuses for another reason, such as a vector of another type
+    /// given for a factor, reports none, so that the read states that reason.
+    /// None for a host without attributes, such as JSON, and for an item of a
+    /// sequence. spec: R8/class-system#validation
+    fn attributes(self, _ft: &FieldType) -> HostAttributes {
+        HostAttributes::default()
+    }
+
+    /// The items among `0..n` of a date-time, or of a sequence of date-times,
+    /// that are not a whole number of microseconds, where the host form holds
+    /// finer times, as R's seconds of a double do: their number, the first,
+    /// and its seconds since 1970-01-01T00:00:00Z. `None` where every item is
+    /// a whole number of microseconds, or where the form holds microseconds.
+    /// spec: R8/class-system#validation
+    fn sub_microsecond(self, _n: usize) -> Option<(usize, usize, f64)> {
+        None
+    }
+
+    /// Whether the order of a map's names is the host form's own, as the order
+    /// of R's names is, so that a `type_btree_map()` refuses names that are not
+    /// sorted by code point (`names_order`); `false` where the form's names
+    /// have no order, as the members of a JSON object.
+    fn names_ordered(self) -> bool {
+        false
     }
 
     /// A `btree_map()` (`ordered = false`) or an `index_map()` of `value`:
@@ -1075,10 +1152,15 @@ pub fn micros_of_seconds(s: f64) -> Option<i64> {
 }
 
 /// The count of whole microseconds nearest to the seconds `s`: the exact
-/// count of [`micros_of_seconds()`] where one exists, and `round(s * 1e6)`
-/// otherwise. `s` is finite.
+/// count of [`micros_of_seconds()`] where one exists, and otherwise the
+/// product `s * 1e6`, a double, rounded to the nearest whole number, a tie
+/// to the even one (`round_ties_even()`). R's `round()` rounds a tie to the
+/// even number as well, so that `.POSIXct(round(unclass(x) * 1e6) / 1e6)`,
+/// the expression that the refusal `not_microsecond` suggests, gives the same
+/// counts; Python's `round()` and numpy's `rint()` do too. `s` is finite.
+/// spec: R8/class-system#validation
 pub fn micros_nearest(s: f64) -> i64 {
-    micros_of_seconds(s).unwrap_or_else(|| (s * 1e6).round() as i64)
+    micros_of_seconds(s).unwrap_or_else(|| (s * 1e6).round_ties_even() as i64)
 }
 /// The days of 0000-01-01 and 9999-12-31, the range of `type_date()`.
 pub const DATE_MIN_DAYS: i64 = -719_528;
@@ -1697,6 +1779,7 @@ impl<'a, N: Node<'a> + std::fmt::Debug> Access<'a> for JsonOf<N> {
                     levels,
                     codes: Codes::Owned(codes),
                     problems,
+                    stated: false,
                 })
             }
             (None, _, Some(len)) => {
@@ -1749,6 +1832,7 @@ impl<'a, N: Node<'a> + std::fmt::Debug> Access<'a> for JsonOf<N> {
                     levels,
                     codes: Codes::Owned(out),
                     problems,
+                    stated: false,
                 })
             }
             (Some(_), ..) => Err(Form::new(
@@ -2177,6 +2261,16 @@ mod tests {
         }
         assert_eq!(micros_of_seconds(0.000_000_5), None);
         assert_eq!(micros_nearest(1.000_000_4), 1_000_000);
+        // A tie, a count of nanoseconds ending in 500 whose product with 1e6
+        // is the double of a half, goes to the even count, as R's `round()`.
+        for (s, m) in [
+            (0.000_001_5, 2),
+            (0.000_002_5, 2),
+            (-0.000_002_5, -2),
+            (1_700_000_000.000_002_5, 1_700_000_000_000_002),
+        ] {
+            assert_eq!(micros_nearest(s), m, "{s}");
+        }
         assert_eq!(micros_of_seconds(f64::NAN), None);
         assert_eq!(micros_of_seconds(f64::INFINITY), None);
     }

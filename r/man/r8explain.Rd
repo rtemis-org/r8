@@ -101,7 +101,7 @@ m <- Raven(
 )
 spread <- new_function(
   "spread",
-  function(x = arg_vec(type_double())) max(x) - min(x),
+  function(x = arg(type_vec(type_double()))) max(x) - min(x),
   return_type = type_double()
 )
 plan <- r8explain(r8map(m, spread, by = "combo"))

@@ -142,7 +142,10 @@ test_that("a declared date-time column holds the zone of its type, and an open f
   expect_identical(x$tokyo, .POSIXct(as.numeric(instants), tz = "Asia/Tokyo"))
   expect_identical(x$unset, .POSIXct(as.numeric(instants), tz = ""))
   expect_identical(x$open, .POSIXct(as.numeric(instants), tz = ""))
-  expect_identical(x$grade, factor(c("lo", "hi"), levels = c("hi", "lo"), ordered = TRUE))
+  expect_identical(
+    x$grade,
+    factor(c("lo", "hi"), levels = c("hi", "lo"), ordered = TRUE)
+  )
 })
 
 test_that("texts that do not read are listed once, with the call that converts them", {

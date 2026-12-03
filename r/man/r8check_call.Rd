@@ -38,7 +38,7 @@ which the function evaluates when it runs, is listed in the attribute
 op <- options(r8.namespace = "demo")
 clip <- new_function(
   "clip",
-  function(x = arg_vec(type_double()), lo = arg_double(), hi = arg_double()) {
+  function(x = arg(type_vec(type_double())), lo = arg(type_double()), hi = arg(type_double())) {
     pmin(pmax(x, lo), hi)
   },
   rules = list(order = rule(lo <= hi))

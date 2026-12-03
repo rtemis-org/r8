@@ -9,8 +9,6 @@
 //!
 //! spec: R8/class-system#validation-messages
 
-use std::collections::{HashMap, HashSet};
-
 /// The elements of an index of positions, as a host holds them.
 #[derive(Debug, Clone, Copy)]
 pub enum Positions<'a> {
@@ -208,8 +206,11 @@ pub fn positions_once<S: AsRef<str>>(
     names: &[S],
 ) -> Result<Vec<u32>, IndexFault> {
     let at = positions(index, names.len())?;
-    let mut seen = HashSet::with_capacity(at.len());
-    if let Some(k) = at.iter().position(|p| !seen.insert(*p)) {
+    let mut seen = vec![false; names.len()];
+    if let Some(k) = at
+        .iter()
+        .position(|&p| std::mem::replace(&mut seen[p as usize], true))
+    {
         return Err(IndexFault::Repeated {
             name: names[at[k] as usize].as_ref().to_string(),
             at: k as u64 + 1,
@@ -222,15 +223,19 @@ pub fn positions_once<S: AsRef<str>>(
 /// asked for once; `None` is a missing name.
 pub fn by_name<S: AsRef<str>>(asked: &[Option<&str>], names: &[S]) -> Result<Vec<u32>, IndexFault> {
     // A few names are found by a scan of the parts; many, through a map of them.
-    let index: Option<HashMap<&str, u32>> = (asked.len() > 8).then(|| {
-        names
-            .iter()
-            .enumerate()
-            .map(|(i, n)| (n.as_ref(), i as u32))
-            .collect()
+    let index: Option<hashbrown::HashMap<&str, u32>> = (asked.len() > 8).then(|| {
+        let mut m = hashbrown::HashMap::with_capacity(names.len());
+        m.extend(
+            names
+                .iter()
+                .enumerate()
+                .map(|(i, n)| (n.as_ref(), i as u32)),
+        );
+        m
     });
     let mut out: Vec<u32> = Vec::with_capacity(asked.len());
-    let mut seen: HashSet<u32> = HashSet::new();
+    // Whether each part is asked for, by position.
+    let mut seen = vec![false; names.len()];
     for (k, a) in asked.iter().enumerate() {
         let at = k as u64 + 1;
         let Some(name) = a else {
@@ -249,7 +254,7 @@ pub fn by_name<S: AsRef<str>>(asked: &[Option<&str>], names: &[S]) -> Result<Vec
                 at,
             });
         };
-        if !seen.insert(p) {
+        if std::mem::replace(&mut seen[p as usize], true) {
             return Err(IndexFault::Repeated {
                 name: name.to_string(),
                 at,

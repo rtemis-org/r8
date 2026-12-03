@@ -648,7 +648,7 @@ fn r8_position_of_field_type(x: Robj) -> Result<Robj> {
             match &ft {
                 FieldType::FactorOpen { .. } => Some(s3("factor")),
                 FieldType::Date => Some(s3("Date")),
-                FieldType::PosixctOpen => Some(s3("POSIXct")),
+                FieldType::PosixctOpen { .. } => Some(s3("POSIXct")),
                 other => rtemis_r8::ir::dispatch::base_position(other),
             }
         }

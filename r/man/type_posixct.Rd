@@ -4,11 +4,14 @@
 \alias{type_posixct}
 \title{Date-time field type}
 \usage{
-type_posixct(zone = NULL)
+type_posixct(zone = NULL, round_to_microsecond = FALSE)
 }
 \arguments{
 \item{zone}{Optional Character: A name of the IANA time zone database;
 \code{NULL} for an unset zone.}
+
+\item{round_to_microsecond}{Logical: If TRUE, a date-time below the
+microsecond is rounded to the nearest microsecond without a message.}
 }
 \value{
 An \code{r8_field_type}.
@@ -28,10 +31,18 @@ zone is refused, and the refusal names both zones; \code{"UTC"} and an unset zon
 are two types. The instant is the same in every zone, and the zone decides
 how it reads as a date and a time of day. No type, value, or display of R8
 reads the session's zone.
+
+A double of seconds that is not a whole number of microseconds, such as
+some results of \code{t + 0.001}, is refused with \code{not_microsecond}.
+\code{round_to_microsecond = TRUE} declares that such a value is read as the
+nearest whole number of microseconds, a tie to the even number, without a
+message. The rounding is lossy: the stored value differs from the given one
+by up to half a microsecond, which \code{==} detects.
 }
 \examples{
 type_posixct()
 type_posixct(zone = "Asia/Tokyo")
+type_posixct(zone = "UTC", round_to_microsecond = TRUE)
 try(type_posixct(zone = "Asia/Tokio"))
 
 }

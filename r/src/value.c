@@ -18,7 +18,11 @@
 //   variant      the variant of an enum, one string, or NULL
 //   names        the names of the fields
 //   declaration  the symbol that names the declaration
-//   record       the text of the declaration, a list of symbols
+//   record       an external pointer that every identity of the declaration
+//                shares, whose protected value is the declaration record of
+//                the declarations that its values were made under, a raw
+//                vector (`rtemis_r8::canonical::declaration_record`), and
+//                whose address holds them once value.rs reads them
 //   like         a list with the attributes of a value
 //   stamp        c(generation, current), what value.rs found at a generation
 //                of the registry
@@ -115,10 +119,11 @@ SEXP r8_held_identity(SEXP type, SEXP variant, SEXP declaration) {
 
 // The identity of the values of `type`, and of the variant `variant` or
 // R_NilValue, whose fields are `names` and whose declaration is `declaration`, a
-// symbol, with the text `record`, a list of symbols: the one that the session
-// holds, or a new one, which takes the vectors. `cls` is the class vector of its values; that of a registered
-// declaration (`registered`) replaces another that the identity holds, which an
-// object read from a stream gave it.
+// symbol, with the record `record`: the one that the session holds, or a new
+// one, which takes the vectors and the record that the identities of its
+// declaration hold, or `record` for the first of them. `cls` is the class vector
+// of its values; that of a registered declaration (`registered`) replaces
+// another that the identity holds, which an object read from a stream gave it.
 SEXP r8_identity(SEXP type, SEXP variant, SEXP names, SEXP cls, SEXP declaration, SEXP record,
                  int registered) {
   SEXP found = r8_held_identity(type, variant, declaration);
@@ -136,7 +141,7 @@ SEXP r8_identity(SEXP type, SEXP variant, SEXP names, SEXP cls, SEXP declaration
   SET_VECTOR_ELT(id, ID_VARIANT, variant);
   SET_VECTOR_ELT(id, ID_NAMES, names);
   SET_VECTOR_ELT(id, ID_DECLARATION, declaration);
-  SET_VECTOR_ELT(id, ID_RECORD, record);
+  SET_VECTOR_ELT(id, ID_RECORD, n > 0 ? VECTOR_ELT(VECTOR_ELT(held, 0), ID_RECORD) : record);
   SET_VECTOR_ELT(id, ID_LIKE, like_list(names, cls));
   SEXP stamp = Rf_allocVector(REALSXP, 2);
   SET_VECTOR_ELT(id, ID_STAMP, stamp);
@@ -250,9 +255,9 @@ static SEXP value_Duplicate(SEXP x, Rboolean deep) {
   return ans;
 }
 
-// The parts of an identity in a stream: symbols, which R writes once per stream
-// and refers to afterwards, so a declaration is written once for any number
-// of values.
+// The parts of an identity in a stream: symbols and the record's external
+// pointer, which R writes once per stream and refers to afterwards, so a
+// declaration is written once for any number of values.
 static SEXP as_symbol(SEXP string) {
   return string == R_NilValue ? R_NilValue : Rf_installTrChar(STRING_ELT(string, 0));
 }
@@ -315,20 +320,10 @@ static SEXP attribute(SEXP attr, SEXP name) {
   return R_NilValue;
 }
 
-static int is_symbols(SEXP x) {
-  if (x == R_NilValue) {
-    return 1;
-  }
-  if (TYPEOF(x) != VECSXP) {
-    return 0;
-  }
-  for (R_xlen_t i = 0; i < XLENGTH(x); i++) {
-    if (TYPEOF(VECTOR_ELT(x, i)) != SYMSXP) {
-      return 0;
-    }
-  }
-  return 1;
-}
+// Checks the record of the declarations of a value read from a stream: its
+// form and its format, and, with `full`, its declarations and their hash;
+// R_NilValue, or the reason of a refusal, a string (value.rs).
+SEXP r8_declaration_record_check(SEXP record, SEXP type, SEXP declaration, int full);
 
 // The identity that `state` names, of an object with the attributes `attr` and
 // of `n` fields, or of any number where `n` is negative; an R error for a state
@@ -341,7 +336,8 @@ SEXP r8_identity_of_state(SEXP state, SEXP attr, R_xlen_t n) {
   if ((parts != 4 && parts != 5) || TYPEOF(VECTOR_ELT(state, 0)) != SYMSXP ||
       TYPEOF(VECTOR_ELT(state, 2)) != SYMSXP ||
       (VECTOR_ELT(state, 1) != R_NilValue && TYPEOF(VECTOR_ELT(state, 1)) != SYMSXP) ||
-      !is_symbols(VECTOR_ELT(state, 3)) || (cls != R_NilValue && TYPEOF(cls) != STRSXP) ||
+      TYPEOF(VECTOR_ELT(state, 3)) != EXTPTRSXP ||
+      (cls != R_NilValue && TYPEOF(cls) != STRSXP) ||
       (names != R_NilValue && TYPEOF(names) != STRSXP)) {
     Rf_error("a saved R8 value is damaged");
   }
@@ -356,6 +352,18 @@ SEXP r8_identity_of_state(SEXP state, SEXP attr, R_xlen_t n) {
   PROTECT(names = names == R_NilValue ? Rf_allocVector(STRSXP, 0) : names);
   SEXP type = PROTECT(as_string(VECTOR_ELT(state, 0)));
   SEXP variant = PROTECT(as_string(VECTOR_ELT(state, 1)));
+  // The record of a declaration that the session holds is checked for its
+  // format; that of another is read, and its declarations hash to the hash
+  // that names them.
+  SEXP declaration = VECTOR_ELT(state, 2);
+  int held = r8_get_var(declaration, identities, R_NilValue) != R_NilValue;
+  SEXP why = r8_declaration_record_check(VECTOR_ELT(state, 3), type, declaration, !held);
+  if (why != R_NilValue) {
+    PROTECT(why);
+    Rf_error("a saved R8 value does not load, since the record of its declarations does not "
+             "read: %s",
+             CHAR(STRING_ELT(why, 0)));
+  }
   SEXP declared = names, metadata = R_NilValue;
   if (parts == 5) {
     SEXP table = VECTOR_ELT(state, 4);

@@ -103,7 +103,7 @@ impl Eq<'_> {
             },
             FieldType::Character(_) => a.character().ok() == b.character().ok(),
             FieldType::Date => a.date().ok() == b.date().ok(),
-            FieldType::Posixct { .. } | FieldType::PosixctOpen => {
+            FieldType::Posixct { .. } | FieldType::PosixctOpen { .. } => {
                 a.datetime().ok() == b.datetime().ok()
             }
             FieldType::Raw => a.bytes().ok() == b.bytes().ok(),
@@ -209,7 +209,7 @@ impl Eq<'_> {
                 |s, e, out| b.each_date_in(s, e, |_, r| out.push(r)),
                 |p, q| p == q,
             ),
-            FieldType::Posixct { .. } | FieldType::PosixctOpen => blocks(
+            FieldType::Posixct { .. } | FieldType::PosixctOpen { .. } => blocks(
                 n,
                 |s, e, out| a.each_datetime_in(s, e, |_, r| out.push(r)),
                 |s, e, out| b.each_datetime_in(s, e, |_, r| out.push(r)),

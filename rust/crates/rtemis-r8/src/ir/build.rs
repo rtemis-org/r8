@@ -390,8 +390,9 @@ pub fn logical() -> FieldType {
     FieldType::Logical
 }
 
-/// `type_integer(min, max, exclusive_min, exclusive_max, values)`.
-pub fn integer(bounds: Bounds, values: Option<&[f64]>) -> Built<FieldType> {
+/// `type_integer(min, max, exclusive_min, exclusive_max, values,
+/// whole_doubles)`. spec: R8/class-system#ir-document
+pub fn integer(bounds: Bounds, values: Option<&[f64]>, whole_doubles: bool) -> Built<FieldType> {
     let b = bounds.checked()?;
     let w = |x: Option<f64>, arg| x.map(|v| whole_i32(v, arg)).transpose();
     let lower = side(
@@ -415,15 +416,18 @@ pub fn integer(bounds: Bounds, values: Option<&[f64]>) -> Built<FieldType> {
         lower,
         upper,
         values,
+        whole_doubles,
     }))
 }
 
-/// `type_double(min, max, exclusive_min, exclusive_max, infinite, nan, values)`.
+/// `type_double(min, max, exclusive_min, exclusive_max, infinite, nan, values,
+/// integers)`. spec: R8/class-system#ir-document
 pub fn double(
     bounds: Bounds,
     infinite: bool,
     nan: bool,
     values: Option<&[f64]>,
+    integers: bool,
 ) -> Built<FieldType> {
     let b = bounds.checked()?;
     let lower = side(b.min, b.exclusive_min, ("min", "exclusive_min"))?;
@@ -437,6 +441,7 @@ pub fn double(
         infinite,
         nan,
         values: values.map(Box::from),
+        integers,
     }))
 }
 
@@ -520,15 +525,19 @@ pub fn factor_open(ordered: bool) -> FieldType {
     FieldType::FactorOpen { ordered }
 }
 
-/// `type_posixct(zone)`: an instant of the zone `zone`, a name of the
-/// bundled IANA database spelled as it spells it (`zone::is_known()`), or
-/// unset where `zone` is `None`; [`BuildError::Zone`] for another name.
-/// spec: R8/class-system#ir-document
-pub fn posixct(zone: Option<&str>) -> Built<FieldType> {
+/// `type_posixct(zone, round_to_microsecond)`: an instant of the zone `zone`,
+/// a name of the bundled IANA database spelled as it spells it
+/// (`zone::is_known()`), or unset where `zone` is `None`;
+/// [`BuildError::Zone`] for another name. spec: R8/class-system#ir-document
+pub fn posixct(zone: Option<&str>, round_to_microsecond: bool) -> Built<FieldType> {
     match zone {
-        None => Ok(FieldType::Posixct { zone: None }),
+        None => Ok(FieldType::Posixct {
+            zone: None,
+            round_to_microsecond,
+        }),
         Some(z) if crate::zone::is_known(z) => Ok(FieldType::Posixct {
             zone: Some(z.into()),
+            round_to_microsecond,
         }),
         Some(z) => Err(BuildError::Zone {
             zone: z.to_string(),
@@ -537,10 +546,12 @@ pub fn posixct(zone: Option<&str>) -> Built<FieldType> {
     }
 }
 
-/// `type_posixct_open()`: an instant in any zone, which keeps its zone.
-/// spec: R8/class-system#ir-document
-pub fn posixct_open() -> FieldType {
-    FieldType::PosixctOpen
+/// `type_posixct_open(round_to_microsecond)`: an instant in any zone, which
+/// keeps its zone. spec: R8/class-system#ir-document
+pub fn posixct_open(round_to_microsecond: bool) -> FieldType {
+    FieldType::PosixctOpen {
+        round_to_microsecond,
+    }
 }
 
 /// `host_class(class, package, system)` as a field type.
@@ -835,16 +846,17 @@ mod tests {
     #[test]
     fn bounds() {
         assert_eq!(
-            double(b(Some(0.0), Some(0.0)), false, false, None)
+            double(b(Some(0.0), Some(0.0)), false, false, None, false)
                 .unwrap_err()
                 .to_string(),
             "`min` and `exclusive_min` bound the same side; give one of them."
         );
         assert_eq!(
-            double(b(Some(f64::INFINITY), None), false, false, None).unwrap_err(),
+            double(b(Some(f64::INFINITY), None), false, false, None, false).unwrap_err(),
             BuildError::NotOneNumber { arg: "min" }
         );
-        let FieldType::Double(d) = double(b(None, Some(0.0)), false, false, None).unwrap() else {
+        let FieldType::Double(d) = double(b(None, Some(0.0)), false, false, None, false).unwrap()
+        else {
             panic!()
         };
         assert_eq!(d.exclusive_min(), Some(0.0));
@@ -854,14 +866,15 @@ mod tests {
     #[test]
     fn integers_are_whole() {
         assert_eq!(
-            integer(b(Some(1.5), None), None).unwrap_err(),
+            integer(b(Some(1.5), None), None, false).unwrap_err(),
             BuildError::NotInteger { arg: "min" }
         );
         assert_eq!(
-            integer(Bounds::default(), Some(&[1.0, -2147483648.0])).unwrap_err(),
+            integer(Bounds::default(), Some(&[1.0, -2147483648.0]), false).unwrap_err(),
             BuildError::NotInteger { arg: "values" }
         );
-        let FieldType::Integer(i) = integer(b(Some(2.0), None), Some(&[2.0, 3.0])).unwrap() else {
+        let FieldType::Integer(i) = integer(b(Some(2.0), None), Some(&[2.0, 3.0]), false).unwrap()
+        else {
             panic!()
         };
         assert_eq!((i.min(), i.values.as_deref()), (Some(2), Some(&[2, 3][..])));

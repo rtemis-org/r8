@@ -1,6 +1,6 @@
 //! The binding's entry to the core's validator. In a build with the feature
 //! `unchecked`, which the table benchmark's install script alone sets
-//! (`R8_UNCHECKED`), every check of values reports no problem, so that a
+//! (`R8_UNCHECKED`), every check of values reports no problem and no change, so that a
 //! comparison with the checked build gives the time that the checks take; such
 //! a build reads only data that is valid for its types. Every other build runs
 //! `rtemis_r8::validate` as it is.
@@ -8,7 +8,7 @@ use rtemis_r8::access::Access;
 use rtemis_r8::ir::FieldType;
 use rtemis_r8::name::QualifiedName;
 use rtemis_r8::rules::TypeLookup;
-use rtemis_r8::validate::{RuleCache, ValueError};
+use rtemis_r8::validate::{Checked, Options, RuleCache, ValueError};
 
 /// [`rtemis_r8::validate::validate_access`], or no problem in a build without
 /// checks.
@@ -36,4 +36,34 @@ pub(crate) fn validate_field_access<'a, A: Access<'a>>(
         return Vec::new();
     }
     rtemis_r8::validate::validate_field_access(value, ty, lookup, cache)
+}
+
+/// [`rtemis_r8::validate::check_access`], or no problem and no change in a
+/// build without checks.
+pub(crate) fn check_access<'a, A: Access<'a>>(
+    value: A,
+    ty: &QualifiedName,
+    lookup: &dyn TypeLookup,
+    cache: &mut RuleCache,
+    options: Options,
+) -> Checked {
+    if cfg!(feature = "unchecked") {
+        return Checked::default();
+    }
+    rtemis_r8::validate::check_access(value, ty, lookup, cache, options)
+}
+
+/// [`rtemis_r8::validate::check_field_access`], or no problem and no change
+/// in a build without checks.
+pub(crate) fn check_field_access<'a, A: Access<'a>>(
+    value: A,
+    ty: &FieldType,
+    lookup: &dyn TypeLookup,
+    cache: &mut RuleCache,
+    options: Options,
+) -> Checked {
+    if cfg!(feature = "unchecked") {
+        return Checked::default();
+    }
+    rtemis_r8::validate::check_field_access(value, ty, lookup, cache, options)
 }

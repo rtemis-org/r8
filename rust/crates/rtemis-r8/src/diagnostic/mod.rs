@@ -31,6 +31,7 @@
 
 pub mod call;
 pub mod catalog;
+pub mod conversions;
 pub mod dispatch;
 pub mod facts;
 pub mod problems;
@@ -41,21 +42,26 @@ use serde_json::Value;
 
 use crate::problem::{Lit, Syntax};
 
-/// Whether a message is an error, which stops the call, or a warning.
+/// Whether a message is an error, which stops the call, a warning, or
+/// information, which states what a call did, such as a conversion.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Severity {
     /// An error.
     Error,
     /// A warning.
     Warning,
+    /// Information: a change that a call made, which R raises with
+    /// `message()`. spec: R8/class-system#validation
+    Info,
 }
 
 impl Severity {
-    /// The severity's name, `"error"` or `"warning"`.
+    /// The severity's name, `"error"`, `"warning"`, or `"info"`.
     pub fn name(self) -> &'static str {
         match self {
             Severity::Error => "error",
             Severity::Warning => "warning",
+            Severity::Info => "info",
         }
     }
 }
@@ -104,6 +110,9 @@ pub enum Kind {
     /// A failure inside one of R8's own checks, which no argument of the user
     /// causes.
     Internal,
+    /// A change that R8 made to a value given for a type, to its stored form
+    /// or by a function of conversion.
+    Conversion,
 }
 
 impl Kind {
@@ -127,11 +136,12 @@ impl Kind {
             Kind::Operation => "operation",
             Kind::Called => "called",
             Kind::Internal => "internal",
+            Kind::Conversion => "conversion",
         }
     }
 
     /// Every kind, in the order of this enum.
-    pub const ALL: [Kind; 17] = [
+    pub const ALL: [Kind; 18] = [
         Kind::Declaration,
         Kind::Argument,
         Kind::Value,
@@ -149,6 +159,7 @@ impl Kind {
         Kind::Operation,
         Kind::Called,
         Kind::Internal,
+        Kind::Conversion,
     ];
 
     /// The kind of the name `name` ([`Kind::name`]).
@@ -157,14 +168,17 @@ impl Kind {
     }
 
     /// The condition classes of the kind at `severity`, the most specific
-    /// first, before `r8_error` or `r8_warning`: a kind's own class, then the
-    /// class of the kind it refines, such as `r8_result_error` before
-    /// `r8_type_error`.
+    /// first, before `r8_error`, `r8_warning`, or `r8_info`: a kind's own
+    /// class, then the class of the kind it refines, such as `r8_result_error`
+    /// before `r8_type_error`. A conversion's class, `r8_conversion`, is shared
+    /// by every message of a change that R8 makes, so that a handler selects
+    /// them alone.
     pub fn classes(self, severity: Severity) -> &'static [&'static str] {
         match (self, severity) {
             (Kind::Declaration, Severity::Warning) => &["r8_declaration_warning"],
             (Kind::Stale, _) => &["r8_stale_warning"],
-            (_, Severity::Warning) => &[],
+            (Kind::Conversion, _) => &["r8_conversion"],
+            (_, Severity::Warning | Severity::Info) => &[],
             (Kind::Declaration, Severity::Error) => &["r8_declaration_error"],
             (Kind::Argument, _) => &["r8_argument_error", "r8_value_error"],
             (Kind::Value, _) => &["r8_value_error"],
@@ -777,6 +791,7 @@ impl Diagnostic {
         let text = |k: &str| v.get(k).and_then(Value::as_str).map(String::from);
         let severity = match v.get("severity")?.as_str()? {
             "warning" => Severity::Warning,
+            "info" => Severity::Info,
             _ => Severity::Error,
         };
         Some(Diagnostic {

@@ -311,11 +311,11 @@ fn declared_default(f: &FieldDef, lookup: &dyn TypeLookup) -> Option<String> {
             s => s.to_string(),
         },
         (FieldType::Date, Tree::Str(s)) => format!("as.Date({})", r_string(s)),
-        (FieldType::Posixct { zone }, Tree::Str(s)) => posixct_source(
+        (FieldType::Posixct { zone, .. }, Tree::Str(s)) => posixct_source(
             format!("\"{}\"", datetime_source(s)),
             Some(zone.as_deref().unwrap_or("")),
         ),
-        (FieldType::PosixctOpen, Tree::Str(s)) => {
+        (FieldType::PosixctOpen { .. }, Tree::Str(s)) => {
             posixct_source(format!("\"{}\"", datetime_source(s)), Some(""))
         }
         (FieldType::Vec { element, .. }, Tree::Array(items)) if !items.is_empty() => {

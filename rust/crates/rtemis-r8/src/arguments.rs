@@ -42,19 +42,24 @@ pub const KEYS: [&str; 24] = [
     "table_style",
 ];
 
-/// An integer at least `min`.
-fn at_least(min: i32) -> FieldType {
+/// An integer, of at least `min` where given, that admits whole doubles
+/// (`whole_doubles`): `5` for `5L` is stored as an integer without a message,
+/// as the declaration states.
+fn integer(min: Option<i32>) -> FieldType {
     FieldType::Integer(IntegerType {
-        lower: Some(Bound::inclusive(min)),
+        lower: min.map(Bound::inclusive),
+        whole_doubles: true,
         ..IntegerType::default()
     })
 }
 
-/// A finite double from `lo` to `hi`, both included where given.
+/// A finite double from `lo` to `hi`, both included where given, that admits
+/// integers (`integers`): `1L` for `1` is stored as a double without a message.
 fn double_from(lo: Option<f64>, hi: Option<f64>) -> FieldType {
     FieldType::Double(DoubleType {
         lower: lo.map(Bound::inclusive),
         upper: hi.map(Bound::inclusive),
+        integers: true,
         ..DoubleType::default()
     })
 }
@@ -99,20 +104,23 @@ fn option(inner: FieldType) -> FieldType {
     }
 }
 
-/// The declared type of the key `key`:
+/// The declared type of the key `key`. Every integer type admits whole
+/// doubles (`whole_doubles = TRUE`), and every double type integers
+/// (`integers = TRUE`), so that `limit = 5` and `min = 0L` are stored without
+/// a message:
 ///
 /// - `flag`, `TRUE` or `FALSE`: `type_logical()`;
 /// - the arguments of the type constructors: `bound`, a bound of
 ///   `type_double()`, a finite number, `type_double()`; `integer_bound`, a bound
-///   of `type_integer()`, `type_integer()`, which takes a whole double; `length`,
-///   a length or a dimension, `type_integer(min = 0L)`; `lengths`, the
-///   dimensions of an array, `type_vec(type_integer(min = 0L))`; `numbers`, the
-///   values of `type_double()`, `type_vec(type_double())`; and
-///   `integer_numbers`, the values of `type_integer()`,
-///   `type_vec(type_integer())`;
+///   of `type_integer()`, `type_integer()`; `length`, a length or a dimension,
+///   `type_integer(min = 0L)`; `lengths`, the dimensions of an array,
+///   `type_vec(type_integer(min = 0L))`; `numbers`, the values of
+///   `type_double()`, `type_vec(type_double())`; and `integer_numbers`, the
+///   values of `type_integer()`, `type_vec(type_integer())`;
 /// - `threads`, the threads of a call, `NULL` for the default:
 ///   `type_option(type_integer(min = 1L))`;
-/// - `count`, a whole number at least 0: `type_integer(min = 0L)`;
+/// - `count`, a whole number at least 0: `type_integer(min = 0L)`, the type of
+///   a parameter `verbosity` (`ir::check`);
 /// - `string`, one string: `type_character()`, and `optional_string`,
 ///   `type_option()` of it;
 /// - `strings`, such as the paths of files, `field_names`, the names of a
@@ -136,13 +144,13 @@ pub fn field_type(key: &str) -> Option<FieldType> {
     Some(match key {
         "flag" => FieldType::Logical,
         "bound" => double_from(None, None),
-        "integer_bound" => FieldType::Integer(IntegerType::default()),
-        "length" => at_least(0),
-        "lengths" => vec_of(at_least(0)),
+        "integer_bound" => integer(None),
+        "length" => integer(Some(0)),
+        "lengths" => vec_of(integer(Some(0))),
         "numbers" => vec_of(double_from(None, None)),
-        "integer_numbers" => vec_of(FieldType::Integer(IntegerType::default())),
-        "threads" => option(at_least(1)),
-        "count" => at_least(0),
+        "integer_numbers" => vec_of(integer(None)),
+        "threads" => option(integer(Some(1))),
+        "count" => integer(Some(0)),
         "string" => string(),
         "optional_string" => option(string()),
         "strings" | "field_names" | "column_names" => strings(false),

@@ -29,6 +29,9 @@ pending_fields <- function(x) {
 #'
 #' @param x An R8 struct value.
 #' @param context Named list: Values of context fields, by name.
+#' @param verbosity Integer [0, Inf): 0 writes no message and signals none, 1
+#'   the summary of the changes that the call makes to the values given,
+#'   grouped by kind, and 2 and above a line for each change.
 #'
 #' @return The resolved R8 value.
 #'
@@ -42,7 +45,7 @@ pending_fields <- function(x) {
 #' options(op)
 #'
 #' @export
-r8resolve <- function(x, context = list()) {
+r8resolve <- function(x, context = list(), verbosity = 1L) {
   if (!is_value(x) || !is.null(value_variant(x))) {
     refuse_argument("x", x, "struct_value")
   }
@@ -50,6 +53,9 @@ r8resolve <- function(x, context = list()) {
     refuse_argument("context", context, "context")
   }
   require_current(x)
+  verbosity <- verbosity_of(verbosity)
+  mode <- conversion_enter(verbosity)
+  on.exit(conversion_leave(mode), add = TRUE)
   pending <- pending_fields(x)
   unknown <- setdiff(names(context), names(pending[pending == "context"]))
   if (length(unknown) > 0L) {
@@ -70,5 +76,6 @@ r8resolve <- function(x, context = list()) {
   if (!is.null(res[["errors"]])) {
     value_abort("Cannot resolve", value_type(x), res[["errors"]])
   }
+  r8_inform(verbosity = verbosity)
   res[["value"]]
 } # /R8::r8resolve

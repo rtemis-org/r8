@@ -7,7 +7,7 @@
 use extendr_api::SEXP;
 use extendr_api::prelude::*;
 use extendr_ffi::SEXPTYPE;
-use rtemis_r8::diagnostic::{Diagnostic, Object, Received, Severity};
+use rtemis_r8::diagnostic::{Diagnostic, Kind, Object, Received, Severity};
 
 use crate::rview::{
     attr, attrib_raw, inherits, int_elt, is_null, real_elt, sexptype, string_elt, sym_class,
@@ -149,7 +149,10 @@ pub(crate) fn received_of(x: SEXP) -> Received {
 }
 
 /// The description as an R list: `kind`, and `class`, `length`, `rows`,
-/// `columns`, and `text` where they apply.
+/// `columns`, and `text` where they apply. A count is an integer, and a
+/// double past R's integers, as R's `length()` writes the length of a long
+/// vector, so that `r8diagnostic()` gives `R8::DiagnosticReceived` its stored
+/// form.
 fn received_r(r: &Received) -> Robj {
     let mut names: Vec<&str> = vec!["kind"];
     let mut values: Vec<Robj> = vec![Robj::from(r.object.name())];
@@ -164,7 +167,10 @@ fn received_r(r: &Received) -> Robj {
     ] {
         if let Some(v) = v {
             names.push(name);
-            values.push(Robj::from(v as f64));
+            values.push(match i32::try_from(v) {
+                Ok(n) => Robj::from(n),
+                Err(_) => Robj::from(v as f64),
+            });
         }
     }
     if let Some(t) = &r.text {
@@ -183,8 +189,23 @@ fn json_r(text: String) -> Robj {
     out
 }
 
-/// The record `d` as the R list from which `r8_fail()` and `r8_warn()` raise
-/// a condition: `class`, the condition's classes; `severity` and `kind`;
+/// The classes of the condition of a message of the code `code`, the kind
+/// `kind`, and the severity `severity`, the most specific first:
+/// `r8_info_converted`, `r8_conversion`, `r8_info`, `message`, `condition`.
+pub(crate) fn condition_class(code: &str, kind: Kind, severity: Severity) -> Vec<String> {
+    let (own, base) = match severity {
+        Severity::Error => ("r8_error", ["r8_error", "error", "condition"]),
+        Severity::Warning => ("r8_warning", ["r8_warning", "warning", "condition"]),
+        Severity::Info => ("r8_info", ["r8_info", "message", "condition"]),
+    };
+    let mut class = vec![format!("{own}_{code}")];
+    class.extend(kind.classes(severity).iter().map(|c| c.to_string()));
+    class.extend(base.iter().map(|c| c.to_string()));
+    class
+}
+
+/// The record `d` as the R list from which `r8_fail()`, `r8_warn()`, and
+/// `r8_inform()` raise a condition: `class`, the condition's classes; `severity` and `kind`;
 /// `message`, the text in R's syntax; and the plain fields `code`,
 /// `function_name`, the qualified name of the function that refused or `NULL`,
 /// `headline`, `detail`, `expected`, `received`, `suggestions`, each element
@@ -192,13 +213,7 @@ fn json_r(text: String) -> Robj {
 /// document, and `cause`.
 pub(crate) fn record_r(d: &Diagnostic) -> List {
     let s = RSyntax;
-    let (own, base) = match d.severity {
-        Severity::Error => ("r8_error", ["r8_error", "error", "condition"]),
-        Severity::Warning => ("r8_warning", ["r8_warning", "warning", "condition"]),
-    };
-    let mut class = vec![format!("{own}_{}", d.code)];
-    class.extend(d.kind.classes(d.severity).iter().map(|c| c.to_string()));
-    class.extend(base.iter().map(|c| c.to_string()));
+    let class = condition_class(&d.code, d.kind, d.severity);
     let suggestions = List::from_values(d.suggestions.iter().map(|x| {
         let text = Robj::from(x.text(&s));
         let gloss = Robj::from(x.gloss.as_str());

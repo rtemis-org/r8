@@ -232,28 +232,45 @@ pub(crate) fn flags_closing(
     ))
 }
 
+/// The functions of conversion that take the permission arguments
+/// `reorder_levels` and `round_to_microsecond`.
+const CONVERTERS: &str = "`r8convert()`, `r8conform()`, `r8to_raven()`, or `r8set()`";
+
 /// The suggestion of a value that is NaN where its type does not admit it.
 pub(crate) const NAN_HINT: &str =
     "admit NaN with `nan = TRUE` in the type, where a calculation may give no number";
 
 /// The suggestion of each of a value's problems that the R object given for
 /// its field decides, the lossless conversion of a common R mistake:
-/// `type_option()` in the type for `NA`, `as.ordered()` or
+/// `NULL`, which `type_option()` in the type admits, for `NA` in a scalar
+/// field, `type_option()` in the type for a missing element, `as.ordered()` or
 /// `factor(x, ordered = FALSE)` for a factor of the other ordered flag,
-/// `as.character()` for another factor, `r8conform()` for attributes,
-/// `R8.io::r8set_types()` for a column of texts of a table where another type
-/// is declared, `3L` for a whole double where an integer is declared, and
-/// `nan = TRUE` in the type for NaN.
+/// `as.character()` for another factor, `unname()` or `attributes(x)[...] <-
+/// NULL` for attributes that leave the values, and `remove_attributes = TRUE`
+/// within `r8conform()`, `drop_members = TRUE` for a member that is not a
+/// field within `r8conform()`, `factor(x, levels = )` for texts given for a
+/// factor, `R8.io::r8set_types()` for a column of texts of a table where
+/// another type is declared, `3L` for a whole double where an integer is
+/// declared,
+/// `nan = TRUE` in the type for NaN, `factor(x, levels = c(...))` with the
+/// declared levels for a factor of other levels or of the declared levels in
+/// another order, and `reorder_levels = TRUE` for the latter, R's `round()`,
+/// `round_to_microsecond = TRUE`, and the type's flag for a date-time below
+/// the microsecond, and `x[order(names(x), method = "radix")]` for a map whose
+/// names are not sorted by code point.
 ///
 /// @param errors List: The problems, with `code`, `where` (the path in R), and
 ///   `message`.
-/// @param inputs Optional named list: The R objects given for the fields.
+/// @param inputs Optional named list: The R objects given for the fields;
+///   `NULL` gives the suggestions that a problem's code decides alone.
 /// @param table Logical: Whether the fields are the columns of a table.
+/// @param conform Logical: Whether `r8conform()` gave the fields, whose
+///   permission arguments the suggestions name.
 /// @return Character: One suggestion per problem, `NA` where none applies.
 /// @keywords internal
 /// @noRd
 #[extendr]
-fn r8_input_hints(errors: List, inputs: Robj, table: bool) -> Strings {
+fn r8_input_hints(errors: List, inputs: Robj, table: bool, conform: bool) -> Strings {
     use crate::rview::{inherits, list_member, number_elt, sexptype, strings, xlen};
     use extendr_ffi::SEXPTYPE;
     let e: Robj = errors.into();
@@ -269,22 +286,66 @@ fn r8_input_hints(errors: List, inputs: Robj, table: bool) -> Strings {
             .unwrap_or_default()
     };
     let (codes, wheres, messages) = (column("code"), column("where"), column("message"));
+    let levels = column("levels");
     let n = codes.len();
     let x = unsafe { inputs.get() };
-    if crate::rview::is_null(x) || list_member(e, "where").is_none() {
-        return Strings::from_values(vec![Rstr::na(); n]);
-    }
-    let names: Vec<Option<String>> = {
+    // The objects given, by field; none for a value checked whole, such as a
+    // result.
+    let given = !crate::rview::is_null(x) && list_member(e, "where").is_some();
+    let names: Vec<Option<String>> = if given {
         let nm = unsafe { extendr_ffi::Rf_getAttrib(x, extendr_ffi::R_NamesSymbol) };
         strings(nm)
             .into_iter()
             .map(|s| s.map(|s| s.into_owned()))
             .collect()
+    } else {
+        Vec::new()
     };
     let hint = |i: usize| -> Option<String> {
         let code = codes[i].as_deref().unwrap_or_default();
-        if code == "nan_value" {
-            return Some(NAN_HINT.to_string());
+        // The suggestions that the code alone decides, which need no object
+        // given: a scalar's absent value is `NULL`, and `NA` is the missing
+        // element of a vector or a column, which `type_option()` of the
+        // element type admits.
+        match code {
+            "nan_value" => return Some(NAN_HINT.to_string()),
+            "na_value" => {
+                return Some(
+                    "give `NULL` for an absent value, which `type_option()` in the type admits"
+                        .to_string(),
+                );
+            }
+            "missing_value" => {
+                return Some("admit a missing value with `type_option()` in the type".to_string());
+            }
+            "levels_order" => {
+                let c = levels.get(i).cloned().flatten()?;
+                return Some(format!(
+                    "reorder the levels to the declared order with `factor(x, levels = {c})`, or with `reorder_levels = TRUE` in {CONVERTERS}"
+                ));
+            }
+            // R's `round()` rounds half to even, as the permission and the
+            // type's flag do (`rtemis_r8::access::micros_nearest()`), so the
+            // three give the same instants. spec: R8/class-system#validation
+            "not_microsecond" => {
+                return Some(format!(
+                    "round to the nearest microsecond with `.POSIXct(round(unclass(x) * 1e6) / 1e6, tz = attr(x, \"tzone\"))`, with `round_to_microsecond = TRUE` in {CONVERTERS}, or with `round_to_microsecond = TRUE` in the type"
+                ));
+            }
+            "levels_absent" | "levels_undeclared" => {
+                let c = levels.get(i).cloned().flatten()?;
+                return Some(format!(
+                    "give the factor the declared levels with `factor(x, levels = {c})`"
+                ));
+            }
+            "names_order" => {
+                return Some(
+                    "sort the names by code point with `x[order(names(x), method = \"radix\")]`"
+                        .to_string(),
+                );
+            }
+            _ if !given => return None,
+            _ => {}
         }
         let place = wheres.get(i).cloned().flatten().unwrap_or_default();
         if place.is_empty() {
@@ -297,9 +358,6 @@ fn r8_input_hints(errors: List, inputs: Robj, table: bool) -> Strings {
         let message = messages.get(i).cloned().flatten().unwrap_or_default();
         let of_type = matches!(code, "type_mismatch" | "r_type");
         Some(match code {
-            "missing_value" | "na_value" => {
-                "admit a missing value with `type_option()` in the type".to_string()
-            }
             // A factor whose ordered flag is the other one.
             _ if of_type
                 && inherits(obj, "factor")
@@ -315,13 +373,61 @@ fn r8_input_hints(errors: List, inputs: Robj, table: bool) -> Strings {
             _ if (of_type || code == "r_attributes") && inherits(obj, "factor") => {
                 "give the factor's labels with `as.character()`".to_string()
             }
-            "r_attributes" => "remove the attributes with `r8conform()`".to_string(),
+            // The attributes of an object that keeps its values without them
+            // (`rview::removable_attributes()`); a classed object or a matrix
+            // is another kind of object, which no removal makes a value.
+            "r_attributes" if inherits(obj, "data.frame") => {
+                if conform {
+                    "remove the row names with `remove_attributes = TRUE` in `r8conform()`"
+                        .to_string()
+                } else {
+                    "remove the row names with `rownames(x) <- NULL`".to_string()
+                }
+            }
+            "r_attributes" => {
+                // A date's or a date-time's class and zone are its stored
+                // form's.
+                let dated = inherits(obj, "Date") || inherits(obj, "POSIXct");
+                let all: Vec<String> = crate::rview::attribute_names(obj)
+                    .into_iter()
+                    .filter(|n| !(dated && (n == "class" || n == "tzone")))
+                    .collect();
+                if !crate::rview::removable_attributes(&all) {
+                    return None;
+                }
+                if conform {
+                    return Some(
+                        "remove the attributes with `remove_attributes = TRUE` in `r8conform()`"
+                            .to_string(),
+                    );
+                }
+                match all.as_slice() {
+                    [n] if n == "names" => "remove the names with `unname(x)`".to_string(),
+                    [n] => format!("remove the attribute with `attr(x, \"{n}\") <- NULL`"),
+                    _ => {
+                        let quoted: Vec<String> = all.iter().map(|n| format!("\"{n}\"")).collect();
+                        format!(
+                            "remove the attributes with `attributes(x)[c({})] <- NULL`",
+                            quoted.join(", ")
+                        )
+                    }
+                }
+            }
+            "unknown_field" if conform => {
+                "drop the members that are not fields with `drop_members = TRUE` in `r8conform()`"
+                    .to_string()
+            }
             _ if table
                 && of_type
                 && sexptype(obj) == SEXPTYPE::STRSXP
                 && !message.contains("must be a character") =>
             {
                 "read the texts as their types with `R8.io::r8set_types()`".to_string()
+            }
+            // Texts given for a factor: the levels and their order are the
+            // caller's to state.
+            _ if of_type && sexptype(obj) == SEXPTYPE::STRSXP && message.contains("factor") => {
+                "make a factor of its levels in their order with `factor(x, levels = )`".to_string()
             }
             _ if of_type
                 && message.contains("integer")

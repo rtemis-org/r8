@@ -28,20 +28,21 @@ use std::os::raw::c_int;
 use std::rc::Rc;
 use std::sync::atomic::Ordering;
 
-use crate::checks::validate_field_access;
+use crate::checks::check_field_access;
 use extendr_api::prelude::*;
 use extendr_api::{Error, Result};
 use extendr_ffi::{
     INTEGER, LENGTH, LOGICAL, PRINTNAME, R_CHAR, R_NaString, REAL, Rf_install, SEXP, SEXPTYPE,
     STRING_ELT, VECTOR_ELT,
 };
+use rtemis_r8::diagnostic::conversions::Subject;
 use rtemis_r8::ir::{
     DoubleType, FieldDef, FieldType, IntegerType, ParamDef, ReturnType, RuleDef, TypeRef,
 };
 use rtemis_r8::name::QualifiedName;
 use rtemis_r8::problem::Segment;
 use rtemis_r8::rules::{DocumentSet, TypeLookup};
-use rtemis_r8::validate::ValueError;
+use rtemis_r8::validate::{Change, Checked, ValueError};
 
 use crate::construct::{GENERATION, normalize, problems, with_cache};
 
@@ -72,8 +73,12 @@ enum Test {
     Character(Option<Box<[Box<str>]>>),
     /// A value of exactly the named type.
     Type(Box<str>),
-    /// A value of a type admitted before, under `type_subtype()` or `type_dyn()`.
-    Admitted(RefCell<Vec<Box<str>>>),
+    /// A value of a type admitted before, under `type_subtype()` or
+    /// `type_dyn()`, or of a registered type that `Admits` admits, which is
+    /// admitted at its first value. Its value passes by its type, as a value
+    /// of a named type does (`Test::Type`): its content was checked when it
+    /// was made.
+    Admitted(Admits, RefCell<Vec<Box<str>>>),
     /// An object whose class attribute holds the class.
     Class(Box<str>),
     /// A vector of logicals, integers, or doubles.
@@ -91,9 +96,13 @@ impl Test {
             FieldType::Double(t) => Test::Double(t.clone()),
             FieldType::Character(t) if t.pattern.is_none() => Test::Character(t.values.clone()),
             FieldType::Named { name } => Test::Type(name.to_string().into()),
-            FieldType::Subtype { .. } | FieldType::Dyn { .. } => {
-                Test::Admitted(RefCell::new(Vec::new()))
+            FieldType::Subtype { of } => {
+                Test::Admitted(Admits::Extends(of.clone()), RefCell::new(Vec::new()))
             }
+            FieldType::Dyn { r#trait } => Test::Admitted(
+                Admits::Implements(r#trait.clone()),
+                RefCell::new(Vec::new()),
+            ),
             FieldType::HostClass { host, class, .. } if &**host == "r" => {
                 Test::Class(class.clone())
             }
@@ -167,13 +176,25 @@ impl Test {
                 outcome(ok, PASS)
             }
             Test::Type(name) => outcome(type_of(x) == Some(name.as_bytes()), PASS),
-            Test::Admitted(names) => {
-                let ok = type_of(x).is_some_and(|t| {
-                    names
-                        .try_borrow()
-                        .is_ok_and(|n| n.iter().any(|a| a.as_bytes() == t))
-                });
-                outcome(ok, PASS)
+            Test::Admitted(admits, names) => {
+                let Some(t) = type_of(x) else {
+                    return CHECK;
+                };
+                let known = names
+                    .try_borrow()
+                    .is_ok_and(|n| n.iter().any(|a| a.as_bytes() == t));
+                if known {
+                    return PASS;
+                }
+                match std::str::from_utf8(t) {
+                    Ok(t) if admits.admits(t) => {
+                        if let Ok(mut n) = names.try_borrow_mut() {
+                            n.push(t.into());
+                        }
+                        PASS
+                    }
+                    _ => CHECK,
+                }
             }
             Test::Class(class) => outcome(inherits(x, class), PASS),
             Test::Vector(v) => outcome(v.admits(x), PASS),
@@ -185,7 +206,7 @@ impl Test {
     fn admit(&self, x: SEXP) {
         match self {
             Test::Option(t) => t.admit(x),
-            Test::Admitted(names) => {
+            Test::Admitted(_, names) => {
                 if let Some(t) = type_of(x).and_then(|t| std::str::from_utf8(t).ok()) {
                     let mut names = names.borrow_mut();
                     if !names.iter().any(|a| &**a == t) {
@@ -417,6 +438,33 @@ fn is_scalar(x: SEXP, kind: SEXPTYPE) -> bool {
         && attrib_count(x) == 0
 }
 
+/// The registered types whose values a parameter of `type_dyn()` or
+/// `type_subtype()` admits without the validator.
+enum Admits {
+    /// The types that implement the trait (`TypeLookup::implements()`).
+    Implements(QualifiedName),
+    /// The structs that extend the struct, and the struct itself.
+    Extends(QualifiedName),
+}
+
+impl Admits {
+    /// Whether the type named `ty` is registered, not stale, and admitted;
+    /// any other type goes to the validator, which states its problem.
+    fn admits(&self, ty: &str) -> bool {
+        let Ok(ty) = QualifiedName::parse(ty) else {
+            return false;
+        };
+        let docs = crate::declare::registry().snapshot();
+        if docs.find(&ty).is_none() || docs.is_stale(&ty) {
+            return false;
+        }
+        match self {
+            Admits::Implements(tr) => docs.implements(tr, &ty).is_some(),
+            Admits::Extends(of) => docs.is_subtype(&ty, of),
+        }
+    }
+}
+
 /// The bytes of a CHARSXP.
 fn char_bytes<'a>(c: SEXP) -> &'a [u8] {
     unsafe { std::slice::from_raw_parts(R_CHAR(c).cast::<u8>(), LENGTH(c) as usize) }
@@ -471,6 +519,20 @@ struct Signature {
     compiled: Vec<std::sync::Arc<rtemis_r8::rules::CompiledRule>>,
     docs: Option<std::sync::Arc<DocumentSet>>,
     held: SEXP,
+}
+
+impl Signature {
+    /// The return type of a method whose impl's tuple has the key `tuple`: the
+    /// type that the impl declares, or the method's.
+    fn return_type(&self, tuple: &[u8]) -> Option<&FieldType> {
+        if let Some((_, t, _)) = self.narrowed.iter().find(|(k, _, _)| k.as_bytes() == tuple) {
+            return Some(t);
+        }
+        match &self.returned {
+            Returned::Type(t, _) => Some(t),
+            _ => None,
+        }
+    }
 }
 
 impl Drop for Signature {
@@ -763,6 +825,21 @@ pub unsafe extern "C" fn r8_signature_forced(
     })
 }
 
+/// Whether a call of the method or function `key` forces the parameter
+/// `sym`, a typed parameter of its signature: R8 reads the stored value of a
+/// parameter `verbosity` for the messages of the call.
+/// spec: R8/class-system#typed-functions
+///
+/// # Safety
+///
+/// `key` and `sym` are symbols.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn r8_signature_forces(key: SEXP, sym: SEXP) -> c_int {
+    unwound(0, || {
+        signature(key).map_or(0, |sig| c_int::from(sig.forced.contains(&sym)))
+    })
+}
+
 /// The value of `f`, or `fallback` when `f` panics: a panic does not unwind
 /// across the C routines of a call, and the call takes the validator's path,
 /// whose functions report it as an error.
@@ -881,7 +958,23 @@ pub(crate) fn errors_of(
     docs: &DocumentSet,
     name: Option<&str>,
 ) -> Vec<ValueError> {
-    let mut errors = with_cache(|cache| validate_field_access(RView::Whole(x), ty, docs, cache));
+    checked_of(x, ty, docs, name).errors
+}
+
+/// The errors of `x` against `ty`, and the changes that its stored form
+/// makes, at the parameter `name` or at the value itself.
+pub(crate) fn checked_of(
+    x: SEXP,
+    ty: &FieldType,
+    docs: &DocumentSet,
+    name: Option<&str>,
+) -> Checked {
+    let Checked {
+        mut errors,
+        mut changes,
+    } = with_cache(|cache| {
+        check_field_access(RView::Whole(x), ty, docs, cache, Default::default())
+    });
     if is_null(x) {
         // An absent value, which the message names.
         for e in &mut errors {
@@ -892,6 +985,10 @@ pub(crate) fn errors_of(
         for e in &mut errors {
             e.path = format!("/{name}{}", e.path);
             e.segments.insert(0, Segment::Field(name.to_string()));
+        }
+        for c in &mut changes {
+            c.path = format!("/{name}{}", c.path);
+            c.segments.insert(0, Segment::Field(name.to_string()));
         }
     }
     for e in &mut errors {
@@ -904,7 +1001,7 @@ pub(crate) fn errors_of(
             );
         }
     }
-    errors
+    Checked { errors, changes }
 }
 
 /// Whether `x`, an object of no R8 type, is of a host class with an impl of the
@@ -927,14 +1024,64 @@ fn host_implementor(x: SEXP, ty: &FieldType, docs: &DocumentSet) -> bool {
     }
 }
 
-/// The errors of the argument `x` of the parameter `name` of type `ty`: none for
-/// an object that a parameter of `type_dyn()` takes through an impl for its class
-/// (`host_implementor()`), and those of `errors_of()` otherwise.
-fn argument_errors(x: SEXP, ty: &FieldType, docs: &DocumentSet, name: &str) -> Vec<ValueError> {
+/// The errors and changes of the argument `x` of the parameter `name` of type
+/// `ty`: none for an object that a parameter of `type_dyn()` takes through an
+/// impl for its class (`host_implementor()`), and those of `checked_of()`
+/// otherwise.
+fn argument_checked(x: SEXP, ty: &FieldType, docs: &DocumentSet, name: &str) -> Checked {
     if host_implementor(x, ty, docs) {
-        return Vec::new();
+        return Checked::default();
     }
-    errors_of(x, ty, docs, Some(name))
+    checked_of(x, ty, docs, Some(name))
+}
+
+/// The function of the key `key` as R8's messages name it: `` `fit()` `` for
+/// the function `ns::fit` and for the method `Trait|fit`.
+fn key_label(key: SEXP) -> String {
+    let text = unsafe { CStr::from_ptr(R_CHAR(PRINTNAME(key))) }.to_string_lossy();
+    let name = match text.split_once('|') {
+        Some((_, method)) => method,
+        None => text.rsplit("::").next().unwrap_or(&text),
+    };
+    format!("`{name}()`")
+}
+
+/// The changes of the values given to the function of the key `key`.
+fn given_to(key: SEXP) -> Subject {
+    Subject::given(key_label(key))
+}
+
+/// The changes of the value that the function of the key `key` returned.
+fn returned_by(key: SEXP) -> Subject {
+    Subject::returned(key_label(key))
+}
+
+/// Notes the changes that the stored form of a value makes where a test
+/// converts it (`TO_INTEGER`, `TO_DOUBLE`): of the forced parameter at the
+/// position `at`, or with `at` -1, of the result, whose return type `tuple`
+/// narrows as [`r8_signature_result()`] reads it. The validator decides and
+/// counts the changes; `view.c` converts the value and raises the message.
+///
+/// # Safety
+///
+/// `key` is a symbol and `tuple` a string.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn r8_signature_note(key: SEXP, at: c_int, tuple: SEXP, value: SEXP) {
+    let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let Some(sig) = signature(key) else { return };
+        let docs = crate::declare::registry().snapshot();
+        if at >= 0 {
+            if let Some(slot) = sig.slots.iter().find(|s| s.at == at as usize) {
+                let c = checked_of(value, &slot.ty, &docs, Some(&slot.name));
+                crate::conversion::note(given_to(key), c.changes);
+            }
+            return;
+        }
+        if let Some(ty) = sig.return_type(char_bytes(tuple)) {
+            let c = checked_of(value, ty, &docs, None);
+            crate::conversion::note(returned_by(key), c.changes);
+        }
+    }));
 }
 
 /// Validates the arguments of a call that the tests did not pass.
@@ -956,11 +1103,17 @@ fn r8_check_args(key: Robj, values: Robj) -> Result<Robj> {
                 problems(&errors)?,
                 columns_suggestions(&sig, unsafe { values.get() }),
             ),
-            Ok(out) if out.iter().all(Option::is_none) => Ok(().into()),
-            Ok(out) => Ok(List::from_values(
-                out.into_iter().map(|v| v.unwrap_or_else(|| Robj::from(()))),
-            )
-            .into()),
+            Ok((out, changes)) => {
+                crate::conversion::note(given_to(unsafe { key.get() }), changes);
+                if out.iter().all(Option::is_none) {
+                    Ok(().into())
+                } else {
+                    Ok(List::from_values(
+                        out.into_iter().map(|v| v.unwrap_or_else(|| Robj::from(()))),
+                    )
+                    .into())
+                }
+            }
         }
     })
 }
@@ -982,12 +1135,7 @@ fn r8_check_constants(key: Robj, values: List) -> Result<Robj> {
     let mut errors = Vec::new();
     for (name, v) in values.iter() {
         if let Some(slot) = sig.slots.iter().find(|s| &*s.name == name) {
-            errors.extend(argument_errors(
-                unsafe { v.get() },
-                &slot.ty,
-                &docs,
-                &slot.name,
-            ));
+            errors.extend(argument_checked(unsafe { v.get() }, &slot.ty, &docs, &slot.name).errors);
         }
     }
     if errors.is_empty() {
@@ -997,24 +1145,34 @@ fn r8_check_constants(key: Robj, values: List) -> Result<Robj> {
     }
 }
 
+/// The values of the forced parameters as a validation of the values whose
+/// tests did not pass gives them: for each its value in its stored form where
+/// that differs from the value given, with the changes that the stored forms
+/// make.
+type Validated = (Vec<Option<Robj>>, Vec<Change>);
+
 /// The validation of the values of the forced parameters, `list`, whose tests
 /// did not pass: the errors, or for each forced parameter its value in its
-/// stored form where that differs from the value given.
+/// stored form where that differs from the value given, and the changes that
+/// the stored forms make.
 fn validated(
     sig: &Signature,
     list: SEXP,
     docs: &DocumentSet,
-) -> Result<std::result::Result<Vec<Option<Robj>>, Vec<ValueError>>> {
+) -> Result<std::result::Result<Validated, Vec<ValueError>>> {
     let checked: Vec<(&Slot, SEXP)> = sig
         .slots
         .iter()
         .map(|s| (s, unsafe { VECTOR_ELT(list, s.at as isize) }))
         .filter(|(s, x)| s.test.run(*x) == CHECK)
         .collect();
-    let errors: Vec<ValueError> = checked
-        .iter()
-        .flat_map(|(s, x)| argument_errors(*x, &s.ty, docs, &s.name))
-        .collect();
+    let mut errors: Vec<ValueError> = Vec::new();
+    let mut changes: Vec<Change> = Vec::new();
+    for (s, x) in &checked {
+        let c = argument_checked(*x, &s.ty, docs, &s.name);
+        errors.extend(c.errors);
+        changes.extend(c.changes);
+    }
     if !errors.is_empty() {
         return Ok(Err(errors));
     }
@@ -1041,20 +1199,20 @@ fn validated(
             return Ok(Err(errors));
         }
     }
-    Ok(Ok(out))
+    Ok(Ok((out, changes)))
 }
 
 /// The checks of the calls of a typed function that R8's Rust makes through
 /// the function's compiled body: the checks that `checked_call()` and
 /// `function_result()` of `view.c` make at a call from R, over values in a
 /// list that holds them.
-pub(crate) struct CallChecks(Rc<Signature>);
+pub(crate) struct CallChecks(Rc<Signature>, SEXP);
 
 /// The checks of the calls of the function whose key is the symbol `key`, its
 /// qualified name; `None` when it has no signature.
 pub(crate) fn call_checks(key: SEXP) -> Option<CallChecks> {
     function_key(key)?;
-    signature(key).map(CallChecks)
+    signature(key).map(|s| CallChecks(s, key))
 }
 
 impl CallChecks {
@@ -1066,15 +1224,21 @@ impl CallChecks {
 
     /// Whether the arguments in the first elements of `list`, one for each
     /// forced parameter, pass their types and the function's rules; each passes
-    /// in its stored form, which replaces it in `list`. A call whose arguments
-    /// do not pass goes to the function's closure, which reports the errors.
+    /// in its stored form, which replaces it in `list`, and the changes that
+    /// the stored forms make join the call's message (`crate::conversion`). A
+    /// call whose arguments do not pass goes to the function's closure, which
+    /// reports the errors.
     pub(crate) fn arguments(&self, list: SEXP) -> bool {
         let sig = &self.0;
         let at = |i: usize| unsafe { VECTOR_ELT(list, i as isize) };
         let mut check = false;
         for s in &sig.slots {
             let x = at(s.at);
-            match s.test.run(x) {
+            let outcome = s.test.run(x);
+            if outcome == TO_INTEGER || outcome == TO_DOUBLE {
+                unsafe { r8_signature_note(self.1, s.at as c_int, extendr_ffi::R_BlankString, x) };
+            }
+            match outcome {
                 PASS => {}
                 TO_INTEGER => unsafe {
                     let v = extendr_ffi::Rf_ScalarInteger(*REAL(x) as i32);
@@ -1096,12 +1260,13 @@ impl CallChecks {
         }
         let docs = crate::declare::registry().snapshot();
         match validated(sig, list, &docs) {
-            Ok(Ok(out)) => {
+            Ok(Ok((out, changes))) => {
                 for (i, v) in out.iter().enumerate() {
                     if let Some(v) = v {
                         unsafe { extendr_ffi::SET_VECTOR_ELT(list, i as isize, v.get()) };
                     }
                 }
+                crate::conversion::note(given_to(self.1), changes);
                 true
             }
             _ => false,
@@ -1119,25 +1284,35 @@ impl CallChecks {
             Returned::SelfType => return Err(Robj::from("a typed function returns no `Self`")),
         };
         let x = unsafe { VECTOR_ELT(list, at as isize) };
-        let stored = match test.run(x) {
+        let outcome = test.run(x);
+        if outcome == TO_INTEGER || outcome == TO_DOUBLE {
+            unsafe { r8_signature_note(self.1, -1, extendr_ffi::R_BlankString, x) };
+        }
+        let stored = match outcome {
             PASS => return Ok(()),
             TO_INTEGER => unsafe { extendr_ffi::Rf_ScalarInteger(*REAL(x) as i32) },
             TO_DOUBLE => unsafe { Rf_ScalarReal(f64::from(*INTEGER(x))) },
             _ => {
                 let docs = crate::declare::registry().snapshot();
-                let errors = errors_of(x, ty, &docs, None);
-                if !errors.is_empty() {
-                    return Err(problems(&errors).unwrap_or_else(|e| Robj::from(e.to_string())));
+                let checked = checked_of(x, ty, &docs, None);
+                if !checked.errors.is_empty() {
+                    return Err(
+                        problems(&checked.errors).unwrap_or_else(|e| Robj::from(e.to_string()))
+                    );
                 }
                 test.admit(x);
-                match normalize(x, ty, &*docs) {
-                    Ok(None) => return Ok(()),
+                let out = match normalize(x, ty, &*docs) {
+                    Ok(None) => Ok(()),
                     Ok(Some(r)) => {
                         unsafe { extendr_ffi::SET_VECTOR_ELT(list, at as isize, r.get()) };
-                        return Ok(());
+                        Ok(())
                     }
-                    Err(e) => return Err(Robj::from(e.to_string())),
+                    Err(e) => Err(Robj::from(e.to_string())),
+                };
+                if out.is_ok() {
+                    crate::conversion::note(returned_by(self.1), checked.changes);
                 }
+                return out;
             }
         };
         unsafe { extendr_ffi::SET_VECTOR_ELT(list, at as isize, stored) };
@@ -1241,15 +1416,17 @@ fn r8_check_result(key: Robj, tuple: crate::utf8::Utf8, value: Robj) -> Result<R
         };
         let x = unsafe { value.get() };
         let docs = crate::declare::registry().snapshot();
-        let errors = errors_of(x, ty, &docs, None);
-        if !errors.is_empty() {
-            return problems(&errors);
+        let checked = checked_of(x, ty, &docs, None);
+        if !checked.errors.is_empty() {
+            return problems(&checked.errors);
         }
         test.admit(x);
-        Ok(match normalize(x, ty, &*docs)? {
+        let out = match normalize(x, ty, &*docs)? {
             Some(r) => List::from_values([r]).into(),
             None => ().into(),
-        })
+        };
+        crate::conversion::note(returned_by(unsafe { key.get() }), checked.changes);
+        Ok(out)
     })
 }
 

@@ -310,8 +310,8 @@ test_that("roxygen2 documents R8 declarations and the package passes check", {
       "cat(r$seed, n_resamples(as_resampler('abc')), '\\n')",
       "cat(pair_with(r, Method@Bootstrap), '|', pair_with(1, r), '|', pair_with(data.frame(), r), '\\n')",
       "cat(label_of(r), label_of(r, n = 3L, sep = '+'), '\\n')",
-      "cat(class(tryCatch(label_of(r, n = 0), error = identity))[[1L]], label_of(r, n = 1), '\\n')",
-      "cat(clip_resamples(r), clip_resamples(r, most = 1), class(tryCatch(clip_resamples(1), error = identity))[[1L]], '\\n')"
+      "cat(class(tryCatch(label_of(r, n = 0L), error = identity))[[1L]], label_of(r, n = 1L), '\\n')",
+      "cat(clip_resamples(r), clip_resamples(r, most = 1L), class(tryCatch(clip_resamples(1), error = identity))[[1L]], '\\n')"
     )
   )
   expect_identical(

@@ -296,7 +296,7 @@ test_that("Table admits a value of any table and nothing else", {
   ))
   doc <- sprintf(
     '{"$function": "tbtable::f", "arguments": {"x": %s}}',
-    r8to_json(t[["P"]](age = c(1, 2)))
+    r8to_json(t[["P"]](age = 1:2))
   )
   expect_identical(r8call_from_json(list(f), doc), "tbtable::P")
 })
@@ -417,7 +417,7 @@ test_that("a column is replaced, added, and removed, and checked", {
   refuses(v$age <- c(1, 2, 200), "value_problems")
   refuses(v$age <- 1, "value_problems")
   refuses(v$age <- NULL, "value_problems")
-  refuses(v$nope <- NULL, "value_problems")
+  refuses(v$nope <- NULL, "unknown_column")
   refuses(v$`$x` <- 1:3, "value_problems")
   refuses(v[1, 1] <- 2, "cells_set_of_table")
   refuses(v[[1]] <- 2, "not_by_name")

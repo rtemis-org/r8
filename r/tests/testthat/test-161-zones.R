@@ -189,9 +189,9 @@ test_that("typed arguments of a stated zone, an unset zone, and any zone", {
     new_function(
       "f",
       function(
-        tokyo = arg_posixct(zone = "Asia/Tokyo"),
-        unset = arg_posixct(),
-        open = arg_posixct_open()
+        tokyo = arg(type_posixct(zone = "Asia/Tokyo")),
+        unset = arg(type_posixct()),
+        open = arg(type_posixct_open())
       ) {
         c(attr(tokyo, "tzone"), attr(unset, "tzone"), attr(open, "tzone"))
       }
@@ -257,7 +257,7 @@ test_that("a table column keeps its zone, and rbind() refuses another", {
   )
   expect_identical(e[["problems"]][["code"]], "zone_mismatch")
   expect_identical(nrow(rbind(v, v)), 4L)
-  tokyo <- r8to_raven(data.frame(t = .POSIXct(1:2, tz = "Asia/Tokyo")))
+  tokyo <- r8to_raven(data.frame(t = .POSIXct(c(1, 2), tz = "Asia/Tokyo")))
   utc <- r8to_raven(data.frame(t = .POSIXct(3, tz = "UTC")))
   utc_none <- r8to_raven(data.frame(t = .POSIXct(numeric(), tz = "UTC")))
   for (pair in list(

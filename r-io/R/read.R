@@ -806,7 +806,11 @@ check_levels <- function(x, arg) {
 #' @noRd
 check_verbosity <- function(x) {
   if (!is.numeric(x) || length(x) != 1L || is.na(x) || x < 0 || x != round(x)) {
-    x <- R8::.argument_value(x, "verbosity", R8::type_integer(min = 0L))
+    x <- R8::.argument_value(
+      x,
+      "verbosity",
+      R8::type_integer(min = 0L, whole_doubles = TRUE)
+    )
   }
   as.integer(x)
 } # /R8.io::check_verbosity

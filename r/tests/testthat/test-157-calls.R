@@ -36,24 +36,6 @@ test_that("each exported function's refusal names its function and the user's ca
     .refuse_argument = quote(.refuse_argument("type", 1, "table_type")),
     .tabular_columns = quote(.tabular_columns(1)),
     arg = quote(arg()),
-    arg_array = quote(arg_array()),
-    arg_btree_map = quote(arg_btree_map()),
-    arg_character = quote(arg_character()),
-    arg_date = quote(arg_date()),
-    arg_double = quote(arg_double()),
-    arg_factor = quote(arg_factor()),
-    arg_factor_open = quote(arg_factor_open()),
-    arg_index_map = quote(arg_index_map()),
-    arg_integer = quote(arg_integer()),
-    arg_json = quote(arg_json()),
-    arg_logical = quote(arg_logical()),
-    arg_matrix = quote(arg_matrix()),
-    arg_posixct = quote(arg_posixct()),
-    arg_posixct_open = quote(arg_posixct_open()),
-    arg_raw = quote(arg_raw()),
-    arg_sparse_matrix = quote(arg_sparse_matrix()),
-    arg_table = quote(arg_table()),
-    arg_vec = quote(arg_vec()),
     type_btree_map = quote(type_btree_map(1)),
     calc = quote(calc(age, type = 1)),
     column = quote(column(1)),
@@ -145,7 +127,7 @@ test_that("each exported function's refusal names its function and the user's ca
   )
   # The exports without a refusal of R8's to test: trait objects, functions of
   # no argument, functions whose refusals R or the binding raises, `val()`,
-  # which takes any value, and `arg_option()`, whose default is `NULL`.
+  # which takes any value, and `arg(type_option(), NULL)`, whose default is `NULL`.
   without <- c(
     ".message",
     ".received",
@@ -159,7 +141,6 @@ test_that("each exported function's refusal names its function and the user's ca
     "Shape",
     "Table",
     "Tabular",
-    "arg_option",
     "r8clear_dispatch",
     "r8document_rust",
     "r8rd",
@@ -313,7 +294,7 @@ test_that("a generated constructor is R8's, and names itself", {
 test_that("a typed function is R8's at its call, and its body is the user's", {
   f <- declare_in(
     "calls6",
-    new_function("f", function(x = arg_double()) x)
+    new_function("f", function(x = arg(type_double())) x)
   )
   e <- condition_of(f("a"))
   expect_identical(conditionCall(e), quote(f("a")))
@@ -321,7 +302,7 @@ test_that("a typed function is R8's at its call, and its body is the user's", {
   # A typed function whose body calls another names the inner call.
   h <- declare_in(
     "calls6",
-    new_function("h", function(x = arg_double()) f("a"))
+    new_function("h", function(x = arg(type_double())) f("a"))
   )
   environment(h)[["f"]] <- f
   e <- condition_of(h(1))
@@ -330,7 +311,7 @@ test_that("a typed function is R8's at its call, and its body is the user's", {
   # And one whose body calls R8 wrongly names the call in the body.
   k <- declare_in(
     "calls6",
-    new_function("k", function(x = arg_double()) r8upcast(x, x))
+    new_function("k", function(x = arg(type_double())) r8upcast(x, x))
   )
   e <- condition_of(k(1))
   expect_identical(conditionCall(e), quote(r8upcast(x, x)))

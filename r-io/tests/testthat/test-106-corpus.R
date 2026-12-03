@@ -78,8 +78,14 @@ run_read_case <- function(case) {
       open = TRUE
     ))
   }
+  # A JSON number reads as an integer where it is whole; a limit is a double.
+  number <- function(x) if (is.null(x)) NULL else as.double(x)
   limits_of <- function(l) {
-    if (is.null(l)) NULL else limits(below = l[["below"]], above = l[["above"]])
+    if (is.null(l)) {
+      NULL
+    } else {
+      limits(below = number(l[["below"]]), above = number(l[["above"]]))
+    }
   }
   by_column <- function(x, f) if (length(x) == 0L) NULL else lapply(x, f)
   na_strings <- if (is.null(o[["na_strings"]])) {

@@ -73,7 +73,7 @@ test_that("a struct value is constructed, validated, and read by field", {
   t <- svm_types()
   Svm <- t[["Svm"]]
   Kernel <- t[["Kernel"]]
-  x <- Svm(cost = 2L, kernel = Kernel@Rbf(gamma = 0.5), mtry = 3)
+  x <- converted(Svm(cost = 2L, kernel = Kernel@Rbf(gamma = 0.5), mtry = 3))
   expect_s3_class(x, c("rtemis::Svm", "r8_value"))
   expect_identical(x$cost, 2)
   expect_identical(x[["mtry"]], 3L)
@@ -243,14 +243,14 @@ test_that("every field type has an R form that round trips through JSON", {
   })
   Figure <- get("demo::Figure3", envir = R8:::.r8_types)
   fit <- stats::lm(dist ~ speed, data = datasets::cars)
-  x <- Every(
+  fields <- list(
     d = as.Date(19782L),
-    t = as.POSIXct(1.0000004, origin = "1970-01-01", tz = "UTC"),
+    t = as.POSIXct(1.000001, origin = "1970-01-01", tz = "UTC"),
     f = factor(c("hi", "lo"), levels = c("lo", "hi")),
     fd = factor(c("b", "a", "b")),
     m = matrix(c(1, NA, 3, 4), 2, dimnames = list(c("r1", "r2"), NULL)),
     v = c(1L, NA, 3L),
-    hm = c(b = 2, a = 1),
+    hm = c(a = 1, b = 2),
     om = list(z = "first", a = "second"),
     j = list(k = list(1, "two"), empty = stats::setNames(list(), character(0))),
     b = as.raw(c(0, 1, 250)),
@@ -258,12 +258,32 @@ test_that("every field type has an R form that round trips through JSON", {
     tb = data.frame(id = c("a", "b"), n = c(1L, NA), score = c(0.5, 0.9)),
     model = fit
   )
-  # Normalization at construction: an integer Date as a double, a date-time
-  # rounded to the microsecond, map keys sorted.
+  # The stored form of a Date of integer storage is a double, which the
+  # message states.
+  expect_message(
+    x <- do.call(Every, fields),
+    "`d`: a date held as an integer, stored as a double [stored_as_double]",
+    fixed = TRUE,
+    class = "r8_conversion"
+  )
   expect_identical(unclass(x$d), 19782)
-  expect_identical(as.numeric(x$t), 1.0)
-  expect_identical(names(x$hm), c("a", "b"))
+  expect_identical(as.numeric(x$t), 1.000001)
   expect_identical(names(x$om), c("z", "a"))
+  # A date-time below the microsecond and the names of a `type_btree_map()`
+  # that are not sorted by code point are refused.
+  expect_error(
+    do.call(
+      Every,
+      modifyList(fields, list(t = as.POSIXct(1.0000004, tz = "UTC")))
+    ),
+    "not_microsecond",
+    class = "r8_error_value_problems"
+  )
+  expect_error(
+    do.call(Every, modifyList(fields, list(hm = c(b = 2, a = 1)))),
+    "names_order",
+    class = "r8_error_value_problems"
+  )
   expect_identical(x$model, fit)
   y <- r8from_json(Every, r8to_json(x))
   # The host-only field has no JSON form.
@@ -293,7 +313,7 @@ test_that("a sparse matrix field is a dgCMatrix and round trips", {
   expect_error(Counts(x = as.matrix(m)), class = "r8_error_value_problems")
 })
 
-test_that("r8conform() reports each change and constructs the value strictly", {
+test_that("r8conform() keeps every value silently, and discards under a permission", {
   T <- declare_in("demo", {
     Inner <- new_struct("Inner", fields = list(a = type_double()))
     new_struct(
@@ -316,26 +336,65 @@ test_that("r8conform() reports each change and constructs the value strictly", {
     inner = list(a = 1),
     colour = "red"
   )
-  expect_message(x <- r8conform(input, T), "6 change")
-  expect_identical(names(x$w), NULL)
-  expect_s3_class(x$g, "factor")
-  expect_s3_class(x$inner, "demo::Inner")
-  # Construction stays strict for what conform cannot fix.
-  expect_error(
-    suppressMessages(r8conform(list(w = -1), T)),
-    class = "r8_error_value_problems"
+  # The names of `w`, the row names of `tb`, and `colour` discard part of the
+  # object: refused, each with the permission that admits it.
+  e <- tryCatch(r8conform(input, T), error = identity)
+  expect_s3_class(e, "r8_error_value_problems")
+  expect_setequal(e$problems$code, c("unknown_field", "r_attributes"))
+  expect_setequal(e$problems$path, c("/colour", "/w", "/tb"))
+  expect_true(all(
+    c(
+      "drop the members that are not fields with `drop_members = TRUE` in `r8conform()`",
+      "remove the attributes with `remove_attributes = TRUE` in `r8conform()`",
+      "remove the row names with `remove_attributes = TRUE` in `r8conform()`"
+    ) %in%
+      vapply(e$suggestions, `[[`, "", "text")
+  ))
+  out <- conversion_lines(r8conform(
+    input,
+    T,
+    remove_attributes = TRUE,
+    drop_members = TRUE
+  ))
+  x <- out$value
+  expect_identical(
+    out$lines,
+    c(
+      "  `colour`: a member that is not a field, dropped [members_dropped]",
+      "  `w` and `tb`: attributes removed [attributes_removed]"
+    )
   )
+  expect_identical(x$w, c(1, 1.5, 2, 2.5, 3))
+  expect_identical(attr(x$tb, "row.names"), 1:2)
+  expect_identical(x$g, factor(c("hi", "lo"), levels = c("lo", "hi")))
+  expect_s3_class(x$when, "POSIXct")
+  expect_s3_class(x$inner, "demo::Inner")
+  # What keeps every value is made without a message.
+  y <- unconverted(r8conform(
+    list(
+      g = c("hi", "lo"),
+      when = input$when,
+      inner = list(a = 1),
+      w = 1,
+      tb = data.frame(id = "a")
+    ),
+    T
+  ))
+  expect_identical(y$g, x$g)
+  # Construction stays strict for what conform cannot fix.
+  expect_error(r8conform(list(w = -1), T), class = "r8_error_value_problems")
   expect_error(
     T(w = stats::quantile(c(1, 2, 3))),
     class = "r8_error_value_problems"
   )
 })
 
+
 test_that("r8equal() compares contents, and r8hash() identifies them", {
   t <- svm_types()
   Svm <- t[["Svm"]]
   a <- Svm(cost = 2)
-  b <- Svm(cost = 2L, kernel = t[["Kernel"]]@Linear)
+  b <- converted(Svm(cost = 2L, kernel = t[["Kernel"]]@Linear))
   expect_true(r8equal(a, b))
   expect_true(a == b)
   expect_false(a != b)

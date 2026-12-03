@@ -141,7 +141,7 @@ bench-tables-publish stem docs="~/Docs/docs-rtemis/src/r/r8":
     mkdir -p {{ docs }}/_data
     cp "{{ stem }}.tables.jsonl" {{ docs }}/_data/bench-tables.jsonl
     cp "{{ stem }}.tables.meta.json" {{ docs }}/_data/bench-tables-meta.json
-    { printf -- '---\ntitle: "Table operations"\n---\n\n<!-- Written by `just bench-tables-publish` from bench/tables/report.qmd in the R8 repository, where it is edited. -->\n'; awk '/^---$/ && n < 2 { n++; next } n >= 2 { print }' bench/tables/report.qmd; } > {{ docs }}/benchmarks-tables.qmd
+    { printf -- '---\ntitle: "Table operations"\ncrossrefs-hover: false\n---\n\n<!-- Written by `just bench-tables-publish` from bench/tables/report.qmd in the R8 repository, where it is edited. -->\n'; awk '/^---$/ && n < 2 { n++; next } n >= 2 { print }' bench/tables/report.qmd; } > {{ docs }}/benchmarks-tables.qmd
 
 # Render the report of a run of the table benchmark (the stem of its files) from bench/tables/report.qmd into a local HTML file under out
 bench-tables-report stem out="target/bench-tables":

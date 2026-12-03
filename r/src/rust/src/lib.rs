@@ -15,6 +15,7 @@ mod bench;
 mod call;
 mod checks;
 mod construct;
+mod conversion;
 mod declare;
 mod diagnostic;
 mod errors;
@@ -50,6 +51,7 @@ extendr_module! {
     use bench;
     use call;
     use construct;
+    use conversion;
     use declare;
     use diagnostic;
     use errors;
@@ -77,6 +79,7 @@ extendr_module! {
     use bench;
     use call;
     use construct;
+    use conversion;
     use declare;
     use diagnostic;
     use errors;

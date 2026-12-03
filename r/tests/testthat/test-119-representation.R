@@ -169,10 +169,62 @@ test_that("an object that is not a value prints as a list, with what it is", {
 })
 
 test_that("a saved value is small, and its declaration is written once", {
-  Point <- representation_types("rep6")[["Point"]]
+  t <- representation_types("rep6")
+  Point <- t[["Point"]]
   size <- function(n) {
-    length(serialize(lapply(seq_len(n), function(i) Point(x = i, y = 1)), NULL))
+    points <- lapply(as.numeric(seq_len(n)), function(x) Point(x = x, y = 1))
+    length(serialize(points, NULL))
   }
   # The bytes of each value after the first.
   expect_lt((size(1000L) - size(1L)) / 999, 250)
+  # A stream of 10,000 values, and of the variants of an enum, holds the
+  # record of their declarations once.
+  magic <- c(charToRaw("R8D"), as.raw(0L))
+  records <- function(x) {
+    length(grepRaw(magic, serialize(x, NULL), fixed = TRUE, all = TRUE))
+  }
+  expect_identical(
+    records(lapply(as.numeric(seq_len(10000L)), function(x) {
+      Point(x = x, y = 1)
+    })),
+    1L
+  )
+  Shape <- t[["Shape"]]
+  expect_identical(
+    records(list(Shape@Round(size = 1), Shape@Square(size = 2), Shape@Nothing)),
+    1L
+  )
+})
+
+test_that("a saved value whose record of declarations does not read does not load", {
+  Point <- representation_types("rep7")[["Point"]]
+  bytes <- serialize(Point(x = 1, y = 2), NULL)
+  magic <- c(charToRaw("R8D"), as.raw(0L))
+  at <- grepRaw(magic, bytes, fixed = TRUE)
+  # A record of another format.
+  format <- as.integer(bytes[at + 4L])
+  other <- bytes
+  other[at + 4L] <- as.raw(format - 1L)
+  expect_error(
+    unserialize(other),
+    paste0(
+      "does not load, since the record of its declarations does not read: ",
+      "the record has format ",
+      format - 1L,
+      ", written by rtemis-r8 "
+    ),
+    fixed = TRUE
+  )
+  # A declaration that the session does not hold, whose record holds
+  # declarations of another hash.
+  hash <- grepRaw("sha256:", bytes, fixed = TRUE)
+  moved <- bytes
+  digit <- hash + 7L
+  moved[digit] <- charToRaw(
+    if (identical(bytes[digit], charToRaw("0"))) "1" else "0"
+  )
+  expect_error(
+    unserialize(moved),
+    "do not hash to the hash that names them"
+  )
 })

@@ -462,7 +462,7 @@ mod tests {
             ("R8::vec", "type_vec"),
             ("R8::Raven", "Raven"),
             ("R8::new_struct", "new_struct"),
-            ("R8::arg_double", "arg_double"),
+            ("R8::arg", "arg"),
             ("R8::.tabular_columns", ".tabular_columns"),
             ("R8io::read_table", "r8read_table"),
             ("R8io::limits", "limits"),

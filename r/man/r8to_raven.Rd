@@ -4,7 +4,15 @@
 \alias{r8to_raven}
 \title{A data frame or a table as a raven}
 \usage{
-r8to_raven(x, rownames_to = NULL, drop_rownames = FALSE, types = NULL)
+r8to_raven(
+  x,
+  rownames_to = NULL,
+  drop_rownames = FALSE,
+  types = NULL,
+  reorder_levels = FALSE,
+  round_to_microsecond = FALSE,
+  verbosity = 1L
+)
 }
 \arguments{
 \item{x}{A value of \code{type_dyn(Tabular)}: a data frame or an R8 table.}
@@ -15,7 +23,22 @@ holds the row names, as R stores them.}
 \item{drop_rownames}{Logical: Drop row names other than the default integers.}
 
 \item{types}{Optional named list: A column type for each column by name: a
-scalar, a factor, or \code{type_option()} of one.}
+scalar, a factor, or \code{type_option()} of one. The changes of storage that
+these types determine are made without a message.}
+
+\item{reorder_levels}{Logical: If TRUE, a factor whose levels are its
+type's levels in another order is re-coded to the declared order, which a
+message states (\code{levels_reordered}); otherwise it is refused
+(\code{levels_order}).}
+
+\item{round_to_microsecond}{Logical: If TRUE, a date-time below the
+microsecond is rounded to the nearest microsecond, a tie to the even
+count, which a message states (\code{datetime_rounded}); otherwise it is
+refused (\code{not_microsecond}).}
+
+\item{verbosity}{Integer [0, Inf): 0 writes no message and signals none, 1
+the summary of the changes that the call makes to the values given,
+grouped by kind, and 2 and above a line for each change.}
 }
 \value{
 A value of \code{R8::Raven}.

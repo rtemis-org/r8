@@ -36,16 +36,16 @@ test_that("rules takes a list of rule() calls, of one rule too", {
     refused(variant(fields = fields, rules = one))
     refused(new_function(
       "f",
-      function(lo = arg_double(), hi = arg_double()) lo,
+      function(lo = arg(type_double()), hi = arg(type_double())) lo,
       rules = one
     ))
     refused(generic(
       "g",
-      params(lo = arg_double(), hi = arg_double()),
+      params(lo = arg(type_double()), hi = arg(type_double())),
       rules = one
     ))
     refused(trait_method(
-      params(lo = arg_double(), hi = arg_double()),
+      params(lo = arg(type_double()), hi = arg(type_double())),
       rules = one
     ))
     expect_error(

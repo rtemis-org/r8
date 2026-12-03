@@ -17,12 +17,12 @@ clip_of <- function(ns) {
     new_function(
       "clip",
       function(
-        x = arg_vec(type_double(), description = "The values."),
-        lo = arg_double(default = 0, description = "The lower bound."),
-        hi = arg_double(),
-        n = arg_integer(default = length(x)),
+        x = arg(type_vec(type_double()), description = "The values."),
+        lo = arg(type_double(), 0, description = "The lower bound."),
+        hi = arg(type_double()),
+        n = arg(type_integer(), length(x)),
         w = arg(type_option(Range)),
-        verbose = arg_logical(default = FALSE, description = "Print progress.")
+        verbose = arg(type_logical(), FALSE, description = "Print progress.")
       ) {
         list(call = sys.call(), value = pmin(pmax(x, lo), hi), n = n)
       },
@@ -61,11 +61,11 @@ test_that("a parameter's description is in its declaration", {
   )
   expect_match(conditionMessage(e), "`x` and `v`", fixed = TRUE)
   # params() reads the same.
-  p <- params(x, n = arg_integer(description = "Draws."))
+  p <- params(x, n = arg(type_integer(), description = "Draws."))
   expect_identical(unclass(p)[["descriptions"]], c("", "Draws."))
   expect_true("    Draws." %in% capture.output(print(p)))
   expect_error(
-    params(x, n = arg_integer(description = 1)),
+    params(x, n = arg(type_integer(), description = 1)),
     class = "r8_error_param_description"
   )
   # Outside a declaration, arg() still gives R's error for a missing argument.
@@ -78,10 +78,10 @@ test_that("r8to_json_schema() writes the schema of a function's arguments", {
     new_function(
       "f",
       function(
-        x = arg_vec(type_double(), description = "The values."),
-        lo = arg_double(default = 0),
-        n = arg_integer(default = length(x)),
-        z = arg_option(type_double())
+        x = arg(type_vec(type_double()), description = "The values."),
+        lo = arg(type_double(), 0),
+        n = arg(type_integer(), length(x)),
+        z = arg(type_option(type_double()), NULL)
       ) {
         x
       },
@@ -100,7 +100,7 @@ test_that("r8to_json_schema() writes the schema of a function's arguments", {
   has('"x-r8":{"host_default":{"host":"r","text":"length(x)"}}')
   has('"z":{"anyOf":[{"type":"number"},{"type":"null"}],"default":null}')
   dots <- declare_in("call2", {
-    new_function("dots", function(x = arg_double(), ...) x)
+    new_function("dots", function(x = arg(type_double()), ...) x)
   })
   expect_error(
     r8to_json_schema(dots),
@@ -265,7 +265,10 @@ test_that("r8call_to_json() writes a document that reads back", {
     class = "r8_error_call_arguments_unmatched"
   )
   # A parameter named `f` is given by name.
-  g <- declare_in("call5", new_function("g", function(f = arg_double()) f))
+  g <- declare_in(
+    "call5",
+    new_function("g", function(f = arg(type_double())) f)
+  )
   expect_match(r8call_to_json(g, f = 1), '"arguments":{"f":1}', fixed = TRUE)
 })
 
@@ -302,9 +305,9 @@ test_that("the schema writes each rule's text, as a print writes the rule", {
     new_function(
       "f",
       function(
-        lo = arg_double(),
-        hi = arg_double(),
-        v = arg_vec(type_double())
+        lo = arg(type_double()),
+        hi = arg(type_double()),
+        v = arg(type_vec(type_double()))
       ) {
         1
       },

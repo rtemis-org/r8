@@ -36,7 +36,7 @@ pub struct Entry {
     pub code: &'static str,
     /// What the message is about.
     pub kind: Kind,
-    /// Error or warning.
+    /// Error, warning, or information.
     pub severity: Severity,
     /// How the message is worded.
     pub form: Form,
@@ -49,18 +49,20 @@ impl Entry {
     }
 
     /// The key by which a host's dispatcher names the message: the code of an
-    /// error, and `warn_` and the code of a warning.
+    /// error, `warn_` and the code of a warning, and `info_` and the code of
+    /// information.
     pub fn key(&self) -> String {
         match self.severity {
             Severity::Error => self.code.to_string(),
             Severity::Warning => format!("warn_{}", self.code),
+            Severity::Info => format!("info_{}", self.code),
         }
     }
 }
 
 use Kind::{
-    Argument, Called, CodecMissing, Compiled, Declaration, Dispatch, File, Internal, Operation,
-    OtherDeclaration, OtherDeclarationDispatch, Panic, Result, Stale, Type, Value,
+    Argument, Called, CodecMissing, Compiled, Conversion, Declaration, Dispatch, File, Internal,
+    Operation, OtherDeclaration, OtherDeclarationDispatch, Panic, Result, Stale, Type, Value,
 };
 
 const fn error(code: &'static str, kind: Kind) -> Entry {
@@ -208,6 +210,7 @@ pub static ENTRIES: &[Entry] = &[
     error("method_name_reserved", Declaration),
     error("method_other_system", Declaration),
     error("method_return_type", Declaration),
+    error("method_verbosity", Declaration),
     error("namespace_owned", Declaration),
     error("new_enum_enum_has_named", Declaration),
     error("new_enum_type_name_is", Declaration),
@@ -405,6 +408,9 @@ pub static ENTRIES: &[Entry] = &[
     record("internal", Internal, Severity::Error),
     record("no_method", Dispatch, Severity::Error),
     record("declaration_leaves_stale", Stale, Severity::Warning),
+    record("converted", Conversion, Severity::Info),
+    record("converted_repeated", Conversion, Severity::Info),
+    record("updated", OtherDeclaration, Severity::Info),
 ];
 
 /// The keys of the dispatcher whose messages are records of typed facts, each

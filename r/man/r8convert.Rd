@@ -4,12 +4,32 @@
 \alias{r8convert}
 \title{Convert a value to an R8 type}
 \usage{
-r8convert(x, type)
+r8convert(
+  x,
+  type,
+  reorder_levels = FALSE,
+  round_to_microsecond = FALSE,
+  verbosity = 1L
+)
 }
 \arguments{
 \item{x}{The value to convert.}
 
 \item{type}{An R8 type object.}
+
+\item{reorder_levels}{Logical: If TRUE, a factor whose levels are its
+type's levels in another order is re-coded to the declared order, which a
+message states (\code{levels_reordered}); otherwise it is refused
+(\code{levels_order}).}
+
+\item{round_to_microsecond}{Logical: If TRUE, a date-time below the
+microsecond is rounded to the nearest microsecond, a tie to the even
+count, which a message states (\code{datetime_rounded}); otherwise it is
+refused (\code{not_microsecond}).}
+
+\item{verbosity}{Integer [0, Inf): 0 writes no message and signals none, 1
+the summary of the changes that the call makes to the values given,
+grouped by kind, and 2 and above a line for each change.}
 }
 \value{
 A value of \code{type}. A source without an impl raises
@@ -34,6 +54,11 @@ named columns (\link{Tabular}): a data frame or a value of another table. The
 columns are checked as the constructor checks them, with every problem in
 one error; a value of a table keeps the units and descriptions of the
 columns that the type does not declare.
+
+The changes of storage that the type determines, such as a whole double
+stored as an integer, are made without a message: the call names the type.
+The changes that \code{reorder_levels} and \code{round_to_microsecond} permit are
+stated in one message.
 }
 \examples{
 op <- options(r8.namespace = "demo")

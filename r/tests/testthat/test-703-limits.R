@@ -45,7 +45,7 @@ scenario(
     chain <- function(n) {
       x <- Node(v = 0)
       for (i in seq_len(n)) {
-        x <- Node(v = i, nx = x)
+        x <- Node(v = as.double(i), nx = x)
       }
       x
     }
@@ -169,13 +169,13 @@ scenario(
     x <- T(
       s = latin1,
       j = list(latin1),
-      m = setNames(1, latin1),
+      m = setNames(list(1), latin1),
       f = factor(latin1)
     )
     y <- T(
       s = "caf\u00e9",
       j = list("caf\u00e9"),
-      m = c("caf\u00e9" = 1),
+      m = list("caf\u00e9" = 1),
       f = factor("caf\u00e9")
     )
     expect_true(r8equal(x, y))

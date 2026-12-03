@@ -35,7 +35,7 @@ function then takes the body \code{rust()} (\code{\link[=new_function]{new_funct
 op <- options(r8.namespace = "demo")
 level <- new_function(
   "level",
-  function(x = arg_vec(type_double()), lo = arg_double(), hi = arg_double()) {
+  function(x = arg(type_vec(type_double())), lo = arg(type_double()), hi = arg(type_double())) {
     y <- numeric(length(x))
     s <- 0
     for (i in seq_along(x)) {

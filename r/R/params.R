@@ -4,8 +4,7 @@
 
 # The parameters of a generic or trait method. `params()` reads its call
 # unevaluated, so a default stays an R expression, evaluated at each call
-# that omits the argument; `arg()` and its shorthands, one per type
-# constructor, declare a parameter's type and default.
+# that omits the argument; `arg()` declares a parameter's type and default.
 # spec: R8/class-system#parameters
 
 #' @include types.R
@@ -15,25 +14,22 @@ NULL
 # %% arg_default ----
 #' The value of an argument that a call omits
 #'
-#' The body of `arg()` and its shorthands, for a function that R calls
-#' without a declaration, such as `function(x = arg(type_double())) x`: the
-#' default, or R's own error for a missing argument without one.
+#' The body of `arg()`, for a function that R calls without a declaration,
+#' such as `function(x = arg(type_double())) x`: the default, or R's own error
+#' for a missing argument without one.
 #'
 #' @param default The default, evaluated in the calling function's frame.
-#' @param constructor The type constructor of the shorthand, or `arg`; its
-#'   name identifies the function (`arg_constructor()`) and is never
-#'   evaluated.
 #'
 #' @return `default`.
 #'
 #' @keywords internal
 #' @noRd
-arg_default <- function(default, constructor) {
+arg_default <- function(default) {
   if (!missing(default)) {
     return(default)
   }
-  # The frames of the shorthand and of the function whose parameter it
-  # declares. sys.parent(n) counts contexts, which a forced promise adds to;
+  # The frames of `arg()` and of the function whose parameter it declares.
+  # sys.parent(n) counts contexts, which a forced promise adds to;
   # parent.frame(n) counts callers.
   frames <- sys.frames()
   at <- function(env) {
@@ -65,52 +61,25 @@ arg_default <- function(default, constructor) {
 } # /R8::arg_default
 
 
-# %% arg_shorthand ----
-#' The shorthand of `arg()` for a type constructor
-#'
-#' @param constructor Character: The constructor's name.
-#'
-#' @return Function: The constructor's formals, then `default` and
-#'   `description`.
-#'
-#' @keywords internal
-#' @noRd
-arg_shorthand <- function(constructor) {
-  f <- get(constructor, envir = topenv(), mode = "function")
-  as.function(
-    c(
-      formals(f),
-      alist(default = , description = "", columns_of = NULL),
-      as.call(list(
-        quote(arg_default),
-        quote(default),
-        as.name(constructor)
-      ))
-    ),
-    envir = environment(f)
-  )
-} # /R8::arg_shorthand
-
-
 # %% arg ----
 #' Declare a parameter's type and default
 #'
 #' Inside [params()], `arg(type, default)` gives a parameter of a generic or
 #' trait method its type and, when `default` is given, its default, an R
-#' expression evaluated at each call that omits the argument. Each type
-#' constructor has a shorthand, with the constructor's arguments and then a
-#' named `default`: `arg_double(min = 0, default = 1)` is
+#' expression evaluated at each call that omits the argument. In the formals of
+#' a typed function ([new_function()]), it declares the parameter the same way.
+#' `type` is a field type, written with the type constructors, such as
 #' `arg(type_double(min = 0), 1)`.
 #'
-#' A parameter without a default is required. `arg_option(type)` has the
-#' default `NULL`: the argument may be omitted and is then absent;
-#' `arg(type_option(type))` is required and may be `NULL`. `arg(default = expr)`
-#' gives a parameter without a type a default that is itself a type, such as
-#' `arg(default = GBM)`.
+#' A parameter without a default is required. `arg(type_option(type))` is
+#' required and may be `NULL`; `arg(type_option(type), NULL)` may be omitted
+#' and is then absent. `arg(default = expr)` gives a parameter without a type a
+#' default that is itself a type, such as `arg(default = GBM)`.
 #'
-#' `description` is named after `default`: `arg_integer(min = 1L, default =
-#' 10L, description = "The number of folds.")`. `arg(description = "...")`
-#' alone describes a parameter without a type or a default.
+#' `description` and `columns_of` follow the type and the default, by name:
+#' `arg(type_integer(min = 1L), 10L, description = "The number of folds.")`.
+#' `arg(description = "...")` alone describes a parameter without a type or a
+#' default.
 #'
 #' Each call of the generic checks and converts its typed arguments
 #' ([generic()]).
@@ -120,167 +89,51 @@ arg_shorthand <- function(constructor) {
 #' extend it, `arg(type_dyn(Fit))` any implementor of the trait `Fit`, and
 #' `arg(host_class("data.frame"))` an object of that class.
 #'
-#' @param type An `r8_field_type` or an R8 type: The parameter's type; for
-#'   `arg_vec()`, `arg_option()`, `arg_btree_map()`, `arg_index_map()`,
-#'   `arg_matrix()`, `arg_array()`, and `arg_sparse_matrix()`, the type of
-#'   the elements or of a present value.
+#' @param type An `r8_field_type` or an R8 type: The parameter's type.
 #' @param default Optional expression: The default.
 #' @param description Character: What the parameter is, one string, which the
 #'   declaration keeps: [r8to_json_schema()] writes it, and the roclet [r8rd()]
 #'   writes it as the parameter's `@param`.
-#' @param columns_of Optional Character: The earlier parameter, of a table type or
-#'   of `type_dyn(Table)`, whose columns the parameter's strings name, for a
-#'   parameter of a string or a vector of strings, as `columns` of [r8select()]:
-#'   `arg_vec(type_character(), columns_of = "x")`. The schema writes it under
-#'   `x-r8`.
-#' @param min,max,exclusive_min,exclusive_max,values Optional Numeric: The
-#'   bounds and admitted values, as [type_integer()] and [type_double()] take
-#'   them; `values` of `arg_character()` as [type_character()] takes it.
-#' @param infinite,nan Logical: As [type_double()] takes them.
-#' @param pattern Optional Character: As [type_character()] takes it.
-#' @param levels Character: As [type_factor()] takes it.
-#' @param ordered Logical: As [type_factor()] and [type_factor_open()] take
-#'   it.
-#' @param zone Optional Character: As [type_posixct()] takes it.
-#' @param nrow,ncol Optional Integer: As [type_matrix()] takes them.
-#' @param of Optional R8 struct type: As [type_matrix()] and [type_table()]
-#'   take it.
-#' @param dim Optional Integer: As [type_array()] takes it.
-#' @param columns Named list: As [type_table()] takes it.
-#' @param open Logical: As [type_table()] takes it.
-#' @param rules List: As [type_table()] takes it.
-#' @param min_length,max_length Optional Integer: As [type_vec()] takes them.
-#' @param unique Logical: As [type_vec()] takes it.
-#' @param keys Optional `r8_field_type`: As [type_btree_map()] takes it.
+#' @param columns_of Optional Character: The earlier parameter, of a table type
+#'   or of `type_dyn(Table)`, whose columns the parameter's strings name, for a
+#'   parameter of a string or a vector of strings, as `columns` of
+#'   [r8select()]: `arg(type_vec(type_character()), columns_of = "x")`. The
+#'   schema writes it under `x-r8`.
 #'
 #' @return In [params()], a parameter's declaration. In a function that R
-#'   calls without a declaration, such as `function(x = arg_double()) x`,
+#'   calls without a declaration, such as `function(x = arg(type_double())) x`,
 #'   the default, or R's error for a missing argument.
 #'
 #' @seealso [params()].
 #'
 #' @examples
-#' params(x, verbosity = arg_integer(min = 0L, default = 1L))
-#' params(x, n = arg_integer(default = length(x)), weights = arg_option(type_vec(type_double())))
+#' params(x, verbosity = arg(type_integer(min = 0L, whole_doubles = TRUE), 1L))
+#' params(
+#'   x,
+#'   n = arg(type_integer(), length(x)),
+#'   weights = arg(type_option(type_vec(type_double())), NULL)
+#' )
 #'
 #' @export
 arg <- function(type, default, description = "", columns_of = NULL) {
-  arg_default(default, arg)
+  arg_default(default)
 } # /R8::arg
 
 
-#' @rdname arg
-#' @export
-arg_logical <- arg_shorthand("type_logical")
-
-#' @rdname arg
-#' @export
-arg_integer <- arg_shorthand("type_integer")
-
-#' @rdname arg
-#' @export
-arg_double <- arg_shorthand("type_double")
-
-#' @rdname arg
-#' @export
-arg_character <- arg_shorthand("type_character")
-
-#' @rdname arg
-#' @export
-arg_raw <- arg_shorthand("type_raw")
-
-#' @rdname arg
-#' @export
-arg_date <- arg_shorthand("type_date")
-
-#' @rdname arg
-#' @export
-arg_posixct <- arg_shorthand("type_posixct")
-
-#' @rdname arg
-#' @export
-arg_posixct_open <- arg_shorthand("type_posixct_open")
-
-#' @rdname arg
-#' @export
-arg_factor <- arg_shorthand("type_factor")
-
-#' @rdname arg
-#' @export
-arg_factor_open <- arg_shorthand("type_factor_open")
-
-#' @rdname arg
-#' @export
-arg_json <- arg_shorthand("type_json")
-
-#' @rdname arg
-#' @export
-arg_matrix <- arg_shorthand("type_matrix")
-
-#' @rdname arg
-#' @export
-arg_array <- arg_shorthand("type_array")
-
-#' @rdname arg
-#' @export
-arg_sparse_matrix <- arg_shorthand("type_sparse_matrix")
-
-#' @rdname arg
-#' @export
-arg_table <- arg_shorthand("type_table")
-
-#' @rdname arg
-#' @export
-arg_vec <- arg_shorthand("type_vec")
-
-#' @rdname arg
-#' @export
-arg_option <- function(
-  type,
-  default = NULL,
-  description = "",
-  columns_of = NULL
-) {
-  arg_default(default, type_option)
-}
-
-#' @rdname arg
-#' @export
-arg_btree_map <- arg_shorthand("type_btree_map")
-
-#' @rdname arg
-#' @export
-arg_index_map <- arg_shorthand("type_index_map")
-
-
-# %% arg_constructor ----
-#' The type constructor of `arg()` or a shorthand
+# %% is_arg ----
+#' Whether an object is `arg()`
 #'
 #' Recognizes the function itself, under any name.
 #'
 #' @param f An object.
 #'
-#' @return Character: The constructor's name, `"arg"` for `arg()`; `NULL` for
-#'   any other object.
+#' @return Logical.
 #'
 #' @keywords internal
 #' @noRd
-arg_constructor <- function(f) {
-  # R8's namespace, the environment of every shorthand.
-  if (
-    !is.function(f) ||
-      !identical(environment(f), environment(arg_constructor))
-  ) {
-    return(NULL)
-  }
-  b <- body(f)
-  if (is.call(b) && identical(b[[1L]], quote(`{`)) && length(b) == 2L) {
-    b <- b[[2L]]
-  }
-  if (is.call(b) && identical(b[[1L]], quote(arg_default))) {
-    as.character(b[[3L]])
-  }
-} # /R8::arg_constructor
+is_arg <- function(f) {
+  identical(f, arg)
+} # /R8::is_arg
 
 
 # The functions that make a field type, and `field()`.
@@ -340,7 +193,7 @@ called_function <- function(head, env) {
 
 
 # %% calls_arg ----
-#' Whether an expression calls `arg()` or a shorthand
+#' Whether an expression calls `arg()`
 #'
 #' @param e An expression.
 #' @param env Environment: Where it is written.
@@ -353,7 +206,7 @@ calls_arg <- function(e, env) {
   if (!is.call(e)) {
     return(FALSE)
   }
-  if (!is.null(arg_constructor(called_function(e[[1L]], env)))) {
+  if (is_arg(called_function(e[[1L]], env))) {
     return(TRUE)
   }
   for (i in seq_along(e)[-1L]) {
@@ -372,8 +225,8 @@ calls_arg <- function(e, env) {
 #' parameter, in order:
 #'
 #' - `x`, a bare name: a parameter without a type or a default.
-#' - `n = arg_integer(min = 0L, default = 1L)`, a call of [arg()] or one of
-#'   its shorthands: a typed parameter.
+#' - `n = arg(type_integer(min = 0L), 1L)`, a call of [arg()]: a typed
+#'   parameter.
 #' - `n = length(x)`, any other expression: a parameter without a type whose
 #'   default is the expression.
 #' - `"..."`, a string: the dots, through which methods add arguments of
@@ -396,8 +249,8 @@ calls_arg <- function(e, env) {
 #'
 #' @examples
 #' params(x)
-#' params(x, y, n = arg_integer(min = 1L, default = 10L), "...")
-#' params(x, n = arg_integer(default = length(x)))
+#' params(x, y, n = arg(type_integer(min = 1L), 10L), "...")
+#' params(x, n = arg(type_integer(), length(x)))
 #'
 #' @export
 params <- function(...) {

@@ -20,7 +20,7 @@ m <- Raven(
 calls <- 0L
 spread <- declared(new_function(
   "spread",
-  function(x = arg_vec(type_double())) {
+  function(x = arg(type_vec(type_double()))) {
     calls <<- calls + 1L
     max(x) - min(x)
   },
@@ -284,7 +284,7 @@ test_that("a function of no package is identified by its body", {
   expect_match(one$body_hash, "^sha256:[0-9a-f]{64}$")
   other <- declared(new_function(
     "spread",
-    function(x = arg_vec(type_double())) diff(range(x)),
+    function(x = arg(type_vec(type_double()))) diff(range(x)),
     return_type = type_double()
   ))
   second <- r8explain(r8map(m, other, by = "combo"))

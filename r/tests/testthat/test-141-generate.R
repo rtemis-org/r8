@@ -228,7 +228,7 @@ test_that("a trait and a generic render as R that declares the same IR", {
           return_type = type_double(min = 0)
         ),
         scaled = trait_method(
-          params(x, by = arg_double(min = 0, default = 1), "..."),
+          params(x, by = arg(type_double(min = 0), 1), "..."),
           return_type = "Self"
         )
       ),
@@ -245,21 +245,24 @@ test_that("a trait and a generic render as R that declares the same IR", {
         object,
         p = arg(P),
         any,
-        n = arg_integer(default = 10L),
-        q = arg_option(P),
+        n = arg(type_integer(), 10L),
+        q = arg(type_option(P), NULL),
         r = arg(type_option(type_double())),
-        s = arg_option(type_character(), default = "a"),
-        v = arg_vec(type_double(), min_length = 1L, default = c(1, 2)),
-        w = arg_date(),
+        s = arg(type_option(type_character()), "a"),
+        v = arg(type_vec(type_double(), min_length = 1L), c(1, 2)),
+        w = arg(type_date()),
         f = arg(type_dyn(Figure)),
         g = arg(type_subtype(P)),
-        flag = arg_logical(default = TRUE)
+        flag = arg(type_logical(), TRUE)
       ),
       description = "Tunes a model.",
       return_type = type_subtype(P)
     )
     near <- generic("near", params(x, y, by), dispatch = c("x", "y"))
-    `size<-` <- generic("size<-", params(x, value = arg_integer(min = 1L)))
+    `size<-` <- generic(
+      "size<-",
+      params(x, value = arg(type_integer(min = 1L)))
+    )
     list(
       objects = list(P = P),
       names = c("Figure", "tune", "near", "with_size")
@@ -281,12 +284,12 @@ test_that("a trait and a generic render as R that declares the same IR", {
   )
   code <- paste(text, collapse = "\n")
   for (part in c(
-    "p = R8::arg(P), any, n = R8::arg_integer(default = 10L)",
-    "q = R8::arg_option(P), r = R8::arg(R8::type_option(R8::type_double()))",
-    "s = R8::arg_option(R8::type_character(), default = \"a\")",
-    "v = R8::arg_vec(R8::type_double(), min_length = 1L, default = c(1, 2))",
-    "w = R8::arg_date(), f = R8::arg(R8::type_dyn(Figure))",
-    "scaled = R8::trait_method(R8::params(x, by = R8::arg_double(min = 0, default = 1), \"...\"), return_type = \"Self\")",
+    "p = R8::arg(P), any, n = R8::arg(R8::type_integer(), 10L)",
+    "q = R8::arg(R8::type_option(P), NULL), r = R8::arg(R8::type_option(R8::type_double()))",
+    "s = R8::arg(R8::type_option(R8::type_character()), \"a\")",
+    "v = R8::arg(R8::type_vec(R8::type_double(), min_length = 1L), c(1, 2))",
+    "w = R8::arg(R8::type_date()), f = R8::arg(R8::type_dyn(Figure))",
+    "scaled = R8::trait_method(R8::params(x, by = R8::arg(R8::type_double(min = 0), 1), \"...\"), return_type = \"Self\")",
     "dispatch = c(\"x\", \"y\")",
     "`size<-` <- R8::generic(",
     "area <- Figure@area",

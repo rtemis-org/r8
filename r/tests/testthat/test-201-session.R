@@ -269,9 +269,9 @@ scenario(
       new_function(
         "clip",
         function(
-          x = arg_vec(type_double(), description = "The values."),
-          lo = arg_double(default = 0, description = "The lower bound."),
-          hi = arg_double(description = "The upper bound.")
+          x = arg(type_vec(type_double()), description = "The values."),
+          lo = arg(type_double(), 0, description = "The lower bound."),
+          hi = arg(type_double(), description = "The upper bound.")
         ) {
           pmin(pmax(x, lo), hi)
         },
@@ -312,5 +312,144 @@ scenario(
       ]],
       "unknown_function"
     )
+  }
+)
+
+scenario(
+  "A10",
+  "a loop of conversions prints one message and one count",
+  situation = "A user builds 10,000 values in a loop from integers, for a field that holds doubles, in a script and then at the console.",
+  risk = "The console fills with one message for each value, or the conversions pass without a word.",
+  result = "The first call prints its message. The other calls are counted, and one message states their number and their values when the top-level expression ends. The next expression prints its first message again.",
+  how = "installed",
+  code = {
+    out <- run_r(
+      character(),
+      c(
+        "suppressPackageStartupMessages(library(R8))",
+        "options(r8.namespace = 'demo')",
+        "P <- new_struct('P', fields = list(x = type_double()))",
+        "v <- lapply(1:10000, function(i) P(x = i))",
+        "w <- P(x = 1L)",
+        "cat('done\\n')"
+      )
+    )
+    info <- paste(out, collapse = "\n")
+    expect_identical(
+      sum(out == "Converted 1 value given to `demo::P`. [converted]"),
+      2L,
+      info = info
+    )
+    expect_identical(
+      out[grep("further", out)],
+      "Converted values given to `demo::P` in 9999 further calls. [converted_repeated]",
+      info = info
+    )
+    expect_true(
+      "  `x`: 9999 integers stored as doubles [stored_as_double]" %in% out,
+      info = info
+    )
+    expect_identical(out[[length(out)]], "done", info = info)
+  }
+)
+
+scenario(
+  "A11",
+  "every handler sees every conversion",
+  situation = "A user muffles the messages of a loop with suppressMessages(), and later in the same script turns a conversion into an error with a handler, after the same conversion printed its message.",
+  risk = "The muffled loop prints a count after it, or the handler misses the conversion and the script goes on.",
+  result = "Each call signals its message, which a handler sees before R8 prints or counts it: suppressMessages() leaves nothing to print, and the handler sees the call.",
+  code = {
+    P <- declare_in(
+      "cm7",
+      new_struct("P", fields = list(x = type_double()))
+    )
+    command_end()
+    expect_identical(
+      printed(suppressMessages(
+        for (i in 1:100) {
+          P(x = i)
+        }
+      )),
+      character()
+    )
+    expect_null(command_end())
+    expect_length(printed(P(x = 1L)), 2L)
+    expect_error(
+      withCallingHandlers(
+        for (i in 1:100) {
+          P(x = i)
+        },
+        r8_conversion = function(m) stop("strict")
+      ),
+      "strict"
+    )
+    command_end()
+  }
+)
+
+scenario(
+  "A12",
+  "a conversion that no handler hears is counted without its signal",
+  situation = "A script converts values in loops at the top level, inside tryCatch() for errors, under a handler of warnings, and under handlers of messages that R establishes in each of its ways: withCallingHandlers() under another name and through do.call(), tryCatch(), suppressMessages(), rlang's try_fetch(), a global handler, and a handler 50 frames deep.",
+  risk = "A handler of messages misses the repeated calls, or a loop that no handler hears pays for a signal at every call.",
+  result = "R8 finds each handler of messages, which sees every call of its loop. A call that only handlers of other conditions surround, after its change has printed in the command, is counted without its signal, and the command's end states the count.",
+  how = "installed",
+  code = {
+    # rlang's try_fetch() when the library holds rlang, without a dependency.
+    rlang <- if (nzchar(system.file(package = "rlang"))) "TRUE" else "FALSE"
+    out <- run_r(
+      character(),
+      c(
+        "suppressPackageStartupMessages(library(R8))",
+        "options(r8.namespace = 'demo')",
+        "P <- new_struct('P', fields = list(x = type_double()))",
+        "heard <- function() .Call(R8:::.r8_c_heard, environment())",
+        "deep <- function(k, f) if (k == 0L) f() else deep(k - 1L, f)",
+        "cat('check', R8:::r8_hearing_check(), '\\n')",
+        "cat('unheard', heard(), tryCatch(heard(), error = identity), withCallingHandlers(heard(), warning = identity), deep(30L, heard), '\\n')",
+        "cat('heard', withCallingHandlers(heard(), message = identity), withCallingHandlers(heard(), r8_conversion = identity), tryCatch(heard(), message = identity), suppressMessages(heard()), deep(50L, heard), '\\n')",
+        "n <- 0L",
+        "count <- function(m) { n <<- n + 1L; invokeRestart('muffleMessage') }",
+        "h <- withCallingHandlers",
+        "h(for (i in 1:50) P(x = i), message = count)",
+        "do.call(withCallingHandlers, list(quote(for (i in 1:50) P(x = i)), r8_conversion = count))",
+        "for (i in 1:50) tryCatch(P(x = i), message = function(m) n <<- n + 1L)",
+        "deep(50L, function() withCallingHandlers(for (i in 1:50) P(x = i), message = count))",
+        paste0(
+          "if (",
+          rlang,
+          ") rlang::try_fetch(for (i in 1:50) P(x = i), ",
+          "message = function(m) { n <<- n + 1L; rlang::cnd_muffle(m) }) else n <- n + 50L"
+        ),
+        "globalCallingHandlers(message = count)",
+        "for (i in 1:50) P(x = i)",
+        "globalCallingHandlers(NULL)",
+        "cat('seen', n, '\\n')",
+        "suppressMessages(for (i in 1:50) P(x = i))",
+        "tryCatch(for (i in 1:50) P(x = i), error = identity)",
+        "withCallingHandlers(for (i in 1:50) P(x = i), warning = identity)",
+        "cat('done\\n')"
+      )
+    )
+    info <- paste(out, collapse = "\n")
+    expect_true("check TRUE " %in% out, info = info)
+    expect_true("unheard FALSE FALSE FALSE FALSE " %in% out, info = info)
+    expect_true("heard TRUE TRUE TRUE TRUE TRUE " %in% out, info = info)
+    expect_true("seen 300 " %in% out, info = info)
+    expect_identical(
+      out[grep("further", out)],
+      rep(
+        "Converted values given to `demo::P` in 49 further calls. [converted_repeated]",
+        2L
+      ),
+      info = info
+    )
+    expect_identical(
+      sum(out == "Converted 1 value given to `demo::P`. [converted]"),
+      2L,
+      info = info
+    )
+    expect_identical(out[[length(out)]], "done", info = info)
   }
 )

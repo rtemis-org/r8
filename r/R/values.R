@@ -147,7 +147,15 @@ other_abort <- function(x, ..., what = "The value", key = "other_abort_was") {
 #' under the declaration it was saved with; such a value is made again from its
 #' source.
 #'
+#' `r8update()` is a conversion to the types that the values name: the stored
+#' forms of their fields and the codes of a factor, re-coded by label, change
+#' without a message. At `verbosity = 2` and above it writes what differs between
+#' the declarations that the values were made under and the registered ones, a
+#' line for each difference, in a message of the class `r8_info_updated`.
+#'
 #' @param x An R8 value, or a list that holds R8 values.
+#' @param verbosity Integer [0, Inf): 0 and 1 write no message on success, and 2
+#'   and above the differences between the declarations.
 #'
 #' @return The value or the list, in which every R8 value is of the registered
 #'   declaration of its type; `x` itself when each is. A value whose fields may
@@ -166,11 +174,14 @@ other_abort <- function(x, ..., what = "The value", key = "other_abort_was") {
 #' options(op)
 #'
 #' @export
-r8update <- function(x) {
+r8update <- function(x, verbosity = 1L) {
   if (!is_value(x) && (!is.list(x) || inherits(x, "r8_value"))) {
     value_required(x)
   }
-  res <- r8_updated_value(x)
+  verbosity <- verbosity_of(verbosity)
+  mode <- conversion_enter(verbosity, explicit = TRUE)
+  on.exit(conversion_leave(mode), add = TRUE)
+  res <- r8_updated_value(x, verbosity >= 2L)
   if (!is.null(res[["record"]])) {
     r8_raise(res[["record"]])
   }
@@ -180,6 +191,10 @@ r8update <- function(x) {
   if (!is.null(res[["errors"]])) {
     value_abort("Cannot update to", res[["of"]], res[["errors"]])
   }
+  if (!is.null(res[["differences"]])) {
+    message(r8_condition(res[["differences"]]))
+  }
+  r8_inform(verbosity = verbosity)
   res[["value"]]
 } # /R8::r8update
 
@@ -258,7 +273,8 @@ argument_value <- function(x, arg, key, facts = NULL, hints = NULL) {
     arg,
     res[["errors"]],
     key = "value_problems_argument",
-    closing = c(res[["suggestions"]], hints)
+    closing = c(res[["suggestions"]], hints),
+    input_hints = FALSE
   )
 } # /R8::argument_value
 
@@ -289,7 +305,8 @@ option_value <- function(name, key) {
     name,
     res[["errors"]],
     key = "value_problems_option",
-    closing = res[["suggestions"]]
+    closing = res[["suggestions"]],
+    input_hints = FALSE
   )
 } # /R8::option_value
 
@@ -711,7 +728,8 @@ problems_data <- function(errors) {
 #'   whose conversions the hints suggest.
 #' @param table Logical: Whether `inputs` are the columns of a table.
 #' @param assign_op Optional character: The operator of the assignment that
-#'   caused the problems, `"$"` or `"["`, or the function, such as `"r8set"`.
+#'   caused the problems, `"$"`, `"[["`, or `"["`, or the function, such as
+#'   `"r8set"`.
 #' @param assign_names Optional character: The names that the assignment
 #'   replaces.
 #' @param type_name Optional character: The qualified type, whose rules a
@@ -736,6 +754,12 @@ problems_data <- function(errors) {
 #' @param wrong_kind Optional list: `argument` and `value`, an argument of a
 #'   typed call refused at its root as no R8 table, whose record names its class
 #'   and size.
+#' @param input_hints Logical: Whether the problems take the suggestions that
+#'   change the object given or its declared type (`r8_input_hints()`); an
+#'   argument or an option of R8's own functions, whose type the user does not
+#'   declare, takes none.
+#' @param conform Logical: Whether `r8conform()` gave the fields, whose
+#'   permission arguments the suggestions name.
 #'
 #' @return Does not return; signals the error of `key`, whose field `problems`
 #'   holds `problems_data(errors)`.
@@ -759,9 +783,15 @@ value_abort <- function(
   column = NULL,
   column_of = NULL,
   fun = NULL,
-  wrong_kind = NULL
+  wrong_kind = NULL,
+  input_hints = TRUE,
+  conform = FALSE
 ) {
-  errors[["hint"]] <- hints <- r8_input_hints(errors, inputs, table)
+  errors[["hint"]] <- hints <- if (input_hints) {
+    r8_input_hints(errors, inputs, table, conform)
+  } else {
+    rep(NA_character_, length(errors[["code"]]))
+  }
   r8_fail(
     key,
     what = what,
@@ -796,11 +826,12 @@ value_abort <- function(
 #'
 #' @keywords internal
 #' @noRd
-r8_construct <- function(type_name, fields, variant = "") {
+r8_construct <- function(type_name, fields, variant = "", verbosity = 1L) {
   res <- r8_new_value(fields, type_name, variant)
   if (inherits(res, "r8_problems")) {
     construct_error(res, type_name, variant)
   }
+  r8_inform(verbosity = verbosity)
   res
 } # /R8::r8_construct
 
@@ -819,6 +850,7 @@ r8_construct <- function(type_name, fields, variant = "") {
 #' @param table Logical: Whether `inputs` are the columns of a table.
 #' @param fun Optional character: The qualified name of the function that
 #'   refused, such as the constructor's.
+#' @param conform Logical: Whether `r8conform()` gave the fields.
 #'
 #' @return Does not return; signals `r8_value_error`.
 #'
@@ -835,7 +867,8 @@ construct_error <- function(
   column = NULL,
   column_of = NULL,
   table = FALSE,
-  fun = NULL
+  fun = NULL,
+  conform = FALSE
 ) {
   label <- if (nzchar(variant)) paste0(type_name, "@", variant) else type_name
   value_abort(
@@ -851,7 +884,8 @@ construct_error <- function(
     flags = flags,
     column = column,
     column_of = column_of,
-    fun = fun
+    fun = fun,
+    conform = conform
   )
 } # /R8::construct_error
 
@@ -1125,7 +1159,7 @@ as.list.r8_value <- function(x, ...) {
   if (!is.character(i) || length(i) != 1L) {
     not_by_name(x, i, NULL, "[[", " <- value")
   }
-  field_set(x, i, value)
+  field_set(x, i, value, op = "[[")
 } # /R8::[[<-.r8_value
 
 
@@ -1143,6 +1177,7 @@ as.list.r8_value <- function(x, ...) {
   if (!is_value(res)) {
     fields_refused(x, i, value, res)
   }
+  r8_inform()
   res
 } # /R8::[<-.r8_value
 
@@ -1239,24 +1274,20 @@ unknown_field <- function(x, name) {
 #' @param x An R8 value.
 #' @param name Character: The field name.
 #' @param value The new field value.
+#' @param op Character \{"$", "[["\}: The operator of the assignment, which
+#'   its refusal writes: `x$n <- value` or `x[["n"]] <- value`.
 #'
 #' @return The new R8 value.
 #'
 #' @keywords internal
 #' @noRd
-field_set <- function(x, name, value) {
+field_set <- function(x, name, value, op = "$") {
   if (!is_value(x)) {
     r8_fail("value_without_identity", received = x)
   }
   res <- .Call(wrap__r8_set_field, x, name, value)
   if (is.null(res)) {
-    r8_fail(
-      "unknown_field",
-      name = name,
-      type_name = value_type(x),
-      fields = attr(x, "names", exact = TRUE),
-      received = name
-    )
+    unknown_field(x, name)
   }
   if (inherits(res, "r8_problems")) {
     variant <- value_variant(x)
@@ -1265,12 +1296,13 @@ field_set <- function(x, name, value) {
       value_type(x),
       if (is.null(variant)) "" else variant,
       inputs = structure(list(value), names = name),
-      assign_op = "$",
+      assign_op = op,
       assign_names = name,
       column = if (inherits(x, "r8_table")) name,
       column_of = value_type(x)
     )
   }
+  r8_inform()
   res
 } # /R8::field_set
 
@@ -1782,8 +1814,8 @@ r8schema <- function(x) {
 #' clip <- new_function(
 #'   "clip",
 #'   function(
-#'     x = arg_vec(type_double(), description = "The values."),
-#'     lo = arg_double(default = 0, description = "The lower bound.")
+#'     x = arg(type_vec(type_double()), description = "The values."),
+#'     lo = arg(type_double(), 0, description = "The lower bound.")
 #'   ) {
 #'     pmax(x, lo)
 #'   }

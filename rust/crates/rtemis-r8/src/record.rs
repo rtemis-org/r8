@@ -469,9 +469,12 @@ fn w_type(w: &mut W, t: &FieldType) {
             lower,
             upper,
             values,
+            whole_doubles,
         }) => {
             w.u8(1);
-            w.u8(bound_bits(lower, upper) | u8::from(values.is_some()) << 4);
+            w.u8(bound_bits(lower, upper)
+                | u8::from(values.is_some()) << 4
+                | u8::from(*whole_doubles) << 5);
             if let Some(b) = lower {
                 w.i32(b.value);
             }
@@ -488,12 +491,14 @@ fn w_type(w: &mut W, t: &FieldType) {
             infinite,
             nan,
             values,
+            integers,
         }) => {
             w.u8(2);
             w.u8(bound_bits(lower, upper)
                 | u8::from(values.is_some()) << 4
                 | u8::from(*infinite) << 5
-                | u8::from(*nan) << 6);
+                | u8::from(*nan) << 6
+                | u8::from(*integers) << 7);
             if let Some(b) = lower {
                 w.f64(b.value);
             }
@@ -510,9 +515,12 @@ fn w_type(w: &mut W, t: &FieldType) {
         }
         FieldType::Raw => w.u8(4),
         FieldType::Date => w.u8(5),
-        FieldType::Posixct { zone } => {
+        FieldType::Posixct {
+            zone,
+            round_to_microsecond,
+        } => {
             w.u8(6);
-            w.u8(u8::from(zone.is_some()));
+            w.u8(u8::from(zone.is_some()) | u8::from(*round_to_microsecond) << 1);
             if let Some(z) = zone {
                 w.str(z);
             }
@@ -526,7 +534,12 @@ fn w_type(w: &mut W, t: &FieldType) {
             w.u8(23);
             w.u8(u8::from(*ordered));
         }
-        FieldType::PosixctOpen => w.u8(24),
+        FieldType::PosixctOpen {
+            round_to_microsecond,
+        } => {
+            w.u8(24);
+            w.u8(u8::from(*round_to_microsecond));
+        }
         FieldType::Matrix {
             element,
             nrow,
@@ -1488,7 +1501,7 @@ fn r_type(r: &mut R) -> Res<FieldType> {
         Ok(match r.u8()? {
             0 => FieldType::Logical,
             1 => {
-                let f = r.flags(0x1f, "integer type")?;
+                let f = r.flags(0x3f, "integer type")?;
                 FieldType::Integer(IntegerType {
                     lower: r_bound(f, r, R::i32)?,
                     upper: r_bound(f >> 2, r, R::i32)?,
@@ -1497,10 +1510,11 @@ fn r_type(r: &mut R) -> Res<FieldType> {
                     } else {
                         None
                     },
+                    whole_doubles: f & 32 != 0,
                 })
             }
             2 => {
-                let f = r.flags(0x7f, "double type")?;
+                let f = r.flags(0xff, "double type")?;
                 FieldType::Double(DoubleType {
                     lower: r_bound(f, r, R::f64)?,
                     upper: r_bound(f >> 2, r, R::f64)?,
@@ -1511,15 +1525,21 @@ fn r_type(r: &mut R) -> Res<FieldType> {
                     },
                     infinite: f & 32 != 0,
                     nan: f & 64 != 0,
+                    integers: f & 128 != 0,
                 })
             }
             3 => FieldType::Character(r_character(r)?),
             4 => FieldType::Raw,
             5 => FieldType::Date,
             6 => {
-                let f = r.flags(1, "date-time type")?;
+                let f = r.flags(3, "date-time type")?;
                 FieldType::Posixct {
-                    zone: if f != 0 { Some(r.str()?.into()) } else { None },
+                    zone: if f & 1 != 0 {
+                        Some(r.str()?.into())
+                    } else {
+                        None
+                    },
+                    round_to_microsecond: f & 2 != 0,
                 }
             }
             7 => {
@@ -1532,7 +1552,9 @@ fn r_type(r: &mut R) -> Res<FieldType> {
             23 => FieldType::FactorOpen {
                 ordered: r.flags(1, "open factor type")? != 0,
             },
-            24 => FieldType::PosixctOpen,
+            24 => FieldType::PosixctOpen {
+                round_to_microsecond: r.flags(1, "open date-time type")? != 0,
+            },
             8 => {
                 let element = Box::new(r_type(r)?);
                 let (nrow, ncol) = r_dims(r)?;

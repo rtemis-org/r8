@@ -4,12 +4,16 @@
 \alias{r8resolve}
 \title{Resolve a value's pending fields}
 \usage{
-r8resolve(x, context = list())
+r8resolve(x, context = list(), verbosity = 1L)
 }
 \arguments{
 \item{x}{An R8 struct value.}
 
 \item{context}{Named list: Values of context fields, by name.}
+
+\item{verbosity}{Integer [0, Inf): 0 writes no message and signals none, 1
+the summary of the changes that the call makes to the values given,
+grouped by kind, and 2 and above a line for each change.}
 }
 \value{
 The resolved R8 value.

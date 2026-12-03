@@ -57,14 +57,14 @@ test_that("a map of a list gives the container of the return type, with its name
 test_that("a map of a vector calls the function on each element", {
   sq <- declared(new_function(
     "sq",
-    function(v = arg_double(), by = arg_double(default = 1)) v^2 * by,
+    function(v = arg(type_double()), by = arg(type_double(), 1)) v^2 * by,
     return_type = type_double()
   ))
   expect_identical(r8map(c(a = 1, b = 2, c = 3), sq), c(a = 1, b = 4, c = 9))
   expect_identical(r8map(1:3 + 0, sq, args = list(by = 2)), c(2, 8, 18))
   is_long <- declared(new_function(
     "is_long",
-    function(s = arg_character()) nchar(s) > 3L,
+    function(s = arg(type_character())) nchar(s) > 3L,
     return_type = type_logical()
   ))
   expect_identical(r8map(c("ab", "abcd"), is_long), c(FALSE, TRUE))
@@ -103,7 +103,9 @@ test_that("the arguments of a map are checked before its calls", {
     r8map(folds, fold_auc, columns = "auc"),
     "columns_of_items"
   )
-  untyped <- declared(new_function("untyped", function(v = arg_double()) v))
+  untyped <- declared(new_function("untyped", function(v = arg(type_double())) {
+    v
+  }))
   refuses(r8map(1:2 + 0, untyped), "not_mappable_function")
   refuses(r8map(folds, function(f) 1), "no_method")
   refuses(r8map(folds, calc(mean(col()))), "no_method")
@@ -147,7 +149,7 @@ recorder <- function() {
 
 slow <- declared(new_function(
   "slow",
-  function(v = arg_double()) {
+  function(v = arg(type_double())) {
     Sys.sleep(0.02)
     v
   },
@@ -157,7 +159,7 @@ slow <- declared(new_function(
 # of macOS, three calls of `slow` ran past 0.2 s.
 fast <- declared(new_function(
   "fast",
-  function(v = arg_double()) v,
+  function(v = arg(type_double())) v,
   return_type = type_double()
 ))
 
@@ -194,7 +196,7 @@ test_that("a map that fails ends its progress with the error", {
   log <- recorder()
   failing <- declared(new_function(
     "failing",
-    function(v = arg_double()) {
+    function(v = arg(type_double())) {
       Sys.sleep(0.03)
       if (v > 10) {
         stop("too large")
@@ -220,7 +222,7 @@ test_that("a map of a table's columns counts groups times columns", {
   # by several of the report points that Rust counts.
   slow_mean <- declared(new_function(
     "slow_mean",
-    function(v = arg_vec(type_double())) {
+    function(v = arg(type_vec(type_double()))) {
       Sys.sleep(0.05)
       mean(v)
     },
@@ -265,7 +267,7 @@ test_that("a long map writes where it runs at verbosity 1, and nothing at 0", {
   x <- Raven(g = rep(1:6, each = 2L), a = runif(12L), b = runif(12L))
   slow_sum <- declared(new_function(
     "slow_sum",
-    function(v = arg_vec(type_double())) {
+    function(v = arg(type_vec(type_double()))) {
       Sys.sleep(0.03)
       sum(v)
     },
@@ -378,7 +380,7 @@ test_that("every message of R8 reaches one channel in one layout", {
 test_that("r8map() checks the constants of args first, and refuses arrays and classed vectors", {
   scaled_by <- new_function(
     "scaled_by",
-    function(x = arg_double(), by = arg_double(min = 0)) x * by,
+    function(x = arg(type_double()), by = arg(type_double(min = 0))) x * by,
     return_type = type_double()
   )
   bad <- function(expr, code) {

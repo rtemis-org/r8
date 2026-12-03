@@ -24,7 +24,7 @@ parameters as R matches a call, and only the arguments given are written.
 op <- options(r8.namespace = "demo")
 clip <- new_function(
   "clip",
-  function(x = arg_vec(type_double()), lo = arg_double(default = 0), hi = arg_double()) {
+  function(x = arg(type_vec(type_double())), lo = arg(type_double(), 0), hi = arg(type_double())) {
     pmin(pmax(x, lo), hi)
   }
 )

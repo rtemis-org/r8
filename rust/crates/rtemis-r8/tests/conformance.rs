@@ -924,18 +924,24 @@ fn run_update(
     input: &Value,
     expect: &Value,
 ) -> Option<String> {
-    use rtemis_r8::update::{Effect, changes, read_declarations};
+    use rtemis_r8::update::{Effect, changes, read_declaration_record};
     let Some(made) = ir else {
         return Some("an `update` case needs the suite's `ir`".into());
     };
     let ty = QualifiedName::parse(ty.as_str()?).ok()?;
-    let text = rtemis_r8::canonical::declaration_text(&ty, made);
+    // The declarations are read back from their record, whose decoded
+    // declarations hash to the declaration hash.
+    let record = rtemis_r8::canonical::declaration_record(&ty, made);
     let hash = rtemis_r8::canonical::declaration_hash(&ty, made);
-    let Some(read) = read_declarations(&text, &hash) else {
-        return Some("the hashed text of the declarations does not read".into());
+    let read = match read_declaration_record(&record, &ty, &hash) {
+        Ok(read) => read,
+        Err(e) => return Some(format!("the record of the declarations does not read: {e}")),
     };
-    if read_declarations(&text, "sha256:other").is_some() {
-        return Some("a text with another hash reads".into());
+    if rtemis_r8::canonical::declaration_hash(&ty, &read) != hash {
+        return Some("the declarations read from the record hash to another hash".into());
+    }
+    if read_declaration_record(&record, &ty, "sha256:other").is_ok() {
+        return Some("a record of another hash reads".into());
     }
     let registered = match IrDocument::from_json(&input.to_string()) {
         Ok(d) => DocumentSet::from(vec![d]),

@@ -291,3 +291,65 @@ fn a_derived_rule_takes_every_operator() {
     let set = Operators::declarations();
     assert_eq!(rtemis_r8::ir::check_document(&set.documents()[0]), vec![]);
 }
+
+/// Counts and amounts that admit another storage of a host.
+#[derive(R8, Debug, Clone, PartialEq)]
+#[r8(namespace = "demo", version = 1)]
+struct Admits {
+    #[r8(min = 0, whole_doubles)]
+    count: i32,
+    #[r8(integers)]
+    amount: Vec<f64>,
+}
+
+#[test]
+fn whole_doubles_and_integers_are_members_of_the_derived_types() {
+    let set = Admits::declarations();
+    let doc = &set.documents()[0];
+    let Some(TypeDef::Struct(s)) = doc.types.iter().find(|t| t.name().as_str() == "Admits") else {
+        panic!("Admits is a struct")
+    };
+    let types: Vec<serde_json::Value> = s
+        .fields
+        .iter()
+        .map(|f| serde_json::to_value(&f.ty).unwrap())
+        .collect();
+    assert_eq!(
+        types,
+        [
+            json!({"kind": "integer", "min": 0, "whole_doubles": true}),
+            json!({"kind": "vec", "element": {"kind": "double", "integers": true}}),
+        ]
+    );
+}
+
+#[test]
+fn a_flag_of_another_storage_applies_to_its_own_kind() {
+    use rtemis_r8::derive::{Constraints, constrain};
+    use rtemis_r8::ir::{DoubleType, FieldType, IntegerType};
+    let int = FieldType::Integer(IntegerType::default());
+    let dbl = FieldType::Double(DoubleType::default());
+    let whole = Constraints {
+        whole_doubles: true,
+        ..Default::default()
+    };
+    let integers = Constraints {
+        integers: true,
+        ..Default::default()
+    };
+    assert_eq!(
+        constrain(dbl.clone(), whole, false).unwrap_err(),
+        "`whole_doubles` applies to an integer field"
+    );
+    assert_eq!(
+        constrain(int.clone(), integers, false).unwrap_err(),
+        "`integers` applies to a double field"
+    );
+    assert!(matches!(
+        constrain(int, whole, false).unwrap(),
+        FieldType::Integer(IntegerType {
+            whole_doubles: true,
+            ..
+        })
+    ));
+}

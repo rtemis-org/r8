@@ -43,8 +43,8 @@ The function, of class \code{r8_function}, with the formals of \code{fn}.
 }
 \description{
 \code{new_function()} declares a function whose parameters have types. The types are
-written in the function's own formals, with \code{\link[=arg]{arg()}} and its shorthands, such as
-\code{n = arg_integer(min = 1L, default = 10L)}, and each call checks and converts its
+written in the function's own formals, with \code{\link[=arg]{arg()}}, such as
+\code{n = arg(type_integer(min = 1L), 10L)}, and each call checks and converts its
 arguments before the body runs, as a typed generic's call does (\code{\link[=generic]{generic()}}). The
 function is registered under its name in the declaring package's namespace, as a
 type is.
@@ -94,7 +94,7 @@ missing argument, and checks nothing.
 op <- options(r8.namespace = "demo")
 clip <- new_function(
   "clip",
-  function(x = arg_vec(type_double()), lo = arg_double(), hi = arg_double()) {
+  function(x = arg(type_vec(type_double())), lo = arg(type_double()), hi = arg(type_double())) {
     pmin(pmax(x, lo), hi)
   },
   rules = list(order = rule(lo <= hi)),

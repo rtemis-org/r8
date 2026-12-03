@@ -64,7 +64,7 @@ full <- function(t, n = 100L) {
     s = rep(c("x", "y"), n),
     r = as.raw(rep(1, 10L * n)),
     f = factor(rep(c("a", "b"), n), levels = c("a", "b")),
-    t = as.POSIXct(seq_len(n), tz = "UTC"),
+    t = as.POSIXct(as.numeric(seq_len(n)), tz = "UTC"),
     m = matrix(as.numeric(seq_len(4L * n)), 4L)
   )
 }

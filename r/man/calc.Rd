@@ -84,7 +84,7 @@ calc(median(col(m)))
 calc(median(col()))
 trimmed_mean <- new_function(
   "trimmed_mean",
-  function(x = arg_vec(type_double()), trim = arg_double(default = 0)) {
+  function(x = arg(type_vec(type_double())), trim = arg(type_double(), 0)) {
     mean(x, trim = trim)
   },
   return_type = type_double()

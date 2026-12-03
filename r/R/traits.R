@@ -58,6 +58,13 @@
 # for r8preview(), bound when the package loads.
 .r8_c_previewing <- NULL
 
+# The native symbols of the C routines `unheard`, which counts the changes of
+# a call that no handler hears, and `heard`, which looks for a handler of
+# their message (`r8_inform()`, `r8_hearing_check()`), bound when the package
+# loads.
+.r8_c_unheard <- NULL
+.r8_c_heard <- NULL
+
 # Trait objects by qualified name, for the impls of compiled code.
 .r8_traits <- new.env(parent = emptyenv())
 
@@ -95,7 +102,11 @@ BASE_PACKAGES <- c("base", "stats", "utils", "methods", "graphics", "grDevices")
 #' trait_method(params(spec, x, y), description = "Trains a model.")
 #' trait_method(params(x, y, "..."), dispatch = c("x", "y"))
 #' trait_method(
-#'   params(spec, x, verbosity = arg_integer(min = 0L, default = 1L)),
+#'   params(
+#'     spec,
+#'     x,
+#'     verbosity = arg(type_integer(min = 0L, whole_doubles = TRUE), 1L)
+#'   ),
 #'   return_type = type_double()
 #' )
 #'
@@ -423,7 +434,9 @@ check_base_names <- function(env, method) {
 #' A generic calls its method with every parameter of its own, so a default
 #' of the method for one of them is never used. A method's own arguments
 #' after `...`, and a method of an S3 generic that R8 does not own, keep
-#' their defaults.
+#' their defaults. A method does not add a parameter `verbosity`, which
+#' governs R8's messages of a call where its generic declares it
+#' (`method_verbosity`). spec: R8/class-system#typed-functions
 #'
 #' @param fn Function: The method.
 #' @param params Character: The generic's parameters.
@@ -436,6 +449,9 @@ check_base_names <- function(env, method) {
 #' @noRd
 check_method_defaults <- function(fn, params, label, typed) {
   fmls <- formals(fn)
+  if ("verbosity" %in% names(fmls) && !"verbosity" %in% params) {
+    r8_fail("method_verbosity", label = label)
+  }
   for (p in setdiff(params, "...")) {
     if (!identical(fmls[[p]], quote(expr = ))) {
       default <- deparse1(fmls[[p]])

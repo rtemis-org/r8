@@ -224,7 +224,7 @@ fn shown<'l, 'a, A: Access<'a>>(env: &Env<'l, A>, v: Val<'l, A>) -> Shown {
         | FieldType::Character(_)
         | FieldType::Date
         | FieldType::Posixct { .. }
-        | FieldType::PosixctOpen => shown_scalar(env.scalar(Val::R(a, Some(ft)))),
+        | FieldType::PosixctOpen { .. } => shown_scalar(env.scalar(Val::R(a, Some(ft)))),
         _ => Shown::Other,
     }
 }

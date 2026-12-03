@@ -547,7 +547,7 @@ pub(crate) fn is_scalar(ft: &FieldType) -> bool {
             | FieldType::Character(_)
             | FieldType::Date
             | FieldType::Posixct { .. }
-            | FieldType::PosixctOpen
+            | FieldType::PosixctOpen { .. }
     )
 }
 
@@ -555,7 +555,7 @@ pub(crate) fn is_scalar(ft: &FieldType) -> bool {
 fn allowed_attributes(ft: &FieldType) -> &'static [fn() -> SEXP] {
     match ft {
         FieldType::Date => &[sym_class],
-        FieldType::Posixct { .. } | FieldType::PosixctOpen => &[sym_class, sym_tzone],
+        FieldType::Posixct { .. } | FieldType::PosixctOpen { .. } => &[sym_class, sym_tzone],
         _ => &[],
     }
 }
@@ -566,7 +566,7 @@ thread_local! {
     static ATTRIBUTES_UNCHECKED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
-/// Runs `f` with the attribute check of [`plain`] off when `unchecked`, and
+/// Runs `f` with the attribute check of [`extra_attributes`] off when `unchecked`, and
 /// on otherwise, restoring the setting after.
 fn with_attribute_check<R>(unchecked: bool, f: impl FnOnce() -> R) -> R {
     struct Reset(bool);
@@ -579,32 +579,34 @@ fn with_attribute_check<R>(unchecked: bool, f: impl FnOnce() -> R) -> R {
     f()
 }
 
-/// Runs `f` with the attribute check of [`plain`] off, for reading the
+/// Runs `f` with the attribute check of [`extra_attributes`] off, for reading the
 /// elements of an object without an R8 type for display.
 pub(crate) fn attributes_unchecked<R>(f: impl FnOnce() -> R) -> R {
     with_attribute_check(true, f)
 }
 
-/// Runs `f` with the attribute check of [`plain`] on: R code that a layout
+/// Runs `f` with the attribute check of [`extra_attributes`] on: R code that a layout
 /// calls, such as a `Display` impl, validates the values it constructs.
 pub(crate) fn attributes_checked<R>(f: impl FnOnce() -> R) -> R {
     with_attribute_check(false, f)
 }
 
-/// Rejects attributes of `x` beyond `allowed`, naming them.
-fn plain(x: SEXP, allowed: &[fn() -> SEXP]) -> Read<()> {
+/// The attributes of `x` beyond `allowed`, which the validator refuses or
+/// removes ([`rtemis_r8::access::Access::attributes`]); none while the layout
+/// reads elements for display ([`attributes_unchecked()`]).
+fn extra_attributes(x: SEXP, allowed: &[fn() -> SEXP]) -> rtemis_r8::access::HostAttributes {
+    let none = rtemis_r8::access::HostAttributes::default();
     if ATTRIBUTES_UNCHECKED.with(|c| c.get()) {
-        return Ok(());
+        return none;
     }
     let n = attrib_count(x);
     if n == 0 {
-        return Ok(());
+        return none;
     }
     let present = allowed.iter().filter(|s| !is_null(attr(x, s()))).count();
     if n <= present {
-        return Ok(());
+        return none;
     }
-    let names = r_attribute_names(x);
     let allowed_names: Vec<String> = allowed
         .iter()
         .map(|s| unsafe {
@@ -612,20 +614,26 @@ fn plain(x: SEXP, allowed: &[fn() -> SEXP]) -> Read<()> {
             CStr::from_ptr(R_CHAR(p)).to_string_lossy().into_owned()
         })
         .collect();
-    let extra: Vec<String> = names
+    let names: Vec<String> = attribute_names(x)
         .into_iter()
         .filter(|a| !allowed_names.contains(a))
         .collect();
-    Err(Form::problem(
-        "r_attributes",
-        rtemis_r8::problem::Problem::Attributes(extra.iter().map(|a| a.to_string()).collect()),
-        None,
-    ))
+    let removable = removable_attributes(&names);
+    rtemis_r8::access::HostAttributes { names, removable }
+}
+
+/// Whether R attributes of these names, beyond those of a stored form, leave
+/// the values of the object without them: `class` makes it another kind of
+/// object, such as a factor or a `difftime`, and `dim` a matrix or an array,
+/// whose values differ from the vector without them.
+/// spec: R8/class-system#validation
+pub(crate) fn removable_attributes(names: &[String]) -> bool {
+    !names.iter().any(|n| n == "class" || n == "dim")
 }
 
 /// The names of the attributes of `x`, through R's `attributes()`; used on
 /// the error path only.
-fn r_attribute_names(x: SEXP) -> Vec<String> {
+pub(crate) fn attribute_names(x: SEXP) -> Vec<String> {
     use extendr_api::prelude::*;
     let robj = unsafe { Robj::from_sexp(x) };
     let Ok(f) = R!("base::attributes") else {
@@ -649,7 +657,9 @@ fn atomic_kind(x: SEXP, ft: &FieldType) -> Read<()> {
         FieldType::Integer(_) | FieldType::Double(_) => numeric,
         FieldType::Character(_) => t == SEXPTYPE::STRSXP,
         FieldType::Date => numeric && inherits(x, "Date"),
-        FieldType::Posixct { .. } | FieldType::PosixctOpen => numeric && inherits(x, "POSIXct"),
+        FieldType::Posixct { .. } | FieldType::PosixctOpen { .. } => {
+            numeric && inherits(x, "POSIXct")
+        }
         _ => false,
     };
     if ok && ft.is_posixct() {
@@ -664,7 +674,7 @@ fn atomic_kind(x: SEXP, ft: &FieldType) -> Read<()> {
         FieldType::Double(_) => "a numeric vector",
         FieldType::Character(_) => "a character vector",
         FieldType::Date => "a Date",
-        FieldType::Posixct { .. } | FieldType::PosixctOpen => "a POSIXct",
+        FieldType::Posixct { .. } | FieldType::PosixctOpen { .. } => "a POSIXct",
         _ => "an atomic vector",
     };
     Err(Form::problem(
@@ -754,13 +764,19 @@ pub(crate) fn host_zone<'a>(x: SEXP) -> rtemis_r8::access::HostZone<'a> {
 /// (`type_posixct_open()`) for another name. spec: R8/class-system#values-in-r
 pub(crate) fn posixct_type(x: SEXP) -> FieldType {
     match host_zone(x) {
-        rtemis_r8::access::HostZone::Unset => FieldType::Posixct { zone: None },
+        rtemis_r8::access::HostZone::Unset => FieldType::Posixct {
+            zone: None,
+            round_to_microsecond: false,
+        },
         rtemis_r8::access::HostZone::Named(z) if rtemis_r8::zone::is_known(&z) => {
             FieldType::Posixct {
                 zone: Some(z.into_owned().into_boxed_str()),
+                round_to_microsecond: false,
             }
         }
-        rtemis_r8::access::HostZone::Named(_) => FieldType::PosixctOpen,
+        rtemis_r8::access::HostZone::Named(_) => FieldType::PosixctOpen {
+            round_to_microsecond: false,
+        },
     }
 }
 
@@ -841,7 +857,6 @@ impl<'a> RView<'a> {
     fn scalar(self, ft: &FieldType) -> Read<(SEXP, usize)> {
         match self {
             RView::Whole(x) => {
-                plain(x, allowed_attributes(ft))?;
                 if xlen(x) != 1 {
                     return Err(Form::problem(
                         "r_length",
@@ -966,10 +981,58 @@ impl<'a> Access<'a> for RView<'a> {
     }
 
     fn datetime(self) -> Read<i64> {
-        let (x, i) = self.scalar(&FieldType::PosixctOpen)?;
+        let (x, i) = self.scalar(&FieldType::PosixctOpen {
+            round_to_microsecond: false,
+        })?;
         Ok(rtemis_r8::access::micros_nearest(
             number_elt(x, i).unwrap_or(f64::NAN),
         ))
+    }
+
+    /// The storage of a whole R vector: R holds a number, a date, and a
+    /// date-time as an integer or a double, and a map as a named vector or a
+    /// named list. An element reads its vector's, which the validator
+    /// checks once for the vector. spec: R8/class-system#values-in-r
+    fn storage(self) -> Option<rtemis_r8::access::Storage> {
+        use rtemis_r8::access::Storage;
+        match self {
+            RView::Whole(x) => match sexptype(x) {
+                SEXPTYPE::INTSXP => Some(Storage::Integers),
+                SEXPTYPE::REALSXP => Some(Storage::Doubles),
+                SEXPTYPE::LGLSXP | SEXPTYPE::STRSXP | SEXPTYPE::CPLXSXP | SEXPTYPE::RAWSXP => {
+                    Some(Storage::Atomic)
+                }
+                SEXPTYPE::VECSXP => Some(Storage::List),
+                _ => None,
+            },
+            _ => None,
+        }
+    }
+
+    /// The items of a whole `POSIXct` vector of doubles that are not a whole
+    /// number of microseconds: R's seconds hold finer times, which the
+    /// stored form does not. spec: R8/class-system#values-in-r
+    fn sub_microsecond(self, n: usize) -> Option<(usize, usize, f64)> {
+        let RView::Whole(x) = self else {
+            return None;
+        };
+        if sexptype(x) != SEXPTYPE::REALSXP {
+            return None;
+        }
+        let mut count = 0usize;
+        let mut first: Option<(usize, f64)> = None;
+        for_reals(x, 0, n.min(xlen(x)), |i, v| {
+            if v.is_finite() && rtemis_r8::access::micros_of_seconds(v).is_none() {
+                count += 1;
+                first.get_or_insert((i, v));
+            }
+        });
+        first.map(|(i, v)| (count, i, v))
+    }
+
+    /// The names of an R vector or list are in the order R holds them.
+    fn names_ordered(self) -> bool {
+        matches!(self, RView::Whole(_))
     }
 
     /// The zone of a whole `POSIXct` vector ([`host_zone()`]); an element
@@ -981,9 +1044,66 @@ impl<'a> Access<'a> for RView<'a> {
         }
     }
 
+    /// The attributes beyond those of the stored form of `ft`, of the object
+    /// that a read of `ft` checks: a whole scalar; a vector of scalars; a list
+    /// given for `type_vec()`; a raw vector; a factor; a matrix or an array;
+    /// and the row names of a data frame given for a table field.
+    fn attributes(self, ft: &FieldType) -> rtemis_r8::access::HostAttributes {
+        let none = rtemis_r8::access::HostAttributes::default;
+        let Some(x) = self.sexp() else {
+            return none();
+        };
+        let t = sexptype(x);
+        let allowed: &[fn() -> SEXP] = match ft {
+            _ if is_scalar(ft) => match self {
+                RView::Whole(_) => allowed_attributes(ft),
+                _ => return none(),
+            },
+            FieldType::Raw if t == SEXPTYPE::RAWSXP => &[],
+            FieldType::Vec { element, .. } => {
+                let inner = unwrap_option(element);
+                if is_scalar(inner) {
+                    allowed_attributes(inner)
+                } else if t == SEXPTYPE::VECSXP {
+                    &[]
+                } else {
+                    return none();
+                }
+            }
+            FieldType::Factor { .. } | FieldType::FactorOpen { .. }
+                if t == SEXPTYPE::INTSXP && inherits(x, "factor") =>
+            {
+                &[sym_levels, sym_class]
+            }
+            FieldType::Matrix { .. } | FieldType::Array { .. } | FieldType::MatrixOf { .. }
+                if sexptype(attr(x, sym_dim())) == SEXPTYPE::INTSXP =>
+            {
+                &[sym_dim, sym_dimnames]
+            }
+            // A table field holds no row names: a data frame's row names
+            // other than 1 to n are its attribute `row.names` to remove.
+            FieldType::Table { .. } | FieldType::TableOf { .. }
+                if t == SEXPTYPE::VECSXP
+                    && !matches!(self, RView::Draft(..))
+                    && !is_table_value(x)
+                    && inherits(x, "data.frame") =>
+            {
+                return match table_rows(x) {
+                    Ok(_) => none(),
+                    Err(_) => rtemis_r8::access::HostAttributes {
+                        names: vec!["row.names".to_string()],
+                        removable: true,
+                    },
+                };
+            }
+            _ => return none(),
+        };
+        extra_attributes(x, allowed)
+    }
+
     fn raw(self) -> Read<()> {
         match self.sexp() {
-            Some(x) if sexptype(x) == SEXPTYPE::RAWSXP => plain(x, &[]),
+            Some(x) if sexptype(x) == SEXPTYPE::RAWSXP => Ok(()),
             _ => Err(r_type("expected a raw vector")),
         }
     }
@@ -1047,14 +1167,12 @@ impl<'a> Access<'a> for RView<'a> {
         };
         let inner = unwrap_option(element);
         if is_scalar(inner) {
-            plain(x, allowed_attributes(inner))?;
             atomic_kind(x, inner)?;
             return Ok(xlen(x));
         }
         if sexptype(x) != SEXPTYPE::VECSXP {
             return Err(r_type("expected an unnamed list"));
         }
-        plain(x, &[])?;
         Ok(xlen(x))
     }
 
@@ -1337,7 +1455,6 @@ impl<'a> Access<'a> for RView<'a> {
         if sexptype(x) != SEXPTYPE::INTSXP || !inherits(x, "factor") {
             return Err(r_type("expected a factor"));
         }
-        plain(x, &[sym_levels, sym_class])?;
         if inherits(x, "ordered") != ordered {
             let kind = |o: bool| {
                 if o {
@@ -1358,11 +1475,13 @@ impl<'a> Access<'a> for RView<'a> {
             return Err(Form::new("r_factor", "a factor has no NA level"));
         }
         // The codes stay in place, read by the consumer; the validator
-        // checks that each indexes the levels.
+        // checks that each indexes the levels. R's factor states its levels,
+        // which a fixed type's levels must equal.
         Ok(Factor {
             levels: lv.into_iter().map(Option::unwrap_or_default).collect(),
             codes: Codes::Host(RView::Whole(x), xlen(x)),
             problems: Vec::new(),
+            stated: true,
         })
     }
 
@@ -1374,7 +1493,6 @@ impl<'a> Access<'a> for RView<'a> {
         if sexptype(dim) != SEXPTYPE::INTSXP {
             return Err(r_type("expected a matrix or an array"));
         }
-        plain(x, &[sym_dim, sym_dimnames])?;
         atomic_kind(x, unwrap_option(element))?;
         let shape: Vec<u64> = ints(dim).iter().map(|&d| d.max(0) as u64).collect();
         let mut problems = Vec::new();
@@ -1480,7 +1598,11 @@ impl<'a> Access<'a> for RView<'a> {
         if sexptype(x) != SEXPTYPE::VECSXP || !(named || inherits(x, "data.frame")) {
             return Err(r_type("expected a data.frame"));
         }
-        let rows = if named { list_rows(x) } else { table_rows(x)? };
+        let rows = if named {
+            list_rows(x)
+        } else {
+            data_frame_rows(x)
+        };
         let names = attr(x, sym_names());
         names_text(names)?;
         if rows > MAX_ROWS {
@@ -1723,7 +1845,7 @@ fn elem_value(x: SEXP, i: usize, ft: &FieldType) -> Value {
         (FieldType::Date, _) => number_elt(x, i).map_or(Value::Null, |d| {
             Value::from(rtemis_r8::canonical::date_text(d as i64))
         }),
-        (FieldType::Posixct { .. } | FieldType::PosixctOpen, _) => {
+        (FieldType::Posixct { .. } | FieldType::PosixctOpen { .. }, _) => {
             number_elt(x, i).map_or(Value::Null, |s| {
                 Value::from(rtemis_r8::canonical::datetime_text(
                     rtemis_r8::access::micros_nearest(s),
@@ -1845,6 +1967,16 @@ pub(crate) fn set_rows(x: SEXP, rows: u64) {
     }
 }
 
+/// The number of rows of a data frame, read from its row names; a table field
+/// refuses row names other than 1 to n, or removes them, before it reads the
+/// rows ([`RView::attributes`]).
+pub(crate) fn data_frame_rows(x: SEXP) -> u64 {
+    table_rows(x).unwrap_or_else(|_| xlen(attrib_raw(x, sym_row_names())) as u64)
+}
+
+/// The rows of a data frame whose row names are automatic, 1 to n; any row
+/// names count them while the layout reads for display. Other row names are
+/// refused (`r_row_names`).
 pub(crate) fn table_rows(x: SEXP) -> Read<u64> {
     let rn = attrib_raw(x, sym_row_names());
     if is_null(rn) {

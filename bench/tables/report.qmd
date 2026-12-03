@@ -1,5 +1,6 @@
 ---
 title: "Table operations"
+crossrefs-hover: false
 format:
   html:
     embed-resources: true

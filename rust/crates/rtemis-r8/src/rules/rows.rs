@@ -704,38 +704,43 @@ impl Operand<'_> {
     /// loop, so that no pass over `out` follows.
     fn write_with(self, other: Operand<'_>, out: &mut [f64], f: impl Fn(f64, f64) -> f64) -> bool {
         // A select, which the compiler vectorizes, where a store under a
-        // condition stays scalar; the OR of the infinities, likewise.
+        // condition stays scalar. The greatest absolute value, which
+        // `f64::max` takes over the numbers and past `NaN`, is infinite where
+        // a value is: a maximum vectorizes, where an OR of a comparison's
+        // results does not.
         let na = |v: f64| if v.is_nan() { NA_NUMBER } else { v };
-        let mut infinite = 0u64;
+        let mut most = 0.0f64;
         match (self, other) {
             (Operand::Many(a), Operand::Many(b)) => {
                 for ((o, &a), &b) in out.iter_mut().zip(a).zip(b) {
                     let v = na(f(a, b));
                     *o = v;
-                    infinite |= u64::from(v.is_infinite());
+                    most = most.max(v.abs());
                 }
             }
             (Operand::Many(a), Operand::One(b)) => {
                 for (o, &a) in out.iter_mut().zip(a) {
                     let v = na(f(a, b));
                     *o = v;
-                    infinite |= u64::from(v.is_infinite());
+                    most = most.max(v.abs());
                 }
             }
             (Operand::One(a), Operand::Many(b)) => {
                 for (o, &b) in out.iter_mut().zip(b) {
                     let v = na(f(a, b));
                     *o = v;
-                    infinite |= u64::from(v.is_infinite());
+                    most = most.max(v.abs());
                 }
             }
             (Operand::One(a), Operand::One(b)) => {
                 let v = na(f(a, b));
                 out.fill(v);
-                infinite = u64::from(v.is_infinite() && !out.is_empty());
+                if !out.is_empty() {
+                    most = v.abs();
+                }
             }
         }
-        infinite != 0
+        most == f64::INFINITY
     }
 }
 
@@ -1319,7 +1324,7 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
             FieldType::Logical => Column::Logical(a),
             FieldType::Character(_) => Column::Character(a),
             FieldType::Date => Column::Date(a),
-            FieldType::Posixct { .. } | FieldType::PosixctOpen => Column::Datetime(a),
+            FieldType::Posixct { .. } | FieldType::PosixctOpen { .. } => Column::Datetime(a),
             t @ (FieldType::Factor { .. } | FieldType::FactorOpen { .. }) => {
                 let (levels, ordered) = t.factor_parts().unwrap_or((None, false));
                 match a.factor(levels, ordered) {

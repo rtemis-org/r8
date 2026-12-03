@@ -55,7 +55,7 @@ summary_data <- function(cfg, with_duckdb = FALSE) {
     op <- options(r8.namespace = "bench")
     D$spread <- R8::new_function(
       "spread",
-      function(x = R8::arg_vec(R8::type_double())) max(x) - min(x),
+      function(x = R8::arg(R8::type_vec(R8::type_double()))) max(x) - min(x),
       return_type = R8::type_double()
     )
     options(op)

@@ -284,7 +284,7 @@ check_method_formals <- function(fn, gen_args, label) {
 #' GBM <- new_struct("GBM", fields = list(n_trees = type_integer(min = 1L)))
 #' describe <- generic(
 #'   "describe",
-#'   params(x, digits = arg_integer(min = 0L, default = 3L)),
+#'   params(x, digits = arg(type_integer(min = 0L), 3L)),
 #'   return_type = type_character()
 #' )
 #' implement(describe, GBM) <- function(x, digits) {

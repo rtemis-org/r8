@@ -409,12 +409,12 @@ test_that("the signatures of compiled impls are those of their traits", {
       in_r,
       "cat('agree', length(R8:::r8_exports_signatures(ptr, 'r8pkgR')), '\\n')",
       # Other declarations of the generics and the trait that R declares.
-      "width <- generic('width', params(x, digits = arg_integer()))",
+      "width <- generic('width', params(x, digits = arg(type_integer())))",
       "middle <- generic('middle', params(x), return_type = type_double())",
       "overlap <- generic('overlap', params(x, y))",
-      "`upper<-` <- generic('upper<-', params(x, value = arg_integer()))",
+      "`upper<-` <- generic('upper<-', params(x, value = arg(type_integer())))",
       "total <- generic('total', params(x), return_type = type_double(min = 0))",
-      "Norm <- new_trait('Norm', methods = list(magnitude = trait_method(params(x)), ratio = trait_method(params(x, to = arg_double())), distance = trait_method(params(x, y = arg(Band)))))",
+      "Norm <- new_trait('Norm', methods = list(magnitude = trait_method(params(x)), ratio = trait_method(params(x, to = arg(type_double()))), distance = trait_method(params(x, y = arg(Band)))))",
       "p <- R8:::r8_exports_signatures(ptr, 'r8pkgR')",
       "cat('members', sort(vapply(p, function(x) x$member, '')), '\\n')",
       "e <- tryCatch(R8:::check_signatures(p, 'r8pkgR'), error = identity)",
@@ -423,9 +423,9 @@ test_that("the signatures of compiled impls are those of their traits", {
       # Another declaration of a generic that Rust declares.
       "status <- function() { x <- R8:::r8_exports_compare(ptr, 'pkgr'); x$status[x$type_name == 'pkgr::shifted'] }",
       "cat('before', status(), '\\n')",
-      "shifted <- generic('shifted', params(x, by = arg_double(infinite = TRUE, default = 2)), return_type = 'Self')",
+      "shifted <- generic('shifted', params(x, by = arg(type_double(infinite = TRUE), 2)), return_type = 'Self')",
       "cat('after', status(), '\\n')",
-      "shifted <- generic('shifted', params(x, by = arg_double(infinite = TRUE, default = 1)), description = 'Another text.', return_type = 'Self')",
+      "shifted <- generic('shifted', params(x, by = arg(type_double(infinite = TRUE), 1)), description = 'Another text.', return_type = 'Self')",
       "cat('described', status(), '\\n')",
       "e <- tryCatch(R8:::check_exports('p', list(type_name = 'p::f', status = 'missing', codec = FALSE, hash = ''), character()), error = conditionMessage)",
       "cat('absent', grepl('`p::f` is declared in the compiled exports and has no R declaration', e, fixed = TRUE), '\\n')"
@@ -442,8 +442,8 @@ test_that("the signatures of compiled impls are those of their traits", {
     "- `width` of `pkgr::width` for `pkgr::Interval`: it takes the parameters (x), and the declaration (x, digits). Its parameters are declared in R as params(x).",
     "- `middle` of `pkgr::middle` for `pkgr::Interval`: it returns `pkgr::Interval`, and the declaration double. Its parameters are declared in R as params(x).",
     "- `overlap` of `pkgr::overlap` for `pkgr::Interval`: its parameter `y` is `pkgr::Interval`, and in the declaration without a type. Its parameters are declared in R as params(x, y = arg(Interval)).",
-    "- `upper<-` of `pkgr::with_upper` for `pkgr::Interval`: its parameter `value` is double, and in the declaration integer. Its parameters are declared in R as params(x, value = arg_double()).",
-    "- `ratio` of `pkgr::Norm` for `pkgr::Signal`: it takes the parameters (x, by), and the declaration (x, to). Its parameters are declared in R as params(x, by = arg_double()).",
+    "- `upper<-` of `pkgr::with_upper` for `pkgr::Interval`: its parameter `value` is double, and in the declaration integer. Its parameters are declared in R as params(x, value = arg(type_double())).",
+    "- `ratio` of `pkgr::Norm` for `pkgr::Signal`: it takes the parameters (x, by), and the declaration (x, to). Its parameters are declared in R as params(x, by = arg(type_double())).",
     "- `distance` of `pkgr::Norm` for `pkgr::Signal`: its parameter `y` is `pkgr::Signal`, and in the declaration `pkgr::Band`. Its parameters are declared in R as params(x, y = arg(Signal))."
   )) {
     expect_true(line %in% out, info = paste(line, info, sep = "\n"))

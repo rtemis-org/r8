@@ -304,7 +304,7 @@ Figure <- R8::new_trait(
       return_type = R8::type_double()
     ),
     scaled = R8::trait_method(
-      R8::params(x, by = R8::arg_double(exclusive_min = 0)),
+      R8::params(x, by = R8::arg(R8::type_double(exclusive_min = 0))),
       description = "The figure scaled by a factor.",
       return_type = "Self"
     )
@@ -384,7 +384,7 @@ Panel <- R8::new_struct(
 #' @export
 shifted <- R8::generic(
   "shifted",
-  R8::params(x, by = R8::arg_double(infinite = TRUE, default = 1)),
+  R8::params(x, by = R8::arg(R8::type_double(infinite = TRUE), 1)),
   description = "Moves a value.",
   return_type = "Self"
 )
@@ -402,7 +402,7 @@ shifted <- R8::generic(
 #' @export
 meets <- R8::generic(
   "meets",
-  R8::params(x, y, by = R8::arg_double()),
+  R8::params(x, y, by = R8::arg(R8::type_double())),
   description = "How two values meet. The result names the impl and the values that it read.",
   dispatch = c("x", "y"),
   return_type = R8::type_character()
@@ -420,7 +420,7 @@ meets <- R8::generic(
 #' @export
 `label<-` <- R8::generic(
   "label<-",
-  R8::params(x, value = R8::arg_character(pattern = "^[a-z]*$")),
+  R8::params(x, value = R8::arg(R8::type_character(pattern = "^[a-z]*$"))),
   description = "Another label. The impl for `Band` and every struct that extends it keeps the type."
 )
 
@@ -453,7 +453,11 @@ contents <- R8::generic(
 #' @export
 moved <- R8::generic(
   "moved",
-  R8::params(x, lo = R8::arg_double(), hi = R8::arg_double()),
+  R8::params(
+    x,
+    lo = R8::arg(R8::type_double()),
+    hi = R8::arg(R8::type_double())
+  ),
   description = "The panel with its range moved, which keeps the type of the range.",
   return_type = Panel
 )
@@ -470,7 +474,7 @@ moved <- R8::generic(
 #' @export
 banded <- R8::generic(
   "banded",
-  R8::params(x, label = R8::arg_character()),
+  R8::params(x, label = R8::arg(R8::type_character())),
   description = "The panel over a new band, and of a new square.",
   return_type = Panel
 )
@@ -510,8 +514,11 @@ refit <- R8::generic(
     x,
     range = R8::arg(R8::type_subtype(Interval)),
     figure = R8::arg(R8::type_dyn(Figure)),
-    frame = R8::arg_option(Interval),
-    weights = R8::arg_option(R8::type_vec(R8::type_double(min = 0)))
+    frame = R8::arg(R8::type_option(Interval), NULL),
+    weights = R8::arg(
+      R8::type_option(R8::type_vec(R8::type_double(min = 0))),
+      NULL
+    )
   ),
   description = "The panel with other values of its open fields, where they are given.",
   return_type = Panel

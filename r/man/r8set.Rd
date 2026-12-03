@@ -6,7 +6,15 @@
 \alias{r8rename}
 \title{Change the columns of a table}
 \usage{
-r8set(x, columns, by = NULL, n_threads = NULL)
+r8set(
+  x,
+  columns,
+  by = NULL,
+  n_threads = NULL,
+  reorder_levels = FALSE,
+  round_to_microsecond = FALSE,
+  verbosity = 1L
+)
 
 r8drop(x, columns)
 
@@ -26,6 +34,20 @@ for each row, or a \code{\link[=calc]{calc()}}; \code{as.list(y)} gives the colu
 use; \code{NULL} takes \code{getOption("r8.n_threads")}, whose default is half the logical
 cores, at most 2 where \verb{R CMD check} limits the cores, and at most
 \code{OMP_THREAD_LIMIT}. A result is the same for any number of threads.}
+
+\item{reorder_levels}{Logical: If TRUE, a factor whose levels are its
+type's levels in another order is re-coded to the declared order, which a
+message states (\code{levels_reordered}); otherwise it is refused
+(\code{levels_order}).}
+
+\item{round_to_microsecond}{Logical: If TRUE, a date-time below the
+microsecond is rounded to the nearest microsecond, a tie to the even
+count, which a message states (\code{datetime_rounded}); otherwise it is
+refused (\code{not_microsecond}).}
+
+\item{verbosity}{Integer [0, Inf): 0 writes no message and signals none, 1
+the summary of the changes that the call makes to the values given,
+grouped by kind, and 2 and above a line for each change.}
 
 \item{from}{Character: The columns, by name, each once.}
 

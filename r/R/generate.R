@@ -711,7 +711,7 @@ replacement_refs <- function(traits, ns) {
 
 
 # %% render_arg ----
-#' A typed parameter as `arg()` or the shorthand of its type
+#' A typed parameter as `arg()`
 #'
 #' @param p List: The IR parameter.
 #' @param ns Character: The namespace.
@@ -723,32 +723,16 @@ replacement_refs <- function(traits, ns) {
 render_arg <- function(p, ns) {
   type <- p[["type"]]
   default <- if (!is.null(p[["default"]])) {
-    paste0("default = ", render_default(p[["default"]], type, ns))
+    render_default(p[["default"]], type, ns)
+  } else if (identical(type[["kind"]], "option") && "default" %in% names(p)) {
+    # An absent value is the default NULL of an optional parameter.
+    "NULL"
   }
-  optional <- identical(type[["kind"]], "option")
-  # An absent value is the default of arg_option().
-  if (optional && "default" %in% names(p)) {
-    return(paste0(
-      "R8::arg_option(",
-      paste(c(render_type(type[["inner"]], ns), default), collapse = ", "),
-      ")"
-    ))
-  }
-  text <- render_type(type, ns)
-  shorthand <- sub(
-    "^R8::type_(?!dyn\\(|subtype\\(|option\\()",
-    "R8::arg_",
-    text,
-    perl = TRUE
+  paste0(
+    "R8::arg(",
+    paste(c(render_type(type, ns), default), collapse = ", "),
+    ")"
   )
-  if (identical(shorthand, text)) {
-    return(paste0("R8::arg(", paste(c(text, default), collapse = ", "), ")"))
-  }
-  if (is.null(default)) {
-    return(shorthand)
-  }
-  open <- sub("\\)$", "", shorthand)
-  paste0(open, if (!endsWith(open, "(")) ", ", default, ")")
 } # /R8::render_arg
 
 
@@ -1157,14 +1141,19 @@ render_type <- function(t, ns) {
     date = call("type_date"),
     posixct = call(
       "type_posixct",
-      arg("zone", if (!is.null(t[["zone"]])) deparse_string(t[["zone"]]))
+      arg("zone", if (!is.null(t[["zone"]])) deparse_string(t[["zone"]])),
+      if (isTRUE(t[["round_to_microsecond"]])) "round_to_microsecond = TRUE"
     ),
-    posixct_open = call("type_posixct_open"),
+    posixct_open = call(
+      "type_posixct_open",
+      if (isTRUE(t[["round_to_microsecond"]])) "round_to_microsecond = TRUE"
+    ),
     json = call("type_json"),
     integer = call(
       "type_integer",
       bounds(int),
-      arg("values", ints(t[["values"]]))
+      arg("values", ints(t[["values"]])),
+      if (isTRUE(t[["whole_doubles"]])) "whole_doubles = TRUE"
     ),
     double = call(
       "type_double",
@@ -1176,7 +1165,8 @@ render_type <- function(t, ns) {
         if (!is.null(t[["values"]])) {
           r_vector(vapply(t[["values"]], r_number, ""))
         }
-      )
+      ),
+      if (isTRUE(t[["integers"]])) "integers = TRUE"
     ),
     character = call(
       "type_character",

@@ -755,7 +755,7 @@ impl Refusal for Relation {
             }
             Relation::NotMappable { need, item, .. } => match need {
                 MapNeed::ItemType => {
-                    "a typed function whose first parameter declares its type, such as function(x = arg_double(), ...)".to_string()
+                    "a typed function whose first parameter declares its type, such as function(x = arg(type_double()), ...)".to_string()
                 }
                 MapNeed::ReturnType => {
                     "a typed function with a return type, whose container collects the results".to_string()

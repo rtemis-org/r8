@@ -20,8 +20,8 @@ parameter, in order:
 \details{
 \itemize{
 \item \code{x}, a bare name: a parameter without a type or a default.
-\item \code{n = arg_integer(min = 0L, default = 1L)}, a call of \code{\link[=arg]{arg()}} or one of
-its shorthands: a typed parameter.
+\item \code{n = arg(type_integer(min = 0L), 1L)}, a call of \code{\link[=arg]{arg()}}: a typed
+parameter.
 \item \code{n = length(x)}, any other expression: a parameter without a type whose
 default is the expression.
 \item \code{"..."}, a string: the dots, through which methods add arguments of
@@ -38,8 +38,8 @@ language supplies an argument whose default is any other R expression.
 }
 \examples{
 params(x)
-params(x, y, n = arg_integer(min = 1L, default = 10L), "...")
-params(x, n = arg_integer(default = length(x)))
+params(x, y, n = arg(type_integer(min = 1L), 10L), "...")
+params(x, n = arg(type_integer(), length(x)))
 
 }
 \seealso{

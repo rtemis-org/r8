@@ -123,8 +123,8 @@ test_that("a typed argument of open levels takes a factor of any levels", {
     new_function(
       "f",
       function(
-        open = arg_factor_open(),
-        fixed = arg_factor(levels = c("lo", "hi"))
+        open = arg(type_factor_open()),
+        fixed = arg(type_factor(levels = c("lo", "hi")))
       ) {
         c(levels(open), levels(fixed))
       }

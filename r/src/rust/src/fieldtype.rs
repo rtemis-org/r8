@@ -268,11 +268,16 @@ fn r8_ft_integer(
     exclusive_min: Robj,
     exclusive_max: Robj,
     values: Robj,
+    whole_doubles: Robj,
 ) -> Robj {
     let built = (|| {
         let b = bounds(&min, &max, &exclusive_min, &exclusive_max)?;
         let v = numbers(unsafe { values.get() }, "values")?;
-        build::integer(b, v.as_deref())
+        build::integer(
+            b,
+            v.as_deref(),
+            flag(unsafe { whole_doubles.get() }, "whole_doubles")?,
+        )
     })();
     built.map_or_else(
         |e| {
@@ -304,6 +309,11 @@ fn r8_ft_integer(
                         key: "integer_numbers",
                         value: &values,
                     },
+                    Arg {
+                        name: "whole_doubles",
+                        key: "flag",
+                        value: &whole_doubles,
+                    },
                 ],
                 e,
             )
@@ -315,6 +325,7 @@ fn r8_ft_integer(
 /// `type_double()`.
 /// @keywords internal
 /// @noRd
+#[allow(clippy::too_many_arguments)]
 #[extendr]
 fn r8_ft_double(
     min: Robj,
@@ -324,6 +335,7 @@ fn r8_ft_double(
     infinite: Robj,
     nan: Robj,
     values: Robj,
+    integers: Robj,
 ) -> Robj {
     let built = (|| {
         let b = bounds(&min, &max, &exclusive_min, &exclusive_max)?;
@@ -333,6 +345,7 @@ fn r8_ft_double(
             flag(unsafe { infinite.get() }, "infinite")?,
             flag(unsafe { nan.get() }, "nan")?,
             v.as_deref(),
+            flag(unsafe { integers.get() }, "integers")?,
         )
     })();
     built.map_or_else(
@@ -374,6 +387,11 @@ fn r8_ft_double(
                         name: "values",
                         key: "numbers",
                         value: &values,
+                    },
+                    Arg {
+                        name: "integers",
+                        key: "flag",
+                        value: &integers,
                     },
                 ],
                 e,
@@ -476,22 +494,37 @@ fn r8_ft_factor_open(ordered: Robj) -> Robj {
 
 /// `type_posixct()`: an instant whose zone is `zone`, a name of the IANA
 /// database bundled in R8, spelled as it spells it, or unset where `zone`
-/// is `NULL`; another name is refused with `zone_unknown`.
-/// spec: R8/class-system#ir-document
+/// is `NULL`; another name is refused with `zone_unknown`. With
+/// `round_to_microsecond`, a date-time below the microsecond is read as the
+/// nearest whole count of microseconds. spec: R8/class-system#ir-document
 /// @keywords internal
 /// @noRd
 #[extendr]
-fn r8_ft_posixct(zone: Robj) -> Robj {
-    let built = string(unsafe { zone.get() }, "zone").and_then(|z| build::posixct(z.as_deref()));
+fn r8_ft_posixct(zone: Robj, round_to_microsecond: Robj) -> Robj {
+    let built = (|| {
+        let z = string(unsafe { zone.get() }, "zone")?;
+        let r = flag(
+            unsafe { round_to_microsecond.get() },
+            "round_to_microsecond",
+        )?;
+        build::posixct(z.as_deref(), r)
+    })();
     built.map_or_else(
         |e| {
             refused(
                 "R8::type_posixct",
-                &[Arg {
-                    name: "zone",
-                    key: "string",
-                    value: &zone,
-                }],
+                &[
+                    Arg {
+                        name: "zone",
+                        key: "string",
+                        value: &zone,
+                    },
+                    Arg {
+                        name: "round_to_microsecond",
+                        key: "flag",
+                        value: &round_to_microsecond,
+                    },
+                ],
                 e,
             )
         },
@@ -499,13 +532,31 @@ fn r8_ft_posixct(zone: Robj) -> Robj {
     )
 }
 
-/// `type_posixct_open()`: an instant in any zone, which keeps its zone.
-/// spec: R8/class-system#ir-document
+/// `type_posixct_open()`: an instant in any zone, which keeps its zone. With
+/// `round_to_microsecond`, a date-time below the microsecond is read as the
+/// nearest whole count of microseconds. spec: R8/class-system#ir-document
 /// @keywords internal
 /// @noRd
 #[extendr]
-fn r8_ft_posixct_open() -> Robj {
-    field_type_list(&build::posixct_open())
+fn r8_ft_posixct_open(round_to_microsecond: Robj) -> Robj {
+    flag(
+        unsafe { round_to_microsecond.get() },
+        "round_to_microsecond",
+    )
+    .map_or_else(
+        |e| {
+            refused(
+                "R8::type_posixct_open",
+                &[Arg {
+                    name: "round_to_microsecond",
+                    key: "flag",
+                    value: &round_to_microsecond,
+                }],
+                e,
+            )
+        },
+        |r| field_type_list(&build::posixct_open(r)),
+    )
 }
 
 /// A field-type argument as the R list a container holds: an

@@ -173,7 +173,7 @@ table_value <- function(qname, args, type) {
 #'
 #' @keywords internal
 #' @noRd
-table_new <- function(qname, given, type) {
+table_new <- function(qname, given, type, verbosity = 1L) {
   res <- r8_table_new(
     given[["columns"]],
     qname,
@@ -204,6 +204,7 @@ table_new <- function(qname, given, type) {
       fun = qname
     )
   }
+  r8_inform(verbosity = verbosity)
   res
 } # /R8::table_new
 
@@ -268,6 +269,7 @@ raven_of <- function(columns, facts) {
       flags = "calc"
     )
   }
+  r8_inform()
   res
 } # /R8::raven_of
 
@@ -535,7 +537,19 @@ default_rownames <- function(x) {
 #'   holds the row names, as R stores them.
 #' @param drop_rownames Logical: Drop row names other than the default integers.
 #' @param types Optional named list: A column type for each column by name: a
-#'   scalar, a factor, or `type_option()` of one.
+#'   scalar, a factor, or `type_option()` of one. The changes of storage that
+#'   these types determine are made without a message.
+#' @param reorder_levels Logical: If TRUE, a factor whose levels are its
+#'   type's levels in another order is re-coded to the declared order, which a
+#'   message states (`levels_reordered`); otherwise it is refused
+#'   (`levels_order`).
+#' @param round_to_microsecond Logical: If TRUE, a date-time below the
+#'   microsecond is rounded to the nearest microsecond, a tie to the even
+#'   count, which a message states (`datetime_rounded`); otherwise it is
+#'   refused (`not_microsecond`).
+#' @param verbosity Integer [0, Inf): 0 writes no message and signals none, 1
+#'   the summary of the changes that the call makes to the values given,
+#'   grouped by kind, and 2 and above a line for each change.
 #'
 #' @return A value of `R8::Raven`.
 #'
@@ -556,10 +570,23 @@ r8to_raven <- function(
   x,
   rownames_to = NULL,
   drop_rownames = FALSE,
-  types = NULL
+  types = NULL,
+  reorder_levels = FALSE,
+  round_to_microsecond = FALSE,
+  verbosity = 1L
 ) {
   check_flag(drop_rownames, "drop_rownames")
   types <- check_types(types)
+  verbosity <- verbosity_of(verbosity)
+  check_flag(reorder_levels, "reorder_levels")
+  check_flag(round_to_microsecond, "round_to_microsecond")
+  mode <- conversion_enter(
+    verbosity,
+    explicit = !is.null(types),
+    reorder_levels = reorder_levels,
+    round_to_microsecond = round_to_microsecond
+  )
+  on.exit(conversion_leave(mode), add = TRUE)
   if (
     !is.null(rownames_to) &&
       (!is.character(rownames_to) ||
@@ -604,7 +631,7 @@ r8to_raven <- function(
   } else if (is.data.frame(x) && !drop_rownames) {
     check_rownames(x)
   }
-  raven_from(given, types)
+  raven_from(given, types, verbosity)
 } # /R8::r8to_raven
 
 
@@ -672,7 +699,7 @@ check_types <- function(types) {
 #'
 #' @keywords internal
 #' @noRd
-raven_from <- function(given, types) {
+raven_from <- function(given, types, verbosity = 1L) {
   for (k in setdiff(names(types), names(given[["columns"]]))) {
     r8_fail("unknown_column", name = k, fields = names(given[["columns"]]))
   }
@@ -693,6 +720,7 @@ raven_from <- function(given, types) {
       flags = "raven"
     )
   }
+  r8_inform(verbosity = verbosity)
   res
 } # /R8::raven_from
 
@@ -877,7 +905,9 @@ table_calc <- function(
       data = if (!is.null(cnd)) list(parent = cnd)
     )
   }
-  table_result(res, x)
+  out <- table_result(res, x)
+  r8_inform()
+  out
 } # /R8::table_calc
 
 
@@ -1233,11 +1263,10 @@ r8filter <- function(x, rule, n_threads = NULL) {
 #' @export
 r8select <- function(
   x = arg(type_dyn(Table), description = "An R8 table."),
-  columns = arg_vec(
-    type_character(),
-    unique = TRUE,
-    columns_of = "x",
-    description = "The columns, by name, each once."
+  columns = arg(
+    type_vec(type_character(), unique = TRUE),
+    description = "The columns, by name, each once.",
+    columns_of = "x"
   )
 ) {
   rust()
@@ -1541,6 +1570,17 @@ subset.r8_table <- function(x, ...) {
 #'   use; `NULL` takes `getOption("r8.n_threads")`, whose default is half the logical
 #'   cores, at most 2 where `R CMD check` limits the cores, and at most
 #'   `OMP_THREAD_LIMIT`. A result is the same for any number of threads.
+#' @param reorder_levels Logical: If TRUE, a factor whose levels are its
+#'   type's levels in another order is re-coded to the declared order, which a
+#'   message states (`levels_reordered`); otherwise it is refused
+#'   (`levels_order`).
+#' @param round_to_microsecond Logical: If TRUE, a date-time below the
+#'   microsecond is rounded to the nearest microsecond, a tie to the even
+#'   count, which a message states (`datetime_rounded`); otherwise it is
+#'   refused (`not_microsecond`).
+#' @param verbosity Integer [0, Inf): 0 writes no message and signals none, 1
+#'   the summary of the changes that the call makes to the values given,
+#'   grouped by kind, and 2 and above a line for each change.
 #' @param from Character: The columns, by name, each once.
 #' @param to Character: The new names, one for each column of `from`.
 #'
@@ -1554,11 +1594,28 @@ subset.r8_table <- function(x, ...) {
 #' r8drop(r, "height")
 #'
 #' @export
-r8set <- function(x, columns, by = NULL, n_threads = NULL) {
+r8set <- function(
+  x,
+  columns,
+  by = NULL,
+  n_threads = NULL,
+  reorder_levels = FALSE,
+  round_to_microsecond = FALSE,
+  verbosity = 1L
+) {
   if (watch_enter()) {
     on.exit(watch_leave(), add = TRUE)
   }
   check_table(x)
+  verbosity <- verbosity_of(verbosity)
+  check_flag(reorder_levels, "reorder_levels")
+  check_flag(round_to_microsecond, "round_to_microsecond")
+  mode <- conversion_enter(
+    verbosity,
+    reorder_levels = reorder_levels,
+    round_to_microsecond = round_to_microsecond
+  )
+  on.exit(conversion_leave(mode), add = TRUE)
   keys <- names(columns) %||% character()
   if (
     !is.list(columns) ||
@@ -1645,6 +1702,7 @@ r8set <- function(x, columns, by = NULL, n_threads = NULL) {
     }
     fields_refused(x, keys, columns, res)
   }
+  r8_inform(verbosity = verbosity)
   out <- with_units(res, units)
   watch_done("completed")
   out
@@ -2012,7 +2070,7 @@ summary_table <- function(x, by, first, columns, units, names) {
 #' r8map(m, calc(median(col())), by = "combo")
 #' spread <- new_function(
 #'   "spread",
-#'   function(x = arg_vec(type_double())) max(x) - min(x),
+#'   function(x = arg(type_vec(type_double()))) max(x) - min(x),
 #'   return_type = type_double()
 #' )
 #' r8map(m, spread, columns = "auc", by = "combo")
@@ -2052,7 +2110,10 @@ declare_map <- function(ns) {
       by = arg(type_option(type_vec(type_character())), default = NULL),
       args = arg(type_option(host_class("list")), default = NULL),
       n_threads = arg(type_option(type_integer(min = 1L)), default = NULL),
-      verbosity = arg(type_integer(min = 0L), default = 1L)
+      verbosity = arg(
+        type_integer(min = 0L, whole_doubles = TRUE),
+        default = 1L
+      )
     )
   )
   # Declared as `map` in the namespace `R8`, as records and plans name it, and
@@ -2764,11 +2825,10 @@ map_items <- function(x, f, columns, by, args, n_threads, verbosity) {
 #' @export
 r8drop <- function(
   x = arg(type_dyn(Table), description = "An R8 table."),
-  columns = arg_vec(
-    type_character(),
-    unique = TRUE,
-    columns_of = "x",
-    description = "The columns to leave out, by name, each once."
+  columns = arg(
+    type_vec(type_character(), unique = TRUE),
+    description = "The columns to leave out, by name, each once.",
+    columns_of = "x"
   )
 ) {
   rust()

@@ -48,8 +48,8 @@ cat(r8to_json_schema(Point))
 clip <- new_function(
   "clip",
   function(
-    x = arg_vec(type_double(), description = "The values."),
-    lo = arg_double(default = 0, description = "The lower bound.")
+    x = arg(type_vec(type_double()), description = "The values."),
+    lo = arg(type_double(), 0, description = "The lower bound.")
   ) {
     pmax(x, lo)
   }

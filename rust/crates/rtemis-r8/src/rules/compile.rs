@@ -1164,7 +1164,7 @@ impl Compiler<'_> {
             ),
             Some(FieldType::Character(_)) => (Ty::String, Kind::Character),
             Some(FieldType::Date) => (Ty::Date, Kind::Date),
-            Some(FieldType::Posixct { .. } | FieldType::PosixctOpen) => {
+            Some(FieldType::Posixct { .. } | FieldType::PosixctOpen { .. }) => {
                 (Ty::Posixct, Kind::DateTime)
             }
             _ => {
@@ -1297,7 +1297,7 @@ impl Compiler<'_> {
                     | FieldType::Character(_)
                     | FieldType::Date
                     | FieldType::Posixct { .. }
-                    | FieldType::PosixctOpen
+                    | FieldType::PosixctOpen { .. }
             );
             if cells {
                 let before = self.errors.len();

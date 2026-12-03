@@ -16,11 +16,11 @@ test_that("a typed argument is checked and converted as in construction", {
       "f",
       params(
         x,
-        n = arg_integer(min = 0L, default = 1L),
-        tol = arg_double(exclusive_min = 0, default = 1e-3),
-        flag = arg_logical(default = FALSE),
-        loss = arg_character(values = c("sq", "log"), default = "sq"),
-        id = arg_character(pattern = "^[a-z]+$", default = "a")
+        n = arg(type_integer(min = 0L), 1L),
+        tol = arg(type_double(exclusive_min = 0), 1e-3),
+        flag = arg(type_logical(), FALSE),
+        loss = arg(type_character(values = c("sq", "log")), "sq"),
+        id = arg(type_character(pattern = "^[a-z]+$"), "a")
       )
     )
     implement(f, A) <- function(x, n, tol, flag, loss, id) {
@@ -35,7 +35,7 @@ test_that("a typed argument is checked and converted as in construction", {
     list(n = 1L, tol = 1e-3, flag = FALSE, loss = "sq", id = "a")
   )
   # A whole double for an integer, an integer for a double, in either order.
-  r <- f(a, tol = 2L, n = 10)
+  r <- converted(f(a, tol = 2L, n = 10))
   expect_identical(r[["n"]], 10L)
   expect_identical(r[["tol"]], 2)
   expect_identical(
@@ -70,7 +70,11 @@ test_that("every problem of every argument is in one condition", {
     A <- new_struct("A")
     f <- generic(
       "f",
-      params(x, n = arg_integer(min = 0L), tol = arg_double(min = 0))
+      params(
+        x,
+        n = arg(type_integer(min = 0L)),
+        tol = arg(type_double(min = 0))
+      )
     )
     implement(f, A) <- function(x, n, tol) NULL
     list(f = f, a = A())
@@ -115,8 +119,8 @@ test_that("a default that fails is named by its expression", {
       "f",
       params(
         x,
-        n = arg_integer(min = 1L, default = length(x$v)),
-        w = arg_vec(type_double(min = 0), default = x$v - 1)
+        n = arg(type_integer(min = 1L), length(x$v)),
+        w = arg(type_vec(type_double(min = 0)), x$v - 1)
       )
     )
     implement(f, A) <- function(x, n, w) n
@@ -146,7 +150,7 @@ test_that("a default that fails is named by its expression", {
 test_that("a missing argument and an error while forcing are R's own", {
   f <- declare_in("ty4", {
     A <- new_struct("A")
-    f <- generic("f", params(x, n = arg_integer(), lazy))
+    f <- generic("f", params(x, n = arg(type_integer()), lazy))
     implement(f, A) <- function(x, n, lazy) n
     list(f = f, a = A())
   })
@@ -168,7 +172,7 @@ test_that("typed and dispatched arguments are forced in the order of the formals
     A <- new_struct("A")
     f <- generic(
       "f",
-      params(a = arg_integer(), x, b = arg_integer(), y),
+      params(a = arg(type_integer()), x, b = arg(type_integer()), y),
       dispatch = "x"
     )
     implement(f, A) <- function(a, x, b, y) c(a, b)
@@ -215,9 +219,9 @@ test_that("R8 types, type_subtype(), and type_dyn() are checked exactly", {
       "f",
       params(
         x,
-        exact = arg_option(Range),
-        sub = arg_option(type_subtype(Range)),
-        shape = arg_option(type_dyn(Planar))
+        exact = arg(type_option(Range), NULL),
+        sub = arg(type_option(type_subtype(Range)), NULL),
+        shape = arg(type_option(type_dyn(Planar)), NULL)
       )
     )
     implement(f, A) <- function(x, exact, sub, shape) "ok"
@@ -241,7 +245,9 @@ test_that("R8 types, type_subtype(), and type_dyn() are checked exactly", {
   expect_identical(f(a, exact = range), "ok")
   refused(f(a, exact = window), "value_problems_argument")
   refused(f(a, exact = 1), "value_problems_argument")
-  # Each twice: through the validator, then by the admitted type.
+  # Each twice: the first value of a registered type that the parameter admits
+  # passes by its type and admits it, the second by the admitted type; a type
+  # that it does not admit goes to the validator both times.
   for (i in 1:2) {
     expect_identical(f(a, sub = range), "ok")
     expect_identical(f(a, sub = window), "ok")
@@ -254,6 +260,21 @@ test_that("R8 types, type_subtype(), and type_dyn() are checked exactly", {
   expect_identical(f(a, NULL, NULL, NULL), "ok")
 })
 
+test_that("a stale struct's first value goes to the validator, which refuses it", {
+  out <- declare_in("ty6s", {
+    P <- new_struct("P", fields = list(a = type_double()))
+    C <- new_struct("C", fields = list(b = type_double()), extends = P)
+    f <- new_function("f", function(x = arg(type_subtype(P))) "ok")
+    list(C = C, f = f)
+  })
+  x <- out$C(a = 1, b = 2)
+  suppressWarnings(declare_in("ty6s", {
+    new_struct("P", fields = list(a = type_double(min = 5)))
+  }))
+  e <- expect_error(out$f(x), class = "r8_error_value_problems_argument")
+  expect_identical(e[["problems"]][["code"]], "type_stale")
+})
+
 test_that("a parameter of type_dyn() takes an object of a class with an impl", {
   t <- declare_in("ty6h", {
     Sized <- new_trait("Sized", methods = list(size = trait_method(params(x))))
@@ -262,7 +283,10 @@ test_that("a parameter of type_dyn() takes an object of a class with an impl", {
     impl(Sized, Box, methods = list(size = function(x) x$n))
     total <- new_function(
       "total",
-      function(x = arg(type_dyn(Sized)), y = arg_option(type_dyn(Sized))) {
+      function(
+        x = arg(type_dyn(Sized)),
+        y = arg(type_option(type_dyn(Sized)), NULL)
+      ) {
         Sized@size(x) + if (is.null(y)) 0L else Sized@size(y)
       }
     )
@@ -354,9 +378,13 @@ test_that("a vector argument passes the test of its elements as a field does", {
     f <- fns[[k]][["f"]]
     S <- fns[[k]][["S"]]
     for (v in values) {
-      field <- tryCatch(S(x = v)$x, error = function(e) e)
-      arg <- tryCatch(f(v), error = function(e) e)
+      field <- conversion_lines(S(x = v)$x)
+      arg <- conversion_lines(f(v))
       label <- paste(names(types)[[k]], deparse(v))
+      # A field and an argument of one type make the same changes.
+      expect_identical(arg[["lines"]], field[["lines"]], label = label)
+      field <- field[["value"]]
+      arg <- arg[["value"]]
       if (inherits(field, "error")) {
         expect_s3_class(arg, "r8_argument_error")
         expect_gt(length(field[["problems"]][["code"]]), 0L)
@@ -379,14 +407,14 @@ test_that("containers, matrices, tables, and host classes go to the validator", 
       "f",
       params(
         x,
-        v = arg_vec(type_double(min = 0), default = c(1, 2)),
-        m = arg_matrix(type_double(), ncol = 2L, default = diag(2)),
-        g = arg_factor(
-          levels = c("a", "b"),
-          default = factor("a", levels = c("a", "b"))
+        v = arg(type_vec(type_double(min = 0)), c(1, 2)),
+        m = arg(type_matrix(type_double(), ncol = 2L), diag(2)),
+        g = arg(
+          type_factor(levels = c("a", "b")),
+          factor("a", levels = c("a", "b"))
         ),
-        d = arg_table(list(k = type_integer()), default = data.frame(k = 1L)),
-        w = arg_btree_map(type_double(), default = c(a = 1)),
+        d = arg(type_table(list(k = type_integer())), data.frame(k = 1L)),
+        w = arg(type_btree_map(type_double()), c(a = 1)),
         fn = arg(host_class("function"), identity),
         df = arg(host_class("data.frame"), data.frame())
       )
@@ -402,9 +430,21 @@ test_that("containers, matrices, tables, and host classes go to the validator", 
     expect_error(expr, class = paste0("r8_error_", code))
   }
   expect_identical(f(a)[["m"]], diag(2))
-  # The stored form: an integer vector for doubles, a list for a map.
-  expect_identical(f(a, v = 1:3)[["v"]], c(1, 2, 3))
-  expect_identical(f(a, w = list(b = 2, a = 1))[["w"]], c(a = 1, b = 2))
+  # The stored form: an integer vector for doubles, a list for a map, each
+  # stated by the call's message.
+  expect_message(
+    expect_identical(f(a, v = 1:3)[["v"]], c(1, 2, 3)),
+    "`v`: 3 integers stored as doubles [stored_as_double]",
+    fixed = TRUE,
+    class = "r8_conversion"
+  )
+  expect_message(
+    expect_identical(f(a, w = list(a = 1, b = 2))[["w"]], c(a = 1, b = 2)),
+    "`w`: a map held as a list, stored as a vector of its values [stored_as_map]",
+    fixed = TRUE,
+    class = "r8_conversion"
+  )
+  refused(f(a, w = c(b = 2, a = 1)), "value_problems_argument")
   expect_identical(
     f(
       a,
@@ -433,7 +473,7 @@ test_that("a typed generic of several dispatched arguments checks, then dispatch
       "snap",
       params(
         x = arg(type_subtype(Range)),
-        n = arg_integer(default = 1L),
+        n = arg(type_integer(), 1L),
         grid,
         "..."
       ),
@@ -446,7 +486,7 @@ test_that("a typed generic of several dispatched arguments checks, then dispatch
     list(snap = snap, r = Range(lo = 0), w = Wide(lo = 0), g = Grid())
   })
   snap <- t[["snap"]]
-  expect_identical(snap(t[["r"]], grid = t[["g"]], n = 2, k = 3L), "grid 2 3")
+  expect_identical(snap(t[["r"]], grid = t[["g"]], n = 2L, k = 3L), "grid 2 3")
   expect_identical(snap(t[["w"]], 1L, 7), "wide 1")
   expect_error(
     snap(1, 1L, t[["g"]]),
@@ -462,7 +502,10 @@ test_that("a typed generic of several dispatched arguments checks, then dispatch
 test_that("a typed replacement generic checks its value", {
   t <- declare_in("ty9", {
     A <- new_struct("A", fields = list(n = type_integer()))
-    `n_of<-` <- generic("n_of<-", params(x, value = arg_integer(min = 0L)))
+    `n_of<-` <- generic(
+      "n_of<-",
+      params(x, value = arg(type_integer(min = 0L)))
+    )
     implement(`n_of<-`, A) <- function(x, value) {
       x$n <- value
       x
@@ -471,7 +514,7 @@ test_that("a typed replacement generic checks its value", {
   })
   `n_of<-` <- t[["set"]]
   a <- t[["A"]](n = 1L)
-  n_of(a) <- 5
+  converted(n_of(a) <- 5)
   expect_identical(a$n, 5L)
   expect_error(n_of(a) <- -1L, class = "r8_error_value_problems_argument")
 })
@@ -482,7 +525,7 @@ test_that("the contract belongs to the generic's call", {
     B <- new_struct("B", extends = A)
     f <- generic(
       "f",
-      params(x, n = arg_integer(min = 0L)),
+      params(x, n = arg(type_integer(min = 0L))),
       return_type = type_integer()
     )
     implement(f, A) <- function(x, n) "not an integer"
@@ -510,7 +553,7 @@ test_that("a result is checked, converted, and keeps its visibility", {
     implement(quiet, A) <- function(x) invisible(1)
     both <- generic(
       "both",
-      params(x, n = arg_integer()),
+      params(x, n = arg(type_integer())),
       return_type = type_double()
     )
     implement(both, A) <- function(x, n) n
@@ -531,7 +574,7 @@ test_that("a result is checked, converted, and keeps its visibility", {
     withVisible(t[["quiet"]](a)),
     list(value = 1, visible = FALSE)
   )
-  expect_identical(t[["both"]](a, 2), 2)
+  expect_identical(converted(t[["both"]](a, 2)), 2)
   expect_null(t[["maybe"]](a))
   e <- tryCatch(f(a, -1L), error = identity)
   expect_identical(
@@ -639,7 +682,7 @@ test_that("Self is the type of the first dispatched argument", {
 test_that("a declaration made again replaces the signature", {
   t <- declare_in("ty14", {
     A <- new_struct("A")
-    f <- generic("f", params(x, n = arg_integer(max = 5L)))
+    f <- generic("f", params(x, n = arg(type_integer(max = 5L))))
     implement(f, A) <- function(x, n) n
     list(f = f, A = A)
   })
@@ -648,13 +691,16 @@ test_that("a declaration made again replaces the signature", {
   expect_identical(f(a, 5L), 5L)
   expect_error(f(a, 6L), class = "r8_error_value_problems_argument")
   again <- function() {
-    declare_in("ty14", generic("f", params(x, n = arg_integer(max = 9L))))
+    declare_in("ty14", generic("f", params(x, n = arg(type_integer(max = 9L)))))
   }
   invisible(again())
   expect_identical(f(a, 6L), 6L)
   # While a call forces its arguments.
   wider <- function() {
-    declare_in("ty14", generic("f", params(x, n = arg_integer(max = 99L))))
+    declare_in(
+      "ty14",
+      generic("f", params(x, n = arg(type_integer(max = 99L))))
+    )
     50L
   }
   expect_identical(f(a, wider()), 50L)
@@ -689,7 +735,7 @@ test_that("a typed generic of many parameters is checked", {
       list(quote(x)),
       stats::setNames(
         lapply(seq_len(n), function(i) {
-          bquote(arg_integer(min = .(i), default = .(i)))
+          bquote(arg(type_integer(min = .(i)), .(i)))
         }),
         nms
       )
@@ -714,7 +760,7 @@ test_that("a typed generic of many parameters is checked", {
 test_that("a method sees the argument as given or converted", {
   t <- declare_in("ty16", {
     A <- new_struct("A")
-    f <- generic("f", params(x, n = arg_integer(default = 1L), "..."))
+    f <- generic("f", params(x, n = arg(type_integer(), 1L), "..."))
     implement(f, A) <- function(x, n, ...) {
       list(
         missing = missing(n),
@@ -728,12 +774,12 @@ test_that("a method sees the argument as given or converted", {
   f <- t[["f"]]
   a <- t[["a"]]
   expect_false(f(a)[["missing"]])
-  expect_false(f(a, 2)[["missing"]])
-  expect_identical(do.call(f, list(a, n = 3))[["n"]], 3L)
+  expect_false(converted(f(a, 2))[["missing"]])
+  expect_identical(converted(do.call(f, list(a, n = 3)))[["n"]], 3L)
   expect_identical((a |> f(n = 4L, k = 2))[["dots"]], list(k = 2))
   # The caller's variable keeps its own value.
   n <- 7
-  f(a, n)
+  converted(f(a, n))
   expect_identical(n, 7)
 })
 
@@ -836,9 +882,9 @@ test_that("print() of a generic and of a trait shows types, defaults, and return
       params(
         x,
         y,
-        n = arg_integer(min = 0L, default = 1),
-        loss = arg_character(values = c("sq", "log")),
-        w = arg_option(type_vec(type_double(min = 0))),
+        n = arg(type_integer(min = 0L), 1),
+        loss = arg(type_character(values = c("sq", "log"))),
+        w = arg(type_option(type_vec(type_double(min = 0))), NULL),
         k = length(x),
         "..."
       ),
@@ -862,7 +908,7 @@ test_that("print() of a generic and of a trait shows types, defaults, and return
       "Fit",
       methods = list(
         fit = trait_method(
-          params(x, n = arg_double(default = 1)),
+          params(x, n = arg(type_double(), 1)),
           return_type = Model
         ),
         note = trait_method(params(x))

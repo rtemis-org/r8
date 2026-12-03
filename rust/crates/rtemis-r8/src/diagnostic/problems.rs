@@ -199,7 +199,12 @@ impl Item {
                     .iter()
                     .map(|x| s.lit(&crate::problem::Lit::Str(x.clone())))
                     .collect();
-                item.received = Some(format!("the attributes {}", n.join(", ")));
+                let noun = if n.len() == 1 {
+                    "attribute"
+                } else {
+                    "attributes"
+                };
+                item.received = Some(format!("the {noun} {}", crate::problem::and_list(&n)));
             }
             Problem::UnknownType(t) => {
                 item.expected = "a value of a registered type".to_string();

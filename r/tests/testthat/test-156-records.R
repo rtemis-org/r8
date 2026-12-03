@@ -135,7 +135,7 @@ test_that("a table given to a table constructor is a record with a conversion", 
   )
   expect_identical(
     e[["received"]],
-    list(kind = "table", class = "data.frame", rows = 150, columns = 5)
+    list(kind = "table", class = "data.frame", rows = 150L, columns = 5L)
   )
   expect_identical(
     class(e)[1:3],
@@ -179,7 +179,7 @@ test_that("an unknown column is a record with the nearest name", {
   )
   expect_identical(
     e[["received"]],
-    list(kind = "text", length = 1, text = "agee")
+    list(kind = "text", length = 1L, text = "agee")
   )
   expect_null(e[["suggestions"]][[1L]][["call"]])
   wide <- do.call(Raven, stats::setNames(as.list(1:10), paste0("c", 1:10)))
@@ -294,10 +294,14 @@ test_that("a call document reads as R's call and as the shell's typed call", {
 })
 
 test_that("the line Received describes what R holds", {
+  # A count is an integer, as R's length() writes it.
   expect_identical(r8_received(NULL), list(kind = "null", class = "NULL"))
   expect_identical(r8_received(mean), list(kind = "function"))
-  expect_identical(r8_received(list(1, 2)), list(kind = "list", length = 2))
-  expect_identical(r8_received(c(TRUE, NA)), list(kind = "logical", length = 2))
+  expect_identical(r8_received(list(1, 2)), list(kind = "list", length = 2L))
+  expect_identical(
+    r8_received(c(TRUE, NA)),
+    list(kind = "logical", length = 2L)
+  )
   expect_identical(
     r8_received(factor("a")),
     list(kind = "other", class = "factor")
@@ -305,6 +309,6 @@ test_that("the line Received describes what R holds", {
   expect_identical(r8_received(type_double()), list(kind = "field_type"))
   expect_identical(
     r8_received(Raven(a = 1:3)),
-    list(kind = "value", class = "R8::Raven", rows = 3, columns = 1)
+    list(kind = "value", class = "R8::Raven", rows = 3L, columns = 1L)
   )
 })

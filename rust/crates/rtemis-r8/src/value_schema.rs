@@ -148,7 +148,7 @@ impl Writer<'_> {
             FieldType::Date => {
                 json!({"type": "string", "format": "date", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"})
             }
-            FieldType::Posixct { .. } | FieldType::PosixctOpen => json!({
+            FieldType::Posixct { .. } | FieldType::PosixctOpen { .. } => json!({
                 "type": "string",
                 "format": "date-time",
                 "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{6}Z$"

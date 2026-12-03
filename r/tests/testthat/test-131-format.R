@@ -164,7 +164,7 @@ test_that("parameters and methods print their types, defaults, and results", {
   t <- format_types("fmt4")
   p <- params(
     x,
-    n = arg_integer(min = 1L, default = 3L),
+    n = arg(type_integer(min = 1L), 3L),
     k = length(x),
     z = arg(t$Interval),
     "..."

@@ -1,10 +1,10 @@
 //! The reader of the parameters of a generic, a trait method, or a typed
 //! function: the arguments of `params()`, or a function's formals. Each
 //! parameter is a bare name, `...`, or a name with a default, which is a call
-//! of `arg()` or one of its shorthands, a constant, or another expression. The
-//! reader decides each parameter and each refusal; R evaluates what is R code:
-//! the calls of type constructors, a `description` or `columns_of` that is no
-//! string, and a lookup of the functions that the expressions call, made once.
+//! of `arg()`, a constant, or another expression. The reader decides each
+//! parameter and each refusal; R evaluates what is R code: the calls of type
+//! constructors, a `description` or `columns_of` that is no string, and a
+//! lookup of the functions that the expressions call, made once.
 //!
 //! The reader gives an `r8_params`, or a refusal, a list of the message's key
 //! and its facts, which R raises with `r8_fail()`, or a condition that an
@@ -17,8 +17,8 @@ use std::ffi::{CStr, CString};
 use extendr_api::prelude::*;
 use extendr_ffi::{
     CAR, CDR, PRINTNAME, R_BaseEnv, R_CHAR, R_MissingArg, R_NaString, R_NilValue, R_tryEvalSilent,
-    Rf_allocVector, Rf_install, Rf_lcons, Rf_protect, Rf_unprotect, SET_TAG, SET_VECTOR_ELT, SEXP,
-    SEXPTYPE, STRING_ELT, TAG, VECTOR_ELT,
+    Rf_allocVector, Rf_install, Rf_lcons, Rf_protect, Rf_unprotect, SET_VECTOR_ELT, SEXP, SEXPTYPE,
+    STRING_ELT, TAG, VECTOR_ELT,
 };
 
 use crate::rview::{attr, attrib_count, inherits, sexptype, string_elt, sym_names, xlen};
@@ -211,13 +211,11 @@ fn list_of(xs: &[SEXP]) -> Robj {
 }
 
 /// What R8 holds of a function that an expression calls: its kind, `"arg"`,
-/// `"shorthand"`, `"type"` for a type constructor, or `""`; a shorthand's
-/// formals; and its type constructor.
+/// `"type"` for a type constructor, or `""`; and the formals of `arg()`.
 #[derive(Clone)]
 struct Known {
     kind: String,
     formals: Vec<(String, SEXP)>,
-    constructor: SEXP,
 }
 
 thread_local! {
@@ -293,7 +291,6 @@ impl Reader {
         let k = Known {
             kind: of("kind").and_then(one_string).unwrap_or_default(),
             formals: of("formals").map(entries).unwrap_or_default(),
-            constructor: of("constructor").unwrap_or_else(nil),
         };
         self.known.push((f, k.clone()));
         if !name.is_empty() {
@@ -329,24 +326,24 @@ impl Reader {
         }
     }
 
-    /// `arg()` or the shorthand that `e` calls, or `None`
-    /// (`arg_constructor()` in R).
-    fn shorthand(&mut self, e: SEXP) -> Option<Known> {
+    /// `arg()`, when `e` calls it under any name, or `None` (`is_arg()` in
+    /// R).
+    fn arg_call(&mut self, e: SEXP) -> Option<Known> {
         if !is_call(e) {
             return None;
         }
         let head = unsafe { CAR(e) };
         let f = self.called(head)?;
         let k = self.known(f, &head_name(head));
-        (k.kind == "arg" || k.kind == "shorthand").then_some(k)
+        (k.kind == "arg").then_some(k)
     }
 
-    /// Whether `e` calls `arg()` or a shorthand, at any depth (`calls_arg()`).
+    /// Whether `e` calls `arg()`, at any depth (`calls_arg()`).
     fn calls_arg(&mut self, e: SEXP) -> bool {
         if !is_call(e) {
             return false;
         }
-        if self.shorthand(e).is_some() {
+        if self.arg_call(e).is_some() {
             return true;
         }
         pairs(unsafe { CDR(e) })
@@ -720,7 +717,7 @@ fn param_name(r: &mut Reader, g: &str, e: SEXP, i: usize, symbol: bool) -> Res<S
     )
 }
 
-/// The arguments of the call `e` of the shorthand `k`, by the full names of
+/// The arguments of the call `e` of `arg()`, `k`, by the full names of
 /// its formals and in their order, the empty ones left out, as `match.call()`
 /// gives them: matched here where every name is a full name, and by
 /// `match.call()` otherwise.
@@ -775,7 +772,7 @@ fn matched(r: &mut Reader, k: &Known, f: SEXP, e: SEXP, name: &str) -> Res<Vec<(
 /// A named parameter (`read_param()` in R).
 fn read_param(r: &mut Reader, p: &mut Param, e: SEXP) -> Res<()> {
     let name = p.name.clone();
-    let Some(k) = r.shorthand(e) else {
+    let Some(k) = r.arg_call(e) else {
         if r.calls_arg(e) {
             let expr = r.deparse(e);
             return refuse_param(&name, "param_arg_alone", vec![("expr", Robj::from(expr))]);
@@ -785,19 +782,14 @@ fn read_param(r: &mut Reader, p: &mut Param, e: SEXP) -> Res<()> {
     };
     let f = r.called(unsafe { CAR(e) }).unwrap_or_else(nil);
     let all = matched(r, &k, f, e, &name)?;
-    // `default` and `description` follow the type's arguments, whose number
-    // differs by shorthand, so they are named: arg_integer(1L) is min = 1L;
-    // arg(type, default) takes its default by position.
+    // arg(type, default) takes its type and default by position, and
+    // `description` and `columns_of` by name.
     let written: Vec<String> = pairs(unsafe { CDR(e) })
         .into_iter()
         .map(|(n, _)| n)
         .filter(|n| !n.is_empty())
         .collect();
-    let named_only: &[&str] = if k.kind == "arg" {
-        &["description", "columns_of"]
-    } else {
-        &["default", "description", "columns_of"]
-    };
+    let named_only: &[&str] = &["description", "columns_of"];
     if let Some((arg, v)) = all
         .iter()
         .find(|(n, _)| !written.contains(n) && named_only.contains(&n.as_str()))
@@ -838,7 +830,7 @@ fn read_param(r: &mut Reader, p: &mut Param, e: SEXP) -> Res<()> {
         .filter(|(n, _)| !["default", "description", "columns_of"].contains(&n.as_str()))
         .cloned()
         .collect();
-    if k.kind == "arg" && type_args.is_empty() {
+    if type_args.is_empty() {
         if default.is_none() && p.description.is_empty() {
             return refuse_param(&name, "param_arg_empty", Vec::new());
         }
@@ -856,29 +848,10 @@ fn read_param(r: &mut Reader, p: &mut Param, e: SEXP) -> Res<()> {
             );
         }
     }
-    let type_call: SEXP = if k.kind == "arg" {
-        type_args
-            .iter()
-            .find(|(n, _)| n == "type")
-            .map_or_else(nil, |(_, v)| *v)
-    } else {
-        let c = unsafe {
-            let mut tail = nil();
-            let mut count = 0;
-            for (n, a) in type_args.iter().rev() {
-                tail = Rf_protect(Rf_lcons(*a, tail));
-                count += 1;
-                let key = CString::new(n.as_str()).unwrap_or_default();
-                SET_TAG(tail, Rf_install(key.as_ptr()));
-            }
-            let c = Robj::from_sexp(Rf_lcons(k.constructor, tail));
-            Rf_unprotect(count);
-            c
-        };
-        let s = unsafe { c.get() };
-        r.kept.push(c);
-        s
-    };
+    let type_call: SEXP = type_args
+        .iter()
+        .find(|(n, _)| n == "type")
+        .map_or_else(nil, |(_, v)| *v);
     let ty = match r.evaluate(type_call) {
         Ok(t) => t,
         Err(condition) => {

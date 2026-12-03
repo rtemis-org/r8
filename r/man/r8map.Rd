@@ -131,7 +131,7 @@ m <- Raven(
 r8map(m, calc(median(col())), by = "combo")
 spread <- new_function(
   "spread",
-  function(x = arg_vec(type_double())) max(x) - min(x),
+  function(x = arg(type_vec(type_double()))) max(x) - min(x),
   return_type = type_double()
 )
 r8map(m, spread, columns = "auc", by = "combo")

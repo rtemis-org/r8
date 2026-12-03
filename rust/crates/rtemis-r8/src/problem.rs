@@ -182,6 +182,41 @@ pub enum Problem {
     UnknownType(String),
     /// A problem of a value's form, as text.
     Text(String),
+    /// A factor of exactly the declared levels, in their order, of which
+    /// `total` exist: a factor whose host form states other levels
+    /// (`levels_order`, `levels_absent`, `levels_undeclared`).
+    /// spec: R8/class-system#validation
+    Levels {
+        /// The first declared levels, at most [`LISTED`].
+        levels: Vec<Lit>,
+        /// The number of declared levels.
+        total: usize,
+        /// Whether the factor is ordered, its levels' order its order
+        /// relation.
+        ordered: bool,
+    },
+    /// A date-time of a whole number of microseconds (`not_microsecond`).
+    Microsecond,
+    /// A map whose names are sorted by Unicode code point, the order in which
+    /// a `type_btree_map()` holds them (`names_order`).
+    SortedNames,
+}
+
+/// The levels of a factor in their order: separated by commas, or by `<` for
+/// an ordered factor, the first of `total` followed by the number of the rest.
+pub fn levels_text(
+    levels: &[Lit],
+    total: usize,
+    ordered: bool,
+    lit: &dyn Fn(&Lit) -> String,
+) -> String {
+    let items: Vec<String> = levels.iter().map(lit).collect();
+    let joined = items.join(if ordered { " < " } else { ", " });
+    if total > items.len() {
+        format!("{joined}, and {} more", total - items.len())
+    } else {
+        joined
+    }
 }
 
 /// The parts of `values` that a message lists: the first [`LISTED`], and
@@ -279,6 +314,17 @@ impl Problem {
             ),
             Problem::Cells(n) => format!("have {n} cells, one per row"),
             Problem::Code(k) => format!("be a code from 1 to {k}"),
+            Problem::Levels {
+                levels,
+                total,
+                ordered,
+            } => format!(
+                "have the levels {}{}",
+                levels_text(levels, *total, *ordered, &lit),
+                if *ordered { "" } else { ", in this order" }
+            ),
+            Problem::Microsecond => "be a whole number of microseconds".to_string(),
+            Problem::SortedNames => "have its names sorted by code point".to_string(),
             Problem::Present => "be a value".to_string(),
             Problem::Kind(k) => format!("be {k}"),
             Problem::OneValue => "be one value".to_string(),
@@ -340,6 +386,22 @@ impl Problem {
             ),
             Problem::Cells(n) => format!("{n} cells, one per row"),
             Problem::Code(k) => format!("a code from 1 to {k}"),
+            Problem::Levels {
+                levels,
+                total,
+                ordered,
+            } => format!(
+                "{} the levels {}{}",
+                if *ordered {
+                    "an ordered factor of"
+                } else {
+                    "a factor of"
+                },
+                levels_text(levels, *total, *ordered, &lit),
+                if *ordered { "" } else { ", in this order" }
+            ),
+            Problem::Microsecond => "a date-time of a whole number of microseconds".to_string(),
+            Problem::SortedNames => "names sorted by code point".to_string(),
             Problem::Present => noun.unwrap_or("a value").to_string(),
             Problem::Kind(k) => noun.map_or_else(|| k.clone(), String::from),
             Problem::OneValue => "one value".to_string(),
@@ -414,8 +476,13 @@ impl Problem {
                 Problem::Attributes(names) => {
                     let items: Vec<String> =
                         names.iter().map(|n| s.lit(&Lit::Str(n.clone()))).collect();
+                    let noun = if items.len() == 1 {
+                        "attribute"
+                    } else {
+                        "attributes"
+                    };
                     format!(
-                        "{subject} carries the attributes {}, which its type does not hold",
+                        "{subject} carries the {noun} {}, which its type does not hold",
                         and_list(&items)
                     )
                 }

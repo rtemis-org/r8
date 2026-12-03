@@ -43,7 +43,9 @@ test_that("a table that is written reads back as it was", {
     s = hole(sample(texts, n, TRUE)),
     f = factor(hole(sample(texts, n, TRUE)), texts),
     u = hole(as.Date("1900-01-01") + sample(1e5, n)),
-    t = hole(as.POSIXct(round(stats::runif(n, -1e9, 4e9), 6), tz = "UTC"))
+    # Whole microseconds: round(x * 1e6) / 1e6 gives the double of each count,
+    # which round(x, 6) does not always give.
+    t = hole(.POSIXct(round(stats::runif(n, -1e9, 4e9) * 1e6) / 1e6, tz = "UTC"))
   )
   for (ext in c(".csv", ".tsv", ".parquet")) {
     f <- tempfile(fileext = ext)

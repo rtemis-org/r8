@@ -12,15 +12,35 @@
 
 # Constructs `fields` as a value of `type` on both paths and compares them.
 # Errors of the value's meaning (bounds, levels, rules, and the others) are
-# compared by code, path, and rule ID. Errors of the R form (`r_*` and
-# `na_value`) have no counterpart in the JSON form, and the reference's
+# compared by code, path, and rule ID. Errors of the R form (`r_*`,
+# `na_value`, and the refusals of a form that the JSON form cannot hold: a
+# factor's stated levels, the order of a map's names, and a date-time below
+# the microsecond) have no counterpart in the JSON form, and the reference's
 # encoder may report one problem twice; for these, both paths report the
-# same fields.
+# same fields. A value that the reference admits and construction refuses
+# for its R form alone returns its problems. The changes that construction
+# notes are not raised: the binding's routine is called without the
+# constructor's routine of C, which raises them.
+R_FORM_CODES <- c(
+  "na_value",
+  "levels_order",
+  "levels_absent",
+  "levels_undeclared",
+  "names_order",
+  "not_microsecond"
+)
+
 same_construction <- function(type, fields, variant = "") {
   skip_without_oracle()
   qname <- attr(type, "r8_name")
   in_place <- R8:::r8_new_value(fields, qname, variant)
+  suppressMessages(R8:::r8_inform(), classes = "r8_conversion")
   ref <- oracle_new_value(fields, qname, variant)
+  r_form <- function(code) grepl("^r_", code) | code %in% R_FORM_CODES
+  if (is.null(ref[["errors"]]) && inherits(in_place, "r8_problems")) {
+    expect_true(all(r_form(in_place[["errors"]][["code"]])), info = qname)
+    return(invisible(in_place))
+  }
   if (is.null(ref[["errors"]])) {
     expect_false(inherits(in_place, "r8_problems"), info = qname)
     expect_identical(in_place, ref[["value"]], info = qname)
@@ -30,7 +50,6 @@ same_construction <- function(type, fields, variant = "") {
   expect_s3_class(in_place, "r8_problems")
   ne <- in_place[["errors"]]
   re <- ref[["errors"]]
-  r_form <- function(code) grepl("^r_", code) | code == "na_value"
   key <- function(e, keep) {
     sort(paste(e[["code"]], e[["path"]], e[["rule"]])[keep])
   }
@@ -99,10 +118,12 @@ test_that("scalars construct identically on both paths", {
     S,
     modifyList(base, list(dt = structure(19724L, class = "Date")))
   )
-  same_construction(
+  # A date-time below the microsecond is refused.
+  sub <- same_construction(
     S,
     modifyList(base, list(ct = as.POSIXct(1704164645.1234567, tz = "UTC")))
   )
+  expect_identical(sub[["errors"]][["code"]], "not_microsecond")
   # Invalid values.
   same_construction(
     S,
@@ -175,14 +196,22 @@ test_that("factors, maps, and JSON construct identically", {
   base <- list(
     f = factor(c("lo", "hi"), levels = c("lo", "mid", "hi")),
     fd = factor(c("b", "a")),
-    h = c(b = 2, a = 1),
-    hl = list(z = 1:2, y = 3L),
+    h = c(a = 1, b = 2),
+    hl = list(y = 3L, z = 1:2),
     om = c(second = "x", first = "y"),
     j = list(a = 1L, b = list(TRUE, "s"))
   )
   same_construction(F, base)
-  same_construction(F, modifyList(base, list(f = factor(c("hi", "lo")))))
-  same_construction(F, modifyList(base, list(h = list(b = 2, a = 1L))))
+  # A factor that lacks a declared level, and the names of a map that are not
+  # sorted by code point, are refused.
+  absent <- same_construction(
+    F,
+    modifyList(base, list(f = factor(c("hi", "lo"))))
+  )
+  expect_identical(absent[["errors"]][["code"]], "levels_absent")
+  unsorted <- same_construction(F, modifyList(base, list(h = c(b = 2, a = 1))))
+  expect_identical(unsorted[["errors"]][["code"]], "names_order")
+  same_construction(F, modifyList(base, list(h = list(a = 1L, b = 2))))
   same_construction(F, modifyList(base, list(f = factor(c("lo", "top")))))
   same_construction(F, modifyList(base, list(h = c(1, 2))))
   same_construction(F, modifyList(base, list(j = list(a = c(1, 2)))))
@@ -352,7 +381,7 @@ test_that("$<- validates the field and the rules that read it", {
   expect_error(r$lo <- 3, class = "r8_error_value_problems")
   expect_error(r$lo <- "a", class = "r8_error_value_problems")
   expect_error(r$nope <- 1, class = "r8_error_unknown_field")
-  r$hi <- 5L
+  converted(r$hi <- 5L)
   expect_identical(r$hi, 5)
 })
 
@@ -369,17 +398,21 @@ test_that("r8equal() compares normalized forms in place", {
     )
   )
   a <- E(d = c(0, NA, NaN), h = c(a = 1L, b = 2L))
-  expect_true(r8equal(a, E(d = c(-0, NA, NaN), h = c(b = 2L, a = 1L))))
+  expect_true(r8equal(a, E(d = c(-0, NA, NaN), h = c(a = 1L, b = 2L))))
   expect_true(r8equal(
     a,
-    E(d = c(0L, NA, NaN), h = list(a = 1L, b = 2L), n = 1)
+    converted(E(d = c(0L, NA, NaN), h = list(a = 1L, b = 2L), n = 1))
   ))
   expect_false(r8equal(a, E(d = c(0, NaN, NaN), h = c(a = 1L, b = 2L))))
   expect_false(r8equal(a, E(d = c(0, NA, NaN), h = c(a = 1L, b = 3L))))
   expect_false(r8equal(a, E(d = c(0, NA, NaN), h = c(a = 1L, b = 2L), n = 2)))
   expect_identical(
     r8hash(a),
-    r8hash(E(d = c(-0, NA, NaN), h = c(b = 2L, a = 1L)))
+    r8hash(E(d = c(-0, NA, NaN), h = c(a = 1L, b = 2L)))
+  )
+  expect_error(
+    E(d = c(0, NA, NaN), h = c(b = 2L, a = 1L)),
+    class = "r8_error_value_problems"
   )
   same_identity(a)
 })

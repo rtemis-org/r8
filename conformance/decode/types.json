@@ -94,6 +94,35 @@
       }
     },
     {
+      "id": "posixct-round-flag",
+      "description": "A type that rounds a host's date-time below the microsecond reads a document's whole microseconds.",
+      "op": "decode",
+      "type": "ns::T",
+      "input": {
+        "tr": "2024-02-29T13:45:00.000001Z"
+      },
+      "expect": {
+        "valid": true
+      }
+    },
+    {
+      "id": "posixct-round-flag-document",
+      "description": "The flag that rounds applies to a host's numbers; a document's text holds six fraction digits under every date-time type.",
+      "op": "decode",
+      "type": "ns::T",
+      "input": {
+        "tr": "2024-02-29T13:45:00.0000005Z"
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "invalid_posixct",
+            "path": "/tr"
+          }
+        ]
+      }
+    },
+    {
       "description": "The canonical form has six fraction digits.",
       "expect": {
         "errors": [
@@ -1258,6 +1287,47 @@
       "type": "ns::T"
     },
     {
+      "id": "integer-whole-doubles",
+      "description": "A JSON number of a whole value is an integer, with or without `whole_doubles`, which governs a host's storage.",
+      "op": "decode",
+      "type": "ns::T",
+      "input": {
+        "wd": 3.0
+      },
+      "expect": {
+        "valid": true
+      }
+    },
+    {
+      "id": "integer-whole-doubles-fraction",
+      "description": "`whole_doubles` admits no fraction.",
+      "op": "decode",
+      "type": "ns::T",
+      "input": {
+        "wd": 3.5
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "not_integer",
+            "path": "/wd"
+          }
+        ]
+      }
+    },
+    {
+      "id": "double-integers",
+      "description": "A JSON number of a whole value is a double, with or without `integers`.",
+      "op": "decode",
+      "type": "ns::T",
+      "input": {
+        "ni": 2
+      },
+      "expect": {
+        "valid": true
+      }
+    },
+    {
       "description": "A string matches its pattern.",
       "expect": {
         "errors": [
@@ -1662,6 +1732,40 @@
               "kind": "option",
               "inner": {
                 "kind": "double"
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "wd",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "integer",
+                "whole_doubles": true
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "ni",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "double",
+                "integers": true
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "tr",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "posixct",
+                "zone": "UTC",
+                "round_to_microsecond": true
               }
             },
             "description": ""

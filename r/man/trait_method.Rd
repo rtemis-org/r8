@@ -49,7 +49,11 @@ Declare a trait method
 trait_method(params(spec, x, y), description = "Trains a model.")
 trait_method(params(x, y, "..."), dispatch = c("x", "y"))
 trait_method(
-  params(spec, x, verbosity = arg_integer(min = 0L, default = 1L)),
+  params(
+    spec,
+    x,
+    verbosity = arg(type_integer(min = 0L, whole_doubles = TRUE), 1L)
+  ),
   return_type = type_double()
 )
 

@@ -277,7 +277,7 @@ test_that("r8map() calls a typed function on each column of each group, as a dir
   x <- vitals()
   spread <- new_function(
     "spread",
-    function(v = arg_vec(type_double())) max(v) - min(v),
+    function(v = arg(type_vec(type_double()))) max(v) - min(v),
     return_type = type_double()
   )
   m <- r8map(x, spread, columns = c("weight", "height"), by = "sex")
@@ -306,7 +306,7 @@ test_that("r8map() calls a typed function on each column of each group, as a dir
   # On a table, `args` gives one value to each parameter.
   scaled <- new_function(
     "scaled",
-    function(v = arg_vec(type_double()), by = arg_double(default = 1)) {
+    function(v = arg(type_vec(type_double())), by = arg(type_double(), 1)) {
       sum(v) * by
     },
     return_type = type_double()
@@ -334,7 +334,7 @@ test_that("calc() calls a typed function, once over all rows or for each group",
   x <- vitals()
   trimmed_mean <- new_function(
     "trimmed_mean",
-    function(v = arg_vec(type_double()), trim = arg_double(default = 0)) {
+    function(v = arg(type_vec(type_double())), trim = arg(type_double(), 0)) {
       mean(v, trim = trim)
     },
     return_type = type_double()
@@ -390,7 +390,7 @@ test_that("calc() calls a typed function, once over all rows or for each group",
   # A name of the dialect comes first: `mean` is the dialect's.
   mean <- new_function(
     "mean",
-    function(v = arg_vec(type_double())) -1,
+    function(v = arg(type_vec(type_double()))) -1,
     return_type = type_double()
   )
   expect_identical(
@@ -405,12 +405,12 @@ test_that("a call in calc() is checked as a direct call", {
   x <- vitals()
   spread <- new_function(
     "spread",
-    function(v = arg_vec(type_double())) max(v) - min(v),
+    function(v = arg(type_vec(type_double()))) max(v) - min(v),
     return_type = type_double()
   )
   present <- new_function(
     "present",
-    function(v = arg_vec(type_option(type_double()))) sum(!is.na(v)),
+    function(v = arg(type_vec(type_option(type_double())))) sum(!is.na(v)),
     return_type = type_integer()
   )
   # A group with a missing cell is the error of a direct call.
@@ -436,7 +436,7 @@ test_that("a call in calc() is checked as a direct call", {
   # An error of the body stops the call at its group.
   fails <- new_function(
     "fails",
-    function(v = arg_vec(type_double())) {
+    function(v = arg(type_vec(type_double()))) {
       if (length(v) > 2L) stop("too many") else 1
     },
     return_type = type_double()
@@ -459,7 +459,7 @@ test_that("calc() refuses a call that the declaration of its function does not a
   x <- vitals()
   scaled <- new_function(
     "scaled",
-    function(v = arg_vec(type_double()), by = arg_double(default = 1)) {
+    function(v = arg(type_vec(type_double())), by = arg(type_double(), 1)) {
       sum(v) * by
     },
     return_type = type_double()
@@ -485,7 +485,12 @@ test_that("calc() refuses a call that the declaration of its function does not a
   # A default in R is not evaluated by an expression.
   later <- new_function(
     "later",
-    function(v = arg_vec(type_double()), k = arg_double(default = length(v))) k,
+    function(
+      v = arg(type_vec(type_double())),
+      k = arg(type_double(), length(v))
+    ) {
+      k
+    },
     return_type = type_double()
   )
   refuses(
@@ -496,7 +501,7 @@ test_that("calc() refuses a call that the declaration of its function does not a
   # One value of a scalar type.
   centered <- new_function(
     "centered",
-    function(v = arg_vec(type_double())) v - mean(v),
+    function(v = arg(type_vec(type_double()))) v - mean(v),
     return_type = type_vec(type_double())
   )
   refuses(

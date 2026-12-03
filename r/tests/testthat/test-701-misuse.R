@@ -246,14 +246,17 @@ scenario(
   code = {
     trimmed <- new_function(
       "trimmed",
-      function(v = arg_vec(type_double()), trim = arg_double(default = 0.1)) {
+      function(
+        v = arg(type_vec(type_double())),
+        trim = arg(type_double(), 0.1)
+      ) {
         mean(v, trim = trim)
       },
       return_type = type_double()
     )
     counted <- new_function(
       "counted",
-      function(v = arg_vec(type_option(type_double()))) sum(!is.na(v)),
+      function(v = arg(type_vec(type_option(type_double())))) sum(!is.na(v)),
       return_type = type_integer()
     )
     v <- Raven(

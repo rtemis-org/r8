@@ -155,7 +155,7 @@ test_that("a converter is the generic of the conversions to its target", {
     expect_s3_class(as_target, "r8_converter")
     implement(as_target, Range) <- function(x) Target(width = x$hi - x$lo)
     implement(as_target, type_character()) <- function(x) {
-      Target(width = nchar(x))
+      Target(width = as.double(nchar(x)))
     }
     expect_identical(as_target(Range(lo = 1, hi = 4))$width, 3)
     expect_identical(r8convert("abcd", Target)$width, 4)
@@ -168,7 +168,7 @@ test_that("a converter is the generic of the conversions to its target", {
     expect_identical(
       body(r8method(as_target, type_character())),
       quote({
-        Target(width = nchar(x))
+        Target(width = as.double(nchar(x)))
       })
     )
     expect_error(

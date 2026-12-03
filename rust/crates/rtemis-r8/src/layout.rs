@@ -1043,7 +1043,7 @@ fn value<'a, A: Access<'a>>(
         | FieldType::Character(_)
         | FieldType::Date
         | FieldType::Posixct { .. }
-        | FieldType::PosixctOpen => {
+        | FieldType::PosixctOpen { .. } => {
             line.push(Span::new(scalar_text(ft, x), Role::Scalar));
         }
         FieldType::Raw => {
@@ -1224,7 +1224,9 @@ fn type_role(ft: &FieldType) -> Role {
         FieldType::Factor { .. } | FieldType::FactorOpen { .. } => Role::TypeCategorical,
         FieldType::Character(_) => Role::TypeString,
         FieldType::Logical => Role::TypeBoolean,
-        FieldType::Date | FieldType::Posixct { .. } | FieldType::PosixctOpen => Role::TypeDatetime,
+        FieldType::Date | FieldType::Posixct { .. } | FieldType::PosixctOpen { .. } => {
+            Role::TypeDatetime
+        }
         _ => Role::TypeOther,
     }
 }
@@ -1239,7 +1241,7 @@ fn element_label(ft: &FieldType) -> String {
         FieldType::Character(_) => "character".into(),
         FieldType::Raw => "raw".into(),
         FieldType::Date => "Date".into(),
-        FieldType::Posixct { .. } | FieldType::PosixctOpen => "POSIXct".into(),
+        FieldType::Posixct { .. } | FieldType::PosixctOpen { .. } => "POSIXct".into(),
         FieldType::Factor { .. } | FieldType::FactorOpen { .. } => "factor".into(),
         FieldType::Json => "json".into(),
         FieldType::Named { name } => name.to_string(),
@@ -1281,9 +1283,11 @@ fn head<'a, A: Access<'a>>(element: &FieldType, v: A, n: usize, k: usize) -> Str
         FieldType::Date => v.each_date_in(0, k, |_, r| {
             shown.push(r.ok().flatten().map(date_text).unwrap_or_else(na));
         }),
-        FieldType::Posixct { .. } | FieldType::PosixctOpen => v.each_datetime_in(0, k, |_, r| {
-            shown.push(r.ok().flatten().map(datetime_text).unwrap_or_else(na));
-        }),
+        FieldType::Posixct { .. } | FieldType::PosixctOpen { .. } => {
+            v.each_datetime_in(0, k, |_, r| {
+                shown.push(r.ok().flatten().map(datetime_text).unwrap_or_else(na));
+            })
+        }
         _ => {}
     }
     with_ellipsis(shown, n)
@@ -1314,7 +1318,9 @@ fn scalar_text<'a, A: Access<'a>>(ft: &FieldType, x: A) -> String {
         FieldType::Double(_) => x.double().map(number),
         FieldType::Character(_) => x.character().map(|s| quote(&s)),
         FieldType::Date => x.date().map(date_text),
-        FieldType::Posixct { .. } | FieldType::PosixctOpen => x.datetime().map(datetime_text),
+        FieldType::Posixct { .. } | FieldType::PosixctOpen { .. } => {
+            x.datetime().map(datetime_text)
+        }
         _ => return "?".to_string(),
     };
     text.unwrap_or_else(|_| "?".to_string())

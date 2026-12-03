@@ -391,7 +391,7 @@ impl Ty {
             FieldType::Character(_) => Ty::String,
             FieldType::Raw => Ty::Any,
             FieldType::Date => Ty::Date,
-            FieldType::Posixct { .. } | FieldType::PosixctOpen => Ty::Posixct,
+            FieldType::Posixct { .. } | FieldType::PosixctOpen { .. } => Ty::Posixct,
             FieldType::Factor { levels, .. } => Ty::Factor {
                 levels: Some(levels.clone()),
             },

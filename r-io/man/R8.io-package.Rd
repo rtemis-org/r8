@@ -8,6 +8,8 @@
 \description{
 \code{\link[=r8read_table]{r8read_table()}} reads a file as a value of a table type, \code{\link[=r8check_file]{r8check_file()}} reports
 what in a file does not read as a type, and \code{\link[=r8write_table]{r8write_table()}} writes a table.
+\code{library(R8.io)} attaches R8, whose functions work on the tables that R8.io
+reads.
 }
 \seealso{
 Useful links:

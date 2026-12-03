@@ -36,17 +36,17 @@ one <- function(x, n, tol) 1
 g_none <- typed_generic("g_none", params(x, n, tol), one)
 g_scalar <- typed_generic(
   "g_scalar",
-  params(x, n = R8::arg_integer(min = 0L), tol = R8::arg_double(min = 0)),
+  params(x, n = R8::arg(R8::type_integer(min = 0L)), tol = R8::arg(R8::type_double(min = 0))),
   one
 )
 g_struct <- typed_generic("g_struct", params(x, n = R8::arg(Cfg), tol), one)
 g_dyn <- typed_generic("g_dyn", params(x, n = R8::arg(type_dyn(Tunable)), tol), one)
 g_sub <- typed_generic("g_sub", params(x, n = R8::arg(type_subtype(Cfg)), tol), one)
-g_vec <- typed_generic("g_vec", params(x, n = R8::arg_vec(type_double(min = 0)), tol), one)
+g_vec <- typed_generic("g_vec", params(x, n = R8::arg(R8::type_vec(type_double(min = 0))), tol), one)
 g_out <- typed_generic("g_out", params(x, n, tol), one, type_double())
 t_scalar <- compiler::cmpfun(new_function(
   "t_scalar",
-  function(x, n = arg_integer(min = 0L), tol = arg_double(min = 0)) 1
+  function(x, n = arg(type_integer(min = 0L)), tol = arg(type_double(min = 0))) 1
 ))
 t_struct <- compiler::cmpfun(new_function("t_struct", function(x, n = arg(Cfg), tol) 1))
 t_out <- compiler::cmpfun(new_function(
@@ -56,7 +56,7 @@ t_out <- compiler::cmpfun(new_function(
 ))
 t_rule <- compiler::cmpfun(new_function(
   "t_rule",
-  function(x, n = arg_integer(min = 0L), tol = arg_double(min = 0)) 1,
+  function(x, n = arg(type_integer(min = 0L)), tol = arg(type_double(min = 0))) 1,
   rules = list(rule(n >= tol))
 ))
 
@@ -188,7 +188,7 @@ out <- c(
 # A document of a call, against the direct call of the same function.
 t_doc <- new_function(
   "t_doc",
-  function(x = arg_vec(type_double()), lo = arg_double(), hi = arg_double()) 1,
+  function(x = arg(type_vec(type_double())), lo = arg(type_double()), hi = arg(type_double())) 1,
   rules = list(rule(lo <= hi))
 )
 doc <- '{"$function": "benchtyped::t_doc", "arguments": {"x": [1, 2, 3], "lo": 0, "hi": 1}}'

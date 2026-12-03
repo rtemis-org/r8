@@ -84,7 +84,7 @@ test_that("new values convert, take defaults, and may be absent, as in a single 
   t <- field_types("fields2")
   x <- t$Interval(lo = 1, hi = 2, unit = "cm", n = 9L)
   # A whole double for an integer, and an integer for a double.
-  x[c("n", "hi")] <- list(4, 8L)
+  converted(x[c("n", "hi")] <- list(4, 8L))
   expect_identical(x$n, 4L)
   expect_identical(x$hi, 8)
   # NULL is the default, or absent.

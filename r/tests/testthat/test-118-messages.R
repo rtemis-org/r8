@@ -74,7 +74,7 @@ test_that("a constraint names the field in R, the requirement, and the value fou
       x = 0,
       s = "rbf",
       w = 1,
-      m = list(a = 1L),
+      m = c(a = 1L),
       k = K@Rbf(gamma = 1)
     ))
     bad <- sub('"type":"Rbf"', '"type":"Rbff"', json, fixed = TRUE)
@@ -167,12 +167,64 @@ test_that("an R object gets a hint for a lossless conversion", {
     e <- tryCatch(P(n = NA_integer_, s = "a"), error = identity)
     expect_match(
       conditionMessage(e),
-      "`n` [na_value]\n    Expected:   an integer\n    Received:   NA\n  Suggestion: admit a missing value with `type_option()` in the type",
+      "`n` [na_value]\n    Expected:   an integer\n    Received:   NA\n  Suggestion: give `NULL` for an absent value, which `type_option()` in the type admits",
       fixed = TRUE
     )
     expect_identical(
       e$problems$hint,
+      "give `NULL` for an absent value, which `type_option()` in the type admits"
+    )
+    # A field of type_option() given NA: the same suggestion, since its absent
+    # value is NULL.
+    O <- new_struct("O", fields = list(r = type_option(type_double())))
+    e <- tryCatch(O(r = NA_real_), error = identity)
+    expect_identical(e$problems$code, "na_value")
+    expect_identical(
+      e$problems$hint,
+      "give `NULL` for an absent value, which `type_option()` in the type admits"
+    )
+    expect_identical(O(r = NULL)$r, NULL)
+    # The same at a typed argument and a typed result, whose absent value is
+    # NULL too.
+    f <- new_function("f", function(x = arg(type_option(type_double()))) x)
+    e <- tryCatch(f(NA_real_), error = identity)
+    expect_identical(e$problems$code, "na_value")
+    expect_identical(
+      e$problems$hint,
+      "give `NULL` for an absent value, which `type_option()` in the type admits"
+    )
+    expect_identical(f(NULL), NULL)
+    g <- new_function(
+      "g",
+      function(x = arg(type_double())) NA_real_,
+      return_type = type_option(type_double())
+    )
+    e <- tryCatch(g(1), error = identity)
+    expect_identical(e$problems$code, "na_value")
+    expect_identical(
+      e$problems$hint,
+      "give `NULL` for an absent value, which `type_option()` in the type admits"
+    )
+    # A missing element of a vector of a type without type_option().
+    V <- new_struct("V", fields = list(v = type_vec(type_double())))
+    e <- tryCatch(V(v = c(1, NA)), error = identity)
+    expect_identical(e$problems$code, "missing_value")
+    expect_identical(
+      e$problems$hint,
       "admit a missing value with `type_option()` in the type"
+    )
+    # A missing cell of a column of a type without type_option().
+    e <- tryCatch(
+      r8to_raven(
+        data.frame(r = c(1, NA)),
+        types = list(r = type_double())
+      ),
+      error = identity
+    )
+    expect_match(
+      conditionMessage(e),
+      "admit a missing value with `type_option()` in the type",
+      fixed = TRUE
     )
     e <- tryCatch(P(n = 1L, s = factor("a")), error = identity)
     expect_match(
@@ -231,7 +283,7 @@ test_that("a rule violation in a map names the key or the item in R", {
       fields = list(m = type_btree_map(type_double())),
       rules = list(rule(all(m, .x > 0), id = "POS"))
     )
-    e <- tryCatch(H(m = list(a = 1, `2` = -1, `a/b` = -2)), error = identity)
+    e <- tryCatch(H(m = c(`2` = -1, a = 1, `a/b` = -2)), error = identity)
     expect_identical(e$problems$where, c('m[["2"]]', 'm[["a/b"]]'))
     expect_identical(e$problems$path, c("/m/2", "/m/a~1b"))
     expect_match(
@@ -265,17 +317,33 @@ test_that("list() is the empty map, and NULL stays absent", {
         oh = type_option(type_btree_map(type_double()))
       )
     )
-    v <- M(h = list(), o = list())
+    # An empty map converts no value: no message.
+    expect_no_message(v <- M(h = list(), o = list()), class = "r8_conversion")
     expect_length(v$h, 0L)
     expect_identical(names(v$o), character())
     expect_null(v$oh)
     expect_true(r8equal(v, r8from_json(M, r8to_json(v))))
-    v$h <- list()
+    expect_no_message(v$h <- list(), class = "r8_conversion")
     expect_length(v$h, 0L)
     for (x in list(numeric(), character())) {
       expect_error(M(h = x, o = list()), class = "r8_error_value_problems")
     }
     expect_error(M(h = NULL, o = list()), class = "r8_error_value_problems")
+  })
+})
+
+test_that("an empty vector in another storage converts no value", {
+  declare_in("msgemptyvec", {
+    V <- new_struct(
+      "V",
+      fields = list(d = type_vec(type_double()), n = type_vec(type_integer()))
+    )
+    expect_no_message(
+      v <- V(d = integer(), n = numeric()),
+      class = "r8_conversion"
+    )
+    expect_identical(v$d, numeric())
+    expect_identical(v$n, integer())
   })
 })
 
@@ -493,7 +561,7 @@ test_that("a call that no method serves names the nearest methods and what diffe
   declare_in("msgmiss", {
     sq <- new_function(
       "sq",
-      function(x = arg_double()) x^2,
+      function(x = arg(type_double())) x^2,
       return_type = type_double()
     )
     e <- tryCatch(r8map(diag(2), sq), error = identity)

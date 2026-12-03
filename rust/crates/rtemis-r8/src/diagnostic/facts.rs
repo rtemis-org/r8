@@ -42,7 +42,7 @@ pub enum Takes {
     Trait,
     /// A generic or a trait object.
     GenericOrTrait,
-    /// A named list of fields.
+    /// A list of fields, each member named once.
     NamedFields,
     /// A named list of the values of context fields.
     Context,
@@ -291,11 +291,13 @@ impl Takes {
             Takes::Value => "an R8 value",
             Takes::TypedFunction => "a typed function of new_function()",
             Takes::TypedFunctions => "a list of typed functions of new_function()",
-            Takes::RFunction => "a function written in R, such as function(x = arg_double()) x",
+            Takes::RFunction => {
+                "a function written in R, such as function(x = arg(type_double())) x"
+            }
             Takes::Function => "a function",
             Takes::Trait => "a trait object of new_trait()",
             Takes::GenericOrTrait => "a generic of generic() or a trait object",
-            Takes::NamedFields => "a named list of fields",
+            Takes::NamedFields => "a list of fields, each named once",
             Takes::Context => "a named list of the values of context fields",
             Takes::Table => {
                 "an R8 table (a value of a type that implements `R8::Table`), such as r8to_raven(data)"
@@ -376,7 +378,7 @@ impl Takes {
             Takes::Function => "a function",
             Takes::Trait => "a trait",
             Takes::GenericOrTrait => "a generic or a trait",
-            Takes::NamedFields => "a named list of fields",
+            Takes::NamedFields => "a list of fields, each named once",
             Takes::Context => "a named list of context fields",
             Takes::Table => "an R8 table",
             Takes::Tabular => "a data frame or an R8 table",

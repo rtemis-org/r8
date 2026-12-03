@@ -242,8 +242,24 @@ From <- function(source) {
 #' one error; a value of a table keeps the units and descriptions of the
 #' columns that the type does not declare.
 #'
+#' The changes of storage that the type determines, such as a whole double
+#' stored as an integer, are made without a message: the call names the type.
+#' The changes that `reorder_levels` and `round_to_microsecond` permit are
+#' stated in one message.
+#'
 #' @param x The value to convert.
 #' @param type An R8 type object.
+#' @param reorder_levels Logical: If TRUE, a factor whose levels are its
+#'   type's levels in another order is re-coded to the declared order, which a
+#'   message states (`levels_reordered`); otherwise it is refused
+#'   (`levels_order`).
+#' @param round_to_microsecond Logical: If TRUE, a date-time below the
+#'   microsecond is rounded to the nearest microsecond, a tie to the even
+#'   count, which a message states (`datetime_rounded`); otherwise it is
+#'   refused (`not_microsecond`).
+#' @param verbosity Integer [0, Inf): 0 writes no message and signals none, 1
+#'   the summary of the changes that the call makes to the values given,
+#'   grouped by kind, and 2 and above a line for each change.
 #'
 #' @return A value of `type`. A source without an impl raises
 #'   `r8_dispatch_error`, and an impl's result of another type
@@ -259,10 +275,21 @@ From <- function(source) {
 #' options(op)
 #'
 #' @export
-r8convert <- function(x, type) {
+r8convert <- function(
+  x,
+  type,
+  reorder_levels = FALSE,
+  round_to_microsecond = FALSE,
+  verbosity = 1L
+) {
   if (!inherits(type, "r8_type")) {
     refuse_argument("type", type, "type")
   }
+  verbosity <- verbosity_of(verbosity)
+  check_flag(reorder_levels, "reorder_levels")
+  check_flag(round_to_microsecond, "round_to_microsecond")
+  mode <- conversion_enter(verbosity)
+  on.exit(conversion_leave(mode), add = TRUE)
   target <- attr(type, "r8_name")
   r8 <- is_value(x)
   if (r8) {
@@ -306,7 +333,17 @@ r8convert <- function(x, type) {
   if (inherits(type, "r8_table_type") && is_tabular(x)) {
     given <- tabular_value(x)
     check_rownames(x)
-    return(table_new(target, given, type))
+    # R8's own conversion to the type named: explicit, under the permissions;
+    # an impl of `From` above is the code of its package.
+    explicit <- conversion_enter(
+      verbosity,
+      explicit = TRUE,
+      reorder_levels = reorder_levels,
+      round_to_microsecond = round_to_microsecond
+    )
+    out <- table_new(target, given, type, verbosity)
+    conversion_leave(explicit)
+    return(out)
   }
   r8_fail(
     "no_from_impl",
@@ -476,6 +513,13 @@ declare_conversion <- function(converter, source, fn, env) {
 }
 
 
+# %% .onUnload ----
+.onUnload <- function(libpath) {
+  removeTaskCallback(R8_COMMAND_END)
+  invisible(NULL)
+} # /R8::.onUnload
+
+
 # %% .onLoad ----
 .onLoad <- function(libname, pkgname) {
   list2env(r8_native_symbols(), envir = .r8_native)
@@ -507,6 +551,8 @@ declare_conversion <- function(converter, source, fn, env) {
   assign(".r8_c_native", .r8_native[["native"]], envir = ns)
   assign(".r8_c_value", .r8_native[["value"]], envir = ns)
   assign(".r8_c_previewing", .r8_native[["previewing"]], envir = ns)
+  assign(".r8_c_unheard", .r8_native[["unheard"]], envir = ns)
+  assign(".r8_c_heard", .r8_native[["heard"]], envir = ns)
   claim_namespace("R8", "R8")
   for (t in list(Display, Debug, Shape, PartialOrd, Print, Tabular, Table)) {
     register_trait(t, "R8")
