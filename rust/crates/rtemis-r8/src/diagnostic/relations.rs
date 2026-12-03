@@ -12,7 +12,7 @@
 
 use super::call::{call, hole, reference};
 use super::{Condition, PairKind, Received, Refusal, Severity, StateKind, Suggestion};
-use crate::problem::{Lit, Syntax};
+use crate::problem::{Lit, Syntax, and_list};
 
 /// Items separated by commas, the last after `or`.
 fn or_list(items: &[String]) -> String {
@@ -22,20 +22,6 @@ fn or_list(items: &[String]) -> String {
         [a, b] => format!("{a} or {b}"),
         _ => format!(
             "{}, or {}",
-            items[..items.len() - 1].join(", "),
-            items[items.len() - 1]
-        ),
-    }
-}
-
-/// Items separated by commas, the last after `and`.
-fn and_list(items: &[String]) -> String {
-    match items {
-        [] => String::new(),
-        [a] => a.clone(),
-        [a, b] => format!("{a} and {b}"),
-        _ => format!(
-            "{}, and {}",
             items[..items.len() - 1].join(", "),
             items[items.len() - 1]
         ),

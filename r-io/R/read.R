@@ -261,7 +261,7 @@ r8read_table <- function(
     R8::.message(read[["message"]], "R8io::read_table")
   }
   out <- if (is.null(type) || !inherits(type, "r8_type")) {
-    raven_of_read(read[["columns"]], columns)
+    raven_of_read(read[["columns"]])
   } else {
     do.call(type, read[["columns"]])
   }
@@ -275,55 +275,19 @@ r8read_table <- function(
 # %% raven_of_read ----
 #' A raven of the columns that a read gives
 #'
-#' A raven's column of doubles is finite; a declared column whose type admits
-#' infinite values or NaN admits them in the raven too.
+#' Each column has the type of its R vector, which for doubles admits `Inf` and
+#' `NaN`; a table type given to the read is checked against the raven by
+#' `R8::r8validate()`.
 #'
 #' @param columns Named list: The columns.
-#' @param declared What `declared_columns()` gives, or `NULL`.
 #'
 #' @return A [R8::Raven].
 #'
 #' @keywords internal
 #' @noRd
-raven_of_read <- function(columns, declared) {
-  types <- declared[["types"]]
-  flags <- list()
-  for (k in intersect(names(types), names(columns))) {
-    t <- unclass(types[[k]])
-    if (identical(t[["kind"]], "option")) {
-      t <- unclass(t[["inner"]])
-    }
-    if (
-      identical(t[["kind"]], "double") &&
-        (isTRUE(t[["infinite"]]) || isTRUE(t[["nan"]]))
-    ) {
-      flags[[k]] <- R8::type_double(
-        infinite = isTRUE(t[["infinite"]]),
-        nan = isTRUE(t[["nan"]])
-      )
-    }
-  }
-  if (length(flags) == 0L) {
-    return(do.call(R8::Raven, columns))
-  }
-  R8::r8to_raven(frame_of(columns), types = flags)
+raven_of_read <- function(columns) {
+  do.call(R8::Raven, columns)
 } # /R8.io::raven_of_read
-
-
-# %% frame_of ----
-#' A data frame of columns of one length, without a copy
-#'
-#' @param columns Named list: The columns, at least one.
-#'
-#' @return A data frame.
-#'
-#' @keywords internal
-#' @noRd
-frame_of <- function(columns) {
-  attr(columns, "row.names") <- .set_row_names(length(columns[[1L]]))
-  class(columns) <- "data.frame"
-  columns
-} # /R8.io::frame_of
 
 
 # %% r8check_file ----

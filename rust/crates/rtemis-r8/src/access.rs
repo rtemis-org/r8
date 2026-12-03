@@ -891,13 +891,14 @@ pub fn concrete<'a, A: Access<'a>>(
 
 /// The effective type of column `i` of a table whose metadata is `meta`: the
 /// type that the column stores, or else its default, the type `declared` of a
-/// column that the table's type declares ([`crate::metadata::declared_default`];
-/// a declared `type_factor_open()` itself where the column stores no levels)
-/// and the default of its kind for any other, which the host gives from the
-/// column's cells ([`Access::column_kind`]). The one accessor of a column's
-/// type for validation, rules, schemas, equality, the hash, records, and
-/// documents. An error is a column that no kind holds, or a factor column
-/// that stores no type: a factor's type states its levels.
+/// column that the table's type declares, and the default of its kind for any
+/// other, which the host gives from the column's cells
+/// ([`Access::column_kind`]). The one accessor of a column's type for
+/// validation, rules, schemas, equality, the hash, records, and documents. An
+/// open column's type is the open type, `type_factor_open()` or
+/// `type_posixct_open()`, whether declared or stored: the value's cells hold
+/// its levels or its zone. An error is a column that no kind holds, or a
+/// factor column that stores no type: a factor's type states its levels.
 /// spec: R8/class-system#table-metadata
 pub fn column_type<'m, 'a, A: Access<'a>>(
     meta: &'m TableMetadata,
@@ -911,9 +912,7 @@ pub fn column_type<'m, 'a, A: Access<'a>>(
         return Ok(Cow::Borrowed(t));
     }
     let default = match declared {
-        // A declared `type_factor_open()` column that stores no levels reads
-        // them from its cells.
-        Some(d) => Some(crate::metadata::declared_default(d).unwrap_or(Cow::Borrowed(d))),
+        Some(d) => Some(Cow::Borrowed(d)),
         None => v.column_kind(name, cells)?.default_type().map(Cow::Owned),
     };
     default.ok_or_else(|| {
@@ -1978,11 +1977,7 @@ impl<'a, N: Node<'a> + std::fmt::Debug> Access<'a> for JsonOf<N> {
             let ty = (!declared)
                 .then(|| self.listed_type(name).ok().flatten())
                 .flatten();
-            let default = ty
-                .as_ref()
-                .and_then(ColumnKind::of)
-                .and_then(ColumnKind::default_type);
-            b.push(ty, default.as_ref(), facts);
+            b.push(ty, facts);
         }
         Ok(Cow::Owned(b.finish()))
     }

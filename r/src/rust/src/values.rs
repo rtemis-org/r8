@@ -649,6 +649,15 @@ impl Encoder<'_> {
         };
         let list = x.as_list().unwrap();
         let names = crate::utf8::names(x).unwrap_or_default();
+        // A table value's extra column has the type its metadata stores, and
+        // otherwise that of its vector. spec: R8/class-system#table-metadata
+        let meta =
+            crate::value::table_metadata(unsafe { x.get() }).filter(|m| m.len() == names.len());
+        let stored = |name: &str| {
+            let m = meta?;
+            let i = names.iter().position(|n| n == name)?;
+            m.stored(i).cloned()
+        };
         let mut m = Map::new();
         m.insert("$length".into(), Value::from(n));
         let mut extra_types = Map::new();
@@ -657,7 +666,7 @@ impl Encoder<'_> {
             let declared = columns.iter().find(|c| c.field().name.as_str() == name);
             let ft = match declared {
                 Some(c) => c.field().ty.clone(),
-                None if open => match infer_column(&col) {
+                None if open => match stored(name).or_else(|| infer_column(&col)) {
                     Some(t) => {
                         extra_types.insert(name.to_string(), serde_json::to_value(&t).unwrap());
                         t
@@ -1328,7 +1337,26 @@ impl Decoder<'_> {
         let rows = crate::rview::list_rows(unsafe { df.get() });
         df = List::from_values(at.iter().map(|&i| cols[i].clone())).into();
         let names: Vec<&str> = at.iter().map(|&i| listed[i].as_str()).collect();
-        unsafe { crate::table::value(name, df.get(), &names, facts.get(), self.lookup, rows) }
+        // The metadata of the value: each extra column's type as `$columns`
+        // lists it, which the builder stores where it differs from the
+        // default of its kind, and the facts of `$facts`.
+        // spec: R8/class-system#table-metadata
+        let mut facts = crate::rview::facts_by_name(unsafe { facts.get() });
+        let extra = v.get("$columns");
+        let mut b = rtemis_r8::metadata::TableMetadata::builder(names.len());
+        for k in &names {
+            if def.columns.iter().any(|c| c.name.as_str() == *k) {
+                b.push(None, Default::default());
+                continue;
+            }
+            let ty = extra
+                .and_then(|t| t.get(k))
+                .map(|t| t.with_value(|x| <FieldType as serde::Deserialize>::deserialize(x)))
+                .transpose()
+                .map_err(|e| fail(e.to_string()))?;
+            b.push(ty, facts.remove(*k).unwrap_or_default());
+        }
+        unsafe { crate::table::value(name, df.get(), &names, b.finish(), self.lookup, rows) }
     }
 
     fn json<'a, N: Node<'a>>(&self, v: N) -> Result<Robj> {
@@ -1957,7 +1985,7 @@ fn r8_resolve_value(fields: Robj, type_name: crate::utf8::Utf8) -> Result<List> 
             &def.fields,
             lookup,
             f,
-            crate::rview::RView::Draft(ws, ""),
+            crate::rview::RView::Draft(ws, "", None),
         ) {
             Ok(Some(x)) => {
                 let r = match x {
@@ -2012,7 +2040,12 @@ fn r8_resolve_value(fields: Robj, type_name: crate::utf8::Utf8) -> Result<List> 
             return Ok(list!(errors = errors_list(&errors)));
         }
         let problems = crate::construct::with_cache(|cache| {
-            crate::checks::validate_access(crate::rview::RView::Draft(ws, ""), &q, lookup, cache)
+            crate::checks::validate_access(
+                crate::rview::RView::Draft(ws, "", None),
+                &q,
+                lookup,
+                cache,
+            )
         });
         if !problems.is_empty() {
             return Ok(list!(errors = errors_list(&problems)));
@@ -2048,7 +2081,7 @@ fn r8_check_object(x: Robj, columns: Robj, r#type: Robj, name: crate::utf8::Utf8
                 let v = crate::rview::RView::Whole(xs);
                 return validate_field_access(v, &ty, lookup, cache);
             }
-            let v = crate::rview::RView::Draft(columns, "");
+            let v = crate::rview::RView::Draft(columns, "", None);
             match &ty {
                 FieldType::Named { name } => validate_access(v, name, lookup, cache),
                 ty => validate_field_access(v, ty, lookup, cache),

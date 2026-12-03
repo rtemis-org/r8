@@ -590,7 +590,7 @@
             "kind"
           ],
           "additionalProperties": false,
-          "description": "`type_posixct_open()`: an instant of a stated or an unset zone, held\nunset; the declaration states that the zone is not part of the value.\nspec: R8/class-system#ir-document"
+          "description": "`type_posixct_open()`: an instant of a stated or an unset zone, which\nkeeps its zone; the declaration states that the zone is not part of\nthe type, so equality and the hash compare the instants.\nspec: R8/class-system#ir-document"
         },
         {
           "type": "object",

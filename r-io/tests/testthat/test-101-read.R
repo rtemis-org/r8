@@ -49,6 +49,31 @@ test_that("a file without a type has the types that all its cells have", {
   expect_identical(x$big, "9007199254740993")
 })
 
+test_that("a raven of a read stores the types of its vectors and no other", {
+  f <- file_of(
+    "age,x,flag,seen,at,note",
+    "40,1,TRUE,2024-01-31,2024-01-31T10:00:00Z,a",
+    ",2.5,false,2024-02-29,2024-01-31 11:00:00+01:00,"
+  )
+  x <- r8read_table(f)
+  # A raven of the same vectors has the same metadata: each column of R's own
+  # type stores no type, and the date-time stores its zone.
+  same <- do.call(R8::Raven, as.list(x))
+  expect_identical(serialize(x, NULL), serialize(same, NULL))
+  expect_identical(R8::r8hash(x), R8::r8hash(same))
+  expect_identical(
+    R8::r8columns(x)$type,
+    c(
+      "optional integer",
+      "optional double [-Inf, Inf] or NaN",
+      "optional logical",
+      "optional date",
+      "optional date-time in UTC",
+      "optional character"
+    )
+  )
+})
+
 test_that("a file is read as a declared type", {
   T <- labs_type()
   f <- file_of(labs_lines[1:2])

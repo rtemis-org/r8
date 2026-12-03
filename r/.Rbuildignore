@@ -34,3 +34,5 @@
 ^_pkgdown\.yml$
 ^pkgdown$
 ^docs$
+^inst/skills$
+^tests/testthat/test-801-skill\.R$

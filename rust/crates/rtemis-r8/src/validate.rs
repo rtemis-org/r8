@@ -1329,12 +1329,17 @@ impl<'l> Validator<'l, '_> {
                 }
             }
         }
+        // Levels equal to the declared ones, the common case, are compared in
+        // order, without a set: every level is known.
+        let same = declared.is_some_and(|d| {
+            d.len() == f.levels.len() && d.iter().zip(&f.levels).all(|(a, b)| **a == **b)
+        });
         let known: Vec<bool> = match declared {
-            Some(d) => {
+            Some(d) if !same => {
                 let d: HashSet<&str> = d.iter().map(|l| &**l).collect();
                 f.levels.iter().map(|l| d.contains(l.as_ref())).collect()
             }
-            None => vec![true; f.levels.len()],
+            _ => Vec::new(),
         };
         let all_known = known.iter().all(|&k| k);
         let k = f.levels.len();
@@ -1371,7 +1376,7 @@ impl<'l> Validator<'l, '_> {
                         ),
                         0 if reported => {}
                         c if (c as u32).wrapping_sub(1) < k as u32 => {
-                            if !known[c as usize - 1] {
+                            if !all_known && !known[c as usize - 1] {
                                 let found = &*f.levels[c as usize - 1];
                                 let all = declared.unwrap_or_default();
                                 let suggestion =
@@ -1594,13 +1599,10 @@ impl<'l> Validator<'l, '_> {
             let f = c.field();
             match index.get(f.name.as_str()) {
                 Some(&(i, x)) => {
-                    // A declared column's type is its stored type where the
-                    // declaration admits it as the value's own, and otherwise
-                    // the declared type, whose check reports what is wrong.
+                    // A declared column's type is its declaration, and the
+                    // column stores none: an open column's cells hold its
+                    // levels or its zone.
                     let ty = match meta.stored(i) {
-                        Some(st) if crate::metadata::specializes(&f.ty, st) => {
-                            std::borrow::Cow::Borrowed(st)
-                        }
                         Some(st) => {
                             self.error(
                                 "column_type",
@@ -1614,8 +1616,7 @@ impl<'l> Validator<'l, '_> {
                             );
                             continue;
                         }
-                        None => crate::metadata::declared_default(&f.ty)
-                            .unwrap_or(std::borrow::Cow::Borrowed(&f.ty)),
+                        None => std::borrow::Cow::Borrowed(&f.ty),
                     };
                     cells.push((f.name.as_str(), ty, c.unique(), x));
                 }

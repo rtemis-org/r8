@@ -726,7 +726,8 @@ problems_data <- function(errors) {
 #' @param closing Optional character: Suggestions of the site, each beginning
 #'   with its action, after those that the problems decide.
 #' @param flags Optional character \{"raven", "calc"\}: Where a table's extra
-#'   columns of doubles were made, whose non-finite values a closing admits.
+#'   columns of doubles took a type that refuses non-finite values, which a
+#'   closing admits: `r8to_raven(x, types = )` or `calc(type = )`.
 #' @param column,column_of Optional character: The column that an assignment
 #'   replaces, and the type of its table, whose declared column a closing
 #'   names.

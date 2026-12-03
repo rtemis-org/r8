@@ -178,7 +178,8 @@ table_new <- function(qname, given, type) {
     given[["columns"]],
     qname,
     given[["own"]],
-    given[["facts"]]
+    given[["facts"]],
+    NULL
   )
   if (
     inherits(res, "r8_problems") &&
@@ -189,7 +190,8 @@ table_new <- function(qname, given, type) {
       given[["columns"]],
       qname,
       given[["own"]],
-      given[["facts"]]
+      given[["facts"]],
+      NULL
     )
   }
   if (inherits(res, "r8_problems")) {
@@ -199,7 +201,6 @@ table_new <- function(qname, given, type) {
       "",
       inputs = given[["columns"]],
       table = TRUE,
-      flags = "raven",
       fun = qname
     )
   }
@@ -256,7 +257,7 @@ calc_flags <- function(type, arg, nan = TRUE) {
 #' @keywords internal
 #' @noRd
 raven_of <- function(columns, facts) {
-  res <- r8_table_new(columns, "R8::Raven", FALSE, facts)
+  res <- r8_table_new(columns, "R8::Raven", FALSE, facts, NULL)
   if (inherits(res, "r8_problems")) {
     construct_error(
       res,
@@ -518,17 +519,23 @@ default_rownames <- function(x) {
 #' of `Tabular`. An R8 table keeps the units and the descriptions of its columns.
 #' Each column of a raven has the type of its R vector: optional; a factor of
 #' its levels, in their order, and its ordered flag; a date-time of its zone,
-#' or of an unset zone; and, for doubles, admitting `Inf` and `NaN`. A table
-#' holds no row names:
-#' `r8to_raven()` takes a data frame whose row names are the default integers,
-#' the compact form or `1:n`, refuses any other, and keeps them in a new first
-#' column, or drops them. `do.call(Raven, cols)` takes a named list of columns.
+#' or of an unset zone; and, for doubles, admitting `Inf` and `NaN`. `types`
+#' gives a column another column type, such as `type_option(type_double())`,
+#' which refuses `Inf` and `NaN`, or `type_factor_open()`, a factor of any
+#' levels; the column's cells are checked against it, and the raven keeps it
+#' through operations, documents, and saved values. A type equal to that of the
+#' vector's kind, such as `type_r_double()`, is the type the column has without
+#' it. A table holds no row names: `r8to_raven()` takes a data frame whose row
+#' names are the default integers, the compact form or `1:n`, refuses any
+#' other, and keeps them in a new first column, or drops them.
+#' `do.call(Raven, cols)` takes a named list of columns.
 #'
 #' @param x A value of `type_dyn(Tabular)`: a data frame or an R8 table.
 #' @param rownames_to Optional Character: The name of a new first column that
 #'   holds the row names, as R stores them.
 #' @param drop_rownames Logical: Drop row names other than the default integers.
-#' @param types Optional named list: A field type for each column by name.
+#' @param types Optional named list: A column type for each column by name: a
+#'   scalar, a factor, or `type_option()` of one.
 #'
 #' @return A value of `R8::Raven`.
 #'
@@ -537,6 +544,12 @@ default_rownames <- function(x) {
 #' r8to_raven(mtcars, rownames_to = "model")
 #' r8to_raven(iris[51:53, ], drop_rownames = TRUE)
 #' r8to_raven(data.frame(ratio = c(1, Inf, NaN)))
+#' r8columns(
+#'   r8to_raven(
+#'     data.frame(ratio = c(0.5, NA), grade = factor(c("b", "a"))),
+#'     types = list(ratio = type_option(type_double()), grade = type_factor_open())
+#'   )
+#' )
 #'
 #' @export
 r8to_raven <- function(
@@ -613,10 +626,10 @@ check_rownames <- function(x) {
 
 
 # %% check_types ----
-#' Refuse an argument `types` of r8to_raven() that is not a named list of field
-#' types
+#' Refuse an argument `types` of r8to_raven() that is not a named list of
+#' column types
 #'
-#' @param types Optional named list: A field type for each column by name.
+#' @param types Optional named list: A column type for each column by name.
 #'
 #' @return `types`.
 #'
@@ -636,11 +649,11 @@ check_types <- function(types) {
       !all(nzchar(keys)) ||
       anyDuplicated(keys) > 0L
   ) {
-    refuse_argument("types", types, "flags_types")
+    refuse_argument("types", types, "column_types")
   }
   for (k in keys) {
-    if (!inherits(types[[k]], "r8_field_type")) {
-      refuse_argument(paste0("types$", k), types[[k]], "field_type")
+    if (!r8_is_column_type(types[[k]])) {
+      refuse_argument(paste0("types$", backtick(k)), types[[k]], "column_type")
     }
   }
   types
@@ -651,8 +664,9 @@ check_types <- function(types) {
 #' A raven of the columns of a tabular value
 #'
 #' @param given List: As `tabular_value()` gives it.
-#' @param types Optional named list: A field type for each column by name, from
-#'   `check_types()`.
+#' @param types Optional named list: A column type for each column by name,
+#'   from `check_types()`, which the raven stores where it differs from the
+#'   default of the column's kind.
 #'
 #' @return A value of `R8::Raven`.
 #'
@@ -666,7 +680,8 @@ raven_from <- function(given, types) {
     given[["columns"]],
     "R8::Raven",
     given[["own"]],
-    given[["facts"]]
+    given[["facts"]],
+    types
   )
   if (inherits(res, "r8_problems")) {
     construct_error(
@@ -1614,7 +1629,7 @@ r8set <- function(x, columns, by = NULL, n_threads = NULL) {
     finite <- logical(length(keys))
     finite[computed] <- res[["finite"]]
   }
-  res <- r8_table_set(x, keys, unname(columns), NULL, finite)
+  res <- r8_table_set(x, keys, unname(columns), finite)
   if (!is_value(res)) {
     if (inherits(res, "r8_problems")) {
       construct_error(
@@ -1623,7 +1638,7 @@ r8set <- function(x, columns, by = NULL, n_threads = NULL) {
         "",
         inputs = columns,
         assign_op = "r8set",
-        flags = if (any(computed)) "calc" else "raven",
+        flags = if (any(computed)) "calc",
         column = if (length(keys) == 1L) keys,
         column_of = value_type(x)
       )

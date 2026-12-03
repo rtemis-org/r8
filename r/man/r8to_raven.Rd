@@ -14,7 +14,8 @@ holds the row names, as R stores them.}
 
 \item{drop_rownames}{Logical: Drop row names other than the default integers.}
 
-\item{types}{Optional named list: A field type for each column by name.}
+\item{types}{Optional named list: A column type for each column by name: a
+scalar, a factor, or \code{type_option()} of one.}
 }
 \value{
 A value of \code{R8::Raven}.
@@ -25,16 +26,27 @@ a tibble, a data.table, an R8 table, or an object of another class with an impl
 of \code{Tabular}. An R8 table keeps the units and the descriptions of its columns.
 Each column of a raven has the type of its R vector: optional; a factor of
 its levels, in their order, and its ordered flag; a date-time of its zone,
-or of an unset zone; and, for doubles, admitting \code{Inf} and \code{NaN}. A table
-holds no row names:
-\code{r8to_raven()} takes a data frame whose row names are the default integers,
-the compact form or \code{1:n}, refuses any other, and keeps them in a new first
-column, or drops them. \code{do.call(Raven, cols)} takes a named list of columns.
+or of an unset zone; and, for doubles, admitting \code{Inf} and \code{NaN}. \code{types}
+gives a column another column type, such as \code{type_option(type_double())},
+which refuses \code{Inf} and \code{NaN}, or \code{type_factor_open()}, a factor of any
+levels; the column's cells are checked against it, and the raven keeps it
+through operations, documents, and saved values. A type equal to that of the
+vector's kind, such as \code{type_r_double()}, is the type the column has without
+it. A table holds no row names: \code{r8to_raven()} takes a data frame whose row
+names are the default integers, the compact form or \code{1:n}, refuses any
+other, and keeps them in a new first column, or drops them.
+\code{do.call(Raven, cols)} takes a named list of columns.
 }
 \examples{
 r8to_raven(iris)
 r8to_raven(mtcars, rownames_to = "model")
 r8to_raven(iris[51:53, ], drop_rownames = TRUE)
 r8to_raven(data.frame(ratio = c(1, Inf, NaN)))
+r8columns(
+  r8to_raven(
+    data.frame(ratio = c(0.5, NA), grade = factor(c("b", "a"))),
+    types = list(ratio = type_option(type_double()), grade = type_factor_open())
+  )
+)
 
 }

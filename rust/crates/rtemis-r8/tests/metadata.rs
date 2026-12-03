@@ -8,7 +8,7 @@ use std::path::Path;
 
 use rtemis_r8::access::ColumnFacts;
 use rtemis_r8::ir::{Bound, CharacterType, DoubleType, FieldType, IntegerType};
-use rtemis_r8::metadata::{ColumnKind, TableMetadata};
+use rtemis_r8::metadata::TableMetadata;
 use rtemis_r8::record::{self, RecordError};
 
 fn opt(t: FieldType) -> FieldType {
@@ -54,59 +54,44 @@ fn facts(
 /// stricter double; factors of reordered levels and of the ordered flag; a
 /// stated zone; and facts of each member.
 fn sample() -> TableMetadata {
-    let columns: Vec<(Option<FieldType>, ColumnKind, ColumnFacts)> = vec![
-        (None, ColumnKind::Double, ColumnFacts::default()),
-        (
-            Some(opt(finite())),
-            ColumnKind::Double,
-            facts(Some("mmHg"), None, None, None),
-        ),
+    let columns: Vec<(Option<FieldType>, ColumnFacts)> = vec![
+        (None, ColumnFacts::default()),
+        (Some(opt(finite())), facts(Some("mmHg"), None, None, None)),
         (
             Some(opt(factor(&["neg", "pos"], false))),
-            ColumnKind::Factor { ordered: false },
             ColumnFacts::default(),
         ),
         (
             Some(opt(factor(&["pos", "neg"], false))),
-            ColumnKind::Factor { ordered: false },
             facts(None, Some("the result"), None, Some("Result")),
         ),
         (
             Some(opt(factor(&["lo", "mid", "hi"], true))),
-            ColumnKind::Factor { ordered: true },
             ColumnFacts::default(),
         ),
         (
             Some(opt(FieldType::Posixct {
                 zone: Some("Asia/Tokyo".into()),
             })),
-            ColumnKind::DateTime,
             ColumnFacts::default(),
         ),
         (
             Some(opt(FieldType::Posixct { zone: None })),
-            ColumnKind::DateTime,
             ColumnFacts::default(),
         ),
         (
             Some(FieldType::Character(CharacterType::default())),
-            ColumnKind::Character,
             facts(None, None, Some("site"), None),
         ),
-        (
-            Some(opt(finite())),
-            ColumnKind::Double,
-            ColumnFacts::default(),
-        ),
+        (Some(opt(finite())), ColumnFacts::default()),
         (
             Some(opt(FieldType::Integer(IntegerType::default()))),
-            ColumnKind::Integer,
             ColumnFacts::default(),
         ),
     ];
     let mut b = TableMetadata::builder(columns.len());
-    for (ty, kind, f) in columns {
-        b.push(ty, kind.default_type().as_ref(), f);
+    for (ty, f) in columns {
+        b.push(ty, f);
     }
     b.finish()
 }
@@ -160,7 +145,7 @@ fn every_structure_round_trips() {
     for count in [300usize, 70_000] {
         let mut b = TableMetadata::builder(count);
         for i in 0..count {
-            b.push(Some(at_least(i as f64)), None, ColumnFacts::default());
+            b.push(Some(at_least(i as f64)), ColumnFacts::default());
         }
         let m = b.finish();
         let bytes = record::encode_table_metadata(&m);
@@ -182,7 +167,7 @@ fn a_structure_has_one_encoding() {
     let n = 490_000;
     let mut b = TableMetadata::builder(n);
     for _ in 0..n {
-        b.push(Some(finite()), None, ColumnFacts::default());
+        b.push(Some(finite()), ColumnFacts::default());
     }
     let m = b.finish();
     assert_eq!(m.types(), &[finite()]);

@@ -499,7 +499,7 @@ fn r8_ft_posixct(zone: Robj) -> Robj {
     )
 }
 
-/// `type_posixct_open()`: an instant in any zone, held unset.
+/// `type_posixct_open()`: an instant in any zone, which keeps its zone.
 /// spec: R8/class-system#ir-document
 /// @keywords internal
 /// @noRd
@@ -674,6 +674,33 @@ fn r8_ft_vec(r#type: Robj, min_length: Robj, max_length: Robj, unique: Robj) -> 
             e,
         )
     })
+}
+
+/// `type_r_logical()` and its kin: the type that a raven's column of R's vector
+/// of the kind `kind` has when no type is given, the default of the kind
+/// (`rtemis_r8::metadata::ColumnKind::default_type()`), which a column stores as
+/// no type. spec: R8/class-system#table-metadata
+///
+/// @param kind Character: `"logical"`, `"integer"`, `"double"`, `"character"`,
+///   or `"date"`.
+/// @return An `r8_field_type`.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_ft_r(kind: &str) -> extendr_api::Result<Robj> {
+    use rtemis_r8::metadata::ColumnKind;
+    let k = match kind {
+        "logical" => ColumnKind::Logical,
+        "integer" => ColumnKind::Integer,
+        "double" => ColumnKind::Double,
+        "character" => ColumnKind::Character,
+        "date" => ColumnKind::Date,
+        other => return Err(Error::Other(format!("no column kind `{other}`"))),
+    };
+    let t = k
+        .default_type()
+        .ok_or_else(|| Error::Other(format!("the kind `{kind}` has no default")))?;
+    Ok(field_type_list(&t))
 }
 
 /// `type_option()`.
@@ -1385,6 +1412,7 @@ extendr_module! {
     fn r8_ft_posixct_open;
     fn r8_ft_vec;
     fn r8_ft_option;
+    fn r8_ft_r;
     fn r8_ft_map;
     fn r8_ft_matrix;
     fn r8_rule;

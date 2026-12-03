@@ -318,8 +318,7 @@ test_that("r8sort() orders the rows, NaN and then missing cells last", {
       f = factor(c("lo", "hi", NA, "lo", "mid", "hi"), c("lo", "mid", "hi")),
       l = c(TRUE, FALSE, NA, TRUE, FALSE, TRUE),
       t = as.Date("2020-01-01") + c(5, 1, NA, 0, 2, 2)
-    ),
-    types = list(d = type_double(nan = TRUE))
+    )
   )
   by <- function(...) r8sort(x, ...)$row
   # NaN orders after the numbers and before the missing cells, in both
@@ -382,7 +381,7 @@ test_that("r8sort() gives R's order, NaN before NA, with ties in the order they 
     b = sample(c(NA, -3:3), n, TRUE),
     s = sample(c(NA, "x", "yy", "Z", "zz"), n, TRUE)
   )
-  r <- r8to_raven(d, types = list(a = type_double(infinite = TRUE, nan = TRUE)))
+  r <- r8to_raven(d)
   same <- function(by, descending = NULL) {
     o <- r_order(lapply(by, function(k) d[[k]]), by %in% descending)
     expect_identical(r8sort(r, by, descending)$row, o)
@@ -410,7 +409,7 @@ test_that("long columns are in R's order, NaN before NA", {
     id = sprintf("id-%07d", sample.int(n)),
     s = sample(c(NA, "", "a", "ab", "\u00e9", strrep("x", 30)), n, TRUE)
   )
-  r <- r8to_raven(d, types = list(b = type_double(infinite = TRUE, nan = TRUE)))
+  r <- r8to_raven(d)
   same <- function(by, descending = NULL) {
     o <- r_order(unname(as.list(d[by])), by %in% descending)
     expect_identical(r8sort(r, by, descending)$row, o)
@@ -430,10 +429,7 @@ test_that("long columns are in R's order, NaN before NA", {
   x <- c(runif(n - 2), NA, NaN)
   expect_identical(
     r8sort(
-      r8to_raven(
-        data.frame(x = x, row = seq_len(n)),
-        types = list(x = type_double(nan = TRUE))
-      ),
+      r8to_raven(data.frame(x = x, row = seq_len(n))),
       "x"
     )$row,
     c(order(x[seq_len(n - 2L)]), as.integer(n), as.integer(n) - 1L)

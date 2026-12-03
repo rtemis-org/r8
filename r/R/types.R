@@ -256,11 +256,13 @@ type_posixct <- function(zone = NULL) {
 # %% type_posixct_open ----
 #' Date-time field type of any zone
 #'
-#' An instant of a stated or an unset zone, which R8 holds unset: the
-#' declaration states that the zone is not part of the value. A value of any
-#' zone is accepted with its instants unchanged, and its stored `tzone` is
-#' `""`, or none where the value has none. In a dispatched position, a
-#' date-time type of any zone names the class `POSIXct`.
+#' An instant of a stated or an unset zone: the declaration states that the
+#' zone is not part of the type. A value of any zone is accepted with its
+#' instants and its `tzone` unchanged, or no `tzone` where the value has none.
+#' Equality and the hash compare the instants without the zone, and `rbind()`
+#' of open columns of two zones is refused, as it is for stated zones. In a
+#' dispatched position, a date-time type of any zone names the class
+#' `POSIXct`.
 #'
 #' @return An `r8_field_type`.
 #'
@@ -508,6 +510,61 @@ type_vec <- function(
 type_option <- function(type) {
   declared(r8_ft_option(type))
 } # /R8::type_option
+
+
+# %% type_r ----
+#' R's own column types
+#'
+#' The type that a raven's column of R's vector of each kind has when no type
+#' is given ([r8to_raven()]): `type_option()` of a logical, an integer, a
+#' double that admits `Inf` and `NaN`, a character of any text, or a date. A
+#' column of one of these types stores no type, so
+#' `r8to_raven(x, types = list(v = type_r_double()))` is `r8to_raven(x)`.
+#' A factor's type states its levels ([type_factor()]) and a date-time's its
+#' zone ([type_posixct()]), so neither kind has a constructor here. Messages,
+#' prints, and the R source that R8 writes state the type itself, such as
+#' `optional double [-Inf, Inf] or NaN`. Each is a field type like any other:
+#' `type_r_double()` admits a missing value, `type_double()` does not.
+#'
+#' @return An `r8_field_type`.
+#'
+#' @examples
+#' type_r_double()
+#' d <- data.frame(x = c(1, NA, Inf))
+#' r8equal(r8to_raven(d, types = list(x = type_r_double())), r8to_raven(d))
+#'
+#' @name type_r
+NULL
+
+#' @rdname type_r
+#' @export
+type_r_logical <- function() {
+  r8_ft_r("logical")
+} # /R8::type_r_logical
+
+#' @rdname type_r
+#' @export
+type_r_integer <- function() {
+  r8_ft_r("integer")
+} # /R8::type_r_integer
+
+#' @rdname type_r
+#' @export
+type_r_double <- function() {
+  r8_ft_r("double")
+} # /R8::type_r_double
+
+#' @rdname type_r
+#' @export
+type_r_character <- function() {
+  r8_ft_r("character")
+} # /R8::type_r_character
+
+#' @rdname type_r
+#' @export
+type_r_date <- function() {
+  r8_ft_r("date")
+} # /R8::type_r_date
 
 
 # %% type_btree_map ----

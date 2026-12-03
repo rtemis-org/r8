@@ -11,7 +11,10 @@ use extendr_api::{Error, Result, SEXP};
 use extendr_ffi::{
     R_NilValue, Rf_allocVector, Rf_protect, Rf_unprotect, SET_STRING_ELT, SEXPTYPE, VECTOR_ELT,
 };
+use std::sync::Arc;
+
 use rtemis_r8::ir::{TypeDef, VariantKind};
+use rtemis_r8::metadata::TableMetadata;
 use rtemis_r8::name::QualifiedName;
 use rtemis_r8::rules::{DocumentSet, TypeLookup};
 use rtemis_r8::update::Effect;
@@ -43,7 +46,7 @@ const ID_DECLARATION: isize = 3;
 const ID_RECORD: isize = 5;
 const ID_STAMP: isize = 6;
 const ID_BASE: isize = 7;
-const ID_FACTS: isize = 8;
+const ID_METADATA: isize = 8;
 
 /// Receives the functions of `value.c` from `R_init_R8()`.
 ///
@@ -350,18 +353,162 @@ unsafe fn symbols(text: &str) -> SEXP {
 }
 
 /// The identity of a value of the registered table `q` whose columns are
-/// `names`, a character vector, and whose extra columns have the facts `facts`, a
-/// named list or `NULL`; unprotected.
+/// `names`, a character vector, and whose metadata is `meta`; unprotected. A
+/// table whose columns store no type and no fact holds no metadata, and one of
+/// the columns that its type declares, all of them and no other, has the
+/// identity of its type.
+/// spec: R8/class-system#table-metadata
 pub(crate) fn table_identity(
     q: &QualifiedName,
     names: SEXP,
-    facts: SEXP,
+    meta: Arc<TableMetadata>,
     lookup: &dyn TypeLookup,
 ) -> std::result::Result<SEXP, (&'static str, String)> {
     let base = identity(q, None, lookup)?;
     let f: unsafe extern "C" fn(SEXP, SEXP, SEXP) -> SEXP =
         unsafe { std::mem::transmute(loaded(&TABLE)) };
-    Ok(unsafe { f(base, names, facts) })
+    let held = !(meta.stores_nothing() && !meta.has_facts());
+    unsafe {
+        let p = Rf_protect(if held {
+            metadata_pointer(meta)
+        } else {
+            R_NilValue
+        });
+        let id = f(base, names, p);
+        Rf_unprotect(1);
+        Ok(id)
+    }
+}
+
+/// The tag of an external pointer to a table's metadata.
+fn metadata_tag() -> SEXP {
+    unsafe { extendr_ffi::Rf_install(c"r8_table_metadata".as_ptr()) }
+}
+
+/// An external pointer that holds a reference to `meta`, which its finalizer
+/// drops; unprotected.
+fn metadata_pointer(meta: Arc<TableMetadata>) -> SEXP {
+    unsafe {
+        let p = Rf_protect(extendr_ffi::R_MakeExternalPtr(
+            Arc::into_raw(meta) as *mut std::ffi::c_void,
+            metadata_tag(),
+            R_NilValue,
+        ));
+        extendr_ffi::R_RegisterCFinalizerEx(p, Some(drop_metadata), extendr_ffi::Rboolean::TRUE);
+        Rf_unprotect(1);
+        p
+    }
+}
+
+/// The finalizer of a pointer of [`metadata_pointer`]: drops its reference.
+unsafe extern "C" fn drop_metadata(p: SEXP) {
+    unsafe {
+        let a = extendr_ffi::R_ExternalPtrAddr(p) as *const TableMetadata;
+        if !a.is_null() {
+            extendr_ffi::R_ClearExternalPtr(p);
+            drop(Arc::from_raw(a));
+        }
+    }
+}
+
+/// The metadata that the external pointer `p` of [`metadata_pointer`] holds;
+/// `None` for any other object.
+fn metadata_at<'a>(p: SEXP) -> Option<&'a TableMetadata> {
+    unsafe {
+        if extendr_ffi::TYPEOF(p) != SEXPTYPE::EXTPTRSXP
+            || extendr_ffi::R_ExternalPtrTag(p) != metadata_tag()
+        {
+            return None;
+        }
+        let a = extendr_ffi::R_ExternalPtrAddr(p) as *const TableMetadata;
+        a.as_ref()
+    }
+}
+
+/// The metadata of the table value `x`, which its identity holds for as long
+/// as `x` lives: the type that each column stores and the facts of each
+/// column, by position; `None` for a value whose columns store none, and for
+/// an object that is not a value.
+pub(crate) fn table_metadata<'a>(x: SEXP) -> Option<&'a TableMetadata> {
+    metadata_at(unsafe { VECTOR_ELT(id(x)?, ID_METADATA) })
+}
+
+/// Whether `columns` are the columns that the type of the table value `x`
+/// declares, by name and in order: the type whose metadata the identity of
+/// `x` holds.
+pub(crate) fn declares<C: rtemis_r8::ir::Column>(x: SEXP, columns: &[C]) -> bool {
+    let Some(id) = id(x) else {
+        return false;
+    };
+    let base = unsafe { VECTOR_ELT(id, ID_BASE) };
+    let of = if base == unsafe { R_NilValue } {
+        id
+    } else {
+        base
+    };
+    let names = unsafe { VECTOR_ELT(of, ID_NAMES) };
+    crate::rview::xlen(names) == columns.len()
+        && columns
+            .iter()
+            .enumerate()
+            .all(|(i, c)| string_elt(names, i).as_deref() == Some(c.field().name.as_str()))
+}
+
+/// The position of the column `name` among the columns of the table value
+/// `x`.
+pub(crate) fn column_position(x: SEXP, name: &str) -> Option<usize> {
+    let names = unsafe { VECTOR_ELT(id(x)?, ID_NAMES) };
+    (0..crate::rview::xlen(names)).find(|&i| string_elt(names, i).as_deref() == Some(name))
+}
+
+/// The record of a table's metadata (`rtemis_r8::record::encode_table_metadata`),
+/// a raw vector, of the external pointer `metadata`; `NULL` for `NULL`, which
+/// `value.c` writes in a saved value's state.
+///
+/// # Safety
+///
+/// Called by `value.c` on R's main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn r8_metadata_record(metadata: SEXP) -> SEXP {
+    let Some(m) = metadata_at(metadata) else {
+        return unsafe { R_NilValue };
+    };
+    let bytes = std::panic::catch_unwind(|| rtemis_r8::record::encode_table_metadata(m));
+    let Ok(bytes) = bytes else {
+        return unsafe { R_NilValue };
+    };
+    unsafe {
+        let out = Rf_allocVector(SEXPTYPE::RAWSXP, bytes.len() as extendr_ffi::R_xlen_t);
+        std::ptr::copy_nonoverlapping(bytes.as_ptr(), extendr_ffi::RAW(out), bytes.len());
+        out
+    }
+}
+
+/// The external pointer to the metadata that the raw vector `record` encodes
+/// for a table of `columns` columns, read from a saved value; the null pointer
+/// for a record that does not decode, which `value.c` refuses as damaged.
+///
+/// # Safety
+///
+/// Called by `value.c` on R's main thread, with a raw vector.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn r8_metadata_of_record(
+    record: SEXP,
+    columns: extendr_ffi::R_xlen_t,
+) -> SEXP {
+    let bytes = unsafe {
+        std::slice::from_raw_parts(
+            extendr_ffi::RAW(record),
+            extendr_ffi::Rf_xlength(record) as usize,
+        )
+    };
+    let decoded = std::panic::catch_unwind(|| {
+        rtemis_r8::record::decode_table_metadata(bytes, columns as usize)
+    });
+    match decoded {
+        Ok(Ok(m)) => metadata_pointer(Arc::new(m)),
+        _ => std::ptr::null_mut(),
+    }
 }
 
 /// Whether the identity `id` of a table's value was made from the identity of
@@ -377,12 +524,54 @@ pub(crate) fn of_registered(id: SEXP, q: &QualifiedName, lookup: &dyn TypeLookup
     identity(q, None, lookup).is_ok_and(|registered| registered == base)
 }
 
-/// The facts of the extra columns of the table value `x`, a named list, or
-/// `NULL`.
-pub(crate) fn table_facts(x: SEXP) -> SEXP {
-    id(x).map_or(unsafe { R_NilValue }, |id| unsafe {
-        VECTOR_ELT(id, ID_FACTS)
-    })
+/// The facts of the columns of the table value `x` that its type does not
+/// declare, as a named list by column of lists of `unit`, `description`, `of`,
+/// and `source_name`, each a string, or `NULL` where none holds a fact; read
+/// from its metadata.
+pub(crate) fn table_facts(x: SEXP) -> Robj {
+    let (Some(m), Some(id)) = (table_metadata(x), id(x)) else {
+        return ().into();
+    };
+    let names = unsafe { VECTOR_ELT(id, ID_NAMES) };
+    let base = unsafe { VECTOR_ELT(id, ID_BASE) };
+    let declared = if base == unsafe { R_NilValue } {
+        names
+    } else {
+        unsafe { VECTOR_ELT(base, ID_NAMES) }
+    };
+    let declared: std::collections::HashSet<Cow<'_, str>> = (0..crate::rview::xlen(declared))
+        .filter_map(|i| string_elt(declared, i))
+        .collect();
+    let (mut keys, mut lists): (Vec<String>, Vec<Robj>) = (Vec::new(), Vec::new());
+    for i in 0..m.len() {
+        let (Some(f), Some(name)) = (m.facts(i), string_elt(names, i)) else {
+            continue;
+        };
+        if declared.contains(&name) {
+            continue;
+        }
+        let parts = [
+            ("unit", &f.unit),
+            ("description", &f.description),
+            ("of", &f.of),
+            ("source_name", &f.source_name),
+        ];
+        let held: Vec<(&str, Robj)> = parts
+            .iter()
+            .filter_map(|(k, v)| v.as_ref().map(|t| (*k, Robj::from(t.as_str()))))
+            .collect();
+        if held.is_empty() {
+            continue;
+        }
+        keys.push(name.into_owned());
+        lists.push(List::from_pairs(held).into());
+    }
+    if keys.is_empty() {
+        return ().into();
+    }
+    List::from_names_and_values(keys, lists)
+        .map(Robj::from)
+        .unwrap_or_else(|_| ().into())
 }
 
 /// The text of a symbol.
@@ -749,7 +938,7 @@ fn updated(
         let given: Vec<String> = (0..crate::rview::xlen(held))
             .filter_map(|i| string_elt(held, i).map(Cow::into_owned))
             .collect();
-        return match crate::table::checked(from, &given, &q, t, table_facts(x), lookup) {
+        return match crate::table::checked(from, &given, &q, t, table_metadata(x), lookup) {
             Ok(Ok(v)) => Ok(Some(v)),
             Ok(Err(errors)) => Err(Refused::Invalid(q.to_string(), errors)),
             Err(e) => Err(Refused::Internal(e.to_string())),
@@ -784,7 +973,7 @@ fn updated(
     let xs = unsafe { list.get() };
     let v = variant.as_deref().unwrap_or("");
     let errors = crate::construct::with_cache(|cache| {
-        let draft = crate::rview::RView::Draft(xs, v);
+        let draft = crate::rview::RView::Draft(xs, v, None);
         crate::checks::validate_access(draft, &q, lookup, cache)
     });
     if !errors.is_empty() {

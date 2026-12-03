@@ -786,7 +786,7 @@ fn r8_theme_check(overrides: List) -> Result<Robj> {
             let draft: Robj = draft.into();
             crate::construct::with_cache(|cache| {
                 crate::checks::validate_access(
-                    crate::rview::RView::Draft(unsafe { draft.get() }, ""),
+                    crate::rview::RView::Draft(unsafe { draft.get() }, "", None),
                     &style,
                     &*docs,
                     cache,

@@ -4,7 +4,7 @@
 
 # Time zones: `type_posixct()` states a zone of the IANA database or leaves it
 # unset, R's `""` or an absent `tzone`, and `type_posixct_open()` takes an
-# instant in any zone and holds it unset. Fields, arguments, dispatched
+# instant in any zone and keeps its zone. Fields, arguments, dispatched
 # positions, table columns, documents, saved values, and binds, and the
 # microsecond that each of them keeps.
 # spec: R8/class-system#ir-document
@@ -109,13 +109,13 @@ test_that("a field of an unset zone keeps \"\" and an absent tzone as given", {
   expect_identical(e[["problems"]][["code"]], "zone_mismatch")
 })
 
-test_that("an open field takes an instant in any zone and holds it unset", {
+test_that("an open field takes an instant in any zone and keeps its zone", {
   S <- declare_in("tz4", {
     new_struct("S", fields = list(t = type_vec(type_posixct_open())))
   })
   paris <- .POSIXct(c(1.5, 2), tz = "Europe/Paris")
   s <- S(t = paris)
-  expect_identical(attr(s$t, "tzone"), "")
+  expect_identical(attr(s$t, "tzone"), "Europe/Paris")
   expect_identical(as.numeric(s$t), as.numeric(paris))
   absent <- no_tzone(.POSIXct(1))
   expect_identical(S(t = absent)$t, absent)
@@ -199,10 +199,10 @@ test_that("typed arguments of a stated zone, an unset zone, and any zone", {
   })
   tokyo <- .POSIXct(0, tz = "Asia/Tokyo")
   unset <- .POSIXct(0, tz = "")
-  # An open argument holds its zone unset, its instant unchanged.
+  # An open argument keeps its zone and its instant.
   expect_identical(
     f(tokyo, unset, .POSIXct(0, tz = "UTC")),
-    c("Asia/Tokyo", "", "")
+    c("Asia/Tokyo", "", "UTC")
   )
   e <- expect_error(
     f(unset, unset, unset),
@@ -250,7 +250,7 @@ test_that("a table column keeps its zone, and rbind() refuses another", {
   at <- .POSIXct(c(1, 2), tz = "Asia/Tokyo")
   v <- Visits(at = at, seen = .POSIXct(c(1.5, 2.5), tz = "Europe/Paris"))
   expect_identical(v$at, at)
-  expect_identical(attr(v$seen, "tzone"), "")
+  expect_identical(attr(v$seen, "tzone"), "Europe/Paris")
   e <- expect_error(
     Visits(at = .POSIXct(1, tz = "UTC"), seen = .POSIXct(1)),
     class = "r8_error_value_problems"

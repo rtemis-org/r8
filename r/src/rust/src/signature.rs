@@ -493,7 +493,7 @@ impl Signature {
         for (k, s) in self.slots.iter().enumerate() {
             unsafe { extendr_ffi::SET_VECTOR_ELT(self.held, k as isize, values[s.at]) };
         }
-        let view = RView::Draft(self.held, "");
+        let view = RView::Draft(self.held, "", None);
         let holds = self.compiled.iter().all(|r| {
             matches!(
                 r.check_access(view, &self.scope, &**docs),
@@ -1166,7 +1166,7 @@ pub(crate) fn rules_broken(
     held: SEXP,
     docs: &DocumentSet,
 ) -> Vec<ValueError> {
-    let view = RView::Draft(held, "");
+    let view = RView::Draft(held, "", None);
     let mut errors = Vec::new();
     with_cache(|cache| {
         for (ri, r) in rules.iter().enumerate() {

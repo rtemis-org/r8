@@ -537,7 +537,7 @@ pub fn posixct(zone: Option<&str>) -> Built<FieldType> {
     }
 }
 
-/// `type_posixct_open()`: an instant in any zone, held unset.
+/// `type_posixct_open()`: an instant in any zone, which keeps its zone.
 /// spec: R8/class-system#ir-document
 pub fn posixct_open() -> FieldType {
     FieldType::PosixctOpen

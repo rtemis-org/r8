@@ -569,8 +569,7 @@ test_that("a computed field takes calc()", {
 
 test_that("a key of NaN is a group of its own, after the numbers and before the missing cells", {
   x <- r8to_raven(
-    data.frame(k = c(1, NaN, NA, NaN, -0, 0), v = c(1, 2, 3, 4, 5, 6)),
-    types = list(k = type_double(nan = TRUE))
+    data.frame(k = c(1, NaN, NA, NaN, -0, 0), v = c(1, 2, 3, 4, 5, 6))
   )
   sums <- list(n = calc(n()), total = calc(sum(v)))
   s <- r8summarize(x, sums, by = "k")

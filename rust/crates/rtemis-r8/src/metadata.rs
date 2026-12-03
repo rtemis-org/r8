@@ -3,12 +3,12 @@
 //! for a value and that the record codec encodes
 //! ([`crate::record::encode_table_metadata`]).
 //!
-//! A column stores a type only where its type differs from the column's
-//! default: the declared type of a column that the table's type declares
-//! ([`declared_default`]), and, for any other column, the default of its
-//! kind ([`ColumnKind::default_type`]), R's own type of that kind. A factor's
-//! type states its levels, so a factor column has no default of its kind and
-//! stores its type. One builder ([`Builder`]) makes every structure and drops
+//! A column that the table's type declares stores nothing: its type is its
+//! declaration. Any other column stores a type only where its type differs
+//! from the default of its kind ([`ColumnKind::default_type`]), R's own type
+//! of that kind. A factor's type states its levels, so a factor column has no
+//! default of its kind and stores its type, a fixed factor or the open factor.
+//! One builder ([`Builder`]) makes every structure and drops
 //! a type equal to its column's default, so one set of column types has one
 //! form. The distinct stored types are held once, in the order of their
 //! encoded bytes ([`crate::record::type_bytes`]), and a dense index gives each
@@ -109,47 +109,23 @@ impl ColumnKind {
     }
 }
 
-/// The default type of a column that the table's type declares as
-/// `declared`: the declared type, and for a declared `type_posixct_open()`
-/// the date-time of an unset zone, within `type_option()` where declared so;
-/// `None` for a declared `type_factor_open()`, whose levels each value states
-/// and stores.
-pub fn declared_default(declared: &FieldType) -> Option<std::borrow::Cow<'_, FieldType>> {
-    use std::borrow::Cow;
-    let (inner, optional) = match declared {
-        FieldType::Option { inner } => (inner.as_ref(), true),
-        other => (other, false),
-    };
-    match inner {
-        FieldType::FactorOpen { .. } => None,
-        FieldType::PosixctOpen => {
-            let unset = FieldType::Posixct { zone: None };
-            Some(Cow::Owned(if optional {
-                FieldType::Option {
-                    inner: Box::new(unset),
-                }
-            } else {
-                unset
-            }))
-        }
-        _ => Some(Cow::Borrowed(declared)),
-    }
+/// Whether `ty` is the default of its kind ([`ColumnKind::default_type`]),
+/// which a column stores as no type.
+pub fn is_default(ty: &FieldType) -> bool {
+    ColumnKind::of(ty)
+        .and_then(ColumnKind::default_type)
+        .is_some_and(|d| d == *ty)
 }
 
-/// Whether `stored`, a column's stored type, is a type that the declared
-/// column type `declared` admits as a value's own: a factor of the declared
-/// ordered flag for `type_factor_open()`, and for `type_posixct_open()` a
-/// date-time of a stated zone, or the open date-time itself for a zone that
-/// the zone database does not name; within `type_option()` on both sides
-/// alike. A declared type of no open part admits no stored type, since its
-/// default is the declared type itself.
-pub fn specializes(declared: &FieldType, stored: &FieldType) -> bool {
-    match (declared, stored) {
-        (FieldType::Option { inner: d }, FieldType::Option { inner: s }) => specializes(d, s),
-        (FieldType::FactorOpen { ordered: d }, FieldType::Factor { ordered: s, .. }) => d == s,
-        (FieldType::PosixctOpen, FieldType::Posixct { .. } | FieldType::PosixctOpen) => true,
-        _ => false,
-    }
+/// A column of a table's metadata made from another table's
+/// ([`TableMetadata::compose`]).
+#[derive(Debug, Clone, PartialEq)]
+pub enum Part {
+    /// Column `i` of the other table: its stored type and its facts.
+    At(usize),
+    /// A column of its own: its type, `None` for the default of its kind, and
+    /// its facts.
+    New(Option<FieldType>, ColumnFacts),
 }
 
 /// The number of distinct types up to which the builder compares a type by
@@ -290,7 +266,40 @@ impl TableMetadata {
     /// otherwise; the order of the types stays that of their bytes. Each
     /// position is less than [`TableMetadata::len`].
     pub fn gather(&self, positions: &[usize]) -> TableMetadata {
-        let entries: Vec<u32> = positions.iter().map(|&p| self.index.get(p)).collect();
+        self.compose(positions.iter().map(|&p| Part::At(p)).collect())
+    }
+
+    /// The metadata of the columns `parts`, in that order, each a column of
+    /// this structure or one of its own: the structure of a table made from
+    /// this one, such as by a select, a rename, or a computed column. Where
+    /// no part of its own stores a type, the result takes the types of the
+    /// columns it keeps from this structure without a copy, as
+    /// [`TableMetadata::gather`] does; otherwise the builder makes it. Each
+    /// position is less than [`TableMetadata::len`].
+    pub fn compose(&self, parts: Vec<Part>) -> TableMetadata {
+        let typed = parts
+            .iter()
+            .any(|p| matches!(p, Part::New(Some(t), _) if !is_default(t)));
+        if typed {
+            let mut b = TableMetadata::builder(parts.len());
+            for p in parts {
+                match p {
+                    Part::At(i) => b.push(
+                        self.stored(i).cloned(),
+                        self.facts(i).cloned().unwrap_or_default(),
+                    ),
+                    Part::New(ty, facts) => b.push(ty, facts),
+                }
+            }
+            return b.finish();
+        }
+        let entries: Vec<u32> = parts
+            .iter()
+            .map(|p| match p {
+                Part::At(i) => self.index.get(*i),
+                Part::New(..) => 0,
+            })
+            .collect();
         let mut used = vec![false; self.types.len()];
         for &e in &entries {
             if e > 0 {
@@ -320,21 +329,48 @@ impl TableMetadata {
                 .collect();
             (Arc::from(kept), entries)
         };
-        let facts: Box<[Option<Box<ColumnFacts>>]> = if self.facts.is_empty() {
+        let gathered: Vec<Option<Box<ColumnFacts>>> = parts
+            .into_iter()
+            .map(|p| match p {
+                Part::At(i) => self.facts.get(i).cloned().flatten(),
+                Part::New(_, f) => (!f.is_empty()).then(|| Box::new(f)),
+            })
+            .collect();
+        let facts: Box<[Option<Box<ColumnFacts>>]> = if gathered.iter().all(Option::is_none) {
             Box::new([])
         } else {
-            let gathered: Vec<_> = positions.iter().map(|&p| self.facts[p].clone()).collect();
-            if gathered.iter().all(Option::is_none) {
-                Box::new([])
-            } else {
-                gathered.into()
-            }
+            gathered.into()
         };
         TableMetadata {
-            len: positions.len(),
+            len: entries.len(),
             index: Index::new(&entries, types.len()),
             types,
             facts,
+        }
+    }
+
+    /// This structure with the facts that `f` gives each column from its
+    /// position and its facts; the types are shared. A column of empty facts
+    /// has none.
+    pub fn map_facts(
+        &self,
+        mut f: impl FnMut(usize, Option<&ColumnFacts>) -> ColumnFacts,
+    ) -> TableMetadata {
+        let each: Vec<Option<Box<ColumnFacts>>> = (0..self.len)
+            .map(|i| {
+                let g = f(i, self.facts(i));
+                (!g.is_empty()).then(|| Box::new(g))
+            })
+            .collect();
+        TableMetadata {
+            len: self.len,
+            types: Arc::clone(&self.types),
+            index: self.index.clone(),
+            facts: if each.iter().all(Option::is_none) {
+                Box::new([])
+            } else {
+                each.into()
+            },
         }
     }
 
@@ -413,13 +449,13 @@ pub struct Builder {
 }
 
 impl Builder {
-    /// Adds the next column: its type `ty`, `None` for its default, which
-    /// `default` names where it is known; a type equal to `default` is the
-    /// default and is not stored. Its facts, `facts`, stored where it has any.
-    pub fn push(&mut self, ty: Option<FieldType>, default: Option<&FieldType>, facts: ColumnFacts) {
+    /// Adds the next column: its type `ty`, `None` for the default of its
+    /// kind. A type equal to the default of its kind
+    /// ([`ColumnKind::default_type`]) is that default and is not stored. Its
+    /// facts, `facts`, stored where it has any.
+    pub fn push(&mut self, ty: Option<FieldType>, facts: ColumnFacts) {
         let i = self.stored.len();
-        self.stored
-            .push(ty.filter(|t| default.is_none_or(|d| d != t)));
+        self.stored.push(ty.filter(|t| !is_default(t)));
         if !facts.is_empty() {
             if self.facts.is_empty() {
                 self.facts = vec![None; i];
@@ -530,13 +566,9 @@ mod tests {
     fn a_type_equal_to_the_default_is_not_stored() {
         let r_double = ColumnKind::Double.default_type().unwrap();
         let mut b = TableMetadata::builder(3);
-        b.push(
-            Some(r_double.clone()),
-            Some(&r_double),
-            ColumnFacts::default(),
-        );
-        b.push(None, None, ColumnFacts::default());
-        b.push(Some(double(0.0)), Some(&r_double), ColumnFacts::default());
+        b.push(Some(r_double.clone()), ColumnFacts::default());
+        b.push(None, ColumnFacts::default());
+        b.push(Some(double(0.0)), ColumnFacts::default());
         let m = b.finish();
         assert_eq!(m.len(), 3);
         assert_eq!(m.stored(0), None);
@@ -546,12 +578,8 @@ mod tests {
         assert!(!m.has_facts());
         // A declaration of R's own types gives the structure of none.
         let mut b = TableMetadata::builder(2);
-        b.push(
-            Some(r_double.clone()),
-            Some(&r_double),
-            ColumnFacts::default(),
-        );
-        b.push(None, Some(&r_double), ColumnFacts::default());
+        b.push(Some(r_double.clone()), ColumnFacts::default());
+        b.push(None, ColumnFacts::default());
         assert_eq!(b.finish(), TableMetadata::empty(2));
     }
 
@@ -565,7 +593,7 @@ mod tests {
         ];
         let mut b = TableMetadata::builder(types.len());
         for t in &types {
-            b.push(Some(t.clone()), None, ColumnFacts::default());
+            b.push(Some(t.clone()), ColumnFacts::default());
         }
         let m = b.finish();
         assert_eq!(m.types().len(), 3);
@@ -578,7 +606,7 @@ mod tests {
         // The order of the columns does not change the list of types.
         let mut b = TableMetadata::builder(types.len());
         for t in types.iter().rev() {
-            b.push(Some(t.clone()), None, ColumnFacts::default());
+            b.push(Some(t.clone()), ColumnFacts::default());
         }
         assert_eq!(b.finish().types(), m.types());
     }
@@ -593,7 +621,7 @@ mod tests {
         assert_eq!(width(65_536), 4);
         let mut b = TableMetadata::builder(300);
         for i in 0..300 {
-            b.push(Some(double(f64::from(i))), None, ColumnFacts::default());
+            b.push(Some(double(f64::from(i))), ColumnFacts::default());
         }
         let m = b.finish();
         assert!(matches!(m.index, Index::U16(_)));
@@ -605,10 +633,10 @@ mod tests {
     #[test]
     fn facts_are_found_by_position() {
         let mut b = TableMetadata::builder(4);
-        b.push(None, None, ColumnFacts::default());
-        b.push(None, None, unit("mmHg"));
-        b.push(None, None, ColumnFacts::default());
-        b.push(None, None, ColumnFacts::default());
+        b.push(None, ColumnFacts::default());
+        b.push(None, unit("mmHg"));
+        b.push(None, ColumnFacts::default());
+        b.push(None, ColumnFacts::default());
         let m = b.finish();
         assert_eq!(m.facts(0), None);
         assert_eq!(m.facts(1).and_then(|f| f.unit.as_deref()), Some("mmHg"));
@@ -620,10 +648,10 @@ mod tests {
     #[test]
     fn a_gather_keeps_the_columns_named_and_shares_the_types_it_keeps() {
         let mut b = TableMetadata::builder(4);
-        b.push(Some(double(1.0)), None, ColumnFacts::default());
-        b.push(Some(factor(&["x"], false)), None, unit("kg"));
-        b.push(None, None, ColumnFacts::default());
-        b.push(Some(double(1.0)), None, ColumnFacts::default());
+        b.push(Some(double(1.0)), ColumnFacts::default());
+        b.push(Some(factor(&["x"], false)), unit("kg"));
+        b.push(None, ColumnFacts::default());
+        b.push(Some(double(1.0)), ColumnFacts::default());
         let m = b.finish();
         // A reorder of every column shares the list.
         let all = m.gather(&[3, 2, 1, 0]);
@@ -638,10 +666,54 @@ mod tests {
         assert!(!some.has_facts());
         // Equal to the structure built from the same columns.
         let mut b = TableMetadata::builder(2);
-        b.push(None, None, ColumnFacts::default());
-        b.push(Some(double(1.0)), None, ColumnFacts::default());
+        b.push(None, ColumnFacts::default());
+        b.push(Some(double(1.0)), ColumnFacts::default());
         assert_eq!(some, b.finish());
         assert_eq!(m.gather(&[2]), TableMetadata::empty(1));
+    }
+
+    #[test]
+    fn a_composition_keeps_the_columns_it_takes_and_adds_its_own() {
+        let mut b = TableMetadata::builder(3);
+        b.push(Some(factor(&["x", "y"], false)), unit("kg"));
+        b.push(None, ColumnFacts::default());
+        b.push(Some(double(1.0)), ColumnFacts::default());
+        let m = b.finish();
+        // Parts of their own that store no type share the list of types.
+        let r_double = ColumnKind::Double.default_type();
+        let c = m.compose(vec![
+            Part::At(2),
+            Part::New(r_double.clone(), unit("m")),
+            Part::At(0),
+        ]);
+        assert!(Arc::ptr_eq(&c.types, &m.types));
+        assert_eq!(c.stored(0), Some(&double(1.0)));
+        assert_eq!(c.stored(1), None);
+        assert_eq!(c.stored(2), Some(&factor(&["x", "y"], false)));
+        assert_eq!(c.facts(1).and_then(|f| f.unit.as_deref()), Some("m"));
+        assert_eq!(c.facts(2).and_then(|f| f.unit.as_deref()), Some("kg"));
+        // A part of its own that stores a type gives the structure that the
+        // builder makes of the same columns.
+        let c = m.compose(vec![
+            Part::New(Some(double(2.0)), ColumnFacts::default()),
+            Part::At(0),
+        ]);
+        let mut b = TableMetadata::builder(2);
+        b.push(Some(double(2.0)), ColumnFacts::default());
+        b.push(Some(factor(&["x", "y"], false)), unit("kg"));
+        assert_eq!(c, b.finish());
+        // New facts for every column keep the types.
+        let f = m.map_facts(|i, _| {
+            if i == 1 {
+                unit("s")
+            } else {
+                ColumnFacts::default()
+            }
+        });
+        assert!(Arc::ptr_eq(&f.types, &m.types));
+        assert_eq!(f.facts(0), None);
+        assert_eq!(f.facts(1).and_then(|f| f.unit.as_deref()), Some("s"));
+        assert!(!m.map_facts(|_, _| ColumnFacts::default()).has_facts());
     }
 
     #[test]
@@ -667,29 +739,5 @@ mod tests {
             Some(ColumnKind::Factor { ordered: true })
         );
         assert_eq!(ColumnKind::of(&FieldType::Raw), None);
-        // A declared column's default: its type, an open date-time unset,
-        // and none for an open factor.
-        let open = opt(FieldType::PosixctOpen);
-        assert_eq!(
-            declared_default(&open).as_deref(),
-            Some(&opt(FieldType::Posixct { zone: None }))
-        );
-        assert_eq!(
-            declared_default(&FieldType::FactorOpen { ordered: false }),
-            None
-        );
-        assert_eq!(
-            declared_default(&double(0.0)).as_deref(),
-            Some(&double(0.0))
-        );
-        assert!(specializes(
-            &opt(FieldType::FactorOpen { ordered: true }),
-            &opt(factor(&["lo", "hi"], true))
-        ));
-        assert!(!specializes(
-            &FieldType::FactorOpen { ordered: true },
-            &factor(&["lo", "hi"], false)
-        ));
-        assert!(!specializes(&double(0.0), &double(0.0)));
     }
 }

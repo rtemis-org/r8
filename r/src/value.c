@@ -23,8 +23,10 @@
 //   stamp        c(generation, current), what value.rs found at a generation
 //                of the registry
 //   base         in a table's value, the identity of its type, or NULL
-//   facts        in a table's value, the units and descriptions of its extra
-//                columns, a named list, or NULL
+//   metadata     in a table's value, an external pointer to its metadata, the
+//                type that each column stores and the facts of each column
+//                (`rtemis_r8::metadata::TableMetadata`), which its finalizer
+//                frees; NULL where no column stores a type or a fact
 //
 // A value of a table has its own columns, so its identity is its own: it holds
 // the names of its columns, takes the other parts from the identity of its type,
@@ -48,7 +50,7 @@ enum {
   ID_RECORD,
   ID_STAMP,
   ID_BASE,
-  ID_FACTS,
+  ID_METADATA,
   ID_LENGTH
 };
 
@@ -154,10 +156,11 @@ SEXP r8_identity(SEXP type, SEXP variant, SEXP names, SEXP cls, SEXP declaration
   return id;
 }
 
-// The identity of a table's value whose columns are `names` and whose facts are
-// `facts`, of the type whose identity is `base`.
-SEXP r8_table_identity(SEXP base, SEXP names, SEXP facts) {
-  if (facts == R_NilValue && same_strings(VECTOR_ELT(base, ID_NAMES), names)) {
+// The identity of a table's value whose columns are `names` and whose metadata
+// is `metadata`, an external pointer or NULL, of the type whose identity is
+// `base`.
+SEXP r8_table_identity(SEXP base, SEXP names, SEXP metadata) {
+  if (metadata == R_NilValue && same_strings(VECTOR_ELT(base, ID_NAMES), names)) {
     return base;
   }
   SEXP id = PROTECT(Rf_allocVector(VECSXP, ID_LENGTH));
@@ -168,7 +171,7 @@ SEXP r8_table_identity(SEXP base, SEXP names, SEXP facts) {
   SEXP cls = Rf_getAttrib(VECTOR_ELT(base, ID_LIKE), R_ClassSymbol);
   SET_VECTOR_ELT(id, ID_LIKE, like_list(names, cls));
   SET_VECTOR_ELT(id, ID_BASE, base);
-  SET_VECTOR_ELT(id, ID_FACTS, facts);
+  SET_VECTOR_ELT(id, ID_METADATA, metadata);
   MARK_NOT_MUTABLE(names);
   UNPROTECT(1);
   return id;
@@ -254,9 +257,18 @@ static SEXP as_symbol(SEXP string) {
   return string == R_NilValue ? R_NilValue : Rf_installTrChar(STRING_ELT(string, 0));
 }
 
+// The record of a table's metadata, a raw vector, of the external pointer
+// `metadata`, or NULL for NULL (`rtemis_r8::record::encode_table_metadata`).
+SEXP r8_metadata_record(SEXP metadata);
+
+// The external pointer to the metadata that the raw vector `record` encodes for a
+// table of `columns` columns; NULL, the C pointer, for a record that does not
+// decode.
+SEXP r8_metadata_of_record(SEXP record, R_xlen_t columns);
+
 // list(type, variant, declaration, record), of the identity `id`, and, for that of
-// a table's value, list(columns, facts) of the columns that its type declares and
-// of the facts of its own.
+// a table's value, list(columns, metadata) of the columns that its type declares
+// and of the record of its metadata, or NULL.
 SEXP r8_identity_state(SEXP id) {
   SEXP base = VECTOR_ELT(id, ID_BASE);
   SEXP out = PROTECT(Rf_allocVector(VECSXP, base == R_NilValue ? 4 : 5));
@@ -268,7 +280,7 @@ SEXP r8_identity_state(SEXP id) {
     SEXP table = Rf_allocVector(VECSXP, 2);
     SET_VECTOR_ELT(out, 4, table);
     SET_VECTOR_ELT(table, 0, VECTOR_ELT(base, ID_NAMES));
-    SET_VECTOR_ELT(table, 1, VECTOR_ELT(id, ID_FACTS));
+    SET_VECTOR_ELT(table, 1, r8_metadata_record(VECTOR_ELT(id, ID_METADATA)));
   }
   UNPROTECT(1);
   return out;
@@ -318,37 +330,6 @@ static int is_symbols(SEXP x) {
   return 1;
 }
 
-// Whether `facts` is a list of the facts of columns of `names`, or NULL: each a
-// list of strings with the names `unit`, `description`, `of`, and
-// `source_name`.
-static int is_facts(SEXP facts, SEXP names) {
-  if (facts == R_NilValue) {
-    return 1;
-  }
-  SEXP of = TYPEOF(facts) == VECSXP ? Rf_getAttrib(facts, R_NamesSymbol) : R_NilValue;
-  if (TYPEOF(of) != STRSXP || TYPEOF(names) != STRSXP) {
-    return 0;
-  }
-  for (R_xlen_t i = 0; i < XLENGTH(facts); i++) {
-    SEXP f = VECTOR_ELT(facts, i);
-    SEXP keys = TYPEOF(f) == VECSXP ? Rf_getAttrib(f, R_NamesSymbol) : R_NilValue;
-    if (TYPEOF(keys) != STRSXP || STRING_ELT(of, i) == NA_STRING) {
-      return 0;
-    }
-    for (R_xlen_t k = 0; k < XLENGTH(f); k++) {
-      const char *key = CHAR(STRING_ELT(keys, k));
-      SEXP v = VECTOR_ELT(f, k);
-      // The facts of `ColumnFacts` in rust/crates/rtemis-r8/src/access.rs.
-      int text = strcmp(key, "unit") == 0 || strcmp(key, "description") == 0 ||
-                 strcmp(key, "of") == 0 || strcmp(key, "source_name") == 0;
-      if (!text || TYPEOF(v) != STRSXP || XLENGTH(v) != 1 || STRING_ELT(v, 0) == NA_STRING) {
-        return 0;
-      }
-    }
-  }
-  return 1;
-}
-
 // The identity that `state` names, of an object with the attributes `attr` and
 // of `n` fields, or of any number where `n` is negative; an R error for a state
 // of another form.
@@ -375,26 +356,33 @@ SEXP r8_identity_of_state(SEXP state, SEXP attr, R_xlen_t n) {
   PROTECT(names = names == R_NilValue ? Rf_allocVector(STRSXP, 0) : names);
   SEXP type = PROTECT(as_string(VECTOR_ELT(state, 0)));
   SEXP variant = PROTECT(as_string(VECTOR_ELT(state, 1)));
-  SEXP declared = names, facts = R_NilValue;
+  SEXP declared = names, metadata = R_NilValue;
   if (parts == 5) {
     SEXP table = VECTOR_ELT(state, 4);
-    if (TYPEOF(table) != VECSXP || XLENGTH(table) != 2 || TYPEOF(VECTOR_ELT(table, 0)) != STRSXP ||
-        !is_facts(VECTOR_ELT(table, 1), names)) {
+    SEXP record = TYPEOF(table) == VECSXP && XLENGTH(table) == 2 ? VECTOR_ELT(table, 1) : NULL;
+    if (record == NULL || TYPEOF(VECTOR_ELT(table, 0)) != STRSXP ||
+        (record != R_NilValue && TYPEOF(record) != RAWSXP)) {
       Rf_error("a saved R8 value is damaged");
     }
     declared = VECTOR_ELT(table, 0);
-    facts = VECTOR_ELT(table, 1);
+    if (record != R_NilValue) {
+      metadata = r8_metadata_of_record(record, XLENGTH(names));
+      if (metadata == NULL) {
+        Rf_error("a saved R8 value is damaged: the record of its table's metadata does not decode");
+      }
+    }
   }
+  PROTECT(metadata);
   SEXP id =
       r8_identity(type, variant, declared, cls, VECTOR_ELT(state, 2), VECTOR_ELT(state, 3), 0);
   if (parts == 5) {
-    id = r8_table_identity(id, names, facts);
+    id = r8_table_identity(id, names, metadata);
   }
   PROTECT(id);
   if ((n >= 0 && XLENGTH(names) != n) || !same_strings(VECTOR_ELT(id, ID_NAMES), names)) {
     Rf_error("a saved R8 value is damaged");
   }
-  UNPROTECT(4);
+  UNPROTECT(5);
   return id;
 }
 

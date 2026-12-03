@@ -15,6 +15,7 @@ use extendr_ffi::{
     LOGICAL_GET_REGION, R_xlen_t, REAL, REAL_ELT, REAL_GET_REGION, Rf_allocVector, Rf_duplicate,
     Rf_protect, Rf_unprotect, SET_STRING_ELT, SET_VECTOR_ELT, SEXPTYPE, STRING_ELT, VECTOR_ELT,
 };
+use rtemis_r8::access::ColumnFacts;
 use rtemis_r8::diagnostic::facts::{Takes, UnknownColumn, WrongKind};
 use rtemis_r8::diagnostic::relations::{ColumnOf, Relation};
 use rtemis_r8::diagnostic::tables::{
@@ -24,6 +25,7 @@ use rtemis_r8::diagnostic::tables::{
 use rtemis_r8::diagnostic::{Diagnostic, Object, Received};
 use rtemis_r8::index::IndexFault;
 use rtemis_r8::ir::{FieldType, TableDef, TypeDef};
+use rtemis_r8::metadata::{Part as ColumnPart, TableMetadata};
 use rtemis_r8::name::QualifiedName;
 use rtemis_r8::problem::RSyntax;
 use rtemis_r8::progress::{self, tick, tick_block};
@@ -204,8 +206,9 @@ fn named_list(columns: &[SEXP], names: &[&str]) -> Robj {
 }
 
 /// The value of the table `q` over `columns`, a list of columns in their stored
-/// forms, the declared ones first, whose names are `names`; a value of no columns
-/// holds its `rows` in compact row names.
+/// forms, the declared ones first, whose names are `names` and whose metadata is
+/// `meta`, by position; a value of no columns holds its `rows` in compact row
+/// names.
 ///
 /// # Safety
 ///
@@ -214,7 +217,7 @@ pub(crate) unsafe fn value(
     q: &QualifiedName,
     columns: SEXP,
     names: &[&str],
-    facts: SEXP,
+    meta: TableMetadata,
     lookup: &dyn TypeLookup,
     rows: u64,
 ) -> Result<Robj> {
@@ -223,29 +226,33 @@ pub(crate) unsafe fn value(
             .map(|i| VECTOR_ELT(columns, i))
             .collect();
         let names = Rf_protect(crate::value::strings(names));
-        let out = value_of(q, &columns, names, facts, lookup, rows);
+        let out = value_of(q, &columns, names, meta, lookup, rows);
         Rf_unprotect(1);
         out
     }
 }
 
 /// [`value`] of the columns `columns`, whose names are the character vector
-/// `names`.
+/// `names`. The identity holds `meta`, the metadata that the caller made once
+/// for these columns, from their vectors at construction and from the
+/// metadata of the value they come from in an operation.
+/// spec: R8/class-system#table-metadata
 ///
 /// # Safety
 ///
-/// On R's main thread, with protected columns, names, and facts.
+/// On R's main thread, with protected columns and names.
 unsafe fn value_of(
     q: &QualifiedName,
     columns: &[SEXP],
     names: SEXP,
-    facts: SEXP,
+    meta: TableMetadata,
     lookup: &dyn TypeLookup,
     rows: u64,
 ) -> Result<Robj> {
+    debug_assert_eq!(meta.len(), columns.len());
     unsafe {
         let list = Rf_protect(list_of(columns));
-        let id = crate::value::table_identity(q, names, facts, lookup);
+        let id = crate::value::table_identity(q, names, std::sync::Arc::new(meta), lookup);
         let out = id.map(|id| {
             let id = Rf_protect(id);
             let x = own(crate::value::new(list, id));
@@ -292,91 +299,71 @@ fn placed(def: &TableDef, names: &[&str]) -> Vec<usize> {
     out
 }
 
-/// The facts of one column, whose fact `of` names the column that `to` gives for
-/// it, or none where `to` gives `None`.
-fn with_of(fact: SEXP, to: &dyn Fn(&str) -> Option<String>) -> Robj {
-    let keys = names_of(fact);
-    let mut held: Vec<Robj> = Vec::with_capacity(keys.len());
-    let mut kept: Vec<&str> = Vec::with_capacity(keys.len());
-    for (i, k) in keys.iter().enumerate() {
-        let v = unsafe { VECTOR_ELT(fact, i as R_xlen_t) };
-        if k == "of" {
-            if let Some(name) = string_elt(v, 0).and_then(|t| to(&t)) {
-                held.push(Robj::from(name));
-                kept.push(k);
-            }
-        } else {
-            held.push(unsafe { Robj::from_sexp(v) });
-            kept.push(k);
-        }
-    }
-    let cols: Vec<SEXP> = held.iter().map(|r| unsafe { r.get() }).collect();
-    named_list(&cols, &kept)
+/// The facts `f` of one column, whose fact `of` names the column that `to` gives
+/// for it, or none where `to` gives `None`.
+fn retarget(f: Option<&ColumnFacts>, to: &dyn Fn(&str) -> Option<String>) -> ColumnFacts {
+    let mut f = f.cloned().unwrap_or_default();
+    f.of = f.of.as_deref().and_then(to);
+    f
 }
 
-/// The facts of `facts`, a named list or `NULL`, of the columns of `names` that
-/// `def` does not declare; `NULL` where none is left. A companion column whose
-/// column `of` is not among `names` loses `of`.
-fn facts_of(facts: SEXP, def: &TableDef, names: &[&str]) -> Robj {
-    if is_null(facts) || xlen(facts) == 0 {
-        return ().into();
+/// `meta` with the fact `of` of each column naming the column that `to` gives
+/// for it, or none where `to` gives `None`; `meta` itself where no column has
+/// facts.
+fn retargeted(meta: TableMetadata, to: &dyn Fn(&str) -> Option<String>) -> TableMetadata {
+    if !meta.has_facts() {
+        return meta;
     }
-    let held: HashSet<&str> = names.iter().copied().collect();
-    let to = |t: &str| held.contains(t).then(|| t.to_string());
-    let keys = names_of(facts);
-    let (mut cols, mut kept): (Vec<Robj>, Vec<&str>) = (Vec::new(), Vec::new());
-    for (i, k) in keys.iter().enumerate() {
-        let of = unsafe { VECTOR_ELT(facts, i as R_xlen_t) };
-        if held.contains(k.as_str())
-            && !def.columns.iter().any(|c| c.name.as_str() == k)
-            && sexptype(of) == SEXPTYPE::VECSXP
-            && xlen(of) > 0
-        {
-            let f = with_of(of, &to);
-            if f.len() > 0 {
-                cols.push(f);
-                kept.push(k.as_str());
-            }
-        }
-    }
-    if kept.is_empty() {
-        return ().into();
-    }
-    let cols: Vec<SEXP> = cols.iter().map(|r| unsafe { r.get() }).collect();
-    named_list(&cols, &kept)
+    meta.map_facts(|_, f| retarget(f, to))
 }
 
-/// The facts of `facts`, a named list or `NULL`, without those of `names`; a
-/// companion column of one of `names` loses `of`.
-fn facts_without(facts: SEXP, names: &HashSet<&str>) -> Robj {
-    if is_null(facts) {
-        return ().into();
-    }
-    let to = |t: &str| (!names.contains(t)).then(|| t.to_string());
-    let keys = names_of(facts);
-    let (mut of, mut kept): (Vec<Robj>, Vec<&str>) = (Vec::new(), Vec::new());
-    for (i, k) in keys.iter().enumerate() {
-        if names.contains(k.as_str()) {
-            continue;
-        }
-        let f = with_of(unsafe { VECTOR_ELT(facts, i as R_xlen_t) }, &to);
-        if f.len() > 0 {
-            of.push(f);
-            kept.push(k.as_str());
-        }
-    }
-    let of: Vec<SEXP> = of.iter().map(|r| unsafe { r.get() }).collect();
-    named_list(&of, &kept)
+/// The unit and the description that the declaration of the column `c` states,
+/// as the facts of a column that no type declares.
+fn declared_facts(c: &rtemis_r8::ir::ColumnDef) -> ColumnFacts {
+    let mut f = ColumnFacts::default();
+    f.unit = c.unit.as_deref().map(str::to_string);
+    f.description = (!c.description.is_empty()).then(|| c.description.to_string());
+    f
+}
+
+/// The metadata of the columns of `fields`, a named list that R gives to make a
+/// value of the table `def`: each column that `def` does not declare stores the
+/// type that `types` gives it by name, or that of its vector, and the facts of
+/// `facts`, a named list by column or `NULL`; a fact `of` that names no column
+/// of `fields` is dropped. In the order of `fields`.
+/// spec: R8/class-system#table-metadata
+pub(crate) fn drafted(
+    fields: SEXP,
+    def: &TableDef,
+    facts: SEXP,
+    types: &mut HashMap<String, FieldType>,
+) -> TableMetadata {
+    let names = names_of(fields);
+    let held: HashSet<&str> = names.iter().map(String::as_str).collect();
+    let mut facts = crate::rview::facts_by_name(facts);
+    crate::rview::build_metadata(
+        &def.columns,
+        names.iter().enumerate().map(|(i, n)| {
+            let f = facts.remove(n.as_str());
+            (
+                n.as_str(),
+                Some(unsafe { VECTOR_ELT(fields, i as R_xlen_t) }),
+                retarget(f.as_ref(), &|t| held.contains(t).then(|| t.to_string())),
+                types.remove(n.as_str()),
+            )
+        }),
+    )
 }
 
 /// The value of the table `q` over the validated columns of `fields`, a named
-/// list: each column in its stored form, and a vector of its own with
-/// `own_vectors`, the declared columns first.
+/// list whose metadata is `meta`, by position ([`drafted`]): each column in its
+/// stored form, and a vector of its own with `own_vectors`, the declared columns
+/// first.
 pub(crate) fn assemble(
     fields: SEXP,
     q: &QualifiedName,
     def: &TableDef,
-    facts: SEXP,
+    meta: TableMetadata,
     own_vectors: bool,
     lookup: &dyn TypeLookup,
 ) -> Result<Robj> {
@@ -391,16 +378,17 @@ pub(crate) fn assemble(
         &|_| true,
         q,
         def,
-        facts,
+        meta,
         own_vectors,
         lookup,
         list_rows(fields),
     )
 }
 
-/// [`assemble`] of the columns `cols`, whose names are `names`, of which those
-/// that `new` answers for are put in their stored forms; the others are in their
-/// stored forms already. `rows` is the row count of a value of no columns.
+/// [`assemble`] of the columns `cols`, whose names are `names` and whose
+/// metadata is `meta`, in that order, of which those that `new` answers for are
+/// put in their stored forms; the others are in their stored forms already.
+/// `rows` is the row count of a value of no columns.
 #[allow(clippy::too_many_arguments)]
 fn assembled(
     cols: &[SEXP],
@@ -408,7 +396,7 @@ fn assembled(
     new: &dyn Fn(&str) -> bool,
     q: &QualifiedName,
     def: &TableDef,
-    facts: SEXP,
+    meta: TableMetadata,
     own_vectors: bool,
     lookup: &dyn TypeLookup,
     rows: u64,
@@ -418,27 +406,38 @@ fn assembled(
     let mut out: Vec<SEXP> = Vec::with_capacity(order.len());
     for &i in &order {
         if new(names[i]) {
-            let r = stored_column(cols[i], names[i], def, own_vectors)?;
+            let r = stored_column(cols[i], names[i], def, meta.stored(i), own_vectors)?;
             out.push(unsafe { r.get() });
             held.push(r);
         } else {
             out.push(cols[i]);
         }
     }
+    let meta = if order.iter().enumerate().all(|(k, &i)| k == i) {
+        meta
+    } else {
+        meta.gather(&order)
+    };
     let names: Vec<&str> = order.iter().map(|&i| names[i]).collect();
-    let facts = facts_of(facts, def, &names);
     unsafe {
         let strings = Rf_protect(crate::value::strings(&names));
-        let value = value_of(q, &out, strings, facts.get(), lookup, rows);
+        let value = value_of(q, &out, strings, meta, lookup, rows);
         Rf_unprotect(1);
         value
     }
 }
 
-/// The column `col`, named `name`, of a value of the table `def`, in its stored
-/// form: a factor of the declared levels, an atomic vector of its type, or a
-/// view of `col`; a copy with `own_vectors`.
-fn stored_column(col: SEXP, name: &str, def: &TableDef, own_vectors: bool) -> Result<Robj> {
+/// The column `col`, named `name`, of a value of the table `def`, whose
+/// metadata stores the type `stored`, in its stored form: a factor of the
+/// declared or stored levels, an atomic vector of its type, or a view of `col`;
+/// a copy with `own_vectors`.
+fn stored_column(
+    col: SEXP,
+    name: &str,
+    def: &TableDef,
+    stored: Option<&FieldType>,
+    own_vectors: bool,
+) -> Result<Robj> {
     let declared = def.columns.iter().find(|c| c.name.as_str() == name);
     // An extra column that is a logical, integer, double, or character vector
     // without attributes is in its stored form.
@@ -451,7 +450,7 @@ fn stored_column(col: SEXP, name: &str, def: &TableDef, own_vectors: bool) -> Re
     let ty = match declared {
         _ if bare => None,
         Some(c) => Some(c.ty.clone()),
-        None => crate::rview::infer_column(col),
+        None => stored.cloned().or_else(|| crate::rview::infer_column(col)),
     };
     let inner = match &ty {
         Some(FieldType::Option { inner, .. }) => Some(inner.as_ref()),
@@ -478,14 +477,16 @@ fn stored_column(col: SEXP, name: &str, def: &TableDef, own_vectors: bool) -> Re
 }
 
 /// The value of the table `q` of the columns of `fields`, whose names are
-/// `names`, or the problems of one. Every column is checked: values that enter a
-/// table from R are not known to satisfy its type.
+/// `names`, or the problems of one, where the columns come from a value whose
+/// metadata is `held`, by position: each column that `def` does not declare
+/// keeps the type and the facts that `held` gives it. Every column is checked:
+/// values that enter a table from R are not known to satisfy its type.
 pub(crate) fn checked(
     fields: SEXP,
     names: &[String],
     q: &QualifiedName,
     def: &TableDef,
-    facts: SEXP,
+    held: Option<&TableMetadata>,
     lookup: &dyn TypeLookup,
 ) -> Result<std::result::Result<Robj, Vec<ValueError>>> {
     let cols: Vec<SEXP> = (0..xlen(fields) as R_xlen_t)
@@ -496,13 +497,32 @@ pub(crate) fn checked(
     if let Some(n) = compact_rows(fields) {
         set_rows(unsafe { draft.get() }, n);
     }
+    let held = held.filter(|m| m.len() == names.len());
+    let present: HashSet<&str> = names.iter().copied().collect();
+    let meta = crate::rview::build_metadata(
+        &def.columns,
+        names.iter().enumerate().map(|(i, &n)| {
+            let (ty, f) = held.map_or((None, None), |m| (m.stored(i).cloned(), m.facts(i)));
+            (
+                n,
+                Some(cols[i]),
+                retarget(f, &|t| present.contains(t).then(|| t.to_string())),
+                ty,
+            )
+        }),
+    );
     let errors = with_cache(|cache| {
-        validate_access(RView::Draft(unsafe { draft.get() }, ""), q, lookup, cache)
+        validate_access(
+            RView::Draft(unsafe { draft.get() }, "", Some(&meta)),
+            q,
+            lookup,
+            cache,
+        )
     });
     if !errors.is_empty() {
         return Ok(Err(errors));
     }
-    assemble(unsafe { draft.get() }, q, def, facts, false, lookup).map(Ok)
+    assemble(unsafe { draft.get() }, q, def, meta, false, lookup).map(Ok)
 }
 
 /// A table value, its type, and the registry.
@@ -517,7 +537,10 @@ struct Held {
     /// The identity of the value.
     id: SEXP,
     columns: SEXP,
-    facts: SEXP,
+    /// The metadata of the value, which its identity holds, by position, and
+    /// which lives as long as the value that the caller keeps protected; that
+    /// of its vectors for a value whose identity holds none for its columns.
+    meta: Cow<'static, TableMetadata>,
     rows: u64,
 }
 
@@ -559,16 +582,36 @@ impl Held {
             return Err(NotHeld::Other(format!("the value was {}", o.message())));
         }
         let names_of = crate::value::names_of(id);
+        let names: Vec<Cow<'static, str>> = (0..xlen(names_of))
+            .map(|i| string_elt(names_of, i).unwrap_or_default())
+            .collect();
+        let columns = crate::value::fields(x);
+        // A value's identity holds the metadata made with it, or none where no
+        // column stores a type or a fact. spec: R8/class-system#table-metadata
+        let meta = match crate::value::table_metadata(x) {
+            Some(m) if m.len() == names.len() => Cow::Borrowed(m),
+            None => Cow::Owned(TableMetadata::empty(names.len())),
+            Some(_) => {
+                let Some(TypeDef::Table(def)) = docs.find(&q) else {
+                    return Err(NotHeld::Kind);
+                };
+                Cow::Owned(crate::rview::build_metadata(
+                    &def.columns,
+                    names.iter().enumerate().map(|(i, n)| {
+                        let col = unsafe { VECTOR_ELT(columns, i as R_xlen_t) };
+                        (n.as_ref(), Some(col), ColumnFacts::default(), None)
+                    }),
+                ))
+            }
+        };
         Ok(Held {
             q,
             docs,
-            names: (0..xlen(names_of))
-                .map(|i| string_elt(names_of, i).unwrap_or_default())
-                .collect(),
+            names,
             names_of,
             id,
-            columns: crate::value::fields(x),
-            facts: crate::value::table_facts(x),
+            columns,
+            meta,
             rows: list_rows(x),
         })
     }
@@ -586,12 +629,18 @@ impl Held {
 }
 
 /// A value of the table `type_name` of the columns of `columns`, a named list of
-/// vectors, or the problems of one.
+/// vectors, or the problems of one. Each column that the type does not declare
+/// takes the type that `types` gives it, or that of its vector, and stores it
+/// where it differs from the default of its kind; its cells are checked against
+/// it. The metadata is made once, here, from the vectors, and the value holds it.
+/// spec: R8/class-system#table-metadata
 ///
 /// @param columns List: The columns by name.
 /// @param type_name Character: The qualified type name.
 /// @param own Logical: Copy each vector, for columns that a data.table holds.
 /// @param facts List or `NULL`: The units and descriptions of extra columns.
+/// @param types List or `NULL`: The column types of extra columns, by name, each
+///   a column type (`r8_is_column_type()`).
 /// @return The value or the problems.
 /// @keywords internal
 /// @noRd
@@ -601,6 +650,7 @@ fn r8_table_new(
     type_name: crate::utf8::Utf8,
     own: bool,
     facts: Robj,
+    types: Robj,
 ) -> Result<Robj> {
     crate::interrupt::interruptible(unsafe { columns.get() }, || {
         let q = QualifiedName::parse(&type_name).map_err(|e| fail(e.to_string()))?;
@@ -613,12 +663,36 @@ fn r8_table_new(
             }]);
         };
         let xs = unsafe { columns.get() };
-        let errors = with_cache(|cache| validate_access(RView::Draft(xs, ""), &q, &*docs, cache));
+        let ts = unsafe { types.get() };
+        let mut given: HashMap<String, FieldType> = HashMap::new();
+        for (i, k) in names_of(ts).into_iter().enumerate() {
+            let ty = crate::fieldtype::field_type(unsafe { VECTOR_ELT(ts, i as R_xlen_t) })
+                .map_err(|_| fail(format!("`types${k}` is no field type")))?;
+            given.insert(k, ty);
+        }
+        let meta = drafted(xs, def, unsafe { facts.get() }, &mut given);
+        let errors = with_cache(|cache| {
+            validate_access(RView::Draft(xs, "", Some(&meta)), &q, &*docs, cache)
+        });
         if !errors.is_empty() {
             return problems(&errors);
         }
-        assemble(xs, &q, def, unsafe { facts.get() }, own, &*docs)
+        assemble(xs, &q, def, meta, own, &*docs)
     })
+}
+
+/// Whether `type` is a column type: a scalar, a factor, or `type_option()` of
+/// one, that passes the checks of a field's type
+/// (`rtemis_r8::ir::check_column_type()`).
+///
+/// @param type Any object.
+/// @return Logical.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_is_column_type(r#type: Robj) -> bool {
+    crate::fieldtype::field_type(unsafe { r#type.get() })
+        .is_ok_and(|t| rtemis_r8::ir::check_column_type(&t).is_empty())
 }
 
 /// Whether the columns of `names` hold each required column of `def` and each
@@ -638,43 +712,26 @@ fn satisfies(def: &TableDef, names: &HashSet<&str>) -> bool {
         })
 }
 
-/// The facts of a value that becomes a raven: its own, and the units and
-/// descriptions that its type declares.
-fn all_facts(h: &Held, names: &[&str]) -> Result<Robj> {
-    let mut keys: Vec<String> = Vec::new();
-    let mut of: Vec<Robj> = Vec::new();
-    for n in names {
-        let Some(c) = h.def().columns.iter().find(|c| c.name.as_str() == *n) else {
-            continue;
-        };
-        let (mut k, mut v): (Vec<&str>, Vec<Robj>) = (Vec::new(), Vec::new());
-        if let Some(u) = &c.unit {
-            k.push("unit");
-            v.push(u.to_string().into());
-        }
-        if !c.description.is_empty() {
-            k.push("description");
-            v.push(c.description.to_string().into());
-        }
-        if !k.is_empty() {
-            let mut l: Robj = List::from_values(v).into();
-            l.set_names(k)?;
-            keys.push(n.to_string());
-            of.push(l);
-        }
+/// The part of the metadata of a value of the table `def` made from `h` that
+/// the column of `h` at position `i` takes, named `name` and holding the vector
+/// `col` in that value: a column that `def` declares stores nothing; a column
+/// that the type of `h` does not declare keeps its type and its facts; a column
+/// that the type of `h` declares and `def` does not takes the type of its
+/// vector and the unit and the description of its declaration.
+/// spec: R8/class-system#table-metadata
+fn part_of(h: &Held, i: usize, name: &str, col: SEXP, def: &TableDef) -> ColumnPart {
+    if def.columns.iter().any(|c| c.name.as_str() == name) {
+        return ColumnPart::New(None, ColumnFacts::default());
     }
-    if !is_null(h.facts) {
-        for (i, k) in names_of(h.facts).into_iter().enumerate() {
-            keys.push(k);
-            of.push(own(unsafe { VECTOR_ELT(h.facts, i as R_xlen_t) }));
-        }
+    match h
+        .def()
+        .columns
+        .iter()
+        .find(|c| *c.name.as_str() == *h.names[i])
+    {
+        Some(c) => ColumnPart::New(crate::rview::vector_type(col), declared_facts(c)),
+        None => ColumnPart::At(i),
     }
-    if keys.is_empty() {
-        return Ok(().into());
-    }
-    let mut r: Robj = List::from_values(of).into();
-    r.set_names(keys)?;
-    Ok(r)
 }
 
 /// The value of the columns of `h` at `at`, 0-based, of `rows` rows, whose
@@ -703,11 +760,6 @@ fn with_columns(
     let names: Vec<&str> = at.iter().map(|&i| &*h.names[i]).collect();
     let set: HashSet<&str> = names.iter().copied().collect();
     let keeps = satisfies(h.def(), &set);
-    let facts = if keeps {
-        own(h.facts)
-    } else {
-        all_facts(h, &names)?
-    };
     let (q, def) = if keeps {
         (h.q.clone(), h.def())
     } else {
@@ -719,7 +771,16 @@ fn with_columns(
     };
     let order = placed(def, &names);
     let list: Vec<SEXP> = order.iter().map(|&k| columns(k)).collect();
-    let facts = facts_of(unsafe { facts.get() }, def, &names);
+    // The metadata of the columns kept, from that of `h`; a companion column
+    // whose column is not kept loses `of`.
+    let meta = h.meta.compose(
+        order
+            .iter()
+            .zip(&list)
+            .map(|(&k, &col)| part_of(h, at[k], names[k], col, def))
+            .collect(),
+    );
+    let meta = retargeted(meta, &|t| set.contains(t).then(|| t.to_string()));
     unsafe {
         // The names are the strings of `x`.
         let strings = Rf_protect(Rf_allocVector(SEXPTYPE::STRSXP, order.len() as R_xlen_t));
@@ -730,7 +791,7 @@ fn with_columns(
                 STRING_ELT(h.names_of, at[k] as R_xlen_t),
             );
         }
-        let out = value_of(&q, &list, strings, facts.get(), &*h.docs, rows);
+        let out = value_of(&q, &list, strings, meta, &*h.docs, rows);
         Rf_unprotect(1);
         out
     }
@@ -1709,7 +1770,6 @@ pub(crate) fn replaced(
     def: &TableDef,
     changes: &[(&str, SEXP)],
     lookup: &dyn TypeLookup,
-    new_facts: SEXP,
     known_finite: &[SEXP],
 ) -> Result<std::result::Result<Robj, Vec<ValueError>>> {
     let h = match Held::of(x) {
@@ -1726,14 +1786,20 @@ pub(crate) fn replaced(
     };
     let mut names: Vec<&str> = h.names.iter().map(|s| &**s).collect();
     let mut cols: Vec<SEXP> = (0..names.len()).map(|i| h.column(i)).collect();
+    // The position in `h` of each column that keeps its vector.
+    let mut from: Vec<Option<usize>> = (0..names.len()).map(Some).collect();
     for (k, v) in changes {
         let at = names.iter().position(|n| n == k);
         match (at, is_null(*v)) {
             (Some(i), true) => {
                 names.remove(i);
                 cols.remove(i);
+                from.remove(i);
             }
-            (Some(i), false) => cols[i] = *v,
+            (Some(i), false) => {
+                cols[i] = *v;
+                from[i] = None;
+            }
             (None, true) => {
                 return Ok(Err(vec![ValueError {
                     code: "unknown_column",
@@ -1745,6 +1811,7 @@ pub(crate) fn replaced(
             (None, false) => {
                 names.push(k);
                 cols.push(*v);
+                from.push(None);
             }
         }
     }
@@ -1805,17 +1872,37 @@ pub(crate) fn replaced(
         open: def.open,
         rules: rules.into_boxed_slice(),
     };
-    let kept = facts_without(h.facts, &changed);
     let errors = crate::rview::with_known_finite(known_finite, || {
         with_cache(|cache| {
-            validate_field_access(RView::Draft(unsafe { draft.get() }, ""), &ty, lookup, cache)
+            validate_field_access(
+                RView::Draft(unsafe { draft.get() }, "", None),
+                &ty,
+                lookup,
+                cache,
+            )
         })
     });
     if !errors.is_empty() {
         return Ok(Err(errors));
     }
-    // The unit and the description of an extra column are those of its vector.
-    let facts = with_facts(unsafe { kept.get() }, new_facts);
+    // A column that keeps its vector keeps its type and its facts; a new or
+    // replaced one takes the type of its vector and has no facts. A companion
+    // column whose column changed loses `of`.
+    let meta = h.meta.compose(
+        names
+            .iter()
+            .zip(&cols)
+            .zip(&from)
+            .map(|((&n, &col), &i)| match i {
+                Some(i) => part_of(&h, i, n, col, def),
+                None if def.columns.iter().any(|c| c.name.as_str() == n) => {
+                    ColumnPart::New(None, ColumnFacts::default())
+                }
+                None => ColumnPart::New(crate::rview::vector_type(col), ColumnFacts::default()),
+            })
+            .collect(),
+    );
+    let meta = retargeted(meta, &|t| (!changed.contains(t)).then(|| t.to_string()));
     // The columns kept are in their stored forms; a table that has or keeps no
     // columns keeps its rows.
     assembled(
@@ -1824,7 +1911,7 @@ pub(crate) fn replaced(
         &|n| changed.contains(n),
         q,
         def,
-        unsafe { facts.get() },
+        meta,
         false,
         lookup,
         if h.names.is_empty() || names.is_empty() {
@@ -1836,42 +1923,13 @@ pub(crate) fn replaced(
     .map(Ok)
 }
 
-/// The facts `facts`, a named list by column or `NULL`, with those of `more`,
-/// which replace the facts of a column they name.
-fn with_facts(facts: SEXP, more: SEXP) -> Robj {
-    if is_null(more) || xlen(more) == 0 {
-        return unsafe { Robj::from_sexp(facts) };
-    }
-    let mut keys: Vec<String> = Vec::new();
-    let mut cols: Vec<SEXP> = Vec::new();
-    for (list, replaced) in [(facts, false), (more, true)] {
-        if is_null(list) {
-            continue;
-        }
-        for (i, k) in names_of(list).into_iter().enumerate() {
-            let f = unsafe { VECTOR_ELT(list, i as R_xlen_t) };
-            match keys.iter().position(|x| *x == k) {
-                Some(at) if replaced => cols[at] = f,
-                Some(_) => {}
-                None => {
-                    keys.push(k);
-                    cols.push(f);
-                }
-            }
-        }
-    }
-    let keys: Vec<&str> = keys.iter().map(String::as_str).collect();
-    named_list(&cols, &keys)
-}
-
 /// The table value `x` with the columns `keys` set to `columns`, a list, each new
-/// or replaced, with the facts `facts` of the new ones, such as the flags of a
-/// column that `calc(type = )` computes, or the problems of it.
+/// or replaced, or the problems of it. A new or replaced column takes the type
+/// of its vector and has no facts.
 ///
 /// @param x A value of a table.
 /// @param keys Character: The columns.
 /// @param columns List: The vectors.
-/// @param facts List or `NULL`: The facts of the columns, by name.
 /// @param finite Logical or `NULL`: By column, whether the vector is known to
 ///   hold only finite numbers and missing cells, as `r8_table_calc()` reports
 ///   for a column that it computed; such a column is not scanned against a
@@ -1880,7 +1938,7 @@ fn with_facts(facts: SEXP, more: SEXP) -> Robj {
 /// @keywords internal
 /// @noRd
 #[extendr]
-fn r8_table_set(x: Robj, keys: Robj, columns: Robj, facts: Robj, finite: Robj) -> Result<Robj> {
+fn r8_table_set(x: Robj, keys: Robj, columns: Robj, finite: Robj) -> Result<Robj> {
     crate::interrupt::interruptible(unsafe { columns.get() }, || {
         let xs = unsafe { x.get() };
         let type_name = crate::value::type_name(xs).ok_or_else(|| fail("not an R8 value"))?;
@@ -1910,15 +1968,7 @@ fn r8_table_set(x: Robj, keys: Robj, columns: Robj, facts: Robj, finite: Robj) -
             })
             .map(|(_, &(_, v))| v)
             .collect();
-        match replaced(
-            xs,
-            &q,
-            def,
-            &changes,
-            &*docs,
-            unsafe { facts.get() },
-            &known,
-        )? {
+        match replaced(xs, &q, def, &changes, &*docs, &known)? {
             Ok(v) => Ok(v),
             Err(errors) => problems(&errors),
         }
@@ -1996,32 +2046,22 @@ fn renamed_extra(x: SEXP, from: SEXP, to: SEXP) -> Option<Result<Robj>> {
         return None;
     }
     let refs: Vec<&str> = names.iter().map(|s| s.as_ref()).collect();
-    let facts = crate::value::table_facts(x);
-    let facts = if is_null(facts) {
-        ().into()
-    } else {
-        // The new name of the column of `x` named `t`.
-        let moved = |t: &str| {
-            Some(
-                at.iter()
-                    .find(|&&p| string_elt(old, p).as_deref() == Some(t))
-                    .map_or(t.to_string(), |&p| refs[p].to_string()),
-            )
-        };
-        let keys: Vec<String> = names_of(facts)
-            .into_iter()
-            .map(|k| moved(&k).unwrap_or(k))
-            .collect();
-        let each: Vec<Robj> = (0..keys.len())
-            .map(|i| with_of(unsafe { VECTOR_ELT(facts, i as R_xlen_t) }, &moved))
-            .collect();
-        let cols: Vec<SEXP> = each.iter().map(|r| unsafe { r.get() }).collect();
-        let keys: Vec<&str> = keys.iter().map(String::as_str).collect();
-        let renamed = named_list(&cols, &keys);
-        facts_of(unsafe { renamed.get() }, def, &refs)
+    let meta = match crate::value::table_metadata(x) {
+        Some(m) if m.len() == refs.len() => m.clone(),
+        None => TableMetadata::empty(refs.len()),
+        Some(_) => return None,
     };
+    // The new name of the column of `x` named `t`.
+    let moved = |t: &str| {
+        Some(
+            at.iter()
+                .find(|&&p| string_elt(old, p).as_deref() == Some(t))
+                .map_or(t.to_string(), |&p| refs[p].to_string()),
+        )
+    };
+    let meta = retargeted(meta, &moved);
     let columns = crate::value::fields(x);
-    Some(unsafe { value(&q, columns, &refs, facts.get(), &*docs, list_rows(x)) })
+    Some(unsafe { value(&q, columns, &refs, meta, &*docs, list_rows(x)) })
 }
 
 /// [`r8_table_rename`]. It checks the new names, each a column name and all
@@ -2099,32 +2139,7 @@ fn renamed(x: &Robj, from: &Robj, to: &Robj) -> Result<Robj> {
         };
         return Ok(refusal(&Diagnostic::refusal(&relation, &s)));
     }
-    // The facts by the new names, those of the type included.
     let old: Vec<&str> = h.names.iter().map(|s| &**s).collect();
-    let mut facts = all_facts(&h, &old)?;
-    if !is_null(unsafe { facts.get() }) {
-        let keys: Vec<String> = names_of(unsafe { facts.get() })
-            .into_iter()
-            .map(|k| {
-                let i = old.iter().position(|o| *o == k);
-                i.map_or(k, |i| names[i].clone())
-            })
-            .collect();
-        // The fact `of` names the renamed column.
-        let to = |t: &str| {
-            Some(
-                old.iter()
-                    .position(|o| *o == t)
-                    .map_or(t.to_string(), |i| names[i].clone()),
-            )
-        };
-        let renamed: Vec<Robj> = (0..keys.len())
-            .map(|i| with_of(unsafe { VECTOR_ELT(facts.get(), i as R_xlen_t) }, &to))
-            .collect();
-        let cols: Vec<SEXP> = renamed.iter().map(|r| unsafe { r.get() }).collect();
-        let refs: Vec<&str> = keys.iter().map(String::as_str).collect();
-        facts = named_list(&cols, &refs);
-    }
     let refs: Vec<&str> = names.iter().map(String::as_str).collect();
     let set: HashSet<&str> = refs.iter().copied().collect();
     let keeps = satisfies(h.def(), &set)
@@ -2182,7 +2197,7 @@ fn renamed(x: &Robj, from: &Robj, to: &Robj) -> Result<Robj> {
         };
         let errors = with_cache(|cache| {
             validate_field_access(
-                RView::Draft(unsafe { draft.get() }, ""),
+                RView::Draft(unsafe { draft.get() }, "", None),
                 &ty,
                 &*h.docs,
                 cache,
@@ -2194,10 +2209,24 @@ fn renamed(x: &Robj, from: &Robj, to: &Robj) -> Result<Robj> {
     }
     let order = placed(def, &refs);
     let list: Vec<SEXP> = order.iter().map(|&k| h.column(k)).collect();
+    // The metadata of each column under its new name; the fact `of` names the
+    // renamed column.
+    let meta = h.meta.compose(
+        order
+            .iter()
+            .map(|&k| part_of(&h, k, refs[k], h.column(k), def))
+            .collect(),
+    );
+    let meta = retargeted(meta, &|t| {
+        Some(
+            old.iter()
+                .position(|o| *o == t)
+                .map_or(t.to_string(), |i| names[i].clone()),
+        )
+    });
     let refs: Vec<&str> = order.iter().map(|&k| refs[k]).collect();
-    let facts = facts_of(unsafe { facts.get() }, def, &refs);
     let list = named_list(&list, &refs);
-    unsafe { value(&q, list.get(), &refs, facts.get(), &*h.docs, h.rows) }
+    unsafe { value(&q, list.get(), &refs, meta, &*h.docs, h.rows) }
 }
 
 /// The key of a missing cell, above every other.
@@ -2590,14 +2619,13 @@ fn r8_table_columns(x: Robj) -> Result<List> {
     let def = h.def();
     let v = RView::Whole(unsafe { x.get() });
     let n = h.names.len();
-    let typed = typed_by_name(v, def);
     let mut ty = Vec::with_capacity(n);
     let mut unit: Vec<Option<String>> = Vec::with_capacity(n);
     let mut description: Vec<Option<String>> = Vec::with_capacity(n);
     let mut companion_of: Vec<Option<String>> = Vec::with_capacity(n);
     let mut source_name: Vec<Option<String>> = Vec::with_capacity(n);
     let mut declared = Vec::with_capacity(n);
-    for k in h.names.iter() {
+    for (i, k) in h.names.iter().enumerate() {
         let found = def.columns.iter().find(|c| c.name.as_str() == k);
         declared.push(found.is_some());
         match found {
@@ -2609,12 +2637,15 @@ fn r8_table_columns(x: Robj) -> Result<List> {
                 source_name.push(None);
             }
             None => {
-                let c = typed.get(k.as_ref());
+                // An extra column's effective type and facts, by its position
+                // in the value's metadata. spec: R8/class-system#table-metadata
+                let cells = RView::Whole(h.column(i));
+                let t = rtemis_r8::access::column_type(&h.meta, i, k, None, v, cells);
                 ty.push(
-                    c.map(|c| rtemis_r8::ir::notation::notation(&c.ty))
+                    t.map(|t| rtemis_r8::ir::notation::notation(&t))
                         .unwrap_or_default(),
                 );
-                let f = c.map(|c| c.facts.clone()).unwrap_or_default();
+                let f = h.meta.facts(i).cloned().unwrap_or_default();
                 unit.push(f.unit);
                 description.push(f.description);
                 companion_of.push(f.of);
@@ -2658,8 +2689,8 @@ fn r8_table_columns(x: Robj) -> Result<List> {
 /// @noRd
 #[extendr]
 fn r8_table_facts(x: Robj) -> Result<Robj> {
-    let h = Held::of(unsafe { x.get() }).map_err(fail)?;
-    Ok(unsafe { Robj::from_sexp(h.facts) })
+    Held::of(unsafe { x.get() }).map_err(fail)?;
+    Ok(crate::value::table_facts(unsafe { x.get() }))
 }
 
 /// The table value `x` as a raven of its columns, in their order, with the
@@ -2702,10 +2733,15 @@ fn r8_table_to_raven(x: Robj) -> Result<Robj> {
         return Err(fail("`R8::Raven` is not registered"));
     };
     let names: Vec<&str> = h.names.iter().map(|s| &**s).collect();
-    let facts = all_facts(&h, &names)?;
-    let facts = facts_of(unsafe { facts.get() }, def, &names);
     let cols: Vec<SEXP> = (0..names.len()).map(|i| h.column(i)).collect();
-    unsafe { value_of(&q, &cols, h.names_of, facts.get(), &*h.docs, h.rows) }
+    let meta = h.meta.compose(
+        names
+            .iter()
+            .enumerate()
+            .map(|(i, n)| part_of(&h, i, n, cols[i], def))
+            .collect(),
+    );
+    unsafe { value_of(&q, &cols, h.names_of, meta, &*h.docs, h.rows) }
 }
 
 /// Each column of the table value `x` as a vector of its own: a copy of the
@@ -2784,12 +2820,10 @@ fn copied(x: SEXP) -> SEXP {
 fn r8_key_facts(x: Robj, by: Robj) -> Result<Robj> {
     let h = Held::of(unsafe { x.get() }).map_err(fail)?;
     let def = h.def();
-    let v = RView::Whole(unsafe { x.get() });
     let keys: Vec<String> = strings(unsafe { by.get() })
         .into_iter()
         .map(|k| k.map(|k| k.into_owned()).unwrap_or_default())
         .collect();
-    let typed = typed_by_name(v, def);
     let mut held: Vec<Robj> = Vec::new();
     let mut lists: Vec<SEXP> = Vec::new();
     let mut named: Vec<&str> = Vec::new();
@@ -2803,9 +2837,14 @@ fn r8_key_facts(x: Robj, by: Robj) -> Result<Robj> {
                     None,
                 ),
                 None => {
-                    let f = typed
-                        .get(k.as_str())
-                        .map(|c| c.facts.clone())
+                    // The facts of an extra column, by its position in the
+                    // value's metadata. spec: R8/class-system#table-metadata
+                    let f = h
+                        .names
+                        .iter()
+                        .position(|n| n == k)
+                        .and_then(|i| h.meta.facts(i))
+                        .cloned()
                         .unwrap_or_default();
                     (f.unit, f.description, f.of, f.source_name)
                 }
@@ -2849,17 +2888,19 @@ fn r8_table_schema(x: Robj) -> Result<Robj> {
     let h = Held::of(unsafe { x.get() }).map_err(fail)?;
     let def = h.def();
     let v = RView::Whole(unsafe { x.get() });
-    let typed = typed_by_name(v, def);
     let mut columns = Vec::with_capacity(h.names.len());
-    for k in h.names.iter() {
+    for (i, k) in h.names.iter().enumerate() {
         if let Some(c) = def.columns.iter().find(|c| c.name.as_str() == k) {
             columns.push(c.clone());
             continue;
         }
-        let c = typed
-            .get(k.as_ref())
-            .ok_or_else(|| fail(format!("column `{k}` has no type of a column")))?;
-        let (f, ty) = (c.facts.clone(), c.ty.clone());
+        // An extra column's effective type and facts, by its position in the
+        // value's metadata. spec: R8/class-system#table-metadata
+        let cells = RView::Whole(h.column(i));
+        let ty = rtemis_r8::access::column_type(&h.meta, i, k, None, v, cells)
+            .map_err(|_| fail(format!("column `{k}` has no type of a column")))?
+            .into_owned();
+        let f = h.meta.facts(i).cloned().unwrap_or_default();
         columns.push(rtemis_r8::ir::ColumnDef {
             field: rtemis_r8::ir::FieldDef {
                 name: rtemis_r8::name::Name::column(&**k).map_err(|e| fail(e.to_string()))?,
@@ -2886,26 +2927,12 @@ fn r8_table_schema(x: Robj) -> Result<Robj> {
     Ok(out)
 }
 
-/// The type of the extra column `col`, named `k`, as `r8schema()` and
-/// `r8columns()` state it: the type that its vector gives a raven's column
-/// (`crate::rview::infer_column()`), a factor with every level of the column,
-/// also one that no row holds.
+/// The type that the vector `col`, named `k`, gives a raven's column given no
+/// type (`crate::rview::infer_column()`): a factor with every level of the
+/// column, also one that no row holds.
 fn extra_type(col: SEXP, k: &str) -> Result<FieldType> {
     crate::rview::infer_column(col)
         .ok_or_else(|| fail(format!("column `{k}` has no type of a column")))
-}
-
-/// Each column of the table value `v`, of the type `def`, by name, with its
-/// effective type and its facts from the table's metadata
-/// (`rtemis_r8::access::typed_columns()`).
-fn typed_by_name<'a>(
-    v: RView<'a>,
-    def: &TableDef,
-) -> std::collections::HashMap<String, rtemis_r8::access::TypedColumn<'a, RView<'a>>> {
-    rtemis_r8::access::typed_columns(&def.columns, def.open, v)
-        .into_iter()
-        .map(|c| (c.name.to_string(), c))
-        .collect()
 }
 
 /// The table value `x` with the facts `facts` of its extra columns.
@@ -2922,8 +2949,19 @@ fn r8_table_set_facts(x: Robj, facts: Robj) -> Result<Robj> {
     if let Some(d) = facts_refused(unsafe { facts.get() }, &h, &names) {
         return Ok(refusal(&d));
     }
-    let facts = facts_of(unsafe { facts.get() }, h.def(), &names);
-    unsafe { value(&h.q, h.columns, &names, facts.get(), &*h.docs, h.rows) }
+    // The facts given replace those of every extra column; a fact `of` that
+    // names no column is dropped.
+    let mut given = crate::rview::facts_by_name(unsafe { facts.get() });
+    let present: HashSet<&str> = names.iter().copied().collect();
+    let def = h.def();
+    let meta = h.meta.map_facts(|i, _| {
+        if def.columns.iter().any(|c| c.name.as_str() == names[i]) {
+            return ColumnFacts::default();
+        }
+        let f = given.remove(names[i]);
+        retarget(f.as_ref(), &|t| present.contains(t).then(|| t.to_string()))
+    });
+    unsafe { value(&h.q, h.columns, &names, meta, &*h.docs, h.rows) }
 }
 
 /// The first of `facts`, a named list by column, that does not hold for the
@@ -3014,12 +3052,12 @@ fn r8_table_bind(xs: List) -> Result<Robj> {
 }
 
 /// The rows of the table values `xs`. It checks, per table and per column, that
-/// the tables have one type, the same columns in one order, the same flags and
-/// facts, and the same column types, levels, and zones, since each column of the
-/// result is one column of one type; these cost per column, not per cell. A
-/// column declared `type_factor_open()` of levels that differ takes the
-/// combined levels ([`combined_levels()`]), and each table's codes are mapped
-/// to them; an ordered one is refused. It checks no values but those of a
+/// the tables have one type, the same columns in one order, the same facts, and
+/// the same column types, stored types, levels, and zones, since each column of
+/// the result is one column of one type; these cost per column, not per cell. A
+/// column of `type_factor_open()`, declared or stored, of levels that differ
+/// takes the combined levels ([`combined_levels()`]), and each table's codes
+/// are mapped to them; an ordered one is refused. It checks no values but those of a
 /// unique column, the one constraint that values valid in each table can break
 /// together. spec: R8/raven#operations
 fn bound(xs: &List) -> Result<Robj> {
@@ -3050,21 +3088,24 @@ fn bound(xs: &List) -> Result<Robj> {
         ))
     };
     let differing = |k: usize, column: &str, differs: &str| differing_in(k, column, differs, None);
-    // The columns declared `type_factor_open()`, unordered, whose levels a bind
-    // combines.
+    // The unordered columns of `type_factor_open()` that the type declares or
+    // that the first value stores, whose levels a bind combines.
     let def = first.def();
-    let open_factor = |name: &str| -> Option<bool> {
-        def.columns
+    let open_factor = |i: usize, name: &str| -> Option<bool> {
+        let ty = def
+            .columns
             .iter()
             .find(|c| c.name.as_str() == name)
-            .and_then(|c| match &c.ty {
+            .map(|c| &c.ty)
+            .or_else(|| first.meta.stored(i))?;
+        match ty {
+            FieldType::FactorOpen { ordered } => Some(*ordered),
+            FieldType::Option { inner } => match inner.as_ref() {
                 FieldType::FactorOpen { ordered } => Some(*ordered),
-                FieldType::Option { inner } => match inner.as_ref() {
-                    FieldType::FactorOpen { ordered } => Some(*ordered),
-                    _ => None,
-                },
                 _ => None,
-            })
+            },
+            _ => None,
+        }
     };
     let mut combine: Vec<usize> = Vec::new();
     for (k, h) in held.iter().enumerate().skip(1) {
@@ -3089,25 +3130,25 @@ fn bound(xs: &List) -> Result<Robj> {
                 &s,
             )));
         }
-        let same: bool = {
-            let (a, b) = (own(h.facts), own(first.facts));
-            a == b
-        };
-        if !same {
-            let fact = |facts: SEXP, column: &str, name: &str| {
-                crate::rview::list_member(facts, column)
-                    .and_then(|f| crate::rview::list_member(f, name))
-                    .and_then(|t| string_elt(t, 0))
-                    .map(std::borrow::Cow::into_owned)
-            };
-            let differs = first.names.iter().find_map(|n| {
-                ["unit", "description", "of", "source_name"]
-                    .into_iter()
-                    .find(|f| fact(first.facts, n, f) != fact(h.facts, n, f))
-                    .map(|f| (n, f))
-            });
-            let (name, f) = differs.unwrap_or((&first.names[0], "facts"));
-            return Ok(differing(k, name, f));
+        // The facts of each column, and the type it stores.
+        for (i, n) in first.names.iter().enumerate() {
+            let (a, b) = (first.meta.facts(i), h.meta.facts(i));
+            if a != b {
+                let (a, b) = (
+                    a.cloned().unwrap_or_default(),
+                    b.cloned().unwrap_or_default(),
+                );
+                let f = if a.unit != b.unit {
+                    "unit"
+                } else if a.description != b.description {
+                    "description"
+                } else if a.of != b.of {
+                    "of"
+                } else {
+                    "source_name"
+                };
+                return Ok(differing(k, n, f));
+            }
         }
         for (i, n) in first.names.iter().enumerate() {
             let (a, b) = (first.column(i), h.column(i));
@@ -3116,7 +3157,7 @@ fn bound(xs: &List) -> Result<Robj> {
             }
             let (la, lb) = (attr_text(a, "levels"), attr_text(b, "levels"));
             if la != lb {
-                if open_factor(n) == Some(false) {
+                if open_factor(i, n) == Some(false) {
                     if !combine.contains(&i) {
                         combine.push(i);
                     }
@@ -3135,6 +3176,11 @@ fn bound(xs: &List) -> Result<Robj> {
                     let texts = Some((text(za.name()), text(zb.name())));
                     return Ok(differing_in(k, n, "zone", texts));
                 }
+            }
+            // A column of one type: the type that the metadata of each stores,
+            // such as one that `r8to_raven(types = )` gives.
+            if first.meta.stored(i) != h.meta.stored(i) {
+                return Ok(differing(k, n, "type"));
             }
         }
     }
@@ -3202,7 +3248,7 @@ fn bound(xs: &List) -> Result<Robj> {
         };
         let errors = with_cache(|cache| {
             validate_field_access(
-                RView::Draft(unsafe { draft.get() }, ""),
+                RView::Draft(unsafe { draft.get() }, "", None),
                 &ty,
                 &*first.docs,
                 cache,
@@ -3217,7 +3263,7 @@ fn bound(xs: &List) -> Result<Robj> {
             &first.q,
             list.get(),
             &names,
-            first.facts,
+            first.meta.clone().into_owned(),
             &*first.docs,
             rows as u64,
         )
@@ -4234,6 +4280,7 @@ extendr_module! {
     fn r8_column_types;
     fn r8_clean_names;
     fn r8_table_new;
+    fn r8_is_column_type;
     fn r8_table_get;
     fn r8_table_drop;
     fn r8_table_columns;

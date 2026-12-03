@@ -164,3 +164,190 @@ test_that("the facts of a column follow it by its position", {
   expect_identical(r8columns(r8drop(r, "a"))$unit, c(NA, "m"))
   expect_identical(r8columns(r[2:1, ])$unit, c("s", NA, "m"))
 })
+
+test_that("R's own column types are the types of a column given none", {
+  d <- data.frame(
+    l = c(TRUE, NA),
+    i = c(1L, NA),
+    x = c(Inf, NA),
+    s = c("a", NA),
+    day = as.Date(c("2026-01-01", NA))
+  )
+  own <- list(
+    l = type_r_logical(),
+    i = type_r_integer(),
+    x = type_r_double(),
+    s = type_r_character(),
+    day = type_r_date()
+  )
+  expect_identical(
+    vapply(own, function(t) format(t), ""),
+    c(
+      l = "<r8 field type> optional logical",
+      i = "<r8 field type> optional integer",
+      x = "<r8 field type> optional double [-Inf, Inf] or NaN",
+      s = "<r8 field type> optional character",
+      day = "<r8 field type> optional date"
+    )
+  )
+  # A column given R's own type stores no type: the value, its hash, and its
+  # saved state are those of the raven given no type.
+  given <- r8to_raven(d, types = own)
+  plain <- r8to_raven(d)
+  expect_true(r8equal(given, plain))
+  expect_identical(r8hash(given), r8hash(plain))
+  expect_identical(serialize(given, NULL), serialize(plain, NULL))
+  expect_identical(r8columns(given), r8columns(plain))
+  # R's double admits a missing value; the IR's double does not.
+  expect_error(
+    r8to_raven(d, types = list(x = type_double(infinite = TRUE))),
+    class = "r8_error_value_problems"
+  )
+  # A raven's column refuses a non-finite value only under a type given in
+  # `types`, so the closing names the flag in that type and keeps its other
+  # parts; a declared column's refusal names no `types`.
+  e <- expect_error(
+    r8to_raven(
+      data.frame(x = c(1, Inf), y = c(NaN, 2)),
+      types = list(x = type_option(type_double()), y = type_double(min = 0))
+    ),
+    class = "r8_error_value_problems"
+  )
+  expect_match(
+    conditionMessage(e),
+    "`infinite = TRUE` in the type of `x` and `nan = TRUE` in the type of `y` in `types` admits these values",
+    fixed = TRUE
+  )
+  Finite <- declare_in("meta9", {
+    new_table_type("Finite", list(x = type_double()))
+  })
+  e <- expect_error(Finite(x = c(1, Inf)), class = "r8_error_value_problems")
+  expect_no_match(conditionMessage(e), "types", fixed = TRUE)
+})
+
+test_that("a document that lists a column's default type stores none", {
+  doc <- raven_json(
+    c(
+      x = '{"kind":"option","inner":{"kind":"double","infinite":true,"nan":true}}'
+    ),
+    c(x = "[1.5]")
+  )
+  read <- r8from_json(R8::Raven, doc)
+  plain <- Raven(x = 1.5)
+  expect_identical(serialize(read, NULL), serialize(plain, NULL))
+  expect_identical(r8hash(read), r8hash(plain))
+  # A listed type that says less is stored, and the document writes it.
+  doc <- raven_json(
+    c(x = '{"kind":"option","inner":{"kind":"double"}}'),
+    c(x = "[1.5]")
+  )
+  read <- r8from_json(R8::Raven, doc)
+  expect_identical(r8columns(read)$type, "optional double")
+  expect_match(
+    r8to_json(read),
+    '"$columns":{"x":{"kind":"option","inner":{"kind":"double"}}}',
+    fixed = TRUE
+  )
+})
+
+test_that("a column given a type keeps it through the operations on rows and columns", {
+  d <- data.frame(ratio = c(0.5, NA, 0.25), n = c(3, 4, 5))
+  x <- r8to_raven(d, types = list(ratio = type_option(type_double())))
+  r_double <- "optional double [-Inf, Inf] or NaN"
+  expect_identical(r8columns(x)$type, c("optional double", r_double))
+  kept <- list(
+    filter = x[c(TRUE, FALSE, TRUE), ],
+    sort = r8sort(x, "n", "n"),
+    select = r8select(x, c("n", "ratio")),
+    drop = r8drop(x, "n"),
+    head = head(x, 2L)
+  )
+  for (k in names(kept)) {
+    ty <- r8columns(kept[[k]])
+    expect_identical(ty$type[ty$name == "ratio"], "optional double", info = k)
+  }
+  renamed <- r8rename(x, "ratio", "share")
+  expect_identical(r8columns(renamed)$type, c("optional double", r_double))
+  # A new column takes the type of its vector; a replaced column takes the
+  # type of its new vector.
+  added <- r8set(x, list(half = calc(n / 2)))
+  expect_identical(
+    r8columns(added)$type,
+    c("optional double", r_double, r_double)
+  )
+  replaced <- r8set(x, list(ratio = c(1, 2, 3)))
+  expect_identical(r8columns(replaced)$type[[1L]], r_double)
+  # A raven of a raven keeps its types.
+  expect_true(r8equal(r8to_raven(x), x))
+  # Its cells are checked against the type.
+  expect_error(
+    r8to_raven(
+      data.frame(ratio = c(0.5, Inf)),
+      types = list(ratio = type_option(type_double()))
+    ),
+    class = "r8_error_value_problems"
+  )
+  e <- tryCatch(
+    r8to_raven(data.frame(x = c(1, 2)), types = list(x = type_integer())),
+    error = identity
+  )
+  expect_identical(e[["problems"]][["code"]], "column_type")
+  expect_match(conditionMessage(e), "holds a double", fixed = TRUE)
+})
+
+test_that("an open column holds the open type, and its vector holds its levels or its zone", {
+  d <- data.frame(
+    grade = factor(c("b", "a"), levels = c("b", "a")),
+    seen = .POSIXct(c(0, 3600), tz = "Asia/Tokyo")
+  )
+  open <- list(
+    grade = type_option(type_factor_open()),
+    seen = type_option(type_posixct_open())
+  )
+  x <- r8to_raven(d, types = open)
+  expect_identical(
+    r8columns(x)$type,
+    c("optional factor of any levels", "optional date-time in any zone")
+  )
+  expect_identical(levels(x$grade), c("b", "a"))
+  expect_identical(attr(x$seen, "tzone"), "Asia/Tokyo")
+  # The open type differs from the type of the vector.
+  fixed <- r8to_raven(d)
+  expect_false(r8equal(x, fixed))
+  expect_false(identical(r8hash(x), r8hash(fixed)))
+  # An open date-time compares and hashes as instants, without its zone.
+  utc <- r8to_raven(
+    data.frame(grade = d$grade, seen = .POSIXct(c(0, 3600), tz = "UTC")),
+    types = open
+  )
+  expect_true(r8equal(x, utc))
+  expect_identical(r8hash(x), r8hash(utc))
+  # A document writes an open factor's levels with its codes; it and a saved
+  # file read back the open types.
+  expect_match(
+    r8to_json(x),
+    '"grade":{"levels":["b","a"],"codes":[1,2]}',
+    fixed = TRUE
+  )
+  back <- r8from_json(R8::Raven, r8to_json(x))
+  expect_true(r8equal(back, x))
+  expect_identical(r8columns(back)$type, r8columns(x)$type)
+  path <- tempfile(fileext = ".rds")
+  on.exit(unlink(path))
+  saveRDS(x, path)
+  saved <- readRDS(path)
+  expect_identical(r8columns(saved)$type, r8columns(x)$type)
+  expect_identical(attr(saved$seen, "tzone"), "Asia/Tokyo")
+  expect_identical(r8hash(saved), r8hash(x))
+  # A bind combines the levels of an open factor; zones that differ are
+  # refused, as for a stated zone.
+  more <- r8to_raven(
+    data.frame(grade = factor("c"), seen = .POSIXct(0, tz = "Asia/Tokyo")),
+    types = open
+  )
+  both <- rbind(x, more)
+  expect_identical(levels(both$grade), c("b", "a", "c"))
+  expect_identical(r8columns(both)$type, r8columns(x)$type)
+  expect_error(rbind(x, utc), class = "r8_error_bind_column")
+  expect_error(rbind(x, fixed), class = "r8_error_bind_column")
+})

@@ -329,7 +329,7 @@ scenario(
   "a date-time keeps the zone that its type states",
   situation = "A trial records the time of each dose in Tokyo in a struct whose field is type_posixct(zone = \"Asia/Tokyo\"). A colleague in New York gives a time that their session read in its own zone, and another gives a time without a zone.",
   risk = "The time is stored in another zone, read back as another day, or depends on the zone of the session that reads it.",
-  result = "A time in Tokyo is stored and read back identical. A time in another zone, or without one, is refused, and the refusal names both zones. type_posixct() states a zone that is unset, R's \"\", and type_posixct_open() takes a time in any zone and holds its zone unset, its instant unchanged.",
+  result = "A time in Tokyo is stored and read back identical. A time in another zone, or without one, is refused, and the refusal names both zones. type_posixct() states a zone that is unset, R's \"\", and type_posixct_open() takes a time in any zone and keeps its zone and its instant.",
   code = {
     Dose <- declare_in("f18", {
       new_struct(
@@ -354,7 +354,7 @@ scenario(
       class = "r8_error_value_problems"
     )
     logged <- Dose(at = tokyo, logged = new_york)$logged
-    expect_identical(attr(logged, "tzone"), "")
+    expect_identical(attr(logged, "tzone"), "America/New_York")
     expect_identical(as.numeric(logged), as.numeric(new_york))
   }
 )

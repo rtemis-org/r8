@@ -145,8 +145,7 @@ test_that("nanoparquet reads what R8.io writes", {
       f = factor(c("b", NA), c("a", "b")),
       u = as.Date(c("2020-01-31", NA)),
       t = as.POSIXct(c("2020-01-31 10:00:00.25", NA), tz = "UTC")
-    ),
-    types = list(d = R8::type_double(nan = TRUE))
+    )
   )
   f <- tempfile(fileext = ".parquet")
   on.exit(unlink(f))

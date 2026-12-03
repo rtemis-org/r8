@@ -12,7 +12,7 @@ use serde_json::json;
 
 use super::call::{call, hole, reference, splice, type_object};
 use super::{Condition, Object, PairKind, Received, Refusal, Severity, StateKind, Suggestion};
-use crate::problem::Syntax;
+use crate::problem::{Syntax, and_list};
 
 /// What a function takes as an argument, in a refusal of an argument of the
 /// wrong kind: a kind of object that no field type states.
@@ -64,8 +64,8 @@ pub enum Takes {
     FlagsType,
     /// A type of doubles that admits infinite values.
     FlagInfinite,
-    /// A named list of types of doubles that admit non-finite values.
-    FlagsTypes,
+    /// A named list of column types by column.
+    ColumnTypes,
     /// What has a schema.
     Schema,
     /// What has a JSON form.
@@ -102,6 +102,8 @@ pub enum Takes {
     ColumnIndex,
     /// A field type: a `type_*()` call or an R8 type object.
     FieldType,
+    /// A column type: a scalar, a factor, or `type_option()` of one.
+    ColumnType,
     /// A character type, `type_character()`.
     CharacterType,
     /// The condition of an R8 error or warning.
@@ -133,7 +135,7 @@ pub fn implementor_expected(tr: &str) -> String {
 
 impl Takes {
     /// Every kind of argument, in the order of this enum.
-    pub const ALL: [Takes; 44] = [
+    pub const ALL: [Takes; 45] = [
         Takes::Type,
         Takes::StructType,
         Takes::StructTypeOrValue,
@@ -157,7 +159,7 @@ impl Takes {
         Takes::ColumnsList,
         Takes::FlagsType,
         Takes::FlagInfinite,
-        Takes::FlagsTypes,
+        Takes::ColumnTypes,
         Takes::Schema,
         Takes::Json,
         Takes::JsonSchema,
@@ -176,6 +178,7 @@ impl Takes {
         Takes::RowIndex,
         Takes::ColumnIndex,
         Takes::FieldType,
+        Takes::ColumnType,
         Takes::CharacterType,
         Takes::Condition,
     ];
@@ -212,7 +215,7 @@ impl Takes {
             Takes::ColumnsList => "columns_list",
             Takes::FlagsType => "flags_type",
             Takes::FlagInfinite => "flag_infinite",
-            Takes::FlagsTypes => "flags_types",
+            Takes::ColumnTypes => "column_types",
             Takes::Schema => "schema",
             Takes::Json => "json",
             Takes::JsonSchema => "json_schema",
@@ -231,6 +234,7 @@ impl Takes {
             Takes::Recodes => "recodes",
             Takes::Types => "types",
             Takes::FieldType => "field_type",
+            Takes::ColumnType => "column_type",
             Takes::CharacterType => "character_type",
             Takes::Condition => "r8_condition",
         }
@@ -260,7 +264,7 @@ impl Takes {
             | Takes::ColumnsList
             | Takes::FlagsType
             | Takes::FlagInfinite
-            | Takes::FlagsTypes
+            | Takes::ColumnTypes
             | Takes::ProgressHook
             | Takes::Calcs
             | Takes::ColumnFacts
@@ -310,8 +314,8 @@ impl Takes {
             Takes::FlagInfinite => {
                 "type_double(infinite = TRUE), with no bounds; a rule's expression gives no NaN, which it reads as missing"
             }
-            Takes::FlagsTypes => {
-                "a named list of type_double() with `infinite = TRUE`, `nan = TRUE`, or both, by column"
+            Takes::ColumnTypes => {
+                "a named list of column types by column, such as list(ratio = type_option(type_double()))"
             }
             Takes::Schema => "an R8 type, a typed function of new_function(), or an R8 value",
             Takes::Json => {
@@ -344,6 +348,9 @@ impl Takes {
             }
             Takes::FieldType => {
                 "a field type: a type_*() call, such as type_double(), or an R8 type object"
+            }
+            Takes::ColumnType => {
+                "a column type: a scalar, a factor, or type_option() of one, such as type_r_double() or type_factor(c(\"lo\", \"hi\"))"
             }
             Takes::CharacterType => {
                 "a character type, type_character(), such as type_character(pattern = \"^[a-z]+$\")"
@@ -380,7 +387,7 @@ impl Takes {
             Takes::ColumnsList => "a named list of columns",
             Takes::FlagsType => "a type of doubles that admits non-finite values",
             Takes::FlagInfinite => "a type of doubles that admits infinite values",
-            Takes::FlagsTypes => "a named list of types of doubles",
+            Takes::ColumnTypes => "a named list of column types",
             Takes::Schema => "a value with a schema",
             Takes::Json => "a value with a JSON form",
             Takes::JsonSchema => "a type with a JSON Schema",
@@ -397,6 +404,7 @@ impl Takes {
             Takes::Recodes => "values named by their texts",
             Takes::Types => "a named list of types",
             Takes::FieldType => "a field type",
+            Takes::ColumnType => "a column type",
             Takes::CharacterType => "a character type",
             Takes::Condition => "an R8 condition",
         }
@@ -443,11 +451,14 @@ impl Refusal for WrongKind {
             _ if noun == self.takes.noun() => self.received.words(s),
             _ => noun.to_string(),
         };
-        format!(
-            "{} is {what}, not {}.",
-            s.name(&self.argument),
-            self.takes.noun()
-        )
+        // An argument that names a part of one, such as `types$ratio`, is an
+        // expression of the host, written as the host gave it.
+        let argument = if self.argument.contains(['$', '[']) {
+            format!("`{}`", self.argument)
+        } else {
+            s.name(&self.argument)
+        };
+        format!("{argument} is {what}, not {}.", self.takes.noun())
     }
     fn expected(&self, _s: &dyn Syntax) -> String {
         self.takes.phrase().to_string()
@@ -960,20 +971,6 @@ fn or_list(items: &[String]) -> String {
     }
 }
 
-/// Items separated by commas, the last after `and`.
-fn and_list(items: &[String]) -> String {
-    match items {
-        [] => String::new(),
-        [a] => a.clone(),
-        [a, b] => format!("{a} and {b}"),
-        _ => format!(
-            "{}, and {}",
-            items[..items.len() - 1].join(", "),
-            items[items.len() - 1]
-        ),
-    }
-}
-
 /// A declaration that leaves structs stale, which extend an earlier
 /// declaration of the declared type.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -1068,6 +1065,19 @@ mod tests {
             "`x` is an object of class `factor`, not a data frame or an R8 table."
         );
         assert_eq!(f.record(&Neutral).kind, crate::diagnostic::Kind::Argument);
+        // An argument that names a part of one is written as the host gave
+        // it, in R's syntax too.
+        let f = WrongKind {
+            argument: "types$ratio".into(),
+            takes: Takes::ColumnType,
+            received: Received::of(Object::Number),
+        };
+        for s in [&Neutral as &dyn Syntax, &crate::problem::RSyntax] {
+            assert_eq!(
+                f.headline(s),
+                "`types$ratio` is a number, not a column type."
+            );
+        }
     }
 
     /// Each kind of argument has its code, `not_` and its name, and a name that

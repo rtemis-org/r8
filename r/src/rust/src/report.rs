@@ -173,7 +173,7 @@ fn r8_report(columns: Robj, value: Robj, rules: Robj, r#type: Robj, limit: i32) 
         let lookup: &dyn TypeLookup = &*docs;
         // A value's units are those of its columns.
         let view = if is_null(unsafe { value.get() }) {
-            RView::Draft(xs, "")
+            RView::Draft(xs, "", None)
         } else {
             RView::Whole(unsafe { value.get() })
         };

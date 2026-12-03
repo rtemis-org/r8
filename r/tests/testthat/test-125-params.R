@@ -116,8 +116,15 @@ test_that("every type constructor has a shorthand with its arguments", {
     arg_index_map = "type_index_map"
   )
   types <- grep("^type_", getNamespaceExports("R8"), value = TRUE)
-  # A trait-typed or a subtype field has no shorthand: arg(type_dyn(Trait)).
-  expect_setequal(shorthand, setdiff(types, c("type_dyn", "type_subtype")))
+  # A trait-typed or a subtype field has no shorthand: arg(type_dyn(Trait));
+  # R's own column types are column types, without a shorthand.
+  expect_setequal(
+    shorthand,
+    setdiff(
+      types,
+      c("type_dyn", "type_subtype", grep("^type_r_", types, value = TRUE))
+    )
+  )
   for (n in names(shorthand)) {
     f <- get(n, envir = asNamespace("R8"))
     constructor <- get(shorthand[[n]], envir = asNamespace("R8"))

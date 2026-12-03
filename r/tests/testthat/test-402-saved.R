@@ -127,3 +127,39 @@ scenario(
     expect_identical(r8hash(back), r8hash(trained))
   }
 )
+
+scenario(
+  "C7",
+  "a raven keeps the column types it was given",
+  situation = "An analyst declares that a column of ratios admits no infinite value and no NaN, r8to_raven(d, types = list(ratio = type_option(type_double()))), saves the raven, and a colleague reads it, filters it, and binds new rows to it.",
+  risk = "The type lives only in the call: the saved raven reads back with R's own double, and an infinite ratio enters it unchecked.",
+  result = "The raven stores the type: r8columns() states it after a filter, a document and a saved file read it back with its hash, r8validate() checks the cells against it, and a bind with a raven of R's own double is refused.",
+  code = {
+    d <- data.frame(site = c("a", "b", "c"), ratio = c(0.5, NA, 0.25))
+    checked <- r8to_raven(d, types = list(ratio = type_option(type_double())))
+    expect_identical(
+      r8columns(checked[2:3, ])$type[[2L]],
+      "optional double"
+    )
+    path <- tempfile(fileext = ".rds")
+    on.exit(unlink(path))
+    saveRDS(checked, path)
+    read <- readRDS(path)
+    expect_identical(r8columns(read)$type, r8columns(checked)$type)
+    expect_identical(r8hash(read), r8hash(checked))
+    expect_identical(r8validate(read), read)
+    back <- r8from_json(R8::Raven, r8to_json(checked))
+    expect_identical(r8hash(back), r8hash(checked))
+    expect_error(
+      r8to_raven(
+        data.frame(site = "d", ratio = Inf),
+        types = list(ratio = type_option(type_double()))
+      ),
+      class = "r8_error_value_problems"
+    )
+    expect_error(
+      rbind(read, r8to_raven(data.frame(site = "d", ratio = Inf))),
+      class = "r8_error_bind_column"
+    )
+  }
+)

@@ -1904,6 +1904,210 @@
       "expect": {
         "hash": "sha256:8705c105e78834a2416b011c94c823a7684defef809e43ad11abdfbc6468ff86"
       }
+    },
+    {
+      "id": "raven-admits-canonical",
+      "op": "canonical",
+      "type": "ns::Raven",
+      "description": "A column of doubles that admits infinite values and no NaN stores its type, and hashes apart from the default double of the same cells.",
+      "input": {
+        "$length": 2,
+        "x": [
+          1,
+          "Infinity"
+        ],
+        "$columns": {
+          "x": {
+            "kind": "option",
+            "inner": {
+              "kind": "double",
+              "infinite": true
+            }
+          }
+        }
+      },
+      "expect": {
+        "json": "{\"$columns\":{\"x\":{\"inner\":{\"infinite\":true,\"kind\":\"double\"},\"kind\":\"option\"}},\"$length\":2,\"x\":[1,\"Infinity\"]}"
+      }
+    },
+    {
+      "id": "raven-admits",
+      "op": "hash",
+      "type": "ns::Raven",
+      "description": "A column of doubles that admits infinite values and no NaN stores its type, and hashes apart from the default double of the same cells.",
+      "input": {
+        "$length": 2,
+        "x": [
+          1,
+          "Infinity"
+        ],
+        "$columns": {
+          "x": {
+            "kind": "option",
+            "inner": {
+              "kind": "double",
+              "infinite": true
+            }
+          }
+        }
+      },
+      "expect": {
+        "hash": "sha256:d42b346ecdbcfe532863689086fd2ca13c4af65d3731756a3b8a2b78551ec56e"
+      }
+    },
+    {
+      "id": "raven-admits-default-canonical",
+      "op": "canonical",
+      "type": "ns::Raven",
+      "description": "The same cells in the default double of their kind, which stores nothing.",
+      "input": {
+        "$length": 2,
+        "x": [
+          1,
+          "Infinity"
+        ],
+        "$columns": {
+          "x": {
+            "kind": "option",
+            "inner": {
+              "kind": "double",
+              "infinite": true,
+              "nan": true
+            }
+          }
+        }
+      },
+      "expect": {
+        "json": "{\"$columns\":{\"x\":{\"inner\":{\"infinite\":true,\"kind\":\"double\",\"nan\":true},\"kind\":\"option\"}},\"$length\":2,\"x\":[1,\"Infinity\"]}"
+      }
+    },
+    {
+      "id": "raven-admits-default",
+      "op": "hash",
+      "type": "ns::Raven",
+      "description": "The same cells in the default double of their kind, which stores nothing.",
+      "input": {
+        "$length": 2,
+        "x": [
+          1,
+          "Infinity"
+        ],
+        "$columns": {
+          "x": {
+            "kind": "option",
+            "inner": {
+              "kind": "double",
+              "infinite": true,
+              "nan": true
+            }
+          }
+        }
+      },
+      "expect": {
+        "hash": "sha256:69ead14e3a73f8219b3bb439cf1a60e2e6c3c6aab1c10033f1993ec0fb98325c"
+      }
+    },
+    {
+      "id": "raven-open-factor-canonical",
+      "op": "canonical",
+      "type": "ns::Raven",
+      "description": "A column of the open factor stores the open type; its cells state their levels and codes.",
+      "input": {
+        "$length": 2,
+        "g": {
+          "levels": [
+            "b",
+            "a"
+          ],
+          "codes": [
+            1,
+            2
+          ]
+        },
+        "$columns": {
+          "g": {
+            "kind": "factor_open"
+          }
+        }
+      },
+      "expect": {
+        "json": "{\"$columns\":{\"g\":{\"kind\":\"factor_open\"}},\"$length\":2,\"g\":{\"codes\":[1,2],\"levels\":[\"b\",\"a\"]}}"
+      }
+    },
+    {
+      "id": "raven-open-factor",
+      "op": "hash",
+      "type": "ns::Raven",
+      "description": "A column of the open factor stores the open type; its cells state their levels and codes.",
+      "input": {
+        "$length": 2,
+        "g": {
+          "levels": [
+            "b",
+            "a"
+          ],
+          "codes": [
+            1,
+            2
+          ]
+        },
+        "$columns": {
+          "g": {
+            "kind": "factor_open"
+          }
+        }
+      },
+      "expect": {
+        "hash": "sha256:2a17585d1e2ae51ba149164e25153a3a33a9e8da1a784ec56de672bc3cf201d4"
+      }
+    },
+    {
+      "id": "raven-open-zone-canonical",
+      "op": "canonical",
+      "type": "ns::Raven",
+      "description": "A column of the open date-time stores the open type; its cells are instants, without a zone.",
+      "input": {
+        "$length": 2,
+        "t": [
+          "2026-01-01T00:00:00.000000Z",
+          null
+        ],
+        "$columns": {
+          "t": {
+            "kind": "option",
+            "inner": {
+              "kind": "posixct_open"
+            }
+          }
+        }
+      },
+      "expect": {
+        "json": "{\"$columns\":{\"t\":{\"inner\":{\"kind\":\"posixct_open\"},\"kind\":\"option\"}},\"$length\":2,\"t\":[\"2026-01-01T00:00:00.000000Z\",null]}"
+      }
+    },
+    {
+      "id": "raven-open-zone",
+      "op": "hash",
+      "type": "ns::Raven",
+      "description": "A column of the open date-time stores the open type; its cells are instants, without a zone.",
+      "input": {
+        "$length": 2,
+        "t": [
+          "2026-01-01T00:00:00.000000Z",
+          null
+        ],
+        "$columns": {
+          "t": {
+            "kind": "option",
+            "inner": {
+              "kind": "posixct_open"
+            }
+          }
+        }
+      },
+      "expect": {
+        "hash": "sha256:d37da14696a5d64a090022e2efe6a4608b9cad8726571e3b5035e55c34c3badf"
+      }
     }
   ]
 }

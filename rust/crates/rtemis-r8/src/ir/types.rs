@@ -419,8 +419,9 @@ pub enum FieldType {
         /// The zone's name, or `None` for an unset zone.
         zone: Option<Box<str>>,
     },
-    /// `type_posixct_open()`: an instant of a stated or an unset zone, held
-    /// unset; the declaration states that the zone is not part of the value.
+    /// `type_posixct_open()`: an instant of a stated or an unset zone, which
+    /// keeps its zone; the declaration states that the zone is not part of
+    /// the type, so equality and the hash compare the instants.
     /// spec: R8/class-system#ir-document
     PosixctOpen,
     /// `type_factor(levels, ordered)`: a vector of categorical values whose

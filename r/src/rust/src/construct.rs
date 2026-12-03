@@ -244,14 +244,15 @@ fn atomic_ok(x: SEXP, inner: &FieldType, extra: usize) -> bool {
         FieldType::Character(_) => t == SEXPTYPE::STRSXP && n == extra,
         FieldType::Date => t == SEXPTYPE::REALSXP && class_is(x, &["Date"]) && n == extra + 1,
         // A stated zone is the vector's `tzone`; an unset zone is `""` or no
-        // `tzone`, kept as given, and an open declaration holds an unset zone.
-        // spec: R8/class-system#values-in-r
+        // `tzone`, kept as given; an open declaration keeps the vector's zone,
+        // whichever it is. spec: R8/class-system#values-in-r
         FieldType::Posixct { .. } | FieldType::PosixctOpen => {
             let tz = attr(x, sym_tzone());
             let zone_ok = match inner {
                 FieldType::Posixct { zone: Some(z) } => {
                     attr_string(x, sym_tzone()).as_deref() == Some(&**z)
                 }
+                FieldType::PosixctOpen => is_null(tz) || attr_string(x, sym_tzone()).is_some(),
                 _ => is_null(tz) || attr_string(x, sym_tzone()).as_deref() == Some(""),
             };
             t == SEXPTYPE::REALSXP
@@ -282,19 +283,25 @@ fn elements_ok(x: SEXP, inner: &FieldType) -> bool {
 
 /// Sets the attributes of the stored form of the scalar type `inner`, built
 /// from the vector `source` where one vector gives every element. A date-time
-/// of a stated zone has that zone as its `tzone`; an unset zone, and the zone
-/// that an open declaration holds unset, is `""`, or no `tzone` where `source`
-/// has none, so that R reads back the vector it gave.
+/// of a stated zone has that zone as its `tzone`; an open declaration keeps the
+/// zone of `source` (decision "Nothing that construction changes is silent",
+/// item 3); an unset zone, and an open one of no `source`, is `""`, or no
+/// `tzone` where `source` has none, so that R reads back the vector it gave.
 /// spec: R8/class-system#values-in-r
 fn set_stored_attributes(r: &Robj, inner: &FieldType, source: Option<SEXP>) {
     match inner {
         FieldType::Date => set_attr(r, sym_class(), unsafe { character(&["Date"]).get() }),
         FieldType::Posixct { .. } | FieldType::PosixctOpen => unsafe {
             set_attr(r, sym_class(), character(&["POSIXct", "POSIXt"]).get());
-            match inner {
-                FieldType::Posixct { zone: Some(z) } => {
+            let kept = match inner {
+                FieldType::PosixctOpen => source.and_then(|x| attr_string(x, sym_tzone())),
+                _ => None,
+            };
+            match (inner, kept) {
+                (FieldType::Posixct { zone: Some(z) }, _) => {
                     set_attr(r, sym_tzone(), character(&[&**z]).get());
                 }
+                (_, Some(z)) => set_attr(r, sym_tzone(), character(&[&*z]).get()),
                 _ if source.is_some_and(|x| is_null(attr(x, sym_tzone()))) => {}
                 _ => set_attr(r, sym_tzone(), character(&[""]).get()),
             }
@@ -879,8 +886,9 @@ pub(crate) fn assemble(
     let (defs, variant): (&[FieldDef], Option<&str>) = match def {
         TypeDef::Struct(s) => (&s.fields, None),
         TypeDef::Table(t) => {
-            let facts = crate::value::table_facts(fields);
-            return crate::table::assemble(fields, q, t, facts, false, lookup);
+            let meta =
+                crate::table::drafted(fields, t, crate::rview::nil(), &mut Default::default());
+            return crate::table::assemble(fields, q, t, meta, false, lookup);
         }
         TypeDef::Enum(e) => {
             let kind = e
@@ -986,7 +994,7 @@ fn r8_new_value(
         }
         let x = unsafe { fields.get() };
         let errors =
-            with_cache(|cache| validate_access(RView::Draft(x, variant), &q, &*docs, cache));
+            with_cache(|cache| validate_access(RView::Draft(x, variant, None), &q, &*docs, cache));
         if !errors.is_empty() {
             return problems(&errors);
         }
@@ -1149,8 +1157,7 @@ fn replaced(x: &Robj, changes: &[(&str, SEXP)]) -> Result<Replaced> {
     let (fields, rules): (&[FieldDef], &[rtemis_r8::ir::RuleDef]) = match def {
         TypeDef::Table(t) => {
             return Ok(
-                match crate::table::replaced(xs, &q, t, changes, lookup, crate::rview::nil(), &[])?
-                {
+                match crate::table::replaced(xs, &q, t, changes, lookup, &[])? {
                     Ok(v) => Replaced::Value(v),
                     Err(errors) => Replaced::Problems(errors),
                 },

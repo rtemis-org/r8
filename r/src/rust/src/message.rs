@@ -165,10 +165,12 @@ fn r8_qualified_names(namespace: &str, names: Vec<String>) -> Vec<String> {
 
 /// The closing line of the problems of a table whose extra columns of doubles
 /// hold infinite values (`not_finite`) or NaN (`nan_value`), with the codes
-/// `codes` and the paths `paths`: the call that admits them,
-/// `r8to_raven(x, types = )` for a table made from data (`context`
-/// `"raven"`), and `calc(type = )` for a computed column (`"calc"`); `None`
-/// where no problem is of these.
+/// `codes` and the paths `paths`: what admits them, the flag in the type that
+/// `r8to_raven(x, types = )` gives each column (`context` `"raven"`), and
+/// `calc(type = )` for a computed column (`"calc"`); `None` where no problem
+/// is of these. A raven's column given no type admits both, so a refusal in
+/// a raven comes from the type given, whose other parts the line keeps.
+/// spec: R8/raven#values
 pub(crate) fn flags_closing(
     codes: &[Option<String>],
     paths: &[Option<String>],
@@ -215,13 +217,18 @@ pub(crate) fn flags_closing(
             ty(infinite, nan)
         ));
     }
+    let flag = |infinite: bool, nan: bool| match (infinite, nan) {
+        (true, true) => "`infinite = TRUE, nan = TRUE`",
+        (true, false) => "`infinite = TRUE`",
+        _ => "`nan = TRUE`",
+    };
     let listed: Vec<String> = columns
         .iter()
-        .map(|(c, i, n)| format!("{} = {}", rtemis_r8::problem::r::r_name(c), ty(*i, *n)))
+        .map(|(c, i, n)| format!("{} in the type of `{c}`", flag(*i, *n)))
         .collect();
     Some(format!(
-        "r8to_raven(x, types = list({})) admits these values in a raven",
-        listed.join(", ")
+        "{} in `types` admits these values",
+        rtemis_r8::problem::and_list(&listed)
     ))
 }
 

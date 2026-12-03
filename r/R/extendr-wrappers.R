@@ -842,7 +842,7 @@ r8_ft_factor_open <- function(ordered) .Call(wrap__r8_ft_factor_open, ordered)
 #' @noRd
 r8_ft_posixct <- function(zone) .Call(wrap__r8_ft_posixct, zone)
 
-#' `type_posixct_open()`: an instant in any zone, held unset.
+#' `type_posixct_open()`: an instant in any zone, which keeps its zone.
 #' spec: R8/class-system#ir-document
 #' @keywords internal
 #' @noRd
@@ -857,6 +857,18 @@ r8_ft_vec <- function(type, min_length, max_length, unique) .Call(wrap__r8_ft_ve
 #' @keywords internal
 #' @noRd
 r8_ft_option <- function(type) .Call(wrap__r8_ft_option, type)
+
+#' `type_r_logical()` and its kin: the type that a raven's column of R's vector
+#' of the kind `kind` has when no type is given, the default of the kind
+#' (`rtemis_r8::metadata::ColumnKind::default_type()`), which a column stores as
+#' no type. spec: R8/class-system#table-metadata
+#'
+#' @param kind Character: `"logical"`, `"integer"`, `"double"`, `"character"`,
+#'   or `"date"`.
+#' @return An `r8_field_type`.
+#' @keywords internal
+#' @noRd
+r8_ft_r <- function(kind) .Call(wrap__r8_ft_r, kind)
 
 #' `type_btree_map()` and, with `ordered = TRUE`, `type_index_map()`.
 #' @keywords internal
@@ -1141,16 +1153,32 @@ r8_column_types <- function(columns) .Call(wrap__r8_column_types, columns)
 r8_clean_names <- function(names, style, like_names, like_sources) .Call(wrap__r8_clean_names, names, style, like_names, like_sources)
 
 #' A value of the table `type_name` of the columns of `columns`, a named list of
-#' vectors, or the problems of one.
+#' vectors, or the problems of one. Each column that the type does not declare
+#' takes the type that `types` gives it, or that of its vector, and stores it
+#' where it differs from the default of its kind; its cells are checked against
+#' it. The metadata is made once, here, from the vectors, and the value holds it.
+#' spec: R8/class-system#table-metadata
 #'
 #' @param columns List: The columns by name.
 #' @param type_name Character: The qualified type name.
 #' @param own Logical: Copy each vector, for columns that a data.table holds.
 #' @param facts List or `NULL`: The units and descriptions of extra columns.
+#' @param types List or `NULL`: The column types of extra columns, by name, each
+#'   a column type (`r8_is_column_type()`).
 #' @return The value or the problems.
 #' @keywords internal
 #' @noRd
-r8_table_new <- function(columns, type_name, own, facts) .Call(wrap__r8_table_new, columns, type_name, own, facts)
+r8_table_new <- function(columns, type_name, own, facts, types) .Call(wrap__r8_table_new, columns, type_name, own, facts, types)
+
+#' Whether `type` is a column type: a scalar, a factor, or `type_option()` of
+#' one, that passes the checks of a field's type
+#' (`rtemis_r8::ir::check_column_type()`).
+#'
+#' @param type Any object.
+#' @return Logical.
+#' @keywords internal
+#' @noRd
+r8_is_column_type <- function(type) .Call(wrap__r8_is_column_type, type)
 
 #' The rows `i` and the columns `j` of the table value `x`, each an index or
 #' `NULL` for all of them.
@@ -1243,13 +1271,12 @@ r8_table_to_raven <- function(x) .Call(wrap__r8_table_to_raven, x)
 r8_table_copy <- function(x) .Call(wrap__r8_table_copy, x)
 
 #' The table value `x` with the columns `keys` set to `columns`, a list, each new
-#' or replaced, with the facts `facts` of the new ones, such as the flags of a
-#' column that `calc(type = )` computes, or the problems of it.
+#' or replaced, or the problems of it. A new or replaced column takes the type
+#' of its vector and has no facts.
 #'
 #' @param x A value of a table.
 #' @param keys Character: The columns.
 #' @param columns List: The vectors.
-#' @param facts List or `NULL`: The facts of the columns, by name.
 #' @param finite Logical or `NULL`: By column, whether the vector is known to
 #'   hold only finite numbers and missing cells, as `r8_table_calc()` reports
 #'   for a column that it computed; such a column is not scanned against a
@@ -1257,7 +1284,7 @@ r8_table_copy <- function(x) .Call(wrap__r8_table_copy, x)
 #' @return The value, or the problems.
 #' @keywords internal
 #' @noRd
-r8_table_set <- function(x, keys, columns, facts, finite) .Call(wrap__r8_table_set, x, keys, columns, facts, finite)
+r8_table_set <- function(x, keys, columns, finite) .Call(wrap__r8_table_set, x, keys, columns, finite)
 
 #' The table value `x` with the facts `facts` of its extra columns.
 #'

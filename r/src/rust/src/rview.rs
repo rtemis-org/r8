@@ -777,9 +777,11 @@ pub enum RView<'a> {
     Row(SEXP, usize),
     /// An absent member.
     Missing,
-    /// The fields of a value under construction, a named list, and the
-    /// variant for an enum (`""` for a struct).
-    Draft(SEXP, &'a str),
+    /// The fields of a value under construction, a named list; the variant
+    /// for an enum (`""` for a struct or a table); and for a table, the
+    /// metadata that its columns take, by position, where it is made with
+    /// them, such as the types given to `r8to_raven(types = )`.
+    Draft(SEXP, &'a str, Option<&'a TableMetadata>),
 }
 
 impl<'a> RView<'a> {
@@ -787,7 +789,9 @@ impl<'a> RView<'a> {
     /// element.
     pub(crate) fn robj(self) -> extendr_api::Result<extendr_api::Robj> {
         match self {
-            RView::Whole(x) | RView::Draft(x, _) => Ok(unsafe { extendr_api::Robj::from_sexp(x) }),
+            RView::Whole(x) | RView::Draft(x, _, _) => {
+                Ok(unsafe { extendr_api::Robj::from_sexp(x) })
+            }
             RView::Elem(x, i) if sexptype(x) == SEXPTYPE::VECSXP => {
                 Ok(unsafe { extendr_api::Robj::from_sexp(VECTOR_ELT(x, i as R_xlen_t)) })
             }
@@ -799,7 +803,7 @@ impl<'a> RView<'a> {
 
     pub(crate) fn sexp(self) -> Option<SEXP> {
         match self {
-            RView::Whole(x) | RView::Draft(x, _) => Some(x),
+            RView::Whole(x) | RView::Draft(x, _, _) => Some(x),
             _ => None,
         }
     }
@@ -916,7 +920,7 @@ impl<'a> Access<'a> for RView<'a> {
     fn is_absent(self) -> bool {
         match self {
             RView::Missing => true,
-            RView::Whole(x) | RView::Draft(x, _) => is_null(x),
+            RView::Whole(x) | RView::Draft(x, _, _) => is_null(x),
             RView::Row(..) => false,
             RView::Elem(x, i) => unsafe {
                 match sexptype(x) {
@@ -1356,7 +1360,7 @@ impl<'a> Access<'a> for RView<'a> {
         // The codes stay in place, read by the consumer; the validator
         // checks that each indexes the levels.
         Ok(Factor {
-            levels: lv.into_iter().flatten().collect(),
+            levels: lv.into_iter().map(Option::unwrap_or_default).collect(),
             codes: Codes::Host(RView::Whole(x), xlen(x)),
             problems: Vec::new(),
         })
@@ -1527,88 +1531,51 @@ impl<'a> Access<'a> for RView<'a> {
         })
     }
 
-    /// The metadata of a table in R: each extra column's type from its vector
-    /// ([`infer_column`]), stored where it differs from the default of its
-    /// kind, and each column's facts from the table's identity, by name.
+    /// The metadata of a table in R. A table value read as its own type has the
+    /// metadata that its identity holds, built once when the value was made
+    /// ([`build_metadata`]); the columns that a table is made of, the metadata
+    /// made with them, where the draft holds it; any other table, and a value
+    /// read as another type, the metadata of its vectors against the columns
+    /// that the type read declares, with the types that the value's metadata
+    /// stores and its facts, by name.
     /// spec: R8/class-system#table-metadata
     fn table_metadata<C: rtemis_r8::ir::Column>(
         self,
         columns: &[C],
         table: &Table<'a, Self>,
     ) -> Read<Cow<'a, TableMetadata>> {
-        let listed = match self {
-            RView::Whole(x) => crate::value::table_facts(x),
-            _ => unsafe { R_NilValue },
+        let x = match self {
+            RView::Whole(x) => Some(x),
+            RView::Draft(_, _, Some(m)) if m.len() == table.columns.len() => {
+                return Ok(Cow::Borrowed(m));
+            }
+            _ => None,
         };
-        // The facts of the identity by the name of their column, where it
-        // holds any.
-        let mut facts_of: std::collections::HashMap<Cow<'_, str>, SEXP> =
-            std::collections::HashMap::new();
-        if sexptype(listed) == SEXPTYPE::VECSXP && xlen(listed) > 0 {
-            let names = attr(listed, sym_names());
-            for i in 0..xlen(listed) {
-                if let Some(k) = string_elt(names, i) {
-                    facts_of.insert(k, unsafe { VECTOR_ELT(listed, i as R_xlen_t) });
-                }
+        let held = x.and_then(crate::value::table_metadata);
+        if let Some(x) = x
+            && crate::value::is_value(x)
+            && crate::value::declares(x, columns)
+        {
+            match held {
+                Some(m) if m.len() == table.columns.len() => return Ok(Cow::Borrowed(m)),
+                None => return Ok(Cow::Owned(TableMetadata::empty(table.columns.len()))),
+                Some(_) => {}
             }
         }
-        let mut b = TableMetadata::builder(table.columns.len());
-        for (name, cells) in &table.columns {
-            let mut facts = rtemis_r8::access::ColumnFacts::default();
-            if let Some(&of) = facts_of.get(name.as_ref())
-                && sexptype(of) == SEXPTYPE::VECSXP
-            {
-                let text = |k: &str| {
-                    list_member(of, k)
-                        .and_then(|s| string_elt(s, 0))
-                        .map(Cow::into_owned)
+        let at = |name: &str| Some((held?, crate::value::column_position(x?, name)?));
+        Ok(Cow::Owned(build_metadata(
+            columns,
+            table.columns.iter().map(|(name, cells)| {
+                let col = match cells {
+                    RView::Whole(c) => Some(*c),
+                    _ => None,
                 };
-                facts.unit = text("unit");
-                facts.description = text("description");
-                facts.of = text("of");
-                facts.source_name = text("source_name");
-            }
-            let declared = columns
-                .iter()
-                .find(|c| c.field().name.as_str() == name.as_ref())
-                .map(|c| &c.field().ty);
-            let (ty, default) = match (cells, declared) {
-                // An extra column stores the type of its vector where it
-                // differs from the default of its kind: a factor's levels
-                // and flag, and a date-time's zone where it is not unset;
-                // a vector of another kind holds the default of its kind.
-                (RView::Whole(col), None) => match column_kind(*col) {
-                    Some(ColumnKind::Factor { .. } | ColumnKind::DateTime) => {
-                        let ty = infer_column(*col);
-                        let default = ty
-                            .as_ref()
-                            .and_then(ColumnKind::of)
-                            .and_then(ColumnKind::default_type);
-                        (ty, default)
-                    }
-                    _ => (None, None),
-                },
-                // A declared `type_posixct_open()` column stores the zone of
-                // its vector where it is not unset.
-                (RView::Whole(col), Some(d))
-                    if column_kind(*col) == Some(ColumnKind::DateTime)
-                        && matches!(unwrap_option(d), FieldType::PosixctOpen) =>
-                {
-                    let zone = posixct_type(*col);
-                    let ty = match d {
-                        FieldType::Option { .. } => FieldType::Option {
-                            inner: Box::new(zone),
-                        },
-                        _ => zone,
-                    };
-                    let default = rtemis_r8::metadata::declared_default(d).map(Cow::into_owned);
-                    (Some(ty), default)
-                }
-                _ => (None, None),
-            };
-            b.push(ty, default.as_ref(), facts);
-        }
-        Ok(Cow::Owned(b.finish()))
+                let (ty, facts) = at(name).map_or((None, None), |(m, i)| {
+                    (m.stored(i).cloned(), m.facts(i).cloned())
+                });
+                (name.as_ref(), col, facts.unwrap_or_default(), ty)
+            }),
+        )))
     }
 
     fn holds_only(self, ty: &FieldType) -> bool {
@@ -1667,7 +1634,7 @@ impl<'a> Access<'a> for RView<'a> {
 
     fn member_at(self, index: usize, name: &str) -> Self {
         match self {
-            RView::Whole(x) | RView::Draft(x, _) => match list_member_at(x, index, name) {
+            RView::Whole(x) | RView::Draft(x, _, _) => match list_member_at(x, index, name) {
                 Some(v) => RView::Whole(v),
                 None => RView::Missing,
             },
@@ -1687,7 +1654,7 @@ impl<'a> Access<'a> for RView<'a> {
 
     fn variant(self, name: &QualifiedName, _def: &EnumDef) -> Read<Cow<'a, str>> {
         match self {
-            RView::Draft(_, v) => Ok(Cow::Borrowed(v)),
+            RView::Draft(_, v, _) => Ok(Cow::Borrowed(v)),
             RView::Whole(x) if is_type(x, name) => crate::value::variant(x).ok_or_else(|| {
                 Form::new("missing_tag", format!("the `{name}` value has no variant"))
             }),
@@ -1732,7 +1699,7 @@ impl<'a> Access<'a> for RView<'a> {
     fn to_value(self, ft: &FieldType, lookup: &dyn TypeLookup) -> Value {
         match self {
             RView::Missing | RView::Row(..) => Value::Null,
-            RView::Whole(x) | RView::Draft(x, _) => crate::values::encode_field(x, ft, lookup),
+            RView::Whole(x) | RView::Draft(x, _, _) => crate::values::encode_field(x, ft, lookup),
             RView::Elem(x, i) => elem_value(x, i, unwrap_option(ft)),
         }
     }
@@ -1983,6 +1950,81 @@ pub(crate) fn column_kind(col: SEXP) -> Option<ColumnKind> {
     }
 }
 
+/// The metadata of a table in R whose columns are `columns`, each a name, its
+/// vector, its facts, and its type where one is given, against the columns
+/// `declared` of its type. A declared column stores no type and no facts: its
+/// type is its declaration, which states its unit and description. Any other
+/// column stores the type given, or that of its vector ([`vector_type`]),
+/// where it differs from the default of its kind, and its facts. The one build
+/// of a table's metadata from R's vectors: a table value holds the result in
+/// its identity from the moment it is made.
+/// spec: R8/class-system#table-metadata
+pub(crate) fn build_metadata<'n, C: rtemis_r8::ir::Column>(
+    declared: &[C],
+    columns: impl ExactSizeIterator<
+        Item = (
+            &'n str,
+            Option<SEXP>,
+            rtemis_r8::access::ColumnFacts,
+            Option<FieldType>,
+        ),
+    >,
+) -> TableMetadata {
+    let mut b = TableMetadata::builder(columns.len());
+    for (name, col, facts, given) in columns {
+        if declared.iter().any(|c| c.field().name.as_str() == name) {
+            b.push(None, rtemis_r8::access::ColumnFacts::default());
+            continue;
+        }
+        let ty = given.or_else(|| col.and_then(vector_type));
+        b.push(ty, facts);
+    }
+    b.finish()
+}
+
+/// The facts in `facts`, a named list by column of lists of `unit`,
+/// `description`, `of`, and `source_name`, each a string, or `NULL`, by the
+/// name of their column.
+pub(crate) fn facts_by_name(
+    facts: SEXP,
+) -> std::collections::HashMap<String, rtemis_r8::access::ColumnFacts> {
+    let mut out = std::collections::HashMap::new();
+    if sexptype(facts) != SEXPTYPE::VECSXP {
+        return out;
+    }
+    let names = attr(facts, sym_names());
+    for i in 0..xlen(facts) {
+        let of = unsafe { VECTOR_ELT(facts, i as R_xlen_t) };
+        let Some(name) = string_elt(names, i).filter(|_| sexptype(of) == SEXPTYPE::VECSXP) else {
+            continue;
+        };
+        let text = |k: &str| {
+            list_member(of, k)
+                .and_then(|s| string_elt(s, 0))
+                .map(Cow::into_owned)
+        };
+        let mut f = rtemis_r8::access::ColumnFacts::default();
+        f.unit = text("unit");
+        f.description = text("description");
+        f.of = text("of");
+        f.source_name = text("source_name");
+        out.insert(name.into_owned(), f);
+    }
+    out
+}
+
+/// The type that the vector `col` gives a column that the table's type does
+/// not declare and that no type is given for, where it can differ from the
+/// default of its kind: that of a factor, of its levels and flag, or of a
+/// date-time, of its zone ([`infer_column`]). `None` for a vector of another
+/// kind, which holds the default of its kind.
+pub(crate) fn vector_type(col: SEXP) -> Option<FieldType> {
+    match column_kind(col) {
+        Some(ColumnKind::Factor { .. } | ColumnKind::DateTime) => infer_column(col),
+        _ => None,
+    }
+}
+
 /// The type that the vector `col` gives a raven's column: the default of its
 /// kind ([`ColumnKind::default_type`]), R's own type, for a logical, an
 /// integer, a double, a text, and a date; for a factor, the factor of exactly
@@ -1999,9 +2041,11 @@ pub(crate) fn infer_column(col: SEXP) -> Option<FieldType> {
             let l = attr(col, sym_levels());
             let levels: Option<Box<[Box<str>]>> = (sexptype(l) == SEXPTYPE::STRSXP)
                 .then(|| {
-                    (0..xlen(l))
-                        .map(|i| string_elt(l, i).map(Box::from))
-                        .collect()
+                    let mut v = Vec::with_capacity(xlen(l));
+                    for i in 0..xlen(l) {
+                        v.push(Box::from(string_elt(l, i)?));
+                    }
+                    Some(v.into_boxed_slice())
                 })
                 .flatten();
             levels

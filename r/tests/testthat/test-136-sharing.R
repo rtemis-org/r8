@@ -368,8 +368,8 @@ test_that("a date-time vector is shared, and read in the zone of its type", {
   v <- V(t = t, o = t, tab = data.frame(t = t))
   expect_identical(v$t, t)
   expect_identical(v$tab$t, t)
-  # An open declaration holds the zone unset, and keeps each instant.
-  expect_identical(attr(v$o, "tzone"), "")
+  # An open declaration keeps the zone and each instant.
+  expect_identical(attr(v$o, "tzone"), "America/New_York")
   expect_identical(as.numeric(v$o), as.numeric(t))
   t[1L] <- t[1L] + 100
   x <- v$t

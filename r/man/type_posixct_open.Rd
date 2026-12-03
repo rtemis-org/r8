@@ -10,11 +10,13 @@ type_posixct_open()
 An \code{r8_field_type}.
 }
 \description{
-An instant of a stated or an unset zone, which R8 holds unset: the
-declaration states that the zone is not part of the value. A value of any
-zone is accepted with its instants unchanged, and its stored \code{tzone} is
-\code{""}, or none where the value has none. In a dispatched position, a
-date-time type of any zone names the class \code{POSIXct}.
+An instant of a stated or an unset zone: the declaration states that the
+zone is not part of the type. A value of any zone is accepted with its
+instants and its \code{tzone} unchanged, or no \code{tzone} where the value has none.
+Equality and the hash compare the instants without the zone, and \code{rbind()}
+of open columns of two zones is refused, as it is for stated zones. In a
+dispatched position, a date-time type of any zone names the class
+\code{POSIXct}.
 }
 \examples{
 type_posixct_open()

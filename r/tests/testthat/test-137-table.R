@@ -963,15 +963,26 @@ test_that("a saved table reads in a session that did not declare it", {
   back <- readRDS(path)
   expect_identical(back, list(r, v))
   expect_identical(r8columns(back[[1L]]), r8columns(r))
-  # Damaged facts are refused.
+  # The facts are in the record of the table's metadata, whose checksum
+  # refuses a damaged byte.
   bytes <- serialize(r, NULL, xdr = FALSE)
-  at <- which(vapply(
+  magic <- c(charToRaw("R8M"), as.raw(0L))
+  starts <- which(vapply(
     seq_len(length(bytes) - 3L),
-    function(i) identical(bytes[i + 0:3], charToRaw("unit")),
+    function(i) identical(bytes[i + 0:3], magic),
     NA
   ))
-  bytes[at[[1L]] + 0:3] <- charToRaw("unix")
-  expect_error(unserialize(bytes), "damaged")
+  expect_length(starts, 1L)
+  at <- which(vapply(
+    seq_len(length(bytes) - 1L),
+    function(i) identical(bytes[i + 0:1], charToRaw("cm")),
+    NA
+  ))
+  bytes[at[at > starts][[1L]] + 1L] <- charToRaw("x")
+  expect_error(
+    unserialize(bytes),
+    "damaged: the record of its table's metadata does not decode"
+  )
 })
 
 test_that("an index is R's, and a rule chooses rows", {
@@ -1327,11 +1338,39 @@ test_that("a raven's column of doubles admits Inf and NaN", {
     r8to_raven(d, types = list(nope = type_double())),
     "unknown_column"
   )
-  bad(r8to_raven(d, types = list(ratio = 1)), "not_field_type")
+  bad(r8to_raven(d, types = list(ratio = 1)), "not_column_type")
+  bad(
+    r8to_raven(d, types = list(ratio = type_vec(type_double()))),
+    "not_column_type"
+  )
+  bad(r8to_raven(d, types = list(type_double())), "not_column_types")
+  bad(r8to_raven(d, types = type_double()), "not_column_types")
+  e <- tryCatch(
+    r8to_raven(d, types = list(ratio = 1)),
+    error = identity
+  )
+  expect_match(
+    conditionMessage(e),
+    "`types$ratio` is a number, not a column type.",
+    fixed = TRUE
+  )
+  # A name that is not syntactic is written as R writes it, and a repeated
+  # name is refused with the list.
+  e <- tryCatch(
+    r8to_raven(
+      data.frame(`a b` = 1, check.names = FALSE),
+      types = list(`a b` = 1)
+    ),
+    error = identity
+  )
+  expect_match(conditionMessage(e), "`types$`a b``", fixed = TRUE)
+  bad(
+    r8to_raven(d, types = list(ratio = type_double(), ratio = type_double())),
+    "not_column_types"
+  )
 })
 
 test_that("a raven keeps a column type that says less than its vector's", {
-  skip("The storage of column types: class-system plan, item 14, step (c)")
   d <- data.frame(ratio = c(1, Inf, NaN), b = c(2, 3, 4))
   permissive <- "optional double [-Inf, Inf] or NaN"
   # A type that says less refuses them; operations, documents, saved values,

@@ -190,7 +190,9 @@ pub fn listed<T: Clone>(values: &[T]) -> (Vec<T>, usize) {
     (values.iter().take(LISTED).cloned().collect(), values.len())
 }
 
-fn and_list(items: &[String], conj: &str) -> String {
+/// Items separated by commas, the last after the conjunction `conj`, with a
+/// comma before it where there are three or more (the serial comma).
+pub fn series(items: &[String], conj: &str) -> String {
     match items {
         [] => String::new(),
         [a] => a.clone(),
@@ -203,6 +205,11 @@ fn and_list(items: &[String], conj: &str) -> String {
     }
 }
 
+/// Items separated by commas, the last after `and` ([`series`]).
+pub fn and_list(items: &[String]) -> String {
+    series(items, "and")
+}
+
 /// The allowed values of a message: all of them, or the first and the
 /// number of the rest.
 fn one_of(values: &[Lit], total: usize, lit: &dyn Fn(&Lit) -> String) -> String {
@@ -210,7 +217,7 @@ fn one_of(values: &[Lit], total: usize, lit: &dyn Fn(&Lit) -> String) -> String 
     if total > items.len() {
         format!("{}, and {} more", items.join(", "), total - items.len())
     } else {
-        and_list(&items, "or")
+        series(&items, "or")
     }
 }
 
@@ -383,7 +390,7 @@ impl Problem {
                         Some(n) => t.push_str(&near("field", s.name(n))),
                         None if !names.is_empty() => {
                             let items: Vec<String> = names.iter().map(|n| s.name(n)).collect();
-                            t.push_str(&format!(", whose fields are {}", and_list(&items, "and")));
+                            t.push_str(&format!(", whose fields are {}", and_list(&items)));
                         }
                         None => {}
                     }
@@ -395,7 +402,7 @@ impl Problem {
                         Some(n) => t.push_str(&near("column", s.name(n))),
                         None if !names.is_empty() => {
                             let items: Vec<String> = names.iter().map(|n| s.name(n)).collect();
-                            t.push_str(&format!(", whose columns are {}", and_list(&items, "and")));
+                            t.push_str(&format!(", whose columns are {}", and_list(&items)));
                         }
                         None => {}
                     }
@@ -409,7 +416,7 @@ impl Problem {
                         names.iter().map(|n| s.lit(&Lit::Str(n.clone()))).collect();
                     format!(
                         "{subject} carries the attributes {}, which its type does not hold",
-                        and_list(&items, "and")
+                        and_list(&items)
                     )
                 }
                 Problem::UnknownType(t) => {

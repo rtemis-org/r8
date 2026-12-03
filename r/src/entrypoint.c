@@ -42,7 +42,7 @@ SEXP r8_value_new(SEXP fields, SEXP id);
 int r8_fields_fit(SEXP fields);
 void r8_set_value_functions(void *identity, void *held, void *id, void *fields, void *value,
                             void *fit, void *viewed, void *bare, void *table);
-SEXP r8_table_identity(SEXP base, SEXP names, SEXP facts);
+SEXP r8_table_identity(SEXP base, SEXP names, SEXP metadata);
 void r8_init_fields(DllInfo *dll);
 SEXP r8_field_viewed(SEXP x);
 SEXP r8_field_bare(SEXP x);

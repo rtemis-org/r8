@@ -12,7 +12,7 @@
 //!
 //! spec: R8/class-system#the-messages-of-r8s-errors-in-r
 
-use crate::problem::{Problem, Segment, Syntax};
+use crate::problem::{Problem, Segment, Syntax, and_list};
 use crate::rules::Shown;
 use crate::validate::ValueError;
 
@@ -422,20 +422,6 @@ pub fn detail(groups: &[Group]) -> String {
 /// `n` and the noun of one or of several, `1 problem` and `2 problems`.
 fn counted(n: usize, one: &str, many: &str) -> String {
     format!("{n} {}", if n == 1 { one } else { many })
-}
-
-/// Items separated by commas, the last after `and`.
-fn and_list(items: &[String]) -> String {
-    match items {
-        [] => String::new(),
-        [a] => a.clone(),
-        [a, b] => format!("{a} and {b}"),
-        _ => format!(
-            "{}, and {}",
-            items[..items.len() - 1].join(", "),
-            items[items.len() - 1]
-        ),
-    }
 }
 
 /// Whether `i` is the problem of a rule.
