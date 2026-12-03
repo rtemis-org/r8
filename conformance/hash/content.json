@@ -79,7 +79,7 @@
     {
       "description": "A table with a declared factor, a missing cell, a date column, and an extra column.",
       "expect": {
-        "hash": "sha256:0e3a57e72605850d96400d25ba78abf1343d681def67249592e79e0cfc58c65d"
+        "hash": "sha256:dbe392e018b308a9df91dfd08df11729cdebe8f3291b271e27930daf51229f78"
       },
       "id": "table",
       "input": {

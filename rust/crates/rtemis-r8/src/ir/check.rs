@@ -1211,6 +1211,36 @@ pub fn is_column_type(ty: &FieldType) -> bool {
     column(ty) || matches!(ty, FieldType::Option { inner, .. } if column(inner))
 }
 
+/// The problems of a column type that a table's metadata stores
+/// ([`crate::metadata::TableMetadata`]): a type of [`is_column_type`] that
+/// passes the checks of a field's type, such as a factor's levels, at least
+/// one and each distinct, and a zone's name; each path relative to the type.
+/// spec: R8/class-system#table-metadata
+pub fn check_column_type(ty: &FieldType) -> Vec<DeclError> {
+    if !is_column_type(ty) {
+        return vec![DeclError {
+            code: "column_type",
+            path: String::new(),
+            message: "a column's type is a scalar, a factor, or type_option() of one".to_string(),
+        }];
+    }
+    let doc = IrDocument {
+        ir_version: super::document::IR_VERSION,
+        namespace: Name::new("R8").expect("R8 is a name"),
+        types: Vec::new(),
+        traits: Vec::new(),
+        impls: Vec::new(),
+        functions: Vec::new(),
+    };
+    let mut c = Checker {
+        doc: &doc,
+        errors: Vec::new(),
+        defaults: None,
+    };
+    c.field_type(ty, "", false);
+    c.errors
+}
+
 impl Checker<'_> {
     /// The uniqueness of the document's names: a type or trait that shares
     /// its name with an earlier type or trait, or a type and a trait of one

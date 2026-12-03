@@ -1,6 +1,6 @@
 {
   "$corpus": 1,
-  "description": "Tables: declared and extra columns, their order, and their facts.",
+  "description": "Tables: declared and extra columns, their order, their facts, and the types that the extra columns list in `$columns`.",
   "ir": {
     "$ir": 1,
     "namespace": "ns",
@@ -1168,6 +1168,204 @@
           {
             "code": "column_type",
             "path": "/cases/$columns/a"
+          }
+        ]
+      }
+    },
+    {
+      "id": "listed-factor",
+      "op": "decode",
+      "type": "ns::Raven",
+      "description": "A factor column lists its levels, and its cells are their labels.",
+      "input": {
+        "$length": 1,
+        "f": [
+          "hi"
+        ],
+        "$columns": {
+          "f": {
+            "kind": "option",
+            "inner": {
+              "kind": "factor",
+              "levels": [
+                "lo",
+                "hi"
+              ]
+            }
+          }
+        }
+      },
+      "expect": {
+        "valid": true
+      }
+    },
+    {
+      "id": "listed-factor-not-a-level",
+      "op": "decode",
+      "type": "ns::Raven",
+      "description": "A cell that is not a level of the listed type.",
+      "input": {
+        "$length": 1,
+        "f": [
+          "mid"
+        ],
+        "$columns": {
+          "f": {
+            "kind": "option",
+            "inner": {
+              "kind": "factor",
+              "levels": [
+                "lo",
+                "hi"
+              ]
+            }
+          }
+        }
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "not_a_level",
+            "path": "/f/0"
+          }
+        ]
+      }
+    },
+    {
+      "id": "listed-factor-no-levels",
+      "op": "decode",
+      "type": "ns::Raven",
+      "description": "A listed factor type states at least one level.",
+      "input": {
+        "$length": 1,
+        "f": [
+          null
+        ],
+        "$columns": {
+          "f": {
+            "kind": "option",
+            "inner": {
+              "kind": "factor",
+              "levels": []
+            }
+          }
+        }
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "factor_no_levels",
+            "path": "/$columns/f/inner"
+          }
+        ]
+      }
+    },
+    {
+      "id": "listed-factor-repeated-level",
+      "op": "decode",
+      "type": "ns::Raven",
+      "description": "A listed factor type states each level once.",
+      "input": {
+        "$length": 1,
+        "f": [
+          "a"
+        ],
+        "$columns": {
+          "f": {
+            "kind": "factor",
+            "levels": [
+              "a",
+              "a"
+            ]
+          }
+        }
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "duplicate_level",
+            "path": "/$columns/f/levels/1"
+          }
+        ]
+      }
+    },
+    {
+      "id": "listed-zone",
+      "op": "decode",
+      "type": "ns::Raven",
+      "description": "A date-time column lists its zone.",
+      "input": {
+        "$length": 1,
+        "t": [
+          "2026-01-01T00:00:00.000000Z"
+        ],
+        "$columns": {
+          "t": {
+            "kind": "option",
+            "inner": {
+              "kind": "posixct",
+              "zone": "Asia/Tokyo"
+            }
+          }
+        }
+      },
+      "expect": {
+        "valid": true
+      }
+    },
+    {
+      "id": "listed-zone-unknown",
+      "op": "decode",
+      "type": "ns::Raven",
+      "description": "A listed zone is a name of the zone database, as the database spells it.",
+      "input": {
+        "$length": 1,
+        "t": [
+          "2026-01-01T00:00:00.000000Z"
+        ],
+        "$columns": {
+          "t": {
+            "kind": "option",
+            "inner": {
+              "kind": "posixct",
+              "zone": "Asia/Tokio"
+            }
+          }
+        }
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "zone_unknown",
+            "path": "/$columns/t/inner/zone"
+          }
+        ]
+      }
+    },
+    {
+      "id": "listed-not-a-column-type",
+      "op": "decode",
+      "type": "ns::Raven",
+      "description": "A listed type that is no column type.",
+      "input": {
+        "$length": 1,
+        "v": [
+          1
+        ],
+        "$columns": {
+          "v": {
+            "kind": "vec",
+            "element": {
+              "kind": "double"
+            }
+          }
+        }
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "column_type",
+            "path": "/$columns/v"
           }
         ]
       }

@@ -23,8 +23,10 @@ A value of \code{R8::Raven}.
 Converts a value that gives named columns (\link{Tabular}) to a raven: a data frame,
 a tibble, a data.table, an R8 table, or an object of another class with an impl
 of \code{Tabular}. An R8 table keeps the units and the descriptions of its columns.
-Each column of a raven has the most permissive type of its R vector: optional,
-and, for doubles, admitting \code{Inf} and \code{NaN}. A table holds no row names:
+Each column of a raven has the type of its R vector: optional; a factor of
+its levels, in their order, and its ordered flag; a date-time of its zone,
+or of an unset zone; and, for doubles, admitting \code{Inf} and \code{NaN}. A table
+holds no row names:
 \code{r8to_raven()} takes a data frame whose row names are the default integers,
 the compact form or \code{1:n}, refuses any other, and keeps them in a new first
 column, or drops them. \code{do.call(Raven, cols)} takes a named list of columns.

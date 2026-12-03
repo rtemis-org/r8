@@ -125,6 +125,42 @@ function table(columns, v) {
   return out.done();
 }
 
+// The default type of each kind of column inside `option`, which a column
+// does not store: a factor's type states its levels and has none.
+const KIND_DEFAULT = {
+  logical: { kind: "logical" },
+  integer: { kind: "integer" },
+  double: { kind: "double", infinite: true, nan: true },
+  character: { kind: "character" },
+  date: { kind: "date" },
+  posixct: { kind: "posixct" },
+};
+
+// The types that the extra columns of a table store, by name, as the digest
+// form writes them in `$types`: each listed type in `$columns` but the
+// default of its kind.
+function storedTypes(columns, v) {
+  const out = {};
+  for (const k of Object.keys(v)) {
+    if (k.startsWith("$") || columns.some((c) => c.name === k)) continue;
+    const t = v.$columns?.[k];
+    if (t === undefined) continue;
+    const d = KIND_DEFAULT[t.inner?.kind];
+    if (t.kind === "option" && d && jcs(t.inner) === jcs(d)) continue;
+    out[k] = t;
+  }
+  return out;
+}
+
+// The digest form of a table: `$digest`, and `$types` where an extra column
+// stores a type.
+function tableDigest(columns, v) {
+  const out = { $digest: sha256(table(columns, v)) };
+  const types = storedTypes(columns, v);
+  if (Object.keys(types).length) out.$types = types;
+  return out;
+}
+
 function makeLookup(docs) {
   return (q) => {
     const [ns, name] = q.split("::");
@@ -146,7 +182,7 @@ function normalizer(find, digest) {
       const order = v.$order ?? extra;
       if (!digest) return order.length > 1 ? { ...v, $order: order } : v;
       const units = Object.fromEntries(order.filter((k) => v.$facts?.[k]?.unit).map((k) => [k, v.$facts[k].unit]));
-      const out = { $digest: sha256(table(t.columns, v)) };
+      const out = tableDigest(t.columns, v);
       if (order.length) out.$order = order;
       if (Object.keys(units).length) out.$units = units;
       return out;
@@ -162,7 +198,7 @@ function normalizer(find, digest) {
       case "option": return val(t.inner, v);
       case "matrix": case "array": return digest ? { $digest: sha256(dense(t.element, v)) } : v;
       case "sparse_matrix": return digest ? { $digest: sha256(sparse(t.element, v)) } : v;
-      case "table": return digest ? { $digest: sha256(table(t.columns, v)) } : v;
+      case "table": return digest ? tableDigest(t.columns, v) : v;
       case "vec":
         return digest && DIGESTED_VEC.has(tagOf(t.element))
           ? { $digest: sha256(vecBinary(t.element, v)) }

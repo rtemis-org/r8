@@ -25,6 +25,7 @@ use super::rows::{Block, Eval, Failed, Groups, Held, MISSING, NA_NUMBER, Placed,
 use super::{Ty, TypeLookup};
 use crate::access::Access;
 use crate::ir::{FieldType, Logic, Operator, TableDef, build};
+use crate::metadata::ColumnKind;
 use crate::name::QualifiedName;
 use crate::tree::Tree;
 
@@ -47,6 +48,24 @@ pub enum Kind {
     Date,
     /// A date-time.
     DateTime,
+}
+
+impl Kind {
+    /// The type of a computed column of the kind: the default type of the
+    /// kind as a column of a table ([`ColumnKind::default_type`]).
+    pub fn column_type(self) -> FieldType {
+        let kind = match self {
+            Kind::Logical => ColumnKind::Logical,
+            Kind::Integer => ColumnKind::Integer,
+            Kind::Double => ColumnKind::Double,
+            Kind::Character => ColumnKind::Character,
+            Kind::Date => ColumnKind::Date,
+            Kind::DateTime => ColumnKind::DateTime,
+        };
+        kind.default_type().expect(
+            "every kind but a factor has a default type, and no computed column is a factor",
+        )
+    }
 }
 
 /// The cells of a computed column; `None`, or `NA_NUMBER` for a double, is
@@ -1136,10 +1155,14 @@ fn prepared<'a, A: Access<'a>, R>(
             "rows are grouped in a table of at most 4,294,967,295; this one has {rows}"
         )));
     }
+    let meta = table
+        .table_metadata(&def.columns, &t)
+        .map_err(|f| NotComputed::Table(f.message))?;
     let held = Held {
         declared: &def.columns,
         table,
         columns: &t.columns,
+        meta: &meta,
     };
     let scope: &dyn RowScope = &held;
     // The keys.

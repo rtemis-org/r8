@@ -4,7 +4,7 @@
 
 ## Essentials
 
-What each feature does, in 55 files of 534 tests. The runtime has its own tests in Rust (`rust/crates/`), and the behavior that every host language shares is in `conformance/`.
+What each feature does, in 56 files of 540 tests. The runtime has its own tests in Rust (`rust/crates/`), and the behavior that every host language shares is in `conformance/`.
 
 | File | What it tests | Tests |
 |:--|:--|--:|
@@ -63,10 +63,11 @@ What each feature does, in 55 files of 534 tests. The runtime has its own tests 
 | `test-159-diagnostic.R` | The record of an R8 error as a value of `R8::Diagnostic`, which holds the members of the core's JSON form of the record, and the plain fields of the condition that it is built from. | 7 |
 | `test-160-factors.R` | Factors: `type_factor()` states a factor's levels, at least one and each once, and `type_factor_open()` leaves them to each value; both state the ordered flag. Fields, arguments, dispatched positions, and table columns of both, and the bind of tables whose open columns hold different levels. | 8 |
 | `test-161-zones.R` | Time zones: `type_posixct()` states a zone of the IANA database or leaves it unset, R's `""` or an absent `tzone`, and `type_posixct_open()` takes an instant in any zone and holds it unset. Fields, arguments, dispatched positions, table columns, documents, saved values, and binds, and the microsecond that each of them keeps. | 10 |
+| `test-162-table-metadata.R` | A table's metadata: the type of each column, stored where it differs from the default of the column, and the facts of each column, by position. A factor's levels and ordered flag, and a date-time's zone, are part of a column's type, so equality, the hash, `r8columns()`, `r8schema()`, documents, and saved files state them; any other column of a raven holds the default of its kind. | 6 |
 
 ## Scenarios
 
-What happens to a user: 71 scenarios, of which 1 are open, since what R8 is to do is not decided or not implemented. Scenarios of packages install them, at several versions where a package is updated, and run in fresh R sessions.
+What happens to a user: 72 scenarios, of which 1 are open, since what R8 is to do is not decided or not implemented. Scenarios of packages install them, at several versions where a package is updated, and run in fresh R sessions.
 
 ### A. One session: a user declares a type again at the console
 
@@ -105,6 +106,7 @@ What happens to a user: 71 scenarios, of which 1 are open, since what R8 is to d
 | C3 | a saved value is read in a session without its package | A user saves a value of a package, and reads it where the package is not loaded. | The data are lost, or cannot be told. | The value keeps its data and the name of its type, and is a full value once the package is loaded. | installed packages |
 | C4 | a value and its document hold the same data across sessions | A user saves a value with saveRDS() and as a JSON document, and reads both later. | One of the two changes a number, a name, or the order of the fields. | Both are equal to the value that was saved, and have its hash. | installed packages |
 | C5 | a worker has another version of a package than the session | A cluster has pa 2.0.0, with the fields in another order, and the session that sends it a value has pa 1.0.0. | The worker reads another field, or changes one. | The worker reads each field by its name, and refuses to use the value or to change it until r8update() gives its value of the worker's declaration. | installed packages |
+| C6 | a raven's factor levels and time zones are part of its saved value | A user caches a model under the hash of the raven it was trained on, changes the reference level of a factor column with relevel(), and asks the cache again. | The labels of every row are the same, so a hash of the cells alone returns the model of the other reference level; a date-time column moved to another zone passes as the same data. | A factor column's levels, in their order, and its ordered flag, and a date-time column's zone, are part of the column's type: r8equal() is FALSE, the hashes differ, and a document or a saved file of the raven reads back with the same types and hash. | one session |
 
 ### D. Two packages, both current: one uses the types of the other
 

@@ -25,6 +25,8 @@
 //!   and its text in a host's syntax;
 //! - [`derive`](mod@derive): the traits behind `#[derive(R8)]`, which the
 //!   `macros` feature re-exports;
+//! - [`metadata`]: the metadata of a table value, the type that each column
+//!   stores and its facts, by position;
 //! - [`zone`]: the names of time zones, from the IANA database bundled in the
 //!   crate;
 //! - [`abi`]: the types of the interface between R8 and the compiled code of R
@@ -56,6 +58,7 @@ pub mod ir;
 pub mod layout;
 pub mod math;
 pub mod message;
+pub mod metadata;
 pub mod name;
 mod open;
 pub mod plan;

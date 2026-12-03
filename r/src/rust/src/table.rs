@@ -36,7 +36,7 @@ use crate::construct::{atomic, character, factor, problems, set_attr, with_cache
 use crate::declare::registry;
 use crate::rview::{
     MAX_ROWS, RView, attr, compact_rows, inherits, is_null, list_rows, set_rows, sexptype,
-    string_elt, strings, sym_class, sym_names, xlen,
+    string_elt, strings, sym_names, xlen,
 };
 
 #[allow(improper_ctypes)]
@@ -2590,13 +2590,14 @@ fn r8_table_columns(x: Robj) -> Result<List> {
     let def = h.def();
     let v = RView::Whole(unsafe { x.get() });
     let n = h.names.len();
+    let typed = typed_by_name(v, def);
     let mut ty = Vec::with_capacity(n);
     let mut unit: Vec<Option<String>> = Vec::with_capacity(n);
     let mut description: Vec<Option<String>> = Vec::with_capacity(n);
     let mut companion_of: Vec<Option<String>> = Vec::with_capacity(n);
     let mut source_name: Vec<Option<String>> = Vec::with_capacity(n);
     let mut declared = Vec::with_capacity(n);
-    for (i, k) in h.names.iter().enumerate() {
+    for k in h.names.iter() {
         let found = def.columns.iter().find(|c| c.name.as_str() == k);
         declared.push(found.is_some());
         match found {
@@ -2608,12 +2609,12 @@ fn r8_table_columns(x: Robj) -> Result<List> {
                 source_name.push(None);
             }
             None => {
+                let c = typed.get(k.as_ref());
                 ty.push(
-                    extra_type(h.column(i), k)
-                        .map(|t| rtemis_r8::ir::notation::notation(&t))
+                    c.map(|c| rtemis_r8::ir::notation::notation(&c.ty))
                         .unwrap_or_default(),
                 );
-                let f = rtemis_r8::access::Access::column_facts(v, k).unwrap_or_default();
+                let f = c.map(|c| c.facts.clone()).unwrap_or_default();
                 unit.push(f.unit);
                 description.push(f.description);
                 companion_of.push(f.of);
@@ -2788,6 +2789,7 @@ fn r8_key_facts(x: Robj, by: Robj) -> Result<Robj> {
         .into_iter()
         .map(|k| k.map(|k| k.into_owned()).unwrap_or_default())
         .collect();
+    let typed = typed_by_name(v, def);
     let mut held: Vec<Robj> = Vec::new();
     let mut lists: Vec<SEXP> = Vec::new();
     let mut named: Vec<&str> = Vec::new();
@@ -2801,7 +2803,10 @@ fn r8_key_facts(x: Robj, by: Robj) -> Result<Robj> {
                     None,
                 ),
                 None => {
-                    let f = rtemis_r8::access::Access::column_facts(v, k).unwrap_or_default();
+                    let f = typed
+                        .get(k.as_str())
+                        .map(|c| c.facts.clone())
+                        .unwrap_or_default();
                     (f.unit, f.description, f.of, f.source_name)
                 }
             };
@@ -2844,14 +2849,17 @@ fn r8_table_schema(x: Robj) -> Result<Robj> {
     let h = Held::of(unsafe { x.get() }).map_err(fail)?;
     let def = h.def();
     let v = RView::Whole(unsafe { x.get() });
+    let typed = typed_by_name(v, def);
     let mut columns = Vec::with_capacity(h.names.len());
-    for (i, k) in h.names.iter().enumerate() {
+    for k in h.names.iter() {
         if let Some(c) = def.columns.iter().find(|c| c.name.as_str() == k) {
             columns.push(c.clone());
             continue;
         }
-        let f = rtemis_r8::access::Access::column_facts(v, k).unwrap_or_default();
-        let ty = extra_type(h.column(i), k)?;
+        let c = typed
+            .get(k.as_ref())
+            .ok_or_else(|| fail(format!("column `{k}` has no type of a column")))?;
+        let (f, ty) = (c.facts.clone(), c.ty.clone());
         columns.push(rtemis_r8::ir::ColumnDef {
             field: rtemis_r8::ir::FieldDef {
                 name: rtemis_r8::name::Name::column(&**k).map_err(|e| fail(e.to_string()))?,
@@ -2879,35 +2887,25 @@ fn r8_table_schema(x: Robj) -> Result<Robj> {
 }
 
 /// The type of the extra column `col`, named `k`, as `r8schema()` and
-/// `r8columns()` state it: the type its vector holds as a raven's column, a
-/// factor with every level of the column, also one that no row holds.
+/// `r8columns()` state it: the type that its vector gives a raven's column
+/// (`crate::rview::infer_column()`), a factor with every level of the column,
+/// also one that no row holds.
 fn extra_type(col: SEXP, k: &str) -> Result<FieldType> {
-    let ty = crate::rview::infer_column(col)
-        .ok_or_else(|| fail(format!("column `{k}` has no type of a column")))?;
-    Ok(match ty {
-        FieldType::Option { inner, .. } if inner.is_factor() => {
-            rtemis_r8::ir::build::option(factor_levels(col, *inner))
-                .map_err(|e| fail(e.to_string()))?
-        }
-        FieldType::Factor { .. } | FieldType::FactorOpen { .. } => factor_levels(col, ty),
-        other => other,
-    })
+    crate::rview::infer_column(col)
+        .ok_or_else(|| fail(format!("column `{k}` has no type of a column")))
 }
 
-/// The factor type `ty` of the column `col`, with the column's levels; `ty`
-/// where the column's levels are none, missing, or repeated, which the
-/// validation of the column refuses.
-fn factor_levels(col: SEXP, ty: FieldType) -> FieldType {
-    let levels: Option<Vec<String>> = strings(attr(col, crate::rview::sym_levels()))
+/// Each column of the table value `v`, of the type `def`, by name, with its
+/// effective type and its facts from the table's metadata
+/// (`rtemis_r8::access::typed_columns()`).
+fn typed_by_name<'a>(
+    v: RView<'a>,
+    def: &TableDef,
+) -> std::collections::HashMap<String, rtemis_r8::access::TypedColumn<'a, RView<'a>>> {
+    rtemis_r8::access::typed_columns(&def.columns, def.open, v)
         .into_iter()
-        .map(|s| s.map(std::borrow::Cow::into_owned))
-        .collect();
-    match (ty.factor_parts(), levels) {
-        (Some((_, ordered)), Some(levels)) => {
-            rtemis_r8::ir::build::factor(levels, ordered).unwrap_or(ty)
-        }
-        _ => ty,
-    }
+        .map(|c| (c.name.to_string(), c))
+        .collect()
 }
 
 /// The table value `x` with the facts `facts` of its extra columns.
@@ -2963,7 +2961,6 @@ fn facts_refused(facts: SEXP, h: &Held, names: &[&str]) -> Option<Diagnostic> {
             rtemis_r8::access::FactColumn {
                 name: n,
                 text: sexptype(c) == SEXPTYPE::STRSXP,
-                double: sexptype(c) == SEXPTYPE::REALSXP && is_null(attr(c, sym_class())),
                 of: all[i].of.as_deref(),
             }
         })
@@ -4148,40 +4145,18 @@ fn r8_table_kinds(x: Robj, exprs: Robj, summary: bool, flags: Robj) -> Result<Ro
     let mut types: Vec<String> = Vec::with_capacity(kinds.len());
     let mut units: Vec<Option<String>> = Vec::with_capacity(kinds.len());
     for (i, (kind, unit)) in kinds.into_iter().enumerate() {
-        let base = match kind {
-            Kind::Logical => FieldType::Logical,
-            Kind::Integer => FieldType::Integer(Default::default()),
-            Kind::Double => FieldType::Double(Default::default()),
-            Kind::Character => FieldType::Character(Default::default()),
-            Kind::Date => FieldType::Date,
-            Kind::DateTime => FieldType::Posixct { zone: None },
-        };
-        // A computed column of doubles is the most permissive, or admits
-        // what the flags of its `type =` state.
-        let base = match base {
-            FieldType::Double(_) if flag(i, "infinite") || flag(i, "nan") => {
-                FieldType::Double(rtemis_r8::ir::DoubleType {
+        // A computed column holds the default type of its kind
+        // (`Kind::column_type()`), or a double column admits what the flags
+        // of its `type =` state.
+        let ty = match kind {
+            Kind::Double if flag(i, "infinite") || flag(i, "nan") => FieldType::Option {
+                inner: Box::new(FieldType::Double(rtemis_r8::ir::DoubleType {
                     infinite: flag(i, "infinite"),
                     nan: flag(i, "nan"),
                     ..Default::default()
-                })
-            }
-            other => other,
-        };
-        let ty = rtemis_r8::access::permissive(&FieldType::Option {
-            inner: Box::new(base.clone()),
-        });
-        let ty = match base {
-            FieldType::Double(d) if d.infinite || d.nan => {
-                if d.infinite && d.nan {
-                    ty
-                } else {
-                    FieldType::Option {
-                        inner: Box::new(FieldType::Double(d)),
-                    }
-                }
-            }
-            _ => ty,
+                })),
+            },
+            kind => kind.column_type(),
         };
         types.push(rtemis_r8::ir::notation::notation(&ty));
         units.push(unit);

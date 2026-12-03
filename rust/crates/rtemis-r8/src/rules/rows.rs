@@ -444,35 +444,42 @@ pub enum NotChosen {
 }
 
 /// The columns that a table has: those that a type declares with its types, and
-/// the others with the types that their vectors have.
+/// the others with their effective types ([`crate::access::column_type`]).
 pub(crate) struct Held<'t, 'a, A, C> {
     pub declared: &'t [C],
     pub table: A,
     pub columns: &'t [(Cow<'a, str>, A)],
+    pub meta: &'t crate::metadata::TableMetadata,
 }
 
 impl<'a, A: Access<'a>, C: crate::ir::Column> RowScope for Held<'_, 'a, A, C> {
     fn column(&self, name: &str) -> Option<Result<(Cell, Option<String>), String>> {
-        let mut of = self.columns.iter().filter(|(k, _)| k == name);
-        let (_, cells) = of.next()?;
+        let mut of = self
+            .columns
+            .iter()
+            .enumerate()
+            .filter(|(_, (k, _))| k == name);
+        let (i, (_, cells)) = of.next()?;
         if of.next().is_some() {
             return Some(Err(format!("two columns are named `{name}`")));
         }
         if let Some(found) = self.declared.column(name) {
             return Some(found);
         }
-        Some(match self.table.extra_column_type(name, *cells) {
-            Ok(ty) => {
-                let cell = Cell {
-                    name: name.into(),
-                    ty,
-                    sensitive: false,
-                };
-                let facts = self.table.column_facts(name).unwrap_or_default();
-                Ok((cell, facts.unit))
-            }
-            Err(f) => Err(f.message),
-        })
+        Some(
+            match crate::access::column_type(self.meta, i, name, None, self.table, *cells) {
+                Ok(ty) => {
+                    let cell = Cell {
+                        name: name.into(),
+                        ty: ty.into_owned(),
+                        sensitive: false,
+                    };
+                    let unit = self.meta.facts(i).and_then(|f| f.unit.clone());
+                    Ok((cell, unit))
+                }
+                Err(f) => Err(f.message),
+            },
+        )
     }
 
     fn names(&self) -> Vec<String> {
@@ -491,11 +498,15 @@ pub fn choose_rows<'a, A: Access<'a>>(
     let t = table
         .table(&def.columns, def.open)
         .map_err(|f| NotChosen::Table(f.message))?;
+    let meta = table
+        .table_metadata(&def.columns, &t)
+        .map_err(|f| NotChosen::Table(f.message))?;
     let rows = t.rows as usize;
     let held = Held {
         declared: &def.columns,
         table,
         columns: &t.columns,
+        meta: &meta,
     };
     RowRule::filter(condition, &held, lookup)
         .map_err(NotChosen::Rule)?

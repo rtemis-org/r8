@@ -673,19 +673,42 @@ pub fn table_binary_access<'a, A: Access<'a>, O: Out, C: crate::ir::Column>(
     let Ok(t) = v.table(columns, open) else {
         return;
     };
-    let mut cols: Vec<(Cow<'a, str>, A)> = t.columns;
+    let meta = v.table_metadata(columns, &t).ok();
+    table_binary(columns, &t, meta.as_deref(), v, out);
+}
+
+/// The canonical binary form (`R8T1`) of the table `t`, whose metadata is
+/// `meta`, of the declared columns `columns`.
+fn table_binary<'a, A: Access<'a>, O: Out, C: crate::ir::Column>(
+    columns: &[C],
+    t: &crate::access::Table<'a, A>,
+    meta: Option<&crate::metadata::TableMetadata>,
+    v: A,
+    out: &mut O,
+) {
+    // Each column with its effective type, in the order of the bytes of the
+    // names.
+    let mut cols: Vec<(Cow<'a, str>, A, FieldType)> = t
+        .columns
+        .iter()
+        .enumerate()
+        .map(|(i, (name, cells))| {
+            let declared = columns
+                .iter()
+                .find(|c| c.field().name.as_str() == name.as_ref())
+                .map(|c| &c.field().ty);
+            let ft = meta
+                .and_then(|m| crate::access::column_type(m, i, name, declared, v, *cells).ok())
+                .map_or(FieldType::Json, Cow::into_owned);
+            (name.clone(), *cells, ft)
+        })
+        .collect();
     cols.sort_by(|a, b| a.0.as_bytes().cmp(b.0.as_bytes()));
     out.put(b"R8T1");
     out.put(&t.rows.to_le_bytes());
     out.put(&(cols.len() as u32).to_le_bytes());
     let n = t.rows as usize;
-    for (name, cells) in cols {
-        let ft = columns
-            .iter()
-            .find(|c| c.field().name.as_str() == name)
-            .map(|c| c.field().ty.clone())
-            .or_else(|| v.extra_column_type(&name, cells).ok())
-            .unwrap_or(FieldType::Json);
+    for (name, cells, ft) in cols {
         let (tag, inner) = element_tag(&ft);
         put_str(out, &name);
         out.put(&[tag]);
@@ -1117,8 +1140,7 @@ impl<'l, S: Sink> Emitter<'l, S> {
 
     fn table<'a, A: Access<'a>, C: crate::ir::Column>(&mut self, columns: &[C], open: bool, v: A) {
         if self.digest {
-            let hex = digest_hex(|h| table_binary_access(columns, open, v, h));
-            return self.digest_object(hex);
+            return self.table_digest(columns, open, v, false, None);
         }
         self.table_members(columns, open, v, None, false);
     }
@@ -1134,29 +1156,58 @@ impl<'l, S: Sink> Emitter<'l, S> {
         if !self.digest {
             return self.table_members(&def.columns, def.open, v, extra, true);
         }
-        // The digest covers the cells, the names, and the kinds of the columns;
-        // the order, the units, and the types that the extra ones store
-        // (`"$types"`) stand beside it.
-        let hex = digest_hex(|h| table_binary_access(&def.columns, def.open, v, h));
-        let extras = crate::access::extra_columns(&def.columns, def.open, v);
-        let units: serde_json::Map<String, Value> = extras
-            .iter()
-            .filter_map(|(k, _, f)| Some((k.to_string(), Value::from(f.unit.clone()?))))
-            .collect();
-        let types: serde_json::Map<String, Value> = extras
-            .iter()
-            .filter_map(|(k, _, f)| {
-                let t = f.ty.as_ref()?;
-                Some((k.to_string(), serde_json::to_value(t).ok()?))
-            })
-            .collect();
+        self.table_digest(&def.columns, def.open, v, true, extra);
+    }
+
+    /// The digest form of a table: `"$digest"`, the digest of the cells, the
+    /// names, and the kinds of the columns (`R8T1`), and beside it the types
+    /// that the extra columns store (`"$types"`, a column at the default of
+    /// its kind absent), and, for a named table, the order of the extra
+    /// columns and their units; `extra` is a member added, such as the type
+    /// member of a `dyn()` value. One read of the table and its metadata
+    /// serves every member. spec: R8/class-system#table-metadata
+    fn table_digest<'a, A: Access<'a>, C: crate::ir::Column>(
+        &mut self,
+        columns: &[C],
+        open: bool,
+        v: A,
+        named: bool,
+        extra: Option<(String, String)>,
+    ) {
+        let t = v.table(columns, open).ok();
+        let meta = t.as_ref().and_then(|t| v.table_metadata(columns, t).ok());
+        let hex = digest_hex(|h| {
+            if let Some(t) = &t {
+                table_binary(columns, t, meta.as_deref(), v, h);
+            }
+        });
+        let mut order: Vec<&str> = Vec::new();
+        let mut units = serde_json::Map::new();
+        let mut types = serde_json::Map::new();
+        for (i, (k, _)) in t.iter().flat_map(|t| t.columns.iter()).enumerate() {
+            if columns
+                .iter()
+                .any(|c| c.field().name.as_str() == k.as_ref())
+            {
+                continue;
+            }
+            order.push(k.as_ref());
+            let Some(meta) = meta.as_deref() else {
+                continue;
+            };
+            if let Some(u) = meta.facts(i).and_then(|f| f.unit.clone()) {
+                units.insert(k.to_string(), Value::from(u));
+            }
+            if let Some(ty) = meta.stored(i).and_then(|ty| serde_json::to_value(ty).ok()) {
+                types.insert(k.to_string(), ty);
+            }
+        }
         let mut members: Vec<(String, Value)> =
             vec![("$digest".into(), Value::from(format!("sha256:{hex}")))];
-        if !extras.is_empty() {
-            let order: Vec<&str> = extras.iter().map(|(k, _, _)| k.as_ref()).collect();
+        if named && !order.is_empty() {
             members.push(("$order".into(), Value::from(order)));
         }
-        if !units.is_empty() {
+        if named && !units.is_empty() {
             members.push(("$units".into(), Value::Object(units)));
         }
         if !types.is_empty() {

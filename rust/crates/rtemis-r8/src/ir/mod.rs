@@ -20,8 +20,8 @@ mod types;
 
 pub use check::ambiguity_error;
 pub use check::{
-    DeclError, check_document, check_document_records, check_function, check_trait, check_type,
-    is_column_type, report,
+    DeclError, check_column_type, check_document, check_document_records, check_function,
+    check_trait, check_type, is_column_type, report,
 };
 pub use decl::{
     BaseElement, BaseShape, ClassSystem, Column, ColumnDef, EnumDef, FieldDef, FunctionDef,

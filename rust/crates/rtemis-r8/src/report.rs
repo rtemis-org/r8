@@ -84,10 +84,12 @@ pub fn check_rules<'a, A: Access<'a>>(
     limit: usize,
 ) -> Result<(u64, Vec<Line>), Form> {
     let t = table.table::<ColumnDef>(&[], true)?;
+    let meta = table.table_metadata::<ColumnDef>(&[], &t)?;
     let held = Held::<A, ColumnDef> {
         declared: &[],
         table,
         columns: &t.columns,
+        meta: &meta,
     };
     let lines = rules
         .iter()
@@ -181,7 +183,8 @@ pub fn check_table<'a, A: Access<'a>, C: Column>(
         }
         lines.push(line);
     }
-    for (k, cells) in &t.columns {
+    let meta = table.table_metadata(columns, &t)?;
+    for (i, (k, cells)) in t.columns.iter().enumerate() {
         if columns.iter().any(|c| c.field().name.as_str() == &**k) {
             continue;
         }
@@ -192,8 +195,7 @@ pub fn check_table<'a, A: Access<'a>, C: Column>(
                 "is not a column of the type".into(),
             ))
         } else {
-            table
-                .extra_column_type(k, *cells)
+            crate::access::column_type(&meta, i, k, None, table, *cells)
                 .err()
                 .map(|f| fact(k, f.code, f.message))
         };

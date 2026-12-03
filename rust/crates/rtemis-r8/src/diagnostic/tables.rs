@@ -326,8 +326,6 @@ pub enum FactFault {
     DescriptionBlank,
     /// An empty source name.
     SourceNameBlank,
-    /// `infinite` or `nan` of a column that holds no doubles.
-    FlagsNotDouble,
     /// `of` that names no column of the table.
     OfUnknown(String),
     /// `of` that names the column itself.
@@ -350,7 +348,6 @@ impl FactFault {
             FactFault::UnitBlank => "unit_blank",
             FactFault::DescriptionBlank => "description_blank",
             FactFault::SourceNameBlank => "source_name_blank",
-            FactFault::FlagsNotDouble => "column_flags",
             _ => "column_of",
         }
     }
@@ -361,7 +358,6 @@ impl FactFault {
             FactFault::UnitBlank => "unit",
             FactFault::DescriptionBlank => "description",
             FactFault::SourceNameBlank => "source_name",
-            FactFault::FlagsNotDouble => "infinite",
             _ => "of",
         }
     }
@@ -372,9 +368,6 @@ impl FactFault {
             FactFault::UnitBlank => "a unit is not empty and has no surrounding spaces".to_string(),
             FactFault::DescriptionBlank => "a description is not empty".to_string(),
             FactFault::SourceNameBlank => "a source name is not empty".to_string(),
-            FactFault::FlagsNotDouble => format!(
-                "`infinite` and `nan` are facts of a column of doubles, and `{name}` holds no doubles"
-            ),
             FactFault::OfUnknown(of) => {
                 format!("`of` names another column of the table; `{of}` is not a column")
             }
@@ -396,7 +389,6 @@ impl FactFault {
             FactFault::UnitBlank => "a unit, not empty, without surrounding spaces".to_string(),
             FactFault::DescriptionBlank => "a description, not empty".to_string(),
             FactFault::SourceNameBlank => "a source name, not empty".to_string(),
-            FactFault::FlagsNotDouble => "a column of doubles".to_string(),
             FactFault::OfUnknown(_) | FactFault::OfItself => {
                 "another column of the table".to_string()
             }
@@ -918,7 +910,6 @@ mod tests {
             FactFault::UnitBlank,
             FactFault::DescriptionBlank,
             FactFault::SourceNameBlank,
-            FactFault::FlagsNotDouble,
             FactFault::OfItself,
         ] {
             records.push(Diagnostic::refusal(

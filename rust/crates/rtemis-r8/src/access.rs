@@ -24,6 +24,7 @@ use serde_json::{Map, Value};
 
 use crate::canonical::{date_days, datetime_micros};
 use crate::ir::{EnumDef, FieldType, VariantKind};
+use crate::metadata::{ColumnKind, TableMetadata};
 use crate::name::QualifiedName;
 use crate::rules::TypeLookup;
 
@@ -334,7 +335,9 @@ pub struct Table<'a, A> {
     pub problems: Vec<Form>,
 }
 
-/// What a value says of an extra column of a table beyond its type.
+/// What a value says of a column of a table beyond its type: the facts that
+/// the table's metadata holds for the column
+/// ([`crate::metadata::TableMetadata::facts`]).
 #[derive(Debug, Clone, Default, PartialEq)]
 #[non_exhaustive]
 pub struct ColumnFacts {
@@ -348,48 +351,16 @@ pub struct ColumnFacts {
     /// The name that the column had before a cleaning of names
     /// (`name::clean`), where the cleaning keeps it.
     pub source_name: Option<String>,
-    /// The column's type where it was given and differs from the most
-    /// permissive type of the column's kind, which a column without one has
-    /// ([`permissive`]).
-    pub ty: Option<crate::ir::FieldType>,
 }
 
-/// The type within `type_option()`, or `t`.
-fn unwrap_type_option(t: &crate::ir::FieldType) -> &crate::ir::FieldType {
-    match t {
-        crate::ir::FieldType::Option { inner } => inner,
-        other => other,
+impl ColumnFacts {
+    /// Whether the column has no fact.
+    pub fn is_empty(&self) -> bool {
+        self.unit.is_none()
+            && self.description.is_none()
+            && self.of.is_none()
+            && self.source_name.is_none()
     }
-}
-
-/// The most permissive type of a column of the kind of `t`, a column's type:
-/// `type_option()` of the kind, a double admitting infinite values and NaN, a
-/// factor of any levels, a date-time of any zone, a text of any value.
-pub fn permissive(t: &crate::ir::FieldType) -> crate::ir::FieldType {
-    use crate::ir::FieldType as F;
-    let base = match unwrap_type_option(t) {
-        F::Double(_) => F::Double(crate::ir::DoubleType {
-            infinite: true,
-            nan: true,
-            ..Default::default()
-        }),
-        F::Integer(_) => F::Integer(Default::default()),
-        F::Character(_) => F::Character(Default::default()),
-        F::Factor { ordered, .. } | F::FactorOpen { ordered } => {
-            F::FactorOpen { ordered: *ordered }
-        }
-        F::Posixct { .. } => F::PosixctOpen,
-        other => other.clone(),
-    };
-    F::Option {
-        inner: Box::new(base),
-    }
-}
-
-/// The type of a column that facts store: `t`, or `None` where `t` is the most
-/// permissive type of its kind, which no fact holds.
-pub fn stored_type(t: crate::ir::FieldType) -> Option<crate::ir::FieldType> {
-    (t != permissive(&t)).then_some(t)
 }
 
 /// A column of a table as the checks of facts read it: its name, whether it
@@ -400,8 +371,6 @@ pub struct FactColumn<'a> {
     pub name: &'a str,
     /// Whether its cells are texts.
     pub text: bool,
-    /// Whether its cells are doubles.
-    pub double: bool,
     /// The column that its fact `of` names.
     pub of: Option<&'a str>,
 }
@@ -411,8 +380,7 @@ impl ColumnFacts {
     /// problem and its message, among `columns`, the columns of its table: a unit
     /// is not empty and has no surrounding spaces (`unit_blank`); a description is
     /// not empty (`description_blank`); a source name is not empty
-    /// (`source_name_blank`); `infinite` and `nan` are of a column of
-    /// doubles (`column_flags`); and `of` names another column of the table,
+    /// (`source_name_blank`); and `of` names another column of the table,
     /// which holds no `of` of its own, from a column of text (`column_of`).
     pub fn refused(
         &self,
@@ -443,13 +411,6 @@ impl ColumnFacts {
             return Some(FactFault::SourceNameBlank);
         }
         let own = columns.iter().find(|c| c.name == name);
-        let double_type = self
-            .ty
-            .as_ref()
-            .is_some_and(|t| matches!(unwrap_type_option(t), crate::ir::FieldType::Double(_)));
-        if double_type && own.is_some_and(|c| !c.double) {
-            return Some(FactFault::FlagsNotDouble);
-        }
         let of = self.of.as_deref()?;
         let named = columns.iter().find(|c| c.name == of);
         match named {
@@ -465,8 +426,7 @@ impl ColumnFacts {
     }
 
     /// The facts as the members of their object in `"$facts"`, by name; `None`
-    /// where the column has none. `infinite` and `nan` are in the column's type
-    /// in `"$columns"`, and not here.
+    /// where the column has none.
     pub fn members(&self) -> Option<serde_json::Map<String, serde_json::Value>> {
         let mut m = serde_json::Map::new();
         for (k, v) in [
@@ -843,12 +803,19 @@ pub trait Access<'a>: Copy + 'a {
     fn sparse(self, element: &FieldType) -> Read<Sparse<Self>>;
     /// A table whose type declares `columns`; `open` admits other columns.
     fn table<C: crate::ir::Column>(self, columns: &[C], open: bool) -> Read<Table<'a, Self>>;
-    /// The type of a column of an open table that the declaration does not
-    /// list, from the host form; `cells` is the column's handle.
-    fn extra_column_type(self, name: &str, cells: Self) -> Read<FieldType>;
-    /// What a value of a named table says of its extra column `name`.
-    fn column_facts(self, _name: &str) -> Read<ColumnFacts> {
-        Ok(ColumnFacts::default())
+    /// The kind of the column `name` of a table, from the host form of its
+    /// cells, `cells`; an error for a column that no kind holds.
+    fn column_kind(self, name: &str, cells: Self) -> Read<ColumnKind>;
+    /// The metadata of a table value whose type declares `columns` and whose
+    /// columns are those of `table`, in that order: the type that each column
+    /// stores and its facts ([`TableMetadata`]). The default is the structure
+    /// of no stored type and no fact.
+    fn table_metadata<C: crate::ir::Column>(
+        self,
+        _columns: &[C],
+        table: &Table<'a, Self>,
+    ) -> Read<Cow<'a, TableMetadata>> {
+        Ok(Cow::Owned(TableMetadata::empty(table.columns.len())))
     }
     /// The problems with the order of the extra columns of a value of a named
     /// table, in a host form whose members have no order.
@@ -922,24 +889,102 @@ pub fn concrete<'a, A: Access<'a>>(
     }
 }
 
-/// The extra columns of a table, in the order of the value, each with its type
-/// and its facts.
+/// The effective type of column `i` of a table whose metadata is `meta`: the
+/// type that the column stores, or else its default, the type `declared` of a
+/// column that the table's type declares ([`crate::metadata::declared_default`];
+/// a declared `type_factor_open()` itself where the column stores no levels)
+/// and the default of its kind for any other, which the host gives from the
+/// column's cells ([`Access::column_kind`]). The one accessor of a column's
+/// type for validation, rules, schemas, equality, the hash, records, and
+/// documents. An error is a column that no kind holds, or a factor column
+/// that stores no type: a factor's type states its levels.
+/// spec: R8/class-system#table-metadata
+pub fn column_type<'m, 'a, A: Access<'a>>(
+    meta: &'m TableMetadata,
+    i: usize,
+    name: &str,
+    declared: Option<&'m FieldType>,
+    v: A,
+    cells: A,
+) -> Read<Cow<'m, FieldType>> {
+    if let Some(t) = meta.stored(i) {
+        return Ok(Cow::Borrowed(t));
+    }
+    let default = match declared {
+        // A declared `type_factor_open()` column that stores no levels reads
+        // them from its cells.
+        Some(d) => Some(crate::metadata::declared_default(d).unwrap_or(Cow::Borrowed(d))),
+        None => v.column_kind(name, cells)?.default_type().map(Cow::Owned),
+    };
+    default.ok_or_else(|| {
+        Form::new(
+            "column_type",
+            format!("column `{name}` is a factor, and its table states no levels for it"),
+        )
+    })
+}
+
+/// A column of a table as [`typed_columns`] gives it: its name, its cells,
+/// whether the table's type declares it, its effective type, and its facts.
+#[derive(Debug, Clone)]
+pub struct TypedColumn<'a, A> {
+    /// The name.
+    pub name: Cow<'a, str>,
+    /// The cells.
+    pub cells: A,
+    /// Whether the table's type declares the column.
+    pub declared: bool,
+    /// The effective type ([`column_type`]).
+    pub ty: FieldType,
+    /// The facts.
+    pub facts: ColumnFacts,
+}
+
+/// The columns of a table in the order of the value, each with its effective
+/// type and its facts; a column whose type does not read is left out. Empty
+/// where the table does not read.
+pub fn typed_columns<'a, A: Access<'a>, C: crate::ir::Column>(
+    columns: &[C],
+    open: bool,
+    v: A,
+) -> Vec<TypedColumn<'a, A>> {
+    let Ok(t) = v.table(columns, open) else {
+        return Vec::new();
+    };
+    let Ok(meta) = v.table_metadata(columns, &t) else {
+        return Vec::new();
+    };
+    let mut out = Vec::with_capacity(t.columns.len());
+    for (i, (name, cells)) in t.columns.iter().enumerate() {
+        let declared = columns
+            .iter()
+            .find(|c| c.field().name.as_str() == name.as_ref())
+            .map(|c| &c.field().ty);
+        let Ok(ty) = column_type(&meta, i, name, declared, v, *cells) else {
+            continue;
+        };
+        out.push(TypedColumn {
+            name: name.clone(),
+            cells: *cells,
+            declared: declared.is_some(),
+            ty: ty.into_owned(),
+            facts: meta.facts(i).cloned().unwrap_or_default(),
+        });
+    }
+    out
+}
+
+/// The extra columns of a table, those that its type does not declare, in the
+/// order of the value, each with its effective type and its facts.
 pub fn extra_columns<'a, A: Access<'a>, C: crate::ir::Column>(
     columns: &[C],
     open: bool,
     v: A,
 ) -> Vec<(Cow<'a, str>, FieldType, ColumnFacts)> {
-    let Ok(t) = v.table(columns, open) else {
-        return Vec::new();
-    };
-    t.columns
+    typed_columns(columns, open, v)
         .into_iter()
-        .filter(|(k, _)| !columns.iter().any(|c| c.field().name.as_str() == k))
-        .filter_map(|(k, cells)| {
-            let ft = v.extra_column_type(&k, cells).ok()?;
-            let facts = v.column_facts(&k).unwrap_or_default();
-            Some((k, ft, facts))
-        })
+        .filter(|c| !c.declared)
+        .map(|c| (c.name, c.ty, c.facts))
         .collect()
 }
 
@@ -1373,6 +1418,80 @@ impl<'a, N: Node<'a>> JsonOf<N> {
         self.val()
             .and_then(Node::as_str)
             .ok_or_else(|| self.mismatch(want))
+    }
+
+    /// The type that a table document lists for its column `name` in
+    /// `"$columns"`, `None` where it lists none. An error, at the listed
+    /// type, is a type that does not read or is no column type, and a column
+    /// type that fails the checks of a declared one
+    /// ([`crate::ir::check_column_type`]), such as a factor of no levels or
+    /// a zone that the zone database does not name.
+    fn listed_type(self, name: &str) -> Read<Option<FieldType>> {
+        let at = || format!("/$columns/{}", esc(name));
+        let Some(listed) = self
+            .val()
+            .and_then(|v| v.get("$columns"))
+            .and_then(|c| c.get(name))
+        else {
+            return Ok(None);
+        };
+        let ty = listed
+            .with_value(|v| <FieldType as serde::Deserialize>::deserialize(v))
+            .ok()
+            .filter(crate::ir::is_column_type)
+            .ok_or_else(|| {
+                Form::new(
+                    "column_type",
+                    format!("column `{name}` of an open table needs its type in `$columns`: a scalar, a factor, or type_option() of one"),
+                )
+                .at(at())
+            })?;
+        match crate::ir::check_column_type(&ty).into_iter().next() {
+            None => Ok(Some(ty)),
+            Some(e) => Err(Form::new(
+                e.code,
+                format!("the type of column `{name}` in `$columns`: {}", e.message),
+            )
+            .at(format!("{}{}", at(), e.path))),
+        }
+    }
+
+    /// The facts that a table document holds for its column `name` in
+    /// `"$facts"`.
+    fn column_facts(self, name: &str) -> Read<ColumnFacts> {
+        let Some(of) = self
+            .val()
+            .and_then(|v| v.get("$facts"))
+            .and_then(|f| f.get(name))
+        else {
+            return Ok(ColumnFacts::default());
+        };
+        let mut facts = ColumnFacts::default();
+        for (k, v) in of.entries().unwrap_or_default() {
+            let fact = match k {
+                "unit" => &mut facts.unit,
+                "description" => &mut facts.description,
+                "of" => &mut facts.of,
+                "source_name" => &mut facts.source_name,
+                _ => {
+                    return Err(Form::new(
+                        "column_facts",
+                        format!(
+                            "`{k}` is not a fact of a column: `unit`, `description`, `of`, or `source_name`"
+                        ),
+                    )
+                    .at(format!("/$facts/{}", esc(name))));
+                }
+            };
+            *fact = match v.as_str() {
+                Some(s) => Some(s.to_string()),
+                None => {
+                    return Err(Form::new("column_facts", format!("`{k}` is a string"))
+                        .at(format!("/$facts/{}/{k}", esc(name))));
+                }
+            };
+        }
+        Ok(facts)
     }
 }
 
@@ -1825,58 +1944,47 @@ impl<'a, N: Node<'a> + std::fmt::Debug> Access<'a> for JsonOf<N> {
         })
     }
 
-    fn extra_column_type(self, name: &str, _cells: Self) -> Read<FieldType> {
-        let listed = self
-            .val()
-            .and_then(|v| v.get("$columns"))
-            .and_then(|t| t.get(name));
-        let fail = || {
-            Form::new(
-                "column_type",
-                format!("column `{name}` of an open table needs its type in `$columns`: a scalar, a factor, or type_option() of one"),
-            )
-            .at(format!("/$columns/{}", esc(name)))
-        };
-        match listed.map(|t| t.with_value(|v| <FieldType as serde::Deserialize>::deserialize(v))) {
-            Some(Ok(ft)) => Ok(ft),
-            _ => Err(fail()),
-        }
+    fn column_kind(self, name: &str, _cells: Self) -> Read<ColumnKind> {
+        self.listed_type(name)?
+            .as_ref()
+            .and_then(ColumnKind::of)
+            .ok_or_else(|| {
+                Form::new(
+                    "column_type",
+                    format!("column `{name}` of an open table needs its type in `$columns`: a scalar, a factor, or type_option() of one"),
+                )
+                .at(format!("/$columns/{}", esc(name)))
+            })
     }
 
-    fn column_facts(self, name: &str) -> Read<ColumnFacts> {
-        let Some(of) = self
-            .val()
-            .and_then(|v| v.get("$facts"))
-            .and_then(|f| f.get(name))
-        else {
-            return Ok(ColumnFacts::default());
-        };
-        let mut facts = ColumnFacts::default();
-        for (k, v) in of.entries().unwrap_or_default() {
-            let fact = match k {
-                "unit" => &mut facts.unit,
-                "description" => &mut facts.description,
-                "of" => &mut facts.of,
-                "source_name" => &mut facts.source_name,
-                _ => {
-                    return Err(Form::new(
-                        "column_facts",
-                        format!(
-                            "`{k}` is not a fact of a column: `unit`, `description`, `of`, or `source_name`"
-                        ),
-                    )
-                    .at(format!("/$facts/{}", esc(name))));
-                }
-            };
-            *fact = match v.as_str() {
-                Some(s) => Some(s.to_string()),
-                None => {
-                    return Err(Form::new("column_facts", format!("`{k}` is a string"))
-                        .at(format!("/$facts/{}/{k}", esc(name))));
-                }
-            };
+    /// The metadata of a document's table: each extra column's type from
+    /// `"$columns"`, stored where it differs from the default of its kind, and
+    /// each column's facts from `"$facts"`. A declared column stores no type:
+    /// the cells of a declared `type_factor_open()` column state its levels,
+    /// `{"levels", "codes"}`.
+    fn table_metadata<C: crate::ir::Column>(
+        self,
+        columns: &[C],
+        table: &Table<'a, Self>,
+    ) -> Read<Cow<'a, TableMetadata>> {
+        let mut b = TableMetadata::builder(table.columns.len());
+        for (name, _) in &table.columns {
+            let declared = columns
+                .iter()
+                .any(|c| c.field().name.as_str() == name.as_ref());
+            let facts = self.column_facts(name)?;
+            // A listed type that fails its checks stores nothing, and the
+            // column's kind (`column_kind()`) reports it.
+            let ty = (!declared)
+                .then(|| self.listed_type(name).ok().flatten())
+                .flatten();
+            let default = ty
+                .as_ref()
+                .and_then(ColumnKind::of)
+                .and_then(ColumnKind::default_type);
+            b.push(ty, default.as_ref(), facts);
         }
-        Ok(facts)
+        Ok(Cow::Owned(b.finish()))
     }
 
     fn column_order(self, extra: &[Cow<'a, str>]) -> Vec<Form> {

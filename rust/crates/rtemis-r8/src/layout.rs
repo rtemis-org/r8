@@ -238,6 +238,7 @@ fn table_grid<'a, A: Access<'a>>(
     options: &LayoutOptions,
 ) -> Option<Vec<Line>> {
     let t = v.table(&def.columns, def.open).ok()?;
+    let meta = v.table_metadata(&def.columns, &t).ok()?;
     let (n, k) = (t.rows as usize, t.columns.len());
     let times = if options.unicode { "\u{2a09}" } else { "x" };
     let of = |n: usize, what: &str| {
@@ -290,7 +291,7 @@ fn table_grid<'a, A: Access<'a>>(
     };
     let mut room = options.width.saturating_sub(lead);
     let mut columns: Vec<GridColumn> = Vec::new();
-    for (name, cells) in &t.columns {
+    for (i, (name, cells)) in t.columns.iter().enumerate() {
         let declared = def
             .columns
             .iter()
@@ -302,8 +303,10 @@ fn table_grid<'a, A: Access<'a>>(
                 c.sensitive,
             ),
             None => (
-                v.extra_column_type(name, *cells).ok()?,
-                v.column_facts(name).unwrap_or_default().unit,
+                crate::access::column_type(&meta, i, name, None, v, *cells)
+                    .ok()?
+                    .into_owned(),
+                meta.facts(i).and_then(|f| f.unit.clone()),
                 false,
             ),
         };
@@ -704,10 +707,13 @@ fn table_lines<'a, A: Access<'a>>(
     let Ok(t) = v.table(&def.columns, def.open) else {
         return;
     };
+    let Ok(meta) = v.table_metadata(&def.columns, &t) else {
+        return;
+    };
     let total = t.columns.len();
     let shown: Vec<_> = t.columns.iter().take(LISTED_COLUMNS).collect();
     let width = shown.iter().map(|(k, _)| k.chars().count()).max();
-    for (k, cells) in shown {
+    for (i, (k, cells)) in shown.into_iter().enumerate() {
         let declared = def.columns.iter().find(|c| c.name.as_str() == k.as_ref());
         let (ty, unit, sensitive) = match declared {
             Some(c) => (
@@ -715,8 +721,12 @@ fn table_lines<'a, A: Access<'a>>(
                 c.unit.as_deref().map(str::to_string),
                 c.sensitive,
             ),
-            None => match v.extra_column_type(k, *cells) {
-                Ok(ft) => (ft, v.column_facts(k).unwrap_or_default().unit, false),
+            None => match crate::access::column_type(&meta, i, k, None, v, *cells) {
+                Ok(ft) => (
+                    ft.into_owned(),
+                    meta.facts(i).and_then(|f| f.unit.clone()),
+                    false,
+                ),
                 Err(_) => continue,
             },
         };

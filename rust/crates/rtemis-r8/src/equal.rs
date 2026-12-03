@@ -321,31 +321,37 @@ impl Eq<'_> {
         if x.rows != y.rows || x.columns.len() != y.columns.len() {
             return false;
         }
+        let (Ok(mx), Ok(my)) = (a.table_metadata(columns, &x), b.table_metadata(columns, &y))
+        else {
+            return false;
+        };
         let n = x.rows as usize;
-        let of_y: std::collections::HashMap<&str, A> =
-            y.columns.iter().map(|(k, c)| (k.as_ref(), *c)).collect();
-        x.columns.iter().all(|(name, cx)| {
-            let Some(cy) = of_y.get(name.as_ref()) else {
+        let of_y: std::collections::HashMap<&str, (usize, A)> = y
+            .columns
+            .iter()
+            .enumerate()
+            .map(|(i, (k, c))| (k.as_ref(), (i, *c)))
+            .collect();
+        // Each column by name, of one effective type on both sides: a factor's
+        // levels and ordered flag, and a date-time's zone, are of its type.
+        x.columns.iter().enumerate().all(|(i, (name, cx))| {
+            let Some(&(j, cy)) = of_y.get(name.as_ref()) else {
                 return false;
             };
-            let ty = match columns
+            let declared = columns
                 .iter()
                 .find(|c| c.field().name.as_str() == name.as_ref())
-            {
-                Some(c) => c.field().ty.clone(),
-                None => match (
-                    a.extra_column_type(name, *cx),
-                    b.extra_column_type(name, *cy),
-                ) {
-                    (Ok(p), Ok(q)) if p == q => p,
-                    _ => return false,
-                },
+                .map(|c| &c.field().ty);
+            let ty = match (
+                crate::access::column_type(&mx, i, name, declared, a, *cx),
+                crate::access::column_type(&my, j, name, declared, b, cy),
+            ) {
+                (Ok(p), Ok(q)) if p == q => p,
+                _ => return false,
             };
             match unwrap_option(&ty) {
-                FieldType::Factor { .. } | FieldType::FactorOpen { .. } => {
-                    self.value(&ty, *cx, *cy)
-                }
-                _ => self.sequence(&ty, *cx, *cy, n),
+                FieldType::Factor { .. } | FieldType::FactorOpen { .. } => self.value(&ty, *cx, cy),
+                _ => self.sequence(&ty, *cx, cy, n),
             }
         })
     }

@@ -79,6 +79,25 @@ fn under_dyn(docs: &DocumentSet, ty: &QualifiedName, expect: &Value) -> bool {
     })
 }
 
+/// `true` when an expected error lies in the cells of an extra column of the
+/// root table, which the type that the document lists for the column in
+/// `"$columns"` governs and a schema of the table type does not state.
+fn in_extra_column(docs: &DocumentSet, ty: &QualifiedName, expect: &Value) -> bool {
+    let Some(TypeDef::Table(t)) = docs.find(ty) else {
+        return false;
+    };
+    t.open
+        && expect["errors"].as_array().unwrap().iter().any(|e| {
+            let first = e["path"]
+                .as_str()
+                .unwrap()
+                .split('/')
+                .nth(1)
+                .unwrap_or_default();
+            !first.starts_with('$') && !t.columns.iter().any(|c| c.name.as_str() == first)
+        })
+}
+
 #[test]
 fn exported_schemas_agree_with_validation() {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../conformance");
@@ -135,6 +154,7 @@ fn exported_schemas_agree_with_validation() {
                 }
             } else if codes.iter().all(|c| STRUCTURAL.contains(c))
                 && !under_dyn(&docs, &ty, &case["expect"])
+                && !in_extra_column(&docs, &ty, &case["expect"])
             {
                 if validator.is_valid(input) {
                     failures.push(format!(

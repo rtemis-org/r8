@@ -481,19 +481,37 @@ pub fn character(pattern: Option<&str>, values: Option<Vec<String>>) -> Built<Fi
 /// document's factor (`factor_no_levels`, `duplicate_level`).
 /// spec: R8/class-system#ir-document
 pub fn factor(levels: Vec<String>, ordered: bool) -> Built<FieldType> {
+    factor_of(
+        levels.into_iter().map(String::into_boxed_str).collect(),
+        ordered,
+    )
+}
+
+/// [`factor`] of levels held as boxed strings, as a host reads them from a
+/// vector, with the same checks.
+pub fn factor_of(levels: Box<[Box<str>]>, ordered: bool) -> Built<FieldType> {
     if levels.is_empty() {
         return Err(BuildError::LevelsEmpty);
     }
-    let mut seen = std::collections::HashSet::with_capacity(levels.len());
-    if let Some(level) = levels.iter().find(|l| !seen.insert(l.as_str())) {
+    if let Some(k) = repeated_level(&levels) {
         return Err(BuildError::LevelDuplicate {
-            level: level.clone(),
+            level: levels[k].to_string(),
         });
     }
-    Ok(FieldType::Factor {
-        levels: levels.into_iter().map(String::into_boxed_str).collect(),
-        ordered,
-    })
+    Ok(FieldType::Factor { levels, ordered })
+}
+
+/// The position of the first level of `levels` that repeats an earlier one.
+/// The sorted references settle that no level repeats without hashing a
+/// text; a repeat is then found in order.
+fn repeated_level(levels: &[Box<str>]) -> Option<usize> {
+    let mut sorted: Vec<&str> = levels.iter().map(|l| &**l).collect();
+    sorted.sort_unstable();
+    if sorted.windows(2).all(|w| w[0] != w[1]) {
+        return None;
+    }
+    let mut seen = std::collections::HashSet::with_capacity(levels.len());
+    levels.iter().position(|l| !seen.insert(&**l))
 }
 
 /// `type_factor_open(ordered)`: a factor whose levels each value carries.

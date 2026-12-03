@@ -398,7 +398,6 @@ pub static ENTRIES: &[Entry] = &[
     record("unit_blank", Argument, Severity::Error),
     record("description_blank", Argument, Severity::Error),
     record("source_name_blank", Argument, Severity::Error),
-    record("column_flags", Argument, Severity::Error),
     record("column_of", Argument, Severity::Error),
     record("key_unread", Argument, Severity::Error),
     record("object_altered", Value, Severity::Error),

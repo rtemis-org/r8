@@ -94,3 +94,36 @@ scenario(
     )
   }
 )
+
+scenario(
+  "C6",
+  "a raven's factor levels and time zones are part of its saved value",
+  situation = "A user caches a model under the hash of the raven it was trained on, changes the reference level of a factor column with relevel(), and asks the cache again.",
+  risk = "The labels of every row are the same, so a hash of the cells alone returns the model of the other reference level; a date-time column moved to another zone passes as the same data.",
+  result = "A factor column's levels, in their order, and its ordered flag, and a date-time column's zone, are part of the column's type: r8equal() is FALSE, the hashes differ, and a document or a saved file of the raven reads back with the same types and hash.",
+  code = {
+    trained <- r8to_raven(data.frame(
+      arm = factor(c("drug", "placebo"), levels = c("placebo", "drug")),
+      seen = .POSIXct(c(0, 3600), tz = "Europe/Paris")
+    ))
+    releveled <- r8to_raven(data.frame(
+      arm = relevel(trained$arm, ref = "drug"),
+      seen = trained$seen
+    ))
+    expect_identical(as.character(releveled$arm), as.character(trained$arm))
+    expect_false(r8equal(trained, releveled))
+    expect_false(identical(r8hash(trained), r8hash(releveled)))
+    moved <- r8to_raven(data.frame(
+      arm = trained$arm,
+      seen = .POSIXct(c(0, 3600), tz = "UTC")
+    ))
+    expect_false(r8equal(trained, moved))
+    expect_false(identical(r8hash(trained), r8hash(moved)))
+    path <- tempfile(fileext = ".rds")
+    on.exit(unlink(path))
+    saveRDS(trained, path)
+    expect_identical(r8hash(readRDS(path)), r8hash(trained))
+    back <- r8from_json(R8::Raven, r8to_json(trained))
+    expect_identical(r8hash(back), r8hash(trained))
+  }
+)

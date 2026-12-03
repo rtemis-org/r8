@@ -120,20 +120,16 @@ pub fn r_string(s: &str) -> String {
 
 /// A problem's path as an R expression: `kernel$gamma`, `w[[3]]` (1-based),
 /// `params[["key"]]`, `levels(g)[[2]]`, `dim(m)[[1]]`, `names(m)[[4]]`; `""`
-/// for the value itself. The parts of a value's JSON form that R does not
-/// spell, such as an enum's tag, are skipped.
+/// for the value itself. An entry of a table's `$columns` or `$facts`, at any
+/// depth, is the column it names: `/$columns/t/inner/zone` is `t`. The parts
+/// of a value's JSON form that R does not spell, such as an enum's tag, are
+/// skipped.
 pub fn r_path(segments: &[Segment]) -> String {
     let mut out = String::new();
     let mut i = 0;
     while i < segments.len() {
         match &segments[i] {
-            Segment::Field(k) | Segment::Column(k) => {
-                if out.is_empty() {
-                    out = r_name(k);
-                } else {
-                    out = format!("{out}${}", r_name(k));
-                }
-            }
+            Segment::Field(k) | Segment::Column(k) => out = member(&out, k),
             Segment::Key(k) => out = format!("{out}[[{}]]", r_string(k)),
             Segment::Element(n) => {
                 // An ordered map's item: its name or its value.
@@ -152,12 +148,35 @@ pub fn r_path(segments: &[Segment]) -> String {
             Segment::Form(f) => match f.as_str() {
                 "/levels" => out = format!("levels({out})"),
                 "/shape" => out = format!("dim({out})"),
-                _ => {}
+                f => {
+                    if let Some(k) = listed_column(f) {
+                        out = member(&out, &k);
+                    }
+                }
             },
         }
         i += 1;
     }
     out
+}
+
+/// The member `k` of the value at `out`: `k` alone at the value itself.
+fn member(out: &str, k: &str) -> String {
+    if out.is_empty() {
+        r_name(k)
+    } else {
+        format!("{out}${}", r_name(k))
+    }
+}
+
+/// The column that a JSON Pointer suffix under a table's `$columns` or
+/// `$facts` names, unescaped: `t` in `/$columns/t/inner/zone`.
+fn listed_column(suffix: &str) -> Option<String> {
+    let rest = suffix
+        .strip_prefix("/$columns/")
+        .or_else(|| suffix.strip_prefix("/$facts/"))?;
+    let token = rest.split('/').next()?;
+    Some(token.replace("~1", "/").replace("~0", "~"))
 }
 
 /// A scalar value shown in a message as R writes it: a number in its shortest
@@ -404,6 +423,13 @@ mod tests {
             "names(m)[[4]]"
         );
         assert_eq!(r_path(&[]), "");
+        // An entry of `$columns` or `$facts` is the column it names.
+        assert_eq!(r_path(&[Form("/$columns/t/inner/zone".into())]), "t");
+        assert_eq!(
+            r_path(&[Field("trial".into()), Form("/$facts/a~1b/unit".into())]),
+            "trial$`a/b`"
+        );
+        assert_eq!(r_path(&[Form("/$columns".into())]), "");
     }
 
     #[test]

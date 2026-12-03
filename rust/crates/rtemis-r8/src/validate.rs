@@ -215,6 +215,20 @@ fn esc(s: &str) -> String {
     s.replace('~', "~0").replace('/', "~1")
 }
 
+/// A table that reads, as [`Validator::table`] gives it: its metadata, and its
+/// extra columns, each with its position and whether it holds texts.
+struct TableRead<'a> {
+    meta: std::borrow::Cow<'a, crate::metadata::TableMetadata>,
+    extra: Vec<(usize, std::borrow::Cow<'a, str>, bool)>,
+}
+
+/// Whether two kinds of a column are one, the ordered flag of a factor aside,
+/// which the check of the factor's cells compares.
+fn same_kind(a: crate::metadata::ColumnKind, b: crate::metadata::ColumnKind) -> bool {
+    use crate::metadata::ColumnKind::Factor;
+    matches!((a, b), (Factor { .. }, Factor { .. })) || a == b
+}
+
 fn unwrap_option(ft: &FieldType) -> (&FieldType, bool) {
     match ft {
         FieldType::Option { inner, .. } => (inner.as_ref(), true),
@@ -1485,19 +1499,19 @@ impl<'l> Validator<'l, '_> {
     /// beside its value.
     fn named_table<'a, A: Access<'a>>(&mut self, def: &TableDef, v: A, path: &P) {
         let before = self.count;
-        let Some(extra) = self.table(&def.columns, def.open, &def.rules, v, path) else {
+        let Some(read) = self.table(&def.columns, def.open, &def.rules, v, path) else {
             return;
         };
         if self.count > before {
             return;
         }
+        let extra: Vec<std::borrow::Cow<'a, str>> =
+            read.extra.iter().map(|(_, k, _)| k.clone()).collect();
         for f in v.column_order(&extra) {
             self.form(f, path);
         }
         // The columns of the table, as the checks of facts read them.
-        let typed = crate::access::extra_columns(&def.columns, def.open, v);
         let text = |ft: &FieldType| matches!(unwrap_option(ft).0, FieldType::Character(_));
-        let double = |ft: &FieldType| matches!(unwrap_option(ft).0, FieldType::Double(_));
         use crate::ir::Column as _;
         let columns: Vec<crate::access::FactColumn<'_>> = def
             .columns
@@ -1505,29 +1519,30 @@ impl<'l> Validator<'l, '_> {
             .map(|c| crate::access::FactColumn {
                 name: c.field().name.as_str(),
                 text: text(&c.field().ty),
-                double: double(&c.field().ty),
                 of: None,
             })
-            .chain(typed.iter().map(|(k, ft, f)| crate::access::FactColumn {
-                name: k,
-                text: text(ft),
-                double: double(ft),
-                of: f.of.as_deref(),
-            }))
+            .chain(
+                read.extra
+                    .iter()
+                    .map(|(i, k, is_text)| crate::access::FactColumn {
+                        name: k,
+                        text: *is_text,
+                        of: read.meta.facts(*i).and_then(|f| f.of.as_deref()),
+                    }),
+            )
             .collect();
-        for k in &extra {
-            match v.column_facts(k) {
-                Ok(facts) => {
-                    if let Some((code, message)) = facts.refused(k, &columns) {
-                        self.error(code, &P::Col(path, k), message);
-                    }
-                }
-                Err(f) => self.form(f, path),
+        for (i, k, _) in &read.extra {
+            if let Some(facts) = read.meta.facts(*i)
+                && let Some((code, message)) = facts.refused(k, &columns)
+            {
+                self.error(code, &P::Col(path, k), message);
             }
         }
     }
 
-    /// A table; the names of its extra columns, unless it does not read.
+    /// A table; its metadata and its extra columns, each with its position and
+    /// whether it holds texts, unless it does not read. Each column's cells are
+    /// checked against its effective type ([`crate::access::column_type`]).
     fn table<'a, A: Access<'a>, C: crate::ir::Column>(
         &mut self,
         columns: &[C],
@@ -1535,8 +1550,8 @@ impl<'l> Validator<'l, '_> {
         rules: &[RuleDef],
         v: A,
         path: &P,
-    ) -> Option<Vec<std::borrow::Cow<'a, str>>> {
-        let t = match v.table(columns, open) {
+    ) -> Option<TableRead<'a>> {
+        let mut t = match v.table(columns, open) {
             Ok(t) => t,
             Err(f) => {
                 self.form(f, path);
@@ -1544,7 +1559,7 @@ impl<'l> Validator<'l, '_> {
             }
         };
         let before = self.count;
-        for f in t.problems {
+        for f in std::mem::take(&mut t.problems) {
             self.form(f, path);
         }
         if let Some(k) = crate::tree::repeated(t.columns.iter().map(|(k, _)| k.as_ref())) {
@@ -1555,9 +1570,22 @@ impl<'l> Validator<'l, '_> {
             );
             return None;
         }
+        let meta = match v.table_metadata(columns, &t) {
+            Ok(m) => m,
+            Err(f) => {
+                self.form(f, path);
+                return None;
+            }
+        };
         let n = t.rows;
-        // The columns by name, for a table of more than a few.
-        let index: HashMap<&str, A> = t.columns.iter().map(|(k, c)| (k.as_ref(), *c)).collect();
+        // The columns by name, with their positions, for a table of more than a
+        // few.
+        let index: HashMap<&str, (usize, A)> = t
+            .columns
+            .iter()
+            .enumerate()
+            .map(|(i, (k, c))| (k.as_ref(), (i, *c)))
+            .collect();
         let declared: HashSet<&str> = columns.iter().map(|c| c.field().name.as_str()).collect();
         // Each column's name, its type, whether its values are distinct, and its
         // cells.
@@ -1565,12 +1593,32 @@ impl<'l> Validator<'l, '_> {
         for c in columns {
             let f = c.field();
             match index.get(f.name.as_str()) {
-                Some(x) => cells.push((
-                    f.name.as_str(),
-                    std::borrow::Cow::Borrowed(&f.ty),
-                    c.unique(),
-                    *x,
-                )),
+                Some(&(i, x)) => {
+                    // A declared column's type is its stored type where the
+                    // declaration admits it as the value's own, and otherwise
+                    // the declared type, whose check reports what is wrong.
+                    let ty = match meta.stored(i) {
+                        Some(st) if crate::metadata::specializes(&f.ty, st) => {
+                            std::borrow::Cow::Borrowed(st)
+                        }
+                        Some(st) => {
+                            self.error(
+                                "column_type",
+                                &P::Col(path, f.name.as_str()),
+                                format!(
+                                    "column `{}` is declared {}, and the table's metadata gives it the type {}",
+                                    f.name,
+                                    crate::ir::notation::notation(&f.ty),
+                                    crate::ir::notation::notation(st)
+                                ),
+                            );
+                            continue;
+                        }
+                        None => crate::metadata::declared_default(&f.ty)
+                            .unwrap_or(std::borrow::Cow::Borrowed(&f.ty)),
+                    };
+                    cells.push((f.name.as_str(), ty, c.unique(), x));
+                }
                 None if !c.required() => {}
                 None => self.report(
                     "missing_column",
@@ -1582,7 +1630,7 @@ impl<'l> Validator<'l, '_> {
             }
         }
         let mut extra = Vec::new();
-        for (k, x) in &t.columns {
+        for (i, (k, x)) in t.columns.iter().enumerate() {
             if declared.contains(k.as_ref()) {
                 continue;
             }
@@ -1608,17 +1656,51 @@ impl<'l> Validator<'l, '_> {
                 self.error("column_name", path, crate::name::column_name_text(k));
                 continue;
             }
-            match v.extra_column_type(k, *x) {
+            match crate::access::column_type(&meta, i, k, None, v, *x) {
                 Ok(ft) if crate::ir::is_column_type(&ft) => {
-                    extra.push(k.clone());
-                    cells.push((k.as_ref(), std::borrow::Cow::Owned(ft), false, *x));
+                    // A stored type is of the kind of the column's cells.
+                    let held = meta
+                        .stored(i)
+                        .and_then(crate::metadata::ColumnKind::of)
+                        .zip(v.column_kind(k, *x).ok())
+                        .filter(|(a, b)| !same_kind(*a, *b));
+                    if let Some((_, kind)) = held {
+                        self.error(
+                            "column_type",
+                            &P::Col(path, k),
+                            format!(
+                                "column `{k}` holds {}, and the table's metadata gives it the type {}",
+                                kind.noun(),
+                                crate::ir::notation::notation(&ft)
+                            ),
+                        );
+                        continue;
+                    }
+                    let text = matches!(unwrap_option(&ft).0, FieldType::Character(_));
+                    extra.push((i, k.clone(), text));
+                    cells.push((k.as_ref(), ft, false, *x));
                 }
                 Ok(_) => self.error(
                     "column_type",
-                    &P::Raw(&P::Raw(path, "/$columns"), &format!("/{}", esc(k))),
+                    &P::Raw(path, &format!("/$columns/{}", esc(k))),
                     format!("column `{k}` of an open table needs its type in `$columns`: a scalar, a factor, or type_option() of one"),
                 ),
-                Err(f) => self.form(f, path),
+                Err(f) => match v.column_kind(k, *x) {
+                    // A factor column that stores no type: the check of its
+                    // cells as a factor of any levels reports what keeps its
+                    // levels from a type, such as none or one repeated.
+                    Ok(crate::metadata::ColumnKind::Factor { ordered }) => {
+                        let before = self.count;
+                        let open = FieldType::Option {
+                            inner: Box::new(FieldType::FactorOpen { ordered }),
+                        };
+                        self.cells(&open, false, *x, n, &P::Col(path, k));
+                        if self.count == before {
+                            self.form(f, &P::Col(path, k));
+                        }
+                    }
+                    _ => self.form(f, path),
+                },
             }
         }
         for (name, ty, unique, cells) in &cells {
@@ -1662,7 +1744,7 @@ impl<'l> Validator<'l, '_> {
                 }
             }
         }
-        Some(extra)
+        Some(TableRead { meta, extra })
     }
 
     /// Checks the cells of a column of `n` rows; `false` where the column is

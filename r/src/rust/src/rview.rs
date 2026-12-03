@@ -26,6 +26,7 @@ use rtemis_r8::access::{
     Access, Codes, Dense, Dimnames, Factor, Form, Indices, Names, Read, Sparse, Table, Unnamed,
 };
 use rtemis_r8::ir::{EnumDef, FieldType};
+use rtemis_r8::metadata::{ColumnKind, TableMetadata};
 use rtemis_r8::name::QualifiedName;
 use rtemis_r8::rules::TypeLookup;
 use serde_json::Value;
@@ -1498,13 +1499,12 @@ impl<'a> Access<'a> for RView<'a> {
         })
     }
 
-    fn extra_column_type(self, name: &str, cells: Self) -> Read<FieldType> {
+    fn column_kind(self, name: &str, cells: Self) -> Read<ColumnKind> {
         let col = match cells {
             RView::Whole(c) => c,
             _ => return Err(r_type(format!("column `{name}` is absent"))),
         };
-        // The most permissive type of the column's kind.
-        infer_column(col).ok_or_else(|| {
+        column_kind(col).ok_or_else(|| {
             let class = attr(col, sym_class());
             let class = (!is_null(class)).then(|| string_elt(class, 0)).flatten();
             let is = match &class {
@@ -1527,24 +1527,88 @@ impl<'a> Access<'a> for RView<'a> {
         })
     }
 
-    fn column_facts(self, name: &str) -> Read<rtemis_r8::access::ColumnFacts> {
-        let mut out = rtemis_r8::access::ColumnFacts::default();
-        let RView::Whole(x) = self else {
-            return Ok(out);
+    /// The metadata of a table in R: each extra column's type from its vector
+    /// ([`infer_column`]), stored where it differs from the default of its
+    /// kind, and each column's facts from the table's identity, by name.
+    /// spec: R8/class-system#table-metadata
+    fn table_metadata<C: rtemis_r8::ir::Column>(
+        self,
+        columns: &[C],
+        table: &Table<'a, Self>,
+    ) -> Read<Cow<'a, TableMetadata>> {
+        let listed = match self {
+            RView::Whole(x) => crate::value::table_facts(x),
+            _ => unsafe { R_NilValue },
         };
-        let of = list_member(crate::value::table_facts(x), name);
-        if let Some(of) = of.filter(|f| sexptype(*f) == SEXPTYPE::VECSXP) {
-            let text = |k: &str| {
-                list_member(of, k)
-                    .and_then(|s| string_elt(s, 0))
-                    .map(Cow::into_owned)
-            };
-            out.unit = text("unit");
-            out.description = text("description");
-            out.of = text("of");
-            out.source_name = text("source_name");
+        // The facts of the identity by the name of their column, where it
+        // holds any.
+        let mut facts_of: std::collections::HashMap<Cow<'_, str>, SEXP> =
+            std::collections::HashMap::new();
+        if sexptype(listed) == SEXPTYPE::VECSXP && xlen(listed) > 0 {
+            let names = attr(listed, sym_names());
+            for i in 0..xlen(listed) {
+                if let Some(k) = string_elt(names, i) {
+                    facts_of.insert(k, unsafe { VECTOR_ELT(listed, i as R_xlen_t) });
+                }
+            }
         }
-        Ok(out)
+        let mut b = TableMetadata::builder(table.columns.len());
+        for (name, cells) in &table.columns {
+            let mut facts = rtemis_r8::access::ColumnFacts::default();
+            if let Some(&of) = facts_of.get(name.as_ref())
+                && sexptype(of) == SEXPTYPE::VECSXP
+            {
+                let text = |k: &str| {
+                    list_member(of, k)
+                        .and_then(|s| string_elt(s, 0))
+                        .map(Cow::into_owned)
+                };
+                facts.unit = text("unit");
+                facts.description = text("description");
+                facts.of = text("of");
+                facts.source_name = text("source_name");
+            }
+            let declared = columns
+                .iter()
+                .find(|c| c.field().name.as_str() == name.as_ref())
+                .map(|c| &c.field().ty);
+            let (ty, default) = match (cells, declared) {
+                // An extra column stores the type of its vector where it
+                // differs from the default of its kind: a factor's levels
+                // and flag, and a date-time's zone where it is not unset;
+                // a vector of another kind holds the default of its kind.
+                (RView::Whole(col), None) => match column_kind(*col) {
+                    Some(ColumnKind::Factor { .. } | ColumnKind::DateTime) => {
+                        let ty = infer_column(*col);
+                        let default = ty
+                            .as_ref()
+                            .and_then(ColumnKind::of)
+                            .and_then(ColumnKind::default_type);
+                        (ty, default)
+                    }
+                    _ => (None, None),
+                },
+                // A declared `type_posixct_open()` column stores the zone of
+                // its vector where it is not unset.
+                (RView::Whole(col), Some(d))
+                    if column_kind(*col) == Some(ColumnKind::DateTime)
+                        && matches!(unwrap_option(d), FieldType::PosixctOpen) =>
+                {
+                    let zone = posixct_type(*col);
+                    let ty = match d {
+                        FieldType::Option { .. } => FieldType::Option {
+                            inner: Box::new(zone),
+                        },
+                        _ => zone,
+                    };
+                    let default = rtemis_r8::metadata::declared_default(d).map(Cow::into_owned);
+                    (Some(ty), default)
+                }
+                _ => (None, None),
+            };
+            b.push(ty, default.as_ref(), facts);
+        }
+        Ok(Cow::Owned(b.finish()))
     }
 
     fn holds_only(self, ty: &FieldType) -> bool {
@@ -1890,41 +1954,62 @@ fn known_finite(x: SEXP) -> bool {
     KNOWN_FINITE.with(|k| k.borrow().contains(&(x as usize)))
 }
 
-/// The column type of an extra column of an open table, from its R class;
-/// cells may be missing, so the type is `type_option()` of the class's type.
-pub(crate) fn infer_column(col: SEXP) -> Option<FieldType> {
+/// The kind of the column `col`, from its class and its storage: a factor,
+/// a `Date`, a `POSIXct`, or a logical, integer, double, or character vector
+/// without another class; `None` for a vector that is no column, such as a
+/// `difftime` or a list.
+pub(crate) fn column_kind(col: SEXP) -> Option<ColumnKind> {
     // A vector of another class, such as a `difftime` or an `integer64`, has a
     // meaning that its numbers alone do not have.
-    let class = attr(col, sym_class());
-    let known = ["factor", "Date", "POSIXct"];
-    if !is_null(class) && !known.iter().any(|c| inherits(col, c)) {
-        return None;
+    if !is_null(attr(col, sym_class())) {
+        return if inherits(col, "factor") {
+            Some(ColumnKind::Factor {
+                ordered: inherits(col, "ordered"),
+            })
+        } else if inherits(col, "Date") {
+            Some(ColumnKind::Date)
+        } else if inherits(col, "POSIXct") {
+            Some(ColumnKind::DateTime)
+        } else {
+            None
+        };
     }
-    // A vector without a class is read by its type alone.
-    let classed = !is_null(class);
-    // A factor column is a factor of any levels; a date-time column has its
-    // vector's zone (`posixct_type()`).
-    let base = if classed && inherits(col, "factor") {
-        FieldType::FactorOpen {
-            ordered: inherits(col, "ordered"),
+    match sexptype(col) {
+        SEXPTYPE::LGLSXP => Some(ColumnKind::Logical),
+        SEXPTYPE::INTSXP => Some(ColumnKind::Integer),
+        SEXPTYPE::REALSXP => Some(ColumnKind::Double),
+        SEXPTYPE::STRSXP => Some(ColumnKind::Character),
+        _ => None,
+    }
+}
+
+/// The type that the vector `col` gives a raven's column: the default of its
+/// kind ([`ColumnKind::default_type`]), R's own type, for a logical, an
+/// integer, a double, a text, and a date; for a factor, the factor of exactly
+/// its levels, in order, unused ones included, with its ordered flag; for a
+/// date-time, its zone ([`posixct_type`]); each within `type_option()`, since
+/// cells may be missing. A factor whose levels make no type, none, `NA`, or
+/// one repeated, gives the open factor of its ordered flag, whose check of the
+/// cells refuses those levels. `None` for a vector that is no column.
+/// spec: R8/class-system#table-metadata
+pub(crate) fn infer_column(col: SEXP) -> Option<FieldType> {
+    let base = match column_kind(col)? {
+        ColumnKind::Factor { ordered } => {
+            // Each level read once into its own box, `None` at an `NA`.
+            let l = attr(col, sym_levels());
+            let levels: Option<Box<[Box<str>]>> = (sexptype(l) == SEXPTYPE::STRSXP)
+                .then(|| {
+                    (0..xlen(l))
+                        .map(|i| string_elt(l, i).map(Box::from))
+                        .collect()
+                })
+                .flatten();
+            levels
+                .and_then(|l| rtemis_r8::ir::build::factor_of(l, ordered).ok())
+                .unwrap_or(FieldType::FactorOpen { ordered })
         }
-    } else if classed && inherits(col, "Date") {
-        FieldType::Date
-    } else if classed && inherits(col, "POSIXct") {
-        posixct_type(col)
-    } else {
-        match sexptype(col) {
-            SEXPTYPE::LGLSXP => FieldType::Logical,
-            SEXPTYPE::INTSXP => FieldType::Integer(Default::default()),
-            // Infinite values and NaN, as R's doubles.
-            SEXPTYPE::REALSXP => FieldType::Double(rtemis_r8::ir::DoubleType {
-                infinite: true,
-                nan: true,
-                ..Default::default()
-            }),
-            SEXPTYPE::STRSXP => FieldType::Character(Default::default()),
-            _ => return None,
-        }
+        ColumnKind::DateTime => posixct_type(col),
+        k => return k.default_type(),
     };
     Some(FieldType::Option {
         inner: Box::new(base),

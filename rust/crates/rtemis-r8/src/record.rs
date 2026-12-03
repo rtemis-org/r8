@@ -18,6 +18,13 @@
 //! against the bytes that remain; trees have a depth limit; trailing bytes are
 //! rejected. One declaration has one encoding. spec:
 //! R8/class-system#declaration-record
+//!
+//! The same primitives encode the metadata of a table value
+//! ([`crate::metadata::TableMetadata`]) in a record of its own: the magic
+//! bytes `R8M\0`, the format version, and the CRC-32C of the payload, with no
+//! version of the writer, so that a value's metadata has one encoding in every
+//! build of one format ([`encode_table_metadata`]). spec:
+//! R8/class-system#table-metadata
 
 use std::collections::BTreeMap;
 use std::fmt;
@@ -38,6 +45,9 @@ pub const MAGIC: [u8; 4] = *b"R8D\0";
 
 /// The format version this crate writes.
 pub const FORMAT: u32 = 13;
+
+/// The magic bytes that open a record of a table's metadata.
+pub const TABLE_MAGIC: [u8; 4] = *b"R8M\0";
 
 /// The deepest nesting of field types, expressions, and JSON values a record
 /// holds.
@@ -109,6 +119,12 @@ pub enum RecordError {
     Key(String),
     /// Bytes follow the last entry.
     Trailing,
+    /// The bytes do not start with [`TABLE_MAGIC`].
+    TableMagic,
+    /// A record of a table's metadata has another format than [`FORMAT`].
+    TableFormat(u32),
+    /// A record of a table's metadata breaks a rule of its form, stated.
+    TableForm(String),
 }
 
 impl fmt::Display for RecordError {
@@ -133,6 +149,17 @@ impl fmt::Display for RecordError {
             RecordError::Depth => write!(f, "the record nests deeper than {MAX_DEPTH} levels"),
             RecordError::Key(k) => write!(f, "the record repeats or misorders the key `{k}`"),
             RecordError::Trailing => f.write_str("bytes follow the record's last entry"),
+            RecordError::TableMagic => {
+                f.write_str("the bytes are not the record of an R8 table's metadata")
+            }
+            RecordError::TableFormat(format) => write!(
+                f,
+                "the table's metadata has record format {format}; this rtemis-r8 {} reads format {FORMAT}",
+                env!("CARGO_PKG_VERSION")
+            ),
+            RecordError::TableForm(why) => {
+                write!(f, "the record of a table's metadata is invalid: {why}")
+            }
         }
     }
 }
@@ -1104,6 +1131,62 @@ pub fn encode<'a>(entries: impl IntoIterator<Item = (&'a Name, DeclarationRef<'a
     out.0
 }
 
+/// The bytes of the field type `t` in the record, which order the distinct
+/// column types of a table's metadata.
+pub fn type_bytes(t: &FieldType) -> Vec<u8> {
+    let mut w = W(Vec::with_capacity(8));
+    w_type(&mut w, t);
+    w.0
+}
+
+/// The payload of a table's metadata: the number of columns; the distinct
+/// stored types, in the order of their bytes; where there is a type, the
+/// index, one entry for each column, little-endian, in the width that
+/// [`crate::metadata::width`] gives for the number of types; and the facts,
+/// as a count and, for each column that has any, its position, a flag byte
+/// (bit 0 `unit`, 1 `description`, 2 `of`, 3 `source_name`), and the texts
+/// present, in that order.
+fn w_table_metadata(w: &mut W, m: &crate::metadata::TableMetadata) {
+    w.len(m.len());
+    w.seq(m.types(), w_type);
+    match crate::metadata::width(m.types().len()) {
+        0 => {}
+        1 => (0..m.len()).for_each(|i| w.u8(m.entry(i) as u8)),
+        2 => (0..m.len()).for_each(|i| w.0.extend_from_slice(&(m.entry(i) as u16).to_le_bytes())),
+        _ => (0..m.len()).for_each(|i| w.0.extend_from_slice(&m.entry(i).to_le_bytes())),
+    }
+    let with: Vec<(usize, &crate::access::ColumnFacts)> = (0..m.len())
+        .filter_map(|i| Some((i, m.facts(i)?)))
+        .collect();
+    w.len(with.len());
+    for (i, f) in with {
+        w.len(i);
+        let texts = [&f.unit, &f.description, &f.of, &f.source_name];
+        let mut flags = 0u8;
+        for (bit, t) in texts.iter().enumerate() {
+            flags |= u8::from(t.is_some()) << bit;
+        }
+        w.u8(flags);
+        for t in texts.into_iter().flatten() {
+            w.str(t);
+        }
+    }
+}
+
+/// Encodes the metadata of a table value as a record of the current format:
+/// [`TABLE_MAGIC`], [`FORMAT`], the CRC-32C of the payload, four bytes
+/// little-endian, and the payload.
+pub fn encode_table_metadata(m: &crate::metadata::TableMetadata) -> Vec<u8> {
+    let mut payload = W(Vec::with_capacity(16 + m.len()));
+    w_table_metadata(&mut payload, m);
+    let mut out = W(Vec::with_capacity(payload.0.len() + 12));
+    out.0.extend_from_slice(&TABLE_MAGIC);
+    out.u32(FORMAT);
+    out.0.extend_from_slice(&crc32c(&payload.0).to_le_bytes());
+    out.0.extend_from_slice(&payload.0);
+    out.0
+}
+
 // ---------------------------------------------------------------- reader
 
 struct R<'a> {
@@ -2016,6 +2099,95 @@ pub fn decode(bytes: &[u8]) -> Result<Vec<Entry>, RecordError> {
         return Err(RecordError::Trailing);
     }
     Ok(entries)
+}
+
+/// Reads the payload of a table's metadata ([`w_table_metadata`]).
+fn r_table_metadata(r: &mut R, columns: usize) -> Res<crate::metadata::TableMetadata> {
+    let len = r.uv()?;
+    if len != columns as u64 {
+        return Err(RecordError::TableForm(format!(
+            "it states {len} columns, and the table has {columns}"
+        )));
+    }
+    let len = columns;
+    let mut keys: Vec<&[u8]> = Vec::new();
+    let mut types = Vec::new();
+    let n = r.len(1)?;
+    for _ in 0..n {
+        let start = r.b;
+        types.push(r_type(r)?);
+        keys.push(&start[..start.len() - r.b.len()]);
+    }
+    let width = crate::metadata::width(types.len());
+    if width > 0 && len > r.b.len() / width {
+        return Err(RecordError::Truncated);
+    }
+    let mut entries = Vec::with_capacity(if width > 0 { len } else { 0 });
+    if width > 0 {
+        let (bytes, rest) = r.b.split_at(len * width);
+        r.b = rest;
+        entries.extend(bytes.chunks_exact(width).map(|c| match width {
+            1 => u32::from(c[0]),
+            2 => u32::from(u16::from_le_bytes([c[0], c[1]])),
+            _ => u32::from_le_bytes([c[0], c[1], c[2], c[3]]),
+        }));
+    }
+    let facts = r.seq(2, |r| {
+        let at = usize::try_from(r.uv()?).map_err(|_| RecordError::Truncated)?;
+        let flags = r.flags(0x0f, "column facts")?;
+        let mut text = |bit: u8| -> Res<Option<String>> {
+            Ok(if flags & (1 << bit) != 0 {
+                Some(r.str()?.to_owned())
+            } else {
+                None
+            })
+        };
+        let facts = crate::access::ColumnFacts {
+            unit: text(0)?,
+            description: text(1)?,
+            of: text(2)?,
+            source_name: text(3)?,
+        };
+        Ok((at, facts))
+    })?;
+    crate::metadata::TableMetadata::from_parts(len, types, &keys, &entries, facts)
+        .map_err(RecordError::TableForm)
+}
+
+/// Reads a record of a table's metadata: checks the magic bytes, the format
+/// version, and the checksum, then decodes the payload, which holds one
+/// encoding of one structure: types distinct and in order, each a column
+/// type that its checks admit and each used, an entry for each column, and
+/// facts in order of position.
+///
+/// `columns` is the number of columns of the value that the record belongs to,
+/// which the record states and which bounds what a read allocates; a record of
+/// another number of columns is refused.
+pub fn decode_table_metadata(
+    bytes: &[u8],
+    columns: usize,
+) -> Result<crate::metadata::TableMetadata, RecordError> {
+    let rest = bytes
+        .strip_prefix(&TABLE_MAGIC)
+        .ok_or(RecordError::TableMagic)?;
+    let mut r = R { b: rest, depth: 0 };
+    let format = r.u32()?;
+    if format != FORMAT {
+        return Err(RecordError::TableFormat(format));
+    }
+    let (crc, payload) = r.b.split_first_chunk::<4>().ok_or(RecordError::Truncated)?;
+    if u32::from_le_bytes(*crc) != crc32c(payload) {
+        return Err(RecordError::Checksum);
+    }
+    let mut r = R {
+        b: payload,
+        depth: 0,
+    };
+    let m = r_table_metadata(&mut r, columns)?;
+    if !r.b.is_empty() {
+        return Err(RecordError::Trailing);
+    }
+    Ok(m)
 }
 
 #[cfg(test)]

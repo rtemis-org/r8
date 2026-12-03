@@ -155,11 +155,7 @@ impl Item {
                 .map(|n| s.lit(&crate::problem::Lit::Str(n.clone())));
             return item;
         }
-        let whole = if seg.is_empty() {
-            "the value".to_string()
-        } else {
-            s.path(seg)
-        };
+        let whole = written(seg, s).unwrap_or_else(|| "the value".to_string());
         match problem {
             Problem::Required => {
                 item.expected = format!("the field {whole}");
@@ -238,12 +234,23 @@ fn plain(path: &str) -> &str {
     path.trim_matches('`')
 }
 
+/// The path `seg` as the host writes it, `None` where the host writes it as
+/// the value itself, such as a part of the value's JSON form that the host's
+/// path does not spell.
+fn written(seg: &[Segment], s: &dyn Syntax) -> Option<String> {
+    let p = s.path(seg);
+    (!seg.is_empty() && p != s.path(&[])).then_some(p)
+}
+
 /// The subject of the problem at `seg`, its place, and whether the place is a
 /// row: a table's cell is its column, at any depth, and its row; a field or a
-/// column alone is itself; a deeper path is its first part and the whole path.
+/// column alone is itself; a deeper path is its first part and the whole path;
+/// a path the host writes as the value itself is the value.
 fn place_of(seg: &[Segment], s: &dyn Syntax) -> (String, Option<String>, bool) {
+    if written(seg, s).is_none() {
+        return ("the value".to_string(), None, false);
+    }
     match seg {
-        [] => ("the value".to_string(), None, false),
         [Segment::Element(i)] => ("the table".to_string(), Some((i + 1).to_string()), true),
         [.., Segment::Column(_), Segment::Element(i)] => (
             s.path(&seg[..seg.len() - 1]),
@@ -780,5 +787,16 @@ mod tests {
             options_headline(&[typed("r8.math"), typed("r8.table_style")]),
             "2 options fail their declared types."
         );
+    }
+
+    #[test]
+    fn a_path_the_host_writes_as_nothing_is_the_value() {
+        use crate::problem::{Neutral, r::RSyntax};
+        let form = |f: &str| vec![Segment::Form(f.into())];
+        let r = &RSyntax;
+        assert_eq!(place_of(&[], r).0, "the value");
+        assert_eq!(place_of(&form("/$columns"), r).0, "the value");
+        assert_eq!(place_of(&form("/$columns/t/inner/zone"), r).0, "`t`");
+        assert_eq!(place_of(&form("/$columns"), &Neutral).0, "`/$columns`");
     }
 }
