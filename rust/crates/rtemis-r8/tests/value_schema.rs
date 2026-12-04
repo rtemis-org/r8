@@ -130,6 +130,7 @@ fn exported_schemas_agree_with_validation() {
                 "call",
                 "plan",
                 "set_rules",
+                "rules_of",
             ]
             .contains(&op)
             {
@@ -242,6 +243,7 @@ fn closed_schemas_list_the_registered_implementors() {
                 "call",
                 "plan",
                 "set_rules",
+                "rules_of",
             ]
             .contains(&op)
             {

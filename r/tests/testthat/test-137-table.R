@@ -1185,6 +1185,16 @@ test_that("a header states each date-time's zone and each factor's levels", {
       "2  1970-01-01 09:00:01 +09:00  v"
     )
   )
+  # The print reads the same whatever the session's zone.
+  tz <- Sys.getenv("TZ", unset = NA)
+  on.exit(
+    if (is.na(tz)) Sys.unsetenv("TZ") else Sys.setenv(TZ = tz),
+    add = TRUE
+  )
+  Sys.setenv(TZ = "America/New_York")
+  in_new_york <- lines(z)
+  Sys.setenv(TZ = "Asia/Kolkata")
+  expect_identical(lines(z), in_new_york)
   # Brackets mark a unit.
   w <- r8annotate(
     Raven(w = c(60.5, 72), at = .POSIXct(c(0, 1), tz = "UTC")),
