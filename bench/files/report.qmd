@@ -1,0 +1,167 @@
+---
+title: "Files"
+crossrefs-hover: false
+format:
+  html:
+    embed-resources: true
+    toc: true
+---
+
+```{r}
+#| include: false
+library(rtemis.draw)
+# The run's files, `<stem>.files.jsonl` and `<stem>.files.meta.json`, named by
+# the environment variable R8_BENCH_STEM (`just bench-files-report`); in the
+# user guide, which `just bench-files-publish` writes this file into, the
+# guide's `_data/bench-files.jsonl` and `_data/bench-files-meta.json`.
+stem <- Sys.getenv("R8_BENCH_STEM")
+in_guide <- !nzchar(stem)
+meta_file <- if (in_guide) "_data/bench-files-meta.json" else paste0(stem, ".files.meta.json")
+data_file <- if (in_guide) "_data/bench-files.jsonl" else paste0(stem, ".files.jsonl")
+meta <- jsonlite::fromJSON(meta_file, simplifyVector = FALSE)
+recs <- lapply(readLines(data_file, warn = FALSE), jsonlite::fromJSON)
+d <- data.frame(
+  data = vapply(recs, `[[`, "", "data"),
+  system = vapply(recs, `[[`, "", "system"),
+  operation = vapply(recs, `[[`, "", "operation"),
+  metric = vapply(recs, `[[`, "", "metric"),
+  value = vapply(recs, function(r) as.character(r[["value"]]), ""),
+  stringsAsFactors = FALSE
+)
+commit <- meta$build$commit %||% meta$label
+# The median of a measurement, `NA` where the run holds none.
+m <- function(data, system, operation, metric = "wall") {
+  v <- d$value[d$data == data & d$system == system & d$operation == operation & d$metric == metric]
+  if (length(v) == 0L) NA_real_ else stats::median(as.numeric(v))
+}
+DATA <- intersect(c("doubles", "rounded", "mixed", "typed"), unique(d$data))
+SYSTEMS <- c(
+  r8d = "`.r8d`",
+  rds = "`saveRDS()`, no compression",
+  r8_rds = "`r8write_rds()`, no compression",
+  parquet = "Parquet (R8.io)",
+  rds_gzip = "`saveRDS()`, gzip"
+)
+# The labels of the systems in a chart, without Markdown.
+PLAIN <- gsub("`", "", SYSTEMS, fixed = TRUE)
+names(PLAIN) <- names(SYSTEMS)
+colors <- stats::setNames(
+  c(rtemis_colors[["teal"]], rtemis_colors[["blue"]], rtemis_colors[["green"]], rtemis_colors[["orange"]], rtemis_colors[["purple"]]),
+  names(SYSTEMS)
+)
+# A time or a size with its unit, joined by a no-break space so that a cell of a
+# narrow table keeps them on one line.
+seconds <- function(s) {
+  if (is.na(s)) "" else if (s < 1) sprintf("%.0f\u00a0ms", s * 1e3) else sprintf("%.2f\u00a0s", s)
+}
+megabytes <- function(b) if (is.na(b)) "" else sprintf("%.0f\u00a0MB", b / 1e6)
+rows_text <- format(meta$rows, big.mark = ",")
+columns_text <- format(meta$columns, big.mark = ",")
+# The table of medians of one table of the run: one row for each system the
+# run measured.
+summary_of <- function(data) {
+  systems <- intersect(names(SYSTEMS), unique(d$system[d$data == data]))
+  do.call(rbind, lapply(systems, function(s) {
+    data.frame(
+      System = SYSTEMS[[s]],
+      Write = seconds(m(data, s, "write")),
+      Read = seconds(m(data, s, "read")),
+      `Read of 30 columns` = seconds(m(data, s, "read30")),
+      Size = megabytes(m(data, s, "write", "size")),
+      `Read's heap` = megabytes(m(data, s, "read", "r_heap_peak")),
+      check.names = FALSE,
+      stringsAsFactors = FALSE
+    )
+  }))
+}
+errors <- d[d$metric == "error", ]
+# One horizontal bar for each system but gzip, for an operation on a table.
+bars <- function(data, operation, title) {
+  of <- setdiff(names(SYSTEMS), "rds_gzip")
+  v <- vapply(of, function(s) m(data, s, operation), 0)
+  keep <- !is.na(v)
+  draw_bar(
+    unname(PLAIN[of[keep]]), unname(v[keep]) * 1e3,
+    horizontal = TRUE, palette = unname(colors[of[keep]]),
+    title = title, xlab = "ms", height = 70 + 30 * sum(keep)
+  )
+}
+cap <- list(
+  `fig-mixed` = paste0("The table `mixed`, of ", rows_text, " rows and ", columns_text, " columns of 8 kinds, written and read by each system but `saveRDS()` with gzip, whose times the tables above give. Median times in ms; lower is less time.")
+)
+ratio <- function(a, b) sprintf("%.0f", b / a)
+```
+
+## Run
+
+- Commit: `` `r commit` ``
+- Started: `r meta$started`
+
+## Summary
+
+This chapter measures R8's own file of a table, `.r8d`, written by `r8write()` and read by `r8read()`, beside R's `saveRDS()` and `readRDS()`, R8's `r8write_rds()` and `r8read_rds()`, and Parquet through R8.io's `r8write_table()` and `r8read_table()`: the time of a write, of a read, and of a read of 30 columns, and the size of each file. The measurements come from one run of the benchmark of files in the r8 repository, [`bench/files/`](https://github.com/rtemis-org/r8/tree/`r commit`/bench/files), of R8 `r meta$packages$R8` and R8.io `r meta$packages$R8.io`, built from that commit: `r meta$cpu`, `r meta$platform`; `r meta$r`, rustc `r meta$build$rustc`. The numbers describe that machine; `just bench-files` reproduces them on another.
+
+The tables below give, for each table of `r rows_text` rows and `r columns_text` columns and each system, the median time of a write, of a read of the whole file, and of a read of 30 columns; the size of the file; and the most memory of R's heap during a read beyond its use at the read's start. Lower is less time or less memory. @fig-mixed shows the times of the table of 8 kinds of columns.
+
+```{r}
+#| echo: false
+#| results: asis
+cat("::: {.panel-tabset}\n\n")
+for (data in DATA) {
+  cat("#### ", data, "\n\n", sep = "")
+  print(knitr::kable(summary_of(data), align = "lrrrrr", row.names = FALSE))
+  cat("\n\n")
+}
+cat(":::\n")
+```
+
+```{r}
+#| echo: false
+#| results: asis
+if (nrow(errors) > 0L) {
+  cat("Runs that failed:\n\n")
+  cat(paste0("- ", errors$data, ", ", errors$system, ", ", errors$operation, ": ", errors$value, "\n"), sep = "")
+}
+```
+
+```{r}
+#| echo: false
+#| label: fig-mixed
+#| fig-cap: !expr cap[["fig-mixed"]]
+draw_panels(list(
+  bars("mixed", "write", "Write"),
+  bars("mixed", "read", "Read"),
+  bars("mixed", "read30", "Read of 30 columns")
+), ncol = 1L)
+```
+
+The table `doubles`, a file of `r megabytes(m("doubles", "r8d", "write", "size"))`, reads in `r seconds(m("doubles", "r8d", "read"))` with `r8read()`, and in `r seconds(m("doubles", "rds", "read"))` with `readRDS()` of the file of `saveRDS(compress = FALSE)`. `r8read(columns = )` reads the buffers of the columns it names: 30 of the `r columns_text` columns of `doubles` in `r seconds(m("doubles", "r8d", "read30"))`. Every other system reads the whole file and selects the 30 columns with `r8select()`.
+
+A text column of `.r8d` holds each distinct string once and a code of 4 bytes for each row, and a logical column a byte for each row; R's serialization writes each row's string in full and 4 bytes for each logical. The file of the table `mixed` is `r megabytes(m("mixed", "r8d", "write", "size"))` in `.r8d` and `r megabytes(m("mixed", "rds", "write", "size"))` from `saveRDS(compress = FALSE)`. `.r8d` holds no compression: Parquet's file of the table `rounded`, whose doubles of 2 decimals compress, is `r megabytes(m("rounded", "parquet", "write", "size"))`, beside `r megabytes(m("rounded", "r8d", "write", "size"))` of `.r8d`.
+
+## Method
+
+### The systems
+
+- **`.r8d`**: `r8write(x, file)`, `r8read(file)`, and `r8read(file, columns = )`, which reads the buffers of the columns it names. `r8read()` validates the value it reads under its declarations.
+- **`saveRDS()`, no compression**: `saveRDS(compress = FALSE)`, R's serialization of the raven without compression, read by `readRDS()`.
+- **`r8write_rds()`, no compression**: `r8write_rds(compression = "none")`, R's serialization without compression, followed by the SHA-256 of its bytes, which `r8read_rds()` compares before it unserializes the object. `r8read_rds()` reads the file into a raw vector and unserializes the object from it, so its read holds the file's bytes beside the object.
+- **Parquet (R8.io)**: `R8.io::r8write_table()`, whose pages are compressed with Snappy, and `R8.io::r8read_table()`.
+- **`saveRDS()`, gzip**: R's default compression, read by `readRDS()`, in `r meta$gzip_rounds` runs of a write and a read.
+
+A read of 30 columns by a system other than `.r8d` reads the whole file and selects the columns with `r8select()`.
+
+### The data
+
+Each table has `r rows_text` rows and `r columns_text` columns, made with the seed 2026:
+
+- `doubles`: standard normal doubles.
+- `rounded`: the same doubles rounded to 2 decimals.
+- `mixed`: the 8 kinds of column in turn: integers from 1 to 1,000; standard normal doubles; texts drawn from 100 distinct strings; logicals; a factor of 5 levels; `Date`; `POSIXct` in UTC; and civil date-times. One cell in 100 of each column is missing, at random positions.
+- `typed`: the table `mixed`, with a stored type for each column and a unit for each column of numbers.
+
+Each table is a raven (`r8to_raven()` of a data frame).
+
+### Measurement
+
+Each table runs in its own `Rscript --vanilla`, with `MallocLargeCache=0`, so that macOS returns the memory a run frees. Each system writes the file, reads it whole, and reads 30 columns, `r meta$rounds` times in turn, each run between `gc(reset = TRUE)` and `gc()`. `r8bench()` measures the wall time of a run. The heap of a read is the most memory of R's heap during it beyond the heap's use at its start, from `gc()`: Ncells at 56 B and Vcells at 8 B. The file is in a temporary directory, and a read follows the write of the same file in the same process, with no clear of the operating system's cache between them, so a read can find the file's pages in memory. The tables give the median of the runs.

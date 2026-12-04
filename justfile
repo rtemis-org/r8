@@ -121,6 +121,20 @@ bench-tables *args:
 bench-files *args:
     sh bench/files/bench.sh {{ args }}
 
+# Render the report of a run of the benchmark of files (the stem of its files) from bench/files/report.qmd into a local HTML file under out
+bench-files-report stem out="target/bench-files":
+    test -f "{{ stem }}.files.jsonl"
+    mkdir -p {{ out }}
+    R8_BENCH_STEM="$(cd "$(dirname '{{ stem }}')" && pwd)/$(basename '{{ stem }}')" quarto render bench/files/report.qmd --output-dir "$(cd {{ out }} && pwd)"
+
+# Write the report of a run of the benchmark of files (the stem of its files) into the R8 user guide as the chapter benchmarks-files.qmd, with the run's files as the guide's _data/bench-files.jsonl and _data/bench-files-meta.json
+bench-files-publish stem docs="~/Docs/docs-rtemis/src/r/r8":
+    test -f "{{ stem }}.files.jsonl"
+    mkdir -p {{ docs }}/_data
+    cp "{{ stem }}.files.jsonl" {{ docs }}/_data/bench-files.jsonl
+    cp "{{ stem }}.files.meta.json" {{ docs }}/_data/bench-files-meta.json
+    { printf -- '---\ntitle: "Files"\ncrossrefs-hover: false\n---\n\n<!-- Written by `just bench-files-publish` from bench/files/report.qmd in the R8 repository, where it is edited. -->\n'; awk '/^---$/ && n < 2 { n++; next } n >= 2 { print }' bench/files/report.qmd; } > {{ docs }}/benchmarks-files.qmd
+
 # Install the release build of R8 into a library for bench-tables-compare; mode=cold builds from an empty Cargo target directory and times it; checks=unchecked builds R8 whose checks of values report no problem, to measure their time
 bench-tables-install library mode="warm" checks="checked":
     sh bench/tables/install.sh {{ library }} {{ mode }} {{ checks }}
