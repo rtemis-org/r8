@@ -8,30 +8,32 @@ NULL
 #' The message of a read of a table from a file
 #' (`rtemis_r8_io::message::table_read()`): the file, the type of the value,
 #' its rows and columns, the time of the read from 0.2 s, and the lines of
-#' `"smart"`.
+#' the inference.
 #'
 #' @param label Character: The name of the file.
 #' @param value Optional character: The qualified name of the table type, or
 #'   `NULL` for a raven.
 #' @param rows,columns Double: The rows and the columns of the value.
 #' @param seconds Double: The time of the read.
-#' @param smart Character: The lines of `"smart"`, as the read gives them.
+#' @param inference Character: The lines of the inference, as the read gives
+#'   them.
 #' @return Character.
 #' @keywords internal
 #' @noRd
-table_read_message <- function(label, value, rows, columns, seconds, smart) .Call(wrap__table_read_message, label, value, rows, columns, seconds, smart)
+table_read_message <- function(label, value, rows, columns, seconds, inference) .Call(wrap__table_read_message, label, value, rows, columns, seconds, inference)
 
-#' The message of `r8set_types()` under `"smart"`
+#' The message of `r8set_types()` where it inferred a column of text
 #' (`rtemis_r8_io::message::types_set()`): the table, its rows, and the lines
-#' of `"smart"`.
+#' of the inference.
 #'
 #' @param label Character: The table, as the call writes it.
 #' @param rows Double: The rows of the table.
-#' @param smart Character: The lines of `"smart"`, as the read gives them.
-#' @return Character, or `NULL` where `smart` is empty.
+#' @param inference Character: The lines of the inference, as the read gives
+#'   them.
+#' @return Character, or `NULL` where `inference` is empty.
 #' @keywords internal
 #' @noRd
-types_set_message <- function(label, rows, smart) .Call(wrap__types_set_message, label, rows, smart)
+types_set_message <- function(label, rows, inference) .Call(wrap__types_set_message, label, rows, inference)
 
 #' The description of the file of a read in a record, as `R8::.received()`
 #' describes an object in JSON (`rtemis_r8_io::records::file()`).
@@ -141,9 +143,9 @@ read_delimited <- function(bytes, path, delimiter, encoding, declared, other, na
 read_parquet <- function(path, declared, other, na_strings, na_strings_in, recode_in, limits, limits_in, keep_text_in, open, categoricals, limit, time_zone, label, profile) .Call(wrap__read_parquet, path, declared, other, na_strings, na_strings_in, recode_in, limits, limits_in, keep_text_in, open, categoricals, limit, time_zone, label, profile)
 
 #' Reads the vectors of a table in memory as the columns of a file: a character
-#' vector as texts, and a vector of another type as stored values, which a
-#' declared kind reads where they are of it exactly. `"smart"` decides on every
-#' cell.
+#' vector as texts, which an undeclared column reads by the grammar of a file's
+#' cells, and a vector of another type as stored values, which a declared kind
+#' reads where they are of it exactly. `"smart"` decides on every cell.
 #'
 #' @param columns List: The vectors, by name.
 #' @param declared,other,na_strings,na_strings_in,recode_in,limits,limits_in,keep_text_in,open,categoricals,limit,time_zone,label,profile

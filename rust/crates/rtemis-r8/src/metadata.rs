@@ -253,14 +253,33 @@ pub fn saved_column_difference(
 }
 
 /// A column of a table's metadata made from another table's
-/// ([`TableMetadata::compose`]).
+/// ([`TableMetadata::compose`]). A part takes two words, its own column
+/// behind a box, so that the parts of a table of thousands of columns, most
+/// of them [`Part::At`], are one small allocation.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Part {
     /// Column `i` of the other table: its stored type and its facts.
     At(usize),
-    /// A column of its own: its type, `None` for the default of its kind, and
-    /// its facts.
-    New(Option<FieldType>, ColumnFacts),
+    /// A column of its own ([`Part::new`]).
+    New(Box<OwnColumn>),
+}
+
+/// The column of [`Part::New`]: its type, `None` for the default of its kind,
+/// and its facts.
+#[derive(Debug, Clone, PartialEq)]
+pub struct OwnColumn {
+    /// The type, `None` for the default of its kind.
+    pub ty: Option<FieldType>,
+    /// The facts.
+    pub facts: ColumnFacts,
+}
+
+impl Part {
+    /// A column of its own, of the type `ty`, `None` for the default of its
+    /// kind, and the facts `facts`.
+    pub fn new(ty: Option<FieldType>, facts: ColumnFacts) -> Part {
+        Part::New(Box::new(OwnColumn { ty, facts }))
+    }
 }
 
 /// The number of distinct types up to which the builder compares a type by
@@ -552,9 +571,10 @@ impl TableMetadata {
     /// those whose columns the result holds ([`TableMetadata::keep_rules`]).
     /// Each position is less than [`TableMetadata::len`].
     pub fn compose(&self, parts: Vec<Part>) -> TableMetadata {
-        let typed = parts
-            .iter()
-            .any(|p| matches!(p, Part::New(Some(t), _) if !is_default(t)));
+        let typed = parts.iter().any(|p| match p {
+            Part::New(c) => c.ty.as_ref().is_some_and(|t| !is_default(t)),
+            Part::At(_) => false,
+        });
         if typed {
             let mut b = TableMetadata::builder(parts.len());
             for p in parts {
@@ -563,7 +583,10 @@ impl TableMetadata {
                         self.stored(i).cloned(),
                         self.facts(i).cloned().unwrap_or_default(),
                     ),
-                    Part::New(ty, facts) => b.push(ty, facts),
+                    Part::New(c) => {
+                        let OwnColumn { ty, facts } = *c;
+                        b.push(ty, facts)
+                    }
                 }
             }
             return TableMetadata {
@@ -611,7 +634,7 @@ impl TableMetadata {
             .into_iter()
             .map(|p| match p {
                 Part::At(i) => self.facts.get(i).cloned().flatten(),
-                Part::New(_, f) => (!f.is_empty()).then(|| Box::new(f)),
+                Part::New(c) => (!c.facts.is_empty()).then(|| Box::new(c.facts)),
             })
             .collect();
         let facts: Box<[Option<Box<ColumnFacts>>]> = if gathered.iter().all(Option::is_none) {
@@ -1039,7 +1062,7 @@ mod tests {
         let r_double = ColumnKind::Double.default_type();
         let c = m.compose(vec![
             Part::At(2),
-            Part::New(r_double.clone(), unit("m")),
+            Part::new(r_double.clone(), unit("m")),
             Part::At(0),
         ]);
         assert!(Arc::ptr_eq(&c.types, &m.types));
@@ -1051,7 +1074,7 @@ mod tests {
         // A part of its own that stores a type gives the structure that the
         // builder makes of the same columns.
         let c = m.compose(vec![
-            Part::New(Some(double(2.0)), ColumnFacts::default()),
+            Part::new(Some(double(2.0)), ColumnFacts::default()),
             Part::At(0),
         ]);
         let mut b = TableMetadata::builder(2);

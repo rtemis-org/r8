@@ -67,6 +67,9 @@ static SEXP identities = NULL;
 // (rust_stored.c).
 SEXP r8_rust_stored_id(SEXP x);
 SEXP r8_rust_stored_fields_read(SEXP x);
+int r8_is_rust_stored(SEXP x);
+// Whether `x` is base R's wrapper of a vector (attrib.c).
+int r8_is_base_wrapper(SEXP x);
 
 // The value of `sym` in `env`, or `absent` (view.c).
 SEXP r8_get_var(SEXP sym, SEXP env, SEXP absent);
@@ -196,21 +199,49 @@ static int has_attributes(SEXP x, SEXP id) {
          Rf_inherits(x, "r8_value");
 }
 
+// Whether `x` is an object of R8's classes of values, R-stored or Rust-stored.
+static int value_object(SEXP x) {
+  return ALTREP(x) && (R_altrep_inherits(x, value_class) || r8_is_rust_stored(x));
+}
+
+// The object of R8's classes of values that `x` is or holds: `x`, or the one
+// inside base R's wrappers of `x` (r8_is_base_wrapper()), which R puts around a
+// value of 64 or more fields or columns that a complex assignment, such as
+// `w$x <- 1` in a function, or `attr<-` copies; `x` for any other object. A
+// wrapper holds the attributes of the object, so the names and the class of a
+// value are read from `x`, and its elements are read through it.
+// spec: R8/class-system#values-in-r
+SEXP r8_value_object(SEXP x) {
+  if (value_object(x)) {
+    return x;
+  }
+  SEXP v = x;
+  while (r8_is_base_wrapper(v)) {
+    v = R_altrep_data1(v);
+    if (value_object(v)) {
+      return v;
+    }
+  }
+  return x;
+}
+
 // The identity of `x`, or R_NilValue for an object that is not a value: one
 // of another class, one whose elements were written, and one without the names
 // or the class of a value.
 SEXP r8_value_id(SEXP x) {
-  if (!ALTREP(x)) {
+  SEXP v = r8_value_object(x);
+  if (!ALTREP(v)) {
     return R_NilValue;
   }
-  SEXP id = R_altrep_inherits(x, value_class) ? R_altrep_data2(x) : r8_rust_stored_id(x);
+  SEXP id = R_altrep_inherits(v, value_class) ? R_altrep_data2(v) : r8_rust_stored_id(v);
   return id != R_NilValue && has_attributes(x, id) ? id : R_NilValue;
 }
 
 // The list from which the fields of `x` are read: the fields of an R-stored
 // value, and `x` itself for any other object.
 SEXP r8_value_fields(SEXP x) {
-  return ALTREP(x) && R_altrep_inherits(x, value_class) ? R_altrep_data1(x) : x;
+  SEXP v = r8_value_object(x);
+  return ALTREP(v) && R_altrep_inherits(v, value_class) ? R_altrep_data1(v) : x;
 }
 
 // A value of the identity `id` over `fields`, a list without attributes that
@@ -435,6 +466,7 @@ static int fits(SEXP x, int levels) {
     return 1;
   }
   if (ALTREP(x)) {
+    x = r8_value_object(x);
     SEXP read = r8_rust_stored_fields_read(x);
     if (read == NULL && !R_altrep_inherits(x, value_class)) {
       return 1;

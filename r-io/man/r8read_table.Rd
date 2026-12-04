@@ -232,8 +232,10 @@ the other integers are integer where every value is one of R8's integers, double
 where every value is within 2^53, and text otherwise; FLOAT and DOUBLE are double;
 STRING is text, as are ENUM, JSON, and UUID; DATE is a date; TIMESTAMP adjusted to
 UTC is a date-time, and one that is not is read as section "Time zones" states; DECIMAL
-is integer at scale 0, and double otherwise. A string is not read as a number
-unless the type declares its column so. A raw BYTE_ARRAY, INT96, TIME, and a nested
+is integer at scale 0, and double otherwise. With \code{infer_types = "strict"}, a
+STRING column is text; with \code{"smart"}, it has the type that its sampled texts
+decide, as a CSV column does, and one of fewer than 10 sampled cells the first
+type that every one of its texts has. A raw BYTE_ARRAY, INT96, TIME, and a nested
 or repeated column are an error that names the column.
 
 With a type, a stored value is read where it is of the declared type exactly: a

@@ -117,6 +117,7 @@
 - The error of a table type for a column of texts where another type is declared names `R8.io::r8set_types()`, which reads texts as their types.
 - `r8annotate(x, of = c(crp.text = "crp"))` states that a column of text holds the original texts of another, which holds no `of` of its own; `r8columns()` gives `of`, and a document writes it in `"$facts"`. `r8rename()` renames the column that `of` names, and a column loses `of` when its column is left out or replaced; `of` is outside `r8equal()` and `r8hash()`.
 - A table of 64 columns or more prints, as a narrower one does.
+- A value of 64 or more fields or columns that R holds inside its wrapper of a copy, `wrap_list`, such as a raven that a function writes, `f <- function(r) { r$x1 <- 2; r }`, or that `attr(x, "label") <- "x"` labels, is read, written, hashed, compared, and saved as the value.
 - `r8to_raven()` of a value of a table type keeps what its declared columns of doubles admit beyond finite values.
 - A table holds no row names: `r8to_raven()`, `r8convert()` to a table type, and a table field take a data frame whose row names are the default integers, as `head(iris)` leaves them, and refuse any other. `r8to_raven(x, rownames_to, drop_rownames)` converts a data frame, its row names kept in a new first column or dropped.
 - A table field of a struct takes a raven with its rows.

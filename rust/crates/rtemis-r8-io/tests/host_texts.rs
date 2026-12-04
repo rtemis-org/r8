@@ -57,7 +57,11 @@ fn a_hosts_texts_read_as_a_files_cells_under_strict() {
         texts(&[Some("1"), Some("2.5"), None]),
         texts(&[Some("2024-01-31"), Some("2024-02-01"), None]),
         texts(&[Some("2024-01-31 10:00"), Some("2024-02-01T11:30:00"), None]),
-        texts(&[Some("2024-01-31T10:00:00Z"), Some("2024-02-01 11:30+01:00"), None]),
+        texts(&[
+            Some("2024-01-31T10:00:00Z"),
+            Some("2024-02-01 11:30+01:00"),
+            None,
+        ]),
         texts(&[Some("00123"), Some("2"), None]),
         texts(&[Some("a"), Some("b"), None]),
     ];

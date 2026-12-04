@@ -610,6 +610,20 @@
         },
         {
           "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "civil_datetime"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "additionalProperties": false,
+          "description": "`type_civil_datetime()`: a civil date-time, a calendar date and a time\nof day without a zone, the same reading in every zone, in whole\nmicroseconds from the civil reading 1970-01-01T00:00:00. Its range is\nthat of `type_posixct()` read as a civil reading, from\n1827-04-16T00:06:12.629505 to 2112-09-17T23:53:47.370495, at most\n2^52 - 1 microseconds from 1970 (`access::POSIXCT_MICROS`), so that\neach reading converts to an instant in UTC within that range. R holds\nit as R8's class `r8_civil_datetime`, a double of whole microseconds.\nspec: R8/class-system#ir-document"
+        },
+        {
+          "type": "object",
           "additionalProperties": false,
           "properties": {
             "kind": {

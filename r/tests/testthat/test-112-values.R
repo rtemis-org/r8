@@ -128,6 +128,47 @@ test_that("values are immutable: replacing a field returns a new, validated valu
   expect_error(length(y) <- 1, class = "r8_error_attr_set_of_value")
 })
 
+test_that("a value inside base R's wrapper is the value", {
+  # R puts its wrapper around the copy of a vector of 64 or more elements that a
+  # complex assignment or `attr<-` makes; wrap_meta() puts it around a vector of
+  # any length.
+  wrap <- function(x) .Internal(wrap_meta(x, NA_integer_, 0L))
+  wrapped <- function(x) {
+    grepl("wrapper", utils::capture.output(.Internal(inspect(x, 0)))[[1L]])
+  }
+  t <- declare_in("wrapped", {
+    P <- new_struct("P", fields = list(a = type_double(), b = type_character()))
+    Q <- new_struct("Q", fields = list(p = P))
+    list(P = P, Q = Q)
+  })
+  p <- t$P(a = 1, b = "x")
+  w <- wrap(p)
+  expect_true(wrapped(w))
+  # Read, hash, equality, validation, and a document.
+  expect_identical(w$a, 1)
+  expect_identical(r8hash(w), r8hash(p))
+  expect_true(r8equal(w, p))
+  expect_identical(r8validate(w), w)
+  expect_identical(r8to_json(w), r8to_json(p))
+  # Bind: a field takes it as the value.
+  expect_identical(t$Q(p = w)$p, p)
+  # Write, by each replacement.
+  w$a <- 2
+  expect_identical(w, t$P(a = 2, b = "x"))
+  w <- wrap(p)
+  w[["b"]] <- "y"
+  expect_identical(w, t$P(a = 1, b = "y"))
+  w <- wrap(p)
+  w[c("a", "b")] <- list(3, "z")
+  expect_identical(w, t$P(a = 3, b = "z"))
+  # A save and a load.
+  expect_identical(unserialize(serialize(wrap(p), NULL)), p)
+  # A wrapper with other names than those of the value is no value.
+  n <- wrap(p)
+  attr(n, "names") <- c("x", "y")
+  expect_error(r8hash(n), class = "r8_error_value_without_identity")
+})
+
 test_that("a field write runs the rules whose invariant or condition reads the field", {
   Fit <- declare_in("writes", {
     new_struct(

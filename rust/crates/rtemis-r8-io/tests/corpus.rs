@@ -262,8 +262,10 @@ fn multiset(v: &Value) -> Vec<String> {
 fn run(case: &Value) -> Option<String> {
     let options = case.get("options").cloned().unwrap_or(json!({}));
     // A table in memory: each column a host's vector of texts, `null` missing.
-    let table: Option<Vec<(String, Vec<Stored<'static>>)>> =
-        case["input"].get("table").and_then(Value::as_object).map(|t| {
+    let table: Option<Vec<(String, Vec<Stored<'static>>)>> = case["input"]
+        .get("table")
+        .and_then(Value::as_object)
+        .map(|t| {
             t.iter()
                 .map(|(name, cells)| {
                     let cells = cells

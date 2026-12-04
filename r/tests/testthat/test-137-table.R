@@ -483,6 +483,18 @@ test_that("rbind() binds values of one table", {
   expect_identical(r8to_raven(U(id = 1:2))[c(1, 1), ]$id, c(1L, 1L))
 })
 
+test_that("rbind() compares levels by their texts, in any encoding", {
+  e <- "caf\u00e9"
+  l <- iconv(e, "UTF-8", "latin1")
+  a <- r8to_raven(data.frame(f = factor(e)))
+  b <- r8to_raven(data.frame(f = factor(l)))
+  # Two strings of one text: R holds the two encodings as two strings.
+  expect_identical(Encoding(levels(b$f)), "latin1")
+  expect_identical(levels(rbind(a, b)$f), e)
+  expect_identical(as.character(rbind(a, b)$f), c(e, e))
+  refuses(rbind(a, r8to_raven(data.frame(f = factor("cafe")))), "bind_column")
+})
+
 test_that("the columns of a table have units and descriptions", {
   V <- vitals("tb6")
   v <- r8convert(cases(), V)

@@ -642,3 +642,30 @@ scenario(
     )
   }
 )
+
+scenario(
+  "A18",
+  "a function that writes a column of a raven of 100 columns returns the raven",
+  situation = "A user writes a function that replaces a column of a raven of 100 columns and returns it, labels the raven with attr(), and saves it.",
+  risk = "R copies an object of 64 or more elements inside a wrapper of its own, which a reader that knows a raven by its class alone reads as a plain list: the write in the function fails, or the label takes away its type, while the same code works on a raven of 10 columns.",
+  result = "The copy is the raven at every width: the write in a function, the label, and a save and a load keep its type, and its hash is that of the raven built directly.",
+  code = {
+    wide <- as.data.frame(
+      stats::setNames(as.list(as.double(1:100)), paste0("x", 1:100))
+    )
+    v <- r8to_raven(wide)
+    twice <- function(r) {
+      r$x1 <- r$x1 * 2
+      r
+    }
+    w <- twice(v)
+    expect_identical(w$x1, 2)
+    wide$x1 <- 2
+    expect_identical(r8hash(w), r8hash(r8to_raven(wide)))
+    attr(w, "label") <- "wide"
+    expect_identical(r8hash(w), r8hash(r8to_raven(wide)))
+    expect_identical(twice(w)$x1, 4)
+    saved <- unserialize(serialize(w, NULL))
+    expect_identical(r8hash(saved), r8hash(w))
+  }
+)

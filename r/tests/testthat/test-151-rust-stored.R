@@ -49,6 +49,11 @@ test_that("Rust-stored values read, change, persist, and cross workers", {
       "cat('set_error', e, '\\n')",
       "x <- unserialize(serialize(s, NULL))",
       "cat('serialize', grepl('r8 rust-stored', inspect(x)), R8::r8equal(x, s), '\\n')",
+      "# Inside base R's wrapper, which R puts around a copy of 64 or more fields.",
+      "ws <- .Internal(wrap_meta(s, NA_integer_, 0L))",
+      "cat('wrapped', grepl('wrapper', inspect(ws)), ws$name, R8::r8equal(ws, s), R8::r8hash(ws) == R8::r8hash(s), R8::r8size(ws) == R8::r8size(s), '\\n')",
+      "ws$name <- 'w'",
+      "cat('wrapped_set', grepl('r8 rust-stored', inspect(ws)), ws$name, ws$values, '\\n')",
       sprintf("saveRDS(s, %s)", deparse(rds)),
       "cat('size', R8::r8size(s) > 3 * 8, '\\n')",
       "y <- Signal(name = 'm', values = as.numeric(seq_len(1e6)))",
@@ -57,7 +62,7 @@ test_that("Rust-stored values read, change, persist, and cross workers", {
       "invisible(y$name); invisible(y$values)",
       "cat('str', utils::capture.output(str(y))[1], '\\n')",
       "rm(y)",
-      "rm(s, u, v, w, r, t, x, b, big); invisible(gc()); invisible(gc())",
+      "rm(s, u, v, w, r, t, x, b, big, ws); invisible(gc()); invisible(gc())",
       "live <- function() R8:::r8_rust_stored_memory()[1]",
       "cat('dropped', live(), '\\n')",
       "peak <- 0",
@@ -79,6 +84,8 @@ test_that("Rust-stored values read, change, persist, and cross workers", {
   expect_true("set b a 1 2 3 " %in% out, info = info)
   expect_true("set_error r_type " %in% out, info = info)
   expect_true("serialize TRUE TRUE " %in% out, info = info)
+  expect_true("wrapped TRUE a TRUE TRUE TRUE " %in% out, info = info)
+  expect_true("wrapped_set TRUE w 1 2 3 " %in% out, info = info)
   expect_true("size TRUE " %in% out, info = info)
   # print() shows the state's bytes and reads nothing; str() adds the fields
   # read that are not views of the state.
@@ -91,10 +98,16 @@ test_that("Rust-stored values read, change, persist, and cross workers", {
     lib,
     c(
       sprintf("s <- readRDS(%s)", deparse(rds)),
+      sprintf(
+        "ws <- .Internal(wrap_meta(readRDS(%s), NA_integer_, 0L))",
+        deparse(rds)
+      ),
       "cat('alone', s$name, s$values, '\\n')",
       "invisible(serialize(s, NULL))",
       "suppressPackageStartupMessages(library(r8pkgR))",
       "cat('loaded', s$name, s$values, '\\n')",
+      "ws$name <- 'w'",
+      "cat('wrapped_loaded', ws$name, ws$values, R8::r8equal(R8::r8validate(ws), Signal(name = 'w', values = c(1, 2, 3))), '\\n')",
       "mirai::daemons(1)",
       "m <- mirai::mirai({ library(r8pkgR); list(sum(s$values), Signal(name = 'w', values = s$values * 2)) }, s = s)[]",
       "cat('mirai', m[[1]], m[[2]]$name, m[[2]]$values, '\\n')",
@@ -108,6 +121,7 @@ test_that("Rust-stored values read, change, persist, and cross workers", {
   info <- paste(out, collapse = "\n")
   expect_true("alone a 1 2 3 " %in% out, info = info)
   expect_true("loaded a 1 2 3 " %in% out, info = info)
+  expect_true("wrapped_loaded w 1 2 3 TRUE " %in% out, info = info)
   expect_true("mirai 6 w 2 4 6 " %in% out, info = info)
   expect_true("future f 2 3 4 " %in% out, info = info)
 })

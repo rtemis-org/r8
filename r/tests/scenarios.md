@@ -4,7 +4,7 @@
 
 ## Essentials
 
-What each feature does, in 64 files of 679 tests. The runtime has its own tests in Rust (`rust/crates/`), and the behavior that every host language shares is in `conformance/`.
+What each feature does, in 64 files of 681 tests. The runtime has its own tests in Rust (`rust/crates/`), and the behavior that every host language shares is in `conformance/`.
 
 | File | What it tests | Tests |
 |:--|:--|--:|
@@ -13,7 +13,7 @@ What each feature does, in 64 files of 679 tests. The runtime has its own tests 
 | `test-103-extends.R` | Structs that extend another struct. | 5 |
 | `test-104-dyn.R` | Fields that hold a value of any type that implements a trait, type_dyn(Trait), or of any struct that extends another, type_subtype(Struct). | 9 |
 | `test-111-construct.R` | Construction from R objects, checked against an independent path. | 13 |
-| `test-112-values.R` | Values: construction, the read and the write of a field, documents, equality, and hashes. | 15 |
+| `test-112-values.R` | Values: construction, the read and the write of a field, documents, equality, and hashes. | 16 |
 | `test-113-fields.R` | Several fields replaced at once, x[names] <- list(...), with one check of the rules between them. | 6 |
 | `test-114-variant.R` | The name of an enum value's variant, and the test of one. | 4 |
 | `test-115-resolve.R` | Fields that are filled when a value is resolved: computed from other fields, or given by the context of a call. | 3 |
@@ -38,7 +38,7 @@ What each feature does, in 64 files of 679 tests. The runtime has its own tests 
 | `test-134-conformance.R` | The same behavior of a type with fields of every kind, stored by R and by Rust. | 1 |
 | `test-135-rds.R` | Files with a checksum: `r8write_rds()` and `r8read_rds()`. | 4 |
 | `test-136-sharing.R` | What a value shares with the code around it: a vector or a data frame given, and what a read gives, are not copied, and R's own functions and data.table's change no value. | 9 |
-| `test-137-table.R` | Tables: the declaration of a table, its values, the operations on their columns and rows, documents, and saved values. | 42 |
+| `test-137-table.R` | Tables: the declaration of a table, its values, the operations on their columns and rows, documents, and saved values. | 43 |
 | `test-138-filter.R` | Rules that choose the rows of tables: what is kept, what is refused, and rules as values. The conformance corpus has the semantics of each operator. | 12 |
 | `test-139-columns.R` | The functions on tables that change columns and order rows: r8set(), r8drop(), r8rename(), and r8sort(). | 12 |
 | `test-140-check.R` | Checks: r8check() holds a table against a type, rules, or both and reports what it finds, and r8validate() requires. | 15 |
@@ -75,7 +75,7 @@ What each feature does, in 64 files of 679 tests. The runtime has its own tests 
 
 ## Scenarios
 
-What happens to a user: 94 scenarios, of which 1 are open, since what R8 is to do is not decided or not implemented. Scenarios of packages install them, at several versions where a package is updated, and run in fresh R sessions.
+What happens to a user: 95 scenarios, of which 1 are open, since what R8 is to do is not decided or not implemented. Scenarios of packages install them, at several versions where a package is updated, and run in fresh R sessions.
 
 ### A. One session: a user declares a type again at the console
 
@@ -98,6 +98,7 @@ What happens to a user: 94 scenarios, of which 1 are open, since what R8 is to d
 | A15 | a date-time below the microsecond is refused, and rounded on request | A user gives a field date-times read from a log that records them to the nanosecond. | R8 rounds the times without a word, so that two events a nanosecond apart become one time, or a value read back from a file differs from the value in the session. | Construction refuses the times, with three ways to round them: R's expression, round_to_microsecond = TRUE in a conversion, and the same flag on the type. The argument rounds them and states the change; the type's flag rounds them without a message, since the declaration states it. | one session |
 | A16 | a grouped tibble or a keyed data.table given for a table field is stored as a data frame, with a message | A user groups a table with dplyr, or keys a data.table, and gives it to a struct's table field. | R8 stores a plain data frame without a word, so that the groups or the key are gone and a later step that relies on them gives other results; or R8 refuses the table, and every dplyr pipeline needs a call of ungroup() first. | Construction stores the columns as a plain data frame and states the change, naming the groups or the key that it drops. r8conform() makes the change without a message, since it names the type. An attribute that no table keeps is refused, with the call that removes it. | one session |
 | A17 | a list of date-times in one zone given for a map keeps the zone, and two zones are refused | A user takes the last visit of each site with lapply(split(times, site), max), a named list of date-times, and gives it to a map of date-times of any zone. | R8 stores the times in the session's zone without a word, so that a time in Tokyo prints as a time in another zone; or, given times in two zones, it keeps one zone for both. | Construction stores the map as one vector in the zone of its times, and states that it stored the list as a vector. Times in two zones are refused, with the call that gives them one zone. | one session |
+| A18 | a function that writes a column of a raven of 100 columns returns the raven | A user writes a function that replaces a column of a raven of 100 columns and returns it, labels the raven with attr(), and saves it. | R copies an object of 64 or more elements inside a wrapper of its own, which a reader that knows a raven by its class alone reads as a plain list: the write in the function fails, or the label takes away its type, while the same code works on a raven of 10 columns. | The copy is the raven at every width: the write in a function, the label, and a save and a load keep its type, and its hash is that of the raven built directly. | one session |
 
 ### B. One package: it is installed, loaded, unloaded, and developed
 

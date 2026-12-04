@@ -34,8 +34,9 @@ of text are read.}
 
 \item{na_strings, na_strings_in, recode_in, limits, limits_in, categorical_text_max_levels, categorical_integer_max_levels, keep_text_in, time_zone}{As \code{\link[=r8read_table]{r8read_table()}} takes them.}
 
-\item{verbosity}{Integer [0, Inf): 0 writes no message; 1 writes, with
-\code{infer_types = "smart"}, the types and the texts it decided.}
+\item{verbosity}{Integer [0, Inf): 0 writes no message; 1 writes, where
+\code{infer_types} infers a column of text, the types of the columns and the texts
+it decided.}
 }
 \value{
 An \link[R8:Raven]{R8::Raven}, whose columns of \code{types} store their types; raises

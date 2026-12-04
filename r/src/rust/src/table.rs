@@ -36,7 +36,7 @@ use rtemis_r8::validate::{Change, Options, ValueError};
 
 use crate::diagnostic::received_of;
 
-use crate::construct::{atomic, character, factor, problems, set_attr, with_cache};
+use crate::construct::{atomic, character, factor, problems, with_cache};
 use crate::declare::registry;
 use crate::rview::{
     MAX_ROWS, RView, attr, compact_rows, inherits, is_null, list_rows, set_rows, sexptype,
@@ -254,17 +254,38 @@ unsafe fn value_of(
     debug_assert_eq!(meta.len(), columns.len());
     unsafe {
         let list = Rf_protect(list_of(columns));
+        let out = value_of_list(q, list, names, meta, lookup, rows);
+        Rf_unprotect(1);
+        out
+    }
+}
+
+/// [`value_of`] of `list`, a list of the columns that no other object holds,
+/// which the value takes as its own.
+///
+/// # Safety
+///
+/// On R's main thread, with a protected list and names.
+unsafe fn value_of_list(
+    q: &QualifiedName,
+    list: SEXP,
+    names: SEXP,
+    meta: TableMetadata,
+    lookup: &dyn TypeLookup,
+    rows: u64,
+) -> Result<Robj> {
+    debug_assert_eq!(meta.len(), xlen(list));
+    unsafe {
         let id = crate::value::table_identity(q, names, std::sync::Arc::new(meta), lookup);
         let out = id.map(|id| {
             let id = Rf_protect(id);
             let x = own(crate::value::new(list, id));
-            if columns.is_empty() && rows > 0 {
+            if xlen(list) == 0 && rows > 0 {
                 set_rows(x.get(), rows);
             }
             Rf_unprotect(1);
             x
         });
-        Rf_unprotect(1);
         out.map_err(|(_, m)| fail(m))
     }
 }
@@ -385,21 +406,33 @@ pub(crate) fn assemble(
         own_vectors,
         lookup,
         list_rows(fields),
+        None,
     )
 }
 
+/// What a value made from a held table value takes from it: the identity of
+/// the held value, where the new value keeps its names and its metadata, and
+/// the character vector of its names, which are the first names of the new
+/// value.
+struct FromHeld {
+    id: Option<SEXP>,
+    names: SEXP,
+}
+
 /// [`assemble`] of the columns `cols`, whose names are `names` and whose
-/// metadata is `meta`, in that order, of which those that `new` answers for are
-/// put in their stored forms, of the type that `typed` gives a column that the
-/// table's type does not declare, or else of the type that `meta` stores; the
-/// others are in their stored forms already. `typed` gives a written column the
-/// type it keeps, which `meta` does not store where it is the default of its
-/// kind. `rows` is the row count of a value of no columns.
+/// metadata is `meta`, in that order, of which those whose positions `new`
+/// answers for are put in their stored forms, of the type that `typed` gives a
+/// column that the table's type does not declare, or else of the type that
+/// `meta` stores; the others are in their stored forms already. `typed` gives a
+/// written column the type it keeps, which `meta` does not store where it is
+/// the default of its kind. `rows` is the row count of a value of no columns.
+/// Where the columns keep their order, the value takes the identity or the
+/// strings of the names that `from` gives.
 #[allow(clippy::too_many_arguments)]
 fn assembled(
     cols: &[SEXP],
     names: &[&str],
-    new: &dyn Fn(&str) -> bool,
+    new: &dyn Fn(usize) -> bool,
     typed: &dyn Fn(&str) -> Option<FieldType>,
     q: &QualifiedName,
     def: &TableDef,
@@ -407,12 +440,13 @@ fn assembled(
     own_vectors: bool,
     lookup: &dyn TypeLookup,
     rows: u64,
+    from: Option<FromHeld>,
 ) -> Result<Robj> {
     let order = placed(def, names);
     let mut held: Vec<Robj> = Vec::new();
     let mut out: Vec<SEXP> = Vec::with_capacity(order.len());
     for &i in &order {
-        if new(names[i]) {
+        if new(i) {
             let given = typed(names[i]);
             let stored = given.as_ref().or(meta.stored(i));
             let r = stored_column(cols[i], names[i], def, stored, own_vectors)?;
@@ -422,14 +456,39 @@ fn assembled(
             out.push(cols[i]);
         }
     }
-    let meta = if order.iter().enumerate().all(|(k, &i)| k == i) {
-        meta
-    } else {
-        meta.gather(&order)
-    };
+    let in_order = order.iter().enumerate().all(|(k, &i)| k == i);
+    let from = from.filter(|_| in_order);
+    if let Some(id) = from.as_ref().and_then(|f| f.id) {
+        unsafe {
+            let list = Rf_protect(list_of(&out));
+            let x = own(crate::value::new(list, id));
+            Rf_unprotect(1);
+            return Ok(x);
+        }
+    }
+    let meta = if in_order { meta } else { meta.gather(&order) };
     let names: Vec<&str> = order.iter().map(|&i| names[i]).collect();
     unsafe {
-        let strings = Rf_protect(crate::value::strings(&names));
+        let strings = Rf_protect(match &from {
+            // The strings of the held names, and new ones for the names after
+            // them.
+            Some(f) if xlen(f.names) == names.len() => f.names,
+            Some(f) => {
+                let kept = xlen(f.names);
+                let v = Rf_protect(Rf_allocVector(SEXPTYPE::STRSXP, names.len() as R_xlen_t));
+                for (i, n) in names.iter().enumerate() {
+                    let c = if i < kept {
+                        STRING_ELT(f.names, i as R_xlen_t)
+                    } else {
+                        crate::construct::mkchar(n)
+                    };
+                    SET_STRING_ELT(v, i as R_xlen_t, c);
+                }
+                Rf_unprotect(1);
+                v
+            }
+            None => crate::value::strings(&names),
+        });
         let value = value_of(q, &out, strings, meta, lookup, rows);
         Rf_unprotect(1);
         value
@@ -769,14 +828,14 @@ fn satisfies(def: &TableDef, held: &dyn Fn(&str) -> bool) -> bool {
 /// spec: R8/class-system#table-metadata
 fn part_of(h: &Held, from: &TableDef, i: usize, name: &str, def: &TableDef) -> ColumnPart {
     if def.columns.iter().any(|c| c.name.as_str() == name) {
-        return ColumnPart::New(None, ColumnFacts::default());
+        return ColumnPart::new(None, ColumnFacts::default());
     }
     match from
         .columns
         .iter()
         .find(|c| *c.name.as_str() == *h.names[i])
     {
-        Some(c) => ColumnPart::New(Some(c.ty.clone()), declared_facts(c)),
+        Some(c) => ColumnPart::new(Some(c.ty.clone()), declared_facts(c)),
         None => ColumnPart::At(i),
     }
 }
@@ -1907,14 +1966,21 @@ pub(crate) fn replaced(
     // The position in `h` of each column, `None` for a column that `r8set()`
     // adds.
     let mut from: Vec<Option<usize>> = (0..names.len()).map(Some).collect();
+    // Whether each column changes, by position: a test of each column by its
+    // position, where a set of names would hash every name of a wide table.
+    let mut changed_at = vec![false; names.len()];
     let declared = |k: &str| def.columns.iter().find(|c| c.name.as_str() == k);
     for (k, v) in changes {
         match names.iter().position(|n| n == k) {
-            Some(i) => cols[i] = *v,
+            Some(i) => {
+                cols[i] = *v;
+                changed_at[i] = true;
+            }
             None => {
                 names.push(k);
                 cols.push(*v);
                 from.push(None);
+                changed_at.push(true);
             }
         }
     }
@@ -1983,6 +2049,7 @@ pub(crate) fn replaced(
         }
     }
     let part = |n: &str| changed.contains(n) || read.contains(n);
+    let part_at = |i: usize| changed_at[i] || (!read.is_empty() && read.contains(names[i]));
     let mut columns: Vec<_> = def
         .columns
         .iter()
@@ -2013,12 +2080,12 @@ pub(crate) fn replaced(
     // checked, so the columns that did not change, which are valid, are not
     // read. A table whose columns all change takes the length of its new
     // columns; a table of no columns gives its rows to each column it takes.
-    let pick: Vec<usize> = (0..names.len()).filter(|&i| part(names[i])).collect();
+    let pick: Vec<usize> = (0..names.len()).filter(|&i| part_at(i)).collect();
     let draft = named_list(
         &pick.iter().map(|&i| cols[i]).collect::<Vec<_>>(),
         &pick.iter().map(|&i| names[i]).collect::<Vec<_>>(),
     );
-    let keeps_one = names.iter().any(|n| !changed.contains(*n));
+    let keeps_one = changed_at.iter().any(|&c| !c);
     if keeps_one || (h.names.is_empty() && h.rows > 0) {
         set_rows(unsafe { draft.get() }, h.rows);
     }
@@ -2034,10 +2101,10 @@ pub(crate) fn replaced(
                         let n = names[i];
                         match from[i] {
                             _ if columns.iter().any(|c| c.field.name.as_str() == n) => {
-                                ColumnPart::New(None, ColumnFacts::default())
+                                ColumnPart::new(None, ColumnFacts::default())
                             }
                             Some(p) if !changed.contains(n) => ColumnPart::At(p),
-                            _ => ColumnPart::New(
+                            _ => ColumnPart::new(
                                 crate::rview::vector_type(cols[i]),
                                 ColumnFacts::default(),
                             ),
@@ -2076,33 +2143,46 @@ pub(crate) fn replaced(
             .find(|(j, _)| changes[*j].0 == n)
             .map(|(_, t)| t.clone())
     };
-    let meta = h.meta.compose(
-        names
-            .iter()
-            .zip(&cols)
-            .zip(&from)
-            .map(|((&n, &col), &i)| match i {
-                _ if declared(n).is_some() && (changed.contains(n) || i.is_none()) => {
-                    ColumnPart::New(None, ColumnFacts::default())
-                }
-                Some(i) if !changed.contains(n) => part_of(&h, held_def, i, n, def),
-                Some(i) if matches!(mode, Replace::Write) => {
-                    ColumnPart::New(h.meta.stored(i).cloned(), ColumnFacts::default())
-                }
-                _ => ColumnPart::New(
-                    given_type(n).or_else(|| crate::rview::vector_type(col)),
-                    ColumnFacts::default(),
-                ),
-            })
-            .collect(),
-    );
-    let meta = retargeted(meta, &|t| (!changed.contains(t)).then(|| t.to_string()));
+    // The type that a changed column at `k` stores.
+    let changed_type = |k: usize| -> Option<FieldType> {
+        let n = names[k];
+        match from[k] {
+            _ if declared(n).is_some() => None,
+            Some(i) if matches!(mode, Replace::Write) => h.meta.stored(i).cloned(),
+            _ => given_type(n).or_else(|| crate::rview::vector_type(cols[k])),
+        }
+    };
+    // A change that keeps the names, the stored types, and the facts of every
+    // column gives a value of the identity of `x`, whose metadata it shares:
+    // a write of a wide table makes no metadata, names, or identity of its own.
+    let keeps_identity = !names.is_empty()
+        && from.iter().all(Option::is_some)
+        && !h.meta.has_facts()
+        && (matches!(h.meta, Cow::Borrowed(_)) || crate::value::table_metadata(x).is_none())
+        && crate::value::current(h.id)
+        && (0..names.len()).filter(|&k| changed_at[k]).all(|k| {
+            let ty = changed_type(k).filter(|t| !rtemis_r8::metadata::is_default(t));
+            ty.as_ref() == from[k].and_then(|i| h.meta.stored(i))
+        });
+    let meta = if keeps_identity {
+        h.meta.as_ref().clone()
+    } else {
+        let meta = h.meta.compose(
+            (0..names.len())
+                .map(|k| match from[k] {
+                    Some(i) if !changed_at[k] => part_of(&h, held_def, i, names[k], def),
+                    _ => ColumnPart::new(changed_type(k), ColumnFacts::default()),
+                })
+                .collect(),
+        );
+        retargeted(meta, &|t| (!changed.contains(t)).then(|| t.to_string()))
+    };
     // The columns kept are in their stored forms; a table that has or keeps no
     // columns keeps its rows.
     assembled(
         &cols,
         &names,
-        &|n| changed.contains(n),
+        &|k| changed_at[k],
         &given_type,
         q,
         def,
@@ -2114,6 +2194,10 @@ pub(crate) fn replaced(
         } else {
             0
         },
+        Some(FromHeld {
+            id: keeps_identity.then_some(h.id),
+            names: h.names_of,
+        }),
     )
     .map(|v| Ok((v, checked.changes)))
 }
@@ -3563,7 +3647,7 @@ fn bound(xs: &List) -> Result<Robj> {
                 &s,
             )));
         }
-        if h.names != first.names {
+        if !same_strings(h.names_of, first.names_of) {
             return Ok(refusal(&Diagnostic::refusal(
                 &TableRefusal::BindColumns {
                     k: k as u64 + 1,
@@ -3605,18 +3689,19 @@ fn bound(xs: &List) -> Result<Robj> {
                 return Ok(differing(k, n, f));
             }
         }
+        let (class, levels) = (crate::rview::sym_class(), crate::rview::sym_levels());
         for (i, n) in first.names.iter().enumerate() {
             let (a, b) = (first.column(i), h.column(i));
-            if sexptype(a) != sexptype(b) || attr_text(a, "class") != attr_text(b, "class") {
+            if sexptype(a) != sexptype(b) || !same_strings(attr(a, class), attr(b, class)) {
                 return Ok(differing(k, n, "type"));
             }
-            let (la, lb) = (attr_text(a, "levels"), attr_text(b, "levels"));
-            if la != lb {
+            if !same_strings(attr(a, levels), attr(b, levels)) {
                 if open_factor(i, n) == Some(false) {
                     if !combine.contains(&i) {
                         combine.push(i);
                     }
                 } else {
+                    let (la, lb) = (attr_text(a, levels), attr_text(b, levels));
                     let texts = Some((levels_text(&la), levels_text(&lb)));
                     return Ok(differing_in(k, n, "levels", texts));
                 }
@@ -3653,22 +3738,21 @@ fn bound(xs: &List) -> Result<Robj> {
         .map(|i| held.iter().map(|h| h.column(i)).collect())
         .collect();
     let out = appended(&parts, rows);
+    let columns: Vec<SEXP> = (0..parts.len())
+        .map(|i| unsafe { VECTOR_ELT(out.get(), i as R_xlen_t) })
+        .collect();
     for &i in &combine {
         let levels: Vec<Vec<Option<String>>> = held
             .iter()
-            .map(|h| attr_text(h.column(i), "levels"))
+            .map(|h| attr_text(h.column(i), crate::rview::sym_levels()))
             .collect();
         remap_codes(
-            &out[i],
+            columns[i],
             &levels,
             &held.iter().map(|h| h.rows as usize).collect::<Vec<_>>(),
         );
     }
     let names: Vec<&str> = first.names.iter().map(|s| &**s).collect();
-    let list = named_list(
-        &out.iter().map(|c| unsafe { c.get() }).collect::<Vec<_>>(),
-        &names,
-    );
     // The values of each table are valid for the type, and binding keeps each
     // value and each row as it is, so the type's rules over rows hold: a row
     // rule reads a factor's cell as its label, which combined levels keep, and
@@ -3684,10 +3768,7 @@ fn bound(xs: &List) -> Result<Robj> {
         .collect();
     if !unique.is_empty() {
         let draft = named_list(
-            &unique
-                .iter()
-                .map(|&i| unsafe { out[i].get() })
-                .collect::<Vec<_>>(),
+            &unique.iter().map(|&i| columns[i]).collect::<Vec<_>>(),
             &unique.iter().map(|&i| names[i]).collect::<Vec<_>>(),
         );
         set_rows(unsafe { draft.get() }, rows as u64);
@@ -3713,16 +3794,35 @@ fn bound(xs: &List) -> Result<Robj> {
             return problems(&errors);
         }
     }
+    // The value takes the list of the new columns, and the names of the first
+    // table, which every table holds.
     unsafe {
-        value(
+        value_of_list(
             &first.q,
-            list.get(),
-            &names,
+            out.get(),
+            first.names_of,
             first.meta.clone().into_owned(),
             &*first.docs,
             rows as u64,
         )
     }
+}
+
+/// Whether the character vectors `a` and `b`, each an attribute's value or
+/// `NULL`, hold the same strings, `NA` the same as `NA`: two elements are the
+/// same where R's cache of strings gives them one CHARSXP, or else where their
+/// texts in UTF-8 are equal. A bind compares the names, and the class and the
+/// levels of each column, of each table by it, reading the strings in place.
+fn same_strings(a: SEXP, b: SEXP) -> bool {
+    if a == b {
+        return true;
+    }
+    let n = xlen(a);
+    n == xlen(b)
+        && (0..n).all(|i| {
+            let (x, y) = unsafe { (STRING_ELT(a, i as R_xlen_t), STRING_ELT(b, i as R_xlen_t)) };
+            x == y || string_elt(a, i) == string_elt(b, i)
+        })
 }
 
 /// The levels of a factor as a message writes them: each in double quotes, the
@@ -3762,14 +3862,14 @@ fn combined_levels(levels: &[Vec<Option<String>>]) -> Vec<String> {
 /// another, and maps each part's codes to the combined levels. The first
 /// table's levels begin the combined levels, so its codes stay as they are;
 /// a part whose levels are the combined levels' first ones also stays.
-fn remap_codes(col: &Robj, levels: &[Vec<Option<String>>], rows: &[usize]) {
+fn remap_codes(col: SEXP, levels: &[Vec<Option<String>>], rows: &[usize]) {
     let all = combined_levels(levels);
     let index: std::collections::HashMap<&str, i32> = all
         .iter()
         .enumerate()
         .map(|(k, l)| (l.as_str(), k as i32 + 1))
         .collect();
-    let x = unsafe { col.get() };
+    let x = col;
     let codes = unsafe { crate::rview::slice_mut(INTEGER(x), xlen(x)) };
     let mut at = 0usize;
     for (part, &m) in levels.iter().zip(rows) {
@@ -3797,14 +3897,13 @@ fn remap_codes(col: &Robj, levels: &[Vec<Option<String>>], rows: &[usize]) {
         at += m;
     }
     let names: Vec<&str> = all.iter().map(String::as_str).collect();
-    set_attr(col, crate::rview::sym_levels(), unsafe {
-        character(&names).get()
-    });
+    let levels = character(&names);
+    unsafe { extendr_ffi::Rf_setAttrib(x, crate::rview::sym_levels(), levels.get()) };
 }
 
-fn attr_text(x: SEXP, name: &str) -> Vec<Option<String>> {
-    let name = std::ffi::CString::new(name).unwrap_or_default();
-    let a = attr(x, unsafe { extendr_ffi::Rf_install(name.as_ptr()) });
+/// The strings of the attribute `name`, a symbol, of `x`, `None` for `NA`.
+fn attr_text(x: SEXP, name: SEXP) -> Vec<Option<String>> {
+    let a = attr(x, name);
     (0..xlen(a))
         .map(|i| string_elt(a, i).map(|s| s.into_owned()))
         .collect()
@@ -3823,23 +3922,44 @@ enum Part {
 unsafe impl Send for Part {}
 unsafe impl Sync for Part {}
 
-/// For each column of the result, the vectors of `columns[i]`, of one type, one
-/// after another, `n` elements in all, with the attributes of the first. Every
-/// new vector is allocated first; the parts of numbers that R holds as arrays
-/// are copied as blocks on the call's threads while R's thread copies the
-/// character vectors, read through their arrays of string pointers and written
-/// through `SET_STRING_ELT()`; an ALTREP part, whose array reading would
-/// materialize, is read element by element.
-fn appended(columns: &[Vec<SEXP>], n: usize) -> Vec<Robj> {
-    let mut out = Vec::with_capacity(columns.len());
+impl Part {
+    /// The elements of the part.
+    fn len(&self) -> usize {
+        match *self {
+            Part::Doubles(_, _, m) | Part::Integers(_, _, m) => m,
+        }
+    }
+}
+
+/// The elements of a block, which a copy counts as one tick of
+/// [`progress::tick_block`].
+const BLOCK: usize = 1024;
+
+/// A list of the columns of the result: for each, the vectors of `columns[i]`,
+/// of one type, one after another, `n` elements in all, with the attributes of
+/// the first. Every new vector is allocated first, into the list, which
+/// protects them all; the parts of numbers that R holds as arrays are copied as
+/// blocks on the call's threads while R's thread copies the character vectors,
+/// read through their arrays of string pointers and written through
+/// `SET_STRING_ELT()`; an ALTREP part, whose array reading would materialize,
+/// is read element by element.
+fn appended(columns: &[Vec<SEXP>], n: usize) -> Robj {
+    let out = unsafe {
+        let list = Rf_protect(Rf_allocVector(SEXPTYPE::VECSXP, columns.len() as R_xlen_t));
+        let out = own(list);
+        Rf_unprotect(1);
+        out
+    };
+    let list = unsafe { out.get() };
     let mut parts: Vec<Part> = Vec::new();
     // Parts of character vectors held in memory: the array, its length, the new
     // vector, and the place in it.
     let mut texts: Vec<(*const SEXP, usize, SEXP, usize)> = Vec::new();
-    for column in columns {
+    for (j, column) in columns.iter().enumerate() {
         let t = sexptype(column[0]);
         unsafe {
-            let v = Rf_protect(Rf_allocVector(t, n as R_xlen_t));
+            let v = Rf_allocVector(t, n as R_xlen_t);
+            SET_VECTOR_ELT(list, j as R_xlen_t, v);
             let mut at = 0usize;
             for &x in column {
                 let m = xlen(x);
@@ -3878,13 +3998,18 @@ fn appended(columns: &[Vec<SEXP>], n: usize) -> Vec<Robj> {
                 at += m;
             }
             SHALLOW_DUPLICATE_ATTRIB(v, column[0]);
-            out.push(own(v));
-            Rf_unprotect(1);
         }
     }
     let copy = |ps: &[Part]| {
+        // A tick for each part of a block of elements or more, and for each
+        // block of the elements of shorter parts together.
+        let mut short = 0usize;
         for &p in ps {
-            tick_block();
+            short += p.len();
+            if short >= BLOCK {
+                tick_block();
+                short = 0;
+            }
             // SAFETY: each part lies within its column, and its range of the new
             // vector within that vector.
             unsafe {
@@ -3897,20 +4022,15 @@ fn appended(columns: &[Vec<SEXP>], n: usize) -> Vec<Robj> {
     };
     let copy_texts = || {
         for &(from, m, v, at) in &texts {
-            for lo in (0..m).step_by(1024) {
+            for lo in (0..m).step_by(BLOCK) {
                 tick_block();
-                for k in lo..(lo + 1024).min(m) {
+                for k in lo..(lo + BLOCK).min(m) {
                     unsafe { SET_STRING_ELT(v, (at + k) as R_xlen_t, *from.add(k)) };
                 }
             }
         }
     };
-    let cells: usize = parts
-        .iter()
-        .map(|p| match p {
-            Part::Doubles(_, _, m) | Part::Integers(_, _, m) => *m,
-        })
-        .sum();
+    let cells: usize = parts.iter().map(Part::len).sum();
     beside_r(&parts, cells, !texts.is_empty(), copy, copy_texts);
     out
 }
