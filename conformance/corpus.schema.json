@@ -126,7 +126,9 @@
             "clean_names",
             "set_rules",
             "keep_rules",
-            "rules_of"
+            "rules_of",
+            "r8d_write",
+            "r8d_read"
           ]
         },
         "type": {
@@ -2025,6 +2027,176 @@
           "not": {
             "required": [
               "options"
+            ]
+          }
+        },
+        {
+          "required": [
+            "type"
+          ],
+          "properties": {
+            "op": {
+              "const": "r8d_write"
+            },
+            "input": {
+              "type": "object"
+            },
+            "expect": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "required": [
+                    "bytes"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "bytes": {
+                      "description": "The file, in base64.",
+                      "type": "string",
+                      "contentEncoding": "base64"
+                    }
+                  }
+                },
+                {
+                  "type": "object",
+                  "required": [
+                    "refused"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "refused": {
+                      "description": "The stable code of the refusal: an `r8d_` code of the file (`r8d_magic`, `r8d_record`, `r8d_version`, `r8d_truncated`, `r8d_checksum`, `r8d_footer`, `r8d_cells`, `r8d_value`), or the code of a host form's problem, such as `invalid_civil_datetime`.",
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  }
+                }
+              ]
+            }
+          }
+        },
+        {
+          "required": [
+            "input"
+          ],
+          "properties": {
+            "op": {
+              "const": "r8d_read"
+            },
+            "input": {
+              "type": "object",
+              "required": [
+                "bytes"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "bytes": {
+                  "description": "The file, in base64.",
+                  "type": "string",
+                  "contentEncoding": "base64"
+                }
+              }
+            },
+            "expect": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "required": [
+                    "type",
+                    "rows",
+                    "columns"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "type": {
+                      "$ref": "#/$defs/qualified"
+                    },
+                    "rows": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "columns": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "name",
+                          "kind",
+                          "cells"
+                        ],
+                        "additionalProperties": false,
+                        "properties": {
+                          "name": {
+                            "type": "string"
+                          },
+                          "kind": {
+                            "enum": [
+                              "logical",
+                              "integer",
+                              "double",
+                              "character",
+                              "date",
+                              "posixct",
+                              "civil_datetime",
+                              "factor"
+                            ]
+                          },
+                          "ordered": {
+                            "const": true
+                          },
+                          "storage": {
+                            "enum": [
+                              "integers",
+                              "doubles"
+                            ]
+                          },
+                          "zone": {
+                            "type": "string",
+                            "description": "The zone that the buffer of an open date-time holds, empty for an unset one."
+                          },
+                          "zone_unstated": {
+                            "const": true
+                          },
+                          "stored": {
+                            "const": true
+                          },
+                          "unit": {
+                            "type": "string"
+                          },
+                          "levels": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          },
+                          "cells": {
+                            "type": "array"
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "type": "object",
+                  "required": [
+                    "refused"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "refused": {
+                      "description": "The stable code of the refusal: an `r8d_` code of the file (`r8d_magic`, `r8d_record`, `r8d_version`, `r8d_truncated`, `r8d_checksum`, `r8d_footer`, `r8d_cells`, `r8d_value`), or the code of a host form's problem, such as `invalid_civil_datetime`.",
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  }
+                }
+              ]
+            }
+          },
+          "not": {
+            "required": [
+              "type"
             ]
           }
         }

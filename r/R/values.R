@@ -768,6 +768,9 @@ problems_data <- function(errors) {
 #'   declare, takes none.
 #' @param conform Logical: Whether `r8conform()` gave the fields, whose
 #'   permission arguments the suggestions name.
+#' @param own_type Logical: Whether the type is that of an argument of R8's own
+#'   functions, which the user does not declare: the suggestions that change
+#'   the type are left out.
 #'
 #' @return Does not return; signals the error of `key`, whose field `problems`
 #'   holds `problems_data(errors)`.
@@ -793,10 +796,11 @@ value_abort <- function(
   fun = NULL,
   wrong_kind = NULL,
   input_hints = TRUE,
-  conform = FALSE
+  conform = FALSE,
+  own_type = FALSE
 ) {
   errors[["hint"]] <- hints <- if (input_hints) {
-    r8_input_hints(errors, inputs, table, conform)
+    r8_input_hints(errors, inputs, table, conform, own_type)
   } else {
     rep(NA_character_, length(errors[["code"]]))
   }

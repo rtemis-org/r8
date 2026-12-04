@@ -325,14 +325,17 @@ pub fn declaration_hash(ty: &QualifiedName, lookup: &dyn TypeLookup) -> String {
     text_hash(&hashed_declaration(ty, lookup))
 }
 
-/// The declarations that a value of `ty` is made under, as a declaration
-/// record of the current format ([`crate::record`]): `ty` and every named type
-/// that it reaches, stripped as [`declaration_hash`] strips them, in the order
-/// of their qualified names. A reached type outside the lookup, which maps to
-/// `null` in the hashed text, has no entry. [`crate::update::read_declaration_record`]
-/// reads it back.
+/// The declarations that a value of `ty` is made under: `ty` and every named
+/// type that it reaches, stripped as [`declaration_hash`] strips them, each
+/// with its qualified name, in the order of the qualified names' text. A
+/// reached type outside the lookup, which maps to `null` in the hashed text,
+/// has no entry. [`declaration_record`] encodes them, and the footer of a
+/// `.r8d` file holds them ([`crate::r8d`]).
 /// spec: R8/class-system#values-in-r
-pub fn declaration_record(ty: &QualifiedName, lookup: &dyn TypeLookup) -> Vec<u8> {
+pub fn declaration_types(
+    ty: &QualifiedName,
+    lookup: &dyn TypeLookup,
+) -> Vec<(QualifiedName, TypeDef)> {
     let mut seen: std::collections::BTreeMap<String, Option<(QualifiedName, TypeDef)>> =
         std::collections::BTreeMap::new();
     walk(ty, lookup, &mut |q, def| {
@@ -348,9 +351,19 @@ pub fn declaration_record(ty: &QualifiedName, lookup: &dyn TypeLookup) -> Vec<u8
         seen.insert(key, def);
         true
     });
+    seen.into_values().flatten().collect()
+}
+
+/// The declarations that a value of `ty` is made under
+/// ([`declaration_types`]), as a declaration record of the current format
+/// ([`crate::record`]). [`crate::update::read_declaration_record`] reads it
+/// back.
+/// spec: R8/class-system#values-in-r
+pub fn declaration_record(ty: &QualifiedName, lookup: &dyn TypeLookup) -> Vec<u8> {
+    let types = declaration_types(ty, lookup);
     crate::record::encode(
-        seen.values()
-            .flatten()
+        types
+            .iter()
             .map(|(q, def)| (&q.namespace, crate::record::DeclarationRef::Type(def))),
     )
 }

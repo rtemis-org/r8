@@ -31,6 +31,7 @@ mod message;
 mod oracle;
 mod params;
 mod pins;
+mod r8d;
 mod reader;
 mod report;
 mod rust_stored;
@@ -62,6 +63,7 @@ extendr_module! {
     use format;
     use message;
     use params;
+    use r8d;
     use rust_stored;
     use table;
     use reader;
@@ -91,6 +93,7 @@ extendr_module! {
     use format;
     use message;
     use params;
+    use r8d;
     use rust_stored;
     use table;
     use reader;

@@ -724,7 +724,9 @@ print.r8_theme <- function(x, ...) {
 #' HTML that `format(x, output_type = "html", html_style = "classes")`
 #' writes marks each span with a class per role, `r8-<role>`, inside a `pre`
 #' element of class `r8`; this stylesheet styles those classes. It holds the
-#' rules of the theme, then, under `@media (prefers-color-scheme: light)` and
+#' rule `pre.r8 { line-height:normal }`, the line height of the font, which
+#' box-drawing characters fill, so that the lines of a table's box join; then
+#' the rules of the theme; then, under `@media (prefers-color-scheme: light)` and
 #' `(prefers-color-scheme: dark)`, the light and dark variants of R8's
 #' theme for the roles the theme does not name: rtemis green in place of
 #' teal on light pages, and rtemislive's light and dark colors of base types.
@@ -901,9 +903,10 @@ with_print_state <- function(determined, theme, expr) {
 #'   or R8's theme.
 #' @param inline Logical: markdown writes one line.
 #' @param html_style Character or `NULL`: `"inline"`, which styles each span
-#'   through its own `style` attribute, or `"classes"`, which marks spans by
-#'   class only, for the stylesheet of `r8css()`, where the theme then
-#'   applies. `NULL` reads `getOption("r8.html_style")`, then `"inline"`;
+#'   through its own `style` attribute and gives the `pre` element the line
+#'   height of its font, which box-drawing characters fill, or `"classes"`,
+#'   which marks spans by class only, for the stylesheet of `r8css()`, where
+#'   the theme then applies. `NULL` reads `getOption("r8.html_style")`, then `"inline"`;
 #'   `print()`, knitr, and Jupyter read the option. Only for the output type
 #'   `"html"`.
 #' @param style Optional character \{"box", "grid"\}: The style of a table,

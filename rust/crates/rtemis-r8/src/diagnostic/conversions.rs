@@ -83,11 +83,7 @@ pub fn what(c: &Converted, s: &dyn Syntax) -> String {
             if *count == 1 { "a double" } else { "doubles" }
         ),
         Converted::Doubles { count, of } => {
-            let (one, many) = match of {
-                Items::Dates => ("a date", "dates"),
-                Items::CivilDateTimes => ("a civil date-time", "civil date-times"),
-                _ => ("a date-time", "date-times"),
-            };
+            let (one, many) = item_nouns(*of);
             if *count == 1 {
                 format!("{one} held as an integer, stored as a double")
             } else {
@@ -132,7 +128,50 @@ pub fn what(c: &Converted, s: &dyn Syntax) -> String {
             }
             out
         }
+        // "2 dates of class "IDate", "Date" held as integers, stored as doubles
+        // of class "Date"".
+        Converted::Class {
+            count,
+            of,
+            class,
+            integers,
+        } => {
+            let (one, many) = item_nouns(*of);
+            let items = counted(*count, one, many);
+            let (given, stored) = (classes(&class.given, s), classes(&class.stored, s));
+            if *integers {
+                let (held, as_) = if *count == 1 {
+                    ("an integer", "a double")
+                } else {
+                    ("integers", "doubles")
+                };
+                format!(
+                    "{items} of class {given} held as {held}, stored as {as_} of class {stored}"
+                )
+            } else {
+                format!("{items} of class {given}, stored as class {stored}")
+            }
+        }
     }
+}
+
+/// The nouns of one and of several items of a kind.
+fn item_nouns(of: Items) -> (&'static str, &'static str) {
+    match of {
+        Items::Numbers => ("a number", "numbers"),
+        Items::Dates => ("a date", "dates"),
+        Items::CivilDateTimes => ("a civil date-time", "civil date-times"),
+        Items::DateTimes => ("a date-time", "date-times"),
+    }
+}
+
+/// A host's classes as a message lists them: `"IDate", "Date"`.
+fn classes(names: &[String], s: &dyn Syntax) -> String {
+    names
+        .iter()
+        .map(|c| s.lit(&Lit::Str(c.clone())))
+        .collect::<Vec<String>>()
+        .join(", ")
 }
 
 /// A noun phrase with its indefinite article: "a tibble", "a data.table".
@@ -193,6 +232,10 @@ pub fn kind_text(c: &Converted) -> &'static str {
         Converted::Member => "members that are not fields, dropped",
         Converted::Sorted => "names of maps sorted by code point",
         Converted::DataFrame(_) => "tables stored as data frames",
+        Converted::Class { class, .. } if class.reordered() => {
+            "dates or date-times stored with their classes in their stored order"
+        }
+        Converted::Class { .. } => "dates or date-times stored without their subclasses",
     }
 }
 
@@ -231,6 +274,7 @@ pub fn from_to(c: &Converted, s: &dyn Syntax) -> (String, String) {
         Converted::Member => pair("member", "none"),
         Converted::Sorted => pair("another order", "code point order"),
         Converted::DataFrame(t) => (t.form.clone(), "data frame".to_string()),
+        Converted::Class { class, .. } => (class.given.join(", "), class.stored.join(", ")),
     }
 }
 

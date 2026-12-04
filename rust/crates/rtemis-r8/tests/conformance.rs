@@ -16,6 +16,9 @@ use serde_json::Value;
 #[path = "conformance/host.rs"]
 mod host;
 
+#[path = "conformance/r8d.rs"]
+mod r8d_cases;
+
 fn corpus_dir() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../conformance")
 }
@@ -417,6 +420,8 @@ fn conformance_corpus() {
                 "clean_names" => run_clean_names(case),
                 "plan" => run_plan(ir.as_ref(), case),
                 "refine" => run_refine(ir.as_ref(), &case["type"], &case["input"], &case["expect"]),
+                "r8d_write" => r8d_cases::run_write(ir.as_ref(), case),
+                "r8d_read" => r8d_cases::run_read(case),
                 op @ ("canonical" | "hash") => run_canonical(
                     op,
                     ir.as_ref(),

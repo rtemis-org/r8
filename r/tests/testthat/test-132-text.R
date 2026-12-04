@@ -125,7 +125,7 @@ test_that("each output type reduces to the plain text", {
   html <- format(x, output_type = "html")
   expect_match(
     html[[1L]],
-    "^<pre class=\"r8\"><span class=\"r8-line\" data-depth=\"0\">"
+    "^<pre class=\"r8\" style=\"line-height:normal\"><span class=\"r8-line\" data-depth=\"0\">"
   )
   expect_match(html[[6L]], "data-depth=\"2\"", fixed = TRUE)
   unescaped <- gsub("&gt;", ">", gsub("&lt;", "<", gsub("<[^>]+>", "", html)))
@@ -154,7 +154,7 @@ test_that("r8span() and r8text() join pieces on one line, and c() stacks lines",
   expect_identical(attr(s, "r8_spans")$line, c(1L, 1L, 1L, 1L, 1L, 2L))
   expect_identical(
     format(r8span("é<b>", "strong"), output_type = "html"),
-    "<pre class=\"r8\"><span class=\"r8-line\" data-depth=\"0\"><span class=\"r8-strong\" style=\"font-weight:bold\">é&lt;b&gt;</span></span></pre>"
+    "<pre class=\"r8\" style=\"line-height:normal\"><span class=\"r8-line\" data-depth=\"0\"><span class=\"r8-strong\" style=\"font-weight:bold\">é&lt;b&gt;</span></span></pre>"
   )
   expect_identical(format(r8text()), character())
   expect_error(r8span("a", "red"), class = "r8_error_value_problems_argument")

@@ -855,28 +855,67 @@ fn atomic_kind(x: SEXP, ft: &FieldType) -> Read<()> {
     ))
 }
 
+/// The nouns of a date, a date-time, and a civil date-time, the value that
+/// a problem of `NaN` in each expects (`nan_value`); their types admit no
+/// `NaN`, so the suggestion of a double's, `nan = TRUE`, does not apply
+/// (`message::r8_input_hints()`). spec: R8/class-system#values-in-r
+pub(crate) const TIME_NOUNS: [&str; 3] = ["a date", "a date-time", "a civil date-time"];
+
+/// The problem of `NaN` in a date (`TIME_NOUNS[0]`), a date-time, or a civil
+/// date-time: R's `NA_real_` is the missing cell, and any other `NaN`, such as
+/// the `mean()` of no dates, is refused (`nan_value`).
+/// spec: R8/class-system#values-in-r
+fn time_nan(noun: &str) -> Form {
+    Form::problem(
+        "nan_value",
+        rtemis_r8::problem::Problem::Kind(noun.to_string()),
+        Some(rtemis_r8::rules::Shown::number(f64::NAN)),
+    )
+}
+
 /// The microseconds of an `r8_civil_datetime`, a double that R8 makes whole;
 /// arithmetic on the double can make it otherwise, which is refused
-/// (`invalid_civil_datetime`). spec: R8/class-system#values-in-r
+/// (`invalid_civil_datetime`), as `NaN` is (`nan_value`).
+/// spec: R8/class-system#values-in-r
 fn civil_micros(m: f64) -> Read<i64> {
+    if m.is_nan() {
+        return Err(time_nan(TIME_NOUNS[2]));
+    }
     if m.is_finite() && m.fract() == 0.0 && m.abs() < 9.2e18 {
         Ok(m as i64)
     } else {
-        Err(Form::new(
+        Err(Form::problem(
             "invalid_civil_datetime",
-            format!("an r8_civil_datetime of {m} microseconds is no whole number of microseconds"),
+            rtemis_r8::problem::Problem::Kind("a whole number of microseconds".to_string()),
+            Some(rtemis_r8::rules::Shown::number(m)),
         ))
     }
 }
 
+/// The days of a `Date`, a double that R holds whole: `NaN` is refused
+/// (`nan_value`), and a fraction of a day (`date_fraction`).
+/// spec: R8/class-system#values-in-r
 fn date_days(d: f64) -> Read<i64> {
+    if d.is_nan() {
+        return Err(time_nan(TIME_NOUNS[0]));
+    }
     if d.fract() != 0.0 {
-        return Err(Form::new(
+        return Err(Form::problem(
             "date_fraction",
-            format!("a Date of {d} days has a fraction of a day"),
+            rtemis_r8::problem::Problem::Kind("a whole number of days".to_string()),
+            Some(rtemis_r8::rules::Shown::number(d)),
         ));
     }
     Ok(d as i64)
+}
+
+/// The microseconds of a `POSIXct`, the nearest to its seconds: `NaN` is
+/// refused (`nan_value`). spec: R8/class-system#values-in-r
+fn datetime_micros(s: f64) -> Read<i64> {
+    if s.is_nan() {
+        return Err(time_nan(TIME_NOUNS[1]));
+    }
+    Ok(rtemis_r8::access::micros_nearest(s))
 }
 
 /// A double given for an integer: a whole number reads as itself, and the
@@ -1167,9 +1206,7 @@ impl<'a> Access<'a> for RView<'a> {
         let (x, i) = self.scalar(&FieldType::PosixctOpen {
             round_to_microsecond: false,
         })?;
-        Ok(rtemis_r8::access::micros_nearest(
-            number_elt(x, i).unwrap_or(f64::NAN),
-        ))
+        datetime_micros(number_elt(x, i).unwrap_or(f64::NAN))
     }
 
     fn civil_datetime(self) -> Read<i64> {
@@ -1195,6 +1232,31 @@ impl<'a> Access<'a> for RView<'a> {
             },
             _ => None,
         }
+    }
+
+    /// The classes of a whole `Date`, `POSIXct`, or `r8_civil_datetime`
+    /// vector where they differ from those of its stored form, which
+    /// construction writes (`construct::set_stored_attributes()`): a subclass,
+    /// such as `data.table`'s `c("IDate", "Date")` or `I()`'s `AsIs`, and
+    /// `c("POSIXt", "POSIXct")`. spec: R8/class-system#values-in-r
+    fn held_class(self, ft: &FieldType) -> Option<rtemis_r8::access::HeldClass> {
+        let RView::Whole(x) = self else {
+            return None;
+        };
+        let stored: &[&str] = match ft {
+            FieldType::Date => &["Date"],
+            FieldType::Posixct { .. } | FieldType::PosixctOpen { .. } => &["POSIXct", "POSIXt"],
+            FieldType::CivilDatetime => &["r8_civil_datetime"],
+            _ => return None,
+        };
+        let given = class_vector(x);
+        if given.is_empty() || given.iter().map(String::as_str).eq(stored.iter().copied()) {
+            return None;
+        }
+        Some(rtemis_r8::access::HeldClass {
+            given,
+            stored: stored.iter().map(|c| c.to_string()).collect(),
+        })
     }
 
     /// The items of a whole `POSIXct` vector of doubles that are not a whole
@@ -1230,6 +1292,13 @@ impl<'a> Access<'a> for RView<'a> {
             RView::Whole(x) if inherits(x, "POSIXct") => Some(host_zone(x)),
             _ => None,
         }
+    }
+
+    /// Whether a whole `POSIXct` vector has no `tzone`, where another has an
+    /// empty one, `tzone = ""`; both are a date-time of an unset zone, and a
+    /// `.r8d` file records which (`rtemis_r8::r8d::Form`).
+    fn datetime_zone_unstated(self) -> bool {
+        matches!(self, RView::Whole(x) if inherits(x, "POSIXct") && is_null(attr(x, sym_tzone())))
     }
 
     /// The attributes beyond those of the stored form of `ft`, of the object
@@ -1632,10 +1701,12 @@ impl<'a> Access<'a> for RView<'a> {
     fn each_date_in(self, start: usize, end: usize, mut f: impl FnMut(usize, Read<Option<i64>>)) {
         let Some(x) = self.sexp() else { return };
         match sexptype(x) {
+            // R's `NA_real_` is a missing cell; another `NaN` is no date
+            // (`date_days()`). spec: R8/class-system#values-in-r
             SEXPTYPE::REALSXP => for_reals(x, start, end, |i, d| {
                 f(
                     i,
-                    if d.is_nan() {
+                    if rtemis_r8::access::is_na_real(d) {
                         Ok(None)
                     } else {
                         date_days(d).map(Some)
@@ -1657,10 +1728,12 @@ impl<'a> Access<'a> for RView<'a> {
     ) {
         let Some(x) = self.sexp() else { return };
         match sexptype(x) {
+            // R's `NA_real_` is a missing cell; another `NaN` is no civil
+            // date-time (`civil_micros()`). spec: R8/class-system#values-in-r
             SEXPTYPE::REALSXP => for_reals(x, start, end, |i, m| {
                 f(
                     i,
-                    if m.is_nan() {
+                    if rtemis_r8::access::is_na_real(m) {
                         Ok(None)
                     } else {
                         civil_micros(m).map(Some)
@@ -1682,10 +1755,16 @@ impl<'a> Access<'a> for RView<'a> {
     ) {
         let Some(x) = self.sexp() else { return };
         match sexptype(x) {
+            // R's `NA_real_` is a missing cell; another `NaN` is no
+            // date-time (`datetime_micros()`). spec: R8/class-system#values-in-r
             SEXPTYPE::REALSXP => for_reals(x, start, end, |i, s| {
                 f(
                     i,
-                    Ok((!s.is_nan()).then(|| rtemis_r8::access::micros_nearest(s))),
+                    if rtemis_r8::access::is_na_real(s) {
+                        Ok(None)
+                    } else {
+                        datetime_micros(s).map(Some)
+                    },
                 )
             }),
             SEXPTYPE::INTSXP => for_ints(x, start, end, |i, v| {

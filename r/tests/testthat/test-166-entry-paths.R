@@ -208,6 +208,113 @@ test_that("stored_as_double: a date-time of integer storage", {
   )
 })
 
+test_that("class_dropped and class_reordered: a date or a date-time of other classes", {
+  # data.table's `IDate`, a subclass of `Date` held as integers.
+  given <- structure(18262L, class = c("IDate", "Date"))
+  ok <- as.Date("2019-12-31")
+  expect_paths(
+    field_paths("ep18", type_date(), given, ok),
+    fields_expect("class_dropped", "silent"),
+    as.Date("2020-01-01")
+  )
+  expect_paths(
+    column_paths("ep18", type_date(), given, ok),
+    columns_expect("class_dropped", "silent"),
+    as.Date("2020-01-01")
+  )
+  type <- type_posixct(zone = "UTC")
+  ok <- .POSIXct(0, tz = "UTC")
+  for (classes in list(
+    c("POSIXt", "POSIXct"),
+    c("my_ct", "POSIXct", "POSIXt")
+  )) {
+    code <- if (length(classes) == 2L) "class_reordered" else "class_dropped"
+    given <- structure(1, class = classes, tzone = "UTC")
+    ns <- paste0("ep19", length(classes))
+    expect_paths(
+      field_paths(ns, type, given, ok),
+      fields_expect(code, "silent"),
+      .POSIXct(1, tz = "UTC")
+    )
+    expect_paths(
+      column_paths(ns, type, given, ok),
+      columns_expect(code, "silent"),
+      .POSIXct(1, tz = "UTC")
+    )
+  }
+})
+
+test_that("class_dropped: a raven of data.table's dates states the class it drops", {
+  frame <- data.frame(id = 1:2)
+  frame$seen <- structure(c(20456L, 20458L), class = c("IDate", "Date"))
+  expect_message(
+    x <- r8to_raven(frame),
+    paste0(
+      "  `seen`: 2 dates of class \"IDate\", \"Date\" held as integers, ",
+      "stored as doubles of class \"Date\" [class_dropped]"
+    ),
+    fixed = TRUE,
+    class = "r8_conversion"
+  )
+  expect_identical(x$seen, as.Date(c(20456, 20458)))
+})
+
+test_that("nan_value: NaN in a date, a date-time, or a civil date-time", {
+  cases <- list(
+    list(type_date(), as.Date(NaN), as.Date("2020-01-01")),
+    list(
+      type_posixct(zone = "UTC"),
+      .POSIXct(NaN, tz = "UTC"),
+      .POSIXct(0, tz = "UTC")
+    ),
+    list(
+      type_civil_datetime(),
+      structure(NaN, class = "r8_civil_datetime"),
+      structure(0, class = "r8_civil_datetime")
+    )
+  )
+  for (i in seq_along(cases)) {
+    ns <- paste0("ep20", i)
+    type <- cases[[i]][[1L]]
+    expect_paths(
+      field_paths(ns, type, cases[[i]][[2L]], cases[[i]][[3L]]),
+      fields_expect("refused:nan_value")
+    )
+    expect_paths(
+      column_paths(ns, type, cases[[i]][[2L]], cases[[i]][[3L]]),
+      columns_expect("refused:nan_value")
+    )
+  }
+  # A raven's column given no type refuses it too, with the suggestion of
+  # `NA`; a double's flag `nan = TRUE` admits no NaN of a date.
+  e <- expect_error(
+    r8to_raven(data.frame(seen = as.Date(c(0, NaN)))),
+    class = "r8_error_value_problems"
+  )
+  expect_identical(e[["problems"]][["code"]], "nan_value")
+  expect_match(conditionMessage(e), "x[is.nan(x)] <- NA", fixed = TRUE)
+  expect_no_match(conditionMessage(e), "nan = TRUE", fixed = TRUE)
+})
+
+test_that("missing_value: a missing cell of a factor outside type_option()", {
+  ok <- factor("ED", levels = c("ED", "ICU"))
+  given <- factor(NA, levels = c("ED", "ICU"))
+  types <- list(
+    ep21d = type_factor(levels = c("ED", "ICU")),
+    ep21o = type_factor_open()
+  )
+  for (ns in names(types)) {
+    expect_paths(
+      field_paths(ns, types[[ns]], given, ok),
+      fields_expect("refused:missing_value")
+    )
+    expect_paths(
+      column_paths(ns, types[[ns]], given, ok),
+      columns_expect("refused:missing_value")
+    )
+  }
+})
+
 test_that("stored_as_map: a list given for a btree map of scalars", {
   expect_paths(
     field_paths("ep5", type_btree_map(type_double()), list(a = 1), c(a = 0)),

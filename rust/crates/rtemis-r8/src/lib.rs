@@ -66,6 +66,7 @@ mod open;
 pub mod plan;
 pub mod problem;
 pub mod progress;
+pub mod r8d;
 pub mod reader;
 pub mod record;
 pub mod refine;

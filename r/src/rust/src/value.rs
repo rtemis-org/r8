@@ -187,6 +187,17 @@ pub(crate) fn declaration(q: &QualifiedName, lookup: &dyn TypeLookup) -> String 
     out
 }
 
+/// The text that names the declaration of `q` in `lookup`, whose declaration
+/// hash there is `hash`, as [`declaration`] writes it.
+pub(crate) fn declaration_under(q: &QualifiedName, hash: &str, lookup: &dyn TypeLookup) -> String {
+    let mut out = hash.to_string();
+    for a in lookup.ancestors(q) {
+        out.push('<');
+        out.push_str(&a.to_string());
+    }
+    out
+}
+
 /// The field names of a value of the type `def`, of the variant `variant` for
 /// an enum; `None` when the enum declares no such variant.
 pub(crate) fn field_names<'a>(
@@ -478,6 +489,52 @@ pub(crate) fn table_identity(
         });
         let id = f(base, names, p);
         Rf_unprotect(1);
+        Ok(id)
+    }
+}
+
+/// The identity of a value of the table `q` made under the declarations
+/// `docs`, in which `q` has the declaration hash `hash`, whose columns are
+/// `names`, a character vector, and whose metadata is `meta`; unprotected, as
+/// a value read from a stream has it (`r8_identity_of_state()` in `value.c`).
+/// The session's identity of that declaration serves where it holds one;
+/// otherwise the identity holds the declaration record of `docs`, whose
+/// pointer holds `docs` as read. spec: R8/r8d#files
+pub(crate) fn table_identity_under(
+    q: &QualifiedName,
+    hash: &str,
+    docs: Arc<DocumentSet>,
+    names: SEXP,
+    meta: Arc<TableMetadata>,
+) -> std::result::Result<SEXP, (&'static str, String)> {
+    let lookup: &dyn TypeLookup = &*docs;
+    let def = lookup.find(q).ok_or_else(|| {
+        (
+            "unknown_type",
+            format!("`{q}` is not among the declarations"),
+        )
+    })?;
+    let fields = field_names(def, None, lookup)
+        .ok_or_else(|| ("unknown_type", format!("`{q}` has no fields")))?;
+    let cls = class(q, None, lookup);
+    let cls: Vec<&str> = cls.iter().map(String::as_str).collect();
+    let declaration = declaration_under(q, hash, lookup);
+    let record = || rtemis_r8::canonical::declaration_record(q, lookup);
+    let base = new_identity(q, None, &fields, &cls, &declaration, &record, false);
+    unsafe {
+        let base = Rf_protect(base);
+        let p = VECTOR_ELT(base, ID_RECORD);
+        if record_bytes(p).is_some() && extendr_ffi::R_ExternalPtrAddr(p).is_null() {
+            hold_declarations(p, docs.clone());
+        }
+        let f: unsafe extern "C" fn(SEXP, SEXP, SEXP) -> SEXP = std::mem::transmute(loaded(&TABLE));
+        let m = Rf_protect(if meta.stores_nothing() {
+            R_NilValue
+        } else {
+            metadata_pointer(meta)
+        });
+        let id = f(base, names, m);
+        Rf_unprotect(2);
         Ok(id)
     }
 }
@@ -945,6 +1002,7 @@ impl Other {
             None => "its declaration does not read",
             Some(c) => match c.code {
                 "field_added" => "it lacks a field without a default",
+                "column_added" => "it lacks a column that the registered declaration requires",
                 "field_removed" => "it holds a field that was removed",
                 "variant_removed" => "its variant was removed",
                 "version_changed" => "another version states that the fields mean something else",
@@ -1275,15 +1333,25 @@ fn r8_updated_value(x: Robj, differences: bool) -> Result<List> {
     })
 }
 
-/// The SHA-256 of a raw vector.
+/// The SHA-256 of the first `n` bytes of a raw vector, read in place.
 ///
 /// @param x Raw.
+/// @param n Numeric: The bytes hashed, from 0 to `length(x)`.
 /// @return Raw: 32 bytes.
 /// @keywords internal
 /// @noRd
 #[extendr]
-fn r8_sha256(x: Raw) -> Raw {
-    Raw::from_bytes(&rtemis_r8::canonical::sha256(x.as_slice()))
+fn r8_sha256(x: Raw, n: f64) -> Result<Raw> {
+    let bytes = x.as_slice();
+    if !(0.0..=bytes.len() as f64).contains(&n) || n.fract() != 0.0 {
+        return Err(Error::Other(format!(
+            "`n` is {n}; it is a whole number from 0 to {}",
+            bytes.len()
+        )));
+    }
+    Ok(Raw::from_bytes(&rtemis_r8::canonical::sha256(
+        &bytes[..n as usize],
+    )))
 }
 
 /// The variants of the enum of the value `x` under the declaration that `x`

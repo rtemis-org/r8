@@ -266,7 +266,7 @@ impl Comparison<'_> {
         self.version(of, was.version, is.version);
         let cells =
             |t: &TableDef| -> Vec<FieldDef> { t.columns.iter().map(|c| c.field.clone()).collect() };
-        self.fields(of, "", &cells(was), &cells(is));
+        self.fields(of, "", &cells(was), &cells(is), Some(&is.columns));
         self.rules(of, "", &was.rules, &is.rules);
         for w in &was.columns {
             if let Some(i) = is.columns.iter().find(|i| i.name == w.name)
@@ -292,7 +292,7 @@ impl Comparison<'_> {
 
     fn structs(&mut self, of: &str, was: &StructDef, is: &StructDef) {
         self.version(of, was.version, is.version);
-        self.fields(of, "", &was.fields, &is.fields);
+        self.fields(of, "", &was.fields, &is.fields, None);
         self.rules(of, "", &was.rules, &is.rules);
     }
 
@@ -318,11 +318,11 @@ impl Comparison<'_> {
                         rules: is_rules,
                     },
                 ) => {
-                    self.fields(of, &at, fields, is_fields);
+                    self.fields(of, &at, fields, is_fields, None);
                     self.rules(of, &at, rules, is_rules);
                 }
                 (VariantKind::Unit, VariantKind::Struct { fields, .. }) => {
-                    self.fields(of, &at, &[], fields);
+                    self.fields(of, &at, &[], fields, None);
                 }
                 (VariantKind::Newtype { of: w }, VariantKind::Newtype { of: i }) if w == i => {
                     self.named(w);
@@ -355,7 +355,18 @@ impl Comparison<'_> {
         }
     }
 
-    fn fields(&mut self, of: &str, at: &str, was: &[FieldDef], is: &[FieldDef]) {
+    /// The changes of the fields `was` to `is`, or of the columns of a table,
+    /// whose declarations `columns` give. An added field is filled where it
+    /// has a default or an option type; an added column, where a value may
+    /// lack it, since a table's construction fills no column.
+    fn fields(
+        &mut self,
+        of: &str,
+        at: &str,
+        was: &[FieldDef],
+        is: &[FieldDef],
+        columns: Option<&[ColumnDef]>,
+    ) {
         for w in was {
             match is.iter().find(|i| i.name == w.name) {
                 None => self.report(
@@ -371,15 +382,22 @@ impl Comparison<'_> {
             if was.iter().any(|w| w.name == i.name) {
                 continue;
             }
-            let filled = i.default.is_some() || matches!(i.ty, FieldType::Option { .. });
-            let how = match (&i.default, filled) {
-                (Some(_), _) => "with a default",
-                (None, true) => "as an optional field",
-                (None, false) => "without a default",
+            let (filled, how) = match columns.and_then(|cs| cs.iter().find(|c| c.name == i.name)) {
+                Some(c) if !c.required => (true, "as a column that a value may lack"),
+                Some(_) => (false, "as a required column"),
+                None => match (&i.default, matches!(i.ty, FieldType::Option { .. })) {
+                    (Some(_), _) => (true, "with a default"),
+                    (None, true) => (true, "as an optional field"),
+                    (None, false) => (false, "without a default"),
+                },
             };
             let name = &i.name;
             self.report(
-                "field_added",
+                if columns.is_some() {
+                    "column_added"
+                } else {
+                    "field_added"
+                },
                 of,
                 if filled {
                     Effect::Form
@@ -616,6 +634,42 @@ mod tests {
             message: message.to_string(),
             effect,
         }
+    }
+
+    /// The declarations of `files::Visits` whose columns are `id` and `extra`.
+    fn visits(extra: &str) -> crate::rules::DocumentSet {
+        let doc = format!(
+            r#"{{"$ir": 1, "namespace": "files", "types": [{{"kind": "table", "name": "Visits", "description": "", "version": 1, "columns": [{{"name": "id", "type": {{"kind": "integer"}}, "description": ""}}{extra}]}}]}}"#
+        );
+        crate::rules::DocumentSet::from(vec![crate::ir::IrDocument::from_json(&doc).unwrap()])
+    }
+
+    #[test]
+    fn an_added_column_keeps_the_meaning_of_a_table_only_where_a_value_may_lack_it() {
+        let q = QualifiedName::parse("files::Visits").unwrap();
+        let was = visits("");
+        let added = |extra: &str| {
+            let c = changes(&q, &was, &visits(extra));
+            assert_eq!(c.len(), 1, "{c:?}");
+            assert_eq!(c[0].code, "column_added");
+            (c[0].effect, c[0].message.clone())
+        };
+        let option = r#", {"name": "extra", "type": {"kind": "option", "inner": {"kind": "character"}}, "description": ""}"#;
+        assert_eq!(
+            added(option),
+            (
+                Effect::Meaning,
+                "`extra` was added as a required column".to_string()
+            )
+        );
+        let lacked = r#", {"name": "extra", "type": {"kind": "character"}, "description": "", "required": false}"#;
+        assert_eq!(
+            added(lacked),
+            (
+                Effect::Form,
+                "`extra` was added as a column that a value may lack".to_string()
+            )
+        );
     }
 
     #[test]

@@ -1501,7 +1501,7 @@ fn value_problems(key: &str, f: &Facts) -> Result<rtemis_r8::diagnostic::Diagnos
         ));
     }
     let admits = match f.named("flags")? {
-        Some(context) => crate::message::flags_closing(&code, &paths, &context),
+        Some(context) => crate::message::flags_closing(&code, &paths, &expected, &context),
         None => None,
     };
     let column_lines = match (f.named("column")?, f.named("column_of")?) {
@@ -2191,6 +2191,7 @@ fn worded_record(key: &str, f: &Facts) -> Result<rtemis_r8::diagnostic::Diagnost
         "value_problems_option" => return value_problems(key, f),
         "value_problems_argument" => return value_problems(key, f),
         "value_problems_result" => return value_problems(key, f),
+        "value_problems_file" => return value_problems(key, f),
         "r8preview_call" => {
             return Ok(Diagnostic::refusal(
                 &PreviewCall {

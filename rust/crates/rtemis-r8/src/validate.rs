@@ -170,6 +170,21 @@ pub enum Converted {
     /// A table given in a form of the host other than a plain data frame,
     /// stored as a data frame of its columns (`stored_as_data_frame`).
     DataFrame(crate::access::HostTable),
+    /// `count` dates or date-times of classes other than those of their
+    /// stored form, stored with its classes (`class_dropped` for a subclass
+    /// dropped, `class_reordered` for the classes in another order); held as
+    /// integers and stored as doubles where `integers`, a change of storage
+    /// that this change states. spec: R8/class-system#validation
+    Class {
+        /// The number of items.
+        count: u64,
+        /// What the items are.
+        of: Items,
+        /// The classes given and those stored.
+        class: crate::access::HeldClass,
+        /// Whether the items were held as integers.
+        integers: bool,
+    },
 }
 
 impl Converted {
@@ -186,7 +201,8 @@ impl Converted {
             Converted::Integers { count }
             | Converted::Doubles { count, .. }
             | Converted::Map { count, .. }
-            | Converted::Rounded { count } => Some(*count),
+            | Converted::Rounded { count }
+            | Converted::Class { count, .. } => Some(*count),
             Converted::Levels { .. }
             | Converted::Attributes { .. }
             | Converted::Member
@@ -1198,12 +1214,12 @@ impl<'l> Validator<'l, '_> {
                 }
             }
             FieldType::Integer(c) => match v.integer() {
-                Ok(x) if c.admits(x) => self.storage(ft, v.storage(), 1, path),
+                Ok(x) if c.admits(x) => self.storage(ft, v, 1, path),
                 Ok(x) => self.integer(c, x, path),
                 Err(f) => self.as_noun("an integer", |s| s.form(f, path)),
             },
             FieldType::Double(c) => match v.double() {
-                Ok(x) if c.admits(x) => self.storage(ft, v.storage(), 1, path),
+                Ok(x) if c.admits(x) => self.storage(ft, v, 1, path),
                 Ok(x) => self.double(c, x, path),
                 Err(f) => self.as_noun("a number", |s| s.form(f, path)),
             },
@@ -1219,7 +1235,7 @@ impl<'l> Validator<'l, '_> {
             FieldType::Date => match v.date() {
                 Ok(d) => {
                     self.date(d, path);
-                    self.storage(ft, v.storage(), 1, path);
+                    self.storage(ft, v, 1, path);
                 }
                 Err(f) => self.form(f, path),
             },
@@ -1231,7 +1247,7 @@ impl<'l> Validator<'l, '_> {
                     self.zone(zone.as_deref(), v, path);
                     self.datetime(m, path);
                     self.microseconds(v, 1, path, true, *round_to_microsecond);
-                    self.storage(ft, v.storage(), 1, path);
+                    self.storage(ft, v, 1, path);
                 }
                 Err(f) => self.form(f, path),
             },
@@ -1241,14 +1257,14 @@ impl<'l> Validator<'l, '_> {
                 Ok(m) => {
                     self.datetime(m, path);
                     self.microseconds(v, 1, path, true, *round_to_microsecond);
-                    self.storage(ft, v.storage(), 1, path);
+                    self.storage(ft, v, 1, path);
                 }
                 Err(f) => self.form(f, path),
             },
             FieldType::CivilDatetime => match v.civil_datetime() {
                 Ok(m) => {
                     self.civil_datetime(m, path);
-                    self.storage(ft, v.storage(), 1, path);
+                    self.storage(ft, v, 1, path);
                 }
                 Err(f) => self.form(f, path),
             },
@@ -1366,7 +1382,7 @@ impl<'l> Validator<'l, '_> {
         {
             self.microseconds(v, n, path, false, *round_to_microsecond);
         }
-        self.storage(inner, v.storage(), n, path);
+        self.storage(inner, v, n, path);
     }
 
     /// Checks items `0..n` of a sequence of `element`. `cells_optional`
@@ -1593,8 +1609,8 @@ impl<'l> Validator<'l, '_> {
                     self.change("stored_as_map", path, c);
                     true
                 }
-                (false, held) => {
-                    self.storage(inner, held, n, path);
+                (false, _) => {
+                    self.storage(inner, v, n, path);
                     false
                 }
                 _ => false,
@@ -1913,8 +1929,37 @@ impl<'l> Validator<'l, '_> {
     /// each item as its type's; the change keeps every value. An integer type
     /// of `whole_doubles` and a double type of `integers` declare their
     /// change, which is no change to report. spec: R8/class-system#validation
-    fn storage(&mut self, inner: &FieldType, held: Option<Storage>, n: usize, path: &P) {
+    ///
+    /// A date or a date-time whose host form carries other classes than its
+    /// stored form ([`Access::held_class`]) is one change, which states its
+    /// storage too: `class_dropped` for a subclass, `class_reordered` for the
+    /// classes in another order.
+    fn storage<'a, A: Access<'a>>(&mut self, inner: &FieldType, v: A, n: usize, path: &P) {
         let count = n as u64;
+        let held = v.storage();
+        if let Some(class) = v.held_class(inner) {
+            let of = match inner {
+                FieldType::Date => Items::Dates,
+                FieldType::CivilDatetime => Items::CivilDateTimes,
+                _ => Items::DateTimes,
+            };
+            let code = if class.reordered() {
+                "class_reordered"
+            } else {
+                "class_dropped"
+            };
+            let integers = held == Some(Storage::Integers);
+            return self.change(
+                code,
+                path,
+                Converted::Class {
+                    count,
+                    of,
+                    class,
+                    integers,
+                },
+            );
+        }
         match (inner, held) {
             (FieldType::Integer(t), Some(Storage::Doubles)) if !t.whole_doubles => {
                 self.change("stored_as_integer", path, Converted::Integers { count });
@@ -2227,14 +2272,11 @@ impl<'l> Validator<'l, '_> {
                     let i = start + j;
                     match c {
                         MISSING_CODE if cells_optional => {}
-                        // A missing cell of a factor of stated or open levels.
-                        MISSING_CODE => self.report(
-                            "type_mismatch",
-                            &P::Idx(cell_base, i),
-                            Problem::Present,
-                            None,
-                            None,
-                        ),
+                        // A missing cell of a factor of stated or open levels
+                        // is a missing value, as of every kind, at the cell:
+                        // its index, or its code's index under `codes`, which
+                        // a host's message names as its row.
+                        MISSING_CODE => self.missing(&P::Idx(cell_base, i)),
                         0 if reported => {}
                         c if (c as u32).wrapping_sub(1) < k as u32 => {
                             if !all_known && !known[c as usize - 1] {

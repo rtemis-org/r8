@@ -97,6 +97,28 @@ pub enum TableMeta {
     Key(Vec<String>),
 }
 
+/// The classes of a host form of a date or a date-time that differ from those
+/// of its stored form ([`Access::held_class`]): R's `c("POSIXt", "POSIXct")`,
+/// the stored form's classes in another order (`class_reordered`), or a
+/// subclass before them, such as `data.table`'s `c("IDate", "Date")`
+/// (`class_dropped`). The stored form keeps every item and takes its own
+/// classes. spec: R8/class-system#validation
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HeldClass {
+    /// The host form's classes, in the host's order.
+    pub given: Vec<String>,
+    /// The stored form's classes, in their order.
+    pub stored: Vec<String>,
+}
+
+impl HeldClass {
+    /// Whether the classes given are those of the stored form in another
+    /// order, so that the stored form drops none of them.
+    pub fn reordered(&self) -> bool {
+        self.given.len() == self.stored.len() && self.given.iter().all(|c| self.stored.contains(c))
+    }
+}
+
 /// What the host form of a `type_json()` value holds beyond the JSON value
 /// ([`Access::json`]): the validator refuses the attributes of an item
 /// (`r_attributes`), or records their removal under
@@ -716,6 +738,14 @@ pub trait Access<'a>: Copy + 'a {
     fn datetime_zone(self) -> Option<HostZone<'a>> {
         None
     }
+    /// Whether the host form of a date-time, or of a sequence of date-times,
+    /// whose zone is unset states no zone at all, as an R `POSIXct` without
+    /// `tzone`, where another states an empty one, `tzone = ""`. A `.r8d`
+    /// file records the difference ([`crate::r8d::Form`]). `false` for a form
+    /// without such a statement, as JSON.
+    fn datetime_zone_unstated(self) -> bool {
+        false
+    }
     /// A `type_raw()` value in its host form.
     fn raw(self) -> Read<()>;
     /// The bytes of a `type_raw()` value.
@@ -945,6 +975,15 @@ pub trait Access<'a>: Copy + 'a {
     /// of one storage, such as JSON, and for an item of a sequence, whose
     /// sequence reports it.
     fn storage(self) -> Option<Storage> {
+        None
+    }
+
+    /// The classes of the host form of a value of the date or date-time type
+    /// `ft` where they differ from those of its stored form ([`HeldClass`]):
+    /// R's whole vectors. `None` for a form of the stored form's classes, for
+    /// a host without classes, such as JSON, and for an item of a sequence,
+    /// whose sequence reports them.
+    fn held_class(self, _ft: &FieldType) -> Option<HeldClass> {
         None
     }
 

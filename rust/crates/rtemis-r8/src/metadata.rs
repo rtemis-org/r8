@@ -252,6 +252,144 @@ pub fn saved_column_difference(
     }
 }
 
+/// The columns of `names` by their place in a value of the table `def`: the
+/// declared ones in declaration order, then the others in the order given.
+/// spec: R8/class-system#table-metadata
+pub fn placed(def: &TableDef, names: &[&str]) -> Vec<usize> {
+    if def.columns.is_empty() {
+        return (0..names.len()).collect();
+    }
+    let at: HashMap<&str, usize> = names.iter().enumerate().map(|(i, n)| (*n, i)).collect();
+    let mut out: Vec<usize> = def
+        .columns
+        .iter()
+        .filter_map(|c| at.get(c.name.as_str()).copied())
+        .collect();
+    let declared: std::collections::HashSet<&str> =
+        def.columns.iter().map(|c| c.name.as_str()).collect();
+    out.extend((0..names.len()).filter(|&i| !declared.contains(names[i])));
+    out
+}
+
+/// Whether the columns that `held` admits hold each required column of `def`
+/// and each declared column that a rule of `def` reads; `held` is asked only
+/// where `def` declares a required column or a rule.
+/// spec: R8/class-system#a-tables-own-rules
+pub fn satisfies(def: &TableDef, held: &dyn Fn(&str) -> bool) -> bool {
+    def.columns
+        .iter()
+        .all(|c| !c.required || held(c.name.as_str()))
+        && def.rules.iter().all(|r| {
+            let mut read = crate::rules::reads(&r.invariant);
+            if let Some(w) = &r.when {
+                read.extend(crate::rules::reads(w));
+            }
+            read.iter()
+                .all(|n| held(n.as_str()) || !def.columns.iter().any(|c| c.name.as_str() == n))
+        })
+}
+
+/// The unit and the description that the declaration of the column `c` states,
+/// as the facts of a column that no type declares.
+pub fn declared_facts(c: &crate::ir::ColumnDef) -> ColumnFacts {
+    ColumnFacts {
+        unit: c.unit.as_deref().map(str::to_string),
+        description: (!c.description.is_empty()).then(|| c.description.to_string()),
+        ..Default::default()
+    }
+}
+
+/// The facts `f` of one column, whose fact `of` names the column that `to`
+/// gives for it, or none where `to` gives `None`.
+pub fn retarget(f: Option<&ColumnFacts>, to: &dyn Fn(&str) -> Option<String>) -> ColumnFacts {
+    let mut f = f.cloned().unwrap_or_default();
+    f.of = f.of.as_deref().and_then(to);
+    f
+}
+
+/// `meta` with the fact `of` of each column naming the column that `to` gives
+/// for it, or none where `to` gives `None`; `meta` itself where no column has
+/// facts.
+pub fn retargeted(meta: TableMetadata, to: &dyn Fn(&str) -> Option<String>) -> TableMetadata {
+    if !meta.has_facts() {
+        return meta;
+    }
+    meta.map_facts(|_, f| retarget(f, to))
+}
+
+/// The value that keeps some columns of a value of a table type, as a select
+/// gives it ([`select`]).
+#[derive(Debug, Clone)]
+pub struct Selected {
+    /// Whether the value keeps the type, or becomes a raven: a value that
+    /// lacks a required column of its type, or a declared column that a rule
+    /// of its type reads, is a raven.
+    pub keeps_type: bool,
+    /// The columns kept, each by its place among the positions asked for, in
+    /// the order of the value ([`placed`]).
+    pub order: Vec<usize>,
+    /// The value's metadata, in that order.
+    pub meta: TableMetadata,
+    /// The rules of the value before those whose columns it lacks are dropped.
+    pub rules: Vec<RuleDef>,
+    /// The rules dropped, as [`TableMetadata::split_rules`] gives them.
+    pub dropped: Vec<(usize, Vec<String>)>,
+}
+
+/// The value of the columns at `at`, 0-based, of a value of the table `def`
+/// whose columns are `names` and whose metadata is `meta`: of the type `def`
+/// where the columns kept satisfy it ([`satisfies`]), and otherwise a raven,
+/// of the declaration `raven`, which keeps the declared types of the columns
+/// of `def` as stored types, with the unit and the description of their
+/// declarations, and the rules of `def` as its own. A fact `of` that names a
+/// column not kept is dropped, and so is a rule that reads one.
+/// spec: R8/class-system#a-tables-own-rules
+pub fn select(
+    def: &TableDef,
+    raven: &TableDef,
+    names: &[&str],
+    meta: &TableMetadata,
+    at: &[usize],
+) -> Selected {
+    let kept: Vec<&str> = at.iter().map(|&i| names[i]).collect();
+    let set: std::collections::HashSet<&str> = kept.iter().copied().collect();
+    let keeps_type = satisfies(def, &|n| set.contains(n));
+    let to = if keeps_type { def } else { raven };
+    let order = placed(to, &kept);
+    let composed = meta.compose(
+        order
+            .iter()
+            .map(|&k| {
+                let name = kept[k];
+                if to.columns.iter().any(|c| c.name.as_str() == name) {
+                    return Part::new(None, ColumnFacts::default());
+                }
+                match def.columns.iter().find(|c| c.name.as_str() == name) {
+                    Some(c) => Part::new(Some(c.ty.clone()), declared_facts(c)),
+                    None => Part::At(at[k]),
+                }
+            })
+            .collect(),
+    );
+    let composed = retargeted(composed, &|t| set.contains(t).then(|| t.to_string()));
+    // A raven made from a value of a named type keeps the type's rules among
+    // its own.
+    let composed = if !keeps_type && !def.rules.is_empty() {
+        composed.with_rules(meta.rules_with_type(def))
+    } else {
+        composed
+    };
+    let rules = composed.rules().to_vec();
+    let (meta, dropped) = composed.split_rules(|n| set.contains(n));
+    Selected {
+        keeps_type,
+        order,
+        meta,
+        rules,
+        dropped,
+    }
+}
+
 /// A column of a table's metadata made from another table's
 /// ([`TableMetadata::compose`]). A part takes two words, its own column
 /// behind a box, so that the parts of a table of thousands of columns, most

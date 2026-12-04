@@ -1,0 +1,515 @@
+{
+  "$corpus": 1,
+  "description": "A `.r8d` file read: its type, rows, and columns, each cell as the buffer holds it; every file read writes again to the same bytes, and a damaged file is refused with its code.",
+  "cases": [
+    {
+      "id": "read-visits-of-every-kind",
+      "description": "The file of the write case `visits-of-every-kind`, read back.",
+      "op": "r8d_read",
+      "input": {
+        "bytes": "iVI4RA0KGgoBAAAADQAAAAEAAAACAAAAAwAAAAEAAAAAAACAAgAAAAAAAAAAiNNAogcAAAAA8H8AAAAAQIjTQAAAAAAAAAAAogcAAAAA8H8AAAAAAAD4PwAAAAAAAPQ/ogcAAAAA8H8AAAAAAAAAAAIBYgFhAQAAAAAAAIACAAAAAQIAAAAAAAAAAAAAAAAAAAAAgACgKOLr////BWZpbGVzBlZpc2l0cwEFZmlsZXMCBlZpc2l0cwABAAkCaWQAAQECAAAEc2l0ZQARBwACBW5vcnRoBXNvdXRoAAAEc2VlbgARBQAAAmF0ABEGAQNVVEMAAARkb3NlIBECAQAAAAAAAAAAAAJtZwAEbm90ZQARAwAAAARmbGFnABEAAAAEd2hlbgARGQAAA2FybQARAwAAAgAAAAADCAJpZAEEc2l0ZQcEc2VlbgQCYXQFBGRvc2UCBG5vdGUDBGZsYWcABHdoZW4GCAAAAAwaEkvqDLCX1MsYhzVvBhjC66eZGFCNISsRqs7ciAPqAWDiGNWL8xj1AAAAAAAAAKGsaXCJUjhEDQoaCg=="
+      },
+      "expect": {
+        "type": "files::Visits",
+        "rows": 3,
+        "columns": [
+          {
+            "name": "id",
+            "kind": "integer",
+            "cells": [
+              1,
+              2,
+              3
+            ]
+          },
+          {
+            "name": "site",
+            "kind": "factor",
+            "cells": [
+              "north",
+              null,
+              "south"
+            ]
+          },
+          {
+            "name": "seen",
+            "kind": "date",
+            "storage": "doubles",
+            "cells": [
+              20000.0,
+              null,
+              20001.0
+            ]
+          },
+          {
+            "name": "at",
+            "kind": "posixct",
+            "storage": "doubles",
+            "cells": [
+              0.0,
+              null,
+              1.5
+            ]
+          },
+          {
+            "name": "dose",
+            "kind": "double",
+            "cells": [
+              1.25,
+              null,
+              0.0
+            ]
+          },
+          {
+            "name": "note",
+            "kind": "character",
+            "cells": [
+              "b",
+              null,
+              "a"
+            ]
+          },
+          {
+            "name": "flag",
+            "kind": "logical",
+            "cells": [
+              true,
+              null,
+              false
+            ]
+          },
+          {
+            "name": "when",
+            "kind": "civil_datetime",
+            "cells": [
+              0,
+              null,
+              -86400000000
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "read-raven-of-stored-types",
+      "description": "The file of the write case `raven-of-stored-types`, read back.",
+      "op": "r8d_read",
+      "input": {
+        "bytes": "iVI4RA0KGgoBAAAADQAAAAMAAAAAAACAAgAAAAEAAAAAAAAAAADgPwAAAAAAAPB/AAAAAAAY9UCiBwAAAADwfwVmaWxlcwVSYXZlbgEFZmlsZXMCBVJhdmVuAAEBAAAAAAACBAFuAQVncmFkZQ8BeAIBdAUEAgcBAgNsb3cEaGlnaBEBAQACAQAAAQIBAmNtAAibDprVCHziFcMQLlD5kBDuWIiDZQAAAAAAAACnRVlviVI4RA0KGgo="
+      },
+      "expect": {
+        "type": "files::Raven",
+        "rows": 2,
+        "columns": [
+          {
+            "name": "n",
+            "kind": "integer",
+            "stored": true,
+            "cells": [
+              3,
+              null
+            ]
+          },
+          {
+            "name": "grade",
+            "kind": "factor",
+            "ordered": true,
+            "stored": true,
+            "cells": [
+              "high",
+              "low"
+            ]
+          },
+          {
+            "name": "x",
+            "kind": "double",
+            "unit": "cm",
+            "cells": [
+              0.5,
+              "Infinity"
+            ]
+          },
+          {
+            "name": "t",
+            "kind": "posixct",
+            "storage": "doubles",
+            "cells": [
+              86400.0,
+              null
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "read-ranges-of-open-columns",
+      "description": "The file of the write case `ranges-of-open-columns`, read back.",
+      "op": "r8d_read",
+      "input": {
+        "bytes": "iVI4RA0KGgoBAAAADQAAAAMEY2hyMQRjaHIyBGNoclgBAAAAAQAAAAIAAAAKQXNpYS9Ub2t5bwAAAAAAACRAAAAAAAAANECiBwAAAADwfwAAAAAAAPA/AAAAAAAAAEAAAAAAAAAIQAVmaWxlcwZSYW5nZXMBBWZpbGVzAgZSYW5nZXMAAQECBWNocm9tABcAAAACYXQAERgAAAAAAAAAAwMFY2hyb20HAmF0BQVzY29yZQIDAAAAHOsTqsEjCrsw8BgK/QqxXwAAAAAAAAD9Ds8viVI4RA0KGgo="
+      },
+      "expect": {
+        "type": "files::Ranges",
+        "rows": 3,
+        "columns": [
+          {
+            "name": "chrom",
+            "kind": "factor",
+            "levels": [
+              "chr1",
+              "chr2",
+              "chrX"
+            ],
+            "cells": [
+              "chr1",
+              "chr1",
+              "chr2"
+            ]
+          },
+          {
+            "name": "at",
+            "kind": "posixct",
+            "storage": "doubles",
+            "zone": "Asia/Tokyo",
+            "cells": [
+              10.0,
+              20.0,
+              null
+            ]
+          },
+          {
+            "name": "score",
+            "kind": "double",
+            "cells": [
+              1.0,
+              2.0,
+              3.0
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "read-dates-of-integers",
+      "description": "The file of the write case `dates-of-integers`, read back.",
+      "op": "r8d_read",
+      "input": {
+        "bytes": "iVI4RA0KGgoBAAAADQAAAAEAAAAAAACAPAAAAAAAAIAFZmlsZXMFUmF2ZW4BBWZpbGVzAgVSYXZlbgABAQAAAAAAAgIBZBQBdBUCAREGAQNVVEMAAQAACNX04kcIaGOO5EEAAAAAAAAA9D68+YlSOEQNChoK"
+      },
+      "expect": {
+        "type": "files::Raven",
+        "rows": 2,
+        "columns": [
+          {
+            "name": "d",
+            "kind": "date",
+            "storage": "integers",
+            "cells": [
+              1,
+              null
+            ]
+          },
+          {
+            "name": "t",
+            "kind": "posixct",
+            "storage": "integers",
+            "stored": true,
+            "cells": [
+              60,
+              null
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "read-no-rows",
+      "description": "The file of the write case `no-rows`, read back.",
+      "op": "r8d_read",
+      "input": {
+        "bytes": "iVI4RA0KGgoBAAAADQAAAAAFZmlsZXMFUmF2ZW4BBWZpbGVzAgVSYXZlbgABAQAAAAAAAAEBcwMBAAAAAVFTfVIwAAAAAAAAACccCduJUjhEDQoaCg=="
+      },
+      "expect": {
+        "type": "files::Raven",
+        "rows": 0,
+        "columns": [
+          {
+            "name": "s",
+            "kind": "character",
+            "cells": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "read-no-columns",
+      "description": "The file of the write case `no-columns`, read back.",
+      "op": "r8d_read",
+      "input": {
+        "bytes": "iVI4RA0KGgoBAAAADQAAAAVmaWxlcwVSYXZlbgEFZmlsZXMCBVJhdmVuAAEBAAAAAAAFAAAAAAAoAAAAAAAAAEYXf06JUjhEDQoaCg=="
+      },
+      "expect": {
+        "type": "files::Raven",
+        "rows": 5,
+        "columns": []
+      }
+    },
+    {
+      "id": "not-a-file-of-r8",
+      "description": "Bytes without the magic of `.r8d`.",
+      "op": "r8d_read",
+      "input": {
+        "bytes": "bmFtZSxhZ2UKYW5uLDQwCg=="
+      },
+      "expect": {
+        "refused": "r8d_magic"
+      }
+    },
+    {
+      "id": "a-declaration-record",
+      "description": "A declaration record is named as one.",
+      "op": "r8d_read",
+      "input": {
+        "bytes": "UjhEAA0FMC43LjAAAAAAAAAAAA=="
+      },
+      "expect": {
+        "refused": "r8d_record"
+      }
+    },
+    {
+      "id": "a-metadata-record",
+      "description": "The record of a table's metadata is named as one.",
+      "op": "r8d_read",
+      "input": {
+        "bytes": "UjhNAA0AAAAAAAAAAA=="
+      },
+      "expect": {
+        "refused": "r8d_record"
+      }
+    },
+    {
+      "id": "another-layout",
+      "description": "A file of another layout.",
+      "op": "r8d_read",
+      "input": {
+        "bytes": "iVI4RA0KGgoCAAAADQAAAAVmaWxlcwVSYXZlbgEFZmlsZXMCBVJhdmVuAAEBAAAAAAAFAAAAAAAoAAAAAAAAAEYXf06JUjhEDQoaCg=="
+      },
+      "expect": {
+        "refused": "r8d_version"
+      }
+    },
+    {
+      "id": "another-format",
+      "description": "A file of another record format.",
+      "op": "r8d_read",
+      "input": {
+        "bytes": "iVI4RA0KGgoBAAAADAAAAAVmaWxlcwVSYXZlbgEFZmlsZXMCBVJhdmVuAAEBAAAAAAAFAAAAAAAoAAAAAAAAAEYXf06JUjhEDQoaCg=="
+      },
+      "expect": {
+        "refused": "r8d_version"
+      }
+    },
+    {
+      "id": "cut-short",
+      "description": "A file cut before the end of its trailer.",
+      "op": "r8d_read",
+      "input": {
+        "bytes": "iVI4RA0KGgoBAAAADQAAAAVmaWxlcwVSYXZlbgEFZmlsZXMCBVJhdmVuAAEBAAAAAAAFAAAAAAAoAAAAAAAAAEYXf06JUjhEDQ=="
+      },
+      "expect": {
+        "refused": "r8d_truncated"
+      }
+    },
+    {
+      "id": "head-alone",
+      "description": "A file of its head alone.",
+      "op": "r8d_read",
+      "input": {
+        "bytes": "iVI4RA0KGgoBAAAADQAAAA=="
+      },
+      "expect": {
+        "refused": "r8d_truncated"
+      }
+    },
+    {
+      "id": "damaged-footer",
+      "description": "A footer that does not match its checksum.",
+      "op": "r8d_read",
+      "input": {
+        "bytes": "iVI4RA0KGgoBAAAADQAAAAVmaWxlcwVSYXZlbgEFZmlsZXMCBVJhdmVuAAEBAAAAAAAGAAAAAAAoAAAAAAAAAEYXf06JUjhEDQoaCg=="
+      },
+      "expect": {
+        "refused": "r8d_checksum"
+      }
+    },
+    {
+      "id": "damaged-cells",
+      "description": "Cells that do not match their checksum.",
+      "op": "r8d_read",
+      "input": {
+        "bytes": "iVI4RA0KGgoBAAAADQAAAAkAAAACAAAAAwAAAAEAAAAAAACAAgAAAAAAAAAAiNNAogcAAAAA8H8AAAAAQIjTQAAAAAAAAAAAogcAAAAA8H8AAAAAAAD4PwAAAAAAAPQ/ogcAAAAA8H8AAAAAAAAAAAIBYgFhAQAAAAAAAIACAAAAAQIAAAAAAAAAAAAAAAAAAAAAgACgKOLr////BWZpbGVzBlZpc2l0cwEFZmlsZXMCBlZpc2l0cwABAAkCaWQAAQECAAAEc2l0ZQARBwACBW5vcnRoBXNvdXRoAAAEc2VlbgARBQAAAmF0ABEGAQNVVEMAAARkb3NlIBECAQAAAAAAAAAAAAJtZwAEbm90ZQARAwAAAARmbGFnABEAAAAEd2hlbgARGQAAA2FybQARAwAAAgAAAAADCAJpZAEEc2l0ZQcEc2VlbgQCYXQFBGRvc2UCBG5vdGUDBGZsYWcABHdoZW4GCAAAAAwaEkvqDLCX1MsYhzVvBhjC66eZGFCNISsRqs7ciAPqAWDiGNWL8xj1AAAAAAAAAKGsaXCJUjhEDQoaCg=="
+      },
+      "expect": {
+        "refused": "r8d_checksum"
+      }
+    },
+    {
+      "id": "a-logical-of-3",
+      "description": "A logical byte other than 0, 1, and 2.",
+      "op": "r8d_read",
+      "input": {
+        "bytes": "iVI4RA0KGgoBAAAADQAAAAEAAAACAAAAAwAAAAEAAAAAAACAAgAAAAAAAAAAiNNAogcAAAAA8H8AAAAAQIjTQAAAAAAAAAAAogcAAAAA8H8AAAAAAAD4PwAAAAAAAPQ/ogcAAAAA8H8AAAAAAAAAAAIBYgFhAQAAAAAAAIACAAAAAwIAAAAAAAAAAAAAAAAAAAAAgACgKOLr////BWZpbGVzBlZpc2l0cwEFZmlsZXMCBlZpc2l0cwABAAkCaWQAAQECAAAEc2l0ZQARBwACBW5vcnRoBXNvdXRoAAAEc2VlbgARBQAAAmF0ABEGAQNVVEMAAARkb3NlIBECAQAAAAAAAAAAAAJtZwAEbm90ZQARAwAAAARmbGFnABEAAAAEd2hlbgARGQAAA2FybQARAwAAAgAAAAADCAJpZAEEc2l0ZQcEc2VlbgQCYXQFBGRvc2UCBG5vdGUDBGZsYWcABHdoZW4GCAAAAAwaEkvqDLCX1MsYhzVvBhjC66eZGFCNISsRqs7ciAPnUw+tGNWL8xj1AAAAAAAAAMEEihKJUjhEDQoaCg=="
+      },
+      "expect": {
+        "refused": "r8d_cells"
+      }
+    },
+    {
+      "id": "a-code-outside-the-levels",
+      "description": "A code of a fixed factor beyond its levels.",
+      "op": "r8d_read",
+      "input": {
+        "bytes": "iVI4RA0KGgoBAAAADQAAAAEAAAACAAAAAwAAAAEAAAAAAACAAwAAAAAAAAAAiNNAogcAAAAA8H8AAAAAQIjTQAAAAAAAAAAAogcAAAAA8H8AAAAAAAD4PwAAAAAAAPQ/ogcAAAAA8H8AAAAAAAAAAAIBYgFhAQAAAAAAAIACAAAAAQIAAAAAAAAAAAAAAAAAAAAAgACgKOLr////BWZpbGVzBlZpc2l0cwEFZmlsZXMCBlZpc2l0cwABAAkCaWQAAQECAAAEc2l0ZQARBwACBW5vcnRoBXNvdXRoAAAEc2VlbgARBQAAAmF0ABEGAQNVVEMAAARkb3NlIBECAQAAAAAAAAAAAAJtZwAEbm90ZQARAwAAAARmbGFnABEAAAAEd2hlbgARGQAAA2FybQARAwAAAgAAAAADCAJpZAEEc2l0ZQcEc2VlbgQCYXQFBGRvc2UCBG5vdGUDBGZsYWcABHdoZW4GCAAAAAwaEkvqDAg9kRYYhzVvBhjC66eZGFCNISsRqs7ciAPqAWDiGNWL8xj1AAAAAAAAAIEM5jOJUjhEDQoaCg=="
+      },
+      "expect": {
+        "refused": "r8d_cells"
+      }
+    },
+    {
+      "id": "texts-out-of-order",
+      "description": "A dictionary of texts out of the order of first use.",
+      "op": "r8d_read",
+      "input": {
+        "bytes": "iVI4RA0KGgoBAAAADQAAAAEAAAACAAAAAwAAAAEAAAAAAACAAgAAAAAAAAAAiNNAogcAAAAA8H8AAAAAQIjTQAAAAAAAAAAAogcAAAAA8H8AAAAAAAD4PwAAAAAAAPQ/ogcAAAAA8H8AAAAAAAAAAAIBYgFhAgAAAAAAAIABAAAAAQIAAAAAAAAAAAAAAAAAAAAAgACgKOLr////BWZpbGVzBlZpc2l0cwEFZmlsZXMCBlZpc2l0cwABAAkCaWQAAQECAAAEc2l0ZQARBwACBW5vcnRoBXNvdXRoAAAEc2VlbgARBQAAAmF0ABEGAQNVVEMAAARkb3NlIBECAQAAAAAAAAAAAAJtZwAEbm90ZQARAwAAAARmbGFnABEAAAAEd2hlbgARGQAAA2FybQARAwAAAgAAAAADCAJpZAEEc2l0ZQcEc2VlbgQCYXQFBGRvc2UCBG5vdGUDBGZsYWcABHdoZW4GCAAAAAwaEkvqDLCX1MsYhzVvBhjC66eZGFCNISsRwztsuQPqAWDiGNWL8xj1AAAAAAAAAM0mIReJUjhEDQoaCg=="
+      },
+      "expect": {
+        "refused": "r8d_cells"
+      }
+    },
+    {
+      "id": "a-text-unused",
+      "description": "A dictionary of texts with an entry that no cell uses.",
+      "op": "r8d_read",
+      "input": {
+        "bytes": "iVI4RA0KGgoBAAAADQAAAAEAAAACAAAAAwAAAAEAAAAAAACAAgAAAAAAAAAAiNNAogcAAAAA8H8AAAAAQIjTQAAAAAAAAAAAogcAAAAA8H8AAAAAAAD4PwAAAAAAAPQ/ogcAAAAA8H8AAAAAAAAAAAIBYgFhAQAAAAAAAIABAAAAAQIAAAAAAAAAAAAAAAAAAAAAgACgKOLr////BWZpbGVzBlZpc2l0cwEFZmlsZXMCBlZpc2l0cwABAAkCaWQAAQECAAAEc2l0ZQARBwACBW5vcnRoBXNvdXRoAAAEc2VlbgARBQAAAmF0ABEGAQNVVEMAAARkb3NlIBECAQAAAAAAAAAAAAJtZwAEbm90ZQARAwAAAARmbGFnABEAAAAEd2hlbgARGQAAA2FybQARAwAAAgAAAAADCAJpZAEEc2l0ZQcEc2VlbgQCYXQFBGRvc2UCBG5vdGUDBGZsYWcABHdoZW4GCAAAAAwaEkvqDLCX1MsYhzVvBhjC66eZGFCNISsRk0f+6gPqAWDiGNWL8xj1AAAAAAAAANyq0mGJUjhEDQoaCg=="
+      },
+      "expect": {
+        "refused": "r8d_cells"
+      }
+    },
+    {
+      "id": "a-text-twice",
+      "description": "A dictionary of texts that holds a text twice.",
+      "op": "r8d_read",
+      "input": {
+        "bytes": "iVI4RA0KGgoBAAAADQAAAAEAAAACAAAAAwAAAAEAAAAAAACAAgAAAAAAAAAAiNNAogcAAAAA8H8AAAAAQIjTQAAAAAAAAAAAogcAAAAA8H8AAAAAAAD4PwAAAAAAAPQ/ogcAAAAA8H8AAAAAAAAAAAIBYgFiAQAAAAAAAIACAAAAAQIAAAAAAAAAAAAAAAAAAAAAgACgKOLr////BWZpbGVzBlZpc2l0cwEFZmlsZXMCBlZpc2l0cwABAAkCaWQAAQECAAAEc2l0ZQARBwACBW5vcnRoBXNvdXRoAAAEc2VlbgARBQAAAmF0ABEGAQNVVEMAAARkb3NlIBECAQAAAAAAAAAAAAJtZwAEbm90ZQARAwAAAARmbGFnABEAAAAEd2hlbgARGQAAA2FybQARAwAAAgAAAAADCAJpZAEEc2l0ZQcEc2VlbgQCYXQFBGRvc2UCBG5vdGUDBGZsYWcABHdoZW4GCAAAAAwaEkvqDLCX1MsYhzVvBhjC66eZGFCNISsRBYaq2QPqAWDiGNWL8xj1AAAAAAAAAEEbKpKJUjhEDQoaCg=="
+      },
+      "expect": {
+        "refused": "r8d_cells"
+      }
+    },
+    {
+      "id": "a-civil-date-time-out-of-range",
+      "description": "A civil date-time beyond the range of a date-time.",
+      "op": "r8d_read",
+      "input": {
+        "bytes": "iVI4RA0KGgoBAAAADQAAAAEAAAACAAAAAwAAAAEAAAAAAACAAgAAAAAAAAAAiNNAogcAAAAA8H8AAAAAQIjTQAAAAAAAAAAAogcAAAAA8H8AAAAAAAD4PwAAAAAAAPQ/ogcAAAAA8H8AAAAAAAAAAAIBYgFhAQAAAAAAAIACAAAAAQIAAAAAAAAAAAAAAAAAAAAAEACgKOLr////BWZpbGVzBlZpc2l0cwEFZmlsZXMCBlZpc2l0cwABAAkCaWQAAQECAAAEc2l0ZQARBwACBW5vcnRoBXNvdXRoAAAEc2VlbgARBQAAAmF0ABEGAQNVVEMAAARkb3NlIBECAQAAAAAAAAAAAAJtZwAEbm90ZQARAwAAAARmbGFnABEAAAAEd2hlbgARGQAAA2FybQARAwAAAgAAAAADCAJpZAEEc2l0ZQcEc2VlbgQCYXQFBGRvc2UCBG5vdGUDBGZsYWcABHdoZW4GCAAAAAwaEkvqDLCX1MsYhzVvBhjC66eZGFCNISsRqs7ciAPqAWDiGOEdkMv1AAAAAAAAAPpbxmuJUjhEDQoaCg=="
+      },
+      "expect": {
+        "refused": "r8d_cells"
+      }
+    },
+    {
+      "id": "an-open-level-twice",
+      "description": "An open factor whose dictionary holds a level twice.",
+      "op": "r8d_read",
+      "input": {
+        "bytes": "iVI4RA0KGgoBAAAADQAAAAMEY2hyMQRjaHIxBGNoclgBAAAAAQAAAAIAAAAKQXNpYS9Ub2t5bwAAAAAAACRAAAAAAAAANECiBwAAAADwfwAAAAAAAPA/AAAAAAAAAEAAAAAAAAAIQAVmaWxlcwZSYW5nZXMBBWZpbGVzAgZSYW5nZXMAAQECBWNocm9tABcAAAACYXQAERgAAAAAAAAAAwMFY2hyb20HAmF0BQVzY29yZQIDAAAAHJYVEdAjCrsw8BgK/QqxXwAAAAAAAACgfyRpiVI4RA0KGgo="
+      },
+      "expect": {
+        "refused": "r8d_cells"
+      }
+    },
+    {
+      "id": "a-zone-outside-the-database",
+      "description": "An open date-time in a zone that the IANA database does not hold reads with its zone, as a value holds it.",
+      "op": "r8d_read",
+      "input": {
+        "bytes": "iVI4RA0KGgoBAAAADQAAAAMEY2hyMQRjaHIyBGNoclgBAAAAAQAAAAIAAAAKQXNpYS9Ub2tpbwAAAAAAACRAAAAAAAAANECiBwAAAADwfwAAAAAAAPA/AAAAAAAAAEAAAAAAAAAIQAVmaWxlcwZSYW5nZXMBBWZpbGVzAgZSYW5nZXMAAQECBWNocm9tABcAAAACYXQAERgAAAAAAAAAAwMFY2hyb20HAmF0BQVzY29yZQIDAAAAHOsTqsEjGBYAIRgK/QqxXwAAAAAAAAAvgX44iVI4RA0KGgo="
+      },
+      "expect": {
+        "type": "files::Ranges",
+        "rows": 3,
+        "columns": [
+          {
+            "name": "chrom",
+            "kind": "factor",
+            "levels": [
+              "chr1",
+              "chr2",
+              "chrX"
+            ],
+            "cells": [
+              "chr1",
+              "chr1",
+              "chr2"
+            ]
+          },
+          {
+            "name": "at",
+            "kind": "posixct",
+            "storage": "doubles",
+            "zone": "Asia/Tokio",
+            "cells": [
+              10.0,
+              20.0,
+              null
+            ]
+          },
+          {
+            "name": "score",
+            "kind": "double",
+            "cells": [
+              1.0,
+              2.0,
+              3.0
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "a-form-bit-outside-its-kind",
+      "description": "A column form with the bit of integer storage on a text column.",
+      "op": "r8d_read",
+      "input": {
+        "bytes": "iVI4RA0KGgoBAAAADQAAAAAFZmlsZXMFUmF2ZW4BBWZpbGVzAgVSYXZlbgABAQAAAAAAAAEBcxMBAAAAAVFTfVIwAAAAAAAAADvKvFaJUjhEDQoaCg=="
+      },
+      "expect": {
+        "refused": "r8d_footer"
+      }
+    },
+    {
+      "id": "a-kind-other-than-its-type",
+      "description": "A column of the kind double whose declared type is an integer.",
+      "op": "r8d_read",
+      "input": {
+        "bytes": "iVI4RA0KGgoBAAAADQAAAAEAAAACAAAAAwAAAAEAAAAAAACAAgAAAAAAAAAAiNNAogcAAAAA8H8AAAAAQIjTQAAAAAAAAAAAogcAAAAA8H8AAAAAAAD4PwAAAAAAAPQ/ogcAAAAA8H8AAAAAAAAAAAIBYgFhAQAAAAAAAIACAAAAAQIAAAAAAAAAAAAAAAAAAAAAgACgKOLr////BWZpbGVzBlZpc2l0cwEFZmlsZXMCBlZpc2l0cwABAAkCaWQAAQECAAAEc2l0ZQARBwACBW5vcnRoBXNvdXRoAAAEc2VlbgARBQAAAmF0ABEGAQNVVEMAAARkb3NlIBECAQAAAAAAAAAAAAJtZwAEbm90ZQARAwAAAARmbGFnABEAAAAEd2hlbgARGQAAA2FybQARAwAAAgAAAAADCAJpZAIEc2l0ZQcEc2VlbgQCYXQFBGRvc2UCBG5vdGUDBGZsYWcABHdoZW4GCAAAAAwaEkvqDLCX1MsYhzVvBhjC66eZGFCNISsRqs7ciAPqAWDiGNWL8xj1AAAAAAAAABdZMYaJUjhEDQoaCg=="
+      },
+      "expect": {
+        "refused": "r8d_footer"
+      }
+    },
+    {
+      "id": "a-buffer-of-another-length",
+      "description": "A buffer whose length does not fit its rows.",
+      "op": "r8d_read",
+      "input": {
+        "bytes": "iVI4RA0KGgoBAAAADQAAAAEAAAACAAAAAwAAAAEAAAAAAACAAgAAAAAAAAAAiNNAogcAAAAA8H8AAAAAQIjTQAAAAAAAAAAAogcAAAAA8H8AAAAAAAD4PwAAAAAAAPQ/ogcAAAAA8H8AAAAAAAAAAAIBYgFhAQAAAAAAAIACAAAAAQIAAAAAAAAAAAAAAAAAAAAAgACgKOLr////BWZpbGVzBlZpc2l0cwEFZmlsZXMCBlZpc2l0cwABAAkCaWQAAQECAAAEc2l0ZQARBwACBW5vcnRoBXNvdXRoAAAEc2VlbgARBQAAAmF0ABEGAQNVVEMAAARkb3NlIBECAQAAAAAAAAAAAAJtZwAEbm90ZQARAwAAAARmbGFnABEAAAAEd2hlbgARGQAAA2FybQARAwAAAgAAAAADCAJpZAEEc2l0ZQcEc2VlbgQCYXQFBGRvc2UCBG5vdGUDBGZsYWcABHdoZW4GCAAAAAsaEkvqDLCX1MsYhzVvBhjC66eZGFCNISsRqs7ciAPqAWDiGNWL8xj1AAAAAAAAAJIq8WqJUjhEDQoaCg=="
+      },
+      "expect": {
+        "refused": "r8d_footer"
+      }
+    }
+  ]
+}

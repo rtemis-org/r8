@@ -117,6 +117,10 @@ bench-publish docs="~/Docs/docs-rtemis/src/r/r8" commit=`git rev-parse --short H
 bench-tables *args:
     sh bench/tables/bench.sh {{ args }}
 
+# Run the benchmark of R8's data file (bench/files/) on a release build of the tree and print its tables; `just bench-files quick` runs the tier `quick`; with uncommitted changes, give label=<label> out=<directory>
+bench-files *args:
+    sh bench/files/bench.sh {{ args }}
+
 # Install the release build of R8 into a library for bench-tables-compare; mode=cold builds from an empty Cargo target directory and times it; checks=unchecked builds R8 whose checks of values report no problem, to measure their time
 bench-tables-install library mode="warm" checks="checked":
     sh bench/tables/install.sh {{ library }} {{ mode }} {{ checks }}

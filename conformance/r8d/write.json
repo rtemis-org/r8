@@ -1,0 +1,459 @@
+{
+  "$corpus": 1,
+  "description": "A table value written as a `.r8d` file: the bytes of each kind of column, of stored and declared types, of open columns, and of a table of no rows or no columns; every file written reads back and writes again to the same bytes.",
+  "ir": {
+    "$ir": 1,
+    "namespace": "files",
+    "types": [
+      {
+        "kind": "table",
+        "name": "Raven",
+        "description": "",
+        "version": 1,
+        "columns": [],
+        "open": true
+      },
+      {
+        "kind": "table",
+        "name": "Visits",
+        "description": "",
+        "version": 1,
+        "columns": [
+          {
+            "name": "id",
+            "type": {
+              "kind": "integer",
+              "min": 1
+            },
+            "description": ""
+          },
+          {
+            "name": "site",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "factor",
+                "levels": [
+                  "north",
+                  "south"
+                ]
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "seen",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "date"
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "at",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "posixct",
+                "zone": "UTC"
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "dose",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "double",
+                "min": 0.0
+              }
+            },
+            "description": "",
+            "unit": "mg"
+          },
+          {
+            "name": "note",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "character"
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "flag",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "logical"
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "when",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "civil_datetime"
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "arm",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "character"
+              }
+            },
+            "description": "",
+            "required": false
+          }
+        ]
+      },
+      {
+        "kind": "table",
+        "name": "Ranges",
+        "description": "",
+        "version": 1,
+        "columns": [
+          {
+            "name": "chrom",
+            "type": {
+              "kind": "factor_open"
+            },
+            "description": ""
+          },
+          {
+            "name": "at",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "posixct_open"
+              }
+            },
+            "description": ""
+          }
+        ],
+        "open": true
+      }
+    ]
+  },
+  "cases": [
+    {
+      "id": "visits-of-every-kind",
+      "description": "A value of a closed table of every kind of column, with missing cells; the optional column `arm` is absent.",
+      "op": "r8d_write",
+      "type": "files::Visits",
+      "requires": [
+        "storage",
+        "zone",
+        "factor_levels"
+      ],
+      "input": {
+        "$length": 3,
+        "id": {
+          "$integer": [
+            1,
+            2,
+            3
+          ]
+        },
+        "site": {
+          "$factor": {
+            "levels": [
+              "north",
+              "south"
+            ],
+            "codes": [
+              1,
+              null,
+              2
+            ]
+          }
+        },
+        "seen": {
+          "$date": {
+            "days": [
+              20000,
+              null,
+              20001
+            ],
+            "storage": "doubles"
+          }
+        },
+        "at": {
+          "$datetime": {
+            "seconds": [
+              0,
+              null,
+              1.5
+            ],
+            "zone": "UTC"
+          }
+        },
+        "dose": {
+          "$double": [
+            1.25,
+            null,
+            0
+          ]
+        },
+        "note": [
+          "b",
+          null,
+          "a"
+        ],
+        "flag": [
+          true,
+          null,
+          false
+        ],
+        "when": {
+          "$civil": {
+            "micros": [
+              0,
+              null,
+              -86400000000
+            ]
+          }
+        }
+      },
+      "expect": {
+        "bytes": "iVI4RA0KGgoBAAAADQAAAAEAAAACAAAAAwAAAAEAAAAAAACAAgAAAAAAAAAAiNNAogcAAAAA8H8AAAAAQIjTQAAAAAAAAAAAogcAAAAA8H8AAAAAAAD4PwAAAAAAAPQ/ogcAAAAA8H8AAAAAAAAAAAIBYgFhAQAAAAAAAIACAAAAAQIAAAAAAAAAAAAAAAAAAAAAgACgKOLr////BWZpbGVzBlZpc2l0cwEFZmlsZXMCBlZpc2l0cwABAAkCaWQAAQECAAAEc2l0ZQARBwACBW5vcnRoBXNvdXRoAAAEc2VlbgARBQAAAmF0ABEGAQNVVEMAAARkb3NlIBECAQAAAAAAAAAAAAJtZwAEbm90ZQARAwAAAARmbGFnABEAAAAEd2hlbgARGQAAA2FybQARAwAAAgAAAAADCAJpZAEEc2l0ZQcEc2VlbgQCYXQFBGRvc2UCBG5vdGUDBGZsYWcABHdoZW4GCAAAAAwaEkvqDLCX1MsYhzVvBhjC66eZGFCNISsRqs7ciAPqAWDiGNWL8xj1AAAAAAAAAKGsaXCJUjhEDQoaCg=="
+      }
+    },
+    {
+      "id": "raven-of-stored-types",
+      "description": "A raven whose columns store types other than the defaults of their kinds, an ordered factor, a unit, and a date-time of an unset zone.",
+      "op": "r8d_write",
+      "type": "files::Raven",
+      "requires": [
+        "storage",
+        "zone",
+        "factor_levels"
+      ],
+      "input": {
+        "$length": 2,
+        "n": {
+          "$integer": [
+            3,
+            null
+          ]
+        },
+        "grade": {
+          "$factor": {
+            "levels": [
+              "low",
+              "high"
+            ],
+            "codes": [
+              2,
+              1
+            ],
+            "ordered": true
+          }
+        },
+        "x": [
+          0.5,
+          "Infinity"
+        ],
+        "t": {
+          "$datetime": {
+            "seconds": [
+              86400,
+              null
+            ],
+            "zone": null
+          }
+        },
+        "$columns": {
+          "n": {
+            "kind": "option",
+            "inner": {
+              "kind": "integer",
+              "min": 0
+            }
+          },
+          "grade": {
+            "kind": "factor",
+            "levels": [
+              "low",
+              "high"
+            ],
+            "ordered": true
+          },
+          "x": {
+            "kind": "option",
+            "inner": {
+              "kind": "double",
+              "infinite": true,
+              "nan": true
+            }
+          },
+          "t": {
+            "kind": "option",
+            "inner": {
+              "kind": "posixct"
+            }
+          }
+        },
+        "$facts": {
+          "x": {
+            "unit": "cm"
+          }
+        }
+      },
+      "expect": {
+        "bytes": "iVI4RA0KGgoBAAAADQAAAAMAAAAAAACAAgAAAAEAAAAAAAAAAADgPwAAAAAAAPB/AAAAAAAY9UCiBwAAAADwfwVmaWxlcwVSYXZlbgEFZmlsZXMCBVJhdmVuAAEBAAAAAAACBAFuAQVncmFkZQ8BeAIBdAUEAgcBAgNsb3cEaGlnaBEBAQACAQAAAQIBAmNtAAibDprVCHziFcMQLlD5kBDuWIiDZQAAAAAAAACnRVlviVI4RA0KGgo="
+      }
+    },
+    {
+      "id": "ranges-of-open-columns",
+      "description": "An open factor holds its levels, an unused one included, and an open date-time its zone, with their buffers.",
+      "op": "r8d_write",
+      "type": "files::Ranges",
+      "requires": [
+        "storage",
+        "zone",
+        "factor_levels"
+      ],
+      "input": {
+        "$length": 3,
+        "chrom": {
+          "$factor": {
+            "levels": [
+              "chr1",
+              "chr2",
+              "chrX"
+            ],
+            "codes": [
+              1,
+              1,
+              2
+            ]
+          }
+        },
+        "at": {
+          "$datetime": {
+            "seconds": [
+              10,
+              20,
+              null
+            ],
+            "zone": "Asia/Tokyo"
+          }
+        },
+        "score": {
+          "$double": [
+            1,
+            2,
+            3
+          ]
+        },
+        "$columns": {
+          "score": {
+            "kind": "option",
+            "inner": {
+              "kind": "double",
+              "infinite": true,
+              "nan": true
+            }
+          }
+        }
+      },
+      "expect": {
+        "bytes": "iVI4RA0KGgoBAAAADQAAAAMEY2hyMQRjaHIyBGNoclgBAAAAAQAAAAIAAAAKQXNpYS9Ub2t5bwAAAAAAACRAAAAAAAAANECiBwAAAADwfwAAAAAAAPA/AAAAAAAAAEAAAAAAAAAIQAVmaWxlcwZSYW5nZXMBBWZpbGVzAgZSYW5nZXMAAQECBWNocm9tABcAAAACYXQAERgAAAAAAAAAAwMFY2hyb20HAmF0BQVzY29yZQIDAAAAHOsTqsEjCrsw8BgK/QqxXwAAAAAAAAD9Ds8viVI4RA0KGgo="
+      }
+    },
+    {
+      "id": "dates-of-integers",
+      "description": "Dates and date-times held as integers keep that storage in the column's form.",
+      "op": "r8d_write",
+      "type": "files::Raven",
+      "requires": [
+        "storage",
+        "zone"
+      ],
+      "input": {
+        "$length": 2,
+        "d": {
+          "$date": {
+            "days": [
+              1,
+              null
+            ],
+            "storage": "integers"
+          }
+        },
+        "t": {
+          "$datetime": {
+            "seconds": [
+              60,
+              null
+            ],
+            "zone": "UTC",
+            "storage": "integers"
+          }
+        },
+        "$columns": {
+          "d": {
+            "kind": "option",
+            "inner": {
+              "kind": "date"
+            }
+          },
+          "t": {
+            "kind": "option",
+            "inner": {
+              "kind": "posixct",
+              "zone": "UTC"
+            }
+          }
+        }
+      },
+      "expect": {
+        "bytes": "iVI4RA0KGgoBAAAADQAAAAEAAAAAAACAPAAAAAAAAIAFZmlsZXMFUmF2ZW4BBWZpbGVzAgVSYXZlbgABAQAAAAAAAgIBZBQBdBUCAREGAQNVVEMAAQAACNX04kcIaGOO5EEAAAAAAAAA9D68+YlSOEQNChoK"
+      }
+    },
+    {
+      "id": "no-rows",
+      "description": "A table of no rows holds an empty dictionary for a text column.",
+      "op": "r8d_write",
+      "type": "files::Raven",
+      "input": {
+        "$length": 0,
+        "s": [],
+        "$columns": {
+          "s": {
+            "kind": "option",
+            "inner": {
+              "kind": "character"
+            }
+          }
+        }
+      },
+      "expect": {
+        "bytes": "iVI4RA0KGgoBAAAADQAAAAAFZmlsZXMFUmF2ZW4BBWZpbGVzAgVSYXZlbgABAQAAAAAAAAEBcwMBAAAAAVFTfVIwAAAAAAAAACccCduJUjhEDQoaCg=="
+      }
+    },
+    {
+      "id": "no-columns",
+      "description": "A table of no columns holds its rows in the footer.",
+      "op": "r8d_write",
+      "type": "files::Raven",
+      "input": {
+        "$length": 5
+      },
+      "expect": {
+        "bytes": "iVI4RA0KGgoBAAAADQAAAAVmaWxlcwVSYXZlbgEFZmlsZXMCBVJhdmVuAAEBAAAAAAAFAAAAAAAoAAAAAAAAAEYXf06JUjhEDQoaCg=="
+      }
+    }
+  ]
+}

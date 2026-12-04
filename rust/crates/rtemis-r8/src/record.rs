@@ -186,13 +186,15 @@ impl fmt::Display for RecordError {
 
 impl std::error::Error for RecordError {}
 
-type Res<T> = Result<T, RecordError>;
+pub(crate) type Res<T> = Result<T, RecordError>;
 
 // ---------------------------------------------------------------- CRC-32C
 
-/// The table of the reflected Castagnoli polynomial, 0x82F63B78.
-const CRC_TABLE: [u32; 256] = {
-    let mut t = [0u32; 256];
+/// The table of the reflected Castagnoli polynomial, 0x82F63B78, and the
+/// seven tables that slicing by 8 bytes derives from it: entry `k` of table
+/// `j` is the CRC of byte `k` followed by `j` zero bytes.
+const CRC_TABLES: [[u32; 256]; 8] = {
+    let mut t = [[0u32; 256]; 8];
     let mut i = 0;
     while i < 256 {
         let mut c = i as u32;
@@ -205,67 +207,191 @@ const CRC_TABLE: [u32; 256] = {
             };
             k += 1;
         }
-        t[i] = c;
+        t[0][i] = c;
+        i += 1;
+    }
+    let mut i = 0;
+    while i < 256 {
+        let mut j = 1;
+        while j < 8 {
+            let prev = t[j - 1][i];
+            t[j][i] = (prev >> 8) ^ t[0][(prev & 0xff) as usize];
+            j += 1;
+        }
         i += 1;
     }
     t
 };
 
+/// The running CRC-32C (Castagnoli) of bytes given in parts, as iSCSI and
+/// ext4 compute it: [`Crc32c::update`] with each part in order, then
+/// [`Crc32c::finish`]. It uses the processor's CRC-32C instruction where the
+/// processor has one (SSE 4.2 on x86-64, the CRC extension on AArch64), and
+/// tables read 8 bytes at a step otherwise; every path gives the same value.
+#[derive(Debug, Clone, Copy)]
+pub struct Crc32c(u32);
+
+impl Default for Crc32c {
+    fn default() -> Self {
+        Crc32c::new()
+    }
+}
+
+impl Crc32c {
+    /// The CRC of no bytes.
+    pub fn new() -> Crc32c {
+        Crc32c(!0)
+    }
+
+    /// Continues the CRC with `bytes`.
+    pub fn update(&mut self, bytes: &[u8]) {
+        self.0 = crc_update(self.0, bytes);
+    }
+
+    /// The CRC of the bytes given.
+    pub fn finish(self) -> u32 {
+        !self.0
+    }
+}
+
 /// The CRC-32C (Castagnoli) of `bytes`, as iSCSI and ext4 compute it.
 pub fn crc32c(bytes: &[u8]) -> u32 {
-    let mut c = !0u32;
-    for &b in bytes {
-        c = CRC_TABLE[((c ^ u32::from(b)) & 0xff) as usize] ^ (c >> 8);
+    let mut c = Crc32c::new();
+    c.update(bytes);
+    c.finish()
+}
+
+/// The register `c` continued with `bytes`: by the CRC-32C instructions of
+/// the processor where it has them (the CRC extension of AArch64, SSE 4.2 of
+/// x86-64), and by the tables otherwise.
+fn crc_update(c: u32, bytes: &[u8]) -> u32 {
+    #[cfg(target_arch = "aarch64")]
+    if std::arch::is_aarch64_feature_detected!("crc") {
+        // SAFETY: the processor has the CRC extension, checked above.
+        return unsafe { crc_update_aarch64(c, bytes) };
     }
-    !c
+    #[cfg(target_arch = "x86_64")]
+    if std::arch::is_x86_feature_detected!("sse4.2") {
+        // SAFETY: the processor has SSE 4.2, checked above.
+        return unsafe { crc_update_x86_64(c, bytes) };
+    }
+    crc_update_tables(c, bytes)
+}
+
+/// [`crc_update`] by the tables, 8 bytes at a step.
+fn crc_update_tables(mut c: u32, bytes: &[u8]) -> u32 {
+    let t = &CRC_TABLES;
+    let (chunks, rest) = bytes.as_chunks::<8>();
+    for ch in chunks {
+        let lo = c ^ u32::from_le_bytes([ch[0], ch[1], ch[2], ch[3]]);
+        let hi = u32::from_le_bytes([ch[4], ch[5], ch[6], ch[7]]);
+        c = t[7][(lo & 0xff) as usize]
+            ^ t[6][((lo >> 8) & 0xff) as usize]
+            ^ t[5][((lo >> 16) & 0xff) as usize]
+            ^ t[4][(lo >> 24) as usize]
+            ^ t[3][(hi & 0xff) as usize]
+            ^ t[2][((hi >> 8) & 0xff) as usize]
+            ^ t[1][((hi >> 16) & 0xff) as usize]
+            ^ t[0][(hi >> 24) as usize];
+    }
+    for &b in rest {
+        c = t[0][((c ^ u32::from(b)) & 0xff) as usize] ^ (c >> 8);
+    }
+    c
+}
+
+/// [`crc_update`] by the CRC-32C instructions of AArch64's CRC extension.
+#[cfg(target_arch = "aarch64")]
+#[target_feature(enable = "crc")]
+unsafe fn crc_update_aarch64(mut c: u32, bytes: &[u8]) -> u32 {
+    use std::arch::aarch64::{__crc32cb, __crc32cd};
+    let (chunks, rest) = bytes.as_chunks::<8>();
+    for ch in chunks {
+        let x = u64::from_le_bytes(*ch);
+        #[allow(unused_unsafe)]
+        {
+            c = unsafe { __crc32cd(c, x) };
+        }
+    }
+    for &b in rest {
+        #[allow(unused_unsafe)]
+        {
+            c = unsafe { __crc32cb(c, b) };
+        }
+    }
+    c
+}
+
+/// [`crc_update`] by the CRC-32C instruction of SSE 4.2.
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "sse4.2")]
+unsafe fn crc_update_x86_64(c: u32, bytes: &[u8]) -> u32 {
+    use std::arch::x86_64::{_mm_crc32_u8, _mm_crc32_u64};
+    let mut r = u64::from(c);
+    let (chunks, rest) = bytes.as_chunks::<8>();
+    for ch in chunks {
+        let x = u64::from_le_bytes(*ch);
+        #[allow(unused_unsafe)]
+        {
+            r = unsafe { _mm_crc32_u64(r, x) };
+        }
+    }
+    let mut c = r as u32;
+    for &b in rest {
+        #[allow(unused_unsafe)]
+        {
+            c = unsafe { _mm_crc32_u8(c, b) };
+        }
+    }
+    c
 }
 
 // ---------------------------------------------------------------- writer
 
-struct W(Vec<u8>);
+pub(crate) struct W(pub(crate) Vec<u8>);
 
 impl W {
-    fn u8(&mut self, b: u8) {
+    pub(crate) fn u8(&mut self, b: u8) {
         self.0.push(b);
     }
-    fn uv(&mut self, mut x: u64) {
+    pub(crate) fn uv(&mut self, mut x: u64) {
         while x >= 0x80 {
             self.0.push(x as u8 | 0x80);
             x >>= 7;
         }
         self.0.push(x as u8);
     }
-    fn u32(&mut self, x: u32) {
+    pub(crate) fn u32(&mut self, x: u32) {
         self.uv(u64::from(x));
     }
-    fn u64(&mut self, x: u64) {
+    pub(crate) fn u64(&mut self, x: u64) {
         self.uv(x);
     }
-    fn len(&mut self, n: usize) {
+    pub(crate) fn len(&mut self, n: usize) {
         self.uv(n as u64);
     }
-    fn i64(&mut self, x: i64) {
+    pub(crate) fn i64(&mut self, x: i64) {
         self.uv(((x << 1) ^ (x >> 63)) as u64);
     }
-    fn i32(&mut self, x: i32) {
+    pub(crate) fn i32(&mut self, x: i32) {
         self.i64(i64::from(x));
     }
-    fn f64(&mut self, x: f64) {
+    pub(crate) fn f64(&mut self, x: f64) {
         self.0.extend_from_slice(&x.to_bits().to_le_bytes());
     }
-    fn str(&mut self, s: &str) {
+    pub(crate) fn str(&mut self, s: &str) {
         self.len(s.len());
         self.0.extend_from_slice(s.as_bytes());
     }
-    fn name(&mut self, n: &Name) {
+    pub(crate) fn name(&mut self, n: &Name) {
         self.str(n.as_str());
     }
-    fn qn(&mut self, q: &QualifiedName) {
+    pub(crate) fn qn(&mut self, q: &QualifiedName) {
         let QualifiedName { namespace, name } = q;
         self.name(namespace);
         self.name(name);
     }
-    fn seq<T>(&mut self, xs: &[T], mut f: impl FnMut(&mut Self, &T)) {
+    pub(crate) fn seq<T>(&mut self, xs: &[T], mut f: impl FnMut(&mut Self, &T)) {
         self.len(xs.len());
         for x in xs {
             f(self, x);
@@ -482,7 +608,7 @@ fn w_dims(w: &mut W, a: Option<u32>, b: Option<u32>) {
     }
 }
 
-fn w_type(w: &mut W, t: &FieldType) {
+pub(crate) fn w_type(w: &mut W, t: &FieldType) {
     match t {
         FieldType::Logical => w.u8(0),
         FieldType::Integer(IntegerType {
@@ -896,7 +1022,7 @@ fn w_enum(w: &mut W, e: &EnumDef) {
     w_map(w, extensions);
 }
 
-fn w_type_def(w: &mut W, t: &TypeDef) {
+pub(crate) fn w_type_def(w: &mut W, t: &TypeDef) {
     match t {
         TypeDef::Struct(s) => {
             w.u8(0);
@@ -1181,7 +1307,7 @@ pub fn type_bytes(t: &FieldType) -> Vec<u8> {
 /// `unit`, 1 `description`, 2 `of`, 3 `source_name`), and the texts present,
 /// in that order; and the table's own rules, as a count and each rule as a
 /// declaration's rule is written.
-fn w_table_metadata(w: &mut W, m: &crate::metadata::TableMetadata) {
+pub(crate) fn w_table_metadata(w: &mut W, m: &crate::metadata::TableMetadata) {
     w.len(m.len());
     w.seq(m.types(), w_type);
     match crate::metadata::width(m.types().len()) {
@@ -1250,18 +1376,18 @@ pub fn encode_column_types<'a>(
 
 // ---------------------------------------------------------------- reader
 
-struct R<'a> {
-    b: &'a [u8],
-    depth: u32,
+pub(crate) struct R<'a> {
+    pub(crate) b: &'a [u8],
+    pub(crate) depth: u32,
 }
 
 impl<'a> R<'a> {
-    fn u8(&mut self) -> Res<u8> {
+    pub(crate) fn u8(&mut self) -> Res<u8> {
         let (&x, rest) = self.b.split_first().ok_or(RecordError::Truncated)?;
         self.b = rest;
         Ok(x)
     }
-    fn uv(&mut self) -> Res<u64> {
+    pub(crate) fn uv(&mut self) -> Res<u64> {
         let mut x = 0u64;
         let mut shift = 0u32;
         loop {
@@ -1283,17 +1409,17 @@ impl<'a> R<'a> {
             }
         }
     }
-    fn u32(&mut self) -> Res<u32> {
+    pub(crate) fn u32(&mut self) -> Res<u32> {
         u32::try_from(self.uv()?).map_err(|_| RecordError::Varint)
     }
-    fn i64(&mut self) -> Res<i64> {
+    pub(crate) fn i64(&mut self) -> Res<i64> {
         let u = self.uv()?;
         Ok((u >> 1) as i64 ^ -((u & 1) as i64))
     }
-    fn i32(&mut self) -> Res<i32> {
+    pub(crate) fn i32(&mut self) -> Res<i32> {
         i32::try_from(self.i64()?).map_err(|_| RecordError::Varint)
     }
-    fn f64(&mut self) -> Res<f64> {
+    pub(crate) fn f64(&mut self) -> Res<f64> {
         let (h, rest) = self
             .b
             .split_first_chunk::<8>()
@@ -1303,32 +1429,36 @@ impl<'a> R<'a> {
     }
     /// A count of elements that each take at least `min` bytes, checked
     /// against the bytes that remain before anything is allocated.
-    fn len(&mut self, min: usize) -> Res<usize> {
+    pub(crate) fn len(&mut self, min: usize) -> Res<usize> {
         let n = self.uv()?;
         if n > (self.b.len() / min.max(1)) as u64 {
             return Err(RecordError::Truncated);
         }
         usize::try_from(n).map_err(|_| RecordError::Truncated)
     }
-    fn str(&mut self) -> Res<&'a str> {
+    pub(crate) fn str(&mut self) -> Res<&'a str> {
         let n = self.len(1)?;
         let (h, rest) = self.b.split_at(n);
         self.b = rest;
         std::str::from_utf8(h).map_err(|_| RecordError::Utf8)
     }
-    fn name(&mut self) -> Res<Name> {
+    pub(crate) fn name(&mut self) -> Res<Name> {
         let s = self.str()?;
         Name::new(s).map_err(|_| RecordError::Name(s.to_string()))
     }
     /// The name of a declared column ([`Name::column`]).
-    fn column_name(&mut self) -> Res<Name> {
+    pub(crate) fn column_name(&mut self) -> Res<Name> {
         let s = self.str()?;
         Name::column(s).map_err(|_| RecordError::Name(s.to_string()))
     }
-    fn qn(&mut self) -> Res<QualifiedName> {
+    pub(crate) fn qn(&mut self) -> Res<QualifiedName> {
         Ok(QualifiedName::new(self.name()?, self.name()?))
     }
-    fn seq<T>(&mut self, min: usize, mut f: impl FnMut(&mut Self) -> Res<T>) -> Res<Vec<T>> {
+    pub(crate) fn seq<T>(
+        &mut self,
+        min: usize,
+        mut f: impl FnMut(&mut Self) -> Res<T>,
+    ) -> Res<Vec<T>> {
         let n = self.len(min)?;
         let mut v = Vec::with_capacity(n);
         for _ in 0..n {
@@ -1336,7 +1466,7 @@ impl<'a> R<'a> {
         }
         Ok(v)
     }
-    fn deeper<T>(&mut self, f: impl FnOnce(&mut Self) -> Res<T>) -> Res<T> {
+    pub(crate) fn deeper<T>(&mut self, f: impl FnOnce(&mut Self) -> Res<T>) -> Res<T> {
         self.depth += 1;
         if self.depth > MAX_DEPTH {
             return Err(RecordError::Depth);
@@ -1346,7 +1476,7 @@ impl<'a> R<'a> {
         x
     }
     /// A flag byte whose bits outside `mask` are zero.
-    fn flags(&mut self, mask: u8, what: &'static str) -> Res<u8> {
+    pub(crate) fn flags(&mut self, mask: u8, what: &'static str) -> Res<u8> {
         let b = self.u8()?;
         if b & !mask != 0 {
             Err(RecordError::Tag(what, b))
@@ -1544,7 +1674,7 @@ fn r_dims(r: &mut R) -> Res<(Option<u32>, Option<u32>)> {
     ))
 }
 
-fn r_type(r: &mut R) -> Res<FieldType> {
+pub(crate) fn r_type(r: &mut R) -> Res<FieldType> {
     r.deeper(|r| {
         Ok(match r.u8()? {
             0 => FieldType::Logical,
@@ -1901,7 +2031,7 @@ fn r_enum(r: &mut R) -> Res<EnumDef> {
     })
 }
 
-fn r_type_def(r: &mut R) -> Res<TypeDef> {
+pub(crate) fn r_type_def(r: &mut R) -> Res<TypeDef> {
     Ok(match r.u8()? {
         0 => TypeDef::Struct(r_struct(r)?),
         1 => TypeDef::Enum(r_enum(r)?),
@@ -2173,7 +2303,7 @@ pub fn decode(bytes: &[u8]) -> Result<Vec<Entry>, RecordError> {
 }
 
 /// Reads the payload of a table's metadata ([`w_table_metadata`]).
-fn r_table_metadata(r: &mut R, columns: usize) -> Res<crate::metadata::TableMetadata> {
+pub(crate) fn r_table_metadata(r: &mut R, columns: usize) -> Res<crate::metadata::TableMetadata> {
     let len = r.uv()?;
     if len != columns as u64 {
         return Err(RecordError::TableForm(format!(
@@ -2353,6 +2483,28 @@ mod tests {
             decode_column_types(b"R8M\0"),
             Err(RecordError::ColumnTypesMagic)
         );
+    }
+
+    #[test]
+    fn the_paths_of_the_crc_agree() {
+        use super::{CRC_TABLES, Crc32c, crc_update_tables};
+        let bytes: Vec<u8> = (0..100_003u32)
+            .map(|i| (i.wrapping_mul(2_654_435_761) >> 13) as u8)
+            .collect();
+        // The CRC of one byte at a step, by the first table alone.
+        let mut by_byte = !0u32;
+        for &b in &bytes {
+            by_byte = CRC_TABLES[0][((by_byte ^ u32::from(b)) & 0xff) as usize] ^ (by_byte >> 8);
+        }
+        let by_byte = !by_byte;
+        assert_eq!(!crc_update_tables(!0, &bytes), by_byte);
+        assert_eq!(crc32c(&bytes), by_byte);
+        for cut in [0, 1, 7, 8, 9, 4096, 100_002] {
+            let mut parts = Crc32c::new();
+            parts.update(&bytes[..cut]);
+            parts.update(&bytes[cut..]);
+            assert_eq!(parts.finish(), by_byte, "cut at {cut}");
+        }
     }
 
     #[test]

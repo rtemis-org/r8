@@ -19,7 +19,9 @@ Character: The stylesheet, one string.
 HTML that \code{format(x, output_type = "html", html_style = "classes")}
 writes marks each span with a class per role, \verb{r8-<role>}, inside a \code{pre}
 element of class \code{r8}; this stylesheet styles those classes. It holds the
-rules of the theme, then, under \verb{@media (prefers-color-scheme: light)} and
+rule \verb{pre.r8 \{ line-height:normal \}}, the line height of the font, which
+box-drawing characters fill, so that the lines of a table's box join; then
+the rules of the theme; then, under \verb{@media (prefers-color-scheme: light)} and
 \code{(prefers-color-scheme: dark)}, the light and dark variants of R8's
 theme for the roles the theme does not name: rtemis green in place of
 teal on light pages, and rtemislive's light and dark colors of base types.

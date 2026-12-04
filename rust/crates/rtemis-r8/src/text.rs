@@ -649,10 +649,19 @@ fn css_declarations(role: Role, style: Style) -> String {
     d.join(";")
 }
 
+/// The CSS declaration of the `pre` element of R8's HTML: the line height
+/// of its font, which box-drawing characters fill, so that the vertical lines
+/// of a table's box join from one line to the next. A page's own line height
+/// for `pre`, such as Bootstrap's 1.5, leaves a gap between them.
+const PRE_DECLARATION: &str = "line-height:normal";
+
 /// Text as HTML: a `pre` element of class `r8` holding a `span` element of
 /// class `r8-line` per line, whose attribute `data-depth` is the line's
 /// depth, and whose styled spans are `span` elements of class `r8-<role>`,
-/// with inline styles or classes only; every text is escaped.
+/// with inline styles or classes only; every text is escaped. In
+/// [`HtmlStyle::Inline`], the `pre` element carries `style="line-height:normal"`,
+/// and in [`HtmlStyle::Classes`] the stylesheet of [`css`] gives it that line
+/// height.
 pub fn encode_html(text: &Text, theme: &Theme, mode: HtmlStyle) -> String {
     let mut lines = Vec::with_capacity(text.lines.len());
     for line in &text.lines {
@@ -682,11 +691,16 @@ pub fn encode_html(text: &Text, theme: &Theme, mode: HtmlStyle) -> String {
         l.push_str("</span>");
         lines.push(l);
     }
-    format!("<pre class=\"r8\">{}</pre>", lines.join("\n"))
+    let pre = match mode {
+        HtmlStyle::Inline => format!("<pre class=\"r8\" style=\"{PRE_DECLARATION}\">"),
+        HtmlStyle::Classes => "<pre class=\"r8\">".to_string(),
+    };
+    format!("{pre}{}</pre>", lines.join("\n"))
 }
 
-/// The stylesheet of the html encoder's `classes` mode: a rule per styled
-/// role of `theme`, then the rules of `light` that differ from it under
+/// The stylesheet of the html encoder's `classes` mode: the rule of the `pre`
+/// element, `pre.r8 { line-height:normal }`, then a rule per styled role of
+/// `theme`, then the rules of `light` that differ from it under
 /// `@media (prefers-color-scheme: light)`, and those of `dark` under
 /// `@media (prefers-color-scheme: dark)`.
 pub fn css(theme: &Theme, light: &Theme, dark: &Theme) -> String {
@@ -695,7 +709,8 @@ pub fn css(theme: &Theme, light: &Theme, dark: &Theme) -> String {
         (!style.is_plain())
             .then(|| format!(".r8 .r8-{} {{ {} }}", r.name(), css_declarations(r, style)))
     };
-    let mut out: Vec<String> = ALL_ROLES.iter().filter_map(|r| rule(theme, *r)).collect();
+    let mut out = vec![format!("pre.r8 {{ {PRE_DECLARATION} }}")];
+    out.extend(ALL_ROLES.iter().filter_map(|r| rule(theme, *r)));
     for (scheme, t) in [("light", light), ("dark", dark)] {
         let differing: Vec<String> = ALL_ROLES
             .iter()
@@ -1080,15 +1095,17 @@ mod tests {
         let inline = encode_html(&t, &Theme::rtemis(), HtmlStyle::Inline);
         assert_eq!(
             inline,
-            "<pre class=\"r8\"><span class=\"r8-line\" data-depth=\"0\"><span class=\"r8-bracket\" style=\"color:var(--r8-bracket,#6CA3A0)\">&lt;</span><span class=\"r8-user_text\">a&lt;b&amp;&quot;c</span></span></pre>"
+            "<pre class=\"r8\" style=\"line-height:normal\"><span class=\"r8-line\" data-depth=\"0\"><span class=\"r8-bracket\" style=\"color:var(--r8-bracket,#6CA3A0)\">&lt;</span><span class=\"r8-user_text\">a&lt;b&amp;&quot;c</span></span></pre>"
         );
         let classes = encode_html(&t, &Theme::rtemis(), HtmlStyle::Classes);
+        assert!(classes.starts_with("<pre class=\"r8\"><span"));
         assert!(classes.contains("<span class=\"r8-bracket\">&lt;</span>"));
         let sheet = css(
             &Theme::rtemis(),
             &Theme::rtemis_light(),
             &Theme::rtemis_dark(),
         );
+        assert!(sheet.starts_with("pre.r8 { line-height:normal }\n"));
         assert!(sheet.contains(".r8 .r8-bracket { color:var(--r8-bracket,#6CA3A0) }"));
         assert!(sheet.contains("@media (prefers-color-scheme: light) {"));
         assert!(sheet.contains("  .r8 .r8-bracket { color:var(--r8-bracket,#0F6A66) }"));

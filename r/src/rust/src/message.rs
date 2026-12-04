@@ -165,7 +165,8 @@ fn r8_qualified_names(namespace: &str, names: Vec<String>) -> Vec<String> {
 
 /// The closing line of the problems of a table whose extra columns of doubles
 /// hold infinite values (`not_finite`) or NaN (`nan_value`), with the codes
-/// `codes` and the paths `paths`: what admits them, the flag in the type that
+/// `codes`, the paths `paths`, and the expected values `expected`, which
+/// tell a double's NaN from a date's: what admits them, the flag in the type that
 /// `r8to_raven(x, types = )` gives each column (`context` `"raven"`), and
 /// the flag in the type of `calc(type = )` for a computed column (`"calc"`);
 /// `None` where no problem
@@ -175,12 +176,15 @@ fn r8_qualified_names(namespace: &str, names: Vec<String>) -> Vec<String> {
 pub(crate) fn flags_closing(
     codes: &[Option<String>],
     paths: &[Option<String>],
+    expected: &[Option<String>],
     context: &str,
 ) -> Option<String> {
     let mut columns: Vec<(String, bool, bool)> = Vec::new();
-    for (code, path) in codes.iter().zip(paths) {
+    for (i, (code, path)) in codes.iter().zip(paths).enumerate() {
         let (infinite, nan) = match code.as_deref() {
             Some("not_finite") => (true, false),
+            // The NaN of a date or a date-time, which no flag admits.
+            Some("nan_value") if is_time(expected.get(i).and_then(|e| e.as_deref())) => continue,
             Some("nan_value") => (false, true),
             _ => continue,
         };
@@ -238,6 +242,20 @@ const CONVERTERS: &str = "`r8convert()`, `r8conform()`, `r8to_raven()`, or `r8se
 pub(crate) const NAN_HINT: &str =
     "admit NaN with `nan = TRUE` in the type, where a calculation may give no number";
 
+/// The suggestion of a scalar field's `NA`, and of a field's date or
+/// date-time that is NaN: a field's absent value is `NULL`.
+const NA_HINT: &str = "give `NULL` for an absent value, which `type_option()` in the type admits";
+
+/// The suggestion of a cell or an element of a date, a date-time, or a civil
+/// date-time that is NaN, whose types admit none (`rview::TIME_NOUNS`).
+pub(crate) const TIME_NAN_HINT: &str = "give NA for NaN with `x[is.nan(x)] <- NA`, a missing value that `type_option()` in the type admits";
+
+/// Whether a problem's expected value is a date, a date-time, or a civil
+/// date-time, whose NaN no flag of the type admits.
+pub(crate) fn is_time(expected: Option<&str>) -> bool {
+    expected.is_some_and(|e| crate::rview::TIME_NOUNS.contains(&e))
+}
+
 /// The suggestion of each of a value's problems that the R object given for
 /// its field decides, the lossless conversion of a common R mistake:
 /// `NULL`, which `type_option()` in the type admits, for `NA` in a scalar
@@ -250,7 +268,8 @@ pub(crate) const NAN_HINT: &str =
 /// factor, `R8.io::r8set_types()` for a column of texts of a table where
 /// another type is declared, `3L` for a whole double where an integer is
 /// declared,
-/// `nan = TRUE` in the type for NaN, `factor(x, levels = c(...))` with the
+/// `nan = TRUE` in the type for NaN, `x[is.nan(x)] <- NA` for the NaN of a
+/// date or a date-time, `factor(x, levels = c(...))` with the
 /// declared levels for a factor of other levels or of the declared levels in
 /// another order, and `reorder_levels = TRUE` for the latter, R's `round()`,
 /// `round_to_microsecond = TRUE`, and the type's flag for a date-time below
@@ -258,18 +277,27 @@ pub(crate) const NAN_HINT: &str =
 /// names are not sorted by code point, and `.POSIXct(unlist(x), tz = )` for a
 /// list of date-times in several zones given for a map of open date-times.
 ///
-/// @param errors List: The problems, with `code`, `where` (the path in R), and
-///   `message`.
+/// @param errors List: The problems, with `code`, `where` (the path in R),
+///   `message`, and `expected`.
 /// @param inputs Optional named list: The R objects given for the fields;
 ///   `NULL` gives the suggestions that a problem's code decides alone.
 /// @param table Logical: Whether the fields are the columns of a table.
 /// @param conform Logical: Whether `r8conform()` gave the fields, whose
 ///   permission arguments the suggestions name.
+/// @param own_type Logical: Whether the type is that of an argument of R8's
+///   own functions, which the user does not declare: the suggestions that
+///   change the type (`nan_value`, `na_value`, `missing_value`) are left out.
 /// @return Character: One suggestion per problem, `NA` where none applies.
 /// @keywords internal
 /// @noRd
 #[extendr]
-fn r8_input_hints(errors: List, inputs: Robj, table: bool, conform: bool) -> Strings {
+fn r8_input_hints(
+    errors: List,
+    inputs: Robj,
+    table: bool,
+    conform: bool,
+    own_type: bool,
+) -> Strings {
     use crate::rview::{inherits, list_member, number_elt, sexptype, strings, xlen};
     use extendr_ffi::SEXPTYPE;
     let e: Robj = errors.into();
@@ -285,6 +313,7 @@ fn r8_input_hints(errors: List, inputs: Robj, table: bool, conform: bool) -> Str
             .unwrap_or_default()
     };
     let (codes, wheres, messages) = (column("code"), column("where"), column("message"));
+    let expected = column("expected");
     let paths = column("path");
     let removals = column("removal");
     let levels = column("levels");
@@ -309,13 +338,19 @@ fn r8_input_hints(errors: List, inputs: Robj, table: bool, conform: bool) -> Str
         // element of a vector or a column, which `type_option()` of the
         // element type admits.
         match code {
-            "nan_value" => return Some(NAN_HINT.to_string()),
-            "na_value" => {
-                return Some(
-                    "give `NULL` for an absent value, which `type_option()` in the type admits"
-                        .to_string(),
-                );
+            "nan_value" | "na_value" | "missing_value" if own_type => return None,
+            // The NaN of a date or a date-time: `NA` where it is a cell or an
+            // element, and `NULL` where it is a field's whole value.
+            "nan_value" if is_time(expected.get(i).and_then(|e| e.as_deref())) => {
+                let place = wheres.get(i).cloned().flatten().unwrap_or_default();
+                return Some(if table || place.ends_with("]]") {
+                    TIME_NAN_HINT.to_string()
+                } else {
+                    NA_HINT.to_string()
+                });
             }
+            "nan_value" => return Some(NAN_HINT.to_string()),
+            "na_value" => return Some(NA_HINT.to_string()),
             "missing_value" => {
                 return Some("admit a missing value with `type_option()` in the type".to_string());
             }

@@ -1138,7 +1138,8 @@ r8_format_lines <- function(kind, facts) .Call(wrap__r8_format_lines, kind, fact
 #' factor, `R8.io::r8set_types()` for a column of texts of a table where
 #' another type is declared, `3L` for a whole double where an integer is
 #' declared,
-#' `nan = TRUE` in the type for NaN, `factor(x, levels = c(...))` with the
+#' `nan = TRUE` in the type for NaN, `x[is.nan(x)] <- NA` for the NaN of a
+#' date or a date-time, `factor(x, levels = c(...))` with the
 #' declared levels for a factor of other levels or of the declared levels in
 #' another order, and `reorder_levels = TRUE` for the latter, R's `round()`,
 #' `round_to_microsecond = TRUE`, and the type's flag for a date-time below
@@ -1146,17 +1147,20 @@ r8_format_lines <- function(kind, facts) .Call(wrap__r8_format_lines, kind, fact
 #' names are not sorted by code point, and `.POSIXct(unlist(x), tz = )` for a
 #' list of date-times in several zones given for a map of open date-times.
 #'
-#' @param errors List: The problems, with `code`, `where` (the path in R), and
-#'   `message`.
+#' @param errors List: The problems, with `code`, `where` (the path in R),
+#'   `message`, and `expected`.
 #' @param inputs Optional named list: The R objects given for the fields;
 #'   `NULL` gives the suggestions that a problem's code decides alone.
 #' @param table Logical: Whether the fields are the columns of a table.
 #' @param conform Logical: Whether `r8conform()` gave the fields, whose
 #'   permission arguments the suggestions name.
+#' @param own_type Logical: Whether the type is that of an argument of R8's
+#'   own functions, which the user does not declare: the suggestions that
+#'   change the type (`nan_value`, `na_value`, `missing_value`) are left out.
 #' @return Character: One suggestion per problem, `NA` where none applies.
 #' @keywords internal
 #' @noRd
-r8_input_hints <- function(errors, inputs, table, conform) .Call(wrap__r8_input_hints, errors, inputs, table, conform)
+r8_input_hints <- function(errors, inputs, table, conform, own_type) .Call(wrap__r8_input_hints, errors, inputs, table, conform, own_type)
 
 #' The problem of a method that returns `Self` and returns a value of another
 #' type, as the problems of a result: the value expected, of the type
@@ -1245,6 +1249,36 @@ r8_message_line <- function(timestamp, text, caller) .Call(wrap__r8_message_line
 #' @keywords internal
 #' @noRd
 r8_read_params <- function(x, env, reader, generic, formals) .Call(wrap__r8_read_params, x, env, reader, generic, formals)
+
+#' Writes the table value `x` as the `.r8d` file `file`, under the
+#' declarations that it was made under: the registered ones, or those that its
+#' identity holds (`rtemis_r8::r8d::write_table_file()`). A new file in the
+#' directory of `file` replaces it once written.
+#'
+#' @param x An R8 table value.
+#' @param file Character: The path.
+#' @param label Character: The file, as a refusal names it.
+#' @return `NULL`, or an object of class `r8_refused`.
+#' @keywords internal
+#' @noRd
+r8_write_r8d <- function(x, file, label) .Call(wrap__r8_write_r8d, x, file, label)
+
+#' Reads the `.r8d` file `file` as the table value it holds, of the columns
+#' `columns` or every column: the cells of each column read into an R vector
+#' in the stored form of its type; the value made under the declarations
+#' that the file holds, of the registered declaration where it is the same;
+#' and the value validated under them. A read of some columns gives the value
+#' that `r8select()` gives of the whole value, and notes the rules that it
+#' leaves.
+#'
+#' @param file Character: The path.
+#' @param label Character: The file, as the message and a refusal name it.
+#' @param columns Optional Character: The columns, by name, each once.
+#' @return `list(value = <value>, message = <text>)`, or an object of class
+#'   `r8_refused`.
+#' @keywords internal
+#' @noRd
+r8_read_r8d <- function(file, label, columns) .Call(wrap__r8_read_r8d, file, label, columns)
 
 #' The parts of a Rust-stored value that `r8size()` adds up: the bytes of
 #' its state and the cached fields that are not views of the state.
@@ -2083,13 +2117,14 @@ r8_value_copy <- function(x) .Call(wrap__r8_value_copy, x)
 #' @noRd
 r8_value_variants <- function(x) .Call(wrap__r8_value_variants, x)
 
-#' The SHA-256 of a raw vector.
+#' The SHA-256 of the first `n` bytes of a raw vector, read in place.
 #'
 #' @param x Raw.
+#' @param n Numeric: The bytes hashed, from 0 to `length(x)`.
 #' @return Raw: 32 bytes.
 #' @keywords internal
 #' @noRd
-r8_sha256 <- function(x) .Call(wrap__r8_sha256, x)
+r8_sha256 <- function(x, n) .Call(wrap__r8_sha256, x, n)
 
 #' What differs between the declaration that a value was made under and the
 #' registered one.

@@ -710,9 +710,9 @@ fn samples_of_every_member_round_trip() {
     );
 }
 
-/// The golden record of the current format: `tests/fixtures/sample.r8d` holds the
-/// samples as that format writes them, and `sample.r8d.json` their IR. With
-/// `R8_UPDATE_RECORD=1`, the test writes both files.
+/// The golden record of the current format: `tests/fixtures/declarations.bin`
+/// holds the samples as that format writes them, and `declarations.json` their
+/// IR. With `R8_UPDATE_RECORD=1`, the test writes both files.
 #[test]
 fn the_golden_record_of_the_current_format_reads_and_writes_back() {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
@@ -720,12 +720,12 @@ fn the_golden_record_of_the_current_format_reads_and_writes_back() {
     let bytes = encode_entries(&entries);
     let doc = document_of(&name("ns"), &entries);
     if std::env::var_os("R8_UPDATE_RECORD").is_some() {
-        std::fs::write(dir.join("sample.r8d"), &bytes).unwrap();
-        std::fs::write(dir.join("sample.r8d.json"), doc.to_json()).unwrap();
+        std::fs::write(dir.join("declarations.bin"), &bytes).unwrap();
+        std::fs::write(dir.join("declarations.json"), doc.to_json()).unwrap();
     }
-    let golden = std::fs::read(dir.join("sample.r8d")).unwrap();
+    let golden = std::fs::read(dir.join("declarations.bin")).unwrap();
     let expected =
-        IrDocument::from_json(&std::fs::read_to_string(dir.join("sample.r8d.json")).unwrap())
+        IrDocument::from_json(&std::fs::read_to_string(dir.join("declarations.json")).unwrap())
             .unwrap();
     let decoded = record::decode(&golden).unwrap();
     assert_eq!(document_of(&name("ns"), &decoded), expected);

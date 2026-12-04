@@ -1249,6 +1249,100 @@
       }
     },
     {
+      "id": "listed-factor-missing",
+      "op": "decode",
+      "type": "ns::Raven",
+      "description": "A missing cell of a factor column outside `option` is a missing value at its row, as of every kind.",
+      "input": {
+        "$length": 2,
+        "f": [
+          "hi",
+          null
+        ],
+        "$columns": {
+          "f": {
+            "kind": "factor",
+            "levels": [
+              "lo",
+              "hi"
+            ]
+          }
+        }
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "missing_value",
+            "path": "/f/1"
+          }
+        ]
+      }
+    },
+    {
+      "id": "listed-factor-open-missing",
+      "op": "decode",
+      "type": "ns::Raven",
+      "description": "A missing code of a column of open levels outside `option` is a missing value at its code.",
+      "input": {
+        "$length": 2,
+        "g": {
+          "levels": [
+            "b",
+            "a"
+          ],
+          "codes": [
+            1,
+            null
+          ]
+        },
+        "$columns": {
+          "g": {
+            "kind": "factor_open"
+          }
+        }
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "missing_value",
+            "path": "/g/codes/1"
+          }
+        ]
+      }
+    },
+    {
+      "id": "listed-factor-open-code",
+      "op": "decode",
+      "type": "ns::Raven",
+      "description": "A code of a column of open levels that indexes no level.",
+      "input": {
+        "$length": 2,
+        "g": {
+          "levels": [
+            "b",
+            "a"
+          ],
+          "codes": [
+            1,
+            3
+          ]
+        },
+        "$columns": {
+          "g": {
+            "kind": "factor_open"
+          }
+        }
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "invalid_code",
+            "path": "/g/codes/1"
+          }
+        ]
+      }
+    },
+    {
       "id": "listed-factor-no-levels",
       "op": "decode",
       "type": "ns::Raven",

@@ -27,7 +27,9 @@ use rtemis_r8::diagnostic::tables::{
 use rtemis_r8::diagnostic::{Diagnostic, Object, Received};
 use rtemis_r8::index::IndexFault;
 use rtemis_r8::ir::{FieldDef, FieldType, RuleDef, TableDef, TypeDef};
-use rtemis_r8::metadata::{Part as ColumnPart, TableMetadata};
+use rtemis_r8::metadata::{
+    Part as ColumnPart, TableMetadata, declared_facts, placed, retarget, retargeted, satisfies,
+};
 use rtemis_r8::name::QualifiedName;
 use rtemis_r8::problem::RSyntax;
 use rtemis_r8::progress::{self, tick, tick_block};
@@ -175,7 +177,7 @@ fn fail(m: impl Into<String>) -> Error {
 }
 
 /// The type of the values without declared columns, `R8::Raven`.
-fn raven() -> QualifiedName {
+pub(crate) fn raven() -> QualifiedName {
     QualifiedName::parse("R8::Raven").expect("a name")
 }
 
@@ -266,7 +268,7 @@ unsafe fn value_of(
 /// # Safety
 ///
 /// On R's main thread, with a protected list and names.
-unsafe fn value_of_list(
+pub(crate) unsafe fn value_of_list(
     q: &QualifiedName,
     list: SEXP,
     names: SEXP,
@@ -303,50 +305,6 @@ unsafe fn list_of(columns: &[SEXP]) -> SEXP {
         }
         list
     }
-}
-
-/// The columns of `names` by their place in a value of the table `def`: the
-/// declared ones in declaration order, then the others in the order given.
-fn placed(def: &TableDef, names: &[&str]) -> Vec<usize> {
-    if def.columns.is_empty() {
-        return (0..names.len()).collect();
-    }
-    let at: HashMap<&str, usize> = names.iter().enumerate().map(|(i, n)| (*n, i)).collect();
-    let mut out: Vec<usize> = def
-        .columns
-        .iter()
-        .filter_map(|c| at.get(c.name.as_str()).copied())
-        .collect();
-    let declared: HashSet<&str> = def.columns.iter().map(|c| c.name.as_str()).collect();
-    out.extend((0..names.len()).filter(|&i| !declared.contains(names[i])));
-    out
-}
-
-/// The facts `f` of one column, whose fact `of` names the column that `to` gives
-/// for it, or none where `to` gives `None`.
-fn retarget(f: Option<&ColumnFacts>, to: &dyn Fn(&str) -> Option<String>) -> ColumnFacts {
-    let mut f = f.cloned().unwrap_or_default();
-    f.of = f.of.as_deref().and_then(to);
-    f
-}
-
-/// `meta` with the fact `of` of each column naming the column that `to` gives
-/// for it, or none where `to` gives `None`; `meta` itself where no column has
-/// facts.
-fn retargeted(meta: TableMetadata, to: &dyn Fn(&str) -> Option<String>) -> TableMetadata {
-    if !meta.has_facts() {
-        return meta;
-    }
-    meta.map_facts(|_, f| retarget(f, to))
-}
-
-/// The unit and the description that the declaration of the column `c` states,
-/// as the facts of a column that no type declares.
-fn declared_facts(c: &rtemis_r8::ir::ColumnDef) -> ColumnFacts {
-    let mut f = ColumnFacts::default();
-    f.unit = c.unit.as_deref().map(str::to_string);
-    f.description = (!c.description.is_empty()).then(|| c.description.to_string());
-    f
 }
 
 /// The metadata of the columns of `fields`, a named list that R gives to make a
@@ -801,23 +759,6 @@ fn r8_is_column_type(r#type: Robj) -> bool {
         .is_ok_and(|t| rtemis_r8::ir::check_column_type(&t).is_empty())
 }
 
-/// Whether the columns that `held` admits hold each required column of `def`
-/// and each that a rule reads; `held` is asked only where `def` declares a
-/// required column or a rule.
-fn satisfies(def: &TableDef, held: &dyn Fn(&str) -> bool) -> bool {
-    def.columns
-        .iter()
-        .all(|c| !c.required || held(c.name.as_str()))
-        && def.rules.iter().all(|r| {
-            let mut read = rtemis_r8::rules::reads(&r.invariant);
-            if let Some(w) = &r.when {
-                read.extend(rtemis_r8::rules::reads(w));
-            }
-            read.iter()
-                .all(|n| held(n.as_str()) || !def.columns.iter().any(|c| c.name.as_str() == n))
-        })
-}
-
 /// The part of the metadata of a value of the table `def` made from `h`, whose
 /// declaration is `from`, that the column of `h` at position `i` takes, named
 /// `name` in that value: a column that `def` declares stores nothing; a column
@@ -878,60 +819,38 @@ fn with_columns(
             x
         });
     }
-    let names: Vec<&str> = at.iter().map(|&i| &*h.names[i]).collect();
-    // The names kept, as a set, made where a declared column, a rule, or a
-    // fact `of` asks: a raven of R's vectors asks none.
-    let set = std::cell::LazyCell::new(|| names.iter().copied().collect::<HashSet<&str>>());
+    // The type, the order, the metadata, and the rules of the columns kept
+    // (`rtemis_r8::metadata::select`).
+    let names: Vec<&str> = h.names.iter().map(|n| n.as_ref()).collect();
     let from = h.def();
-    let keeps = satisfies(from, &|n| set.contains(n));
-    let (q, def) = if keeps {
-        (h.q.clone(), from)
-    } else {
-        let q = raven();
-        match h.docs.find(&q) {
-            Some(TypeDef::Table(t)) => (q, t),
-            _ => return Err(fail("`R8::Raven` is not registered")),
-        }
+    let q = raven();
+    let raven_def = match h.docs.find(&q) {
+        Some(TypeDef::Table(t)) => Some(t),
+        _ => None,
     };
-    let order = placed(def, &names);
-    let list: Vec<SEXP> = order.iter().map(|&k| columns(k)).collect();
-    // The metadata of the columns kept, from that of `h`; a companion column
-    // whose column is not kept loses `of`.
-    let meta = h.meta.compose(
-        order
-            .iter()
-            .map(|&k| part_of(h, from, at[k], names[k], def))
-            .collect(),
-    );
-    let meta = retargeted(meta, &|t| set.contains(t).then(|| t.to_string()));
-    // The table's own rules whose columns it keeps; a raven made from a value
-    // of a named type keeps the type's rules among them.
-    // spec: R8/class-system#a-tables-own-rules
-    let meta = match (keeps, rules_beside(h, from)) {
-        (false, Some(rules)) => meta.with_rules(rules),
-        _ => meta,
+    let s = rtemis_r8::metadata::select(from, raven_def.unwrap_or(from), &names, &h.meta, at);
+    let q = match (s.keeps_type, raven_def) {
+        (true, _) => h.q.clone(),
+        (false, Some(_)) => q,
+        (false, None) => return Err(fail("`R8::Raven` is not registered")),
     };
-    let before: Vec<RuleDef> = match note {
-        Some(_) => meta.rules().to_vec(),
-        None => Vec::new(),
-    };
-    let (meta, dropped) = meta.split_rules(|n| set.contains(n));
     if let Some(f) = note
-        && !dropped.is_empty()
+        && !s.dropped.is_empty()
     {
-        crate::conversion::note_rules(RulesDropped::of(f, &before, dropped));
+        crate::conversion::note_rules(RulesDropped::of(f, &s.rules, s.dropped));
     }
+    let list: Vec<SEXP> = s.order.iter().map(|&k| columns(k)).collect();
     unsafe {
         // The names are the strings of `x`.
-        let strings = Rf_protect(Rf_allocVector(SEXPTYPE::STRSXP, order.len() as R_xlen_t));
-        for (i, &k) in order.iter().enumerate() {
+        let strings = Rf_protect(Rf_allocVector(SEXPTYPE::STRSXP, s.order.len() as R_xlen_t));
+        for (i, &k) in s.order.iter().enumerate() {
             SET_STRING_ELT(
                 strings,
                 i as R_xlen_t,
                 STRING_ELT(h.names_of, at[k] as R_xlen_t),
             );
         }
-        let out = value_of(&q, &list, strings, meta, &*h.docs, rows);
+        let out = value_of(&q, &list, strings, s.meta, &*h.docs, rows);
         Rf_unprotect(1);
         out
     }
@@ -1179,6 +1098,29 @@ fn column_positions<S: AsRef<str>>(j: SEXP, names: &[S]) -> Asked {
     let asked: Vec<Option<Cow<'_, str>>> = (0..xlen(j)).map(|i| string_elt(j, i)).collect();
     let refs: Vec<Option<&str>> = asked.iter().map(|a| a.as_deref()).collect();
     Ok(rtemis_r8::index::by_name(&refs, names)?)
+}
+
+/// The 0-based positions of the columns that `columns`, a character vector,
+/// names among `names`, each once (`rtemis_r8::index::by_name()`); the
+/// refusal of the argument `columns` otherwise.
+pub(crate) fn named_columns<S: AsRef<str>>(
+    columns: SEXP,
+    names: &[S],
+) -> std::result::Result<Vec<usize>, Robj> {
+    let asked: Vec<Option<Cow<'_, str>>> =
+        (0..xlen(columns)).map(|i| string_elt(columns, i)).collect();
+    let refs: Vec<Option<&str>> = asked.iter().map(|a| a.as_deref()).collect();
+    match rtemis_r8::index::by_name(&refs, names) {
+        Ok(at) => Ok(at.into_iter().map(|k| k as usize).collect()),
+        Err(f) => Err(asked_refusal(
+            NotAsked::Fault(f),
+            "columns",
+            IndexPart::Column,
+            names,
+            names.len(),
+            columns,
+        )),
+    }
 }
 
 /// What a table function refuses: an object of class `r8_refused` of the

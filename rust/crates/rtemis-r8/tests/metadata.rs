@@ -304,12 +304,12 @@ fn a_structure_has_one_encoding() {
     assert!(bytes.len() < n + 32, "{} bytes", bytes.len());
 }
 
-/// The golden record of the current format: `tests/fixtures/sample.r8m` holds
+/// The golden record of the current format: `tests/fixtures/metadata.bin` holds
 /// the sample as that format writes it. With `R8_UPDATE_RECORD=1`, the test
 /// writes it.
 #[test]
 fn the_golden_record_of_the_current_format_reads_and_writes_back() {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/sample.r8m");
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/metadata.bin");
     let m = sample();
     let bytes = record::encode_table_metadata(&m);
     if std::env::var_os("R8_UPDATE_RECORD").is_some() {

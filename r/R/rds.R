@@ -54,7 +54,7 @@ r8write_rds <- function(x, file, compression = "gzip") {
   bytes <- serialize(x, NULL)
   con <- open(file, "wb")
   on.exit(close(con))
-  for (part in list(bytes, RDS_MAGIC, r8_sha256(bytes))) {
+  for (part in list(bytes, RDS_MAGIC, r8_sha256(bytes, length(bytes)))) {
     writeBin(part, con)
   }
   invisible(file)
@@ -76,14 +76,15 @@ r8read_rds <- function(file) {
   if (n <= tail || !identical(bytes[at], RDS_MAGIC)) {
     r8_fail("r8read_rds_has_no_checksum", file = file)
   }
-  content <- bytes[seq_len(n - tail)]
-  if (!identical(r8_sha256(content), bytes[seq.int(n - 31L, n)])) {
+  # The content is hashed and read in place: unserialize() reads the object
+  # from the start of the vector and leaves the magic and the checksum after it.
+  if (!identical(r8_sha256(bytes, n - tail), bytes[seq.int(n - 31L, n)])) {
     r8_fail(
       "r8read_rds_damaged_its_content",
       file = file
     )
   }
-  unserialize(content)
+  unserialize(bytes)
 } # /R8::r8read_rds
 
 
@@ -110,6 +111,9 @@ check_path <- function(file) {
 # %% read_bytes ----
 #' The bytes of a file, decompressed
 #'
+#' A file without a compression is read in one vector of its size; a
+#' compressed file in parts of 10 MB, which one vector then joins.
+#'
 #' @param file Character: The path.
 #'
 #' @return Raw: The bytes that a damaged compression gives before its end.
@@ -117,6 +121,15 @@ check_path <- function(file) {
 #' @keywords internal
 #' @noRd
 read_bytes <- function(file) {
+  head <- readBin(file, "raw", 6L)
+  # The magic bytes of gzip, bzip2, and xz.
+  compressed <- (length(head) >= 2L &&
+    identical(head[1:2], as.raw(c(0x1f, 0x8b)))) ||
+    (length(head) >= 3L && identical(head[1:3], charToRaw("BZh"))) ||
+    identical(head, as.raw(c(0xfd, 0x37, 0x7a, 0x58, 0x5a, 0x00)))
+  if (!compressed) {
+    return(readBin(file, "raw", file.size(file)))
+  }
   parts <- list()
   tryCatch(
     {

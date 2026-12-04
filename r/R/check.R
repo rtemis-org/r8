@@ -128,6 +128,9 @@ argument_abort <- function(key, res, env) {
     key = "value_problems_argument",
     fun = key,
     closing = res[["suggestions"]],
+    # An argument of R8's own functions, whose type the user does not
+    # declare, takes no suggestion that changes its type.
+    own_type = startsWith(key, "R8::"),
     wrong_kind = if (root) list(argument = params, value = inputs[[params]])
   )
 } # /R8::argument_abort

@@ -61,6 +61,7 @@ Collate:
     'types.R'
     'params.R'
     'preview.R'
+    'r8d.R'
     'rds.R'
     'register.R'
     'report.R'

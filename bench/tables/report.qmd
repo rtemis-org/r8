@@ -110,14 +110,18 @@ lines_of <- function(title) length(strsplit(title, "\n", fixed = TRUE)[[1L]])
 # that draw_bar() gives without margins, and 20 more at the top for each line
 # after the first.
 title_margins <- function(n) c(top = 36 + 20 * (n - 1), right = 36, bottom = 36, left = 36)
+# The most lines that one of `titles` takes once wrapped.
+most_lines <- function(titles) max(vapply(titles, function(t) lines_of(wrap_title(t)), 1L))
 # One horizontal bar per system for a scenario at a configuration.
-bars <- function(id, metric = "time", of = names(variants), title = label_of(id), ...) {
+# `title_lines` is the least number of lines the title takes, so that the
+# panels of a figure, whose titles wrap to different numbers of lines, align.
+bars <- function(id, metric = "time", of = names(variants), title = label_of(id), title_lines = 1L, ...) {
   v <- vapply(of, function(n) m(id, variants[[n]][[1L]], variants[[n]][[2L]], metric = metric, ...), 0)
   keep <- !is.na(v)
   if (!any(keep)) return(NULL)
   u <- if (metric == "time") unit_of(v[keep]) else list("MiB", 2^-20)
   title <- wrap_title(title)
-  n <- lines_of(title)
+  n <- max(lines_of(title), title_lines)
   draw_bar(
     names(v)[keep], unname(v[keep]) * u[[2L]],
     horizontal = TRUE, palette = unname(colors[names(v)[keep]]),
@@ -125,7 +129,8 @@ bars <- function(id, metric = "time", of = names(variants), title = label_of(id)
   )
 }
 panels <- function(ids, ...) {
-  p <- Filter(Negate(is.null), lapply(ids, bars, ...))
+  k <- most_lines(vapply(ids, label_of, ""))
+  p <- Filter(Negate(is.null), lapply(ids, bars, title_lines = k, ...))
   draw_panels(p, ncol = 2L)
 }
 # The ratio of R8's time to another system's, as text.
@@ -483,9 +488,11 @@ panels(ids_of("compute"))
 #| echo: false
 #| label: fig-change
 #| fig-cap: !expr cap[["fig-change"]]
+heap_title <- function(id) paste0(label_of(id), ", R heap peak")
+k <- most_lines(c(vapply(ids_of("change"), label_of, ""), vapply(ids_of("change"), heap_title, "")))
 draw_panels(Filter(Negate(is.null), c(
-  lapply(ids_of("change"), bars),
-  lapply(ids_of("change"), function(id) bars(id, metric = "r_heap_peak", of = c(L[["r8"]], "base R", L[["dt"]]), title = paste0(label_of(id), ", R heap peak")))
+  lapply(ids_of("change"), bars, title_lines = k),
+  lapply(ids_of("change"), function(id) bars(id, metric = "r_heap_peak", of = c(L[["r8"]], "base R", L[["dt"]]), title = heap_title(id), title_lines = k))
 )), ncol = 2L)
 ```
 

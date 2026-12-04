@@ -1,0 +1,130 @@
+# test-172-r8d-corpus.R
+# ::R8::
+# 2026- EDG rtemis.org
+
+# The cases of the operation `r8d_read` of the conformance corpus
+# (`conformance/r8d/read.json`), which the crate's tests run too: the bytes of a
+# file, read by `r8read()`, refused with the case's code, or read as a value of
+# the case's type, rows, and cells. A source package has no corpus, so the test
+# skips outside the repository. spec: R8/r8d#layout
+
+refuses <- function(expr, code) {
+  expect_error(expr, class = paste0("r8_error_", code))
+}
+
+# The bytes of the base64 text `text` (RFC 4648, section 4).
+corpus_bytes <- function(text) {
+  alphabet <- c(LETTERS, letters, 0:9, "+", "/")
+  sextets <- match(strsplit(sub("=+$", "", text), "")[[1L]], alphabet) - 1L
+  bits <- as.vector(vapply(
+    sextets,
+    function(v) bitwAnd(bitwShiftR(v, 5:0), 1L),
+    integer(6L)
+  ))
+  bits <- matrix(bits[seq_len(length(bits) %/% 8L * 8L)], nrow = 8L)
+  as.raw(colSums(bits * 2L^(7:0)))
+}
+
+
+# The cells of a case's column as R holds them: `null` as `NA`, the texts of
+# the doubles that JSON lacks as those doubles, and a whole number beyond the
+# range of an integer, which `r8_json_parse()` gives as its text, as a double.
+corpus_cells <- function(cells, kind) {
+  na <- vapply(cells, is.null, TRUE)
+  cells[na] <- NA
+  switch(
+    kind,
+    integer = as.integer(unlist(cells)),
+    logical = as.logical(unlist(cells)),
+    character = ,
+    factor = as.character(unlist(cells)),
+    as.double(vapply(
+      cells,
+      function(x) {
+        if (inherits(x, "r8_json_ir")) {
+          as.double(unclass(x))
+        } else if (is.character(x)) {
+          switch(x, Infinity = Inf, `-Infinity` = -Inf, `NaN` = NaN)
+        } else {
+          as.double(x)
+        }
+      },
+      0
+    ))
+  )
+}
+
+# The cells of the column `x` of a value read, in the form of `corpus_cells()`.
+read_cells <- function(x, kind) {
+  switch(
+    kind,
+    integer = ,
+    logical = ,
+    character = x,
+    factor = as.character(x),
+    as.double(unclass(x))
+  )
+}
+
+# The R class of each kind of column.
+READ_CLASS <- c(
+  integer = "integer",
+  double = "numeric",
+  character = "character",
+  logical = "logical",
+  factor = "factor",
+  date = "Date",
+  posixct = "POSIXct",
+  civil_datetime = "r8_civil_datetime"
+)
+
+test_that("R reads the files of the corpus as the crate reads them", {
+  dir <- corpus_dir("r8d")
+  skip_if(is.null(dir), "the conformance corpus is not in a source package")
+  suite <- corpus_suites(dir)[["read.json"]]
+  file <- tempfile(fileext = ".r8d")
+  on.exit(unlink(file), add = TRUE)
+  for (case in suite[["cases"]]) {
+    id <- case[["id"]]
+    writeBin(corpus_bytes(case[["input"]][["bytes"]]), file)
+    expect <- case[["expect"]]
+    if (!is.null(expect[["refused"]])) {
+      e <- refuses(r8read(file), expect[["refused"]])
+      expect_s3_class(e, "r8_file_error")
+      next
+    }
+    expect_message(v <- r8read(file), "is not registered", fixed = TRUE)
+    expect_s3_class(v, expect[["type"]])
+    expect_identical(nrow(v), as.integer(expect[["rows"]]), info = id)
+    columns <- expect[["columns"]]
+    expect_identical(
+      names(v),
+      as.character(vapply(columns, `[[`, "", "name")),
+      info = id
+    )
+    for (column in columns) {
+      x <- v[[column[["name"]]]]
+      kind <- column[["kind"]]
+      what <- paste(id, column[["name"]])
+      expect_true(inherits(x, READ_CLASS[[kind]]), info = what)
+      expect_identical(
+        read_cells(x, kind),
+        corpus_cells(column[["cells"]], kind),
+        info = what
+      )
+      if (!is.null(column[["levels"]])) {
+        expect_identical(levels(x), unlist(column[["levels"]]), info = what)
+      }
+      if (identical(kind, "factor")) {
+        expect_identical(
+          is.ordered(x),
+          isTRUE(column[["ordered"]]),
+          info = what
+        )
+      }
+      if (!is.null(column[["zone"]])) {
+        expect_identical(attr(x, "tzone"), column[["zone"]], info = what)
+      }
+    }
+  }
+})

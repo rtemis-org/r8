@@ -231,7 +231,11 @@ type_raw <- function() {
 # %% type_date ----
 #' Date field type
 #'
-#' A calendar date from 0000-01-01 to 9999-12-31.
+#' A calendar date from 0000-01-01 to 9999-12-31, a `Date` in R. A `Date` of a
+#' subclass, such as `data.table`'s `IDate`, is stored as a `Date`, with a
+#' message that names the classes given (`class_dropped`). `NA` is a missing
+#' value, which [type_option()] admits; any other `NaN`, such as the `mean()` of
+#' no dates, is refused (`nan_value`).
 #'
 #' @return An `r8_field_type`.
 #'
@@ -260,6 +264,12 @@ type_date <- function() {
 #' are two types. The instant is the same in every zone, and the zone decides
 #' how it reads as a date and a time of day. No type, value, or display of R8
 #' reads the session's zone.
+#'
+#' A `POSIXct` of a subclass, or of the classes `c("POSIXt", "POSIXct")`, is
+#' stored with the classes `c("POSIXct", "POSIXt")`, with a message that names
+#' the classes given (`class_dropped`, `class_reordered`). `NA` is a missing
+#' value, which [type_option()] admits; any other `NaN` is refused
+#' (`nan_value`).
 #'
 #' A double of seconds that is not a whole number of microseconds, such as
 #' some results of `t + 0.001`, is refused with `not_microsecond`.
@@ -329,7 +339,7 @@ type_posixct_open <- function(round_to_microsecond = FALSE) {
 #' ([r8as_civil()]), a double of whole microseconds from the civil reading
 #' 1970-01-01 00:00:00, `NA` for a missing value, from 1827-04-16 00:06:12.629505
 #' to 2112-09-17 23:53:47.370495, the range of [type_posixct()] read as civil
-#' readings. A document writes it as `YYYY-MM-DDTHH:MM:SS.ffffff`, without a
+#' readings; any other `NaN` is refused (`nan_value`). A document writes it as `YYYY-MM-DDTHH:MM:SS.ffffff`, without a
 #' zone. An instant reads as a civil date-time in a zone ([r8as_civil()]), and
 #' a civil date-time as an instant in a zone ([r8as_instant()]); a `POSIXct`
 #' given for this type is refused. In a dispatched position, the type names the

@@ -32,6 +32,12 @@ are two types. The instant is the same in every zone, and the zone decides
 how it reads as a date and a time of day. No type, value, or display of R8
 reads the session's zone.
 
+A \code{POSIXct} of a subclass, or of the classes \code{c("POSIXt", "POSIXct")}, is
+stored with the classes \code{c("POSIXct", "POSIXt")}, with a message that names
+the classes given (\code{class_dropped}, \code{class_reordered}). \code{NA} is a missing
+value, which \code{\link[=type_option]{type_option()}} admits; any other \code{NaN} is refused
+(\code{nan_value}).
+
 A double of seconds that is not a whole number of microseconds, such as
 some results of \code{t + 0.001}, is refused with \code{not_microsecond}.
 \code{round_to_microsecond = TRUE} declares that such a value is read as the

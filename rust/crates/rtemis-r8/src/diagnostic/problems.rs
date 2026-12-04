@@ -274,9 +274,10 @@ fn written(seg: &[Segment], s: &dyn Syntax) -> Option<String> {
 }
 
 /// The subject of the problem at `seg`, its place, and whether the place is a
-/// row: a table's cell is its column, at any depth, and its row; a field or a
-/// column alone is itself; a deeper path is its first part and the whole path;
-/// a path the host writes as the value itself is the value.
+/// row: a table's cell, and the code of a cell of open levels, is its column,
+/// at any depth, and its row; a field or a column alone is itself; a deeper
+/// path is its first part and the whole path; a path the host writes as the
+/// value itself is the value.
 fn place_of(seg: &[Segment], s: &dyn Syntax) -> (String, Option<String>, bool) {
     if written(seg, s).is_none() {
         return ("the value".to_string(), None, false);
@@ -285,6 +286,18 @@ fn place_of(seg: &[Segment], s: &dyn Syntax) -> (String, Option<String>, bool) {
         [Segment::Element(i)] => ("the table".to_string(), Some((i + 1).to_string()), true),
         [.., Segment::Column(_), Segment::Element(i)] => (
             s.path(&seg[..seg.len() - 1]),
+            Some((i + 1).to_string()),
+            true,
+        ),
+        // The code of a cell of a column of open levels, whose JSON form is
+        // `{"levels": [...], "codes": [...]}`.
+        [
+            ..,
+            Segment::Column(_),
+            Segment::Form(f),
+            Segment::Element(i),
+        ] if f == "/codes" => (
+            s.path(&seg[..seg.len() - 2]),
             Some((i + 1).to_string()),
             true,
         ),

@@ -45,9 +45,10 @@ or R8's theme.}
 \item{inline}{Logical: markdown writes one line.}
 
 \item{html_style}{Character or \code{NULL}: \code{"inline"}, which styles each span
-through its own \code{style} attribute, or \code{"classes"}, which marks spans by
-class only, for the stylesheet of \code{r8css()}, where the theme then
-applies. \code{NULL} reads \code{getOption("r8.html_style")}, then \code{"inline"};
+through its own \code{style} attribute and gives the \code{pre} element the line
+height of its font, which box-drawing characters fill, or \code{"classes"},
+which marks spans by class only, for the stylesheet of \code{r8css()}, where
+the theme then applies. \code{NULL} reads \code{getOption("r8.html_style")}, then \code{"inline"};
 \code{print()}, knitr, and Jupyter read the option. Only for the output type
 \code{"html"}.}
 
