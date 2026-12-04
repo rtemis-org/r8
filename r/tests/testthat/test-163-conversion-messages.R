@@ -1,0 +1,681 @@
+# test-163-conversion-messages.R
+# ::R8::
+# 2026- EDG rtemis.org
+
+# The message of the changes that a call makes to the values given to it. Each
+# call signals its message, so that every handler sees every change. A message
+# that no handler takes prints when one of its changes is new to R's top-level
+# command; a call whose changes have all printed in the command is counted, and
+# one message states the counted calls when the command ends, as R's top level
+# states the warnings of a command. A message groups a call's changes by kind,
+# lists each at a verbosity of 2, and carries them as data; `verbosity = 0` on
+# R8's functions and on a typed function's parameter `verbosity` signals
+# nothing. A call that converts to a type it names makes the changes that the
+# type determines without a message, and states those of `reorder_levels` and
+# `round_to_microsecond`, which the refusals they lift suggest. Each function
+# of conversion refuses a `verbosity` or a permission of another kind, by its
+# name.
+# spec: R8/class-system#validation
+
+cm_types <- function(ns) {
+  declare_in(ns, {
+    list(
+      P = new_struct("P", fields = list(x = type_double())),
+      Q = new_struct(
+        "Q",
+        fields = list(x = type_double(), n = type_integer())
+      ),
+      V = new_struct("V", fields = list(d = type_vec(type_double())))
+    )
+  })
+}
+
+test_that("a loop prints its first message, and the command's end the count", {
+  t <- cm_types("cm1")
+  P <- t[["P"]]
+  command_end()
+  out <- printed(
+    for (i in 1:5) {
+      P(x = i)
+    }
+  )
+  expect_identical(
+    out,
+    c(
+      "Converted 1 value given to `cm1::P`. [converted]",
+      "  `x`: an integer stored as a double [stored_as_double]"
+    )
+  )
+  expect_identical(
+    command_end(),
+    paste0(
+      "Converted values given to `cm1::P` in 4 further calls. [converted_repeated]\n",
+      "  `x`: 4 integers stored as doubles [stored_as_double]\n"
+    )
+  )
+  # The next command prints its first message again.
+  expect_null(command_end())
+  expect_length(printed(P(x = 1L)), 2L)
+  expect_null(command_end())
+})
+
+test_that("the count adds the values of the counted calls", {
+  t <- cm_types("cm2")
+  V <- t[["V"]]
+  command_end()
+  out <- printed(
+    for (n in 1:3) {
+      V(d = seq_len(n))
+    }
+  )
+  expect_length(out, 2L)
+  expect_identical(
+    command_end(),
+    paste0(
+      "Converted values given to `cm2::V` in 2 further calls. [converted_repeated]\n",
+      "  `d`: 5 integers stored as doubles [stored_as_double]\n"
+    )
+  )
+})
+
+test_that("a call with a change new to the command prints in full", {
+  t <- cm_types("cm3")
+  P <- t[["P"]]
+  Q <- t[["Q"]]
+  command_end()
+  expect_length(printed(Q(x = 1L, n = 1)), 3L)
+  expect_length(printed(Q(x = 2L, n = 2)), 0L)
+  expect_length(printed(Q(x = 3L, n = 3L)), 0L)
+  # Another type is another subject.
+  expect_length(printed(P(x = 1L)), 2L)
+  said <- command_end()
+  expect_match(said, "in 2 further calls", fixed = TRUE)
+})
+
+test_that("every handler sees every call's message", {
+  t <- cm_types("cm4")
+  P <- t[["P"]]
+  command_end()
+  # A handler that muffles each message: nothing prints, nothing is counted.
+  n <- 0L
+  out <- printed(withCallingHandlers(
+    for (i in 1:5) {
+      P(x = i)
+    },
+    r8_conversion = function(m) {
+      n <<- n + 1L
+      invokeRestart("muffleMessage")
+    }
+  ))
+  expect_identical(n, 5L)
+  expect_identical(out, character())
+  expect_null(command_end())
+  # A handler that does not muffle: R8 prints the first and counts the rest.
+  n <- 0L
+  out <- printed(withCallingHandlers(
+    for (i in 1:3) {
+      P(x = i)
+    },
+    r8_conversion = function(m) n <<- n + 1L
+  ))
+  expect_identical(n, 3L)
+  expect_length(out, 2L)
+  said <- command_end()
+  expect_match(said, "in 2 further calls", fixed = TRUE)
+  # suppressMessages() around a loop leaves nothing to print or count.
+  expect_identical(
+    printed(suppressMessages(
+      for (i in 1:5) {
+        P(x = i)
+      }
+    )),
+    character()
+  )
+  expect_identical(
+    printed(suppressMessages(
+      for (i in 1:5) {
+        P(x = i)
+      },
+      classes = "r8_conversion"
+    )),
+    character()
+  )
+  expect_null(command_end())
+})
+
+test_that("a change that printed earlier in the command still reaches a handler", {
+  t <- cm_types("cm5")
+  P <- t[["P"]]
+  command_end()
+  expect_length(printed(P(x = 1L)), 2L)
+  expect_error(
+    withCallingHandlers(
+      P(x = 2L),
+      r8_conversion = function(m) stop("a conversion")
+    ),
+    "a conversion"
+  )
+  for (i in 1:2) {
+    expect_message(P(x = i), "stored_as_double", class = "r8_conversion")
+  }
+  expect_null(command_end())
+})
+
+test_that("a typed call signals its message at each call", {
+  f <- declare_in("cm6", new_function("f", function(x = arg(type_double())) x))
+  command_end()
+  n <- 0L
+  withCallingHandlers(
+    for (i in 1:3) {
+      f(i)
+    },
+    r8_conversion = function(m) {
+      n <<- n + 1L
+      invokeRestart("muffleMessage")
+    }
+  )
+  expect_identical(n, 3L)
+  expect_length(
+    printed(
+      for (i in 1:3) {
+        f(i)
+      }
+    ),
+    2L
+  )
+  said <- command_end()
+  expect_match(
+    said,
+    "given to `f()` in 2 further calls",
+    fixed = TRUE
+  )
+})
+
+test_that("R8 finds the handlers of a message in the running R", {
+  # Base R establishes handlers in withCallingHandlers(), tryCatch(), and
+  # globalCallingHandlers() alone, and R8 finds those of each frame: a call
+  # that no handler hears goes unsignaled (scenario A12).
+  expect_true(R8:::r8_hearing_check())
+  heard <- function() .Call(R8:::.r8_c_heard, environment())
+  # testthat's own handler of messages surrounds the test.
+  expect_true(heard())
+})
+
+# The summary of a call, its verbosity, and the functions of conversion.
+# spec: R8/class-system#validation
+
+vb_types <- function(ns) {
+  declare_in(ns, {
+    list(
+      W = new_struct(
+        "W",
+        fields = list(
+          a = type_integer(),
+          b = type_integer(),
+          c = type_integer(),
+          d = type_double()
+        )
+      ),
+      Tb = new_table_type(
+        "Tb",
+        columns = list(
+          k = column(type_integer()),
+          x = column(type_double()),
+          g = column(type_factor(levels = c("lo", "hi"))),
+          t = column(type_posixct(zone = "UTC"))
+        )
+      ),
+      D = new_struct(
+        "D",
+        fields = list(
+          n = field(type_option(type_integer()), context = TRUE)
+        )
+      )
+    )
+  })
+}
+
+vb_frame <- function(levels = c("lo", "hi"), t = 1) {
+  data.frame(
+    k = c(1, 2),
+    x = 1:2,
+    g = factor(c("lo", "hi"), levels = levels),
+    t = .POSIXct(c(t, 2), tz = "UTC")
+  )
+}
+
+test_that("a call's message groups its changes by kind, and verbosity 2 lists each", {
+  t <- vb_types("vb1")
+  got <- conversion_lines(t[["W"]](a = 1, b = 2, c = 3, d = 1L))
+  expect_identical(
+    got[["lines"]],
+    c(
+      "  `a`, `b`, and `c`: whole doubles stored as integers [stored_as_integer]",
+      "  `d`: an integer stored as a double [stored_as_double]"
+    )
+  )
+  tb <- r8convert(vb_frame(), t[["Tb"]])
+  grouped <- conversion_lines(r8set(tb, list(k = c(3, 4), x = 3:4)))
+  each <- conversion_lines(r8set(tb, list(k = c(3, 4), x = 3:4), verbosity = 2))
+  expect_identical(grouped[["lines"]], each[["lines"]])
+  expect_identical(
+    each[["lines"]],
+    c(
+      "  `k`: 2 whole doubles stored as integers [stored_as_integer]",
+      "  `x`: 2 integers stored as doubles [stored_as_double]"
+    )
+  )
+})
+
+test_that("the condition of a call's message carries its changes as data", {
+  t <- vb_types("vb2")
+  conds <- signaled(t[["W"]](a = 1, b = 2, c = 3L, d = 1L))
+  expect_length(conds, 1L)
+  ch <- conds[[1L]][["changes"]]
+  expect_s3_class(ch, "data.frame")
+  expect_identical(
+    names(ch),
+    c("subject", "returned", "path", "where", "code", "count", "from", "to")
+  )
+  expect_identical(ch[["path"]], c("/a", "/b", "/d"))
+  expect_identical(ch[["where"]], c("a", "b", "d"))
+  expect_identical(
+    ch[["code"]],
+    c("stored_as_integer", "stored_as_integer", "stored_as_double")
+  )
+  expect_identical(ch[["from"]], c("double", "double", "integer"))
+  expect_identical(ch[["count"]], c(1, 1, 1))
+})
+
+test_that("a loop that converts another column at each call prints once", {
+  t <- vb_types("vb3")
+  tb <- r8convert(vb_frame(), t[["Tb"]])
+  command_end()
+  out <- printed(
+    for (col in c("k", "k", "k")) {
+      tb <- r8set(tb, stats::setNames(list(c(5, 6)), col))
+      tb <- r8set(tb, list(x = 7:8))
+    }
+  )
+  expect_identical(
+    out,
+    c(
+      "Converted 1 value given to `vb3::Tb`. [converted]",
+      "  `k`: 2 whole doubles stored as integers [stored_as_integer]",
+      "Converted 1 value given to `vb3::Tb`. [converted]",
+      "  `x`: 2 integers stored as doubles [stored_as_double]"
+    )
+  )
+  expect_identical(
+    command_end(),
+    paste0(
+      "Converted values given to `vb3::Tb` in 4 further calls. [converted_repeated]\n",
+      "  `k`: 4 whole doubles stored as integers [stored_as_integer]\n",
+      "  `x`: 4 integers stored as doubles [stored_as_double]\n"
+    )
+  )
+})
+
+test_that("verbosity = 0 signals nothing and counts nothing", {
+  t <- vb_types("vb4")
+  tb <- r8convert(vb_frame(), t[["Tb"]])
+  command_end()
+  expect_length(signaled(r8set(tb, list(k = c(3, 4)), verbosity = 0L)), 0L)
+  expect_length(signaled(r8set(tb, list(k = c(3, 4)), verbosity = 0)), 0L)
+  expect_identical(r8set(tb, list(k = c(3, 4)), verbosity = 0L)$k, 3:4)
+  expect_length(
+    signaled(r8resolve(t[["D"]](), context = list(n = 3), verbosity = 0L)),
+    0L
+  )
+  expect_identical(
+    r8resolve(t[["D"]](), context = list(n = 3), verbosity = 0L)$n,
+    3L
+  )
+  expect_length(
+    signaled(r8to_raven(
+      data.frame(d = as.Date("2024-01-01") + 0:1),
+      verbosity = 0L
+    )),
+    0L
+  )
+  expect_null(command_end())
+  # At 1, the same calls print.
+  expect_length(signaled(r8resolve(t[["D"]](), context = list(n = 3))), 1L)
+})
+
+test_that("verbosity is a count", {
+  t <- vb_types("vb5")
+  tb <- r8convert(vb_frame(), t[["Tb"]])
+  for (bad in list(-1, 1.5, "1", NA, c(1L, 2L))) {
+    expect_error(
+      r8set(tb, list(k = 3:4), verbosity = bad),
+      class = "r8_error",
+      info = format(bad)
+    )
+  }
+})
+
+test_that("each function of conversion refuses a verbosity or a permission of another kind, by its name", {
+  t <- vb_types("vb5f")
+  tb <- r8convert(vb_frame(), t[["Tb"]])
+  w <- list(a = 1L, b = 2L, c = 3L, d = 1)
+  calls <- list(
+    r8set = function(...) r8set(tb, list(k = 3:4), ...),
+    r8to_raven = function(...) r8to_raven(vb_frame(), ...),
+    r8convert = function(...) r8convert(vb_frame(), t[["Tb"]], ...),
+    r8conform = function(...) r8conform(w, t[["W"]], ...),
+    r8update = function(...) r8update(do.call(t[["W"]], w), ...),
+    r8resolve = function(...) r8resolve(t[["D"]](), context = list(n = 3L), ...)
+  )
+  checked <- c(
+    "verbosity",
+    "reorder_levels",
+    "round_to_microsecond",
+    "remove_attributes",
+    "drop_members"
+  )
+  n <- 0L
+  for (f in names(calls)) {
+    for (a in intersect(checked, names(formals(get(f))))) {
+      bad <- if (a == "verbosity") {
+        list(-1, NA)
+      } else {
+        list(NA, "yes", c(TRUE, FALSE))
+      }
+      for (b in bad) {
+        err <- expect_error(
+          do.call(calls[[f]], stats::setNames(list(b), a)),
+          class = "r8_error",
+          info = paste(f, a, format(b))
+        )
+        expect_match(conditionMessage(err), a, fixed = TRUE, info = paste(f, a))
+        n <- n + 1L
+      }
+    }
+  }
+  # verbosity on six functions, the two permissions on four, and the two of
+  # r8conform() alone.
+  expect_identical(n, 6L * 2L + 8L * 3L + 2L * 3L)
+})
+
+test_that("a conversion to a type that the call names makes the changes the type determines silently", {
+  t <- vb_types("vb6")
+  expect_length(signaled(r8convert(vb_frame(), t[["Tb"]])), 0L)
+  v <- r8convert(vb_frame(), t[["Tb"]])
+  expect_identical(v$k, 1:2)
+  expect_identical(v$x, c(1, 2))
+  expect_length(
+    signaled(r8conform(list(a = 1, b = 2, c = 3, d = 1L), t[["W"]])),
+    0L
+  )
+  expect_identical(r8conform(list(a = 1, b = 2, c = 3, d = 1L), t[["W"]])$a, 1L)
+  # The types given to r8to_raven() for columns it does not declare.
+  d <- data.frame(k = c(1, 2), x = 1:2)
+  types <- list(k = type_integer(), x = type_double())
+  expect_length(signaled(r8to_raven(d, types = types)), 0L)
+  r <- r8to_raven(d, types = types)
+  expect_identical(r$k, 1:2)
+  expect_identical(r$x, c(1, 2))
+  expect_identical(format(r8schema(r))[-1L], c("  k: integer", "  x: double"))
+  expect_error(
+    r8to_raven(data.frame(k = c(1.5, 2)), types = list(k = type_integer())),
+    class = "r8_error"
+  )
+  expect_error(
+    r8to_raven(
+      data.frame(k = c(TRUE, FALSE)),
+      types = list(k = type_integer())
+    ),
+    "which the type given for it, integer, does not admit",
+    class = "r8_error"
+  )
+})
+
+test_that("a permission argument's change is stated, and refused without it", {
+  t <- vb_types("vb7")
+  Tb <- t[["Tb"]]
+  swapped <- vb_frame(levels = c("hi", "lo"))
+  expect_error(r8convert(swapped, Tb), "levels_order", class = "r8_error")
+  got <- conversion_lines(r8convert(swapped, Tb, reorder_levels = TRUE))
+  expect_identical(
+    got[["lines"]],
+    "  `g`: levels \"hi\", \"lo\" reordered to \"lo\", \"hi\" [levels_reordered]"
+  )
+  expect_identical(levels(got[["value"]]$g), c("lo", "hi"))
+  expect_identical(as.character(got[["value"]]$g), c("lo", "hi"))
+  expect_length(
+    signaled(r8convert(swapped, Tb, reorder_levels = TRUE, verbosity = 0L)),
+    0L
+  )
+  fine <- vb_frame(t = 1 + 2.5e-6)
+  expect_error(r8convert(fine, Tb), "not_microsecond", class = "r8_error")
+  got <- conversion_lines(r8convert(fine, Tb, round_to_microsecond = TRUE))
+  expect_identical(
+    got[["lines"]],
+    "  `t`: a date-time rounded to the nearest microsecond [datetime_rounded]"
+  )
+  expect_identical(as.numeric(got[["value"]]$t), c(1.000002, 2))
+  tb <- r8convert(vb_frame(), Tb)
+  got <- conversion_lines(
+    r8set(
+      tb,
+      list(t = .POSIXct(c(1 + 2.5e-6, 2), tz = "UTC"), k = c(1, 2)),
+      round_to_microsecond = TRUE
+    )
+  )
+  expect_identical(
+    got[["lines"]],
+    c(
+      "  `t`: a date-time rounded to the nearest microsecond [datetime_rounded]",
+      "  `k`: 2 whole doubles stored as integers [stored_as_integer]"
+    )
+  )
+  got <- conversion_lines(
+    r8to_raven(
+      data.frame(t = .POSIXct(1 + 2.5e-6, tz = "UTC")),
+      round_to_microsecond = TRUE
+    )
+  )
+  expect_identical(
+    got[["lines"]],
+    "  `t`: a date-time rounded to the nearest microsecond [datetime_rounded]"
+  )
+  for (f in list(r8convert, r8conform, r8set, r8to_raven)) {
+    expect_true(all(
+      c("reorder_levels", "round_to_microsecond", "verbosity") %in%
+        names(formals(f))
+    ))
+  }
+  expect_true(all(
+    c("remove_attributes", "drop_members") %in% names(formals(r8conform))
+  ))
+})
+
+test_that("a typed function's parameter verbosity governs the messages of its call", {
+  f <- declare_in("vb8", {
+    new_function(
+      function(
+        n = arg(type_integer()),
+        verbosity = arg(type_integer(min = 0L, whole_doubles = TRUE), 1L)
+      ) {
+        n
+      },
+      name = "f",
+      return_type = type_double()
+    )
+  })
+  # The arguments' message precedes the body, and the result's follows it.
+  expect_length(signaled(f(n = 2)), 2L)
+  expect_length(signaled(f(n = 2L)), 1L)
+  expect_length(signaled(f(n = 2, verbosity = 0)), 0L)
+  expect_identical(f(n = 2, verbosity = 0), 2)
+  command_end()
+  out <- printed(
+    for (i in 1:3) {
+      f(n = i, verbosity = 0)
+    }
+  )
+  expect_length(out, 0L)
+  expect_null(command_end())
+  # A check that fails raises its error whatever verbosity holds.
+  expect_error(
+    f(n = 2.5, verbosity = 0),
+    class = "r8_error_value_problems_argument"
+  )
+  # The scope is the call's own checks: a constructor in the body prints.
+  g <- declare_in("vb8", {
+    P <- new_struct("P", fields = list(x = type_double()))
+    new_function(
+      function(
+        verbosity = arg(type_integer(min = 0L, whole_doubles = TRUE), 1L)
+      ) {
+        P(x = 1L)
+      },
+      name = "g"
+    )
+  })
+  expect_length(signaled(g(verbosity = 0)), 1L)
+})
+
+test_that("a parameter verbosity is a count that admits whole doubles", {
+  for (type in list(
+    quote(type_integer(min = 0L)),
+    quote(type_integer(whole_doubles = TRUE)),
+    quote(type_integer(min = -1L, whole_doubles = TRUE)),
+    quote(type_double(min = 0)),
+    quote(type_option(type_integer(min = 0L, whole_doubles = TRUE)))
+  )) {
+    default <- if (identical(type[[1L]], quote(type_option))) NULL else 1L
+    fn <- eval(bquote(function(verbosity = arg(.(type), .(default))) 1))
+    expect_error(
+      declare_in("vb9", new_function(fn, name = "h")),
+      "param_verbosity",
+      class = "r8_error_declaration_failed",
+      info = deparse(type)
+    )
+  }
+  expect_error(
+    declare_in(
+      "vb9",
+      new_function(
+        function(x = arg(type_double()), verbosity = 1L) x,
+        name = "h"
+      )
+    ),
+    "param_verbosity",
+    class = "r8_error_declaration_failed"
+  )
+  expect_error(
+    declare_in("vb9", generic("fit", params(x, verbosity))),
+    "param_verbosity",
+    class = "r8_error_declaration_failed"
+  )
+  expect_no_error(declare_in("vb9", {
+    generic(
+      "fit",
+      params(
+        x,
+        verbosity = arg(type_integer(min = 0L, whole_doubles = TRUE), 1L)
+      )
+    )
+  }))
+})
+
+test_that("a method does not add a parameter verbosity", {
+  declare_in("vb10", {
+    A <- new_struct("A")
+    describe <- generic("describe", params(x, "..."))
+    expect_error(
+      implement(describe, A) <- function(x, ..., verbosity) 1,
+      class = "r8_error_method_verbosity"
+    )
+  })
+})
+
+test_that("a refusal that a permission argument lifts suggests it", {
+  t <- vb_types("vb11")
+  Tb <- t[["Tb"]]
+  g <- factor(c("lo", "hi"), levels = c("lo", "hi"))
+  x <- .POSIXct(c(1 + 2.5e-6, 1700000000.0000025), tz = "UTC")
+  err <- tryCatch(Tb(k = 1:2, x = c(1, 2), g = g, t = x), error = identity)
+  expect_s3_class(err, "r8_error_value_problems")
+  expect_match(
+    conditionMessage(err),
+    paste0(
+      "round to the nearest microsecond with ",
+      "`.POSIXct(round(unclass(x) * 1e6) / 1e6, tz = attr(x, \"tzone\"))`, ",
+      "with `round_to_microsecond = TRUE` in `r8convert()`, `r8conform()`, ",
+      "`r8to_raven()`, or `r8set()`, or with `round_to_microsecond = TRUE` ",
+      "in the type"
+    ),
+    fixed = TRUE
+  )
+  # R's round() rounds half to even, as the permission does.
+  rounded <- .POSIXct(round(unclass(x) * 1e6) / 1e6, tz = attr(x, "tzone"))
+  a <- Tb(k = 1:2, x = c(1, 2), g = g, t = rounded)
+  b <- converted(r8convert(
+    data.frame(k = 1:2, x = c(1, 2), g = g, t = x),
+    Tb,
+    round_to_microsecond = TRUE
+  ))
+  expect_identical(a$t, b$t)
+  expect_identical(as.numeric(a$t), c(1.000002, 1700000000.000002))
+  err <- tryCatch(
+    Tb(
+      k = 1:2,
+      x = c(1, 2),
+      g = factor(g, levels = c("hi", "lo")),
+      t = rounded
+    ),
+    error = identity
+  )
+  expect_match(
+    conditionMessage(err),
+    paste0(
+      "reorder the levels to the declared order with ",
+      "`factor(x, levels = c(\"lo\", \"hi\"))`, or with `reorder_levels = TRUE` ",
+      "in `r8convert()`, `r8conform()`, `r8to_raven()`, or `r8set()`"
+    ),
+    fixed = TRUE
+  )
+})
+
+test_that("r8validate() refuses what construction refuses, and states no change", {
+  lv <- c("a", "b")
+  expect_error(
+    r8validate(
+      factor(c("a", "b"), levels = c("b", "a")),
+      type_factor(levels = lv)
+    ),
+    "levels_order",
+    class = "r8_error_value_problems"
+  )
+  expect_error(
+    r8validate(.POSIXct(1 + 2.5e-6, tz = "UTC"), type_posixct(zone = "UTC")),
+    "not_microsecond",
+    class = "r8_error_value_problems"
+  )
+  expect_error(
+    r8validate(list(b = 1, a = 2), type_btree_map(type_double())),
+    "names_order",
+    class = "r8_error_value_problems"
+  )
+  expect_error(
+    r8validate(
+      data.frame(g = factor(c("a", "b"), levels = c("b", "a"))),
+      type_table(columns = list(g = column(type_factor(levels = lv))))
+    ),
+    "levels_order",
+    class = "r8_error_value_problems"
+  )
+  # What construction stores in another form is valid, and r8validate()
+  # returns `x` as given, without a message.
+  x <- c(1, 2)
+  expect_identical(unconverted(r8validate(x, type_vec(type_integer()))), x)
+  expect_identical(unconverted(r8validate(1:2, type_vec(type_double()))), 1:2)
+  rounded <- type_posixct(zone = "UTC", round_to_microsecond = TRUE)
+  expect_no_error(unconverted(r8validate(
+    .POSIXct(1 + 2.5e-6, tz = "UTC"),
+    rounded
+  )))
+})

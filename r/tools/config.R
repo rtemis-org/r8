@@ -72,10 +72,13 @@ patched <- nzchar(.cargo_config)
 # builds without it, so R/extendr-wrappers.R is the same in every build.
 # R8_ALLOC_STATS, when set, builds the counting allocator
 # (src/rust/src/alloc.rs) that the memory rows of the benchmark read through
-# r8_alloc_stats().
+# r8_alloc_stats(). R8_UNCHECKED, when set, builds R8 whose checks of values
+# report no problem (src/rust/src/checks.rs), which the table benchmark compares
+# with the checked build to give the time of the checks.
 .feature_list <- c(
   if (nzchar(Sys.getenv("R8_ORACLE"))) "oracle",
-  if (nzchar(Sys.getenv("R8_ALLOC_STATS"))) "alloc-stats"
+  if (nzchar(Sys.getenv("R8_ALLOC_STATS"))) "alloc-stats",
+  if (nzchar(Sys.getenv("R8_UNCHECKED"))) "unchecked"
 )
 .features <- if (length(.feature_list)) {
   paste0("--features ", paste(.feature_list, collapse = ","))
@@ -87,6 +90,9 @@ if ("oracle" %in% .feature_list) {
 }
 if ("alloc-stats" %in% .feature_list) {
   message("Building with the counting allocator.")
+}
+if ("unchecked" %in% .feature_list) {
+  message("Building without checks of values, for the table benchmark.")
 }
 
 # R8_TARGET_DIR, when set on a Unix build, is the Cargo target directory,

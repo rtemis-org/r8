@@ -1,0 +1,2194 @@
+{
+  "$corpus": 1,
+  "description": "A value written as a `.r8d` file: the bytes of each kind of column of a table, of a value of each field type, and of a struct, an enum, and a table at the root; every file written reads back to a value of the same `R8V1` hash and writes again to the same bytes, and a value that a file does not hold is refused with its code.",
+  "ir": {
+    "$ir": 1,
+    "namespace": "files",
+    "types": [
+      {
+        "kind": "table",
+        "name": "Raven",
+        "description": "",
+        "version": 1,
+        "columns": [],
+        "open": true
+      },
+      {
+        "kind": "table",
+        "name": "Visits",
+        "description": "",
+        "version": 1,
+        "columns": [
+          {
+            "name": "id",
+            "type": {
+              "kind": "integer",
+              "min": 1
+            },
+            "description": ""
+          },
+          {
+            "name": "site",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "factor",
+                "levels": [
+                  "north",
+                  "south"
+                ]
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "seen",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "date"
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "at",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "posixct",
+                "zone": "UTC"
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "dose",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "double",
+                "min": 0.0
+              }
+            },
+            "description": "",
+            "unit": "mg"
+          },
+          {
+            "name": "note",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "character"
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "flag",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "logical"
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "when",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "civil_datetime"
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "arm",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "character"
+              }
+            },
+            "description": "",
+            "required": false
+          }
+        ]
+      },
+      {
+        "kind": "table",
+        "name": "Ranges",
+        "description": "",
+        "version": 1,
+        "columns": [
+          {
+            "name": "chrom",
+            "type": {
+              "kind": "factor_open"
+            },
+            "description": ""
+          },
+          {
+            "name": "at",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "posixct_open"
+              }
+            },
+            "description": ""
+          }
+        ],
+        "open": true
+      },
+      {
+        "kind": "struct",
+        "name": "Scalars",
+        "description": "",
+        "version": 1,
+        "fields": [
+          {
+            "name": "ok",
+            "type": {
+              "kind": "logical"
+            },
+            "description": ""
+          },
+          {
+            "name": "n",
+            "type": {
+              "kind": "integer"
+            },
+            "description": ""
+          },
+          {
+            "name": "rate",
+            "type": {
+              "kind": "double"
+            },
+            "description": ""
+          },
+          {
+            "name": "name",
+            "type": {
+              "kind": "character"
+            },
+            "description": ""
+          },
+          {
+            "name": "on",
+            "type": {
+              "kind": "date"
+            },
+            "description": ""
+          },
+          {
+            "name": "at",
+            "type": {
+              "kind": "posixct",
+              "zone": "UTC"
+            },
+            "description": ""
+          },
+          {
+            "name": "local",
+            "type": {
+              "kind": "posixct_open"
+            },
+            "description": ""
+          },
+          {
+            "name": "unset",
+            "type": {
+              "kind": "posixct"
+            },
+            "description": ""
+          },
+          {
+            "name": "when",
+            "type": {
+              "kind": "civil_datetime"
+            },
+            "description": ""
+          },
+          {
+            "name": "note",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "character"
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "missing",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "integer"
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "level",
+            "type": {
+              "kind": "integer"
+            },
+            "default": 3,
+            "description": ""
+          }
+        ]
+      },
+      {
+        "kind": "struct",
+        "name": "Vectors",
+        "description": "",
+        "version": 1,
+        "fields": [
+          {
+            "name": "flags",
+            "type": {
+              "kind": "vec",
+              "element": {
+                "kind": "logical"
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "counts",
+            "type": {
+              "kind": "vec",
+              "element": {
+                "kind": "integer"
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "weights",
+            "type": {
+              "kind": "vec",
+              "element": {
+                "kind": "option",
+                "inner": {
+                  "kind": "double",
+                  "infinite": true
+                }
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "labels",
+            "type": {
+              "kind": "vec",
+              "element": {
+                "kind": "option",
+                "inner": {
+                  "kind": "character"
+                }
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "days",
+            "type": {
+              "kind": "vec",
+              "element": {
+                "kind": "date"
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "stamps",
+            "type": {
+              "kind": "vec",
+              "element": {
+                "kind": "posixct",
+                "zone": "UTC"
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "opens",
+            "type": {
+              "kind": "vec",
+              "element": {
+                "kind": "posixct_open"
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "civil",
+            "type": {
+              "kind": "vec",
+              "element": {
+                "kind": "civil_datetime"
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "grade",
+            "type": {
+              "kind": "factor",
+              "levels": [
+                "low",
+                "mid",
+                "high"
+              ],
+              "ordered": true
+            },
+            "description": ""
+          },
+          {
+            "name": "tags",
+            "type": {
+              "kind": "factor_open"
+            },
+            "description": ""
+          },
+          {
+            "name": "blob",
+            "type": {
+              "kind": "raw"
+            },
+            "description": ""
+          }
+        ]
+      },
+      {
+        "kind": "struct",
+        "name": "Maps",
+        "description": "",
+        "version": 1,
+        "fields": [
+          {
+            "name": "counts",
+            "type": {
+              "kind": "btree_map",
+              "value": {
+                "kind": "integer"
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "scores",
+            "type": {
+              "kind": "btree_map",
+              "value": {
+                "kind": "double"
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "names",
+            "type": {
+              "kind": "btree_map",
+              "value": {
+                "kind": "character"
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "seen",
+            "type": {
+              "kind": "btree_map",
+              "value": {
+                "kind": "date"
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "steps",
+            "type": {
+              "kind": "index_map",
+              "value": {
+                "kind": "double"
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "groups",
+            "type": {
+              "kind": "btree_map",
+              "value": {
+                "kind": "vec",
+                "element": {
+                  "kind": "integer"
+                }
+              }
+            },
+            "description": ""
+          }
+        ]
+      },
+      {
+        "kind": "struct",
+        "name": "Grids",
+        "description": "",
+        "version": 1,
+        "fields": [
+          {
+            "name": "m",
+            "type": {
+              "kind": "matrix",
+              "element": {
+                "kind": "double"
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "plain",
+            "type": {
+              "kind": "matrix",
+              "element": {
+                "kind": "integer"
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "a",
+            "type": {
+              "kind": "array",
+              "element": {
+                "kind": "integer"
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "s",
+            "type": {
+              "kind": "sparse_matrix",
+              "element": {
+                "kind": "double"
+              }
+            },
+            "description": ""
+          }
+        ]
+      },
+      {
+        "kind": "struct",
+        "name": "Part",
+        "description": "",
+        "version": 1,
+        "fields": [
+          {
+            "name": "label",
+            "type": {
+              "kind": "character"
+            },
+            "description": ""
+          },
+          {
+            "name": "size",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "integer"
+              }
+            },
+            "description": ""
+          }
+        ]
+      },
+      {
+        "kind": "struct",
+        "name": "Side",
+        "description": "",
+        "version": 1,
+        "fields": [
+          {
+            "name": "side",
+            "type": {
+              "kind": "double"
+            },
+            "description": ""
+          }
+        ]
+      },
+      {
+        "kind": "enum",
+        "name": "Shape",
+        "description": "",
+        "tag": "type",
+        "version": 1,
+        "variants": [
+          {
+            "name": "Circle",
+            "description": "",
+            "kind": "struct",
+            "fields": [
+              {
+                "name": "r",
+                "type": {
+                  "kind": "double"
+                },
+                "description": ""
+              }
+            ]
+          },
+          {
+            "name": "Square",
+            "description": "",
+            "kind": "newtype",
+            "of": "files::Side"
+          },
+          {
+            "name": "Empty",
+            "description": "",
+            "kind": "unit"
+          }
+        ]
+      },
+      {
+        "kind": "enum",
+        "name": "Color",
+        "description": "",
+        "tag": "type",
+        "version": 1,
+        "variants": [
+          {
+            "name": "Red",
+            "description": "",
+            "kind": "unit"
+          },
+          {
+            "name": "Green",
+            "description": "",
+            "kind": "unit"
+          }
+        ]
+      },
+      {
+        "kind": "struct",
+        "name": "Linear",
+        "description": "",
+        "version": 1,
+        "fields": [
+          {
+            "name": "coef",
+            "type": {
+              "kind": "vec",
+              "element": {
+                "kind": "double"
+              }
+            },
+            "description": ""
+          }
+        ]
+      },
+      {
+        "kind": "struct",
+        "name": "Holder",
+        "description": "",
+        "version": 1,
+        "fields": [
+          {
+            "name": "model",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "dyn",
+                "trait": "files::Model"
+              }
+            },
+            "description": ""
+          }
+        ]
+      },
+      {
+        "kind": "struct",
+        "name": "Base",
+        "description": "",
+        "version": 1,
+        "fields": [
+          {
+            "name": "a",
+            "type": {
+              "kind": "double"
+            },
+            "description": ""
+          }
+        ]
+      },
+      {
+        "kind": "struct",
+        "name": "Derived",
+        "description": "",
+        "version": 1,
+        "fields": [
+          {
+            "name": "a",
+            "type": {
+              "kind": "double"
+            },
+            "description": "",
+            "inherited_from": "files::Base"
+          },
+          {
+            "name": "b",
+            "type": {
+              "kind": "double"
+            },
+            "description": ""
+          }
+        ],
+        "extends": "files::Base"
+      },
+      {
+        "kind": "struct",
+        "name": "Study",
+        "description": "",
+        "version": 1,
+        "fields": [
+          {
+            "name": "items",
+            "type": {
+              "kind": "vec",
+              "element": {
+                "kind": "named",
+                "name": "files::Part"
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "maybe",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "named",
+                "name": "files::Part"
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "shape",
+            "type": {
+              "kind": "named",
+              "name": "files::Shape"
+            },
+            "description": ""
+          },
+          {
+            "name": "shapes",
+            "type": {
+              "kind": "vec",
+              "element": {
+                "kind": "named",
+                "name": "files::Shape"
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "color",
+            "type": {
+              "kind": "named",
+              "name": "files::Color"
+            },
+            "description": ""
+          },
+          {
+            "name": "model",
+            "type": {
+              "kind": "dyn",
+              "trait": "files::Model"
+            },
+            "description": ""
+          },
+          {
+            "name": "other",
+            "type": {
+              "kind": "dyn",
+              "trait": "files::Model"
+            },
+            "description": ""
+          },
+          {
+            "name": "base",
+            "type": {
+              "kind": "subtype",
+              "of": "files::Base"
+            },
+            "description": ""
+          },
+          {
+            "name": "extra",
+            "type": {
+              "kind": "json"
+            },
+            "description": ""
+          },
+          {
+            "name": "visits",
+            "type": {
+              "kind": "named",
+              "name": "files::Visits"
+            },
+            "description": ""
+          },
+          {
+            "name": "parts",
+            "type": {
+              "kind": "table_of",
+              "of": "files::Part"
+            },
+            "description": ""
+          },
+          {
+            "name": "free",
+            "type": {
+              "kind": "table",
+              "columns": [
+                {
+                  "name": "x",
+                  "type": {
+                    "kind": "integer"
+                  },
+                  "description": ""
+                }
+              ],
+              "open": true
+            },
+            "description": ""
+          },
+          {
+            "name": "fit",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "host_class",
+                "host": "r",
+                "class": "lm",
+                "system": "s3"
+              }
+            },
+            "description": ""
+          }
+        ]
+      },
+      {
+        "kind": "struct",
+        "name": "Fit",
+        "description": "",
+        "version": 1,
+        "fields": [
+          {
+            "name": "name",
+            "type": {
+              "kind": "character"
+            },
+            "description": ""
+          },
+          {
+            "name": "fit",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "host_class",
+                "host": "r",
+                "class": "lm",
+                "system": "s3"
+              }
+            },
+            "description": ""
+          }
+        ]
+      },
+      {
+        "kind": "struct",
+        "name": "Node",
+        "description": "",
+        "version": 1,
+        "fields": [
+          {
+            "name": "children",
+            "type": {
+              "kind": "vec",
+              "element": {
+                "kind": "named",
+                "name": "files::Node"
+              }
+            },
+            "description": ""
+          }
+        ]
+      },
+      {
+        "kind": "struct",
+        "name": "Grid",
+        "description": "",
+        "version": 1,
+        "fields": [
+          {
+            "name": "m",
+            "type": {
+              "kind": "matrix",
+              "element": {
+                "kind": "integer"
+              }
+            },
+            "description": ""
+          }
+        ]
+      },
+      {
+        "kind": "struct",
+        "name": "Parts",
+        "description": "",
+        "version": 1,
+        "fields": [
+          {
+            "name": "items",
+            "type": {
+              "kind": "vec",
+              "element": {
+                "kind": "named",
+                "name": "files::Part"
+              }
+            },
+            "description": ""
+          }
+        ]
+      }
+    ],
+    "traits": [
+      {
+        "name": "Model",
+        "description": "",
+        "methods": [
+          {
+            "name": "predict",
+            "description": "",
+            "params": [
+              "x"
+            ]
+          }
+        ]
+      }
+    ],
+    "impls": [
+      {
+        "trait": "files::Model",
+        "target": {
+          "kind": "named",
+          "name": "files::Linear"
+        },
+        "methods": []
+      },
+      {
+        "trait": "files::Model",
+        "target": {
+          "kind": "named",
+          "name": "files::Color"
+        },
+        "methods": []
+      }
+    ]
+  },
+  "cases": [
+    {
+      "id": "visits-of-every-kind",
+      "description": "A value of a closed table of every kind of column, with missing cells; the optional column `arm` is absent.",
+      "op": "r8d_write",
+      "type": "files::Visits",
+      "requires": [
+        "storage",
+        "zone",
+        "factor_levels"
+      ],
+      "input": {
+        "$length": 3,
+        "id": {
+          "$integer": [
+            1,
+            2,
+            3
+          ]
+        },
+        "site": {
+          "$factor": {
+            "levels": [
+              "north",
+              "south"
+            ],
+            "codes": [
+              1,
+              null,
+              2
+            ]
+          }
+        },
+        "seen": {
+          "$date": {
+            "days": [
+              20000,
+              null,
+              20001
+            ],
+            "storage": "doubles"
+          }
+        },
+        "at": {
+          "$datetime": {
+            "seconds": [
+              0,
+              null,
+              1.5
+            ],
+            "zone": "UTC"
+          }
+        },
+        "dose": {
+          "$double": [
+            1.25,
+            null,
+            0
+          ]
+        },
+        "note": [
+          "b",
+          null,
+          "a"
+        ],
+        "flag": [
+          true,
+          null,
+          false
+        ],
+        "when": {
+          "$civil": {
+            "micros": [
+              0,
+              null,
+              -86400000000
+            ]
+          }
+        }
+      },
+      "expect": {
+        "bytes": "iVI4RA0KGgoCAAAADQAAAAEAAAACAAAAAwAAAAEAAAAAAACAAgAAAAAAAAAAiNNAogcAAAAA8H8AAAAAQIjTQAAAAAAAAAAAogcAAAAA8H8AAAAAAAD4PwAAAAAAAPQ/ogcAAAAA8H8AAAAAAAAAAAIBYgFhAQAAAAAAAIACAAAAAQIAAAAAAAAAAAAAAAAAAAAAgACgKOLr////BWZpbGVzBlZpc2l0cwEFZmlsZXMCBlZpc2l0cwABAAkCaWQAAQECAAAEc2l0ZQARBwACBW5vcnRoBXNvdXRoAAAEc2VlbgARBQAAAmF0ABEGAQNVVEMAAARkb3NlIBECAQAAAAAAAAAAAAJtZwAEbm90ZQARAwAAAARmbGFnABEAAAAEd2hlbgARGQAAA2FybQARAwAAAgAAAAAIDBoSS+oMsJfUyxiHNW8GGMLrp5kYUI0hKxGqztyIA+oBYOIY1YvzGAMIAmlkAQRzaXRlBwRzZWVuBAJhdAUEZG9zZQIEbm90ZQMEZmxhZwAEd2hlbgYIAAAA9gAAAAAAAACoqRiTiVI4RA0KGgo=",
+        "hash": "sha256:0f05030b01eb99d9aca3e8ba7fe2769ee08017ba1ba85d3aa88ecf181362c409"
+      }
+    },
+    {
+      "id": "raven-of-stored-types",
+      "description": "A raven whose columns store types other than the defaults of their kinds, an ordered factor, a unit, and a date-time of an unset zone.",
+      "op": "r8d_write",
+      "type": "files::Raven",
+      "requires": [
+        "storage",
+        "zone",
+        "factor_levels"
+      ],
+      "input": {
+        "$length": 2,
+        "n": {
+          "$integer": [
+            3,
+            null
+          ]
+        },
+        "grade": {
+          "$factor": {
+            "levels": [
+              "low",
+              "high"
+            ],
+            "codes": [
+              2,
+              1
+            ],
+            "ordered": true
+          }
+        },
+        "x": [
+          0.5,
+          "Infinity"
+        ],
+        "t": {
+          "$datetime": {
+            "seconds": [
+              86400,
+              null
+            ],
+            "zone": null
+          }
+        },
+        "$columns": {
+          "n": {
+            "kind": "option",
+            "inner": {
+              "kind": "integer",
+              "min": 0
+            }
+          },
+          "grade": {
+            "kind": "factor",
+            "levels": [
+              "low",
+              "high"
+            ],
+            "ordered": true
+          },
+          "x": {
+            "kind": "option",
+            "inner": {
+              "kind": "double",
+              "infinite": true,
+              "nan": true
+            }
+          },
+          "t": {
+            "kind": "option",
+            "inner": {
+              "kind": "posixct"
+            }
+          }
+        },
+        "$facts": {
+          "x": {
+            "unit": "cm"
+          }
+        }
+      },
+      "expect": {
+        "bytes": "iVI4RA0KGgoCAAAADQAAAAMAAAAAAACAAgAAAAEAAAAAAAAAAADgPwAAAAAAAPB/AAAAAAAY9UCiBwAAAADwfwVmaWxlcwVSYXZlbgEFZmlsZXMCBVJhdmVuAAEBAAAAAAAECJsOmtUIfOIVwxAuUPmQEO5YiIMCBAFuAQVncmFkZQ8BeAIBdAUEAgcBAgNsb3cEaGlnaBEBAQACAQAAAQIBAmNtAGYAAAAAAAAAqbZyAIlSOEQNChoK",
+        "hash": "sha256:2222755a2d26279043954d5f92d8317ba87aa60a1ee2f0ff8d0ef15deae11bbe"
+      }
+    },
+    {
+      "id": "ranges-of-open-columns",
+      "description": "An open factor holds its levels, an unused one included, and an open date-time its zone, with their buffers.",
+      "op": "r8d_write",
+      "type": "files::Ranges",
+      "requires": [
+        "storage",
+        "zone",
+        "factor_levels"
+      ],
+      "input": {
+        "$length": 3,
+        "chrom": {
+          "$factor": {
+            "levels": [
+              "chr1",
+              "chr2",
+              "chrX"
+            ],
+            "codes": [
+              1,
+              1,
+              2
+            ]
+          }
+        },
+        "at": {
+          "$datetime": {
+            "seconds": [
+              10,
+              20,
+              null
+            ],
+            "zone": "Asia/Tokyo"
+          }
+        },
+        "score": {
+          "$double": [
+            1,
+            2,
+            3
+          ]
+        },
+        "$columns": {
+          "score": {
+            "kind": "option",
+            "inner": {
+              "kind": "double",
+              "infinite": true,
+              "nan": true
+            }
+          }
+        }
+      },
+      "expect": {
+        "bytes": "iVI4RA0KGgoCAAAADQAAAAMEY2hyMQRjaHIyBGNoclgBAAAAAQAAAAIAAAAKQXNpYS9Ub2t5bwAAAAAAACRAAAAAAAAANECiBwAAAADwfwAAAAAAAPA/AAAAAAAAAEAAAAAAAAAIQAVmaWxlcwZSYW5nZXMBBWZpbGVzAgZSYW5nZXMAAQECBWNocm9tABcAAAACYXQAERgAAAAAAAAAAxzrE6rBIwq7MPAYCv0KsQMDBWNocm9tBwJhdAUFc2NvcmUCAwAAAGAAAAAAAAAAyoIdZ4lSOEQNChoK",
+        "hash": "sha256:83d9cfc99ca969a0949e660671b94bab4cca5431f36381d848c7da0ec42e7767"
+      }
+    },
+    {
+      "id": "dates-of-integers",
+      "description": "Dates and date-times held as integers keep that storage in the column's form.",
+      "op": "r8d_write",
+      "type": "files::Raven",
+      "requires": [
+        "storage",
+        "zone"
+      ],
+      "input": {
+        "$length": 2,
+        "d": {
+          "$date": {
+            "days": [
+              1,
+              null
+            ],
+            "storage": "integers"
+          }
+        },
+        "t": {
+          "$datetime": {
+            "seconds": [
+              60,
+              null
+            ],
+            "zone": "UTC",
+            "storage": "integers"
+          }
+        },
+        "$columns": {
+          "d": {
+            "kind": "option",
+            "inner": {
+              "kind": "date"
+            }
+          },
+          "t": {
+            "kind": "option",
+            "inner": {
+              "kind": "posixct",
+              "zone": "UTC"
+            }
+          }
+        }
+      },
+      "expect": {
+        "bytes": "iVI4RA0KGgoCAAAADQAAAAEAAAAAAACAPAAAAAAAAIAFZmlsZXMFUmF2ZW4BBWZpbGVzAgVSYXZlbgABAQAAAAAAAgjV9OJHCGhjjuQCAgFkFAF0FQIBEQYBA1VUQwABAABCAAAAAAAAAKRne96JUjhEDQoaCg==",
+        "hash": "sha256:da97086ac982504882f1636e4e548c1eda2663d69074c985bdcf548c795224ca"
+      }
+    },
+    {
+      "id": "no-rows",
+      "description": "A table of no rows holds an empty dictionary for a text column.",
+      "op": "r8d_write",
+      "type": "files::Raven",
+      "input": {
+        "$length": 0,
+        "s": [],
+        "$columns": {
+          "s": {
+            "kind": "option",
+            "inner": {
+              "kind": "character"
+            }
+          }
+        }
+      },
+      "expect": {
+        "bytes": "iVI4RA0KGgoCAAAADQAAAAAFZmlsZXMFUmF2ZW4BBWZpbGVzAgVSYXZlbgABAQAAAAAAAQFRU31SAAEBcwMBAAAAMQAAAAAAAACwGrtmiVI4RA0KGgo=",
+        "hash": "sha256:86d3dc1bce8977df449538fed68bf4d42ce84fc23d91946e43e605b8cd63035a"
+      }
+    },
+    {
+      "id": "no-columns",
+      "description": "A table of no columns holds its rows in the footer.",
+      "op": "r8d_write",
+      "type": "files::Raven",
+      "input": {
+        "$length": 5
+      },
+      "expect": {
+        "bytes": "iVI4RA0KGgoCAAAADQAAAAVmaWxlcwVSYXZlbgEFZmlsZXMCBVJhdmVuAAEBAAAAAAAABQAAAAAAKQAAAAAAAABlY8+liVI4RA0KGgo=",
+        "hash": "sha256:26df6cc80462d46f6d5a6b13117603938b22e27dd4f886c8a438936e1074412c"
+      }
+    },
+    {
+      "id": "scalars-of-every-kind",
+      "description": "A struct of a field of each scalar type, each written in the description: an absent optional field, a present one, and an absent field with a default, written as its default.",
+      "op": "r8d_write",
+      "type": "files::Scalars",
+      "requires": [
+        "storage",
+        "zone",
+        "factor_levels",
+        "name_order"
+      ],
+      "input": {
+        "ok": true,
+        "n": {
+          "$integer": 7
+        },
+        "rate": 0.25,
+        "name": "ann",
+        "on": {
+          "$date": {
+            "days": 20000
+          }
+        },
+        "at": {
+          "$datetime": {
+            "seconds": 1.5,
+            "zone": "UTC"
+          }
+        },
+        "local": {
+          "$datetime": {
+            "seconds": 60,
+            "zone": "Asia/Tokyo"
+          }
+        },
+        "unset": {
+          "$datetime": {
+            "seconds": 0,
+            "zone": null
+          }
+        },
+        "when": {
+          "$civil": {
+            "micros": -86400000000
+          }
+        },
+        "note": "hi"
+      },
+      "expect": {
+        "bytes": "iVI4RA0KGgoCAAAADQAAAAVmaWxlcwdTY2FsYXJzAQVmaWxlcwAHU2NhbGFycwABAAwCb2sAAAABbgABAAAEcmF0ZQACAAAEbmFtZQADAAACb24ABQACYXQABgEDVVRDAAVsb2NhbAAYAAAFdW5zZXQABgAABHdoZW4AGQAEbm90ZQARAwAAB21pc3NpbmcAEQEAAAVsZXZlbBABAAADAwAAAAAAAQcAAAAAAAAAAADQPwNhbm4EAAAAAACI00AFAAAAAAAA+D8FCkFzaWEvVG9reW8AAAAAAABOQAUAAAAAAAAAAACgKOLr////AQJoaQADAAAA5gAAAAAAAACsb9aciVI4RA0KGgo=",
+        "hash": "sha256:2dcd5081c45365051aff53276fabcdeded41e404efcabbe9fa9fc71a8e852246"
+      }
+    },
+    {
+      "id": "vectors-of-every-kind",
+      "description": "A struct of a vector of each scalar type, a factor, an open factor, and a raw vector, each in a buffer.",
+      "op": "r8d_write",
+      "type": "files::Vectors",
+      "requires": [
+        "storage",
+        "zone",
+        "factor_levels",
+        "name_order"
+      ],
+      "input": {
+        "flags": [
+          true,
+          false
+        ],
+        "counts": {
+          "$integer": [
+            1,
+            2,
+            3
+          ]
+        },
+        "weights": [
+          0.5,
+          null,
+          "Infinity"
+        ],
+        "labels": [
+          "a",
+          null,
+          "a",
+          "b"
+        ],
+        "days": {
+          "$date": {
+            "days": [
+              1,
+              2
+            ],
+            "storage": "integers"
+          }
+        },
+        "stamps": {
+          "$datetime": {
+            "seconds": [
+              0,
+              1.25
+            ],
+            "zone": "UTC"
+          }
+        },
+        "opens": {
+          "$datetime": {
+            "seconds": [
+              10,
+              20
+            ],
+            "zone": "Asia/Tokyo"
+          }
+        },
+        "civil": {
+          "$civil": {
+            "micros": [
+              0,
+              1000000
+            ]
+          }
+        },
+        "grade": {
+          "$factor": {
+            "levels": [
+              "low",
+              "mid",
+              "high"
+            ],
+            "codes": [
+              3,
+              1
+            ],
+            "ordered": true
+          }
+        },
+        "tags": {
+          "$factor": {
+            "levels": [
+              "x",
+              "y",
+              "z"
+            ],
+            "codes": [
+              2,
+              2,
+              1
+            ]
+          }
+        },
+        "blob": "AAEC/w=="
+      },
+      "expect": {
+        "bytes": "iVI4RA0KGgoCAAAADQAAAAEAAQAAAAIAAAADAAAAAAAAAAAA4D+iBwAAAADwfwAAAAAAAPB/AgFhAWIBAAAAAAAAgAEAAAACAAAAAQAAAAIAAAAAAAAAAAAAAAAAAAAAAPQ/CkFzaWEvVG9reW8AAAAAAAAkQAAAAAAAADRAAAAAAAAAAABAQg8AAAAAAAMAAAABAAAAAwF4AXkBegIAAAACAAAAAQAAAAABAv8FZmlsZXMHVmVjdG9ycwEFZmlsZXMAB1ZlY3RvcnMAAQALBWZsYWdzABAAAAAGY291bnRzABABAAAAB3dlaWdodHMAEBECIAAABmxhYmVscwAQEQMAAAAEZGF5cwAQBQAABnN0YW1wcwAQBgEDVVRDAAAFb3BlbnMAEBgAAAAFY2l2aWwAEBkAAAVncmFkZQAHAQMDbG93A21pZARoaWdoAAR0YWdzABcAAARibG9iAAQAAAAAAAsCpe/D4gwaEkvqGBvhBIsVIoZsiwgs7HN6EN2gkCYbdgjFURCA644UCFufKYoTkEvUAAQGuh5nAgMDBAIUAgUCBQICAwT8AAAAAAAAAJdzfMKJUjhEDQoaCg==",
+        "hash": "sha256:fd821e0115edf820491403fb5502f37c18ab32a8737ab31ddcd1f097fb37d359"
+      }
+    },
+    {
+      "id": "maps-of-scalars-and-vectors",
+      "description": "A map of each of four scalar types, its values in a buffer, an ordered map, and a map of vectors, whose values are nodes.",
+      "op": "r8d_write",
+      "type": "files::Maps",
+      "requires": [
+        "storage",
+        "zone",
+        "factor_levels",
+        "name_order"
+      ],
+      "input": {
+        "counts": {
+          "$map": {
+            "entries": [
+              [
+                "a",
+                1
+              ],
+              [
+                "b",
+                2
+              ]
+            ],
+            "storage": "integers"
+          }
+        },
+        "scores": {
+          "$map": {
+            "entries": [
+              [
+                "x",
+                0.5
+              ]
+            ],
+            "storage": "doubles"
+          }
+        },
+        "names": {
+          "$map": {
+            "entries": [
+              [
+                "k",
+                "v"
+              ]
+            ],
+            "storage": "atomic"
+          }
+        },
+        "seen": {
+          "$map": {
+            "entries": [
+              [
+                "d",
+                {
+                  "$date": {
+                    "days": 3
+                  }
+                }
+              ]
+            ],
+            "storage": "list"
+          }
+        },
+        "steps": {
+          "$map": {
+            "entries": [
+              [
+                "z",
+                1.5
+              ],
+              [
+                "a",
+                2.5
+              ]
+            ]
+          }
+        },
+        "groups": {
+          "$map": {
+            "entries": [
+              [
+                "g",
+                {
+                  "$integer": [
+                    1,
+                    2
+                  ]
+                }
+              ],
+              [
+                "h",
+                {
+                  "$integer": []
+                }
+              ]
+            ]
+          }
+        }
+      },
+      "expect": {
+        "bytes": "iVI4RA0KGgoCAAAADQAAAAFhAWIBAAAAAgAAAAF4AAAAAAAA4D8BawEBdgEAAAABZAAAAAAAAAhAAXoBYQFnAWgBAAAAAgAAAAVmaWxlcwRNYXBzAQVmaWxlcwAETWFwcwABAAYGY291bnRzABIBAAAABnNjb3JlcwASAgAAAAVuYW1lcwASAwAAAARzZWVuABIFAAAFc3RlcHMAEwIAAAAGZ3JvdXBzABIQAQAAAAAAAAAADAQucx2FCCzsc3oCZ+OCGQjgGIeZAvzXjBoHxlj00gLY659ECI5sR1AE5gOQNAQBrU4/CCzsc3oAAAAAAAIBAQEEAgAAAAAAAPg/AAAAAAAABEACAgDBAAAAAAAAAF+VDUiJUjhEDQoaCg==",
+        "hash": "sha256:dd4ad015b2011f54360b04fdf0e7d04be578f94de009c9ac8e2728a9976ac167"
+      }
+    },
+    {
+      "id": "matrices-arrays-and-sparse",
+      "description": "A matrix with the names of one dimension, a matrix without names, an array, and a sparse matrix.",
+      "op": "r8d_write",
+      "type": "files::Grids",
+      "requires": [
+        "storage",
+        "zone",
+        "factor_levels",
+        "name_order"
+      ],
+      "input": {
+        "m": {
+          "shape": [
+            2,
+            2
+          ],
+          "data": [
+            1,
+            2,
+            3,
+            4
+          ],
+          "dimnames": [
+            [
+              "r1",
+              "r2"
+            ],
+            null
+          ]
+        },
+        "plain": {
+          "shape": [
+            1,
+            2
+          ],
+          "data": {
+            "$integer": [
+              5,
+              6
+            ]
+          }
+        },
+        "a": {
+          "shape": [
+            2,
+            1,
+            2
+          ],
+          "data": {
+            "$integer": [
+              1,
+              2,
+              3,
+              4
+            ]
+          }
+        },
+        "s": {
+          "shape": [
+            3,
+            2
+          ],
+          "indptr": {
+            "$integer": [
+              0,
+              1,
+              3
+            ]
+          },
+          "indices": {
+            "$integer": [
+              2,
+              0,
+              1
+            ]
+          },
+          "data": [
+            1.5,
+            2.5,
+            3.5
+          ]
+        }
+      },
+      "expect": {
+        "bytes": "iVI4RA0KGgoCAAAADQAAAAAAAAAAAPA/AAAAAAAAAEAAAAAAAAAIQAAAAAAAABBAAnIxAnIyBQAAAAYAAAABAAAAAgAAAAMAAAAEAAAAAgAAAAAAAAABAAAAAAAAAAEAAAADAAAAAAAAAAAA+D8AAAAAAAAEQAAAAAAAAAxABWZpbGVzBUdyaWRzAQVmaWxlcwAFR3JpZHMAAQAEAW0ACAIAAAAFcGxhaW4ACAEAAAABYQAJAQAAAAFzAAoCAAAAAAAAAAcgVBJx9gYXPfC6CLJfTCAQ7on5cgyFt8aUDENBfgAYCfilpwICAQEAAQIAAwIBAgADAgN6AAAAAAAAAIafPYmJUjhEDQoaCg==",
+        "hash": "sha256:d36ccd6ca3902509e03c690a89c9d43432c7a2f2b984352f502ffce2781d0e0e"
+      }
+    },
+    {
+      "id": "composite-values",
+      "description": "A struct of structs in a vector, an absent optional struct, enum values of each kind of variant, `dyn()` values of a struct and of an enum, a subtype, a JSON value, a value of a table type, a table of a struct, and an open table; the absent host-only field is written as absent.",
+      "op": "r8d_write",
+      "type": "files::Study",
+      "requires": [
+        "storage",
+        "zone",
+        "factor_levels",
+        "name_order"
+      ],
+      "input": {
+        "items": [
+          {
+            "label": "a",
+            "size": {
+              "$integer": 1
+            }
+          },
+          {
+            "label": "b"
+          }
+        ],
+        "shape": {
+          "type": "Circle",
+          "r": 2.5
+        },
+        "shapes": [
+          {
+            "type": "Square",
+            "side": 1.0
+          },
+          {
+            "type": "Empty"
+          }
+        ],
+        "color": "Green",
+        "model": {
+          "$type": "files::Linear",
+          "coef": [
+            1.0,
+            -2.0
+          ]
+        },
+        "other": {
+          "$type": "files::Color",
+          "type": "Red"
+        },
+        "base": {
+          "$type": "files::Derived",
+          "a": 1.0,
+          "b": 2.0
+        },
+        "extra": {
+          "b": [
+            1,
+            2.5,
+            null
+          ],
+          "a": {
+            "c": "d"
+          }
+        },
+        "visits": {
+          "$length": 1,
+          "id": {
+            "$integer": [
+              4
+            ]
+          },
+          "site": {
+            "$factor": {
+              "levels": [
+                "north",
+                "south"
+              ],
+              "codes": [
+                2
+              ]
+            }
+          },
+          "seen": {
+            "$date": {
+              "days": [
+                1
+              ]
+            }
+          },
+          "at": {
+            "$datetime": {
+              "seconds": [
+                2
+              ],
+              "zone": "UTC"
+            }
+          },
+          "dose": {
+            "$double": [
+              1
+            ]
+          },
+          "note": [
+            "n"
+          ],
+          "flag": [
+            true
+          ],
+          "when": {
+            "$civil": {
+              "micros": [
+                5
+              ]
+            }
+          }
+        },
+        "parts": {
+          "$length": 2,
+          "label": [
+            "p",
+            "q"
+          ],
+          "size": {
+            "$integer": [
+              null,
+              2
+            ]
+          }
+        },
+        "free": {
+          "$length": 1,
+          "x": {
+            "$integer": [
+              1
+            ]
+          },
+          "y": [
+            "extra"
+          ],
+          "$columns": {
+            "y": {
+              "kind": "option",
+              "inner": {
+                "kind": "character"
+              }
+            }
+          }
+        }
+      },
+      "expect": {
+        "bytes": "iVI4RA0KGgoCAAAADQAAAAAAAAAAAPA/AAAAAAAAAMAEAAAAAgAAAAAAAAAAAPA/AAAAAAAAAEAAAAAAAADwPwEBbgEAAAABBQAAAAAAAAACAXABcQEAAAACAAAAAAAAgAIAAAABAAAAAQVleHRyYQEAAAAFZmlsZXMFU3R1ZHkIBWZpbGVzAQVDb2xvcgAEdHlwZQECA1JlZAAABUdyZWVuAAAAAAAFZmlsZXMAB0Rlcml2ZWQAAQACAWEAAgAAAWIAAgAAAAAAAAVmaWxlcwAGTGluZWFyAAEAAQRjb2VmABACAAAAAAAAAAVmaWxlcwAEUGFydAABAAIFbGFiZWwAAwAABHNpemUAEQEAAAAAAAAFZmlsZXMBBVNoYXBlAAR0eXBlAQMGQ2lyY2xlAAEBAXIAAgAAAAZTcXVhcmUAAgVmaWxlcwRTaWRlBUVtcHR5AAAAAAAFZmlsZXMABFNpZGUAAQABBHNpZGUAAgAAAAAAAAVmaWxlcwAFU3R1ZHkAAQANBWl0ZW1zABAUBWZpbGVzBFBhcnQAAAVtYXliZQARFAVmaWxlcwRQYXJ0AAVzaGFwZQAUBWZpbGVzBVNoYXBlAAZzaGFwZXMAEBQFZmlsZXMFU2hhcGUAAAVjb2xvcgAUBWZpbGVzBUNvbG9yAAVtb2RlbAAVBWZpbGVzBU1vZGVsAAVvdGhlcgAVBWZpbGVzBU1vZGVsAARiYXNlABYFZmlsZXMEQmFzZQAFZXh0cmEADgAGdmlzaXRzABQFZmlsZXMGVmlzaXRzAAVwYXJ0cwANBWZpbGVzBFBhcnQABGZyZWUADAEBAXgAAQAAAAAAA2ZpdAARDwFyAAJsbQAAAAAAAAVmaWxlcwIGVmlzaXRzAAEACQJpZAABAQIAAARzaXRlABEHAAIFbm9ydGgFc291dGgAAARzZWVuABEFAAACYXQAEQYBA1VUQwAABGRvc2UgEQIBAAAAAAAAAAAAAm1nAARub3RlABEDAAAABGZsYWcAEQAAAAR3aGVuABEZAAADYXJtABEDAAACAAAAAA0QoebQtQQ0ekUzBEZoAPcIYelCpgg2r1PNCGHpQqYHhDKxmAFS0BagCMBNCeQNVzt8/ghXRO1dBH/hIpULUJp4MgIBYQEBAAAAAWIAAAAAAAAAAAAEQAIBAAAAAAAA8D8CAQICAAABAAAAAAAA8D8AAAAAAAAAQAgCAWIHAwMBBQAAAAAAAARAAAFhCAEBYwYBZAEIAmlkAQRzaXRlBwRzZWVuBAJhdAUEZG9zZQIEbm90ZQMEZmxhZwAEd2hlbgYIAAAAAgIFbGFiZWwDBHNpemUBAgAAAAECAXgBAXkDAgAAAACHAwAAAAAAAKycai2JUjhEDQoaCg==",
+        "hash": "sha256:c5d4ee959d2db879c0d67fbb66b5b69716e0bb993a88b5f79e074009f1ac524c"
+      }
+    },
+    {
+      "id": "an-enum-at-the-root",
+      "description": "A value of an enum type at the root of a file.",
+      "op": "r8d_write",
+      "type": "files::Shape",
+      "requires": [
+        "storage",
+        "zone",
+        "factor_levels",
+        "name_order"
+      ],
+      "input": {
+        "type": "Circle",
+        "r": 0.5
+      },
+      "expect": {
+        "bytes": "iVI4RA0KGgoCAAAADQAAAAVmaWxlcwVTaGFwZQIFZmlsZXMBBVNoYXBlAAR0eXBlAQMGQ2lyY2xlAAEBAXIAAgAAAAZTcXVhcmUAAgVmaWxlcwRTaWRlBUVtcHR5AAAAAAAFZmlsZXMABFNpZGUAAQABBHNpZGUAAgAAAAAAAAAAAAAAAAAA4D95AAAAAAAAAAZ6+yaJUjhEDQoaCg==",
+        "hash": "sha256:a746e8f40e611aecd3e02493d4113ca6b2ebe9ac9f0efbf89f4c3af6f4be2780"
+      }
+    },
+    {
+      "id": "a-dyn-value-and-its-declaration",
+      "description": "A `dyn()` value, whose concrete type the file declares beside the type of the root.",
+      "op": "r8d_write",
+      "type": "files::Holder",
+      "requires": [
+        "storage",
+        "zone",
+        "factor_levels",
+        "name_order"
+      ],
+      "input": {
+        "model": {
+          "$type": "files::Linear",
+          "coef": [
+            3.0
+          ]
+        }
+      },
+      "expect": {
+        "bytes": "iVI4RA0KGgoCAAAADQAAAAAAAAAAAAhABWZpbGVzBkhvbGRlcgIFZmlsZXMABkhvbGRlcgABAAEFbW9kZWwAERUFZmlsZXMFTW9kZWwAAAAAAAVmaWxlcwAGTGluZWFyAAEAAQRjb2VmABACAAAAAAAAAAEIjmxHUAEBAWQAAAAAAAAA+sm1QIlSOEQNChoK",
+        "hash": "sha256:1c935cb24c148b80ac95726169853486270806da59669d714153be68a9c53312"
+      }
+    },
+    {
+      "id": "a-dyn-enum-value",
+      "description": "A `dyn()` value of a unit-only enum, its variant written by position.",
+      "op": "r8d_write",
+      "type": "files::Holder",
+      "requires": [
+        "storage",
+        "zone",
+        "factor_levels",
+        "name_order"
+      ],
+      "input": {
+        "model": {
+          "$type": "files::Color",
+          "type": "Red"
+        }
+      },
+      "expect": {
+        "bytes": "iVI4RA0KGgoCAAAADQAAAAVmaWxlcwZIb2xkZXICBWZpbGVzAQVDb2xvcgAEdHlwZQECA1JlZAAABUdyZWVuAAAAAAAFZmlsZXMABkhvbGRlcgABAAEFbW9kZWwAERUFZmlsZXMFTW9kZWwAAAAAAAABAABkAAAAAAAAAGq5dCCJUjhEDQoaCg==",
+        "hash": "sha256:a473d19b5520ab2c088bc3283eda4418a5e5f9f8fb058bfe6f09c6146f933266"
+      }
+    },
+    {
+      "id": "nodes-of-a-recursive-type",
+      "description": "A recursive type, nested within the limit of nesting.",
+      "op": "r8d_write",
+      "type": "files::Node",
+      "requires": [
+        "storage",
+        "zone",
+        "factor_levels",
+        "name_order"
+      ],
+      "input": {
+        "children": [
+          {
+            "children": []
+          },
+          {
+            "children": [
+              {
+                "children": []
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "bytes": "iVI4RA0KGgoCAAAADQAAAAVmaWxlcwROb2RlAQVmaWxlcwAETm9kZQABAAEIY2hpbGRyZW4AEBQFZmlsZXMETm9kZQAAAAAAAAACAAEAPgAAAAAAAABReI9SiVI4RA0KGgo=",
+        "hash": "sha256:790c78ed4a5d4db69d839d23f659add84c2211b0e880608373d698f1d8966d55"
+      }
+    },
+    {
+      "id": "a-host-only-value",
+      "description": "A host-only field that holds a value is refused, with each such field named.",
+      "op": "r8d_write",
+      "type": "files::Fit",
+      "requires": [
+        "storage",
+        "zone",
+        "factor_levels",
+        "name_order"
+      ],
+      "input": {
+        "name": "m",
+        "fit": {
+          "coef": 1
+        }
+      },
+      "expect": {
+        "refused": "r8d_host_only"
+      }
+    },
+    {
+      "id": "a-civil-date-time-below-the-microsecond",
+      "description": "A civil date-time that is not a whole number of microseconds is refused.",
+      "op": "r8d_write",
+      "type": "files::Scalars",
+      "requires": [
+        "storage",
+        "zone",
+        "factor_levels",
+        "name_order"
+      ],
+      "input": {
+        "ok": true,
+        "n": {
+          "$integer": 7
+        },
+        "rate": 0.25,
+        "name": "ann",
+        "on": {
+          "$date": {
+            "days": 20000
+          }
+        },
+        "at": {
+          "$datetime": {
+            "seconds": 1.5,
+            "zone": "UTC"
+          }
+        },
+        "local": {
+          "$datetime": {
+            "seconds": 60,
+            "zone": "Asia/Tokyo"
+          }
+        },
+        "unset": {
+          "$datetime": {
+            "seconds": 0,
+            "zone": null
+          }
+        },
+        "when": {
+          "$civil": {
+            "micros": 0.5
+          }
+        }
+      },
+      "expect": {
+        "refused": "invalid_civil_datetime"
+      }
+    },
+    {
+      "id": "a-value-too-deep",
+      "description": "A value that nests deeper than 100 levels is refused.",
+      "op": "r8d_write",
+      "type": "files::Node",
+      "requires": [
+        "storage",
+        "zone",
+        "factor_levels",
+        "name_order"
+      ],
+      "input": {
+        "children": [
+          {
+            "children": [
+              {
+                "children": [
+                  {
+                    "children": [
+                      {
+                        "children": [
+                          {
+                            "children": [
+                              {
+                                "children": [
+                                  {
+                                    "children": [
+                                      {
+                                        "children": [
+                                          {
+                                            "children": [
+                                              {
+                                                "children": [
+                                                  {
+                                                    "children": [
+                                                      {
+                                                        "children": [
+                                                          {
+                                                            "children": [
+                                                              {
+                                                                "children": [
+                                                                  {
+                                                                    "children": [
+                                                                      {
+                                                                        "children": [
+                                                                          {
+                                                                            "children": [
+                                                                              {
+                                                                                "children": [
+                                                                                  {
+                                                                                    "children": [
+                                                                                      {
+                                                                                        "children": [
+                                                                                          {
+                                                                                            "children": [
+                                                                                              {
+                                                                                                "children": [
+                                                                                                  {
+                                                                                                    "children": [
+                                                                                                      {
+                                                                                                        "children": [
+                                                                                                          {
+                                                                                                            "children": [
+                                                                                                              {
+                                                                                                                "children": [
+                                                                                                                  {
+                                                                                                                    "children": [
+                                                                                                                      {
+                                                                                                                        "children": [
+                                                                                                                          {
+                                                                                                                            "children": [
+                                                                                                                              {
+                                                                                                                                "children": [
+                                                                                                                                  {
+                                                                                                                                    "children": [
+                                                                                                                                      {
+                                                                                                                                        "children": [
+                                                                                                                                          {
+                                                                                                                                            "children": [
+                                                                                                                                              {
+                                                                                                                                                "children": [
+                                                                                                                                                  {
+                                                                                                                                                    "children": [
+                                                                                                                                                      {
+                                                                                                                                                        "children": [
+                                                                                                                                                          {
+                                                                                                                                                            "children": [
+                                                                                                                                                              {
+                                                                                                                                                                "children": [
+                                                                                                                                                                  {
+                                                                                                                                                                    "children": [
+                                                                                                                                                                      {
+                                                                                                                                                                        "children": [
+                                                                                                                                                                          {
+                                                                                                                                                                            "children": [
+                                                                                                                                                                              {
+                                                                                                                                                                                "children": [
+                                                                                                                                                                                  {
+                                                                                                                                                                                    "children": [
+                                                                                                                                                                                      {
+                                                                                                                                                                                        "children": [
+                                                                                                                                                                                          {
+                                                                                                                                                                                            "children": [
+                                                                                                                                                                                              {
+                                                                                                                                                                                                "children": [
+                                                                                                                                                                                                  {
+                                                                                                                                                                                                    "children": [
+                                                                                                                                                                                                      {
+                                                                                                                                                                                                        "children": [
+                                                                                                                                                                                                          {
+                                                                                                                                                                                                            "children": [
+                                                                                                                                                                                                              {
+                                                                                                                                                                                                                "children": []
+                                                                                                                                                                                                              }
+                                                                                                                                                                                                            ]
+                                                                                                                                                                                                          }
+                                                                                                                                                                                                        ]
+                                                                                                                                                                                                      }
+                                                                                                                                                                                                    ]
+                                                                                                                                                                                                  }
+                                                                                                                                                                                                ]
+                                                                                                                                                                                              }
+                                                                                                                                                                                            ]
+                                                                                                                                                                                          }
+                                                                                                                                                                                        ]
+                                                                                                                                                                                      }
+                                                                                                                                                                                    ]
+                                                                                                                                                                                  }
+                                                                                                                                                                                ]
+                                                                                                                                                                              }
+                                                                                                                                                                            ]
+                                                                                                                                                                          }
+                                                                                                                                                                        ]
+                                                                                                                                                                      }
+                                                                                                                                                                    ]
+                                                                                                                                                                  }
+                                                                                                                                                                ]
+                                                                                                                                                              }
+                                                                                                                                                            ]
+                                                                                                                                                          }
+                                                                                                                                                        ]
+                                                                                                                                                      }
+                                                                                                                                                    ]
+                                                                                                                                                  }
+                                                                                                                                                ]
+                                                                                                                                              }
+                                                                                                                                            ]
+                                                                                                                                          }
+                                                                                                                                        ]
+                                                                                                                                      }
+                                                                                                                                    ]
+                                                                                                                                  }
+                                                                                                                                ]
+                                                                                                                              }
+                                                                                                                            ]
+                                                                                                                          }
+                                                                                                                        ]
+                                                                                                                      }
+                                                                                                                    ]
+                                                                                                                  }
+                                                                                                                ]
+                                                                                                              }
+                                                                                                            ]
+                                                                                                          }
+                                                                                                        ]
+                                                                                                      }
+                                                                                                    ]
+                                                                                                  }
+                                                                                                ]
+                                                                                              }
+                                                                                            ]
+                                                                                          }
+                                                                                        ]
+                                                                                      }
+                                                                                    ]
+                                                                                  }
+                                                                                ]
+                                                                              }
+                                                                            ]
+                                                                          }
+                                                                        ]
+                                                                      }
+                                                                    ]
+                                                                  }
+                                                                ]
+                                                              }
+                                                            ]
+                                                          }
+                                                        ]
+                                                      }
+                                                    ]
+                                                  }
+                                                ]
+                                              }
+                                            ]
+                                          }
+                                        ]
+                                      }
+                                    ]
+                                  }
+                                ]
+                              }
+                            ]
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "refused": "too_deep"
+      }
+    },
+    {
+      "id": "a-matrix-of-no-names",
+      "description": "A matrix of integers without names of its dimensions.",
+      "op": "r8d_write",
+      "type": "files::Grid",
+      "requires": [
+        "storage",
+        "zone",
+        "factor_levels",
+        "name_order"
+      ],
+      "input": {
+        "m": {
+          "shape": [
+            2,
+            2
+          ],
+          "data": {
+            "$integer": [
+              1,
+              2,
+              3,
+              4
+            ]
+          }
+        }
+      },
+      "expect": {
+        "bytes": "iVI4RA0KGgoCAAAADQAAAAEAAAACAAAAAwAAAAQAAAAFZmlsZXMER3JpZAEFZmlsZXMABEdyaWQAAQABAW0ACAEAAAAAAAAAARDuiflyAgIAMQAAAAAAAAD8//r/iVI4RA0KGgo=",
+        "hash": "sha256:b704b43159774a3827eb181616fa805399e6501dbbe7063e94adc92f39acdb58"
+      }
+    },
+    {
+      "id": "a-host-only-field-absent",
+      "description": "An absent host-only field is written as absent.",
+      "op": "r8d_write",
+      "type": "files::Fit",
+      "requires": [
+        "storage",
+        "zone",
+        "factor_levels",
+        "name_order"
+      ],
+      "input": {
+        "name": "m"
+      },
+      "expect": {
+        "bytes": "iVI4RA0KGgoCAAAADQAAAAVmaWxlcwNGaXQBBWZpbGVzAANGaXQAAQACBG5hbWUAAwAAA2ZpdAARDwFyAAJsbQAAAAAAAAABbQA6AAAAAAAAAFTYqW6JUjhEDQoaCg==",
+        "hash": "sha256:71153ce78271d385b30928290ac3058250093e51b4cff0f890383d2f715ee89a"
+      }
+    },
+    {
+      "id": "parts-in-a-vector",
+      "description": "A vector of structs, each a node.",
+      "op": "r8d_write",
+      "type": "files::Parts",
+      "requires": [
+        "storage",
+        "zone",
+        "factor_levels",
+        "name_order"
+      ],
+      "input": {
+        "items": [
+          {
+            "label": "a"
+          },
+          {
+            "label": "b"
+          }
+        ]
+      },
+      "expect": {
+        "bytes": "iVI4RA0KGgoCAAAADQAAAAVmaWxlcwVQYXJ0cwIFZmlsZXMABFBhcnQAAQACBWxhYmVsAAMAAARzaXplABEBAAAAAAAABWZpbGVzAAVQYXJ0cwABAAEFaXRlbXMAEBQFZmlsZXMEUGFydAAAAAAAAAACAWEAAWIAaAAAAAAAAACjbPtaiVI4RA0KGgo=",
+        "hash": "sha256:db916104582c28596da9f5256b9d95994696b0696891fec4c6e4a3ce16084221"
+      }
+    }
+  ]
+}

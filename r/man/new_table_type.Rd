@@ -16,10 +16,14 @@ new_table_type(
 \arguments{
 \item{name}{Character: The type name, an R8 name.}
 
-\item{columns}{Named list: The columns, each a field type, such as
-\code{type_double(min = 0)}, or a \code{\link[=column]{column()}}, which takes a unit, a description, and
-whether the values are distinct. The cells of a column may be missing where
-its type is \code{option()}.}
+\item{columns}{Named list, or a table type: The columns, each a field type,
+such as \code{type_double(min = 0)}, or a \code{\link[=column]{column()}}, which takes a unit, a
+description, and whether the values are distinct; or a table type object,
+such as \code{\link[=r8schema]{r8schema()}} gives of a table, or a declared table type, whose
+columns these are. A table type that holds rules, or that is open, needs
+\code{rules} and \code{open} stated in the call. The cells of a column may be missing
+where its type is \code{type_option()}. A column's name is not empty, does not begin
+with \code{$}, and holds no control character.}
 
 \item{open}{Logical: If TRUE, values have other columns too.}
 
@@ -31,9 +35,11 @@ its type is \code{option()}.}
 the cells of its row by the names of the columns.}
 }
 \value{
-The type object, a function that constructs values: of a data frame, of
-a named list of vectors, of a value of another table, or of columns given by
-name.
+The type object, a function that constructs values of the columns
+given by name, \code{Vitals(age = c(40, 52))}. \code{r8convert(x, Vitals)} converts a
+data frame or a value of another table (\link{Tabular}), with every problem of
+its columns in one error, and \code{do.call(Vitals, cols)} takes a named list of
+columns.
 }
 \description{
 A table type declares the columns of its values, which are tables: each holds
@@ -50,10 +56,10 @@ column types. \link{Raven} is the open table type without declared columns.
 }
 \section{Copies}{
 
-The columns of a data frame and of a list are not copied. The columns of a
-data.table are, since data.table changes a column in place. An operation on the
-columns shares them; one on the rows makes new columns. \code{r8validate()} checks a
-value again.
+The columns given by name and those of a data frame that \code{\link[=r8convert]{r8convert()}} or
+\code{\link[=r8to_raven]{r8to_raven()}} converts are not copied. The columns of a data.table are, since
+data.table changes a column in place. An operation on the columns shares them;
+one on the rows makes new columns. \code{r8validate()} checks a value again.
 }
 
 \section{Operations}{
@@ -81,11 +87,12 @@ Vitals <- new_table_type("Vitals", columns = list(
   age = column(type_double(min = 0), unit = "a"),
   sbp = type_double(min = 0, max = 400)
 ), open = TRUE)
-v <- Vitals(data.frame(age = c(40, 52), sbp = c(120, 140), sex = c("f", "m")))
+v <- Vitals(age = c(40, 52), sbp = c(120, 140), sex = c("f", "m"))
 v
 v$age
 v[rule(age > 45), c("age", "sex")]
 try(v$sbp <- c(120, -1))
+r8convert(data.frame(age = 61, sbp = 118), Vitals)
 options(op)
 
 }

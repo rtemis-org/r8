@@ -12,7 +12,7 @@
 PA_FIELDS <- c(
   first = "x = R8::type_double(min = 0), y = R8::type_double()",
   reordered = "y = R8::type_double(), x = R8::type_double(min = 0)",
-  optional = "x = R8::type_double(min = 0), y = R8::type_double(), z = R8::option(R8::type_double())",
+  optional = "x = R8::type_double(min = 0), y = R8::type_double(), z = R8::type_option(R8::type_double())",
   required = "x = R8::type_double(min = 0), y = R8::type_double(), z = R8::type_double()",
   removed = "x = R8::type_double(min = 0)",
   tightened = "x = R8::type_double(min = 5), y = R8::type_double()",

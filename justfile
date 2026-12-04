@@ -10,10 +10,33 @@ default:
 
 # rustfmt check, clippy with warnings as errors, and tests of the workspace crates
 [working-directory: "rust"]
-rust-check:
+rust-check: prune
     cargo fmt --all --check
     cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
     cargo test --workspace --all-features --locked
+
+# The Cargo build directories of the repository, each marked by the
+# .rustc_info.json that every cargo command writes at its root: target/ and the
+# builds under it, the workspace's rust/target, and the directories that an
+# editor's checks or a direct cargo command leave in the binding crates and the
+# test packages
+[private]
+build-dirs:
+    @find . -name .rustc_info.json -not -path '*/node_modules/*' -not -path './.git/*' -exec dirname {} \; 2>/dev/null | sort
+
+# The size of each build directory
+target-size:
+    @just build-dirs | xargs du -sh 2>/dev/null | sort -h
+
+# Remove the build artifacts that no build has touched in `days` days from
+# every build directory (their profile directories' deps, incremental, build,
+# and .fingerprint); a later build rebuilds what it needs. rust-check, and in
+# r/ and r-io/ install and rust-check, run it first.
+prune days="7":
+    @just build-dirs | while read -r d; do \
+        find "$d" -type f \( -path '*/debug/*' -o -path '*/release/*' \) \( -path '*/deps/*' -o -path '*/incremental/*' -o -path '*/build/*' -o -path '*/.fingerprint/*' \) -mtime +{{ days }} -delete 2>/dev/null; \
+        find "$d" -mindepth 2 -type d -empty \( -path '*/debug/*' -o -path '*/release/*' \) -delete 2>/dev/null; \
+    done; true
 
 # Format the workspace crates
 [working-directory: "rust"]
@@ -52,6 +75,7 @@ open-version version:
 release-check: check-versions rust-check msrv
     just _publish --dry-run --allow-dirty
     cd r && R8_ORACLE= just check-cran
+    cd r && just load-time
 
 # Publish the workspace crates to crates.io from a committed tree; then run `just update-crates` in r/
 publish-crates: release-check
@@ -88,3 +112,57 @@ bench-publish docs="~/Docs/docs-rtemis/src/r/r8" commit=`git rev-parse --short H
     cp "bench/results/{{ commit }}.meta.json" {{ docs }}/_data/bench-meta.json
     cp "bench/results/{{ commit }}.code.json" {{ docs }}/_data/bench-code.json
     @echo "Published the run of {{ commit }}; clear {{ docs }}/_freeze/benchmarks and render with just render-r8 in docs-rtemis."
+
+# Run the benchmark of table operations (bench/tables/) on a release build of the tree and print its tables; `just bench-tables quick` runs the tier `quick`; with uncommitted changes, give label=<label> out=<directory>
+bench-tables *args:
+    sh bench/tables/bench.sh {{ args }}
+
+# Run the benchmark of R8's data file (bench/files/) on a release build of the tree and print its tables; `just bench-files quick` runs the tier `quick`; with uncommitted changes, give label=<label> out=<directory>
+bench-files *args:
+    sh bench/files/bench.sh {{ args }}
+
+# Render the report of a run of the benchmark of files (the stem of its files) from bench/files/report.qmd into a local HTML file under out
+bench-files-report stem out="target/bench-files":
+    test -f "{{ stem }}.files.jsonl"
+    mkdir -p {{ out }}
+    R8_BENCH_STEM="$(cd "$(dirname '{{ stem }}')" && pwd)/$(basename '{{ stem }}')" quarto render bench/files/report.qmd --output-dir "$(cd {{ out }} && pwd)"
+
+# Write the report of a run of the benchmark of files (the stem of its files) into the R8 user guide as the chapter benchmarks-files.qmd, with the run's files as the guide's _data/bench-files.jsonl and _data/bench-files-meta.json
+bench-files-publish stem docs="~/Docs/docs-rtemis/src/r/r8":
+    test -f "{{ stem }}.files.jsonl"
+    mkdir -p {{ docs }}/_data
+    cp "{{ stem }}.files.jsonl" {{ docs }}/_data/bench-files.jsonl
+    cp "{{ stem }}.files.meta.json" {{ docs }}/_data/bench-files-meta.json
+    { printf -- '---\ntitle: "Files"\ncrossrefs-hover: false\n---\n\n<!-- Written by `just bench-files-publish` from bench/files/report.qmd in the R8 repository, where it is edited. -->\n'; awk '/^---$/ && n < 2 { n++; next } n >= 2 { print }' bench/files/report.qmd; } > {{ docs }}/benchmarks-files.qmd
+
+# Install the release build of R8 into a library for bench-tables-compare; mode=cold builds from an empty Cargo target directory and times it; checks=unchecked builds R8 whose checks of values report no problem, to measure their time
+bench-tables-install library mode="warm" checks="checked":
+    sh bench/tables/install.sh {{ library }} {{ mode }} {{ checks }}
+
+# Compare R8 in two libraries on the table benchmark: baseline=<library> candidate=<library> out=<stem>, and `quick` for the tier `quick`
+bench-tables-compare *args:
+    Rscript --vanilla bench/tables/compare.R {{ args }}
+
+# Run the tier `quick` of the table benchmark (R8 alone, about 80 s) against an installed library, add it to the progress under target/bench-tables/progress as <label>, and render the report: just bench-tables-progress <library> <label>
+bench-tables-progress library label stem="target/bench-baseline/f496ff9/results/f496ff9":
+    sh bench/tables/bench.sh quick library={{ library }} label={{ label }} out=target/bench-tables/progress
+    just bench-tables-report {{ stem }}
+
+# Run the tier `peers` of the table benchmark (R8 beside base R and data.table at 10^6 rows, about five minutes) against an installed library into target/bench-tables/peers/<label>, and render the report from it: just bench-tables-peers <library> <label>
+bench-tables-peers library label:
+    sh bench/tables/bench.sh peers library={{ library }} label={{ label }} out=target/bench-tables/peers
+    just bench-tables-report target/bench-tables/peers/{{ label }}-peers
+
+# Write the report of a run (the stem of its files) into the R8 user guide as the chapter benchmarks-tables.qmd, with the run's files as the guide's _data/bench-tables.jsonl and _data/bench-tables-meta.json
+bench-tables-publish stem docs="~/Docs/docs-rtemis/src/r/r8":
+    test -f "{{ stem }}.tables.jsonl"
+    mkdir -p {{ docs }}/_data
+    cp "{{ stem }}.tables.jsonl" {{ docs }}/_data/bench-tables.jsonl
+    cp "{{ stem }}.tables.meta.json" {{ docs }}/_data/bench-tables-meta.json
+    { printf -- '---\ntitle: "Table operations"\ncrossrefs-hover: false\n---\n\n<!-- Written by `just bench-tables-publish` from bench/tables/report.qmd in the R8 repository, where it is edited. -->\n'; awk '/^---$/ && n < 2 { n++; next } n >= 2 { print }' bench/tables/report.qmd; } > {{ docs }}/benchmarks-tables.qmd
+
+# Render the report of a run of the table benchmark (the stem of its files) from bench/tables/report.qmd into a local HTML file under out
+bench-tables-report stem out="target/bench-tables":
+    test -f "{{ stem }}.tables.jsonl"
+    mkdir -p {{ out }}
+    R8_BENCH_STEM="$(cd "$(dirname '{{ stem }}')" && pwd)/$(basename '{{ stem }}')" R8_BENCH_PROGRESS="$PWD/target/bench-tables/progress" quarto render bench/tables/report.qmd --output-dir "$(cd {{ out }} && pwd)"

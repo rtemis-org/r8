@@ -1,0 +1,224 @@
+{
+  "$corpus": 1,
+  "cases": [
+    {
+      "id": "civil-columns",
+      "description": "A civil date-time column, `if` of a civil date-time column and the text of one, and an aggregate, each a column of civil date-times without a zone.",
+      "op": "calc",
+      "type": "civ_calc::Visits",
+      "input": {
+        "$length": 4,
+        "seen": [
+          "2024-03-10T01:00:00.000000",
+          "2024-03-10T02:30:00.000000",
+          null,
+          "2024-07-01T12:00:00.500000"
+        ],
+        "last": [
+          "2024-03-10T01:00:00.000000",
+          "2024-03-10T01:00:00.000000",
+          "2024-03-09T00:00:00.000000",
+          "2024-07-01T00:00:00.000000"
+        ],
+        "at": [
+          "2024-03-10T01:00:00.000000Z",
+          "2024-03-10T02:30:00.000000Z",
+          null,
+          "2024-07-01T12:00:00.500000Z"
+        ],
+        "day": [
+          "2024-03-10",
+          "2024-03-10",
+          null,
+          "2024-07-01"
+        ],
+        "flag": [
+          true,
+          false,
+          true,
+          false
+        ]
+      },
+      "options": {
+        "columns": {
+          "copy": {
+            "var": "seen"
+          },
+          "chosen": {
+            "if": [
+              {
+                "var": "flag"
+              },
+              {
+                "var": "last"
+              },
+              "2024-01-01 00:00"
+            ]
+          },
+          "latest": {
+            "max": [
+              {
+                "var": "last"
+              }
+            ]
+          }
+        }
+      },
+      "expect": {
+        "columns": {
+          "copy": {
+            "kind": "civil_datetime",
+            "cells": [
+              "2024-03-10T01:00:00.000000",
+              "2024-03-10T02:30:00.000000",
+              null,
+              "2024-07-01T12:00:00.500000"
+            ]
+          },
+          "chosen": {
+            "kind": "civil_datetime",
+            "cells": [
+              "2024-03-10T01:00:00.000000",
+              "2024-01-01T00:00:00.000000",
+              "2024-03-09T00:00:00.000000",
+              "2024-01-01T00:00:00.000000"
+            ]
+          },
+          "latest": {
+            "kind": "civil_datetime",
+            "cells": [
+              "2024-07-01T00:00:00.000000",
+              "2024-07-01T00:00:00.000000",
+              "2024-07-01T00:00:00.000000",
+              "2024-07-01T00:00:00.000000"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "civil-and-instant-in-if-refused",
+      "description": "`if` of a civil date-time and an instant has no type.",
+      "op": "calc",
+      "type": "civ_calc::Visits",
+      "input": {
+        "$length": 4,
+        "seen": [
+          "2024-03-10T01:00:00.000000",
+          "2024-03-10T02:30:00.000000",
+          null,
+          "2024-07-01T12:00:00.500000"
+        ],
+        "last": [
+          "2024-03-10T01:00:00.000000",
+          "2024-03-10T01:00:00.000000",
+          "2024-03-09T00:00:00.000000",
+          "2024-07-01T00:00:00.000000"
+        ],
+        "at": [
+          "2024-03-10T01:00:00.000000Z",
+          "2024-03-10T02:30:00.000000Z",
+          null,
+          "2024-07-01T12:00:00.500000Z"
+        ],
+        "day": [
+          "2024-03-10",
+          "2024-03-10",
+          null,
+          "2024-07-01"
+        ],
+        "flag": [
+          true,
+          false,
+          true,
+          false
+        ]
+      },
+      "options": {
+        "columns": {
+          "mixed": {
+            "if": [
+              {
+                "var": "flag"
+              },
+              {
+                "var": "seen"
+              },
+              {
+                "var": "at"
+              }
+            ]
+          }
+        }
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "rule_type",
+            "path": "/if/2"
+          }
+        ]
+      }
+    }
+  ],
+  "description": "The columns of civil date-times that expressions compute: a column, `if`, and an aggregate, and the refusal of `if` over a civil date-time and an instant.",
+  "ir": {
+    "$ir": 1,
+    "namespace": "civ_calc",
+    "types": [
+      {
+        "kind": "table",
+        "name": "Visits",
+        "description": "",
+        "version": 1,
+        "columns": [
+          {
+            "name": "seen",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "civil_datetime"
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "last",
+            "type": {
+              "kind": "civil_datetime"
+            },
+            "description": ""
+          },
+          {
+            "name": "at",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "posixct"
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "day",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "date"
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "flag",
+            "type": {
+              "kind": "logical"
+            },
+            "description": ""
+          }
+        ],
+        "open": true
+      }
+    ]
+  }
+}

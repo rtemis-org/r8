@@ -30,10 +30,10 @@
 #'   differences.
 #' @param unit Optional Character: A unit code, by convention UCUM, such as
 #'   `"mg"`.
-#' @param compute Optional `r8_calc`: For a field of type `option()`, its
+#' @param compute Optional `r8_calc`: For a field of type `type_option()`, its
 #'   value as an expression over the other fields, a [calc()], which
 #'   `r8resolve()` fills.
-#' @param context Logical: For a field of type `option()`, `r8resolve(x,
+#' @param context Logical: For a field of type `type_option()`, `r8resolve(x,
 #'   context)` fills the value from `context`. At most one of `compute` and
 #'   `context` is given.
 #' @param extensions Optional named list: Namespaced extensions, such as
@@ -43,8 +43,8 @@
 #'
 #' @examples
 #' field(type_double(exclusive_min = 0), default = 1, description = "Cost.")
-#' field(option(type_double()), compute = calc(dose_mg / 1000))
-#' field(option(type_integer(min = 1L)), context = TRUE)
+#' field(type_option(type_double()), compute = calc(dose_mg / 1000))
+#' field(type_option(type_integer(min = 1L)), context = TRUE)
 #'
 #' @export
 field <- function(
@@ -93,15 +93,10 @@ calc_call <- function(e, env, arg) {
     given <- tryCatch(eval(e, env), error = function(cnd) NULL)
   }
   if (!inherits(given, "r8_calc")) {
-    r8_abort(
-      "`",
-      arg,
-      "` takes an expression of calc(): ",
-      arg,
-      " = calc(",
-      paste(deparse(e), collapse = " "),
-      ").",
-      class = "r8_declaration_error"
+    r8_fail(
+      "calc_argument",
+      arg = arg,
+      expr = paste(deparse(e), collapse = " ")
     )
   }
   unclass(given)[["call"]]
@@ -114,11 +109,11 @@ calc_call <- function(e, env, arg) {
 #' The facts of one column of [type_table()]: those of a field, and whether
 #' the column's values are distinct and whether every table holds it. A
 #' column that may be absent differs from a present column with missing
-#' cells, which is `option()`. A bare field type or a [field()] is the short
+#' cells, which is `type_option()`. A bare field type or a [field()] is the short
 #' form of a column that is required and not unique.
 #'
 #' @param type An `r8_field_type`: The column's type, a scalar, a factor, or
-#'   `option()` of one.
+#'   `type_option()` of one.
 #' @param default Optional: The default value.
 #' @param description Character: What the column holds.
 #' @param sensitive Logical: Mask the values in printing, events, errors,
@@ -135,7 +130,7 @@ calc_call <- function(e, env, arg) {
 #' @examples
 #' type_table(list(
 #'   id = column(type_character(), unique = TRUE),
-#'   note = column(option(type_character()), required = FALSE)
+#'   note = column(type_option(type_character()), required = FALSE)
 #' ))
 #'
 #' @export
@@ -197,15 +192,14 @@ column <- function(
 #' @export
 json_ir <- function(text) {
   if (!is.character(text) || length(text) != 1L || is.na(text)) {
-    r8_abort("`text` is one string of JSON.", class = "r8_declaration_error")
+    r8_fail("json_ir_text_is_one")
   }
   tryCatch(
     r8_canonical_json(text),
     error = function(e) {
-      r8_abort(
-        "The text of json_ir() is JSON: ",
-        conditionMessage(e),
-        class = "r8_declaration_error"
+      r8_fail(
+        "json_ir_text_of_json",
+        condition = conditionMessage(e)
       )
     }
   )
@@ -237,10 +231,7 @@ int64 <- function(text) {
       is.na(text) ||
       !grepl("^-?[0-9]+$", text)
   ) {
-    r8_abort(
-      "`text` is the decimal digits of one integer.",
-      class = "r8_declaration_error"
-    )
+    r8_fail("int64_text_is_decimal")
   }
   structure(text, class = "r8_int64")
 } # /R8::int64
@@ -250,13 +241,13 @@ int64 <- function(text) {
 #' Print an integer beyond R's range
 #'
 #' @param x An `r8_int64`.
-#' @param ... Not used.
+#' @param ... Passed to `print()` of the text: `output_type` and `theme`.
 #'
 #' @return `x`, invisibly.
 #'
 #' @export
 print.r8_int64 <- function(x, ...) {
-  cat("<r8 int64>", unclass(x), "\n")
+  print(new_r8_text(r8_literal_text("int64", unclass(x))), ...)
   invisible(x)
 } # /R8::print.r8_int64
 
@@ -265,13 +256,13 @@ print.r8_int64 <- function(x, ...) {
 #' Print IR as JSON text
 #'
 #' @param x An `r8_json_ir`.
-#' @param ... Not used.
+#' @param ... Passed to `print()` of the text: `output_type` and `theme`.
 #'
 #' @return `x`, invisibly.
 #'
 #' @export
 print.r8_json_ir <- function(x, ...) {
-  cat("<r8 json_ir>", unclass(x), "\n")
+  print(new_r8_text(r8_literal_text("json_ir", unclass(x))), ...)
   invisible(x)
 } # /R8::print.r8_json_ir
 
@@ -289,38 +280,28 @@ print.r8_json_ir <- function(x, ...) {
 #' @noRd
 check_members <- function(x, what, owner) {
   if (!is.list(x)) {
-    r8_abort(
-      "`",
-      what,
-      "` of ",
-      owner,
-      " is a named list.",
-      class = "r8_declaration_error"
+    r8_fail(
+      "check_members",
+      what = what,
+      owner = owner
     )
   }
   if (length(x) > 0L) {
     n <- names(x)
     if (is.null(n) || any(!nzchar(n))) {
-      r8_abort(
-        "Every member of `",
-        what,
-        "` of ",
-        owner,
-        " is named: list(name = ...).",
-        class = "r8_declaration_error"
+      r8_fail(
+        "check_members_every_member_of",
+        what = what,
+        owner = owner
       )
     }
     dup <- unique(n[duplicated(n)])
     if (length(dup) > 0L) {
-      r8_abort(
-        "`",
-        what,
-        "` of ",
-        owner,
-        " names `",
-        paste(dup, collapse = "`, `"),
-        "` twice.",
-        class = "r8_declaration_error"
+      r8_fail(
+        "members_named_twice",
+        what = what,
+        owner = owner,
+        dup = dup
       )
     }
   }
@@ -553,43 +534,15 @@ ensure_registered <- function(type) {
 #' @keywords internal
 #' @noRd
 declaration_failed <- function(qname, problems, decl = NULL) {
-  msg <- problems[["message"]]
-  # A name that is not a field may be an R variable, whose value val() reads.
-  pattern <- "^`([A-Za-z][A-Za-z0-9_.]*)` is not a (field in scope|column of the table)"
-  hint <- problems[["code"]] == "rule_field" & grepl(pattern, msg)
-  name <- regmatches(msg[hint], regexpr("^`[^`]+`", msg[hint]))
-  msg[hint] <- paste0(
-    msg[hint],
-    "; if ",
-    name,
-    " is an R variable, write `val(",
-    gsub("`", "", name),
-    ")`"
-  )
-  where <- if (is.null(decl)) {
-    character(length(msg))
-  } else {
-    vapply(problems[["path"]], problem_expr, "", decl = decl)
-  }
-  lines <- paste0(
-    "- ",
-    msg,
-    " [",
-    problems[["code"]],
-    ifelse(
-      nzchar(problems[["path"]]),
-      paste0(" at ", problems[["path"]]),
-      ""
-    ),
-    "]",
-    ifelse(nzchar(where), paste0("\n  in `", where, "`"), "")
-  )
-  r8_abort(
-    "Declaration of `",
-    qname,
-    "` failed:\n",
-    paste(lines, collapse = "\n"),
-    class = "r8_declaration_error"
+  r8_fail(
+    "declaration_failed",
+    qname = qname,
+    messages = problems[["message"]],
+    codes = problems[["code"]],
+    paths = problems[["path"]],
+    wheres = if (!is.null(decl)) {
+      vapply(problems[["path"]], problem_expr, "", decl = decl)
+    }
   )
 } # /R8::declaration_failed
 
@@ -636,7 +589,7 @@ problem_expr <- function(path, decl) {
     pointer <- sub("/[^/]*$", "", pointer)
   }
   x <- tryCatch(logic_at(r, pointer), error = function(e) NULL)
-  if (is.null(x)) "" else logic_text(x)
+  if (is.null(x)) "" else r8_rule_text(x)
 } # /R8::problem_expr
 
 
@@ -669,6 +622,37 @@ type_ir <- function(type) {
 } # /R8::type_ir
 
 
+# %% copied_parts ----
+#' Check a type object given as the columns or the fields of a declaration
+#'
+#' A declaration copies the columns of a table type object, or the fields of a
+#' struct type, and no rule and no openness of it: a rule that the object holds,
+#' or a table open to other columns, is stated in the call, so that none is
+#' left out without a word. The binding checks the object and words the
+#' message (`r8_copied_parts()`).
+#'
+#' @param x The type object.
+#' @param kind Character \{"table", "struct"\}: What the declaration takes.
+#' @param no_rules Logical: The call does not state `rules`.
+#' @param no_open Logical: The call does not state `open`.
+#' @param name Character: The declared type's name.
+#'
+#' @return `NULL`, invisibly; an `r8_declaration_error` otherwise.
+#'
+#' @keywords internal
+#' @noRd
+copied_parts <- function(x, kind, no_rules, no_open, name) {
+  if (inherits(x, "r8_type")) {
+    ensure_registered(x)
+  }
+  problem <- r8_copied_parts(x, kind, no_rules, no_open, name)
+  if (nzchar(problem)) {
+    r8_fail("copied_parts", message = problem)
+  }
+  invisible(NULL)
+} # /R8::copied_parts
+
+
 # %% new_struct ----
 #' Declare a struct
 #'
@@ -680,18 +664,19 @@ type_ir <- function(type) {
 #' console belong to the option `r8.namespace`, `"global"` by default.
 #'
 #' @param name Character: The type name, an R8 name such as `"Svm"`.
-#' @param fields Named list: The fields, `field(...)` calls or bare field
-#'   types.
+#' @param fields Named list, or a struct type: The fields, `field(...)` calls or
+#'   bare field types; or a struct type, whose fields these are, with `rules`
+#'   stated in the call where it holds rules.
 #' @param description Character: What the type is.
 #' @param version Integer: The type's version, from 1.
-#' @param rules A `rule()`, or a list of `rule()` calls, over the fields.
-#'   A child's rules add to the rules it inherits.
+#' @param rules List of [rule()]: The rules over the fields, such as
+#'   `list(rule(lo <= hi))`. A child's rules add to the rules it inherits.
 #' @param extends Optional R8 struct type: The parent. The child holds the
 #'   parent's fields, then its own `fields`, and the parent's rules, then its
 #'   own `rules`; its values belong to the parent's class, and impls of the
 #'   parent apply to them where the child has none.
 #' @param defaults Named list: The child's defaults of inherited fields, by
-#'   field name. `NULL` removes the default of an `option()` field.
+#'   field name. `NULL` removes the default of a `type_option()` field.
 #' @param storage Character \{"r", "rust"\}: Where values hold their fields.
 #'   `"rust"`: a Rust-stored type, whose values the codec in the package's
 #'   compiled exports builds and holds. Its constructor signals
@@ -711,7 +696,7 @@ type_ir <- function(type) {
 #'   packages use"). A new required field and a tightened bound or rule break
 #'   code that constructs values. Every change of a struct's fields or rules
 #'   requires the structs that extend it to be built again.
-#' - A new field of type `option()` is the change that breaks the least. For a
+#' - A new field of type `type_option()` is the change that breaks the least. For a
 #'   change of another kind, consider a new type, with a conversion
 #'   ([r8convert()]), and leave the published one as it is.
 #' - When a published type has to change, raise the package's version, and the
@@ -736,7 +721,7 @@ type_ir <- function(type) {
 #' Point <- new_struct("Point", fields = list(x = type_double(), y = type_double()),
 #'   description = "A point.")
 #' Range <- new_struct("Range", fields = list(lo = type_double(), hi = type_double()),
-#'   rules = rule(lo <= hi, message = "lo is at most hi."))
+#'   rules = list(rule(lo <= hi, message = "lo is at most hi.")))
 #' Window <- new_struct("Window", fields = list(label = type_character()),
 #'   extends = Range)
 #' w <- Window(lo = 1, hi = 2, label = "w")
@@ -757,46 +742,46 @@ new_struct <- function(
 ) {
   rust_stored <- identical(match.arg(storage), "rust")
   if (!is_name(name)) {
-    r8_abort(
-      "A type name is an R8 name, such as \"Svm\"",
-      name_reason(name),
-      ".",
-      class = "r8_declaration_error"
+    r8_fail(
+      "new_struct_type_name_is",
+      name = name
     )
   }
-  check_members(fields, "fields", paste0("`", name, "`"))
+  if (inherits(fields, "r8_type")) {
+    copied_parts(fields, "struct", missing(rules), TRUE, name)
+    # The core reads the fields of the type, and the defaults of its
+    # constructor give those of the new type's.
+    fields <- structure(
+      list(type = fields, formals = as.list(formals(fields))),
+      class = "r8_struct_fields"
+    )
+  } else {
+    check_members(fields, "fields", paste0("`", name, "`"))
+  }
   if (length(defaults) > 0L) {
     check_members(defaults, "defaults", paste0("`", name, "`"))
   }
   if (!is.null(extends)) {
     if (!inherits(extends, "r8_struct_type")) {
-      r8_abort(
-        "`extends` of `",
-        name,
-        "` is an R8 struct type, such as `extends = Range`.",
-        class = "r8_declaration_error"
+      r8_fail(
+        "new_struct_extends_of",
+        name = name
       )
     }
     ensure_registered(extends)
     parent_rust <- identical(attr(extends, "r8_storage"), "rust")
     if (!identical(rust_stored, parent_rust)) {
-      r8_abort(
-        "`",
-        name,
-        "` and its parent `",
-        attr(extends, "r8_name"),
-        "` are both Rust-stored or both R-stored; set `storage = \"",
-        if (parent_rust) "rust" else "r",
-        "\"`.",
-        class = "r8_declaration_error"
+      r8_fail(
+        "storage_same",
+        name = name,
+        parent = attr(extends, "r8_name"),
+        parent_rust = parent_rust
       )
     }
   } else if (length(defaults) > 0L) {
-    r8_abort(
-      "`defaults` of `",
-      name,
-      "` changes inherited fields; set `extends =`, or give the defaults in `fields`.",
-      class = "r8_declaration_error"
+    r8_fail(
+      "new_struct_defaults_of",
+      name = name
     )
   }
   declare(
@@ -828,16 +813,9 @@ new_struct <- function(
 #' @noRd
 stale_warning <- function(qname, stale) {
   r8_warn(
-    "The declaration of `",
-    qname,
-    "` leaves ",
-    paste0("`", stale, "`", collapse = ", "),
-    " stale: ",
-    if (length(stale) == 1L) "it extends" else "each extends",
-    " an earlier declaration. Declare ",
-    if (length(stale) == 1L) "it" else "them",
-    " again, parent before child.",
-    class = "r8_stale_warning"
+    "warn_declaration_leaves_stale",
+    qname = qname,
+    stale = stale
   )
 } # /R8::stale_warning
 
@@ -850,8 +828,7 @@ stale_warning <- function(qname, stale) {
 #'
 #' @param fields Named list: The fields of a struct variant.
 #' @param description Character: What the variant is.
-#' @param rules A `rule()`, or a list of `rule()` calls, over the variant's
-#'   fields.
+#' @param rules List of [rule()]: The rules over the variant's fields.
 #' @param of Optional R8 struct type: The struct a newtype variant holds.
 #'
 #' @return An `r8_variant`.
@@ -876,7 +853,7 @@ variant <- function(
     length(rules) > 0L
   )
   if (nzchar(problem)) {
-    r8_abort(problem, class = "r8_declaration_error")
+    r8_fail("variant_parts", message = problem)
   }
   structure(
     list(
@@ -935,11 +912,9 @@ new_enum <- function(
 ) {
   rust_stored <- identical(match.arg(storage), "rust")
   if (!is_name(name)) {
-    r8_abort(
-      "A type name is an R8 name, such as \"Kernel\"",
-      name_reason(name),
-      ".",
-      class = "r8_declaration_error"
+    r8_fail(
+      "new_enum_type_name_is",
+      name = name
     )
   }
   check_members(variants, "variants", paste0("`", name, "`"))
@@ -948,10 +923,7 @@ new_enum <- function(
       is.null(names(variants)) ||
       any(!nzchar(names(variants)))
   ) {
-    r8_abort(
-      "An enum has named variants: Name = variant(...).",
-      class = "r8_declaration_error"
-    )
+    r8_fail("new_enum_enum_has_named")
   }
   declare(
     "enum",
@@ -1065,32 +1037,6 @@ build_variant <- function(v, qname, name, rust_stored, package = "") {
     envir = asNamespace("R8")
   )
 } # /R8::build_variant
-
-
-# %% r8declaration ----
-#' Declaration of a type
-#'
-#' The IR document of a type: its namespace and its declaration, as JSON
-#' text.
-#'
-#' @param type An R8 type object.
-#'
-#' @return Character: The IR document.
-#'
-#' @examples
-#' op <- options(r8.namespace = "demo")
-#' Point <- new_struct("Point", fields = list(x = type_double(), y = type_double()))
-#' r8declaration(Point)
-#' options(op)
-#'
-#' @export
-r8declaration <- function(type) {
-  if (!inherits(type, "r8_type")) {
-    r8_abort("`type` is an R8 type object.", class = "r8_type_error")
-  }
-  ensure_registered(type)
-  r8_type_document(attr(type, "r8_name"))
-} # /R8::r8declaration
 
 
 # %% nameOfClass.r8_type ----

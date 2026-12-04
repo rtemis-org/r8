@@ -1,0 +1,235 @@
+# worker.R
+# ::r8 bench::
+# 2026- EDG rtemis.org
+
+# Runs the scenarios of one configuration in this process and appends one JSON
+# line per measurement to a file. Arguments are `key=value` pairs: `kind`
+# ("table", "altrep", "materialized", or a kind of summaries.R), `rows`,
+# `columns`, `missing` (0 or 1), `groups` and `key` (summaries.R), `threads`
+# ("1" or "default"), `pass` ("time" or "memory"), `rounds`, `calls`, `systems`
+# and `scenarios` (comma-separated, or "all"), `label` (written into each line),
+# and `out`. The calibration is the shorter time of two untimed runs, since the
+# first call of a function in a process also carries one-time costs, such as the
+# load of its R code from the lazy-load database. A run of the ALTREP inputs
+# makes one call, and so does a run on a table of 10^5 rows or more whose
+# calibration took 100 microseconds or more. Otherwise a run of R8 makes `calls`
+# calls where `calls` is above 0, and every other run makes as many calls as
+# took 20 ms in its calibration, from 1 to 1,000, and at most `calls`. One call
+# per run on a large table keeps a collection of R's heap out of the timed
+# calls: a loop of calls whose results each hold megabytes triggers one, which
+# doubles the time per call. An operation of microseconds on a large table
+# allocates little, and a loop times it within the clock's resolution. With
+# `threads=1`, R8, data.table, and DuckDB run on one thread; otherwise each
+# takes its default.
+#
+# The time pass runs each scenario's systems twice for the calibration, then
+# `rounds` rounds of one run per system, in an order that rotates each round. A
+# run calls `gc()`, untimed, and then the scenario's function `calls` times,
+# timed by bench::hires_time(); its time is per call. The memory pass runs each
+# scenario's systems `rounds` times, each run once, between `gc(reset = TRUE)`
+# and `gc()`, inside `R8::r8bench()`: `rss_peak` is the most resident memory
+# beyond the resident memory at the start, read every 10 ms, and `r_heap_peak`
+# the most memory of R's heap beyond its use at the start, Ncells at 56 B and
+# Vcells at 8 B. run.R starts the memory pass with MallocLargeCache=0, so that
+# macOS returns a large block to the system when it is freed and the resident
+# memory at a run's start excludes the blocks of earlier runs.
+# spec: R8/raven#table-benchmarks
+
+ARGS <- local({
+  a <- commandArgs(trailingOnly = TRUE)
+  kv <- strsplit(a, "=", fixed = TRUE)
+  stats::setNames(
+    lapply(kv, function(x) paste(x[-1L], collapse = "=")),
+    vapply(kv, `[[`, "", 1L)
+  )
+})
+arg <- function(name, default = NULL) {
+  v <- ARGS[[name]]
+  if (is.null(v) || !nzchar(v)) default else v
+}
+BENCH_DIR <- Sys.getenv("R8_BENCH_DIR", file.path("bench", "tables"))
+source(file.path(BENCH_DIR, "data.R"))
+source(file.path(BENCH_DIR, "scenarios.R"))
+source(file.path(BENCH_DIR, "summaries.R"))
+
+cfg <- list(
+  kind = arg("kind", "table"),
+  rows = as.integer(as.numeric(arg("rows", "1e4"))),
+  columns = suppressWarnings(as.integer(arg("columns", "2"))),
+  missing = identical(arg("missing", "0"), "1"),
+  groups = suppressWarnings(as.numeric(arg("groups", "NA"))),
+  key = arg("key", NA_character_),
+  threads = arg("threads", "default")
+)
+pass <- arg("pass", "time")
+rounds <- as.integer(arg("rounds", "10"))
+calls <- as.integer(arg("calls", "0"))
+label <- arg("label", "")
+out <- arg("out")
+wanted <- function(name, all) {
+  v <- arg(name, "all")
+  if (identical(v, "all")) all else intersect(strsplit(v, ",", fixed = TRUE)[[1L]], all)
+}
+
+suppressPackageStartupMessages({
+  library(R8)
+  library(data.table)
+  has_collapse <- requireNamespace("collapse", quietly = TRUE)
+  # collapse's fsummarise() reads its statistical functions by name.
+  if (has_collapse) library(collapse)
+})
+has <- c(
+  R8 = TRUE,
+  `base R` = TRUE,
+  data.table = TRUE,
+  collapse = has_collapse,
+  dplyr = requireNamespace("dplyr", quietly = TRUE),
+  DuckDB = requireNamespace("duckdb", quietly = TRUE) && requireNamespace("DBI", quietly = TRUE)
+)
+systems <- wanted("systems", SYSTEMS[has[SYSTEMS]])
+if (identical(cfg$threads, "1")) {
+  options(r8.n_threads = 1L)
+  setDTthreads(1L)
+}
+
+D <- new.env()
+if (identical(cfg$kind, "table")) {
+  D$d <- table_frame(cfg$rows, cfg$columns, cfg$missing)
+  D$v <- r8to_raven(D$d)
+  D$dt <- shared_data_table(D$d)
+  if ("DuckDB" %in% systems) {
+    # A temporary home: DuckDB writes nothing under ~/.duckdb.
+    D$con <- DBI::dbConnect(duckdb::duckdb(shared_home = FALSE))
+    duckdb::duckdb_register(D$con, "d", D$d)
+    if (identical(cfg$threads, "1")) invisible(DBI::dbExecute(D$con, "SET threads TO 1"))
+  }
+} else if (cfg$kind %in% c("altrep", "materialized")) {
+  D$n <- cfg$rows
+  D$cols <- altrep_columns(cfg$rows, altrep = identical(cfg$kind, "altrep"))
+  D$x <- D$cols$x
+} else {
+  D <- summary_data(cfg, with_duckdb = "DuckDB" %in% systems)
+}
+scenarios <- table_scenarios(cfg)
+ids <- wanted("scenarios", vapply(scenarios, `[[`, "", "id"))
+scenarios <- Filter(function(s) s$id %in% ids, scenarios)
+
+meta_of <- list(
+  label = label,
+  kind = cfg$kind,
+  rows = cfg$rows,
+  columns = cfg$columns,
+  missing = cfg$missing,
+  groups = cfg$groups,
+  key = cfg$key,
+  threads = cfg$threads,
+  r8_threads = getOption("r8.n_threads") %||%
+    tryCatch(R8:::r8_default_threads(), error = function(e) NA_integer_),
+  dt_threads = getDTthreads(),
+  duckdb_threads = if (!is.null(D$con)) {
+    as.integer(DBI::dbGetQuery(D$con, "SELECT current_setting('threads') AS t")$t)
+  } else {
+    NA_integer_
+  },
+  collapse_threads = if ("collapse" %in% systems) {
+    as.integer(collapse::get_collapse("nthreads"))
+  } else {
+    NA_integer_
+  }
+)
+emit <- function(sc, system, metric, value, unit, round, k = NA_integer_) {
+  rec <- c(
+    meta_of,
+    list(
+      family = sc$family,
+      scenario = sc$id,
+      system = system,
+      pass = pass,
+      round = round,
+      calls = k,
+      metric = metric,
+      value = value,
+      unit = unit
+    )
+  )
+  cat(
+    jsonlite::toJSON(rec, auto_unbox = TRUE, digits = NA, na = "null"),
+    "\n",
+    file = out,
+    sep = "",
+    append = TRUE
+  )
+}
+
+time_once <- function(entry, S, k) {
+  if (!is.null(entry$before)) entry$before(D, S)
+  invisible(gc())
+  run <- entry$run
+  t0 <- bench::hires_time()
+  for (j in seq_len(k)) y <- run(D, S)
+  t1 <- bench::hires_time()
+  rows <- if (inherits(y, c("data.frame", "r8_table"))) nrow(y) else NA_integer_
+  rm(y)
+  if (!is.null(entry$after)) entry$after(D, S)
+  c(time = (t1 - t0) / k, rows = rows)
+}
+
+memory_once <- function(entry, S) {
+  if (!is.null(entry$before)) entry$before(D, S)
+  invisible(gc())
+  g0 <- gc(reset = TRUE)
+  b <- R8::r8bench(y <- entry$run(D, S))
+  g1 <- gc()
+  rm(y)
+  if (!is.null(entry$after)) entry$after(D, S)
+  c(
+    rss = b$rss_peak - b$rss_start,
+    heap = sum((g1[, "max used"] - g0[, "used"]) * c(56, 8))
+  )
+}
+
+for (sc in scenarios) {
+  S <- new.env()
+  if (!is.null(sc$setup)) sc$setup(D, S)
+  sys_here <- intersect(systems, names(sc$systems))
+  if (pass == "time") {
+    k <- list()
+    for (s in sys_here) {
+      w <- time_once(sc$systems[[s]], S, 1L)
+      w[["time"]] <- min(w[["time"]], time_once(sc$systems[[s]], S, 1L)[["time"]])
+      emit(sc, s, "result_rows", unname(w[["rows"]]), "rows", 0L)
+      k[[s]] <- if (cfg$kind %in% c("altrep", "materialized") || (cfg$rows >= 1e5 && w[["time"]] >= 1e-4)) {
+        1L
+      } else if (s == "R8" && calls > 0L) {
+        calls
+      } else {
+        fit <- as.integer(max(1, min(1000, ceiling(0.02 / max(w[["time"]], 1e-9)))))
+        if (calls > 0L) min(fit, calls) else fit
+      }
+    }
+    for (r in seq_len(rounds)) {
+      at <- (seq_along(sys_here) + r - 2L) %% length(sys_here) + 1L
+      for (s in sys_here[at]) {
+        t <- time_once(sc$systems[[s]], S, k[[s]])
+        emit(sc, s, "time", unname(t[["time"]]), "s", r, k[[s]])
+      }
+    }
+  } else {
+    for (r in seq_len(rounds)) {
+      at <- (seq_along(sys_here) + r - 2L) %% length(sys_here) + 1L
+      for (s in sys_here[at]) {
+        m <- memory_once(sc$systems[[s]], S)
+        emit(sc, s, "rss_peak", unname(m[["rss"]]), "B", r)
+        emit(sc, s, "r_heap_peak", unname(m[["heap"]]), "B", r)
+      }
+    }
+  }
+  rm(S)
+  invisible(gc())
+  message(sprintf(
+    "%-12s %-5s %-4s %-7s %-6s %-6s %-20s done",
+    cfg$kind, format(cfg$rows, scientific = TRUE), cfg$columns,
+    if (cfg$missing) "missing" else "", cfg$threads, pass, sc$id
+  ))
+}
+if (!is.null(D$con)) DBI::dbDisconnect(D$con, shutdown = TRUE)

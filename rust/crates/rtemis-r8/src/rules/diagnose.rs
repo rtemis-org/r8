@@ -187,6 +187,7 @@ pub(super) fn shown_scalar(s: Scalar) -> Shown {
         Scalar::Str(t) => Shown::string(&t),
         Scalar::Date(d) => Shown::Date(crate::canonical::date_text(d)),
         Scalar::DateTime(m) => Shown::DateTime(crate::canonical::datetime_text(m)),
+        Scalar::Civil(m) => Shown::DateTime(crate::canonical::civil_datetime_text(m)),
         Scalar::Array(xs) => Shown::Length(xs.len() as u64),
     }
 }
@@ -202,9 +203,11 @@ fn shown<'l, 'a, A: Access<'a>>(env: &Env<'l, A>, v: Val<'l, A>) -> Shown {
         FieldType::Vec { element, .. } => a
             .vec(element)
             .map_or(Shown::Other, |n| Shown::Length(n as u64)),
-        FieldType::Factor { levels, ordered } => a
-            .factor(levels.as_deref(), *ordered)
-            .map_or(Shown::Other, |f| Shown::Length(f.codes.len() as u64)),
+        FieldType::Factor { .. } | FieldType::FactorOpen { .. } => {
+            let (levels, ordered) = ft.factor_parts().unwrap_or((None, false));
+            a.factor(levels, ordered)
+                .map_or(Shown::Other, |f| Shown::Length(f.codes.len() as u64))
+        }
         FieldType::Matrix { element, .. } | FieldType::Array { element, .. } => a
             .dense(element)
             .map_or(Shown::Other, |d| Shown::Dim(d.shape.clone())),
@@ -221,7 +224,8 @@ fn shown<'l, 'a, A: Access<'a>>(env: &Env<'l, A>, v: Val<'l, A>) -> Shown {
         | FieldType::Double(_)
         | FieldType::Character(_)
         | FieldType::Date
-        | FieldType::Posixct => shown_scalar(env.scalar(Val::R(a, Some(ft)))),
+        | FieldType::Posixct { .. }
+        | FieldType::PosixctOpen { .. } => shown_scalar(env.scalar(Val::R(a, Some(ft)))),
         _ => Shown::Other,
     }
 }

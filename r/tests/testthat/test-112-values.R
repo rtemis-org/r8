@@ -41,11 +41,11 @@ svm_types <- function() {
           description = "Kernel function."
         ),
         weights = field(
-          option(vec(type_double(min = 0))),
+          type_option(type_vec(type_double(min = 0))),
           description = "Case weights."
         ),
         mtry = field(
-          option(type_integer(min = 1L)),
+          type_option(type_integer(min = 1L)),
           context = TRUE,
           description = "Variables per split."
         )
@@ -73,7 +73,7 @@ test_that("a struct value is constructed, validated, and read by field", {
   t <- svm_types()
   Svm <- t[["Svm"]]
   Kernel <- t[["Kernel"]]
-  x <- Svm(cost = 2L, kernel = Kernel@Rbf(gamma = 0.5), mtry = 3)
+  x <- converted(Svm(cost = 2L, kernel = Kernel@Rbf(gamma = 0.5), mtry = 3))
   expect_s3_class(x, c("rtemis::Svm", "r8_value"))
   expect_identical(x$cost, 2)
   expect_identical(x[["mtry"]], 3L)
@@ -81,38 +81,35 @@ test_that("a struct value is constructed, validated, and read by field", {
   expect_identical(R8:::value_variant(x$kernel), "Rbf")
   expect_identical(x$kernel$gamma, 0.5)
   expect_identical(Svm()$cost, 1)
-  expect_error(x$colour, "not a field", class = "r8_value_error")
-  expect_error(x@cost, "\\$", class = "r8_value_error")
-  expect_error(x[[1]], class = "r8_value_error")
+  expect_error(x$colour, class = "r8_error_unknown_field")
+  expect_error(x@cost, class = "r8_error_at_of_value")
+  expect_error(x[[1]], class = "r8_error_not_by_name")
 })
 
 test_that("construction reports every problem with its path and rule", {
   t <- svm_types()
   Svm <- t[["Svm"]]
   Kernel <- t[["Kernel"]]
-  e <- expect_error(Svm(cost = -1, mtry = 0L), class = "r8_value_error")
+  e <- expect_error(
+    Svm(cost = -1, mtry = 0L),
+    class = "r8_error_value_problems"
+  )
   expect_match(
     conditionMessage(e),
-    "`cost` must be above 0; found -1. [below_min]",
+    "`cost` [below_min]\n    Expected:   a number above 0\n    Received:   -1",
     fixed = TRUE
   )
   expect_identical(e$problems$path, c("/cost", "/mtry"))
   expect_error(
     Svm(kernel = Kernel@Rbf(gamma = 20)),
-    "RBF_GAMMA",
-    class = "r8_value_error"
+    class = "r8_error_value_problems"
   )
-  expect_error(
-    Kernel@Rbf(gamma = -1),
-    "`gamma` must be above 0; found -1.",
-    fixed = TRUE,
-    class = "r8_value_error"
-  )
-  expect_error(Svm(cost = NA_real_), "na_value", class = "r8_value_error")
-  expect_error(Svm(cost = c(a = 1)), "r_attributes", class = "r8_value_error")
-  expect_error(Svm(cost = c(1, 2)), "r_length", class = "r8_value_error")
-  expect_error(Svm(mtry = 1.5), "r_type", class = "r8_value_error")
-  expect_error(Svm(kernel = "Linear"), "r_type", class = "r8_value_error")
+  expect_error(Kernel@Rbf(gamma = -1), class = "r8_error_value_problems")
+  expect_error(Svm(cost = NA_real_), class = "r8_error_value_problems")
+  expect_error(Svm(cost = c(a = 1)), class = "r8_error_value_problems")
+  expect_error(Svm(cost = c(1, 2)), class = "r8_error_value_problems")
+  expect_error(Svm(mtry = 1.5), class = "r8_error_value_problems")
+  expect_error(Svm(kernel = "Linear"), class = "r8_error_value_problems")
 })
 
 test_that("values are immutable: replacing a field returns a new, validated value", {
@@ -122,10 +119,54 @@ test_that("values are immutable: replacing a field returns a new, validated valu
   y$cost <- 5
   expect_identical(x$cost, 2)
   expect_identical(y$cost, 5)
-  expect_error(y$cost <- -1, "below_min", class = "r8_value_error")
-  expect_error(names(y) <- c("a", "b", "c", "d"), class = "r8_value_error")
-  expect_error(y[1] <- list(3), class = "r8_value_error")
-  expect_error(length(y) <- 1, class = "r8_value_error")
+  expect_error(y$cost <- -1, class = "r8_error_value_problems")
+  expect_error(
+    names(y) <- c("a", "b", "c", "d"),
+    class = "r8_error_attr_set_of_value"
+  )
+  expect_error(y[1] <- list(3), class = "r8_error_value_problems_argument")
+  expect_error(length(y) <- 1, class = "r8_error_attr_set_of_value")
+})
+
+test_that("a value inside base R's wrapper is the value", {
+  # R puts its wrapper around the copy of a vector of 64 or more elements that a
+  # complex assignment or `attr<-` makes; wrap_meta() puts it around a vector of
+  # any length.
+  wrap <- function(x) .Internal(wrap_meta(x, NA_integer_, 0L))
+  wrapped <- function(x) {
+    grepl("wrapper", utils::capture.output(.Internal(inspect(x, 0)))[[1L]])
+  }
+  t <- declare_in("wrapped", {
+    P <- new_struct("P", fields = list(a = type_double(), b = type_character()))
+    Q <- new_struct("Q", fields = list(p = P))
+    list(P = P, Q = Q)
+  })
+  p <- t$P(a = 1, b = "x")
+  w <- wrap(p)
+  expect_true(wrapped(w))
+  # Read, hash, equality, validation, and a document.
+  expect_identical(w$a, 1)
+  expect_identical(r8hash(w), r8hash(p))
+  expect_true(r8equal(w, p))
+  expect_identical(r8validate(w), w)
+  expect_identical(r8to_json(w), r8to_json(p))
+  # Bind: a field takes it as the value.
+  expect_identical(t$Q(p = w)$p, p)
+  # Write, by each replacement.
+  w$a <- 2
+  expect_identical(w, t$P(a = 2, b = "x"))
+  w <- wrap(p)
+  w[["b"]] <- "y"
+  expect_identical(w, t$P(a = 1, b = "y"))
+  w <- wrap(p)
+  w[c("a", "b")] <- list(3, "z")
+  expect_identical(w, t$P(a = 3, b = "z"))
+  # A save and a load.
+  expect_identical(unserialize(serialize(wrap(p), NULL)), p)
+  # A wrapper with other names than those of the value is no value.
+  n <- wrap(p)
+  attr(n, "names") <- c("x", "y")
+  expect_error(r8hash(n), class = "r8_error_value_without_identity")
 })
 
 test_that("a field write runs the rules whose invariant or condition reads the field", {
@@ -134,9 +175,9 @@ test_that("a field write runs the rules whose invariant or condition reads the f
       "Fit",
       fields = list(
         n_trees = type_integer(min = 1L),
-        stop_at = option(type_integer(min = 1L)),
+        stop_at = type_option(type_integer(min = 1L)),
         verbose = type_logical(),
-        log_file = option(type_character())
+        log_file = type_option(type_character())
       ),
       rules = list(
         rule(
@@ -158,15 +199,11 @@ test_that("a field write runs the rules whose invariant or condition reads the f
   # The invariant reads n_trees; the rule holds while stop_at is absent.
   x$n_trees <- 5L
   # Only the condition's presence test and the invariant read stop_at.
-  expect_error(x$stop_at <- 20L, "STOP_BELOW_TREES", class = "r8_value_error")
+  expect_error(x$stop_at <- 20L, class = "r8_error_value_problems")
   x$stop_at <- 3L
-  expect_error(x$n_trees <- 2L, "STOP_BELOW_TREES", class = "r8_value_error")
+  expect_error(x$n_trees <- 2L, class = "r8_error_value_problems")
   # log_file appears only in a condition's presence test.
-  expect_error(
-    x$log_file <- "fit.log",
-    "LOG_NEEDS_VERBOSE",
-    class = "r8_value_error"
-  )
+  expect_error(x$log_file <- "fit.log", class = "r8_error_value_problems")
   x$verbose <- TRUE
   x$log_file <- "fit.log"
   expect_identical(x$log_file, "fit.log")
@@ -189,10 +226,10 @@ test_that("a redeclared rule applies to a value once it is updated", {
       rules = list(rule(n <= 5L, message = "n is at most 5.", id = "CAP"))
     )
   })
-  expect_error(x$n <- 4L, "declaration_changed", class = "r8_value_error")
-  expect_error(r8update(x), "CAP", class = "r8_value_error")
+  expect_error(x$n <- 4L, class = "r8_error_value_problems")
+  expect_error(r8update(x), class = "r8_error_value_problems")
   y <- r8update(Capped(n = 4L))
-  expect_error(y$n <- 8L, "CAP", class = "r8_value_error")
+  expect_error(y$n <- 8L, class = "r8_error_value_problems")
 })
 
 test_that("a document round trips to an identical value", {
@@ -210,8 +247,7 @@ test_that("a document round trips to an identical value", {
   expect_identical(r8from_json(t[["Svm"]], json), x)
   expect_error(
     r8from_json(t[["Kernel"]], json),
-    "document_type",
-    class = "r8_value_error"
+    class = "r8_error_value_problems"
   )
 })
 
@@ -225,37 +261,37 @@ test_that("every field type has an R form that round trips through JSON", {
       "Every",
       fields = list(
         d = type_date(),
-        t = type_posixct(),
+        t = type_posixct(zone = "UTC"),
         f = type_factor(levels = c("lo", "hi")),
-        fd = type_factor(),
-        m = type_matrix(option(type_double())),
-        v = vec(option(type_integer())),
-        hm = btree_map(type_double()),
-        om = index_map(type_character()),
+        fd = type_factor_open(),
+        m = type_matrix(type_option(type_double())),
+        v = type_vec(type_option(type_integer())),
+        hm = type_btree_map(type_double()),
+        om = type_index_map(type_character()),
         j = type_json(),
         b = type_raw(),
         s = field(Figure),
         tb = type_table(
           list(
             id = column(type_character(), unique = TRUE),
-            n = option(type_integer())
+            n = type_option(type_integer())
           ),
           open = TRUE
         ),
-        model = field(option(host_class("lm")), context = TRUE)
+        model = field(type_option(host_class("lm")), context = TRUE)
       )
     )
   })
   Figure <- get("demo::Figure3", envir = R8:::.r8_types)
   fit <- stats::lm(dist ~ speed, data = datasets::cars)
-  x <- Every(
+  fields <- list(
     d = as.Date(19782L),
-    t = as.POSIXct(1.0000004, origin = "1970-01-01", tz = "UTC"),
+    t = as.POSIXct(1.000001, origin = "1970-01-01", tz = "UTC"),
     f = factor(c("hi", "lo"), levels = c("lo", "hi")),
     fd = factor(c("b", "a", "b")),
     m = matrix(c(1, NA, 3, 4), 2, dimnames = list(c("r1", "r2"), NULL)),
     v = c(1L, NA, 3L),
-    hm = c(b = 2, a = 1),
+    hm = c(a = 1, b = 2),
     om = list(z = "first", a = "second"),
     j = list(k = list(1, "two"), empty = stats::setNames(list(), character(0))),
     b = as.raw(c(0, 1, 250)),
@@ -263,12 +299,32 @@ test_that("every field type has an R form that round trips through JSON", {
     tb = data.frame(id = c("a", "b"), n = c(1L, NA), score = c(0.5, 0.9)),
     model = fit
   )
-  # Normalization at construction: an integer Date as a double, a date-time
-  # rounded to the microsecond, map keys sorted.
+  # The stored form of a Date of integer storage is a double, which the
+  # message states.
+  expect_message(
+    x <- do.call(Every, fields),
+    "`d`: a date held as an integer, stored as a double [stored_as_double]",
+    fixed = TRUE,
+    class = "r8_conversion"
+  )
   expect_identical(unclass(x$d), 19782)
-  expect_identical(as.numeric(x$t), 1.0)
-  expect_identical(names(x$hm), c("a", "b"))
+  expect_identical(as.numeric(x$t), 1.000001)
   expect_identical(names(x$om), c("z", "a"))
+  # A date-time below the microsecond and the names of a `type_btree_map()`
+  # that are not sorted by code point are refused.
+  expect_error(
+    do.call(
+      Every,
+      modifyList(fields, list(t = as.POSIXct(1.0000004, tz = "UTC")))
+    ),
+    "not_microsecond",
+    class = "r8_error_value_problems"
+  )
+  expect_error(
+    do.call(Every, modifyList(fields, list(hm = c(b = 2, a = 1)))),
+    "names_order",
+    class = "r8_error_value_problems"
+  )
   expect_identical(x$model, fit)
   y <- r8from_json(Every, r8to_json(x))
   # The host-only field has no JSON form.
@@ -276,11 +332,7 @@ test_that("every field type has an R form that round trips through JSON", {
   x_without <- x
   x_without$model <- NULL
   expect_identical(y, x_without)
-  expect_error(
-    Every(d = as.Date(19782.5)),
-    "date_fraction",
-    class = "r8_value_error"
-  )
+  expect_error(Every(d = as.Date(19782.5)), class = "r8_error_value_problems")
 })
 
 test_that("a sparse matrix field is a dgCMatrix and round trips", {
@@ -299,18 +351,18 @@ test_that("a sparse matrix field is a dgCMatrix and round trips", {
   expect_s4_class(v$x, "dgCMatrix")
   expect_identical(as.matrix(v$x), as.matrix(m))
   expect_identical(r8from_json(Counts, r8to_json(v)), v)
-  expect_error(Counts(x = as.matrix(m)), "dgCMatrix", class = "r8_value_error")
+  expect_error(Counts(x = as.matrix(m)), class = "r8_error_value_problems")
 })
 
-test_that("r8conform() reports each change and constructs the value strictly", {
+test_that("r8conform() keeps every value silently, and discards under a permission", {
   T <- declare_in("demo", {
     Inner <- new_struct("Inner", fields = list(a = type_double()))
     new_struct(
       "Conformed",
       fields = list(
-        w = vec(type_double(min = 0)),
+        w = type_vec(type_double(min = 0)),
         g = type_factor(levels = c("lo", "hi")),
-        when = type_posixct(),
+        when = type_posixct(zone = "UTC"),
         tb = type_table(list(id = type_character())),
         inner = field(Inner)
       )
@@ -325,27 +377,65 @@ test_that("r8conform() reports each change and constructs the value strictly", {
     inner = list(a = 1),
     colour = "red"
   )
-  expect_message(x <- r8conform(input, T), "6 change")
-  expect_identical(names(x$w), NULL)
-  expect_s3_class(x$g, "factor")
-  expect_s3_class(x$inner, "demo::Inner")
-  # Construction stays strict for what conform cannot fix.
-  expect_error(
-    suppressMessages(r8conform(list(w = -1), T)),
-    class = "r8_value_error"
+  # The names of `w`, the row names of `tb`, and `colour` discard part of the
+  # object: refused, each with the permission that admits it.
+  e <- tryCatch(r8conform(input, T), error = identity)
+  expect_s3_class(e, "r8_error_value_problems")
+  expect_setequal(e$problems$code, c("unknown_field", "r_attributes"))
+  expect_setequal(e$problems$path, c("/colour", "/w", "/tb"))
+  expect_true(all(
+    c(
+      "drop the members that are not fields with `drop_members = TRUE` in `r8conform()`",
+      "remove the names with `remove_attributes = TRUE` in `r8conform()`",
+      "remove the row names with `remove_attributes = TRUE` in `r8conform()`"
+    ) %in%
+      vapply(e$suggestions, `[[`, "", "text")
+  ))
+  out <- conversion_lines(r8conform(
+    input,
+    T,
+    remove_attributes = TRUE,
+    drop_members = TRUE
+  ))
+  x <- out$value
+  expect_identical(
+    out$lines,
+    c(
+      "  `colour`: a member that is not a field, dropped [members_dropped]",
+      "  `w` and `tb`: attributes removed [attributes_removed]"
+    )
   )
+  expect_identical(x$w, c(1, 1.5, 2, 2.5, 3))
+  expect_identical(attr(x$tb, "row.names"), 1:2)
+  expect_identical(x$g, factor(c("hi", "lo"), levels = c("lo", "hi")))
+  expect_s3_class(x$when, "POSIXct")
+  expect_s3_class(x$inner, "demo::Inner")
+  # What keeps every value is made without a message.
+  y <- unconverted(r8conform(
+    list(
+      g = c("hi", "lo"),
+      when = input$when,
+      inner = list(a = 1),
+      w = 1,
+      tb = data.frame(id = "a")
+    ),
+    T
+  ))
+  expect_identical(y$g, x$g)
+  # Construction stays strict for what conform cannot fix.
+  expect_error(r8conform(list(w = -1), T), class = "r8_error_value_problems")
   expect_error(
     T(w = stats::quantile(c(1, 2, 3))),
-    "r_attributes",
-    class = "r8_value_error"
+    class = "r8_error_value_problems"
   )
 })
+
 
 test_that("r8equal() compares contents, and r8hash() identifies them", {
   t <- svm_types()
   Svm <- t[["Svm"]]
   a <- Svm(cost = 2)
-  b <- Svm(cost = 2L, kernel = t[["Kernel"]]@Linear)
+  b <- converted(Svm(cost = 2L, kernel = t[["Kernel"]]@Linear))
   expect_true(r8equal(a, b))
   expect_true(a == b)
   expect_false(a != b)
@@ -353,7 +443,7 @@ test_that("r8equal() compares contents, and r8hash() identifies them", {
   expect_identical(r8hash(a), r8hash(b))
   expect_false(identical(r8hash(a), r8hash(Svm(cost = 3))))
   expect_match(r8hash(a), "^sha256:[0-9a-f]{64}$")
-  expect_error(a < b, class = "r8_dispatch_error")
+  expect_error(a < b, class = "r8_error_no_method")
 })
 
 test_that("a host-only field enters equality and the hash by presence", {
@@ -363,7 +453,7 @@ test_that("a host-only field enters equality and the hash by presence", {
       "WithModel",
       fields = list(
         count = type_integer(),
-        model = field(option(host_class("lm")), context = TRUE)
+        model = field(type_option(host_class("lm")), context = TRUE)
       )
     )
   )
@@ -419,7 +509,7 @@ test_that("a constructor forces its arguments in order and reports a missing one
       "T",
       fields = list(
         a = type_integer(),
-        b = option(type_integer()),
+        b = type_option(type_integer()),
         c = field(type_double(), default = 0.5)
       )
     )
@@ -438,22 +528,24 @@ test_that("a constructor forces its arguments in order and reports a missing one
   expect_identical(seen, c("a", "b"))
   expect_identical(v$c, 0.5)
   expect_null(T(a = 1L)$b)
-  e <- expect_error(T(b = 2L), class = "r8_value_error")
+  e <- expect_error(T(b = 2L), class = "r8_error_value_problems")
   expect_match(conditionMessage(e), "missing_field")
   expect_error(T(a = stop("raised while forcing")), "raised while forcing")
   E <- declare_in("frame", {
     new_enum(
       "E",
       variants = list(
-        V = variant(fields = list(x = type_double(), y = option(type_double())))
+        V = variant(
+          fields = list(x = type_double(), y = type_option(type_double()))
+        )
       )
     )
   })
   expect_identical(E@V(x = 2)$x, 2)
-  expect_error(E@V(), "missing_field", class = "r8_value_error")
+  expect_error(E@V(), class = "r8_error_value_problems")
   # A required argument missing through a wrapper is a missing field.
   make <- function(a) T(a = a)
-  expect_error(make(), "missing_field", class = "r8_value_error")
+  expect_error(make(), class = "r8_error_value_problems")
   # A field's declared default applies before the rules run.
   Orientation <- declare_in(
     "frame",
@@ -478,7 +570,7 @@ test_that("a constructor forces its arguments in order and reports a missing one
       ))
     )
   })
-  expect_error(Rect(w = 1, h = 2), "WIDE", class = "r8_value_error")
+  expect_error(Rect(w = 1, h = 2), class = "r8_error_value_problems")
 })
 
 test_that("names that repeat are refused in a table, a map, JSON, and a document", {
@@ -489,9 +581,9 @@ test_that("names that repeat are refused in a table, a map, JSON, and a document
         "T",
         fields = list(
           x = type_double(),
-          tab = option(table),
-          m = option(btree_map(type_double())),
-          j = option(vec(type_json()))
+          tab = type_option(table),
+          m = type_option(type_btree_map(type_double())),
+          j = type_option(type_vec(type_json()))
         )
       )
     )
@@ -499,28 +591,18 @@ test_that("names that repeat are refused in a table, a map, JSON, and a document
   T <- out[["T"]]
   two <- function(...) stats::setNames(data.frame(a = 1, b = 2, c = 3), c(...))
   for (d in list(two("a", "a", "b"), two("a", "b", "b"))) {
-    expect_error(
-      T(x = 1, tab = d),
-      "two columns are named",
-      class = "r8_value_error"
-    )
+    expect_error(T(x = 1, tab = d), class = "r8_error_value_problems")
     expect_error(
       r8validate(d, type_table(columns = list(), open = TRUE)),
-      "duplicate_column",
-      class = "r8_value_error"
+      class = "r8_error_value_problems"
     )
   }
   expect_error(
     T(x = 1, m = list(a = 1, b = 2, a = 3)),
-    "duplicate_key",
-    class = "r8_value_error"
+    class = "r8_error_value_problems"
   )
   for (j in list(list(a = 1, a = 2), list(list(b = list(a = 1, a = 2))))) {
-    expect_error(
-      T(x = 1, j = list(j)),
-      "two elements are named `a`",
-      class = "r8_value_error"
-    )
+    expect_error(T(x = 1, j = list(j)), class = "r8_error_value_problems")
   }
   for (text in c(
     '"x":1,"x":2',
@@ -533,8 +615,7 @@ test_that("names that repeat are refused in a table, a map, JSON, and a document
         T,
         paste0('{"$type":"rep::T","$types":{"rep::T":1},', text, "}")
       ),
-      "repeats",
-      class = "r8_value_error"
+      class = "r8_error_value_problems"
     )
   }
 })

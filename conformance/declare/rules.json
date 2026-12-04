@@ -338,6 +338,351 @@
       }
     },
     {
+      "id": "null-comparison-of-a-struct",
+      "description": "A comparison with `null` in a struct's rule is missing for every value; `is_null` tests an absent field.",
+      "op": "declare",
+      "input": {
+        "$ir": 1,
+        "namespace": "ns",
+        "types": [
+          {
+            "kind": "enum",
+            "name": "Kernel",
+            "version": 1,
+            "variants": [
+              {
+                "name": "Linear",
+                "kind": "unit"
+              },
+              {
+                "name": "Rbf",
+                "kind": "struct",
+                "fields": [
+                  {
+                    "name": "gamma",
+                    "type": {
+                      "kind": "double"
+                    }
+                  }
+                ]
+              },
+              {
+                "name": "Poly",
+                "kind": "struct",
+                "fields": [
+                  {
+                    "name": "degree",
+                    "type": {
+                      "kind": "integer"
+                    }
+                  },
+                  {
+                    "name": "gamma",
+                    "type": {
+                      "kind": "double"
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "kind": "struct",
+            "name": "T",
+            "version": 1,
+            "fields": [
+              {
+                "name": "cost",
+                "type": {
+                  "kind": "double"
+                }
+              },
+              {
+                "name": "kernel",
+                "type": {
+                  "kind": "named",
+                  "name": "ns::Kernel"
+                }
+              },
+              {
+                "name": "dose_mg",
+                "type": {
+                  "kind": "double"
+                },
+                "unit": "mg"
+              },
+              {
+                "name": "max_g",
+                "type": {
+                  "kind": "double"
+                },
+                "unit": "g"
+              },
+              {
+                "name": "n",
+                "type": {
+                  "kind": "integer"
+                }
+              },
+              {
+                "name": "tags",
+                "type": {
+                  "kind": "vec",
+                  "element": {
+                    "kind": "character"
+                  }
+                }
+              },
+              {
+                "name": "model",
+                "type": {
+                  "kind": "option",
+                  "inner": {
+                    "kind": "host_class",
+                    "host": "r",
+                    "class": "lm",
+                    "system": "s3"
+                  }
+                },
+                "resolve": {
+                  "policy": "context"
+                }
+              },
+              {
+                "name": "assays",
+                "type": {
+                  "kind": "index_map",
+                  "value": {
+                    "kind": "matrix",
+                    "element": {
+                      "kind": "double"
+                    }
+                  }
+                }
+              },
+              {
+                "name": "ranges",
+                "type": {
+                  "kind": "table",
+                  "columns": [
+                    {
+                      "name": "start",
+                      "type": {
+                        "kind": "integer"
+                      }
+                    },
+                    {
+                      "name": "width",
+                      "type": {
+                        "kind": "integer"
+                      }
+                    }
+                  ]
+                }
+              }
+            ],
+            "rules": [
+              {
+                "id": "R",
+                "invariant": {
+                  "!==": [
+                    {
+                      "var": "n"
+                    },
+                    null
+                  ]
+                },
+                "message": "Message."
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "rule_missing_constant",
+            "path": "/types/1/rules/0/invariant/!=="
+          }
+        ]
+      }
+    },
+    {
+      "id": "missing-arithmetic-comparison",
+      "description": "A comparison with arithmetic of constants of which one is missing, such as `NA + 1`, is missing for every value.",
+      "op": "declare",
+      "input": {
+        "$ir": 1,
+        "namespace": "ns",
+        "types": [
+          {
+            "kind": "enum",
+            "name": "Kernel",
+            "version": 1,
+            "variants": [
+              {
+                "name": "Linear",
+                "kind": "unit"
+              },
+              {
+                "name": "Rbf",
+                "kind": "struct",
+                "fields": [
+                  {
+                    "name": "gamma",
+                    "type": {
+                      "kind": "double"
+                    }
+                  }
+                ]
+              },
+              {
+                "name": "Poly",
+                "kind": "struct",
+                "fields": [
+                  {
+                    "name": "degree",
+                    "type": {
+                      "kind": "integer"
+                    }
+                  },
+                  {
+                    "name": "gamma",
+                    "type": {
+                      "kind": "double"
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "kind": "struct",
+            "name": "T",
+            "version": 1,
+            "fields": [
+              {
+                "name": "cost",
+                "type": {
+                  "kind": "double"
+                }
+              },
+              {
+                "name": "kernel",
+                "type": {
+                  "kind": "named",
+                  "name": "ns::Kernel"
+                }
+              },
+              {
+                "name": "dose_mg",
+                "type": {
+                  "kind": "double"
+                },
+                "unit": "mg"
+              },
+              {
+                "name": "max_g",
+                "type": {
+                  "kind": "double"
+                },
+                "unit": "g"
+              },
+              {
+                "name": "n",
+                "type": {
+                  "kind": "integer"
+                }
+              },
+              {
+                "name": "tags",
+                "type": {
+                  "kind": "vec",
+                  "element": {
+                    "kind": "character"
+                  }
+                }
+              },
+              {
+                "name": "model",
+                "type": {
+                  "kind": "option",
+                  "inner": {
+                    "kind": "host_class",
+                    "host": "r",
+                    "class": "lm",
+                    "system": "s3"
+                  }
+                },
+                "resolve": {
+                  "policy": "context"
+                }
+              },
+              {
+                "name": "assays",
+                "type": {
+                  "kind": "index_map",
+                  "value": {
+                    "kind": "matrix",
+                    "element": {
+                      "kind": "double"
+                    }
+                  }
+                }
+              },
+              {
+                "name": "ranges",
+                "type": {
+                  "kind": "table",
+                  "columns": [
+                    {
+                      "name": "start",
+                      "type": {
+                        "kind": "integer"
+                      }
+                    },
+                    {
+                      "name": "width",
+                      "type": {
+                        "kind": "integer"
+                      }
+                    }
+                  ]
+                }
+              }
+            ],
+            "rules": [
+              {
+                "id": "R",
+                "invariant": {
+                  "===": [
+                    {
+                      "var": "n"
+                    },
+                    {
+                      "+": [
+                        null,
+                        1
+                      ]
+                    }
+                  ]
+                },
+                "message": "Message."
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "rule_missing_constant",
+            "path": "/types/1/rules/0/invariant/==="
+          }
+        ]
+      }
+    },
+    {
       "id": "unknown-operator",
       "description": "An operator outside the dialect.",
       "op": "declare",

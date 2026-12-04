@@ -8,22 +8,27 @@
 //! over from the input.
 //!
 //! R forms: a scalar is a length-one atomic vector without attributes (an
-//! integer converts to a double, a whole double to an integer); `vec()` of a
+//! integer converts to a double, a whole double to an integer); `type_vec()` of a
 //! scalar is an atomic vector, otherwise an unnamed list; an absent
-//! `option()` is `NULL`, and a missing element of `vec(option(T))` is `NA`; a
+//! `type_option()` is `NULL`, and a missing element of `type_vec(type_option(T))` is `NA`; a
 //! date is a `Date`, a date-time a `POSIXct`; a factor a `factor`; a matrix or
 //! array an atomic vector with `dim`; a sparse matrix a `dgCMatrix`; a table
 //! a `data.frame` with automatic row names (a tibble or a data.table is
-//! accepted); a `btree_map()` a named atomic vector or a named list; an
-//! `index_map()` a named list; `type_json()` nested lists; and a struct or
+//! accepted); a `type_btree_map()` a named atomic vector or a named list; an
+//! `type_index_map()` a named list; `type_json()` nested lists; and a struct or
 //! enum value an R8 value of its type.
 
 use extendr_api::prelude::*;
 use extendr_api::{Error, Result, SEXP};
 use rtemis_r8::access::Node;
-use rtemis_r8::canonical::{date_days, date_text, datetime_micros, datetime_text};
+use rtemis_r8::canonical::{
+    civil_datetime_micros, civil_datetime_text, date_days, date_text, datetime_micros,
+    datetime_text,
+};
 use rtemis_r8::ir::{FieldDef, FieldType, TypeDef, VariantKind};
 use rtemis_r8::name::QualifiedName;
+use rtemis_r8::problem::RSyntax;
+use rtemis_r8::problem::r::{r_path, shown_value};
 use rtemis_r8::rules::{DocumentSet, TypeLookup};
 use rtemis_r8::validate::ValueError;
 use serde_json::{Map, Value};
@@ -92,14 +97,23 @@ impl Encoder<'_> {
         self.err(
             "r_attributes",
             path,
-            format!("the value carries the attributes {extra:?}, which this field's type does not hold; r8conform() removes them"),
+            format!(
+                "the value carries the attributes {extra:?}, which this field's type does not hold"
+            ),
         );
         false
     }
 
     /// The elements of an atomic vector of a scalar type, each as JSON, with
-    /// `NA` as `null`.
-    fn atomic(&mut self, x: &Robj, element: &FieldType, path: &str) -> Option<Vec<Value>> {
+    /// `NA` as `null`; a problem of the vector is at `path`, and one of its
+    /// `k`th element at `item(k)`, the element's place in the document.
+    fn atomic(
+        &mut self,
+        x: &Robj,
+        element: &FieldType,
+        path: &str,
+        item: &dyn Fn(usize) -> String,
+    ) -> Option<Vec<Value>> {
         let (inner, _) = unwrap_option(element);
         match inner {
             FieldType::Logical => match x.as_logical_slice() {
@@ -133,15 +147,22 @@ impl Encoder<'_> {
                 ),
                 (None, Some(s)) => {
                     let mut out = Vec::with_capacity(s.len());
+                    // The codes of the validator: `not_integer` for a number
+                    // that is not whole, `out_of_range` beyond the range.
                     for (k, &d) in s.iter().enumerate() {
-                        if d.is_nan() {
+                        if crate::rview::is_na_real(d) {
                             out.push(Value::Null);
-                        } else if d.fract() == 0.0 && d.abs() <= 2_147_483_647.0 {
+                        } else if d.is_finite() && d.fract() == 0.0 && d.abs() <= 2_147_483_647.0 {
                             out.push(Value::from(d as i64));
                         } else {
+                            let code = if d.is_finite() && d.fract() == 0.0 {
+                                "out_of_range"
+                            } else {
+                                "not_integer"
+                            };
                             self.err(
-                                "r_type",
-                                &format!("{path}/{k}"),
+                                code,
+                                &item(k),
                                 format!("{d} is not a whole number in the integer range"),
                             );
                             out.push(Value::Null);
@@ -214,23 +235,7 @@ impl Encoder<'_> {
                     self.err("r_type", path, "expected a Date".to_string());
                     return None;
                 }
-                let days: Vec<Option<f64>> = match (x.as_real_slice(), x.as_integer_slice()) {
-                    (Some(s), _) => s
-                        .iter()
-                        .map(|d| if d.is_nan() { None } else { Some(*d) })
-                        .collect(),
-                    (None, Some(s)) => s
-                        .iter()
-                        .map(|&i| {
-                            if i == i32::MIN {
-                                None
-                            } else {
-                                Some(f64::from(i))
-                            }
-                        })
-                        .collect(),
-                    _ => return None,
-                };
+                let days = present_numbers(x)?;
                 let mut out = Vec::with_capacity(days.len());
                 for (k, d) in days.into_iter().enumerate() {
                     match d {
@@ -238,7 +243,7 @@ impl Encoder<'_> {
                         Some(d) if d.fract() != 0.0 => {
                             out.push(self.err(
                                 "date_fraction",
-                                &format!("{path}/{k}"),
+                                &item(k),
                                 format!("a Date of {d} days has a fraction of a day"),
                             ));
                         }
@@ -247,10 +252,60 @@ impl Encoder<'_> {
                 }
                 Some(out)
             }
-            FieldType::Posixct => {
+            // A civil date-time is a double of whole microseconds, which
+            // arithmetic on the double can make otherwise.
+            // spec: R8/class-system#values-in-r
+            FieldType::CivilDatetime => {
+                if !x.inherits("r8_civil_datetime") {
+                    self.err("r_type", path, "expected an r8_civil_datetime".to_string());
+                    return None;
+                }
+                let micros = present_numbers(x)?;
+                let mut out = Vec::with_capacity(micros.len());
+                for (k, m) in micros.into_iter().enumerate() {
+                    match m {
+                        None => out.push(Value::Null),
+                        Some(m) if !(m.is_finite() && m.fract() == 0.0) => {
+                            out.push(self.err(
+                                "invalid_civil_datetime",
+                                &item(k),
+                                format!(
+                                    "an r8_civil_datetime of {m} microseconds is no whole number of microseconds"
+                                ),
+                            ));
+                        }
+                        Some(m) => out.push(Value::from(civil_datetime_text(m as i64))),
+                    }
+                }
+                Some(out)
+            }
+            FieldType::Posixct { .. } | FieldType::PosixctOpen { .. } => {
                 if !x.inherits("POSIXct") {
                     self.err("r_type", path, "expected a POSIXct".to_string());
                     return None;
+                }
+                // A stated or unset zone is the vector's own; JSON writes the
+                // instants in UTC, and the type states the zone.
+                // spec: R8/class-system#validation
+                if let FieldType::Posixct { zone, .. } = inner {
+                    let found = crate::rview::host_zone(unsafe { x.get() });
+                    if found.name() != zone.as_deref() {
+                        let said = |z: Option<&str>| {
+                            z.map_or("whose zone is unset".to_string(), |z| {
+                                format!("in the zone \"{z}\"")
+                            })
+                        };
+                        self.err(
+                            "zone_mismatch",
+                            path,
+                            format!(
+                                "expected a date-time {}, found one {}",
+                                said(zone.as_deref()),
+                                said(found.name())
+                            ),
+                        );
+                        return None;
+                    }
                 }
                 let secs: Vec<f64> = match (x.as_real_slice(), x.as_integer_slice()) {
                     (Some(s), _) => s.to_vec(),
@@ -272,7 +327,7 @@ impl Encoder<'_> {
                             if s.is_nan() {
                                 Value::Null
                             } else {
-                                Value::from(datetime_text((s * 1e6).round() as i64))
+                                Value::from(datetime_text(rtemis_r8::access::micros_nearest(s)))
                             }
                         })
                         .collect(),
@@ -284,8 +339,8 @@ impl Encoder<'_> {
 
     fn scalar(&mut self, x: &Robj, ft: &FieldType, path: &str) -> Value {
         let allowed: &[&str] = match ft {
-            FieldType::Date => &["class"],
-            FieldType::Posixct => &["class", "tzone"],
+            FieldType::Date | FieldType::CivilDatetime => &["class"],
+            FieldType::Posixct { .. } | FieldType::PosixctOpen { .. } => &["class", "tzone"],
             _ => &[],
         };
         if !self.plain(x, allowed, path) {
@@ -298,14 +353,17 @@ impl Encoder<'_> {
                 format!("expected one value, found {}", x.len()),
             );
         }
-        match self.atomic(x, ft, path) {
+        // An element that `atomic()` refused is `null` with its problem, and
+        // not also `na_value`.
+        let before = self.errors.len();
+        match self.atomic(x, ft, path, &|_| path.to_string()) {
             Some(mut v) => {
                 let v = v.remove(0);
-                if v.is_null() {
+                if v.is_null() && self.errors.len() == before {
                     return self.err(
                         "na_value",
                         path,
-                        "NA is not a value of this field; an absent value is declared option()"
+                        "NA is not a value of this field; its absent value is NULL, which type_option() admits"
                             .to_string(),
                     );
                 }
@@ -330,7 +388,9 @@ impl Encoder<'_> {
             | FieldType::Double(_)
             | FieldType::Character(_)
             | FieldType::Date
-            | FieldType::Posixct => self.scalar(x, ft, path),
+            | FieldType::Posixct { .. }
+            | FieldType::PosixctOpen { .. }
+            | FieldType::CivilDatetime => self.scalar(x, ft, path),
             FieldType::Raw => match x.as_raw_slice() {
                 Some(b) if self.plain(x, &[], path) => {
                     rtemis_r8::derive::Encode::encode(&rtemis_r8::derive::Bytes(b.to_vec()))
@@ -339,21 +399,24 @@ impl Encoder<'_> {
                 Some(_) => Value::Null,
                 None => self.err("r_type", path, "expected a raw vector".to_string()),
             },
-            FieldType::Factor { levels, ordered } => {
-                self.factor(x, levels.as_deref(), *ordered, path)
+            FieldType::Factor { .. } | FieldType::FactorOpen { .. } => {
+                let (levels, ordered) = ft.factor_parts().unwrap_or((None, false));
+                self.factor(x, levels, ordered, path)
             }
             FieldType::Vec { element, .. } => {
                 let (inner, _) = unwrap_option(element);
                 if is_scalar(inner) {
                     let allowed: &[&str] = match inner {
-                        FieldType::Date => &["class"],
-                        FieldType::Posixct => &["class", "tzone"],
+                        FieldType::Date | FieldType::CivilDatetime => &["class"],
+                        FieldType::Posixct { .. } | FieldType::PosixctOpen { .. } => {
+                            &["class", "tzone"]
+                        }
                         _ => &[],
                     };
                     if !self.plain(x, allowed, path) {
                         return Value::Null;
                     }
-                    match self.atomic(x, element, path) {
+                    match self.atomic(x, element, path, &|k| format!("{path}/{k}")) {
                         Some(items) => Value::Array(items),
                         None => Value::Null,
                     }
@@ -392,11 +455,21 @@ impl Encoder<'_> {
                         );
                     }
                 };
+                // The place of an item in the document: a `type_btree_map()`
+                // is an object of the keys, and a `type_index_map()` an array
+                // of `{"name", "value"}` objects.
+                let at = |k: usize| {
+                    if ordered {
+                        format!("{path}/{k}/value")
+                    } else {
+                        format!("{path}/{}", esc(&names[k]))
+                    }
+                };
                 let items: Vec<Value> = match x.as_list() {
                     Some(list) => list
                         .values()
-                        .zip(&names)
-                        .map(|(e, k)| self.value(&e, value, &format!("{path}/{}", esc(k))))
+                        .enumerate()
+                        .map(|(k, e)| self.value(&e, value, &at(k)))
                         .collect(),
                     None => {
                         let (inner, _) = unwrap_option(value);
@@ -407,7 +480,7 @@ impl Encoder<'_> {
                                 "a map of non-scalar values is a named list".to_string(),
                             );
                         }
-                        self.atomic(x, value, path).unwrap_or_default()
+                        self.atomic(x, value, path, &at).unwrap_or_default()
                     }
                 };
                 if ordered {
@@ -532,7 +605,9 @@ impl Encoder<'_> {
             .iter()
             .map(|&d| i64::from(d))
             .collect();
-        let data = self.atomic(x, element, path).unwrap_or_default();
+        let data = self
+            .atomic(x, element, path, &|k| format!("{path}/data/{k}"))
+            .unwrap_or_default();
         let mut m = Map::new();
         m.insert("shape".into(), Value::from(shape));
         m.insert("data".into(), Value::Array(data));
@@ -614,7 +689,7 @@ impl Encoder<'_> {
                     return self.err(
                         "r_row_names",
                         path,
-                        "a table has automatic row names; r8conform() resets them".to_string(),
+                        "a table holds no row names, and the data frame has row names other than 1 to n; r8to_raven(x, drop_rownames = TRUE) drops them, and r8to_raven(x, rownames_to = \"rowname\") keeps them in a column".to_string(),
                     );
                 }
             },
@@ -622,6 +697,15 @@ impl Encoder<'_> {
         };
         let list = x.as_list().unwrap();
         let names = crate::utf8::names(x).unwrap_or_default();
+        // A table value's extra column has the type its metadata stores, and
+        // otherwise that of its vector. spec: R8/class-system#table-metadata
+        let meta =
+            crate::value::table_metadata(unsafe { x.get() }).filter(|m| m.len() == names.len());
+        let stored = |name: &str| {
+            let m = meta?;
+            let i = names.iter().position(|n| n == name)?;
+            m.stored(i).cloned()
+        };
         let mut m = Map::new();
         m.insert("$length".into(), Value::from(n));
         let mut extra_types = Map::new();
@@ -630,7 +714,7 @@ impl Encoder<'_> {
             let declared = columns.iter().find(|c| c.field().name.as_str() == name);
             let ft = match declared {
                 Some(c) => c.field().ty.clone(),
-                None if open => match infer_column(&col) {
+                None if open => match stored(name).or_else(|| infer_column(&col)) {
                     Some(t) => {
                         extra_types.insert(name.to_string(), serde_json::to_value(&t).unwrap());
                         t
@@ -650,10 +734,13 @@ impl Encoder<'_> {
                 }
             };
             let (inner, _) = unwrap_option(&ft);
-            let v = if let FieldType::Factor { levels, ordered } = inner {
-                self.factor(&col, levels.as_deref(), *ordered, &p)
+            let v = if let Some((levels, ordered)) = inner.factor_parts() {
+                self.factor(&col, levels, ordered, &p)
             } else {
-                Value::Array(self.atomic(&col, &ft, &p).unwrap_or_default())
+                Value::Array(
+                    self.atomic(&col, &ft, &p, &|k| format!("{p}/{k}"))
+                        .unwrap_or_default(),
+                )
             };
             m.insert(name.to_string(), v);
         }
@@ -774,19 +861,26 @@ impl Encoder<'_> {
                 }
                 let facts: Map<String, Value> = extras
                     .iter()
-                    .filter_map(|(k, _, f)| {
-                        let mut o = Map::new();
-                        if let Some(u) = &f.unit {
-                            o.insert("unit".into(), Value::from(u.as_str()));
-                        }
-                        if let Some(d) = &f.description {
-                            o.insert("description".into(), Value::from(d.as_str()));
-                        }
-                        (!o.is_empty()).then(|| (k.to_string(), Value::Object(o)))
-                    })
+                    .filter_map(|(k, _, f)| f.members().map(|o| (k.to_string(), Value::Object(o))))
                     .collect();
                 if !facts.is_empty() {
                     m.insert("$facts".into(), Value::Object(facts));
+                }
+                // The table's own rules, in their IR's form.
+                // spec: R8/class-system#table-metadata
+                let own = crate::value::table_metadata(unsafe { x.get() })
+                    .map(|meta| meta.rules())
+                    .unwrap_or_default();
+                if !own.is_empty() {
+                    let rules = own
+                        .iter()
+                        .map(|r| {
+                            let mut r = r.clone();
+                            r.inherited_from = None;
+                            serde_json::to_value(&r).expect("a rule serializes")
+                        })
+                        .collect();
+                    m.insert("$rules".into(), Value::Array(rules));
                 }
                 Value::Object(m)
             }
@@ -837,7 +931,7 @@ impl Encoder<'_> {
         }
     }
 
-    /// The JSON form of a value of a `dyn()` field, as the emitter writes
+    /// The JSON form of a value of a `type_dyn()` field, as the emitter writes
     /// it: the type member, the trait's tag member with the type's tag value
     /// or `"$type"` with the qualified name, beside the value's members; a
     /// unit-only enum is an object of the type member and its own tag.
@@ -847,7 +941,7 @@ impl Encoder<'_> {
             return self.err(
                 "r_type",
                 path,
-                "a dyn() field holds an R8 value".to_string(),
+                "a type_dyn() field holds an R8 value".to_string(),
             );
         };
         let (member, written) = match ft {
@@ -885,6 +979,30 @@ fn unwrap_option(ft: &FieldType) -> (&FieldType, bool) {
     }
 }
 
+/// The numbers of a double or integer vector, `None` for a missing one and,
+/// in a double vector, for `NaN`.
+fn present_numbers(x: &Robj) -> Option<Vec<Option<f64>>> {
+    match (x.as_real_slice(), x.as_integer_slice()) {
+        (Some(s), _) => Some(
+            s.iter()
+                .map(|d| if d.is_nan() { None } else { Some(*d) })
+                .collect(),
+        ),
+        (None, Some(s)) => Some(
+            s.iter()
+                .map(|&i| {
+                    if i == i32::MIN {
+                        None
+                    } else {
+                        Some(f64::from(i))
+                    }
+                })
+                .collect(),
+        ),
+        _ => None,
+    }
+}
+
 fn is_scalar(ft: &FieldType) -> bool {
     matches!(
         ft,
@@ -893,7 +1011,9 @@ fn is_scalar(ft: &FieldType) -> bool {
             | FieldType::Double(_)
             | FieldType::Character(_)
             | FieldType::Date
-            | FieldType::Posixct
+            | FieldType::Posixct { .. }
+            | FieldType::PosixctOpen { .. }
+            | FieldType::CivilDatetime
     )
 }
 
@@ -970,14 +1090,30 @@ impl Decoder<'_> {
                 r.set_class(["Date"])?;
                 r
             }
-            FieldType::Posixct => {
+            // The instants of a document, in the zone of the type: a stated
+            // zone as `tzone`, and an unset zone, or the unset zone that an open
+            // declaration holds, as `""`. spec: R8/class-system#values-in-r
+            FieldType::Posixct { .. } | FieldType::PosixctOpen { .. } => {
                 let mut r: Robj = Doubles::from_values(items.map(|v| match v.as_str() {
                     Some(s) => Rfloat::from(datetime_micros(s) as f64 / 1e6),
                     None => Rfloat::na(),
                 }))
                 .into();
                 r.set_class(["POSIXct", "POSIXt"])?;
-                r.set_attrib("tzone", "UTC")?;
+                let zone = match inner {
+                    FieldType::Posixct { zone: Some(z), .. } => &**z,
+                    _ => "",
+                };
+                r.set_attrib("tzone", zone)?;
+                r
+            }
+            FieldType::CivilDatetime => {
+                let mut r: Robj = Doubles::from_values(items.map(|v| match v.as_str() {
+                    Some(s) => Rfloat::from(civil_datetime_micros(s) as f64),
+                    None => Rfloat::na(),
+                }))
+                .into();
+                r.set_class(["r8_civil_datetime"])?;
                 r
             }
             _ => return Err(fail("not a scalar type")),
@@ -1022,12 +1158,17 @@ impl Decoder<'_> {
             | FieldType::Double(_)
             | FieldType::Character(_)
             | FieldType::Date
-            | FieldType::Posixct => self.atomic(std::iter::once(v), ft),
+            | FieldType::Posixct { .. }
+            | FieldType::PosixctOpen { .. }
+            | FieldType::CivilDatetime => self.atomic(std::iter::once(v), ft),
             FieldType::Raw => {
                 let b = rtemis_r8::access::base64_decode(v.as_str().unwrap_or_default());
                 Ok(Raw::from_bytes(&b).into())
             }
-            FieldType::Factor { levels, ordered } => self.factor(v, levels.as_deref(), *ordered),
+            FieldType::Factor { .. } | FieldType::FactorOpen { .. } => {
+                let (levels, ordered) = ft.factor_parts().unwrap_or((None, false));
+                self.factor(v, levels, ordered)
+            }
             FieldType::Vec { element, .. } => {
                 let (inner, _) = unwrap_option(element);
                 if is_scalar(inner) {
@@ -1104,7 +1245,7 @@ impl Decoder<'_> {
                     .get("$type")
                     .and_then(|t| t.as_str())
                     .and_then(|t| QualifiedName::parse(t).ok())
-                    .ok_or_else(|| fail("a `dyn()` value names its type in `$type`"))?;
+                    .ok_or_else(|| fail("a `type_dyn()` value names its type in `$type`"))?;
                 self.named(v, &ty, None)
             }
         }
@@ -1237,11 +1378,9 @@ impl Decoder<'_> {
                     .ok_or_else(|| fail(format!("column `{k}` has no type")))?,
             };
             let (inner, _) = unwrap_option(&ft);
-            let col = match inner {
-                FieldType::Factor { levels, ordered } => {
-                    self.factor(cells, levels.as_deref(), *ordered)?
-                }
-                _ => self.sequence(cells, &ft)?,
+            let col = match inner.factor_parts() {
+                Some((levels, ordered)) => self.factor(cells, levels, ordered)?,
+                None => self.sequence(cells, &ft)?,
             };
             names.push(k.to_string());
             cols.push(col);
@@ -1297,12 +1436,48 @@ impl Decoder<'_> {
                 r
             }
         };
+        let rows = crate::rview::list_rows(unsafe { df.get() });
         df = List::from_values(at.iter().map(|&i| cols[i].clone())).into();
         let names: Vec<&str> = at.iter().map(|&i| listed[i].as_str()).collect();
-        unsafe { crate::table::value(name, df.get(), &names, facts.get(), self.lookup) }
+        // The metadata of the value: each extra column's type as `$columns`
+        // lists it, which the builder stores where it differs from the
+        // default of its kind, and the facts of `$facts`.
+        // spec: R8/class-system#table-metadata
+        let mut facts = crate::rview::facts_by_name(unsafe { facts.get() });
+        let extra = v.get("$columns");
+        let mut b = rtemis_r8::metadata::TableMetadata::builder(names.len());
+        for k in &names {
+            if def.columns.iter().any(|c| c.name.as_str() == *k) {
+                b.push(None, Default::default());
+                continue;
+            }
+            let ty = extra
+                .and_then(|t| t.get(k))
+                .map(|t| t.with_value(|x| <FieldType as serde::Deserialize>::deserialize(x)))
+                .transpose()
+                .map_err(|e| fail(e.to_string()))?;
+            b.push(ty, facts.remove(*k).unwrap_or_default());
+        }
+        // The table's own rules, as `$rules` lists them.
+        let rules: Vec<rtemis_r8::ir::RuleDef> = v
+            .get("$rules")
+            .map(|r| {
+                items(r)
+                    .map(|r| {
+                        r.with_value(|x| {
+                            <rtemis_r8::ir::RuleDef as serde::Deserialize>::deserialize(x)
+                        })
+                    })
+                    .collect::<std::result::Result<Vec<_>, _>>()
+            })
+            .transpose()
+            .map_err(|e| fail(e.to_string()))?
+            .unwrap_or_default();
+        let meta = b.finish().with_rules(rules);
+        unsafe { crate::table::value(name, df.get(), &names, meta, self.lookup, rows) }
     }
 
-    fn json<'a, N: Node<'a>>(&self, v: N) -> Result<Robj> {
+    pub(crate) fn json<'a, N: Node<'a>>(&self, v: N) -> Result<Robj> {
         if v.is_null() {
             return Ok(().into());
         }
@@ -1375,7 +1550,7 @@ impl Decoder<'_> {
                     .variants
                     .iter()
                     .all(|x| matches!(x.kind, VariantKind::Unit));
-                // Inside `dyn()`, a unit-only enum is an object of the type
+                // Inside `type_dyn()`, a unit-only enum is an object of the type
                 // member and its tag.
                 let variant = if unit_only && v.object_len().is_none() {
                     v.as_str().unwrap_or_default().to_string()
@@ -1496,13 +1671,65 @@ pub(crate) fn errors_list(errors: &[ValueError]) -> List {
             None => e.message.clone(),
         })
         .collect();
+    // The sentence under the neutral syntax, which the JSON form of a record
+    // holds.
+    let neutral: Vec<String> = errors
+        .iter()
+        .map(|e| match &e.problem {
+            Some(p) => p.sentence(
+                &e.segments,
+                e.found.as_ref(),
+                e.suggestion.as_deref(),
+                &rtemis_r8::problem::Neutral,
+            ),
+            None => e.message.clone(),
+        })
+        .collect();
     let where_: Vec<String> = errors.iter().map(|e| r_path(&e.segments)).collect();
     let suggestion: Vec<Option<String>> = errors.iter().map(|e| e.suggestion.clone()).collect();
+    // The levels of a factor type, all of them, as R writes a character vector,
+    // for the suggestion of `factor(x, levels = )`.
+    let levels: Vec<Option<String>> = errors
+        .iter()
+        .map(|e| match &e.problem {
+            Some(rtemis_r8::problem::Problem::Levels { levels, total, .. })
+                if levels.len() == *total =>
+            {
+                let items: Vec<String> = levels
+                    .iter()
+                    .map(|l| rtemis_r8::problem::Syntax::lit(&RSyntax, l))
+                    .collect();
+                Some(format!("c({})", items.join(", ")))
+            }
+            _ => None,
+        })
+        .collect();
+    // What a removal of attributes removes, and the suggestion of R's own
+    // expression for it, separated by U+001F; none where removing them
+    // changes the values.
+    let removal: Vec<Option<String>> = errors
+        .iter()
+        .map(|e| match &e.problem {
+            Some(rtemis_r8::problem::Problem::Attributes(found)) if found.removable => {
+                let (what, text) = removal(&found.attributes);
+                Some(format!("{what}\u{1f}{text}"))
+            }
+            _ => None,
+        })
+        .collect();
     let diagnosis = List::from_values(
         errors
             .iter()
             .map(|e| e.diagnosis.as_deref().map_or(Robj::from(()), diagnosis_r)),
     );
+    // Each problem as a message groups it (`rtemis_r8::diagnostic::problems`).
+    let items: Vec<rtemis_r8::diagnostic::problems::Item> = errors
+        .iter()
+        .map(|e| rtemis_r8::diagnostic::problems::Item::of(e, &RSyntax))
+        .collect();
+    let item_text = |f: &dyn Fn(&rtemis_r8::diagnostic::problems::Item) -> Option<String>| {
+        Robj::from(items.iter().map(f).collect::<Vec<Option<String>>>())
+    };
     List::from_names_and_values(
         [
             "code",
@@ -1510,9 +1737,21 @@ pub(crate) fn errors_list(errors: &[ValueError]) -> List {
             "rule",
             "rule_index",
             "message",
+            "neutral_message",
             "where",
             "suggestion",
             "diagnosis",
+            "subject",
+            "place",
+            "row",
+            "expected",
+            "received",
+            "nearest",
+            "rename",
+            "note",
+            "reads",
+            "levels",
+            "removal",
         ],
         [
             Robj::from(code),
@@ -1520,123 +1759,60 @@ pub(crate) fn errors_list(errors: &[ValueError]) -> List {
             Robj::from(rule),
             Robj::from(rule_index),
             Robj::from(message),
+            Robj::from(neutral),
             Robj::from(where_),
             Robj::from(suggestion),
             Robj::from(diagnosis),
+            item_text(&|i| Some(i.subject.clone())),
+            item_text(&|i| i.place.clone()),
+            Robj::from(items.iter().map(|i| i.row).collect::<Vec<bool>>()),
+            item_text(&|i| Some(i.expected.clone())),
+            item_text(&|i| i.received.clone()),
+            item_text(&|i| i.nearest.clone()),
+            Robj::from(items.iter().map(|i| i.rename).collect::<Vec<bool>>()),
+            item_text(&|i| i.note.clone()),
+            // The names that a rule reads, separated by U+001F.
+            item_text(&|i| (!i.reads.is_empty()).then(|| i.reads.join("\u{1f}"))),
+            Robj::from(levels),
+            Robj::from(removal),
         ],
     )
     .unwrap_or_default()
 }
 
-/// A name as R writes it in code: bare when syntactic, in backticks
-/// otherwise.
-fn r_name(n: &str) -> String {
-    let syntactic = n
-        .chars()
-        .next()
-        .is_some_and(|c| c.is_ascii_alphabetic() || c == '.')
-        && n.chars()
-            .all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '_');
-    if syntactic {
-        n.to_string()
-    } else {
-        format!("`{}`", n.replace('`', "\\`"))
-    }
-}
-
-/// A problem's path as an R expression: `kernel$gamma`, `w[[3]]` (1-based),
-/// `params[["key"]]`, `levels(g)[[2]]`, `dim(m)[[1]]`, `names(m)[[4]]`; `""`
-/// for the value itself. The parts of a value's JSON form that R does not
-/// spell, such as an enum's tag, are skipped.
-pub(crate) fn r_path(segments: &[rtemis_r8::problem::Segment]) -> String {
-    use rtemis_r8::problem::Segment as S;
-    let mut out = String::new();
-    let mut i = 0;
-    while i < segments.len() {
-        match &segments[i] {
-            S::Field(k) | S::Column(k) => {
-                if out.is_empty() {
-                    out = r_name(k);
-                } else {
-                    out = format!("{out}${}", r_name(k));
-                }
-            }
-            S::Key(k) => out = format!("{out}[[{k:?}]]"),
-            S::Element(n) => {
-                // An ordered map's item: its name or its value.
-                match segments.get(i + 1) {
-                    Some(S::Form(f)) if f == "/name" => {
-                        out = format!("names({out})[[{}]]", n + 1);
-                        i += 1;
-                    }
-                    Some(S::Form(f)) if f == "/value" => {
-                        out = format!("{out}[[{}]]", n + 1);
-                        i += 1;
-                    }
-                    _ => out = format!("{out}[[{}]]", n + 1),
-                }
-            }
-            S::Form(f) => match f.as_str() {
-                "/levels" => out = format!("levels({out})"),
-                "/shape" => out = format!("dim({out})"),
-                _ => {}
-            },
-        }
-        i += 1;
-    }
-    out
-}
-
-/// How R writes the parts of a validation message.
-pub(crate) struct RSyntax;
-
-impl rtemis_r8::problem::Syntax for RSyntax {
-    fn path(&self, segments: &[rtemis_r8::problem::Segment]) -> String {
-        format!("`{}`", r_path(segments))
-    }
-    fn lit(&self, x: &rtemis_r8::problem::Lit) -> String {
-        match x {
-            rtemis_r8::problem::Lit::Num(n) => rtemis_r8::problem::number_text(*n),
-            rtemis_r8::problem::Lit::Str(t) => format!("{t:?}"),
-        }
-    }
-    fn shown(&self, x: &rtemis_r8::rules::Shown) -> String {
-        use rtemis_r8::rules::Shown;
-        match x {
-            Shown::Length(n) => format!("length {n}"),
-            Shown::Dim(d) => d.iter().map(u64::to_string).collect::<Vec<_>>().join(" x "),
-            Shown::Other => "a value of another kind".to_string(),
-            _ => shown_value(x).unwrap_or_default(),
-        }
-    }
-    fn name(&self, n: &str) -> String {
-        format!("`{}`", r_name(n))
-    }
-}
-
-/// A scalar value of a diagnosis as R writes it: a number in its shortest
-/// exact form, `TRUE` or `FALSE`, a quoted string, a date, `NULL` for an
-/// absent value, and `<sensitive>`; `None` for a value shown by its size or
-/// not shown.
-pub(crate) fn shown_value(s: &rtemis_r8::rules::Shown) -> Option<String> {
-    use rtemis_r8::rules::Shown;
-    Some(match s {
-        Shown::Number(t) | Shown::Date(t) | Shown::DateTime(t) => t.clone(),
-        Shown::Bool(b) => (if *b { "TRUE" } else { "FALSE" }).to_string(),
-        Shown::String { text, cut } => {
-            let q = format!("{text:?}");
-            if *cut {
-                format!("{}...\"", &q[..q.len() - 1])
+/// What a removal of the attributes `found` removes, and the suggestion of
+/// R's expression for it: `unname(x)` for names, `rownames(x) <- NULL` for a
+/// data frame's row names, `dimnames(x) <- NULL` for a `dgCMatrix`'s
+/// `Dimnames`, `names(dimnames(x)) <- NULL` for the names of a matrix's
+/// `dimnames`, and `attr()` or `attributes()` for the others.
+/// spec: R8/class-system#validation
+fn removal(found: &[rtemis_r8::access::HostAttribute]) -> (&'static str, String) {
+    let named: Vec<&str> = found
+        .iter()
+        .filter(|a| a.of.is_none())
+        .map(|a| a.name.as_str())
+        .collect();
+    let of_dimnames = found.iter().any(|a| a.of.is_some());
+    let with = |what: &'static str, e: String| (what, format!("remove the {what} with `{e}`"));
+    match (named.as_slice(), of_dimnames) {
+        ([], _) => with("names of the dimnames", "names(dimnames(x)) <- NULL".into()),
+        (["names"], false) => with("names", "unname(x)".into()),
+        (["row.names"], false) => with("row names", "rownames(x) <- NULL".into()),
+        (["Dimnames"], false) => with("dimnames", "dimnames(x) <- NULL".into()),
+        ([n], false) => with("attribute", format!("attr(x, \"{n}\") <- NULL")),
+        (names, nested) => {
+            let quoted: Vec<String> = names.iter().map(|n| format!("\"{n}\"")).collect();
+            let all = format!("attributes(x)[c({})] <- NULL", quoted.join(", "));
+            if nested {
+                (
+                    "attributes",
+                    format!("remove the attributes with `{all}` and `names(dimnames(x)) <- NULL`"),
+                )
             } else {
-                q
+                with("attributes", all)
             }
         }
-        Shown::Sensitive => "<sensitive>".to_string(),
-        Shown::Absent => "NULL".to_string(),
-        Shown::Missing => "NA".to_string(),
-        Shown::Kind(k) => k.clone(),
-        Shown::Length(_) | Shown::Dim(_) | Shown::Other => return None,
-    })
+    }
 }
 
 /// The line of a value of a diagnosis at `path`, as R writes it: `lo = 2`,
@@ -1709,13 +1885,13 @@ fn r8_value_identity(x: Robj) -> Result<List> {
         let lookup: &dyn TypeLookup = &*docs;
         let v = crate::rview::RView::Whole(xs);
         let errors = crate::construct::with_cache(|cache| {
-            rtemis_r8::validate::validate_access(v, &q, lookup, cache)
+            crate::checks::validate_access(v, &q, lookup, cache)
         });
         if !errors.is_empty() {
             return Ok(list!(errors = errors_list(&errors)));
         }
         let canonical = rtemis_r8::canonical::canonical_access(v, &q, lookup);
-        let hash = rtemis_r8::canonical::content_hash_access(v, &q, lookup);
+        let hash = value_hash(v, &q, lookup, 1);
         let host_only = rtemis_r8::canonical::host_only_paths(&q, v, lookup);
         Ok(list!(
             canonical = canonical,
@@ -1725,26 +1901,47 @@ fn r8_value_identity(x: Robj) -> Result<List> {
     })
 }
 
+/// The content hash of the valid value `v` of the registered type `q`, its
+/// runs digested on `threads` threads, with the declaration hashes that the
+/// registry keeps. spec: R8/class-system#content-hash
+fn value_hash(
+    v: crate::rview::RView<'_>,
+    q: &QualifiedName,
+    lookup: &dyn TypeLookup,
+    threads: i32,
+) -> String {
+    let declaration =
+        |t: &QualifiedName| crate::construct::registry_declaration_hash(t, lookup).to_string();
+    let options = rtemis_r8::hash::HashOptions {
+        threads: usize::try_from(threads).unwrap_or(1).max(1),
+        declaration_hash: Some(&declaration),
+        host_only: &[],
+    };
+    rtemis_r8::hash::content_hash(v, q, lookup, &options)
+}
+
 /// The content hash of an R8 value, streamed from the R objects in place.
 ///
 /// @param x An R8 value.
+/// @param n_threads Integer [1, Inf): The threads that digest the blocks of
+///   its runs.
 /// @return Character: The hash, or `list(errors = <problems>)`.
 /// @keywords internal
 /// @noRd
 #[extendr]
-fn r8_value_hash(x: Robj) -> Result<Robj> {
+fn r8_value_hash(x: Robj, n_threads: i32) -> Result<Robj> {
     crate::interrupt::interruptible(unsafe { x.get() }, || {
         let xs = unsafe { x.get() };
         let (q, docs) = value_type(xs)?;
         let lookup: &dyn TypeLookup = &*docs;
         let v = crate::rview::RView::Whole(xs);
         let errors = crate::construct::with_cache(|cache| {
-            rtemis_r8::validate::validate_access(v, &q, lookup, cache)
+            crate::checks::validate_access(v, &q, lookup, cache)
         });
         if !errors.is_empty() {
             return Ok(list!(errors = errors_list(&errors)).into());
         }
-        Ok(rtemis_r8::canonical::content_hash_access(v, &q, lookup).into())
+        Ok(value_hash(v, &q, lookup, n_threads).into())
     })
 }
 
@@ -1811,7 +2008,7 @@ fn r8_value_to_document(x: Robj, declarations: bool) -> Result<List> {
         let lookup: &dyn TypeLookup = &*docs;
         let v = crate::rview::RView::Whole(xs);
         let errors = crate::construct::with_cache(|cache| {
-            rtemis_r8::validate::validate_access(v, &q, lookup, cache)
+            crate::checks::validate_access(v, &q, lookup, cache)
         });
         if !errors.is_empty() {
             return Ok(list!(errors = errors_list(&errors)));
@@ -1916,7 +2113,9 @@ fn r8_value_from_document(
 
 /// Resolves a struct value: given its fields, with context fields filled by
 /// the caller, evaluates each absent computed field in dependency order over
-/// the R objects in place, then constructs the value in place.
+/// the R objects in place, then constructs the value in place. The changes
+/// that the fields' stored forms make are the call's message, which the caller
+/// raises (`crate::conversion`).
 ///
 /// @param fields List: The fields, by name.
 /// @param type_name Character: The qualified struct name.
@@ -1996,7 +2195,7 @@ fn r8_resolve_value(fields: Robj, type_name: crate::utf8::Utf8) -> Result<List> 
             &def.fields,
             lookup,
             f,
-            crate::rview::RView::Draft(ws, ""),
+            crate::rview::RView::Draft(ws, "", None),
         ) {
             Ok(Some(x)) => {
                 let r = match x {
@@ -2050,19 +2249,24 @@ fn r8_resolve_value(fields: Robj, type_name: crate::utf8::Utf8) -> Result<List> 
         if !errors.is_empty() {
             return Ok(list!(errors = errors_list(&errors)));
         }
-        let problems = crate::construct::with_cache(|cache| {
-            rtemis_r8::validate::validate_access(
-                crate::rview::RView::Draft(ws, ""),
+        let checked = crate::construct::with_cache(|cache| {
+            crate::checks::check_access(
+                crate::rview::RView::Draft(ws, "", None),
                 &q,
                 lookup,
                 cache,
+                Default::default(),
             )
         });
-        if !problems.is_empty() {
-            return Ok(list!(errors = errors_list(&problems)));
+        if !checked.errors.is_empty() {
+            return Ok(list!(errors = errors_list(&checked.errors)));
         }
         let value = crate::construct::assemble(ws, &q, "", lookup)?;
         drop(kept);
+        crate::conversion::note(
+            crate::conversion::given_to_type(type_name, ""),
+            checked.changes,
+        );
         Ok(list!(value = value))
     })
 }
@@ -2087,12 +2291,12 @@ fn r8_check_object(x: Robj, columns: Robj, r#type: Robj, name: crate::utf8::Utf8
         let docs = registry().snapshot();
         let lookup: &dyn TypeLookup = &*docs;
         let mut errors = crate::construct::with_cache(|cache| {
-            use rtemis_r8::validate::{validate_access, validate_field_access};
+            use crate::checks::{validate_access, validate_field_access};
             if crate::rview::is_null(columns) {
                 let v = crate::rview::RView::Whole(xs);
                 return validate_field_access(v, &ty, lookup, cache);
             }
-            let v = crate::rview::RView::Draft(columns, "");
+            let v = crate::rview::RView::Draft(columns, "", None);
             match &ty {
                 FieldType::Named { name } => validate_access(v, name, lookup, cache),
                 ty => validate_field_access(v, ty, lookup, cache),
@@ -2132,7 +2336,7 @@ fn r8_value_check(x: Robj) -> Result<Robj> {
         let (q, docs) = value_type(xs)?;
         let lookup: &dyn TypeLookup = &*docs;
         let errors = crate::construct::with_cache(|cache| {
-            rtemis_r8::validate::validate_access(crate::rview::RView::Whole(xs), &q, lookup, cache)
+            crate::checks::validate_access(crate::rview::RView::Whole(xs), &q, lookup, cache)
         });
         if errors.is_empty() {
             Ok(().into())

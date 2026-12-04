@@ -396,13 +396,13 @@ License:     MIT OR Apache-2.0
 Repository:  https://github.com/rust-lang/regex
 
 Name:        rtemis-r8
-Version:     0.6.0
+Version:     0.7.0
 Authors:     E.D. Gennatas
 License:     BSD-3-Clause
 Repository:  https://github.com/rtemis-org/r8
 
 Name:        rtemis-r8-io
-Version:     0.6.0
+Version:     0.7.0
 Authors:     E.D. Gennatas
 License:     BSD-3-Clause
 Repository:  https://github.com/rtemis-org/r8
@@ -508,6 +508,18 @@ Version:     1.0.27
 Authors:     David Tolnay
 License:     (MIT OR Apache-2.0) AND Unicode-3.0
 Repository:  https://github.com/dtolnay/unicode-ident
+
+Name:        unicode-segmentation
+Version:     1.13.3
+Authors:     kwantam, Manish Goregaokar
+License:     MIT OR Apache-2.0
+Repository:  https://github.com/unicode-rs/unicode-segmentation
+
+Name:        unicode-width
+Version:     0.2.3
+Authors:     kwantam, Manish Goregaokar
+License:     MIT OR Apache-2.0
+Repository:  https://github.com/unicode-rs/unicode-width
 
 Name:        version_check
 Version:     0.9.5

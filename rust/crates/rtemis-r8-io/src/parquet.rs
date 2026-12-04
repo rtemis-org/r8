@@ -39,7 +39,8 @@ pub enum ParquetError {
     Column {
         /// The name of the column.
         column: String,
-        /// Its type in the file.
+        /// Its type in the file, or its form where it is no column of values: a
+        /// nested group, or a repeated field.
         stored: String,
     },
 }
@@ -49,9 +50,16 @@ impl fmt::Display for ParquetError {
         match self {
             ParquetError::File(m) => f.write_str(m),
             ParquetError::Column { column, stored } => {
+                // A group or a repeated field is a form of column, and the rest
+                // are types.
+                let of = if stored.starts_with("a ") {
+                    ""
+                } else {
+                    "of the type "
+                };
                 write!(
                     f,
-                    "the column `{column}` is of the type {stored}, which R8 does not read"
+                    "the column `{column}` is {of}{stored}, which R8 does not read"
                 )
             }
         }
@@ -162,12 +170,16 @@ impl Parquet {
 
     /// The cells, as the columns of `specs`, one for each name of the header. A
     /// column whose kind is inferred and that has no value has the kind of its type.
+    /// A string `""` or `"NA"` is a text in a column of text or of a factor, as a
+    /// quoted cell is where [`ReadOptions::na_quoted`] is false: the file's nulls
+    /// are its missing cells, and `na_quoted` is an option of delimited texts.
     ///
     /// # Panics
     ///
     /// Where `specs` has another length than the header.
     pub fn read(&self, specs: &[ColumnSpec], options: &ReadOptions) -> Result<Read, ParquetError> {
         assert_eq!(specs.len(), self.header.len(), "one column for each name");
+        let options = &options.clone().na_quoted(false);
         let mut stocks = Vec::with_capacity(self.header.len());
         for (k, of) in self.of.iter().enumerate() {
             let of = of.clone().map_err(|stored| ParquetError::Column {
@@ -448,7 +460,10 @@ fn decimal(v: i128, scale: i32) -> Stored<'static> {
 }
 
 impl Stock {
-    /// The kind of a column whose kind is inferred and that has no value.
+    /// The kind of a column whose kind is inferred and that has no value: a
+    /// timestamp adjusted to UTC a date-time, and one that is not a civil
+    /// date-time, which a read with a zone ([`ReadOptions::zone`]) reads as a
+    /// date-time.
     fn kind(&self) -> Kind {
         match self.of {
             Of::Logical => Kind::Logical,
@@ -458,7 +473,8 @@ impl Stock {
             Of::Text | Of::Uuid => Kind::Text,
             Of::Date => Kind::Date,
             Of::Timestamp { .. } if self.sub_micros => Kind::Text,
-            Of::Timestamp { .. } => Kind::DateTime,
+            Of::Timestamp { utc: true, .. } => Kind::DateTime,
+            Of::Timestamp { utc: false, .. } => Kind::Civil,
         }
     }
 
@@ -573,6 +589,9 @@ pub enum Column<'a> {
     Date(&'a [i32]),
     /// The microseconds since 1970-01-01T00:00:00Z, or [`MISSING_DATETIME`].
     DateTime(&'a [i64]),
+    /// The microseconds since the civil reading 1970-01-01 00:00:00, or
+    /// [`MISSING_DATETIME`].
+    Civil(&'a [i64]),
 }
 
 /// The rows of a row group.
@@ -580,8 +599,10 @@ const GROUP: usize = 1 << 20;
 
 /// Writes the columns, each of `rows` cells, as a Parquet file: logical as BOOLEAN,
 /// integer as INT32, double as DOUBLE, text as STRING, a factor as the STRING of its
-/// labels, date as DATE, and date-time as TIMESTAMP of microseconds adjusted to UTC. Every column is OPTIONAL,
-/// a missing cell is a null, and the pages are compressed with snappy.
+/// labels, date as DATE, date-time as TIMESTAMP of microseconds adjusted to UTC,
+/// and civil date-time as TIMESTAMP of microseconds not adjusted to UTC. Every
+/// column is OPTIONAL, a missing cell is a null, and the pages are compressed
+/// with snappy.
 pub fn write_parquet<W: Write + Send>(
     to: W,
     names: &[&str],
@@ -631,10 +652,10 @@ fn field(name: &str, c: &Column<'_>) -> Result<Type, ParquetError> {
             (PhysicalType::BYTE_ARRAY, Some(LogicalType::String))
         }
         Column::Date(_) => (PhysicalType::INT32, Some(LogicalType::Date)),
-        Column::DateTime(_) => (
+        Column::DateTime(_) | Column::Civil(_) => (
             PhysicalType::INT64,
             Some(LogicalType::Timestamp(TimestampType {
-                is_adjusted_to_u_t_c: true,
+                is_adjusted_to_u_t_c: matches!(c, Column::DateTime(_)),
                 unit: TimeUnit::MICROS,
             })),
         ),
@@ -689,7 +710,7 @@ fn put(
             let v = kept(&x[start..end], &mut defs, is_missing_double, |v| v);
             w.write_batch(&v, Some(&defs), None)?;
         }
-        (ColumnWriter::Int64ColumnWriter(w), Column::DateTime(x)) => {
+        (ColumnWriter::Int64ColumnWriter(w), Column::DateTime(x) | Column::Civil(x)) => {
             let v = kept(&x[start..end], &mut defs, |v| v == MISSING_DATETIME, |v| v);
             w.write_batch(&v, Some(&defs), None)?;
         }

@@ -24,8 +24,11 @@ use serde_json::Value;
 use super::compile::{Collection, Expr, Op, Root, Step, VariantTag};
 use super::exact::ExactSum;
 use super::ty::TypeLookup;
-use crate::access::{Access, valid_date, valid_posixct};
-use crate::canonical::{date_days, date_text, datetime_micros, datetime_text};
+use crate::access::{Access, valid_civil_datetime, valid_date, valid_posixct};
+use crate::canonical::{
+    civil_datetime_micros, civil_datetime_text, date_days, date_text, datetime_micros,
+    datetime_text,
+};
 use crate::emit::number_text;
 use crate::ir::{FieldDef, FieldType, TypeDef, VariantKind};
 
@@ -48,6 +51,9 @@ pub enum Scalar {
     Date(i64),
     /// Microseconds since 1970-01-01T00:00:00Z.
     DateTime(i64),
+    /// Microseconds since the civil reading 1970-01-01T00:00:00, a civil
+    /// date-time.
+    Civil(i64),
     /// An array, from a vector, a factor, `levels()`, or `dim()`.
     Array(Vec<Scalar>),
 }
@@ -77,6 +83,7 @@ impl Scalar {
             Scalar::Str(s) => Value::from(s.as_str()),
             Scalar::Date(d) => Value::from(date_text(*d)),
             Scalar::DateTime(m) => Value::from(datetime_text(*m)),
+            Scalar::Civil(m) => Value::from(civil_datetime_text(*m)),
             Scalar::Array(a) => Value::Array(a.iter().map(Scalar::to_value).collect()),
         }
     }
@@ -90,6 +97,7 @@ impl Scalar {
             Scalar::Str(s) => format!("\"{s}\""),
             Scalar::Date(d) => date_text(*d),
             Scalar::DateTime(m) => datetime_text(*m),
+            Scalar::Civil(m) => civil_datetime_text(*m),
             Scalar::Array(a) => format!(
                 "[{}]",
                 a.iter().map(Scalar::shown).collect::<Vec<_>>().join(", ")
@@ -124,6 +132,16 @@ impl Scalar {
         match self {
             Scalar::DateTime(m) => Some(*m),
             Scalar::Str(s) if valid_posixct(s) => Some(datetime_micros(s)),
+            _ => None,
+        }
+    }
+
+    /// The microseconds of a civil date-time, or of a civil date-time
+    /// literal.
+    fn civil_micros(&self) -> Option<i64> {
+        match self {
+            Scalar::Civil(m) => Some(*m),
+            Scalar::Str(s) if valid_civil_datetime(s) => Some(civil_datetime_micros(s)),
             _ => None,
         }
     }
@@ -229,6 +247,12 @@ fn scalar_eq(a: &Scalar, b: &Scalar) -> bool {
             (Some(x), Some(y)) => x == y,
             _ => false,
         },
+        (Scalar::Civil(_), _) | (_, Scalar::Civil(_)) => {
+            match (a.civil_micros(), b.civil_micros()) {
+                (Some(x), Some(y)) => x == y,
+                _ => false,
+            }
+        }
         _ => a == b,
     }
 }
@@ -238,7 +262,8 @@ fn is_nan(v: &Scalar) -> bool {
     matches!(v, Scalar::Num(x) if x.is_nan())
 }
 
-/// The order of two scalars: numbers, dates, date-times, and strings.
+/// The order of two scalars: numbers, dates, date-times, civil date-times,
+/// and strings.
 fn scalar_cmp(a: &Scalar, b: &Scalar) -> Result<Option<Ordering>, String> {
     if (a.is_num() || b.is_num())
         && let (Some(x), Some(y)) = (a.number(), b.number())
@@ -252,6 +277,11 @@ fn scalar_cmp(a: &Scalar, b: &Scalar) -> Result<Option<Ordering>, String> {
     }
     if (matches!(a, Scalar::DateTime(_)) || matches!(b, Scalar::DateTime(_)))
         && let (Some(x), Some(y)) = (a.micros(), b.micros())
+    {
+        return Ok(Some(x.cmp(&y)));
+    }
+    if (matches!(a, Scalar::Civil(_)) || matches!(b, Scalar::Civil(_)))
+        && let (Some(x), Some(y)) = (a.civil_micros(), b.civil_micros())
     {
         return Ok(Some(x.cmp(&y)));
     }
@@ -302,12 +332,18 @@ pub(crate) fn read_scalar<'a, A: Access<'a>>(
             .character()
             .map_or(Scalar::Null, |s| Scalar::Str(s.into_owned())),
         FieldType::Date => a.date().map_or(Scalar::Null, Scalar::Date),
-        FieldType::Posixct => a.datetime().map_or(Scalar::Null, Scalar::DateTime),
+        FieldType::Posixct { .. } | FieldType::PosixctOpen { .. } => {
+            a.datetime().map_or(Scalar::Null, Scalar::DateTime)
+        }
+        FieldType::CivilDatetime => a.civil_datetime().map_or(Scalar::Null, Scalar::Civil),
         FieldType::Vec { element, .. } => {
             let n = a.vec(element).unwrap_or(0);
             Scalar::Array(read_items(a, element, n, lookup))
         }
-        FieldType::Factor { levels, ordered } => match a.factor(levels.as_deref(), *ordered) {
+        FieldType::Factor { .. } | FieldType::FactorOpen { .. } => match ft.factor_parts().map_or(
+            Err(crate::access::Form::mismatch("a factor", "another value")),
+            |(l, o)| a.factor(l, o),
+        ) {
             Ok(f) => {
                 let mut items = Vec::with_capacity(f.codes.len());
                 f.codes.each_in(0, f.codes.len(), |_, c| {
@@ -333,8 +369,10 @@ pub(crate) fn readable(ft: &FieldType) -> bool {
         | FieldType::Double(_)
         | FieldType::Character(_)
         | FieldType::Date
-        | FieldType::Posixct
-        | FieldType::Factor { .. } => true,
+        | FieldType::Posixct { .. }
+        | FieldType::PosixctOpen { .. }
+        | FieldType::Factor { .. }
+        | FieldType::FactorOpen { .. } => true,
         FieldType::Vec { element, .. } => readable(element),
         _ => false,
     }
@@ -351,8 +389,10 @@ fn compared_in_place(ft: &FieldType) -> bool {
             | FieldType::Double(_)
             | FieldType::Character(_)
             | FieldType::Date
-            | FieldType::Posixct
+            | FieldType::Posixct { .. }
+            | FieldType::PosixctOpen { .. }
             | FieldType::Factor { .. }
+            | FieldType::FactorOpen { .. }
     )
 }
 
@@ -410,8 +450,13 @@ fn each_item<'a, A: Access<'a>>(
             FieldType::Date => a.each_date_in(start, end, |_, r| {
                 put(or_null(r.ok().flatten().map(Scalar::Date)))
             }),
-            FieldType::Posixct => a.each_datetime_in(start, end, |_, r| {
-                put(or_null(r.ok().flatten().map(Scalar::DateTime)))
+            FieldType::Posixct { .. } | FieldType::PosixctOpen { .. } => {
+                a.each_datetime_in(start, end, |_, r| {
+                    put(or_null(r.ok().flatten().map(Scalar::DateTime)))
+                })
+            }
+            FieldType::CivilDatetime => a.each_civil_datetime_in(start, end, |_, r| {
+                put(or_null(r.ok().flatten().map(Scalar::Civil)))
             }),
             _ => {
                 for i in start..end {
@@ -678,10 +723,10 @@ impl<'a, 'l, A: Access<'a>> Env<'l, A> {
             Expr::Levels { value, declared } => {
                 let v = val!(self.eval(value));
                 if let Val::R(a, Some(ft)) = &v
-                    && let FieldType::Factor { levels, ordered } = unwrap_option(ft)
+                    && let Some((levels, ordered)) = unwrap_option(ft).factor_parts()
                 {
-                    return match a.factor(levels.as_deref(), *ordered) {
-                        Ok(f) => match (levels, declared) {
+                    return match a.factor(levels, ordered) {
+                        Ok(f) => match (levels, declared.as_deref()) {
                             (Some(d), _) | (None, Some(d)) => present(strings(d)),
                             _ => present(Scalar::Array(
                                 f.levels
@@ -936,10 +981,12 @@ impl<'a, 'l, A: Access<'a>> Env<'l, A> {
             (Op::Length, FieldType::Vec { element, .. }) => {
                 a.vec(element).ok().and_then(|k| n(k as u64))
             }
-            (Op::Length, FieldType::Factor { levels, ordered }) => a
-                .factor(levels.as_deref(), *ordered)
-                .ok()
-                .and_then(|f| n(f.codes.len() as u64)),
+            (Op::Length, t @ (FieldType::Factor { .. } | FieldType::FactorOpen { .. })) => {
+                let (levels, ordered) = t.factor_parts()?;
+                a.factor(levels, ordered)
+                    .ok()
+                    .and_then(|f| n(f.codes.len() as u64))
+            }
             (_, FieldType::Matrix { element, .. } | FieldType::Array { element, .. }) => {
                 let d = a.dense(element).ok()?;
                 match op {
@@ -1147,7 +1194,9 @@ fn monotone<'a, A: Access<'a>>(
         FieldType::Double(_) => a.each_double(n, |_, r| step(r.ok().flatten())),
         FieldType::Integer(_) => a.each_integer(n, |_, r| step(r.ok().flatten().map(|x| x as f64))),
         FieldType::Date => a.each_date(n, |_, r| step(r.ok().flatten().map(|d| d as f64))),
-        FieldType::Posixct => a.each_datetime(n, |_, r| step(r.ok().flatten().map(|m| m as f64))),
+        FieldType::Posixct { .. } | FieldType::PosixctOpen { .. } => {
+            a.each_datetime(n, |_, r| step(r.ok().flatten().map(|m| m as f64)))
+        }
         _ => {
             let items = read_items(a, element, n, lookup);
             let mut ok = true;
@@ -1289,8 +1338,8 @@ pub(super) const POWER: &str = "a negative number to a power that is not a whole
 
 /// `x^y`, or the error of a power without a real value: a negative number to
 /// a power that is not a whole number, and 0 to a negative power, a division
-/// by zero. `x^2` is `x * x`, rounded once; another power is the platform's
-/// `pow()`.
+/// by zero. `x^2` is `x * x`, rounded once; another power is `pow()` of the
+/// session's library ([`crate::math`]).
 pub(super) fn power(x: f64, y: f64) -> Result<f64, &'static str> {
     if x < 0.0 && y.is_finite() && y.fract() != 0.0 {
         return Err(POWER);
@@ -1302,7 +1351,7 @@ pub(super) fn power(x: f64, y: f64) -> Result<f64, &'static str> {
     if y == 2.0 {
         return Ok(x * x);
     }
-    Ok(x.powf(y))
+    Ok(crate::math::pow(x, y))
 }
 
 /// Division by zero.
@@ -1352,9 +1401,9 @@ fn apply(op: Op, a: &[Scalar]) -> Result<Scalar, String> {
         },
         Op::Log => match want_number(&a[0], "log")? {
             x if x <= 0.0 => Err(LOGARITHM.to_string()),
-            x => Ok(Scalar::Num(x.ln())),
+            x => Ok(Scalar::Num(crate::math::log(x))),
         },
-        Op::Exp => Ok(Scalar::Num(want_number(&a[0], "exp")?.exp())),
+        Op::Exp => Ok(Scalar::Num(crate::math::exp(want_number(&a[0], "exp")?))),
         Op::Pow => {
             let (x, y) = (want_number(&a[0], "^")?, want_number(&a[1], "^")?);
             power(x, y).map(Scalar::Num).map_err(str::to_string)
@@ -1414,6 +1463,7 @@ fn apply(op: Op, a: &[Scalar]) -> Result<Scalar, String> {
                     Scalar::Num(x) => out.push_str(&number_text(*x)),
                     Scalar::Date(d) => out.push_str(&date_text(*d)),
                     Scalar::DateTime(m) => out.push_str(&datetime_text(*m)),
+                    Scalar::Civil(m) => out.push_str(&civil_datetime_text(*m)),
                     other => {
                         return Err(format!(
                             "`cat` joins strings and numbers, found {}",

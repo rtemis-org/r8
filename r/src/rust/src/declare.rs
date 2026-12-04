@@ -237,8 +237,8 @@ pub(crate) fn declare_type(def: TypeDef, namespace: &str) -> Result<(List, Vec<S
 /// `name` (`value_schema::json_schema_with()`).
 ///
 /// @param name Character: The qualified type name.
-/// @param closed Logical: Write each `dyn()` field as the closed list of the
-///   registered implementors, and each `subtype()` field as the struct and
+/// @param closed Logical: Write each `type_dyn()` field as the closed list of the
+///   registered implementors, and each `type_subtype()` field as the struct and
 ///   its registered descendants.
 /// @return Character: The schema as indented JSON text.
 /// @keywords internal
@@ -355,6 +355,45 @@ fn r8_declare_function(ir: Robj, namespace: crate::utf8::Utf8) -> Result<List> {
         .map_err(|e| fail(e.to_string()))?;
     changed(out.changed);
     Ok(problems_list(&out.problems))
+}
+
+/// The IR document of a registered function, as JSON text: its namespace and
+/// its declaration.
+///
+/// @param name Character: The qualified name, `namespace::f`.
+/// @return Character: The IR document.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_function_document(name: crate::utf8::Utf8) -> Result<String> {
+    let name: &str = &name;
+    let q = QualifiedName::parse(name).map_err(|e| fail(e.to_string()))?;
+    let reg = registry().snapshot();
+    let def = rtemis_r8::rules::TypeLookup::function_of(&*reg, &q)
+        .cloned()
+        .ok_or_else(|| fail(format!("`{name}` is not a registered function")))?;
+    let doc = IrDocument {
+        ir_version: IR_VERSION,
+        namespace: q.namespace,
+        types: Vec::new(),
+        traits: Vec::new(),
+        impls: Vec::new(),
+        functions: vec![def],
+    };
+    Ok(doc.to_json())
+}
+
+/// The IR of a field type, as JSON text.
+///
+/// @param type An `r8_field_type`.
+/// @return Character: The IR of the field type.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_field_type_json(r#type: Robj) -> Result<String> {
+    let ty: rtemis_r8::ir::FieldType = crate::irde::from_r(unsafe { r#type.get() })
+        .map_err(|e| fail(format!("the field type does not read: {e}")))?;
+    serde_json::to_string_pretty(&ty).map_err(|e| fail(e.to_string()))
 }
 
 /// The declaration record of a registered function, with the types that it
@@ -533,6 +572,191 @@ fn tuple_strings(imp: &rtemis_r8::ir::ImplDef, arity: usize) -> Vec<String> {
         .collect()
 }
 
+/// The storage of an object of the host's type `type_of`, as `typeof()`
+/// names it, as an implicit class names it: `function` for a closure or a
+/// primitive, `name` for a symbol, and the type otherwise.
+fn storage_of(type_of: &str) -> &str {
+    match type_of {
+        "closure" | "builtin" | "special" => "function",
+        "symbol" => "name",
+        "language" => "call",
+        t => t,
+    }
+}
+
+/// The argument of dispatch of an object without a class, from its facts
+/// `list(typeof, dims)`.
+fn base_arg(facts: &Robj) -> rtemis_r8::ir::dispatch::Arg {
+    use rtemis_r8::ir::dispatch::Arg;
+    let l = unsafe { facts.get() };
+    let type_of = crate::rview::list_member(l, "typeof")
+        .and_then(|t| crate::rview::string_elt(t, 0).map(|s| s.into_owned()));
+    let dims = crate::rview::list_member(l, "dims")
+        .map(|d| crate::rview::int_elt(d, 0).max(0) as usize)
+        .unwrap_or(0);
+    match type_of {
+        Some(t) => Arg::Base {
+            storage: storage_of(&t).to_string(),
+            dims,
+        },
+        None => Arg::Other,
+    }
+}
+
+/// The dispatched position that a field type names, for a base kind or a
+/// class of R's that a field type states: a scalar type, or `type_vec()`, a
+/// matrix, or an array of one, without constraints (`base_position()`); a
+/// matrix or an array of any element, `type_matrix()` and `type_array()`
+/// without an element type; and `type_factor_open()`, `type_date()`,
+/// `type_civil_datetime()`, and `type_posixct_open()`, the S3 classes
+/// `factor`, `Date`, `r8_civil_datetime`, and `POSIXct`, which match by
+/// class. A factor of stated levels and a date-time of a
+/// stated or unset zone constrain their class, as `type_double(min = 0)`
+/// constrains a double, and name no position.
+/// spec: R8/class-system#host-classes
+///
+/// @param x An `r8_field_type`.
+/// @return List: `key`, the position's key, and `ir`, its IR; `NULL` for
+///   another field type.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_position_of_field_type(x: Robj) -> Result<Robj> {
+    use rtemis_r8::ir::{BaseShape, ClassSystem, FieldType, TypeRef};
+    let xs = unsafe { x.get() };
+    let kind = crate::rview::list_member(xs, "kind")
+        .and_then(|k| crate::rview::string_elt(k, 0).map(|s| s.into_owned()))
+        .unwrap_or_default();
+    let has = |m: &str| crate::rview::list_member(xs, m).is_some_and(|v| !crate::rview::is_null(v));
+    let any_element = match kind.as_str() {
+        "matrix" if !has("element") && !has("nrow") && !has("ncol") => Some(BaseShape::Matrix),
+        "array" if !has("element") && !has("dim") => Some(BaseShape::Array),
+        _ => None,
+    };
+    let position = match any_element {
+        Some(shape) => Some(TypeRef::Base {
+            shape,
+            element: None,
+        }),
+        None => {
+            let ft = crate::fieldtype::field_type(xs).map_err(|e| fail(e.to_string()))?;
+            let s3 = |class: &str| TypeRef::HostClass {
+                host: "r".to_string(),
+                package: String::new(),
+                class: class.to_string(),
+                system: ClassSystem::S3,
+            };
+            match &ft {
+                FieldType::FactorOpen { .. } => Some(s3("factor")),
+                FieldType::Date => Some(s3("Date")),
+                FieldType::CivilDatetime => Some(s3("r8_civil_datetime")),
+                FieldType::PosixctOpen { .. } => Some(s3("POSIXct")),
+                other => rtemis_r8::ir::dispatch::base_position(other),
+            }
+        }
+    };
+    let Some(p) = position else {
+        return Ok(Robj::from(()));
+    };
+    let key = match &p {
+        TypeRef::HostClass { class, .. } => format!("\"{class}\""),
+        other => other.to_string(),
+    };
+    let ir = crate::irser::to_r(&p).map_err(|e| fail(e.to_string()))?;
+    Ok(list!(key = key, ir = ir).into())
+}
+
+/// The keys of the positions that an object without a class matches, most
+/// specific first (`rtemis_r8::ir::dispatch::base_keys()`).
+///
+/// @param type_of Character: The object's `typeof()`.
+/// @param dims Integer: The number of elements of its `dim`.
+/// @return Character.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_base_keys(type_of: &str, dims: i32) -> Vec<String> {
+    rtemis_r8::ir::dispatch::base_keys(storage_of(type_of), dims.max(0) as usize)
+}
+
+/// The arguments of dispatch from the R8 type of each argument, `NA` for an
+/// object of no R8 type, and the chain or the facts of each such object.
+fn dispatch_args(types: &Robj, chains: &List) -> Result<Vec<rtemis_r8::ir::dispatch::Arg>> {
+    use rtemis_r8::ir::dispatch::Arg;
+    let strings = crate::utf8::all(types).ok_or_else(|| fail("`types` is character"))?;
+    Ok(strings
+        .into_iter()
+        .zip(chains.values())
+        .map(|(s, chain)| match s {
+            None if chain.is_list() => base_arg(&chain),
+            None => crate::utf8::all(&chain).map_or(Arg::Other, |c| {
+                Arg::Classes(c.into_iter().flatten().collect())
+            }),
+            Some(s) => QualifiedName::parse(&s).map_or(Arg::Other, Arg::Type),
+        })
+        .collect())
+}
+
+/// The record of a call of a trait's method that no impl serves
+/// (`rtemis_r8::diagnostic::dispatch::no_method()`), with the constructor of
+/// R8's class of R that a suggestion names: `new_function()` for
+/// `r8_function`, and `calc()` for `r8_calc`.
+///
+/// @param trait_name Character: The trait's qualified name.
+/// @param method Character: The method, as R calls it.
+/// @param types,chains As `r8_dispatch_select()` takes them.
+/// @return List: The record, as `r8_message()` returns it.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_no_method(
+    trait_name: crate::utf8::Utf8,
+    method: crate::utf8::Utf8,
+    types: Robj,
+    chains: List,
+) -> Result<List> {
+    use rtemis_r8::diagnostic::Suggestion;
+    use rtemis_r8::diagnostic::call::call;
+    use rtemis_r8::rules::TypeLookup;
+    let tr = QualifiedName::parse(&trait_name).map_err(|e| fail(e.to_string()))?;
+    let docs = snapshot()?;
+    let t = docs
+        .trait_of(&tr)
+        .ok_or_else(|| fail(format!("`{tr}` is not a registered trait")))?;
+    let impls: Vec<&rtemis_r8::ir::ImplDef> =
+        rtemis_r8::ir::dispatch::impls_by_namespace(&docs, &tr)
+            .into_iter()
+            .map(|(_, i)| i)
+            .collect();
+    let args = dispatch_args(&types, &chains)?;
+    let s = rtemis_r8::problem::RSyntax;
+    // The method as R calls it: a generic of R8, `R8::map`, is `r8map`.
+    let called = if t.generic {
+        rtemis_r8::problem::r::r_function(&format!("{}::{}", tr.namespace, &*method))
+    } else {
+        method.to_string()
+    };
+    let mut d = rtemis_r8::diagnostic::dispatch::no_method(&*docs, t, &called, &impls, &args, &s);
+    for (class, function, gloss) in [
+        (
+            "r8_function",
+            "R8::new_function",
+            "declares a typed function",
+        ),
+        (
+            "r8_calc",
+            "R8::calc",
+            "writes an expression over a table's columns",
+        ),
+    ] {
+        if d.suggestions.iter().any(|x| x.gloss.contains(class)) {
+            d.suggestions
+                .push(Suggestion::call(call(function, &[]), gloss));
+        }
+    }
+    Ok(crate::diagnostic::record_r(&d))
+}
+
 /// Selects the impl for a call of a trait among its registered impls, with the core's
 /// rule of multiple dispatch.
 ///
@@ -558,7 +782,7 @@ fn r8_dispatch_select(
     above: Robj,
 ) -> Result<Robj> {
     let trait_name: &str = &trait_name;
-    use rtemis_r8::ir::dispatch::{Arg, Selection, select};
+    use rtemis_r8::ir::dispatch::{Selection, select};
     use rtemis_r8::rules::TypeLookup;
     let tr = QualifiedName::parse(trait_name).map_err(|e| fail(e.to_string()))?;
     let docs = snapshot()?;
@@ -571,17 +795,7 @@ fn r8_dispatch_select(
             .into_iter()
             .map(|(_, i)| i)
             .collect();
-    let strings = crate::utf8::all(&types).ok_or_else(|| fail("`types` is character"))?;
-    let args: Vec<Arg> = strings
-        .into_iter()
-        .zip(chains.values())
-        .map(|(s, chain)| match s {
-            None => crate::utf8::all(&chain).map_or(Arg::Other, |c| {
-                Arg::Classes(c.into_iter().flatten().collect())
-            }),
-            Some(s) => QualifiedName::parse(&s).map_or(Arg::Other, Arg::Type),
-        })
-        .collect();
+    let args = dispatch_args(&types, &chains)?;
     let above = match crate::utf8::all(&above) {
         Some(v) => Some(
             impls
@@ -961,6 +1175,80 @@ fn r8_variant_problem(has_of: bool, has_fields: bool, has_rules: bool) -> String
     }
 }
 
+/// The problem of a type object given as the columns or the fields of a
+/// declaration, or `""`: a declaration copies the columns of a table type, or
+/// the fields of a struct type, and no rule and no openness of it, so a rule
+/// that the object holds, or a table open to other columns, is stated in the
+/// call.
+///
+/// @param x A registered type object or a field type.
+/// @param kind Character \{"table", "struct"\}: What the declaration takes.
+/// @param no_rules Logical: The call does not state `rules`.
+/// @param no_open Logical: The call does not state `open`.
+/// @param name Character: The declared type's name.
+/// @return Character: The message, or `""`.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_copied_parts(
+    x: Robj,
+    kind: &str,
+    no_rules: bool,
+    no_open: bool,
+    name: crate::utf8::Utf8,
+) -> Result<String> {
+    use rtemis_r8::ir::FieldType;
+    let name: &str = &name;
+    let xs = unsafe { x.get() };
+    let (arg, ctor) = if kind == "table" {
+        ("columns", "new_table_type")
+    } else {
+        ("fields", "new_struct")
+    };
+    // The kind of the object, its number of rules, and whether it is open.
+    let (what, of, rules, open) = if crate::rview::inherits(xs, "r8_type") {
+        let qname = crate::rview::attr_string(xs, crate::rview::sym_r8_name())
+            .map(|s| s.into_owned())
+            .unwrap_or_default();
+        let q = QualifiedName::parse(&qname).map_err(|e| fail(e.to_string()))?;
+        let reg = registry().snapshot();
+        let def = rtemis_r8::rules::TypeLookup::find(&*reg, &q)
+            .ok_or_else(|| fail(format!("`{qname}` is not registered")))?;
+        let (of, rules, open) = match def {
+            TypeDef::Struct(s) => ("struct", s.rules.len(), false),
+            TypeDef::Table(t) => ("table", t.rules.len(), t.open),
+            TypeDef::Enum(_) => ("enum", 0, false),
+        };
+        (format!("`{qname}`"), of.to_string(), rules, open)
+    } else {
+        let ty: FieldType =
+            crate::irde::from_r(xs).map_err(|e| fail(format!("the type does not read: {e}")))?;
+        let of = serde_json::to_value(&ty)
+            .ok()
+            .and_then(|v| v.get("kind").and_then(Value::as_str).map(str::to_string))
+            .unwrap_or_default();
+        let (rules, open) = match &ty {
+            FieldType::Table { rules, open, .. } => (rules.len(), *open),
+            _ => (0, false),
+        };
+        ("the table type object".to_string(), of, rules, open)
+    };
+    Ok(if of != kind {
+        format!("`{arg}` of `{name}` is a named list or a {kind} type; {what} is a {of}.")
+    } else if rules > 0 && no_rules {
+        format!(
+            "`{arg}` of `{name}` is {what}, which holds {rules}{}, and {ctor}() copies its {arg} alone; state the rules in the call, as `rules = list()` for none.",
+            if rules == 1 { " rule" } else { " rules" }
+        )
+    } else if open && no_open {
+        format!(
+            "`{arg}` of `{name}` is {what}, which is open to other columns, and {ctor}() copies its {arg} alone; state `open = TRUE` or `open = FALSE` in the call."
+        )
+    } else {
+        String::new()
+    })
+}
+
 /// Why `x` is not an R8 name, or `""` for a name: one string that
 /// `rtemis_r8::name::Name::new()` accepts, the grammar every host shares.
 ///
@@ -1012,10 +1300,14 @@ extendr_module! {
     fn r8_claim_namespace;
     fn r8_name_problem;
     fn r8_variant_problem;
+    fn r8_copied_parts;
     fn r8_namespace_owner;
     fn r8_package_namespaces;
     fn r8_check_namespaces;
     fn r8_dispatch_select;
+    fn r8_no_method;
+    fn r8_position_of_field_type;
+    fn r8_base_keys;
     fn r8_dispatch_ambiguities;
     fn r8_declare_trait;
     fn r8_declare_function;
@@ -1030,4 +1322,6 @@ extendr_module! {
     fn r8_stale_types;
     fn r8_type_schema;
     fn r8_type_document;
+    fn r8_function_document;
+    fn r8_field_type_json;
 }

@@ -22,7 +22,7 @@ fn qualified(name: &str) -> Result<QualifiedName> {
 /// function (`rtemis_r8::call::arguments_schema()`).
 ///
 /// @param name Character: The function's qualified name.
-/// @param closed Logical: Write `dyn()` and `subtype()` types as the closed
+/// @param closed Logical: Write `type_dyn()` and `type_subtype()` types as the closed
 ///   lists of the registered types.
 /// @return List: `schema`, the schema as indented JSON text, or
 ///   `undocumented`, the names of the parameters that a document cannot hold.
@@ -66,29 +66,6 @@ fn r8_function_undocumented(name: crate::utf8::Utf8) -> Result<Robj> {
         },
     )
 }
-
-/// R's reserved words, which a call cannot name as a function.
-const RESERVED: &[&str] = &[
-    "if",
-    "else",
-    "repeat",
-    "while",
-    "function",
-    "for",
-    "next",
-    "break",
-    "TRUE",
-    "FALSE",
-    "NULL",
-    "Inf",
-    "NaN",
-    "NA",
-    "NA_integer_",
-    "NA_real_",
-    "NA_character_",
-    "NA_complex_",
-    "in",
-];
 
 /// The call `head(a = a, b = b)` of the symbols `names`, which a frame that
 /// binds them evaluates, so that the function's `sys.call()` shows the names.
@@ -161,7 +138,7 @@ fn r8_read_call(text: crate::utf8::Utf8, admitted: crate::utf8::Utf8s) -> Result
         }
         // The function's name, unless a parameter or R's syntax takes it.
         let bare = call.function.name.as_str();
-        let head = if names.contains(&bare) || RESERVED.contains(&bare) {
+        let head = if names.contains(&bare) || rtemis_r8::name::R_RESERVED.contains(&bare) {
             ".r8_f"
         } else {
             bare

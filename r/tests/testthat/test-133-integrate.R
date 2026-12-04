@@ -27,7 +27,11 @@ test_that("knitr receives html, inline markdown, or plain text by target", {
   x <- GBM(n_trees = 500L)
   html <- with_pandoc_to("html", knit_print.r8_value(x))
   expect_s3_class(html, "knit_asis")
-  expect_match(html, "```{=html}\n<pre class=\"r8\">", fixed = TRUE)
+  expect_match(
+    html,
+    "```{=html}\n<pre class=\"r8\" style=\"line-height:normal\">",
+    fixed = TRUE
+  )
   expect_match(html, "r8-type_name", fixed = TRUE)
   inline <- knit_print.r8_value(x, inline = TRUE)
   expect_identical(as.character(inline), "`<demo::GBMI>; n_trees: 500`")
@@ -82,7 +86,10 @@ test_that("a Print impl's text reaches documents and notebooks", {
 test_that("repr gives html and plain text, and pillar the type or Display text", {
   GBM <- gbm_integrate()
   x <- GBM(n_trees = 500L)
-  expect_match(repr_html.r8_value(x), "^<pre class=\"r8\">")
+  expect_match(
+    repr_html.r8_value(x),
+    "^<pre class=\"r8\" style=\"line-height:normal\">"
+  )
   expect_identical(repr_text.r8_value(x), "<demo::GBMI>\n  n_trees: 500")
   expect_identical(repr_text.r8_text(r8text("a")), "a")
   expect_identical(obj_sum.r8_value(x), "demo::GBMI")
@@ -106,6 +113,7 @@ test_that("the classes mode marks spans by class, styled by r8css()", {
   x <- GBM(n_trees = 500L)
   classes <- format(x, output_type = "html", html_style = "classes")
   expect_false(any(grepl("style=", classes, fixed = TRUE)))
+  expect_match(classes[[1L]], "^<pre class=\"r8\"><span")
   expect_match(
     classes[[1L]],
     "<span class=\"r8-type_name\">GBMI</span>",
@@ -115,12 +123,21 @@ test_that("the classes mode marks spans by class, styled by r8css()", {
   on.exit(options(op))
   expect_identical(format(x, output_type = "html"), classes)
   options(op)
-  expect_error(format(x, html_style = "classes"), class = "r8_text_error")
+  e <- expect_error(
+    format(x, html_style = "classes"),
+    class = "r8_error_value_problems_argument"
+  )
+  expect_match(
+    conditionMessage(e),
+    "`html_style` and `output_type` violate a cross-argument rule.",
+    fixed = TRUE
+  )
   expect_error(
     format(x, output_type = "html", html_style = "css"),
-    class = "r8_text_error"
+    class = "r8_error_value_problems_argument"
   )
   css <- r8css()
+  expect_match(css, "^pre\\.r8 \\{ line-height:normal \\}\n")
   expect_match(
     css,
     ".r8 .r8-bracket { color:var(--r8-bracket,#6CA3A0) }",
@@ -148,7 +165,7 @@ test_that("the classes mode marks spans by class, styled by r8css()", {
     "  .r8 .r8-variant { color:var(--r8-variant,#0F6A66) }",
     fixed = TRUE
   )
-  expect_error(r8css(list()), class = "r8_text_error")
+  expect_error(r8css(list()), class = "r8_error_not_theme")
 })
 
 test_that("repr dispatches to R8's methods once repr loads", {
@@ -157,5 +174,8 @@ test_that("repr dispatches to R8's methods once repr loads", {
   x <- GBM(n_trees = 500L)
   expect_identical(repr::repr_html(x), repr_html.r8_value(x))
   expect_identical(repr::repr_text(x), "<demo::GBMI>\n  n_trees: 500")
-  expect_match(repr::repr_html(r8text("a")), "^<pre class=\"r8\">")
+  expect_match(
+    repr::repr_html(r8text("a")),
+    "^<pre class=\"r8\" style=\"line-height:normal\">"
+  )
 })

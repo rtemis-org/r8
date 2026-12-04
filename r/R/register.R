@@ -66,10 +66,7 @@
 r8register <- function(pkgname = NULL) {
   ns <- if (is.null(pkgname)) topenv(parent.frame()) else asNamespace(pkgname)
   if (!isNamespace(ns)) {
-    r8_abort(
-      "r8register() is called from a package's .onLoad().",
-      class = "r8_declaration_error"
-    )
+    r8_fail("r8register_r8register_is_called")
   }
   pkg <- getNamespaceName(ns)
   table <- if (exists(".__r8__", envir = ns, inherits = FALSE)) {
@@ -157,23 +154,13 @@ check_namespaces <- function(pkg) {
   )))
   p <- r8_check_namespaces(r8_package_namespaces(pkg), as.character(imports))
   if (length(p[["code"]]) > 0L) {
-    r8_abort(
-      "The declarations of package '",
-      pkg,
-      "' do not agree:\n",
-      paste0(
-        "- ",
-        p[["message"]],
-        " [",
-        p[["code"]],
-        " at ",
-        p[["namespace"]],
-        ":",
-        p[["path"]],
-        "]",
-        collapse = "\n"
-      ),
-      class = "r8_declaration_error"
+    r8_fail(
+      "package_declarations_disagree",
+      pkg = pkg,
+      messages = p[["message"]],
+      codes = p[["code"]],
+      namespaces = p[["namespace"]],
+      paths = p[["path"]]
     )
   }
   invisible(NULL)
@@ -200,27 +187,11 @@ stale_elsewhere <- function(pkg) {
   }
   stale <- r8_stale_types(own)
   if (length(stale) > 0L) {
-    owners <- vapply(
-      sub("::.*$", "", stale),
-      function(n) {
-        o <- r8_namespace_owner(n)
-        if (nzchar(o)) paste0("package '", o, "'") else "the console"
-      },
-      ""
-    )
     r8_warn(
-      "Package '",
-      pkg,
-      "' leaves ",
-      paste0("`", stale, "` (", owners, ")", collapse = ", "),
-      " stale: ",
-      if (length(stale) == 1L) "it extends" else "each extends",
-      " an earlier declaration of a type of '",
-      pkg,
-      "'. Load or reinstall the package that declares ",
-      if (length(stale) == 1L) "it" else "each",
-      " again.",
-      class = "r8_stale_warning"
+      "warn_package_leaves_stale",
+      pkg = pkg,
+      stale = stale,
+      owners = unname(vapply(sub("::.*$", "", stale), r8_namespace_owner, ""))
     )
   }
   invisible(NULL)
@@ -341,38 +312,26 @@ warn_changed <- function(changed, pkg) {
   if (length(types) == 0L) {
     return(invisible(NULL))
   }
-  owners <- vapply(sub("::.*$", "", types), r8_namespace_owner, character(1L))
-  versioned <- function(p) {
-    paste0("'", p, "' ", as.character(getNamespaceVersion(p)))
-  }
-  lines <- vapply(
-    seq_along(types),
-    function(i) {
-      of <- changed[["message"]][changed[["type_name"]] == types[[i]]]
-      paste0(
-        "`",
-        types[[i]],
-        "` of ",
-        if (nzchar(owners[[i]])) versioned(owners[[i]]) else "another package",
-        "\n",
-        paste0("- ", of, collapse = "\n")
-      )
-    },
+  owners <- unname(vapply(
+    sub("::.*$", "", types),
+    r8_namespace_owner,
     character(1L)
-  )
+  ))
+  version <- function(p) as.character(getNamespaceVersion(p))
   r8_warn(
-    "Package ",
-    versioned(pkg),
-    " was compiled against another declaration of ",
-    paste(lines, collapse = "\n"),
-    "\nIts compiled methods that read ",
-    if (length(types) == 1L) "a value of it" else "a value of these types",
-    " raise an error. Install versions of '",
-    pkg,
-    "' and of ",
-    paste0("'", unique(owners[nzchar(owners)]), "'", collapse = " and "),
-    " that were built for each other.",
-    class = "r8_declaration_warning"
+    "warn_compiled_against",
+    pkg = pkg,
+    version = version(pkg),
+    types = types,
+    owners = owners,
+    owner_versions = vapply(
+      owners,
+      function(o) if (nzchar(o)) version(o) else "",
+      character(1L),
+      USE.NAMES = FALSE
+    ),
+    change_types = changed[["type_name"]],
+    changes = changed[["message"]]
   )
 } # /R8::warn_changed
 
@@ -394,40 +353,27 @@ check_signatures <- function(problems, pkg) {
   }
   .r8_render_refs[["bare"]] <- TRUE
   on.exit(.r8_render_refs[["bare"]] <- NULL)
-  lines <- vapply(
-    problems,
-    function(p) {
-      paste0(
-        "- `",
-        p[["member"]],
-        "` of `",
-        p[["of"]],
-        "`",
-        if (nzchar(p[["target"]])) paste0(" for ", p[["target"]]),
-        ": ",
-        paste(p[["messages"]], collapse = "; "),
-        ".",
-        if (!is.null(p[["signature"]])) {
-          sig <- p[["signature"]]
-          # The result of a method is of one impl; the declaration is of all.
-          sig[["return_type"]] <- NULL
-          paste0(
-            " Its parameters are declared in R as ",
-            gsub("R8::", "", render_params(sig[["params"]], ""), fixed = TRUE),
-            "."
-          )
+  item <- function(name) vapply(problems, function(p) p[[name]], "")
+  r8_fail(
+    "impl_signatures_differ",
+    pkg = pkg,
+    members = item("member"),
+    ofs = item("of"),
+    targets = item("target"),
+    messages = lapply(problems, function(p) p[["messages"]]),
+    # The parameters as R declares them; the result of a method is of one
+    # impl, and its declaration of all.
+    declared = vapply(
+      problems,
+      function(p) {
+        sig <- p[["signature"]]
+        if (is.null(sig)) {
+          return(NA_character_)
         }
-      )
-    },
-    character(1)
-  )
-  r8_abort(
-    "The compiled impls of package '",
-    pkg,
-    "' do not have the signatures that their traits declare:\n",
-    paste(lines, collapse = "\n"),
-    "\nThe Rust method or the declaration of its trait changes [impl_signature].",
-    class = "r8_declaration_error"
+        gsub("R8::", "", render_params(sig[["params"]], ""), fixed = TRUE)
+      },
+      ""
+    )
   )
 } # /R8::check_signatures
 
@@ -455,62 +401,42 @@ check_trait_registered <- function(name, pkg) {
   namespace <- sub("::.*$", "", name)
   owner <- r8_namespace_owner(namespace)
   provider <- r8_namespace_providers()[[namespace]]
-  r8_abort(
-    if (nzchar(pkg)) {
-      paste0("Package '", pkg, "' implements `")
-    } else {
-      "An impl of `"
-    },
-    name,
-    "`, which is not registered: ",
-    if (nzchar(owner)) {
-      paste0(
-        "package '",
-        owner,
-        "' ",
-        utils::packageVersion(owner),
-        " is loaded and declares no such trait."
-      )
-    } else if (length(provider) > 0L) {
-      paste0(
-        "package '",
-        provider[[1L]],
-        "' declares the namespace `",
-        namespace,
-        "` and is not loaded. Import from it in NAMESPACE, so that it loads first: ",
-        import_directive(provider[[1L]], sub("^.*::", "", name)),
-        "."
-      )
-    } else {
-      paste0("no installed package declares the namespace `", namespace, "`.")
-    },
-    class = "r8_declaration_error"
+  r8_fail(
+    "impl_trait_unregistered",
+    pkg = pkg,
+    name = name,
+    owner = owner,
+    version = if (nzchar(owner)) as.character(utils::packageVersion(owner)),
+    provider = if (length(provider) > 0L) provider[[1L]],
+    namespace = namespace,
+    by_name = !nzchar(owner) &&
+      length(provider) > 0L &&
+      file_exports_name(provider[[1L]], sub("^.*::", "", name))
   )
 } # /R8::check_trait_registered
 
 
-# %% import_directive ----
-#' The NAMESPACE directive that imports from a package
+# %% file_exports_name ----
+#' Whether the NAMESPACE file of a package exports a name by name
+#'
+#' Reads the NAMESPACE file, so the package stays unloaded; `exports_name()`
+#' loads the namespace.
 #'
 #' @param pkg Character: An installed package, which is not loaded.
-#' @param name Character: The name to import.
+#' @param name Character: The name.
 #'
-#' @return Character: `importFrom()` of `name` when the package's NAMESPACE
-#'   exports it by name, and `import()` of the package otherwise.
+#' @return Logical: `TRUE` when the package's NAMESPACE file lists `name` in
+#'   an `export()` directive.
 #'
 #' @keywords internal
 #' @noRd
-import_directive <- function(pkg, name) {
+file_exports_name <- function(pkg, name) {
   exports <- tryCatch(
     parseNamespaceFile(pkg, dirname(system.file(package = pkg)))[["exports"]],
     error = function(e) character()
   )
-  if (name %in% exports) {
-    paste0("importFrom(", pkg, ", ", name, ")")
-  } else {
-    paste0("import(", pkg, ")")
-  }
-} # /R8::import_directive
+  name %in% exports
+} # /R8::file_exports_name
 
 
 # %% clear_compiled ----
@@ -618,13 +544,10 @@ check_functions <- function(pkg, exported, in_rust, in_r) {
     }
   }
   if (length(problems) > 0L) {
-    r8_abort(
-      "The functions of package '",
-      pkg,
-      "' whose bodies are in Rust do not match its compiled exports:\n",
-      paste0("- ", problems, collapse = "\n"),
-      "\nThe Rust function or the declaration in R changes [function_signature].",
-      class = "r8_declaration_error"
+    r8_fail(
+      "rust_functions_differ",
+      pkg = pkg,
+      problems = problems
     )
   }
   invisible(NULL)
@@ -670,18 +593,11 @@ check_exports <- function(pkg, compared, rust_stored) {
   )
   if (length(problems) > 0L) {
     regenerate <- any(status %in% c("missing", "differs"))
-    r8_abort(
-      "The R8 declarations of package '",
-      pkg,
-      "' do not match its compiled exports:\n",
-      paste0("- ", problems, collapse = "\n"),
-      if (regenerate) {
-        paste0(
-          "\nR8::r8document_rust() regenerates R/r8-types.R from the ",
-          "declarations in Rust."
-        )
-      },
-      class = "r8_declaration_error"
+    r8_fail(
+      "declarations_differ_exports",
+      pkg = pkg,
+      problems = problems,
+      regenerate = regenerate
     )
   }
   invisible(NULL)
@@ -707,11 +623,9 @@ check_exports <- function(pkg, compared, rust_stored) {
 compiled_method <- function(trait_name, tuple, method, pkg) {
   trait <- .r8_traits[[trait_name]]
   if (is.null(trait)) {
-    r8_abort(
-      "The trait `",
-      trait_name,
-      "` of a compiled impl is not registered.",
-      class = "r8_declaration_error"
+    r8_fail(
+      "compiled_method_trait",
+      trait_name = trait_name
     )
   }
   t <- unclass(trait)

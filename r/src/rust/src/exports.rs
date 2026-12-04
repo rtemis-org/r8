@@ -932,12 +932,14 @@ fn r8_exports_functions(ptr: Robj, ns: crate::utf8::Utf8) -> Result<List> {
     ))
 }
 
-/// A registered function body: the compiled function, and the symbols of the
-/// declaration's parameters in order, `...` included.
+/// A registered function body: the compiled function, the symbols of the
+/// declaration's parameters in order, `...` included, and, for a body of R8
+/// itself, the body that describes what a call would change for `r8preview()`.
 struct Native {
     call: MethodFn,
     params: Vec<extendr_ffi::SEXP>,
     package: String,
+    preview: Option<MethodFn>,
 }
 
 thread_local! {
@@ -1009,11 +1011,140 @@ fn r8_register_functions(
                     call: *call,
                     params: params.clone(),
                     package: package.to_string(),
+                    preview: None,
                 },
             );
         }
     });
     Ok(rows.into_iter().map(|(_, q, _, _)| q).collect())
+}
+
+/// A function of R8 whose body is in Rust: its qualified name, its
+/// parameters' names in order, its body, and its preview body.
+pub(crate) struct Own {
+    pub(crate) name: &'static str,
+    pub(crate) params: &'static [&'static str],
+    pub(crate) body: MethodFn,
+    pub(crate) preview: Option<MethodFn>,
+}
+
+/// The functions of R8 whose bodies are in Rust.
+fn own_rows() -> [Own; 2] {
+    [crate::table::SELECT, crate::table::DROP]
+}
+
+/// Registers the bodies of R8's own functions under the package `R8`, after
+/// R8 declares the functions when it loads. One error reports each function of
+/// `declared`, R8's functions whose body is `rust()`, without a row, each row
+/// without a declared function, and each row whose parameters differ from the
+/// declaration's in name or order.
+///
+/// @param declared Character: The qualified names of R8's functions whose body
+///   is `rust()`.
+/// @return `NULL`.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_register_own(declared: Vec<String>) -> Result<()> {
+    let reg = crate::declare::snapshot()?;
+    let lookup: &dyn rtemis_r8::rules::TypeLookup = &*reg;
+    let rows = own_rows();
+    let mut problems = Vec::new();
+    for q in &declared {
+        if !rows.iter().any(|r| r.name == q) {
+            problems.push(format!(
+                "`{q}()` has the body rust() and no row of R8's bodies"
+            ));
+        }
+    }
+    let mut native = Vec::new();
+    for row in &rows {
+        if !declared.iter().any(|q| q == row.name) {
+            problems.push(format!(
+                "the row of `{}()` names no function of R8 whose body is rust()",
+                row.name
+            ));
+            continue;
+        }
+        let Some(f) = QualifiedName::parse(row.name)
+            .ok()
+            .and_then(|q| lookup.function_of(&q))
+        else {
+            problems.push(format!("`{}()` is not declared", row.name));
+            continue;
+        };
+        let params: Vec<&str> = f.params.iter().map(|p| p.name()).collect();
+        if params != row.params {
+            problems.push(format!(
+                "the row of `{}()` takes ({}), and its declaration ({})",
+                row.name,
+                row.params.join(", "),
+                params.join(", ")
+            ));
+            continue;
+        }
+        let install = |s: &str| {
+            let c = std::ffi::CString::new(s).unwrap_or_default();
+            unsafe { Rf_install(c.as_ptr()) }
+        };
+        native.push((
+            install(row.name) as usize,
+            Native {
+                call: row.body,
+                params: row.params.iter().map(|p| install(p)).collect(),
+                package: "R8".to_string(),
+                preview: row.preview,
+            },
+        ));
+    }
+    if !problems.is_empty() {
+        return Err(fail(format!(
+            "R8's functions with bodies in Rust do not match their declarations: {}",
+            problems.join("; ")
+        )));
+    }
+    clear_native("R8");
+    NATIVE.with(|n| n.borrow_mut().extend(native));
+    Ok(())
+}
+
+thread_local! {
+    /// The refusal of the last call of a body of R8 that returned `R8_ERROR`:
+    /// an object of class `r8_refused` or `r8_problems`, which the routine
+    /// `native` raises from the function's frame.
+    static REFUSED: std::cell::RefCell<Option<Robj>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Returns `R8_ERROR` from a body of R8 whose work refused, with `refusal`
+/// in the slot that the routine `native` takes (`r8_own_refused()`), and the
+/// error report's code.
+pub(crate) fn refused(refusal: Robj, err: *mut rtemis_r8::abi::Error) -> rtemis_r8::abi::Status {
+    REFUSED.with(|r| *r.borrow_mut() = Some(refusal));
+    for (k, b) in b"refused\0".iter().enumerate() {
+        unsafe { (*err).code[k] = *b as std::os::raw::c_char };
+    }
+    rtemis_r8::abi::ERROR
+}
+
+/// The refusal that a body of R8 left (`refused()`), taken from the slot, or
+/// `R_NilValue`. Allocates no R memory; the caller protects the object at
+/// once.
+#[unsafe(no_mangle)]
+pub extern "C" fn r8_own_refused() -> extendr_ffi::SEXP {
+    REFUSED.with(|r| match r.borrow_mut().take() {
+        Some(x) => unsafe { x.get() },
+        None => unsafe { extendr_ffi::R_NilValue },
+    })
+}
+
+/// The preview body of the function whose key is the symbol `key`, or `None`.
+///
+/// # Safety
+///
+/// `key` is a symbol.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn r8_native_preview(key: extendr_ffi::SEXP) -> Option<MethodFn> {
+    NATIVE.with(|n| n.try_borrow().ok()?.get(&(key as usize))?.preview)
 }
 
 /// Removes the function bodies that `package` registered, whose library
@@ -1093,6 +1224,7 @@ fn r8_rust_signature_text(qname: crate::utf8::Utf8) -> Result<String> {
 extendr_module! {
     mod exports;
     fn r8_clear_functions;
+    fn r8_register_own;
     fn r8_exports_functions;
     fn r8_register_functions;
     fn r8_rust_signature_text;

@@ -33,9 +33,9 @@ test_that("types and impls in Rust register, dispatch, persist, and cross worker
       "l <- as.list(s)",
       "cat('as_list', identical(l, list(name = 'a', values = x)), grepl('VECSXP', inspect(l)), !grepl('r8 rust-stored', inspect(l)), identical(s['values'], list(values = x)), lengths(lapply(s, as.vector)), '\\n')",
       "e <- tryCatch(s['value'], r8_value_error = conditionMessage)",
-      "cat('unknown', grepl('Fields: name, values', e), '\\n')",
+      "cat('unknown', grepl('one of the fields `name` or `values`', e, fixed = TRUE), '\\n')",
       "e <- tryCatch(distance(a, 1), r8_argument_error = conditionMessage)",
-      "cat('distance', distance(a, b), distance(a, rn), grepl('`y` must be a value of `pkgr::Signal`', e, fixed = TRUE), '\\n')",
+      "cat('distance', distance(a, b), distance(a, rn), grepl('`y` [', e, fixed = TRUE) && grepl('`pkgr::Signal`', e, fixed = TRUE), '\\n')",
       "r <- R8::r8from_json(Signal, R8::r8to_json(s))",
       "cat('json', R8::r8equal(r, s), '\\n')",
       "u <- unserialize(serialize(s, NULL))",
@@ -132,25 +132,25 @@ test_that("Rust-stored structs extend one another, and compiled impls apply to d
       "say('fields', s$lo, s$hi, is.null(s$unit), s$label, s$weights, s$number)",
       "say('defaults', b$lo, b$hi, b$unit)",
       "e <- msg(Band(lo = 2, label = '', weights = 1))",
-      "say('rules', grepl('Rule ordered', e), grepl('Rule labeled', e))",
+      "say('rules', grepl('rule `ordered`', e, fixed = TRUE), grepl('rule `labeled`', e, fixed = TRUE))",
       "b2 <- b; b2$lo <- 0.25; b2$label <- 'c'",
       "say('write', b2$lo, b2$label, b2$weights, b$lo, b$label)",
-      "say('rule_on_write', grepl('Rule ordered', msg(b2$hi <- -1)))",
+      "say('rule_on_write', grepl('rule `ordered`', msg(b2$hi <- -1), fixed = TRUE))",
       "weights <- b$weights; b3 <- b; b3[c('lo', 'hi', 'label')] <- list(5, 9, 'd')",
       "say('several', stored(b3, 'Band'), b3$lo, b3$hi, b3$label, identical(b3$weights, weights), b$lo, b$hi, b$label)",
       "e <- msg(b3[c('lo', 'hi')] <- list(9, 1))",
-      "say('several_rule', grepl('Rule ordered', e), grepl('from `x[c(\"lo\", \"hi\")] <- value`', e, fixed = TRUE), b3$lo)",
+      "say('several_rule', grepl('rule `ordered`', e, fixed = TRUE), grepl('from `x[c(\"lo\", \"hi\")] <- value`', e, fixed = TRUE), b3$lo)",
       "say('width', width(s), width(b), width(Interval(lo = 1, hi = 3)))",
       "say('again', width(s), width(b))",
       "say('total', total(b), total(s))",
-      "say('not_up', grepl('does not implement `pkgr::total`', msg(total(Interval(lo = 1)))))",
+      "say('not_up', grepl('No method of `total()` serves', msg(total(Interval(lo = 1))), fixed = TRUE))",
       "x <- middle(s)",
       "say('middle', class(x)[1], x$lo, x$hi)",
       "x <- shifted(s, 1); y <- shifted(b, 1); z <- shifted(Interval(lo = 1, hi = 3), 1)",
       "say('shifted', class(x)[1], x$lo, x$hi, x$label, x$weights, x$number, class(y)[1], y$lo, y$label, class(z)[1], z$lo)",
       "say('stored', stored(x, 'Strip'), stored(y, 'Band'), stored(z, 'Interval'), grepl('[not_finite]', msg(shifted(s, Inf)), fixed = TRUE))",
       "say('made', grepl('must be finite', msg(shifted(Interval(lo = 1e308, hi = 1.5e308), 1.5e308)), fixed = TRUE))",
-      "no <- function(y) grepl('Invalid arguments of `overlap()`: 1 problem\\n- `y` must be a value', msg(overlap(s, y)), fixed = TRUE)",
+      "no <- function(y) grepl('`y` fails its declared type. [value_problems_argument]', msg(overlap(s, y)), fixed = TRUE)",
       "say('argument', overlap(s, Interval(lo = 1, hi = 9)), no(s), no(1), no(NULL))",
       "say('format', format(s))",
       "say('other', grepl('`x` is not a `pkgr::Interval`', msg(r8method(width, Interval)(Signal(name = 'a', values = 1))), fixed = TRUE))",
@@ -270,9 +270,9 @@ test_that("Rust-stored structs extend one another, and compiled impls apply to d
       "Strip <- new_struct('Strip', fields = list(",
       "  lo = field(type_double(), default = 0, description = 'The lower end.'),",
       "  hi = field(type_double(), default = 1, description = 'The upper end.'),",
-      "  unit = field(option(type_character()), description = 'The unit of the ends.'),",
+      "  unit = field(type_option(type_character()), description = 'The unit of the ends.'),",
       "  label = field(type_character(), description = 'The label.'),",
-      "  weights = field(vec(type_double()), description = 'The weights.'),",
+      "  weights = field(type_vec(type_double()), description = 'The weights.'),",
       "  number = field(type_integer(min = 1L), default = 1L, description = 'The number.')),",
       "  description = 'A numbered band without a default unit.',",
       "  rules = list(rule(lo <= hi, id = 'ordered'), rule(label != '', id = 'labeled')), storage = 'rust')",
@@ -342,7 +342,7 @@ test_that("compiled impls dispatch on several arguments, replace, and convert", 
     info = info
   )
   expect_true(
-    "none r8_dispatch_error r8_dispatch_error " %in% out,
+    "none r8_error_no_method r8_error_no_method " %in% out,
     info = info
   )
   expect_true(
@@ -360,14 +360,17 @@ test_that("compiled impls dispatch on several arguments, replace, and convert", 
     "replace pkgr::Band new 1 5 pkgr::Strip strip 1 " %in% out,
     info = info
   )
-  expect_true("upper 9 r8_result_error TRUE " %in% out, info = info)
-  expect_true("argument r8_argument_error " %in% out, info = info)
+  expect_true("upper 9 r8_error_replacement_type TRUE " %in% out, info = info)
+  expect_true(
+    "argument r8_error_value_problems_argument " %in% out,
+    info = info
+  )
   expect_true(
     "convert [2, 8] [2, 8] pkgr::Signal new 1 5 " %in% out,
     info = info
   )
   expect_true(
-    "child Signal strip (1 values) r8_dispatch_error " %in% out,
+    "child Signal strip (1 values) r8_error_no_from_impl " %in% out,
     info = info
   )
   expect_true("empty TRUE " %in% out, info = info)
@@ -406,12 +409,12 @@ test_that("the signatures of compiled impls are those of their traits", {
       in_r,
       "cat('agree', length(R8:::r8_exports_signatures(ptr, 'r8pkgR')), '\\n')",
       # Other declarations of the generics and the trait that R declares.
-      "width <- generic('width', params(x, digits = arg_integer()))",
+      "width <- generic('width', params(x, digits = arg(type_integer())))",
       "middle <- generic('middle', params(x), return_type = type_double())",
       "overlap <- generic('overlap', params(x, y))",
-      "`upper<-` <- generic('upper<-', params(x, value = arg_integer()))",
+      "`upper<-` <- generic('upper<-', params(x, value = arg(type_integer())))",
       "total <- generic('total', params(x), return_type = type_double(min = 0))",
-      "Norm <- new_trait('Norm', methods = list(magnitude = trait_method(params(x)), ratio = trait_method(params(x, to = arg_double())), distance = trait_method(params(x, y = arg(Band)))))",
+      "Norm <- new_trait('Norm', methods = list(magnitude = trait_method(params(x)), ratio = trait_method(params(x, to = arg(type_double()))), distance = trait_method(params(x, y = arg(Band)))))",
       "p <- R8:::r8_exports_signatures(ptr, 'r8pkgR')",
       "cat('members', sort(vapply(p, function(x) x$member, '')), '\\n')",
       "e <- tryCatch(R8:::check_signatures(p, 'r8pkgR'), error = identity)",
@@ -420,9 +423,9 @@ test_that("the signatures of compiled impls are those of their traits", {
       # Another declaration of a generic that Rust declares.
       "status <- function() { x <- R8:::r8_exports_compare(ptr, 'pkgr'); x$status[x$type_name == 'pkgr::shifted'] }",
       "cat('before', status(), '\\n')",
-      "shifted <- generic('shifted', params(x, by = arg_double(infinite = TRUE, default = 2)), return_type = 'Self')",
+      "shifted <- generic('shifted', params(x, by = arg(type_double(infinite = TRUE), 2)), return_type = 'Self')",
       "cat('after', status(), '\\n')",
-      "shifted <- generic('shifted', params(x, by = arg_double(infinite = TRUE, default = 1)), description = 'Another text.', return_type = 'Self')",
+      "shifted <- generic('shifted', params(x, by = arg(type_double(infinite = TRUE), 1)), description = 'Another text.', return_type = 'Self')",
       "cat('described', status(), '\\n')",
       "e <- tryCatch(R8:::check_exports('p', list(type_name = 'p::f', status = 'missing', codec = FALSE, hash = ''), character()), error = conditionMessage)",
       "cat('absent', grepl('`p::f` is declared in the compiled exports and has no R declaration', e, fixed = TRUE), '\\n')"
@@ -434,13 +437,13 @@ test_that("the signatures of compiled impls are those of their traits", {
     "members distance middle overlap ratio upper<- width " %in% out,
     info = info
   )
-  expect_true("class r8_declaration_error " %in% out, info = info)
+  expect_true("class r8_error_impl_signatures_differ " %in% out, info = info)
   for (line in c(
     "- `width` of `pkgr::width` for `pkgr::Interval`: it takes the parameters (x), and the declaration (x, digits). Its parameters are declared in R as params(x).",
     "- `middle` of `pkgr::middle` for `pkgr::Interval`: it returns `pkgr::Interval`, and the declaration double. Its parameters are declared in R as params(x).",
     "- `overlap` of `pkgr::overlap` for `pkgr::Interval`: its parameter `y` is `pkgr::Interval`, and in the declaration without a type. Its parameters are declared in R as params(x, y = arg(Interval)).",
-    "- `upper<-` of `pkgr::with_upper` for `pkgr::Interval`: its parameter `value` is double, and in the declaration integer. Its parameters are declared in R as params(x, value = arg_double()).",
-    "- `ratio` of `pkgr::Norm` for `pkgr::Signal`: it takes the parameters (x, by), and the declaration (x, to). Its parameters are declared in R as params(x, by = arg_double()).",
+    "- `upper<-` of `pkgr::with_upper` for `pkgr::Interval`: its parameter `value` is double, and in the declaration integer. Its parameters are declared in R as params(x, value = arg(type_double())).",
+    "- `ratio` of `pkgr::Norm` for `pkgr::Signal`: it takes the parameters (x, by), and the declaration (x, to). Its parameters are declared in R as params(x, by = arg(type_double())).",
     "- `distance` of `pkgr::Norm` for `pkgr::Signal`: its parameter `y` is `pkgr::Signal`, and in the declaration `pkgr::Band`. Its parameters are declared in R as params(x, y = arg(Signal))."
   )) {
     expect_true(line %in% out, info = paste(line, info, sep = "\n"))
@@ -459,7 +462,7 @@ test_that("the signatures of compiled impls are those of their traits", {
     c(
       "suppressPackageStartupMessages({ library(R8); library(r8pkgR) })",
       "say <- function(...) cat(..., '\\n')",
-      "i <- jsonlite::fromJSON(r8declaration(Interval), simplifyVector = FALSE)$impls",
+      "i <- jsonlite::fromJSON(r8to_json(Interval), simplifyVector = FALSE)$impls",
       "own <- Filter(function(x) identical(x$trait, 'pkgr::middle'), i)[[1]]$methods[[1]]",
       "say('own', own$name, own$return_type$name)",
       "x <- Interval(lo = 0, hi = 4); say('default', shifted(x)$lo, shifted(x, 2)$lo)",
@@ -470,5 +473,5 @@ test_that("the signatures of compiled impls are those of their traits", {
   )
   info <- paste(out, collapse = "\n")
   expect_true("default 1 2 " %in% out, info = info)
-  expect_true("pattern r8_argument_error " %in% out, info = info)
+  expect_true("pattern r8_error_value_problems_argument " %in% out, info = info)
 })

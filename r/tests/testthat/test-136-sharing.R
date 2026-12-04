@@ -14,14 +14,14 @@ sharing_types <- function(ns) {
       V = new_struct(
         "V",
         fields = list(
-          d = vec(type_double(min = 0)),
-          i = option(vec(type_integer())),
-          l = option(vec(option(type_logical()))),
-          s = option(vec(type_character())),
-          r = option(type_raw()),
-          f = option(type_factor(c("a", "b"))),
-          t = option(vec(type_posixct())),
-          m = option(type_matrix(type_double()))
+          d = type_vec(type_double(min = 0)),
+          i = type_option(type_vec(type_integer())),
+          l = type_option(type_vec(type_option(type_logical()))),
+          s = type_option(type_vec(type_character())),
+          r = type_option(type_raw()),
+          f = type_option(type_factor(c("a", "b"))),
+          t = type_option(type_vec(type_posixct(zone = "UTC"))),
+          m = type_option(type_matrix(type_double()))
         )
       ),
       W = new_struct(
@@ -64,7 +64,7 @@ full <- function(t, n = 100L) {
     s = rep(c("x", "y"), n),
     r = as.raw(rep(1, 10L * n)),
     f = factor(rep(c("a", "b"), n), levels = c("a", "b")),
-    t = as.POSIXct(seq_len(n), tz = "UTC"),
+    t = as.POSIXct(as.numeric(seq_len(n)), tz = "UTC"),
     m = matrix(as.numeric(seq_len(4L * n)), 4L)
   )
 }
@@ -153,7 +153,7 @@ test_that("a data.table given is copied, and one made from a read changes no val
   t <- sharing_types("sh4")
   plain <- function() data.frame(a = 1:100 + 0, b = rep("z", 100L))
   dt <- data.table::as.data.table(plain())
-  w <- t[["W"]](tab = dt)
+  w <- converted(t[["W"]](tab = dt))
   set(dt, 1L, "a", -1)
   set(dt, 2L, "b", "changed")
   data.table::setorderv(dt, "a", -1L)
@@ -208,21 +208,17 @@ test_that("r8validate() checks an object against a type, with every problem", {
   bad <- data
   bad$age <- c(-1, NA)
   bad$sex <- factor(c("f", "x"))
+  expect_error(r8validate(bad, Features), class = "r8_error_value_problems")
+  expect_error(r8validate(bad, Features), class = "r8_error_value_problems")
   expect_error(
-    r8validate(bad, Features),
-    "Invalid `bad`",
-    class = "r8_value_error"
+    r8validate(1, type_vec(type_character())),
+    class = "r8_error_value_problems"
   )
-  expect_error(
-    r8validate(bad, Features),
-    "`bad\\$age\\[\\[1\\]\\]` must be at least 0"
-  )
-  expect_error(r8validate(1, vec(type_character())), class = "r8_value_error")
-  expect_identical(r8validate(1:3, vec(type_integer(min = 1L))), 1:3)
+  expect_identical(r8validate(1:3, type_vec(type_integer(min = 1L))), 1:3)
   P <- declare_in("sh5", new_struct("P", fields = list(x = type_double())))
   expect_identical(r8validate(P(x = 1), P), P(x = 1))
-  expect_error(r8validate(1, P), class = "r8_value_error")
-  expect_error(r8validate(1, "double"), class = "r8_argument_error")
+  expect_error(r8validate(1, P), class = "r8_error_value_problems")
+  expect_error(r8validate(1, "double"), class = "r8_error_not_table_type")
   skip_if_not_installed("data.table")
   dt <- data.table::as.data.table(data)
   expect_identical(r8validate(dt, Features), dt)
@@ -234,7 +230,7 @@ test_that("a data.table of host_class() is held, and read, by reference", {
     list(
       D = new_struct(
         "D",
-        fields = list(data = option(host_class("data.table")))
+        fields = list(data = type_option(host_class("data.table")))
       )
     )
   })
@@ -247,7 +243,7 @@ test_that("a data.table of host_class() is held, and read, by reference", {
   expect_identical(dt$a[1L], -1)
   # A table field stores a data frame, whatever class it was given.
   t <- sharing_types("sh10")
-  w <- t[["W"]](tab = data.table::data.table(a = runif(10), b = "x"))
+  w <- converted(t[["W"]](tab = data.table::data.table(a = runif(10), b = "x")))
   expect_s3_class(w$tab, "data.frame", exact = TRUE)
 })
 
@@ -269,24 +265,28 @@ test_that("no operation on a value copies a vector, a matrix, or a data frame", 
       "V",
       fields = list(
         id = type_integer(),
-        d = option(vec(type_double(min = 0))),
-        i = option(vec(type_integer())),
-        l = option(vec(type_logical())),
-        s = option(vec(type_character())),
-        f = option(type_factor(c("a", "b"))),
-        t = option(vec(type_posixct())),
-        date = option(vec(type_date())),
-        m = option(type_matrix(type_double())),
-        r = option(type_raw()),
-        tab = option(type_table(columns = list(a = column(type_double()))))
+        d = type_option(type_vec(type_double(min = 0))),
+        i = type_option(type_vec(type_integer())),
+        l = type_option(type_vec(type_logical())),
+        s = type_option(type_vec(type_character())),
+        f = type_option(type_factor(c("a", "b"))),
+        t = type_option(type_vec(type_posixct(zone = "America/New_York"))),
+        date = type_option(type_vec(type_date())),
+        m = type_option(type_matrix(type_double())),
+        r = type_option(type_raw()),
+        tab = type_option(type_table(columns = list(a = column(type_double()))))
       )
     )
     H <- new_struct(
       "H",
-      fields = list(v = V, data = option(host_class("data.frame")))
+      fields = list(v = V, data = type_option(host_class("data.frame")))
     )
     P <- new_struct("P", fields = list(x = type_integer()))
-    Q <- new_struct("Q", extends = P, fields = list(d = vec(type_double())))
+    Q <- new_struct(
+      "Q",
+      extends = P,
+      fields = list(d = type_vec(type_double()))
+    )
     implement(size_of, V) <- function(x) length(x$d)
     list(V = V, H = H, P = P, Q = Q, size_of = size_of)
   })
@@ -332,7 +332,7 @@ test_that("no operation on a value copies a vector, a matrix, or a data frame", 
   expect_lt(taken(V(id = 1L, d = v$d, tab = v$tab, t = v$t)), few)
   expect_lt(taken(out[["H"]](v = v, data = given[["tab"]])), few)
   expect_lt(taken(r8validate(v)), few)
-  expect_lt(taken(r8validate(d, vec(type_double(min = 0)))), few)
+  expect_lt(taken(r8validate(d, type_vec(type_double(min = 0)))), few)
   expect_lt(taken(r8equal(V(id = 1L, d = d), same)), few)
   expect_lt(taken(r8hash(V(id = 1L, m = given[["m"]]))), few)
   expect_lt(taken(out[["size_of"]](v)), few)
@@ -350,22 +350,27 @@ test_that("no operation on a value copies a vector, a matrix, or a data frame", 
   )
 })
 
-test_that("a vector in another time zone is shared, and read in UTC", {
+test_that("a date-time vector is shared, and read in the zone of its type", {
   V <- declare_in("tz", {
     new_struct(
       "V",
       fields = list(
-        t = vec(type_posixct()),
-        tab = option(type_table(columns = list(t = column(type_posixct()))))
+        t = type_vec(type_posixct(zone = "America/New_York")),
+        o = type_option(type_vec(type_posixct_open())),
+        tab = type_option(type_table(
+          columns = list(t = column(type_posixct(zone = "America/New_York")))
+        ))
       )
     )
   })
   t <- .POSIXct(floor(runif(1000) * 1e9), tz = "America/New_York")
   first <- as.numeric(t[1L])
-  v <- V(t = t, tab = data.frame(t = t))
-  expect_identical(attr(v$t, "tzone"), "UTC")
-  expect_identical(attr(t, "tzone"), "America/New_York")
-  expect_identical(as.numeric(v$t), as.numeric(t))
+  v <- V(t = t, o = t, tab = data.frame(t = t))
+  expect_identical(v$t, t)
+  expect_identical(v$tab$t, t)
+  # An open declaration keeps the zone and each instant.
+  expect_identical(attr(v$o, "tzone"), "America/New_York")
+  expect_identical(as.numeric(v$o), as.numeric(t))
   t[1L] <- t[1L] + 100
   x <- v$t
   x[1L] <- .POSIXct(0)
@@ -374,7 +379,7 @@ test_that("a vector in another time zone is shared, and read in UTC", {
   expect_identical(unserialize(serialize(v, NULL)), v)
   skip_if_not_installed("data.table")
   dt <- data.table::data.table(t = t)
-  w <- V(t = t, tab = dt)
+  w <- converted(V(t = t, tab = dt))
   first <- as.numeric(w$tab$t[1L])
   data.table::set(dt, 1L, "t", t[2L])
   expect_identical(as.numeric(w$tab$t[1L]), first)
@@ -430,7 +435,9 @@ test_that("elements and extremes of a read are those of the vector", {
     c(-Inf, runif(40), Inf),
     numeric()
   )) {
-    r <- Raven(x = x, y = as.integer(is.na(x)))
+    r <- r8to_raven(
+      data.frame(x = x, y = as.integer(is.na(x)))
+    )
     expect_identical(suppressWarnings(min(r$x)), suppressWarnings(min(x)))
     expect_identical(suppressWarnings(max(r$x)), suppressWarnings(max(x)))
     expect_identical(

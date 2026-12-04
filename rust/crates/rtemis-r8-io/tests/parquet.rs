@@ -17,16 +17,15 @@ fn read_as(path: &str, kind: impl Fn(&str) -> Kind, options: &ReadOptions) -> (V
     let specs: Vec<ColumnSpec> = p
         .header()
         .iter()
-        .map(|h| ColumnSpec {
-            missing: vec![String::new(), "NA".to_string()],
-            ..ColumnSpec::new(kind(h))
-        })
+        .map(|h| ColumnSpec::new(kind(h)).missing(vec![String::new(), "NA".to_string()]))
         .collect();
     (p.header().to_vec(), p.read(&specs, options).unwrap())
 }
 
 fn inferred(path: &str) -> Vec<(String, Column)> {
-    let (h, r) = read_as(path, |_| Kind::Infer, &ReadOptions::default());
+    // The column `d` holds NaN, which a column of declared doubles reads.
+    let kind = |h: &str| if h == "d" { Kind::Double } else { Kind::Infer };
+    let (h, r) = read_as(path, kind, &ReadOptions::default());
     assert!(r.unread.is_empty());
     h.into_iter().zip(r.columns).collect()
 }
@@ -56,7 +55,12 @@ const TS: i64 = 1_580_464_800_000_000;
 
 #[test]
 fn the_files_of_arrow_read_as_their_types() {
-    for codec in ["snappy", "zstd", "gzip"] {
+    let codecs: &[&str] = if cfg!(feature = "parquet-zstd") {
+        &["snappy", "zstd", "gzip"]
+    } else {
+        &["snappy", "gzip"]
+    };
+    for codec in codecs {
         let c = inferred(&fixture(&format!("arrow_{codec}.parquet")));
         assert_eq!(*column(&c, "i"), Column::Integer(vec![1, NA, 3]));
         let d = doubles(column(&c, "d"));
@@ -77,10 +81,10 @@ fn the_files_of_arrow_read_as_their_types() {
             doubles(column(&c, "big")),
             [Some(1_099_511_627_776.0), Some(1.0), Some(2.0)]
         );
-        // A timestamp without a zone is the clock reading of UTC.
+        // A timestamp not adjusted to UTC is a civil date-time.
         assert_eq!(
             *column(&c, "naive"),
-            Column::DateTime(vec![TS, MISSING_DATETIME, 1_609_459_200_000_000])
+            Column::Civil(vec![TS, MISSING_DATETIME, 1_609_459_200_000_000])
         );
         assert_eq!(
             *column(&c, "ns"),
@@ -107,16 +111,13 @@ fn the_files_of_nanoparquet_and_duckdb_read() {
     assert_eq!(doubles(column(&c, "big")), [Some(123_456_789_012.34), None]);
     assert_eq!(
         *column(&c, "ts"),
-        Column::DateTime(vec![1_577_872_800_000_000, MISSING_DATETIME])
+        Column::Civil(vec![1_577_872_800_000_000, MISSING_DATETIME])
     );
 }
 
 #[test]
 fn a_clock_reading_is_an_instant_of_the_zone() {
-    let options = ReadOptions {
-        zone: Zone::named("America/New_York").unwrap(),
-        ..ReadOptions::default()
-    };
+    let options = ReadOptions::default().zone(Some(Zone::named("America/New_York").unwrap()));
     let (h, r) = read_as(&fixture("duck_flat.parquet"), |_| Kind::Infer, &options);
     let ts = h.iter().position(|n| n == "ts").unwrap();
     // 10:00 in New York on 2020-01-01 is 15:00 UTC.
@@ -162,7 +163,7 @@ fn a_declared_kind_reads_the_values_that_are_of_it_exactly() {
         "i64" | "big" | "d" | "dec" => Kind::Integer,
         "i" => Kind::Double,
         "s" | "dt" => Kind::Text,
-        "f" => Kind::Factor(vec!["lo".to_string(), "hi".to_string()]),
+        "f" => Kind::factor(vec!["lo".to_string(), "hi".to_string()]),
         "ts" => Kind::Date,
         _ => Kind::Infer,
     };
@@ -206,15 +207,10 @@ fn a_typed_value_is_recoded_and_made_missing_by_its_text() {
         .header()
         .iter()
         .map(|h| match h.as_str() {
-            "d" => ColumnSpec {
-                recode: vec![("1.5".to_string(), Scalar::Integer(2))],
-                missing_here: vec!["NaN".to_string()],
-                ..ColumnSpec::new(Kind::Integer)
-            },
-            "i" => ColumnSpec {
-                missing_here: vec!["3".to_string()],
-                ..ColumnSpec::new(Kind::Infer)
-            },
+            "d" => ColumnSpec::new(Kind::Integer)
+                .recode(vec![("1.5".to_string(), Scalar::Integer(2))])
+                .missing_here(vec!["NaN".to_string()]),
+            "i" => ColumnSpec::new(Kind::Infer).missing_here(vec!["3".to_string()]),
             _ => ColumnSpec::new(Kind::Infer),
         })
         .collect();
@@ -268,11 +264,12 @@ fn a_table_that_is_written_reads_back() {
             }
         })
         .collect();
+    let civil: Vec<i64> = datetime.iter().rev().copied().collect();
     let path = std::env::temp_dir().join(format!("r8-io-{}.parquet", std::process::id()));
     let file = std::fs::File::create(&path).unwrap();
     write_parquet(
         file,
-        &["l", "i", "d", "t", "f", "date", "dt"],
+        &["l", "i", "d", "t", "f", "date", "dt", "civil"],
         &[
             Out::Logical(&logical),
             Out::Integer(&integer),
@@ -284,21 +281,34 @@ fn a_table_that_is_written_reads_back() {
             },
             Out::Date(&date),
             Out::DateTime(&datetime),
+            Out::Civil(&civil),
         ],
         n,
     )
     .unwrap();
     let path = path.to_str().unwrap().to_string();
     let p = Parquet::open(&path).unwrap();
-    // No text is missing by a code: what was written reads back.
-    let specs = vec![
-        ColumnSpec {
-            missing: Vec::new(),
-            ..ColumnSpec::new(Kind::Infer)
-        };
-        7
-    ];
+    // No text is missing by a code: what was written reads back, the doubles,
+    // NaN and infinite ones among them, as declared doubles.
+    let mut specs = vec![ColumnSpec::new(Kind::Infer).missing(Vec::<String>::new()); 8];
+    specs[2] = ColumnSpec::new(Kind::Double).missing(Vec::<String>::new());
     let r = p.read(&specs, &ReadOptions::default()).unwrap();
+    // A column whose kind is inferred reads NaN and the infinite values, as the
+    // default type of a raven's column of doubles admits them.
+    let inferred = vec![ColumnSpec::new(Kind::Infer).missing(Vec::<String>::new()); 8];
+    let i = p.read(&inferred, &ReadOptions::default()).unwrap();
+    // With a zone, the civil date-times read as the instants of its clocks, and
+    // the column states the zone.
+    let utc = ReadOptions::default().zone(Some(Zone::named("UTC").unwrap()));
+    let z = p.read(&inferred, &utc).unwrap();
+    assert_eq!(z.columns[7], Column::DateTime(civil.clone()));
+    assert_eq!(z.zone_of(7, &inferred[7]), Some("UTC"));
+    assert_eq!(z.zone_of(6, &inferred[6]), None);
+    assert!(i.unread.is_empty(), "{:?}", i.unread);
+    let (Column::Double(a), Column::Double(b)) = (&i.columns[2], &r.columns[2]) else {
+        panic!()
+    };
+    assert!(a.iter().zip(b).all(|(x, y)| x.to_bits() == y.to_bits()));
     std::fs::remove_file(&path).unwrap();
     assert_eq!(r.rows, n as u64);
     assert_eq!(r.columns[0], Column::Logical(logical));
@@ -322,4 +332,5 @@ fn a_table_that_is_written_reads_back() {
     assert_eq!(texts(&r.columns[4]), labels);
     assert_eq!(r.columns[5], Column::Date(date));
     assert_eq!(r.columns[6], Column::DateTime(datetime));
+    assert_eq!(r.columns[7], Column::Civil(civil));
 }

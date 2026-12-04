@@ -7,8 +7,8 @@
 
 use rtemis_r8::canonical::days_from_civil;
 
-/// The greatest integer below which a double holds every one.
-const WHOLE: f64 = 9_007_199_254_740_992.0;
+/// The digits of 2^53, the greatest integer below which a double holds every one.
+const WHOLE: &str = "9007199254740992";
 
 /// The text without the spaces and tabs around it.
 pub fn trimmed(t: &str) -> &str {
@@ -69,6 +69,12 @@ fn decimal(t: &str) -> Option<Decimal<'_>> {
     })
 }
 
+/// Whether the digits of a whole number, without zeros before them, are of a
+/// number beyond 2^53.
+fn beyond_whole(digits: &str) -> bool {
+    digits.len() > WHOLE.len() || (digits.len() == WHOLE.len() && digits > WHOLE)
+}
+
 /// A whole number in the domain of R8's integers, -2147483647 to 2147483647.
 pub fn integer(t: &str, declared: bool) -> Option<i32> {
     // The common text: digits without a sign and a zero before them.
@@ -95,7 +101,12 @@ pub fn integer(t: &str, declared: bool) -> Option<i32> {
     i32::try_from(v).ok().filter(|v| *v != i32::MIN)
 }
 
-/// A double, `NaN`, or an infinite value.
+/// A double: `NaN`, `Inf`, `Infinity`, `-Inf`, and `-Infinity` read as `NaN`
+/// and the infinite values in every inferred or declared column of doubles, as
+/// the default type of a raven's column of doubles admits them. A whole number,
+/// without an exponent and with no digit but zeros after a point, reads where a
+/// double holds it exactly: `9007199254740993` (2^53 + 1) does not read, and
+/// 2^60 does. spec: R8/io#the-crate
 pub fn double(t: &str, declared: bool) -> Option<f64> {
     match t {
         "NaN" => return Some(f64::NAN),
@@ -107,13 +118,63 @@ pub fn double(t: &str, declared: bool) -> Option<f64> {
     if !declared && (d.plus || (d.whole.len() > 1 && d.whole.starts_with('0'))) {
         return None;
     }
-    let v: f64 = t.parse().ok().filter(|v: &f64| v.is_finite())?;
     // A long number without a point is an identifier more often than a quantity,
-    // and a double does not hold its digits.
-    if !declared && !d.point && !d.exponent && v.abs() > WHOLE {
+    // and a double does not hold its digits. Its digits are compared, not its
+    // double: the double nearest to 2^53 + 1 is 2^53.
+    if !declared && !d.point && !d.exponent && beyond_whole(d.whole) {
+        return None;
+    }
+    let v: f64 = t.parse().ok().filter(|v: &f64| v.is_finite())?;
+    let whole = !d.exponent && d.fraction.bytes().all(|b| b == b'0');
+    let digits = d.whole.trim_start_matches('0');
+    if whole && beyond_whole(digits) && format!("{:.0}", v.abs()) != digits {
         return None;
     }
     Some(v)
+}
+
+/// The side of a limit: a value below its number, or above it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Side {
+    /// `<`, `<=`, or `≤`.
+    Below,
+    /// `>`, `>=`, or `≥`.
+    Above,
+}
+
+/// A limit: `<`, `<=`, `≤`, `>`, `>=`, or `≥`, optional spaces, and a finite number
+/// of the inference grammar, such as `<0.3`, `> 1000`, and `≤5`.
+pub fn limit(t: &str) -> Option<(Side, f64)> {
+    let below = ["<=", "\u{2264}", "<"];
+    let above = [">=", "\u{2265}", ">"];
+    let (side, rest) = below
+        .iter()
+        .find_map(|p| t.strip_prefix(p).map(|r| (Side::Below, r)))
+        .or_else(|| {
+            above
+                .iter()
+                .find_map(|p| t.strip_prefix(p).map(|r| (Side::Above, r)))
+        })?;
+    double(trimmed(rest), false)
+        .filter(|v| v.is_finite())
+        .map(|v| (side, v))
+}
+
+/// Whether a text is a number of the declared grammar alone: one with a zero before
+/// its digits (`02139`), a sign `+`, or a whole number beyond 2^53. Such a number
+/// marks a column of identifiers.
+pub fn marks_identifier(t: &str) -> bool {
+    double(t, false).is_none()
+        && decimal(t).is_some_and(|d| {
+            d.plus
+                || (d.whole.len() > 1 && d.whole.starts_with('0'))
+                || (!d.point && !d.exponent && beyond_whole(d.whole))
+        })
+}
+
+/// Whether a text holds a digit.
+pub fn has_digit(t: &str) -> bool {
+    t.bytes().any(|b| b.is_ascii_digit())
 }
 
 /// The days since 1970-01-01 of an ISO 8601 date, `2020-01-31`.
@@ -144,15 +205,23 @@ pub fn date(t: &str) -> Option<i32> {
     i32::try_from(days_from_civil(y, m, d)).ok()
 }
 
-/// The microseconds since 1970-01-01T00:00:00Z of an RFC 3339 date-time with an
-/// offset: `2020-01-31T12:00:00Z`, `2020-01-31 12:00:00.5+02:00`.
+/// The microseconds since 1970-01-01T00:00:00Z of an ISO 8601 date-time with an
+/// offset: `2020-01-31T12:00:00Z`, `2020-01-31 12:00:00.5+02:00`, `2020-01-31 12:00+02`,
+/// and `2020-01-31 12:00:00+0200`. The offset is `Z`, or a sign and its hours, with
+/// its minutes after a colon or without one.
 pub fn datetime(t: &str) -> Option<i64> {
     let (clock, at) = clock_part(t)?;
     let b = t.as_bytes();
     let offset = match b.get(at)? {
         b'Z' if b.len() == at + 1 => 0,
-        sign @ (b'+' | b'-') if b.len() == at + 6 && b[at + 3] == b':' => {
-            let (h, m) = (two(b, at + 1)?, two(b, at + 4)?);
+        sign @ (b'+' | b'-') => {
+            let h = two(b, at + 1)?;
+            let m = match b.len() - at {
+                3 => 0,
+                5 => two(b, at + 3)?,
+                6 if b[at + 3] == b':' => two(b, at + 4)?,
+                _ => return None,
+            };
             if h > 23 || m > 59 {
                 return None;
             }
@@ -164,12 +233,12 @@ pub fn datetime(t: &str) -> Option<i64> {
     Some(clock - offset * 1_000_000)
 }
 
-/// The clock reading of a date-time without an offset, `2020-01-31 12:00:00` or
-/// `2020-01-31T12:00:00.5`, as the microseconds since 1970-01-01 00:00:00 of the same
-/// clock.
+/// The civil date-time of a date-time without an offset, `2020-01-31 12:00:00`,
+/// `2020-01-31T12:00:00.5`, or `2020-01-31 12:00`, as the microseconds since
+/// the civil reading 1970-01-01 00:00:00, within the range of the type
+/// (`rtemis_r8::civil::parse()`).
 pub fn clock(t: &str) -> Option<i64> {
-    let (clock, at) = clock_part(t)?;
-    (at == t.len()).then_some(clock)
+    rtemis_r8::civil::parse(t)
 }
 
 /// Two digits at `k`.
@@ -180,20 +249,23 @@ fn two(b: &[u8], k: usize) -> Option<i64> {
 }
 
 /// The microseconds of the date and the time of day at the start of a date-time,
-/// and the place after them.
+/// and the place after them. The seconds may be left out, and a fraction of a
+/// second follows seconds alone.
 fn clock_part(t: &str) -> Option<(i64, usize)> {
     let b = t.as_bytes();
-    if b.len() < 19 || !matches!(b[10], b'T' | b' ') || b[13] != b':' || b[16] != b':' {
+    if b.len() < 16 || !matches!(b[10], b'T' | b' ') || b[13] != b':' {
         return None;
     }
     let days = i64::from(date(t.get(..10)?)?);
-    let (h, m, s) = (two(b, 11)?, two(b, 14)?, two(b, 17)?);
+    let (h, m) = (two(b, 11)?, two(b, 14)?);
+    let seconds = b.get(16) == Some(&b':');
+    let s = if seconds { two(b, 17)? } else { 0 };
     if h > 23 || m > 59 || s > 59 {
         return None;
     }
-    let mut at = 19;
+    let mut at = if seconds { 19 } else { 16 };
     let mut micros = 0;
-    if b.get(at) == Some(&b'.') {
+    if seconds && b.get(at) == Some(&b'.') {
         let n = b[at + 1..]
             .iter()
             .take_while(|b| b.is_ascii_digit())

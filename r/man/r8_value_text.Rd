@@ -29,7 +29,7 @@
   ...
 )
 
-\method{print}{r8_value}(x, output_type = NULL, theme = NULL, ...)
+\method{print}{r8_value}(x, output_type = NULL, theme = NULL, style = NULL, ...)
 
 \method{str}{r8_value}(object, ...)
 }
@@ -45,14 +45,20 @@ or R8's theme.}
 \item{inline}{Logical: markdown writes one line.}
 
 \item{html_style}{Character or \code{NULL}: \code{"inline"}, which styles each span
-through its own \code{style} attribute, or \code{"classes"}, which marks spans by
-class only, for the stylesheet of \code{r8css()}, where the theme then
-applies. \code{NULL} reads \code{getOption("r8.html_style")}, then \code{"inline"};
+through its own \code{style} attribute and gives the \code{pre} element the line
+height of its font, which box-drawing characters fill, or \code{"classes"},
+which marks spans by class only, for the stylesheet of \code{r8css()}, where
+the theme then applies. \code{NULL} reads \code{getOption("r8.html_style")}, then \code{"inline"};
 \code{print()}, knitr, and Jupyter read the option. Only for the output type
 \code{"html"}.}
 
 \item{...}{Passed to a \code{Display} impl by \code{format()}, and to a \code{Print}
 impl by \code{print()}.}
+
+\item{style}{Optional character \{"box", "grid"\}: The style of a table,
+\code{"box"}, a box of light lines around the grid, or \code{"grid"}, the grid without
+lines; \code{NULL} reads \code{getOption("r8.table_style")}, then \code{"box"}. An output
+that shows no UTF-8, such as LaTeX of a knitr document, prints the grid.}
 }
 \value{
 \code{format()}: Character, one element per line. \code{print()}: \code{x},

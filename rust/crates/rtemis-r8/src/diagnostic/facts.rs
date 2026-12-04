@@ -1,0 +1,1235 @@
+//! The facts of the messages worded as records, each a Rust type: an argument
+//! error or a value error implements [`Refusal`], and an error of state or a
+//! warning implements [`Condition`].
+//!
+//! The refusal of an argument of the wrong kind of object has one code for each
+//! kind that the function takes ([`Takes`]): `not_<takes>`, such as
+//! `not_struct_value` ([`WrongKind`]).
+//!
+//! spec: R8/class-system#declaring-types-in-r
+
+use serde_json::json;
+
+use super::call::{call, hole, reference, splice, type_object};
+use super::{Condition, Object, PairKind, Received, Refusal, Severity, StateKind, Suggestion};
+use crate::problem::{Syntax, and_list};
+
+/// What a function takes as an argument, in a refusal of an argument of the
+/// wrong kind: a kind of object that no field type states.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Takes {
+    /// An R8 type object.
+    Type,
+    /// An R8 struct type object.
+    StructType,
+    /// An R8 struct type object or a value of one.
+    StructTypeOrValue,
+    /// A value of an R8 struct.
+    StructValue,
+    /// A value of an R8 enum.
+    EnumValue,
+    /// An R8 value.
+    Value,
+    /// A typed function.
+    TypedFunction,
+    /// A list of typed functions.
+    TypedFunctions,
+    /// A function written in R.
+    RFunction,
+    /// A function.
+    Function,
+    /// A trait object.
+    Trait,
+    /// A generic or a trait object.
+    GenericOrTrait,
+    /// A list of fields, each member named once.
+    NamedFields,
+    /// A named list of the values of context fields.
+    Context,
+    /// A table.
+    Table,
+    /// A raven, a value of `R8::Raven`.
+    Raven,
+    /// A value of `dyn(R8::Tabular)`.
+    Tabular,
+    /// A table type.
+    TableType,
+    /// A list of rules.
+    Rules,
+    /// A value to lay out.
+    Layout,
+    /// A rule.
+    Rule,
+    /// A named list of columns.
+    ColumnsList,
+    /// A named list of column types by column.
+    ColumnTypes,
+    /// What has a schema.
+    Schema,
+    /// What has a JSON form.
+    Json,
+    /// What has a JSON Schema.
+    JsonSchema,
+    /// The type of a method of a generic.
+    MethodType,
+    /// The struct whose fields are the columns of a table or a matrix type.
+    StructColumns,
+    /// The hooks of the progress of a long call.
+    ProgressHook,
+    /// A theme of text.
+    Theme,
+    /// A named list of computed columns.
+    Calcs,
+    /// The facts of columns, by column.
+    ColumnFacts,
+    /// A named list of the constant arguments of a map's calls.
+    Args,
+    /// A plain list of new values of fields.
+    PlainList,
+    /// A value of `R8io::limits()`.
+    Limits,
+    /// A named list by the names of columns.
+    ByColumn,
+    /// Values named by their texts.
+    Recodes,
+    /// A named list of field types by column.
+    Types,
+    /// An index of rows: positions, a logical vector, or one rule.
+    RowIndex,
+    /// An index of columns: names, positions, or a logical vector.
+    ColumnIndex,
+    /// A field type: a `type_*()` call or an R8 type object.
+    FieldType,
+    /// A column type: a scalar, a factor, or `type_option()` of one.
+    ColumnType,
+    /// A character type, `type_character()`.
+    CharacterType,
+    /// The condition of an R8 error or warning.
+    Condition,
+    /// Date-times of R, a `POSIXct`.
+    Posixct,
+    /// Civil date-times, an `r8_civil_datetime`.
+    CivilDatetime,
+    /// What gives civil date-times: their texts, a `POSIXct`, or an
+    /// `r8_civil_datetime`.
+    CivilSource,
+}
+
+/// The plain phrase of a value of a type that implements R8's trait `tr`,
+/// which a record writes before the trait: `an R8 table` for `R8::Table`;
+/// `None` for another trait, whose record names the trait alone.
+pub fn trait_phrase(tr: &str) -> Option<&'static str> {
+    match tr {
+        "R8::Table" => Some("an R8 table"),
+        "R8::Tabular" => Some("a data frame or an R8 table"),
+        _ => None,
+    }
+}
+
+/// The Expected of a value that a parameter of `type_dyn(tr)` refuses: the
+/// plain phrase of the trait, where R8 has one, then the trait in
+/// parentheses, `an R8 table (a value of a type that implements
+/// `R8::Table`)`; the trait alone otherwise.
+pub fn implementor_expected(tr: &str) -> String {
+    let clause = format!("a value of a type that implements `{tr}`");
+    match trait_phrase(tr) {
+        Some(p) => format!("{p} ({clause})"),
+        None => clause,
+    }
+}
+
+impl Takes {
+    /// Every kind of argument, in the order of this enum.
+    pub const ALL: [Takes; 47] = [
+        Takes::Type,
+        Takes::StructType,
+        Takes::StructTypeOrValue,
+        Takes::StructValue,
+        Takes::EnumValue,
+        Takes::Value,
+        Takes::TypedFunction,
+        Takes::TypedFunctions,
+        Takes::RFunction,
+        Takes::Function,
+        Takes::Trait,
+        Takes::GenericOrTrait,
+        Takes::NamedFields,
+        Takes::Context,
+        Takes::Table,
+        Takes::Raven,
+        Takes::Tabular,
+        Takes::TableType,
+        Takes::Rules,
+        Takes::Layout,
+        Takes::Rule,
+        Takes::ColumnsList,
+        Takes::ColumnTypes,
+        Takes::Schema,
+        Takes::Json,
+        Takes::JsonSchema,
+        Takes::MethodType,
+        Takes::StructColumns,
+        Takes::ProgressHook,
+        Takes::Theme,
+        Takes::Calcs,
+        Takes::ColumnFacts,
+        Takes::Args,
+        Takes::PlainList,
+        Takes::Limits,
+        Takes::ByColumn,
+        Takes::Recodes,
+        Takes::Types,
+        Takes::RowIndex,
+        Takes::ColumnIndex,
+        Takes::FieldType,
+        Takes::ColumnType,
+        Takes::CharacterType,
+        Takes::Condition,
+        Takes::Posixct,
+        Takes::CivilDatetime,
+        Takes::CivilSource,
+    ];
+
+    /// The kind of argument that a host's key names, its name
+    /// ([`Takes::name`]), such as `"struct_type"`.
+    pub fn from_key(key: &str) -> Option<Takes> {
+        Takes::ALL.into_iter().find(|t| t.name() == key)
+    }
+
+    /// The name of the kind of argument, which its code holds.
+    pub fn name(self) -> &'static str {
+        match self {
+            Takes::Type => "type",
+            Takes::StructType => "struct_type",
+            Takes::StructTypeOrValue => "struct_type_or_value",
+            Takes::StructValue => "struct_value",
+            Takes::EnumValue => "enum_value",
+            Takes::Value => "value",
+            Takes::TypedFunction => "typed_function",
+            Takes::TypedFunctions => "typed_functions",
+            Takes::RFunction => "r_function",
+            Takes::Function => "function",
+            Takes::Trait => "trait",
+            Takes::GenericOrTrait => "generic_or_trait",
+            Takes::NamedFields => "named_fields",
+            Takes::Context => "context",
+            Takes::Table => "r8_table",
+            Takes::Raven => "raven",
+            Takes::Tabular => "tabular",
+            Takes::TableType => "table_type",
+            Takes::Rules => "rules",
+            Takes::Layout => "layout",
+            Takes::Rule => "rule",
+            Takes::ColumnsList => "columns_list",
+            Takes::ColumnTypes => "column_types",
+            Takes::Schema => "schema",
+            Takes::Json => "json",
+            Takes::JsonSchema => "json_schema",
+            Takes::MethodType => "method_type",
+            Takes::StructColumns => "struct_columns",
+            Takes::ProgressHook => "progress_hook",
+            Takes::Theme => "theme",
+            Takes::Calcs => "calcs",
+            Takes::ColumnFacts => "column_facts",
+            Takes::Args => "args",
+            Takes::PlainList => "plain_list",
+            Takes::Limits => "limits",
+            Takes::ByColumn => "by_column",
+            Takes::RowIndex => "row_index",
+            Takes::ColumnIndex => "column_index",
+            Takes::Recodes => "recodes",
+            Takes::Types => "types",
+            Takes::FieldType => "field_type",
+            Takes::ColumnType => "column_type",
+            Takes::CharacterType => "character_type",
+            Takes::Condition => "r8_condition",
+            Takes::Posixct => "posixct",
+            Takes::CivilDatetime => "civil_datetime",
+            Takes::CivilSource => "civil_source",
+        }
+    }
+
+    /// The code of the refusal of an argument where a function takes this
+    /// kind: `not_<name>`, such as `not_struct_value`.
+    pub fn code(self) -> String {
+        format!("not_{}", self.name())
+    }
+
+    /// The kind of a refusal of the argument: an argument of the wrong kind,
+    /// or an argument of a declaration, of a dispatched call, or of text
+    /// output.
+    pub fn kind(self) -> super::Kind {
+        use super::Kind;
+        match self {
+            Takes::RFunction | Takes::Function | Takes::Trait | Takes::StructColumns => {
+                Kind::Declaration
+            }
+            Takes::MethodType => Kind::Dispatch,
+            Takes::Layout | Takes::Theme => Kind::Text,
+            Takes::Tabular
+            | Takes::TableType
+            | Takes::Rules
+            | Takes::Rule
+            | Takes::ColumnsList
+            | Takes::ColumnTypes
+            | Takes::ProgressHook
+            | Takes::Calcs
+            | Takes::ColumnFacts
+            | Takes::Args
+            | Takes::Limits
+            | Takes::ByColumn
+            | Takes::RowIndex
+            | Takes::ColumnIndex
+            | Takes::Recodes
+            | Takes::Types
+            | Takes::Posixct
+            | Takes::CivilDatetime
+            | Takes::CivilSource => Kind::Argument,
+            Takes::PlainList => Kind::Value,
+            _ => Kind::Type,
+        }
+    }
+
+    /// What the function takes, as the line Expected states it.
+    pub fn phrase(self) -> &'static str {
+        match self {
+            Takes::Type | Takes::MethodType => "an R8 type object",
+            Takes::StructType | Takes::StructColumns => "an R8 struct type object",
+            Takes::StructTypeOrValue => "an R8 struct type object or a value of one",
+            Takes::StructValue => "a value of an R8 struct",
+            Takes::EnumValue => "a value of an R8 enum",
+            Takes::Value => "an R8 value",
+            Takes::TypedFunction => "a typed function of new_function()",
+            Takes::TypedFunctions => "a list of typed functions of new_function()",
+            Takes::RFunction => {
+                "a function written in R, such as function(x = arg(type_double())) x"
+            }
+            Takes::Function => "a function",
+            Takes::Trait => "a trait object of new_trait()",
+            Takes::GenericOrTrait => "a generic of generic() or a trait object",
+            Takes::NamedFields => "a list of fields, each named once",
+            Takes::Context => "a named list of the values of context fields",
+            Takes::Table => "an R8 table (a value of a type that implements `R8::Table`)",
+            Takes::Raven => "a raven, a value of `R8::Raven`, such as r8to_raven(data)",
+            Takes::Tabular => {
+                "a data frame or an R8 table (a value of a type that implements `R8::Tabular`)"
+            }
+            Takes::TableType => "a table type, an R8 table type object or type_table()",
+            Takes::Rules => "a list of rules, such as list(rule(age >= 0))",
+            Takes::Layout => "an R8 value, a list, or a data frame",
+            Takes::Rule => "a rule, such as rule(age >= 18)",
+            Takes::ColumnsList => "a named list, such as list(bmi = w / h^2)",
+            Takes::ColumnTypes => {
+                "a named list of column types by column, such as list(ratio = type_option(type_double()))"
+            }
+            Takes::Schema => "an R8 type, a typed function of new_function(), or an R8 value",
+            Takes::Json => {
+                "an R8 value, an R8 type, a field type, or a typed function of new_function()"
+            }
+            Takes::JsonSchema => "an R8 type or a typed function of new_function()",
+            Takes::ProgressHook => {
+                "NULL or a list of the functions `begin`, `update`, and `end`, and optionally `message` and `stages`"
+            }
+            Takes::Theme => "a theme of r8theme()",
+            Takes::Calcs => "a named list of calc() values, such as list(n = calc(n()))",
+            Takes::ColumnFacts => {
+                "a character vector named by columns, such as c(age = \"years\"), with NA to remove a fact"
+            }
+            Takes::Args => {
+                "a named list of the constant arguments of every call, such as args = list(trim = 0.2)"
+            }
+            Takes::PlainList => "a plain list of one new value per field, such as list(v, w)",
+            Takes::Limits => "a value of limits(), such as limits(below = 0.5)",
+            Takes::ByColumn => "a list named by the names of columns, each name once",
+            Takes::RowIndex => {
+                "positions of rows, a logical vector of one value for each row, or one rule()"
+            }
+            Takes::ColumnIndex => {
+                "names of columns, their positions, or a logical vector of one value for each column"
+            }
+            Takes::Recodes => "values named by their texts, such as c(\"<0.1\" = 0.1)",
+            Takes::Types => {
+                "a named list of field types by column, such as r8infer() gives in `$types`"
+            }
+            Takes::FieldType => {
+                "a field type: a type_*() call, such as type_double(), or an R8 type object"
+            }
+            Takes::ColumnType => {
+                "a column type: a scalar, a factor, or type_option() of one, such as type_r_double() or type_factor(c(\"lo\", \"hi\"))"
+            }
+            Takes::CharacterType => {
+                "a character type, type_character(), such as type_character(pattern = \"^[a-z]+$\")"
+            }
+            Takes::Condition => {
+                "the condition of an R8 error or warning, such as tryCatch(f(), error = identity) gives"
+            }
+            Takes::Posixct => {
+                "a POSIXct, date-times of R, such as as.POSIXct(\"2026-01-31 10:00\", tz = \"UTC\")"
+            }
+            Takes::CivilDatetime => {
+                "an r8_civil_datetime, civil date-times, such as r8as_civil(\"2026-01-31 10:00\")"
+            }
+            Takes::CivilSource => {
+                "the texts of civil date-times, such as \"2026-01-31 10:00\", a POSIXct, or an r8_civil_datetime"
+            }
+        }
+    }
+
+    /// The kind as the headline names it, after `not`: `a struct type`.
+    pub fn noun(self) -> &'static str {
+        match self {
+            Takes::Type | Takes::MethodType => "a type",
+            Takes::StructType | Takes::StructColumns => "a struct type",
+            Takes::StructTypeOrValue => "a struct type or a struct value",
+            Takes::StructValue => "a struct value",
+            Takes::EnumValue => "an enum value",
+            Takes::Value => "an R8 value",
+            Takes::TypedFunction => "a typed function",
+            Takes::TypedFunctions => "a list of typed functions",
+            Takes::RFunction => "a function written in R",
+            Takes::Function => "a function",
+            Takes::Trait => "a trait",
+            Takes::GenericOrTrait => "a generic or a trait",
+            Takes::NamedFields => "a list of fields, each named once",
+            Takes::Context => "a named list of context fields",
+            Takes::Table => "an R8 table",
+            Takes::Raven => "a raven",
+            Takes::Tabular => "a data frame or an R8 table",
+            Takes::TableType => "a table type",
+            Takes::Rules => "a list of rules",
+            Takes::Layout => "a value to lay out",
+            Takes::Rule => "a rule",
+            Takes::ColumnsList => "a named list of columns",
+            Takes::ColumnTypes => "a named list of column types",
+            Takes::Schema => "a value with a schema",
+            Takes::Json => "a value with a JSON form",
+            Takes::JsonSchema => "a type with a JSON Schema",
+            Takes::ProgressHook => "a progress hook",
+            Takes::Theme => "a theme",
+            Takes::Calcs => "a named list of calc() values",
+            Takes::ColumnFacts => "a named character vector",
+            Takes::Args => "a named list of arguments",
+            Takes::PlainList => "a plain list",
+            Takes::Limits => "a value of limits()",
+            Takes::ByColumn => "a list by column",
+            Takes::RowIndex => "an index of rows",
+            Takes::ColumnIndex => "an index of columns",
+            Takes::Recodes => "values named by their texts",
+            Takes::Types => "a named list of types",
+            Takes::FieldType => "a field type",
+            Takes::ColumnType => "a column type",
+            Takes::CharacterType => "a character type",
+            Takes::Condition => "an R8 condition",
+            Takes::Posixct => "a POSIXct",
+            Takes::CivilDatetime => "an r8_civil_datetime",
+            Takes::CivilSource => "text, a POSIXct, or an r8_civil_datetime",
+        }
+    }
+}
+
+/// An argument of the wrong kind of object: `` `x` is a list, not a struct
+/// value. [not_struct_value] ``.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WrongKind {
+    /// The argument.
+    pub argument: String,
+    /// What the function takes.
+    pub takes: Takes,
+    /// The argument, as the host describes it.
+    pub received: Received,
+}
+
+impl WrongKind {
+    /// The record, of the kind of what the function takes ([`Takes::kind`]).
+    pub fn record(&self, s: &dyn Syntax) -> super::Diagnostic {
+        let mut d = super::Diagnostic::refusal(self, s);
+        d.kind = self.takes.kind();
+        d
+    }
+}
+
+impl Refusal for WrongKind {
+    fn code(&self) -> String {
+        self.takes.code()
+    }
+    fn kind(&self) -> PairKind {
+        match self.takes.kind() {
+            super::Kind::Argument => PairKind::Argument,
+            _ => PairKind::Type,
+        }
+    }
+    fn headline(&self, s: &dyn Syntax) -> String {
+        let noun = self.received.object.noun();
+        let what = match self.received.object {
+            // "A table" names a data frame and an R8 table alike: the class
+            // and the size tell them apart.
+            Object::Other | Object::Null | Object::Table | Object::Expression => {
+                self.received.words(s)
+            }
+            _ if noun == self.takes.noun() => self.received.words(s),
+            // An R8 table of a named type, for a raven: its type and its size.
+            Object::Value if matches!(self.takes, Takes::Raven) && self.received.rows.is_some() => {
+                self.received.words(s)
+            }
+            // A value of another R8 type, for a table: its type, so that the
+            // headline names what the function does not take.
+            // spec: R8/class-system#r8s-own-typed-functions
+            Object::Value
+                if matches!(self.takes, Takes::Table | Takes::Tabular | Takes::Raven)
+                    && self.received.class.is_some() =>
+            {
+                self.received.words(s)
+            }
+            _ => noun.to_string(),
+        };
+        // An argument that names a part of one, such as `types$ratio`, is an
+        // expression of the host, written as the host gave it.
+        let argument = if self.argument.contains(['$', '[']) {
+            format!("`{}`", self.argument)
+        } else {
+            s.name(&self.argument)
+        };
+        format!("{argument} is {what}, not {}.", self.takes.noun())
+    }
+    fn expected(&self, _s: &dyn Syntax) -> String {
+        self.takes.phrase().to_string()
+    }
+    fn received(&self) -> Received {
+        self.received.clone()
+    }
+    fn suggestions(&self, _s: &dyn Syntax) -> Vec<Suggestion> {
+        use Takes as T;
+        let x = || reference(&self.argument);
+        let object = self.received.object;
+        let class = self.received.class.as_deref().unwrap_or_default();
+        let short = super::call::short_name(class);
+        let table = object == Object::Table;
+        let list = object == Object::List;
+        let function = object == Object::Function;
+        let of_list = || splice("R8::Raven", x());
+        let typed = || Suggestion::call(call("R8::new_function", &[]), "declares a typed function");
+        let one = |c: serde_json::Value, gloss: &str| vec![Suggestion::call(c, gloss)];
+        match self.takes {
+            T::Raven if table || (object == Object::Value && self.received.rows.is_some()) => one(
+                call("R8::to_raven", &[("x", x())]),
+                "gives a raven of the table's columns",
+            ),
+            T::Type | T::StructType | T::StructTypeOrValue | T::MethodType | T::StructColumns
+                if object == Object::Value =>
+            {
+                one(
+                    call("R8::schema", &[("x", x())]),
+                    "gives the type of a value",
+                )
+            }
+            T::Value | T::StructValue | T::EnumValue if object == Object::Type => {
+                vec![Suggestion::words(format!(
+                    "construct a value with its type object, such as `{short}(...)`"
+                ))]
+            }
+            T::Value | T::Table if table => one(
+                call("R8::to_raven", &[("x", x())]),
+                "makes a raven, an R8 table, of a data frame",
+            ),
+            T::Value | T::Table | T::Tabular if list => one(
+                of_list(),
+                "makes a raven, an R8 table, of a named list of columns",
+            ),
+            T::Tabular if object == Object::Matrix => one(
+                call("as.data.frame", &[("x", x())]),
+                "gives a data frame of a matrix",
+            ),
+            T::ColumnsList if table || self.received.rows.is_some() => one(
+                call("as.list", &[("x", x())]),
+                "gives the named list of its columns",
+            ),
+            // R's class of a rule.
+            T::Rules if class == "r8_rule" => one(
+                serde_json::Value::Array(vec![x()]),
+                "gives a list of one rule",
+            ),
+            // R's class of a rule.
+            T::TableType if list || class == "r8_rule" => {
+                vec![Suggestion::words("give rules as `rules`, a list of rules")]
+            }
+            T::TypedFunction | T::TypedFunctions | T::Schema | T::Json | T::JsonSchema
+                if function =>
+            {
+                vec![typed()]
+            }
+            T::TypedFunctions if object == Object::TypedFunction => one(
+                call("list", &[("x", x())]),
+                "gives a list of the typed function",
+            ),
+            T::Schema if table => one(
+                call("R8::schema", &[("x", call("R8::to_raven", &[("x", x())]))]),
+                "gives the schema of its columns",
+            ),
+            T::Schema if list => one(
+                call("R8::schema", &[("x", of_list())]),
+                "gives the schema of its columns",
+            ),
+            T::Json if table => one(
+                call("R8::to_json", &[("x", call("R8::to_raven", &[("x", x())]))]),
+                "writes it as a table",
+            ),
+            T::Json if list => one(
+                call("R8::to_json", &[("x", of_list())]),
+                "writes it as a table",
+            ),
+            T::JsonSchema if table || object == Object::Value => one(
+                call(
+                    "R8::new_table_type",
+                    &[
+                        ("name", hole("the type's name")),
+                        ("columns", call("R8::schema", &[("x", x())])),
+                    ],
+                ),
+                "declares the type of a table first",
+            ),
+            // An instant and a civil date-time convert only in a zone.
+            // spec: R8/class-system#values-in-r
+            T::Posixct if class == "r8_civil_datetime" => one(
+                call(
+                    "R8::as_instant",
+                    &[("x", x()), ("zone", hole("a zone, such as \"UTC\""))],
+                ),
+                "gives the instants at which a zone's clocks read the civil date-times",
+            ),
+            T::CivilDatetime if class == "POSIXct" => one(
+                call(
+                    "R8::as_civil",
+                    &[("x", x()), ("zone", hole("a zone, such as \"UTC\""))],
+                ),
+                "gives the civil date-times that a zone's clocks read at the instants",
+            ),
+            T::CivilDatetime if object == Object::Text => one(
+                call("R8::as_civil", &[("x", x())]),
+                "reads the texts as civil date-times",
+            ),
+            T::JsonSchema if object == Object::FieldType => one(
+                call(
+                    "R8::new_table_type",
+                    &[("name", hole("the type's name")), ("columns", x())],
+                ),
+                "declares a type of it first",
+            ),
+            _ => Vec::new(),
+        }
+    }
+}
+
+/// What a table constructor got as its one argument without a name.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OneArgument {
+    /// A table, or another value that gives named columns.
+    Table,
+    /// A list.
+    List,
+    /// A matrix.
+    Matrix,
+    /// Another value, a column without a name.
+    Column,
+}
+
+/// A table constructor given one argument without a name: `Raven(iris)`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RavenInput {
+    /// The constructor's type, by its qualified name, such as `R8::Raven`.
+    pub constructor: String,
+    /// What the argument is.
+    pub argument: OneArgument,
+    /// The argument, as the host describes it.
+    pub received: Received,
+}
+
+impl RavenInput {
+    fn raven(&self) -> bool {
+        self.constructor == "R8::Raven"
+    }
+}
+
+impl Refusal for RavenInput {
+    fn code(&self) -> String {
+        match self.argument {
+            OneArgument::Table => "raven_one_table",
+            OneArgument::List => "raven_one_list",
+            OneArgument::Matrix => "raven_one_matrix",
+            OneArgument::Column => "raven_unnamed_column",
+        }
+        .to_string()
+    }
+    fn kind(&self) -> PairKind {
+        PairKind::Value
+    }
+    fn headline(&self, _s: &dyn Syntax) -> String {
+        match self.argument {
+            OneArgument::Table => "One argument is a table, not a column.",
+            OneArgument::List => "One argument is a list, not a column.",
+            OneArgument::Matrix => "One argument is a matrix, not a column.",
+            OneArgument::Column => "The column has no name.",
+        }
+        .to_string()
+    }
+    fn expected(&self, s: &dyn Syntax) -> String {
+        format!(
+            "columns by name, such as {}",
+            s.call(&call(&self.constructor, &[("a", json!([1, 2]))]))
+        )
+    }
+    fn received(&self) -> Received {
+        self.received.clone()
+    }
+    fn suggestions(&self, _s: &dyn Syntax) -> Vec<Suggestion> {
+        let convert = |x: serde_json::Value| {
+            if self.raven() {
+                call("R8::to_raven", &[("x", x)])
+            } else {
+                call(
+                    "R8::convert",
+                    &[("x", x), ("type", type_object(&self.constructor))],
+                )
+            }
+        };
+        match self.argument {
+            OneArgument::Table => vec![Suggestion::call(
+                convert(reference("x")),
+                "converts a data frame or a table",
+            )],
+            OneArgument::List => vec![Suggestion::call(
+                splice(&self.constructor, reference("x")),
+                "takes a named list of columns",
+            )],
+            OneArgument::Matrix => vec![Suggestion::call(
+                convert(call("as.data.frame", &[("x", reference("x"))])),
+                "converts a matrix",
+            )],
+            OneArgument::Column => Vec::new(),
+        }
+    }
+    fn function(&self) -> Option<String> {
+        Some(self.constructor.clone())
+    }
+}
+
+/// An index of the fields of a value, or of the columns of a table, by
+/// position, where they are read and replaced by name.
+#[derive(Debug, Clone, PartialEq)]
+pub struct NotByName {
+    /// The value, as the caller's code names it, or `x`.
+    pub of: String,
+    /// The operator, `[[` or `[`.
+    pub op: String,
+    /// The rest of the call, such as ` <- value`; empty for a read.
+    pub then: String,
+    /// The names of the fields or the columns.
+    pub fields: Vec<String>,
+    /// The index where it is numeric: each element and its text.
+    pub positions: Vec<(Option<f64>, String)>,
+    /// Whether the value is a table.
+    pub table: bool,
+    /// The index, as the host describes it.
+    pub received: Received,
+}
+
+impl NotByName {
+    /// The part that the index names: `field` or `column`.
+    fn part(&self) -> &'static str {
+        if self.table { "column" } else { "field" }
+    }
+
+    /// Whether the index reads one part.
+    fn one(&self) -> bool {
+        self.op == "[["
+    }
+
+    /// The call by the names `names`, in the host's syntax.
+    fn call(&self, names: &[String], s: &dyn Syntax) -> String {
+        let quoted: Vec<String> = names
+            .iter()
+            .map(|n| s.lit(&crate::problem::Lit::Str(n.clone())))
+            .collect();
+        let quoted = quoted.join(", ");
+        let index = if self.one() || names.len() == 1 {
+            quoted
+        } else {
+            format!("c({quoted})")
+        };
+        let close = if self.one() { "]]" } else { "]" };
+        format!("{}{}{index}{close}{}", self.of, self.op, self.then)
+    }
+
+    /// The parts that the positions name, where each is a whole number among
+    /// the parts, at most five.
+    fn named(&self) -> Option<Vec<String>> {
+        let n = self.fields.len() as f64;
+        let whole = !self.positions.is_empty()
+            && self.positions.len() <= 5
+            && (!self.one() || self.positions.len() == 1)
+            && self
+                .positions
+                .iter()
+                .all(|(v, _)| v.is_some_and(|v| v == v.trunc() && v >= 1.0 && v <= n));
+        whole.then(|| {
+            self.positions
+                .iter()
+                .map(|(v, _)| self.fields[v.unwrap_or(1.0) as usize - 1].clone())
+                .collect()
+        })
+    }
+}
+
+impl Refusal for NotByName {
+    fn code(&self) -> String {
+        "not_by_name".to_string()
+    }
+    fn kind(&self) -> PairKind {
+        PairKind::Argument
+    }
+    fn headline(&self, _s: &dyn Syntax) -> String {
+        let verb = if self.then.is_empty() {
+            "read"
+        } else {
+            "replaced"
+        };
+        if self.one() {
+            format!("A {} is {verb} by name.", self.part())
+        } else {
+            let mut parts = format!("{}s", self.part());
+            parts.replace_range(..1, &parts[..1].to_uppercase());
+            format!("{parts} are {verb} by name.")
+        }
+    }
+    fn expected(&self, s: &dyn Syntax) -> String {
+        let what = if self.one() {
+            format!("the name of a {}", self.part())
+        } else {
+            format!("names of {}s", self.part())
+        };
+        let n = self.fields.len();
+        if n == 0 {
+            return format!("{what}; `{}` has none", self.of);
+        }
+        let mut listed: Vec<String> = self.fields.iter().take(8).map(|f| s.name(f)).collect();
+        if n > 8 {
+            listed.push(format!("and {} others", n - 8));
+        }
+        format!("{what}: {}", listed.join(", "))
+    }
+    fn received(&self) -> Received {
+        self.received.clone()
+    }
+    fn suggestions(&self, s: &dyn Syntax) -> Vec<Suggestion> {
+        let mut out = Vec::new();
+        match self.named() {
+            Some(names) => {
+                let positions: Vec<&str> = self.positions.iter().map(|(_, t)| t.as_str()).collect();
+                let which = if names.len() == 1 {
+                    format!("{} {} is {}", self.part(), positions[0], s.name(&names[0]))
+                } else {
+                    let quoted: Vec<String> = names.iter().map(|n| s.name(n)).collect();
+                    format!(
+                        "{}s {} are {}",
+                        self.part(),
+                        positions.join(", "),
+                        quoted.join(", ")
+                    )
+                };
+                out.push(Suggestion::words(format!(
+                    "write {}: {which}",
+                    self.call(&names, s)
+                )));
+            }
+            None if self.fields.is_empty() => {}
+            None => {
+                let shown: Vec<String> = if self.one() {
+                    vec![self.fields[0].clone()]
+                } else {
+                    self.fields.iter().take(2).cloned().collect()
+                };
+                out.push(Suggestion::words(format!(
+                    "write the names, as in {}",
+                    self.call(&shown, s)
+                )));
+            }
+        }
+        if self.then.is_empty() {
+            out.push(Suggestion::words(format!(
+                "list the {} names with names({})",
+                self.part(),
+                self.of
+            )));
+        }
+        out
+    }
+}
+
+/// A name that is not a column of a table.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UnknownColumn {
+    /// The name.
+    pub name: String,
+    /// The table's columns.
+    pub columns: Vec<String>,
+    /// The name, as the host describes it.
+    pub received: Received,
+}
+
+/// The most columns that the line Expected lists.
+const LISTED_COLUMNS: usize = 8;
+
+impl Refusal for UnknownColumn {
+    fn code(&self) -> String {
+        "unknown_column".to_string()
+    }
+    fn kind(&self) -> PairKind {
+        PairKind::Value
+    }
+    fn headline(&self, s: &dyn Syntax) -> String {
+        format!("{} is not a column of the table.", s.name(&self.name))
+    }
+    fn expected(&self, s: &dyn Syntax) -> String {
+        let n = self.columns.len();
+        match n {
+            0 => "a column; the table has none".to_string(),
+            1 => format!("the column {}", s.name(&self.columns[0])),
+            _ if n <= LISTED_COLUMNS => {
+                let names: Vec<String> = self.columns.iter().map(|c| s.name(c)).collect();
+                format!("one of the columns {}", or_list(&names))
+            }
+            _ => format!(
+                "one of the {} columns of the table",
+                crate::message::grouped(n as u64)
+            ),
+        }
+    }
+    fn received(&self) -> Received {
+        self.received.clone()
+    }
+    fn suggestions(&self, s: &dyn Syntax) -> Vec<Suggestion> {
+        crate::name::nearest(&self.name, self.columns.iter().map(String::as_str))
+            .map(|near| {
+                vec![Suggestion::words(format!(
+                    "use the column {}, whose name is nearest",
+                    s.name(near)
+                ))]
+            })
+            .unwrap_or_default()
+    }
+}
+
+/// The table functions whose changes `preview(call)` gives, by qualified name.
+pub const PREVIEWED: [&str; 8] = [
+    "R8::rename",
+    "R8::clean_names",
+    "R8::select",
+    "R8::drop",
+    "R8::set",
+    "R8::map",
+    "R8::summarize",
+    "R8::filter",
+];
+
+/// An argument of `preview()` that is not a call of a table function whose
+/// changes it gives ([`PREVIEWED`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PreviewCall {
+    /// The argument, as the host describes it.
+    pub received: Received,
+}
+
+impl Refusal for PreviewCall {
+    fn code(&self) -> String {
+        "preview_call".to_string()
+    }
+    fn kind(&self) -> PairKind {
+        PairKind::Argument
+    }
+    fn headline(&self, s: &dyn Syntax) -> String {
+        format!(
+            "{} takes a call of a table function.",
+            s.call(&call("R8::preview", &[]))
+        )
+    }
+    fn expected(&self, s: &dyn Syntax) -> String {
+        let calls: Vec<String> = PREVIEWED.iter().map(|f| s.call(&call(f, &[]))).collect();
+        format!("a call of {}", or_list(&calls))
+    }
+    fn received(&self) -> Received {
+        self.received.clone()
+    }
+    fn suggestions(&self, s: &dyn Syntax) -> Vec<Suggestion> {
+        vec![Suggestion::call(
+            call(
+                "R8::preview",
+                &[(
+                    "call",
+                    call(
+                        "R8::rename",
+                        &[
+                            ("x", reference("x")),
+                            ("from", serde_json::Value::from("a")),
+                            ("to", serde_json::Value::from("b")),
+                        ],
+                    ),
+                )],
+            ),
+            format!(
+                "gives what the call would change; {} gives how a call runs",
+                s.call(&call("R8::explain", &[]))
+            ),
+        )]
+    }
+    fn function(&self) -> Option<String> {
+        Some("R8::preview".to_string())
+    }
+}
+
+/// An empty string where a function takes the path of a file.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EmptyPath {
+    /// The argument.
+    pub argument: String,
+    /// The argument, as the host describes it.
+    pub received: Received,
+}
+
+impl Refusal for EmptyPath {
+    fn code(&self) -> String {
+        "path_empty".to_string()
+    }
+    fn kind(&self) -> PairKind {
+        PairKind::Argument
+    }
+    fn headline(&self, s: &dyn Syntax) -> String {
+        format!("{} is an empty string, not a path.", s.name(&self.argument))
+    }
+    fn expected(&self, _s: &dyn Syntax) -> String {
+        "the path of a file".to_string()
+    }
+    fn received(&self) -> Received {
+        self.received.clone()
+    }
+}
+
+/// Items separated by commas, the last after `or`.
+fn or_list(items: &[String]) -> String {
+    match items {
+        [] => String::new(),
+        [a] => a.clone(),
+        [a, b] => format!("{a} or {b}"),
+        _ => format!(
+            "{}, or {}",
+            items[..items.len() - 1].join(", "),
+            items[items.len() - 1]
+        ),
+    }
+}
+
+/// A declaration that leaves structs stale, which extend an earlier
+/// declaration of the declared type.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LeavesStale {
+    /// The declared type, by its qualified name.
+    pub qname: String,
+    /// The stale structs, by their qualified names.
+    pub stale: Vec<String>,
+}
+
+impl Condition for LeavesStale {
+    fn code(&self) -> String {
+        "declaration_leaves_stale".to_string()
+    }
+    fn kind(&self) -> StateKind {
+        StateKind::Stale
+    }
+    fn severity(&self) -> Severity {
+        Severity::Warning
+    }
+    fn headline(&self, _s: &dyn Syntax) -> String {
+        let stale: Vec<String> = self.stale.iter().map(|n| format!("`{n}`")).collect();
+        format!(
+            "The declaration of `{}` leaves {} stale: {} an earlier declaration.",
+            self.qname,
+            and_list(&stale),
+            if self.stale.len() == 1 {
+                "it extends"
+            } else {
+                "each extends"
+            }
+        )
+    }
+    fn suggestions(&self, _s: &dyn Syntax) -> Vec<Suggestion> {
+        let stale: Vec<String> = self.stale.iter().map(|n| format!("`{n}`")).collect();
+        vec![Suggestion::words(format!(
+            "declare {} again, parent before child",
+            and_list(&stale)
+        ))]
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::diagnostic::Diagnostic;
+    use crate::problem::Neutral;
+
+    #[test]
+    fn an_argument_of_the_wrong_kind_reads_as_a_record() {
+        let f = WrongKind {
+            argument: "type".into(),
+            takes: Takes::StructType,
+            received: Received {
+                class: Some("demo::Point".into()),
+                ..Received::of(Object::Value)
+            },
+        };
+        assert_eq!(
+            f.record(&Neutral).render(&Neutral),
+            "`type` is a value, not a struct type. [not_struct_type]\n  \
+             Expected:   an R8 struct type object\n  \
+             Received:   a value of `demo::Point`\n  \
+             Suggestion: schema(type) gives the type of a value"
+        );
+        let f = WrongKind {
+            argument: "x".into(),
+            takes: Takes::StructValue,
+            received: Received {
+                length: Some(3),
+                ..Received::of(Object::List)
+            },
+        };
+        let d = f.record(&Neutral);
+        assert_eq!(d.kind, crate::diagnostic::Kind::Type);
+        assert_eq!(
+            d.render(&Neutral),
+            "`x` is a list, not a struct value. [not_struct_value]\n  \
+             Expected:   a value of an R8 struct\n  \
+             Received:   a list of 3 elements"
+        );
+        let f = WrongKind {
+            argument: "x".into(),
+            takes: Takes::Tabular,
+            received: Received {
+                class: Some("factor".into()),
+                ..Received::of(Object::Other)
+            },
+        };
+        assert_eq!(
+            f.headline(&Neutral),
+            "`x` is an object of class `factor`, not a data frame or an R8 table."
+        );
+        assert_eq!(f.record(&Neutral).kind, crate::diagnostic::Kind::Argument);
+        // An argument that names a part of one is written as the host gave
+        // it, in R's syntax too.
+        let f = WrongKind {
+            argument: "types$ratio".into(),
+            takes: Takes::ColumnType,
+            received: Received::of(Object::Number),
+        };
+        for s in [&Neutral as &dyn Syntax, &crate::problem::RSyntax] {
+            assert_eq!(
+                f.headline(s),
+                "`types$ratio` is a number, not a column type."
+            );
+        }
+    }
+
+    /// Each kind of argument has its code, `not_` and its name, and a name that
+    /// reads back as the kind.
+    #[test]
+    fn each_kind_of_argument_has_its_code() {
+        for t in Takes::ALL {
+            assert_eq!(Takes::from_key(t.name()), Some(t));
+            assert_eq!(t.code(), format!("not_{}", t.name()));
+        }
+    }
+
+    #[test]
+    fn a_table_for_a_column_suggests_its_conversion() {
+        let f = RavenInput {
+            constructor: "R8::Raven".into(),
+            argument: OneArgument::Table,
+            received: Received {
+                class: Some("data.frame".into()),
+                rows: Some(150),
+                columns: Some(5),
+                ..Received::of(Object::Table)
+            },
+        };
+        assert_eq!(
+            Diagnostic::refusal(&f, &Neutral).function.as_deref(),
+            Some("R8::Raven")
+        );
+        assert_eq!(
+            Diagnostic::refusal(&f, &Neutral).render(&Neutral),
+            "One argument is a table, not a column. [raven_one_table]\n  \
+             Expected:   columns by name, such as Raven(a = [1, 2])\n  \
+             Received:   a `data.frame` of 150 rows and 5 columns\n  \
+             Suggestion: to_raven(x) converts a data frame or a table"
+        );
+    }
+
+    #[test]
+    fn an_unknown_column_names_the_nearest() {
+        let f = UnknownColumn {
+            name: "agee".into(),
+            columns: vec!["age".into(), "sex".into(), "bmi".into()],
+            received: Received {
+                length: Some(1),
+                text: Some("agee".into()),
+                ..Received::of(Object::Text)
+            },
+        };
+        assert_eq!(
+            Diagnostic::refusal(&f, &Neutral).render(&Neutral),
+            "`agee` is not a column of the table. [unknown_column]\n  \
+             Expected:   one of the columns `age`, `sex`, or `bmi`\n  \
+             Received:   the text \"agee\"\n  \
+             Suggestion: use the column `age`, whose name is nearest"
+        );
+    }
+
+    #[test]
+    fn a_stale_struct_is_a_warning_with_its_action() {
+        let f = LeavesStale {
+            qname: "demo::A".into(),
+            stale: vec!["demo::B".into()],
+        };
+        let d = Diagnostic::condition(&f, &Neutral);
+        assert_eq!(d.severity, Severity::Warning);
+        assert_eq!(
+            d.render(&Neutral),
+            "The declaration of `demo::A` leaves `demo::B` stale: it extends an earlier declaration. [declaration_leaves_stale]\n  \
+             Suggestion: declare `demo::B` again, parent before child"
+        );
+    }
+
+    /// The suggested calls of the records, in the neutral syntax.
+    #[test]
+    fn writes_the_suggested_calls_in_the_neutral_syntax() {
+        let table = |argument, constructor: &str| RavenInput {
+            constructor: constructor.into(),
+            argument,
+            received: Received::of(Object::Table),
+        };
+        let calls = |f: &dyn Refusal| -> Vec<String> {
+            f.suggestions(&Neutral)
+                .iter()
+                .map(|s| s.text(&Neutral))
+                .collect()
+        };
+        assert_eq!(
+            calls(&table(OneArgument::List, "R8::Raven")),
+            ["Raven(...x) takes a named list of columns"]
+        );
+        assert_eq!(
+            calls(&table(OneArgument::Matrix, "R8::Raven")),
+            ["to_raven(as.data.frame(x)) converts a matrix"]
+        );
+        assert_eq!(
+            calls(&table(OneArgument::Table, "demo::Vitals")),
+            ["convert(x, type = Vitals) converts a data frame or a table"]
+        );
+    }
+}

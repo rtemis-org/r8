@@ -66,6 +66,25 @@ pub enum BuildError {
     Pattern {
         /// The pattern.
         pattern: String,
+        /// The error of the regular expression's parser, its last line.
+        error: String,
+    },
+    /// A zone that the bundled IANA database does not name, spelled as it
+    /// spells it.
+    Zone {
+        /// The zone as given.
+        zone: String,
+        /// The database's nearest name.
+        nearest: Option<String>,
+    },
+    /// `type_factor()` without `levels`.
+    LevelsMissing,
+    /// `type_factor()` of no levels.
+    LevelsEmpty,
+    /// `type_factor()` whose levels name one level twice.
+    LevelDuplicate {
+        /// The level given twice.
+        level: String,
     },
     /// The smallest length is above the largest.
     LengthOrder,
@@ -80,6 +99,8 @@ pub enum BuildError {
     /// An array literal in a rule that holds an operand other than a
     /// constant.
     ArrayLiteral,
+    /// `c()` in a rule holds `NA`, which is missing for every value.
+    ArrayMissing,
     /// The variant operand of `is_variant()` that is not a string.
     VariantName,
     /// A list of strings that is not a character vector.
@@ -188,10 +209,23 @@ impl fmt::Display for BuildError {
             BuildError::NotFinite { arg } => write!(f, "`{arg}` holds finite numbers."),
             BuildError::NotOneString { arg } => write!(f, "`{arg}` is one string."),
             BuildError::MissingString { arg } => write!(f, "`{arg}` holds no missing string."),
-            BuildError::Pattern { pattern } => write!(
+            BuildError::Pattern { pattern, .. } => write!(
                 f,
                 "`pattern` is a regular expression in Rust `regex` syntax; \"{pattern}\" does not compile."
             ),
+            BuildError::Zone { zone, .. } => write!(
+                f,
+                "`zone` is a name of the IANA time zone database, spelled as it spells it; \"{zone}\" is none."
+            ),
+            BuildError::LevelsMissing => f.write_str(
+                "`levels` states a factor's levels in order; type_factor_open() declares a factor whose levels each value carries.",
+            ),
+            BuildError::LevelsEmpty => f.write_str(
+                "`levels` holds at least one level: a factor of no levels admits no value.",
+            ),
+            BuildError::LevelDuplicate { level } => {
+                write!(f, "`levels` names each level once; \"{level}\" is given twice.")
+            }
             BuildError::LengthOrder => f.write_str("`min_length` is at most `max_length`."),
             BuildError::Keys => f.write_str("`keys` is a type_character()."),
             BuildError::ComputeContext => f.write_str(
@@ -202,9 +236,12 @@ impl fmt::Display for BuildError {
             ),
             BuildError::InfiniteConstant => f.write_str("A number in a rule is finite."),
             BuildError::ArrayLiteral => f.write_str("c() in a rule holds literal values."),
+            BuildError::ArrayMissing => f.write_str(
+                "c() in a rule holds no NA, which is missing for every value; is.na() tests a missing value.",
+            ),
             BuildError::NotStrings { arg } => write!(f, "`{arg}` is a character vector."),
             BuildError::NotFieldType => f.write_str(
-                "A field type is a type_*(), vec(), option(), btree_map(), or index_map() call, or an R8 type.",
+                "A field type is a type_*(), type_vec(), type_option(), type_btree_map(), or type_index_map() call, or an R8 type.",
             ),
             BuildError::RuleId => f.write_str("A rule's `id` is an R8 name, such as \"COST_MAX\"."),
             BuildError::RuleMessage => f.write_str("A rule's `message` is one non-empty string."),
@@ -353,8 +390,9 @@ pub fn logical() -> FieldType {
     FieldType::Logical
 }
 
-/// `type_integer(min, max, exclusive_min, exclusive_max, values)`.
-pub fn integer(bounds: Bounds, values: Option<&[f64]>) -> Built<FieldType> {
+/// `type_integer(min, max, exclusive_min, exclusive_max, values,
+/// whole_doubles)`. spec: R8/class-system#ir-document
+pub fn integer(bounds: Bounds, values: Option<&[f64]>, whole_doubles: bool) -> Built<FieldType> {
     let b = bounds.checked()?;
     let w = |x: Option<f64>, arg| x.map(|v| whole_i32(v, arg)).transpose();
     let lower = side(
@@ -378,15 +416,18 @@ pub fn integer(bounds: Bounds, values: Option<&[f64]>) -> Built<FieldType> {
         lower,
         upper,
         values,
+        whole_doubles,
     }))
 }
 
-/// `type_double(min, max, exclusive_min, exclusive_max, infinite, nan, values)`.
+/// `type_double(min, max, exclusive_min, exclusive_max, infinite, nan, values,
+/// integers)`. spec: R8/class-system#ir-document
 pub fn double(
     bounds: Bounds,
     infinite: bool,
     nan: bool,
     values: Option<&[f64]>,
+    integers: bool,
 ) -> Built<FieldType> {
     let b = bounds.checked()?;
     let lower = side(b.min, b.exclusive_min, ("min", "exclusive_min"))?;
@@ -400,6 +441,7 @@ pub fn double(
         infinite,
         nan,
         values: values.map(Box::from),
+        integers,
     }))
 }
 
@@ -411,6 +453,7 @@ pub fn character_type(pattern: Option<&str>, values: Option<Vec<String>>) -> Bui
     {
         return Err(BuildError::Pattern {
             pattern: p.to_string(),
+            error: pattern_error(p),
         });
     }
     Ok(CharacterType {
@@ -419,16 +462,95 @@ pub fn character_type(pattern: Option<&str>, values: Option<Vec<String>>) -> Bui
     })
 }
 
+/// The error of the regular expression's parser for `pattern`, its last line
+/// without the prefix `error: `, such as `unclosed group`.
+pub fn pattern_error(pattern: &str) -> String {
+    regex::Regex::new(pattern)
+        .err()
+        .map(|e| {
+            let text = e.to_string();
+            let last = text.lines().last().unwrap_or_default().trim().to_string();
+            last.strip_prefix("error: ").unwrap_or(&last).to_string()
+        })
+        .unwrap_or_default()
+}
+
 /// `type_character(pattern, values)`.
 pub fn character(pattern: Option<&str>, values: Option<Vec<String>>) -> Built<FieldType> {
     character_type(pattern, values).map(FieldType::Character)
 }
 
-/// `type_factor(levels, ordered)`.
-pub fn factor(levels: Option<Vec<String>>, ordered: bool) -> FieldType {
-    FieldType::Factor {
-        levels: levels.map(|v| v.into_iter().map(String::into_boxed_str).collect()),
+/// `type_factor(levels, ordered)`: the levels in order, at least one
+/// ([`BuildError::LevelsEmpty`]) and each distinct
+/// ([`BuildError::LevelDuplicate`]), as the declaration checks require of a
+/// document's factor (`factor_no_levels`, `duplicate_level`).
+/// spec: R8/class-system#ir-document
+pub fn factor(levels: Vec<String>, ordered: bool) -> Built<FieldType> {
+    factor_of(
+        levels.into_iter().map(String::into_boxed_str).collect(),
         ordered,
+    )
+}
+
+/// [`factor`] of levels held as boxed strings, as a host reads them from a
+/// vector, with the same checks.
+pub fn factor_of(levels: Box<[Box<str>]>, ordered: bool) -> Built<FieldType> {
+    if levels.is_empty() {
+        return Err(BuildError::LevelsEmpty);
+    }
+    if let Some(k) = repeated_level(&levels) {
+        return Err(BuildError::LevelDuplicate {
+            level: levels[k].to_string(),
+        });
+    }
+    Ok(FieldType::Factor { levels, ordered })
+}
+
+/// The position of the first level of `levels` that repeats an earlier one.
+/// The sorted references settle that no level repeats without hashing a
+/// text; a repeat is then found in order.
+fn repeated_level(levels: &[Box<str>]) -> Option<usize> {
+    let mut sorted: Vec<&str> = levels.iter().map(|l| &**l).collect();
+    sorted.sort_unstable();
+    if sorted.windows(2).all(|w| w[0] != w[1]) {
+        return None;
+    }
+    let mut seen = std::collections::HashSet::with_capacity(levels.len());
+    levels.iter().position(|l| !seen.insert(&**l))
+}
+
+/// `type_factor_open(ordered)`: a factor whose levels each value carries.
+/// spec: R8/class-system#ir-document
+pub fn factor_open(ordered: bool) -> FieldType {
+    FieldType::FactorOpen { ordered }
+}
+
+/// `type_posixct(zone, round_to_microsecond)`: an instant of the zone `zone`,
+/// a name of the bundled IANA database spelled as it spells it
+/// (`zone::is_known()`), or unset where `zone` is `None`;
+/// [`BuildError::Zone`] for another name. spec: R8/class-system#ir-document
+pub fn posixct(zone: Option<&str>, round_to_microsecond: bool) -> Built<FieldType> {
+    match zone {
+        None => Ok(FieldType::Posixct {
+            zone: None,
+            round_to_microsecond,
+        }),
+        Some(z) if crate::zone::is_known(z) => Ok(FieldType::Posixct {
+            zone: Some(z.into()),
+            round_to_microsecond,
+        }),
+        Some(z) => Err(BuildError::Zone {
+            zone: z.to_string(),
+            nearest: crate::zone::nearest(z),
+        }),
+    }
+}
+
+/// `type_posixct_open(round_to_microsecond)`: an instant in any zone, which
+/// keeps its zone. spec: R8/class-system#ir-document
+pub fn posixct_open(round_to_microsecond: bool) -> FieldType {
+    FieldType::PosixctOpen {
+        round_to_microsecond,
     }
 }
 
@@ -635,8 +757,30 @@ pub fn is_constant(x: &Logic) -> bool {
     matches!(x, Logic::Bool(_) | Logic::Number(_) | Logic::String(_))
 }
 
+/// Whether a rule's operand is the missing constant, or arithmetic of constants
+/// of which one is missing, such as `-NA` and `NA + 1`: missing for every value.
+pub fn is_missing_constant(x: &Logic) -> bool {
+    use super::Operator as O;
+    match x {
+        Logic::Null => true,
+        Logic::Call {
+            op: O::Add | O::Sub | O::Mul | O::Div | O::Mod,
+            args,
+            ..
+        } => {
+            args.iter()
+                .all(|a| is_constant(a) || is_missing_constant(a))
+                && args.iter().any(is_missing_constant)
+        }
+        _ => false,
+    }
+}
+
 /// An array literal of a rule, `c(...)`, whose items are constants.
 pub fn array_literal(items: Vec<Logic>) -> Built<Logic> {
+    if items.iter().any(is_missing_constant) {
+        return Err(BuildError::ArrayMissing);
+    }
     if items.iter().all(is_constant) {
         Ok(Logic::Array(items.into_boxed_slice()))
     } else {
@@ -702,16 +846,17 @@ mod tests {
     #[test]
     fn bounds() {
         assert_eq!(
-            double(b(Some(0.0), Some(0.0)), false, false, None)
+            double(b(Some(0.0), Some(0.0)), false, false, None, false)
                 .unwrap_err()
                 .to_string(),
             "`min` and `exclusive_min` bound the same side; give one of them."
         );
         assert_eq!(
-            double(b(Some(f64::INFINITY), None), false, false, None).unwrap_err(),
+            double(b(Some(f64::INFINITY), None), false, false, None, false).unwrap_err(),
             BuildError::NotOneNumber { arg: "min" }
         );
-        let FieldType::Double(d) = double(b(None, Some(0.0)), false, false, None).unwrap() else {
+        let FieldType::Double(d) = double(b(None, Some(0.0)), false, false, None, false).unwrap()
+        else {
             panic!()
         };
         assert_eq!(d.exclusive_min(), Some(0.0));
@@ -721,14 +866,15 @@ mod tests {
     #[test]
     fn integers_are_whole() {
         assert_eq!(
-            integer(b(Some(1.5), None), None).unwrap_err(),
+            integer(b(Some(1.5), None), None, false).unwrap_err(),
             BuildError::NotInteger { arg: "min" }
         );
         assert_eq!(
-            integer(Bounds::default(), Some(&[1.0, -2147483648.0])).unwrap_err(),
+            integer(Bounds::default(), Some(&[1.0, -2147483648.0]), false).unwrap_err(),
             BuildError::NotInteger { arg: "values" }
         );
-        let FieldType::Integer(i) = integer(b(Some(2.0), None), Some(&[2.0, 3.0])).unwrap() else {
+        let FieldType::Integer(i) = integer(b(Some(2.0), None), Some(&[2.0, 3.0]), false).unwrap()
+        else {
             panic!()
         };
         assert_eq!((i.min(), i.values.as_deref()), (Some(2), Some(&[2, 3][..])));
@@ -740,7 +886,8 @@ mod tests {
         assert_eq!(
             character(Some("(a"), None).unwrap_err(),
             BuildError::Pattern {
-                pattern: "(a".into()
+                pattern: "(a".into(),
+                error: "unclosed group".into()
             }
         );
     }

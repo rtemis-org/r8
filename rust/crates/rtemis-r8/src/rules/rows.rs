@@ -56,6 +56,63 @@ pub(super) const NA: u8 = stated(MISSING);
 /// A missing number, a `NaN`.
 pub(super) const NA_NUMBER: f64 = f64::from_bits(crate::abi::NA_DOUBLE_BITS);
 
+/// Why an expression has no value in a row.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Undefined {
+    /// A division by zero, or 0 to a negative power.
+    DivisionByZero,
+    /// `sqrt` of a negative number.
+    NegativeRoot,
+    /// `log` of a number that is not positive.
+    NonPositiveLog,
+    /// A negative number to a power that is not a whole number.
+    NegativePower,
+}
+
+impl Undefined {
+    /// The cause of the state `s` of a cell, one of `STATES`' errors.
+    pub(super) fn of_state(s: u8) -> Undefined {
+        match STATES[s as usize] {
+            ZERO => Undefined::DivisionByZero,
+            ROOT => Undefined::NegativeRoot,
+            LOGARITHM => Undefined::NonPositiveLog,
+            _ => Undefined::NegativePower,
+        }
+    }
+
+    /// The cause's name, such as `division_by_zero`.
+    pub fn name(self) -> &'static str {
+        match self {
+            Undefined::DivisionByZero => "division_by_zero",
+            Undefined::NegativeRoot => "negative_root",
+            Undefined::NonPositiveLog => "non_positive_log",
+            Undefined::NegativePower => "negative_power",
+        }
+    }
+
+    /// The cause of the name `name` ([`Undefined::name`]).
+    pub fn from_name(name: &str) -> Option<Undefined> {
+        [
+            Undefined::DivisionByZero,
+            Undefined::NegativeRoot,
+            Undefined::NonPositiveLog,
+            Undefined::NegativePower,
+        ]
+        .into_iter()
+        .find(|u| u.name() == name)
+    }
+
+    /// The cause in words, such as `division by zero`.
+    pub fn text(self) -> &'static str {
+        match self {
+            Undefined::DivisionByZero => ZERO,
+            Undefined::NegativeRoot => ROOT,
+            Undefined::NonPositiveLog => LOGARITHM,
+            Undefined::NegativePower => POWER,
+        }
+    }
+}
+
 /// A row whose rule is an error.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RowError {
@@ -63,8 +120,8 @@ pub struct RowError {
     pub row: usize,
     /// The number of rows with an error.
     pub count: usize,
-    /// What the error is, such as a division by zero.
-    pub message: &'static str,
+    /// Why the first of them has no value.
+    pub cause: Undefined,
 }
 
 /// A rule compiled against the columns of a table.
@@ -195,7 +252,7 @@ impl RowRule {
                             error = Some(RowError {
                                 row: lo + i,
                                 count: 1,
-                                message: STATES[v as usize - 1],
+                                cause: Undefined::of_state(v - 1),
                             })
                         }
                     }
@@ -387,39 +444,51 @@ pub enum NotChosen {
 }
 
 /// The columns that a table has: those that a type declares with its types, and
-/// the others with the types that their vectors have.
+/// the others with their effective types ([`crate::access::column_type`]).
 pub(crate) struct Held<'t, 'a, A, C> {
     pub declared: &'t [C],
     pub table: A,
     pub columns: &'t [(Cow<'a, str>, A)],
+    pub meta: &'t crate::metadata::TableMetadata,
 }
 
 impl<'a, A: Access<'a>, C: crate::ir::Column> RowScope for Held<'_, 'a, A, C> {
     fn column(&self, name: &str) -> Option<Result<(Cell, Option<String>), String>> {
-        let mut of = self.columns.iter().filter(|(k, _)| k == name);
-        let (_, cells) = of.next()?;
+        let mut of = self
+            .columns
+            .iter()
+            .enumerate()
+            .filter(|(_, (k, _))| k == name);
+        let (i, (_, cells)) = of.next()?;
         if of.next().is_some() {
             return Some(Err(format!("two columns are named `{name}`")));
         }
         if let Some(found) = self.declared.column(name) {
             return Some(found);
         }
-        Some(match self.table.extra_column_type(name, *cells) {
-            Ok(ty) => {
-                let cell = Cell {
-                    name: name.into(),
-                    ty,
-                    sensitive: false,
-                };
-                let facts = self.table.column_facts(name).unwrap_or_default();
-                Ok((cell, facts.unit))
-            }
-            Err(f) => Err(f.message),
-        })
+        Some(
+            match crate::access::column_type(self.meta, i, name, None, self.table, *cells) {
+                Ok(ty) => {
+                    let cell = Cell {
+                        name: name.into(),
+                        ty: ty.into_owned(),
+                        sensitive: false,
+                    };
+                    let unit = self.meta.facts(i).and_then(|f| f.unit.clone());
+                    Ok((cell, unit))
+                }
+                Err(f) => Err(f.message),
+            },
+        )
     }
 
-    fn nearest(&self, name: &str) -> Option<String> {
-        crate::name::nearest(name, self.columns.iter().map(|(k, _)| &**k)).map(str::to_string)
+    fn names(&self) -> Vec<String> {
+        self.columns.iter().map(|(k, _)| k.to_string()).collect()
+    }
+
+    fn held_zone(&self, name: &str) -> super::zones::Zone {
+        let (_, cells) = self.columns.iter().find(|(k, _)| k == name)?;
+        cells.datetime_zone().and_then(|z| z.name().map(Into::into))
     }
 }
 
@@ -434,11 +503,15 @@ pub fn choose_rows<'a, A: Access<'a>>(
     let t = table
         .table(&def.columns, def.open)
         .map_err(|f| NotChosen::Table(f.message))?;
+    let meta = table
+        .table_metadata(&def.columns, &t)
+        .map_err(|f| NotChosen::Table(f.message))?;
     let rows = t.rows as usize;
     let held = Held {
         declared: &def.columns,
         table,
         columns: &t.columns,
+        meta: &meta,
     };
     RowRule::filter(condition, &held, lookup)
         .map_err(NotChosen::Rule)?
@@ -455,6 +528,7 @@ pub(super) type States = Option<Vec<u8>>;
 pub(super) enum Instant {
     Date,
     DateTime,
+    Civil,
 }
 
 impl Instant {
@@ -462,6 +536,7 @@ impl Instant {
         match self {
             Instant::Date => Scalar::Date(t),
             Instant::DateTime => Scalar::DateTime(t),
+            Instant::Civil => Scalar::Civil(t),
         }
     }
 }
@@ -560,7 +635,7 @@ impl<'e, 'a> Block<'e, 'a> {
                 0 => Ok(x[i]),
                 s => Err(s),
             },
-            Block::One(Scalar::Date(x) | Scalar::DateTime(x)) => Ok(*x),
+            Block::One(Scalar::Date(x) | Scalar::DateTime(x) | Scalar::Civil(x)) => Ok(*x),
             Block::Nothing(s) => Err(*s),
             _ => Err(MISSING),
         }
@@ -579,6 +654,7 @@ impl<'e, 'a> Block<'e, 'a> {
             Block::Time(_, _, of) => Some(*of),
             Block::One(Scalar::Date(_)) => Some(Instant::Date),
             Block::One(Scalar::DateTime(_)) => Some(Instant::DateTime),
+            Block::One(Scalar::Civil(_)) => Some(Instant::Civil),
             _ => None,
         }
     }
@@ -586,7 +662,7 @@ impl<'e, 'a> Block<'e, 'a> {
     /// The instant of every row.
     fn one_time(&self) -> Option<i64> {
         match self {
-            Block::One(Scalar::Date(x) | Scalar::DateTime(x)) => Some(*x),
+            Block::One(Scalar::Date(x) | Scalar::DateTime(x) | Scalar::Civil(x)) => Some(*x),
             _ => None,
         }
     }
@@ -632,29 +708,47 @@ impl Operand<'_> {
     }
 
     /// `f` of each pair of cells, written into `out`, with `NA_NUMBER` where
-    /// it is `NaN`.
-    fn write_with(self, other: Operand<'_>, out: &mut [f64], f: impl Fn(f64, f64) -> f64) {
+    /// it is `NaN`; whether a written value is an infinity, found in the same
+    /// loop, so that no pass over `out` follows.
+    fn write_with(self, other: Operand<'_>, out: &mut [f64], f: impl Fn(f64, f64) -> f64) -> bool {
         // A select, which the compiler vectorizes, where a store under a
-        // condition stays scalar.
+        // condition stays scalar. The greatest absolute value, which
+        // `f64::max` takes over the numbers and past `NaN`, is infinite where
+        // a value is: a maximum vectorizes, where an OR of a comparison's
+        // results does not.
         let na = |v: f64| if v.is_nan() { NA_NUMBER } else { v };
+        let mut most = 0.0f64;
         match (self, other) {
             (Operand::Many(a), Operand::Many(b)) => {
                 for ((o, &a), &b) in out.iter_mut().zip(a).zip(b) {
-                    *o = na(f(a, b));
+                    let v = na(f(a, b));
+                    *o = v;
+                    most = most.max(v.abs());
                 }
             }
             (Operand::Many(a), Operand::One(b)) => {
                 for (o, &a) in out.iter_mut().zip(a) {
-                    *o = na(f(a, b));
+                    let v = na(f(a, b));
+                    *o = v;
+                    most = most.max(v.abs());
                 }
             }
             (Operand::One(a), Operand::Many(b)) => {
                 for (o, &b) in out.iter_mut().zip(b) {
-                    *o = na(f(a, b));
+                    let v = na(f(a, b));
+                    *o = v;
+                    most = most.max(v.abs());
                 }
             }
-            (Operand::One(a), Operand::One(b)) => out.fill(na(f(a, b))),
+            (Operand::One(a), Operand::One(b)) => {
+                let v = na(f(a, b));
+                out.fill(v);
+                if !out.is_empty() {
+                    most = v.abs();
+                }
+            }
         }
+        most == f64::INFINITY
     }
 }
 
@@ -663,8 +757,9 @@ impl Operand<'_> {
 /// compute in place.
 pub(super) enum Placed<'e, 'a> {
     /// The numbers are in the caller's cells, `NA_NUMBER` where missing,
-    /// with the states of the cells.
-    Written(States),
+    /// with the states of the cells, and whether a written number is an
+    /// infinity (a cell that its state then makes missing may count).
+    Written(States, bool),
     /// The expression's block.
     Block(Block<'e, 'a>),
 }
@@ -745,10 +840,10 @@ impl<'e> Set<'e> {
                 keys.sort_unstable();
                 Set::Numbers(keys)
             }
-            Some(Scalar::Date(_) | Scalar::DateTime(_)) => Set::Times(
+            Some(Scalar::Date(_) | Scalar::DateTime(_) | Scalar::Civil(_)) => Set::Times(
                 xs.iter()
                     .filter_map(|x| match x {
-                        Scalar::Date(x) | Scalar::DateTime(x) => Some(*x),
+                        Scalar::Date(x) | Scalar::DateTime(x) | Scalar::Civil(x) => Some(*x),
                         _ => None,
                     })
                     .collect(),
@@ -786,6 +881,7 @@ enum Column<'a, A> {
     Character(A),
     Date(A),
     Datetime(A),
+    Civil(A),
     Factor(Factor<'a, A>),
     Absent,
 }
@@ -800,6 +896,10 @@ pub struct Groups {
     pub count: usize,
     /// The first row of each group.
     pub first: Vec<u32>,
+    /// The row of each group whose keys a summary shows: the first whose
+    /// numbers hold no negative zero, or the first row, so that the keys of a
+    /// group of `0` and `-0` do not depend on the order of its rows.
+    pub shown: Vec<u32>,
     /// The number of rows of each group.
     sizes: Vec<u32>,
     /// The rows of each group in order, made when a median asks for them:
@@ -823,6 +923,7 @@ impl Groups {
         Groups {
             ids,
             count,
+            shown: first.clone(),
             first,
             sizes,
             order: std::sync::OnceLock::new(),
@@ -835,10 +936,28 @@ impl Groups {
         Groups {
             ids,
             count: sizes.len(),
+            shown: first.clone(),
             first,
             sizes,
             order: std::sync::OnceLock::new(),
         }
+    }
+
+    /// The groups with the rows they show: of each group, the first row that
+    /// `odd` does not mark, or its first row.
+    pub(super) fn showing(mut self, odd: &[bool]) -> Groups {
+        let mut found = vec![false; self.count];
+        for (g, &r) in self.first.iter().enumerate() {
+            found[g] = !odd[r as usize];
+        }
+        for (r, &g) in self.ids.iter().enumerate() {
+            let g = g as usize;
+            if !found[g] && !odd[r] {
+                self.shown[g] = r as u32;
+                found[g] = true;
+            }
+        }
+        self
     }
 
     /// The rows of group `k`, in order.
@@ -901,6 +1020,26 @@ pub(super) struct Aggregated {
     pub(super) values: Values,
     pub(super) states: Vec<u8>,
 }
+
+/// An evaluator that the threads of an evaluation by ranges of rows share,
+/// made by [`Eval::shared`] for an expression that [`Eval::arrays_only`]
+/// admits.
+pub(super) struct Shared<'r, 'a, A>(&'r Eval<'a, A>);
+
+impl<'r, 'a, A> Shared<'r, 'a, A> {
+    /// The evaluator, for the expression that it was made for.
+    pub(super) fn eval(&self) -> &'r Eval<'a, A> {
+        self.0
+    }
+}
+
+// SAFETY: `Eval::shared()` alone makes a `Shared`, for an expression whose
+// blocks read the arrays of the host's columns, `aggregates`, `groups`, and
+// `over_groups` (`Eval::arrays_only()`), each written before the threads
+// start and read alone while they run; the evaluation of such an expression
+// neither calls the host's access `A` nor borrows the caches `levels` and
+// `met`.
+unsafe impl<A> Sync for Shared<'_, '_, A> {}
 
 /// The columns of a table, and the results of the aggregates over them.
 pub(super) struct Eval<'a, A> {
@@ -974,7 +1113,7 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
     ) -> Result<Self, String> {
         Self::calling(of, table, rows, groups, threads, &calc::NoFunctions).map_err(|f| match f {
             Failed::Table(m) => m,
-            Failed::Row(e) => e.message.to_string(),
+            Failed::Row(e) => e.cause.text().to_string(),
             Failed::Call { message, .. } => message,
         })
     }
@@ -1061,15 +1200,16 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
         cells: &[Cell],
         functions: &dyn Functions,
     ) -> Result<Aggregated, Failed> {
-        // The cells of each argument that is not one column, of every row.
-        let mut data: Vec<Option<(Data, Option<String>)>> = Vec::with_capacity(args.len());
+        // The cells of each argument that is not one column, of every row,
+        // with the zone of its date-times.
+        let mut data: Vec<Option<(Data, Option<&str>)>> = Vec::with_capacity(args.len());
         for a in args {
             data.push(match &a.value {
                 ArgValue::Cells {
                     expr: Expr::Cell(_),
                     ..
                 } => None,
-                ArgValue::Cells { expr, kind } => {
+                ArgValue::Cells { expr, kind, zone } => {
                     let mut out = calc::empty(*kind, self.rows);
                     let mut error = None;
                     for lo in (0..self.rows).step_by(BLOCK) {
@@ -1080,7 +1220,7 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
                     if let Some(e) = error {
                         return Err(Failed::Row(e));
                     }
-                    Some((out, first_zone(expr, cells)))
+                    Some((out, zone.as_deref()))
                 }
                 _ => None,
             });
@@ -1111,7 +1251,7 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
                         (ArgValue::Cells { .. }, Some((data, zone))) => Argument::Cells {
                             data,
                             rows,
-                            zone: zone.as_deref(),
+                            zone: *zone,
                         },
                         (
                             ArgValue::Cells {
@@ -1189,6 +1329,12 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
         }
     }
 
+    /// Whether the column `k` is of doubles, the one kind of column that holds
+    /// a negative zero or a `NaN`.
+    pub(super) fn is_double(&self, k: usize) -> bool {
+        matches!(self.columns[k], Column::Double(..))
+    }
+
     /// The host's keys of the strings of the column `k` from the row `lo`, of
     /// which equal ones have equal texts, where the host has them.
     pub(super) fn text_keys(&self, k: usize, lo: usize, out: &mut [usize]) -> bool {
@@ -1208,11 +1354,15 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
             FieldType::Logical => Column::Logical(a),
             FieldType::Character(_) => Column::Character(a),
             FieldType::Date => Column::Date(a),
-            FieldType::Posixct => Column::Datetime(a),
-            FieldType::Factor { levels, ordered } => match a.factor(levels.as_deref(), *ordered) {
-                Ok(f) => Column::Factor(f),
-                Err(_) => Column::Absent,
-            },
+            FieldType::Posixct { .. } | FieldType::PosixctOpen { .. } => Column::Datetime(a),
+            FieldType::CivilDatetime => Column::Civil(a),
+            t @ (FieldType::Factor { .. } | FieldType::FactorOpen { .. }) => {
+                let (levels, ordered) = t.factor_parts().unwrap_or((None, false));
+                match a.factor(levels, ordered) {
+                    Ok(f) => Column::Factor(f),
+                    Err(_) => Column::Absent,
+                }
+            }
             _ => Column::Absent,
         }
     }
@@ -1304,33 +1454,36 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
                 });
                 Block::Text(out, states)
             }
-            Column::Date(a) | Column::Datetime(a) => {
-                let is_date = matches!(self.columns[k], Column::Date(_));
-                // Days, or seconds, where the host holds them as one array.
+            Column::Date(a) | Column::Datetime(a) | Column::Civil(a) => {
+                let of = match self.columns[k] {
+                    Column::Date(_) => Instant::Date,
+                    Column::Civil(_) => Instant::Civil,
+                    _ => Instant::DateTime,
+                };
+                // Days, seconds, or whole microseconds of a civil date-time,
+                // where the host holds them as one array.
                 if let Some(x) = a.f64_slice().and_then(|x| x.get(lo..hi)) {
-                    let scale = if is_date { 1.0 } else { 1e6 };
                     let out = x
                         .iter()
-                        .map(|&v| {
-                            if v.is_nan() {
-                                i64::MIN
-                            } else {
-                                (v * scale).round() as i64
-                            }
+                        .map(|&v| match of {
+                            _ if v.is_nan() => i64::MIN,
+                            Instant::Date => v.round() as i64,
+                            Instant::Civil => v as i64,
+                            Instant::DateTime => crate::access::micros_nearest(v),
                         })
                         .collect::<Vec<i64>>();
-                    return instants(out, is_date);
+                    return instants(out, of);
                 }
                 let mut out = vec![0; n];
                 let put = |i: usize, r: Read<Option<i64>>| {
                     out[i - lo] = r.ok().flatten().unwrap_or(i64::MIN);
                 };
-                if is_date {
-                    a.each_date_in(lo, hi, put);
-                } else {
-                    a.each_datetime_in(lo, hi, put);
+                match of {
+                    Instant::Date => a.each_date_in(lo, hi, put),
+                    Instant::Civil => a.each_civil_datetime_in(lo, hi, put),
+                    Instant::DateTime => a.each_datetime_in(lo, hi, put),
                 }
-                instants(out, is_date)
+                instants(out, of)
             }
             Column::Factor(f) => Block::Label(
                 match f.codes.slice() {
@@ -1690,13 +1843,54 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
                 states = mark(states, &zero, ZERO_STATE);
             }
         }
-        match op {
+        let infinite = match op {
             Op::Add => x.write_with(y, out, |a, b| a + b),
             Op::Sub => x.write_with(y, out, |a, b| a - b),
             Op::Mul => x.write_with(y, out, |a, b| a * b),
             _ => x.write_with(y, out, |a, b| a / b),
+        };
+        Ok(Placed::Written(states, infinite))
+    }
+
+    /// The evaluator, shared by the threads of an evaluation of `e` by ranges
+    /// of rows, where [`Eval::arrays_only`] admits `e`; `None` otherwise.
+    pub(super) fn shared(&self, e: &Expr) -> Option<Shared<'_, 'a, A>> {
+        self.arrays_only(e).then_some(Shared(self))
+    }
+
+    /// Whether the blocks of `e` read only numbers: literals, the columns that
+    /// the host holds as arrays of the table's rows, and the values of
+    /// aggregates and calls, through the operations of numbers whose blocks
+    /// read nothing else. Such an evaluation reads the arrays, `aggregates`,
+    /// `groups`, and `over_groups`, and neither the host's access nor the
+    /// caches of comparisons (`levels`, `met`).
+    fn arrays_only(&self, e: &Expr) -> bool {
+        match e {
+            Expr::Lit(Scalar::Num(_)) => true,
+            Expr::Cell(k) => self.array(*k).is_some(),
+            Expr::Aggregate { .. } | Expr::Call { .. } => true,
+            Expr::Op(op, args) => {
+                matches!(
+                    op,
+                    Op::Add
+                        | Op::Sub
+                        | Op::Mul
+                        | Op::Div
+                        | Op::Mod
+                        | Op::Min
+                        | Op::Max
+                        | Op::Pow
+                        | Op::Floor
+                        | Op::Ceiling
+                        | Op::Round
+                        | Op::Abs
+                        | Op::Sqrt
+                        | Op::Log
+                        | Op::Exp
+                ) && args.iter().all(|a| self.arrays_only(a))
+            }
+            _ => false,
         }
-        Ok(Placed::Written(states))
     }
 
     /// The numbers of the column `k`, where the host holds them as one array of
@@ -2336,18 +2530,13 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
     }
 }
 
-/// A block of instants, where the least `i64` is missing.
-fn instants<'e, 'a>(x: Vec<i64>, is_date: bool) -> Block<'e, 'a> {
+/// A block of instants of the kind `of`, where the least `i64` is missing.
+fn instants<'e, 'a>(x: Vec<i64>, of: Instant) -> Block<'e, 'a> {
     let states = x.contains(&i64::MIN).then(|| {
         x.iter()
             .map(|&t| u8::from(t == i64::MIN) * MISSING)
             .collect()
     });
-    let of = if is_date {
-        Instant::Date
-    } else {
-        Instant::DateTime
-    };
     Block::Time(x, states, of)
 }
 
@@ -2386,6 +2575,7 @@ impl CallValues {
             Kind::Character => Values::Texts(vec![String::new(); n]),
             Kind::Date => Values::Times(vec![i64::MIN; n], Instant::Date),
             Kind::DateTime => Values::Times(vec![i64::MIN; n], Instant::DateTime),
+            Kind::Civil => Values::Times(vec![i64::MIN; n], Instant::Civil),
         };
         CallValues {
             kind,
@@ -2404,10 +2594,12 @@ impl CallValues {
             (Values::Texts(x), CallValue::Text(t)) => x[k] = t,
             (Values::Times(x, Instant::Date), CallValue::Date(d)) => x[k] = d,
             (Values::Times(x, Instant::DateTime), CallValue::DateTime(t)) => x[k] = t,
+            (Values::Times(x, Instant::Civil), CallValue::Civil(t)) => x[k] = t,
             (_, v) => {
                 return Err(format!(
-                    "the function gives {v:?}, and its declared return type is of {:?}",
-                    self.kind
+                    "the function gives {}, and its declared return type is {}",
+                    v.noun(),
+                    self.kind.noun()
                 ));
             }
         }
@@ -2420,31 +2612,6 @@ impl CallValues {
             values: self.values,
             states: self.states,
         }
-    }
-}
-
-/// The first date-time column that `e` reads.
-fn first_zone(e: &Expr, cells: &[Cell]) -> Option<String> {
-    let mut found = None;
-    visit_cells(e, &mut |k| {
-        if found.is_none() && matches!(unwrap_option(&cells[k].ty), FieldType::Posixct) {
-            found = Some(cells[k].name.to_string());
-        }
-    });
-    found
-}
-
-/// Calls `f` with each cell that `e` reads outside calls.
-fn visit_cells(e: &Expr, f: &mut dyn FnMut(usize)) {
-    match e {
-        Expr::Cell(k) => f(*k),
-        Expr::Aggregate { operands: xs, .. }
-        | Expr::If(xs)
-        | Expr::And(xs)
-        | Expr::Or(xs)
-        | Expr::Op(_, xs) => xs.iter().for_each(|x| visit_cells(x, f)),
-        Expr::IsNa(x) | Expr::IsNull(x) => visit_cells(x, f),
-        _ => {}
     }
 }
 
@@ -2465,6 +2632,7 @@ fn aggregates<'e>(e: &'e Expr, out: &mut Vec<(usize, Found<'e>)>) {
             args,
             kind,
             at,
+            ..
         } => {
             for a in args {
                 if let ArgValue::Cells { expr, .. } = &a.value {

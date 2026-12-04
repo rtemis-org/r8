@@ -100,11 +100,7 @@ r8is_variant <- function(x, variant) {
 other_variant <- function(x, variant) {
   r8variant(x)
   if (!is.character(variant) || length(variant) != 1L || is.na(variant)) {
-    r8_abort(
-      "`variant` is the name of one variant; ",
-      "`r8variant(x) %in% c(...)` tests for several.",
-      class = "r8_type_error"
-    )
+    argument_value(variant, "variant", "string")
   }
   qname <- value_type(x)
   declared <- .r8_variants[[qname]]
@@ -138,14 +134,7 @@ other_variant <- function(x, variant) {
 #' @keywords internal
 #' @noRd
 variant_abort <- function(x, ...) {
-  r8_abort(
-    "`x` is an R8 enum value",
-    if (is_value(x)) {
-      paste0("; `", value_type(x), "` is a struct")
-    },
-    ".",
-    class = "r8_type_error"
-  )
+  refuse_argument("x", x, "enum_value")
 } # /R8::variant_abort
 
 
@@ -169,16 +158,11 @@ unknown_variant <- function(name, qname, variants = NULL) {
       ""
     )
   near <- r8_nearest_name(name, variants)
-  r8_abort(
-    "`",
-    name,
-    "` is not a variant of `",
-    qname,
-    "`",
-    if (length(near) == 1L) paste0("; the nearest variant is `", near, "`"),
-    ". Variants: ",
-    paste(variants, collapse = ", "),
-    ".",
-    class = "r8_value_error"
+  r8_fail(
+    "unknown_variant",
+    name = name,
+    type_name = qname,
+    variants = variants,
+    received = name
   )
 } # /R8::unknown_variant

@@ -25,8 +25,9 @@
 #' Rd file in the package. A method the package implements in Rust, registered when roxygen2 loads the package, takes an entry by the
 #' same rules, with the formals of the trait's method. A replacement method
 #' is written as its call, `labels(x) <- value`. A method of a converter
-#' from `r8converter()`, `implement(as_target, "character") <- function(x)
-#' ...`, takes the entry `## R8 method for class 'character'` in the Rd
+#' from `r8converter()`, `implement(as_target, type_character()) <-
+#' function(x) ...`, takes the entry `## R8 method for kind 'vector of
+#' character'` in the Rd
 #' file of the converter, or else of its target type. The usage of an enum
 #' lists its variants, such as `Method@KFold(k)` and `Method@Bootstrap`.
 #'
@@ -47,10 +48,7 @@
 #' @export
 r8rd <- function() {
   if (!requireNamespace("roxygen2", quietly = TRUE)) {
-    r8_abort(
-      "The roclet r8rd() needs the package 'roxygen2'.",
-      class = "r8_declaration_error"
-    )
+    r8_fail("r8rd_roclet_r8rd_needs")
   }
   roxygen2::roclet(c("r8_rd", "rd"))
 } # /R8::r8rd
@@ -294,8 +292,19 @@ method_block <- function(block, blocks, env) {
   }
   converter <- inherits(generic, "r8_converter")
   host <- !inherits(type, "r8_type")
+  # A field type names a base kind, `vector of character`.
+  base <- inherits(type, "r8_field_type") && !inherits(type, "r8_host_class")
+  label <- if (base) {
+    "kind"
+  } else if (host) {
+    "class"
+  } else {
+    type_kind(type)
+  }
   tname <- if (is.character(type)) {
     type
+  } else if (base) {
+    position_of(type)[["key"]]
   } else if (host) {
     unclass(as_host_class(type))[["class"]]
   } else {
@@ -350,12 +359,7 @@ method_block <- function(block, blocks, env) {
     if (!is.null(tuple)) {
       tuple
     } else {
-      paste0(
-        if (host) "class" else type_kind(type),
-        " '",
-        tname,
-        "'"
-      )
+      paste0(label, " '", tname, "'")
     },
     "\n\\special{",
     call_text(gname, formals(fn)),
@@ -380,7 +384,7 @@ method_block <- function(block, blocks, env) {
         paste0(
           "The method for ",
           if (is.null(tuple)) {
-            paste0(if (host) "class" else type_kind(type), " '", tname, "'")
+            paste0(label, " '", tname, "'")
           } else {
             tuple
           },
@@ -435,6 +439,10 @@ positions_text <- function(positions, type_of) {
         }
         if (is_host_key(p)) {
           return(paste0("class '", host_key_class(p), "'"))
+        }
+        # The key of a base kind, `vector of double`, names no namespace.
+        if (!grepl("::", p, fixed = TRUE)) {
+          return(paste0("kind '", p, "'"))
         }
         type <- type_of(p)
         kind <- if (is.null(type)) "type" else type_kind(type)
@@ -623,6 +631,24 @@ rd_notation <- function(notation, blocks, env) {
 } # /R8::rd_notation
 
 
+# %% return_notation ----
+#' The notation of a return type
+#'
+#' @param return_type The return type's IR: a field type, or `"Self"`.
+#' @param dispatch Character: The dispatched parameters.
+#'
+#' @return Character.
+#'
+#' @keywords internal
+#' @noRd
+return_notation <- function(return_type, dispatch) {
+  if (identical(return_type, "Self")) {
+    return(paste0("the type of `", dispatch[[1L]], "`"))
+  }
+  r8_type_notation(return_type)
+} # /R8::return_notation
+
+
 # %% generic_block ----
 #' Add the types of a typed generic or function to its block
 #'
@@ -734,18 +760,13 @@ refuse_described <- function(block, descriptions) {
     described <- intersect(names, names(descriptions))
     if (length(described) > 0L) {
       n <- described[[1L]]
-      r8_abort(
-        block$file,
-        ":",
-        block$line,
-        ": parameter `",
-        n,
-        "` has its description in its declaration, \"",
-        descriptions[[n]],
-        "\", and in @param, \"",
-        tag$val$description,
-        "\"; a described parameter takes no @param.",
-        class = "r8_declaration_error"
+      r8_fail(
+        "refuse_described",
+        fact = block$file,
+        fact_2 = block$line,
+        n = n,
+        descriptions = descriptions[[n]],
+        fact_3 = tag$val$description
       )
     }
   }

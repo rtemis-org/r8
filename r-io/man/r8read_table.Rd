@@ -11,11 +11,18 @@ r8read_table(
   infer_types = "strict",
   na_strings = c("", "NA"),
   na_strings_in = NULL,
+  na_quoted = TRUE,
   recode_in = NULL,
+  limits = NULL,
+  limits_in = NULL,
+  categorical_text_max_levels = NULL,
+  categorical_integer_max_levels = NULL,
+  keep_text_in = NULL,
   format = NULL,
   delimiter = NULL,
   encoding = NULL,
-  time_zone = "UTC"
+  time_zone = NULL,
+  verbosity = 1L
 )
 
 r8check_file(
@@ -25,11 +32,16 @@ r8check_file(
   infer_types = "strict",
   na_strings = c("", "NA"),
   na_strings_in = NULL,
+  na_quoted = TRUE,
   recode_in = NULL,
+  limits = NULL,
+  limits_in = NULL,
+  categorical_text_max_levels = NULL,
+  categorical_integer_max_levels = NULL,
   format = NULL,
   delimiter = NULL,
   encoding = NULL,
-  time_zone = "UTC"
+  time_zone = NULL
 )
 }
 \arguments{
@@ -39,16 +51,34 @@ decompressed.}
 \item{type}{Optional table type: An R8 table type (\code{\link[R8:new_table_type]{R8::new_table_type()}}), or an
 \code{\link[R8:type_table]{R8::type_table()}}, of which the result is a \link[R8:Raven]{R8::Raven}.}
 
-\item{infer_types}{Character \{"strict", "none"\}: How the columns without a
-declared type are read.}
+\item{infer_types}{Character \{"strict", "smart", "none"\}: How the columns without
+a declared type are read.}
 
 \item{na_strings}{Character: The texts of missing cells.}
 
 \item{na_strings_in}{Optional named list: Further texts of missing cells, by column:
 \code{list(age = "-99")}.}
 
+\item{na_quoted}{Logical: Whether a missing code makes a quoted cell of a CSV or TSV
+file missing, as it does an unquoted one.}
+
 \item{recode_in}{Optional named list: The values that texts read as, by column:
 \code{list(lab = c("<0.1" = 0.1))}.}
+
+\item{limits}{Optional \code{\link[=limits]{limits()}}: The factors of the limits of every column of
+numbers.}
+
+\item{limits_in}{Optional named list of \code{\link[=limits]{limits()}}: The factors of the limits of
+columns, by name.}
+
+\item{categorical_text_max_levels}{Optional integer [1, Inf): The most levels of
+an inferred column of text that is read as a factor.}
+
+\item{categorical_integer_max_levels}{Optional integer [1, Inf): The most levels
+of an inferred column of integer codes that is read as a factor.}
+
+\item{keep_text_in}{Optional character: The columns whose original texts are kept,
+each in a column \verb{<name>.text}.}
 
 \item{format}{Optional character \{"csv", "tsv", "parquet"\}: The format; \code{NULL}
 takes it from the name of the file.}
@@ -60,8 +90,12 @@ TSV file; \code{NULL} takes it from the format.}
 encoding of a CSV or TSV file; \code{NULL} is UTF-8. A file that begins with the mark
 of UTF-16 is read as such.}
 
-\item{time_zone}{Character: The IANA name of the time zone of the date-times without
-an offset, such as \code{"America/New_York"}.}
+\item{time_zone}{Optional character: The IANA name of the time zone in which the
+date-times without an offset are read as instants, such as
+\code{"America/New_York"}; \code{NULL} reads them as civil date-times.}
+
+\item{verbosity}{Integer [0, Inf): 0 writes no message; 1 writes the message of
+the read (section "Message").}
 
 \item{against}{A table type: an R8 table type, or an \code{\link[R8:type_table]{R8::type_table()}}.}
 
@@ -76,7 +110,12 @@ read, and \code{r8_file_error} for a malformed file.
 \code{R8::Report} (\code{\link[R8:r8check]{R8::r8check()}}) with \code{file}; \code{unread}, a table of the texts that do
 not read, with the number of their cells and the first row; \code{recoded}, a table of
 the texts that \code{recode_in} names, with their values and the number of their cells;
-and \code{lines}, the lines that have another number of cells than the header. The
+\code{lines}, the lines that have another number of cells than the header; \code{columns},
+a table of each column's type, the basis of the type, \code{type_basis} (\code{declared},
+\code{inferred}, \code{kept}, \verb{few cells}, \verb{text again}, \code{identifiers}, or \verb{few values}),
+its cells, its missing cells, the share of its cells that fit where samples
+decided it, and its distinct values; and \code{replaced}, a table of the texts read as missing cells or as other
+values, with their values, cells, first rows, and why. The
 cells that do not read are among \code{problems} with the code \code{unread}, and a rule has
 no answer in their rows.
 }
@@ -94,27 +133,97 @@ numbers are one decision. \code{recode_in} gives what such a text reads as, and
 \code{na_strings_in} the texts that are missing. Both are lists by column, which a script
 keeps beside the type and uses for the next file, where a new text is an error again.
 The value of a recoded text is of the column's type; a text that reads as it is
-cannot be recoded.
+cannot be recoded. A declared double reads a whole number where a double holds it
+exactly: \code{9007199254740993} (2^53 + 1) does not read, and a number with a fraction
+reads as the nearest double.
 
 A column of the file that the type does not declare is read, with
 \code{infer_types}, where the type is open, and is an error where it is not.
+
+A declared factor has the levels and the ordered flag of its type. A column of
+\code{\link[R8:type_factor_open]{R8::type_factor_open()}} has the levels of its cells, in code-point order, and the
+ordered flag of its type; one whose cells are all missing reads as a factor of no
+levels, which admits no value, and is an error that names the column. A declared
+date-time column has the zone of its type, and \code{""} for an unset or an open zone,
+whatever \code{time_zone} is.
+A raven read with an \code{\link[R8:type_table]{R8::type_table()}} stores the type of each declared column,
+and each column has the unit and the description that its \code{column()} states.
 }
 
 \section{Without a type}{
 
 With \code{infer_types = "strict"}, a column has the first of these types that every
-cell has: logical, integer, double, date, and date-time. Otherwise it is text, with
-the cells as they are in the file. Every cell is read, and none is changed to fit:
-a column with a number that has zeros before it, such as \code{00123}, is text. With
-\code{infer_types = "none"}, every column is text.
+cell has: logical, integer, double, date, date-time, and civil date-time.
+Otherwise it is text, with the cells as they are in the file. A double reads
+\code{NaN}, \code{Inf}, \code{-Inf}, \code{Infinity}, and \code{-Infinity} as values, which the type of a
+raven's column of doubles admits. A date-time column has the zone of section "Time
+zones". Every cell is read, and
+none is changed to fit: a column with a number that has zeros before it, such as
+\code{00123}, is text. With \code{infer_types = "none"}, every column is text.
+
+With \code{infer_types = "smart"}, a column has the first of logical, number, date,
+date-time, and civil date-time that 90\% of its sampled cells fit, leaving out
+missing codes, and is text
+otherwise. The sample of a CSV file is 100 rows at each of 100 places spaced evenly
+through it, the first and the last rows included, and the whole file where it has
+10,000 rows or fewer; that of a Parquet file is the same places by row. A number
+is an integer where every one is whole and none is a limit. A number with a zero
+before its digits, a sign \code{+}, or beyond 2^53 marks a column of identifiers, which
+is text. Then every cell is read: a text without a digit that does not fit is
+missing, and counted by its text; a text with a digit that does not fit, and a
+limit whose side has no factor, are errors that list each text; and a column of
+which fewer than 90\% of the cells fit, or one with a cell that marks identifiers,
+is read again as text. A column of fewer than 10 sampled cells is read as
+\code{"strict"} reads it. \code{recode_in} and \code{limits_in} of such a column are checked
+against the type that the samples decide, and one that does not apply, such as a
+text that reads as it is, is an error. At \code{verbosity} 1, the message of the read
+states the types and the texts it decided.
+}
+
+\section{Limits}{
+
+A limit is a text of \code{<}, \code{<=}, \code{>}, \code{>=}, or their signs of one character, then
+optional spaces and a number, such as \verb{<0.3}. In a column of numbers, declared or
+decided by \code{"smart"}, \code{limits} reads it as its number times the factor of its side:
+\code{limits = limits(below = 0.5)} reads \verb{<0.3} as 0.15. \code{limits_in} gives the factors
+of single columns, \code{limits_in = list(ferritin = limits(above = 1))}, and a side it
+does not give keeps that of \code{limits}. A text of \code{recode_in} takes precedence.
+\code{limits} is an error where no column holds numbers, as a declared column or one
+that \code{"smart"} decides, and so is \code{limits_in} of a column that holds none.
+}
+
+\section{Original texts}{
+
+\code{keep_text_in} names columns whose original texts the read keeps. For each column
+\code{crp} it names, the table holds a column of text \code{crp.text}, after \code{crp} where no
+type declares \code{crp} and after the declared columns otherwise. It holds the text of
+each cell that did not read as written: a text of \code{recode_in}, a missing code
+other than the empty cell, a limit, and a text that \code{"smart"} makes missing. It is
+missing where the cell read as written. \code{\link[R8:r8columns]{R8::r8columns()}} states that \code{crp.text}
+is \code{of} \code{crp}, and \code{\link[R8:r8filter]{R8::r8filter()}} finds the cells by their texts:
+\code{r8filter(x, rule(crp.text == "<0.3"))}. A column \code{crp.text} of the file is an
+error, as is a closed type, which holds no column that it does not declare.
+}
+
+\section{Categorical columns}{
+
+\code{categorical_text_max_levels} reads an inferred column of text, other than one of
+identifiers, as a factor where its distinct texts number at most that many;
+\code{categorical_integer_max_levels} reads an inferred column of integers as a factor
+where its values are exactly \verb{0..k} or \verb{1..k} and number at most that many. Each
+level has at least 5 cells on average, over every cell of the column. The levels of
+text are its texts in code-point order, and those of integers their values in
+numeric order. A declared column is never changed.
 }
 
 \section{Texts of each type}{
 
 A logical is \code{TRUE}, \code{True}, or \code{true}, or their opposites. A number has a decimal
-point. A date is \code{2024-01-31}. A date-time is \verb{2024-01-31T10:00:00Z}, with an
-offset, or \verb{2024-01-31 10:00:00}, without one, which is the clock reading of
-\code{time_zone}. Spaces around one of these are not part of it.
+point. A date is \code{2024-01-31}. A date-time is \verb{2024-01-31T10:00:00Z} or
+\verb{2024-01-31 10:00:00+01:00}, with an offset, or \verb{2024-01-31 10:00:00}, without
+one, which section "Time zones" reads; the seconds may be left out,
+\verb{2024-01-31 10:00}, and an offset is \code{Z}, \code{+01:00}, \code{+0100}, or \code{+01}. Spaces
+around one of these are not part of it.
 }
 
 \section{Parquet}{
@@ -122,10 +231,12 @@ offset, or \verb{2024-01-31 10:00:00}, without one, which is the clock reading o
 A column has the type that the file stores: BOOLEAN is logical; INT32, INT64, and
 the other integers are integer where every value is one of R8's integers, double
 where every value is within 2^53, and text otherwise; FLOAT and DOUBLE are double;
-STRING is text, as are ENUM, JSON, and UUID; DATE is a date; TIMESTAMP is a
-date-time, and one without a time zone is the clock reading of \code{time_zone}; DECIMAL
-is integer at scale 0, and double otherwise. A string is not read as a number
-unless the type declares its column so. A raw BYTE_ARRAY, INT96, TIME, and a nested
+STRING is text, as are ENUM, JSON, and UUID; DATE is a date; TIMESTAMP adjusted to
+UTC is a date-time, and one that is not is read as section "Time zones" states; DECIMAL
+is integer at scale 0, and double otherwise. With \code{infer_types = "strict"}, a
+STRING column is text; with \code{"smart"}, it has the type that its sampled texts
+decide, as a CSV column does, and one of fewer than 10 sampled cells the first
+type that every one of its texts has. A raw BYTE_ARRAY, INT96, TIME, and a nested
 or repeated column are an error that names the column.
 
 With a type, a stored value is read where it is of the declared type exactly: a
@@ -138,17 +249,41 @@ reported by its text as a CSV holds it, which \code{recode_in} and \code{na_stri
 \section{Time zones}{
 
 A date-time without an offset, a CSV text such as \verb{2024-03-10 08:15:00} or a
-Parquet TIMESTAMP that is not adjusted to UTC, is the instant at which a clock in
-\code{time_zone} shows it. A clock reading that the zone skips or shows twice, at a
-change of daylight saving time, does not read. The database of zones is that of the
-package, the same on every platform.
+Parquet TIMESTAMP that is not adjusted to UTC, is a civil date-time
+(\code{\link[R8:type_civil_datetime]{R8::type_civil_datetime()}}) where \code{time_zone} is \code{NULL}, and otherwise the
+instant at which a clock in \code{time_zone} shows it. A clock reading that the zone
+skips or shows twice, at a change of daylight saving time, does not read. A
+date-time with an offset or \code{Z}, and a Parquet TIMESTAMP adjusted to UTC, is an
+instant whose zone is unset. A column that mixes date-times with and without an
+offset is text unless a type declares it. A column of instants that no type
+declares has the zone \code{time_zone} where it read a date-time without an offset, and
+is unset otherwise; a declared column has the zone of its type: a text read with
+\code{time_zone = "America/New_York"} into a column of \code{type_posixct(zone = "UTC")} is
+read in New York and belongs to UTC. The database of zones is that of the package,
+the same on every platform.
 }
 
 \section{Missing cells}{
 
-A cell is missing where its text is one of \code{na_strings}, exactly. In a column of
-text, a quoted \code{""} is an empty text, and a quoted \code{"NA"} is that text;
-\code{na_strings_in} makes them missing.
+A cell is missing where its text is exactly one of \code{na_strings} or of the column's
+\code{na_strings_in}, and a quoted cell as an unquoted one, as \code{read.csv()} and readr
+read it: a quoted \code{""} is missing under the default codes, and is counted among the replaced
+texts. \code{na_strings = ""} keeps the text \code{"NA"}. With \code{na_quoted = FALSE}, a quoted
+\code{""} or \code{"NA"} is a text in a column of text, unless \code{na_strings_in} names it, as
+\code{data.table::fread()} reads it: the files of \code{write.csv()}, of PostgreSQL, and of
+\code{\link[=r8write_table]{r8write_table()}} quote a text and leave a missing cell unquoted. A string \code{""} or
+\code{"NA"} of a Parquet file is a text, and the file's nulls are its missing cells.
+}
+
+\section{Message}{
+
+At \code{verbosity} 1, a read writes one message when it ends: the name of the file,
+the type of the value, its rows and columns, and the time of the read where it
+is 0.2 s or more, such as \verb{Read labs.csv as a raven: 200 rows x 4 columns.} With
+\code{infer_types = "smart"}, further lines state the types and the texts it decided.
+The message goes to the function \code{message} of the option \code{r8.progress} where it
+has one, and otherwise to \code{\link[=message]{message()}}, as a line that begins with the time and
+ends with \verb{[r8read_table]}.
 }
 
 \section{Malformed files}{

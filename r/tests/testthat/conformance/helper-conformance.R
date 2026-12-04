@@ -46,18 +46,21 @@ conformance_r_types <- function() {
           type_character(pattern = "^[a-z]+$"),
           description = "A lowercase label."
         ),
-        seed = field(option(type_integer()), description = "An optional seed."),
-        weights = field(vec(type_double()), description = "Weights."),
-        index = field(vec(type_integer()), description = "Case indices."),
+        seed = field(
+          type_option(type_integer()),
+          description = "An optional seed."
+        ),
+        weights = field(type_vec(type_double()), description = "Weights."),
+        index = field(type_vec(type_integer()), description = "Case indices."),
         bytes = field(type_raw(), description = "Bytes."),
-        mask = field(vec(type_logical()), description = "A mask.")
+        mask = field(type_vec(type_logical()), description = "A mask.")
       ),
       description = "A field of every Rust field type, with constraints, a default, and rules.",
       version = 1L,
       rules = list(
         rule(
           seed < count,
-          when = json_ir('{"!==":[{"var":"seed"},null]}'),
+          when = json_ir('{"!":{"is_null":{"var":"seed"}}}'),
           message = "The seed is below the count.",
           id = "seed_below_count"
         ),
@@ -97,10 +100,10 @@ conformance_r_types <- function() {
       fields = list(
         level = type_factor(levels = c("lo", "hi")),
         day = type_date(),
-        at = type_posixct(),
+        at = type_posixct(zone = "UTC"),
         m = type_matrix(type_double()),
         tb = type_table(list(id = type_character())),
-        map = btree_map(type_double()),
+        map = type_btree_map(type_double()),
         doc = type_json()
       )
     )

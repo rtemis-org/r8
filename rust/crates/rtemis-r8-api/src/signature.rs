@@ -73,6 +73,7 @@ pub fn param(name: &str, ty: ParamType, facts: Facts) -> ParamDef {
         host_default: None,
         compute: None,
         description: facts.description.into(),
+        columns_of: None,
     }
     .into()
 }
@@ -89,6 +90,7 @@ pub fn dispatched(name: &str, marked: bool, description: &str) -> ParamDef {
         host_default: None,
         compute: None,
         description: description.into(),
+        columns_of: None,
     }
     .into()
 }

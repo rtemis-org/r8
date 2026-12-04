@@ -65,15 +65,9 @@
 #' as.data.frame(b$plans[[1L]])
 #' options(op)
 r8bench <- function(expr, gc = FALSE) {
-  if (!is.logical(gc) || length(gc) != 1L || is.na(gc)) {
-    r8_abort("`gc` is TRUE or FALSE.", class = "r8_argument_error")
-  }
+  check_flag(gc, "gc")
   if (isTRUE(.r8_watch[["collecting"]])) {
-    r8_abort(
-      "r8bench() measures one expression at a time; an r8bench() inside ",
-      "another is refused.",
-      class = "r8_argument_error"
-    )
+    r8_fail("bench_nested")
   }
   if (gc) {
     # Collected before the time measured; the most memory used is counted

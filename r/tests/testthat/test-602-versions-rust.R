@@ -269,7 +269,7 @@ scenario(
         "say <- function(...) cat(..., '\\n')",
         "says <- function(e) tryCatch({ force(e); 'read' }, error = function(e) gsub('\n', ' ', conditionMessage(e)))",
         "of <- function(...) {",
-        "  f <- list(name = type_character(), values = vec(type_double()))",
+        "  f <- list(name = type_character(), values = type_vec(type_double()))",
         "  new <- list(...)",
         "  f[names(new)] <- new",
         "  f",
@@ -288,17 +288,17 @@ scenario(
         "a <- 'a'; v <- c(1, 5)",
         "say('r_stored', peak(g, s(name = a, values = v)))",
         "# Refinements of the compiled declaration.",
-        "signal(of(note = option(type_character()), seed = type_integer()))",
+        "signal(of(note = type_option(type_character()), seed = type_integer()))",
         "say('added', says(peak(g, s(name = a, values = v, note = NULL, seed = 1L))))",
         "say('earlier', says(peak(g, x)))",
         "signal(rev(of()))",
         "say('reordered', peak(g, s(values = v, name = a)))",
-        "signal(of(name = type_character(pattern = '^a'), values = vec(type_double(min = 0), min_length = 1)), list(rule(name != 'b')))",
+        "signal(of(name = type_character(pattern = '^a'), values = type_vec(type_double(min = 0), min_length = 1)), list(rule(name != 'b')))",
         "say('tightened', says(peak(g, s(name = a, values = v))))",
         "# Others.",
-        "signal(of(values = vec(type_double(infinite = TRUE, nan = TRUE))))",
+        "signal(of(values = type_vec(type_double(infinite = TRUE, nan = TRUE))))",
         "say('loosened', says(peak(g, s(name = a, values = v))))",
-        "signal(of(values = field(vec(type_double()), unit = 'cm')))",
+        "signal(of(values = field(type_vec(type_double()), unit = 'cm')))",
         "say('unit', says(peak(g, s(name = a, values = v))))",
         "signal(of()['values'])",
         "say('field', says(peak(g, s(values = v))))",
@@ -309,7 +309,7 @@ scenario(
         "say('again', says(peak(g, x)))",
         "# A variant that the enum adds is refused in its values alone.",
         "method <- Resampler@Bootstrap(n = 2L)",
-        "declare(quote(R8::new_enum('Resampler', variants = list(KFold = variant(fields = list(k = type_integer(), seed = type_integer())), Bootstrap = variant(fields = list(n = type_integer())), Fixed = variant(fields = list(train = vec(type_integer()))), Custom = variant(of = Split), Loocv = variant(), Nested = variant()), storage = 'rust')))",
+        "declare(quote(R8::new_enum('Resampler', variants = list(KFold = variant(fields = list(k = type_integer(), seed = type_integer())), Bootstrap = variant(fields = list(n = type_integer())), Fixed = variant(fields = list(train = type_vec(type_integer()))), Custom = variant(of = Split), Loocv = variant(), Nested = variant()), storage = 'rust')))",
         "say('earlier variant', says(grid(method = method)))",
         "say('variant', class(grid(method = value('pkgr::Resampler', n = 2L, variant = 'Bootstrap')))[1])",
         "# A value of a type that is declared again is not built by its earlier code.",
@@ -325,7 +325,7 @@ scenario(
         "say('body loosened', says(side(held())))",
         "w <- tryCatch(r8register('r8pkgS'), warning = identity)",
         "say('quiet', is.numeric(w))",
-        "signal(of(name = option(type_character())))",
+        "signal(of(name = type_option(type_character())))",
         "w <- tryCatch(r8register('r8pkgS'), warning = identity)",
         "say('class', class(w)[1])",
         "cat(conditionMessage(w), '\\n')"
@@ -389,7 +389,7 @@ scenario(
       info = info
     )
     expect_true("quiet TRUE " %in% out, info = info)
-    expect_true("class r8_declaration_warning " %in% out, info = info)
+    expect_true("class r8_warning_compiled_against " %in% out, info = info)
     expect_true(
       "- `name` is compiled as character, and declared as optional character" %in%
         out,

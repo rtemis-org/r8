@@ -16,7 +16,7 @@
 //! doubles without attributes whose elements are all values of its element
 //! type (`VectorTest`), a value whose `r8_type` is the
 //! declared type or one that the validator has admitted under the declared
-//! `subtype()` or `dyn()`, or an object of a declared S3 class. Every other
+//! `type_subtype()` or `type_dyn()`, or an object of a declared S3 class. Every other
 //! value goes to the validator (`r8_check_args`, `r8_check_result`).
 //! spec: R8/class-system#checks-at-a-call
 
@@ -28,19 +28,21 @@ use std::os::raw::c_int;
 use std::rc::Rc;
 use std::sync::atomic::Ordering;
 
+use crate::checks::check_field_access;
 use extendr_api::prelude::*;
 use extendr_api::{Error, Result};
 use extendr_ffi::{
     INTEGER, LENGTH, LOGICAL, PRINTNAME, R_CHAR, R_NaString, REAL, Rf_install, SEXP, SEXPTYPE,
     STRING_ELT, VECTOR_ELT,
 };
+use rtemis_r8::diagnostic::conversions::Subject;
 use rtemis_r8::ir::{
     DoubleType, FieldDef, FieldType, IntegerType, ParamDef, ReturnType, RuleDef, TypeRef,
 };
 use rtemis_r8::name::QualifiedName;
 use rtemis_r8::problem::Segment;
 use rtemis_r8::rules::{DocumentSet, TypeLookup};
-use rtemis_r8::validate::{ValueError, validate_field_access};
+use rtemis_r8::validate::{Change, Checked, ValueError};
 
 use crate::construct::{GENERATION, normalize, problems, with_cache};
 
@@ -71,8 +73,12 @@ enum Test {
     Character(Option<Box<[Box<str>]>>),
     /// A value of exactly the named type.
     Type(Box<str>),
-    /// A value of a type admitted before, under `subtype()` or `dyn()`.
-    Admitted(RefCell<Vec<Box<str>>>),
+    /// A value of a type admitted before, under `type_subtype()` or
+    /// `type_dyn()`, or of a registered type that `Admits` admits, which is
+    /// admitted at its first value. Its value passes by its type, as a value
+    /// of a named type does (`Test::Type`): its content was checked when it
+    /// was made.
+    Admitted(Admits, RefCell<Vec<Box<str>>>),
     /// An object whose class attribute holds the class.
     Class(Box<str>),
     /// A vector of logicals, integers, or doubles.
@@ -90,9 +96,13 @@ impl Test {
             FieldType::Double(t) => Test::Double(t.clone()),
             FieldType::Character(t) if t.pattern.is_none() => Test::Character(t.values.clone()),
             FieldType::Named { name } => Test::Type(name.to_string().into()),
-            FieldType::Subtype { .. } | FieldType::Dyn { .. } => {
-                Test::Admitted(RefCell::new(Vec::new()))
+            FieldType::Subtype { of } => {
+                Test::Admitted(Admits::Extends(of.clone()), RefCell::new(Vec::new()))
             }
+            FieldType::Dyn { r#trait } => Test::Admitted(
+                Admits::Implements(r#trait.clone()),
+                RefCell::new(Vec::new()),
+            ),
             FieldType::HostClass { host, class, .. } if &**host == "r" => {
                 Test::Class(class.clone())
             }
@@ -140,12 +150,8 @@ impl Test {
             Test::Double(t) => {
                 if is_scalar(x, SEXPTYPE::REALSXP) {
                     let v = unsafe { *REAL(x) };
-                    // A negative zero is stored as zero.
-                    let negative_zero = v == 0.0 && v.is_sign_negative();
-                    outcome(
-                        !rtemis_r8::access::is_na_real(v) && !negative_zero && t.admits(v),
-                        PASS,
-                    )
+                    // A negative zero passes as it is, as the validator keeps it.
+                    outcome(!rtemis_r8::access::is_na_real(v) && t.admits(v), PASS)
                 } else if is_scalar(x, SEXPTYPE::INTSXP) {
                     let v = unsafe { *INTEGER(x) };
                     outcome(v != i32::MIN && t.admits(f64::from(v)), TO_DOUBLE)
@@ -170,13 +176,25 @@ impl Test {
                 outcome(ok, PASS)
             }
             Test::Type(name) => outcome(type_of(x) == Some(name.as_bytes()), PASS),
-            Test::Admitted(names) => {
-                let ok = type_of(x).is_some_and(|t| {
-                    names
-                        .try_borrow()
-                        .is_ok_and(|n| n.iter().any(|a| a.as_bytes() == t))
-                });
-                outcome(ok, PASS)
+            Test::Admitted(admits, names) => {
+                let Some(t) = type_of(x) else {
+                    return CHECK;
+                };
+                let known = names
+                    .try_borrow()
+                    .is_ok_and(|n| n.iter().any(|a| a.as_bytes() == t));
+                if known {
+                    return PASS;
+                }
+                match std::str::from_utf8(t) {
+                    Ok(t) if admits.admits(t) => {
+                        if let Ok(mut n) = names.try_borrow_mut() {
+                            n.push(t.into());
+                        }
+                        PASS
+                    }
+                    _ => CHECK,
+                }
             }
             Test::Class(class) => outcome(inherits(x, class), PASS),
             Test::Vector(v) => outcome(v.admits(x), PASS),
@@ -188,7 +206,7 @@ impl Test {
     fn admit(&self, x: SEXP) {
         match self {
             Test::Option(t) => t.admit(x),
-            Test::Admitted(names) => {
+            Test::Admitted(_, names) => {
                 if let Some(t) = type_of(x).and_then(|t| std::str::from_utf8(t).ok()) {
                     let mut names = names.borrow_mut();
                     if !names.iter().any(|a| &**a == t) {
@@ -227,6 +245,9 @@ enum Element {
     /// Doubles of a set of admitted values, or with `NaN` admitted, read
     /// element by element.
     Double(DoubleType),
+    /// Strings that R marks as ASCII, each one of the admitted values when
+    /// they are declared, of a type without a pattern.
+    Character(Option<Box<[Box<str>]>>),
 }
 
 impl Element {
@@ -263,17 +284,20 @@ impl Element {
                 infinite: t.infinite,
             },
             FieldType::Double(t) => Element::Double(t.clone()),
+            FieldType::Character(t) if t.pattern.is_none() => Element::Character(t.values.clone()),
             _ => return None,
         })
     }
 }
 
-/// The test of `vec(T)` of a logical, integer, or double `T`: a vector of
-/// `T`'s type without attributes, whose elements R holds as one array, of the
-/// declared lengths, each element a value of `T`. A vector of distinct
-/// elements of more than one element, a vector that needs a conversion (an
-/// integer vector for doubles, or a negative zero), and an ALTREP vector
-/// without an array go to the validator.
+/// The test of `type_vec(T)` of a logical, integer, double, or character `T`: a
+/// vector of `T`'s type without attributes, whose elements R holds as one array,
+/// of the declared lengths, each element a value of `T`; a string passes where R
+/// marks it as ASCII, and distinct strings by their addresses
+/// (`distinct_strings()`). A vector of distinct numbers or logicals of more
+/// than one element, a vector that needs a conversion (an integer vector for
+/// doubles, or a negative zero), an ALTREP vector without an array, and a string
+/// that is not ASCII go to the validator.
 struct VectorTest {
     element: Element,
     min_length: Option<u64>,
@@ -294,15 +318,19 @@ impl VectorTest {
             Element::Logical => SEXPTYPE::LGLSXP,
             Element::IntegerRange { .. } | Element::Integer(_) => SEXPTYPE::INTSXP,
             Element::DoubleRange { .. } | Element::Double(_) => SEXPTYPE::REALSXP,
+            Element::Character(_) => SEXPTYPE::STRSXP,
         };
         if sexptype(x) != kind || attrib_count(x) != 0 {
             return false;
         }
         let n = xlen(x);
         let len = n as u64;
+        // Distinct strings are tested in place; other distinct elements go to
+        // the validator.
+        let strings = matches!(self.element, Element::Character(_));
         if self.min_length.is_some_and(|m| len < m)
             || self.max_length.is_some_and(|m| len > m)
-            || (self.unique && n > 1)
+            || (self.unique && n > 1 && !strings)
         {
             return false;
         }
@@ -339,8 +367,43 @@ impl VectorTest {
                     !rtemis_r8::access::is_na_real(v) && v.to_bits() != NEGATIVE_ZERO && t.admits(v)
                 })
             }),
+            Element::Character(values) => {
+                strings_in(x, n, values.as_deref()) && (!self.unique || distinct_strings(x, n))
+            }
         }
     }
+}
+
+/// Whether the strings of `x`, a character vector of `n` elements that R holds
+/// in memory, each marked as ASCII, are distinct: R's cache of strings gives
+/// equal ASCII strings one `CHARSXP`, so their addresses decide it.
+fn distinct_strings(x: SEXP, n: usize) -> bool {
+    let from = unsafe { slice(extendr_ffi::STRING_PTR_RO(x), n) };
+    if n <= 32 {
+        return (1..n).all(|i| !from[..i].contains(&from[i]));
+    }
+    let mut seen = std::collections::HashSet::with_capacity(n);
+    from.iter().all(|&c| seen.insert(c as usize))
+}
+
+/// Whether every element of the character vector `x` of `n` elements is a
+/// string that R marks as ASCII and, where `values` are declared, one of them,
+/// read through its array of string pointers; `false` for an ALTREP vector,
+/// whose elements a read may compute.
+fn strings_in(x: SEXP, n: usize, values: Option<&[Box<str>]>) -> bool {
+    if unsafe { extendr_ffi::ALTREP(x) } != 0 {
+        return false;
+    }
+    let na = unsafe { R_NaString };
+    let from = unsafe { slice(extendr_ffi::STRING_PTR_RO(x), n) };
+    from.iter().all(|&c| {
+        c != na
+            && char_is_ascii(c)
+            && values.is_none_or(|v| {
+                let bytes = char_bytes(c);
+                v.iter().any(|s| s.as_bytes() == bytes)
+            })
+    })
 }
 
 /// Whether `ok` holds for every element of `s`: a block at a time, each
@@ -375,6 +438,33 @@ fn is_scalar(x: SEXP, kind: SEXPTYPE) -> bool {
         && attrib_count(x) == 0
 }
 
+/// The registered types whose values a parameter of `type_dyn()` or
+/// `type_subtype()` admits without the validator.
+enum Admits {
+    /// The types that implement the trait (`TypeLookup::implements()`).
+    Implements(QualifiedName),
+    /// The structs that extend the struct, and the struct itself.
+    Extends(QualifiedName),
+}
+
+impl Admits {
+    /// Whether the type named `ty` is registered, not stale, and admitted;
+    /// any other type goes to the validator, which states its problem.
+    fn admits(&self, ty: &str) -> bool {
+        let Ok(ty) = QualifiedName::parse(ty) else {
+            return false;
+        };
+        let docs = crate::declare::registry().snapshot();
+        if docs.find(&ty).is_none() || docs.is_stale(&ty) {
+            return false;
+        }
+        match self {
+            Admits::Implements(tr) => docs.implements(tr, &ty).is_some(),
+            Admits::Extends(of) => docs.is_subtype(&ty, of),
+        }
+    }
+}
+
 /// The bytes of a CHARSXP.
 fn char_bytes<'a>(c: SEXP) -> &'a [u8] {
     unsafe { std::slice::from_raw_parts(R_CHAR(c).cast::<u8>(), LENGTH(c) as usize) }
@@ -392,6 +482,9 @@ struct Slot {
     name: Box<str>,
     ty: FieldType,
     test: Test,
+    /// The position among the forced parameters of the parameter whose
+    /// columns this one's strings name (`columns_of`).
+    columns_of: Option<usize>,
 }
 
 /// What a method returns.
@@ -428,6 +521,20 @@ struct Signature {
     held: SEXP,
 }
 
+impl Signature {
+    /// The return type of a method whose impl's tuple has the key `tuple`: the
+    /// type that the impl declares, or the method's.
+    fn return_type(&self, tuple: &[u8]) -> Option<&FieldType> {
+        if let Some((_, t, _)) = self.narrowed.iter().find(|(k, _, _)| k.as_bytes() == tuple) {
+            return Some(t);
+        }
+        match &self.returned {
+            Returned::Type(t, _) => Some(t),
+            _ => None,
+        }
+    }
+}
+
 impl Drop for Signature {
     fn drop(&mut self) {
         if !is_null(self.held) {
@@ -448,7 +555,7 @@ impl Signature {
         for (k, s) in self.slots.iter().enumerate() {
             unsafe { extendr_ffi::SET_VECTOR_ELT(self.held, k as isize, values[s.at]) };
         }
-        let view = RView::Draft(self.held, "");
+        let view = RView::Draft(self.held, "", None);
         let holds = self.compiled.iter().all(|r| {
             matches!(
                 r.check_access(view, &self.scope, &**docs),
@@ -588,6 +695,7 @@ fn build_params(
     generation: u64,
 ) -> Option<Signature> {
     let mut forced = Vec::new();
+    let mut forced_names: Vec<&str> = Vec::new();
     let mut at = Vec::new();
     let mut slots = Vec::new();
     for (i, p) in params.iter().enumerate() {
@@ -599,16 +707,27 @@ fn build_params(
             at.push(forced.len() as c_int);
         }
         if let Some(ty) = p.ty() {
+            // The check of the declaration makes the target an earlier, typed
+            // parameter, which is forced before this one.
+            let columns_of = match p {
+                ParamDef::Full(q) => q
+                    .columns_of
+                    .as_deref()
+                    .and_then(|target| forced_names.iter().position(|n| *n == target)),
+                ParamDef::Name(_) => None,
+            };
             slots.push(Slot {
                 at: forced.len(),
                 name: p.name().into(),
                 ty: ty.clone(),
                 test: Test::of(ty),
+                columns_of,
             });
         }
         // The generic's formals installed the symbol.
         let name = CString::new(p.name()).ok()?;
         forced.push(unsafe { Rf_install(name.as_ptr()) });
+        forced_names.push(p.name());
     }
     let returned = match return_type {
         None => Returned::Any,
@@ -671,22 +790,53 @@ fn signature(key: SEXP) -> Option<Rc<Signature>> {
 }
 
 /// Writes the symbols of the parameters that a call of the method `key`
-/// forces, in the order of the formals, to `out`, which holds `capacity`;
-/// their number, which may exceed `capacity`, or -1 without a signature.
+/// forces, in the order of the formals, to `out`, and for each the position
+/// among them of the parameter whose columns its strings name (`columns_of`),
+/// or -1, to `columns_of`, each of which holds `capacity`; their number, which
+/// may exceed `capacity`, or -1 without a signature.
 ///
 /// # Safety
 ///
-/// `key` is a symbol and `out` points at `capacity` slots.
+/// `key` is a symbol, and `out` and `columns_of` point at `capacity` slots.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn r8_signature_forced(key: SEXP, out: *mut SEXP, capacity: c_int) -> c_int {
+pub unsafe extern "C" fn r8_signature_forced(
+    key: SEXP,
+    out: *mut SEXP,
+    columns_of: *mut c_int,
+    capacity: c_int,
+) -> c_int {
     unwound(ABSENT, || {
         let Some(sig) = signature(key) else {
             return ABSENT;
         };
-        for (i, s) in sig.forced.iter().take(capacity.max(0) as usize).enumerate() {
-            unsafe { *out.add(i) = *s };
+        let capacity = capacity.max(0) as usize;
+        for (i, s) in sig.forced.iter().take(capacity).enumerate() {
+            unsafe {
+                *out.add(i) = *s;
+                *columns_of.add(i) = -1;
+            }
+        }
+        for slot in sig.slots.iter().filter(|s| s.at < capacity) {
+            if let Some(t) = slot.columns_of {
+                unsafe { *columns_of.add(slot.at) = t as c_int };
+            }
         }
         sig.forced.len() as c_int
+    })
+}
+
+/// Whether a call of the method or function `key` forces the parameter
+/// `sym`, a typed parameter of its signature: R8 reads the stored value of a
+/// parameter `verbosity` for the messages of the call.
+/// spec: R8/class-system#typed-functions
+///
+/// # Safety
+///
+/// `key` and `sym` are symbols.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn r8_signature_forces(key: SEXP, sym: SEXP) -> c_int {
+    unwound(0, || {
+        signature(key).map_or(0, |sig| c_int::from(sig.forced.contains(&sym)))
     })
 }
 
@@ -808,7 +958,23 @@ pub(crate) fn errors_of(
     docs: &DocumentSet,
     name: Option<&str>,
 ) -> Vec<ValueError> {
-    let mut errors = with_cache(|cache| validate_field_access(RView::Whole(x), ty, docs, cache));
+    checked_of(x, ty, docs, name).errors
+}
+
+/// The errors of `x` against `ty`, and the changes that its stored form
+/// makes, at the parameter `name` or at the value itself.
+pub(crate) fn checked_of(
+    x: SEXP,
+    ty: &FieldType,
+    docs: &DocumentSet,
+    name: Option<&str>,
+) -> Checked {
+    let Checked {
+        mut errors,
+        mut changes,
+    } = with_cache(|cache| {
+        check_field_access(RView::Whole(x), ty, docs, cache, Default::default())
+    });
     if is_null(x) {
         // An absent value, which the message names.
         for e in &mut errors {
@@ -819,6 +985,10 @@ pub(crate) fn errors_of(
         for e in &mut errors {
             e.path = format!("/{name}{}", e.path);
             e.segments.insert(0, Segment::Field(name.to_string()));
+        }
+        for c in &mut changes {
+            c.path = format!("/{name}{}", c.path);
+            c.segments.insert(0, Segment::Field(name.to_string()));
         }
     }
     for e in &mut errors {
@@ -831,7 +1001,87 @@ pub(crate) fn errors_of(
             );
         }
     }
-    errors
+    Checked { errors, changes }
+}
+
+/// Whether `x`, an object of no R8 type, is of a host class with an impl of the
+/// trait of a parameter of type `type_dyn()`, or `type_option()` of one: such a
+/// parameter takes it through the impl, as a field of `type_dyn()` does not.
+fn host_implementor(x: SEXP, ty: &FieldType, docs: &DocumentSet) -> bool {
+    match ty {
+        FieldType::Option { inner } => !is_null(x) && host_implementor(x, inner, docs),
+        FieldType::Dyn { r#trait } => {
+            type_of(x).is_none()
+                && !is_null(x)
+                && rtemis_r8::ir::dispatch::impls_by_namespace(docs, r#trait)
+                    .into_iter()
+                    .any(|(_, i)| {
+                        matches!(&i.target, TypeRef::HostClass { host, class, .. }
+                            if host == "r" && is_host_class(x, class))
+                    })
+        }
+        _ => false,
+    }
+}
+
+/// The errors and changes of the argument `x` of the parameter `name` of type
+/// `ty`: none for an object that a parameter of `type_dyn()` takes through an
+/// impl for its class (`host_implementor()`), and those of `checked_of()`
+/// otherwise.
+fn argument_checked(x: SEXP, ty: &FieldType, docs: &DocumentSet, name: &str) -> Checked {
+    if host_implementor(x, ty, docs) {
+        return Checked::default();
+    }
+    checked_of(x, ty, docs, Some(name))
+}
+
+/// The function of the key `key` as R8's messages name it: `` `fit()` `` for
+/// the function `ns::fit` and for the method `Trait|fit`.
+fn key_label(key: SEXP) -> String {
+    let text = unsafe { CStr::from_ptr(R_CHAR(PRINTNAME(key))) }.to_string_lossy();
+    let name = match text.split_once('|') {
+        Some((_, method)) => method,
+        None => text.rsplit("::").next().unwrap_or(&text),
+    };
+    format!("`{name}()`")
+}
+
+/// The changes of the values given to the function of the key `key`.
+fn given_to(key: SEXP) -> Subject {
+    Subject::given(key_label(key))
+}
+
+/// The changes of the value that the function of the key `key` returned.
+fn returned_by(key: SEXP) -> Subject {
+    Subject::returned(key_label(key))
+}
+
+/// Notes the changes that the stored form of a value makes where a test
+/// converts it (`TO_INTEGER`, `TO_DOUBLE`): of the forced parameter at the
+/// position `at`, or with `at` -1, of the result, whose return type `tuple`
+/// narrows as [`r8_signature_result()`] reads it. The validator decides and
+/// counts the changes; `view.c` converts the value and raises the message.
+///
+/// # Safety
+///
+/// `key` is a symbol and `tuple` a string.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn r8_signature_note(key: SEXP, at: c_int, tuple: SEXP, value: SEXP) {
+    let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let Some(sig) = signature(key) else { return };
+        let docs = crate::declare::registry().snapshot();
+        if at >= 0 {
+            if let Some(slot) = sig.slots.iter().find(|s| s.at == at as usize) {
+                let c = checked_of(value, &slot.ty, &docs, Some(&slot.name));
+                crate::conversion::note(given_to(key), c.changes);
+            }
+            return;
+        }
+        if let Some(ty) = sig.return_type(char_bytes(tuple)) {
+            let c = checked_of(value, ty, &docs, None);
+            crate::conversion::note(returned_by(key), c.changes);
+        }
+    }));
 }
 
 /// Validates the arguments of a call that the tests did not pass.
@@ -849,39 +1099,88 @@ fn r8_check_args(key: Robj, values: Robj) -> Result<Robj> {
         let sig = signature(unsafe { key.get() }).ok_or_else(no_signature)?;
         let docs = crate::declare::registry().snapshot();
         match validated(&sig, unsafe { values.get() }, &docs)? {
-            Err(errors) => problems(&errors),
-            Ok(out) if out.iter().all(Option::is_none) => Ok(().into()),
-            Ok(out) => Ok(List::from_values(
-                out.into_iter().map(|v| v.unwrap_or_else(|| Robj::from(()))),
-            )
-            .into()),
+            Err(errors) => with_suggestions(
+                problems(&errors)?,
+                columns_suggestions(&sig, unsafe { values.get() }),
+            ),
+            Ok((out, changes)) => {
+                crate::conversion::note(given_to(unsafe { key.get() }), changes);
+                if out.iter().all(Option::is_none) {
+                    Ok(().into())
+                } else {
+                    Ok(List::from_values(
+                        out.into_iter().map(|v| v.unwrap_or_else(|| Robj::from(()))),
+                    )
+                    .into())
+                }
+            }
         }
     })
 }
 
+/// Validates the constants of a map, each against the type of its parameter
+/// alone, before the first call; a rule of the function, which may read the
+/// item, is checked at each call.
+///
+/// @param key The function's key, a symbol.
+/// @param values List: The constants, by the names of their parameters.
+/// @return `NULL` when every constant passes, or the problems, of class
+///   `r8_problems`.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_check_constants(key: Robj, values: List) -> Result<Robj> {
+    let sig = signature(unsafe { key.get() }).ok_or_else(no_signature)?;
+    let docs = crate::declare::registry().snapshot();
+    let mut errors = Vec::new();
+    for (name, v) in values.iter() {
+        if let Some(slot) = sig.slots.iter().find(|s| &*s.name == name) {
+            errors.extend(argument_checked(unsafe { v.get() }, &slot.ty, &docs, &slot.name).errors);
+        }
+    }
+    if errors.is_empty() {
+        Ok(().into())
+    } else {
+        problems(&errors)
+    }
+}
+
+/// The values of the forced parameters as a validation of the values whose
+/// tests did not pass gives them: for each its value in its stored form where
+/// that differs from the value given, with the changes that the stored forms
+/// make.
+type Validated = (Vec<Option<Robj>>, Vec<Change>);
+
 /// The validation of the values of the forced parameters, `list`, whose tests
 /// did not pass: the errors, or for each forced parameter its value in its
-/// stored form where that differs from the value given.
+/// stored form where that differs from the value given, and the changes that
+/// the stored forms make.
 fn validated(
     sig: &Signature,
     list: SEXP,
     docs: &DocumentSet,
-) -> Result<std::result::Result<Vec<Option<Robj>>, Vec<ValueError>>> {
+) -> Result<std::result::Result<Validated, Vec<ValueError>>> {
     let checked: Vec<(&Slot, SEXP)> = sig
         .slots
         .iter()
         .map(|s| (s, unsafe { VECTOR_ELT(list, s.at as isize) }))
         .filter(|(s, x)| s.test.run(*x) == CHECK)
         .collect();
-    let errors: Vec<ValueError> = checked
-        .iter()
-        .flat_map(|(s, x)| errors_of(*x, &s.ty, docs, Some(&s.name)))
-        .collect();
+    let mut errors: Vec<ValueError> = Vec::new();
+    let mut changes: Vec<Change> = Vec::new();
+    for (s, x) in &checked {
+        let c = argument_checked(*x, &s.ty, docs, &s.name);
+        errors.extend(c.errors);
+        changes.extend(c.changes);
+    }
     if !errors.is_empty() {
         return Ok(Err(errors));
     }
     let mut out: Vec<Option<Robj>> = vec![None; sig.forced.len()];
     for (s, x) in checked {
+        if host_implementor(x, &s.ty, docs) {
+            continue;
+        }
         s.test.admit(x);
         out[s.at] = normalize(x, &s.ty, docs)?;
     }
@@ -900,20 +1199,20 @@ fn validated(
             return Ok(Err(errors));
         }
     }
-    Ok(Ok(out))
+    Ok(Ok((out, changes)))
 }
 
 /// The checks of the calls of a typed function that R8's Rust makes through
 /// the function's compiled body: the checks that `checked_call()` and
 /// `function_result()` of `view.c` make at a call from R, over values in a
 /// list that holds them.
-pub(crate) struct CallChecks(Rc<Signature>);
+pub(crate) struct CallChecks(Rc<Signature>, SEXP);
 
 /// The checks of the calls of the function whose key is the symbol `key`, its
 /// qualified name; `None` when it has no signature.
 pub(crate) fn call_checks(key: SEXP) -> Option<CallChecks> {
     function_key(key)?;
-    signature(key).map(CallChecks)
+    signature(key).map(|s| CallChecks(s, key))
 }
 
 impl CallChecks {
@@ -925,15 +1224,21 @@ impl CallChecks {
 
     /// Whether the arguments in the first elements of `list`, one for each
     /// forced parameter, pass their types and the function's rules; each passes
-    /// in its stored form, which replaces it in `list`. A call whose arguments
-    /// do not pass goes to the function's closure, which reports the errors.
+    /// in its stored form, which replaces it in `list`, and the changes that
+    /// the stored forms make join the call's message (`crate::conversion`). A
+    /// call whose arguments do not pass goes to the function's closure, which
+    /// reports the errors.
     pub(crate) fn arguments(&self, list: SEXP) -> bool {
         let sig = &self.0;
         let at = |i: usize| unsafe { VECTOR_ELT(list, i as isize) };
         let mut check = false;
         for s in &sig.slots {
             let x = at(s.at);
-            match s.test.run(x) {
+            let outcome = s.test.run(x);
+            if outcome == TO_INTEGER || outcome == TO_DOUBLE {
+                unsafe { r8_signature_note(self.1, s.at as c_int, extendr_ffi::R_BlankString, x) };
+            }
+            match outcome {
                 PASS => {}
                 TO_INTEGER => unsafe {
                     let v = extendr_ffi::Rf_ScalarInteger(*REAL(x) as i32);
@@ -955,12 +1260,13 @@ impl CallChecks {
         }
         let docs = crate::declare::registry().snapshot();
         match validated(sig, list, &docs) {
-            Ok(Ok(out)) => {
+            Ok(Ok((out, changes))) => {
                 for (i, v) in out.iter().enumerate() {
                     if let Some(v) = v {
                         unsafe { extendr_ffi::SET_VECTOR_ELT(list, i as isize, v.get()) };
                     }
                 }
+                crate::conversion::note(given_to(self.1), changes);
                 true
             }
             _ => false,
@@ -978,25 +1284,35 @@ impl CallChecks {
             Returned::SelfType => return Err(Robj::from("a typed function returns no `Self`")),
         };
         let x = unsafe { VECTOR_ELT(list, at as isize) };
-        let stored = match test.run(x) {
+        let outcome = test.run(x);
+        if outcome == TO_INTEGER || outcome == TO_DOUBLE {
+            unsafe { r8_signature_note(self.1, -1, extendr_ffi::R_BlankString, x) };
+        }
+        let stored = match outcome {
             PASS => return Ok(()),
             TO_INTEGER => unsafe { extendr_ffi::Rf_ScalarInteger(*REAL(x) as i32) },
             TO_DOUBLE => unsafe { Rf_ScalarReal(f64::from(*INTEGER(x))) },
             _ => {
                 let docs = crate::declare::registry().snapshot();
-                let errors = errors_of(x, ty, &docs, None);
-                if !errors.is_empty() {
-                    return Err(problems(&errors).unwrap_or_else(|e| Robj::from(e.to_string())));
+                let checked = checked_of(x, ty, &docs, None);
+                if !checked.errors.is_empty() {
+                    return Err(
+                        problems(&checked.errors).unwrap_or_else(|e| Robj::from(e.to_string()))
+                    );
                 }
                 test.admit(x);
-                match normalize(x, ty, &*docs) {
-                    Ok(None) => return Ok(()),
+                let out = match normalize(x, ty, &*docs) {
+                    Ok(None) => Ok(()),
                     Ok(Some(r)) => {
                         unsafe { extendr_ffi::SET_VECTOR_ELT(list, at as isize, r.get()) };
-                        return Ok(());
+                        Ok(())
                     }
-                    Err(e) => return Err(Robj::from(e.to_string())),
+                    Err(e) => Err(Robj::from(e.to_string())),
+                };
+                if out.is_ok() {
+                    crate::conversion::note(returned_by(self.1), checked.changes);
                 }
+                return out;
             }
         };
         unsafe { extendr_ffi::SET_VECTOR_ELT(list, at as isize, stored) };
@@ -1013,19 +1329,31 @@ fn rule_errors(
     docs: &DocumentSet,
 ) -> Vec<ValueError> {
     let held = named(values, names);
-    let view = RView::Draft(unsafe { held.get() }, "");
+    rules_broken(&sig.rules, &sig.scope, unsafe { held.get() }, docs)
+}
+
+/// The problems of the rules `rules` over the named list `held`, whose
+/// members are the fields of `scope`: a violation at each path that breaks a
+/// rule, or the error of a rule that does not evaluate.
+pub(crate) fn rules_broken(
+    rules: &[RuleDef],
+    scope: &[FieldDef],
+    held: SEXP,
+    docs: &DocumentSet,
+) -> Vec<ValueError> {
+    let view = RView::Draft(held, "", None);
     let mut errors = Vec::new();
     with_cache(|cache| {
-        for (ri, r) in sig.rules.iter().enumerate() {
-            let Some(rule) = cache.compiled(r, &sig.scope, docs) else {
+        for (ri, r) in rules.iter().enumerate() {
+            let Some(rule) = cache.compiled(r, scope, docs) else {
                 continue;
             };
-            let found = rule.check_access(view, &sig.scope, docs);
+            let found = rule.check_access(view, scope, docs);
             match found {
                 Ok(rtemis_r8::rules::Outcome::Holds) => {}
                 Ok(rtemis_r8::rules::Outcome::Violated(paths)) => {
                     for p in paths.into_iter().take(rtemis_r8::validate::DIAGNOSED) {
-                        let d = rule.diagnose_access(view, &sig.scope, docs, &p);
+                        let d = rule.diagnose_access(view, scope, docs, &p);
                         errors.push(ValueError {
                             code: "rule_violation",
                             path: rtemis_r8::problem::pointer(&p),
@@ -1041,7 +1369,7 @@ fn rule_errors(
                 Err(e) => {
                     let mut d = rtemis_r8::validate::diagnosis(
                         r,
-                        rule.diagnose_access(view, &sig.scope, docs, &[]),
+                        rule.diagnose_access(view, scope, docs, &[]),
                     );
                     d.operands.clear();
                     errors.push(ValueError {
@@ -1088,15 +1416,17 @@ fn r8_check_result(key: Robj, tuple: crate::utf8::Utf8, value: Robj) -> Result<R
         };
         let x = unsafe { value.get() };
         let docs = crate::declare::registry().snapshot();
-        let errors = errors_of(x, ty, &docs, None);
-        if !errors.is_empty() {
-            return problems(&errors);
+        let checked = checked_of(x, ty, &docs, None);
+        if !checked.errors.is_empty() {
+            return problems(&checked.errors);
         }
         test.admit(x);
-        Ok(match normalize(x, ty, &*docs)? {
+        let out = match normalize(x, ty, &*docs)? {
             Some(r) => List::from_values([r]).into(),
             None => ().into(),
-        })
+        };
+        crate::conversion::note(returned_by(unsafe { key.get() }), checked.changes);
+        Ok(out)
     })
 }
 
@@ -1116,6 +1446,221 @@ fn r8_stored_form(x: Robj, r#type: Robj) -> Result<Robj> {
     Ok(normalize(unsafe { x.get() }, &ty, &*docs)?.unwrap_or(x))
 }
 
+/// Checks the argument `x` that holds one value against its declared type, as
+/// a typed function's parameter is checked: the type of a key of R8's
+/// functions (`rtemis_r8::arguments::field_type()`), or a field type. The
+/// problems carry the suggestions of the site (`argument_suggestions()`).
+///
+/// @param x The argument.
+/// @param arg Character: The argument's name, or the option's, such as
+///   `"r8.math"`.
+/// @param key Character or `r8_field_type`: The key of its type, such as
+///   `"flag"`, or the type.
+/// @param facts Optional list: The facts of the suggestions of the site, `of`
+///   and `index` for the key `"column_names"`.
+/// @return The value in its stored form, or the problems, of class
+///   `r8_problems`, with `suggestions`.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_argument_value(x: Robj, arg: &str, key: Robj, facts: Robj) -> Result<Robj> {
+    let ks = unsafe { key.get() };
+    let (k, ty) = if sexptype(ks) == SEXPTYPE::STRSXP {
+        let k = string_elt(ks, 0).unwrap_or_default().into_owned();
+        let ty = rtemis_r8::arguments::field_type(&k)
+            .ok_or_else(|| Error::Other(format!("no type of argument `{k}`")))?;
+        (k, ty)
+    } else {
+        let ty = crate::fieldtype::field_type(ks).map_err(|e| Error::Other(e.to_string()))?;
+        (String::new(), ty)
+    };
+    let docs = crate::declare::registry().snapshot();
+    let xs = unsafe { x.get() };
+    let errors = errors_of(xs, &ty, &docs, Some(arg));
+    if !errors.is_empty() {
+        let found = argument_suggestions(&k, arg, &ty, xs, unsafe { facts.get() });
+        return with_suggestions(problems(&errors)?, found);
+    }
+    Ok(normalize(xs, &ty, &*docs)?.unwrap_or(x))
+}
+
+/// The suggestions of the parameters that name the columns of another
+/// (`columns_of`) and received positions: each parameter with the names of the
+/// columns at those positions, as R writes them, `columns = c("a", "b")`,
+/// where every position is a whole number within the columns of the table and
+/// there are at most eight.
+fn columns_suggestions(sig: &Signature, list: SEXP) -> Vec<String> {
+    use rtemis_r8::diagnostic::call::Writer;
+    let s = &rtemis_r8::problem::RSyntax;
+    let mut out = Vec::new();
+    for slot in &sig.slots {
+        let Some(t) = slot.columns_of else { continue };
+        let (x, table) = unsafe {
+            (
+                VECTOR_ELT(list, slot.at as isize),
+                VECTOR_ELT(list, t as isize),
+            )
+        };
+        let names = attr(table, sym_names());
+        if sexptype(names) != SEXPTYPE::STRSXP || attrib_count(x) != 0 {
+            continue;
+        }
+        let n = xlen(x);
+        if !(1..=8).contains(&n) {
+            continue;
+        }
+        // Read element by element, which serves an ALTREP vector such as `1:2`.
+        let positions: Option<Vec<usize>> = match sexptype(x) {
+            SEXPTYPE::INTSXP => (0..n)
+                .map(|k| unsafe { extendr_ffi::INTEGER_ELT(x, k as isize) })
+                .map(|p| (p > 0).then_some(p as usize))
+                .collect(),
+            SEXPTYPE::REALSXP => (0..n)
+                .map(|k| unsafe { extendr_ffi::REAL_ELT(x, k as isize) })
+                .map(|p| (p.fract() == 0.0 && p >= 1.0).then_some(p as usize))
+                .collect(),
+            _ => None,
+        };
+        let Some(positions) = positions else {
+            continue;
+        };
+        let columns: Option<Vec<serde_json::Value>> = positions
+            .iter()
+            .map(|&p| {
+                (p <= xlen(names))
+                    .then(|| string_elt(names, p - 1))
+                    .flatten()
+                    .map(|c| serde_json::Value::from(c.into_owned()))
+            })
+            .collect();
+        if let Some(columns) = columns {
+            out.push(format!(
+                "{} = {} names the columns at these positions",
+                s.symbol(&slot.name),
+                s.array(&columns)
+            ));
+        }
+    }
+    out
+}
+
+/// The problems `res` with the suggestions `found` as the member
+/// `suggestions`.
+fn with_suggestions(res: Robj, found: Vec<String>) -> Result<Robj> {
+    let mut l = res
+        .as_list()
+        .ok_or_else(|| Error::Other("the problems are not a list".into()))?;
+    let mut names: Vec<String> = l
+        .names()
+        .map(|n| n.map(String::from).collect())
+        .unwrap_or_default();
+    let mut values: Vec<Robj> = l.values().collect();
+    names.push("suggestions".into());
+    values.push(Robj::from(found));
+    l = List::from_names_and_values(names, values)?;
+    let mut r: Robj = l.into();
+    r.set_class(["r8_problems"])?;
+    Ok(r)
+}
+
+/// The suggestions of the site of an argument `arg` of the key `key` and the
+/// type `ty` that refuses its value `x`, each beginning with its action: for an
+/// option, the call that sets it to its first value or to the default; for
+/// `n_threads`, the option that sets the default; for `compression`, the
+/// string of `TRUE` or `FALSE`; for `field_names`, the assignment by name; and
+/// for `column_names` given as positions, the names at those positions, from
+/// the facts `of` (the table's name in the call) and `index` (the positions as
+/// R writes them).
+fn argument_suggestions(key: &str, arg: &str, ty: &FieldType, x: SEXP, facts: SEXP) -> Vec<String> {
+    use rtemis_r8::ir::CharacterType;
+    let fact = |name: &str| {
+        crate::rview::list_member(facts, name)
+            .and_then(first_string)
+            .map(|s| s.into_owned())
+    };
+    if arg.starts_with("r8.") {
+        return match ty {
+            FieldType::Character(CharacterType {
+                values: Some(v), ..
+            }) if !v.is_empty() => vec![format!("options({arg} = \"{}\") sets the option", v[0])],
+            FieldType::Option { .. } => vec![format!("options({arg} = NULL) uses the default")],
+            _ => Vec::new(),
+        };
+    }
+    let flag = || {
+        (sexptype(x) == SEXPTYPE::LGLSXP && xlen(x) == 1)
+            .then(|| unsafe { *extendr_ffi::LOGICAL(x) })
+    };
+    match key {
+        "threads" => vec!["options(r8.n_threads = 2L) sets the default".to_string()],
+        "compression" => match flag() {
+            Some(1) => vec!["compression = \"gzip\" compresses the file".to_string()],
+            Some(0) => vec!["compression = \"none\" writes the file without one".to_string()],
+            _ => Vec::new(),
+        },
+        "field_names" => {
+            vec!["x[c(\"a\", \"b\")] <- list(v, w) replaces fields by name".to_string()]
+        }
+        "column_names"
+            if matches!(sexptype(x), SEXPTYPE::INTSXP | SEXPTYPE::REALSXP)
+                && unsafe { extendr_ffi::Rf_isObject(x) } == extendr_ffi::Rboolean::FALSE =>
+        {
+            let index = fact("index").filter(|i| i.chars().count() <= 40);
+            vec![format!(
+                "names({})[{}] gives the names of the columns at these positions",
+                fact("of").unwrap_or_else(|| "x".to_string()),
+                index.as_deref().unwrap_or("i")
+            )]
+        }
+        _ => Vec::new(),
+    }
+}
+
+/// Checks the arguments `values` of the function `fun` against the rules
+/// that it declares over its arguments (`rtemis_r8::arguments::rules()`). The
+/// problems carry the suggestions of the rules that the arguments break: for
+/// `rownames_both` of `R8::to_raven`, the call that keeps the row names in the
+/// column `rownames_to`.
+///
+/// @param fun Character: The function's qualified name, such as
+///   `"R8::to_raven"`.
+/// @param values List: The arguments that the rules read, by name.
+/// @return `NULL` where every rule holds, or the problems, of class
+///   `r8_problems`, with `suggestions`.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_argument_rules(fun: &str, values: List) -> Result<Robj> {
+    let r = rtemis_r8::arguments::rules(fun)
+        .ok_or_else(|| Error::Other(format!("no rules over the arguments of `{fun}`")))?;
+    let docs = crate::declare::registry().snapshot();
+    let values: Robj = values.into();
+    let vs = unsafe { values.get() };
+    let errors = rules_broken(&r.rules, &r.fields, vs, &docs);
+    if errors.is_empty() {
+        return Ok(().into());
+    }
+    let mut found = Vec::new();
+    for e in &errors {
+        if fun == "R8::to_raven"
+            && e.rule
+                .as_ref()
+                .is_some_and(|id| id.as_str() == "rownames_both")
+            && let Some(to) =
+                crate::rview::list_member(vs, "rownames_to").and_then(crate::rview::first_string)
+        {
+            let s = &rtemis_r8::problem::RSyntax;
+            use rtemis_r8::diagnostic::call::Writer;
+            found.push(format!(
+                "r8to_raven(x, rownames_to = {}) keeps the row names in the column `{}`",
+                s.string(&to),
+                to.replace('\\', "\\\\").replace('`', "\\`")
+            ));
+        }
+    }
+    with_suggestions(problems(&errors)?, found)
+}
+
 /// The notation of a field type (`rtemis_r8::ir::notation`).
 ///
 /// @param type List: The field type in its IR form.
@@ -1127,6 +1672,280 @@ fn r8_type_notation(r#type: Robj) -> Result<String> {
     let ty: FieldType = crate::irde::from_r(unsafe { r#type.get() })
         .map_err(|e| Error::Other(format!("the type does not read: {e}")))?;
     Ok(rtemis_r8::ir::notation::notation(&ty))
+}
+
+/// A notation as the console shows it, without the backticks of its names.
+fn plain_notation(t: &FieldType) -> String {
+    rtemis_r8::ir::notation::notation(t).replace('`', "")
+}
+
+/// The signature of the parameters `params`, as `name` calls them, with the
+/// defaults as R writes them, `defaults` by name (`NA` without one), and the
+/// return type `returns`; `dispatched` holds the positions of the dispatched
+/// parameters.
+fn callable_signature(
+    name: &str,
+    params: &[rtemis_r8::ir::ParamDef],
+    dispatched: &[usize],
+    returns: Option<&rtemis_r8::ir::ReturnType>,
+    defaults: &HashMap<String, String>,
+) -> rtemis_r8::callable::Signature {
+    use rtemis_r8::callable::{Param, Signature};
+    use rtemis_r8::ir::{ParamDef, ReturnType};
+    let out: Vec<Param> = params
+        .iter()
+        .enumerate()
+        .map(|(i, p)| {
+            let (ty, description, columns_of) = match p {
+                ParamDef::Full(f) => (
+                    f.ty.as_ref().map(plain_notation),
+                    f.description.to_string(),
+                    f.columns_of.as_deref().map(String::from),
+                ),
+                ParamDef::Name(_) => (None, String::new(), None),
+            };
+            Param {
+                name: p.name().to_string(),
+                dispatched: dispatched.contains(&i),
+                ty,
+                default: defaults.get(p.name()).cloned(),
+                description,
+                columns_of,
+            }
+        })
+        .collect();
+    let first = dispatched
+        .first()
+        .and_then(|&i| params.get(i))
+        .map_or("x", |p| p.name());
+    Signature {
+        name: name.to_string(),
+        params: out,
+        returns: returns.map(|r| match r {
+            ReturnType::Type(t) => plain_notation(t),
+            ReturnType::SelfType(_) => format!("the type of {first}"),
+        }),
+    }
+}
+
+/// The defaults of a function's formals as R writes them, by name; `NA` for a
+/// parameter without one.
+fn defaults_of(defaults: &Robj) -> HashMap<String, String> {
+    let d = unsafe { defaults.get() };
+    let names = attr(d, sym_names());
+    (0..xlen(d))
+        .filter_map(|i| {
+            let n = string_elt(names, i)?;
+            string_elt(d, i).map(|v| (n.into_owned(), v.into_owned()))
+        })
+        .collect()
+}
+
+/// The text of a generic (`rtemis_r8::callable::generic_text()`): its
+/// signature from its trait's method, and its methods from the trait's impls.
+///
+/// @param trait_name Character: The trait's qualified name.
+/// @param method Character: The method, as R calls it.
+/// @param defaults Character: The defaults of the generic's formals as R
+///   writes them, by name, `NA` without one.
+/// @param width Integer: The width of the console.
+/// @return List: The parts of an `r8_text`.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_generic_text(
+    trait_name: crate::utf8::Utf8,
+    method: crate::utf8::Utf8,
+    defaults: Robj,
+    width: i32,
+) -> Result<List> {
+    let method: &str = &method;
+    let q = QualifiedName::parse(&trait_name).map_err(|e| Error::Other(e.to_string()))?;
+    let docs = crate::declare::registry().snapshot();
+    let t = docs
+        .trait_of(&q)
+        .ok_or_else(|| Error::Other(format!("`{q}` is not a registered trait")))?;
+    let m = t
+        .methods
+        .iter()
+        .find(|m| m.name.as_str() == method)
+        .ok_or_else(|| Error::Other(format!("`{q}` has no method `{method}`")))?;
+    // The call as R names a generic of R8: `r8map` for `R8::map`.
+    let host_method = if t.generic {
+        rtemis_r8::problem::r::r_function(&format!("{}::{method}", q.namespace))
+    } else {
+        method.to_string()
+    };
+    let sig = callable_signature(
+        &host_method,
+        &m.params,
+        &m.dispatched(),
+        m.return_type.as_ref(),
+        &defaults_of(&defaults),
+    );
+    let arity = t.dispatch_arity();
+    let methods: Vec<rtemis_r8::callable::Method> =
+        rtemis_r8::ir::dispatch::impls_by_namespace(&docs, &q)
+            .into_iter()
+            .map(|(_, imp)| rtemis_r8::callable::Method {
+                tuple: rtemis_r8::ir::dispatch::positions(imp, arity)
+                    .iter()
+                    .map(|p| p.to_string())
+                    .collect(),
+                returns: imp
+                    .methods
+                    .iter()
+                    .find(|i| i.name().as_str() == method)
+                    .and_then(|i| i.return_type())
+                    .map(plain_notation),
+            })
+            .collect();
+    let name = if t.generic {
+        format!("{}::{host_method}", q.namespace)
+    } else {
+        format!("{q}@{method}")
+    };
+    let text = rtemis_r8::callable::generic_text(&name, &sig, &methods, width.max(20) as usize);
+    Ok(crate::text::text_to_r(&text))
+}
+
+/// The text of a typed function (`rtemis_r8::callable::function_text()`).
+///
+/// @param qname Character: The function's qualified name.
+/// @param defaults Character: As `r8_generic_text()` takes them.
+/// @param rust Character or `NULL`: The package that holds its body in Rust.
+/// @param width Integer: The width of the console.
+/// @return List: The parts of an `r8_text`; for a function that is not
+///   registered, its header and the names of its formals.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_function_text(
+    qname: crate::utf8::Utf8,
+    defaults: Robj,
+    rust: Robj,
+    width: i32,
+) -> Result<Robj> {
+    let q = QualifiedName::parse(&qname).map_err(|e| Error::Other(e.to_string()))?;
+    let docs = crate::declare::registry().snapshot();
+    let d = defaults_of(&defaults);
+    let (sig, rules) = match docs.function_of(&q) {
+        Some(f) => (
+            // The call as R names the function: `r8select` for `R8::select`.
+            callable_signature(
+                &rtemis_r8::problem::r::r_function(&q.to_string()),
+                &f.params,
+                &[],
+                f.return_type.as_ref(),
+                &d,
+            ),
+            f.rules
+                .iter()
+                .map(|r| {
+                    (
+                        r.id.as_ref().map(|i| i.to_string()),
+                        crate::format::rule_text(&r.invariant, r.when.as_ref()),
+                    )
+                })
+                .collect::<Vec<(Option<String>, String)>>(),
+        ),
+        None => {
+            let names = attr(unsafe { defaults.get() }, sym_names());
+            let params: Vec<rtemis_r8::ir::ParamDef> = (0..xlen(names))
+                .filter_map(|i| string_elt(names, i))
+                .map(|n| rtemis_r8::ir::ParamDef::Name(n.into_owned()))
+                .collect();
+            (
+                callable_signature(q.name.as_str(), &params, &[], None, &d),
+                Vec::new(),
+            )
+        }
+    };
+    let r = unsafe { rust.get() };
+    let body = (sexptype(r) == SEXPTYPE::STRSXP && xlen(r) == 1)
+        .then(|| string_elt(r, 0).map(|s| s.into_owned()))
+        .flatten();
+    // The function as R names it, `R8::r8select` for `R8::select`: the header
+    // and the call write the name that R reaches.
+    let r_name = format!(
+        "{}::{}",
+        q.namespace,
+        rtemis_r8::problem::r::r_function(&q.to_string())
+    );
+    let text = rtemis_r8::callable::function_text(
+        &r_name,
+        &sig,
+        &rules,
+        body.as_deref(),
+        usize::try_from(width).unwrap_or(80).max(20),
+    );
+    Ok(crate::text::text_to_r(&text).into())
+}
+
+/// The text of a trait (`rtemis_r8::callable::trait_text()`).
+///
+/// @param trait_name Character: The trait's qualified name.
+/// @param defaults List: For each method, by name, its defaults as
+///   `r8_generic_text()` takes them.
+/// @param width Integer: The width of the console.
+/// @return List: The parts of an `r8_text`.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_trait_text(trait_name: crate::utf8::Utf8, defaults: List, width: i32) -> Result<List> {
+    let q = QualifiedName::parse(&trait_name).map_err(|e| Error::Other(e.to_string()))?;
+    let docs = crate::declare::registry().snapshot();
+    let t = docs
+        .trait_of(&q)
+        .ok_or_else(|| Error::Other(format!("`{q}` is not a registered trait")))?;
+    let by_method: HashMap<String, Robj> =
+        defaults.iter().map(|(n, v)| (n.to_string(), v)).collect();
+    let methods: Vec<rtemis_r8::callable::Signature> = t
+        .methods
+        .iter()
+        .map(|m| {
+            let d = by_method
+                .get(m.name.as_str())
+                .map(defaults_of)
+                .unwrap_or_default();
+            callable_signature(
+                m.name.as_str(),
+                &m.params,
+                &m.dispatched(),
+                m.return_type.as_ref(),
+                &d,
+            )
+        })
+        .collect();
+    Ok(crate::text::text_to_r(&rtemis_r8::callable::trait_text(
+        &q.to_string(),
+        &methods,
+        usize::try_from(width).unwrap_or(80).max(20),
+    )))
+}
+
+/// The text of a converter (`rtemis_r8::callable::converter_text()`).
+///
+/// @param target Character: The qualified name of the type it converts to.
+/// @param sources Character: The types its methods convert from.
+/// @return List: The parts of an `r8_text`.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_converter_text(target: crate::utf8::Utf8, sources: Vec<String>) -> List {
+    crate::text::text_to_r(&rtemis_r8::callable::converter_text(&target, &sources))
+}
+
+/// The text of a literal of a rule (`rtemis_r8::callable::literal_text()`).
+///
+/// @param kind Character: `"int64"` or `"json_ir"`.
+/// @param text Character: The literal's text.
+/// @return List: The parts of an `r8_text`.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_literal_text(kind: crate::utf8::Utf8, text: crate::utf8::Utf8) -> List {
+    crate::text::text_to_r(&rtemis_r8::callable::literal_text(&kind, &text))
 }
 
 /// The return types that the methods of a generic or trait method declare.
@@ -1153,7 +1972,15 @@ extendr_module! {
     mod signature;
     fn r8_type_notation;
     fn r8_method_returns;
+    fn r8_generic_text;
+    fn r8_function_text;
+    fn r8_trait_text;
+    fn r8_converter_text;
+    fn r8_literal_text;
     fn r8_check_args;
+    fn r8_check_constants;
     fn r8_check_result;
     fn r8_stored_form;
+    fn r8_argument_value;
+    fn r8_argument_rules;
 }

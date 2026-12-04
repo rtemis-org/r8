@@ -21,12 +21,11 @@ use std::time::Instant;
 
 use super::compile::{ArgValue, Calc, Cell, Expr, Op, RowScope, Rows, RuleError, compile_calc};
 use super::eval::Scalar;
-use super::rows::{
-    Block, Eval, Failed, Groups, Held, MISSING, NA_NUMBER, Placed, RowError, STATES,
-};
+use super::rows::{Block, Eval, Failed, Groups, Held, MISSING, NA_NUMBER, Placed, RowError};
 use super::{Ty, TypeLookup};
 use crate::access::Access;
 use crate::ir::{FieldType, Logic, Operator, TableDef, build};
+use crate::metadata::ColumnKind;
 use crate::name::QualifiedName;
 use crate::tree::Tree;
 
@@ -49,6 +48,40 @@ pub enum Kind {
     Date,
     /// A date-time.
     DateTime,
+    /// A civil date-time.
+    Civil,
+}
+
+impl Kind {
+    /// The type of a computed column of the kind: the default type of the
+    /// kind as a column of a table ([`ColumnKind::default_type`]).
+    pub fn column_type(self) -> FieldType {
+        let kind = match self {
+            Kind::Logical => ColumnKind::Logical,
+            Kind::Integer => ColumnKind::Integer,
+            Kind::Double => ColumnKind::Double,
+            Kind::Character => ColumnKind::Character,
+            Kind::Date => ColumnKind::Date,
+            Kind::DateTime => ColumnKind::DateTime,
+            Kind::Civil => ColumnKind::CivilDatetime,
+        };
+        kind.default_type().expect(
+            "every kind but a factor has a default type, and no computed column is a factor",
+        )
+    }
+
+    /// The kind with its article, for a message: "a civil date-time".
+    pub fn noun(self) -> &'static str {
+        match self {
+            Kind::Logical => "a logical",
+            Kind::Integer => "an integer",
+            Kind::Double => "a double",
+            Kind::Character => "a text",
+            Kind::Date => "a date",
+            Kind::DateTime => "a date-time",
+            Kind::Civil => "a civil date-time",
+        }
+    }
 }
 
 /// The cells of a computed column; `None`, or `NA_NUMBER` for a double, is
@@ -67,6 +100,8 @@ pub enum Data {
     Date(Vec<Option<i64>>),
     /// Microseconds since 1970-01-01T00:00:00Z.
     DateTime(Vec<Option<i64>>),
+    /// Microseconds since the civil reading 1970-01-01T00:00:00.
+    Civil(Vec<Option<i64>>),
 }
 
 /// A column that an expression computes.
@@ -79,9 +114,26 @@ pub struct Computed {
     /// The cells, or `None` where they are in the host's buffer
     /// ([`Output::doubles`]).
     pub data: Option<Data>,
-    /// The date-time column whose time zone the column takes, if it reads
-    /// one.
-    pub zone_of: Option<String>,
+    /// For a column of date-times, their zone, fixed before any row is
+    /// evaluated (`rules::zones`): a name of the IANA database bundled in the
+    /// crate, or `None` where it is unset; `None` for a column of another
+    /// kind. spec: R8/raven#summaries
+    pub zone: Option<Box<str>>,
+    /// For a column of doubles in the host's buffer, the values other than
+    /// numbers and missing cells that it holds, found in the loops that write
+    /// each block; a cell that its state then makes missing may count, so the
+    /// finding errs toward a check. `None` for another column.
+    pub non_finite: Option<NonFinite>,
+}
+
+/// The values of a column of doubles other than finite numbers and missing
+/// cells.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct NonFinite {
+    /// An infinity.
+    pub infinite: bool,
+    /// A NaN other than R's missing value.
+    pub nan: bool,
 }
 
 /// The argument of one parameter in a call of a typed function, for one
@@ -95,14 +147,15 @@ pub enum Argument<'c> {
         /// The rows, from 0.
         rows: &'c [u32],
     },
-    /// The cells that an expression computes, in the rows `rows`; a date-time
-    /// takes the time zone of the column `zone`.
+    /// The cells that an expression computes, in the rows `rows`.
     Cells {
         /// The cells of every row.
         data: &'c Data,
         /// The rows, from 0.
         rows: &'c [u32],
-        /// The date-time column whose time zone the cells take.
+        /// For cells of date-times, their zone, fixed when the expression
+        /// compiled (`rules::zones`): a name of the bundled database, or
+        /// `None` where it is unset; `None` for cells of another kind.
         zone: Option<&'c str>,
     },
     /// A constant, as the expression writes it.
@@ -126,6 +179,23 @@ pub enum CallValue {
     Date(i64),
     /// Microseconds since 1970-01-01T00:00:00Z.
     DateTime(i64),
+    /// Microseconds since the civil reading 1970-01-01T00:00:00.
+    Civil(i64),
+}
+
+impl CallValue {
+    /// The value's kind with its article, for a message: "a number".
+    pub fn noun(&self) -> &'static str {
+        match self {
+            CallValue::Missing => "a missing value",
+            CallValue::Logical(_) => "a logical",
+            CallValue::Number(_) => "a number",
+            CallValue::Text(_) => "a text",
+            CallValue::Date(_) => "a date",
+            CallValue::DateTime(_) => "a date-time",
+            CallValue::Civil(_) => "a civil date-time",
+        }
+    }
 }
 
 /// The arguments of one call of a typed function, each by its parameter's
@@ -184,6 +254,8 @@ pub enum NotComputed {
         at: usize,
         /// The first row, or group, with an error.
         error: RowError,
+        /// For a summary with keys, the first row of the group, from 0.
+        first_row: Option<usize>,
     },
     /// A call of a typed function in expression `at` is an error.
     Call {
@@ -199,9 +271,51 @@ pub enum NotComputed {
         message: String,
     },
     /// A key column does not group rows.
-    Key(String),
+    Key(KeyError),
     /// The table does not read.
     Table(String),
+}
+
+/// Why a key column does not group rows.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum KeyError {
+    /// A name that the keys hold twice; `at` is its second place, from 0.
+    Repeated {
+        /// The name.
+        name: String,
+        /// Its second place among the keys, from 0.
+        at: usize,
+    },
+    /// A name that is no column of the table.
+    Unknown {
+        /// The name.
+        name: String,
+        /// The columns of the table.
+        columns: Vec<String>,
+    },
+    /// A column whose cells do not read.
+    Unread {
+        /// The column.
+        name: String,
+        /// Why its cells do not read.
+        why: String,
+    },
+}
+
+impl KeyError {
+    /// The error in words, as a plan states it.
+    pub fn text(&self) -> String {
+        match self {
+            KeyError::Repeated { name, .. } => format!("`{name}` is a key once"),
+            KeyError::Unknown { name, columns } => {
+                let near = crate::name::nearest(name, columns.iter().map(String::as_str))
+                    .map(|n| format!("; the nearest column is `{n}`"))
+                    .unwrap_or_default();
+                format!("`{name}` is not a column of the table{near}")
+            }
+            KeyError::Unread { why, .. } => why.clone(),
+        }
+    }
 }
 
 /// What [`computed`] gives: the groups of the rows, by the keys, and the
@@ -244,12 +358,22 @@ impl Hasher for Mix {
 type MixMap<K, V> = HashMap<K, V, BuildHasherDefault<Mix>>;
 
 /// The key of a missing cell, which orders last.
-const MISSING_KEY: u64 = u64::MAX;
+pub const MISSING_KEY: u64 = u64::MAX;
 
-/// A key of a double that orders as the numbers: `-0` and `0` are one key.
-fn double_key(x: f64) -> u64 {
-    if x.is_nan() {
+/// The key of a `NaN` that is no `NA`, which orders after every number and
+/// before a missing cell.
+pub const NAN_KEY: u64 = u64::MAX - 1;
+
+/// The key of a double in the order of grouping and of `r8sort()`: the
+/// numbers by value, `-0` and `0` one key, then `NaN` ([`NAN_KEY`]), then
+/// R's `NA` ([`crate::access::is_na_real()`], [`MISSING_KEY`]). A cell whose
+/// state is missing takes [`MISSING_KEY`] whatever its bits.
+pub fn double_key(x: f64) -> u64 {
+    if crate::access::is_na_real(x) {
         return MISSING_KEY;
+    }
+    if x.is_nan() {
+        return NAN_KEY;
     }
     let bits = (x + 0.0).to_bits();
     if bits >> 63 == 1 {
@@ -262,6 +386,28 @@ fn double_key(x: f64) -> u64 {
 /// A key of an integer that orders as the integers.
 fn integer_key(x: i64) -> u64 {
     (x as u64) ^ (1 << 63)
+}
+
+/// The rows whose numbers among the key columns are a negative zero, which
+/// shares a group with `0`; `None` where no row is. Only a column of doubles
+/// holds such a number, so the others are not read.
+fn odd_keys<'a, A: Access<'a>>(eval: &Eval<'a, A>, keys: usize, rows: usize) -> Option<Vec<bool>> {
+    let mut odd: Option<Vec<bool>> = None;
+    for k in (0..keys).filter(|&k| eval.is_double(k)) {
+        for lo in (0..rows).step_by(BLOCK) {
+            let hi = (lo + BLOCK).min(rows);
+            if let Block::Number(x, s) = eval.cells(k, lo, hi) {
+                for (i, &v) in x.all().iter().enumerate() {
+                    let missing =
+                        s.as_ref().is_some_and(|s| s[i] != 0) || crate::access::is_na_real(v);
+                    if !missing && v == 0.0 && v.is_sign_negative() {
+                        odd.get_or_insert_with(|| vec![false; rows])[lo + i] = true;
+                    }
+                }
+            }
+        }
+    }
+    odd
 }
 
 /// The keys of the rows of the column `k`, which order as `r8sort()` orders
@@ -298,7 +444,7 @@ fn column_keys<'a, A: Access<'a>>(eval: &Eval<'a, A>, k: usize, rows: usize) -> 
             Block::Number(x, s) => numbers.extend(
                 x.all().iter().enumerate().map(
                     |(i, &v)| {
-                        if state(&s, i) != 0 { f64::NAN } else { v }
+                        if state(&s, i) != 0 { NA_NUMBER } else { v }
                     },
                 ),
             ),
@@ -351,14 +497,15 @@ fn column_keys<'a, A: Access<'a>>(eval: &Eval<'a, A>, k: usize, rows: usize) -> 
         }
     }
     if !numbers.is_empty() {
-        // Whole numbers as integers, whose keys are dense; others as doubles.
+        // Whole numbers as integers, whose keys are dense; others as doubles;
+        // `NaN` and a missing cell by their own keys.
         let whole = numbers
             .iter()
             .all(|v| v.is_nan() || (v.fract() == 0.0 && v.abs() < 9.0e15));
         out = numbers
             .iter()
             .map(|&v| match v {
-                v if v.is_nan() => MISSING_KEY,
+                v if v.is_nan() => double_key(v),
                 v if whole => integer_key(v as i64),
                 v => double_key(v),
             })
@@ -382,16 +529,27 @@ fn column_keys<'a, A: Access<'a>>(eval: &Eval<'a, A>, k: usize, rows: usize) -> 
 /// The groups of one key column of integers, `i32::MIN` missing, numbered in
 /// the order of the integers, the missing last; `None` where their range is
 /// too wide for a direct index.
-fn integer_groups(x: &[i32]) -> Option<Groups> {
+fn integer_groups(x: &[i32], threads: usize) -> Option<Groups> {
     let rows = x.len();
-    let (lo, hi) = x
-        .iter()
-        .filter(|&&v| v != i32::MIN)
-        .fold((i32::MAX, i32::MIN), |(lo, hi), &v| (lo.min(v), hi.max(v)));
+    let threads = super::parallel::threads_for(rows, threads);
+    let ranges = |f: &RangeWork<'_>| {
+        super::parallel::over_rows(rows, threads, |lo, hi, _| f(&x[lo..hi], lo))
+    };
+    let bounds = super::parallel::over_rows(rows, threads, |lo, hi, _| {
+        x[lo..hi]
+            .iter()
+            .filter(|&&v| v != i32::MIN)
+            .fold((i32::MAX, i32::MIN), |(lo, hi), &v| (lo.min(v), hi.max(v)))
+    });
+    let (lo, hi) = bounds
+        .into_iter()
+        .fold((i32::MAX, i32::MIN), |(a, b), (c, d)| (a.min(c), b.max(d)));
+    // The range in 64 bits, so that a target of 32 bits takes the hash where
+    // it does not fit.
     let width = if lo > hi {
         1
     } else {
-        (i64::from(hi) - i64::from(lo)) as usize + 2
+        usize::try_from(i64::from(hi) - i64::from(lo) + 2).ok()?
     };
     if width > DIRECT.max(2 * rows) {
         return None;
@@ -403,9 +561,22 @@ fn integer_groups(x: &[i32]) -> Option<Groups> {
             (i64::from(v) - i64::from(lo)) as usize
         }
     };
+    // A count of each place for each range of rows, on threads where the places
+    // are few enough for a count in each.
+    let several = threads > 1 && width <= PLACES_PER_THREAD;
     let mut at = vec![0u32; width];
-    for &v in x {
-        at[place(v)] += 1;
+    if several {
+        for part in ranges(&|xs, _| {
+            let mut n = vec![0u32; width];
+            xs.iter().for_each(|&v| n[place(v)] += 1);
+            (n, Vec::new())
+        }) {
+            at.iter_mut().zip(&part.0).for_each(|(a, &n)| *a += n);
+        }
+    } else {
+        for &v in x {
+            at[place(v)] += 1;
+        }
     }
     // Each place in use takes its rank, which orders as the integers.
     let mut sizes = Vec::new();
@@ -418,6 +589,33 @@ fn integer_groups(x: &[i32]) -> Option<Groups> {
         }
     }
     let count = sizes.len();
+    if several {
+        // Each range numbers its rows and finds the first row of each group in
+        // it; the first range that holds a group holds its first row.
+        let parts = ranges(&|xs, lo| {
+            let mut first = vec![u32::MAX; count];
+            let mut ids = Vec::with_capacity(xs.len());
+            for (r, &v) in xs.iter().enumerate() {
+                let g = at[place(v)];
+                ids.push(g);
+                if first[g as usize] == u32::MAX {
+                    first[g as usize] = (lo + r) as u32;
+                }
+            }
+            (ids, first)
+        });
+        let mut ids = Vec::with_capacity(rows);
+        let mut first = vec![u32::MAX; count];
+        for (part, firsts) in &parts {
+            ids.extend_from_slice(part);
+            for (f, &p) in first.iter_mut().zip(firsts) {
+                if *f == u32::MAX {
+                    *f = p;
+                }
+            }
+        }
+        return Some(Groups::from_parts(ids, sizes, first));
+    }
     let mut ids = vec![0u32; rows];
     let mut first = vec![0u32; count];
     // Backward, so that each group's first row is written last.
@@ -429,6 +627,14 @@ fn integer_groups(x: &[i32]) -> Option<Groups> {
     Some(Groups::from_parts(ids, sizes, first))
 }
 
+/// The work of [`integer_groups`] on one range of keys, which starts at a row:
+/// two vectors of its own.
+type RangeWork<'a> = dyn Fn(&[i32], usize) -> (Vec<u32>, Vec<u32>) + Sync + 'a;
+
+/// The places of a direct index of integer keys at most, for which each thread
+/// keeps a count of its own.
+const PLACES_PER_THREAD: usize = 1 << 16;
+
 /// The places of a direct index of groups: above them, a hash.
 const DIRECT: usize = 1 << 22;
 
@@ -436,13 +642,37 @@ const DIRECT: usize = 1 << 22;
 /// code point, where the host has keys of its strings: each text is read
 /// once.
 fn text_ranks<'a, A: Access<'a>>(eval: &Eval<'a, A>, k: usize, rows: usize) -> Option<Vec<u64>> {
+    let (ranks, _) = dense_text_ranks(eval, k, rows)?;
+    Some(
+        ranks
+            .into_iter()
+            .map(|r| {
+                if r == u32::MAX {
+                    MISSING_KEY
+                } else {
+                    u64::from(r)
+                }
+            })
+            .collect(),
+    )
+}
+
+/// [`text_ranks`] as ranks of 32 bits, `u32::MAX` for a missing cell, with the
+/// number of distinct texts: the ranks are `0..` that number.
+fn dense_text_ranks<'a, A: Access<'a>>(
+    eval: &Eval<'a, A>,
+    k: usize,
+    rows: usize,
+) -> Option<(Vec<u32>, usize)> {
     if rows == 0 || !eval.text_keys(k, 0, &mut [0usize]) {
         return None;
     }
-    let mut out = Vec::with_capacity(rows);
+    let mut out: Vec<u32> = Vec::with_capacity(rows);
     let mut of_key: MixMap<usize, u32> = MixMap::default();
     let mut texts: Vec<String> = Vec::new();
     let mut host = vec![0usize; BLOCK];
+    // The key of the cell before and its place: runs of one text skip the map.
+    let (mut last, mut last_at) = (usize::MAX, 0u32);
     for lo in (0..rows).step_by(BLOCK) {
         crate::progress::tick_block();
         let hi = (lo + BLOCK).min(rows);
@@ -451,6 +681,10 @@ fn text_ranks<'a, A: Access<'a>>(eval: &Eval<'a, A>, k: usize, rows: usize) -> O
             return None;
         }
         for (i, &h) in host.iter().enumerate() {
+            if h == last {
+                out.push(last_at);
+                continue;
+            }
             let at = match of_key.get(&h) {
                 Some(&at) => at,
                 None => {
@@ -465,29 +699,135 @@ fn text_ranks<'a, A: Access<'a>>(eval: &Eval<'a, A>, k: usize, rows: usize) -> O
                     at
                 }
             };
-            out.push(if at == u32::MAX {
-                MISSING_KEY
-            } else {
-                u64::from(at)
-            });
+            (last, last_at) = (h, at);
+            out.push(at);
         }
     }
     // One text may have two keys, in two encodings: equal texts take one
     // rank.
     let mut order: Vec<u32> = (0..texts.len() as u32).collect();
     order.sort_unstable_by(|&a, &b| texts[a as usize].cmp(&texts[b as usize]));
-    let mut rank = vec![0u64; texts.len()];
-    let mut r = 0u64;
+    let mut rank = vec![0u32; texts.len()];
+    let mut r = 0u32;
     for (i, &t) in order.iter().enumerate() {
         if i > 0 && texts[t as usize] != texts[order[i - 1] as usize] {
             r += 1;
         }
         rank[t as usize] = r;
     }
-    for x in out.iter_mut().filter(|x| **x != MISSING_KEY) {
+    let distinct = if texts.is_empty() { 0 } else { r as usize + 1 };
+    for x in out.iter_mut().filter(|x| **x != u32::MAX) {
         *x = rank[*x as usize];
     }
-    Some(out)
+    Some((out, distinct))
+}
+
+/// [`dense_text_ranks`] of the key column 0 over `threads` threads: the host's
+/// keys are read on the calling thread, each range of rows numbers its keys on
+/// a thread of its own, and the texts of the distinct keys are read and ranked
+/// on the calling thread.
+fn parallel_text_ranks<'a, A: Access<'a>>(
+    eval: &Eval<'a, A>,
+    rows: usize,
+    threads: usize,
+) -> Option<(Vec<u32>, usize)> {
+    let mut keys = vec![0usize; rows];
+    for lo in (0..rows).step_by(BLOCK) {
+        crate::progress::tick_block();
+        let hi = (lo + BLOCK).min(rows);
+        if !eval.text_keys(0, lo, &mut keys[lo..hi]) {
+            return None;
+        }
+    }
+    // Each range: the local number of each row's key, and the distinct keys
+    // with the first row of each.
+    let parts = super::parallel::over_rows(rows, threads, |lo, hi, _| {
+        let mut of_key: MixMap<usize, u32> = MixMap::default();
+        let mut firsts: Vec<u32> = Vec::new();
+        let mut local: Vec<u32> = Vec::with_capacity(hi - lo);
+        let (mut last, mut last_at) = (usize::MAX, 0u32);
+        for (r, &h) in keys[lo..hi].iter().enumerate() {
+            if h != last {
+                last_at = *of_key.entry(h).or_insert_with(|| {
+                    firsts.push((lo + r) as u32);
+                    (firsts.len() - 1) as u32
+                });
+                last = h;
+            }
+            local.push(last_at);
+        }
+        (local, firsts)
+    });
+    // The texts of the distinct keys, each key once.
+    let mut of_key: MixMap<usize, u32> = MixMap::default();
+    let mut texts: Vec<String> = Vec::new();
+    let globals: Vec<Vec<u32>> = parts
+        .iter()
+        .map(|(_, firsts)| {
+            firsts
+                .iter()
+                .map(|&r| {
+                    *of_key.entry(keys[r as usize]).or_insert_with(|| {
+                        match eval.text_at(0, r as usize) {
+                            Some(t) => {
+                                texts.push(t);
+                                (texts.len() - 1) as u32
+                            }
+                            None => u32::MAX,
+                        }
+                    })
+                })
+                .collect()
+        })
+        .collect();
+    // One text may have two keys, in two encodings: equal texts take one
+    // rank.
+    let mut order: Vec<u32> = (0..texts.len() as u32).collect();
+    order.sort_unstable_by(|&a, &b| texts[a as usize].cmp(&texts[b as usize]));
+    let mut rank = vec![0u32; texts.len()];
+    let mut r = 0u32;
+    for (i, &t) in order.iter().enumerate() {
+        if i > 0 && texts[t as usize] != texts[order[i - 1] as usize] {
+            r += 1;
+        }
+        rank[t as usize] = r;
+    }
+    let distinct = if texts.is_empty() { 0 } else { r as usize + 1 };
+    let mut out: Vec<u32> = Vec::with_capacity(rows);
+    for ((local, _), global) in parts.iter().zip(&globals) {
+        let ranked: Vec<u32> = global
+            .iter()
+            .map(|&g| {
+                if g == u32::MAX {
+                    u32::MAX
+                } else {
+                    rank[g as usize]
+                }
+            })
+            .collect();
+        out.extend(local.iter().map(|&l| ranked[l as usize]));
+    }
+    Some((out, distinct))
+}
+
+/// The groups of one key column of texts whose host gives a key of each cell,
+/// numbered in the order of the texts by code point, the missing last.
+fn text_groups<'a, A: Access<'a>>(
+    eval: &Eval<'a, A>,
+    rows: usize,
+    threads: usize,
+) -> Option<Groups> {
+    let (mut ids, distinct) = if super::parallel::threads_for(rows, threads) > 1 {
+        parallel_text_ranks(eval, rows, threads)?
+    } else {
+        dense_text_ranks(eval, 0, rows)?
+    };
+    let mut missing = false;
+    for x in ids.iter_mut().filter(|x| **x == u32::MAX) {
+        *x = distinct as u32;
+        missing = true;
+    }
+    Some(Groups::new(ids, distinct + usize::from(missing)))
 }
 
 /// The groups of the rows by the keys of their columns, numbered in the
@@ -502,22 +842,28 @@ fn group_ids(keys: &[Vec<u64>], rows: usize) -> Groups {
     for key in keys {
         let (lo, hi) = key
             .iter()
-            .filter(|&&k| k != MISSING_KEY)
+            .filter(|&&k| k < NAN_KEY)
             .fold((u64::MAX, 0u64), |(lo, hi), &k| (lo.min(k), hi.max(k)));
-        // The places of the key's values, and one for a missing cell.
-        let width = if lo > hi { 1 } else { (hi - lo) as usize + 2 };
-        let place = |k: u64| {
-            if k == MISSING_KEY {
-                width - 1
-            } else {
-                (k - lo) as usize
-            }
+        // The places of the key's values, then one for `NaN` and one for a
+        // missing cell; the range in 64 bits, so that a target of 32 bits takes
+        // the hash where it does not fit.
+        let width = if lo > hi {
+            Some(2)
+        } else {
+            usize::try_from(hi - lo).ok().and_then(|w| w.checked_add(3))
         };
-        if sorted
-            && count
-                .checked_mul(width)
-                .is_some_and(|w| w <= DIRECT.max(2 * rows))
-        {
+        let direct = width.filter(|&w| {
+            sorted
+                && count
+                    .checked_mul(w)
+                    .is_some_and(|n| n <= DIRECT.max(2 * rows))
+        });
+        if let Some(width) = direct {
+            let place = |k: u64| match k {
+                MISSING_KEY => width - 1,
+                NAN_KEY => width - 2,
+                k => (k - lo) as usize,
+            };
             // Each place in use, by the group so far and the key's value,
             // takes its rank among those in use, which orders as the keys.
             let mut at = vec![u32::MAX; count * width];
@@ -599,14 +945,6 @@ pub(super) fn integer(e: &Expr, cells: &[Cell]) -> bool {
     }
 }
 
-/// The name of the first date-time column that an expression reads.
-pub(super) fn zone_of(cells: &[Cell]) -> Option<String> {
-    cells
-        .iter()
-        .find(|c| matches!(super::eval::unwrap_option(&c.ty), FieldType::Posixct))
-        .map(|c| c.name.to_string())
-}
-
 /// The kind of a computed column of type `ty`.
 pub(super) fn kind_of(ty: &Ty, int: bool) -> Kind {
     match ty {
@@ -615,6 +953,7 @@ pub(super) fn kind_of(ty: &Ty, int: bool) -> Kind {
         Ty::Number { .. } => Kind::Double,
         Ty::Date => Kind::Date,
         Ty::Posixct => Kind::DateTime,
+        Ty::Civil => Kind::Civil,
         _ => Kind::Character,
     }
 }
@@ -628,6 +967,7 @@ pub(super) fn empty(kind: Kind, n: usize) -> Data {
         Kind::Character => Data::Character(Vec::with_capacity(n)),
         Kind::Date => Data::Date(Vec::with_capacity(n)),
         Kind::DateTime => Data::DateTime(Vec::with_capacity(n)),
+        Kind::Civil => Data::Civil(Vec::with_capacity(n)),
     }
 }
 
@@ -664,7 +1004,7 @@ fn note_error(error: &mut Option<RowError>, row: usize, s: u8) {
             *error = Some(RowError {
                 row,
                 count: 1,
-                message: STATES[s as usize],
+                cause: super::rows::Undefined::of_state(s),
             })
         }
     }
@@ -678,22 +1018,110 @@ pub(super) fn write_doubles(
     b: &Block<'_, '_>,
     lo: usize,
     error: &mut Option<RowError>,
-) {
-    // Numbers of a block without states: `NaN` is missing.
+) -> NonFinite {
+    // Numbers of a block without states: `NaN` is missing, so only an
+    // infinity is found, in the loop that writes.
     if let Block::Number(x, None) = b {
         let n = buf.len();
+        let mut infinite = 0u64;
         for (o, &v) in buf.iter_mut().zip(&x.all()[..n]) {
-            *o = if v.is_nan() { NA_NUMBER } else { v };
+            let w = if v.is_nan() { NA_NUMBER } else { v };
+            *o = w;
+            infinite |= u64::from(w.is_infinite());
         }
-        return;
+        return NonFinite {
+            infinite: infinite != 0,
+            nan: false,
+        };
     }
+    let mut seen = NonFinite::default();
     for (i, o) in buf.iter_mut().enumerate() {
         let s = cell_state(b, i);
         if s > MISSING {
             note_error(error, lo + i, s);
         }
-        *o = if s == 0 { number(b, i) } else { NA_NUMBER };
+        let w = if s == 0 { number(b, i) } else { NA_NUMBER };
+        *o = w;
+        seen.infinite |= w.is_infinite();
+        seen.nan |= w.is_nan() && !crate::access::is_na_real(w);
     }
+    seen
+}
+
+/// Evaluates `e` into `buf`, the cells of the rows from `lo`, a block at a
+/// time: whether a cell is an infinity or a `NaN` other than R's missing
+/// value, and the first error, at its row, with the number of rows with one.
+/// A range of another thread than the caller's stops at a block where
+/// `cancel` is set.
+fn doubles_in<'a, A: Access<'a>>(
+    eval: &Eval<'a, A>,
+    e: &Expr,
+    lo: usize,
+    buf: &mut [f64],
+    cancel: Option<&std::sync::atomic::AtomicBool>,
+) -> Result<(NonFinite, Option<RowError>), String> {
+    let mut seen = NonFinite::default();
+    let mut error = None;
+    let end = lo + buf.len();
+    for at in (lo..end).step_by(BLOCK) {
+        if cancel.is_some_and(|c| c.load(std::sync::atomic::Ordering::Relaxed)) {
+            break;
+        }
+        crate::progress::tick_block();
+        let hi = (at + BLOCK).min(end);
+        let cells = &mut buf[at - lo..hi - lo];
+        match eval.numbers_into(e, at, hi, cells)? {
+            Placed::Written(states, infinite) => {
+                finish_doubles(cells, states.as_deref(), at, &mut error);
+                seen.infinite |= infinite;
+            }
+            Placed::Block(b) => {
+                let found = write_doubles(cells, &b, at, &mut error);
+                seen.infinite |= found.infinite;
+                seen.nan |= found.nan;
+            }
+        }
+    }
+    Ok((seen, error))
+}
+
+/// [`doubles_in`] of the rows `0..n` by ranges on at most `threads` threads
+/// ([`super::parallel::over_rows`]), the calling thread with the first range
+/// and the host's hook; the first error of the rows, and the number of rows
+/// with one, as one thread finds them.
+fn doubles_on_threads<'a, A: Access<'a>>(
+    shared: &super::rows::Shared<'_, 'a, A>,
+    e: &Expr,
+    n: usize,
+    threads: usize,
+    buf: &mut [f64],
+) -> Result<(NonFinite, Option<RowError>), String> {
+    /// The cells of the result, which each range writes in its rows.
+    struct Out(*mut f64);
+    // SAFETY: the ranges of `over_rows()` are disjoint and within the rows of
+    // `buf`, so each thread writes its own cells.
+    unsafe impl Sync for Out {}
+    debug_assert_eq!(buf.len(), n);
+    let out = Out(buf.as_mut_ptr());
+    let parts = super::parallel::over_rows(n, threads, |lo, hi, cancel| {
+        let out = &out;
+        // SAFETY: as for `Out`; `lo..hi` is within `0..n`.
+        let cells = unsafe { std::slice::from_raw_parts_mut(out.0.add(lo), hi - lo) };
+        doubles_in(shared.eval(), e, lo, cells, Some(cancel))
+    });
+    let mut seen = NonFinite::default();
+    let mut error: Option<RowError> = None;
+    for part in parts {
+        let (s, found) = part?;
+        seen.infinite |= s.infinite;
+        seen.nan |= s.nan;
+        match (&mut error, found) {
+            (Some(first), Some(later)) => first.count += later.count,
+            (None, found) => error = found,
+            (Some(_), None) => {}
+        }
+    }
+    Ok((seen, error))
 }
 
 /// Sets the cells of `buf`, rows from `lo`, to `NA_NUMBER` where their state
@@ -725,7 +1153,7 @@ pub(super) fn append(
     if let Data::Double(v) = out {
         let at = v.len();
         v.resize(at + n, 0.0);
-        write_doubles(&mut v[at..], b, lo, error);
+        let _ = write_doubles(&mut v[at..], b, lo, error);
         return;
     }
     for i in 0..n {
@@ -750,7 +1178,7 @@ pub(super) fn append(
             } else {
                 None
             }),
-            Data::Date(v) | Data::DateTime(v) => {
+            Data::Date(v) | Data::DateTime(v) | Data::Civil(v) => {
                 v.push(if present { b.time(i).ok() } else { None })
             }
         }
@@ -800,11 +1228,17 @@ fn has_column(f: &Logic) -> bool {
 /// each column, in order. `f` holds `col()`.
 pub fn mapped(f: &Logic, columns: &[&str]) -> Result<Vec<Logic>, RuleError> {
     if !has_column(f) {
-        return Err(RuleError {
-            code: "map_column",
-            path: String::new(),
-            message: "the expression of a map reads the column it maps as `col()`, as in `calc(mean(col()))`".to_string(),
-        });
+        return Err(RuleError::new(
+            "map_column",
+            "",
+            super::Fault::wrong(
+                super::Shape::Place,
+                "the expression of a map",
+                "reads",
+                "the column it maps as `col()`",
+            )
+            .hint("as in `calc(mean(col()))`"),
+        ));
     }
     Ok(columns.iter().map(|c| set_column(f, c)).collect())
 }
@@ -816,6 +1250,7 @@ fn prepared<'a, A: Access<'a>, R>(
     table: A,
     def: &TableDef,
     by: &[&str],
+    threads: usize,
     then: impl FnOnce(&dyn RowScope, usize, Option<Arc<Groups>>, Instant) -> Result<R, NotComputed>,
 ) -> Result<R, NotComputed> {
     let begun = Instant::now();
@@ -828,29 +1263,38 @@ fn prepared<'a, A: Access<'a>, R>(
             "rows are grouped in a table of at most 4,294,967,295; this one has {rows}"
         )));
     }
+    let meta = table
+        .table_metadata(&def.columns, &t)
+        .map_err(|f| NotComputed::Table(f.message))?;
     let held = Held {
         declared: &def.columns,
         table,
         columns: &t.columns,
+        meta: &meta,
     };
     let scope: &dyn RowScope = &held;
     // The keys.
     let mut cells = Vec::with_capacity(by.len());
     for (i, name) in by.iter().enumerate() {
         if by[..i].contains(name) {
-            return Err(NotComputed::Key(format!("`{name}` is a key once")));
+            return Err(NotComputed::Key(KeyError::Repeated {
+                name: name.to_string(),
+                at: i,
+            }));
         }
         match scope.column(name) {
             Some(Ok((c, _))) => cells.push(c),
-            Some(Err(m)) => return Err(NotComputed::Key(m)),
+            Some(Err(why)) => {
+                return Err(NotComputed::Key(KeyError::Unread {
+                    name: name.to_string(),
+                    why,
+                }));
+            }
             None => {
-                let near = scope
-                    .nearest(name)
-                    .map(|n| format!("; the nearest column is `{n}`"))
-                    .unwrap_or_default();
-                return Err(NotComputed::Key(format!(
-                    "`{name}` is not a column of the table{near}"
-                )));
+                return Err(NotComputed::Key(KeyError::Unknown {
+                    name: name.to_string(),
+                    columns: scope.names(),
+                }));
             }
         }
     }
@@ -867,30 +1311,42 @@ fn prepared<'a, A: Access<'a>, R>(
         let one = (by.len() == 1)
             .then(|| eval.integers(0))
             .flatten()
-            .and_then(|x| integer_groups(&x[..rows]));
-        Some(Arc::new(match one {
+            .and_then(|x| integer_groups(&x[..rows], threads))
+            .or_else(|| {
+                (by.len() == 1)
+                    .then(|| text_groups(&eval, rows, threads))
+                    .flatten()
+            });
+        let groups = match one {
             Some(g) => g,
             None => {
                 let keys: Vec<Vec<u64>> =
                     (0..by.len()).map(|k| column_keys(&eval, k, rows)).collect();
                 group_ids(&keys, rows)
             }
+        };
+        Some(Arc::new(match odd_keys(&eval, by.len(), rows) {
+            Some(odd) => groups.showing(&odd),
+            None => groups,
         }))
     };
     then(scope, rows, groups, begun)
 }
 
 /// Every expression of a call compiled, before any is evaluated, and what
-/// each computes.
+/// each computes; `types` holds the column type that the call states for
+/// each expression, by position.
 fn compiled(
     exprs: &[&Logic],
+    types: &[Option<FieldType>],
     scope: &dyn RowScope,
     lookup: &dyn TypeLookup,
     summary: bool,
 ) -> Result<Vec<(Calc, ExprWork)>, NotComputed> {
     let mut out = Vec::with_capacity(exprs.len());
     for (at, e) in exprs.iter().enumerate() {
-        let calc: Calc = compile_calc(e, scope, lookup, summary)
+        let stated = types.get(at).and_then(Option::as_ref);
+        let calc: Calc = compile_calc(e, scope, lookup, summary, stated)
             .map_err(|errors| NotComputed::Rule { at, errors })?;
         let mut w = ExprWork::default();
         work(&calc.rows.invariant, &mut w);
@@ -922,12 +1378,17 @@ impl Output for OwnColumns {
 /// every row, or, where `summary`, of each group of the rows by the columns
 /// `by`, or of the table without them. In a column of every row, an
 /// aggregate is over the row's group.
+/// `types` holds the column type that the call states for each expression,
+/// `calc(type = )` in R, by position, shorter than `exprs` or empty where none
+/// states one; a stated type decides the zone of a column of date-times
+/// (`rules::zones`).
 #[allow(clippy::too_many_arguments)]
 pub fn computed<'a, A: Access<'a>>(
     table: A,
     def: &TableDef,
     by: &[&str],
     exprs: &[&Logic],
+    types: &[Option<FieldType>],
     lookup: &dyn TypeLookup,
     functions: &dyn Functions,
     summary: bool,
@@ -938,6 +1399,7 @@ pub fn computed<'a, A: Access<'a>>(
         def,
         by,
         exprs,
+        types,
         lookup,
         functions,
         summary,
@@ -1034,6 +1496,7 @@ pub fn computed_into<'a, A: Access<'a>>(
     def: &TableDef,
     by: &[&str],
     exprs: &[&Logic],
+    types: &[Option<FieldType>],
     lookup: &dyn TypeLookup,
     functions: &dyn Functions,
     summary: bool,
@@ -1043,9 +1506,9 @@ pub fn computed_into<'a, A: Access<'a>>(
 ) -> Result<Outcome, NotComputed> {
     let entered = Instant::now();
     let mut timer: Option<Timer> = None;
-    let result = prepared(table, def, by, |scope, rows, groups, begun| {
+    let result = prepared(table, def, by, threads, |scope, rows, groups, begun| {
         let grouped = Instant::now();
-        let compiled_exprs = compiled(exprs, scope, lookup, summary)?;
+        let compiled_exprs = compiled(exprs, types, scope, lookup, summary)?;
         let done_compiling = Instant::now();
         if let Some(t) = trace.as_deref() {
             let planned = Planned {
@@ -1114,9 +1577,18 @@ pub fn computed_into<'a, A: Access<'a>>(
                 Failed::Row(error) => {
                     if let Some(tm) = timer.as_mut() {
                         let i = tm.pending_call(at, None);
-                        tm.fail(i, error.message.to_string(), None, Some(error.row));
+                        tm.fail(i, error.cause.text().to_string(), None, Some(error.row));
                     }
-                    NotComputed::Row { at, error }
+                    let first_row = groups
+                        .as_ref()
+                        .filter(|_| summary)
+                        .and_then(|g| g.first.get(error.row))
+                        .map(|&r| r as usize);
+                    NotComputed::Row {
+                        at,
+                        error,
+                        first_row,
+                    }
                 }
                 Failed::Call {
                     function,
@@ -1152,22 +1624,22 @@ pub fn computed_into<'a, A: Access<'a>>(
                 None
             };
             let started = Instant::now();
+            let mut non_finite = None;
             let data = match buffer {
                 Some(buf) => {
-                    for lo in (0..n).step_by(BLOCK) {
-                        crate::progress::tick_block();
-                        let hi = (lo + BLOCK).min(n);
-                        let cells = &mut buf[lo..hi];
-                        match eval
-                            .numbers_into(&calc.rows.invariant, lo, hi, cells)
-                            .map_err(NotComputed::Table)?
-                        {
-                            Placed::Written(states) => {
-                                finish_doubles(cells, states.as_deref(), lo, &mut error)
-                            }
-                            Placed::Block(b) => write_doubles(cells, &b, lo, &mut error),
-                        }
+                    let e = &calc.rows.invariant;
+                    // By ranges of rows on the call's threads, where the
+                    // blocks read only numbers that the host holds as arrays.
+                    let shared = (!summary && super::parallel::threads_for(n, threads) > 1)
+                        .then(|| eval.shared(e))
+                        .flatten();
+                    let (seen, found) = match shared {
+                        Some(shared) => doubles_on_threads(&shared, e, n, threads, buf),
+                        None => doubles_in(&eval, e, 0, buf, None),
                     }
+                    .map_err(NotComputed::Table)?;
+                    error = found;
+                    non_finite = Some(seen);
                     None
                 }
                 None => {
@@ -1191,19 +1663,29 @@ pub fn computed_into<'a, A: Access<'a>>(
                 let ended = Instant::now();
                 if let Some(e) = &error {
                     tm.time(i, started, ended);
-                    tm.fail(Some(i), e.message.to_string(), None, Some(e.row));
+                    tm.fail(Some(i), e.cause.text().to_string(), None, Some(e.row));
                 } else {
                     tm.stamp(i, started, ended);
                 }
             }
             if let Some(error) = error {
-                return Err(NotComputed::Row { at, error });
+                let first_row = groups
+                    .as_ref()
+                    .filter(|_| summary)
+                    .and_then(|g| g.first.get(error.row))
+                    .map(|&r| r as usize);
+                return Err(NotComputed::Row {
+                    at,
+                    error,
+                    first_row,
+                });
             }
             columns.push(Computed {
                 kind,
                 unit,
                 data,
-                zone_of: zone_of(&calc.rows.cells),
+                zone: calc.zone.clone(),
+                non_finite,
             });
         }
         Ok(Outcome {
@@ -1224,7 +1706,7 @@ pub fn computed_into<'a, A: Access<'a>>(
             }
             None => {
                 let (stage, message) = match &result {
-                    Err(NotComputed::Key(m)) => (Some("group"), m.clone()),
+                    Err(NotComputed::Key(k)) => (Some("group"), k.text()),
                     Err(NotComputed::Rule { errors, .. }) => (
                         Some("compile"),
                         errors
@@ -1249,9 +1731,10 @@ fn not_computed_text(e: &NotComputed) -> String {
             .first()
             .map(|e| e.message.clone())
             .unwrap_or_default(),
-        NotComputed::Row { error, .. } => error.message.to_string(),
+        NotComputed::Row { error, .. } => error.cause.text().to_string(),
         NotComputed::Call { message, .. } => message.clone(),
-        NotComputed::Key(m) | NotComputed::Table(m) => m.clone(),
+        NotComputed::Key(k) => k.text(),
+        NotComputed::Table(m) => m.clone(),
     }
 }
 
@@ -1294,18 +1777,20 @@ pub struct Planned {
 /// [`computed`] does it, without evaluating a row or calling a typed
 /// function: the table is read, the keys are checked, the groups are
 /// numbered, and each expression is compiled, with the errors of
-/// [`computed`].
+/// [`computed`] and its `types`.
+#[allow(clippy::too_many_arguments)]
 pub fn planned<'a, A: Access<'a>>(
     table: A,
     def: &TableDef,
     by: &[&str],
     exprs: &[&Logic],
+    types: &[Option<FieldType>],
     lookup: &dyn TypeLookup,
     summary: bool,
     threads: usize,
 ) -> Result<Planned, NotComputed> {
-    prepared(table, def, by, |scope, rows, groups, _| {
-        let exprs = compiled(exprs, scope, lookup, summary)?;
+    prepared(table, def, by, threads, |scope, rows, groups, _| {
+        let exprs = compiled(exprs, types, scope, lookup, summary)?;
         Ok(Planned {
             rows,
             groups: groups.map(|g| g.count),
@@ -1313,6 +1798,58 @@ pub fn planned<'a, A: Access<'a>>(
             kernel_threads: super::parallel::threads_for(rows, threads.max(1)),
         })
     })
+}
+
+/// The column type and the unit of the column that each expression of
+/// `exprs` computes over a value of the table `def`, or, where `summary`, for
+/// each group of its rows: the expressions are compiled against the types of
+/// the table's columns, and no cell is read. The type is the one that `types`
+/// states for the expression, or else the default type of its kind
+/// ([`Kind::column_type`]), of a column of date-times in their zone.
+pub fn kinds<'a, A: Access<'a>>(
+    table: A,
+    def: &TableDef,
+    exprs: &[&Logic],
+    types: &[Option<FieldType>],
+    lookup: &dyn TypeLookup,
+    summary: bool,
+) -> Result<Vec<(FieldType, Option<String>)>, NotComputed> {
+    prepared(table, def, &[], 1, |scope, _, _, _| {
+        Ok(compiled(exprs, types, scope, lookup, summary)?
+            .iter()
+            .enumerate()
+            .map(|(at, (calc, _))| {
+                let unit = match &calc.ty {
+                    Ty::Number { unit, .. } => unit.clone(),
+                    _ => None,
+                };
+                let kind = kind_of(&calc.ty, integer(&calc.rows.invariant, &calc.rows.cells));
+                let ty = match types.get(at).and_then(Option::as_ref) {
+                    Some(t) => t.clone(),
+                    None => in_zone(kind.column_type(), &calc.zone),
+                };
+                (ty, unit)
+            })
+            .collect())
+    })
+}
+
+/// The column type `ty` with the zone `zone` where it is a date-time, as an
+/// option or not.
+fn in_zone(ty: FieldType, zone: &Option<Box<str>>) -> FieldType {
+    match ty {
+        FieldType::Posixct {
+            round_to_microsecond,
+            ..
+        } => FieldType::Posixct {
+            zone: zone.clone(),
+            round_to_microsecond,
+        },
+        FieldType::Option { inner } => FieldType::Option {
+            inner: Box::new(in_zone(*inner, zone)),
+        },
+        t => t,
+    }
 }
 
 /// Adds the calls and the aggregates of `e` to `w`.

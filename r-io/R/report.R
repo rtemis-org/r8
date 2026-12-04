@@ -10,9 +10,13 @@
 # %% declare_file_report ----
 # The types of a report of a file, which .onLoad() declares.
 type_file_report <- NULL
+type_inference_report <- NULL
+type_limits <- NULL
 file_unread_type <- NULL
 file_recoded_type <- NULL
 file_lines_type <- NULL
+file_replaced_type <- NULL
+file_columns_type <- NULL
 
 declare_file_report <- function() {
   ns <- topenv()
@@ -27,7 +31,7 @@ declare_file_report <- function() {
       "Unread",
       columns = list(
         column = text,
-        text = R8::option(text),
+        text = R8::type_option(text),
         cells = count,
         first_row = row
       ),
@@ -40,6 +44,60 @@ declare_file_report <- function() {
       "Recoded",
       columns = list(column = text, text = text, value = text, cells = count),
       description = "The texts of a file that read as given values."
+    )
+  )
+  set(
+    "file_replaced_type",
+    R8::new_table_type(
+      "Replaced",
+      columns = list(
+        column = text,
+        text = text,
+        value = R8::type_option(text),
+        cells = count,
+        first_row = row,
+        why = R8::type_character(
+          values = c("missing code", "missing by smart", "limit", "recoded")
+        )
+      ),
+      description = "The texts that were read as missing cells or as other values: a missing value is a missing cell."
+    )
+  )
+  set(
+    "file_columns_type",
+    R8::new_table_type(
+      "Columns",
+      columns = list(
+        column = text,
+        type = text,
+        type_basis = R8::type_character(
+          values = c(
+            "declared",
+            "inferred",
+            "kept",
+            "few cells",
+            "text again",
+            "identifiers",
+            "few values"
+          )
+        ),
+        cells = count,
+        missing = count,
+        fits = R8::type_option(R8::type_double(min = 0, max = 1)),
+        distinct = count
+      ),
+      description = "The type of each column, the basis of the type, its cells that are not missing, its missing cells, the share of its cells that fit the type where samples decided it, and its distinct values that are not missing."
+    )
+  )
+  set(
+    "type_limits",
+    R8::new_struct(
+      "Limits",
+      fields = list(
+        below = R8::type_option(R8::type_double(min = 0)),
+        above = R8::type_option(R8::type_double(min = 0))
+      ),
+      description = "The factors of the limits of a column of numbers: `<0.3` reads as 0.3 times `below`, and `>1000` as 1000 times `above`."
     )
   )
   set(
@@ -60,15 +118,37 @@ declare_file_report <- function() {
         unread = file_unread_type,
         recoded = file_recoded_type,
         lines = file_lines_type,
-        other_lines = R8::type_double(min = 0)
+        other_lines = R8::type_double(min = 0),
+        columns = file_columns_type,
+        replaced = file_replaced_type
       ),
       description = "What a check of a file found."
+    )
+  )
+  set(
+    "type_inference_report",
+    R8::new_struct(
+      "InferenceReport",
+      fields = list(
+        rows = count,
+        types = R8::type_option(R8::host_class("list")),
+        columns = file_columns_type,
+        replaced = file_replaced_type,
+        unread = file_unread_type,
+        na_strings_in = R8::type_option(R8::host_class("list"))
+      ),
+      description = "The types of a table decided by `r8infer()`: the named list of column types, the basis of each, the texts read as missing or as other values, the texts with a digit that do not read, and the texts that `\"smart\"` made missing, by column."
     )
   )
   R8::impl(
     R8::Display,
     type_file_report,
     methods = list(format = function(x, ...) file_report_text(x))
+  )
+  R8::impl(
+    R8::Display,
+    type_inference_report,
+    methods = list(format = function(x, ...) inference_report_text(x))
   )
 } # /R8.io::declare_file_report
 
@@ -122,6 +202,8 @@ file_report <- function(file, read, type, declared, limit) {
       double = "a number",
       date = "a date, such as 2024-01-31",
       posixct = "a date-time, such as 2024-01-31T10:00:00Z",
+      posixct_open = "a date-time, such as 2024-01-31T10:00:00Z",
+      civil_datetime = "a civil date-time, such as 2024-01-31 10:00:00",
       factor = "one of the levels"
     )
     kind <- columns[["kind"]][match(cells[["column"]], columns[["name"]])]
@@ -148,8 +230,8 @@ file_report <- function(file, read, type, declared, limit) {
   type_file_report(
     type = checked[["type"]],
     rows = checked[["rows"]],
-    rules = of[["rules"]](rules),
-    problems = of[["problems"]](problems),
+    rules = do.call(of[["rules"]], rules),
+    problems = do.call(of[["problems"]], problems),
     file = basename(file),
     unread = file_unread_type(
       column = unread[["column"]],
@@ -164,7 +246,9 @@ file_report <- function(file, read, type, declared, limit) {
       cells = as.integer(read[["recoded"]][["cells"]])
     ),
     lines = file_lines_type(line = lines[["line"]], cells = lines[["cells"]]),
-    other_lines = lines[["all"]]
+    other_lines = lines[["all"]],
+    columns = columns_table(read),
+    replaced = replaced_table(read)
   )
 } # /R8.io::file_report
 
@@ -196,56 +280,103 @@ list_frame_of <- function(read) {
 #' @keywords internal
 #' @noRd
 file_report_text <- function(x) {
-  base <- format(R8::r8upcast(x, R8::.report_types()[["report"]]))
-  unread <- as.list(x[["unread"]])
-  recoded <- as.list(x[["recoded"]])
-  n <- length(unread[["column"]])
-  most <- 10L
-  i <- seq_len(min(n, most))
-  text <- ifelse(
-    is.na(unread[["text"]][i]),
-    "other texts",
-    quoted(unread[["text"]][i])
-  )
-  j <- seq_along(recoded[["column"]])
   c(
-    base,
-    if (x[["other_lines"]] > 0) {
-      paste0(
-        counted(x[["other_lines"]], "line"),
-        " with another number of cells than the header ",
-        if (x[["other_lines"]] == 1) "is" else "are",
-        " left out ($lines)"
-      )
-    },
-    if (n > 0L) "Texts that do not read ($unread)",
-    if (n > 0L) {
-      paste0(
-        "  ",
-        base::format(unread[["column"]][i]),
-        "  ",
-        base::format(text),
-        "  ",
-        counted(unread[["cells"]][i], "cell"),
-        ", first in row ",
-        big(unread[["first_row"]][i])
-      )
-    },
-    if (n > most) paste0("  and ", counted(n - most, "other text")),
-    if (length(j) > 0L) "Texts that read as given values ($recoded)",
-    if (length(j) > 0L) {
-      paste0(
-        "  ",
-        base::format(recoded[["column"]]),
-        "  ",
-        base::format(paste0(
-          quoted(recoded[["text"]]),
-          " as ",
-          recoded[["value"]]
-        )),
-        "  ",
-        counted(recoded[["cells"]], "cell")
-      )
-    }
+    format(R8::r8upcast(x, R8::.report_types()[["report"]])),
+    file_report_lines(
+      x[["other_lines"]],
+      as.list(x[["unread"]]),
+      as.list(x[["columns"]]),
+      as.list(x[["replaced"]]),
+      as.list(x[["recoded"]])
+    )
   )
 } # /R8.io::file_report_text
+
+
+# %% type_text ----
+#' The text of a field type
+#'
+#' @param type An R8 field type.
+#'
+#' @return Character: The type as R8 writes it, such as `type_integer()`.
+#'
+#' @keywords internal
+#' @noRd
+type_text <- function(type) {
+  sub("^<r8 field type> ", "", format(type)[[1L]])
+} # /R8.io::type_text
+
+
+# %% columns_table ----
+#' The table of the columns that were read
+#'
+#' @param read What `read_file()` gives, with the profiles of its columns and the
+#'   record of their types.
+#' @param types Named list: The types of the columns, which the crate decides
+#'   (`Read::column_type()`).
+#'
+#' @return A value of the table `Columns`: the profiles that the crate gives, with
+#'   each column's type as R8 writes it.
+#'
+#' @keywords internal
+#' @noRd
+columns_table <- function(read, types = R8::.column_types(read[["types"]])) {
+  p <- read[["profiles"]]
+  file_columns_type(
+    column = p[["column"]],
+    type = vapply(
+      types[p[["column"]]],
+      type_text,
+      "",
+      USE.NAMES = FALSE
+    ),
+    type_basis = p[["type_basis"]],
+    cells = as.integer(
+      lengths(read[["columns"]][p[["column"]]]) - p[["missing"]]
+    ),
+    missing = as.integer(p[["missing"]]),
+    fits = ifelse(is.nan(p[["fits"]]), NA_real_, p[["fits"]]),
+    distinct = as.integer(p[["distinct"]])
+  )
+} # /R8.io::columns_table
+
+
+# %% replaced_table ----
+#' The table of the replaced texts
+#'
+#' @param read What `read_file()` gives.
+#'
+#' @return A value of the table `Replaced`.
+#'
+#' @keywords internal
+#' @noRd
+replaced_table <- function(read) {
+  r <- read[["replaced"]]
+  file_replaced_type(
+    column = r[["column"]],
+    text = r[["text"]],
+    value = r[["value"]],
+    cells = as.integer(r[["cells"]]),
+    first_row = r[["first_row"]],
+    why = r[["why"]]
+  )
+} # /R8.io::replaced_table
+
+
+# %% inference_report_text ----
+#' The text of an inference
+#'
+#' @param x A value of `R8io::InferenceReport`.
+#'
+#' @return Character: Lines.
+#'
+#' @keywords internal
+#' @noRd
+inference_report_text <- function(x) {
+  inference_report_lines(
+    x[["rows"]],
+    as.list(x[["columns"]]),
+    as.list(x[["replaced"]]),
+    as.list(x[["unread"]])
+  )
+} # /R8.io::inference_report_text

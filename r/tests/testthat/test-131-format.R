@@ -19,7 +19,7 @@ format_types <- function(ns) {
     Interval <- new_struct(
       "Interval",
       fields = list(lo = type_double(), hi = type_double()),
-      rules = rule(lo <= hi, message = "lo is at most hi.", id = "ORDER")
+      rules = list(rule(lo <= hi, message = "lo is at most hi.", id = "ORDER"))
     )
     Window <- new_struct(
       "Window",
@@ -33,7 +33,7 @@ format_types <- function(ns) {
         KFold = variant(
           fields = list(
             n = field(type_integer(min = 2L), default = 10L),
-            seed = option(type_integer(min = 0L))
+            seed = type_option(type_integer(min = 0L))
           ),
           rules = list(rule(n < 100L))
         ),
@@ -57,19 +57,19 @@ test_that("a field type prints its notation", {
     "<r8 field type> integer [1, Inf)"
   )
   expect_identical(
-    lines(vec(type_double(min = 0, max = 1))),
+    lines(type_vec(type_double(min = 0, max = 1))),
     "<r8 field type> vector of double [0, 1]"
   )
   expect_identical(
-    lines(option(t$Interval)),
+    lines(type_option(t$Interval)),
     "<r8 field type> optional fmt1::Interval"
   )
   expect_identical(
-    lines(subtype(t$Interval)),
+    lines(type_subtype(t$Interval)),
     "<r8 field type> subtype of fmt1::Interval"
   )
   expect_identical(
-    lines(dyn(t$Fit)),
+    lines(type_dyn(t$Fit)),
     "<r8 field type> implementor of fmt1::Fit"
   )
   expect_identical(lines(host_class("lm")), "<r8 host class \"lm\", S3>")
@@ -87,7 +87,7 @@ test_that("a field and a column print their type, default, and facts", {
   )
   expect_identical(
     lines(field(
-      option(type_double()),
+      type_option(type_double()),
       compute = calc(a / 2),
       unit = "g",
       sensitive = TRUE
@@ -96,11 +96,11 @@ test_that("a field and a column print their type, default, and facts", {
       "<r8 field> optional double",
       "  unit: g",
       "  sensitive",
-      "  computed: a/2"
+      "  computed: a / 2"
     )
   )
   expect_identical(
-    lines(field(option(type_double()), context = TRUE)),
+    lines(field(type_option(type_double()), context = TRUE)),
     c("<r8 field> optional double", "  filled from the context")
   )
   expect_identical(
@@ -115,12 +115,16 @@ test_that("a field and a column print their type, default, and facts", {
     lines(column(type_character(), unique = TRUE, required = FALSE)),
     c("<r8 column> character", "  unique", "  may be absent")
   )
+  expect_identical(
+    lines(field(type_json(), default = json_ir("[1,2]"))),
+    "<r8 field> JSON = \"[1,2]\""
+  )
   long <- lines(field(type_character(), default = strrep("x", 90)))
   expect_match(long, "x\\.\\.\\.$")
   expect_lte(nchar(long), 100L)
 })
 
-test_that("a rule and a variant print as R writes them", {
+test_that("a rule and a variant print in the notation of rules", {
   t <- format_types("fmt3")
   expect_identical(
     lines(rule(lo <= hi, message = "lo is at most hi.", id = "ORDER")),
@@ -140,9 +144,9 @@ test_that("a rule and a variant print as R writes them", {
       fields = list(
         a = t$Interval,
         b = field(type_integer(), default = 3L),
-        c = option(type_double())
+        c = type_option(type_double())
       ),
-      rules = rule(b > 1L),
+      rules = list(rule(b > 1L)),
       description = "A variant."
     )),
     c(
@@ -151,7 +155,7 @@ test_that("a rule and a variant print as R writes them", {
       "  a: fmt3::Interval",
       "  b: integer = 3L",
       "  c: optional double",
-      "  rule: b > 1L"
+      "  rule: b > 1"
     )
   )
 })
@@ -160,7 +164,7 @@ test_that("parameters and methods print their types, defaults, and results", {
   t <- format_types("fmt4")
   p <- params(
     x,
-    n = arg_integer(min = 1L, default = 3L),
+    n = arg(type_integer(min = 1L), 3L),
     k = length(x),
     z = arg(t$Interval),
     "..."
@@ -218,7 +222,7 @@ test_that("a type object prints its fields, defaults, and rules", {
       "  KFold",
       "    n: integer [2, Inf) = 10L",
       "    seed: optional integer [0, Inf)",
-      "    rule: n < 100L",
+      "    rule: n < 100",
       "  Custom: fmt5::Interval",
       "  Loocv"
     )
@@ -228,15 +232,15 @@ test_that("a type object prints its fields, defaults, and rules", {
     new_struct(
       "Every",
       fields = list(
-        a = field(vec(type_double()), default = c(0.1, 0.2)),
+        a = field(type_vec(type_double()), default = c(0.1, 0.2)),
         b = field(type_date(), default = as.Date("2026-01-02")),
         c = field(t$Resampler, default = t$Resampler@Loocv),
         d = field(t$Resampler, default = t$Resampler@KFold(n = 3L)),
         e = field(t$Loss, default = t$Loss@Absolute),
         f = field(t$Interval, default = t$Interval(lo = 0, hi = 1)),
-        g = field(btree_map(type_integer()), default = c(k = 1L)),
+        g = field(type_btree_map(type_integer()), default = c(k = 1L)),
         h = field(type_double(infinite = TRUE), default = -Inf),
-        i = field(option(type_logical()), default = TRUE)
+        i = field(type_option(type_logical()), default = TRUE)
       )
     )
   )
@@ -256,6 +260,28 @@ test_that("a type object prints its fields, defaults, and rules", {
   )
 })
 
+test_that("a rule prints in the notation of rules of every host", {
+  # Binary operators spaced, numbers in their shortest exact form without an
+  # integer suffix, and a name that is not an identifier in backticks.
+  expect_identical(
+    lines(rule(a / 2 > 1e5)),
+    "<r8 rule> a / 2 > 100000"
+  )
+  expect_identical(lines(rule(n >= 100L)), "<r8 rule> n >= 100")
+  expect_identical(
+    lines(rule(`Sepal.Length` > 5 && `Age (years)` >= 18)),
+    "<r8 rule> `Sepal.Length` > 5 && `Age (years)` >= 18"
+  )
+  expect_identical(lines(rule(`if` == 1)), "<r8 rule> `if` == 1")
+  expect_identical(lines(calc(`a b` * 2)), "<r8 calc> `a b` * 2")
+  # The text reads back to the same rule.
+  r <- rule(`a.b` / 2 > 1e5 && k %in% c("x", "y"))
+  again <- eval(parse(
+    text = paste0("rule(", r8_rule_text(unclass(r)[["invariant"]]), ")")
+  ))
+  expect_identical(unclass(again)[["invariant"]], unclass(r)[["invariant"]])
+})
+
 test_that("a default prints in one exact R form in a field and in its type", {
   S <- declare_in("fmt_exact", {
     new_struct(
@@ -263,17 +289,18 @@ test_that("a default prints in one exact R form in a field and in its type", {
       fields = list(
         d = field(type_date(), default = as.Date("2026-01-01")),
         p = field(
-          type_posixct(),
+          type_posixct(zone = "UTC"),
           default = as.POSIXct("2026-01-01 10:00:00", tz = "UTC")
         ),
-        v = field(vec(type_double()), default = c(1, 0.1 + 0.2))
+        v = field(type_vec(type_double()), default = c(1, 0.1 + 0.2))
       )
     )
   })
   out <- format(S)
   expect_true('  d: date = as.Date("2026-01-01")' %in% out)
   expect_true(
-    '  p: date-time = as.POSIXct("2026-01-01 10:00:00", tz = "UTC")' %in% out
+    '  p: date-time in UTC = as.POSIXct("2026-01-01 10:00:00", tz = "UTC")' %in%
+      out
   )
   expect_true("  v: vector of double = c(1, 0.30000000000000004)" %in% out)
   expect_identical(
@@ -281,7 +308,14 @@ test_that("a default prints in one exact R form in a field and in its type", {
     '<r8 field> date = as.Date("2026-01-01")'
   )
   expect_identical(
-    format(field(vec(type_double()), default = c(1, 0.1 + 0.2)))[[1L]],
+    format(field(type_vec(type_double()), default = c(1, 0.1 + 0.2)))[[1L]],
     "<r8 field> vector of double = c(1, 0.30000000000000004)"
   )
+})
+
+test_that("a matrix and an array of any element print as their shape", {
+  # The field types of a dispatched position, which no field takes.
+  expect_identical(format(type_matrix()), "<r8 field type> matrix")
+  expect_identical(format(type_array()), "<r8 field type> array")
+  expect_output(print(type_matrix()), "<r8 field type> matrix", fixed = TRUE)
 })

@@ -1,6 +1,6 @@
 {
   "$corpus": 1,
-  "description": "Vectors in the content hash: a vec() of a logical, integer, double, date, or date-time element is a digest of its R8M1 form with one dimension.",
+  "description": "Vectors in the content hash: a vec() of a logical, integer, double, character, date, or date-time element is the digest of its cells (R8C2).",
   "ir": {
     "$ir": 1,
     "namespace": "vecs",
@@ -93,7 +93,7 @@
   "cases": [
     {
       "id": "vec-all-types",
-      "description": "A digest for each vec() of a logical, integer, double, date, or date-time element; a character vec() inline.",
+      "description": "A digest for each vec() of a logical, integer, double, character, date, or date-time element.",
       "op": "hash",
       "type": "vecs::Vecs",
       "input": {
@@ -130,7 +130,7 @@
         ]
       },
       "expect": {
-        "hash": "sha256:9d850b043e3effbc397fab318eac40d24362c5ad2eee0e883f3230bee9e3480d"
+        "hash": "sha256:b3f9cf347079358b2fa6d60dc6b3a5ee507412819f52e3d7c7909ac4cee7cb4f"
       }
     },
     {
@@ -148,7 +148,7 @@
         "s": []
       },
       "expect": {
-        "hash": "sha256:39e0d8122358b6a6ea3182b20724c243856f6134c848807efdf702473a641e99"
+        "hash": "sha256:f6f9e3b4a522a931ddf240ffac1105e36a5caa315f2b1604050d2bb85f798682"
       }
     },
     {
@@ -190,7 +190,7 @@
         ]
       },
       "expect": {
-        "hash": "sha256:9d850b043e3effbc397fab318eac40d24362c5ad2eee0e883f3230bee9e3480d"
+        "hash": "sha256:b3f9cf347079358b2fa6d60dc6b3a5ee507412819f52e3d7c7909ac4cee7cb4f"
       }
     },
     {

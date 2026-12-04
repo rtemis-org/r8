@@ -1,5 +1,6 @@
-//! The procedural macros of the R8 type system, which `rtemis-r8` re-exports
-//! with its `macros` feature.
+//! The procedural macros of the R8 type system: `#[derive(R8)]`, which
+//! `rtemis-r8` re-exports with its `macros` feature, and `#[r8::function]`,
+//! `#[r8::methods]`, and `r8::exports!`, which `rtemis-r8-api` re-exports.
 //!
 //! `#[derive(R8)]` declares a Rust struct or enum as an R8 type. The
 //! generated code names the runtime crate `::rtemis_r8`, so a crate that
@@ -16,9 +17,9 @@
 //! and `rule(id = "...", invariant = "<JSONLogic>",
 //! when = "<JSONLogic>", message = "...")`, repeated per rule. On a field:
 //! `min`, `max`, `exclusive_min`, `exclusive_max`, `pattern`, `infinite`,
-//! `nan`, `min_length`, `max_length`, `unique`, `default = "<JSON>"`, `unit`,
-//! `sensitive`, and `context`, for a field of type `Option<T>` that
-//! `r8resolve(x, context)` fills. Doc comments are
+//! `nan`, `whole_doubles`, `integers`, `min_length`, `max_length`, `unique`,
+//! `default = "<JSON>"`, `unit`, `sensitive`, and `context`, for a field of
+//! type `Option<T>` that `r8resolve(x, context)` fills. Doc comments are
 //! descriptions.
 //!
 //! A struct extends another by embedding it: its first field, marked
@@ -41,8 +42,9 @@
 //! R8 holds the type's values in Rust: each field's type implements
 //! `rtemis_r8_api::Field`, a `vec()` field of numbers, logicals, or bytes is
 //! a `rtemis_r8_api::Buffer`, and a newtype variant's struct implements
-//! `rtemis_r8_api::RustStoredStruct`. `#[r8::methods]` and `r8::exports!`
-//! register the struct and its impls with R8.
+//! `rtemis_r8_api::RustStoredStruct`. `#[r8::methods]`, `#[r8::function]`, and
+//! `r8::exports!` register the struct, its impls, and the package's functions
+//! with R8.
 
 mod exports;
 mod extends;
@@ -401,7 +403,9 @@ fn constraint(
 ) -> Result<bool> {
     let k = match key {
         "min" | "max" | "exclusive_min" | "exclusive_max" | "min_length" | "max_length"
-        | "pattern" | "infinite" | "nan" | "unique" => format_ident!("{}", key),
+        | "pattern" | "infinite" | "nan" | "unique" | "whole_doubles" | "integers" => {
+            format_ident!("{}", key)
+        }
         _ => return Ok(false),
     };
     let value = match key {

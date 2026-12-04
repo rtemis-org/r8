@@ -1,0 +1,54 @@
+# code.R
+# ::r8 bench::
+# 2026- EDG rtemis.org
+
+# Adds `code` to <stem>.tables.meta.json: for each scenario of the benchmark
+# of table operations, its family, its label, the code of its setup, and the
+# code that each system runs, as R prints the bodies of the functions in
+# scenarios.R and summaries.R. `D$v` is the raven, `D$d` the data frame,
+# `D$dt` the data.table, and `D$con` the DuckDB connection; `S` holds what
+# the setup builds. bench.sh runs it after run.R. Usage, from the repository
+# root: Rscript --vanilla bench/tables/code.R <stem>.
+# spec: R8/raven#table-benchmarks
+
+stem <- commandArgs(trailingOnly = TRUE)[[1L]]
+bench_dir <- file.path("bench", "tables")
+for (f in c("data.R", "scenarios.R", "summaries.R")) source(file.path(bench_dir, f))
+
+text_of <- function(f) {
+  if (is.null(f)) return(NULL)
+  b <- body(f)
+  lines <- if (is.call(b) && identical(b[[1L]], as.name("{"))) {
+    unlist(lapply(as.list(b)[-1L], function(e) deparse(e, width.cutoff = 80L)))
+  } else {
+    deparse(b, width.cutoff = 80L)
+  }
+  paste(lines, collapse = "\n")
+}
+
+configs <- list(
+  list(kind = "table", rows = 1e6, columns = 50L, missing = FALSE),
+  list(kind = "altrep", rows = 1e6, columns = 3L, missing = FALSE),
+  list(kind = "summary", rows = 1e6, groups = 1e3, key = "integer"),
+  list(kind = "summary_missing", rows = 1e6, groups = 1e3),
+  list(kind = "summary_rows", rows = 1e6, groups = 1e3),
+  list(kind = "tuner", rows = 200, groups = 20)
+)
+code <- list()
+for (cfg in configs) {
+  for (sc in table_scenarios(cfg)) {
+    code[[sc$id]] <- list(
+      family = sc$family,
+      label = sc$label,
+      setup = text_of(sc$setup),
+      systems = lapply(sc$systems, function(s) {
+        list(run = text_of(s$run), before = text_of(s$before), after = text_of(s$after))
+      })
+    )
+  }
+}
+path <- paste0(stem, ".tables.meta.json")
+meta <- jsonlite::fromJSON(path, simplifyVector = FALSE)
+meta$code <- code
+writeLines(jsonlite::toJSON(meta, auto_unbox = TRUE, pretty = TRUE, null = "null", na = "null"), path)
+message("code: ", path)

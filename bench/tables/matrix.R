@@ -1,0 +1,268 @@
+# matrix.R
+# ::r8 bench::
+# 2026- EDG rtemis.org
+
+# The configurations of the benchmark of table operations, the start of a
+# worker process for one of them, and the provenance of a run. run.R and
+# compare.R source it.
+# spec: R8/raven#table-benchmarks
+
+# The systems whose code runs on more than one thread; the processes of the
+# default threads run these alone.
+THREADED <- c("R8", "data.table", "DuckDB")
+
+# The configurations of the full tier: the kinds `table`, `altrep`, and
+# `materialized` at `sizes` rows, 10^4 and 10^6 by default, and 10^7 where
+# `sizes` names it; the call on a table of 10 rows; and the summaries, whose
+# grid runs 10^7 rows for an integer key of 10^5 and 10^6 groups alone, so
+# that each group holds several rows, and 10^6 rows for the rest.
+bench_configs <- function(
+  sizes = c(1e4, 1e6),
+  columns = c(2L, 50L),
+  missing = c("0", "1"),
+  threads = c("1", "default"),
+  kinds = c("table", "small", "altrep", "summaries")
+) {
+  out <- list()
+  add <- function(...) out[[length(out) + 1L]] <<- list(...)
+  systems_of <- function(t, all) if (t == "1") all else intersect(all, THREADED)
+  if ("small" %in% kinds) {
+    for (w in columns) for (t in threads) {
+      add(
+        kind = "table", rows = 10, columns = w, missing = "0", threads = t,
+        calls = 10000L, passes = "time",
+        systems = systems_of(t, c("R8", "base R", "data.table", "collapse"))
+      )
+    }
+  }
+  for (n in sort(sizes)) {
+    if ("table" %in% kinds) {
+      for (w in columns) for (m in missing) for (t in threads) {
+        add(
+          kind = "table", rows = n, columns = w, missing = m, threads = t,
+          calls = 0L, passes = c("time", "memory"),
+          systems = systems_of(t, c("R8", "base R", "data.table", "collapse", "dplyr", "DuckDB"))
+        )
+      }
+    }
+    if ("altrep" %in% kinds) {
+      for (k in c("altrep", "materialized")) for (t in threads) {
+        add(
+          kind = k, rows = n, columns = 3L, missing = "0", threads = t,
+          calls = 0L, passes = c("time", "memory"),
+          systems = systems_of(t, c("R8", "base R", "data.table"))
+        )
+      }
+    }
+  }
+  if ("summaries" %in% kinds) {
+    # Rows, groups, and the index of the key in `keys`.
+    grid <- list(
+      c(1e6, 10, 1), c(1e6, 1e3, 1), c(1e6, 1e5, 1), c(1e7, 1e5, 1), c(1e7, 1e6, 1),
+      c(1e6, 1e3, 2), c(1e6, 1e3, 3), c(1e6, 1e3, 4), c(1e6, 1e3, 5), c(1e6, 1e5, 3)
+    )
+    keys <- c("integer", "factor", "string", "sparse", "two")
+    all <- c("R8", "base R", "data.table", "collapse", "dplyr", "DuckDB")
+    for (x in grid) for (t in threads) {
+      add(
+        kind = "summary", rows = x[[1L]], columns = NA, missing = "0", groups = x[[2L]],
+        key = keys[[x[[3L]]]], threads = t, calls = 0L, passes = c("time", "memory"),
+        systems = systems_of(t, all)
+      )
+    }
+    for (k in c("summary_missing", "summary_rows")) for (t in threads) {
+      add(
+        kind = k, rows = 1e6, columns = NA, missing = "0", groups = 1e3, threads = t,
+        calls = 0L, passes = c("time", "memory"), systems = systems_of(t, all)
+      )
+    }
+    for (t in threads) {
+      add(
+        kind = "tuner", rows = 200, columns = 4L, missing = "0", groups = 20, threads = t,
+        calls = 0L, passes = "time", systems = systems_of(t, all)
+      )
+    }
+  }
+  out
+}
+
+# The tier `quick`: R8 alone, on its default threads, at 10^6 rows of 2
+# columns and of 15 (three of each kind, so that every scenario of a table
+# applies), without and with missing cells, with `QUICK_MEMORY_ROUNDS` rounds
+# of the memory pass; and the call on a table of 10 rows of 2 and of 15
+# columns, 10,000 calls a run. Its time pass runs `QUICK_ROUNDS` rounds at
+# 10^6 rows and `QUICK_SMALL_ROUNDS` on 10 rows: in comparisons of one build
+# against itself, 10 rounds at 10^6 rows gave every ratio of medians within
+# 5%, and 7 did not; 4 rounds on 10 rows gave every ratio within 6%; one
+# round of the memory pass gave peaks 24% apart for a call whose transient
+# peak the sampler of 10 ms reads in one process and misses in another
+# (raven's notes, "The benchmark of table operations: the baseline,
+# 2026-11-29").
+QUICK_ROUNDS <- 10L
+QUICK_SMALL_ROUNDS <- 4L
+QUICK_MEMORY_ROUNDS <- 3L
+
+# The tier `peers`: R8 beside base R and data.table at 10^6 rows of 2 and of 15
+# columns; with missing cells and without; on one thread and on the default
+# threads (R8 and data.table, which take threads); the call on a table of 10
+# rows; and the ALTREP inputs at 10^6 rows; with the rounds of the tier
+# `quick`. The report renders from a run of it in place of the full matrix.
+peers_configs <- function() {
+  out <- list()
+  add <- function(...) out[[length(out) + 1L]] <<- list(...)
+  peers <- c("R8", "base R", "data.table")
+  of <- function(t) if (t == "1") peers else intersect(peers, THREADED)
+  for (w in c(2L, 15L)) for (t in c("1", "default")) {
+    add(
+      kind = "table", rows = 10, columns = w, missing = "0", threads = t,
+      calls = 10000L, passes = "time", systems = of(t), rounds = QUICK_SMALL_ROUNDS
+    )
+  }
+  for (w in c(2L, 15L)) for (m in c("0", "1")) for (t in c("1", "default")) {
+    add(
+      kind = "table", rows = 1e6, columns = w, missing = m, threads = t,
+      calls = 0L, passes = c("time", "memory"), systems = of(t), rounds = QUICK_ROUNDS
+    )
+  }
+  for (k in c("altrep", "materialized")) for (t in c("1", "default")) {
+    add(
+      kind = k, rows = 1e6, columns = 3L, missing = "0", threads = t,
+      calls = 0L, passes = c("time", "memory"), systems = of(t), rounds = QUICK_ROUNDS
+    )
+  }
+  out
+}
+
+quick_configs <- function() {
+  out <- list()
+  add <- function(...) out[[length(out) + 1L]] <<- list(...)
+  for (w in c(2L, 15L)) {
+    add(
+      kind = "table", rows = 10, columns = w, missing = "0", threads = "default",
+      calls = 10000L, passes = "time", systems = "R8", rounds = QUICK_SMALL_ROUNDS
+    )
+  }
+  for (w in c(2L, 15L)) for (m in c("0", "1")) {
+    add(
+      kind = "table", rows = 1e6, columns = w, missing = m, threads = "default",
+      calls = 0L, passes = c("time", "memory"), systems = "R8", rounds = QUICK_ROUNDS
+    )
+  }
+  out
+}
+
+config_name <- function(cfg, pass = NULL) {
+  paste(
+    c(
+      cfg$kind,
+      format(cfg$rows, scientific = TRUE),
+      if (!is.na(cfg$columns)) paste0(cfg$columns, " columns"),
+      if (!is.null(cfg$groups)) paste0(format(cfg$groups, scientific = TRUE), " groups"),
+      cfg$key,
+      if (cfg$missing == "1") "missing",
+      paste0("threads ", cfg$threads),
+      pass
+    ),
+    collapse = ", "
+  )
+}
+
+# Runs worker.R for one configuration and pass in a fresh process, with
+# `lib` first on the library path; `systems` replaces the configuration's.
+run_worker <- function(
+  lib,
+  cfg,
+  pass,
+  rounds,
+  label,
+  out,
+  bench_dir,
+  systems = cfg$systems,
+  scenarios = "all"
+) {
+  rscript <- file.path(R.home("bin"), "Rscript")
+  args <- c(
+    "--vanilla",
+    shQuote(file.path(bench_dir, "worker.R")),
+    shQuote(c(
+      paste0("kind=", cfg$kind),
+      paste0("rows=", format(cfg$rows, scientific = FALSE)),
+      paste0("columns=", cfg$columns),
+      paste0("missing=", cfg$missing),
+      paste0("groups=", if (is.null(cfg$groups)) "" else format(cfg$groups, scientific = FALSE)),
+      paste0("key=", cfg$key %||% ""),
+      paste0("threads=", cfg$threads),
+      paste0("pass=", pass),
+      paste0("rounds=", rounds),
+      paste0("calls=", cfg$calls),
+      paste0("systems=", paste(systems, collapse = ",")),
+      paste0("scenarios=", paste(scenarios, collapse = ",")),
+      paste0("label=", label),
+      paste0("out=", out)
+    ))
+  )
+  env <- c(
+    paste0("R_LIBS=", paste(c(lib, .libPaths()), collapse = .Platform$path.sep)),
+    paste0("R8_BENCH_DIR=", bench_dir),
+    if (pass == "memory") "MallocLargeCache=0"
+  )
+  err <- tempfile()
+  status <- system2(rscript, args, stdout = "", stderr = err, env = env)
+  lines <- readLines(err, warn = FALSE)
+  unlink(err)
+  if (!identical(status, 0L)) {
+    stop(sprintf("%s failed:\n%s", config_name(cfg, pass), paste(utils::tail(lines, 30L), collapse = "\n")))
+  }
+  invisible(lines)
+}
+
+# The provenance of a run: the build of R8 in `lib` (its r8-build.json), the
+# commit and the state of the tree that ran the scenarios, the machine, R,
+# the packages, the threads, and the matrix.
+tables_meta <- function(lib, label, started, ended, args) {
+  source(file.path("bench", "meta.R"), local = TRUE)
+  build_file <- file.path(lib, "r8-build.json")
+  build <- if (file.exists(build_file)) jsonlite::fromJSON(build_file) else NULL
+  head <- system2("git", c("rev-parse", "--short", "HEAD"), stdout = TRUE)
+  tree <- system2("git", c("status", "--porcelain"), stdout = TRUE)
+  meta <- bench_meta(if (is.null(build)) head else build$commit, lib)
+  pkgs <- c("R8", "data.table", "collapse", "dplyr", "duckdb", "bench", "jsonlite")
+  meta$packages <- as.list(vapply(pkgs, function(p) {
+    tryCatch(as.character(utils::packageVersion(p, lib.loc = c(lib, .libPaths()))), error = function(e) NA_character_)
+  }, ""))
+  rscript <- file.path(R.home("bin"), "Rscript")
+  threads <- system2(
+    rscript,
+    c("--vanilla", "-e", shQuote(paste(
+      "duck <- if (requireNamespace('duckdb', quietly = TRUE)) {",
+      "con <- DBI::dbConnect(duckdb::duckdb());",
+      "n <- DBI::dbGetQuery(con, \"SELECT current_setting('threads') AS t\")$t;",
+      "DBI::dbDisconnect(con, shutdown = TRUE); n } else NA;",
+      "cat(R8:::r8_default_threads(), data.table::getDTthreads(), duck)"
+    ))),
+    stdout = TRUE,
+    env = paste0("R_LIBS=", paste(c(lib, .libPaths()), collapse = .Platform$path.sep))
+  )
+  threads <- as.integer(strsplit(threads, " ", fixed = TRUE)[[1L]])
+  sysctl <- function(key) {
+    tryCatch(as.integer(system2("sysctl", c("-n", key), stdout = TRUE, stderr = FALSE)), error = function(e) NA_integer_, warning = function(w) NA_integer_)
+  }
+  c(
+    list(label = label),
+    meta,
+    list(
+      build = build,
+      bench_commit = head,
+      tree = if (length(tree)) tree else list(),
+      cores = list(
+        logical = sysctl("hw.ncpu"),
+        performance = sysctl("hw.perflevel0.physicalcpu"),
+        efficiency = sysctl("hw.perflevel1.physicalcpu")
+      ),
+      threads = list(r8_default = threads[[1L]], data_table_default = threads[[2L]], duckdb_default = threads[[3L]]),
+      started = format(started, "%Y-%m-%dT%H:%M:%S%z"),
+      ended = format(ended, "%Y-%m-%dT%H:%M:%S%z"),
+      arguments = args[setdiff(names(args), c("library", "out"))]
+    )
+  )
+}

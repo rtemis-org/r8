@@ -40,14 +40,17 @@ gbm_types <- function() {
   declare_in("demo", {
     Split <- new_struct(
       "SplitT",
-      fields = list(train = vec(type_integer()), test = vec(type_integer()))
+      fields = list(
+        train = type_vec(type_integer()),
+        test = type_vec(type_integer())
+      )
     )
     GBM <- new_struct(
       "GBMT",
       fields = list(
         n_trees = type_integer(),
         shrinkage = type_double(),
-        coef = vec(type_double()),
+        coef = type_vec(type_double()),
         split = Split
       )
     )
@@ -103,7 +106,7 @@ test_that("the default layout names the type, then each field, nested values ind
     "\033[38;5;32mdouble\033[0m\033[38;5;244m[9]\033[0m",
     fixed = TRUE
   )
-  expect_error(r8layout(1), class = "r8_text_error")
+  expect_error(r8layout(1), class = "r8_error_not_layout")
 })
 
 test_that("each output type reduces to the plain text", {
@@ -122,7 +125,7 @@ test_that("each output type reduces to the plain text", {
   html <- format(x, output_type = "html")
   expect_match(
     html[[1L]],
-    "^<pre class=\"r8\"><span class=\"r8-line\" data-depth=\"0\">"
+    "^<pre class=\"r8\" style=\"line-height:normal\"><span class=\"r8-line\" data-depth=\"0\">"
   )
   expect_match(html[[6L]], "data-depth=\"2\"", fixed = TRUE)
   unescaped <- gsub("&gt;", ">", gsub("&lt;", "<", gsub("<[^>]+>", "", html)))
@@ -132,7 +135,10 @@ test_that("each output type reduces to the plain text", {
     c("```", plain, "```")
   )
   expect_length(format(x, output_type = "markdown", inline = TRUE), 1L)
-  expect_error(format(x, output_type = "rtf"), class = "r8_text_error")
+  expect_error(
+    format(x, output_type = "rtf"),
+    class = "r8_error_value_problems_argument"
+  )
 })
 
 test_that("r8span() and r8text() join pieces on one line, and c() stacks lines", {
@@ -148,12 +154,18 @@ test_that("r8span() and r8text() join pieces on one line, and c() stacks lines",
   expect_identical(attr(s, "r8_spans")$line, c(1L, 1L, 1L, 1L, 1L, 2L))
   expect_identical(
     format(r8span("é<b>", "strong"), output_type = "html"),
-    "<pre class=\"r8\"><span class=\"r8-line\" data-depth=\"0\"><span class=\"r8-strong\" style=\"font-weight:bold\">é&lt;b&gt;</span></span></pre>"
+    "<pre class=\"r8\" style=\"line-height:normal\"><span class=\"r8-line\" data-depth=\"0\"><span class=\"r8-strong\" style=\"font-weight:bold\">é&lt;b&gt;</span></span></pre>"
   )
   expect_identical(format(r8text()), character())
-  expect_error(r8span("a", "red"), class = "r8_text_error")
-  expect_error(r8span("a\nb", "strong"), class = "r8_text_error")
-  expect_error(r8span(c("a", "b"), "strong"), class = "r8_text_error")
+  expect_error(r8span("a", "red"), class = "r8_error_value_problems_argument")
+  # A line break starts a line, each in the role.
+  two <- r8span("a\r\nb", "strong")
+  expect_identical(format(two), c("a", "b"))
+  expect_identical(format(r8text("x ", two)), c("x a", "b"))
+  expect_error(
+    r8span(c("a", "b"), "strong"),
+    class = "r8_error_value_problems_argument"
+  )
 })
 
 test_that("text changed outside R8 encodes without its roles", {
@@ -226,7 +238,10 @@ test_that("r8output_type() determines the choice, the setting, and the environme
   with_env(c(R8_OUTPUT_TYPE = "", NO_COLOR = "1"), {
     expect_identical(r8output_type(), "plain")
   })
-  expect_error(r8output_type("rtf"), class = "r8_text_error")
+  expect_error(
+    r8output_type("rtf"),
+    class = "r8_error_value_problems_argument"
+  )
 })
 
 test_that("r8theme() replaces the styles of the roles it names", {
@@ -254,11 +269,50 @@ test_that("r8theme() replaces the styles of the roles it names", {
       out
     )
   })
-  expect_error(r8theme(colour = list(bold = TRUE)), "not a role")
-  expect_error(r8theme(bracket = list(color = "teal")), "hex code")
-  expect_error(r8theme(bracket = list(weight = 2)), "not a member")
-  expect_error(r8theme(list(bold = TRUE)), class = "r8_text_error")
-  expect_error(format(x, theme = list()), class = "r8_text_error")
+  # The roles are the parameters, each of the type `R8::Style`.
+  e <- expect_error(
+    r8theme(mutd = list(bold = TRUE)),
+    class = "r8_error_unknown_parameter"
+  )
+  expect_match(
+    conditionMessage(e),
+    "parameter `muted`, whose name is nearest",
+    fixed = TRUE
+  )
+  e <- expect_error(
+    r8theme(bracket = list(color = "teal")),
+    class = "r8_error_value_problems_argument"
+  )
+  expect_match(
+    conditionMessage(e),
+    "`bracket$color` [pattern_mismatch]",
+    fixed = TRUE
+  )
+  e <- expect_error(
+    r8theme(muted = list(colour = "#000000")),
+    class = "r8_error_value_problems_argument"
+  )
+  expect_match(conditionMessage(e), "`color`", fixed = TRUE)
+  expect_error(
+    r8theme(muted = list(bold = "yes")),
+    class = "r8_error_value_problems_argument"
+  )
+  e <- expect_error(
+    r8theme(list(bold = TRUE)),
+    class = "r8_error_argument_unnamed"
+  )
+  expect_match(
+    conditionMessage(e),
+    "Argument 1 of `R8::theme` has no name.",
+    fixed = TRUE
+  )
+  # A field left out keeps the default; NA clears it.
+  expect_identical(r8theme(muted = NULL)[["muted"]], r8theme()[["muted"]])
+  expect_false(r8theme(strong = list(bold = NA))[["strong"]][["bold"]])
+  expect_error(
+    format(x, theme = list()),
+    class = "r8_error_not_theme"
+  )
 })
 
 test_that("a list lays out its elements with types inferred from R objects", {
@@ -267,7 +321,10 @@ test_that("a list lays out its elements with types inferred from R objects", {
     "demo",
     new_struct(
       "SplitL",
-      fields = list(train = vec(type_integer()), test = vec(type_integer()))
+      fields = list(
+        train = type_vec(type_integer()),
+        test = type_vec(type_integer())
+      )
     )
   )
   x <- list(
@@ -313,7 +370,10 @@ test_that("a list lays out its elements with types inferred from R objects", {
     as.character(r8layout(unname(as.list(1:2)))),
     c("<list> 2 elements", "  [[1]]: 1", "  [[2]]: 2")
   )
-  expect_error(r8layout(lm(mpg ~ wt, mtcars)), class = "r8_text_error")
+  expect_error(
+    r8layout(lm(mpg ~ wt, mtcars)),
+    class = "r8_error_not_layout"
+  )
 })
 
 test_that("a data frame lays out its columns as vectors, within the limits", {
@@ -351,7 +411,7 @@ test_that("a sensitive field is withheld from the text of a value", {
       fields = list(
         user = type_character(),
         token = field(type_character(), sensitive = TRUE),
-        pin = field(option(type_integer()), sensitive = TRUE)
+        pin = field(type_option(type_integer()), sensitive = TRUE)
       )
     )
   })

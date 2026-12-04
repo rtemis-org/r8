@@ -7,6 +7,25 @@
 
 use crate::rules::Shown;
 
+pub mod r;
+
+/// The name that the host `host`, by its language's name, gives the function of
+/// the qualified name `qualified`: R's ([`r::r_function`], `r8map` for
+/// `R8::map`) where the host is R, and the name within the namespace for any
+/// other host. A name without a namespace, such as a host's own function, is
+/// the name given. Data names R8's functions by their qualified names, and text
+/// for a person writes them through this function.
+pub fn function_as(qualified: &str, host: &str) -> String {
+    if host.eq_ignore_ascii_case("r") {
+        return r::r_function(qualified);
+    }
+    qualified
+        .rsplit_once("::")
+        .map_or(qualified, |(_, name)| name)
+        .to_string()
+}
+pub use r::RSyntax;
+
 /// The number of allowed values a message lists before it counts the rest.
 pub const LISTED: usize = 5;
 
@@ -120,6 +139,12 @@ pub enum Problem {
     DateRange,
     /// A date-time in R8's range.
     DateTimeRange,
+    /// A civil date-time in R8's range, that of a date-time read as a civil
+    /// reading.
+    CivilDatetimeRange,
+    /// A date-time of the zone of its type: a stated zone, or unset (`None`).
+    /// spec: R8/class-system#validation
+    Zone(Option<String>),
     /// The declared dimensions.
     Dims(Vec<u64>),
     /// One cell per row of a table of `rows` rows.
@@ -132,8 +157,9 @@ pub enum Problem {
     Kind(String),
     /// One value, as a scalar field holds.
     OneValue,
-    /// A value that carries the attributes, which its type does not hold.
-    Attributes(Vec<String>),
+    /// A value that carries the attributes, which its type does not hold,
+    /// with whether the value without them holds the same values.
+    Attributes(crate::access::HostAttributes),
     /// A map key that is not empty.
     NonEmptyKey,
     /// A required field or column is absent.
@@ -160,6 +186,41 @@ pub enum Problem {
     UnknownType(String),
     /// A problem of a value's form, as text.
     Text(String),
+    /// A factor of exactly the declared levels, in their order, of which
+    /// `total` exist: a factor whose host form states other levels
+    /// (`levels_order`, `levels_absent`, `levels_undeclared`).
+    /// spec: R8/class-system#validation
+    Levels {
+        /// The first declared levels, at most [`LISTED`].
+        levels: Vec<Lit>,
+        /// The number of declared levels.
+        total: usize,
+        /// Whether the factor is ordered, its levels' order its order
+        /// relation.
+        ordered: bool,
+    },
+    /// A date-time of a whole number of microseconds (`not_microsecond`).
+    Microsecond,
+    /// A map whose names are sorted by Unicode code point, the order in which
+    /// a `type_btree_map()` holds them (`names_order`).
+    SortedNames,
+}
+
+/// The levels of a factor in their order: separated by commas, or by `<` for
+/// an ordered factor, the first of `total` followed by the number of the rest.
+pub fn levels_text(
+    levels: &[Lit],
+    total: usize,
+    ordered: bool,
+    lit: &dyn Fn(&Lit) -> String,
+) -> String {
+    let items: Vec<String> = levels.iter().map(lit).collect();
+    let joined = items.join(if ordered { " < " } else { ", " });
+    if total > items.len() {
+        format!("{joined}, and {} more", total - items.len())
+    } else {
+        joined
+    }
 }
 
 /// The parts of `values` that a message lists: the first [`LISTED`], and
@@ -168,7 +229,9 @@ pub fn listed<T: Clone>(values: &[T]) -> (Vec<T>, usize) {
     (values.iter().take(LISTED).cloned().collect(), values.len())
 }
 
-fn and_list(items: &[String], conj: &str) -> String {
+/// Items separated by commas, the last after the conjunction `conj`, with a
+/// comma before it where there are three or more (the serial comma).
+pub fn series(items: &[String], conj: &str) -> String {
     match items {
         [] => String::new(),
         [a] => a.clone(),
@@ -181,6 +244,21 @@ fn and_list(items: &[String], conj: &str) -> String {
     }
 }
 
+/// An attribute as a message names it: `"names"`, or `"names" of "dimnames"`
+/// for an attribute of an attribute.
+pub fn attribute_text(a: &crate::access::HostAttribute, s: &dyn Syntax) -> String {
+    let name = s.lit(&Lit::Str(a.name.clone()));
+    match &a.of {
+        Some(of) => format!("{name} of {}", s.lit(&Lit::Str(of.clone()))),
+        None => name,
+    }
+}
+
+/// Items separated by commas, the last after `and` ([`series`]).
+pub fn and_list(items: &[String]) -> String {
+    series(items, "and")
+}
+
 /// The allowed values of a message: all of them, or the first and the
 /// number of the rest.
 fn one_of(values: &[Lit], total: usize, lit: &dyn Fn(&Lit) -> String) -> String {
@@ -188,7 +266,7 @@ fn one_of(values: &[Lit], total: usize, lit: &dyn Fn(&Lit) -> String) -> String 
     if total > items.len() {
         format!("{}, and {} more", items.join(", "), total - items.len())
     } else {
-        and_list(&items, "or")
+        series(&items, "or")
     }
 }
 
@@ -202,6 +280,9 @@ pub trait Syntax {
     fn shown(&self, x: &Shown) -> String;
     /// A field or column name, quoted as code.
     fn name(&self, n: &str) -> String;
+    /// A call document, or a value of one, as the host writes it in code
+    /// ([`crate::diagnostic::call`]).
+    fn call(&self, doc: &serde_json::Value) -> String;
 }
 
 impl Problem {
@@ -233,17 +314,120 @@ impl Problem {
             Problem::LengthAtMost(n) => format!("have length at most {n}"),
             Problem::NoNul => "be a string without U+0000".to_string(),
             Problem::DateRange => "be a date in the years 0000 to 9999".to_string(),
-            Problem::DateTimeRange => "be a date-time from 0000-01-01 to 9999-12-31".to_string(),
+            Problem::DateTimeRange => {
+                "be a date-time from 1827-04-16T00:06:12.629505Z to 2112-09-17T23:53:47.370495Z"
+                    .to_string()
+            }
+            Problem::CivilDatetimeRange => {
+                "be a civil date-time from 1827-04-16T00:06:12.629505 to 2112-09-17T23:53:47.370495"
+                    .to_string()
+            }
+            Problem::Zone(Some(z)) => {
+                format!("be a date-time in the zone {}", lit(&Lit::Str(z.clone())))
+            }
+            Problem::Zone(None) => "be a date-time whose zone is unset".to_string(),
             Problem::Dims(d) => format!(
                 "have dimensions {}",
                 d.iter().map(u64::to_string).collect::<Vec<_>>().join(" x ")
             ),
             Problem::Cells(n) => format!("have {n} cells, one per row"),
             Problem::Code(k) => format!("be a code from 1 to {k}"),
+            Problem::Levels {
+                levels,
+                total,
+                ordered,
+            } => format!(
+                "have the levels {}{}",
+                levels_text(levels, *total, *ordered, &lit),
+                if *ordered { "" } else { ", in this order" }
+            ),
+            Problem::Microsecond => "be a whole number of microseconds".to_string(),
+            Problem::SortedNames => "have its names sorted by code point".to_string(),
             Problem::Present => "be a value".to_string(),
             Problem::Kind(k) => format!("be {k}"),
             Problem::OneValue => "be one value".to_string(),
             Problem::NonEmptyKey => "be a key that is not empty".to_string(),
+            Problem::Required
+            | Problem::Attributes(_)
+            | Problem::UnknownField { .. }
+            | Problem::UnknownColumn { .. }
+            | Problem::Repeats { .. }
+            | Problem::UnknownType(_)
+            | Problem::Text(_) => return None,
+        })
+    }
+
+    /// What a value is expected to be, as a noun phrase that states its kind
+    /// ("a number at least 0", "one of \"f\" or \"m\""): `noun` is the kind of
+    /// the scalar that holds the constraint ([`crate::validate::ValueError::noun`]),
+    /// and each phrase without one names its own. `None` for a fact.
+    pub fn expected(&self, noun: Option<&str>, s: &dyn Syntax) -> Option<String> {
+        let lit = |x: &Lit| s.lit(x);
+        let number = noun.unwrap_or("a number");
+        Some(match self {
+            Problem::AtLeast(b) => format!("{number} at least {}", lit(b)),
+            Problem::Above(b) => format!("{number} above {}", lit(b)),
+            Problem::AtMost(b) => format!("{number} at most {}", lit(b)),
+            Problem::Below(b) => format!("{number} below {}", lit(b)),
+            Problem::IntegerRange => "an integer from -2147483647 to 2147483647".to_string(),
+            Problem::Finite => "a finite number".to_string(),
+            Problem::Number => "a number".to_string(),
+            Problem::OneOf { values, total } => format!("one of {}", one_of(values, *total, &lit)),
+            Problem::Level { levels, total } => {
+                format!("one of the levels {}", one_of(levels, *total, &lit))
+            }
+            Problem::Variant {
+                of,
+                variants,
+                total,
+            } => format!("a variant of `{of}`: {}", one_of(variants, *total, &lit)),
+            Problem::Pattern(p) => format!(
+                "{} that matches {}",
+                noun.unwrap_or("a string"),
+                lit(&Lit::Str(p.clone()))
+            ),
+            Problem::LengthAtLeast(n) => format!("a length of at least {n}"),
+            Problem::LengthAtMost(n) => format!("a length of at most {n}"),
+            Problem::NoNul => "a string without U+0000".to_string(),
+            Problem::DateRange => "a date in the years 0000 to 9999".to_string(),
+            Problem::DateTimeRange => {
+                "a date-time from 1827-04-16T00:06:12.629505Z to 2112-09-17T23:53:47.370495Z"
+                    .to_string()
+            }
+            Problem::CivilDatetimeRange => {
+                "a civil date-time from 1827-04-16T00:06:12.629505 to 2112-09-17T23:53:47.370495"
+                    .to_string()
+            }
+            Problem::Zone(Some(z)) => {
+                format!("a date-time in the zone {}", lit(&Lit::Str(z.clone())))
+            }
+            Problem::Zone(None) => "a date-time whose zone is unset".to_string(),
+            Problem::Dims(d) => format!(
+                "the dimensions {}",
+                d.iter().map(u64::to_string).collect::<Vec<_>>().join(" x ")
+            ),
+            Problem::Cells(n) => format!("{n} cells, one per row"),
+            Problem::Code(k) => format!("a code from 1 to {k}"),
+            Problem::Levels {
+                levels,
+                total,
+                ordered,
+            } => format!(
+                "{} the levels {}{}",
+                if *ordered {
+                    "an ordered factor of"
+                } else {
+                    "a factor of"
+                },
+                levels_text(levels, *total, *ordered, &lit),
+                if *ordered { "" } else { ", in this order" }
+            ),
+            Problem::Microsecond => "a date-time of a whole number of microseconds".to_string(),
+            Problem::SortedNames => "names sorted by code point".to_string(),
+            Problem::Present => noun.unwrap_or("a value").to_string(),
+            Problem::Kind(k) => noun.map_or_else(|| k.clone(), String::from),
+            Problem::OneValue => "one value".to_string(),
+            Problem::NonEmptyKey => "a key that is not empty".to_string(),
             Problem::Required
             | Problem::Attributes(_)
             | Problem::UnknownField { .. }
@@ -290,7 +474,7 @@ impl Problem {
                         Some(n) => t.push_str(&near("field", s.name(n))),
                         None if !names.is_empty() => {
                             let items: Vec<String> = names.iter().map(|n| s.name(n)).collect();
-                            t.push_str(&format!(", whose fields are {}", and_list(&items, "and")));
+                            t.push_str(&format!(", whose fields are {}", and_list(&items)));
                         }
                         None => {}
                     }
@@ -302,7 +486,7 @@ impl Problem {
                         Some(n) => t.push_str(&near("column", s.name(n))),
                         None if !names.is_empty() => {
                             let items: Vec<String> = names.iter().map(|n| s.name(n)).collect();
-                            t.push_str(&format!(", whose columns are {}", and_list(&items, "and")));
+                            t.push_str(&format!(", whose columns are {}", and_list(&items)));
                         }
                         None => {}
                     }
@@ -311,12 +495,20 @@ impl Problem {
                 Problem::Repeats { first } => {
                     format!("{subject} repeats {}", s.path(first))
                 }
-                Problem::Attributes(names) => {
-                    let items: Vec<String> =
-                        names.iter().map(|n| s.lit(&Lit::Str(n.clone()))).collect();
+                Problem::Attributes(found) => {
+                    let items: Vec<String> = found
+                        .attributes
+                        .iter()
+                        .map(|a| attribute_text(a, s))
+                        .collect();
+                    let noun = if items.len() == 1 {
+                        "attribute"
+                    } else {
+                        "attributes"
+                    };
                     format!(
-                        "{subject} carries the attributes {}, which its type does not hold",
-                        and_list(&items, "and")
+                        "{subject} carries the {noun} {}, which its type does not hold",
+                        and_list(&items)
                     )
                 }
                 Problem::UnknownType(t) => {
@@ -332,7 +524,8 @@ impl Problem {
 }
 
 /// The host-neutral syntax, for logs and for hosts without a syntax of their
-/// own: a path is a JSON Pointer, and a literal or a value is JSON.
+/// own: a path is a JSON Pointer, a literal or a value is JSON, and a call is
+/// a typed call of the shell. R's syntax is [`RSyntax`].
 pub struct Neutral;
 
 impl Syntax for Neutral {
@@ -368,5 +561,8 @@ impl Syntax for Neutral {
     }
     fn name(&self, n: &str) -> String {
         format!("`{n}`")
+    }
+    fn call(&self, doc: &serde_json::Value) -> String {
+        crate::diagnostic::call::Writer::write(self, doc)
     }
 }

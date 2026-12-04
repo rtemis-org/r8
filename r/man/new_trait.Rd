@@ -18,11 +18,12 @@ new_trait(
 \arguments{
 \item{name}{Character: The trait name.}
 
-\item{methods}{Named list: The methods, \code{trait_method()} calls.}
+\item{methods}{Named list: The methods, \code{trait_method()} calls; an empty
+list for a trait without methods.}
 
 \item{description}{Character: What the trait is.}
 
-\item{tag}{Optional Character: The member of a \code{dyn()} value's JSON form
+\item{tag}{Optional Character: The member of a \code{type_dyn()} value's JSON form
 that holds the implementor's type, by its tag value; without it, the
 member \code{"$type"} holds the qualified type name. An enum's \code{tag} is
 another member, which holds a variant's name.}
@@ -30,10 +31,10 @@ another member, which holds a variant's name.}
 \item{required_fields}{Named list: The fields every implementor has, each a
 field type, an R8 type object, or \code{field(type, description = )}. An
 implementor is a struct whose field of each name has a type that fits the
-required one: the same type; \code{T} or \code{option(T)} for \code{option(T)}; a subtype
-of the struct for \code{subtype()}; an implementor of the trait for \code{dyn()}. A
+required one: the same type; \code{T} or \code{type_option(T)} for \code{type_option(T)}; a subtype
+of the struct for \code{type_subtype()}; an implementor of the trait for \code{type_dyn()}. A
 constraint narrows nothing, so a field of \code{type_double(min = 0)} fits
-\code{type_double(min = 0)} only. Code that receives a \code{dyn()} value of the
+\code{type_double(min = 0)} only. Code that receives a \code{type_dyn()} value of the
 trait reads these fields.}
 
 \item{object}{A trait object.}
@@ -48,12 +49,16 @@ generic that dispatches on the type of its first argument, reached as
 \code{fit <- Fit@fit}. A method named as an S3 generic of the base packages or
 of the package's imports, such as \code{summary} or \code{format}, becomes an S3
 method of that generic, and its signature begins with the generic's
-arguments.
+arguments. A trait without methods marks a family of types: a field or a
+parameter of \code{type_dyn(Trait)} takes a value of any of them, by \code{tag} in
+JSON.
 }
 \examples{
 op <- options(r8.namespace = "demo")
 Fit <- new_trait("Fit", methods = list(fit = trait_method(params(spec, x, y))))
 fit <- Fit@fit
+# A family of types, read by its tag.
+Hyperparameters <- new_trait("Hyperparameters", tag = "algorithm")
 options(op)
 
 }

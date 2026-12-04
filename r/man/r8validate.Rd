@@ -4,13 +4,16 @@
 \alias{r8validate}
 \title{Require that a value is valid}
 \usage{
-r8validate(x, against = NULL, complete = FALSE)
+r8validate(x, type = NULL, rules = NULL, complete = FALSE)
 }
 \arguments{
-\item{x}{An R8 value, or, with \code{against}, any object.}
+\item{x}{An R8 value; with \code{type}, any object; with \code{rules}, a value of
+\code{type_dyn(Tabular)}.}
 
-\item{against}{Optional: A field type, such as \code{type_table(...)} or
-\code{vec(type_double())}, an R8 type object, a \code{\link[=rule]{rule()}}, or a list of rules.}
+\item{type}{Optional: A field type, such as \code{type_table(...)} or
+\code{type_vec(type_double())}, or an R8 type object.}
+
+\item{rules}{Optional List of \code{\link[=rule]{rule()}}: Rules over the rows of a table.}
 
 \item{complete}{Logical: Require every context and computed field of an R8 value to
 be present.}
@@ -21,18 +24,19 @@ be present.}
 \description{
 \code{r8validate(x)} checks an R8 value against its own type again, rules included: a
 value built by its constructor is valid, and one that other code changed in place
-may not be. With \code{against}, any object is held against a type or rules. What does
-not satisfy them is an error; \code{\link[=r8check]{r8check()}} reports it instead.
+may not be. With \code{type}, any object is held against a type, and with \code{rules}, a
+table against rules, with a table type too. What does not satisfy them is an
+error; \code{\link[=r8check]{r8check()}} reports it instead.
 }
 \examples{
 op <- options(r8.namespace = "demo")
 Fit <- new_struct("FitSettings", fields = list(
-  mtry = field(option(type_integer(min = 1L)), context = TRUE)
+  mtry = field(type_option(type_integer(min = 1L)), context = TRUE)
 ))
 r8validate(Fit())
 try(r8validate(Fit(), complete = TRUE))
-try(r8validate(c(1, -1), vec(type_double(min = 0))))
-try(r8validate(data.frame(lo = 2, hi = 1), rule(lo <= hi)))
+try(r8validate(c(1, -1), type_vec(type_double(min = 0))))
+try(r8validate(data.frame(lo = 2, hi = 1), rules = list(rule(lo <= hi))))
 options(op)
 
 }

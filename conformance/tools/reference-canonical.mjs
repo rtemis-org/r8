@@ -1,7 +1,8 @@
 // reference-canonical.mjs
-// An independent implementation of R8's canonical JSON form, canonical binary
-// form, declaration hash, and content hash, written from the specification in
-// rust/crates/rtemis-r8/src/canonical.rs. It fills the `expect` of every `canonical` and
+// An independent implementation of R8's canonical JSON form, declaration hash,
+// and content hash (R8V1, with the digests R8C2, R8T2, R8M2, and R8S2), written
+// from the specification in rust/crates/rtemis-r8/src/canonical.rs and
+// rust/crates/rtemis-r8/src/hash.rs. It fills the `expect` of every `canonical` and
 // `hash` case of the suites given, which the Rust runner then compares with
 // its own results.
 //
@@ -45,9 +46,11 @@ const micros = (s) => {
   return BigInt(secs) * 1000000n + BigInt(+s.slice(20, 26));
 };
 const num = (v) => (v === "Infinity" ? Infinity : v === "-Infinity" ? -Infinity : v === "NaN" ? NaN : v);
+const digest = (bytes) => createHash("sha256").update(bytes).digest();
+const byUtf8 = (a, b) => Buffer.compare(Buffer.from(a, "utf8"), Buffer.from(b, "utf8"));
 
 const unwrap = (t) => (t.kind === "option" ? t.inner : t);
-const TAG = { logical: 1, integer: 2, double: 3, character: 4, date: 5, posixct: 6, factor: 7 };
+const TAG = { logical: 1, integer: 2, double: 3, character: 4, date: 5, posixct: 6, posixct_open: 6, factor: 7, factor_open: 7, civil_datetime: 8 };
 const tagOf = (t) => TAG[unwrap(t).kind] ?? 0;
 
 function bitmap(out, items) {
@@ -56,7 +59,8 @@ function bitmap(out, items) {
   out.raw(b);
 }
 
-function value(out, tag, v) {
+// A cell of a run; a missing cell writes the zeros of its width.
+function cell(out, tag, v) {
   const present = v !== null;
   switch (tag) {
     case 1: out.u8(present && v === true ? 1 : 0); break;
@@ -65,64 +69,106 @@ function value(out, tag, v) {
     case 4: out.str(present ? v : ""); break;
     case 5: out.i32(present ? days(v) : 0); break;
     case 6: out.i64(present ? micros(v) : 0n); break;
+    case 7: out.i32(present ? v : 0); break;
+    case 8: out.i64(present ? micros(v) : 0n); break;
   }
 }
 
-function dense(element, v) {
+// R8C2: the digest of a run of cells, in blocks of 65,536; `head` holds a
+// factor's ordered flag and levels.
+const BLOCK = 65536;
+function runDigest(tag, cells, head) {
+  const out = new Bytes();
+  out.ascii("R8C2"); out.u8(tag); out.u64(cells.length);
+  if (head) out.raw(head);
+  for (let s = 0; s < cells.length; s += BLOCK) {
+    const block = cells.slice(s, s + BLOCK), b = new Bytes();
+    bitmap(b, block);
+    block.forEach((x) => cell(b, tag, x));
+    out.raw(digest(b.done()));
+  }
+  return digest(out.done());
+}
+
+// The run of a factor of the type `t`: labels against declared levels, or
+// the levels and codes of an open factor.
+function factorDigest(t, v) {
+  const u = unwrap(t), declared = u.levels;
+  const levels = Array.isArray(v) ? declared : v.levels;
+  const codes = Array.isArray(v) ? v.map((x) => (x === null ? null : declared.indexOf(x) + 1)) : v.codes;
+  const head = new Bytes();
+  head.u8(u.ordered ? 1 : 0); head.u64(levels.length); levels.forEach((l) => head.str(l));
+  return runDigest(7, codes, head.done());
+}
+
+// R8M2: a dense matrix or array.
+function denseDigest(element, v) {
   const out = new Bytes(), tag = tagOf(element);
-  out.ascii("R8M1"); out.u8(tag); out.u32(v.shape.length);
+  out.ascii("R8M2"); out.u8(tag); out.u32(v.shape.length);
   v.shape.forEach((d) => out.u64(d));
-  bitmap(out, v.data);
-  v.data.forEach((x) => value(out, tag, x));
+  out.raw(runDigest(tag, v.data));
   v.shape.forEach((_, i) => {
     const names = v.dimnames?.[i];
     if (names) { out.u8(1); names.forEach((n) => out.str(n)); } else out.u8(0);
   });
-  return out.done();
+  return digest(out.done());
 }
 
-// A vec() of a logical, integer, double, date, or date-time element: R8M1
-// with one dimension and no names.
-function vecBinary(element, v) {
+// R8S2: a sparse matrix.
+function sparseDigest(element, v) {
   const out = new Bytes(), tag = tagOf(element);
-  out.ascii("R8M1"); out.u8(tag); out.u32(1); out.u64(v.length);
-  bitmap(out, v);
-  v.forEach((x) => value(out, tag, x));
-  out.u8(0);
-  return out.done();
-}
-const DIGESTED_VEC = new Set([1, 2, 3, 5, 6]);
-
-function sparse(element, v) {
-  const out = new Bytes(), tag = tagOf(element);
-  out.ascii("R8S1"); out.u8(tag); out.u64(v.shape[0]); out.u64(v.shape[1]); out.u64(v.data.length);
-  v.indptr.forEach((x) => out.u64(x)); v.indices.forEach((x) => out.u64(x));
-  v.data.forEach((x) => value(out, tag, x));
-  return out.done();
-}
-
-function table(columns, v) {
-  const out = new Bytes();
-  const names = Object.keys(v).filter((k) => !k.startsWith("$"))
-    .sort((a, b) => Buffer.compare(Buffer.from(a, "utf8"), Buffer.from(b, "utf8")));
-  out.ascii("R8T1"); out.u64(v.$length); out.u32(names.length);
-  for (const name of names) {
-    const t = columns.find((c) => c.name === name)?.type ?? v.$columns?.[name] ?? { kind: "json" };
-    const tag = tagOf(t), cells = v[name];
-    out.str(name); out.u8(tag);
-    if (tag === 7) {
-      const declared = unwrap(t).levels;
-      const levels = Array.isArray(cells) ? declared : cells.levels;
-      const codes = Array.isArray(cells) ? cells.map((x) => (x === null ? null : declared.indexOf(x) + 1)) : cells.codes;
-      out.u64(levels.length); levels.forEach((l) => out.str(l));
-      bitmap(out, codes);
-      codes.forEach((c) => out.i32(c ?? 0));
-      continue;
-    }
-    bitmap(out, cells);
-    cells.forEach((x) => value(out, tag, x));
+  out.ascii("R8S2"); out.u8(tag); out.u64(v.shape[0]); out.u64(v.shape[1]); out.u64(v.data.length);
+  for (const ix of [v.indptr, v.indices]) {
+    const b = new Bytes();
+    ix.forEach((x) => b.u64(x));
+    out.raw(digest(b.done()));
   }
-  return out.done();
+  out.raw(runDigest(tag, v.data));
+  return digest(out.done());
+}
+
+// The default type of each kind of column inside `option`, which a column
+// does not store: a factor's type states its levels and has none.
+const KIND_DEFAULT = {
+  logical: { kind: "logical" },
+  integer: { kind: "integer" },
+  double: { kind: "double", infinite: true, nan: true },
+  character: { kind: "character" },
+  date: { kind: "date" },
+  posixct: { kind: "posixct" },
+  civil_datetime: { kind: "civil_datetime" },
+};
+
+// The type of each column of a table: the declared one, or the one listed in
+// `$columns`.
+const columnType = (columns, v, name) => columns.find((c) => c.name === name)?.type ?? v.$columns?.[name] ?? { kind: "json" };
+
+// R8T2: a table, its columns in the order of the UTF-8 bytes of their names.
+function tableDigest(columns, v) {
+  const out = new Bytes();
+  const names = Object.keys(v).filter((k) => !k.startsWith("$")).sort(byUtf8);
+  out.ascii("R8T2"); out.u64(v.$length); out.u32(names.length);
+  for (const name of names) {
+    const t = columnType(columns, v, name), tag = tagOf(t);
+    out.str(name);
+    out.raw(tag === 7 ? factorDigest(t, v[name]) : runDigest(tag, v[name]));
+  }
+  return digest(out.done());
+}
+
+// The types that the extra columns of a table store, by name: each type in
+// `$columns` but the default of its kind.
+function storedTypes(columns, v) {
+  const out = [];
+  for (const k of Object.keys(v)) {
+    if (k.startsWith("$") || columns.some((c) => c.name === k)) continue;
+    const t = v.$columns?.[k];
+    if (t === undefined) continue;
+    const d = KIND_DEFAULT[t.inner?.kind];
+    if (t.kind === "option" && d && jcs(t.inner) === jcs(d)) continue;
+    out.push([k, t]);
+  }
+  return out.sort((a, b) => byUtf8(a[0], b[0]));
 }
 
 function makeLookup(docs) {
@@ -132,7 +178,8 @@ function makeLookup(docs) {
   };
 }
 
-function normalizer(find, digest) {
+// The normalized JSON form, which `canonical` cases state.
+function normalizer(find) {
   const fields = (defs, v) => Object.fromEntries(defs.map((f) => {
     const x = v?.[f.name];
     return [f.name, x === undefined || x === null ? (f.default !== undefined ? val(f.type, f.default) : null) : val(f.type, x)];
@@ -141,15 +188,9 @@ function normalizer(find, digest) {
     const t = find(q);
     if (t.kind === "struct") return fields(t.fields, v);
     if (t.kind === "table") {
-      // The extra columns, in their order, with their units.
       const extra = Object.keys(v).filter((k) => !k.startsWith("$") && !t.columns.some((c) => c.name === k));
       const order = v.$order ?? extra;
-      if (!digest) return order.length > 1 ? { ...v, $order: order } : v;
-      const units = Object.fromEntries(order.filter((k) => v.$facts?.[k]?.unit).map((k) => [k, v.$facts[k].unit]));
-      const out = { $digest: sha256(table(t.columns, v)) };
-      if (order.length) out.$order = order;
-      if (Object.keys(units).length) out.$units = units;
-      return out;
+      return order.length > 1 ? { ...v, $order: order } : v;
     }
     if (t.variants.every((x) => x.kind === "unit")) return v;
     const tag = t.tag ?? "type", variant = t.variants.find((x) => x.name === v[tag]);
@@ -160,13 +201,7 @@ function normalizer(find, digest) {
     if (v === null) return null;
     switch (t.kind) {
       case "option": return val(t.inner, v);
-      case "matrix": case "array": return digest ? { $digest: sha256(dense(t.element, v)) } : v;
-      case "sparse_matrix": return digest ? { $digest: sha256(sparse(t.element, v)) } : v;
-      case "table": return digest ? { $digest: sha256(table(t.columns, v)) } : v;
-      case "vec":
-        return digest && DIGESTED_VEC.has(tagOf(t.element))
-          ? { $digest: sha256(vecBinary(t.element, v)) }
-          : v.map((x) => val(t.element, x));
+      case "vec": return v.map((x) => val(t.element, x));
       case "btree_map": return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, val(t.value, x)]));
       case "index_map": return v.map((p) => ({ name: p.name, value: val(t.value, p.value) }));
       case "named": return named(t.name, v);
@@ -174,6 +209,92 @@ function normalizer(find, digest) {
     }
   };
   return named;
+}
+
+// R8V1: the value read in declared order, each value after its tag.
+function hashWriter(find, declarationHash) {
+  const out = new Bytes();
+  const fields = (defs, v) => {
+    out.u32(defs.length);
+    defs.forEach((f) => {
+      const x = v?.[f.name];
+      const absent = x === undefined || x === null;
+      value(f.type, absent && f.default !== undefined ? f.default : absent ? null : x);
+    });
+  };
+  const table = (columns, v, named) => {
+    out.u8(16);
+    out.raw(tableDigest(columns, v));
+    const types = storedTypes(columns, v);
+    out.u32(types.length);
+    types.forEach(([k, t]) => { out.str(k); out.str(jcs(t)); });
+    const extra = Object.keys(v).filter((k) => !k.startsWith("$") && !columns.some((c) => c.name === k));
+    const order = named ? v.$order ?? extra : [];
+    out.u32(order.length);
+    order.forEach((k) => out.str(k));
+    const units = named ? order.filter((k) => v.$facts?.[k]?.unit).sort(byUtf8) : [];
+    out.u32(units.length);
+    units.forEach((k) => { out.str(k); out.str(v.$facts[k].unit); });
+    const rules = v.$rules ?? [];
+    out.u32(rules.length);
+    rules.forEach((r) => out.str(jcs(r)));
+  };
+  const named = (q, v) => {
+    const t = find(q);
+    if (t.kind === "struct") { out.u8(17); fields(t.fields, v); return; }
+    if (t.kind === "table") { table(t.columns, v, true); return; }
+    const tag = t.tag ?? "type", name = typeof v === "string" ? v : v[tag];
+    const k = t.variants.findIndex((x) => x.name === name), variant = t.variants[k];
+    out.u8(18); out.u32(k);
+    fields(variant.kind === "struct" ? variant.fields : variant.kind === "newtype" ? find(variant.of).fields : [], v);
+  };
+  const value = (t, v) => {
+    if (unwrap(t).kind === "host_class") { out.u8(v === null ? 0 : 13); return; }
+    if (v === null) { out.u8(0); return; }
+    switch (t.kind) {
+      case "option": return value(t.inner, v);
+      case "logical": out.u8(1); out.u8(v ? 1 : 0); return;
+      case "integer": out.u8(2); out.i32(v); return;
+      case "double": out.u8(3); out.f64(num(v)); return;
+      case "character": out.u8(4); out.str(v); return;
+      case "raw": { const b = Buffer.from(v, "base64"); out.u8(7); out.u64(b.length); out.raw(b); return; }
+      case "date": out.u8(5); out.i32(days(v)); return;
+      case "posixct": case "posixct_open": out.u8(6); out.i64(micros(v)); return;
+      case "civil_datetime": out.u8(20); out.i64(micros(v)); return;
+      case "factor": case "factor_open": out.u8(8); out.raw(factorDigest(t, v)); return;
+      case "vec": {
+        const tag = tagOf(t.element);
+        if ((tag >= 1 && tag <= 6) || tag === 8) { out.u8(8); out.raw(runDigest(tag, v)); return; }
+        out.u8(9); out.u64(v.length);
+        v.forEach((x) => value(t.element, x));
+        return;
+      }
+      case "btree_map": {
+        const keys = Object.keys(v).sort(byUtf8);
+        out.u8(10); out.u64(keys.length);
+        keys.forEach((k) => { out.str(k); value(t.value, v[k]); });
+        return;
+      }
+      case "index_map":
+        out.u8(11); out.u64(v.length);
+        v.forEach((p) => { out.str(p.name); value(t.value, p.value); });
+        return;
+      case "json": out.u8(12); out.str(jcs(v)); return;
+      case "matrix": case "array": out.u8(14); out.raw(denseDigest(t.element, v)); return;
+      case "matrix_of": out.u8(14); out.raw(denseDigest(find(t.of).fields[0].type, v)); return;
+      case "sparse_matrix": out.u8(15); out.raw(sparseDigest(t.element, v)); return;
+      case "table": table(t.columns, v, false); return;
+      case "table_of": table(find(t.of).fields, v, false); return;
+      case "named": named(t.name, v); return;
+      default: throw new Error(`no reference form of ${t.kind}`);
+    }
+  };
+  return (q, v) => {
+    out.ascii("R8V1"); out.str(q);
+    out.raw(Buffer.from(declarationHash(q, find).slice("sha256:".length), "hex"));
+    named(q, v);
+    return sha256(out.done());
+  };
 }
 
 // Declaration hash: every reachable named type, descriptions emptied and
@@ -221,11 +342,8 @@ for (const path of process.argv.slice(2)) {
   const docs = Array.isArray(suite.ir) ? suite.ir : [suite.ir];
   const find = makeLookup(docs);
   for (const c of suite.cases) {
-    if (c.op === "canonical") c.expect = { json: jcs(normalizer(find, false)(c.type, c.input)) };
-    if (c.op === "hash") {
-      const obj = { type: c.type, declaration: declarationHash(c.type, find), value: normalizer(find, true)(c.type, c.input) };
-      c.expect = { hash: sha256(jcs(obj)) };
-    }
+    if (c.op === "canonical") c.expect = { json: jcs(normalizer(find)(c.type, c.input)) };
+    if (c.op === "hash") c.expect = { hash: hashWriter(find, declarationHash)(c.type, c.input) };
   }
   writeFileSync(path, JSON.stringify(suite, null, 2) + "\n");
   console.log(path, suite.cases.length, "cases");

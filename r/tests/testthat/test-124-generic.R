@@ -40,14 +40,18 @@ test_that("generic() declares a generic and implement() its methods", {
   expect_identical(describe(GBM(n_trees = 5L)), "5 trees")
   expect_identical(describe(Kernel@Rbf(gamma = 0.1)), "a kernel")
   expect_identical(describe(Kernel@Linear), "a kernel")
-  expect_error(describe(1), "does not implement", class = "r8_dispatch_error")
+  expect_error(describe(1), class = "r8_error_no_method")
   ir <- unclass(R8:::.r8_traits[["gen1::describe"]])[["ir"]]
   expect_true(ir[["generic"]])
   expect_identical(ir[["methods"]][[1L]][["name"]], "describe")
   expect_identical(unlist(ir[["methods"]][[1L]][["params"]]), "x")
   expect_identical(r8method(describe, GBM)(GBM(n_trees = 2L)), "2 trees")
   expect_output(print(describe), "<r8 generic gen1::describe>")
-  expect_output(print(describe), "Methods for: gen1::GBM, gen1::Kernel")
+  expect_output(
+    print(describe),
+    "Methods (2):\n  gen1::GBM, gen1::Kernel",
+    fixed = TRUE
+  )
 })
 
 test_that("generic() takes its arguments as given", {
@@ -61,34 +65,28 @@ test_that("generic() refuses names and arguments outside the rules", {
   for (bad in c("describe.gbm", "describe.x<-", "1st", "")) {
     expect_error(
       declare_in("gen3", generic(bad, params(x))),
-      "rule of trait names",
-      class = "r8_declaration_error"
+      class = "r8_error_generic_generic_s_name"
     )
   }
   expect_error(
     declare_in("gen3", generic("default", params(x))),
-    "name_host_keyword",
-    class = "r8_declaration_error"
+    class = "r8_error_declaration_failed"
   )
   expect_error(
     declare_in("gen3", generic("g", params("..."))),
-    "first parameter is the value dispatched on",
-    class = "r8_declaration_error"
+    class = "r8_error_read_params_first_parameter_is"
   )
   expect_error(
     declare_in("gen3", generic("g", params(x, x))),
-    "`x` is declared twice",
-    class = "r8_declaration_error"
+    class = "r8_error_read_params_parameter"
   )
   expect_error(
     declare_in("gen3", generic("summary", params(object))),
-    "implement\\(summary, Type\\)",
-    class = "r8_declaration_error"
+    class = "r8_error_generic_of_package"
   )
   expect_error(
     declare_in("gen3", generic("nrow", params(x))),
-    "name the generic otherwise",
-    class = "r8_declaration_error"
+    class = "r8_error_generic_function_name_generic"
   )
 })
 
@@ -102,13 +100,11 @@ test_that("a generic shares the namespace's names with types and trait methods",
   })
   expect_error(
     declare_in("gen4", generic("describe", params(x))),
-    "duplicate_type",
-    class = "r8_declaration_error"
+    class = "r8_error_declaration_failed"
   )
   expect_error(
     declare_in("gen4", generic("explain", params(x))),
-    "duplicate_generic",
-    class = "r8_declaration_error"
+    class = "r8_error_declaration_failed"
   )
 })
 
@@ -157,15 +153,13 @@ test_that("implement() on another S3 generic registers a method for the qualifie
     declare_in("gen7", {
       implement(summary, GBM) <- function(x, ...) NULL
     }),
-    "function\\(object, \\.\\.\\.\\)",
-    class = "r8_declaration_error"
+    class = "r8_error_method_formals"
   )
   expect_error(
     declare_in("gen7b", {
       implement(summary, GBM) <- function(object, ...) NULL
     }),
-    "orphan rule",
-    class = "r8_declaration_error"
+    class = "r8_error_declare_s3_method_method_of"
   )
 })
 
@@ -206,11 +200,10 @@ test_that("implement() takes the method of a trait", {
 
 test_that("implement() refuses the functions R8 owns, operators, and non-generics", {
   GBM <- gbm_types("gen10")[["GBM"]]
-  refuse <- function(expr, pattern) {
+  refuse <- function(expr, code) {
     expect_error(
       eval.parent(substitute(expr)),
-      pattern,
-      class = "r8_declaration_error"
+      class = paste0("r8_error_", code)
     )
   }
   env <- new.env(parent = globalenv())
@@ -219,18 +212,18 @@ test_that("implement() refuses the functions R8 owns, operators, and non-generic
     env$g <- g
     evalq(implement(g, GBM) <- function(x, ...) NULL, env)
   }
-  refuse(try_impl(`$`), "reads the fields")
-  refuse(try_impl(`[[<-`), "validates every change")
-  refuse(try_impl(`==`), "r8equal")
-  refuse(try_impl(`<`), "implement\\(r8partial_cmp, GBM\\)")
-  refuse(try_impl(`+`), "operators")
-  refuse(try_impl(Ops), "operators")
-  refuse(try_impl(nrow), "implement\\(dim, GBM\\)")
-  refuse(try_impl(r8convert), "implement\\(as_target, GBM\\)")
-  refuse(try_impl(r8converter), "r8converter\\(Target\\)")
-  refuse(try_impl(function(x) x), "not a generic")
-  refuse(try_impl(methods::show), "S4 generic")
-  refuse(try_impl(1), "takes a generic")
+  refuse(try_impl(`$`), "classify_generic_implement_does_not")
+  refuse(try_impl(`[[<-`), "classify_generic_implement_does_not")
+  refuse(try_impl(`==`), "classify_generic_implement_does_not")
+  refuse(try_impl(`<`), "classify_generic_implement_does_not")
+  refuse(try_impl(`+`), "classify_generic_implement_does_not")
+  refuse(try_impl(Ops), "classify_generic_implement_does_not")
+  refuse(try_impl(nrow), "classify_generic_nrow_and_ncol")
+  refuse(try_impl(r8convert), "classify_generic_conversion_is_method")
+  refuse(try_impl(r8converter), "classify_generic_conversion_is_method")
+  refuse(try_impl(function(x) x), "classify_generic_this_function_is")
+  refuse(try_impl(methods::show), "classify_generic")
+  refuse(try_impl(1), "classify_generic_implement_takes_generic")
 })
 
 
@@ -241,14 +234,11 @@ test_that("a method has the generic's parameters, and adds its own only after ..
     exact <- generic("exact", params(x))
     expect_error(
       implement(exact, GBM) <- function(x, ...) NULL,
-      "takes exactly the generic's parameters: function(x)",
-      fixed = TRUE,
-      class = "r8_declaration_error"
+      class = "r8_error_method_formals"
     )
     expect_error(
       implement(exact, GBM) <- function(x, digits) NULL,
-      "takes exactly",
-      class = "r8_declaration_error"
+      class = "r8_error_method_formals"
     )
     implement(exact, GBM) <- function(x) x$n_trees
     x <- GBM(n_trees = 3L)
@@ -258,8 +248,7 @@ test_that("a method has the generic's parameters, and adds its own only after ..
     open <- generic("open_ended", params(x, "..."))
     expect_error(
       implement(open, GBM) <- function(x, digits = 1) NULL,
-      "`...` included",
-      class = "r8_declaration_error"
+      class = "r8_error_method_formals"
     )
     implement(open, GBM) <- function(x, ..., digits = 1) x$n_trees * digits
     expect_identical(open(x, digits = 2L), 6L)
@@ -270,13 +259,11 @@ test_that("a method has the generic's parameters, and adds its own only after ..
     )
     expect_error(
       impl(Size, GBM, methods = list(size = function(x, ...) 1L)),
-      "gen9::Size@size",
-      class = "r8_declaration_error"
+      class = "r8_error_method_formals"
     )
     expect_error(
       trait_method(params(x), default_impl = function(x, y) NULL),
-      "the default",
-      class = "r8_declaration_error"
+      class = "r8_error_method_formals"
     )
   })
 })
@@ -295,7 +282,7 @@ test_that("a generic that does more than dispatch takes methods", {
   # A body with an empty argument, x[i, ].
   expect_null(s3_generic_info(stats::filter))
   Tab <- declare_in("disp", {
-    Tab <- new_struct("Tab", fields = list(a = vec(type_double())))
+    Tab <- new_struct("Tab", fields = list(a = type_vec(type_double())))
     implement(as.data.frame, Tab) <- function(
       x,
       row.names = NULL,
@@ -318,4 +305,43 @@ test_that("a generic that does more than dispatch takes methods", {
     info(data.table::as.data.table),
     c(name = "as.data.table", package = "data.table")
   )
+})
+
+
+test_that("the text of a generic is styled in every output type and wraps at the width", {
+  ansi <- format(r8map, output_type = "ansi")
+  expect_true(any(grepl("\033[", ansi, fixed = TRUE)))
+  html <- paste(format(r8map, output_type = "html"), collapse = "\n")
+  expect_match(html, "<span", fixed = TRUE)
+  expect_identical(
+    format(r8map)[1:3],
+    c(
+      "<r8 generic R8::r8map>",
+      "r8map(x, f, columns = NULL, by = NULL, args = NULL, n_threads = NULL,",
+      "      verbosity = 1L)"
+    )
+  )
+  declare_in("genwrap", {
+    many <- generic("many", params(x))
+    for (k in c(
+      "a_long_class",
+      "b_long_class",
+      "c_long_class",
+      "d_long_class"
+    )) {
+      implement(many, k) <- function(x) 1
+    }
+    op <- options(width = 40L)
+    on.exit(options(op), add = TRUE)
+    lines <- format(many)
+    expect_true(all(nchar(lines) <= 40L))
+    expect_identical(
+      lines[4:6],
+      c(
+        "Methods (4):",
+        "  a_long_class, b_long_class,",
+        "  c_long_class, d_long_class"
+      )
+    )
+  })
 })

@@ -23,9 +23,13 @@ signature from the declaration.
 # In a package whose Rust code holds `fn level(x: &[f64], lo: f64, hi: f64)`:
 # level <- new_function(
 #   "level",
-#   function(x = arg_vec(type_double()), lo = arg_double(), hi = arg_double()) rust(),
+#   function(
+#     x = arg(type_vec(type_double())),
+#     lo = arg(type_double()),
+#     hi = arg(type_double())
+#   ) rust(),
 #   rules = list(rule(lo <= hi)),
-#   return_type = vec(type_double())
+#   return_type = type_vec(type_double())
 # )
 try(rust())
 

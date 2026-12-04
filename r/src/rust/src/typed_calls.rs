@@ -4,7 +4,7 @@
 //! The evaluator gives the calls of one function at once, one for each group.
 //! A function whose body a package registered as compiled code
 //! (`#[r8::function]`, `crate::exports`) is called through that body from
-//! here: the cells of each argument of `vec(T)` as an R vector, the
+//! here: the cells of each argument of `type_vec(T)` as an R vector, the
 //! arguments checked as a call from R checks them, and the result checked
 //! against the return type (`crate::signature::CallChecks`); the body runs at
 //! most once. A call whose arguments the checks refuse runs through the
@@ -222,12 +222,6 @@ impl<'h> RFunctions<'h> {
             .map(|k| unsafe { VECTOR_ELT(self.columns, k as R_xlen_t) })
             .ok_or_else(|| format!("`{name}` is not a column of the table"))
     }
-
-    /// The time zone of the column `name`, for the cells of a date-time.
-    fn zone(&self, name: Option<&str>) -> Option<String> {
-        name.and_then(|z| self.column(z).ok())
-            .and_then(|c| string_elt(attr(c, crate::rview::sym_tzone()), 0).map(|s| s.into_owned()))
-    }
 }
 
 /// The cells of the vector `x` in the rows `rows`, with the attributes of `x`
@@ -276,7 +270,7 @@ unsafe fn copy_rows<T: Copy>(
     to: *mut T,
     element: impl Fn(SEXP, R_xlen_t) -> T,
 ) {
-    let to = unsafe { std::slice::from_raw_parts_mut(to, rows.len()) };
+    let to = unsafe { crate::rview::slice_mut(to, rows.len()) };
     match crate::rview::data::<T>(x) {
         Some(from) => {
             for (t, &r) in to.iter_mut().zip(rows) {
@@ -291,9 +285,10 @@ unsafe fn copy_rows<T: Copy>(
     }
 }
 
-/// The cells of `data` in the rows `rows`, as an R vector; a date-time takes
-/// the time zone `zone`.
-fn cells_of(data: &Data, rows: &[u32], zone: Option<String>) -> Robj {
+/// The cells of `data` in the rows `rows`, as an R vector; a date-time is a
+/// `POSIXct` whose `tzone` is `zone`, the zone that the core fixed for the
+/// cells, `""` where it is unset. spec: R8/raven#summaries
+fn cells_of(data: &Data, rows: &[u32], zone: Option<&str>) -> Robj {
     let at = |r: &u32| *r as usize;
     match data {
         Data::Logical(v) => Logicals::from_values(rows.iter().map(|r| match v[at(r)] {
@@ -328,7 +323,16 @@ fn cells_of(data: &Data, rows: &[u32], zone: Option<String>) -> Robj {
             )
             .into();
             let _ = d.set_class(["POSIXct", "POSIXt"]);
-            let _ = d.set_attrib("tzone", zone.unwrap_or_else(|| "UTC".to_string()));
+            let _ = d.set_attrib("tzone", zone.unwrap_or(""));
+            d
+        }
+        Data::Civil(v) => {
+            let mut d: Robj = Doubles::from_values(
+                rows.iter()
+                    .map(|r| v[at(r)].map_or(Rfloat::na(), |t| Rfloat::from(t as f64))),
+            )
+            .into();
+            let _ = d.set_class(["r8_civil_datetime"]);
             d
         }
     }
@@ -354,7 +358,7 @@ fn constant_of(c: &rtemis_r8::ir::Logic) -> std::result::Result<Robj, String> {
 /// The value that a call gives, one element of a vector.
 fn call_value(s: SEXP) -> std::result::Result<CallValue, String> {
     use CallValue as V;
-    // `NULL` is the absent value of a return type of `option()`.
+    // `NULL` is the absent value of a return type of `type_option()`.
     if is_null(s) {
         return Ok(V::Missing);
     }
@@ -372,8 +376,8 @@ fn call_value(s: SEXP) -> std::result::Result<CallValue, String> {
                 .map(f64::from),
             _ => None,
         };
-        // A factor, a date, and a date-time carry a class; a value without one
-        // is of its storage type.
+        // A factor, a date, a date-time, and a civil date-time carry a class;
+        // a value without one is of its storage type.
         let classed = !is_null(attr(s, crate::rview::sym_class()));
         if classed && inherits(s, "factor") {
             let code = extendr_ffi::INTEGER_ELT(s, 0);
@@ -388,7 +392,19 @@ fn call_value(s: SEXP) -> std::result::Result<CallValue, String> {
             return Ok(real(s).map_or(V::Missing, |d| V::Date(d.floor() as i64)));
         }
         if classed && inherits(s, "POSIXct") {
-            return Ok(real(s).map_or(V::Missing, |t| V::DateTime((t * 1e6).round() as i64)));
+            return Ok(real(s).map_or(V::Missing, |t| {
+                V::DateTime(rtemis_r8::access::micros_nearest(t))
+            }));
+        }
+        // A civil date-time is whole microseconds (`r8_civil_datetime`).
+        if classed && inherits(s, "r8_civil_datetime") {
+            return match real(s) {
+                None => Ok(V::Missing),
+                Some(m) if m.fract() == 0.0 => Ok(V::Civil(m as i64)),
+                Some(m) => Err(format!(
+                    "the function gives a civil date-time of {m} microseconds, which is no whole number of microseconds"
+                )),
+            };
         }
         Ok(match sexptype(s) {
             SEXPTYPE::REALSXP | SEXPTYPE::INTSXP => real(s).map_or(V::Missing, V::Number),
@@ -453,7 +469,7 @@ impl RFunctions<'_> {
                     let x = rows_of(self.column(name)?, rows)?;
                     unsafe { Robj::from_sexp(x) }
                 }
-                Argument::Cells { data, rows, zone } => cells_of(data, rows, self.zone(*zone)),
+                Argument::Cells { data, rows, zone } => cells_of(data, rows, *zone),
                 Argument::Constant(c) => constant_of(c)?,
             };
             names.push(p);
@@ -604,7 +620,7 @@ impl RFunctions<'_> {
                         rows_of(x, rows).map_err(|m| fail(k, m))?
                     }
                     (Given::Cells, Argument::Cells { data, rows, zone }) => {
-                        let v = cells_of(data, rows, self.zone(*zone));
+                        let v = cells_of(data, rows, *zone);
                         unsafe { SET_VECTOR_ELT(list, i as R_xlen_t, v.get()) };
                         continue;
                     }

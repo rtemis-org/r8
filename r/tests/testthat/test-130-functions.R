@@ -12,9 +12,9 @@ test_that("a typed function checks and converts its arguments", {
     new_function(
       "clip",
       function(
-        x = arg_vec(type_double()),
-        lo = arg_double(),
-        hi = arg_double(default = 1)
+        x = arg(type_vec(type_double())),
+        lo = arg(type_double()),
+        hi = arg(type_double(), 1)
       ) {
         pmin(pmax(x, lo), hi)
       }
@@ -22,40 +22,38 @@ test_that("a typed function checks and converts its arguments", {
   })
   expect_true(inherits(clip, "r8_function"))
   expect_identical(names(formals(clip)), c("x", "lo", "hi"))
-  expect_identical(clip(c(-1, 0.5, 3), lo = 0L), c(0, 0.5, 1))
-  e <- expect_error(clip("a", lo = "b"), class = "r8_argument_error")
+  expect_identical(converted(clip(c(-1, 0.5, 3), lo = 0L)), c(0, 0.5, 1))
+  e <- expect_error(
+    clip("a", lo = "b"),
+    class = "r8_error_value_problems_argument"
+  )
   expect_match(
     conditionMessage(e),
-    "Invalid arguments of `clip()`: 2 problems",
+    "The call has 2 type failures.",
     fixed = TRUE
   )
-  expect_match(conditionMessage(e), "`lo` must be", fixed = TRUE)
+  expect_match(conditionMessage(e), "`lo` [r_type]", fixed = TRUE)
   expect_error(clip(1), "lo", class = "error")
   # A whole double is the integer of an integer parameter.
   n_of <- declare_in("fn1", {
-    new_function("n_of", function(n = arg_integer(min = 1L)) n)
+    new_function("n_of", function(n = arg(type_integer(min = 1L))) n)
   })
-  expect_identical(n_of(2), 2L)
-  expect_error(n_of(0L), "must be at least 1", class = "r8_argument_error")
+  expect_identical(converted(n_of(2)), 2L)
+  expect_error(n_of(0L), class = "r8_error_value_problems_argument")
   # A default is named where it fails.
   first <- declare_in("fn1", {
     new_function(
       "first",
       function(
-        x = arg_vec(type_double()),
-        n = arg_integer(min = 1L, default = length(x))
+        x = arg(type_vec(type_double())),
+        n = arg(type_integer(min = 1L), length(x))
       ) {
         x[seq_len(n)]
       }
     )
   })
   expect_identical(first(c(3, 4)), c(3, 4))
-  expect_error(
-    first(numeric()),
-    "`n`, its default `length(x)`, must be at least 1",
-    fixed = TRUE,
-    class = "r8_argument_error"
-  )
+  expect_error(first(numeric()), class = "r8_error_value_problems_argument")
 })
 
 test_that("the body runs in the function's own frame", {
@@ -64,8 +62,8 @@ test_that("the body runs in the function's own frame", {
       "fit",
       function(
         data = arg(host_class("data.frame")),
-        y = arg_character(),
-        n = arg_integer(default = 3L),
+        y = arg(type_character()),
+        n = arg(type_integer(), 3L),
         ...
       ) {
         list(
@@ -91,7 +89,7 @@ test_that("the body runs in the function's own frame", {
   expect_identical(out$dots, list(extra = 2))
   seen <- new.env()
   done <- declare_in("fn2", {
-    new_function("done", function(x = arg_double()) {
+    new_function("done", function(x = arg(type_double())) {
       on.exit(assign("ran", TRUE, envir = seen))
       x
     })
@@ -104,7 +102,7 @@ test_that("a return type checks each return() and the last value", {
   pick <- declare_in("fn3", {
     new_function(
       "pick",
-      function(x = arg_double()) {
+      function(x = arg(type_double())) {
         inner <- function() return("inner")
         if (x > 10) {
           return(invisible(10L))
@@ -119,50 +117,62 @@ test_that("a return type checks each return() and the last value", {
     )
   })
   expect_identical(pick(1), 2)
-  out <- withVisible(pick(20))
+  out <- converted(withVisible(pick(20)))
   expect_identical(out, list(value = 10, visible = FALSE))
-  e <- expect_error(pick(-1), class = "r8_result_error")
+  e <- expect_error(pick(-1), class = "r8_error_value_problems_result")
   expect_match(
     conditionMessage(e),
-    "Invalid result of `pick()`: 1 problem",
+    "Invalid result of `pick()`: 1 type failure",
     fixed = TRUE
   )
   none <- declare_in("fn3", {
     new_function(
       "none",
-      function(x = arg_double()) NULL,
+      function(x = arg(type_double())) NULL,
       return_type = type_double()
     )
   })
-  expect_error(none(1), class = "r8_result_error")
+  expect_error(none(1), class = "r8_error_value_problems_result")
 })
 
 test_that("the check of a result wraps the value, and the body runs as written", {
   run <- declare_in("fn_value", {
     new_function(
       "run",
-      function(x = arg_vec(type_double())) {
+      function(x = arg(type_vec(type_double()))) {
         y <- numeric(length(x))
         for (i in seq_along(x)) {
           y[[i]] <- 2 * x[[i]]
         }
         y
       },
-      return_type = vec(type_double())
+      return_type = type_vec(type_double())
     )
   })
   expect_identical(run(c(1, 2)), c(2, 4))
   # After the check of the arguments, the body's statements, then the check of
-  # its last value alone.
+  # its last value alone: `y`, which the body assigns, is visible by its form,
+  # and passes to the routine `value` without withVisible().
   b <- body(run)[[3L]]
   expect_identical(b[[1L]], as.name("{"))
   expect_identical(b[[2L]], quote(y <- numeric(length(x))))
   expect_identical(b[[3L]][[1L]], as.name("for"))
-  expect_identical(b[[4L]][[2L]], quote(.r8_v <- withVisible(y)))
+  expect_identical(b[[4L]][[1L]], as.name(".Call"))
+  expect_identical(b[[4L]][[4L]], quote(y))
+  # The check of the arguments takes the frame as a closure made and bound in
+  # it, without a source reference.
+  expect_identical(
+    body(run)[[2L]][[3L]],
+    call(
+      "<-",
+      quote(.r8_frame),
+      as.call(list(as.name("function"), NULL, NULL, NULL))
+    )
+  )
   branch <- declare_in("fn_value", {
     new_function(
       "branch",
-      function(x = arg_double()) {
+      function(x = arg(type_double())) {
         if (x > 0) {
           invisible(x)
         } else if (x < -5) {
@@ -176,7 +186,144 @@ test_that("the check of a result wraps the value, and the body runs as written",
   })
   expect_identical(withVisible(branch(1)), list(value = 1, visible = FALSE))
   expect_identical(withVisible(branch(-1)), list(value = -2, visible = TRUE))
-  expect_error(branch(-6), class = "r8_result_error")
+  expect_error(branch(-6), class = "r8_error_value_problems_result")
+})
+
+test_that("a typed function's result has the visibility of the plain function's", {
+  # A value visible or invisible by its form passes the routine `value` alone;
+  # a name that may hold a promise, and a call, pass withVisible().
+  bodies <- list(
+    local = quote({
+      y <- x + 1
+      y
+    }),
+    constant = quote(2),
+    assigned = quote(y <- x),
+    invisible = quote(invisible(x)),
+    invisible_none = quote(invisible()),
+    param = quote(x),
+    call = quote(identity(x)),
+    call_invisible = quote(identity(invisible(x))),
+    returned = quote({
+      if (x > 100) {
+        return(invisible(x))
+      }
+      return(x)
+    }),
+    branch_local = quote({
+      if (x > 100) {
+        z <- x
+      }
+      if (x > 100) z else x
+    }),
+    delayed = quote({
+      y <- 1
+      delayedAssign("y", invisible(x))
+      y
+    })
+  )
+  fns <- declare_in("fn_visible", {
+    lapply(names(bodies), function(n) {
+      fn <- as.function(c(alist(x = arg(type_double())), bodies[[n]]))
+      list(
+        plain = as.function(c(alist(x = ), bodies[[n]])),
+        typed = new_function(
+          paste0("v_", n),
+          fn,
+          return_type = type_option(type_double())
+        )
+      )
+    })
+  })
+  names(fns) <- names(bodies)
+  for (n in names(bodies)) {
+    plain <- fns[[n]][["plain"]]
+    typed <- fns[[n]][["typed"]]
+    # Interpreted, then byte-compiled.
+    for (compiled in c(FALSE, TRUE)) {
+      if (compiled) {
+        plain <- compiler::cmpfun(plain)
+        typed <- compiler::cmpfun(typed)
+      }
+      # The check forces the argument, so an argument of invisible() gives a
+      # visible parameter, as in a function that forces it first.
+      for (arg in list(quote(1), quote(200))) {
+        expect_identical(
+          eval(call("withVisible", as.call(list(typed, arg)))),
+          eval(call("withVisible", as.call(list(plain, arg)))),
+          label = paste(n, deparse(arg), if (compiled) "compiled")
+        )
+      }
+    }
+  }
+  # A local that the block assigns, and a typed parameter, which the check
+  # forces, pass no withVisible(); a body that binds names by other means
+  # passes it.
+  for (n in c("local", "param", "assigned", "constant")) {
+    b <- body(fns[[n]][["typed"]])
+    expect_false(any(grepl("withVisible", deparse(b), fixed = TRUE)), label = n)
+  }
+  for (n in c("delayed", "branch_local", "call")) {
+    b <- body(fns[[n]][["typed"]])
+    expect_true(any(grepl("withVisible", deparse(b), fixed = TRUE)), label = n)
+  }
+  # invisible(...) has a visibility known when it runs.
+  dots <- declare_in("fn_visible", {
+    new_function(
+      "v_dots",
+      function(x = arg(type_double()), ...) invisible(...),
+      return_type = type_option(type_double())
+    )
+  })
+  expect_identical(withVisible(dots(1, 2)), list(value = 2, visible = FALSE))
+  expect_identical(withVisible(dots(1)), list(value = NULL, visible = FALSE))
+})
+
+test_that("a typed call leaves no reference to its arguments once it returns", {
+  # The frame passes to R8's routines as a closure bound in it, which R
+  # discounts when it releases the frame, so the caller's vector is not copied
+  # at its next change, as after a call of a plain function.
+  skip_if_not(capabilities("profmem"), "R without memory profiling")
+  t <- declare_in("fn_frame", {
+    A <- new_struct("A")
+    g <- generic("g", params(x, v = arg(type_vec(type_double()))))
+    implement(g, A) <- function(x, v) length(v)
+    list(
+      f = new_function("f", function(v = arg(type_vec(type_double()))) {
+        length(v)
+      }),
+      r = new_function(
+        "r",
+        function(v = arg(type_vec(type_double()))) {
+          n <- length(v)
+          n
+        },
+        return_type = type_integer()
+      ),
+      g = g,
+      a = A()
+    )
+  })
+  # Each call is made from a function of its own; `plain` calls a function bound
+  # here, since a closure made and left unbound in a frame keeps that frame.
+  p <- function(v) length(v)
+  calls <- list(
+    plain = function(v) p(v),
+    f = function(v) t[["f"]](v),
+    r = function(v) t[["r"]](v),
+    g = function(v) t[["g"]](t[["a"]], v),
+    f_compiled = function(v) compiler::cmpfun(t[["f"]])(v)
+  )
+  for (n in names(calls)) {
+    v <- numeric(10)
+    out <- capture.output({
+      tracemem(v)
+      calls[[n]](v)
+      v[[1L]] <- 1
+      untracemem(v)
+    })
+    expect_false(any(grepl("tracemem[", out, fixed = TRUE)), label = n)
+  }
 })
 
 test_that("rules hold over the typed parameters", {
@@ -184,9 +331,9 @@ test_that("rules hold over the typed parameters", {
     new_function(
       "span",
       function(
-        lo = arg_double(),
-        hi = arg_double(),
-        w = arg_option(type_double())
+        lo = arg(type_double()),
+        hi = arg(type_double()),
+        w = arg(type_option(type_double()), NULL)
       ) {
         hi - lo
       },
@@ -198,33 +345,41 @@ test_that("rules hold over the typed parameters", {
   })
   expect_identical(span(1, 3), 2)
   expect_identical(span(1, 3, w = 1), 2)
-  e <- expect_error(span(3, 1, w = -1), class = "r8_argument_error")
+  e <- expect_error(
+    span(3, 1, w = -1),
+    class = "r8_error_value_problems_argument"
+  )
   text <- conditionMessage(e)
   expect_match(text, "2 problems", fixed = TRUE)
   expect_match(text, "lo is at most hi.", fixed = TRUE)
-  expect_match(text, "found lo = 3, hi = 1", fixed = TRUE)
+  expect_match(text, "Received:   lo = 3, hi = 1", fixed = TRUE)
   expect_error(
     declare_in("fn4", {
-      new_function("bad", function(x = arg_double(), y) x, rules = rule(x < y))
+      new_function(
+        "bad",
+        function(x = arg(type_double()), y) x,
+        rules = list(rule(x < y))
+      )
     }),
-    "rule_field",
-    class = "r8_declaration_error"
+    class = "r8_error_declaration_failed"
   )
 })
 
 test_that("typed = \"strict\" asks a type of every parameter", {
   expect_error(
     declare_in("fn5", {
-      new_function("s", function(x, n = arg_integer(), ...) n, typed = "strict")
+      new_function(
+        "s",
+        function(x, n = arg(type_integer()), ...) n,
+        typed = "strict"
+      )
     }),
-    "parameter `x` of the strictly typed function `s` has no type",
-    fixed = TRUE,
-    class = "r8_declaration_error"
+    class = "r8_error_declaration_failed"
   )
   s <- declare_in("fn5", {
-    new_function("s", function(n = arg_integer()) n, typed = "strict")
+    new_function("s", function(n = arg(type_integer())) n, typed = "strict")
   })
-  expect_identical(s(1), 1L)
+  expect_identical(converted(s(1)), 1L)
   plain <- declare_in("fn5", new_function("plain", function(x, y = 2) x + y))
   expect_identical(plain(1), 3)
   none <- declare_in("fn5", new_function("none", function() 1))
@@ -232,34 +387,40 @@ test_that("typed = \"strict\" asks a type of every parameter", {
 })
 
 test_that("a declaration refuses what is no typed function", {
-  refuses <- function(expr, text) {
-    expect_error(expr, text, fixed = TRUE, class = "r8_declaration_error")
+  refuses <- function(expr, code) {
+    expect_error(expr, class = paste0("r8_error_", code))
   }
-  refuses(new_function("2a", function(x) x), "R8 name")
-  refuses(new_function("f", sum), "`fn` is a function")
-  refuses(new_function("f", "x"), "`fn` is a function")
-  refuses(new_function("f", function(x) x, typed = "all"), "`typed` is")
+  refuses(new_function("2a", function(x) x), "new_function_function_s_name")
+  refuses(new_function("f", sum), "not_r_function")
+  refuses(
+    new_function("f", "x"),
+    "not_r_function"
+  )
+  refuses(
+    new_function("f", function(x) x, typed = "all"),
+    "new_function_typed_is_mixed"
+  )
   refuses(
     new_function("f", function(x) x, return_type = "Self"),
-    "A return type is a field type"
+    "return_type_kind"
   )
   refuses(
-    new_function("f", function(n = arg_integer(min = 1L, default = 0L)) n),
-    "default"
+    new_function("f", function(n = arg(type_integer(min = 1L), 0L)) n),
+    "declaration_failed"
   )
   refuses(
-    new_function("f", function(x = arg_vec(arg_double())) x),
-    "declares a parameter"
+    new_function("f", function(x = arg(type_vec(arg(type_double())))) x),
+    "param_type_declares"
   )
   declare_in("fn6", new_struct("Taken", fields = list(a = type_double())))
   refuses(
     declare_in("fn6", new_function("Taken", function(x) x)),
-    "duplicate_function"
+    "declaration_failed"
   )
   declare_in("fn6", generic("shared", params(x)))
   refuses(
     declare_in("fn6", new_function("shared", function(x) x)),
-    "duplicate_function"
+    "declaration_failed"
   )
 })
 
@@ -267,19 +428,19 @@ test_that("a typed function prints its parameters and registers its record", {
   clip <- declare_in("fn7", {
     new_function(
       "clip",
-      function(x = arg_vec(type_double()), lo = arg_double(default = 0)) x,
+      function(x = arg(type_vec(type_double())), lo = arg(type_double(), 0)) x,
       rules = list(order = rule(lo <= 1)),
-      return_type = vec(type_double())
+      return_type = type_vec(type_double())
     )
   })
   expect_output(
     print(clip),
     paste(
       "<r8 function fn7::clip>",
-      "clip(x, lo)",
-      "  x: vector of double",
-      "  lo: double = 0",
-      "  returns vector of double",
+      "clip(x, lo = 0)",
+      "  x   vector of double",
+      "  lo  double",
+      "  -> vector of double",
       "  rule order: lo <= 1",
       sep = "\n"
     ),
@@ -297,7 +458,7 @@ test_that("a typed function registers its record in another process", {
   # The other process loads the installed R8.
   skip_if_not(nzchar(Sys.getenv("R8_PACKAGE_TESTS")))
   clip <- declare_in("fn7", {
-    new_function("clip", function(x = arg_vec(type_double())) x)
+    new_function("clip", function(x = arg(type_vec(type_double()))) x)
   })
   bytes <- serialize(clip, NULL)
   out <- run_r(
@@ -323,7 +484,7 @@ test_that("a generic and a trait method check rules over their parameters", {
     S <- new_struct("S", fields = list(a = type_double()))
     span <- generic(
       "span",
-      params(x, lo = arg_double(), hi = arg_double()),
+      params(x, lo = arg(type_double()), hi = arg(type_double())),
       rules = list(order = rule(lo <= hi, message = "lo is at most hi."))
     )
     implement(span, S) <- function(x, lo, hi) x$a * (hi - lo)
@@ -331,8 +492,8 @@ test_that("a generic and a trait method check rules over their parameters", {
       "Fit",
       methods = list(
         fit = trait_method(
-          params(x, n = arg_integer(), most = arg_integer()),
-          rules = rule(n <= most)
+          params(x, n = arg(type_integer()), most = arg(type_integer())),
+          rules = list(rule(n <= most))
         )
       )
     )
@@ -341,16 +502,22 @@ test_that("a generic and a trait method check rules over their parameters", {
   })
   s <- out$S(a = 2)
   expect_identical(out$span(s, 1, 3), 4)
-  e <- expect_error(out$span(s, 3, 1), class = "r8_argument_error")
+  e <- expect_error(
+    out$span(s, 3, 1),
+    class = "r8_error_value_problems_argument"
+  )
   expect_match(conditionMessage(e), "lo is at most hi.", fixed = TRUE)
   expect_identical(out$fit(s, 1L, 2L), 1L)
-  expect_error(out$fit(s, 3L, 2L), "n <= most", class = "r8_argument_error")
+  expect_error(out$fit(s, 3L, 2L), class = "r8_error_value_problems_argument")
   expect_error(
     declare_in("fn8", {
-      generic("bad", params(x, lo = arg_double(), hi), rules = rule(lo < hi))
+      generic(
+        "bad",
+        params(x, lo = arg(type_double()), hi),
+        rules = list(rule(lo < hi))
+      )
     }),
-    "rule_field",
-    class = "r8_declaration_error"
+    class = "r8_error_declaration_failed"
   )
 })
 
@@ -358,24 +525,32 @@ test_that("a rule's diagnosis writes each value once, and no empty value", {
   f <- declare_in("fn_diag", {
     new_function(
       "f",
-      function(a = arg_vec(type_double()), b = arg_vec(type_double())) 1,
+      function(
+        a = arg(type_vec(type_double())),
+        b = arg(type_vec(type_double()))
+      ) {
+        1
+      },
       rules = list(r1 = rule(length(a) == length(b)))
     )
   })
-  e <- expect_error(f(c(1, 2), 1), class = "r8_argument_error")
+  e <- expect_error(f(c(1, 2), 1), class = "r8_error_value_problems_argument")
   expect_match(
     conditionMessage(e),
-    "found length(a) = 2, length(b) = 1. [rule_violation]",
+    "Received:   length(a) = 2, length(b) = 1",
     fixed = TRUE
   )
   g <- declare_in("fn_diag", {
     new_function(
       "g",
-      function(a = arg_factor(), b = arg_factor()) 1,
+      function(a = arg(type_factor_open()), b = arg(type_factor_open())) 1,
       rules = list(lv = rule(levels(a) == levels(b)))
     )
   })
-  e <- expect_error(g(factor("x"), factor("y")), class = "r8_argument_error")
+  e <- expect_error(
+    g(factor("x"), factor("y")),
+    class = "r8_error_value_problems_argument"
+  )
   expect_false(grepl("= ,", conditionMessage(e), fixed = TRUE))
 })
 
@@ -384,7 +559,7 @@ test_that("a return() inside local() or evalq() returns from that call", {
   f <- declare_in("fn_local", {
     new_function(
       "f",
-      function(x = arg_double()) {
+      function(x = arg(type_double())) {
         y <- local({
           return("a")
         })
@@ -402,12 +577,12 @@ test_that("a default that its type converts is not missing in the body", {
   f <- declare_in("fn_missing", {
     new_function(
       "f",
-      function(n = arg_integer(default = length(letters) / 2)) missing(n)
+      function(n = arg(type_integer(), length(letters) / 2)) missing(n)
     )
   })
-  expect_false(f())
+  expect_false(converted(f()))
   g <- declare_in("fn_missing", {
-    new_function("g", function(n = arg_integer(default = 3L)) missing(n))
+    new_function("g", function(n = arg(type_integer(), 3L)) missing(n))
   })
   expect_true(g())
 })
@@ -416,33 +591,30 @@ test_that("a body of rust() is the whole body, in a package", {
   # Outside a package, no Rust code holds the body.
   expect_error(
     declare_in("fn_rust", {
-      new_function("f", function(x = arg_double()) rust())
+      new_function("f", function(x = arg(type_double())) rust())
     }),
-    "is declared outside a package",
-    class = "r8_declaration_error"
+    class = "r8_error_new_function_function_whose_body"
   )
   expect_error(
     declare_in("fn_rust", {
-      new_function("g", function(x = arg_double()) {
+      new_function("g", function(x = arg(type_double())) {
         y <- x + 1
         R8::rust()
       })
     }),
-    "rust() is the whole body",
-    fixed = TRUE,
-    class = "r8_declaration_error"
+    class = "r8_error_rust_body_rust_is_whole"
   )
   # A refused declaration leaves no function.
   expect_null(r8_function_ir("fn_rust::f"))
   expect_null(r8_function_ir("fn_rust::g"))
-  expect_error(rust(), "called by itself", class = "r8_declaration_error")
+  expect_error(rust(), class = "r8_error_rust_rust_is_body")
   # A function of another package of the name `rust`, and rust() in quoted code,
   # are R code of the body.
   own <- declare_in("fn_rust", {
     rust <- function(x) x * 2
     list(
-      calls = new_function("calls", function(x = arg_double()) rust(x)),
-      quoted = new_function("quoted", function(x = arg_double()) {
+      calls = new_function("calls", function(x = arg(type_double())) rust(x)),
+      quoted = new_function("quoted", function(x = arg(type_double())) {
         list(x, quote(R8::rust()))
       })
     )
@@ -461,17 +633,17 @@ test_that("r8rust_signature() writes the Rust function of a declaration", {
     new_function(
       "level",
       function(
-        x = arg_vec(type_double()),
-        lo = arg_double(default = 0),
-        hi = arg_double(),
-        na.rm = arg_logical(default = FALSE),
+        x = arg(type_vec(type_double())),
+        lo = arg(type_double(), 0),
+        hi = arg(type_double()),
+        na.rm = arg(type_logical(), FALSE),
         data = NULL,
         ...
       ) {
         x
       },
       rules = list(rule(lo <= hi)),
-      return_type = vec(type_double()),
+      return_type = type_vec(type_double()),
       description = "Holds a running sum between `lo` and `hi`."
     )
   })
@@ -503,5 +675,149 @@ test_that("r8rust_signature() writes the Rust function of a declaration", {
     )
   )
   expect_output(print(text), "fn level(", fixed = TRUE)
-  expect_error(r8rust_signature(sum), class = "r8_type_error")
+  expect_error(
+    r8rust_signature(sum),
+    class = "r8_error_not_typed_function"
+  )
+})
+
+test_that("a parameter names the columns of an earlier parameter of a table", {
+  f <- declare_in("fn_columns", {
+    new_function(
+      "pick",
+      function(
+        x = arg(type_dyn(Table)),
+        columns = arg(
+          type_vec(type_character(), unique = TRUE),
+          columns_of = "x"
+        )
+      ) {
+        columns
+      }
+    )
+  })
+  expect_identical(f(Raven(a = 1, b = 2), c("a", "b")), c("a", "b"))
+  # Positions in place of names: the names at those positions, where each is
+  # within the table's columns.
+  r <- Raven(a = 1, b = 2, c = 3)
+  e <- expect_error(f(r, c(1, 3)), class = "r8_error_value_problems_argument")
+  expect_match(
+    conditionMessage(e),
+    'columns = c("a", "c") names the columns at these positions',
+    fixed = TRUE
+  )
+  e <- expect_error(f(r, 1:5), class = "r8_error_value_problems_argument")
+  expect_no_match(conditionMessage(e), "names the columns", fixed = TRUE)
+  # Distinct strings are tested in place, as a field of the type is.
+  e <- expect_error(
+    f(Raven(a = 1), c("a", "a")),
+    class = "r8_error_value_problems_argument"
+  )
+  s <- gsub("[[:space:]]", "", r8to_json_schema(f))
+  expect_true(grepl('"x-r8":{"columns_of":"x"}', s, fixed = TRUE))
+  expect_true(any(grepl("columns of x", format(f), fixed = TRUE)))
+  e <- expect_error(
+    declare_in("fn_columns", {
+      new_function(
+        "bad",
+        function(
+          n = arg(type_double(), columns_of = "x"),
+          x = arg(type_dyn(Table))
+        ) {
+          n
+        }
+      )
+    }),
+    class = "r8_declaration_error"
+  )
+  expect_match(conditionMessage(e), "[param_columns_of", fixed = TRUE)
+  expect_error(
+    declare_in("fn_columns", {
+      new_function(
+        "bad2",
+        function(
+          x = arg(type_dyn(Table)),
+          cols = arg(type_character(), columns_of = 1)
+        ) {
+          x
+        }
+      )
+    }),
+    class = "r8_error_param_columns_of_name"
+  )
+})
+
+test_that("a bare name of a column in a columns_of argument raises R8's hint", {
+  # Reading a promise's expression is API from R 4.6.
+  skip_if(getRversion() < "4.6.0", "R before 4.6")
+  f <- declare_in("fn_hint", {
+    new_function(
+      "pick",
+      function(
+        x = arg(type_dyn(Table)),
+        columns = arg(type_vec(type_character()), columns_of = "x")
+      ) {
+        columns
+      }
+    )
+  })
+  r <- Raven(Species = c("a", "b"), Petal.Width = c(1, 2))
+  e <- expect_error(
+    f(r, c(Species, Petal.Width)),
+    class = "r8_error_index_reads_column"
+  )
+  expect_match(conditionMessage(e), 'c("Species", "Petal.Width")', fixed = TRUE)
+  # A variable of that name is R's value, and a name that is no column R's error.
+  Species <- "Petal.Width"
+  expect_identical(f(r, c(Species)), "Petal.Width")
+  e <- expect_error(f(r, c(nope)))
+  expect_false(inherits(e, "r8_error"))
+  cols <- "Species"
+  expect_identical(f(r, cols), "Species")
+})
+
+test_that("the reader of parameters reads every form of a parameter", {
+  p <- function_params(function(
+    x = arg(type_dyn(Table), description = "A table."),
+    columns = arg(
+      type_vec(type_character(), unique = TRUE),
+      description = "The columns.",
+      columns_of = "x"
+    ),
+    k = arg(type_option(type_integer(min = 1L)), NULL),
+    v = arg(type_double(), 0.5),
+    w = c(1L, -2L),
+    ...,
+    n = length(x),
+    s = "a"
+  ) {
+    x
+  })
+  expect_identical(p$names, c("x", "columns", "k", "v", "w", "...", "n", "s"))
+  expect_identical(p$descriptions[1:2], c("A table.", "The columns."))
+  expect_identical(p$columns_of[[2L]], "x")
+  expect_identical(
+    p$texts,
+    c("", "", "NULL", "0.5", "c(1L, -2L)", "", "length(x)", "\"a\"")
+  )
+  expect_identical(p$constants[[5L]], list(c(1L, -2L)))
+  expect_null(p$constants[[7L]])
+  expect_identical(p$formals$n, quote(length(x)))
+  expect_s3_class(p$types[[2L]], "r8_field_type")
+  expect_null(p$types[[7L]])
+  # arg() under another name, `pkg::arg()`, and a partial name are read as R
+  # matches them.
+  typed <- arg
+  q <- function_params(function(
+    a = typed(type_integer(min = 0L)),
+    b = R8::arg(type_double()),
+    c = arg(type_integer(mi = 0L))
+  ) {
+    a
+  })
+  expect_true(all(vapply(q$types, inherits, NA, "r8_field_type")))
+  expect_error(
+    function_params(function(n = arg(type_integer(), 1L, "The count.")) n),
+    class = "r8_error_param_positional"
+  )
 })

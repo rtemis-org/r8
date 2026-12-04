@@ -12,8 +12,8 @@
 #' Declare a typed function
 #'
 #' `new_function()` declares a function whose parameters have types. The types are
-#' written in the function's own formals, with [arg()] and its shorthands, such as
-#' `n = arg_integer(min = 1L, default = 10L)`, and each call checks and converts its
+#' written in the function's own formals, with [arg()], such as
+#' `n = arg(type_integer(min = 1L), 10L)`, and each call checks and converts its
 #' arguments before the body runs, as a typed generic's call does ([generic()]). The
 #' function is registered under its name in the declaring package's namespace, as a
 #' type is.
@@ -39,7 +39,7 @@
 #' package's Rust code: a function marked `#[r8::function]` of the same name,
 #' listed in `functions` of the package's `r8::exports!`. The declaration stays
 #' the function's: its parameters, types, defaults, descriptions, rules, return
-#' type, help page, and [r8schema()]. Each call checks and converts the
+#' type, help page, and [r8to_json_schema()]. Each call checks and converts the
 #' arguments, evaluates every parameter, a default written in R included, and
 #' passes the values to the Rust function in the order of the parameters, `...`
 #' as a list; the result is checked as an R body's is. An error that the Rust
@@ -54,7 +54,7 @@
 #' @param name Character: The function's name, an R8 name, under which it is
 #'   registered.
 #' @param fn Function: The function, whose formals declare the parameters.
-#' @param rules A [rule()], or a list of rules, over the typed parameters.
+#' @param rules List of [rule()]: The rules over the typed parameters.
 #' @param return_type Optional: The type of the value that the function returns: a
 #'   field type, such as `type_double()`, or an R8 type.
 #' @param description Character: What the function does.
@@ -66,11 +66,11 @@
 #' op <- options(r8.namespace = "demo")
 #' clip <- new_function(
 #'   "clip",
-#'   function(x = arg_vec(type_double()), lo = arg_double(), hi = arg_double()) {
+#'   function(x = arg(type_vec(type_double())), lo = arg(type_double()), hi = arg(type_double())) {
 #'     pmin(pmax(x, lo), hi)
 #'   },
 #'   rules = list(order = rule(lo <= hi)),
-#'   return_type = vec(type_double())
+#'   return_type = type_vec(type_double())
 #' )
 #' clip(c(-1, 0.5, 3), lo = 0, hi = 1)
 #' try(clip(c(-1, 0.5, 3), lo = 1, hi = 0))
@@ -87,31 +87,23 @@ new_function <- function(
   typed = "mixed"
 ) {
   if (!is_name(name)) {
-    r8_abort(
-      "A function's name is an R8 name, such as \"clip\"",
-      name_reason(name),
-      ".",
-      class = "r8_declaration_error"
+    r8_fail(
+      "new_function_function_s_name",
+      name = name
     )
   }
   if (!is.function(fn) || is.primitive(fn) || inherits(fn, "r8_function")) {
-    r8_abort(
-      "`fn` is a function, such as function(x = arg_double()) x.",
-      class = "r8_declaration_error"
-    )
+    refuse_argument("fn", fn, "r_function")
   }
   if (
     !is.character(typed) ||
       length(typed) != 1L ||
       !typed %in% c("mixed", "strict")
   ) {
-    r8_abort(
-      "`typed` is \"mixed\" or \"strict\".",
-      class = "r8_declaration_error"
-    )
+    r8_fail("new_function_typed_is_mixed")
   }
   if (!is.character(description) || length(description) != 1L) {
-    r8_abort("`description` is one string.", class = "r8_declaration_error")
+    r8_fail("new_function_description_is_one")
   }
   env <- parent.frame()
   namespace <- declaring_namespace(env)
@@ -120,11 +112,9 @@ new_function <- function(
   # Before the declaration, so that a refused body leaves none.
   in_rust <- rust_body(fn)
   if (in_rust && !nzchar(declaring_package(env))) {
-    r8_abort(
-      "A function whose body is rust() is declared in a package, whose Rust code holds the body; `",
-      qname,
-      "()` is declared outside a package.",
-      class = "r8_declaration_error"
+    r8_fail(
+      "new_function_function_whose_body",
+      qname = qname
     )
   }
   p <- function_params(fn)
@@ -132,7 +122,7 @@ new_function <- function(
     name = name,
     description = description,
     params = if (length(p[["names"]]) > 0L) {
-      params_ir(p, character())
+      params_ir(p, character(), qname)
     } else {
       list()
     }
@@ -188,27 +178,129 @@ new_function <- function(
 #' @keywords internal
 #' @noRd
 function_params <- function(fn) {
-  fmls <- formals(fn)
-  nms <- names(fmls) %||% character()
-  exprs <- lapply(seq_along(fmls), function(i) {
-    if (identical(nms[[i]], "...")) {
-      return("...")
-    }
-    if (identical(fmls[[i]], quote(expr = ))) {
-      return(as.name(nms[[i]]))
-    }
-    fmls[[i]]
-  })
-  bare <- vapply(
-    seq_along(fmls),
-    function(i) {
-      identical(nms[[i]], "...") || identical(fmls[[i]], quote(expr = ))
-    },
-    NA
-  )
-  names(exprs) <- ifelse(bare, "", nms)
-  read_params(exprs, environment(fn), generic = FALSE)
+  read_in(formals(fn), environment(fn), generic = FALSE, formals = TRUE)
 } # /R8::function_params
+
+
+# %% param_reader ----
+#' The helpers that the reader of parameters in Rust calls
+#'
+#' Built at the first declaration of a session and kept: `lookup`, the
+#' functions of names where the parameters are declared; `info`, what R8 holds
+#' of a function (`function_info()`), kept by the name that calls it;
+#' `qualified`, the function of `pkg::name`; `evaluate`, the value of an
+#' expression or the message of its error; `matched`, `match.call()` or the
+#' message of its error; `deparse` and `texts`, the text of an expression and
+#' of each default; `name_ok`, whether `make.names()` keeps a name;
+#' `type_object`, whether a name or `pkg::name` gives a type; `finish`, a type
+#' with an S7 class as its host class and an R8 type registered, or the
+#' condition raised; and base R's `c` and `-`, which a constant default calls.
+#'
+#' @return List, as `r8_read_params()` takes it.
+#'
+#' @keywords internal
+#' @noRd
+param_reader <- function() {
+  reader <- .r8_reader[["reader"]]
+  if (!is.null(reader)) {
+    return(reader)
+  }
+  failed <- function(cond) conditionMessage(cond)
+  reader <- list(
+    lookup = function(names, env) {
+      mget(
+        names,
+        envir = env,
+        mode = "function",
+        inherits = TRUE,
+        ifnotfound = list(NULL)
+      )
+    },
+    info = function(f, name) {
+      hit <- if (nzchar(name)) .r8_info[[name]]
+      if (!is.null(hit) && identical(hit[["fn"]], f)) {
+        return(hit)
+      }
+      info <- function_info(f)
+      if (nzchar(name)) {
+        .r8_info[[name]] <- info
+      }
+      info
+    },
+    qualified = function(e, env) {
+      f <- tryCatch(eval(e, env), error = function(cond) NULL)
+      if (is.function(f)) f
+    },
+    evaluate = function(e, env) {
+      tryCatch(list(eval(e, env)), error = failed)
+    },
+    matched = function(f, e, env) {
+      tryCatch(as.list(match.call(f, e, envir = env))[-1L], error = failed)
+    },
+    deparse = function(e) deparse1(e),
+    texts = function(x) vapply(x, deparse1, "", collapse = "\n"),
+    name_ok = function(x) identical(make.names(x), x),
+    type_object = function(e, env) {
+      x <- if (is.name(e)) {
+        get0(as.character(e), envir = env)
+      } else {
+        tryCatch(eval(e, baseenv()), error = function(cond) NULL)
+      }
+      inherits(x, c("r8_type", "r8_field_type", "r8_trait"))
+    },
+    finish = function(type) {
+      tryCatch(
+        {
+          if (inherits(type, S7_KINDS)) {
+            type <- s7_host_class(type)
+          }
+          if (inherits(type, "r8_type")) {
+            ensure_registered(type)
+          }
+          list(type)
+        },
+        error = identity
+      )
+    },
+    c = base::c,
+    minus = base::`-`
+  )
+  .r8_reader[["reader"]] <- reader
+  reader
+} # /R8::param_reader
+
+
+# %% function_info ----
+#' What R8 holds of a function that a parameter's expression calls
+#'
+#' @param f Function.
+#'
+#' @return List: `fn`, `f`; `kind`, `"arg"` for [arg()], `"type"` for a type
+#'   constructor, or `""`; and, for `arg()`, `formals`, its formals as a list.
+#'
+#' @keywords internal
+#' @noRd
+function_info <- function(f) {
+  ns <- environment(arg)
+  if (!is.function(f) || is.primitive(f) || !identical(environment(f), ns)) {
+    return(list(fn = f, kind = ""))
+  }
+  if (is_arg(f)) {
+    return(list(fn = f, kind = "arg", formals = as.list(formals(f))))
+  }
+  for (n in TYPE_CONSTRUCTORS) {
+    if (identical(f, get(n, envir = ns, inherits = FALSE))) {
+      return(list(fn = f, kind = "type"))
+    }
+  }
+  list(fn = f, kind = "")
+} # /R8::function_info
+
+
+# The helpers that `param_reader()` builds once, and what `function_info()`
+# gives of each function, by the name that calls it.
+.r8_reader <- new.env(parent = emptyenv())
+.r8_info <- new.env(parent = emptyenv())
 
 
 # %% make_function ----
@@ -218,7 +310,10 @@ function_params <- function(fn) {
 #' form, and its body: before it, the C routine `check`, which forces, checks, and
 #' converts the typed arguments in the frame; with a return type, each `return()`
 #' and the expression that gives the body's value pass through the C routine
-#' `result` (`value_checked()`).
+#' `value` (`value_checked()`, `result_checked()`).
+#'
+#' The routines take the frame as a closure made in it (`frame_closure()`), and a
+#' typed function passes no dispatch cache.
 #'
 #' A function whose body is in Rust has the body of the C routine `native`
 #' alone, which checks the arguments, calls the compiled body, and checks the
@@ -245,9 +340,9 @@ make_function <- function(qname, fn, p, ir, rust = FALSE) {
         as.call(list(
           quote(.Call),
           at(".r8_c_native"),
-          quote(environment()),
+          frame_closure(),
           key,
-          at(".r8_dispatch")
+          NULL
         ))
       ),
       envir = environment(fn)
@@ -260,38 +355,28 @@ make_function <- function(qname, fn, p, ir, rust = FALSE) {
       r8_body = "rust"
     ))
   }
-  typed <- !all(vapply(p[["types"]], is.null, NA)) || length(ir[["rules"]]) > 0L
+  is_typed <- !vapply(p[["types"]], is.null, NA)
+  typed <- any(is_typed) || length(ir[["rules"]]) > 0L
   body <- body(fn)
   if (!is.null(ir[["return_type"]])) {
-    checked <- function(e) {
-      call(
-        "{",
-        call("<-", quote(.r8_v), call("withVisible", e)),
-        call(
-          "if",
-          as.call(list(
-            quote(.Call),
-            at(".r8_c_result"),
-            quote(.r8_v),
-            NULL,
-            key,
-            NULL,
-            at(".r8_dispatch")
-          )),
-          quote(.r8_v[[1L]]),
-          quote(invisible(.r8_v[[1L]]))
-        )
-      )
-    }
-    body <- value_checked(returns_checked(body, checked), checked)
+    checked <- result_checked(
+      fn,
+      p[["names"]][is_typed],
+      at(".r8_c_value"),
+      key
+    )
+    body <- value_checked(
+      returns_checked(body, function(e) checked(e, final = FALSE)),
+      function(e) checked(e, final = TRUE)
+    )
   }
   if (typed) {
     check <- as.call(list(
       quote(.Call),
       at(".r8_c_check"),
-      quote(environment()),
+      frame_closure(),
       key,
-      at(".r8_dispatch")
+      NULL
     ))
     body <- call("{", check, body)
   }
@@ -303,6 +388,269 @@ make_function <- function(qname, fn, p, ir, rust = FALSE) {
     r8_source = fn
   )
 } # /R8::make_function
+
+
+# %% result_checked ----
+#' The check of the expressions that give a typed function's value
+#'
+#' Returns the function that wraps an expression `e` of the value of `fn`'s body
+#' in the C routine `value`, which returns the value checked against the return
+#' type, in its stored form, and keeps the value's visibility: a value visible by
+#' its form (`value_visibility()`) passes as `.Call(value, key, e)`; an invisible
+#' one as `invisible(.Call(value, key, e))`, the argument of `invisible()` in
+#' place of the call; any other through `withVisible()`, whose visibility decides
+#' between the two.
+#'
+#' Names visible by their form: the typed parameters, which the check forces
+#' before the body runs, and, for the body's last value (`final`), the names that
+#' a statement of the body's block assigns before its last expression
+#' (`block_assigned()`). A body that calls a function that binds or removes names
+#' in the frame by other means (`binds_names()`) has no name visible by its form.
+#'
+#' @param fn Function: The function given to `new_function()`.
+#' @param forced Character: The typed parameters.
+#' @param routine Language object: The routine `value`, as the closure reaches it.
+#' @param key Language object: `quote()` of the function's qualified name.
+#'
+#' @return Function: Of an expression and `final`, whether it gives the body's
+#'   last value, the expression checked.
+#'
+#' @keywords internal
+#' @noRd
+result_checked <- function(fn, forced, routine, key) {
+  b <- body(fn)
+  other <- binds_names(b)
+  visible <- if (other) character() else forced
+  final_visible <- if (other) {
+    character()
+  } else {
+    union(forced, setdiff(block_assigned(b), names(formals(fn))))
+  }
+  # `invisible` is base R's where the body runs (`check_base_names()`) unless the
+  # body assigns the name.
+  base_invisible <- !"invisible" %in% assigned_names(b)
+  value <- function(e) as.call(list(quote(.Call), routine, key, e))
+  # The value that an invisible expression gives: the argument of
+  # `invisible()`, NULL for none, or the assignment itself.
+  inner <- function(e) {
+    if (!is_invisible_call(e)) {
+      return(e)
+    }
+    if (length(e) > 1L) e[[2L]]
+  }
+  function(e, final) {
+    names <- if (final) final_visible else visible
+    switch(
+      value_visibility(e, names, base_invisible),
+      visible = value(e),
+      invisible = call("invisible", value(inner(e))),
+      call(
+        "{",
+        call("<-", quote(.r8_v), call("withVisible", e)),
+        call(
+          "if",
+          quote(.r8_v[[2L]]),
+          value(quote(.r8_v[[1L]])),
+          call("invisible", value(quote(.r8_v[[1L]])))
+        )
+      )
+    )
+  }
+} # /R8::result_checked
+
+
+# %% value_visibility ----
+#' The visibility of a value by the form of its expression
+#'
+#' A constant, and a name of `visible`, which holds a value and no promise when
+#' the expression runs, give a visible value; an assignment and a call of base
+#' R's `invisible()` give an invisible one. A name that may hold a promise, whose
+#' expression may give an invisible value, and a call of any other function have
+#' a visibility known when they run.
+#'
+#' @param e Language object: The expression.
+#' @param visible Character: The names visible by their form.
+#' @param base_invisible Logical: Whether `invisible` names base R's function
+#'   where the body runs.
+#'
+#' @return Character: `"visible"` or `"invisible"`; `"unknown"` otherwise.
+#'
+#' @keywords internal
+#' @noRd
+value_visibility <- function(e, visible, base_invisible) {
+  if (!is.language(e)) {
+    return("visible")
+  }
+  if (is.name(e)) {
+    return(if (as.character(e) %in% visible) "visible" else "unknown")
+  }
+  if (is.call(e) && is.name(e[[1L]])) {
+    head <- as.character(e[[1L]])
+    if (head %in% c("<-", "=", "<<-")) {
+      return("invisible")
+    }
+    if (base_invisible && is_invisible_call(e)) {
+      return("invisible")
+    }
+  }
+  "unknown"
+} # /R8::value_visibility
+
+
+# %% is_invisible_call ----
+#' Whether an expression is a call of `invisible()` of one argument or none
+#'
+#' The argument is not `...`, whose length is known when the call runs.
+#'
+#' @param e Language object.
+#'
+#' @return Logical.
+#'
+#' @keywords internal
+#' @noRd
+is_invisible_call <- function(e) {
+  is.call(e) &&
+    identical(e[[1L]], as.name("invisible")) &&
+    is.null(names(e)) &&
+    (length(e) == 1L ||
+      (length(e) == 2L && !identical(e[[2L]], quote(...))))
+} # /R8::is_invisible_call
+
+
+# %% block_assigned ----
+#' The names that the statements of a body's block assign before its last
+#' expression
+#'
+#' The targets of `<-` and `=` whose left side is a name, each a statement of
+#' the block, which run before the block's last expression.
+#'
+#' @param b Language object: The body.
+#'
+#' @return Character.
+#'
+#' @keywords internal
+#' @noRd
+block_assigned <- function(b) {
+  if (!is.call(b) || !identical(b[[1L]], as.name("{")) || length(b) < 3L) {
+    return(character())
+  }
+  statements <- as.list(b)[-c(1L, length(b))]
+  out <- vapply(
+    statements,
+    function(e) {
+      if (
+        is.call(e) &&
+          length(e) == 3L &&
+          is.name(e[[1L]]) &&
+          as.character(e[[1L]]) %in% c("<-", "=") &&
+          is.name(e[[2L]])
+      ) {
+        as.character(e[[2L]])
+      } else {
+        NA_character_
+      }
+    },
+    ""
+  )
+  unique(out[!is.na(out)])
+} # /R8::block_assigned
+
+
+# %% binds_names ----
+#' Whether a body calls a function that binds or removes names in its frame
+#'
+#' `assign()`, `delayedAssign()`, `makeActiveBinding()`, `rm()`, `remove()`,
+#' `list2env()`, `eval()`, `evalq()`, `sys.function()`, and `environment()` can
+#' bind a name of the frame to a promise or an active binding, or reach the
+#' frame to do so.
+#'
+#' @param e Language object: The body, or a part of it.
+#'
+#' @return Logical.
+#'
+#' @keywords internal
+#' @noRd
+binds_names <- function(e) {
+  if (!is.call(e)) {
+    return(FALSE)
+  }
+  head <- e[[1L]]
+  if (is.name(head)) {
+    fn <- as.character(head)
+    if (fn %in% c("quote", "~")) {
+      return(FALSE)
+    }
+    if (
+      fn %in%
+        c(
+          "assign",
+          "delayedAssign",
+          "makeActiveBinding",
+          "rm",
+          "remove",
+          "list2env",
+          "eval",
+          "evalq",
+          "sys.function",
+          "environment",
+          "sys.frame",
+          "parent.frame"
+        )
+    ) {
+      return(TRUE)
+    }
+  }
+  any(vapply(
+    as.list(e),
+    function(x) !is.null(x) && !identical(x, quote(expr = )) && binds_names(x),
+    NA
+  ))
+} # /R8::binds_names
+
+
+# %% assigned_names ----
+#' The names that a body assigns in its own frame
+#'
+#' The targets of `<-` and `=` whose left side is a name, and the variables of
+#' `for` loops, outside functions that the body defines, `quote()`, `bquote()`,
+#' `substitute()`, `local()`, `evalq()`, and formulas.
+#'
+#' @param e Language object: The body, or a part of it.
+#'
+#' @return Character.
+#'
+#' @keywords internal
+#' @noRd
+assigned_names <- function(e) {
+  if (!is.call(e)) {
+    return(character())
+  }
+  head <- e[[1L]]
+  own <- character()
+  if (is.name(head)) {
+    fn <- as.character(head)
+    if (
+      fn %in%
+        c("function", "quote", "bquote", "substitute", "~", "local", "evalq")
+    ) {
+      return(character())
+    }
+    if (fn %in% c("<-", "=") && length(e) == 3L && is.name(e[[2L]])) {
+      own <- as.character(e[[2L]])
+    }
+    if (identical(fn, "for") && length(e) == 4L && is.name(e[[2L]])) {
+      own <- as.character(e[[2L]])
+    }
+  }
+  parts <- lapply(as.list(e)[-1L], function(x) {
+    if (is.null(x) || identical(x, quote(expr = ))) {
+      character()
+    } else {
+      assigned_names(x)
+    }
+  })
+  unique(c(own, unlist(parts, use.names = FALSE)))
+} # /R8::assigned_names
 
 
 # %% returns_checked ----
@@ -366,18 +714,19 @@ returns_checked <- function(e, check) {
 #' # In a package whose Rust code holds `fn level(x: &[f64], lo: f64, hi: f64)`:
 #' # level <- new_function(
 #' #   "level",
-#' #   function(x = arg_vec(type_double()), lo = arg_double(), hi = arg_double()) rust(),
+#' #   function(
+#' #     x = arg(type_vec(type_double())),
+#' #     lo = arg(type_double()),
+#' #     hi = arg(type_double())
+#' #   ) rust(),
 #' #   rules = list(rule(lo <= hi)),
-#' #   return_type = vec(type_double())
+#' #   return_type = type_vec(type_double())
 #' # )
 #' try(rust())
 #'
 #' @export
 rust <- function() {
-  r8_abort(
-    "rust() is the body of a function given to new_function() in a package, whose Rust code holds the function's body; called by itself, it computes nothing.",
-    class = "r8_declaration_error"
-  )
+  r8_fail("rust_rust_is_body")
 } # /R8::rust
 
 
@@ -433,10 +782,7 @@ rust_body <- function(fn) {
     any(vapply(as.list(e), calls_rust, NA))
   }
   if (calls_rust(body(fn))) {
-    r8_abort(
-      "rust() is the whole body of a function whose body is in Rust, such as function(x = arg_double()) rust(); R code around a Rust body is a function of its own that calls the function whose body is rust().",
-      class = "r8_declaration_error"
-    )
+    r8_fail("rust_body_rust_is_whole")
   }
   FALSE
 } # /R8::rust_body
@@ -464,7 +810,7 @@ rust_body <- function(fn) {
 #' op <- options(r8.namespace = "demo")
 #' level <- new_function(
 #'   "level",
-#'   function(x = arg_vec(type_double()), lo = arg_double(), hi = arg_double()) {
+#'   function(x = arg(type_vec(type_double())), lo = arg(type_double()), hi = arg(type_double())) {
 #'     y <- numeric(length(x))
 #'     s <- 0
 #'     for (i in seq_along(x)) {
@@ -474,7 +820,7 @@ rust_body <- function(fn) {
 #'     y
 #'   },
 #'   rules = list(rule(lo <= hi)),
-#'   return_type = vec(type_double()),
+#'   return_type = type_vec(type_double()),
 #'   description = "Holds a running level between `lo` and `hi`."
 #' )
 #' r8rust_signature(level)
@@ -483,10 +829,7 @@ rust_body <- function(fn) {
 #' @export
 r8rust_signature <- function(f) {
   if (!inherits(f, "r8_function")) {
-    r8_abort(
-      "`f` is a typed function of new_function().",
-      class = "r8_type_error"
-    )
+    refuse_argument("f", f, "typed_function")
   }
   qname <- attr(f, "r8_function")
   if (is.null(r8_function_ir(qname)) && !is.null(attr(f, "r8_record"))) {
@@ -499,10 +842,10 @@ r8rust_signature <- function(f) {
 # %% print.r8_rust_text ----
 #' @rdname r8rust_signature
 #' @param x Character: Rust text.
-#' @param ... Not used.
+#' @param ... Passed to `print()` of the text: `output_type` and `theme`.
 #' @export
 print.r8_rust_text <- function(x, ...) {
-  cat(x)
+  print(as_r8_text(unclass(x)), ...)
   invisible(x)
 } # /R8::print.r8_rust_text
 
@@ -575,14 +918,28 @@ function_unregistered <- function(key, env, ...) {
     if (!nzchar(pkg)) {
       pkg <- r8_namespace_owner(sub("::.*$", "", key))
     }
-    if (nzchar(pkg) && requireNamespace(pkg, quietly = TRUE)) {
-      return(invisible(NULL))
+    if (nzchar(pkg)) {
+      loaded <- tryCatch(
+        {
+          loadNamespace(pkg)
+          TRUE
+        },
+        error = function(e) e
+      )
+      if (isTRUE(loaded)) {
+        return(invisible(NULL))
+      }
+      r8_fail(
+        "function_unregistered_not_registered_and",
+        key_text = key,
+        pkg = pkg,
+        condition = conditionMessage(loaded),
+        data = list(parent = loaded)
+      )
     }
-    r8_abort(
-      "`",
-      key,
-      "()` is not registered; load the package that declares it.",
-      class = "r8_dispatch_error"
+    r8_fail(
+      "function_unregistered_not_registered_load",
+      key_text = key
     )
   }
   register_records(list(record))
@@ -590,40 +947,44 @@ function_unregistered <- function(key, env, ...) {
 } # /R8::function_unregistered
 
 
-# %% print.r8_function ----
+# %% function_text ----
+#' The text of a typed function
+#'
+#' @param x A typed function.
+#'
+#' @return An `r8_text`, which the binding composes (`r8_function_text()`):
+#'   the header, the call with its defaults, the package of a body in Rust,
+#'   a row for each parameter, the return type, and the rules.
+#'
+#' @keywords internal
+#' @noRd
+function_text <- function(x) {
+  rust <- if (identical(attr(x, "r8_body"), "rust")) {
+    declaring_package(environment(x))
+  }
+  new_r8_text(r8_function_text(
+    attr(x, "r8_function"),
+    formal_defaults(x),
+    rust,
+    as.integer(getOption("width", 80L))
+  ))
+} # /R8::function_text
+
+
+# %% format.r8_function ----
 #' @rdname new_function
 #' @param x A typed function.
-#' @param ... Not used.
+#' @param ... Passed to [format.r8_text()]: `output_type` and `theme`.
+#' @export
+format.r8_function <- function(x, ...) {
+  format(function_text(x), ...)
+} # /R8::format.r8_function
+
+
+# %% print.r8_function ----
+#' @rdname new_function
 #' @export
 print.r8_function <- function(x, ...) {
-  qname <- attr(x, "r8_function")
-  name <- sub("^.*::", "", qname)
-  ir <- r8_function_ir(qname)
-  cat("<r8 function ", qname, ">\n", sep = "")
-  cat(usage_line(name, names(formals(x))), "\n", sep = "")
-  if (identical(attr(x, "r8_body"), "rust")) {
-    cat(
-      "  body in Rust, package '",
-      declaring_package(environment(x)),
-      "'\n",
-      sep = ""
-    )
-  }
-  if (!is.null(ir)) {
-    lines <- signature_lines(ir, x, "  ")
-    if (length(lines) > 0L) {
-      cat(lines, sep = "\n")
-    }
-    for (r in ir[["rules"]]) {
-      cat(
-        "  rule",
-        if (!is.null(r[["id"]])) paste0(" ", r[["id"]]),
-        ": ",
-        rule_text(r),
-        "\n",
-        sep = ""
-      )
-    }
-  }
+  print(function_text(x), ...)
   invisible(x)
 } # /R8::print.r8_function

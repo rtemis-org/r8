@@ -968,7 +968,7 @@
                   {
                     "name": "seqnames",
                     "type": {
-                      "kind": "factor"
+                      "kind": "factor_open"
                     },
                     "description": "Sequence of each range, a dense factor; an Rle input is expanded by r8conform()."
                   },

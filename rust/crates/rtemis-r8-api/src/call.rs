@@ -722,8 +722,10 @@ pub(crate) fn field_list<T: RustStored>(value: Box<T>) -> Result<FieldList> {
 }
 
 /// An R object passed through unchanged; the impl function keeps it
-/// protected or returns it at once.
+/// protected or returns it at once. It has the layout of its `SEXP`, so the
+/// pointer converts to and from the SEXP type of another crate.
 #[derive(Debug, Clone, Copy)]
+#[repr(transparent)]
 pub struct Sexp(pub SEXP);
 
 impl IntoR for Sexp {

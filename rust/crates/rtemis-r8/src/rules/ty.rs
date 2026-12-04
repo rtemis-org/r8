@@ -56,15 +56,26 @@ pub trait TypeLookup {
     }
 
     /// The type whose impl of the trait `tr` applies to the type `ty`: `ty`,
-    /// or its nearest ancestor through `extends` with an impl, as dispatch
-    /// finds it; `None` when neither has one.
+    /// its nearest ancestor through `extends` with an impl, or, for a table
+    /// type, `R8::Raven`, the open table of no declared column that every
+    /// table is, in the order of the chain that dispatch follows; `None` when
+    /// none has one.
     fn implements(&self, tr: &QualifiedName, ty: &QualifiedName) -> Option<QualifiedName> {
         if self.impl_for(tr, ty).is_some() {
             return Some(ty.clone());
         }
-        self.ancestors(ty)
+        if let Some(a) = self
+            .ancestors(ty)
             .into_iter()
             .find(|a| self.impl_for(tr, a).is_some())
+        {
+            return Some(a);
+        }
+        let raven = QualifiedName::parse(crate::ir::dispatch::RAVEN).ok()?;
+        (*ty != raven
+            && matches!(self.find(ty), Some(TypeDef::Table(_)))
+            && self.impl_for(tr, &raven).is_some())
+        .then_some(raven)
     }
 
     /// The written tag value of the type `ty` for the trait `tr`, when the
@@ -136,7 +147,7 @@ pub(crate) fn dollar_type(value: &serde_json::Value) -> Result<(QualifiedName, S
     let s = value
         .get("$type")
         .and_then(serde_json::Value::as_str)
-        .ok_or("a `dyn()` value names its type in `$type`")?;
+        .ok_or("a `type_dyn()` value names its type in `$type`")?;
     QualifiedName::parse(s)
         .map(|q| (q, "$type".to_string()))
         .map_err(|e| e.to_string())
@@ -222,7 +233,7 @@ fn implementor_of(
     let written = value
         .get(tag.as_str())
         .and_then(serde_json::Value::as_str)
-        .ok_or_else(|| format!("a `dyn({tr})` value names its type in `{tag}`"))?;
+        .ok_or_else(|| format!("a `type_dyn({tr})` value names its type in `{tag}`"))?;
     implementor_of_tag(lookup, tr, written)
         .map(|q| (q, tag.clone()))
         .ok_or_else(|| {
@@ -328,6 +339,8 @@ pub enum Ty {
     Date,
     /// A date-time.
     Posixct,
+    /// A civil date-time.
+    Civil,
     /// A factor; `levels` holds the declared levels.
     Factor {
         /// The declared levels.
@@ -380,10 +393,12 @@ impl Ty {
             FieldType::Character(_) => Ty::String,
             FieldType::Raw => Ty::Any,
             FieldType::Date => Ty::Date,
-            FieldType::Posixct => Ty::Posixct,
+            FieldType::Posixct { .. } | FieldType::PosixctOpen { .. } => Ty::Posixct,
+            FieldType::CivilDatetime => Ty::Civil,
             FieldType::Factor { levels, .. } => Ty::Factor {
-                levels: levels.clone(),
+                levels: Some(levels.clone()),
             },
+            FieldType::FactorOpen { .. } => Ty::Factor { levels: None },
             FieldType::Matrix { element, .. }
             | FieldType::Array { element, .. }
             | FieldType::SparseMatrix { element, .. } => {
@@ -424,6 +439,7 @@ impl Ty {
             Ty::String => "a string".into(),
             Ty::Date => "a date".into(),
             Ty::Posixct => "a date-time".into(),
+            Ty::Civil => "a civil date-time".into(),
             Ty::Factor { .. } => "a factor".into(),
             Ty::Array(e) => format!("an array of {}", e.describe()),
             Ty::Table { .. } => "a table".into(),

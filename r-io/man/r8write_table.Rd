@@ -22,18 +22,21 @@ TSV file; \code{NULL} takes it from the format.}
 }
 \description{
 Writes the columns of a table as a CSV, TSV, or Parquet file, so that
-\code{\link[=r8read_table]{r8read_table()}} with the type of the table reads the same values. Units and
-descriptions are not written.
+\code{\link[=r8read_table]{r8read_table()}} with the type of the table reads the same values, a CSV or TSV
+file with \code{na_quoted = FALSE}. Units and descriptions are not written.
 }
 \details{
-A CSV or TSV file is UTF-8. A missing cell is empty. A text is quoted where it needs
-to be, and where it is empty or \code{NA}. A number has the shortest form that reads back
-exactly. A date and a date-time are in ISO 8601, a date-time in UTC. The cell of a
-factor is its label.
+A CSV or TSV file is UTF-8. A missing cell is empty and unquoted. A text is quoted
+where it needs to be, and where it is empty or \code{NA}, which \code{na_quoted = FALSE} reads
+back as texts. A number has the shortest form that reads back
+exactly. A date and a date-time are in ISO 8601, a date-time in UTC, and a civil
+date-time is \verb{2024-01-31 10:00:00}, with the fraction of a second where it has one.
+The cell of a factor is its label.
 
 A Parquet file holds a logical as BOOLEAN, an integer as INT32, a double as DOUBLE,
-a text and a factor as STRING, the factor by its labels, a date as DATE, and a
-date-time as TIMESTAMP of microseconds adjusted to UTC. A missing cell is a null,
+a text and a factor as STRING, the factor by its labels, a date as DATE, a
+date-time as TIMESTAMP of microseconds adjusted to UTC, and a civil date-time as
+TIMESTAMP of microseconds not adjusted to UTC. A missing cell is a null,
 and \code{NaN} a value. Every column is optional, and the pages are compressed with
 snappy.
 }

@@ -211,10 +211,12 @@ jobs:
 
   vendored:
     name: Install from the vendored crates
-    # The release line builds from crates.io: pushes to main, pull requests
-    # into main, and manual runs. devel builds against this checkout's crates,
-    # which may hold items no release of rtemis-r8 or rtemis-r8-io has.
-    if: github.ref == 'refs/heads/main' || github.base_ref == 'main' || github.event_name == 'workflow_dispatch'
+    # The release line builds from crates.io: pushes to main, which the recipe
+    # `release` makes, and manual runs. devel, and a pull request from it,
+    # builds against this checkout's crates, which may hold items no release of
+    # rtemis-r8 or rtemis-r8-io has; the recipe `release-check` checks a release
+    # tree before the release.
+    if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     defaults:

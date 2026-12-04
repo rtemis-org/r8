@@ -6,23 +6,43 @@
 # field type (`kind` and its members), which `r8_ir_json()` writes as JSON.
 # Members that are JSON arrays are lists, so that a length-one array stays an
 # array. The constructors with arguments build in Rust (`fieldtype.rs`, through
-# `rtemis_r8::ir::build`), which checks the arguments and holds the messages;
-# a routine returns the message of an argument that does not build, which
-# declared() raises from the constructor's call.
+# `rtemis_r8::ir::build`), which checks the arguments; a routine returns what
+# refuses them, which declared() raises from the constructor's call.
 
 # %% declared ----
-#' A field type built in Rust, or the error of its arguments
+#' A field type built in Rust, or the refusal of its arguments
 #'
-#' @param x An `r8_field_type`, or the message of an argument that does not
-#'   build.
+#' @param x An `r8_field_type`, or what refuses the arguments: the problems of
+#'   arguments that fail their declared types or the rules over them
+#'   (`r8_problems`), the record of an argument of the wrong kind or of a
+#'   pattern that does not compile (`r8_refused`), the problem of a declaration
+#'   that does not read (`r8_declaration_problems`), or the message of a fault
+#'   of a rule's expression.
+#' @param qname Character: The declaration that a problem of a declaration
+#'   names.
 #'
-#' @return `x`; aborts with `r8_declaration_error` for a message.
+#' @return `x`; otherwise raises the refusal.
 #'
 #' @keywords internal
 #' @noRd
-declared <- function(x) {
+declared <- function(x, qname = "type_table()") {
+  if (inherits(x, "r8_problems")) {
+    value_abort(
+      "Invalid",
+      "R8::type",
+      x[["errors"]],
+      key = "value_problems_argument",
+      input_hints = FALSE
+    )
+  }
+  if (inherits(x, "r8_refused")) {
+    r8_raise(x[["record"]])
+  }
+  if (inherits(x, "r8_declaration_problems")) {
+    declaration_failed(qname, unclass(x))
+  }
   if (is.character(x)) {
-    r8_abort(x, class = "r8_declaration_error")
+    r8_fail("rule_refused", message = x)
   }
   x
 } # /R8::declared
@@ -32,17 +52,18 @@ declared <- function(x) {
 #'
 #' @param x The argument.
 #' @param arg Character: Its name.
-#' @param class Character: The class of the error.
 #'
-#' @return `x`; signals an error of `class`.
+#' @return `x`; any other value than `TRUE` or `FALSE` is refused as an argument
+#'   of the type `type_logical()` (`argument_value()`).
 #'
 #' @keywords internal
 #' @noRd
-check_flag <- function(x, arg, class = "r8_declaration_error") {
-  if (!isTRUE(x) && !isFALSE(x)) {
-    r8_abort("`", arg, "` is TRUE or FALSE.", class = class)
+check_flag <- function(x, arg) {
+  # The test of `isTRUE(x) || isFALSE(x)` in primitives alone.
+  if (is.logical(x) && length(x) == 1L && !is.na(x)) {
+    return(x)
   }
-  x
+  argument_value(x, arg, "flag")
 } # /R8::check_flag
 
 
@@ -65,21 +86,31 @@ type_logical <- function() {
 # %% type_integer ----
 #' Integer field type
 #'
-#' An integer from -2147483647 to 2147483647. A double given for an integer
-#' field converts when it is a whole number in range.
+#' An integer from -2147483647 to 2147483647. A double whose elements are
+#' finite, whole, and in range is stored as integers, and the change prints
+#' an `r8_conversion` message (`stored_as_integer`); a double of another
+#' element is refused. `whole_doubles = TRUE` declares the conversion, which
+#' is then made without a message: the type of a count that R code often
+#' writes as `10` rather than `10L`. `-0` is stored as `0L`, and `NA_real_` as
+#' `NA_integer_` where the type admits a missing value.
 #'
 #' @param min Optional Integer: Smallest admitted value.
 #' @param max Optional Integer: Largest admitted value.
 #' @param exclusive_min Optional Integer: The value must be above it. Given
-#'   with `min`, it raises `r8_declaration_error`.
+#'   with `min`, it breaks the rule `min_side` and raises
+#'   `value_problems_argument`.
 #' @param exclusive_max Optional Integer: The value must be below it. Given
-#'   with `max`, it raises `r8_declaration_error`.
+#'   with `max`, it breaks the rule `max_side` and raises
+#'   `value_problems_argument`.
 #' @param values Optional Integer: The admitted values.
+#' @param whole_doubles Logical: If TRUE, a double of whole numbers in range
+#'   is a form of the value, stored as integers without a message.
 #'
 #' @return An `r8_field_type`.
 #'
 #' @examples
 #' type_integer(min = 1L)
+#' type_integer(min = 0L, whole_doubles = TRUE)
 #'
 #' @export
 type_integer <- function(
@@ -87,9 +118,17 @@ type_integer <- function(
   max = NULL,
   exclusive_min = NULL,
   exclusive_max = NULL,
-  values = NULL
+  values = NULL,
+  whole_doubles = FALSE
 ) {
-  declared(r8_ft_integer(min, max, exclusive_min, exclusive_max, values))
+  declared(r8_ft_integer(
+    min,
+    max,
+    exclusive_min,
+    exclusive_max,
+    values,
+    whole_doubles
+  ))
 } # /R8::type_integer
 
 
@@ -101,7 +140,10 @@ type_integer <- function(
 #' `type_double(min = 0, infinite = TRUE)` is `[0, Inf]`. `nan = TRUE` admits `NaN`,
 #' the result of a calculation that is undefined, which is in no range:
 #' `type_double(min = 0, max = 1, nan = TRUE)` is `[0, 1] or NaN`. A missing value,
-#' `NA`, is admitted by [option()], as of every type.
+#' `NA`, is admitted by [type_option()], as of every type. An integer vector is
+#' stored as doubles, and the change prints an `r8_conversion` message
+#' (`stored_as_double`); `integers = TRUE` declares the conversion, which is
+#' then made without a message.
 #'
 #' A calculation on a value's field is R's and has no type. Its result is checked
 #' where it enters a field, a column, an argument, or a result that declares one.
@@ -109,17 +151,22 @@ type_integer <- function(
 #' @param min Optional Numeric: Smallest admitted value.
 #' @param max Optional Numeric: Largest admitted value.
 #' @param exclusive_min Optional Numeric: The value must be above it. Given
-#'   with `min`, it raises `r8_declaration_error`.
+#'   with `min`, it breaks the rule `min_side` and raises
+#'   `value_problems_argument`.
 #' @param exclusive_max Optional Numeric: The value must be below it. Given
-#'   with `max`, it raises `r8_declaration_error`.
+#'   with `max`, it breaks the rule `max_side` and raises
+#'   `value_problems_argument`.
 #' @param infinite Logical: If TRUE, admit `Inf` and `-Inf` within the bounds.
 #' @param nan Logical: If TRUE, admit `NaN`, whatever the bounds and `values` are.
 #' @param values Optional Numeric: The admitted values.
+#' @param integers Logical: If TRUE, an integer vector is a form of the value,
+#'   stored as doubles without a message.
 #'
 #' @return An `r8_field_type`.
 #'
 #' @examples
 #' type_double(exclusive_min = 0)
+#' type_double(min = 0, integers = TRUE)
 #'
 #' @export
 type_double <- function(
@@ -129,7 +176,8 @@ type_double <- function(
   exclusive_max = NULL,
   infinite = FALSE,
   nan = FALSE,
-  values = NULL
+  values = NULL,
+  integers = FALSE
 ) {
   declared(r8_ft_double(
     min,
@@ -138,7 +186,8 @@ type_double <- function(
     exclusive_max,
     infinite,
     nan,
-    values
+    values,
+    integers
   ))
 } # /R8::type_double
 
@@ -182,7 +231,11 @@ type_raw <- function() {
 # %% type_date ----
 #' Date field type
 #'
-#' A calendar date from 0000-01-01 to 9999-12-31.
+#' A calendar date from 0000-01-01 to 9999-12-31, a `Date` in R. A `Date` of a
+#' subclass, such as `data.table`'s `IDate`, is stored as a `Date`, with a
+#' message that names the classes given (`class_dropped`). `NA` is a missing
+#' value, which [type_option()] admits; any other `NaN`, such as the `mean()` of
+#' no dates, is refused (`nan_value`).
 #'
 #' @return An `r8_field_type`.
 #'
@@ -198,38 +251,176 @@ type_date <- function() {
 # %% type_posixct ----
 #' Date-time field type
 #'
-#' A UTC instant in microseconds, from 1827-04-16T00:06:12.629505Z to
-#' 2112-09-17T23:53:47.370495Z, the range a double holds exactly.
+#' An instant, a `POSIXct` in R, in whole microseconds from
+#' 1827-04-16T00:06:12.629505Z to 2112-09-17T23:53:47.370495Z, the range in
+#' which a double of seconds holds each microsecond.
+#'
+#' The zone is part of the type. `zone = NULL` declares an instant whose zone
+#' is unset: R's `tzone = ""` or no `tzone`, which R8 keeps as given and base R
+#' prints in the machine's zone. A name of the IANA time zone database that R8
+#' bundles, spelled as the database spells it, such as `"Asia/Tokyo"` or
+#' `"UTC"`, declares an instant whose `tzone` is that name. A value of another
+#' zone is refused, and the refusal names both zones; `"UTC"` and an unset zone
+#' are two types. The instant is the same in every zone, and the zone decides
+#' how it reads as a date and a time of day. No type, value, or display of R8
+#' reads the session's zone.
+#'
+#' A `POSIXct` of a subclass, or of the classes `c("POSIXt", "POSIXct")`, is
+#' stored with the classes `c("POSIXct", "POSIXt")`, with a message that names
+#' the classes given (`class_dropped`, `class_reordered`). `NA` is a missing
+#' value, which [type_option()] admits; any other `NaN` is refused
+#' (`nan_value`).
+#'
+#' A double of seconds that is not a whole number of microseconds, such as
+#' some results of `t + 0.001`, is refused with `not_microsecond`.
+#' `round_to_microsecond = TRUE` declares that such a value is read as the
+#' nearest whole number of microseconds, a tie to the even number, without a
+#' message. The rounding is lossy: the stored value differs from the given one
+#' by up to half a microsecond, which `==` detects.
+#'
+#' @param zone Optional Character: A name of the IANA time zone database;
+#'   `NULL` for an unset zone.
+#' @param round_to_microsecond Logical: If TRUE, a date-time below the
+#'   microsecond is rounded to the nearest microsecond without a message.
 #'
 #' @return An `r8_field_type`.
 #'
+#' @seealso [type_posixct_open()], an instant in any zone;
+#'   [type_civil_datetime()], a date and a time of day without a zone.
+#'
 #' @examples
 #' type_posixct()
+#' type_posixct(zone = "Asia/Tokyo")
+#' type_posixct(zone = "UTC", round_to_microsecond = TRUE)
+#' try(type_posixct(zone = "Asia/Tokio"))
 #'
 #' @export
-type_posixct <- function() {
-  structure(list(kind = "posixct"), class = "r8_field_type")
+type_posixct <- function(zone = NULL, round_to_microsecond = FALSE) {
+  declared(r8_ft_posixct(zone, round_to_microsecond))
 } # /R8::type_posixct
+
+
+# %% type_posixct_open ----
+#' Date-time field type of any zone
+#'
+#' An instant of a stated or an unset zone: the declaration states that the
+#' zone is not part of the type. A value of any zone is accepted with its
+#' instants and its `tzone` unchanged, or no `tzone` where the value has none.
+#' Equality and the hash compare the instants without the zone, and `rbind()`
+#' of open columns of two zones is refused, as it is for stated zones. A
+#' [type_btree_map()] of open date-times is stored as one vector, so a list of
+#' date-times given for it keeps the zone of its items, and a list of items in
+#' two zones is refused (`zones_differ`). In a dispatched position, a
+#' date-time type of any zone names the class `POSIXct`.
+#'
+#' @param round_to_microsecond Logical: If TRUE, a date-time below the
+#'   microsecond is rounded to the nearest microsecond without a message, as
+#'   for [type_posixct()].
+#'
+#' @return An `r8_field_type`.
+#'
+#' @seealso [type_posixct()], an instant of one zone.
+#'
+#' @examples
+#' type_posixct_open()
+#'
+#' @export
+type_posixct_open <- function(round_to_microsecond = FALSE) {
+  declared(r8_ft_posixct_open(round_to_microsecond))
+} # /R8::type_posixct_open
+
+
+# %% type_civil_datetime ----
+#' Civil date-time field type
+#'
+#' A calendar date and a time of day without a zone, the same reading in every
+#' zone, such as the time printed on a form or a clock reading in a file
+#' without an offset. R holds it in R8's class `r8_civil_datetime`
+#' ([r8as_civil()]), a double of whole microseconds from the civil reading
+#' 1970-01-01 00:00:00, `NA` for a missing value, from 1827-04-16 00:06:12.629505
+#' to 2112-09-17 23:53:47.370495, the range of [type_posixct()] read as civil
+#' readings; any other `NaN` is refused (`nan_value`). A document writes it as `YYYY-MM-DDTHH:MM:SS.ffffff`, without a
+#' zone. An instant reads as a civil date-time in a zone ([r8as_civil()]), and
+#' a civil date-time as an instant in a zone ([r8as_instant()]); a `POSIXct`
+#' given for this type is refused. In a dispatched position, the type names the
+#' class `r8_civil_datetime`.
+#'
+#' @return An `r8_field_type`.
+#'
+#' @seealso [type_posixct()], an instant.
+#'
+#' @examples
+#' type_civil_datetime()
+#'
+#' @export
+type_civil_datetime <- function() {
+  structure(list(kind = "civil_datetime"), class = "r8_field_type")
+} # /R8::type_civil_datetime
 
 
 # %% type_factor ----
 #' Factor field type
 #'
-#' A vector of categorical values.
+#' A factor whose levels, in order, unused ones included, and ordered flag are
+#' part of its type. `levels` is required and holds at least one level, each
+#' distinct. A factor whose levels each value carries is [type_factor_open()],
+#' and a column of any texts is [type_character()].
 #'
-#' @param levels Optional Character: The declared levels. Without them, the
-#'   levels come from the data.
+#' @param levels Character: The levels, in order.
 #' @param ordered Logical: An ordered factor.
 #'
 #' @return An `r8_field_type`.
 #'
 #' @examples
 #' type_factor(levels = c("+", "-", "*"))
+#' type_factor(levels = c("low", "mid", "high"), ordered = TRUE)
+#' try(type_factor())
 #'
 #' @export
-type_factor <- function(levels = NULL, ordered = FALSE) {
+type_factor <- function(levels, ordered = FALSE) {
+  if (missing(levels)) {
+    levels <- NULL
+  }
   declared(r8_ft_factor(levels, ordered))
 } # /R8::type_factor
+
+
+# %% type_factor_open ----
+#' Factor field type of open levels
+#'
+#' A factor whose levels each value carries, at least one, with the declared
+#' ordered flag: a struct field, a parameter, an item of [type_vec()], or a
+#' column of a table whose levels differ from value to value, such as the
+#' sequence names of genomic ranges. In a table, each value's column has its
+#' own levels, and `rbind()` of two tables combines them in the order of R's
+#' `c()` of factors: the first table's levels in their order, then each level
+#' of a later table that is not yet among them, in that table's order. The
+#' codes of each table are mapped to the combined levels. `rbind()` refuses an
+#' ordered column whose levels differ, and names both sets of levels. In a
+#' dispatched position, `type_factor_open()` names the class `factor`.
+#'
+#' @param ordered Logical: An ordered factor.
+#'
+#' @return An `r8_field_type`.
+#'
+#' @seealso [type_factor()], a factor of stated levels.
+#'
+#' @examples
+#' type_factor_open()
+#' op <- options(r8.namespace = "demo")
+#' Ranges <- new_table_type("Ranges", columns = list(
+#'   seqnames = type_factor_open(),
+#'   start = type_integer()
+#' ))
+#' a <- Ranges(seqnames = factor(c("chr1", "chr2")), start = c(1L, 10L))
+#' b <- Ranges(seqnames = factor(c("chr2", "chr3")), start = c(20L, 30L))
+#' levels(rbind(a, b)$seqnames)
+#' options(op)
+#'
+#' @export
+type_factor_open <- function(ordered = FALSE) {
+  declared(r8_ft_factor_open(ordered))
+} # /R8::type_factor_open
 
 
 # %% type_json ----
@@ -249,17 +440,19 @@ type_json <- function() {
 } # /R8::type_json
 
 
-# %% dyn ----
+# %% type_dyn ----
 #' A field of any implementor of a trait
 #'
-#' `dyn(Trait)` holds a value of any R8 type that implements `Trait`, or
+#' `type_dyn(Trait)` holds a value of any R8 type that implements `Trait`, or
 #' that extends a type that does, as Rust's `dyn Trait`. Its JSON form names
-#' the type in the trait's tag member, or else in `"$type"`. `dyn(generic)`,
+#' the type in the trait's tag member, or else in `"$type"`. `type_dyn(generic)`,
 #' for a generic from [generic()] that dispatches on one argument, holds a
-#' value of any type with a method of the generic. A value of a class of
-#' another class system is not held, even when the class has an impl of the
-#' trait; [r8convert()] through a `From` impl turns it into an R8 value. A
-#' struct and the structs that extend it are [subtype()].
+#' value of any type with a method of the generic. A parameter of `type_dyn()`, of
+#' a typed function or a generic, also takes an object of a class of another
+#' class system whose class has an impl of the trait, as it is. A field of
+#' `type_dyn()` holds R8 values alone, since a document holds its fields;
+#' [r8convert()] through a `From` impl turns such an object into an R8 value. A
+#' struct and the structs that extend it are [type_subtype()].
 #'
 #' @param trait A trait object from [new_trait()], or a generic from
 #'   [generic()] that dispatches on one argument.
@@ -271,21 +464,18 @@ type_json <- function() {
 #' Planar <- new_trait("Planar", methods = list(area = trait_method(params(x))))
 #' Square <- new_struct("Square", fields = list(side = type_double()))
 #' impl(Planar, Square, methods = list(area = function(x) x$side^2))
-#' Drawing <- new_struct("Drawing", fields = list(shape = dyn(Planar)))
+#' Drawing <- new_struct("Drawing", fields = list(shape = type_dyn(Planar)))
 #' Drawing(shape = Square(side = 2))
 #' options(op)
 #'
 #' @export
-dyn <- function(trait) {
+type_dyn <- function(trait) {
   if (inherits(trait, "r8_generic")) {
     if (length(attr(trait, "r8_dispatch")) > 1L) {
-      r8_abort(
-        "dyn() of a generic holds a value with a method of it; `",
-        attr(trait, "r8_method"),
-        "` dispatches on ",
-        length(attr(trait, "r8_dispatch")),
-        " arguments, so no single value has one.",
-        class = "r8_declaration_error"
+      r8_fail(
+        "dyn_generic_dispatch",
+        method = attr(trait, "r8_method"),
+        n = length(attr(trait, "r8_dispatch"))
       )
     }
     return(structure(
@@ -300,40 +490,31 @@ dyn <- function(trait) {
     ))
   }
   if (inherits(trait, "r8_struct_type")) {
-    r8_abort(
-      "dyn() takes a trait, as Rust's `dyn` does; a struct and the structs ",
-      "that extend it are subtype(",
-      sub("^.*::", "", attr(trait, "r8_name")),
-      ").",
-      class = "r8_declaration_error"
+    r8_fail(
+      "dyn_of_struct",
+      name = attr(trait, "r8_name")
     )
   }
   if (inherits(trait, "r8_enum_type")) {
-    r8_abort(
-      "dyn() takes a trait object; `",
-      attr(trait, "r8_name"),
-      "` is an enum, a closed set of variants: use it as the field type.",
-      class = "r8_declaration_error"
+    r8_fail(
+      "dyn_of_enum",
+      name = attr(trait, "r8_name")
     )
   }
-  r8_abort(
-    "dyn() takes a trait object, such as dyn(Planar), or a generic of one ",
-    "dispatched argument.",
-    class = "r8_declaration_error"
-  )
-} # /R8::dyn
+  r8_fail("dyn_dyn_takes_trait")
+} # /R8::type_dyn
 
 
-# %% subtype ----
+# %% type_subtype ----
 #' A field of a struct or of any struct that extends it
 #'
-#' `subtype(Struct)` holds a value of `Struct` or of a struct that extends a
+#' `type_subtype(Struct)` holds a value of `Struct` or of a struct that extends a
 #' subtype of it: a type is a subtype of itself and of every ancestor
 #' through `extends`. Such a value has the struct's fields and satisfies its
 #' rules, and [r8upcast()] gives its value of `Struct`. A plain struct type
 #' holds exactly that struct. Its JSON form names the value's type in
 #' `"$type"`. Any implementor of a trait, related by `extends` or not, is
-#' [dyn()].
+#' [type_dyn()].
 #'
 #' @param struct An R8 struct type object.
 #'
@@ -343,36 +524,29 @@ dyn <- function(trait) {
 #' op <- options(r8.namespace = "demo")
 #' Range <- new_struct("Range", fields = list(lo = type_double(), hi = type_double()))
 #' Window <- new_struct("Window", fields = list(label = type_character()), extends = Range)
-#' Plot <- new_struct("Plot", fields = list(x = subtype(Range)))
+#' Plot <- new_struct("Plot", fields = list(x = type_subtype(Range)))
 #' Plot(x = Window(lo = 0, hi = 1, label = "w"))
 #' options(op)
 #'
 #' @export
-subtype <- function(struct) {
+type_subtype <- function(struct) {
   if (inherits(struct, "r8_trait") || inherits(struct, "r8_generic")) {
-    r8_abort(
-      "subtype() takes a struct type object; any implementor of a trait is ",
-      "dyn() of the trait.",
-      class = "r8_declaration_error"
-    )
+    r8_fail("subtype_of_trait")
   }
   if (!inherits(struct, "r8_struct_type")) {
-    r8_abort(
-      "subtype() takes a struct type object, such as subtype(Interval).",
-      class = "r8_declaration_error"
-    )
+    r8_fail("subtype_of_struct")
   }
   ensure_registered(struct)
   name <- attr(struct, "r8_name")
   a <- ancestry(name)
   if (isTRUE(a[["stale"]])) {
-    stale_abort(name, a[["parent"]], "r8_declaration_error")
+    stale_abort(name, a[["parent"]], "stale_abort_declaration")
   }
   structure(list(kind = "subtype", of = name), class = "r8_field_type")
-} # /R8::subtype
+} # /R8::type_subtype
 
 
-# %% vec ----
+# %% type_vec ----
 #' Vector field type
 #'
 #' `Vec<T>`: an atomic vector for a scalar `T`, a list otherwise.
@@ -385,15 +559,20 @@ subtype <- function(struct) {
 #' @return An `r8_field_type`.
 #'
 #' @examples
-#' vec(type_double(min = 0), min_length = 1L)
+#' type_vec(type_double(min = 0), min_length = 1L)
 #'
 #' @export
-vec <- function(type, min_length = NULL, max_length = NULL, unique = FALSE) {
+type_vec <- function(
+  type,
+  min_length = NULL,
+  max_length = NULL,
+  unique = FALSE
+) {
   declared(r8_ft_vec(type, min_length, max_length, unique))
-} # /R8::vec
+} # /R8::type_vec
 
 
-# %% option ----
+# %% type_option ----
 #' Optional field type
 #'
 #' `Option<T>`: the value may be absent, `NULL` for a field and `NA` for an
@@ -406,15 +585,70 @@ vec <- function(type, min_length = NULL, max_length = NULL, unique = FALSE) {
 #' @return An `r8_field_type`.
 #'
 #' @examples
-#' option(type_integer(min = 1L))
+#' type_option(type_integer(min = 1L))
 #'
 #' @export
-option <- function(type) {
+type_option <- function(type) {
   declared(r8_ft_option(type))
-} # /R8::option
+} # /R8::type_option
 
 
-# %% btree_map ----
+# %% type_r ----
+#' R's own column types
+#'
+#' The type that a raven's column of R's vector of each kind has when no type
+#' is given ([r8to_raven()]): `type_option()` of a logical, an integer, a
+#' double that admits `Inf` and `NaN`, a character of any text, or a date. A
+#' column of one of these types stores no type, so
+#' `r8to_raven(x, types = list(v = type_r_double()))` is `r8to_raven(x)`.
+#' A factor's type states its levels ([type_factor()]) and a date-time's its
+#' zone ([type_posixct()]), so neither kind has a constructor here. Messages,
+#' prints, and the R source that R8 writes state the type itself, such as
+#' `optional double [-Inf, Inf] or NaN`. Each is a field type like any other:
+#' `type_r_double()` admits a missing value, `type_double()` does not.
+#'
+#' @return An `r8_field_type`.
+#'
+#' @examples
+#' type_r_double()
+#' d <- data.frame(x = c(1, NA, Inf))
+#' r8equal(r8to_raven(d, types = list(x = type_r_double())), r8to_raven(d))
+#'
+#' @name type_r
+NULL
+
+#' @rdname type_r
+#' @export
+type_r_logical <- function() {
+  r8_ft_r("logical")
+} # /R8::type_r_logical
+
+#' @rdname type_r
+#' @export
+type_r_integer <- function() {
+  r8_ft_r("integer")
+} # /R8::type_r_integer
+
+#' @rdname type_r
+#' @export
+type_r_double <- function() {
+  r8_ft_r("double")
+} # /R8::type_r_double
+
+#' @rdname type_r
+#' @export
+type_r_character <- function() {
+  r8_ft_r("character")
+} # /R8::type_r_character
+
+#' @rdname type_r
+#' @export
+type_r_date <- function() {
+  r8_ft_r("date")
+} # /R8::type_r_date
+
+
+# %% type_btree_map ----
 #' Sorted map field type
 #'
 #' `BTreeMap<String, T>`: unique string keys in code-point order, a named
@@ -430,15 +664,15 @@ option <- function(type) {
 #' @return An `r8_field_type`.
 #'
 #' @examples
-#' btree_map(type_integer())
+#' type_btree_map(type_integer())
 #'
 #' @export
-btree_map <- function(type, keys = NULL) {
+type_btree_map <- function(type, keys = NULL) {
   declared(r8_ft_map(type, keys, FALSE))
-} # /R8::btree_map
+} # /R8::type_btree_map
 
 
-# %% index_map ----
+# %% type_index_map ----
 #' Insertion-ordered map field type
 #'
 #' `IndexMap<String, T>`: unique string keys in insertion order, a named
@@ -452,12 +686,12 @@ btree_map <- function(type, keys = NULL) {
 #' @return An `r8_field_type`.
 #'
 #' @examples
-#' index_map(type_double())
+#' type_index_map(type_double())
 #'
 #' @export
-index_map <- function(type, keys = NULL) {
+type_index_map <- function(type, keys = NULL) {
   declared(r8_ft_map(type, keys, TRUE))
-} # /R8::index_map
+} # /R8::type_index_map
 
 
 # %% type_matrix ----
@@ -465,10 +699,11 @@ index_map <- function(type, keys = NULL) {
 #'
 #' A dense matrix of a scalar type, an atomic vector with `dim` in R; with
 #' `of`, a matrix whose columns are the fields of a struct, all of one scalar
-#' type.
+#' type. Without arguments, a matrix of any element, which a dispatched
+#' position of [implement()] takes, after a matrix of one element type.
 #'
-#' @param type An `r8_field_type` of a scalar type, or `option()` of one for
-#'   missing cells.
+#' @param type An `r8_field_type` of a scalar type, or `type_option()` of one for
+#'   missing cells; `NULL` for any element, in a dispatched position.
 #' @param nrow Optional Integer: The number of rows.
 #' @param ncol Optional Integer: The number of columns.
 #' @param of Optional R8 struct type: The struct whose fields are the
@@ -477,10 +712,14 @@ index_map <- function(type, keys = NULL) {
 #' @return An `r8_field_type`.
 #'
 #' @examples
-#' type_matrix(option(type_double()), nrow = 2L)
+#' type_matrix(type_option(type_double()), nrow = 2L)
+#' type_matrix()
 #'
 #' @export
 type_matrix <- function(type = NULL, nrow = NULL, ncol = NULL, of = NULL) {
+  if (is.null(type) && is.null(nrow) && is.null(ncol) && is.null(of)) {
+    return(structure(list(kind = "matrix"), class = "r8_field_type"))
+  }
   if (!is.null(of)) {
     return(struct_columns(
       "matrix_of",
@@ -490,11 +729,9 @@ type_matrix <- function(type = NULL, nrow = NULL, ncol = NULL, of = NULL) {
     ))
   }
   if (inherits(type, "r8_struct_type")) {
-    r8_abort(
-      "A matrix whose columns are a struct's fields is type_matrix(of = ",
-      sub("^.*::", "", attr(type, "r8_name")),
-      ").",
-      class = "r8_declaration_error"
+    r8_fail(
+      "matrix_of_struct",
+      name = attr(type, "r8_name")
     )
   }
   declared(r8_ft_matrix(type, nrow, ncol, NULL, "matrix"))
@@ -515,16 +752,12 @@ type_matrix <- function(type = NULL, nrow = NULL, ncol = NULL, of = NULL) {
 #' @noRd
 struct_columns <- function(kind, of, fn, alone) {
   if (!inherits(of, "r8_struct_type")) {
-    r8_abort(
-      "`of` is an R8 struct type object.",
-      class = "r8_declaration_error"
-    )
+    refuse_argument("of", of, "struct_columns")
   }
   if (!alone) {
-    r8_abort(
-      fn,
-      "(of = ) takes its columns from the struct and no other argument.",
-      class = "r8_declaration_error"
+    r8_fail(
+      "struct_columns_of_takes_its",
+      fn = fn
     )
   }
   ensure_registered(of)
@@ -538,9 +771,12 @@ struct_columns <- function(kind, of, fn, alone) {
 # %% type_array ----
 #' Array field type
 #'
-#' A dense array of a scalar type, an atomic vector with `dim` in R.
+#' A dense array of a scalar type, an atomic vector with `dim` in R. Without
+#' arguments, an array of any element, which a dispatched position of
+#' [implement()] takes, after an array of one element type.
 #'
-#' @param type An `r8_field_type` of a scalar type, or `option()` of one.
+#' @param type An `r8_field_type` of a scalar type, or `type_option()` of one;
+#'   `NULL` for any element, in a dispatched position.
 #' @param dim Optional Integer: The dimensions.
 #'
 #' @return An `r8_field_type`.
@@ -549,7 +785,10 @@ struct_columns <- function(kind, of, fn, alone) {
 #' type_array(type_integer(), dim = c(2L, 3L, 4L))
 #'
 #' @export
-type_array <- function(type, dim = NULL) {
+type_array <- function(type = NULL, dim = NULL) {
+  if (is.null(type) && is.null(dim)) {
+    return(structure(list(kind = "array"), class = "r8_field_type"))
+  }
   declared(r8_ft_matrix(type, NULL, NULL, dim, "array"))
 } # /R8::type_array
 
@@ -579,16 +818,30 @@ type_sparse_matrix <- function(type = type_double(), nrow = NULL, ncol = NULL) {
 #' Table field type
 #'
 #' A `data.frame` of equal-length columns, each a scalar type, a factor, or
-#' `option()` of one, with automatic row names. An open table also accepts
+#' `type_option()` of one, with automatic row names. An open table also accepts
 #' columns its declaration does not name. A table's rules run once per row
 #' and read the row's columns by name. With `of`, a table whose columns are
 #' the fields of a struct. [new_table_type()] declares a table type with a name,
 #' whose values are tables.
 #'
+#' A field of a table type stores a plain `data.frame`. A tibble, a grouped
+#' or rowwise tibble, a table that readr read, and a `data.table` are stored
+#' as a `data.frame` of their columns, with a message of the class
+#' `r8_conversion` (`stored_as_data_frame`) that names the groups or the key
+#' it drops; [r8conform()] makes the change without a message. Any other
+#' attribute, and a class of another kind of table, are refused
+#' (`r_attributes`). A raven that holds its vectors alone is stored the same
+#' way (`stored_as_data_frame`); a raven that holds rules, facts of its
+#' columns, or column types that neither its vectors nor the field state is
+#' refused (`table_field_metadata`), and so is a value of a table type that
+#' [new_table_type()] declares (`table_field_type`); [r8to_data_frame()] gives
+#' its columns. A document's table field holds no `"$rules"` (`table_form`).
+#' A field of `type_option(host_class("data.table"))` holds the object as
+#' given, unchecked ([host_class()]).
+#'
 #' @param columns Named list of fields or field types.
 #' @param open Logical: Accept columns the declaration does not name.
-#' @param rules A `rule()`, or a list of `rule()` calls, over a row's
-#'   columns.
+#' @param rules List of [rule()]: The rules over a row's columns.
 #' @param of Optional R8 struct type: The struct whose fields are the columns,
 #'   in place of `columns`, `open`, and `rules`.
 #'
@@ -632,30 +885,22 @@ type_table <- function(
       is.character(first[[1L]]) &&
       length(first[[1L]]) == 1L
   ) {
-    r8_abort(
-      "type_table() declares a table type without a name; one with a name is ",
-      "new_table_type(\"",
-      first[[1L]],
-      "\", columns = list(...)).",
-      class = "r8_declaration_error"
+    r8_fail(
+      "type_table_type_table_declares",
+      first = first[[1L]]
     )
   }
   if (inherits(columns, "r8_struct_type")) {
-    r8_abort(
-      "A table whose columns are a struct's fields is type_table(of = ",
-      sub("^.*::", "", attr(columns, "r8_name")),
-      ").",
-      class = "r8_declaration_error"
+    r8_fail(
+      "table_of_struct",
+      name = attr(columns, "r8_name")
     )
   }
   if (
     length(columns) > 0L &&
       (is.null(names(columns)) || any(!nzchar(names(columns))))
   ) {
-    r8_abort(
-      "Every field of a table is named: name = type_double() or name = field(...).",
-      class = "r8_declaration_error"
-    )
+    r8_fail("type_table_every_field_of")
   }
   check_flag(open, "open")
   declared(r8_ft_table(columns, open, as_rules(rules)))

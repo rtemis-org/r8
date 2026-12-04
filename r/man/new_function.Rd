@@ -2,6 +2,7 @@
 % Please edit documentation in R/function.R
 \name{new_function}
 \alias{new_function}
+\alias{format.r8_function}
 \alias{print.r8_function}
 \title{Declare a typed function}
 \usage{
@@ -14,6 +15,8 @@ new_function(
   typed = "mixed"
 )
 
+\method{format}{r8_function}(x, ...)
+
 \method{print}{r8_function}(x, ...)
 }
 \arguments{
@@ -22,7 +25,7 @@ registered.}
 
 \item{fn}{Function: The function, whose formals declare the parameters.}
 
-\item{rules}{A \code{\link[=rule]{rule()}}, or a list of rules, over the typed parameters.}
+\item{rules}{List of \code{\link[=rule]{rule()}}: The rules over the typed parameters.}
 
 \item{return_type}{Optional: The type of the value that the function returns: a
 field type, such as \code{type_double()}, or an R8 type.}
@@ -33,15 +36,15 @@ field type, such as \code{type_double()}, or an R8 type.}
 
 \item{x}{A typed function.}
 
-\item{...}{Not used.}
+\item{...}{Passed to \code{\link[=format.r8_text]{format.r8_text()}}: \code{output_type} and \code{theme}.}
 }
 \value{
 The function, of class \code{r8_function}, with the formals of \code{fn}.
 }
 \description{
 \code{new_function()} declares a function whose parameters have types. The types are
-written in the function's own formals, with \code{\link[=arg]{arg()}} and its shorthands, such as
-\code{n = arg_integer(min = 1L, default = 10L)}, and each call checks and converts its
+written in the function's own formals, with \code{\link[=arg]{arg()}}, such as
+\code{n = arg(type_integer(min = 1L), 10L)}, and each call checks and converts its
 arguments before the body runs, as a typed generic's call does (\code{\link[=generic]{generic()}}). The
 function is registered under its name in the declaring package's namespace, as a
 type is.
@@ -72,7 +75,7 @@ A function of a package whose body is exactly \code{\link[=rust]{rust()}} has it
 package's Rust code: a function marked \verb{#[r8::function]} of the same name,
 listed in \code{functions} of the package's \verb{r8::exports!}. The declaration stays
 the function's: its parameters, types, defaults, descriptions, rules, return
-type, help page, and \code{\link[=r8schema]{r8schema()}}. Each call checks and converts the
+type, help page, and \code{\link[=r8to_json_schema]{r8to_json_schema()}}. Each call checks and converts the
 arguments, evaluates every parameter, a default written in R included, and
 passes the values to the Rust function in the order of the parameters, \code{...}
 as a list; the result is checked as an R body's is. An error that the Rust
@@ -91,11 +94,11 @@ missing argument, and checks nothing.
 op <- options(r8.namespace = "demo")
 clip <- new_function(
   "clip",
-  function(x = arg_vec(type_double()), lo = arg_double(), hi = arg_double()) {
+  function(x = arg(type_vec(type_double())), lo = arg(type_double()), hi = arg(type_double())) {
     pmin(pmax(x, lo), hi)
   },
   rules = list(order = rule(lo <= hi)),
-  return_type = vec(type_double())
+  return_type = type_vec(type_double())
 )
 clip(c(-1, 0.5, 3), lo = 0, hi = 1)
 try(clip(c(-1, 0.5, 3), lo = 1, hi = 0))

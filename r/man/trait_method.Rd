@@ -36,7 +36,7 @@ the first dispatched argument. An impl may declare a type that fits it
 (\code{\link[=impl_method]{impl_method()}}). A replacement method returns a value of its
 argument's type and declares none.}
 
-\item{rules}{A \code{\link[=rule]{rule()}}, or a list of rules, over the typed parameters, which
+\item{rules}{List of \code{\link[=rule]{rule()}}: The rules over the typed parameters, which
 every call satisfies once each argument satisfies its type.}
 }
 \value{
@@ -49,7 +49,11 @@ Declare a trait method
 trait_method(params(spec, x, y), description = "Trains a model.")
 trait_method(params(x, y, "..."), dispatch = c("x", "y"))
 trait_method(
-  params(spec, x, verbosity = arg_integer(min = 0L, default = 1L)),
+  params(
+    spec,
+    x,
+    verbosity = arg(type_integer(min = 0L, whole_doubles = TRUE), 1L)
+  ),
   return_type = type_double()
 )
 

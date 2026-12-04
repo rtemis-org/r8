@@ -78,7 +78,7 @@ test_that("a report has every problem of a file, and refuses nothing", {
 test_that("a cell that does not read has no answer in a rule", {
   T <- R8::new_table_type(
     "R",
-    list(a = R8::option(R8::type_double()), b = R8::type_double()),
+    list(a = R8::type_option(R8::type_double()), b = R8::type_double()),
     rules = list(order = R8::rule(a < b))
   )
   r <- r8check_file(file_of("a,b", "1,2", "x,3", "5,4", ",1"), T)
@@ -123,7 +123,11 @@ test_that("a report prints what holds, what does not read, and what was recoded"
     expect_match(text, part, fixed = TRUE)
   }
   good <- format(r8check_file(file_of(labs_lines[1:2]), T))
-  expect_match(paste(good, collapse = "\n"), "All 6 checks", fixed = TRUE)
+  expect_match(
+    paste(good, collapse = "\n"),
+    "checked: all 6 checks",
+    fixed = TRUE
+  )
   # Lines of another width are left out, and said.
   r <- r8check_file(file_of(labs_lines[1:2], "1,2", "3"), T)
   expect_identical(as.list(r$lines), list(line = c(3, 4), cells = c(2L, 1L)))

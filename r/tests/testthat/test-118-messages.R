@@ -20,8 +20,8 @@ test_that("a constraint names the field in R, the requirement, and the value fou
       fields = list(
         x = type_double(max = 0),
         s = type_character(values = c("linear", "rbf")),
-        w = vec(type_double(min = 0)),
-        m = btree_map(type_integer(min = 0L)),
+        w = type_vec(type_double(min = 0)),
+        m = type_btree_map(type_integer(min = 0L)),
         k = K
       )
     )
@@ -36,25 +36,34 @@ test_that("a constraint names the field in R, the requirement, and the value fou
       error = identity
     )
     m <- conditionMessage(e)
-    expect_match(m, "Invalid `msgform::P`: 4 problems\n", fixed = TRUE)
     expect_match(
       m,
-      "- `x` must be at most 0; found 4. [above_max]",
+      "`msgform::P` has 4 type failures. [value_problems]\n",
       fixed = TRUE
     )
     expect_match(
       m,
-      "- `s` must be one of \"linear\" or \"rbf\"; found \"rbff\"; the nearest value is \"rbf\". [not_in_values]",
+      "`x` [above_max]\n    Expected:   a number at most 0\n    Received:   4",
       fixed = TRUE
     )
     expect_match(
       m,
-      "- `w[[2]]` must be at least 0; found -2. [below_min]",
+      "`s` [not_in_values]\n    Expected:   one of \"linear\" or \"rbf\"\n    Received:   \"rbff\"",
       fixed = TRUE
     )
     expect_match(
       m,
-      "- `m[[\"b\"]]` must be at least 0; found -1. [below_min]",
+      "Suggestion: replace \"rbff\" with \"rbf\", the nearest allowed value of `s`",
+      fixed = TRUE
+    )
+    expect_match(
+      m,
+      "`w`: 1 value at `w[[2]]` [below_min]\n    Expected:   a number at least 0\n    Received:   -2",
+      fixed = TRUE
+    )
+    expect_match(
+      m,
+      "`m`: 1 value at `m[[\"b\"]]` [below_min]\n    Expected:   an integer at least 0\n    Received:   -1",
       fixed = TRUE
     )
     p <- e$problems
@@ -65,14 +74,14 @@ test_that("a constraint names the field in R, the requirement, and the value fou
       x = 0,
       s = "rbf",
       w = 1,
-      m = list(a = 1L),
+      m = c(a = 1L),
       k = K@Rbf(gamma = 1)
     ))
     bad <- sub('"type":"Rbf"', '"type":"Rbff"', json, fixed = TRUE)
     e <- tryCatch(r8from_json(P, bad), error = identity)
     expect_match(
       conditionMessage(e),
-      "`k` must be a variant of `msgform::K`: \"Linear\" or \"Rbf\"; found \"Rbff\"; the nearest value is \"Rbf\".",
+      "`k` [unknown_variant]\n    Expected:   a variant of `msgform::K`: \"Linear\" or \"Rbf\"\n    Received:   \"Rbff\"\n  Suggestion: replace \"Rbff\" with \"Rbf\", the nearest allowed value of `k`",
       fixed = TRUE
     )
   })
@@ -82,7 +91,7 @@ test_that("an unknown field names the nearest field, or lists the fields", {
   declare_in("msgunknown", {
     P <- new_struct(
       "P",
-      fields = list(values = vec(type_double()), lo = type_double())
+      fields = list(values = type_vec(type_double()), lo = type_double())
     )
     json <- r8to_json(P(values = 1, lo = 1))
     e <- tryCatch(
@@ -91,7 +100,12 @@ test_that("an unknown field names the nearest field, or lists the fields", {
     )
     expect_match(
       conditionMessage(e),
-      "`valeus` is not a field of `msgunknown::P`; the nearest field is `values`.",
+      "`valeus` [unknown_field]\n    Expected:   a field of `msgunknown::P`: `values`, `lo`\n    Received:   `valeus`",
+      fixed = TRUE
+    )
+    expect_match(
+      conditionMessage(e),
+      "Suggestion: rename `valeus` to `values`",
       fixed = TRUE
     )
     e <- tryCatch(
@@ -100,7 +114,7 @@ test_that("an unknown field names the nearest field, or lists the fields", {
     )
     expect_match(
       conditionMessage(e),
-      "`zz` is not a field of `msgunknown::P`, whose fields are `values` and `lo`.",
+      "`zz` [unknown_field]\n    Expected:   a field of `msgunknown::P`: `values`, `lo`\n    Received:   `zz`",
       fixed = TRUE
     )
   })
@@ -121,12 +135,12 @@ test_that("a sensitive field's value is withheld from constraint messages", {
     expect_false(grepl("99", m, fixed = TRUE))
     expect_match(
       m,
-      "`token` must match \"^[a-z]+$\"; found <sensitive>.",
+      "`token` [pattern_mismatch]\n    Expected:   a string that matches \"^[a-z]+$\"\n    Received:   <sensitive>",
       fixed = TRUE
     )
     expect_match(
       m,
-      "`dose` must be at most 10; found <sensitive>.",
+      "`dose` [above_max]\n    Expected:   a number at most 10\n    Received:   <sensitive>",
       fixed = TRUE
     )
   })
@@ -138,7 +152,7 @@ test_that("a long string is cut in a message", {
     e <- tryCatch(P(s = strrep("b", 100)), error = identity)
     expect_match(
       conditionMessage(e),
-      paste0("found \"", strrep("b", 40), "...\""),
+      paste0("Received:   \"", strrep("b", 40), "...\""),
       fixed = TRUE
     )
   })
@@ -153,26 +167,81 @@ test_that("an R object gets a hint for a lossless conversion", {
     e <- tryCatch(P(n = NA_integer_, s = "a"), error = identity)
     expect_match(
       conditionMessage(e),
-      "`n` must be a value; found NA. `option()` admits a missing value. [na_value]",
+      "`n` [na_value]\n    Expected:   an integer\n    Received:   NA\n  Suggestion: give `NULL` for an absent value, which `type_option()` in the type admits",
       fixed = TRUE
     )
-    expect_identical(e$problems$hint, "`option()` admits a missing value.")
+    expect_identical(
+      e$problems$hint,
+      "give `NULL` for an absent value, which `type_option()` in the type admits"
+    )
+    # A field of type_option() given NA: the same suggestion, since its absent
+    # value is NULL.
+    O <- new_struct("O", fields = list(r = type_option(type_double())))
+    e <- tryCatch(O(r = NA_real_), error = identity)
+    expect_identical(e$problems$code, "na_value")
+    expect_identical(
+      e$problems$hint,
+      "give `NULL` for an absent value, which `type_option()` in the type admits"
+    )
+    expect_identical(O(r = NULL)$r, NULL)
+    # The same at a typed argument and a typed result, whose absent value is
+    # NULL too.
+    f <- new_function("f", function(x = arg(type_option(type_double()))) x)
+    e <- tryCatch(f(NA_real_), error = identity)
+    expect_identical(e$problems$code, "na_value")
+    expect_identical(
+      e$problems$hint,
+      "give `NULL` for an absent value, which `type_option()` in the type admits"
+    )
+    expect_identical(f(NULL), NULL)
+    g <- new_function(
+      "g",
+      function(x = arg(type_double())) NA_real_,
+      return_type = type_option(type_double())
+    )
+    e <- tryCatch(g(1), error = identity)
+    expect_identical(e$problems$code, "na_value")
+    expect_identical(
+      e$problems$hint,
+      "give `NULL` for an absent value, which `type_option()` in the type admits"
+    )
+    # A missing element of a vector of a type without type_option().
+    V <- new_struct("V", fields = list(v = type_vec(type_double())))
+    e <- tryCatch(V(v = c(1, NA)), error = identity)
+    expect_identical(e$problems$code, "missing_value")
+    expect_identical(
+      e$problems$hint,
+      "admit a missing value with `type_option()` in the type"
+    )
+    # A missing cell of a column of a type without type_option().
+    e <- tryCatch(
+      r8to_raven(
+        data.frame(r = c(1, NA)),
+        types = list(r = type_double())
+      ),
+      error = identity
+    )
+    expect_match(
+      conditionMessage(e),
+      "admit a missing value with `type_option()` in the type",
+      fixed = TRUE
+    )
     e <- tryCatch(P(n = 1L, s = factor("a")), error = identity)
     expect_match(
       conditionMessage(e),
-      "`as.character()` gives its labels.",
+      "Suggestion: give the factor's labels with `as.character()`",
       fixed = TRUE
     )
     e <- tryCatch(P(n = 1:2, s = "a"), error = identity)
     expect_match(
       conditionMessage(e),
-      "`n` must be one value; found length 2.",
+      "`n` [r_length]\n    Expected:   one value\n    Received:   length 2",
       fixed = TRUE
     )
     e <- tryCatch(P(n = 1L, s = 1), error = identity)
     expect_match(
       conditionMessage(e),
-      "`s` must be a character vector; found a numeric vector.",
+      "`s` [r_type]\n    Expected:   a string\n    Received:   a numeric vector",
       fixed = TRUE
     )
   })
@@ -183,25 +252,25 @@ test_that("a closing line says when rules were not evaluated, and $<- names its 
     P <- new_struct(
       "P",
       fields = list(lo = type_double(max = 5), hi = type_double()),
-      rules = rule(lo < hi)
+      rules = list(rule(lo < hi))
     )
     e <- tryCatch(P(lo = 9, hi = 10), error = identity)
     expect_match(
       conditionMessage(e),
-      "\nRules were not evaluated: 1 field is invalid.",
+      "\n  The rules were not evaluated: 1 field is invalid",
       fixed = TRUE
     )
     p <- P(lo = 1, hi = 2)
     e <- tryCatch(p$lo <- 3, error = identity)
     expect_match(
       conditionMessage(e),
-      "Invalid `msgskipped::P` from `x$lo <- value`: 1 problem\n- Rule: lo < hi; found lo = 3, hi = 2.",
+      "`msgskipped::P` from `x$lo <- value` has 1 cross-field rule violation. [value_problems]\n  rule 1 [rule_violation]\n    Expected:   lo < hi\n    Received:   lo = 3, hi = 2",
       fixed = TRUE
     )
     e <- tryCatch(p$lo <- 8, error = identity)
     expect_match(
       conditionMessage(e),
-      "- `lo` must be at most 5; found 8. [above_max]",
+      "`lo` [above_max]\n    Expected:   a number at most 5\n    Received:   8",
       fixed = TRUE
     )
   })
@@ -211,22 +280,30 @@ test_that("a rule violation in a map names the key or the item in R", {
   declare_in("msgmappaths", {
     H <- new_struct(
       "H",
-      fields = list(m = btree_map(type_double())),
-      rules = rule(all(m, .x > 0), id = "POS")
+      fields = list(m = type_btree_map(type_double())),
+      rules = list(rule(all(m, .x > 0), id = "POS"))
     )
-    e <- tryCatch(H(m = list(a = 1, `2` = -1, `a/b` = -2)), error = identity)
+    e <- tryCatch(H(m = c(`2` = -1, a = 1, `a/b` = -2)), error = identity)
     expect_identical(e$problems$where, c('m[["2"]]', 'm[["a/b"]]'))
     expect_identical(e$problems$path, c("/m/2", "/m/a~1b"))
-    expect_match(conditionMessage(e), '.x = -1 at m[["2"]]', fixed = TRUE)
+    expect_match(
+      conditionMessage(e),
+      'rule `POS`: 2 values at `m[["2"]]`, `m[["a/b"]]` [rule_violation]',
+      fixed = TRUE
+    )
     O <- new_struct(
       "O",
-      fields = list(om = index_map(type_double())),
-      rules = rule(all(om, .x > 0), id = "POS")
+      fields = list(om = type_index_map(type_double())),
+      rules = list(rule(all(om, .x > 0), id = "POS"))
     )
     e <- tryCatch(O(om = list(a = 1, b = -1)), error = identity)
     expect_identical(e$problems$where, "om[[2]]")
     expect_identical(e$problems$path, "/om/1/value")
-    expect_match(conditionMessage(e), ".x = -1 at om[[2]]", fixed = TRUE)
+    expect_match(
+      conditionMessage(e),
+      "rule `POS`: 1 value at `om[[2]]` [rule_violation]",
+      fixed = TRUE
+    )
   })
 })
 
@@ -235,58 +312,283 @@ test_that("list() is the empty map, and NULL stays absent", {
     M <- new_struct(
       "M",
       fields = list(
-        h = btree_map(type_double()),
-        o = index_map(type_character()),
-        oh = option(btree_map(type_double()))
+        h = type_btree_map(type_double()),
+        o = type_index_map(type_character()),
+        oh = type_option(type_btree_map(type_double()))
       )
     )
-    v <- M(h = list(), o = list())
+    # An empty map converts no value: no message.
+    expect_no_message(v <- M(h = list(), o = list()), class = "r8_conversion")
     expect_length(v$h, 0L)
     expect_identical(names(v$o), character())
     expect_null(v$oh)
     expect_true(r8equal(v, r8from_json(M, r8to_json(v))))
-    v$h <- list()
+    expect_no_message(v$h <- list(), class = "r8_conversion")
     expect_length(v$h, 0L)
     for (x in list(numeric(), character())) {
-      expect_error(
-        M(h = x, o = list()),
-        "`list()` is the empty map",
-        fixed = TRUE
-      )
+      expect_error(M(h = x, o = list()), class = "r8_error_value_problems")
     }
-    expect_error(M(h = NULL, o = list()), "`h` is required.", fixed = TRUE)
+    expect_error(M(h = NULL, o = list()), class = "r8_error_value_problems")
   })
 })
 
-test_that("the problems of one kind in a vector are one entry", {
+test_that("an empty vector in another storage converts no value", {
+  declare_in("msgemptyvec", {
+    V <- new_struct(
+      "V",
+      fields = list(d = type_vec(type_double()), n = type_vec(type_integer()))
+    )
+    expect_no_message(
+      v <- V(d = integer(), n = numeric()),
+      class = "r8_conversion"
+    )
+    expect_identical(v$d, numeric())
+    expect_identical(v$n, integer())
+  })
+})
+
+test_that("the problems of one kind in a vector are one group", {
   out <- declare_in("msg_many", {
     new_struct(
       "S",
       fields = list(
-        x = vec(type_double(min = 0)),
-        y = vec(type_double()),
-        z = option(type_double())
+        x = type_vec(type_double(min = 0)),
+        y = type_vec(type_double()),
+        z = type_option(type_double())
       )
     )
   })
   msg <- function(...) conditionMessage(tryCatch(out(...), error = identity))
   m <- msg(x = c(1, -1, -2, 3, -4, -5, -6), y = c(1, NaN, Inf, NaN), z = NaN)
-  expect_match(m, "4 problems", fixed = TRUE)
   expect_match(
     m,
-    "- `x[[2]]` must be at least 0; found -1. Also at x[[3]], x[[5]], x[[6]], and 1 more. [below_min]",
+    "`x`: 5 values at `x[[2]]`, `x[[3]]`, `x[[5]]`, `x[[6]]`, `x[[7]]` [below_min]\n    Expected:   a number at least 0\n    Received:   -1, -2, -4, -5, -6",
     fixed = TRUE
   )
   expect_match(
     m,
-    "- `y[[2]]` must be a number; found NaN. 2 of 4 elements are NaN. Where a calculation may give no number, `nan = TRUE` in the type admits NaN. [nan_value]",
+    "`y`: 2 values at `y[[2]]`, `y[[4]]` [nan_value]\n    Expected:   a number\n    Received:   NaN (2)",
     fixed = TRUE
   )
   expect_match(
     m,
-    "- `z` must be a number; found NaN. Where a calculation may give no number, `nan = TRUE` in the type admits NaN. [nan_value]",
+    "`z` [nan_value]\n    Expected:   a number\n    Received:   NaN",
+    fixed = TRUE
+  )
+  expect_match(
+    m,
+    "Suggestion: admit NaN with `nan = TRUE` in the type, where a calculation may give no number",
     fixed = TRUE
   )
   e <- tryCatch(out(x = c(-1, -2), y = 1), error = identity)
   expect_identical(e$problems$where, c("x[[1]]", "x[[2]]"))
+})
+
+test_that("a warning is a key and facts, which the binding words", {
+  expect_identical(
+    r8_message(
+      "warn_package_leaves_stale",
+      list(pkg = "pa", stale = c("pb::B", "global::C"), owners = c("pb", "")),
+      "warning"
+    )[["message"]],
+    "Package 'pa' leaves `pb::B` (package 'pb'), `global::C` (the console) stale: each extends an earlier declaration of a type of 'pa'. Load or reinstall the package that declares each again. [package_leaves_stale]"
+  )
+  expect_identical(
+    r8_message(
+      "warn_compiled_against",
+      list(
+        pkg = "pa",
+        version = "1.0",
+        types = "pb::B",
+        owners = "pb",
+        owner_versions = "2.1",
+        change_types = c("pb::B", "pb::B"),
+        changes = c("`x` is added", "`y` is removed")
+      ),
+      "warning"
+    )[["message"]],
+    paste0(
+      "Package 'pa' 1.0 was compiled against another declaration of `pb::B` of 'pb' 2.1 [compiled_against]\n",
+      "- `x` is added\n- `y` is removed\n",
+      "Its compiled methods that read a value of it raise an error. Install versions of 'pa' and of 'pb' that were built for each other."
+    )
+  )
+  # A warning is a record with its code and its suggestion.
+  w <- tryCatch(
+    r8_warn(
+      "warn_declaration_leaves_stale",
+      qname = "a::P",
+      stale = c("a::Q", "a::R")
+    ),
+    warning = identity
+  )
+  expect_identical(
+    class(w),
+    c(
+      "r8_warning_declaration_leaves_stale",
+      "r8_stale_warning",
+      "r8_warning",
+      "warning",
+      "condition"
+    )
+  )
+  expect_identical(w$code, "declaration_leaves_stale")
+  expect_identical(
+    conditionMessage(w),
+    paste0(
+      "The declaration of `a::P` leaves `a::Q` and `a::R` stale: each extends an earlier declaration. [declaration_leaves_stale]\n",
+      "  Suggestion: declare `a::Q` and `a::R` again, parent before child"
+    )
+  )
+  expect_identical(
+    w$suggestions,
+    list(list(
+      text = "declare `a::Q` and `a::R` again, parent before child",
+      gloss = "declare `a::Q` and `a::R` again, parent before child"
+    ))
+  )
+  expect_null(w$expected)
+  expect_null(w$received)
+  # The severity of a key is the catalog's.
+  expect_error(
+    r8_warn("unknown_column", name = "a", fields = "b"),
+    "is a error"
+  )
+})
+
+
+test_that("an index, an expression, and an altered object name what is at fault", {
+  x <- Raven(weight = c(70, 80), height = c(1.7, 0), sex = c("f", "m"))
+  # An index names its argument and the element at fault.
+  e <- tryCatch(x[3, ], error = identity)
+  expect_s3_class(e, "r8_argument_error")
+  expect_identical(
+    conditionMessage(e),
+    paste0(
+      "`i` asks for row 3 of 2. [index_out_of_range]\n",
+      "  Expected:   whole positions from 1 to 2, or from -2 to -1\n",
+      "  Received:   3, at element 1"
+    )
+  )
+  # A column asked for twice fails the declared type of `columns`, distinct
+  # strings.
+  e <- tryCatch(r8select(x, c("sex", "weight", "sex")), error = identity)
+  expect_identical(e$code, "value_problems_argument")
+  expect_match(
+    conditionMessage(e),
+    "`columns`: 1 value at `columns[[3]]` [not_unique]",
+    fixed = TRUE
+  )
+  expect_match(
+    conditionMessage(e),
+    "Expected:   a value that no other element holds",
+    fixed = TRUE
+  )
+  # An expression that does not fit the columns names each problem, the
+  # nearest column, and val() of a variable of the caller.
+  e <- tryCatch(r8set(x, list(bmi = calc(wieght / height^2))), error = identity)
+  expect_s3_class(e, c("r8_error_expression_problems", "r8_argument_error"))
+  expect_identical(
+    conditionMessage(e),
+    paste0(
+      "`bmi` does not fit the table's columns. [expression_problems]\n",
+      "  `bmi` [rule_field]\n",
+      "    Expected:   a column of the table: `weight`, `height`, `sex`\n",
+      "    Received:   `wieght`\n",
+      "  Suggestion: use `weight`, whose name is nearest\n",
+      "  Suggestion: val(wieght) reads a variable of the caller named `wieght`"
+    )
+  )
+  # An expression that fits and has no value in a row names the cause.
+  e <- tryCatch(r8set(x, list(bmi = calc(weight / height))), error = identity)
+  expect_s3_class(e, c("r8_error_expression_no_value", "r8_value_error"))
+  expect_identical(
+    conditionMessage(e),
+    paste0(
+      "`bmi` has no value in 1 row. [expression_no_value]\n",
+      "  Expected:   a value in every row\n",
+      "  Received:   division by zero in row 2"
+    )
+  )
+  # In a summary, the group is named by its keys.
+  e <- tryCatch(
+    r8summarize(x, list(r = calc(sum(weight) / sum(height))), by = "sex"),
+    error = identity
+  )
+  expect_match(conditionMessage(e), "in the group sex = \"m\"", fixed = TRUE)
+  # A field of a value is read by name; the record is an argument error.
+  declare_in("msgindex", {
+    P <- new_struct("P", fields = list(age = type_integer()))
+    p <- P(age = 1L)
+    e <- tryCatch(p[[1]], error = identity)
+    expect_s3_class(e, c("r8_error_not_by_name", "r8_argument_error"))
+    expect_match(
+      conditionMessage(e),
+      "write p[[\"age\"]]: field 1 is `age`",
+      fixed = TRUE
+    )
+  })
+  # A calc() altered by hand does not read.
+  f <- calc(weight + 1)
+  bad <- structure(list(expr = list(nope = 1)), class = class(f))
+  e <- tryCatch(r8set(x, list(w = bad)), error = identity)
+  expect_s3_class(e, c("r8_error_object_altered", "r8_value_error"))
+})
+
+
+test_that("a call that no method serves names the nearest methods and what differs", {
+  e <- tryCatch(r8map(as.list(1:3), mean), error = identity)
+  expect_s3_class(e, c("r8_error_no_method", "r8_dispatch_error"))
+  expect_match(
+    conditionMessage(e),
+    "No method of `r8map()` serves (x: list, f: function). [no_method]",
+    fixed = TRUE
+  )
+  expect_match(
+    conditionMessage(e),
+    "give `f` of r8_function, which the methods for this `x` take",
+    fixed = TRUE
+  )
+  expect_match(
+    conditionMessage(e),
+    "new_function() declares a typed function",
+    fixed = TRUE
+  )
+  # Data names the function host-neutrally, as `function_name` does.
+  expect_identical(e$generic, "R8::map")
+  expect_identical(e$function_name, "R8::map")
+  # A matrix reaches no method for vectors.
+  declare_in("msgmiss", {
+    sq <- new_function(
+      "sq",
+      function(x = arg(type_double())) x^2,
+      return_type = type_double()
+    )
+    e <- tryCatch(r8map(diag(2), sq), error = identity)
+    expect_s3_class(e, "r8_error_no_method")
+    expect_match(
+      conditionMessage(e),
+      "(x: matrix of double, f: r8_function)",
+      fixed = TRUE
+    )
+  })
+})
+
+test_that("an argument that is no R8 table reads the same in a plain and a typed export", {
+  plain <- expect_error(r8columns(iris), class = "r8_error_not_r8_table")
+  expect_identical(
+    conditionMessage(plain),
+    paste0(
+      "`x` is a `data.frame` of 150 rows and 5 columns, not an R8 table. [not_r8_table]\n",
+      "  Expected:   an R8 table (a value of a type that implements `R8::Table`)\n",
+      "  Received:   a `data.frame` of 150 rows and 5 columns\n",
+      "  Suggestion: r8to_raven(x) makes a raven, an R8 table, of a data frame"
+    )
+  )
+  typed <- expect_error(r8select(iris, "a"), class = "r8_error_not_r8_table")
+  expect_identical(conditionMessage(typed), conditionMessage(plain))
+  expect_s3_class(typed, "r8_type_error")
+  # The typed refusal keeps the problem of the argument's check.
+  expect_identical(typed[["problems"]][["code"]], "not_implementor")
+  expect_identical(typed[["problems"]][["path"]], "/x")
 })

@@ -55,7 +55,7 @@ test_that("construction reports every problem with its path and rule", {
   expect_true("above_max /ratio" %in% got)
   expect_true("below_min /count" %in% got)
   expect_true("pattern_mismatch /label" %in% got)
-  expect_match(conditionMessage(e), "`ratio` must be", fixed = TRUE)
+  expect_match(conditionMessage(e), "`ratio` [above_max]", fixed = TRUE)
   expect_error(
     conform_value(p, seed = 5L),
     "seed_below_count",
@@ -78,7 +78,7 @@ test_that("construction reports every problem with its path and rule", {
   )
   expect_error(
     conform_value(p, count = 1.5),
-    "r_type",
+    "not_integer",
     class = "r8_value_error"
   )
   expect_error(
@@ -103,7 +103,7 @@ test_that("replacing a field returns a new, validated value", {
   expect_error(y$ratio <- 2, "above_max", class = "r8_value_error")
   expect_error(y$seed <- 10L, "seed_below_count", class = "r8_value_error")
   expect_error(y[1] <- list(3), class = "r8_value_error")
-  expect_error(names(y) <- letters[1:9], class = "r8_value_error")
+  expect_error(names(y) <- letters[1:9], class = "r8_error_attr_set_of_value")
   expect_identical(y$count, 4L)
 })
 
@@ -121,12 +121,32 @@ test_that("equality and the hash follow the contents", {
 test_that("r8conform() converts what it can and constructs strictly", {
   p <- conformance_provider()
   input <- probe_args(count = 3, index = c(1, 2), colour = "red")
-  expect_message(x <- r8conform(input, p[["Probe"]]), "change")
+  expect_error(
+    r8conform(input, p[["Probe"]]),
+    "unknown_field",
+    class = "r8_value_error"
+  )
+  # A change of storage is the type's, made without a message; the member
+  # dropped is the permission's, which the call's message states.
+  said <- character()
+  x <- withCallingHandlers(
+    r8conform(input, p[["Probe"]], drop_members = TRUE),
+    r8_conversion = function(m) {
+      said <<- c(said, conditionMessage(m))
+      invokeRestart("muffleMessage")
+    }
+  )
+  expect_length(said, 1L)
+  expect_match(
+    said,
+    "`colour`: a member that is not a field, dropped [members_dropped]",
+    fixed = TRUE
+  )
   expect_identical(x$count, 3L)
   expect_identical(x$index, c(1L, 2L))
   expect_true(r8equal(x, conform_value(p)))
   expect_error(
-    suppressMessages(r8conform(probe_args(ratio = 2), p[["Probe"]])),
+    r8conform(probe_args(ratio = 2), p[["Probe"]]),
     class = "r8_value_error"
   )
 })

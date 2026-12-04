@@ -12,9 +12,7 @@
 
 use std::collections::HashSet;
 
-use serde_json::Value;
-
-use crate::canonical::{canonical_text, text_hash};
+use crate::canonical::canonical_text;
 use crate::ir::notation::notation;
 use crate::ir::{
     Column, ColumnDef, EnumDef, FieldDef, FieldType, RuleDef, StructDef, TableDef, TypeDef,
@@ -50,33 +48,78 @@ pub enum Effect {
     Meaning,
 }
 
-/// The declarations that a text of [`crate::canonical::declaration_text`]
-/// holds, whose hash is `hash`; `None` for another text, such as one that a
-/// later version of the IR wrote.
-pub fn read_declarations(text: &str, hash: &str) -> Option<DocumentSet> {
-    let Value::Object(types) = serde_json::from_str(text).ok()? else {
-        return None;
-    };
-    let read = Value::Object(types);
-    if text_hash(&read) != hash {
-        return None;
+/// Why a record of the declarations that a value was made under is refused.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum DeclarationRecordError {
+    /// The record is of another format, or does not decode.
+    Record(crate::record::RecordError),
+    /// The record holds a declaration that is not a type.
+    NotAType,
+    /// The record holds the type of this qualified name twice.
+    Twice(String),
+    /// The record holds a type that the value's type does not reach, or not
+    /// the value's type.
+    Unreached(String),
+    /// The record's declarations hash to another hash than the one that names
+    /// them.
+    Hash,
+}
+
+impl std::fmt::Display for DeclarationRecordError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        use crate::record::{FORMAT, RecordError};
+        match self {
+            DeclarationRecordError::Record(RecordError::Newer { format, writer }) => write!(
+                f,
+                "the record has format {format}, written by rtemis-r8 {writer}, and this rtemis-r8 {} reads format {FORMAT}",
+                env!("CARGO_PKG_VERSION")
+            ),
+            DeclarationRecordError::Record(e) => write!(f, "{e}"),
+            DeclarationRecordError::NotAType => {
+                f.write_str("the record holds a declaration that is not a type")
+            }
+            DeclarationRecordError::Twice(q) => write!(f, "the record holds `{q}` twice"),
+            DeclarationRecordError::Unreached(q) => write!(
+                f,
+                "the record holds a type that `{q}` does not reach, or does not hold `{q}`"
+            ),
+            DeclarationRecordError::Hash => {
+                f.write_str("the record's declarations do not hash to the hash that names them")
+            }
+        }
     }
-    let Value::Object(types) = read else {
-        return None;
-    };
+}
+
+/// The declarations of a record that [`crate::canonical::declaration_record`]
+/// wrote for the type `ty`, whose declaration hash is `hash`. The record is
+/// refused where it is of another format or does not decode, where it holds a
+/// declaration other than a type, a type twice, or a type that `ty` does not
+/// reach, and where its declarations hash to another hash.
+/// spec: R8/class-system#values-in-r
+pub fn read_declaration_record(
+    bytes: &[u8],
+    ty: &QualifiedName,
+    hash: &str,
+) -> Result<DocumentSet, DeclarationRecordError> {
+    let entries = crate::record::decode(bytes).map_err(DeclarationRecordError::Record)?;
+    let n = entries.len();
     let mut out = DocumentSet::default();
-    for (name, def) in types {
-        if def.is_null() {
-            continue;
+    for e in entries {
+        let crate::record::Declaration::Type(def) = e.declaration else {
+            return Err(DeclarationRecordError::NotAType);
+        };
+        let q = format!("{}::{}", e.namespace, def.name());
+        if out.put_type(&e.namespace, def).previous.is_some() {
+            return Err(DeclarationRecordError::Twice(q));
         }
-        let q = QualifiedName::parse(&name).ok()?;
-        let def: TypeDef = serde_json::from_value(def).ok()?;
-        if def.name() != &q.name {
-            return None;
-        }
-        out.put_type(&q.namespace, def);
     }
-    Some(out)
+    if crate::canonical::reached(std::slice::from_ref(ty), &out) != n {
+        return Err(DeclarationRecordError::Unreached(ty.to_string()));
+    }
+    if crate::canonical::declaration_hash(ty, &out) != hash {
+        return Err(DeclarationRecordError::Hash);
+    }
+    Ok(out)
 }
 
 /// What differs between the declaration of `ty` in `made` and the registered
@@ -122,10 +165,15 @@ enum TypeChange {
 }
 
 /// What differs between two factors: the meaning, when the levels that both
-/// declare are in another order, or one is ordered and the other is not. A level
-/// that is added or removed is checked as a bound is.
-fn factors(was: Option<&[Box<str>]>, is: Option<&[Box<str>]>, ordered: bool) -> Option<TypeChange> {
-    if !ordered {
+/// declare are in another order, or one is ordered and the other is not
+/// (`same_flag` false). A level that is added or removed is checked as a bound
+/// is.
+fn factors(
+    was: Option<&[Box<str>]>,
+    is: Option<&[Box<str>]>,
+    same_flag: bool,
+) -> Option<TypeChange> {
+    if !same_flag {
         return Some(TypeChange::Levels);
     }
     if was == is {
@@ -218,7 +266,7 @@ impl Comparison<'_> {
         self.version(of, was.version, is.version);
         let cells =
             |t: &TableDef| -> Vec<FieldDef> { t.columns.iter().map(|c| c.field.clone()).collect() };
-        self.fields(of, "", &cells(was), &cells(is));
+        self.fields(of, "", &cells(was), &cells(is), Some(&is.columns));
         self.rules(of, "", &was.rules, &is.rules);
         for w in &was.columns {
             if let Some(i) = is.columns.iter().find(|i| i.name == w.name)
@@ -244,7 +292,7 @@ impl Comparison<'_> {
 
     fn structs(&mut self, of: &str, was: &StructDef, is: &StructDef) {
         self.version(of, was.version, is.version);
-        self.fields(of, "", &was.fields, &is.fields);
+        self.fields(of, "", &was.fields, &is.fields, None);
         self.rules(of, "", &was.rules, &is.rules);
     }
 
@@ -270,11 +318,11 @@ impl Comparison<'_> {
                         rules: is_rules,
                     },
                 ) => {
-                    self.fields(of, &at, fields, is_fields);
+                    self.fields(of, &at, fields, is_fields, None);
                     self.rules(of, &at, rules, is_rules);
                 }
                 (VariantKind::Unit, VariantKind::Struct { fields, .. }) => {
-                    self.fields(of, &at, &[], fields);
+                    self.fields(of, &at, &[], fields, None);
                 }
                 (VariantKind::Newtype { of: w }, VariantKind::Newtype { of: i }) if w == i => {
                     self.named(w);
@@ -307,7 +355,18 @@ impl Comparison<'_> {
         }
     }
 
-    fn fields(&mut self, of: &str, at: &str, was: &[FieldDef], is: &[FieldDef]) {
+    /// The changes of the fields `was` to `is`, or of the columns of a table,
+    /// whose declarations `columns` give. An added field is filled where it
+    /// has a default or an option type; an added column, where a value may
+    /// lack it, since a table's construction fills no column.
+    fn fields(
+        &mut self,
+        of: &str,
+        at: &str,
+        was: &[FieldDef],
+        is: &[FieldDef],
+        columns: Option<&[ColumnDef]>,
+    ) {
         for w in was {
             match is.iter().find(|i| i.name == w.name) {
                 None => self.report(
@@ -323,15 +382,22 @@ impl Comparison<'_> {
             if was.iter().any(|w| w.name == i.name) {
                 continue;
             }
-            let filled = i.default.is_some() || matches!(i.ty, FieldType::Option { .. });
-            let how = match (&i.default, filled) {
-                (Some(_), _) => "with a default",
-                (None, true) => "as an optional field",
-                (None, false) => "without a default",
+            let (filled, how) = match columns.and_then(|cs| cs.iter().find(|c| c.name == i.name)) {
+                Some(c) if !c.required => (true, "as a column that a value may lack"),
+                Some(_) => (false, "as a required column"),
+                None => match (&i.default, matches!(i.ty, FieldType::Option { .. })) {
+                    (Some(_), _) => (true, "with a default"),
+                    (None, true) => (true, "as an optional field"),
+                    (None, false) => (false, "without a default"),
+                },
             };
             let name = &i.name;
             self.report(
-                "field_added",
+                if columns.is_some() {
+                    "column_added"
+                } else {
+                    "field_added"
+                },
                 of,
                 if filled {
                     Effect::Form
@@ -434,16 +500,15 @@ impl Comparison<'_> {
             (T::Integer(w), T::Integer(i)) => (w != i).then_some(TypeChange::Constraint),
             (T::Double(w), T::Double(i)) => (w != i).then_some(TypeChange::Constraint),
             (T::Character(w), T::Character(i)) => (w != i).then_some(TypeChange::Constraint),
-            (
-                T::Factor {
-                    levels: w,
-                    ordered: wo,
-                },
-                T::Factor {
-                    levels: i,
-                    ordered: io,
-                },
-            ) => factors(w.as_deref(), i.as_deref(), wo == io),
+            (w, i) if w.is_factor() && i.is_factor() => {
+                let ((wl, wo), (il, io)) = (w.factor_parts()?, i.factor_parts()?);
+                factors(wl, il, wo == io)
+            }
+            // A zone stated, unset, or open: another zone is another
+            // constraint on the same instants.
+            (w, i) if w.is_posixct() && i.is_posixct() => {
+                (w != i).then_some(TypeChange::Constraint)
+            }
             (T::Vec { element: w, .. }, T::Vec { element: i, .. })
             | (T::Matrix { element: w, .. }, T::Matrix { element: i, .. })
             | (T::Array { element: w, .. }, T::Array { element: i, .. })
@@ -487,5 +552,158 @@ impl Comparison<'_> {
             }
         }
         out
+    }
+}
+
+/// The values that one call gave under the registered declarations of their
+/// types, and what differed between the declarations that they were made
+/// under and the registered ones: the message that `r8update()` writes at
+/// `verbosity = 2` and above.
+/// spec: R8/class-system#values-of-another-declaration
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct Updated {
+    /// Each type of a value made under another declaration, with the number of
+    /// its values, in the order first met.
+    values: Vec<(String, usize)>,
+    /// Each difference once, in the order first met.
+    changes: Vec<Change>,
+}
+
+impl Updated {
+    /// Adds a value of the type `type_name`, made under another declaration,
+    /// and what differs ([`changes`]); a difference already added is kept once.
+    pub fn add(&mut self, type_name: &str, changes: &[Change]) {
+        match self.values.iter_mut().find(|(t, _)| t == type_name) {
+            Some((_, n)) => *n += 1,
+            None => self.values.push((type_name.to_string(), 1)),
+        }
+        for c in changes {
+            if !self.changes.contains(c) {
+                self.changes.push(c.clone());
+            }
+        }
+    }
+
+    /// The message of information of the code `updated`: a headline that
+    /// counts the values, and a line for each difference, which names its type
+    /// and ends with its code; `None` where it holds no value.
+    pub fn record(&self) -> Option<crate::diagnostic::Diagnostic> {
+        use crate::diagnostic::{Diagnostic, Kind, Severity};
+        let n: usize = self.values.iter().map(|(_, n)| n).sum();
+        let values = if n == 1 { "value" } else { "values" };
+        let headline = match self.values.as_slice() {
+            [] => return None,
+            [(q, _)] => format!(
+                "Updated {n} {values} of `{q}` made under another declaration than the registered one."
+            ),
+            more => format!(
+                "Updated {n} values of {} types made under other declarations than the registered ones.",
+                more.len()
+            ),
+        };
+        let lines: Vec<String> = self
+            .changes
+            .iter()
+            .map(|c| format!("  `{}`: {} [{}]", c.type_name, c.message, c.code))
+            .collect();
+        Some(Diagnostic {
+            code: "updated".to_string(),
+            kind: Kind::OtherDeclaration,
+            severity: Severity::Info,
+            function: None,
+            headline,
+            detail: (!lines.is_empty()).then(|| lines.join("\n")),
+            expected: None,
+            received: None,
+            suggestions: Vec::new(),
+            problems: Vec::new(),
+            cause: None,
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::problem::Neutral;
+
+    fn change(code: &'static str, of: &str, message: &str, effect: Effect) -> Change {
+        Change {
+            code,
+            type_name: of.to_string(),
+            message: message.to_string(),
+            effect,
+        }
+    }
+
+    /// The declarations of `files::Visits` whose columns are `id` and `extra`.
+    fn visits(extra: &str) -> crate::rules::DocumentSet {
+        let doc = format!(
+            r#"{{"$ir": 1, "namespace": "files", "types": [{{"kind": "table", "name": "Visits", "description": "", "version": 1, "columns": [{{"name": "id", "type": {{"kind": "integer"}}, "description": ""}}{extra}]}}]}}"#
+        );
+        crate::rules::DocumentSet::from(vec![crate::ir::IrDocument::from_json(&doc).unwrap()])
+    }
+
+    #[test]
+    fn an_added_column_keeps_the_meaning_of_a_table_only_where_a_value_may_lack_it() {
+        let q = QualifiedName::parse("files::Visits").unwrap();
+        let was = visits("");
+        let added = |extra: &str| {
+            let c = changes(&q, &was, &visits(extra));
+            assert_eq!(c.len(), 1, "{c:?}");
+            assert_eq!(c[0].code, "column_added");
+            (c[0].effect, c[0].message.clone())
+        };
+        let option = r#", {"name": "extra", "type": {"kind": "option", "inner": {"kind": "character"}}, "description": ""}"#;
+        assert_eq!(
+            added(option),
+            (
+                Effect::Meaning,
+                "`extra` was added as a required column".to_string()
+            )
+        );
+        let lacked = r#", {"name": "extra", "type": {"kind": "character"}, "description": "", "required": false}"#;
+        assert_eq!(
+            added(lacked),
+            (
+                Effect::Form,
+                "`extra` was added as a column that a value may lack".to_string()
+            )
+        );
+    }
+
+    #[test]
+    fn the_message_of_updated_values_counts_them_and_lists_each_difference_once() {
+        let site = change(
+            "field_added",
+            "demo::Visit",
+            "`site` was added as optional",
+            Effect::Form,
+        );
+        let mut u = Updated::default();
+        assert_eq!(u.record(), None);
+        u.add("demo::Visit", std::slice::from_ref(&site));
+        let d = u.record().unwrap();
+        assert_eq!(d.severity, crate::diagnostic::Severity::Info);
+        assert!(d.kind.classes(d.severity).is_empty());
+        assert_eq!(
+            d.render(&Neutral),
+            "Updated 1 value of `demo::Visit` made under another declaration than the registered one. [updated]\n  \
+             `demo::Visit`: `site` was added as optional [field_added]"
+        );
+        let unit = change(
+            "default_changed",
+            "demo::Dose",
+            "the default of `n` differs",
+            Effect::None,
+        );
+        u.add("demo::Visit", &[site.clone(), unit.clone()]);
+        u.add("demo::Dose", std::slice::from_ref(&unit));
+        assert_eq!(
+            u.record().unwrap().render(&Neutral),
+            "Updated 3 values of 2 types made under other declarations than the registered ones. [updated]\n  \
+             `demo::Visit`: `site` was added as optional [field_added]\n  \
+             `demo::Dose`: the default of `n` differs [default_changed]"
+        );
     }
 }

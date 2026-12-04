@@ -34,12 +34,12 @@ scenario(
     forged <- unclass(p)
     forged$x <- -1
     class(forged) <- class(p)
-    expect_error(f(forged, p), "is not one", class = "r8_error")
-    expect_error(f(p, forged), "dput", class = "r8_error")
+    expect_error(f(forged, p), class = "r8_error_select_tuple_argument_of_call")
+    expect_error(f(p, forged), class = "r8_error_value_problems_argument")
     copied <- list(x = -1, y = 2)
     attributes(copied) <- attributes(p)
-    expect_error(f(copied, p), "is not one", class = "r8_error")
-    expect_error(f(p, copied), "dput", class = "r8_error")
+    expect_error(f(copied, p), class = "r8_error_select_tuple_argument_of_call")
+    expect_error(f(p, copied), class = "r8_error_value_problems_argument")
     expect_identical(f(p, p), 2)
     # A value that was only looked at is a value.
     same <- unclass(p)
@@ -64,10 +64,10 @@ scenario(
     forged <- unclass(p)
     forged$x <- -1
     class(forged) <- class(p)
-    expect_error(r8validate(forged), class = "r8_error")
-    expect_error(r8to_json(forged), class = "r8_error")
-    expect_error(r8hash(forged), class = "r8_error")
-    expect_error(forged$x <- 1, "is not one", class = "r8_error")
+    expect_error(r8validate(forged), class = "r8_error_value_without_identity")
+    expect_error(r8to_json(forged), class = "r8_error_value_without_identity")
+    expect_error(r8hash(forged), class = "r8_error_value_without_identity")
+    expect_error(forged$x <- 1, class = "r8_error_value_without_identity")
     expect_match(format(forged)[[1L]], "is not one")
     renamed <- p
     class(renamed) <- c("f3::Other", "r8_value")
@@ -75,7 +75,7 @@ scenario(
     expect_identical(r8to_json(renamed), r8to_json(p))
     expect_true(r8equal(renamed, p))
     Holder <- declare_in("f3", new_struct("Holder", fields = list(o = Other)))
-    expect_error(Holder(o = renamed), class = "r8_value_error")
+    expect_error(Holder(o = renamed), class = "r8_error_value_problems")
   }
 )
 
@@ -87,10 +87,10 @@ scenario(
   result = "Each is an error, and the value is as it was.",
   code = {
     p <- misuse_type("f4")(x = 1, y = 2)
-    expect_error(names(p) <- c("y", "x"), class = "r8_error")
-    expect_error(length(p) <- 1L, class = "r8_error")
-    expect_error(p[1] <- list(5), class = "r8_error")
-    expect_error(p[[1]] <- 5, class = "r8_error")
+    expect_error(names(p) <- c("y", "x"), class = "r8_error_attr_set_of_value")
+    expect_error(length(p) <- 1L, class = "r8_error_attr_set_of_value")
+    expect_error(p[1] <- list(5), class = "r8_error_value_problems_argument")
+    expect_error(p[[1]] <- 5, class = "r8_error_not_by_name")
     expect_identical(as.list(p), list(x = 1, y = 2))
   }
 )
@@ -160,13 +160,12 @@ scenario(
     cutoff <- 50
     older <- function(x) r8filter(x, rule(age >= val(cutoff)))$score
     expect_identical(older(r), 3)
-    r$cutoff <- c(0, 0, 0)
+    r <- r8set(r, list(cutoff = c(0, 0, 0)))
     expect_identical(older(r), 3)
-    expect_error(r[score > 1, ], "rule(score > 1)", fixed = TRUE)
+    expect_error(r[score > 1, ], class = "r8_error_index_reads_column")
     expect_error(
       r8filter(r, rule(age >= limit)),
-      "write `val(limit)`",
-      fixed = TRUE
+      class = "r8_error_expression_problems"
     )
   }
 )
@@ -187,12 +186,15 @@ scenario(
       Doses <- declare_in("f14", {
         new_table_type(
           "Doses",
-          list(dose = option(type_double()), arm = type_character()),
-          rules = r
+          list(dose = type_option(type_double()), arm = type_character()),
+          rules = list(r)
         )
       })
       expect_identical(nrow(Doses(dose = c(1, NA), arm = c("a", "a"))), 2L)
-      expect_error(Doses(dose = NA_real_, arm = "b"), "arm = \"b\"")
+      expect_error(
+        Doses(dose = NA_real_, arm = "b"),
+        class = "r8_error_value_problems"
+      )
     }
   }
 )
@@ -202,7 +204,7 @@ scenario(
   "a calculation gives values that the type of its source does not admit",
   situation = "A user standardizes a column that is declared to be at least 0, takes the logarithm of another, which gives NaN, and computes a column from two.",
   risk = "The calculation is an error that the user did not expect, or its result keeps a range, a rule, or a unit that is not its own.",
-  result = "A calculation is R's, and its result keeps nothing of its source: under another name, it is a column without a range, a rule, or a unit. Where it replaces the declared column, the error says so, and gives another name and Raven(), whose replaced column has no unit.",
+  result = "A calculation is R's, and its result keeps nothing of its source: under another name, it is a column without a range, a rule, or a unit, whose doubles admit Inf and NaN as R's do, so the NaN of the logarithm is kept. Where a result replaces the declared column, the error says so, and gives another name and r8set() of a raven, whose replaced column has no unit.",
   code = {
     Patients <- declare_in("f15", {
       new_table_type(
@@ -213,28 +215,34 @@ scenario(
           auc = type_double(min = 0, max = 1, nan = TRUE)
         ),
         open = TRUE,
-        rules = rule(auc >= 0.5)
+        rules = list(rule(auc >= 0.5))
       )
     })
     # NaN is in no range, and a rule on it has no answer.
     p <- Patients(weight = c(60, 80), height = c(1.6, 1.8), auc = c(0.7, NaN))
     z <- (p$weight - mean(p$weight)) / sd(p$weight)
-    p$weight_z <- z
-    p$bmi <- p$weight / p$height^2
-    p$log_dose <- suppressWarnings(log(p$weight - 70))
+    p <- r8set(
+      p,
+      list(
+        weight_z = z,
+        bmi = p$weight / p$height^2,
+        log_dose = suppressWarnings(log(p$weight - 70))
+      )
+    )
+    expect_identical(p$log_dose, c(NaN, log(10)))
     expect_identical(r8columns(p)$unit, c("kg", "m", NA, NA, NA, NA))
-    expect_identical(is.nan(p$log_dose), c(TRUE, FALSE))
-    expect_error(
-      p$weight <- z,
-      "A transformed column takes another name, or Raven(x)",
+    expect_error(p$auc <- c(0.4, NaN), class = "r8_error_value_problems")
+    e <- expect_error(p$weight <- z, class = "r8_error_value_problems")
+    expect_match(
+      conditionMessage(e),
+      "r8set(r8to_raven(x), list(weight = value))",
       fixed = TRUE
     )
-    expect_error(p$auc <- c(0.4, NaN), "auc >= 0.5", fixed = TRUE)
-    r <- Raven(p)
-    r$weight <- z
+    r <- r8set(r8to_raven(p), list(weight = z))
+    expect_identical(r$weight, z)
     expect_identical(r8columns(r)$unit[1:2], c(NA, "m"))
     # A check, and a rule, for what is new.
-    expect_identical(r8validate(p$bmi, vec(type_double(min = 0))), p$bmi)
+    expect_identical(r8validate(p$bmi, type_vec(type_double(min = 0))), p$bmi)
     expect_identical(nrow(r8filter(p, rule(bmi > 24))), 1L)
   }
 )
@@ -244,18 +252,21 @@ scenario(
   "a function that a summary calls for each group is checked as a direct call",
   situation = "A user summarizes each ward's blood pressure with a trimmed mean of their own, where one ward has a missing reading, and writes the same summary with R's own mean(x, trim =).",
   risk = "The function receives cells that its declaration refuses, a missing cell is dropped without notice, or an R function runs with a meaning that the expression does not show.",
-  result = "The function is called once for each group with the group's cells and checked as each direct call is: a missing cell is the call's error, with the ward, and a function of option() cells receives it. An R function that is not a typed function is refused, with new_function().",
+  result = "The function is called once for each group with the group's cells and checked as each direct call is: a missing cell is the call's error, with the ward, and a function of type_option() cells receives it. An R function that is not a typed function is refused, with new_function().",
   code = {
     trimmed <- new_function(
       "trimmed",
-      function(v = arg_vec(type_double()), trim = arg_double(default = 0.1)) {
+      function(
+        v = arg(type_vec(type_double())),
+        trim = arg(type_double(), 0.1)
+      ) {
         mean(v, trim = trim)
       },
       return_type = type_double()
     )
     counted <- new_function(
       "counted",
-      function(v = arg_vec(option(type_double()))) sum(!is.na(v)),
+      function(v = arg(type_vec(type_option(type_double())))) sum(!is.na(v)),
       return_type = type_integer()
     )
     v <- Raven(
@@ -264,9 +275,7 @@ scenario(
     )
     e <- expect_error(
       r8summarize(v, list(sbp = calc(trimmed(sbp))), by = "ward"),
-      "in the group ward = \"ICU\"",
-      fixed = TRUE,
-      class = "r8_value_error"
+      class = "r8_error_calc_call_failed"
     )
     expect_s3_class(e$parent, "r8_argument_error")
     s <- r8summarize(
@@ -281,8 +290,115 @@ scenario(
     )
     expect_error(
       calc(stats::weighted.mean(sbp, trim = 0.1)),
-      "is an R function",
-      class = "r8_declaration_error"
+      class = "r8_error_calc_r_function"
     )
+  }
+)
+
+scenario(
+  "F17",
+  "tables of genomic ranges on different sequences bind into one",
+  situation = "A user holds the ranges of two experiments in a table type whose column seqnames is type_factor_open(), as Bioconductor's GRanges holds its sequence names. One experiment covers chr1 and chr2, the other chr3 and chr1, and the user binds them with rbind().",
+  risk = "The bind is refused, or the codes of the second table are read against the levels of the first, so a range on chr3 reads as one on chr1.",
+  result = "The bind combines the levels as c() of two GRanges does: the first table's levels, then each new level in the order it appears. Every range keeps its sequence name. A column of fixed levels, such as the strand, keeps its type; an ordered column of open levels whose levels differ is refused, and the refusal names both sets of levels.",
+  code = {
+    Ranges <- declare_in("f17", {
+      new_table_type(
+        "Ranges",
+        list(
+          seqnames = type_factor_open(),
+          start = type_integer(min = 1L),
+          strand = type_factor(levels = c("+", "-", "*"))
+        )
+      )
+    })
+    strand <- function(x) factor(x, levels = c("+", "-", "*"))
+    first <- Ranges(
+      seqnames = factor(c("chr1", "chr2", "chr1")),
+      start = c(100L, 200L, 300L),
+      strand = strand(c("+", "-", "+"))
+    )
+    second <- Ranges(
+      seqnames = factor(c("chr3", "chr1"), levels = c("chr3", "chr1")),
+      start = c(50L, 400L),
+      strand = strand(c("*", "-"))
+    )
+    both <- rbind(first, second)
+    expect_identical(levels(both$seqnames), c("chr1", "chr2", "chr3"))
+    expect_identical(
+      as.character(both$seqnames),
+      c(as.character(first$seqnames), as.character(second$seqnames))
+    )
+    expect_identical(both$strand, strand(c("+", "-", "+", "*", "-")))
+    expect_identical(
+      levels(rbind(second, first)$seqnames),
+      c("chr3", "chr1", "chr2")
+    )
+  }
+)
+
+scenario(
+  "F18",
+  "a date-time keeps the zone that its type states",
+  situation = "A trial records the time of each dose in Tokyo in a struct whose field is type_posixct(zone = \"Asia/Tokyo\"). A colleague in New York gives a time that their session read in its own zone, and another gives a time without a zone.",
+  risk = "The time is stored in another zone, read back as another day, or depends on the zone of the session that reads it.",
+  result = "A time in Tokyo is stored and read back identical. A time in another zone, or without one, is refused, and the refusal names both zones. type_posixct() states a zone that is unset, R's \"\", and type_posixct_open() takes a time in any zone and keeps its zone and its instant.",
+  code = {
+    Dose <- declare_in("f18", {
+      new_struct(
+        "Dose",
+        fields = list(
+          at = type_posixct(zone = "Asia/Tokyo"),
+          logged = type_option(type_posixct_open())
+        )
+      )
+    })
+    tokyo <- as.POSIXct("2026-03-01 09:00:00", tz = "Asia/Tokyo")
+    d <- Dose(at = tokyo)
+    expect_identical(d$at, tokyo)
+    expect_identical(format(d$at), "2026-03-01 09:00:00")
+    new_york <- as.POSIXct("2026-02-28 19:00:00", tz = "America/New_York")
+    expect_identical(as.numeric(new_york), as.numeric(tokyo))
+    e <- expect_error(Dose(at = new_york), class = "r8_error_value_problems")
+    expect_match(conditionMessage(e), "\"Asia/Tokyo\"", fixed = TRUE)
+    expect_match(conditionMessage(e), "\"America/New_York\"", fixed = TRUE)
+    expect_error(
+      Dose(at = .POSIXct(as.numeric(tokyo))),
+      class = "r8_error_value_problems"
+    )
+    logged <- Dose(at = tokyo, logged = new_york)$logged
+    expect_identical(attr(logged, "tzone"), "America/New_York")
+    expect_identical(as.numeric(logged), as.numeric(new_york))
+  }
+)
+
+scenario(
+  "F27",
+  "a saved table whose levels or zone were edited does not load",
+  situation = "A user saves a raven of visits whose `arm` is a factor of the levels placebo and drug and whose `seen` is in UTC; the file is later edited, or written by code that changed the vectors' attributes without the table's types.",
+  risk = "The table loads with levels in another order, or with times in another zone, while its types state the original ones, so a model fitted on it predicts with other codes, or a later write is checked against a type other than the one the vectors hold.",
+  result = "readRDS() refuses the value and names the column, what its vector holds, and what its type states. The cells are not read at the load; r8validate() checks them against the stored types and the rules.",
+  code = {
+    visits <- r8to_raven(data.frame(
+      arm = factor(c("placebo", "drug"), levels = c("placebo", "drug")),
+      seen = .POSIXct(c(0, 86400), tz = "UTC")
+    ))
+    text <- rawToChar(serialize(visits, NULL, ascii = TRUE))
+    # Each level is its flags, its length, and its text.
+    swapped <- sub(
+      "\n7\nplacebo\n([0-9]+)\n4\ndrug\n",
+      "\n4\ndrug\n\\1\n7\nplacebo\n",
+      text
+    )
+    expect_false(identical(swapped, text))
+    expect_error(
+      unserialize(charToRaw(swapped)),
+      paste0(
+        "column `arm` holds a factor of the levels \"drug\", \"placebo\", ",
+        "and its type is a factor of the levels \"placebo\", \"drug\""
+      ),
+      fixed = TRUE
+    )
+    expect_true(r8equal(unserialize(charToRaw(text)), visits))
   }
 )

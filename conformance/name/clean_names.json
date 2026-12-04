@@ -1,0 +1,478 @@
+{
+  "$corpus": 1,
+  "description": "The clean names of a table's columns (`rtemis_r8::name::clean`): words, the transliteration of letters, symbols, reserved words, collisions, the six styles, and the names of another table.",
+  "cases": [
+    {
+      "id": "words-at-symbols-and-spaces",
+      "op": "clean_names",
+      "input": {
+        "names": [
+          "Age (years)",
+          "Weight, kg",
+          "sbp-mmHg"
+        ]
+      },
+      "options": {
+        "style": "snake"
+      },
+      "expect": {
+        "names": [
+          "age_years",
+          "weight_kg",
+          "sbp_mm_hg"
+        ]
+      }
+    },
+    {
+      "id": "words-at-case-and-acronyms",
+      "op": "clean_names",
+      "input": {
+        "names": [
+          "HTTPCode",
+          "iPhone",
+          "COVID19Cases",
+          "Q17b"
+        ]
+      },
+      "options": {
+        "style": "snake"
+      },
+      "expect": {
+        "names": [
+          "http_code",
+          "i_phone",
+          "covid19_cases",
+          "q17b"
+        ]
+      }
+    },
+    {
+      "id": "symbols-as-words",
+      "op": "clean_names",
+      "input": {
+        "names": [
+          "% fat",
+          "# visits",
+          "R&D",
+          "C++"
+        ]
+      },
+      "options": {
+        "style": "snake"
+      },
+      "expect": {
+        "names": [
+          "percent_fat",
+          "number_visits",
+          "r_and_d",
+          "c_plus_plus"
+        ]
+      }
+    },
+    {
+      "id": "icao-letters",
+      "description": "ICAO Doc 9303 letters: a capital of two letters is capitalized before a lowercase letter; the second Ärzte collides.",
+      "op": "clean_names",
+      "input": {
+        "names": [
+          "Größe",
+          "Ärzte",
+          "ÄRZTE",
+          "Ångström",
+          "Œuvre",
+          "Þing",
+          "Łódź",
+          "Straße"
+        ]
+      },
+      "options": {
+        "style": "snake"
+      },
+      "expect": {
+        "names": [
+          "groesse",
+          "aerzte",
+          "aerzte_2",
+          "aangstroem",
+          "oeuvre",
+          "thing",
+          "lodz",
+          "strasse"
+        ]
+      }
+    },
+    {
+      "id": "decomposed-letters",
+      "op": "clean_names",
+      "input": {
+        "names": [
+          "Ärzte",
+          "café"
+        ]
+      },
+      "options": {
+        "style": "snake"
+      },
+      "expect": {
+        "names": [
+          "aerzte",
+          "cafe"
+        ]
+      },
+      "description": "A name in decomposed form: a base letter and its combining mark."
+    },
+    {
+      "id": "diacritics-stripped",
+      "op": "clean_names",
+      "input": {
+        "names": [
+          "café",
+          "naïve",
+          "Señor",
+          "Dvořák",
+          "ﬁle",
+          "Ｆｕｌｌ"
+        ]
+      },
+      "options": {
+        "style": "snake"
+      },
+      "expect": {
+        "names": [
+          "cafe",
+          "naive",
+          "senor",
+          "dvorak",
+          "file",
+          "full"
+        ]
+      }
+    },
+    {
+      "id": "other-scripts-dropped",
+      "description": "A name of another script alone has no words: `x` and its position.",
+      "op": "clean_names",
+      "input": {
+        "names": [
+          "Ελληνικά name",
+          "名前",
+          "имя"
+        ]
+      },
+      "options": {
+        "style": "snake"
+      },
+      "expect": {
+        "names": [
+          "name",
+          "x_2",
+          "x_3"
+        ]
+      }
+    },
+    {
+      "id": "leading-digit",
+      "op": "clean_names",
+      "input": {
+        "names": [
+          "2nd visit",
+          "1"
+        ]
+      },
+      "options": {
+        "style": "snake"
+      },
+      "expect": {
+        "names": [
+          "x2nd_visit",
+          "x1"
+        ]
+      }
+    },
+    {
+      "id": "reserved-words",
+      "description": "A reserved word of R, Rust, Python, or ECMAScript, in the style's case, takes `_`.",
+      "op": "clean_names",
+      "input": {
+        "names": [
+          "if",
+          "function",
+          "class",
+          "TRUE",
+          "NA"
+        ]
+      },
+      "options": {
+        "style": "snake"
+      },
+      "expect": {
+        "names": [
+          "if_",
+          "function_",
+          "class_",
+          "true_",
+          "na"
+        ]
+      }
+    },
+    {
+      "id": "reserved-after-case",
+      "op": "clean_names",
+      "input": {
+        "names": [
+          "true",
+          "none",
+          "self"
+        ]
+      },
+      "options": {
+        "style": "pascal"
+      },
+      "expect": {
+        "names": [
+          "True_",
+          "None_",
+          "Self_"
+        ]
+      }
+    },
+    {
+      "id": "collisions-in-column-order",
+      "description": "A name already clean keeps its own; the others take numbers in column order.",
+      "op": "clean_names",
+      "input": {
+        "names": [
+          "Age",
+          "age",
+          "AGE",
+          "Age!"
+        ]
+      },
+      "options": {
+        "style": "snake"
+      },
+      "expect": {
+        "names": [
+          "age_2",
+          "age",
+          "age_3",
+          "age_4"
+        ]
+      }
+    },
+    {
+      "id": "six-styles-snake",
+      "op": "clean_names",
+      "input": {
+        "names": [
+          "Age in Years",
+          "HTTP code"
+        ]
+      },
+      "options": {
+        "style": "snake"
+      },
+      "expect": {
+        "names": [
+          "age_in_years",
+          "http_code"
+        ]
+      }
+    },
+    {
+      "id": "six-styles-camel",
+      "op": "clean_names",
+      "input": {
+        "names": [
+          "Age in Years",
+          "HTTP code"
+        ]
+      },
+      "options": {
+        "style": "camel"
+      },
+      "expect": {
+        "names": [
+          "ageInYears",
+          "httpCode"
+        ]
+      }
+    },
+    {
+      "id": "six-styles-pascal",
+      "op": "clean_names",
+      "input": {
+        "names": [
+          "Age in Years",
+          "HTTP code"
+        ]
+      },
+      "options": {
+        "style": "pascal"
+      },
+      "expect": {
+        "names": [
+          "AgeInYears",
+          "HttpCode"
+        ]
+      }
+    },
+    {
+      "id": "six-styles-upper-snake",
+      "op": "clean_names",
+      "input": {
+        "names": [
+          "Age in Years",
+          "HTTP code"
+        ]
+      },
+      "options": {
+        "style": "upper_snake"
+      },
+      "expect": {
+        "names": [
+          "AGE_IN_YEARS",
+          "HTTP_CODE"
+        ]
+      }
+    },
+    {
+      "id": "six-styles-sentence",
+      "op": "clean_names",
+      "input": {
+        "names": [
+          "Age in Years",
+          "HTTP code"
+        ]
+      },
+      "options": {
+        "style": "sentence"
+      },
+      "expect": {
+        "names": [
+          "Age_in_years",
+          "Http_code"
+        ]
+      }
+    },
+    {
+      "id": "six-styles-title",
+      "op": "clean_names",
+      "input": {
+        "names": [
+          "Age in Years",
+          "HTTP code"
+        ]
+      },
+      "options": {
+        "style": "title"
+      },
+      "expect": {
+        "names": [
+          "Age_In_Years",
+          "Http_Code"
+        ]
+      }
+    },
+    {
+      "id": "clean-names-stay",
+      "description": "A clean name of the style, numbered or not, is its own clean name, so that a second cleaning changes nothing.",
+      "op": "clean_names",
+      "input": {
+        "names": [
+          "ageInYears",
+          "ageInYears_2",
+          "x1"
+        ]
+      },
+      "options": {
+        "style": "camel"
+      },
+      "expect": {
+        "names": [
+          "ageInYears",
+          "ageInYears_2",
+          "x1"
+        ]
+      }
+    },
+    {
+      "id": "numbers-in-camel",
+      "op": "clean_names",
+      "input": {
+        "names": [
+          "a b",
+          "A B"
+        ]
+      },
+      "options": {
+        "style": "camel"
+      },
+      "expect": {
+        "names": [
+          "aB",
+          "aB_2"
+        ]
+      }
+    },
+    {
+      "id": "like-takes-names-and-source-names",
+      "description": "A column takes the name of `like` that equals its name or its source name; the others are cleaned and numbered after the names of `like`.",
+      "op": "clean_names",
+      "input": {
+        "names": [
+          "Sex",
+          "Age (y)",
+          "sex",
+          "BMI"
+        ],
+        "like": [
+          {
+            "name": "age",
+            "source_name": "Age (y)"
+          },
+          {
+            "name": "sex"
+          }
+        ]
+      },
+      "options": {
+        "style": "snake"
+      },
+      "expect": {
+        "names": [
+          "sex_2",
+          "age",
+          "sex",
+          "bmi"
+        ]
+      }
+    },
+    {
+      "id": "like-names-never-move",
+      "description": "`weight` belongs to the column of `like` whose source name is `Weight kg`, so `Weight` is numbered.",
+      "op": "clean_names",
+      "input": {
+        "names": [
+          "Weight",
+          "Height"
+        ],
+        "like": [
+          {
+            "name": "weight",
+            "source_name": "Weight kg"
+          }
+        ]
+      },
+      "options": {
+        "style": "snake"
+      },
+      "expect": {
+        "names": [
+          "weight_2",
+          "height"
+        ]
+      }
+    }
+  ]
+}

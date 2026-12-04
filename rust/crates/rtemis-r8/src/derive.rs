@@ -705,6 +705,8 @@ pub struct Constraints {
     pub min_length: Option<u64>,
     pub max_length: Option<u64>,
     pub unique: bool,
+    pub whole_doubles: bool,
+    pub integers: bool,
 }
 
 /// An integer bound of a constraint: a whole number in the integer range.
@@ -779,11 +781,19 @@ pub fn constrain(mut ft: FieldType, c: Constraints, filled: bool) -> Result<Fiel
         || c.max.is_some()
         || c.exclusive_min.is_some()
         || c.exclusive_max.is_some();
-    match scalar(&mut ft) {
+    let target = scalar(&mut ft);
+    if c.whole_doubles && !matches!(target, FieldType::Integer(_)) {
+        return Err("`whole_doubles` applies to an integer field".to_string());
+    }
+    if c.integers && !matches!(target, FieldType::Double(_)) {
+        return Err("`integers` applies to a double field".to_string());
+    }
+    match target {
         FieldType::Double(d) => {
             if c.pattern.is_some() {
                 return Err("`pattern` applies to a String field".to_string());
             }
+            d.integers |= c.integers;
             if c.min.is_some() || c.exclusive_min.is_some() {
                 d.lower = bound(c.min, c.exclusive_min, ("min", "exclusive_min"))?;
             }
@@ -799,6 +809,7 @@ pub fn constrain(mut ft: FieldType, c: Constraints, filled: bool) -> Result<Fiel
                     "`pattern`, `infinite`, and `nan` do not apply to an integer field".to_string(),
                 );
             }
+            i.whole_doubles |= c.whole_doubles;
             if c.min.is_some() || c.exclusive_min.is_some() {
                 i.lower = bound(
                     int_bound(c.min, "min")?,

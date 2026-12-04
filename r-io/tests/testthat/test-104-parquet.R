@@ -8,7 +8,12 @@
 fixture <- function(name) testthat::test_path("fixtures", name)
 
 test_that("a Parquet file of arrow reads as the types it stores", {
-  x <- r8read_table(fixture("arrow_zstd.parquet"))
+  # The column `d` holds NaN, which a declared type admits.
+  t <- R8::type_table(
+    columns = list(d = R8::type_option(R8::type_double(nan = TRUE))),
+    open = TRUE
+  )
+  x <- r8read_table(fixture("arrow_zstd.parquet"), t, verbosity = 0L)
   expect_s3_class(x, "r8_table")
   df <- R8::r8to_data_frame(x)
   expect_identical(df$i, c(1L, NA, 3L))
@@ -21,23 +26,33 @@ test_that("a Parquet file of arrow reads as the types it stores", {
   expect_identical(df$f, c("lo", "hi", NA))
   expect_identical(df$i64, c(1L, 2L, NA))
   expect_identical(df$big, c(2^40, 1, 2))
-  ts <- as.POSIXct("2020-01-31 10:00:00", tz = "UTC")
-  expect_identical(df$ts, ts + c(0, NA, 0.5))
-  # A timestamp without a zone is the clock reading of `time_zone`.
-  expect_identical(df$naive[[1L]], ts)
+  # A timestamp adjusted to UTC is an instant whose zone is unset.
+  ts <- .POSIXct(
+    as.numeric(as.POSIXct("2020-01-31 10:00:00", tz = "UTC")),
+    tz = ""
+  )
+  expect_identical(df$ts, .POSIXct(as.numeric(ts) + c(0, NA, 0.5), tz = ""))
+  # A timestamp not adjusted to UTC is a civil date-time, and the clock reading
+  # of `time_zone` where it is given.
+  expect_identical(df$naive[[1L]], R8::r8as_civil("2020-01-31 10:00:00"))
   ny <- r8read_table(
     fixture("arrow_zstd.parquet"),
-    time_zone = "America/New_York"
+    t,
+    time_zone = "America/New_York",
+    verbosity = 0L
   )
-  expect_identical(R8::r8to_data_frame(ny)$naive[[1L]], ts + 5 * 3600)
+  expect_identical(
+    R8::r8to_data_frame(ny)$naive[[1L]],
+    .POSIXct(as.numeric(ts) + 5 * 3600, tz = "America/New_York")
+  )
 })
 
 test_that("a value of another type is reported by its text and recoded", {
   T <- R8::new_table_type(
     "Counts",
     columns = list(
-      d = R8::option(R8::type_integer()),
-      dec = R8::option(R8::type_integer())
+      d = R8::type_option(R8::type_integer()),
+      dec = R8::type_option(R8::type_integer())
     ),
     open = TRUE
   )
@@ -56,7 +71,8 @@ test_that("a value of another type is reported by its text and recoded", {
     fixture("arrow_zstd.parquet"),
     T,
     recode_in = list(d = c("1.5" = 2L), dec = c("1.25" = 1L)),
-    na_strings_in = list(d = "NaN")
+    na_strings_in = list(d = "NaN"),
+    verbosity = 0L
   )
   expect_identical(x$d, c(2L, NA, NA))
   expect_identical(x$dec, c(1L, NA, 3L))
@@ -65,12 +81,15 @@ test_that("a value of another type is reported by its text and recoded", {
 })
 
 test_that("decimals and clock readings of duckdb read", {
-  df <- R8::r8to_data_frame(r8read_table(fixture("duck_flat.parquet")))
+  df <- R8::r8to_data_frame(r8read_table(
+    fixture("duck_flat.parquet"),
+    verbosity = 0L
+  ))
   expect_identical(df$dec, c(2.5, -0.01))
   expect_identical(df$d0, c(7L, NA))
   expect_identical(
     df$ts,
-    as.POSIXct(c("2020-01-01 10:00:00", NA), tz = "UTC")
+    R8::r8as_civil(c("2020-01-01 10:00:00", NA))
   )
 })
 
@@ -91,9 +110,14 @@ test_that("what a Parquet file cannot hold, and the arguments of CSV, are refuse
     "r8_argument_error"
   )
   refuses(
-    r8read_table(fixture("duck_flat.parquet"), time_zone = "Mars/Olympus"),
-    "\"Mars/Olympus\" is not one",
+    r8read_table(fixture("duck_flat.parquet"), na_quoted = FALSE),
+    "`na_quoted` is an argument of a CSV or TSV file",
     "r8_argument_error"
+  )
+  refuses(
+    r8read_table(fixture("duck_flat.parquet"), time_zone = "Mars/Olympus"),
+    "`time_zone` names no time zone.",
+    "r8_error_time_zone_unknown"
   )
   f <- file_of("a,b", "1,2")
   refuses(
@@ -109,7 +133,7 @@ test_that("a CSV date-time without an offset is the clock reading of the zone", 
     "2024-06-01 08:15:00",
     "2024-03-10 02:30:00"
   )
-  utc <- r8read_table(f)$at
+  utc <- r8read_table(f, time_zone = "UTC", verbosity = 0L)$at
   expect_identical(
     utc,
     as.POSIXct(c("2024-06-01 08:15:00", "2024-03-10 02:30:00"), tz = "UTC")
@@ -125,14 +149,16 @@ test_that("a CSV date-time without an offset is the clock reading of the zone", 
 
 test_that("nanoparquet reads what R8.io writes", {
   skip_if_not_installed("nanoparquet")
-  x <- R8::Raven(
-    l = c(TRUE, NA),
-    i = c(1L, NA),
-    d = c(NaN, NA),
-    s = c("", NA),
-    f = factor(c("b", NA), c("a", "b")),
-    u = as.Date(c("2020-01-31", NA)),
-    t = as.POSIXct(c("2020-01-31 10:00:00.25", NA), tz = "UTC")
+  x <- R8::r8to_raven(
+    data.frame(
+      l = c(TRUE, NA),
+      i = c(1L, NA),
+      d = c(NaN, NA),
+      s = c("", NA),
+      f = factor(c("b", NA), c("a", "b")),
+      u = as.Date(c("2020-01-31", NA)),
+      t = as.POSIXct(c("2020-01-31 10:00:00.25", NA), tz = "UTC")
+    )
   )
   f <- tempfile(fileext = ".parquet")
   on.exit(unlink(f))
@@ -145,4 +171,20 @@ test_that("nanoparquet reads what R8.io writes", {
   expect_identical(y$f, c("b", NA))
   expect_equal(y$u, as.Date(c("2020-01-31", NA)))
   expect_equal(as.numeric(y$t), as.numeric(x$t))
+})
+
+test_that("a string of a Parquet file is a text, and its nulls are missing", {
+  skip_if_not_installed("nanoparquet")
+  write <- getExportedValue("nanoparquet", "write_parquet")
+  f <- tempfile(fileext = ".parquet")
+  on.exit(unlink(f))
+  write(data.frame(s = c("", "NA", NA, "NULL", "x")), f)
+  expect_identical(
+    r8read_table(f, verbosity = 0L)$s,
+    c("", "NA", NA, "NULL", "x")
+  )
+  expect_identical(
+    r8read_table(f, na_strings = c("", "NA", "NULL"), verbosity = 0L)$s,
+    c("", "NA", NA, NA, "x")
+  )
 })

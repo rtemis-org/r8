@@ -136,12 +136,45 @@ fn yes() -> bool {
     true
 }
 
+/// The name of a declared column, any name of a column
+/// ([`crate::name::is_column_name`]), in place of the identifier of a field.
+struct ColumnName(Name);
+
+impl Serialize for ColumnName {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        self.0.serialize(s)
+    }
+}
+
+impl<'de> Deserialize<'de> for ColumnName {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        let s = String::deserialize(d)?;
+        Name::column(s)
+            .map(ColumnName)
+            .map_err(serde::de::Error::custom)
+    }
+}
+
+#[cfg(feature = "schema")]
+impl schemars::JsonSchema for ColumnName {
+    fn schema_name() -> std::borrow::Cow<'static, str> {
+        "ColumnName".into()
+    }
+    fn json_schema(_: &mut schemars::SchemaGenerator) -> schemars::Schema {
+        schemars::json_schema!({
+            "description": "The name of a column: not empty, not beginning with `$`, and without a control character.",
+            "type": "string",
+            "pattern": "^[^$\\u0000-\\u001f\\u007f-\\u009f][^\\u0000-\\u001f\\u007f-\\u009f]*$"
+        })
+    }
+}
+
 /// The JSON form of a [`ColumnDef`].
 #[derive(Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 struct ColumnJson {
-    name: Name,
+    name: ColumnName,
     #[serde(rename = "type")]
     ty: FieldType,
     #[serde(
@@ -175,7 +208,7 @@ impl Serialize for ColumnDef {
     fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
         let f = &self.field;
         ColumnJson {
-            name: f.name.clone(),
+            name: ColumnName(f.name.clone()),
             ty: f.ty.clone(),
             default: f.default.clone(),
             description: f.description.clone(),
@@ -194,7 +227,7 @@ impl<'de> Deserialize<'de> for ColumnDef {
         let c = ColumnJson::deserialize(d)?;
         Ok(ColumnDef {
             field: FieldDef {
-                name: c.name,
+                name: c.name.0,
                 ty: c.ty,
                 default: c.default,
                 description: c.description,
@@ -417,8 +450,8 @@ pub struct StructDef {
     pub extensions: BTreeMap<String, Value>,
 }
 
-/// `new_table()`: a table, whose values hold their columns, each a vector of
-/// the cells of one type, all of one length.
+/// `new_table_type()`: a table type, whose values hold their columns, each a
+/// vector of the cells of one type, all of one length.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
@@ -566,6 +599,10 @@ pub struct Param {
     /// The parameter's description.
     #[serde(default, skip_serializing_if = "str::is_empty")]
     pub description: Box<str>,
+    /// The earlier parameter, of a table type or of `dyn(R8::Table)`, whose
+    /// columns this parameter's strings name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub columns_of: Option<Box<str>>,
 }
 
 /// A parameter's default written in a host's language, such as R's
@@ -613,6 +650,7 @@ impl From<Param> for ParamDef {
             && p.host_default.is_none()
             && p.compute.is_none()
             && p.description.is_empty()
+            && p.columns_of.is_none()
         {
             ParamDef::Name(p.name)
         } else {
@@ -867,17 +905,110 @@ pub enum TypeRef {
         /// The class system.
         system: ClassSystem,
     },
+    /// An object of a base kind of the host, without a class: a vector, a
+    /// matrix, or an array of a storage type, as a field type writes it.
+    Base {
+        /// The shape.
+        shape: BaseShape,
+        /// The storage type of the elements; `None` for any.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        element: Option<BaseElement>,
+    },
     /// Any value: a dispatched position that an impl does not specialize.
     Any,
 }
 
+/// The shape of an object of a base kind, by its `dim`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum BaseShape {
+    /// Without `dim`.
+    Vector,
+    /// With a `dim` of two.
+    Matrix,
+    /// With a `dim` of one or of more than two.
+    Array,
+}
+
+/// The storage type of the elements of an object of a base kind, of a
+/// scalar field type.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum BaseElement {
+    /// Logical values.
+    Logical,
+    /// Integers.
+    Integer,
+    /// Doubles.
+    Double,
+    /// Strings.
+    Character,
+    /// Bytes.
+    Raw,
+}
+
+impl BaseElement {
+    /// Every storage type, in the order of this enum.
+    pub const ALL: [BaseElement; 5] = [
+        BaseElement::Logical,
+        BaseElement::Integer,
+        BaseElement::Double,
+        BaseElement::Character,
+        BaseElement::Raw,
+    ];
+
+    /// The storage type's name, as a field type's kind and the host's type
+    /// name write it: `double`.
+    pub fn name(self) -> &'static str {
+        match self {
+            BaseElement::Logical => "logical",
+            BaseElement::Integer => "integer",
+            BaseElement::Double => "double",
+            BaseElement::Character => "character",
+            BaseElement::Raw => "raw",
+        }
+    }
+
+    /// The storage type of the name `name` ([`BaseElement::name`]).
+    pub fn from_name(name: &str) -> Option<BaseElement> {
+        BaseElement::ALL.into_iter().find(|e| e.name() == name)
+    }
+}
+
+impl BaseShape {
+    /// The shape's name: `vector`, `matrix`, or `array`.
+    pub fn name(self) -> &'static str {
+        match self {
+            BaseShape::Vector => "vector",
+            BaseShape::Matrix => "matrix",
+            BaseShape::Array => "array",
+        }
+    }
+
+    /// The shape of an object whose `dim` has `dims` elements.
+    pub fn of_dims(dims: usize) -> BaseShape {
+        match dims {
+            0 => BaseShape::Vector,
+            2 => BaseShape::Matrix,
+            _ => BaseShape::Array,
+        }
+    }
+}
+
 impl std::fmt::Display for TypeRef {
-    /// The qualified name of an R8 type, the class name of a host class, or
+    /// The qualified name of an R8 type, the class name of a host class, a
+    /// base kind in the notation of types (`vector of double`, `matrix`), or
     /// `any`.
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             TypeRef::Named { name } => write!(f, "{name}"),
             TypeRef::HostClass { class, .. } => f.write_str(class),
+            TypeRef::Base { shape, element } => match element {
+                Some(e) => write!(f, "{} of {}", shape.name(), e.name()),
+                None => f.write_str(shape.name()),
+            },
             TypeRef::Any => f.write_str("any"),
         }
     }

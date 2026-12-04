@@ -18,7 +18,7 @@ labs_type <- function() {
     columns = list(
       mrn = R8::column(R8::type_character(), unique = TRUE),
       age = R8::type_integer(min = 0L, max = 120L),
-      seen = R8::option(R8::type_date()),
+      seen = R8::type_option(R8::type_date()),
       stage = R8::type_factor(c("I", "II")),
       lab = R8::type_double(min = 0)
     ),
@@ -36,4 +36,9 @@ labs_lines <- c(
 
 refuses <- function(expr, text, class = "r8_value_error") {
   testthat::expect_error(expr, text, fixed = TRUE, class = class)
+}
+
+# Two field types are the same type: R8 writes them alike.
+same_type <- function(actual, expected) {
+  expect_identical(format(actual), format(expected))
 }

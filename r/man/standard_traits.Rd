@@ -7,6 +7,8 @@
 \alias{Shape}
 \alias{PartialOrd}
 \alias{Print}
+\alias{Tabular}
+\alias{Table}
 \alias{r8partial_cmp}
 \alias{From}
 \title{Standard traits}
@@ -20,6 +22,10 @@ Shape
 PartialOrd
 
 Print
+
+Tabular
+
+Table
 
 r8partial_cmp(x, y)
 
@@ -64,6 +70,23 @@ invisibly; \code{format()} keeps the \code{Display} text.
 \item \code{Shape}: \code{dim(x)}; \code{nrow()} and \code{ncol()} follow.
 }
 
+Two are R8's own:
+\itemize{
+\item \code{Tabular}: \code{columns(x)}, the columns of \code{x}, a named list of vectors of
+one length. R8 implements it for every table type and for
+\code{host_class("data.frame")}, whose class tibbles and data.tables hold;
+another package implements it for a class of its own. \code{\link[=r8to_raven]{r8to_raven()}},
+\code{\link[=r8check]{r8check()}}, and \code{\link[=r8convert]{r8convert()}} to a table type take a value of any
+implementor, and a parameter of \code{type_dyn(Tabular)} takes an object of a class
+with an impl. A list has no impl: \code{do.call(Raven, cols)} takes a named
+list of columns.
+\item \code{Table}: no method; a value of a table type of \code{\link[=new_table_type]{new_table_type()}}. R8
+implements it for every table type, and no other package implements it,
+so a parameter of \code{type_dyn(Table)} takes a value of any table and no
+data frame. arrow also exports \code{Table}; with both packages attached, write
+\code{arrow::Table} for arrow's.
+}
+
 Every type has, without an impl, the behavior of Rust's \code{PartialEq}
 (\code{==} and \code{r8equal()}), \code{Hash} (\code{r8hash()}, the hash of the canonical
 form), \code{Serialize} and \code{Deserialize} (\code{r8to_json()} and
@@ -76,7 +99,7 @@ op <- options(r8.namespace = "demo")
 Money <- new_struct("Money", fields = list(cents = type_integer()))
 impl(Display, Money, methods = list(format = function(x, ...) sprintf("$\%.2f", x$cents / 100)))
 impl(PartialOrd, Money, methods = list(partial_cmp = function(x, y) sign(x$cents - y$cents)))
-impl(From("numeric"), Money, methods = list(
+impl(From(type_vec(type_double())), Money, methods = list(
   from = function(x) Money(cents = as.integer(round(x * 100)))
 ))
 m <- r8convert(1.5, Money)

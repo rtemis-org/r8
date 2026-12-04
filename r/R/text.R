@@ -189,19 +189,21 @@ stack_parts <- function(parts) {
 # %% r8span ----
 #' Text with a role
 #'
-#' Marks text with a role, which the theme styles: `r8span()` makes one line
-#' of one span, which `r8text()` joins with other text and `c()` stacks.
+#' Marks text with a role, which the theme styles: `r8span()` makes a line of
+#' one span for each line of `text`, which `r8text()` joins with other text and
+#' `c()` stacks.
 #' Text output names roles, never colors, so the theme restyles every
 #' encoding: ANSI, HTML, and markdown, which keeps `strong` and `emphasis`.
 #'
 #' The roles are `bracket`, `type_name`, `variant`, `field_name`, `scalar`,
-#' `summary`, `user_text`, `strong`, `emphasis`, `muted`, `highlight`, and
-#' `plain`, and the roles of base-type names after rtemislive's column types:
+#' `summary`, `user_text`, `strong`, `emphasis`, `muted`, `highlight`,
+#' `dispatch` (the parameters that a generic dispatches on), and `plain`, and
+#' the roles of base-type names after rtemislive's column types:
 #' `type_number` (double), `type_integer`, `type_categorical` (factor),
-#' `type_string` (character), `type_boolean` (logical), `type_datetime` (Date
-#' and POSIXct), and `type_other`.
+#' `type_string` (character), `type_boolean` (logical), `type_datetime` (Date,
+#' POSIXct, and r8_civil_datetime), and `type_other`.
 #'
-#' @param text Character: One string, without line breaks.
+#' @param text Character: One string; a line break starts a line.
 #' @param role Character: The role.
 #'
 #' @return An `r8_text` object: a character vector of plain lines, with the
@@ -214,32 +216,12 @@ stack_parts <- function(parts) {
 #' r8text("GBM ", r8span("trained", "highlight"), " in 12 s")
 r8span <- function(text, role) {
   if (!is.character(text) || length(text) != 1L || is.na(text)) {
-    r8_abort("`text` is one string.", class = "r8_text_error")
-  }
-  if (grepl("\n", text, fixed = TRUE)) {
-    r8_abort(
-      "`text` holds a line break; stack lines with c().",
-      class = "r8_text_error"
-    )
+    argument_value(text, "text", "string")
   }
   if (!is.character(role) || length(role) != 1L || !role %in% r8_roles()) {
-    r8_abort(
-      "`role` is one of ",
-      paste0("\"", r8_roles(), "\"", collapse = ", "),
-      ".",
-      class = "r8_text_error"
-    )
+    argument_value(role, "role", "role")
   }
-  n <- nchar(text)
-  styled <- n > 0L && role != "plain"
-  new_r8_text(list(
-    lines = text,
-    line = if (styled) 1L else integer(),
-    start = if (styled) 1L else integer(),
-    end = if (styled) n else integer(),
-    role = if (styled) role else character(),
-    depth = 0L
-  ))
+  new_r8_text(r8_span_text(text, role))
 } # /R8::r8span
 
 
@@ -343,7 +325,7 @@ display_impl <- function(x) {
 #'
 #' @keywords internal
 #' @noRd
-value_text <- function(x, summary = NULL) {
+value_text <- function(x, summary = NULL, style = NULL) {
   if (!is_value(x)) {
     return(as_r8_text(c(
       paste("This object", not_value_text(x)),
@@ -355,7 +337,7 @@ value_text <- function(x, summary = NULL) {
     note <- sub("^made", "Made", other[["message"]])
     # The fields of a saved Rust-stored value read under its own declaration only.
     layout <- tryCatch(
-      layout_value(x, summary = summary),
+      layout_value(x, summary = summary, style = style),
       error = function(e) r8text("<", value_type(x), ">")
     )
     return(c(
@@ -370,7 +352,7 @@ value_text <- function(x, summary = NULL) {
   if (inherits(x, "R8::Report")) {
     return(report_text(x))
   }
-  layout_value(x, summary = summary)
+  layout_value(x, summary = summary, style = style)
 } # /R8::value_text
 
 
@@ -389,15 +371,16 @@ value_text <- function(x, summary = NULL) {
 #'
 #' @keywords internal
 #' @noRd
-layout_value <- function(x, summary = NULL, head = 8L) {
+layout_value <- function(x, summary = NULL, head = 8L, style = NULL) {
   if (is.null(summary)) {
     parts <- r8_rust_stored_parts(x)
     if (!is.null(parts)) {
       summary <- r8_format_size(parts[["state"]])
     }
   }
-  copy <- unclass(x)
-  class(copy) <- oldClass(x)
+  # A duplicate that keeps the identity of the value; unclass() wraps a list of
+  # 64 elements or more in an object that is no value.
+  copy <- r8_value_copy(x)
   new_r8_text(r8_layout_value(
     copy,
     display_types(),
@@ -405,9 +388,60 @@ layout_value <- function(x, summary = NULL, head = 8L) {
     summary,
     as.integer(head),
     getOption("width", 80L),
-    isTRUE(l10n_info()[["UTF-8"]])
+    shows_unicode(),
+    table_style(style)
   ))
 } # /R8::layout_value
+
+
+# %% table_style ----
+#' The style of the print of a table
+#'
+#' @param style Optional character: The style given to the print, `NULL` for the
+#'   option `r8.table_style`.
+#'
+#' @return Character: The style, which the binding checks.
+#'
+#' @keywords internal
+#' @noRd
+table_style <- function(style = NULL) {
+  ok <- function(s) identical(s, "box") || identical(s, "grid")
+  if (!is.null(style)) {
+    return(
+      if (ok(style)) style else argument_value(style, "style", "table_style")
+    )
+  }
+  style <- getOption("r8.table_style", "box")
+  if (ok(style)) {
+    return(style)
+  }
+  option_value("r8.table_style", "table_style")
+} # /R8::table_style
+
+
+# %% shows_unicode ----
+#' Whether the output shows characters outside ASCII
+#'
+#' A UTF-8 locale shows them, except in a knitr document whose output is LaTeX,
+#' whose fonts may lack the lines of a box.
+#'
+#' @return Logical.
+#'
+#' @keywords internal
+#' @noRd
+shows_unicode <- function() {
+  if (!isTRUE(l10n_info()[["UTF-8"]])) {
+    return(FALSE)
+  }
+  if (
+    isTRUE(getOption("knitr.in.progress")) &&
+      requireNamespace("knitr", quietly = TRUE)
+  ) {
+    latex <- getExportedValue("knitr", "is_latex_output")
+    return(!isTRUE(latex()))
+  }
+  TRUE
+} # /R8::shows_unicode
 
 
 # %% r8layout ----
@@ -451,7 +485,7 @@ layout_value <- function(x, summary = NULL, head = 8L) {
 #' r8layout(iris)
 r8layout <- function(x, head = 8L) {
   if (!is.numeric(head) || length(head) != 1L || is.na(head) || head < 0) {
-    r8_abort("`head` is one non-negative integer.", class = "r8_text_error")
+    head <- argument_value(head, "head", "count")
   }
   if (is_value(x)) {
     return(layout_value(x, head = head))
@@ -464,10 +498,7 @@ r8layout <- function(x, head = 8L) {
       as.integer(head)
     )))
   }
-  r8_abort(
-    "`x` is an R8 value, a list, or a data frame.",
-    class = "r8_text_error"
-  )
+  refuse_argument("x", x, "layout")
 } # /R8::r8layout
 
 
@@ -528,10 +559,7 @@ check_output_type <- function(output_type) {
         length(output_type) == 1L &&
         output_type %in% types)
   ) {
-    r8_abort(
-      "`output_type` is \"plain\", \"ansi\", \"html\", or \"markdown\".",
-      class = "r8_text_error"
-    )
+    argument_value(output_type, "output_type", "output_type")
   }
   invisible(NULL)
 } # /R8::check_output_type
@@ -610,9 +638,13 @@ r8output_type <- function(output_type = NULL) {
 #' The names of base types take rtemislive's colors of column types, at a
 #' lightness that reads on light and dark backgrounds: double `#2E81CC`,
 #' integer `#008C92`, factor `#128F5A`, character `#CC566E`, logical
-#' `#866BD8`, and Date and POSIXct `#C056AC`.
+#' `#866BD8`, and Date, POSIXct, and r8_civil_datetime `#C056AC`. The parameters that a generic
+#' dispatches on are mauve (`#A8737F`).
 #'
-#' @param ... Styles by role, each a list of `color`, `bold`, and `italic`.
+#' @param ... Styles by role, each a list of the fields of `R8::Style`:
+#'   `color`, a hex code such as `"#6CA3A0"`, and `bold` and `italic`, `TRUE` or
+#'   `FALSE`. A field left out keeps the default theme's style, and `NA` or
+#'   `NULL` clears it.
 #'
 #' @return An `r8_theme` object: a style per role.
 #'
@@ -624,13 +656,16 @@ r8output_type <- function(output_type = NULL) {
 #' th[["type_name"]]
 r8theme <- function(...) {
   overrides <- list(...)
-  if (
-    length(overrides) > 0L &&
-      (is.null(names(overrides)) || any(!nzchar(names(overrides))))
-  ) {
-    r8_abort(
-      "Each argument of r8theme() names a role.",
-      class = "r8_text_error"
+  res <- r8_theme_check(overrides)
+  if (inherits(res, "r8_refused")) {
+    r8_raise(res[["record"]])
+  }
+  if (inherits(res, "r8_problems")) {
+    value_abort(
+      "Invalid",
+      "R8::theme",
+      res[["errors"]],
+      key = "value_problems_argument"
     )
   }
   structure(
@@ -641,34 +676,36 @@ r8theme <- function(...) {
 } # /R8::r8theme
 
 
+# %% declare_style ----
+#' Declare the struct of a style of a role
+#'
+#' `R8::Style` is the declared type of each argument of `r8theme()`, a
+#' parameter named by its role: `color`, a hex code, and `bold` and `italic`.
+#'
+#' @return `NULL`, invisibly.
+#'
+#' @keywords internal
+#' @noRd
+declare_style <- function() {
+  new_struct(
+    "Style",
+    fields = list(
+      color = type_option(type_character(pattern = "^#[0-9A-Fa-f]{6}$")),
+      bold = type_option(type_logical()),
+      italic = type_option(type_logical())
+    ),
+    description = "The style of a role of R8's text: a color as a hex code, bold, and italic."
+  )
+  invisible(NULL)
+} # /R8::declare_style
+
+
 # %% format.r8_theme ----
 #' @rdname r8theme
 #' @param x An `r8_theme` object.
 #' @export
 format.r8_theme <- function(x, ...) {
-  x <- unclass(x)
-  width <- max(nchar(names(x)))
-  vapply(
-    names(x),
-    function(role) {
-      s <- x[[role]]
-      style <- c(
-        if (!is.na(s[["color"]])) {
-          sprintf("%s (%d)", s[["color"]], s[["index"]])
-        },
-        if (isTRUE(s[["bold"]])) "bold",
-        if (isTRUE(s[["italic"]])) "italic"
-      )
-      sprintf(
-        "%-*s %s",
-        width,
-        role,
-        if (length(style)) paste(style, collapse = " ") else "default"
-      )
-    },
-    character(1),
-    USE.NAMES = FALSE
-  )
+  format(new_r8_text(r8_theme_text(unclass(x))), ...)
 } # /R8::format.r8_theme
 
 
@@ -676,7 +713,7 @@ format.r8_theme <- function(x, ...) {
 #' @rdname r8theme
 #' @export
 print.r8_theme <- function(x, ...) {
-  cat("<r8 theme>", format(x), sep = "\n")
+  print(new_r8_text(r8_theme_text(unclass(x))), ...)
   invisible(x)
 } # /R8::print.r8_theme
 
@@ -687,7 +724,9 @@ print.r8_theme <- function(x, ...) {
 #' HTML that `format(x, output_type = "html", html_style = "classes")`
 #' writes marks each span with a class per role, `r8-<role>`, inside a `pre`
 #' element of class `r8`; this stylesheet styles those classes. It holds the
-#' rules of the theme, then, under `@media (prefers-color-scheme: light)` and
+#' rule `pre.r8 { line-height:normal }`, the line height of the font, which
+#' box-drawing characters fill, so that the lines of a table's box join; then
+#' the rules of the theme; then, under `@media (prefers-color-scheme: light)` and
 #' `(prefers-color-scheme: dark)`, the light and dark variants of R8's
 #' theme for the roles the theme does not name: rtemis green in place of
 #' teal on light pages, and rtemislive's light and dark colors of base types.
@@ -709,12 +748,12 @@ print.r8_theme <- function(x, ...) {
 #'   style_element = TRUE
 #' ))
 r8css <- function(theme = NULL, style_element = FALSE) {
+  if (!is.null(theme) && !inherits(theme, "r8_theme")) {
+    refuse_argument("theme", theme, "theme")
+  }
   theme <- theme %||% getOption("r8.theme")
   if (!is.null(theme) && !inherits(theme, "r8_theme")) {
-    r8_abort(
-      "A theme is an `r8_theme` object, from r8theme().",
-      class = "r8_text_error"
-    )
+    refuse_argument("r8.theme", theme, "theme")
   }
   named <- if (is.null(theme)) {
     character()
@@ -741,10 +780,7 @@ determine_theme <- function(theme) {
     return(NULL)
   }
   if (!inherits(theme, "r8_theme")) {
-    r8_abort(
-      "A theme is an `r8_theme` object, from r8theme().",
-      class = "r8_text_error"
-    )
+    refuse_argument("theme", theme, "theme")
   }
   unclass(theme)
 } # /R8::determine_theme
@@ -801,22 +837,23 @@ encode_text <- function(
 #' @keywords internal
 #' @noRd
 determine_html_style <- function(html_style, output_type) {
+  if (
+    !is.null(html_style) &&
+      !(is.character(html_style) &&
+        length(html_style) == 1L &&
+        html_style %in% c("inline", "classes"))
+  ) {
+    argument_value(html_style, "html_style", "html_style")
+  }
   if (!is.null(html_style) && !identical(output_type, "html")) {
-    r8_abort(
-      "`html_style` applies to the output type \"html\" only.",
-      class = "r8_text_error"
+    argument_rules(
+      "R8::format",
+      list(html_style = html_style, output_type = output_type)
     )
   }
   style <- html_style %||% getOption("r8.html_style") %||% "inline"
-  if (
-    !(is.character(style) &&
-      length(style) == 1L &&
-      style %in% c("inline", "classes"))
-  ) {
-    r8_abort(
-      "`html_style` is \"inline\" or \"classes\".",
-      class = "r8_text_error"
-    )
+  if (!identical(style, "inline") && !identical(style, "classes")) {
+    style <- option_value("r8.html_style", "html_style")
   }
   style
 } # /R8::determine_html_style
@@ -866,11 +903,16 @@ with_print_state <- function(determined, theme, expr) {
 #'   or R8's theme.
 #' @param inline Logical: markdown writes one line.
 #' @param html_style Character or `NULL`: `"inline"`, which styles each span
-#'   through its own `style` attribute, or `"classes"`, which marks spans by
-#'   class only, for the stylesheet of `r8css()`, where the theme then
-#'   applies. `NULL` reads `getOption("r8.html_style")`, then `"inline"`;
+#'   through its own `style` attribute and gives the `pre` element the line
+#'   height of its font, which box-drawing characters fill, or `"classes"`,
+#'   which marks spans by class only, for the stylesheet of `r8css()`, where
+#'   the theme then applies. `NULL` reads `getOption("r8.html_style")`, then `"inline"`;
 #'   `print()`, knitr, and Jupyter read the option. Only for the output type
 #'   `"html"`.
+#' @param style Optional character \{"box", "grid"\}: The style of a table,
+#'   `"box"`, a box of light lines around the grid, or `"grid"`, the grid without
+#'   lines; `NULL` reads `getOption("r8.table_style")`, then `"box"`. An output
+#'   that shows no UTF-8, such as LaTeX of a knitr document, prints the grid.
 #' @param ... Passed to a `Display` impl by `format()`, and to a `Print`
 #'   impl by `print()`.
 #'
@@ -952,8 +994,14 @@ format.r8_value <- function(
 # %% print.r8_value ----
 #' @rdname r8_value_text
 #' @export
-print.r8_value <- function(x, output_type = NULL, theme = NULL, ...) {
-  print(value_text(x), output_type = output_type, theme = theme)
+print.r8_value <- function(
+  x,
+  output_type = NULL,
+  theme = NULL,
+  style = NULL,
+  ...
+) {
+  print(value_text(x, style = style), output_type = output_type, theme = theme)
   invisible(x)
 } # /R8::print.r8_value
 

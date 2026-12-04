@@ -4,10 +4,13 @@
 \alias{r8update}
 \title{Convert a value to the registered declaration of its type}
 \usage{
-r8update(x)
+r8update(x, verbosity = 1L)
 }
 \arguments{
 \item{x}{An R8 value, or a list that holds R8 values.}
+
+\item{verbosity}{Integer [0, Inf): 0 and 1 write no message on success, and 2
+and above the differences between the declarations.}
 }
 \value{
 The value or the list, in which every R8 value is of the registered
@@ -38,6 +41,12 @@ way.
 A type whose values Rust holds (\code{storage = "rust"}) reads a value from a file
 under the declaration it was saved with; such a value is made again from its
 source.
+
+\code{r8update()} is a conversion to the types that the values name: the stored
+forms of their fields and the codes of a factor, re-coded by label, change
+without a message. At \code{verbosity = 2} and above it writes what differs between
+the declarations that the values were made under and the registered ones, a
+line for each difference, in a message of the class \code{r8_info_updated}.
 }
 \examples{
 op <- options(r8.namespace = "demo")
@@ -45,7 +54,7 @@ Visit <- new_struct("Visit", fields = list(age = type_integer()))
 v <- Visit(age = 40L)
 Visit <- new_struct("Visit", fields = list(
   age = type_integer(min = 0L),
-  site = option(type_character())
+  site = type_option(type_character())
 ))
 try(r8to_json(v))
 r8update(v)

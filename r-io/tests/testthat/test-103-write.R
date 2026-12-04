@@ -23,13 +23,13 @@ test_that("a table that is written reads back as it was", {
   T <- R8::new_table_type(
     "Back",
     list(
-      d = R8::option(R8::type_double(infinite = TRUE, nan = TRUE)),
-      i = R8::option(R8::type_integer()),
-      l = R8::option(R8::type_logical()),
-      s = R8::option(R8::type_character()),
-      f = R8::option(R8::type_factor(texts)),
-      u = R8::option(R8::type_date()),
-      t = R8::option(R8::type_posixct())
+      d = R8::type_option(R8::type_double(infinite = TRUE, nan = TRUE)),
+      i = R8::type_option(R8::type_integer()),
+      l = R8::type_option(R8::type_logical()),
+      s = R8::type_option(R8::type_character()),
+      f = R8::type_option(R8::type_factor(texts)),
+      u = R8::type_option(R8::type_date()),
+      t = R8::type_option(R8::type_posixct(zone = "UTC"))
     )
   )
   x <- T(
@@ -43,12 +43,23 @@ test_that("a table that is written reads back as it was", {
     s = hole(sample(texts, n, TRUE)),
     f = factor(hole(sample(texts, n, TRUE)), texts),
     u = hole(as.Date("1900-01-01") + sample(1e5, n)),
-    t = hole(as.POSIXct(round(stats::runif(n, -1e9, 4e9), 6), tz = "UTC"))
+    # Whole microseconds: round(x * 1e6) / 1e6 gives the double of each count,
+    # which round(x, 6) does not always give.
+    t = hole(.POSIXct(
+      round(stats::runif(n, -1e9, 4e9) * 1e6) / 1e6,
+      tz = "UTC"
+    ))
   )
   for (ext in c(".csv", ".tsv", ".parquet")) {
     f <- tempfile(fileext = ext)
     expect_identical(r8write_table(x, f), f)
-    expect_true(R8::r8equal(r8read_table(f, T), x))
+    # A CSV file keeps a text equal to a missing code where quotes mark texts.
+    back <- if (identical(ext, ".parquet")) {
+      r8read_table(f, T, verbosity = 0L)
+    } else {
+      r8read_table(f, T, na_quoted = FALSE, verbosity = 0L)
+    }
+    expect_true(R8::r8equal(back, x))
     unlink(f)
   }
 })
@@ -59,16 +70,20 @@ test_that("a file is written as it is read", {
   r8write_table(data.frame(a = c(1.5, NA), b = c("x", "NA")), f)
   expect_identical(readLines(f), c("a,b", "1.5,x", ",\"NA\""))
   r8write_table(R8::Raven(a = c(1L, NA)), f, delimiter = ";")
-  expect_identical(r8read_table(f)$a, c(1L, NA))
+  expect_identical(r8read_table(f, verbosity = 0L)$a, c(1L, NA))
   latin1 <- "caf\xe9"
   Encoding(latin1) <- "latin1"
   r8write_table(R8::Raven(a = latin1), f)
-  expect_identical(r8read_table(f)$a, "café")
-  refuses(r8write_table(1, f), "`x` is a table", "r8_argument_error")
+  expect_identical(r8read_table(f, verbosity = 0L)$a, "café")
+  refuses(
+    r8write_table(1, f),
+    "not a data frame or an R8 table",
+    "r8_error_not_tabular"
+  )
   refuses(
     r8write_table(R8::Raven(a = 1), "x.txt"),
-    ".csv, .tsv, or .parquet",
-    "r8_argument_error"
+    "ends in no format that is read",
+    "r8_error_format_unknown"
   )
   refuses(
     r8write_table(R8::Raven(a = 1), "x.csv.gz"),

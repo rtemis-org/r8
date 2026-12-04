@@ -12,8 +12,7 @@ r8summarize(x, columns, by = NULL, n_threads = NULL)
 \item{columns}{Named list of \code{\link[=calc]{calc()}} values: The summaries, by the names of the
 result's columns.}
 
-\item{by}{Optional Character or numeric: The key columns, by name or by
-position.}
+\item{by}{Optional Character: The key columns, by name.}
 
 \item{n_threads}{Optional Integer [1, Inf): The threads that the work in Rust may
 use; \code{NULL} takes \code{getOption("r8.n_threads")}, whose default is half the logical
@@ -38,7 +37,8 @@ A group is one combination of the values of the keys that a row has. Groups are
 in the order of \code{\link[=r8sort]{r8sort()}} of the keys: ascending, missing last, strings by code
 point, and factors by level. A missing key is one group; a level of a factor
 without a row has no group. The key columns keep their kinds, levels, units, and
-descriptions.
+descriptions, and a key keeps the column it is \code{of} (see \code{\link[=r8annotate]{r8annotate()}}) when
+that column is a key too.
 }
 
 \section{Missing cells}{

@@ -6,28 +6,51 @@
 \alias{r8rename}
 \title{Change the columns of a table}
 \usage{
-r8set(x, columns, by = NULL, n_threads = NULL)
+r8set(
+  x,
+  columns,
+  by = NULL,
+  n_threads = NULL,
+  reorder_levels = FALSE,
+  round_to_microsecond = FALSE,
+  verbosity = 1L
+)
 
-r8drop(x, columns)
+r8drop(x, columns, verbosity = 1L)
 
 r8rename(x, from, to)
 }
 \arguments{
 \item{x}{A value of a table.}
 
-\item{columns}{\code{r8set()}: Named list, data frame, or table: The columns, each a
-vector with one element for each row, or a \code{\link[=calc]{calc()}}. \code{r8drop()}: Character or
-numeric: The columns, by name or by position, each once.}
+\item{columns}{\code{r8set()}: Named list: The columns, each a vector with one element
+for each row, or a \code{\link[=calc]{calc()}}; \code{as.list(y)} gives the columns of another table \code{y}.
+\code{r8drop()}: Character: The columns, by name, each once.}
 
-\item{by}{Optional Character or numeric: The key columns whose groups the
-aggregates of \code{\link[=calc]{calc()}} entries are over, by name or by position.}
+\item{by}{Optional Character: The key columns whose groups the aggregates of
+\code{\link[=calc]{calc()}} entries are over, by name.}
 
 \item{n_threads}{Optional Integer [1, Inf): The threads that the work in Rust may
 use; \code{NULL} takes \code{getOption("r8.n_threads")}, whose default is half the logical
 cores, at most 2 where \verb{R CMD check} limits the cores, and at most
 \code{OMP_THREAD_LIMIT}. A result is the same for any number of threads.}
 
-\item{from}{Character or numeric: The columns, by name or by position, each once.}
+\item{reorder_levels}{Logical: If TRUE, a factor whose levels are its
+type's levels in another order is re-coded to the declared order, which a
+message states (\code{levels_reordered}); otherwise it is refused
+(\code{levels_order}).}
+
+\item{round_to_microsecond}{Logical: If TRUE, a date-time below the
+microsecond is rounded to the nearest microsecond, a tie to the even
+count, which a message states (\code{datetime_rounded}); otherwise it is
+refused (\code{not_microsecond}).}
+
+\item{verbosity}{Integer [0, Inf): 0 writes no message and signals none, 1
+the summary of the changes that the call makes to the values given,
+grouped by kind, and the rules that the result of \code{r8drop()} leaves
+(\code{rules_dropped}), and 2 and above a line for each change.}
+
+\item{from}{Character: The columns, by name, each once.}
 
 \item{to}{Character: The new names, one for each column of \code{from}.}
 }
@@ -39,11 +62,17 @@ A value of the type of \code{x}, or a \link{Raven}.
 \code{r8drop()} without columns, and \code{r8rename()} with columns under other names. Each
 gives a new value, which shares the columns it keeps, and leaves \code{x} as it is.
 }
-\section{Columns of a declared table}{
+\section{Types of the columns}{
 
-A declared column that is replaced, and a column that takes its name, is checked,
-with the rules that read it. A table without a column that its type requires is a
-\link{Raven}, with the units and descriptions of the declaration.
+A column that \code{r8set()} adds or replaces takes the type of its vector, as
+\code{r8to_raven()} gives it, and a computed column the type of its \code{\link[=calc]{calc()}}:
+\code{r8set()} changes a column's type, which a write \code{x$a <- value} keeps. A
+column of \code{type_factor_open()} or \code{type_posixct_open()} that \code{r8set()}
+replaces takes the factor of its levels, or the date-time of its zone. A
+declared column that is replaced, and a column that takes its name, is
+checked against its declaration, with the rules that read it. A table
+without a column that its type requires is a \link{Raven}, with the units and
+descriptions of the declaration.
 }
 
 \section{Computed columns}{
@@ -58,6 +87,14 @@ or, with \code{by}, over the rows of each row's group: \code{r8set(x, list(n_war
 A column that is added or replaced from a vector has none; one computed by
 \code{\link[=calc]{calc()}} has the unit that the expression infers, and no description. A renamed
 column keeps its own.
+}
+
+\section{Rules}{
+
+A column that \code{r8set()} adds or replaces is checked with the rules that read
+it: its type's and the table's own (\code{\link[=r8set_rules]{r8set_rules()}}), against the columns of
+their new types. \code{r8drop()} and \code{r8rename()} keep the table's own rules that
+read only the columns that the result holds under their names.
 }
 
 \examples{

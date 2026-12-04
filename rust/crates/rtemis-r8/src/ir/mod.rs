@@ -20,14 +20,14 @@ mod types;
 
 pub use check::ambiguity_error;
 pub use check::{
-    DeclError, check_document, check_document_records, check_function, check_trait, check_type,
-    is_column_type, report,
+    DeclError, check_column_type, check_document, check_document_records, check_function,
+    check_trait, check_type, is_column_type, report, rule_set,
 };
 pub use decl::{
-    ClassSystem, Column, ColumnDef, EnumDef, FieldDef, FunctionDef, HostDefault, ImplDef,
-    ImplMethod, MethodDef, Migration, MigrationStep, Param, ParamDef, RequiredField, ReturnType,
-    RuleDef, SelfMarker, SplitTarget, StructDef, TableDef, TraitDef, TypeRef, Typed,
-    TypedImplMethod, VariantDef, VariantKind,
+    BaseElement, BaseShape, ClassSystem, Column, ColumnDef, EnumDef, FieldDef, FunctionDef,
+    HostDefault, ImplDef, ImplMethod, MethodDef, Migration, MigrationStep, Param, ParamDef,
+    RequiredField, ReturnType, RuleDef, SelfMarker, SplitTarget, StructDef, TableDef, TraitDef,
+    TypeRef, Typed, TypedImplMethod, VariantDef, VariantKind,
 };
 pub use document::{IR_VERSION, IrDocument, ReadError, TypeDef};
 pub use fit::fits;

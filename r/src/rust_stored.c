@@ -35,6 +35,10 @@ void r8_set_read_attributes(SEXP ans, SEXP id, SEXP attr);
 SEXP r8_fields_of_state(SEXP state);
 enum { ID_TYPE, ID_VARIANT, ID_NAMES, ID_DECLARATION, ID_LIKE };
 
+// The object of R8's classes of values inside base R's wrappers of `x`, or `x`
+// (value.c).
+SEXP r8_value_object(SEXP x);
+
 // The marker of a field not yet read, distinct from a NULL field.
 static SEXP unfilled = NULL;
 
@@ -222,6 +226,7 @@ void r8_init_rust_stored(DllInfo *dll) {
 // Rust-stored value, the new value's cache takes the fields `from` has read,
 // except field `skip`.
 SEXP r8_rust_stored_wrap(const R8Codec *vt, void *state, SEXP id, SEXP from, R_xlen_t skip) {
+  from = r8_value_object(from);
   double bytes = vt->owned_bytes != NULL ? (double) vt->owned_bytes(state) : 0;
   reserve(bytes);
   SEXP names = VECTOR_ELT(id, ID_NAMES);
@@ -248,6 +253,10 @@ SEXP r8_rust_stored_wrap(const R8Codec *vt, void *state, SEXP id, SEXP from, R_x
   return ans;
 }
 
+// Whether `x` is an object of the class of Rust-stored values, with a state or
+// without one, or one whose elements were written.
+int r8_is_rust_stored(SEXP x) { return ALTREP(x) && R_altrep_inherits(x, rust_stored_class); }
+
 // The identity of a Rust-stored value, or R_NilValue for any other object
 // and one whose elements were written.
 SEXP r8_rust_stored_id(SEXP x) {
@@ -259,6 +268,7 @@ SEXP r8_rust_stored_id(SEXP x) {
 
 // The state and codec of a Rust-stored value, or NULL for any other object.
 const void *r8_rust_stored_state(SEXP x, const R8Codec **vt) {
+  x = r8_value_object(x);
   if (!ALTREP(x) || !R_altrep_inherits(x, rust_stored_class) ||
       R_altrep_data1(x) == R_NilValue) {
     return NULL;
@@ -273,12 +283,14 @@ const void *r8_rust_stored_state(SEXP x, const R8Codec **vt) {
 // The fields of a Rust-stored value that has no state, or NULL for any other
 // object.
 SEXP r8_rust_stored_fields_read(SEXP x) {
+  x = r8_value_object(x);
   return ALTREP(x) && R_altrep_inherits(x, rust_stored_class) ? fields_read(x) : NULL;
 }
 
 // Gives a value without a state the state that `vt` built from its fields; the
 // value owns it once this returns.
 void r8_rust_stored_give(SEXP x, const R8Codec *vt, void *state) {
+  x = r8_value_object(x);
   SEXP data1 = R_altrep_data1(x);
   SEXP codec = R_ExternalPtrProtected(data1);
   SEXP bytes =
@@ -305,6 +317,7 @@ int r8_is_view(SEXP x);
 // r8size() adds up: list(state = <bytes>, fields = <list>); NULL for an
 // object that is not a Rust-stored value.
 SEXP r8_rust_stored_parts(SEXP x) {
+  x = r8_value_object(x);
   if (!ALTREP(x) || !R_altrep_inherits(x, rust_stored_class) ||
       R_altrep_data1(x) == R_NilValue) {
     return R_NilValue;

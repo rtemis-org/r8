@@ -19,6 +19,9 @@
 
 use std::fmt;
 
+pub mod clean;
+mod transliteration;
+
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 /// R reserved words, as `?Reserved` lists them; each fails as `x$word` or as
@@ -127,6 +130,9 @@ pub enum NameError {
     Qualified(String),
     /// A method name that is not a syntactic R name.
     Method(String),
+    /// A column name that is empty, begins with `$`, or holds a control
+    /// character.
+    Column(String),
 }
 
 impl fmt::Display for NameError {
@@ -148,11 +154,28 @@ impl fmt::Display for NameError {
                 f,
                 "`{s}` is not a valid method name: use a syntactic R name, optionally ending in `<-`"
             ),
+            NameError::Column(s) => write!(f, "{}", column_name_text(s)),
         }
     }
 }
 
 impl std::error::Error for NameError {}
+
+/// Whether `s` is the name of a declared or an extra column of a table: not
+/// empty, not beginning with `$`, which a document's members of its own take,
+/// and without a control character. A column is data addressed by its name, so
+/// the identifier rule of fields, variants, and types does not apply.
+pub fn is_column_name(s: &str) -> bool {
+    !s.is_empty() && !s.starts_with('$') && !s.chars().any(char::is_control)
+}
+
+/// The message of a name `s` that is not a column name.
+pub fn column_name_text(s: &str) -> String {
+    format!(
+        "`{}` is not a name of a column: a name is not empty, does not begin with `$`, and holds no control character",
+        s.escape_debug()
+    )
+}
 
 fn matches_pattern(s: &str) -> bool {
     let mut chars = s.chars();
@@ -161,6 +184,14 @@ fn matches_pattern(s: &str) -> bool {
         _ => return false,
     }
     chars.all(|c| c.is_ascii_alphanumeric() || c == '_')
+}
+
+/// `true` when `s` is an identifier, a name that satisfies rules 1 and 2
+/// ([`Name::new`]): the text of a rule writes an identifier as it is, and any
+/// other name of a column or a field in backticks
+/// ([`crate::rules::text::text`]).
+pub fn is_identifier(s: &str) -> bool {
+    matches_pattern(s) && !R_RESERVED.contains(&s) && !RUST_UNESCAPABLE.contains(&s)
 }
 
 /// `true` when `s` is a reserved word of Rust, Python, or ECMAScript (rule 3).
@@ -179,8 +210,17 @@ impl Name {
         if !matches_pattern(&s) {
             return Err(NameError::Pattern(s));
         }
-        if R_RESERVED.contains(&s.as_str()) || RUST_UNESCAPABLE.contains(&s.as_str()) {
+        if !is_identifier(&s) {
             return Err(NameError::Reserved(s));
+        }
+        Ok(Name(s.into_boxed_str()))
+    }
+
+    /// Checks `s` as the name of a column of a table ([`is_column_name`]).
+    pub fn column(s: impl Into<String>) -> Result<Self, NameError> {
+        let s = s.into();
+        if !is_column_name(&s) {
+            return Err(NameError::Column(s));
         }
         Ok(Name(s.into_boxed_str()))
     }
@@ -460,6 +500,27 @@ mod tests {
                 matches!(Name::new(bad), Err(NameError::Reserved(_))),
                 "{bad}"
             );
+        }
+    }
+
+    #[test]
+    fn identifiers_follow_rules_one_and_two() {
+        for ok in ["age", "Sepal_Length", "x1", "lambda"] {
+            assert!(is_identifier(ok), "{ok}");
+        }
+        for bad in [
+            "",
+            "Sepal.Length",
+            "Age (years)",
+            "_x",
+            "1x",
+            ".x",
+            "if",
+            "TRUE",
+            "self",
+            "\u{e9}t\u{e9}",
+        ] {
+            assert!(!is_identifier(bad), "{bad}");
         }
     }
 

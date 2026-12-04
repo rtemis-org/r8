@@ -20,7 +20,7 @@ m <- Raven(
 )
 spread <- declared(new_function(
   "spread",
-  function(x = arg_vec(type_double())) max(x) - min(x),
+  function(x = arg(type_vec(type_double()))) max(x) - min(x),
   return_type = type_double()
 ))
 
@@ -107,7 +107,7 @@ test_that("each table function of the expression leaves its plan", {
   })
   expect_identical(
     vapply(b$plans, function(p) p$nodes[[1L]]$kind, ""),
-    c("r8set", "r8summarize")
+    c("R8::set", "R8::summarize")
   )
   stages <- as.data.frame(b$plans[[1L]])
   expect_identical(
@@ -125,7 +125,7 @@ test_that("each table function of the expression leaves its plan", {
 test_that("a map over the items of a list leaves its plan", {
   plus <- declared(new_function(
     "plus",
-    function(x = arg_double()) {
+    function(x = arg(type_double())) {
       if (x > 2) stop("over two") else x + 1
     },
     return_type = type_double()
@@ -152,14 +152,17 @@ test_that("a map over the items of a list leaves its plan", {
   got <- NULL
   slow_plus <- declared(new_function(
     "slow_plus",
-    function(x = arg_double()) {
+    function(x = arg(type_double())) {
       Sys.sleep(0.1)
       if (x > 2) stop("over two") else x + 1
     },
     return_type = type_double()
   ))
   # The hook begins after 0.2 s, by the third call.
-  expect_error(r8map(list(1, 2, 2, 3), slow_plus, verbosity = 0L), "over two")
+  expect_error(
+    r8map(list(1, 2, 2, 3), slow_plus, verbosity = 0L),
+    class = "r8_error_map_item_failed"
+  )
   call <- got$nodes[[3L]]
   expect_identical(call$status, "failed")
   expect_identical(call$meta$row, 4L)
@@ -173,10 +176,9 @@ test_that("r8bench() collects R's heap on request, and refuses a nested call", {
   expect_gt(b$r_heap_peak, 0)
   expect_error(
     r8bench(r8bench(1)),
-    "one expression at a time",
-    class = "r8_argument_error"
+    class = "r8_error_bench_nested"
   )
-  expect_error(r8bench(1, gc = NA), "`gc`", class = "r8_argument_error")
+  expect_error(r8bench(1, gc = NA), class = "r8_error_value_problems_argument")
   expect_error(r8bench(stop("boom")), "boom")
   expect_null(R8:::.r8_watch[["collecting"]])
   expect_null(R8:::.r8_watch[["plans"]])
@@ -188,7 +190,7 @@ test_that("a progress hook with stages() takes the run's plan before end()", {
   m2 <- Raven(combo = rep(1:20, each = 10L), v = c(rep(0, 190), rep(1, 10)))
   slow <- declared(new_function(
     "slow",
-    function(x = arg_vec(type_double())) {
+    function(x = arg(type_vec(type_double()))) {
       Sys.sleep(0.02)
       if (x[[1L]] > 0.5) stop("too high") else sum(x)
     },
@@ -222,7 +224,10 @@ test_that("a progress hook with stages() takes the run's plan before end()", {
   # group, its first row, the message, and the time it ran, and the stages
   # after it stay pending.
   seen <- character()
-  expect_error(r8map(m2, slow, by = "combo", verbosity = 0L), "too high")
+  expect_error(
+    r8map(m2, slow, by = "combo", verbosity = 0L),
+    class = "r8_error_calc_call_failed"
+  )
   expect_identical(seen, c("stages", "end failed"))
   stages <- as.data.frame(got)
   expect_identical(got$nodes[[1L]]$status, "failed")
@@ -247,7 +252,6 @@ test_that("a progress hook with stages() takes the run's plan before end()", {
   )
   expect_error(
     r8map(m2, slow, by = "combo"),
-    "optionally `message` and `stages`",
-    class = "r8_argument_error"
+    class = "r8_error_not_progress_hook"
   )
 })

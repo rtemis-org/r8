@@ -49,7 +49,7 @@ test_that("a function whose body is in Rust computes, checks, and errs as its de
       "say('after', fraction(1, 4))",
       "say('print', any(grepl(\"body in Rust, package 'r8pkgR'\", utils::capture.output(print(clip)), fixed = TRUE)))",
       # Calls from documents reach the body.
-      "say('document', identical(R8::r8call_from_json(level, '{\"$function\": \"pkgr::level\", \"arguments\": {\"x\": [1, 2, 3], \"hi\": 2.5}}'), c(1, 2.5, 2.5)))",
+      "say('document', identical(R8::r8call_from_json(list(level), '{\"$function\": \"pkgr::level\", \"arguments\": {\"x\": [1, 2, 3], \"hi\": 2.5}}'), c(1, 2.5, 2.5)))",
       "say('written', R8::r8call_to_json(level, c(1, 2), hi = 3))"
     )
   )
@@ -57,17 +57,17 @@ test_that("a function whose body is in Rust computes, checks, and errs as its de
   for (line in c(
     "same TRUE ",
     "converted TRUE ",
-    "rule r8_argument_error rule_violation ",
-    "type r8_argument_error r_type ",
+    "rule r8_error_value_problems_argument rule_violation ",
+    "type r8_error_value_problems_argument r_type ",
     "missing TRUE ",
     "tally n: sum 6, flags 2, bytes 3, na.rm false, k 3, 2 more, data NULL ",
     "named s: sum 3, flags none, bytes 3, na.rm true, k 2, 0 more, data an R value ",
     "utf8 TRUE ",
-    "na r8_argument_error missing_value ",
+    "na r8_error_value_problems_argument missing_value ",
     "fraction 0.25 ",
-    "error r8_compiled_error,r8_error,error,condition zero_whole fraction(1, 0) `whole` is not 0 [zero_whole] ",
-    "panic r8_panic panic ",
-    "result r8_result_error above_max ",
+    "error r8_error_zero_whole,r8_compiled_error,r8_error,error,condition zero_whole fraction(1, 0) `whole` is not 0 [zero_whole] ",
+    "panic r8_error_panic panic ",
+    "result r8_error_value_problems_result above_max ",
     "unwound TRUE ",
     "after 0.25 ",
     "print TRUE ",
@@ -91,9 +91,9 @@ test_that("a body moved to Rust leaves the declaration, its schema, and its reco
       "say <- function(...) cat(..., '\\n')",
       # The same declaration with a body in R, in another namespace.
       "op <- options(r8.namespace = 'other')",
-      "level_r <- new_function('level', function(x = arg_vec(type_double(), description = 'Inflows, in order.'), lo = arg_double(default = 0, description = 'The floor.'), hi = arg_double(description = 'The capacity.')) x, rules = list(order = rule(lo <= hi)), return_type = vec(type_double()), description = 'Holds a running sum between `lo` and `hi`.')",
+      "level_r <- new_function('level', function(x = arg(type_vec(type_double()), description = 'Inflows, in order.'), lo = arg(type_double(), 0, description = 'The floor.'), hi = arg(type_double(), description = 'The capacity.')) x, rules = list(order = rule(lo <= hi)), return_type = type_vec(type_double()), description = 'Holds a running sum between `lo` and `hi`.')",
       "say('ir', identical(R8:::r8_function_ir('pkgr::level'), R8:::r8_function_ir('other::level')))",
-      "schema <- function(f) { s <- jsonlite::fromJSON(r8schema(f), simplifyVector = FALSE); s$title <- NULL; s[['x-r8']]$`function` <- NULL; s }",
+      "schema <- function(f) { s <- jsonlite::fromJSON(r8to_json_schema(f), simplifyVector = FALSE); s$title <- NULL; s[['x-r8']]$`function` <- NULL; s }",
       "say('schema', identical(schema(level), schema(level_r)))",
       "say('formals', identical(formals(level), formals(level_r)))",
       # The Rust signature that r8rust_signature() writes is that of the
@@ -150,24 +150,24 @@ test_that("load compares each Rust body with its declaration", {
       # outside the package declares them.
       "rust_names <- c('pkgr::clip', 'pkgr::level', 'pkgr::tally', 'pkgr::fraction', 'pkgr::unwound', 'pkgr::spread', 'pkgr::portion', 'pkgr::counted', 'pkgr::count_of', 'pkgr::filled')",
       "check <- function(in_rust = rust_names, in_r = character()) tryCatch({ R8:::check_functions('r8pkgR', R8:::r8_exports_functions(ptr, 'pkgr'), in_rust, in_r); 'agree' }, error = conditionMessage)",
-      "clip <- new_function('clip', function(x = arg_vec(type_double()), lo = arg_double(), hi = arg_double()) x)",
-      "level <- new_function('level', function(x = arg_vec(type_double()), lo = arg_double(default = 0), hi = arg_double()) x)",
-      "tally <- new_function('tally', function(x = arg_vec(type_integer()), label = arg_character(default = 'n'), flags = arg_option(vec(type_logical())), bytes = arg_raw(default = as.raw(1:3)), na.rm = arg_logical(default = FALSE), data = NULL, k = arg_integer(default = length(x)), ...) x)",
-      "fraction <- new_function('fraction', function(part = arg_double(), whole = arg_double()) part)",
+      "clip <- new_function('clip', function(x = arg(type_vec(type_double())), lo = arg(type_double()), hi = arg(type_double())) x)",
+      "level <- new_function('level', function(x = arg(type_vec(type_double())), lo = arg(type_double(), 0), hi = arg(type_double())) x)",
+      "tally <- new_function('tally', function(x = arg(type_vec(type_integer())), label = arg(type_character(), 'n'), flags = arg(type_option(type_vec(type_logical())), NULL), bytes = arg(type_raw(), as.raw(1:3)), na.rm = arg(type_logical(), FALSE), data = NULL, k = arg(type_integer(), length(x)), ...) x)",
+      "fraction <- new_function('fraction', function(part = arg(type_double()), whole = arg(type_double())) part)",
       "unwound <- new_function('unwound', function() 1)",
-      "spread <- new_function('spread', function(x = arg_vec(type_double())) 0, return_type = type_double())",
-      "portion <- new_function('portion', function(x = arg_vec(type_double()), whole = arg_vec(type_double()), scale = arg_double(default = 1)) 0, return_type = type_double(min = 0))",
-      "counted <- new_function('counted', function(x = arg_vec(type_double())) 0, return_type = type_double())",
+      "spread <- new_function('spread', function(x = arg(type_vec(type_double()))) 0, return_type = type_double())",
+      "portion <- new_function('portion', function(x = arg(type_vec(type_double())), whole = arg(type_vec(type_double())), scale = arg(type_double(), 1)) 0, return_type = type_double(min = 0))",
+      "counted <- new_function('counted', function(x = arg(type_vec(type_double()))) 0, return_type = type_double())",
       "count_of <- new_function('count_of', function() 0L, return_type = type_integer())",
-      "filled <- new_function('filled', function(x = arg_vec(type_double()), n = arg_integer()) 0, return_type = type_double())",
+      "filled <- new_function('filled', function(x = arg(type_vec(type_double())), n = arg(type_integer())) 0, return_type = type_double())",
       "say('first', check())",
       "e <- check(c(rust_names, 'pkgr::midrange'))",
       "say('absent', grepl('`pkgr::midrange()` has the body rust(), and the package\\'s Rust code exports no function `midrange`', e, fixed = TRUE))",
       "say('unlisted', grepl('exports the function `tally`, which no new_function() of the package declares', check(setdiff(rust_names, 'pkgr::tally')), fixed = TRUE))",
       "say('in_r', grepl('`pkgr::clip()` has a body in R, and the package\\'s Rust code exports a body of it', check(setdiff(rust_names, 'pkgr::clip'), 'pkgr::clip'), fixed = TRUE))",
-      "level <- new_function('level', function(x = arg_vec(type_integer()), lo = arg_double(default = 0), hi = arg_double()) x)",
-      "clip <- new_function('clip', function(x = arg_vec(type_double()), low = arg_double(), hi = arg_double()) x)",
-      "fraction <- new_function('fraction', function(part = arg_double(), whole = arg_double()) part, return_type = type_integer())",
+      "level <- new_function('level', function(x = arg(type_vec(type_integer())), lo = arg(type_double(), 0), hi = arg(type_double())) x)",
+      "clip <- new_function('clip', function(x = arg(type_vec(type_double())), low = arg(type_double()), hi = arg(type_double())) x)",
+      "fraction <- new_function('fraction', function(part = arg(type_double()), whole = arg(type_double())) part, return_type = type_integer())",
       "e <- check()",
       "say(e)"
     )
@@ -216,7 +216,7 @@ test_that("a function whose body is in Rust needs its package's registration", {
   info <- paste(out, collapse = "\n")
   for (line in c(
     "before TRUE ",
-    "after r8_dispatch_error TRUE ",
+    "after r8_error_rust_body_unregistered TRUE ",
     "again TRUE "
   )) {
     expect_true(line %in% out, info = paste(line, info, sep = "\n"))
@@ -264,7 +264,7 @@ test_that("an expression of calc() calls a body in Rust through its entry, as a 
       # direct call, at its group.
       "parent <- function(e) paste(class(e)[1], class(e$parent)[1], if (is.null(e$parent$problems)) e$parent$code else e$parent$problems$code)",
       "e <- tryCatch(r8summarize(x, list(p = calc(portion(w, whole = v - v))), by = 'g'), error = identity)",
-      "say('body', parent(e), grepl('`p` calls `pkgr::portion()` in the group g = \"a\": `whole` sums to 0 [zero_whole]', conditionMessage(e), fixed = TRUE))",
+      "say('body', parent(e), grepl('`p` calls `pkgr::portion()` in the group g = \"a\", which failed. [calc_call_failed]\\n  Cause:      `whole` sums to 0 [zero_whole]', conditionMessage(e), fixed = TRUE))",
       "e <- tryCatch(r8summarize(x, list(p = calc(portion(w, whole = w, scale = -1))), by = 'g'), error = identity)",
       "say('rule', parent(e))",
       "e <- tryCatch(r8summarize(x, list(p = calc(portion(v - 10, whole = w))), by = 'g'), error = identity)",
@@ -277,7 +277,7 @@ test_that("an expression of calc() calls a body in Rust through its entry, as a 
       "x2 <- Raven(g = c('a', 'b', 'b', 'c'), v = c(1, 2, -1, 3))",
       "before <- count_of()",
       "e <- tryCatch(r8summarize(x2, list(n = calc(counted(v))), by = 'g'), error = identity)",
-      "say('once', count_of() - before, parent(e), grepl('in the group g = \"b\": `x` holds a negative value [negative]', conditionMessage(e), fixed = TRUE))",
+      "say('once', count_of() - before, parent(e), grepl('in the group g = \"b\", which failed. [calc_call_failed]\\n  Cause:      `x` holds a negative value [negative]', conditionMessage(e), fixed = TRUE))",
       "direct <- tryCatch(counted(c(2, -1)), error = identity)",
       "say('direct', identical(class(e$parent), class(direct)), identical(conditionMessage(e$parent), conditionMessage(direct)))",
       "e <- tryCatch(suppressWarnings(r8summarize(x2, list(f = calc(fraction(-1, 2))), by = 'g')), error = identity)",
@@ -290,7 +290,7 @@ test_that("an expression of calc() calls a body in Rust through its entry, as a 
       "invisible(mem.maxVSize(ceiling(heap) + 20))",
       "big <- as.integer(ceiling((heap + 100) * 2^20 / 8))",
       "e <- tryCatch(r8summarize(x2, list(m = calc(filled(v, n = val(big)))), by = 'g'), error = identity)",
-      "say('jump', class(e)[1], class(e$parent)[1], grepl('`m` calls `pkgr::filled()` in the group g = \"a\": vector memory limit', conditionMessage(e), fixed = TRUE))",
+      "say('jump', class(e)[1], class(e$parent)[1], grepl('`m` calls `pkgr::filled()` in the group g = \"a\", which failed. [calc_call_failed]\\n  Cause:      vector memory limit', conditionMessage(e), fixed = TRUE))",
       "invisible(mem.maxVSize(Inf))",
       "say('after', identical(r8summarize(x2, list(m = calc(filled(v, n = 10L))), by = 'g')$m, c(1, 2, 1)))",
       # Without its package's registration, the call is the closure's.
@@ -313,17 +313,17 @@ test_that("an expression of calc() calls a body in Rust through its entry, as a 
     "by TRUE ",
     "map TRUE ",
     "entry TRUE ",
-    "body r8_value_error r8_compiled_error zero_whole TRUE ",
-    "rule r8_value_error r8_argument_error rule_violation ",
-    "result r8_value_error r8_result_error below_min ",
-    "missing r8_value_error r8_argument_error missing_value TRUE ",
-    "once 2 r8_value_error r8_compiled_error negative TRUE ",
+    "body r8_error_calc_call_failed r8_error_zero_whole zero_whole TRUE ",
+    "rule r8_error_calc_call_failed r8_error_value_problems_argument rule_violation ",
+    "result r8_error_calc_call_failed r8_error_value_problems_result below_min ",
+    "missing r8_error_calc_call_failed r8_error_value_problems_argument missing_value TRUE ",
+    "once 2 r8_error_calc_call_failed r8_error_negative negative TRUE ",
     "direct TRUE TRUE ",
-    "panic r8_panic ",
-    "unwound r8_value_error TRUE ",
-    "jump r8_value_error simpleError TRUE ",
+    "panic r8_error_panic ",
+    "unwound r8_error_calc_call_failed TRUE ",
+    "jump r8_error_calc_call_failed simpleError TRUE ",
     "after TRUE ",
-    "unloaded r8_value_error r8_dispatch_error "
+    "unloaded r8_error_calc_call_failed r8_error_rust_body_unregistered "
   )) {
     expect_true(line %in% out, info = paste(line, info, sep = "\n"))
   }
@@ -351,7 +351,7 @@ test_that("r8explain() states where a body in Rust runs, and calls none", {
       "p <- r8explain(r8map(x, spread, columns = c('v', 'w'), by = 'g'))",
       "say('map', p$headline)",
       "op <- options(r8.namespace = 'mixed')",
-      "half <- new_function('half', function(x = arg_vec(type_double())) sum(x) / 2, return_type = type_double())",
+      "half <- new_function('half', function(x = arg(type_vec(type_double()))) sum(x) / 2, return_type = type_double())",
       "options(op)",
       "p <- r8explain(r8summarize(x, list(s = calc(spread(v)), h = calc(half(v))), by = 'g'))",
       "say('mixed', p$engine, is.null(p$nodes[[1]]$meta$functions[[2]]$package))",

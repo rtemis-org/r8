@@ -324,11 +324,11 @@ scenario(
         "x <- c(2, 3, -9, 4, 1)",
         "say('same', identical(level(x, hi = 4), level_r(x, hi = 4)))",
         "say('formals', paste(names(formals(level)), collapse = ','))",
-        "s <- jsonlite::fromJSON(r8schema(level), simplifyVector = FALSE)",
+        "s <- jsonlite::fromJSON(r8to_json_schema(level), simplifyVector = FALSE)",
         "say('schema', s$title, paste(names(s$properties), collapse = ','), s$properties$x$description)",
         "e <- tryCatch(level(x, lo = 5, hi = 4), error = identity)",
         "say('refused', class(e)[1], e$problems$code)",
-        "say('document', identical(r8call_from_json(level, '{\"$function\": \"pkgr::level\", \"arguments\": {\"x\": [2, 3, -9, 4, 1], \"hi\": 4}}'), level_r(x, hi = 4)))"
+        "say('document', identical(r8call_from_json(list(level), '{\"$function\": \"pkgr::level\", \"arguments\": {\"x\": [2, 3, -9, 4, 1], \"hi\": 4}}'), level_r(x, hi = 4)))"
       )
     )
     info <- paste(out, collapse = "\n")
@@ -336,7 +336,7 @@ scenario(
       "same TRUE ",
       "formals x,lo,hi ",
       "schema pkgr::level x,lo,hi Inflows, in order. ",
-      "refused r8_argument_error rule_violation ",
+      "refused r8_error_value_problems_argument rule_violation ",
       "document TRUE "
     )) {
       expect_true(line %in% out, info = paste(line, info, sep = "\n"))
@@ -375,8 +375,8 @@ scenario(
     info <- paste(out, collapse = "\n")
     for (line in c(
       "values TRUE ",
-      "once 2 r8_value_error r8_compiled_error TRUE ",
-      "r r8_value_error simpleError "
+      "once 2 r8_error_calc_call_failed r8_error_negative TRUE ",
+      "r r8_error_calc_call_failed simpleError "
     )) {
       expect_true(line %in% out, info = paste(line, info, sep = "\n"))
     }

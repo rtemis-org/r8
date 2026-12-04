@@ -18,6 +18,13 @@
 //! against the bytes that remain; trees have a depth limit; trailing bytes are
 //! rejected. One declaration has one encoding. spec:
 //! R8/class-system#declaration-record
+//!
+//! The same primitives encode the metadata of a table value
+//! ([`crate::metadata::TableMetadata`]) in a record of its own: the magic
+//! bytes `R8M\0`, the format version, and the CRC-32C of the payload, with no
+//! version of the writer, so that a value's metadata has one encoding in every
+//! build of one format ([`encode_table_metadata`]). spec:
+//! R8/class-system#table-metadata
 
 use std::collections::BTreeMap;
 use std::fmt;
@@ -25,11 +32,11 @@ use std::fmt;
 use serde_json::{Map, Number, Value};
 
 use crate::ir::{
-    Bound, CharacterType, ClassSystem, ColumnDef, DoubleType, EnumDef, FieldDef, FieldType,
-    FunctionDef, HostDefault, ImplDef, ImplMethod, IntegerType, Logic, MethodDef, Migration,
-    MigrationStep, Operator, Param, ParamDef, RequiredField, Resolve, ReturnType, RuleDef,
-    SelfMarker, SplitTarget, StructDef, TableDef, TraitDef, TypeDef, TypeRef, Typed,
-    TypedImplMethod, VariantDef, VariantKind,
+    BaseElement, BaseShape, Bound, CharacterType, ClassSystem, ColumnDef, DoubleType, EnumDef,
+    FieldDef, FieldType, FunctionDef, HostDefault, ImplDef, ImplMethod, IntegerType, Logic,
+    MethodDef, Migration, MigrationStep, Operator, Param, ParamDef, RequiredField, Resolve,
+    ReturnType, RuleDef, SelfMarker, SplitTarget, StructDef, TableDef, TraitDef, TypeDef, TypeRef,
+    Typed, TypedImplMethod, VariantDef, VariantKind,
 };
 use crate::name::{MethodName, Name, QualifiedName};
 
@@ -37,7 +44,13 @@ use crate::name::{MethodName, Name, QualifiedName};
 pub const MAGIC: [u8; 4] = *b"R8D\0";
 
 /// The format version this crate writes.
-pub const FORMAT: u32 = 10;
+pub const FORMAT: u32 = 13;
+
+/// The magic bytes that open a record of a table's metadata.
+pub const TABLE_MAGIC: [u8; 4] = *b"R8M\0";
+
+/// The magic bytes that open a record of the types of a table's columns.
+pub const COLUMN_TYPES_MAGIC: [u8; 4] = *b"R8K\0";
 
 /// The deepest nesting of field types, expressions, and JSON values a record
 /// holds.
@@ -109,6 +122,18 @@ pub enum RecordError {
     Key(String),
     /// Bytes follow the last entry.
     Trailing,
+    /// The bytes do not start with [`TABLE_MAGIC`].
+    TableMagic,
+    /// A record of a table's metadata has another format than [`FORMAT`].
+    TableFormat(u32),
+    /// A record of a table's metadata breaks a rule of its form, stated.
+    TableForm(String),
+    /// The bytes do not start with [`COLUMN_TYPES_MAGIC`].
+    ColumnTypesMagic,
+    /// A record of column types has another format than [`FORMAT`].
+    ColumnTypesFormat(u32),
+    /// A record of column types breaks a rule of its form, stated.
+    ColumnTypesForm(String),
 }
 
 impl fmt::Display for RecordError {
@@ -133,19 +158,43 @@ impl fmt::Display for RecordError {
             RecordError::Depth => write!(f, "the record nests deeper than {MAX_DEPTH} levels"),
             RecordError::Key(k) => write!(f, "the record repeats or misorders the key `{k}`"),
             RecordError::Trailing => f.write_str("bytes follow the record's last entry"),
+            RecordError::TableMagic => {
+                f.write_str("the bytes are not the record of an R8 table's metadata")
+            }
+            RecordError::TableFormat(format) => write!(
+                f,
+                "the table's metadata has record format {format}; this rtemis-r8 {} reads format {FORMAT}",
+                env!("CARGO_PKG_VERSION")
+            ),
+            RecordError::TableForm(why) => {
+                write!(f, "the record of a table's metadata is invalid: {why}")
+            }
+            RecordError::ColumnTypesMagic => {
+                f.write_str("the bytes are not the record of an R8 table's column types")
+            }
+            RecordError::ColumnTypesFormat(format) => write!(
+                f,
+                "the column types have record format {format}; this rtemis-r8 {} reads format {FORMAT}",
+                env!("CARGO_PKG_VERSION")
+            ),
+            RecordError::ColumnTypesForm(why) => {
+                write!(f, "the record of column types is invalid: {why}")
+            }
         }
     }
 }
 
 impl std::error::Error for RecordError {}
 
-type Res<T> = Result<T, RecordError>;
+pub(crate) type Res<T> = Result<T, RecordError>;
 
 // ---------------------------------------------------------------- CRC-32C
 
-/// The table of the reflected Castagnoli polynomial, 0x82F63B78.
-const CRC_TABLE: [u32; 256] = {
-    let mut t = [0u32; 256];
+/// The table of the reflected Castagnoli polynomial, 0x82F63B78, and the
+/// seven tables that slicing by 8 bytes derives from it: entry `k` of table
+/// `j` is the CRC of byte `k` followed by `j` zero bytes.
+const CRC_TABLES: [[u32; 256]; 8] = {
+    let mut t = [[0u32; 256]; 8];
     let mut i = 0;
     while i < 256 {
         let mut c = i as u32;
@@ -158,67 +207,191 @@ const CRC_TABLE: [u32; 256] = {
             };
             k += 1;
         }
-        t[i] = c;
+        t[0][i] = c;
+        i += 1;
+    }
+    let mut i = 0;
+    while i < 256 {
+        let mut j = 1;
+        while j < 8 {
+            let prev = t[j - 1][i];
+            t[j][i] = (prev >> 8) ^ t[0][(prev & 0xff) as usize];
+            j += 1;
+        }
         i += 1;
     }
     t
 };
 
+/// The running CRC-32C (Castagnoli) of bytes given in parts, as iSCSI and
+/// ext4 compute it: [`Crc32c::update`] with each part in order, then
+/// [`Crc32c::finish`]. It uses the processor's CRC-32C instruction where the
+/// processor has one (SSE 4.2 on x86-64, the CRC extension on AArch64), and
+/// tables read 8 bytes at a step otherwise; every path gives the same value.
+#[derive(Debug, Clone, Copy)]
+pub struct Crc32c(u32);
+
+impl Default for Crc32c {
+    fn default() -> Self {
+        Crc32c::new()
+    }
+}
+
+impl Crc32c {
+    /// The CRC of no bytes.
+    pub fn new() -> Crc32c {
+        Crc32c(!0)
+    }
+
+    /// Continues the CRC with `bytes`.
+    pub fn update(&mut self, bytes: &[u8]) {
+        self.0 = crc_update(self.0, bytes);
+    }
+
+    /// The CRC of the bytes given.
+    pub fn finish(self) -> u32 {
+        !self.0
+    }
+}
+
 /// The CRC-32C (Castagnoli) of `bytes`, as iSCSI and ext4 compute it.
 pub fn crc32c(bytes: &[u8]) -> u32 {
-    let mut c = !0u32;
-    for &b in bytes {
-        c = CRC_TABLE[((c ^ u32::from(b)) & 0xff) as usize] ^ (c >> 8);
+    let mut c = Crc32c::new();
+    c.update(bytes);
+    c.finish()
+}
+
+/// The register `c` continued with `bytes`: by the CRC-32C instructions of
+/// the processor where it has them (the CRC extension of AArch64, SSE 4.2 of
+/// x86-64), and by the tables otherwise.
+fn crc_update(c: u32, bytes: &[u8]) -> u32 {
+    #[cfg(target_arch = "aarch64")]
+    if std::arch::is_aarch64_feature_detected!("crc") {
+        // SAFETY: the processor has the CRC extension, checked above.
+        return unsafe { crc_update_aarch64(c, bytes) };
     }
-    !c
+    #[cfg(target_arch = "x86_64")]
+    if std::arch::is_x86_feature_detected!("sse4.2") {
+        // SAFETY: the processor has SSE 4.2, checked above.
+        return unsafe { crc_update_x86_64(c, bytes) };
+    }
+    crc_update_tables(c, bytes)
+}
+
+/// [`crc_update`] by the tables, 8 bytes at a step.
+fn crc_update_tables(mut c: u32, bytes: &[u8]) -> u32 {
+    let t = &CRC_TABLES;
+    let (chunks, rest) = bytes.as_chunks::<8>();
+    for ch in chunks {
+        let lo = c ^ u32::from_le_bytes([ch[0], ch[1], ch[2], ch[3]]);
+        let hi = u32::from_le_bytes([ch[4], ch[5], ch[6], ch[7]]);
+        c = t[7][(lo & 0xff) as usize]
+            ^ t[6][((lo >> 8) & 0xff) as usize]
+            ^ t[5][((lo >> 16) & 0xff) as usize]
+            ^ t[4][(lo >> 24) as usize]
+            ^ t[3][(hi & 0xff) as usize]
+            ^ t[2][((hi >> 8) & 0xff) as usize]
+            ^ t[1][((hi >> 16) & 0xff) as usize]
+            ^ t[0][(hi >> 24) as usize];
+    }
+    for &b in rest {
+        c = t[0][((c ^ u32::from(b)) & 0xff) as usize] ^ (c >> 8);
+    }
+    c
+}
+
+/// [`crc_update`] by the CRC-32C instructions of AArch64's CRC extension.
+#[cfg(target_arch = "aarch64")]
+#[target_feature(enable = "crc")]
+unsafe fn crc_update_aarch64(mut c: u32, bytes: &[u8]) -> u32 {
+    use std::arch::aarch64::{__crc32cb, __crc32cd};
+    let (chunks, rest) = bytes.as_chunks::<8>();
+    for ch in chunks {
+        let x = u64::from_le_bytes(*ch);
+        #[allow(unused_unsafe)]
+        {
+            c = unsafe { __crc32cd(c, x) };
+        }
+    }
+    for &b in rest {
+        #[allow(unused_unsafe)]
+        {
+            c = unsafe { __crc32cb(c, b) };
+        }
+    }
+    c
+}
+
+/// [`crc_update`] by the CRC-32C instruction of SSE 4.2.
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "sse4.2")]
+unsafe fn crc_update_x86_64(c: u32, bytes: &[u8]) -> u32 {
+    use std::arch::x86_64::{_mm_crc32_u8, _mm_crc32_u64};
+    let mut r = u64::from(c);
+    let (chunks, rest) = bytes.as_chunks::<8>();
+    for ch in chunks {
+        let x = u64::from_le_bytes(*ch);
+        #[allow(unused_unsafe)]
+        {
+            r = unsafe { _mm_crc32_u64(r, x) };
+        }
+    }
+    let mut c = r as u32;
+    for &b in rest {
+        #[allow(unused_unsafe)]
+        {
+            c = unsafe { _mm_crc32_u8(c, b) };
+        }
+    }
+    c
 }
 
 // ---------------------------------------------------------------- writer
 
-struct W(Vec<u8>);
+pub(crate) struct W(pub(crate) Vec<u8>);
 
 impl W {
-    fn u8(&mut self, b: u8) {
+    pub(crate) fn u8(&mut self, b: u8) {
         self.0.push(b);
     }
-    fn uv(&mut self, mut x: u64) {
+    pub(crate) fn uv(&mut self, mut x: u64) {
         while x >= 0x80 {
             self.0.push(x as u8 | 0x80);
             x >>= 7;
         }
         self.0.push(x as u8);
     }
-    fn u32(&mut self, x: u32) {
+    pub(crate) fn u32(&mut self, x: u32) {
         self.uv(u64::from(x));
     }
-    fn u64(&mut self, x: u64) {
+    pub(crate) fn u64(&mut self, x: u64) {
         self.uv(x);
     }
-    fn len(&mut self, n: usize) {
+    pub(crate) fn len(&mut self, n: usize) {
         self.uv(n as u64);
     }
-    fn i64(&mut self, x: i64) {
+    pub(crate) fn i64(&mut self, x: i64) {
         self.uv(((x << 1) ^ (x >> 63)) as u64);
     }
-    fn i32(&mut self, x: i32) {
+    pub(crate) fn i32(&mut self, x: i32) {
         self.i64(i64::from(x));
     }
-    fn f64(&mut self, x: f64) {
+    pub(crate) fn f64(&mut self, x: f64) {
         self.0.extend_from_slice(&x.to_bits().to_le_bytes());
     }
-    fn str(&mut self, s: &str) {
+    pub(crate) fn str(&mut self, s: &str) {
         self.len(s.len());
         self.0.extend_from_slice(s.as_bytes());
     }
-    fn name(&mut self, n: &Name) {
+    pub(crate) fn name(&mut self, n: &Name) {
         self.str(n.as_str());
     }
-    fn qn(&mut self, q: &QualifiedName) {
+    pub(crate) fn qn(&mut self, q: &QualifiedName) {
         let QualifiedName { namespace, name } = q;
         self.name(namespace);
         self.name(name);
     }
-    fn seq<T>(&mut self, xs: &[T], mut f: impl FnMut(&mut Self, &T)) {
+    pub(crate) fn seq<T>(&mut self, xs: &[T], mut f: impl FnMut(&mut Self, &T)) {
         self.len(xs.len());
         for x in xs {
             f(self, x);
@@ -333,7 +506,7 @@ fn w_tree(w: &mut W, t: &crate::tree::Tree) {
     }
 }
 
-fn w_value(w: &mut W, v: &Value) {
+pub(crate) fn w_value(w: &mut W, v: &Value) {
     match v {
         Value::Null => w.u8(0),
         Value::Bool(false) => w.u8(1),
@@ -435,16 +608,19 @@ fn w_dims(w: &mut W, a: Option<u32>, b: Option<u32>) {
     }
 }
 
-fn w_type(w: &mut W, t: &FieldType) {
+pub(crate) fn w_type(w: &mut W, t: &FieldType) {
     match t {
         FieldType::Logical => w.u8(0),
         FieldType::Integer(IntegerType {
             lower,
             upper,
             values,
+            whole_doubles,
         }) => {
             w.u8(1);
-            w.u8(bound_bits(lower, upper) | u8::from(values.is_some()) << 4);
+            w.u8(bound_bits(lower, upper)
+                | u8::from(values.is_some()) << 4
+                | u8::from(*whole_doubles) << 5);
             if let Some(b) = lower {
                 w.i32(b.value);
             }
@@ -461,12 +637,14 @@ fn w_type(w: &mut W, t: &FieldType) {
             infinite,
             nan,
             values,
+            integers,
         }) => {
             w.u8(2);
             w.u8(bound_bits(lower, upper)
                 | u8::from(values.is_some()) << 4
                 | u8::from(*infinite) << 5
-                | u8::from(*nan) << 6);
+                | u8::from(*nan) << 6
+                | u8::from(*integers) << 7);
             if let Some(b) = lower {
                 w.f64(b.value);
             }
@@ -483,14 +661,32 @@ fn w_type(w: &mut W, t: &FieldType) {
         }
         FieldType::Raw => w.u8(4),
         FieldType::Date => w.u8(5),
-        FieldType::Posixct => w.u8(6),
-        FieldType::Factor { levels, ordered } => {
-            w.u8(7);
-            w.u8(u8::from(levels.is_some()) | u8::from(*ordered) << 1);
-            if let Some(l) = levels {
-                w_strs(w, l);
+        FieldType::Posixct {
+            zone,
+            round_to_microsecond,
+        } => {
+            w.u8(6);
+            w.u8(u8::from(zone.is_some()) | u8::from(*round_to_microsecond) << 1);
+            if let Some(z) = zone {
+                w.str(z);
             }
         }
+        FieldType::Factor { levels, ordered } => {
+            w.u8(7);
+            w.u8(u8::from(*ordered));
+            w_strs(w, levels);
+        }
+        FieldType::FactorOpen { ordered } => {
+            w.u8(23);
+            w.u8(u8::from(*ordered));
+        }
+        FieldType::PosixctOpen {
+            round_to_microsecond,
+        } => {
+            w.u8(24);
+            w.u8(u8::from(*round_to_microsecond));
+        }
+        FieldType::CivilDatetime => w.u8(25),
         FieldType::Matrix {
             element,
             nrow,
@@ -826,7 +1022,7 @@ fn w_enum(w: &mut W, e: &EnumDef) {
     w_map(w, extensions);
 }
 
-fn w_type_def(w: &mut W, t: &TypeDef) {
+pub(crate) fn w_type_def(w: &mut W, t: &TypeDef) {
     match t {
         TypeDef::Struct(s) => {
             w.u8(0);
@@ -885,6 +1081,17 @@ fn w_target(w: &mut W, t: &TypeRef) {
             w_class_system(w, *system);
         }
         TypeRef::Any => w.u8(2),
+        TypeRef::Base { shape, element } => {
+            w.u8(3);
+            w.u8(match shape {
+                BaseShape::Vector => 0,
+                BaseShape::Matrix => 1,
+                BaseShape::Array => 2,
+            });
+            w.u8(element.map_or(0, |e| {
+                1 + BaseElement::ALL.iter().position(|x| *x == e).unwrap_or(0) as u8
+            }));
+        }
     }
 }
 
@@ -902,6 +1109,7 @@ fn w_param(w: &mut W, p: &ParamDef) {
             host_default,
             compute,
             description,
+            columns_of,
         }) => {
             w.u8(1);
             w.str(name);
@@ -909,7 +1117,8 @@ fn w_param(w: &mut W, p: &ParamDef) {
                 | u8::from(ty.is_some()) << 1
                 | u8::from(default.is_some()) << 2
                 | u8::from(host_default.is_some()) << 3
-                | u8::from(compute.is_some()) << 4);
+                | u8::from(compute.is_some()) << 4
+                | u8::from(columns_of.is_some()) << 5);
             if let Some(t) = ty {
                 w_type(w, t);
             }
@@ -924,6 +1133,9 @@ fn w_param(w: &mut W, p: &ParamDef) {
                 w_logic(w, l);
             }
             w.str(description);
+            if let Some(c) = columns_of {
+                w.str(c);
+            }
         }
     }
 }
@@ -1079,20 +1291,103 @@ pub fn encode<'a>(entries: impl IntoIterator<Item = (&'a Name, DeclarationRef<'a
     out.0
 }
 
+/// The bytes of the field type `t` in the record, which order the distinct
+/// column types of a table's metadata.
+pub fn type_bytes(t: &FieldType) -> Vec<u8> {
+    let mut w = W(Vec::with_capacity(8));
+    w_type(&mut w, t);
+    w.0
+}
+
+/// The payload of a table's metadata: the number of columns; the distinct
+/// stored types, in the order of their bytes; where there is a type, the
+/// index, one entry for each column, little-endian, in the width that
+/// [`crate::metadata::width`] gives for the number of types; the facts, as a
+/// count and, for each column that has any, its position, a flag byte (bit 0
+/// `unit`, 1 `description`, 2 `of`, 3 `source_name`), and the texts present,
+/// in that order; and the table's own rules, as a count and each rule as a
+/// declaration's rule is written.
+pub(crate) fn w_table_metadata(w: &mut W, m: &crate::metadata::TableMetadata) {
+    w.len(m.len());
+    w.seq(m.types(), w_type);
+    match crate::metadata::width(m.types().len()) {
+        0 => {}
+        1 => (0..m.len()).for_each(|i| w.u8(m.entry(i) as u8)),
+        2 => (0..m.len()).for_each(|i| w.0.extend_from_slice(&(m.entry(i) as u16).to_le_bytes())),
+        _ => (0..m.len()).for_each(|i| w.0.extend_from_slice(&m.entry(i).to_le_bytes())),
+    }
+    let with: Vec<(usize, &crate::access::ColumnFacts)> = (0..m.len())
+        .filter_map(|i| Some((i, m.facts(i)?)))
+        .collect();
+    w.len(with.len());
+    for (i, f) in with {
+        w.len(i);
+        let texts = [&f.unit, &f.description, &f.of, &f.source_name];
+        let mut flags = 0u8;
+        for (bit, t) in texts.iter().enumerate() {
+            flags |= u8::from(t.is_some()) << bit;
+        }
+        w.u8(flags);
+        for t in texts.into_iter().flatten() {
+            w.str(t);
+        }
+    }
+    w.seq(m.rules(), w_rule);
+}
+
+/// Encodes the metadata of a table value as a record of the current format:
+/// [`TABLE_MAGIC`], [`FORMAT`], the CRC-32C of the payload, four bytes
+/// little-endian, and the payload.
+pub fn encode_table_metadata(m: &crate::metadata::TableMetadata) -> Vec<u8> {
+    let mut payload = W(Vec::with_capacity(16 + m.len()));
+    w_table_metadata(&mut payload, m);
+    let mut out = W(Vec::with_capacity(payload.0.len() + 12));
+    out.0.extend_from_slice(&TABLE_MAGIC);
+    out.u32(FORMAT);
+    out.0.extend_from_slice(&crc32c(&payload.0).to_le_bytes());
+    out.0.extend_from_slice(&payload.0);
+    out.0
+}
+
+/// Encodes the types of a table's columns, each with its column's name, in
+/// order, as a record of the current format: [`COLUMN_TYPES_MAGIC`],
+/// [`FORMAT`], the CRC-32C of the payload, four bytes little-endian, and the
+/// payload, the number of columns and then each column's name and type. A
+/// package gives another the column types that it decides in this form,
+/// such as R8.io's reader of files to R8, when each is built with its own
+/// copy of `rtemis-r8`; the format version refuses a record of another
+/// build's format.
+pub fn encode_column_types<'a>(
+    columns: impl IntoIterator<Item = (&'a str, &'a FieldType)>,
+) -> Vec<u8> {
+    let columns: Vec<(&str, &FieldType)> = columns.into_iter().collect();
+    let mut payload = W(Vec::with_capacity(8 + 8 * columns.len()));
+    payload.seq(&columns, |w, (name, ty)| {
+        w.str(name);
+        w_type(w, ty);
+    });
+    let mut out = W(Vec::with_capacity(payload.0.len() + 12));
+    out.0.extend_from_slice(&COLUMN_TYPES_MAGIC);
+    out.u32(FORMAT);
+    out.0.extend_from_slice(&crc32c(&payload.0).to_le_bytes());
+    out.0.extend_from_slice(&payload.0);
+    out.0
+}
+
 // ---------------------------------------------------------------- reader
 
-struct R<'a> {
-    b: &'a [u8],
-    depth: u32,
+pub(crate) struct R<'a> {
+    pub(crate) b: &'a [u8],
+    pub(crate) depth: u32,
 }
 
 impl<'a> R<'a> {
-    fn u8(&mut self) -> Res<u8> {
+    pub(crate) fn u8(&mut self) -> Res<u8> {
         let (&x, rest) = self.b.split_first().ok_or(RecordError::Truncated)?;
         self.b = rest;
         Ok(x)
     }
-    fn uv(&mut self) -> Res<u64> {
+    pub(crate) fn uv(&mut self) -> Res<u64> {
         let mut x = 0u64;
         let mut shift = 0u32;
         loop {
@@ -1114,17 +1409,17 @@ impl<'a> R<'a> {
             }
         }
     }
-    fn u32(&mut self) -> Res<u32> {
+    pub(crate) fn u32(&mut self) -> Res<u32> {
         u32::try_from(self.uv()?).map_err(|_| RecordError::Varint)
     }
-    fn i64(&mut self) -> Res<i64> {
+    pub(crate) fn i64(&mut self) -> Res<i64> {
         let u = self.uv()?;
         Ok((u >> 1) as i64 ^ -((u & 1) as i64))
     }
-    fn i32(&mut self) -> Res<i32> {
+    pub(crate) fn i32(&mut self) -> Res<i32> {
         i32::try_from(self.i64()?).map_err(|_| RecordError::Varint)
     }
-    fn f64(&mut self) -> Res<f64> {
+    pub(crate) fn f64(&mut self) -> Res<f64> {
         let (h, rest) = self
             .b
             .split_first_chunk::<8>()
@@ -1134,27 +1429,36 @@ impl<'a> R<'a> {
     }
     /// A count of elements that each take at least `min` bytes, checked
     /// against the bytes that remain before anything is allocated.
-    fn len(&mut self, min: usize) -> Res<usize> {
+    pub(crate) fn len(&mut self, min: usize) -> Res<usize> {
         let n = self.uv()?;
         if n > (self.b.len() / min.max(1)) as u64 {
             return Err(RecordError::Truncated);
         }
         usize::try_from(n).map_err(|_| RecordError::Truncated)
     }
-    fn str(&mut self) -> Res<&'a str> {
+    pub(crate) fn str(&mut self) -> Res<&'a str> {
         let n = self.len(1)?;
         let (h, rest) = self.b.split_at(n);
         self.b = rest;
         std::str::from_utf8(h).map_err(|_| RecordError::Utf8)
     }
-    fn name(&mut self) -> Res<Name> {
+    pub(crate) fn name(&mut self) -> Res<Name> {
         let s = self.str()?;
         Name::new(s).map_err(|_| RecordError::Name(s.to_string()))
     }
-    fn qn(&mut self) -> Res<QualifiedName> {
+    /// The name of a declared column ([`Name::column`]).
+    pub(crate) fn column_name(&mut self) -> Res<Name> {
+        let s = self.str()?;
+        Name::column(s).map_err(|_| RecordError::Name(s.to_string()))
+    }
+    pub(crate) fn qn(&mut self) -> Res<QualifiedName> {
         Ok(QualifiedName::new(self.name()?, self.name()?))
     }
-    fn seq<T>(&mut self, min: usize, mut f: impl FnMut(&mut Self) -> Res<T>) -> Res<Vec<T>> {
+    pub(crate) fn seq<T>(
+        &mut self,
+        min: usize,
+        mut f: impl FnMut(&mut Self) -> Res<T>,
+    ) -> Res<Vec<T>> {
         let n = self.len(min)?;
         let mut v = Vec::with_capacity(n);
         for _ in 0..n {
@@ -1162,7 +1466,7 @@ impl<'a> R<'a> {
         }
         Ok(v)
     }
-    fn deeper<T>(&mut self, f: impl FnOnce(&mut Self) -> Res<T>) -> Res<T> {
+    pub(crate) fn deeper<T>(&mut self, f: impl FnOnce(&mut Self) -> Res<T>) -> Res<T> {
         self.depth += 1;
         if self.depth > MAX_DEPTH {
             return Err(RecordError::Depth);
@@ -1172,7 +1476,7 @@ impl<'a> R<'a> {
         x
     }
     /// A flag byte whose bits outside `mask` are zero.
-    fn flags(&mut self, mask: u8, what: &'static str) -> Res<u8> {
+    pub(crate) fn flags(&mut self, mask: u8, what: &'static str) -> Res<u8> {
         let b = self.u8()?;
         if b & !mask != 0 {
             Err(RecordError::Tag(what, b))
@@ -1248,7 +1552,7 @@ fn r_tree(r: &mut R) -> Res<crate::tree::Tree> {
     })
 }
 
-fn r_value(r: &mut R) -> Res<Value> {
+pub(crate) fn r_value(r: &mut R) -> Res<Value> {
     r.deeper(|r| {
         Ok(match r.u8()? {
             0 => Value::Null,
@@ -1370,12 +1674,12 @@ fn r_dims(r: &mut R) -> Res<(Option<u32>, Option<u32>)> {
     ))
 }
 
-fn r_type(r: &mut R) -> Res<FieldType> {
+pub(crate) fn r_type(r: &mut R) -> Res<FieldType> {
     r.deeper(|r| {
         Ok(match r.u8()? {
             0 => FieldType::Logical,
             1 => {
-                let f = r.flags(0x1f, "integer type")?;
+                let f = r.flags(0x3f, "integer type")?;
                 FieldType::Integer(IntegerType {
                     lower: r_bound(f, r, R::i32)?,
                     upper: r_bound(f >> 2, r, R::i32)?,
@@ -1384,10 +1688,11 @@ fn r_type(r: &mut R) -> Res<FieldType> {
                     } else {
                         None
                     },
+                    whole_doubles: f & 32 != 0,
                 })
             }
             2 => {
-                let f = r.flags(0x7f, "double type")?;
+                let f = r.flags(0xff, "double type")?;
                 FieldType::Double(DoubleType {
                     lower: r_bound(f, r, R::f64)?,
                     upper: r_bound(f >> 2, r, R::f64)?,
@@ -1398,23 +1703,37 @@ fn r_type(r: &mut R) -> Res<FieldType> {
                     },
                     infinite: f & 32 != 0,
                     nan: f & 64 != 0,
+                    integers: f & 128 != 0,
                 })
             }
             3 => FieldType::Character(r_character(r)?),
             4 => FieldType::Raw,
             5 => FieldType::Date,
-            6 => FieldType::Posixct,
-            7 => {
-                let f = r.flags(0b11, "factor type")?;
-                FieldType::Factor {
-                    levels: if f & 1 != 0 {
-                        Some(r_boxed_strs(r)?)
+            6 => {
+                let f = r.flags(3, "date-time type")?;
+                FieldType::Posixct {
+                    zone: if f & 1 != 0 {
+                        Some(r.str()?.into())
                     } else {
                         None
                     },
-                    ordered: f & 2 != 0,
+                    round_to_microsecond: f & 2 != 0,
                 }
             }
+            7 => {
+                let f = r.flags(1, "factor type")?;
+                FieldType::Factor {
+                    ordered: f != 0,
+                    levels: r_boxed_strs(r)?,
+                }
+            }
+            23 => FieldType::FactorOpen {
+                ordered: r.flags(1, "open factor type")? != 0,
+            },
+            24 => FieldType::PosixctOpen {
+                round_to_microsecond: r.flags(1, "open date-time type")? != 0,
+            },
+            25 => FieldType::CivilDatetime,
             8 => {
                 let element = Box::new(r_type(r)?);
                 let (nrow, ncol) = r_dims(r)?;
@@ -1493,6 +1812,11 @@ fn r_type(r: &mut R) -> Res<FieldType> {
 
 fn r_field(r: &mut R) -> Res<FieldDef> {
     let name = r.name()?;
+    r_field_named(r, name)
+}
+
+/// A field whose name `name` was read.
+fn r_field_named(r: &mut R, name: Name) -> Res<FieldDef> {
     let f = r.flags(0xf3, "field")?;
     let ty = r_type(r)?;
     let description = r.str()?.into();
@@ -1538,7 +1862,8 @@ fn r_field(r: &mut R) -> Res<FieldDef> {
 }
 
 fn r_column(r: &mut R) -> Res<ColumnDef> {
-    let field = r_field(r)?;
+    let name = r.column_name()?;
+    let field = r_field_named(r, name)?;
     let f = r.flags(3, "column")?;
     Ok(ColumnDef {
         field,
@@ -1706,7 +2031,7 @@ fn r_enum(r: &mut R) -> Res<EnumDef> {
     })
 }
 
-fn r_type_def(r: &mut R) -> Res<TypeDef> {
+pub(crate) fn r_type_def(r: &mut R) -> Res<TypeDef> {
     Ok(match r.u8()? {
         0 => TypeDef::Struct(r_struct(r)?),
         1 => TypeDef::Enum(r_enum(r)?),
@@ -1749,6 +2074,22 @@ fn r_target(r: &mut R) -> Res<TypeRef> {
             system: r_class_system(r)?,
         },
         2 => TypeRef::Any,
+        3 => TypeRef::Base {
+            shape: match r.u8()? {
+                0 => BaseShape::Vector,
+                1 => BaseShape::Matrix,
+                2 => BaseShape::Array,
+                t => return Err(RecordError::Tag("base shape", t)),
+            },
+            element: match r.u8()? {
+                0 => None,
+                t => Some(
+                    *BaseElement::ALL
+                        .get(usize::from(t) - 1)
+                        .ok_or(RecordError::Tag("base element", t))?,
+                ),
+            },
+        },
         t => return Err(RecordError::Tag("impl target", t)),
     })
 }
@@ -1758,7 +2099,7 @@ fn r_param(r: &mut R) -> Res<ParamDef> {
         0 => ParamDef::Name(r.str()?.to_owned()),
         1 => {
             let name = r.str()?.to_owned();
-            let f = r.flags(0b1_1111, "parameter")?;
+            let f = r.flags(0b11_1111, "parameter")?;
             let ty = if f & 2 != 0 { Some(r_type(r)?) } else { None };
             let default = if f & 4 != 0 {
                 Some(Box::new(r_tree(r)?))
@@ -1774,6 +2115,12 @@ fn r_param(r: &mut R) -> Res<ParamDef> {
                 None
             };
             let compute = if f & 16 != 0 { Some(r_logic(r)?) } else { None };
+            let description = r.str()?.into();
+            let columns_of = if f & 32 != 0 {
+                Some(r.str()?.into())
+            } else {
+                None
+            };
             ParamDef::Full(Param {
                 name,
                 dispatch: f & 1 != 0,
@@ -1781,7 +2128,8 @@ fn r_param(r: &mut R) -> Res<ParamDef> {
                 default,
                 host_default,
                 compute,
-                description: r.str()?.into(),
+                description,
+                columns_of,
             })
         }
         t => return Err(RecordError::Tag("parameter", t)),
@@ -1954,9 +2302,210 @@ pub fn decode(bytes: &[u8]) -> Result<Vec<Entry>, RecordError> {
     Ok(entries)
 }
 
+/// Reads the payload of a table's metadata ([`w_table_metadata`]).
+pub(crate) fn r_table_metadata(r: &mut R, columns: usize) -> Res<crate::metadata::TableMetadata> {
+    let len = r.uv()?;
+    if len != columns as u64 {
+        return Err(RecordError::TableForm(format!(
+            "it states {len} columns, and the table has {columns}"
+        )));
+    }
+    let len = columns;
+    let mut keys: Vec<&[u8]> = Vec::new();
+    let mut types = Vec::new();
+    let n = r.len(1)?;
+    for _ in 0..n {
+        let start = r.b;
+        types.push(r_type(r)?);
+        keys.push(&start[..start.len() - r.b.len()]);
+    }
+    let width = crate::metadata::width(types.len());
+    if width > 0 && len > r.b.len() / width {
+        return Err(RecordError::Truncated);
+    }
+    let mut entries = Vec::with_capacity(if width > 0 { len } else { 0 });
+    if width > 0 {
+        let (bytes, rest) = r.b.split_at(len * width);
+        r.b = rest;
+        entries.extend(bytes.chunks_exact(width).map(|c| match width {
+            1 => u32::from(c[0]),
+            2 => u32::from(u16::from_le_bytes([c[0], c[1]])),
+            _ => u32::from_le_bytes([c[0], c[1], c[2], c[3]]),
+        }));
+    }
+    let facts = r.seq(2, |r| {
+        let at = usize::try_from(r.uv()?).map_err(|_| RecordError::Truncated)?;
+        let flags = r.flags(0x0f, "column facts")?;
+        let mut text = |bit: u8| -> Res<Option<String>> {
+            Ok(if flags & (1 << bit) != 0 {
+                Some(r.str()?.to_owned())
+            } else {
+                None
+            })
+        };
+        let facts = crate::access::ColumnFacts {
+            unit: text(0)?,
+            description: text(1)?,
+            of: text(2)?,
+            source_name: text(3)?,
+        };
+        Ok((at, facts))
+    })?;
+    let rules = r.seq(2, r_rule)?;
+    crate::metadata::TableMetadata::from_parts(len, types, &keys, &entries, facts, rules)
+        .map_err(RecordError::TableForm)
+}
+
+/// Reads a record of a table's metadata: checks the magic bytes, the format
+/// version, and the checksum, then decodes the payload, which holds one
+/// encoding of one structure: types distinct and in order, each a column
+/// type that its checks admit and each used, an entry for each column,
+/// facts in order of position, and rules that their check admits.
+///
+/// `columns` is the number of columns of the value that the record belongs to,
+/// which the record states and which bounds what a read allocates; a record of
+/// another number of columns is refused.
+pub fn decode_table_metadata(
+    bytes: &[u8],
+    columns: usize,
+) -> Result<crate::metadata::TableMetadata, RecordError> {
+    let rest = bytes
+        .strip_prefix(&TABLE_MAGIC)
+        .ok_or(RecordError::TableMagic)?;
+    let mut r = R { b: rest, depth: 0 };
+    let format = r.u32()?;
+    if format != FORMAT {
+        return Err(RecordError::TableFormat(format));
+    }
+    let (crc, payload) = r.b.split_first_chunk::<4>().ok_or(RecordError::Truncated)?;
+    if u32::from_le_bytes(*crc) != crc32c(payload) {
+        return Err(RecordError::Checksum);
+    }
+    let mut r = R {
+        b: payload,
+        depth: 0,
+    };
+    let m = r_table_metadata(&mut r, columns)?;
+    if !r.b.is_empty() {
+        return Err(RecordError::Trailing);
+    }
+    Ok(m)
+}
+
+/// Reads a record of column types ([`encode_column_types`]): checks the magic
+/// bytes, the format version, and the checksum, then decodes each column's
+/// name and type, the names not empty and distinct, and each type a column
+/// type that its checks admit ([`crate::ir::check_column_type`]).
+pub fn decode_column_types(bytes: &[u8]) -> Result<Vec<(String, FieldType)>, RecordError> {
+    let rest = bytes
+        .strip_prefix(&COLUMN_TYPES_MAGIC)
+        .ok_or(RecordError::ColumnTypesMagic)?;
+    let mut r = R { b: rest, depth: 0 };
+    let format = r.u32()?;
+    if format != FORMAT {
+        return Err(RecordError::ColumnTypesFormat(format));
+    }
+    let (crc, payload) = r.b.split_first_chunk::<4>().ok_or(RecordError::Truncated)?;
+    if u32::from_le_bytes(*crc) != crc32c(payload) {
+        return Err(RecordError::Checksum);
+    }
+    let mut r = R {
+        b: payload,
+        depth: 0,
+    };
+    let columns = r.seq(2, |r| Ok((r.str()?.to_owned(), r_type(r)?)))?;
+    if !r.b.is_empty() {
+        return Err(RecordError::Trailing);
+    }
+    let mut seen = std::collections::HashSet::with_capacity(columns.len());
+    for (k, (name, ty)) in columns.iter().enumerate() {
+        if name.is_empty() || !seen.insert(name.as_str()) {
+            return Err(RecordError::ColumnTypesForm(format!(
+                "the name of column {} is empty or repeated",
+                k + 1
+            )));
+        }
+        if let Some(e) = crate::ir::check_column_type(ty).first() {
+            return Err(RecordError::ColumnTypesForm(format!(
+                "the type of column {} fails its check: {}",
+                k + 1,
+                e.message
+            )));
+        }
+    }
+    Ok(columns)
+}
+
 #[cfg(test)]
 mod tests {
     use super::crc32c;
+
+    #[test]
+    fn a_record_of_column_types_reads_back() {
+        use super::{COLUMN_TYPES_MAGIC, RecordError, decode_column_types, encode_column_types};
+        use crate::ir::{DoubleType, FieldType};
+        let x = FieldType::Option {
+            inner: Box::new(FieldType::Double(DoubleType {
+                infinite: true,
+                ..Default::default()
+            })),
+        };
+        let z = FieldType::Posixct {
+            zone: Some("Europe/Paris".into()),
+            round_to_microsecond: false,
+        };
+        let c = FieldType::CivilDatetime;
+        let bytes = encode_column_types([("x", &x), ("z", &z), ("c", &c)]);
+        assert_eq!(bytes[..4], COLUMN_TYPES_MAGIC);
+        assert_eq!(
+            decode_column_types(&bytes).unwrap(),
+            vec![
+                ("x".to_string(), x.clone()),
+                ("z".to_string(), z),
+                ("c".to_string(), c)
+            ]
+        );
+        // A repeated name, a type that is no column type, and changed bytes
+        // are refused.
+        assert!(matches!(
+            decode_column_types(&encode_column_types([("x", &x), ("x", &x)])),
+            Err(RecordError::ColumnTypesForm(_))
+        ));
+        let json = FieldType::Json;
+        assert!(matches!(
+            decode_column_types(&encode_column_types([("j", &json)])),
+            Err(RecordError::ColumnTypesForm(_))
+        ));
+        let mut changed = bytes.clone();
+        *changed.last_mut().unwrap() ^= 1;
+        assert_eq!(decode_column_types(&changed), Err(RecordError::Checksum));
+        assert_eq!(
+            decode_column_types(b"R8M\0"),
+            Err(RecordError::ColumnTypesMagic)
+        );
+    }
+
+    #[test]
+    fn the_paths_of_the_crc_agree() {
+        use super::{CRC_TABLES, Crc32c, crc_update_tables};
+        let bytes: Vec<u8> = (0..100_003u32)
+            .map(|i| (i.wrapping_mul(2_654_435_761) >> 13) as u8)
+            .collect();
+        // The CRC of one byte at a step, by the first table alone.
+        let mut by_byte = !0u32;
+        for &b in &bytes {
+            by_byte = CRC_TABLES[0][((by_byte ^ u32::from(b)) & 0xff) as usize] ^ (by_byte >> 8);
+        }
+        let by_byte = !by_byte;
+        assert_eq!(!crc_update_tables(!0, &bytes), by_byte);
+        assert_eq!(crc32c(&bytes), by_byte);
+        for cut in [0, 1, 7, 8, 9, 4096, 100_002] {
+            let mut parts = Crc32c::new();
+            parts.update(&bytes[..cut]);
+            parts.update(&bytes[cut..]);
+            assert_eq!(parts.finish(), by_byte, "cut at {cut}");
+        }
+    }
 
     #[test]
     fn crc32c_matches_the_check_value() {

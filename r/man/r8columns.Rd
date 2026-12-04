@@ -3,27 +3,42 @@
 \name{r8columns}
 \alias{r8columns}
 \alias{r8annotate}
-\title{The columns of a table}
+\title{Describe and annotate the columns of a table}
 \usage{
 r8columns(x)
 
-r8annotate(x, unit = NULL, description = NULL)
+r8annotate(x, unit = NULL, description = NULL, of = NULL)
 }
 \arguments{
 \item{x}{A value of a table.}
 
 \item{unit, description}{Optional named character: The units, UCUM codes by
 convention, and the descriptions, by the names of columns; \code{NA} removes one.}
+
+\item{of}{Optional named character: The column whose original texts each column
+holds, by the names of columns; \code{NA} removes one.}
 }
 \value{
-\code{r8columns()}, a data frame with the variables \code{name}, \code{type}, \code{unit},
-\code{description}, and \code{declared}. \code{r8annotate()}, the new value.
+\code{r8columns()}, a value of the table type \code{R8::Columns}, one row for each
+column of \code{x}, with the columns \code{name}, \code{type}, the type's text, \code{unit},
+\code{description}, \code{of}, \code{source_name}, and \code{declared}, whether the type of \code{x}
+declares the column. \code{r8annotate()}, the new value.
 }
 \description{
 \code{r8columns()} describes the columns of a value of a table type (\code{\link[=new_table_type]{new_table_type()}}), and
-\code{r8annotate()} gives a value with the units or the descriptions of columns that
-its type does not declare. Those of a declared column are its type's. A column that
-is replaced has neither.
+\code{r8annotate()} sets the facts of the columns that the type does not declare: a
+unit, a description, and \code{of}, the column whose original texts a column holds.
+The facts of a declared column are its type's. A column that is replaced has none.
+\code{\link[=r8clean_names]{r8clean_names()}} with \code{keep_names = TRUE} gives a renamed column the fact
+\code{source_name}, its name before the cleaning.
+}
+\details{
+A column \code{of} another holds the original texts of the cells of that column that a
+read replaced: \code{R8.io::r8read_table(keep_text_in = "crp")} writes \code{crp.text} of
+\code{crp}. \code{r8rename()} renames the column that \code{of} names; a column whose column \code{of}
+is left out, by \code{r8select()}, \code{r8drop()}, or \code{x[i, j]}, or replaced, by \code{r8set()}
+or \code{x$crp <- value}, loses \code{of}. \code{of} is outside equality and the content hash,
+as a description is.
 }
 \examples{
 r <- Raven(age = c(40, 52), sex = c("f", "m"))
@@ -34,5 +49,8 @@ r <- r8annotate(
 )
 r
 r8columns(r)
+
+lab <- Raven(crp = c(1.2, NA), crp.text = c(NA, "<0.3"))
+r8columns(r8annotate(lab, of = c(crp.text = "crp")))
 
 }

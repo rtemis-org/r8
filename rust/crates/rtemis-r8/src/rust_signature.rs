@@ -227,6 +227,7 @@ mod tests {
             host_default: None,
             compute: None,
             description: "".into(),
+            columns_of: None,
         }
         .into()
     }

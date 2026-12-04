@@ -194,7 +194,7 @@
         ]
       },
       "options": {
-        "function": "r8map",
+        "function": "R8::map",
         "label": "ns::spread",
         "f": {
           "call": [
@@ -222,7 +222,7 @@
             {
               "node_id": "s1",
               "parent_id": null,
-              "kind": "r8map",
+              "kind": "R8::map",
               "label": "ns::spread",
               "status": "pending",
               "t_start": null,
@@ -234,8 +234,8 @@
                 "groups": 2,
                 "calls": 4,
                 "path": "rust",
-                "format": 1,
-                "plan_hash": "sha256:106231bf7ac6591286712415b3e8f7f3e82e26f7af56ae7340e058b14ad8cc86",
+                "format": 2,
+                "plan_hash": "sha256:16928850ed41314cd20230920a87695d875dc1aea8115c41a910edcf3959302d",
                 "n_threads": 1,
                 "functions": [
                   {
@@ -440,7 +440,7 @@
         ]
       },
       "options": {
-        "function": "r8map",
+        "function": "R8::map",
         "label": "ns::spread",
         "f": {
           "call": [
@@ -465,7 +465,7 @@
             {
               "node_id": "s1",
               "parent_id": null,
-              "kind": "r8map",
+              "kind": "R8::map",
               "label": "ns::spread",
               "status": "pending",
               "t_start": null,
@@ -477,8 +477,8 @@
                 "groups": 2,
                 "calls": 4,
                 "path": "rust",
-                "format": 1,
-                "plan_hash": "sha256:106231bf7ac6591286712415b3e8f7f3e82e26f7af56ae7340e058b14ad8cc86",
+                "format": 2,
+                "plan_hash": "sha256:16928850ed41314cd20230920a87695d875dc1aea8115c41a910edcf3959302d",
                 "n_threads": 1,
                 "functions": [
                   {
@@ -683,7 +683,7 @@
         ]
       },
       "options": {
-        "function": "r8summarize",
+        "function": "R8::summarize",
         "label": "weight_mean, n",
         "columns": {
           "weight_mean": {
@@ -703,7 +703,7 @@
             {
               "node_id": "s1",
               "parent_id": null,
-              "kind": "r8summarize",
+              "kind": "R8::summarize",
               "label": "weight_mean, n",
               "status": "pending",
               "t_start": null,
@@ -714,8 +714,8 @@
                 "columns": 2,
                 "calls": 0,
                 "path": "rust",
-                "format": 1,
-                "plan_hash": "sha256:bede98845cde97f6e47f1fad36fdc47dfffd8b9546e884503980f3a01c7c6bb7",
+                "format": 2,
+                "plan_hash": "sha256:09257e014c87eff2108c53066c3fbae2221937133b733f247bccbd061ba46842",
                 "n_threads": 4
               }
             },
@@ -867,7 +867,7 @@
         ]
       },
       "options": {
-        "function": "r8set",
+        "function": "R8::set",
         "label": "bmi",
         "summary": false,
         "columns": {
@@ -896,7 +896,7 @@
             {
               "node_id": "s1",
               "parent_id": null,
-              "kind": "r8set",
+              "kind": "R8::set",
               "label": "bmi",
               "status": "pending",
               "t_start": null,
@@ -907,8 +907,8 @@
                 "columns": 1,
                 "calls": 0,
                 "path": "rust",
-                "format": 1,
-                "plan_hash": "sha256:50402c59535630ed6014129b77eeb748c1a8ad7c0944ffcf6d7c4cd7346ed08c",
+                "format": 2,
+                "plan_hash": "sha256:ce52124780f201c780ca812b390840fceaf04755555ab5abc5ee2f2d9e87b272",
                 "n_threads": 1
               }
             },
@@ -986,7 +986,7 @@
       "description": "A map over the items of a list, whose calls a loop of the host makes.",
       "op": "plan",
       "options": {
-        "function": "r8map",
+        "function": "R8::map",
         "typed": "ns::spread"
       },
       "expect": {
@@ -995,7 +995,7 @@
             {
               "node_id": "s1",
               "parent_id": null,
-              "kind": "r8map",
+              "kind": "R8::map",
               "label": "ns::spread",
               "status": "pending",
               "t_start": null,
@@ -1005,8 +1005,8 @@
                 "items": 4,
                 "calls": 4,
                 "path": "host",
-                "format": 1,
-                "plan_hash": "sha256:4696ffd8217a94aaee1d223a076e1e42cbc61b2c76c3ea84d7574a2a53192083",
+                "format": 2,
+                "plan_hash": "sha256:2aaee80eafdaab7ff58102bda2524d8aa5069f6deafcfd102464f1f37a9121f0",
                 "n_threads": 1,
                 "functions": [
                   {
@@ -1156,7 +1156,7 @@
         ]
       },
       "options": {
-        "function": "r8map",
+        "function": "R8::map",
         "label": "spread",
         "columns": [
           "weight"
@@ -1207,7 +1207,7 @@
             {
               "node_id": "s1",
               "parent_id": null,
-              "kind": "r8map",
+              "kind": "R8::map",
               "label": "spread",
               "status": "pending",
               "t_start": null,
@@ -1219,8 +1219,8 @@
                 "groups": 2,
                 "calls": 4,
                 "path": "rust",
-                "format": 1,
-                "plan_hash": "sha256:fdbed2d1d8a6e38b5526dcf218920ff3147b77fe7459d5d0984ccafd89c2c918",
+                "format": 2,
+                "plan_hash": "sha256:329aa3d358f877c4cdaa40f41ed72697d3f21dfa11cb78d1a24ea60110aee020",
                 "n_threads": 1,
                 "functions": [
                   {
@@ -1444,7 +1444,7 @@
         ]
       },
       "options": {
-        "function": "r8set",
+        "function": "R8::set",
         "label": "r",
         "summary": false,
         "by": [
@@ -1473,7 +1473,7 @@
             {
               "node_id": "s1",
               "parent_id": null,
-              "kind": "r8set",
+              "kind": "R8::set",
               "label": "r",
               "status": "pending",
               "t_start": null,
@@ -1485,8 +1485,8 @@
                 "groups": 2,
                 "calls": 0,
                 "path": "rust",
-                "format": 1,
-                "plan_hash": "sha256:23181d0bea93cff61ac079a079454c450fcc005ec441a004fe19fd9d3ab69cf1",
+                "format": 2,
+                "plan_hash": "sha256:f22276d63f8139c62c3734d3720894a30aa649e476ca5b586ed7f340bb360e8d",
                 "n_threads": 1
               }
             },
@@ -1679,7 +1679,7 @@
         ]
       },
       "options": {
-        "function": "r8map",
+        "function": "R8::map",
         "label": "ns::spread",
         "f": {
           "call": [

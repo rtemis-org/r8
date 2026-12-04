@@ -411,6 +411,350 @@
           }
         ]
       }
+    },
+    {
+      "id": "function-columns-of",
+      "description": "A parameter that names columns of an earlier parameter of dyn(R8::Table).",
+      "op": "declare",
+      "input": {
+        "$ir": 1,
+        "namespace": "ns",
+        "functions": [
+          {
+            "name": "pick",
+            "description": "",
+            "params": [
+              {
+                "name": "x",
+                "type": {
+                  "kind": "dyn",
+                  "trait": "R8::Table"
+                }
+              },
+              {
+                "name": "columns",
+                "type": {
+                  "kind": "vec",
+                  "element": {
+                    "kind": "character"
+                  },
+                  "unique": true
+                },
+                "columns_of": "x"
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "errors": []
+      }
+    },
+    {
+      "id": "function-columns-of-own-table",
+      "description": "A parameter that names columns of an earlier parameter of the namespace's table type.",
+      "op": "declare",
+      "input": {
+        "$ir": 1,
+        "namespace": "ns",
+        "types": [
+          {
+            "kind": "table",
+            "name": "P",
+            "description": "",
+            "version": 1,
+            "columns": [
+              {
+                "name": "age",
+                "type": {
+                  "kind": "double"
+                },
+                "description": ""
+              }
+            ]
+          }
+        ],
+        "functions": [
+          {
+            "name": "pick",
+            "description": "",
+            "params": [
+              {
+                "name": "x",
+                "type": {
+                  "kind": "named",
+                  "name": "ns::P"
+                }
+              },
+              {
+                "name": "by",
+                "type": {
+                  "kind": "option",
+                  "inner": {
+                    "kind": "character"
+                  }
+                },
+                "columns_of": "x"
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "errors": []
+      }
+    },
+    {
+      "id": "function-columns-of-refused",
+      "description": "columns_of on a parameter of doubles, naming a later parameter, and naming a parameter of no table type.",
+      "op": "declare",
+      "input": {
+        "$ir": 1,
+        "namespace": "ns",
+        "functions": [
+          {
+            "name": "pick",
+            "description": "",
+            "params": [
+              {
+                "name": "n",
+                "type": {
+                  "kind": "double"
+                },
+                "columns_of": "x"
+              },
+              {
+                "name": "x",
+                "type": {
+                  "kind": "dyn",
+                  "trait": "R8::Table"
+                }
+              },
+              {
+                "name": "columns",
+                "type": {
+                  "kind": "vec",
+                  "element": {
+                    "kind": "character"
+                  },
+                  "unique": true
+                },
+                "columns_of": "n"
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "param_columns_of",
+            "path": "/functions/0/params/0/columns_of"
+          },
+          {
+            "code": "param_columns_of",
+            "path": "/functions/0/params/0/columns_of"
+          },
+          {
+            "code": "param_columns_of",
+            "path": "/functions/0/params/2/columns_of"
+          }
+        ]
+      }
+    },
+    {
+      "id": "function-verbosity",
+      "description": "A parameter `verbosity` of an integer type that admits whole doubles, with a smallest value of at least 0, in a function and in a generic.",
+      "op": "declare",
+      "input": {
+        "$ir": 1,
+        "namespace": "ns",
+        "traits": [
+          {
+            "name": "g",
+            "description": "",
+            "generic": true,
+            "methods": [
+              {
+                "name": "g",
+                "description": "",
+                "params": [
+                  "x",
+                  {
+                    "name": "verbosity",
+                    "type": {
+                      "kind": "integer",
+                      "min": 0,
+                      "whole_doubles": true,
+                      "max": 2
+                    },
+                    "default": 1
+                  }
+                ]
+              }
+            ]
+          }
+        ],
+        "functions": [
+          {
+            "name": "f",
+            "params": [
+              {
+                "name": "x",
+                "type": {
+                  "kind": "double"
+                }
+              },
+              {
+                "name": "verbosity",
+                "type": {
+                  "kind": "integer",
+                  "min": 0,
+                  "whole_doubles": true
+                },
+                "default": 1
+              }
+            ]
+          },
+          {
+            "name": "h",
+            "params": [
+              {
+                "name": "verbosity",
+                "type": {
+                  "kind": "integer",
+                  "exclusive_min": -1,
+                  "whole_doubles": true
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "errors": []
+      }
+    },
+    {
+      "id": "function-verbosity-type",
+      "description": "A parameter `verbosity` of another type, of an integer type that admits no whole double or a negative value, or of no type.",
+      "op": "declare",
+      "input": {
+        "$ir": 1,
+        "namespace": "ns",
+        "traits": [
+          {
+            "name": "g",
+            "description": "",
+            "generic": true,
+            "methods": [
+              {
+                "name": "g",
+                "description": "",
+                "params": [
+                  "x",
+                  {
+                    "name": "verbosity",
+                    "type": {
+                      "kind": "integer",
+                      "min": 0
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        ],
+        "functions": [
+          {
+            "name": "f",
+            "params": [
+              {
+                "name": "verbosity",
+                "type": {
+                  "kind": "double",
+                  "min": 0
+                }
+              }
+            ]
+          },
+          {
+            "name": "h",
+            "params": [
+              {
+                "name": "verbosity",
+                "type": {
+                  "kind": "integer",
+                  "whole_doubles": true
+                }
+              }
+            ]
+          },
+          {
+            "name": "k",
+            "params": [
+              {
+                "name": "verbosity",
+                "type": {
+                  "kind": "integer",
+                  "min": -1,
+                  "whole_doubles": true
+                }
+              }
+            ]
+          },
+          {
+            "name": "m",
+            "params": [
+              "verbosity"
+            ]
+          },
+          {
+            "name": "n",
+            "params": [
+              {
+                "name": "verbosity",
+                "type": {
+                  "kind": "option",
+                  "inner": {
+                    "kind": "integer",
+                    "min": 0,
+                    "whole_doubles": true
+                  }
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "param_verbosity",
+            "path": "/traits/0/methods/0/params/1/type"
+          },
+          {
+            "code": "param_verbosity",
+            "path": "/functions/0/params/0/type"
+          },
+          {
+            "code": "param_verbosity",
+            "path": "/functions/1/params/0/type"
+          },
+          {
+            "code": "param_verbosity",
+            "path": "/functions/2/params/0/type"
+          },
+          {
+            "code": "param_verbosity",
+            "path": "/functions/3/params/0/type"
+          },
+          {
+            "code": "param_verbosity",
+            "path": "/functions/4/params/0/type"
+          }
+        ]
+      }
     }
   ]
 }

@@ -105,6 +105,10 @@ pub struct IntegerType {
     pub upper: Option<Bound<i32>>,
     /// The admitted values, when the domain is a closed set.
     pub values: Option<Box<[i32]>>,
+    /// A double whose elements are finite, whole, and within the domain is a
+    /// form of the value, stored as integers without a change to report: the
+    /// declaration states the conversion. spec: R8/class-system#ir-document
+    pub whole_doubles: bool,
 }
 
 impl IntegerType {
@@ -166,6 +170,10 @@ struct IntegerTypeJson {
     /// The admitted values, when the domain is a closed set.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     values: Option<Box<[i32]>>,
+    #[serde(default, skip_serializing_if = "is_false")]
+    /// A double whose elements are finite, whole, and within -2147483647 to
+    /// 2147483647 is a form of the value, stored as integers.
+    whole_doubles: bool,
 }
 
 impl TryFrom<IntegerTypeJson> for IntegerType {
@@ -175,6 +183,7 @@ impl TryFrom<IntegerTypeJson> for IntegerType {
             lower: side(j.min, j.exclusive_min, ("min", "exclusive_min"))?,
             upper: side(j.max, j.exclusive_max, ("max", "exclusive_max"))?,
             values: j.values,
+            whole_doubles: j.whole_doubles,
         })
     }
 }
@@ -189,6 +198,7 @@ impl From<IntegerType> for IntegerTypeJson {
             exclusive_min,
             exclusive_max,
             values: t.values,
+            whole_doubles: t.whole_doubles,
         }
     }
 }
@@ -232,6 +242,10 @@ pub struct DoubleType {
     pub nan: bool,
     /// The admitted values.
     pub values: Option<Box<[f64]>>,
+    /// Integers are a form of the value, stored as doubles without a change to
+    /// report: the declaration states the conversion.
+    /// spec: R8/class-system#ir-document
+    pub integers: bool,
 }
 
 impl DoubleType {
@@ -302,6 +316,9 @@ struct DoubleTypeJson {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     /// The admitted values.
     values: Option<Box<[f64]>>,
+    #[serde(default, skip_serializing_if = "is_false")]
+    /// Integers are a form of the value, stored as doubles.
+    integers: bool,
 }
 
 impl TryFrom<DoubleTypeJson> for DoubleType {
@@ -313,6 +330,7 @@ impl TryFrom<DoubleTypeJson> for DoubleType {
             infinite: j.infinite,
             nan: j.nan,
             values: j.values,
+            integers: j.integers,
         })
     }
 }
@@ -329,6 +347,7 @@ impl From<DoubleType> for DoubleTypeJson {
             infinite: t.infinite,
             nan: t.nan,
             values: t.values,
+            integers: t.integers,
         }
     }
 }
@@ -403,14 +422,66 @@ pub enum FieldType {
     Raw,
     /// `type_date()`: a calendar date from 0000-01-01 to 9999-12-31.
     Date,
-    /// `type_posixct()`: a UTC instant in microseconds, from 0000-01-01 to
-    /// 2112-09-17.
-    Posixct,
-    /// `type_factor()`: a vector of categorical values.
-    Factor {
+    /// `type_posixct(zone)`: an instant, in whole microseconds since
+    /// 1970-01-01T00:00:00Z, from 1827-04-16T00:06:12.629505Z to
+    /// 2112-09-17T23:53:47.370495Z, at most 2^52 - 1 microseconds from 1970
+    /// (`access::POSIXCT_MICROS`), the range in which a double of seconds
+    /// holds each microsecond. Its zone is a member of the type: a name of
+    /// the IANA database bundled in the crate (`zone::is_known()`), or unset
+    /// (`None`), which R holds as `tzone = ""` or no `tzone`. A value of a
+    /// stated zone fits only that zone, and an unset value only the unset
+    /// type; the instant is the same in every zone, and the zone decides how
+    /// it reads as a date and a time of day. spec:
+    /// R8/class-system#ir-document
+    Posixct {
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        /// The declared levels, or `None` for levels from the data.
-        levels: Option<Box<[Box<str>]>>,
+        /// The zone's name, or `None` for an unset zone.
+        zone: Option<Box<str>>,
+        #[serde(default, skip_serializing_if = "is_false")]
+        /// A date-time below the microsecond is a form of the value, read as
+        /// its nearest whole count of microseconds without a change to
+        /// report: the declaration states the rounding, which is lossy.
+        round_to_microsecond: bool,
+    },
+    /// `type_posixct_open()`: an instant of a stated or an unset zone, which
+    /// keeps its zone; the declaration states that the zone is not part of
+    /// the type, so equality and the hash compare the instants.
+    /// spec: R8/class-system#ir-document
+    PosixctOpen {
+        #[serde(default, skip_serializing_if = "is_false")]
+        /// A date-time below the microsecond is a form of the value, read as
+        /// its nearest whole count of microseconds without a change to
+        /// report: the declaration states the rounding, which is lossy.
+        round_to_microsecond: bool,
+    },
+    /// `type_civil_datetime()`: a civil date-time, a calendar date and a time
+    /// of day without a zone, the same reading in every zone, in whole
+    /// microseconds from the civil reading 1970-01-01T00:00:00. Its range is
+    /// that of `type_posixct()` read as a civil reading, from
+    /// 1827-04-16T00:06:12.629505 to 2112-09-17T23:53:47.370495, at most
+    /// 2^52 - 1 microseconds from 1970 (`access::POSIXCT_MICROS`), so that
+    /// each reading converts to an instant in UTC within that range. R holds
+    /// it as R8's class `r8_civil_datetime`, a double of whole microseconds.
+    /// spec: R8/class-system#ir-document
+    CivilDatetime,
+    /// `type_factor(levels, ordered)`: a vector of categorical values whose
+    /// levels, in order, unused ones included, and ordered flag are part of
+    /// the type. A factor has at least one level (`factor_no_levels`), each
+    /// distinct (`duplicate_level`). spec: R8/class-system#ir-document
+    Factor {
+        /// The levels, in order.
+        levels: Box<[Box<str>]>,
+        #[serde(default, skip_serializing_if = "is_false")]
+        /// An ordered factor.
+        ordered: bool,
+    },
+    /// `type_factor_open(ordered)`: a factor whose levels each value carries,
+    /// at least one, with the declared ordered flag; a type of struct fields,
+    /// typed arguments, items of `type_vec()`, and table columns. In a table,
+    /// each value's column has its own levels, and a bind combines them in
+    /// the order of R's `c()`: the first value's levels, then each new level
+    /// of a later value in its order. spec: R8/class-system#ir-document
+    FactorOpen {
         #[serde(default, skip_serializing_if = "is_false")]
         /// An ordered factor.
         ordered: bool,
@@ -553,7 +624,7 @@ fn is_default_keys(k: &CharacterType) -> bool {
 
 impl FieldType {
     /// `true` for the base types that hold one value: logical, integer,
-    /// double, character, date, and date-time.
+    /// double, character, date, date-time, and civil date-time.
     pub fn is_scalar(&self) -> bool {
         matches!(
             self,
@@ -562,7 +633,36 @@ impl FieldType {
                 | FieldType::Double(_)
                 | FieldType::Character(_)
                 | FieldType::Date
-                | FieldType::Posixct
+                | FieldType::Posixct { .. }
+                | FieldType::PosixctOpen { .. }
+                | FieldType::CivilDatetime
+        )
+    }
+
+    /// The parts of a factor type: its levels, `None` for
+    /// `type_factor_open()`, whose levels each value carries, and its
+    /// ordered flag; `None` for another type.
+    pub fn factor_parts(&self) -> Option<(Option<&[Box<str>]>, bool)> {
+        match self {
+            FieldType::Factor { levels, ordered } => Some((Some(levels), *ordered)),
+            FieldType::FactorOpen { ordered } => Some((None, *ordered)),
+            _ => None,
+        }
+    }
+
+    /// `true` for a factor type, of fixed or open levels.
+    pub fn is_factor(&self) -> bool {
+        matches!(
+            self,
+            FieldType::Factor { .. } | FieldType::FactorOpen { .. }
+        )
+    }
+
+    /// `true` for a date-time instant type, of a stated, unset, or open zone.
+    pub fn is_posixct(&self) -> bool {
+        matches!(
+            self,
+            FieldType::Posixct { .. } | FieldType::PosixctOpen { .. }
         )
     }
 }

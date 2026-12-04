@@ -83,7 +83,7 @@ implement(`seed<-`, Resampler) <- function(x, value) {
   x
 }
 
-implement(as_resampler, "character") <- function(x) {
+implement(as_resampler, R8::type_character()) <- function(x) {
   Resampler(method = Method@Bootstrap, n_resamples = nchar(x))
 }
 
@@ -126,9 +126,9 @@ label_of <- R8::generic(
   "label_of",
   R8::params(
     x,
-    sep = R8::arg_character(default = default_sep()),
-    n = R8::arg_integer(min = 1L, default = 2L),
-    method = R8::arg_option(Method),
+    sep = R8::arg(R8::type_character(), default_sep()),
+    n = R8::arg(R8::type_integer(min = 1L), 2L),
+    method = R8::arg(R8::type_option(Method), NULL),
     "..."
   ),
   description = "Labels x.",

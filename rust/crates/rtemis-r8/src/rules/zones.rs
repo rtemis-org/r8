@@ -1,0 +1,218 @@
+//! The zone of the date-times that an expression over a table's rows gives,
+//! fixed when the expression compiles, before any row is evaluated, so that
+//! an empty group and a column of missing cells have it too.
+//!
+//! The zone is that of the operands that can supply the expression's value:
+//! a date-time column, the values of `if` (not its conditions), the operands
+//! of `min()` and `max()`, and a call of a typed function, by its declared
+//! return type. A condition, a comparison, a literal, and a grouping key
+//! supply none. A column of `type_posixct_open()` supplies the zone that its
+//! value's host form holds. Operands of one zone give the expression that
+//! zone, and an expression whose operands supply none is unset.
+//!
+//! Operands of two zones, and a call whose return type is
+//! `type_posixct_open()`, whose calls each give a zone of their own, fix no
+//! zone, and the expression is refused (`rule_zone`), naming each operand and
+//! its zone, unless a declared type decides: the column type that
+//! `calc(type = )` states is the result's, its zone included, and
+//! `type_posixct_open()`, stated for the result or declared for a parameter
+//! of `type_vec()`, takes the operands' one zone and leaves the zone unset
+//! where they supply two. spec: R8/raven#summaries
+
+use super::compile::{Cell, Expr, Op};
+use super::eval::unwrap_option;
+use super::fault::{Fault, Shape};
+use crate::ir::FieldType;
+use crate::name::QualifiedName;
+
+/// The zone of date-times: a name of the IANA database bundled in the crate,
+/// or `None` where it is unset.
+pub type Zone = Option<Box<str>>;
+
+/// The zone that an operand gives the date-times of an expression.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Supply {
+    /// One zone: a column's, or a typed function's declared return type's.
+    One(Zone),
+    /// The zone of each call: a typed function whose return type is
+    /// `type_posixct_open()`.
+    Each,
+}
+
+impl Supply {
+    /// What a value of the declared type `ty` gives: the zone of
+    /// `type_posixct()`, each call's zone for `type_posixct_open()`, and
+    /// `None` for a type of another kind.
+    pub fn declared(ty: &FieldType) -> Option<Supply> {
+        match unwrap_option(ty) {
+            FieldType::Posixct { zone, .. } => Some(Supply::One(zone.clone())),
+            FieldType::PosixctOpen { .. } => Some(Supply::Each),
+            _ => None,
+        }
+    }
+}
+
+/// What decides the zone of an expression's date-times beside its operands.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Decides<'t> {
+    /// Nothing: the operands' one zone, refused where they supply two.
+    Operands,
+    /// The type that `calc(type = )` states for the result, whose zone the
+    /// result takes.
+    Stated(&'t Zone),
+    /// A declaration of any zone, `type_posixct_open()`: the operands' one
+    /// zone, unset where they supply two.
+    Any,
+}
+
+impl<'t> Decides<'t> {
+    /// What the column type `ty` that `calc(type = )` states decides: its
+    /// zone for `type_posixct()`, any zone for `type_posixct_open()`. A
+    /// stated type of another kind decides nothing here; the host's check of
+    /// the computed column against it refuses the column.
+    pub(super) fn stated(ty: Option<&'t FieldType>) -> Decides<'t> {
+        match ty.map(unwrap_option) {
+            Some(FieldType::Posixct { zone, .. }) => Decides::Stated(zone),
+            Some(FieldType::PosixctOpen { .. }) => Decides::Any,
+            _ => Decides::Operands,
+        }
+    }
+
+    /// What the declared type `ty` of a parameter decides for the cells of
+    /// an expression given to it: any zone for `type_vec()` of
+    /// `type_posixct_open()`, and nothing for another type, whose zone the
+    /// check of the argument compares with the cells'.
+    pub(super) fn parameter(ty: &FieldType) -> Decides<'static> {
+        match unwrap_option(ty) {
+            FieldType::Vec { element, .. }
+                if matches!(unwrap_option(element), FieldType::PosixctOpen { .. }) =>
+            {
+                Decides::Any
+            }
+            _ => Decides::Operands,
+        }
+    }
+}
+
+/// An operand that supplies a zone, as a refusal names it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Source {
+    /// A column, by its name.
+    Column(Box<str>),
+    /// A call of a typed function.
+    Call(QualifiedName),
+}
+
+/// The zone of the date-times that `e` gives, from the column types of
+/// `cells` and, for a column of `type_posixct_open()`, the zone of its value,
+/// `held(k)`; the fault where its operands fix no zone and `decides` decides
+/// none. `stateable` is whether the place takes a stated type, which the
+/// fault's hint then suggests.
+pub(super) fn zone_of(
+    e: &Expr,
+    cells: &[Cell],
+    held: &dyn Fn(usize) -> Zone,
+    decides: Decides<'_>,
+    stateable: bool,
+) -> Result<Zone, Fault> {
+    if let Decides::Stated(z) = decides {
+        return Ok(z.clone());
+    }
+    let mut found: Vec<(Supply, Source)> = Vec::new();
+    supplied(e, cells, held, &mut found);
+    match found.as_slice() {
+        [] => Ok(None),
+        [(Supply::One(z), _)] => Ok(z.clone()),
+        _ if decides == Decides::Any => Ok(None),
+        _ => Err(fault(&found, stateable)),
+    }
+}
+
+/// Adds each zone that the operands of `e` supply to `out`, once, with the
+/// first operand that supplies it, in the order in which `e` reads them.
+fn supplied(
+    e: &Expr,
+    cells: &[Cell],
+    held: &dyn Fn(usize) -> Zone,
+    out: &mut Vec<(Supply, Source)>,
+) {
+    let mut add = |s: Supply, from: Source| {
+        if !out.iter().any(|(x, _)| *x == s) {
+            out.push((s, from));
+        }
+    };
+    match e {
+        Expr::Cell(k) => {
+            let s = match Supply::declared(&cells[*k].ty) {
+                Some(Supply::Each) => Some(Supply::One(held(*k))),
+                s => s,
+            };
+            if let Some(s) = s {
+                add(s, Source::Column(cells[*k].name.clone()));
+            }
+        }
+        Expr::Call {
+            function,
+            returns: Some(s),
+            ..
+        } => add(s.clone(), Source::Call(function.clone())),
+        // The values of `if` are at the odd places and the last; the
+        // conditions, at the even places before the last, supply none.
+        Expr::If(parts) => {
+            for (i, p) in parts.iter().enumerate() {
+                if i % 2 == 1 || i + 1 == parts.len() {
+                    supplied(p, cells, held, out);
+                }
+            }
+        }
+        Expr::Op(Op::Min | Op::Max, xs)
+        | Expr::Aggregate {
+            op: Op::Min | Op::Max,
+            operands: xs,
+            ..
+        } => {
+            for x in xs {
+                supplied(x, cells, held, out);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// The refusal of an expression whose operands supply the zones `found`.
+fn fault(found: &[(Supply, Source)], stateable: bool) -> Fault {
+    let operand = |(s, from): &(Supply, Source)| -> String {
+        let who = match from {
+            Source::Column(n) => format!("`{n}`"),
+            Source::Call(q) => format!("`{q}()`"),
+        };
+        match s {
+            Supply::One(Some(z)) => format!("{who} in the zone \"{z}\""),
+            Supply::One(None) => format!("{who} in an unset zone"),
+            Supply::Each => format!("{who}, whose return type admits any zone"),
+        }
+    };
+    let named: Vec<String> = found.iter().map(operand).collect();
+    let hint = if stateable {
+        let zone = found
+            .iter()
+            .find_map(|(s, _)| match s {
+                Supply::One(Some(z)) => Some(format!("\"{z}\"")),
+                _ => None,
+            })
+            .unwrap_or_else(|| "\"UTC\"".to_string());
+        format!(
+            "state the column's zone with `type = type_posixct(zone = {zone})` in `calc()`, or give the operands one zone"
+        )
+    } else {
+        "give the operands one zone".to_string()
+    };
+    Fault::wrong(
+        Shape::Operand,
+        "the date-times of an expression",
+        "take",
+        "the one zone of the operands that supply them",
+    )
+    .found(crate::problem::and_list(&named))
+    .hint(hint)
+}

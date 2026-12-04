@@ -10,16 +10,21 @@ r8hash(x)
 \item{x}{An R8 value.}
 }
 \value{
-Character: The hash.
+Character: The hash, \verb{sha256:} followed by 64 hexadecimal digits.
 }
 \description{
-The SHA-256 of the RFC 8785 canonical JSON of the type's name, its
-declaration hash, and the value, written \verb{sha256:<hex>}. Values that differ
-only in member order or in defaults written out hash the same. A matrix,
-an array, a sparse matrix, a table, and a \code{vec()} of logical, integer,
-double, date, or date-time values enter through the digest of their
-canonical binary form. A host-only field's value stays out of the hash;
-its presence enters it. The hash is computed from the R objects in place.
+The SHA-256 of \code{R8V1}, a canonical binary form of the value: the type's
+qualified name, its declaration hash, and the value in the order that its
+type declares, each part preceded by a tag of its kind. Values that differ
+only in member order or in defaults written out hash the same. A
+\code{type_vec()} of logical, integer, double, character, date, date-time, or
+civil date-time values, a factor, a matrix, an array, a sparse matrix, and each column of a
+table enter through the digest of their cells, taken in blocks of 65,536
+cells on the threads of \code{getOption("r8.n_threads")}; the hash is the same
+for any number of threads. A table's column types and own rules enter the
+hash, and so do the order and the units of the extra columns of a value of
+a named table type. A host-only field's value stays out of the hash; its
+presence enters it. The hash is computed from the R objects in place.
 }
 \examples{
 op <- options(r8.namespace = "demo")

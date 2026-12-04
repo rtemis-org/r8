@@ -2,183 +2,64 @@
 % Please edit documentation in R/params.R
 \name{arg}
 \alias{arg}
-\alias{arg_logical}
-\alias{arg_integer}
-\alias{arg_double}
-\alias{arg_character}
-\alias{arg_raw}
-\alias{arg_date}
-\alias{arg_posixct}
-\alias{arg_factor}
-\alias{arg_json}
-\alias{arg_matrix}
-\alias{arg_array}
-\alias{arg_sparse_matrix}
-\alias{arg_table}
-\alias{arg_vec}
-\alias{arg_option}
-\alias{arg_btree_map}
-\alias{arg_index_map}
 \title{Declare a parameter's type and default}
 \usage{
-arg(type, default, description = "")
-
-arg_logical(default, description = "")
-
-arg_integer(
-  min = NULL,
-  max = NULL,
-  exclusive_min = NULL,
-  exclusive_max = NULL,
-  values = NULL,
-  default,
-  description = ""
-)
-
-arg_double(
-  min = NULL,
-  max = NULL,
-  exclusive_min = NULL,
-  exclusive_max = NULL,
-  infinite = FALSE,
-  nan = FALSE,
-  values = NULL,
-  default,
-  description = ""
-)
-
-arg_character(pattern = NULL, values = NULL, default, description = "")
-
-arg_raw(default, description = "")
-
-arg_date(default, description = "")
-
-arg_posixct(default, description = "")
-
-arg_factor(levels = NULL, ordered = FALSE, default, description = "")
-
-arg_json(default, description = "")
-
-arg_matrix(
-  type = NULL,
-  nrow = NULL,
-  ncol = NULL,
-  of = NULL,
-  default,
-  description = ""
-)
-
-arg_array(type, dim = NULL, default, description = "")
-
-arg_sparse_matrix(
-  type = type_double(),
-  nrow = NULL,
-  ncol = NULL,
-  default,
-  description = ""
-)
-
-arg_table(
-  columns = list(),
-  open = FALSE,
-  rules = list(),
-  of = NULL,
-  default,
-  description = ""
-)
-
-arg_vec(
-  type,
-  min_length = NULL,
-  max_length = NULL,
-  unique = FALSE,
-  default,
-  description = ""
-)
-
-arg_option(type, default = NULL, description = "")
-
-arg_btree_map(type, keys = NULL, default, description = "")
-
-arg_index_map(type, keys = NULL, default, description = "")
+arg(type, default, description = "", columns_of = NULL)
 }
 \arguments{
-\item{type}{An \code{r8_field_type} or an R8 type: The parameter's type; for
-\code{arg_vec()}, \code{arg_option()}, \code{arg_btree_map()}, \code{arg_index_map()},
-\code{arg_matrix()}, \code{arg_array()}, and \code{arg_sparse_matrix()}, the type of
-the elements or of a present value.}
+\item{type}{An \code{r8_field_type} or an R8 type: The parameter's type.}
 
 \item{default}{Optional expression: The default.}
 
 \item{description}{Character: What the parameter is, one string, which the
-declaration keeps: \code{\link[=r8schema]{r8schema()}} writes it, and the roclet \code{\link[=r8rd]{r8rd()}}
+declaration keeps: \code{\link[=r8to_json_schema]{r8to_json_schema()}} writes it, and the roclet \code{\link[=r8rd]{r8rd()}}
 writes it as the parameter's \verb{@param}.}
 
-\item{min, max, exclusive_min, exclusive_max, values}{Optional Numeric: The
-bounds and admitted values, as \code{\link[=type_integer]{type_integer()}} and \code{\link[=type_double]{type_double()}} take
-them; \code{values} of \code{arg_character()} as \code{\link[=type_character]{type_character()}} takes it.}
-
-\item{infinite, nan}{Logical: As \code{\link[=type_double]{type_double()}} takes them.}
-
-\item{pattern}{Optional Character: As \code{\link[=type_character]{type_character()}} takes it.}
-
-\item{levels}{Optional Character: As \code{\link[=type_factor]{type_factor()}} takes it.}
-
-\item{ordered}{Logical: As \code{\link[=type_factor]{type_factor()}} takes it.}
-
-\item{nrow, ncol}{Optional Integer: As \code{\link[=type_matrix]{type_matrix()}} takes them.}
-
-\item{of}{Optional R8 struct type: As \code{\link[=type_matrix]{type_matrix()}} and \code{\link[=type_table]{type_table()}}
-take it.}
-
-\item{dim}{Optional Integer: As \code{\link[=type_array]{type_array()}} takes it.}
-
-\item{columns}{Named list: As \code{\link[=type_table]{type_table()}} takes it.}
-
-\item{open}{Logical: As \code{\link[=type_table]{type_table()}} takes it.}
-
-\item{rules}{List: As \code{\link[=type_table]{type_table()}} takes it.}
-
-\item{min_length, max_length}{Optional Integer: As \code{\link[=vec]{vec()}} takes them.}
-
-\item{unique}{Logical: As \code{\link[=vec]{vec()}} takes it.}
-
-\item{keys}{Optional \code{r8_field_type}: As \code{\link[=btree_map]{btree_map()}} takes it.}
+\item{columns_of}{Optional Character: The earlier parameter, of a table type
+or of \code{type_dyn(Table)}, whose columns the parameter's strings name, for a
+parameter of a string or a vector of strings, as \code{columns} of
+\code{\link[=r8select]{r8select()}}: \code{arg(type_vec(type_character()), columns_of = "x")}. The
+schema writes it under \code{x-r8}.}
 }
 \value{
 In \code{\link[=params]{params()}}, a parameter's declaration. In a function that R
-calls without a declaration, such as \code{function(x = arg_double()) x},
+calls without a declaration, such as \code{function(x = arg(type_double())) x},
 the default, or R's error for a missing argument.
 }
 \description{
 Inside \code{\link[=params]{params()}}, \code{arg(type, default)} gives a parameter of a generic or
 trait method its type and, when \code{default} is given, its default, an R
-expression evaluated at each call that omits the argument. Each type
-constructor has a shorthand, with the constructor's arguments and then a
-named \code{default}: \code{arg_double(min = 0, default = 1)} is
+expression evaluated at each call that omits the argument. In the formals of
+a typed function (\code{\link[=new_function]{new_function()}}), it declares the parameter the same way.
+\code{type} is a field type, written with the type constructors, such as
 \code{arg(type_double(min = 0), 1)}.
 }
 \details{
-A parameter without a default is required. \code{arg_option(type)} has the
-default \code{NULL}: the argument may be omitted and is then absent;
-\code{arg(option(type))} is required and may be \code{NULL}. \code{arg(default = expr)}
-gives a parameter without a type a default that is itself a type, such as
-\code{arg(default = GBM)}.
+A parameter without a default is required. \code{arg(type_option(type))} is
+required and may be \code{NULL}; \code{arg(type_option(type), NULL)} may be omitted
+and is then absent. \code{arg(default = expr)} gives a parameter without a type a
+default that is itself a type, such as \code{arg(default = GBM)}.
 
-\code{description} is named after \code{default}: \code{arg_integer(min = 1L, default = 10L, description = "The number of folds.")}. \code{arg(description = "...")}
-alone describes a parameter without a type or a default.
+\code{description} and \code{columns_of} follow the type and the default, by name:
+\code{arg(type_integer(min = 1L), 10L, description = "The number of folds.")}.
+\code{arg(description = "...")} alone describes a parameter without a type or a
+default.
 
 Each call of the generic checks and converts its typed arguments
 (\code{\link[=generic]{generic()}}).
 
 A type means the same in a parameter as in a field: \code{arg(Range)} admits a
-value of exactly \code{Range}, \code{arg(subtype(Range))} also the structs that
-extend it, \code{arg(dyn(Fit))} any implementor of the trait \code{Fit}, and
+value of exactly \code{Range}, \code{arg(type_subtype(Range))} also the structs that
+extend it, \code{arg(type_dyn(Fit))} any implementor of the trait \code{Fit}, and
 \code{arg(host_class("data.frame"))} an object of that class.
 }
 \examples{
-params(x, verbosity = arg_integer(min = 0L, default = 1L))
-params(x, n = arg_integer(default = length(x)), weights = arg_option(vec(type_double())))
+params(x, verbosity = arg(type_integer(min = 0L, whole_doubles = TRUE), 1L))
+params(
+  x,
+  n = arg(type_integer(), length(x)),
+  weights = arg(type_option(type_vec(type_double())), NULL)
+)
 
 }
 \seealso{

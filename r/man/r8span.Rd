@@ -7,7 +7,7 @@
 r8span(text, role)
 }
 \arguments{
-\item{text}{Character: One string, without line breaks.}
+\item{text}{Character: One string; a line break starts a line.}
 
 \item{role}{Character: The role.}
 }
@@ -16,18 +16,20 @@ An \code{r8_text} object: a character vector of plain lines, with the
 spans of its roles and the depth of each line as attributes.
 }
 \description{
-Marks text with a role, which the theme styles: \code{r8span()} makes one line
-of one span, which \code{r8text()} joins with other text and \code{c()} stacks.
+Marks text with a role, which the theme styles: \code{r8span()} makes a line of
+one span for each line of \code{text}, which \code{r8text()} joins with other text and
+\code{c()} stacks.
 Text output names roles, never colors, so the theme restyles every
 encoding: ANSI, HTML, and markdown, which keeps \code{strong} and \code{emphasis}.
 }
 \details{
 The roles are \code{bracket}, \code{type_name}, \code{variant}, \code{field_name}, \code{scalar},
-\code{summary}, \code{user_text}, \code{strong}, \code{emphasis}, \code{muted}, \code{highlight}, and
-\code{plain}, and the roles of base-type names after rtemislive's column types:
+\code{summary}, \code{user_text}, \code{strong}, \code{emphasis}, \code{muted}, \code{highlight},
+\code{dispatch} (the parameters that a generic dispatches on), and \code{plain}, and
+the roles of base-type names after rtemislive's column types:
 \code{type_number} (double), \code{type_integer}, \code{type_categorical} (factor),
-\code{type_string} (character), \code{type_boolean} (logical), \code{type_datetime} (Date
-and POSIXct), and \code{type_other}.
+\code{type_string} (character), \code{type_boolean} (logical), \code{type_datetime} (Date,
+POSIXct, and r8_civil_datetime), and \code{type_other}.
 }
 \examples{
 r8text("GBM ", r8span("trained", "highlight"), " in 12 s")

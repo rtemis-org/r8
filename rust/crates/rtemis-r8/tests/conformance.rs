@@ -13,6 +13,12 @@ use rtemis_r8::rules::DocumentSet;
 use rtemis_r8::validate::validate;
 use serde_json::Value;
 
+#[path = "conformance/host.rs"]
+mod host;
+
+#[path = "conformance/r8d.rs"]
+mod r8d_cases;
+
 fn corpus_dir() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../conformance")
 }
@@ -139,6 +145,10 @@ fn run_dispatch(
         .iter()
         .map(|a| match a {
             Value::String(s) => Arg::Type(QualifiedName::parse(s).unwrap()),
+            Value::Object(o) if o.contains_key("base") => Arg::Base {
+                storage: o["base"]["storage"].as_str().unwrap().to_string(),
+                dims: o["base"]["dims"].as_u64().unwrap() as usize,
+            },
             Value::Object(o) => Arg::Classes(
                 o["classes"]
                     .as_array()
@@ -200,6 +210,84 @@ fn run_decode(
         expected_errors(expect)
     };
     (got != want).then(|| format!("errors {got:?}, expected {want:?}"))
+}
+
+/// Runs one `conform` case: the errors of a value in a host's form, or the
+/// changes that its stored form makes, each by path, code, and the number of
+/// items it converts, merged by path and code as a host's message merges
+/// them; a change of no item is not listed. The expected stored value is a
+/// valid document of the type; a host that stores values compares it.
+fn run_conform(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
+    use rtemis_r8::validate::{Options, RuleCache, check_access};
+    let Some(docs) = ir else {
+        return Some("a `conform` case needs the suite's `ir`".into());
+    };
+    let ty = QualifiedName::parse(case["type"].as_str()?).ok()?;
+    let host = match host::Host::read(&case["input"]) {
+        Ok(h) => h,
+        Err(e) => return Some(format!("the input does not read: {e}")),
+    };
+    let flag = |k: &str| {
+        case.get("options")
+            .and_then(|o| o.get(k))
+            .and_then(Value::as_bool)
+            .unwrap_or(false)
+    };
+    let options = Options {
+        reorder_levels: flag("reorder_levels"),
+        round_to_microsecond: flag("round_to_microsecond"),
+        remove_attributes: flag("remove_attributes"),
+        drop_members: flag("drop_members"),
+        sort_names: flag("sort_names"),
+        ..Options::default()
+    };
+    let checked = check_access(host.root(), &ty, docs, &mut RuleCache::new(), options);
+    let expect = &case["expect"];
+    let errors = sorted_errors(checked.errors.iter().map(|e| {
+        let rule = match (&e.rule, e.rule_index) {
+            (Some(r), _) => Some(r.to_string()),
+            (None, Some(i)) => Some(format!("#{i}")),
+            (None, None) => None,
+        };
+        (e.path.clone(), e.code.to_string(), rule)
+    }));
+    if expect.get("errors").is_some() {
+        let want = expected_errors(expect);
+        return (errors != want).then(|| format!("errors {errors:?}, expected {want:?}"));
+    }
+    if !errors.is_empty() {
+        return Some(format!("refused: {errors:?}"));
+    }
+    let mut got: Vec<(String, String, Option<u64>)> = Vec::new();
+    for c in &checked.changes {
+        let count = c.converted.items();
+        if count == Some(0) {
+            continue;
+        }
+        match got.iter_mut().find(|(p, k, _)| *p == c.path && k == c.code) {
+            Some((_, _, n)) => *n = n.zip(count).map(|(a, b)| a + b),
+            None => got.push((c.path.clone(), c.code.to_string(), count)),
+        }
+    }
+    got.sort();
+    let mut want: Vec<(String, String, Option<u64>)> = expect["changes"]
+        .as_array()?
+        .iter()
+        .map(|c| {
+            (
+                c["path"].as_str().unwrap_or_default().to_string(),
+                c["code"].as_str().unwrap_or_default().to_string(),
+                c.get("count").and_then(Value::as_u64),
+            )
+        })
+        .collect();
+    want.sort();
+    if got != want {
+        return Some(format!("changes {got:?}, expected {want:?}"));
+    }
+    let invalid = validate(&expect["value"], &ty, docs);
+    (!invalid.is_empty())
+        .then(|| format!("`value` is not a valid document of the type: {invalid:?}"))
 }
 
 /// Runs one `canonical` or `hash` case.
@@ -315,6 +403,7 @@ fn conformance_corpus() {
             let outcome = match case["op"].as_str().unwrap() {
                 "declare" => run_declare(&case["input"], &case["expect"]),
                 "decode" => run_decode(ir.as_ref(), &case["type"], &case["input"], &case["expect"]),
+                "conform" => run_conform(ir.as_ref(), case),
                 "dispatch" => {
                     run_dispatch(ir.as_ref(), &case["type"], &case["input"], &case["expect"])
                 }
@@ -322,10 +411,17 @@ fn conformance_corpus() {
                 "filter" => run_filter(ir.as_ref(), case),
                 op @ ("calc" | "summarize" | "map") => run_calc(op, ir.as_ref(), case),
                 "check" => run_check(ir.as_ref(), case),
+                "set_rules" => run_set_rules(ir.as_ref(), case),
+                "keep_rules" => run_keep_rules(case),
+                "rules_of" => run_rules_of(ir.as_ref(), case),
                 "call" => run_call(ir.as_ref(), case),
                 "message" => run_message(case),
+                "text" => run_text(case),
+                "clean_names" => run_clean_names(case),
                 "plan" => run_plan(ir.as_ref(), case),
                 "refine" => run_refine(ir.as_ref(), &case["type"], &case["input"], &case["expect"]),
+                "r8d_write" => r8d_cases::run_write(ir.as_ref(), case),
+                "r8d_read" => r8d_cases::run_read(case),
                 op @ ("canonical" | "hash") => run_canonical(
                     op,
                     ir.as_ref(),
@@ -400,10 +496,54 @@ fn run_message(case: &Value) -> Option<String> {
     };
     let got = serde_json::json!({
         "text": text,
-        "line": line(input["timestamp"].as_str()?, &text, input["caller"].as_str()),
-        "engine": place.engine().name(),
+        "line": line(input["timestamp"].as_str()?, &text, input["caller"].as_str(), host),
+        "engine": place.engine().name(host),
     });
     (got != case["expect"]).then(|| format!("expected {}, got {got}", case["expect"]))
+}
+
+/// Runs one `clean_names` case: the clean names of the input's names in the
+/// style of `options.style`, after the names of `like`, compared exactly.
+fn run_clean_names(case: &Value) -> Option<String> {
+    use rtemis_r8::name::clean::{Like, Style, clean_names};
+    let style = Style::parse(case["options"]["style"].as_str()?)?;
+    let names: Vec<&str> = case["input"]["names"]
+        .as_array()?
+        .iter()
+        .filter_map(Value::as_str)
+        .collect();
+    let like: Vec<Like<'_>> = case["input"]["like"]
+        .as_array()
+        .map(|a| {
+            a.iter()
+                .filter_map(|l| {
+                    Some(Like {
+                        name: l["name"].as_str()?,
+                        source_name: l["source_name"].as_str(),
+                    })
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    let got = clean_names(&names, style, &like);
+    let want: Vec<&str> = case["expect"]["names"]
+        .as_array()?
+        .iter()
+        .filter_map(Value::as_str)
+        .collect();
+    (got != want).then(|| format!("expected {want:?}, got {got:?}"))
+}
+
+/// Runs one `text` case: the text of an expression of the IR, compared
+/// exactly.
+fn run_text(case: &Value) -> Option<String> {
+    let e: rtemis_r8::ir::Logic = match serde_json::from_value(case["input"].clone()) {
+        Ok(e) => e,
+        Err(e) => return Some(format!("the expression does not read: {e}")),
+    };
+    let got = rtemis_r8::rules::text::text(&e);
+    let want = case["expect"]["text"].as_str()?;
+    (got != want).then(|| format!("expected {want:?}, got {got:?}"))
 }
 
 fn run_plan(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
@@ -423,7 +563,7 @@ fn run_plan(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
                 .collect()
         })
         .unwrap_or_default();
-    let function = options["function"].as_str().unwrap_or("r8map");
+    let function = options["function"].as_str().unwrap_or("R8::map");
     let plan = if let Some(typed) = options["typed"].as_str() {
         let typed = QualifiedName::parse(typed).ok()?;
         let items = case["input"].as_array()?.len() as u64;
@@ -466,10 +606,10 @@ fn run_plan(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
         let summary = options["summary"].as_bool().unwrap_or(true);
         let threads = options["threads"].as_u64().unwrap_or(1) as usize;
         let table = rtemis_r8::access::Json::new(&case["input"]);
-        let planned = match planned(table, def, &by, &refs, docs, summary, threads) {
+        let planned = match planned(table, def, &by, &refs, &[], docs, summary, threads) {
             Ok(p) => p,
             Err(NotComputed::Key(m)) => {
-                let got = serde_json::json!({"key_error": m});
+                let got = serde_json::json!({"key_error": m.text()});
                 return (got != case["expect"])
                     .then(|| format!("{got}, expected {}", case["expect"]));
             }
@@ -506,6 +646,7 @@ fn run_plan(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
             def,
             &by,
             &refs,
+            &[],
             docs,
             &rtemis_r8::rules::calc::NoFunctions,
             summary,
@@ -534,7 +675,7 @@ fn run_plan(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
     let got = serde_json::json!({
         "plan": serde_json::to_value(&plan).ok()?,
         "headline": headline(&plan, "R"),
-        "mermaid": mermaid(&plan),
+        "mermaid": mermaid(&plan, "R"),
     });
     (got != case["expect"]).then(|| format!("expected {}, got {got}", case["expect"]))
 }
@@ -608,6 +749,95 @@ fn run_call(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
         }
     }
     None
+}
+
+/// Runs one `set_rules` case: the problems of a table value's rows against
+/// the rules given as its own, in place of those it has.
+fn run_set_rules(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
+    use rtemis_r8::ir::{RuleDef, TypeDef};
+    use rtemis_r8::rules::TypeLookup;
+    use rtemis_r8::validate::{RuleCache, check_own_rules};
+    let Some(docs) = ir else {
+        return Some("a `set_rules` case needs the suite's `ir`".into());
+    };
+    let ty = QualifiedName::parse(case["type"].as_str()?).ok()?;
+    let Some(TypeDef::Table(def)) = docs.find(&ty) else {
+        return Some(format!("`{ty}` is not a table of the suite's `ir`"));
+    };
+    let own: Vec<RuleDef> = serde_json::from_value(case["options"]["rules"].clone()).ok()?;
+    let table = rtemis_r8::access::Json::new(&case["input"]);
+    let found = check_own_rules(
+        table,
+        &def.columns,
+        &def.rules,
+        &own,
+        docs,
+        &mut RuleCache::new(),
+    );
+    let messages: Vec<String> = found.iter().map(|e| e.message.clone()).collect();
+    let got = sorted_errors(found.into_iter().map(|e| {
+        let rule = match (&e.rule, e.rule_index) {
+            (Some(r), _) => Some(r.to_string()),
+            (None, Some(i)) => Some(format!("#{i}")),
+            (None, None) => None,
+        };
+        (e.path, e.code.to_string(), rule)
+    }));
+    let want = if case["expect"].get("valid").is_some() {
+        Vec::new()
+    } else {
+        expected_errors(&case["expect"])
+    };
+    (got != want).then(|| format!("errors {got:?}, expected {want:?}, messages {messages:?}"))
+}
+
+/// Runs one `keep_rules` case: the rules that a table keeps after the renames
+/// of its columns and a change to the columns of `options.columns`, and the
+/// rules that it leaves.
+fn run_keep_rules(case: &Value) -> Option<String> {
+    use rtemis_r8::ir::RuleDef;
+    use rtemis_r8::metadata::TableMetadata;
+    let rules: Vec<RuleDef> = serde_json::from_value(case["input"]["rules"].clone()).ok()?;
+    let renames: std::collections::BTreeMap<String, String> = case["options"]
+        .get("renames")
+        .map(|r| serde_json::from_value(r.clone()))
+        .transpose()
+        .ok()?
+        .unwrap_or_default();
+    let columns: Vec<String> = serde_json::from_value(case["options"]["columns"].clone()).ok()?;
+    let (kept, dropped) = TableMetadata::empty(columns.len())
+        .with_rules(rules)
+        .rename_rules(&|n| renames.get(n).cloned())
+        .split_rules(|n| columns.iter().any(|c| c == n));
+    let got = serde_json::json!({
+        "rules": serde_json::to_value(kept.rules()).ok()?,
+        "dropped": dropped
+            .into_iter()
+            .map(|(at, columns)| serde_json::json!({"rule_index": at, "columns": columns}))
+            .collect::<Vec<_>>(),
+    });
+    (got != case["expect"]).then(|| format!("expected {}, got {got}", case["expect"]))
+}
+
+/// Runs one `rules_of` case: the rules that the rows of a value of the table
+/// type `type` satisfy, whose own rules are `input.rules`, in order.
+fn run_rules_of(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
+    use rtemis_r8::ir::{RuleDef, TypeDef};
+    use rtemis_r8::metadata::TableMetadata;
+    use rtemis_r8::rules::TypeLookup;
+    let Some(docs) = ir else {
+        return Some("a `rules_of` case needs the suite's `ir`".into());
+    };
+    let ty = QualifiedName::parse(case["type"].as_str()?).ok()?;
+    let Some(TypeDef::Table(def)) = docs.find(&ty) else {
+        return Some(format!("`{ty}` is not a table of the suite's `ir`"));
+    };
+    let own: Vec<RuleDef> = serde_json::from_value(case["input"]["rules"].clone()).ok()?;
+    let rules = TableMetadata::empty(def.columns.len())
+        .with_rules(own)
+        .rules_with_type(def);
+    let got = serde_json::json!({"rules": serde_json::to_value(rules).ok()?});
+    (got != case["expect"]).then(|| format!("expected {}, got {got}", case["expect"]))
 }
 
 /// Runs one `check` case.
@@ -756,12 +986,24 @@ fn run_calc(op: &str, ir: Option<&DocumentSet>, case: &Value) -> Option<String> 
             .unzip()
     };
     let refs: Vec<&Logic> = exprs.iter().collect();
+    // The column type that the call states for each expression, by name.
+    let mut types: Vec<Option<rtemis_r8::ir::FieldType>> = Vec::with_capacity(names.len());
+    for name in &names {
+        types.push(match options["types"].get(name) {
+            Some(t) => match serde_json::from_value(t.clone()) {
+                Ok(t) => Some(t),
+                Err(e) => return Some(format!("the stated type of `{name}` does not read: {e}")),
+            },
+            None => None,
+        });
+    }
     let table = rtemis_r8::access::Json::new(&case["input"]);
     let got = match computed(
         table,
         def,
         &by,
         &refs,
+        &types,
         docs,
         &rtemis_r8::rules::calc::NoFunctions,
         op != "calc",
@@ -777,6 +1019,7 @@ fn run_calc(op: &str, ir: Option<&DocumentSet>, case: &Value) -> Option<String> 
                     Kind::Character => "character",
                     Kind::Date => "date",
                     Kind::DateTime => "posixct",
+                    Kind::Civil => "civil_datetime",
                 };
                 // `computed()` holds every column.
                 let cells: Vec<Value> = match c.data.as_ref()? {
@@ -801,10 +1044,19 @@ fn run_calc(op: &str, ir: Option<&DocumentSet>, case: &Value) -> Option<String> 
                         .iter()
                         .map(|x| serde_json::json!(x.map(datetime_text)))
                         .collect(),
+                    Data::Civil(v) => v
+                        .iter()
+                        .map(|x| {
+                            serde_json::json!(x.map(rtemis_r8::canonical::civil_datetime_text))
+                        })
+                        .collect(),
                 };
                 let mut entry = serde_json::json!({"kind": kind, "cells": cells});
                 if let Some(u) = &c.unit {
                     entry["unit"] = Value::String(u.clone());
+                }
+                if c.kind == Kind::DateTime {
+                    entry["zone"] = serde_json::json!(c.zone.as_deref());
                 }
                 columns.insert(name.clone(), entry);
             }
@@ -814,7 +1066,7 @@ fn run_calc(op: &str, ir: Option<&DocumentSet>, case: &Value) -> Option<String> 
             }
             got
         }
-        Err(NotComputed::Row { at, error }) => serde_json::json!({
+        Err(NotComputed::Row { at, error, .. }) => serde_json::json!({
             "row_error": {"column": names[at], "row": error.row, "count": error.count}
         }),
         Err(NotComputed::Rule { at, errors }) => {
@@ -828,7 +1080,7 @@ fn run_calc(op: &str, ir: Option<&DocumentSet>, case: &Value) -> Option<String> 
             let want = expected_errors(&case["expect"]);
             return (got != want).then(|| format!("errors {got:?}, expected {want:?}"));
         }
-        Err(NotComputed::Key(m)) => serde_json::json!({"key_error": m}),
+        Err(NotComputed::Key(m)) => serde_json::json!({"key_error": m.text()}),
         Err(NotComputed::Call { function, .. }) => serde_json::json!({"call_error": function}),
         Err(NotComputed::Table(m)) => return Some(m),
     };
@@ -874,18 +1126,24 @@ fn run_update(
     input: &Value,
     expect: &Value,
 ) -> Option<String> {
-    use rtemis_r8::update::{Effect, changes, read_declarations};
+    use rtemis_r8::update::{Effect, changes, read_declaration_record};
     let Some(made) = ir else {
         return Some("an `update` case needs the suite's `ir`".into());
     };
     let ty = QualifiedName::parse(ty.as_str()?).ok()?;
-    let text = rtemis_r8::canonical::declaration_text(&ty, made);
+    // The declarations are read back from their record, whose decoded
+    // declarations hash to the declaration hash.
+    let record = rtemis_r8::canonical::declaration_record(&ty, made);
     let hash = rtemis_r8::canonical::declaration_hash(&ty, made);
-    let Some(read) = read_declarations(&text, &hash) else {
-        return Some("the hashed text of the declarations does not read".into());
+    let read = match read_declaration_record(&record, &ty, &hash) {
+        Ok(read) => read,
+        Err(e) => return Some(format!("the record of the declarations does not read: {e}")),
     };
-    if read_declarations(&text, "sha256:other").is_some() {
-        return Some("a text with another hash reads".into());
+    if rtemis_r8::canonical::declaration_hash(&ty, &read) != hash {
+        return Some("the declarations read from the record hash to another hash".into());
+    }
+    if read_declaration_record(&record, &ty, "sha256:other").is_ok() {
+        return Some("a record of another hash reads".into());
     }
     let registered = match IrDocument::from_json(&input.to_string()) {
         Ok(d) => DocumentSet::from(vec![d]),

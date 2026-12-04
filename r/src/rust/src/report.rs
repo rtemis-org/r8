@@ -1,20 +1,25 @@
-//! The report of a check: a table held against rules or a type, as R vectors.
+//! The report of a check: a table held against a type, rules, or both, as R
+//! vectors.
 //!
 //! spec: R8/raven#checks
 
 use extendr_api::prelude::*;
 use extendr_api::{Error, Result, SEXP};
+use rtemis_r8::diagnostic::Diagnostic;
+use rtemis_r8::diagnostic::facts::{Takes, WrongKind};
+use rtemis_r8::diagnostic::tables::{Altered, Internal, ObjectAltered};
 use rtemis_r8::ir::{FieldType, TypeDef};
 use rtemis_r8::problem::{Problem as Requirement, Syntax};
 use rtemis_r8::report::{Kind, Line, Of, check_rules, check_table};
 use rtemis_r8::rules::{Diagnosis, Shown, TypeLookup};
 use rtemis_r8::validate::ValueError;
 
-use crate::construct::with_cache;
 use crate::declare::registry;
 use crate::fieldtype::in_r;
 use crate::rview::{RView, is_null};
-use crate::values::{RSyntax, r_path, shown_text, shown_value};
+use crate::values::shown_text;
+use rtemis_r8::problem::RSyntax;
+use rtemis_r8::problem::r::{r_path, shown_value};
 
 fn fail(m: impl Into<String>) -> Error {
     Error::Other(m.into())
@@ -136,14 +141,27 @@ fn value_message(e: &ValueError) -> String {
     }
 }
 
-/// The rows of a table held against rules, or against a table type.
+/// The refusal of `type` of a check, which is no type of a table.
+fn not_table_type(ty: SEXP) -> Robj {
+    crate::table::refusal(
+        &WrongKind {
+            argument: "type".to_string(),
+            takes: Takes::TableType,
+            received: crate::diagnostic::received_of(ty),
+        }
+        .record(&RSyntax),
+    )
+}
+
+/// The rows of a table held against rules, against a table type, or against both:
+/// the type's columns and rules, then the rules given.
 ///
 /// @param columns List: The columns by name.
 /// @param value A value of a table, or `NULL`.
 /// @param rules List of `rule()`, or `NULL`.
 /// @param type An R8 table type, `type_table()`, or `NULL`.
 /// @param limit Integer: The problems kept of each line.
-/// @return List, as `written()` gives it, or the message of what is refused.
+/// @return List, as `written()` gives it, or an object of class `r8_refused`.
 /// @keywords internal
 /// @noRd
 #[extendr]
@@ -155,87 +173,133 @@ fn r8_report(columns: Robj, value: Robj, rules: Robj, r#type: Robj, limit: i32) 
         let lookup: &dyn TypeLookup = &*docs;
         // A value's units are those of its columns.
         let view = if is_null(unsafe { value.get() }) {
-            RView::Draft(xs, "")
+            RView::Draft(xs, "", None)
         } else {
             RView::Whole(unsafe { value.get() })
         };
+        let given = match crate::reader::rules(unsafe { rules.get() }, "/rules") {
+            Ok(r) => r,
+            Err(p) => {
+                return Ok(crate::table::refusal(&Diagnostic::refusal(
+                    &ObjectAltered {
+                        object: Altered::Rule,
+                        why: p.message,
+                        received: crate::diagnostic::received_of(unsafe { rules.get() }),
+                    },
+                    &RSyntax,
+                )));
+            }
+        };
         let done = if is_null(unsafe { r#type.get() }) {
-            let given = match crate::reader::rules(unsafe { rules.get() }, "/rules") {
-                Ok(r) => r,
-                Err(p) => return Ok(Robj::from(p.message)),
-            };
             check_rules(view, &given, lookup, limit)
         } else {
             let ty = crate::fieldtype::field_type(unsafe { r#type.get() })
                 .map_err(|e| fail(e.to_string()))?;
-            match &ty {
+            let (columns, open, own) = match &ty {
                 FieldType::Table {
                     columns,
                     open,
                     rules,
-                } => check_table(view, columns, *open, rules, lookup, limit),
+                } => (columns.to_vec(), *open, rules.to_vec()),
                 FieldType::Named { name } => match lookup.find(name) {
-                    Some(TypeDef::Table(t)) => {
-                        check_table(view, &t.columns, t.open, &t.rules, lookup, limit)
-                    }
-                    _ => return Ok(Robj::from(format!("`{name}` is not a table type"))),
+                    Some(TypeDef::Table(t)) => (t.columns.to_vec(), t.open, t.rules.to_vec()),
+                    _ => return Ok(not_table_type(unsafe { r#type.get() })),
                 },
-                _ => return Ok(Robj::from("the type is not one of tables")),
-            }
+                _ => return Ok(not_table_type(unsafe { r#type.get() })),
+            };
+            let all: Vec<_> = own.into_iter().chain(given).collect();
+            check_table(view, &columns, open, &all, lookup, limit)
         };
         match done {
             Ok((rows, lines)) => written(rows, &lines),
-            Err(f) => Ok(Robj::from(f.message)),
+            Err(f) => Ok(crate::table::refusal(
+                &Internal {
+                    check: "the columns of the table".to_string(),
+                }
+                .record(&f.message, &RSyntax),
+            )),
         }
     })
 }
 
-/// The problems of an object that is not a table, held against a type.
+/// The lines of a value of `R8::Report`, `x` (`rtemis_r8::report::summary_lines()`),
+/// from its fields `rows` and `type` and its tables `rules` and `problems`, with
+/// at most `most` rules.
+pub(crate) fn report_lines(x: SEXP, most: usize) -> Vec<String> {
+    use crate::rview::{int_elt, list_member, number_elt, strings};
+    use rtemis_r8::report::{Count, Listed, summary_lines};
+    let text = |t: SEXP, name: &str| -> Vec<String> {
+        list_member(t, name)
+            .map(|v| {
+                strings(v)
+                    .into_iter()
+                    .map(|s| s.map(|s| s.into_owned()).unwrap_or_default())
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
+    let counts = |t: SEXP, name: &str, n: usize| -> Vec<u64> {
+        let v = list_member(t, name);
+        (0..n)
+            .map(|i| {
+                v.and_then(|v| number_elt(v, i))
+                    .filter(|x| x.is_finite() && *x >= 0.0)
+                    .map_or(0, |x| x as u64)
+            })
+            .collect()
+    };
+    let rules_t = list_member(x, "rules").unwrap_or(x);
+    let names = text(rules_t, "rule");
+    let n = names.len();
+    let (checked, failed) = (counts(rules_t, "checked", n), counts(rules_t, "failed", n));
+    let (errors, missing) = (counts(rules_t, "errors", n), counts(rules_t, "missing", n));
+    let rules: Vec<Count> = (0..n)
+        .map(|k| Count {
+            rule: names[k].clone(),
+            checked: checked[k],
+            failed: failed[k],
+            errors: errors[k],
+            missing: missing[k],
+        })
+        .collect();
+    let problems_t = list_member(x, "problems").unwrap_or(x);
+    let (rule, message) = (text(problems_t, "rule"), text(problems_t, "message"));
+    let row = list_member(problems_t, "row");
+    let problems: Vec<Listed> = (0..rule.len())
+        .map(|i| Listed {
+            rule: rule[i].clone(),
+            message: message.get(i).cloned().unwrap_or_default(),
+            row: row
+                .map(|v| int_elt(v, i))
+                .filter(|r| *r != i32::MIN && *r > 0)
+                .map(|r| r as u64),
+        })
+        .collect();
+    let rows = list_member(x, "rows")
+        .and_then(|v| number_elt(v, 0))
+        .filter(|v| v.is_finite() && *v >= 0.0)
+        .map_or(0, |v| v as u64);
+    let of = list_member(x, "type")
+        .filter(|v| !is_null(*v))
+        .and_then(|v| crate::rview::string_elt(v, 0))
+        .map(|s| s.into_owned());
+    summary_lines(rows, of.as_deref(), &rules, &problems, most)
+}
+
+/// The text of a value of `R8::Report` (`rtemis_r8::report::summary_text()`).
 ///
-/// @param x An object.
-/// @param type A field type, or an R8 type.
-/// @return List, as `written()` gives it.
+/// @param x A value of `R8::Report`.
+/// @return List: The parts of an `r8_text`.
 /// @keywords internal
 /// @noRd
 #[extendr]
-fn r8_report_object(x: Robj, r#type: Robj) -> Result<Robj> {
-    let xs = unsafe { x.get() };
-    let ty =
-        crate::fieldtype::field_type(unsafe { r#type.get() }).map_err(|e| fail(e.to_string()))?;
-    crate::interrupt::interruptible(xs, || {
-        let docs = registry().snapshot();
-        let lookup: &dyn TypeLookup = &*docs;
-        let errors = with_cache(|cache| {
-            rtemis_r8::validate::validate_field_access(RView::Whole(xs), &ty, lookup, cache)
-        });
-        let (mut path, mut row, mut found) = (Vec::new(), Vec::new(), Vec::new());
-        let (mut code, mut message) = (Vec::new(), Vec::new());
-        for e in &errors {
-            path.push(r_path(&e.segments));
-            row.push(match e.segments.as_slice() {
-                [rtemis_r8::problem::Segment::Element(i)] => Rfloat::from(*i as f64 + 1.0),
-                _ => Rfloat::na(),
-            });
-            found.push(e.found.as_ref().and_then(shown_value).unwrap_or_default());
-            code.push(e.code);
-            message.push(match &e.diagnosis {
-                Some(d) if e.message.is_empty() => read(d),
-                _ => value_message(e),
-            });
-        }
-        Ok(list!(
-            path = path,
-            row = row.into_iter().collect::<Doubles>(),
-            found = found,
-            code = code,
-            message = message
-        )
-        .into())
-    })
+fn r8_report_text(x: Robj) -> List {
+    let lines = report_lines(unsafe { x.get() }, 20);
+    crate::text::text_to_r(&rtemis_r8::report::summary_text(&lines))
 }
 
 extendr_module! {
     mod report;
     fn r8_report;
-    fn r8_report_object;
+    fn r8_report_text;
 }

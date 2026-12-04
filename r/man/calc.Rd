@@ -4,10 +4,14 @@
 \alias{calc}
 \title{Declare an expression}
 \usage{
-calc(expr)
+calc(expr, type = NULL)
 }
 \arguments{
 \item{expr}{Expression: The expression, over the columns of a table.}
+
+\item{type}{Optional \code{r8_field_type}: The column type of the computed column,
+as \code{\link[=r8columns]{r8columns()}} lists column types: a scalar type, a factor type, or
+\code{type_option()} of one.}
 }
 \value{
 An \code{r8_calc}.
@@ -20,7 +24,7 @@ value of an R expression, and \code{col(expr)} is the column whose name an R
 expression gives. \code{\link[=r8set]{r8set()}} stores the column that an expression computes
 for every row, \code{\link[=r8summarize]{r8summarize()}} the value of an expression of aggregates for
 each group, and \code{\link[=r8map]{r8map()}} one expression over many columns, in which \code{col()}
-is each column in turn. \code{field(option(T), compute = calc(expr))} declares a
+is each column in turn. \code{field(type_option(T), compute = calc(expr))} declares a
 field that \code{\link[=r8resolve]{r8resolve()}} computes from the others.
 }
 \section{Results}{
@@ -54,14 +58,14 @@ A call of a name that is no function of the dialect calls a typed function
 of \code{\link[=new_function]{new_function()}}, found where \code{calc()} is called and matched to its
 parameters as R matches a call: \code{calc(trimmed_mean(sbp, trim = 0.2))}. The
 functions of the dialect come first, so a typed function named \code{mean} is
-not called by \code{mean()}. A parameter of \code{vec(T)} or of a factor takes the
+not called by \code{mean()}. A parameter of \code{type_vec(T)} or of a factor takes the
 cells of its argument in the rows of each group, or of the table without
 \code{by}; a scalar parameter takes a constant or \code{val()}; an omitted parameter
 takes its constant default, and a default written in R is an error. The
-function returns one logical, integer, double, string, date, or date-time,
-or \code{option()} of one, and its value has no unit. Each call is checked as a
-direct call: a missing cell for a parameter of \code{vec(T)} is the call's error,
-with the group's keys, and a parameter of \code{vec(option(T))} receives the
+function returns one logical, integer, double, string, date, date-time, or
+civil date-time, or \code{type_option()} of one, and its value has no unit. Each call is checked as a
+direct call: a missing cell for a parameter of \code{type_vec(T)} is the call's error,
+with the group's keys, and a parameter of \code{type_vec(type_option(T))} receives the
 missing cells. A function whose body is \code{\link[=rust]{rust()}} is called from R8's Rust
 code through the body that its package registers, with the cells of each
 group as an R vector, and its body runs at most once for each call: a call
@@ -72,6 +76,17 @@ inside the body continues as itself. A rule and a computed field call no
 function.
 }
 
+\section{Types}{
+
+A computed column takes the type of its kind that admits every value of the
+kind: \code{type_option()} of \code{type_logical()}, \code{type_integer()},
+\code{type_double(infinite = TRUE, nan = TRUE)}, \code{type_character()},
+\code{type_date()}, or \code{type_posixct()}. \code{type} gives it another column type,
+against which its cells are checked as a column written to a table is, and
+which the table stores: \code{calc(weight / height^2, type = type_double(min = 0))}. A column that the table's type declares takes its declaration, and a
+\code{type} other than the declaration's is refused (\code{calc_type_declared}).
+}
+
 \examples{
 calc(weight_kg / height_m^2)
 calc(mean(sbp, na.rm = TRUE))
@@ -80,7 +95,7 @@ calc(median(col(m)))
 calc(median(col()))
 trimmed_mean <- new_function(
   "trimmed_mean",
-  function(x = arg_vec(type_double()), trim = arg_double(default = 0)) {
+  function(x = arg(type_vec(type_double())), trim = arg(type_double(), 0)) {
     mean(x, trim = trim)
   },
   return_type = type_double()

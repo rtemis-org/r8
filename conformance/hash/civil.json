@@ -1,0 +1,136 @@
+{
+  "$corpus": 1,
+  "cases": [
+    {
+      "id": "civil-value",
+      "description": "A civil date-time is its microseconds from the civil reading 1970-01-01T00:00:00 after tag 20.",
+      "op": "hash",
+      "type": "civ::When",
+      "input": {
+        "at": "2024-03-10T02:30:00.000000",
+        "seen": [
+          "2024-07-01T12:00:00.500000",
+          null,
+          "1969-12-31T23:59:59.999999"
+        ]
+      },
+      "expect": {
+        "hash": "sha256:0cc67ffd192344f1e92b19b731350ade0b25a3e98197a1399419a9ec171c2766"
+      }
+    },
+    {
+      "id": "civil-other-reading",
+      "description": "Another reading hashes differently.",
+      "op": "hash",
+      "type": "civ::When",
+      "input": {
+        "at": "2024-03-10T02:30:00.000001",
+        "seen": [
+          "2024-07-01T12:00:00.500000",
+          null,
+          "1969-12-31T23:59:59.999999"
+        ]
+      },
+      "expect": {
+        "hash": "sha256:509060de1e05c10f1ebd5b7bedaff443d951f188b380a1e9fbd6cbf4e80e3c9c"
+      }
+    },
+    {
+      "id": "civil-instant-type",
+      "description": "The same text read as an instant is another type, of another tag and declaration.",
+      "op": "hash",
+      "type": "civ::Instant",
+      "input": {
+        "at": "2024-03-10T02:30:00.000000Z"
+      },
+      "expect": {
+        "hash": "sha256:6a95233ae52994046df813760f28bfdefe88fe602e6547506fa6a83b54991ace"
+      }
+    },
+    {
+      "id": "civil-raven-column",
+      "description": "A raven's column of civil date-times: the run of its microseconds (R8C2, element tag 8), and no stored type, since it is the default of its kind.",
+      "op": "hash",
+      "type": "civ::Raven",
+      "input": {
+        "$length": 2,
+        "seen": [
+          "2024-07-01T12:00:00.000000",
+          null
+        ],
+        "$columns": {
+          "seen": {
+            "kind": "option",
+            "inner": {
+              "kind": "civil_datetime"
+            }
+          }
+        },
+        "$order": [
+          "seen"
+        ]
+      },
+      "expect": {
+        "hash": "sha256:d8a34708b662b3a50b8e4dfe81d3e667ec2d9ace1fca6e72ecc9c05164fcc09b"
+      }
+    }
+  ],
+  "description": "Civil date-times in the content hash: a value after tag 20, and a vector or a column as a run of element tag 8 (R8C2).",
+  "ir": {
+    "$ir": 1,
+    "namespace": "civ",
+    "types": [
+      {
+        "kind": "struct",
+        "name": "When",
+        "description": "",
+        "version": 1,
+        "fields": [
+          {
+            "name": "at",
+            "type": {
+              "kind": "civil_datetime"
+            },
+            "description": ""
+          },
+          {
+            "name": "seen",
+            "type": {
+              "kind": "vec",
+              "element": {
+                "kind": "option",
+                "inner": {
+                  "kind": "civil_datetime"
+                }
+              }
+            },
+            "description": ""
+          }
+        ]
+      },
+      {
+        "kind": "struct",
+        "name": "Instant",
+        "description": "",
+        "version": 1,
+        "fields": [
+          {
+            "name": "at",
+            "type": {
+              "kind": "posixct"
+            },
+            "description": ""
+          }
+        ]
+      },
+      {
+        "kind": "table",
+        "name": "Raven",
+        "description": "",
+        "version": 1,
+        "columns": [],
+        "open": true
+      }
+    ]
+  }
+}

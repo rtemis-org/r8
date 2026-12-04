@@ -2,56 +2,32 @@
 % Please edit documentation in R/values.R
 \name{r8schema}
 \alias{r8schema}
-\title{The JSON Schema of a type's values, or of a function's arguments}
+\title{The schema of a value, a type, or a typed function}
 \usage{
-r8schema(x, closed = FALSE)
+r8schema(x)
 }
 \arguments{
-\item{x}{An R8 type object, or a typed function of \code{\link[=new_function]{new_function()}}.}
-
-\item{closed}{Logical: Write each \code{dyn()} field as the closed list of the
-implementors registered in the session, each with its tag value as a
-constant, and each \code{subtype()} field as the struct and its registered
-descendants, each with \code{"$type"} as a constant, in place of an object
-that names its type. The annotation \code{x-r8.closed} is then
-\code{"registered"}.}
+\item{x}{An R8 type, an R8 value, or a typed function of \code{\link[=new_function]{new_function()}}.}
 }
 \value{
-Character: The schema as JSON text.
+An R8 type object: \code{x} for a type or a typed function, the type of a
+struct or enum value, and an \code{r8_field_type} of a table.
 }
 \description{
-Writes the JSON Schema (draft 2020-12) that the documents of a type
-satisfy, for tools outside R8: each named type it reaches is in \verb{$defs},
-and the root admits the document envelope. R8's facts that JSON Schema
-cannot state, such as rules and units, are annotations under \code{x-r8}.
-}
-\details{
-For a typed function of \code{\link[=new_function]{new_function()}}, the schema is that of the
-arguments object of a document of a call (\code{\link[=r8call_from_json]{r8call_from_json()}}), which a
-tool's input schema takes: one property per parameter, with its
-description, and \code{additionalProperties: false}. A parameter without a
-default is required, and one of type \code{option()} admits \code{null}. A default
-written as a constant is \code{default}; a default written in R is optional,
-annotated \code{x-r8.host_default} with its text, which the function evaluates
-when it runs. The function's name, rules, and return type are annotations
-under \code{x-r8}. A function with a parameter without a type, \code{...}, or a
-parameter of type \code{host_class()} has no schema, and raises
-\code{r8_type_error}, which names them.
+The R8 type object that states what \code{x} is. A type and a typed function are
+their own schemas. A value of a struct or an enum has the schema of its type.
+A table has a table type object of the columns it holds, \code{\link[=type_table]{type_table()}}, with
+each column's exact type, unit, and description, and the rules of its type:
+the columns of a raven, extra columns, and units set by \code{\link[=r8annotate]{r8annotate()}} are in
+it, which its type does not state. \code{\link[=new_table_type]{new_table_type()}} takes it as \code{columns},
+which declares a table type of a table's columns; \code{\link[=r8to_json]{r8to_json()}} writes it in
+R8's IR. \code{\link[=r8columns]{r8columns()}} gives the same columns as a table, with the facts of
+the value.
 }
 \examples{
-op <- options(r8.namespace = "demo")
-Point <- new_struct("Point", fields = list(x = type_double(), y = type_double()))
-cat(r8schema(Point))
-clip <- new_function(
-  "clip",
-  function(
-    x = arg_vec(type_double(), description = "The values."),
-    lo = arg_double(default = 0, description = "The lower bound.")
-  ) {
-    pmax(x, lo)
-  }
-)
-cat(r8schema(clip))
-options(op)
+r8schema(r8to_raven(iris))
+Iris <- new_table_type("Iris", columns = r8schema(r8to_raven(iris)))
+Iris
+cat(r8to_json(r8schema(r8to_raven(head(iris, 2L)))))
 
 }

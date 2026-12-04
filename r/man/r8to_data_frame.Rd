@@ -4,20 +4,35 @@
 \alias{r8to_data_frame}
 \title{A table as a data frame}
 \usage{
-r8to_data_frame(x)
+r8to_data_frame(x, copy = FALSE)
 }
 \arguments{
 \item{x}{A value of a table.}
+
+\item{copy}{Logical: Whether each column is a copy of the table's vector rather
+than a view of it.}
 }
 \value{
 A data frame.
 }
 \description{
-The columns of a table, a value of a \code{\link[=new_table_type]{new_table_type()}}, as a data frame, which shares them.
-\code{as.data.frame()} of a table, which \code{lm()} and other functions of R call, is the
-same.
+The columns of a table, a value of a \code{\link[=new_table_type]{new_table_type()}}, as a data frame. By
+default the data frame shares the table's vectors: each column is a view of the
+table's, an ALTREP vector over the same memory, which data.table's \code{setDT()}
+copies before it changes a column. \code{as.data.frame()} of a table, which
+\code{lm()} and other functions of R call, is the same.
+}
+\details{
+With \code{copy = TRUE}, each column is a vector of its own, copied from the table's.
+Base R's loops over elements, such as those of \code{is.na()} and of comparisons in
+\code{model.frame()}, read a view one element at a time and a vector of its own
+directly: \code{lm()} of 10^6 rows on a copy of its columns takes about a sixth less
+time, the copy included. A copy takes the memory of the columns it holds, so a
+fit selects its columns first.
 }
 \examples{
 r8to_data_frame(Raven(a = 1:3))
+r <- Raven(y = c(1.2, 2.3, 2.9, 4.1), x = c(1, 2, 3, 4), z = c("a", "b", "a", "b"))
+lm(y ~ x, data = r8to_data_frame(r8select(r, c("y", "x")), copy = TRUE))
 
 }

@@ -2,45 +2,529 @@
 # ::R8::
 # 2026- EDG rtemis.org
 
-# %% r8_abort ----
-#' Raise an R8 error
+# %% r8_condition ----
+#' The condition of a message's record
 #'
-#' @param ... Character: Message parts, pasted without a separator.
-#' @param class Character: Condition classes, before `r8_error`.
-#' @param call Optional call to report.
+#' A message (severity `info`) ends its text in a newline, as `message()`
+#' writes one.
+#'
+#' @param record List: The record, as the binding gives it (`r8_message()`):
+#'   `class`, `severity`, `kind`, `message`, `code`, `function_name`,
+#'   `headline`, `detail`, `expected`, `received`, `suggestions`, and `cause`.
+#' @param data List: Further fields of the condition, such as `problems`.
+#' @param call Optional call: The condition's call.
+#' @param fun Optional Character: The qualified name of the function that the
+#'   condition names.
+#'
+#' @return A condition of the classes `record[["class"]]`.
+#'
+#' @keywords internal
+#' @noRd
+r8_condition <- function(
+  record,
+  data = list(),
+  call = NULL,
+  fun = record[["function_name"]]
+) {
+  fields <- c(
+    record["message"],
+    list(call = call),
+    record[c("code", "kind", "severity")],
+    list(function_name = fun),
+    record[c(
+      "headline",
+      "detail",
+      "expected",
+      "received",
+      "suggestions",
+      "cause"
+    )],
+    list(problems = data[["problems"]]),
+    data[setdiff(names(data), "problems")]
+  )
+  if (identical(record[["severity"]], "info")) {
+    fields[["message"]] <- paste0(fields[["message"]], "\n")
+  }
+  structure(class = record[["class"]], fields)
+} # /R8::r8_condition
+
+
+# %% r8_raise ----
+#' Raise the condition of a warning's or an error's record
+#'
+#' The condition's call is the user's call that the frames give
+#' (`user_frame()`), the function that the user called, however deep the helper
+#' that raises; where the record names no function, its `function_name` is
+#' the qualified name of that call's function (`frame_function()`). An error
+#' drops the changes that the call made before it failed (`r8_inform()`), so
+#' that no later message states them.
+#'
+#' @param record List: The record, as the binding gives it (`r8_message()`).
+#' @param data List: Further fields of the condition, such as `problems`.
+#'
+#' @return `NULL`, invisibly, for a warning; an error does not return.
+#'
+#' @keywords internal
+#' @noRd
+r8_raise <- function(record, data = list()) {
+  found <- user_frame(sys.nframe())
+  fun <- record[["function_name"]]
+  if (is.null(fun) && found > 0L) {
+    fun <- frame_function(sys.function(found))
+  }
+  cond <- r8_condition(
+    record,
+    data,
+    call = if (found > 0L) sys.call(found),
+    fun = fun
+  )
+  if (identical(record[["severity"]], "warning")) {
+    warning(cond)
+    return(invisible(NULL))
+  }
+  .Call(wrap__r8_conversion_drop)
+  stop(cond)
+} # /R8::r8_raise
+
+
+# %% r8_inform ----
+#' Raise the message of the changes that a call made
+#'
+#' The binding holds the changes that the Rust routines of a call made to the
+#' values given to it (`conversion.rs`): the stored form of a value given in
+#' another storage, and a conversion that a function of conversion asks for.
+#' Once the routines have returned, the C routine that ends the call raises
+#' their one message by this function (`r8_inform_pending()` in `view.c`, which
+#' the R functions of R8 call as the routine `inform`), of the severity `info`
+#' and the class `r8_conversion`; the C routine drops the changes at
+#' `verbosity` 0 and returns without R code when the call has none.
+#'
+#' The message is signaled at every call, so that every handler sees it: a
+#' calling handler, `tryCatch()`, `suppressMessages()`, and knitr. A message
+#' that no handler muffles prints when one of its changes is new to R's
+#' top-level command, and is counted otherwise; R8's task callback prints the
+#' message of the counted calls when the command ends (`r8_command_end()`), as
+#' R's top level prints the warnings of a command. The binding keeps the
+#' condition that R builds for a set of changes, and the next calls of the same
+#' changes signal it. A call whose changes the command has printed, while no
+#' handler that may take the message is established, is counted without its
+#' signal (`count_unheard()` in `view.c`), which no handler would see.
+#'
+#' The message groups the changes by kind at `verbosity` 1 and lists each
+#' change at 2 and above; its condition carries the changes as a data frame,
+#' `changes`.
+#'
+#' The message of the rules that the call's result leaves (`rules_dropped`,
+#' of the class `r8_rules`) follows, signaled in the same way; one that no
+#' handler muffles prints at the first call of its function in the command,
+#' and is counted at the others (`r8_rules_unhandled()`).
+#'
+#' @param verbosity Integer [1, Inf): The verbosity of the call.
+#'
+#' @return `NULL`, invisibly.
+#'
+#' @keywords internal
+#' @noRd
+r8_inform <- function(verbosity = 1L) {
+  cond <- .Call(wrap__r8_conversion_take, verbosity >= 2L)
+  if (!is.null(cond)) {
+    if (!inherits(cond, "condition")) {
+      cond <- r8_condition(
+        cond,
+        data = list(changes = attr(cond, "r8_changes"))
+      )
+      .Call(wrap__r8_conversion_keep, cond)
+    }
+    r8_signal_info(cond, function(c) .Call(wrap__r8_conversion_unhandled, c))
+  }
+  rules <- .Call(wrap__r8_rules_take)
+  if (!is.null(rules)) {
+    cond <- r8_condition(rules)
+    r8_signal_info(cond, function(c) {
+      .Call(wrap__r8_rules_unhandled, c[["function_name"]] %||% "")
+    })
+  }
+  invisible(NULL)
+} # /R8::r8_inform
+
+
+# %% r8_signal_info ----
+#' Signal a message of R8, and print it under the command's throttle
+#'
+#' Signals `cond` to every handler; a message that no handler muffles prints
+#' where `unhandled(cond)` answers 1 or 2, and is counted where it answers 0.
+#' The command's first message registers R8's task callback, which ends the
+#' command (`r8_command_end()`).
+#'
+#' @param cond A condition of the severity `info`.
+#' @param unhandled Function: The binding's answer for a message that no
+#'   handler took, as `r8_conversion_unhandled()` gives it.
+#'
+#' @return `NULL`, invisibly.
+#'
+#' @keywords internal
+#' @noRd
+r8_signal_info <- function(cond, unhandled) {
+  taken <- withRestarts(
+    {
+      signalCondition(cond)
+      FALSE
+    },
+    muffleMessage = function() TRUE
+  )
+  said <- if (taken) 0L else unhandled(cond)
+  if (said > 0L) {
+    cat(conditionMessage(cond), file = stderr())
+    # The command's first message: the callback ends the command.
+    if (said == 2L) {
+      addTaskCallback(r8_command_end, name = R8_COMMAND_END)
+    }
+  }
+  invisible(NULL)
+} # /R8::r8_signal_info
+
+
+# %% r8_hearing_check ----
+#' Check that R8 finds the handlers of a message in the running R
+#'
+#' A call whose message no handler can take is counted without its signal
+#' (`count_unheard()` in `view.c`), when R8 finds no handler above the call:
+#' a frame of base R's `withCallingHandlers()` or `tryCatch()` whose handlers
+#' name a class of the message, or a global handler (`heard()`). The check
+#' holds when these and `globalCallingHandlers()` are the only functions of
+#' base R that establish handlers (`.addCondHands`, `.addGlobHands`), and R8
+#' finds the handlers of `withCallingHandlers()`, `tryCatch()`, and
+#' `suppressMessages()`. Otherwise every call signals its message. The C
+#' routine runs it once in a session, before the first call it would count.
+#'
+#' @return Logical: Whether the check holds.
+#'
+#' @keywords internal
+#' @noRd
+r8_hearing_check <- function() {
+  heard <- function() .Call(.r8_c_heard, environment())
+  base <- .BaseNamespaceEnv
+  establishers <- character()
+  for (name in ls(base, all.names = TRUE)) {
+    f <- get(name, envir = base)
+    if (
+      is.function(f) &&
+        !is.primitive(f) &&
+        any(c(".addCondHands", ".addGlobHands") %in% all.names(body(f)))
+    ) {
+      establishers <- c(establishers, name)
+    }
+  }
+  identical(
+    sort(establishers),
+    c("globalCallingHandlers", "tryCatch", "withCallingHandlers")
+  ) &&
+    isTRUE(withCallingHandlers(heard(), message = function(m) NULL)) &&
+    isTRUE(withCallingHandlers(heard(), r8_conversion = function(m) NULL)) &&
+    isTRUE(tryCatch(heard(), message = function(m) NULL)) &&
+    isTRUE(suppressMessages(heard()))
+} # /R8::r8_hearing_check
+
+
+# The name of R8's task callback, which ends R's top-level command.
+R8_COMMAND_END <- "R8 messages"
+
+
+# %% r8_command_end ----
+#' End R's top-level command for the messages of conversions and of rules
+#'
+#' The task callback that `r8_inform()` registers when a command prints its
+#' first message: R calls it when the command has completed. It raises the
+#' message of the conversions and the message of the rules of the calls that
+#' the command counted, and empties the binding's state for the next command. A command that fails with an error runs no task
+#' callback, so its message prints when the next command completes.
+#'
+#' @param ... The arguments that R gives a task callback, unused.
+#'
+#' @return `FALSE`, which removes the callback.
+#'
+#' @keywords internal
+#' @noRd
+r8_command_end <- function(...) {
+  record <- .Call(wrap__r8_conversion_end)
+  if (!is.null(record)) {
+    message(r8_condition(record))
+  }
+  record <- .Call(wrap__r8_rules_end)
+  if (!is.null(record)) {
+    message(r8_condition(record))
+  }
+  FALSE
+} # /R8::r8_command_end
+
+
+# %% r8_fail ----
+#' Raise an R8 error whose record the binding words
+#'
+#' The binding gives the record of the message: its code, its classes from the
+#' catalog of messages (`r8_error_<code>`, the class of its kind, `r8_error`),
+#' its text, its fields, and the function that refused where the facts name it.
+#'
+#' @param .key Character: The message, by its key (`r8_message()`). The dot
+#'   keeps a fact such as `k` from matching it by a partial name.
+#' @param ... The facts that the message names, by name: strings, numbers,
+#'   logical values, and the R objects that the line Received describes; the
+#'   fact `function` is the qualified name of the function that refused. A
+#'   fact is not named `data`.
 #' @param data List: Further fields of the condition, such as `problems`.
 #'
 #' @return Does not return.
 #'
 #' @keywords internal
 #' @noRd
-r8_abort <- function(..., class = character(), call = NULL, data = list()) {
-  cond <- structure(
-    class = c(class, "r8_error", "error", "condition"),
-    c(list(message = paste0(...), call = call), data)
-  )
-  stop(cond)
-} # /R8::r8_abort
+r8_fail <- function(.key, ..., data = list()) {
+  r8_raise(r8_message(.key, list(...), "error"), data = data)
+} # /R8::r8_fail
 
 
 # %% r8_warn ----
-#' Raise an R8 warning
+#' Raise an R8 warning whose record the binding words
 #'
-#' @param ... Character: Message parts, pasted without a separator.
-#' @param class Character: Condition classes, before `r8_warning`.
+#' @param .key Character: The message, by its key (`r8_message()`), which
+#'   begins with `warn_`.
+#' @param ... The facts that the message names, by name.
 #'
 #' @return `NULL`, invisibly.
 #'
 #' @keywords internal
 #' @noRd
-r8_warn <- function(..., class = character()) {
-  cond <- structure(
-    class = c(class, "r8_warning", "warning", "condition"),
-    list(message = paste0(...), call = NULL)
-  )
-  warning(cond)
-  invisible(NULL)
+r8_warn <- function(.key, ...) {
+  r8_raise(r8_message(.key, list(...), "warning"))
 } # /R8::r8_warn
+
+
+# %% RUNTIME_PACKAGES ----
+# The names of the packages whose closures are R8 functions to the walk of
+# `user_frame()`: R8 and R8.io, each with its R8 namespace.
+RUNTIME_PACKAGES <- c("R8", "R8.io")
+RUNTIME_NAMESPACES <- c("R8", "R8io")
+
+
+# %% .r8_exports ----
+# The exported functions of each package of R8's runtime and their qualified
+# names, built at the first raise that names one (`export_table()`).
+.r8_exports <- new.env(parent = emptyenv())
+
+
+# %% export_table ----
+#' The exported functions of a package of R8's runtime
+#'
+#' @param i Integer: The package's position in `RUNTIME_PACKAGES`.
+#'
+#' @return List: `functions`, the exported functions, and `names`, their
+#'   qualified names, such as `R8::to_raven` (`r8_qualified_names()`).
+#'
+#' @keywords internal
+#' @noRd
+export_table <- function(i) {
+  ns <- asNamespace(RUNTIME_PACKAGES[[i]])
+  exports <- sort(getNamespaceExports(ns))
+  objects <- mget(exports, envir = ns, inherits = FALSE)
+  keep <- vapply(objects, is.function, NA)
+  list(
+    functions = unname(objects[keep]),
+    names = r8_qualified_names(RUNTIME_NAMESPACES[[i]], exports[keep])
+  )
+} # /R8::export_table
+
+
+# %% frame_function ----
+#' The qualified name of the function of a user's call
+#'
+#' @param f Function: The function of the frame that `user_frame()` gives.
+#'
+#' @return Character: The qualified name of a typed function, of a generic's
+#'   method (`ns::method`), of a type object, or of an export of R8 or R8.io
+#'   found by identity; `NULL` for another function, such as an S3 method.
+#'
+#' @keywords internal
+#' @noRd
+frame_function <- function(f) {
+  cls <- oldClass(f)
+  if (!is.null(cls)) {
+    if (any(cls == "r8_function")) {
+      return(attr(f, "r8_function"))
+    }
+    if (any(cls == "r8_generic")) {
+      # The generic's qualified name, the namespace of its trait and its method.
+      return(paste0(
+        sub("::[^:]*$", "", attr(f, "r8_trait")),
+        "::",
+        attr(f, "r8_method")
+      ))
+    }
+    if (any(cls == "r8_type")) {
+      return(attr(f, "r8_name"))
+    }
+  }
+  for (i in seq_along(RUNTIME_PACKAGES)) {
+    pkg <- RUNTIME_PACKAGES[[i]]
+    if (!isNamespaceLoaded(pkg)) {
+      next
+    }
+    table <- .r8_exports[[pkg]]
+    if (is.null(table)) {
+      table <- .r8_exports[[pkg]] <- export_table(i)
+    }
+    for (j in seq_along(table[["functions"]])) {
+      if (identical(table[["functions"]][[j]], f)) {
+        return(table[["names"]][[j]])
+      }
+    }
+  }
+  NULL
+} # /R8::frame_function
+
+
+# %% frame_kind ----
+#' What a frame's function is to the walk of `user_frame()`
+#'
+#' @param f Function: The frame's function.
+#' @param r8,io Environment: The namespaces of R8 and of R8.io, `NULL` for one
+#'   not loaded.
+#'
+#' @return Character: `"typed"` for a typed function (class `r8_function`);
+#'   `"r8"` for a generic (class `r8_generic`) and a closure of the namespace
+#'   of R8 or R8.io, R8's generated constructors and type objects among them;
+#'   `"base"` for a function of base R; `"other"` otherwise.
+#'
+#' @keywords internal
+#' @noRd
+frame_kind <- function(f, r8, io) {
+  env <- environment(f)
+  if (identical(env, r8)) {
+    return("r8")
+  }
+  cls <- oldClass(f)
+  if (!is.null(cls)) {
+    if (any(cls == "r8_function")) {
+      return("typed")
+    }
+    if (any(cls == "r8_generic")) {
+      return("r8")
+    }
+  }
+  if (is.null(env)) {
+    return("base")
+  }
+  # A closure that a function defines is enclosed by its frame.
+  if (!identical(env, io) && !identical(env, .BaseNamespaceEnv)) {
+    env <- topenv(env, NULL)
+  }
+  if (identical(env, r8) || identical(env, io)) {
+    "r8"
+  } else if (identical(env, .BaseNamespaceEnv)) {
+    "base"
+  } else {
+    "other"
+  }
+} # /R8::frame_kind
+
+
+# %% user_frame ----
+#' The frame of the user's call that an R8 condition names
+#'
+#' Walks from the frame `frame` outward, from each frame to its caller, and
+#' gives the outermost frame of an R8 function whose caller is not one: the
+#' function that the user called. A frame of a typed function, a
+#' generic, or a closure of R8's runtime is R8's (`frame_kind()`). A frame of
+#' base R, such as that of `lapply()`, `do.call()`, `Reduce()`, `tryCatch()`,
+#' or `withCallingHandlers()`, continues the walk without being R8's; a frame
+#' of any other function ends it. So `lapply(xs, r8upcast, type = p)` names
+#' `FUN(X[[i]], ...)`, as R names the frame.
+#'
+#' The caller of a frame is its parent frame (`sys.parents()`), the frame
+#' whose code made the call. Two frames that compiled code calls take the
+#' frame below them on the stack: one evaluated in a namespace, whose parent R
+#' gives as itself or a later frame, and one evaluated at the top level whose
+#' call has a function, not a name, at its head, above a frame of R8. The body
+#' of a typed function is the user's code: a frame whose parent is a typed
+#' function's frame ends the walk.
+#'
+#' @param frame Integer: The frame that raises.
+#'
+#' @return Integer: The frame, or 0 where no frame is R8's.
+#'
+#' @keywords internal
+#' @noRd
+user_frame <- function(frame) {
+  parents <- sys.parents()
+  r8 <- environment(sys.function())
+  io <- if (isNamespaceLoaded(RUNTIME_PACKAGES[[2L]])) {
+    asNamespace(RUNTIME_PACKAGES[[2L]])
+  }
+  kinds <- character(length(parents))
+  found <- 0L
+  i <- frame
+  while (i > 0L) {
+    if (!nzchar(kinds[[i]])) {
+      kinds[[i]] <- frame_kind(sys.function(i), r8, io)
+    }
+    if (identical(kinds[[i]], "other")) {
+      break
+    }
+    if (!identical(kinds[[i]], "base")) {
+      found <- i
+    }
+    p <- parents[[i]]
+    if (p >= i) {
+      p <- i - 1L
+    } else if (p == 0L && i > 1L && is.function(sys.call(i)[[1L]])) {
+      if (frame_kind(sys.function(i - 1L), r8, io) %in% c("r8", "typed")) {
+        p <- i - 1L
+      }
+    } else if (p > 0L) {
+      kinds[[p]] <- frame_kind(sys.function(p), r8, io)
+      if (identical(kinds[[p]], "typed")) {
+        break
+      }
+    }
+    i <- p
+  }
+  found
+} # /R8::user_frame
+
+
+# %% user_call ----
+#' The user's call that an R8 condition names
+#'
+#' @param frame Integer: The frame that raises.
+#'
+#' @return The call of the frame that `user_frame()` gives, or `NULL` where no
+#'   frame is R8's.
+#'
+#' @keywords internal
+#' @noRd
+user_call <- function(frame) {
+  found <- user_frame(frame)
+  if (found > 0L) sys.call(found)
+} # /R8::user_call
+
+
+# %% .user_call ----
+#' The user's call of a function of R8's runtime
+#'
+#' For packages of R8's runtime that raise conditions of their own: the call
+#' of the outermost frame of a function of R8 or R8.io whose caller is not one,
+#' as R8's conditions name it.
+#'
+#' @return The call, or `NULL` where no function of R8 or R8.io called the
+#'   function that calls `.user_call()`.
+#'
+#' @examples
+#' f <- function() .user_call()
+#' f()
+#'
+#' @keywords internal
+#' @export
+.user_call <- function() {
+  user_call(sys.parent())
+} # /R8::.user_call
 
 
 # %% is_name ----
@@ -57,21 +541,6 @@ r8_warn <- function(..., class = character()) {
 is_name <- function(x) {
   !nzchar(r8_name_problem(x))
 } # /R8::is_name
-
-
-# %% name_reason ----
-#' Why an object is not an R8 name, for a message
-#'
-#' @param x Object.
-#'
-#' @return Character: `" (<reason>)"`, or `""` for a name.
-#'
-#' @keywords internal
-#' @noRd
-name_reason <- function(x) {
-  r <- r8_name_problem(x)
-  if (nzchar(r)) paste0(" (", r, ")") else ""
-} # /R8::name_reason
 
 
 # %% declaring_namespace ----
@@ -100,15 +569,10 @@ declaring_namespace <- function(env) {
     declared <- utils::packageDescription(pkg, fields = "Config/R8/namespace")
     ns <- if (is.character(declared) && !is.na(declared)) declared else pkg
     if (!is_name(ns)) {
-      r8_abort(
-        "Package '",
-        pkg,
-        "' declares R8 types; its namespace `",
-        ns,
-        "` is not an R8 name",
-        name_reason(ns),
-        ". Set `Config/R8/namespace` in its DESCRIPTION.",
-        class = "r8_declaration_error"
+      r8_fail(
+        "declaring_namespace_package",
+        pkg = pkg,
+        ns = ns
       )
     }
     if (!environmentIsLocked(top)) {
@@ -123,13 +587,9 @@ declaring_namespace <- function(env) {
   }
   ns <- getOption("r8.namespace", "global")
   if (!is_name(ns)) {
-    r8_abort(
-      "The option `r8.namespace` is not an R8 name: `",
-      ns,
-      "`",
-      name_reason(ns),
-      ".",
-      class = "r8_declaration_error"
+    r8_fail(
+      "declaring_namespace_option_r8_namespace",
+      ns = ns
     )
   }
   ns
@@ -182,19 +642,11 @@ claim_namespace <- function(namespace, package) {
 #' @keywords internal
 #' @noRd
 namespace_taken <- function(namespace, package, owner) {
-  r8_abort(
-    "The R8 namespace `",
-    namespace,
-    "` belongs to the package '",
-    owner,
-    "'",
-    if (nzchar(package)) {
-      paste0("; package '", package, "' declares into it")
-    } else {
-      ""
-    },
-    ". Declare into another namespace (`Config/R8/namespace` or the option `r8.namespace`).",
-    class = "r8_declaration_error"
+  r8_fail(
+    "namespace_owned",
+    namespace = namespace,
+    owner = owner,
+    package = package
   )
 } # /R8::namespace_taken
 

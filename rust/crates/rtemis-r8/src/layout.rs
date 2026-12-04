@@ -34,6 +34,35 @@ pub struct LayoutOptions {
     pub width: usize,
     /// Characters outside ASCII are written.
     pub unicode: bool,
+    /// The style of a table, which draws its lines where `unicode` holds.
+    pub table_style: TableStyle,
+}
+
+/// The style of the print of a table.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum TableStyle {
+    /// A box of light lines around the grid, the header block, and the rows.
+    #[default]
+    Box,
+    /// The grid without lines.
+    Grid,
+}
+
+impl TableStyle {
+    /// The style named `name`: `"box"` or `"grid"`.
+    pub fn parse(name: &str) -> Option<TableStyle> {
+        match name {
+            "box" => Some(TableStyle::Box),
+            "grid" => Some(TableStyle::Grid),
+            _ => None,
+        }
+    }
+}
+
+/// The display width of a text: two columns for a wide character, none for a
+/// combining mark.
+fn shown_width(s: &str) -> usize {
+    unicode_width::UnicodeWidthStr::width(s)
 }
 
 impl Default for LayoutOptions {
@@ -46,6 +75,7 @@ impl Default for LayoutOptions {
             max_depth: 3,
             width: 80,
             unicode: true,
+            table_style: TableStyle::Box,
         }
     }
 }
@@ -179,20 +209,31 @@ const END_ROWS: usize = 5;
 const ALL_ROWS: usize = 12;
 /// The cells up to which a grid counts the missing ones.
 const COUNTED_CELLS: u64 = 250_000;
-/// The characters of a cell of text.
-const CELL_WIDTH: usize = 24;
+/// The display width below which a narrowed column of text is not cut.
+const CUT_FLOOR: usize = 8;
+/// The rules of a table that its print shows.
+const SHOWN_RULES: usize = 3;
 
 /// A column of a table's grid: its header, its cells, and their widths.
 struct GridColumn {
     name: String,
     ty: String,
     role: Role,
-    unit: Option<String>,
+    /// The qualifier line: a unit, a zone, or a count of levels ([`qualifier`]).
+    qualifier: Option<String>,
     missing: u64,
     /// The text of each cell shown, `None` for a missing one.
     cells: Vec<Option<String>>,
+    /// The text of a missing cell: `<NA>` of a column of text or of a factor,
+    /// which a text `"NA"` differs from, and `NA` otherwise.
+    missing_text: &'static str,
     right: bool,
+    /// The display width of the widest of the header and the cells.
     width: usize,
+    /// The width that a narrowed column keeps: its header's width and at
+    /// least [`CUT_FLOOR`] for a column of text or of a factor, whose cells a
+    /// narrowing cuts, and its width for any other ([`narrowed`]).
+    floor: usize,
 }
 
 /// The table `v` as a grid: the rows and columns it has, the names of the columns
@@ -205,6 +246,7 @@ fn table_grid<'a, A: Access<'a>>(
     options: &LayoutOptions,
 ) -> Option<Vec<Line>> {
     let t = v.table(&def.columns, def.open).ok()?;
+    let meta = v.table_metadata(&def.columns, &t).ok()?;
     let (n, k) = (t.rows as usize, t.columns.len());
     let times = if options.unicode { "\u{2a09}" } else { "x" };
     let of = |n: usize, what: &str| {
@@ -241,10 +283,23 @@ fn table_grid<'a, A: Access<'a>>(
         (0..END_ROWS).chain(n - END_ROWS..n).collect()
     };
     let counted = t.rows.saturating_mul(k as u64) <= COUNTED_CELLS;
-    let numbers = count(n as u64).chars().count();
-    let mut room = options.width.saturating_sub(numbers);
+    // The width of the row numbers; a table of no rows has no column of them.
+    let numbers = if n == 0 {
+        0
+    } else {
+        shown_width(&count(n as u64))
+    };
+    let boxed = options.unicode && options.table_style == TableStyle::Box;
+    // A grid takes two spaces before each column; a box, a line and a space
+    // before each cell and a space after it, and the closing line.
+    let (lead, gap) = match (boxed, numbers) {
+        (true, 0) => (1, 3),
+        (true, _) => (numbers + 4, 3),
+        (false, _) => (numbers, 2),
+    };
+    let mut room = options.width.saturating_sub(lead);
     let mut columns: Vec<GridColumn> = Vec::new();
-    for (name, cells) in &t.columns {
+    for (i, (name, cells)) in t.columns.iter().enumerate() {
         let declared = def
             .columns
             .iter()
@@ -256,8 +311,10 @@ fn table_grid<'a, A: Access<'a>>(
                 c.sensitive,
             ),
             None => (
-                v.extra_column_type(name, *cells).ok()?,
-                v.column_facts(name).unwrap_or_default().unit,
+                crate::access::column_type(&meta, i, name, None, v, *cells)
+                    .ok()?
+                    .into_owned(),
+                meta.facts(i).and_then(|f| f.unit.clone()),
                 false,
             ),
         };
@@ -266,80 +323,123 @@ fn table_grid<'a, A: Access<'a>>(
             other => other,
         };
         let c = grid_column(name, inner, unit, sensitive, *cells, &shown, n, counted);
-        // Two spaces stand between columns; the first column is always shown.
-        if c.width + 2 > room && !columns.is_empty() {
+        // The first column is always shown; a column whose floor does not fit
+        // ends the columns shown.
+        if c.floor + gap > room && !columns.is_empty() {
             break;
         }
-        room = room.saturating_sub(c.width + 2);
+        room = room.saturating_sub(c.floor + gap);
         columns.push(c);
     }
-    let margin = " ".repeat(numbers);
-    // The text before a cell, and the cell; the last one ends its line.
-    let aligned = |s: &str, c: &GridColumn, last: bool| {
-        let pad = " ".repeat(c.width.saturating_sub(s.chars().count()));
-        match (c.right, last) {
-            (true, _) if s.is_empty() && last => (String::new(), String::new()),
-            (true, _) => (format!("  {pad}"), s.to_string()),
-            (false, true) => ("  ".to_string(), s.to_string()),
-            (false, false) => ("  ".to_string(), format!("{s}{pad}")),
-        }
-    };
-    let row = |text: &dyn Fn(&GridColumn) -> (String, Role)| {
-        let mut line = vec![Span::new(margin.clone(), Role::Plain)];
-        // Nothing follows the last text of the line.
-        let texts: Vec<(String, Role)> = columns.iter().map(text).collect();
-        let end = texts.iter().rposition(|(s, _)| !s.is_empty());
-        for (i, (c, (s, role))) in columns.iter().zip(texts).enumerate() {
-            if end.is_none_or(|e| i > e) {
-                break;
+    let widths = narrowed(&columns, options.width.saturating_sub(lead), gap);
+    for (c, w) in columns.iter_mut().zip(widths) {
+        if w < c.width {
+            for cell in c.cells.iter_mut().flatten() {
+                *cell = cut(cell, w, options.unicode);
             }
-            let (pad, s) = aligned(&s, c, Some(i) == end);
-            line.push(Span::new(pad, Role::Plain));
-            line.push(Span::new(s, role));
+            c.width = w;
         }
-        Line::new(0, line)
-    };
-    lines.push(row(&|c| (c.name.clone(), Role::FieldName)));
-    lines.push(row(&|c| (c.ty.clone(), c.role)));
-    if columns.iter().any(|c| c.unit.is_some()) {
-        lines.push(row(&|c| {
-            let unit = c.unit.as_ref().map_or(String::new(), |u| format!("[{u}]"));
-            (unit, Role::Summary)
-        }));
-    }
-    if columns.iter().any(|c| c.missing > 0) {
-        lines.push(row(&|c| {
-            let missing = if c.missing > 0 {
-                format!("{} NA", count(c.missing))
-            } else {
-                String::new()
-            };
-            (missing, Role::Highlight)
-        }));
     }
     let hidden_rows = n - shown.len();
-    for (i, &r) in shown.iter().enumerate() {
-        if hidden_rows > 0 && i == END_ROWS {
-            let dots = format!(
-                "{}  ... {} not shown",
-                " ".repeat(numbers),
-                of(hidden_rows, "row")
+    let cell_of = |c: &GridColumn, i: usize| -> (String, Role) {
+        match &c.cells[i] {
+            Some(s) => (s.clone(), Role::Plain),
+            None => (c.missing_text.to_string(), Role::Missing),
+        }
+    };
+    let header_rows: Vec<Vec<(String, Role)>> = {
+        let mut rows = vec![
+            columns
+                .iter()
+                .map(|c| (c.name.clone(), Role::FieldName))
+                .collect(),
+            columns.iter().map(|c| (c.ty.clone(), c.role)).collect(),
+        ];
+        if columns.iter().any(|c| c.qualifier.is_some()) {
+            rows.push(
+                columns
+                    .iter()
+                    .map(|c| (c.qualifier.clone().unwrap_or_default(), Role::Summary))
+                    .collect(),
             );
-            lines.push(Line::new(0, vec![Span::new(dots, Role::Muted)]));
         }
-        let number = count(r as u64 + 1);
-        let pad = " ".repeat(numbers - number.chars().count());
-        let mut line = vec![Span::new(format!("{pad}{number}"), Role::Muted)];
-        for (j, c) in columns.iter().enumerate() {
-            let (s, role) = match &c.cells[i] {
-                Some(s) => (s.as_str(), Role::Plain),
-                None => ("NA", Role::Highlight),
-            };
-            let (pad, s) = aligned(s, c, j + 1 == columns.len());
-            line.push(Span::new(pad, Role::Plain));
-            line.push(Span::new(s, role));
+        if columns.iter().any(|c| c.missing > 0) {
+            rows.push(
+                columns
+                    .iter()
+                    .map(|c| {
+                        let missing = if c.missing > 0 {
+                            format!("{} NA", count(c.missing))
+                        } else {
+                            String::new()
+                        };
+                        (missing, Role::Missing)
+                    })
+                    .collect(),
+            );
         }
-        lines.push(Line::new(0, line));
+        rows
+    };
+    if boxed {
+        box_lines(
+            &mut lines,
+            &columns,
+            &header_rows,
+            &shown,
+            hidden_rows,
+            numbers,
+            &cell_of,
+        );
+        if hidden_rows > 0 {
+            let line = format!("{} not shown", of(hidden_rows, "row"));
+            lines.push(Line::new(0, vec![Span::new(line, Role::Muted)]));
+        }
+    } else {
+        let margin = " ".repeat(numbers);
+        // The text before a cell, and the cell; the last one ends its line.
+        let aligned = |s: &str, c: &GridColumn, last: bool| {
+            let pad = " ".repeat(c.width.saturating_sub(shown_width(s)));
+            match (c.right, last) {
+                (true, _) if s.is_empty() && last => (String::new(), String::new()),
+                (true, _) => (format!("  {pad}"), s.to_string()),
+                (false, true) => ("  ".to_string(), s.to_string()),
+                (false, false) => ("  ".to_string(), format!("{s}{pad}")),
+            }
+        };
+        for texts in &header_rows {
+            let mut line = vec![Span::new(margin.clone(), Role::Plain)];
+            // Nothing follows the last text of the line.
+            let end = texts.iter().rposition(|(s, _)| !s.is_empty());
+            for (i, (c, (s, role))) in columns.iter().zip(texts).enumerate() {
+                if end.is_none_or(|e| i > e) {
+                    break;
+                }
+                let (pad, s) = aligned(s, c, Some(i) == end);
+                line.push(Span::new(pad, Role::Plain));
+                line.push(Span::new(s, *role));
+            }
+            lines.push(Line::new(0, line));
+        }
+        for (i, &r) in shown.iter().enumerate() {
+            if hidden_rows > 0 && i == END_ROWS {
+                let dots = format!(
+                    "{}  ... {} not shown",
+                    " ".repeat(numbers),
+                    of(hidden_rows, "row")
+                );
+                lines.push(Line::new(0, vec![Span::new(dots, Role::Muted)]));
+            }
+            let number = count(r as u64 + 1);
+            let pad = " ".repeat(numbers - shown_width(&number));
+            let mut line = vec![Span::new(format!("{pad}{number}"), Role::Muted)];
+            for (j, c) in columns.iter().enumerate() {
+                let (s, role) = cell_of(c, i);
+                let (pad, s) = aligned(&s, c, j + 1 == columns.len());
+                line.push(Span::new(pad, Role::Plain));
+                line.push(Span::new(s, role));
+            }
+            lines.push(Line::new(0, line));
+        }
     }
     let hidden = k - columns.len();
     if hidden > 0 {
@@ -347,10 +447,13 @@ fn table_grid<'a, A: Access<'a>>(
             .iter()
             .map(|(name, _)| name.to_string())
             .collect();
+        // A name is listed where it fits in the width with its separator and,
+        // unless it is the last, the mark `, ...` of the names after it.
         let mut line = format!("{} not shown: ", of(hidden, "column"));
         for (i, name) in names.iter().enumerate() {
             let sep = if i == 0 { "" } else { ", " };
-            if i > 0 && line.chars().count() + name.chars().count() + 5 > options.width {
+            let mark = if i + 1 == names.len() { 0 } else { 5 };
+            if i > 0 && shown_width(&line) + sep.len() + shown_width(name) + mark > options.width {
                 line.push_str(", ...");
                 break;
             }
@@ -366,9 +469,130 @@ fn table_grid<'a, A: Access<'a>>(
         );
         lines.push(Line::new(0, vec![Span::new(line, Role::Muted)]));
     }
+    rule_lines(&mut lines, meta.rules(), options);
     Some(lines)
 }
 
+/// The lines of a table's own rules below its grid: one for each of the first
+/// [`SHOWN_RULES`], `rule ID: expression` or `rule: expression` for a rule
+/// without an ID, in the text of [`crate::rules::text`] and cut to the width,
+/// then the count of the others. The rules of a named table type belong to the
+/// type, whose print shows them. spec: R8/class-system#text-output
+fn rule_lines(lines: &mut Vec<Line>, rules: &[crate::ir::RuleDef], options: &LayoutOptions) {
+    for r in rules.iter().take(SHOWN_RULES) {
+        let mut text = crate::rules::text::text(&r.invariant);
+        if let Some(w) = &r.when {
+            text = format!("{text}, when {}", crate::rules::text::text(w));
+        }
+        let line = format!(
+            "rule{}: {}",
+            r.id.as_ref().map(|id| format!(" {id}")).unwrap_or_default(),
+            one_line(&text)
+        );
+        let line = cut(&line, options.width, options.unicode);
+        lines.push(Line::new(0, vec![Span::new(line, Role::Muted)]));
+    }
+    if rules.len() > SHOWN_RULES {
+        let more = rules.len() - SHOWN_RULES;
+        let line = format!(
+            "{} {} more rule{}",
+            if options.unicode { "\u{2026}" } else { "..." },
+            count(more as u64),
+            if more == 1 { "" } else { "s" }
+        );
+        lines.push(Line::new(0, vec![Span::new(line, Role::Muted)]));
+    }
+}
+
+/// The lines of a table's box: the top line, the header block, a rule, the
+/// rows with a row of `…` where rows are left out, and the bottom line, each
+/// cell between a line and a space and a space; numbers and their names
+/// right-aligned, and texts and theirs left-aligned. A table of no rows, whose
+/// `numbers` is 0, has the top line, the header block, and the bottom line.
+#[allow(clippy::too_many_arguments)]
+fn box_lines(
+    lines: &mut Vec<Line>,
+    columns: &[GridColumn],
+    header_rows: &[Vec<(String, Role)>],
+    shown: &[usize],
+    hidden_rows: usize,
+    numbers: usize,
+    cell_of: &dyn Fn(&GridColumn, usize) -> (String, Role),
+) {
+    let widths: Vec<usize> = std::iter::once(numbers)
+        .filter(|&w| w > 0)
+        .chain(columns.iter().map(|c| c.width))
+        .collect();
+    let rule = |left: char, mid: char, right: char| {
+        let mut t = String::new();
+        t.push(left);
+        for (i, w) in widths.iter().enumerate() {
+            if i > 0 {
+                t.push(mid);
+            }
+            t.extend(std::iter::repeat_n('\u{2500}', w + 2));
+        }
+        t.push(right);
+        Line::new(0, vec![Span::new(t, Role::Muted)])
+    };
+    let padded = |s: &str, width: usize, right: bool| {
+        let pad = " ".repeat(width.saturating_sub(shown_width(s)));
+        if right {
+            format!("{pad}{s}")
+        } else {
+            format!("{s}{pad}")
+        }
+    };
+    // A line of cells: the row number's, then one for each column.
+    let row = |number: &str, cells: &[(String, Role)]| {
+        let bar = || Span::new("\u{2502}", Role::Muted);
+        let mut line = Vec::new();
+        if numbers > 0 {
+            line.extend([
+                bar(),
+                Span::new(" ", Role::Plain),
+                Span::new(padded(number, numbers, true), Role::Muted),
+                Span::new(" ", Role::Plain),
+            ]);
+        }
+        for (c, (s, role)) in columns.iter().zip(cells) {
+            line.push(bar());
+            line.push(Span::new(" ", Role::Plain));
+            line.push(Span::new(padded(s, c.width, c.right), *role));
+            line.push(Span::new(" ", Role::Plain));
+        }
+        line.push(bar());
+        Line::new(0, line)
+    };
+    lines.push(rule('\u{250c}', '\u{252c}', '\u{2510}'));
+    for cells in header_rows {
+        lines.push(row("", cells));
+    }
+    if !shown.is_empty() {
+        lines.push(rule('\u{251c}', '\u{253c}', '\u{2524}'));
+    }
+    for (i, &r) in shown.iter().enumerate() {
+        if hidden_rows > 0 && i == END_ROWS {
+            let dots: Vec<(String, Role)> = columns
+                .iter()
+                .map(|_| ("\u{2026}".to_string(), Role::Muted))
+                .collect();
+            lines.push(row("\u{2026}", &dots));
+        }
+        let cells: Vec<(String, Role)> = columns.iter().map(|c| cell_of(c, i)).collect();
+        lines.push(row(&count(r as u64 + 1), &cells));
+    }
+    lines.push(rule('\u{2514}', '\u{2534}', '\u{2518}'));
+}
+
+/// A column of the table's grid, with its header and the cells of the rows
+/// `shown`: the header's type line, `ordered` for an ordered factor; its
+/// qualifier line, which holds the unit in brackets, the zone of a date-time
+/// (its name, `zone unset`, or `any zone` for `type_posixct_open()`), and the
+/// count of a factor's levels (`3 levels`, or `open` for `type_factor_open()`);
+/// and each cell in one line, a date-time as [`instant_text`] writes it in the
+/// zone that the column states, or, for an open column, in the zone that its
+/// host form holds. spec: R8/class-system#text-output
 #[allow(clippy::too_many_arguments)]
 fn grid_column<'a, A: Access<'a>>(
     name: &str,
@@ -382,9 +606,9 @@ fn grid_column<'a, A: Access<'a>>(
 ) -> GridColumn {
     let numeric = matches!(ty, FieldType::Double(_) | FieldType::Integer(_));
     let mut missing = 0u64;
-    let factor = match ty {
-        FieldType::Factor { levels, ordered } => cells.factor(levels.as_deref(), *ordered).ok(),
-        _ => None,
+    let factor = match ty.factor_parts() {
+        Some((levels, ordered)) => cells.factor(levels, ordered).ok(),
+        None => None,
     };
     if counted {
         match &factor {
@@ -396,6 +620,14 @@ fn grid_column<'a, A: Access<'a>>(
             }
         }
     }
+    // The zone that the cells of a date-time are written in.
+    let zone: Option<String> = match ty {
+        FieldType::Posixct { zone, .. } => zone.as_deref().map(str::to_string),
+        FieldType::PosixctOpen { .. } => cells
+            .datetime_zone()
+            .and_then(|z| z.name().map(str::to_string)),
+        _ => None,
+    };
     let text: Vec<Option<String>> = if sensitive {
         shown
             .iter()
@@ -407,7 +639,7 @@ fn grid_column<'a, A: Access<'a>>(
             .map(|&i| {
                 let mut code = [crate::access::MISSING_CODE];
                 f.codes.read(i, &mut code);
-                f.level(code[0]).map(clipped)
+                f.level(code[0]).map(one_line)
             })
             .collect()
     } else if matches!(ty, FieldType::Double(_)) {
@@ -432,54 +664,159 @@ fn grid_column<'a, A: Access<'a>>(
                     return None;
                 }
                 Some(match ty {
-                    FieldType::Character(_) => x.character().map_or("?".into(), |s| clipped(&s)),
+                    FieldType::Character(_) => x.character().map_or("?".into(), |s| one_line(&s)),
+                    FieldType::Posixct { .. } | FieldType::PosixctOpen { .. } => x
+                        .datetime()
+                        .map_or("?".into(), |m| instant_text(m, zone.as_deref())),
                     _ => scalar_text(ty, x),
                 })
             })
             .collect()
     };
     let mut label = element_label(ty);
-    if let FieldType::Factor { ordered: true, .. } = ty {
+    if let Some((_, true)) = ty.factor_parts() {
         label = "ordered".into();
     }
-    let chars = |s: &str| s.chars().count();
-    let width = [
-        chars(name),
-        chars(&label),
-        unit.as_ref().map_or(0, |u| chars(u) + 2),
+    let qualifier = qualifier(unit.as_deref(), ty);
+    let missing_text = if matches!(ty, FieldType::Character(_)) || ty.is_factor() {
+        "<NA>"
+    } else {
+        "NA"
+    };
+    let header = [
+        shown_width(name),
+        shown_width(&label),
+        qualifier.as_deref().map_or(0, shown_width),
         if missing > 0 {
-            chars(&count(missing)) + 3
+            shown_width(&count(missing)) + 3
         } else {
             0
         },
     ]
     .into_iter()
-    .chain(text.iter().map(|c| c.as_ref().map_or(2, |s| chars(s))))
     .max()
     .unwrap_or(0);
+    let width = text
+        .iter()
+        .map(|c| c.as_ref().map_or(missing_text.len(), |s| shown_width(s)))
+        .fold(header, usize::max);
+    let cut = !sensitive && (matches!(ty, FieldType::Character(_)) || ty.is_factor());
     GridColumn {
         name: name.to_string(),
         ty: label,
         role: type_role(ty),
-        unit,
+        qualifier,
         missing,
         cells: text,
+        missing_text,
         right: numeric,
         width,
+        floor: if cut {
+            width.min(header.max(CUT_FLOOR))
+        } else {
+            width
+        },
     }
 }
 
-/// A text of one line and at most [`CELL_WIDTH`] characters.
-fn clipped(s: &str) -> String {
-    let s: String = s
-        .chars()
-        .map(|c| if c.is_control() { ' ' } else { c })
-        .collect();
-    if s.chars().count() <= CELL_WIDTH {
-        return s;
+/// The qualifier line of a column's header: the unit `unit` in brackets, then
+/// the zone of a date-time of the type `ty` or the count of a factor's levels;
+/// `None` where it has none of them. Brackets mark a unit alone.
+fn qualifier(unit: Option<&str>, ty: &FieldType) -> Option<String> {
+    let of = match ty {
+        FieldType::Posixct { zone, .. } => {
+            Some(zone.as_deref().unwrap_or("zone unset").to_string())
+        }
+        FieldType::PosixctOpen { .. } => Some("any zone".to_string()),
+        FieldType::Factor { levels, .. } => Some(format!(
+            "{} level{}",
+            count(levels.len() as u64),
+            if levels.len() == 1 { "" } else { "s" }
+        )),
+        FieldType::FactorOpen { .. } => Some("open".to_string()),
+        _ => None,
+    };
+    match (unit.map(|u| format!("[{u}]")), of) {
+        (Some(u), Some(o)) => Some(format!("{u} {o}")),
+        (u, o) => u.or(o),
     }
-    let head: String = s.chars().take(CELL_WIDTH - 3).collect();
-    format!("{head}...")
+}
+
+/// The widths of the columns of a grid whose natural widths `columns` gives,
+/// within `room` characters, each column taking `gap` beside its width: every
+/// column at its natural width where they fit; otherwise the columns of text
+/// and of factors give way, the widest first down to the next widest, ties to
+/// the rightmost, each to no less than its floor ([`GridColumn::floor`]).
+/// The caller keeps the columns whose floors fit.
+/// spec: R8/class-system#text-output
+fn narrowed(columns: &[GridColumn], room: usize, gap: usize) -> Vec<usize> {
+    let at = |cap: usize| -> Vec<usize> {
+        columns
+            .iter()
+            .map(|c| c.width.min(cap).max(c.floor))
+            .collect()
+    };
+    let total = |w: &[usize]| w.iter().map(|w| w + gap).sum::<usize>();
+    let natural: Vec<usize> = columns.iter().map(|c| c.width).collect();
+    if total(&natural) <= room {
+        return natural;
+    }
+    // The largest cap at which the columns fit; the floors fit at a cap of 0.
+    let (mut lo, mut hi) = (0usize, natural.iter().copied().max().unwrap_or(0));
+    while lo < hi {
+        let mid = (lo + hi).div_ceil(2);
+        if total(&at(mid)) <= room {
+            lo = mid;
+        } else {
+            hi = mid - 1;
+        }
+    }
+    let mut widths = at(lo);
+    // The room left goes, a character each, to the columns held at the cap,
+    // from the left, so that a tie cuts the rightmost.
+    let mut left = room.saturating_sub(total(&widths));
+    for (w, c) in widths.iter_mut().zip(columns) {
+        if left == 0 {
+            break;
+        }
+        if *w == lo && c.width > lo && lo >= c.floor {
+            *w += 1;
+            left -= 1;
+        }
+    }
+    widths
+}
+
+/// The text `s` in at most `width` display columns: `s` where it fits, and
+/// otherwise its first grapheme clusters followed by `…`, or `...` where
+/// `unicode` is false, so that a cut never splits a character from its
+/// combining marks. spec: R8/class-system#text-output
+fn cut(s: &str, width: usize, unicode: bool) -> String {
+    if shown_width(s) <= width {
+        return s.to_string();
+    }
+    let ellipsis = if unicode { "\u{2026}" } else { "..." };
+    let room = width.saturating_sub(shown_width(ellipsis));
+    let mut out = String::new();
+    let mut used = 0;
+    for g in unicode_segmentation::UnicodeSegmentation::graphemes(s, true) {
+        let w = shown_width(g);
+        if used + w > room {
+            break;
+        }
+        used += w;
+        out.push_str(g);
+    }
+    out.push_str(ellipsis);
+    out
+}
+
+/// A text in one line: each control character, a line break included, a
+/// space.
+fn one_line(s: &str) -> String {
+    s.chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .collect()
 }
 
 /// The doubles of a column with one number of decimals: four significant digits
@@ -533,10 +870,13 @@ fn table_lines<'a, A: Access<'a>>(
     let Ok(t) = v.table(&def.columns, def.open) else {
         return;
     };
+    let Ok(meta) = v.table_metadata(&def.columns, &t) else {
+        return;
+    };
     let total = t.columns.len();
     let shown: Vec<_> = t.columns.iter().take(LISTED_COLUMNS).collect();
     let width = shown.iter().map(|(k, _)| k.chars().count()).max();
-    for (k, cells) in shown {
+    for (i, (k, cells)) in shown.into_iter().enumerate() {
         let declared = def.columns.iter().find(|c| c.name.as_str() == k.as_ref());
         let (ty, unit, sensitive) = match declared {
             Some(c) => (
@@ -544,8 +884,12 @@ fn table_lines<'a, A: Access<'a>>(
                 c.unit.as_deref().map(str::to_string),
                 c.sensitive,
             ),
-            None => match v.extra_column_type(k, *cells) {
-                Ok(ft) => (ft, v.column_facts(k).unwrap_or_default().unit, false),
+            None => match crate::access::column_type(&meta, i, k, None, v, *cells) {
+                Ok(ft) => (
+                    ft.into_owned(),
+                    meta.facts(i).and_then(|f| f.unit.clone()),
+                    false,
+                ),
                 Err(_) => continue,
             },
         };
@@ -583,8 +927,8 @@ fn table_lines<'a, A: Access<'a>>(
 
 /// The text of cell `i` of a column of the type `ty`.
 fn cell_text<'a, A: Access<'a>>(ty: &FieldType, cells: A, i: usize) -> String {
-    if let FieldType::Factor { levels, ordered } = ty {
-        let Ok(f) = cells.factor(levels.as_deref(), *ordered) else {
+    if let Some((levels, ordered)) = ty.factor_parts() {
+        let Ok(f) = cells.factor(levels, ordered) else {
             return String::new();
         };
         let mut code = [crate::access::MISSING_CODE];
@@ -861,7 +1205,9 @@ fn value<'a, A: Access<'a>>(
         | FieldType::Double(_)
         | FieldType::Character(_)
         | FieldType::Date
-        | FieldType::Posixct => {
+        | FieldType::Posixct { .. }
+        | FieldType::PosixctOpen { .. }
+        | FieldType::CivilDatetime => {
             line.push(Span::new(scalar_text(ft, x), Role::Scalar));
         }
         FieldType::Raw => {
@@ -888,7 +1234,10 @@ fn value<'a, A: Access<'a>>(
                 line.push(Span::new(head(element, x, n, options.head), Role::Scalar));
             }
         }
-        FieldType::Factor { levels, ordered } => match x.factor(levels.as_deref(), *ordered) {
+        FieldType::Factor { .. } | FieldType::FactorOpen { .. } => match ft.factor_parts().map_or(
+            Err(crate::access::Form::mismatch("a factor", "another value")),
+            |(levels, ordered)| x.factor(levels, ordered),
+        ) {
             Ok(f) => {
                 let n = f.codes.len();
                 label(
@@ -1029,17 +1378,21 @@ fn label(line: &mut Vec<Span>, name: &str, role: Role, shape: String) {
 /// The role of the name of the base type `ft`, after rtemislive's column
 /// types: `type_number` for double, `type_integer` for integer,
 /// `type_categorical` for factor, `type_string` for character,
-/// `type_boolean` for logical, `type_datetime` for Date or POSIXct, and
+/// `type_boolean` for logical, `type_datetime` for a date, a date-time, or a
+/// civil date-time, and
 /// `type_other` for every other type.
 fn type_role(ft: &FieldType) -> Role {
     match ft {
         FieldType::Option { inner, .. } => type_role(inner),
         FieldType::Double(_) => Role::TypeNumber,
         FieldType::Integer(_) => Role::TypeInteger,
-        FieldType::Factor { .. } => Role::TypeCategorical,
+        FieldType::Factor { .. } | FieldType::FactorOpen { .. } => Role::TypeCategorical,
         FieldType::Character(_) => Role::TypeString,
         FieldType::Logical => Role::TypeBoolean,
-        FieldType::Date | FieldType::Posixct => Role::TypeDatetime,
+        FieldType::Date
+        | FieldType::Posixct { .. }
+        | FieldType::PosixctOpen { .. }
+        | FieldType::CivilDatetime => Role::TypeDatetime,
         _ => Role::TypeOther,
     }
 }
@@ -1054,8 +1407,9 @@ fn element_label(ft: &FieldType) -> String {
         FieldType::Character(_) => "character".into(),
         FieldType::Raw => "raw".into(),
         FieldType::Date => "Date".into(),
-        FieldType::Posixct => "POSIXct".into(),
-        FieldType::Factor { .. } => "factor".into(),
+        FieldType::Posixct { .. } | FieldType::PosixctOpen { .. } => "POSIXct".into(),
+        FieldType::CivilDatetime => "civil_datetime".into(),
+        FieldType::Factor { .. } | FieldType::FactorOpen { .. } => "factor".into(),
         FieldType::Json => "json".into(),
         FieldType::Named { name } => name.to_string(),
         FieldType::Dyn { r#trait } => format!("dyn {}", r#trait),
@@ -1096,8 +1450,29 @@ fn head<'a, A: Access<'a>>(element: &FieldType, v: A, n: usize, k: usize) -> Str
         FieldType::Date => v.each_date_in(0, k, |_, r| {
             shown.push(r.ok().flatten().map(date_text).unwrap_or_else(na));
         }),
-        FieldType::Posixct => v.each_datetime_in(0, k, |_, r| {
-            shown.push(r.ok().flatten().map(datetime_text).unwrap_or_else(na));
+        FieldType::Posixct { .. } | FieldType::PosixctOpen { .. } => {
+            // A vector of an open zone is written in the zone its host form
+            // holds.
+            let zone: Option<String> = match base {
+                FieldType::Posixct { zone, .. } => zone.as_deref().map(str::to_string),
+                _ => v.datetime_zone().and_then(|z| z.name().map(str::to_string)),
+            };
+            v.each_datetime_in(0, k, |_, r| {
+                shown.push(
+                    r.ok()
+                        .flatten()
+                        .map(|m| instant_text(m, zone.as_deref()))
+                        .unwrap_or_else(na),
+                );
+            })
+        }
+        FieldType::CivilDatetime => v.each_civil_datetime_in(0, k, |_, r| {
+            shown.push(
+                r.ok()
+                    .flatten()
+                    .map(crate::civil::display)
+                    .unwrap_or_else(na),
+            );
         }),
         _ => {}
     }
@@ -1129,7 +1504,13 @@ fn scalar_text<'a, A: Access<'a>>(ft: &FieldType, x: A) -> String {
         FieldType::Double(_) => x.double().map(number),
         FieldType::Character(_) => x.character().map(|s| quote(&s)),
         FieldType::Date => x.date().map(date_text),
-        FieldType::Posixct => x.datetime().map(datetime_text),
+        FieldType::Posixct { zone, .. } => x.datetime().map(|m| instant_text(m, zone.as_deref())),
+        FieldType::PosixctOpen { .. } => {
+            let zone = x.datetime_zone();
+            x.datetime()
+                .map(|m| instant_text(m, zone.as_ref().and_then(|z| z.name())))
+        }
+        FieldType::CivilDatetime => x.civil_datetime().map(crate::civil::display),
         _ => return "?".to_string(),
     };
     text.unwrap_or_else(|_| "?".to_string())
@@ -1217,20 +1598,46 @@ fn date_text(days: i64) -> String {
     format!("{y:04}-{m:02}-{d:02}")
 }
 
-/// A UTC instant of microseconds since 1970-01-01T00:00:00Z,
-/// `YYYY-MM-DD HH:MM:SS UTC`, with the fraction of a second when it has one.
-fn datetime_text(micros: i64) -> String {
+/// An instant of `micros` microseconds since 1970-01-01T00:00:00Z in the
+/// zone `zone`, with the fraction of a second where it has one: in a stated
+/// zone, the clock reading there and its offset at that instant,
+/// `2026-01-01 09:00:00 +09:00` (`+00:00` in UTC, and seconds where the
+/// offset has them); in an unset zone, the UTC reading and `Z`,
+/// `2026-01-01 00:00:00Z`, so that `Z` marks an unstated zone alone. The
+/// offset is that of the IANA database bundled in the crate ([`crate::zone`]),
+/// the same on every machine; a name that the database lacks is read as
+/// unset. spec: R8/class-system#text-output
+fn instant_text(micros: i64, zone: Option<&str>) -> String {
     let secs = micros.div_euclid(1_000_000);
     let frac = micros.rem_euclid(1_000_000);
-    let (y, m, d) = civil(secs.div_euclid(86_400));
-    let s = secs.rem_euclid(86_400);
+    let offset = zone.and_then(|z| {
+        let tz = jiff::tz::db().get(z).ok()?;
+        let at = jiff::Timestamp::from_second(secs).ok()?;
+        Some(i64::from(tz.to_offset(at).seconds()))
+    });
+    let local = secs + offset.unwrap_or(0);
+    let (y, m, d) = civil(local.div_euclid(86_400));
+    let s = local.rem_euclid(86_400);
     let time = format!("{:02}:{:02}:{:02}", s / 3600, (s / 60) % 60, s % 60);
     let fraction = if frac == 0 {
         String::new()
     } else {
         format!(".{}", format!("{frac:06}").trim_end_matches('0'))
     };
-    format!("{y:04}-{m:02}-{d:02} {time}{fraction} UTC")
+    let suffix = match offset {
+        None => "Z".to_string(),
+        Some(o) => {
+            let sign = if o < 0 { '-' } else { '+' };
+            let a = o.abs();
+            let seconds = if a % 60 == 0 {
+                String::new()
+            } else {
+                format!(":{:02}", a % 60)
+            };
+            format!(" {sign}{:02}:{:02}{seconds}", a / 3600, (a / 60) % 60)
+        }
+    };
+    format!("{y:04}-{m:02}-{d:02} {time}{fraction}{suffix}")
 }
 
 /// The year, month, and day of a number of days since 1970-01-01, in the
@@ -1251,6 +1658,112 @@ fn civil(days: i64) -> (i64, u32, u32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn column(width: usize, floor: usize) -> GridColumn {
+        GridColumn {
+            name: String::new(),
+            ty: String::new(),
+            role: Role::Plain,
+            qualifier: None,
+            missing: 0,
+            cells: Vec::new(),
+            missing_text: "NA",
+            right: false,
+            width,
+            floor,
+        }
+    }
+
+    #[test]
+    fn a_narrowed_grid_cuts_the_widest_texts_first() {
+        // A column that is not cut, and two of text with a floor of 8.
+        let cs = [column(10, 10), column(30, 8), column(20, 8)];
+        assert_eq!(narrowed(&cs, 100, 3), vec![10, 30, 20]);
+        assert_eq!(narrowed(&cs, 69, 3), vec![10, 30, 20]);
+        // The widest gives way to the next widest.
+        assert_eq!(narrowed(&cs, 60, 3), vec![10, 21, 20]);
+        // Both give way; a tie cuts the rightmost.
+        assert_eq!(narrowed(&cs, 40, 3), vec![10, 11, 10]);
+        // No column goes below its floor.
+        assert_eq!(narrowed(&cs, 35, 3), vec![10, 8, 8]);
+    }
+
+    #[test]
+    fn a_cut_keeps_whole_characters() {
+        assert_eq!(cut("abcdef", 6, true), "abcdef");
+        assert_eq!(cut("abcdefgh", 6, true), "abcde\u{2026}");
+        assert_eq!(cut("abcdefgh", 6, false), "abc...");
+        // A wide character takes two columns.
+        assert_eq!(cut("日本語のテキスト", 7, true), "日本語\u{2026}");
+        // A combining mark stays with its letter.
+        assert_eq!(
+            cut("e\u{301}e\u{301}e\u{301}e\u{301}", 3, true),
+            "e\u{301}e\u{301}\u{2026}"
+        );
+        assert_eq!(one_line("a\nb\tc"), "a b c");
+    }
+
+    #[test]
+    fn a_qualifier_holds_a_unit_a_zone_or_a_count_of_levels() {
+        let ty = |j: serde_json::Value| -> FieldType { serde_json::from_value(j).expect("a type") };
+        let double = ty(serde_json::json!({"kind": "double"}));
+        assert_eq!(qualifier(Some("kg"), &double).as_deref(), Some("[kg]"));
+        assert_eq!(qualifier(None, &double), None);
+        let tokyo = ty(serde_json::json!({"kind": "posixct", "zone": "Asia/Tokyo"}));
+        assert_eq!(qualifier(None, &tokyo).as_deref(), Some("Asia/Tokyo"));
+        let unset = ty(serde_json::json!({"kind": "posixct"}));
+        assert_eq!(qualifier(None, &unset).as_deref(), Some("zone unset"));
+        let open = ty(serde_json::json!({"kind": "posixct_open"}));
+        assert_eq!(qualifier(Some("s"), &open).as_deref(), Some("[s] any zone"));
+        let f = ty(serde_json::json!({"kind": "factor", "levels": ["b", "a", "c"]}));
+        assert_eq!(qualifier(None, &f).as_deref(), Some("3 levels"));
+        let one = ty(serde_json::json!({"kind": "factor", "levels": ["a"]}));
+        assert_eq!(qualifier(None, &one).as_deref(), Some("1 level"));
+        let any = ty(serde_json::json!({"kind": "factor_open"}));
+        assert_eq!(qualifier(None, &any).as_deref(), Some("open"));
+    }
+
+    #[test]
+    fn a_tables_rules_print_below_it() {
+        let rule = |j: serde_json::Value| -> crate::ir::RuleDef {
+            serde_json::from_value(j).expect("a rule")
+        };
+        let rules = vec![
+            rule(
+                serde_json::json!({"id": "PRESSURES", "invariant": {"<": [{"var": "dbp"}, {"var": "sbp"}]}}),
+            ),
+            rule(
+                serde_json::json!({"invariant": {">": [{"var": "sbp"}, 0]}, "when": {"var": "seen"}}),
+            ),
+            rule(serde_json::json!({"invariant": {">": [{"var": "dbp"}, 0]}})),
+            rule(serde_json::json!({"invariant": {">": [{"var": "hr"}, 0]}})),
+        ];
+        let text = |rules: &[crate::ir::RuleDef], options: &LayoutOptions| -> Vec<String> {
+            let mut lines = Vec::new();
+            rule_lines(&mut lines, rules, options);
+            lines
+                .iter()
+                .map(|l| l.spans.iter().map(|s| s.text.as_str()).collect())
+                .collect()
+        };
+        let options = LayoutOptions::default();
+        assert_eq!(
+            text(&rules, &options),
+            vec![
+                "rule PRESSURES: dbp < sbp",
+                "rule: sbp > 0, when seen",
+                "rule: dbp > 0",
+                "\u{2026} 1 more rule",
+            ]
+        );
+        let narrow = LayoutOptions {
+            width: 16,
+            unicode: false,
+            ..LayoutOptions::default()
+        };
+        assert_eq!(text(&rules[..1], &narrow), vec!["rule PRESSURE..."]);
+        assert!(text(&[], &options).is_empty());
+    }
 
     #[test]
     fn numbers_print_as_r_prints_them() {
@@ -1438,7 +1951,34 @@ mod tests {
         assert_eq!(date_text(0), "1970-01-01");
         assert_eq!(date_text(19_723), "2024-01-01");
         assert_eq!(date_text(-1), "1969-12-31");
-        assert_eq!(datetime_text(1_500_000), "1970-01-01 00:00:01.5 UTC");
+        assert_eq!(instant_text(1_500_000, None), "1970-01-01 00:00:01.5Z");
+        assert_eq!(
+            instant_text(1_500_000, Some("UTC")),
+            "1970-01-01 00:00:01.5 +00:00"
+        );
+        // 2026-01-01T00:00:00Z in Tokyo, and either side of the change to
+        // summer time in Paris, 2026-03-29T01:00:00Z.
+        assert_eq!(
+            instant_text(1_767_225_600_000_000, Some("Asia/Tokyo")),
+            "2026-01-01 09:00:00 +09:00"
+        );
+        assert_eq!(
+            instant_text(1_774_745_999_000_000, Some("Europe/Paris")),
+            "2026-03-29 01:59:59 +01:00"
+        );
+        assert_eq!(
+            instant_text(1_774_746_000_000_000, Some("Europe/Paris")),
+            "2026-03-29 03:00:00 +02:00"
+        );
+        // An offset with seconds: local mean time in Tokyo before 1888.
+        assert_eq!(
+            instant_text(-3_000_000_000_000_000, Some("Asia/Tokyo")),
+            "1874-12-08 03:58:59 +09:18:59"
+        );
+        assert_eq!(
+            instant_text(-1, Some("America/New_York")),
+            "1969-12-31 18:59:59.999999 -05:00"
+        );
         assert_eq!(quote("a\"b\n"), "\"a\\\"b\\n\"");
     }
 }

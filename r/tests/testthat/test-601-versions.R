@@ -50,7 +50,7 @@ scenario(
 scenario(
   "E2",
   "a package is updated and adds an optional field to a type",
-  situation = "pa 2.0.0 adds a field of type option() to its type. pb is not installed again, and the user reads a saved value and a document.",
+  situation = "pa 2.0.0 adds a field of type type_option() to its type. pb is not installed again, and the user reads a saved value and a document.",
   risk = "Code of pb that does not know the field fails.",
   result = "pb loads and works, and a document that holds its declarations is read. A value saved before has no such field: reading it is an error that says so, and r8update() gives the value with the field absent.",
   how = "installed",
@@ -75,7 +75,7 @@ scenario(
       short = "^error: .*declaration_changed",
       holder = "^3$",
       saved = "^error: .*`z` was added as an optional field; r8update\\(\\) gives",
-      field = "^error: `z` is not a field of `pa::Point`. Fields: x, y",
+      field = "^error: `z` is not a field of `pa::Point`. \\[unknown_field\\] +Expected: +one of the fields `x` or `y`",
       updated = "^ *3 103 +1$"
     )
   }
@@ -101,7 +101,10 @@ scenario(
         "say('update', R8::r8update(p))"
       )
     )
-    added <- "^error: .*`z` was added without a default.*declaration_changed"
+    added <- paste0(
+      "^error: .*(`z` was added without a default.*(declaration_changed|",
+      "update_refused)|declaration_changed.*`z` was added without a default)"
+    )
     expect_said(
       out,
       load = "^loaded$",
@@ -138,8 +141,8 @@ scenario(
       load = "^loaded$",
       new = "^error: .*y",
       document = "^error: .*`y`.*unknown_field",
-      validate = "^error: .*`y` was removed.*declaration_changed",
-      update = "^error: .*`y` was removed.*declaration_changed"
+      validate = "^error: .*declaration_changed.*`y` was removed",
+      update = "^error: .*`y` was removed.*update_refused"
     )
   }
 )
@@ -165,11 +168,11 @@ scenario(
     expect_said(
       out,
       load = "^loaded$",
-      new = "^error: .*at least 5; found 3",
-      document = "^error: .*at least 5; found 3",
+      new = "^error: .*a number at least 5 +Received: +3",
+      document = "^error: .*a number at least 5 +Received: +3",
       validate = "^error: .*\\[0, Inf\\), and is double \\[5, Inf\\)",
       field = "^error: .*\\[0, Inf\\), and is double \\[5, Inf\\)",
-      update = "^error: .*at least 5; found 3"
+      update = "^error: .*a number at least 5 +Received: +3"
     )
   }
 )
@@ -386,13 +389,13 @@ scenario(
     first <- install_version(write_package(
       tempfile("src"),
       "pd",
-      "P <- R8::new_struct('P', fields = list(a = R8::field(R8::type_double(), default = 1, description = 'A.'), b = R8::type_double()), rules = R8::rule(a <= b, message = 'a is at most b.', id = 'AB'))",
+      "P <- R8::new_struct('P', fields = list(a = R8::field(R8::type_double(), default = 1, description = 'A.'), b = R8::type_double()), rules = list(R8::rule(a <= b, message = 'a is at most b.', id = 'AB')))",
       "P"
     ))
     later <- install_version(write_package(
       tempfile("src"),
       "pd",
-      "P <- R8::new_struct('P', fields = list(a = R8::field(R8::type_double(), default = 2, description = 'The lower end.'), b = R8::type_double()), rules = R8::rule(a <= b, message = 'The ends are in order.', id = 'ORDER'))",
+      "P <- R8::new_struct('P', fields = list(a = R8::field(R8::type_double(), default = 2, description = 'The lower end.'), b = R8::type_double()), rules = list(R8::rule(a <= b, message = 'The ends are in order.', id = 'ORDER')))",
       "P",
       version = "2.0.0"
     ))
@@ -462,7 +465,7 @@ scenario(
       out,
       load = "^loaded$",
       make = "^error: .*z",
-      read = "^error: `z` is not a field of `pa::Point`. Fields: x, y"
+      read = "^error: `z` is not a field of `pa::Point`. \\[unknown_field\\] +Expected: +one of the fields `x` or `y`"
     )
   }
 )
