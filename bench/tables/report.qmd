@@ -42,7 +42,7 @@ cap <- list(
   `fig-sort` = paste0("Descending sorts of a table of ", size_text, " by one or three keys of numbers or of texts, by system. Median times; lower is less time."),
   `fig-bind` = paste0("A bind of 2 and of 100 tables whose rows make a table of ", size_text, ", by system. Median times; lower is less time."),
   `fig-compute` = paste0("A column computed by element and a grouped summary of a table of ", size_text, ", by system. Median times; lower is less time."),
-  `fig-change` = paste0("A column set from a vector, and a rename, of a table of ", size_text, ", by system: the median time and the peak of R's heap during the call, which counts every allocation, where the resident memory does not show a block under about 1 MB. Lower is less time or less memory."),
+  `fig-change` = paste0("A column set from a vector, a column of doubles written from a vector, and a rename, of a table of ", size_text, ", by system: the median time and the peak of R's heap during the call, which counts every allocation, where the resident memory does not show a block under about 1 MB. Lower is less time or less memory."),
   `fig-interop` = paste0("as.data.frame() of a table of ", size_text, ", by system. Median times; lower is less time."),
   `fig-peak` = paste0("The peak memory of each operation on a table of ", size_text, " beyond the table, by system, on one thread: the most resident memory of the process during the run beyond its resident memory at the run's start. Lower is less memory."),
   `tbl-missing` = paste0("The median time of each operation on a table of ", size_text, " with 5% of its cells missing, over its time without them, by system, on one thread.")
@@ -91,16 +91,37 @@ shown <- function(v, unit = NULL) {
   paste(format(signif(v * u[[2L]], 3), big.mark = ",", scientific = FALSE, drop0trailing = TRUE, trim = TRUE), u[[1L]])
 }
 mib <- function(b) if (is.na(b)) "" else paste(format(signif(b / 2^20, 3), big.mark = ",", scientific = FALSE, trim = TRUE), "MiB")
+# A chart's title broken at spaces into lines of about equal length, each
+# of at most `width` characters, so that it fits a panel of a narrow page.
+wrap_title <- function(x, width = 32L) {
+  if (nchar(x) <= width) return(x)
+  k <- ceiling(nchar(x) / width)
+  t <- ceiling(nchar(x) / k)
+  repeat {
+    lines <- strwrap(x, width = t + 1L)
+    if (length(lines) <= k || t >= width) break
+    t <- t + 1L
+  }
+  paste(lines, collapse = "\n")
+}
+# The lines of a title.
+lines_of <- function(title) length(strsplit(title, "\n", fixed = TRUE)[[1L]])
+# The margins of a chart whose title takes `n` lines: the 36 pixels a side
+# that draw_bar() gives without margins, and 20 more at the top for each line
+# after the first.
+title_margins <- function(n) c(top = 36 + 20 * (n - 1), right = 36, bottom = 36, left = 36)
 # One horizontal bar per system for a scenario at a configuration.
 bars <- function(id, metric = "time", of = names(variants), title = label_of(id), ...) {
   v <- vapply(of, function(n) m(id, variants[[n]][[1L]], variants[[n]][[2L]], metric = metric, ...), 0)
   keep <- !is.na(v)
   if (!any(keep)) return(NULL)
   u <- if (metric == "time") unit_of(v[keep]) else list("MiB", 2^-20)
+  title <- wrap_title(title)
+  n <- lines_of(title)
   draw_bar(
     names(v)[keep], unname(v[keep]) * u[[2L]],
     horizontal = TRUE, palette = unname(colors[names(v)[keep]]),
-    title = title, xlab = u[[1L]], height = 70 + 26 * sum(keep)
+    title = title, xlab = u[[1L]], height = 70 + 26 * sum(keep) + 20 * (n - 1), margins = title_margins(n)
   )
 }
 panels <- function(ids, ...) {
@@ -275,7 +296,7 @@ if (length(progress_runs) > 0L) {
 }
 ```
 
-@tbl-summary sets R8 beside base R and data.table on a table of `r rows_text(R)` rows and `r W` columns without missing cells. Each row is one operation; the times are medians of alternated runs, and the peak memory is the most resident memory a run holds beyond the table it starts from.
+@tbl-summary sets R8 beside base R and data.table on a table of `r rows_text(R)` rows and `r W` columns without missing cells. Each row is one operation; the times are medians of alternated runs, and the peak memory is the most resident memory a run holds beyond the table it starts from, which reads 0 or a page below 0 for a run that holds nothing beyond the table ([Measurement](#measurement)).
 
 ```{r}
 #| echo: false
@@ -398,7 +419,7 @@ code_tabs(names(Filter(function(x) x$family %in% c("filter", "sort", "bind", "co
 ### Measurement
 
 - **Time.** Each configuration of the data runs in a fresh `Rscript --vanilla` that loads the installed release build of R8. Each operation runs once per system untimed, then in `r meta$arguments$rounds %||% 10` rounds, one run per system per round, the order of the systems rotating each round, so that a change in the machine's state during the run reaches every system alike. A run calls `gc()`, outside the time, then the operation as many times as took 20 ms in the untimed run (from 1 to 1,000), or 10,000 times for R8 on a table of 10 rows, timed by `bench::hires_time()`; its time is per call. The figure is the median of the rounds.
-- **Peak memory.** A second process of the same configuration runs each operation `r meta$arguments$memory_rounds %||% 3` times per system, inside `r8bench()` between `gc(reset = TRUE)` and `gc()`: the peak is the most resident memory of the process beyond its resident memory at the run's start, read every 10 ms by a thread of R8 that calls no function of R, and the figure is the median. The process runs with `MallocLargeCache=0`, so that macOS returns a large block to the system as it is freed, and a run's start excludes the blocks of earlier runs. The benchmark also records the most memory of R's heap beyond its use at the start (`r_heap_peak`, in [All measurements](#all-measurements)), which excludes memory allocated outside R's heap, in Rust or in C.
+- **Peak memory.** A second process of the same configuration runs each operation `r meta$arguments$memory_rounds %||% 3` times per system, inside `r8bench()` between `gc(reset = TRUE)` and `gc()`: the peak is the most resident memory of the process beyond its resident memory at the run's start, read every 10 ms by a thread of R8 that calls no function of R, and the figure is the median. The process runs with `MallocLargeCache=0`, so that macOS returns a large block to the system as it is freed, and a run's start excludes the blocks of earlier runs. A peak can read below 0, by a page of memory (16 KiB on this machine), in a run that holds no memory beyond the table: the resident memory at each read lies below its value at the start, as when the process returns a page to the system during the run. The benchmark also records the most memory of R's heap beyond its use at the start (`r_heap_peak`, in [All measurements](#all-measurements)), which excludes memory allocated outside R's heap, in Rust or in C.
 - **Threads.** In the processes of one thread, R8 (`options(r8.n_threads = 1L)`), data.table (`setDTthreads(1L)`), and DuckDB (`SET threads TO 1`) run on one thread; in those of the default threads, R8 runs on `r meta$threads$r8_default` threads (half the logical cores), data.table on `r meta$threads$data_table_default`, and DuckDB on its default. Base R, collapse (whose default `nthreads` is 1), and dplyr run in the processes of one thread alone.
 
 ### The machine and the run
@@ -646,7 +667,7 @@ series <- lapply(stats::setNames(c("R8", "base R", "data.table"), c(L[["r8"]], "
 draw_bar(vapply(pids, label_of, ""), series, horizontal = TRUE, palette = unname(colors[names(series)]), xlab = "MiB", height = 160 + 40 * length(pids))
 ```
 
-The table of `r rows_text(R)` rows and `r W` columns holds about `r mib(table_bytes(R, W))` of its own: 8 B a cell of doubles and of characters, whose 10,000 strings it holds once, and 4 B a cell of integers, logicals, and factors. @fig-peak shows what each operation holds beyond it, its result included: a filter, a sort, and a bind hold the cells of their result, and a selection, a set, a rename, and `as.data.frame()` of a raven share the table's columns.
+The table of `r rows_text(R)` rows and `r W` columns holds about `r mib(table_bytes(R, W))` of its own: 8 B a cell of doubles and of characters, whose 10,000 strings it holds once, and 4 B a cell of integers, logicals, and factors. @fig-peak shows what each operation holds beyond it, its result included: a filter, a sort, and a bind hold the cells of their result, and a selection, a set, a rename, and `as.data.frame()` of a raven share the table's columns. A bar at 0 or a page below it is a run that holds no memory beyond the table ([Measurement](#measurement)).
 
 ## Missing cells
 
