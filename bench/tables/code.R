@@ -27,11 +27,11 @@ text_of <- function(f) {
 }
 
 configs <- list(
-  list(kind = "table", rows = 1e7, columns = 50L, missing = FALSE),
-  list(kind = "altrep", rows = 1e7, columns = 3L, missing = FALSE),
-  list(kind = "summary", rows = 1e7, groups = 1e3, key = "integer"),
-  list(kind = "summary_missing", rows = 1e7, groups = 1e3),
-  list(kind = "summary_rows", rows = 1e7, groups = 1e3),
+  list(kind = "table", rows = 1e6, columns = 50L, missing = FALSE),
+  list(kind = "altrep", rows = 1e6, columns = 3L, missing = FALSE),
+  list(kind = "summary", rows = 1e6, groups = 1e3, key = "integer"),
+  list(kind = "summary_missing", rows = 1e6, groups = 1e3),
+  list(kind = "summary_rows", rows = 1e6, groups = 1e3),
   list(kind = "tuner", rows = 200, groups = 20)
 )
 code <- list()

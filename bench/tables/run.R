@@ -6,7 +6,7 @@
 # configuration of the data, a time pass and a memory pass of worker.R, each
 # in a fresh `Rscript --vanilla`, and writes <out>.tables.jsonl and
 # <out>.tables.meta.json. Arguments are `key=value` pairs: `library`, `out`,
-# `label`, and, each comma-separated, `sizes` (1e4,1e6,1e7), `columns`
+# `label`, and, each comma-separated, `sizes` (1e4,1e6), `columns`
 # (2,50), `missing` (0,1), `threads` (1,default), and `kinds` (table, small,
 # altrep, summaries); `rounds` (10) and `memory_rounds` (3). "small" is the
 # call on a table of 10 rows, 10,000 calls of R8 a run, at each width and
@@ -52,7 +52,7 @@ configs <- if (quick) {
   peers_configs()
 } else {
   bench_configs(
-    sizes = as.numeric(list_arg("sizes", "1e4,1e6,1e7")),
+    sizes = as.numeric(list_arg("sizes", "1e4,1e6")),
     columns = as.integer(list_arg("columns", "2,50")),
     missing = list_arg("missing", "0,1"),
     threads = list_arg("threads", "1,default"),

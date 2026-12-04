@@ -176,12 +176,26 @@ loops <- big_runs[!is.na(big_runs$calls) & big_runs$calls > 1 & big_runs$value >
 n_loops <- nrow(unique(loops[c("kind", "rows", "columns", "missing", "groups", "key", "threads", "scenario", "system")]))
 has_summaries <- any(d$kind %in% c("summary", "summary_missing", "summary_rows", "tuner"))
 has_grid <- any(d$kind == "summary" & d$key == "integer")
-has_keys <- any(d$kind == "summary" & d$rows == 1e7 & d$groups == 1e3)
-has_rows <- any(d$kind %in% c("summary_missing", "summary_rows") & d$rows == 1e7)
+# The rows of the summaries by each kind of key, and of the summaries with
+# missing cells and of rows, as the run's matrix gives them.
+key_rows <- suppressWarnings(max(d$rows[d$kind == "summary" & d$key != "integer"]))
+row_rows <- suppressWarnings(max(d$rows[d$kind %in% c("summary_missing", "summary_rows")]))
+has_keys <- any(d$kind == "summary" & d$rows == key_rows & d$groups == 1e3)
+has_rows <- any(d$kind %in% c("summary_missing", "summary_rows") & d$rows == row_rows)
+power_text <- function(n) paste0("10^", round(log10(n)))
+cap[["fig-summary-keys"]] <- paste0("n, mean(x), and sum(y) over ", power_text(key_rows), " rows by a key of 10^3 groups of each kind, and of 10^5 strings, by system. Median times in ms; lower is less time.")
+cap[["tbl-summary-rows"]] <- paste0("Over ", power_text(row_rows), " rows by a key of 10^3 groups: summaries of a column with 5% of its cells missing, the size of each row's group written into the row, and a column of arithmetic, by system. Median times.")
 has_tuner <- any(d$kind == "tuner")
 ```
 
-This chapter measures R8's table functions on a raven (filters, selections, sorts, binds, computed columns, summaries, sets, and renames), a table's use by R's own functions, and ALTREP inputs, beside the same work in base R and data.table, and, for grouped summaries, collapse, dplyr, and DuckDB. The measurements come from one run of the benchmark of table operations in the r8 repository, [`bench/tables/`](https://github.com/rtemis-org/r8/tree/`r meta$bench_commit`/bench/tables), of R8 `r meta$packages$R8` built from commit `` `r commit` ``, on `r meta$date`: `r meta$machine`, `r meta$memory_gb` GB, `r meta$os`; R `r meta$r`, rustc `r meta$rustc`, data.table `r meta$packages$data.table`, collapse `r meta$packages$collapse`, dplyr `r meta$packages$dplyr`, DuckDB `r meta$packages$duckdb`. The numbers describe that machine; `just bench-tables` reproduces them on another.
+## Run
+
+- Commit: `` `r commit` ``
+- Date: `r meta$date`
+
+## Summary
+
+This chapter measures R8's table functions on a raven (filters, selections, sorts, binds, computed columns, summaries, sets, and renames), a table's use by R's own functions, and ALTREP inputs, beside the same work in base R and data.table, and, for grouped summaries, collapse, dplyr, and DuckDB. The measurements come from one run of the benchmark of table operations in the r8 repository, [`bench/tables/`](https://github.com/rtemis-org/r8/tree/`r meta$bench_commit`/bench/tables), of R8 `r meta$packages$R8` built from that commit: `r meta$machine`, `r meta$memory_gb` GB, `r meta$os`; R `r meta$r`, rustc `r meta$rustc`, data.table `r meta$packages$data.table`, collapse `r meta$packages$collapse`, dplyr `r meta$packages$dplyr`, DuckDB `r meta$packages$duckdb`. The numbers describe that machine; `just bench-tables` reproduces them on another.
 
 ```{r}
 #| echo: false
@@ -260,8 +274,6 @@ if (length(progress_runs) > 0L) {
   print(knitr::kable(progress_tab, align = c("l", "l", rep("r", ncol(progress_tab) - 2L)), row.names = FALSE))
 }
 ```
-
-## Summary
 
 @tbl-summary sets R8 beside base R and data.table on a table of `r rows_text(R)` rows and `r W` columns without missing cells. Each row is one operation; the times are medians of alternated runs, and the peak memory is the most resident memory a run holds beyond the table it starts from.
 
@@ -345,6 +357,7 @@ A table of the run has `r paste(vapply(sort(unique(tables$rows)), rows_text, "")
 | A column computed by element | `r8set(v, list(z = calc(d1 * d1 + 1)))` | `d$z <- d$d1 * d$d1 + 1` | `dt[, z := d1 * d1 + 1]` |
 | Rows and mean of `d1` by `s1` | `r8summarize(v, list(n = calc(n()), m = calc(mean(d1, na.rm = TRUE))), by = "s1")` | `table()` and `tapply()` | `dt[, list(n = .N, m = mean(d1, na.rm = TRUE)), keyby = s1]` |
 | Set a column from a vector | `r8set(v, list(z = z))` | `d$z <- z` | `dt[, z := z]` |
+| Write a column of doubles from a vector | `v$d1 <- z` | `d$d1 <- z` | `dt[, d1 := z]` |
 | Rename one column | `r8rename(v, "d1", "d1_new")` | `names(d)[1] <- "d1_new"` | `setnames(dt, 1, "d1_new")` |
 | A table from a data frame | `r8to_raven(d)` | | `as.data.table(d)` |
 | `as.data.frame()` | of the raven | of the data frame | of the data.table |
@@ -362,9 +375,10 @@ R8's work in each operation is of four kinds: the operation itself (compiling an
 | Select | Checks that each name is a column, naming the nearest for one that is not; shares the columns without a copy; checks no data. |
 | Sort | Checks that each key is a column of a kind that orders; checks no data. |
 | Bind | Checks that the tables have one type, the same columns in one order, and the same types, levels, and facts, naming the first that differs; validates the result where a column is unique. |
-| A computed column | Compiles the expression against the columns' types and units, and infers the column's type and unit; evaluates it in Rust, keeping a missing cell apart from an error in a row (the logarithm of a negative number, a division by zero); tests, as it writes each block, that every value is a finite number or missing, unless `calc(type = )` admits infinities or NaN; records the column's type in the table. |
+| A computed column | Compiles the expression against the columns' types and units, and infers the column's type and unit; evaluates it in Rust, keeping a missing cell apart from an error in a row (the logarithm of a negative number, a division by zero); checks the cells against the type that `calc(type = )` gives, and otherwise gives the column R's own type of its kind; records the column's type in the table. |
 | Rows and mean by a key | Checks the key column; compiles and evaluates each summary as a computed column; gives a raven whose key column keeps its facts. |
-| Set a column from a vector | Checks that the vector is of a kind that a column holds, that its length is the table's rows, that a double column's values are finite or missing, and the rules of the table's type that read the column; shares the other columns without reading them. |
+| Set a column from a vector | Checks that the vector is of a kind that a column holds, that its length is the table's rows, and the rules of the table's type that read the column; gives the column the type of its vector; shares the other columns without reading them. |
+| Write a column of doubles from a vector | Checks the new cells against the type of the column they replace, which the column keeps; a column of doubles of R's own type admits every double, so the check reads the vector's kind and length and no cell; shares the other columns without reading them. |
 | Rename | Checks that the new name is not empty, does not begin with `$`, and is distinct; checks no data where the new name is not one of the table type's declared columns. |
 | A table from a data frame | Checks every column, since values that enter R8 are not known to satisfy its types: a double column's values are finite or missing, a character column's strings are text (read from R's ASCII marks where every string has one, and string by string otherwise), a factor's codes lie within its levels; shares the columns without a copy. data.table's `as.data.table()` copies the columns and checks none. |
 | `as.data.frame()` | Gives a data frame that shares the raven's columns. |
@@ -545,14 +559,14 @@ draw_bar(glabel, series, horizontal = TRUE, palette = unname(colors[of]), xlab =
 #| echo: false
 #| eval: !expr has_keys
 #| label: fig-summary-keys
-#| fig-cap: "n, mean(x), and sum(y) over 10^7 rows by a key of 10^3 groups of each kind, and of 10^5 strings, by system. Median times in ms; lower is less time."
-sk <- d[d$kind == "summary" & d$rows == 1e7 & d$metric == "time" & (d$groups == 1e3 | (d$groups == 1e5 & d$key == "string")), ]
+#| fig-cap: !expr cap[["fig-summary-keys"]]
+sk <- d[d$kind == "summary" & d$rows == key_rows & d$metric == "time" & (d$groups == 1e3 | (d$groups == 1e5 & d$key == "string")), ]
 kg <- unique(sk[c("key", "groups")])
 kg <- kg[order(kg$groups, match(kg$key, c("integer", "factor", "string", "sparse", "two"))), ]
 klabel <- paste0(kg$key, ", ", format(kg$groups, big.mark = ",", scientific = FALSE, trim = TRUE), " groups")
 of <- names(variants)[vapply(names(variants), function(n) any(sk$system == variants[[n]][[1L]] & sk$threads == variants[[n]][[2L]]), NA)]
 series <- lapply(stats::setNames(of, of), function(n) {
-  unname(mapply(function(k, g) m("summary_by_key", variants[[n]][[1L]], variants[[n]][[2L]], kind = "summary", rows = 1e7, columns = 0L, groups = g, key = k) * 1e3, kg$key, kg$groups))
+  unname(mapply(function(k, g) m("summary_by_key", variants[[n]][[1L]], variants[[n]][[2L]], kind = "summary", rows = key_rows, columns = 0L, groups = g, key = k) * 1e3, kg$key, kg$groups))
 })
 draw_bar(klabel, series, horizontal = TRUE, palette = unname(colors[of]), xlab = "ms", height = 120 + 30 * nrow(kg) * 1.6)
 ```
@@ -561,13 +575,13 @@ draw_bar(klabel, series, horizontal = TRUE, palette = unname(colors[of]), xlab =
 #| echo: false
 #| eval: !expr has_rows
 #| label: tbl-summary-rows
-#| tbl-cap: "Over 10^7 rows by a key of 10^3 groups: summaries of a column with 5% of its cells missing, the size of each row's group written into the row, and a column of arithmetic, by system. Median times."
+#| tbl-cap: !expr cap[["tbl-summary-rows"]]
 rid <- c(ids_of("summaries"))
 rid <- rid[!grepl("^summary_by_key$|^tuner", rid)]
 kinds <- c(summary_median_missing = "summary_missing", summary_mean_sum_strict = "summary_missing", summary_mean_sum_na_rm = "summary_missing", rows_group_size = "summary_rows", rows_bmi = "summary_rows")
 of <- c(L[["r8"]], L[["r8d"]], "base R", L[["dt"]], L[["dtd"]], "collapse", "dplyr")
 knitr::kable(do.call(rbind, lapply(rid, function(id) {
-  cells <- vapply(of, function(n) shown(m(id, variants[[n]][[1L]], variants[[n]][[2L]], kind = kinds[[id]], rows = 1e7, columns = 0L, groups = 1e3)), "")
+  cells <- vapply(of, function(n) shown(m(id, variants[[n]][[1L]], variants[[n]][[2L]], kind = kinds[[id]], rows = row_rows, columns = 0L, groups = 1e3)), "")
   data.frame(Operation = label_of(id), t(cells), check.names = FALSE)
 })), align = paste0("l", strrep("r", length(of))))
 ```

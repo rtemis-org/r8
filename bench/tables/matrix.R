@@ -11,8 +11,13 @@
 # default threads run these alone.
 THREADED <- c("R8", "data.table", "DuckDB")
 
+# The configurations of the full tier: the kinds `table`, `altrep`, and
+# `materialized` at `sizes` rows, 10^4 and 10^6 by default, and 10^7 where
+# `sizes` names it; the call on a table of 10 rows; and the summaries, whose
+# grid runs 10^7 rows for an integer key of 10^5 and 10^6 groups alone, so
+# that each group holds several rows, and 10^6 rows for the rest.
 bench_configs <- function(
-  sizes = c(1e4, 1e6, 1e7),
+  sizes = c(1e4, 1e6),
   columns = c(2L, 50L),
   missing = c("0", "1"),
   threads = c("1", "default"),
@@ -51,11 +56,10 @@ bench_configs <- function(
     }
   }
   if ("summaries" %in% kinds) {
-    # The grid of bench/summarize.R.
+    # Rows, groups, and the index of the key in `keys`.
     grid <- list(
-      c(1e6, 10, 1), c(1e6, 1e3, 1), c(1e6, 1e5, 1),
-      c(1e7, 10, 1), c(1e7, 1e3, 1), c(1e7, 1e5, 1), c(1e7, 1e6, 1),
-      c(1e7, 1e3, 2), c(1e7, 1e3, 3), c(1e7, 1e3, 4), c(1e7, 1e3, 5), c(1e7, 1e5, 3)
+      c(1e6, 10, 1), c(1e6, 1e3, 1), c(1e6, 1e5, 1), c(1e7, 1e5, 1), c(1e7, 1e6, 1),
+      c(1e6, 1e3, 2), c(1e6, 1e3, 3), c(1e6, 1e3, 4), c(1e6, 1e3, 5), c(1e6, 1e5, 3)
     )
     keys <- c("integer", "factor", "string", "sparse", "two")
     all <- c("R8", "base R", "data.table", "collapse", "dplyr", "DuckDB")
@@ -68,7 +72,7 @@ bench_configs <- function(
     }
     for (k in c("summary_missing", "summary_rows")) for (t in threads) {
       add(
-        kind = k, rows = 1e7, columns = NA, missing = "0", groups = 1e3, threads = t,
+        kind = k, rows = 1e6, columns = NA, missing = "0", groups = 1e3, threads = t,
         calls = 0L, passes = c("time", "memory"), systems = systems_of(t, all)
       )
     }

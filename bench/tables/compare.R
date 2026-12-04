@@ -63,7 +63,7 @@ configs <- if (quick) {
   quick_configs()
 } else {
   bench_configs(
-    sizes = as.numeric(list_arg("sizes", "1e4,1e6,1e7")),
+    sizes = as.numeric(list_arg("sizes", "1e4,1e6")),
     columns = as.integer(list_arg("columns", "2,50")),
     missing = list_arg("missing", "0,1"),
     threads = list_arg("threads", "1,default"),
