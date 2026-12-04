@@ -1419,6 +1419,18 @@ fn value_problems(key: &str, f: &Facts) -> Result<rtemis_r8::diagnostic::Diagnos
         (column("expected"), column("received"), column("nearest"));
     let (row, rename, note) = (flags("row"), flags("rename"), column("note"));
     let (reads, paths, wheres) = (column("reads"), column("path"), column("where"));
+    // A problem of one of the value's rules carries the rule's position.
+    let rule_index: Vec<Option<u64>> = crate::rview::list_member(x, "rule_index")
+        .map(|v| {
+            (0..xlen(v))
+                .map(|i| {
+                    crate::rview::number_elt(v, i)
+                        .filter(|n| *n >= 0.0)
+                        .map(|n| n as u64)
+                })
+                .collect()
+        })
+        .unwrap_or_default();
     // `options(r8.show_values = FALSE)` withholds the values that rules read.
     if f.flag("hide_values")? {
         for (r, c) in received.iter_mut().zip(&code) {
@@ -1428,7 +1440,7 @@ fn value_problems(key: &str, f: &Facts) -> Result<rtemis_r8::diagnostic::Diagnos
         }
     }
     let at = |v: &[Option<String>], i: usize| v.get(i).cloned().flatten();
-    let mut items: Vec<Item> = (0..code.len())
+    let items: Vec<Item> = (0..code.len())
         .map(|i| Item {
             subject: at(&subject, i).unwrap_or_default(),
             place: at(&place, i),
@@ -1442,15 +1454,12 @@ fn value_problems(key: &str, f: &Facts) -> Result<rtemis_r8::diagnostic::Diagnos
             reads: at(&reads, i)
                 .map(|r| r.split('\u{1f}').map(String::from).collect())
                 .unwrap_or_default(),
+            rule: rule_index.get(i).copied().flatten().is_some(),
         })
         .collect();
     // A typed argument that is no R8 table, or no tabular value, refused at its
-    // root: the facts of a wrong kind of object word it, its headline, its
-    // Received, and its suggestions, as a plain export's record does.
+    // root: the facts of a wrong kind of object word its record.
     let wrong = wrong_kind(key, &items, f);
-    if let Some(w) = &wrong {
-        items[0].received = Some(w.received.words(&rtemis_r8::problem::RSyntax));
-    }
     let groups = grouped(&items);
     let what = f.text("what")?;
     let from = match (f.named("assign_op")?, f.named("source")?) {
@@ -1461,10 +1470,7 @@ fn value_problems(key: &str, f: &Facts) -> Result<rtemis_r8::diagnostic::Diagnos
         (None, Some(s)) => Some(s),
         (None, None) => None,
     };
-    let head = if let Some(w) = &wrong {
-        use rtemis_r8::diagnostic::Refusal;
-        w.headline(&rtemis_r8::problem::RSyntax)
-    } else if key == "value_problems_argument" {
+    let head = if key == "value_problems_argument" {
         arguments_headline(&items, &rtemis_r8::problem::RSyntax)
     } else if key == "value_problems_option" {
         options_headline(&items)
@@ -1498,7 +1504,9 @@ fn value_problems(key: &str, f: &Facts) -> Result<rtemis_r8::diagnostic::Diagnos
         None => None,
     };
     let column_lines = match (f.named("column")?, f.named("column_of")?) {
-        (Some(name), Some(of)) => column_closing(&of, &name, &code),
+        (Some(name), Some(of)) => {
+            column_closing(&of, &name, &code, f.named("assign_op")?.as_deref())
+        }
         _ => Vec::new(),
     };
     let mut texts = suggestions(&groups);
@@ -1519,17 +1527,6 @@ fn value_problems(key: &str, f: &Facts) -> Result<rtemis_r8::diagnostic::Diagnos
     let neutral = column("neutral_message");
     let rule = column("rule");
     let suggestion = column("suggestion");
-    let rule_index: Vec<Option<u64>> = crate::rview::list_member(x, "rule_index")
-        .map(|v| {
-            (0..xlen(v))
-                .map(|i| {
-                    crate::rview::number_elt(v, i)
-                        .filter(|n| *n >= 0.0)
-                        .map(|n| n as u64)
-                })
-                .collect()
-        })
-        .unwrap_or_default();
     let problems = (0..code.len())
         .map(|i| rtemis_r8::diagnostic::ProblemRow {
             code: at(&code, i).unwrap_or_default(),
@@ -1540,6 +1537,15 @@ fn value_problems(key: &str, f: &Facts) -> Result<rtemis_r8::diagnostic::Diagnos
             suggestion: at(&suggestion, i),
         })
         .collect();
+    // A typed argument that is no R8 table, or no tabular value, is the
+    // record of the plain export's refusal, `not_r8_table` or `not_tabular`,
+    // which keeps the problem `not_implementor` among its problems.
+    // spec: R8/class-system#r8s-own-typed-functions
+    if let Some(w) = &wrong {
+        let mut d = Diagnostic::refusal(w, &rtemis_r8::problem::RSyntax);
+        d.problems = problems;
+        return Ok(d);
+    }
     Ok(Diagnostic {
         code: entry.code(),
         kind: entry.kind,
@@ -1549,13 +1555,15 @@ fn value_problems(key: &str, f: &Facts) -> Result<rtemis_r8::diagnostic::Diagnos
         detail: (!lines.is_empty()).then_some(lines),
         expected: None,
         received: None,
-        suggestions: wrong
-            .iter()
-            .flat_map(|w| {
-                use rtemis_r8::diagnostic::Refusal;
-                w.suggestions(&rtemis_r8::problem::RSyntax)
-            })
-            .chain(texts.into_iter().map(Suggestion::words))
+        suggestions: texts
+            .into_iter()
+            .map(Suggestion::words)
+            // A write or a change of columns after which a rule fails its check.
+            .chain(
+                from.is_some()
+                    .then(|| rtemis_r8::diagnostic::problems::rules_replaced(&items))
+                    .flatten(),
+            )
             .collect(),
         problems,
         cause: None,
@@ -1563,9 +1571,9 @@ fn value_problems(key: &str, f: &Facts) -> Result<rtemis_r8::diagnostic::Diagnos
 }
 
 /// The facts of a wrong kind of object of the one problem of a call's
-/// arguments, where it is `not_implementor` of `R8::Table` or `R8::Tabular`
-/// at an argument's root and R gives `wrong_kind`, the argument's name and
-/// value; `None` otherwise.
+/// arguments, where it is `not_implementor` or `missing_value` of
+/// `R8::Table` or `R8::Tabular` at an argument's root and R gives
+/// `wrong_kind`, the argument's name and value; `None` otherwise.
 fn wrong_kind(
     key: &str,
     items: &[rtemis_r8::diagnostic::problems::Item],
@@ -1573,7 +1581,10 @@ fn wrong_kind(
 ) -> Option<rtemis_r8::diagnostic::facts::WrongKind> {
     use rtemis_r8::diagnostic::facts::{Takes, WrongKind, implementor_expected};
     let [item] = items else { return None };
-    if key != "value_problems_argument" || item.code != "not_implementor" || item.place.is_some() {
+    if key != "value_problems_argument"
+        || !matches!(item.code.as_str(), "not_implementor" | "missing_value")
+        || item.place.is_some()
+    {
         return None;
     }
     let takes = [(Takes::Table, "R8::Table"), (Takes::Tabular, "R8::Tabular")]
@@ -1671,11 +1682,16 @@ fn rules_skipped(
     fields.len()
 }
 
-/// What an assignment to the column `name` of a table of the type `of` may be
-/// instead, where the type declares the column and the problems, with the
-/// codes `codes`, are of its values: a transformed column is another quantity,
-/// under another name, or a column of a raven.
-fn column_closing(of: &str, name: &str, codes: &[Option<String>]) -> Vec<String> {
+/// What an assignment to the column `name` of a table of the type `of` by the
+/// operator or function `op` may be instead, where the problems, with the codes
+/// `codes`, are of its values: for a column that the type declares, a
+/// transformed column is another quantity, under another name, or a column of a
+/// raven; for another column, whose write keeps its type, `r8set()` replaces
+/// the column and its type, where the problems are of the type and not of
+/// values that no type admits, and not all violations of the table's rules,
+/// which `r8set()` checks as well.
+/// spec: R8/class-system#writes
+fn column_closing(of: &str, name: &str, codes: &[Option<String>], op: Option<&str>) -> Vec<String> {
     use rtemis_r8::ir::TypeDef;
     use rtemis_r8::rules::TypeLookup;
     const OTHER: [&str; 5] = [
@@ -1700,11 +1716,30 @@ fn column_closing(of: &str, name: &str, codes: &[Option<String>]) -> Vec<String>
         })
         .unwrap_or(false);
     if !declared {
-        return Vec::new();
+        const ANY_TYPE: [&str; 3] = ["column_length", "not_microsecond", "r_attributes"];
+        let write = matches!(op, Some("$" | "[[" | "["));
+        let of_rules = codes
+            .iter()
+            .all(|c| matches!(c.as_deref(), Some("rule_violation" | "rule_error")));
+        if !write
+            || of_rules
+            || codes
+                .iter()
+                .any(|c| c.as_deref().is_some_and(|c| ANY_TYPE.contains(&c)))
+        {
+            return Vec::new();
+        }
+        return vec![format!(
+            "r8set(x, list({} = value)) replaces the column with one of the type of `value`",
+            rtemis_r8::problem::r::r_name(name)
+        )];
     }
     vec![
         format!("give a transformed column a name other than `{name}`, which `{of}` declares"),
-        "r8to_raven(x) gives the columns without the type".to_string(),
+        format!(
+            "r8set(r8to_raven(x), list({} = value)) replaces the column, in a raven, with one of the type of `value`",
+            rtemis_r8::problem::r::r_name(name)
+        ),
     ]
 }
 

@@ -453,3 +453,192 @@ scenario(
     expect_identical(out[[length(out)]], "done", info = info)
   }
 )
+
+scenario(
+  "A13",
+  "the parts of an R object that a type does not hold are refused, and discarded on request",
+  situation = "A user builds a value from the result of quantile(), whose names the field does not hold, and conforms a list read from a file in which the member site is misspelled sitee.",
+  risk = "R8 drops the names and the misspelled member without a word, so the field site stays empty and nothing shows why.",
+  result = "Construction refuses the names and gives the call that removes them. r8conform() refuses both, and suggests the field's name and the argument that permits each change; with remove_attributes = TRUE and drop_members = TRUE it makes the changes and states each in one message.",
+  code = {
+    S <- declare_in(
+      "sc13",
+      new_struct(
+        "S",
+        fields = list(
+          w = type_vec(type_double()),
+          site = type_option(type_character())
+        )
+      )
+    )
+    q <- stats::quantile(c(1, 2, 3))
+    e <- tryCatch(S(w = q), error = identity)
+    expect_identical(e$problems$code, "r_attributes")
+    expect_identical(
+      vapply(e$suggestions, `[[`, "", "text"),
+      "remove the names with `unname(x)`"
+    )
+    given <- list(w = q, sitee = "north")
+    e <- tryCatch(r8conform(given, S), error = identity)
+    expect_setequal(e$problems$code, c("r_attributes", "unknown_field"))
+    expect_setequal(
+      vapply(e$suggestions, `[[`, "", "text"),
+      c(
+        "rename `sitee` to `site`",
+        "drop the members that are not fields with `drop_members = TRUE` in `r8conform()`",
+        "remove the names with `remove_attributes = TRUE` in `r8conform()`"
+      )
+    )
+    got <- conversion_lines(
+      r8conform(given, S, remove_attributes = TRUE, drop_members = TRUE)
+    )
+    expect_identical(
+      got$lines,
+      c(
+        "  `sitee`: a member that is not a field, dropped [members_dropped]",
+        "  `w`: the attribute \"names\" removed [attributes_removed]"
+      )
+    )
+    expect_identical(got$value$w, unname(q))
+  }
+)
+
+scenario(
+  "A14",
+  "a factor whose levels are in another order is refused, and re-coded on request",
+  situation = "A user declares a field of the levels lo and hi, in that order, and gives it factor(x), whose levels R sorts, hi before lo.",
+  risk = "The codes of the factor are read under the declared levels, so that every lo becomes hi; or the order changes without a word, and with it the reference level of a model.",
+  result = "Construction refuses the factor, with the call that orders its levels and the argument that re-codes it. r8conform() with reorder_levels = TRUE re-codes it by its labels and states the change.",
+  code = {
+    G <- declare_in(
+      "sc14",
+      new_struct("G", fields = list(g = type_factor(c("lo", "hi"))))
+    )
+    x <- c("lo", "hi", "lo")
+    e <- tryCatch(G(g = factor(x)), error = identity)
+    expect_identical(e$problems$code, "levels_order")
+    expect_match(
+      vapply(e$suggestions, `[[`, "", "text"),
+      "`factor(x, levels = c(\"lo\", \"hi\"))`, or with `reorder_levels = TRUE`",
+      fixed = TRUE
+    )
+    got <- conversion_lines(
+      r8conform(list(g = factor(x)), G, reorder_levels = TRUE)
+    )
+    expect_identical(
+      got$lines,
+      "  `g`: levels \"hi\", \"lo\" reordered to \"lo\", \"hi\" [levels_reordered]"
+    )
+    expect_identical(got$value$g, factor(x, levels = c("lo", "hi")))
+  }
+)
+
+scenario(
+  "A15",
+  "a date-time below the microsecond is refused, and rounded on request",
+  situation = "A user gives a field date-times read from a log that records them to the nanosecond.",
+  risk = "R8 rounds the times without a word, so that two events a nanosecond apart become one time, or a value read back from a file differs from the value in the session.",
+  result = "Construction refuses the times, with three ways to round them: R's expression, round_to_microsecond = TRUE in a conversion, and the same flag on the type. The argument rounds them and states the change; the type's flag rounds them without a message, since the declaration states it.",
+  code = {
+    t <- declare_in("sc15", {
+      list(
+        L = new_struct("L", fields = list(t = type_posixct(zone = "UTC"))),
+        R = new_struct(
+          "R",
+          fields = list(
+            t = type_posixct(zone = "UTC", round_to_microsecond = TRUE)
+          )
+        )
+      )
+    })
+    t0 <- .POSIXct(1.0000004, tz = "UTC")
+    e <- tryCatch(t$L(t = t0), error = identity)
+    expect_identical(e$problems$code, "not_microsecond")
+    expect_match(
+      vapply(e$suggestions, `[[`, "", "text"),
+      "`round_to_microsecond = TRUE` in the type",
+      fixed = TRUE
+    )
+    got <- conversion_lines(
+      r8conform(list(t = t0), t$L, round_to_microsecond = TRUE)
+    )
+    expect_identical(
+      got$lines,
+      "  `t`: a date-time rounded to the nearest microsecond [datetime_rounded]"
+    )
+    declared <- unconverted(t$R(t = t0))
+    expect_identical(unclass(declared$t), unclass(got$value$t))
+    expect_identical(got$value$t, .POSIXct(1, tz = "UTC"))
+  }
+)
+
+scenario(
+  "A16",
+  "a grouped tibble or a keyed data.table given for a table field is stored as a data frame, with a message",
+  situation = "A user groups a table with dplyr, or keys a data.table, and gives it to a struct's table field.",
+  risk = "R8 stores a plain data frame without a word, so that the groups or the key are gone and a later step that relies on them gives other results; or R8 refuses the table, and every dplyr pipeline needs a call of ungroup() first.",
+  result = "Construction stores the columns as a plain data frame and states the change, naming the groups or the key that it drops. r8conform() makes the change without a message, since it names the type. An attribute that no table keeps is refused, with the call that removes it.",
+  code = {
+    skip_if_not_installed("dplyr")
+    group_by <- getExportedValue("dplyr", "group_by")
+    Trial <- declare_in(
+      "sc16",
+      new_struct(
+        "Trial",
+        fields = list(
+          visits = type_table(
+            columns = list(id = type_integer(), arm = type_character())
+          )
+        )
+      )
+    )
+    v <- data.frame(id = 1:4, arm = c("a", "b", "a", "b"))
+    got <- conversion_lines(Trial(visits = group_by(v, arm)))
+    expect_identical(
+      got$lines,
+      "  `visits`: a grouped tibble stored as a data frame, its groups by `arm` dropped [stored_as_data_frame]"
+    )
+    expect_identical(got$value$visits, v)
+    conformed <- unconverted(r8conform(list(visits = group_by(v, arm)), Trial))
+    expect_identical(conformed$visits, v)
+    attr(v, "source") <- "visits.csv"
+    e <- tryCatch(Trial(visits = v), error = identity)
+    expect_identical(e$problems$code, "r_attributes")
+    expect_identical(
+      vapply(e$suggestions, `[[`, "", "text"),
+      "remove the attribute with `attr(x, \"source\") <- NULL`"
+    )
+  }
+)
+
+scenario(
+  "A17",
+  "a list of date-times in one zone given for a map keeps the zone, and two zones are refused",
+  situation = "A user takes the last visit of each site with lapply(split(times, site), max), a named list of date-times, and gives it to a map of date-times of any zone.",
+  risk = "R8 stores the times in the session's zone without a word, so that a time in Tokyo prints as a time in another zone; or, given times in two zones, it keeps one zone for both.",
+  result = "Construction stores the map as one vector in the zone of its times, and states that it stored the list as a vector. Times in two zones are refused, with the call that gives them one zone.",
+  code = {
+    Sites <- declare_in(
+      "sc17",
+      new_struct(
+        "Sites",
+        fields = list(last = type_btree_map(type_posixct_open()))
+      )
+    )
+    times <- .POSIXct(c(0, 3600, 7200), tz = "Asia/Tokyo")
+    last <- lapply(split(times, c("a", "b", "b")), max)
+    got <- conversion_lines(Sites(last = last))
+    expect_identical(
+      got$lines,
+      "  `last`: a map held as a list, stored as a vector of its values [stored_as_map]"
+    )
+    expect_identical(got$value$last, c(a = times[[1L]], b = times[[3L]]))
+    mixed <- list(a = last$a, b = .POSIXct(7200, tz = "UTC"))
+    e <- tryCatch(Sites(last = mixed), error = identity)
+    expect_identical(e$problems$code, "zones_differ")
+    expect_identical(
+      vapply(e$suggestions, `[[`, "", "text"),
+      "give the date-times one zone, as one vector: `.POSIXct(unlist(x), tz = attr(x[[1]], \"tzone\"))`"
+    )
+  }
+)

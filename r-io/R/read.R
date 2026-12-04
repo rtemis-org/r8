@@ -49,8 +49,8 @@
 #' is read again as text. A column of fewer than 10 sampled cells is read as
 #' `"strict"` reads it. `recode_in` and `limits_in` of such a column are checked
 #' against the type that the samples decide, and one that does not apply, such as a
-#' text that reads as it is, is an error. At `verbosity` 1, the read writes a message
-#' of the types and the texts it decided.
+#' text that reads as it is, is an error. At `verbosity` 1, the message of the read
+#' states the types and the texts it decided.
 #'
 #' @section Limits:
 #' A limit is a text of `<`, `<=`, `>`, `>=`, or their signs of one character, then
@@ -123,6 +123,15 @@
 #' [r8write_table()] quote a text and leave a missing cell unquoted. A string `""` or
 #' `"NA"` of a Parquet file is a text, and the file's nulls are its missing cells.
 #'
+#' @section Message:
+#' At `verbosity` 1, a read writes one message when it ends: the name of the file,
+#' the type of the value, its rows and columns, and the time of the read where it
+#' is 0.2 s or more, such as `Read labs.csv as a raven: 200 rows x 4 columns.` With
+#' `infer_types = "smart"`, further lines state the types and the texts it decided.
+#' The message goes to the function `message` of the option `r8.progress` where it
+#' has one, and otherwise to [message()], as a line that begins with the time and
+#' ends with `[r8read_table]`.
+#'
 #' @section Malformed files:
 #' A quote that is not closed, characters after a closing quote, a line with another
 #' number of cells than the header, a name that repeats in the header or is missing,
@@ -160,8 +169,8 @@
 #'   of UTF-16 is read as such.
 #' @param time_zone Character: The IANA name of the time zone of the date-times without
 #'   an offset, such as `"America/New_York"`.
-#' @param verbosity Integer \[0, Inf): 0 writes no message; 1 writes, after a read
-#'   with `infer_types = "smart"`, the types and the texts it decided.
+#' @param verbosity Integer \[0, Inf): 0 writes no message; 1 writes the message of
+#'   the read (section "Message").
 #'
 #' @return `r8read_table()`: A value of `type`, or a [R8::Raven]; raises
 #'   `r8_value_error` with the report, in the field `report`, where a cell does not
@@ -203,6 +212,7 @@ r8read_table <- function(
   time_zone = "UTC",
   verbosity = 1L
 ) {
+  start <- proc.time()[["elapsed"]]
   verbosity <- check_verbosity(verbosity)
   columns <- declared_columns(type)
   read <- read_file(
@@ -252,23 +262,41 @@ r8read_table <- function(
             ") gives a report"
           )
         },
-        file
+        file_received(
+          basename(file),
+          read[["rows"]],
+          length(read[["columns"]])
+        )
       ),
       data = list(report = report)
     )
   }
-  if (verbosity >= 1L && !is.null(read[["message"]])) {
-    R8::.message(read[["message"]], "R8io::read_table")
-  }
-  out <- if (is.null(type) || !inherits(type, "r8_type")) {
-    raven_of_read(read[["columns"]])
-  } else {
+  nominal <- inherits(type, "r8_type")
+  out <- if (nominal) {
     do.call(type, read[["columns"]])
+  } else {
+    raven_of_read(read[["columns"]])
   }
-  if (!is.null(type) && !inherits(type, "r8_type")) {
+  if (!is.null(type) && !nominal) {
     R8::r8validate(out, type)
   }
-  if (is.null(read[["of"]])) out else R8::r8annotate(out, of = read[["of"]])
+  if (!is.null(read[["of"]])) {
+    out <- R8::r8annotate(out, of = read[["of"]])
+  }
+  if (verbosity >= 1L) {
+    R8::.message(
+      table_read_message(
+        basename(file),
+        if (nominal) attr(type, "r8_name"),
+        read[["rows"]],
+        length(read[["columns"]]),
+        proc.time()[["elapsed"]] - start,
+        read[["smart"]]
+      ),
+      "R8io::read_table"
+    )
+  }
+  out
 } # /R8.io::r8read_table
 
 
@@ -1001,14 +1029,15 @@ check_recoded_values <- function(recoded, recode_in, declared) {
 #' @param read What `read_file()` gives.
 #' @param type The type, or `NULL`.
 #' @param report Character: The call that gives a report, with its gloss.
-#' @param x The file's path or the table, which the record's Received describes.
+#' @param received Character: The record's Received in JSON: the file, as
+#'   `file_received()` describes it, or the table, as `R8::.received()` does.
 #'
 #' @return Character: The JSON text of the record `lines_unequal` or
 #'   `cells_unread`, which `R8::.raise()` raises.
 #'
 #' @keywords internal
 #' @noRd
-unread_message <- function(label, read, type, report, x) {
+unread_message <- function(label, read, type, report, received) {
   lines <- read[["lines"]]
   if (lines[["all"]] > 0) {
     return(lines_record(label, lines[["width"]], lines))
@@ -1025,7 +1054,7 @@ unread_message <- function(label, read, type, report, x) {
       first_row = vapply(unread[["rows"]], `[[`, 0L, 1L),
       form = unread[["form"]]
     ),
-    R8::.received(x),
+    received,
     report
   )
 } # /R8.io::unread_message

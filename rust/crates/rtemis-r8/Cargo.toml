@@ -15,6 +15,7 @@ categories = ["data-structures", "encoding"]
 # package's fixtures stay in the repository.
 exclude = [
     "tests/conformance.rs",
+    "tests/conformance/",
     "tests/ir.rs",
     "tests/rules.rs",
     "tests/value_schema.rs",

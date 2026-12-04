@@ -268,7 +268,7 @@ scenario(
     skip_if_not_installed("data.table")
     W <- sharing_table("f11")
     dt <- data.table::data.table(a = as.numeric(1:1000))
-    w <- W(tab = dt)
+    w <- converted(W(tab = dt))
     before <- r8hash(w)
     data.table::set(dt, 1L, "a", -1)
     data.table::setnames(dt, "a", "q")

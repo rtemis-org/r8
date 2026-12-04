@@ -122,10 +122,20 @@ test_that("a type without the flag reports the storage and refuses the date-time
 test_that("whole_doubles admits whole numbers in range and nothing else", {
   t <- admitting("as3")
   P <- t[["P"]]
-  for (bad in list(3.5, Inf, -Inf, NaN, 2147483648, -2147483648)) {
+  # A number that is not whole is no integer, and a whole number beyond the
+  # range of an integer is out of range, as in every host.
+  for (bad in list(3.5, Inf, -Inf, NaN)) {
     expect_error(
       do.call(P, p_fields(n = bad)),
-      "r_type",
+      "not_integer",
+      class = "r8_error_value_problems",
+      info = format(bad)
+    )
+  }
+  for (bad in list(2147483648, -2147483648)) {
+    expect_error(
+      do.call(P, p_fields(n = bad)),
+      "out_of_range",
       class = "r8_error_value_problems",
       info = format(bad)
     )
@@ -145,7 +155,13 @@ test_that("whole_doubles admits whole numbers in range and nothing else", {
   )
   expect_error(
     do.call(P, p_fields(v = c(1, 2.5))),
-    "r_type",
+    "not_integer",
+    class = "r8_error_value_problems"
+  )
+  # A NaN other than `NA` is no integer, and no missing item.
+  expect_error(
+    do.call(P, p_fields(v = c(1, NaN))),
+    "not_integer",
     class = "r8_error_value_problems"
   )
 })

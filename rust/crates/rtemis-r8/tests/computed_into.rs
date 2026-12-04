@@ -2,14 +2,16 @@
 //! the columns that the core holds (`computed()`), with the same errors, over
 //! several blocks of rows.
 
-use rtemis_r8::access::Json;
+use rtemis_r8::access::{Json, JsonOf};
 use rtemis_r8::ir::{IrDocument, Logic, TypeDef};
 use rtemis_r8::name::QualifiedName;
 use rtemis_r8::plan::{Plan, Status, TableCall};
 use rtemis_r8::rules::calc::{
-    Data, NoFunctions, NotComputed, Outcome, Output, OwnColumns, Trace, computed, computed_into,
+    Data, NoFunctions, NonFinite, NotComputed, Outcome, Output, OwnColumns, Trace, computed,
+    computed_into,
 };
 use rtemis_r8::rules::{DocumentSet, TypeLookup};
+use rtemis_r8::tree::{Tree, TreeRef};
 use serde_json::{Value, json};
 
 /// The rows: more than two blocks of 4,096.
@@ -87,6 +89,7 @@ fn run(exprs: &[Value], by: &[&str], summary: bool, into: bool) -> Result<Vec<Ve
             &def,
             by,
             &refs,
+            &[],
             &docs,
             &NoFunctions,
             summary,
@@ -95,7 +98,7 @@ fn run(exprs: &[Value], by: &[&str], summary: bool, into: bool) -> Result<Vec<Ve
             None,
         )
     } else {
-        computed(table, &def, by, &refs, &docs, &NoFunctions, summary, 1)
+        computed(table, &def, by, &refs, &[], &docs, &NoFunctions, summary, 1)
     };
     let out = out.map_err(|e| format!("{e:?}"))?;
     // Each column's cells as bits, so that a missing cell compares exactly.
@@ -152,6 +155,147 @@ fn a_zero_divisor_is_the_same_error_in_place() {
     assert!(into.unwrap_err().contains("row: 9000"));
 }
 
+/// The rows of a table that a calc evaluates on several threads: more than
+/// two ranges of 65,536 rows.
+const MANY: usize = 300_000;
+
+/// A table of `MANY` rows whose columns of doubles are arrays, as a host that
+/// holds them in one run gives them: `h` is missing in every 7th row, and `d`
+/// is 0 in rows 70,000 and 250,000; `g` is a column of texts.
+fn arrays() -> Tree {
+    let doubles = |f: &dyn Fn(usize) -> f64| Tree::Doubles((0..MANY).map(f).collect());
+    let na = f64::from_bits(rtemis_r8::abi::NA_DOUBLE_BITS);
+    Tree::Object(
+        vec![
+            ("$length".into(), Tree::from_value(&json!(MANY))),
+            (
+                "g".into(),
+                Tree::Array(
+                    (0..MANY)
+                        .map(|i| Tree::Str(["a", "b", "c"][i % 3].into()))
+                        .collect(),
+                ),
+            ),
+            ("w".into(), doubles(&|i| 40.0 + (i % 97) as f64)),
+            (
+                "h".into(),
+                doubles(&|i| {
+                    if i % 7 == 3 {
+                        na
+                    } else {
+                        1.4 + (i % 13) as f64 / 20.0
+                    }
+                }),
+            ),
+            (
+                "d".into(),
+                doubles(&|i| {
+                    if i == 70_000 || i == 250_000 {
+                        0.0
+                    } else {
+                        1.0 + i as f64
+                    }
+                }),
+            ),
+        ]
+        .into_boxed_slice(),
+    )
+}
+
+/// A computed column of doubles: its cells as bits, and the values other
+/// than numbers and missing cells that it holds.
+type Bits = (Vec<u64>, Option<NonFinite>);
+
+/// The columns of `exprs` over `arrays()` on `threads` threads, or the error.
+fn on_threads(table: &Tree, exprs: &[Value], threads: usize) -> Result<Vec<Bits>, String> {
+    let docs = docs();
+    let q = QualifiedName::parse("ns::T").unwrap();
+    let Some(TypeDef::Table(def)) = docs.find(&q).cloned() else {
+        panic!("a table")
+    };
+    let logic: Vec<Logic> = exprs.iter().map(Logic::from_value).collect();
+    let refs: Vec<&Logic> = logic.iter().collect();
+    let mut buffers = Buffers(vec![None; exprs.len()]);
+    let out = computed_into(
+        JsonOf::of(TreeRef::new(table)),
+        &def,
+        &[],
+        &refs,
+        &[],
+        &docs,
+        &NoFunctions,
+        false,
+        threads,
+        &mut buffers,
+        None,
+    )
+    .map_err(|e| format!("{e:?}"))?;
+    Ok(out
+        .columns
+        .iter()
+        .enumerate()
+        .map(|(at, c)| {
+            let cells = buffers.0[at]
+                .as_ref()
+                .expect("a column of doubles in the host's buffer");
+            (cells.iter().map(|x| x.to_bits()).collect(), c.non_finite)
+        })
+        .collect())
+}
+
+#[test]
+fn a_calc_of_numbers_on_several_threads_equals_one_thread() {
+    let table = arrays();
+    let w = json!({"var": "w"});
+    let h = json!({"var": "h"});
+    let exprs = [
+        json!({"/": [w, {"^": [h, 2]}]}),
+        json!({"-": [w, h]}),
+        json!({"+": [{"*": [w, 2]}, 1]}),
+        json!({"/": [{"-": [w, {"mean": [w]}]}, {"sqrt": [h]}]}),
+        json!({"exp": [{"*": [w, 10]}]}),
+        json!({"round": [{"log": [h]}]}),
+        json!({"abs": [{"-": [h, w]}]}),
+    ];
+    let one = on_threads(&table, &exprs, 1).unwrap();
+    let four = on_threads(&table, &exprs, 4).unwrap();
+    assert_eq!(one, four);
+    // `exp(w * 10)` holds infinities, which the threads find as one does.
+    assert_eq!(
+        four[4].1,
+        Some(NonFinite {
+            infinite: true,
+            nan: false
+        })
+    );
+}
+
+#[test]
+fn a_calc_on_several_threads_gives_the_first_error_and_counts_every_row() {
+    let table = arrays();
+    let quotient = [json!({"/": [{"var": "w"}, {"var": "d"}]})];
+    let one = on_threads(&table, &quotient, 1);
+    let four = on_threads(&table, &quotient, 4);
+    assert_eq!(one, four);
+    let e = four.unwrap_err();
+    assert!(e.contains("row: 70000") && e.contains("count: 2"), "{e}");
+    // A root of a negative number in each row of the last range.
+    let root = [json!({"sqrt": [{"-": [250_000, {"var": "d"}]}]})];
+    let one = on_threads(&table, &root, 1);
+    assert_eq!(one, on_threads(&table, &root, 4));
+    assert!(one.unwrap_err().contains("row: 250001"));
+}
+
+#[test]
+fn a_calc_that_reads_texts_stays_on_the_calling_thread_with_the_same_cells() {
+    let table = arrays();
+    let exprs = [json!({"if": [{"===": [{"var": "g"}, "a"]}, {"var": "w"}, {"var": "h"}]})];
+    assert_eq!(
+        on_threads(&table, &exprs, 1).unwrap(),
+        on_threads(&table, &exprs, 4).unwrap()
+    );
+}
+
 /// The plan that a traced run leaves, of `exprs` by `by`.
 fn traced(exprs: &[Value], by: &[&str], summary: bool) -> Plan {
     let docs = docs();
@@ -186,6 +330,7 @@ fn traced(exprs: &[Value], by: &[&str], summary: bool) -> Plan {
         &def,
         by,
         &refs,
+        &[],
         &docs,
         &NoFunctions,
         summary,

@@ -53,9 +53,17 @@ r8resolve <- function(x, context = list(), verbosity = 1L) {
     refuse_argument("context", context, "context")
   }
   require_current(x)
-  verbosity <- verbosity_of(verbosity)
-  mode <- conversion_enter(verbosity)
-  on.exit(conversion_leave(mode), add = TRUE)
+  mode <- .Call(
+    .r8_c_enter,
+    verbosity,
+    FALSE, # explicit
+    FALSE, # reorder_levels
+    FALSE, # round_to_microsecond
+    FALSE, # remove_attributes
+    FALSE, # drop_members
+    FALSE # sort_names
+  )
+  on.exit(.Call(.r8_c_leave, mode), add = TRUE)
   pending <- pending_fields(x)
   unknown <- setdiff(names(context), names(pending[pending == "context"]))
   if (length(unknown) > 0L) {
@@ -76,6 +84,6 @@ r8resolve <- function(x, context = list(), verbosity = 1L) {
   if (!is.null(res[["errors"]])) {
     value_abort("Cannot resolve", value_type(x), res[["errors"]])
   }
-  r8_inform(verbosity = verbosity)
+  .Call(.r8_c_inform, verbosity)
   res[["value"]]
 } # /R8::r8resolve

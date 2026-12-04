@@ -114,10 +114,11 @@ argument_abort <- function(key, res, env) {
     envir = env,
     ifnotfound = list(NULL)
   )
-  # One argument of the wrong kind of object at its root, which the record
-  # words by its class and size.
+  # One argument of the wrong kind of object, or absent, at its root, which
+  # the record words by its class and size.
   root <- length(params) == 1L &&
-    identical(errors[["code"]], "not_implementor") &&
+    length(errors[["code"]]) == 1L &&
+    errors[["code"]] %in% c("not_implementor", "missing_value") &&
     identical(errors[["path"]], paste0("/", params))
   value_abort(
     "Invalid arguments of",

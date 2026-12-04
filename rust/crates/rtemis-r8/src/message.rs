@@ -280,8 +280,9 @@ fn seconds(x: f64) -> String {
 }
 
 /// A duration with its unit: milliseconds under 1 s, with two significant
-/// digits from 1 ms, and seconds from 1 s, as [`seconds`] writes them.
-fn duration(x: f64) -> String {
+/// digits from 1 ms, and seconds from 1 s, with one decimal under 10 s:
+/// `0.45 ms`, `350 ms`, `2.4 s`, `14 s`.
+pub fn duration(x: f64) -> String {
     let x = x.max(0.0);
     if x >= 1.0 {
         return format!("{} s", seconds(x));

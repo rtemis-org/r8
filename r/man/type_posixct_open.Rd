@@ -19,9 +19,11 @@ An instant of a stated or an unset zone: the declaration states that the
 zone is not part of the type. A value of any zone is accepted with its
 instants and its \code{tzone} unchanged, or no \code{tzone} where the value has none.
 Equality and the hash compare the instants without the zone, and \code{rbind()}
-of open columns of two zones is refused, as it is for stated zones. In a
-dispatched position, a date-time type of any zone names the class
-\code{POSIXct}.
+of open columns of two zones is refused, as it is for stated zones. A
+\code{\link[=type_btree_map]{type_btree_map()}} of open date-times is stored as one vector, so a list of
+date-times given for it keeps the zone of its items, and a list of items in
+two zones is refused (\code{zones_differ}). In a dispatched position, a
+date-time type of any zone names the class \code{POSIXct}.
 }
 \examples{
 type_posixct_open()

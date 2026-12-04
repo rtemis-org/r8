@@ -2,35 +2,37 @@
 # ::r8 bench::
 # 2026- EDG rtemis.org
 
-# Runs the scenarios of one configuration in this process and appends one
-# JSON line per measurement to a file. Arguments are `key=value` pairs:
-# `kind` ("table", "altrep", "materialized", or a kind of summaries.R),
-# `rows`, `columns`, `missing` (0 or 1), `groups` and `key` (summaries.R),
-# `threads` ("1" or "default"), `pass` ("time" or "memory"), `rounds`,
-# `calls`, `systems` and `scenarios` (comma-separated, or "all"), `label`
-# (written into each line), and `out`. A run of the ALTREP inputs makes one
-# call, and so does a run on a table of 10^5 rows or more whose first run
-# took 100 microseconds or more. Otherwise a run of R8 makes `calls` calls
-# where `calls` is above 0, and every other run makes as many calls as took
-# 20 ms in its first run, from 1 to 1,000, and at most `calls`. One call per
-# run on a large table keeps a collection of R's heap out of the timed calls:
-# a loop of calls whose results each hold megabytes triggers one, which
+# Runs the scenarios of one configuration in this process and appends one JSON
+# line per measurement to a file. Arguments are `key=value` pairs: `kind`
+# ("table", "altrep", "materialized", or a kind of summaries.R), `rows`,
+# `columns`, `missing` (0 or 1), `groups` and `key` (summaries.R), `threads`
+# ("1" or "default"), `pass` ("time" or "memory"), `rounds`, `calls`, `systems`
+# and `scenarios` (comma-separated, or "all"), `label` (written into each line),
+# and `out`. The calibration is the shorter time of two untimed runs, since the
+# first call of a function in a process also carries one-time costs, such as the
+# load of its R code from the lazy-load database. A run of the ALTREP inputs
+# makes one call, and so does a run on a table of 10^5 rows or more whose
+# calibration took 100 microseconds or more. Otherwise a run of R8 makes `calls`
+# calls where `calls` is above 0, and every other run makes as many calls as
+# took 20 ms in its calibration, from 1 to 1,000, and at most `calls`. One call
+# per run on a large table keeps a collection of R's heap out of the timed
+# calls: a loop of calls whose results each hold megabytes triggers one, which
 # doubles the time per call. An operation of microseconds on a large table
-# allocates little, and a loop times it within the clock's resolution. With `threads=1`, R8,
-# data.table, and DuckDB run on one thread; otherwise each takes its default.
+# allocates little, and a loop times it within the clock's resolution. With
+# `threads=1`, R8, data.table, and DuckDB run on one thread; otherwise each
+# takes its default.
 #
-# The time pass runs each scenario's systems once, untimed except for the
-# calibration, then `rounds` rounds of one run per system, in an order that
-# rotates each round. A run calls `gc()`, untimed, and then the scenario's
-# function `calls` times, timed by bench::hires_time(); its time is per call.
-# The memory pass runs each scenario's systems `rounds` times, each run once,
-# between `gc(reset = TRUE)` and `gc()`, inside `R8::r8bench()`: `rss_peak`
-# is the most resident memory beyond the resident memory at the start, read
-# every 10 ms, and `r_heap_peak` the most memory of R's heap beyond its use at
-# the start, Ncells at 56 B and Vcells at 8 B. run.R starts the memory pass
-# with MallocLargeCache=0, so that macOS returns a large block to the system
-# when it is freed and the resident memory at a run's start excludes the
-# blocks of earlier runs.
+# The time pass runs each scenario's systems twice for the calibration, then
+# `rounds` rounds of one run per system, in an order that rotates each round. A
+# run calls `gc()`, untimed, and then the scenario's function `calls` times,
+# timed by bench::hires_time(); its time is per call. The memory pass runs each
+# scenario's systems `rounds` times, each run once, between `gc(reset = TRUE)`
+# and `gc()`, inside `R8::r8bench()`: `rss_peak` is the most resident memory
+# beyond the resident memory at the start, read every 10 ms, and `r_heap_peak`
+# the most memory of R's heap beyond its use at the start, Ncells at 56 B and
+# Vcells at 8 B. run.R starts the memory pass with MallocLargeCache=0, so that
+# macOS returns a large block to the system when it is freed and the resident
+# memory at a run's start excludes the blocks of earlier runs.
 # spec: R8/raven#table-benchmarks
 
 ARGS <- local({
@@ -194,6 +196,7 @@ for (sc in scenarios) {
     k <- list()
     for (s in sys_here) {
       w <- time_once(sc$systems[[s]], S, 1L)
+      w[["time"]] <- min(w[["time"]], time_once(sc$systems[[s]], S, 1L)[["time"]])
       emit(sc, s, "result_rows", unname(w[["rows"]]), "rows", 0L)
       k[[s]] <- if (cfg$kind %in% c("altrep", "materialized") || (cfg$rows >= 1e5 && w[["time"]] >= 1e-4)) {
         1L

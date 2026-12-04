@@ -543,10 +543,20 @@ col_name <- function(e, env) {
 #' inside the body continues as itself. A rule and a computed field call no
 #' function.
 #'
+#' @section Types:
+#' A computed column takes the type of its kind that admits every value of the
+#' kind: `type_option()` of `type_logical()`, `type_integer()`,
+#' `type_double(infinite = TRUE, nan = TRUE)`, `type_character()`,
+#' `type_date()`, or `type_posixct()`. `type` gives it another column type,
+#' against which its cells are checked as a column written to a table is, and
+#' which the table stores: `calc(weight / height^2, type = type_double(min =
+#' 0))`. A column that the table's type declares takes its declaration, and a
+#' `type` other than the declaration's is refused (`calc_type_declared`).
+#'
 #' @param expr Expression: The expression, over the columns of a table.
-#' @param type Optional `r8_field_type`: `type_double(infinite = TRUE)`, with no
-#'   bounds, or `type_option()` of it. A computed column of doubles admits
-#'   infinite values and NaN.
+#' @param type Optional `r8_field_type`: The column type of the computed column,
+#'   as [r8columns()] lists column types: a scalar type, a factor type, or
+#'   `type_option()` of one.
 #'
 #' @return An `r8_calc`.
 #'
@@ -568,7 +578,9 @@ col_name <- function(e, env) {
 #'
 #' @export
 calc <- function(expr, type = NULL) {
-  flags <- calc_flags(type, "type", nan = FALSE)
+  if (!is.null(type) && !r8_is_column_type(type)) {
+    refuse_argument("type", type, "column_type")
+  }
   env <- parent.frame()
   e <- substitute(expr)
   if (is.call(e) && identical(e[[1L]], as.name("quote"))) {
@@ -584,7 +596,7 @@ calc <- function(expr, type = NULL) {
     expr = out[["invariant"]],
     call = e,
     functions = as.list(calls),
-    flags = flags
+    type = type
   )
   class(out) <- "r8_calc"
   out

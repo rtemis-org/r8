@@ -1092,6 +1092,10 @@ pub enum Operation {
     SubsetOfTable,
     /// The replacement of a table's cells by an index.
     CellsSetOfTable,
+    /// A write (`$<-`, `[[<-`, `[<-`) of a column that the table lacks.
+    ColumnAddedByWrite,
+    /// A write of `NULL` for a column that the table has.
+    ColumnRemovedByWrite,
     /// An index of a table with `drop` or further arguments.
     DropOfTable,
     /// `x@name` of a value.
@@ -1126,6 +1130,8 @@ impl Condition for OperationRefused {
             Operation::SortOfTable => "sort_of_table",
             Operation::SubsetOfTable => "subset_of_table",
             Operation::CellsSetOfTable => "cells_set_of_table",
+            Operation::ColumnAddedByWrite => "column_added_by_write",
+            Operation::ColumnRemovedByWrite => "column_removed_by_write",
             Operation::DropOfTable => "drop_of_table",
             Operation::AtOfValue => "at_of_value",
             Operation::AttrSetOfValue => "attr_set_of_value",
@@ -1140,7 +1146,7 @@ impl Condition for OperationRefused {
     fn severity(&self) -> Severity {
         Severity::Error
     }
-    fn headline(&self, _s: &dyn Syntax) -> String {
+    fn headline(&self, s: &dyn Syntax) -> String {
         let what = self.what.as_deref().unwrap_or_default();
         match self.operation {
             Operation::CbindOfTable => "A table gains columns through r8set().".to_string(),
@@ -1157,6 +1163,14 @@ impl Condition for OperationRefused {
                     .to_string()
             }
             Operation::CellsSetOfTable => "A table replaces its cells by column.".to_string(),
+            Operation::ColumnAddedByWrite => format!(
+                "A write replaces the cells of a column of the table, and {} is none of its columns.",
+                s.name(self.name.as_deref().unwrap_or_default())
+            ),
+            Operation::ColumnRemovedByWrite => format!(
+                "A write replaces the cells of a column, and `NULL` for {} removes none.",
+                s.name(self.name.as_deref().unwrap_or_default())
+            ),
             Operation::DropOfTable => "An index of a table gives a table.".to_string(),
             Operation::AtOfValue => "`@` reads the items of a type.".to_string(),
             Operation::AttrSetOfValue => {
@@ -1238,6 +1252,32 @@ impl Condition for OperationRefused {
             Operation::CellsSetOfTable => vec![Suggestion::words(
                 "replace a column with its cells changed, such as x$a <- replace(x$a, i, value)",
             )],
+            Operation::ColumnAddedByWrite => {
+                let name = self.name.as_deref().unwrap_or("name");
+                one(
+                    call(
+                        "R8::set",
+                        &[
+                            ("x", x()),
+                            ("columns", call("list", &[(name, hole("value"))])),
+                        ],
+                    ),
+                    "adds the column",
+                )
+            }
+            Operation::ColumnRemovedByWrite => one(
+                call(
+                    "R8::drop",
+                    &[
+                        ("x", x()),
+                        (
+                            "columns",
+                            serde_json::Value::from(self.name.as_deref().unwrap_or_default()),
+                        ),
+                    ],
+                ),
+                "gives the table without the column",
+            ),
             Operation::DropOfTable => {
                 vec![Suggestion::words("read a column as a vector with `x$name`")]
             }

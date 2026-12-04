@@ -106,6 +106,59 @@
             "description": ""
           }
         ]
+      },
+      {
+        "kind": "table",
+        "name": "Times",
+        "description": "",
+        "version": 1,
+        "columns": [
+          {
+            "name": "g",
+            "type": {
+              "kind": "character"
+            },
+            "description": ""
+          },
+          {
+            "name": "late",
+            "type": {
+              "kind": "logical"
+            },
+            "description": ""
+          },
+          {
+            "name": "utc",
+            "type": {
+              "kind": "posixct",
+              "zone": "UTC"
+            },
+            "description": ""
+          },
+          {
+            "name": "utc2",
+            "type": {
+              "kind": "posixct",
+              "zone": "UTC"
+            },
+            "description": ""
+          },
+          {
+            "name": "tokyo",
+            "type": {
+              "kind": "posixct",
+              "zone": "Asia/Tokyo"
+            },
+            "description": ""
+          },
+          {
+            "name": "unset",
+            "type": {
+              "kind": "posixct"
+            },
+            "description": ""
+          }
+        ]
       }
     ],
     "functions": [
@@ -159,6 +212,45 @@
           "element": {
             "kind": "double"
           }
+        }
+      },
+      {
+        "name": "in_tokyo",
+        "description": "",
+        "params": [
+          {
+            "name": "x",
+            "type": {
+              "kind": "vec",
+              "element": {
+                "kind": "posixct",
+                "zone": "UTC"
+              }
+            }
+          }
+        ],
+        "return_type": {
+          "kind": "posixct",
+          "zone": "Asia/Tokyo"
+        }
+      },
+      {
+        "name": "anywhere",
+        "description": "",
+        "params": [
+          {
+            "name": "x",
+            "type": {
+              "kind": "vec",
+              "element": {
+                "kind": "posixct",
+                "zone": "UTC"
+              }
+            }
+          }
+        ],
+        "return_type": {
+          "kind": "posixct_open"
         }
       }
     ]
@@ -2714,6 +2806,1062 @@
           {
             "code": "calc_summary",
             "path": ""
+          }
+        ]
+      }
+    },
+    {
+      "id": "zone-of-the-operands",
+      "description": "A computed date-time takes the zone of the operands that supply its values: a column, the values of `if`, and the operands of `max`; a condition that reads another zone, and a literal, supply none, and an unset column gives an unset zone.",
+      "op": "calc",
+      "type": "ns::Times",
+      "input": {
+        "$length": 3,
+        "g": [
+          "a",
+          "a",
+          "b"
+        ],
+        "late": [
+          true,
+          false,
+          true
+        ],
+        "utc": [
+          "1970-01-01T00:00:10.000000Z",
+          "1970-01-01T00:00:20.000000Z",
+          "1970-01-01T00:00:30.000000Z"
+        ],
+        "utc2": [
+          "1970-01-01T00:00:15.000000Z",
+          "1970-01-01T00:00:05.000000Z",
+          "1970-01-01T00:00:40.000000Z"
+        ],
+        "tokyo": [
+          "1970-01-01T00:00:12.000000Z",
+          "1970-01-01T00:00:22.000000Z",
+          "1970-01-01T00:00:32.000000Z"
+        ],
+        "unset": [
+          "1970-01-01T00:00:01.000000Z",
+          "1970-01-01T00:00:02.000000Z",
+          "1970-01-01T00:00:03.000000Z"
+        ]
+      },
+      "options": {
+        "columns": {
+          "one": {
+            "var": "utc"
+          },
+          "two": {
+            "if": [
+              {
+                "var": "late"
+              },
+              {
+                "var": "utc"
+              },
+              {
+                "var": "utc2"
+              }
+            ]
+          },
+          "chosen": {
+            "if": [
+              {
+                ">": [
+                  {
+                    "var": "tokyo"
+                  },
+                  {
+                    "var": "utc"
+                  }
+                ]
+              },
+              {
+                "var": "utc"
+              },
+              {
+                "var": "utc2"
+              }
+            ]
+          },
+          "literal": {
+            "if": [
+              {
+                ">": [
+                  {
+                    "var": "utc"
+                  },
+                  "1970-01-01T00:00:12.000000Z"
+                ]
+              },
+              {
+                "var": "utc"
+              },
+              {
+                "var": "utc2"
+              }
+            ]
+          },
+          "unset": {
+            "var": "unset"
+          },
+          "latest": {
+            "max": [
+              {
+                "var": "tokyo"
+              }
+            ]
+          }
+        }
+      },
+      "expect": {
+        "columns": {
+          "one": {
+            "kind": "posixct",
+            "cells": [
+              "1970-01-01T00:00:10.000000Z",
+              "1970-01-01T00:00:20.000000Z",
+              "1970-01-01T00:00:30.000000Z"
+            ],
+            "zone": "UTC"
+          },
+          "two": {
+            "kind": "posixct",
+            "cells": [
+              "1970-01-01T00:00:10.000000Z",
+              "1970-01-01T00:00:05.000000Z",
+              "1970-01-01T00:00:30.000000Z"
+            ],
+            "zone": "UTC"
+          },
+          "chosen": {
+            "kind": "posixct",
+            "cells": [
+              "1970-01-01T00:00:10.000000Z",
+              "1970-01-01T00:00:20.000000Z",
+              "1970-01-01T00:00:30.000000Z"
+            ],
+            "zone": "UTC"
+          },
+          "literal": {
+            "kind": "posixct",
+            "cells": [
+              "1970-01-01T00:00:15.000000Z",
+              "1970-01-01T00:00:20.000000Z",
+              "1970-01-01T00:00:30.000000Z"
+            ],
+            "zone": "UTC"
+          },
+          "unset": {
+            "kind": "posixct",
+            "cells": [
+              "1970-01-01T00:00:01.000000Z",
+              "1970-01-01T00:00:02.000000Z",
+              "1970-01-01T00:00:03.000000Z"
+            ],
+            "zone": null
+          },
+          "latest": {
+            "kind": "posixct",
+            "cells": [
+              "1970-01-01T00:00:32.000000Z",
+              "1970-01-01T00:00:32.000000Z",
+              "1970-01-01T00:00:32.000000Z"
+            ],
+            "zone": "Asia/Tokyo"
+          }
+        }
+      }
+    },
+    {
+      "id": "zone-of-a-summary-of-no-rows",
+      "description": "The zone is fixed before any row is evaluated, so a summary of no rows has it.",
+      "op": "summarize",
+      "type": "ns::Times",
+      "input": {
+        "$length": 3,
+        "g": [
+          "a",
+          "a",
+          "b"
+        ],
+        "late": [
+          true,
+          false,
+          true
+        ],
+        "utc": [
+          "1970-01-01T00:00:10.000000Z",
+          "1970-01-01T00:00:20.000000Z",
+          "1970-01-01T00:00:30.000000Z"
+        ],
+        "utc2": [
+          "1970-01-01T00:00:15.000000Z",
+          "1970-01-01T00:00:05.000000Z",
+          "1970-01-01T00:00:40.000000Z"
+        ],
+        "tokyo": [
+          "1970-01-01T00:00:12.000000Z",
+          "1970-01-01T00:00:22.000000Z",
+          "1970-01-01T00:00:32.000000Z"
+        ],
+        "unset": [
+          "1970-01-01T00:00:01.000000Z",
+          "1970-01-01T00:00:02.000000Z",
+          "1970-01-01T00:00:03.000000Z"
+        ]
+      },
+      "options": {
+        "by": [
+          "g"
+        ],
+        "columns": {
+          "last": {
+            "max": [
+              {
+                "var": "utc"
+              }
+            ]
+          }
+        }
+      },
+      "expect": {
+        "first": [
+          0,
+          2
+        ],
+        "columns": {
+          "last": {
+            "kind": "posixct",
+            "cells": [
+              "1970-01-01T00:00:20.000000Z",
+              "1970-01-01T00:00:30.000000Z"
+            ],
+            "zone": "UTC"
+          }
+        }
+      }
+    },
+    {
+      "id": "zones-differ",
+      "description": "Values of `if` in two zones fix no zone, and the expression is refused.",
+      "op": "calc",
+      "type": "ns::Times",
+      "input": {
+        "$length": 3,
+        "g": [
+          "a",
+          "a",
+          "b"
+        ],
+        "late": [
+          true,
+          false,
+          true
+        ],
+        "utc": [
+          "1970-01-01T00:00:10.000000Z",
+          "1970-01-01T00:00:20.000000Z",
+          "1970-01-01T00:00:30.000000Z"
+        ],
+        "utc2": [
+          "1970-01-01T00:00:15.000000Z",
+          "1970-01-01T00:00:05.000000Z",
+          "1970-01-01T00:00:40.000000Z"
+        ],
+        "tokyo": [
+          "1970-01-01T00:00:12.000000Z",
+          "1970-01-01T00:00:22.000000Z",
+          "1970-01-01T00:00:32.000000Z"
+        ],
+        "unset": [
+          "1970-01-01T00:00:01.000000Z",
+          "1970-01-01T00:00:02.000000Z",
+          "1970-01-01T00:00:03.000000Z"
+        ]
+      },
+      "options": {
+        "columns": {
+          "z": {
+            "if": [
+              {
+                "var": "late"
+              },
+              {
+                "var": "utc"
+              },
+              {
+                "var": "tokyo"
+              }
+            ]
+          }
+        }
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "rule_zone",
+            "path": ""
+          }
+        ]
+      }
+    },
+    {
+      "id": "zones-differ-stated-and-unset",
+      "description": "A stated zone and an unset one are two zones.",
+      "op": "calc",
+      "type": "ns::Times",
+      "input": {
+        "$length": 3,
+        "g": [
+          "a",
+          "a",
+          "b"
+        ],
+        "late": [
+          true,
+          false,
+          true
+        ],
+        "utc": [
+          "1970-01-01T00:00:10.000000Z",
+          "1970-01-01T00:00:20.000000Z",
+          "1970-01-01T00:00:30.000000Z"
+        ],
+        "utc2": [
+          "1970-01-01T00:00:15.000000Z",
+          "1970-01-01T00:00:05.000000Z",
+          "1970-01-01T00:00:40.000000Z"
+        ],
+        "tokyo": [
+          "1970-01-01T00:00:12.000000Z",
+          "1970-01-01T00:00:22.000000Z",
+          "1970-01-01T00:00:32.000000Z"
+        ],
+        "unset": [
+          "1970-01-01T00:00:01.000000Z",
+          "1970-01-01T00:00:02.000000Z",
+          "1970-01-01T00:00:03.000000Z"
+        ]
+      },
+      "options": {
+        "columns": {
+          "z": {
+            "if": [
+              {
+                "var": "late"
+              },
+              {
+                "var": "utc"
+              },
+              {
+                "var": "unset"
+              }
+            ]
+          }
+        }
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "rule_zone",
+            "path": ""
+          }
+        ]
+      }
+    },
+    {
+      "id": "zones-differ-in-max",
+      "description": "The operands of `max` in two zones fix no zone.",
+      "op": "summarize",
+      "type": "ns::Times",
+      "input": {
+        "$length": 3,
+        "g": [
+          "a",
+          "a",
+          "b"
+        ],
+        "late": [
+          true,
+          false,
+          true
+        ],
+        "utc": [
+          "1970-01-01T00:00:10.000000Z",
+          "1970-01-01T00:00:20.000000Z",
+          "1970-01-01T00:00:30.000000Z"
+        ],
+        "utc2": [
+          "1970-01-01T00:00:15.000000Z",
+          "1970-01-01T00:00:05.000000Z",
+          "1970-01-01T00:00:40.000000Z"
+        ],
+        "tokyo": [
+          "1970-01-01T00:00:12.000000Z",
+          "1970-01-01T00:00:22.000000Z",
+          "1970-01-01T00:00:32.000000Z"
+        ],
+        "unset": [
+          "1970-01-01T00:00:01.000000Z",
+          "1970-01-01T00:00:02.000000Z",
+          "1970-01-01T00:00:03.000000Z"
+        ]
+      },
+      "options": {
+        "columns": {
+          "z": {
+            "max": [
+              {
+                "var": "utc"
+              },
+              {
+                "var": "tokyo"
+              }
+            ]
+          }
+        }
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "rule_zone",
+            "path": ""
+          }
+        ]
+      }
+    },
+    {
+      "id": "zone-stated",
+      "description": "The column type that the call states decides the zone, the instants unchanged; a type of any zone takes the operands' one zone, unset where they supply two.",
+      "op": "calc",
+      "type": "ns::Times",
+      "input": {
+        "$length": 3,
+        "g": [
+          "a",
+          "a",
+          "b"
+        ],
+        "late": [
+          true,
+          false,
+          true
+        ],
+        "utc": [
+          "1970-01-01T00:00:10.000000Z",
+          "1970-01-01T00:00:20.000000Z",
+          "1970-01-01T00:00:30.000000Z"
+        ],
+        "utc2": [
+          "1970-01-01T00:00:15.000000Z",
+          "1970-01-01T00:00:05.000000Z",
+          "1970-01-01T00:00:40.000000Z"
+        ],
+        "tokyo": [
+          "1970-01-01T00:00:12.000000Z",
+          "1970-01-01T00:00:22.000000Z",
+          "1970-01-01T00:00:32.000000Z"
+        ],
+        "unset": [
+          "1970-01-01T00:00:01.000000Z",
+          "1970-01-01T00:00:02.000000Z",
+          "1970-01-01T00:00:03.000000Z"
+        ]
+      },
+      "options": {
+        "columns": {
+          "stated": {
+            "if": [
+              {
+                "var": "late"
+              },
+              {
+                "var": "utc"
+              },
+              {
+                "var": "tokyo"
+              }
+            ]
+          },
+          "relabeled": {
+            "var": "utc"
+          },
+          "any_two": {
+            "if": [
+              {
+                "var": "late"
+              },
+              {
+                "var": "utc"
+              },
+              {
+                "var": "tokyo"
+              }
+            ]
+          },
+          "any_one": {
+            "var": "tokyo"
+          }
+        },
+        "types": {
+          "stated": {
+            "kind": "posixct",
+            "zone": "Asia/Tokyo"
+          },
+          "relabeled": {
+            "kind": "posixct",
+            "zone": "Asia/Tokyo"
+          },
+          "any_two": {
+            "kind": "posixct_open"
+          },
+          "any_one": {
+            "kind": "posixct_open"
+          }
+        }
+      },
+      "expect": {
+        "columns": {
+          "stated": {
+            "kind": "posixct",
+            "cells": [
+              "1970-01-01T00:00:10.000000Z",
+              "1970-01-01T00:00:22.000000Z",
+              "1970-01-01T00:00:30.000000Z"
+            ],
+            "zone": "Asia/Tokyo"
+          },
+          "relabeled": {
+            "kind": "posixct",
+            "cells": [
+              "1970-01-01T00:00:10.000000Z",
+              "1970-01-01T00:00:20.000000Z",
+              "1970-01-01T00:00:30.000000Z"
+            ],
+            "zone": "Asia/Tokyo"
+          },
+          "any_two": {
+            "kind": "posixct",
+            "cells": [
+              "1970-01-01T00:00:10.000000Z",
+              "1970-01-01T00:00:22.000000Z",
+              "1970-01-01T00:00:30.000000Z"
+            ],
+            "zone": null
+          },
+          "any_one": {
+            "kind": "posixct",
+            "cells": [
+              "1970-01-01T00:00:12.000000Z",
+              "1970-01-01T00:00:22.000000Z",
+              "1970-01-01T00:00:32.000000Z"
+            ],
+            "zone": "Asia/Tokyo"
+          }
+        }
+      }
+    },
+    {
+      "id": "zone-of-a-call",
+      "description": "A call's declared return type supplies its zone, which meets the zone of a column as any operand's does.",
+      "op": "calc",
+      "type": "ns::Times",
+      "input": {
+        "$length": 3,
+        "g": [
+          "a",
+          "a",
+          "b"
+        ],
+        "late": [
+          true,
+          false,
+          true
+        ],
+        "utc": [
+          "1970-01-01T00:00:10.000000Z",
+          "1970-01-01T00:00:20.000000Z",
+          "1970-01-01T00:00:30.000000Z"
+        ],
+        "utc2": [
+          "1970-01-01T00:00:15.000000Z",
+          "1970-01-01T00:00:05.000000Z",
+          "1970-01-01T00:00:40.000000Z"
+        ],
+        "tokyo": [
+          "1970-01-01T00:00:12.000000Z",
+          "1970-01-01T00:00:22.000000Z",
+          "1970-01-01T00:00:32.000000Z"
+        ],
+        "unset": [
+          "1970-01-01T00:00:01.000000Z",
+          "1970-01-01T00:00:02.000000Z",
+          "1970-01-01T00:00:03.000000Z"
+        ]
+      },
+      "options": {
+        "columns": {
+          "z": {
+            "if": [
+              {
+                "var": "late"
+              },
+              {
+                "call": [
+                  "ns::in_tokyo",
+                  "x",
+                  {
+                    "var": "utc"
+                  }
+                ]
+              },
+              {
+                "var": "utc"
+              }
+            ]
+          }
+        }
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "rule_zone",
+            "path": ""
+          }
+        ]
+      }
+    },
+    {
+      "id": "zone-of-a-call-of-any-zone",
+      "description": "A call whose return type is of any zone fixes none.",
+      "op": "summarize",
+      "type": "ns::Times",
+      "input": {
+        "$length": 3,
+        "g": [
+          "a",
+          "a",
+          "b"
+        ],
+        "late": [
+          true,
+          false,
+          true
+        ],
+        "utc": [
+          "1970-01-01T00:00:10.000000Z",
+          "1970-01-01T00:00:20.000000Z",
+          "1970-01-01T00:00:30.000000Z"
+        ],
+        "utc2": [
+          "1970-01-01T00:00:15.000000Z",
+          "1970-01-01T00:00:05.000000Z",
+          "1970-01-01T00:00:40.000000Z"
+        ],
+        "tokyo": [
+          "1970-01-01T00:00:12.000000Z",
+          "1970-01-01T00:00:22.000000Z",
+          "1970-01-01T00:00:32.000000Z"
+        ],
+        "unset": [
+          "1970-01-01T00:00:01.000000Z",
+          "1970-01-01T00:00:02.000000Z",
+          "1970-01-01T00:00:03.000000Z"
+        ]
+      },
+      "options": {
+        "columns": {
+          "z": {
+            "call": [
+              "ns::anywhere",
+              "x",
+              {
+                "var": "utc"
+              }
+            ]
+          }
+        }
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "rule_zone",
+            "path": ""
+          }
+        ]
+      }
+    },
+    {
+      "id": "zone-of-an-argument",
+      "description": "The cells of an expression given to a parameter of date-times in two zones are refused at the argument.",
+      "op": "summarize",
+      "type": "ns::Times",
+      "input": {
+        "$length": 3,
+        "g": [
+          "a",
+          "a",
+          "b"
+        ],
+        "late": [
+          true,
+          false,
+          true
+        ],
+        "utc": [
+          "1970-01-01T00:00:10.000000Z",
+          "1970-01-01T00:00:20.000000Z",
+          "1970-01-01T00:00:30.000000Z"
+        ],
+        "utc2": [
+          "1970-01-01T00:00:15.000000Z",
+          "1970-01-01T00:00:05.000000Z",
+          "1970-01-01T00:00:40.000000Z"
+        ],
+        "tokyo": [
+          "1970-01-01T00:00:12.000000Z",
+          "1970-01-01T00:00:22.000000Z",
+          "1970-01-01T00:00:32.000000Z"
+        ],
+        "unset": [
+          "1970-01-01T00:00:01.000000Z",
+          "1970-01-01T00:00:02.000000Z",
+          "1970-01-01T00:00:03.000000Z"
+        ]
+      },
+      "options": {
+        "columns": {
+          "z": {
+            "call": [
+              "ns::in_tokyo",
+              "x",
+              {
+                "if": [
+                  {
+                    "var": "late"
+                  },
+                  {
+                    "var": "utc"
+                  },
+                  {
+                    "var": "tokyo"
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "rule_zone",
+            "path": "/call/2"
+          }
+        ]
+      }
+    },
+    {
+      "id": "if-values-of-one-type",
+      "description": "The values of `if` are of one type: a date-time and a logical are refused at the second value.",
+      "op": "calc",
+      "type": "ns::Times",
+      "input": {
+        "$length": 3,
+        "g": [
+          "a",
+          "a",
+          "b"
+        ],
+        "late": [
+          true,
+          false,
+          true
+        ],
+        "utc": [
+          "1970-01-01T00:00:10.000000Z",
+          "1970-01-01T00:00:20.000000Z",
+          "1970-01-01T00:00:30.000000Z"
+        ],
+        "utc2": [
+          "1970-01-01T00:00:15.000000Z",
+          "1970-01-01T00:00:05.000000Z",
+          "1970-01-01T00:00:40.000000Z"
+        ],
+        "tokyo": [
+          "1970-01-01T00:00:12.000000Z",
+          "1970-01-01T00:00:22.000000Z",
+          "1970-01-01T00:00:32.000000Z"
+        ],
+        "unset": [
+          "1970-01-01T00:00:01.000000Z",
+          "1970-01-01T00:00:02.000000Z",
+          "1970-01-01T00:00:03.000000Z"
+        ]
+      },
+      "options": {
+        "columns": {
+          "z": {
+            "if": [
+              {
+                "var": "late"
+              },
+              {
+                "var": "utc"
+              },
+              {
+                "var": "late"
+              }
+            ]
+          }
+        }
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "rule_type",
+            "path": "/if/2"
+          }
+        ]
+      }
+    },
+    {
+      "id": "if-values-of-one-unit",
+      "description": "Numbers that are values of `if` are of one unit.",
+      "op": "calc",
+      "type": "ns::Visits",
+      "input": {
+        "$length": 8,
+        "ward": [
+          "ICU",
+          "Cardiology",
+          "ICU",
+          "Oncology",
+          "Cardiology",
+          null,
+          "ICU",
+          "Oncology"
+        ],
+        "sex": [
+          "F",
+          "M",
+          "M",
+          "F",
+          "F",
+          "M",
+          "F",
+          "M"
+        ],
+        "age": [
+          71,
+          58,
+          64,
+          49,
+          77,
+          35,
+          82,
+          60
+        ],
+        "weight": [
+          62.0,
+          88.0,
+          79.0,
+          55.0,
+          70.0,
+          92.0,
+          58.0,
+          81.0
+        ],
+        "height": [
+          1.5,
+          2.0,
+          1.75,
+          1.5,
+          1.25,
+          2.0,
+          1.5,
+          1.75
+        ],
+        "sbp": [
+          142.0,
+          128.0,
+          null,
+          118.0,
+          151.0,
+          122.0,
+          160.0,
+          null
+        ],
+        "day": [
+          "2020-01-03",
+          "2020-01-01",
+          "2020-01-02",
+          null,
+          "2020-01-05",
+          "2020-01-04",
+          "2020-01-07",
+          "2020-01-06"
+        ]
+      },
+      "options": {
+        "columns": {
+          "z": {
+            "if": [
+              {
+                ">": [
+                  {
+                    "var": "age"
+                  },
+                  60
+                ]
+              },
+              {
+                "var": "weight"
+              },
+              {
+                "var": "height"
+              }
+            ]
+          }
+        }
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "rule_unit",
+            "path": "/if/2"
+          }
+        ]
+      }
+    },
+    {
+      "id": "if-value-a-text",
+      "description": "A text among the values of `if` beside a date-time is read as a date-time, as a comparison reads it, and supplies no zone; a text that is no date-time is refused.",
+      "op": "calc",
+      "type": "ns::Times",
+      "input": {
+        "$length": 3,
+        "g": [
+          "a",
+          "a",
+          "b"
+        ],
+        "late": [
+          true,
+          false,
+          true
+        ],
+        "utc": [
+          "1970-01-01T00:00:10.000000Z",
+          "1970-01-01T00:00:20.000000Z",
+          "1970-01-01T00:00:30.000000Z"
+        ],
+        "utc2": [
+          "1970-01-01T00:00:15.000000Z",
+          "1970-01-01T00:00:05.000000Z",
+          "1970-01-01T00:00:40.000000Z"
+        ],
+        "tokyo": [
+          "1970-01-01T00:00:12.000000Z",
+          "1970-01-01T00:00:22.000000Z",
+          "1970-01-01T00:00:32.000000Z"
+        ],
+        "unset": [
+          "1970-01-01T00:00:01.000000Z",
+          "1970-01-01T00:00:02.000000Z",
+          "1970-01-01T00:00:03.000000Z"
+        ]
+      },
+      "options": {
+        "columns": {
+          "z": {
+            "if": [
+              {
+                "var": "late"
+              },
+              {
+                "var": "utc"
+              },
+              "1970-01-01T00:00:05Z"
+            ]
+          }
+        }
+      },
+      "expect": {
+        "columns": {
+          "z": {
+            "kind": "posixct",
+            "cells": [
+              "1970-01-01T00:00:10.000000Z",
+              "1970-01-01T00:00:05.000000Z",
+              "1970-01-01T00:00:30.000000Z"
+            ],
+            "zone": "UTC"
+          }
+        }
+      }
+    },
+    {
+      "id": "if-value-a-text-refused",
+      "description": "A text among the values of `if` beside a date-time that is no date-time is refused at its place.",
+      "op": "calc",
+      "type": "ns::Times",
+      "input": {
+        "$length": 3,
+        "g": [
+          "a",
+          "a",
+          "b"
+        ],
+        "late": [
+          true,
+          false,
+          true
+        ],
+        "utc": [
+          "1970-01-01T00:00:10.000000Z",
+          "1970-01-01T00:00:20.000000Z",
+          "1970-01-01T00:00:30.000000Z"
+        ],
+        "utc2": [
+          "1970-01-01T00:00:15.000000Z",
+          "1970-01-01T00:00:05.000000Z",
+          "1970-01-01T00:00:40.000000Z"
+        ],
+        "tokyo": [
+          "1970-01-01T00:00:12.000000Z",
+          "1970-01-01T00:00:22.000000Z",
+          "1970-01-01T00:00:32.000000Z"
+        ],
+        "unset": [
+          "1970-01-01T00:00:01.000000Z",
+          "1970-01-01T00:00:02.000000Z",
+          "1970-01-01T00:00:03.000000Z"
+        ]
+      },
+      "options": {
+        "columns": {
+          "z": {
+            "if": [
+              {
+                "var": "late"
+              },
+              {
+                "var": "utc"
+              },
+              "yesterday"
+            ]
+          }
+        }
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "rule_date",
+            "path": "/if/2"
           }
         ]
       }

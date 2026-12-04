@@ -268,10 +268,10 @@ test_that("Table admits a value of any table and nothing else", {
   expect_identical(f(Raven(a = 1)), "R8::Raven")
   forged <- structure(list(), class = c("R8::Raven", "r8_table", "r8_value"))
   for (x in list(data.frame(a = 1), list(a = 1), t[["S"]](a = 1), forged)) {
-    e <- expect_error(f(x), class = "r8_error_value_problems_argument")
+    e <- expect_error(f(x), class = "r8_error_not_r8_table")
     expect_identical(e[["problems"]][["code"]], "not_implementor")
   }
-  expect_error(f(NULL), class = "r8_error_value_problems_argument")
+  expect_error(f(NULL), class = "r8_error_not_r8_table")
   # Only R8's impl for Raven: neither a struct nor the namespace's own table type.
   for (target in list(t[["S"]], t[["P"]], host_class("data.frame"))) {
     e <- expect_error(
@@ -350,9 +350,16 @@ test_that("x[i, j] gives rows and columns, always as a table", {
   same(v[integer(), ], d[integer(), ])
   same(v[, c("age", "sex")], d[c("age", "sex")])
   same(v[, c(1, 4)], d[c(1, 4)])
-  same(v[, -1], d[-1])
-  same(v[c("sex", "grp")], d[c("sex", "grp")])
-  same(v[2:3, "sbp"], d[2:3, "sbp", drop = FALSE])
+  # Without `age`, the result leaves the rule `OLD`, and says so.
+  expect_message(same(v[, -1], d[-1]), class = "r8_rules")
+  expect_message(
+    same(v[c("sex", "grp")], d[c("sex", "grp")]),
+    class = "r8_rules"
+  )
+  expect_message(
+    same(v[2:3, "sbp"], d[2:3, "sbp", drop = FALSE]),
+    class = "r8_rules"
+  )
   same(v[,], d)
   same(v[], d)
   same(head(v, 2), d[1:2, ])
@@ -396,32 +403,39 @@ test_that("an unknown column names the nearest column by the edit distance of na
   refuses(wide$di, "unknown_column")
 })
 
-test_that("a column is replaced, added, and removed, and checked", {
+test_that("a write replaces a column's cells; r8set() adds a column, and r8drop() removes one", {
   V <- vitals("tb4")
   v <- r8convert(cases(), V)
   u <- v
   u$age <- c(1, 2, 3)
-  u$new <- c(TRUE, NA, FALSE)
-  expect_identical(names(u), c("age", "sbp", "grp", "sex", "new"))
+  expect_identical(u$age, c(1, 2, 3))
   expect_identical(v$age, c(31, 32, 33))
-  u[c("age", "new")] <- list(c(4, 5, 6), NULL)
+  u <- r8set(u, list(new = c(TRUE, NA, FALSE)))
+  expect_identical(names(u), c("age", "sbp", "grp", "sex", "new"))
+  u[c("age", "new")] <- list(c(4, 5, 6), c(FALSE, FALSE, TRUE))
   expect_identical(u$age, c(4, 5, 6))
-  expect_identical(names(u), names(v))
-  u$sex <- NULL
+  u <- r8drop(u, c("new", "sex"))
   expect_identical(names(u), c("age", "sbp", "grp"))
-  # The type of a replaced extra column is the new one's.
-  u$x <- 1:3
-  u$x <- letters[1:3]
+  # A write keeps the column's type, and r8set() changes it.
+  u <- r8set(u, list(x = 1:3))
+  refuses(u$x <- letters[1:3], "value_problems")
+  expect_identical(u$x, 1:3)
+  u <- r8set(u, list(x = letters[1:3]))
   expect_identical(u$x, letters[1:3])
   refuses(v$age <- c(1, 2, -3), "value_problems")
   refuses(v$age <- c(1, 2, 200), "value_problems")
   refuses(v$age <- 1, "value_problems")
-  refuses(v$age <- NULL, "value_problems")
+  refuses(v$age <- NULL, "column_removed_by_write")
+  refuses(v$sex <- NULL, "column_removed_by_write")
   refuses(v$nope <- NULL, "unknown_column")
-  refuses(v$`$x` <- 1:3, "value_problems")
+  refuses(v$new <- 1:3, "column_added_by_write")
+  refuses(v[c("age", "new")] <- list(1:3, 1:3), "column_added_by_write")
+  refuses(v[c("age", "sex")] <- list(1:3, NULL), "column_removed_by_write")
+  refuses(r8set(v, list(`$x` = 1:3)), "value_problems")
   refuses(v[1, 1] <- 2, "cells_set_of_table")
   refuses(v[[1]] <- 2, "not_by_name")
   expect_identical(v$age, c(31, 32, 33))
+  expect_identical(names(v), c("age", "sbp", "grp", "sex"))
   Closed <- declare_in("tb4", {
     new_table_type(
       "Closed",
@@ -429,7 +443,8 @@ test_that("a column is replaced, added, and removed, and checked", {
     )
   })
   z <- Closed(x = 1:2, y = 3:4)
-  refuses(z$z <- 1:2, "value_problems")
+  refuses(z$z <- 1:2, "column_added_by_write")
+  refuses(r8set(z, list(z = 1:2)), "value_problems")
 })
 
 test_that("rbind() binds values of one table", {
@@ -791,8 +806,8 @@ test_that("no operation on a table copies a column that it does not change", {
     memory({
       u <- r
       u$a <- d$b
-      u$new <- d$c
-      u$b <- NULL
+      u <- r8set(u, list(new = d$c))
+      u <- r8drop(u, "b")
     }),
     few
   )
@@ -892,27 +907,27 @@ test_that("a table is valid after any operations, as a full check finds", {
         v$age <- runif(n, 0, 129)
         v
       },
-      {
-        v[[paste0("x", sample(3L, 1L))]] <- sample(
-          list(
-            runif(n),
-            sample.int(9L, n, TRUE),
-            sample(c("u", NA), n, TRUE),
-            factor(sample(c("p", "q"), n, TRUE)),
-            rep(NA_real_, n)
+      r8set(
+        v,
+        stats::setNames(
+          sample(
+            list(
+              runif(n),
+              sample.int(9L, n, TRUE),
+              sample(c("u", NA), n, TRUE),
+              factor(sample(c("p", "q"), n, TRUE)),
+              rep(NA_real_, n)
+            ),
+            1L
           ),
-          1L
-        )[[1L]]
-        v
-      },
+          paste0("x", sample(3L, 1L))
+        )
+      ),
       v[, unique(c("sbp", "age", "grp", sample(names(v), 2L)))],
       if (n < 60L) rbind(v, v[sample(n, 2L), ]) else v[1:5, ],
       {
         extra <- setdiff(names(v), c("age", "sbp", "grp"))
-        if (length(extra) > 0L) {
-          v[extra[[1L]]] <- list(NULL)
-        }
-        v
+        if (length(extra) > 0L) r8drop(v, extra[[1L]]) else v
       }
     )
     expect_s3_class(v, "tb8::Vitals")
@@ -1037,7 +1052,7 @@ test_that("what a call means does not depend on the table or on the session", {
   # The same line after the table has a column of a variable's name.
   keep <- 2L
   before <- as.data.frame(r[keep, "x"])
-  r$keep <- c(1L, 1L)
+  r <- r8set(r, list(keep = c(1L, 1L)))
   expect_identical(as.data.frame(r[keep, "x"]), before)
 })
 
@@ -1158,16 +1173,13 @@ test_that("a table of no columns keeps its rows", {
   expect_identical(dim(x[2:3, character()]), c(2L, 0L))
   y <- r8drop(x, "a")
   expect_identical(dim(y), none)
-  z <- x
-  z$a <- NULL
-  expect_true(r8equal(y, z))
   expect_identical(dim(as.data.frame(y)), none)
   expect_identical(dim(r8to_raven(y)), none)
   expect_identical(dim(rbind(y, y)), c(6L, 0L))
   expect_match(format(y)[[1L]], "3 rows", fixed = TRUE)
   # The first column it takes has a cell per row.
-  expect_error(z$b <- 1:5, class = "r8_error_value_problems")
-  z$b <- c("p", "q", "r")
+  expect_error(r8set(y, list(b = 1:5)), class = "r8_error_value_problems")
+  z <- r8set(y, list(b = c("p", "q", "r")))
   expect_identical(dim(z), c(3L, 1L))
   expect_null(attr(z, "row.names"))
   # Documents, saved values, equality, and the hash keep the rows.
@@ -1330,10 +1342,7 @@ test_that("a raven's column of doubles admits Inf and NaN", {
   bad <- function(expr, code) {
     expect_error(expr, class = paste0("r8_error_", code))
   }
-  bad(
-    calc(exp(v), type = type_double(nan = TRUE)),
-    "not_flag_infinite"
-  )
+  bad(calc(exp(v), type = type_vec(type_double())), "not_column_type")
   bad(
     r8to_raven(d, types = list(nope = type_double())),
     "unknown_column"

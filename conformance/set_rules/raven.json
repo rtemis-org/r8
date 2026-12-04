@@ -1,0 +1,810 @@
+{
+  "$corpus": 1,
+  "description": "The rules of a table value's own, given as a whole set in place of those it has: a raven's rules. Each rule reads one row by the names of the columns, of their effective types.",
+  "ir": {
+    "$ir": 1,
+    "namespace": "ns",
+    "types": [
+      {
+        "kind": "table",
+        "name": "Rows",
+        "description": "",
+        "version": 1,
+        "columns": [],
+        "open": true
+      },
+      {
+        "kind": "table",
+        "name": "Visits",
+        "description": "",
+        "version": 1,
+        "columns": [
+          {
+            "name": "id",
+            "type": {
+              "kind": "integer"
+            },
+            "description": ""
+          }
+        ],
+        "open": true,
+        "rules": [
+          {
+            "id": "ID",
+            "invariant": {
+              ">=": [
+                {
+                  "var": "id"
+                },
+                1
+              ]
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "cases": [
+    {
+      "id": "valid",
+      "description": "Rules that fit the columns and hold in every row.",
+      "op": "set_rules",
+      "type": "ns::Rows",
+      "input": {
+        "$columns": {
+          "a": {
+            "kind": "option",
+            "inner": {
+              "kind": "double",
+              "infinite": true,
+              "nan": true
+            }
+          },
+          "b": {
+            "kind": "option",
+            "inner": {
+              "kind": "double",
+              "infinite": true,
+              "nan": true
+            }
+          }
+        },
+        "$length": 3,
+        "$order": [
+          "a",
+          "b"
+        ],
+        "a": [
+          1.0,
+          2.0,
+          3.0
+        ],
+        "b": [
+          2.0,
+          3.0,
+          4.0
+        ]
+      },
+      "options": {
+        "rules": [
+          {
+            "id": "ORDER",
+            "invariant": {
+              "<": [
+                {
+                  "var": "a"
+                },
+                {
+                  "var": "b"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "expect": {
+        "valid": true
+      }
+    },
+    {
+      "id": "none",
+      "description": "An empty set of rules: a table without rules of its own.",
+      "op": "set_rules",
+      "type": "ns::Rows",
+      "input": {
+        "$columns": {
+          "a": {
+            "kind": "option",
+            "inner": {
+              "kind": "double",
+              "infinite": true,
+              "nan": true
+            }
+          },
+          "b": {
+            "kind": "option",
+            "inner": {
+              "kind": "double",
+              "infinite": true,
+              "nan": true
+            }
+          }
+        },
+        "$length": 1,
+        "$order": [
+          "a",
+          "b"
+        ],
+        "a": [
+          2.0
+        ],
+        "b": [
+          1.0
+        ]
+      },
+      "options": {
+        "rules": []
+      },
+      "expect": {
+        "valid": true
+      }
+    },
+    {
+      "id": "violation",
+      "description": "A row that fails a rule, at the cell of the first column the rule reads.",
+      "op": "set_rules",
+      "type": "ns::Rows",
+      "input": {
+        "$columns": {
+          "a": {
+            "kind": "option",
+            "inner": {
+              "kind": "double",
+              "infinite": true,
+              "nan": true
+            }
+          },
+          "b": {
+            "kind": "option",
+            "inner": {
+              "kind": "double",
+              "infinite": true,
+              "nan": true
+            }
+          }
+        },
+        "$length": 3,
+        "$order": [
+          "a",
+          "b"
+        ],
+        "a": [
+          1.0,
+          2.0,
+          3.0
+        ],
+        "b": [
+          2.0,
+          1.0,
+          4.0
+        ]
+      },
+      "options": {
+        "rules": [
+          {
+            "id": "ORDER",
+            "invariant": {
+              "<": [
+                {
+                  "var": "a"
+                },
+                {
+                  "var": "b"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "rule_violation",
+            "path": "/a/1",
+            "rule": "ORDER"
+          }
+        ]
+      }
+    },
+    {
+      "id": "condition",
+      "description": "A rule applies in the rows where its condition holds.",
+      "op": "set_rules",
+      "type": "ns::Rows",
+      "input": {
+        "$columns": {
+          "a": {
+            "kind": "option",
+            "inner": {
+              "kind": "double",
+              "infinite": true,
+              "nan": true
+            }
+          },
+          "b": {
+            "kind": "option",
+            "inner": {
+              "kind": "double",
+              "infinite": true,
+              "nan": true
+            }
+          }
+        },
+        "$length": 3,
+        "$order": [
+          "a",
+          "b"
+        ],
+        "a": [
+          1.0,
+          1.0,
+          5.0
+        ],
+        "b": [
+          2.0,
+          5.0,
+          6.0
+        ]
+      },
+      "options": {
+        "rules": [
+          {
+            "invariant": {
+              ">=": [
+                {
+                  "var": "a"
+                },
+                2
+              ]
+            },
+            "when": {
+              ">": [
+                {
+                  "var": "b"
+                },
+                4
+              ]
+            }
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "rule_violation",
+            "path": "/a/1",
+            "rule_index": 0
+          }
+        ]
+      }
+    },
+    {
+      "id": "aggregate",
+      "description": "A rule that reads whole columns is refused: a table's rules read one row.",
+      "op": "set_rules",
+      "type": "ns::Rows",
+      "input": {
+        "$columns": {
+          "a": {
+            "kind": "option",
+            "inner": {
+              "kind": "double",
+              "infinite": true,
+              "nan": true
+            }
+          },
+          "b": {
+            "kind": "option",
+            "inner": {
+              "kind": "double",
+              "infinite": true,
+              "nan": true
+            }
+          }
+        },
+        "$length": 2,
+        "$order": [
+          "a",
+          "b"
+        ],
+        "a": [
+          1.0,
+          2.0
+        ],
+        "b": [
+          2.0,
+          3.0
+        ]
+      },
+      "options": {
+        "rules": [
+          {
+            "invariant": {
+              ">": [
+                {
+                  "var": "a"
+                },
+                {
+                  "mean": {
+                    "var": "a"
+                  }
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "rule_aggregate",
+            "path": "",
+            "rule_index": 0
+          }
+        ]
+      }
+    },
+    {
+      "id": "unknown-column",
+      "description": "A rule that reads a column that the table lacks.",
+      "op": "set_rules",
+      "type": "ns::Rows",
+      "input": {
+        "$columns": {
+          "a": {
+            "kind": "option",
+            "inner": {
+              "kind": "double",
+              "infinite": true,
+              "nan": true
+            }
+          },
+          "b": {
+            "kind": "option",
+            "inner": {
+              "kind": "double",
+              "infinite": true,
+              "nan": true
+            }
+          }
+        },
+        "$length": 1,
+        "$order": [
+          "a",
+          "b"
+        ],
+        "a": [
+          1.0
+        ],
+        "b": [
+          2.0
+        ]
+      },
+      "options": {
+        "rules": [
+          {
+            "invariant": {
+              ">": [
+                {
+                  "var": "z"
+                },
+                0
+              ]
+            }
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "rule_field",
+            "path": "",
+            "rule_index": 0
+          }
+        ]
+      }
+    },
+    {
+      "id": "kind",
+      "description": "A rule that compares a column of texts with a number does not compile.",
+      "op": "set_rules",
+      "type": "ns::Rows",
+      "input": {
+        "$columns": {
+          "s": {
+            "kind": "option",
+            "inner": {
+              "kind": "character"
+            }
+          }
+        },
+        "$length": 1,
+        "s": [
+          "x"
+        ]
+      },
+      "options": {
+        "rules": [
+          {
+            "invariant": {
+              "<": [
+                {
+                  "var": "s"
+                },
+                1
+              ]
+            }
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "rule_type",
+            "path": "",
+            "rule_index": 0
+          }
+        ]
+      }
+    },
+    {
+      "id": "duplicate-id",
+      "description": "Two rules of one ID.",
+      "op": "set_rules",
+      "type": "ns::Rows",
+      "input": {
+        "$columns": {
+          "a": {
+            "kind": "option",
+            "inner": {
+              "kind": "double",
+              "infinite": true,
+              "nan": true
+            }
+          },
+          "b": {
+            "kind": "option",
+            "inner": {
+              "kind": "double",
+              "infinite": true,
+              "nan": true
+            }
+          }
+        },
+        "$length": 1,
+        "$order": [
+          "a",
+          "b"
+        ],
+        "a": [
+          1.0
+        ],
+        "b": [
+          2.0
+        ]
+      },
+      "options": {
+        "rules": [
+          {
+            "id": "A",
+            "invariant": {
+              "<": [
+                {
+                  "var": "a"
+                },
+                {
+                  "var": "b"
+                }
+              ]
+            }
+          },
+          {
+            "id": "A",
+            "invariant": {
+              ">": [
+                {
+                  "var": "b"
+                },
+                0
+              ]
+            }
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "duplicate_rule",
+            "path": "",
+            "rule": "A"
+          }
+        ]
+      }
+    },
+    {
+      "id": "repeated-rule",
+      "description": "A rule without an ID that repeats an earlier one.",
+      "op": "set_rules",
+      "type": "ns::Rows",
+      "input": {
+        "$columns": {
+          "a": {
+            "kind": "option",
+            "inner": {
+              "kind": "double",
+              "infinite": true,
+              "nan": true
+            }
+          },
+          "b": {
+            "kind": "option",
+            "inner": {
+              "kind": "double",
+              "infinite": true,
+              "nan": true
+            }
+          }
+        },
+        "$length": 1,
+        "$order": [
+          "a",
+          "b"
+        ],
+        "a": [
+          1.0
+        ],
+        "b": [
+          2.0
+        ]
+      },
+      "options": {
+        "rules": [
+          {
+            "invariant": {
+              "<": [
+                {
+                  "var": "a"
+                },
+                {
+                  "var": "b"
+                }
+              ]
+            }
+          },
+          {
+            "invariant": {
+              "<": [
+                {
+                  "var": "a"
+                },
+                {
+                  "var": "b"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "duplicate_rule",
+            "path": "",
+            "rule_index": 1
+          }
+        ]
+      }
+    },
+    {
+      "id": "blank-message",
+      "description": "A rule whose message is blank.",
+      "op": "set_rules",
+      "type": "ns::Rows",
+      "input": {
+        "$columns": {
+          "a": {
+            "kind": "option",
+            "inner": {
+              "kind": "double",
+              "infinite": true,
+              "nan": true
+            }
+          },
+          "b": {
+            "kind": "option",
+            "inner": {
+              "kind": "double",
+              "infinite": true,
+              "nan": true
+            }
+          }
+        },
+        "$length": 1,
+        "$order": [
+          "a",
+          "b"
+        ],
+        "a": [
+          1.0
+        ],
+        "b": [
+          2.0
+        ]
+      },
+      "options": {
+        "rules": [
+          {
+            "invariant": {
+              "<": [
+                {
+                  "var": "a"
+                },
+                {
+                  "var": "b"
+                }
+              ]
+            },
+            "message": " "
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "rule_message_empty",
+            "path": "",
+            "rule_index": 0
+          }
+        ]
+      }
+    },
+    {
+      "id": "after-the-types-rules",
+      "description": "A table's own rules follow the rules of its type in their positions.",
+      "op": "set_rules",
+      "type": "ns::Visits",
+      "input": {
+        "$columns": {
+          "x": {
+            "kind": "option",
+            "inner": {
+              "kind": "double",
+              "infinite": true,
+              "nan": true
+            }
+          }
+        },
+        "$length": 2,
+        "id": [
+          1,
+          2
+        ],
+        "x": [
+          -1.0,
+          1.0
+        ]
+      },
+      "options": {
+        "rules": [
+          {
+            "invariant": {
+              "<": [
+                {
+                  "var": "x"
+                },
+                0
+              ]
+            }
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "rule_violation",
+            "path": "/x/1",
+            "rule_index": 1
+          }
+        ]
+      }
+    },
+    {
+      "id": "factor-labels",
+      "description": "A rule reads a factor's cells as their labels, of the column's type.",
+      "op": "set_rules",
+      "type": "ns::Rows",
+      "input": {
+        "$columns": {
+          "g": {
+            "kind": "factor",
+            "levels": [
+              "lo",
+              "hi"
+            ]
+          }
+        },
+        "$length": 2,
+        "g": [
+          "hi",
+          "lo"
+        ]
+      },
+      "options": {
+        "rules": [
+          {
+            "invariant": {
+              "===": [
+                {
+                  "var": "g"
+                },
+                "hi"
+              ]
+            }
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "rule_violation",
+            "path": "/g/1",
+            "rule_index": 0
+          }
+        ]
+      }
+    },
+    {
+      "id": "missing-cell",
+      "description": "A rule reads a missing cell of an optional column.",
+      "op": "set_rules",
+      "type": "ns::Rows",
+      "input": {
+        "$columns": {
+          "a": {
+            "kind": "option",
+            "inner": {
+              "kind": "double"
+            }
+          }
+        },
+        "$length": 2,
+        "a": [
+          1.0,
+          null
+        ]
+      },
+      "options": {
+        "rules": [
+          {
+            "invariant": {
+              "!": {
+                "is_na": {
+                  "var": "a"
+                }
+              }
+            }
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "rule_violation",
+            "path": "/a/1",
+            "rule_index": 0
+          }
+        ]
+      }
+    }
+  ]
+}

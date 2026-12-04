@@ -2,12 +2,16 @@
 //! through the codec; a committed golden record decodes to its structure and
 //! the current encoder reproduces its bytes; the decoder refuses every form
 //! that is not the one encoding of one structure, and damaged and hostile
-//! input returns an error without a panic. spec: R8/class-system#table-metadata
+//! input returns an error without a panic; a structure made from another
+//! shares its rules, and keeps those whose columns remain.
+//! spec: R8/class-system#table-metadata
 
 use std::path::Path;
 
+use serde_json::json;
+
 use rtemis_r8::access::ColumnFacts;
-use rtemis_r8::ir::{Bound, CharacterType, DoubleType, FieldType, IntegerType};
+use rtemis_r8::ir::{Bound, CharacterType, DoubleType, FieldType, IntegerType, RuleDef};
 use rtemis_r8::metadata::TableMetadata;
 use rtemis_r8::record::{self, RecordError};
 
@@ -50,9 +54,31 @@ fn facts(
     f
 }
 
+/// A rule of the invariant `invariant` and the condition `when`, as JSON.
+fn rule(invariant: serde_json::Value, when: Option<serde_json::Value>) -> RuleDef {
+    let mut r = json!({"invariant": invariant});
+    if let Some(w) = when {
+        r["when"] = w;
+    }
+    serde_json::from_value(r).unwrap()
+}
+
+/// Two rules: one of an ID and a message over columns 0 and 1, and one of a
+/// condition over columns 7 and 8.
+fn rules() -> Vec<RuleDef> {
+    let mut first = rule(json!({"<": [{"var": "c0"}, {"var": "c1"}]}), None);
+    first.id = Some(rtemis_r8::name::Name::new("ORDER").unwrap());
+    first.message = Some("c0 is below c1.".into());
+    let second = rule(
+        json!({">=": [{"var": "c8"}, 0]}),
+        Some(json!({"==": [{"var": "c7"}, "a"]})),
+    );
+    vec![first, second]
+}
+
 /// A structure of every kind of column: R's own types, which store nothing; a
 /// stricter double; factors of reordered levels and of the ordered flag; a
-/// stated zone; and facts of each member.
+/// stated zone; facts of each member; and rules of the table's own.
 fn sample() -> TableMetadata {
     let columns: Vec<(Option<FieldType>, ColumnFacts)> = vec![
         (None, ColumnFacts::default()),
@@ -97,7 +123,7 @@ fn sample() -> TableMetadata {
     for (ty, f) in columns {
         b.push(ty, f);
     }
-    b.finish()
+    b.finish().with_rules(rules())
 }
 
 #[test]
@@ -117,6 +143,102 @@ fn the_sample_stores_what_differs_from_each_default() {
         m.facts(3).and_then(|f| f.source_name.as_deref()),
         Some("Result")
     );
+    assert_eq!(m.rules(), rules().as_slice());
+    assert!(!m.stores_nothing());
+    assert!(!TableMetadata::empty(2).with_rules(rules()).stores_nothing());
+}
+
+#[test]
+fn a_structure_made_from_another_keeps_the_rules_whose_columns_remain() {
+    let m = sample();
+    // A structure made from another shares its rules.
+    let g = m.gather(&[9, 0, 1]);
+    assert!(std::ptr::eq(g.rules().as_ptr(), m.rules().as_ptr()));
+    let f = m.map_facts(|_, f| f.cloned().unwrap_or_default());
+    assert!(std::ptr::eq(f.rules().as_ptr(), m.rules().as_ptr()));
+    // The caller keeps the rules whose columns remain: every one shares them,
+    // and a structure without `c8` keeps the first rule alone.
+    let all = m.clone().keep_rules(|_| true);
+    assert!(std::ptr::eq(all.rules().as_ptr(), m.rules().as_ptr()));
+    let some = m.clone().keep_rules(|n| n != "c8");
+    assert_eq!(some.rules(), &rules()[..1]);
+    // The condition's columns count: without `c7`, the second rule goes.
+    let some = m.clone().keep_rules(|n| n != "c7");
+    assert_eq!(some.rules(), &rules()[..1]);
+    assert!(m.clone().keep_rules(|_| false).rules().is_empty());
+    // A new structure has none.
+    assert!(TableMetadata::builder(0).finish().rules().is_empty());
+    assert!(TableMetadata::empty(1).rules().is_empty());
+}
+
+#[test]
+fn a_split_names_each_rule_it_leaves_with_the_columns_it_lacks() {
+    let m = sample();
+    let (kept, dropped) = m.clone().split_rules(|_| true);
+    assert!(std::ptr::eq(kept.rules().as_ptr(), m.rules().as_ptr()));
+    assert!(dropped.is_empty());
+    // Without `c7` and `c8`, the second rule goes; it reads `c8`, then `c7`.
+    let (kept, dropped) = m.clone().split_rules(|n| n != "c7" && n != "c8");
+    assert_eq!(kept.rules(), &rules()[..1]);
+    assert_eq!(dropped, vec![(1, vec!["c8".to_string(), "c7".to_string()])]);
+    let (kept, dropped) = m.split_rules(|n| n == "c7");
+    assert!(kept.rules().is_empty());
+    assert_eq!(dropped.len(), 2);
+    assert_eq!(dropped[0], (0, vec!["c0".to_string(), "c1".to_string()]));
+    // A structure without rules leaves none.
+    let (_, dropped) = TableMetadata::empty(2).split_rules(|_| false);
+    assert!(dropped.is_empty());
+}
+
+#[test]
+fn a_rename_rewrites_the_rules_that_read_a_renamed_column() {
+    let m = sample();
+    // No renamed column read: the rules are shared.
+    let same = m
+        .clone()
+        .rename_rules(&|n| (n == "c3").then(|| "x".to_string()));
+    assert!(std::ptr::eq(same.rules().as_ptr(), m.rules().as_ptr()));
+    // `c1` of the first rule and `c7` of the second rule's condition.
+    let to = |n: &str| match n {
+        "c1" => Some("upper".to_string()),
+        "c7" => Some("arm".to_string()),
+        _ => None,
+    };
+    let r = m.rename_rules(&to);
+    let mut first = rule(json!({"<": [{"var": "c0"}, {"var": "upper"}]}), None);
+    first.id = Some(rtemis_r8::name::Name::new("ORDER").unwrap());
+    first.message = Some("c0 is below c1.".into());
+    let second = rule(
+        json!({">=": [{"var": "c8"}, 0]}),
+        Some(json!({"==": [{"var": "arm"}, "a"]})),
+    );
+    assert_eq!(r.rules(), &[first, second]);
+    // A column named by `path`, as a name that is no R8 name is, and a path
+    // into a field keep their other parts.
+    let p = rule(
+        json!({"and": [
+            {">": [{"path": ["Petal.Width"]}, 0]},
+            {"==": [{"var": "c0.a"}, 1]}
+        ]}),
+        None,
+    );
+    let to = |n: &str| match n {
+        "Petal.Width" => Some("petal_width".to_string()),
+        "c0" => Some("first".to_string()),
+        _ => None,
+    };
+    let r = rtemis_r8::rules::renamed(&p, &to).unwrap();
+    assert_eq!(
+        r,
+        rule(
+            json!({"and": [
+                {">": [{"path": ["petal_width"]}, 0]},
+                {"==": [{"var": "first.a"}, 1]}
+            ]}),
+            None
+        )
+    );
+    assert!(rtemis_r8::rules::renamed(&p, &|_| None).is_none());
 }
 
 #[test]
@@ -127,10 +249,13 @@ fn every_structure_round_trips() {
         record::decode_table_metadata(&bytes, m.len()),
         Ok(m.clone())
     );
-    // A structure of no stored type and no fact.
+    // A structure of no stored type and no fact, and one of rules alone.
     let empty = TableMetadata::empty(3);
     let bytes = record::encode_table_metadata(&empty);
     assert_eq!(record::decode_table_metadata(&bytes, 3), Ok(empty));
+    let ruled = TableMetadata::empty(3).with_rules(rules());
+    let bytes = record::encode_table_metadata(&ruled);
+    assert_eq!(record::decode_table_metadata(&bytes, 3), Ok(ruled));
     // A select of some columns, and a reorder of every column.
     for positions in [
         vec![9, 2, 0],
@@ -231,38 +356,62 @@ fn a_form_other_than_the_one_encoding_is_refused() {
     let mut p = vec![2, 2];
     p.extend(&second);
     p.extend(&first);
-    p.extend([1, 2, 0]);
+    p.extend([1, 2, 0, 0]);
     assert!(refused(&p, 2).contains("in the order of their bytes"));
     let mut p = vec![2, 2];
     p.extend(&first);
     p.extend(&first);
-    p.extend([1, 2, 0]);
+    p.extend([1, 2, 0, 0]);
     assert!(refused(&p, 2).contains("in the order of their bytes"));
     // A type of no column.
     let mut p = vec![2, 2];
     p.extend(&first);
     p.extend(&second);
-    p.extend([1, 1, 0]);
+    p.extend([1, 1, 0, 0]);
     assert!(refused(&p, 2).contains("the type of no column"));
     // An entry beyond the types.
     let mut p = vec![1, 1];
     p.extend(&first);
-    p.extend([2, 0]);
+    p.extend([2, 0, 0]);
     assert!(refused(&p, 1).contains("names no column type"));
     // Another number of columns than the table's.
     let mut p = vec![3, 1];
     p.extend(&first);
-    p.extend([1, 1, 1, 0]);
+    p.extend([1, 1, 1, 0, 0]);
     assert!(refused(&p, 2).contains("states 3 columns, and the table has 2"));
     // Facts out of order, beyond the columns, or of no fact.
-    assert!(refused(&[2, 0, 2, 1, 1, 1, b'a', 0, 1, 1, b'b'], 2).contains("increasing positions"));
-    assert!(refused(&[2, 0, 1, 2, 1, 1, b'a'], 2).contains("increasing positions"));
-    assert!(refused(&[2, 0, 1, 0, 0], 2).contains("are none"));
+    assert!(
+        refused(&[2, 0, 2, 1, 1, 1, b'a', 0, 1, 1, b'b', 0], 2).contains("increasing positions")
+    );
+    assert!(refused(&[2, 0, 1, 2, 1, 1, b'a', 0], 2).contains("increasing positions"));
+    assert!(refused(&[2, 0, 1, 0, 0, 0], 2).contains("are none"));
     // An unknown bit of the facts' flags.
     assert!(matches!(
-        record::decode_table_metadata(&sealed(&[1, 0, 1, 0, 0x10]), 1),
+        record::decode_table_metadata(&sealed(&[1, 0, 1, 0, 0x10, 0]), 1),
         Err(RecordError::Tag("column facts", 0x10))
     ));
+    // Rules that their check refuses: two of one ID, a rule without an ID
+    // repeated, a blank message, and a rule inherited from a type.
+    let ruled = |rs: Vec<RuleDef>| {
+        let bytes = record::encode_table_metadata(&TableMetadata::empty(1).with_rules(rs));
+        match record::decode_table_metadata(&bytes, 1) {
+            Err(RecordError::TableForm(why)) => why,
+            other => panic!("expected a refusal of the form, got {other:?}"),
+        }
+    };
+    let mut twice = rules();
+    twice[1].id = twice[0].id.clone();
+    assert!(ruled(twice).contains("rule 2 fails its check: duplicate rule ID"));
+    let one = rules()[1].clone();
+    assert!(ruled(vec![one.clone(), one.clone()]).contains("repeats an earlier rule"));
+    let mut blank = one.clone();
+    blank.message = Some(" ".into());
+    assert!(ruled(vec![blank]).contains("message is blank"));
+    let mut inherited = one;
+    inherited.inherited_from = Some(Box::new(
+        rtemis_r8::name::QualifiedName::parse("ns::T").unwrap(),
+    ));
+    assert!(ruled(vec![inherited]).contains("inherited from"));
 }
 
 #[test]
@@ -270,7 +419,7 @@ fn a_type_that_is_no_valid_column_type_is_refused() {
     let one = |t: FieldType| {
         let mut p = vec![1, 1];
         p.extend(type_bytes(&t));
-        p.extend([1, 0]);
+        p.extend([1, 0, 0]);
         refused(&p, 1)
     };
     assert!(one(FieldType::Raw).contains("column type 1 fails its check"));
@@ -342,7 +491,7 @@ fn damaged_and_hostile_records_return_errors() {
         Err(RecordError::Trailing)
     );
     // An index longer than the bytes that remain is refused before
-    // allocation, and so is a count of types or facts.
+    // allocation, and so is a count of types, facts, or rules.
     let mut huge = vec![0xff, 0xff, 0xff, 0x7f, 1];
     huge.extend(type_bytes(&finite()));
     assert_eq!(
@@ -351,6 +500,10 @@ fn damaged_and_hostile_records_return_errors() {
     );
     assert_eq!(
         record::decode_table_metadata(&sealed(&[1, 0xff, 0xff, 0x03]), 1),
+        Err(RecordError::Truncated)
+    );
+    assert_eq!(
+        record::decode_table_metadata(&sealed(&[1, 0, 0, 0xff, 0xff, 0x03]), 1),
         Err(RecordError::Truncated)
     );
 }

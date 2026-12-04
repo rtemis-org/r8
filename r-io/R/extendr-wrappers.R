@@ -5,6 +5,44 @@
 #' @useDynLib R8.io, .registration = TRUE
 NULL
 
+#' The message of a read of a table from a file
+#' (`rtemis_r8_io::message::table_read()`): the file, the type of the value,
+#' its rows and columns, the time of the read from 0.2 s, and the lines of
+#' `"smart"`.
+#'
+#' @param label Character: The name of the file.
+#' @param value Optional character: The qualified name of the table type, or
+#'   `NULL` for a raven.
+#' @param rows,columns Double: The rows and the columns of the value.
+#' @param seconds Double: The time of the read.
+#' @param smart Character: The lines of `"smart"`, as the read gives them.
+#' @return Character.
+#' @keywords internal
+#' @noRd
+table_read_message <- function(label, value, rows, columns, seconds, smart) .Call(wrap__table_read_message, label, value, rows, columns, seconds, smart)
+
+#' The message of `r8set_types()` under `"smart"`
+#' (`rtemis_r8_io::message::types_set()`): the table, its rows, and the lines
+#' of `"smart"`.
+#'
+#' @param label Character: The table, as the call writes it.
+#' @param rows Double: The rows of the table.
+#' @param smart Character: The lines of `"smart"`, as the read gives them.
+#' @return Character, or `NULL` where `smart` is empty.
+#' @keywords internal
+#' @noRd
+types_set_message <- function(label, rows, smart) .Call(wrap__types_set_message, label, rows, smart)
+
+#' The description of the file of a read in a record, as `R8::.received()`
+#' describes an object in JSON (`rtemis_r8_io::records::file()`).
+#'
+#' @param label Character: The name of the file.
+#' @param rows,columns Double: The rows and the columns of the file.
+#' @return Character: The JSON text.
+#' @keywords internal
+#' @noRd
+file_received <- function(label, rows, columns) .Call(wrap__file_received, label, rows, columns)
+
 #' The record of the texts that do not read (`cells_unread`): its headline,
 #' the texts and the arguments that complete the read as its detail, and the
 #' call that gives a report as its suggestion.

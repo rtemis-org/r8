@@ -3,26 +3,26 @@
 # 2026- EDG rtemis.org
 
 # Compares R8 in two installed libraries, a baseline and a candidate, on the
-# scenarios of the benchmark of table operations, against the thresholds of
-# the decision "M1 is measured, and the release of 0.7.0 does not wait for
-# it" (R8's decisions, 2026-11-29). For each configuration, `rounds` rounds
-# alternate the two libraries, each round one time pass of worker.R per
-# library in a fresh process, the baseline first in odd rounds and the
-# candidate first in even rounds; then `memory_rounds` rounds of the memory
-# pass alternate the same way. Each process runs R8 alone, one run of each
-# scenario after one untimed run. The report gives, for each scenario, the
-# median time of each library, their ratio, the range of the ratios of the
-# rounds' pairs, the median peak resident memory beyond the input of each
-# library and their ratio, and a verdict: a table of 10^6 rows or more passes
-# at most 5% slower and with at most 5% more peak memory, by the median or by
-# the largest of the rounds' peaks (`memory_verdict()`); a call on a table
-# of 10 rows at most 10% or 1 microsecond slower; a table of 10^4 rows has no
-# threshold. A time within 1 microsecond and a peak within 1 MiB of the
-# baseline pass at every size, since the clock and the sampler do not resolve
-# less. The report also gives the size of R8's shared object in each library
-# and the seconds of its installation from r8-build.json (install.sh), each
-# with a threshold of 10% growth; the seconds compare only when both builds
-# started from an empty target directory.
+# scenarios of the benchmark of table operations, against the thresholds of the
+# decision "M1 is measured, and the release of 0.7.0 does not wait for it" (R8's
+# decisions, 2026-11-29). For each configuration, `rounds` rounds alternate the
+# two libraries, each round one time pass of worker.R per library in a fresh
+# process, the baseline first in odd rounds and the candidate first in even
+# rounds; then `memory_rounds` rounds of the memory pass alternate the same way.
+# Each process runs R8 alone, one run of each scenario after two untimed runs,
+# which calibrate its calls. The report gives, for each scenario, the median
+# time of each library, their ratio, the range of the ratios of the rounds'
+# pairs, the median peak resident memory beyond the input of each library and
+# their ratio, and a verdict: a table of 10^6 rows or more passes at most 5%
+# slower and with at most 5% more peak memory, by the median or by the largest
+# of the rounds' peaks (`memory_verdict()`); a call on a table of 10 rows at
+# most 10% or 1 microsecond slower; a table of 10^4 rows has no threshold. A
+# time within 1 microsecond and a peak within 1 MiB of the baseline pass at
+# every size, since the clock and the sampler do not resolve less. The report
+# also gives the size of R8's shared object in each library and the seconds of
+# its installation from r8-build.json (install.sh), each with a threshold of 10%
+# growth; the seconds compare only when both builds started from an empty target
+# directory.
 #
 # Arguments are `key=value` pairs: `baseline`, `candidate` (libraries),
 # `out` (the stem of <out>.compare.jsonl and <out>.compare.md), `rounds`
@@ -172,7 +172,7 @@ md <- c(
   sprintf("- Baseline: `%s` (commit %s).", libs[["baseline"]], ba$commit %||% "unknown"),
   sprintf("- Candidate: `%s` (commit %s).", libs[["candidate"]], bb$commit %||% "unknown"),
   sprintf(
-    "- Time: median of %s alternated runs, each in its own process, one run of each scenario after one untimed run; peak memory: median of %d, which fails where the median and the largest reading both exceed the threshold.",
+    "- Time: median of %s alternated runs, each in its own process, one run of each scenario after two untimed runs; peak memory: median of %d, which fails where the median and the largest reading both exceed the threshold.",
     paste(unique(vapply(configs, function(cfg) as.integer(rounds %||% cfg$rounds %||% 10L), 0L)), collapse = " or "), memory_rounds
   ),
   sprintf(

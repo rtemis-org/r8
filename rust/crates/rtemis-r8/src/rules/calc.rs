@@ -96,9 +96,11 @@ pub struct Computed {
     /// The cells, or `None` where they are in the host's buffer
     /// ([`Output::doubles`]).
     pub data: Option<Data>,
-    /// The date-time column whose time zone the column takes, if it reads
-    /// one.
-    pub zone_of: Option<String>,
+    /// For a column of date-times, their zone, fixed before any row is
+    /// evaluated (`rules::zones`): a name of the IANA database bundled in the
+    /// crate, or `None` where it is unset; `None` for a column of another
+    /// kind. spec: R8/raven#summaries
+    pub zone: Option<Box<str>>,
     /// For a column of doubles in the host's buffer, the values other than
     /// numbers and missing cells that it holds, found in the loops that write
     /// each block; a cell that its state then makes missing may count, so the
@@ -127,14 +129,15 @@ pub enum Argument<'c> {
         /// The rows, from 0.
         rows: &'c [u32],
     },
-    /// The cells that an expression computes, in the rows `rows`; a date-time
-    /// takes the time zone of the column `zone`.
+    /// The cells that an expression computes, in the rows `rows`.
     Cells {
         /// The cells of every row.
         data: &'c Data,
         /// The rows, from 0.
         rows: &'c [u32],
-        /// The date-time column whose time zone the cells take.
+        /// For cells of date-times, their zone, fixed when the expression
+        /// compiled (`rules::zones`): a name of the bundled database, or
+        /// `None` where it is unset; `None` for cells of another kind.
         zone: Option<&'c str>,
     },
     /// A constant, as the expression writes it.
@@ -907,14 +910,6 @@ pub(super) fn integer(e: &Expr, cells: &[Cell]) -> bool {
     }
 }
 
-/// The name of the first date-time column that an expression reads.
-pub(super) fn zone_of(cells: &[Cell]) -> Option<String> {
-    cells
-        .iter()
-        .find(|c| super::eval::unwrap_option(&c.ty).is_posixct())
-        .map(|c| c.name.to_string())
-}
-
 /// The kind of a computed column of type `ty`.
 pub(super) fn kind_of(ty: &Ty, int: bool) -> Kind {
     match ty {
@@ -1014,6 +1009,82 @@ pub(super) fn write_doubles(
         seen.nan |= w.is_nan() && !crate::access::is_na_real(w);
     }
     seen
+}
+
+/// Evaluates `e` into `buf`, the cells of the rows from `lo`, a block at a
+/// time: whether a cell is an infinity or a `NaN` other than R's missing
+/// value, and the first error, at its row, with the number of rows with one.
+/// A range of another thread than the caller's stops at a block where
+/// `cancel` is set.
+fn doubles_in<'a, A: Access<'a>>(
+    eval: &Eval<'a, A>,
+    e: &Expr,
+    lo: usize,
+    buf: &mut [f64],
+    cancel: Option<&std::sync::atomic::AtomicBool>,
+) -> Result<(NonFinite, Option<RowError>), String> {
+    let mut seen = NonFinite::default();
+    let mut error = None;
+    let end = lo + buf.len();
+    for at in (lo..end).step_by(BLOCK) {
+        if cancel.is_some_and(|c| c.load(std::sync::atomic::Ordering::Relaxed)) {
+            break;
+        }
+        crate::progress::tick_block();
+        let hi = (at + BLOCK).min(end);
+        let cells = &mut buf[at - lo..hi - lo];
+        match eval.numbers_into(e, at, hi, cells)? {
+            Placed::Written(states, infinite) => {
+                finish_doubles(cells, states.as_deref(), at, &mut error);
+                seen.infinite |= infinite;
+            }
+            Placed::Block(b) => {
+                let found = write_doubles(cells, &b, at, &mut error);
+                seen.infinite |= found.infinite;
+                seen.nan |= found.nan;
+            }
+        }
+    }
+    Ok((seen, error))
+}
+
+/// [`doubles_in`] of the rows `0..n` by ranges on at most `threads` threads
+/// ([`super::parallel::over_rows`]), the calling thread with the first range
+/// and the host's hook; the first error of the rows, and the number of rows
+/// with one, as one thread finds them.
+fn doubles_on_threads<'a, A: Access<'a>>(
+    shared: &super::rows::Shared<'_, 'a, A>,
+    e: &Expr,
+    n: usize,
+    threads: usize,
+    buf: &mut [f64],
+) -> Result<(NonFinite, Option<RowError>), String> {
+    /// The cells of the result, which each range writes in its rows.
+    struct Out(*mut f64);
+    // SAFETY: the ranges of `over_rows()` are disjoint and within the rows of
+    // `buf`, so each thread writes its own cells.
+    unsafe impl Sync for Out {}
+    debug_assert_eq!(buf.len(), n);
+    let out = Out(buf.as_mut_ptr());
+    let parts = super::parallel::over_rows(n, threads, |lo, hi, cancel| {
+        let out = &out;
+        // SAFETY: as for `Out`; `lo..hi` is within `0..n`.
+        let cells = unsafe { std::slice::from_raw_parts_mut(out.0.add(lo), hi - lo) };
+        doubles_in(shared.eval(), e, lo, cells, Some(cancel))
+    });
+    let mut seen = NonFinite::default();
+    let mut error: Option<RowError> = None;
+    for part in parts {
+        let (s, found) = part?;
+        seen.infinite |= s.infinite;
+        seen.nan |= s.nan;
+        match (&mut error, found) {
+            (Some(first), Some(later)) => first.count += later.count,
+            (None, found) => error = found,
+            (Some(_), None) => {}
+        }
+    }
+    Ok((seen, error))
 }
 
 /// Sets the cells of `buf`, rows from `lo`, to `NA_NUMBER` where their state
@@ -1226,16 +1297,19 @@ fn prepared<'a, A: Access<'a>, R>(
 }
 
 /// Every expression of a call compiled, before any is evaluated, and what
-/// each computes.
+/// each computes; `types` holds the column type that the call states for
+/// each expression, by position.
 fn compiled(
     exprs: &[&Logic],
+    types: &[Option<FieldType>],
     scope: &dyn RowScope,
     lookup: &dyn TypeLookup,
     summary: bool,
 ) -> Result<Vec<(Calc, ExprWork)>, NotComputed> {
     let mut out = Vec::with_capacity(exprs.len());
     for (at, e) in exprs.iter().enumerate() {
-        let calc: Calc = compile_calc(e, scope, lookup, summary)
+        let stated = types.get(at).and_then(Option::as_ref);
+        let calc: Calc = compile_calc(e, scope, lookup, summary, stated)
             .map_err(|errors| NotComputed::Rule { at, errors })?;
         let mut w = ExprWork::default();
         work(&calc.rows.invariant, &mut w);
@@ -1267,12 +1341,17 @@ impl Output for OwnColumns {
 /// every row, or, where `summary`, of each group of the rows by the columns
 /// `by`, or of the table without them. In a column of every row, an
 /// aggregate is over the row's group.
+/// `types` holds the column type that the call states for each expression,
+/// `calc(type = )` in R, by position, shorter than `exprs` or empty where none
+/// states one; a stated type decides the zone of a column of date-times
+/// (`rules::zones`).
 #[allow(clippy::too_many_arguments)]
 pub fn computed<'a, A: Access<'a>>(
     table: A,
     def: &TableDef,
     by: &[&str],
     exprs: &[&Logic],
+    types: &[Option<FieldType>],
     lookup: &dyn TypeLookup,
     functions: &dyn Functions,
     summary: bool,
@@ -1283,6 +1362,7 @@ pub fn computed<'a, A: Access<'a>>(
         def,
         by,
         exprs,
+        types,
         lookup,
         functions,
         summary,
@@ -1379,6 +1459,7 @@ pub fn computed_into<'a, A: Access<'a>>(
     def: &TableDef,
     by: &[&str],
     exprs: &[&Logic],
+    types: &[Option<FieldType>],
     lookup: &dyn TypeLookup,
     functions: &dyn Functions,
     summary: bool,
@@ -1390,7 +1471,7 @@ pub fn computed_into<'a, A: Access<'a>>(
     let mut timer: Option<Timer> = None;
     let result = prepared(table, def, by, threads, |scope, rows, groups, begun| {
         let grouped = Instant::now();
-        let compiled_exprs = compiled(exprs, scope, lookup, summary)?;
+        let compiled_exprs = compiled(exprs, types, scope, lookup, summary)?;
         let done_compiling = Instant::now();
         if let Some(t) = trace.as_deref() {
             let planned = Planned {
@@ -1509,26 +1590,18 @@ pub fn computed_into<'a, A: Access<'a>>(
             let mut non_finite = None;
             let data = match buffer {
                 Some(buf) => {
-                    let mut seen = NonFinite::default();
-                    for lo in (0..n).step_by(BLOCK) {
-                        crate::progress::tick_block();
-                        let hi = (lo + BLOCK).min(n);
-                        let cells = &mut buf[lo..hi];
-                        match eval
-                            .numbers_into(&calc.rows.invariant, lo, hi, cells)
-                            .map_err(NotComputed::Table)?
-                        {
-                            Placed::Written(states, infinite) => {
-                                finish_doubles(cells, states.as_deref(), lo, &mut error);
-                                seen.infinite |= infinite;
-                            }
-                            Placed::Block(b) => {
-                                let found = write_doubles(cells, &b, lo, &mut error);
-                                seen.infinite |= found.infinite;
-                                seen.nan |= found.nan;
-                            }
-                        }
+                    let e = &calc.rows.invariant;
+                    // By ranges of rows on the call's threads, where the
+                    // blocks read only numbers that the host holds as arrays.
+                    let shared = (!summary && super::parallel::threads_for(n, threads) > 1)
+                        .then(|| eval.shared(e))
+                        .flatten();
+                    let (seen, found) = match shared {
+                        Some(shared) => doubles_on_threads(&shared, e, n, threads, buf),
+                        None => doubles_in(&eval, e, 0, buf, None),
                     }
+                    .map_err(NotComputed::Table)?;
+                    error = found;
                     non_finite = Some(seen);
                     None
                 }
@@ -1574,7 +1647,7 @@ pub fn computed_into<'a, A: Access<'a>>(
                 kind,
                 unit,
                 data,
-                zone_of: zone_of(&calc.rows.cells),
+                zone: calc.zone.clone(),
                 non_finite,
             });
         }
@@ -1667,18 +1740,20 @@ pub struct Planned {
 /// [`computed`] does it, without evaluating a row or calling a typed
 /// function: the table is read, the keys are checked, the groups are
 /// numbered, and each expression is compiled, with the errors of
-/// [`computed`].
+/// [`computed`] and its `types`.
+#[allow(clippy::too_many_arguments)]
 pub fn planned<'a, A: Access<'a>>(
     table: A,
     def: &TableDef,
     by: &[&str],
     exprs: &[&Logic],
+    types: &[Option<FieldType>],
     lookup: &dyn TypeLookup,
     summary: bool,
     threads: usize,
 ) -> Result<Planned, NotComputed> {
     prepared(table, def, by, threads, |scope, rows, groups, _| {
-        let exprs = compiled(exprs, scope, lookup, summary)?;
+        let exprs = compiled(exprs, types, scope, lookup, summary)?;
         Ok(Planned {
             rows,
             groups: groups.map(|g| g.count),
@@ -1688,30 +1763,56 @@ pub fn planned<'a, A: Access<'a>>(
     })
 }
 
-/// The kind and the unit of the column that each expression of `exprs`
-/// computes over a value of the table `def`, or, where `summary`, for each group
-/// of its rows: the expressions are compiled against the types of the table's
-/// columns, and no cell is read.
+/// The column type and the unit of the column that each expression of
+/// `exprs` computes over a value of the table `def`, or, where `summary`, for
+/// each group of its rows: the expressions are compiled against the types of
+/// the table's columns, and no cell is read. The type is the one that `types`
+/// states for the expression, or else the default type of its kind
+/// ([`Kind::column_type`]), of a column of date-times in their zone.
 pub fn kinds<'a, A: Access<'a>>(
     table: A,
     def: &TableDef,
     exprs: &[&Logic],
+    types: &[Option<FieldType>],
     lookup: &dyn TypeLookup,
     summary: bool,
-) -> Result<Vec<(Kind, Option<String>)>, NotComputed> {
+) -> Result<Vec<(FieldType, Option<String>)>, NotComputed> {
     prepared(table, def, &[], 1, |scope, _, _, _| {
-        Ok(compiled(exprs, scope, lookup, summary)?
+        Ok(compiled(exprs, types, scope, lookup, summary)?
             .iter()
-            .map(|(calc, _)| {
+            .enumerate()
+            .map(|(at, (calc, _))| {
                 let unit = match &calc.ty {
                     Ty::Number { unit, .. } => unit.clone(),
                     _ => None,
                 };
                 let kind = kind_of(&calc.ty, integer(&calc.rows.invariant, &calc.rows.cells));
-                (kind, unit)
+                let ty = match types.get(at).and_then(Option::as_ref) {
+                    Some(t) => t.clone(),
+                    None => in_zone(kind.column_type(), &calc.zone),
+                };
+                (ty, unit)
             })
             .collect())
     })
+}
+
+/// The column type `ty` with the zone `zone` where it is a date-time, as an
+/// option or not.
+fn in_zone(ty: FieldType, zone: &Option<Box<str>>) -> FieldType {
+    match ty {
+        FieldType::Posixct {
+            round_to_microsecond,
+            ..
+        } => FieldType::Posixct {
+            zone: zone.clone(),
+            round_to_microsecond,
+        },
+        FieldType::Option { inner } => FieldType::Option {
+            inner: Box::new(in_zone(*inner, zone)),
+        },
+        t => t,
+    }
 }
 
 /// Adds the calls and the aggregates of `e` to `w`.

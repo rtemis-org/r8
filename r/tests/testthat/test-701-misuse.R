@@ -160,7 +160,7 @@ scenario(
     cutoff <- 50
     older <- function(x) r8filter(x, rule(age >= val(cutoff)))$score
     expect_identical(older(r), 3)
-    r$cutoff <- c(0, 0, 0)
+    r <- r8set(r, list(cutoff = c(0, 0, 0)))
     expect_identical(older(r), 3)
     expect_error(r[score > 1, ], class = "r8_error_index_reads_column")
     expect_error(
@@ -204,7 +204,7 @@ scenario(
   "a calculation gives values that the type of its source does not admit",
   situation = "A user standardizes a column that is declared to be at least 0, takes the logarithm of another, which gives NaN, and computes a column from two.",
   risk = "The calculation is an error that the user did not expect, or its result keeps a range, a rule, or a unit that is not its own.",
-  result = "A calculation is R's, and its result keeps nothing of its source: under another name, it is a column without a range, a rule, or a unit, whose doubles admit Inf and NaN as R's do, so the NaN of the logarithm is kept. Where a result replaces the declared column, the error says so, and gives another name and r8to_raven(), whose replaced column has no unit.",
+  result = "A calculation is R's, and its result keeps nothing of its source: under another name, it is a column without a range, a rule, or a unit, whose doubles admit Inf and NaN as R's do, so the NaN of the logarithm is kept. Where a result replaces the declared column, the error says so, and gives another name and r8set() of a raven, whose replaced column has no unit.",
   code = {
     Patients <- declare_in("f15", {
       new_table_type(
@@ -221,15 +221,25 @@ scenario(
     # NaN is in no range, and a rule on it has no answer.
     p <- Patients(weight = c(60, 80), height = c(1.6, 1.8), auc = c(0.7, NaN))
     z <- (p$weight - mean(p$weight)) / sd(p$weight)
-    p$weight_z <- z
-    p$bmi <- p$weight / p$height^2
-    p$log_dose <- suppressWarnings(log(p$weight - 70))
+    p <- r8set(
+      p,
+      list(
+        weight_z = z,
+        bmi = p$weight / p$height^2,
+        log_dose = suppressWarnings(log(p$weight - 70))
+      )
+    )
     expect_identical(p$log_dose, c(NaN, log(10)))
     expect_identical(r8columns(p)$unit, c("kg", "m", NA, NA, NA, NA))
-    expect_error(p$weight <- z, class = "r8_error_value_problems")
     expect_error(p$auc <- c(0.4, NaN), class = "r8_error_value_problems")
-    r <- r8to_raven(p)
-    r$weight <- z
+    e <- expect_error(p$weight <- z, class = "r8_error_value_problems")
+    expect_match(
+      conditionMessage(e),
+      "r8set(r8to_raven(x), list(weight = value))",
+      fixed = TRUE
+    )
+    r <- r8set(r8to_raven(p), list(weight = z))
+    expect_identical(r$weight, z)
     expect_identical(r8columns(r)$unit[1:2], c(NA, "m"))
     # A check, and a rule, for what is new.
     expect_identical(r8validate(p$bmi, type_vec(type_double(min = 0))), p$bmi)

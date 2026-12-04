@@ -115,19 +115,39 @@ fn exported_schemas_agree_with_validation() {
         let name = path.strip_prefix(&dir).unwrap().display().to_string();
         // Value cases; a `dispatch` case names a trait, the input of a `refine`
         // and an `update` case are declarations, that of a `check` case is a
-        // table that its type may refuse, and a `plan` case may map a list.
+        // table that its type may refuse, a `plan` case may map a list, and
+        // the errors of a `set_rules` case are those of the rules given.
+        // The input of a `conform` case is a host's form, whose tags no
+        // document holds: its stored value stands for it, and a refusal of
+        // the host's form has no document.
         for case in suite["cases"].as_array().unwrap() {
-            if ["dispatch", "refine", "update", "check", "call", "plan"]
-                .contains(&case["op"].as_str().unwrap_or_default())
+            let op = case["op"].as_str().unwrap_or_default();
+            if [
+                "dispatch",
+                "refine",
+                "update",
+                "check",
+                "call",
+                "plan",
+                "set_rules",
+            ]
+            .contains(&op)
             {
                 continue;
             }
+            let input = if op == "conform" {
+                match case["expect"].get("value") {
+                    Some(v) => v,
+                    None => continue,
+                }
+            } else {
+                &case["input"]
+            };
             let ty = QualifiedName::parse(case["type"].as_str().unwrap()).unwrap();
             let schema = json_schema(&ty, &docs);
             let validator = jsonschema::validator_for(&schema)
                 .unwrap_or_else(|e| panic!("{name}: the schema of {ty} does not compile: {e}"));
             let id = case["id"].as_str().unwrap();
-            let input = &case["input"];
             let codes: Vec<&str> = case["expect"]["errors"]
                 .as_array()
                 .map(|a| a.iter().map(|e| e["code"].as_str().unwrap()).collect())
@@ -207,20 +227,40 @@ fn closed_schemas_list_the_registered_implementors() {
         let name = path.strip_prefix(&dir).unwrap().display().to_string();
         // Value cases; a `dispatch` case names a trait, the input of a `refine`
         // and an `update` case are declarations, that of a `check` case is a
-        // table that its type may refuse, and a `plan` case may map a list.
+        // table that its type may refuse, a `plan` case may map a list, and
+        // the errors of a `set_rules` case are those of the rules given.
+        // The input of a `conform` case is a host's form, whose tags no
+        // document holds: its stored value stands for it, and a refusal of
+        // the host's form has no document.
         for case in suite["cases"].as_array().unwrap() {
-            if ["dispatch", "refine", "update", "check", "call", "plan"]
-                .contains(&case["op"].as_str().unwrap_or_default())
+            let op = case["op"].as_str().unwrap_or_default();
+            if [
+                "dispatch",
+                "refine",
+                "update",
+                "check",
+                "call",
+                "plan",
+                "set_rules",
+            ]
+            .contains(&op)
             {
                 continue;
             }
+            let input = if op == "conform" {
+                match case["expect"].get("value") {
+                    Some(v) => v,
+                    None => continue,
+                }
+            } else {
+                &case["input"]
+            };
             let ty = QualifiedName::parse(case["type"].as_str().unwrap()).unwrap();
             let validator = jsonschema::validator_for(&json_schema_with(&ty, &docs, true))
                 .unwrap_or_else(|e| {
                     panic!("{name}: the closed schema of {ty} does not compile: {e}")
                 });
             let id = case["id"].as_str().unwrap();
-            let input = &case["input"];
             let codes: Vec<&str> = case["expect"]["errors"]
                 .as_array()
                 .map(|a| a.iter().map(|e| e["code"].as_str().unwrap()).collect())

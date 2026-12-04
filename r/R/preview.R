@@ -113,16 +113,16 @@ preview_table <- function(res, from, rows) {
 #' @param x A value of a table.
 #' @param exprs List: The expressions, by the names of the columns.
 #' @param summary Logical: One value for each group.
-#' @param flags Optional list: For each expression, the flags of its
-#'   `calc(type = )`.
+#' @param types Optional list: For each expression, `NULL` or the column type
+#'   of its `calc(type = )`.
 #'
 #' @return Character: The types; signals the error of an expression that does not
 #'   fit the table.
 #'
 #' @keywords internal
 #' @noRd
-preview_kinds <- function(x, exprs, summary, flags = NULL) {
-  table_result(r8_table_kinds(x, exprs, summary, flags), x)[["type"]]
+preview_kinds <- function(x, exprs, summary, types = NULL) {
+  table_result(r8_table_kinds(x, exprs, summary, types), x)[["type"]]
 } # /R8::preview_kinds
 
 
@@ -134,15 +134,15 @@ preview_kinds <- function(x, exprs, summary, flags = NULL) {
 #' @param by Character: The key columns.
 #' @param from Character: The column of `x` that each expression replaces, `NA`
 #'   for a new one.
-#' @param flags Optional list: For each expression, the flags of its
-#'   `calc(type = )`.
+#' @param types Optional list: For each expression, `NULL` or the column type
+#'   of its `calc(type = )`.
 #'
 #' @return No return.
 #'
 #' @keywords internal
 #' @noRd
-preview_summary <- function(x, exprs, by, from, flags = NULL) {
-  kinds <- preview_kinds(x, exprs, TRUE, flags)
+preview_summary <- function(x, exprs, by, from, types = NULL) {
+  kinds <- preview_kinds(x, exprs, TRUE, types)
   keys <- r8_column_types(lapply(by, function(k) .subset2(x, k)))
   previewed(
     preview_result(
@@ -176,7 +176,7 @@ preview_set <- function(x, columns, computed) {
       x,
       lapply(columns[computed], function(cl) unclass(cl)[["expr"]]),
       FALSE,
-      lapply(columns[computed], function(cl) unclass(cl)[["flags"]])
+      lapply(columns[computed], function(cl) unclass(cl)[["type"]])
     )
   }
   if (any(!computed)) {
@@ -219,7 +219,14 @@ preview_map <- function(x, f, columns, by) {
   if (inherits(exprs, "r8_refused")) {
     r8_raise(exprs[["record"]])
   }
-  preview_summary(x, exprs, by, from = columns)
+  type <- unclass(f)[["type"]]
+  preview_summary(
+    x,
+    exprs,
+    by,
+    from = columns,
+    types = if (!is.null(type)) rep(list(type), length(columns))
+  )
 } # /R8::preview_map
 
 

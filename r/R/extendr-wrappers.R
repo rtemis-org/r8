@@ -177,31 +177,6 @@ r8_set_fields <- function(x, names, values) .Call(wrap__r8_set_fields, x, names,
 #' @noRd
 r8_type_ancestors <- function(type_name) .Call(wrap__r8_type_ancestors, type_name)
 
-#' Enters the mode `mode` for the changes that the routines of the running
-#' call add, 1 the changes that a permission argument asked for, 2 none, and
-#' 0 every change, and the permission arguments of its validation
-#' ([`options()`]). Within another call's, the stricter mode and each
-#' permission of either hold.
-#'
-#' @param mode Integer: The mode.
-#' @param reorder_levels,round_to_microsecond,remove_attributes,drop_members
-#'   Logical: The permissions.
-#' @param sort_names Logical: Whether the names of a `type_btree_map()` given
-#'   in another order are sorted (`names_sorted`), as `r8conform()` sorts
-#'   them, or refused (`names_order`).
-#' @return Integer: The state before, which `r8_conversion_leave()` restores.
-#' @keywords internal
-#' @noRd
-r8_conversion_enter <- function(mode, reorder_levels, round_to_microsecond, remove_attributes, drop_members, sort_names) .Call(wrap__r8_conversion_enter, mode, reorder_levels, round_to_microsecond, remove_attributes, drop_members, sort_names)
-
-#' Restores the state `state` that `r8_conversion_enter()` returned.
-#'
-#' @param state Integer: The state.
-#' @return `NULL`.
-#' @keywords internal
-#' @noRd
-r8_conversion_leave <- function(state) .Call(wrap__r8_conversion_leave, state)
-
 #' The classes of the condition of a call's changes, the most specific
 #' first, whose handlers hear the call (`count_unheard()` in `view.c`).
 #'
@@ -257,6 +232,34 @@ r8_conversion_end <- function() .Call(wrap__r8_conversion_end)
 #' @keywords internal
 #' @noRd
 r8_conversion_drop <- function() .Call(wrap__r8_conversion_drop)
+
+#' The record of the message of the rules that the call's result leaves,
+#' which it clears (`rules_dropped`), or `NULL`.
+#'
+#' @return A list, the record, or `NULL`.
+#' @keywords internal
+#' @noRd
+r8_rules_take <- function() .Call(wrap__r8_rules_take)
+
+#' Whether R prints the message of the rules that a call of `fun` left,
+#' which no handler took, as `r8_conversion_unhandled()` answers: 0 when the
+#' command has printed a message of the rules of `fun`, and counts the call;
+#' 1 when it prints; 2 when it prints the command's first message.
+#'
+#' @param fun Character: The qualified name of the call's function.
+#' @return An integer.
+#' @keywords internal
+#' @noRd
+r8_rules_unhandled <- function(fun) .Call(wrap__r8_rules_unhandled, fun)
+
+#' Ends R's top-level command for the messages of rules: the record of the
+#' message of its counted calls (`rules_dropped_repeated`), or `NULL`; the
+#' state starts empty for the next command.
+#'
+#' @return A list, the record, or `NULL`.
+#' @keywords internal
+#' @noRd
+r8_rules_end <- function() .Call(wrap__r8_rules_end)
 
 #' Saves the registry's documents and namespace owners, which
 #' `r8_registry_restore()` brings back and `r8_registry_release()`
@@ -1062,8 +1065,9 @@ r8_format_lines <- function(kind, facts) .Call(wrap__r8_format_lines, kind, fact
 #' declared levels for a factor of other levels or of the declared levels in
 #' another order, and `reorder_levels = TRUE` for the latter, R's `round()`,
 #' `round_to_microsecond = TRUE`, and the type's flag for a date-time below
-#' the microsecond, and `x[order(names(x), method = "radix")]` for a map whose
-#' names are not sorted by code point.
+#' the microsecond, `x[order(names(x), method = "radix")]` for a map whose
+#' names are not sorted by code point, and `.POSIXct(unlist(x), tz = )` for a
+#' list of date-times in several zones given for a map of open date-times.
 #'
 #' @param errors List: The problems, with `code`, `where` (the path in R), and
 #'   `message`.
@@ -1218,12 +1222,12 @@ r8_column_kinds <- function(columns) .Call(wrap__r8_column_kinds, columns)
 #' @param x A value of a table.
 #' @param exprs List: The expressions, by the names of the columns.
 #' @param summary Logical: One value for each group.
-#' @param flags List: For each expression, `NULL` or the list of `infinite` and
-#'   `nan` of its `calc(type = )`.
+#' @param types List: For each expression, `NULL` or the column type of its
+#'   `calc(type = )`.
 #' @return A list of `type` and `unit`, character vectors, or an `r8_refused`.
 #' @keywords internal
 #' @noRd
-r8_table_kinds <- function(x, exprs, summary, flags) .Call(wrap__r8_table_kinds, x, exprs, summary, flags)
+r8_table_kinds <- function(x, exprs, summary, types) .Call(wrap__r8_table_kinds, x, exprs, summary, types)
 
 #' The type of each vector of the list `columns` as a raven's extra column, as
 #' `r8columns()` writes it; `NA` for a vector that is no column.
@@ -1253,7 +1257,9 @@ r8_clean_names <- function(names, style, like_names, like_sources) .Call(wrap__r
 #' vectors, or the problems of one. Each column that the type does not declare
 #' takes the type that `types` gives it, or that of its vector, and stores it
 #' where it differs from the default of its kind; its cells are checked against
-#' it. The metadata is made once, here, from the vectors, and the value holds it.
+#' it. The table's own rules are `rules`, which its rows satisfy, each read
+#' against the columns of their types. The metadata is made once, here, from
+#' the vectors, and the value holds it.
 #' spec: R8/class-system#table-metadata
 #'
 #' @param columns List: The columns by name.
@@ -1262,10 +1268,11 @@ r8_clean_names <- function(names, style, like_names, like_sources) .Call(wrap__r
 #' @param facts List or `NULL`: The units and descriptions of extra columns.
 #' @param types List or `NULL`: The column types of extra columns, by name, each
 #'   a column type (`r8_is_column_type()`).
+#' @param rules List or `NULL`: The table's own rules, `rule()` values.
 #' @return The value or the problems.
 #' @keywords internal
 #' @noRd
-r8_table_new <- function(columns, type_name, own, facts, types) .Call(wrap__r8_table_new, columns, type_name, own, facts, types)
+r8_table_new <- function(columns, type_name, own, facts, types, rules) .Call(wrap__r8_table_new, columns, type_name, own, facts, types, rules)
 
 #' Whether `type` is a column type: a scalar, a factor, or `type_option()` of
 #' one, that passes the checks of a field's type
@@ -1328,6 +1335,38 @@ r8_table_schema <- function(x) .Call(wrap__r8_table_schema, x)
 #' @noRd
 r8_table_facts <- function(x) .Call(wrap__r8_table_facts, x)
 
+#' The raven `x` with exactly the rules `rules` as its own, in place of those
+#' it has, or what refuses them: the rules as a set, each compiled against the
+#' columns of `x` of their types, and each row (`rtemis_r8::validate::check_own_rules()`).
+#' The value shares the columns of `x`, which are not checked, and keeps its
+#' types and facts. spec: R8/class-system#a-tables-own-rules
+#'
+#' @param x A value of a table.
+#' @param rules List: `rule()` values, or an empty list.
+#' @return The value, or an object of class `r8_refused` or `r8_problems`.
+#' @keywords internal
+#' @noRd
+r8_table_set_rules <- function(x, rules) .Call(wrap__r8_table_set_rules, x, rules)
+
+#' What refuses rules given at the conversion of the table value `x` to a
+#' raven: `x` has rules, its own or those of its type. `NULL` for a value
+#' without rules and for another object.
+#'
+#' @param x Any object.
+#' @return `NULL`, or an object of class `r8_refused`.
+#' @keywords internal
+#' @noRd
+r8_table_rules_refused <- function(x) .Call(wrap__r8_table_rules_refused, x)
+
+#' The own rules of the table value `x`, each a `rule()` value, or `NULL`
+#' where it has none.
+#'
+#' @param x A value of a table.
+#' @return List or `NULL`.
+#' @keywords internal
+#' @noRd
+r8_table_own_rules <- function(x) .Call(wrap__r8_table_own_rules, x)
+
 #' The facts that the key columns `by` of the table value `x` keep in a
 #' summary, by key: the unit, the description, and the source name of each, as
 #' `r8columns()` gives them; its fact `of` where that column is a key too; and
@@ -1342,13 +1381,18 @@ r8_table_facts <- function(x) .Call(wrap__r8_table_facts, x)
 #' @noRd
 r8_key_facts <- function(x, by) .Call(wrap__r8_key_facts, x, by)
 
-#' The table value `x` as a raven of its columns, in their order, with the
-#' units, descriptions, and flags of its declared columns and the facts of its
-#' extra ones; `NULL` where a declared column's type is not one that a raven's
-#' column holds in the same stored form, or where `x` is no value of a current
-#' declaration, which `r8to_raven()` then reads by `Tabular`. No column is read:
-#' a raven's column of a type admits every value of the declared type, with the
-#' flags that the declared type gives it.
+#' The table value `x` as a raven of its columns, in their order: each
+#' declared column with its declared type as a stored type, its constraints
+#' included, and the unit and the description of its declaration; each extra
+#' column with its type and its facts; and the rules of the type of `x`,
+#' without their marks of inheritance, then its own rules, as the raven's own
+#' rules. What a named type alone holds goes: its name, its version, its
+#' closed set of columns, a column's `unique`, and the methods and impls
+#' declared for it. `NULL` where `x` is no value of a current declaration,
+#' which `r8to_raven()` then reads by `Tabular`. No column is read: the
+#' columns of a valid value satisfy the types and the rules that the raven
+#' keeps.
+#' spec: R8/class-system#a-tables-own-rules
 #'
 #' @param x A value of a table.
 #' @return A value of `R8::Raven`, or `NULL`.
@@ -1369,7 +1413,7 @@ r8_table_copy <- function(x) .Call(wrap__r8_table_copy, x)
 
 #' The table value `x` with the columns `keys` set to `columns`, a list, each new
 #' or replaced, or the problems of it. A new or replaced column takes the type
-#' of its vector and has no facts.
+#' that `types` gives it, or else the type of its vector, and has no facts.
 #'
 #' @param x A value of a table.
 #' @param keys Character: The columns.
@@ -1378,10 +1422,12 @@ r8_table_copy <- function(x) .Call(wrap__r8_table_copy, x)
 #'   hold only finite numbers and missing cells, as `r8_table_calc()` reports
 #'   for a column that it computed; such a column is not scanned against a
 #'   double type without bounds.
+#' @param types List or `NULL`: By column, `NULL` or the column type of its
+#'   `calc(type = )`, against which the column is checked and which it stores.
 #' @return The value, or the problems.
 #' @keywords internal
 #' @noRd
-r8_table_set <- function(x, keys, columns, finite) .Call(wrap__r8_table_set, x, keys, columns, finite)
+r8_table_set <- function(x, keys, columns, finite, types) .Call(wrap__r8_table_set, x, keys, columns, finite, types)
 
 #' The table value `x` with the facts `facts` of its extra columns.
 #'
@@ -1432,9 +1478,11 @@ r8_table_bind <- function(xs) .Call(wrap__r8_table_bind, xs)
 #'   of the columns.
 #' @param by Character: The key columns, or a vector of length 0.
 #' @param run List: `summary`, logical, one value for each group; `threads`,
-#'   an integer, the threads that the aggregates of a column may use; and
-#'   `trace`, `NULL` or, for a collector of the run's plan, a list of `name`,
-#'   the table function, `label`, and `before`, the seconds of R's checks.
+#'   an integer, the threads that the aggregates of a column may use;
+#'   `types`, `NULL` or a list of the column type of each expression's
+#'   `calc(type = )` by position, `NULL` for one without; and `trace`, `NULL`
+#'   or, for a collector of the run's plan, a list of `name`, the table
+#'   function, `label`, and `before`, the seconds of R's checks.
 #' @param functions List: The typed functions that the expressions call, by
 #'   their qualified names.
 #' @param callers List: R8's `call_typed()`, `call_settled()`, and the function
@@ -1503,7 +1551,8 @@ r8_calc_mapped <- function(f, columns) .Call(wrap__r8_calc_mapped, f, columns)
 #' @param exprs List: The expressions, by the names of the columns.
 #' @param by Character: The key columns.
 #' @param call List: `name`, the table function; `label`; `summary`,
-#'   logical; and `threads`, an integer.
+#'   logical; `threads`, an integer; and `types`, the stated types of
+#'   `r8_table_calc()`'s `run`.
 #' @return A list of `nodes`, or an `r8_refused`.
 #' @keywords internal
 #' @noRd

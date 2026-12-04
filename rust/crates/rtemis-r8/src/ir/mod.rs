@@ -21,7 +21,7 @@ mod types;
 pub use check::ambiguity_error;
 pub use check::{
     DeclError, check_column_type, check_document, check_document_records, check_function,
-    check_trait, check_type, is_column_type, report,
+    check_trait, check_type, is_column_type, report, rule_set,
 };
 pub use decl::{
     BaseElement, BaseShape, ClassSystem, Column, ColumnDef, EnumDef, FieldDef, FunctionDef,

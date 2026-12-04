@@ -172,7 +172,17 @@ fn run(
     };
     let logic: Vec<Logic> = exprs.iter().map(Logic::from_value).collect();
     let refs: Vec<&Logic> = logic.iter().collect();
-    let out = computed(Json::new(&input), &def, by, &refs, &docs, &host, summary, 1);
+    let out = computed(
+        Json::new(&input),
+        &def,
+        by,
+        &refs,
+        &[],
+        &docs,
+        &host,
+        summary,
+        1,
+    );
     (out, host.seen.into_inner())
 }
 

@@ -456,9 +456,9 @@ pub unsafe extern "C" fn r8_declaration_record_check(
 
 /// The identity of a value of the registered table `q` whose columns are
 /// `names`, a character vector, and whose metadata is `meta`; unprotected. A
-/// table whose columns store no type and no fact holds no metadata, and one of
-/// the columns that its type declares, all of them and no other, has the
-/// identity of its type.
+/// table whose columns store no type and no fact and that has no rules of its
+/// own holds no metadata, and one of the columns that its type declares, all
+/// of them and no other, has the identity of its type.
 /// spec: R8/class-system#table-metadata
 pub(crate) fn table_identity(
     q: &QualifiedName,
@@ -469,7 +469,7 @@ pub(crate) fn table_identity(
     let base = identity(q, None, lookup)?;
     let f: unsafe extern "C" fn(SEXP, SEXP, SEXP) -> SEXP =
         unsafe { std::mem::transmute(loaded(&TABLE)) };
-    let held = !(meta.stores_nothing() && !meta.has_facts());
+    let held = !meta.stores_nothing();
     unsafe {
         let p = Rf_protect(if held {
             metadata_pointer(meta)

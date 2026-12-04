@@ -58,12 +58,24 @@
 # for r8preview(), bound when the package loads.
 .r8_c_previewing <- NULL
 
-# The native symbols of the C routines `unheard`, which counts the changes of
-# a call that no handler hears, and `heard`, which looks for a handler of
-# their message (`r8_inform()`, `r8_hearing_check()`), bound when the package
+# The native symbol of the C routine `heard`, which looks for a handler of the
+# message of a call's changes (`r8_hearing_check()`), bound when the package
 # loads.
-.r8_c_unheard <- NULL
 .r8_c_heard <- NULL
+
+# The native symbols of the C routines that a function of R8 calls around the
+# Rust routines that may change the values given to it, bound when the
+# package loads: `enter`, which checks the function's arguments `verbosity`,
+# `explicit` (whether the function converts to a type that it names), and the
+# permissions `reorder_levels`, `round_to_microsecond`, `remove_attributes`,
+# `drop_members`, and `sort_names`, given in this order, enters the mode of
+# the changes that the function adds, and returns the state before; `leave`,
+# which restores that state on exit; and `inform`, which raises the message of
+# the function's changes once the routines have returned (`r8_inform()`).
+# spec: R8/class-system#validation
+.r8_c_enter <- NULL
+.r8_c_leave <- NULL
+.r8_c_inform <- NULL
 
 # Trait objects by qualified name, for the impls of compiled code.
 .r8_traits <- new.env(parent = emptyenv())

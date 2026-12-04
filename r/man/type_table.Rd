@@ -27,6 +27,16 @@ and read the row's columns by name. With \code{of}, a table whose columns are
 the fields of a struct. \code{\link[=new_table_type]{new_table_type()}} declares a table type with a name,
 whose values are tables.
 }
+\details{
+A field of a table type stores a plain \code{data.frame}. A tibble, a grouped
+or rowwise tibble, a table that readr read, and a \code{data.table} are stored
+as a \code{data.frame} of their columns, with a message of the class
+\code{r8_conversion} (\code{stored_as_data_frame}) that names the groups or the key
+it drops; \code{\link[=r8conform]{r8conform()}} makes the change without a message. Any other
+attribute, and a class of another kind of table, are refused
+(\code{r_attributes}). A field of \code{type_option(host_class("data.table"))} holds
+the object as given, unchecked (\code{\link[=host_class]{host_class()}}).
+}
 \examples{
 type_table(
   list(start = type_integer(), width = type_integer(min = 0L)),

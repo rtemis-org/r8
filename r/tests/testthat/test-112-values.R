@@ -345,7 +345,7 @@ test_that("r8conform() keeps every value silently, and discards under a permissi
   expect_true(all(
     c(
       "drop the members that are not fields with `drop_members = TRUE` in `r8conform()`",
-      "remove the attributes with `remove_attributes = TRUE` in `r8conform()`",
+      "remove the names with `remove_attributes = TRUE` in `r8conform()`",
       "remove the row names with `remove_attributes = TRUE` in `r8conform()`"
     ) %in%
       vapply(e$suggestions, `[[`, "", "text")

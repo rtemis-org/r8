@@ -28,17 +28,99 @@ use crate::metadata::{ColumnKind, TableMetadata};
 use crate::name::QualifiedName;
 use crate::rules::TypeLookup;
 
+/// An attribute that a host form carries beyond its stored form: its name,
+/// and the attribute that holds it where it is an attribute of an attribute
+/// that the stored form keeps without it, such as the names of R's
+/// `dimnames`. spec: R8/class-system#validation
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HostAttribute {
+    /// The attribute's name.
+    pub name: String,
+    /// The attribute that holds it, `None` for an attribute of the form.
+    pub of: Option<String>,
+}
+
+impl HostAttribute {
+    /// An attribute of the form.
+    pub fn named(name: impl Into<String>) -> Self {
+        HostAttribute {
+            name: name.into(),
+            of: None,
+        }
+    }
+
+    /// The attribute `name` of the attribute `of`.
+    pub fn of(name: impl Into<String>, of: impl Into<String>) -> Self {
+        HostAttribute {
+            name: name.into(),
+            of: Some(of.into()),
+        }
+    }
+}
+
 /// The attributes that a host form carries beyond those of its stored form
 /// ([`Access::attributes`]). spec: R8/class-system#validation
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct HostAttributes {
-    /// Their names, in the host's order; empty where the form carries none.
-    pub names: Vec<String>,
+    /// The attributes, in the host's order; empty where the form carries none.
+    pub attributes: Vec<HostAttribute>,
     /// Whether the form without them holds the same values: `false` where an
     /// attribute makes it another kind of object, such as R's `class` of a
     /// factor or of a `difftime`, or the `dim` of a matrix, which the
     /// validator refuses whatever its options.
     pub removable: bool,
+}
+
+/// A table given in a form of the host other than a plain data frame, such
+/// as R's tibble or `data.table` ([`Access::host_table`]): the stored form
+/// keeps its columns and rows, and drops the form's class and what the form
+/// keeps beside its columns (`stored_as_data_frame`).
+/// spec: R8/class-system#validation
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HostTable {
+    /// The host's name of the form given, such as `"grouped tibble"` or
+    /// `"data.table"`.
+    pub form: String,
+    /// What the form declares over its columns, which the stored form drops.
+    pub dropped: Vec<TableMeta>,
+}
+
+/// A declaration of a host's table over its columns, which a data frame does
+/// not hold ([`HostTable`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TableMeta {
+    /// Groups by the columns named, such as R's `dplyr::group_by()`; none for
+    /// a grouping of each row.
+    Groups(Vec<String>),
+    /// A key on the columns named, by which the rows are sorted, such as R's
+    /// `data.table::setkey()`.
+    Key(Vec<String>),
+}
+
+/// What the host form of a `type_json()` value holds beyond the JSON value
+/// ([`Access::json`]): the validator refuses the attributes of an item
+/// (`r_attributes`), or records their removal under
+/// [`crate::validate::Options::remove_attributes`] (`attributes_removed`),
+/// and records the numbers held as integers, which a JSON value stores as
+/// doubles (`stored_as_double`). spec: R8/class-system#validation
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct JsonForm {
+    /// The number of numbers held as integers.
+    pub integers: u64,
+    /// The attributes of each item that carries them beyond those of a JSON
+    /// value, with the item's place within the value, empty for the value
+    /// itself.
+    pub attributes: Vec<(Vec<JsonStep>, HostAttributes)>,
+}
+
+/// A step into a JSON value: a member of an object by its name, or an
+/// element of an array by its 0-based position.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum JsonStep {
+    /// A member of an object.
+    Name(String),
+    /// An element of an array.
+    Index(usize),
 }
 
 /// A problem with a value's host form.
@@ -527,8 +609,13 @@ impl<'a, A: Access<'a>> Codes<A> {
     /// returns how many it read.
     pub fn read(&self, start: usize, buf: &mut [i32]) -> usize {
         let end = (start + buf.len()).min(self.len());
+        let n = end.saturating_sub(start);
+        if let Some(s) = self.slice() {
+            buf[..n].copy_from_slice(&s[start..end]);
+            return n;
+        }
         self.each_in(start, end, |i, c| buf[i - start] = c);
-        end.saturating_sub(start)
+        n
     }
 }
 
@@ -630,8 +717,9 @@ pub trait Access<'a>: Copy + 'a {
     fn raw(self) -> Read<()>;
     /// The bytes of a `type_raw()` value.
     fn bytes(self) -> Read<Cow<'a, [u8]>>;
-    /// A value of `type_json()`, whose lists nest at most `levels` deep.
-    fn json(self, levels: u32) -> Read<()>;
+    /// A value of `type_json()`, whose lists nest at most `levels` deep: what
+    /// its host form holds beyond the JSON value ([`JsonForm`]).
+    fn json(self, levels: u32) -> Read<JsonForm>;
     /// A present value of a host-only field, an object of the class `class`
     /// of the host `host`.
     fn host_class(self, host: &str, class: &str) -> Read<()>;
@@ -844,6 +932,15 @@ pub trait Access<'a>: Copy + 'a {
     /// sequence. spec: R8/class-system#validation
     fn attributes(self, _ft: &FieldType) -> HostAttributes {
         HostAttributes::default()
+    }
+
+    /// The form of a table given for a table field, where the host form is
+    /// a table of the host other than a plain data frame, such as R's tibble
+    /// or `data.table` ([`HostTable`]); `None` for a plain data frame, for
+    /// another object, and for a host without such forms, such as JSON.
+    /// spec: R8/class-system#validation
+    fn host_table(self) -> Option<HostTable> {
+        None
     }
 
     /// The items among `0..n` of a date-time, or of a sequence of date-times,
@@ -1166,6 +1263,19 @@ pub fn micros_nearest(s: f64) -> i64 {
 pub const DATE_MIN_DAYS: i64 = -719_528;
 /// The day of 9999-12-31.
 pub const DATE_MAX_DAYS: i64 = 2_932_896;
+
+/// The problem of a number given for an integer that is not a whole number:
+/// a fraction, an infinity, or a NaN that is not a missing value
+/// (`not_integer`). Every host reports it with this code; a whole number
+/// beyond the range of `type_integer()` reads as itself, and the validator
+/// reports it (`out_of_range`). spec: R8/class-system#validation
+pub fn not_integer(x: f64) -> Form {
+    Form::problem(
+        "not_integer",
+        crate::problem::Problem::Kind("a whole number".to_string()),
+        Some(crate::rules::Shown::number(x)),
+    )
+}
 
 /// A full-date `YYYY-MM-DD` in the proleptic Gregorian calendar, year 0000 to
 /// 9999.
@@ -1601,10 +1711,7 @@ impl<'a, N: Node<'a> + std::fmt::Debug> Access<'a> for JsonOf<N> {
             .and_then(Node::number)
             .ok_or_else(|| self.mismatch("an integer"))?;
         if x.fract() != 0.0 {
-            return Err(Form::new(
-                "not_integer",
-                format!("{x} is not a whole number"),
-            ));
+            return Err(not_integer(x));
         }
         Ok(x as i64)
     }
@@ -1670,10 +1777,10 @@ impl<'a, N: Node<'a> + std::fmt::Debug> Access<'a> for JsonOf<N> {
         Ok(Cow::Owned(base64_decode(s)))
     }
 
-    fn json(self, levels: u32) -> Read<()> {
+    fn json(self, levels: u32) -> Read<JsonForm> {
         match self.val() {
             Some(n) if !node_fits(n, levels) => Err(too_deep()),
-            _ => Ok(()),
+            _ => Ok(JsonForm::default()),
         }
     }
 

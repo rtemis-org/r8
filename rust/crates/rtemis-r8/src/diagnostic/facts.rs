@@ -48,6 +48,8 @@ pub enum Takes {
     Context,
     /// A table.
     Table,
+    /// A raven, a value of `R8::Raven`.
+    Raven,
     /// A value of `dyn(R8::Tabular)`.
     Tabular,
     /// A table type.
@@ -60,10 +62,6 @@ pub enum Takes {
     Rule,
     /// A named list of columns.
     ColumnsList,
-    /// A type of doubles that admits non-finite values.
-    FlagsType,
-    /// A type of doubles that admits infinite values.
-    FlagInfinite,
     /// A named list of column types by column.
     ColumnTypes,
     /// What has a schema.
@@ -135,7 +133,7 @@ pub fn implementor_expected(tr: &str) -> String {
 
 impl Takes {
     /// Every kind of argument, in the order of this enum.
-    pub const ALL: [Takes; 45] = [
+    pub const ALL: [Takes; 44] = [
         Takes::Type,
         Takes::StructType,
         Takes::StructTypeOrValue,
@@ -151,14 +149,13 @@ impl Takes {
         Takes::NamedFields,
         Takes::Context,
         Takes::Table,
+        Takes::Raven,
         Takes::Tabular,
         Takes::TableType,
         Takes::Rules,
         Takes::Layout,
         Takes::Rule,
         Takes::ColumnsList,
-        Takes::FlagsType,
-        Takes::FlagInfinite,
         Takes::ColumnTypes,
         Takes::Schema,
         Takes::Json,
@@ -207,14 +204,13 @@ impl Takes {
             Takes::NamedFields => "named_fields",
             Takes::Context => "context",
             Takes::Table => "r8_table",
+            Takes::Raven => "raven",
             Takes::Tabular => "tabular",
             Takes::TableType => "table_type",
             Takes::Rules => "rules",
             Takes::Layout => "layout",
             Takes::Rule => "rule",
             Takes::ColumnsList => "columns_list",
-            Takes::FlagsType => "flags_type",
-            Takes::FlagInfinite => "flag_infinite",
             Takes::ColumnTypes => "column_types",
             Takes::Schema => "schema",
             Takes::Json => "json",
@@ -262,8 +258,6 @@ impl Takes {
             | Takes::Rules
             | Takes::Rule
             | Takes::ColumnsList
-            | Takes::FlagsType
-            | Takes::FlagInfinite
             | Takes::ColumnTypes
             | Takes::ProgressHook
             | Takes::Calcs
@@ -299,9 +293,8 @@ impl Takes {
             Takes::GenericOrTrait => "a generic of generic() or a trait object",
             Takes::NamedFields => "a list of fields, each named once",
             Takes::Context => "a named list of the values of context fields",
-            Takes::Table => {
-                "an R8 table (a value of a type that implements `R8::Table`), such as r8to_raven(data)"
-            }
+            Takes::Table => "an R8 table (a value of a type that implements `R8::Table`)",
+            Takes::Raven => "a raven, a value of `R8::Raven`, such as r8to_raven(data)",
             Takes::Tabular => {
                 "a data frame or an R8 table (a value of a type that implements `R8::Tabular`)"
             }
@@ -310,12 +303,6 @@ impl Takes {
             Takes::Layout => "an R8 value, a list, or a data frame",
             Takes::Rule => "a rule, such as rule(age >= 18)",
             Takes::ColumnsList => "a named list, such as list(bmi = w / h^2)",
-            Takes::FlagsType => {
-                "type_double() with `infinite = TRUE`, `nan = TRUE`, or both, and no bounds"
-            }
-            Takes::FlagInfinite => {
-                "type_double(infinite = TRUE), with no bounds; a rule's expression gives no NaN, which it reads as missing"
-            }
             Takes::ColumnTypes => {
                 "a named list of column types by column, such as list(ratio = type_option(type_double()))"
             }
@@ -381,14 +368,13 @@ impl Takes {
             Takes::NamedFields => "a list of fields, each named once",
             Takes::Context => "a named list of context fields",
             Takes::Table => "an R8 table",
+            Takes::Raven => "a raven",
             Takes::Tabular => "a data frame or an R8 table",
             Takes::TableType => "a table type",
             Takes::Rules => "a list of rules",
             Takes::Layout => "a value to lay out",
             Takes::Rule => "a rule",
             Takes::ColumnsList => "a named list of columns",
-            Takes::FlagsType => "a type of doubles that admits non-finite values",
-            Takes::FlagInfinite => "a type of doubles that admits infinite values",
             Takes::ColumnTypes => "a named list of column types",
             Takes::Schema => "a value with a schema",
             Takes::Json => "a value with a JSON form",
@@ -451,6 +437,19 @@ impl Refusal for WrongKind {
             // and the size tell them apart.
             Object::Other | Object::Null | Object::Table => self.received.words(s),
             _ if noun == self.takes.noun() => self.received.words(s),
+            // An R8 table of a named type, for a raven: its type and its size.
+            Object::Value if matches!(self.takes, Takes::Raven) && self.received.rows.is_some() => {
+                self.received.words(s)
+            }
+            // A value of another R8 type, for a table: its type, so that the
+            // headline names what the function does not take.
+            // spec: R8/class-system#r8s-own-typed-functions
+            Object::Value
+                if matches!(self.takes, Takes::Table | Takes::Tabular | Takes::Raven)
+                    && self.received.class.is_some() =>
+            {
+                self.received.words(s)
+            }
             _ => noun.to_string(),
         };
         // An argument that names a part of one, such as `types$ratio`, is an
@@ -481,6 +480,10 @@ impl Refusal for WrongKind {
         let typed = || Suggestion::call(call("R8::new_function", &[]), "declares a typed function");
         let one = |c: serde_json::Value, gloss: &str| vec![Suggestion::call(c, gloss)];
         match self.takes {
+            T::Raven if table || (object == Object::Value && self.received.rows.is_some()) => one(
+                call("R8::to_raven", &[("x", x())]),
+                "gives a raven of the table's columns",
+            ),
             T::Type | T::StructType | T::StructTypeOrValue | T::MethodType | T::StructColumns
                 if object == Object::Value =>
             {

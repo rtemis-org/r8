@@ -1,11 +1,11 @@
 //! The changes of the call that runs (`rtemis_r8::diagnostic::conversions`).
 //! A Rust routine adds the changes that it made as its last step before it
-//! returns (`note()`), and the C routine or the R function that called it
-//! raises their message, R8's `r8_inform()`, once the routine has returned: a
-//! handler of the message that exits by a jump then leaves no Rust frame. A
-//! table function, which calls typed functions once for each group, holds the
-//! message while it runs (`Hold`), so that its call has one message, whose
-//! counts add the groups' changes.
+//! returns (`note()`), and the C routine that ends the call raises their
+//! message by R8's `r8_inform()` (`r8_inform_pending()` in `view.c`) once the
+//! routine has returned: a handler of the message that exits by a jump then
+//! leaves no Rust frame. A table function, which calls typed functions once
+//! for each group, holds the message while it runs (`Hold`), so that its call
+//! has one message, whose counts add the groups' changes.
 //!
 //! `r8_inform()` signals every call's message; one that no handler takes
 //! prints or is counted under the throttle of R's top-level command
@@ -33,6 +33,7 @@ use std::ffi::c_int;
 
 use extendr_api::prelude::*;
 use rtemis_r8::diagnostic::conversions::{Conversions, Subject, Throttle};
+use rtemis_r8::diagnostic::rules_dropped::RulesDropped;
 use rtemis_r8::diagnostic::{Kind, Severity};
 use rtemis_r8::problem::RSyntax;
 use rtemis_r8::validate::Change;
@@ -57,11 +58,26 @@ struct Messages {
     /// The changes whose record R builds a condition for, which
     /// `r8_conversion_keep()` keeps.
     building: Option<(Conversions, bool)>,
+    /// The functions whose message of the rules a result leaves the command
+    /// printed.
+    rules_printed: Vec<String>,
+    /// The calls of the rules a result leaves that the command counted, by
+    /// function, in the order of their first call.
+    rules_counted: Vec<(String, u64)>,
+}
+
+impl Messages {
+    /// Whether the command has printed no message of R8.
+    fn printed_none(&self) -> bool {
+        self.throttle.is_empty() && self.rules_printed.is_empty() && self.rules_counted.is_empty()
+    }
 }
 
 thread_local! {
     // R calls these functions on one thread.
     static PENDING: RefCell<Conversions> = RefCell::new(Conversions::default());
+    /// The rules that the call's result leaves (`note_rules()`).
+    static RULES: RefCell<Option<RulesDropped>> = const { RefCell::new(None) };
     static HELD: Cell<u32> = const { Cell::new(0) };
     static MESSAGES: RefCell<Messages> = RefCell::new(Messages::default());
     static MODE: Cell<i32> = const { Cell::new(0) };
@@ -117,33 +133,45 @@ pub(crate) fn note(subject: Subject, mut changes: Vec<Change>) {
     }
 }
 
+/// Notes the rules that the result of the running call leaves, for the
+/// call's message of the kind `rules` (`rules_dropped`), which the C routine
+/// that ends the call raises as it raises the changes; `verbosity = 0` adds
+/// none. spec: R8/class-system#a-tables-own-rules
+pub(crate) fn note_rules(r: RulesDropped) {
+    if r.is_empty() || MODE.with(Cell::get) == SILENT {
+        return;
+    }
+    RULES.with(|p| *p.borrow_mut() = Some(r));
+}
+
+/// Whether the call noted rules that its result leaves.
+fn rules_pending() -> bool {
+    RULES.with(|p| p.borrow().is_some())
+}
+
 /// Enters the mode `mode` for the changes that the routines of the running
 /// call add, 1 the changes that a permission argument asked for, 2 none, and
 /// 0 every change, and the permission arguments of its validation
-/// ([`options()`]). Within another call's, the stricter mode and each
-/// permission of either hold.
-///
-/// @param mode Integer: The mode.
-/// @param reorder_levels,round_to_microsecond,remove_attributes,drop_members
-///   Logical: The permissions.
-/// @param sort_names Logical: Whether the names of a `type_btree_map()` given
-///   in another order are sorted (`names_sorted`), as `r8conform()` sorts
-///   them, or refused (`names_order`).
-/// @return Integer: The state before, which `r8_conversion_leave()` restores.
-/// @keywords internal
-/// @noRd
-#[extendr]
-fn r8_conversion_enter(
-    mode: i32,
-    reorder_levels: bool,
-    round_to_microsecond: bool,
-    remove_attributes: bool,
-    drop_members: bool,
-    sort_names: bool,
-) -> i32 {
+/// ([`options()`]), each nonzero where given: `reorder_levels`,
+/// `round_to_microsecond`, `remove_attributes`, `drop_members`, and
+/// `sort_names`, the sort of a `type_btree_map()`'s names by `r8conform()`
+/// (`names_sorted`). Within another call's, the stricter mode and each
+/// permission of either hold. Returns the state before, which
+/// [`r8_conversion_leave()`] restores. C calls it (`r8_c_enter()` in
+/// `view.c`), so that the entry of each call of R8 costs one `.Call()`.
+/// spec: R8/class-system#validation
+#[unsafe(no_mangle)]
+pub extern "C" fn r8_conversion_enter(
+    mode: c_int,
+    reorder_levels: c_int,
+    round_to_microsecond: c_int,
+    remove_attributes: c_int,
+    drop_members: c_int,
+    sort_names: c_int,
+) -> c_int {
     let before = MODE.with(Cell::get);
     let permit = PERMIT.with(Cell::get);
-    let bit = |on: bool, b: i32| if on { b } else { 0 };
+    let bit = |on: c_int, b: i32| if on != 0 { b } else { 0 };
     MODE.with(|m| m.set(before.max(mode)));
     PERMIT.with(|p| {
         p.set(
@@ -158,14 +186,9 @@ fn r8_conversion_enter(
     before | permit << 2
 }
 
-/// Restores the state `state` that `r8_conversion_enter()` returned.
-///
-/// @param state Integer: The state.
-/// @return `NULL`.
-/// @keywords internal
-/// @noRd
-#[extendr]
-fn r8_conversion_leave(state: i32) {
+/// Restores the state `state` that [`r8_conversion_enter()`] returned.
+#[unsafe(no_mangle)]
+pub extern "C" fn r8_conversion_leave(state: c_int) {
     MODE.with(|m| m.set(state & 3));
     PERMIT.with(|p| p.set(state >> 2));
 }
@@ -214,7 +237,7 @@ impl Drop for Hold {
 #[unsafe(no_mangle)]
 pub extern "C" fn r8_conversion_pending() -> c_int {
     let held = HELD.with(Cell::get) > 0;
-    c_int::from(!held && PENDING.with(|p| !p.borrow().is_empty()))
+    c_int::from(!held && (PENDING.with(|p| !p.borrow().is_empty()) || rules_pending()))
 }
 
 /// Whether the call has changes, no hold, and each of its changes printed by
@@ -222,7 +245,8 @@ pub extern "C" fn r8_conversion_pending() -> c_int {
 /// (`r8_conversion_count()`).
 #[unsafe(no_mangle)]
 pub extern "C" fn r8_conversion_repeated() -> c_int {
-    if HELD.with(Cell::get) > 0 {
+    // A call that noted rules raises its message by R, which counts it.
+    if HELD.with(Cell::get) > 0 || rules_pending() {
         return 0;
     }
     PENDING.with(|p| {
@@ -237,6 +261,7 @@ pub extern "C" fn r8_conversion_repeated() -> c_int {
 #[unsafe(no_mangle)]
 pub extern "C" fn r8_conversion_clear() {
     PENDING.with(|p| *p.borrow_mut() = Conversions::default());
+    RULES.with(|p| *p.borrow_mut() = None);
 }
 
 /// Counts the call's changes, which it clears, in the throttle of R's
@@ -334,7 +359,7 @@ fn r8_conversion_keep(cond: Robj) {
 fn r8_conversion_unhandled(cond: Robj) -> i32 {
     MESSAGES.with(|m| {
         let m = &mut *m.borrow_mut();
-        let first = m.throttle.is_empty();
+        let first = m.printed_none();
         match m.kept.iter().find(|(_, _, k)| same(k, &cond)) {
             Some((c, _, _)) => match m.throttle.print(c) {
                 false => 0,
@@ -373,11 +398,80 @@ fn r8_conversion_end() -> Robj {
 #[extendr]
 fn r8_conversion_drop() {
     PENDING.with(|p| *p.borrow_mut() = Conversions::default());
+    RULES.with(|p| *p.borrow_mut() = None);
+}
+
+/// The record of the message of the rules that the call's result leaves,
+/// which it clears (`rules_dropped`), or `NULL`.
+///
+/// @return A list, the record, or `NULL`.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_rules_take() -> Robj {
+    if HELD.with(Cell::get) > 0 {
+        return ().into();
+    }
+    match RULES.with(|p| p.borrow_mut().take()) {
+        Some(r) => match r.record(&RSyntax) {
+            Some(d) => crate::diagnostic::record_r(&d).into(),
+            None => ().into(),
+        },
+        None => ().into(),
+    }
+}
+
+/// Whether R prints the message of the rules that a call of `fun` left,
+/// which no handler took, as `r8_conversion_unhandled()` answers: 0 when the
+/// command has printed a message of the rules of `fun`, and counts the call;
+/// 1 when it prints; 2 when it prints the command's first message.
+///
+/// @param fun Character: The qualified name of the call's function.
+/// @return An integer.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_rules_unhandled(fun: &str) -> i32 {
+    MESSAGES.with(|m| {
+        let m = &mut *m.borrow_mut();
+        let first = m.printed_none();
+        if m.rules_printed.iter().any(|f| f == fun) {
+            match m.rules_counted.iter_mut().find(|(f, _)| f == fun) {
+                Some((_, n)) => *n += 1,
+                None => m.rules_counted.push((fun.to_string(), 1)),
+            }
+            return 0;
+        }
+        m.rules_printed.push(fun.to_string());
+        if first { 2 } else { 1 }
+    })
+}
+
+/// Ends R's top-level command for the messages of rules: the record of the
+/// message of its counted calls (`rules_dropped_repeated`), or `NULL`; the
+/// state starts empty for the next command.
+///
+/// @return A list, the record, or `NULL`.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_rules_end() -> Robj {
+    MESSAGES.with(|m| {
+        let mut m = m.borrow_mut();
+        m.rules_printed.clear();
+        let counted = std::mem::take(&mut m.rules_counted);
+        match rtemis_r8::diagnostic::rules_dropped::repeated(&counted, &RSyntax) {
+            Some(d) => crate::diagnostic::record_r(&d).into(),
+            None => ().into(),
+        }
+    })
 }
 
 /// The changes of a call as a data frame, one row for each: `subject`, the
-/// type or function, `returned`, `path` (empty for the value itself), `code`,
-/// `count` (`NA` for a factor's levels), `from`, and `to`.
+/// type or function, `returned`, `path`, the JSON Pointer of the value
+/// changed, and `where`, its path as R writes it, as a problem's columns state
+/// them (both empty for the value itself), `code`, `count` (`NA` for a change
+/// of no items, such as a factor's levels), `from`, and `to`.
 fn changes_frame(c: &Conversions) -> Robj {
     let rows = c.rows(&RSyntax);
     let col = |f: &dyn Fn(&rtemis_r8::diagnostic::conversions::Row) -> String| -> Robj {
@@ -393,11 +487,14 @@ fn changes_frame(c: &Conversions) -> Robj {
         .map(|r| r.count.map_or(Rfloat::na(), |n| Rfloat::from(n as f64)))
         .collect::<Doubles>()
         .into();
-    let names = ["subject", "returned", "path", "code", "count", "from", "to"];
+    let names = [
+        "subject", "returned", "path", "where", "code", "count", "from", "to",
+    ];
     let values = [
         col(&|r| r.subject.clone()),
         returned,
-        col(&|r| r.path.clone()),
+        col(&|r| rtemis_r8::problem::pointer(&r.segments)),
+        col(&|r| rtemis_r8::problem::r::r_path(&r.segments)),
         col(&|r| r.code.to_string()),
         count,
         col(&|r| r.from.clone()),
@@ -414,12 +511,13 @@ fn changes_frame(c: &Conversions) -> Robj {
 
 extendr_module! {
     mod conversion;
-    fn r8_conversion_enter;
-    fn r8_conversion_leave;
     fn r8_conversion_classes;
     fn r8_conversion_take;
     fn r8_conversion_keep;
     fn r8_conversion_unhandled;
     fn r8_conversion_end;
     fn r8_conversion_drop;
+    fn r8_rules_take;
+    fn r8_rules_unhandled;
+    fn r8_rules_end;
 }

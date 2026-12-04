@@ -84,18 +84,20 @@ printed <- function(expr) {
   )
 }
 
-# Ends the current command for the messages of conversions, as R8's task
-# callback does when a top-level command completes, which a test run reaches
-# only when it ends: the text of the message of the calls that the command
-# counted, or `NULL` without one. The callback is removed.
+# Ends the current command for the messages of conversions and of rules, as
+# R8's task callback does when a top-level command completes, which a test run
+# reaches only when it ends: the text of the messages of the calls that the
+# command counted, or `NULL` without one. The callback is removed.
 command_end <- function() {
   said <- NULL
+  take <- function(m) {
+    said <<- c(said, conditionMessage(m))
+    invokeRestart("muffleMessage")
+  }
   withCallingHandlers(
     R8:::r8_command_end(),
-    r8_conversion = function(m) {
-      said <<- conditionMessage(m)
-      invokeRestart("muffleMessage")
-    }
+    r8_conversion = take,
+    r8_rules = take
   )
   removeTaskCallback(R8:::R8_COMMAND_END)
   said

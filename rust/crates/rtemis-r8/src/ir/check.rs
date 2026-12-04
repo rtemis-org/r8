@@ -53,6 +53,79 @@ pub fn report(qname: &str, errors: &[DeclError]) -> String {
     out
 }
 
+/// The problems of the rules `rules` as a set, each with the position of its
+/// rule and at its place under `path`: an invariant or a condition that nests
+/// deeper than [`MAX_NESTING`], which ends the check; two rules of one ID; a
+/// rule without an ID that repeats an earlier one; and a blank message. The
+/// rules of a declaration and the rules of a table value share it.
+/// spec: R8/class-system#declaration-checks
+pub fn rule_set(rules: &[RuleDef], path: &str) -> Vec<(usize, DeclError)> {
+    let mut out = Vec::new();
+    let mut report = |i: usize, code: &'static str, at: String, message: String| {
+        out.push((
+            i,
+            DeclError {
+                code,
+                path: at,
+                message,
+            },
+        ))
+    };
+    for (i, r) in rules.iter().enumerate() {
+        for (l, name) in [(Some(&r.invariant), "invariant"), (r.when.as_ref(), "when")] {
+            if l.is_some_and(|l| !logic_fits(l, MAX_NESTING)) {
+                report(
+                    i,
+                    "too_deep",
+                    format!("{path}/{i}/{name}"),
+                    format!(
+                        "a field type and an expression nest at most {MAX_NESTING} levels deep"
+                    ),
+                );
+                return out;
+            }
+        }
+    }
+    let mut seen = HashSet::new();
+    for (i, r) in rules.iter().enumerate() {
+        if let Some(id) = &r.id
+            && !seen.insert(id.as_str())
+        {
+            report(
+                i,
+                "duplicate_rule",
+                format!("{path}/{i}/id"),
+                format!("duplicate rule ID `{id}`"),
+            );
+        }
+    }
+    // The same rule declared twice without an ID.
+    for (i, r) in rules.iter().enumerate().filter(|(_, r)| r.id.is_none()) {
+        if rules[..i]
+            .iter()
+            .any(|p| p.id.is_none() && p.invariant == r.invariant && p.when == r.when)
+        {
+            report(
+                i,
+                "duplicate_rule",
+                format!("{path}/{i}"),
+                "the rule repeats an earlier rule without an ID".to_string(),
+            );
+        }
+    }
+    for (i, r) in rules.iter().enumerate() {
+        if r.message.as_deref().is_some_and(|m| m.trim().is_empty()) {
+            report(
+                i,
+                "rule_message_empty",
+                format!("{path}/{i}/message"),
+                "the rule's message is blank".to_string(),
+            );
+        }
+    }
+    out
+}
+
 /// Where a list of fields stands, which decides the members a field takes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum FieldsAt {
@@ -336,9 +409,6 @@ impl Checker<'_> {
         }
     }
 
-    /// Checks rules in the scope of `scope`: distinct IDs, distinct rules
-    /// without IDs, a message that is not blank, and an invariant and
-    /// condition that compile against the scope.
     /// Reports a field type or an expression that nests too deep.
     fn too_deep(&mut self, path: &str) {
         self.report(
@@ -348,44 +418,17 @@ impl Checker<'_> {
         );
     }
 
+    /// Checks rules in the scope of `scope`: the rules as a set
+    /// ([`rule_set`]), and an invariant and condition that compile against the
+    /// scope, over the rows of a table where `rows` holds.
     fn rules(&mut self, rules: &[RuleDef], scope: &[FieldDef], rows: bool, path: &str) {
-        for (i, r) in rules.iter().enumerate() {
-            for (l, name) in [(Some(&r.invariant), "invariant"), (r.when.as_ref(), "when")] {
-                if l.is_some_and(|l| !logic_fits(l, MAX_NESTING)) {
-                    self.too_deep(&format!("{path}/{i}/{name}"));
-                    return;
-                }
-            }
-        }
-        self.unique(
-            rules
-                .iter()
-                .enumerate()
-                .filter_map(|(i, r)| Some((r.id.as_ref()?.as_str(), format!("{path}/{i}/id")))),
-            "rule ID",
-            "duplicate_rule",
-        );
-        // The same rule declared twice without an ID.
-        for (i, r) in rules.iter().enumerate().filter(|(_, r)| r.id.is_none()) {
-            if let Some(j) = rules[..i]
-                .iter()
-                .position(|p| p.id.is_none() && p.invariant == r.invariant && p.when == r.when)
-            {
-                self.report(
-                    "duplicate_rule",
-                    &format!("{path}/{i}"),
-                    format!("rule {i} repeats rule {j}"),
-                );
-            }
+        let set = rule_set(rules, path);
+        let deep = set.iter().any(|(_, e)| e.code == "too_deep");
+        self.errors.extend(set.into_iter().map(|(_, e)| e));
+        if deep {
+            return;
         }
         for (i, r) in rules.iter().enumerate() {
-            if r.message.as_deref().is_some_and(|m| m.trim().is_empty()) {
-                self.report(
-                    "rule_message_empty",
-                    &format!("{path}/{i}/message"),
-                    format!("rule {i} has a blank message"),
-                );
-            }
             let errors = if rows {
                 RowRule::compile(r, &scope, self.doc).err()
             } else {

@@ -62,7 +62,8 @@ impl Entry {
 
 use Kind::{
     Argument, Called, CodecMissing, Compiled, Conversion, Declaration, Dispatch, File, Internal,
-    Operation, OtherDeclaration, OtherDeclarationDispatch, Panic, Result, Stale, Type, Value,
+    Operation, OtherDeclaration, OtherDeclarationDispatch, Panic, Result, Rules, Stale, Type,
+    Value,
 };
 
 const fn error(code: &'static str, kind: Kind) -> Entry {
@@ -348,6 +349,8 @@ pub static ENTRIES: &[Entry] = &[
     record("sort_of_table", Operation, Severity::Error),
     record("subset_of_table", Operation, Severity::Error),
     record("cells_set_of_table", Operation, Severity::Error),
+    record("column_added_by_write", Operation, Severity::Error),
+    record("column_removed_by_write", Operation, Severity::Error),
     record("drop_of_table", Operation, Severity::Error),
     record("at_of_value", Operation, Severity::Error),
     record("attr_set_of_value", Operation, Severity::Error),
@@ -393,6 +396,7 @@ pub static ENTRIES: &[Entry] = &[
     record("bind_type", Value, Severity::Error),
     record("bind_columns", Value, Severity::Error),
     record("bind_column", Value, Severity::Error),
+    record("bind_rules", Value, Severity::Error),
     record("row_limit", Value, Severity::Error),
     record("rename_count", Argument, Severity::Error),
     record("column_name_invalid", Argument, Severity::Error),
@@ -403,6 +407,7 @@ pub static ENTRIES: &[Entry] = &[
     record("source_name_blank", Argument, Severity::Error),
     record("column_of", Argument, Severity::Error),
     record("key_unread", Argument, Severity::Error),
+    record("table_has_rules", Argument, Severity::Error),
     record("object_altered", Value, Severity::Error),
     record("too_deep", Value, Severity::Error),
     record("internal", Internal, Severity::Error),
@@ -410,6 +415,8 @@ pub static ENTRIES: &[Entry] = &[
     record("declaration_leaves_stale", Stale, Severity::Warning),
     record("converted", Conversion, Severity::Info),
     record("converted_repeated", Conversion, Severity::Info),
+    record("rules_dropped", Rules, Severity::Info),
+    record("rules_dropped_repeated", Rules, Severity::Info),
     record("updated", OtherDeclaration, Severity::Info),
 ];
 
@@ -459,6 +466,8 @@ pub static RECORD_KEYS: &[(&str, &[&str])] = &[
     ("sort_of_table", &["sort_of_table"]),
     ("subset_of_table", &["subset_of_table"]),
     ("cells_set_of_table", &["cells_set_of_table"]),
+    ("column_added_by_write", &["column_added_by_write"]),
+    ("column_removed_by_write", &["column_removed_by_write"]),
     ("drop_of_table", &["drop_of_table"]),
     ("at_of_value", &["at_of_value"]),
     ("attr_set_of_value", &["attr_set_of_value"]),

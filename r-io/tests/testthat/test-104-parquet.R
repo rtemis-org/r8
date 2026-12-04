@@ -13,7 +13,7 @@ test_that("a Parquet file of arrow reads as the types it stores", {
     columns = list(d = R8::type_option(R8::type_double(nan = TRUE))),
     open = TRUE
   )
-  x <- r8read_table(fixture("arrow_zstd.parquet"), t)
+  x <- r8read_table(fixture("arrow_zstd.parquet"), t, verbosity = 0L)
   expect_s3_class(x, "r8_table")
   df <- R8::r8to_data_frame(x)
   expect_identical(df$i, c(1L, NA, 3L))
@@ -33,7 +33,8 @@ test_that("a Parquet file of arrow reads as the types it stores", {
   ny <- r8read_table(
     fixture("arrow_zstd.parquet"),
     t,
-    time_zone = "America/New_York"
+    time_zone = "America/New_York",
+    verbosity = 0L
   )
   expect_identical(R8::r8to_data_frame(ny)$naive[[1L]], ts + 5 * 3600)
 })
@@ -62,7 +63,8 @@ test_that("a value of another type is reported by its text and recoded", {
     fixture("arrow_zstd.parquet"),
     T,
     recode_in = list(d = c("1.5" = 2L), dec = c("1.25" = 1L)),
-    na_strings_in = list(d = "NaN")
+    na_strings_in = list(d = "NaN"),
+    verbosity = 0L
   )
   expect_identical(x$d, c(2L, NA, NA))
   expect_identical(x$dec, c(1L, NA, 3L))
@@ -71,7 +73,10 @@ test_that("a value of another type is reported by its text and recoded", {
 })
 
 test_that("decimals and clock readings of duckdb read", {
-  df <- R8::r8to_data_frame(r8read_table(fixture("duck_flat.parquet")))
+  df <- R8::r8to_data_frame(r8read_table(
+    fixture("duck_flat.parquet"),
+    verbosity = 0L
+  ))
   expect_identical(df$dec, c(2.5, -0.01))
   expect_identical(df$d0, c(7L, NA))
   expect_identical(
@@ -120,7 +125,7 @@ test_that("a CSV date-time without an offset is the clock reading of the zone", 
     "2024-06-01 08:15:00",
     "2024-03-10 02:30:00"
   )
-  utc <- r8read_table(f)$at
+  utc <- r8read_table(f, verbosity = 0L)$at
   expect_identical(
     utc,
     as.POSIXct(c("2024-06-01 08:15:00", "2024-03-10 02:30:00"), tz = "UTC")
@@ -166,9 +171,12 @@ test_that("a string of a Parquet file is a text, and its nulls are missing", {
   f <- tempfile(fileext = ".parquet")
   on.exit(unlink(f))
   write(data.frame(s = c("", "NA", NA, "NULL", "x")), f)
-  expect_identical(r8read_table(f)$s, c("", "NA", NA, "NULL", "x"))
   expect_identical(
-    r8read_table(f, na_strings = c("", "NA", "NULL"))$s,
+    r8read_table(f, verbosity = 0L)$s,
+    c("", "NA", NA, "NULL", "x")
+  )
+  expect_identical(
+    r8read_table(f, na_strings = c("", "NA", "NULL"), verbosity = 0L)$s,
     c("", "NA", NA, NA, "x")
   )
 })

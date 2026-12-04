@@ -12,7 +12,9 @@
 # R8's functions and on a typed function's parameter `verbosity` signals
 # nothing. A call that converts to a type it names makes the changes that the
 # type determines without a message, and states those of `reorder_levels` and
-# `round_to_microsecond`, which the refusals they lift suggest.
+# `round_to_microsecond`, which the refusals they lift suggest. Each function
+# of conversion refuses a `verbosity` or a permission of another kind, by its
+# name.
 # spec: R8/class-system#validation
 
 cm_types <- function(ns) {
@@ -273,9 +275,10 @@ test_that("the condition of a call's message carries its changes as data", {
   expect_s3_class(ch, "data.frame")
   expect_identical(
     names(ch),
-    c("subject", "returned", "path", "code", "count", "from", "to")
+    c("subject", "returned", "path", "where", "code", "count", "from", "to")
   )
-  expect_identical(ch[["path"]], c("`a`", "`b`", "`d`"))
+  expect_identical(ch[["path"]], c("/a", "/b", "/d"))
+  expect_identical(ch[["where"]], c("a", "b", "d"))
   expect_identical(
     ch[["code"]],
     c("stored_as_integer", "stored_as_integer", "stored_as_double")
@@ -350,6 +353,49 @@ test_that("verbosity is a count", {
       info = format(bad)
     )
   }
+})
+
+test_that("each function of conversion refuses a verbosity or a permission of another kind, by its name", {
+  t <- vb_types("vb5f")
+  tb <- r8convert(vb_frame(), t[["Tb"]])
+  w <- list(a = 1L, b = 2L, c = 3L, d = 1)
+  calls <- list(
+    r8set = function(...) r8set(tb, list(k = 3:4), ...),
+    r8to_raven = function(...) r8to_raven(vb_frame(), ...),
+    r8convert = function(...) r8convert(vb_frame(), t[["Tb"]], ...),
+    r8conform = function(...) r8conform(w, t[["W"]], ...),
+    r8update = function(...) r8update(do.call(t[["W"]], w), ...),
+    r8resolve = function(...) r8resolve(t[["D"]](), context = list(n = 3L), ...)
+  )
+  checked <- c(
+    "verbosity",
+    "reorder_levels",
+    "round_to_microsecond",
+    "remove_attributes",
+    "drop_members"
+  )
+  n <- 0L
+  for (f in names(calls)) {
+    for (a in intersect(checked, names(formals(get(f))))) {
+      bad <- if (a == "verbosity") {
+        list(-1, NA)
+      } else {
+        list(NA, "yes", c(TRUE, FALSE))
+      }
+      for (b in bad) {
+        err <- expect_error(
+          do.call(calls[[f]], stats::setNames(list(b), a)),
+          class = "r8_error",
+          info = paste(f, a, format(b))
+        )
+        expect_match(conditionMessage(err), a, fixed = TRUE, info = paste(f, a))
+        n <- n + 1L
+      }
+    }
+  }
+  # verbosity on six functions, the two permissions on four, and the two of
+  # r8conform() alone.
+  expect_identical(n, 6L * 2L + 8L * 3L + 2L * 3L)
 })
 
 test_that("a conversion to a type that the call names makes the changes the type determines silently", {

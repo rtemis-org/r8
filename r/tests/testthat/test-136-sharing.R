@@ -153,7 +153,7 @@ test_that("a data.table given is copied, and one made from a read changes no val
   t <- sharing_types("sh4")
   plain <- function() data.frame(a = 1:100 + 0, b = rep("z", 100L))
   dt <- data.table::as.data.table(plain())
-  w <- t[["W"]](tab = dt)
+  w <- converted(t[["W"]](tab = dt))
   set(dt, 1L, "a", -1)
   set(dt, 2L, "b", "changed")
   data.table::setorderv(dt, "a", -1L)
@@ -243,7 +243,7 @@ test_that("a data.table of host_class() is held, and read, by reference", {
   expect_identical(dt$a[1L], -1)
   # A table field stores a data frame, whatever class it was given.
   t <- sharing_types("sh10")
-  w <- t[["W"]](tab = data.table::data.table(a = runif(10), b = "x"))
+  w <- converted(t[["W"]](tab = data.table::data.table(a = runif(10), b = "x")))
   expect_s3_class(w$tab, "data.frame", exact = TRUE)
 })
 
@@ -379,7 +379,7 @@ test_that("a date-time vector is shared, and read in the zone of its type", {
   expect_identical(unserialize(serialize(v, NULL)), v)
   skip_if_not_installed("data.table")
   dt <- data.table::data.table(t = t)
-  w <- V(t = t, tab = dt)
+  w <- converted(V(t = t, tab = dt))
   first <- as.numeric(w$tab$t[1L])
   data.table::set(dt, 1L, "t", t[2L])
   expect_identical(as.numeric(w$tab$t[1L]), first)

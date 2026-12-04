@@ -9,9 +9,9 @@ calc(expr, type = NULL)
 \arguments{
 \item{expr}{Expression: The expression, over the columns of a table.}
 
-\item{type}{Optional \code{r8_field_type}: \code{type_double(infinite = TRUE)}, with no
-bounds, or \code{type_option()} of it. A computed column of doubles admits
-infinite values and NaN.}
+\item{type}{Optional \code{r8_field_type}: The column type of the computed column,
+as \code{\link[=r8columns]{r8columns()}} lists column types: a scalar type, a factor type, or
+\code{type_option()} of one.}
 }
 \value{
 An \code{r8_calc}.
@@ -74,6 +74,17 @@ raises the error of a direct call, and an error or a refused result of the
 body is the error that a direct call raises. An R error or an interrupt
 inside the body continues as itself. A rule and a computed field call no
 function.
+}
+
+\section{Types}{
+
+A computed column takes the type of its kind that admits every value of the
+kind: \code{type_option()} of \code{type_logical()}, \code{type_integer()},
+\code{type_double(infinite = TRUE, nan = TRUE)}, \code{type_character()},
+\code{type_date()}, or \code{type_posixct()}. \code{type} gives it another column type,
+against which its cells are checked as a column written to a table is, and
+which the table stores: \code{calc(weight / height^2, type = type_double(min = 0))}. A column that the table's type declares takes its declaration, and a
+\code{type} other than the declaration's is refused (\code{calc_type_declared}).
 }
 
 \examples{

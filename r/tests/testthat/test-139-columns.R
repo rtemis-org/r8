@@ -104,7 +104,7 @@ test_that("r8drop() gives a table without columns", {
   P <- patients("col2")
   p <- P(weight = 60, height = 1.6, extra = 1)
   expect_s3_class(r8drop(p, "extra"), "col2::Patients")
-  q <- r8drop(p, "height")
+  expect_message(q <- r8drop(p, "height"), class = "r8_rules")
   expect_s3_class(q, "R8::Raven")
   expect_identical(r8columns(q)$unit, c("kg", NA))
 })

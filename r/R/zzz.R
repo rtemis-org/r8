@@ -285,11 +285,19 @@ r8convert <- function(
   if (!inherits(type, "r8_type")) {
     refuse_argument("type", type, "type")
   }
-  verbosity <- verbosity_of(verbosity)
   check_flag(reorder_levels, "reorder_levels")
   check_flag(round_to_microsecond, "round_to_microsecond")
-  mode <- conversion_enter(verbosity)
-  on.exit(conversion_leave(mode), add = TRUE)
+  mode <- .Call(
+    .r8_c_enter,
+    verbosity,
+    FALSE, # explicit
+    FALSE, # reorder_levels
+    FALSE, # round_to_microsecond
+    FALSE, # remove_attributes
+    FALSE, # drop_members
+    FALSE # sort_names
+  )
+  on.exit(.Call(.r8_c_leave, mode), add = TRUE)
   target <- attr(type, "r8_name")
   r8 <- is_value(x)
   if (r8) {
@@ -335,14 +343,18 @@ r8convert <- function(
     check_rownames(x)
     # R8's own conversion to the type named: explicit, under the permissions;
     # an impl of `From` above is the code of its package.
-    explicit <- conversion_enter(
+    explicit <- .Call(
+      .r8_c_enter,
       verbosity,
-      explicit = TRUE,
-      reorder_levels = reorder_levels,
-      round_to_microsecond = round_to_microsecond
+      TRUE, # explicit
+      reorder_levels,
+      round_to_microsecond,
+      FALSE, # remove_attributes
+      FALSE, # drop_members
+      FALSE # sort_names
     )
     out <- table_new(target, given, type, verbosity)
-    conversion_leave(explicit)
+    .Call(.r8_c_leave, explicit)
     return(out)
   }
   r8_fail(
@@ -551,8 +563,10 @@ declare_conversion <- function(converter, source, fn, env) {
   assign(".r8_c_native", .r8_native[["native"]], envir = ns)
   assign(".r8_c_value", .r8_native[["value"]], envir = ns)
   assign(".r8_c_previewing", .r8_native[["previewing"]], envir = ns)
-  assign(".r8_c_unheard", .r8_native[["unheard"]], envir = ns)
   assign(".r8_c_heard", .r8_native[["heard"]], envir = ns)
+  assign(".r8_c_enter", .r8_native[["enter"]], envir = ns)
+  assign(".r8_c_leave", .r8_native[["leave"]], envir = ns)
+  assign(".r8_c_inform", .r8_native[["inform"]], envir = ns)
   claim_namespace("R8", "R8")
   for (t in list(Display, Debug, Shape, PartialOrd, Print, Tabular, Table)) {
     register_trait(t, "R8")

@@ -59,7 +59,8 @@ declared <- function(x, qname = "type_table()") {
 #' @keywords internal
 #' @noRd
 check_flag <- function(x, arg) {
-  if (isTRUE(x) || isFALSE(x)) {
+  # The test of `isTRUE(x) || isFALSE(x)` in primitives alone.
+  if (is.logical(x) && length(x) == 1L && !is.na(x)) {
     return(x)
   }
   argument_value(x, arg, "flag")
@@ -295,9 +296,11 @@ type_posixct <- function(zone = NULL, round_to_microsecond = FALSE) {
 #' zone is not part of the type. A value of any zone is accepted with its
 #' instants and its `tzone` unchanged, or no `tzone` where the value has none.
 #' Equality and the hash compare the instants without the zone, and `rbind()`
-#' of open columns of two zones is refused, as it is for stated zones. In a
-#' dispatched position, a date-time type of any zone names the class
-#' `POSIXct`.
+#' of open columns of two zones is refused, as it is for stated zones. A
+#' [type_btree_map()] of open date-times is stored as one vector, so a list of
+#' date-times given for it keeps the zone of its items, and a list of items in
+#' two zones is refused (`zones_differ`). In a dispatched position, a
+#' date-time type of any zone names the class `POSIXct`.
 #'
 #' @param round_to_microsecond Logical: If TRUE, a date-time below the
 #'   microsecond is rounded to the nearest microsecond without a message, as
@@ -781,6 +784,15 @@ type_sparse_matrix <- function(type = type_double(), nrow = NULL, ncol = NULL) {
 #' and read the row's columns by name. With `of`, a table whose columns are
 #' the fields of a struct. [new_table_type()] declares a table type with a name,
 #' whose values are tables.
+#'
+#' A field of a table type stores a plain `data.frame`. A tibble, a grouped
+#' or rowwise tibble, a table that readr read, and a `data.table` are stored
+#' as a `data.frame` of their columns, with a message of the class
+#' `r8_conversion` (`stored_as_data_frame`) that names the groups or the key
+#' it drops; [r8conform()] makes the change without a message. Any other
+#' attribute, and a class of another kind of table, are refused
+#' (`r_attributes`). A field of `type_option(host_class("data.table"))` holds
+#' the object as given, unchecked ([host_class()]).
 #'
 #' @param columns Named list of fields or field types.
 #' @param open Logical: Accept columns the declaration does not name.

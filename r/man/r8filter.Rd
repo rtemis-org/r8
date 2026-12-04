@@ -7,7 +7,7 @@
 \usage{
 r8filter(x, rule, n_threads = NULL)
 
-r8select(x, columns)
+r8select(x, columns, verbosity = 1L)
 }
 \arguments{
 \item{x}{A value of a table.}
@@ -21,10 +21,14 @@ cores, at most 2 where \verb{R CMD check} limits the cores, and at most
 
 \item{columns}{Character: The columns, by name, each once; \code{x[, j]} takes
 positions.}
+
+\item{verbosity}{Integer [0, Inf): 0 writes no message and signals none, and 1
+the message of the rules of \code{x} that the result leaves (\code{rules_dropped}).}
 }
 \value{
 A value of the type of \code{x}. \code{r8select()} without a column that the type
-requires gives a \link{Raven}.
+requires gives a \link{Raven}, which keeps the declared types of the columns it
+keeps and the rules of the type whose columns remain.
 }
 \description{
 \code{r8filter()} gives the rows of a table, a value of a \code{\link[=new_table_type]{new_table_type()}}, where a \code{\link[=rule]{rule()}} is true,
@@ -59,6 +63,15 @@ the greatest cell of the row.
 A division by zero, \code{sqrt()} of a negative number, and \code{log()} of a number that is
 not positive are errors, unless another part decides the row: \code{x > 0 && log(x) > 1}
 is false where \code{x} is 0.
+}
+
+\section{Rules}{
+
+The result keeps the rules of \code{x} whose columns it keeps. A rule that reads a
+column that the result lacks is dropped, and one message names each such rule
+and the columns it reads (\code{rules_dropped}, of the condition class \code{r8_rules});
+\code{x[, j]} and \code{x[j]} write the same message. A filter and a sort keep every
+rule, since each row they keep satisfies it.
 }
 
 \examples{

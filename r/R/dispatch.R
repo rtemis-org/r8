@@ -341,21 +341,47 @@ dispatch_args <- function(args) {
 #' An impl on a host class is declared by the package of the generic or
 #' trait, or by the package that `package` names.
 #'
-#' @param class Character: The class name; or an S7 class object.
-#' @param package Character: The package that defines the class; `""` for an
-#'   S3 class of no package named and for an implicit class.
-#' @param system Character: The class system. `"s3"`: a name in an object's
+#' Most uses name the class alone: `host_class("tbl_df")` for a tibble,
+#' `host_class("data.table")`, or `host_class("lm")`. `package` and `system`
+#' are needed for an S4 class, and an S7 class is given as its class object.
+#'
+#' @section A field of an R class:
+#' A field of `type_option(host_class(class))` holds an object whose class
+#' vector contains `class`, unchanged: R8 neither checks its contents nor
+#' converts it, so a grouped tibble keeps its groups and a `data.table`
+#' its key and its reference semantics. The field is host-only: a document
+#' writes it as `null`, [r8equal()] compares it with [identical()], and
+#' [r8hash()] reads its place and not its contents. Since a document cannot carry it, the field is
+#' declared inside [type_option()], and `host_class()` outside one is
+#' refused (`host_outside_option`). [r8validate()] checks such an object
+#' against a table type where the code needs it. A field of [type_table()]
+#' checks each column and stores a plain `data.frame`, converting a tibble
+#' or a `data.table` with a message.
+#'
+#' @param class Character: The name of the class as `class(x)` lists it,
+#'   such as `"tbl_df"` for a tibble, not `"tibble"`; an object matches when
+#'   any element of its class vector is `class`, so `"data.frame"` also
+#'   matches a tibble and a `data.table`. Or an S7 class object, which names
+#'   its own class and package.
+#' @param package Character: The package that defines the class. Left out,
+#'   the class matches the same objects, since a field and a dispatched
+#'   position read the class vector alone; `package` decides which package
+#'   may declare an impl on the class (the package it names may, beside the
+#'   package of the generic or trait), and appears where R8 prints the class.
+#'   Required for an S4 class; not taken by an implicit class.
+#' @param system Character: The class system. Left out, an S3 class, or the
+#'   implicit class of one of the names below. `"s3"`: a name in an object's
 #'   `class` attribute. `"implicit"`: a name that `.class2()` derives from
 #'   an object without a class attribute, from its type and `dim` attribute:
 #'   `NULL`, `integer`, `double`, `numeric`, `character`, `logical`,
 #'   `complex`, `raw`, `list`, `function`, `matrix`, `array`,
 #'   `environment`, `name`, or `call`; a string naming one of these is
-#'   implicit. `"s4"`: a class defined with `methods::setClass()`, which
-#'   requires `package`; `r8register()` checks at load that the package
-#'   defines an S4 class of that name. `"s7"`: a class of `S7::new_class()`,
-#'   with `package` the package that defines it, or `""` for a class defined
-#'   outside a package; an S7 class object given as `class` names its own
-#'   name and package.
+#'   implicit, and `"s3"` given with one is refused. `"s4"`: a class defined
+#'   with `methods::setClass()`, which requires `package`; `r8register()`
+#'   checks at load that the package defines an S4 class of that name.
+#'   `"s7"`: a class of `S7::new_class()`, with `package` the package that
+#'   defines it, or `""` for a class defined outside a package; an S7 class
+#'   object given as `class` names its own name and package.
 #'
 #' @return An object of class `r8_host_class`, which is also a field type:
 #'   `type_option(host_class("lm"))` declares a field that holds an object whose
@@ -372,6 +398,13 @@ dispatch_args <- function(args) {
 #' shape_text(data.frame(a = 1:3))
 #' shape_text(diag(2))
 #' field(type_option(host_class("lm")), context = TRUE)
+#' # A field that holds a data frame of any class as given.
+#' Snapshot <- new_struct(
+#'   "Snapshot",
+#'   fields = list(data = type_option(host_class("data.frame")))
+#' )
+#' d <- data.frame(a = 1:3)
+#' identical(Snapshot(data = d)$data, d)
 #' options(op)
 #'
 #' @export

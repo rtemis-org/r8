@@ -454,7 +454,7 @@ draw_panels(Filter(Negate(is.null), c(
 )), ncol = 2L)
 ```
 
-`r8set()` of a vector and `r8rename()` give a new raven that shares every column of the old one (@fig-change). `r8set()` checks the new column: its length, and, for a column of doubles, that each cell is finite, since a raven's doubles are finite unless its type admits more. The peak memory of `r8set()` of a column of `r rows_text(R)` doubles is `r mib(m("set_column", "R8", metric = "rss_peak"))` and its R heap's peak `r mib(m("set_column", "R8", metric = "r_heap_peak"))`, against `r mib(R * 8)` for a copy of the column; that of `r8rename()` is `r mib(m("rename", "R8", metric = "rss_peak"))`. data.table changes its table in place.
+`r8set()` of a vector, a write `v$d1 <- z`, and `r8rename()` give a new raven that shares every column of the old one (@fig-change). `r8set()` checks the new column's length and gives it the type of its vector; a write checks the new cells against the type of the column they replace, which for a column of doubles of R's own type, one that admits every double and a missing cell, reads no cell. The peak memory of `r8set()` of a column of `r rows_text(R)` doubles is `r mib(m("set_column", "R8", metric = "rss_peak"))` and its R heap's peak `r mib(m("set_column", "R8", metric = "r_heap_peak"))`, against `r mib(R * 8)` for a copy of the column; that of `r8rename()` is `r mib(m("rename", "R8", metric = "rss_peak"))`. data.table changes its table in place.
 
 ## Interoperation with R
 

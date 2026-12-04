@@ -9,6 +9,7 @@ use super::calc::{Kind, integer, kind_of};
 use super::eval::{Scalar, unwrap_option};
 use super::fault::{Among, Fault, Shape};
 use super::ty::{Members, Ty, TypeLookup, VariantFields, members};
+use super::zones::{Decides, Supply, Zone, zone_of};
 use crate::access::{valid_date, valid_posixct};
 use crate::canonical::{date_days, datetime_micros};
 use crate::ir::{FieldDef, FieldType, Logic, Operator, ReturnType};
@@ -169,6 +170,14 @@ pub trait RowScope {
     fn column(&self, name: &str) -> Option<Result<(Cell, Option<String>), String>>;
     /// The names of the columns, in order.
     fn names(&self) -> Vec<String>;
+    /// The zone of the date-times that the column `name` holds, for a column
+    /// of `type_posixct_open()`: the zone that its value's host form states,
+    /// `None` where it is unset or where the form states none, as a JSON
+    /// document, written in UTC (`Access::datetime_zone()`).
+    /// spec: R8/raven#summaries
+    fn held_zone(&self, _name: &str) -> Zone {
+        None
+    }
 }
 
 impl<C: crate::ir::Column> RowScope for &[C] {
@@ -221,6 +230,9 @@ pub enum Expr {
         args: Vec<CallArg>,
         kind: Kind,
         at: usize,
+        /// For a return type of date-times, the zone that the calls give
+        /// ([`super::zones`]).
+        returns: Option<Supply>,
     },
     /// `is.null(x)`: a presence test, which does not count as a read.
     IsNull(Box<Expr>),
@@ -263,6 +275,9 @@ pub enum ArgValue {
         expr: Expr,
         /// The kind of its cells.
         kind: Kind,
+        /// For cells of date-times, their zone ([`super::zones`]); `None`
+        /// where it is unset, and for cells of another kind.
+        zone: Zone,
     },
     /// For a scalar parameter, a constant.
     Constant(Logic),
@@ -623,6 +638,43 @@ impl Compiler<'_> {
         }
     }
 
+    /// The type of the values of `if` of the types `a`, the values before,
+    /// and `b`: one type, a number of one unit, exact where both are, and a
+    /// string of a factor's label and a string; another pair is refused.
+    fn one_value_type(&mut self, a: &Ty, b: &Ty, path: &str) -> Ty {
+        match (a, b) {
+            (Ty::Json, _) | (_, Ty::Any | Ty::Json) => a.clone(),
+            (Ty::Number { .. }, Ty::Number { .. }) => {
+                let unit = self.same_unit(a, b, path, "if");
+                Ty::Number {
+                    unit,
+                    exact: exact_of(a) && exact_of(b),
+                }
+            }
+            (Ty::String, Ty::Factor { .. }) | (Ty::Factor { .. }, Ty::String) => Ty::String,
+            _ if std::mem::discriminant(a) == std::mem::discriminant(b) => a.clone(),
+            _ => {
+                self.error(
+                    "rule_type",
+                    path,
+                    Fault::wrong(Shape::Operand, "`if`", "gives", "values of one type")
+                        .found(format!("{} and {}", a.describe(), b.describe())),
+                );
+                a.clone()
+            }
+        }
+    }
+
+    /// The zone of the date-times that `e` gives ([`zone_of`]), over the
+    /// columns that the compiler has read.
+    fn zone_of(&self, e: &Expr, decides: Decides<'_>, stateable: bool) -> Result<Zone, Fault> {
+        let held = |k: usize| match self.names {
+            Names::Columns { columns, .. } => columns.held_zone(&self.cells[k].name),
+            Names::Fields(_) => None,
+        };
+        zone_of(e, &self.cells, &held, decides, stateable)
+    }
+
     fn comparable(&mut self, a: &Ty, b: &Ty, path: &str, op: &str) {
         let ok = matches!(
             (a, b),
@@ -841,12 +893,23 @@ impl Compiler<'_> {
         }
     }
 
-    /// Reads the string literals that are compared with a date or a date-time
-    /// as one: `at` is the operand of the other type.
-    fn read_dates(&mut self, parts: &mut [(Expr, Ty)], path: &str) {
+    /// Reads the string literals among the operands at the places that
+    /// `read_at` admits as a date or a date-time where one of them is a date
+    /// or a date-time: the operands of a comparison, and the values of `if`.
+    /// A literal so read supplies no zone (`rules::zones`). `met` names the
+    /// place in the refusal of a text that is no date or date-time.
+    fn read_dates(
+        &mut self,
+        parts: &mut [(Expr, Ty)],
+        path: &str,
+        read_at: &dyn Fn(usize) -> bool,
+        met: &str,
+    ) {
         let Some(of) = parts
             .iter()
-            .map(|(_, t)| t.clone())
+            .enumerate()
+            .filter(|(i, _)| read_at(*i))
+            .map(|(_, (_, t))| t.clone())
             .find(|t| matches!(t, Ty::Date | Ty::Posixct))
         else {
             return;
@@ -864,6 +927,9 @@ impl Compiler<'_> {
             }
         };
         for (i, (e, t)) in parts.iter_mut().enumerate() {
+            if !read_at(i) {
+                continue;
+            }
             let refused = match e {
                 Expr::Lit(Scalar::Str(text)) => match read(text) {
                     Some(v) => {
@@ -892,10 +958,10 @@ impl Compiler<'_> {
             };
             if let Some(text) = refused {
                 let (subject, form) = if of == Ty::Date {
-                    ("a text compared with a date", "a date, YYYY-MM-DD")
+                    (format!("a text {met} a date"), "a date, YYYY-MM-DD")
                 } else {
                     (
-                        "a text compared with a date-time",
+                        format!("a text {met} a date-time"),
                         "a date-time, YYYY-MM-DDTHH:MM:SSZ",
                     )
                 };
@@ -1319,9 +1385,24 @@ impl Compiler<'_> {
                     );
                 }
                 let kind = kind_of(&t, integer(&e, &self.cells));
+                // The cells of date-times take the zone of the operands
+                // that supply them, which the parameter's type of any zone
+                // takes unset where they supply two. spec: R8/raven#summaries
+                let zone = if kind == Kind::DateTime {
+                    match self.zone_of(&e, Decides::parameter(ty), false) {
+                        Ok(z) => z,
+                        Err(fault) => return self.error("rule_zone", &at, fault),
+                    }
+                } else {
+                    None
+                };
                 out.push(CallArg {
                     name: pname.into(),
-                    value: ArgValue::Cells { expr: e, kind },
+                    value: ArgValue::Cells {
+                        expr: e,
+                        kind,
+                        zone,
+                    },
                 });
             } else if scalar {
                 if !matches!(
@@ -1368,6 +1449,7 @@ impl Compiler<'_> {
                 args: out,
                 kind,
                 at,
+                returns: returned.and_then(Supply::declared),
             },
             ty,
         )
@@ -1682,13 +1764,19 @@ impl Compiler<'_> {
                         .found(format!("{} operands", args.len())),
                     );
                 }
-                let parts = self.operands(args, path);
+                let mut parts = self.operands(args, path);
+                let n = parts.len();
+                // The values are at the odd places and the last.
+                let value = |i: usize| i % 2 == 1 || i + 1 == n;
+                self.read_dates(&mut parts, path, &value, "that `if` gives beside");
                 let mut result = Ty::Any;
                 for (i, (_, t)) in parts.iter().enumerate() {
-                    if i % 2 == 0 && i + 1 < parts.len() {
+                    if !value(i) {
                         self.expect_bool(t, &format!("{path}/{i}"), "an `if` condition");
                     } else if result == Ty::Any {
                         result = t.clone();
+                    } else if *t != Ty::Any {
+                        result = self.one_value_type(&result, t, &format!("{path}/{i}"));
                     }
                 }
                 return (
@@ -1759,7 +1847,7 @@ impl Compiler<'_> {
             code,
             Op::Eq | Op::Ne | Op::Lt | Op::Le | Op::Gt | Op::Ge | Op::In
         ) {
-            self.read_dates(&mut parts, path);
+            self.read_dates(&mut parts, path, &|_| true, "compared with");
             self.labels(&parts, path);
         }
         let tys: Vec<Ty> = parts.iter().map(|(_, t)| t.clone()).collect();
@@ -2278,16 +2366,22 @@ pub struct Calc {
     pub rows: Rows,
     /// Its static type.
     pub ty: Ty,
+    /// For a column of date-times, their zone, fixed before any row is
+    /// evaluated ([`super::zones`]); `None` where it is unset, and for a
+    /// column of another kind.
+    pub zone: Zone,
 }
 
 /// Compiles an expression that computes a column of a table. A summary reads
-/// cells within aggregates only. The paths of errors are into the
-/// expression.
+/// cells within aggregates only. `stated` is the column type that the call
+/// states for the column, `calc(type = )`, which decides the zone of a
+/// column of date-times. The paths of errors are into the expression.
 pub fn compile_calc(
     logic: &Logic,
     columns: &dyn RowScope,
     lookup: &dyn TypeLookup,
     summary: bool,
+    stated: Option<&FieldType>,
 ) -> Result<Calc, Vec<RuleError>> {
     let mut c = compiler(
         Names::Columns {
@@ -2329,6 +2423,16 @@ pub fn compile_calc(
             );
         }
     }
+    // spec: R8/raven#summaries
+    let mut zone = None;
+    if c.errors.is_empty() && ty == Ty::Posixct {
+        match c.zone_of(&expr, Decides::stated(stated), true) {
+            Ok(z) => zone = z,
+            Err(fault) => {
+                c.error("rule_zone", "", fault);
+            }
+        }
+    }
     if c.errors.is_empty() {
         Ok(Calc {
             rows: Rows {
@@ -2338,6 +2442,7 @@ pub fn compile_calc(
                 aggregates: c.aggregates,
             },
             ty,
+            zone,
         })
     } else {
         Err(c.errors)

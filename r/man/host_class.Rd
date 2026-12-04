@@ -7,23 +7,32 @@
 host_class(class, package = "", system = c("s3", "s4", "implicit", "s7"))
 }
 \arguments{
-\item{class}{Character: The class name; or an S7 class object.}
+\item{class}{Character: The name of the class as \code{class(x)} lists it,
+such as \code{"tbl_df"} for a tibble, not \code{"tibble"}; an object matches when
+any element of its class vector is \code{class}, so \code{"data.frame"} also
+matches a tibble and a \code{data.table}. Or an S7 class object, which names
+its own class and package.}
 
-\item{package}{Character: The package that defines the class; \code{""} for an
-S3 class of no package named and for an implicit class.}
+\item{package}{Character: The package that defines the class. Left out,
+the class matches the same objects, since a field and a dispatched
+position read the class vector alone; \code{package} decides which package
+may declare an impl on the class (the package it names may, beside the
+package of the generic or trait), and appears where R8 prints the class.
+Required for an S4 class; not taken by an implicit class.}
 
-\item{system}{Character: The class system. \code{"s3"}: a name in an object's
+\item{system}{Character: The class system. Left out, an S3 class, or the
+implicit class of one of the names below. \code{"s3"}: a name in an object's
 \code{class} attribute. \code{"implicit"}: a name that \code{.class2()} derives from
 an object without a class attribute, from its type and \code{dim} attribute:
 \code{NULL}, \code{integer}, \code{double}, \code{numeric}, \code{character}, \code{logical},
 \code{complex}, \code{raw}, \code{list}, \code{function}, \code{matrix}, \code{array},
 \code{environment}, \code{name}, or \code{call}; a string naming one of these is
-implicit. \code{"s4"}: a class defined with \code{methods::setClass()}, which
-requires \code{package}; \code{r8register()} checks at load that the package
-defines an S4 class of that name. \code{"s7"}: a class of \code{S7::new_class()},
-with \code{package} the package that defines it, or \code{""} for a class defined
-outside a package; an S7 class object given as \code{class} names its own
-name and package.}
+implicit, and \code{"s3"} given with one is refused. \code{"s4"}: a class defined
+with \code{methods::setClass()}, which requires \code{package}; \code{r8register()}
+checks at load that the package defines an S4 class of that name.
+\code{"s7"}: a class of \code{S7::new_class()}, with \code{package} the package that
+defines it, or \code{""} for a class defined outside a package; an S7 class
+object given as \code{class} names its own name and package.}
 }
 \value{
 An object of class \code{r8_host_class}, which is also a field type:
@@ -59,7 +68,26 @@ type to write.
 
 An impl on a host class is declared by the package of the generic or
 trait, or by the package that \code{package} names.
+
+Most uses name the class alone: \code{host_class("tbl_df")} for a tibble,
+\code{host_class("data.table")}, or \code{host_class("lm")}. \code{package} and \code{system}
+are needed for an S4 class, and an S7 class is given as its class object.
 }
+\section{A field of an R class}{
+
+A field of \code{type_option(host_class(class))} holds an object whose class
+vector contains \code{class}, unchanged: R8 neither checks its contents nor
+converts it, so a grouped tibble keeps its groups and a \code{data.table}
+its key and its reference semantics. The field is host-only: a document
+writes it as \code{null}, \code{\link[=r8equal]{r8equal()}} compares it with \code{\link[=identical]{identical()}}, and
+\code{\link[=r8hash]{r8hash()}} reads its place and not its contents. Since a document cannot carry it, the field is
+declared inside \code{\link[=type_option]{type_option()}}, and \code{host_class()} outside one is
+refused (\code{host_outside_option}). \code{\link[=r8validate]{r8validate()}} checks such an object
+against a table type where the code needs it. A field of \code{\link[=type_table]{type_table()}}
+checks each column and stores a plain \code{data.frame}, converting a tibble
+or a \code{data.table} with a message.
+}
+
 \examples{
 op <- options(r8.namespace = "hosts")
 shape_text <- generic("shape_text", params(x))
@@ -70,6 +98,13 @@ implement(shape_text, type_matrix()) <- function(x) {
 shape_text(data.frame(a = 1:3))
 shape_text(diag(2))
 field(type_option(host_class("lm")), context = TRUE)
+# A field that holds a data frame of any class as given.
+Snapshot <- new_struct(
+  "Snapshot",
+  fields = list(data = type_option(host_class("data.frame")))
+)
+d <- data.frame(a = 1:3)
+identical(Snapshot(data = d)$data, d)
 options(op)
 
 }

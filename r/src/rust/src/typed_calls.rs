@@ -222,12 +222,6 @@ impl<'h> RFunctions<'h> {
             .map(|k| unsafe { VECTOR_ELT(self.columns, k as R_xlen_t) })
             .ok_or_else(|| format!("`{name}` is not a column of the table"))
     }
-
-    /// The time zone of the column `name`, for the cells of a date-time.
-    fn zone(&self, name: Option<&str>) -> Option<String> {
-        name.and_then(|z| self.column(z).ok())
-            .and_then(|c| string_elt(attr(c, crate::rview::sym_tzone()), 0).map(|s| s.into_owned()))
-    }
 }
 
 /// The cells of the vector `x` in the rows `rows`, with the attributes of `x`
@@ -291,9 +285,10 @@ unsafe fn copy_rows<T: Copy>(
     }
 }
 
-/// The cells of `data` in the rows `rows`, as an R vector; a date-time takes
-/// the time zone `zone`.
-fn cells_of(data: &Data, rows: &[u32], zone: Option<String>) -> Robj {
+/// The cells of `data` in the rows `rows`, as an R vector; a date-time is a
+/// `POSIXct` whose `tzone` is `zone`, the zone that the core fixed for the
+/// cells, `""` where it is unset. spec: R8/raven#summaries
+fn cells_of(data: &Data, rows: &[u32], zone: Option<&str>) -> Robj {
     let at = |r: &u32| *r as usize;
     match data {
         Data::Logical(v) => Logicals::from_values(rows.iter().map(|r| match v[at(r)] {
@@ -328,7 +323,7 @@ fn cells_of(data: &Data, rows: &[u32], zone: Option<String>) -> Robj {
             )
             .into();
             let _ = d.set_class(["POSIXct", "POSIXt"]);
-            let _ = d.set_attrib("tzone", zone.unwrap_or_else(|| "UTC".to_string()));
+            let _ = d.set_attrib("tzone", zone.unwrap_or(""));
             d
         }
     }
@@ -455,7 +450,7 @@ impl RFunctions<'_> {
                     let x = rows_of(self.column(name)?, rows)?;
                     unsafe { Robj::from_sexp(x) }
                 }
-                Argument::Cells { data, rows, zone } => cells_of(data, rows, self.zone(*zone)),
+                Argument::Cells { data, rows, zone } => cells_of(data, rows, *zone),
                 Argument::Constant(c) => constant_of(c)?,
             };
             names.push(p);
@@ -606,7 +601,7 @@ impl RFunctions<'_> {
                         rows_of(x, rows).map_err(|m| fail(k, m))?
                     }
                     (Given::Cells, Argument::Cells { data, rows, zone }) => {
-                        let v = cells_of(data, rows, self.zone(*zone));
+                        let v = cells_of(data, rows, *zone);
                         unsafe { SET_VECTOR_ELT(list, i as R_xlen_t, v.get()) };
                         continue;
                     }

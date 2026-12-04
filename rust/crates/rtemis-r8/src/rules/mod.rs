@@ -36,6 +36,7 @@ mod parallel;
 mod rows;
 pub mod text;
 mod ty;
+mod zones;
 
 use serde_json::Value;
 
@@ -342,6 +343,88 @@ pub enum Computed<A> {
     Value(A),
     /// A scalar, or an array from a vector or `levels()`.
     Scalar(Scalar),
+}
+
+/// The fields or columns that the rule `rule` reads, by name: those of its
+/// invariant, then those of its condition that the invariant does not read.
+pub fn rule_reads(rule: &RuleDef) -> Vec<String> {
+    let mut out = reads(&rule.invariant);
+    if let Some(w) = &rule.when {
+        for n in reads(w) {
+            if !out.contains(&n) {
+                out.push(n);
+            }
+        }
+    }
+    out
+}
+
+/// The rule `rule` with each field or column that it reads, among those that
+/// [`rule_reads`] names, under the name that `to` gives it, and the others as
+/// they are: the rule of a table after a rename, which holds on the same
+/// cells. Its ID, its message, and its mark of inheritance are kept; a message
+/// that names a renamed column names it as written. `None` where `to` renames
+/// none of the names that it reads, so that a caller shares the rule.
+/// spec: R8/class-system#a-tables-own-rules
+pub fn renamed(rule: &RuleDef, to: &dyn Fn(&str) -> Option<String>) -> Option<RuleDef> {
+    if !rule_reads(rule).iter().any(|n| to(n).is_some()) {
+        return None;
+    }
+    Some(RuleDef {
+        invariant: renamed_logic(&rule.invariant, to),
+        when: rule.when.as_ref().map(|w| renamed_logic(w, to)),
+        ..rule.clone()
+    })
+}
+
+/// The expression `logic` with each name that it reads as [`reads`] finds it
+/// under the name that `to` gives it: the head of a `var` path, and the first
+/// name of a `path`, other than the element `.x` of a quantifier.
+fn renamed_logic(
+    logic: &crate::ir::Logic,
+    to: &dyn Fn(&str) -> Option<String>,
+) -> crate::ir::Logic {
+    use crate::ir::{Logic, Operator};
+    let var = |p: &str| -> Option<String> {
+        let (head, rest) = match p.split_once('.') {
+            Some((h, r)) => (h, Some(r)),
+            None => (p, None),
+        };
+        if head.is_empty() {
+            return None;
+        }
+        to(head).map(|h| match rest {
+            Some(r) => format!("{h}.{r}"),
+            None => h,
+        })
+    };
+    match logic {
+        Logic::Var(p) => match var(p) {
+            Some(n) => Logic::Var(n.into()),
+            None => logic.clone(),
+        },
+        Logic::Call { op, single, args } => {
+            let first = args.first().and_then(Logic::as_str);
+            let name = match (op, first) {
+                (Operator::Var, Some(p)) => var(p),
+                (Operator::Path, Some(p)) if p != ".x" => to(p),
+                _ => None,
+            };
+            let args: Box<[Logic]> = match name {
+                Some(n) => std::iter::once(Logic::String(n.into()))
+                    .chain(args[1..].iter().cloned())
+                    .collect(),
+                None => args.iter().map(|a| renamed_logic(a, to)).collect(),
+            };
+            Logic::Call {
+                op: *op,
+                single: *single,
+                args,
+            }
+        }
+        Logic::Array(items) => Logic::Array(items.iter().map(|a| renamed_logic(a, to)).collect()),
+        _ => logic.clone(),
+    }
 }
 
 /// The fields a computed expression reads, by name, in the order the

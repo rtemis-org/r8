@@ -167,7 +167,8 @@ fn r8_qualified_names(namespace: &str, names: Vec<String>) -> Vec<String> {
 /// hold infinite values (`not_finite`) or NaN (`nan_value`), with the codes
 /// `codes` and the paths `paths`: what admits them, the flag in the type that
 /// `r8to_raven(x, types = )` gives each column (`context` `"raven"`), and
-/// `calc(type = )` for a computed column (`"calc"`); `None` where no problem
+/// the flag in the type of `calc(type = )` for a computed column (`"calc"`);
+/// `None` where no problem
 /// is of these. A raven's column given no type admits both, so a refusal in
 /// a raven comes from the type given, whose other parts the line keeps.
 /// spec: R8/raven#values
@@ -203,25 +204,22 @@ pub(crate) fn flags_closing(
     if columns.is_empty() {
         return None;
     }
-    let ty = |infinite: bool, nan: bool| match (infinite, nan) {
-        (true, true) => "type_double(infinite = TRUE, nan = TRUE)",
-        (true, false) => "type_double(infinite = TRUE)",
-        _ => "type_double(nan = TRUE)",
-    };
-    if context == "calc" {
-        let (infinite, nan) = columns
-            .iter()
-            .fold((false, false), |a, c| (a.0 | c.1, a.1 | c.2));
-        return Some(format!(
-            "calc(expr, type = {}) admits these values in a computed column",
-            ty(infinite, nan)
-        ));
-    }
     let flag = |infinite: bool, nan: bool| match (infinite, nan) {
         (true, true) => "`infinite = TRUE, nan = TRUE`",
         (true, false) => "`infinite = TRUE`",
         _ => "`nan = TRUE`",
     };
+    // A computed column without `type` admits both, so a refusal comes from
+    // the type given, whose other parts the line keeps.
+    if context == "calc" {
+        let (infinite, nan) = columns
+            .iter()
+            .fold((false, false), |a, c| (a.0 | c.1, a.1 | c.2));
+        return Some(format!(
+            "the type of calc(expr, type = ) admits these values with {}",
+            flag(infinite, nan)
+        ));
+    }
     let listed: Vec<String> = columns
         .iter()
         .map(|(c, i, n)| format!("{} in the type of `{c}`", flag(*i, *n)))
@@ -256,8 +254,9 @@ pub(crate) const NAN_HINT: &str =
 /// declared levels for a factor of other levels or of the declared levels in
 /// another order, and `reorder_levels = TRUE` for the latter, R's `round()`,
 /// `round_to_microsecond = TRUE`, and the type's flag for a date-time below
-/// the microsecond, and `x[order(names(x), method = "radix")]` for a map whose
-/// names are not sorted by code point.
+/// the microsecond, `x[order(names(x), method = "radix")]` for a map whose
+/// names are not sorted by code point, and `.POSIXct(unlist(x), tz = )` for a
+/// list of date-times in several zones given for a map of open date-times.
 ///
 /// @param errors List: The problems, with `code`, `where` (the path in R), and
 ///   `message`.
@@ -286,6 +285,8 @@ fn r8_input_hints(errors: List, inputs: Robj, table: bool, conform: bool) -> Str
             .unwrap_or_default()
     };
     let (codes, wheres, messages) = (column("code"), column("where"), column("message"));
+    let paths = column("path");
+    let removals = column("removal");
     let levels = column("levels");
     let n = codes.len();
     let x = unsafe { inputs.get() };
@@ -344,6 +345,12 @@ fn r8_input_hints(errors: List, inputs: Robj, table: bool, conform: bool) -> Str
                         .to_string(),
                 );
             }
+            "zones_differ" => {
+                return Some(
+                    "give the date-times one zone, as one vector: `.POSIXct(unlist(x), tz = attr(x[[1]], \"tzone\"))`"
+                        .to_string(),
+                );
+            }
             _ if !given => return None,
             _ => {}
         }
@@ -351,10 +358,22 @@ fn r8_input_hints(errors: List, inputs: Robj, table: bool, conform: bool) -> Str
         if place.is_empty() {
             return None;
         }
-        let k = names
+        let field = names
             .iter()
-            .position(|m| m.as_deref() == Some(place.as_str()))?;
-        let obj = unsafe { extendr_ffi::VECTOR_ELT(x, k as isize) };
+            .position(|m| m.as_deref() == Some(place.as_str()))
+            .map(|k| unsafe { extendr_ffi::VECTOR_ELT(x, k as isize) });
+        // The attributes of an item within a field, such as an item of a JSON
+        // value, are found at the problem's path.
+        let obj = match field {
+            Some(obj) => obj,
+            None if code == "r_attributes" => paths
+                .get(i)
+                .cloned()
+                .flatten()
+                .and_then(|p| crate::rview::at_pointer(x, &p))
+                .unwrap_or_else(crate::rview::nil),
+            None => return None,
+        };
         let message = messages.get(i).cloned().flatten().unwrap_or_default();
         let of_type = matches!(code, "type_mismatch" | "r_type");
         Some(match code {
@@ -373,44 +392,25 @@ fn r8_input_hints(errors: List, inputs: Robj, table: bool, conform: bool) -> Str
             _ if (of_type || code == "r_attributes") && inherits(obj, "factor") => {
                 "give the factor's labels with `as.character()`".to_string()
             }
-            // The attributes of an object that keeps its values without them
-            // (`rview::removable_attributes()`); a classed object or a matrix
-            // is another kind of object, which no removal makes a value.
-            "r_attributes" if inherits(obj, "data.frame") => {
-                if conform {
-                    "remove the row names with `remove_attributes = TRUE` in `r8conform()`"
-                        .to_string()
-                } else {
-                    "remove the row names with `rownames(x) <- NULL`".to_string()
-                }
+            // A data frame of a class of no table that a table field stores
+            // (`rview::table_attributes()`): its columns as a plain data frame.
+            "r_attributes"
+                if inherits(obj, "data.frame") && removals.get(i).cloned().flatten().is_none() =>
+            {
+                "keep the columns as a plain data frame with `as.data.frame(x)`".to_string()
             }
+            // The attributes that the value keeps its values without, which the
+            // core reports as removable (`removal()` in `values.rs`): the
+            // permission in `r8conform()`, and R's own expression elsewhere.
+            // A classed object or a matrix given for plain values has none,
+            // since no removal makes it a value of the type.
             "r_attributes" => {
-                // A date's or a date-time's class and zone are its stored
-                // form's.
-                let dated = inherits(obj, "Date") || inherits(obj, "POSIXct");
-                let all: Vec<String> = crate::rview::attribute_names(obj)
-                    .into_iter()
-                    .filter(|n| !(dated && (n == "class" || n == "tzone")))
-                    .collect();
-                if !crate::rview::removable_attributes(&all) {
-                    return None;
-                }
+                let removal = removals.get(i).cloned().flatten()?;
+                let (what, text) = removal.split_once('\u{1f}')?;
                 if conform {
-                    return Some(
-                        "remove the attributes with `remove_attributes = TRUE` in `r8conform()`"
-                            .to_string(),
-                    );
-                }
-                match all.as_slice() {
-                    [n] if n == "names" => "remove the names with `unname(x)`".to_string(),
-                    [n] => format!("remove the attribute with `attr(x, \"{n}\") <- NULL`"),
-                    _ => {
-                        let quoted: Vec<String> = all.iter().map(|n| format!("\"{n}\"")).collect();
-                        format!(
-                            "remove the attributes with `attributes(x)[c({})] <- NULL`",
-                            quoted.join(", ")
-                        )
-                    }
+                    format!("remove the {what} with `remove_attributes = TRUE` in `r8conform()`")
+                } else {
+                    text.to_string()
                 }
             }
             "unknown_field" if conform => {

@@ -78,7 +78,7 @@ test_that("construction reports every problem with its path and rule", {
   )
   expect_error(
     conform_value(p, count = 1.5),
-    "r_type",
+    "not_integer",
     class = "r8_value_error"
   )
   expect_error(

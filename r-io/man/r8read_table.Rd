@@ -93,8 +93,8 @@ of UTF-16 is read as such.}
 \item{time_zone}{Character: The IANA name of the time zone of the date-times without
 an offset, such as \code{"America/New_York"}.}
 
-\item{verbosity}{Integer [0, Inf): 0 writes no message; 1 writes, after a read
-with \code{infer_types = "smart"}, the types and the texts it decided.}
+\item{verbosity}{Integer [0, Inf): 0 writes no message; 1 writes the message of
+the read (section "Message").}
 
 \item{against}{A table type: an R8 table type, or an \code{\link[R8:type_table]{R8::type_table()}}.}
 
@@ -162,8 +162,8 @@ which fewer than 90\% of the cells fit, or one with a cell that marks identifier
 is read again as text. A column of fewer than 10 sampled cells is read as
 \code{"strict"} reads it. \code{recode_in} and \code{limits_in} of such a column are checked
 against the type that the samples decide, and one that does not apply, such as a
-text that reads as it is, is an error. At \code{verbosity} 1, the read writes a message
-of the types and the texts it decided.
+text that reads as it is, is an error. At \code{verbosity} 1, the message of the read
+states the types and the texts it decided.
 }
 
 \section{Limits}{
@@ -249,6 +249,17 @@ texts. \code{na_strings = ""} keeps the text \code{"NA"}. With \code{na_quoted =
 \code{data.table::fread()} reads it: the files of \code{write.csv()}, of PostgreSQL, and of
 \code{\link[=r8write_table]{r8write_table()}} quote a text and leave a missing cell unquoted. A string \code{""} or
 \code{"NA"} of a Parquet file is a text, and the file's nulls are its missing cells.
+}
+
+\section{Message}{
+
+At \code{verbosity} 1, a read writes one message when it ends: the name of the file,
+the type of the value, its rows and columns, and the time of the read where it
+is 0.2 s or more, such as \verb{Read labs.csv as a raven: 200 rows x 4 columns.} With
+\code{infer_types = "smart"}, further lines state the types and the texts it decided.
+The message goes to the function \code{message} of the option \code{r8.progress} where it
+has one, and otherwise to \code{\link[=message]{message()}}, as a line that begins with the time and
+ends with \verb{[r8read_table]}.
 }
 
 \section{Malformed files}{

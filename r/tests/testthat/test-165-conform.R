@@ -59,7 +59,7 @@ test_that("attributes beyond a stored form are refused, and removed under remove
   )
   expect_identical(
     suggestions_of(e),
-    "remove the attributes with `remove_attributes = TRUE` in `r8conform()`"
+    "remove the names with `remove_attributes = TRUE` in `r8conform()`"
   )
   m <- signaled(x <- r8conform(given, t$S, remove_attributes = TRUE))
   expect_length(m, 1L)

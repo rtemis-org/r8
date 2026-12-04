@@ -49,15 +49,24 @@ pub struct Item {
     /// The fields, columns, or arguments that a rule reads, in order; empty
     /// for another problem.
     pub reads: Vec<String>,
+    /// Whether the problem is of one of the value's rules: its violation, an
+    /// error of its evaluation, or a check of the rule against the value that
+    /// it fails, such as a column that the value lacks.
+    pub rule: bool,
 }
 
 /// What a problem is, which a headline names: a value that fails its declared
-/// type, the violation of a rule that reads one field, column, or argument,
-/// and the violation of a rule that reads several.
+/// type, a rule that fails its check against the value, the violation of a
+/// rule that reads one field, column, or argument, and the violation of a rule
+/// that reads several.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ProblemKind {
     /// A value that fails its declared type.
     Type,
+    /// A rule of the value that fails its check against the value: it reads a
+    /// column that the value lacks, reads a column by an operation of another
+    /// type, reads whole columns, or repeats another rule.
+    InvalidRule,
     /// The violation of a rule that reads one field, column, or argument, or
     /// none.
     Rule,
@@ -69,7 +78,11 @@ impl Item {
     /// What the problem is.
     pub fn kind(&self) -> ProblemKind {
         if !matches!(self.code.as_str(), "rule_violation" | "rule_error") {
-            ProblemKind::Type
+            if self.rule {
+                ProblemKind::InvalidRule
+            } else {
+                ProblemKind::Type
+            }
         } else if self.reads.len() > 1 {
             ProblemKind::CrossRule
         } else {
@@ -92,14 +105,26 @@ impl Item {
             rename: false,
             note: None,
             reads: Vec::new(),
+            rule: e.rule.is_some() || e.rule_index.is_some(),
         };
-        if matches!(e.code, "rule_violation" | "rule_error") {
-            item.note = Some(e.message.clone()).filter(|m| !m.is_empty());
+        if item.rule {
             item.subject = match (&e.rule, e.rule_index) {
                 (Some(id), _) => format!("rule {}", s.name(id.as_str())),
                 (None, Some(i)) => format!("rule {}", i + 1),
                 (None, None) => "a rule".to_string(),
             };
+            // A check that the rule fails states the fault in its message.
+            if !matches!(e.code, "rule_violation" | "rule_error") {
+                item.note = Some(e.message.clone()).filter(|m| !m.is_empty());
+                item.expected = String::new();
+                return item;
+            }
+        }
+        if matches!(e.code, "rule_violation" | "rule_error") {
+            item.note = Some(e.message.clone()).filter(|m| !m.is_empty());
+            if !item.rule {
+                item.subject = "a rule".to_string();
+            }
             if let Some(d) = e.diagnosis.as_deref() {
                 for logic in d.invariant.iter().chain(d.when.iter()) {
                     for name in crate::rules::reads(logic) {
@@ -193,11 +218,12 @@ impl Item {
                     s.path(first)
                 ));
             }
-            Problem::Attributes(names) => {
-                item.expected = "a value without attributes of its own".to_string();
-                let n: Vec<String> = names
+            Problem::Attributes(found) => {
+                item.expected = "a value without attributes beyond those of its type".to_string();
+                let n: Vec<String> = found
+                    .attributes
                     .iter()
-                    .map(|x| s.lit(&crate::problem::Lit::Str(x.clone())))
+                    .map(|a| crate::problem::attribute_text(a, s))
                     .collect();
                 let noun = if n.len() == 1 {
                     "attribute"
@@ -345,16 +371,17 @@ pub fn grouped(items: &[Item]) -> Vec<Group> {
     out
 }
 
-/// The first items of `items`, then `…` and the total where there are more.
-fn elided(items: &[String], total_word: &str) -> String {
+/// The first items of `items`, then `…` and the total where there are more,
+/// separated by `sep`.
+fn elided(items: &[String], total_word: &str, sep: &str) -> String {
     let shown = items
         .iter()
         .take(LISTED)
         .cloned()
         .collect::<Vec<_>>()
-        .join(", ");
+        .join(sep);
     if items.len() > LISTED {
-        format!("{shown}, … ({} {total_word})", items.len())
+        format!("{shown}{sep}… ({} {total_word})", items.len())
     } else {
         shown
     }
@@ -373,9 +400,9 @@ impl Group {
             } else {
                 "rows"
             };
-            format!("{rows} {}", elided(&self.places, "in total"))
+            format!("{rows} {}", elided(&self.places, "in total", ", "))
         } else {
-            elided(&self.places, "in total")
+            elided(&self.places, "in total", ", ")
         };
         format!(
             "{}: {} {values} at {at} [{}]",
@@ -400,7 +427,17 @@ impl Group {
                 }
             })
             .collect();
-        Some(elided(&items, "distinct"))
+        // A received text that is itself a list, such as `the attributes
+        // "levels" and "class"`, is separated from the next by a semicolon.
+        let sep = if items
+            .iter()
+            .any(|v| v.contains(", ") || v.contains(" and "))
+        {
+            "; "
+        } else {
+            ", "
+        };
+        Some(elided(&items, "distinct", sep))
     }
 }
 
@@ -431,13 +468,17 @@ fn counted(n: usize, one: &str, many: &str) -> String {
 
 /// Whether `i` is the problem of a rule.
 fn is_rule(i: &Item) -> bool {
-    matches!(i.code.as_str(), "rule_violation" | "rule_error")
+    i.kind() != ProblemKind::Type
 }
 
-/// The rule violations of `items` by their kind, `1 rule violation` and `2
-/// cross-column rule violations`, where `across` names what a rule of several
-/// reads, such as `column`.
+/// The problems of rules in `items` by their kind, `1 invalid rule`, `1 rule
+/// violation`, and `2 cross-column rule violations`, where `across` names what
+/// a rule of several reads, such as `column`.
 fn rule_parts(items: &[Item], across: &str) -> Vec<String> {
+    let invalid = items
+        .iter()
+        .filter(|i| i.kind() == ProblemKind::InvalidRule)
+        .count();
     let rule = items
         .iter()
         .filter(|i| i.kind() == ProblemKind::Rule)
@@ -447,6 +488,9 @@ fn rule_parts(items: &[Item], across: &str) -> Vec<String> {
         .filter(|i| i.kind() == ProblemKind::CrossRule)
         .count();
     let mut out = Vec::new();
+    if invalid > 0 {
+        out.push(counted(invalid, "invalid rule", "invalid rules"));
+    }
     if rule > 0 {
         out.push(counted(rule, "rule violation", "rule violations"));
     }
@@ -522,6 +566,7 @@ pub fn arguments_headline(items: &[Item], s: &dyn Syntax) -> String {
     if let [i] = items {
         return match i.kind() {
             ProblemKind::Type => format!("{} fails its declared type.", i.subject),
+            ProblemKind::InvalidRule => format!("{} fails its check.", i.subject),
             ProblemKind::Rule => match i.reads.first() {
                 Some(a) => format!("{} violates a rule.", s.name(a)),
                 None => "The call violates a rule.".to_string(),
@@ -566,6 +611,27 @@ pub fn options_headline(items: &[Item]) -> String {
     }
 }
 
+/// The suggestion of a write or a change of columns after which a rule of the
+/// raven fails its check, such as a rule that compares the numbers of a column
+/// that the change makes a column of strings: the raven's rules replaced, or
+/// removed, before the change. `None` where no item is an invalid rule.
+/// spec: R8/class-system#a-tables-own-rules
+pub fn rules_replaced(items: &[Item]) -> Option<super::Suggestion> {
+    use super::call::{call, hole, reference};
+    items
+        .iter()
+        .any(|i| i.kind() == ProblemKind::InvalidRule)
+        .then(|| {
+            super::Suggestion::call(
+                call(
+                    "R8::set_rules",
+                    &[("x", reference("x")), ("rules", hole("the rules"))],
+                ),
+                "replaces the raven's rules before the change; `list()` removes them",
+            )
+        })
+}
+
 /// The suggestions of the groups: for each value with a nearest allowed value,
 /// at most [`NEAREST`] for each group, its replacement, and for each name with
 /// a nearest name, its rename.
@@ -605,6 +671,7 @@ mod tests {
             rename: false,
             note: None,
             reads: Vec::new(),
+            rule: false,
         }
     }
 
@@ -660,6 +727,33 @@ mod tests {
     }
 
     #[test]
+    fn received_texts_that_are_lists_are_separated_by_semicolons() {
+        let at = |place: &str, received: &str| Item {
+            subject: "`j`".into(),
+            place: Some(place.into()),
+            row: false,
+            code: "r_attributes".into(),
+            expected: "a value without attributes beyond those of its type".into(),
+            received: Some(received.into()),
+            nearest: None,
+            rename: false,
+            note: None,
+            reads: Vec::new(),
+            rule: false,
+        };
+        let items = vec![
+            at("`j[[\"a\"]]`", "the attribute \"names\""),
+            at("`j[[\"b\"]]`", "the attributes \"levels\" and \"class\""),
+        ];
+        assert_eq!(
+            detail(&grouped(&items)),
+            "  `j`: 2 values at `j[[\"a\"]]`, `j[[\"b\"]]` [r_attributes]\n    \
+             Expected:   a value without attributes beyond those of its type\n    \
+             Received:   the attribute \"names\"; the attributes \"levels\" and \"class\""
+        );
+    }
+
+    #[test]
     fn a_struct_has_invalid_fields() {
         let field = |name: &str, code: &str, e: &str, r: &str| Item {
             subject: format!("`{name}`"),
@@ -672,6 +766,7 @@ mod tests {
             rename: false,
             note: None,
             reads: Vec::new(),
+            rule: false,
         };
         let items = vec![
             field("n", "below_min", "an integer at least 1", "0"),
@@ -709,6 +804,7 @@ mod tests {
             rename: false,
             note: None,
             reads: reads.iter().map(|r| r.to_string()).collect(),
+            rule: true,
         }
     }
 
@@ -725,6 +821,7 @@ mod tests {
             rename: false,
             note: None,
             reads: Vec::new(),
+            rule: false,
         }
     }
 
@@ -769,6 +866,26 @@ mod tests {
                 ]
             ),
             "`global::P` has 2 problems: 1 invalid value in 1 column and 1 cross-column rule violation."
+        );
+        let invalid = Item {
+            code: "rule_aggregate".into(),
+            expected: "a rule of a table reads one row".into(),
+            reads: Vec::new(),
+            ..rule(&[], None)
+        };
+        assert_eq!(invalid.kind(), ProblemKind::InvalidRule);
+        assert_eq!(
+            headline(None, "`R8::Raven`", None, std::slice::from_ref(&invalid)),
+            "`R8::Raven` has 1 invalid rule."
+        );
+        assert_eq!(
+            headline(
+                None,
+                "`R8::Raven`",
+                None,
+                &[invalid, rule(&["lo", "hi"], Some(2))]
+            ),
+            "`R8::Raven` has 2 problems: 1 invalid rule and 1 cross-column rule violation."
         );
         assert_eq!(
             options_headline(&[typed("r8.math")]),

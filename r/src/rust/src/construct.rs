@@ -288,7 +288,8 @@ fn elements_ok(x: SEXP, inner: &FieldType) -> bool {
 }
 
 /// Sets the attributes of the stored form of the scalar type `inner`, built
-/// from the vector `source` where one vector gives every element. A date-time
+/// from the vector `source` where one vector gives every element, or whose
+/// zone every element shares (a list of open date-times). A date-time
 /// of a stated zone has that zone as its `tzone`; an open declaration keeps the
 /// zone of `source` (decision "Nothing that construction changes is silent",
 /// item 3); an unset zone, and an open one of no `source`, is `""`, or no
@@ -337,8 +338,8 @@ fn stored(x: SEXP, inner: &FieldType, own_vector: bool) -> Robj {
 }
 
 /// An atomic vector in the stored form of the scalar type `inner`, from
-/// elements of atomic vectors, all of the vector `source` where one vector
-/// gives them.
+/// elements of atomic vectors, with the attributes of `source`
+/// (`set_stored_attributes()`).
 fn build_atomic(
     inner: &FieldType,
     items: impl ExactSizeIterator<Item = (SEXP, usize)>,
@@ -665,7 +666,23 @@ fn map(x: SEXP, value: &FieldType, ordered: bool, lookup: &dyn TypeLookup) -> Re
                 }
             })
             .collect();
-        let r = build_atomic(inner, items.into_iter(), (!input_list).then_some(x));
+        // A list of open date-times gives the vector the zone of its items,
+        // which the validator holds to one (`zones_differ`): the zone of the
+        // first item that states one, or no `tzone` where none does.
+        // spec: R8/class-system#values-in-r
+        let source = if !input_list {
+            Some(x)
+        } else if matches!(inner, FieldType::PosixctOpen { .. }) {
+            let item = |&(e, _): &(SEXP, usize)| e;
+            items
+                .iter()
+                .map(item)
+                .find(|&e| attr_string(e, sym_tzone()).is_some())
+                .or_else(|| items.first().map(item))
+        } else {
+            None
+        };
+        let r = build_atomic(inner, items.into_iter(), source);
         set_attr(&r, sym_names(), unsafe { character(&sorted_keys).get() });
         return Ok(Some(r));
     }
@@ -1111,6 +1128,7 @@ fn replace_fields(x: &Robj, changes: &[(&str, SEXP)]) -> Result<Robj> {
         }
         Replaced::Problems(errors) => problems(&errors),
         Replaced::NotField => Ok(().into()),
+        Replaced::Refused(d) => Ok(crate::table::refusal(&d)),
     }
 }
 
@@ -1135,6 +1153,9 @@ enum Replaced {
     Problems(Vec<ValueError>),
     /// A name is not a field.
     NotField,
+    /// A write that a table refuses: of a column that it lacks, or of `NULL`
+    /// for one that it has.
+    Refused(Box<rtemis_r8::diagnostic::Diagnostic>),
 }
 
 /// The value of `value`, an R8 value, with the fields of `fields`, a named
@@ -1165,6 +1186,7 @@ pub(crate) fn with_fields(
             "unknown_field",
             format!("the value has none of the fields {}", names.join(", ")),
         )),
+        Replaced::Refused(d) => Err(("invalid_argument", d.render(&rtemis_r8::problem::RSyntax))),
     }
 }
 
@@ -1202,16 +1224,43 @@ fn replaced(x: &Robj, changes: &[(&str, SEXP)]) -> Result<Replaced> {
         .ok_or_else(|| fail(format!("`{q}` is not registered")))?;
     let (fields, rules): (&[FieldDef], &[rtemis_r8::ir::RuleDef]) = match def {
         TypeDef::Table(t) => {
-            // A column removed that the value lacks is no field of it.
-            let held: Vec<_> = strings(attr(xs, sym_names()));
-            if changes
-                .iter()
-                .any(|(k, v)| is_null(*v) && !held.iter().any(|h| h.as_deref() == Some(*k)))
-            {
+            // A write replaces the cells of columns that the table has: `NULL`
+            // for a name that it lacks is no field of it, a new name is
+            // refused for `r8set()`, and `NULL` for a column is refused for
+            // `r8drop()`. spec: R8/class-system#writes
+            let held = attr(xs, sym_names());
+            let n = if is_null(held) { 0 } else { xlen(held) };
+            let has = |k: &str| (0..n).any(|i| crate::rview::name_is(held, i, k));
+            if changes.iter().any(|(k, v)| is_null(*v) && !has(k)) {
                 return Ok(Replaced::NotField);
             }
+            use rtemis_r8::diagnostic::relations::{Operation, OperationRefused};
+            let refused = |operation: Operation, k: &str| {
+                Replaced::Refused(Box::new(rtemis_r8::diagnostic::Diagnostic::condition(
+                    &OperationRefused {
+                        operation,
+                        what: None,
+                        name: Some(k.to_string()),
+                    },
+                    &rtemis_r8::problem::RSyntax,
+                )))
+            };
+            if let Some((k, _)) = changes.iter().find(|(k, _)| !has(k)) {
+                return Ok(refused(Operation::ColumnAddedByWrite, k));
+            }
+            if let Some((k, _)) = changes.iter().find(|(_, v)| is_null(*v)) {
+                return Ok(refused(Operation::ColumnRemovedByWrite, k));
+            }
             return Ok(
-                match crate::table::replaced(xs, &q, t, changes, lookup, &[])? {
+                match crate::table::replaced(
+                    xs,
+                    &q,
+                    t,
+                    changes,
+                    lookup,
+                    &[],
+                    crate::table::Replace::Write,
+                )? {
                     Ok((v, made)) => Replaced::Value(v, made),
                     Err(errors) => Replaced::Problems(errors),
                 },

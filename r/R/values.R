@@ -178,9 +178,17 @@ r8update <- function(x, verbosity = 1L) {
   if (!is_value(x) && (!is.list(x) || inherits(x, "r8_value"))) {
     value_required(x)
   }
-  verbosity <- verbosity_of(verbosity)
-  mode <- conversion_enter(verbosity, explicit = TRUE)
-  on.exit(conversion_leave(mode), add = TRUE)
+  mode <- .Call(
+    .r8_c_enter,
+    verbosity,
+    TRUE, # explicit
+    FALSE, # reorder_levels
+    FALSE, # round_to_microsecond
+    FALSE, # remove_attributes
+    FALSE, # drop_members
+    FALSE # sort_names
+  )
+  on.exit(.Call(.r8_c_leave, mode), add = TRUE)
   res <- r8_updated_value(x, verbosity >= 2L)
   if (!is.null(res[["record"]])) {
     r8_raise(res[["record"]])
@@ -194,7 +202,7 @@ r8update <- function(x, verbosity = 1L) {
   if (!is.null(res[["differences"]])) {
     message(r8_condition(res[["differences"]]))
   }
-  r8_inform(verbosity = verbosity)
+  .Call(.r8_c_inform, verbosity)
   res[["value"]]
 } # /R8::r8update
 
@@ -831,7 +839,7 @@ r8_construct <- function(type_name, fields, variant = "", verbosity = 1L) {
   if (inherits(res, "r8_problems")) {
     construct_error(res, type_name, variant)
   }
-  r8_inform(verbosity = verbosity)
+  .Call(.r8_c_inform, verbosity)
   res
 } # /R8::r8_construct
 
@@ -1075,6 +1083,22 @@ new_dgc <- function(i, p, x, dim) {
 #' The list has one element per name, and its own names, when it has them, are
 #' the fields'.
 #'
+#' @section Tables:
+#' A write to a table, a value of a [new_table_type()] or a [Raven], replaces
+#' the cells of columns that the table has, each checked against the column's
+#' type, which the column keeps: a column that the type declares, against its
+#' declaration; any other, against the type that the table holds for it, the
+#' type that `r8to_raven(types = )` or `calc(type = )` gave it, or else the
+#' type of the vector that made the column. A written column has no unit and
+#' no description but its declaration's, as a column that [r8set()] replaces. A whole double written to a column of integers is
+#' stored as integers, and an integer to a column of doubles as doubles, with a
+#' message; a factor of other levels, a date-time of another zone, and a vector
+#' of another kind are refused, and the table is unchanged. A column of
+#' `type_factor_open()` takes the levels written, and one of
+#' `type_posixct_open()` the instants, in any zone. [r8set()] replaces a column
+#' and its type, adds a column, and [r8drop()] removes one: a write of a name
+#' that the table lacks and a write of `NULL` are refused.
+#'
 #' @param x An R8 value.
 #' @param name Character: The field name.
 #' @param i Character: The field name; for `x[i]`, one name or more, each once
@@ -1174,10 +1198,13 @@ as.list.r8_value <- function(x, ...) {
     r8_fail("value_without_identity", received = x)
   }
   res <- .Call(wrap__r8_set_fields, x, i, value)
+  if (inherits(res, "r8_refused")) {
+    r8_raise(res[["record"]])
+  }
   if (!is_value(res)) {
     fields_refused(x, i, value, res)
   }
-  r8_inform()
+  .Call(.r8_c_inform, 1L)
   res
 } # /R8::[<-.r8_value
 
@@ -1289,6 +1316,9 @@ field_set <- function(x, name, value, op = "$") {
   if (is.null(res)) {
     unknown_field(x, name)
   }
+  if (inherits(res, "r8_refused")) {
+    r8_raise(res[["record"]])
+  }
   if (inherits(res, "r8_problems")) {
     variant <- value_variant(x)
     construct_error(
@@ -1302,7 +1332,7 @@ field_set <- function(x, name, value, op = "$") {
       column_of = value_type(x)
     )
   }
-  r8_inform()
+  .Call(.r8_c_inform, 1L)
   res
 } # /R8::field_set
 

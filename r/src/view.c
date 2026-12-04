@@ -28,6 +28,7 @@
 #define R8_SETJMP(b) sigsetjmp(b, 0)
 #define R8_LONGJMP(b, v) siglongjmp(b, v)
 #endif
+#include <limits.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -740,6 +741,12 @@ int r8_conversion_repeated(void);
 void r8_conversion_count(void);
 void r8_conversion_clear(void);
 
+// The mode of the changes that a call of R8 adds, with its permissions, and
+// its restoration (conversion.rs).
+int r8_conversion_enter(int mode, int reorder_levels, int round_to_microsecond,
+                        int remove_attributes, int drop_members, int sort_names);
+void r8_conversion_leave(int state);
+
 // The classes of the condition of a call's changes (conversion.rs).
 SEXP wrap__r8_conversion_classes(void);
 
@@ -872,22 +879,21 @@ static int count_unheard(SEXP env, SEXP ns) {
 // handler of the message that exits by a jump leaves no Rust frame; a call
 // that no handler hears is counted without R code (`count_unheard()`), from
 // the frame of the function that called the routines. At `verbosity` 0 the
-// changes are dropped, neither signaled nor counted.
+// changes are dropped, neither signaled nor counted. Each caller first asks
+// whether the call has changes (`r8_conversion_pending()`), so that a call
+// without them, R8's common case, finds neither the namespace, which
+// `R_FindNamespace()` finds by R code, nor the verbosity.
 // spec: R8/class-system#validation
 static void r8_inform_pending(SEXP ns, int verbosity) {
-  if (!r8_conversion_pending()) {
-    return;
-  }
   if (verbosity == 0) {
     r8_conversion_clear();
     return;
   }
   if (!count_unheard(R_GetCurrentEnv(), ns)) {
-    SEXP checked = PROTECT(Rf_ScalarLogical(1));
     SEXP level = PROTECT(Rf_ScalarInteger(verbosity));
-    SEXP call = PROTECT(Rf_lang3(Rf_install("r8_inform"), checked, level));
+    SEXP call = PROTECT(Rf_lang2(Rf_install("r8_inform"), level));
     Rf_eval(call, ns);
-    UNPROTECT(3);
+    UNPROTECT(2);
   }
 }
 
@@ -915,18 +921,115 @@ static int frame_verbosity(SEXP key, SEXP env) {
   return 1;
 }
 
-// `r8_inform()`'s first step, from the frame `env` of the R function that
-// called the Rust routines: whether the call's changes were counted without
-// their message (`count_unheard()`).
-static SEXP r8_c_unheard(SEXP env) {
-  return Rf_ScalarLogical(count_unheard(env, r8_namespace(R_NilValue)));
-}
-
 // Whether a handler that may take the message of a call's changes is
 // established above `env` (`heard()`), for R8's `r8_hearing_check()` and its
 // tests.
 static SEXP r8_c_heard(SEXP env) {
   return Rf_ScalarLogical(heard(env));
+}
+
+// A flag of R8's arguments, one logical value that is not `NA`, as R's
+// `isTRUE()` and `isFALSE()` take it: 1 or 0, and -1 for any other object.
+static int flag_of(SEXP x) {
+  if (TYPEOF(x) != LGLSXP || XLENGTH(x) != 1) {
+    return -1;
+  }
+  int v = LOGICAL(x)[0];
+  return v == NA_LOGICAL ? -1 : v != 0;
+}
+
+// The argument `verbosity`, one whole number from 0 of a vector without a
+// class: its value, and -1 for any other object.
+static int verbosity_of(SEXP x) {
+  if (Rf_isObject(x) || XLENGTH(x) != 1) {
+    return -1;
+  }
+  if (TYPEOF(x) == INTSXP) {
+    int v = INTEGER(x)[0];
+    return v == NA_INTEGER || v < 0 ? -1 : v;
+  }
+  if (TYPEOF(x) == REALSXP) {
+    double v = REAL(x)[0];
+    return R_FINITE(v) && v >= 0 && v <= INT_MAX && v == (int) v ? (int) v : -1;
+  }
+  return -1;
+}
+
+// The flag `x`, the argument `name` of the calling function: `flag_of()`, and
+// for any other object the value of R8's `check_flag()`, which refuses it or
+// reads it.
+static int checked_flag(SEXP x, const char *name) {
+  int v = flag_of(x);
+  if (v >= 0) {
+    return v;
+  }
+  SEXP arg = PROTECT(Rf_mkString(name));
+  SEXP call = PROTECT(Rf_lang3(Rf_install("check_flag"), x, arg));
+  v = Rf_asLogical(Rf_eval(call, r8_namespace(R_NilValue))) == 1;
+  UNPROTECT(2);
+  return v;
+}
+
+// The count `x`, the argument `verbosity` of the calling function:
+// `verbosity_of()`, and for any other object the value of R8's
+// `verbosity_of()`, which refuses it or reads it.
+static int checked_verbosity(SEXP x) {
+  int v = verbosity_of(x);
+  if (v >= 0) {
+    return v;
+  }
+  SEXP call = PROTECT(Rf_lang2(Rf_install("verbosity_of"), x));
+  v = Rf_asInteger(Rf_eval(call, r8_namespace(R_NilValue)));
+  UNPROTECT(1);
+  return v;
+}
+
+// Enters the mode of the changes that the calling function of R8 adds while
+// it runs, and returns the state before, which `r8_c_leave()` restores on
+// exit (`r8_conversion_enter()` in conversion.rs). At `verbosity` 0 its
+// routines add no change, so that nothing is signaled, printed, or counted
+// (mode 2); a function whose purpose is conversion and that names its target
+// type (`explicit`) adds only the changes that a permission argument asked
+// for (mode 1); any other adds every change (mode 0). The permissions
+// `reorder_levels`, `round_to_microsecond`, `remove_attributes`, and
+// `drop_members`, and `sort_names`, the sort of a map's names in
+// `r8conform()`, hold for the validation of its routines while the mode
+// holds. The arguments are checked as the call's own, before the mode is
+// entered: a count of a vector without a class and flags here, and any other
+// object by R8's `verbosity_of()` and `check_flag()`, which refuse it or read
+// it.
+// spec: R8/class-system#validation
+static SEXP r8_c_enter(SEXP verbosity, SEXP explicit_, SEXP reorder_levels,
+                       SEXP round_to_microsecond, SEXP remove_attributes,
+                       SEXP drop_members, SEXP sort_names) {
+  int v = checked_verbosity(verbosity);
+  int e = checked_flag(explicit_, "explicit");
+  int f0 = checked_flag(reorder_levels, "reorder_levels");
+  int f1 = checked_flag(round_to_microsecond, "round_to_microsecond");
+  int f2 = checked_flag(remove_attributes, "remove_attributes");
+  int f3 = checked_flag(drop_members, "drop_members");
+  int f4 = checked_flag(sort_names, "sort_names");
+  int mode = v == 0 ? 2 : (e ? 1 : 0);
+  return Rf_ScalarInteger(r8_conversion_enter(mode, f0, f1, f2, f3, f4));
+}
+
+// Restores the state that `r8_c_enter()` returned.
+static SEXP r8_c_leave(SEXP state) {
+  r8_conversion_leave(Rf_asInteger(state));
+  return R_NilValue;
+}
+
+// Raises the message of the changes that the calling function of R8 made, at
+// its `verbosity`, read as `r8_c_enter()` reads it (`r8_inform_pending()`).
+// A call without changes, R8's common case, returns before the namespace is
+// found (`R_FindNamespace()` evaluates R code).
+// spec: R8/class-system#validation
+static SEXP r8_c_inform(SEXP verbosity) {
+  if (!r8_conversion_pending()) {
+    return R_NilValue;
+  }
+  r8_inform_pending(r8_namespace(R_NilValue), checked_verbosity(verbosity));
+  return R_NilValue;
 }
 
 // Whether `x` is a value of another declaration than the registered one, or a
@@ -994,7 +1097,9 @@ static SEXP r8_construct_frame(SEXP env, SEXP names, SEXP required, SEXP type_na
   }
   Rf_setAttrib(fields, R_NamesSymbol, names);
   SEXP out = PROTECT(wrap__r8_new_value(fields, type_name, variant));
-  r8_inform_pending(r8_namespace(R_NilValue), 1);
+  if (r8_conversion_pending()) {
+    r8_inform_pending(r8_namespace(R_NilValue), 1);
+  }
   UNPROTECT(2);
   return out;
 }
@@ -1389,7 +1494,9 @@ static SEXP checked_call(SEXP env, SEXP key, SEXP dispatch, int find) {
     }
     // The message of the arguments' changes, before the dispatch, at the
     // verbosity of the call.
-    r8_inform_pending(r8_namespace(dispatch), frame_verbosity(key, env));
+    if (r8_conversion_pending()) {
+      r8_inform_pending(r8_namespace(dispatch), frame_verbosity(key, env));
+    }
     if (!find) {
       UNPROTECT(n);
       return R_NilValue;
@@ -1440,7 +1547,9 @@ static SEXP function_result(SEXP value, SEXP key, SEXP dispatch, SEXP env) {
   if (outcome == R8_TO_INTEGER || outcome == R8_TO_DOUBLE) {
     r8_signature_note(key, -1, R_BlankString, value);
     SEXP out = PROTECT(converted(value, outcome));
-    r8_inform_pending(r8_namespace(dispatch), frame_verbosity(key, env));
+    if (r8_conversion_pending()) {
+      r8_inform_pending(r8_namespace(dispatch), frame_verbosity(key, env));
+    }
     UNPROTECT(1);
     return out;
   }
@@ -1454,7 +1563,9 @@ static SEXP function_result(SEXP value, SEXP key, SEXP dispatch, SEXP env) {
     }
     SEXP out = TYPEOF(checked) == VECSXP && XLENGTH(checked) == 1 ? VECTOR_ELT(checked, 0)
                                                                     : value;
-    r8_inform_pending(r8_namespace(dispatch), frame_verbosity(key, env));
+    if (r8_conversion_pending()) {
+      r8_inform_pending(r8_namespace(dispatch), frame_verbosity(key, env));
+    }
     UNPROTECT(3);
     return out;
   }
@@ -1609,7 +1720,9 @@ static SEXP r8_native(SEXP env, SEXP key, SEXP dispatch) {
   SEXP out = PROTECT(function_result(result, key, dispatch, env));
   // The changes of the values that the body gave to R8's interface, such as
   // `R8Api.with_fields`, at the verbosity of the call.
-  r8_inform_pending(r8_namespace(dispatch), frame_verbosity(key, env));
+  if (r8_conversion_pending()) {
+    r8_inform_pending(r8_namespace(dispatch), frame_verbosity(key, env));
+  }
   UNPROTECT(3);
   return out;
 }
@@ -1777,12 +1890,13 @@ static SEXP r8_require(SEXP x) {
 // The C routines that R calls through `.Call()` on a native symbol:
 // list(invoke, exports, construct, find, replaced, find2, find3, call,
 // result, upcast, variant, is_variant, type, variant_of, is_value, names,
-// require, get, fields, check, native, value, previewing, unheard, heard).
+// require, get, fields, check, native, value, previewing, heard, enter,
+// leave, inform).
 // R8's `.Call` routines are the Rust code's, registered by extendr; these
 // continue a jump, call R_GetCCallable(), evaluate R code, or read the fields
 // of Rust-stored values from C frames.
 SEXP r8_native_symbols(void) {
-  SEXP out = PROTECT(Rf_allocVector(VECSXP, 25));
+  SEXP out = PROTECT(Rf_allocVector(VECSXP, 27));
   SET_VECTOR_ELT(out, 0, native_symbol((DL_FUNC) r8_invoke));
   SET_VECTOR_ELT(out, 1, native_symbol((DL_FUNC) r8_package_exports));
   SET_VECTOR_ELT(out, 2, native_symbol((DL_FUNC) r8_construct_frame));
@@ -1806,9 +1920,11 @@ SEXP r8_native_symbols(void) {
   SET_VECTOR_ELT(out, 20, native_symbol((DL_FUNC) r8_native));
   SET_VECTOR_ELT(out, 21, native_symbol((DL_FUNC) r8_value));
   SET_VECTOR_ELT(out, 22, native_symbol((DL_FUNC) r8_previewing));
-  SET_VECTOR_ELT(out, 23, native_symbol((DL_FUNC) r8_c_unheard));
-  SET_VECTOR_ELT(out, 24, native_symbol((DL_FUNC) r8_c_heard));
-  SEXP names = PROTECT(Rf_allocVector(STRSXP, 25));
+  SET_VECTOR_ELT(out, 23, native_symbol((DL_FUNC) r8_c_heard));
+  SET_VECTOR_ELT(out, 24, native_symbol((DL_FUNC) r8_c_enter));
+  SET_VECTOR_ELT(out, 25, native_symbol((DL_FUNC) r8_c_leave));
+  SET_VECTOR_ELT(out, 26, native_symbol((DL_FUNC) r8_c_inform));
+  SEXP names = PROTECT(Rf_allocVector(STRSXP, 27));
   SET_STRING_ELT(names, 0, Rf_mkChar("invoke"));
   SET_STRING_ELT(names, 1, Rf_mkChar("exports"));
   SET_STRING_ELT(names, 2, Rf_mkChar("construct"));
@@ -1832,8 +1948,10 @@ SEXP r8_native_symbols(void) {
   SET_STRING_ELT(names, 20, Rf_mkChar("native"));
   SET_STRING_ELT(names, 21, Rf_mkChar("value"));
   SET_STRING_ELT(names, 22, Rf_mkChar("previewing"));
-  SET_STRING_ELT(names, 23, Rf_mkChar("unheard"));
-  SET_STRING_ELT(names, 24, Rf_mkChar("heard"));
+  SET_STRING_ELT(names, 23, Rf_mkChar("heard"));
+  SET_STRING_ELT(names, 24, Rf_mkChar("enter"));
+  SET_STRING_ELT(names, 25, Rf_mkChar("leave"));
+  SET_STRING_ELT(names, 26, Rf_mkChar("inform"));
   Rf_setAttrib(out, R_NamesSymbol, names);
   UNPROTECT(2);
   return out;

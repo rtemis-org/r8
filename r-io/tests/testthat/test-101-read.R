@@ -12,7 +12,7 @@ test_that("a file without a type has the types that all its cells have", {
     "00456,,2.5,false,2024-02-29,2024-01-31 11:00:00+01:00,,NA",
     "00789,NA,,,,,\"\","
   )
-  x <- r8read_table(f)
+  x <- r8read_table(f, verbosity = 0L)
   expect_identical(
     as.list(x),
     list(
@@ -27,13 +27,16 @@ test_that("a file without a type has the types that all its cells have", {
     )
   )
   # With `na_quoted = FALSE`, a quoted "" is an empty text.
-  expect_identical(r8read_table(f, na_quoted = FALSE)$note, c("a, b", NA, ""))
-  x <- r8read_table(f, infer_types = "none")
+  expect_identical(
+    r8read_table(f, na_quoted = FALSE, verbosity = 0L)$note,
+    c("a, b", NA, "")
+  )
+  x <- r8read_table(f, infer_types = "none", verbosity = 0L)
   expect_true(all(vapply(as.list(x), is.character, NA)))
   expect_identical(x$age, c("40", NA, NA))
   # A cell that does not fit leaves the column the text of the file.
   f <- file_of("a,b,c", "1,TRUE,2024-01-31", "2.50,FALSE,2024-02-30", "x,1,")
-  x <- r8read_table(f)
+  x <- r8read_table(f, verbosity = 0L)
   expect_identical(
     as.list(x),
     list(
@@ -42,9 +45,12 @@ test_that("a file without a type has the types that all its cells have", {
       c = c("2024-01-31", "2024-02-30", NA)
     )
   )
-  expect_identical(dim(r8read_table(file_of("a,b"))), c(0L, 2L))
+  expect_identical(dim(r8read_table(file_of("a,b"), verbosity = 0L)), c(0L, 2L))
   # 2^53 is a double, and a whole number beyond it is the text of the file.
-  x <- r8read_table(file_of("n,big", "9007199254740992,9007199254740993"))
+  x <- r8read_table(
+    file_of("n,big", "9007199254740992,9007199254740993"),
+    verbosity = 0L
+  )
   expect_identical(x$n, 9007199254740992)
   expect_identical(x$big, "9007199254740993")
 })
@@ -55,7 +61,7 @@ test_that("a raven of a read stores the types of its vectors and no other", {
     "40,1,TRUE,2024-01-31,2024-01-31T10:00:00Z,a",
     ",2.5,false,2024-02-29,2024-01-31 11:00:00+01:00,"
   )
-  x <- r8read_table(f)
+  x <- r8read_table(f, verbosity = 0L)
   # A raven of the same vectors has the same metadata: each column of R's own
   # type stores no type, and the date-time stores its zone.
   same <- do.call(R8::Raven, as.list(x))
@@ -74,10 +80,113 @@ test_that("a raven of a read stores the types of its vectors and no other", {
   )
 })
 
+test_that("a read writes one message of the file, the value, and its size", {
+  f <- file_of("id,lab", "1,0.4", "2,<0.1", "3,12")
+  name <- basename(f)
+  # The messages of `expr`, muffled.
+  messages_of <- function(expr) {
+    texts <- character()
+    withCallingHandlers(
+      expr,
+      message = function(m) {
+        texts <<- c(texts, conditionMessage(m))
+        invokeRestart("muffleMessage")
+      }
+    )
+    texts
+  }
+  # Without a type, a raven: one line of the time, the text, and the caller.
+  m <- messages_of(r8read_table(f))
+  expect_length(m, 1L)
+  expect_match(m, "^\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}:\\d{2} Read ")
+  expect_true(endsWith(
+    m,
+    paste0(" Read ", name, " as a raven: 3 rows x 2 columns. [r8read_table]\n")
+  ))
+  # With a table type, the value is of the type, by its qualified name.
+  Lab <- R8::new_table_type(
+    "Lab",
+    columns = list(id = R8::type_integer(), lab = R8::type_double())
+  )
+  m <- messages_of(r8read_table(
+    f,
+    Lab,
+    recode_in = list(lab = c("<0.1" = 0.05))
+  ))
+  expect_true(endsWith(
+    m,
+    paste0(
+      " Read ",
+      name,
+      " as ",
+      attr(Lab, "r8_name"),
+      ": 3 rows x 2 columns. [r8read_table]\n"
+    )
+  ))
+  # A type_table() gives a raven; a column of original texts is a column of it.
+  open <- R8::type_table(
+    columns = list(id = R8::type_integer(), lab = R8::type_double()),
+    open = TRUE
+  )
+  m <- messages_of(r8read_table(
+    f,
+    open,
+    recode_in = list(lab = c("<0.1" = 0.05)),
+    keep_text_in = "lab"
+  ))
+  expect_true(endsWith(m, " as a raven: 3 rows x 3 columns. [r8read_table]\n"))
+  # A Parquet file, by its name.
+  p <- tempfile(fileext = ".parquet")
+  on.exit(unlink(p), add = TRUE)
+  r8write_table(R8::Raven(id = 1:3, lab = c(0.4, 0.05, 12)), p)
+  m <- messages_of(r8read_table(p))
+  expect_true(endsWith(
+    m,
+    paste0(
+      " Read ",
+      basename(p),
+      " as a raven: 3 rows x 2 columns. [r8read_table]\n"
+    )
+  ))
+  # At verbosity 0, no message.
+  expect_silent(r8read_table(f, verbosity = 0L))
+  # Through the hook, one event of the end of the read.
+  seen <- list()
+  op <- options(
+    r8.progress = list(message = function(event) {
+      seen[[length(seen) + 1L]] <<- event
+    })
+  )
+  on.exit(options(op), add = TRUE)
+  expect_silent(r8read_table(f))
+  expect_length(seen, 1L)
+  expect_identical(seen[[1L]][["level"]], "info")
+  expect_identical(seen[[1L]][["phase"]], "end")
+  expect_identical(seen[[1L]][["caller"]], "R8io::read_table")
+  expect_identical(
+    seen[[1L]][["text"]],
+    paste0("Read ", name, " as a raven: 3 rows x 2 columns.")
+  )
+  options(op)
+  # A read that does not complete writes no message; its error describes the
+  # file by its name, rows, and columns.
+  m <- character()
+  expect_error(
+    withCallingHandlers(
+      r8read_table(f, Lab),
+      message = function(c) m <<- c(m, conditionMessage(c))
+    ),
+    paste0("Received:   the file `", name, "` of 3 rows and 2 columns"),
+    fixed = TRUE,
+    class = "r8_value_error"
+  )
+  expect_length(m, 0L)
+})
+
 test_that("a file is read as a declared type", {
   T <- labs_type()
   f <- file_of(labs_lines[1:2])
-  x <- r8read_table(f, T)
+  x <- r8read_table(f, T, verbosity = 0L)
   expect_true(inherits(x, T))
   expect_identical(x$mrn, "00123")
   expect_identical(x$stage, factor("I", c("I", "II")))
@@ -87,20 +196,26 @@ test_that("a file is read as a declared type", {
     "T2",
     list(a = R8::type_double(), b = R8::type_integer())
   )
-  x <- r8read_table(file_of("a,b", "007,+5", "1e2,40.0"), T2)
+  x <- r8read_table(file_of("a,b", "007,+5", "1e2,40.0"), T2, verbosity = 0L)
   expect_identical(as.list(x), list(a = c(7, 100), b = c(5L, 40L)))
   # The other columns of an open type are inferred.
   T3 <- R8::new_table_type("T3", list(a = R8::type_character()), open = TRUE)
-  x <- r8read_table(file_of("a,b", "1,2"), T3)
+  x <- r8read_table(file_of("a,b", "1,2"), T3, verbosity = 0L)
   expect_identical(as.list(x), list(a = "1", b = 2L))
   expect_identical(
-    r8read_table(file_of("a,b", "1,2"), T3, infer_types = "none")$b,
+    r8read_table(
+      file_of("a,b", "1,2"),
+      T3,
+      infer_types = "none",
+      verbosity = 0L
+    )$b,
     "2"
   )
   # A type_table() gives a raven that satisfies it.
   x <- r8read_table(
     f,
-    R8::type_table(list(lab = R8::type_double()), open = TRUE)
+    R8::type_table(list(lab = R8::type_double()), open = TRUE),
+    verbosity = 0L
   )
   expect_true(inherits(x, R8::Raven))
   expect_error(
@@ -117,7 +232,7 @@ test_that("a file is read as a declared type", {
   # A factor of open levels has those of its cells, in code-point order.
   T4 <- R8::new_table_type("T4", list(g = R8::type_factor_open()))
   expect_identical(
-    levels(r8read_table(file_of("g", "b", "a", "B"), T4)$g),
+    levels(r8read_table(file_of("g", "b", "a", "B"), T4, verbosity = 0L)$g),
     c("B", "a", "b")
   )
 })
@@ -137,7 +252,7 @@ test_that("a declared date-time column holds the zone of its type, and an open f
     "2026-03-01T00:00:00Z,2026-03-01T00:00:00Z,2026-03-01T00:00:00Z,lo",
     "2026-03-02T00:00:00Z,2026-03-02T00:00:00Z,2026-03-02T00:00:00Z,hi"
   )
-  x <- r8read_table(f, T)
+  x <- r8read_table(f, T, verbosity = 0L)
   instants <- as.POSIXct(c("2026-03-01", "2026-03-02"), tz = "UTC")
   expect_identical(x$tokyo, .POSIXct(as.numeric(instants), tz = "Asia/Tokyo"))
   expect_identical(x$unset, .POSIXct(as.numeric(instants), tz = ""))
@@ -184,7 +299,8 @@ test_that("texts that do not read are listed once, with the call that converts t
     file_of(labs_lines[-c(4, 5)]),
     T,
     recode_in = codes,
-    na_strings_in = list(lab = "hemol")
+    na_strings_in = list(lab = "hemol"),
+    verbosity = 0L
   )
   expect_identical(x$lab, c(1.5, 0.1))
   expect_identical(x$seen, as.Date(c("2024-01-31", "2024-03-01")))
@@ -241,7 +357,8 @@ test_that("a value that a text reads as is one that the column admits", {
     nrow(r8read_table(
       file_of(labs_lines[1:2]),
       T,
-      recode_in = list(lab = c("x" = 1))
+      recode_in = list(lab = c("x" = 1)),
+      verbosity = 0L
     )),
     1L
   )
@@ -252,29 +369,42 @@ test_that("missing cells are the texts that are given", {
   x <- r8read_table(
     f,
     na_strings = c("", "NA", "unk"),
-    na_strings_in = list(a = "-99")
+    na_strings_in = list(a = "-99"),
+    verbosity = 0L
   )
   expect_identical(x$a, c(NA, 1L, NA, NA, NA, 2L))
   # A missing code makes a quoted cell missing, as read.csv() and readr read it.
   expect_identical(x$s, c("x", "-99", NA, NA, NA, NA))
-  x <- r8read_table(f, na_strings = "")
+  x <- r8read_table(f, na_strings = "", verbosity = 0L)
   expect_identical(x$s, c("x", "-99", NA, "NA", "NA", NA))
   # With `na_quoted = FALSE`, a quoted "" and "NA" are texts, unless `na_strings_in`
   # names them.
-  x <- r8read_table(f, na_strings = c("", "NA", "unk"), na_quoted = FALSE)
+  x <- r8read_table(
+    f,
+    na_strings = c("", "NA", "unk"),
+    na_quoted = FALSE,
+    verbosity = 0L
+  )
   expect_identical(x$s, c("x", "-99", NA, NA, "NA", ""))
   x <- r8read_table(
     f,
     na_strings_in = list(s = c("NA", "")),
-    na_quoted = FALSE
+    na_quoted = FALSE,
+    verbosity = 0L
   )
   expect_identical(x$s, c("x", "-99", NA, NA, NA, NA))
-  expect_identical(r8read_table(f, na_strings = character())$s[[4]], "NA")
+  expect_identical(
+    r8read_table(f, na_strings = character(), verbosity = 0L)$s[[4]],
+    "NA"
+  )
   # A column of missing cells and quoted texts alone holds the texts, with
   # `na_quoted = FALSE`, and is missing otherwise.
   g <- file_of("id,s", "1,", "2,\"\"", "3,NA", "4,\"NA\"")
-  expect_identical(r8read_table(g, na_quoted = FALSE)$s, c(NA, "", NA, "NA"))
-  expect_identical(r8read_table(g)$s, rep(NA, 4L))
+  expect_identical(
+    r8read_table(g, na_quoted = FALSE, verbosity = 0L)$s,
+    c(NA, "", NA, "NA")
+  )
+  expect_identical(r8read_table(g, verbosity = 0L)$s, rep(NA, 4L))
   refuses(r8read_table(g, na_quoted = NA), "TRUE or FALSE", "r8_argument_error")
   T <- R8::new_table_type(
     "M",
@@ -319,7 +449,10 @@ test_that("a malformed file is an error that gives the line", {
   on.exit(unlink(f))
   writeBin(c(charToRaw("a\ncaf"), as.raw(0xe9), charToRaw("\n")), f)
   refuses(r8read_table(f), "byte 4 of line 2 is not valid", "r8_file_error")
-  expect_identical(r8read_table(f, encoding = "latin1")$a, "café")
+  expect_identical(
+    r8read_table(f, encoding = "latin1", verbosity = 0L)$a,
+    "café"
+  )
   writeBin(
     c(
       as.raw(c(0xff, 0xfe)),
@@ -327,14 +460,17 @@ test_that("a malformed file is an error that gives the line", {
     ),
     f
   )
-  expect_identical(r8read_table(f)$a, "€")
+  expect_identical(r8read_table(f, verbosity = 0L)$a, "€")
   writeBin(charToRaw("a\n\x80\n"), f)
-  expect_identical(r8read_table(f, encoding = "windows-1252")$a, "€")
+  expect_identical(
+    r8read_table(f, encoding = "windows-1252", verbosity = 0L)$a,
+    "€"
+  )
 })
 
 test_that("the format is the name's, or the argument's", {
   expect_identical(
-    dim(r8read_table(file_of("a\tb", "1\t2", ext = ".tsv"))),
+    dim(r8read_table(file_of("a\tb", "1\t2", ext = ".tsv"), verbosity = 0L)),
     c(1L, 2L)
   )
   f <- file_of("a;b", "1;2", ext = ".txt")
@@ -344,7 +480,7 @@ test_that("the format is the name's, or the argument's", {
     "r8_error_format_unknown"
   )
   expect_identical(
-    as.list(r8read_table(f, format = "csv", delimiter = ";")),
+    as.list(r8read_table(f, format = "csv", delimiter = ";", verbosity = 0L)),
     list(a = 1L, b = 2L)
   )
   f <- tempfile(fileext = ".csv.gz")
@@ -352,7 +488,10 @@ test_that("the format is the name's, or the argument's", {
   con <- gzfile(f, "w")
   writeLines(c("a,b", "1,2"), con)
   close(con)
-  expect_identical(as.list(r8read_table(f)), list(a = 1L, b = 2L))
+  expect_identical(
+    as.list(r8read_table(f, verbosity = 0L)),
+    list(a = 1L, b = 2L)
+  )
   argument <- function(text, ...) {
     refuses(r8read_table(...), text, "r8_argument_error")
   }
@@ -385,10 +524,10 @@ test_that("a long read ends at a time limit", {
   read <- function() {
     setTimeLimit(elapsed = 0.01, transient = TRUE)
     on.exit(setTimeLimit())
-    r8read_table(f)
+    r8read_table(f, verbosity = 0L)
   }
   expect_error(read(), "time limit")
-  expect_identical(nrow(r8read_table(f)), as.integer(n))
+  expect_identical(nrow(r8read_table(f, verbosity = 0L)), as.integer(n))
 })
 
 test_that("a date-time reads without seconds and with offsets of two and four digits", {
@@ -399,7 +538,7 @@ test_that("a date-time reads without seconds and with offsets of two and four di
     "2024-01-31T10:00:00+0100",
     "2024-01-31 10:00+01:00"
   )
-  x <- r8read_table(f)
+  x <- r8read_table(f, verbosity = 0L)
   expect_identical(
     x$at,
     as.POSIXct(c(1710058500, 1706691600, 1706691600, 1706691600), tz = "UTC")
@@ -409,7 +548,7 @@ test_that("a date-time reads without seconds and with offsets of two and four di
 test_that("a declared double refuses a whole number that it does not hold exactly", {
   T <- R8::new_table_type("D", columns = list(x = R8::type_double()))
   f <- file_of("x", "1152921504606846976", "0.1")
-  expect_identical(r8read_table(f, T)$x, c(2^60, 0.1))
+  expect_identical(r8read_table(f, T, verbosity = 0L)$x, c(2^60, 0.1))
   refuses(
     r8read_table(file_of("x", "9007199254740993"), T),
     "\"9007199254740993\""
@@ -441,7 +580,7 @@ test_that("an inferred column of doubles is finite, and a declared type admits m
     ),
     open = TRUE
   )
-  r <- r8read_table(f, type = t)
+  r <- r8read_table(f, type = t, verbosity = 0L)
   expect_identical(r$x, c(1, Inf, NaN))
   expect_identical(r$y, c(1L, 2L, 3L))
 })

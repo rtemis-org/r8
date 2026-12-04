@@ -1,7 +1,7 @@
 //! The metadata of a table value: the type that each column stores and the
-//! facts of each column, by position, in one structure that a host holds once
-//! for a value and that the record codec encodes
-//! ([`crate::record::encode_table_metadata`]).
+//! facts of each column, by position, and the table's own rules, in one
+//! structure that a host holds once for a value and that the record codec
+//! encodes ([`crate::record::encode_table_metadata`]).
 //!
 //! A column that the table's type declares stores nothing: its type is its
 //! declaration. Any other column stores a type only where its type differs
@@ -17,13 +17,19 @@
 //! in one step. [`crate::access::column_type`] gives a column's effective type
 //! from the structure and the host's form of the column.
 //!
+//! A table's own rules are rules over its rows, beside those of its type, which
+//! read its columns by name: a raven's rules. A structure made from another
+//! shares its rules ([`TableMetadata::compose`]); the caller of an operation
+//! that removes or renames columns keeps those whose columns remain
+//! ([`TableMetadata::keep_rules`]).
+//!
 //! spec: R8/class-system#table-metadata
 
 use std::collections::HashMap;
 use std::sync::Arc;
 
 use crate::access::ColumnFacts;
-use crate::ir::{DoubleType, FieldType};
+use crate::ir::{DoubleType, FieldType, RuleDef};
 
 /// The kind of a table column's cells, as a host holds them: a logical, an
 /// integer, a double, a text, a date, a date-time, or a factor vector.
@@ -196,6 +202,27 @@ pub struct TableMetadata {
     index: Index,
     /// Each column's facts, or none where no column has any.
     facts: Box<[Option<Box<ColumnFacts>>]>,
+    /// The table's own rules, which its rows satisfy beside the rules of its
+    /// type; shared by a structure made from this one, and `None` where the
+    /// table has none, so that a structure without rules allocates none.
+    rules: Option<Arc<[RuleDef]>>,
+}
+
+/// The rules `rules` as a structure holds them: `None` for none.
+fn own_rules(rules: Vec<RuleDef>) -> Option<Arc<[RuleDef]>> {
+    (!rules.is_empty()).then(|| rules.into())
+}
+
+/// The stored types `types` as a structure holds them: an empty list is one
+/// list shared by every structure, so that a structure without stored types
+/// allocates none.
+fn stored_types(types: Vec<FieldType>) -> Arc<[FieldType]> {
+    static EMPTY: std::sync::OnceLock<Arc<[FieldType]>> = std::sync::OnceLock::new();
+    if types.is_empty() {
+        Arc::clone(EMPTY.get_or_init(|| Arc::from(Vec::new())))
+    } else {
+        types.into()
+    }
 }
 
 impl TableMetadata {
@@ -203,9 +230,10 @@ impl TableMetadata {
     pub fn empty(len: usize) -> TableMetadata {
         TableMetadata {
             len,
-            types: Arc::from(Vec::new()),
+            types: stored_types(Vec::new()),
             index: Index::Default,
             facts: Box::new([]),
+            rules: None,
         }
     }
 
@@ -227,10 +255,11 @@ impl TableMetadata {
         self.len == 0
     }
 
-    /// Whether no column stores a type or has a fact, so that a value of a
-    /// named table with these columns needs no metadata of its own.
+    /// Whether no column stores a type or has a fact and the table has no
+    /// rules of its own, so that a value of a named table with these columns
+    /// needs no metadata of its own.
     pub fn stores_nothing(&self) -> bool {
-        self.types.is_empty() && self.facts.is_empty()
+        self.types.is_empty() && self.facts.is_empty() && self.rules.is_none()
     }
 
     /// The distinct stored types, in the order of their encoded bytes.
@@ -263,6 +292,95 @@ impl TableMetadata {
         !self.facts.is_empty()
     }
 
+    /// The table's own rules, in order.
+    pub fn rules(&self) -> &[RuleDef] {
+        self.rules.as_deref().unwrap_or_default()
+    }
+
+    /// This structure with the rules `rules` in place of its own; the types
+    /// and the facts are kept.
+    pub fn with_rules(self, rules: Vec<RuleDef>) -> TableMetadata {
+        TableMetadata {
+            rules: own_rules(rules),
+            ..self
+        }
+    }
+
+    /// This structure with those of its rules whose every column, among the
+    /// names that each reads ([`crate::rules::rule_reads`]), `held` admits: the
+    /// rules of a table that keeps those columns under their names, such as
+    /// after a select or a rename. The rules are shared where every one is
+    /// kept.
+    pub fn keep_rules(self, held: impl Fn(&str) -> bool) -> TableMetadata {
+        self.split_rules(held).0
+    }
+
+    /// [`TableMetadata::keep_rules`], and the rules that it leaves: for each,
+    /// its position among the rules, from 0, and the names that it reads that
+    /// `held` does not admit, which a host's message of the call names
+    /// (`rules_dropped`, [`crate::diagnostic::rules_dropped`]).
+    /// spec: R8/class-system#a-tables-own-rules
+    pub fn split_rules(
+        self,
+        held: impl Fn(&str) -> bool,
+    ) -> (TableMetadata, Vec<(usize, Vec<String>)>) {
+        if self.rules.is_none() {
+            return (self, Vec::new());
+        }
+        let lacked: Vec<Vec<String>> = self
+            .rules()
+            .iter()
+            .map(|r| {
+                crate::rules::rule_reads(r)
+                    .into_iter()
+                    .filter(|n| !held(n))
+                    .collect()
+            })
+            .collect();
+        if lacked.iter().all(Vec::is_empty) {
+            return (self, Vec::new());
+        }
+        let rules: Vec<RuleDef> = self
+            .rules()
+            .iter()
+            .zip(&lacked)
+            .filter(|(_, l)| l.is_empty())
+            .map(|(r, _)| r.clone())
+            .collect();
+        let dropped = lacked
+            .into_iter()
+            .enumerate()
+            .filter(|(_, l)| !l.is_empty())
+            .collect();
+        (self.with_rules(rules), dropped)
+    }
+
+    /// This structure with its rules reading each column that `to` renames
+    /// under its new name ([`crate::rules::renamed`]): the rules of a table
+    /// after a rename, which hold on the same cells. The rules are shared
+    /// where none reads a renamed column.
+    /// spec: R8/class-system#a-tables-own-rules
+    pub fn rename_rules(self, to: &dyn Fn(&str) -> Option<String>) -> TableMetadata {
+        if self.rules.is_none() {
+            return self;
+        }
+        let renamed: Vec<Option<RuleDef>> = self
+            .rules()
+            .iter()
+            .map(|r| crate::rules::renamed(r, to))
+            .collect();
+        if renamed.iter().all(Option::is_none) {
+            return self;
+        }
+        let rules: Vec<RuleDef> = self
+            .rules()
+            .iter()
+            .zip(renamed)
+            .map(|(r, n)| n.unwrap_or_else(|| r.clone()))
+            .collect();
+        self.with_rules(rules)
+    }
+
     /// The metadata of the columns at `positions`, in that order: the
     /// structure of a select, a drop, or a reorder. The result shares the
     /// list of types where it keeps every type, and renumbers its index
@@ -277,8 +395,10 @@ impl TableMetadata {
     /// this one, such as by a select, a rename, or a computed column. Where
     /// no part of its own stores a type, the result takes the types of the
     /// columns it keeps from this structure without a copy, as
-    /// [`TableMetadata::gather`] does; otherwise the builder makes it. Each
-    /// position is less than [`TableMetadata::len`].
+    /// [`TableMetadata::gather`] does; otherwise the builder makes it. The
+    /// result shares the rules of this structure, of which the caller keeps
+    /// those whose columns the result holds ([`TableMetadata::keep_rules`]).
+    /// Each position is less than [`TableMetadata::len`].
     pub fn compose(&self, parts: Vec<Part>) -> TableMetadata {
         let typed = parts
             .iter()
@@ -294,7 +414,10 @@ impl TableMetadata {
                     Part::New(ty, facts) => b.push(ty, facts),
                 }
             }
-            return b.finish();
+            return TableMetadata {
+                rules: self.rules.clone(),
+                ..b.finish()
+            };
         }
         let entries: Vec<u32> = parts
             .iter()
@@ -349,12 +472,13 @@ impl TableMetadata {
             index: Index::new(&entries, types.len()),
             types,
             facts,
+            rules: self.rules.clone(),
         }
     }
 
     /// This structure with the facts that `f` gives each column from its
-    /// position and its facts; the types are shared. A column of empty facts
-    /// has none.
+    /// position and its facts; the types and the rules are shared. A column of
+    /// empty facts has none.
     pub fn map_facts(
         &self,
         mut f: impl FnMut(usize, Option<&ColumnFacts>) -> ColumnFacts,
@@ -374,6 +498,7 @@ impl TableMetadata {
             } else {
                 each.into()
             },
+            rules: self.rules.clone(),
         }
     }
 
@@ -383,13 +508,15 @@ impl TableMetadata {
     /// ([`crate::ir::check_column_type`]) and each the type of some column;
     /// `entries` empty where `types` is, and otherwise one for each column,
     /// at most the number of types; `facts` at positions in increasing order,
-    /// each below `len` and with at least one fact.
+    /// each below `len` and with at least one fact; `rules` a set of rules
+    /// that [`crate::ir::rule_set`] admits, none inherited from a type.
     pub fn from_parts(
         len: usize,
         types: Vec<FieldType>,
         keys: &[&[u8]],
         entries: &[u32],
         facts: Vec<(usize, ColumnFacts)>,
+        rules: Vec<RuleDef>,
     ) -> Result<TableMetadata, String> {
         if keys.windows(2).any(|w| w[0] >= w[1]) {
             return Err("its column types are not distinct and in the order of their bytes".into());
@@ -432,11 +559,21 @@ impl TableMetadata {
                 by_column[p] = Some(Box::new(f));
             }
         }
+        if let Some((k, e)) = crate::ir::rule_set(&rules, "").first() {
+            return Err(format!("rule {} fails its check: {}", k + 1, e.message));
+        }
+        if let Some(k) = rules.iter().position(|r| r.inherited_from.is_some()) {
+            return Err(format!(
+                "rule {} names a type that it is inherited from",
+                k + 1
+            ));
+        }
         Ok(TableMetadata {
             len,
             index: Index::new(entries, types.len()),
-            types: types.into(),
+            types: stored_types(types),
             facts: by_column.into(),
+            rules: own_rules(rules),
         })
     }
 }
@@ -531,8 +668,9 @@ impl Builder {
         TableMetadata {
             len,
             index: Index::new(&entries, types.len()),
-            types: types.into(),
+            types: stored_types(types),
             facts: facts.into(),
+            rules: None,
         }
     }
 }

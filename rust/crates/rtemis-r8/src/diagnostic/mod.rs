@@ -36,6 +36,7 @@ pub mod dispatch;
 pub mod facts;
 pub mod problems;
 pub mod relations;
+pub mod rules_dropped;
 pub mod tables;
 
 use serde_json::Value;
@@ -113,6 +114,8 @@ pub enum Kind {
     /// A change that R8 made to a value given for a type, to its stored form
     /// or by a function of conversion.
     Conversion,
+    /// The rules that an operation's result keeps or leaves.
+    Rules,
 }
 
 impl Kind {
@@ -137,11 +140,12 @@ impl Kind {
             Kind::Called => "called",
             Kind::Internal => "internal",
             Kind::Conversion => "conversion",
+            Kind::Rules => "rules",
         }
     }
 
     /// Every kind, in the order of this enum.
-    pub const ALL: [Kind; 18] = [
+    pub const ALL: [Kind; 19] = [
         Kind::Declaration,
         Kind::Argument,
         Kind::Value,
@@ -160,6 +164,7 @@ impl Kind {
         Kind::Called,
         Kind::Internal,
         Kind::Conversion,
+        Kind::Rules,
     ];
 
     /// The kind of the name `name` ([`Kind::name`]).
@@ -171,13 +176,15 @@ impl Kind {
     /// first, before `r8_error`, `r8_warning`, or `r8_info`: a kind's own
     /// class, then the class of the kind it refines, such as `r8_result_error`
     /// before `r8_type_error`. A conversion's class, `r8_conversion`, is shared
-    /// by every message of a change that R8 makes, so that a handler selects
-    /// them alone.
+    /// by every message of a change that R8 makes, and `r8_rules` by every
+    /// message of the rules that an operation's result keeps or leaves, so
+    /// that a handler selects each alone.
     pub fn classes(self, severity: Severity) -> &'static [&'static str] {
         match (self, severity) {
             (Kind::Declaration, Severity::Warning) => &["r8_declaration_warning"],
             (Kind::Stale, _) => &["r8_stale_warning"],
             (Kind::Conversion, _) => &["r8_conversion"],
+            (Kind::Rules, _) => &["r8_rules"],
             (_, Severity::Warning | Severity::Info) => &[],
             (Kind::Declaration, Severity::Error) => &["r8_declaration_error"],
             (Kind::Argument, _) => &["r8_argument_error", "r8_value_error"],

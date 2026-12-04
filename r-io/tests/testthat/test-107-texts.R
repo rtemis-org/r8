@@ -50,7 +50,8 @@ test_that("the 37 cells of <0.3 are found by their texts after a read", {
     Labs,
     recode_in = list(crp = c("<0.3" = 0.15)),
     na_strings_in = list(crp = "hemolyzed"),
-    keep_text_in = "crp"
+    keep_text_in = "crp",
+    verbosity = 0L
   )
   expect_match(class(y)[[1L]], "::Labs$")
   expect_identical(nrow(R8::r8filter(y, R8::rule(crp.text == "<0.3"))), 37L)
@@ -61,7 +62,8 @@ test_that("the 37 cells of <0.3 are found by their texts after a read", {
     f,
     Labs,
     recode_in = list(crp = c("<0.3" = 0.15)),
-    na_strings_in = list(crp = "hemolyzed")
+    na_strings_in = list(crp = "hemolyzed"),
+    verbosity = 0L
   )
   expect_false(R8::r8equal(y, plain))
   expect_identical(R8::r8drop(y, "crp.text")$crp, plain$crp)
@@ -99,7 +101,10 @@ test_that("keep_text_in names columns of the file", {
   )
   bad(r8read_table(f, Closed, keep_text_in = "crp"), "a closed table type")
   # NULL keeps none, at no cost.
-  expect_identical(names(r8read_table(f)), c("id", "crp", "ferritin"))
+  expect_identical(
+    names(r8read_table(f, verbosity = 0L)),
+    c("id", "crp", "ferritin")
+  )
 })
 
 test_that("a Parquet file keeps the texts of its cells", {
@@ -124,7 +129,8 @@ test_that("a Parquet file keeps the texts of its cells", {
     Labs,
     recode_in = list(crp = c("<0.3" = 0.15)),
     na_strings_in = list(crp = "-99"),
-    keep_text_in = "crp"
+    keep_text_in = "crp",
+    verbosity = 0L
   )
   expect_identical(x$crp, c(1.2, 0.15, NA, 2.5))
   expect_identical(x$crp.text, c(NA, "<0.3", "-99", NA))

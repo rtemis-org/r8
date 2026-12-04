@@ -24,6 +24,19 @@ pub fn text(t: &str) -> Received {
     }
 }
 
+/// The description of a file that a read took, by its name, its rows, and its
+/// columns: `the file `source.csv` of 200 rows and 4 columns`.
+pub fn file(label: &str, rows: u64, columns: u64) -> Received {
+    Received {
+        text: Some(format!(
+            "the file `{label}` of {} and {}",
+            counted(rows, "row", "rows"),
+            counted(columns, "column", "columns")
+        )),
+        ..Received::of(Object::Other)
+    }
+}
+
 /// An argument of a read or a write that does not apply.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum IoRefusal {

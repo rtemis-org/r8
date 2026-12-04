@@ -34,7 +34,7 @@ same_construction <- function(type, fields, variant = "") {
   skip_without_oracle()
   qname <- attr(type, "r8_name")
   in_place <- R8:::r8_new_value(fields, qname, variant)
-  suppressMessages(R8:::r8_inform(), classes = "r8_conversion")
+  suppressMessages(.Call(R8:::.r8_c_inform, 1L), classes = "r8_conversion")
   ref <- oracle_new_value(fields, qname, variant)
   r_form <- function(code) grepl("^r_", code) | code %in% R_FORM_CODES
   if (is.null(ref[["errors"]]) && inherits(in_place, "r8_problems")) {
@@ -265,7 +265,7 @@ test_that("matrices and tables construct identically", {
         m = matrix(
           1:6,
           ncol = 2,
-          dimnames = list(r = letters[1:3], c = c("x", "y"))
+          dimnames = list(letters[1:3], c("x", "y"))
         )
       )
     )

@@ -8,7 +8,7 @@
 //!
 //! spec: R8/class-system#validation-messages
 
-use super::call::{call, reference};
+use super::call::{call, hole, reference};
 use super::problems::{Item, detail, grouped};
 use super::{
     Condition, Diagnostic, Kind, Object, PairKind, Received, Refusal, Severity, StateKind,
@@ -269,6 +269,7 @@ pub fn expression_problems(
                 rename: false,
                 note: e.fault.hint_text().map(str::to_string),
                 reads: Vec::new(),
+                rule: false,
             });
             if let Some(n) = e.fault.nearest() {
                 let t = Suggestion::words(format!("use {}, whose name is nearest", s.name(n)));
@@ -439,6 +440,13 @@ pub enum TableRefusal {
         /// The value, as the host describes it.
         received: Received,
     },
+    /// A value to bind whose own rules differ from the first value's.
+    BindRules {
+        /// The value's place, from 1.
+        k: u64,
+        /// The value, as the host describes it.
+        received: Received,
+    },
     /// Tables to bind whose rows together pass the most rows of a table.
     BindRows {
         /// The rows together.
@@ -492,6 +500,15 @@ pub enum TableRefusal {
         /// Why its cells do not read.
         why: String,
     },
+    /// Rules given at the conversion of a table that has rules: its own, or
+    /// those of its type.
+    RulesHeld {
+        /// The table's type, by its qualified name, where its type's rules
+        /// are the table's; `None` for a table's own rules.
+        type_name: Option<String>,
+        /// The table, as the host describes it.
+        received: Received,
+    },
 }
 
 impl Refusal for TableRefusal {
@@ -500,6 +517,7 @@ impl Refusal for TableRefusal {
             TableRefusal::BindType { .. } => "bind_type",
             TableRefusal::BindColumns { .. } => "bind_columns",
             TableRefusal::BindColumn { .. } => "bind_column",
+            TableRefusal::BindRules { .. } => "bind_rules",
             TableRefusal::BindRows { .. } => "row_limit",
             TableRefusal::RenameCount { .. } => "rename_count",
             TableRefusal::ColumnNameInvalid { .. } => "column_name_invalid",
@@ -507,6 +525,7 @@ impl Refusal for TableRefusal {
             TableRefusal::FactsOfDeclared { .. } => "facts_of_declared",
             TableRefusal::Fact { fault, .. } => fault.code(),
             TableRefusal::KeyUnread { .. } => "key_unread",
+            TableRefusal::RulesHeld { .. } => "table_has_rules",
         }
         .to_string()
     }
@@ -515,6 +534,7 @@ impl Refusal for TableRefusal {
             TableRefusal::BindType { .. }
             | TableRefusal::BindColumns { .. }
             | TableRefusal::BindColumn { .. }
+            | TableRefusal::BindRules { .. }
             | TableRefusal::BindRows { .. } => PairKind::Value,
             _ => PairKind::Argument,
         }
@@ -552,6 +572,9 @@ impl Refusal for TableRefusal {
                     s.name(column)
                 )
             }
+            TableRefusal::BindRules { k, .. } => {
+                format!("Value {k} has other rules than the first.")
+            }
             TableRefusal::BindRows { rows, .. } => {
                 format!("The tables hold {} rows together.", big(*rows))
             }
@@ -586,6 +609,20 @@ impl Refusal for TableRefusal {
                 s.name("by"),
                 s.name(name)
             ),
+            TableRefusal::RulesHeld {
+                type_name: Some(t), ..
+            } => format!(
+                "{} gives the rules of a table without rules, and {} is a `{t}`, whose type has rules.",
+                s.name("rules"),
+                s.name("x")
+            ),
+            TableRefusal::RulesHeld {
+                type_name: None, ..
+            } => format!(
+                "{} gives the rules of a table without rules, and {} has rules of its own.",
+                s.name("rules"),
+                s.name("x")
+            ),
         }
     }
     fn expected(&self, s: &dyn Syntax) -> String {
@@ -601,6 +638,7 @@ impl Refusal for TableRefusal {
                 ..
             } => format!("the first value's {differs}, {first}"),
             TableRefusal::BindColumn { .. } => "columns as the first value's".to_string(),
+            TableRefusal::BindRules { .. } => "the first value's rules".to_string(),
             TableRefusal::BindRows { limit, .. } => format!("at most {} rows", big(*limit)),
             TableRefusal::RenameCount { from, .. } => format!(
                 "{}, one for each column of {}",
@@ -620,6 +658,9 @@ impl Refusal for TableRefusal {
             }
             TableRefusal::Fact { fault, .. } => fault.expected(),
             TableRefusal::KeyUnread { .. } => "a column whose cells group rows".to_string(),
+            TableRefusal::RulesHeld { .. } => {
+                "a data frame, or an R8 table without rules".to_string()
+            }
         }
     }
     fn received(&self) -> Received {
@@ -635,6 +676,8 @@ impl Refusal for TableRefusal {
             TableRefusal::BindType { received, .. }
             | TableRefusal::BindColumns { received, .. }
             | TableRefusal::BindColumn { received, .. }
+            | TableRefusal::BindRules { received, .. }
+            | TableRefusal::RulesHeld { received, .. }
             | TableRefusal::RenameCount { received, .. } => received.clone(),
             TableRefusal::BindRows { rows, .. } => Received {
                 text: Some(format!("{} rows", big(*rows))),
@@ -664,7 +707,25 @@ impl Refusal for TableRefusal {
         match self {
             TableRefusal::BindType { .. } => vec![Suggestion::call(
                 call("R8::to_raven", &[("x", reference("x"))]),
-                "gives a value without its type",
+                "gives a raven of each value, which keeps its column types and its rules",
+            )],
+            // A factor column whose levels differ between the values: the open
+            // factor, whose levels each value carries, combines them in a bind.
+            // spec: R8/raven#operations
+            TableRefusal::BindColumn {
+                column, differs, ..
+            } if differs == "levels" => vec![Suggestion::call(
+                call(
+                    "R8::to_raven",
+                    &[
+                        ("x", reference("x")),
+                        (
+                            "types",
+                            serde_json::json!({ column.as_str(): call("R8::factor_open", &[]) }),
+                        ),
+                    ],
+                ),
+                "declares the column's levels open in each value, which a bind combines",
             )],
             TableRefusal::BindColumn { differs, .. }
                 if !matches!(
@@ -679,7 +740,33 @@ impl Refusal for TableRefusal {
             }
             TableRefusal::FactsOfDeclared { .. } => vec![Suggestion::call(
                 call("R8::to_raven", &[("x", reference("x"))]),
-                "gives a value without its type",
+                "gives a raven, which keeps the column types and the rules and takes the facts of its columns",
+            )],
+            TableRefusal::BindRules { .. } => vec![Suggestion::call(
+                call(
+                    "R8::set_rules",
+                    &[("x", reference("x")), ("rules", hole("the rules"))],
+                ),
+                "gives a raven the rules of the first",
+            )],
+            TableRefusal::RulesHeld {
+                type_name: None, ..
+            } => vec![Suggestion::call(
+                call(
+                    "R8::set_rules",
+                    &[("x", reference("x")), ("rules", reference("rules"))],
+                ),
+                "replaces the raven's rules",
+            )],
+            TableRefusal::RulesHeld { .. } => vec![Suggestion::call(
+                call(
+                    "R8::set_rules",
+                    &[
+                        ("x", call("R8::to_raven", &[("x", reference("x"))])),
+                        ("rules", reference("rules")),
+                    ],
+                ),
+                "gives a raven of the columns with the rules",
             )],
             _ => Vec::new(),
         }

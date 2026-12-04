@@ -253,6 +253,54 @@ table_kind <- function(cfg) {
     )
   ))
   add(scenario(
+    "write_column",
+    "change",
+    "Write a column of doubles from a vector",
+    setup = function(D, S) {
+      set.seed(9L)
+      S$z <- stats::runif(nrow(D$d))
+    },
+    systems = list(
+      R8 = sys(function(D, S) {
+        v <- D$v
+        v$d1 <- S$z
+        v
+      }),
+      `base R` = sys(function(D, S) {
+        d <- D$d
+        d$d1 <- S$z
+        d
+      }),
+      data.table = sys(
+        function(D, S) D$dt[, d1 := S$z],
+        after = function(D, S) D$dt[, d1 := D$d$d1]
+      )
+    )
+  ))
+  add(scenario(
+    "write_column_rule",
+    "change",
+    "Write a column of doubles that a rule of the raven reads",
+    setup = function(D, S) {
+      set.seed(9L)
+      S$z <- stats::runif(nrow(D$d))
+      S$v <- R8::r8to_raven(D$d, rules = list(R8::rule(d1 < 100)))
+    },
+    systems = list(
+      R8 = sys(function(D, S) {
+        v <- S$v
+        v$d1 <- S$z
+        v
+      }),
+      `base R` = sys(function(D, S) {
+        d <- D$d
+        d$d1 <- S$z
+        stopifnot(all(d$d1 < 100, na.rm = TRUE))
+        d
+      })
+    )
+  ))
+  add(scenario(
     "rename",
     "change",
     "Rename one column",

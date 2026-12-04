@@ -3,7 +3,7 @@
 \name{r8columns}
 \alias{r8columns}
 \alias{r8annotate}
-\title{The columns of a table}
+\title{Describe and annotate the columns of a table}
 \usage{
 r8columns(x)
 

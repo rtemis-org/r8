@@ -509,7 +509,7 @@ fn outcome(header: &[String], specs: &[ColumnSpec], read: Read, label: &str) -> 
             ),
         ));
     }
-    written(header, specs, read, label)
+    written(header, specs, read)
 }
 
 macro_rules! or_refused {
@@ -787,9 +787,9 @@ fn parquet_refused(e: ParquetError) -> Robj {
 }
 
 /// What was read, as R's vectors.
-fn written(header: &[String], specs: &[ColumnSpec], mut read: Read, label: &str) -> Result<Robj> {
+fn written(header: &[String], specs: &[ColumnSpec], mut read: Read) -> Result<Robj> {
     let row = |r: u64| r as i32 + 1;
-    let message = rtemis_r8_io::message::smart_read(label, header, &read);
+    let smart = rtemis_r8_io::message::smart_read(header, &read);
     // The kinds of the columns whose texts a message states.
     let forms: Vec<Option<&str>> = read
         .columns
@@ -977,10 +977,7 @@ fn written(header: &[String], specs: &[ColumnSpec], mut read: Read, label: &str)
         profiles = profiles,
         na_strings_in = na_strings_in,
         of = of,
-        message = match message {
-            Some(m) => Robj::from(m),
-            None => ().into(),
-        }
+        smart = smart
     )
     .into())
 }
@@ -1589,6 +1586,72 @@ fn received_of(json: &str) -> rtemis_r8::diagnostic::Received {
     })
 }
 
+/// The message of a read of a table from a file
+/// (`rtemis_r8_io::message::table_read()`): the file, the type of the value,
+/// its rows and columns, the time of the read from 0.2 s, and the lines of
+/// `"smart"`.
+///
+/// @param label Character: The name of the file.
+/// @param value Optional character: The qualified name of the table type, or
+///   `NULL` for a raven.
+/// @param rows,columns Double: The rows and the columns of the value.
+/// @param seconds Double: The time of the read.
+/// @param smart Character: The lines of `"smart"`, as the read gives them.
+/// @return Character.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn table_read_message(
+    label: &str,
+    value: Robj,
+    rows: f64,
+    columns: f64,
+    seconds: f64,
+    smart: Vec<String>,
+) -> String {
+    rtemis_r8_io::message::table_read(
+        label,
+        value.as_str(),
+        rows as u64,
+        columns as u64,
+        seconds,
+        &smart,
+    )
+}
+
+/// The message of `r8set_types()` under `"smart"`
+/// (`rtemis_r8_io::message::types_set()`): the table, its rows, and the lines
+/// of `"smart"`.
+///
+/// @param label Character: The table, as the call writes it.
+/// @param rows Double: The rows of the table.
+/// @param smart Character: The lines of `"smart"`, as the read gives them.
+/// @return Character, or `NULL` where `smart` is empty.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn types_set_message(label: &str, rows: f64, smart: Vec<String>) -> Robj {
+    match rtemis_r8_io::message::types_set(label, rows as u64, &smart) {
+        Some(text) => text.into(),
+        None => ().into(),
+    }
+}
+
+/// The description of the file of a read in a record, as `R8::.received()`
+/// describes an object in JSON (`rtemis_r8_io::records::file()`).
+///
+/// @param label Character: The name of the file.
+/// @param rows,columns Double: The rows and the columns of the file.
+/// @return Character: The JSON text.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn file_received(label: &str, rows: f64, columns: f64) -> String {
+    rtemis_r8_io::records::file(label, rows as u64, columns as u64)
+        .to_json()
+        .to_string()
+}
+
 /// The record of the lines of another width than the header
 /// (`lines_unequal`).
 ///
@@ -1683,6 +1746,9 @@ fn inference_report_lines(rows: f64, columns: List, replaced: List, unread: List
 
 extendr_module! {
     mod R8_io;
+    fn table_read_message;
+    fn types_set_message;
+    fn file_received;
     fn unread_record;
     fn lines_record;
     fn io_record;

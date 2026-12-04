@@ -85,7 +85,7 @@ test_that("the calls that a message of texts writes read back with R's parser", 
   )
   t <- eval(str2lang(sub("^type = ", "", m)), asNamespace("R8"))
   expect_identical(
-    r8read_table(file_of("x,y", "1,1", "Inf,2"), type = t)$x,
+    r8read_table(file_of("x,y", "1,1", "Inf,2"), type = t, verbosity = 0L)$x,
     c(1, Inf)
   )
 })

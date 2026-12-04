@@ -93,6 +93,7 @@ test_that("each exported function's refusal names its function and the user's ca
     r8schema = quote(r8schema(mean)),
     r8select = quote(r8select(1, "a")),
     r8set = quote(r8set(1, list())),
+    r8set_rules = quote(r8set_rules(1, list())),
     r8size = quote(r8size(1)),
     r8sort = quote(r8sort(1, "a")),
     r8span = quote(r8span(1)),

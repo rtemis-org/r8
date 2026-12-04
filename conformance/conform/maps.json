@@ -1,0 +1,348 @@
+{
+  "$corpus": 1,
+  "description": "Maps in a host's form: names in the form's order, refused or sorted for a map sorted by name, and a map held as a list or as a vector.",
+  "ir": {
+    "$ir": 1,
+    "namespace": "conform_maps",
+    "types": [
+      {
+        "kind": "struct",
+        "name": "Doses",
+        "description": "",
+        "version": 1,
+        "fields": [
+          {
+            "name": "sorted",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "btree_map",
+                "value": {
+                  "kind": "double"
+                }
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "kept",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "index_map",
+                "value": {
+                  "kind": "double"
+                }
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "counts",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "btree_map",
+                "value": {
+                  "kind": "integer"
+                }
+              }
+            },
+            "description": ""
+          }
+        ]
+      }
+    ]
+  },
+  "cases": [
+    {
+      "id": "names-in-another-order-are-refused",
+      "description": "The names of a map sorted by name, given in another order, are refused.",
+      "op": "conform",
+      "type": "conform_maps::Doses",
+      "requires": [
+        "name_order",
+        "storage"
+      ],
+      "input": {
+        "sorted": {
+          "$map": {
+            "entries": [
+              [
+                "b",
+                1
+              ],
+              [
+                "a",
+                2
+              ]
+            ],
+            "storage": "doubles"
+          }
+        }
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "names_order",
+            "path": "/sorted"
+          }
+        ]
+      }
+    },
+    {
+      "id": "names-in-another-order-are-sorted",
+      "description": "With sort_names, the names are sorted by code point.",
+      "op": "conform",
+      "type": "conform_maps::Doses",
+      "requires": [
+        "name_order",
+        "storage"
+      ],
+      "options": {
+        "sort_names": true
+      },
+      "input": {
+        "sorted": {
+          "$map": {
+            "entries": [
+              [
+                "b",
+                1
+              ],
+              [
+                "a",
+                2
+              ]
+            ],
+            "storage": "doubles"
+          }
+        }
+      },
+      "expect": {
+        "changes": [
+          {
+            "code": "names_sorted",
+            "path": "/sorted"
+          }
+        ],
+        "value": {
+          "sorted": {
+            "a": 2,
+            "b": 1
+          }
+        }
+      }
+    },
+    {
+      "id": "sorted-names",
+      "description": "A map whose names are sorted is stored as given.",
+      "op": "conform",
+      "type": "conform_maps::Doses",
+      "requires": [
+        "name_order",
+        "storage"
+      ],
+      "input": {
+        "sorted": {
+          "$map": {
+            "entries": [
+              [
+                "a",
+                1
+              ],
+              [
+                "b",
+                2
+              ]
+            ],
+            "storage": "doubles"
+          }
+        }
+      },
+      "expect": {
+        "changes": [],
+        "value": {
+          "sorted": {
+            "a": 1,
+            "b": 2
+          }
+        }
+      }
+    },
+    {
+      "id": "a-list-for-a-map-sorted-by-name",
+      "description": "A map of numbers held as a list is stored as a vector of its values.",
+      "op": "conform",
+      "type": "conform_maps::Doses",
+      "requires": [
+        "name_order",
+        "storage"
+      ],
+      "input": {
+        "sorted": {
+          "$map": {
+            "entries": [
+              [
+                "a",
+                1
+              ],
+              [
+                "b",
+                2
+              ]
+            ],
+            "storage": "list"
+          }
+        }
+      },
+      "expect": {
+        "changes": [
+          {
+            "code": "stored_as_map",
+            "path": "/sorted",
+            "count": 2
+          }
+        ],
+        "value": {
+          "sorted": {
+            "a": 1,
+            "b": 2
+          }
+        }
+      }
+    },
+    {
+      "id": "a-vector-for-a-map-in-the-order-given",
+      "description": "A map in the order given, held as a vector, is stored as a list.",
+      "op": "conform",
+      "type": "conform_maps::Doses",
+      "requires": [
+        "name_order",
+        "storage"
+      ],
+      "input": {
+        "kept": {
+          "$map": {
+            "entries": [
+              [
+                "b",
+                1
+              ],
+              [
+                "a",
+                2
+              ]
+            ],
+            "storage": "doubles"
+          }
+        }
+      },
+      "expect": {
+        "changes": [
+          {
+            "code": "stored_as_map",
+            "path": "/kept",
+            "count": 2
+          }
+        ],
+        "value": {
+          "kept": [
+            {
+              "name": "b",
+              "value": 1
+            },
+            {
+              "name": "a",
+              "value": 2
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "integers-of-a-map-of-doubles",
+      "description": "The values of a map held as integers, given for doubles, are stored as doubles.",
+      "op": "conform",
+      "type": "conform_maps::Doses",
+      "requires": [
+        "name_order",
+        "storage"
+      ],
+      "input": {
+        "sorted": {
+          "$map": {
+            "entries": [
+              [
+                "a",
+                1
+              ],
+              [
+                "b",
+                2
+              ]
+            ],
+            "storage": "integers"
+          }
+        }
+      },
+      "expect": {
+        "changes": [
+          {
+            "code": "stored_as_double",
+            "path": "/sorted",
+            "count": 2
+          }
+        ],
+        "value": {
+          "sorted": {
+            "a": 1,
+            "b": 2
+          }
+        }
+      }
+    },
+    {
+      "id": "whole-doubles-of-a-map-of-integers",
+      "description": "The values of a map held as whole doubles, given for integers, are stored as integers.",
+      "op": "conform",
+      "type": "conform_maps::Doses",
+      "requires": [
+        "name_order",
+        "storage"
+      ],
+      "input": {
+        "counts": {
+          "$map": {
+            "entries": [
+              [
+                "a",
+                1
+              ],
+              [
+                "b",
+                2
+              ]
+            ],
+            "storage": "doubles"
+          }
+        }
+      },
+      "expect": {
+        "changes": [
+          {
+            "code": "stored_as_integer",
+            "path": "/counts",
+            "count": 2
+          }
+        ],
+        "value": {
+          "counts": {
+            "a": 1,
+            "b": 2
+          }
+        }
+      }
+    }
+  ]
+}

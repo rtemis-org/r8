@@ -47,10 +47,17 @@ test_that("a smart read decides each column's type and writes a message", {
   on.exit(options(op), add = TRUE)
   r8read_table(f, infer_types = "smart", limits = limits(below = 0.5))
   expect_identical(seen[["caller"]], "R8io::read_table")
+  expect_match(
+    seen[["text"]],
+    "^Read [^ ]+ as a raven: 40 rows x 6 columns\\.\n  text: id, sex; integer: age"
+  )
   expect_match(seen[["text"]], "\"pending\" \\(1 cell\\) as missing")
-  # A read under "strict" writes none.
+  # A read under "strict" writes the line of the read alone.
   options(op)
-  expect_silent(r8read_table(f))
+  expect_message(
+    r8read_table(f),
+    "as a raven: 40 rows x 6 columns\\. \\[r8read_table\\]\n$"
+  )
 })
 
 test_that("a text with a digit that does not fit stops the read", {
@@ -67,7 +74,8 @@ test_that("a text with a digit that does not fit stops the read", {
     f,
     infer_types = "smart",
     recode_in = list(x = c("1,234" = 1234)),
-    limits = limits(below = 1)
+    limits = limits(below = 1),
+    verbosity = 0L
   )
   expect_identical(x$x[19:20], c(1234, 5))
 })
@@ -81,7 +89,8 @@ test_that("limits apply to a declared column of numbers", {
     f,
     T,
     limits = limits(below = 0.5),
-    limits_in = list(crp = limits(above = 1))
+    limits_in = list(crp = limits(above = 1)),
+    verbosity = 0L
   )
   expect_identical(x$crp, c(1.2, 0.15, 50))
   refuses(
@@ -144,7 +153,7 @@ test_that("a check of a file reports each column's type and the replaced texts",
 })
 
 test_that("r8infer() gives the types of a table in memory and what they rest on", {
-  raw <- r8read_table(labs_smart(), infer_types = "none")
+  raw <- r8read_table(labs_smart(), infer_types = "none", verbosity = 0L)
   rep <- r8infer(raw, categorical_text_max_levels = 4L)
   expect_s3_class(rep, "R8io::InferenceReport")
   expect_identical(rep$rows, 40L)
@@ -219,7 +228,7 @@ test_that("r8infer() and r8set_types() take a value of type_dyn(R8::Tabular)", {
 })
 
 test_that("r8set_types() converts columns by their types, or infers them", {
-  raw <- r8read_table(labs_smart(), infer_types = "none")
+  raw <- r8read_table(labs_smart(), infer_types = "none", verbosity = 0L)
   rep <- r8infer(raw, limits = limits(below = 0.5))
   # Converting with the types follows the rules of a declared type.
   e <- tryCatch(r8set_types(raw, rep$types), error = identity)

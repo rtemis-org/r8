@@ -485,6 +485,11 @@ impl<'a, A: Access<'a>, C: crate::ir::Column> RowScope for Held<'_, 'a, A, C> {
     fn names(&self) -> Vec<String> {
         self.columns.iter().map(|(k, _)| k.to_string()).collect()
     }
+
+    fn held_zone(&self, name: &str) -> super::zones::Zone {
+        let (_, cells) = self.columns.iter().find(|(k, _)| k == name)?;
+        cells.datetime_zone().and_then(|z| z.name().map(Into::into))
+    }
 }
 
 /// The rows of a valid value of the table `def` where `condition` is true, from
@@ -1012,6 +1017,26 @@ pub(super) struct Aggregated {
     pub(super) states: Vec<u8>,
 }
 
+/// An evaluator that the threads of an evaluation by ranges of rows share,
+/// made by [`Eval::shared`] for an expression that [`Eval::arrays_only`]
+/// admits.
+pub(super) struct Shared<'r, 'a, A>(&'r Eval<'a, A>);
+
+impl<'r, 'a, A> Shared<'r, 'a, A> {
+    /// The evaluator, for the expression that it was made for.
+    pub(super) fn eval(&self) -> &'r Eval<'a, A> {
+        self.0
+    }
+}
+
+// SAFETY: `Eval::shared()` alone makes a `Shared`, for an expression whose
+// blocks read the arrays of the host's columns, `aggregates`, `groups`, and
+// `over_groups` (`Eval::arrays_only()`), each written before the threads
+// start and read alone while they run; the evaluation of such an expression
+// neither calls the host's access `A` nor borrows the caches `levels` and
+// `met`.
+unsafe impl<A> Sync for Shared<'_, '_, A> {}
+
 /// The columns of a table, and the results of the aggregates over them.
 pub(super) struct Eval<'a, A> {
     columns: Vec<Column<'a, A>>,
@@ -1171,15 +1196,16 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
         cells: &[Cell],
         functions: &dyn Functions,
     ) -> Result<Aggregated, Failed> {
-        // The cells of each argument that is not one column, of every row.
-        let mut data: Vec<Option<(Data, Option<String>)>> = Vec::with_capacity(args.len());
+        // The cells of each argument that is not one column, of every row,
+        // with the zone of its date-times.
+        let mut data: Vec<Option<(Data, Option<&str>)>> = Vec::with_capacity(args.len());
         for a in args {
             data.push(match &a.value {
                 ArgValue::Cells {
                     expr: Expr::Cell(_),
                     ..
                 } => None,
-                ArgValue::Cells { expr, kind } => {
+                ArgValue::Cells { expr, kind, zone } => {
                     let mut out = calc::empty(*kind, self.rows);
                     let mut error = None;
                     for lo in (0..self.rows).step_by(BLOCK) {
@@ -1190,7 +1216,7 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
                     if let Some(e) = error {
                         return Err(Failed::Row(e));
                     }
-                    Some((out, first_zone(expr, cells)))
+                    Some((out, zone.as_deref()))
                 }
                 _ => None,
             });
@@ -1221,7 +1247,7 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
                         (ArgValue::Cells { .. }, Some((data, zone))) => Argument::Cells {
                             data,
                             rows,
-                            zone: zone.as_deref(),
+                            zone: *zone,
                         },
                         (
                             ArgValue::Cells {
@@ -1813,6 +1839,47 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
             _ => x.write_with(y, out, |a, b| a / b),
         };
         Ok(Placed::Written(states, infinite))
+    }
+
+    /// The evaluator, shared by the threads of an evaluation of `e` by ranges
+    /// of rows, where [`Eval::arrays_only`] admits `e`; `None` otherwise.
+    pub(super) fn shared(&self, e: &Expr) -> Option<Shared<'_, 'a, A>> {
+        self.arrays_only(e).then_some(Shared(self))
+    }
+
+    /// Whether the blocks of `e` read only numbers: literals, the columns that
+    /// the host holds as arrays of the table's rows, and the values of
+    /// aggregates and calls, through the operations of numbers whose blocks
+    /// read nothing else. Such an evaluation reads the arrays, `aggregates`,
+    /// `groups`, and `over_groups`, and neither the host's access nor the
+    /// caches of comparisons (`levels`, `met`).
+    fn arrays_only(&self, e: &Expr) -> bool {
+        match e {
+            Expr::Lit(Scalar::Num(_)) => true,
+            Expr::Cell(k) => self.array(*k).is_some(),
+            Expr::Aggregate { .. } | Expr::Call { .. } => true,
+            Expr::Op(op, args) => {
+                matches!(
+                    op,
+                    Op::Add
+                        | Op::Sub
+                        | Op::Mul
+                        | Op::Div
+                        | Op::Mod
+                        | Op::Min
+                        | Op::Max
+                        | Op::Pow
+                        | Op::Floor
+                        | Op::Ceiling
+                        | Op::Round
+                        | Op::Abs
+                        | Op::Sqrt
+                        | Op::Log
+                        | Op::Exp
+                ) && args.iter().all(|a| self.arrays_only(a))
+            }
+            _ => false,
+        }
     }
 
     /// The numbers of the column `k`, where the host holds them as one array of
@@ -2539,31 +2606,6 @@ impl CallValues {
     }
 }
 
-/// The first date-time column that `e` reads.
-fn first_zone(e: &Expr, cells: &[Cell]) -> Option<String> {
-    let mut found = None;
-    visit_cells(e, &mut |k| {
-        if found.is_none() && unwrap_option(&cells[k].ty).is_posixct() {
-            found = Some(cells[k].name.to_string());
-        }
-    });
-    found
-}
-
-/// Calls `f` with each cell that `e` reads outside calls.
-fn visit_cells(e: &Expr, f: &mut dyn FnMut(usize)) {
-    match e {
-        Expr::Cell(k) => f(*k),
-        Expr::Aggregate { operands: xs, .. }
-        | Expr::If(xs)
-        | Expr::And(xs)
-        | Expr::Or(xs)
-        | Expr::Op(_, xs) => xs.iter().for_each(|x| visit_cells(x, f)),
-        Expr::IsNa(x) | Expr::IsNull(x) => visit_cells(x, f),
-        _ => {}
-    }
-}
-
 /// The aggregates and calls of `e`, with their places.
 fn aggregates<'e>(e: &'e Expr, out: &mut Vec<(usize, Found<'e>)>) {
     match e {
@@ -2581,6 +2623,7 @@ fn aggregates<'e>(e: &'e Expr, out: &mut Vec<(usize, Found<'e>)>) {
             args,
             kind,
             at,
+            ..
         } => {
             for a in args {
                 if let ArgValue::Cells { expr, .. } = &a.value {

@@ -308,10 +308,7 @@ test_that("a parameter of type_dyn() takes an object of a class with an impl", {
   })
   expect_identical(rows(iris), 150L)
   expect_identical(rows(Raven(a = 1:3)), 3L)
-  expect_error(
-    rows(list(a = 1:3)),
-    class = "r8_error_value_problems_argument"
-  )
+  expect_error(rows(list(a = 1:3)), class = "r8_error_not_tabular")
 })
 
 test_that("a vector argument passes the test of its elements as a field does", {

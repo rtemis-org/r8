@@ -1,5 +1,7 @@
 # R8.io 0.7.0
 
+- `r8read_table()` writes one message when it ends: the file, the type of the value, its rows and columns, and the time of a read of 0.2 s or more, followed under `infer_types = "smart"` by what the read decided; `verbosity = 0L` writes none.
+- The error of the cells of a file that do not read describes the file on its line `Received:` by its name, rows, and columns.
 - `verbosity` of `r8read_table()` and `r8set_types()` is `type_integer(min = 0L, whole_doubles = TRUE)`: `verbosity = 2` is stored as an integer without a message.
 - A declared date-time column reads with the zone of its type: its stated zone, or `""` for `type_posixct()` and `type_posixct_open()`; the report states the zone of each date-time column that it reads.
 - A column declared `type_factor_open()` reads as a factor of its cells' levels in code-point order, ordered where the type says so.

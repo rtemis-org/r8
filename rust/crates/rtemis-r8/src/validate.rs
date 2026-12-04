@@ -12,6 +12,7 @@
 //! of the JSON form whatever the host form, and are rendered only for an
 //! error.
 
+use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
@@ -28,7 +29,7 @@ use crate::ir::{
 };
 use crate::name::{Name, QualifiedName};
 use crate::problem::{Lit, Problem, Segment, listed};
-use crate::rules::{CompiledRule, Outcome, RowRule, Shown, TypeLookup};
+use crate::rules::{CompiledRule, Outcome, RowRule, RowScope, RuleError, Shown, TypeLookup};
 
 /// A problem in a value.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -155,8 +156,8 @@ pub enum Converted {
     /// The attributes of a host form beyond those of its stored form,
     /// removed (`attributes_removed`).
     Attributes {
-        /// The attributes' names, in the host's order.
-        names: Vec<String>,
+        /// The attributes, in the host's order.
+        attributes: Vec<crate::access::HostAttribute>,
     },
     /// A member of a struct's host form that is not a field, dropped
     /// (`members_dropped`); the change's path names it.
@@ -164,12 +165,15 @@ pub enum Converted {
     /// The names of a `type_btree_map()`, given in another order, sorted by
     /// code point (`names_sorted`).
     Sorted,
+    /// A table given in a form of the host other than a plain data frame,
+    /// stored as a data frame of its columns (`stored_as_data_frame`).
+    DataFrame(crate::access::HostTable),
 }
 
 impl Converted {
     /// The number of items that the change converts, `None` for a change of
-    /// a factor's levels, of attributes, of members, or of the order of a
-    /// map's names. A change of no item, such as `list()` given for a
+    /// a factor's levels, of attributes, of members, of the order of a map's
+    /// names, or of a table's form. A change of no item, such as `list()` given for a
     /// `type_btree_map()` or `integer()` for a vector of doubles, converts no
     /// value: the host stores the value in its declared storage, and the
     /// message of the call's changes omits it
@@ -184,7 +188,8 @@ impl Converted {
             Converted::Levels { .. }
             | Converted::Attributes { .. }
             | Converted::Member
-            | Converted::Sorted => None,
+            | Converted::Sorted
+            | Converted::DataFrame(_) => None,
         }
     }
 }
@@ -212,9 +217,9 @@ impl Change {
     /// (`reorder_levels`, `round_to_microsecond`, `remove_attributes`,
     /// `drop_members`): a reorder of a factor's levels, a rounding to the
     /// microsecond, a removal of attributes, or a member dropped, which every
-    /// call reports. A change of storage, which the type determines, and a
-    /// sort of a map's names, which `sort_names` asks for, keep every value
-    /// and are not: a call whose purpose is conversion and that names the
+    /// call reports. A change of storage, which the type determines, a sort
+    /// of a map's names, which `sort_names` asks for, and a table stored as a
+    /// data frame, which keeps every column and row, are not: a call whose purpose is conversion and that names the
     /// target type, such as R's `r8convert(x, T)`, makes them without a
     /// message. spec: R8/class-system#validation
     pub fn permitted(&self) -> bool {
@@ -283,14 +288,101 @@ const ENVELOPE: [&str; 4] = ["$type", "$types", "$declarations", "$ir"];
 
 /// Compiled rules and patterns, kept between validations.
 ///
-/// Rules are keyed by the address of their declaration, so a cache is valid
-/// for the lookup it was used with while that lookup is unchanged; a caller
-/// that changes its lookup clears the cache.
+/// Rules are found by the address of their declaration, and an entry holds
+/// the rule and the type and unit of each name that it reads in the scope it
+/// was compiled in, which a lookup compares: a rule that a validation built,
+/// such as the rules of a table's draft or of a table's metadata, is freed
+/// after it, and another rule, or the same rule over columns of other types,
+/// may take its address. A cache is valid for the lookup it was used with
+/// while that lookup is unchanged; a caller that changes its lookup clears the
+/// cache.
 #[derive(Debug, Default)]
 pub struct RuleCache {
     patterns: HashMap<String, Option<Regex>>,
-    rules: HashMap<usize, Option<Arc<CompiledRule>>>,
-    row_rules: HashMap<usize, Option<Arc<RowRule>>>,
+    rules: HashMap<usize, Compiled<CompiledRule>>,
+    row_rules: HashMap<usize, Compiled<RowRule>>,
+}
+
+/// A field or a column as the scope of a rule gives it: its type, its unit, and
+/// whether its values are not shown.
+#[derive(Debug, PartialEq)]
+struct Scoped<'s> {
+    ty: Cow<'s, FieldType>,
+    unit: Option<Cow<'s, str>>,
+    sensitive: bool,
+}
+
+impl Scoped<'_> {
+    /// The field `f`.
+    fn field(f: &FieldDef) -> Scoped<'_> {
+        Scoped {
+            ty: Cow::Borrowed(&f.ty),
+            unit: f.unit.as_deref().map(Cow::Borrowed),
+            sensitive: f.sensitive,
+        }
+    }
+
+    /// The column `name` of `scope`, or `None` where `scope` has none that
+    /// reads.
+    fn column(scope: &dyn RowScope, name: &str) -> Option<Scoped<'static>> {
+        match scope.column(name)? {
+            Ok((cell, unit)) => Some(Scoped {
+                ty: Cow::Owned(cell.ty),
+                unit: unit.map(Cow::Owned),
+                sensitive: cell.sensitive,
+            }),
+            Err(_) => None,
+        }
+    }
+
+    /// This entry with its own copies.
+    fn owned(self) -> Scoped<'static> {
+        Scoped {
+            ty: Cow::Owned(self.ty.into_owned()),
+            unit: self.unit.map(|u| Cow::Owned(u.into_owned())),
+            sensitive: self.sensitive,
+        }
+    }
+}
+
+/// A rule compiled in a scope: the rule, the names that it reads, each as the
+/// scope gives it, `None` for a name that the scope lacks, and the compiled
+/// form, `None` where the rule does not compile.
+#[derive(Debug)]
+struct Compiled<T> {
+    rule: RuleDef,
+    reads: Vec<String>,
+    scope: Vec<Option<Scoped<'static>>>,
+    compiled: Option<Arc<T>>,
+}
+
+impl<T> Compiled<T> {
+    /// The entry of `rule`, compiled as `compiled` in the scope that `find`
+    /// gives.
+    fn new<'s>(
+        rule: &RuleDef,
+        find: impl Fn(&str) -> Option<Scoped<'s>>,
+        compiled: Option<Arc<T>>,
+    ) -> Self {
+        let reads = crate::rules::rule_reads(rule);
+        let scope = reads.iter().map(|n| find(n).map(Scoped::owned)).collect();
+        Compiled {
+            rule: rule.clone(),
+            reads,
+            scope,
+            compiled,
+        }
+    }
+
+    /// Whether the entry is `rule` compiled in the scope that `find` gives.
+    fn holds<'s>(&self, rule: &RuleDef, find: impl Fn(&str) -> Option<Scoped<'s>>) -> bool {
+        self.rule == *rule
+            && self
+                .reads
+                .iter()
+                .zip(&self.scope)
+                .all(|(n, s)| find(n).as_ref() == s.as_ref())
+    }
 }
 
 impl RuleCache {
@@ -307,36 +399,88 @@ impl RuleCache {
     }
 
     /// The compiled form of `rule` in the scope of `fields`, compiled on
-    /// first use; `None` when the rule does not compile. The cache keys a
-    /// rule by its address, which holds while `lookup` is unchanged.
+    /// first use; `None` when the rule does not compile. An entry found at the
+    /// rule's address serves where it holds the same rule over names of the
+    /// same types, units, and display, and is compiled again otherwise.
     pub fn compiled(
         &mut self,
         rule: &RuleDef,
         fields: &[FieldDef],
         lookup: &dyn TypeLookup,
     ) -> Option<Arc<CompiledRule>> {
-        self.rules
-            .entry(rule as *const RuleDef as usize)
-            .or_insert_with(|| {
-                CompiledRule::compile(rule, fields, lookup)
+        let find = |n: &str| {
+            fields
+                .iter()
+                .find(|f| f.name.as_str() == n)
+                .map(Scoped::field)
+        };
+        let key = rule as *const RuleDef as usize;
+        match self.rules.get(&key) {
+            Some(c) if c.holds(rule, find) => c.compiled.clone(),
+            _ => {
+                let compiled = CompiledRule::compile(rule, fields, lookup)
                     .ok()
-                    .map(Arc::new)
-            })
-            .clone()
+                    .map(Arc::new);
+                self.rules
+                    .insert(key, Compiled::new(rule, find, compiled.clone()));
+                compiled
+            }
+        }
     }
 
-    /// The compiled form of `rule`, which the rows of a table of the declared
-    /// columns `columns` satisfy, as [`RuleCache::compiled`] gives a rule's.
+    /// The compiled form of `rule`, which the rows of a table of the columns
+    /// `columns` satisfy, as [`RuleCache::compiled`] gives a rule's.
     pub fn compiled_rows<C: crate::ir::Column>(
         &mut self,
         rule: &RuleDef,
         columns: &[C],
         lookup: &dyn TypeLookup,
     ) -> Option<Arc<RowRule>> {
-        self.row_rules
-            .entry(rule as *const RuleDef as usize)
-            .or_insert_with(|| RowRule::compile(rule, &columns, lookup).ok().map(Arc::new))
-            .clone()
+        let find = |n: &str| {
+            columns
+                .iter()
+                .map(|c| c.field())
+                .find(|f| f.name.as_str() == n)
+                .map(Scoped::field)
+        };
+        let key = rule as *const RuleDef as usize;
+        match self.row_rules.get(&key) {
+            Some(c) if c.holds(rule, find) => c.compiled.clone(),
+            _ => {
+                let compiled = RowRule::compile(rule, &columns, lookup).ok().map(Arc::new);
+                self.row_rules
+                    .insert(key, Compiled::new(rule, find, compiled.clone()));
+                compiled
+            }
+        }
+    }
+
+    /// The compiled form of `rule`, which the rows of a table whose columns
+    /// `scope` gives satisfy, as [`RuleCache::compiled`] gives a rule's; the
+    /// errors of a rule that does not compile.
+    pub fn compiled_in(
+        &mut self,
+        rule: &RuleDef,
+        scope: &dyn RowScope,
+        lookup: &dyn TypeLookup,
+    ) -> Result<Arc<RowRule>, Vec<RuleError>> {
+        let find = |n: &str| Scoped::column(scope, n);
+        let key = rule as *const RuleDef as usize;
+        if let Some(c) = self.row_rules.get(&key)
+            && c.holds(rule, find)
+        {
+            // A rule that does not compile is compiled again for its errors.
+            return match &c.compiled {
+                Some(r) => Ok(Arc::clone(r)),
+                None => RowRule::compile(rule, scope, lookup).map(Arc::new),
+            };
+        }
+        let compiled = RowRule::compile(rule, scope, lookup).map(Arc::new);
+        self.row_rules.insert(
+            key,
+            Compiled::new(rule, find, compiled.as_ref().ok().cloned()),
+        );
+        compiled
     }
 }
 
@@ -354,6 +498,17 @@ enum P<'p> {
     Idx(&'p P<'p>, usize),
     /// A JSON Pointer suffix, already escaped.
     Raw(&'p P<'p>, &'p str),
+}
+
+/// Calls `f` with the path of the item at `steps` within the JSON value at
+/// `path`: an object's member as a map's key, and an array's element as a
+/// vector's.
+fn within<R>(path: &P, steps: &[crate::access::JsonStep], f: &mut dyn FnMut(&P) -> R) -> R {
+    match steps.split_first() {
+        None => f(path),
+        Some((crate::access::JsonStep::Name(k), rest)) => within(&P::MapKey(path, k), rest, f),
+        Some((crate::access::JsonStep::Index(i), rest)) => within(&P::Idx(path, *i), rest, f),
+    }
 }
 
 impl P<'_> {
@@ -861,26 +1016,39 @@ impl<'l> Validator<'l, '_> {
     /// they are removable and under [`Options::remove_attributes`], their
     /// removal is recorded (`attributes_removed`). spec: R8/class-system#validation
     fn bare<'a, A: Access<'a>>(&mut self, ft: &FieldType, v: A, path: &P) -> bool {
-        let a = v.attributes(ft);
-        if a.names.is_empty() {
+        self.host_attributes(v.attributes(ft), path)
+    }
+
+    /// Whether a value whose host form carries the attributes `a` beyond its
+    /// stored form is read past them: refused (`r_attributes`), or, where
+    /// they are removable and under [`Options::remove_attributes`], their
+    /// removal recorded (`attributes_removed`). spec: R8/class-system#validation
+    fn host_attributes(&mut self, a: crate::access::HostAttributes, path: &P) -> bool {
+        if a.attributes.is_empty() {
             return true;
         }
         if a.removable && self.options.remove_attributes {
             self.change(
                 "attributes_removed",
                 path,
-                Converted::Attributes { names: a.names },
+                Converted::Attributes {
+                    attributes: a.attributes,
+                },
             );
             return true;
         }
-        self.report(
-            "r_attributes",
-            path,
-            Problem::Attributes(a.names),
-            None,
-            None,
-        );
+        self.report("r_attributes", path, Problem::Attributes(a), None, None);
         false
+    }
+
+    /// Records `stored_as_data_frame` where the host form of a table field's
+    /// value is a table of the host other than a plain data frame
+    /// ([`Access::host_table`]), read past its attributes ([`Validator::bare`]).
+    /// spec: R8/class-system#validation
+    fn host_table<'a, A: Access<'a>>(&mut self, v: A, path: &P) {
+        if let Some(t) = v.host_table() {
+            self.change("stored_as_data_frame", path, Converted::DataFrame(t));
+        }
     }
 
     /// [`Validator::value`] of a type whose nesting is counted.
@@ -892,17 +1060,16 @@ impl<'l> Validator<'l, '_> {
             return;
         }
         if v.is_absent() {
-            // An absent value names the type it lacks.
-            self.report(
-                "missing_value",
-                path,
-                Problem::Kind(format!(
-                    "a value of type {}",
-                    crate::ir::notation::notation(ft)
-                )),
-                None,
-                None,
-            );
+            // An absent value names the type it lacks; under `dyn(Trait)`, the
+            // words of `not_implementor`, so that a host words an absent table
+            // as the value of another kind.
+            let expected = match ft {
+                FieldType::Dyn { r#trait } => {
+                    crate::diagnostic::facts::implementor_expected(&r#trait.to_string())
+                }
+                _ => format!("a value of type {}", crate::ir::notation::notation(ft)),
+            };
+            self.report("missing_value", path, Problem::Kind(expected), None, None);
             return;
         }
         if !self.bare(ft, v, path) {
@@ -995,9 +1162,11 @@ impl<'l> Validator<'l, '_> {
                 open,
                 rules,
             } => {
+                self.host_table(v, path);
                 self.table(columns, *open, rules, v, path);
             }
             FieldType::TableOf { of } => {
+                self.host_table(v, path);
                 let lookup = self.lookup;
                 match lookup.find(of) {
                     Some(TypeDef::Struct(s)) => {
@@ -1006,11 +1175,28 @@ impl<'l> Validator<'l, '_> {
                     _ => self.unknown_type(of, path),
                 }
             }
-            FieldType::Json => {
-                if let Err(f) = v.json(MAX_NESTING - self.nesting) {
-                    self.form(f, path);
+            // The host form of a JSON value holds attributes and integers
+            // that its stored form does not (`JsonForm`).
+            // spec: R8/class-system#validation
+            FieldType::Json => match v.json(MAX_NESTING - self.nesting) {
+                Err(f) => self.form(f, path),
+                Ok(form) => {
+                    let mut bare = true;
+                    for (steps, a) in form.attributes {
+                        bare &= within(path, &steps, &mut |p| self.host_attributes(a.clone(), p));
+                    }
+                    if bare && form.integers > 0 {
+                        self.change(
+                            "stored_as_double",
+                            path,
+                            Converted::Doubles {
+                                count: form.integers,
+                                of: Items::Numbers,
+                            },
+                        );
+                    }
                 }
-            }
+            },
             FieldType::HostClass { host, class, .. } => {
                 if let Err(f) = v.host_class(host, class) {
                     self.form(f, path);
@@ -1278,6 +1464,13 @@ impl<'l> Validator<'l, '_> {
         // sorted by code point, the order of their UTF-8 bytes, in which the
         // type holds them. spec: R8/class-system#validation
         let check_order = !ordered && v.names_ordered();
+        // The items of a `type_btree_map()` of open date-times held as a
+        // list, which the host stores as one vector of one zone: the zones
+        // that the items state agree, an unset zone being one zone, so that
+        // the vector keeps the zone of each item. spec: R8/class-system#validation
+        let one_zone = !ordered && covered && matches!(inner, FieldType::PosixctOpen { .. });
+        let mut first_zone: Option<Option<String>> = None;
+        let mut zones: Option<(Option<String>, Option<String>)> = None;
         let mut previous: Option<std::borrow::Cow<'a, str>> = None;
         let mut unsorted: Option<(String, String)> = None;
         let mut seen: HashMap<std::borrow::Cow<'a, str>, usize> = HashMap::new();
@@ -1313,6 +1506,17 @@ impl<'l> Validator<'l, '_> {
                     }
                     previous = Some(k.clone());
                 }
+                if one_zone
+                    && zones.is_none()
+                    && let Some(z) = x.datetime_zone()
+                {
+                    let z = z.name().map(str::to_string);
+                    match &first_zone {
+                        None => first_zone = Some(z),
+                        Some(f) if *f != z => zones = Some((f.clone(), z)),
+                        Some(_) => {}
+                    }
+                }
                 let p = P::MapKey(path, &k);
                 if seen.insert(k.clone(), i).is_some() {
                     self.error(
@@ -1326,6 +1530,26 @@ impl<'l> Validator<'l, '_> {
             }
         });
         self.covered -= u32::from(covered);
+        if let Some((a, b)) = zones {
+            let zone = |z: Option<String>| match z {
+                Some(n) => format!(
+                    "the zone {}",
+                    crate::problem::Syntax::lit(&crate::problem::Neutral, &Lit::Str(n))
+                ),
+                None => "an unset zone".to_string(),
+            };
+            self.report(
+                "zones_differ",
+                path,
+                Problem::Kind("date-times in one zone, which the map's vector holds".to_string()),
+                Some(Shown::Kind(format!(
+                    "date-times in {} and in {}",
+                    zone(a),
+                    zone(b)
+                ))),
+                None,
+            );
+        }
         if let Some((before, after)) = unsorted {
             if self.options.sort_names {
                 self.change("names_sorted", path, Converted::Sorted);
@@ -1798,20 +2022,41 @@ impl<'l> Validator<'l, '_> {
         // `problems` with 0; a host's code 0 is out of range.
         let reported = matches!(f.codes, Codes::Owned(_));
         let n = f.codes.len();
-        let mut buf = vec![0i32; n.min(4096)];
+        // The host's codes in place where it holds them as one array, and
+        // otherwise read in blocks.
+        let held = f.codes.slice();
+        let mut buf = if held.is_some() {
+            Vec::new()
+        } else {
+            vec![0i32; n.min(4096)]
+        };
         let mut start = 0;
         while start < n {
-            let got = f.codes.read(start, &mut buf);
-            if got == 0 {
-                break;
-            }
-            let chunk = &buf[..got];
+            let chunk: &[i32] = match held {
+                Some(s) => &s[start..n.min(start + 4096)],
+                None => {
+                    let got = f.codes.read(start, &mut buf);
+                    if got == 0 {
+                        break;
+                    }
+                    &buf[..got]
+                }
+            };
+            let got = chunk.len();
             // One test per cell for the common case: every code in range
-            // and its level known.
-            let clean = chunk.iter().all(|&c| {
-                (c as u32).wrapping_sub(1) < k as u32 && (all_known || known[c as usize - 1])
-                    || (c == MISSING_CODE && cells_optional)
-            });
+            // and its level known. The test of a block has no early exit, so
+            // that it compiles to vector instructions.
+            let in_range = |c: i32| (c as u32).wrapping_sub(1) < k as u32;
+            let missing = |c: i32| c == MISSING_CODE && cells_optional;
+            let clean = if all_known {
+                chunk
+                    .iter()
+                    .fold(true, |ok, &c| ok & (in_range(c) | missing(c)))
+            } else {
+                chunk.iter().fold(true, |ok, &c| {
+                    ok & (in_range(c) && known[c as usize - 1] || missing(c))
+                })
+            };
             if !clean {
                 for (j, &c) in chunk.iter().enumerate() {
                     let i = start + j;
@@ -2313,38 +2558,112 @@ impl<'l> Validator<'l, '_> {
                     self.uncompiled(ri);
                     continue;
                 };
-                match rule.failing(v, n as usize) {
-                    Ok(rows) => {
-                        for (k, (row, error)) in rows.into_iter().enumerate() {
-                            let mut segments = path.segments();
-                            segments.extend(rule.path(row));
-                            let d = (k < DIAGNOSED)
-                                .then(|| diagnosis(r, rule.diagnose(v, n as usize, row)));
-                            match error {
-                                Some(e) => self.push(ValueError {
-                                    code: "rule_error",
-                                    path: crate::problem::pointer(&segments),
-                                    segments,
-                                    rule: rule.id.clone(),
-                                    rule_index: Some(ri),
-                                    message: e.to_string(),
-                                    diagnosis: d.map(|mut d| {
-                                        d.operands.clear();
-                                        d
-                                    }),
-                                    ..Default::default()
-                                }),
-                                None => {
-                                    self.violation(&rule.id, &rule.message, ri, segments, d);
-                                }
-                            }
-                        }
+                self.rows(&rule, r, ri, v, n, path);
+            }
+        }
+        if !meta.rules().is_empty() && self.count == before {
+            let scope = crate::rules::Held {
+                declared: columns,
+                table: v,
+                columns: &t.columns,
+                meta: &meta,
+            };
+            self.own_rules(meta.rules(), rules.len(), &scope, v, n, path);
+        }
+        Some(TableRead { meta, extra })
+    }
+
+    /// Checks the rows of a table against its own rules `own`, which follow
+    /// the `offset` rules of its type: the rules as a set
+    /// ([`crate::ir::rule_set`]), then each rule compiled against the columns
+    /// that `scope` gives, effective types included, and each row. A rule that
+    /// does not compile is reported with the errors of its compilation, such
+    /// as `rule_aggregate` or a column that the table lacks.
+    /// spec: R8/class-system#a-tables-own-rules
+    fn own_rules<'a, A: Access<'a>>(
+        &mut self,
+        own: &[RuleDef],
+        offset: usize,
+        scope: &dyn RowScope,
+        v: A,
+        n: u64,
+        path: &P,
+    ) {
+        let set = crate::ir::rule_set(own, "");
+        if !set.is_empty() {
+            for (k, e) in set {
+                self.push(ValueError {
+                    code: e.code,
+                    path: path.render(),
+                    rule: own[k].id.clone(),
+                    rule_index: Some(offset + k),
+                    message: e.message,
+                    ..Default::default()
+                });
+            }
+            return;
+        }
+        for (k, r) in own.iter().enumerate() {
+            match self.cache.compiled_in(r, scope, self.lookup) {
+                Ok(rule) => self.rows(&rule, r, offset + k, v, n, path),
+                Err(errors) => {
+                    for e in errors {
+                        self.push(ValueError {
+                            code: e.code,
+                            path: path.render(),
+                            rule: r.id.clone(),
+                            rule_index: Some(offset + k),
+                            message: e.message,
+                            ..Default::default()
+                        });
                     }
-                    Err(e) => self.rule_error(&rule.id, ri, &path.render(), e, None),
                 }
             }
         }
-        Some(TableRead { meta, extra })
+    }
+
+    /// Checks each of the `n` rows of the table `v` against the compiled rule
+    /// `rule`, the rule `r` at position `ri` among the table's rules: a
+    /// violation or an error for each row that fails, the first ones
+    /// diagnosed.
+    fn rows<'a, A: Access<'a>>(
+        &mut self,
+        rule: &RowRule,
+        r: &RuleDef,
+        ri: usize,
+        v: A,
+        n: u64,
+        path: &P,
+    ) {
+        match rule.failing(v, n as usize) {
+            Ok(rows) => {
+                for (k, (row, error)) in rows.into_iter().enumerate() {
+                    let mut segments = path.segments();
+                    segments.extend(rule.path(row));
+                    let d =
+                        (k < DIAGNOSED).then(|| diagnosis(r, rule.diagnose(v, n as usize, row)));
+                    match error {
+                        Some(e) => self.push(ValueError {
+                            code: "rule_error",
+                            path: crate::problem::pointer(&segments),
+                            segments,
+                            rule: rule.id.clone(),
+                            rule_index: Some(ri),
+                            message: e.to_string(),
+                            diagnosis: d.map(|mut d| {
+                                d.operands.clear();
+                                d
+                            }),
+                            ..Default::default()
+                        }),
+                        None => {
+                            self.violation(&rule.id, &rule.message, ri, segments, d);
+                        }
+                    }
+                }
+            }
+            Err(e) => self.rule_error(&rule.id, ri, &path.render(), e, None),
+        }
     }
 
     /// Checks the cells of a column of `n` rows; `false` where the column is
@@ -2753,6 +3072,41 @@ pub fn check_column<'a, A: Access<'a>>(
         errors: v.errors,
         changes: v.changes,
     }
+}
+
+/// The problems of the rows of `table`, a valid value of the table type of
+/// `columns` and `rules`, against `own`, given as its own rules in place of
+/// those it has: the rules as a set, each compiled against the table's
+/// columns with their effective types, and each row. The cells are not
+/// checked against their types, which the table satisfies. An empty vector
+/// means that every row satisfies `own`. spec:
+/// R8/class-system#a-tables-own-rules
+pub fn check_own_rules<'a, A: Access<'a>, C: crate::ir::Column>(
+    table: A,
+    columns: &[C],
+    rules: &[RuleDef],
+    own: &[RuleDef],
+    lookup: &dyn TypeLookup,
+    cache: &mut RuleCache,
+) -> Vec<ValueError> {
+    let mut v = Validator::new(lookup, cache, Options::default());
+    let path = P::Root("");
+    let read = table
+        .table(columns, true)
+        .and_then(|t| Ok((table.table_metadata(columns, &t)?, t)));
+    match read {
+        Ok((meta, t)) => {
+            let scope = crate::rules::Held {
+                declared: columns,
+                table,
+                columns: &t.columns,
+                meta: &meta,
+            };
+            v.own_rules(own, rules.len(), &scope, table, t.rows, &path);
+        }
+        Err(f) => v.form(f, &path),
+    }
+    v.finish()
 }
 
 /// Validates a value in any host form against a field type, as a field's

@@ -12,21 +12,6 @@
 # the repository.
 # spec: R8/class-system#notation-of-a-type
 
-# The directory `area` of the corpus, or `NULL` outside the repository.
-corpus_dir <- function(area) {
-  dir <- normalizePath(test_path(), mustWork = FALSE)
-  repeat {
-    if (file.exists(file.path(dir, "conformance", "corpus.schema.json"))) {
-      return(file.path(dir, "conformance", area))
-    }
-    up <- dirname(dir)
-    if (identical(up, dir)) {
-      return(NULL)
-    }
-    dir <- up
-  }
-}
-
 test_that("the text of each expression of the corpus is the core's, and R reads it back", {
   dir <- corpus_dir("text")
   skip_if(is.null(dir), "the corpus is in the repository alone")

@@ -112,23 +112,55 @@ pub fn what(c: &Converted, s: &dyn Syntax) -> String {
             levels(given, *ordered, s),
             levels(declared, *ordered, s)
         ),
-        Converted::Attributes { names } => format!(
+        Converted::Attributes { attributes } => format!(
             "{} {} removed",
-            if names.len() == 1 {
+            if attributes.len() == 1 {
                 "the attribute"
             } else {
                 "the attributes"
             },
-            attribute_names(names, s)
+            attribute_names(attributes, s)
         ),
         Converted::Member => "a member that is not a field, dropped".to_string(),
         Converted::Sorted => "names sorted by code point".to_string(),
+        Converted::DataFrame(t) => {
+            let mut out = format!("{} stored as a data frame", article(&t.form));
+            let dropped: Vec<String> = t.dropped.iter().map(|m| table_meta(m, s)).collect();
+            if !dropped.is_empty() {
+                out.push_str(&format!(", {} dropped", series(&dropped, "and")));
+            }
+            out
+        }
     }
 }
 
-/// The names of attributes, as a message lists them: `"names" and "dim"`.
-fn attribute_names(names: &[String], s: &dyn Syntax) -> String {
-    let items: Vec<String> = names.iter().map(|n| s.lit(&Lit::Str(n.clone()))).collect();
+/// A noun phrase with its indefinite article: "a tibble", "a data.table".
+fn article(noun: &str) -> String {
+    let vowel = noun
+        .chars()
+        .next()
+        .is_some_and(|c| "aeiouAEIOU".contains(c));
+    format!("{} {noun}", if vowel { "an" } else { "a" })
+}
+
+/// A table's declaration over its columns, as the message of its drop names
+/// it: "its groups by `arm`", "its key on `id` and `t`".
+fn table_meta(m: &crate::access::TableMeta, s: &dyn Syntax) -> String {
+    let names = |c: &[String]| series(&c.iter().map(|n| s.name(n)).collect::<Vec<String>>(), "and");
+    match m {
+        crate::access::TableMeta::Groups(c) if c.is_empty() => "its groups".to_string(),
+        crate::access::TableMeta::Groups(c) => format!("its groups by {}", names(c)),
+        crate::access::TableMeta::Key(c) => format!("its key on {}", names(c)),
+    }
+}
+
+/// Attributes, as a message lists them: `"names" and "comment"`, or
+/// `"names" of "dimnames"`.
+fn attribute_names(attributes: &[crate::access::HostAttribute], s: &dyn Syntax) -> String {
+    let items: Vec<String> = attributes
+        .iter()
+        .map(|a| crate::problem::attribute_text(a, s))
+        .collect();
     series(&items, "and")
 }
 
@@ -155,6 +187,7 @@ pub fn kind_text(c: &Converted) -> &'static str {
         Converted::Attributes { .. } => "attributes removed",
         Converted::Member => "members that are not fields, dropped",
         Converted::Sorted => "names of maps sorted by code point",
+        Converted::DataFrame(_) => "tables stored as data frames",
     }
 }
 
@@ -179,9 +212,20 @@ pub fn from_to(c: &Converted, s: &dyn Syntax) -> (String, String) {
             declared,
             ordered,
         } => (levels(given, *ordered, s), levels(declared, *ordered, s)),
-        Converted::Attributes { names } => (names.join(", "), "none".to_string()),
+        Converted::Attributes { attributes } => (
+            attributes
+                .iter()
+                .map(|a| match &a.of {
+                    Some(of) => format!("{} of {of}", a.name),
+                    None => a.name.clone(),
+                })
+                .collect::<Vec<String>>()
+                .join(", "),
+            "none".to_string(),
+        ),
         Converted::Member => pair("member", "none"),
         Converted::Sorted => pair("another order", "code point order"),
+        Converted::DataFrame(t) => (t.form.clone(), "data frame".to_string()),
     }
 }
 
@@ -193,9 +237,10 @@ pub struct Row {
     pub subject: String,
     /// Whether the change is to the value that the function returned.
     pub returned: bool,
-    /// The path of the value changed, as the host writes it; empty for the
-    /// value itself.
-    pub path: String,
+    /// The path of the value changed as typed segments, empty for the value
+    /// itself, from which a host writes its JSON Pointer
+    /// ([`crate::problem::pointer`]) and its path in the host's syntax.
+    pub segments: Vec<crate::problem::Segment>,
     /// The change's code.
     pub code: &'static str,
     /// The number of items changed, `None` for a change of a factor's
@@ -421,7 +466,15 @@ impl Conversions {
                     what(&c.converted, s)
                 ),
                 _ => {
-                    let paths: Vec<String> = changes.iter().map(|c| s.path(&c.segments)).collect();
+                    // Each path once: the changes of one path that differ,
+                    // such as tables of two forms in the calls of a loop.
+                    let mut paths: Vec<String> = Vec::new();
+                    for c in &changes {
+                        let p = s.path(&c.segments);
+                        if !paths.contains(&p) {
+                            paths.push(p);
+                        }
+                    }
                     let (mut shown, total) = listed(&paths);
                     if total > LISTED {
                         shown.push(format!("{} more", total - LISTED));
@@ -447,11 +500,7 @@ impl Conversions {
                     Row {
                         subject: subject.name.clone(),
                         returned: subject.returned,
-                        path: if c.segments.is_empty() {
-                            String::new()
-                        } else {
-                            s.path(&c.segments)
-                        },
+                        segments: c.segments.clone(),
                         code: c.code,
                         count: c.converted.items(),
                         from,
@@ -587,6 +636,7 @@ impl Throttle {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::access::HostAttribute;
     use crate::problem::{Neutral, Segment};
 
     fn change(code: &'static str, field: &str, converted: Converted) -> Change {
@@ -654,7 +704,7 @@ mod tests {
                     "attributes_removed",
                     "w",
                     Converted::Attributes {
-                        names: vec!["names".to_string()],
+                        attributes: vec![HostAttribute::named("names")],
                     },
                 ),
                 change("members_dropped", "sitee", Converted::Member),
@@ -662,7 +712,10 @@ mod tests {
                     "attributes_removed",
                     "v",
                     Converted::Attributes {
-                        names: vec!["names".to_string(), "comment".to_string()],
+                        attributes: vec![
+                            HostAttribute::named("names"),
+                            HostAttribute::of("names", "dimnames"),
+                        ],
                     },
                 ),
             ],
@@ -673,7 +726,7 @@ mod tests {
             "Converted 3 values given to `demo::Visit`. [converted]\n  \
              `/w`: the attribute \"names\" removed [attributes_removed]\n  \
              `/sitee`: a member that is not a field, dropped [members_dropped]\n  \
-             `/v`: the attributes \"names\" and \"comment\" removed [attributes_removed]"
+             `/v`: the attributes \"names\" and \"names\" of \"dimnames\" removed [attributes_removed]"
         );
         assert_eq!(
             c.record(&Neutral, false).unwrap().render(&Neutral),
@@ -684,7 +737,7 @@ mod tests {
         let rows = c.rows(&Neutral);
         assert_eq!(
             (rows[2].from.as_str(), rows[2].to.as_str(), rows[2].count),
-            ("names, comment", "none", None)
+            ("names, names of dimnames", "none", None)
         );
         assert_eq!(
             (rows[1].from.as_str(), rows[1].to.as_str()),
@@ -717,6 +770,75 @@ mod tests {
         assert_eq!(
             (rows[0].from.as_str(), rows[0].to.as_str(), rows[0].count),
             ("another order", "code point order", None)
+        );
+    }
+
+    #[test]
+    fn a_table_of_another_form_is_stored_as_a_data_frame() {
+        use crate::access::{HostTable, TableMeta};
+        let table = |form: &str, dropped: Vec<TableMeta>| {
+            Converted::DataFrame(HostTable {
+                form: form.into(),
+                dropped,
+            })
+        };
+        let grouped = change(
+            "stored_as_data_frame",
+            "t",
+            table(
+                "grouped tibble",
+                vec![TableMeta::Groups(vec!["arm".into()])],
+            ),
+        );
+        assert!(!grouped.permitted());
+        assert_eq!(grouped.converted.items(), None);
+        let mut c = Conversions::default();
+        c.add(
+            Subject::given("`demo::Trial`"),
+            [
+                grouped,
+                change(
+                    "stored_as_data_frame",
+                    "u",
+                    table(
+                        "data.table",
+                        vec![TableMeta::Key(vec!["id".into(), "t".into()])],
+                    ),
+                ),
+                change(
+                    "stored_as_data_frame",
+                    "v",
+                    table("rowwise tibble", vec![TableMeta::Groups(vec![])]),
+                ),
+                change("stored_as_data_frame", "w", table("tibble", vec![])),
+            ],
+        );
+        assert_eq!(
+            c.record(&Neutral, true).unwrap().render(&Neutral),
+            "Converted 4 values given to `demo::Trial`. [converted]\n  \
+             `/t`: a grouped tibble stored as a data frame, its groups by `arm` dropped [stored_as_data_frame]\n  \
+             `/u`: a data.table stored as a data frame, its key on `id` and `t` dropped [stored_as_data_frame]\n  \
+             `/v`: a rowwise tibble stored as a data frame, its groups dropped [stored_as_data_frame]\n  \
+             `/w`: a tibble stored as a data frame [stored_as_data_frame]"
+        );
+        let rows = c.rows(&Neutral);
+        assert_eq!(
+            (rows[1].from.as_str(), rows[1].to.as_str(), rows[1].count),
+            ("data.table", "data frame", None)
+        );
+        // The changes of one path in two forms name the path once.
+        let mut c = Conversions::default();
+        c.add(
+            Subject::given("`demo::Trial`"),
+            [
+                change("stored_as_data_frame", "t", table("tibble", vec![])),
+                change("stored_as_data_frame", "t", table("data.table", vec![])),
+            ],
+        );
+        assert_eq!(
+            c.record(&Neutral, false).unwrap().render(&Neutral),
+            "Converted 2 values given to `demo::Trial`. [converted]\n  \
+             `/t`: tables stored as data frames [stored_as_data_frame]"
         );
     }
 
@@ -767,7 +889,7 @@ mod tests {
             Row {
                 subject: "`demo::Wide`".into(),
                 returned: false,
-                path: "`/a`".into(),
+                segments: vec![crate::problem::Segment::Field("a".into())],
                 code: "stored_as_integer",
                 count: Some(2),
                 from: "double".into(),

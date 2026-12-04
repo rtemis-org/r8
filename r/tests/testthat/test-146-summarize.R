@@ -237,6 +237,36 @@ test_that("r8set() stores the columns that calc() computes, over groups with `by
   )
 })
 
+test_that("the values of `if` are of one type, numbers of one unit", {
+  x <- vitals()
+  e <- refuses(
+    r8set(x, list(z = calc(if (age > 60L) sex else day))),
+    "expression_problems"
+  )
+  expect_match(conditionMessage(e), "[rule_type]", fixed = TRUE)
+  expect_match(conditionMessage(e), "values of one type", fixed = TRUE)
+  expect_match(conditionMessage(e), "a string and a date", fixed = TRUE)
+  e <- refuses(
+    r8set(x, list(z = calc(if (age > 60L) weight else height))),
+    "expression_problems"
+  )
+  expect_match(conditionMessage(e), "[rule_unit]", fixed = TRUE)
+  # A text beside a date is read as a date.
+  d <- r8set(x, list(z = calc(if (is.na(day)) "2020-01-01" else day)))
+  expect_identical(d$z, replace(x$day, is.na(x$day), as.Date("2020-01-01")))
+  # A factor's label and a string give a string.
+  s <- r8set(x, list(z = calc(if (age > 60L) ward else sex)))
+  expect_identical(
+    s$z,
+    c("ICU", "M", "ICU", "F", "Cardiology", "M", "ICU", "M")
+  )
+  # A number without a unit takes the other value's.
+  expect_identical(
+    units_of(r8set(x, list(z = calc(if (age > 60L) weight else 70))))[["z"]],
+    "kg"
+  )
+})
+
 test_that("r8map() maps calc() over columns, with col() as each column", {
   x <- vitals()
   m <- r8map(x, calc(median(col())), columns = c("age", "weight"), by = "ward")
@@ -753,6 +783,47 @@ test_that("a long table's column of doubles is the column that base R computes",
   # A zero divisor is an error at its row.
   z <- Raven(w = w, d = c(rep(1, n - 1L), 0))
   refuses(r8set(z, list(q = calc(w / d))), "expression_no_value")
+})
+
+test_that("a column of numbers computed on several threads is the column of one thread", {
+  # Rows enough for several ranges of 2^16 rows, in columns that R holds as
+  # arrays, which the threads read.
+  n <- 300000L
+  w <- 40 + (seq_len(n) %% 97)
+  h <- 1.4 + (seq_len(n) %% 13) / 20
+  h[seq(4L, n, by = 7L)] <- NA
+  x <- Raven(w = w, h = h, i = seq_len(n))
+  calcs <- list(
+    bmi = calc(w / h^2),
+    r = calc((w - mean(w)) / sqrt(h)),
+    s = calc(i / 2 + abs(w - 90))
+  )
+  one <- r8set(x, calcs, n_threads = 1L)
+  four <- r8set(x, calcs, n_threads = 4L)
+  expect_identical(four, one)
+  expect_identical(four$bmi, w / (h * h))
+  # The first row without a value, and the number of such rows.
+  d <- rep(1, n)
+  d[c(70000L, 250000L)] <- 0
+  z <- Raven(w = w, d = d)
+  e1 <- expect_error(
+    r8set(z, list(q = calc(w / d)), n_threads = 1L),
+    class = "r8_error_expression_no_value"
+  )
+  e4 <- expect_error(
+    r8set(z, list(q = calc(w / d)), n_threads = 4L),
+    class = "r8_error_expression_no_value"
+  )
+  expect_identical(conditionMessage(e4), conditionMessage(e1))
+  expect_match(conditionMessage(e4), "70000", fixed = TRUE)
+  # Infinities, which a computed column admits, found by any thread.
+  e4 <- r8set(x, list(e = calc(exp(w * 10))), n_threads = 4L)
+  expect_identical(e4, r8set(x, list(e = calc(exp(w * 10))), n_threads = 1L))
+  expect_identical(e4$e, exp(w * 10))
+  expect_identical(
+    r8columns(e4)$type[[4L]],
+    "optional double [-Inf, Inf] or NaN"
+  )
 })
 
 test_that("options(r8.math) chooses the library of powers, exponentials, and logarithms", {

@@ -188,22 +188,18 @@ r8conform <- function(
   if (!is.list(x) || !fields_named_once(x)) {
     refuse_argument("x", x, "named_fields")
   }
-  verbosity <- verbosity_of(verbosity)
-  check_flag(reorder_levels, "reorder_levels")
-  check_flag(round_to_microsecond, "round_to_microsecond")
-  check_flag(remove_attributes, "remove_attributes")
-  check_flag(drop_members, "drop_members")
-  mode <- conversion_enter(
+  mode <- .Call(
+    .r8_c_enter,
     verbosity,
-    explicit = TRUE,
-    reorder_levels = reorder_levels,
-    round_to_microsecond = round_to_microsecond,
-    remove_attributes = remove_attributes,
-    drop_members = drop_members,
-    sort_names = TRUE
+    TRUE, # explicit
+    reorder_levels,
+    round_to_microsecond,
+    remove_attributes,
+    drop_members,
+    TRUE # sort_names
   )
-  on.exit(conversion_leave(mode), add = TRUE)
+  on.exit(.Call(.r8_c_leave, mode), add = TRUE)
   value <- conform_struct(x, attr(type, "r8_name"))
-  r8_inform(verbosity = verbosity)
+  .Call(.r8_c_inform, verbosity)
   value
 } # /R8::r8conform

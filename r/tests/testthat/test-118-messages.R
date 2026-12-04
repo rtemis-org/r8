@@ -580,23 +580,15 @@ test_that("an argument that is no R8 table reads the same in a plain and a typed
     conditionMessage(plain),
     paste0(
       "`x` is a `data.frame` of 150 rows and 5 columns, not an R8 table. [not_r8_table]\n",
-      "  Expected:   an R8 table (a value of a type that implements `R8::Table`), such as r8to_raven(data)\n",
+      "  Expected:   an R8 table (a value of a type that implements `R8::Table`)\n",
       "  Received:   a `data.frame` of 150 rows and 5 columns\n",
       "  Suggestion: r8to_raven(x) makes a raven, an R8 table, of a data frame"
     )
   )
-  typed <- expect_error(
-    r8select(iris, "a"),
-    class = "r8_error_value_problems_argument"
-  )
-  expect_identical(
-    conditionMessage(typed),
-    paste0(
-      "`x` is a `data.frame` of 150 rows and 5 columns, not an R8 table. [value_problems_argument]\n",
-      "  `x` [not_implementor]\n",
-      "    Expected:   an R8 table (a value of a type that implements `R8::Table`)\n",
-      "    Received:   a `data.frame` of 150 rows and 5 columns\n",
-      "  Suggestion: r8to_raven(x) makes a raven, an R8 table, of a data frame"
-    )
-  )
+  typed <- expect_error(r8select(iris, "a"), class = "r8_error_not_r8_table")
+  expect_identical(conditionMessage(typed), conditionMessage(plain))
+  expect_s3_class(typed, "r8_type_error")
+  # The typed refusal keeps the problem of the argument's check.
+  expect_identical(typed[["problems"]][["code"]], "not_implementor")
+  expect_identical(typed[["problems"]][["path"]], "/x")
 })

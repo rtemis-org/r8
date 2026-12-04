@@ -145,8 +145,10 @@ r8infer <- function(
 #'   `list(id = type_integer(), glucose = type_option(type_double(min = 0)))`.
 #' @param infer_types Character \{"none", "strict", "smart"\}: How the other columns
 #'   of text are read.
-#' @param na_strings,na_strings_in,recode_in,limits,limits_in,categorical_text_max_levels,categorical_integer_max_levels,keep_text_in,time_zone,verbosity
+#' @param na_strings,na_strings_in,recode_in,limits,limits_in,categorical_text_max_levels,categorical_integer_max_levels,keep_text_in,time_zone
 #'   As [r8read_table()] takes them.
+#' @param verbosity Integer \[0, Inf): 0 writes no message; 1 writes, with
+#'   `infer_types = "smart"`, the types and the texts it decided.
 #'
 #' @return An [R8::Raven], whose columns of `types` satisfy their types; raises
 #'   `r8_value_error` where a text does not read or a column does not satisfy its type.
@@ -221,11 +223,14 @@ r8set_types <- function(
       read,
       NULL,
       paste0("r8infer(", label, ") gives a report"),
-      x
+      R8::.received(x)
     ))
   }
-  if (verbosity >= 1L && !is.null(read[["message"]])) {
-    R8::.message(read[["message"]], "R8io::set_types")
+  if (verbosity >= 1L && length(read[["smart"]]) > 0L) {
+    R8::.message(
+      types_set_message(label, read[["rows"]], read[["smart"]]),
+      "R8io::set_types"
+    )
   }
   columns[read_here] <- read[["columns"]][names(columns)[read_here]]
   # Each column of original texts follows its column.

@@ -154,8 +154,9 @@ pub enum Problem {
     Kind(String),
     /// One value, as a scalar field holds.
     OneValue,
-    /// A value that carries the attributes, which its type does not hold.
-    Attributes(Vec<String>),
+    /// A value that carries the attributes, which its type does not hold,
+    /// with whether the value without them holds the same values.
+    Attributes(crate::access::HostAttributes),
     /// A map key that is not empty.
     NonEmptyKey,
     /// A required field or column is absent.
@@ -237,6 +238,16 @@ pub fn series(items: &[String], conj: &str) -> String {
             items[..items.len() - 1].join(", "),
             items[items.len() - 1]
         ),
+    }
+}
+
+/// An attribute as a message names it: `"names"`, or `"names" of "dimnames"`
+/// for an attribute of an attribute.
+pub fn attribute_text(a: &crate::access::HostAttribute, s: &dyn Syntax) -> String {
+    let name = s.lit(&Lit::Str(a.name.clone()));
+    match &a.of {
+        Some(of) => format!("{name} of {}", s.lit(&Lit::Str(of.clone()))),
+        None => name,
     }
 }
 
@@ -473,9 +484,12 @@ impl Problem {
                 Problem::Repeats { first } => {
                     format!("{subject} repeats {}", s.path(first))
                 }
-                Problem::Attributes(names) => {
-                    let items: Vec<String> =
-                        names.iter().map(|n| s.lit(&Lit::Str(n.clone()))).collect();
+                Problem::Attributes(found) => {
+                    let items: Vec<String> = found
+                        .attributes
+                        .iter()
+                        .map(|a| attribute_text(a, s))
+                        .collect();
                     let noun = if items.len() == 1 {
                         "attribute"
                     } else {

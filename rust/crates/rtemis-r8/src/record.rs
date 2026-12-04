@@ -1155,10 +1155,11 @@ pub fn type_bytes(t: &FieldType) -> Vec<u8> {
 /// The payload of a table's metadata: the number of columns; the distinct
 /// stored types, in the order of their bytes; where there is a type, the
 /// index, one entry for each column, little-endian, in the width that
-/// [`crate::metadata::width`] gives for the number of types; and the facts,
-/// as a count and, for each column that has any, its position, a flag byte
-/// (bit 0 `unit`, 1 `description`, 2 `of`, 3 `source_name`), and the texts
-/// present, in that order.
+/// [`crate::metadata::width`] gives for the number of types; the facts, as a
+/// count and, for each column that has any, its position, a flag byte (bit 0
+/// `unit`, 1 `description`, 2 `of`, 3 `source_name`), and the texts present,
+/// in that order; and the table's own rules, as a count and each rule as a
+/// declaration's rule is written.
 fn w_table_metadata(w: &mut W, m: &crate::metadata::TableMetadata) {
     w.len(m.len());
     w.seq(m.types(), w_type);
@@ -1184,6 +1185,7 @@ fn w_table_metadata(w: &mut W, m: &crate::metadata::TableMetadata) {
             w.str(t);
         }
     }
+    w.seq(m.rules(), w_rule);
 }
 
 /// Encodes the metadata of a table value as a record of the current format:
@@ -2172,15 +2174,16 @@ fn r_table_metadata(r: &mut R, columns: usize) -> Res<crate::metadata::TableMeta
         };
         Ok((at, facts))
     })?;
-    crate::metadata::TableMetadata::from_parts(len, types, &keys, &entries, facts)
+    let rules = r.seq(2, r_rule)?;
+    crate::metadata::TableMetadata::from_parts(len, types, &keys, &entries, facts, rules)
         .map_err(RecordError::TableForm)
 }
 
 /// Reads a record of a table's metadata: checks the magic bytes, the format
 /// version, and the checksum, then decodes the payload, which holds one
 /// encoding of one structure: types distinct and in order, each a column
-/// type that its checks admit and each used, an entry for each column, and
-/// facts in order of position.
+/// type that its checks admit and each used, an entry for each column,
+/// facts in order of position, and rules that their check admits.
 ///
 /// `columns` is the number of columns of the value that the record belongs to,
 /// which the record states and which bounds what a read allocates; a record of

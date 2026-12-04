@@ -102,8 +102,15 @@ impl Encoder<'_> {
     }
 
     /// The elements of an atomic vector of a scalar type, each as JSON, with
-    /// `NA` as `null`.
-    fn atomic(&mut self, x: &Robj, element: &FieldType, path: &str) -> Option<Vec<Value>> {
+    /// `NA` as `null`; a problem of the vector is at `path`, and one of its
+    /// `k`th element at `item(k)`, the element's place in the document.
+    fn atomic(
+        &mut self,
+        x: &Robj,
+        element: &FieldType,
+        path: &str,
+        item: &dyn Fn(usize) -> String,
+    ) -> Option<Vec<Value>> {
         let (inner, _) = unwrap_option(element);
         match inner {
             FieldType::Logical => match x.as_logical_slice() {
@@ -137,15 +144,22 @@ impl Encoder<'_> {
                 ),
                 (None, Some(s)) => {
                     let mut out = Vec::with_capacity(s.len());
+                    // The codes of the validator: `not_integer` for a number
+                    // that is not whole, `out_of_range` beyond the range.
                     for (k, &d) in s.iter().enumerate() {
-                        if d.is_nan() {
+                        if crate::rview::is_na_real(d) {
                             out.push(Value::Null);
-                        } else if d.fract() == 0.0 && d.abs() <= 2_147_483_647.0 {
+                        } else if d.is_finite() && d.fract() == 0.0 && d.abs() <= 2_147_483_647.0 {
                             out.push(Value::from(d as i64));
                         } else {
+                            let code = if d.is_finite() && d.fract() == 0.0 {
+                                "out_of_range"
+                            } else {
+                                "not_integer"
+                            };
                             self.err(
-                                "r_type",
-                                &format!("{path}/{k}"),
+                                code,
+                                &item(k),
                                 format!("{d} is not a whole number in the integer range"),
                             );
                             out.push(Value::Null);
@@ -242,7 +256,7 @@ impl Encoder<'_> {
                         Some(d) if d.fract() != 0.0 => {
                             out.push(self.err(
                                 "date_fraction",
-                                &format!("{path}/{k}"),
+                                &item(k),
                                 format!("a Date of {d} days has a fraction of a day"),
                             ));
                         }
@@ -325,10 +339,13 @@ impl Encoder<'_> {
                 format!("expected one value, found {}", x.len()),
             );
         }
-        match self.atomic(x, ft, path) {
+        // An element that `atomic()` refused is `null` with its problem, and
+        // not also `na_value`.
+        let before = self.errors.len();
+        match self.atomic(x, ft, path, &|_| path.to_string()) {
             Some(mut v) => {
                 let v = v.remove(0);
-                if v.is_null() {
+                if v.is_null() && self.errors.len() == before {
                     return self.err(
                         "na_value",
                         path,
@@ -384,7 +401,7 @@ impl Encoder<'_> {
                     if !self.plain(x, allowed, path) {
                         return Value::Null;
                     }
-                    match self.atomic(x, element, path) {
+                    match self.atomic(x, element, path, &|k| format!("{path}/{k}")) {
                         Some(items) => Value::Array(items),
                         None => Value::Null,
                     }
@@ -423,11 +440,21 @@ impl Encoder<'_> {
                         );
                     }
                 };
+                // The place of an item in the document: a `type_btree_map()`
+                // is an object of the keys, and a `type_index_map()` an array
+                // of `{"name", "value"}` objects.
+                let at = |k: usize| {
+                    if ordered {
+                        format!("{path}/{k}/value")
+                    } else {
+                        format!("{path}/{}", esc(&names[k]))
+                    }
+                };
                 let items: Vec<Value> = match x.as_list() {
                     Some(list) => list
                         .values()
-                        .zip(&names)
-                        .map(|(e, k)| self.value(&e, value, &format!("{path}/{}", esc(k))))
+                        .enumerate()
+                        .map(|(k, e)| self.value(&e, value, &at(k)))
                         .collect(),
                     None => {
                         let (inner, _) = unwrap_option(value);
@@ -438,7 +465,7 @@ impl Encoder<'_> {
                                 "a map of non-scalar values is a named list".to_string(),
                             );
                         }
-                        self.atomic(x, value, path).unwrap_or_default()
+                        self.atomic(x, value, path, &at).unwrap_or_default()
                     }
                 };
                 if ordered {
@@ -563,7 +590,9 @@ impl Encoder<'_> {
             .iter()
             .map(|&d| i64::from(d))
             .collect();
-        let data = self.atomic(x, element, path).unwrap_or_default();
+        let data = self
+            .atomic(x, element, path, &|k| format!("{path}/data/{k}"))
+            .unwrap_or_default();
         let mut m = Map::new();
         m.insert("shape".into(), Value::from(shape));
         m.insert("data".into(), Value::Array(data));
@@ -693,7 +722,10 @@ impl Encoder<'_> {
             let v = if let Some((levels, ordered)) = inner.factor_parts() {
                 self.factor(&col, levels, ordered, &p)
             } else {
-                Value::Array(self.atomic(&col, &ft, &p).unwrap_or_default())
+                Value::Array(
+                    self.atomic(&col, &ft, &p, &|k| format!("{p}/{k}"))
+                        .unwrap_or_default(),
+                )
             };
             m.insert(name.to_string(), v);
         }
@@ -1590,6 +1622,19 @@ pub(crate) fn errors_list(errors: &[ValueError]) -> List {
             _ => None,
         })
         .collect();
+    // What a removal of attributes removes, and the suggestion of R's own
+    // expression for it, separated by U+001F; none where removing them
+    // changes the values.
+    let removal: Vec<Option<String>> = errors
+        .iter()
+        .map(|e| match &e.problem {
+            Some(rtemis_r8::problem::Problem::Attributes(found)) if found.removable => {
+                let (what, text) = removal(&found.attributes);
+                Some(format!("{what}\u{1f}{text}"))
+            }
+            _ => None,
+        })
+        .collect();
     let diagnosis = List::from_values(
         errors
             .iter()
@@ -1624,6 +1669,7 @@ pub(crate) fn errors_list(errors: &[ValueError]) -> List {
             "note",
             "reads",
             "levels",
+            "removal",
         ],
         [
             Robj::from(code),
@@ -1646,9 +1692,45 @@ pub(crate) fn errors_list(errors: &[ValueError]) -> List {
             // The names that a rule reads, separated by U+001F.
             item_text(&|i| (!i.reads.is_empty()).then(|| i.reads.join("\u{1f}"))),
             Robj::from(levels),
+            Robj::from(removal),
         ],
     )
     .unwrap_or_default()
+}
+
+/// What a removal of the attributes `found` removes, and the suggestion of
+/// R's expression for it: `unname(x)` for names, `rownames(x) <- NULL` for a
+/// data frame's row names, `dimnames(x) <- NULL` for a `dgCMatrix`'s
+/// `Dimnames`, `names(dimnames(x)) <- NULL` for the names of a matrix's
+/// `dimnames`, and `attr()` or `attributes()` for the others.
+/// spec: R8/class-system#validation
+fn removal(found: &[rtemis_r8::access::HostAttribute]) -> (&'static str, String) {
+    let named: Vec<&str> = found
+        .iter()
+        .filter(|a| a.of.is_none())
+        .map(|a| a.name.as_str())
+        .collect();
+    let of_dimnames = found.iter().any(|a| a.of.is_some());
+    let with = |what: &'static str, e: String| (what, format!("remove the {what} with `{e}`"));
+    match (named.as_slice(), of_dimnames) {
+        ([], _) => with("names of the dimnames", "names(dimnames(x)) <- NULL".into()),
+        (["names"], false) => with("names", "unname(x)".into()),
+        (["row.names"], false) => with("row names", "rownames(x) <- NULL".into()),
+        (["Dimnames"], false) => with("dimnames", "dimnames(x) <- NULL".into()),
+        ([n], false) => with("attribute", format!("attr(x, \"{n}\") <- NULL")),
+        (names, nested) => {
+            let quoted: Vec<String> = names.iter().map(|n| format!("\"{n}\"")).collect();
+            let all = format!("attributes(x)[c({})] <- NULL", quoted.join(", "));
+            if nested {
+                (
+                    "attributes",
+                    format!("remove the attributes with `{all}` and `names(dimnames(x)) <- NULL`"),
+                )
+            } else {
+                with("attributes", all)
+            }
+        }
+    }
 }
 
 /// The line of a value of a diagnosis at `path`, as R writes it: `lo = 2`,

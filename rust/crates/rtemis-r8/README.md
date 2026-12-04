@@ -4,7 +4,7 @@ Runtime of the R8 type system. R8 declares structs, enums, traits, and impls onc
 
 The crate holds the IR and its declaration checks; validation, with every error carrying a stable code and a JSON Pointer; the rule dialect, strict JSONLogic compiled against the declared types; the value-access trait, through which validation, rules, encoding, and hashing read a value in any host form; the RFC 8785 canonical form, documents, and SHA-256 content hashes; the JSON Schema of a type's values; and the types of the interface between R8 and the crate `rtemis-r8-api` (`R8.h`).
 
-The R package `R8`, in the [same repository](https://github.com/rtemis-org/r8), binds it through extendr. The conformance corpus in `conformance/` pins the behavior every host shares.
+The R package `R8`, in the [same repository](https://github.com/rtemis-org/r8), binds it through extendr. An R package's Rust code reaches R8 through [`rtemis-r8-api`](https://crates.io/crates/rtemis-r8-api); the part [Packages in Rust](https://docs.rtemis.org/r/r8/rust-extendr.html) of the R8 guide builds such a package. The conformance corpus in `conformance/` pins the behavior every host shares.
 
 ## Features
 
@@ -13,7 +13,7 @@ The R package `R8`, in the [same repository](https://github.com/rtemis-org/r8), 
 
 ## Stability
 
-The crate is at version 0.2. The value-access trait (`rtemis_r8::access::Access`) and the C interface (`rtemis_r8::abi`) are unstable until the release that adds Rust-stored values.
+Before 1.0, a new minor version may change the IR, the value-access trait (`rtemis_r8::access::Access`), and the C interface (`rtemis_r8::abi`). The workspace crates and the R package R8 share the major and minor version.
 
 ## License
 

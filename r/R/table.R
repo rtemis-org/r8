@@ -179,6 +179,7 @@ table_new <- function(qname, given, type, verbosity = 1L) {
     qname,
     given[["own"]],
     given[["facts"]],
+    NULL,
     NULL
   )
   if (
@@ -191,6 +192,7 @@ table_new <- function(qname, given, type, verbosity = 1L) {
       qname,
       given[["own"]],
       given[["facts"]],
+      NULL,
       NULL
     )
   }
@@ -204,47 +206,9 @@ table_new <- function(qname, given, type, verbosity = 1L) {
       fun = qname
     )
   }
-  r8_inform(verbosity = verbosity)
+  .Call(.r8_c_inform, verbosity)
   res
 } # /R8::table_new
-
-
-# %% calc_flags ----
-#' The flags of a type that admits non-finite doubles
-#'
-#' @param type Optional `r8_field_type`: `type_double()` with `infinite = TRUE`,
-#'   `nan = TRUE`, or both, and no bounds, or `type_option()` of one.
-#' @param arg Character: The argument, for a message.
-#' @param nan Logical: Whether the type may admit NaN; `calc()` refuses it, since
-#'   a rule's expression gives no NaN.
-#'
-#' @return List: `infinite` and `nan`, each `TRUE` where the type admits it, or
-#'   `NULL` for no type.
-#'
-#' @keywords internal
-#' @noRd
-calc_flags <- function(type, arg, nan = TRUE) {
-  if (is.null(type)) {
-    return(NULL)
-  }
-  ir <- if (inherits(type, "r8_field_type")) unclass(type)
-  if (identical(ir[["kind"]], "option")) {
-    ir <- unclass(ir[["inner"]])
-  }
-  if (
-    !is.list(ir) ||
-      !identical(ir[["kind"]], "double") ||
-      !all(names(ir) %in% c("kind", "infinite", "nan")) ||
-      !(isTRUE(ir[["infinite"]]) || isTRUE(ir[["nan"]])) ||
-      (!nan && isTRUE(ir[["nan"]]))
-  ) {
-    refuse_argument(arg, type, if (nan) "flags_type" else "flag_infinite")
-  }
-  list(infinite = TRUE, nan = TRUE)[c(
-    isTRUE(ir[["infinite"]]),
-    isTRUE(ir[["nan"]])
-  )]
-} # /R8::calc_flags
 
 
 # %% raven_of ----
@@ -252,13 +216,16 @@ calc_flags <- function(type, arg, nan = TRUE) {
 #'
 #' @param columns Named list: The columns.
 #' @param facts Named list or `NULL`: The facts of the columns, by name.
+#' @param types Named list or `NULL`: The column types of `calc(type = )`, by
+#'   name.
 #'
-#' @return A [Raven]; an error names `calc(type = )` for non-finite values.
+#' @return A [Raven]; an error of a non-finite value names the flag of
+#'   `calc(type = )` that admits it.
 #'
 #' @keywords internal
 #' @noRd
-raven_of <- function(columns, facts) {
-  res <- r8_table_new(columns, "R8::Raven", FALSE, facts, NULL)
+raven_of <- function(columns, facts, types = NULL) {
+  res <- r8_table_new(columns, "R8::Raven", FALSE, facts, types, NULL)
   if (inherits(res, "r8_problems")) {
     construct_error(
       res,
@@ -269,7 +236,7 @@ raven_of <- function(columns, facts) {
       flags = "calc"
     )
   }
-  r8_inform()
+  .Call(.r8_c_inform, 1L)
   res
 } # /R8::raven_of
 
@@ -375,15 +342,16 @@ tabular_impl <- function(x) {
 #' The columns of a value that gives named columns
 #'
 #' A value of a table gives its columns with their facts: units, descriptions,
-#' `of`, and `source_name`. Any other value gives the columns of its impl of
-#' `Tabular`.
+#' `of`, and `source_name`, and its own rules. Any other value gives the
+#' columns of its impl of `Tabular`.
 #'
 #' @param x Object: A value of `type_dyn(Tabular)`.
 #' @param arg Character: The argument, for messages.
 #'
 #' @return List with `columns`, a named list; `own`, whether a value made of
-#'   them copies them; and `facts`, those of a table's value, or `NULL`. An
-#'   object without an impl of `Tabular` raises `r8_argument_error`.
+#'   them copies them; `facts`, those of a table's value, or `NULL`; and
+#'   `rules`, a table's own rules, or `NULL`. An object without an impl of
+#'   `Tabular` raises `r8_argument_error`.
 #'
 #' @keywords internal
 #' @noRd
@@ -409,7 +377,8 @@ tabular_value <- function(x, arg = "x") {
     return(list(
       columns = columns,
       own = FALSE,
-      facts = facts[lengths(facts) > 0L]
+      facts = facts[lengths(facts) > 0L],
+      rules = r8_table_own_rules(x)
     ))
   }
   # A data frame of no other class takes R8's impl, the one impl of Tabular for
@@ -527,10 +496,12 @@ default_rownames <- function(x) {
 #' levels; the column's cells are checked against it, and the raven keeps it
 #' through operations, documents, and saved values. A type equal to that of the
 #' vector's kind, such as `type_r_double()`, is the type the column has without
-#' it. A table holds no row names: `r8to_raven()` takes a data frame whose row
-#' names are the default integers, the compact form or `1:n`, refuses any
-#' other, and keeps them in a new first column, or drops them.
-#' `do.call(Raven, cols)` takes a named list of columns.
+#' it. `rules` gives the raven rules of its own, each over one row by the names
+#' of the columns, which every row satisfies at conversion and after each
+#' write; [r8set_rules()] replaces them. A table holds no row names:
+#' `r8to_raven()` takes a data frame whose row names are the default integers,
+#' the compact form or `1:n`, refuses any other, and keeps them in a new first
+#' column, or drops them. `do.call(Raven, cols)` takes a named list of columns.
 #'
 #' @param x A value of `type_dyn(Tabular)`: a data frame or an R8 table.
 #' @param rownames_to Optional Character: The name of a new first column that
@@ -539,6 +510,12 @@ default_rownames <- function(x) {
 #' @param types Optional named list: A column type for each column by name: a
 #'   scalar, a factor, or `type_option()` of one. The changes of storage that
 #'   these types determine are made without a message.
+#' @param rules Optional list of [rule()]: The raven's rules, each over one row,
+#'   such as `list(rule(lo <= hi))`; a name in the list is the rule's ID. A
+#'   rule that reads whole columns, such as `mean(x)`, is refused
+#'   (`rule_aggregate`). `x` has no rules: an R8 table with rules is refused
+#'   (`table_has_rules`), and [r8set_rules()] replaces a raven's rules. Without
+#'   `rules`, a raven keeps its own.
 #' @param reorder_levels Logical: If TRUE, a factor whose levels are its
 #'   type's levels in another order is re-coded to the declared order, which a
 #'   message states (`levels_reordered`); otherwise it is refused
@@ -564,6 +541,11 @@ default_rownames <- function(x) {
 #'     types = list(ratio = type_option(type_double()), grade = type_factor_open())
 #'   )
 #' )
+#' bp <- r8to_raven(
+#'   data.frame(sbp = c(120, 135), dbp = c(80, 85)),
+#'   rules = list(PRESSURES = rule(dbp < sbp, message = "dbp is below sbp."))
+#' )
+#' try(bp$dbp <- c(80, 140))
 #'
 #' @export
 r8to_raven <- function(
@@ -571,22 +553,28 @@ r8to_raven <- function(
   rownames_to = NULL,
   drop_rownames = FALSE,
   types = NULL,
+  rules = NULL,
   reorder_levels = FALSE,
   round_to_microsecond = FALSE,
   verbosity = 1L
 ) {
   check_flag(drop_rownames, "drop_rownames")
   types <- check_types(types)
-  verbosity <- verbosity_of(verbosity)
-  check_flag(reorder_levels, "reorder_levels")
-  check_flag(round_to_microsecond, "round_to_microsecond")
-  mode <- conversion_enter(
+  if (!is.null(rules)) {
+    rules <- as_rules(rules)
+    table_result(r8_table_rules_refused(x), x)
+  }
+  mode <- .Call(
+    .r8_c_enter,
     verbosity,
-    explicit = !is.null(types),
-    reorder_levels = reorder_levels,
-    round_to_microsecond = round_to_microsecond
+    !is.null(types), # explicit
+    reorder_levels,
+    round_to_microsecond,
+    FALSE, # remove_attributes
+    FALSE, # drop_members
+    FALSE # sort_names
   )
-  on.exit(conversion_leave(mode), add = TRUE)
+  on.exit(.Call(.r8_c_leave, mode), add = TRUE)
   if (
     !is.null(rownames_to) &&
       (!is.character(rownames_to) ||
@@ -602,7 +590,9 @@ r8to_raven <- function(
       list(rownames_to = rownames_to, drop_rownames = drop_rownames)
     )
   }
-  if (is.null(types) && is_value(x) && inherits(x, "r8_table")) {
+  if (
+    is.null(types) && is.null(rules) && is_value(x) && inherits(x, "r8_table")
+  ) {
     res <- r8_table_to_raven(x)
     if (!is.null(res)) {
       return(res)
@@ -630,6 +620,9 @@ r8to_raven <- function(
     )
   } else if (is.data.frame(x) && !drop_rownames) {
     check_rownames(x)
+  }
+  if (!is.null(rules)) {
+    given[["rules"]] <- rules
   }
   raven_from(given, types, verbosity)
 } # /R8::r8to_raven
@@ -690,25 +683,30 @@ check_types <- function(types) {
 # %% raven_from ----
 #' A raven of the columns of a tabular value
 #'
-#' @param given List: As `tabular_value()` gives it.
+#' @param given List: As `tabular_value()` gives it, with `rules`, the raven's
+#'   own rules, or `NULL`.
 #' @param types Optional named list: A column type for each column by name,
 #'   from `check_types()`, which the raven stores where it differs from the
 #'   default of the column's kind.
+#' @param verbosity Integer [0, Inf): As [r8to_raven()] takes it.
 #'
 #' @return A value of `R8::Raven`.
 #'
 #' @keywords internal
 #' @noRd
 raven_from <- function(given, types, verbosity = 1L) {
-  for (k in setdiff(names(types), names(given[["columns"]]))) {
-    r8_fail("unknown_column", name = k, fields = names(given[["columns"]]))
+  if (!is.null(types)) {
+    for (k in setdiff(names(types), names(given[["columns"]]))) {
+      r8_fail("unknown_column", name = k, fields = names(given[["columns"]]))
+    }
   }
   res <- r8_table_new(
     given[["columns"]],
     "R8::Raven",
     given[["own"]],
     given[["facts"]],
-    types
+    types,
+    given[["rules"]]
   )
   if (inherits(res, "r8_problems")) {
     construct_error(
@@ -720,7 +718,7 @@ raven_from <- function(given, types, verbosity = 1L) {
       flags = "raven"
     )
   }
-  r8_inform(verbosity = verbosity)
+  .Call(.r8_c_inform, verbosity)
   res
 } # /R8::raven_from
 
@@ -767,8 +765,14 @@ table_result <- function(res, x) {
 #'   where `columns` holds expressions.
 #' @param report Optional function: Of the calls done and their total, which
 #'   reports them to the progress hook (`map_progress()`).
+#' @param types Optional list: Where `columns` holds expressions, the column
+#'   type that each states, by position, `NULL` for one without.
 #'
-#' @return The list that `r8_table_calc()` gives.
+#' @return The list that `r8_table_calc()` gives, with `types`, the column
+#'   type of each `calc(type = )` by position and `NULL` for the others, where
+#'   `columns` holds a `calc()` that names one. The core takes the types with
+#'   the expressions, and a stated type decides the zone of a column of
+#'   date-times (spec: R8/raven#summaries).
 #'
 #' @keywords internal
 #' @noRd
@@ -780,16 +784,24 @@ table_calc <- function(
   n_threads,
   fn,
   functions = NULL,
-  report = NULL
+  report = NULL,
+  types = NULL
 ) {
   exprs <- columns
   if (is.null(functions)) {
+    types <- NULL
     functions <- list()
     for (i in seq_along(columns)) {
       e <- unclass(columns[[i]])
       exprs[[i]] <- e[["expr"]]
       if (length(e[["functions"]]) > 0L) {
         functions <- c(functions, e[["functions"]])
+      }
+      if (!is.null(e[["type"]])) {
+        if (is.null(types)) {
+          types <- vector("list", length(columns))
+        }
+        types[i] <- list(e[["type"]])
       }
     }
   }
@@ -818,7 +830,8 @@ table_calc <- function(
           label = .r8_watch[["label"]] %||%
             paste(names(exprs), collapse = ", "),
           summary = summary,
-          threads = threads_of(n_threads)
+          threads = threads_of(n_threads),
+          types = types
         )
       ),
       x,
@@ -832,7 +845,12 @@ table_calc <- function(
       x,
       exprs,
       by,
-      list(summary = summary, threads = threads_of(n_threads), trace = trace),
+      list(
+        summary = summary,
+        threads = threads_of(n_threads),
+        types = types,
+        trace = trace
+      ),
       functions,
       caller
     )
@@ -906,7 +924,10 @@ table_calc <- function(
     )
   }
   out <- table_result(res, x)
-  r8_inform()
+  if (!is.null(types)) {
+    out[["types"]] <- types
+  }
+  .Call(.r8_c_inform, 1L)
   out
 } # /R8::table_calc
 
@@ -1027,8 +1048,11 @@ check_table <- function(x, arg = "x") {
         received = cols
       )
     }
-    # A selection of columns gathers no rows.
-    return(table_result(r8_table_get(x, NULL, cols, 1L, c(NA, "i")), x))
+    # A selection of columns gathers no rows; the message names the rules that
+    # the result leaves.
+    out <- table_result(r8_table_get(x, NULL, cols, 1L, c(NA, "i")), x)
+    .Call(.r8_c_inform, 1L)
+    return(out)
   }
   rows <- if (!missing(i)) {
     row_index(x, index_value(i, x, substitute(i), env, "rule"), substitute(i))
@@ -1036,10 +1060,12 @@ check_table <- function(x, arg = "x") {
   cols <- if (!missing(j)) {
     index_value(j, x, substitute(j), env, "x[, c(%s)]")
   }
-  table_result(
+  out <- table_result(
     r8_table_get(x, rows, cols, threads_of(NULL), c("i", "j")),
     x
   )
+  .Call(.r8_c_inform, 1L)
+  out
 } # /R8::[.r8_table
 
 
@@ -1224,9 +1250,19 @@ row_index <- function(x, i, e) {
 #'   `OMP_THREAD_LIMIT`. A result is the same for any number of threads.
 #' @param columns Character: The columns, by name, each once; `x[, j]` takes
 #'   positions.
+#' @param verbosity Integer [0, Inf): 0 writes no message and signals none, and 1
+#'   the message of the rules of `x` that the result leaves (`rules_dropped`).
 #'
 #' @return A value of the type of `x`. `r8select()` without a column that the type
-#'   requires gives a [Raven].
+#'   requires gives a [Raven], which keeps the declared types of the columns it
+#'   keeps and the rules of the type whose columns remain.
+#'
+#' @section Rules:
+#' The result keeps the rules of `x` whose columns it keeps. A rule that reads a
+#' column that the result lacks is dropped, and one message names each such rule
+#' and the columns it reads (`rules_dropped`, of the condition class `r8_rules`);
+#' `x[, j]` and `x[j]` write the same message. A filter and a sort keep every
+#' rule, since each row they keep satisfies it.
 #'
 #' @examples
 #' r <- r8to_raven(iris)
@@ -1267,6 +1303,11 @@ r8select <- function(
     type_vec(type_character(), unique = TRUE),
     description = "The columns, by name, each once.",
     columns_of = "x"
+  ),
+  verbosity = arg(
+    type_integer(min = 0L, whole_doubles = TRUE),
+    1L,
+    description = "0 writes no message; 1 the rules that the result leaves."
   )
 ) {
   rust()
@@ -1544,10 +1585,16 @@ subset.r8_table <- function(x, ...) {
 #' `r8drop()` without columns, and `r8rename()` with columns under other names. Each
 #' gives a new value, which shares the columns it keeps, and leaves `x` as it is.
 #'
-#' @section Columns of a declared table:
-#' A declared column that is replaced, and a column that takes its name, is checked,
-#' with the rules that read it. A table without a column that its type requires is a
-#' [Raven], with the units and descriptions of the declaration.
+#' @section Types of the columns:
+#' A column that `r8set()` adds or replaces takes the type of its vector, as
+#' `r8to_raven()` gives it, and a computed column the type of its [calc()]:
+#' `r8set()` changes a column's type, which a write `x$a <- value` keeps. A
+#' column of `type_factor_open()` or `type_posixct_open()` that `r8set()`
+#' replaces takes the factor of its levels, or the date-time of its zone. A
+#' declared column that is replaced, and a column that takes its name, is
+#' checked against its declaration, with the rules that read it. A table
+#' without a column that its type requires is a [Raven], with the units and
+#' descriptions of the declaration.
 #'
 #' @section Computed columns:
 #' An entry of `columns` that is a [calc()] is computed in Rust over the rows of
@@ -1559,6 +1606,12 @@ subset.r8_table <- function(x, ...) {
 #' A column that is added or replaced from a vector has none; one computed by
 #' [calc()] has the unit that the expression infers, and no description. A renamed
 #' column keeps its own.
+#'
+#' @section Rules:
+#' A column that `r8set()` adds or replaces is checked with the rules that read
+#' it: its type's and the table's own ([r8set_rules()]), against the columns of
+#' their new types. `r8drop()` and `r8rename()` keep the table's own rules that
+#' read only the columns that the result holds under their names.
 #'
 #' @param x A value of a table.
 #' @param columns `r8set()`: Named list: The columns, each a vector with one element
@@ -1580,7 +1633,8 @@ subset.r8_table <- function(x, ...) {
 #'   refused (`not_microsecond`).
 #' @param verbosity Integer [0, Inf): 0 writes no message and signals none, 1
 #'   the summary of the changes that the call makes to the values given,
-#'   grouped by kind, and 2 and above a line for each change.
+#'   grouped by kind, and the rules that the result of `r8drop()` leaves
+#'   (`rules_dropped`), and 2 and above a line for each change.
 #' @param from Character: The columns, by name, each once.
 #' @param to Character: The new names, one for each column of `from`.
 #'
@@ -1607,15 +1661,17 @@ r8set <- function(
     on.exit(watch_leave(), add = TRUE)
   }
   check_table(x)
-  verbosity <- verbosity_of(verbosity)
-  check_flag(reorder_levels, "reorder_levels")
-  check_flag(round_to_microsecond, "round_to_microsecond")
-  mode <- conversion_enter(
+  mode <- .Call(
+    .r8_c_enter,
     verbosity,
-    reorder_levels = reorder_levels,
-    round_to_microsecond = round_to_microsecond
+    FALSE, # explicit
+    reorder_levels,
+    round_to_microsecond,
+    FALSE, # remove_attributes
+    FALSE, # drop_members
+    FALSE # sort_names
   )
-  on.exit(conversion_leave(mode), add = TRUE)
+  on.exit(.Call(.r8_c_leave, mode), add = TRUE)
   keys <- names(columns) %||% character()
   if (
     !is.list(columns) ||
@@ -1672,6 +1728,7 @@ r8set <- function(
     table_calc(x, list(), by %||% character(), FALSE, n_threads, "R8::set")
   }
   finite <- NULL
+  types <- NULL
   if (any(computed)) {
     res <- table_calc(
       x,
@@ -1685,8 +1742,12 @@ r8set <- function(
     units <- stats::setNames(res[["units"]], keys[computed])
     finite <- logical(length(keys))
     finite[computed] <- res[["finite"]]
+    if (!is.null(res[["types"]])) {
+      types <- vector("list", length(keys))
+      types[computed] <- res[["types"]]
+    }
   }
-  res <- r8_table_set(x, keys, unname(columns), finite)
+  res <- r8_table_set(x, keys, unname(columns), finite, types)
   if (!is_value(res)) {
     if (inherits(res, "r8_problems")) {
       construct_error(
@@ -1702,11 +1763,50 @@ r8set <- function(
     }
     fields_refused(x, keys, columns, res)
   }
-  r8_inform(verbosity = verbosity)
-  out <- with_units(res, units)
+  .Call(.r8_c_inform, verbosity)
+  if (!is.null(units)) {
+    res <- with_units(res, units)
+  }
   watch_done("completed")
-  out
+  res
 } # /R8::r8set
+
+
+# %% r8set_rules ----
+#' Set the rules of a raven
+#'
+#' Gives the raven `x` with exactly the rules `rules` as its own, in place of
+#' those it has: `list()` gives a raven without rules. Each rule is over one row
+#' and reads the columns by name, as their types hold them; every row of `x` is
+#' checked against every rule before the value is made. The result shares the
+#' columns of `x`, with their types and facts, and checks each later write
+#' (`x$a <- value`, [r8set()]) against the rules that read the column. A rule
+#' that reads whole columns, such as `mean(x)`, is refused (`rule_aggregate`),
+#' and so is a rule that reads a column that `x` lacks.
+#'
+#' @param x A [Raven]; `r8to_raven()` gives one of a data frame or of a value
+#'   of a table type.
+#' @param rules List of [rule()]: The rules, such as `list(rule(lo <= hi))`; a
+#'   name in the list is the rule's ID.
+#'
+#' @return A [Raven].
+#'
+#' @examples
+#' bp <- r8to_raven(data.frame(sbp = c(120, 135), dbp = c(80, 85)))
+#' bp <- r8set_rules(bp, list(PRESSURES = rule(dbp < sbp)))
+#' try(bp$dbp <- c(80, 140))
+#' try(r8set_rules(bp, list(rule(sbp > mean(sbp)))))
+#' bp <- r8set_rules(bp, list())
+#' bp$dbp <- c(80, 140)
+#'
+#' @export
+r8set_rules <- function(x, rules) {
+  if (!is_value(x) || !inherits(x, "r8_table")) {
+    refuse_argument("x", x, "raven")
+  }
+  rules <- as_rules(rules)
+  table_result(r8_table_set_rules(x, rules), x)
+} # /R8::r8set_rules
 
 
 # %% sync_math ----
@@ -1776,7 +1876,7 @@ threads_of <- function(n_threads) {
 #'
 #' @param x A value of a table.
 #' @param units Named character: The unit of each computed column, `NA` for
-#'   none; `NULL` for no computed column.
+#'   none.
 #'
 #' @return `x`, with the units of its extra columns that `units` names.
 #'
@@ -1906,7 +2006,7 @@ r8summarize <- function(x, columns, by = NULL, n_threads = NULL) {
       lapply(columns, function(cl) unclass(cl)[["expr"]]),
       by,
       rep(NA_character_, length(columns)),
-      lapply(columns, function(cl) unclass(cl)[["flags"]])
+      lapply(columns, function(cl) unclass(cl)[["type"]])
     )
   }
   res <- table_calc(x, columns, by, TRUE, n_threads, "R8::summarize")
@@ -1916,7 +2016,8 @@ r8summarize <- function(x, columns, by = NULL, n_threads = NULL) {
     res[["first"]],
     res[["columns"]],
     res[["units"]],
-    names(columns)
+    names(columns),
+    res[["types"]]
   )
   watch_done("completed")
   out
@@ -1932,12 +2033,15 @@ r8summarize <- function(x, columns, by = NULL, n_threads = NULL) {
 #' @param columns List: The computed vectors.
 #' @param units Character: Their units, `NA` for none.
 #' @param names Character: Their names.
+#' @param types Optional list: For each computed vector, `NULL` or the column
+#'   type of its `calc(type = )`, against which it is checked and which the
+#'   raven stores, without a message of a change of storage.
 #'
 #' @return A [Raven].
 #'
 #' @keywords internal
 #' @noRd
-summary_table <- function(x, by, first, columns, units, names) {
+summary_table <- function(x, by, first, columns, units, names, types = NULL) {
   # Sets by `%in%`, 0.3 microseconds here: intersect() and setdiff() take
   # about 6 each in R 4.6, a tenth of a map at the size of rtemis's tuner.
   clash <- names[names %in% by]
@@ -1961,8 +2065,19 @@ summary_table <- function(x, by, first, columns, units, names) {
     facts[[names[[k]]]] <- list(unit = units[[k]])
   }
   # The result is a new table, checked as one: its summaries are new values,
-  # and its keys, one row for each group, are checked with them.
-  raven_of(c(keys, columns), if (length(facts) > 0L) facts)
+  # and its keys, one row for each group, are checked with them. A summary
+  # whose calc() names its type is converted to it as r8to_raven(types = )
+  # converts. spec: R8/class-system#writes
+  given <- NULL
+  if (!is.null(types)) {
+    named <- !vapply(types, is.null, TRUE)
+    if (any(named)) {
+      given <- stats::setNames(types[named], names[named])
+      state <- .Call(.r8_c_enter, 1L, TRUE, FALSE, FALSE, FALSE, FALSE, FALSE)
+      on.exit(.Call(.r8_c_leave, state), add = TRUE)
+    }
+  }
+  raven_of(c(keys, columns), if (length(facts) > 0L) facts, given)
 } # /R8::summary_table
 
 
@@ -2290,6 +2405,7 @@ map_calc_run <- function(x, f, columns, by, n_threads, report = NULL) {
   if (inherits(exprs, "r8_refused")) {
     r8_raise(exprs[["record"]])
   }
+  type <- unclass(f)[["type"]]
   res <- table_calc(
     x,
     exprs,
@@ -2298,7 +2414,8 @@ map_calc_run <- function(x, f, columns, by, n_threads, report = NULL) {
     n_threads,
     "R8::map",
     functions = unclass(f)[["functions"]],
-    report = report
+    report = report,
+    types = if (!is.null(type)) rep(list(type), length(columns))
   )
   summary_table(
     x,
@@ -2306,7 +2423,8 @@ map_calc_run <- function(x, f, columns, by, n_threads, report = NULL) {
     res[["first"]],
     res[["columns"]],
     res[["units"]],
-    columns
+    columns,
+    if (!is.null(type)) rep(list(type), length(columns))
   )
 } # /R8::map_calc_run
 
@@ -2829,6 +2947,11 @@ r8drop <- function(
     type_vec(type_character(), unique = TRUE),
     description = "The columns to leave out, by name, each once.",
     columns_of = "x"
+  ),
+  verbosity = arg(
+    type_integer(min = 0L, whole_doubles = TRUE),
+    1L,
+    description = "0 writes no message; 1 the rules that the result leaves."
   )
 ) {
   rust()
@@ -3053,7 +3176,7 @@ table_columns_arg <- function(
 
 
 # %% r8columns ----
-#' The columns of a table
+#' Describe and annotate the columns of a table
 #'
 #' `r8columns()` describes the columns of a value of a table type ([new_table_type()]), and
 #' `r8annotate()` sets the facts of the columns that the type does not declare: a

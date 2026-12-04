@@ -93,9 +93,11 @@ r8_raise <- function(record, data = list()) {
 #' The binding holds the changes that the Rust routines of a call made to the
 #' values given to it (`conversion.rs`): the stored form of a value given in
 #' another storage, and a conversion that a function of conversion asks for.
-#' The C routine or the R function that called the routines raises their one
-#' message once they have returned, of the severity `info` and the class
-#' `r8_conversion`.
+#' Once the routines have returned, the C routine that ends the call raises
+#' their one message by this function (`r8_inform_pending()` in `view.c`, which
+#' the R functions of R8 call as the routine `inform`), of the severity `info`
+#' and the class `r8_conversion`; the C routine drops the changes at
+#' `verbosity` 0 and returns without R code when the call has none.
 #'
 #' The message is signaled at every call, so that every handler sees it: a
 #' calling handler, `tryCatch()`, `suppressMessages()`, and knitr. A message
@@ -110,33 +112,59 @@ r8_raise <- function(record, data = list()) {
 #'
 #' The message groups the changes by kind at `verbosity` 1 and lists each
 #' change at 2 and above; its condition carries the changes as a data frame,
-#' `changes`. At `verbosity` 0 the changes are dropped: nothing is signaled,
-#' printed, or counted.
+#' `changes`.
 #'
-#' @param checked Logical: Whether the C routine that calls it has looked for
-#'   the handlers.
-#' @param verbosity Integer: The verbosity of the call.
+#' The message of the rules that the call's result leaves (`rules_dropped`,
+#' of the class `r8_rules`) follows, signaled in the same way; one that no
+#' handler muffles prints at the first call of its function in the command,
+#' and is counted at the others (`r8_rules_unhandled()`).
+#'
+#' @param verbosity Integer [1, Inf): The verbosity of the call.
 #'
 #' @return `NULL`, invisibly.
 #'
 #' @keywords internal
 #' @noRd
-r8_inform <- function(checked = FALSE, verbosity = 1L) {
-  if (verbosity == 0L) {
-    .Call(wrap__r8_conversion_drop)
-    return(invisible(NULL))
-  }
-  if (!checked && .Call(.r8_c_unheard, environment())) {
-    return(invisible(NULL))
-  }
+r8_inform <- function(verbosity = 1L) {
   cond <- .Call(wrap__r8_conversion_take, verbosity >= 2L)
-  if (is.null(cond)) {
-    return(invisible(NULL))
+  if (!is.null(cond)) {
+    if (!inherits(cond, "condition")) {
+      cond <- r8_condition(
+        cond,
+        data = list(changes = attr(cond, "r8_changes"))
+      )
+      .Call(wrap__r8_conversion_keep, cond)
+    }
+    r8_signal_info(cond, function(c) .Call(wrap__r8_conversion_unhandled, c))
   }
-  if (!inherits(cond, "condition")) {
-    cond <- r8_condition(cond, data = list(changes = attr(cond, "r8_changes")))
-    .Call(wrap__r8_conversion_keep, cond)
+  rules <- .Call(wrap__r8_rules_take)
+  if (!is.null(rules)) {
+    cond <- r8_condition(rules)
+    r8_signal_info(cond, function(c) {
+      .Call(wrap__r8_rules_unhandled, c[["function_name"]] %||% "")
+    })
   }
+  invisible(NULL)
+} # /R8::r8_inform
+
+
+# %% r8_signal_info ----
+#' Signal a message of R8, and print it under the command's throttle
+#'
+#' Signals `cond` to every handler; a message that no handler muffles prints
+#' where `unhandled(cond)` answers 1 or 2, and is counted where it answers 0.
+#' The command's first message registers R8's task callback, which ends the
+#' command (`r8_command_end()`).
+#'
+#' @param cond A condition of the severity `info`.
+#' @param unhandled Function: The binding's answer for a message that no
+#'   handler took, as `r8_conversion_unhandled()` gives it.
+#'
+#' @return `NULL`, invisibly.
+#'
+#' @keywords internal
+#' @noRd
+r8_signal_info <- function(cond, unhandled) {
   taken <- withRestarts(
     {
       signalCondition(cond)
@@ -144,7 +172,7 @@ r8_inform <- function(checked = FALSE, verbosity = 1L) {
     },
     muffleMessage = function() TRUE
   )
-  said <- if (taken) 0L else .Call(wrap__r8_conversion_unhandled, cond)
+  said <- if (taken) 0L else unhandled(cond)
   if (said > 0L) {
     cat(conditionMessage(cond), file = stderr())
     # The command's first message: the callback ends the command.
@@ -153,7 +181,7 @@ r8_inform <- function(checked = FALSE, verbosity = 1L) {
     }
   }
   invisible(NULL)
-} # /R8::r8_inform
+} # /R8::r8_signal_info
 
 
 # %% r8_hearing_check ----
@@ -198,85 +226,17 @@ r8_hearing_check <- function() {
 } # /R8::r8_hearing_check
 
 
-# %% conversion_enter ----
-#' Enter the mode of the changes that a call of R8 adds
-#'
-#' A function of R8 enters a mode while it runs, and restores the mode before
-#' it on exit (`conversion_leave()`): at `verbosity` 0 its routines add no
-#' change, so that nothing is signaled, printed, or counted; a function whose
-#' purpose is conversion and that names its target type adds only the changes
-#' that a permission argument asked for (`reorder_levels`,
-#' `round_to_microsecond`, `remove_attributes`, and `drop_members`).
-#'
-#' The permission arguments of the call, and the sort of a map's names by
-#' `r8conform()`, hold for the validation of its routines while the mode
-#' holds.
-#'
-#' @param verbosity Integer: The verbosity of the call.
-#' @param explicit Logical: Whether the call converts to a type that it names.
-#' @param reorder_levels,round_to_microsecond,remove_attributes,drop_members
-#'   Logical: The call's permissions.
-#' @param sort_names Logical: Whether the names of a `type_btree_map()` given
-#'   in another order are sorted by code point (`names_sorted`), or refused
-#'   (`names_order`).
-#'
-#' @return Integer: The state before, for `conversion_leave()`.
-#'
-#' @keywords internal
-#' @noRd
-conversion_enter <- function(
-  verbosity = 1L,
-  explicit = FALSE,
-  reorder_levels = FALSE,
-  round_to_microsecond = FALSE,
-  remove_attributes = FALSE,
-  drop_members = FALSE,
-  sort_names = FALSE
-) {
-  mode <- if (verbosity == 0L) {
-    2L
-  } else if (explicit) {
-    1L
-  } else {
-    0L
-  }
-  .Call(
-    wrap__r8_conversion_enter,
-    mode,
-    reorder_levels,
-    round_to_microsecond,
-    remove_attributes,
-    drop_members,
-    sort_names
-  )
-} # /R8::conversion_enter
-
-
-# %% conversion_leave ----
-#' Restore the mode of the changes that a call of R8 adds
-#'
-#' @param mode Integer: The state that `conversion_enter()` returned.
-#'
-#' @return `NULL`, invisibly.
-#'
-#' @keywords internal
-#' @noRd
-conversion_leave <- function(mode) {
-  invisible(.Call(wrap__r8_conversion_leave, mode))
-} # /R8::conversion_leave
-
-
 # The name of R8's task callback, which ends R's top-level command.
-R8_COMMAND_END <- "R8 conversion messages"
+R8_COMMAND_END <- "R8 messages"
 
 
 # %% r8_command_end ----
-#' End R's top-level command for the messages of conversions
+#' End R's top-level command for the messages of conversions and of rules
 #'
 #' The task callback that `r8_inform()` registers when a command prints its
 #' first message: R calls it when the command has completed. It raises the
-#' message of the calls that the command counted, and empties the binding's
-#' state for the next command. A command that fails with an error runs no task
+#' message of the conversions and the message of the rules of the calls that
+#' the command counted, and empties the binding's state for the next command. A command that fails with an error runs no task
 #' callback, so its message prints when the next command completes.
 #'
 #' @param ... The arguments that R gives a task callback, unused.
@@ -287,6 +247,10 @@ R8_COMMAND_END <- "R8 conversion messages"
 #' @noRd
 r8_command_end <- function(...) {
   record <- .Call(wrap__r8_conversion_end)
+  if (!is.null(record)) {
+    message(r8_condition(record))
+  }
+  record <- .Call(wrap__r8_rules_end)
   if (!is.null(record)) {
     message(r8_condition(record))
   }
