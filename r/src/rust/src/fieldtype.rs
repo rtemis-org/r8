@@ -1172,12 +1172,12 @@ fn symbol_name(x: SEXP) -> String {
     }
 }
 
-/// `deparse(x)`, for a message; `x` is quoted, so that R does not evaluate
-/// it.
-fn deparsed(x: SEXP) -> String {
+/// `deparse1(x)`, the code of `x` on one line, for a message; `x` is quoted,
+/// so that R does not evaluate it.
+pub(crate) fn deparsed(x: SEXP) -> String {
     let robj = unsafe { Robj::from_sexp(x) };
     let quoted = lang!("quote", robj);
-    call!("deparse", quoted)
+    call!("deparse1", quoted)
         .ok()
         .and_then(|d| d.as_str_vector().map(|v| v.join(" ")))
         .unwrap_or_default()

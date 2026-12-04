@@ -195,20 +195,16 @@ test_that("the read writes one message, and none at verbosity 0", {
   refuses(r8read(file, verbosity = -1L), "value_problems_argument")
 })
 
-test_that("r8write() refuses what is not an R8 table, and suggests a raven of a data frame", {
+test_that("r8write() refuses what is not an R8 value, and suggests a raven of a data frame", {
   file <- tempfile(fileext = ".r8d")
   on.exit(unlink(file), add = TRUE)
-  e <- refuses(r8write(data.frame(a = 1), file), "not_r8_table")
+  e <- refuses(r8write(data.frame(a = 1), file), "not_value")
   expect_match(
     conditionMessage(e),
     "r8write(r8to_raven(x), file = file)",
     fixed = TRUE
   )
-  Point <- declare_in("r8d_point", {
-    new_struct("Point", fields = list(x = type_double()))
-  })
-  refuses(r8write(Point(x = 1), file), "not_r8_table")
-  refuses(r8write(1:3, file), "not_r8_table")
+  refuses(r8write(1:3, file), "not_value")
   refuses(r8write(every_kind(), NA_character_), "value_problems_argument")
   refuses(r8write(every_kind(), ""), "path_empty")
   refuses(
@@ -260,6 +256,29 @@ crc32c <- function(bytes) {
   packBits(as.integer(!crc), "raw")
 }
 
+# The bytes of the file `b` with the cells `cells` changed to `new`: the
+# checksum of the buffer in the footer's directory and the checksum of the
+# footer in the trailer of 20 bytes match them. The footer holds the
+# buffer's checksum once.
+with_cells <- function(b, cells, new) {
+  n <- length(b)
+  length_at <- (n - 19L):(n - 12L)
+  footer <- (n - 19L - readBin(b[length_at], "integer", endian = "little")):(n -
+    20L)
+  old <- crc32c(b[cells])
+  starts <- which(vapply(
+    seq_len(length(footer) - 3L),
+    function(i) identical(b[footer[i:(i + 3L)]], old),
+    TRUE
+  ))
+  stopifnot(length(starts) == 1L)
+  at <- footer[starts:(starts + 3L)]
+  b[cells] <- new
+  b[at] <- crc32c(b[cells])
+  b[(n - 11L):(n - 8L)] <- crc32c(b[footer])
+  b
+}
+
 test_that("a file of a value that its declarations refuse is refused with the problems at their rows", {
   expect_identical(
     crc32c(charToRaw("123456789")),
@@ -273,19 +292,13 @@ test_that("a file of a value that its declarations refuse is refused with the pr
   )
   b <- readBin(file, "raw", file.size(file))
   n <- length(b)
-  # The cells of `a` follow the head of 16 bytes; the footer ends with the
-  # buffer's checksum, before the trailer of 20 bytes, which holds the footer's
-  # length and checksum.
-  cells <- 17:24
-  at <- (n - 23L):(n - 20L)
+  # The trailer of 20 bytes holds the footer's length and checksum.
   footer <- (n -
     19L -
     readBin(b[(n - 19L):(n - 12L)], "integer", endian = "little")):(n - 20L)
-  expect_identical(crc32c(b[cells]), b[at])
   expect_identical(crc32c(b[footer]), b[(n - 11L):(n - 8L)])
-  b[17:20] <- writeBin(0L, raw(), endian = "little")
-  b[at] <- crc32c(b[cells])
-  b[(n - 11L):(n - 8L)] <- crc32c(b[footer])
+  # The cells of `a`, two integers, follow the head of 16 bytes.
+  b <- with_cells(b, 17:24, c(writeBin(0L, raw(), endian = "little"), b[21:24]))
   writeBin(b, file)
   e <- refuses(r8read(file), "value_problems_file")
   expect_s3_class(e, "r8_file_error")
@@ -307,16 +320,12 @@ test_that("a file whose date cell is NaN is refused with nan_value at its row", 
   on.exit(unlink(file), add = TRUE)
   r8write(r8to_raven(data.frame(d = as.Date(c(0, 1)))), file)
   b <- readBin(file, "raw", file.size(file))
-  n <- length(b)
   # The cells of `d`, two doubles, follow the head of 16 bytes.
-  cells <- 17:32
-  at <- (n - 23L):(n - 20L)
-  footer <- (n -
-    19L -
-    readBin(b[(n - 19L):(n - 12L)], "integer", endian = "little")):(n - 20L)
-  b[25:32] <- writeBin(NaN, raw(), endian = "little")
-  b[at] <- crc32c(b[cells])
-  b[(n - 11L):(n - 8L)] <- crc32c(b[footer])
+  b <- with_cells(
+    b,
+    17:32,
+    c(b[17:24], writeBin(NaN, raw(), endian = "little"))
+  )
   writeBin(b, file)
   e <- refuses(r8read(file), "value_problems_file")
   expect_identical(

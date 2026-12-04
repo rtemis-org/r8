@@ -4518,10 +4518,12 @@ fn r8_plan_text(nodes: Robj, form: &str) -> Result<Robj> {
 }
 
 /// The lines of the text of a plan, as `format()` gives them: the header with
-/// the plan's headline `headline`; a line for each stage with its node, its
-/// engine, and its text, the nodes and the engines aligned; the line that names
-/// the functions whose bodies in R run on R's thread, with the call that writes
-/// the signature of a body in Rust; and the line of what a plan does not state.
+/// the plan's headline `headline`, which is the first node's; a line for each
+/// stage with its engine and its text, the engines aligned, in the plan's order;
+/// the line that names the functions whose bodies in R run on R's thread, with
+/// the call that writes the signature of a body in Rust; and, for a plan that
+/// calls a function, the line of what a plan does not state. The stages' IDs
+/// are the plan's nodes' (`as.data.frame()`).
 ///
 /// @param nodes List: The nodes of the plan.
 /// @param headline Character: The plan's headline.
@@ -4540,24 +4542,15 @@ fn r8_plan_lines(nodes: Robj, headline: &str) -> Result<Vec<String>> {
         Some(_) => "R",
         None => "NA",
     };
-    let id_width = stages
-        .iter()
-        .map(|n| n.node_id.chars().count())
-        .max()
-        .unwrap_or(0);
     let engine_width = stages.iter().map(|n| engine(n).len()).max().unwrap_or(0);
     let mut lines = vec![format!("<r8 plan> {headline}")];
     for (n, text) in stages.iter().zip(&texts) {
-        lines.push(format!(
-            "  {:<id_width$}  {:<engine_width$}  {text}",
-            n.node_id,
-            engine(n)
-        ));
+        lines.push(format!("  {:<engine_width$}  {text}", engine(n)));
     }
+    let calls = |n: &rtemis_r8::plan::Node| n.kind.strip_prefix("r8.").unwrap_or(&n.kind) == "call";
     let mut in_r: Vec<&str> = Vec::new();
-    for n in stages {
-        if n.kind.strip_prefix("r8.").unwrap_or(&n.kind) == "call"
-            && n.meta.language.as_deref() == Some("r")
+    for n in stages.iter().filter(|n| calls(n)) {
+        if n.meta.language.as_deref() == Some("r")
             && let Some(f) = n.meta.function.as_deref()
             && !in_r.contains(&f)
         {
@@ -4574,10 +4567,12 @@ fn r8_plan_lines(nodes: Robj, headline: &str) -> Result<Vec<String>> {
             calls.join(", ")
         ));
     }
-    lines.push(
-        "  The plan does not state what a body in R does inside, or whether a body in Rust calls R."
-            .to_string(),
-    );
+    if stages.iter().any(calls) {
+        lines.push(
+            "  The plan does not state what a body in R does inside, or whether a body in Rust calls R."
+                .to_string(),
+        );
+    }
     Ok(lines)
 }
 

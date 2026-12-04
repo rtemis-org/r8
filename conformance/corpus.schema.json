@@ -2046,7 +2046,8 @@
                 {
                   "type": "object",
                   "required": [
-                    "bytes"
+                    "bytes",
+                    "hash"
                   ],
                   "additionalProperties": false,
                   "properties": {
@@ -2054,6 +2055,11 @@
                       "description": "The file, in base64.",
                       "type": "string",
                       "contentEncoding": "base64"
+                    },
+                    "hash": {
+                      "description": "The `R8V1` content hash of the value, `sha256:<hex>`, which the value read from the file reproduces.",
+                      "type": "string",
+                      "pattern": "^sha256:[0-9a-f]{64}$"
                     }
                   }
                 },
@@ -2065,7 +2071,7 @@
                   "additionalProperties": false,
                   "properties": {
                     "refused": {
-                      "description": "The stable code of the refusal: an `r8d_` code of the file (`r8d_magic`, `r8d_record`, `r8d_version`, `r8d_truncated`, `r8d_checksum`, `r8d_footer`, `r8d_cells`, `r8d_value`), or the code of a host form's problem, such as `invalid_civil_datetime`.",
+                      "description": "The stable code of the refusal: an `r8d_` code of the file (`r8d_magic`, `r8d_record`, `r8d_version`, `r8d_truncated`, `r8d_checksum`, `r8d_footer`, `r8d_cells`, `r8d_value`, `r8d_host_only`), or the code of a host form's problem, such as `invalid_civil_datetime` or `too_deep`.",
                       "type": "string",
                       "minLength": 1
                     }
@@ -2103,13 +2109,17 @@
                   "type": "object",
                   "required": [
                     "type",
-                    "rows",
-                    "columns"
+                    "hash"
                   ],
                   "additionalProperties": false,
                   "properties": {
                     "type": {
                       "$ref": "#/$defs/qualified"
+                    },
+                    "hash": {
+                      "description": "The `R8V1` content hash of the value read.",
+                      "type": "string",
+                      "pattern": "^sha256:[0-9a-f]{64}$"
                     },
                     "rows": {
                       "type": "integer",
@@ -2175,6 +2185,14 @@
                         }
                       }
                     }
+                  },
+                  "dependentRequired": {
+                    "rows": [
+                      "columns"
+                    ],
+                    "columns": [
+                      "rows"
+                    ]
                   }
                 },
                 {
@@ -2185,7 +2203,7 @@
                   "additionalProperties": false,
                   "properties": {
                     "refused": {
-                      "description": "The stable code of the refusal: an `r8d_` code of the file (`r8d_magic`, `r8d_record`, `r8d_version`, `r8d_truncated`, `r8d_checksum`, `r8d_footer`, `r8d_cells`, `r8d_value`), or the code of a host form's problem, such as `invalid_civil_datetime`.",
+                      "description": "The stable code of the refusal: an `r8d_` code of the file (`r8d_magic`, `r8d_record`, `r8d_version`, `r8d_truncated`, `r8d_checksum`, `r8d_footer`, `r8d_cells`, `r8d_value`, `r8d_host_only`), or the code of a host form's problem, such as `invalid_civil_datetime` or `too_deep`.",
                       "type": "string",
                       "minLength": 1
                     }

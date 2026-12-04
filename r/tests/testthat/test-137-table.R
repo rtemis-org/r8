@@ -1120,6 +1120,26 @@ test_that("a slip in an index is an error that gives the form", {
   expect_error(r[nothing_here > 1, ], "nothing_here")
 })
 
+test_that("the refusal of a column read as a variable receives the expression", {
+  r <- r8to_raven(iris)
+  received <- function(expr) {
+    e <- tryCatch(expr, r8_error_index_reads_column = identity)
+    sub(".*Received: *([^\n]*).*", "\\1", conditionMessage(e))
+  }
+  expect_identical(
+    received(r[Petal.Width > 2, ]),
+    "the expression Petal.Width > 2"
+  )
+  expect_identical(received(r[Species]), "the expression Species")
+  expect_identical(received(r8select(r, Species)), "the expression Species")
+  expect_identical(
+    received(r8select(r, c(Species, Petal.Width))),
+    "the expression c(Species, Petal.Width)"
+  )
+  e <- tryCatch(r[Species], r8_error = identity)
+  expect_identical(r8diagnostic(e)$received$kind, "expression")
+})
+
 test_that("a table prints in a box, a missing text as <NA>, by display widths", {
   op <- options(width = 80L, r8.table_style = NULL)
   on.exit(options(op))

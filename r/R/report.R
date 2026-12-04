@@ -504,9 +504,9 @@ report_holds <- function(x) {
 # %% report_text ----
 #' A report as styled text
 #'
-#' The core writes the lines (`rtemis_r8::report::summary_lines()`): the
-#' rules or checks that hold, a line for each rule with what it found, and the
-#' number of the problems listed.
+#' The core writes the lines (`rtemis_r8::report::summary_lines()`): the rows
+#' checked and the rules or checks that hold, a line for each rule with what it
+#' found, and the number of the problems listed.
 #'
 #' @param x A value of `R8::Report`.
 #'
@@ -556,8 +556,10 @@ report_text <- function(x) {
 #'   may be missing, `required`, whether a table has the column, the list
 #'   `levels`, `ordered`, whether a factor is ordered, and `zone`, the `tzone` of a
 #'   date-time column: its stated zone, or `""` for an unset or an open zone;
-#'   `types`, the field types by name; and `open`, whether a table has other
-#'   columns.
+#'   `types`, the field types by name; `facts`, the facts that the type states of
+#'   its columns, by name, each a list of `unit` and `description` where the
+#'   column states them, as [.tabular_facts()] gives a table's; and `open`,
+#'   whether a table has other columns.
 #'   `NULL` for an object that is no table type.
 #'
 #' @examples
@@ -613,7 +615,17 @@ report_text <- function(x) {
     structure(unclass(c[["type"]]), class = "r8_field_type")
   })
   names(types) <- out[["name"]]
-  list(columns = out, types = types, open = isTRUE(ir[["open"]]))
+  facts <- lapply(columns, function(c) {
+    f <- list(unit = c[["unit"]], description = c[["description"]])
+    f[vapply(f, function(v) is.character(v) && nzchar(v), NA)]
+  })
+  names(facts) <- out[["name"]]
+  list(
+    columns = out,
+    types = types,
+    facts = facts[lengths(facts) > 0L],
+    open = isTRUE(ir[["open"]])
+  )
 } # /R8::.table_type
 
 

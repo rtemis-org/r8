@@ -53,7 +53,9 @@ for a map over items, \code{row}, the item.
 typed function that a \code{call} stage calls, \code{calls}, \code{threads}, \code{inputs},
 \code{status}, and, for the plan of a run that \code{\link[=r8bench]{r8bench()}} collects, \code{t_start},
 \code{t_end}, and \code{busy}, seconds, which are \code{NA} before a run. \code{format(plan)}
-gives the lines that \code{print()} writes, and \code{format(plan, "mermaid")} the
+gives the lines that \code{print()} writes: the headline, each stage's engine and
+text in the plan's order, and, for a plan that calls a typed function, what
+the plan does not state; \code{format(plan, "mermaid")} gives the
 plan's Mermaid flowchart, as one string, in which each stage's class is its
 engine, \code{rust} or \code{r}.
 }

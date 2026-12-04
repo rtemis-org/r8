@@ -377,13 +377,16 @@ pub enum Object {
     Logical,
     /// The host's null; the class is its literal, such as `NULL`.
     Null,
+    /// An unevaluated expression of the host's language, a call or a name; the
+    /// text is its code.
+    Expression,
     /// Another object, by its class.
     Other,
 }
 
 impl Object {
     /// Every kind of object, in the order of this enum.
-    pub const ALL: [Object; 13] = [
+    pub const ALL: [Object; 14] = [
         Object::Value,
         Object::Type,
         Object::FieldType,
@@ -396,6 +399,7 @@ impl Object {
         Object::Number,
         Object::Logical,
         Object::Null,
+        Object::Expression,
         Object::Other,
     ];
 
@@ -414,6 +418,7 @@ impl Object {
             Object::Number => "number",
             Object::Logical => "logical",
             Object::Null => "null",
+            Object::Expression => "expression",
             Object::Other => "other",
         }
     }
@@ -439,6 +444,7 @@ impl Object {
             Object::Number => "a number",
             Object::Logical => "a logical value",
             Object::Null => "null",
+            Object::Expression => "an expression",
             Object::Other => "another object",
         }
     }
@@ -460,8 +466,9 @@ pub struct Received {
     /// The columns of a table or a matrix.
     pub columns: Option<u64>,
     /// The text of a vector of one text, at most 40 characters; for one
-    /// element of an argument, its literal as the host writes it; for another
-    /// object without a class, its description in words.
+    /// element of an argument, its literal as the host writes it; for an
+    /// expression, its code; for another object without a class, its
+    /// description in words.
     pub text: Option<String>,
     /// For one element of an argument, its place in the argument, from 1.
     pub at: Option<u64>,
@@ -527,7 +534,7 @@ impl Received {
     }
 
     /// The object in words: `a value of `demo::Point``, `a `data.frame` of 150
-    /// rows and 5 columns`, `the text "agee"`.
+    /// rows and 5 columns`, `the text "agee"`, `the expression age > 45`.
     pub fn words(&self, s: &dyn Syntax) -> String {
         use crate::message::counted;
         let class = self.class.as_deref().unwrap_or_default();
@@ -570,6 +577,17 @@ impl Received {
             Object::Number => vector("a number", "a numeric vector"),
             Object::Logical => vector("a logical value", "a logical vector"),
             Object::Null => self.class.clone().unwrap_or_else(|| "null".to_string()),
+            // The code, cut at 80 characters.
+            Object::Expression => match &self.text {
+                Some(t) if t.chars().count() > 80 => {
+                    format!(
+                        "the expression {}...",
+                        t.chars().take(77).collect::<String>()
+                    )
+                }
+                Some(t) => format!("the expression {t}"),
+                None => "an expression".to_string(),
+            },
             Object::Other => format!("an object of class `{class}`"),
         };
         match self.at {

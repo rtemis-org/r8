@@ -1250,12 +1250,12 @@ r8_message_line <- function(timestamp, text, caller) .Call(wrap__r8_message_line
 #' @noRd
 r8_read_params <- function(x, env, reader, generic, formals) .Call(wrap__r8_read_params, x, env, reader, generic, formals)
 
-#' Writes the table value `x` as the `.r8d` file `file`, under the
-#' declarations that it was made under: the registered ones, or those that its
-#' identity holds (`rtemis_r8::r8d::write_table_file()`). A new file in the
-#' directory of `file` replaces it once written.
+#' Writes the R8 value `x` as the `.r8d` file `file`, under the declarations
+#' that it was made under: the registered ones, or those that its identity
+#' holds (`rtemis_r8::r8d::write_file()`). A new file in the directory of
+#' `file` replaces it once written.
 #'
-#' @param x An R8 table value.
+#' @param x An R8 value.
 #' @param file Character: The path.
 #' @param label Character: The file, as a refusal names it.
 #' @return `NULL`, or an object of class `r8_refused`.
@@ -1263,17 +1263,19 @@ r8_read_params <- function(x, env, reader, generic, formals) .Call(wrap__r8_read
 #' @noRd
 r8_write_r8d <- function(x, file, label) .Call(wrap__r8_write_r8d, x, file, label)
 
-#' Reads the `.r8d` file `file` as the table value it holds, of the columns
-#' `columns` or every column: the cells of each column read into an R vector
-#' in the stored form of its type; the value made under the declarations
-#' that the file holds, of the registered declaration where it is the same;
-#' and the value validated under them. A read of some columns gives the value
-#' that `r8select()` gives of the whole value, and notes the rules that it
-#' leaves.
+#' Reads the `.r8d` file `file` as the value it holds: of a table, the
+#' columns `columns` or every column, each read into an R vector in the
+#' stored form of its type; of a struct or an enum, the value built by its
+#' type, through `RBuild`. The value is made under the registered declarations
+#' where the file's declarations of its types are the same, and under the
+#' file's otherwise, and validated under them. A read of some columns gives
+#' the value that `r8select()` gives of the whole value, and notes the rules
+#' that it leaves.
 #'
 #' @param file Character: The path.
 #' @param label Character: The file, as the message and a refusal name it.
-#' @param columns Optional Character: The columns, by name, each once.
+#' @param columns Optional Character: The columns of a table, by name, each
+#'   once.
 #' @return `list(value = <value>, message = <text>)`, or an object of class
 #'   `r8_refused`.
 #' @keywords internal
@@ -1716,10 +1718,12 @@ r8_list_plan <- function(name, typed, items) .Call(wrap__r8_list_plan, name, typ
 r8_plan_text <- function(nodes, form) .Call(wrap__r8_plan_text, nodes, form)
 
 #' The lines of the text of a plan, as `format()` gives them: the header with
-#' the plan's headline `headline`; a line for each stage with its node, its
-#' engine, and its text, the nodes and the engines aligned; the line that names
-#' the functions whose bodies in R run on R's thread, with the call that writes
-#' the signature of a body in Rust; and the line of what a plan does not state.
+#' the plan's headline `headline`, which is the first node's; a line for each
+#' stage with its engine and its text, the engines aligned, in the plan's order;
+#' the line that names the functions whose bodies in R run on R's thread, with
+#' the call that writes the signature of a body in Rust; and, for a plan that
+#' calls a function, the line of what a plan does not state. The stages' IDs
+#' are the plan's nodes' (`as.data.frame()`).
 #'
 #' @param nodes List: The nodes of the plan.
 #' @param headline Character: The plan's headline.

@@ -1477,7 +1477,7 @@ impl Decoder<'_> {
         unsafe { crate::table::value(name, df.get(), &names, meta, self.lookup, rows) }
     }
 
-    fn json<'a, N: Node<'a>>(&self, v: N) -> Result<Robj> {
+    pub(crate) fn json<'a, N: Node<'a>>(&self, v: N) -> Result<Robj> {
         if v.is_null() {
             return Ok(().into());
         }

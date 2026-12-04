@@ -146,7 +146,8 @@ ordered flag of its type; one whose cells are all missing reads as a factor of n
 levels, which admits no value, and is an error that names the column. A declared
 date-time column has the zone of its type, and \code{""} for an unset or an open zone,
 whatever \code{time_zone} is.
-A raven read with an \code{\link[R8:type_table]{R8::type_table()}} stores the type of each declared column.
+A raven read with an \code{\link[R8:type_table]{R8::type_table()}} stores the type of each declared column,
+and each column has the unit and the description that its \code{column()} states.
 }
 
 \section{Without a type}{

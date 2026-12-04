@@ -493,40 +493,61 @@ pub(crate) fn table_identity(
     }
 }
 
-/// The identity of a value of the table `q` made under the declarations
-/// `docs`, in which `q` has the declaration hash `hash`, whose columns are
-/// `names`, a character vector, and whose metadata is `meta`; unprotected, as
-/// a value read from a stream has it (`r8_identity_of_state()` in `value.c`).
-/// The session's identity of that declaration serves where it holds one;
-/// otherwise the identity holds the declaration record of `docs`, whose
-/// pointer holds `docs` as read. spec: R8/r8d#files
-pub(crate) fn table_identity_under(
+/// The identity of a value of the struct or the enum `q`, of the variant
+/// `variant` for an enum, made under the declarations `lookup`, in which `q`
+/// has the declaration hash `hash`; unprotected, as a value read from a
+/// stream has it (`r8_identity_of_state()` in `value.c`). The session's
+/// identity of that declaration serves where it holds one; otherwise the
+/// identity holds the declaration record of `q` in `lookup`: the
+/// declarations of `q` and of every type that it reaches, which
+/// [`made_under`] reads. spec: R8/r8d#files
+pub(crate) fn identity_under(
     q: &QualifiedName,
+    variant: Option<&str>,
     hash: &str,
-    docs: Arc<DocumentSet>,
-    names: SEXP,
-    meta: Arc<TableMetadata>,
+    lookup: &dyn TypeLookup,
 ) -> std::result::Result<SEXP, (&'static str, String)> {
-    let lookup: &dyn TypeLookup = &*docs;
     let def = lookup.find(q).ok_or_else(|| {
         (
             "unknown_type",
             format!("`{q}` is not among the declarations"),
         )
     })?;
-    let fields = field_names(def, None, lookup)
-        .ok_or_else(|| ("unknown_type", format!("`{q}` has no fields")))?;
-    let cls = class(q, None, lookup);
+    let fields = field_names(def, variant, lookup).ok_or_else(|| {
+        (
+            "unknown_variant",
+            format!("`{q}` has no variant `{}`", variant.unwrap_or_default()),
+        )
+    })?;
+    let cls = class(q, variant, lookup);
     let cls: Vec<&str> = cls.iter().map(String::as_str).collect();
     let declaration = declaration_under(q, hash, lookup);
     let record = || rtemis_r8::canonical::declaration_record(q, lookup);
-    let base = new_identity(q, None, &fields, &cls, &declaration, &record, false);
+    Ok(new_identity(
+        q,
+        variant,
+        &fields,
+        &cls,
+        &declaration,
+        &record,
+        false,
+    ))
+}
+
+/// The identity of a value of the table `q` made under the declarations
+/// `lookup`, in which `q` has the declaration hash `hash`, whose columns are
+/// `names`, a character vector, and whose metadata is `meta`; unprotected, as
+/// [`identity_under`] makes it. spec: R8/r8d#files
+pub(crate) fn table_identity_under(
+    q: &QualifiedName,
+    hash: &str,
+    lookup: &dyn TypeLookup,
+    names: SEXP,
+    meta: Arc<TableMetadata>,
+) -> std::result::Result<SEXP, (&'static str, String)> {
+    let base = identity_under(q, None, hash, lookup)?;
     unsafe {
         let base = Rf_protect(base);
-        let p = VECTOR_ELT(base, ID_RECORD);
-        if record_bytes(p).is_some() && extendr_ffi::R_ExternalPtrAddr(p).is_null() {
-            hold_declarations(p, docs.clone());
-        }
         let f: unsafe extern "C" fn(SEXP, SEXP, SEXP) -> SEXP = std::mem::transmute(loaded(&TABLE));
         let m = Rf_protect(if meta.stores_nothing() {
             R_NilValue
@@ -946,6 +967,56 @@ pub(crate) fn made_under(id: SEXP) -> Option<std::sync::Arc<DocumentSet>> {
     let docs = Arc::new(rtemis_r8::update::read_declaration_record(bytes, &q, &hash).ok()?);
     hold_declarations(p, docs.clone());
     Some(docs)
+}
+
+/// A declaration that a value within another was made under: its type, its
+/// declaration hash, and the declarations of its type and of every type that
+/// it reaches.
+pub(crate) struct Within {
+    pub(crate) q: QualifiedName,
+    pub(crate) hash: String,
+    pub(crate) docs: Arc<DocumentSet>,
+}
+
+/// The declarations that the values within the value `x` were made under,
+/// one for each declaration record that they hold other than `x`'s own, in
+/// the order of a walk from `x`; the registered declarations for a value of
+/// the registered declaration of its type. The walk enters every list, and
+/// the fields of a Rust-stored value are not entered: a codec builds them by
+/// the registered declarations. `None` where this R8 does not read a record.
+/// spec: R8/r8d#files
+pub(crate) fn made_under_within(x: SEXP) -> Option<Vec<Within>> {
+    let mut seen: std::collections::HashSet<usize> = std::collections::HashSet::new();
+    if let Some(i) = id(x) {
+        seen.insert(unsafe { VECTOR_ELT(i, ID_RECORD) } as usize);
+    }
+    let mut out = Vec::new();
+    let mut stack = vec![x];
+    while let Some(v) = stack.pop() {
+        if unsafe { extendr_ffi::TYPEOF(v) } != SEXPTYPE::VECSXP
+            || crate::rust_stored::state_of(v).is_some()
+        {
+            continue;
+        }
+        let n = unsafe { extendr_ffi::Rf_xlength(v) };
+        for i in (0..n).rev() {
+            let e = unsafe { VECTOR_ELT(v, i) };
+            if let Some(eid) = id(e) {
+                let p = unsafe { VECTOR_ELT(eid, ID_RECORD) };
+                if seen.insert(p as usize) {
+                    let (q, hash) = named_declaration(eid)?;
+                    let docs = if current(eid) {
+                        crate::declare::registry().snapshot()
+                    } else {
+                        made_under(eid)?
+                    };
+                    out.push(Within { q, hash, docs });
+                }
+            }
+            stack.push(e);
+        }
+    }
+    Some(out)
 }
 
 /// What differs between the declaration that a value was made under and the

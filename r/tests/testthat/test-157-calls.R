@@ -34,7 +34,9 @@ test_that("each exported function's refusal names its function and the user's ca
       "{\"code\": \"x\", \"kind\": \"argument\", \"severity\": \"error\", \"headline\": \"A.\"}"
     )),
     .refuse_argument = quote(.refuse_argument("type", 1, "table_type")),
+    .set_facts = quote(.set_facts(1, list())),
     .tabular_columns = quote(.tabular_columns(1)),
+    .tabular_facts = quote(.tabular_facts(1)),
     arg = quote(arg()),
     type_btree_map = quote(type_btree_map(1)),
     calc = quote(calc(age, type = 1)),
@@ -112,7 +114,7 @@ test_that("each exported function's refusal names its function and the user's ca
     r8update = quote(r8update(1)),
     r8validate = quote(r8validate(1)),
     r8variant = quote(r8variant(1)),
-    r8write = quote(r8write(p, tempfile())),
+    r8write = quote(r8write(1, tempfile())),
     r8write_rds = quote(r8write_rds(p, tempfile(), compression = TRUE)),
     Raven = quote(Raven(iris)),
     rule = quote(rule(a > 1, id = 1)),

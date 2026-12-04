@@ -555,6 +555,19 @@ impl<'a> Access<'a> for HostJson<'a> {
     }
 
     fn item(self, i: usize) -> Self {
+        // A map held as a vector, as R holds a named vector, reads its values
+        // by position.
+        if let Some(Value::Object(m)) = self.node()
+            && self.facts().is_some_and(|f| {
+                f.map
+                    && matches!(
+                        f.storage,
+                        Some(Storage::Integers | Storage::Doubles | Storage::Atomic)
+                    )
+            })
+        {
+            return self.wrap(m.values().nth(i).map_or(JsonOf::Missing, JsonOf::V));
+        }
         self.wrap(self.j.item(i))
     }
 

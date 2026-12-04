@@ -103,6 +103,14 @@ pub enum Relation {
         /// `x`, as the host describes it.
         received: Received,
     },
+    /// `columns` of a read of a `.r8d` file whose value is not a table.
+    /// spec: R8/r8d#files
+    ColumnsOfNoTable {
+        /// The type of the file's value, qualified.
+        type_name: String,
+        /// `columns`, as the host describes it.
+        received: Received,
+    },
     /// `args` of a map of a calc(), which takes none.
     ArgsOfCalc {
         /// `args`, as the host describes it.
@@ -519,6 +527,7 @@ impl Refusal for Relation {
             Relation::ColumnNull { .. } => "column_null",
             Relation::ByWithoutAggregate { .. } => "by_without_aggregate",
             Relation::ColumnsOfItems { .. } => "columns_of_items",
+            Relation::ColumnsOfNoTable { .. } => "columns_of_no_table",
             Relation::ArgsOfCalc { .. } => "args_of_calc",
             Relation::ArgsNotOneValue { .. } => "args_not_one_value",
             Relation::ArgumentUnnamed { .. } => "argument_unnamed",
@@ -630,6 +639,9 @@ impl Refusal for Relation {
                 "`columns` and `by` choose columns of a table, and `x` is a list or a vector."
                     .to_string()
             }
+            Relation::ColumnsOfNoTable { type_name, .. } => format!(
+                "`columns` chooses columns of a table, and `file` holds a value of `{type_name}`."
+            ),
             Relation::ArgsOfCalc { .. } => "`f` is a calc(), which takes no `args`.".to_string(),
             Relation::ArgsNotOneValue { name, .. } => format!(
                 "The constant argument {} of `args` holds other than one value.",
@@ -872,6 +884,9 @@ impl Refusal for Relation {
             Relation::ColumnsOfItems { .. } => {
                 "a table where `columns` or `by` is given".to_string()
             }
+            Relation::ColumnsOfNoTable { .. } => {
+                "a file of a table where `columns` is given".to_string()
+            }
             Relation::ArgsOfCalc { .. } => {
                 "no `args`; a calc() reads columns and val()".to_string()
             }
@@ -1078,6 +1093,7 @@ impl Refusal for Relation {
             | Relation::ColumnNull { received, .. }
             | Relation::ByWithoutAggregate { received }
             | Relation::ColumnsOfItems { received }
+            | Relation::ColumnsOfNoTable { received, .. }
             | Relation::ArgsOfCalc { received }
             | Relation::ArgsNotOneValue { received, .. }
             | Relation::ArgumentUnnamed { received, .. }
@@ -1188,6 +1204,10 @@ impl Refusal for Relation {
             )],
             Relation::ColumnsOfItems { .. } => vec![Suggestion::words(
                 "leave out `columns` and `by`, and the map calls `f` on each element",
+            )],
+            Relation::ColumnsOfNoTable { .. } => vec![Suggestion::call(
+                call("R8::read", &[("file", reference("file"))]),
+                "reads the whole value",
             )],
             Relation::ZoneUnknown {
                 function,

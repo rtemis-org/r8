@@ -506,7 +506,7 @@ fn w_tree(w: &mut W, t: &crate::tree::Tree) {
     }
 }
 
-fn w_value(w: &mut W, v: &Value) {
+pub(crate) fn w_value(w: &mut W, v: &Value) {
     match v {
         Value::Null => w.u8(0),
         Value::Bool(false) => w.u8(1),
@@ -1552,7 +1552,7 @@ fn r_tree(r: &mut R) -> Res<crate::tree::Tree> {
     })
 }
 
-fn r_value(r: &mut R) -> Res<Value> {
+pub(crate) fn r_value(r: &mut R) -> Res<Value> {
     r.deeper(|r| {
         Ok(match r.u8()? {
             0 => Value::Null,

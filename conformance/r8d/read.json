@@ -1,16 +1,17 @@
 {
   "$corpus": 1,
-  "description": "A `.r8d` file read: its type, rows, and columns, each cell as the buffer holds it; every file read writes again to the same bytes, and a damaged file is refused with its code.",
+  "description": "A `.r8d` file read by the declarations it holds: its type, the `R8V1` hash of its value, and for a table its rows and columns, each cell as the buffer holds it; every file read writes again to the same bytes, and a damaged file is refused with its code.",
   "cases": [
     {
       "id": "read-visits-of-every-kind",
       "description": "The file of the write case `visits-of-every-kind`, read back.",
       "op": "r8d_read",
       "input": {
-        "bytes": "iVI4RA0KGgoBAAAADQAAAAEAAAACAAAAAwAAAAEAAAAAAACAAgAAAAAAAAAAiNNAogcAAAAA8H8AAAAAQIjTQAAAAAAAAAAAogcAAAAA8H8AAAAAAAD4PwAAAAAAAPQ/ogcAAAAA8H8AAAAAAAAAAAIBYgFhAQAAAAAAAIACAAAAAQIAAAAAAAAAAAAAAAAAAAAAgACgKOLr////BWZpbGVzBlZpc2l0cwEFZmlsZXMCBlZpc2l0cwABAAkCaWQAAQECAAAEc2l0ZQARBwACBW5vcnRoBXNvdXRoAAAEc2VlbgARBQAAAmF0ABEGAQNVVEMAAARkb3NlIBECAQAAAAAAAAAAAAJtZwAEbm90ZQARAwAAAARmbGFnABEAAAAEd2hlbgARGQAAA2FybQARAwAAAgAAAAADCAJpZAEEc2l0ZQcEc2VlbgQCYXQFBGRvc2UCBG5vdGUDBGZsYWcABHdoZW4GCAAAAAwaEkvqDLCX1MsYhzVvBhjC66eZGFCNISsRqs7ciAPqAWDiGNWL8xj1AAAAAAAAAKGsaXCJUjhEDQoaCg=="
+        "bytes": "iVI4RA0KGgoCAAAADQAAAAEAAAACAAAAAwAAAAEAAAAAAACAAgAAAAAAAAAAiNNAogcAAAAA8H8AAAAAQIjTQAAAAAAAAAAAogcAAAAA8H8AAAAAAAD4PwAAAAAAAPQ/ogcAAAAA8H8AAAAAAAAAAAIBYgFhAQAAAAAAAIACAAAAAQIAAAAAAAAAAAAAAAAAAAAAgACgKOLr////BWZpbGVzBlZpc2l0cwEFZmlsZXMCBlZpc2l0cwABAAkCaWQAAQECAAAEc2l0ZQARBwACBW5vcnRoBXNvdXRoAAAEc2VlbgARBQAAAmF0ABEGAQNVVEMAAARkb3NlIBECAQAAAAAAAAAAAAJtZwAEbm90ZQARAwAAAARmbGFnABEAAAAEd2hlbgARGQAAA2FybQARAwAAAgAAAAAIDBoSS+oMsJfUyxiHNW8GGMLrp5kYUI0hKxGqztyIA+oBYOIY1YvzGAMIAmlkAQRzaXRlBwRzZWVuBAJhdAUEZG9zZQIEbm90ZQMEZmxhZwAEd2hlbgYIAAAA9gAAAAAAAACoqRiTiVI4RA0KGgo="
       },
       "expect": {
         "type": "files::Visits",
+        "hash": "sha256:0f05030b01eb99d9aca3e8ba7fe2769ee08017ba1ba85d3aa88ecf181362c409",
         "rows": 3,
         "columns": [
           {
@@ -95,10 +96,11 @@
       "description": "The file of the write case `raven-of-stored-types`, read back.",
       "op": "r8d_read",
       "input": {
-        "bytes": "iVI4RA0KGgoBAAAADQAAAAMAAAAAAACAAgAAAAEAAAAAAAAAAADgPwAAAAAAAPB/AAAAAAAY9UCiBwAAAADwfwVmaWxlcwVSYXZlbgEFZmlsZXMCBVJhdmVuAAEBAAAAAAACBAFuAQVncmFkZQ8BeAIBdAUEAgcBAgNsb3cEaGlnaBEBAQACAQAAAQIBAmNtAAibDprVCHziFcMQLlD5kBDuWIiDZQAAAAAAAACnRVlviVI4RA0KGgo="
+        "bytes": "iVI4RA0KGgoCAAAADQAAAAMAAAAAAACAAgAAAAEAAAAAAAAAAADgPwAAAAAAAPB/AAAAAAAY9UCiBwAAAADwfwVmaWxlcwVSYXZlbgEFZmlsZXMCBVJhdmVuAAEBAAAAAAAECJsOmtUIfOIVwxAuUPmQEO5YiIMCBAFuAQVncmFkZQ8BeAIBdAUEAgcBAgNsb3cEaGlnaBEBAQACAQAAAQIBAmNtAGYAAAAAAAAAqbZyAIlSOEQNChoK"
       },
       "expect": {
         "type": "files::Raven",
+        "hash": "sha256:2222755a2d26279043954d5f92d8317ba87aa60a1ee2f0ff8d0ef15deae11bbe",
         "rows": 2,
         "columns": [
           {
@@ -146,10 +148,11 @@
       "description": "The file of the write case `ranges-of-open-columns`, read back.",
       "op": "r8d_read",
       "input": {
-        "bytes": "iVI4RA0KGgoBAAAADQAAAAMEY2hyMQRjaHIyBGNoclgBAAAAAQAAAAIAAAAKQXNpYS9Ub2t5bwAAAAAAACRAAAAAAAAANECiBwAAAADwfwAAAAAAAPA/AAAAAAAAAEAAAAAAAAAIQAVmaWxlcwZSYW5nZXMBBWZpbGVzAgZSYW5nZXMAAQECBWNocm9tABcAAAACYXQAERgAAAAAAAAAAwMFY2hyb20HAmF0BQVzY29yZQIDAAAAHOsTqsEjCrsw8BgK/QqxXwAAAAAAAAD9Ds8viVI4RA0KGgo="
+        "bytes": "iVI4RA0KGgoCAAAADQAAAAMEY2hyMQRjaHIyBGNoclgBAAAAAQAAAAIAAAAKQXNpYS9Ub2t5bwAAAAAAACRAAAAAAAAANECiBwAAAADwfwAAAAAAAPA/AAAAAAAAAEAAAAAAAAAIQAVmaWxlcwZSYW5nZXMBBWZpbGVzAgZSYW5nZXMAAQECBWNocm9tABcAAAACYXQAERgAAAAAAAAAAxzrE6rBIwq7MPAYCv0KsQMDBWNocm9tBwJhdAUFc2NvcmUCAwAAAGAAAAAAAAAAyoIdZ4lSOEQNChoK"
       },
       "expect": {
         "type": "files::Ranges",
+        "hash": "sha256:83d9cfc99ca969a0949e660671b94bab4cca5431f36381d848c7da0ec42e7767",
         "rows": 3,
         "columns": [
           {
@@ -194,10 +197,11 @@
       "description": "The file of the write case `dates-of-integers`, read back.",
       "op": "r8d_read",
       "input": {
-        "bytes": "iVI4RA0KGgoBAAAADQAAAAEAAAAAAACAPAAAAAAAAIAFZmlsZXMFUmF2ZW4BBWZpbGVzAgVSYXZlbgABAQAAAAAAAgIBZBQBdBUCAREGAQNVVEMAAQAACNX04kcIaGOO5EEAAAAAAAAA9D68+YlSOEQNChoK"
+        "bytes": "iVI4RA0KGgoCAAAADQAAAAEAAAAAAACAPAAAAAAAAIAFZmlsZXMFUmF2ZW4BBWZpbGVzAgVSYXZlbgABAQAAAAAAAgjV9OJHCGhjjuQCAgFkFAF0FQIBEQYBA1VUQwABAABCAAAAAAAAAKRne96JUjhEDQoaCg=="
       },
       "expect": {
         "type": "files::Raven",
+        "hash": "sha256:da97086ac982504882f1636e4e548c1eda2663d69074c985bdcf548c795224ca",
         "rows": 2,
         "columns": [
           {
@@ -227,10 +231,11 @@
       "description": "The file of the write case `no-rows`, read back.",
       "op": "r8d_read",
       "input": {
-        "bytes": "iVI4RA0KGgoBAAAADQAAAAAFZmlsZXMFUmF2ZW4BBWZpbGVzAgVSYXZlbgABAQAAAAAAAAEBcwMBAAAAAVFTfVIwAAAAAAAAACccCduJUjhEDQoaCg=="
+        "bytes": "iVI4RA0KGgoCAAAADQAAAAAFZmlsZXMFUmF2ZW4BBWZpbGVzAgVSYXZlbgABAQAAAAAAAQFRU31SAAEBcwMBAAAAMQAAAAAAAACwGrtmiVI4RA0KGgo="
       },
       "expect": {
         "type": "files::Raven",
+        "hash": "sha256:86d3dc1bce8977df449538fed68bf4d42ce84fc23d91946e43e605b8cd63035a",
         "rows": 0,
         "columns": [
           {
@@ -246,12 +251,157 @@
       "description": "The file of the write case `no-columns`, read back.",
       "op": "r8d_read",
       "input": {
-        "bytes": "iVI4RA0KGgoBAAAADQAAAAVmaWxlcwVSYXZlbgEFZmlsZXMCBVJhdmVuAAEBAAAAAAAFAAAAAAAoAAAAAAAAAEYXf06JUjhEDQoaCg=="
+        "bytes": "iVI4RA0KGgoCAAAADQAAAAVmaWxlcwVSYXZlbgEFZmlsZXMCBVJhdmVuAAEBAAAAAAAABQAAAAAAKQAAAAAAAABlY8+liVI4RA0KGgo="
       },
       "expect": {
         "type": "files::Raven",
+        "hash": "sha256:26df6cc80462d46f6d5a6b13117603938b22e27dd4f886c8a438936e1074412c",
         "rows": 5,
         "columns": []
+      }
+    },
+    {
+      "id": "read-scalars-of-every-kind",
+      "description": "The file of the write case `scalars-of-every-kind`, read back.",
+      "op": "r8d_read",
+      "input": {
+        "bytes": "iVI4RA0KGgoCAAAADQAAAAVmaWxlcwdTY2FsYXJzAQVmaWxlcwAHU2NhbGFycwABAAwCb2sAAAABbgABAAAEcmF0ZQACAAAEbmFtZQADAAACb24ABQACYXQABgEDVVRDAAVsb2NhbAAYAAAFdW5zZXQABgAABHdoZW4AGQAEbm90ZQARAwAAB21pc3NpbmcAEQEAAAVsZXZlbBABAAADAwAAAAAAAQcAAAAAAAAAAADQPwNhbm4EAAAAAACI00AFAAAAAAAA+D8FCkFzaWEvVG9reW8AAAAAAABOQAUAAAAAAAAAAACgKOLr////AQJoaQADAAAA5gAAAAAAAACsb9aciVI4RA0KGgo="
+      },
+      "expect": {
+        "type": "files::Scalars",
+        "hash": "sha256:2dcd5081c45365051aff53276fabcdeded41e404efcabbe9fa9fc71a8e852246"
+      }
+    },
+    {
+      "id": "read-vectors-of-every-kind",
+      "description": "The file of the write case `vectors-of-every-kind`, read back.",
+      "op": "r8d_read",
+      "input": {
+        "bytes": "iVI4RA0KGgoCAAAADQAAAAEAAQAAAAIAAAADAAAAAAAAAAAA4D+iBwAAAADwfwAAAAAAAPB/AgFhAWIBAAAAAAAAgAEAAAACAAAAAQAAAAIAAAAAAAAAAAAAAAAAAAAAAPQ/CkFzaWEvVG9reW8AAAAAAAAkQAAAAAAAADRAAAAAAAAAAABAQg8AAAAAAAMAAAABAAAAAwF4AXkBegIAAAACAAAAAQAAAAABAv8FZmlsZXMHVmVjdG9ycwEFZmlsZXMAB1ZlY3RvcnMAAQALBWZsYWdzABAAAAAGY291bnRzABABAAAAB3dlaWdodHMAEBECIAAABmxhYmVscwAQEQMAAAAEZGF5cwAQBQAABnN0YW1wcwAQBgEDVVRDAAAFb3BlbnMAEBgAAAAFY2l2aWwAEBkAAAVncmFkZQAHAQMDbG93A21pZARoaWdoAAR0YWdzABcAAARibG9iAAQAAAAAAAsCpe/D4gwaEkvqGBvhBIsVIoZsiwgs7HN6EN2gkCYbdgjFURCA644UCFufKYoTkEvUAAQGuh5nAgMDBAIUAgUCBQICAwT8AAAAAAAAAJdzfMKJUjhEDQoaCg=="
+      },
+      "expect": {
+        "type": "files::Vectors",
+        "hash": "sha256:fd821e0115edf820491403fb5502f37c18ab32a8737ab31ddcd1f097fb37d359"
+      }
+    },
+    {
+      "id": "read-maps-of-scalars-and-vectors",
+      "description": "The file of the write case `maps-of-scalars-and-vectors`, read back.",
+      "op": "r8d_read",
+      "input": {
+        "bytes": "iVI4RA0KGgoCAAAADQAAAAFhAWIBAAAAAgAAAAF4AAAAAAAA4D8BawEBdgEAAAABZAAAAAAAAAhAAXoBYQFnAWgBAAAAAgAAAAVmaWxlcwRNYXBzAQVmaWxlcwAETWFwcwABAAYGY291bnRzABIBAAAABnNjb3JlcwASAgAAAAVuYW1lcwASAwAAAARzZWVuABIFAAAFc3RlcHMAEwIAAAAGZ3JvdXBzABIQAQAAAAAAAAAADAQucx2FCCzsc3oCZ+OCGQjgGIeZAvzXjBoHxlj00gLY659ECI5sR1AE5gOQNAQBrU4/CCzsc3oAAAAAAAIBAQEEAgAAAAAAAPg/AAAAAAAABEACAgDBAAAAAAAAAF+VDUiJUjhEDQoaCg=="
+      },
+      "expect": {
+        "type": "files::Maps",
+        "hash": "sha256:dd4ad015b2011f54360b04fdf0e7d04be578f94de009c9ac8e2728a9976ac167"
+      }
+    },
+    {
+      "id": "read-matrices-arrays-and-sparse",
+      "description": "The file of the write case `matrices-arrays-and-sparse`, read back.",
+      "op": "r8d_read",
+      "input": {
+        "bytes": "iVI4RA0KGgoCAAAADQAAAAAAAAAAAPA/AAAAAAAAAEAAAAAAAAAIQAAAAAAAABBAAnIxAnIyBQAAAAYAAAABAAAAAgAAAAMAAAAEAAAAAgAAAAAAAAABAAAAAAAAAAEAAAADAAAAAAAAAAAA+D8AAAAAAAAEQAAAAAAAAAxABWZpbGVzBUdyaWRzAQVmaWxlcwAFR3JpZHMAAQAEAW0ACAIAAAAFcGxhaW4ACAEAAAABYQAJAQAAAAFzAAoCAAAAAAAAAAcgVBJx9gYXPfC6CLJfTCAQ7on5cgyFt8aUDENBfgAYCfilpwICAQEAAQIAAwIBAgADAgN6AAAAAAAAAIafPYmJUjhEDQoaCg=="
+      },
+      "expect": {
+        "type": "files::Grids",
+        "hash": "sha256:d36ccd6ca3902509e03c690a89c9d43432c7a2f2b984352f502ffce2781d0e0e"
+      }
+    },
+    {
+      "id": "read-composite-values",
+      "description": "The file of the write case `composite-values`, read back.",
+      "op": "r8d_read",
+      "input": {
+        "bytes": "iVI4RA0KGgoCAAAADQAAAAAAAAAAAPA/AAAAAAAAAMAEAAAAAgAAAAAAAAAAAPA/AAAAAAAAAEAAAAAAAADwPwEBbgEAAAABBQAAAAAAAAACAXABcQEAAAACAAAAAAAAgAIAAAABAAAAAQVleHRyYQEAAAAFZmlsZXMFU3R1ZHkIBWZpbGVzAQVDb2xvcgAEdHlwZQECA1JlZAAABUdyZWVuAAAAAAAFZmlsZXMAB0Rlcml2ZWQAAQACAWEAAgAAAWIAAgAAAAAAAAVmaWxlcwAGTGluZWFyAAEAAQRjb2VmABACAAAAAAAAAAVmaWxlcwAEUGFydAABAAIFbGFiZWwAAwAABHNpemUAEQEAAAAAAAAFZmlsZXMBBVNoYXBlAAR0eXBlAQMGQ2lyY2xlAAEBAXIAAgAAAAZTcXVhcmUAAgVmaWxlcwRTaWRlBUVtcHR5AAAAAAAFZmlsZXMABFNpZGUAAQABBHNpZGUAAgAAAAAAAAVmaWxlcwAFU3R1ZHkAAQANBWl0ZW1zABAUBWZpbGVzBFBhcnQAAAVtYXliZQARFAVmaWxlcwRQYXJ0AAVzaGFwZQAUBWZpbGVzBVNoYXBlAAZzaGFwZXMAEBQFZmlsZXMFU2hhcGUAAAVjb2xvcgAUBWZpbGVzBUNvbG9yAAVtb2RlbAAVBWZpbGVzBU1vZGVsAAVvdGhlcgAVBWZpbGVzBU1vZGVsAARiYXNlABYFZmlsZXMEQmFzZQAFZXh0cmEADgAGdmlzaXRzABQFZmlsZXMGVmlzaXRzAAVwYXJ0cwANBWZpbGVzBFBhcnQABGZyZWUADAEBAXgAAQAAAAAAA2ZpdAARDwFyAAJsbQAAAAAAAAVmaWxlcwIGVmlzaXRzAAEACQJpZAABAQIAAARzaXRlABEHAAIFbm9ydGgFc291dGgAAARzZWVuABEFAAACYXQAEQYBA1VUQwAABGRvc2UgEQIBAAAAAAAAAAAAAm1nAARub3RlABEDAAAABGZsYWcAEQAAAAR3aGVuABEZAAADYXJtABEDAAACAAAAAA0QoebQtQQ0ekUzBEZoAPcIYelCpgg2r1PNCGHpQqYHhDKxmAFS0BagCMBNCeQNVzt8/ghXRO1dBH/hIpULUJp4MgIBYQEBAAAAAWIAAAAAAAAAAAAEQAIBAAAAAAAA8D8CAQICAAABAAAAAAAA8D8AAAAAAAAAQAgCAWIHAwMBBQAAAAAAAARAAAFhCAEBYwYBZAEIAmlkAQRzaXRlBwRzZWVuBAJhdAUEZG9zZQIEbm90ZQMEZmxhZwAEd2hlbgYIAAAAAgIFbGFiZWwDBHNpemUBAgAAAAECAXgBAXkDAgAAAACHAwAAAAAAAKycai2JUjhEDQoaCg=="
+      },
+      "expect": {
+        "type": "files::Study",
+        "hash": "sha256:c5d4ee959d2db879c0d67fbb66b5b69716e0bb993a88b5f79e074009f1ac524c"
+      }
+    },
+    {
+      "id": "read-an-enum-at-the-root",
+      "description": "The file of the write case `an-enum-at-the-root`, read back.",
+      "op": "r8d_read",
+      "input": {
+        "bytes": "iVI4RA0KGgoCAAAADQAAAAVmaWxlcwVTaGFwZQIFZmlsZXMBBVNoYXBlAAR0eXBlAQMGQ2lyY2xlAAEBAXIAAgAAAAZTcXVhcmUAAgVmaWxlcwRTaWRlBUVtcHR5AAAAAAAFZmlsZXMABFNpZGUAAQABBHNpZGUAAgAAAAAAAAAAAAAAAAAA4D95AAAAAAAAAAZ6+yaJUjhEDQoaCg=="
+      },
+      "expect": {
+        "type": "files::Shape",
+        "hash": "sha256:a746e8f40e611aecd3e02493d4113ca6b2ebe9ac9f0efbf89f4c3af6f4be2780"
+      }
+    },
+    {
+      "id": "read-a-dyn-value-and-its-declaration",
+      "description": "The file of the write case `a-dyn-value-and-its-declaration`, read back.",
+      "op": "r8d_read",
+      "input": {
+        "bytes": "iVI4RA0KGgoCAAAADQAAAAAAAAAAAAhABWZpbGVzBkhvbGRlcgIFZmlsZXMABkhvbGRlcgABAAEFbW9kZWwAERUFZmlsZXMFTW9kZWwAAAAAAAVmaWxlcwAGTGluZWFyAAEAAQRjb2VmABACAAAAAAAAAAEIjmxHUAEBAWQAAAAAAAAA+sm1QIlSOEQNChoK"
+      },
+      "expect": {
+        "type": "files::Holder",
+        "hash": "sha256:1c935cb24c148b80ac95726169853486270806da59669d714153be68a9c53312"
+      }
+    },
+    {
+      "id": "read-a-dyn-enum-value",
+      "description": "The file of the write case `a-dyn-enum-value`, read back.",
+      "op": "r8d_read",
+      "input": {
+        "bytes": "iVI4RA0KGgoCAAAADQAAAAVmaWxlcwZIb2xkZXICBWZpbGVzAQVDb2xvcgAEdHlwZQECA1JlZAAABUdyZWVuAAAAAAAFZmlsZXMABkhvbGRlcgABAAEFbW9kZWwAERUFZmlsZXMFTW9kZWwAAAAAAAABAABkAAAAAAAAAGq5dCCJUjhEDQoaCg=="
+      },
+      "expect": {
+        "type": "files::Holder",
+        "hash": "sha256:a473d19b5520ab2c088bc3283eda4418a5e5f9f8fb058bfe6f09c6146f933266"
+      }
+    },
+    {
+      "id": "read-nodes-of-a-recursive-type",
+      "description": "The file of the write case `nodes-of-a-recursive-type`, read back.",
+      "op": "r8d_read",
+      "input": {
+        "bytes": "iVI4RA0KGgoCAAAADQAAAAVmaWxlcwROb2RlAQVmaWxlcwAETm9kZQABAAEIY2hpbGRyZW4AEBQFZmlsZXMETm9kZQAAAAAAAAACAAEAPgAAAAAAAABReI9SiVI4RA0KGgo="
+      },
+      "expect": {
+        "type": "files::Node",
+        "hash": "sha256:790c78ed4a5d4db69d839d23f659add84c2211b0e880608373d698f1d8966d55"
+      }
+    },
+    {
+      "id": "read-a-matrix-of-no-names",
+      "description": "The file of the write case `a-matrix-of-no-names`, read back.",
+      "op": "r8d_read",
+      "input": {
+        "bytes": "iVI4RA0KGgoCAAAADQAAAAEAAAACAAAAAwAAAAQAAAAFZmlsZXMER3JpZAEFZmlsZXMABEdyaWQAAQABAW0ACAEAAAAAAAAAARDuiflyAgIAMQAAAAAAAAD8//r/iVI4RA0KGgo="
+      },
+      "expect": {
+        "type": "files::Grid",
+        "hash": "sha256:b704b43159774a3827eb181616fa805399e6501dbbe7063e94adc92f39acdb58"
+      }
+    },
+    {
+      "id": "read-a-host-only-field-absent",
+      "description": "The file of the write case `a-host-only-field-absent`, read back.",
+      "op": "r8d_read",
+      "input": {
+        "bytes": "iVI4RA0KGgoCAAAADQAAAAVmaWxlcwNGaXQBBWZpbGVzAANGaXQAAQACBG5hbWUAAwAAA2ZpdAARDwFyAAJsbQAAAAAAAAABbQA6AAAAAAAAAFTYqW6JUjhEDQoaCg=="
+      },
+      "expect": {
+        "type": "files::Fit",
+        "hash": "sha256:71153ce78271d385b30928290ac3058250093e51b4cff0f890383d2f715ee89a"
+      }
+    },
+    {
+      "id": "read-parts-in-a-vector",
+      "description": "The file of the write case `parts-in-a-vector`, read back.",
+      "op": "r8d_read",
+      "input": {
+        "bytes": "iVI4RA0KGgoCAAAADQAAAAVmaWxlcwVQYXJ0cwIFZmlsZXMABFBhcnQAAQACBWxhYmVsAAMAAARzaXplABEBAAAAAAAABWZpbGVzAAVQYXJ0cwABAAEFaXRlbXMAEBQFZmlsZXMEUGFydAAAAAAAAAACAWEAAWIAaAAAAAAAAACjbPtaiVI4RA0KGgo="
+      },
+      "expect": {
+        "type": "files::Parts",
+        "hash": "sha256:db916104582c28596da9f5256b9d95994696b0696891fec4c6e4a3ce16084221"
       }
     },
     {
@@ -292,7 +442,7 @@
       "description": "A file of another layout.",
       "op": "r8d_read",
       "input": {
-        "bytes": "iVI4RA0KGgoCAAAADQAAAAVmaWxlcwVSYXZlbgEFZmlsZXMCBVJhdmVuAAEBAAAAAAAFAAAAAAAoAAAAAAAAAEYXf06JUjhEDQoaCg=="
+        "bytes": "iVI4RA0KGgoDAAAADQAAAAVmaWxlcwVSYXZlbgEFZmlsZXMCBVJhdmVuAAEBAAAAAAAABQAAAAAAKQAAAAAAAABlY8+liVI4RA0KGgo="
       },
       "expect": {
         "refused": "r8d_version"
@@ -303,7 +453,7 @@
       "description": "A file of another record format.",
       "op": "r8d_read",
       "input": {
-        "bytes": "iVI4RA0KGgoBAAAADAAAAAVmaWxlcwVSYXZlbgEFZmlsZXMCBVJhdmVuAAEBAAAAAAAFAAAAAAAoAAAAAAAAAEYXf06JUjhEDQoaCg=="
+        "bytes": "iVI4RA0KGgoCAAAADAAAAAVmaWxlcwVSYXZlbgEFZmlsZXMCBVJhdmVuAAEBAAAAAAAABQAAAAAAKQAAAAAAAABlY8+liVI4RA0KGgo="
       },
       "expect": {
         "refused": "r8d_version"
@@ -314,7 +464,7 @@
       "description": "A file cut before the end of its trailer.",
       "op": "r8d_read",
       "input": {
-        "bytes": "iVI4RA0KGgoBAAAADQAAAAVmaWxlcwVSYXZlbgEFZmlsZXMCBVJhdmVuAAEBAAAAAAAFAAAAAAAoAAAAAAAAAEYXf06JUjhEDQ=="
+        "bytes": "iVI4RA0KGgoCAAAADQAAAAVmaWxlcwVSYXZlbgEFZmlsZXMCBVJhdmVuAAEBAAAAAAAABQAAAAAAKQAAAAAAAABlY8+liVI4RA0="
       },
       "expect": {
         "refused": "r8d_truncated"
@@ -325,7 +475,7 @@
       "description": "A file of its head alone.",
       "op": "r8d_read",
       "input": {
-        "bytes": "iVI4RA0KGgoBAAAADQAAAA=="
+        "bytes": "iVI4RA0KGgoCAAAADQAAAA=="
       },
       "expect": {
         "refused": "r8d_truncated"
@@ -336,7 +486,7 @@
       "description": "A footer that does not match its checksum.",
       "op": "r8d_read",
       "input": {
-        "bytes": "iVI4RA0KGgoBAAAADQAAAAVmaWxlcwVSYXZlbgEFZmlsZXMCBVJhdmVuAAEBAAAAAAAGAAAAAAAoAAAAAAAAAEYXf06JUjhEDQoaCg=="
+        "bytes": "iVI4RA0KGgoCAAAADQAAAARmaWxlcwVSYXZlbgEFZmlsZXMCBVJhdmVuAAEBAAAAAAAABQAAAAAAKQAAAAAAAABlY8+liVI4RA0KGgo="
       },
       "expect": {
         "refused": "r8d_checksum"
@@ -347,7 +497,7 @@
       "description": "Cells that do not match their checksum.",
       "op": "r8d_read",
       "input": {
-        "bytes": "iVI4RA0KGgoBAAAADQAAAAkAAAACAAAAAwAAAAEAAAAAAACAAgAAAAAAAAAAiNNAogcAAAAA8H8AAAAAQIjTQAAAAAAAAAAAogcAAAAA8H8AAAAAAAD4PwAAAAAAAPQ/ogcAAAAA8H8AAAAAAAAAAAIBYgFhAQAAAAAAAIACAAAAAQIAAAAAAAAAAAAAAAAAAAAAgACgKOLr////BWZpbGVzBlZpc2l0cwEFZmlsZXMCBlZpc2l0cwABAAkCaWQAAQECAAAEc2l0ZQARBwACBW5vcnRoBXNvdXRoAAAEc2VlbgARBQAAAmF0ABEGAQNVVEMAAARkb3NlIBECAQAAAAAAAAAAAAJtZwAEbm90ZQARAwAAAARmbGFnABEAAAAEd2hlbgARGQAAA2FybQARAwAAAgAAAAADCAJpZAEEc2l0ZQcEc2VlbgQCYXQFBGRvc2UCBG5vdGUDBGZsYWcABHdoZW4GCAAAAAwaEkvqDLCX1MsYhzVvBhjC66eZGFCNISsRqs7ciAPqAWDiGNWL8xj1AAAAAAAAAKGsaXCJUjhEDQoaCg=="
+        "bytes": "iVI4RA0KGgoCAAAADQAAAAkAAAACAAAAAwAAAAEAAAAAAACAAgAAAAAAAAAAiNNAogcAAAAA8H8AAAAAQIjTQAAAAAAAAAAAogcAAAAA8H8AAAAAAAD4PwAAAAAAAPQ/ogcAAAAA8H8AAAAAAAAAAAIBYgFhAQAAAAAAAIACAAAAAQIAAAAAAAAAAAAAAAAAAAAAgACgKOLr////BWZpbGVzBlZpc2l0cwEFZmlsZXMCBlZpc2l0cwABAAkCaWQAAQECAAAEc2l0ZQARBwACBW5vcnRoBXNvdXRoAAAEc2VlbgARBQAAAmF0ABEGAQNVVEMAAARkb3NlIBECAQAAAAAAAAAAAAJtZwAEbm90ZQARAwAAAARmbGFnABEAAAAEd2hlbgARGQAAA2FybQARAwAAAgAAAAAIDBoSS+oMsJfUyxiHNW8GGMLrp5kYUI0hKxGqztyIA+oBYOIY1YvzGAMIAmlkAQRzaXRlBwRzZWVuBAJhdAUEZG9zZQIEbm90ZQMEZmxhZwAEd2hlbgYIAAAA9gAAAAAAAACoqRiTiVI4RA0KGgo="
       },
       "expect": {
         "refused": "r8d_checksum"
@@ -358,7 +508,7 @@
       "description": "A logical byte other than 0, 1, and 2.",
       "op": "r8d_read",
       "input": {
-        "bytes": "iVI4RA0KGgoBAAAADQAAAAEAAAACAAAAAwAAAAEAAAAAAACAAgAAAAAAAAAAiNNAogcAAAAA8H8AAAAAQIjTQAAAAAAAAAAAogcAAAAA8H8AAAAAAAD4PwAAAAAAAPQ/ogcAAAAA8H8AAAAAAAAAAAIBYgFhAQAAAAAAAIACAAAAAwIAAAAAAAAAAAAAAAAAAAAAgACgKOLr////BWZpbGVzBlZpc2l0cwEFZmlsZXMCBlZpc2l0cwABAAkCaWQAAQECAAAEc2l0ZQARBwACBW5vcnRoBXNvdXRoAAAEc2VlbgARBQAAAmF0ABEGAQNVVEMAAARkb3NlIBECAQAAAAAAAAAAAAJtZwAEbm90ZQARAwAAAARmbGFnABEAAAAEd2hlbgARGQAAA2FybQARAwAAAgAAAAADCAJpZAEEc2l0ZQcEc2VlbgQCYXQFBGRvc2UCBG5vdGUDBGZsYWcABHdoZW4GCAAAAAwaEkvqDLCX1MsYhzVvBhjC66eZGFCNISsRqs7ciAPnUw+tGNWL8xj1AAAAAAAAAMEEihKJUjhEDQoaCg=="
+        "bytes": "iVI4RA0KGgoCAAAADQAAAAEAAAACAAAAAwAAAAEAAAAAAACAAgAAAAAAAAAAiNNAogcAAAAA8H8AAAAAQIjTQAAAAAAAAAAAogcAAAAA8H8AAAAAAAD4PwAAAAAAAPQ/ogcAAAAA8H8AAAAAAAAAAAIBYgFhAQAAAAAAAIACAAAAAwIAAAAAAAAAAAAAAAAAAAAAgACgKOLr////BWZpbGVzBlZpc2l0cwEFZmlsZXMCBlZpc2l0cwABAAkCaWQAAQECAAAEc2l0ZQARBwACBW5vcnRoBXNvdXRoAAAEc2VlbgARBQAAAmF0ABEGAQNVVEMAAARkb3NlIBECAQAAAAAAAAAAAAJtZwAEbm90ZQARAwAAAARmbGFnABEAAAAEd2hlbgARGQAAA2FybQARAwAAAgAAAAAIDBoSS+oMsJfUyxiHNW8GGMLrp5kYUI0hKxGqztyIA+dTD60Y1YvzGAMIAmlkAQRzaXRlBwRzZWVuBAJhdAUEZG9zZQIEbm90ZQMEZmxhZwAEd2hlbgYIAAAA9gAAAAAAAADkvviKiVI4RA0KGgo="
       },
       "expect": {
         "refused": "r8d_cells"
@@ -369,7 +519,7 @@
       "description": "A code of a fixed factor beyond its levels.",
       "op": "r8d_read",
       "input": {
-        "bytes": "iVI4RA0KGgoBAAAADQAAAAEAAAACAAAAAwAAAAEAAAAAAACAAwAAAAAAAAAAiNNAogcAAAAA8H8AAAAAQIjTQAAAAAAAAAAAogcAAAAA8H8AAAAAAAD4PwAAAAAAAPQ/ogcAAAAA8H8AAAAAAAAAAAIBYgFhAQAAAAAAAIACAAAAAQIAAAAAAAAAAAAAAAAAAAAAgACgKOLr////BWZpbGVzBlZpc2l0cwEFZmlsZXMCBlZpc2l0cwABAAkCaWQAAQECAAAEc2l0ZQARBwACBW5vcnRoBXNvdXRoAAAEc2VlbgARBQAAAmF0ABEGAQNVVEMAAARkb3NlIBECAQAAAAAAAAAAAAJtZwAEbm90ZQARAwAAAARmbGFnABEAAAAEd2hlbgARGQAAA2FybQARAwAAAgAAAAADCAJpZAEEc2l0ZQcEc2VlbgQCYXQFBGRvc2UCBG5vdGUDBGZsYWcABHdoZW4GCAAAAAwaEkvqDAg9kRYYhzVvBhjC66eZGFCNISsRqs7ciAPqAWDiGNWL8xj1AAAAAAAAAIEM5jOJUjhEDQoaCg=="
+        "bytes": "iVI4RA0KGgoCAAAADQAAAAEAAAACAAAAAwAAAAEAAAAAAACAAwAAAAAAAAAAiNNAogcAAAAA8H8AAAAAQIjTQAAAAAAAAAAAogcAAAAA8H8AAAAAAAD4PwAAAAAAAPQ/ogcAAAAA8H8AAAAAAAAAAAIBYgFhAQAAAAAAAIACAAAAAQIAAAAAAAAAAAAAAAAAAAAAgACgKOLr////BWZpbGVzBlZpc2l0cwEFZmlsZXMCBlZpc2l0cwABAAkCaWQAAQECAAAEc2l0ZQARBwACBW5vcnRoBXNvdXRoAAAEc2VlbgARBQAAAmF0ABEGAQNVVEMAAARkb3NlIBECAQAAAAAAAAAAAAJtZwAEbm90ZQARAwAAAARmbGFnABEAAAAEd2hlbgARGQAAA2FybQARAwAAAgAAAAAIDBoSS+oMCD2RFhiHNW8GGMLrp5kYUI0hKxGqztyIA+oBYOIY1YvzGAMIAmlkAQRzaXRlBwRzZWVuBAJhdAUEZG9zZQIEbm90ZQMEZmxhZwAEd2hlbgYIAAAA9gAAAAAAAAD7Zw2UiVI4RA0KGgo="
       },
       "expect": {
         "refused": "r8d_cells"
@@ -380,7 +530,7 @@
       "description": "A dictionary of texts out of the order of first use.",
       "op": "r8d_read",
       "input": {
-        "bytes": "iVI4RA0KGgoBAAAADQAAAAEAAAACAAAAAwAAAAEAAAAAAACAAgAAAAAAAAAAiNNAogcAAAAA8H8AAAAAQIjTQAAAAAAAAAAAogcAAAAA8H8AAAAAAAD4PwAAAAAAAPQ/ogcAAAAA8H8AAAAAAAAAAAIBYgFhAgAAAAAAAIABAAAAAQIAAAAAAAAAAAAAAAAAAAAAgACgKOLr////BWZpbGVzBlZpc2l0cwEFZmlsZXMCBlZpc2l0cwABAAkCaWQAAQECAAAEc2l0ZQARBwACBW5vcnRoBXNvdXRoAAAEc2VlbgARBQAAAmF0ABEGAQNVVEMAAARkb3NlIBECAQAAAAAAAAAAAAJtZwAEbm90ZQARAwAAAARmbGFnABEAAAAEd2hlbgARGQAAA2FybQARAwAAAgAAAAADCAJpZAEEc2l0ZQcEc2VlbgQCYXQFBGRvc2UCBG5vdGUDBGZsYWcABHdoZW4GCAAAAAwaEkvqDLCX1MsYhzVvBhjC66eZGFCNISsRwztsuQPqAWDiGNWL8xj1AAAAAAAAAM0mIReJUjhEDQoaCg=="
+        "bytes": "iVI4RA0KGgoCAAAADQAAAAEAAAACAAAAAwAAAAEAAAAAAACAAgAAAAAAAAAAiNNAogcAAAAA8H8AAAAAQIjTQAAAAAAAAAAAogcAAAAA8H8AAAAAAAD4PwAAAAAAAPQ/ogcAAAAA8H8AAAAAAAAAAAIBYgFhAgAAAAAAAIABAAAAAQIAAAAAAAAAAAAAAAAAAAAAgACgKOLr////BWZpbGVzBlZpc2l0cwEFZmlsZXMCBlZpc2l0cwABAAkCaWQAAQECAAAEc2l0ZQARBwACBW5vcnRoBXNvdXRoAAAEc2VlbgARBQAAAmF0ABEGAQNVVEMAAARkb3NlIBECAQAAAAAAAAAAAAJtZwAEbm90ZQARAwAAAARmbGFnABEAAAAEd2hlbgARGQAAA2FybQARAwAAAgAAAAAIDBoSS+oMsJfUyxiHNW8GGMLrp5kYUI0hKxHDO2y5A+oBYOIY1YvzGAMIAmlkAQRzaXRlBwRzZWVuBAJhdAUEZG9zZQIEbm90ZQMEZmxhZwAEd2hlbgYIAAAA9gAAAAAAAACth6sBiVI4RA0KGgo="
       },
       "expect": {
         "refused": "r8d_cells"
@@ -391,7 +541,7 @@
       "description": "A dictionary of texts with an entry that no cell uses.",
       "op": "r8d_read",
       "input": {
-        "bytes": "iVI4RA0KGgoBAAAADQAAAAEAAAACAAAAAwAAAAEAAAAAAACAAgAAAAAAAAAAiNNAogcAAAAA8H8AAAAAQIjTQAAAAAAAAAAAogcAAAAA8H8AAAAAAAD4PwAAAAAAAPQ/ogcAAAAA8H8AAAAAAAAAAAIBYgFhAQAAAAAAAIABAAAAAQIAAAAAAAAAAAAAAAAAAAAAgACgKOLr////BWZpbGVzBlZpc2l0cwEFZmlsZXMCBlZpc2l0cwABAAkCaWQAAQECAAAEc2l0ZQARBwACBW5vcnRoBXNvdXRoAAAEc2VlbgARBQAAAmF0ABEGAQNVVEMAAARkb3NlIBECAQAAAAAAAAAAAAJtZwAEbm90ZQARAwAAAARmbGFnABEAAAAEd2hlbgARGQAAA2FybQARAwAAAgAAAAADCAJpZAEEc2l0ZQcEc2VlbgQCYXQFBGRvc2UCBG5vdGUDBGZsYWcABHdoZW4GCAAAAAwaEkvqDLCX1MsYhzVvBhjC66eZGFCNISsRk0f+6gPqAWDiGNWL8xj1AAAAAAAAANyq0mGJUjhEDQoaCg=="
+        "bytes": "iVI4RA0KGgoCAAAADQAAAAEAAAACAAAAAwAAAAEAAAAAAACAAgAAAAAAAAAAiNNAogcAAAAA8H8AAAAAQIjTQAAAAAAAAAAAogcAAAAA8H8AAAAAAAD4PwAAAAAAAPQ/ogcAAAAA8H8AAAAAAAAAAAIBYgFhAQAAAAAAAIABAAAAAQIAAAAAAAAAAAAAAAAAAAAAgACgKOLr////BWZpbGVzBlZpc2l0cwEFZmlsZXMCBlZpc2l0cwABAAkCaWQAAQECAAAEc2l0ZQARBwACBW5vcnRoBXNvdXRoAAAEc2VlbgARBQAAAmF0ABEGAQNVVEMAAARkb3NlIBECAQAAAAAAAAAAAAJtZwAEbm90ZQARAwAAAARmbGFnABEAAAAEd2hlbgARGQAAA2FybQARAwAAAgAAAAAIDBoSS+oMsJfUyxiHNW8GGMLrp5kYUI0hKxGTR/7qA+oBYOIY1YvzGAMIAmlkAQRzaXRlBwRzZWVuBAJhdAUEZG9zZQIEbm90ZQMEZmxhZwAEd2hlbgYIAAAA9gAAAAAAAADlxTO3iVI4RA0KGgo="
       },
       "expect": {
         "refused": "r8d_cells"
@@ -402,7 +552,7 @@
       "description": "A dictionary of texts that holds a text twice.",
       "op": "r8d_read",
       "input": {
-        "bytes": "iVI4RA0KGgoBAAAADQAAAAEAAAACAAAAAwAAAAEAAAAAAACAAgAAAAAAAAAAiNNAogcAAAAA8H8AAAAAQIjTQAAAAAAAAAAAogcAAAAA8H8AAAAAAAD4PwAAAAAAAPQ/ogcAAAAA8H8AAAAAAAAAAAIBYgFiAQAAAAAAAIACAAAAAQIAAAAAAAAAAAAAAAAAAAAAgACgKOLr////BWZpbGVzBlZpc2l0cwEFZmlsZXMCBlZpc2l0cwABAAkCaWQAAQECAAAEc2l0ZQARBwACBW5vcnRoBXNvdXRoAAAEc2VlbgARBQAAAmF0ABEGAQNVVEMAAARkb3NlIBECAQAAAAAAAAAAAAJtZwAEbm90ZQARAwAAAARmbGFnABEAAAAEd2hlbgARGQAAA2FybQARAwAAAgAAAAADCAJpZAEEc2l0ZQcEc2VlbgQCYXQFBGRvc2UCBG5vdGUDBGZsYWcABHdoZW4GCAAAAAwaEkvqDLCX1MsYhzVvBhjC66eZGFCNISsRBYaq2QPqAWDiGNWL8xj1AAAAAAAAAEEbKpKJUjhEDQoaCg=="
+        "bytes": "iVI4RA0KGgoCAAAADQAAAAEAAAACAAAAAwAAAAEAAAAAAACAAgAAAAAAAAAAiNNAogcAAAAA8H8AAAAAQIjTQAAAAAAAAAAAogcAAAAA8H8AAAAAAAD4PwAAAAAAAPQ/ogcAAAAA8H8AAAAAAAAAAAIBYgFiAQAAAAAAAIACAAAAAQIAAAAAAAAAAAAAAAAAAAAAgACgKOLr////BWZpbGVzBlZpc2l0cwEFZmlsZXMCBlZpc2l0cwABAAkCaWQAAQECAAAEc2l0ZQARBwACBW5vcnRoBXNvdXRoAAAEc2VlbgARBQAAAmF0ABEGAQNVVEMAAARkb3NlIBECAQAAAAAAAAAAAAJtZwAEbm90ZQARAwAAAARmbGFnABEAAAAEd2hlbgARGQAAA2FybQARAwAAAgAAAAAIDBoSS+oMsJfUyxiHNW8GGMLrp5kYUI0hKxEFhqrZA+oBYOIY1YvzGAMIAmlkAQRzaXRlBwRzZWVuBAJhdAUEZG9zZQIEbm90ZQMEZmxhZwAEd2hlbgYIAAAA9gAAAAAAAACZdAxYiVI4RA0KGgo="
       },
       "expect": {
         "refused": "r8d_cells"
@@ -413,7 +563,7 @@
       "description": "A civil date-time beyond the range of a date-time.",
       "op": "r8d_read",
       "input": {
-        "bytes": "iVI4RA0KGgoBAAAADQAAAAEAAAACAAAAAwAAAAEAAAAAAACAAgAAAAAAAAAAiNNAogcAAAAA8H8AAAAAQIjTQAAAAAAAAAAAogcAAAAA8H8AAAAAAAD4PwAAAAAAAPQ/ogcAAAAA8H8AAAAAAAAAAAIBYgFhAQAAAAAAAIACAAAAAQIAAAAAAAAAAAAAAAAAAAAAEACgKOLr////BWZpbGVzBlZpc2l0cwEFZmlsZXMCBlZpc2l0cwABAAkCaWQAAQECAAAEc2l0ZQARBwACBW5vcnRoBXNvdXRoAAAEc2VlbgARBQAAAmF0ABEGAQNVVEMAAARkb3NlIBECAQAAAAAAAAAAAAJtZwAEbm90ZQARAwAAAARmbGFnABEAAAAEd2hlbgARGQAAA2FybQARAwAAAgAAAAADCAJpZAEEc2l0ZQcEc2VlbgQCYXQFBGRvc2UCBG5vdGUDBGZsYWcABHdoZW4GCAAAAAwaEkvqDLCX1MsYhzVvBhjC66eZGFCNISsRqs7ciAPqAWDiGOEdkMv1AAAAAAAAAPpbxmuJUjhEDQoaCg=="
+        "bytes": "iVI4RA0KGgoCAAAADQAAAAEAAAACAAAAAwAAAAEAAAAAAACAAgAAAAAAAAAAiNNAogcAAAAA8H8AAAAAQIjTQAAAAAAAAAAAogcAAAAA8H8AAAAAAAD4PwAAAAAAAPQ/ogcAAAAA8H8AAAAAAAAAAAIBYgFhAQAAAAAAAIACAAAAAQIAAAAAAAAAAAAAAAAAAAAAEACgKOLr////BWZpbGVzBlZpc2l0cwEFZmlsZXMCBlZpc2l0cwABAAkCaWQAAQECAAAEc2l0ZQARBwACBW5vcnRoBXNvdXRoAAAEc2VlbgARBQAAAmF0ABEGAQNVVEMAAARkb3NlIBECAQAAAAAAAAAAAAJtZwAEbm90ZQARAwAAAARmbGFnABEAAAAEd2hlbgARGQAAA2FybQARAwAAAgAAAAAIDBoSS+oMsJfUyxiHNW8GGMLrp5kYUI0hKxGqztyIA+oBYOIY4R2QywMIAmlkAQRzaXRlBwRzZWVuBAJhdAUEZG9zZQIEbm90ZQMEZmxhZwAEd2hlbgYIAAAA9gAAAAAAAACjP2n0iVI4RA0KGgo="
       },
       "expect": {
         "refused": "r8d_cells"
@@ -424,7 +574,7 @@
       "description": "An open factor whose dictionary holds a level twice.",
       "op": "r8d_read",
       "input": {
-        "bytes": "iVI4RA0KGgoBAAAADQAAAAMEY2hyMQRjaHIxBGNoclgBAAAAAQAAAAIAAAAKQXNpYS9Ub2t5bwAAAAAAACRAAAAAAAAANECiBwAAAADwfwAAAAAAAPA/AAAAAAAAAEAAAAAAAAAIQAVmaWxlcwZSYW5nZXMBBWZpbGVzAgZSYW5nZXMAAQECBWNocm9tABcAAAACYXQAERgAAAAAAAAAAwMFY2hyb20HAmF0BQVzY29yZQIDAAAAHJYVEdAjCrsw8BgK/QqxXwAAAAAAAACgfyRpiVI4RA0KGgo="
+        "bytes": "iVI4RA0KGgoCAAAADQAAAAMEY2hyMQRjaHIxBGNoclgBAAAAAQAAAAIAAAAKQXNpYS9Ub2t5bwAAAAAAACRAAAAAAAAANECiBwAAAADwfwAAAAAAAPA/AAAAAAAAAEAAAAAAAAAIQAVmaWxlcwZSYW5nZXMBBWZpbGVzAgZSYW5nZXMAAQECBWNocm9tABcAAAACYXQAERgAAAAAAAAAAxyWFRHQIwq7MPAYCv0KsQMDBWNocm9tBwJhdAUFc2NvcmUCAwAAAGAAAAAAAAAAM5IuwIlSOEQNChoK"
       },
       "expect": {
         "refused": "r8d_cells"
@@ -435,10 +585,11 @@
       "description": "An open date-time in a zone that the IANA database does not hold reads with its zone, as a value holds it.",
       "op": "r8d_read",
       "input": {
-        "bytes": "iVI4RA0KGgoBAAAADQAAAAMEY2hyMQRjaHIyBGNoclgBAAAAAQAAAAIAAAAKQXNpYS9Ub2tpbwAAAAAAACRAAAAAAAAANECiBwAAAADwfwAAAAAAAPA/AAAAAAAAAEAAAAAAAAAIQAVmaWxlcwZSYW5nZXMBBWZpbGVzAgZSYW5nZXMAAQECBWNocm9tABcAAAACYXQAERgAAAAAAAAAAwMFY2hyb20HAmF0BQVzY29yZQIDAAAAHOsTqsEjGBYAIRgK/QqxXwAAAAAAAAAvgX44iVI4RA0KGgo="
+        "bytes": "iVI4RA0KGgoCAAAADQAAAAMEY2hyMQRjaHIyBGNoclgBAAAAAQAAAAIAAAAKQXNpYS9Ub2tpbwAAAAAAACRAAAAAAAAANECiBwAAAADwfwAAAAAAAPA/AAAAAAAAAEAAAAAAAAAIQAVmaWxlcwZSYW5nZXMBBWZpbGVzAgZSYW5nZXMAAQECBWNocm9tABcAAAACYXQAERgAAAAAAAAAAxzrE6rBIxgWACEYCv0KsQMDBWNocm9tBwJhdAUFc2NvcmUCAwAAAGAAAAAAAAAAmcIxLYlSOEQNChoK"
       },
       "expect": {
         "type": "files::Ranges",
+        "hash": "sha256:83d9cfc99ca969a0949e660671b94bab4cca5431f36381d848c7da0ec42e7767",
         "rows": 3,
         "columns": [
           {
@@ -483,7 +634,7 @@
       "description": "A column form with the bit of integer storage on a text column.",
       "op": "r8d_read",
       "input": {
-        "bytes": "iVI4RA0KGgoBAAAADQAAAAAFZmlsZXMFUmF2ZW4BBWZpbGVzAgVSYXZlbgABAQAAAAAAAAEBcxMBAAAAAVFTfVIwAAAAAAAAADvKvFaJUjhEDQoaCg=="
+        "bytes": "iVI4RA0KGgoCAAAADQAAAAAFZmlsZXMFUmF2ZW4BBWZpbGVzAgVSYXZlbgABAQAAAAAAAQFRU31SAAEBcxMBAAAAMQAAAAAAAABje5npiVI4RA0KGgo="
       },
       "expect": {
         "refused": "r8d_footer"
@@ -494,7 +645,7 @@
       "description": "A column of the kind double whose declared type is an integer.",
       "op": "r8d_read",
       "input": {
-        "bytes": "iVI4RA0KGgoBAAAADQAAAAEAAAACAAAAAwAAAAEAAAAAAACAAgAAAAAAAAAAiNNAogcAAAAA8H8AAAAAQIjTQAAAAAAAAAAAogcAAAAA8H8AAAAAAAD4PwAAAAAAAPQ/ogcAAAAA8H8AAAAAAAAAAAIBYgFhAQAAAAAAAIACAAAAAQIAAAAAAAAAAAAAAAAAAAAAgACgKOLr////BWZpbGVzBlZpc2l0cwEFZmlsZXMCBlZpc2l0cwABAAkCaWQAAQECAAAEc2l0ZQARBwACBW5vcnRoBXNvdXRoAAAEc2VlbgARBQAAAmF0ABEGAQNVVEMAAARkb3NlIBECAQAAAAAAAAAAAAJtZwAEbm90ZQARAwAAAARmbGFnABEAAAAEd2hlbgARGQAAA2FybQARAwAAAgAAAAADCAJpZAIEc2l0ZQcEc2VlbgQCYXQFBGRvc2UCBG5vdGUDBGZsYWcABHdoZW4GCAAAAAwaEkvqDLCX1MsYhzVvBhjC66eZGFCNISsRqs7ciAPqAWDiGNWL8xj1AAAAAAAAABdZMYaJUjhEDQoaCg=="
+        "bytes": "iVI4RA0KGgoCAAAADQAAAAEAAAACAAAAAwAAAAEAAAAAAACAAgAAAAAAAAAAiNNAogcAAAAA8H8AAAAAQIjTQAAAAAAAAAAAogcAAAAA8H8AAAAAAAD4PwAAAAAAAPQ/ogcAAAAA8H8AAAAAAAAAAAIBYgFhAQAAAAAAAIACAAAAAQIAAAAAAAAAAAAAAAAAAAAAgACgKOLr////BWZpbGVzBlZpc2l0cwEFZmlsZXMCBlZpc2l0cwABAAkCaWQAAQECAAAEc2l0ZQARBwACBW5vcnRoBXNvdXRoAAAEc2VlbgARBQAAAmF0ABEGAQNVVEMAAARkb3NlIBECAQAAAAAAAAAAAAJtZwAEbm90ZQARAwAAAARmbGFnABEAAAAEd2hlbgARGQAAA2FybQARAwAAAgAAAAAIDBoSS+oMsJfUyxiHNW8GGMLrp5kYUI0hKxGqztyIA+oBYOIY1YvzGAMIAmlkAgRzaXRlBwRzZWVuBAJhdAUEZG9zZQIEbm90ZQMEZmxhZwAEd2hlbgYIAAAA9gAAAAAAAAB7xKggiVI4RA0KGgo="
       },
       "expect": {
         "refused": "r8d_footer"
@@ -505,10 +656,109 @@
       "description": "A buffer whose length does not fit its rows.",
       "op": "r8d_read",
       "input": {
-        "bytes": "iVI4RA0KGgoBAAAADQAAAAEAAAACAAAAAwAAAAEAAAAAAACAAgAAAAAAAAAAiNNAogcAAAAA8H8AAAAAQIjTQAAAAAAAAAAAogcAAAAA8H8AAAAAAAD4PwAAAAAAAPQ/ogcAAAAA8H8AAAAAAAAAAAIBYgFhAQAAAAAAAIACAAAAAQIAAAAAAAAAAAAAAAAAAAAAgACgKOLr////BWZpbGVzBlZpc2l0cwEFZmlsZXMCBlZpc2l0cwABAAkCaWQAAQECAAAEc2l0ZQARBwACBW5vcnRoBXNvdXRoAAAEc2VlbgARBQAAAmF0ABEGAQNVVEMAAARkb3NlIBECAQAAAAAAAAAAAAJtZwAEbm90ZQARAwAAAARmbGFnABEAAAAEd2hlbgARGQAAA2FybQARAwAAAgAAAAADCAJpZAEEc2l0ZQcEc2VlbgQCYXQFBGRvc2UCBG5vdGUDBGZsYWcABHdoZW4GCAAAAAsaEkvqDLCX1MsYhzVvBhjC66eZGFCNISsRqs7ciAPqAWDiGNWL8xj1AAAAAAAAAJIq8WqJUjhEDQoaCg=="
+        "bytes": "iVI4RA0KGgoCAAAADQAAAAEAAAACAAAAAwAAAAEAAAAAAACAAgAAAAAAAAAAiNNAogcAAAAA8H8AAAAAQIjTQAAAAAAAAAAAogcAAAAA8H8AAAAAAAD4PwAAAAAAAPQ/ogcAAAAA8H8AAAAAAAAAAAIBYgFhAQAAAAAAAIACAAAAAQIAAAAAAAAAAAAAAAAAAAAAgACgKOLr////BWZpbGVzBlZpc2l0cwEFZmlsZXMCBlZpc2l0cwABAAkCaWQAAQECAAAEc2l0ZQARBwACBW5vcnRoBXNvdXRoAAAEc2VlbgARBQAAAmF0ABEGAQNVVEMAAARkb3NlIBECAQAAAAAAAAAAAAJtZwAEbm90ZQARAwAAAARmbGFnABEAAAAEd2hlbgARGQAAA2FybQARAwAAAgAAAAAICBoSS+oQsJfUyxiHNW8GGMLrp5kYUI0hKxGqztyIA+oBYOIY1YvzGAMIAmlkAQRzaXRlBwRzZWVuBAJhdAUEZG9zZQIEbm90ZQMEZmxhZwAEd2hlbgYIAAAA9gAAAAAAAAA8arARiVI4RA0KGgo="
       },
       "expect": {
         "refused": "r8d_footer"
+      }
+    },
+    {
+      "id": "an-option-byte-of-2",
+      "description": "The byte of an optional value's presence other than 0 and 1.",
+      "op": "r8d_read",
+      "input": {
+        "bytes": "iVI4RA0KGgoCAAAADQAAAAVmaWxlcwdTY2FsYXJzAQVmaWxlcwAHU2NhbGFycwABAAwCb2sAAAABbgABAAAEcmF0ZQACAAAEbmFtZQADAAACb24ABQACYXQABgEDVVRDAAVsb2NhbAAYAAAFdW5zZXQABgAABHdoZW4AGQAEbm90ZQARAwAAB21pc3NpbmcAEQEAAAVsZXZlbBABAAADAwAAAAAAAQcAAAAAAAAAAADQPwNhbm4EAAAAAACI00AFAAAAAAAA+D8FCkFzaWEvVG9reW8AAAAAAABOQAUAAAAAAAAAAACgKOLr////AgJoaQADAAAA5gAAAAAAAACFY3mFiVI4RA0KGgo="
+      },
+      "expect": {
+        "refused": "r8d_cells"
+      }
+    },
+    {
+      "id": "a-variant-beyond-the-enum",
+      "description": "A variant's position beyond the variants of its enum.",
+      "op": "r8d_read",
+      "input": {
+        "bytes": "iVI4RA0KGgoCAAAADQAAAAVmaWxlcwVTaGFwZQIFZmlsZXMBBVNoYXBlAAR0eXBlAQMGQ2lyY2xlAAEBAXIAAgAAAAZTcXVhcmUAAgVmaWxlcwRTaWRlBUVtcHR5AAAAAAAFZmlsZXMABFNpZGUAAQABBHNpZGUAAgAAAAAAAAAHAAAAAAAA4D95AAAAAAAAABy0m+GJUjhEDQoaCg=="
+      },
+      "expect": {
+        "refused": "r8d_cells"
+      }
+    },
+    {
+      "id": "a-type-beyond-the-declarations",
+      "description": "A `dyn()` value whose type's position is beyond the declarations of the file.",
+      "op": "r8d_read",
+      "input": {
+        "bytes": "iVI4RA0KGgoCAAAADQAAAAAAAAAAAAhABWZpbGVzBkhvbGRlcgIFZmlsZXMABkhvbGRlcgABAAEFbW9kZWwAERUFZmlsZXMFTW9kZWwAAAAAAAVmaWxlcwAGTGluZWFyAAEAAQRjb2VmABACAAAAAAAAAAEIjmxHUAEFAWQAAAAAAAAAJqg/DolSOEQNChoK"
+      },
+      "expect": {
+        "refused": "r8d_cells"
+      }
+    },
+    {
+      "id": "a-declaration-no-value-reaches",
+      "description": "A declaration of the file that no value of the file reaches.",
+      "op": "r8d_read",
+      "input": {
+        "bytes": "iVI4RA0KGgoCAAAADQAAAAVmaWxlcwZIb2xkZXICBWZpbGVzAQVDb2xvcgAEdHlwZQECA1JlZAAABUdyZWVuAAAAAAAFZmlsZXMABkhvbGRlcgABAAEFbW9kZWwAERUFZmlsZXMFTW9kZWwAAAAAAAAAYgAAAAAAAABt9Lm7iVI4RA0KGgo="
+      },
+      "expect": {
+        "refused": "r8d_footer"
+      }
+    },
+    {
+      "id": "bytes-after-the-value",
+      "description": "A description with bytes after the end of its value.",
+      "op": "r8d_read",
+      "input": {
+        "bytes": "iVI4RA0KGgoCAAAADQAAAAVmaWxlcwZIb2xkZXICBWZpbGVzAQVDb2xvcgAEdHlwZQECA1JlZAAABUdyZWVuAAAAAAAFZmlsZXMABkhvbGRlcgABAAEFbW9kZWwAERUFZmlsZXMFTW9kZWwAAAAAAAABAAAAZQAAAAAAAACynHlYiVI4RA0KGgo="
+      },
+      "expect": {
+        "refused": "r8d_footer"
+      }
+    },
+    {
+      "id": "a-host-only-value-present",
+      "description": "A host-only field stated as holding a value.",
+      "op": "r8d_read",
+      "input": {
+        "bytes": "iVI4RA0KGgoCAAAADQAAAAVmaWxlcwNGaXQBBWZpbGVzAANGaXQAAQACBG5hbWUAAwAAA2ZpdAARDwFyAAJsbQAAAAAAAAABbQE6AAAAAAAAAFdbwpyJUjhEDQoaCg=="
+      },
+      "expect": {
+        "refused": "r8d_cells"
+      }
+    },
+    {
+      "id": "a-count-beyond-the-file",
+      "description": "A count of elements beyond the bytes that the description holds.",
+      "op": "r8d_read",
+      "input": {
+        "bytes": "iVI4RA0KGgoCAAAADQAAAAVmaWxlcwVQYXJ0cwIFZmlsZXMABFBhcnQAAQACBWxhYmVsAAMAAARzaXplABEBAAAAAAAABWZpbGVzAAVQYXJ0cwABAAEFaXRlbXMAEBQFZmlsZXMEUGFydAAAAAAAAAB/AWEAAWIAaAAAAAAAAACIBoICiVI4RA0KGgo="
+      },
+      "expect": {
+        "refused": "r8d_footer"
+      }
+    },
+    {
+      "id": "names-of-no-dimension",
+      "description": "A matrix that states names of its dimensions and holds none.",
+      "op": "r8d_read",
+      "input": {
+        "bytes": "iVI4RA0KGgoCAAAADQAAAAEAAAACAAAAAwAAAAQAAAAFZmlsZXMER3JpZAEFZmlsZXMABEdyaWQAAQABAW0ACAEAAAAAAAAAARDuiflyAgIBAAAzAAAAAAAAAB3FWW6JUjhEDQoaCg=="
+      },
+      "expect": {
+        "refused": "r8d_cells"
+      }
+    },
+    {
+      "id": "a-value-too-deep",
+      "description": "A value that nests deeper than 100 levels.",
+      "op": "r8d_read",
+      "input": {
+        "bytes": "iVI4RA0KGgoCAAAADQAAAAVmaWxlcwROb2RlAQVmaWxlcwAETm9kZQABAAEIY2hpbGRyZW4AEBQFZmlsZXMETm9kZQAAAAAAAAABAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEAdwAAAAAAAAD046HziVI4RA0KGgo="
+      },
+      "expect": {
+        "refused": "r8d_cells"
       }
     }
   ]

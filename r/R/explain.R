@@ -101,7 +101,9 @@ explained <- function(plan, x = NULL, functions = NULL) {
 #'   typed function that a `call` stage calls, `calls`, `threads`, `inputs`,
 #'   `status`, and, for the plan of a run that [r8bench()] collects, `t_start`,
 #'   `t_end`, and `busy`, seconds, which are `NA` before a run. `format(plan)`
-#'   gives the lines that `print()` writes, and `format(plan, "mermaid")` the
+#'   gives the lines that `print()` writes: the headline, each stage's engine and
+#'   text in the plan's order, and, for a plan that calls a typed function, what
+#'   the plan does not state; `format(plan, "mermaid")` gives the
 #'   plan's Mermaid flowchart, as one string, in which each stage's class is its
 #'   engine, `rust` or `r`.
 #'

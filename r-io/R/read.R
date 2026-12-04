@@ -34,7 +34,8 @@
 #' levels, which admits no value, and is an error that names the column. A declared
 #' date-time column has the zone of its type, and `""` for an unset or an open zone,
 #' whatever `time_zone` is.
-#' A raven read with an [R8::type_table()] stores the type of each declared column.
+#' A raven read with an [R8::type_table()] stores the type of each declared column,
+#' and each column has the unit and the description that its `column()` states.
 #'
 #' @section Without a type:
 #' With `infer_types = "strict"`, a column has the first of these types that every
@@ -298,7 +299,12 @@ r8read_table <- function(
   out <- if (nominal) {
     do.call(type, read[["columns"]])
   } else {
-    raven_of_read(read[["columns"]], columns[["types"]], verbosity)
+    raven_of_read(
+      read[["columns"]],
+      columns[["types"]],
+      verbosity,
+      columns[["facts"]]
+    )
   }
   if (!is.null(type) && !nominal) {
     R8::r8validate(out, type)
@@ -328,22 +334,32 @@ r8read_table <- function(
 #'
 #' A column that `types` names stores its type, which `R8::r8to_raven()` checks;
 #' another column has the type of its R vector, which for doubles admits `Inf` and
-#' `NaN`.
+#' `NaN`. A column that `facts` names has those facts: the unit and the
+#' description that a declared table type states, or the facts of the column of a
+#' table that `r8set_types()` reads.
 #'
 #' @param columns Named list: The columns.
 #' @param types Optional named list: The declared types of columns.
 #' @param verbosity Integer: As `R8::r8to_raven()` takes it.
+#' @param facts Optional named list: The facts of columns, as `R8::.set_facts()`
+#'   takes them.
 #'
 #' @return A [R8::Raven].
 #'
 #' @keywords internal
 #' @noRd
-raven_of_read <- function(columns, types = NULL, verbosity = 1L) {
-  if (length(types) == 0L) {
-    return(do.call(R8::Raven, columns))
+raven_of_read <- function(columns, types = NULL, verbosity = 1L, facts = NULL) {
+  out <- if (length(types) == 0L) {
+    do.call(R8::Raven, columns)
+  } else {
+    types <- types[intersect(names(types), names(columns))]
+    R8::r8to_raven(list_frame(columns), types = types, verbosity = verbosity)
   }
-  types <- types[intersect(names(types), names(columns))]
-  R8::r8to_raven(list_frame(columns), types = types, verbosity = verbosity)
+  facts <- facts[intersect(names(facts), names(columns))]
+  if (length(facts) > 0L) {
+    out <- R8::.set_facts(out, facts)
+  }
+  out
 } # /R8.io::raven_of_read
 
 

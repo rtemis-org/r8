@@ -342,11 +342,12 @@ fn rows_text(n: u64) -> String {
 }
 
 /// The lines of a report of `rows` rows, the counts `rules`, and the problems
-/// `problems` that it lists: a headline of the rules or checks that hold,
-/// of the type `of` where a type was checked; a line for each rule, those
-/// that do not hold first where there are more than `most`, with what it
-/// found and its first rows; the number of the others; and the number of the
-/// problems listed.
+/// `problems` that it lists: a headline of the rows checked and of the rules or
+/// checks that hold, of the type `of` where a type was checked, `8 rows
+/// checked: 1 of 3 rules holds`; a line for each rule, those that do not hold
+/// first where there are more than `most`, with the rows where it fails or
+/// errs and their first rows, then the rows where it has no answer; the number
+/// of the others; and the number of the problems listed.
 pub fn summary_lines(
     rows: u64,
     of: Option<&str>,
@@ -374,18 +375,18 @@ pub fn summary_lines(
         Some(t) if n > 1 => format!(" of {t}"),
         _ => String::new(),
     };
-    let mut head = if n == 1 {
+    let status_of_all = if n == 1 {
         format!(
-            "The {one} {}",
+            "the {one} {}",
             if held == 1 { "holds" } else { "does not hold" }
         )
     } else if held == n {
         format!(
             "{}{many}{of_type} hold",
             if n == 2 {
-                "Both ".to_string()
+                "both ".to_string()
             } else {
-                format!("All {} ", big(n as u64))
+                format!("all {} ", big(n as u64))
             }
         )
     } else {
@@ -396,7 +397,7 @@ pub fn summary_lines(
             if held == 1 { " holds" } else { " hold" }
         )
     };
-    head.push_str(&format!(" on {}", rows_text(rows)));
+    let head = format!("{} checked: {status_of_all}", rows_text(rows));
     let shown: Vec<usize> = if n > most {
         (0..n).filter(|&k| !holds[k]).take(most).collect()
     } else {
@@ -425,9 +426,8 @@ pub fn summary_lines(
         if parts.is_empty() {
             parts.push("holds".to_string());
         }
-        if r.missing > 0 {
-            parts.push(format!("{} without an answer", rows_text(r.missing)));
-        }
+        // The rows listed are those of the failures and the errors, and follow
+        // them.
         let mut out = parts.join(", ");
         let found: Vec<u64> = at.iter().filter_map(|p| p.row).collect();
         if !found.is_empty() {
@@ -443,6 +443,9 @@ pub fn summary_lines(
                     .join(", "),
                 if failed > 3 { ", ..." } else { "" }
             ));
+        }
+        if r.missing > 0 {
+            out.push_str(&format!(", {} without an answer", rows_text(r.missing)));
         }
         out
     };
@@ -544,7 +547,7 @@ mod summary_tests {
         assert_eq!(
             summary_lines(10, None, &rules, &problems, 20),
             vec![
-                "1 of 2 rules holds on 10 rows",
+                "10 rows checked: 1 of 2 rules holds",
                 "  pos      holds",
                 "  bounded  2 rows fail (rows 3, 1,500)",
                 "  $problems lists 2 problems",
@@ -552,7 +555,54 @@ mod summary_tests {
         );
         assert_eq!(
             summary_lines(1_234_567, Some("demo::T"), &rules[..1], &[], 20),
-            vec!["The check holds on 1,234,567 rows", "  pos  holds"]
+            vec!["1,234,567 rows checked: the check holds", "  pos  holds"]
+        );
+        assert_eq!(
+            summary_lines(10, None, &[count("a", 0), count("b", 0)], &[], 20)[0],
+            "10 rows checked: both rules hold"
+        );
+    }
+
+    /// The rows that a line lists are those where the rule fails or errs, and
+    /// follow them; the rows without an answer come after.
+    #[test]
+    fn the_rows_listed_follow_the_failures() {
+        let rules = [Count {
+            missing: 2,
+            ..count("bp", 2)
+        }];
+        let at = |row| Listed {
+            rule: "bp".into(),
+            message: String::new(),
+            row: Some(row),
+        };
+        assert_eq!(
+            summary_lines(8, None, &rules, &[at(5), at(7)], 20),
+            vec![
+                "8 rows checked: the rule does not hold",
+                "  bp  2 rows fail (rows 5, 7), 2 rows without an answer",
+                "  $problems lists 2 problems",
+            ]
+        );
+        let erring = [Count {
+            errors: 1,
+            missing: 1,
+            ..count("bp", 1)
+        }];
+        assert_eq!(
+            summary_lines(8, None, &erring, &[at(5), at(7)], 20)[1],
+            "  bp  1 row fails, 1 row with an error (rows 5, 7), 1 row without an answer"
+        );
+        let unanswered = [Count {
+            missing: 3,
+            ..count("bp", 0)
+        }];
+        assert_eq!(
+            summary_lines(8, None, &unanswered, &[], 20),
+            vec![
+                "8 rows checked: the rule holds",
+                "  bp  holds, 3 rows without an answer",
+            ]
         );
     }
 }

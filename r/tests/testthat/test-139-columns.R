@@ -177,6 +177,30 @@ test_that("a table that becomes a raven keeps what its columns of doubles admit"
   expect_identical(r8select(w, "a")$a, c(1, Inf, NaN))
 })
 
+test_that("a table type states its columns' facts, which .set_facts() gives a table", {
+  t <- type_table(list(
+    dose = column(type_double(), unit = "mg", description = "Dose."),
+    n = type_integer()
+  ))
+  declared <- list(dose = list(unit = "mg", description = "Dose."))
+  expect_identical(.table_type(t)$facts, declared)
+  r <- .set_facts(Raven(dose = 1.5, n = 1L, s = "a"), declared)
+  expect_identical(r8columns(r)$unit, c("mg", NA, NA))
+  expect_identical(r8columns(r)$description, c("Dose.", NA, NA))
+  expect_identical(.tabular_facts(r), declared)
+  # A column that `facts` does not name keeps its own.
+  u <- .set_facts(
+    r8annotate(Raven(dose = 1.5, n = 1L), unit = c(dose = "g", n = "count")),
+    list(dose = list(unit = "mg"))
+  )
+  expect_identical(r8columns(u)$unit, c("mg", "count"))
+  expect_identical(.tabular_facts(data.frame(a = 1)), list())
+  expect_error(
+    .set_facts(Raven(a = 1), list(b = list(unit = "m"))),
+    class = "r8_error"
+  )
+})
+
 test_that("r8annotate() keeps what a column of doubles admits", {
   w <- r8set(
     Raven(v = c(1, 10)),

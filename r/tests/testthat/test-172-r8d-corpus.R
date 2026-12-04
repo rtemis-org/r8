@@ -5,8 +5,10 @@
 # The cases of the operation `r8d_read` of the conformance corpus
 # (`conformance/r8d/read.json`), which the crate's tests run too: the bytes of a
 # file, read by `r8read()`, refused with the case's code, or read as a value of
-# the case's type, rows, and cells. A source package has no corpus, so the test
-# skips outside the repository. spec: R8/r8d#layout
+# the case's type, which writes again and reads back identical, and of a table,
+# of the case's rows and cells. The types of the corpus are not registered, so
+# each value has the declarations that its file holds. A source package has no
+# corpus, so the test skips outside the repository. spec: R8/r8d#layout
 
 refuses <- function(expr, code) {
   expect_error(expr, class = paste0("r8_error_", code))
@@ -83,7 +85,8 @@ test_that("R reads the files of the corpus as the crate reads them", {
   skip_if(is.null(dir), "the conformance corpus is not in a source package")
   suite <- corpus_suites(dir)[["read.json"]]
   file <- tempfile(fileext = ".r8d")
-  on.exit(unlink(file), add = TRUE)
+  again <- tempfile(fileext = ".r8d")
+  on.exit(unlink(c(file, again)), add = TRUE)
   for (case in suite[["cases"]]) {
     id <- case[["id"]]
     writeBin(corpus_bytes(case[["input"]][["bytes"]]), file)
@@ -95,8 +98,14 @@ test_that("R reads the files of the corpus as the crate reads them", {
     }
     expect_message(v <- r8read(file), "is not registered", fixed = TRUE)
     expect_s3_class(v, expect[["type"]])
-    expect_identical(nrow(v), as.integer(expect[["rows"]]), info = id)
+    r8write(v, again)
+    expect_message(w <- r8read(again), "is not registered", fixed = TRUE)
+    expect_identical(w, v, info = id)
     columns <- expect[["columns"]]
+    if (is.null(columns)) {
+      next
+    }
+    expect_identical(nrow(v), as.integer(expect[["rows"]]), info = id)
     expect_identical(
       names(v),
       as.character(vapply(columns, `[[`, "", "name")),

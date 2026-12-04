@@ -673,3 +673,62 @@ test_that("r8set_types() stores the types of the columns it names", {
   cols <- R8::r8columns(y)
   expect_identical(cols$type[cols$name == "n"], "integer [0, Inf)")
 })
+
+test_that("a read and r8set_types() give each column the facts that its column states", {
+  facts <- function(x) {
+    cols <- R8::r8columns(x)
+    cols[order(cols$name), c("name", "unit", "description")]
+  }
+  t <- R8::type_table(
+    list(
+      dose = R8::column(R8::type_double(), unit = "mg", description = "Dose."),
+      n = R8::type_integer()
+    ),
+    open = TRUE
+  )
+  x <- r8read_table(file_of("dose,n,s", "1.5,1,a"), t, verbosity = 0L)
+  expect_identical(facts(x)$unit, c("mg", NA, NA))
+  expect_identical(facts(x)$description, c("Dose.", NA, NA))
+  # A column that the file lacks has none.
+  t2 <- R8::type_table(
+    list(
+      n = R8::type_integer(),
+      w = R8::column(
+        R8::type_option(R8::type_double()),
+        unit = "kg",
+        required = FALSE
+      )
+    )
+  )
+  expect_identical(
+    R8::r8columns(r8read_table(file_of("n", "1"), t2, verbosity = 0L))$unit,
+    NA_character_
+  )
+  # The schema of a raven reads its file back with its units.
+  r <- R8::r8annotate(
+    R8::Raven(age = c(40L, 52L), sbp = c(120, NA)),
+    unit = c(age = "year", sbp = "mmHg")
+  )
+  f <- tempfile(fileext = ".csv")
+  on.exit(unlink(f), add = TRUE)
+  r8write_table(r, f)
+  back <- r8read_table(f, R8::r8schema(r), verbosity = 0L)
+  expect_identical(R8::r8columns(back)$unit, c("year", "mmHg"))
+  # r8set_types() keeps the facts of each column, and a column() of `types`
+  # gives its own.
+  y <- r8set_types(
+    R8::r8annotate(
+      R8::Raven(dose = c("1.5", "2"), n = c("1", "2")),
+      unit = c(dose = "g", n = "count"),
+      description = c(n = "Doses.")
+    ),
+    list(
+      dose = R8::column(R8::type_double(), unit = "mg"),
+      n = R8::type_integer()
+    ),
+    verbosity = 0L
+  )
+  expect_identical(R8::r8columns(y)$unit, c("mg", "count"))
+  expect_identical(R8::r8columns(y)$description, c(NA, "Doses."))
+  expect_identical(y$dose, c(1.5, 2))
+})

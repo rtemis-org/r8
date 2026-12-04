@@ -113,7 +113,7 @@ pub fn read_declaration_record(
             return Err(DeclarationRecordError::Twice(q));
         }
     }
-    if crate::canonical::reached(ty, &out) != n {
+    if crate::canonical::reached(std::slice::from_ref(ty), &out) != n {
         return Err(DeclarationRecordError::Unreached(ty.to_string()));
     }
     if crate::canonical::declaration_hash(ty, &out) != hash {

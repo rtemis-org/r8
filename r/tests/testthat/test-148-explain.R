@@ -231,7 +231,20 @@ test_that("a plan writes its Mermaid flowchart", {
     paste0("<r8 plan> ", plan$headline)
   )
   expect_true(any(grepl("r8rust_signature(spread)", out, fixed = TRUE)))
+  expect_match(out[[length(out)]], "The plan does not state", fixed = TRUE)
   expect_identical(format(plan), out)
+})
+
+test_that("a plan prints each stage after the headline, the call's node", {
+  m <- Raven(g = c("a", "b", "a"), v = c(1, 2, 3))
+  plan <- r8explain(r8summarize(m, list(n = calc(n())), by = "g"))
+  out <- format(plan)
+  expect_identical(out[[1L]], paste0("<r8 plan> ", plan$headline))
+  stages <- as.data.frame(plan)
+  expect_identical(length(out), nrow(stages) + 1L)
+  expect_identical(out[[2L]], "  R     check")
+  # A plan that calls no typed function has no body to state.
+  expect_false(any(grepl("does not state", out, fixed = TRUE)))
 })
 
 test_that("r8explain() refuses what it cannot explain, and raises the call's errors", {

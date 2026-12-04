@@ -49,6 +49,8 @@ test_that("Rust-stored values read, change, persist, and cross workers", {
       "cat('set_error', e, '\\n')",
       "x <- unserialize(serialize(s, NULL))",
       "cat('serialize', grepl('r8 rust-stored', inspect(x)), R8::r8equal(x, s), '\\n')",
+      "r8d <- tempfile(fileext = '.r8d'); R8::r8write(s, r8d); d <- R8::r8read(r8d, verbosity = 0L); unlink(r8d)",
+      "cat('r8d', grepl('r8 rust-stored', inspect(d)), R8::r8equal(d, s), identical(d$values, s$values), '\\n')",
       "# Inside base R's wrapper, which R puts around a copy of 64 or more fields.",
       "ws <- .Internal(wrap_meta(s, NA_integer_, 0L))",
       "cat('wrapped', grepl('wrapper', inspect(ws)), ws$name, R8::r8equal(ws, s), R8::r8hash(ws) == R8::r8hash(s), R8::r8size(ws) == R8::r8size(s), '\\n')",
@@ -62,7 +64,7 @@ test_that("Rust-stored values read, change, persist, and cross workers", {
       "invisible(y$name); invisible(y$values)",
       "cat('str', utils::capture.output(str(y))[1], '\\n')",
       "rm(y)",
-      "rm(s, u, v, w, r, t, x, b, big, ws); invisible(gc()); invisible(gc())",
+      "rm(s, u, v, w, r, t, x, b, big, ws, d); invisible(gc()); invisible(gc())",
       "live <- function() R8:::r8_rust_stored_memory()[1]",
       "cat('dropped', live(), '\\n')",
       "peak <- 0",
@@ -84,6 +86,7 @@ test_that("Rust-stored values read, change, persist, and cross workers", {
   expect_true("set b a 1 2 3 " %in% out, info = info)
   expect_true("set_error r_type " %in% out, info = info)
   expect_true("serialize TRUE TRUE " %in% out, info = info)
+  expect_true("r8d TRUE TRUE TRUE " %in% out, info = info)
   expect_true("wrapped TRUE a TRUE TRUE TRUE " %in% out, info = info)
   expect_true("wrapped_set TRUE w 1 2 3 " %in% out, info = info)
   expect_true("size TRUE " %in% out, info = info)
@@ -164,6 +167,9 @@ test_that("Rust-stored enums construct, read, change, persist, and cross workers
       "cat('json', rust_stored(r), R8::r8equal(r, c1), '\\n')",
       "u <- unserialize(serialize(f, NULL)); v <- unserialize(serialize(l, NULL))",
       "cat('serialize', rust_stored(u), R8::r8equal(u, f), rust_stored(v), R8::r8variant(v), '\\n')",
+      "r8d <- tempfile(fileext = '.r8d'); read <- function(x) { R8::r8write(x, r8d); R8::r8read(r8d, verbosity = 0L) }",
+      "d <- lapply(list(k, f, l, c1), read); unlink(r8d)",
+      "cat('r8d', vapply(d, rust_stored, TRUE), unlist(Map(R8::r8equal, d, list(k, f, l, c1))), vapply(d, R8::r8variant, ''), '\\n')",
       "cat('hash', R8::r8hash(k) == R8::r8hash(Resampler@KFold(k = 5L, seed = 1L)), '\\n')",
       "e <- tryCatch(Resampler@KFold(k = 'a', seed = 1L), error = function(e) 'r_type')",
       "cat('invalid', e, '\\n')",
@@ -188,6 +194,11 @@ test_that("Rust-stored enums construct, read, change, persist, and cross workers
   expect_true("variant_field no_field " %in% out, info = info)
   expect_true("json TRUE TRUE " %in% out, info = info)
   expect_true("serialize TRUE TRUE TRUE Loocv " %in% out, info = info)
+  expect_true(
+    "r8d TRUE TRUE TRUE TRUE TRUE TRUE TRUE TRUE KFold Fixed Loocv Custom " %in%
+      out,
+    info = info
+  )
   expect_true("hash TRUE " %in% out, info = info)
   expect_true("invalid r_type " %in% out, info = info)
   # A session that reads the values before loading the codec's package, and

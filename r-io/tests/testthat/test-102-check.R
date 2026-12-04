@@ -123,7 +123,11 @@ test_that("a report prints what holds, what does not read, and what was recoded"
     expect_match(text, part, fixed = TRUE)
   }
   good <- format(r8check_file(file_of(labs_lines[1:2]), T))
-  expect_match(paste(good, collapse = "\n"), "All 6 checks", fixed = TRUE)
+  expect_match(
+    paste(good, collapse = "\n"),
+    "checked: all 6 checks",
+    fixed = TRUE
+  )
   # Lines of another width are left out, and said.
   r <- r8check_file(file_of(labs_lines[1:2], "1,2", "3"), T)
   expect_identical(as.list(r$lines), list(line = c(3, 4), cells = c(2L, 1L)))

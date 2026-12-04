@@ -463,7 +463,9 @@ impl Refusal for WrongKind {
         let what = match self.received.object {
             // "A table" names a data frame and an R8 table alike: the class
             // and the size tell them apart.
-            Object::Other | Object::Null | Object::Table => self.received.words(s),
+            Object::Other | Object::Null | Object::Table | Object::Expression => {
+                self.received.words(s)
+            }
             _ if noun == self.takes.noun() => self.received.words(s),
             // An R8 table of a named type, for a raven: its type and its size.
             Object::Value if matches!(self.takes, Takes::Raven) && self.received.rows.is_some() => {

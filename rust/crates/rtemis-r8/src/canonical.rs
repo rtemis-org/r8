@@ -329,28 +329,42 @@ pub fn declaration_hash(ty: &QualifiedName, lookup: &dyn TypeLookup) -> String {
 /// type that it reaches, stripped as [`declaration_hash`] strips them, each
 /// with its qualified name, in the order of the qualified names' text. A
 /// reached type outside the lookup, which maps to `null` in the hashed text,
-/// has no entry. [`declaration_record`] encodes them, and the footer of a
-/// `.r8d` file holds them ([`crate::r8d`]).
+/// has no entry. [`declaration_record`] encodes them.
 /// spec: R8/class-system#values-in-r
 pub fn declaration_types(
     ty: &QualifiedName,
     lookup: &dyn TypeLookup,
 ) -> Vec<(QualifiedName, TypeDef)> {
+    declaration_types_of(std::slice::from_ref(ty), lookup)
+}
+
+/// The declarations of the types `roots` and of every named type that they
+/// reach, as [`declaration_types`] gives them for one type, each once. The
+/// footer of a `.r8d` file holds those of its value's type and of the
+/// concrete type of each `dyn()` and `type_subtype()` value it holds
+/// ([`crate::r8d`]).
+/// spec: R8/r8d#layout
+pub fn declaration_types_of(
+    roots: &[QualifiedName],
+    lookup: &dyn TypeLookup,
+) -> Vec<(QualifiedName, TypeDef)> {
     let mut seen: std::collections::BTreeMap<String, Option<(QualifiedName, TypeDef)>> =
         std::collections::BTreeMap::new();
-    walk(ty, lookup, &mut |q, def| {
-        let key = q.to_string();
-        if seen.contains_key(&key) {
-            return false;
-        }
-        let def = def.map(|def| {
-            let mut def = def.clone();
-            strip(&mut def);
-            (q.clone(), def)
+    for ty in roots {
+        walk(ty, lookup, &mut |q, def| {
+            let key = q.to_string();
+            if seen.contains_key(&key) {
+                return false;
+            }
+            let def = def.map(|def| {
+                let mut def = def.clone();
+                strip(&mut def);
+                (q.clone(), def)
+            });
+            seen.insert(key, def);
+            true
         });
-        seen.insert(key, def);
-        true
-    });
+    }
     seen.into_values().flatten().collect()
 }
 
@@ -368,18 +382,20 @@ pub fn declaration_record(ty: &QualifiedName, lookup: &dyn TypeLookup) -> Vec<u8
     )
 }
 
-/// The number of declarations of `ty` and of the named types that it reaches
-/// that `lookup` holds.
-pub(crate) fn reached(ty: &QualifiedName, lookup: &dyn TypeLookup) -> usize {
+/// The number of declarations of the types `roots` and of the named types
+/// that they reach that `lookup` holds, each counted once.
+pub(crate) fn reached(roots: &[QualifiedName], lookup: &dyn TypeLookup) -> usize {
     let mut seen = std::collections::BTreeSet::new();
     let mut found = 0;
-    walk(ty, lookup, &mut |q, def| {
-        if !seen.insert(q.to_string()) {
-            return false;
-        }
-        found += usize::from(def.is_some());
-        true
-    });
+    for ty in roots {
+        walk(ty, lookup, &mut |q, def| {
+            if !seen.insert(q.to_string()) {
+                return false;
+            }
+            found += usize::from(def.is_some());
+            true
+        });
+    }
     found
 }
 

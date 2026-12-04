@@ -338,6 +338,63 @@ tabular_impl <- function(x) {
 } # /R8::.tabular_columns
 
 
+# %% .tabular_facts ----
+#' The facts of the columns of a value that gives named columns
+#'
+#' For packages built on R8 that make a table of the columns of another, such as
+#' R8.io's `r8set_types()`: the facts of each column of an R8 table that has
+#' facts, its unit, description, `of`, and `source_name` ([r8columns()]), declared
+#' or its own; a value of another class has none.
+#'
+#' @param x A value of `type_dyn(Tabular)`.
+#' @param arg Character: The argument, for messages.
+#'
+#' @return Named list: For each column that has facts, by name, a named list of
+#'   its facts, as [.set_facts()] takes them.
+#'
+#' @examples
+#' r <- r8annotate(Raven(age = c(40L, 52L), id = 1:2), unit = c(age = "year"))
+#' .tabular_facts(r)
+#'
+#' @keywords internal
+#' @export
+.tabular_facts <- function(x, arg = "x") {
+  tabular_value(x, arg)[["facts"]] %||% list()
+} # /R8::.tabular_facts
+
+
+# %% .set_facts ----
+#' A table with the facts of its columns
+#'
+#' For packages built on R8 that make a table of data of another form, such as
+#' R8.io's readers: the table `x` in which each column that `facts` names has
+#' those facts in place of its own, and every other column keeps its own.
+#'
+#' @param x A value of a table.
+#' @param facts Named list: For each column, by name, a named list of its facts,
+#'   `unit`, `description`, `of`, and `source_name`, each one string, as
+#'   [.tabular_facts()] and [.table_type()] give them.
+#'
+#' @return A value of the type of `x`; a column that `x` lacks, or a fact of a
+#'   column that its type declares, raises the error of [r8annotate()].
+#'
+#' @examples
+#' r <- Raven(age = c(40L, 52L), id = 1:2)
+#' r8columns(.set_facts(r, list(age = list(unit = "year"))))
+#'
+#' @keywords internal
+#' @export
+.set_facts <- function(x, facts) {
+  check_table(x)
+  held <- r8_table_facts(x) %||% list()
+  held[names(facts)] <- facts
+  held <- lapply(held[lengths(held) > 0L], facts_in_order)
+  # The columns in the table's order, as r8annotate() sets them.
+  held <- held[order(match(names(held), names(x)))]
+  table_result(r8_table_set_facts(x, if (length(held) > 0L) held), x)
+} # /R8::.set_facts
+
+
 # %% tabular_value ----
 #' The columns of a value that gives named columns
 #'
@@ -1117,7 +1174,7 @@ index_value <- function(value, x, e, env, form) {
         by_name = if (!identical(form, "rule")) {
           sprintf(form, paste0("\"", lost, "\"", collapse = ", "))
         },
-        received = lost[[1L]]
+        received = e
       )
     }
   )
@@ -1159,7 +1216,7 @@ columns_hint <- function(cond, e, x, env, arg) {
     "index_reads_column",
     name = lost[[1L]],
     by_name = sprintf("c(%s)", paste0("\"", lost, "\"", collapse = ", ")),
-    received = lost[[1L]]
+    received = e
   )
 } # /R8::columns_hint
 

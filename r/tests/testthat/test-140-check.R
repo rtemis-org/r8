@@ -248,7 +248,7 @@ test_that("r8check() holds data against the columns and the rules of a type", {
   )
   expect_match(
     format(r8check(v, V)),
-    "All 7 checks of chk1::Visits hold",
+    "1 row checked: all 7 checks of chk1::Visits hold",
     all = FALSE
   )
   # A field's type.
@@ -360,8 +360,8 @@ test_that("a report prints what holds and what does not", {
   expect_identical(
     shown(rules[c("pressures", "mean_age", "typo")]),
     c(
-      "1 of 3 rules holds on 5 rows",
-      "  pressures  1 row fails, 1 row without an answer (row 2)",
+      "5 rows checked: 1 of 3 rules holds",
+      "  pressures  1 row fails (row 2), 1 row without an answer",
       "  mean_age   holds",
       "  typo       is not checked: `agee` is not a column of the table; the nearest column is `age`",
       "  $problems lists 2 problems"
@@ -369,9 +369,12 @@ test_that("a report prints what holds and what does not", {
   )
   expect_identical(
     shown(list(a = rule(dbp >= 0), b = rule(id > 0))),
-    c("Both rules hold on 5 rows", "  a  holds", "  b  holds")
+    c("5 rows checked: both rules hold", "  a  holds", "  b  holds")
   )
-  expect_identical(shown(list(rule(id > 0)))[[1L]], "The rule holds on 5 rows")
+  expect_identical(
+    shown(list(rule(id > 0)))[[1L]],
+    "5 rows checked: the rule holds"
+  )
   many <- lapply(1:30, function(k) rule(id > val(k)))
   expect_match(shown(many), "and 10 more that do not hold", all = FALSE)
 })
@@ -390,7 +393,7 @@ test_that("r8validate() requires what r8check() reports", {
   expect_s3_class(e, "r8_value_error")
   expect_match(
     conditionMessage(e),
-    "`x` breaks its type or its rules. [report_invalid]\n1 of 2 rules holds on 5 rows",
+    "`x` breaks its type or its rules. [report_invalid]\n5 rows checked: 1 of 2 rules holds",
     fixed = TRUE
   )
   expect_match(conditionMessage(e), "adult .* 1 row fails")

@@ -1,0 +1,367 @@
+# test-173-r8d-values.R
+# ::R8::
+# 2026- EDG rtemis.org
+
+# The R8 data file, `.r8d`, of a value of a struct or an enum: `r8write()` and
+# `r8read()` of every field type. spec: R8/r8d#files
+
+refuses <- function(expr, code) {
+  expect_error(expr, class = paste0("r8_error_", code))
+}
+
+# `x` written to `file`, and the value read back, the message of the read
+# checked.
+round_trip <- function(x, file) {
+  r8write(x, file)
+  expect_message(y <- r8read(file), "Read ", fixed = TRUE)
+  y
+}
+
+# The bytes of the file `file`.
+file_bytes <- function(file) {
+  readBin(file, "raw", file.size(file))
+}
+
+# The types of the namespace `ns`: an enum of each kind of variant, a struct,
+# and a struct of every field type.
+every_field_types <- function(ns) {
+  declare_in(ns, {
+    Inner <- new_struct("Inner", fields = list(a = type_double()))
+    Figure <- new_enum(
+      "Figure",
+      variants = list(
+        Circle = variant(fields = list(r = type_double())),
+        Boxed = variant(of = Inner),
+        Square = variant()
+      )
+    )
+    Every <- new_struct(
+      "Every",
+      fields = list(
+        l = type_logical(),
+        i = type_integer(),
+        d = type_double(infinite = TRUE),
+        s = type_character(),
+        dt = type_date(),
+        t = type_posixct(zone = "UTC"),
+        to = type_posixct_open(),
+        cv = type_civil_datetime(),
+        f = type_factor(levels = c("lo", "hi")),
+        fd = type_factor_open(),
+        m = type_matrix(type_option(type_double())),
+        a = type_array(type_integer()),
+        v = type_vec(type_option(type_integer())),
+        vs = type_vec(type_character()),
+        hm = type_btree_map(type_double()),
+        hv = type_btree_map(type_vec(type_integer())),
+        om = type_index_map(type_character()),
+        j = type_json(),
+        b = type_raw(),
+        fig = field(Figure),
+        figs = type_vec(Figure),
+        inner = field(Inner),
+        inners = type_vec(Inner),
+        opt = type_option(type_double()),
+        tb = type_table(
+          list(
+            id = column(type_character(), unique = TRUE),
+            n = type_option(type_integer())
+          ),
+          open = TRUE
+        )
+      )
+    )
+    environment()
+  })
+}
+
+# A value of `Every` of the types `e`, with missing elements and empty
+# vectors.
+every_field <- function(e) {
+  e$Every(
+    l = TRUE,
+    i = -3L,
+    d = -Inf,
+    s = "\u00e9t\u00e9",
+    dt = as.Date(19782),
+    t = as.POSIXct(1.5, tz = "UTC"),
+    to = as.POSIXct(100, tz = "Asia/Tokyo"),
+    cv = r8as_civil("2024-01-01 10:00:00.25"),
+    f = factor(c("hi", "lo", "hi"), levels = c("lo", "hi")),
+    fd = factor(c("b", "a", "b")),
+    m = matrix(c(1, NA, 3, 4), 2, dimnames = list(c("r1", "r2"), NULL)),
+    a = array(1:8, c(2L, 2L, 2L)),
+    v = c(1L, NA, 3L),
+    vs = character(0),
+    hm = c(a = 1, b = 2),
+    hv = list(a = 1:2, b = integer(0)),
+    om = list(z = "first", a = "second"),
+    j = list(
+      k = list(1, "two", NULL),
+      empty = stats::setNames(list(), character(0))
+    ),
+    b = as.raw(c(0, 1, 250)),
+    fig = e$Figure@Circle(r = 2),
+    figs = list(e$Figure@Square, e$Figure@Boxed(a = 1), e$Figure@Circle(r = 0)),
+    inner = e$Inner(a = 1),
+    inners = list(e$Inner(a = 1), e$Inner(a = 2)),
+    opt = NULL,
+    tb = data.frame(id = c("a", "b"), n = c(1L, NA), score = c(0.5, 0.9))
+  )
+}
+
+# The types of the namespace `ns`: a trait and its implementors, a struct
+# and a struct that extends it, and a struct of fields of type_dyn() and
+# type_subtype().
+dyn_field_types <- function(ns) {
+  declare_in(ns, {
+    Model <- new_trait(
+      "Model",
+      methods = list(label = trait_method(params(x)))
+    )
+    Linear <- new_struct(
+      "Linear",
+      fields = list(coef = type_vec(type_double()))
+    )
+    Color <- new_enum(
+      "Color",
+      variants = list(Red = variant(), Blue = variant())
+    )
+    impl(Model, Linear, methods = list(label = function(x) "linear"))
+    impl(Model, Color, methods = list(label = function(x) "color"))
+    Base <- new_struct("Base", fields = list(a = type_double()))
+    Derived <- new_struct(
+      "Derived",
+      fields = list(b = type_double()),
+      extends = Base
+    )
+    Holder <- new_struct(
+      "Holder",
+      fields = list(
+        model = type_option(type_dyn(Model)),
+        models = type_vec(type_dyn(Model)),
+        base = type_subtype(Base)
+      )
+    )
+    environment()
+  })
+}
+
+test_that("a struct of every field type reads back identical, and writes again as the same bytes", {
+  file <- tempfile(fileext = ".r8d")
+  again <- tempfile(fileext = ".r8d")
+  on.exit(unlink(c(file, again)), add = TRUE)
+  x <- every_field(every_field_types("r8d_every"))
+  y <- round_trip(x, file)
+  expect_identical(y, x)
+  r8write(y, again)
+  expect_identical(file_bytes(again), file_bytes(file))
+})
+
+test_that("an enum value at the root reads back identical, of each kind of variant", {
+  file <- tempfile(fileext = ".r8d")
+  on.exit(unlink(file), add = TRUE)
+  e <- every_field_types("r8d_enum")
+  for (x in list(
+    e$Figure@Square,
+    e$Figure@Circle(r = 1),
+    e$Figure@Boxed(a = 2)
+  )) {
+    y <- round_trip(x, file)
+    expect_identical(y, x)
+    expect_identical(r8variant(y), r8variant(x))
+  }
+})
+
+test_that("type_dyn() and type_subtype() values read back with their types", {
+  file <- tempfile(fileext = ".r8d")
+  on.exit(unlink(file), add = TRUE)
+  e <- dyn_field_types("r8d_dyn")
+  x <- e$Holder(
+    model = e$Color@Blue,
+    models = list(e$Linear(coef = c(1, -2)), e$Color@Red),
+    base = e$Derived(a = 1, b = 2)
+  )
+  y <- round_trip(x, file)
+  expect_identical(y, x)
+  expect_s3_class(y$base, "r8d_dyn::Derived")
+  expect_s3_class(y$models[[1]], "r8d_dyn::Linear")
+  y <- round_trip(e$Holder(models = list(), base = e$Base(a = 0)), file)
+  expect_null(y$model)
+  expect_identical(y$models, list())
+})
+
+test_that("a sparse matrix reads back as the same dgCMatrix", {
+  skip_if_not_installed("Matrix")
+  file <- tempfile(fileext = ".r8d")
+  on.exit(unlink(file), add = TRUE)
+  Counts <- declare_in(
+    "r8d_sparse",
+    new_struct("Counts", fields = list(x = type_sparse_matrix()))
+  )
+  m <- getExportedValue("Matrix", "sparseMatrix")(
+    i = c(1L, 3L, 2L),
+    j = c(1L, 1L, 2L),
+    x = c(1.5, 2, 3),
+    dims = c(3L, 2L)
+  )
+  x <- Counts(x = m)
+  y <- round_trip(x, file)
+  expect_identical(y, x)
+  expect_s4_class(y$x, "dgCMatrix")
+})
+
+test_that("r8read() refuses columns of a file that holds no table, and suggests the whole value", {
+  file <- tempfile(fileext = ".r8d")
+  on.exit(unlink(file), add = TRUE)
+  e <- every_field_types("r8d_columns")
+  r8write(e$Inner(a = 1), file)
+  e <- refuses(r8read(file, columns = "a"), "columns_of_no_table")
+  expect_match(
+    conditionMessage(e),
+    "`columns` chooses columns of a table, and `file` holds a value of `r8d_columns::Inner`.",
+    fixed = TRUE
+  )
+  expect_match(conditionMessage(e), "r8read(file = file)", fixed = TRUE)
+})
+
+scenario(
+  "C10",
+  "a value of a struct written as an R8 data file reads back the same",
+  situation = "A user saves a value of a package's struct, which holds scalars, vectors, maps, matrices, enum values, nested structs, JSON, and a table, with `r8write()`, and reads it in a later session with `r8read()`.",
+  risk = "A field comes back of another class or storage, a map in another order, a matrix without its names, or a nested value or an enum value without its type or its variant.",
+  result = "The value reads back `identical()` to the value written, and a file written again from it holds the same bytes.",
+  code = {
+    file <- tempfile(fileext = ".r8d")
+    on.exit(unlink(file), add = TRUE)
+    x <- every_field(every_field_types("r8d_saved"))
+    r8write(x, file)
+    expect_message(y <- r8read(file), "as r8d_saved::Every", fixed = TRUE)
+    for (n in names(x)) {
+      expect_identical(y[[n]], x[[n]], info = n)
+    }
+    expect_identical(y, x)
+  }
+)
+
+scenario(
+  "C11",
+  "a struct written under an earlier declaration reads as a value made under it",
+  situation = "A user writes a value of a package's struct with `r8write()`; the package then adds an optional field to the struct, and the user reads the file.",
+  risk = "The fields are read under the new declaration, which they were not written under, and a value without the new field passes as one of the new struct.",
+  result = "The value is made under the declaration that the file holds, as `readRDS()` gives a saved value; the message of the read says so, and `r8update()` converts it.",
+  code = {
+    declare_fit <- function(extra) {
+      declare_in("r8d_fit", {
+        new_struct(
+          "Fit",
+          fields = c(list(coef = type_vec(type_double())), extra)
+        )
+      })
+    }
+    Fit <- declare_fit(list())
+    file <- tempfile(fileext = ".r8d")
+    on.exit(unlink(file), add = TRUE)
+    r8write(Fit(coef = c(1, 2)), file)
+    declare_fit(list(note = type_option(type_character())))
+    expect_message(
+      v <- r8read(file),
+      "`note` was added as an optional field; r8update() gives its value under the registered one",
+      fixed = TRUE
+    )
+    u <- r8update(v)
+    expect_identical(u$coef, c(1, 2))
+    expect_null(u$note)
+  }
+)
+
+scenario(
+  "C12",
+  "values of types that two files declare differently read and write again, whichever file was read first",
+  situation = "A user reads two `.r8d` files written under two declarations of a package's enum, each holding its value in a `type_dyn()` field, while the session holds a third declaration, and writes each value again.",
+  risk = "The second value is written under the declarations of the first file read, and its enum value is refused or written under the other declaration's variants.",
+  result = "Each value is made under the declarations of its own file, and writes again and reads back `identical()` to the value read.",
+  code = {
+    declare_colors <- function(colors, extra = list()) {
+      declare_in("r8d_two", {
+        Model <- new_trait(
+          "Model",
+          methods = list(label = trait_method(params(x)))
+        )
+        Color <- new_enum(
+          "Color",
+          variants = stats::setNames(
+            lapply(colors, function(c) variant()),
+            colors
+          )
+        )
+        impl(Model, Color, methods = list(label = function(x) "color"))
+        Holder <- new_struct(
+          "Holder",
+          fields = c(list(models = type_vec(type_dyn(Model))), extra)
+        )
+        environment()
+      })
+    }
+    files <- replicate(3L, tempfile(fileext = ".r8d"))
+    on.exit(unlink(files), add = TRUE)
+    e <- declare_colors(c("Red", "Blue"))
+    r8write(e$Holder(models = list(e$Color@Blue)), files[[1L]])
+    e <- declare_colors(c("Red", "Green"))
+    r8write(e$Holder(models = list(e$Color@Green)), files[[2L]])
+    declare_colors("Red", list(n = type_option(type_integer())))
+    expect_message(
+      first <- r8read(files[[1L]]),
+      "made under another declaration"
+    )
+    expect_message(
+      second <- r8read(files[[2L]]),
+      "made under another declaration"
+    )
+    expect_identical(r8variant(second$models[[1L]]), "Green")
+    r8write(second, files[[3L]])
+    expect_message(
+      again <- r8read(files[[3L]]),
+      "made under another declaration"
+    )
+    expect_identical(again, second)
+    r8write(first, files[[3L]])
+    expect_message(
+      again <- r8read(files[[3L]]),
+      "made under another declaration"
+    )
+    expect_identical(again, first)
+  }
+)
+
+scenario(
+  "F33",
+  "a value in a host-only field is refused by r8write(), which writes no file",
+  situation = "A user writes a value of a struct whose host-only field holds a fitted model with `r8write()`.",
+  risk = "The file is written without the model, and a later read gives a value that lacks it without a word.",
+  result = "The write is refused with an error that names the field and suggests `r8write_rds()`, which keeps the model, or the value with the field absent, which writes; no file is written.",
+  code = {
+    Fit <- declare_in("r8d_host", {
+      new_struct(
+        "Fit",
+        fields = list(
+          n = type_integer(),
+          model = field(type_option(host_class("lm")), context = TRUE)
+        )
+      )
+    })
+    file <- tempfile(fileext = ".r8d")
+    on.exit(unlink(file), add = TRUE)
+    fit <- stats::lm(dist ~ speed, data = datasets::cars)
+    e <- refuses(r8write(Fit(n = 1L, model = fit), file), "r8d_host_only")
+    expect_match(conditionMessage(e), "`/model`", fixed = TRUE)
+    expect_match(
+      conditionMessage(e),
+      "r8write_rds(x, file = file)",
+      fixed = TRUE
+    )
+    expect_false(file.exists(file))
+    x <- Fit(n = 1L)
+    expect_identical(round_trip(x, file), x)
+  }
+)

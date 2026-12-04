@@ -3,48 +3,55 @@
 \name{r8write}
 \alias{r8write}
 \alias{r8read}
-\title{Write and read a table as an R8 data file}
+\title{Write and read an R8 value as an R8 data file}
 \usage{
 r8write(x, file)
 
 r8read(file, columns = NULL, verbosity = 1L)
 }
 \arguments{
-\item{x}{An R8 table: a raven or a value of a table type.}
+\item{x}{An R8 value: a raven, or a value of a struct, an enum, or a table
+type.}
 
 \item{file}{Character: The path of the file.}
 
-\item{columns}{Optional Character: The columns to read, by name, each once;
-\code{NULL} reads every column.}
+\item{columns}{Optional Character: The columns of a table to read, by name,
+each once; \code{NULL} reads every column. A file of a value of another type
+refuses \code{columns}.}
 
 \item{verbosity}{Integer [0, Inf): 0 writes no message; 1 the message of the
 read, and the rules that a read of some columns leaves.}
 }
 \value{
-\code{r8write()}: \code{file}, invisibly. \code{r8read()}: The table. A file that is
-damaged, of another format, or of a value that its declarations refuse
+\code{r8write()}: \code{file}, invisibly. \code{r8read()}: The value. A file that
+is damaged, of another format, or of a value that its declarations refuse
 raises \code{r8_file_error}.
 }
 \description{
-\code{r8write()} writes an R8 table as an R8 data file, \code{.r8d}, and \code{r8read()}
-reads it back: the value's type, the declarations it was made under, its
-metadata, and its cells. Each column reads back \code{identical()} to the column
-written, and the value has the type, the column types, the facts, and the
-rules of the value written.
+\code{r8write()} writes an R8 value as an R8 data file, \code{.r8d}, and \code{r8read()}
+reads it back: the value's type, the declarations it was made under, and
+its fields. A value of a struct, an enum, or a table type reads back with
+the type and the fields of the value written, and a table with its column
+types, its facts, and its rules. Each vector, matrix, array, map, and
+column reads back \code{identical()} to the one written; a \code{type_json()} value
+reads back equal under \code{\link[=r8equal]{r8equal()}}, with each JSON array as a list.
 }
 \details{
-A file holds the declarations of the value's type. \code{r8read()} gives a value
-of the registered declaration where the file's declaration is the same, and
-otherwise a value made under the file's declaration, as \code{readRDS()} gives a
-saved value; \code{\link[=r8update]{r8update()}} converts it to the registered declaration, and the
-message of the read names it. A read of some columns, \code{columns}, gives the
-value that \code{\link[=r8select]{r8select()}} gives of the whole value, and reads the cells of
-those columns alone.
+A file holds the declarations of the value's type and of the type of each
+\code{type_dyn()} and \code{type_subtype()} value that it holds. \code{r8read()} gives a
+value of the registered declarations where the file's declarations of those
+types are the same, and otherwise a value made under the file's
+declarations, as \code{readRDS()} gives a saved value; \code{\link[=r8update]{r8update()}} converts it
+to the registered declarations, and the message of the read names them. A
+read of some columns of a table, \code{columns}, gives the value that
+\code{\link[=r8select]{r8select()}} gives of the whole value, and reads the cells of those columns
+alone.
 
-A file holds a checksum of each column's cells and of its footer, which a
-read checks. A write writes a new file in the directory of \code{file}, which
-then replaces any file of that name, so that a failed write leaves \code{file}
-as it was.
+A file holds no value of a host-only field: \code{r8write()} refuses a value
+that holds one, and \code{\link[=r8write_rds]{r8write_rds()}} writes it. A file holds a checksum of
+each buffer of cells and of its footer, which a read checks. A write writes
+a new file in the directory of \code{file}, which then replaces any file of that
+name, so that a failed write leaves \code{file} as it was.
 }
 \examples{
 x <- r8to_raven(data.frame(id = 1:3, dose = c(2.5, NA, 4)))

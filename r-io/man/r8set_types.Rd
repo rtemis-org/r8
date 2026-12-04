@@ -39,7 +39,9 @@ of text are read.}
 it decided.}
 }
 \value{
-An \link[R8:Raven]{R8::Raven}, whose columns of \code{types} store their types; raises
+An \link[R8:Raven]{R8::Raven}, whose columns of \code{types} store their types and the unit
+and the description that a \code{column()} of \code{types} states, and whose other
+columns keep their facts (\code{\link[R8:r8columns]{R8::r8columns()}}); raises
 \code{r8_value_error} where a text does not read or a column does not satisfy its type,
 and \code{r8_argument_error} for a factor of no levels.
 }

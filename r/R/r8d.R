@@ -3,32 +3,38 @@
 # 2026- EDG rtemis.org
 
 # %% r8write ----
-#' Write and read a table as an R8 data file
+#' Write and read an R8 value as an R8 data file
 #'
-#' `r8write()` writes an R8 table as an R8 data file, `.r8d`, and `r8read()`
-#' reads it back: the value's type, the declarations it was made under, its
-#' metadata, and its cells. Each column reads back `identical()` to the column
-#' written, and the value has the type, the column types, the facts, and the
-#' rules of the value written.
+#' `r8write()` writes an R8 value as an R8 data file, `.r8d`, and `r8read()`
+#' reads it back: the value's type, the declarations it was made under, and
+#' its fields. A value of a struct, an enum, or a table type reads back with
+#' the type and the fields of the value written, and a table with its column
+#' types, its facts, and its rules. Each vector, matrix, array, map, and
+#' column reads back `identical()` to the one written; a `type_json()` value
+#' reads back equal under [r8equal()], with each JSON array as a list.
 #'
-#' A file holds the declarations of the value's type. `r8read()` gives a value
-#' of the registered declaration where the file's declaration is the same, and
-#' otherwise a value made under the file's declaration, as `readRDS()` gives a
-#' saved value; [r8update()] converts it to the registered declaration, and the
-#' message of the read names it. A read of some columns, `columns`, gives the
-#' value that [r8select()] gives of the whole value, and reads the cells of
-#' those columns alone.
+#' A file holds the declarations of the value's type and of the type of each
+#' `type_dyn()` and `type_subtype()` value that it holds. `r8read()` gives a
+#' value of the registered declarations where the file's declarations of those
+#' types are the same, and otherwise a value made under the file's
+#' declarations, as `readRDS()` gives a saved value; [r8update()] converts it
+#' to the registered declarations, and the message of the read names them. A
+#' read of some columns of a table, `columns`, gives the value that
+#' [r8select()] gives of the whole value, and reads the cells of those columns
+#' alone.
 #'
-#' A file holds a checksum of each column's cells and of its footer, which a
-#' read checks. A write writes a new file in the directory of `file`, which
-#' then replaces any file of that name, so that a failed write leaves `file`
-#' as it was.
+#' A file holds no value of a host-only field: `r8write()` refuses a value
+#' that holds one, and [r8write_rds()] writes it. A file holds a checksum of
+#' each buffer of cells and of its footer, which a read checks. A write writes
+#' a new file in the directory of `file`, which then replaces any file of that
+#' name, so that a failed write leaves `file` as it was.
 #'
-#' @param x An R8 table: a raven or a value of a table type.
+#' @param x An R8 value: a raven, or a value of a struct, an enum, or a table
+#'   type.
 #' @param file Character: The path of the file.
 #'
-#' @return `r8write()`: `file`, invisibly. `r8read()`: The table. A file that is
-#'   damaged, of another format, or of a value that its declarations refuse
+#' @return `r8write()`: `file`, invisibly. `r8read()`: The value. A file that
+#'   is damaged, of another format, or of a value that its declarations refuse
 #'   raises `r8_file_error`.
 #'
 #' @examples
@@ -54,8 +60,9 @@ r8write <- function(x, file) {
 # %% r8read ----
 #' @rdname r8write
 #'
-#' @param columns Optional Character: The columns to read, by name, each once;
-#'   `NULL` reads every column.
+#' @param columns Optional Character: The columns of a table to read, by name,
+#'   each once; `NULL` reads every column. A file of a value of another type
+#'   refuses `columns`.
 #' @param verbosity Integer [0, Inf): 0 writes no message; 1 the message of the
 #'   read, and the rules that a read of some columns leaves.
 #'

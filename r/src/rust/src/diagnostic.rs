@@ -117,6 +117,10 @@ pub(crate) fn received_of(x: SEXP) -> Received {
         SEXPTYPE::CLOSXP | SEXPTYPE::BUILTINSXP | SEXPTYPE::SPECIALSXP => {
             Received::of(Object::Function)
         }
+        SEXPTYPE::SYMSXP | SEXPTYPE::LANGSXP => Received {
+            text: Some(crate::fieldtype::deparsed(x)),
+            ..Received::of(Object::Expression)
+        },
         SEXPTYPE::VECSXP => vector(Object::List),
         SEXPTYPE::STRSXP => Received {
             text: (n == 1)
@@ -133,8 +137,6 @@ pub(crate) fn received_of(x: SEXP) -> Received {
         other => Received {
             class: Some(
                 match other {
-                    SEXPTYPE::SYMSXP => "name",
-                    SEXPTYPE::LANGSXP => "call",
                     SEXPTYPE::EXTPTRSXP => "externalptr",
                     SEXPTYPE::CPLXSXP => "complex",
                     SEXPTYPE::RAWSXP => "raw",

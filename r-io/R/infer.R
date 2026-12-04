@@ -158,7 +158,9 @@ r8infer <- function(
 #'   `infer_types` infers a column of text, the types of the columns and the texts
 #'   it decided.
 #'
-#' @return An [R8::Raven], whose columns of `types` store their types; raises
+#' @return An [R8::Raven], whose columns of `types` store their types and the unit
+#'   and the description that a `column()` of `types` states, and whose other
+#'   columns keep their facts ([R8::r8columns()]); raises
 #'   `r8_value_error` where a text does not read or a column does not satisfy its type,
 #'   and `r8_argument_error` for a factor of no levels.
 #'
@@ -248,7 +250,11 @@ r8set_types <- function(
     at <- match(of[[k]], names(columns))
     columns <- append(columns, read[["columns"]][names(of)[[k]]], after = at)
   }
-  out <- raven_of_read(columns, types, verbosity)
+  # Each column keeps the facts that it has in `x`, and a column of `types`
+  # takes those that its `column()` states.
+  facts <- R8::.tabular_facts(x)
+  facts[names(declared[["facts"]])] <- declared[["facts"]]
+  out <- raven_of_read(columns, declared[["types"]], verbosity, facts)
   if (is.null(of)) out else R8::r8annotate(out, of = of)
 } # /R8.io::r8set_types
 
