@@ -1,4 +1,4 @@
-//! The canonical JSON form of a value, and its content hash.
+//! The canonical JSON form of a value, declaration hashes, and documents.
 //!
 //! [`canonical_text`] writes any JSON value in the RFC 8785 canonical form:
 //! no whitespace, object members sorted by the UTF-16 code units of their
@@ -9,49 +9,16 @@
 //! the envelope is removed, an absent field with a default takes the default,
 //! and every other absent field is written as `null`.
 //!
-//! [`content_hash`] is the SHA-256 of the canonical text of
-//! `{"type": <qualified name>, "declaration": <declaration hash>, "value":
-//! <normalized value>}`, written `sha256:<hex>`. In the hashed value, each
-//! matrix, array, sparse matrix, and table is replaced by
-//! `{"$digest": "sha256:<hex>"}`, the SHA-256 of its canonical binary form,
-//! so the same data hashes the same inline and in an external Arrow file.
-//!
-//! # Canonical binary form, version 1
-//!
-//! Integers are little-endian. A string is its UTF-8 byte length as `u64`
-//! followed by its bytes. Element types and their values:
-//!
-//! | Tag | Type | Value |
-//! |---|---|---|
-//! | 1 | logical | `u8`, 0 or 1 |
-//! | 2 | integer | `i32` |
-//! | 3 | double | `f64` bits; `-0` as `+0`, every `NaN` as `0x7FF8000000000000` |
-//! | 4 | character | string |
-//! | 5 | date | `i32` days since 1970-01-01 |
-//! | 6 | date-time | `i64` microseconds since 1970-01-01T00:00:00Z |
-//! | 7 | factor | the levels (`u64` count, then each string), then `i32` 1-based codes |
-//!
-//! A validity bitmap of `ceil(n / 8)` bytes, least significant bit first,
-//! marks present values with 1; a missing value is written as zeros of its
-//! width (a string of length 0, a code of 0).
-//!
-//! - Dense matrix or array: `"R8M1"`, the element tag (`u8`), the number of
-//!   dimensions (`u32`), each dimension (`u64`), the bitmap, the values in
-//!   column-major order, then per dimension a `u8` (0 without names, 1 with)
-//!   followed by its names.
-//! - Sparse matrix: `"R8S1"`, the element tag, `nrow` and `ncol` (`u64`),
-//!   the number of values (`u64`), `indptr` and `indices` (`u64` each), and
-//!   the values.
-//! - Table: `"R8T1"`, the number of rows (`u64`), the number of columns
-//!   (`u32`), then each column in the byte order of its UTF-8 name: the name,
-//!   the element tag, the bitmap, and the values. A factor column writes its
-//!   levels between the tag and the bitmap.
+//! [`declaration_hash`] is the SHA-256 of the canonical text of the
+//! declarations that a type reaches. [`content_hash`] is the SHA-256 of a
+//! value's canonical binary form, `R8V1`, which [`crate::hash`] specifies with
+//! the digests of runs of cells, tables, matrices, and sparse matrices.
 
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
 use crate::access::{Access, Json};
-use crate::emit::{self, Emitter, SameSink, Writer};
+use crate::emit::{Emitter, SameSink, Writer};
 
 pub use crate::emit::host_only_paths;
 
@@ -83,10 +50,6 @@ fn sha256_hex(bytes: &[u8]) -> String {
 /// The SHA-256 of the canonical text of `v`, `sha256:<hex>`.
 pub(crate) fn text_hash(v: &Value) -> String {
     format!("sha256:{}", sha256_hex(canonical_text(v).as_bytes()))
-}
-
-fn hex(d: impl AsRef<[u8]>) -> String {
-    d.as_ref().iter().map(|b| format!("{b:02x}")).collect()
 }
 
 /// The day count since 1970-01-01 of a proleptic Gregorian date (Hinnant's
@@ -139,6 +102,15 @@ pub fn datetime_text(micros: i64) -> String {
     )
 }
 
+/// The canonical text of a civil date-time, `YYYY-MM-DDTHH:MM:SS.ffffff`,
+/// the form of a date-time without `Z`, from its microsecond count since the
+/// civil reading 1970-01-01T00:00:00. spec: R8/class-system#ir-document
+pub fn civil_datetime_text(micros: i64) -> String {
+    let mut t = datetime_text(micros);
+    t.pop();
+    t
+}
+
 /// The day count since 1970-01-01 of a canonical date text.
 pub fn date_days(s: &str) -> i64 {
     let n = |r: std::ops::Range<usize>| s.get(r).and_then(|x| x.parse::<i64>().ok()).unwrap_or(0);
@@ -153,28 +125,11 @@ pub fn datetime_micros(s: &str) -> i64 {
     secs * 1_000_000 + n(20..26)
 }
 
-/// The canonical binary form of a dense matrix or array, from its JSON form.
-pub fn dense_binary(element: &FieldType, v: &Value) -> Vec<u8> {
-    let mut out = Vec::new();
-    emit::dense_binary_access(element, Json::new(v), &mut out);
-    out
-}
-
-/// The canonical binary form of a sparse matrix, from its JSON form.
-pub fn sparse_binary(element: &FieldType, v: &Value) -> Vec<u8> {
-    let mut out = Vec::new();
-    emit::sparse_binary_access(element, Json::new(v), &mut out);
-    out
-}
-
-/// The canonical binary form of a table, from its JSON form, with `columns`
-/// the declared columns and the extra columns' types read from
-/// `"$columns"`.
-pub fn table_binary(columns: &[FieldDef], v: &Value) -> Vec<u8> {
-    let mut out = Vec::new();
-    let open = v.get("$columns").is_some();
-    emit::table_binary_access(columns, open, Json::new(v), &mut out);
-    out
+/// The microsecond count since the civil reading 1970-01-01T00:00:00 of a
+/// canonical civil date-time text, which reads as a date-time text without
+/// `Z`.
+pub fn civil_datetime_micros(s: &str) -> i64 {
+    datetime_micros(s)
 }
 
 // -------------------------------------------------------------- public API
@@ -343,6 +298,9 @@ fn strip(def: &mut TypeDef) {
             t.columns
                 .iter_mut()
                 .for_each(|c| fields(std::slice::from_mut(&mut c.field)));
+            for r in &mut t.rules {
+                r.inherited_from = None;
+            }
         }
     }
 }
@@ -515,7 +473,7 @@ fn strip_neutral(def: &mut TypeDef) {
     }
 }
 
-/// The content hash of a valid value, `sha256:<hex>`.
+/// The content hash of a valid value, `sha256:<hex>` ([`crate::hash`]).
 pub fn content_hash(
     value: &Value,
     ty: &QualifiedName,
@@ -525,10 +483,9 @@ pub fn content_hash(
 }
 
 /// The content hash of a valid value whose host-only fields at the JSON
-/// Pointers `host_only` hold values in the host. Their values have no JSON form
-/// and stay out of the hash; their presence enters it as `"host_only"`, the
-/// sorted paths, a member the hashed object holds only when `host_only` is not
-/// empty.
+/// Pointers `host_only` hold values in the host. Their values have no JSON
+/// form and stay out of the hash; each enters it as the tag of a held value
+/// in its place.
 pub fn content_hash_with_host_only(
     value: &Value,
     ty: &QualifiedName,
@@ -539,52 +496,16 @@ pub fn content_hash_with_host_only(
     if !errors.is_empty() {
         return Err(errors);
     }
-    Ok(hash_with(Json::new(value), ty, lookup, host_only.to_vec()))
-}
-
-/// The content hash of a valid value in any host form, streamed into
-/// SHA-256 without building its text: the hashed object's members in RFC
-/// 8785 order are `declaration`, `host_only` (the JSON Pointers of the
-/// host-only fields that hold a value, when there are any), `type`, and
-/// `value`.
-pub fn content_hash_access<'a, A: Access<'a>>(
-    value: A,
-    ty: &QualifiedName,
-    lookup: &dyn TypeLookup,
-) -> String {
-    hash_with(value, ty, lookup, Vec::new())
-}
-
-fn hash_with<'a, A: Access<'a>>(
-    value: A,
-    ty: &QualifiedName,
-    lookup: &dyn TypeLookup,
-    host_only: Vec<String>,
-) -> String {
-    let mut paths = host_only;
-    paths.extend(emit::host_only_paths(ty, value, lookup));
-    paths.sort();
-    paths.dedup();
-    let mut w = Writer::new(Sha256::new(), true);
-    w.begin_object();
-    w.key("declaration");
-    w.string(&declaration_hash(ty, lookup));
-    if !paths.is_empty() {
-        w.key("host_only");
-        w.begin_array();
-        for p in &paths {
-            w.string(p);
-        }
-        w.end_array();
-    }
-    w.key("type");
-    w.string(&ty.to_string());
-    w.key("value");
-    let mut e = Emitter::new(lookup, w.out, true, true);
-    e.named(ty, value, None);
-    let mut h = e.w.out;
-    h.update(b"}");
-    format!("sha256:{}", hex(h.finalize()))
+    let options = crate::hash::HashOptions {
+        host_only,
+        ..Default::default()
+    };
+    Ok(crate::hash::content_hash(
+        Json::new(value),
+        ty,
+        lookup,
+        &options,
+    ))
 }
 
 // --------------------------------------------------------------- documents

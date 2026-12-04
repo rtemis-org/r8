@@ -24,6 +24,14 @@ pub fn text(t: &str) -> Received {
     }
 }
 
+/// The description of a column that reads as a factor of no levels.
+pub fn factor_without_levels() -> Received {
+    Received {
+        text: Some("a factor of no levels".to_string()),
+        ..Received::of(Object::Other)
+    }
+}
+
 /// The description of a file that a read took, by its name, its rows, and its
 /// columns: `the file `source.csv` of 200 rows and 4 columns`.
 pub fn file(label: &str, rows: u64, columns: u64) -> Received {
@@ -130,6 +138,14 @@ pub enum IoRefusal {
         /// The column's name, as the host describes it.
         received: Received,
     },
+    /// A column that reads as a factor of no levels
+    /// ([`crate::Read::factor_without_levels`]).
+    FactorNoLevels {
+        /// The column.
+        column: String,
+        /// The column, as the host describes it.
+        received: Received,
+    },
     /// A text of `recode_in` or of `limits_in` that a read refuses.
     Read {
         /// Why the read refuses it.
@@ -158,6 +174,7 @@ impl Refusal for IoRefusal {
             IoRefusal::CategoricalWithoutInference { .. } => "categorical_without_inference",
             IoRefusal::KeepTextClosed { .. } => "keep_text_closed",
             IoRefusal::ColumnNotRead { .. } => "column_not_read",
+            IoRefusal::FactorNoLevels { .. } => "factor_no_levels",
             IoRefusal::Read { why, .. } => match why {
                 Refused::Inferred(_) => "recode_undeclared",
                 Refused::Twice(_) => "recode_twice",
@@ -223,6 +240,10 @@ impl Refusal for IoRefusal {
                 "`keep_text_in` adds the column {}, which a closed table type does not hold.",
                 s.name(c)
             ),
+            IoRefusal::FactorNoLevels { column, .. } => format!(
+                "The column {} reads as a factor of no levels, which admits no value.",
+                s.name(column)
+            ),
             IoRefusal::Read { sentence, .. } => format!("{sentence}."),
         }
     }
@@ -268,6 +289,7 @@ impl Refusal for IoRefusal {
                     format!("one of the columns that are read: {}", n.join(", "))
                 }
             }
+            IoRefusal::FactorNoLevels { .. } => "a factor of at least one level".to_string(),
             IoRefusal::Read { why, .. } => match why {
                 Refused::Inferred(_) => {
                     "a declared column, whose type the values of `recode_in` take".to_string()
@@ -299,6 +321,7 @@ impl Refusal for IoRefusal {
             | IoRefusal::CategoricalWithoutInference { received }
             | IoRefusal::KeepTextClosed { received, .. }
             | IoRefusal::ColumnNotRead { received, .. }
+            | IoRefusal::FactorNoLevels { received, .. }
             | IoRefusal::Read { received, .. } => received.clone(),
         }
     }
@@ -314,6 +337,9 @@ impl Refusal for IoRefusal {
             ))],
             IoRefusal::FormatUnknown { .. } => vec![Suggestion::words(
                 "give the format, such as format = \"csv\"",
+            )],
+            IoRefusal::FactorNoLevels { .. } => vec![Suggestion::words(
+                "state the column's levels with type_factor(levels = ), or read it as text with type_character()",
             )],
             _ => Vec::new(),
         }
@@ -522,9 +548,10 @@ impl Condition for FileState {
 }
 
 /// The codes of the records of R8.io, each with its kind's name.
-pub const CODES: [(&str, &str); 29] = [
+pub const CODES: [(&str, &str); 30] = [
     ("no_columns", "argument"),
     ("column_not_vector", "argument"),
+    ("factor_no_levels", "argument"),
     ("recode_missing", "argument"),
     ("recode_not_admitted", "argument"),
     ("format_unknown", "argument"),

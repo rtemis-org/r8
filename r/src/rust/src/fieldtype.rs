@@ -87,7 +87,7 @@ fn strings(x: SEXP, arg: &'static str) -> Built<Option<Vec<String>>> {
 }
 
 /// One string, or `NULL`.
-fn string(x: SEXP, arg: &'static str) -> Built<Option<String>> {
+pub(crate) fn string(x: SEXP, arg: &'static str) -> Built<Option<String>> {
     if is_null(x) {
         return Ok(None);
     }
@@ -134,13 +134,43 @@ fn field_type_list(t: &FieldType) -> Robj {
     out
 }
 
+/// The types of a table's columns that the record `record` holds
+/// (`rtemis_r8::record::encode_column_types()`), as a named list of
+/// `r8_field_type` objects in the record's order, each distinct type built
+/// once. Another package gives R8 the column types that it decides in this
+/// form, such as R8.io's reader of files. A record that does not read, such as
+/// one of another build's format, is an R error that states why.
+///
+/// @param record Raw: The record.
+/// @return Named list.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_column_types_of_record(record: Raw) -> extendr_api::Result<Robj> {
+    let columns = rtemis_r8::record::decode_column_types(record.as_slice())
+        .map_err(|e| Error::Other(e.to_string()))?;
+    let mut built: std::collections::HashMap<Vec<u8>, Robj> = std::collections::HashMap::new();
+    let values: Vec<Robj> = columns
+        .iter()
+        .map(|(_, t)| {
+            built
+                .entry(rtemis_r8::record::type_bytes(t))
+                .or_insert_with(|| field_type_list(t))
+                .clone()
+        })
+        .collect();
+    let mut out = List::from_values(values);
+    out.set_names(columns.iter().map(|(n, _)| n.as_str()))?;
+    Ok(out.into())
+}
+
 /// An argument of a constructor as [`refused()`] reads it: its name, the key
 /// of its declared type (`rtemis_r8::arguments::field_type()`), `""` for an
 /// argument that no type of one value states, and its value.
-struct Arg<'a> {
-    name: &'static str,
-    key: &'static str,
-    value: &'a Robj,
+pub(crate) struct Arg<'a> {
+    pub(crate) name: &'static str,
+    pub(crate) key: &'static str,
+    pub(crate) value: &'a Robj,
 }
 
 /// What refuses the arguments `args` of the constructor `function`, which its
@@ -151,7 +181,7 @@ struct Arg<'a> {
 /// character type (`not_character_type`), or of a pattern that does not
 /// compile (`pattern_invalid`), as `r8_refused`; otherwise the message of `e`,
 /// a fault of a rule's expression.
-fn refused(function: &str, args: &[Arg], e: BuildError) -> Robj {
+pub(crate) fn refused(function: &str, args: &[Arg], e: BuildError) -> Robj {
     use rtemis_r8::diagnostic::facts::{Takes, WrongKind};
     use rtemis_r8::diagnostic::relations::Relation;
     use rtemis_r8::diagnostic::{Cause, Diagnostic};
@@ -215,6 +245,7 @@ fn refused(function: &str, args: &[Arg], e: BuildError) -> Robj {
             &Relation::ZoneUnknown {
                 function: function.to_string(),
                 argument: "zone".into(),
+                of_values: false,
                 zone,
                 nearest,
                 received: crate::diagnostic::received_of(value("zone")),
@@ -1453,6 +1484,7 @@ pub(crate) fn logic(x: SEXP) -> Built<Logic> {
 extendr_module! {
     mod fieldtype;
     fn r8_nearest_name;
+    fn r8_column_types_of_record;
     fn r8_ft_integer;
     fn r8_field;
     fn r8_ft_double;

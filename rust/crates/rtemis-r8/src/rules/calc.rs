@@ -48,6 +48,8 @@ pub enum Kind {
     Date,
     /// A date-time.
     DateTime,
+    /// A civil date-time.
+    Civil,
 }
 
 impl Kind {
@@ -61,10 +63,24 @@ impl Kind {
             Kind::Character => ColumnKind::Character,
             Kind::Date => ColumnKind::Date,
             Kind::DateTime => ColumnKind::DateTime,
+            Kind::Civil => ColumnKind::CivilDatetime,
         };
         kind.default_type().expect(
             "every kind but a factor has a default type, and no computed column is a factor",
         )
+    }
+
+    /// The kind with its article, for a message: "a civil date-time".
+    pub fn noun(self) -> &'static str {
+        match self {
+            Kind::Logical => "a logical",
+            Kind::Integer => "an integer",
+            Kind::Double => "a double",
+            Kind::Character => "a text",
+            Kind::Date => "a date",
+            Kind::DateTime => "a date-time",
+            Kind::Civil => "a civil date-time",
+        }
     }
 }
 
@@ -84,6 +100,8 @@ pub enum Data {
     Date(Vec<Option<i64>>),
     /// Microseconds since 1970-01-01T00:00:00Z.
     DateTime(Vec<Option<i64>>),
+    /// Microseconds since the civil reading 1970-01-01T00:00:00.
+    Civil(Vec<Option<i64>>),
 }
 
 /// A column that an expression computes.
@@ -161,6 +179,23 @@ pub enum CallValue {
     Date(i64),
     /// Microseconds since 1970-01-01T00:00:00Z.
     DateTime(i64),
+    /// Microseconds since the civil reading 1970-01-01T00:00:00.
+    Civil(i64),
+}
+
+impl CallValue {
+    /// The value's kind with its article, for a message: "a number".
+    pub fn noun(&self) -> &'static str {
+        match self {
+            CallValue::Missing => "a missing value",
+            CallValue::Logical(_) => "a logical",
+            CallValue::Number(_) => "a number",
+            CallValue::Text(_) => "a text",
+            CallValue::Date(_) => "a date",
+            CallValue::DateTime(_) => "a date-time",
+            CallValue::Civil(_) => "a civil date-time",
+        }
+    }
 }
 
 /// The arguments of one call of a typed function, each by its parameter's
@@ -918,6 +953,7 @@ pub(super) fn kind_of(ty: &Ty, int: bool) -> Kind {
         Ty::Number { .. } => Kind::Double,
         Ty::Date => Kind::Date,
         Ty::Posixct => Kind::DateTime,
+        Ty::Civil => Kind::Civil,
         _ => Kind::Character,
     }
 }
@@ -931,6 +967,7 @@ pub(super) fn empty(kind: Kind, n: usize) -> Data {
         Kind::Character => Data::Character(Vec::with_capacity(n)),
         Kind::Date => Data::Date(Vec::with_capacity(n)),
         Kind::DateTime => Data::DateTime(Vec::with_capacity(n)),
+        Kind::Civil => Data::Civil(Vec::with_capacity(n)),
     }
 }
 
@@ -1141,7 +1178,7 @@ pub(super) fn append(
             } else {
                 None
             }),
-            Data::Date(v) | Data::DateTime(v) => {
+            Data::Date(v) | Data::DateTime(v) | Data::Civil(v) => {
                 v.push(if present { b.time(i).ok() } else { None })
             }
         }

@@ -719,6 +719,57 @@
       }
     },
     {
+      "id": "the-types-id",
+      "description": "An own rule of the ID of a rule of the table's type.",
+      "op": "set_rules",
+      "type": "ns::Visits",
+      "input": {
+        "$columns": {
+          "x": {
+            "kind": "option",
+            "inner": {
+              "kind": "double",
+              "infinite": true,
+              "nan": true
+            }
+          }
+        },
+        "$length": 2,
+        "id": [
+          1,
+          2
+        ],
+        "x": [
+          -1.0,
+          1.0
+        ]
+      },
+      "options": {
+        "rules": [
+          {
+            "id": "ID",
+            "invariant": {
+              "<": [
+                {
+                  "var": "x"
+                },
+                2
+              ]
+            }
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "duplicate_rule",
+            "path": "",
+            "rule": "ID"
+          }
+        ]
+      }
+    },
+    {
       "id": "factor-labels",
       "description": "A rule reads a factor's cells as their labels, of the column's type.",
       "op": "set_rules",

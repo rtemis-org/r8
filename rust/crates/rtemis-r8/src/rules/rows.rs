@@ -528,6 +528,7 @@ pub(super) type States = Option<Vec<u8>>;
 pub(super) enum Instant {
     Date,
     DateTime,
+    Civil,
 }
 
 impl Instant {
@@ -535,6 +536,7 @@ impl Instant {
         match self {
             Instant::Date => Scalar::Date(t),
             Instant::DateTime => Scalar::DateTime(t),
+            Instant::Civil => Scalar::Civil(t),
         }
     }
 }
@@ -633,7 +635,7 @@ impl<'e, 'a> Block<'e, 'a> {
                 0 => Ok(x[i]),
                 s => Err(s),
             },
-            Block::One(Scalar::Date(x) | Scalar::DateTime(x)) => Ok(*x),
+            Block::One(Scalar::Date(x) | Scalar::DateTime(x) | Scalar::Civil(x)) => Ok(*x),
             Block::Nothing(s) => Err(*s),
             _ => Err(MISSING),
         }
@@ -652,6 +654,7 @@ impl<'e, 'a> Block<'e, 'a> {
             Block::Time(_, _, of) => Some(*of),
             Block::One(Scalar::Date(_)) => Some(Instant::Date),
             Block::One(Scalar::DateTime(_)) => Some(Instant::DateTime),
+            Block::One(Scalar::Civil(_)) => Some(Instant::Civil),
             _ => None,
         }
     }
@@ -659,7 +662,7 @@ impl<'e, 'a> Block<'e, 'a> {
     /// The instant of every row.
     fn one_time(&self) -> Option<i64> {
         match self {
-            Block::One(Scalar::Date(x) | Scalar::DateTime(x)) => Some(*x),
+            Block::One(Scalar::Date(x) | Scalar::DateTime(x) | Scalar::Civil(x)) => Some(*x),
             _ => None,
         }
     }
@@ -837,10 +840,10 @@ impl<'e> Set<'e> {
                 keys.sort_unstable();
                 Set::Numbers(keys)
             }
-            Some(Scalar::Date(_) | Scalar::DateTime(_)) => Set::Times(
+            Some(Scalar::Date(_) | Scalar::DateTime(_) | Scalar::Civil(_)) => Set::Times(
                 xs.iter()
                     .filter_map(|x| match x {
-                        Scalar::Date(x) | Scalar::DateTime(x) => Some(*x),
+                        Scalar::Date(x) | Scalar::DateTime(x) | Scalar::Civil(x) => Some(*x),
                         _ => None,
                     })
                     .collect(),
@@ -878,6 +881,7 @@ enum Column<'a, A> {
     Character(A),
     Date(A),
     Datetime(A),
+    Civil(A),
     Factor(Factor<'a, A>),
     Absent,
 }
@@ -1351,6 +1355,7 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
             FieldType::Character(_) => Column::Character(a),
             FieldType::Date => Column::Date(a),
             FieldType::Posixct { .. } | FieldType::PosixctOpen { .. } => Column::Datetime(a),
+            FieldType::CivilDatetime => Column::Civil(a),
             t @ (FieldType::Factor { .. } | FieldType::FactorOpen { .. }) => {
                 let (levels, ordered) = t.factor_parts().unwrap_or((None, false));
                 match a.factor(levels, ordered) {
@@ -1449,30 +1454,36 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
                 });
                 Block::Text(out, states)
             }
-            Column::Date(a) | Column::Datetime(a) => {
-                let is_date = matches!(self.columns[k], Column::Date(_));
-                // Days, or seconds, where the host holds them as one array.
+            Column::Date(a) | Column::Datetime(a) | Column::Civil(a) => {
+                let of = match self.columns[k] {
+                    Column::Date(_) => Instant::Date,
+                    Column::Civil(_) => Instant::Civil,
+                    _ => Instant::DateTime,
+                };
+                // Days, seconds, or whole microseconds of a civil date-time,
+                // where the host holds them as one array.
                 if let Some(x) = a.f64_slice().and_then(|x| x.get(lo..hi)) {
                     let out = x
                         .iter()
-                        .map(|&v| match () {
+                        .map(|&v| match of {
                             _ if v.is_nan() => i64::MIN,
-                            _ if is_date => v.round() as i64,
-                            _ => crate::access::micros_nearest(v),
+                            Instant::Date => v.round() as i64,
+                            Instant::Civil => v as i64,
+                            Instant::DateTime => crate::access::micros_nearest(v),
                         })
                         .collect::<Vec<i64>>();
-                    return instants(out, is_date);
+                    return instants(out, of);
                 }
                 let mut out = vec![0; n];
                 let put = |i: usize, r: Read<Option<i64>>| {
                     out[i - lo] = r.ok().flatten().unwrap_or(i64::MIN);
                 };
-                if is_date {
-                    a.each_date_in(lo, hi, put);
-                } else {
-                    a.each_datetime_in(lo, hi, put);
+                match of {
+                    Instant::Date => a.each_date_in(lo, hi, put),
+                    Instant::Civil => a.each_civil_datetime_in(lo, hi, put),
+                    Instant::DateTime => a.each_datetime_in(lo, hi, put),
                 }
-                instants(out, is_date)
+                instants(out, of)
             }
             Column::Factor(f) => Block::Label(
                 match f.codes.slice() {
@@ -2519,18 +2530,13 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
     }
 }
 
-/// A block of instants, where the least `i64` is missing.
-fn instants<'e, 'a>(x: Vec<i64>, is_date: bool) -> Block<'e, 'a> {
+/// A block of instants of the kind `of`, where the least `i64` is missing.
+fn instants<'e, 'a>(x: Vec<i64>, of: Instant) -> Block<'e, 'a> {
     let states = x.contains(&i64::MIN).then(|| {
         x.iter()
             .map(|&t| u8::from(t == i64::MIN) * MISSING)
             .collect()
     });
-    let of = if is_date {
-        Instant::Date
-    } else {
-        Instant::DateTime
-    };
     Block::Time(x, states, of)
 }
 
@@ -2569,6 +2575,7 @@ impl CallValues {
             Kind::Character => Values::Texts(vec![String::new(); n]),
             Kind::Date => Values::Times(vec![i64::MIN; n], Instant::Date),
             Kind::DateTime => Values::Times(vec![i64::MIN; n], Instant::DateTime),
+            Kind::Civil => Values::Times(vec![i64::MIN; n], Instant::Civil),
         };
         CallValues {
             kind,
@@ -2587,10 +2594,12 @@ impl CallValues {
             (Values::Texts(x), CallValue::Text(t)) => x[k] = t,
             (Values::Times(x, Instant::Date), CallValue::Date(d)) => x[k] = d,
             (Values::Times(x, Instant::DateTime), CallValue::DateTime(t)) => x[k] = t,
+            (Values::Times(x, Instant::Civil), CallValue::Civil(t)) => x[k] = t,
             (_, v) => {
                 return Err(format!(
-                    "the function gives {v:?}, and its declared return type is of {:?}",
-                    self.kind
+                    "the function gives {}, and its declared return type is {}",
+                    v.noun(),
+                    self.kind.noun()
                 ));
             }
         }

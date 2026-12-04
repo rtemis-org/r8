@@ -107,6 +107,23 @@
             "description": ""
           }
         ]
+      },
+      {
+        "kind": "struct",
+        "name": "Holder",
+        "description": "",
+        "version": 1,
+        "fields": [
+          {
+            "name": "d",
+            "type": {
+              "kind": "table",
+              "columns": [],
+              "open": true
+            },
+            "description": ""
+          }
+        ]
       }
     ]
   },
@@ -1366,6 +1383,308 @@
           {
             "code": "column_type",
             "path": "/$columns/v"
+          }
+        ]
+      }
+    },
+    {
+      "id": "own-rules",
+      "description": "A raven's own rules in `$rules`, each in the form of the IR.",
+      "op": "decode",
+      "type": "ns::Raven",
+      "input": {
+        "$length": 2,
+        "x": [
+          1.0,
+          2.0
+        ],
+        "$columns": {
+          "x": {
+            "kind": "option",
+            "inner": {
+              "kind": "double",
+              "infinite": true,
+              "nan": true
+            }
+          }
+        },
+        "$rules": [
+          {
+            "id": "SMALL",
+            "invariant": {
+              "<": [
+                {
+                  "var": "x"
+                },
+                10
+              ]
+            }
+          }
+        ]
+      },
+      "expect": {
+        "valid": true
+      }
+    },
+    {
+      "id": "own-rules-violation",
+      "description": "A row that an own rule refuses, at the cell that the rule reads.",
+      "op": "decode",
+      "type": "ns::Raven",
+      "input": {
+        "$length": 2,
+        "x": [
+          1.0,
+          20.0
+        ],
+        "$columns": {
+          "x": {
+            "kind": "option",
+            "inner": {
+              "kind": "double",
+              "infinite": true,
+              "nan": true
+            }
+          }
+        },
+        "$rules": [
+          {
+            "id": "SMALL",
+            "invariant": {
+              "<": [
+                {
+                  "var": "x"
+                },
+                10
+              ]
+            }
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "rule_violation",
+            "path": "/x/1",
+            "rule": "SMALL"
+          }
+        ]
+      }
+    },
+    {
+      "id": "own-rules-not-an-array",
+      "description": "`$rules` is an array.",
+      "op": "decode",
+      "type": "ns::Raven",
+      "input": {
+        "$length": 2,
+        "x": [
+          1.0,
+          2.0
+        ],
+        "$columns": {
+          "x": {
+            "kind": "option",
+            "inner": {
+              "kind": "double",
+              "infinite": true,
+              "nan": true
+            }
+          }
+        },
+        "$rules": {}
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "table_form",
+            "path": "/$rules"
+          }
+        ]
+      }
+    },
+    {
+      "id": "own-rules-not-a-rule",
+      "description": "A member of `$rules` that does not read as a rule, at the rule.",
+      "op": "decode",
+      "type": "ns::Raven",
+      "input": {
+        "$length": 2,
+        "x": [
+          1.0,
+          2.0
+        ],
+        "$columns": {
+          "x": {
+            "kind": "option",
+            "inner": {
+              "kind": "double",
+              "infinite": true,
+              "nan": true
+            }
+          }
+        },
+        "$rules": [
+          {
+            "id": "SMALL",
+            "invariant": {
+              "<": [
+                {
+                  "var": "x"
+                },
+                10
+              ]
+            }
+          },
+          {
+            "inv": 1
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "table_form",
+            "path": "/$rules/1"
+          }
+        ]
+      }
+    },
+    {
+      "id": "own-rules-repeated-id",
+      "description": "Two own rules of one ID, at the second.",
+      "op": "decode",
+      "type": "ns::Raven",
+      "input": {
+        "$length": 2,
+        "x": [
+          1.0,
+          2.0
+        ],
+        "$columns": {
+          "x": {
+            "kind": "option",
+            "inner": {
+              "kind": "double",
+              "infinite": true,
+              "nan": true
+            }
+          }
+        },
+        "$rules": [
+          {
+            "id": "SMALL",
+            "invariant": {
+              "<": [
+                {
+                  "var": "x"
+                },
+                10
+              ]
+            }
+          },
+          {
+            "id": "SMALL",
+            "invariant": {
+              ">": [
+                {
+                  "var": "x"
+                },
+                0
+              ]
+            }
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "duplicate_rule",
+            "path": "/$rules/1",
+            "rule": "SMALL"
+          }
+        ]
+      }
+    },
+    {
+      "id": "own-rules-types-id",
+      "description": "An own rule of the ID of a rule of the table's type.",
+      "op": "decode",
+      "type": "ns::Vitals",
+      "input": {
+        "$length": 1,
+        "age": [
+          1.0
+        ],
+        "sbp": [
+          2.0
+        ],
+        "$rules": [
+          {
+            "id": "ADULT",
+            "invariant": {
+              ">": [
+                {
+                  "var": "age"
+                },
+                0
+              ]
+            }
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "duplicate_rule",
+            "path": "/$rules/0",
+            "rule": "ADULT"
+          }
+        ]
+      }
+    },
+    {
+      "id": "own-rules-in-a-field",
+      "description": "A table field holds a data frame, without rules of its own.",
+      "op": "decode",
+      "type": "ns::Holder",
+      "input": {
+        "d": {
+          "$length": 2,
+          "x": [
+            1.0,
+            2.0
+          ],
+          "$columns": {
+            "x": {
+              "kind": "option",
+              "inner": {
+                "kind": "double",
+                "infinite": true,
+                "nan": true
+              }
+            }
+          },
+          "$rules": [
+            {
+              "id": "SMALL",
+              "invariant": {
+                "<": [
+                  {
+                    "var": "x"
+                  },
+                  10
+                ]
+              }
+            }
+          ]
+        }
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "table_form",
+            "path": "/d/$rules"
           }
         ]
       }

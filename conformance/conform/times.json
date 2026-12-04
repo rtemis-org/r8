@@ -1,6 +1,6 @@
 {
   "$corpus": 1,
-  "description": "Date-times in a host's form: the zone that the form states against the type's, the zones of the items of a map held as a list, and a time below the microsecond, refused or rounded.",
+  "description": "Date-times in a host's form: the zone that the form states against the type's, the zones of the items of a map held as a list, and a time below the microsecond, refused or rounded, and civil date-times held as microseconds.",
   "ir": {
     "$ir": 1,
     "namespace": "conform_times",
@@ -64,6 +64,22 @@
                 "kind": "btree_map",
                 "value": {
                   "kind": "posixct_open"
+                }
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "civil",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "vec",
+                "element": {
+                  "kind": "option",
+                  "inner": {
+                    "kind": "civil_datetime"
+                  }
                 }
               }
             },
@@ -424,6 +440,62 @@
           {
             "code": "zones_differ",
             "path": "/stamps"
+          }
+        ]
+      }
+    },
+    {
+      "id": "a-civil-date-time",
+      "description": "Civil date-times held as whole microseconds from the civil reading 1970-01-01T00:00:00 store as their texts, without a zone.",
+      "op": "conform",
+      "type": "conform_times::Event",
+      "input": {
+        "civil": {
+          "$civil": {
+            "micros": [
+              0,
+              1500000,
+              null,
+              -1
+            ]
+          }
+        }
+      },
+      "expect": {
+        "changes": [],
+        "value": {
+          "civil": [
+            "1970-01-01T00:00:00.000000",
+            "1970-01-01T00:00:01.500000",
+            null,
+            "1969-12-31T23:59:59.999999"
+          ]
+        }
+      }
+    },
+    {
+      "id": "a-civil-date-time-below-the-microsecond-is-refused",
+      "description": "A civil date-time that is not a whole number of microseconds is refused at its place.",
+      "op": "conform",
+      "type": "conform_times::Event",
+      "requires": [
+        "sub_microsecond"
+      ],
+      "input": {
+        "civil": {
+          "$civil": {
+            "micros": [
+              0,
+              0.5
+            ]
+          }
+        }
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "invalid_civil_datetime",
+            "path": "/civil/1"
           }
         ]
       }

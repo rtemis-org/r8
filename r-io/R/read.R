@@ -28,15 +28,27 @@
 #' A column of the file that the type does not declare is read, with
 #' `infer_types`, where the type is open, and is an error where it is not.
 #'
+#' A declared factor has the levels and the ordered flag of its type. A column of
+#' [R8::type_factor_open()] has the levels of its cells, in code-point order, and the
+#' ordered flag of its type; one whose cells are all missing reads as a factor of no
+#' levels, which admits no value, and is an error that names the column. A declared
+#' date-time column has the zone of its type, and `""` for an unset or an open zone,
+#' whatever `time_zone` is.
+#' A raven read with an [R8::type_table()] stores the type of each declared column.
+#'
 #' @section Without a type:
 #' With `infer_types = "strict"`, a column has the first of these types that every
-#' cell has: logical, integer, double, date, and date-time. Otherwise it is text, with
-#' the cells as they are in the file. Every cell is read, and none is changed to fit:
-#' a column with a number that has zeros before it, such as `00123`, is text. With
-#' `infer_types = "none"`, every column is text.
+#' cell has: logical, integer, double, date, date-time, and civil date-time.
+#' Otherwise it is text, with the cells as they are in the file. A double reads
+#' `NaN`, `Inf`, `-Inf`, `Infinity`, and `-Infinity` as values, which the type of a
+#' raven's column of doubles admits. A date-time column has the zone of section "Time
+#' zones". Every cell is read, and
+#' none is changed to fit: a column with a number that has zeros before it, such as
+#' `00123`, is text. With `infer_types = "none"`, every column is text.
 #'
-#' With `infer_types = "smart"`, a column has the first of logical, number, date, and
-#' date-time that 90% of its sampled cells fit, leaving out missing codes, and is text
+#' With `infer_types = "smart"`, a column has the first of logical, number, date,
+#' date-time, and civil date-time that 90% of its sampled cells fit, leaving out
+#' missing codes, and is text
 #' otherwise. The sample of a CSV file is 100 rows at each of 100 places spaced evenly
 #' through it, the first and the last rows included, and the whole file where it has
 #' 10,000 rows or fewer; that of a Parquet file is the same places by row. A number
@@ -86,7 +98,7 @@
 #' A logical is `TRUE`, `True`, or `true`, or their opposites. A number has a decimal
 #' point. A date is `2024-01-31`. A date-time is `2024-01-31T10:00:00Z` or
 #' `2024-01-31 10:00:00+01:00`, with an offset, or `2024-01-31 10:00:00`, without
-#' one, which is the clock reading of `time_zone`; the seconds may be left out,
+#' one, which section "Time zones" reads; the seconds may be left out,
 #' `2024-01-31 10:00`, and an offset is `Z`, `+01:00`, `+0100`, or `+01`. Spaces
 #' around one of these are not part of it.
 #'
@@ -94,8 +106,8 @@
 #' A column has the type that the file stores: BOOLEAN is logical; INT32, INT64, and
 #' the other integers are integer where every value is one of R8's integers, double
 #' where every value is within 2^53, and text otherwise; FLOAT and DOUBLE are double;
-#' STRING is text, as are ENUM, JSON, and UUID; DATE is a date; TIMESTAMP is a
-#' date-time, and one without a time zone is the clock reading of `time_zone`; DECIMAL
+#' STRING is text, as are ENUM, JSON, and UUID; DATE is a date; TIMESTAMP adjusted to
+#' UTC is a date-time, and one that is not is read as section "Time zones" states; DECIMAL
 #' is integer at scale 0, and double otherwise. A string is not read as a number
 #' unless the type declares its column so. A raw BYTE_ARRAY, INT96, TIME, and a nested
 #' or repeated column are an error that names the column.
@@ -108,10 +120,18 @@
 #'
 #' @section Time zones:
 #' A date-time without an offset, a CSV text such as `2024-03-10 08:15:00` or a
-#' Parquet TIMESTAMP that is not adjusted to UTC, is the instant at which a clock in
-#' `time_zone` shows it. A clock reading that the zone skips or shows twice, at a
-#' change of daylight saving time, does not read. The database of zones is that of the
-#' package, the same on every platform.
+#' Parquet TIMESTAMP that is not adjusted to UTC, is a civil date-time
+#' ([R8::type_civil_datetime()]) where `time_zone` is `NULL`, and otherwise the
+#' instant at which a clock in `time_zone` shows it. A clock reading that the zone
+#' skips or shows twice, at a change of daylight saving time, does not read. A
+#' date-time with an offset or `Z`, and a Parquet TIMESTAMP adjusted to UTC, is an
+#' instant whose zone is unset. A column that mixes date-times with and without an
+#' offset is text unless a type declares it. A column of instants that no type
+#' declares has the zone `time_zone` where it read a date-time without an offset, and
+#' is unset otherwise; a declared column has the zone of its type: a text read with
+#' `time_zone = "America/New_York"` into a column of `type_posixct(zone = "UTC")` is
+#' read in New York and belongs to UTC. The database of zones is that of the package,
+#' the same on every platform.
 #'
 #' @section Missing cells:
 #' A cell is missing where its text is exactly one of `na_strings` or of the column's
@@ -167,8 +187,9 @@
 #' @param encoding Optional character \{"UTF-8", "latin1", "windows-1252"\}: The
 #'   encoding of a CSV or TSV file; `NULL` is UTF-8. A file that begins with the mark
 #'   of UTF-16 is read as such.
-#' @param time_zone Character: The IANA name of the time zone of the date-times without
-#'   an offset, such as `"America/New_York"`.
+#' @param time_zone Optional character: The IANA name of the time zone in which the
+#'   date-times without an offset are read as instants, such as
+#'   `"America/New_York"`; `NULL` reads them as civil date-times.
 #' @param verbosity Integer \[0, Inf): 0 writes no message; 1 writes the message of
 #'   the read (section "Message").
 #'
@@ -209,7 +230,7 @@ r8read_table <- function(
   format = NULL,
   delimiter = NULL,
   encoding = NULL,
-  time_zone = "UTC",
+  time_zone = NULL,
   verbosity = 1L
 ) {
   start <- proc.time()[["elapsed"]]
@@ -275,7 +296,7 @@ r8read_table <- function(
   out <- if (nominal) {
     do.call(type, read[["columns"]])
   } else {
-    raven_of_read(read[["columns"]])
+    raven_of_read(read[["columns"]], columns[["types"]], verbosity)
   }
   if (!is.null(type) && !nominal) {
     R8::r8validate(out, type)
@@ -303,18 +324,24 @@ r8read_table <- function(
 # %% raven_of_read ----
 #' A raven of the columns that a read gives
 #'
-#' Each column has the type of its R vector, which for doubles admits `Inf` and
-#' `NaN`; a table type given to the read is checked against the raven by
-#' `R8::r8validate()`.
+#' A column that `types` names stores its type, which `R8::r8to_raven()` checks;
+#' another column has the type of its R vector, which for doubles admits `Inf` and
+#' `NaN`.
 #'
 #' @param columns Named list: The columns.
+#' @param types Optional named list: The declared types of columns.
+#' @param verbosity Integer: As `R8::r8to_raven()` takes it.
 #'
 #' @return A [R8::Raven].
 #'
 #' @keywords internal
 #' @noRd
-raven_of_read <- function(columns) {
-  do.call(R8::Raven, columns)
+raven_of_read <- function(columns, types = NULL, verbosity = 1L) {
+  if (length(types) == 0L) {
+    return(do.call(R8::Raven, columns))
+  }
+  types <- types[intersect(names(types), names(columns))]
+  R8::r8to_raven(list_frame(columns), types = types, verbosity = verbosity)
 } # /R8.io::raven_of_read
 
 
@@ -354,7 +381,7 @@ r8check_file <- function(
   format = NULL,
   delimiter = NULL,
   encoding = NULL,
-  time_zone = "UTC"
+  time_zone = NULL
 ) {
   if (
     !is.numeric(limit) ||
@@ -681,9 +708,7 @@ read_file <- function(
   res <- if (identical(form[["format"]], "parquet")) {
     read_parquet(
       path,
-      as.character(columns[["name"]]),
-      as.character(columns[["kind"]]),
-      as.list(columns[["levels"]]),
+      columns,
       cell[["other"]],
       cell[["na_strings"]],
       cell[["na_strings_in"]],
@@ -704,9 +729,7 @@ read_file <- function(
       path,
       form[["delimiter"]],
       form[["encoding"]],
-      as.character(columns[["name"]]),
-      as.character(columns[["kind"]]),
-      as.list(columns[["levels"]]),
+      columns,
       cell[["other"]],
       cell[["na_strings"]],
       cell[["na_strings_in"]],
@@ -750,11 +773,14 @@ cell_arguments <- function(
   time_zone
 ) {
   check_string(infer_types, "infer_types", c("strict", "smart", "none"))
-  if (!is.character(time_zone) || length(time_zone) != 1L || is.na(time_zone)) {
+  if (
+    !is.null(time_zone) &&
+      (!is.character(time_zone) || length(time_zone) != 1L || is.na(time_zone))
+  ) {
     time_zone <- R8::.argument_value(
       time_zone,
       "time_zone",
-      R8::type_character()
+      R8::type_option(R8::type_character())
     )
   }
   categoricals <- c(
@@ -790,7 +816,7 @@ cell_arguments <- function(
     limits = limits_factors(limits, "limits"),
     limits_in = lapply(limits_in, limits_factors, "limits_in"),
     categoricals = categoricals,
-    time_zone = enc2utf8(time_zone)
+    time_zone = if (!is.null(time_zone)) enc2utf8(time_zone)
   )
 } # /R8.io::cell_arguments
 
@@ -857,7 +883,6 @@ check_verbosity <- function(x) {
 #' @keywords internal
 #' @noRd
 read_outcome <- function(res, label, declared, recode_in) {
-  columns <- declared[["columns"]]
   if (!is.null(res[["refused"]])) {
     if (!is.null(res[["record"]])) {
       R8::.raise(res[["record"]])
@@ -868,26 +893,6 @@ read_outcome <- function(res, label, declared, recode_in) {
       why = res[["message"]],
       encoding = if (identical(res[["refused"]], "encoding")) TRUE
     )
-  }
-  # A factor of open levels has those of its cells, in code-point order.
-  for (k in which(columns[["kind"]] == "factor_open")) {
-    name <- columns[["name"]][[k]]
-    x <- res[["columns"]][[name]]
-    if (is.character(x)) {
-      res[["columns"]][[name]] <- factor(
-        x,
-        sort(unique(x[!is.na(x)]), method = "radix"),
-        ordered = columns[["ordered"]][[k]]
-      )
-    }
-  }
-  # A date-time column holds the zone of its type, its instants as read: the
-  # stated zone, or "" for an unset or an open zone.
-  for (k in which(columns[["kind"]] %in% c("posixct", "posixct_open"))) {
-    name <- columns[["name"]][[k]]
-    if (inherits(res[["columns"]][[name]], "POSIXct")) {
-      attr(res[["columns"]][[name]], "tzone") <- columns[["zone"]][[k]]
-    }
   }
   for (part in c(
     "unread",

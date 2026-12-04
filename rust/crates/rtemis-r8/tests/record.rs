@@ -313,6 +313,7 @@ fn sample_types() -> Vec<FieldType> {
             | FieldType::Date
             | FieldType::Posixct { .. }
             | FieldType::PosixctOpen { .. }
+            | FieldType::CivilDatetime
             | FieldType::Factor { .. }
             | FieldType::FactorOpen { .. }
             | FieldType::Matrix { .. }

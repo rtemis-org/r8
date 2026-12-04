@@ -3,7 +3,7 @@
 
 use std::path::Path;
 
-use rtemis_r8::canonical::{date_text, datetime_text};
+use rtemis_r8::canonical::{civil_datetime_text, date_text, datetime_text};
 use rtemis_r8_io::{
     Categoricals, Column, ColumnSpec, Csv, Kind, Limits, MISSING_DATETIME, MISSING_INTEGER,
     Options, Read, ReadOptions, Replacement, Scalar, Texts, Zone, is_missing_double, number_text,
@@ -18,16 +18,24 @@ fn kind_of(v: &Value) -> Kind {
             "double" => Kind::Double,
             "date" => Kind::Date,
             "posixct" => Kind::DateTime,
+            "civil_datetime" => Kind::Civil,
             _ => Kind::Text,
         },
-        Value::Object(o) => Kind::Factor(
-            o["factor"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .map(|l| l.as_str().unwrap().to_string())
-                .collect(),
-        ),
+        // `{"factor": [levels]}`, or `{"factor": null}` for the open factor, each
+        // with `"ordered": true` for an ordered one.
+        Value::Object(o) => {
+            let ordered = o.get("ordered").and_then(Value::as_bool).unwrap_or(false);
+            match o["factor"].as_array() {
+                Some(levels) => Kind::Factor {
+                    levels: levels
+                        .iter()
+                        .map(|l| l.as_str().unwrap().to_string())
+                        .collect(),
+                    ordered,
+                },
+                None => Kind::FactorOpen { ordered },
+            }
+        }
         _ => panic!("a kind: {v}"),
     }
 }
@@ -66,13 +74,19 @@ fn kind_name(kind: &Kind) -> &'static str {
         Kind::Double => "double",
         Kind::Date => "date",
         Kind::DateTime => "posixct",
-        Kind::Factor(_) => "factor",
+        Kind::Civil => "civil_datetime",
+        Kind::Factor { .. } => "factor",
         _ => "character",
     }
 }
 
-/// A column as the corpus writes it: its kind, its levels, and its cells.
-fn column_json(c: &Column, levels: Option<&Vec<String>>) -> Value {
+/// A column whose cells read as `kind` ([`Read::kind_of`]) as the corpus writes
+/// it: its kind, a factor's levels and ordered flag, and its cells.
+fn column_json(c: &Column, kind: &Kind) -> Value {
+    let levels = match kind {
+        Kind::Factor { levels, .. } => Some(levels),
+        _ => None,
+    };
     let cells: Vec<Value> = match c {
         Column::Logical(x) => x
             .iter()
@@ -120,6 +134,13 @@ fn column_json(c: &Column, levels: Option<&Vec<String>>) -> Value {
                 v => json!(datetime_text(v).replace(".000000Z", "Z")),
             })
             .collect(),
+        Column::Civil(x) => x
+            .iter()
+            .map(|&v| match v {
+                MISSING_DATETIME => Value::Null,
+                v => json!(civil_datetime_text(v)),
+            })
+            .collect(),
         Column::Factor(x) => {
             let levels = levels.expect("the levels of a factor");
             x.iter()
@@ -131,9 +152,12 @@ fn column_json(c: &Column, levels: Option<&Vec<String>>) -> Value {
         }
     };
     let mut out = json!({ "kind": kind_name(&c.kind()), "cells": cells });
-    if let Some(l) = levels {
+    if let Kind::Factor { levels, ordered } = kind {
         out["kind"] = json!("factor");
-        out["levels"] = json!(l);
+        out["levels"] = json!(levels);
+        if *ordered {
+            out["ordered"] = json!(true);
+        }
     }
     out
 }
@@ -146,6 +170,7 @@ fn value_text(v: &Scalar) -> String {
         Scalar::Text(t) => format!("{t:?}"),
         Scalar::Date(d) => date_text(i64::from(*d)),
         Scalar::DateTime(m) => datetime_text(*m),
+        Scalar::Civil(m) => civil_datetime_text(*m),
     }
 }
 
@@ -153,16 +178,10 @@ fn value_text(v: &Scalar) -> String {
 fn outcome(header: &[String], specs: &[ColumnSpec], read: &Read) -> Value {
     let mut columns = serde_json::Map::new();
     for (k, c) in read.columns.iter().enumerate() {
-        let levels = read
-            .categoricals
-            .iter()
-            .find(|(column, _)| *column == k)
-            .map(|(_, l)| l)
-            .or(match &specs[k].kind {
-                Kind::Factor(l) => Some(l),
-                _ => None,
-            });
-        columns.insert(header[k].clone(), column_json(c, levels));
+        columns.insert(
+            header[k].clone(),
+            column_json(c, &read.kind_of(k, &specs[k])),
+        );
     }
     let unread: Vec<Value> = read
         .unread
@@ -297,13 +316,10 @@ fn run(case: &Value) -> Option<String> {
     };
     let read_options = ReadOptions::default()
         .zone(
-            Zone::named(
-                options
-                    .get("time_zone")
-                    .and_then(Value::as_str)
-                    .unwrap_or("UTC"),
-            )
-            .unwrap(),
+            options
+                .get("time_zone")
+                .and_then(Value::as_str)
+                .map(|z| Zone::named(z).unwrap()),
         )
         .categoricals(Categoricals::new(
             most("categorical_text_max_levels"),
@@ -322,6 +338,20 @@ fn run(case: &Value) -> Option<String> {
     let expect = &case["expect"];
     if let Some(r) = &read.refused {
         let got = rtemis_r8_io::message::refusal(&header, &specs, r);
+        return match expect["refused"].as_str() {
+            Some(want) if want == got => None,
+            _ => Some(format!("refused: {got}")),
+        };
+    }
+    if let Some(k) = read.factor_without_levels(&specs) {
+        let got = rtemis_r8::diagnostic::Refusal::headline(
+            &rtemis_r8_io::records::IoRefusal::FactorNoLevels {
+                column: header[k].clone(),
+                received: rtemis_r8_io::records::factor_without_levels(),
+            },
+            &rtemis_r8::problem::Neutral,
+        );
+        let got = got.trim_end_matches('.');
         return match expect["refused"].as_str() {
             Some(want) if want == got => None,
             _ => Some(format!("refused: {got}")),

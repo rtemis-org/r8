@@ -32,7 +32,7 @@ pub struct RSyntax;
 const NAMESPACES: [&str; 2] = ["R8", "R8io"];
 
 /// The field types of R8 whose R constructor is `type_` and the name.
-pub const FIELD_TYPES: [&str; 21] = [
+pub const FIELD_TYPES: [&str; 22] = [
     "logical",
     "integer",
     "double",
@@ -41,6 +41,7 @@ pub const FIELD_TYPES: [&str; 21] = [
     "date",
     "posixct",
     "posixct_open",
+    "civil_datetime",
     "factor",
     "factor_open",
     "json",

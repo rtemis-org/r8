@@ -1014,6 +1014,7 @@ fn run_calc(op: &str, ir: Option<&DocumentSet>, case: &Value) -> Option<String> 
                     Kind::Character => "character",
                     Kind::Date => "date",
                     Kind::DateTime => "posixct",
+                    Kind::Civil => "civil_datetime",
                 };
                 // `computed()` holds every column.
                 let cells: Vec<Value> = match c.data.as_ref()? {
@@ -1037,6 +1038,12 @@ fn run_calc(op: &str, ir: Option<&DocumentSet>, case: &Value) -> Option<String> 
                     Data::DateTime(v) => v
                         .iter()
                         .map(|x| serde_json::json!(x.map(datetime_text)))
+                        .collect(),
+                    Data::Civil(v) => v
+                        .iter()
+                        .map(|x| {
+                            serde_json::json!(x.map(rtemis_r8::canonical::civil_datetime_text))
+                        })
                         .collect(),
                 };
                 let mut entry = serde_json::json!({"kind": kind, "cells": cells});

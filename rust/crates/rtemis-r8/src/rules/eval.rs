@@ -24,8 +24,11 @@ use serde_json::Value;
 use super::compile::{Collection, Expr, Op, Root, Step, VariantTag};
 use super::exact::ExactSum;
 use super::ty::TypeLookup;
-use crate::access::{Access, valid_date, valid_posixct};
-use crate::canonical::{date_days, date_text, datetime_micros, datetime_text};
+use crate::access::{Access, valid_civil_datetime, valid_date, valid_posixct};
+use crate::canonical::{
+    civil_datetime_micros, civil_datetime_text, date_days, date_text, datetime_micros,
+    datetime_text,
+};
 use crate::emit::number_text;
 use crate::ir::{FieldDef, FieldType, TypeDef, VariantKind};
 
@@ -48,6 +51,9 @@ pub enum Scalar {
     Date(i64),
     /// Microseconds since 1970-01-01T00:00:00Z.
     DateTime(i64),
+    /// Microseconds since the civil reading 1970-01-01T00:00:00, a civil
+    /// date-time.
+    Civil(i64),
     /// An array, from a vector, a factor, `levels()`, or `dim()`.
     Array(Vec<Scalar>),
 }
@@ -77,6 +83,7 @@ impl Scalar {
             Scalar::Str(s) => Value::from(s.as_str()),
             Scalar::Date(d) => Value::from(date_text(*d)),
             Scalar::DateTime(m) => Value::from(datetime_text(*m)),
+            Scalar::Civil(m) => Value::from(civil_datetime_text(*m)),
             Scalar::Array(a) => Value::Array(a.iter().map(Scalar::to_value).collect()),
         }
     }
@@ -90,6 +97,7 @@ impl Scalar {
             Scalar::Str(s) => format!("\"{s}\""),
             Scalar::Date(d) => date_text(*d),
             Scalar::DateTime(m) => datetime_text(*m),
+            Scalar::Civil(m) => civil_datetime_text(*m),
             Scalar::Array(a) => format!(
                 "[{}]",
                 a.iter().map(Scalar::shown).collect::<Vec<_>>().join(", ")
@@ -124,6 +132,16 @@ impl Scalar {
         match self {
             Scalar::DateTime(m) => Some(*m),
             Scalar::Str(s) if valid_posixct(s) => Some(datetime_micros(s)),
+            _ => None,
+        }
+    }
+
+    /// The microseconds of a civil date-time, or of a civil date-time
+    /// literal.
+    fn civil_micros(&self) -> Option<i64> {
+        match self {
+            Scalar::Civil(m) => Some(*m),
+            Scalar::Str(s) if valid_civil_datetime(s) => Some(civil_datetime_micros(s)),
             _ => None,
         }
     }
@@ -229,6 +247,12 @@ fn scalar_eq(a: &Scalar, b: &Scalar) -> bool {
             (Some(x), Some(y)) => x == y,
             _ => false,
         },
+        (Scalar::Civil(_), _) | (_, Scalar::Civil(_)) => {
+            match (a.civil_micros(), b.civil_micros()) {
+                (Some(x), Some(y)) => x == y,
+                _ => false,
+            }
+        }
         _ => a == b,
     }
 }
@@ -238,7 +262,8 @@ fn is_nan(v: &Scalar) -> bool {
     matches!(v, Scalar::Num(x) if x.is_nan())
 }
 
-/// The order of two scalars: numbers, dates, date-times, and strings.
+/// The order of two scalars: numbers, dates, date-times, civil date-times,
+/// and strings.
 fn scalar_cmp(a: &Scalar, b: &Scalar) -> Result<Option<Ordering>, String> {
     if (a.is_num() || b.is_num())
         && let (Some(x), Some(y)) = (a.number(), b.number())
@@ -252,6 +277,11 @@ fn scalar_cmp(a: &Scalar, b: &Scalar) -> Result<Option<Ordering>, String> {
     }
     if (matches!(a, Scalar::DateTime(_)) || matches!(b, Scalar::DateTime(_)))
         && let (Some(x), Some(y)) = (a.micros(), b.micros())
+    {
+        return Ok(Some(x.cmp(&y)));
+    }
+    if (matches!(a, Scalar::Civil(_)) || matches!(b, Scalar::Civil(_)))
+        && let (Some(x), Some(y)) = (a.civil_micros(), b.civil_micros())
     {
         return Ok(Some(x.cmp(&y)));
     }
@@ -305,6 +335,7 @@ pub(crate) fn read_scalar<'a, A: Access<'a>>(
         FieldType::Posixct { .. } | FieldType::PosixctOpen { .. } => {
             a.datetime().map_or(Scalar::Null, Scalar::DateTime)
         }
+        FieldType::CivilDatetime => a.civil_datetime().map_or(Scalar::Null, Scalar::Civil),
         FieldType::Vec { element, .. } => {
             let n = a.vec(element).unwrap_or(0);
             Scalar::Array(read_items(a, element, n, lookup))
@@ -424,6 +455,9 @@ fn each_item<'a, A: Access<'a>>(
                     put(or_null(r.ok().flatten().map(Scalar::DateTime)))
                 })
             }
+            FieldType::CivilDatetime => a.each_civil_datetime_in(start, end, |_, r| {
+                put(or_null(r.ok().flatten().map(Scalar::Civil)))
+            }),
             _ => {
                 for i in start..end {
                     let x = a.item(i);
@@ -1429,6 +1463,7 @@ fn apply(op: Op, a: &[Scalar]) -> Result<Scalar, String> {
                     Scalar::Num(x) => out.push_str(&number_text(*x)),
                     Scalar::Date(d) => out.push_str(&date_text(*d)),
                     Scalar::DateTime(m) => out.push_str(&datetime_text(*m)),
+                    Scalar::Civil(m) => out.push_str(&civil_datetime_text(*m)),
                     other => {
                         return Err(format!(
                             "`cat` joins strings and numbers, found {}",

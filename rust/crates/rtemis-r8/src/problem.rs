@@ -139,6 +139,9 @@ pub enum Problem {
     DateRange,
     /// A date-time in R8's range.
     DateTimeRange,
+    /// A civil date-time in R8's range, that of a date-time read as a civil
+    /// reading.
+    CivilDatetimeRange,
     /// A date-time of the zone of its type: a stated zone, or unset (`None`).
     /// spec: R8/class-system#validation
     Zone(Option<String>),
@@ -315,6 +318,10 @@ impl Problem {
                 "be a date-time from 1827-04-16T00:06:12.629505Z to 2112-09-17T23:53:47.370495Z"
                     .to_string()
             }
+            Problem::CivilDatetimeRange => {
+                "be a civil date-time from 1827-04-16T00:06:12.629505 to 2112-09-17T23:53:47.370495"
+                    .to_string()
+            }
             Problem::Zone(Some(z)) => {
                 format!("be a date-time in the zone {}", lit(&Lit::Str(z.clone())))
             }
@@ -385,6 +392,10 @@ impl Problem {
             Problem::DateRange => "a date in the years 0000 to 9999".to_string(),
             Problem::DateTimeRange => {
                 "a date-time from 1827-04-16T00:06:12.629505Z to 2112-09-17T23:53:47.370495Z"
+                    .to_string()
+            }
+            Problem::CivilDatetimeRange => {
+                "a civil date-time from 1827-04-16T00:06:12.629505 to 2112-09-17T23:53:47.370495"
                     .to_string()
             }
             Problem::Zone(Some(z)) => {

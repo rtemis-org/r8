@@ -203,6 +203,93 @@
       "type": "ns::T"
     },
     {
+      "id": "civil-datetime",
+      "description": "A civil date-time: six fraction digits and no zone.",
+      "op": "decode",
+      "type": "ns::T",
+      "input": {
+        "c": "2024-02-29T13:45:00.000001"
+      },
+      "expect": {
+        "valid": true
+      }
+    },
+    {
+      "id": "civil-datetime-with-z",
+      "description": "A civil date-time states no zone; the text of an instant is refused.",
+      "op": "decode",
+      "type": "ns::T",
+      "input": {
+        "c": "2024-02-29T13:45:00.000001Z"
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "invalid_civil_datetime",
+            "path": "/c"
+          }
+        ]
+      }
+    },
+    {
+      "id": "civil-datetime-no-fraction",
+      "description": "A document writes the six fraction digits.",
+      "op": "decode",
+      "type": "ns::T",
+      "input": {
+        "c": "2024-02-29T13:45:00"
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "invalid_civil_datetime",
+            "path": "/c"
+          }
+        ]
+      }
+    },
+    {
+      "id": "civil-datetime-upper-bound",
+      "description": "The latest civil date-time, the latest instant read in UTC.",
+      "op": "decode",
+      "type": "ns::T",
+      "input": {
+        "c": "2112-09-17T23:53:47.370495"
+      },
+      "expect": {
+        "valid": true
+      }
+    },
+    {
+      "id": "civil-datetime-beyond",
+      "description": "A civil date-time after the range.",
+      "op": "decode",
+      "type": "ns::T",
+      "input": {
+        "c": "2112-09-17T23:53:47.370496"
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "invalid_civil_datetime",
+            "path": "/c"
+          }
+        ]
+      }
+    },
+    {
+      "id": "civil-datetime-gap-reading",
+      "description": "A reading that a zone skips is a civil date-time like any other.",
+      "op": "decode",
+      "type": "ns::T",
+      "input": {
+        "c": "2024-03-10T02:30:00.000000"
+      },
+      "expect": {
+        "valid": true
+      }
+    },
+    {
       "description": "Canonical padded base64.",
       "expect": {
         "valid": true
@@ -1766,6 +1853,16 @@
                 "kind": "posixct",
                 "zone": "UTC",
                 "round_to_microsecond": true
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "c",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "civil_datetime"
               }
             },
             "description": ""

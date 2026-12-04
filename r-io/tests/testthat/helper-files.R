@@ -37,3 +37,8 @@ labs_lines <- c(
 refuses <- function(expr, text, class = "r8_value_error") {
   testthat::expect_error(expr, text, fixed = TRUE, class = class)
 }
+
+# Two field types are the same type: R8 writes them alike.
+same_type <- function(actual, expected) {
+  expect_identical(format(actual), format(expected))
+}

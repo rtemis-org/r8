@@ -14,7 +14,7 @@ r8infer(
   limits_in = NULL,
   categorical_text_max_levels = NULL,
   categorical_integer_max_levels = NULL,
-  time_zone = "UTC"
+  time_zone = NULL
 )
 }
 \arguments{
@@ -29,11 +29,14 @@ read, as \code{\link[=r8read_table]{r8read_table()}} reads them.}
 }
 \value{
 A value of the struct \code{R8io::InferenceReport}: \code{rows}; \code{types}, the named
-list of the type of each column, \code{type_option()} of it where the column has a missing
-cell; \code{columns}, a table of each column's type, the basis of the type,
-\code{type_basis} (\code{inferred}, \code{kept}, \verb{few cells}, \verb{text again}, \code{identifiers}, or
-\verb{few values}), its cells, its missing cells, the share of its cells that fit, and
-its distinct values;
+list of the type of each column, the narrowest type that holds every cell: a
+double that admits \code{Inf} or \code{NaN} where a cell holds one, a factor of its levels
+with its ordered flag, a date-time of its zone (section "Time zones" of
+\code{\link[=r8read_table]{r8read_table()}}), and \code{type_option()} of it where
+the column has a missing cell; \code{columns}, a table of each column's type, the
+basis of the type, \code{type_basis} (\code{inferred}, \code{kept}, \verb{few cells}, \verb{text again},
+\code{identifiers}, or \verb{few values}), its cells, its missing cells, the share of its
+cells that fit, and its distinct values;
 \code{replaced}, a table of the texts read as missing cells or as other values;
 \code{unread}, a table of the texts that do not read; and \code{na_strings_in}, by column,
 the texts that \code{"smart"} made missing.
@@ -41,7 +44,10 @@ the texts that \code{"smart"} made missing.
 \description{
 \code{r8infer()} decides the type of each column of text of a table, as
 \code{\link[=r8read_table]{r8read_table()}} decides those of a file, on every cell, and leaves the table as
-it is. A column of another type keeps its type. The report holds the types, as the
+it is. A column of another type keeps its type: a factor its levels and its ordered
+flag, a date-time its zone, and a civil date-time its type, whatever \code{time_zone}
+is; a factor of no levels, which admits no value, is an
+error. The report holds the types, as the
 named list that \code{columns} of \code{\link[R8:new_table_type]{R8::new_table_type()}} and \code{types} of \code{\link[=r8set_types]{r8set_types()}}
 take, with what each rests on.
 }

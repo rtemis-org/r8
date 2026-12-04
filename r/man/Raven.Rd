@@ -20,7 +20,7 @@ data frame, a data.table, a tibble, or a value of another table (\link{Tabular})
 }
 \details{
 A column is a logical, an integer, a double, a character vector, a factor, a
-\code{Date}, or a \code{POSIXct}. Cells may be missing, and a double column is finite
+\code{Date}, a \code{POSIXct}, or an \code{r8_civil_datetime} (\code{\link[=r8as_civil]{r8as_civil()}}). Cells may be missing, and a double column is finite
 unless \code{\link[=r8to_raven]{r8to_raven()}} admits more. The name of a column is any text that does
 not begin with \code{$}.
 }

@@ -551,7 +551,8 @@ report_text <- function(x) {
 #'
 #' @return List: `columns`, a data frame with the variables `name`, `kind` (`"logical"`,
 #'   `"integer"`, `"double"`, `"character"`, `"date"`, `"posixct"`,
-#'   `"posixct_open"`, `"factor"`, or `"factor_open"`), `optional`, whether cells
+#'   `"posixct_open"`, `"civil_datetime"`, `"factor"`, or `"factor_open"`),
+#'   `optional`, whether cells
 #'   may be missing, `required`, whether a table has the column, the list
 #'   `levels`, `ordered`, whether a factor is ordered, and `zone`, the `tzone` of a
 #'   date-time column: its stated zone, or `""` for an unset or an open zone;
@@ -614,3 +615,26 @@ report_text <- function(x) {
   names(types) <- out[["name"]]
   list(columns = out, types = types, open = isTRUE(ir[["open"]]))
 } # /R8::.table_type
+
+
+# %% .column_types ----
+#' The column types of a record
+#'
+#' For a package that decides the types of a table's columns in its own build of
+#' the crate `rtemis-r8`, such as R8.io's reader of files: gives the types that a
+#' record of column types holds (`rtemis_r8::record::encode_column_types()`), each
+#' with its column's name, in the record's order.
+#'
+#' @param record Raw: The record.
+#'
+#' @return Named list of field types. A record that does not read, such as one of
+#'   another build's format, is an error that states why.
+#'
+#' @examples
+#' tryCatch(.column_types(charToRaw("R8K")), error = conditionMessage)
+#'
+#' @keywords internal
+#' @export
+.column_types <- function(record) {
+  r8_column_types_of_record(record)
+} # /R8::.column_types

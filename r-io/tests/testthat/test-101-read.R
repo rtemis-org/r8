@@ -21,7 +21,7 @@ test_that("a file without a type has the types that all its cells have", {
       x = c(1, 2.5, NA),
       flag = c(TRUE, FALSE, NA),
       seen = as.Date(c("2024-01-31", "2024-02-29", NA)),
-      at = as.POSIXct(c(1706695200, 1706695200, NA), tz = "UTC"),
+      at = .POSIXct(c(1706695200, 1706695200, NA), tz = ""),
       note = c("a, b", NA, NA),
       none = c(NA, NA, NA)
     )
@@ -63,7 +63,7 @@ test_that("a raven of a read stores the types of its vectors and no other", {
   )
   x <- r8read_table(f, verbosity = 0L)
   # A raven of the same vectors has the same metadata: each column of R's own
-  # type stores no type, and the date-time stores its zone.
+  # type stores no type, and the date-time stores its unset zone.
   same <- do.call(R8::Raven, as.list(x))
   expect_identical(serialize(x, NULL), serialize(same, NULL))
   expect_identical(R8::r8hash(x), R8::r8hash(same))
@@ -74,7 +74,7 @@ test_that("a raven of a read stores the types of its vectors and no other", {
       "optional double [-Inf, Inf] or NaN",
       "optional logical",
       "optional date",
-      "optional date-time in UTC",
+      "optional date-time, zone unset",
       "optional character"
     )
   )
@@ -538,7 +538,7 @@ test_that("a date-time reads without seconds and with offsets of two and four di
     "2024-01-31T10:00:00+0100",
     "2024-01-31 10:00+01:00"
   )
-  x <- r8read_table(f, verbosity = 0L)
+  x <- r8read_table(f, time_zone = "UTC", verbosity = 0L)
   expect_identical(
     x$at,
     as.POSIXct(c(1710058500, 1706691600, 1706691600, 1706691600), tz = "UTC")
@@ -564,23 +564,112 @@ test_that("limits that no column reads are refused", {
   )
 })
 
-test_that("an inferred column of doubles is finite, and a declared type admits more", {
-  f <- tempfile(fileext = ".csv")
-  on.exit(unlink(f))
-  writeLines(c("x,y", "1,1", "Inf,2", "NaN,3"), f)
-  e <- expect_error(r8read_table(f), class = "r8_value_error")
-  expect_match(
-    conditionMessage(e),
-    "type = type_table(columns = list(x = type_option(type_double(infinite = TRUE, nan = TRUE))), open = TRUE)",
-    fixed = TRUE
+test_that("an inferred column of doubles reads NaN and the infinite values", {
+  f <- file_of("x,y", "1,1", "Inf,2", "NaN,3", "-Infinity,4")
+  r <- r8read_table(f, verbosity = 0L)
+  expect_identical(r$x, c(1, Inf, NaN, -Inf))
+  expect_identical(r$y, 1:4)
+  # The type that the report states admits them, and `r8set_types()` takes it.
+  # "smart" decides a column of texts in memory of 10 cells or more.
+  raw <- data.frame(
+    x = c("1", "Inf", "NaN", NA, as.character(2:11)),
+    y = c("1", "-Inf", as.character(2:13))
   )
+  rep <- r8infer(raw)
+  same_type(
+    rep$types$x,
+    R8::type_option(R8::type_double(infinite = TRUE, nan = TRUE))
+  )
+  same_type(rep$types$y, R8::type_double(infinite = TRUE))
+  expect_identical(
+    rep$columns$type[[1L]],
+    "optional double [-Inf, Inf] or NaN"
+  )
+  expect_identical(
+    r8set_types(raw, rep$types)$x,
+    c(1, Inf, NaN, NA, as.double(2:11))
+  )
+  # A column of finite doubles states the finite type.
+  same_type(
+    r8infer(data.frame(z = as.character(c(1.5, 2:11))))$types$z,
+    R8::type_double()
+  )
+})
+
+test_that("a factor keeps its ordered flag, and a factor of no levels is refused", {
+  # A declared factor and an open one read with the ordered flag of the type.
   t <- R8::type_table(
     columns = list(
-      x = R8::type_option(R8::type_double(infinite = TRUE, nan = TRUE))
-    ),
-    open = TRUE
+      g = R8::type_factor(c("lo", "hi"), ordered = TRUE),
+      h = R8::type_factor_open(ordered = TRUE)
+    )
   )
-  r <- r8read_table(f, type = t, verbosity = 0L)
-  expect_identical(r$x, c(1, Inf, NaN))
-  expect_identical(r$y, c(1L, 2L, 3L))
+  x <- r8read_table(file_of("g,h", "hi,b", "lo,a"), t, verbosity = 0L)
+  expect_identical(x$g, factor(c("hi", "lo"), c("lo", "hi"), ordered = TRUE))
+  expect_identical(x$h, factor(c("b", "a"), c("a", "b"), ordered = TRUE))
+  # A factor of a table in memory keeps its levels and its flag, in the report
+  # and in the raven.
+  raw <- data.frame(
+    g = factor(c("hi", "lo"), c("lo", "hi"), ordered = TRUE),
+    n = c("1", "2")
+  )
+  rep <- r8infer(raw)
+  same_type(rep$types$g, R8::type_factor(c("lo", "hi"), ordered = TRUE))
+  expect_identical(r8set_types(raw, rep$types)$g, raw$g)
+  # A factor of no levels admits no value: a column of a table in memory, and an
+  # open factor whose cells are all missing.
+  none <- data.frame(f = factor(c(NA, NA)), n = c("1", "2"))
+  e <- expect_error(r8infer(none), class = "r8_argument_error")
+  expect_s3_class(e, "r8_error_factor_no_levels")
+  expect_match(
+    conditionMessage(e),
+    "`f` reads as a factor of no levels",
+    fixed = TRUE
+  )
+  expect_error(
+    r8set_types(none, list(f = R8::type_factor_open())),
+    class = "r8_error_factor_no_levels"
+  )
+  open <- R8::type_table(
+    columns = list(f = R8::type_option(R8::type_factor_open()))
+  )
+  expect_error(
+    r8read_table(file_of("f,n", ",1", ",2"), open, verbosity = 0L),
+    class = "r8_error_factor_no_levels"
+  )
+})
+
+test_that("a date-time keeps its zone, and the report states it", {
+  at <- as.POSIXct(c("2026-03-01 08:00:00", NA), tz = "Europe/Paris")
+  raw <- data.frame(at = at, n = c("1", "2"))
+  rep <- r8infer(raw)
+  same_type(
+    rep$types$at,
+    R8::type_option(R8::type_posixct(zone = "Europe/Paris"))
+  )
+  expect_identical(r8set_types(raw, rep$types)$at, at)
+  # An inferred column of instants of a file, and of texts in memory, is unset
+  # where its texts have an offset, and of the zone `time_zone` where a text
+  # has none.
+  x <- r8read_table(file_of("at", "2026-03-01T08:00:00Z"), verbosity = 0L)
+  expect_identical(attr(x$at, "tzone"), "")
+  rep <- r8infer(data.frame(at = rep("2026-03-01T08:00:00Z", 10L)))
+  same_type(rep$types$at, R8::type_posixct())
+  rep <- r8infer(
+    data.frame(at = rep("2026-03-01 08:00", 10L)),
+    time_zone = "Asia/Tokyo"
+  )
+  same_type(rep$types$at, R8::type_posixct(zone = "Asia/Tokyo"))
+})
+
+test_that("r8set_types() stores the types of the columns it names", {
+  raw <- data.frame(n = c("1", "2"), s = c("a", "b"))
+  types <- list(n = R8::type_integer(min = 0L))
+  x <- r8set_types(raw, types)
+  cols <- R8::r8columns(x)
+  expect_identical(cols$type[cols$name == "n"], "integer [0, Inf)")
+  t <- R8::type_table(columns = types, open = TRUE)
+  y <- r8read_table(file_of("n,s", "1,a", "2,b"), t, verbosity = 0L)
+  cols <- R8::r8columns(y)
+  expect_identical(cols$type[cols$name == "n"], "integer [0, Inf)")
 })

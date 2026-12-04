@@ -32,6 +32,7 @@ pub fn notation(t: &FieldType) -> String {
         FieldType::PosixctOpen {
             round_to_microsecond,
         } => format!("date-time in any zone{}", rounded(*round_to_microsecond)),
+        FieldType::CivilDatetime => "civil date-time".into(),
         FieldType::Factor { levels, ordered } => format!(
             "{}factor{}",
             if *ordered { "ordered " } else { "" },

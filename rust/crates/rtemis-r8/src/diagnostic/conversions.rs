@@ -85,6 +85,7 @@ pub fn what(c: &Converted, s: &dyn Syntax) -> String {
         Converted::Doubles { count, of } => {
             let (one, many) = match of {
                 Items::Dates => ("a date", "dates"),
+                Items::CivilDateTimes => ("a civil date-time", "civil date-times"),
                 _ => ("a date-time", "date-times"),
             };
             if *count == 1 {
@@ -175,6 +176,10 @@ pub fn kind_text(c: &Converted) -> &'static str {
         Converted::Doubles {
             of: Items::Dates, ..
         } => "dates held as integers, stored as doubles",
+        Converted::Doubles {
+            of: Items::CivilDateTimes,
+            ..
+        } => "civil date-times held as integers, stored as doubles",
         Converted::Doubles { .. } => "date-times held as integers, stored as doubles",
         Converted::Map {
             from_list: true, ..

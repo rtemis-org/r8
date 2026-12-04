@@ -613,6 +613,93 @@ pub unsafe extern "C" fn r8_metadata_of_record(
     }
 }
 
+/// The first column of the table value `x`, read from a stream, whose vector
+/// states another kind, other levels, or another zone than the type that the
+/// table's metadata or its type's declaration gives it, as the text that
+/// `value.c` raises (`rtemis_r8::metadata::saved_column_difference()`);
+/// `R_NilValue` where every column agrees. A column that its type declares
+/// takes the declaration that the value was made under. The cells are not
+/// read: `r8validate()` checks them. spec: R8/class-system#table-metadata
+///
+/// # Safety
+///
+/// Called by `value.c` on R's main thread, with the value that it read.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn r8_saved_table_check(x: SEXP) -> SEXP {
+    match std::panic::catch_unwind(|| saved_difference(x)) {
+        Ok(None) => unsafe { R_NilValue },
+        Ok(Some(why)) => unsafe { strings(&[&why]) },
+        Err(_) => unsafe { strings(&["the check of its columns failed"]) },
+    }
+}
+
+/// [`r8_saved_table_check`] in Rust.
+fn saved_difference(x: SEXP) -> Option<String> {
+    use crate::rview::{attr, column_kind, host_zone, sym_levels, xlen};
+    let id = id(x)?;
+    let meta = table_metadata(x);
+    let names = names_of(id);
+    let columns = fields(x);
+    // The columns that the value's type declares: those of its base identity,
+    // or all of them where the value has its type's identity. The declaration
+    // that the value was made under is read only where one of them is.
+    let base = unsafe { VECTOR_ELT(id, ID_BASE) };
+    let declared = if base == unsafe { R_NilValue } {
+        names
+    } else {
+        names_of(base)
+    };
+    let declares =
+        |name: &str| (0..xlen(declared)).any(|k| string_elt(declared, k).as_deref() == Some(name));
+    let made = std::cell::OnceCell::new();
+    let declaration = |name: &str| -> Option<rtemis_r8::ir::FieldType> {
+        let m = made.get_or_init(|| made_under(id));
+        let q = QualifiedName::parse(&type_name(x)?).ok()?;
+        match m.as_deref()?.find(&q) {
+            Some(TypeDef::Table(t)) => t
+                .columns
+                .iter()
+                .find(|c| c.name.as_str() == name)
+                .map(|c| c.ty.clone()),
+            _ => None,
+        }
+    };
+    for i in 0..xlen(columns) {
+        let col = unsafe { VECTOR_ELT(columns, i as isize) };
+        let kind = column_kind(col);
+        let name = string_elt(names, i).unwrap_or_default();
+        let ty: Option<Cow<rtemis_r8::ir::FieldType>> = match meta.and_then(|m| m.stored(i)) {
+            Some(t) => Some(Cow::Borrowed(t)),
+            None if declares(&name) => declaration(&name).map(Cow::Owned),
+            None => None,
+        };
+        let levels: Vec<Cow<str>> = match kind {
+            Some(rtemis_r8::metadata::ColumnKind::Factor { .. }) => {
+                let l = attr(col, sym_levels());
+                (0..xlen(l))
+                    .map(|k| string_elt(l, k).unwrap_or(Cow::Borrowed("NA")))
+                    .collect()
+            }
+            _ => Vec::new(),
+        };
+        let levels: Vec<&str> = levels.iter().map(|l| l.as_ref()).collect();
+        let zone = match kind {
+            Some(rtemis_r8::metadata::ColumnKind::DateTime) => host_zone(col),
+            _ => rtemis_r8::access::HostZone::Unset,
+        };
+        if let Some(why) = rtemis_r8::metadata::saved_column_difference(
+            &name,
+            ty.as_deref(),
+            kind,
+            &levels,
+            zone.name(),
+        ) {
+            return Some(why);
+        }
+    }
+    None
+}
+
 /// Whether the identity `id` of a table's value was made from the identity of
 /// the registered declaration of `q`, either as that identity or with it as its
 /// base.

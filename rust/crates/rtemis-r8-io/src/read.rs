@@ -3,17 +3,19 @@
 use std::collections::HashMap;
 
 use rtemis_r8::abi::NA_DOUBLE_BITS;
+use rtemis_r8::ir::FieldType;
 use rtemis_r8::progress;
 
 use crate::csv::{Cell, Csv, Malformed};
 use crate::smart::{self, Decider, Places};
-use crate::stored::{Stored, Zone};
+use crate::stored::Stored;
 use crate::text::{self, Side};
+use rtemis_r8::civil::Zone;
 
 /// A missing integer, date, logical, or factor code.
 pub const MISSING_INTEGER: i32 = i32::MIN;
 
-/// A missing date-time.
+/// A missing date-time or civil date-time.
 pub const MISSING_DATETIME: i64 = i64::MIN;
 
 /// A missing double, which is apart from `NaN`.
@@ -51,8 +53,11 @@ fn in_domain(v: i64) -> bool {
 pub struct ReadOptions {
     /// The most cells that do not read that each column lists, with their rows.
     pub limit: usize,
-    /// The zone of the date-times without an offset.
-    pub zone: Zone,
+    /// The zone of the date-times without an offset, which read as the
+    /// instants at which the zone's clocks show them; `None` reads them as
+    /// civil date-times ([`Kind::Civil`]). A reading that the zone skips or
+    /// shows twice does not read. spec: R8/io#the-crate
+    pub zone: Option<Zone>,
     /// Whether [`Kind::Smart`] decides on every cell, as for a table in memory,
     /// in place of samples.
     pub every_cell: bool,
@@ -74,7 +79,7 @@ impl ReadOptions {
     }
 
     /// With `zone`.
-    pub fn zone(mut self, zone: Zone) -> Self {
+    pub fn zone(mut self, zone: Option<Zone>) -> Self {
         self.zone = zone;
         self
     }
@@ -128,7 +133,7 @@ impl Default for ReadOptions {
     fn default() -> Self {
         ReadOptions {
             limit: 1000,
-            zone: Zone::utc(),
+            zone: None,
             every_cell: false,
             categoricals: Categoricals::default(),
             profile: false,
@@ -154,13 +159,37 @@ pub enum Kind {
     Text,
     /// A date.
     Date,
-    /// A date-time.
+    /// A date-time: a text with an offset or `Z`, and a text without one in
+    /// the zone of [`ReadOptions::zone`].
     DateTime,
-    /// One of the levels.
-    Factor(Vec<String>),
+    /// A civil date-time: a text without an offset, where
+    /// [`ReadOptions::zone`] is `None` or the kind is declared.
+    Civil,
+    /// One of the levels, in order; `ordered` where the factor is ordered.
+    Factor {
+        /// The levels.
+        levels: Vec<String>,
+        /// Whether the factor is ordered.
+        ordered: bool,
+    },
+    /// A factor whose levels are the distinct texts of its cells, in code-point
+    /// order ([`Read::open_levels`]), of `type_factor_open()`; `ordered` where the
+    /// factor is ordered.
+    FactorOpen {
+        /// Whether the factor is ordered.
+        ordered: bool,
+    },
 }
 
 impl Kind {
+    /// An unordered factor of `levels`, in order.
+    pub fn factor<T: Into<String>>(levels: impl IntoIterator<Item = T>) -> Kind {
+        Kind::Factor {
+            levels: levels.into_iter().map(Into::into).collect(),
+            ordered: false,
+        }
+    }
+
     /// Whether a column of the kind holds numbers, or one that `"smart"` decides
     /// may.
     pub fn holds_numbers(&self) -> bool {
@@ -183,6 +212,8 @@ pub enum Scalar {
     Date(i32),
     /// The microseconds since 1970-01-01T00:00:00Z.
     DateTime(i64),
+    /// The microseconds since the civil reading 1970-01-01 00:00:00.
+    Civil(i64),
 }
 
 /// How a column is read. A host builds it from [`ColumnSpec::new()`] and its
@@ -210,6 +241,13 @@ pub struct ColumnSpec {
     /// Whether the read keeps the original text of each cell that did not read as
     /// written, in [`Read::texts`].
     pub keep_text: bool,
+    /// The zone that a column of date-times states ([`Read::column_type`]): the
+    /// zone of its declared type, `None` for an unset or an open zone; for a
+    /// column whose type is not declared, the zone of the host's stored values,
+    /// or else the zone of [`ReadOptions::zone`] where the column reads a text
+    /// without an offset, and unset otherwise. The zone of a text without an
+    /// offset is [`ReadOptions::zone`]. spec: R8/io#the-crate
+    pub zone: Option<String>,
 }
 
 impl ColumnSpec {
@@ -226,7 +264,14 @@ impl ColumnSpec {
             limits_here: Limits::default(),
             declared,
             keep_text: false,
+            zone: None,
         }
+    }
+
+    /// With the zone that a column of date-times states.
+    pub fn zone(mut self, zone: Option<String>) -> Self {
+        self.zone = zone;
+        self
     }
 
     /// With the texts of a missing cell of any column.
@@ -362,7 +407,11 @@ impl ColumnSpec {
     /// its samples decide.
     pub fn refused(&self) -> Option<Refused> {
         let levels: HashMap<&str, i32> = match &self.kind {
-            Kind::Factor(l) => l.iter().zip(1..).map(|(l, k)| (l.as_str(), k)).collect(),
+            Kind::Factor { levels, .. } => levels
+                .iter()
+                .zip(1..)
+                .map(|(l, k)| (l.as_str(), k))
+                .collect(),
             _ => HashMap::new(),
         };
         let recode = self.recode.iter().enumerate().find_map(|(k, (t, v))| {
@@ -375,7 +424,7 @@ impl ColumnSpec {
                 Some(Refused::Missing(k))
             } else if self.kind == Kind::Smart {
                 None
-            } else if self.kind != Kind::Text && cells.push(t, true, &levels, &Zone::utc()) {
+            } else if self.kind != Kind::Text && cells.push(t, true, &levels, None, &mut false) {
                 Some(Refused::Reads(k))
             } else if !cells.push_scalar(v, &levels) {
                 Some(Refused::Kind(k))
@@ -495,6 +544,9 @@ pub enum Column {
     Date(Vec<i32>),
     /// The microseconds since 1970-01-01T00:00:00Z, or [`MISSING_DATETIME`].
     DateTime(Vec<i64>),
+    /// The microseconds since the civil reading 1970-01-01 00:00:00, or
+    /// [`MISSING_DATETIME`].
+    Civil(Vec<i64>),
     /// The places of the levels, from 1, or [`MISSING_INTEGER`].
     Factor(Vec<i32>),
 }
@@ -508,7 +560,9 @@ impl Column {
             Kind::Text => Column::Text(Texts::default()),
             Kind::Date => Column::Date(Vec::new()),
             Kind::DateTime => Column::DateTime(Vec::new()),
-            Kind::Factor(_) => Column::Factor(Vec::new()),
+            Kind::Civil => Column::Civil(Vec::new()),
+            Kind::Factor { .. } => Column::Factor(Vec::new()),
+            Kind::FactorOpen { .. } => Column::Text(Texts::default()),
         }
     }
 
@@ -520,7 +574,7 @@ impl Column {
             }
             Column::Double(x) => x.len(),
             Column::Text(x) => x.len(),
-            Column::DateTime(x) => x.len(),
+            Column::DateTime(x) | Column::Civil(x) => x.len(),
         }
     }
 
@@ -536,13 +590,23 @@ impl Column {
             }
             Column::Double(x) => x.push(missing_double()),
             Column::Text(x) => x.push_missing(),
-            Column::DateTime(x) => x.push(MISSING_DATETIME),
+            Column::DateTime(x) | Column::Civil(x) => x.push(MISSING_DATETIME),
         }
     }
 
-    /// Reads the text of a cell; `false` where it does not read. A date-time without
-    /// an offset is the clock reading of `zone`.
-    fn push(&mut self, t: &str, declared: bool, levels: &HashMap<&str, i32>, zone: &Zone) -> bool {
+    /// Reads the text of a cell; `false` where it does not read. A date-time
+    /// without an offset reads as the instant at which the clocks of `zone`
+    /// show it, and not without a zone; a civil date-time reads a text without
+    /// an offset alone.
+    /// `clocked` is set where a text without an offset reads as an instant.
+    fn push(
+        &mut self,
+        t: &str,
+        declared: bool,
+        levels: &HashMap<&str, i32>,
+        zone: Option<&Zone>,
+        clocked: &mut bool,
+    ) -> bool {
         match self {
             Column::Text(x) => x.push(t),
             Column::Logical(x) => match text::logical(text::trimmed(t)) {
@@ -563,11 +627,20 @@ impl Column {
             },
             Column::DateTime(x) => {
                 let t = text::trimmed(t);
-                match text::datetime(t).or_else(|| text::clock(t).and_then(|c| zone.instant(c))) {
+                let clock = || {
+                    let v = zone?.instant(text::clock(t)?).ok()?;
+                    *clocked = true;
+                    Some(v)
+                };
+                match text::datetime(t).or_else(clock) {
                     Some(v) => x.push(v),
                     None => return false,
                 }
             }
+            Column::Civil(x) => match text::clock(text::trimmed(t)) {
+                Some(v) => x.push(v),
+                None => return false,
+            },
             Column::Factor(x) => match levels.get(t) {
                 Some(&v) => x.push(v),
                 None => return false,
@@ -586,7 +659,9 @@ impl Column {
             (Column::Double(x), Scalar::Double(v)) => x.push(*v),
             (Column::Double(x), Scalar::Integer(v)) => x.push(f64::from(*v)),
             (Column::Text(x), Scalar::Text(v)) => x.push(v),
-            (Column::DateTime(x), Scalar::DateTime(v)) => x.push(*v),
+            (Column::DateTime(x), Scalar::DateTime(v)) | (Column::Civil(x), Scalar::Civil(v)) => {
+                x.push(*v);
+            }
             (Column::Factor(x), Scalar::Text(v)) => match levels.get(v.as_str()) {
                 Some(&k) => x.push(k),
                 None => return false,
@@ -598,8 +673,17 @@ impl Column {
 
     /// Adds a typed value where it is one of the column's kind exactly: a whole
     /// double as an integer, an integer that a double holds exactly as a double, a date-time at
-    /// midnight as a date, any value as its text; `false` otherwise.
-    fn push_stored(&mut self, s: &Stored<'_>, levels: &HashMap<&str, i32>, zone: &Zone) -> bool {
+    /// midnight as a date, a clock reading as a civil date-time, or as the
+    /// instant at which the clocks of `zone` show it, any value as its text;
+    /// `false` otherwise. `clocked` is set where a clock reading reads as an
+    /// instant.
+    fn push_stored(
+        &mut self,
+        s: &Stored<'_>,
+        levels: &HashMap<&str, i32>,
+        zone: Option<&Zone>,
+        clocked: &mut bool,
+    ) -> bool {
         const DAY: i64 = 86_400_000_000;
         match (self, s) {
             (Column::Logical(x), Stored::Logical(b)) => x.push(i32::from(*b)),
@@ -622,10 +706,14 @@ impl Column {
                 }
             }
             (Column::DateTime(x), Stored::DateTime(m)) if *m != MISSING_DATETIME => x.push(*m),
-            (Column::DateTime(x), Stored::Clock(m)) => match zone.instant(*m) {
-                Some(v) if v != MISSING_DATETIME => x.push(v),
+            (Column::DateTime(x), Stored::Clock(m)) => match zone.map(|z| z.instant(*m)) {
+                Some(Ok(v)) if v != MISSING_DATETIME => {
+                    x.push(v);
+                    *clocked = true;
+                }
                 _ => return false,
             },
+            (Column::Civil(x), Stored::Clock(m)) if *m != MISSING_DATETIME => x.push(*m),
             (Column::Text(x), s) => match s.text() {
                 Some(t) => x.push(&t),
                 None => return false,
@@ -650,18 +738,22 @@ impl Column {
             Column::Text(_) => Kind::Text,
             Column::Date(_) => Kind::Date,
             Column::DateTime(_) => Kind::DateTime,
+            Column::Civil(_) => Kind::Civil,
             Column::Factor(_) => Kind::Text,
         }
     }
 
-    /// The columns that an inferred one tries in order, after this one.
-    fn wider(&self) -> Option<Column> {
+    /// The columns that an inferred one tries in order, after this one: a
+    /// civil date-time after a date-time where `civil`, that is, where the
+    /// read has no zone of texts without an offset ([`ReadOptions::zone`]).
+    fn wider(&self, civil: bool) -> Option<Column> {
         Some(match self {
             Column::Logical(_) => Column::Integer(Vec::new()),
             Column::Integer(_) => Column::Double(Vec::new()),
             Column::Double(_) => Column::Date(Vec::new()),
             Column::Date(_) => Column::DateTime(Vec::new()),
-            Column::DateTime(_) => Column::Text(Texts::default()),
+            Column::DateTime(_) if civil => Column::Civil(Vec::new()),
+            Column::DateTime(_) | Column::Civil(_) => Column::Text(Texts::default()),
             Column::Text(_) | Column::Factor(_) => return None,
         })
     }
@@ -853,6 +945,9 @@ pub struct Read {
     pub places: Option<Places>,
     /// The levels of each inferred column read as categorical, by column.
     pub categoricals: Vec<(usize, Vec<String>)>,
+    /// The levels of each column of [`Kind::FactorOpen`], by column: the distinct
+    /// texts of its cells in code-point order.
+    pub open_levels: Vec<(usize, Vec<String>)>,
     /// What a report states of each column, where [`ReadOptions::profile`] asks.
     pub profiles: Vec<Profile>,
     /// The original texts of each column whose spec keeps them
@@ -863,6 +958,10 @@ pub struct Read {
     /// text of `recode`, a limit, a text that `"smart"` makes missing, and a text
     /// that does not read are kept.
     pub texts: Vec<(usize, Texts)>,
+    /// The zone of [`ReadOptions::zone`], by column, of each column of
+    /// date-times whose type is not declared and that read a text without an
+    /// offset or a clock reading as an instant.
+    pub clock_zones: Vec<(usize, String)>,
 }
 
 /// A column of the table that a read gives.
@@ -896,12 +995,114 @@ impl Read {
     pub fn texts_of(&self, k: usize) -> Option<&Texts> {
         self.texts.iter().find(|(c, _)| *c == k).map(|(_, t)| t)
     }
+
+    /// The kind of the cells of the column at place `k`, read by `spec`: a factor
+    /// of the levels that the read gives an inferred column read as categorical,
+    /// unordered, or a column of [`Kind::FactorOpen`], ordered as `spec` states;
+    /// the declared factor of `spec`; and the kind of the cells otherwise.
+    pub fn kind_of(&self, k: usize, spec: &ColumnSpec) -> Kind {
+        let decided =
+            |l: &[(usize, Vec<String>)]| l.iter().find(|(c, _)| *c == k).map(|(_, v)| v.clone());
+        if let Some(levels) = decided(&self.categoricals) {
+            return Kind::Factor {
+                levels,
+                ordered: false,
+            };
+        }
+        match &spec.kind {
+            Kind::FactorOpen { ordered } => Kind::Factor {
+                levels: decided(&self.open_levels).unwrap_or_default(),
+                ordered: *ordered,
+            },
+            k @ Kind::Factor { .. } => k.clone(),
+            _ => self.columns[k].kind(),
+        }
+    }
+
+    /// The place of the first column that reads as a factor of no levels
+    /// ([`Read::kind_of`]): a column of [`Kind::FactorOpen`] whose cells are
+    /// all missing, or a factor that a host's vector gives without levels. A
+    /// factor of no levels admits no value, and a read refuses it
+    /// ([`crate::records::IoRefusal::FactorNoLevels`]). spec: R8/io#the-crate
+    pub fn factor_without_levels(&self, specs: &[ColumnSpec]) -> Option<usize> {
+        (0..self.columns.len()).find(|&k| {
+            matches!(&specs[k].kind, Kind::Factor { .. } | Kind::FactorOpen { .. })
+                && matches!(self.kind_of(k, &specs[k]), Kind::Factor { levels, .. } if levels.is_empty())
+        })
+    }
+
+    /// The zone that the column of date-times at place `k`, read by `spec`,
+    /// states: that of `spec` ([`ColumnSpec::zone`]), or, for a column whose
+    /// type is not declared, the zone of [`ReadOptions::zone`] where a text
+    /// without an offset or a clock reading was read as an instant
+    /// ([`Read::clock_zones`]); `None` for an unset zone. spec: R8/io#the-crate
+    pub fn zone_of<'a>(&'a self, k: usize, spec: &'a ColumnSpec) -> Option<&'a str> {
+        spec.zone.as_deref().or_else(|| {
+            self.clock_zones
+                .iter()
+                .find(|(c, _)| *c == k)
+                .map(|(_, z)| z.as_str())
+        })
+    }
+
+    /// The R8 type of the column at place `k`, read by `spec`: the narrowest type
+    /// of R8 that holds every cell, as a report states it. A logical, an integer,
+    /// a text, or a date; a double that admits `Inf` or `NaN` where a cell holds
+    /// one; a date-time of the zone of [`Read::zone_of`]; a civil date-time; a
+    /// factor of its levels, in order, with its ordered flag, or the open factor
+    /// where it has no level; each within `type_option()` where a cell is
+    /// missing. spec: R8/io#the-crate
+    pub fn column_type(&self, k: usize, spec: &ColumnSpec) -> FieldType {
+        use rtemis_r8::ir::DoubleType;
+        let cells = &self.columns[k];
+        let base = match self.kind_of(k, spec) {
+            Kind::Logical => FieldType::Logical,
+            Kind::Integer => FieldType::Integer(Default::default()),
+            Kind::Double => {
+                let x: &[f64] = match cells {
+                    Column::Double(x) => x,
+                    _ => &[],
+                };
+                FieldType::Double(DoubleType {
+                    infinite: x.iter().any(|v| v.is_infinite()),
+                    nan: x
+                        .iter()
+                        .any(|v| v.is_nan() && !crate::is_missing_double(*v)),
+                    ..Default::default()
+                })
+            }
+            Kind::Date => FieldType::Date,
+            Kind::DateTime => FieldType::Posixct {
+                zone: self.zone_of(k, spec).map(Into::into),
+                round_to_microsecond: false,
+            },
+            Kind::Civil => FieldType::CivilDatetime,
+            Kind::Factor { levels, ordered } => rtemis_r8::ir::build::factor_of(
+                levels.into_iter().map(String::into_boxed_str).collect(),
+                ordered,
+            )
+            .unwrap_or(FieldType::FactorOpen { ordered }),
+            Kind::FactorOpen { ordered } => FieldType::FactorOpen { ordered },
+            Kind::Text | Kind::Infer | Kind::Smart => FieldType::Character(Default::default()),
+        };
+        if any_missing(cells) {
+            FieldType::Option {
+                inner: Box::new(base),
+            }
+        } else {
+            base
+        }
+    }
 }
 
 /// A column while it is read.
 struct Reading<'s> {
     spec: &'s ColumnSpec,
-    zone: &'s Zone,
+    /// The zone of the date-times without an offset ([`ReadOptions::zone`]).
+    zone: Option<&'s Zone>,
+    /// Whether a text without an offset or a clock reading was read as an
+    /// instant.
+    clocked: bool,
     /// The factors of the limits that the column reads.
     limits_read: Limits,
     /// Whether a missing code makes a quoted cell missing ([`ReadOptions::na_quoted`]).
@@ -966,22 +1167,28 @@ enum Seen {
     Double,
     Date,
     DateTime,
-    /// Clock readings, and whether the zone shows each once.
+    /// Clock readings, and whether the read has no zone or its zone shows
+    /// each once.
     Clock(bool),
     Text,
 }
 
 impl<'s> Reading<'s> {
     fn new(spec: &'s ColumnSpec, options: &'s ReadOptions) -> Reading<'s> {
-        let zone = &options.zone;
+        let zone = options.zone.as_ref();
         let levels = match &spec.kind {
-            Kind::Factor(l) => l.iter().zip(1..).map(|(l, k)| (l.as_str(), k)).collect(),
+            Kind::Factor { levels, .. } => levels
+                .iter()
+                .zip(1..)
+                .map(|(l, k)| (l.as_str(), k))
+                .collect(),
             _ => HashMap::new(),
         };
         let codes = || spec.missing.iter().chain(&spec.missing_here);
         Reading {
             spec,
             zone,
+            clocked: false,
             limits_read: spec.limits_read(),
             na_quoted: options.na_quoted,
             cells: Column::new(&spec.kind),
@@ -1051,6 +1258,7 @@ impl<'s> Reading<'s> {
     /// Reads the column again as text, from its first cell.
     fn restart_as_text(&mut self) {
         self.cells = Column::Text(Texts::default());
+        self.clocked = false;
         self.smart = false;
         self.unread.clear();
         self.unread_cells.clear();
@@ -1137,7 +1345,10 @@ impl<'s> Reading<'s> {
             return self.smart_cell(t, row, limit);
         }
         if self.typed || self.spec.kind != Kind::Infer || matches!(self.cells, Column::Text(_)) {
-            if self.cells.push(t, true, &self.levels, self.zone) {
+            if self
+                .cells
+                .push(t, true, &self.levels, self.zone, &mut self.clocked)
+            {
                 return true;
             }
             if !self.limited(t, row) {
@@ -1146,36 +1357,8 @@ impl<'s> Reading<'s> {
             }
             return false;
         }
-        // A number that is not finite makes the column one of doubles, and does
-        // not read in it: a column whose kind is inferred is finite.
-        let s = text::trimmed(t);
-        if text::non_finite(s) && self.numbers_so_far() {
-            self.make_double();
-            self.cells.push_missing();
-            self.unreadable(t, row, limit);
-            return false;
-        }
         self.inferred(t);
         true
-    }
-
-    /// Whether the cells read so far are numbers, or none is a value.
-    fn numbers_so_far(&self) -> bool {
-        match &self.cells {
-            Column::Integer(_) | Column::Double(_) => true,
-            Column::Logical(_) => !self.seen,
-            _ => false,
-        }
-    }
-
-    /// Makes the column one of doubles: its integers become doubles, and a column
-    /// without a value becomes one of missing doubles.
-    fn make_double(&mut self) {
-        if let Column::Logical(x) = &self.cells {
-            self.cells = Column::Double(vec![missing_double(); x.len()]);
-            self.seen = true;
-        }
-        self.widen_to_double();
     }
 
     /// Reads a cell of a column whose kind the samples decided: one that fits; an
@@ -1185,14 +1368,18 @@ impl<'s> Reading<'s> {
     /// `true` where the cell reads as written.
     fn smart_cell(&mut self, t: &str, row: u64, limit: usize) -> bool {
         self.considered += 1;
-        if self.cells.push(t, false, &self.levels, self.zone) {
+        if self
+            .cells
+            .push(t, false, &self.levels, self.zone, &mut self.clocked)
+        {
             self.fits += 1;
             return true;
         }
         let s = text::trimmed(t);
         if matches!(self.cells, Column::Integer(_)) && text::double(s, false).is_some() {
             self.widen_to_double();
-            self.cells.push(t, false, &self.levels, self.zone);
+            self.cells
+                .push(t, false, &self.levels, self.zone, &mut self.clocked);
             self.fits += 1;
             return true;
         }
@@ -1205,10 +1392,6 @@ impl<'s> Reading<'s> {
         } else if numbers && text::marks_identifier(s) {
             self.marked = true;
             self.cells.push_missing();
-            return false;
-        } else if numbers && text::non_finite(s) {
-            self.cells.push_missing();
-            self.unreadable(t, row, limit);
             return false;
         } else if !text::has_digit(t) {
             let e = self.residues.entry(t.to_string()).or_insert((0, row));
@@ -1297,11 +1480,10 @@ impl<'s> Reading<'s> {
             self.cells.push_missing();
             return self.keep(false, &t);
         }
-        // A stored double that is not finite does not read in a column whose kind
-        // is inferred, which is finite.
-        let inferred = matches!(self.spec.kind, Kind::Infer | Kind::Smart);
-        let finite = !matches!(s, Stored::Double(v) if !v.is_finite());
-        if (finite || !inferred) && self.cells.push_stored(s, &self.levels, self.zone) {
+        if self
+            .cells
+            .push_stored(s, &self.levels, self.zone, &mut self.clocked)
+        {
             return self.keep(true, "");
         }
         let t = s.text().unwrap_or_default();
@@ -1319,8 +1501,11 @@ impl<'s> Reading<'s> {
 
     /// Gives an inferred column the kind of its stored cells: logical, integer,
     /// double, date, or date-time where every cell that is not missing has it, an
-    /// integer within 2^53 a double, and text otherwise. A column without such a
-    /// cell has the kind `empty`.
+    /// integer within 2^53 a double, and text otherwise. Clock readings are civil
+    /// date-times where the read has no zone ([`ReadOptions::zone`]), and
+    /// date-times where the zone shows each once. A column without such a cell
+    /// has the kind `empty`, a civil date-time read as a date-time where the read
+    /// has a zone.
     fn infer<'c>(&mut self, cells: impl Iterator<Item = Stored<'c>>, empty: &Kind) {
         if self.spec.kind != Kind::Infer {
             return;
@@ -1341,7 +1526,7 @@ impl<'s> Reading<'s> {
                 Stored::Double(_) => Seen::Double,
                 Stored::Date(_) => Seen::Date,
                 Stored::DateTime(_) => Seen::DateTime,
-                Stored::Clock(m) => Seen::Clock(self.zone.instant(*m).is_some()),
+                Stored::Clock(m) => Seen::Clock(self.zone.is_none_or(|z| z.instant(*m).is_ok())),
             };
             seen = Some(match (seen, now) {
                 (None, now) => now,
@@ -1354,12 +1539,15 @@ impl<'s> Reading<'s> {
                 break;
             }
         }
+        let civil = self.zone.is_none();
         let kind = match seen {
+            None if *empty == Kind::Civil && !civil => Kind::DateTime,
             None => empty.clone(),
             Some(Seen::Logical) => Kind::Logical,
             Some(Seen::Integer(true, _)) => Kind::Integer,
             Some(Seen::Integer(false, true) | Seen::Double) => Kind::Double,
             Some(Seen::Date) => Kind::Date,
+            Some(Seen::Clock(true)) if civil => Kind::Civil,
             Some(Seen::DateTime | Seen::Clock(true)) => Kind::DateTime,
             Some(Seen::Integer(false, false) | Seen::Clock(false) | Seen::Text) => Kind::Text,
         };
@@ -1369,8 +1557,11 @@ impl<'s> Reading<'s> {
     /// Reads a cell of a column whose kind is inferred: the first kind of those in
     /// order that the cells read so far have, too.
     fn inferred(&mut self, t: &str) {
-        while !self.cells.push(t, false, &self.levels, self.zone) {
-            let Some(mut wider) = self.cells.wider() else {
+        while !self
+            .cells
+            .push(t, false, &self.levels, self.zone, &mut self.clocked)
+        {
+            let Some(mut wider) = self.cells.wider(self.zone.is_none()) else {
                 return;
             };
             if self.seen {
@@ -1513,15 +1704,36 @@ fn finish(columns: Vec<Reading<'_>>, options: &ReadOptions, out: &mut Read) {
         replaced.sort_by(|a, b| (a.first_row, &a.text).cmp(&(b.first_row, &b.text)));
         out.replaced.extend(replaced);
         let mut cells = c.cells;
+        // An undeclared column of instants that read a text without an offset
+        // states the zone it was read in. spec: R8/io#the-crate
+        if c.clocked
+            && !c.spec.declared
+            && matches!(cells, Column::DateTime(_))
+            && let Some(z) = c.zone
+        {
+            out.clock_zones.push((k, z.name().to_string()));
+        }
         let mut kind = cells.kind();
         let mut factor = false;
         if (c.spec.kind == Kind::Infer || c.decided.is_some())
             && !c.kept
             && let Some(levels) = categorical(&mut cells, categoricals)
         {
-            kind = Kind::Factor(levels.clone());
+            kind = Kind::Factor {
+                levels: levels.clone(),
+                ordered: false,
+            };
             out.categoricals.push((k, levels));
             factor = true;
+        }
+        // A column of an open factor takes the distinct texts of its cells as
+        // its levels, in code-point order. spec: R8/io#the-crate
+        if matches!(c.spec.kind, Kind::FactorOpen { .. })
+            && let Column::Text(x) = &cells
+        {
+            let (codes, levels) = factor_of_texts(x);
+            cells = Column::Factor(codes);
+            out.open_levels.push((k, levels));
         }
         if options.profile {
             let how = if c.spec.declared {
@@ -1569,6 +1781,18 @@ fn finish(columns: Vec<Reading<'_>>, options: &ReadOptions, out: &mut Read) {
     }
 }
 
+/// Whether a cell of a column is missing.
+fn any_missing(cells: &Column) -> bool {
+    match cells {
+        Column::Logical(x) | Column::Integer(x) | Column::Date(x) | Column::Factor(x) => {
+            x.contains(&MISSING_INTEGER)
+        }
+        Column::Double(x) => x.iter().any(|v| crate::is_missing_double(*v)),
+        Column::DateTime(x) | Column::Civil(x) => x.contains(&MISSING_DATETIME),
+        Column::Text(x) => (0..x.len()).any(|i| x.get(i).is_none()),
+    }
+}
+
 /// The missing cells of a column, and its distinct values other than missing ones.
 fn counts(cells: &Column) -> (u64, u64) {
     use rtemis_r8::sets;
@@ -1581,7 +1805,7 @@ fn counts(cells: &Column) -> (u64, u64) {
             x.iter().filter(|v| crate::is_missing_double(**v)).count() as u64,
             sets::distinct_doubles(x),
         ),
-        Column::DateTime(x) => (
+        Column::DateTime(x) | Column::Civil(x) => (
             x.iter().filter(|&&v| v == MISSING_DATETIME).count() as u64,
             sets::distinct_times(x, MISSING_DATETIME),
         ),
@@ -1590,6 +1814,20 @@ fn counts(cells: &Column) -> (u64, u64) {
             sets::distinct_texts((0..x.len()).map(|i| x.get(i))),
         ),
     }
+}
+
+/// The codes and the levels of a factor of texts: the distinct texts in
+/// code-point order, the order of their UTF-8 bytes, and each cell's place among
+/// them, from 1, or [`MISSING_INTEGER`].
+fn factor_of_texts(x: &Texts) -> (Vec<i32>, Vec<String>) {
+    let distinct: std::collections::HashSet<&str> = (0..x.len()).filter_map(|i| x.get(i)).collect();
+    let mut levels: Vec<&str> = distinct.into_iter().collect();
+    levels.sort_unstable();
+    let place: HashMap<&str, i32> = levels.iter().zip(1..).map(|(l, k)| (*l, k)).collect();
+    let codes = (0..x.len())
+        .map(|i| x.get(i).map_or(MISSING_INTEGER, |t| place[t]))
+        .collect();
+    (codes, levels.into_iter().map(str::to_string).collect())
 }
 
 /// The levels of an inferred column read as categorical, whose cells become the
@@ -1613,13 +1851,7 @@ fn categorical(cells: &mut Column, limits: Categoricals) -> Option<Vec<String>> 
             if seen.is_empty() || seen.len() > limits.text || n < CELLS_PER_LEVEL * seen.len() {
                 return None;
             }
-            let mut levels: Vec<&str> = seen.into_keys().collect();
-            levels.sort_unstable();
-            let place: HashMap<&str, i32> = levels.iter().zip(1..).map(|(l, k)| (*l, k)).collect();
-            let codes = (0..x.len())
-                .map(|i| x.get(i).map_or(MISSING_INTEGER, |t| place[t]))
-                .collect();
-            let levels = levels.into_iter().map(str::to_string).collect();
+            let (codes, levels) = factor_of_texts(x);
             *cells = Column::Factor(codes);
             Some(levels)
         }
@@ -1696,7 +1928,7 @@ where
             if let Stored::Text { text, .. } = &s
                 && smart::in_places(&places, row as u64)
             {
-                d.add(spec, text, &options.zone);
+                d.add(spec, text, options.zone.as_ref());
             }
         }
         let (kind, fits) = d.decision();

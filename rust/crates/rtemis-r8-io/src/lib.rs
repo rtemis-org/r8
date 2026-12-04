@@ -31,8 +31,9 @@ pub use read::{
     Replacement, Scalar, Texts, TypeBasis, Unread, UnreadCell, Width, missing_double, read_stored,
     refused, text_column_name,
 };
+pub use rtemis_r8::civil::Zone;
 pub use smart::Places;
-pub use stored::{Stored, Zone, number_text};
+pub use stored::{Stored, number_text};
 pub use write::{Cells, write};
 
 /// Whether a double is R's missing value, a NaN whose low word is 1954, which is apart

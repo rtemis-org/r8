@@ -334,15 +334,6 @@
             "op": {
               "const": "hash"
             },
-            "options": {
-              "type": "object",
-              "additionalProperties": false,
-              "properties": {
-                "hash_key": {
-                  "type": "string"
-                }
-              }
-            },
             "expect": {
               "type": "object",
               "required": [
@@ -352,7 +343,7 @@
               "properties": {
                 "hash": {
                   "type": "string",
-                  "pattern": "^(sha256|sha256-partial):[0-9a-f]{64}$|^hmac-sha256:[0-9a-f]{8}:[0-9a-f]{64}$"
+                  "pattern": "^sha256:[0-9a-f]{64}$"
                 }
               }
             }
@@ -847,7 +838,8 @@
                           "double",
                           "character",
                           "date",
-                          "posixct"
+                          "posixct",
+                          "civil_datetime"
                         ]
                       },
                       "unit": {
@@ -958,7 +950,8 @@
                           "double",
                           "character",
                           "date",
-                          "posixct"
+                          "posixct",
+                          "civil_datetime"
                         ]
                       },
                       "unit": {
@@ -1067,7 +1060,8 @@
                           "double",
                           "character",
                           "date",
-                          "posixct"
+                          "posixct",
+                          "civil_datetime"
                         ]
                       },
                       "unit": {
@@ -1415,7 +1409,8 @@
                           "double",
                           "character",
                           "date",
-                          "posixct"
+                          "posixct",
+                          "civil_datetime"
                         ]
                       },
                       {
@@ -1426,10 +1421,16 @@
                         "additionalProperties": false,
                         "properties": {
                           "factor": {
-                            "type": "array",
+                            "type": [
+                              "array",
+                              "null"
+                            ],
                             "items": {
                               "type": "string"
                             }
+                          },
+                          "ordered": {
+                            "type": "boolean"
                           }
                         }
                       }
@@ -1521,6 +1522,7 @@
                               "character",
                               "date",
                               "posixct",
+                              "civil_datetime",
                               "factor"
                             ]
                           },
@@ -1529,6 +1531,9 @@
                             "items": {
                               "type": "string"
                             }
+                          },
+                          "ordered": {
+                            "const": true
                           },
                           "cells": {
                             "type": "array"
@@ -1644,6 +1649,7 @@
                               "character",
                               "date",
                               "posixct",
+                              "civil_datetime",
                               "factor"
                             ]
                           },
@@ -2047,6 +2053,7 @@
             "$double",
             "$date",
             "$datetime",
+            "$civil",
             "$factor",
             "$map",
             "$attributes",
@@ -2181,6 +2188,27 @@
                     "integers",
                     "doubles"
                   ]
+                }
+              }
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": [
+            "$civil"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "$civil": {
+              "type": "object",
+              "required": [
+                "micros"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "micros": {
+                  "$ref": "#/$defs/numbers"
                 }
               }
             }

@@ -4,10 +4,10 @@
   "cases": [
     {
       "id": "strict-kinds",
-      "description": "Under \"strict\", a column has the first of logical, integer, double, date, and date-time that every cell has, and is the text of the file otherwise; an empty cell and NA are missing.",
+      "description": "Under \"strict\", a column has the first of logical, integer, double, date, date-time, and civil date-time that every cell has, and is the text of the file otherwise; an empty cell and NA are missing.",
       "op": "read",
       "input": {
-        "text": "a,b,c,d,e,f\n1,TRUE,1.5,2026-01-31,2026-01-31T10:00:00Z,x\n,false,NA,,,00123\n3,NA,2,2026-02-01,2026-01-31 11:00:00,\n"
+        "text": "a,b,c,d,e,f,g\n1,TRUE,1.5,2026-01-31,2026-01-31T10:00:00Z,x,2026-01-31 10:00\n,false,NA,,,00123,\n3,NA,2,2026-02-01,2026-01-31 11:00:00+01:00,,2026-02-01T11:30:00.5\n"
       },
       "options": {
         "infer_types": "strict"
@@ -51,7 +51,7 @@
             "cells": [
               "2026-01-31T10:00:00Z",
               null,
-              "2026-01-31T11:00:00Z"
+              "2026-01-31T10:00:00Z"
             ]
           },
           "f": {
@@ -60,6 +60,14 @@
               "x",
               "00123",
               null
+            ]
+          },
+          "g": {
+            "kind": "civil_datetime",
+            "cells": [
+              "2026-01-31T10:00:00.000000",
+              null,
+              "2026-02-01T11:30:00.500000"
             ]
           }
         }
@@ -998,6 +1006,177 @@
       }
     },
     {
+      "id": "datetimes-with-and-without-offsets",
+      "description": "Without `time_zone`, a text without an offset reads as a civil date-time, a text with an offset or `Z` as an instant, and a column that mixes the two is the text of the file; a declared civil date-time does not read a text with an offset, and a declared date-time does not read a text without one.",
+      "op": "read",
+      "input": {
+        "text": "civil,instant,mixed,declared_civil,declared_instant\n2024-03-10 02:30,2024-03-10T02:30:00Z,2024-03-10 02:30,2024-03-10 02:30,2024-03-10T02:30:00-05:00\n2024-11-03T01:30:00,2024-11-03 01:30:00+01:00,2024-11-03T01:30:00Z,2024-11-03T01:30:00Z,2024-11-03 01:30:00\n"
+      },
+      "options": {
+        "infer_types": "strict",
+        "columns": {
+          "declared_civil": "civil_datetime",
+          "declared_instant": "posixct"
+        }
+      },
+      "expect": {
+        "columns": {
+          "civil": {
+            "kind": "civil_datetime",
+            "cells": [
+              "2024-03-10T02:30:00.000000",
+              "2024-11-03T01:30:00.000000"
+            ]
+          },
+          "instant": {
+            "kind": "posixct",
+            "cells": [
+              "2024-03-10T02:30:00Z",
+              "2024-11-03T00:30:00Z"
+            ]
+          },
+          "mixed": {
+            "kind": "character",
+            "cells": [
+              "2024-03-10 02:30",
+              "2024-11-03T01:30:00Z"
+            ]
+          },
+          "declared_civil": {
+            "kind": "civil_datetime",
+            "cells": [
+              "2024-03-10T02:30:00.000000",
+              null
+            ]
+          },
+          "declared_instant": {
+            "kind": "posixct",
+            "cells": [
+              "2024-03-10T07:30:00Z",
+              null
+            ]
+          }
+        },
+        "unread": [
+          {
+            "column": "declared_civil",
+            "text": "2024-11-03T01:30:00Z",
+            "cells": 1,
+            "first_row": 1
+          },
+          {
+            "column": "declared_instant",
+            "text": "2024-11-03 01:30:00",
+            "cells": 1,
+            "first_row": 1
+          }
+        ]
+      }
+    },
+    {
+      "id": "datetimes-without-offset-in-a-zone",
+      "description": "With `time_zone`, a text without an offset reads as the instant at which the zone's clocks show it, and a text with an offset keeps its instant; a reading that the zone skips or shows twice does not read in a declared column and makes an inferred column the text of the file.",
+      "op": "read",
+      "input": {
+        "text": "at,declared,inferred\n2024-06-01 08:15,2024-03-10 02:30,2024-03-10 01:30\n2024-06-01T08:15:00Z,2024-11-03 01:30,2024-11-03 01:30\n2024-01-15 23:00,2024-01-15 23:00,2024-01-15 23:00\n"
+      },
+      "options": {
+        "infer_types": "strict",
+        "time_zone": "America/New_York",
+        "columns": {
+          "declared": "posixct"
+        }
+      },
+      "expect": {
+        "columns": {
+          "at": {
+            "kind": "posixct",
+            "cells": [
+              "2024-06-01T12:15:00Z",
+              "2024-06-01T08:15:00Z",
+              "2024-01-16T04:00:00Z"
+            ]
+          },
+          "declared": {
+            "kind": "posixct",
+            "cells": [
+              null,
+              null,
+              "2024-01-16T04:00:00Z"
+            ]
+          },
+          "inferred": {
+            "kind": "character",
+            "cells": [
+              "2024-03-10 01:30",
+              "2024-11-03 01:30",
+              "2024-01-15 23:00"
+            ]
+          }
+        },
+        "unread": [
+          {
+            "column": "declared",
+            "text": "2024-03-10 02:30",
+            "cells": 1,
+            "first_row": 0
+          },
+          {
+            "column": "declared",
+            "text": "2024-11-03 01:30",
+            "cells": 1,
+            "first_row": 1
+          }
+        ]
+      }
+    },
+    {
+      "id": "smart-civil-datetimes",
+      "description": "Under \"smart\", a column whose sampled cells are 90% texts without an offset is a civil date-time without `time_zone`; a text with an offset does not read in it.",
+      "op": "read",
+      "input": {
+        "text": "seen\n2024-01-01 08:00\n2024-01-02 08:00\n2024-01-03 08:00\n2024-01-04 08:00\n2024-01-05 08:00\n2024-01-06 08:00\n2024-01-07 08:00\n2024-01-08 08:00\n2024-01-09 08:00\n2024-01-10 08:00\n2024-01-11T08:00:00Z\n"
+      },
+      "options": {
+        "infer_types": "smart"
+      },
+      "expect": {
+        "columns": {
+          "seen": {
+            "kind": "civil_datetime",
+            "cells": [
+              "2024-01-01T08:00:00.000000",
+              "2024-01-02T08:00:00.000000",
+              "2024-01-03T08:00:00.000000",
+              "2024-01-04T08:00:00.000000",
+              "2024-01-05T08:00:00.000000",
+              "2024-01-06T08:00:00.000000",
+              "2024-01-07T08:00:00.000000",
+              "2024-01-08T08:00:00.000000",
+              "2024-01-09T08:00:00.000000",
+              "2024-01-10T08:00:00.000000",
+              null
+            ]
+          }
+        },
+        "unread": [
+          {
+            "column": "seen",
+            "text": "2024-01-11T08:00:00Z",
+            "cells": 1,
+            "first_row": 10
+          }
+        ],
+        "decided": [
+          {
+            "column": "seen",
+            "kind": "civil_datetime",
+            "again": false
+          }
+        ]
+      }
+    },
+    {
       "id": "declared-double-refuses-an-inexact-whole-number",
       "description": "A declared double reads a whole number where a double holds it exactly: 2^60 reads, and 2^53 + 1 does not; a number with a fraction reads as the nearest double.",
       "op": "read",
@@ -1067,11 +1246,11 @@
       }
     },
     {
-      "id": "inferred-doubles-are-finite",
-      "description": "A column whose kind is inferred is finite: Inf and NaN keep it a column of doubles and do not read in it.",
+      "id": "inferred-doubles-read-non-finite",
+      "description": "A column whose kind is inferred reads NaN, Inf, Infinity, -Inf, and -Infinity as doubles, as the default type of a raven's column of doubles admits them; a column of integers that meets one becomes a column of doubles.",
       "op": "read",
       "input": {
-        "text": "x\n1\nInf\nNaN\n2.5\n"
+        "text": "x,n\n1,1\nInf,2\nNaN,-Inf\n2.5,3\n-Infinity,4\n"
       },
       "expect": {
         "columns": {
@@ -1079,26 +1258,130 @@
             "kind": "double",
             "cells": [
               1.0,
-              null,
-              null,
-              2.5
+              "Infinity",
+              "NaN",
+              2.5,
+              "-Infinity"
+            ]
+          },
+          "n": {
+            "kind": "double",
+            "cells": [
+              1.0,
+              2.0,
+              "-Infinity",
+              3.0,
+              4.0
             ]
           }
         },
-        "unread": [
-          {
-            "column": "x",
-            "text": "Inf",
-            "cells": 1,
-            "first_row": 1
-          },
-          {
-            "column": "x",
-            "text": "NaN",
-            "cells": 1,
-            "first_row": 2
+        "unread": []
+      }
+    },
+    {
+      "id": "smart-doubles-read-non-finite",
+      "description": "Under \"smart\", a column decided as numbers reads NaN and the infinite values as doubles.",
+      "op": "read",
+      "input": {
+        "text": "x\n1.5\n2\nInf\n3.25\n4\nNaN\n5\n6\n7\n8\n9\n-Inf\n"
+      },
+      "options": {
+        "infer_types": "smart"
+      },
+      "expect": {
+        "columns": {
+          "x": {
+            "kind": "double",
+            "cells": [
+              1.5,
+              2.0,
+              "Infinity",
+              3.25,
+              4.0,
+              "NaN",
+              5.0,
+              6.0,
+              7.0,
+              8.0,
+              9.0,
+              "-Infinity"
+            ]
           }
-        ]
+        },
+        "unread": []
+      }
+    },
+    {
+      "id": "declared-factors-keep-the-ordered-flag",
+      "description": "A declared factor reads with the levels and the ordered flag of its type; an open factor, `{\"factor\": null}`, with the levels of its cells in byte order and the flag of its type.",
+      "op": "read",
+      "input": {
+        "text": "g,h\nhi,b\nlo,a\n,B\n"
+      },
+      "options": {
+        "columns": {
+          "g": {
+            "factor": [
+              "lo",
+              "hi"
+            ],
+            "ordered": true
+          },
+          "h": {
+            "factor": null,
+            "ordered": true
+          }
+        }
+      },
+      "expect": {
+        "columns": {
+          "g": {
+            "kind": "factor",
+            "levels": [
+              "lo",
+              "hi"
+            ],
+            "ordered": true,
+            "cells": [
+              "hi",
+              "lo",
+              null
+            ]
+          },
+          "h": {
+            "kind": "factor",
+            "levels": [
+              "B",
+              "a",
+              "b"
+            ],
+            "ordered": true,
+            "cells": [
+              "b",
+              "a",
+              "B"
+            ]
+          }
+        },
+        "unread": []
+      }
+    },
+    {
+      "id": "open-factor-of-no-levels-refused",
+      "description": "An open factor whose cells are all missing reads as a factor of no levels, which admits no value, and the read refuses it.",
+      "op": "read",
+      "input": {
+        "text": "f,n\n,1\nNA,2\n"
+      },
+      "options": {
+        "columns": {
+          "f": {
+            "factor": null
+          }
+        }
+      },
+      "expect": {
+        "refused": "The column `f` reads as a factor of no levels, which admits no value"
       }
     }
   ]

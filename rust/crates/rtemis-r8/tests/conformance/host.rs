@@ -38,6 +38,8 @@ struct Facts {
     day: Option<i64>,
     /// A date-time of `$datetime`, in seconds.
     instant: Option<f64>,
+    /// A civil date-time of `$civil`, in microseconds.
+    civil: Option<f64>,
     /// The zone that a `$datetime` states: `Some(None)` for an unset zone.
     zone: Option<Option<String>>,
     /// The levels, the codes, and the ordered flag of a `$factor`.
@@ -56,6 +58,7 @@ impl Facts {
         self.number |= o.number;
         self.day = self.day.or(o.day);
         self.instant = self.instant.or(o.instant);
+        self.civil = self.civil.or(o.civil);
         if o.zone.is_some() {
             self.zone = o.zone;
         }
@@ -165,6 +168,7 @@ fn strip(v: &Value, at: &str, out: &mut Vec<(String, Facts)>) -> Result<Value, S
                     | "$double"
                     | "$date"
                     | "$datetime"
+                    | "$civil"
                     | "$factor"
                     | "$map"
                     | "$attributes"
@@ -223,6 +227,14 @@ fn strip(v: &Value, at: &str, out: &mut Vec<(String, Facts)>) -> Result<Value, S
                 },
             ));
             Ok(days.clone())
+        }
+        "$civil" => {
+            let micros = &body["micros"];
+            each_number(micros, at, out, |m| Facts {
+                civil: Some(m),
+                ..Facts::default()
+            })?;
+            Ok(micros.clone())
         }
         "$datetime" => {
             let seconds = &body["seconds"];
@@ -496,6 +508,17 @@ impl<'a> Access<'a> for HostJson<'a> {
         match self.facts().and_then(|f| f.instant) {
             Some(s) => Ok(micros_nearest(s)),
             None => Err(untagged("a date-time", "$datetime")),
+        }
+    }
+
+    fn civil_datetime(self) -> Read<i64> {
+        match self.facts().and_then(|f| f.civil) {
+            Some(m) if m.fract() == 0.0 && m.abs() < 9.0e15 => Ok(m as i64),
+            Some(m) => Err(Form::new(
+                "invalid_civil_datetime",
+                format!("{m} is no whole number of microseconds"),
+            )),
+            None => Err(untagged("a civil date-time", "$civil")),
         }
     }
 

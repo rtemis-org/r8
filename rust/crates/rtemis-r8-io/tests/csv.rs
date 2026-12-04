@@ -107,11 +107,14 @@ fn a_column_has_the_kind_that_all_its_cells_have() {
         Column::Double(x) if x == [9_007_199_254_740_992.0, -9_007_199_254_740_992.0]));
     assert!(matches!(one(&["", "1", "", ".5"]),
         Column::Double(x) if x[0].is_nan() && x[1..2] == [1.0] && x[2].is_nan() && x[3] == 0.5));
-    // A number that is not finite keeps the column one of doubles, and does not
-    // read in it: an inferred column is finite.
-    assert!(matches!(one(&["1e3", "Inf", "NaN"]),
-        Column::Double(x) if x[0] == 1000.0 && x[1].is_nan() && x[2].is_nan()));
-    assert!(matches!(one(&["Inf", "2"]), Column::Double(x) if x[0].is_nan() && x[1] == 2.0));
+    // A number that is not finite reads in an inferred column of doubles, as
+    // the default type of a raven's column of doubles admits it; `NaN` is apart
+    // from a missing cell.
+    assert!(matches!(one(&["1e3", "Inf", "NaN", ""]),
+        Column::Double(x) if x[0] == 1000.0 && x[1] == f64::INFINITY && x[2].is_nan()
+            && !rtemis_r8_io::is_missing_double(x[2]) && rtemis_r8_io::is_missing_double(x[3])));
+    assert!(matches!(one(&["-Infinity", "2"]),
+        Column::Double(x) if x[0] == f64::NEG_INFINITY && x[1] == 2.0));
     assert_eq!(
         one(&["2020-01-31", "1970-01-02"]),
         Column::Date(vec![18292, 1])
@@ -120,10 +123,11 @@ fn a_column_has_the_kind_that_all_its_cells_have() {
         one(&["1970-01-01T00:00:01Z", "1970-01-01 01:00:00+01:00"]),
         Column::DateTime(vec![1_000_000, 0])
     );
-    // A date-time without an offset is the clock reading of the zone, UTC.
+    // A date-time without an offset is a civil date-time where the read has no
+    // zone.
     assert_eq!(
         one(&["2024-01-31T10:00:00", "2024-01-31 10:00:00.5"]),
-        Column::DateTime(vec![1_706_695_200_000_000, 1_706_695_200_500_000])
+        Column::Civil(vec![1_706_695_200_000_000, 1_706_695_200_500_000])
     );
     assert_eq!(one(&[" 1", "2 "]), Column::Integer(vec![1, 2]));
     assert_eq!(one(&["\"1\"", "2"]), Column::Integer(vec![1, 2]));
@@ -139,6 +143,8 @@ fn a_column_has_the_kind_that_all_its_cells_have() {
         vec!["1", "TRUE"],
         vec!["2024-01-31", "2024-02-30"],
         vec!["2024-01-31", "2024-01-31T00:00:00Z"],
+        vec!["2024-01-31T10:00:00", "2024-01-31T10:00:00Z"],
+        vec!["2024-01-31T10:00:00Z", "2024-01-31T10:00:00"],
         vec!["T", "F"],
         vec!["12345678901234567890"],
         vec!["9007199254740993"],
@@ -250,7 +256,7 @@ fn a_text_that_does_not_read_is_collected_once() {
     let kinds = [
         Kind::Integer,
         Kind::Double,
-        Kind::Factor(vec!["I".to_string(), "II".to_string()]),
+        Kind::factor(vec!["I".to_string(), "II".to_string()]),
     ];
     let r = read(&t, &kinds);
     let of: Vec<_> = r
@@ -297,7 +303,7 @@ fn a_text_reads_as_a_given_value() {
                 ("<0.2".to_string(), Scalar::Integer(0)),
             ])
             .missing_here(vec!["hemol".to_string()]),
-        ColumnSpec::new(Kind::Factor(vec!["I".to_string(), "II".to_string()])).recode(vec![
+        ColumnSpec::new(Kind::factor(vec!["I".to_string(), "II".to_string()])).recode(vec![
             ("hi".to_string(), Scalar::Text("II".to_string())),
             ("lo".to_string(), Scalar::Text("I".to_string())),
         ]),
@@ -354,7 +360,7 @@ fn a_text_reads_as_a_given_value() {
     );
     assert_eq!(
         refused(
-            Kind::Factor(vec!["I".to_string()]),
+            Kind::factor(vec!["I".to_string()]),
             &[("x", Scalar::Text("II".to_string()))]
         ),
         Some(Refused::Kind(0))
@@ -554,7 +560,7 @@ fn a_table_that_is_written_reads_back() {
 fn a_quoted_text_is_a_level() {
     let r = read_quoted(
         "g\n\"\"\n\"NA\"\n\nNA\nx\n",
-        &[Kind::Factor(vec![
+        &[Kind::factor(vec![
             "".to_string(),
             "NA".to_string(),
             "x".to_string(),
@@ -572,7 +578,7 @@ fn a_clock_reading_is_an_instant_of_its_zone() {
         "at\n2024-06-01 08:15:00\n2024-03-10 02:30:00\n2024-11-03 01:30:00\n2024-06-01T08:15:00Z\n";
     let csv = Csv::new(t, Options::default()).unwrap();
     let zone = Zone::named("America/New_York").unwrap();
-    let options = ReadOptions::default().limit(5).zone(zone.clone());
+    let options = ReadOptions::default().limit(5).zone(Some(zone.clone()));
     let declared = csv
         .read(&[ColumnSpec::new(Kind::DateTime)], &options)
         .unwrap();
@@ -602,6 +608,134 @@ fn a_clock_reading_is_an_instant_of_its_zone() {
     // Inferred, the column of such texts is text.
     let inferred = csv.read(&[ColumnSpec::new(Kind::Infer)], &options).unwrap();
     assert!(matches!(inferred.columns[0], Column::Text(_)));
-    assert!(Zone::named("Mars/Olympus").is_none());
-    assert_eq!(Zone::named("UTC").unwrap().instant(5), Some(5));
+    assert!(Zone::named("Mars/Olympus").is_err());
+    assert_eq!(Zone::named("UTC").unwrap().instant(5), Ok(5));
+}
+
+#[test]
+fn a_text_without_an_offset_is_civil_without_a_zone_and_an_instant_with_one() {
+    use rtemis_r8::ir::FieldType;
+    let t = "c,o,m\n2024-03-10 02:30:00,2024-03-10T02:30:00Z,2024-03-10 02:30:00\n\
+             2024-06-01 08:15,2024-06-01T08:15:00+02:00,2024-06-01T08:15:00Z\n";
+    let csv = Csv::new(t, Options::default()).unwrap();
+    let specs = vec![ColumnSpec::new(Kind::Infer); 3];
+    let civil = csv.read(&specs, &ReadOptions::default()).unwrap();
+    // Without a zone, a text without an offset is a civil date-time, one with an
+    // offset an instant whose zone is unset, and a column of both text.
+    assert_eq!(
+        civil.columns[0],
+        Column::Civil(vec![1_710_037_800_000_000, 1_717_229_700_000_000])
+    );
+    assert_eq!(
+        civil.columns[1],
+        Column::DateTime(vec![1_710_037_800_000_000, 1_717_222_500_000_000])
+    );
+    assert!(matches!(civil.columns[2], Column::Text(_)));
+    assert_eq!(civil.column_type(0, &specs[0]), FieldType::CivilDatetime);
+    assert_eq!(
+        civil.column_type(1, &specs[1]),
+        FieldType::Posixct {
+            zone: None,
+            round_to_microsecond: false
+        }
+    );
+    // With a zone, a text without an offset is the instant at which the zone's
+    // clocks show it, and the column states the zone; a column of offsets alone
+    // states none. A column that mixes the two reads as instants.
+    let utc = ReadOptions::default().zone(Some(Zone::named("UTC").unwrap()));
+    let instants = csv.read(&specs, &utc).unwrap();
+    assert_eq!(
+        instants.columns[0],
+        Column::DateTime(vec![1_710_037_800_000_000, 1_717_229_700_000_000])
+    );
+    assert_eq!(
+        instants.column_type(0, &specs[0]),
+        FieldType::Posixct {
+            zone: Some("UTC".into()),
+            round_to_microsecond: false
+        }
+    );
+    assert_eq!(instants.zone_of(1, &specs[1]), None);
+    assert_eq!(
+        instants.columns[2],
+        Column::DateTime(vec![1_710_037_800_000_000, 1_717_229_700_000_000])
+    );
+    assert_eq!(instants.zone_of(2, &specs[2]), Some("UTC"));
+    // A declared civil column reads a text without an offset alone; a declared
+    // column of instants reads such a text only with a zone, and states the
+    // zone of its type.
+    let declared = [
+        ColumnSpec::new(Kind::Civil),
+        ColumnSpec::new(Kind::Civil),
+        ColumnSpec::new(Kind::DateTime),
+    ];
+    let d = csv.read(&declared, &ReadOptions::default()).unwrap();
+    assert_eq!(
+        d.columns[1],
+        Column::Civil(vec![rtemis_r8_io::MISSING_DATETIME; 2])
+    );
+    assert_eq!(
+        d.columns[2],
+        Column::DateTime(vec![rtemis_r8_io::MISSING_DATETIME, 1_717_229_700_000_000])
+    );
+    let d = csv.read(&declared, &utc).unwrap();
+    assert_eq!(
+        d.columns[2],
+        Column::DateTime(vec![1_710_037_800_000_000, 1_717_229_700_000_000])
+    );
+    assert_eq!(d.zone_of(2, &declared[2]), None);
+}
+
+#[test]
+fn a_column_reads_as_the_type_of_its_cells() {
+    use rtemis_r8::ir::{DoubleType, FieldType};
+    let t = "o,x,d,f\nb,1.5,2024-06-01T08:15:00Z,\na,Inf,,\nb,2,2024-06-02T08:15:00Z,\n";
+    let csv = Csv::new(t, Options::default()).unwrap();
+    let specs = vec![
+        ColumnSpec::new(Kind::FactorOpen { ordered: true }),
+        ColumnSpec::new(Kind::Infer),
+        ColumnSpec::new(Kind::DateTime).zone(Some("Europe/Paris".to_string())),
+        ColumnSpec::new(Kind::FactorOpen { ordered: false }),
+    ]
+    .into_iter()
+    .map(|s| s.missing(vec![String::new()]))
+    .collect::<Vec<_>>();
+    let r = csv.read(&specs, &limit(5)).unwrap();
+    // An open factor has the levels of its cells in byte order, and the ordered
+    // flag that its spec states.
+    assert_eq!(
+        r.kind_of(0, &specs[0]),
+        Kind::Factor {
+            levels: vec!["a".to_string(), "b".to_string()],
+            ordered: true
+        }
+    );
+    assert_eq!(r.columns[0], Column::Factor(vec![2, 1, 2]));
+    assert_eq!(
+        r.column_type(0, &specs[0]),
+        FieldType::Factor {
+            levels: vec!["a".into(), "b".into()].into(),
+            ordered: true
+        }
+    );
+    // An inferred column of doubles admits infinite values where it holds one.
+    assert_eq!(
+        r.column_type(1, &specs[1]),
+        FieldType::Double(DoubleType {
+            infinite: true,
+            ..Default::default()
+        })
+    );
+    // A date-time column states its spec's zone, optional where a cell is missing.
+    assert_eq!(
+        r.column_type(2, &specs[2]),
+        FieldType::Option {
+            inner: Box::new(FieldType::Posixct {
+                zone: Some("Europe/Paris".into()),
+                round_to_microsecond: false
+            })
+        }
+    );
+    // An open factor whose cells are all missing has no level.
+    assert_eq!(r.factor_without_levels(&specs), Some(3));
 }

@@ -106,9 +106,8 @@ inference_report_lines <- function(rows, columns, replaced, unread) .Call(wrap__
 #' @param path Character: The file.
 #' @param delimiter Integer: The byte between two cells.
 #' @param encoding Character: `"UTF-8"`, `"latin1"`, or `"windows-1252"`.
-#' @param names Character: The names of the declared columns.
-#' @param kinds Character: Their kinds.
-#' @param levels List: Their levels.
+#' @param declared Data frame: The declared columns, as `R8::.table_type()` gives
+#'   them in `columns`, or `NULL` for none.
 #' @param other Character: The kind of the other columns: `"infer"` or `"character"`.
 #' @param na_strings Character: The texts of missing cells.
 #' @param na_strings_in List: Those of columns, by name.
@@ -121,24 +120,25 @@ inference_report_lines <- function(rows, columns, replaced, unread) .Call(wrap__
 #' @param categoricals Integer: The most levels of an inferred column of text and
 #'   of integer codes read as categorical, 0 for none.
 #' @param limit Integer: The cells that do not read that each column lists.
-#' @param time_zone Character: The zone of the date-times without an offset.
+#' @param time_zone Optional character: The zone of the date-times without an
+#'   offset; `NULL` reads them as civil date-times.
 #' @param label Character: The name of the file in a message.
 #' @param profile Logical: Whether the read describes each column for a report.
 #' @param na_quoted Logical: Whether a missing code makes a quoted cell missing.
 #' @return List: what was read, or `refused` and `message`.
 #' @keywords internal
 #' @noRd
-read_delimited <- function(bytes, path, delimiter, encoding, names, kinds, levels, other, na_strings, na_strings_in, recode_in, limits, limits_in, keep_text_in, open, categoricals, limit, time_zone, label, profile, na_quoted) .Call(wrap__read_delimited, bytes, path, delimiter, encoding, names, kinds, levels, other, na_strings, na_strings_in, recode_in, limits, limits_in, keep_text_in, open, categoricals, limit, time_zone, label, profile, na_quoted)
+read_delimited <- function(bytes, path, delimiter, encoding, declared, other, na_strings, na_strings_in, recode_in, limits, limits_in, keep_text_in, open, categoricals, limit, time_zone, label, profile, na_quoted) .Call(wrap__read_delimited, bytes, path, delimiter, encoding, declared, other, na_strings, na_strings_in, recode_in, limits, limits_in, keep_text_in, open, categoricals, limit, time_zone, label, profile, na_quoted)
 
 #' Reads a Parquet file.
 #'
 #' @param path Character: The file.
-#' @param names,kinds,levels,other,na_strings,na_strings_in,recode_in,limits,limits_in,keep_text_in,open,categoricals,limit,time_zone,label,profile
+#' @param declared,other,na_strings,na_strings_in,recode_in,limits,limits_in,keep_text_in,open,categoricals,limit,time_zone,label,profile
 #'   As `read_delimited()` takes them.
 #' @return List: what was read, or `refused` and `message`.
 #' @keywords internal
 #' @noRd
-read_parquet <- function(path, names, kinds, levels, other, na_strings, na_strings_in, recode_in, limits, limits_in, keep_text_in, open, categoricals, limit, time_zone, label, profile) .Call(wrap__read_parquet, path, names, kinds, levels, other, na_strings, na_strings_in, recode_in, limits, limits_in, keep_text_in, open, categoricals, limit, time_zone, label, profile)
+read_parquet <- function(path, declared, other, na_strings, na_strings_in, recode_in, limits, limits_in, keep_text_in, open, categoricals, limit, time_zone, label, profile) .Call(wrap__read_parquet, path, declared, other, na_strings, na_strings_in, recode_in, limits, limits_in, keep_text_in, open, categoricals, limit, time_zone, label, profile)
 
 #' Reads the vectors of a table in memory as the columns of a file: a character
 #' vector as texts, and a vector of another type as stored values, which a
@@ -146,12 +146,12 @@ read_parquet <- function(path, names, kinds, levels, other, na_strings, na_strin
 #' cell.
 #'
 #' @param columns List: The vectors, by name.
-#' @param names,kinds,levels,other,na_strings,na_strings_in,recode_in,limits,limits_in,keep_text_in,open,categoricals,limit,time_zone,label,profile
+#' @param declared,other,na_strings,na_strings_in,recode_in,limits,limits_in,keep_text_in,open,categoricals,limit,time_zone,label,profile
 #'   As `read_delimited()` takes them.
 #' @return List: what was read, or `refused` and `message`.
 #' @keywords internal
 #' @noRd
-read_vectors <- function(columns, names, kinds, levels, other, na_strings, na_strings_in, recode_in, limits, limits_in, keep_text_in, open, categoricals, limit, time_zone, label, profile) .Call(wrap__read_vectors, columns, names, kinds, levels, other, na_strings, na_strings_in, recode_in, limits, limits_in, keep_text_in, open, categoricals, limit, time_zone, label, profile)
+read_vectors <- function(columns, declared, other, na_strings, na_strings_in, recode_in, limits, limits_in, keep_text_in, open, categoricals, limit, time_zone, label, profile) .Call(wrap__read_vectors, columns, declared, other, na_strings, na_strings_in, recode_in, limits, limits_in, keep_text_in, open, categoricals, limit, time_zone, label, profile)
 
 #' Writes columns as a delimited file.
 #'

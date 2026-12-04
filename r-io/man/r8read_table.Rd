@@ -21,7 +21,7 @@ r8read_table(
   format = NULL,
   delimiter = NULL,
   encoding = NULL,
-  time_zone = "UTC",
+  time_zone = NULL,
   verbosity = 1L
 )
 
@@ -41,7 +41,7 @@ r8check_file(
   format = NULL,
   delimiter = NULL,
   encoding = NULL,
-  time_zone = "UTC"
+  time_zone = NULL
 )
 }
 \arguments{
@@ -90,8 +90,9 @@ TSV file; \code{NULL} takes it from the format.}
 encoding of a CSV or TSV file; \code{NULL} is UTF-8. A file that begins with the mark
 of UTF-16 is read as such.}
 
-\item{time_zone}{Character: The IANA name of the time zone of the date-times without
-an offset, such as \code{"America/New_York"}.}
+\item{time_zone}{Optional character: The IANA name of the time zone in which the
+date-times without an offset are read as instants, such as
+\code{"America/New_York"}; \code{NULL} reads them as civil date-times.}
 
 \item{verbosity}{Integer [0, Inf): 0 writes no message; 1 writes the message of
 the read (section "Message").}
@@ -138,18 +139,30 @@ reads as the nearest double.
 
 A column of the file that the type does not declare is read, with
 \code{infer_types}, where the type is open, and is an error where it is not.
+
+A declared factor has the levels and the ordered flag of its type. A column of
+\code{\link[R8:type_factor_open]{R8::type_factor_open()}} has the levels of its cells, in code-point order, and the
+ordered flag of its type; one whose cells are all missing reads as a factor of no
+levels, which admits no value, and is an error that names the column. A declared
+date-time column has the zone of its type, and \code{""} for an unset or an open zone,
+whatever \code{time_zone} is.
+A raven read with an \code{\link[R8:type_table]{R8::type_table()}} stores the type of each declared column.
 }
 
 \section{Without a type}{
 
 With \code{infer_types = "strict"}, a column has the first of these types that every
-cell has: logical, integer, double, date, and date-time. Otherwise it is text, with
-the cells as they are in the file. Every cell is read, and none is changed to fit:
-a column with a number that has zeros before it, such as \code{00123}, is text. With
-\code{infer_types = "none"}, every column is text.
+cell has: logical, integer, double, date, date-time, and civil date-time.
+Otherwise it is text, with the cells as they are in the file. A double reads
+\code{NaN}, \code{Inf}, \code{-Inf}, \code{Infinity}, and \code{-Infinity} as values, which the type of a
+raven's column of doubles admits. A date-time column has the zone of section "Time
+zones". Every cell is read, and
+none is changed to fit: a column with a number that has zeros before it, such as
+\code{00123}, is text. With \code{infer_types = "none"}, every column is text.
 
-With \code{infer_types = "smart"}, a column has the first of logical, number, date, and
-date-time that 90\% of its sampled cells fit, leaving out missing codes, and is text
+With \code{infer_types = "smart"}, a column has the first of logical, number, date,
+date-time, and civil date-time that 90\% of its sampled cells fit, leaving out
+missing codes, and is text
 otherwise. The sample of a CSV file is 100 rows at each of 100 places spaced evenly
 through it, the first and the last rows included, and the whole file where it has
 10,000 rows or fewer; that of a Parquet file is the same places by row. A number
@@ -207,7 +220,7 @@ numeric order. A declared column is never changed.
 A logical is \code{TRUE}, \code{True}, or \code{true}, or their opposites. A number has a decimal
 point. A date is \code{2024-01-31}. A date-time is \verb{2024-01-31T10:00:00Z} or
 \verb{2024-01-31 10:00:00+01:00}, with an offset, or \verb{2024-01-31 10:00:00}, without
-one, which is the clock reading of \code{time_zone}; the seconds may be left out,
+one, which section "Time zones" reads; the seconds may be left out,
 \verb{2024-01-31 10:00}, and an offset is \code{Z}, \code{+01:00}, \code{+0100}, or \code{+01}. Spaces
 around one of these are not part of it.
 }
@@ -217,8 +230,8 @@ around one of these are not part of it.
 A column has the type that the file stores: BOOLEAN is logical; INT32, INT64, and
 the other integers are integer where every value is one of R8's integers, double
 where every value is within 2^53, and text otherwise; FLOAT and DOUBLE are double;
-STRING is text, as are ENUM, JSON, and UUID; DATE is a date; TIMESTAMP is a
-date-time, and one without a time zone is the clock reading of \code{time_zone}; DECIMAL
+STRING is text, as are ENUM, JSON, and UUID; DATE is a date; TIMESTAMP adjusted to
+UTC is a date-time, and one that is not is read as section "Time zones" states; DECIMAL
 is integer at scale 0, and double otherwise. A string is not read as a number
 unless the type declares its column so. A raw BYTE_ARRAY, INT96, TIME, and a nested
 or repeated column are an error that names the column.
@@ -233,10 +246,18 @@ reported by its text as a CSV holds it, which \code{recode_in} and \code{na_stri
 \section{Time zones}{
 
 A date-time without an offset, a CSV text such as \verb{2024-03-10 08:15:00} or a
-Parquet TIMESTAMP that is not adjusted to UTC, is the instant at which a clock in
-\code{time_zone} shows it. A clock reading that the zone skips or shows twice, at a
-change of daylight saving time, does not read. The database of zones is that of the
-package, the same on every platform.
+Parquet TIMESTAMP that is not adjusted to UTC, is a civil date-time
+(\code{\link[R8:type_civil_datetime]{R8::type_civil_datetime()}}) where \code{time_zone} is \code{NULL}, and otherwise the
+instant at which a clock in \code{time_zone} shows it. A clock reading that the zone
+skips or shows twice, at a change of daylight saving time, does not read. A
+date-time with an offset or \code{Z}, and a Parquet TIMESTAMP adjusted to UTC, is an
+instant whose zone is unset. A column that mixes date-times with and without an
+offset is text unless a type declares it. A column of instants that no type
+declares has the zone \code{time_zone} where it read a date-time without an offset, and
+is unset otherwise; a declared column has the zone of its type: a text read with
+\code{time_zone = "America/New_York"} into a column of \code{type_posixct(zone = "UTC")} is
+read in New York and belongs to UTC. The database of zones is that of the package,
+the same on every platform.
 }
 
 \section{Missing cells}{

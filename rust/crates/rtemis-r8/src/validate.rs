@@ -110,6 +110,8 @@ pub enum Items {
     Dates,
     /// Date-times.
     DateTimes,
+    /// Civil date-times.
+    CivilDateTimes,
 }
 
 /// What a change makes of the value given.
@@ -558,13 +560,6 @@ fn same_kind(a: crate::metadata::ColumnKind, b: crate::metadata::ColumnKind) -> 
     matches!((a, b), (Factor { .. }, Factor { .. })) || a == b
 }
 
-/// Whether a column of the kind `held` is a storage of the numbers of the
-/// kind `stored`: doubles for integers, or integers for doubles.
-fn numbers(stored: crate::metadata::ColumnKind, held: crate::metadata::ColumnKind) -> bool {
-    use crate::metadata::ColumnKind::{Double, Integer};
-    matches!((stored, held), (Integer, Double) | (Double, Integer))
-}
-
 fn unwrap_option(ft: &FieldType) -> (&FieldType, bool) {
     match ft {
         FieldType::Option { inner, .. } => (inner.as_ref(), true),
@@ -582,6 +577,7 @@ fn is_scalar(ft: &FieldType) -> bool {
             | FieldType::Date
             | FieldType::Posixct { .. }
             | FieldType::PosixctOpen { .. }
+            | FieldType::CivilDatetime
     )
 }
 
@@ -1051,6 +1047,124 @@ impl<'l> Validator<'l, '_> {
         }
     }
 
+    /// Whether a value given for a table field is checked as a table: a value
+    /// of an R8 table type ([`Access::table_value`]) is stored as a data frame
+    /// of its columns where it is a raven that holds nothing beyond its
+    /// vectors (`stored_as_data_frame`), and refused where it is a value of a
+    /// named table type (`table_field_type`) or a raven that holds own rules,
+    /// facts, or a stored type of constraints that neither its vectors nor
+    /// the field's columns state (`table_field_metadata`), which a data frame
+    /// does not keep. spec: R8/class-system#validation
+    fn table_value<'a, A: Access<'a>, C: crate::ir::Column>(
+        &mut self,
+        columns: &[C],
+        v: A,
+        path: &P,
+    ) -> bool {
+        let Some((ty, meta)) = v.table_value() else {
+            return true;
+        };
+        if !(ty.namespace.as_str() == "R8" && ty.name.as_str() == "Raven") {
+            self.error(
+                "table_field_type",
+                path,
+                format!(
+                    "a value of the table type `{ty}` is given for a table field, which holds a data frame of the columns; give `r8to_data_frame(x)`, or declare the field as type `{ty}`"
+                ),
+            );
+            return false;
+        }
+        // Each part that a data frame does not keep, and whether it is named in
+        // the singular, which the closing pronoun follows.
+        let mut held: Vec<(String, bool)> = Vec::new();
+        match meta.rules().len() {
+            0 => {}
+            1 => held.push(("a rule".to_string(), true)),
+            n => held.push((format!("{n} rules"), false)),
+        }
+        let t = v.table(columns, true).ok();
+        let mut faceted: Vec<&str> = Vec::new();
+        let mut typed: Vec<&str> = Vec::new();
+        for (i, (name, cells)) in t.iter().flat_map(|t| t.columns.iter()).enumerate() {
+            if meta.facts(i).is_some_and(|f| !f.is_empty()) {
+                faceted.push(name);
+            }
+            let Some(st) = meta.stored(i) else { continue };
+            let declared = columns
+                .iter()
+                .find(|c| c.field().name.as_str() == name.as_ref())
+                .map(|c| &c.field().ty);
+            if declared.is_some_and(|d| d == st) || implied_by_vector(st, *cells) {
+                continue;
+            }
+            typed.push(name);
+        }
+        // `n` columns, with their names in parentheses: "a column (`a`)",
+        // "2 columns (`a`, `b`)".
+        let of = |names: &[&str]| {
+            let quoted: Vec<String> = names.iter().map(|n| format!("`{n}`")).collect();
+            match names.len() {
+                1 => format!("a column ({})", quoted[0]),
+                n => format!("{n} columns ({})", quoted.join(", ")),
+            }
+        };
+        if !faceted.is_empty() {
+            held.push((format!("the facts of {}", of(&faceted)), false));
+        }
+        match typed.len() {
+            0 => {}
+            1 => held.push((format!("the type of {}", of(&typed)), true)),
+            _ => held.push((format!("the types of {}", of(&typed)), false)),
+        }
+        if held.is_empty() {
+            self.change(
+                "stored_as_data_frame",
+                path,
+                Converted::DataFrame(crate::access::HostTable {
+                    form: "raven".to_string(),
+                    dropped: Vec::new(),
+                }),
+            );
+            return true;
+        }
+        let them = match held.as_slice() {
+            [(_, true)] => "it",
+            _ => "them",
+        };
+        let parts: Vec<String> = held.into_iter().map(|(p, _)| p).collect();
+        self.error(
+            "table_field_metadata",
+            path,
+            format!(
+                "a raven given for a table field holds {}, which a data frame of its columns does not keep; give `r8to_data_frame(x)`, or declare the field as a table type that states {them}",
+                crate::problem::series(&parts, "and")
+            ),
+        );
+        false
+    }
+
+    /// A table field's value checked as a table, which holds no own rules of
+    /// its own: a document's `"$rules"` in a table field is refused
+    /// (`table_form`). spec: R8/class-system#table-metadata
+    fn field_table<'a, A: Access<'a>, C: crate::ir::Column>(
+        &mut self,
+        columns: &[C],
+        open: bool,
+        rules: &[RuleDef],
+        v: A,
+        path: &P,
+    ) {
+        if let Some(read) = self.table(columns, open, rules, v, path)
+            && !read.meta.rules().is_empty()
+        {
+            self.error(
+                "table_form",
+                &P::Raw(path, "/$rules"),
+                "a table field holds a data frame, without rules of its own; declare the field as a table type that states the rules".to_string(),
+            );
+        }
+    }
+
     /// [`Validator::value`] of a type whose nesting is counted.
     fn value_of<'a, A: Access<'a>>(&mut self, ft: &FieldType, v: A, path: &P) {
         if let FieldType::Option { inner, .. } = ft {
@@ -1131,6 +1245,13 @@ impl<'l> Validator<'l, '_> {
                 }
                 Err(f) => self.form(f, path),
             },
+            FieldType::CivilDatetime => match v.civil_datetime() {
+                Ok(m) => {
+                    self.civil_datetime(m, path);
+                    self.storage(ft, v.storage(), 1, path);
+                }
+                Err(f) => self.form(f, path),
+            },
             FieldType::Factor { .. } | FieldType::FactorOpen { .. } => {
                 let (levels, ordered) = ft.factor_parts().unwrap_or((None, false));
                 self.factor(levels, ordered, false, v, path);
@@ -1163,14 +1284,18 @@ impl<'l> Validator<'l, '_> {
                 rules,
             } => {
                 self.host_table(v, path);
-                self.table(columns, *open, rules, v, path);
+                if self.table_value(columns, v, path) {
+                    self.field_table(columns, *open, rules, v, path);
+                }
             }
             FieldType::TableOf { of } => {
                 self.host_table(v, path);
                 let lookup = self.lookup;
                 match lookup.find(of) {
                     Some(TypeDef::Struct(s)) => {
-                        self.table(&s.fields, false, &[], v, path);
+                        if self.table_value(&s.fields, v, path) {
+                            self.field_table(&s.fields, false, &[], v, path);
+                        }
                     }
                     _ => self.unknown_type(of, path),
                 }
@@ -1378,6 +1503,21 @@ impl<'l> Validator<'l, '_> {
                     Err(f) => self.form(f, &P::Idx(path, i)),
                 })
             }
+            FieldType::CivilDatetime => v.each_civil_datetime(n, |i, r| match r {
+                Ok(Some(m)) => {
+                    if !(-POSIXCT_MICROS..=POSIXCT_MICROS).contains(&m) {
+                        self.civil_datetime(m, &P::Idx(path, i));
+                    }
+                    if unique {
+                        dup(self, i, Key::N(m as u64), &|| {
+                            Shown::DateTime(crate::canonical::civil_datetime_text(m))
+                        });
+                    }
+                }
+                Ok(None) if optional => {}
+                Ok(None) => self.missing(&P::Idx(path, i)),
+                Err(f) => self.form(f, &P::Idx(path, i)),
+            }),
             _ => unreachable!("is_scalar"),
         }
     }
@@ -1749,10 +1889,27 @@ impl<'l> Validator<'l, '_> {
         self.as_noun("a date-time", |v| v.datetime_checks(m, path));
     }
 
+    /// A civil date-time in the range of its type, that of a date-time read
+    /// as a civil reading (`invalid_civil_datetime`).
+    fn civil_datetime(&mut self, m: i64, path: &P) {
+        if !(-POSIXCT_MICROS..=POSIXCT_MICROS).contains(&m) {
+            self.as_noun("a civil date-time", |v| {
+                v.report(
+                    "invalid_civil_datetime",
+                    path,
+                    Problem::CivilDatetimeRange,
+                    None,
+                    None,
+                )
+            });
+        }
+    }
+
     /// The change of storage of `n` items of the scalar type `inner` that the
     /// host form holds as `held` ([`Access::storage`]): whole numbers held as
     /// doubles for an integer type (`stored_as_integer`), and integers for a
-    /// double, a date, or a date-time type (`stored_as_double`). A host reads
+    /// double, a date, a date-time, or a civil date-time type
+    /// (`stored_as_double`). A host reads
     /// each item as its type's; the change keeps every value. An integer type
     /// of `whole_doubles` and a double type of `integers` declare their
     /// change, which is no change to report. spec: R8/class-system#validation
@@ -1787,6 +1944,14 @@ impl<'l> Validator<'l, '_> {
                 Converted::Doubles {
                     count,
                     of: Items::DateTimes,
+                },
+            ),
+            (FieldType::CivilDatetime, Some(Storage::Integers)) => self.change(
+                "stored_as_double",
+                path,
+                Converted::Doubles {
+                    count,
+                    of: Items::CivilDateTimes,
                 },
             ),
             _ => {}
@@ -2503,7 +2668,13 @@ impl<'l> Validator<'l, '_> {
                         .stored(i)
                         .and_then(crate::metadata::ColumnKind::of)
                         .zip(v.column_kind(k, *x).ok())
-                        .filter(|(a, b)| !same_kind(*a, *b) && !(given && numbers(*a, *b)));
+                        .filter(|(a, b)| {
+                            if given {
+                                !a.admits_given(*b)
+                            } else {
+                                !same_kind(*a, *b)
+                            }
+                        });
                     if let Some((_, kind)) = held {
                         let text = if given {
                             format!(
@@ -2568,33 +2739,72 @@ impl<'l> Validator<'l, '_> {
                 columns: &t.columns,
                 meta: &meta,
             };
-            self.own_rules(meta.rules(), rules.len(), &scope, v, n, path);
+            self.own_rules(meta.rules(), rules, &scope, v, n, path, true);
         }
         Some(TableRead { meta, extra })
     }
 
     /// Checks the rows of a table against its own rules `own`, which follow
-    /// the `offset` rules of its type: the rules as a set
-    /// ([`crate::ir::rule_set`]), then each rule compiled against the columns
-    /// that `scope` gives, effective types included, and each row. A rule that
+    /// the rules `types` of its type: the rules as a set
+    /// ([`crate::ir::rule_set`]) and beside its type's, of which an own rule
+    /// repeats none, by its ID or, without one, by its condition
+    /// (`duplicate_rule`); then each rule compiled against the columns that
+    /// `scope` gives, effective types included, and each row. A rule that
     /// does not compile is reported with the errors of its compilation, such
-    /// as `rule_aggregate` or a column that the table lacks.
+    /// as `rule_aggregate` or a column that the table lacks. A problem of a
+    /// rule itself is placed at the rule in `"$rules"` where `held` (the
+    /// value holds the rules) and at the table otherwise; a row's violation
+    /// at the cells that the rule reads.
     /// spec: R8/class-system#a-tables-own-rules
+    #[allow(clippy::too_many_arguments)]
     fn own_rules<'a, A: Access<'a>>(
         &mut self,
         own: &[RuleDef],
-        offset: usize,
+        types: &[RuleDef],
         scope: &dyn RowScope,
         v: A,
         n: u64,
         path: &P,
+        held: bool,
     ) {
-        let set = crate::ir::rule_set(own, "");
+        // The place of a problem of rule `k` itself: the rule in the value's
+        // `"$rules"` where the value holds the rules, and the table where a
+        // call gives them.
+        let at = |k: usize| {
+            if held {
+                P::Raw(path, &format!("/$rules/{k}")).render()
+            } else {
+                path.render()
+            }
+        };
+        let offset = types.len();
+        let mut set = crate::ir::rule_set(own, "");
+        for (k, r) in own.iter().enumerate() {
+            let repeats = |t: &RuleDef| match (&r.id, &t.id) {
+                (Some(a), Some(b)) => a == b,
+                (None, None) => crate::hash::same_condition(t, r),
+                _ => false,
+            };
+            if let Some(t) = types.iter().find(|t| repeats(t)) {
+                let message = match &t.id {
+                    Some(id) => format!("rule ID `{id}` is the ID of a rule of the table's type"),
+                    None => "the rule repeats a rule of the table's type without an ID".to_string(),
+                };
+                set.push((
+                    k,
+                    crate::ir::DeclError {
+                        code: "duplicate_rule",
+                        path: String::new(),
+                        message,
+                    },
+                ));
+            }
+        }
         if !set.is_empty() {
             for (k, e) in set {
                 self.push(ValueError {
                     code: e.code,
-                    path: path.render(),
+                    path: at(k),
                     rule: own[k].id.clone(),
                     rule_index: Some(offset + k),
                     message: e.message,
@@ -2610,7 +2820,7 @@ impl<'l> Validator<'l, '_> {
                     for e in errors {
                         self.push(ValueError {
                             code: e.code,
-                            path: path.render(),
+                            path: at(k),
                             rule: r.id.clone(),
                             rule_index: Some(offset + k),
                             message: e.message,
@@ -3074,6 +3284,35 @@ pub fn check_column<'a, A: Access<'a>>(
     }
 }
 
+/// Whether the stored column type `st` states only what the column's vector
+/// `cells` states: a factor of the vector's levels and ordered flag, a
+/// date-time of the vector's zone, or an open factor or date-time.
+fn implied_by_vector<'a, A: Access<'a>>(st: &FieldType, cells: A) -> bool {
+    let inner = match st {
+        FieldType::Option { inner } => inner.as_ref(),
+        // A column that admits no missing cell states a constraint.
+        _ => return false,
+    };
+    match inner {
+        FieldType::FactorOpen { .. } | FieldType::PosixctOpen { .. } => true,
+        FieldType::Factor { levels, ordered } => cells.factor(None, *ordered).is_ok_and(|f| {
+            f.levels.len() == levels.len()
+                && f.levels
+                    .iter()
+                    .zip(levels.iter())
+                    .all(|(a, b)| a.as_ref() == b.as_ref())
+        }),
+        FieldType::Posixct {
+            zone,
+            round_to_microsecond: false,
+        } => {
+            cells.datetime_zone().map(|z| z.name().map(str::to_string))
+                == Some(zone.as_ref().map(|z| z.to_string()))
+        }
+        _ => false,
+    }
+}
+
 /// The problems of the rows of `table`, a valid value of the table type of
 /// `columns` and `rules`, against `own`, given as its own rules in place of
 /// those it has: the rules as a set, each compiled against the table's
@@ -3102,7 +3341,7 @@ pub fn check_own_rules<'a, A: Access<'a>, C: crate::ir::Column>(
                 columns: &t.columns,
                 meta: &meta,
             };
-            v.own_rules(own, rules.len(), &scope, table, t.rows, &path);
+            v.own_rules(own, rules, &scope, table, t.rows, &path, false);
         }
         Err(f) => v.form(f, &path),
     }
@@ -3142,6 +3381,27 @@ pub fn check_field_access<'a, A: Access<'a>>(
 ) -> Checked {
     let mut v = Validator::new(lookup, cache, options);
     v.value(ty, value, &P::Root(""));
+    v.checked()
+}
+
+/// A value of a table type whose columns, closedness, and rules the host
+/// gives, such as the draft of a write to a value of a named table type,
+/// under `options`: its columns and rows as [`check_field_access`] checks a
+/// table field's, then the table's own rules, which its metadata holds, after
+/// `rules`, as for a value of the named type. A table field's value holds no
+/// own rules; this entry checks a table value that does.
+/// spec: R8/class-system#a-tables-own-rules
+pub fn check_table_access<'a, A: Access<'a>, C: crate::ir::Column>(
+    value: A,
+    columns: &[C],
+    open: bool,
+    rules: &[RuleDef],
+    lookup: &dyn TypeLookup,
+    cache: &mut RuleCache,
+    options: Options,
+) -> Checked {
+    let mut v = Validator::new(lookup, cache, options);
+    v.table(columns, open, rules, value, &P::Root(""));
     v.checked()
 }
 
@@ -3220,6 +3480,7 @@ pub fn constrains(ty: &QualifiedName, lookup: &dyn TypeLookup) -> bool {
             | FieldType::Raw
             | FieldType::Date
             | FieldType::PosixctOpen { .. }
+            | FieldType::CivilDatetime
             | FieldType::FactorOpen { .. }
             | FieldType::Json
             | FieldType::HostClass { .. } => false,

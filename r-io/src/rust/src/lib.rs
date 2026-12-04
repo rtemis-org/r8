@@ -21,6 +21,10 @@ use rtemis_r8_io::{
 
 const NA_INTEGER: i32 = i32::MIN;
 
+/// R8's class of a civil date-time, a double of whole microseconds since the
+/// civil reading 1970-01-01 00:00:00.
+const CIVIL: &str = "r8_civil_datetime";
+
 static INTERRUPTED: AtomicPtr<()> = AtomicPtr::new(std::ptr::null_mut());
 
 /// Receives `interrupted()` of `entrypoint.c`.
@@ -126,8 +130,11 @@ fn doubles<T: Copy>(x: &[T], value: impl Fn(T) -> f64) -> Robj {
     }
 }
 
-/// R's vector of a column.
-fn vector(c: &Column, kind: &Kind) -> Result<Robj> {
+/// R's vector of a column whose cells read as `kind` ([`Read::kind_of`]): a
+/// date-time vector of the zone `zone`, `""` for none, a civil date-time of
+/// R8's class `r8_civil_datetime`, its whole microseconds as doubles, and a
+/// factor of the levels and the ordered flag of `kind`. spec: R8/io#the-package
+fn vector(c: &Column, kind: &Kind, zone: Option<&str>) -> Result<Robj> {
     let na = rtemis_r8_io::missing_double();
     Ok(match c {
         Column::Logical(x) => logicals(x),
@@ -154,15 +161,26 @@ fn vector(c: &Column, kind: &Kind) -> Result<Robj> {
                 }
             });
             r.set_class(["POSIXct", "POSIXt"])?;
-            r.set_attrib("tzone", "UTC")?;
+            r.set_attrib("tzone", zone.unwrap_or(""))?;
+            r
+        }
+        Column::Civil(x) => {
+            let mut r = doubles(x, |v| if v == MISSING_DATETIME { na } else { v as f64 });
+            r.set_class(["r8_civil_datetime"])?;
             r
         }
         Column::Factor(x) => {
             let mut r = integers(x);
-            if let Kind::Factor(levels) = kind {
+            let mut ordered = false;
+            if let Kind::Factor { levels, ordered: o } = kind {
                 r.set_attrib("levels", strings(levels.len(), |i| Some(&levels[i])))?;
+                ordered = *o;
             }
-            r.set_class(["factor"])?;
+            if ordered {
+                r.set_class(["ordered", "factor"])?;
+            } else {
+                r.set_class(["factor"])?;
+            }
             r
         }
     })
@@ -213,6 +231,8 @@ fn scalar(x: &Robj, i: usize, kind: &Kind) -> Option<Scalar> {
             Kind::Date
         } else if x.inherits("POSIXct") {
             Kind::DateTime
+        } else if x.inherits(CIVIL) {
+            Kind::Civil
         } else if x.as_logical_slice().is_some() {
             Kind::Logical
         } else if x.as_str_vector().is_some() {
@@ -229,14 +249,17 @@ fn scalar(x: &Robj, i: usize, kind: &Kind) -> Option<Scalar> {
             .as_logical_slice()
             .filter(|s| !s[i].is_na())
             .map(|s| Scalar::Logical(s[i].is_true())),
-        Kind::Text | Kind::Factor(_) => x
+        Kind::Text | Kind::Factor { .. } | Kind::FactorOpen { .. } => x
             .as_str_vector()
             .and_then(|s| s.get(i).map(|t| Scalar::Text(t.to_string()))),
         Kind::Date if x.inherits("Date") => number().map(|v| Scalar::Date(v as i32)),
         Kind::DateTime if x.inherits("POSIXct") => {
             number().map(|v| Scalar::DateTime((v * 1e6).round() as i64))
         }
-        _ if x.inherits("Date") || x.inherits("POSIXct") => None,
+        Kind::Civil if x.inherits(CIVIL) => number()
+            .filter(|v| v.fract() == 0.0)
+            .map(|v| Scalar::Civil(v as i64)),
+        _ if x.inherits("Date") || x.inherits("POSIXct") || x.inherits(CIVIL) => None,
         Kind::Integer => number()
             .filter(|v| v.fract() == 0.0 && v.abs() <= 2_147_483_647.0)
             .map(|v| Scalar::Integer(v as i32)),
@@ -245,24 +268,24 @@ fn scalar(x: &Robj, i: usize, kind: &Kind) -> Option<Scalar> {
     }
 }
 
-fn kind(k: &str, levels: &Robj) -> Kind {
+/// The kind that a read gives a column of the kind `k` of `R8::.table_type()`,
+/// or of `"infer"`, `"smart"`, or `"character"`: a factor with its levels and
+/// its ordered flag, and an open factor with the levels of its cells
+/// ([`Kind::FactorOpen`]). A factor of no levels reads as one, and the read
+/// refuses it ([`Read::factor_without_levels`]).
+fn kind(k: &str, levels: &Robj, ordered: bool) -> Kind {
     match k {
         "logical" => Kind::Logical,
         "integer" => Kind::Integer,
         "double" => Kind::Double,
         "date" => Kind::Date,
         "posixct" | "posixct_open" => Kind::DateTime,
-        // A factor of open levels reads as text, which R converts to a factor
-        // of its cells' levels.
-        "factor_open" => Kind::Text,
-        "factor" => {
-            let l = given(levels);
-            if l.is_empty() {
-                Kind::Text
-            } else {
-                Kind::Factor(l)
-            }
-        }
+        "civil_datetime" => Kind::Civil,
+        "factor_open" => Kind::FactorOpen { ordered },
+        "factor" => Kind::Factor {
+            levels: given(levels),
+            ordered,
+        },
         "infer" => Kind::Infer,
         "smart" => Kind::Smart,
         _ => Kind::Text,
@@ -352,13 +375,47 @@ fn keep_text_record(header: &[String], keep: &[String], open: bool) -> Option<Ro
     })
 }
 
-/// How the columns of a header are read, or what is refused.
+/// The declared columns of a read, from the data frame `columns` of
+/// `R8::.table_type()`, or `NULL` for none: each column's name, kind, levels,
+/// ordered flag, and zone, `""` for an unset or an open zone.
+struct Declared {
+    names: Vec<String>,
+    kinds: Vec<String>,
+    levels: Vec<Robj>,
+    ordered: Vec<bool>,
+    zones: Vec<String>,
+}
+
+impl Declared {
+    fn of(x: &Robj) -> Declared {
+        let member = |name: &str| -> Robj {
+            x.as_list()
+                .and_then(|l| l.iter().find(|(k, _)| *k == name).map(|(_, v)| v))
+                .unwrap_or_else(|| ().into())
+        };
+        Declared {
+            names: given(&member("name")),
+            kinds: given(&member("kind")),
+            levels: member("levels")
+                .as_list()
+                .map(|l| l.values().collect())
+                .unwrap_or_default(),
+            ordered: member("ordered")
+                .as_logical_slice()
+                .map(|s| s.iter().map(|b| b.is_true()).collect())
+                .unwrap_or_default(),
+            zones: given(&member("zone")),
+        }
+    }
+}
+
+/// How the columns of a header are read, or what is refused. A declared
+/// date-time column has the zone of its type; another has the zone that the
+/// read gives it ([`Read::zone_of`]).
 #[allow(clippy::too_many_arguments)]
 fn column_specs(
     header: &[String],
-    names: &Robj,
-    kinds: &Robj,
-    levels: &Robj,
+    declared: &Robj,
     other: &str,
     na_strings: &Robj,
     na_strings_in: &Robj,
@@ -368,15 +425,11 @@ fn column_specs(
     keep_text_in: &Robj,
     open: bool,
 ) -> std::result::Result<Vec<ColumnSpec>, Robj> {
-    let (names, kinds) = (given(names), given(kinds));
+    let declared = Declared::of(declared);
     let keep = given(keep_text_in);
     if let Some(r) = keep_text_record(header, &keep, open) {
         return Err(r);
     }
-    let levels: Vec<Robj> = levels
-        .as_list()
-        .map(|l| l.values().collect())
-        .unwrap_or_default();
     let missing = given(na_strings);
     let missing_in = named(na_strings_in);
     let recode_in = named(recode_in);
@@ -400,10 +453,14 @@ fn column_specs(
     }
     let mut specs = Vec::with_capacity(header.len());
     for h in header {
-        let declared = names.iter().any(|n| n == h);
-        let k = match names.iter().position(|n| n == h) {
-            Some(i) => kind(&kinds[i], &levels[i]),
-            None => kind(other, &().into()),
+        let at = declared.names.iter().position(|n| n == h);
+        let k = match at {
+            Some(i) => kind(
+                &declared.kinds[i],
+                &declared.levels[i],
+                declared.ordered.get(i).copied().unwrap_or(false),
+            ),
+            None => kind(other, &().into(), false),
         };
         let mut recode = Vec::new();
         if let Some((_, v)) = recode_in.iter().find(|(n, _)| n == h) {
@@ -423,8 +480,12 @@ fn column_specs(
                 }
             }
         }
-        let spec = ColumnSpec::new(k)
-            .declared(declared)
+        let mut spec = ColumnSpec::new(k).declared(at.is_some());
+        if let Some(i) = at {
+            let zone = declared.zones.get(i).filter(|z| !z.is_empty()).cloned();
+            spec = spec.zone(zone);
+        }
+        let spec = spec
             .missing(missing.clone())
             .missing_here(
                 missing_in
@@ -457,21 +518,26 @@ fn factors(x: &Robj) -> Limits {
     Limits::new(side(0), side(1))
 }
 
-/// The options of a read, or the refusal of the time zone.
+/// The options of a read, or the refusal of the time zone; `time_zone` `None`
+/// reads a date-time without an offset as a civil date-time.
 fn read_options(
     limit: i32,
-    time_zone: &str,
+    time_zone: Option<&str>,
     categoricals: &Robj,
     every_cell: bool,
     profile: bool,
     na_quoted: bool,
 ) -> std::result::Result<ReadOptions, Robj> {
-    let Some(zone) = Zone::named(time_zone) else {
-        return Err(argument_record(
-            &rtemis_r8_io::records::IoRefusal::TimeZoneUnknown {
-                received: rtemis_r8_io::records::text(time_zone),
-            },
-        ));
+    let zone = match time_zone.map(Zone::named) {
+        None => None,
+        Some(Ok(z)) => Some(z),
+        Some(Err(_)) => {
+            return Err(argument_record(
+                &rtemis_r8_io::records::IoRefusal::TimeZoneUnknown {
+                    received: rtemis_r8_io::records::text(time_zone.unwrap_or_default()),
+                },
+            ));
+        }
     };
     let most = |i: usize| -> usize {
         categoricals
@@ -489,12 +555,27 @@ fn read_options(
         .categoricals(Categoricals::new(most(0), most(1))))
 }
 
-/// What was read, or what is refused, for R.
-fn outcome(header: &[String], specs: &[ColumnSpec], read: Read, label: &str) -> Result<Robj> {
+/// What was read, or what is refused, for R; with the record of the column
+/// types where `profile` is set.
+fn outcome(
+    header: &[String],
+    specs: &[ColumnSpec],
+    read: Read,
+    label: &str,
+    profile: bool,
+) -> Result<Robj> {
     if let Some(r) = &read.refused {
         return Ok(refused_record(
             "argument",
             &rtemis_r8_io::records::read_refusal(header, specs, r, &rtemis_r8::problem::RSyntax),
+        ));
+    }
+    if let Some(k) = read.factor_without_levels(specs) {
+        return Ok(argument_record(
+            &rtemis_r8_io::records::IoRefusal::FactorNoLevels {
+                column: header[k].clone(),
+                received: rtemis_r8_io::records::factor_without_levels(),
+            },
         ));
     }
     if read.rows > i32::MAX as u64 {
@@ -509,7 +590,7 @@ fn outcome(header: &[String], specs: &[ColumnSpec], read: Read, label: &str) -> 
             ),
         ));
     }
-    written(header, specs, read)
+    written(header, specs, read, profile)
 }
 
 macro_rules! or_refused {
@@ -527,9 +608,8 @@ macro_rules! or_refused {
 /// @param path Character: The file.
 /// @param delimiter Integer: The byte between two cells.
 /// @param encoding Character: `"UTF-8"`, `"latin1"`, or `"windows-1252"`.
-/// @param names Character: The names of the declared columns.
-/// @param kinds Character: Their kinds.
-/// @param levels List: Their levels.
+/// @param declared Data frame: The declared columns, as `R8::.table_type()` gives
+///   them in `columns`, or `NULL` for none.
 /// @param other Character: The kind of the other columns: `"infer"` or `"character"`.
 /// @param na_strings Character: The texts of missing cells.
 /// @param na_strings_in List: Those of columns, by name.
@@ -542,7 +622,8 @@ macro_rules! or_refused {
 /// @param categoricals Integer: The most levels of an inferred column of text and
 ///   of integer codes read as categorical, 0 for none.
 /// @param limit Integer: The cells that do not read that each column lists.
-/// @param time_zone Character: The zone of the date-times without an offset.
+/// @param time_zone Optional character: The zone of the date-times without an
+///   offset; `NULL` reads them as civil date-times.
 /// @param label Character: The name of the file in a message.
 /// @param profile Logical: Whether the read describes each column for a report.
 /// @param na_quoted Logical: Whether a missing code makes a quoted cell missing.
@@ -556,9 +637,7 @@ fn read_delimited(
     path: &str,
     delimiter: i32,
     encoding: &str,
-    names: Robj,
-    kinds: Robj,
-    levels: Robj,
+    declared: Robj,
     other: &str,
     na_strings: Robj,
     na_strings_in: Robj,
@@ -569,7 +648,7 @@ fn read_delimited(
     open: bool,
     categoricals: Robj,
     limit: i32,
-    time_zone: &str,
+    time_zone: Option<&str>,
     label: &str,
     profile: bool,
     na_quoted: bool,
@@ -612,9 +691,7 @@ fn read_delimited(
         }
         let specs = or_refused!(column_specs(
             header,
-            &names,
-            &kinds,
-            &levels,
+            &declared,
             other,
             &na_strings,
             &na_strings_in,
@@ -628,14 +705,14 @@ fn read_delimited(
             Ok(r) => r,
             Err(e) => return Ok(refused("malformed", e.to_string())),
         };
-        outcome(header, &specs, read, label)
+        outcome(header, &specs, read, label, profile)
     })
 }
 
 /// Reads a Parquet file.
 ///
 /// @param path Character: The file.
-/// @param names,kinds,levels,other,na_strings,na_strings_in,recode_in,limits,limits_in,keep_text_in,open,categoricals,limit,time_zone,label,profile
+/// @param declared,other,na_strings,na_strings_in,recode_in,limits,limits_in,keep_text_in,open,categoricals,limit,time_zone,label,profile
 ///   As `read_delimited()` takes them.
 /// @return List: what was read, or `refused` and `message`.
 /// @keywords internal
@@ -644,9 +721,7 @@ fn read_delimited(
 #[allow(clippy::too_many_arguments)]
 fn read_parquet(
     path: &str,
-    names: Robj,
-    kinds: Robj,
-    levels: Robj,
+    declared: Robj,
     other: &str,
     na_strings: Robj,
     na_strings_in: Robj,
@@ -657,7 +732,7 @@ fn read_parquet(
     open: bool,
     categoricals: Robj,
     limit: i32,
-    time_zone: &str,
+    time_zone: Option<&str>,
     label: &str,
     profile: bool,
 ) -> Result<Robj> {
@@ -680,9 +755,7 @@ fn read_parquet(
         }
         let specs = or_refused!(column_specs(
             header,
-            &names,
-            &kinds,
-            &levels,
+            &declared,
             other,
             &na_strings,
             &na_strings_in,
@@ -696,7 +769,7 @@ fn read_parquet(
             Ok(r) => r,
             Err(e) => return Ok(parquet_refused(e)),
         };
-        outcome(header, &specs, read, label)
+        outcome(header, &specs, read, label, profile)
     })
 }
 
@@ -706,7 +779,7 @@ fn read_parquet(
 /// cell.
 ///
 /// @param columns List: The vectors, by name.
-/// @param names,kinds,levels,other,na_strings,na_strings_in,recode_in,limits,limits_in,keep_text_in,open,categoricals,limit,time_zone,label,profile
+/// @param declared,other,na_strings,na_strings_in,recode_in,limits,limits_in,keep_text_in,open,categoricals,limit,time_zone,label,profile
 ///   As `read_delimited()` takes them.
 /// @return List: what was read, or `refused` and `message`.
 /// @keywords internal
@@ -715,9 +788,7 @@ fn read_parquet(
 #[allow(clippy::too_many_arguments)]
 fn read_vectors(
     columns: List,
-    names: Robj,
-    kinds: Robj,
-    levels: Robj,
+    declared: Robj,
     other: &str,
     na_strings: Robj,
     na_strings_in: Robj,
@@ -728,7 +799,7 @@ fn read_vectors(
     open: bool,
     categoricals: Robj,
     limit: i32,
-    time_zone: &str,
+    time_zone: Option<&str>,
     label: &str,
     profile: bool,
 ) -> Result<Robj> {
@@ -747,9 +818,7 @@ fn read_vectors(
         let rows = held.first().map_or(0, |c| c.len());
         let mut specs = or_refused!(column_specs(
             &header,
-            &names,
-            &kinds,
-            &levels,
+            &declared,
             other,
             &na_strings,
             &na_strings_in,
@@ -759,10 +828,23 @@ fn read_vectors(
             &keep_text_in,
             open
         ));
-        // A factor that no type declares keeps its levels.
+        // A factor that no type declares keeps its levels and its ordered flag,
+        // a date-time its zone, and a civil date-time its kind, which
+        // `time_zone` does not change.
         for (spec, v) in specs.iter_mut().zip(&vectors) {
-            if !spec.declared && v.form == Form::Factor {
-                spec.kind = Kind::Factor(v.levels.clone());
+            if spec.declared {
+                continue;
+            }
+            match v.form {
+                Form::Factor => {
+                    spec.kind = Kind::Factor {
+                        levels: v.levels.clone(),
+                        ordered: v.ordered,
+                    }
+                }
+                Form::DateTime => spec.zone = v.zone.clone(),
+                Form::Civil => spec.kind = Kind::Civil,
+                _ => {}
             }
         }
         let read = read_stored(
@@ -775,7 +857,7 @@ fn read_vectors(
             |k| vectors[k].kind(),
             &options,
         );
-        outcome(&header, &specs, read, label)
+        outcome(&header, &specs, read, label, profile)
     })
 }
 
@@ -786,8 +868,10 @@ fn parquet_refused(e: ParquetError) -> Robj {
     }
 }
 
-/// What was read, as R's vectors.
-fn written(header: &[String], specs: &[ColumnSpec], mut read: Read) -> Result<Robj> {
+/// What was read, as R's vectors; with `types`, the record of each column's type
+/// ([`Read::column_type`], `rtemis_r8::record::encode_column_types()`), where
+/// `profile` is set, and `NULL` otherwise.
+fn written(header: &[String], specs: &[ColumnSpec], mut read: Read, profile: bool) -> Result<Robj> {
     let row = |r: u64| r as i32 + 1;
     let smart = rtemis_r8_io::message::smart_read(header, &read);
     // The kinds of the columns whose texts a message states.
@@ -797,6 +881,7 @@ fn written(header: &[String], specs: &[ColumnSpec], mut read: Read) -> Result<Ro
         .map(|c| match c.kind() {
             Kind::Date => Some("date"),
             Kind::DateTime => Some("date-time"),
+            Kind::Civil => Some("civil date-time"),
             _ => None,
         })
         .collect();
@@ -809,11 +894,8 @@ fn written(header: &[String], specs: &[ColumnSpec], mut read: Read) -> Result<Ro
     for (name, place) in placed {
         match place {
             Placed::Column(k) => {
-                let kind = match read.categoricals.iter().find(|(column, _)| *column == k) {
-                    Some((_, levels)) => Kind::Factor(levels.clone()),
-                    None => specs[k].kind.clone(),
-                };
-                columns.push(vector(&read.columns[k], &kind)?);
+                let kind = read.kind_of(k, &specs[k]);
+                columns.push(vector(&read.columns[k], &kind, read.zone_of(k, &specs[k]))?);
             }
             Placed::Texts(k) => {
                 let t = read.texts_of(k).expect("the texts of a placed column");
@@ -824,6 +906,17 @@ fn written(header: &[String], specs: &[ColumnSpec], mut read: Read) -> Result<Ro
         }
         names.push(name);
     }
+    let types: Robj = if profile {
+        let types: Vec<rtemis_r8::ir::FieldType> = (0..header.len())
+            .map(|k| read.column_type(k, &specs[k]))
+            .collect();
+        Raw::from_bytes(&rtemis_r8::record::encode_column_types(
+            header.iter().map(String::as_str).zip(&types),
+        ))
+        .into()
+    } else {
+        ().into()
+    };
     read.columns.clear();
     let mut columns: Robj = List::from_values(columns).into();
     columns.set_attrib("names", strings(names.len(), |i| Some(&names[i])))?;
@@ -977,7 +1070,8 @@ fn written(header: &[String], specs: &[ColumnSpec], mut read: Read) -> Result<Ro
         profiles = profiles,
         na_strings_in = na_strings_in,
         of = of,
-        smart = smart
+        smart = smart,
+        types = types
     )
     .into())
 }
@@ -991,6 +1085,7 @@ fn value_text(v: &Scalar) -> String {
         Scalar::Text(t) => format!("{t:?}"),
         Scalar::Date(d) => date_text(i64::from(*d)),
         Scalar::DateTime(m) => datetime_text(*m),
+        Scalar::Civil(m) => rtemis_r8::civil::display(*m),
     }
 }
 
@@ -1003,14 +1098,19 @@ enum Form {
     Text,
     Date,
     DateTime,
+    /// A civil date-time of R8's class `r8_civil_datetime`.
+    Civil,
     Factor,
 }
 
-/// The cells of R's vector.
+/// The cells of R's vector, with a factor's levels and ordered flag and a
+/// date-time's zone, `None` where its `tzone` is absent or `""`.
 struct Vector {
     x: SEXP,
     form: Form,
     levels: Vec<String>,
+    ordered: bool,
+    zone: Option<String>,
 }
 
 impl Vector {
@@ -1022,6 +1122,8 @@ impl Vector {
             Form::Date
         } else if x.inherits("POSIXct") {
             Form::DateTime
+        } else if x.inherits(CIVIL) {
+            Form::Civil
         } else {
             match unsafe { TYPEOF(s) } {
                 SEXPTYPE::LGLSXP => Form::Logical,
@@ -1038,7 +1140,20 @@ impl Vector {
                 .unwrap_or_default(),
             _ => Vec::new(),
         };
-        Ok(Vector { x: s, form, levels })
+        let zone = match form {
+            Form::DateTime => x
+                .get_attrib("tzone")
+                .and_then(|z| z.as_str().map(str::to_string))
+                .filter(|z| !z.is_empty()),
+            _ => None,
+        };
+        Ok(Vector {
+            x: s,
+            form,
+            levels,
+            ordered: form == Form::Factor && x.inherits("ordered"),
+            zone,
+        })
     }
 
     /// The cell at `i` as a stored cell: a text unquoted, the label of a factor as a
@@ -1092,6 +1207,11 @@ impl Vector {
                     None => Stored::Missing,
                     Some(s) => Stored::DateTime((s * 1e6).round() as i64),
                 },
+                // R8 holds whole microseconds.
+                Form::Civil => match self.number(i) {
+                    None => Stored::Missing,
+                    Some(m) => Stored::Clock(m as i64),
+                },
             }
         }
     }
@@ -1100,12 +1220,16 @@ impl Vector {
     fn kind(&self) -> Kind {
         match self.form {
             Form::Text => Kind::Text,
-            Form::Factor => Kind::Factor(self.levels.clone()),
+            Form::Factor => Kind::Factor {
+                levels: self.levels.clone(),
+                ordered: self.ordered,
+            },
             Form::Logical => Kind::Logical,
             Form::Integer => Kind::Integer,
             Form::Double => Kind::Double,
             Form::Date => Kind::Date,
             Form::DateTime => Kind::DateTime,
+            Form::Civil => Kind::Civil,
         }
     }
 
@@ -1169,6 +1293,10 @@ impl Cells for Vector {
                 Form::DateTime => match self.number(row) {
                     None => return false,
                     Some(s) => out.push_str(&datetime_text((s * 1e6).round() as i64)),
+                },
+                Form::Civil => match self.number(row) {
+                    None => return false,
+                    Some(m) => out.push_str(&rtemis_r8::civil::display(m as i64)),
                 },
             }
         }
@@ -1239,6 +1367,7 @@ enum Held {
     Slice(Vector),
     Days(Vec<i32>),
     Micros(Vec<i64>),
+    Civil(Vec<i64>),
 }
 
 /// Writes columns as a Parquet file.
@@ -1272,6 +1401,11 @@ fn write_parquet_file(columns: List, path: &str) -> Result<Robj> {
                         })
                         .collect(),
                 ),
+                Form::Civil => Held::Civil(
+                    (0..rows)
+                        .map(|i| v.number(i).map_or(MISSING_DATETIME, |m| m as i64))
+                        .collect(),
+                ),
                 _ => Held::Slice(v),
             })
             .collect();
@@ -1288,6 +1422,7 @@ fn write_parquet_file(columns: List, path: &str) -> Result<Robj> {
             .map(|(c, text)| match c {
                 Held::Days(d) => Out::Date(d),
                 Held::Micros(m) => Out::DateTime(m),
+                Held::Civil(m) => Out::Civil(m),
                 Held::Slice(v) => unsafe {
                     let n = rows;
                     let ints = |x: SEXP| -> &[i32] {
@@ -1314,7 +1449,7 @@ fn write_parquet_file(columns: List, path: &str) -> Result<Robj> {
                             codes: ints(v.x),
                             levels: &v.levels,
                         },
-                        Form::Date | Form::DateTime => {
+                        Form::Date | Form::DateTime | Form::Civil => {
                             unreachable!("held as days and microseconds")
                         }
                     }

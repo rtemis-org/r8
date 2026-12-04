@@ -21,7 +21,10 @@
 use extendr_api::prelude::*;
 use extendr_api::{Error, Result, SEXP};
 use rtemis_r8::access::Node;
-use rtemis_r8::canonical::{date_days, date_text, datetime_micros, datetime_text};
+use rtemis_r8::canonical::{
+    civil_datetime_micros, civil_datetime_text, date_days, date_text, datetime_micros,
+    datetime_text,
+};
 use rtemis_r8::ir::{FieldDef, FieldType, TypeDef, VariantKind};
 use rtemis_r8::name::QualifiedName;
 use rtemis_r8::problem::RSyntax;
@@ -232,23 +235,7 @@ impl Encoder<'_> {
                     self.err("r_type", path, "expected a Date".to_string());
                     return None;
                 }
-                let days: Vec<Option<f64>> = match (x.as_real_slice(), x.as_integer_slice()) {
-                    (Some(s), _) => s
-                        .iter()
-                        .map(|d| if d.is_nan() { None } else { Some(*d) })
-                        .collect(),
-                    (None, Some(s)) => s
-                        .iter()
-                        .map(|&i| {
-                            if i == i32::MIN {
-                                None
-                            } else {
-                                Some(f64::from(i))
-                            }
-                        })
-                        .collect(),
-                    _ => return None,
-                };
+                let days = present_numbers(x)?;
                 let mut out = Vec::with_capacity(days.len());
                 for (k, d) in days.into_iter().enumerate() {
                     match d {
@@ -261,6 +248,33 @@ impl Encoder<'_> {
                             ));
                         }
                         Some(d) => out.push(Value::from(date_text(d as i64))),
+                    }
+                }
+                Some(out)
+            }
+            // A civil date-time is a double of whole microseconds, which
+            // arithmetic on the double can make otherwise.
+            // spec: R8/class-system#values-in-r
+            FieldType::CivilDatetime => {
+                if !x.inherits("r8_civil_datetime") {
+                    self.err("r_type", path, "expected an r8_civil_datetime".to_string());
+                    return None;
+                }
+                let micros = present_numbers(x)?;
+                let mut out = Vec::with_capacity(micros.len());
+                for (k, m) in micros.into_iter().enumerate() {
+                    match m {
+                        None => out.push(Value::Null),
+                        Some(m) if !(m.is_finite() && m.fract() == 0.0) => {
+                            out.push(self.err(
+                                "invalid_civil_datetime",
+                                &item(k),
+                                format!(
+                                    "an r8_civil_datetime of {m} microseconds is no whole number of microseconds"
+                                ),
+                            ));
+                        }
+                        Some(m) => out.push(Value::from(civil_datetime_text(m as i64))),
                     }
                 }
                 Some(out)
@@ -325,7 +339,7 @@ impl Encoder<'_> {
 
     fn scalar(&mut self, x: &Robj, ft: &FieldType, path: &str) -> Value {
         let allowed: &[&str] = match ft {
-            FieldType::Date => &["class"],
+            FieldType::Date | FieldType::CivilDatetime => &["class"],
             FieldType::Posixct { .. } | FieldType::PosixctOpen { .. } => &["class", "tzone"],
             _ => &[],
         };
@@ -375,7 +389,8 @@ impl Encoder<'_> {
             | FieldType::Character(_)
             | FieldType::Date
             | FieldType::Posixct { .. }
-            | FieldType::PosixctOpen { .. } => self.scalar(x, ft, path),
+            | FieldType::PosixctOpen { .. }
+            | FieldType::CivilDatetime => self.scalar(x, ft, path),
             FieldType::Raw => match x.as_raw_slice() {
                 Some(b) if self.plain(x, &[], path) => {
                     rtemis_r8::derive::Encode::encode(&rtemis_r8::derive::Bytes(b.to_vec()))
@@ -392,7 +407,7 @@ impl Encoder<'_> {
                 let (inner, _) = unwrap_option(element);
                 if is_scalar(inner) {
                     let allowed: &[&str] = match inner {
-                        FieldType::Date => &["class"],
+                        FieldType::Date | FieldType::CivilDatetime => &["class"],
                         FieldType::Posixct { .. } | FieldType::PosixctOpen { .. } => {
                             &["class", "tzone"]
                         }
@@ -851,6 +866,22 @@ impl Encoder<'_> {
                 if !facts.is_empty() {
                     m.insert("$facts".into(), Value::Object(facts));
                 }
+                // The table's own rules, in their IR's form.
+                // spec: R8/class-system#table-metadata
+                let own = crate::value::table_metadata(unsafe { x.get() })
+                    .map(|meta| meta.rules())
+                    .unwrap_or_default();
+                if !own.is_empty() {
+                    let rules = own
+                        .iter()
+                        .map(|r| {
+                            let mut r = r.clone();
+                            r.inherited_from = None;
+                            serde_json::to_value(&r).expect("a rule serializes")
+                        })
+                        .collect();
+                    m.insert("$rules".into(), Value::Array(rules));
+                }
                 Value::Object(m)
             }
             TypeDef::Struct(s) => {
@@ -948,6 +979,30 @@ fn unwrap_option(ft: &FieldType) -> (&FieldType, bool) {
     }
 }
 
+/// The numbers of a double or integer vector, `None` for a missing one and,
+/// in a double vector, for `NaN`.
+fn present_numbers(x: &Robj) -> Option<Vec<Option<f64>>> {
+    match (x.as_real_slice(), x.as_integer_slice()) {
+        (Some(s), _) => Some(
+            s.iter()
+                .map(|d| if d.is_nan() { None } else { Some(*d) })
+                .collect(),
+        ),
+        (None, Some(s)) => Some(
+            s.iter()
+                .map(|&i| {
+                    if i == i32::MIN {
+                        None
+                    } else {
+                        Some(f64::from(i))
+                    }
+                })
+                .collect(),
+        ),
+        _ => None,
+    }
+}
+
 fn is_scalar(ft: &FieldType) -> bool {
     matches!(
         ft,
@@ -958,6 +1013,7 @@ fn is_scalar(ft: &FieldType) -> bool {
             | FieldType::Date
             | FieldType::Posixct { .. }
             | FieldType::PosixctOpen { .. }
+            | FieldType::CivilDatetime
     )
 }
 
@@ -1051,6 +1107,15 @@ impl Decoder<'_> {
                 r.set_attrib("tzone", zone)?;
                 r
             }
+            FieldType::CivilDatetime => {
+                let mut r: Robj = Doubles::from_values(items.map(|v| match v.as_str() {
+                    Some(s) => Rfloat::from(civil_datetime_micros(s) as f64),
+                    None => Rfloat::na(),
+                }))
+                .into();
+                r.set_class(["r8_civil_datetime"])?;
+                r
+            }
             _ => return Err(fail("not a scalar type")),
         })
     }
@@ -1094,7 +1159,8 @@ impl Decoder<'_> {
             | FieldType::Character(_)
             | FieldType::Date
             | FieldType::Posixct { .. }
-            | FieldType::PosixctOpen { .. } => self.atomic(std::iter::once(v), ft),
+            | FieldType::PosixctOpen { .. }
+            | FieldType::CivilDatetime => self.atomic(std::iter::once(v), ft),
             FieldType::Raw => {
                 let b = rtemis_r8::access::base64_decode(v.as_str().unwrap_or_default());
                 Ok(Raw::from_bytes(&b).into())
@@ -1392,7 +1458,23 @@ impl Decoder<'_> {
                 .map_err(|e| fail(e.to_string()))?;
             b.push(ty, facts.remove(*k).unwrap_or_default());
         }
-        unsafe { crate::table::value(name, df.get(), &names, b.finish(), self.lookup, rows) }
+        // The table's own rules, as `$rules` lists them.
+        let rules: Vec<rtemis_r8::ir::RuleDef> = v
+            .get("$rules")
+            .map(|r| {
+                items(r)
+                    .map(|r| {
+                        r.with_value(|x| {
+                            <rtemis_r8::ir::RuleDef as serde::Deserialize>::deserialize(x)
+                        })
+                    })
+                    .collect::<std::result::Result<Vec<_>, _>>()
+            })
+            .transpose()
+            .map_err(|e| fail(e.to_string()))?
+            .unwrap_or_default();
+        let meta = b.finish().with_rules(rules);
+        unsafe { crate::table::value(name, df.get(), &names, meta, self.lookup, rows) }
     }
 
     fn json<'a, N: Node<'a>>(&self, v: N) -> Result<Robj> {
@@ -1809,7 +1891,7 @@ fn r8_value_identity(x: Robj) -> Result<List> {
             return Ok(list!(errors = errors_list(&errors)));
         }
         let canonical = rtemis_r8::canonical::canonical_access(v, &q, lookup);
-        let hash = rtemis_r8::canonical::content_hash_access(v, &q, lookup);
+        let hash = value_hash(v, &q, lookup, 1);
         let host_only = rtemis_r8::canonical::host_only_paths(&q, v, lookup);
         Ok(list!(
             canonical = canonical,
@@ -1819,14 +1901,35 @@ fn r8_value_identity(x: Robj) -> Result<List> {
     })
 }
 
+/// The content hash of the valid value `v` of the registered type `q`, its
+/// runs digested on `threads` threads, with the declaration hashes that the
+/// registry keeps. spec: R8/class-system#content-hash
+fn value_hash(
+    v: crate::rview::RView<'_>,
+    q: &QualifiedName,
+    lookup: &dyn TypeLookup,
+    threads: i32,
+) -> String {
+    let declaration =
+        |t: &QualifiedName| crate::construct::registry_declaration_hash(t, lookup).to_string();
+    let options = rtemis_r8::hash::HashOptions {
+        threads: usize::try_from(threads).unwrap_or(1).max(1),
+        declaration_hash: Some(&declaration),
+        host_only: &[],
+    };
+    rtemis_r8::hash::content_hash(v, q, lookup, &options)
+}
+
 /// The content hash of an R8 value, streamed from the R objects in place.
 ///
 /// @param x An R8 value.
+/// @param n_threads Integer [1, Inf): The threads that digest the blocks of
+///   its runs.
 /// @return Character: The hash, or `list(errors = <problems>)`.
 /// @keywords internal
 /// @noRd
 #[extendr]
-fn r8_value_hash(x: Robj) -> Result<Robj> {
+fn r8_value_hash(x: Robj, n_threads: i32) -> Result<Robj> {
     crate::interrupt::interruptible(unsafe { x.get() }, || {
         let xs = unsafe { x.get() };
         let (q, docs) = value_type(xs)?;
@@ -1838,7 +1941,7 @@ fn r8_value_hash(x: Robj) -> Result<Robj> {
         if !errors.is_empty() {
             return Ok(list!(errors = errors_list(&errors)).into());
         }
-        Ok(rtemis_r8::canonical::content_hash_access(v, &q, lookup).into())
+        Ok(value_hash(v, &q, lookup, n_threads).into())
     })
 }
 

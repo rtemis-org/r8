@@ -254,7 +254,8 @@ FIELD_TYPE_CLASSES <- c(
   "array",
   "factor",
   "Date",
-  "POSIXct"
+  "POSIXct",
+  "r8_civil_datetime"
 )
 
 
@@ -330,8 +331,9 @@ dispatch_args <- function(args) {
 #' field type, which matches one kind exactly: `type_vec(type_double())` a
 #' double vector without `dim`, `type_matrix(type_double())` a matrix of
 #' doubles, `type_matrix()` a matrix of any element, after one of its element
-#' type, and `type_factor_open()`, `type_date()`, and `type_posixct_open()` the
-#' classes `factor`, `Date`, and `POSIXct`. A type that constrains its class,
+#' type, and `type_factor_open()`, `type_date()`, `type_posixct_open()`, and
+#' `type_civil_datetime()` the classes `factor`, `Date`, `POSIXct`, and
+#' `r8_civil_datetime`. A type that constrains its class,
 #' such as `type_double(min = 0)`, a factor of stated levels, or a date-time of
 #' a stated or unset zone, names no position. A matrix matches no vector
 #' position. The names of these kinds as strings,

@@ -14,6 +14,7 @@ mod alloc;
 mod bench;
 mod call;
 mod checks;
+mod civil;
 mod construct;
 mod conversion;
 mod declare;
@@ -50,6 +51,7 @@ extendr_module! {
     use alloc;
     use bench;
     use call;
+    use civil;
     use construct;
     use conversion;
     use declare;
@@ -78,6 +80,7 @@ extendr_module! {
     use alloc;
     use bench;
     use call;
+    use civil;
     use construct;
     use conversion;
     use declare;

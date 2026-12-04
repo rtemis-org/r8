@@ -4,7 +4,7 @@
     {
       "description": "The Svm defaults.",
       "expect": {
-        "hash": "sha256:4fc4f82ab100305a9987767b1cda11a6296e3a589e1282ae1814a389c5dc0e10"
+        "hash": "sha256:7517386ff80f6a5324b2aba97a29e9a3fcac1e37d44dff64cd5a57d541f1d9b6"
       },
       "id": "svm-defaults",
       "input": {},
@@ -14,7 +14,7 @@
     {
       "description": "The same value with defaults written out and members in another order hashes the same.",
       "expect": {
-        "hash": "sha256:4fc4f82ab100305a9987767b1cda11a6296e3a589e1282ae1814a389c5dc0e10"
+        "hash": "sha256:7517386ff80f6a5324b2aba97a29e9a3fcac1e37d44dff64cd5a57d541f1d9b6"
       },
       "id": "svm-defaults-explicit",
       "input": {
@@ -30,7 +30,7 @@
     {
       "description": "A struct variant.",
       "expect": {
-        "hash": "sha256:19ae193b21096023f06c62c1ef9795b367b4a2127c8da84d114f7f4558900643"
+        "hash": "sha256:7cd43b112bb366ee794f4b305c993426da2219362cb41ce73fb42c879eda16d3"
       },
       "id": "svm-rbf",
       "input": {
@@ -47,7 +47,7 @@
     {
       "description": "A matrix with a missing cell, an infinity, and dimnames; a date and a date-time.",
       "expect": {
-        "hash": "sha256:71976c0b9ebffd958bcc53d013ffecb1711a3f1b49266946b6521847204edefa"
+        "hash": "sha256:01c5d09ee9fd78759eeb25993e3a12064c1c951bb177c03f8bea4f2da5bcf221"
       },
       "id": "matrix-dates",
       "input": {
@@ -79,7 +79,7 @@
     {
       "description": "A table with a declared factor, a missing cell, a date column, and an extra column.",
       "expect": {
-        "hash": "sha256:dbe392e018b308a9df91dfd08df11729cdebe8f3291b271e27930daf51229f78"
+        "hash": "sha256:2aa585277a582ba7f64f7d5c2c10edc34fc6a0eb83fefdb2ea0e1b9b67ac30e0"
       },
       "id": "table",
       "input": {
@@ -126,7 +126,7 @@
     {
       "description": "A sparse matrix.",
       "expect": {
-        "hash": "sha256:c49dbbe043e9b2a2b575dd44411e7ac2fd777bc8e078f23b9524a6c2ba5c873c"
+        "hash": "sha256:e516e867f25eeac8c907ff282393a254451dfa38056f73693f716d6e65f26b2d"
       },
       "id": "sparse",
       "input": {
@@ -158,7 +158,7 @@
     {
       "description": "A factor whose levels come from the data, and a logical column.",
       "expect": {
-        "hash": "sha256:0c3eb903cac132226b80715088f7b776adad2e390406ac368f8dc37d493743a4"
+        "hash": "sha256:c3692300d80297e22cb46ac7c6ebaeb1ba9fdc9e1f673a6f4b01e1e8014a8c2a"
       },
       "id": "factor-from-data",
       "input": {
@@ -197,7 +197,7 @@
         ]
       },
       "expect": {
-        "hash": "sha256:38725dfc0b7ced642c949c68577fb1051ed8324023f3de0eada4e01b0bf025d6"
+        "hash": "sha256:1eff1fbf6682175a90af7b2586a435b9b41c790e8939c656bc1bd8f16964bc43"
       }
     }
   ],
@@ -228,7 +228,7 @@
                   "name": "gamma",
                   "type": {
                     "kind": "double",
-                    "exclusive_min": 0.0
+                    "exclusive_min": 0
                   },
                   "description": "Kernel width."
                 }
@@ -246,7 +246,7 @@
               "name": "cost",
               "type": {
                 "kind": "double",
-                "exclusive_min": 0.0
+                "exclusive_min": 0
               },
               "default": 1,
               "description": "Cost of a margin violation."
@@ -270,7 +270,7 @@
                   "kind": "vec",
                   "element": {
                     "kind": "double",
-                    "min": 0.0
+                    "min": 0
                   }
                 }
               },

@@ -454,6 +454,16 @@ pub enum FieldType {
         /// report: the declaration states the rounding, which is lossy.
         round_to_microsecond: bool,
     },
+    /// `type_civil_datetime()`: a civil date-time, a calendar date and a time
+    /// of day without a zone, the same reading in every zone, in whole
+    /// microseconds from the civil reading 1970-01-01T00:00:00. Its range is
+    /// that of `type_posixct()` read as a civil reading, from
+    /// 1827-04-16T00:06:12.629505 to 2112-09-17T23:53:47.370495, at most
+    /// 2^52 - 1 microseconds from 1970 (`access::POSIXCT_MICROS`), so that
+    /// each reading converts to an instant in UTC within that range. R holds
+    /// it as R8's class `r8_civil_datetime`, a double of whole microseconds.
+    /// spec: R8/class-system#ir-document
+    CivilDatetime,
     /// `type_factor(levels, ordered)`: a vector of categorical values whose
     /// levels, in order, unused ones included, and ordered flag are part of
     /// the type. A factor has at least one level (`factor_no_levels`), each
@@ -614,7 +624,7 @@ fn is_default_keys(k: &CharacterType) -> bool {
 
 impl FieldType {
     /// `true` for the base types that hold one value: logical, integer,
-    /// double, character, date, and date-time.
+    /// double, character, date, date-time, and civil date-time.
     pub fn is_scalar(&self) -> bool {
         matches!(
             self,
@@ -625,6 +635,7 @@ impl FieldType {
                 | FieldType::Date
                 | FieldType::Posixct { .. }
                 | FieldType::PosixctOpen { .. }
+                | FieldType::CivilDatetime
         )
     }
 

@@ -275,7 +275,8 @@ type_date <- function() {
 #'
 #' @return An `r8_field_type`.
 #'
-#' @seealso [type_posixct_open()], an instant in any zone.
+#' @seealso [type_posixct_open()], an instant in any zone;
+#'   [type_civil_datetime()], a date and a time of day without a zone.
 #'
 #' @examples
 #' type_posixct()
@@ -317,6 +318,34 @@ type_posixct <- function(zone = NULL, round_to_microsecond = FALSE) {
 type_posixct_open <- function(round_to_microsecond = FALSE) {
   declared(r8_ft_posixct_open(round_to_microsecond))
 } # /R8::type_posixct_open
+
+
+# %% type_civil_datetime ----
+#' Civil date-time field type
+#'
+#' A calendar date and a time of day without a zone, the same reading in every
+#' zone, such as the time printed on a form or a clock reading in a file
+#' without an offset. R holds it in R8's class `r8_civil_datetime`
+#' ([r8as_civil()]), a double of whole microseconds from the civil reading
+#' 1970-01-01 00:00:00, `NA` for a missing value, from 1827-04-16 00:06:12.629505
+#' to 2112-09-17 23:53:47.370495, the range of [type_posixct()] read as civil
+#' readings. A document writes it as `YYYY-MM-DDTHH:MM:SS.ffffff`, without a
+#' zone. An instant reads as a civil date-time in a zone ([r8as_civil()]), and
+#' a civil date-time as an instant in a zone ([r8as_instant()]); a `POSIXct`
+#' given for this type is refused. In a dispatched position, the type names the
+#' class `r8_civil_datetime`.
+#'
+#' @return An `r8_field_type`.
+#'
+#' @seealso [type_posixct()], an instant.
+#'
+#' @examples
+#' type_civil_datetime()
+#'
+#' @export
+type_civil_datetime <- function() {
+  structure(list(kind = "civil_datetime"), class = "r8_field_type")
+} # /R8::type_civil_datetime
 
 
 # %% type_factor ----
@@ -791,8 +820,14 @@ type_sparse_matrix <- function(type = type_double(), nrow = NULL, ncol = NULL) {
 #' `r8_conversion` (`stored_as_data_frame`) that names the groups or the key
 #' it drops; [r8conform()] makes the change without a message. Any other
 #' attribute, and a class of another kind of table, are refused
-#' (`r_attributes`). A field of `type_option(host_class("data.table"))` holds
-#' the object as given, unchecked ([host_class()]).
+#' (`r_attributes`). A raven that holds its vectors alone is stored the same
+#' way (`stored_as_data_frame`); a raven that holds rules, facts of its
+#' columns, or column types that neither its vectors nor the field state is
+#' refused (`table_field_metadata`), and so is a value of a table type that
+#' [new_table_type()] declares (`table_field_type`); [r8to_data_frame()] gives
+#' its columns. A document's table field holds no `"$rules"` (`table_form`).
+#' A field of `type_option(host_class("data.table"))` holds the object as
+#' given, unchecked ([host_class()]).
 #'
 #' @param columns Named list of fields or field types.
 #' @param open Logical: Accept columns the declaration does not name.

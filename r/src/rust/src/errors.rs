@@ -530,6 +530,7 @@ fn worded(key: &str, f: &Facts) -> Result<Option<String>> {
                     "factor" => "type_factor_open()".to_string(),
                     "Date" => "type_date()".to_string(),
                     "POSIXct" => "type_posixct_open()".to_string(),
+                    "r8_civil_datetime" => "type_civil_datetime()".to_string(),
                     base => format!("type_vec(type_{base}())"),
                 };
             format!(
@@ -2059,6 +2060,7 @@ fn relation_record(key: &str, f: &Facts) -> Result<Option<rtemis_r8::diagnostic:
                 "at_of_value" => Some(Operation::AtOfValue),
                 "attr_set_of_value" => Some(Operation::AttrSetOfValue),
                 "operator_of_rule" => Some(Operation::OperatorOfRule),
+                "operator_of_civil" => Some(Operation::OperatorOfCivil),
                 "bench_nested" => Some(Operation::BenchNested),
                 _ => None,
             };

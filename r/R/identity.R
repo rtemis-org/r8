@@ -5,17 +5,22 @@
 # %% r8hash ----
 #' Content hash of an R8 value
 #'
-#' The SHA-256 of the RFC 8785 canonical JSON of the type's name, its
-#' declaration hash, and the value, written `sha256:<hex>`. Values that differ
-#' only in member order or in defaults written out hash the same. A matrix,
-#' an array, a sparse matrix, a table, and a `type_vec()` of logical, integer,
-#' double, date, or date-time values enter through the digest of their
-#' canonical binary form. A host-only field's value stays out of the hash;
-#' its presence enters it. The hash is computed from the R objects in place.
+#' The SHA-256 of `R8V1`, a canonical binary form of the value: the type's
+#' qualified name, its declaration hash, and the value in the order that its
+#' type declares, each part preceded by a tag of its kind. Values that differ
+#' only in member order or in defaults written out hash the same. A
+#' `type_vec()` of logical, integer, double, character, date, date-time, or
+#' civil date-time values, a factor, a matrix, an array, a sparse matrix, and each column of a
+#' table enter through the digest of their cells, taken in blocks of 65,536
+#' cells on the threads of `getOption("r8.n_threads")`; the hash is the same
+#' for any number of threads. A table's column types and own rules enter the
+#' hash, and so do the order and the units of the extra columns of a value of
+#' a named table type. A host-only field's value stays out of the hash; its
+#' presence enters it. The hash is computed from the R objects in place.
 #'
 #' @param x An R8 value.
 #'
-#' @return Character: The hash.
+#' @return Character: The hash, `sha256:` followed by 64 hexadecimal digits.
 #'
 #' @examples
 #' op <- options(r8.namespace = "demo")
@@ -28,7 +33,7 @@ r8hash <- function(x) {
   if (!is_value(x)) {
     value_required(x)
   }
-  res <- r8_value_hash(x)
+  res <- r8_value_hash(x, threads_of(NULL))
   if (is.list(res)) {
     value_abort("Invalid", value_type(x), res[["errors"]])
   }
@@ -41,7 +46,9 @@ r8hash <- function(x) {
 #'
 #' `TRUE` when both values have the same type and equal fields: their
 #' normalized forms are the same canonical JSON, and their host-only
-#' fields are `identical()`.
+#' fields are `identical()`. A table's column types and own rules are part of
+#' its value; two rules are equal where their canonical texts are, and the
+#' order of the rules counts.
 #'
 #' @param x,y R8 values.
 #'

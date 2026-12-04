@@ -14,9 +14,10 @@
 //! documents.
 //!
 //! In digest mode, a matrix, an array, a sparse matrix, a table, and a
-//! `vec()` of logical, integer, double, date, or date-time values are written
-//! as `{"$digest": "sha256:<hex>"}`, the SHA-256 of their canonical binary
-//! form (`crate::canonical`), which is the form the content hash takes.
+//! `vec()` of a scalar type are written as `{"$digest": "sha256:<hex>"}`,
+//! their digest (`crate::hash`), and a table's own rules as `"$rules"`, the
+//! RFC 8785 text of each; equality compares two values in this form where it
+//! pairs no typed parts, such as a default and a present value.
 
 use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap};
@@ -25,15 +26,12 @@ use serde_json::Value;
 use sha2::{Digest, Sha256};
 
 use crate::access::{Access, Indices, MISSING_CODE, base64_encode};
-use crate::canonical::{date_text, datetime_text};
+use crate::canonical::{civil_datetime_text, date_text, datetime_text};
 use crate::ir::{FieldDef, FieldType, TableDef, TypeDef, VariantKind};
 use crate::name::QualifiedName;
 use crate::rules::TypeLookup;
 
 // ------------------------------------------------------------------ output
-
-/// The number of items a streamed write buffers between writes.
-const CHUNK: usize = 4096;
 
 /// A destination of text or bytes.
 pub trait Out {
@@ -479,305 +477,7 @@ fn utf16_order(a: &str, b: &str) -> std::cmp::Ordering {
     a.encode_utf16().cmp(b.encode_utf16())
 }
 
-// ----------------------------------------------------------- binary forms
-
-fn element_tag(ft: &FieldType) -> (u8, &FieldType) {
-    let inner = match ft {
-        FieldType::Option { inner, .. } => inner.as_ref(),
-        other => other,
-    };
-    let tag = match inner {
-        FieldType::Logical => 1,
-        FieldType::Integer(_) => 2,
-        FieldType::Double(_) => 3,
-        FieldType::Character(_) => 4,
-        FieldType::Date => 5,
-        FieldType::Posixct { .. } | FieldType::PosixctOpen { .. } => 6,
-        FieldType::Factor { .. } | FieldType::FactorOpen { .. } => 7,
-        _ => 0,
-    };
-    (tag, inner)
-}
-
-/// Whether a `vec()` of `element` takes a digest in the content hash.
-fn digestible_vec(element: &FieldType) -> bool {
-    matches!(element_tag(element).0, 1 | 2 | 3 | 5 | 6)
-}
-
-fn put_str<O: Out>(out: &mut O, s: &str) {
-    out.put(&(s.len() as u64).to_le_bytes());
-    out.put(s.as_bytes());
-}
-
-fn double_bits(x: f64) -> u64 {
-    if x.is_nan() {
-        0x7FF8_0000_0000_0000
-    } else if x == 0.0 {
-        0
-    } else {
-        x.to_bits()
-    }
-}
-
-/// Writes the validity bitmap and the values of items `0..n` of a sequence
-/// of the scalar element `tag`.
-fn put_sequence<'a, A: Access<'a>, O: Out>(out: &mut O, tag: u8, v: A, n: usize) {
-    // The bitmap, written in blocks of CHUNK bytes.
-    let mut bitmap = vec![0u8; n.div_ceil(8).min(CHUNK)];
-    let mut start = 0;
-    while start < n {
-        let end = (start + CHUNK * 8).min(n);
-        let block = &mut bitmap[..(end - start).div_ceil(8)];
-        block.fill(0);
-        let mut mark = |i: usize, present: bool| {
-            if present {
-                block[(i - start) / 8] |= 1 << ((i - start) % 8);
-            }
-        };
-        match tag {
-            1 => v.each_logical_in(start, end, |i, r| mark(i, matches!(r, Ok(Some(_))))),
-            2 => v.each_integer_in(start, end, |i, r| mark(i, matches!(r, Ok(Some(_))))),
-            3 => v.each_double_in(start, end, |i, r| mark(i, matches!(r, Ok(Some(_))))),
-            4 => v.each_character_in(start, end, |i, r| mark(i, matches!(r, Ok(Some(_))))),
-            5 => v.each_date_in(start, end, |i, r| mark(i, matches!(r, Ok(Some(_))))),
-            6 => v.each_datetime_in(start, end, |i, r| mark(i, matches!(r, Ok(Some(_))))),
-            _ => {}
-        }
-        out.put(block);
-        start = end;
-    }
-    put_values(out, tag, v, n);
-}
-
-/// Writes the values of items `0..n` of a sequence of the scalar element
-/// `tag`, without a bitmap; a missing item writes the zero of its kind.
-fn put_values<'a, A: Access<'a>, O: Out>(out: &mut O, tag: u8, v: A, n: usize) {
-    // Values, buffered so a hash is updated in blocks.
-    let mut buf: Vec<u8> = Vec::with_capacity(8192);
-    let flush = |buf: &mut Vec<u8>, out: &mut O| {
-        if buf.len() >= 8000 {
-            out.put(buf);
-            buf.clear();
-        }
-    };
-    match tag {
-        1 => v.each_logical(n, |_, r| {
-            buf.push(u8::from(matches!(r, Ok(Some(true)))));
-            flush(&mut buf, out);
-        }),
-        2 => v.each_integer(n, |_, r| {
-            let x = r.ok().flatten().unwrap_or(0) as i32;
-            buf.extend_from_slice(&x.to_le_bytes());
-            flush(&mut buf, out);
-        }),
-        3 => v.each_double(n, |_, r| {
-            let x = r.ok().flatten().unwrap_or(0.0);
-            buf.extend_from_slice(&double_bits(x).to_le_bytes());
-            flush(&mut buf, out);
-        }),
-        4 => v.each_character(n, |_, r| {
-            let s = r.ok().flatten().unwrap_or(Cow::Borrowed(""));
-            buf.extend_from_slice(&(s.len() as u64).to_le_bytes());
-            buf.extend_from_slice(s.as_bytes());
-            flush(&mut buf, out);
-        }),
-        5 => v.each_date(n, |_, r| {
-            let x = r.ok().flatten().unwrap_or(0) as i32;
-            buf.extend_from_slice(&x.to_le_bytes());
-            flush(&mut buf, out);
-        }),
-        6 => v.each_datetime(n, |_, r| {
-            let x = r.ok().flatten().unwrap_or(0);
-            buf.extend_from_slice(&x.to_le_bytes());
-            flush(&mut buf, out);
-        }),
-        _ => {}
-    }
-    out.put(&buf);
-}
-
-/// The canonical binary form of a dense matrix or array (`R8M1`).
-pub fn dense_binary_access<'a, A: Access<'a>, O: Out>(element: &FieldType, v: A, out: &mut O) {
-    let (tag, _) = element_tag(element);
-    let Ok(d) = v.dense(element) else { return };
-    out.put(b"R8M1");
-    out.put(&[tag]);
-    out.put(&(d.shape.len() as u32).to_le_bytes());
-    for x in &d.shape {
-        out.put(&x.to_le_bytes());
-    }
-    put_sequence(out, tag, d.data, d.len);
-    for i in 0..d.shape.len() {
-        match d
-            .dimnames
-            .as_ref()
-            .and_then(|dn| dn.get(i))
-            .and_then(|x| x.as_ref())
-        {
-            Some(names) => {
-                out.put(&[1]);
-                names.each_block(|block| {
-                    for n in block {
-                        put_str(out, n);
-                    }
-                });
-            }
-            None => out.put(&[0]),
-        }
-    }
-}
-
-/// The canonical binary form of a `vec()` of a scalar type: `R8M1` with one
-/// dimension and no names.
-pub fn vec_binary_access<'a, A: Access<'a>, O: Out>(element: &FieldType, v: A, out: &mut O) {
-    let (tag, _) = element_tag(element);
-    let n = v.vec(element).unwrap_or(0);
-    out.put(b"R8M1");
-    out.put(&[tag]);
-    out.put(&1u32.to_le_bytes());
-    out.put(&(n as u64).to_le_bytes());
-    put_sequence(out, tag, v, n);
-    out.put(&[0]);
-}
-
-/// The canonical binary form of a sparse matrix (`R8S1`).
-pub fn sparse_binary_access<'a, A: Access<'a>, O: Out>(element: &FieldType, v: A, out: &mut O) {
-    let (tag, _) = element_tag(element);
-    let Ok(s) = v.sparse(element) else { return };
-    out.put(b"R8S1");
-    out.put(&[tag]);
-    out.put(&s.shape[0].to_le_bytes());
-    out.put(&s.shape[1].to_le_bytes());
-    out.put(&(s.len as u64).to_le_bytes());
-    let mut bytes: Vec<u8> = Vec::with_capacity(CHUNK * 8);
-    for ix in [&s.indptr, &s.indices] {
-        ix.each_block(|block| {
-            bytes.clear();
-            for x in block {
-                bytes.extend_from_slice(&x.to_le_bytes());
-            }
-            out.put(&bytes);
-        });
-    }
-    // The values of a sparse matrix carry no bitmap.
-    put_values(out, tag, s.data, s.len);
-}
-
-/// The canonical binary form of a table (`R8T1`).
-pub fn table_binary_access<'a, A: Access<'a>, O: Out, C: crate::ir::Column>(
-    columns: &[C],
-    open: bool,
-    v: A,
-    out: &mut O,
-) {
-    let Ok(t) = v.table(columns, open) else {
-        return;
-    };
-    let meta = v.table_metadata(columns, &t).ok();
-    table_binary(columns, &t, meta.as_deref(), v, out);
-}
-
-/// The canonical binary form (`R8T1`) of the table `t`, whose metadata is
-/// `meta`, of the declared columns `columns`.
-fn table_binary<'a, A: Access<'a>, O: Out, C: crate::ir::Column>(
-    columns: &[C],
-    t: &crate::access::Table<'a, A>,
-    meta: Option<&crate::metadata::TableMetadata>,
-    v: A,
-    out: &mut O,
-) {
-    // Each column with its effective type, in the order of the bytes of the
-    // names.
-    let mut cols: Vec<(Cow<'a, str>, A, FieldType)> = t
-        .columns
-        .iter()
-        .enumerate()
-        .map(|(i, (name, cells))| {
-            let declared = columns
-                .iter()
-                .find(|c| c.field().name.as_str() == name.as_ref())
-                .map(|c| &c.field().ty);
-            let ft = meta
-                .and_then(|m| crate::access::column_type(m, i, name, declared, v, *cells).ok())
-                .map_or(FieldType::Json, Cow::into_owned);
-            (name.clone(), *cells, ft)
-        })
-        .collect();
-    cols.sort_by(|a, b| a.0.as_bytes().cmp(b.0.as_bytes()));
-    out.put(b"R8T1");
-    out.put(&t.rows.to_le_bytes());
-    out.put(&(cols.len() as u32).to_le_bytes());
-    let n = t.rows as usize;
-    for (name, cells, ft) in cols {
-        let (tag, inner) = element_tag(&ft);
-        put_str(out, &name);
-        out.put(&[tag]);
-        if let Some((levels, ordered)) = inner.factor_parts() {
-            let Ok(f) = cells.factor(levels, ordered) else {
-                continue;
-            };
-            let names: Vec<&str> = match levels {
-                Some(d) => d.iter().map(|l| &**l).collect(),
-                None => f.levels.iter().map(|l| l.as_ref()).collect(),
-            };
-            out.put(&(names.len() as u64).to_le_bytes());
-            for l in &names {
-                put_str(out, l);
-            }
-            // The written code of each of the factor's codes: the position of
-            // its level among `names`, 1-based, and 0 for a missing cell or a
-            // level outside `names`; one table, built once.
-            let same = names.len() == f.levels.len()
-                && names.iter().zip(&f.levels).all(|(a, b)| *a == b.as_ref());
-            let remap: Vec<i32> = if same {
-                Vec::new()
-            } else {
-                let index: HashMap<&str, i32> = names
-                    .iter()
-                    .enumerate()
-                    .map(|(k, l)| (*l, k as i32 + 1))
-                    .collect();
-                f.levels
-                    .iter()
-                    .map(|l| index.get(l.as_ref()).copied().unwrap_or(0))
-                    .collect()
-            };
-            let levels = f.levels.len();
-            let code = |c: i32| -> i32 {
-                let k = (c as u32).wrapping_sub(1) as usize;
-                match () {
-                    _ if k >= levels => 0,
-                    _ if same => c,
-                    _ => remap[k],
-                }
-            };
-            let k = f.codes.len();
-            let mut bitmap = vec![0u8; k.div_ceil(8)];
-            f.codes.each_in(0, k, |i, c| {
-                if code(c) != 0 {
-                    bitmap[i / 8] |= 1 << (i % 8);
-                }
-            });
-            out.put(&bitmap);
-            let mut buf = Vec::with_capacity(CHUNK * 4);
-            f.codes.each_in(0, k, |_, c| {
-                buf.extend_from_slice(&code(c).to_le_bytes());
-                if buf.len() == CHUNK * 4 {
-                    out.put(&buf);
-                    buf.clear();
-                }
-            });
-            out.put(&buf);
-            continue;
-        }
-        put_sequence(out, tag, cells, n);
-    }
-}
-
-fn digest_hex(f: impl FnOnce(&mut Sha256)) -> String {
-    let mut h = Sha256::new();
-    f(&mut h);
-    let d = h.finalize();
+fn digest_hex(d: [u8; 32]) -> String {
     d.iter().map(|b| format!("{b:02x}")).collect()
 }
 
@@ -787,8 +487,8 @@ fn digest_hex(f: impl FnOnce(&mut Sha256)) -> String {
 pub struct Emitter<'l, S: Sink> {
     pub lookup: &'l dyn TypeLookup,
     pub w: S,
-    /// Write matrices, arrays, sparse matrices, tables, and digestible
-    /// vectors as digests.
+    /// Write matrices, arrays, sparse matrices, tables, and vectors of
+    /// scalars as digests.
     pub digest: bool,
     /// The named types the value contains, with their versions.
     pub contained: BTreeMap<String, u32>,
@@ -853,13 +553,16 @@ impl<'l, S: Sink> Emitter<'l, S> {
             FieldType::Posixct { .. } | FieldType::PosixctOpen { .. } => {
                 self.w.string(&datetime_text(v.datetime().unwrap_or(0)))
             }
+            FieldType::CivilDatetime => self
+                .w
+                .string(&civil_datetime_text(v.civil_datetime().unwrap_or(0))),
             FieldType::Factor { .. } | FieldType::FactorOpen { .. } => {
                 let (levels, ordered) = ft.factor_parts().unwrap_or((None, false));
                 self.factor(levels, ordered, v)
             }
             FieldType::Vec { element, .. } => {
-                if self.digest && digestible_vec(element) {
-                    let hex = digest_hex(|h| vec_binary_access(element, v, h));
+                if self.digest && (1..=6).contains(&crate::hash::element_tag(element)) {
+                    let hex = digest_hex(crate::hash::vec_digest(element, v, 1));
                     return self.digest_object(hex);
                 }
                 let n = v.vec(element).unwrap_or(0);
@@ -962,6 +665,7 @@ impl<'l, S: Sink> Emitter<'l, S> {
                 | FieldType::Date
                 | FieldType::Posixct { .. }
                 | FieldType::PosixctOpen { .. }
+                | FieldType::CivilDatetime
         ) {
             self.w.begin_array();
             for i in 0..n {
@@ -991,6 +695,10 @@ impl<'l, S: Sink> Emitter<'l, S> {
             }),
             FieldType::Date => v.each_date(n, |_, r| match r {
                 Ok(Some(d)) => w.string(&date_text(d)),
+                _ => w.null(),
+            }),
+            FieldType::CivilDatetime => v.each_civil_datetime(n, |_, r| match r {
+                Ok(Some(m)) => w.string(&civil_datetime_text(m)),
                 _ => w.null(),
             }),
             _ => v.each_datetime(n, |_, r| match r {
@@ -1045,7 +753,7 @@ impl<'l, S: Sink> Emitter<'l, S> {
 
     fn dense<'a, A: Access<'a>>(&mut self, element: &FieldType, v: A) {
         if self.digest {
-            let hex = digest_hex(|h| dense_binary_access(element, v, h));
+            let hex = digest_hex(crate::hash::dense_digest(element, v, 1));
             return self.digest_object(hex);
         }
         let Ok(d) = v.dense(element) else {
@@ -1096,7 +804,7 @@ impl<'l, S: Sink> Emitter<'l, S> {
 
     fn sparse<'a, A: Access<'a>>(&mut self, element: &FieldType, v: A) {
         if self.digest {
-            let hex = digest_hex(|h| sparse_binary_access(element, v, h));
+            let hex = digest_hex(crate::hash::sparse_digest(element, v, 1));
             return self.digest_object(hex);
         }
         let Ok(s) = v.sparse(element) else {
@@ -1159,13 +867,14 @@ impl<'l, S: Sink> Emitter<'l, S> {
         self.table_digest(&def.columns, def.open, v, true, extra);
     }
 
-    /// The digest form of a table: `"$digest"`, the digest of the cells, the
-    /// names, and the kinds of the columns (`R8T1`), and beside it the types
-    /// that the extra columns store (`"$types"`, a column at the default of
-    /// its kind absent), and, for a named table, the order of the extra
-    /// columns and their units; `extra` is a member added, such as the type
-    /// member of a `dyn()` value. One read of the table and its metadata
-    /// serves every member. spec: R8/class-system#table-metadata
+    /// The digest form of a table: `"$digest"`, the table's digest (`R8T2`,
+    /// [`crate::hash::table_digest`]), and beside it the types that the extra
+    /// columns store (`"$types"`, a column at the default of its kind
+    /// absent), for a named table the order of the extra columns and their
+    /// units, and the table's own rules (`"$rules"`, the RFC 8785 text of
+    /// each); `extra` is a member added, such as the type member of a `dyn()`
+    /// value. One read of the table and its metadata serves every member.
+    /// spec: R8/class-system#table-metadata
     fn table_digest<'a, A: Access<'a>, C: crate::ir::Column>(
         &mut self,
         columns: &[C],
@@ -1176,10 +885,9 @@ impl<'l, S: Sink> Emitter<'l, S> {
     ) {
         let t = v.table(columns, open).ok();
         let meta = t.as_ref().and_then(|t| v.table_metadata(columns, t).ok());
-        let hex = digest_hex(|h| {
-            if let Some(t) = &t {
-                table_binary(columns, t, meta.as_deref(), v, h);
-            }
+        let hex = digest_hex(match &t {
+            Some(t) => crate::hash::table_digest(columns, t, meta.as_deref(), v, 1),
+            None => [0; 32],
         });
         let mut order: Vec<&str> = Vec::new();
         let mut units = serde_json::Map::new();
@@ -1213,6 +921,14 @@ impl<'l, S: Sink> Emitter<'l, S> {
         if !types.is_empty() {
             members.push(("$types".into(), Value::Object(types)));
         }
+        let rules = meta.as_deref().map_or(&[][..], |m| m.rules());
+        if !rules.is_empty() {
+            let texts: Vec<Value> = rules
+                .iter()
+                .map(|r| Value::from(crate::hash::rule_text(r)))
+                .collect();
+            members.push(("$rules".into(), Value::Array(texts)));
+        }
         if let Some((k, t)) = extra {
             members.push((k, Value::from(t)));
         }
@@ -1227,7 +943,7 @@ impl<'l, S: Sink> Emitter<'l, S> {
 
     /// The members of a table: `"$length"`, the columns, and, with extra
     /// columns, their types under `"$columns"`; in a named table, also their
-    /// order and their facts.
+    /// order and their facts; and the table's own rules under `"$rules"`.
     fn table_members<'a, A: Access<'a>, C: crate::ir::Column>(
         &mut self,
         columns: &[C],
@@ -1298,6 +1014,24 @@ impl<'l, S: Sink> Emitter<'l, S> {
         }
         if named && !facts.is_empty() {
             members.push(("$facts".into(), Member::Json(Value::Object(facts))));
+        }
+        // The table's own rules, in their IR's form.
+        // spec: R8/class-system#table-metadata
+        let rules: Vec<Value> = v
+            .table_metadata(columns, &t)
+            .map(|m| {
+                m.rules()
+                    .iter()
+                    .map(|r| {
+                        let mut r = r.clone();
+                        r.inherited_from = None;
+                        serde_json::to_value(&r).expect("a rule serializes")
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        if !rules.is_empty() {
+            members.push(("$rules".into(), Member::Json(Value::Array(rules))));
         }
         if self.w.sorted() {
             members.sort_by(|a, b| utf16_order(&a.0, &b.0));

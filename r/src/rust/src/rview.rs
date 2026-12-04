@@ -521,6 +521,9 @@ fn r_kind(x: SEXP) -> String {
     if inherits(x, "POSIXct") {
         return "a POSIXct".to_string();
     }
+    if inherits(x, "r8_civil_datetime") {
+        return "an r8_civil_datetime".to_string();
+    }
     match sexptype(x) {
         SEXPTYPE::LGLSXP => "a logical vector",
         SEXPTYPE::INTSXP => "an integer vector",
@@ -551,13 +554,14 @@ pub(crate) fn is_scalar(ft: &FieldType) -> bool {
             | FieldType::Date
             | FieldType::Posixct { .. }
             | FieldType::PosixctOpen { .. }
+            | FieldType::CivilDatetime
     )
 }
 
 /// The attributes an atomic vector of `ft` may carry.
 fn allowed_attributes(ft: &FieldType) -> &'static [fn() -> SEXP] {
     match ft {
-        FieldType::Date => &[sym_class],
+        FieldType::Date | FieldType::CivilDatetime => &[sym_class],
         FieldType::Posixct { .. } | FieldType::PosixctOpen { .. } => &[sym_class, sym_tzone],
         _ => &[],
     }
@@ -815,6 +819,7 @@ fn atomic_kind(x: SEXP, ft: &FieldType) -> Read<()> {
         FieldType::Posixct { .. } | FieldType::PosixctOpen { .. } => {
             numeric && inherits(x, "POSIXct")
         }
+        FieldType::CivilDatetime => numeric && inherits(x, "r8_civil_datetime"),
         _ => false,
     };
     if ok && ft.is_posixct() {
@@ -829,7 +834,18 @@ fn atomic_kind(x: SEXP, ft: &FieldType) -> Read<()> {
         FieldType::Double(_) => "a numeric vector",
         FieldType::Character(_) => "a character vector",
         FieldType::Date => "a Date",
+        // An instant and a civil date-time convert only in a zone, which the
+        // refusal names. spec: R8/class-system#values-in-r
+        FieldType::Posixct { .. } | FieldType::PosixctOpen { .. }
+            if inherits(x, "r8_civil_datetime") =>
+        {
+            "a POSIXct; `r8as_instant(x, zone)` gives the instants of civil date-times in a zone"
+        }
         FieldType::Posixct { .. } | FieldType::PosixctOpen { .. } => "a POSIXct",
+        FieldType::CivilDatetime if inherits(x, "POSIXct") => {
+            "an r8_civil_datetime; `r8as_civil(x, zone)` gives the civil date-times of instants in a zone"
+        }
+        FieldType::CivilDatetime => "an r8_civil_datetime",
         _ => "an atomic vector",
     };
     Err(Form::problem(
@@ -837,6 +853,20 @@ fn atomic_kind(x: SEXP, ft: &FieldType) -> Read<()> {
         rtemis_r8::problem::Problem::Kind(want.to_string()),
         Some(rtemis_r8::rules::Shown::Kind(r_kind(x))),
     ))
+}
+
+/// The microseconds of an `r8_civil_datetime`, a double that R8 makes whole;
+/// arithmetic on the double can make it otherwise, which is refused
+/// (`invalid_civil_datetime`). spec: R8/class-system#values-in-r
+fn civil_micros(m: f64) -> Read<i64> {
+    if m.is_finite() && m.fract() == 0.0 && m.abs() < 9.2e18 {
+        Ok(m as i64)
+    } else {
+        Err(Form::new(
+            "invalid_civil_datetime",
+            format!("an r8_civil_datetime of {m} microseconds is no whole number of microseconds"),
+        ))
+    }
 }
 
 fn date_days(d: f64) -> Read<i64> {
@@ -1142,6 +1172,11 @@ impl<'a> Access<'a> for RView<'a> {
         ))
     }
 
+    fn civil_datetime(self) -> Read<i64> {
+        let (x, i) = self.scalar(&FieldType::CivilDatetime)?;
+        civil_micros(number_elt(x, i).unwrap_or(f64::NAN))
+    }
+
     /// The storage of a whole R vector: R holds a number, a date, and a
     /// date-time as an integer or a double, and a map as a named vector or a
     /// named list. An element reads its vector's, which the validator
@@ -1208,6 +1243,21 @@ impl<'a> Access<'a> for RView<'a> {
             return none();
         };
         let t = sexptype(x);
+        // An instant given for a civil date-time, and the reverse, is refused
+        // as the other kind (`atomic_kind()`), whose suggestion converts it,
+        // and not by the attributes of its class.
+        let scalar = match ft {
+            FieldType::Vec { element, .. } => unwrap_option(element),
+            _ => ft,
+        };
+        if matches!(
+            scalar,
+            FieldType::Posixct { .. } | FieldType::PosixctOpen { .. } | FieldType::CivilDatetime
+        ) && (inherits(x, "POSIXct") || inherits(x, "r8_civil_datetime"))
+            && atomic_kind(x, scalar).is_err()
+        {
+            return none();
+        }
         let allowed: &[fn() -> SEXP] = match ft {
             _ if is_scalar(ft) => match self {
                 RView::Whole(_) => allowed_attributes(ft),
@@ -1294,6 +1344,24 @@ impl<'a> Access<'a> for RView<'a> {
             return None;
         }
         table_form(x)
+    }
+
+    /// The type and metadata of a value of an R8 table type, its own rules
+    /// included; an empty metadata where the value holds none.
+    /// spec: R8/class-system#validation
+    fn table_value(self) -> Option<(QualifiedName, Cow<'a, TableMetadata>)> {
+        let RView::Whole(x) = self else {
+            return None;
+        };
+        if !is_table_value(x) {
+            return None;
+        }
+        let q = QualifiedName::parse(&crate::value::type_name(x)?).ok()?;
+        let meta = match crate::value::table_metadata(x) {
+            Some(m) => Cow::Borrowed(m),
+            None => Cow::Owned(TableMetadata::empty(xlen(x))),
+        };
+        Some((q, meta))
     }
 
     fn raw(self) -> Read<()> {
@@ -1571,6 +1639,31 @@ impl<'a> Access<'a> for RView<'a> {
                         Ok(None)
                     } else {
                         date_days(d).map(Some)
+                    },
+                )
+            }),
+            SEXPTYPE::INTSXP => for_ints(x, start, end, |i, v| {
+                f(i, Ok((v != NA_INT).then_some(i64::from(v))))
+            }),
+            _ => {}
+        }
+    }
+
+    fn each_civil_datetime_in(
+        self,
+        start: usize,
+        end: usize,
+        mut f: impl FnMut(usize, Read<Option<i64>>),
+    ) {
+        let Some(x) = self.sexp() else { return };
+        match sexptype(x) {
+            SEXPTYPE::REALSXP => for_reals(x, start, end, |i, m| {
+                f(
+                    i,
+                    if m.is_nan() {
+                        Ok(None)
+                    } else {
+                        civil_micros(m).map(Some)
                     },
                 )
             }),
@@ -2056,6 +2149,9 @@ fn elem_value(x: SEXP, i: usize, ft: &FieldType) -> Value {
                 ))
             })
         }
+        (FieldType::CivilDatetime, _) => number_elt(x, i).map_or(Value::Null, |m| {
+            Value::from(rtemis_r8::canonical::civil_datetime_text(m as i64))
+        }),
         (_, SEXPTYPE::LGLSXP) => Value::Bool(int_elt(x, i) != 0),
         (_, SEXPTYPE::STRSXP) => {
             string_elt(x, i).map_or(Value::Null, |s| Value::from(s.into_owned()))
@@ -2258,7 +2354,8 @@ fn known_finite(x: SEXP) -> bool {
 }
 
 /// The kind of the column `col`, from its class and its storage: a factor,
-/// a `Date`, a `POSIXct`, or a logical, integer, double, or character vector
+/// a `Date`, a `POSIXct`, an `r8_civil_datetime`, or a logical, integer,
+/// double, or character vector
 /// without another class; `None` for a vector that is no column, such as a
 /// `difftime` or a list.
 pub(crate) fn column_kind(col: SEXP) -> Option<ColumnKind> {
@@ -2273,6 +2370,8 @@ pub(crate) fn column_kind(col: SEXP) -> Option<ColumnKind> {
             Some(ColumnKind::Date)
         } else if inherits(col, "POSIXct") {
             Some(ColumnKind::DateTime)
+        } else if inherits(col, "r8_civil_datetime") {
+            Some(ColumnKind::CivilDatetime)
         } else {
             None
         };
@@ -2291,9 +2390,11 @@ pub(crate) fn column_kind(col: SEXP) -> Option<ColumnKind> {
 /// `declared` of its type. A declared column stores no type and no facts: its
 /// type is its declaration, which states its unit and description. Any other
 /// column stores the type given, or that of its vector ([`vector_type`]),
-/// where it differs from the default of its kind, and its facts. The one build
-/// of a table's metadata from R's vectors: a table value holds the result in
-/// its identity from the moment it is made.
+/// where it differs from the default of its kind, and its facts; a type
+/// given that does not admit the vector's kind is stored as given, which the
+/// check of the column refuses (`rtemis_r8::metadata::Builder::push_given`).
+/// The one build of a table's metadata from R's vectors: a table value holds
+/// the result in its identity from the moment it is made.
 /// spec: R8/class-system#table-metadata
 pub(crate) fn build_metadata<'n, C: rtemis_r8::ir::Column>(
     declared: &[C],
@@ -2312,8 +2413,10 @@ pub(crate) fn build_metadata<'n, C: rtemis_r8::ir::Column>(
             b.push(None, rtemis_r8::access::ColumnFacts::default());
             continue;
         }
-        let ty = given.or_else(|| col.and_then(vector_type));
-        b.push(ty, facts);
+        match given {
+            Some(t) => b.push_given(t, col.and_then(column_kind), facts),
+            None => b.push(col.and_then(vector_type), facts),
+        }
     }
     b.finish()
 }

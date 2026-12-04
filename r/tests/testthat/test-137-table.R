@@ -1487,13 +1487,13 @@ test_that("a table holds no row names, and r8to_raven() keeps or drops them", {
     "value_problems_argument"
   )
   # A table field takes a raven with its rows.
-  declare_in("rn1", {
-    S <- new_struct(
+  S <- declare_in("rn1", {
+    new_struct(
       "S",
       fields = list(t = type_table(columns = list(a = type_double())))
     )
-    expect_identical(nrow(S(t = Raven(a = c(1, 2)))[["t"]]), 2L)
   })
+  expect_identical(nrow(converted(S(t = Raven(a = c(1, 2))))[["t"]]), 2L)
   # r8columns() writes a column's type with its levels.
   expect_match(
     r8columns(r8to_raven(head(iris, 2L)))[["type"]][[5L]],

@@ -126,6 +126,69 @@ r8_read_call <- function(text, admitted) .Call(wrap__r8_read_call, text, admitte
 #' @noRd
 r8_write_call <- function(name, values) .Call(wrap__r8_write_call, name, values)
 
+#' `r8as_civil()`: the civil date-times of `x`. A character vector reads as
+#' the texts of civil date-times (`civil::parse()`), and an
+#' `r8_civil_datetime` is returned as given, each without a zone. A `POSIXct`
+#' reads in `zone`, or in its own zone where `zone` is `NULL`; an unset zone
+#' requires `zone`. An instant between two microseconds reads at the nearer,
+#' as `type_posixct_open(round_to_microsecond = TRUE)` reads it. Names are
+#' kept. spec: R8/class-system#values-in-r
+#'
+#' @param x Character, `POSIXct`, or `r8_civil_datetime`: The values.
+#' @param zone Optional Character: A name of the IANA time zone database.
+#' @return An `r8_civil_datetime`, or the refusal.
+#' @keywords internal
+#' @noRd
+r8_as_civil <- function(x, zone) .Call(wrap__r8_as_civil, x, zone)
+
+#' `r8as_instant()`: the instants at which the clocks of `zone` read the
+#' civil date-times `x`, a `POSIXct` whose `tzone` is `zone`. A reading that
+#' the zone skips or shows twice is refused. Names are kept.
+#' spec: R8/class-system#values-in-r
+#'
+#' @param x An `r8_civil_datetime`: The civil date-times.
+#' @param zone Character: A name of the IANA time zone database.
+#' @return A `POSIXct`, or the refusal.
+#' @keywords internal
+#' @noRd
+r8_as_instant <- function(x, zone) .Call(wrap__r8_as_instant, x, zone)
+
+#' `r8with_zone()`: the instants `x` with the zone `zone` as their `tzone`,
+#' `""` for `NULL`, the unset zone; the instants are kept as given.
+#' spec: R8/class-system#values-in-r
+#'
+#' @param x A `POSIXct`: The instants.
+#' @param zone Optional Character: A name of the IANA time zone database.
+#' @return A `POSIXct`, or the refusal.
+#' @keywords internal
+#' @noRd
+r8_with_zone <- function(x, zone) .Call(wrap__r8_with_zone, x, zone)
+
+#' The texts of the civil date-times `x` (`civil::display()`): the date and
+#' the time of day, `YYYY-MM-DD HH:MM:SS`, with the fraction of a second where
+#' it is not zero; `NA` for a missing value. The binding reads the doubles
+#' without a check of their class, which R's methods of `r8_civil_datetime`
+#' give. spec: R8/class-system#values-in-r
+#'
+#' @param x An `r8_civil_datetime`.
+#' @return Character.
+#' @keywords internal
+#' @noRd
+r8_civil_format <- function(x) .Call(wrap__r8_civil_format, x)
+
+#' The microseconds of the civil date-times `value`, which the argument
+#' `argument` of R's method of `r8_civil_datetime` gives: an
+#' `r8_civil_datetime`, or a vector of `NA`, which is missing civil
+#' date-times; the refusal of a value of another kind (`not_civil_datetime`).
+#' spec: R8/class-system#values-in-r
+#'
+#' @param value The value.
+#' @param argument Character: The argument, such as `"value"`.
+#' @return Double, without a class, or the refusal.
+#' @keywords internal
+#' @noRd
+r8_civil_values <- function(value, argument) .Call(wrap__r8_civil_values, value, argument)
+
 #' Constructs a value: the fields of `fields`, a named list, form a value of
 #' the struct `type_name`, or of the variant `variant` of the enum
 #' `type_name`. The fields are validated in place and kept by reference
@@ -471,9 +534,10 @@ r8_no_method <- function(trait_name, method, types, chains) .Call(wrap__r8_no_me
 #' class of R's that a field type states: a scalar type, or `type_vec()`, a
 #' matrix, or an array of one, without constraints (`base_position()`); a
 #' matrix or an array of any element, `type_matrix()` and `type_array()`
-#' without an element type; and `type_factor_open()`, `type_date()`, and
-#' `type_posixct_open()`, the S3 classes `factor`, `Date`, and `POSIXct`,
-#' which match by class. A factor of stated levels and a date-time of a
+#' without an element type; and `type_factor_open()`, `type_date()`,
+#' `type_civil_datetime()`, and `type_posixct_open()`, the S3 classes
+#' `factor`, `Date`, `r8_civil_datetime`, and `POSIXct`, which match by
+#' class. A factor of stated levels and a date-time of a
 #' stated or unset zone constrain their class, as `type_double(min = 0)`
 #' constrains a double, and name no position.
 #' spec: R8/class-system#host-classes
@@ -883,6 +947,19 @@ r8_compiled_types <- function() .Call(wrap__r8_compiled_types)
 #' @noRd
 r8_nearest_name <- function(name, candidates) .Call(wrap__r8_nearest_name, name, candidates)
 
+#' The types of a table's columns that the record `record` holds
+#' (`rtemis_r8::record::encode_column_types()`), as a named list of
+#' `r8_field_type` objects in the record's order, each distinct type built
+#' once. Another package gives R8 the column types that it decides in this
+#' form, such as R8.io's reader of files. A record that does not read, such as
+#' one of another build's format, is an R error that states why.
+#'
+#' @param record Raw: The record.
+#' @return Named list.
+#' @keywords internal
+#' @noRd
+r8_column_types_of_record <- function(record) .Call(wrap__r8_column_types_of_record, record)
+
 #' `type_integer()`.
 #' @keywords internal
 #' @noRd
@@ -997,7 +1074,7 @@ r8_rule_operators <- function() .Call(wrap__r8_rule_operators)
 
 #' The R source of an R value, on one line and cut at 60 characters: the type
 #' and the variant of an R8 value; a date as `as.Date()`, a date-time as
-#' `as.POSIXct(tz = "UTC")`, a double in the fewest digits that identify it, an
+#' `as.POSIXct(tz = "UTC")`, a civil date-time as `r8as_civil()`, a double in the fewest digits that identify it, an
 #' integer with `L`, each vector with its names. Another value is the text
 #' `deparsed`, which R's `deparse()` writes, cut; `NULL` where `deparsed` is
 #' `NULL`.
@@ -2080,10 +2157,12 @@ r8_values_equal <- function(x, y) .Call(wrap__r8_values_equal, x, y)
 #' The content hash of an R8 value, streamed from the R objects in place.
 #'
 #' @param x An R8 value.
+#' @param n_threads Integer [1, Inf): The threads that digest the blocks of
+#'   its runs.
 #' @return Character: The hash, or `list(errors = <problems>)`.
 #' @keywords internal
 #' @noRd
-r8_value_hash <- function(x) .Call(wrap__r8_value_hash, x)
+r8_value_hash <- function(x, n_threads) .Call(wrap__r8_value_hash, x, n_threads)
 
 #' Validates an R8 value in place.
 #'

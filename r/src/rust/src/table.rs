@@ -6,7 +6,7 @@
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 
-use crate::checks::{check_access, check_field_access, validate_field_access};
+use crate::checks::{check_access, check_table_access, validate_field_access};
 use extendr_api::SEXP;
 use extendr_api::prelude::*;
 use extendr_api::{Error, Result};
@@ -2047,16 +2047,13 @@ pub(crate) fn replaced(
             )
             .with_rules(own)
     });
-    let ty = FieldType::Table {
-        columns: columns.into_boxed_slice(),
-        open: def.open,
-        rules: rules.into_boxed_slice(),
-    };
     let checked = crate::rview::with_known_finite(known_finite, || {
         with_cache(|cache| {
-            check_field_access(
+            check_table_access(
                 RView::Draft(unsafe { draft.get() }, "", draft_meta.as_ref()),
-                &ty,
+                &columns,
+                def.open,
+                &rules,
                 lookup,
                 cache,
                 crate::conversion::options(),
@@ -3576,9 +3573,10 @@ fn bound(xs: &List) -> Result<Robj> {
                 &s,
             )));
         }
-        // One set of the tables' own rules, which each table's rows satisfy.
+        // One list of the tables' own rules, which each table's rows satisfy,
+        // each rule compared by its canonical text.
         // spec: R8/class-system#a-tables-own-rules
-        if h.meta.rules() != first.meta.rules() {
+        if !rtemis_r8::hash::same_rules(h.meta.rules(), first.meta.rules()) {
             return Ok(refusal(&Diagnostic::refusal(
                 &TableRefusal::BindRules {
                     k: k as u64 + 1,
@@ -3979,6 +3977,15 @@ fn computed_vector(c: &rtemis_r8::rules::calc::Computed) -> Robj {
             .into();
             let _ = d.set_class(["POSIXct", "POSIXt"]);
             let _ = d.set_attrib("tzone", c.zone.as_deref().unwrap_or(""));
+            d
+        }
+        Data::Civil(v) => {
+            let mut d: Robj = Doubles::from_values(
+                v.iter()
+                    .map(|t| t.map_or(Rfloat::na(), |t| Rfloat::from(t as f64))),
+            )
+            .into();
+            let _ = d.set_class(["r8_civil_datetime"]);
             d
         }
     }

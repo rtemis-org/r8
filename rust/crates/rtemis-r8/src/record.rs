@@ -49,6 +49,9 @@ pub const FORMAT: u32 = 13;
 /// The magic bytes that open a record of a table's metadata.
 pub const TABLE_MAGIC: [u8; 4] = *b"R8M\0";
 
+/// The magic bytes that open a record of the types of a table's columns.
+pub const COLUMN_TYPES_MAGIC: [u8; 4] = *b"R8K\0";
+
 /// The deepest nesting of field types, expressions, and JSON values a record
 /// holds.
 const MAX_DEPTH: u32 = 128;
@@ -125,6 +128,12 @@ pub enum RecordError {
     TableFormat(u32),
     /// A record of a table's metadata breaks a rule of its form, stated.
     TableForm(String),
+    /// The bytes do not start with [`COLUMN_TYPES_MAGIC`].
+    ColumnTypesMagic,
+    /// A record of column types has another format than [`FORMAT`].
+    ColumnTypesFormat(u32),
+    /// A record of column types breaks a rule of its form, stated.
+    ColumnTypesForm(String),
 }
 
 impl fmt::Display for RecordError {
@@ -159,6 +168,17 @@ impl fmt::Display for RecordError {
             ),
             RecordError::TableForm(why) => {
                 write!(f, "the record of a table's metadata is invalid: {why}")
+            }
+            RecordError::ColumnTypesMagic => {
+                f.write_str("the bytes are not the record of an R8 table's column types")
+            }
+            RecordError::ColumnTypesFormat(format) => write!(
+                f,
+                "the column types have record format {format}; this rtemis-r8 {} reads format {FORMAT}",
+                env!("CARGO_PKG_VERSION")
+            ),
+            RecordError::ColumnTypesForm(why) => {
+                write!(f, "the record of column types is invalid: {why}")
             }
         }
     }
@@ -540,6 +560,7 @@ fn w_type(w: &mut W, t: &FieldType) {
             w.u8(24);
             w.u8(u8::from(*round_to_microsecond));
         }
+        FieldType::CivilDatetime => w.u8(25),
         FieldType::Matrix {
             element,
             nrow,
@@ -1202,6 +1223,31 @@ pub fn encode_table_metadata(m: &crate::metadata::TableMetadata) -> Vec<u8> {
     out.0
 }
 
+/// Encodes the types of a table's columns, each with its column's name, in
+/// order, as a record of the current format: [`COLUMN_TYPES_MAGIC`],
+/// [`FORMAT`], the CRC-32C of the payload, four bytes little-endian, and the
+/// payload, the number of columns and then each column's name and type. A
+/// package gives another the column types that it decides in this form,
+/// such as R8.io's reader of files to R8, when each is built with its own
+/// copy of `rtemis-r8`; the format version refuses a record of another
+/// build's format.
+pub fn encode_column_types<'a>(
+    columns: impl IntoIterator<Item = (&'a str, &'a FieldType)>,
+) -> Vec<u8> {
+    let columns: Vec<(&str, &FieldType)> = columns.into_iter().collect();
+    let mut payload = W(Vec::with_capacity(8 + 8 * columns.len()));
+    payload.seq(&columns, |w, (name, ty)| {
+        w.str(name);
+        w_type(w, ty);
+    });
+    let mut out = W(Vec::with_capacity(payload.0.len() + 12));
+    out.0.extend_from_slice(&COLUMN_TYPES_MAGIC);
+    out.u32(FORMAT);
+    out.0.extend_from_slice(&crc32c(&payload.0).to_le_bytes());
+    out.0.extend_from_slice(&payload.0);
+    out.0
+}
+
 // ---------------------------------------------------------------- reader
 
 struct R<'a> {
@@ -1557,6 +1603,7 @@ fn r_type(r: &mut R) -> Res<FieldType> {
             24 => FieldType::PosixctOpen {
                 round_to_microsecond: r.flags(1, "open date-time type")? != 0,
             },
+            25 => FieldType::CivilDatetime,
             8 => {
                 let element = Box::new(r_type(r)?);
                 let (nrow, ncol) = r_dims(r)?;
@@ -2215,9 +2262,98 @@ pub fn decode_table_metadata(
     Ok(m)
 }
 
+/// Reads a record of column types ([`encode_column_types`]): checks the magic
+/// bytes, the format version, and the checksum, then decodes each column's
+/// name and type, the names not empty and distinct, and each type a column
+/// type that its checks admit ([`crate::ir::check_column_type`]).
+pub fn decode_column_types(bytes: &[u8]) -> Result<Vec<(String, FieldType)>, RecordError> {
+    let rest = bytes
+        .strip_prefix(&COLUMN_TYPES_MAGIC)
+        .ok_or(RecordError::ColumnTypesMagic)?;
+    let mut r = R { b: rest, depth: 0 };
+    let format = r.u32()?;
+    if format != FORMAT {
+        return Err(RecordError::ColumnTypesFormat(format));
+    }
+    let (crc, payload) = r.b.split_first_chunk::<4>().ok_or(RecordError::Truncated)?;
+    if u32::from_le_bytes(*crc) != crc32c(payload) {
+        return Err(RecordError::Checksum);
+    }
+    let mut r = R {
+        b: payload,
+        depth: 0,
+    };
+    let columns = r.seq(2, |r| Ok((r.str()?.to_owned(), r_type(r)?)))?;
+    if !r.b.is_empty() {
+        return Err(RecordError::Trailing);
+    }
+    let mut seen = std::collections::HashSet::with_capacity(columns.len());
+    for (k, (name, ty)) in columns.iter().enumerate() {
+        if name.is_empty() || !seen.insert(name.as_str()) {
+            return Err(RecordError::ColumnTypesForm(format!(
+                "the name of column {} is empty or repeated",
+                k + 1
+            )));
+        }
+        if let Some(e) = crate::ir::check_column_type(ty).first() {
+            return Err(RecordError::ColumnTypesForm(format!(
+                "the type of column {} fails its check: {}",
+                k + 1,
+                e.message
+            )));
+        }
+    }
+    Ok(columns)
+}
+
 #[cfg(test)]
 mod tests {
     use super::crc32c;
+
+    #[test]
+    fn a_record_of_column_types_reads_back() {
+        use super::{COLUMN_TYPES_MAGIC, RecordError, decode_column_types, encode_column_types};
+        use crate::ir::{DoubleType, FieldType};
+        let x = FieldType::Option {
+            inner: Box::new(FieldType::Double(DoubleType {
+                infinite: true,
+                ..Default::default()
+            })),
+        };
+        let z = FieldType::Posixct {
+            zone: Some("Europe/Paris".into()),
+            round_to_microsecond: false,
+        };
+        let c = FieldType::CivilDatetime;
+        let bytes = encode_column_types([("x", &x), ("z", &z), ("c", &c)]);
+        assert_eq!(bytes[..4], COLUMN_TYPES_MAGIC);
+        assert_eq!(
+            decode_column_types(&bytes).unwrap(),
+            vec![
+                ("x".to_string(), x.clone()),
+                ("z".to_string(), z),
+                ("c".to_string(), c)
+            ]
+        );
+        // A repeated name, a type that is no column type, and changed bytes
+        // are refused.
+        assert!(matches!(
+            decode_column_types(&encode_column_types([("x", &x), ("x", &x)])),
+            Err(RecordError::ColumnTypesForm(_))
+        ));
+        let json = FieldType::Json;
+        assert!(matches!(
+            decode_column_types(&encode_column_types([("j", &json)])),
+            Err(RecordError::ColumnTypesForm(_))
+        ));
+        let mut changed = bytes.clone();
+        *changed.last_mut().unwrap() ^= 1;
+        assert_eq!(decode_column_types(&changed), Err(RecordError::Checksum));
+        assert_eq!(
+            decode_column_types(b"R8M\0"),
+            Err(RecordError::ColumnTypesMagic)
+        );
+    }
 
     #[test]
     fn crc32c_matches_the_check_value() {

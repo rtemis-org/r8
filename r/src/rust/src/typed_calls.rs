@@ -326,6 +326,15 @@ fn cells_of(data: &Data, rows: &[u32], zone: Option<&str>) -> Robj {
             let _ = d.set_attrib("tzone", zone.unwrap_or(""));
             d
         }
+        Data::Civil(v) => {
+            let mut d: Robj = Doubles::from_values(
+                rows.iter()
+                    .map(|r| v[at(r)].map_or(Rfloat::na(), |t| Rfloat::from(t as f64))),
+            )
+            .into();
+            let _ = d.set_class(["r8_civil_datetime"]);
+            d
+        }
     }
 }
 
@@ -367,8 +376,8 @@ fn call_value(s: SEXP) -> std::result::Result<CallValue, String> {
                 .map(f64::from),
             _ => None,
         };
-        // A factor, a date, and a date-time carry a class; a value without one
-        // is of its storage type.
+        // A factor, a date, a date-time, and a civil date-time carry a class;
+        // a value without one is of its storage type.
         let classed = !is_null(attr(s, crate::rview::sym_class()));
         if classed && inherits(s, "factor") {
             let code = extendr_ffi::INTEGER_ELT(s, 0);
@@ -386,6 +395,16 @@ fn call_value(s: SEXP) -> std::result::Result<CallValue, String> {
             return Ok(real(s).map_or(V::Missing, |t| {
                 V::DateTime(rtemis_r8::access::micros_nearest(t))
             }));
+        }
+        // A civil date-time is whole microseconds (`r8_civil_datetime`).
+        if classed && inherits(s, "r8_civil_datetime") {
+            return match real(s) {
+                None => Ok(V::Missing),
+                Some(m) if m.fract() == 0.0 => Ok(V::Civil(m as i64)),
+                Some(m) => Err(format!(
+                    "the function gives a civil date-time of {m} microseconds, which is no whole number of microseconds"
+                )),
+            };
         }
         Ok(match sexptype(s) {
             SEXPTYPE::REALSXP | SEXPTYPE::INTSXP => real(s).map_or(V::Missing, V::Number),

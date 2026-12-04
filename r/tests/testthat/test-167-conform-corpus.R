@@ -24,6 +24,7 @@ conform_type <- function(t) {
     date = type_date(),
     posixct = type_posixct(zone = t[["zone"]]),
     posixct_open = type_posixct_open(),
+    civil_datetime = type_civil_datetime(),
     factor = type_factor(
       unlist(t[["levels"]]),
       ordered = isTRUE(t[["ordered"]])
@@ -144,6 +145,10 @@ conform_tagged <- function(tag, b) {
       conform_storage(conform_numbers(b[["seconds"]]), b[["storage"]]),
       class = c("POSIXct", "POSIXt"),
       tzone = if (is.null(b[["zone"]])) "" else b[["zone"]]
+    ),
+    `$civil` = structure(
+      conform_numbers(b[["micros"]]),
+      class = "r8_civil_datetime"
     ),
     `$factor` = structure(
       conform_storage(conform_numbers(b[["codes"]]), "integers"),

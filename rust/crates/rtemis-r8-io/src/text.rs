@@ -101,22 +101,17 @@ pub fn integer(t: &str, declared: bool) -> Option<i32> {
     i32::try_from(v).ok().filter(|v| *v != i32::MIN)
 }
 
-/// Whether `t` is a number of a double that is not finite: `NaN`, `Inf`,
-/// `Infinity`, `-Inf`, or `-Infinity`.
-pub fn non_finite(t: &str) -> bool {
-    matches!(t, "NaN" | "Inf" | "Infinity" | "-Inf" | "-Infinity")
-}
-
-/// A double; `NaN` or an infinite value for a declared column alone, since a
-/// column whose kind is inferred is finite. A whole number, without an exponent
-/// and with no digit but zeros after a point, reads where a double holds it
-/// exactly: `9007199254740993` (2^53 + 1) does not read, and 2^60 does.
+/// A double: `NaN`, `Inf`, `Infinity`, `-Inf`, and `-Infinity` read as `NaN`
+/// and the infinite values in every inferred or declared column of doubles, as
+/// the default type of a raven's column of doubles admits them. A whole number,
+/// without an exponent and with no digit but zeros after a point, reads where a
+/// double holds it exactly: `9007199254740993` (2^53 + 1) does not read, and
+/// 2^60 does. spec: R8/io#the-crate
 pub fn double(t: &str, declared: bool) -> Option<f64> {
     match t {
-        "NaN" if declared => return Some(f64::NAN),
-        "Inf" | "Infinity" if declared => return Some(f64::INFINITY),
-        "-Inf" | "-Infinity" if declared => return Some(f64::NEG_INFINITY),
-        _ if non_finite(t) => return None,
+        "NaN" => return Some(f64::NAN),
+        "Inf" | "Infinity" => return Some(f64::INFINITY),
+        "-Inf" | "-Infinity" => return Some(f64::NEG_INFINITY),
         _ => {}
     }
     let d = decimal(t)?;
@@ -238,12 +233,12 @@ pub fn datetime(t: &str) -> Option<i64> {
     Some(clock - offset * 1_000_000)
 }
 
-/// The clock reading of a date-time without an offset, `2020-01-31 12:00:00`,
+/// The civil date-time of a date-time without an offset, `2020-01-31 12:00:00`,
 /// `2020-01-31T12:00:00.5`, or `2020-01-31 12:00`, as the microseconds since
-/// 1970-01-01 00:00:00 of the same clock.
+/// the civil reading 1970-01-01 00:00:00, within the range of the type
+/// (`rtemis_r8::civil::parse()`).
 pub fn clock(t: &str) -> Option<i64> {
-    let (clock, at) = clock_part(t)?;
-    (at == t.len()).then_some(clock)
+    rtemis_r8::civil::parse(t)
 }
 
 /// Two digits at `k`.

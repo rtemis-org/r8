@@ -1,0 +1,468 @@
+{
+  "$corpus": 1,
+  "description": "The content hash of values of every kind of field: maps in the order of the UTF-8 bytes of their keys, index maps, JSON, raw bytes, vectors of texts and of records, a factor, and enums.",
+  "ir": {
+    "$ir": 1,
+    "namespace": "w",
+    "types": [
+      {
+        "kind": "struct",
+        "name": "Pair",
+        "description": "",
+        "version": 1,
+        "fields": [
+          {
+            "name": "a",
+            "type": {
+              "kind": "integer"
+            },
+            "description": ""
+          }
+        ]
+      },
+      {
+        "kind": "enum",
+        "name": "Kind",
+        "description": "",
+        "tag": "type",
+        "version": 1,
+        "variants": [
+          {
+            "name": "A",
+            "description": "",
+            "kind": "unit"
+          },
+          {
+            "name": "B",
+            "description": "",
+            "kind": "struct",
+            "fields": [
+              {
+                "name": "g",
+                "type": {
+                  "kind": "double"
+                },
+                "description": ""
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "enum",
+        "name": "Unit",
+        "description": "",
+        "tag": "type",
+        "version": 1,
+        "variants": [
+          {
+            "name": "X",
+            "description": "",
+            "kind": "unit"
+          },
+          {
+            "name": "Y",
+            "description": "",
+            "kind": "unit"
+          }
+        ]
+      },
+      {
+        "kind": "struct",
+        "name": "Bag",
+        "description": "",
+        "version": 1,
+        "fields": [
+          {
+            "name": "m",
+            "type": {
+              "kind": "btree_map",
+              "value": {
+                "kind": "integer"
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "i",
+            "type": {
+              "kind": "index_map",
+              "value": {
+                "kind": "character"
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "j",
+            "type": {
+              "kind": "json"
+            },
+            "description": ""
+          },
+          {
+            "name": "r",
+            "type": {
+              "kind": "raw"
+            },
+            "description": ""
+          },
+          {
+            "name": "s",
+            "type": {
+              "kind": "vec",
+              "element": {
+                "kind": "option",
+                "inner": {
+                  "kind": "character"
+                }
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "v",
+            "type": {
+              "kind": "vec",
+              "element": {
+                "kind": "named",
+                "name": "w::Pair"
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "f",
+            "type": {
+              "kind": "factor",
+              "levels": [
+                "lo",
+                "mid",
+                "hi"
+              ],
+              "ordered": true
+            },
+            "description": ""
+          },
+          {
+            "name": "o",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "double"
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "k",
+            "type": {
+              "kind": "named",
+              "name": "w::Kind"
+            },
+            "description": ""
+          },
+          {
+            "name": "u",
+            "type": {
+              "kind": "named",
+              "name": "w::Unit"
+            },
+            "description": ""
+          }
+        ]
+      }
+    ]
+  },
+  "cases": [
+    {
+      "id": "bag",
+      "description": "A value of every kind of field.",
+      "op": "hash",
+      "type": "w::Bag",
+      "input": {
+        "m": {
+          "b": 2,
+          "a": 1
+        },
+        "i": [
+          {
+            "name": "z",
+            "value": "last"
+          },
+          {
+            "name": "a",
+            "value": "first"
+          }
+        ],
+        "j": {
+          "y": [
+            1,
+            2.5,
+            null
+          ],
+          "x": "t"
+        },
+        "r": "AQID",
+        "s": [
+          "x",
+          null,
+          "é"
+        ],
+        "v": [
+          {
+            "a": 1
+          },
+          {
+            "a": 2
+          }
+        ],
+        "f": [
+          "hi",
+          "lo",
+          "lo"
+        ],
+        "o": null,
+        "k": {
+          "type": "B",
+          "g": 0.5
+        },
+        "u": "Y"
+      },
+      "expect": {
+        "hash": "sha256:8610285e60aa7a940fe660a3f5f0885455f10ed92a7eddf5d6b5fb73472de57e"
+      }
+    },
+    {
+      "id": "bag-keys-in-another-order",
+      "description": "A map's keys in another order hash the same.",
+      "op": "hash",
+      "type": "w::Bag",
+      "input": {
+        "m": {
+          "a": 1,
+          "b": 2
+        },
+        "i": [
+          {
+            "name": "z",
+            "value": "last"
+          },
+          {
+            "name": "a",
+            "value": "first"
+          }
+        ],
+        "j": {
+          "y": [
+            1,
+            2.5,
+            null
+          ],
+          "x": "t"
+        },
+        "r": "AQID",
+        "s": [
+          "x",
+          null,
+          "é"
+        ],
+        "v": [
+          {
+            "a": 1
+          },
+          {
+            "a": 2
+          }
+        ],
+        "f": [
+          "hi",
+          "lo",
+          "lo"
+        ],
+        "o": null,
+        "k": {
+          "type": "B",
+          "g": 0.5
+        },
+        "u": "Y"
+      },
+      "expect": {
+        "hash": "sha256:8610285e60aa7a940fe660a3f5f0885455f10ed92a7eddf5d6b5fb73472de57e"
+      }
+    },
+    {
+      "id": "bag-keys-by-code-point",
+      "description": "Keys whose UTF-8 and UTF-16 orders differ: U+1F600 and U+FB01.",
+      "op": "hash",
+      "type": "w::Bag",
+      "input": {
+        "m": {
+          "😀": 1,
+          "ﬁ": 2
+        },
+        "i": [
+          {
+            "name": "z",
+            "value": "last"
+          },
+          {
+            "name": "a",
+            "value": "first"
+          }
+        ],
+        "j": {
+          "y": [
+            1,
+            2.5,
+            null
+          ],
+          "x": "t"
+        },
+        "r": "AQID",
+        "s": [
+          "x",
+          null,
+          "é"
+        ],
+        "v": [
+          {
+            "a": 1
+          },
+          {
+            "a": 2
+          }
+        ],
+        "f": [
+          "hi",
+          "lo",
+          "lo"
+        ],
+        "o": null,
+        "k": {
+          "type": "B",
+          "g": 0.5
+        },
+        "u": "Y"
+      },
+      "expect": {
+        "hash": "sha256:a379b0c1269be2fbe635de34083a9b5c42e0e88acdaac0bd6dd90983cabeecde"
+      }
+    },
+    {
+      "id": "bag-unit-variant",
+      "description": "Another variant of an enum.",
+      "op": "hash",
+      "type": "w::Bag",
+      "input": {
+        "m": {
+          "b": 2,
+          "a": 1
+        },
+        "i": [
+          {
+            "name": "z",
+            "value": "last"
+          },
+          {
+            "name": "a",
+            "value": "first"
+          }
+        ],
+        "j": {
+          "y": [
+            1,
+            2.5,
+            null
+          ],
+          "x": "t"
+        },
+        "r": "AQID",
+        "s": [
+          "x",
+          null,
+          "é"
+        ],
+        "v": [
+          {
+            "a": 1
+          },
+          {
+            "a": 2
+          }
+        ],
+        "f": [
+          "hi",
+          "lo",
+          "lo"
+        ],
+        "o": null,
+        "k": {
+          "type": "A"
+        },
+        "u": "Y"
+      },
+      "expect": {
+        "hash": "sha256:fa03aa9e1f40a2f1d3c29d4ab566dd8fdc3e689b5216a8392b2ae40109deaaf2"
+      }
+    },
+    {
+      "id": "bag-index-map-order",
+      "description": "An index map's entries in another order hash differently.",
+      "op": "hash",
+      "type": "w::Bag",
+      "input": {
+        "m": {
+          "b": 2,
+          "a": 1
+        },
+        "i": [
+          {
+            "name": "a",
+            "value": "first"
+          },
+          {
+            "name": "z",
+            "value": "last"
+          }
+        ],
+        "j": {
+          "y": [
+            1,
+            2.5,
+            null
+          ],
+          "x": "t"
+        },
+        "r": "AQID",
+        "s": [
+          "x",
+          null,
+          "é"
+        ],
+        "v": [
+          {
+            "a": 1
+          },
+          {
+            "a": 2
+          }
+        ],
+        "f": [
+          "hi",
+          "lo",
+          "lo"
+        ],
+        "o": null,
+        "k": {
+          "type": "B",
+          "g": 0.5
+        },
+        "u": "Y"
+      },
+      "expect": {
+        "hash": "sha256:1f445ca50f038610868cfd5e18e168f5a2a4b3589a509de010f8bc8839218c2c"
+      }
+    }
+  ]
+}

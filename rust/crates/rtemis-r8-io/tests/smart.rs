@@ -84,8 +84,21 @@ fn a_column_has_the_kind_that_nine_of_ten_cells_fit() {
         Column::Date(_)
     ));
     assert!(matches!(
-        smart(&repeat(&[("2026-01-31 10:00:00", 10)])).columns[0],
+        smart(&repeat(&[("2026-01-31T10:00:00Z", 10)])).columns[0],
         Column::DateTime(_)
+    ));
+    assert!(matches!(
+        smart(&repeat(&[("2026-01-31 10:00:00", 10)])).columns[0],
+        Column::Civil(_)
+    ));
+    // Texts with and without an offset fit neither kind.
+    assert!(matches!(
+        smart(&repeat(&[
+            ("2026-01-31 10:00:00", 5),
+            ("2026-01-31T10:00:00Z", 5)
+        ]))
+        .columns[0],
+        Column::Text(_)
     ));
     // Under 90%, the column is text, with every cell as it is.
     let r = smart(&repeat(&[("1", 8), ("a", 2)]));
@@ -318,6 +331,6 @@ fn an_inferred_column_of_few_values_is_categorical() {
     );
     assert_eq!(
         r.decided[0].kind,
-        Kind::Factor(vec!["no".to_string(), "yes".to_string()])
+        Kind::factor(vec!["no".to_string(), "yes".to_string()])
     );
 }

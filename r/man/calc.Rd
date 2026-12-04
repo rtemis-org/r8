@@ -62,8 +62,8 @@ not called by \code{mean()}. A parameter of \code{type_vec(T)} or of a factor ta
 cells of its argument in the rows of each group, or of the table without
 \code{by}; a scalar parameter takes a constant or \code{val()}; an omitted parameter
 takes its constant default, and a default written in R is an error. The
-function returns one logical, integer, double, string, date, or date-time,
-or \code{type_option()} of one, and its value has no unit. Each call is checked as a
+function returns one logical, integer, double, string, date, date-time, or
+civil date-time, or \code{type_option()} of one, and its value has no unit. Each call is checked as a
 direct call: a missing cell for a parameter of \code{type_vec(T)} is the call's error,
 with the group's keys, and a parameter of \code{type_vec(type_option(T))} receives the
 missing cells. A function whose body is \code{\link[=rust]{rust()}} is called from R8's Rust

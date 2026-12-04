@@ -473,13 +473,26 @@ SEXP r8_fields_of_state(SEXP state) {
   return fields;
 }
 
-// The R-stored value of a state list(identity, fields).
+// The first column of the table value `x`, read from a stream, whose vector
+// states another kind, other levels, or another zone than its type, as a string;
+// R_NilValue where every column agrees (value.rs).
+SEXP r8_saved_table_check(SEXP x);
+
+// The R-stored value of a state list(identity, fields). A table's columns are
+// checked against the types that its metadata and its declaration give them.
 static SEXP value_of_state(SEXP state, SEXP attr) {
   SEXP fields = r8_fields_of_state(state);
   SEXP id = PROTECT(r8_identity_of_state(VECTOR_ELT(state, 0), attr, XLENGTH(fields)));
   MARK_NOT_MUTABLE(fields);
   SEXP ans = PROTECT(R_new_altrep(value_class, fields, id));
   r8_set_read_attributes(ans, id, attr);
+  if (XLENGTH(VECTOR_ELT(state, 0)) == 5) {
+    SEXP why = r8_saved_table_check(ans);
+    if (why != R_NilValue) {
+      PROTECT(why);
+      Rf_error("a saved R8 value is damaged: %s", CHAR(STRING_ELT(why, 0)));
+    }
+  }
   UNPROTECT(2);
   return ans;
 }

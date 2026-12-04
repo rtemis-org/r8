@@ -106,6 +106,13 @@ pub enum Takes {
     CharacterType,
     /// The condition of an R8 error or warning.
     Condition,
+    /// Date-times of R, a `POSIXct`.
+    Posixct,
+    /// Civil date-times, an `r8_civil_datetime`.
+    CivilDatetime,
+    /// What gives civil date-times: their texts, a `POSIXct`, or an
+    /// `r8_civil_datetime`.
+    CivilSource,
 }
 
 /// The plain phrase of a value of a type that implements R8's trait `tr`,
@@ -133,7 +140,7 @@ pub fn implementor_expected(tr: &str) -> String {
 
 impl Takes {
     /// Every kind of argument, in the order of this enum.
-    pub const ALL: [Takes; 44] = [
+    pub const ALL: [Takes; 47] = [
         Takes::Type,
         Takes::StructType,
         Takes::StructTypeOrValue,
@@ -178,6 +185,9 @@ impl Takes {
         Takes::ColumnType,
         Takes::CharacterType,
         Takes::Condition,
+        Takes::Posixct,
+        Takes::CivilDatetime,
+        Takes::CivilSource,
     ];
 
     /// The kind of argument that a host's key names, its name
@@ -233,6 +243,9 @@ impl Takes {
             Takes::ColumnType => "column_type",
             Takes::CharacterType => "character_type",
             Takes::Condition => "r8_condition",
+            Takes::Posixct => "posixct",
+            Takes::CivilDatetime => "civil_datetime",
+            Takes::CivilSource => "civil_source",
         }
     }
 
@@ -268,7 +281,10 @@ impl Takes {
             | Takes::RowIndex
             | Takes::ColumnIndex
             | Takes::Recodes
-            | Takes::Types => Kind::Argument,
+            | Takes::Types
+            | Takes::Posixct
+            | Takes::CivilDatetime
+            | Takes::CivilSource => Kind::Argument,
             Takes::PlainList => Kind::Value,
             _ => Kind::Type,
         }
@@ -347,6 +363,15 @@ impl Takes {
             Takes::Condition => {
                 "the condition of an R8 error or warning, such as tryCatch(f(), error = identity) gives"
             }
+            Takes::Posixct => {
+                "a POSIXct, date-times of R, such as as.POSIXct(\"2026-01-31 10:00\", tz = \"UTC\")"
+            }
+            Takes::CivilDatetime => {
+                "an r8_civil_datetime, civil date-times, such as r8as_civil(\"2026-01-31 10:00\")"
+            }
+            Takes::CivilSource => {
+                "the texts of civil date-times, such as \"2026-01-31 10:00\", a POSIXct, or an r8_civil_datetime"
+            }
         }
     }
 
@@ -395,6 +420,9 @@ impl Takes {
             Takes::ColumnType => "a column type",
             Takes::CharacterType => "a character type",
             Takes::Condition => "an R8 condition",
+            Takes::Posixct => "a POSIXct",
+            Takes::CivilDatetime => "an r8_civil_datetime",
+            Takes::CivilSource => "text, a POSIXct, or an r8_civil_datetime",
         }
     }
 }
@@ -556,6 +584,26 @@ impl Refusal for WrongKind {
                     ],
                 ),
                 "declares the type of a table first",
+            ),
+            // An instant and a civil date-time convert only in a zone.
+            // spec: R8/class-system#values-in-r
+            T::Posixct if class == "r8_civil_datetime" => one(
+                call(
+                    "R8::as_instant",
+                    &[("x", x()), ("zone", hole("a zone, such as \"UTC\""))],
+                ),
+                "gives the instants at which a zone's clocks read the civil date-times",
+            ),
+            T::CivilDatetime if class == "POSIXct" => one(
+                call(
+                    "R8::as_civil",
+                    &[("x", x()), ("zone", hole("a zone, such as \"UTC\""))],
+                ),
+                "gives the civil date-times that a zone's clocks read at the instants",
+            ),
+            T::CivilDatetime if object == Object::Text => one(
+                call("R8::as_civil", &[("x", x())]),
+                "reads the texts as civil date-times",
             ),
             T::JsonSchema if object == Object::FieldType => one(
                 call(

@@ -200,8 +200,8 @@ stack_parts <- function(parts) {
 #' `dispatch` (the parameters that a generic dispatches on), and `plain`, and
 #' the roles of base-type names after rtemislive's column types:
 #' `type_number` (double), `type_integer`, `type_categorical` (factor),
-#' `type_string` (character), `type_boolean` (logical), `type_datetime` (Date
-#' and POSIXct), and `type_other`.
+#' `type_string` (character), `type_boolean` (logical), `type_datetime` (Date,
+#' POSIXct, and r8_civil_datetime), and `type_other`.
 #'
 #' @param text Character: One string; a line break starts a line.
 #' @param role Character: The role.
@@ -638,7 +638,7 @@ r8output_type <- function(output_type = NULL) {
 #' The names of base types take rtemislive's colors of column types, at a
 #' lightness that reads on light and dark backgrounds: double `#2E81CC`,
 #' integer `#008C92`, factor `#128F5A`, character `#CC566E`, logical
-#' `#866BD8`, and Date and POSIXct `#C056AC`. The parameters that a generic
+#' `#866BD8`, and Date, POSIXct, and r8_civil_datetime `#C056AC`. The parameters that a generic
 #' dispatches on are mauve (`#A8737F`).
 #'
 #' @param ... Styles by role, each a list of the fields of `R8::Style`:

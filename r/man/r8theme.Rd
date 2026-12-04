@@ -39,7 +39,7 @@ are gray (\verb{#808080}). Emphasis is italic.
 The names of base types take rtemislive's colors of column types, at a
 lightness that reads on light and dark backgrounds: double \verb{#2E81CC},
 integer \verb{#008C92}, factor \verb{#128F5A}, character \verb{#CC566E}, logical
-\verb{#866BD8}, and Date and POSIXct \verb{#C056AC}. The parameters that a generic
+\verb{#866BD8}, and Date, POSIXct, and r8_civil_datetime \verb{#C056AC}. The parameters that a generic
 dispatches on are mauve (\verb{#A8737F}).
 }
 \examples{

@@ -12,7 +12,8 @@
 \value{
 List: \code{columns}, a data frame with the variables \code{name}, \code{kind} (\code{"logical"},
 \code{"integer"}, \code{"double"}, \code{"character"}, \code{"date"}, \code{"posixct"},
-\code{"posixct_open"}, \code{"factor"}, or \code{"factor_open"}), \code{optional}, whether cells
+\code{"posixct_open"}, \code{"civil_datetime"}, \code{"factor"}, or \code{"factor_open"}),
+\code{optional}, whether cells
 may be missing, \code{required}, whether a table has the column, the list
 \code{levels}, \code{ordered}, whether a factor is ordered, and \code{zone}, the \code{tzone} of a
 date-time column: its stated zone, or \code{""} for an unset or an open zone;

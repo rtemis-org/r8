@@ -47,5 +47,6 @@ try(type_posixct(zone = "Asia/Tokio"))
 
 }
 \seealso{
-\code{\link[=type_posixct_open]{type_posixct_open()}}, an instant in any zone.
+\code{\link[=type_posixct_open]{type_posixct_open()}}, an instant in any zone;
+\code{\link[=type_civil_datetime]{type_civil_datetime()}}, a date and a time of day without a zone.
 }

@@ -106,6 +106,7 @@ impl Eq<'_> {
             FieldType::Posixct { .. } | FieldType::PosixctOpen { .. } => {
                 a.datetime().ok() == b.datetime().ok()
             }
+            FieldType::CivilDatetime => a.civil_datetime().ok() == b.civil_datetime().ok(),
             FieldType::Raw => a.bytes().ok() == b.bytes().ok(),
             FieldType::HostClass { .. } => a.identical(b),
             FieldType::Vec { element, .. } => match (a.vec(element), b.vec(element)) {
@@ -215,6 +216,12 @@ impl Eq<'_> {
                 |s, e, out| b.each_datetime_in(s, e, |_, r| out.push(r)),
                 |p, q| p == q,
             ),
+            FieldType::CivilDatetime => blocks(
+                n,
+                |s, e, out| a.each_civil_datetime_in(s, e, |_, r| out.push(r)),
+                |s, e, out| b.each_civil_datetime_in(s, e, |_, r| out.push(r)),
+                |p, q| p == q,
+            ),
             _ => (0..n).all(|i| self.value(element, a.item(i), b.item(i))),
         }
     }
@@ -306,8 +313,10 @@ impl Eq<'_> {
         }
     }
 
-    /// Two tables: rows, then each column by name, with equal types for the
-    /// extra columns of an open table.
+    /// Two tables: rows, their own rules, one list of one canonical text each
+    /// ([`crate::hash::same_rules`]), then each column by name, with equal
+    /// types for the extra columns of an open table.
+    /// spec: R8/class-system#table-metadata
     fn table<'a, A: Access<'a>, C: crate::ir::Column>(
         &self,
         columns: &[C],
@@ -325,6 +334,9 @@ impl Eq<'_> {
         else {
             return false;
         };
+        if !crate::hash::same_rules(mx.rules(), my.rules()) {
+            return false;
+        }
         let n = x.rows as usize;
         let of_y: std::collections::HashMap<&str, (usize, A)> = y
             .columns

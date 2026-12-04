@@ -202,6 +202,8 @@ file_report <- function(file, read, type, declared, limit) {
       double = "a number",
       date = "a date, such as 2024-01-31",
       posixct = "a date-time, such as 2024-01-31T10:00:00Z",
+      posixct_open = "a date-time, such as 2024-01-31T10:00:00Z",
+      civil_datetime = "a civil date-time, such as 2024-01-31 10:00:00",
       factor = "one of the levels"
     )
     kind <- columns[["kind"]][match(cells[["column"]], columns[["name"]])]
@@ -291,38 +293,15 @@ file_report_text <- function(x) {
 } # /R8.io::file_report_text
 
 
-# %% type_of ----
-#' The R8 column type of a vector
+# %% type_text ----
+#' The text of a field type
 #'
-#' @param x A column: a logical, integer, double, character, factor, Date, or POSIXct
-#'   vector.
+#' @param type An R8 field type.
 #'
-#' @return An R8 field type, `type_option()` of it where `x` has a missing cell.
+#' @return Character: The type as R8 writes it, such as `type_integer()`.
 #'
 #' @keywords internal
 #' @noRd
-type_of <- function(x) {
-  type <- if (is.factor(x)) {
-    R8::type_factor(levels(x))
-  } else if (inherits(x, "Date")) {
-    R8::type_date()
-  } else if (inherits(x, "POSIXct")) {
-    zone <- attr(x, "tzone")
-    R8::type_posixct(
-      zone = if (length(zone) == 1L && nzchar(zone)) zone else NULL
-    )
-  } else if (is.logical(x)) {
-    R8::type_logical()
-  } else if (is.integer(x)) {
-    R8::type_integer()
-  } else if (is.double(x)) {
-    R8::type_double()
-  } else {
-    R8::type_character()
-  }
-  if (anyNA(x)) R8::type_option(type) else type
-} # /R8.io::type_of
-
 type_text <- function(type) {
   sub("^<r8 field type> ", "", format(type)[[1L]])
 } # /R8.io::type_text
@@ -331,20 +310,23 @@ type_text <- function(type) {
 # %% columns_table ----
 #' The table of the columns that were read
 #'
-#' @param read What `read_file()` gives, with the profiles of its columns.
+#' @param read What `read_file()` gives, with the profiles of its columns and the
+#'   record of their types.
+#' @param types Named list: The types of the columns, which the crate decides
+#'   (`Read::column_type()`).
 #'
 #' @return A value of the table `Columns`: the profiles that the crate gives, with
 #'   each column's type as R8 writes it.
 #'
 #' @keywords internal
 #' @noRd
-columns_table <- function(read) {
+columns_table <- function(read, types = R8::.column_types(read[["types"]])) {
   p <- read[["profiles"]]
   file_columns_type(
     column = p[["column"]],
     type = vapply(
-      read[["columns"]][p[["column"]]],
-      function(x) type_text(type_of(x)),
+      types[p[["column"]]],
+      type_text,
       "",
       USE.NAMES = FALSE
     ),

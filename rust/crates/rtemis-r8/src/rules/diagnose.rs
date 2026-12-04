@@ -187,6 +187,7 @@ pub(super) fn shown_scalar(s: Scalar) -> Shown {
         Scalar::Str(t) => Shown::string(&t),
         Scalar::Date(d) => Shown::Date(crate::canonical::date_text(d)),
         Scalar::DateTime(m) => Shown::DateTime(crate::canonical::datetime_text(m)),
+        Scalar::Civil(m) => Shown::DateTime(crate::canonical::civil_datetime_text(m)),
         Scalar::Array(xs) => Shown::Length(xs.len() as u64),
     }
 }

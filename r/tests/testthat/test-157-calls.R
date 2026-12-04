@@ -58,6 +58,9 @@ test_that("each exported function's refusal names its function and the user's ca
     type_option = quote(type_option(1)),
     params = quote(params(1)),
     r8ambiguities = quote(r8ambiguities(1)),
+    r8as_civil = quote(r8as_civil(1)),
+    r8as_instant = quote(r8as_instant(1, zone = "UTC")),
+    r8with_zone = quote(r8with_zone(1, "UTC")),
     r8ancestors = quote(r8ancestors(1)),
     r8annotate = quote(r8annotate(1)),
     r8bench = quote(r8bench(1, gc = "a")),
@@ -131,6 +134,7 @@ test_that("each exported function's refusal names its function and the user's ca
   # no argument, functions whose refusals R or the binding raises, `val()`,
   # which takes any value, and `arg(type_option(), NULL)`, whose default is `NULL`.
   without <- c(
+    ".column_types",
     ".message",
     ".received",
     ".report_types",
@@ -149,6 +153,7 @@ test_that("each exported function's refusal names its function and the user's ca
     "r8register",
     "r8runtime_version",
     "r8text",
+    "type_civil_datetime",
     "type_date",
     "type_json",
     "type_logical",

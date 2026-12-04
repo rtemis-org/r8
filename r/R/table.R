@@ -126,7 +126,7 @@ new_table_type <- function(
 #' `do.call(Raven, cols)` takes a named list of columns.
 #'
 #' A column is a logical, an integer, a double, a character vector, a factor, a
-#' `Date`, or a `POSIXct`. Cells may be missing, and a double column is finite
+#' `Date`, a `POSIXct`, or an `r8_civil_datetime` ([r8as_civil()]). Cells may be missing, and a double column is finite
 #' unless [r8to_raven()] admits more. The name of a column is any text that does
 #' not begin with `$`.
 #'
@@ -2476,7 +2476,15 @@ map_typed <- function(x, f, columns, by, args, n_threads, verbosity) {
   }
   if (
     !returns[["kind"]] %in%
-      c("logical", "integer", "double", "character", "date", "posixct")
+      c(
+        "logical",
+        "integer",
+        "double",
+        "character",
+        "date",
+        "posixct",
+        "civil_datetime"
+      )
   ) {
     r8_fail(
       "not_mappable_function",
@@ -2938,11 +2946,13 @@ map_items <- function(x, f, columns, by, args, n_threads, verbosity) {
         }
         out <- if (kind %in% names(scalar)) {
           vapply(seq_along(x), each, scalar[[kind]], USE.NAMES = FALSE)
-        } else if (kind %in% c("date", "posixct")) {
+        } else if (kind %in% c("date", "posixct", "civil_datetime")) {
           values <- lapply(seq_along(x), each)
           if (length(values) == 0L) {
             if (kind == "date") {
               as.Date(character())
+            } else if (kind == "civil_datetime") {
+              new_civil(double())
             } else {
               as.POSIXct(character(), tz = "UTC")
             }
@@ -3119,8 +3129,8 @@ r8clean_names <- function(
 # %% r8sort ----
 #' Order the rows of a table
 #'
-#' Rows in the order of one or more columns: numbers, dates, and date-times by
-#' value, logicals from `FALSE`, strings by the code points of their characters, as in
+#' Rows in the order of one or more columns: numbers, dates, date-times, and
+#' civil date-times by value, logicals from `FALSE`, strings by the code points of their characters, as in
 #' every host and locale, and factors by their levels. Missing cells and `NaN` come
 #' last, also in a column that descends. Rows that are equal in every column of `by`
 #' stay in the order they are in.

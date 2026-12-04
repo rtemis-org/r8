@@ -339,6 +339,8 @@ pub enum Ty {
     Date,
     /// A date-time.
     Posixct,
+    /// A civil date-time.
+    Civil,
     /// A factor; `levels` holds the declared levels.
     Factor {
         /// The declared levels.
@@ -392,6 +394,7 @@ impl Ty {
             FieldType::Raw => Ty::Any,
             FieldType::Date => Ty::Date,
             FieldType::Posixct { .. } | FieldType::PosixctOpen { .. } => Ty::Posixct,
+            FieldType::CivilDatetime => Ty::Civil,
             FieldType::Factor { levels, .. } => Ty::Factor {
                 levels: Some(levels.clone()),
             },
@@ -436,6 +439,7 @@ impl Ty {
             Ty::String => "a string".into(),
             Ty::Date => "a date".into(),
             Ty::Posixct => "a date-time".into(),
+            Ty::Civil => "a civil date-time".into(),
             Ty::Factor { .. } => "a factor".into(),
             Ty::Array(e) => format!("an array of {}", e.describe()),
             Ty::Table { .. } => "a table".into(),

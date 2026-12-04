@@ -337,9 +337,11 @@ fn infer_type(x: SEXP, column: bool) -> FieldType {
             ncol: None,
         };
     }
-    if inherits(x, "Date") || inherits(x, "POSIXct") {
+    if inherits(x, "Date") || inherits(x, "POSIXct") || inherits(x, "r8_civil_datetime") {
         let ft = if inherits(x, "Date") {
             FieldType::Date
+        } else if inherits(x, "r8_civil_datetime") {
+            FieldType::CivilDatetime
         } else {
             crate::rview::posixct_type(x)
         };

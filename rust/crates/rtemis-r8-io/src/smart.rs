@@ -11,8 +11,8 @@
 
 use crate::csv::{Cell, Csv, Rows};
 use crate::read::{ColumnSpec, Kind, ReadOptions, Scalar};
-use crate::stored::Zone;
 use crate::text;
+use rtemis_r8::civil::Zone;
 
 /// The places of a file.
 const PLACES: usize = 100;
@@ -60,14 +60,17 @@ pub(crate) struct Decider {
     limits: u64,
     dates: u64,
     datetimes: u64,
+    civils: u64,
     /// Whether a cell is a number of the declared grammar alone.
     pub marked: bool,
 }
 
 impl Decider {
     /// Counts a sampled cell. A missing code is left out; a text of `recode` counts
-    /// as the kind of its value.
-    pub fn add(&mut self, spec: &ColumnSpec, t: &str, zone: &Zone) {
+    /// as the kind of its value. A text without an offset counts as a civil
+    /// date-time where `zone` is `None`, and as a date-time where the zone shows
+    /// it once.
+    pub fn add(&mut self, spec: &ColumnSpec, t: &str, zone: Option<&Zone>) {
         if spec
             .missing
             .iter()
@@ -87,6 +90,7 @@ impl Decider {
                 Scalar::Double(_) => self.numbers += 1,
                 Scalar::Date(_) => self.dates += 1,
                 Scalar::DateTime(_) => self.datetimes += 1,
+                Scalar::Civil(_) => self.civils += 1,
                 Scalar::Text(_) => {}
             }
             return;
@@ -97,25 +101,29 @@ impl Decider {
         } else if text::integer(t, false).is_some() {
             self.numbers += 1;
             self.integers += 1;
-        } else if text::double(t, false).is_some() || text::non_finite(t) {
-            // A number that is not finite counts as a double, and does not read.
+        } else if text::double(t, false).is_some() {
+            // `NaN` and the infinite values among them.
             self.numbers += 1;
         } else if text::limit(t).is_some() {
             self.numbers += 1;
             self.limits += 1;
         } else if text::date(t).is_some() {
             self.dates += 1;
-        } else if text::datetime(t).is_some()
-            || text::clock(t).is_some_and(|c| zone.instant(c).is_some())
-        {
+        } else if text::datetime(t).is_some() {
             self.datetimes += 1;
+        } else if let Some(c) = text::clock(t) {
+            match zone {
+                None => self.civils += 1,
+                Some(z) if z.instant(c).is_ok() => self.datetimes += 1,
+                Some(_) => {}
+            }
         } else if text::marks_identifier(t) {
             self.marked = true;
         }
     }
 
     /// The kind decided, and the sampled cells that fit it: the first of logical,
-    /// number, date, and date-time that 90% of the sampled cells fit, and text
+    /// number, date, date-time, and civil date-time that 90% of the sampled cells fit, and text
     /// otherwise or where a cell marks identifiers. A number is an integer where
     /// every one is a whole number in R8's domain and none is a limit. A column of
     /// fewer than 10 sampled cells is [`Kind::Infer`], which reads every cell.
@@ -136,6 +144,7 @@ impl Decider {
             (self.numbers, number),
             (self.dates, Kind::Date),
             (self.datetimes, Kind::DateTime),
+            (self.civils, Kind::Civil),
         ] {
             if fits * 10 >= self.sampled * 9 {
                 return (kind, fits);
@@ -157,7 +166,7 @@ pub(crate) fn sample_csv(
     let feed = |cells: &[Cell<'_>], deciders: &mut [Decider]| {
         for ((spec, cell), d) in specs.iter().zip(cells).zip(deciders.iter_mut()) {
             if spec.kind == Kind::Smart {
-                d.add(spec, &cell.text(), &options.zone);
+                d.add(spec, &cell.text(), options.zone.as_ref());
             }
         }
     };

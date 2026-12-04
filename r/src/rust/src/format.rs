@@ -311,6 +311,9 @@ fn declared_default(f: &FieldDef, lookup: &dyn TypeLookup) -> Option<String> {
             s => s.to_string(),
         },
         (FieldType::Date, Tree::Str(s)) => format!("as.Date({})", r_string(s)),
+        (FieldType::CivilDatetime, Tree::Str(s)) => {
+            format!("r8as_civil({})", r_string(&datetime_source(s)))
+        }
         (FieldType::Posixct { zone, .. }, Tree::Str(s)) => posixct_source(
             format!("\"{}\"", datetime_source(s)),
             Some(zone.as_deref().unwrap_or("")),
@@ -376,7 +379,7 @@ fn names_of(x: SEXP) -> Option<Vec<Option<String>>> {
 
 /// The R source of an R value, on one line and cut at 60 characters: the type
 /// and the variant of an R8 value; a date as `as.Date()`, a date-time as
-/// `as.POSIXct(tz = "UTC")`, a double in the fewest digits that identify it, an
+/// `as.POSIXct(tz = "UTC")`, a civil date-time as `r8as_civil()`, a double in the fewest digits that identify it, an
 /// integer with `L`, each vector with its names. Another value is the text
 /// `deparsed`, which R's `deparse()` writes, cut; `NULL` where `deparsed` is
 /// `NULL`.
@@ -432,6 +435,19 @@ fn r8_default_text(x: Robj, deparsed: Robj) -> Robj {
             vector_text(items, None),
             zone.as_ref().map(|z| z.name().unwrap_or("")),
         ))
+    } else if inherits(xs, "r8_civil_datetime")
+        && n > 0
+        && matches!(sexptype(xs), SEXPTYPE::REALSXP | SEXPTYPE::INTSXP)
+    {
+        let items: Vec<String> = (0..n)
+            .map(|i| match crate::rview::number_elt(xs, i) {
+                Some(m) if m.is_finite() => {
+                    format!("\"{}\"", rtemis_r8::civil::display(m as i64))
+                }
+                _ => "NA".to_string(),
+            })
+            .collect();
+        Some(format!("r8as_civil({})", vector_text(items, None)))
     } else if sexptype(xs) == SEXPTYPE::REALSXP && plain_vector(xs) && n > 0 {
         let items = (0..n)
             .map(|i| double_text(crate::rview::real_elt(xs, i)))

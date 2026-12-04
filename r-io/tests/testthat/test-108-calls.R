@@ -69,23 +69,4 @@ test_that("the calls that a message of texts writes read back with R's parser", 
     names(call[["Sepal Length"]])[-1L],
     c("<0.1", "gr\u00f6\u00dfe", "a'b")
   )
-  # The declared type that admits infinite values and NaN evaluates to the
-  # type that reads them.
-  e <- expect_error(
-    r8read_table(file_of("x,y", "1,1", "Inf,2")),
-    class = "r8_value_error"
-  )
-  m <- regmatches(
-    conditionMessage(e),
-    regexpr(
-      "type = type_table\\(.*\\)(?=\\.)",
-      conditionMessage(e),
-      perl = TRUE
-    )
-  )
-  t <- eval(str2lang(sub("^type = ", "", m)), asNamespace("R8"))
-  expect_identical(
-    r8read_table(file_of("x,y", "1,1", "Inf,2"), type = t, verbosity = 0L)$x,
-    c(1, Inf)
-  )
 })

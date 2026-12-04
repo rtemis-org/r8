@@ -18,7 +18,8 @@ operations on values. In a rule, \code{val(expr)} is the value of the R
 expression \code{expr}, evaluated once, when \code{rule()} runs, in the environment
 that calls \code{rule()}; a bare name in a rule is a field or a column. The value is
 stored in the rule as a literal: one non-\code{NA} logical, integer, double, string,
-\code{Date}, or \code{POSIXct}, or a vector of them as the right operand of \code{\%in\%}. In a
+\code{Date}, \code{POSIXct}, or \code{r8_civil_datetime}, or a vector of them as the right
+operand of \code{\%in\%}. In a
 declaration of a package, the value is the one the expression has when the
 package is installed.
 }

@@ -683,6 +683,7 @@ impl Compiler<'_> {
                 | (Ty::Number { .. }, Ty::Number { .. })
                 | (Ty::Date, Ty::Date)
                 | (Ty::Posixct, Ty::Posixct)
+                | (Ty::Civil, Ty::Civil)
         );
         if ok {
             self.same_unit(a, b, path, op);
@@ -694,7 +695,7 @@ impl Compiler<'_> {
                     Shape::Operand,
                     format!("`{op}`"),
                     "compares",
-                    "two numbers, two dates, or two date-times",
+                    "two numbers, two dates, two date-times, or two civil date-times",
                 )
                 .found(format!("{} and {}", a.describe(), b.describe()))
                 .hint(elementwise_hint(a, b)),
@@ -910,12 +911,13 @@ impl Compiler<'_> {
             .enumerate()
             .filter(|(i, _)| read_at(*i))
             .map(|(_, (_, t))| t.clone())
-            .find(|t| matches!(t, Ty::Date | Ty::Posixct))
+            .find(|t| matches!(t, Ty::Date | Ty::Posixct | Ty::Civil))
         else {
             return;
         };
         let read = |text: &str| match of {
             Ty::Date => valid_date(text).then(|| Scalar::Date(date_days(text))),
+            Ty::Civil => crate::civil::parse(text).map(Scalar::Civil),
             _ => {
                 // The fraction of a second may be left out.
                 let whole = text
@@ -959,6 +961,11 @@ impl Compiler<'_> {
             if let Some(text) = refused {
                 let (subject, form) = if of == Ty::Date {
                     (format!("a text {met} a date"), "a date, YYYY-MM-DD")
+                } else if of == Ty::Civil {
+                    (
+                        format!("a text {met} a civil date-time"),
+                        "a civil date-time, YYYY-MM-DD HH:MM:SS",
+                    )
                 } else {
                     (
                         format!("a text {met} a date-time"),
@@ -1109,7 +1116,7 @@ impl Compiler<'_> {
             );
         }
         let dates = many
-            && matches!(parts[0].1, Ty::Date | Ty::Posixct)
+            && matches!(parts[0].1, Ty::Date | Ty::Posixct | Ty::Civil)
             && parts.iter().all(|(_, t)| *t == parts[0].1);
         let ty = if matches!(code, Op::N | Op::Count) {
             if code == Op::Count {
@@ -1233,6 +1240,7 @@ impl Compiler<'_> {
             Some(FieldType::Posixct { .. } | FieldType::PosixctOpen { .. }) => {
                 (Ty::Posixct, Kind::DateTime)
             }
+            Some(FieldType::CivilDatetime) => (Ty::Civil, Kind::Civil),
             _ => {
                 let found = match returned {
                     Some(t) => Ty::of(t, None).describe(),
@@ -1245,7 +1253,7 @@ impl Compiler<'_> {
                         Shape::Operand,
                         format!("`{q}()`"),
                         "returns",
-                        "one logical, integer, double, string, date, or date-time, or `type_option()` of one",
+                        "one logical, integer, double, string, date, date-time, or civil date-time, or `type_option()` of one",
                     )
                     .found(found),
                 );
@@ -1364,6 +1372,7 @@ impl Compiler<'_> {
                     | FieldType::Date
                     | FieldType::Posixct { .. }
                     | FieldType::PosixctOpen { .. }
+                    | FieldType::CivilDatetime
             );
             if cells {
                 let before = self.errors.len();
@@ -1673,6 +1682,7 @@ impl Compiler<'_> {
                         | Ty::String
                         | Ty::Date
                         | Ty::Posixct
+                        | Ty::Civil
                         | Ty::Any
                         | Ty::Json
                 ) {
@@ -2113,7 +2123,10 @@ impl Compiler<'_> {
             Op::NonIncreasing | Op::NonDecreasing => {
                 let ok = match &t[0] {
                     Ty::Array(e) => {
-                        matches!(**e, Ty::Number { .. } | Ty::Date | Ty::Posixct | Ty::Any)
+                        matches!(
+                            **e,
+                            Ty::Number { .. } | Ty::Date | Ty::Posixct | Ty::Civil | Ty::Any
+                        )
                     }
                     Ty::Any | Ty::Json => true,
                     _ => false,
@@ -2408,7 +2421,13 @@ pub fn compile_calc(
         }
         if !matches!(
             ty,
-            Ty::Bool | Ty::Number { .. } | Ty::String | Ty::Date | Ty::Posixct | Ty::Any
+            Ty::Bool
+                | Ty::Number { .. }
+                | Ty::String
+                | Ty::Date
+                | Ty::Posixct
+                | Ty::Civil
+                | Ty::Any
         ) {
             c.error(
                 "calc_type",
@@ -2417,7 +2436,7 @@ pub fn compile_calc(
                     Shape::Operand,
                     "a computed column",
                     "holds",
-                    "logicals, numbers, strings, dates, or date-times",
+                    "logicals, numbers, strings, dates, date-times, or civil date-times",
                 )
                 .found(ty.describe()),
             );

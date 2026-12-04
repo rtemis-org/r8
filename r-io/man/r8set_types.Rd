@@ -16,7 +16,7 @@ r8set_types(
   categorical_text_max_levels = NULL,
   categorical_integer_max_levels = NULL,
   keep_text_in = NULL,
-  time_zone = "UTC",
+  time_zone = NULL,
   verbosity = 1L
 )
 }
@@ -38,8 +38,9 @@ of text are read.}
 \code{infer_types = "smart"}, the types and the texts it decided.}
 }
 \value{
-An \link[R8:Raven]{R8::Raven}, whose columns of \code{types} satisfy their types; raises
-\code{r8_value_error} where a text does not read or a column does not satisfy its type.
+An \link[R8:Raven]{R8::Raven}, whose columns of \code{types} store their types; raises
+\code{r8_value_error} where a text does not read or a column does not satisfy its type,
+and \code{r8_argument_error} for a factor of no levels.
 }
 \description{
 \code{r8set_types()} gives the table with each column that \code{types} names converted to

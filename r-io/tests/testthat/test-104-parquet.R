@@ -26,17 +26,25 @@ test_that("a Parquet file of arrow reads as the types it stores", {
   expect_identical(df$f, c("lo", "hi", NA))
   expect_identical(df$i64, c(1L, 2L, NA))
   expect_identical(df$big, c(2^40, 1, 2))
-  ts <- as.POSIXct("2020-01-31 10:00:00", tz = "UTC")
-  expect_identical(df$ts, ts + c(0, NA, 0.5))
-  # A timestamp without a zone is the clock reading of `time_zone`.
-  expect_identical(df$naive[[1L]], ts)
+  # A timestamp adjusted to UTC is an instant whose zone is unset.
+  ts <- .POSIXct(
+    as.numeric(as.POSIXct("2020-01-31 10:00:00", tz = "UTC")),
+    tz = ""
+  )
+  expect_identical(df$ts, .POSIXct(as.numeric(ts) + c(0, NA, 0.5), tz = ""))
+  # A timestamp not adjusted to UTC is a civil date-time, and the clock reading
+  # of `time_zone` where it is given.
+  expect_identical(df$naive[[1L]], R8::r8as_civil("2020-01-31 10:00:00"))
   ny <- r8read_table(
     fixture("arrow_zstd.parquet"),
     t,
     time_zone = "America/New_York",
     verbosity = 0L
   )
-  expect_identical(R8::r8to_data_frame(ny)$naive[[1L]], ts + 5 * 3600)
+  expect_identical(
+    R8::r8to_data_frame(ny)$naive[[1L]],
+    .POSIXct(as.numeric(ts) + 5 * 3600, tz = "America/New_York")
+  )
 })
 
 test_that("a value of another type is reported by its text and recoded", {
@@ -81,7 +89,7 @@ test_that("decimals and clock readings of duckdb read", {
   expect_identical(df$d0, c(7L, NA))
   expect_identical(
     df$ts,
-    as.POSIXct(c("2020-01-01 10:00:00", NA), tz = "UTC")
+    R8::r8as_civil(c("2020-01-01 10:00:00", NA))
   )
 })
 
@@ -125,7 +133,7 @@ test_that("a CSV date-time without an offset is the clock reading of the zone", 
     "2024-06-01 08:15:00",
     "2024-03-10 02:30:00"
   )
-  utc <- r8read_table(f, verbosity = 0L)$at
+  utc <- r8read_table(f, time_zone = "UTC", verbosity = 0L)$at
   expect_identical(
     utc,
     as.POSIXct(c("2024-06-01 08:15:00", "2024-03-10 02:30:00"), tz = "UTC")

@@ -243,7 +243,8 @@ Ops.r8_rule <- function(e1, e2) {
 #' expression `expr`, evaluated once, when `rule()` runs, in the environment
 #' that calls `rule()`; a bare name in a rule is a field or a column. The value is
 #' stored in the rule as a literal: one non-`NA` logical, integer, double, string,
-#' `Date`, or `POSIXct`, or a vector of them as the right operand of `%in%`. In a
+#' `Date`, `POSIXct`, or `r8_civil_datetime`, or a vector of them as the right
+#' operand of `%in%`. In a
 #' declaration of a package, the value is the one the expression has when the
 #' package is installed.
 #'
@@ -530,8 +531,8 @@ col_name <- function(e, env) {
 #' cells of its argument in the rows of each group, or of the table without
 #' `by`; a scalar parameter takes a constant or `val()`; an omitted parameter
 #' takes its constant default, and a default written in R is an error. The
-#' function returns one logical, integer, double, string, date, or date-time,
-#' or `type_option()` of one, and its value has no unit. Each call is checked as a
+#' function returns one logical, integer, double, string, date, date-time, or
+#' civil date-time, or `type_option()` of one, and its value has no unit. Each call is checked as a
 #' direct call: a missing cell for a parameter of `type_vec(T)` is the call's error,
 #' with the group's keys, and a parameter of `type_vec(type_option(T))` receives the
 #' missing cells. A function whose body is [rust()] is called from R8's Rust
@@ -690,6 +691,11 @@ val_value <- function(e, env) {
     ) {
       v <- r8_date_literals(days, inherits(v, "POSIXct"))
     }
+  }
+  # A civil date-time is the text of its reading, which a rule reads against
+  # a column of civil date-times.
+  if (inherits(v, "r8_civil_datetime") && !anyNA(v)) {
+    v <- as.character(v)
   }
   ok <- (is.logical(v) || is.integer(v) || is.double(v) || is.character(v)) &&
     is.null(attr(v, "class", exact = TRUE)) &&

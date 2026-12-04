@@ -1206,7 +1206,8 @@ fn value<'a, A: Access<'a>>(
         | FieldType::Character(_)
         | FieldType::Date
         | FieldType::Posixct { .. }
-        | FieldType::PosixctOpen { .. } => {
+        | FieldType::PosixctOpen { .. }
+        | FieldType::CivilDatetime => {
             line.push(Span::new(scalar_text(ft, x), Role::Scalar));
         }
         FieldType::Raw => {
@@ -1377,7 +1378,8 @@ fn label(line: &mut Vec<Span>, name: &str, role: Role, shape: String) {
 /// The role of the name of the base type `ft`, after rtemislive's column
 /// types: `type_number` for double, `type_integer` for integer,
 /// `type_categorical` for factor, `type_string` for character,
-/// `type_boolean` for logical, `type_datetime` for Date or POSIXct, and
+/// `type_boolean` for logical, `type_datetime` for a date, a date-time, or a
+/// civil date-time, and
 /// `type_other` for every other type.
 fn type_role(ft: &FieldType) -> Role {
     match ft {
@@ -1387,9 +1389,10 @@ fn type_role(ft: &FieldType) -> Role {
         FieldType::Factor { .. } | FieldType::FactorOpen { .. } => Role::TypeCategorical,
         FieldType::Character(_) => Role::TypeString,
         FieldType::Logical => Role::TypeBoolean,
-        FieldType::Date | FieldType::Posixct { .. } | FieldType::PosixctOpen { .. } => {
-            Role::TypeDatetime
-        }
+        FieldType::Date
+        | FieldType::Posixct { .. }
+        | FieldType::PosixctOpen { .. }
+        | FieldType::CivilDatetime => Role::TypeDatetime,
         _ => Role::TypeOther,
     }
 }
@@ -1405,6 +1408,7 @@ fn element_label(ft: &FieldType) -> String {
         FieldType::Raw => "raw".into(),
         FieldType::Date => "Date".into(),
         FieldType::Posixct { .. } | FieldType::PosixctOpen { .. } => "POSIXct".into(),
+        FieldType::CivilDatetime => "civil_datetime".into(),
         FieldType::Factor { .. } | FieldType::FactorOpen { .. } => "factor".into(),
         FieldType::Json => "json".into(),
         FieldType::Named { name } => name.to_string(),
@@ -1462,6 +1466,14 @@ fn head<'a, A: Access<'a>>(element: &FieldType, v: A, n: usize, k: usize) -> Str
                 );
             })
         }
+        FieldType::CivilDatetime => v.each_civil_datetime_in(0, k, |_, r| {
+            shown.push(
+                r.ok()
+                    .flatten()
+                    .map(crate::civil::display)
+                    .unwrap_or_else(na),
+            );
+        }),
         _ => {}
     }
     with_ellipsis(shown, n)
@@ -1498,6 +1510,7 @@ fn scalar_text<'a, A: Access<'a>>(ft: &FieldType, x: A) -> String {
             x.datetime()
                 .map(|m| instant_text(m, zone.as_ref().and_then(|z| z.name())))
         }
+        FieldType::CivilDatetime => x.civil_datetime().map(crate::civil::display),
         _ => return "?".to_string(),
     };
     text.unwrap_or_else(|_| "?".to_string())

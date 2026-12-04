@@ -145,7 +145,8 @@ pub(crate) fn kind_name(kind: &Kind) -> &'static str {
         Kind::Double => "double",
         Kind::Date => "date",
         Kind::DateTime => "date-time",
-        Kind::Factor(_) => "categorical",
+        Kind::Civil => "civil date-time",
+        Kind::Factor { .. } | Kind::FactorOpen { .. } => "categorical",
         Kind::Text | Kind::Infer | Kind::Smart => "text",
     }
 }
@@ -168,6 +169,7 @@ fn value_text(v: &Scalar) -> String {
         Scalar::Text(t) => format!("\"{t}\""),
         Scalar::Date(d) => rtemis_r8::canonical::date_text(i64::from(*d)),
         Scalar::DateTime(m) => rtemis_r8::canonical::datetime_text(*m),
+        Scalar::Civil(m) => rtemis_r8::canonical::civil_datetime_text(*m),
     }
 }
 
@@ -219,8 +221,8 @@ pub struct UnreadRow {
     pub cells: u64,
     /// Its first row, from 1.
     pub first_row: u64,
-    /// The kind of a column of dates or date-times, `"date"` or `"date-time"`, whose
-    /// texts the message states.
+    /// The kind of a column of dates or date-times, `"date"`, `"date-time"`, or
+    /// `"civil date-time"`, whose texts the message states.
     pub form: Option<String>,
 }
 
@@ -313,7 +315,7 @@ pub fn unread_error(
     unread: &[UnreadRow],
     syntax: &dyn rtemis_r8::problem::Syntax,
 ) -> String {
-    use rtemis_r8::diagnostic::call::{Map, Value, call, hole};
+    use rtemis_r8::diagnostic::call::{Map, Value, hole};
     let cells: u64 = unread.iter().map(|u| u.cells).sum();
     let mut lines = vec![format!(
         "`{label}` does not read{}: {} of {}",
@@ -328,50 +330,18 @@ pub fn unread_error(
     }
     if has("date-time") {
         lines.push(
-            "A date-time reads as 2024-01-31 10:00:00 or 2024-01-31 10:00, and with an \
-             offset, 2024-01-31T10:00:00Z or 2024-01-31 10:00:00+01:00."
+            "A date-time reads with an offset, as 2024-01-31T10:00:00Z or \
+             2024-01-31 10:00:00+01:00, and without one, as 2024-01-31 10:00:00 or \
+             2024-01-31 10:00, in the zone of `time_zone`."
                 .to_string(),
         );
     }
-    // An infinite value or NaN is a number that a column whose kind is inferred,
-    // which is finite, does not hold, and a declared type that admits it reads.
-    let non_finite: Vec<&str> = {
-        let mut cols: Vec<&str> = unread
-            .iter()
-            .filter(|u| u.text.as_deref().is_some_and(crate::text::non_finite))
-            .map(|u| u.column.as_str())
-            .collect();
-        cols.dedup();
-        cols
-    };
-    if !non_finite.is_empty() {
-        let mut columns = Map::new();
-        for c in &non_finite {
-            columns.insert(
-                (*c).to_string(),
-                call(
-                    "R8::option",
-                    &[(
-                        "type",
-                        call(
-                            "R8::double",
-                            &[("infinite", Value::Bool(true)), ("nan", Value::Bool(true))],
-                        ),
-                    )],
-                ),
-            );
-        }
-        let declared = call(
-            "R8::table",
-            &[
-                ("columns", Value::Object(columns)),
-                ("open", Value::Bool(true)),
-            ],
+    if has("civil date-time") {
+        lines.push(
+            "A civil date-time reads as 2024-01-31 10:00:00 or 2024-01-31 10:00, \
+             without an offset."
+                .to_string(),
         );
-        lines.push(format!(
-            "A column whose type is inferred is finite; a declared type admits infinite values and NaN: type = {}.",
-            syntax.call(&declared)
-        ));
     }
     lines.push(
         "`recode_in` gives what each text reads as, and `na_strings_in` those that are missing:"
@@ -773,15 +743,11 @@ mod tests {
             "f.csv",
             None,
             3,
-            &[unread("<0.1"), unread("Inf")],
+            &[unread("<0.1"), unread("pending")],
             &rtemis_r8::problem::Neutral,
         );
         assert!(
-            m.contains("type = table(columns = {lab: option(double(infinite = true, nan = true))}, open = true)."),
-            "{m}"
-        );
-        assert!(
-            m.contains("  recode_in = {lab: {\"<0.1\": ?, Inf: ?}}"),
+            m.contains("  recode_in = {lab: {\"<0.1\": ?, pending: ?}}"),
             "{m}"
         );
     }

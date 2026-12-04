@@ -22,7 +22,7 @@ use std::borrow::Cow;
 
 use serde_json::{Map, Value};
 
-use crate::canonical::{date_days, datetime_micros};
+use crate::canonical::{civil_datetime_micros, date_days, datetime_micros};
 use crate::ir::{EnumDef, FieldType, VariantKind};
 use crate::metadata::{ColumnKind, TableMetadata};
 use crate::name::QualifiedName;
@@ -704,6 +704,9 @@ pub trait Access<'a>: Copy + 'a {
     fn date(self) -> Read<i64>;
     /// Microseconds since 1970-01-01T00:00:00Z.
     fn datetime(self) -> Read<i64>;
+    /// Microseconds since the civil reading 1970-01-01T00:00:00 of a
+    /// `type_civil_datetime()` value. spec: R8/class-system#ir-document
+    fn civil_datetime(self) -> Read<i64>;
     /// The zone that the host form of a date-time, or of a sequence of
     /// date-times, states: R's `tzone`, which a vector holds for all its
     /// items. `None` where the form carries no zone of its own, as a JSON
@@ -731,9 +734,9 @@ pub trait Access<'a>: Copy + 'a {
 
     /// The doubles of a sequence held as one array, where the host form has
     /// one; a missing item is R's `NA_real_`, the `NaN` whose low word is
-    /// 1954. Dates held so are days, and date-times seconds, a missing one a
-    /// `NaN`. The validator scans the array and reads items one by one only
-    /// to report a problem.
+    /// 1954. Dates held so are days, date-times seconds, and civil
+    /// date-times microseconds, a missing one a `NaN`. The validator scans
+    /// the array and reads items one by one only to report a problem.
     fn f64_slice(self) -> Option<&'a [f64]> {
         None
     }
@@ -912,6 +915,31 @@ pub trait Access<'a>: Copy + 'a {
         }
     }
 
+    /// Items `0..n` of a sequence of civil date-times.
+    fn each_civil_datetime(self, n: usize, f: impl FnMut(usize, Read<Option<i64>>)) {
+        self.each_civil_datetime_in(0, n, f)
+    }
+
+    /// Items `start..end` of a sequence of `each_civil_datetime`'s kind.
+    fn each_civil_datetime_in(
+        self,
+        start: usize,
+        end: usize,
+        mut f: impl FnMut(usize, Read<Option<i64>>),
+    ) {
+        for i in start..end {
+            let x = self.item(i);
+            f(
+                i,
+                if x.is_absent() {
+                    Ok(None)
+                } else {
+                    x.civil_datetime().map(Some)
+                },
+            );
+        }
+    }
+
     /// How the host form holds the value, where the host holds one value in
     /// more than one form ([`Storage`]): R's whole vectors. `None` for a form
     /// of one storage, such as JSON, and for an item of a sequence, whose
@@ -940,6 +968,14 @@ pub trait Access<'a>: Copy + 'a {
     /// another object, and for a host without such forms, such as JSON.
     /// spec: R8/class-system#validation
     fn host_table(self) -> Option<HostTable> {
+        None
+    }
+
+    /// A value of an R8 table type given for a table field: its type and the
+    /// metadata that it holds, its stored types, facts, and own rules; `None`
+    /// for a host form that is no such value, such as a data frame or JSON.
+    /// spec: R8/class-system#validation
+    fn table_value(self) -> Option<(QualifiedName, Cow<'a, TableMetadata>)> {
         None
     }
 
@@ -1319,6 +1355,23 @@ pub fn valid_posixct(s: &str) -> bool {
     ok && (POSIXCT_MIN..=POSIXCT_MAX).contains(&s)
 }
 
+/// The canonical civil date-time form, `YYYY-MM-DDTHH:MM:SS.ffffff`, within
+/// the domain of `type_civil_datetime()`: the form and the range of
+/// [`valid_posixct()`] without `Z`. spec: R8/class-system#ir-document
+pub fn valid_civil_datetime(s: &str) -> bool {
+    s.len() == 26 && s.is_ascii() && {
+        let mut t = String::with_capacity(27);
+        t.push_str(s);
+        t.push('Z');
+        valid_posixct(&t)
+    }
+}
+
+/// The earliest value of `type_civil_datetime()`.
+pub const CIVIL_DATETIME_MIN: &str = "1827-04-16T00:06:12.629505";
+/// The latest value of `type_civil_datetime()`.
+pub const CIVIL_DATETIME_MAX: &str = "2112-09-17T23:53:47.370495";
+
 /// Canonical base64 (RFC 4648 section 4): the standard alphabet, padding to
 /// a multiple of four, and zero bits after the last character's data.
 pub fn valid_base64(s: &str) -> bool {
@@ -1647,6 +1700,39 @@ impl<'a, N: Node<'a>> JsonOf<N> {
         }
     }
 
+    /// The own rules that a table document holds in `"$rules"`, each in the
+    /// form of the IR, `None` where it holds none. An error, at the rule, is a
+    /// member that is no array or a rule that does not read.
+    /// spec: R8/class-system#table-metadata
+    fn listed_rules(self) -> Read<Option<Vec<crate::ir::RuleDef>>> {
+        let Some(listed) = self.val().and_then(|v| v.get("$rules")) else {
+            return Ok(None);
+        };
+        let n = listed.array_len().ok_or_else(|| {
+            Form::new(
+                "table_form",
+                "`$rules` is an array of rules in the form of the IR",
+            )
+            .at("/$rules")
+        })?;
+        let mut rules = Vec::with_capacity(n);
+        for i in 0..n {
+            let rule = listed
+                .item(i)
+                .ok_or_else(|| Form::new("table_form", "`$rules` is an array of rules"))?
+                .with_value(|v| <crate::ir::RuleDef as serde::Deserialize>::deserialize(v))
+                .map_err(|e| {
+                    Form::new(
+                        "table_form",
+                        format!("rule {} of `$rules` does not read as a rule: {e}", i + 1),
+                    )
+                    .at(format!("/$rules/{i}"))
+                })?;
+            rules.push(rule);
+        }
+        Ok(Some(rules))
+    }
+
     /// The facts that a table document holds for its column `name` in
     /// `"$facts"`.
     fn column_facts(self, name: &str) -> Read<ColumnFacts> {
@@ -1754,6 +1840,20 @@ impl<'a, N: Node<'a> + std::fmt::Debug> Access<'a> for JsonOf<N> {
                 "invalid_posixct",
                 format!(
                     "`{s}` is not a date-time of the form YYYY-MM-DDTHH:MM:SS.ffffffZ from {POSIXCT_MIN} to {POSIXCT_MAX}"
+                ),
+            ))
+        }
+    }
+
+    fn civil_datetime(self) -> Read<i64> {
+        let s = self.string("a civil date-time string")?;
+        if valid_civil_datetime(s) {
+            Ok(civil_datetime_micros(s))
+        } else {
+            Err(Form::new(
+                "invalid_civil_datetime",
+                format!(
+                    "`{s}` is not a civil date-time of the form YYYY-MM-DDTHH:MM:SS.ffffff from {CIVIL_DATETIME_MIN} to {CIVIL_DATETIME_MAX}"
                 ),
             ))
         }
@@ -2148,8 +2248,9 @@ impl<'a, N: Node<'a> + std::fmt::Debug> Access<'a> for JsonOf<N> {
     }
 
     /// The metadata of a document's table: each extra column's type from
-    /// `"$columns"`, stored where it differs from the default of its kind, and
-    /// each column's facts from `"$facts"`. A declared column stores no type:
+    /// `"$columns"`, stored where it differs from the default of its kind,
+    /// each column's facts from `"$facts"`, and the table's own rules from
+    /// `"$rules"`. A declared column stores no type:
     /// the cells of a declared `type_factor_open()` column state its levels,
     /// `{"levels", "codes"}`.
     fn table_metadata<C: crate::ir::Column>(
@@ -2170,7 +2271,11 @@ impl<'a, N: Node<'a> + std::fmt::Debug> Access<'a> for JsonOf<N> {
                 .flatten();
             b.push(ty, facts);
         }
-        Ok(Cow::Owned(b.finish()))
+        let meta = b.finish();
+        Ok(Cow::Owned(match self.listed_rules()? {
+            Some(rules) => meta.with_rules(rules),
+            None => meta,
+        }))
     }
 
     fn column_order(self, extra: &[Cow<'a, str>]) -> Vec<Form> {

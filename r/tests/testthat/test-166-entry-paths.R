@@ -519,6 +519,106 @@ test_that("stored_as_data_frame: a tibble or a data.table given for a table fiel
   )
 })
 
+test_that("stored_as_data_frame: a raven that holds its vectors alone, given for a table field", {
+  type <- type_table(columns = list(a = type_double(), b = type_character()))
+  ok <- data.frame(a = 0, b = "z")
+  expect_paths(
+    field_paths("ep15r", type, r8to_raven(plain_table()), ok),
+    fields_expect("stored_as_data_frame", "silent"),
+    plain_table()
+  )
+  # A column type that the field declares, and a factor's type, which its
+  # vector states, are no more than the data frame keeps.
+  bounded <- type_table(
+    columns = list(a = type_double(min = 0), b = type_character())
+  )
+  typed <- r8to_raven(plain_table(), types = list(a = type_double(min = 0)))
+  expect_paths(
+    field_paths("ep15b", bounded, typed, ok),
+    fields_expect("stored_as_data_frame", "silent"),
+    plain_table()
+  )
+  levels <- data.frame(f = factor(c("a", "b")))
+  expect_paths(
+    field_paths(
+      "ep15f",
+      type_table(columns = list(f = type_factor(levels = c("a", "b")))),
+      r8to_raven(levels),
+      data.frame(f = factor("a", levels = c("a", "b")))
+    ),
+    fields_expect("stored_as_data_frame", "silent"),
+    levels
+  )
+  S <- declare_in("ep15m2", new_struct("S", fields = list(t = type)))
+  expect_identical(
+    conversion_lines(S(t = r8to_raven(plain_table())))$lines,
+    "  `t`: a raven stored as a data frame [stored_as_data_frame]"
+  )
+})
+
+test_that("table_field_metadata, table_field_type: a table value that holds more than its vectors, given for a table field", {
+  type <- type_table(columns = list(a = type_double(), b = type_character()))
+  ok <- data.frame(a = 0, b = "z")
+  ruled <- r8to_raven(plain_table(), rules = list(rule(a > 0)))
+  typed <- r8to_raven(plain_table(), types = list(a = type_double(min = 0)))
+  given <- list(ruled = ruled, typed = typed)
+  for (k in names(given)) {
+    expect_paths(
+      field_paths(paste0("ep15", k), type, given[[k]], ok),
+      fields_expect("refused:table_field_metadata"),
+      NULL
+    )
+  }
+  Tb <- declare_in(
+    "ep15n",
+    new_table_type(
+      "Tb",
+      columns = list(a = type_double(), b = type_character())
+    )
+  )
+  expect_paths(
+    field_paths("ep15v", type, Tb(a = c(1, 2, 3), b = c("x", "y", "x")), ok),
+    fields_expect("refused:table_field_type"),
+    NULL
+  )
+  S <- declare_in("ep15m3", new_struct("S", fields = list(t = type)))
+  e <- tryCatch(S(t = ruled), error = identity)
+  expect_match(
+    conditionMessage(e),
+    "holds a rule, which a data frame of its columns does not keep; give `r8to_data_frame(x)`, or declare the field as a table type that states it",
+    fixed = TRUE
+  )
+  Labs <- declare_in(
+    "ep15l",
+    new_table_type(
+      "Labs",
+      columns = list(
+        sbp = type_double(min = 0),
+        dbp = column(type_double(min = 0), unit = "mm[Hg]")
+      )
+    )
+  )
+  pressures <- type_table(
+    columns = list(sbp = type_double(), dbp = type_double())
+  )
+  P <- declare_in("ep15p", new_struct("P", fields = list(t = pressures)))
+  e <- tryCatch(
+    P(t = r8to_raven(Labs(sbp = c(120, 135), dbp = c(80, 85)))),
+    error = identity
+  )
+  expect_match(
+    conditionMessage(e),
+    "holds the facts of a column (`dbp`) and the types of 2 columns (`sbp`, `dbp`), which",
+    fixed = TRUE
+  )
+  e <- tryCatch(S(t = Tb(a = 1, b = "x")), error = identity)
+  expect_match(
+    conditionMessage(e),
+    "a value of the table type `ep15n::Tb` is given for a table field",
+    fixed = TRUE
+  )
+})
+
 test_that("r_attributes: an attribute or a class of no table, given for a table field", {
   type <- type_table(columns = list(a = type_double(), b = type_character()))
   ok <- data.frame(a = 0, b = "z")

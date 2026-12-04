@@ -32,7 +32,8 @@ use crate::access::ColumnFacts;
 use crate::ir::{DoubleType, FieldType, RuleDef, TableDef};
 
 /// The kind of a table column's cells, as a host holds them: a logical, an
-/// integer, a double, a text, a date, a date-time, or a factor vector.
+/// integer, a double, a text, a date, a date-time, a civil date-time, or a
+/// factor vector.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ColumnKind {
     /// Logical values.
@@ -47,6 +48,8 @@ pub enum ColumnKind {
     Date,
     /// Date-time instants.
     DateTime,
+    /// Civil date-times.
+    CivilDatetime,
     /// A factor.
     Factor {
         /// An ordered factor.
@@ -69,6 +72,7 @@ impl ColumnKind {
             FieldType::Character(_) => ColumnKind::Character,
             FieldType::Date => ColumnKind::Date,
             FieldType::Posixct { .. } | FieldType::PosixctOpen { .. } => ColumnKind::DateTime,
+            FieldType::CivilDatetime => ColumnKind::CivilDatetime,
             FieldType::Factor { ordered, .. } | FieldType::FactorOpen { ordered } => {
                 ColumnKind::Factor { ordered: *ordered }
             }
@@ -78,9 +82,9 @@ impl ColumnKind {
 
     /// The type of a column of this kind that stores none, R's own type of
     /// the kind: `type_option()` of a logical, an integer, a double that
-    /// admits infinite values and NaN, a text of any value, a date, or a
-    /// date-time of an unset zone. `None` for a factor, whose type states
-    /// its levels and is stored.
+    /// admits infinite values and NaN, a text of any value, a date, a
+    /// date-time of an unset zone, or a civil date-time. `None` for a factor,
+    /// whose type states its levels and is stored.
     pub fn default_type(self) -> Option<FieldType> {
         let base = match self {
             ColumnKind::Logical => FieldType::Logical,
@@ -96,11 +100,26 @@ impl ColumnKind {
                 zone: None,
                 round_to_microsecond: false,
             },
+            ColumnKind::CivilDatetime => FieldType::CivilDatetime,
             ColumnKind::Factor { .. } => return None,
         };
         Some(FieldType::Option {
             inner: Box::new(base),
         })
+    }
+
+    /// Whether a type of this kind, given for a column whose cells are of
+    /// the kind `held`, admits them: the same kind, a factor of either order,
+    /// or numbers in the other storage, integers for doubles or doubles for
+    /// integers, which the check of the cells converts.
+    /// spec: R8/class-system#table-metadata
+    pub fn admits_given(self, held: ColumnKind) -> bool {
+        use ColumnKind::{Double, Factor, Integer};
+        self == held
+            || matches!(
+                (self, held),
+                (Factor { .. }, Factor { .. }) | (Integer, Double) | (Double, Integer)
+            )
     }
 
     /// The kind in words, after an article: `a factor`, `an integer`.
@@ -112,6 +131,7 @@ impl ColumnKind {
             ColumnKind::Character => "a character",
             ColumnKind::Date => "a date",
             ColumnKind::DateTime => "a date-time",
+            ColumnKind::CivilDatetime => "a civil date-time",
             ColumnKind::Factor { ordered: false } => "a factor",
             ColumnKind::Factor { ordered: true } => "an ordered factor",
         }
@@ -124,6 +144,112 @@ pub fn is_default(ty: &FieldType) -> bool {
     ColumnKind::of(ty)
         .and_then(ColumnKind::default_type)
         .is_some_and(|d| d == *ty)
+}
+
+/// The difference between the type `ty` that a table's metadata or its
+/// type's declaration gives the column `column`, `None` for a column that
+/// stores none and takes the default of its vector's kind, and what the
+/// column's vector states of it, in a table value read from a stream: the
+/// vector's kind `kind`, `None` for an object that is no column, a factor's
+/// levels `levels` in order, and a date-time's zone `zone`, `None` where
+/// unset. The kinds whose vectors state a part of their type, a factor and a
+/// date-time, are compared, each against any other kind; a vector of numbers,
+/// texts, or logicals states its storage alone, which `r8validate()` checks
+/// with the cells. A factor's column stores its type, so a factor vector in a
+/// column that stores none differs. `None` where the two agree.
+/// spec: R8/class-system#table-metadata
+pub fn saved_column_difference(
+    column: &str,
+    ty: Option<&FieldType>,
+    kind: Option<ColumnKind>,
+    levels: &[&str],
+    zone: Option<&str>,
+) -> Option<String> {
+    let name = format!("column `{column}`");
+    let Some(kind) = kind else {
+        return Some(match ty.and_then(ColumnKind::of) {
+            Some(want) => format!(
+                "{name} holds an object that is no column vector, and its type is {}",
+                want.noun()
+            ),
+            None => format!("{name} holds an object that is no column vector"),
+        });
+    };
+    let default;
+    let ty = match ty {
+        Some(ty) => ty,
+        None => match kind.default_type() {
+            Some(d) => {
+                default = d;
+                &default
+            }
+            None => {
+                return Some(format!(
+                    "{name} holds {} vector, and the table stores no type for it",
+                    kind.noun()
+                ));
+            }
+        },
+    };
+    let want = ColumnKind::of(ty)?;
+    let states = |k: ColumnKind| matches!(k, ColumnKind::Factor { .. } | ColumnKind::DateTime);
+    if !states(want) && !states(kind) {
+        return None;
+    }
+    if want != kind {
+        return Some(format!(
+            "{name} holds {} vector, and its type is {}",
+            kind.noun(),
+            want.noun()
+        ));
+    }
+    let lit = |t: &str| {
+        crate::problem::Syntax::lit(
+            &crate::problem::Neutral,
+            &crate::problem::Lit::Str(t.to_string()),
+        )
+    };
+    let listed = |all: &[&str], ordered: bool| {
+        let (shown, total) = crate::problem::listed(all);
+        let shown: Vec<crate::problem::Lit> = shown
+            .iter()
+            .map(|l| crate::problem::Lit::Str(l.to_string()))
+            .collect();
+        crate::problem::levels_text(&shown, total, ordered, &|x| {
+            crate::problem::Syntax::lit(&crate::problem::Neutral, x)
+        })
+    };
+    let inner = match ty {
+        FieldType::Option { inner } => inner,
+        other => other,
+    };
+    match inner {
+        FieldType::Factor {
+            levels: declared,
+            ordered,
+        } if declared.len() != levels.len()
+            || declared.iter().zip(levels).any(|(a, b)| **a != **b) =>
+        {
+            let declared: Vec<&str> = declared.iter().map(|l| &**l).collect();
+            Some(format!(
+                "{name} holds a factor of the levels {}, and its type is a factor of the levels {}",
+                listed(levels, *ordered),
+                listed(&declared, *ordered)
+            ))
+        }
+        FieldType::Posixct { zone: stated, .. } if stated.as_deref() != zone => {
+            let text = |z: Option<&str>| match z {
+                Some(z) => format!("in the zone {}", lit(z)),
+                None => "whose zone is unset".to_string(),
+            };
+            Some(format!(
+                "{name} holds date-times {}, and its type is a date-time {}",
+                text(zone),
+                text(stated.as_deref())
+            ))
+        }
+        _ => None,
+    }
 }
 
 /// A column of a table's metadata made from another table's
@@ -313,7 +439,10 @@ impl TableMetadata {
             })
             .collect();
         for r in self.rules() {
-            if !rules.contains(r) {
+            if !rules
+                .iter()
+                .any(|t| crate::hash::same_rules(std::slice::from_ref(t), std::slice::from_ref(r)))
+            {
                 rules.push(r.clone());
             }
         }
@@ -628,6 +757,25 @@ impl Builder {
         }
     }
 
+    /// Adds the next column, of the type `ty` given for cells of the kind
+    /// `held`, as [`Builder::push`] does, except that a type that does not
+    /// admit the cells ([`ColumnKind::admits_given`]) is stored as given, the
+    /// default of its kind included, so that the check of the column refuses
+    /// it (`column_type`) where the default would admit the cells as the
+    /// default of their own kind. spec: R8/class-system#table-metadata
+    pub fn push_given(&mut self, ty: FieldType, held: Option<ColumnKind>, facts: ColumnFacts) {
+        let refused = held
+            .zip(ColumnKind::of(&ty))
+            .is_some_and(|(h, k)| !k.admits_given(h));
+        if refused {
+            let i = self.stored.len();
+            self.push(None, facts);
+            self.stored[i] = Some(ty);
+        } else {
+            self.push(Some(ty), facts);
+        }
+    }
+
     /// The metadata of the columns added, the distinct types in the order of
     /// their encoded bytes.
     pub fn finish(self) -> TableMetadata {
@@ -925,6 +1073,46 @@ mod tests {
     }
 
     #[test]
+    fn a_type_given_for_cells_of_another_kind_is_stored_as_given() {
+        let r_logical = ColumnKind::Logical.default_type().unwrap();
+        let r_double = ColumnKind::Double.default_type().unwrap();
+        let mut b = TableMetadata::builder(4);
+        // The default of the cells' own kind, and of numbers in the other
+        // storage, stores nothing.
+        b.push_given(
+            r_double.clone(),
+            Some(ColumnKind::Double),
+            ColumnFacts::default(),
+        );
+        b.push_given(
+            r_double.clone(),
+            Some(ColumnKind::Integer),
+            ColumnFacts::default(),
+        );
+        // The default of another kind is kept, for the check to refuse.
+        b.push_given(
+            r_logical.clone(),
+            Some(ColumnKind::Double),
+            ColumnFacts::default(),
+        );
+        b.push_given(
+            ColumnKind::DateTime.default_type().unwrap(),
+            Some(ColumnKind::CivilDatetime),
+            ColumnFacts::default(),
+        );
+        let m = b.finish();
+        assert_eq!(m.stored(0), None);
+        assert_eq!(m.stored(1), None);
+        assert_eq!(m.stored(2), Some(&r_logical));
+        assert!(m.stored(3).is_some());
+        assert!(
+            ColumnKind::Factor { ordered: true }
+                .admits_given(ColumnKind::Factor { ordered: false })
+        );
+        assert!(!ColumnKind::Date.admits_given(ColumnKind::Double));
+    }
+
+    #[test]
     fn the_default_of_each_kind() {
         let opt = |t: FieldType| FieldType::Option { inner: Box::new(t) };
         assert_eq!(
@@ -950,5 +1138,113 @@ mod tests {
             Some(ColumnKind::Factor { ordered: true })
         );
         assert_eq!(ColumnKind::of(&FieldType::Raw), None);
+    }
+
+    #[test]
+    fn a_saved_column_states_its_factor_and_zone() {
+        let f = factor(&["u", "v"], false);
+        let unordered = ColumnKind::Factor { ordered: false };
+        assert_eq!(
+            saved_column_difference("f", Some(&f), Some(unordered), &["u", "v"], None),
+            None
+        );
+        assert_eq!(
+            saved_column_difference("f", Some(&f), Some(unordered), &["w", "v"], None).as_deref(),
+            Some(
+                "column `f` holds a factor of the levels \"w\", \"v\", and its type is a factor of the levels \"u\", \"v\""
+            )
+        );
+        assert_eq!(
+            saved_column_difference(
+                "f",
+                Some(&f),
+                Some(ColumnKind::Factor { ordered: true }),
+                &["u", "v"],
+                None
+            )
+            .as_deref(),
+            Some("column `f` holds an ordered factor vector, and its type is a factor")
+        );
+        assert_eq!(
+            saved_column_difference("f", Some(&f), Some(ColumnKind::Integer), &[], None).as_deref(),
+            Some("column `f` holds an integer vector, and its type is a factor")
+        );
+        let utc = FieldType::Option {
+            inner: Box::new(FieldType::Posixct {
+                zone: Some("UTC".into()),
+                round_to_microsecond: false,
+            }),
+        };
+        assert_eq!(
+            saved_column_difference(
+                "t",
+                Some(&utc),
+                Some(ColumnKind::DateTime),
+                &[],
+                Some("UTC")
+            ),
+            None
+        );
+        assert_eq!(
+            saved_column_difference("t", Some(&utc), Some(ColumnKind::DateTime), &[], None)
+                .as_deref(),
+            Some(
+                "column `t` holds date-times whose zone is unset, and its type is a date-time in the zone \"UTC\""
+            )
+        );
+        let open = FieldType::PosixctOpen {
+            round_to_microsecond: false,
+        };
+        assert_eq!(
+            saved_column_difference(
+                "t",
+                Some(&open),
+                Some(ColumnKind::DateTime),
+                &[],
+                Some("EST")
+            ),
+            None
+        );
+        assert_eq!(
+            saved_column_difference("f", None, Some(unordered), &["u"], None).as_deref(),
+            Some("column `f` holds a factor vector, and the table stores no type for it")
+        );
+        assert_eq!(
+            saved_column_difference("t", None, Some(ColumnKind::DateTime), &[], None),
+            None
+        );
+        assert_eq!(
+            saved_column_difference("t", None, Some(ColumnKind::DateTime), &[], Some("UTC"))
+                .as_deref(),
+            Some(
+                "column `t` holds date-times in the zone \"UTC\", and its type is a date-time whose zone is unset"
+            )
+        );
+        assert_eq!(
+            saved_column_difference("f", Some(&f), None, &[], None).as_deref(),
+            Some("column `f` holds an object that is no column vector, and its type is a factor")
+        );
+        // A vector of numbers states its storage alone.
+        assert_eq!(
+            saved_column_difference(
+                "a",
+                Some(&double(0.0)),
+                Some(ColumnKind::Integer),
+                &[],
+                None
+            ),
+            None
+        );
+        assert_eq!(
+            saved_column_difference(
+                "a",
+                Some(&double(0.0)),
+                Some(ColumnKind::DateTime),
+                &[],
+                None
+            )
+            .as_deref(),
+            Some("column `a` holds a date-time vector, and its type is a double")
+        );
     }
 }

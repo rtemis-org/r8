@@ -14,6 +14,8 @@ corpus_kind <- function(x) {
     "date"
   } else if (inherits(x, "POSIXct")) {
     "posixct"
+  } else if (inherits(x, "r8_civil_datetime")) {
+    "civil_datetime"
   } else if (is.logical(x)) {
     "logical"
   } else if (is.integer(x)) {
@@ -32,6 +34,25 @@ corpus_cells <- function(x) {
     format(x)
   } else if (inherits(x, "POSIXct")) {
     format(x, "%Y-%m-%dT%H:%M:%SZ", tz = "UTC")
+  } else if (inherits(x, "r8_civil_datetime")) {
+    # `2026-01-31T10:00:00.000000`, from the whole microseconds.
+    micros <- unclass(x)
+    seconds <- floor(micros / 1e6)
+    text <- sprintf(
+      "%s.%06d",
+      format(.POSIXct(seconds, tz = "UTC"), "%Y-%m-%dT%H:%M:%S"),
+      as.integer(micros - seconds * 1e6)
+    )
+    text[is.na(micros)] <- NA_character_
+    text
+  } else if (is.double(x)) {
+    # A double that is not finite is written as its text: "NaN", "Infinity", or
+    # "-Infinity".
+    out <- as.list(x)
+    out[is.nan(x)] <- list("NaN")
+    out[x %in% Inf] <- list("Infinity")
+    out[x %in% -Inf] <- list("-Infinity")
+    return(lapply(out, function(v) if (is.numeric(v) && is.na(v)) NULL else v))
   } else {
     x
   }
@@ -39,8 +60,15 @@ corpus_cells <- function(x) {
 } # /R8.io::corpus_cells
 
 corpus_type <- function(kind) {
+  # `{"factor": [levels]}`, or `{"factor": null}` for the open factor, each with
+  # `"ordered": true` for an ordered one.
   if (is.list(kind)) {
-    return(R8::type_factor(unlist(kind[["factor"]])))
+    ordered <- isTRUE(kind[["ordered"]])
+    levels <- kind[["factor"]]
+    if (is.null(levels)) {
+      return(R8::type_factor_open(ordered = ordered))
+    }
+    return(R8::type_factor(unlist(levels), ordered = ordered))
   }
   switch(
     kind,
@@ -49,6 +77,7 @@ corpus_type <- function(kind) {
     double = R8::type_double(),
     date = R8::type_date(),
     posixct = R8::type_posixct(),
+    civil_datetime = R8::type_civil_datetime(),
     R8::type_character()
   )
 } # /R8.io::corpus_type
@@ -108,7 +137,7 @@ run_read_case <- function(case) {
       NULL,
       o[["delimiter"]],
       NULL,
-      o[["time_zone"]] %||% "UTC",
+      o[["time_zone"]],
       limit = 1000L,
       keep_text_in = as.character(unlist(o[["keep_text_in"]])),
       na_quoted = o[["na_quoted"]] %||% TRUE
@@ -156,6 +185,7 @@ run_read_case <- function(case) {
     out <- list(kind = corpus_kind(x), cells = corpus_cells(x))
     if (is.factor(x)) {
       out[["levels"]] <- as.list(levels(x))
+      out[["ordered"]] <- is.ordered(x)
     }
     out
   })
@@ -163,6 +193,7 @@ run_read_case <- function(case) {
     out <- list(kind = c[["kind"]], cells = c[["cells"]])
     if (!is.null(c[["levels"]])) {
       out[["levels"]] <- c[["levels"]]
+      out[["ordered"]] <- isTRUE(c[["ordered"]])
     }
     out
   })
@@ -191,6 +222,7 @@ run_read_case <- function(case) {
             unlist(got[[k]][["levels"]]),
             unlist(want[[k]][["levels"]])
           ) &&
+          identical(got[[k]][["ordered"]], want[[k]][["ordered"]]) &&
           same_cells(got[[k]][["cells"]], want[[k]][["cells"]])
       },
       NA
@@ -278,5 +310,5 @@ test_that("the read cases of the conformance corpus pass", {
       n <- n + 1L
     }
   }
-  expect_gte(n, 22L)
+  expect_gte(n, 25L)
 })

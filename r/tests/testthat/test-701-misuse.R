@@ -371,3 +371,34 @@ scenario(
     expect_identical(as.numeric(logged), as.numeric(new_york))
   }
 )
+
+scenario(
+  "F27",
+  "a saved table whose levels or zone were edited does not load",
+  situation = "A user saves a raven of visits whose `arm` is a factor of the levels placebo and drug and whose `seen` is in UTC; the file is later edited, or written by code that changed the vectors' attributes without the table's types.",
+  risk = "The table loads with levels in another order, or with times in another zone, while its types state the original ones, so a model fitted on it predicts with other codes, or a later write is checked against a type other than the one the vectors hold.",
+  result = "readRDS() refuses the value and names the column, what its vector holds, and what its type states. The cells are not read at the load; r8validate() checks them against the stored types and the rules.",
+  code = {
+    visits <- r8to_raven(data.frame(
+      arm = factor(c("placebo", "drug"), levels = c("placebo", "drug")),
+      seen = .POSIXct(c(0, 86400), tz = "UTC")
+    ))
+    text <- rawToChar(serialize(visits, NULL, ascii = TRUE))
+    # Each level is its flags, its length, and its text.
+    swapped <- sub(
+      "\n7\nplacebo\n([0-9]+)\n4\ndrug\n",
+      "\n4\ndrug\n\\1\n7\nplacebo\n",
+      text
+    )
+    expect_false(identical(swapped, text))
+    expect_error(
+      unserialize(charToRaw(swapped)),
+      paste0(
+        "column `arm` holds a factor of the levels \"drug\", \"placebo\", ",
+        "and its type is a factor of the levels \"placebo\", \"drug\""
+      ),
+      fixed = TRUE
+    )
+    expect_true(r8equal(unserialize(charToRaw(text)), visits))
+  }
+)

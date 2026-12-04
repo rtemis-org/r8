@@ -153,6 +153,10 @@ impl Writer<'_> {
                 "format": "date-time",
                 "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{6}Z$"
             }),
+            FieldType::CivilDatetime => json!({
+                "type": "string",
+                "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{6}$"
+            }),
             FieldType::Factor { levels, .. } => self.factor(Some(levels), false),
             FieldType::FactorOpen { .. } => self.factor(None, false),
             FieldType::Matrix {
@@ -488,6 +492,12 @@ impl Writer<'_> {
                         );
                         p.insert("$facts".into(), json!({"type": "object"}));
                     }
+                    // The value's own rules, each in the form of the IR.
+                    // spec: R8/class-system#table-metadata
+                    p.insert(
+                        "$rules".into(),
+                        json!({"type": "array", "items": {"type": "object", "required": ["invariant"]}}),
+                    );
                     for (k, v) in extra {
                         p.insert((*k).into(), v.clone());
                     }

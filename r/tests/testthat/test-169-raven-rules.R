@@ -222,6 +222,111 @@ test_that("r8rules() refuses a value that is no R8 table", {
   expect_error(r8rules(rule(a > 0)), class = "r8_error_not_r8_table")
 })
 
+test_that("equality and the hash compare a raven's rules by their canonical text, in order", {
+  bp <- pressures()
+  plain <- r8set_rules(bp, list())
+  expect_false(r8equal(bp, plain))
+  expect_false(identical(r8hash(bp), r8hash(plain)))
+  # `10` and `10L` are one number in a rule's canonical text.
+  x <- data.frame(x = 1:3)
+  a <- r8to_raven(x, rules = list(rule(x < 10)))
+  b <- r8to_raven(x, rules = list(rule(x < 10L)))
+  expect_true(r8equal(a, b))
+  expect_identical(r8hash(a), r8hash(b))
+  expect_identical(nrow(rbind(a, b)), 6L)
+  # The order of the rules and each rule's message are part of the value.
+  above <- rule(x > 0)
+  below <- rule(x < 10)
+  ab <- r8to_raven(x, rules = list(above, below))
+  ba <- r8to_raven(x, rules = list(below, above))
+  expect_false(r8equal(ab, ba))
+  expect_false(identical(r8hash(ab), r8hash(ba)))
+  said <- r8to_raven(x, rules = list(rule(x < 10, message = "x is below 10.")))
+  expect_false(r8equal(a, said))
+  expect_false(identical(r8hash(a), r8hash(said)))
+})
+
+test_that("a document holds a raven's rules in the form of the IR, and a read checks them", {
+  bp <- pressures()
+  json <- r8to_json(bp)
+  expect_match(
+    json,
+    paste0(
+      '"$rules":[{"id":"PRESSURES","invariant":{"<":[{"var":"dbp"},',
+      '{"var":"sbp"}]},"message":"dbp is below sbp."}]'
+    ),
+    fixed = TRUE
+  )
+  back <- r8from_json(R8::Raven, json)
+  expect_identical(rule_ids(back), "PRESSURES")
+  expect_true(r8equal(back, bp))
+  expect_identical(r8hash(back), r8hash(bp))
+  expect_no_match(r8to_json(r8set_rules(bp, list())), "$rules", fixed = TRUE)
+  # A row that a rule refuses is reported at its cells.
+  e <- expect_error(
+    r8from_json(
+      R8::Raven,
+      sub("[80,85,90]", "[80,140,90]", json, fixed = TRUE)
+    ),
+    class = "r8_error_value_problems"
+  )
+  expect_identical(codes(e), "rule_violation")
+  expect_identical(e$problems$path, "/dbp/1")
+  # A rule that does not compile, a repeated rule, and a rule that does not
+  # decode are reported at the rule.
+  e <- expect_error(
+    r8from_json(
+      R8::Raven,
+      sub('{"var":"sbp"}', '{"var":"pulse"}', json, fixed = TRUE)
+    ),
+    class = "r8_error_value_problems"
+  )
+  expect_identical(codes(e), "rule_field")
+  expect_identical(e$problems$path, "/$rules/0")
+  expect_match(conditionMessage(e), "1 invalid rule.", fixed = TRUE)
+  repeated <- sub(
+    '"$rules":[',
+    '"$rules":[{"id":"PRESSURES","invariant":{"<":[{"var":"dbp"},{"var":"sbp"}]}},',
+    json,
+    fixed = TRUE
+  )
+  e <- expect_error(
+    r8from_json(R8::Raven, repeated),
+    class = "r8_error_value_problems"
+  )
+  expect_identical(codes(e), "duplicate_rule")
+  expect_identical(e$problems$path, "/$rules/1")
+  e <- expect_error(
+    r8from_json(
+      R8::Raven,
+      sub('"invariant"', '"invariant_"', json, fixed = TRUE)
+    ),
+    class = "r8_error_value_problems"
+  )
+  expect_identical(codes(e), "table_form")
+  expect_identical(e$problems$path, "/$rules/0")
+})
+
+test_that("a document's table field holds no rules", {
+  S <- declare_in(
+    "rules_field",
+    new_struct(
+      "S",
+      fields = list(d = type_table(columns = list(sbp = type_double())))
+    )
+  )
+  json <- r8to_json(S(d = data.frame(sbp = c(120, 135))))
+  ruled <- sub(
+    '"$length":2',
+    '"$length":2,"$rules":[{"invariant":{">":[{"var":"sbp"},0]}}]',
+    json,
+    fixed = TRUE
+  )
+  e <- expect_error(r8from_json(S, ruled), class = "r8_error_value_problems")
+  expect_identical(codes(e), "table_form")
+  expect_identical(e$problems$path, "/d/$rules")
+})
+
 test_that("each write checks the rows against the raven's rules", {
   bp <- pressures()
   e <- refused(bp, bp$dbp <- c(80, 140, 90))
@@ -576,5 +681,59 @@ scenario(
     expect_identical(r8columns(r)$unit, c(NA, "mm[Hg]"))
     expect_identical(rule_ids(r8to_raven(r8to_data_frame(v))), character())
     expect_identical(rule_ids(r8set_rules(r, list())), character())
+  }
+)
+
+scenario(
+  "F28",
+  "a raven's rules travel with it through a document, and a copy without them differs",
+  situation = "A user writes a raven of blood pressures with its rule to a JSON document for a colleague, and compares it with an earlier copy that has no rule, by r8equal() and r8hash().",
+  risk = "The document drops the rule, so the colleague's copy accepts a swapped pressure; or equality and the hash call the two copies the same, and a cache keyed by the hash returns the copy without the rule.",
+  result = "The document holds the rule in `$rules`, and its read gives a raven with the rule, equal to the raven written and of the same hash. The copy without the rule is unequal and hashes differently, and a document whose rows break its rule is refused at the row.",
+  code = {
+    bp <- pressures()
+    back <- r8from_json(R8::Raven, r8to_json(bp))
+    expect_identical(rule_ids(back), "PRESSURES")
+    expect_identical(r8hash(back), r8hash(bp))
+    earlier <- r8set_rules(bp, list())
+    expect_false(r8equal(bp, earlier))
+    expect_false(identical(r8hash(bp), r8hash(earlier)))
+    swapped <- sub("[80,85,90]", "[80,140,90]", r8to_json(bp), fixed = TRUE)
+    e <- expect_error(
+      r8from_json(R8::Raven, swapped),
+      class = "r8_error_value_problems"
+    )
+    expect_identical(codes(e), "rule_violation")
+  }
+)
+
+scenario(
+  "F29",
+  "a raven with rules given for a table field is refused, not stripped",
+  situation = "A user stores a raven of blood pressures with its rule in a struct's field declared as type_table() of the two columns.",
+  risk = "The field stores a data frame of the columns without the rule, and a later write of a swapped pressure into the field is accepted.",
+  result = "The construction is refused, naming the rule that a data frame does not keep, and suggests r8to_data_frame(x) or a field declared as a table type that states the rule. A raven of the columns alone is stored as a data frame, with a message.",
+  code = {
+    Visit <- declare_in(
+      "f29",
+      new_struct(
+        "Visit",
+        fields = list(
+          bp = type_table(
+            columns = list(
+              sbp = type_double(),
+              dbp = type_double(),
+              arm = type_factor(levels = c("a", "b"))
+            )
+          )
+        )
+      )
+    )
+    bp <- pressures()
+    e <- expect_error(Visit(bp = bp), class = "r8_error_value_problems")
+    expect_identical(codes(e), "table_field_metadata")
+    expect_match(conditionMessage(e), "r8to_data_frame(x)", fixed = TRUE)
+    v <- converted(Visit(bp = r8set_rules(bp, list())))
+    expect_identical(class(v$bp), "data.frame")
   }
 )

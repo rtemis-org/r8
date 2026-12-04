@@ -68,6 +68,23 @@ pub(crate) fn check_field_access<'a, A: Access<'a>>(
     rtemis_r8::validate::check_field_access(value, ty, lookup, cache, options)
 }
 
+/// [`rtemis_r8::validate::check_table_access`], or no problem and no change
+/// in a build without checks.
+pub(crate) fn check_table_access<'a, A: Access<'a>, C: rtemis_r8::ir::Column>(
+    value: A,
+    columns: &[C],
+    open: bool,
+    rules: &[rtemis_r8::ir::RuleDef],
+    lookup: &dyn TypeLookup,
+    cache: &mut RuleCache,
+    options: Options,
+) -> Checked {
+    if cfg!(feature = "unchecked") {
+        return Checked::default();
+    }
+    rtemis_r8::validate::check_table_access(value, columns, open, rules, lookup, cache, options)
+}
+
 /// [`rtemis_r8::validate::check_own_rules`], or no problem in a build without
 /// checks.
 pub(crate) fn check_own_rules<'a, A: Access<'a>, C: rtemis_r8::ir::Column>(

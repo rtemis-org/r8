@@ -45,6 +45,7 @@ Collate:
     'function.R'
     'call.R'
     'check.R'
+    'civil.R'
     'conform.R'
     'declare.R'
     'dispatch.R'

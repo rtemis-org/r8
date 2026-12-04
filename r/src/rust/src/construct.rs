@@ -247,6 +247,9 @@ fn atomic_ok(x: SEXP, inner: &FieldType, extra: usize) -> bool {
         FieldType::Double(_) => t == SEXPTYPE::REALSXP && n == extra,
         FieldType::Character(_) => t == SEXPTYPE::STRSXP && n == extra,
         FieldType::Date => t == SEXPTYPE::REALSXP && class_is(x, &["Date"]) && n == extra + 1,
+        FieldType::CivilDatetime => {
+            t == SEXPTYPE::REALSXP && class_is(x, &["r8_civil_datetime"]) && n == extra + 1
+        }
         // A stated zone is the vector's `tzone`; an unset zone is `""` or no
         // `tzone`, kept as given; an open declaration keeps the vector's zone,
         // whichever it is. spec: R8/class-system#values-in-r
@@ -278,7 +281,7 @@ fn elements_ok(x: SEXP, inner: &FieldType) -> bool {
     match inner {
         FieldType::Logical => t == SEXPTYPE::LGLSXP,
         FieldType::Integer(_) => t == SEXPTYPE::INTSXP,
-        FieldType::Double(_) | FieldType::Date => t == SEXPTYPE::REALSXP,
+        FieldType::Double(_) | FieldType::Date | FieldType::CivilDatetime => t == SEXPTYPE::REALSXP,
         FieldType::Character(_) => t == SEXPTYPE::STRSXP,
         FieldType::Posixct { .. } | FieldType::PosixctOpen { .. } => {
             t == SEXPTYPE::REALSXP && micros_exact(x)
@@ -298,6 +301,9 @@ fn elements_ok(x: SEXP, inner: &FieldType) -> bool {
 fn set_stored_attributes(r: &Robj, inner: &FieldType, source: Option<SEXP>) {
     match inner {
         FieldType::Date => set_attr(r, sym_class(), unsafe { character(&["Date"]).get() }),
+        FieldType::CivilDatetime => set_attr(r, sym_class(), unsafe {
+            character(&["r8_civil_datetime"]).get()
+        }),
         FieldType::Posixct { .. } | FieldType::PosixctOpen { .. } => unsafe {
             set_attr(r, sym_class(), character(&["POSIXct", "POSIXt"]).get());
             let kept = match inner {
@@ -456,6 +462,7 @@ pub(crate) fn scalar_to_r(v: &rtemis_r8::rules::Scalar, ft: &FieldType) -> Resul
                 for (i, s) in items.iter().enumerate() {
                     *REAL(x).add(i) = match (element, s) {
                         (FieldType::Date, Scalar::Date(d)) => *d as f64,
+                        (FieldType::CivilDatetime, Scalar::Civil(m)) => *m as f64,
                         (
                             FieldType::Posixct { .. } | FieldType::PosixctOpen { .. },
                             Scalar::DateTime(m),
@@ -494,7 +501,8 @@ pub(crate) fn normalize(x: SEXP, ft: &FieldType, lookup: &dyn TypeLookup) -> Res
         | FieldType::Character(_)
         | FieldType::Date
         | FieldType::Posixct { .. }
-        | FieldType::PosixctOpen { .. } => atomic(x, ft, false),
+        | FieldType::PosixctOpen { .. }
+        | FieldType::CivilDatetime => atomic(x, ft, false),
         FieldType::Raw
         | FieldType::HostClass { .. }
         | FieldType::Named { .. }

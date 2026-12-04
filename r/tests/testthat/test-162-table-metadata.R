@@ -80,6 +80,30 @@ test_that("a date-time column's type states its zone, or that it is unset", {
   expect_identical(r8hash(unset), r8hash(absent))
 })
 
+test_that("the hash of a table is the same on one thread and on two", {
+  # More cells than the call shares among its threads, 2^20, in blocks of
+  # 65,536 cells, the last one partial, with missing cells.
+  n <- 2^19 + 3L
+  d <- seq_len(n) / 7
+  d[c(1L, n)] <- NA
+  x <- raven(
+    d = d,
+    i = seq_len(n),
+    f = factor(rep_len(c("lo", "hi", NA), n), levels = c("lo", "hi")),
+    t = .POSIXct(as.double(seq_len(n)), tz = "UTC")
+  )
+  on_threads <- function(k) {
+    op <- options(r8.n_threads = k)
+    on.exit(options(op))
+    r8hash(x)
+  }
+  one <- on_threads(1L)
+  expect_identical(on_threads(2L), one)
+  # A cell of the last block changes the hash.
+  x$d[[n - 1L]] <- 0
+  expect_false(identical(on_threads(2L), one))
+})
+
 test_that("a column of another kind holds the default of its kind", {
   x <- raven(
     l = c(TRUE, NA),
@@ -359,4 +383,68 @@ test_that("an open column holds the open type, and its vector holds its levels o
   expect_identical(r8columns(both)$type, r8columns(x)$type)
   expect_error(rbind(x, utc), class = "r8_error_bind_column")
   expect_error(rbind(x, fixed), class = "r8_error_bind_column")
+})
+
+test_that("a saved table whose vectors state another type is refused at the read, and r8validate() checks its cells", {
+  x <- r8to_raven(
+    data.frame(
+      a = c(1.5, 2.5),
+      grade = factor(c("lo", "hi"), levels = c("lo", "hi")),
+      seen = .POSIXct(c(0, 3600), tz = "UTC")
+    ),
+    types = list(a = type_double(min = 0)),
+    rules = list(rule(a < 10, id = "SMALL"))
+  )
+  text <- rawToChar(serialize(x, NULL, ascii = TRUE))
+  edited <- function(from, to) {
+    out <- sub(from, to, text, fixed = TRUE)
+    expect_false(identical(out, text))
+    unserialize(charToRaw(out))
+  }
+  expect_true(r8equal(unserialize(charToRaw(text)), x))
+  # A factor's levels and a date-time's zone are part of the column's type,
+  # which the read compares with the vector's attributes.
+  expect_error(
+    edited("\n2\nlo\n", "\n2\nLO\n"),
+    paste0(
+      "damaged: column `grade` holds a factor of the levels \"LO\", \"hi\", ",
+      "and its type is a factor of the levels \"lo\", \"hi\""
+    ),
+    fixed = TRUE
+  )
+  expect_error(
+    edited("\n3\nUTC\n", "\n3\nEST\n"),
+    paste0(
+      "damaged: column `seen` holds date-times in the zone \"EST\", ",
+      "and its type is a date-time in the zone \"UTC\""
+    ),
+    fixed = TRUE
+  )
+  expect_error(
+    edited("\n6\nfactor\n", "\n6\nfactro\n"),
+    "damaged: column `grade` holds an object that is no column vector, and its type is a factor",
+    fixed = TRUE
+  )
+  # The cells are not read: r8validate() checks them against the stored types
+  # and the rules.
+  cells <- edited("\n14\n2\n1.5\n2.5\n", "\n14\n2\n-1.5\n2.5\n")
+  expect_identical(cells$a, c(-1.5, 2.5))
+  expect_error(r8validate(cells), class = "r8_value_error")
+  ruled <- edited("\n14\n2\n1.5\n2.5\n", "\n14\n2\n1.5\n25\n")
+  expect_error(r8validate(ruled), "rule `SMALL`", fixed = TRUE)
+})
+
+test_that(".column_types() states why bytes are no record of column types", {
+  # R8.io gives the column types that its reader decides as a record of its
+  # build of rtemis-r8; R8.io's tests read valid records.
+  expect_error(
+    .column_types(charToRaw("R8K")),
+    "the bytes are not the record of an R8 table's column types",
+    fixed = TRUE
+  )
+  expect_error(
+    .column_types(as.raw(c(0x52, 0x38, 0x4b, 0x00, 0x01, 0x00, 0x00, 0x00))),
+    "the column types have record format 1",
+    fixed = TRUE
+  )
 })

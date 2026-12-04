@@ -28,8 +28,8 @@ The roles are \code{bracket}, \code{type_name}, \code{variant}, \code{field_name
 \code{dispatch} (the parameters that a generic dispatches on), and \code{plain}, and
 the roles of base-type names after rtemislive's column types:
 \code{type_number} (double), \code{type_integer}, \code{type_categorical} (factor),
-\code{type_string} (character), \code{type_boolean} (logical), \code{type_datetime} (Date
-and POSIXct), and \code{type_other}.
+\code{type_string} (character), \code{type_boolean} (logical), \code{type_datetime} (Date,
+POSIXct, and r8_civil_datetime), and \code{type_other}.
 }
 \examples{
 r8text("GBM ", r8span("trained", "highlight"), " in 12 s")

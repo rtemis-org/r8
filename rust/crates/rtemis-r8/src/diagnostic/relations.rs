@@ -140,12 +140,16 @@ pub enum Relation {
     },
     /// A time zone that the IANA database bundled in R8 does not name,
     /// spelled as that database spells it, of the argument `argument` of
-    /// `function`. spec: R8/class-system#ir-document
+    /// `function`, or of the values `argument` where `of_values` is set.
+    /// spec: R8/class-system#ir-document
     ZoneUnknown {
         /// The function, by its qualified name, such as `R8::type_posixct`.
         function: String,
         /// The argument, such as `zone`.
         argument: String,
+        /// Whether the zone is that of the values `argument`, such as the
+        /// `tzone` of an R `POSIXct`, in place of an argument that names one.
+        of_values: bool,
         /// The zone as given.
         zone: String,
         /// The database's name nearest to `zone` (`zone::nearest()`).
@@ -430,6 +434,80 @@ pub enum Relation {
         /// The result, as the host describes it.
         received: Received,
     },
+    /// A conversion between instants and civil date-times that the zone
+    /// refuses for values of `x`: a civil date-time that the zone's clocks
+    /// skip or show twice, or a result outside the range of a date-time
+    /// (`civil::Refusal`). spec: R8/class-system#values-in-r
+    ReadingRefused {
+        /// The function, by its qualified name, such as `R8::as_instant`.
+        function: String,
+        /// The zone.
+        zone: String,
+        /// The position of the first value refused, from 0.
+        index: usize,
+        /// The first value refused, as text.
+        value: String,
+        /// Why the zone refuses it.
+        refusal: crate::civil::Refusal,
+        /// The number of values refused.
+        count: usize,
+        /// `x`, as the host describes it.
+        received: Received,
+    },
+    /// Texts of `x` that read as no civil date-time (`civil::parse()`).
+    /// spec: R8/class-system#values-in-r
+    CivilTextInvalid {
+        /// The function, by its qualified name, such as `R8::as_civil`.
+        function: String,
+        /// The position of the first text refused, from 0.
+        index: usize,
+        /// The first text refused.
+        text: String,
+        /// The number of texts refused.
+        count: usize,
+        /// `x`, as the host describes it.
+        received: Received,
+    },
+    /// A conversion between instants and civil date-times given no zone,
+    /// where the instants state none (`instants`) or the values are civil
+    /// date-times. spec: R8/class-system#values-in-r
+    ZoneRequired {
+        /// The function, by its qualified name, such as `R8::as_civil`.
+        function: String,
+        /// Whether `x` holds instants whose zone is unset; civil date-times
+        /// otherwise.
+        instants: bool,
+        /// `x`, as the host describes it.
+        received: Received,
+    },
+    /// A zone given for values that read the same in every zone: the texts
+    /// of civil date-times, or civil date-times. spec: R8/class-system#values-in-r
+    ZoneNotApplicable {
+        /// The function, by its qualified name, such as `R8::as_civil`.
+        function: String,
+        /// `x`, as the host describes it.
+        received: Received,
+    },
+}
+
+/// The element `index`, from 0, of the argument `argument`, as the host writes
+/// it: `` `x[3]` `` in R.
+fn element(argument: &str, index: usize, s: &dyn Syntax) -> String {
+    use crate::problem::Segment;
+    s.path(&[
+        Segment::Field(argument.to_string()),
+        Segment::Element(index as u64),
+    ])
+}
+
+/// The sentence that counts the values refused beyond the first: empty for
+/// one, ` 3 values of `x` are refused.` for three.
+fn refused_more(count: usize, nouns: &str, s: &dyn Syntax) -> String {
+    if count > 1 {
+        format!(" {count} {nouns} of {} are refused.", s.name("x"))
+    } else {
+        String::new()
+    }
 }
 
 impl Refusal for Relation {
@@ -479,6 +557,15 @@ impl Refusal for Relation {
             Relation::RownamesRefused { .. } => "rownames_refused",
             Relation::ColumnWithoutName { .. } => "column_without_name",
             Relation::TabularColumnsResult { .. } => "tabular_columns_result",
+            Relation::ReadingRefused { refusal, .. } => match refusal {
+                crate::civil::Refusal::Skipped { .. } => "reading_skipped",
+                crate::civil::Refusal::Repeated { .. } => "reading_repeated",
+                crate::civil::Refusal::OutOfRange => "reading_out_of_range",
+                crate::civil::Refusal::UnknownZone => "zone_unknown",
+            },
+            Relation::CivilTextInvalid { .. } => "civil_text_invalid",
+            Relation::ZoneRequired { .. } => "zone_required",
+            Relation::ZoneNotApplicable { .. } => "zone_not_applicable",
         }
         .to_string()
     }
@@ -554,6 +641,16 @@ impl Refusal for Relation {
             Relation::PatternInvalid { argument, .. } => {
                 format!("{} is not a regular expression.", s.name(argument))
             }
+            Relation::ZoneUnknown {
+                argument,
+                zone,
+                of_values: true,
+                ..
+            } => format!(
+                "The zone of {}, {}, names no time zone of the IANA database.",
+                s.name(argument),
+                s.lit(&Lit::Str(zone.clone()))
+            ),
             Relation::ZoneUnknown { argument, zone, .. } => format!(
                 "{} is {}, which names no time zone of the IANA database.",
                 s.name(argument),
@@ -700,6 +797,59 @@ impl Refusal for Relation {
                     and_list(&c)
                 )
             }
+            Relation::ReadingRefused {
+                zone,
+                index,
+                value,
+                refusal,
+                count,
+                ..
+            } => {
+                use crate::civil::{Refusal as R, offset_text};
+                let at = element("x", *index, s);
+                let what = match refusal {
+                    R::Skipped { before, after } => format!(
+                        "a reading that the clocks of {zone} skip from {} to {}",
+                        offset_text(*before),
+                        offset_text(*after)
+                    ),
+                    R::Repeated { first, second } => format!(
+                        "a reading that the clocks of {zone} show twice, at {} and at {}",
+                        offset_text(*first),
+                        offset_text(*second)
+                    ),
+                    R::OutOfRange => {
+                        format!("which reads in {zone} outside the range of a date-time")
+                    }
+                    R::UnknownZone => format!("which {zone} does not read"),
+                };
+                format!(
+                    "{at} is {value}, {what}.{}",
+                    refused_more(*count, "values", s)
+                )
+            }
+            Relation::CivilTextInvalid {
+                index, text, count, ..
+            } => format!(
+                "{} is {}, which reads as no civil date-time.{}",
+                element("x", *index, s),
+                s.lit(&Lit::Str(text.clone())),
+                refused_more(*count, "texts", s)
+            ),
+            Relation::ZoneRequired { instants: true, .. } => format!(
+                "{} is NULL, and the instants of {} state no zone.",
+                s.name("zone"),
+                s.name("x")
+            ),
+            Relation::ZoneRequired { .. } => format!(
+                "{} is NULL: civil date-times read as instants only in a zone.",
+                s.name("zone")
+            ),
+            Relation::ZoneNotApplicable { .. } => format!(
+                "{} is given, and {} holds civil date-times, which read the same in every zone.",
+                s.name("zone"),
+                s.name("x")
+            ),
         }
     }
 
@@ -734,11 +884,27 @@ impl Refusal for Relation {
             Relation::PatternInvalid { .. } => {
                 "a regular expression in Rust regex syntax".to_string()
             }
-            Relation::ZoneUnknown { .. } => format!(
-                "a name of the IANA time zone database, spelled as it spells it, such as {}, or {} for a zone that is unset",
-                s.lit(&Lit::Str("America/New_York".to_string())),
-                s.call(&serde_json::Value::Null)
-            ),
+            // What `NULL` gives differs by function: an unset zone for a
+            // type and for `with_zone`, the zone of the values for
+            // `as_civil`, and nothing for `as_instant`, which needs a zone.
+            Relation::ZoneUnknown {
+                function,
+                of_values,
+                ..
+            } => {
+                let named = format!(
+                    "a name of the IANA time zone database, spelled as it spells it, such as {}",
+                    s.lit(&Lit::Str("America/New_York".to_string()))
+                );
+                let null = s.call(&serde_json::Value::Null);
+                match (function.as_str(), of_values) {
+                    (_, true) | ("R8::as_instant", _) => named,
+                    ("R8::as_civil", _) => {
+                        format!("{named}, or {null} for the zone of {}", s.name("x"))
+                    }
+                    _ => format!("{named}, or {null} for a zone that is unset"),
+                }
+            }
             Relation::FactorLevelsMissing { .. } => format!(
                 "the levels in order, such as {}",
                 s.call(&call(
@@ -765,7 +931,7 @@ impl Refusal for Relation {
                     s.name(item.as_deref().unwrap_or("x"))
                 ),
                 MapNeed::ScalarReturn => {
-                    "a typed function that returns one logical, integer, double, character, date, or date-time value".to_string()
+                    "a typed function that returns one logical, integer, double, character, date, date-time, or civil date-time value".to_string()
                 }
             },
             Relation::TypeAndRulesNull { .. } => "`type`, `rules`, or both".to_string(),
@@ -877,6 +1043,30 @@ impl Refusal for Relation {
             Relation::TabularColumnsResult { .. } => {
                 "a named list of columns, such as list(a = 1:2, b = c(\"x\", \"y\"))".to_string()
             }
+            Relation::ReadingRefused {
+                refusal: crate::civil::Refusal::OutOfRange,
+                ..
+            } => format!(
+                "date-times from {} to {}",
+                crate::access::POSIXCT_MIN,
+                crate::access::POSIXCT_MAX
+            ),
+            Relation::ReadingRefused { .. } => {
+                "civil date-times that the zone's clocks show once".to_string()
+            }
+            Relation::CivilTextInvalid { .. } => format!(
+                "a date YYYY-MM-DD, `T` or a space, and a time HH:MM, with seconds :SS and a fraction of at most six digits optional, without an offset, such as {}, from {} to {}",
+                s.lit(&Lit::Str("2026-01-31 10:00".to_string())),
+                crate::civil::display(-crate::access::POSIXCT_MICROS),
+                crate::civil::display(crate::access::POSIXCT_MICROS)
+            ),
+            Relation::ZoneRequired { .. } => format!(
+                "a name of the IANA time zone database, spelled as it spells it, such as {}",
+                s.lit(&Lit::Str("America/New_York".to_string()))
+            ),
+            Relation::ZoneNotApplicable { .. } => {
+                format!("{} for civil date-times", s.call(&serde_json::Value::Null))
+            }
         }
     }
 
@@ -925,7 +1115,11 @@ impl Refusal for Relation {
             | Relation::ReportInvalid { received, .. }
             | Relation::RownamesRefused { received }
             | Relation::ColumnWithoutName { received, .. }
-            | Relation::TabularColumnsResult { received, .. } => received.clone(),
+            | Relation::TabularColumnsResult { received, .. }
+            | Relation::ReadingRefused { received, .. }
+            | Relation::CivilTextInvalid { received, .. }
+            | Relation::ZoneRequired { received, .. }
+            | Relation::ZoneNotApplicable { received, .. } => received.clone(),
         }
     }
 
@@ -1000,13 +1194,21 @@ impl Refusal for Relation {
                 argument,
                 nearest: Some(n),
                 ..
-            } => vec![Suggestion::call(
-                call(
-                    &function.replacen("R8::type_", "R8::", 1),
-                    &[(argument.as_str(), serde_json::Value::from(n.as_str()))],
-                ),
-                "names the zone nearest to it",
-            )],
+            } => {
+                let zone = serde_json::Value::from(n.as_str());
+                // A conversion such as `R8::as_civil(x, zone)` names its
+                // values and its argument `zone`, also where the zone came
+                // from the values' own (`attr(x, "tzone")`).
+                let c = if function.starts_with("R8::type_") {
+                    call(
+                        &function.replacen("R8::type_", "R8::", 1),
+                        &[(argument.as_str(), zone)],
+                    )
+                } else {
+                    call(function, &[("x", reference("x")), ("zone", zone)])
+                };
+                vec![Suggestion::call(c, "names the zone nearest to it")]
+            }
             Relation::FactorLevelsMissing { .. } => vec![
                 Suggestion::call(
                     call("R8::factor_open", &[]),
@@ -1069,6 +1271,20 @@ impl Refusal for Relation {
             Relation::ValueWithoutIdentity { .. } => vec![Suggestion::words(
                 "construct the value with its type; `dput()`, copied attributes, and a write of its elements in C give a list",
             )],
+            Relation::ZoneRequired { function, .. } => vec![Suggestion::call(
+                call(
+                    function,
+                    &[
+                        ("x", reference("x")),
+                        ("zone", serde_json::Value::from("UTC")),
+                    ],
+                ),
+                "reads them in the zone UTC",
+            )],
+            Relation::ZoneNotApplicable { function, .. } => vec![Suggestion::call(
+                call(function, &[("x", reference("x"))]),
+                "reads them without a zone",
+            )],
             _ => Vec::new(),
         }
     }
@@ -1104,6 +1320,8 @@ pub enum Operation {
     AttrSetOfValue,
     /// An operator other than `!`, `&`, and `|` on rules.
     OperatorOfRule,
+    /// An operator other than a comparison on civil date-times.
+    OperatorOfCivil,
     /// `bench()` inside another.
     BenchNested,
 }
@@ -1136,6 +1354,7 @@ impl Condition for OperationRefused {
             Operation::AtOfValue => "at_of_value",
             Operation::AttrSetOfValue => "attr_set_of_value",
             Operation::OperatorOfRule => "operator_of_rule",
+            Operation::OperatorOfCivil => "operator_of_civil",
             Operation::BenchNested => "bench_nested",
         }
         .to_string()
@@ -1179,6 +1398,9 @@ impl Condition for OperationRefused {
             Operation::OperatorOfRule => {
                 format!("`{what}` makes no rule; `!`, `&`, and `|` combine rules.")
             }
+            Operation::OperatorOfCivil => format!(
+                "Civil date-times take the comparisons `==`, `!=`, `<`, `<=`, `>`, and `>=`, and `{what}` is none of them."
+            ),
             Operation::BenchNested => {
                 "r8bench() measures one expression at a time, outside another.".to_string()
             }
@@ -1292,6 +1514,13 @@ impl Condition for OperationRefused {
                 "replace fields with `$<-` and `[<-`, which validate the value",
             )],
             Operation::OperatorOfRule => Vec::new(),
+            Operation::OperatorOfCivil => one(
+                call(
+                    "R8::as_instant",
+                    &[("x", x()), ("zone", hole("a zone, such as \"UTC\""))],
+                ),
+                "gives the instants of civil date-times, whose arithmetic counts seconds",
+            ),
             Operation::BenchNested => vec![Suggestion::words(
                 "measure each expression in an r8bench() of its own",
             )],
@@ -1448,5 +1677,55 @@ mod tests {
             "`sbp` calls `demo::trimmed_mean()` in the group sex = \"M\", which failed."
         );
         assert_eq!(d.kind, crate::diagnostic::Kind::Called);
+    }
+
+    #[test]
+    fn a_reading_that_a_zone_skips_or_repeats_names_its_offsets() {
+        let x = Received {
+            class: Some("r8_civil_datetime".into()),
+            ..Received::of(Object::Other)
+        };
+        let f = Relation::ReadingRefused {
+            function: "R8::as_instant".into(),
+            zone: "America/New_York".into(),
+            index: 2,
+            value: "2024-03-10 02:30:00".into(),
+            refusal: crate::civil::Refusal::Skipped {
+                before: -18_000,
+                after: -14_400,
+            },
+            count: 2,
+            received: x.clone(),
+        };
+        let d = Diagnostic::refusal(&f, &Neutral);
+        assert_eq!(d.code, "reading_skipped");
+        assert_eq!(
+            d.headline,
+            "`/x/2` is 2024-03-10 02:30:00, a reading that the clocks of America/New_York skip from -05:00 to -04:00. 2 values of `x` are refused."
+        );
+        let f = Relation::ReadingRefused {
+            refusal: crate::civil::Refusal::Repeated {
+                first: -14_400,
+                second: -18_000,
+            },
+            count: 1,
+            index: 0,
+            value: "2024-11-03 01:30:00".into(),
+            function: "R8::as_instant".into(),
+            zone: "America/New_York".into(),
+            received: x.clone(),
+        };
+        assert_eq!(
+            Diagnostic::refusal(&f, &Neutral).headline,
+            "`/x/0` is 2024-11-03 01:30:00, a reading that the clocks of America/New_York show twice, at -04:00 and at -05:00."
+        );
+        let f = Relation::ZoneRequired {
+            function: "R8::as_civil".into(),
+            instants: true,
+            received: x,
+        };
+        let d = Diagnostic::refusal(&f, &Neutral);
+        assert_eq!(d.code, "zone_required");
+        assert_eq!(d.suggestions.len(), 1);
     }
 }
