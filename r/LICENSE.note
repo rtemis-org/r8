@@ -281,6 +281,12 @@ Authors:     David Tolnay
 License:     (MIT OR Apache-2.0) AND Unicode-3.0
 Repository:  https://github.com/dtolnay/unicode-ident
 
+Name:        unicode-segmentation
+Version:     1.13.3
+Authors:     kwantam, Manish Goregaokar
+License:     MIT OR Apache-2.0
+Repository:  https://github.com/unicode-rs/unicode-segmentation
+
 Name:        unicode-width
 Version:     0.2.3
 Authors:     kwantam, Manish Goregaokar

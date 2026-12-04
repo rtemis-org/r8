@@ -47,5 +47,6 @@ syn 2.0.119: David Tolnay
 syn 3.0.10: David Tolnay
 typenum 1.20.1: Paho Lurie-Gregg
 unicode-ident 1.0.27: David Tolnay
+unicode-segmentation 1.13.3: kwantam, Manish Goregaokar
 unicode-width 0.2.3: kwantam, Manish Goregaokar
 zmij 1.0.23: David Tolnay

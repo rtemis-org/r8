@@ -410,6 +410,7 @@ fn conformance_corpus() {
                 "check" => run_check(ir.as_ref(), case),
                 "set_rules" => run_set_rules(ir.as_ref(), case),
                 "keep_rules" => run_keep_rules(case),
+                "rules_of" => run_rules_of(ir.as_ref(), case),
                 "call" => run_call(ir.as_ref(), case),
                 "message" => run_message(case),
                 "text" => run_text(case),
@@ -810,6 +811,27 @@ fn run_keep_rules(case: &Value) -> Option<String> {
             .map(|(at, columns)| serde_json::json!({"rule_index": at, "columns": columns}))
             .collect::<Vec<_>>(),
     });
+    (got != case["expect"]).then(|| format!("expected {}, got {got}", case["expect"]))
+}
+
+/// Runs one `rules_of` case: the rules that the rows of a value of the table
+/// type `type` satisfy, whose own rules are `input.rules`, in order.
+fn run_rules_of(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
+    use rtemis_r8::ir::{RuleDef, TypeDef};
+    use rtemis_r8::metadata::TableMetadata;
+    use rtemis_r8::rules::TypeLookup;
+    let Some(docs) = ir else {
+        return Some("a `rules_of` case needs the suite's `ir`".into());
+    };
+    let ty = QualifiedName::parse(case["type"].as_str()?).ok()?;
+    let Some(TypeDef::Table(def)) = docs.find(&ty) else {
+        return Some(format!("`{ty}` is not a table of the suite's `ir`"));
+    };
+    let own: Vec<RuleDef> = serde_json::from_value(case["input"]["rules"].clone()).ok()?;
+    let rules = TableMetadata::empty(def.columns.len())
+        .with_rules(own)
+        .rules_with_type(def);
+    let got = serde_json::json!({"rules": serde_json::to_value(rules).ok()?});
     (got != case["expect"]).then(|| format!("expected {}, got {got}", case["expect"]))
 }
 

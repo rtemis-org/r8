@@ -29,7 +29,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use crate::access::ColumnFacts;
-use crate::ir::{DoubleType, FieldType, RuleDef};
+use crate::ir::{DoubleType, FieldType, RuleDef, TableDef};
 
 /// The kind of a table column's cells, as a host holds them: a logical, an
 /// integer, a double, a text, a date, a date-time, or a factor vector.
@@ -295,6 +295,29 @@ impl TableMetadata {
     /// The table's own rules, in order.
     pub fn rules(&self) -> &[RuleDef] {
         self.rules.as_deref().unwrap_or_default()
+    }
+
+    /// The rules that the rows of a value of the table type `def` with this
+    /// structure satisfy, in order: the rules of `def`, inherited ones
+    /// included without their marks of inheritance, then each own rule that
+    /// is not among them. A raven made from the value holds these as its own,
+    /// and `r8rules()` gives them, so that a value and the raven made from it
+    /// give one list. spec: R8/class-system#a-tables-own-rules
+    pub fn rules_with_type(&self, def: &TableDef) -> Vec<RuleDef> {
+        let mut rules: Vec<RuleDef> = def
+            .rules
+            .iter()
+            .map(|r| RuleDef {
+                inherited_from: None,
+                ..r.clone()
+            })
+            .collect();
+        for r in self.rules() {
+            if !rules.contains(r) {
+                rules.push(r.clone());
+            }
+        }
+        rules
     }
 
     /// This structure with the rules `rules` in place of its own; the types
@@ -701,6 +724,50 @@ mod tests {
             unit: Some(u.to_string()),
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn a_values_rules_are_its_types_then_its_own() {
+        let rule = |j: serde_json::Value| -> RuleDef { serde_json::from_value(j).expect("a rule") };
+        let positive =
+            rule(serde_json::json!({"id": "POSITIVE", "invariant": {">": [{"var": "a"}, 0]}}));
+        let small = rule(serde_json::json!({"invariant": {"<": [{"var": "a"}, 9]}}));
+        let mut inherited = positive.clone();
+        inherited.inherited_from = Some(Box::new(
+            crate::name::QualifiedName::parse("pkg::Base").expect("a name"),
+        ));
+        let def = |rules: Vec<RuleDef>| TableDef {
+            name: crate::name::Name::new("T").expect("a name"),
+            description: String::new(),
+            version: 1,
+            columns: Vec::new(),
+            open: false,
+            rules,
+            migrations: Vec::new(),
+            aliases: Vec::new(),
+            extensions: Default::default(),
+        };
+        let own = TableMetadata::empty(1).with_rules(vec![small.clone(), positive.clone()]);
+        // The type's rules come first, without their marks; an own rule among
+        // them is not repeated.
+        assert_eq!(
+            own.rules_with_type(&def(vec![inherited])),
+            vec![positive.clone(), small.clone()]
+        );
+        // A type without rules gives the own rules, and no rules give none.
+        assert_eq!(
+            own.rules_with_type(&def(Vec::new())),
+            vec![small, positive.clone()]
+        );
+        assert_eq!(
+            TableMetadata::empty(1).rules_with_type(&def(vec![positive.clone()])),
+            vec![positive]
+        );
+        assert!(
+            TableMetadata::empty(1)
+                .rules_with_type(&def(Vec::new()))
+                .is_empty()
+        );
     }
 
     #[test]

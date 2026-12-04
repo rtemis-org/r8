@@ -1809,6 +1809,36 @@ r8set_rules <- function(x, rules) {
 } # /R8::r8set_rules
 
 
+# %% r8rules ----
+#' The rules of a table
+#'
+#' Gives the rules that every row of the table `x` satisfies, in order: for a
+#' value of a table type ([new_table_type()]), the rules of its type; for a
+#' [Raven], its own rules. A raven made from `x` with [r8to_raven()] holds the
+#' same rules in the same order, so `r8rules(r8to_raven(x))` is `r8rules(x)`.
+#'
+#' @param x A value of a table.
+#'
+#' @return List of [rule()]: The rules, named by their IDs, `""` for a rule
+#'   without one, and unnamed where no rule has an ID; `list()` for a table
+#'   without rules. [r8set_rules()] takes the list.
+#'
+#' @examples
+#' bp <- r8to_raven(
+#'   data.frame(sbp = c(120, 135), dbp = c(80, 85)),
+#'   rules = list(PRESSURES = rule(dbp < sbp))
+#' )
+#' r8rules(bp)
+#' bp <- r8set_rules(bp, c(r8rules(bp), list(rule(sbp < 300))))
+#' names(r8rules(bp))
+#'
+#' @export
+r8rules <- function(x) {
+  check_table(x)
+  table_result(r8_table_rules(x), x)
+} # /R8::r8rules
+
+
 # %% sync_math ----
 #' Set the math library of the session from the option `r8.math`
 #'
@@ -3198,9 +3228,10 @@ table_columns_arg <- function(
 #' @param of Optional named character: The column whose original texts each column
 #'   holds, by the names of columns; `NA` removes one.
 #'
-#' @return `r8columns()`, a data frame with the variables `name`, `type`, `unit`,
-#'   `description`, `of`, `source_name`, and `declared`. `r8annotate()`, the new
-#'   value.
+#' @return `r8columns()`, a value of the table type `R8::Columns`, one row for each
+#'   column of `x`, with the columns `name`, `type`, the type's text, `unit`,
+#'   `description`, `of`, `source_name`, and `declared`, whether the type of `x`
+#'   declares the column. `r8annotate()`, the new value.
 #'
 #' @examples
 #' r <- Raven(age = c(40, 52), sex = c("f", "m"))
@@ -3218,11 +3249,49 @@ table_columns_arg <- function(
 #' @export
 r8columns <- function(x) {
   check_table(x)
-  out <- r8_table_columns(x)
-  attr(out, "row.names") <- .set_row_names(length(out[["name"]]))
-  class(out) <- "data.frame"
-  out
+  r8_columns_value(x)
 } # /R8::r8columns
+
+
+# %% declare_columns ----
+#' Declare R8's table type of the columns of a table
+#'
+#' `R8::Columns`, the type of the value that [r8columns()] gives, which the
+#' binding builds (`r8_columns_value()`).
+#'
+#' @return `NULL`, invisibly.
+#'
+#' @keywords internal
+#' @noRd
+declare_columns <- function() {
+  text <- type_option(type_character())
+  new_table_type(
+    "Columns",
+    columns = list(
+      name = column(type_character(), description = "The column's name."),
+      type = column(
+        type_character(),
+        description = "The text of the column's type."
+      ),
+      unit = column(text, description = "The column's unit."),
+      description = column(text, description = "The column's description."),
+      of = column(
+        text,
+        description = "The column whose original texts the column holds."
+      ),
+      source_name = column(
+        text,
+        description = "The column's name before a cleaning of names."
+      ),
+      declared = column(
+        type_logical(),
+        description = "Whether the table's type declares the column."
+      )
+    ),
+    description = "The columns of a table, one row for each."
+  )
+  invisible(NULL)
+} # /R8::declare_columns
 
 
 # %% facts_in_order ----

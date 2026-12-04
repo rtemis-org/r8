@@ -125,7 +125,8 @@
             "text",
             "clean_names",
             "set_rules",
-            "keep_rules"
+            "keep_rules",
+            "rules_of"
           ]
         },
         "type": {
@@ -1952,6 +1953,49 @@
           "not": {
             "required": [
               "type"
+            ]
+          }
+        },
+        {
+          "required": [
+            "type",
+            "input",
+            "expect"
+          ],
+          "properties": {
+            "op": {
+              "const": "rules_of"
+            },
+            "input": {
+              "type": "object",
+              "required": [
+                "rules"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "rules": {
+                  "description": "The value's own rules, as the IR holds them.",
+                  "type": "array"
+                }
+              }
+            },
+            "expect": {
+              "type": "object",
+              "required": [
+                "rules"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "rules": {
+                  "description": "The rules that the value's rows satisfy, in order, as the IR holds them.",
+                  "type": "array"
+                }
+              }
+            }
+          },
+          "not": {
+            "required": [
+              "options"
             ]
           }
         }

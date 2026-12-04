@@ -19,9 +19,10 @@ convention, and the descriptions, by the names of columns; \code{NA} removes one
 holds, by the names of columns; \code{NA} removes one.}
 }
 \value{
-\code{r8columns()}, a data frame with the variables \code{name}, \code{type}, \code{unit},
-\code{description}, \code{of}, \code{source_name}, and \code{declared}. \code{r8annotate()}, the new
-value.
+\code{r8columns()}, a value of the table type \code{R8::Columns}, one row for each
+column of \code{x}, with the columns \code{name}, \code{type}, the type's text, \code{unit},
+\code{description}, \code{of}, \code{source_name}, and \code{declared}, whether the type of \code{x}
+declares the column. \code{r8annotate()}, the new value.
 }
 \description{
 \code{r8columns()} describes the columns of a value of a table type (\code{\link[=new_table_type]{new_table_type()}}), and

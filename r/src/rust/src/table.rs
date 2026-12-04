@@ -787,23 +787,7 @@ fn part_of(h: &Held, from: &TableDef, i: usize, name: &str, def: &TableDef) -> C
 /// value of a named type that becomes a raven keeps the rules of its type as
 /// its own. spec: R8/class-system#a-tables-own-rules
 fn rules_beside(h: &Held, from: &TableDef) -> Option<Vec<RuleDef>> {
-    if from.rules.is_empty() {
-        return None;
-    }
-    let mut rules: Vec<RuleDef> = from
-        .rules
-        .iter()
-        .map(|r| RuleDef {
-            inherited_from: None,
-            ..r.clone()
-        })
-        .collect();
-    for r in h.meta.rules() {
-        if !rules.contains(r) {
-            rules.push(r.clone());
-        }
-    }
-    Some(rules)
+    (!from.rules.is_empty()).then(|| h.meta.rules_with_type(from))
 }
 
 /// The value of the columns of `h` at `at`, 0-based, of `rows` rows, whose
@@ -2878,17 +2862,25 @@ fn table_sort(x: Robj, by: Robj, descending: Robj) -> Result<Robj> {
     })
 }
 
-/// The columns of the table value `x`.
-///
-/// @param x A value of a table.
-/// @return List: `name`, `type`, `unit`, `description`, `of`, and `declared`.
-/// @keywords internal
-/// @noRd
-#[extendr]
-fn r8_table_columns(x: Robj) -> Result<List> {
-    let h = Held::of(unsafe { x.get() }).map_err(fail)?;
+/// The names of the columns of `R8::Columns`, in order.
+const ABOUT_COLUMNS: [&str; 7] = [
+    "name",
+    "type",
+    "unit",
+    "description",
+    "of",
+    "source_name",
+    "declared",
+];
+
+/// The columns of the table value `x`, as the vectors of the columns of
+/// `R8::Columns`, in the order of [`ABOUT_COLUMNS`]: a column that the type
+/// declares has its declared type and the facts of its declaration, and any
+/// other column its effective type and its facts.
+fn about_columns(x: SEXP) -> Result<(Vec<Robj>, usize)> {
+    let h = Held::of(x).map_err(fail)?;
     let def = h.def();
-    let v = RView::Whole(unsafe { x.get() });
+    let v = RView::Whole(x);
     let n = h.names.len();
     let mut ty = Vec::with_capacity(n);
     let mut unit: Vec<Option<String>> = Vec::with_capacity(n);
@@ -2930,7 +2922,7 @@ fn r8_table_columns(x: Robj) -> Result<List> {
             .collect::<Strings>()
             .into()
     };
-    let mut out = List::from_values([
+    let columns = vec![
         h.names.iter().map(|s| &**s).collect::<Vec<&str>>().into(),
         ty.into(),
         text(unit),
@@ -2938,17 +2930,56 @@ fn r8_table_columns(x: Robj) -> Result<List> {
         text(companion_of),
         text(source_name),
         Robj::from(declared),
-    ]);
-    out.set_names([
-        "name",
-        "type",
-        "unit",
-        "description",
-        "of",
-        "source_name",
-        "declared",
-    ])?;
+    ];
+    Ok((columns, n))
+}
+
+/// The columns of the table value `x`, for R8's own functions.
+///
+/// @param x A value of a table.
+/// @return List: `name`, `type`, `unit`, `description`, `of`, `source_name`,
+///   and `declared`.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_table_columns(x: Robj) -> Result<List> {
+    let (columns, _) = about_columns(unsafe { x.get() })?;
+    let mut out = List::from_values(columns);
+    out.set_names(ABOUT_COLUMNS)?;
     Ok(out)
+}
+
+/// `r8columns()`: the columns of the table value `x` as a value of
+/// `R8::Columns`, one row for each column. The vectors are made here, of the
+/// declared types of `R8::Columns`, and are not checked again.
+/// spec: R8/raven#values
+///
+/// @param x A value of a table.
+/// @return A value of `R8::Columns`.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_columns_value(x: Robj) -> Result<Robj> {
+    let (columns, n) = about_columns(unsafe { x.get() })?;
+    let q = QualifiedName::parse("R8::Columns").expect("a name");
+    let docs = registry().snapshot();
+    if !matches!(docs.find(&q), Some(TypeDef::Table(_))) {
+        return Err(fail("`R8::Columns` is not registered"));
+    }
+    let cols: Vec<SEXP> = columns.iter().map(|c| unsafe { c.get() }).collect();
+    unsafe {
+        let names = Rf_protect(crate::value::strings(&ABOUT_COLUMNS));
+        let out = value_of(
+            &q,
+            &cols,
+            names,
+            TableMetadata::empty(ABOUT_COLUMNS.len()),
+            &*docs,
+            n as u64,
+        );
+        Rf_unprotect(1);
+        out
+    }
 }
 
 /// The raven `x` with exactly the rules `rules` as its own, in place of those
@@ -3064,6 +3095,43 @@ fn r8_table_own_rules(x: Robj) -> Result<Robj> {
         })
         .collect::<Result<Vec<Robj>>>()?;
     Ok(List::from_values(rules).into())
+}
+
+/// `r8rules()`: the rules that the rows of the table value `x` satisfy, in
+/// the order of the core's `TableMetadata::rules_with_type()`, each a `rule()`
+/// value named by its ID, `""` for a rule without one; the list is unnamed
+/// where no rule has an ID, and empty where `x` has no rules.
+/// spec: R8/class-system#a-tables-own-rules
+///
+/// @param x A value of a table.
+/// @return List.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_table_rules(x: Robj) -> Result<Robj> {
+    let xs = unsafe { x.get() };
+    let h = match Held::checked(xs) {
+        Ok(h) => h,
+        Err(e) => return Ok(not_held(e, xs)),
+    };
+    let rules = h.meta.rules_with_type(h.def());
+    let values = rules
+        .iter()
+        .map(|r| {
+            let mut out = crate::irser::to_r(r).map_err(|e| fail(e.to_string()))?;
+            out.set_class(["r8_rule"])?;
+            Ok(out)
+        })
+        .collect::<Result<Vec<Robj>>>()?;
+    let mut out: Robj = List::from_values(values).into();
+    if rules.iter().any(|r| r.id.is_some()) {
+        let names: Vec<&str> = rules
+            .iter()
+            .map(|r| r.id.as_ref().map_or("", |n| n.as_str()))
+            .collect();
+        out.set_names(names)?;
+    }
+    Ok(out)
 }
 
 /// The facts of the extra columns of the table value `x`, by name, as the value
@@ -4673,11 +4741,13 @@ extendr_module! {
     fn r8_table_get;
     fn r8_table_drop;
     fn r8_table_columns;
+    fn r8_columns_value;
     fn r8_table_schema;
     fn r8_table_facts;
     fn r8_table_set_rules;
     fn r8_table_rules_refused;
     fn r8_table_own_rules;
+    fn r8_table_rules;
     fn r8_key_facts;
     fn r8_table_to_raven;
     fn r8_table_copy;

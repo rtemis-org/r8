@@ -46,6 +46,9 @@ ryu-js = "0.2"
 sha2 = "0.11"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["float_roundtrip", "preserve_order"] }
+# The grapheme clusters of texts, so that a cut cell of a printed table keeps
+# each character whole, its combining marks included.
+unicode-segmentation = "1"
 # The display widths of texts, so that wide characters keep the columns of a
 # printed table aligned.
 unicode-width = "0.2"

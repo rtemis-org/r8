@@ -1307,13 +1307,25 @@ r8_table_get <- function(x, i, j, threads, args) .Call(wrap__r8_table_get, x, i,
 #' @noRd
 r8_table_drop <- function(x, j) .Call(wrap__r8_table_drop, x, j)
 
-#' The columns of the table value `x`.
+#' The columns of the table value `x`, for R8's own functions.
 #'
 #' @param x A value of a table.
-#' @return List: `name`, `type`, `unit`, `description`, `of`, and `declared`.
+#' @return List: `name`, `type`, `unit`, `description`, `of`, `source_name`,
+#'   and `declared`.
 #' @keywords internal
 #' @noRd
 r8_table_columns <- function(x) .Call(wrap__r8_table_columns, x)
+
+#' `r8columns()`: the columns of the table value `x` as a value of
+#' `R8::Columns`, one row for each column. The vectors are made here, of the
+#' declared types of `R8::Columns`, and are not checked again.
+#' spec: R8/raven#values
+#'
+#' @param x A value of a table.
+#' @return A value of `R8::Columns`.
+#' @keywords internal
+#' @noRd
+r8_columns_value <- function(x) .Call(wrap__r8_columns_value, x)
 
 #' The type object of the columns of the table value `x`, as `r8schema()` gives
 #' it: `type_table()` of each column with its exact type, unit, and description,
@@ -1366,6 +1378,18 @@ r8_table_rules_refused <- function(x) .Call(wrap__r8_table_rules_refused, x)
 #' @keywords internal
 #' @noRd
 r8_table_own_rules <- function(x) .Call(wrap__r8_table_own_rules, x)
+
+#' `r8rules()`: the rules that the rows of the table value `x` satisfy, in
+#' the order of the core's `TableMetadata::rules_with_type()`, each a `rule()`
+#' value named by its ID, `""` for a rule without one; the list is unnamed
+#' where no rule has an ID, and empty where `x` has no rules.
+#' spec: R8/class-system#a-tables-own-rules
+#'
+#' @param x A value of a table.
+#' @return List.
+#' @keywords internal
+#' @noRd
+r8_table_rules <- function(x) .Call(wrap__r8_table_rules, x)
 
 #' The facts that the key columns `by` of the table value `x` keep in a
 #' summary, by key: the unit, the description, and the source name of each, as

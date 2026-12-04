@@ -1,0 +1,237 @@
+{
+  "$corpus": 1,
+  "description": "The rules that the rows of a table value satisfy, in order: the rules of its type, then its own that are not among them. A raven made from the value holds these as its own, and `r8rules()` gives them.",
+  "ir": {
+    "$ir": 1,
+    "namespace": "ns",
+    "types": [
+      {
+        "kind": "table",
+        "name": "Rows",
+        "description": "",
+        "version": 1,
+        "columns": [],
+        "open": true
+      },
+      {
+        "kind": "table",
+        "name": "Visits",
+        "description": "",
+        "version": 1,
+        "columns": [
+          {
+            "name": "id",
+            "type": {
+              "kind": "integer"
+            },
+            "description": ""
+          }
+        ],
+        "open": true,
+        "rules": [
+          {
+            "id": "ID",
+            "invariant": {
+              ">=": [
+                {
+                  "var": "id"
+                },
+                1
+              ]
+            }
+          },
+          {
+            "invariant": {
+              "<": [
+                {
+                  "var": "id"
+                },
+                1000
+              ]
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "cases": [
+    {
+      "id": "type-alone",
+      "description": "A value of a type with rules and none of its own gives the type's rules, in their order.",
+      "op": "rules_of",
+      "type": "ns::Visits",
+      "input": {
+        "rules": []
+      },
+      "expect": {
+        "rules": [
+          {
+            "id": "ID",
+            "invariant": {
+              ">=": [
+                {
+                  "var": "id"
+                },
+                1
+              ]
+            }
+          },
+          {
+            "invariant": {
+              "<": [
+                {
+                  "var": "id"
+                },
+                1000
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "type-then-own",
+      "description": "The type's rules come first, then each own rule that is not among them.",
+      "op": "rules_of",
+      "type": "ns::Visits",
+      "input": {
+        "rules": [
+          {
+            "id": "LATE",
+            "invariant": {
+              ">=": [
+                {
+                  "var": "left"
+                },
+                {
+                  "var": "arrived"
+                }
+              ]
+            }
+          },
+          {
+            "id": "ID",
+            "invariant": {
+              ">=": [
+                {
+                  "var": "id"
+                },
+                1
+              ]
+            }
+          }
+        ]
+      },
+      "expect": {
+        "rules": [
+          {
+            "id": "ID",
+            "invariant": {
+              ">=": [
+                {
+                  "var": "id"
+                },
+                1
+              ]
+            }
+          },
+          {
+            "invariant": {
+              "<": [
+                {
+                  "var": "id"
+                },
+                1000
+              ]
+            }
+          },
+          {
+            "id": "LATE",
+            "invariant": {
+              ">=": [
+                {
+                  "var": "left"
+                },
+                {
+                  "var": "arrived"
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "own-alone",
+      "description": "A raven, whose type has no rules, gives its own rules, in their order.",
+      "op": "rules_of",
+      "type": "ns::Rows",
+      "input": {
+        "rules": [
+          {
+            "id": "LATE",
+            "invariant": {
+              ">=": [
+                {
+                  "var": "left"
+                },
+                {
+                  "var": "arrived"
+                }
+              ]
+            }
+          },
+          {
+            "invariant": {
+              "<": [
+                {
+                  "var": "id"
+                },
+                1000
+              ]
+            }
+          }
+        ]
+      },
+      "expect": {
+        "rules": [
+          {
+            "id": "LATE",
+            "invariant": {
+              ">=": [
+                {
+                  "var": "left"
+                },
+                {
+                  "var": "arrived"
+                }
+              ]
+            }
+          },
+          {
+            "invariant": {
+              "<": [
+                {
+                  "var": "id"
+                },
+                1000
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "none",
+      "description": "A table without rules gives none.",
+      "op": "rules_of",
+      "type": "ns::Rows",
+      "input": {
+        "rules": []
+      },
+      "expect": {
+        "rules": []
+      }
+    }
+  ]
+}

@@ -487,6 +487,15 @@ test_that("the columns of a table have units and descriptions", {
   V <- vitals("tb6")
   v <- r8convert(cases(), V)
   about <- r8columns(v)
+  # A value of R8's declared table type, which its type admits.
+  expect_s3_class(about, "R8::Columns")
+  expect_identical(r8validate(about), about)
+  expect_identical(
+    names(about),
+    c("name", "type", "unit", "description", "of", "source_name", "declared")
+  )
+  expect_identical(nrow(about), 4L)
+  expect_identical(nrow(r8columns(Raven())), 0L)
   expect_identical(about$name, names(v))
   expect_identical(about$unit, c("a", NA, NA, NA))
   expect_identical(about$description, c("Age", NA, NA, NA))
@@ -823,12 +832,14 @@ test_that("a table prints as a grid that says what it leaves out", {
   # A session that does not write UTF-8 has an ASCII sign.
   lines <- function(x) sub("\u2a09", "x", unclass(format(x)), fixed = TRUE)
   out <- lines(r8to_raven(iris))
+  # A factor's count of levels is on the line of units.
   expect_identical(
-    out[c(1:4, 9L, 10L)],
+    out[c(1:5, 10L, 11L)],
     c(
       "<raven table> 150 rows x 5 columns",
       "     Sepal.Length  Sepal.Width  Petal.Length  Petal.Width  Species",
       "           double       double        double       double  factor",
+      "                                                           3 levels",
       "  1           5.1          3.5           1.4          0.2  setosa",
       "     ... 140 rows not shown",
       "146           6.7          3.0           5.2          2.3  virginica"
@@ -851,7 +862,7 @@ test_that("a table prints as a grid that says what it leaves out", {
       "     1 NA  1 NA",
       "1    1.25  x",
       "2      NA  <NA>",
-      "3  100.00  long text that is cut..."
+      "3  100.00  long text that is cut somewhere"
     )
   )
   wide <- r8to_raven(as.data.frame(matrix(0, 2L, 40L)))
@@ -1111,16 +1122,16 @@ test_that("a table prints in a box, a missing text as <NA>, by display widths", 
   expect_identical(
     unclass(format(r))[-1L],
     c(
-      "\u250c\u2500\u2500\u2500\u252c\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u252c\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2510",
-      "\u2502   \u2502      a \u2502 b                        \u2502",
-      "\u2502   \u2502 double \u2502 character                \u2502",
-      "\u2502   \u2502   [kg] \u2502                          \u2502",
-      "\u2502   \u2502   1 NA \u2502 1 NA                     \u2502",
-      "\u251c\u2500\u2500\u2500\u253c\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u253c\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2524",
-      "\u2502 1 \u2502   1.25 \u2502 x                        \u2502",
-      "\u2502 2 \u2502     NA \u2502 <NA>                     \u2502",
-      "\u2502 3 \u2502 100.00 \u2502 long text that is cut... \u2502",
-      "\u2514\u2500\u2500\u2500\u2534\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2534\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2518"
+      "\u250c\u2500\u2500\u2500\u252c\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u252c\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2510",
+      "\u2502   \u2502      a \u2502 b                               \u2502",
+      "\u2502   \u2502 double \u2502 character                       \u2502",
+      "\u2502   \u2502   [kg] \u2502                                 \u2502",
+      "\u2502   \u2502   1 NA \u2502 1 NA                            \u2502",
+      "\u251c\u2500\u2500\u2500\u253c\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u253c\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2524",
+      "\u2502 1 \u2502   1.25 \u2502 x                               \u2502",
+      "\u2502 2 \u2502     NA \u2502 <NA>                            \u2502",
+      "\u2502 3 \u2502 100.00 \u2502 long text that is cut somewhere \u2502",
+      "\u2514\u2500\u2500\u2500\u2534\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2534\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2518"
     )
   )
   # A wide character takes two columns, and the lines stay aligned.
@@ -1128,6 +1139,183 @@ test_that("a table prints in a box, a missing text as <NA>, by display widths", 
   expect_identical(length(unique(nchar(w[-1L], type = "width"))), 1L)
   expect_error(print(r, style = "fancy"), "\"box\" or \"grid\"")
 })
+
+test_that("a header states each date-time's zone and each factor's levels", {
+  op <- options(width = 120L, r8.table_style = "grid")
+  on.exit(options(op))
+  lines <- function(x) sub("\u2a09", "x", unclass(format(x)), fixed = TRUE)
+  # A stated zone gives each cell its offset, across a change of daylight
+  # saving time; an unset zone gives the UTC reading with Z.
+  z <- Raven(
+    stated = .POSIXct(c(1774745999, 1774746000), tz = "Europe/Paris"),
+    utc = .POSIXct(c(0, 1.5), tz = "UTC"),
+    unset = .POSIXct(c(0, 86400), tz = ""),
+    grade = factor(
+      c("low", "high"),
+      levels = c("low", "mid", "high"),
+      ordered = TRUE
+    ),
+    one = factor(c("a", "a"))
+  )
+  expect_identical(
+    lines(z)[-1L],
+    c(
+      "   stated                      utc                           unset                 grade     one",
+      "   POSIXct                     POSIXct                       POSIXct               ordered   factor",
+      "   Europe/Paris                UTC                           zone unset            3 levels  1 level",
+      "1  2026-03-29 01:59:59 +01:00  1970-01-01 00:00:00 +00:00    1970-01-01 00:00:00Z  low       a",
+      "2  2026-03-29 03:00:00 +02:00  1970-01-01 00:00:01.5 +00:00  1970-01-02 00:00:00Z  high      a"
+    )
+  )
+  # An open column reads its cells in the zone of its vector.
+  o <- r8to_raven(
+    data.frame(
+      when = .POSIXct(c(0, 1), tz = "Asia/Tokyo"),
+      f = factor(c("u", "v"))
+    ),
+    types = list(when = type_posixct_open(), f = type_factor_open())
+  )
+  expect_identical(
+    lines(o)[-1L],
+    c(
+      "   when                        f",
+      "   POSIXct                     factor",
+      "   any zone                    open",
+      "1  1970-01-01 09:00:00 +09:00  u",
+      "2  1970-01-01 09:00:01 +09:00  v"
+    )
+  )
+  # Brackets mark a unit.
+  w <- r8annotate(
+    Raven(w = c(60.5, 72), at = .POSIXct(c(0, 1), tz = "UTC")),
+    unit = c(w = "kg")
+  )
+  expect_identical(lines(w)[3:4], c("   double  POSIXct", "     [kg]  UTC"))
+})
+
+test_that("a raven's own rules print below it, three at most", {
+  op <- options(width = 80L, r8.table_style = "grid")
+  on.exit(options(op))
+  lines <- function(x) {
+    gsub(
+      "\u2026",
+      "...",
+      sub("\u2a09", "x", unclass(format(x)), fixed = TRUE),
+      fixed = TRUE
+    )
+  }
+  bp <- r8to_raven(
+    data.frame(sbp = c(120, 135), dbp = c(80, 85)),
+    rules = list(
+      PRESSURES = rule(dbp < sbp),
+      rule(sbp < 300),
+      rule(dbp > 0, when = !is.na(dbp)),
+      rule(dbp < 200),
+      rule(sbp > 20)
+    )
+  )
+  expect_identical(
+    lines(bp)[-(1:5)],
+    c(
+      "rule PRESSURES: dbp < sbp",
+      "rule: sbp < 300",
+      "rule: dbp > 0, when !is.na(dbp)",
+      "... 2 more rules"
+    )
+  )
+  expect_identical(
+    lines(r8set_rules(bp, list(rule(sbp < 300))))[-(1:5)],
+    "rule: sbp < 300"
+  )
+  # The rules of a named type belong to its type and are not repeated.
+  V <- vitals("rules_print")
+  expect_false(any(grepl("^rule", lines(r8convert(cases(), V)))))
+  expect_identical(
+    grep("^rule", lines(r8to_raven(r8convert(cases(), V))), value = TRUE),
+    "rule OLD: age < 130"
+  )
+})
+
+test_that("a box wider than the width cuts its widest texts first, then drops columns", {
+  op <- options(r8.table_style = NULL)
+  on.exit(options(op))
+  skip_if_not(isTRUE(l10n_info()[["UTF-8"]]), "the box needs UTF-8")
+  t <- Raven(
+    id = 1:2,
+    note = c("a note of some length that goes on", "b"),
+    label = c("a fairly long label", "x"),
+    n = c(1.5, 2)
+  )
+  row_1 <- function(width) {
+    options(width = width)
+    unclass(format(t))[[6L]]
+  }
+  # The widest text gives way first; the narrower keeps its width.
+  expect_identical(
+    row_1(80L),
+    "\u2502 1 \u2502       1 \u2502 a note of some length that goe\u2026 \u2502 a fairly long label \u2502    1.5 \u2502"
+  )
+  # Both give way, to one width; the number is never cut.
+  expect_identical(
+    row_1(60L),
+    "\u2502 1 \u2502       1 \u2502 a note of some\u2026 \u2502 a fairly long \u2026 \u2502    1.5 \u2502"
+  )
+  # At their floors, columns drop from the right, and the line below names them.
+  options(width = 30L)
+  out <- unclass(format(t))
+  expect_identical(
+    out[[6L]],
+    "\u2502 1 \u2502       1 \u2502 a note of s\u2026 \u2502"
+  )
+  expect_identical(out[[9L]], "2 columns not shown: label, n")
+  expect_true(all(nchar(out[-1L], type = "width") <= 30L))
+  # A cut keeps whole characters, by display width.
+  w <- unclass(format(Raven(
+    name = c(
+      "\u65e5\u672c\u8a9e\u306e\u30c6\u30ad\u30b9\u30c8\u3067\u3059\u3001\u3068\u3066\u3082\u9577\u3044",
+      "x"
+    ),
+    n = 1:2
+  )))
+  expect_identical(
+    w[[6L]],
+    "\u2502 1 \u2502 \u65e5\u672c\u8a9e\u306e\u30c6\u2026  \u2502       1 \u2502"
+  )
+  expect_identical(length(unique(nchar(w[-1L], type = "width"))), 1L)
+})
+
+scenario(
+  "F26",
+  "a table's print states the zone of its date-times and the rules it checks",
+  situation = "A user reads the admissions of a clinic in Tokyo into a raven with the rule that discharge follows admission, prints it to check the times before an analysis, and copies a time from the print into a report.",
+  risk = "The print shows clock readings without their zone, so a reader takes a time in Tokyo for one in UTC, nine hours off; or it leaves out the rules, so the user does not know which relations a later write is checked against.",
+  result = "The header names the zone, Asia/Tokyo, and each cell carries its offset, +09:00, so a copied time is one instant. The rule prints below the table with its ID, and r8rules() gives it, as a list that r8set_rules() takes.",
+  code = {
+    op <- options(width = 80L, r8.table_style = "grid")
+    on.exit(options(op))
+    stays <- r8to_raven(
+      data.frame(
+        admitted = .POSIXct(c(1767225600, 1767312000), tz = "Asia/Tokyo"),
+        discharged = .POSIXct(c(1767398400, 1767484800), tz = "Asia/Tokyo")
+      ),
+      rules = list(ORDER = rule(admitted <= discharged))
+    )
+    out <- unclass(format(stays))
+    expect_identical(
+      out[4:5],
+      c(
+        "   Asia/Tokyo                  Asia/Tokyo",
+        "1  2026-01-01 09:00:00 +09:00  2026-01-03 09:00:00 +09:00"
+      )
+    )
+    expect_identical(out[[7L]], "rule ORDER: admitted <= discharged")
+    expect_identical(names(r8rules(stays)), "ORDER")
+    expect_identical(
+      r8rules(r8set_rules(stays, r8rules(stays))),
+      r8rules(stays)
+    )
+  }
+)
 
 test_that("a table of no rows prints its header in a closed box", {
   op <- options(width = 80L, r8.table_style = NULL)
