@@ -8,6 +8,7 @@
 - A date-time with an offset or `Z`, and a Parquet TIMESTAMP adjusted to UTC, reads as an instant whose zone is unset; an inferred column that reads a date-time without an offset under `time_zone` has that zone.
 - Without a type, a column that mixes date-times with and without an offset reads as text.
 - A column declared `type_civil_datetime()` reads the date-times without an offset; `r8write_table()` writes a civil date-time as `2024-01-31 10:00:00` in CSV and TSV and as a TIMESTAMP not adjusted to UTC in Parquet, and `r8infer()` and `r8set_types()` keep a civil date-time column of a table in memory.
+- `r8infer()` and `r8set_types()` read a column of text of a table in memory as a file's column of the same texts: under `infer_types = "strict"`, the first type that every text has, and under `"smart"` with fewer than 10 cells, the same; a column whose cells are all missing stays text, and a Parquet STRING column stays text under `"strict"`. `r8set_types()` names the columns it infers, with their types, at `verbosity = 1L`.
 - A declared factor reads with the ordered flag of its type, and `r8infer()` and `r8set_types()` keep the levels and the ordered flag of a factor of a table in memory.
 - A column declared `type_factor_open()` reads as a factor of its cells' levels in code-point order, ordered where the type says so.
 - A column that reads as a factor of no levels, such as a factor of a table in memory without levels or a column of `type_factor_open()` whose cells are all missing, is refused with `factor_no_levels`.

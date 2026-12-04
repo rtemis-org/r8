@@ -241,6 +241,12 @@ pub struct ColumnSpec {
     /// Whether the read keeps the original text of each cell that did not read as
     /// written, in [`Read::texts`].
     pub keep_text: bool,
+    /// Whether a column of stored texts whose kind is inferred reads them by the
+    /// grammar of a file's cells, as a CSV column's are: a host sets it for its
+    /// columns of text in memory. A column of stored texts without it, such as a
+    /// Parquet STRING column, keeps the kind of text under [`Kind::Infer`].
+    /// spec: R8/io#stored-cells
+    pub infer_texts: bool,
     /// The zone that a column of date-times states ([`Read::column_type`]): the
     /// zone of its declared type, `None` for an unset or an open zone; for a
     /// column whose type is not declared, the zone of the host's stored values,
@@ -264,6 +270,7 @@ impl ColumnSpec {
             limits_here: Limits::default(),
             declared,
             keep_text: false,
+            infer_texts: false,
             zone: None,
         }
     }
@@ -316,6 +323,13 @@ impl ColumnSpec {
     /// With whether the read keeps the original texts.
     pub fn keep_text(mut self, keep_text: bool) -> Self {
         self.keep_text = keep_text;
+        self
+    }
+
+    /// With whether the column's stored texts are read by the grammar of a
+    /// file's cells.
+    pub fn infer_texts(mut self, infer_texts: bool) -> Self {
+        self.infer_texts = infer_texts;
         self
     }
 
@@ -940,6 +954,9 @@ pub struct Read {
     pub replaced: Vec<Replaced>,
     /// The kinds that `"smart"` decided, by column.
     pub decided: Vec<Decided>,
+    /// The columns of stored texts that [`ColumnSpec::infer_texts`] marks and
+    /// that [`Kind::Infer`] read by the grammar of a file's cells.
+    pub inferred_texts: Vec<usize>,
     /// The places of a CSV file that `"smart"` sampled; `None` where it sampled
     /// every row.
     pub places: Option<Places>,
@@ -1505,7 +1522,9 @@ impl<'s> Reading<'s> {
     /// date-times where the read has no zone ([`ReadOptions::zone`]), and
     /// date-times where the zone shows each once. A column without such a cell
     /// has the kind `empty`, a civil date-time read as a date-time where the read
-    /// has a zone.
+    /// has a zone. A column of stored texts that reads them by the grammar of a
+    /// file's cells does not call it, since it reads a column of text as its
+    /// stored kind ([`read_stored()`]).
     fn infer<'c>(&mut self, cells: impl Iterator<Item = Stored<'c>>, empty: &Kind) {
         if self.spec.kind != Kind::Infer {
             return;
@@ -1891,9 +1910,15 @@ fn categorical(cells: &mut Column, limits: Categoricals) -> Option<Vec<String>> 
 
 /// Reads columns of stored cells as the columns of `specs`, with at most
 /// `options.limit` cells that do not read of each column. `cells(k)` gives the cells
-/// of column `k`, the same each time it is called: twice for a column whose kind is
-/// inferred, which has the kind of its stored cells, and `empty` without a cell.
-/// Every column has `rows` cells.
+/// of column `k`, the same each time it is called. A column whose kind is inferred
+/// has the kind of its stored cells, and `empty` without a cell, read from
+/// `cells(k)` twice. A column of stored texts that [`ColumnSpec::infer_texts`]
+/// marks, or whose kind `"smart"` leaves to [`Kind::Infer`] for fewer than 10
+/// sampled cells, reads its texts by the grammar of a file's cells instead: the
+/// first of logical, integer, double, date, date-time, and civil date-time that
+/// every cell that is not missing has, and text where a mixture appears or no
+/// cell is other than missing, read again from its first cell. Every column has
+/// `rows` cells. spec: R8/io#stored-cells
 pub fn read_stored<'c, I>(
     specs: &[ColumnSpec],
     rows: u64,
@@ -1942,12 +1967,39 @@ where
         };
     }
     let mut columns: Vec<Reading<'_>> = specs.iter().map(|s| Reading::new(s, options)).collect();
+    let mut inferred_texts = Vec::new();
     for (k, c) in columns.iter_mut().enumerate() {
         if let Some((_, sampled, fits, marked)) = decisions[k] {
             c.decided(sampled, fits, marked);
         }
         // A column that no type declares keeps a stored kind other than text.
         c.kept = !specs[k].declared && empty(k) != Kind::Text;
+        if specs[k].kind == Kind::Infer
+            && empty(k) == Kind::Text
+            && (specs[k].infer_texts || decisions[k].is_some())
+        {
+            if decisions[k].is_none() {
+                inferred_texts.push(k);
+            }
+            let mut pass = |c: &mut Reading<'_>| {
+                for (row, s) in cells(k).enumerate() {
+                    progress::tick();
+                    c.stored(&s, row as u64, options.limit);
+                    if !c.active {
+                        break;
+                    }
+                }
+            };
+            pass(c);
+            // The stored kind, text, is the evidence of a column without a cell
+            // that is not missing.
+            if c.again || !c.seen {
+                c.restart_as_text();
+                c.active = true;
+                pass(c);
+            }
+            continue;
+        }
         c.infer(cells(k), &empty(k));
         for (row, s) in cells(k).enumerate() {
             progress::tick();
@@ -1964,6 +2016,7 @@ where
     }
     let mut out = Read {
         rows,
+        inferred_texts,
         ..Read::default()
     };
     finish(columns, options, &mut out);

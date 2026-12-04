@@ -154,8 +154,9 @@ r8infer <- function(
 #'   of text are read.
 #' @param na_strings,na_strings_in,recode_in,limits,limits_in,categorical_text_max_levels,categorical_integer_max_levels,keep_text_in,time_zone
 #'   As [r8read_table()] takes them.
-#' @param verbosity Integer \[0, Inf): 0 writes no message; 1 writes, with
-#'   `infer_types = "smart"`, the types and the texts it decided.
+#' @param verbosity Integer \[0, Inf): 0 writes no message; 1 writes, where
+#'   `infer_types` infers a column of text, the types of the columns and the texts
+#'   it decided.
 #'
 #' @return An [R8::Raven], whose columns of `types` store their types; raises
 #'   `r8_value_error` where a text does not read or a column does not satisfy its type,
@@ -234,9 +235,9 @@ r8set_types <- function(
       R8::.received(x)
     ))
   }
-  if (verbosity >= 1L && length(read[["smart"]]) > 0L) {
+  if (verbosity >= 1L && length(read[["inference"]]) > 0L) {
     R8::.message(
-      types_set_message(label, read[["rows"]], read[["smart"]]),
+      types_set_message(label, read[["rows"]], read[["inference"]]),
       "R8io::set_types"
     )
   }

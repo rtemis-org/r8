@@ -174,6 +174,50 @@ test_that("r8infer() gives the types of a table in memory and what they rest on"
   expect_match(paste(format(rep), collapse = "\n"), "InferenceReport")
 })
 
+test_that("a column of text of a table in memory reads as a file's column of the same cells", {
+  raw <- data.frame(
+    n = c("1", "2", NA),
+    x = c("1", "2.5", NA),
+    day = c("2024-01-31", "2024-02-01", NA),
+    zip = c("00123", "2", NA),
+    mixed = c("1", "a", "2"),
+    none = c(NA, "", NA)
+  )
+  rep <- r8infer(raw, infer_types = "strict")
+  expect_identical(
+    vapply(rep$types, format, ""),
+    c(
+      n = "<r8 field type> optional integer",
+      x = "<r8 field type> optional double",
+      day = "<r8 field type> optional date",
+      zip = "<r8 field type> optional character",
+      mixed = "<r8 field type> character",
+      none = "<r8 field type> optional character"
+    )
+  )
+  expect_identical(
+    unique(as.list(rep$columns)$type_basis),
+    "inferred"
+  )
+  # Under "smart", fewer than 10 cells read as "strict" reads them.
+  few <- r8infer(data.frame(b = c("1", "2")))
+  same_type(few$types$b, R8::type_integer())
+  expect_identical(as.list(few$columns)$type_basis, "few cells")
+  # r8set_types() converts the columns and names them with their types.
+  seen <- NULL
+  op <- options(r8.progress = list(message = function(event) seen <<- event))
+  on.exit(options(op))
+  out <- r8set_types(raw, infer_types = "strict")
+  expect_identical(out$n, c(1L, 2L, NA))
+  expect_identical(out$zip, c("00123", "2", NA))
+  expect_identical(out$none, c(NA_character_, NA_character_, NA_character_))
+  expect_identical(seen[["caller"]], "R8io::set_types")
+  expect_identical(
+    seen[["text"]],
+    "raw: 3 rows. integer: n; double: x; date: day; text: zip, mixed, none."
+  )
+})
+
 test_that("r8infer() and r8set_types() take a value of type_dyn(R8::Tabular)", {
   # A table of R8 reads as a data frame does.
   df <- data.frame(a = c("1", "2"), b = c("x", "y"))

@@ -1377,13 +1377,36 @@
             },
             "input": {
               "type": "object",
-              "required": [
-                "text"
+              "oneOf": [
+                {
+                  "required": [
+                    "text"
+                  ]
+                },
+                {
+                  "required": [
+                    "table"
+                  ]
+                }
               ],
               "additionalProperties": false,
               "properties": {
                 "text": {
                   "type": "string"
+                },
+                "table": {
+                  "description": "A table in memory: its columns by name, each a host's vector of texts, with null for a missing cell.",
+                  "type": "object",
+                  "minProperties": 1,
+                  "additionalProperties": {
+                    "type": "array",
+                    "items": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  }
                 }
               }
             },

@@ -1383,6 +1383,235 @@
       "expect": {
         "refused": "The column `f` reads as a factor of no levels, which admits no value"
       }
+    },
+    {
+      "id": "table-texts-read-as-a-files-cells",
+      "description": "Under \"strict\", a column of texts of a table in memory reads as a file's column of the same cells: the first kind that every cell that is not missing has, a number with a zero before it text, and a mixture text, read again from its first cell; a column whose cells are all missing stays text.",
+      "op": "read",
+      "input": {
+        "table": {
+          "flag": [
+            "TRUE",
+            "FALSE",
+            null
+          ],
+          "n": [
+            "1",
+            "2",
+            "NA"
+          ],
+          "x": [
+            "1",
+            "2.5",
+            null
+          ],
+          "day": [
+            "2024-01-31",
+            "2024-02-01",
+            null
+          ],
+          "seen": [
+            "2024-01-31 10:00",
+            "2024-02-01T11:30:00",
+            null
+          ],
+          "at": [
+            "2024-01-31T10:00:00Z",
+            "2024-02-01 11:30+01:00",
+            null
+          ],
+          "zip": [
+            "00123",
+            "2",
+            null
+          ],
+          "mixed": [
+            "1",
+            "a",
+            "2"
+          ],
+          "none": [
+            null,
+            "",
+            null
+          ]
+        }
+      },
+      "options": {
+        "infer_types": "strict"
+      },
+      "expect": {
+        "columns": {
+          "flag": {
+            "kind": "logical",
+            "cells": [
+              true,
+              false,
+              null
+            ]
+          },
+          "n": {
+            "kind": "integer",
+            "cells": [
+              1,
+              2,
+              null
+            ]
+          },
+          "x": {
+            "kind": "double",
+            "cells": [
+              1.0,
+              2.5,
+              null
+            ]
+          },
+          "day": {
+            "kind": "date",
+            "cells": [
+              "2024-01-31",
+              "2024-02-01",
+              null
+            ]
+          },
+          "seen": {
+            "kind": "civil_datetime",
+            "cells": [
+              "2024-01-31T10:00:00.000000",
+              "2024-02-01T11:30:00.000000",
+              null
+            ]
+          },
+          "at": {
+            "kind": "posixct",
+            "cells": [
+              "2024-01-31T10:00:00Z",
+              "2024-02-01T10:30:00Z",
+              null
+            ]
+          },
+          "zip": {
+            "kind": "character",
+            "cells": [
+              "00123",
+              "2",
+              null
+            ]
+          },
+          "mixed": {
+            "kind": "character",
+            "cells": [
+              "1",
+              "a",
+              "2"
+            ]
+          },
+          "none": {
+            "kind": "character",
+            "cells": [
+              null,
+              null,
+              null
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "table-texts-declared-and-in-a-zone",
+      "description": "A declared column of a table in memory reads its texts as its type, and `time_zone` reads a text without an offset as the instant at which a clock in the zone shows it.",
+      "op": "read",
+      "input": {
+        "table": {
+          "n": [
+            "1",
+            "2"
+          ],
+          "seen": [
+            "2024-06-01 08:15",
+            "2024-01-15 23:00"
+          ]
+        }
+      },
+      "options": {
+        "infer_types": "strict",
+        "columns": {
+          "n": "double"
+        },
+        "time_zone": "America/New_York"
+      },
+      "expect": {
+        "columns": {
+          "n": {
+            "kind": "double",
+            "cells": [
+              1.0,
+              2.0
+            ]
+          },
+          "seen": {
+            "kind": "posixct",
+            "cells": [
+              "2024-06-01T12:15:00Z",
+              "2024-01-16T04:00:00Z"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "table-texts-few-cells-under-smart",
+      "description": "Under \"smart\", a column of texts of a table in memory with fewer than 10 sampled cells reads as \"strict\" reads a file's column.",
+      "op": "read",
+      "input": {
+        "table": {
+          "n": [
+            "1",
+            "2",
+            "3"
+          ],
+          "s": [
+            "1",
+            "x",
+            null
+          ]
+        }
+      },
+      "options": {
+        "infer_types": "smart"
+      },
+      "expect": {
+        "columns": {
+          "n": {
+            "kind": "integer",
+            "cells": [
+              1,
+              2,
+              3
+            ]
+          },
+          "s": {
+            "kind": "character",
+            "cells": [
+              "1",
+              "x",
+              null
+            ]
+          }
+        },
+        "decided": [
+          {
+            "column": "n",
+            "kind": "integer",
+            "again": false
+          },
+          {
+            "column": "s",
+            "kind": "character",
+            "again": false
+          }
+        ]
+      }
     }
   ]
 }

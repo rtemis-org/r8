@@ -4,8 +4,9 @@
 
 # The cases of the operation `read` of the conformance corpus, `conformance/read/`
 # at the root of the repository (`conformance/README.md`), which the crate's tests
-# run too. A source package has no corpus, so the test skips outside the
-# repository.
+# run too: a delimited text, written to a file and read, or a table in memory of
+# character vectors, read as `r8infer()` reads one. A source package has no
+# corpus, so the test skips outside the repository.
 
 corpus_kind <- function(x) {
   if (is.factor(x)) {
@@ -95,11 +96,17 @@ corpus_rows <- function(rows) {
 
 run_read_case <- function(case) {
   o <- case[["options"]]
+  # A table in memory: each column a vector of texts, `null` a missing cell.
+  table <- lapply(case[["input"]][["table"]], function(v) {
+    vapply(v, function(x) if (is.null(x)) NA_character_ else x, "")
+  })
   file <- tempfile(fileext = ".csv")
   on.exit(unlink(file))
-  con <- file(file, "wb")
-  writeBin(charToRaw(enc2utf8(case[["input"]][["text"]])), con)
-  close(con)
+  if (is.null(case[["input"]][["table"]])) {
+    con <- file(file, "wb")
+    writeBin(charToRaw(enc2utf8(case[["input"]][["text"]])), con)
+    close(con)
+  }
   columns <- o[["columns"]]
   declared <- if (length(columns) > 0L) {
     declared_columns(R8::type_table(
@@ -123,25 +130,43 @@ run_read_case <- function(case) {
     as.character(unlist(o[["na_strings"]]))
   }
   res <- tryCatch(
-    read_file(
-      file,
-      declared,
-      o[["infer_types"]] %||% "strict",
-      na_strings,
-      by_column(o[["na_strings_in"]], function(v) as.character(unlist(v))),
-      by_column(o[["recode_in"]], unlist),
-      limits_of(o[["limits"]]),
-      by_column(o[["limits_in"]], limits_of),
-      o[["categorical_text_max_levels"]],
-      o[["categorical_integer_max_levels"]],
-      NULL,
-      o[["delimiter"]],
-      NULL,
-      o[["time_zone"]],
-      limit = 1000L,
-      keep_text_in = as.character(unlist(o[["keep_text_in"]])),
-      na_quoted = o[["na_quoted"]] %||% TRUE
-    ),
+    if (is.null(case[["input"]][["table"]])) {
+      read_file(
+        file,
+        declared,
+        o[["infer_types"]] %||% "strict",
+        na_strings,
+        by_column(o[["na_strings_in"]], function(v) as.character(unlist(v))),
+        by_column(o[["recode_in"]], unlist),
+        limits_of(o[["limits"]]),
+        by_column(o[["limits_in"]], limits_of),
+        o[["categorical_text_max_levels"]],
+        o[["categorical_integer_max_levels"]],
+        NULL,
+        o[["delimiter"]],
+        NULL,
+        o[["time_zone"]],
+        limit = 1000L,
+        keep_text_in = as.character(unlist(o[["keep_text_in"]])),
+        na_quoted = o[["na_quoted"]] %||% TRUE
+      )
+    } else {
+      read_columns(
+        table,
+        declared,
+        o[["infer_types"]] %||% "strict",
+        na_strings,
+        by_column(o[["na_strings_in"]], function(v) as.character(unlist(v))),
+        by_column(o[["recode_in"]], unlist),
+        limits_of(o[["limits"]]),
+        by_column(o[["limits_in"]], limits_of),
+        o[["categorical_text_max_levels"]],
+        o[["categorical_integer_max_levels"]],
+        o[["time_zone"]],
+        "x",
+        keep_text_in = as.character(unlist(o[["keep_text_in"]]))
+      )
+    },
     r8_file_error = function(e) e,
     r8_argument_error = function(e) e
   )

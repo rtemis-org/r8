@@ -1,12 +1,15 @@
 //! Runs the cases of the operation `read` of the conformance corpus, in
-//! `conformance/read/` at the repository root (`conformance/README.md`).
+//! `conformance/read/` at the repository root (`conformance/README.md`): a
+//! delimited text, or a table in memory of a host's vectors of texts.
 
+use std::borrow::Cow;
 use std::path::Path;
 
 use rtemis_r8::canonical::{civil_datetime_text, date_text, datetime_text};
 use rtemis_r8_io::{
     Categoricals, Column, ColumnSpec, Csv, Kind, Limits, MISSING_DATETIME, MISSING_INTEGER,
-    Options, Read, ReadOptions, Replacement, Scalar, Texts, Zone, is_missing_double, number_text,
+    Options, Read, ReadOptions, Replacement, Scalar, Stored, Texts, Zone, is_missing_double,
+    number_text, read_stored,
 };
 use serde_json::{Value, json};
 
@@ -258,16 +261,46 @@ fn multiset(v: &Value) -> Vec<String> {
 
 fn run(case: &Value) -> Option<String> {
     let options = case.get("options").cloned().unwrap_or(json!({}));
-    let text = case["input"]["text"].as_str().unwrap();
-    let delimiter = options
-        .get("delimiter")
-        .and_then(Value::as_str)
-        .map_or(b',', |d| d.as_bytes()[0]);
-    let csv = match Csv::new(text, Options::default().delimiter(delimiter)) {
-        Ok(c) => c,
-        Err(e) => return compare_malformed(case, e.line),
+    // A table in memory: each column a host's vector of texts, `null` missing.
+    let table: Option<Vec<(String, Vec<Stored<'static>>)>> =
+        case["input"].get("table").and_then(Value::as_object).map(|t| {
+            t.iter()
+                .map(|(name, cells)| {
+                    let cells = cells
+                        .as_array()
+                        .unwrap()
+                        .iter()
+                        .map(|c| match c.as_str() {
+                            Some(t) => Stored::Text {
+                                text: Cow::Owned(t.to_string()),
+                                quoted: false,
+                            },
+                            None => Stored::Missing,
+                        })
+                        .collect();
+                    (name.clone(), cells)
+                })
+                .collect()
+        });
+    let csv = match &table {
+        Some(_) => None,
+        None => {
+            let text = case["input"]["text"].as_str().unwrap();
+            let delimiter = options
+                .get("delimiter")
+                .and_then(Value::as_str)
+                .map_or(b',', |d| d.as_bytes()[0]);
+            match Csv::new(text, Options::default().delimiter(delimiter)) {
+                Ok(c) => Some(c),
+                Err(e) => return compare_malformed(case, e.line),
+            }
+        }
     };
-    let header = csv.header().to_vec();
+    let header: Vec<String> = match (&csv, &table) {
+        (Some(c), _) => c.header().to_vec(),
+        (None, Some(t)) => t.iter().map(|(name, _)| name.clone()).collect(),
+        (None, None) => unreachable!("a text or a table"),
+    };
     let other = match options.get("infer_types").and_then(Value::as_str) {
         Some("smart") => Kind::Smart,
         Some("none") => Kind::Text,
@@ -301,6 +334,7 @@ fn run(case: &Value) -> Option<String> {
             ColumnSpec::new(kind)
                 .declared(declared)
                 .keep_text(keep_text)
+                .infer_texts(table.is_some() && !declared)
                 .missing(missing.clone())
                 .missing_here(texts(options.get("na_strings_in").and_then(|n| n.get(h))))
                 .recode(recode)
@@ -331,9 +365,19 @@ fn run(case: &Value) -> Option<String> {
                 .and_then(Value::as_bool)
                 .unwrap_or(true),
         );
-    let read = match csv.read(&specs, &read_options) {
-        Ok(r) => r,
-        Err(e) => return compare_malformed(case, e.line),
+    let read = match (&csv, &table) {
+        (Some(csv), _) => match csv.read(&specs, &read_options) {
+            Ok(r) => r,
+            Err(e) => return compare_malformed(case, e.line),
+        },
+        (None, Some(t)) => read_stored(
+            &specs,
+            t.first().map_or(0, |(_, c)| c.len()) as u64,
+            |k| t[k].1.clone().into_iter(),
+            |_| Kind::Text,
+            &read_options,
+        ),
+        (None, None) => unreachable!("a text or a table"),
     };
     let expect = &case["expect"];
     if let Some(r) = &read.refused {

@@ -16,7 +16,7 @@ pub const TIMED: f64 = 0.2;
 
 /// The message of a read of a table from a file: the file, the type of the
 /// value, its rows and columns, and the time of the read where it is [`TIMED`]
-/// or more, then the lines of `"smart"` ([`smart_read()`]), each on a line of
+/// or more, then the lines of the inference ([`inference_lines()`]), each on a line of
 /// its own: `Read source.csv as a raven: 200 rows x 4 columns.`, or
 /// `Read labs.parquet as demo::Labs: 1,204,883 rows x 12 columns, in 2.4 s.`
 ///
@@ -27,7 +27,7 @@ pub fn table_read(
     rows: u64,
     columns: u64,
     seconds: f64,
-    smart: &[String],
+    inference: &[String],
 ) -> String {
     let time = if seconds >= TIMED {
         format!(", in {}", duration(seconds))
@@ -40,18 +40,18 @@ pub fn table_read(
         counted(rows, "row", "rows"),
         counted(columns, "column", "columns")
     );
-    for line in smart {
+    for line in inference {
         text.push_str("\n  ");
         text.push_str(line);
     }
     text
 }
 
-/// The message of `r8set_types()` under `"smart"`, `None` where `smart` is
-/// empty: the table and its rows, then the lines of `"smart"`
-/// ([`smart_read()`]): `x: 40 rows. integer: age; text: id.`
-pub fn types_set(label: &str, rows: u64, smart: &[String]) -> Option<String> {
-    let (first, rest) = smart.split_first()?;
+/// The message of `r8set_types()` where it inferred a column of text, `None`
+/// where `inference` is empty: the table and its rows, then the lines of the
+/// inference ([`inference_lines()`]): `x: 40 rows. integer: age; text: id.`
+pub fn types_set(label: &str, rows: u64, inference: &[String]) -> Option<String> {
+    let (first, rest) = inference.split_first()?;
     let mut text = format!("{label}: {}. {first}", counted(rows, "row", "rows"));
     for line in rest {
         text.push_str("\n  ");
@@ -60,13 +60,14 @@ pub fn types_set(label: &str, rows: u64, smart: &[String]) -> Option<String> {
     Some(text)
 }
 
-/// The lines of a read under `"smart"`, none where the samples decided no
-/// column's kind: the columns by kind; the texts read as missing and the
-/// limits read as numbers; the columns read again as text; and the first rows
-/// that stood for the sample where too few places split.
-pub fn smart_read(header: &[String], read: &Read) -> Vec<String> {
+/// The lines of a read that inferred the kinds of columns of text, none where
+/// the samples of `"smart"` decided no column's kind and `"strict"` read no
+/// host's texts ([`Read::inferred_texts`]): the columns by kind; the texts read
+/// as missing and the limits read as numbers; the columns read again as text;
+/// and the first rows that stood for the sample where too few places split.
+pub fn inference_lines(header: &[String], read: &Read) -> Vec<String> {
     let mut lines = Vec::new();
-    if read.decided.is_empty() {
+    if read.decided.is_empty() && read.inferred_texts.is_empty() {
         return lines;
     }
     let mut kinds: Vec<(&str, Vec<&str>)> = Vec::new();
@@ -698,7 +699,7 @@ mod tests {
     use super::*;
 
     /// The message of a read states the file, the type of the value, its rows
-    /// and columns, and its time from [`TIMED`], then the lines of `"smart"`.
+    /// and columns, and its time from [`TIMED`], then the lines of the inference.
     #[test]
     fn states_what_a_read_gives() {
         assert_eq!(

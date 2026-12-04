@@ -774,9 +774,9 @@ fn read_parquet(
 }
 
 /// Reads the vectors of a table in memory as the columns of a file: a character
-/// vector as texts, and a vector of another type as stored values, which a
-/// declared kind reads where they are of it exactly. `"smart"` decides on every
-/// cell.
+/// vector as texts, which an undeclared column reads by the grammar of a file's
+/// cells, and a vector of another type as stored values, which a declared kind
+/// reads where they are of it exactly. `"smart"` decides on every cell.
 ///
 /// @param columns List: The vectors, by name.
 /// @param declared,other,na_strings,na_strings_in,recode_in,limits,limits_in,keep_text_in,open,categoricals,limit,time_zone,label,profile
@@ -830,7 +830,8 @@ fn read_vectors(
         ));
         // A factor that no type declares keeps its levels and its ordered flag,
         // a date-time its zone, and a civil date-time its kind, which
-        // `time_zone` does not change.
+        // `time_zone` does not change; a column of text reads as a file's
+        // cells. spec: R8/io#stored-cells
         for (spec, v) in specs.iter_mut().zip(&vectors) {
             if spec.declared {
                 continue;
@@ -844,6 +845,7 @@ fn read_vectors(
                 }
                 Form::DateTime => spec.zone = v.zone.clone(),
                 Form::Civil => spec.kind = Kind::Civil,
+                Form::Text => spec.infer_texts = true,
                 _ => {}
             }
         }
@@ -873,7 +875,7 @@ fn parquet_refused(e: ParquetError) -> Robj {
 /// `profile` is set, and `NULL` otherwise.
 fn written(header: &[String], specs: &[ColumnSpec], mut read: Read, profile: bool) -> Result<Robj> {
     let row = |r: u64| r as i32 + 1;
-    let smart = rtemis_r8_io::message::smart_read(header, &read);
+    let inference = rtemis_r8_io::message::inference_lines(header, &read);
     // The kinds of the columns whose texts a message states.
     let forms: Vec<Option<&str>> = read
         .columns
@@ -1070,7 +1072,7 @@ fn written(header: &[String], specs: &[ColumnSpec], mut read: Read, profile: boo
         profiles = profiles,
         na_strings_in = na_strings_in,
         of = of,
-        smart = smart,
+        inference = inference,
         types = types
     )
     .into())
@@ -1724,14 +1726,15 @@ fn received_of(json: &str) -> rtemis_r8::diagnostic::Received {
 /// The message of a read of a table from a file
 /// (`rtemis_r8_io::message::table_read()`): the file, the type of the value,
 /// its rows and columns, the time of the read from 0.2 s, and the lines of
-/// `"smart"`.
+/// the inference.
 ///
 /// @param label Character: The name of the file.
 /// @param value Optional character: The qualified name of the table type, or
 ///   `NULL` for a raven.
 /// @param rows,columns Double: The rows and the columns of the value.
 /// @param seconds Double: The time of the read.
-/// @param smart Character: The lines of `"smart"`, as the read gives them.
+/// @param inference Character: The lines of the inference, as the read gives
+///   them.
 /// @return Character.
 /// @keywords internal
 /// @noRd
@@ -1742,7 +1745,7 @@ fn table_read_message(
     rows: f64,
     columns: f64,
     seconds: f64,
-    smart: Vec<String>,
+    inference: Vec<String>,
 ) -> String {
     rtemis_r8_io::message::table_read(
         label,
@@ -1750,23 +1753,24 @@ fn table_read_message(
         rows as u64,
         columns as u64,
         seconds,
-        &smart,
+        &inference,
     )
 }
 
-/// The message of `r8set_types()` under `"smart"`
+/// The message of `r8set_types()` where it inferred a column of text
 /// (`rtemis_r8_io::message::types_set()`): the table, its rows, and the lines
-/// of `"smart"`.
+/// of the inference.
 ///
 /// @param label Character: The table, as the call writes it.
 /// @param rows Double: The rows of the table.
-/// @param smart Character: The lines of `"smart"`, as the read gives them.
-/// @return Character, or `NULL` where `smart` is empty.
+/// @param inference Character: The lines of the inference, as the read gives
+///   them.
+/// @return Character, or `NULL` where `inference` is empty.
 /// @keywords internal
 /// @noRd
 #[extendr]
-fn types_set_message(label: &str, rows: f64, smart: Vec<String>) -> Robj {
-    match rtemis_r8_io::message::types_set(label, rows as u64, &smart) {
+fn types_set_message(label: &str, rows: f64, inference: Vec<String>) -> Robj {
+    match rtemis_r8_io::message::types_set(label, rows as u64, &inference) {
         Some(text) => text.into(),
         None => ().into(),
     }
