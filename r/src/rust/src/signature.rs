@@ -505,6 +505,9 @@ struct Signature {
     forced: Vec<SEXP>,
     /// The positions among `forced` of the dispatched parameters.
     dispatched: Vec<c_int>,
+    /// For each of `forced`, the position among `forced` of the parameter
+    /// whose columns its strings name (`columns_of`), typed or dispatched.
+    columns_of: Vec<Option<usize>>,
     slots: Vec<Slot>,
     returned: Returned,
     /// The return types that methods declare, by the key of their tuple.
@@ -696,6 +699,7 @@ fn build_params(
 ) -> Option<Signature> {
     let mut forced = Vec::new();
     let mut forced_names: Vec<&str> = Vec::new();
+    let mut forced_columns_of = Vec::new();
     let mut at = Vec::new();
     let mut slots = Vec::new();
     for (i, p) in params.iter().enumerate() {
@@ -706,16 +710,17 @@ fn build_params(
         if is_dispatched {
             at.push(forced.len() as c_int);
         }
+        // The check of the declaration makes the target an earlier, typed
+        // parameter, which is forced before this one.
+        let columns_of = match p {
+            ParamDef::Full(q) => q
+                .columns_of
+                .as_deref()
+                .and_then(|target| forced_names.iter().position(|n| *n == target)),
+            ParamDef::Name(_) => None,
+        };
+        forced_columns_of.push(columns_of);
         if let Some(ty) = p.ty() {
-            // The check of the declaration makes the target an earlier, typed
-            // parameter, which is forced before this one.
-            let columns_of = match p {
-                ParamDef::Full(q) => q
-                    .columns_of
-                    .as_deref()
-                    .and_then(|target| forced_names.iter().position(|n| *n == target)),
-                ParamDef::Name(_) => None,
-            };
             slots.push(Slot {
                 at: forced.len(),
                 name: p.name().into(),
@@ -738,6 +743,7 @@ fn build_params(
         generation,
         forced,
         dispatched: at,
+        columns_of: forced_columns_of,
         slots,
         returned,
         narrowed: Vec::new(),
@@ -810,15 +816,16 @@ pub unsafe extern "C" fn r8_signature_forced(
             return ABSENT;
         };
         let capacity = capacity.max(0) as usize;
-        for (i, s) in sig.forced.iter().take(capacity).enumerate() {
+        for (i, (s, of)) in sig
+            .forced
+            .iter()
+            .zip(&sig.columns_of)
+            .take(capacity)
+            .enumerate()
+        {
             unsafe {
                 *out.add(i) = *s;
-                *columns_of.add(i) = -1;
-            }
-        }
-        for slot in sig.slots.iter().filter(|s| s.at < capacity) {
-            if let Some(t) = slot.columns_of {
-                unsafe { *columns_of.add(slot.at) = t as c_int };
+                *columns_of.add(i) = of.map_or(-1, |t| t as c_int);
             }
         }
         sig.forced.len() as c_int
@@ -1490,8 +1497,6 @@ fn r8_argument_value(x: Robj, arg: &str, key: Robj, facts: Robj) -> Result<Robj>
 /// where every position is a whole number within the columns of the table and
 /// there are at most eight.
 fn columns_suggestions(sig: &Signature, list: SEXP) -> Vec<String> {
-    use rtemis_r8::diagnostic::call::Writer;
-    let s = &rtemis_r8::problem::RSyntax;
     let mut out = Vec::new();
     for slot in &sig.slots {
         let Some(t) = slot.columns_of else { continue };
@@ -1501,47 +1506,53 @@ fn columns_suggestions(sig: &Signature, list: SEXP) -> Vec<String> {
                 VECTOR_ELT(list, t as isize),
             )
         };
-        let names = attr(table, sym_names());
-        if sexptype(names) != SEXPTYPE::STRSXP || attrib_count(x) != 0 {
-            continue;
-        }
-        let n = xlen(x);
-        if !(1..=8).contains(&n) {
-            continue;
-        }
-        // Read element by element, which serves an ALTREP vector such as `1:2`.
-        let positions: Option<Vec<usize>> = match sexptype(x) {
-            SEXPTYPE::INTSXP => (0..n)
-                .map(|k| unsafe { extendr_ffi::INTEGER_ELT(x, k as isize) })
-                .map(|p| (p > 0).then_some(p as usize))
-                .collect(),
-            SEXPTYPE::REALSXP => (0..n)
-                .map(|k| unsafe { extendr_ffi::REAL_ELT(x, k as isize) })
-                .map(|p| (p.fract() == 0.0 && p >= 1.0).then_some(p as usize))
-                .collect(),
-            _ => None,
-        };
-        let Some(positions) = positions else {
-            continue;
-        };
-        let columns: Option<Vec<serde_json::Value>> = positions
-            .iter()
-            .map(|&p| {
-                (p <= xlen(names))
-                    .then(|| string_elt(names, p - 1))
-                    .flatten()
-                    .map(|c| serde_json::Value::from(c.into_owned()))
-            })
-            .collect();
-        if let Some(columns) = columns {
-            out.push(format!(
-                "{} = {} names the columns at these positions",
-                s.symbol(&slot.name),
-                s.array(&columns)
-            ));
-        }
+        out.extend(positions_suggestion(&slot.name, x, table));
     }
     out
+}
+
+/// The suggestion for the parameter `name`, whose strings name the columns of
+/// the table `table` (`columns_of`), where it received the positions `x`: the
+/// names of the columns at those positions, as R writes them, `columns =
+/// c("a", "b")`, where every position is a whole number within the columns
+/// of the table and there are at most eight; `None` otherwise.
+pub(crate) fn positions_suggestion(name: &str, x: SEXP, table: SEXP) -> Option<String> {
+    use rtemis_r8::diagnostic::call::Writer;
+    let s = &rtemis_r8::problem::RSyntax;
+    let names = attr(table, sym_names());
+    if sexptype(names) != SEXPTYPE::STRSXP || attrib_count(x) != 0 {
+        return None;
+    }
+    let n = xlen(x);
+    if !(1..=8).contains(&n) {
+        return None;
+    }
+    // Read element by element, which serves an ALTREP vector such as `1:2`.
+    let positions: Option<Vec<usize>> = match sexptype(x) {
+        SEXPTYPE::INTSXP => (0..n)
+            .map(|k| unsafe { extendr_ffi::INTEGER_ELT(x, k as isize) })
+            .map(|p| (p > 0).then_some(p as usize))
+            .collect(),
+        SEXPTYPE::REALSXP => (0..n)
+            .map(|k| unsafe { extendr_ffi::REAL_ELT(x, k as isize) })
+            .map(|p| (p.fract() == 0.0 && p >= 1.0).then_some(p as usize))
+            .collect(),
+        _ => None,
+    };
+    let columns: Vec<serde_json::Value> = positions?
+        .iter()
+        .map(|&p| {
+            (p <= xlen(names))
+                .then(|| string_elt(names, p - 1))
+                .flatten()
+                .map(|c| serde_json::Value::from(c.into_owned()))
+        })
+        .collect::<Option<_>>()?;
+    Some(format!(
+        "{} = {} names the columns at these positions",
+        s.symbol(name),
+        s.array(&columns)
+    ))
 }
 
 /// The problems `res` with the suggestions `found` as the member
@@ -1583,7 +1594,7 @@ fn argument_suggestions(key: &str, arg: &str, ty: &FieldType, x: SEXP, facts: SE
             FieldType::Character(CharacterType {
                 values: Some(v), ..
             }) if !v.is_empty() => vec![format!("options({arg} = \"{}\") sets the option", v[0])],
-            FieldType::Option { .. } => vec![format!("options({arg} = NULL) uses the default")],
+            _ if key == "threads" => vec![format!("options({arg} = NULL) uses the default")],
             _ => Vec::new(),
         };
     }

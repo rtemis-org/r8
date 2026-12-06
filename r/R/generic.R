@@ -340,7 +340,10 @@ generic <- function(
     )
   }
   env <- parent.frame()
-  existing <- existing_generic(name, env)
+  # R8 binds its own generics in R under the prefix `r8`, as `r8drop` for
+  # `R8::drop`, so their names shadow no function of another package.
+  own <- identical(environmentName(topenv(env)), "R8")
+  existing <- if (!own) existing_generic(name, env)
   if (!is.null(existing)) {
     if (!is.null(s3_generic_info(existing[["fn"]]))) {
       r8_fail(

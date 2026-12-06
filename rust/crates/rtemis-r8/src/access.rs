@@ -713,6 +713,26 @@ pub trait Access<'a>: Copy + 'a {
     /// `NA` as an element of a vector, in R.
     fn is_absent(self) -> bool;
 
+    /// The value is the `null` of `type_option(inner)`: [`Access::is_absent`],
+    /// or, in a host whose one value of a scalar type holds a missing value of
+    /// its own, that missing value where `inner` is a scalar type
+    /// ([`FieldType::is_scalar`]): R's typed `NA`, or its logical `NA`.
+    /// [`absent_at`] reads it at a position of any type.
+    /// spec: R8/class-system#values-in-r
+    fn is_null_of(self, inner: &FieldType) -> bool {
+        let _ = inner;
+        self.is_absent()
+    }
+
+    /// The value is a host's vector of missing values of no type of their
+    /// own, which are the missing items of a sequence of any scalar type: R's
+    /// logical vector whose every element is `NA`, as `c(NA, NA)` and an empty
+    /// column of `read.csv()`. `false` in a host without such a vector.
+    /// spec: R8/class-system#values-in-r
+    fn all_missing(self) -> bool {
+        false
+    }
+
     /// A logical.
     fn logical(self) -> Read<bool>;
     /// A whole number; the validator checks the integer range.
@@ -1247,6 +1267,16 @@ impl TypeLookup for NoTypes {
 
 /// The exponent field of a double, all ones for an infinity and a `NaN`.
 const EXPONENT: u64 = 0x7FF0_0000_0000_0000;
+
+/// Whether `v`, at a position of the type `ft`, is absent: the `null` of
+/// `ft`'s option where `ft` is a `type_option()`
+/// ([`Access::is_null_of`]), and [`Access::is_absent`] otherwise.
+pub fn absent_at<'a, A: Access<'a>>(v: A, ft: &FieldType) -> bool {
+    match ft {
+        FieldType::Option { inner, .. } => v.is_null_of(inner),
+        _ => v.is_absent(),
+    }
+}
 
 /// Whether `cells` hold a double whose exponent is all ones: an infinity, a
 /// `NaN`, or R's missing value. One test per item, OR'd without a branch,

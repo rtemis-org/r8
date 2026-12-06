@@ -11,7 +11,12 @@
 //! - `{"$hole": "value"}`, a value for the caller to fill, described in words;
 //! - `{"$type": "ns::T"}`, the type object of a declared type;
 //! - in a call, `"$splice": v` in place of `"arguments"`: the elements of the
-//!   list `v` as the arguments.
+//!   list `v` as the arguments;
+//! - `{"$typed_function": "f", "parameters": [...], "body": ..., "return_type":
+//!   ...}`, the declaration of a typed function `f`, assigned to the name `f`:
+//!   each parameter an object of `name`, `type`, and, where it has one,
+//!   `default`, the default in the host's code; `body`, the body in the host's
+//!   code; and `return_type`, a call of a type constructor ([`typed_function`]).
 //!
 //! A member named `...` of an object stands for further members that the
 //! document does not write.
@@ -28,6 +33,8 @@
 
 /// The JSON values of a call document, for a host's [`Writer`].
 pub use serde_json::{Map, Number, Value};
+
+use crate::ir::FieldType;
 
 /// A call of the function `function` with `arguments`, by name, in their
 /// order.
@@ -57,6 +64,154 @@ pub fn type_object(qualified: &str) -> Value {
 /// A call of `function` whose arguments are the elements of `list`.
 pub fn splice(function: &str, list: Value) -> Value {
     serde_json::json!({"$function": function, "$splice": list})
+}
+
+/// The declaration of the typed function `name`, assigned to the name `name`,
+/// of `parameters`, each its name, the call document of its type
+/// ([`field_type`]), and its default in the host's code; of `body`, the host's
+/// code; and of the result type `return_type`.
+pub fn typed_function(
+    name: &str,
+    parameters: &[(String, Value, Option<String>)],
+    body: &str,
+    return_type: Value,
+) -> Value {
+    let parameters: Vec<Value> = parameters
+        .iter()
+        .map(|(n, t, d)| {
+            let mut m = Map::new();
+            m.insert("name".to_string(), Value::from(n.as_str()));
+            m.insert("type".to_string(), t.clone());
+            if let Some(d) = d {
+                m.insert("default".to_string(), Value::from(d.as_str()));
+            }
+            Value::Object(m)
+        })
+        .collect();
+    serde_json::json!({
+        "$typed_function": name,
+        "parameters": parameters,
+        "body": body,
+        "return_type": return_type,
+    })
+}
+
+/// The call document of the field type `ty`, a call of R8's type
+/// constructors with each member that the type states, such as
+/// `R8::vec(R8::option(R8::double(infinite = true)))`. `None` for a type that
+/// is neither a column's type nor a vector or an option of one, such as a
+/// matrix, a map, or a struct, and for a bound or a value that is not finite.
+pub fn field_type(ty: &FieldType) -> Option<Value> {
+    let number = |x: f64| Number::from_f64(x).map(Value::Number);
+    let numbers = |xs: &[f64]| -> Option<Value> {
+        xs.iter()
+            .map(|x| number(*x))
+            .collect::<Option<Vec<_>>>()
+            .map(Value::Array)
+    };
+    let flag = |a: &mut Vec<(&'static str, Value)>, name: &'static str, on: bool| {
+        if on {
+            a.push((name, Value::Bool(true)));
+        }
+    };
+    let mut a: Vec<(&'static str, Value)> = Vec::new();
+    let function = match ty {
+        FieldType::Logical => "R8::logical",
+        FieldType::Integer(t) => {
+            for (name, v) in [
+                ("min", t.min()),
+                ("max", t.max()),
+                ("exclusive_min", t.exclusive_min()),
+                ("exclusive_max", t.exclusive_max()),
+            ] {
+                if let Some(v) = v {
+                    a.push((name, Value::from(v)));
+                }
+            }
+            if let Some(v) = &t.values {
+                a.push(("values", v.iter().map(|x| Value::from(*x)).collect()));
+            }
+            flag(&mut a, "whole_doubles", t.whole_doubles);
+            "R8::integer"
+        }
+        FieldType::Double(t) => {
+            for (name, v) in [
+                ("min", t.min()),
+                ("max", t.max()),
+                ("exclusive_min", t.exclusive_min()),
+                ("exclusive_max", t.exclusive_max()),
+            ] {
+                if let Some(v) = v {
+                    a.push((name, number(v)?));
+                }
+            }
+            flag(&mut a, "infinite", t.infinite);
+            flag(&mut a, "nan", t.nan);
+            if let Some(v) = &t.values {
+                a.push(("values", numbers(v)?));
+            }
+            flag(&mut a, "integers", t.integers);
+            "R8::double"
+        }
+        FieldType::Character(t) => {
+            if let Some(p) = &t.pattern {
+                a.push(("pattern", Value::from(&**p)));
+            }
+            if let Some(v) = &t.values {
+                a.push(("values", v.iter().map(|x| Value::from(&**x)).collect()));
+            }
+            "R8::character"
+        }
+        FieldType::Date => "R8::date",
+        FieldType::Posixct {
+            zone,
+            round_to_microsecond,
+        } => {
+            if let Some(z) = zone {
+                a.push(("zone", Value::from(&**z)));
+            }
+            flag(&mut a, "round_to_microsecond", *round_to_microsecond);
+            "R8::posixct"
+        }
+        FieldType::PosixctOpen {
+            round_to_microsecond,
+        } => {
+            flag(&mut a, "round_to_microsecond", *round_to_microsecond);
+            "R8::posixct_open"
+        }
+        FieldType::CivilDatetime => "R8::civil_datetime",
+        FieldType::Factor { levels, ordered } => {
+            a.push(("levels", levels.iter().map(|l| Value::from(&**l)).collect()));
+            flag(&mut a, "ordered", *ordered);
+            "R8::factor"
+        }
+        FieldType::FactorOpen { ordered } => {
+            flag(&mut a, "ordered", *ordered);
+            "R8::factor_open"
+        }
+        FieldType::Vec {
+            element,
+            min_length,
+            max_length,
+            unique,
+        } => {
+            a.push(("type", field_type(element)?));
+            if let Some(n) = min_length {
+                a.push(("min_length", Value::from(*n)));
+            }
+            if let Some(n) = max_length {
+                a.push(("max_length", Value::from(*n)));
+            }
+            flag(&mut a, "unique", *unique);
+            "R8::vec"
+        }
+        FieldType::Option { inner } => {
+            a.push(("type", field_type(inner)?));
+            "R8::option"
+        }
+        _ => return None,
+    };
+    Some(call(function, &a))
 }
 
 /// Whether `v` is written as one element of a host's vector: a string, a
@@ -106,6 +261,17 @@ pub trait Writer {
     /// A call of `function`, already written, with the elements of the list
     /// `list`, already written, as its arguments.
     fn splice(&self, function: &str, list: &str) -> String;
+    /// The declaration of the typed function `name`, assigned to the name
+    /// `name`: its parameters, each its name, its type, already written, and
+    /// its default in the host's code; its body in the host's code; and its
+    /// return type, already written.
+    fn typed_function(
+        &self,
+        name: &str,
+        parameters: &[(String, String, Option<String>)],
+        body: &str,
+        return_type: &str,
+    ) -> String;
 
     /// The text of `doc`: a call, or a value of one.
     fn write(&self, doc: &Value) -> String {
@@ -143,6 +309,31 @@ pub trait Writer {
                 }
                 if let Some(r) = m.get("$ref").and_then(Value::as_str) {
                     return self.symbol(r);
+                }
+                if let Some(n) = m.get("$typed_function").and_then(Value::as_str) {
+                    let text = |k: &str| m.get(k).and_then(Value::as_str).unwrap_or_default();
+                    let parameters: Vec<(String, String, Option<String>)> = m
+                        .get("parameters")
+                        .and_then(Value::as_array)
+                        .into_iter()
+                        .flatten()
+                        .map(|p| {
+                            (
+                                p.get("name")
+                                    .and_then(Value::as_str)
+                                    .unwrap_or_default()
+                                    .to_string(),
+                                self.write(p.get("type").unwrap_or(&Value::Null)),
+                                p.get("default").and_then(Value::as_str).map(str::to_string),
+                            )
+                        })
+                        .collect();
+                    return self.typed_function(
+                        n,
+                        &parameters,
+                        text("body"),
+                        &self.write(m.get("return_type").unwrap_or(&Value::Null)),
+                    );
                 }
                 if let Some(h) = m.get("$hole") {
                     return self.hole(h.as_str().unwrap_or_default());
@@ -212,6 +403,27 @@ impl Writer for crate::problem::Neutral {
     }
     fn splice(&self, function: &str, list: &str) -> String {
         format!("{function}(...{list})")
+    }
+    fn typed_function(
+        &self,
+        name: &str,
+        parameters: &[(String, String, Option<String>)],
+        body: &str,
+        return_type: &str,
+    ) -> String {
+        let parameters: Vec<String> = parameters
+            .iter()
+            .map(|(p, t, d)| match d {
+                Some(d) => format!("{}: {t} = {d}", self.symbol(p)),
+                None => format!("{}: {t}", self.symbol(p)),
+            })
+            .collect();
+        format!(
+            "{} = new_function({}, fn({}) {body}, return_type = {return_type})",
+            self.symbol(name),
+            self.string(name),
+            parameters.join(", ")
+        )
     }
 }
 

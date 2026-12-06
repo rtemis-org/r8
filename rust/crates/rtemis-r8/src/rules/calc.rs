@@ -6,7 +6,8 @@
 //! or, for a summary, a column of one value for each group. Groups are the
 //! distinct values of key columns, numbered in the order of [`r8sort()`]'s
 //! keys: ascending, missing last, strings by code point, factors by level.
-//! `col()` in an expression is the column that [`mapped`] sets it to.
+//! [`expanded`] expands each expression that holds `each()` into one
+//! expression for each column of its selection, and names the columns.
 //!
 //! An expression calls a typed function through the host's [`Functions`]:
 //! once over all rows, or once for each group, with the cells of the group
@@ -20,11 +21,15 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use super::compile::{ArgValue, Calc, Cell, Expr, Op, RowScope, Rows, RuleError, compile_calc};
+use super::each::expand;
+pub use super::each::{
+    Column, Considered, Entry, Expanded, Expansion, LeftOut, Naming, Selection, holds_each,
+};
 use super::eval::Scalar;
 use super::rows::{Block, Eval, Failed, Groups, Held, MISSING, NA_NUMBER, Placed, RowError};
 use super::{Ty, TypeLookup};
 use crate::access::Access;
-use crate::ir::{FieldType, Logic, Operator, TableDef, build};
+use crate::ir::{FieldType, Logic, TableDef};
 use crate::metadata::ColumnKind;
 use crate::name::QualifiedName;
 use crate::tree::Tree;
@@ -241,6 +246,14 @@ impl Functions for NoFunctions {
 /// Why expressions compute no columns.
 #[derive(Debug, Clone, PartialEq)]
 pub enum NotComputed {
+    /// Entry `at` of [`expanded`] is refused: a selection of its `each()`, or
+    /// the names of its columns; paths are into its expression.
+    Entry {
+        /// The entry's place.
+        at: usize,
+        /// Its errors.
+        errors: Vec<RuleError>,
+    },
     /// Expression `at` does not fit the columns; paths are into it.
     Rule {
         /// The expression's place.
@@ -1195,53 +1208,89 @@ pub(super) fn number(b: &Block<'_, '_>, i: usize) -> f64 {
     }
 }
 
-/// `f` with `col()` set to the column `column`.
-fn set_column(f: &Logic, column: &str) -> Logic {
-    match f {
-        Logic::Call {
-            op: Operator::Col,
-            args,
-            ..
-        } if args.is_empty() => build::path(&[column]),
-        Logic::Call { op, single, args } => Logic::Call {
-            op: *op,
-            single: *single,
-            args: args.iter().map(|a| set_column(a, column)).collect(),
-        },
-        other => other.clone(),
-    }
+/// The columns that `entries` compute over a valid value of the table `def`,
+/// keyed by `by`: each `each()` resolved against the table's columns and their
+/// base types, each expression expanded into one for each column of its
+/// selection, and each column named by `naming` ([`super::each`]). The table's
+/// columns are read, without their cells, only where an entry holds `each()`.
+/// The host passes the expressions of the expansion to [`computed`],
+/// [`computed_into`], [`planned`], or [`kinds`], each with the stated type of
+/// its entry. spec: R8/raven#selections
+pub fn expanded<'a, A: Access<'a>>(
+    table: A,
+    def: &TableDef,
+    by: &[&str],
+    entries: &[Entry<'_>],
+    naming: Naming,
+) -> Result<Expansion, NotComputed> {
+    let columns = if entries.iter().any(|e| holds_each(e.expr)) {
+        selectable(table, def)?
+    } else {
+        Vec::new()
+    };
+    expand(entries, &columns, by, naming).map_err(|(at, errors)| NotComputed::Entry { at, errors })
 }
 
-/// Whether `f` holds `col()`.
-fn has_column(f: &Logic) -> bool {
-    match f {
-        Logic::Call {
-            op: Operator::Col,
-            args,
-            ..
-        } => args.is_empty(),
-        Logic::Call { args, .. } => args.iter().any(has_column),
-        _ => false,
-    }
+/// The columns that the `each()` call `each` selects in a valid value of the
+/// table `def`, in selection order, and each column that it considers, for
+/// `r8select()` and `r8drop()` ([`super::each::select`]); a refused selection
+/// is `NotComputed::Entry` at 0. A selection outside a grouped call leaves no
+/// key out. spec: R8/raven#selections
+pub fn selection<'a, A: Access<'a>>(
+    table: A,
+    def: &TableDef,
+    each: &Logic,
+) -> Result<(Vec<String>, Vec<Considered>), NotComputed> {
+    let columns = selectable(table, def)?;
+    super::each::select(each, &columns, &[]).map_err(|errors| NotComputed::Entry { at: 0, errors })
 }
 
-/// The expressions of a map of `f` over `columns`: `f` with `col()` set to
-/// each column, in order. `f` holds `col()`.
-pub fn mapped(f: &Logic, columns: &[&str]) -> Result<Vec<Logic>, RuleError> {
-    if !has_column(f) {
-        return Err(RuleError::new(
-            "map_column",
-            "",
-            super::Fault::wrong(
-                super::Shape::Place,
-                "the expression of a map",
-                "reads",
-                "the column it maps as `col()`",
-            )
-            .hint("as in `calc(mean(col()))`"),
-        ));
+/// The columns of a valid value of the table `def`, each with its base type,
+/// as `each()` selects among them; their cells are not read.
+fn selectable<'a, A: Access<'a>>(table: A, def: &TableDef) -> Result<Vec<Column>, NotComputed> {
+    Ok(column_types(table, def)?
+        .into_iter()
+        .map(|(name, ty)| Column {
+            base_type: ty
+                .as_ref()
+                .and_then(ColumnKind::of)
+                .map(ColumnKind::base_type),
+            name,
+        })
+        .collect())
+}
+
+/// The columns of a valid value of the table `def`, in order, each with its
+/// type: a declared column's type, and an extra column's type from the value's
+/// metadata or its host form; `None` for a column that an expression does not
+/// read. Their cells are not read.
+pub fn column_types<'a, A: Access<'a>>(
+    table: A,
+    def: &TableDef,
+) -> Result<Vec<(String, Option<FieldType>)>, NotComputed> {
+    let t = table
+        .table(&def.columns, def.open)
+        .map_err(|f| NotComputed::Table(f.message))?;
+    let meta = table
+        .table_metadata(&def.columns, &t)
+        .map_err(|f| NotComputed::Table(f.message))?;
+    let held = Held {
+        declared: &def.columns,
+        table,
+        columns: &t.columns,
+        meta: &meta,
+    };
+    let scope: &dyn RowScope = &held;
+    let mut columns = Vec::with_capacity(t.columns.len());
+    for name in scope.names() {
+        let ty = match scope.column(&name) {
+            Some(Ok((cell, _))) => Some(cell.ty.clone()),
+            Some(Err(why)) => return Err(NotComputed::Table(why)),
+            None => None,
+        };
+        columns.push((name, ty));
     }
-    Ok(columns.iter().map(|c| set_column(f, c)).collect())
+    Ok(columns)
 }
 
 /// Reads the table, checks the keys, and numbers the groups of the rows, then
@@ -1728,7 +1777,7 @@ pub fn computed_into<'a, A: Access<'a>>(
 /// The message of a run that computes no columns, for its plan.
 fn not_computed_text(e: &NotComputed) -> String {
     match e {
-        NotComputed::Rule { errors, .. } => errors
+        NotComputed::Rule { errors, .. } | NotComputed::Entry { errors, .. } => errors
             .first()
             .map(|e| e.message.clone())
             .unwrap_or_default(),

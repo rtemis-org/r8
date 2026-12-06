@@ -96,9 +96,12 @@ arg_default <- function(default) {
 #'   writes it as the parameter's `@param`.
 #' @param columns_of Optional Character: The earlier parameter, of a table type
 #'   or of `type_dyn(Table)`, whose columns the parameter's strings name, for a
-#'   parameter of a string or a vector of strings, as `columns` of
-#'   [r8select()]: `arg(type_vec(type_character()), columns_of = "x")`. The
-#'   schema writes it under `x-r8`.
+#'   parameter of a string or a vector of strings,
+#'   `arg(type_vec(type_character()), columns_of = "x")`, or for a dispatched
+#'   parameter of a generic whose methods take strings, as `columns` of
+#'   [r8select()], `arg(columns_of = "x")`. A name in the argument that is a
+#'   column of the table and no variable is refused with the call that names
+#'   it as a string. The schema writes it under `x-r8`.
 #'
 #' @return In [params()], a parameter's declaration. In a function that R
 #'   calls without a declaration, such as `function(x = arg(type_double())) x`,

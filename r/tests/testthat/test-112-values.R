@@ -527,7 +527,7 @@ test_that("a constructor forces its arguments in order and reports a missing one
   )
   expect_identical(seen, c("a", "b"))
   expect_identical(v$c, 0.5)
-  expect_null(T(a = 1L)$b)
+  expect_identical(T(a = 1L)$b, NA_integer_)
   e <- expect_error(T(b = 2L), class = "r8_error_value_problems")
   expect_match(conditionMessage(e), "missing_field")
   expect_error(T(a = stop("raised while forcing")), "raised while forcing")

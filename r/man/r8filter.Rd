@@ -19,8 +19,8 @@ use; \code{NULL} takes \code{getOption("r8.n_threads")}, whose default is half t
 cores, at most 2 where \verb{R CMD check} limits the cores, and at most
 \code{OMP_THREAD_LIMIT}. A result is the same for any number of threads.}
 
-\item{columns}{Character: The columns, by name, each once; \code{x[, j]} takes
-positions.}
+\item{columns}{Character, or an \code{\link[=each]{each()}}: The columns, by name, each once,
+or the columns that an \code{each()} selects; \code{x[, j]} takes positions.}
 
 \item{verbosity}{Integer [0, Inf): 0 writes no message and signals none, and 1
 the message of the rules of \code{x} that the result leaves (\code{rules_dropped}).}
@@ -43,6 +43,14 @@ A bare name in a rule is a column, and \code{val()} is the value of an R express
 (\code{\link[=val]{val()}}). The rule is checked against the columns and their types before a row is
 read.
 }
+\section{Methods of r8select()}{
+
+\code{r8select()} is a generic of R8 that dispatches on \code{x} and \code{columns}, with a
+method for \link{Raven}, which applies to every table: \verb{r8select(<table>, <character>)} gives the columns named, in that order, and \verb{r8select(<table>, <each>)} the columns that the \code{\link[=each]{each()}} selects, in selection order, which
+\code{r8dry_run()} states without a value built. A selection outside a grouped
+call leaves no key out.
+}
+
 \section{Missing cells}{
 
 A row is kept where the rule is true. Where a cell is missing or \code{NaN}, a
@@ -80,6 +88,7 @@ wide <- rule(Petal.Width > mean(Petal.Width))
 r8filter(r, wide)
 r8filter(r, wide & rule(Species == "versicolor"))
 r8select(r, c("Species", "Petal.Width"))
+r8select(r, each(starts_with = "Petal"))
 r[!wide, c("Species", "Petal.Width")]
 
 }

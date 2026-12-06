@@ -89,9 +89,7 @@ read a whole vector, without copying it; \code{n_unique()}, \code{na_count()},
 
 A bare name in a rule is always a field. \code{val(expr)} is the value of the
 R expression \code{expr}, evaluated once when \code{rule()} runs: \code{cost <= val(max_cost)}.
-\code{col(expr)} is the field or column whose name the R expression \code{expr} gives:
-\code{col(m) > 0} with \code{m <- "auc"} is \code{auc > 0}. The arguments of \code{val()} and \code{col()}
-are R; every other bare name is a field or a column. \code{NA} is the missing
+The argument of \code{val()} is R; every other bare name is a field or a column. \code{NA} is the missing
 constant, as a value of \code{if}; a comparison with \code{NA} is an error that names
 \code{is.na()}.
 }
@@ -107,8 +105,8 @@ same as \code{&&} and \code{||}), \code{\%in\%}, \code{if}, \code{is.na()}, \cod
 \code{min()}, \code{max()}, \code{pmin()}, \code{pmax()}, \code{sum()}, \code{mean()}, \code{median()},
 \code{quantile()}, \code{sd()}, \code{var()}, \code{n()}, \code{count()}, \code{na_count()}, \code{n_unique()},
 \code{first()}, \code{last()}, \code{all()}, \code{any()}, \code{subset()}, \code{non_decreasing()},
-\code{non_increasing()}, \code{paste0()}, \code{c()} of constants, \code{NA}, \code{val()}, and
-\code{col()}. \code{na.rm = TRUE} in an aggregate other than \code{n()} and \code{na_count()}
+\code{non_increasing()}, \code{paste0()}, \code{c()} of constants, \code{NA}, and \code{val()}; in an
+expression of \code{\link[=calc]{calc()}}, \code{\link[=each]{each()}}. \code{na.rm = TRUE} in an aggregate other than \code{n()} and \code{na_count()}
 leaves out the missing cells of a table's column.
 
 Rules follow the strict semantics of R8's rule language, which is the
@@ -156,7 +154,7 @@ the R functions of the same name, or exist in rules only:\tabular{ll}{
    \code{&}, \verb{\|} \tab The same as \code{&&} and \verb{\|\|}. \cr
    \code{==} \tab Strict equality: values of different types are never equal. \cr
    \code{val(expr)} \tab The value of the R expression \code{expr}, a constant. \cr
-   \code{col(expr)} \tab The field or column whose name the R expression \code{expr} gives; \code{col()} is the column that \code{\link[=r8map]{r8map()}} maps. \cr
+   \code{each(...)} \tab The columns that a selection gives, in an expression of \code{\link[=calc]{calc()}}: one result column for each. \cr
    \code{n()}, \code{count(cond)} \tab The rows of a table or of a group, and those where \code{cond} is true. \cr
 }
 }

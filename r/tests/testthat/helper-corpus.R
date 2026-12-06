@@ -123,6 +123,7 @@ conform_tagged <- function(tag, b) {
       conform_numbers(b[["micros"]]),
       class = "r8_civil_datetime"
     ),
+    `$na` = if (is.null(b)) NA else rep(NA, length(b)),
     `$factor` = structure(
       conform_storage(conform_numbers(b[["codes"]]), "integers"),
       levels = as.character(unlist(b[["levels"]])),

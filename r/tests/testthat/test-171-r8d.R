@@ -115,11 +115,16 @@ test_that("a read of some columns gives what r8select() gives of the whole value
   # The columns are in the order of the value, as r8select() gives them.
   expect_message(y <- r8read(file, columns = c("civil", "txt")), "Read ")
   expect_true(r8equal(y, r8select(x, c("civil", "txt"))))
-  # `columns` is refused as r8select() refuses it.
+  # Names of `columns` are refused as r8select() refuses them.
   refuses(r8read(file, columns = "nope"), "unknown_column")
-  for (columns in list(c("txt", "txt"), NA_character_, 1L, factor("txt"))) {
+  for (columns in list(c("txt", "txt"), NA_character_)) {
     refuses(r8read(file, columns = columns), "value_problems_argument")
     refuses(r8select(x, columns), "value_problems_argument")
+  }
+  # r8read() takes names alone; r8select() has no method for other values.
+  for (columns in list(1L, factor("txt"))) {
+    refuses(r8read(file, columns = columns), "value_problems_argument")
+    refuses(r8select(x, columns), "no_method")
   }
 })
 

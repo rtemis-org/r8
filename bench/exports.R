@@ -3,9 +3,11 @@
 # 2026- EDG rtemis.org
 
 # The time of a call of `r8select()` of a table of `rows` rows and 4 columns, two
-# columns selected, in the forms that an export of R8 can take: R8's export, a
-# plain function whose checks are R code; the same body without the checks; a
-# typed function (`new_function()`) of that body in R, whose parameters `x` and
+# columns selected, in the forms that an export of R8 can take: R8's generic
+# `r8select()`, which dispatches on `x` and `columns`; its method for names,
+# R8's typed function `select_names()`, whose body is in Rust; the selection's
+# body in R without checks; a typed function (`new_function()`) of that body in
+# R, whose parameters `x` and
 # `columns` carry types, `x` as `host_class("r8_table")` and, where the build
 # has the trait, as `type_dyn(Table)`, and `columns` as distinct strings that
 # name columns of `x` (`columns_of`) where the build has it; the same typed
@@ -38,12 +40,12 @@ r <- Raven(
 )
 cols <- c("a", "c")
 
-# The body of R8's r8select() after its checks, in R8's namespace, as R8's
-# exports are.
+# The selection of columns by name after its checks, in R8's namespace, as R8's
+# functions are.
 body <- quote({
   res <- table_result(r8_table_get(x, NULL, columns, 1L, c(NA, "columns")), x)
-  if (previewing()) {
-    preview_table(res, names(res), nrow(x))
+  if (dry_running()) {
+    dry_run_table(res, names(res), nrow(x))
   }
   res
 })
@@ -63,7 +65,8 @@ direct <- cf(as.function(
   envir = ns
 ))
 rows <- list(
-  list("R8's r8select()", cf(r8select)),
+  list("R8's generic r8select()", cf(r8select)),
+  list("its method for names, select_names()", cf(ns[["select_names"]])),
   list("the body without checks", plain),
   list("a typed function, its body in R", typed_r)
 )
@@ -80,7 +83,7 @@ if (exists("Table", envir = ns)) {
 }
 # `columns` that names columns of `x`, each once, where the build has
 # `columns_of`.
-if ("columns_of" %in% names(formals(arg))) {
+if ("columns_of" %in% names(formals(R8::arg))) {
   typed_columns <- cf(new_function(
     "select_columns",
     as.function(

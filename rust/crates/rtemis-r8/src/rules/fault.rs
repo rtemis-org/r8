@@ -14,6 +14,8 @@ pub enum Among {
     Fields,
     /// The columns of the table whose rows the expression reads.
     Columns,
+    /// The columns of the table, which `each()` names by strings.
+    NamedColumns,
     /// The columns of a table that a field holds.
     FieldColumns,
     /// The fields of a struct, by its qualified name.
@@ -176,7 +178,7 @@ impl Fault {
                 };
                 match among {
                     Among::Fields => format!("`{name}` is not a field in scope{}", near("field")),
-                    Among::Columns => {
+                    Among::Columns | Among::NamedColumns => {
                         format!("`{name}` is not a column of the table{}", near("column"))
                     }
                     Among::FieldColumns => {
@@ -230,7 +232,9 @@ impl Fault {
             Fault::Unknown { among, known, .. } => {
                 let what = match among {
                     Among::Fields => "a field in scope".to_string(),
-                    Among::Columns | Among::FieldColumns => "a column of the table".to_string(),
+                    Among::Columns | Among::NamedColumns | Among::FieldColumns => {
+                        "a column of the table".to_string()
+                    }
                     Among::StructFields(q) => format!("a field of `{q}`"),
                     Among::VariantFields(q) => format!("a field of a variant of `{q}`"),
                     Among::Variants(q) => format!("a variant of `{q}`"),
@@ -248,7 +252,10 @@ impl Fault {
                 };
                 let mut listed: Vec<String> = known.iter().take(LISTED).map(quote).collect();
                 if known.len() > LISTED {
-                    listed.push(format!("and {} others", known.len() - LISTED));
+                    listed.push(format!(
+                        "and {}",
+                        crate::problem::others(known.len() - LISTED)
+                    ));
                 }
                 format!("{what}: {}", listed.join(", "))
             }

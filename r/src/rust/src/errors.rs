@@ -662,14 +662,28 @@ fn worded(key: &str, f: &Facts) -> Result<Option<String>> {
                 }
             )
         }
-        "col_argument" => {
-            let text = f.text("text")?;
+        "calcs_calc" => {
+            let inner = f.text("inner")?;
             format!(
-                "`{text}`: the argument of col() is an R expression that gives one column name, such as col(m) with m <- \"auc\"{}.",
-                f.opt("named")?
-                    .map(|n| format!("; the column `{n}` itself is `{n}`, or col(\"{n}\")"))
-                    .unwrap_or_default()
+                "Argument {} of calcs(), `{}`, is a call of calc(); calcs() makes each entry a calc() itself: {}.",
+                f.text("i")?,
+                f.text("text")?,
+                if inner.is_empty() {
+                    "write the expression alone".to_string()
+                } else {
+                    format!("write `{inner}`")
+                }
             )
+        }
+        "summarize_dots_calc" => {
+            let name = f.text("name")?;
+            if name.is_empty() {
+                "A calc() follows the list `aggregates`: move it inside the list, as list(calc(n()), calc(mean(sbp))) or calcs(n(), mean(sbp)).".to_string()
+            } else {
+                format!(
+                    "`{name} = calc(...)` follows the list `aggregates`: move `{name}` inside the list, as calcs(..., {name} = ...)."
+                )
+            }
         }
         "storage_same" => format!(
             "`{}` and its parent `{}` are both Rust-stored or both R-stored; set `storage = \"{}\"`.",
@@ -1007,8 +1021,37 @@ fn template(key: &str) -> Option<&'static str> {
         "typed_call_takes_expression_calc" => {
             "`{text}`: `{qname}()` takes `...`; an expression of calc() calls a function of named parameters."
         }
-        "col_name" => {
-            "`{text}`: col() takes one unnamed argument, an R expression that gives a column's name."
+        "each_named" => {
+            "`{name} = ` names no argument of each(): each() takes the names of columns unnamed, as each(\"alpha\", \"beta\"), and the arguments `base_type`, `starts_with`, `ends_with`, `matches`, and `exclude`."
+        }
+        "calcs_none" => "calcs() takes one or more expressions, such as calcs(n = n(), mean(sbp)).",
+        "calcs_empty" => "Argument {i} of calcs() is empty; remove the comma that leaves it.",
+        "calcs_splice" => {
+            "`{text}`: calcs() takes expressions and splices no list; join lists of calc() values with c(), as c(calcs(n = n()), entries)."
+        }
+        "calcs_stored" => {
+            "`{text}`: `{name}` is a calc() value, and calcs() takes expressions; join it with c(), as c(calcs(n = n()), list({name}))."
+        }
+        "calcs_option" => {
+            "calcs() takes no option `{name}`: `{name} = {text}` is an entry named `{name}`, and its expression does not compile. An entry with `{name}` is a calc() joined with c(), as c(calcs(n = n()), list(calc(mean(each(xs)), {name} = {text})))."
+        }
+        "aggregates_calc" => {
+            "`aggregates` is a list of calc() values, and it received one calc(): write list(calc({text})) or calcs({text})."
+        }
+        "aggregates_by" => {
+            "`by` is inside the list `aggregates`: close the list before it, as r8summarize(x, calcs(n = n()), by = {text})."
+        }
+        "summarize_dots_value" => {
+            "`{text}` follows `aggregates`, and the arguments after it are passed by their full names: to group, write by = {text}."
+        }
+        "summarize_dots_named" => {
+            "`{name}` is no argument of r8summarize(), whose arguments after `aggregates` are `by` and `n_threads`, each passed by its full name."
+        }
+        "values_unnamed" => {
+            "Entry {i} of `values` is a vector without a name: a vector is named by its column, as list(flag = flags), and a calc() entry by its expression."
+        }
+        "by_calc" => {
+            "`by` names the key columns, and it received a calc(): an aggregate is an entry of `aggregates`, as r8summarize(x, calcs(n = n()), by = \"ward\")."
         }
         "val_value_val_takes_one" => "`{text}`: val() takes one unnamed argument.",
         "val_value_val_does_not" => "`{text}`: val() does not nest.",
@@ -1186,9 +1229,6 @@ fn template(key: &str) -> Option<&'static str> {
         "implicit_classes" => {
             "The implicit classes are {list:implicit}; `{class_name}` is not one."
         }
-        "calc_r_function" => {
-            "`{expr}`: `{name}()` is an R function; calc() calls the functions of the dialect and typed functions of new_function(), such as new_function(\"f\", function(x = arg(type_vec(type_double()))) ..., return_type = type_double())."
-        }
         "rule_expression_failed" => "`{text}`: {condition}",
         "calc_argument" => "`{arg}` takes an expression of calc(): {arg} = calc({expr}).",
         "members_named_twice" => "`{what}` of {owner} names `{codes:dup}` twice.",
@@ -1209,7 +1249,7 @@ fn template(key: &str) -> Option<&'static str> {
             "Parameter `{name}`: its default calls arg(), which declares a parameter."
         }
         "param_arg_empty" => {
-            "Parameter `{name}`: arg() gives a type, a default, or a description; a parameter without them is its bare name, params({name})."
+            "Parameter `{name}`: arg() gives a type, a default, a description, or `columns_of`; a parameter without them is its bare name, params({name})."
         }
         "param_type_declares" => {
             "Parameter `{name}`: `{expr}` declares a parameter; a type is type_double(), type_vec(), and so on."
@@ -1309,12 +1349,18 @@ fn key_function(key: &str) -> String {
 
 /// The qualified name of the function that refused, where the facts of the
 /// message `key` name it: the fact `function`, a qualified name or the key of
-/// a call ([`key_function()`]), or the trait and the method of a key of
+/// a call ([`key_function()`]), or the generic of R8 whose method it is
+/// (`crate::exports::own_generic()`); or the trait and the method of a key of
 /// [`DISPATCH_FACTS`]. Elsewhere `r8_raise()` names the function of the
 /// user's call.
 fn function_of(key: &str, f: &Facts) -> Result<Option<String>> {
     if let Some(q) = f.named("function")? {
-        return Ok(Some(key_function(&q)));
+        // A method of one of R8's generics names the generic, which the user
+        // calls.
+        let name = key_function(&q);
+        return Ok(Some(
+            crate::exports::own_generic(&name).map_or(name, str::to_string),
+        ));
     }
     let key = wording_key(key);
     if DISPATCH_FACTS.contains(&key)
@@ -1845,10 +1891,6 @@ fn relation_record(key: &str, f: &Facts) -> Result<Option<rtemis_r8::diagnostic:
             },
             received: received()?,
         },
-        "key_column_mapped" => Relation::KeyColumnMapped {
-            name: f.text("name")?,
-            received: received()?,
-        },
         "name_repeated" => Relation::NameRepeated {
             argument: f.text("argument")?,
             name: f.text("name")?,
@@ -1861,14 +1903,10 @@ fn relation_record(key: &str, f: &Facts) -> Result<Option<rtemis_r8::diagnostic:
         "by_without_aggregate" => Relation::ByWithoutAggregate {
             received: received()?,
         },
-        "columns_of_items" => Relation::ColumnsOfItems {
+        "by_of_items" => Relation::ByOfItems {
             received: received()?,
         },
-        "args_of_calc" => Relation::ArgsOfCalc {
-            received: received()?,
-        },
-        "args_not_one_value" => Relation::ArgsNotOneValue {
-            name: f.text("name")?,
+        "args_of_table" => Relation::ArgsOfTable {
             received: received()?,
         },
         "unknown_parameter" => Relation::UnknownParameter {
@@ -2105,7 +2143,7 @@ fn relation_record(key: &str, f: &Facts) -> Result<Option<rtemis_r8::diagnostic:
 /// The record of the message `key`, without the function of [`record()`].
 fn worded_record(key: &str, f: &Facts) -> Result<rtemis_r8::diagnostic::Diagnostic> {
     use rtemis_r8::diagnostic::facts::{
-        EmptyPath, LeavesStale, NotByName, OneArgument, PreviewCall, RavenInput, UnknownColumn,
+        DryRunCall, EmptyPath, LeavesStale, NotByName, OneArgument, RavenInput, UnknownColumn,
     };
     use rtemis_r8::diagnostic::tables::{ExpressionNoValue, Internal};
     use rtemis_r8::diagnostic::{Diagnostic, catalog};
@@ -2192,9 +2230,59 @@ fn worded_record(key: &str, f: &Facts) -> Result<rtemis_r8::diagnostic::Diagnost
         "value_problems_argument" => return value_problems(key, f),
         "value_problems_result" => return value_problems(key, f),
         "value_problems_file" => return value_problems(key, f),
-        "r8preview_call" => {
+        "calc_r_function" => {
+            use rtemis_r8::diagnostic::typed_function::{
+                CalcRFunction, Constant, Parameter, Takes,
+            };
+            let names = f.strings("params")?;
+            let takes = f.strings("takes")?;
+            let named = f.strings("names")?;
+            let defaults = f.strings_na("defaults")?;
+            let each = unsafe { Robj::from_sexp(f.get("each")?) };
+            let each = each.as_list().unwrap_or_default();
+            let mut parameters = Vec::with_capacity(names.len());
+            for (i, name) in names.into_iter().enumerate() {
+                let t = match takes.get(i).map(String::as_str) {
+                    Some("name") => Takes::Name(named.get(i).cloned().unwrap_or_default()),
+                    Some("each") => {
+                        let ir = each.elt(i)?;
+                        Takes::Each(
+                            crate::irde::from_r::<rtemis_r8::ir::Logic>(unsafe { ir.get() })
+                                .map_err(|m| Error::Other(m.0))?,
+                        )
+                    }
+                    Some("logical") => Takes::Constant(Constant::Logical),
+                    Some("integer") => Takes::Constant(Constant::Integer),
+                    Some("double") => Takes::Constant(Constant::Double),
+                    Some("character") => Takes::Constant(Constant::Character),
+                    _ => Takes::Other,
+                };
+                parameters.push(Parameter {
+                    name,
+                    takes: t,
+                    default: defaults.get(i).cloned().flatten(),
+                });
+            }
+            let table = f.get("table")?;
+            return Ok(Diagnostic::condition(
+                &CalcRFunction {
+                    expr: f.text("expr")?,
+                    callee: f.text("callee")?,
+                    name: f.text("name")?,
+                    parameters,
+                    body: f.text("body")?,
+                    columns: if crate::rview::is_null(table) {
+                        None
+                    } else {
+                        crate::table::column_types(table)
+                    },
+                },
+                &s,
+            ));
+        }
+        "r8dry_run_call" => {
             return Ok(Diagnostic::refusal(
-                &PreviewCall {
+                &DryRunCall {
                     received: crate::diagnostic::received_of(f.get("call")?),
                 },
                 &s,

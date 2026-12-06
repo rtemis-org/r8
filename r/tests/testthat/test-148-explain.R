@@ -83,7 +83,7 @@ test_that("a map's plan states its stages and calls no typed function", {
     )
   )
   # The run calls the function after its plan.
-  r8map(m, spread, by = "combo")
+  ran_in_r(r8map(m, spread, by = "combo"))
   expect_identical(calls, 4L)
 })
 
@@ -113,7 +113,7 @@ test_that("the call's node holds the call, R8's version, and the plan hash", {
     ungrouped$nodes[[1L]]$meta$plan_hash,
     root$meta$plan_hash
   ))
-  median_plan <- r8explain(r8map(m, calc(median(col())), by = "combo"))
+  median_plan <- r8explain(r8map(m, calc(median(each())), by = "combo"))
   expect_false(identical(
     median_plan$nodes[[1L]]$meta$plan_hash,
     root$meta$plan_hash
@@ -127,7 +127,7 @@ test_that("the plan's engine is the one that the map's messages state", {
     c(list(label = q), map_place("rust", q))
   )
   expect_identical(plan$engine, said$engine)
-  plan <- r8explain(r8map(m, calc(median(col()))))
+  plan <- r8explain(r8map(m, calc(median(each()))))
   expect_identical(plan$engine, "rust")
 })
 
@@ -163,8 +163,7 @@ test_that("a stage reads the stages whose results it reads", {
   expect_identical(stages$inputs[stages$stage == "assemble"], "s6")
   twice <- r8explain(r8map(
     m,
-    calc(spread(col()) - spread(col())),
-    columns = "auc"
+    calc(spread(each("auc")) - spread(each("auc")))
   ))
   calls <- as.data.frame(twice)
   expect_identical(
@@ -184,8 +183,7 @@ test_that("the arguments run before the call, and only the call is explained", {
   calls <<- 0L
   plan <- r8explain(r8map(
     r8set(m, list(ratio = calc(auc / brier))),
-    spread,
-    columns = "ratio"
+    calc(spread(each("ratio")))
   ))
   expect_identical(plan$nodes[[1L]]$kind, "R8::map")
   expect_identical(calls, 0L)
@@ -262,11 +260,11 @@ test_that("r8explain() refuses what it cannot explain, and raises the call's err
   )
   expect_error(
     r8explain(r8map(m, spread, args = list(nope = 1))),
-    class = "r8_error_unknown_parameter"
+    class = "r8_error_args_of_table"
   )
   # After an error, a call runs.
   expect_false(explaining())
-  expect_s3_class(r8map(m, calc(median(col()))), "r8_table")
+  expect_s3_class(r8map(m, calc(median(each()))), "r8_table")
 })
 
 test_that("a function of no package is identified by its body", {

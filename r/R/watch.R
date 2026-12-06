@@ -133,20 +133,20 @@ table_call <- function() {
 #' The trace that the binding takes for a run whose plan is collected
 #'
 #' @param fn Character: The table function.
-#' @param columns Character: The columns computed, for a label.
 #'
-#' @return `NULL` without a collector, or a list of `name`, `label`, and
-#'   `before`, the seconds from the call's start.
+#' @return `NULL` without a collector, or a list of `name`, `label`, `NULL` for
+#'   the names of the columns computed, and `before`, the seconds from the
+#'   call's start.
 #'
 #' @keywords internal
 #' @noRd
-watch_trace <- function(fn, columns) {
+watch_trace <- function(fn) {
   if (!collecting()) {
     return(NULL)
   }
   list(
     name = fn,
-    label = .r8_watch[["label"]] %||% paste(columns, collapse = ", "),
+    label = .r8_watch[["label"]],
     before = r8_clock() - (.r8_watch[["start"]] %||% 0)
   )
 } # /R8::watch_trace

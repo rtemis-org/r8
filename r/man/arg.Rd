@@ -17,9 +17,12 @@ writes it as the parameter's \verb{@param}.}
 
 \item{columns_of}{Optional Character: The earlier parameter, of a table type
 or of \code{type_dyn(Table)}, whose columns the parameter's strings name, for a
-parameter of a string or a vector of strings, as \code{columns} of
-\code{\link[=r8select]{r8select()}}: \code{arg(type_vec(type_character()), columns_of = "x")}. The
-schema writes it under \code{x-r8}.}
+parameter of a string or a vector of strings,
+\code{arg(type_vec(type_character()), columns_of = "x")}, or for a dispatched
+parameter of a generic whose methods take strings, as \code{columns} of
+\code{\link[=r8select]{r8select()}}, \code{arg(columns_of = "x")}. A name in the argument that is a
+column of the table and no variable is refused with the call that names
+it as a string. The schema writes it under \code{x-r8}.}
 }
 \value{
 In \code{\link[=params]{params()}}, a parameter's declaration. In a function that R

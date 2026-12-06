@@ -562,7 +562,7 @@ declare_conversion <- function(converter, source, fn, env) {
   assign(".r8_c_check", .r8_native[["check"]], envir = ns)
   assign(".r8_c_native", .r8_native[["native"]], envir = ns)
   assign(".r8_c_value", .r8_native[["value"]], envir = ns)
-  assign(".r8_c_previewing", .r8_native[["previewing"]], envir = ns)
+  assign(".r8_c_dry_running", .r8_native[["dry_running"]], envir = ns)
   assign(".r8_c_heard", .r8_native[["heard"]], envir = ns)
   assign(".r8_c_enter", .r8_native[["enter"]], envir = ns)
   assign(".r8_c_leave", .r8_native[["leave"]], envir = ns)
@@ -600,5 +600,6 @@ declare_conversion <- function(converter, source, fn, env) {
   declare_diagnostic()
   declare_changes()
   declare_map(ns)
-  declare_exports(ns)
+  declare_own(ns)
+  declare_selections(ns)
 }

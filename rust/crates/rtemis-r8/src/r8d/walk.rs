@@ -33,8 +33,17 @@ pub trait Build {
     /// A handle of a host value.
     type Value;
 
-    /// An absent value: an absent `type_option()` or a host-only field.
+    /// An absent value: a host-only field, or the absent names of a
+    /// dimension.
     fn absent(&mut self) -> Result<Self::Value, R8dError>;
+
+    /// The `null` of the field type `ft`, a `type_option()`: [`Build::absent`],
+    /// or a host's own form of it, such as R's typed `NA` at one value of an
+    /// option of a scalar type.
+    fn null_of(&mut self, ft: &FieldType) -> Result<Self::Value, R8dError> {
+        let _ = ft;
+        self.absent()
+    }
 
     /// A vector of a column kind: a value of a scalar type, a `type_vec()`
     /// of one, a factor, the values of a `type_btree_map()` of a scalar type,
@@ -357,7 +366,7 @@ impl<'w, 'b, B: Build> Walk<'w, 'b, B> {
     fn node_of(&mut self, ft: &'w FieldType) -> Result<B::Value, R8dError> {
         match ft {
             FieldType::Option { inner } => match self.r.u8()? {
-                0 => self.b.absent(),
+                0 => self.b.null_of(ft),
                 1 if matches!(**inner, FieldType::HostClass { .. }) => {
                     Err(self.bad("holds a host-only value, which a file does not hold"))
                 }

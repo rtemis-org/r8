@@ -121,7 +121,7 @@ summary_systems <- function(small) {
     R8 = sys(function(D, S) {
       R8::r8summarize(
         D$v,
-        list(n = R8::calc(n()), m = R8::calc(mean(d1, na.rm = TRUE))),
+        R8::calcs(n = n(), m = mean(d1, na.rm = TRUE)),
         by = "s1"
       )
     }),
@@ -213,7 +213,7 @@ table_kind <- function(cfg) {
     "compute",
     "A column computed by element, d1 * d1 + 1",
     systems = list(
-      R8 = sys(function(D, S) R8::r8set(D$v, list(z = R8::calc(d1 * d1 + 1)))),
+      R8 = sys(function(D, S) R8::r8set(D$v, R8::calcs(z = d1 * d1 + 1))),
       `base R` = sys(function(D, S) {
         d <- D$d
         d$z <- d$d1 * d$d1 + 1

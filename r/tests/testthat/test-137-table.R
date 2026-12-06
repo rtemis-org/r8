@@ -233,19 +233,24 @@ test_that("Tabular gives the columns of a class that another package implements"
   expect_identical(do.call(Raven, list(a = 1:2)), Raven(a = 1:2))
 })
 
-test_that("positions where names are taken fail as an argument, whatever the table's expression", {
+test_that("positions where names are taken find no method, whatever the table's expression", {
   e <- expect_error(
     r8select(Raven(a = 1, b = 2), 1:2),
-    class = "r8_error_value_problems_argument"
+    class = "r8_error_no_method"
   )
   r <- Raven(a = 1, b = 2)
   e <- expect_error(
     r8select(r, 1:2),
-    class = "r8_error_value_problems_argument"
+    class = "r8_error_no_method"
   )
   expect_match(
     conditionMessage(e),
     'columns = c("a", "b") names the columns at these positions',
+    fixed = TRUE
+  )
+  expect_match(
+    conditionMessage(e),
+    "each() selects columns by name, base type, or pattern",
     fixed = TRUE
   )
 })
@@ -495,6 +500,85 @@ test_that("rbind() compares levels by their texts, in any encoding", {
   refuses(rbind(a, r8to_raven(data.frame(f = factor("cafe")))), "bind_column")
 })
 
+test_that("r8columns() gives each column's base type, which each() selects", {
+  r <- Raven(
+    l = c(TRUE, NA),
+    i = 1:2,
+    d = c(1.5, NA),
+    s = c("a", "b"),
+    f = factor(c("x", "y")),
+    o = factor(c("lo", "hi"), levels = c("lo", "hi"), ordered = TRUE),
+    day = as.Date(c("2026-01-01", NA)),
+    utc = as.POSIXct(c("2026-01-01 09:00", NA), tz = "UTC"),
+    unset = as.POSIXct(c("2026-01-01 09:00", NA), tz = ""),
+    civil = r8as_civil(c("2026-01-01 09:00", NA))
+  )
+  about <- r8columns(r)
+  expect_identical(
+    about$base_type,
+    c(
+      "logical",
+      "integer",
+      "double",
+      "character",
+      "factor",
+      "factor",
+      "date",
+      "posixct",
+      "posixct",
+      "civil_datetime"
+    )
+  )
+  # The base type leaves out type_option(), the bounds, the levels, and the
+  # zone; a declared column takes the base type of its declared type.
+  V <- new_table_type(
+    "BaseTypes",
+    columns = list(
+      age = type_option(type_double(min = 0, max = 130)),
+      n = type_integer(min = 1L),
+      ward = type_factor(c("ED", "ICU")),
+      open = type_factor_open(),
+      seen = type_posixct(zone = "UTC"),
+      any = type_posixct_open()
+    ),
+    open = TRUE
+  )
+  v <- V(
+    age = c(40, NA),
+    n = 1:2,
+    ward = factor(c("ED", "ICU")),
+    open = factor(c("a", "b")),
+    seen = as.POSIXct(c("2026-01-01", "2026-01-02"), tz = "UTC"),
+    any = as.POSIXct(c("2026-01-01", "2026-01-02"), tz = "Asia/Tokyo"),
+    extra = c("p", "q")
+  )
+  expect_identical(
+    r8columns(v)$base_type,
+    c(
+      "double",
+      "integer",
+      "factor",
+      "factor",
+      "posixct",
+      "posixct",
+      "character"
+    )
+  )
+  # The declared type of R8::Columns admits the eight base types alone.
+  expect_identical(r8validate(about), about)
+  expect_error(
+    about$base_type <- replace(about$base_type, 1L, "numeric"),
+    class = "r8_error"
+  )
+  # each(base_type = ) selects the columns that r8columns() states.
+  for (b in unique(about$base_type)) {
+    expect_identical(
+      names(r8select(r, each(base_type = b))),
+      about$name[about$base_type == b]
+    )
+  }
+})
+
 test_that("the columns of a table have units and descriptions", {
   V <- vitals("tb6")
   v <- r8convert(cases(), V)
@@ -504,7 +588,16 @@ test_that("the columns of a table have units and descriptions", {
   expect_identical(r8validate(about), about)
   expect_identical(
     names(about),
-    c("name", "type", "unit", "description", "of", "source_name", "declared")
+    c(
+      "name",
+      "base_type",
+      "type",
+      "unit",
+      "description",
+      "of",
+      "source_name",
+      "declared"
+    )
   )
   expect_identical(nrow(about), 4L)
   expect_identical(nrow(r8columns(Raven())), 0L)

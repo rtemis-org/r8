@@ -1523,19 +1523,19 @@ static SEXP r8_check_call(SEXP env, SEXP key, SEXP dispatch) {
 }
 
 int r8_native_function(SEXP key, R8MethodFn *call, const SEXP **params);
-R8MethodFn r8_native_preview(SEXP key);
+R8MethodFn r8_native_dry_run(SEXP key);
 SEXP r8_own_refused(void);
 
-// Whether a call runs for r8preview(), which sets it through the routine
-// `previewing`: a body of R8 with a preview body then describes what the call
+// Whether a call runs for r8dry_run(), which sets it through the routine
+// `dry_running`: a body of R8 with a dry-run body then describes what the call
 // would change in place of making it.
-static int r8_preview_on = 0;
+static int r8_dry_run_on = 0;
 
-// Sets whether calls run for r8preview(); returns the setting before.
-// spec: R8/io#a-preview-of-changes
-static SEXP r8_previewing(SEXP on) {
-  int before = r8_preview_on;
-  r8_preview_on = Rf_asLogical(on) == 1;
+// Sets whether calls run for r8dry_run(); returns the setting before.
+// spec: R8/io#a-dry-run-of-a-call
+static SEXP r8_dry_running(SEXP on) {
+  int before = r8_dry_run_on;
+  r8_dry_run_on = Rf_asLogical(on) == 1;
   return Rf_ScalarLogical(before);
 }
 
@@ -1674,10 +1674,10 @@ static SEXP r8_native(SEXP env, SEXP key, SEXP dispatch) {
               R_NilValue, r8_namespace(dispatch));
   }
   call = now;
-  // For r8preview(), the preview body of a function of R8 describes the call.
-  R8MethodFn preview = r8_preview_on ? r8_native_preview(key) : NULL;
-  if (preview != NULL) {
-    call = preview;
+  // For r8dry_run(), the dry-run body of a function of R8 describes the call.
+  R8MethodFn dry_run = r8_dry_run_on ? r8_native_dry_run(key) : NULL;
+  if (dry_run != NULL) {
+    call = dry_run;
   }
   const SEXP *argv = n > 0 ? (const SEXP *) R_alloc((size_t) n, sizeof(SEXP)) : NULL;
   for (int i = 0; i < n; i++) {
@@ -1712,8 +1712,8 @@ static SEXP r8_native(SEXP env, SEXP key, SEXP dispatch) {
              (int) status);
   }
   PROTECT(result);
-  if (preview != NULL) {
-    SEXP desc = PROTECT(Rf_lang2(Rf_install("previewed_from"), result));
+  if (dry_run != NULL) {
+    SEXP desc = PROTECT(Rf_lang2(Rf_install("dry_run_stop_from"), result));
     Rf_eval(desc, r8_namespace(dispatch));
     UNPROTECT(1);
   }
@@ -1890,7 +1890,7 @@ static SEXP r8_require(SEXP x) {
 // The C routines that R calls through `.Call()` on a native symbol:
 // list(invoke, exports, construct, find, replaced, find2, find3, call,
 // result, upcast, variant, is_variant, type, variant_of, is_value, names,
-// require, get, fields, check, native, value, previewing, heard, enter,
+// require, get, fields, check, native, value, dry_running, heard, enter,
 // leave, inform).
 // R8's `.Call` routines are the Rust code's, registered by extendr; these
 // continue a jump, call R_GetCCallable(), evaluate R code, or read the fields
@@ -1919,7 +1919,7 @@ SEXP r8_native_symbols(void) {
   SET_VECTOR_ELT(out, 19, native_symbol((DL_FUNC) r8_check_call));
   SET_VECTOR_ELT(out, 20, native_symbol((DL_FUNC) r8_native));
   SET_VECTOR_ELT(out, 21, native_symbol((DL_FUNC) r8_value));
-  SET_VECTOR_ELT(out, 22, native_symbol((DL_FUNC) r8_previewing));
+  SET_VECTOR_ELT(out, 22, native_symbol((DL_FUNC) r8_dry_running));
   SET_VECTOR_ELT(out, 23, native_symbol((DL_FUNC) r8_c_heard));
   SET_VECTOR_ELT(out, 24, native_symbol((DL_FUNC) r8_c_enter));
   SET_VECTOR_ELT(out, 25, native_symbol((DL_FUNC) r8_c_leave));
@@ -1947,7 +1947,7 @@ SEXP r8_native_symbols(void) {
   SET_STRING_ELT(names, 19, Rf_mkChar("check"));
   SET_STRING_ELT(names, 20, Rf_mkChar("native"));
   SET_STRING_ELT(names, 21, Rf_mkChar("value"));
-  SET_STRING_ELT(names, 22, Rf_mkChar("previewing"));
+  SET_STRING_ELT(names, 22, Rf_mkChar("dry_running"));
   SET_STRING_ELT(names, 23, Rf_mkChar("heard"));
   SET_STRING_ELT(names, 24, Rf_mkChar("enter"));
   SET_STRING_ELT(names, 25, Rf_mkChar("leave"));

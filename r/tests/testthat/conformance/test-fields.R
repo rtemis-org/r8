@@ -38,11 +38,12 @@ test_that("a value constructs and reads each field", {
   expect_error(x$colour, "not a field", class = "r8_value_error")
 })
 
-test_that("a default fills an omitted field, and an option may be absent", {
+test_that("a default fills an omitted field, and an option holds its missing value", {
   p <- conformance_provider()
   x <- conform_value(p, count = NULL, seed = NULL)
   expect_identical(x$count, 10L)
-  expect_null(x$seed)
+  expect_identical(x$seed, NA_integer_)
+  expect_identical(conform_value(p, seed = NA)$seed, NA_integer_)
 })
 
 test_that("construction reports every problem with its path and rule", {

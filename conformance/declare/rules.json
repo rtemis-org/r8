@@ -4953,6 +4953,57 @@
       }
     },
     {
+      "id": "each-in-a-rule",
+      "description": "A rule of a table reads each column by its name: `each()` selects the columns of a call over a table.",
+      "op": "declare",
+      "input": {
+        "$ir": 1,
+        "namespace": "ns",
+        "types": [
+          {
+            "kind": "table",
+            "name": "T",
+            "version": 1,
+            "columns": [
+              {
+                "name": "a",
+                "type": {
+                  "kind": "double"
+                }
+              }
+            ],
+            "rules": [
+              {
+                "id": "R",
+                "invariant": {
+                  ">": [
+                    {
+                      "each": [
+                        "names",
+                        [
+                          "a"
+                        ]
+                      ]
+                    },
+                    0
+                  ]
+                },
+                "message": "m"
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "rule_each",
+            "path": "/types/0/rules/0/invariant/>/0/each"
+          }
+        ]
+      }
+    },
+    {
       "id": "integer-equality",
       "description": "Strict equality of integer arithmetic is exact.",
       "op": "declare",

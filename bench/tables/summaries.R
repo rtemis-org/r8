@@ -79,7 +79,7 @@ summary_scenarios <- function(cfg) {
       R8 = sys(function(D, S) {
         R8::r8summarize(
           D$v,
-          list(n = R8::calc(n()), mx = R8::calc(mean(x)), sy = R8::calc(sum(y))),
+          R8::calcs(n = n(), mx = mean(x), sy = sum(y)),
           by = D$by
         )
       }),
@@ -124,7 +124,7 @@ summary_scenarios <- function(cfg) {
         "Median by a key, 5% missing, na.rm",
         systems = list(
           R8 = sys(function(D, S) {
-            R8::r8summarize(D$v, list(m = R8::calc(median(x, na.rm = TRUE))), by = "k")
+            R8::r8summarize(D$v, R8::calcs(m = median(x, na.rm = TRUE)), by = "k")
           }),
           data.table = sys(function(D, S) D$dt[, list(m = median(x, na.rm = TRUE)), keyby = k]),
           collapse = sys(function(D, S) fmedian(D$d$x, D$d$k))
@@ -136,7 +136,7 @@ summary_scenarios <- function(cfg) {
         "Mean and sum by a key, 5% missing, missing propagates",
         systems = list(
           R8 = sys(function(D, S) {
-            R8::r8summarize(D$v, list(m = R8::calc(mean(x)), s = R8::calc(sum(x))), by = "k")
+            R8::r8summarize(D$v, R8::calcs(m = mean(x), s = sum(x)), by = "k")
           }),
           data.table = sys(function(D, S) D$dt[, list(m = mean(x), s = sum(x)), keyby = k]),
           collapse = sys(function(D, S) {
@@ -152,7 +152,7 @@ summary_scenarios <- function(cfg) {
           R8 = sys(function(D, S) {
             R8::r8summarize(
               D$v,
-              list(m = R8::calc(mean(x, na.rm = TRUE)), s = R8::calc(sum(x, na.rm = TRUE))),
+              R8::calcs(m = mean(x, na.rm = TRUE), s = sum(x, na.rm = TRUE)),
               by = "k"
             )
           }),
@@ -171,7 +171,7 @@ summary_scenarios <- function(cfg) {
         "summaries",
         "The size of each row's group",
         systems = list(
-          R8 = sys(function(D, S) R8::r8set(D$v, list(nk = R8::calc(n())), by = "k")),
+          R8 = sys(function(D, S) R8::r8set(D$v, R8::calcs(nk = n()), by = "k")),
           data.table = sys(
             function(D, S) D$dt[, nk := .N, by = k],
             after = function(D, S) D$dt[, nk := NULL]
@@ -185,7 +185,7 @@ summary_scenarios <- function(cfg) {
         "summaries",
         "A column of arithmetic, w / h^2",
         systems = list(
-          R8 = sys(function(D, S) R8::r8set(D$v, list(bmi = R8::calc(w / h^2)))),
+          R8 = sys(function(D, S) R8::r8set(D$v, R8::calcs(bmi = w / h^2))),
           `base R` = sys(function(D, S) D$d$w / D$d$h^2),
           data.table = sys(
             function(D, S) D$dt[, bmi := w / h^2],
@@ -201,7 +201,7 @@ summary_scenarios <- function(cfg) {
       "summaries",
       "The tuner: the mean of each metric by combination",
       systems = list(
-        R8 = sys(function(D, S) R8::r8map(D$v, R8::calc(mean(col())), by = "combo")),
+        R8 = sys(function(D, S) R8::r8map(D$v, R8::calc(mean(R8::each())), by = "combo")),
         data.table = sys(function(D, S) D$dt[, lapply(.SD, mean), keyby = combo]),
         collapse = sys(function(D, S) fmean(D$d[-1L], D$d$combo)),
         `base R` = sys(function(D, S) stats::aggregate(D$d[-1L], D$d["combo"], FUN = mean))
@@ -212,7 +212,7 @@ summary_scenarios <- function(cfg) {
       "summaries",
       "The tuner: the median of each metric by combination",
       systems = list(
-        R8 = sys(function(D, S) R8::r8map(D$v, R8::calc(median(col())), by = "combo")),
+        R8 = sys(function(D, S) R8::r8map(D$v, R8::calc(median(R8::each())), by = "combo")),
         data.table = sys(function(D, S) D$dt[, lapply(.SD, median), keyby = combo]),
         collapse = sys(function(D, S) fmedian(D$d[-1L], D$d$combo))
       )
@@ -233,7 +233,7 @@ summary_scenarios <- function(cfg) {
       systems = list(
         R8 = sys(function(D, S) {
           spread <- D$spread
-          R8::r8map(D$v, R8::calc(spread(col())), by = "combo")
+          R8::r8map(D$v, R8::calc(spread(R8::each())), by = "combo")
         })
       )
     )

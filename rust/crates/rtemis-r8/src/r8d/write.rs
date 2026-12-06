@@ -463,7 +463,7 @@ impl<'l, S: Write> Describe<'l, S> {
     fn node_of<'a, A: Access<'a>>(&mut self, ft: &'l FieldType, v: A) -> Result<(), R8dError> {
         match ft {
             FieldType::Option { inner } => {
-                if v.is_absent() {
+                if v.is_null_of(inner) {
                     self.desc.u8(0);
                     return Ok(());
                 }
@@ -912,7 +912,7 @@ impl<'l, S: Write> Describe<'l, S> {
             Buffer::Logical => {
                 let mut out = Vec::with_capacity(n);
                 for (_, x) in entries {
-                    out.push(if x.is_absent() {
+                    out.push(if crate::access::absent_at(*x, value) {
                         2
                     } else {
                         u8::from(x.logical().map_err(host)?)
@@ -923,7 +923,7 @@ impl<'l, S: Write> Describe<'l, S> {
             Buffer::Int32 => {
                 let mut out = Vec::with_capacity(n);
                 for (_, x) in entries {
-                    out.push(if x.is_absent() {
+                    out.push(if crate::access::absent_at(*x, value) {
                         MISSING_CODE
                     } else {
                         let y = x.integer().map_err(host)?;
@@ -944,7 +944,7 @@ impl<'l, S: Write> Describe<'l, S> {
                 let na = f64::from_bits(NA_REAL);
                 let mut out = Vec::with_capacity(n);
                 for (_, x) in entries {
-                    out.push(if x.is_absent() {
+                    out.push(if crate::access::absent_at(*x, value) {
                         na
                     } else {
                         match kind {
@@ -959,7 +959,7 @@ impl<'l, S: Write> Describe<'l, S> {
             Buffer::Int64 => {
                 let mut out = Vec::with_capacity(n);
                 for (i, (_, x)) in entries.iter().enumerate() {
-                    out.push(if x.is_absent() {
+                    out.push(if crate::access::absent_at(*x, value) {
                         i64::MIN
                     } else {
                         let m = x.civil_datetime().map_err(host)?;
@@ -976,7 +976,7 @@ impl<'l, S: Write> Describe<'l, S> {
                 let mut dictionary: Vec<Cow<'a, str>> = Vec::new();
                 let mut by_text: HashMap<Cow<'a, str>, i32> = HashMap::new();
                 for (_, x) in entries {
-                    if x.is_absent() {
+                    if crate::access::absent_at(*x, value) {
                         codes.push(MISSING_CODE);
                         continue;
                     }

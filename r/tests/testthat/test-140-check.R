@@ -47,7 +47,7 @@ test_that("r8check() counts what each rule is in each row, and refuses nothing",
   r <- r8check(x, rules = rules)
   expect_s3_class(r, "R8::Report")
   expect_identical(r$rows, 5L)
-  expect_null(r$type)
+  expect_identical(r$type, NA_character_)
   expect_identical(r$rules$rule, names(rules))
   expect_identical(r$rules$requirement[1:2], c("dbp < sbp", "age >= 18"))
   expect_identical(r$rules$checked, c(5L, 5L, 5L, 1L, 0L, 0L))

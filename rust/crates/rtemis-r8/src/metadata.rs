@@ -108,6 +108,37 @@ impl ColumnKind {
         })
     }
 
+    /// The base type of a column of this kind: its type without
+    /// `type_option()` and without its constraints, named by its constructor
+    /// without `type_` and `_open`, one of [`ColumnKind::BASE_TYPES`]; a
+    /// factor of either order is `factor`, and a date-time of any zone
+    /// `posixct`. spec: R8/raven#selections
+    pub fn base_type(self) -> &'static str {
+        match self {
+            ColumnKind::Logical => "logical",
+            ColumnKind::Integer => "integer",
+            ColumnKind::Double => "double",
+            ColumnKind::Character => "character",
+            ColumnKind::Factor { .. } => "factor",
+            ColumnKind::Date => "date",
+            ColumnKind::DateTime => "posixct",
+            ColumnKind::CivilDatetime => "civil_datetime",
+        }
+    }
+
+    /// The eight base types, in the order that R8's documentation lists
+    /// them.
+    pub const BASE_TYPES: [&'static str; 8] = [
+        "logical",
+        "integer",
+        "double",
+        "character",
+        "factor",
+        "date",
+        "posixct",
+        "civil_datetime",
+    ];
+
     /// Whether a type of this kind, given for a column whose cells are of
     /// the kind `held`, admits them: the same kind, a factor of either order,
     /// or numbers in the other storage, integers for doubles or doubles for

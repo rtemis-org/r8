@@ -14,6 +14,8 @@
 \alias{print.r8_rule}
 \alias{format.r8_calc}
 \alias{print.r8_calc}
+\alias{format.r8_each}
+\alias{print.r8_each}
 \alias{format.r8_variant}
 \alias{print.r8_variant}
 \alias{format.r8_params}
@@ -47,6 +49,10 @@
 \method{format}{r8_calc}(x, ...)
 
 \method{print}{r8_calc}(x, ...)
+
+\method{format}{r8_each}(x, ...)
+
+\method{print}{r8_each}(x, ...)
 
 \method{format}{r8_variant}(x, ...)
 

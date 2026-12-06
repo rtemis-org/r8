@@ -247,7 +247,7 @@ test_that("a write adds no column and removes none; r8set() and r8drop() do", {
   e <- refuses_write(r, r$new <- 1:3, "column_added_by_write")
   expect_match(
     conditionMessage(e),
-    "r8set(x, columns = list(new = ",
+    "r8set(x, values = list(new = ",
     fixed = TRUE
   )
   refuses_write(r, r[["new"]] <- 1:3, "column_added_by_write")
@@ -324,10 +324,10 @@ test_that("calc(type = ) gives a computed column its type, which later writes ke
   # A summary and a map store it too.
   m <- r8summarize(r, list(m = calc(mean(x), type = type_double(min = 0))))
   expect_identical(r8columns(m)$type, "double [0, Inf)")
-  mapped <- r8map(r, calc(max(col()), type = type_double(min = 0)))
+  mapped <- r8map(r, calc(max(each()), type = type_double(min = 0)))
   expect_identical(r8columns(mapped)$type, rep("double [0, Inf)", 2L))
-  # A preview states it.
-  p <- r8preview(r8set(r, list(z = calc(x, type = type_double(min = 0)))))
+  # A dry run states it.
+  p <- r8dry_run(r8set(r, list(z = calc(x, type = type_double(min = 0)))))
   expect_identical(as.data.frame(p$columns)$type_to[[3L]], "double [0, Inf)")
   expect_error(
     calc(x, type = type_vec(type_double())),

@@ -447,9 +447,9 @@ test_that("a computed date-time of operands in two zones is refused unless calc(
   expect_identical(s$z, .POSIXct(32, tz = "UTC"))
 })
 
-test_that("r8preview() gives a computed date-time the zone that the call gives it", {
+test_that("r8dry_run() gives a computed date-time the zone that the call gives it", {
   r <- times()
-  p <- r8preview(r8set(
+  p <- r8dry_run(r8set(
     r,
     list(
       one = calc(t1),
@@ -472,7 +472,7 @@ test_that("r8preview() gives a computed date-time the zone that the call gives i
     )
   )
   s <- as.data.frame(
-    r8preview(r8summarize(r, list(first = calc(min(tokyo))), by = "g"))[[
+    r8dry_run(r8summarize(r, list(first = calc(min(tokyo))), by = "g"))[[
       "columns"
     ]]
   )
@@ -481,7 +481,7 @@ test_that("r8preview() gives a computed date-time the zone that the call gives i
     "optional date-time in Asia/Tokyo"
   )
   refuses(
-    r8preview(r8set(r, list(z = calc(if (late) t1 else tokyo)))),
+    r8dry_run(r8set(r, list(z = calc(if (late) t1 else tokyo)))),
     "expression_problems"
   )
 })
@@ -517,7 +517,7 @@ test_that("a typed function's return type gives the zone of its calls", {
     },
     return_type = type_posixct(zone = "Asia/Tokyo")
   )
-  s <- r8summarize(r, list(m = calc(in_tokyo(t1))), by = "g")
+  s <- ran_in_r(r8summarize(r, list(m = calc(in_tokyo(t1))), by = "g"))
   expect_identical(s$m, .POSIXct(c(20, 30), tz = "Asia/Tokyo"))
   refuses(
     r8set(r, list(m = calc(if (late) in_tokyo(t1) else t1))),
@@ -534,10 +534,10 @@ test_that("a typed function's return type gives the zone of its calls", {
     "expression_problems"
   )
   expect_match(conditionMessage(e), "admits any zone", fixed = TRUE)
-  s <- r8summarize(
+  s <- ran_in_r(r8summarize(
     r,
     list(m = calc(anywhere(t1), type = type_posixct(zone = "UTC")))
-  )
+  ))
   expect_identical(s$m, .POSIXct(10, tz = "UTC"))
 })
 
@@ -557,7 +557,7 @@ test_that("the cells of an expression given to a typed function take the zone of
     },
     return_type = type_posixct(zone = "UTC")
   )
-  s <- r8summarize(
+  s <- ran_in_r(r8summarize(
     r,
     list(
       one = calc(zone_of(if (late) t1 else t2)),
@@ -565,7 +565,7 @@ test_that("the cells of an expression given to a typed function take the zone of
       two = calc(zone_of(if (late) t1 else tokyo)),
       m = calc(latest(if (late) t1 else t2))
     )
-  )
+  ))
   expect_identical(s$one, "UTC")
   expect_identical(s$chosen, "UTC")
   # A parameter of any zone takes the cells of two zones unset.

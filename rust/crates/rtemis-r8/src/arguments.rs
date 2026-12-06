@@ -15,7 +15,7 @@
 use crate::ir::{Bound, CharacterType, DoubleType, FieldDef, FieldType, IntegerType, RuleDef};
 
 /// The keys of the declared types, in the order of [`field_type`].
-pub const KEYS: [&str; 24] = [
+pub const KEYS: [&str; 23] = [
     "flag",
     "bound",
     "integer_bound",
@@ -26,7 +26,6 @@ pub const KEYS: [&str; 24] = [
     "threads",
     "count",
     "string",
-    "optional_string",
     "strings",
     "field_names",
     "column_names",
@@ -97,13 +96,6 @@ fn strings(unique: bool) -> FieldType {
     }
 }
 
-/// `type_option(T)`.
-fn option(inner: FieldType) -> FieldType {
-    FieldType::Option {
-        inner: Box::new(inner),
-    }
-}
-
 /// The declared type of the key `key`. Every integer type admits whole
 /// doubles (`whole_doubles = TRUE`), and every double type integers
 /// (`integers = TRUE`), so that `limit = 5` and `min = 0L` are stored without
@@ -117,12 +109,11 @@ fn option(inner: FieldType) -> FieldType {
 ///   `type_vec(type_integer(min = 0L))`; `numbers`, the values of
 ///   `type_double()`, `type_vec(type_double())`; and `integer_numbers`, the
 ///   values of `type_integer()`, `type_vec(type_integer())`;
-/// - `threads`, the threads of a call, `NULL` for the default:
-///   `type_option(type_integer(min = 1L))`;
+/// - `threads`, the threads of a call: `type_integer(min = 1L)`; `NULL`, a
+///   default that the function decides, is read before the check;
 /// - `count`, a whole number at least 0: `type_integer(min = 0L)`, the type of
 ///   a parameter `verbosity` (`ir::check`);
-/// - `string`, one string: `type_character()`, and `optional_string`,
-///   `type_option()` of it;
+/// - `string`, one string: `type_character()`;
 /// - `strings`, such as the paths of files, `field_names`, the names of a
 ///   value's fields, and `column_names`, the names of a table's columns:
 ///   `type_vec(type_character())`; and `distinct_strings`, such as the names of
@@ -149,10 +140,9 @@ pub fn field_type(key: &str) -> Option<FieldType> {
         "lengths" => vec_of(integer(Some(0))),
         "numbers" => vec_of(double_from(None, None)),
         "integer_numbers" => vec_of(integer(None)),
-        "threads" => option(integer(Some(1))),
+        "threads" => integer(Some(1)),
         "count" => integer(Some(0)),
         "string" => string(),
-        "optional_string" => option(string()),
         "strings" | "field_names" | "column_names" => strings(false),
         "distinct_strings" => strings(true),
         "levels" => FieldType::Vec {

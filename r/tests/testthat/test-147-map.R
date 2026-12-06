@@ -100,15 +100,15 @@ test_that("the arguments of a map are checked before its calls", {
     "not_args"
   )
   refuses(
-    r8map(folds, fold_auc, columns = "auc"),
-    "columns_of_items"
+    r8map(folds, fold_auc, by = "auc"),
+    "by_of_items"
   )
   untyped <- declared(new_function("untyped", function(v = arg(type_double())) {
     v
   }))
   refuses(r8map(1:2 + 0, untyped), "not_mappable_function")
   refuses(r8map(folds, function(f) 1), "no_method")
-  refuses(r8map(folds, calc(mean(col()))), "no_method")
+  refuses(r8map(folds, calc(mean(each()))), "no_method")
 })
 
 test_that("an error of a call names its item, and the map gives nothing", {
@@ -229,7 +229,7 @@ test_that("a map of a table's columns counts groups times columns", {
     return_type = type_double()
   ))
   x <- Raven(g = rep(1:6, each = 2L), a = runif(12L), b = runif(12L))
-  with_hook(log[["hook"]], r8map(x, slow_mean, by = "g"))
+  with_hook(log[["hook"]], ran_in_r(r8map(x, slow_mean, by = "g")))
   expect_identical(log[["events"]][[1L]][["total"]], 12L)
   refuses(
     with_hook(list(begin = 1), r8map(c(1, 2), slow)),
@@ -276,7 +276,7 @@ test_that("a long map writes where it runs at verbosity 1, and nothing at 0", {
   q <- attr(slow_sum, "r8_function")
   lines <- character()
   m <- withCallingHandlers(
-    r8map(x, slow_sum, by = "g"),
+    ran_in_r(r8map(x, slow_sum, by = "g")),
     message = function(cnd) {
       lines <<- c(lines, conditionMessage(cnd))
       invokeRestart("muffleMessage")
@@ -338,12 +338,14 @@ test_that("a long map writes where it runs at verbosity 1, and nothing at 0", {
       events[[length(events) + 1L]] <<- event
     })
   )
-  expect_silent(with_hook(hook, r8map(x, slow_sum, by = "g")))
+  expect_silent(with_hook(hook, ran_in_r(r8map(x, slow_sum, by = "g"))))
   expect_identical(vapply(events, `[[`, "", "phase"), c("start", "end"))
   expect_identical(events[[1L]][["caller"]], "R8::map")
   expect_s3_class(events[[1L]][["time"]], "POSIXct")
   quiet <- recorder()
-  expect_silent(with_hook(quiet[["hook"]], r8map(x, slow_sum, by = "g")))
+  expect_silent(
+    with_hook(quiet[["hook"]], ran_in_r(r8map(x, slow_sum, by = "g")))
+  )
   expect_identical(quiet[["events"]][[1L]][["event"]], "begin")
 })
 

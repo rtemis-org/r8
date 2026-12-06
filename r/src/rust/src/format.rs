@@ -769,8 +769,8 @@ fn expr_text(x: SEXP) -> Result<String> {
 /// The text of an object that a declaration is written with: a field, a rule,
 /// a variant, parameters, a method, or a host class, from its members.
 ///
-/// @param kind Character \{"field", "rule", "calc", "variant", "params",
-///   "trait_method", "impl_method", "host_class"\}: The object.
+/// @param kind Character \{"field", "rule", "calc", "each", "variant",
+///   "params", "trait_method", "impl_method", "host_class"\}: The object.
 /// @param facts List: The object's members, and the R texts of its defaults;
 ///   `format()` of each class names them.
 /// @return Character: The lines.
@@ -827,6 +827,7 @@ fn r8_format_lines(kind: &str, facts: List) -> Result<Vec<String>> {
             lines.extend(described(r.message.as_deref()));
         }
         "calc" => lines.push(format!("<r8 calc> {}", expr_text(f.get("expr"))?)),
+        "each" => lines.push(format!("<r8 each> {}", expr_text(f.get("expr"))?)),
         "variant" => {
             let fields = f.get("fields");
             let names = strings(crate::rview::attr(fields, crate::rview::sym_names()));

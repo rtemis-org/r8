@@ -164,6 +164,18 @@ format.r8_calc <- function(x, ...) {
 print.r8_calc <- function(x, ...) print_lines(x)
 
 
+# %% format.r8_each ----
+#' @rdname r8_format
+#' @export
+format.r8_each <- function(x, ...) {
+  r8_format_lines("each", list(expr = unclass(x)[["expr"]]))
+} # /R8::format.r8_each
+
+#' @rdname r8_format
+#' @export
+print.r8_each <- function(x, ...) print_lines(x)
+
+
 # %% format.r8_variant ----
 #' @rdname r8_format
 #' @export

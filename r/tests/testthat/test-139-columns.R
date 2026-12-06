@@ -32,9 +32,9 @@ test_that("r8set() adds and replaces columns, and leaves its table as it is", {
   expect_identical(s$bmi, r$w / r$h^2)
   expect_identical(r$w, c(60, 82))
   # A column of any name, those of the arguments among them.
-  odd <- r8set(r, list(x = 1:2, columns = 3:4, `a b` = 5:6))
+  odd <- r8set(r, list(x = 1:2, values = 3:4, `a b` = 5:6))
   expect_identical(odd$x, 1:2)
-  expect_identical(odd$columns, 3:4)
+  expect_identical(odd$values, 3:4)
   # Another table gives its columns by as.list(); a data frame or a table
   # itself is refused, with the call that gives them.
   expect_identical(
@@ -46,16 +46,16 @@ test_that("r8set() adds and replaces columns, and leaves its table as it is", {
   bad <- function(expr, code) refuses(expr, code)
   bad(
     r8set(r, c(a = 1)),
-    "not_columns_list"
+    "not_values"
   )
-  bad(r8set(r, list(1:2)), "not_columns_list")
+  bad(r8set(r, list(1:2)), "values_unnamed")
   bad(
     r8set(r, data.frame(a = 1:2)),
-    "not_columns_list"
+    "not_values"
   )
   bad(
     r8set(r, Raven(a = 1:2)),
-    "not_columns_list"
+    "not_values"
   )
   bad(r8set(r, list(w = NULL)), "column_null")
   bad(r8set(iris, list(a = 1)), "not_r8_table")
@@ -74,7 +74,7 @@ test_that("r8set() adds and replaces columns, and leaves its table as it is", {
   # which data.table changes in place.
   skip_if_not_installed("data.table")
   dt <- data.table::data.table(a = c(1, 2))
-  bad(r8set(r, dt), "not_columns_list")
+  bad(r8set(r, dt), "not_values")
   s <- r8set(r, as.list(r8to_raven(dt)))
   data.table::set(dt, 1L, "a", -1)
   expect_identical(s$a, c(1, 2))
@@ -84,13 +84,16 @@ test_that("r8drop() gives a table without columns", {
   r <- Raven(a = 1:2, b = 3:4, c = 5:6)
   expect_identical(names(r8drop(r, "b")), c("a", "c"))
   expect_identical(names(r8drop(r, c("c", "a"))), "b")
-  refuses(r8drop(r, 2:3), "value_problems_argument")
+  # A position is no method's type: r8drop() takes names or an each().
+  refuses(r8drop(r, 2:3), "no_method")
   expect_identical(r8drop(r, character()), r)
   refuses(r8drop(r, "z"), "unknown_column")
-  # `columns` is declared distinct: a column named twice fails its type.
-  refuses(r8drop(r, c("a", "a")), "value_problems_argument")
-  refuses(r8drop(r, -1), "value_problems_argument")
-  refuses(r8drop(r, TRUE), "value_problems_argument")
+  # `columns` is declared distinct: a column named twice fails its type, and
+  # the record names the generic that the user calls.
+  e <- refuses(r8drop(r, c("a", "a")), "value_problems_argument")
+  expect_identical(e[["function_name"]], "R8::drop")
+  refuses(r8drop(r, -1), "no_method")
+  refuses(r8drop(r, TRUE), "no_method")
   refuses(r8drop(r, b), "index_reads_column")
   none <- r8drop(r, c("a", "b", "c"))
   expect_identical(c(length(none), nrow(none)), c(0L, 2L))

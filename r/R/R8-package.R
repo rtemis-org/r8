@@ -81,3 +81,34 @@
 #'
 #' @keywords internal
 "_PACKAGE"
+
+
+# %% R8-shared-names ----
+#' Names shared with other packages
+#'
+#' R8 exports names that other packages also export. Where both packages are
+#' attached, the package attached last masks the other, and a call writes the
+#' qualified form of the function it means: `R8::column()` in a declaration of a
+#' table, `shiny::column()` in a layout. A package that imports R8 resolves each
+#' name by its imports. R8 exports no name that base R or a recommended package
+#' exports.
+#'
+#' | Name in R8 | Other packages that export it | Qualified forms |
+#' |:--|:--|:--|
+#' | [calc()] | 'raster' | `R8::calc()`, `raster::calc()` |
+#' | [column()] | 'shiny' | `R8::column()`, `shiny::column()` |
+#' | [each()] | 'plyr' | `R8::each()`, `plyr::each()` |
+#' | [field()] | 'arrow', 'rtemis.llm', 'seewave', 'vctrs' | `R8::field()`, `arrow::field()`, `vctrs::field()` |
+#' | [int64()] | 'arrow' | `R8::int64()`, `arrow::int64()` |
+#' | [new_function()] | 'rlang' | `R8::new_function()`, `rlang::new_function()` |
+#' | [params()] | 'S4Vectors' | `R8::params()`, `S4Vectors::params()` |
+#' | [Print][standard_traits] | 'lava' | `R8::Print`, `lava::Print` |
+#' | [rule()] | 'cli' | `R8::rule()`, `cli::rule()` |
+#' | [Table][standard_traits] | 'arrow' | `R8::Table`, `arrow::Table` |
+#'
+#' The other packages are those that export a name of R8 among 504 packages of
+#' CRAN and Bioconductor, installed on 2026-12-05.
+#'
+#' @name R8-shared-names
+#' @aliases shared_names
+NULL

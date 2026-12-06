@@ -278,14 +278,14 @@ scenario(
       class = "r8_error_calc_call_failed"
     )
     expect_s3_class(e$parent, "r8_argument_error")
-    s <- r8summarize(
+    s <- ran_in_r(r8summarize(
       r8filter(v, rule(!is.na(sbp))),
       list(sbp = calc(trimmed(sbp, trim = 0.2))),
       by = "ward"
-    )
+    ))
     expect_identical(s$sbp, c(mean(c(142, 150), trim = 0.2), 122))
     expect_identical(
-      r8summarize(v, list(n = calc(counted(sbp))), by = "ward")$n,
+      ran_in_r(r8summarize(v, list(n = calc(counted(sbp))), by = "ward"))$n,
       c(2L, 2L)
     )
     expect_error(

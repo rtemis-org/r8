@@ -581,6 +581,8 @@ fn struct_formals(
 ) -> (Robj, Vec<bool>) {
     let mut b = crate::irser::Builder::named(def.fields.len());
     let mut required = Vec::with_capacity(def.fields.len());
+    // The formals made here, kept until the list holds them.
+    let mut made: Vec<Robj> = Vec::new();
     // The fields of a struct type give the defaults of its constructor.
     let copied = inherits(members, "r8_struct_fields");
     let own = if copied {
@@ -622,7 +624,16 @@ fn struct_formals(
             {
                 d
             } else {
-                crate::rview::nil()
+                match &f.ty {
+                    // An option of a scalar type shows its missing value.
+                    FieldType::Option { inner, .. } if crate::rview::is_scalar(inner) => {
+                        let r = crate::construct::missing_formal(inner);
+                        let s = unsafe { r.get() };
+                        made.push(r);
+                        s
+                    }
+                    _ => crate::rview::nil(),
+                }
             }
         };
         b.object(n, value);

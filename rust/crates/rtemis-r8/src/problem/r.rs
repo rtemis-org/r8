@@ -62,8 +62,8 @@ pub const FIELD_TYPES: [&str; 22] = [
 pub const DECLARING: [&str; 16] = [
     "arg",
     "calc",
-    "col",
     "column",
+    "each",
     "field",
     "generic",
     "host_class",
@@ -279,8 +279,9 @@ impl Syntax for RSyntax {
 /// type_double(infinite = TRUE, nan = TRUE)))`. A function is named by
 /// [`r_function`]; a vector of scalars is `c()`, with the names of its elements
 /// in double quotes, and consecutive whole numbers `a:b`; any other vector or
-/// record is `list()`; a hole is an empty argument, `c("<0.3" = )`; and a
-/// spliced list is `do.call(f, x)`.
+/// record is `list()`; a hole is an empty argument, `c("<0.3" = )`; a
+/// spliced list is `do.call(f, x)`; and a typed function is the assignment of
+/// `new_function()`, each parameter `arg()` of its type and its default.
 impl Writer for RSyntax {
     fn function(&self, qualified: &str) -> String {
         r_function(qualified)
@@ -343,6 +344,27 @@ impl Writer for RSyntax {
     }
     fn splice(&self, function: &str, list: &str) -> String {
         format!("do.call({function}, {list})")
+    }
+    fn typed_function(
+        &self,
+        name: &str,
+        parameters: &[(String, String, Option<String>)],
+        body: &str,
+        return_type: &str,
+    ) -> String {
+        let parameters: Vec<String> = parameters
+            .iter()
+            .map(|(p, t, d)| match d {
+                Some(d) => format!("{} = arg({t}, default = {d})", r_name(p)),
+                None => format!("{} = arg({t})", r_name(p)),
+            })
+            .collect();
+        format!(
+            "{} <- new_function({}, function({}) {body}, return_type = {return_type})",
+            r_name(name),
+            r_string(name),
+            parameters.join(", ")
+        )
     }
 }
 

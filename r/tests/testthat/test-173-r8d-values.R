@@ -271,7 +271,7 @@ scenario(
     )
     u <- r8update(v)
     expect_identical(u$coef, c(1, 2))
-    expect_null(u$note)
+    expect_identical(u$note, NA_character_)
   }
 )
 

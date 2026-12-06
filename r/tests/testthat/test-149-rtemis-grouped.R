@@ -20,7 +20,7 @@ test_that("the tuner's summary of each metric by combination is a map", {
   df[7L, metric_names] <- NA
   metrics <- r8to_raven(df)
   # The tuner's configuration names the function of the summary.
-  summaries <- list(mean = calc(mean(col())), median = calc(median(col())))
+  summaries <- list(mean = calc(mean(each())), median = calc(median(each())))
   for (fn in names(summaries)) {
     by_combo <- r8map(metrics, summaries[[fn]], by = "param_combo_id")
     expect_identical(by_combo$param_combo_id, 1:4)
@@ -35,7 +35,7 @@ test_that("the tuner's summary of each metric by combination is a map", {
   # With `na.rm`, the failed resample is left out.
   by_combo <- r8map(
     metrics,
-    calc(mean(col(), na.rm = TRUE)),
+    calc(mean(each(), na.rm = TRUE)),
     by = "param_combo_id"
   )
   expect_equal(

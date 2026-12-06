@@ -548,11 +548,89 @@ fn run_text(case: &Value) -> Option<String> {
     (got != want).then(|| format!("expected {want:?}, got {got:?}"))
 }
 
+/// The entries of a `calc`, `summarize`, `map`, or `plan` case
+/// (`options.entries`): each one's name, expression, exact names of its
+/// columns, and stated type.
+struct CaseEntries {
+    names: Vec<Option<String>>,
+    exprs: Vec<rtemis_r8::ir::Logic>,
+    given: Vec<Option<Vec<String>>>,
+    types: Vec<Option<rtemis_r8::ir::FieldType>>,
+}
+
+impl CaseEntries {
+    fn read(options: &Value) -> Result<CaseEntries, String> {
+        let Some(items) = options["entries"].as_array() else {
+            return Err("the case has no `options.entries`".into());
+        };
+        let mut out = CaseEntries {
+            names: Vec::new(),
+            exprs: Vec::new(),
+            given: Vec::new(),
+            types: Vec::new(),
+        };
+        for (i, e) in items.iter().enumerate() {
+            out.names.push(e["name"].as_str().map(str::to_string));
+            out.exprs.push(rtemis_r8::ir::Logic::from_value(&e["expr"]));
+            out.given.push(e["names"].as_array().map(|a| {
+                a.iter()
+                    .filter_map(|n| n.as_str().map(str::to_string))
+                    .collect()
+            }));
+            out.types.push(match e.get("type") {
+                Some(t) => Some(
+                    serde_json::from_value(t.clone())
+                        .map_err(|e| format!("the stated type of entry {i} does not read: {e}"))?,
+                ),
+                None => None,
+            });
+        }
+        Ok(out)
+    }
+
+    fn entries(&self) -> Vec<rtemis_r8::rules::calc::Entry<'_>> {
+        (0..self.exprs.len())
+            .map(|i| rtemis_r8::rules::calc::Entry {
+                name: self.names[i].as_deref(),
+                expr: &self.exprs[i],
+                names: self.given[i].as_deref(),
+            })
+            .collect()
+    }
+}
+
+/// The selections of an expansion, as a case states them.
+fn selections_json(x: &rtemis_r8::rules::calc::Expansion) -> Value {
+    x.selections
+        .iter()
+        .map(|s| {
+            serde_json::json!({
+                "entry": s.entry,
+                "each": rtemis_r8::rules::text::text(&s.each),
+                "selected": s.columns.iter().filter(|c| c.left_out.is_none())
+                    .map(|c| c.column.clone()).collect::<Vec<_>>(),
+                "left_out": s.columns.iter().filter_map(|c| c.left_out
+                    .map(|w| serde_json::json!([c.column, w.as_str()]))).collect::<Vec<_>>(),
+            })
+        })
+        .collect()
+}
+
+/// The verdict of a case whose expansion is refused, by its errors.
+fn entry_errors(errors: Vec<rtemis_r8::rules::RuleError>, case: &Value) -> Option<String> {
+    let got = sorted_errors(errors.into_iter().map(|e| (e.path, e.code.into(), None)));
+    if case["expect"].get("errors").is_none() {
+        return Some(format!("errors {got:?}, expected {}", case["expect"]));
+    }
+    let want = expected_errors(&case["expect"]);
+    (got != want).then(|| format!("errors {got:?}, expected {want:?}"))
+}
+
 fn run_plan(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
     use rtemis_r8::ir::{Logic, TypeDef};
     use rtemis_r8::plan::{ListCall, TableCall, headline, list_plan, mermaid, table_plan};
     use rtemis_r8::rules::TypeLookup;
-    use rtemis_r8::rules::calc::{NotComputed, mapped, planned};
+    use rtemis_r8::rules::calc::{Naming, NotComputed, expanded, planned};
     let Some(docs) = ir else {
         return Some("a `plan` case needs the suite's `ir`".to_string());
     };
@@ -588,21 +666,28 @@ fn run_plan(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
             .as_array()
             .map(|a| a.iter().filter_map(Value::as_str).collect())
             .unwrap_or_default();
-        let (names, exprs): (Vec<String>, Vec<Logic>) = if options.get("f").is_some() {
-            let columns: Vec<&str> = options["columns"]
-                .as_array()?
-                .iter()
-                .filter_map(Value::as_str)
-                .collect();
-            let e = mapped(&Logic::from_value(&options["f"]), &columns).ok()?;
-            (columns.iter().map(|c| c.to_string()).collect(), e)
-        } else {
-            options["columns"]
-                .as_object()?
-                .iter()
-                .map(|(k, v)| (k.clone(), Logic::from_value(v)))
-                .unzip()
+        let parsed = match CaseEntries::read(options) {
+            Ok(p) => p,
+            Err(m) => return Some(m),
         };
+        let naming = if options["map"].as_bool().unwrap_or(false) {
+            Naming::Columns
+        } else {
+            Naming::Entries
+        };
+        let expansion = match expanded(
+            rtemis_r8::access::Json::new(&case["input"]),
+            def,
+            &by,
+            &parsed.entries(),
+            naming,
+        ) {
+            Ok(x) => x,
+            Err(NotComputed::Entry { errors, .. }) => return entry_errors(errors, case),
+            Err(other) => return Some(format!("{other:?}")),
+        };
+        let names: Vec<String> = expansion.columns.iter().map(|c| c.name.clone()).collect();
+        let exprs: Vec<Logic> = expansion.columns.iter().map(|c| c.expr.clone()).collect();
         let refs: Vec<&Logic> = exprs.iter().collect();
         let columns: Vec<&str> = names.iter().map(String::as_str).collect();
         let summary = options["summary"].as_bool().unwrap_or(true);
@@ -941,15 +1026,15 @@ fn run_filter(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
     (got != case["expect"]).then(|| format!("{got}, expected {}", case["expect"]))
 }
 
-/// Runs one `calc`, `summarize`, or `map` case: the columns that the
-/// expressions of `options.columns` compute over the rows, or over the groups
-/// by `options.by`; a `map` sets `col()` of `options.f` to each column of
-/// `options.columns`.
+/// Runs one `calc`, `summarize`, or `map` case: the columns that the entries
+/// of `options.entries` compute over the rows, or over the groups by
+/// `options.by`, each expanded over the columns that its `each()` selects; a
+/// `map` names each column after the column it reads.
 fn run_calc(op: &str, ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
     use rtemis_r8::canonical::{date_text, datetime_text};
     use rtemis_r8::ir::{Logic, TypeDef};
     use rtemis_r8::rules::TypeLookup;
-    use rtemis_r8::rules::calc::{Data, Kind, NotComputed, computed, mapped};
+    use rtemis_r8::rules::calc::{Data, Kind, Naming, NotComputed, computed, expanded};
     let Some(docs) = ir else {
         return Some(format!("a `{op}` case needs the suite's `ir`"));
     };
@@ -966,40 +1051,30 @@ fn run_calc(op: &str, ir: Option<&DocumentSet>, case: &Value) -> Option<String> 
         .as_array()
         .map(|a| a.iter().filter_map(Value::as_str).collect())
         .unwrap_or_default();
-    let (names, exprs): (Vec<String>, Vec<Logic>) = if op == "map" {
-        let columns: Vec<&str> = options["columns"]
-            .as_array()?
-            .iter()
-            .filter_map(Value::as_str)
-            .collect();
-        match mapped(&Logic::from_value(&options["f"]), &columns) {
-            Ok(e) => (columns.iter().map(|c| c.to_string()).collect(), e),
-            Err(e) => {
-                let got = serde_json::json!({"errors": [{"code": e.code, "path": e.path}]});
-                return (got != case["expect"])
-                    .then(|| format!("{got}, expected {}", case["expect"]));
-            }
-        }
-    } else {
-        options["columns"]
-            .as_object()?
-            .iter()
-            .map(|(k, v)| (k.clone(), Logic::from_value(v)))
-            .unzip()
+    let parsed = match CaseEntries::read(options) {
+        Ok(p) => p,
+        Err(m) => return Some(m),
     };
-    let refs: Vec<&Logic> = exprs.iter().collect();
-    // The column type that the call states for each expression, by name.
-    let mut types: Vec<Option<rtemis_r8::ir::FieldType>> = Vec::with_capacity(names.len());
-    for name in &names {
-        types.push(match options["types"].get(name) {
-            Some(t) => match serde_json::from_value(t.clone()) {
-                Ok(t) => Some(t),
-                Err(e) => return Some(format!("the stated type of `{name}` does not read: {e}")),
-            },
-            None => None,
-        });
-    }
+    let naming = if op == "map" {
+        Naming::Columns
+    } else {
+        Naming::Entries
+    };
     let table = rtemis_r8::access::Json::new(&case["input"]);
+    let expansion = match expanded(table, def, &by, &parsed.entries(), naming) {
+        Ok(x) => x,
+        Err(NotComputed::Entry { errors, .. }) => return entry_errors(errors, case),
+        Err(other) => return Some(format!("{other:?}")),
+    };
+    let names: Vec<String> = expansion.columns.iter().map(|c| c.name.clone()).collect();
+    let exprs: Vec<Logic> = expansion.columns.iter().map(|c| c.expr.clone()).collect();
+    let refs: Vec<&Logic> = exprs.iter().collect();
+    // The column type that the call states for each expression, its entry's.
+    let types: Vec<Option<rtemis_r8::ir::FieldType>> = expansion
+        .columns
+        .iter()
+        .map(|c| parsed.types[c.entry].clone())
+        .collect();
     let got = match computed(
         table,
         def,
@@ -1066,6 +1141,20 @@ fn run_calc(op: &str, ir: Option<&DocumentSet>, case: &Value) -> Option<String> 
             if let Some(g) = &out.groups {
                 got["first"] = serde_json::json!(g.first);
             }
+            if !expansion.selections.is_empty() {
+                got["selections"] = selections_json(&expansion);
+            }
+            // The columns in the order of the result.
+            if let Some(want) = case["expect"]["columns"].as_object()
+                && want.len() == names.len()
+            {
+                let order: Vec<&String> = want.keys().collect();
+                if order != names.iter().collect::<Vec<_>>() {
+                    return Some(format!(
+                        "columns {names:?}, expected in the order {order:?}"
+                    ));
+                }
+            }
             got
         }
         Err(NotComputed::Row { at, error, .. }) => serde_json::json!({
@@ -1084,7 +1173,9 @@ fn run_calc(op: &str, ir: Option<&DocumentSet>, case: &Value) -> Option<String> 
         }
         Err(NotComputed::Key(m)) => serde_json::json!({"key_error": m.text()}),
         Err(NotComputed::Call { function, .. }) => serde_json::json!({"call_error": function}),
-        Err(NotComputed::Table(m)) => return Some(m),
+        Err(e @ (NotComputed::Table(_) | NotComputed::Entry { .. })) => {
+            return Some(format!("{e:?}"));
+        }
     };
     if let Some(Value::String(_)) = case["expect"].get("key_error") {
         return got

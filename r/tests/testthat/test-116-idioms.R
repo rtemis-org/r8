@@ -33,16 +33,17 @@ idiom_types <- function(ns) {
 test_that("as.list() gives a value's fields as a plain list", {
   t <- idiom_types("idiom1")
   w <- t$Window(lo = 1, hi = 2)
-  expect_identical(as.list(w), list(lo = 1, hi = 2, label = NULL))
+  # An absent field of an option of a scalar type is its missing value.
+  expect_identical(as.list(w), list(lo = 1, hi = 2, label = NA_character_))
   expect_identical(
     lapply(w, class),
-    list(lo = "numeric", hi = "numeric", label = "NULL")
+    list(lo = "numeric", hi = "numeric", label = "character")
   )
   expect_identical(
-    vapply(w, is.null, NA),
+    vapply(w, is.na, NA),
     c(lo = FALSE, hi = FALSE, label = TRUE)
   )
-  expect_identical(Filter(Negate(is.null), as.list(w)), list(lo = 1, hi = 2))
+  expect_identical(Filter(Negate(is.na), as.list(w)), list(lo = 1, hi = 2))
   expect_identical(
     Map(function(n, v) n, names(w), as.list(w)),
     list(lo = "lo", hi = "hi", label = "label")
@@ -68,7 +69,7 @@ test_that("x[names] reads fields by name", {
   t <- idiom_types("idiom2")
   w <- t$Window(lo = 1, hi = 2)
   expect_identical(w["lo"], list(lo = 1))
-  expect_identical(w[c("label", "lo")], list(label = NULL, lo = 1))
+  expect_identical(w[c("label", "lo")], list(label = NA_character_, lo = 1))
   expect_identical(w[character()], structure(list(), names = character()))
   e <- expect_error(w["nope"], class = "r8_error_unknown_field")
   expect_identical(
@@ -93,7 +94,7 @@ test_that("x[names] reads fields by name", {
   # R's other reads of a value are as they were.
   expect_identical(names(w), c("lo", "hi", "label"))
   expect_length(w, 3L)
-  expect_identical(unlist(w), c(lo = 1, hi = 2))
+  expect_identical(unlist(w), c(lo = "1", hi = "2", label = NA))
   expect_identical(with(w, hi - lo), 1)
   expect_identical(all.equal(w, w), TRUE)
   expect_match(all.equal(w, t$Window(lo = 1, hi = 3)), "hi")

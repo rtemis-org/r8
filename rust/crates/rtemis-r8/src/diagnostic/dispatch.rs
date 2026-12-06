@@ -7,7 +7,7 @@
 use super::{Diagnostic, Kind, Object, Received, Severity, Suggestion};
 use crate::ir::dispatch::{Arg, applying, arg_text, positions};
 use crate::ir::{ImplDef, TraitDef};
-use crate::problem::Syntax;
+use crate::problem::{Syntax, others};
 use crate::rules::TypeLookup;
 
 /// The most methods that the line Expected lists.
@@ -91,17 +91,13 @@ pub fn no_method(
     };
     let mut listed: Vec<String> = order.iter().take(LISTED).map(|&k| text(k)).collect();
     if impls.len() > LISTED {
-        listed.push(format!("and {} others", impls.len() - LISTED));
+        listed.push(format!("and {}", others(impls.len() - LISTED)));
     }
     let expected = match impls.len() {
         0 => format!("a method of `{method}()`, which has none"),
+        1 => format!("the one method of `{method}()`: {}", listed.join(", ")),
         n => format!(
-            "one of the {} of `{method}()`: {}",
-            if n == 1 {
-                "method".to_string()
-            } else {
-                format!("{n} methods")
-            },
+            "one of the {n} methods of `{method}()`: {}",
             listed.join(", ")
         ),
     };
@@ -129,7 +125,7 @@ pub fn no_method(
             let more = classes.len().saturating_sub(CLASSES);
             classes.truncate(CLASSES);
             if more > 0 {
-                classes.push(format!("{more} others"));
+                classes.push(others(more));
             }
             let others: Vec<String> = (0..arity)
                 .filter(|&i| i != d)

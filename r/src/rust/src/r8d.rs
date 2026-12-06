@@ -571,6 +571,13 @@ impl Build for RBuild<'_> {
         Ok(self.keep(unsafe { R_NilValue }))
     }
 
+    /// R's form of the `null` of `ft`: the typed `NA` at an option of a
+    /// scalar type, and `NULL` otherwise.
+    fn null_of(&mut self, ft: &FieldType) -> std::result::Result<SEXP, R8dError> {
+        let r = crate::construct::null_of(ft);
+        Ok(self.keep(unsafe { r.get() }))
+    }
+
     fn vector(&mut self, cells: Cells<'_>) -> std::result::Result<SEXP, R8dError> {
         let v = unsafe { vector_of(cells)? };
         Ok(self.keep(v))

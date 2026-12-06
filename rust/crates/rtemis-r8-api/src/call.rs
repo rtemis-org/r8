@@ -91,7 +91,9 @@ impl<T: FromR> FromR for Option<T> {
         T::register(set);
     }
     unsafe fn from_arg(x: SEXP, name: &str) -> Result<Self> {
-        if x == unsafe { sys::R_NilValue } {
+        // R's missing value of one value of a scalar type is `None`.
+        let scalar = matches!(T::param_type(), ParamType::Typed(t) if t.is_scalar());
+        if x == unsafe { sys::R_NilValue } || (scalar && unsafe { crate::field::missing_one(x) }) {
             return Ok(None);
         }
         unsafe { T::from_arg(x, name) }.map(Some)

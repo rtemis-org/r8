@@ -29,6 +29,7 @@ use extendr_ffi::{
     SET_VECTOR_ELT, SEXPTYPE, STRING_ELT, VECTOR_ELT,
 };
 use rtemis_r8::abi::{CallInputs, ERROR, OK, Sexp};
+use rtemis_r8::diagnostic::host_calls::HostBody;
 use rtemis_r8::name::QualifiedName;
 use rtemis_r8::rules::calc::{Argument, Call, CallFailed, CallValue, Data};
 use rtemis_r8::rules::{DocumentSet, TypeLookup};
@@ -38,7 +39,7 @@ use crate::rview::{attr, inherits, is_null, sexptype, string_elt, xlen};
 #[allow(improper_ctypes)]
 unsafe extern "C" {
     fn Rf_copyMostAttrib(from: SEXP, to: SEXP);
-    fn Rf_lang3(f: SEXP, a: SEXP, b: SEXP) -> SEXP;
+    fn Rf_lang4(f: SEXP, a: SEXP, b: SEXP, c: SEXP) -> SEXP;
 }
 
 /// The host of the calls of typed functions in the expressions of a table
@@ -52,8 +53,8 @@ pub(crate) struct RFunctions<'h> {
     closures: HashMap<String, Robj>,
     caller: Option<Function>,
     settle: Option<Function>,
-    /// R8's function that reports the calls done to the progress hook, or
-    /// `None` without a hook.
+    /// R8's function that reports the calls done, their total, and the
+    /// columns computed to the progress hook, or `None` without a hook.
     report: Option<Function>,
     /// The calls made, their total, one call for each group of each of the
     /// expressions, as in a map, and the report points of their count.
@@ -67,16 +68,28 @@ pub(crate) struct RFunctions<'h> {
     pub(crate) hook_failed: RefCell<Option<Robj>>,
     /// Whether a body's `R8Api.protect` caught a jump of R, which is held.
     jumped: std::cell::Cell<bool>,
+    /// The calls of each function whose body is R code, in the order of its
+    /// first call (`host_calls()`).
+    in_r: RefCell<Vec<InR>>,
+}
+
+/// The calls of one function whose body is R code, and the places of the
+/// expressions that call it, one for each column that `body` counts.
+struct InR {
+    body: HostBody,
+    places: Vec<usize>,
 }
 
 /// The call of a compiled body that runs, for a handler of R that names its
-/// column and group: the place of its expression, the function, and the first
-/// row of its group, from 0.
+/// column and group: the place of its expression, the function, the first row
+/// of its group, from 0, and the names of the columns that the run computes,
+/// one for each expression.
 struct Site {
     active: std::cell::Cell<bool>,
     at: std::cell::Cell<usize>,
     row: std::cell::Cell<Option<u32>>,
     function: RefCell<String>,
+    columns: RefCell<Vec<String>>,
 }
 
 thread_local! {
@@ -86,15 +99,16 @@ thread_local! {
             at: std::cell::Cell::new(0),
             row: std::cell::Cell::new(None),
             function: RefCell::new(String::new()),
+            columns: RefCell::new(Vec::new()),
         }
     };
 }
 
 /// The call of a typed function's compiled body that runs.
 ///
-/// @return `NULL` outside a call, or a list of `at`, the place of the
-///   expression from 1, `function`, the qualified name, and `first_row`, the
-///   first row of the group from 1, or `NULL`.
+/// @return `NULL` outside a call, or a list of `column`, the name of the
+///   column that the call computes, `function`, the qualified name, and
+///   `first_row`, the first row of the group from 1, or `NULL`.
 /// @keywords internal
 /// @noRd
 #[extendr]
@@ -104,7 +118,12 @@ fn r8_call_site() -> Robj {
             return ().into();
         }
         list!(
-            at = s.at.get() as i32 + 1,
+            column = s
+                .columns
+                .borrow()
+                .get(s.at.get())
+                .cloned()
+                .unwrap_or_default(),
             function = s.function.borrow().clone(),
             first_row = s.row.get().map(|r| r as i32 + 1)
         )
@@ -121,16 +140,17 @@ impl<'h> RFunctions<'h> {
     /// The closures of `functions`, a list named by qualified names, over the
     /// columns `columns`, a list named `names`, of a table that `docs` declares;
     /// `callers` holds R8's `call_typed()`, `call_settled()`, and the function
-    /// that reports progress, as `call`, `settle`, and `report`; `expressions`
-    /// is the number of the expressions computed.
+    /// that reports progress, as `call`, `settle`, and `report`; `computed`
+    /// holds the names of the columns computed, one for each expression.
     pub(crate) fn new(
         names: &'h [String],
         columns: SEXP,
         docs: &'h DocumentSet,
         functions: &Robj,
         callers: &Robj,
-        expressions: usize,
+        computed: &[String],
     ) -> RFunctions<'h> {
+        SITE.with(|s| *s.columns.borrow_mut() = computed.to_vec());
         let mut closures = HashMap::new();
         if let Ok(l) = List::try_from(functions.clone()) {
             for (name, f) in l.iter() {
@@ -147,11 +167,45 @@ impl<'h> RFunctions<'h> {
             report: crate::rview::element(callers, "report").as_function(),
             steps: std::cell::Cell::new(0),
             total: std::cell::Cell::new(0),
-            expressions,
+            expressions: computed.len(),
             stride: RefCell::new(rtemis_r8::progress::Stride::new()),
             failed: RefCell::new(None),
             hook_failed: RefCell::new(None),
             jumped: std::cell::Cell::new(false),
+            in_r: RefCell::new(Vec::new()),
+        }
+    }
+
+    /// The calls of the functions whose body is R code, for the message of
+    /// their cost (`rtemis_r8::diagnostic::host_calls`), in the order of
+    /// their first call. spec: R8/raven#summaries
+    pub(crate) fn host_calls(&self) -> Vec<HostBody> {
+        self.in_r.borrow().iter().map(|r| r.body.clone()).collect()
+    }
+
+    /// Counts `n` calls of the function `name` through its closure, whose
+    /// body is R code, among `groups` calls of the expression that runs.
+    fn count_in_r(&self, name: &str, n: usize, groups: usize) {
+        let at = SITE.with(|s| s.at.get());
+        let mut in_r = self.in_r.borrow_mut();
+        match in_r.iter_mut().find(|r| r.body.function == name) {
+            Some(r) => {
+                r.body.calls += n as u64;
+                r.body.groups = r.body.groups.max(groups as u64);
+                if !r.places.contains(&at) {
+                    r.places.push(at);
+                    r.body.columns += 1;
+                }
+            }
+            None => in_r.push(InR {
+                body: HostBody {
+                    function: name.to_string(),
+                    calls: n as u64,
+                    groups: groups as u64,
+                    columns: 1,
+                },
+                places: vec![at],
+            }),
         }
     }
 
@@ -171,10 +225,11 @@ impl<'h> RFunctions<'h> {
         // the caller, such as `suppressMessages()`.
         let total = self.total.get().max(done) as f64;
         let call: Robj = unsafe {
-            Robj::from_sexp(Rf_lang3(
+            Robj::from_sexp(Rf_lang4(
                 report.get(),
                 Robj::from(done as f64).get(),
                 Robj::from(total).get(),
+                Robj::from(self.expressions as f64).get(),
             ))
         };
         let out = match crate::rust_stored::call_held(unsafe { call.get() }, unsafe {
@@ -761,6 +816,7 @@ impl rtemis_r8::rules::calc::Functions for RFunctions<'_> {
                             }
                         };
                         out.extend(self.through_closure(&name, &calls[at..at + n], at)?);
+                        self.count_in_r(&name, n, calls.len());
                         at += n;
                         self.step(n as u64, at)?;
                     }

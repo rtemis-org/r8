@@ -934,12 +934,12 @@ fn r8_exports_functions(ptr: Robj, ns: crate::utf8::Utf8) -> Result<List> {
 
 /// A registered function body: the compiled function, the symbols of the
 /// declaration's parameters in order, `...` included, and, for a body of R8
-/// itself, the body that describes what a call would change for `r8preview()`.
+/// itself, the body that describes what a call would change for `r8dry_run()`.
 struct Native {
     call: MethodFn,
     params: Vec<extendr_ffi::SEXP>,
     package: String,
-    preview: Option<MethodFn>,
+    dry_run: Option<MethodFn>,
 }
 
 thread_local! {
@@ -1011,7 +1011,7 @@ fn r8_register_functions(
                     call: *call,
                     params: params.clone(),
                     package: package.to_string(),
-                    preview: None,
+                    dry_run: None,
                 },
             );
         }
@@ -1020,17 +1020,29 @@ fn r8_register_functions(
 }
 
 /// A function of R8 whose body is in Rust: its qualified name, its
-/// parameters' names in order, its body, and its preview body.
+/// parameters' names in order, its body, its dry-run body, and the generic of
+/// R8 whose method it is, which a record of its arguments names as the
+/// function that the user calls.
 pub(crate) struct Own {
     pub(crate) name: &'static str,
     pub(crate) params: &'static [&'static str],
     pub(crate) body: MethodFn,
-    pub(crate) preview: Option<MethodFn>,
+    pub(crate) dry_run: Option<MethodFn>,
+    pub(crate) generic: Option<&'static str>,
 }
 
 /// The functions of R8 whose bodies are in Rust.
 fn own_rows() -> [Own; 2] {
     [crate::table::SELECT, crate::table::DROP]
+}
+
+/// The generic of R8 whose method is the function `q`, one of R8's functions
+/// whose bodies are in Rust: `R8::select` for `R8::select_names`.
+pub(crate) fn own_generic(q: &str) -> Option<&'static str> {
+    own_rows()
+        .into_iter()
+        .find(|r| r.name == q)
+        .and_then(|r| r.generic)
 }
 
 /// Registers the bodies of R8's own functions under the package `R8`, after
@@ -1093,7 +1105,7 @@ fn r8_register_own(declared: Vec<String>) -> Result<()> {
                 call: row.body,
                 params: row.params.iter().map(|p| install(p)).collect(),
                 package: "R8".to_string(),
-                preview: row.preview,
+                dry_run: row.dry_run,
             },
         ));
     }
@@ -1137,14 +1149,14 @@ pub extern "C" fn r8_own_refused() -> extendr_ffi::SEXP {
     })
 }
 
-/// The preview body of the function whose key is the symbol `key`, or `None`.
+/// The dry-run body of the function whose key is the symbol `key`, or `None`.
 ///
 /// # Safety
 ///
 /// `key` is a symbol.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn r8_native_preview(key: extendr_ffi::SEXP) -> Option<MethodFn> {
-    NATIVE.with(|n| n.try_borrow().ok()?.get(&(key as usize))?.preview)
+pub unsafe extern "C" fn r8_native_dry_run(key: extendr_ffi::SEXP) -> Option<MethodFn> {
+    NATIVE.with(|n| n.try_borrow().ok()?.get(&(key as usize))?.dry_run)
 }
 
 /// Removes the function bodies that `package` registered, whose library

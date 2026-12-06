@@ -313,8 +313,10 @@ check_members <- function(x, what, owner) {
 #' The formals of a constructor, from the IR fields
 #'
 #' A required field, neither an option nor with a default, has no default
-#' argument; every other field defaults to `NULL`, which construction reads as
-#' the field's default or as none.
+#' argument; an option of a scalar type without a default shows its missing
+#' value, such as `NA_real_` (`r8_missing_formal()`); every other field
+#' defaults to `NULL`, which construction reads as the field's default or as
+#' none.
 #'
 #' @param fields List: The IR fields.
 #'
@@ -326,10 +328,11 @@ ctor_formals <- function(fields) {
   names <- vapply(fields, function(f) f[["name"]], character(1))
   out <- stats::setNames(rep(list(NULL), length(fields)), names)
   for (f in fields) {
-    if (
-      !identical(f[["type"]][["kind"]], "option") && is.null(f[["default"]])
-    ) {
+    option <- identical(f[["type"]][["kind"]], "option")
+    if (!option && is.null(f[["default"]])) {
       out[f[["name"]]] <- list(quote(expr = ))
+    } else if (option && is.null(f[["default"]])) {
+      out[f[["name"]]] <- list(r8_missing_formal(f[["type"]]))
     }
   }
   out

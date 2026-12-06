@@ -1184,7 +1184,7 @@ impl<'l> Validator<'l, '_> {
     /// [`Validator::value`] of a type whose nesting is counted.
     fn value_of<'a, A: Access<'a>>(&mut self, ft: &FieldType, v: A, path: &P) {
         if let FieldType::Option { inner, .. } = ft {
-            if !v.is_absent() {
+            if !v.is_null_of(inner) {
                 self.value(inner, v, path);
             }
             return;
@@ -2706,10 +2706,15 @@ impl<'l> Validator<'l, '_> {
                     // storage of its numbers, which the check of the cells
                     // converts.
                     let given = self.options.types_given;
+                    // A column of missing values of no type of their own is a
+                    // column of missing cells of a scalar type, which a type
+                    // of no option refuses cell by cell.
+                    let missing = unwrap_option(&ft).0.is_scalar() && x.all_missing();
                     let held = meta
                         .stored(i)
                         .and_then(crate::metadata::ColumnKind::of)
                         .zip(v.column_kind(k, *x).ok())
+                        .filter(|_| !missing)
                         .filter(|(a, b)| {
                             if given {
                                 !a.admits_given(*b)
@@ -2941,7 +2946,9 @@ impl<'l> Validator<'l, '_> {
                 None => return false,
             }
         } else {
-            match cells.vec(inner) {
+            // The column's type, option included: a host's vector of missing
+            // values alone is a column of missing cells of any scalar type.
+            match cells.vec(ty) {
                 Ok(len) if len as u64 == n => {
                     self.held(inner, cells, len, p);
                     self.sequence(inner, cells, len, p, optional, unique);

@@ -1052,7 +1052,6 @@ const OPERATORS: &[(&str, Operator)] = &[
     ("median", Operator::Median),
     ("n", Operator::N),
     ("count", Operator::Count),
-    ("col", Operator::Col),
     ("pmin", Operator::Pmin),
     ("pmax", Operator::Pmax),
     ("is.na", Operator::IsNa),
@@ -1142,7 +1141,7 @@ is.null(), is_variant(), length(), nchar(), nrow(), ncol(), dim(), levels(), abs
 exp(), log10(), log2(), log1p(), sign(), trunc(), is.finite(), coalesce(), floor(), ceiling(), \
 round(), min(), max(), pmin(), pmax(), sum(), mean(), median(), sd(), var(), quantile(), \
 n_unique(), na_count(), first(), last(), n(), count(), all(), any(), subset(), non_increasing(), \
-non_decreasing(), col(), NA, and val() for a constant from R";
+non_decreasing(), NA, val() for a constant from R, and, in calc(), each()";
 
 /// The function of rules nearest to `name`, as R writes it.
 fn nearest_function(name: &str) -> Option<String> {
@@ -1436,6 +1435,65 @@ pub(crate) fn logic(x: SEXP) -> Built<Logic> {
                 operands.push(logic(*v)?);
             }
             Ok(build::call(Operator::Call, operands))
+        }
+        // A selection of columns that `calc()` evaluated, by its arguments:
+        // The text of a selection, of literal strings, as a print writes it:
+        // `each("a", "b", base_type = "double", starts_with = c("x_", "y_"))`.
+        // `calc()` gives `.r8_each()`, of the values of R expressions.
+        "each" => {
+            let one = |v: SEXP| {
+                (sexptype(v) == SEXPTYPE::STRSXP && xlen(v) == 1)
+                    .then(|| string_elt(v, 0))
+                    .flatten()
+                    .map(|s| Logic::String(s.as_ref().into()))
+            };
+            let strings = |v: SEXP| -> Option<Vec<Logic>> {
+                if let Some(s) = one(v) {
+                    return Some(vec![s]);
+                }
+                let head = unsafe { CAR(v) };
+                (sexptype(v) == SEXPTYPE::LANGSXP
+                    && sexptype(head) == SEXPTYPE::SYMSXP
+                    && symbol_name(head) == "c")
+                    .then(|| args(v).into_iter().map(one).collect())
+                    .flatten()
+            };
+            let mut given = Vec::new();
+            let mut operands = Vec::with_capacity(2 * a.len());
+            for (v, n) in a.iter().zip(arg_names(x)) {
+                let items =
+                    strings(*v).ok_or_else(|| BuildError::RuleOperand { expr: deparsed(x) })?;
+                if n.is_empty() {
+                    given.extend(items);
+                } else {
+                    operands.push(Logic::String(n.as_str().into()));
+                    operands.push(Logic::Array(items.into()));
+                }
+            }
+            if !given.is_empty() {
+                operands.splice(
+                    0..0,
+                    [Logic::String("names".into()), Logic::Array(given.into())],
+                );
+            }
+            Ok(build::call(Operator::Each, operands))
+        }
+        // `.r8_each(names = c("a", "b"), base_type = "double")`.
+        ".r8_each" => {
+            let names = arg_names(x);
+            let mut operands = Vec::with_capacity(2 * a.len());
+            for (v, n) in a.iter().zip(&names) {
+                if sexptype(*v) != SEXPTYPE::STRSXP || n.is_empty() {
+                    return Err(BuildError::RuleOperand { expr: deparsed(x) });
+                }
+                let items = (0..xlen(*v))
+                    .map(|i| string_elt(*v, i).map(|s| Logic::String(s.as_ref().into())))
+                    .collect::<Option<Vec<_>>>()
+                    .ok_or_else(|| BuildError::RuleOperand { expr: deparsed(x) })?;
+                operands.push(Logic::String(n.as_str().into()));
+                operands.push(Logic::Array(items.into()));
+            }
+            Ok(build::call(Operator::Each, operands))
         }
         _ => match operator(&name) {
             Some(op) => {

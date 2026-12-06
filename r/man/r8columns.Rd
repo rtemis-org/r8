@@ -20,9 +20,9 @@ holds, by the names of columns; \code{NA} removes one.}
 }
 \value{
 \code{r8columns()}, a value of the table type \code{R8::Columns}, one row for each
-column of \code{x}, with the columns \code{name}, \code{type}, the type's text, \code{unit},
-\code{description}, \code{of}, \code{source_name}, and \code{declared}, whether the type of \code{x}
-declares the column. \code{r8annotate()}, the new value.
+column of \code{x}, with the columns \code{name}, \code{base_type}, \code{type}, the type's text,
+\code{unit}, \code{description}, \code{of}, \code{source_name}, and \code{declared}, whether the type
+of \code{x} declares the column. \code{r8annotate()}, the new value.
 }
 \description{
 \code{r8columns()} describes the columns of a value of a table type (\code{\link[=new_table_type]{new_table_type()}}), and
@@ -40,6 +40,18 @@ is left out, by \code{r8select()}, \code{r8drop()}, or \code{x[i, j]}, or replac
 or \code{x$crp <- value}, loses \code{of}. \code{of} is outside equality and the content hash,
 as a description is.
 }
+\section{Base types}{
+
+A column's base type is its R8 type without \code{\link[=type_option]{type_option()}} and without its
+constraints, such as bounds, levels, and a zone, named by its constructor
+without \code{type_} and \verb{_open}: \code{"logical"}, \code{"integer"}, \code{"double"},
+\code{"character"}, \code{"factor"}, \code{"date"}, \code{"posixct"}, or \code{"civil_datetime"}.
+\code{\link[=each]{each()}} selects columns by it. R's \code{typeof()} gives a vector's storage, which
+differs: a factor is \code{"integer"}, and a \code{Date} is \code{"double"}. The guide's
+figure lists each base type with R's \code{typeof()} and \code{class()}:
+\url{https://docs.rtemis.org/r/r8/table-types.html#base-types}.
+}
+
 \examples{
 r <- Raven(age = c(40, 52), sex = c("f", "m"))
 r <- r8annotate(

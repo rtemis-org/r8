@@ -585,6 +585,67 @@
       "expect": {
         "text": "var(x) > quantile(x, 0.9, na.rm = TRUE) && is.finite(y) && n_unique(g, na.rm = TRUE) < coalesce(z, 0)"
       }
+    },
+    {
+      "id": "a-selection-of-columns",
+      "description": "`each()` writes the names given, then each other argument by its name, one string as itself and several as `c()`.",
+      "op": "text",
+      "input": {
+        "+": [
+          {
+            "mean": [
+              {
+                "each": [
+                  "names",
+                  [
+                    "alpha",
+                    "beta"
+                  ],
+                  "base_type",
+                  [
+                    "double"
+                  ]
+                ]
+              }
+            ]
+          },
+          {
+            "sum": [
+              {
+                "each": [
+                  "starts_with",
+                  [
+                    "x_",
+                    "y_"
+                  ],
+                  "exclude",
+                  [
+                    "x_id"
+                  ]
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "text": "mean(each(\"alpha\", \"beta\", base_type = \"double\")) + sum(each(starts_with = c(\"x_\", \"y_\"), exclude = \"x_id\"))"
+      }
+    },
+    {
+      "id": "every-column",
+      "description": "`each()` without arguments selects every column.",
+      "op": "text",
+      "input": {
+        "median": [
+          {
+            "each": []
+          }
+        ]
+      },
+      "expect": {
+        "text": "median(each())"
+      }
     }
   ]
 }

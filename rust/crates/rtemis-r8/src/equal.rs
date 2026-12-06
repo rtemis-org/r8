@@ -87,7 +87,10 @@ impl Eq<'_> {
         if a.same(b) {
             return true;
         }
-        match (a.is_absent(), b.is_absent()) {
+        match (
+            crate::access::absent_at(a, ft),
+            crate::access::absent_at(b, ft),
+        ) {
             (true, true) => return true,
             (true, false) | (false, true) => return false,
             _ => {}

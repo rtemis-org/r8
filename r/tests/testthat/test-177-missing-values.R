@@ -1,0 +1,362 @@
+# test-177-missing-values.R
+# ::R8::
+# 2026- EDG rtemis.org
+
+# The missing value of `type_option()` of a scalar type: R's typed `NA`, which
+# R's logical `NA` gives for every atomic type, at one value, in a vector, and
+# in a column, on every path that a value enters and leaves by.
+# spec: R8/class-system#values-in-r
+
+refuses <- function(expr, code) {
+  expect_error(expr, class = paste0("r8_error_", code))
+}
+
+missing_types <- function(ns) {
+  declare_in(ns, {
+    Visit <- new_struct(
+      "Visit",
+      fields = list(
+        seen = type_option(type_logical()),
+        n = type_option(type_integer()),
+        dose = type_option(type_double()),
+        site = type_option(type_character()),
+        day = type_option(type_date()),
+        at = type_option(type_posixct(zone = "UTC")),
+        local = type_option(type_civil_datetime())
+      )
+    )
+    Doses <- new_struct(
+      "Doses",
+      fields = list(
+        mg = type_vec(type_option(type_double())),
+        days = type_vec(type_option(type_date())),
+        sites = type_vec(type_option(type_character()))
+      )
+    )
+    Grid <- new_struct(
+      "Grid",
+      fields = list(
+        by_site = type_btree_map(type_option(type_double())),
+        cells = type_matrix(type_option(type_double())),
+        strict = type_option(type_matrix(type_double()))
+      )
+    )
+    Strict <- new_struct(
+      "Strict",
+      fields = list(dose = type_double(), mg = type_vec(type_double()))
+    )
+    environment()
+  })
+}
+
+# The typed missing value of each field of `Visit`.
+typed_missing <- list(
+  seen = NA,
+  n = NA_integer_,
+  dose = NA_real_,
+  site = NA_character_,
+  day = as.Date(NA),
+  at = as.POSIXct(NA, tz = "UTC"),
+  local = structure(NA_real_, class = "r8_civil_datetime")
+)
+
+test_that("an omitted field, NULL, NA, and the typed NA are one missing value", {
+  t <- missing_types("miss1")
+  fields <- names(typed_missing)
+  omitted <- t$Visit()
+  expect_identical(as.list(omitted), typed_missing)
+  given_null <- do.call(
+    t$Visit,
+    setNames(rep(list(NULL), length(fields)), fields)
+  )
+  given_na <- do.call(t$Visit, setNames(rep(list(NA), length(fields)), fields))
+  given_typed <- do.call(t$Visit, typed_missing)
+  for (v in list(given_null, given_na, given_typed)) {
+    expect_identical(as.list(v), typed_missing)
+    expect_true(r8equal(v, omitted))
+    expect_identical(r8hash(v), r8hash(omitted))
+  }
+  expect_no_message(t$Visit(dose = NA, day = NA))
+})
+
+test_that("a constructor's formals show the typed missing value", {
+  t <- missing_types("miss2")
+  f <- formals(t$Visit)
+  expect_identical(
+    vapply(f[c("seen", "n", "dose", "site", "day", "at")], deparse, ""),
+    c(
+      seen = "NA",
+      n = "NA_integer_",
+      dose = "NA_real_",
+      site = "NA_character_",
+      day = "as.Date(NA)",
+      at = "as.POSIXct(NA, tz = \"UTC\")"
+    )
+  )
+  expect_identical(eval(f[["day"]]), typed_missing[["day"]])
+  expect_identical(eval(f[["at"]]), typed_missing[["at"]])
+  expect_identical(f[["local"]], typed_missing[["local"]])
+})
+
+test_that("a vector of NA alone is a vector of the type's missing values", {
+  t <- missing_types("miss3")
+  d <- t$Doses(mg = c(NA, NA), days = c(NA, NA), sites = NA)
+  expect_identical(d$mg, c(NA_real_, NA_real_))
+  expect_identical(d$days, as.Date(c(NA, NA)))
+  expect_identical(d$sites, NA_character_)
+  expect_true(r8equal(
+    d,
+    t$Doses(
+      mg = c(NA_real_, NA_real_),
+      days = as.Date(c(NA, NA)),
+      sites = NA_character_
+    )
+  ))
+  expect_identical(t$Doses(mg = c(NA, 1), days = NA, sites = NA)$mg, c(NA, 1))
+})
+
+test_that("a map and a matrix of NA alone hold the type's missing values", {
+  t <- missing_types("miss3b")
+  g <- t$Grid(by_site = c(a = NA, b = NA), cells = matrix(NA, 2L, 2L))
+  expect_identical(g$by_site, c(a = NA_real_, b = NA_real_))
+  expect_identical(g$cells, matrix(NA_real_, 2L, 2L))
+  expect_true(r8equal(
+    g,
+    t$Grid(
+      by_site = c(a = NA_real_, b = NA_real_),
+      cells = matrix(NA_real_, 2L, 2L)
+    )
+  ))
+  e <- refuses(
+    t$Grid(
+      by_site = c(a = 1),
+      cells = matrix(1, 1L, 1L),
+      strict = matrix(NA, 1L, 1L)
+    ),
+    "value_problems"
+  )
+  expect_match(
+    conditionMessage(e),
+    "admit a missing value with `type_option()` in the type",
+    fixed = TRUE
+  )
+})
+
+test_that("a document and a .r8d file read the missing value back typed", {
+  t <- missing_types("miss4")
+  v <- t$Visit(dose = NA, site = "a")
+  json <- r8to_json(v)
+  expect_match(json, '"dose":null', fixed = TRUE)
+  back <- r8from_json(t$Visit, json)
+  expect_identical(as.list(back), as.list(v))
+  file <- tempfile(fileext = ".r8d")
+  on.exit(unlink(file), add = TRUE)
+  r8write(v, file)
+  expect_message(read <- r8read(file), "Read ", fixed = TRUE)
+  expect_identical(as.list(read), as.list(v))
+  expect_identical(r8hash(read), r8hash(v))
+})
+
+test_that("a value prints the missing value of a scalar as NA", {
+  t <- missing_types("miss5")
+  lines <- format(t$Visit(site = "a"))
+  expect_true("  dose: NA" %in% lines)
+  expect_true("  site: \"a\"" %in% lines)
+})
+
+test_that("rules read the missing value as null and as NA", {
+  S <- declare_in("miss6", {
+    new_struct(
+      "S",
+      fields = list(x = type_option(type_double()), n = type_double()),
+      rules = list(
+        null = rule(is.null(x) == (n == 1)),
+        na = rule(is.na(x) == (n == 1))
+      )
+    )
+  })
+  expect_identical(S(x = NA, n = 1)$x, NA_real_)
+  expect_identical(S(n = 1)$x, NA_real_)
+  expect_identical(S(x = 2, n = 0)$x, 2)
+  e <- refuses(S(x = NA, n = 0), "value_problems")
+  expect_match(conditionMessage(e), "rule `null`", fixed = TRUE)
+  expect_match(conditionMessage(e), "rule `na`", fixed = TRUE)
+})
+
+test_that("a pending field of a scalar holds its missing value until resolved", {
+  D <- declare_in("miss7", {
+    new_struct(
+      "D",
+      fields = list(
+        mg = field(type_option(type_double()), context = TRUE),
+        g = field(type_option(type_double()), compute = calc(mg / 1000))
+      )
+    )
+  })
+  x <- D()
+  expect_identical(x$g, NA_real_)
+  y <- r8resolve(x, context = list(mg = 2500))
+  expect_identical(y$g, 2.5)
+})
+
+test_that("a typed function takes NA at an option and returns the typed NA", {
+  fns <- declare_in("miss8", {
+    f <- new_function(
+      "f",
+      function(a = arg(type_option(type_double()))) identical(a, NA_real_)
+    )
+    g <- new_function(
+      "g",
+      function(a = arg(type_double())) NA,
+      return_type = type_option(type_double())
+    )
+    h <- new_function(
+      "h",
+      function(a = arg(type_vec(type_option(type_date())))) a
+    )
+    environment()
+  })
+  expect_true(fns$f(NA))
+  expect_true(fns$f(NA_real_))
+  expect_identical(fns$g(1), NA_real_)
+  expect_identical(fns$h(c(NA, NA)), as.Date(c(NA, NA)))
+})
+
+test_that("a column of NA alone takes the type given for it", {
+  types <- list(
+    n = type_option(type_integer()),
+    dose = type_option(type_double()),
+    site = type_option(type_character()),
+    day = type_option(type_date()),
+    at = type_option(type_posixct(zone = "UTC"))
+  )
+  r <- r8to_raven(
+    data.frame(
+      n = c(NA, NA),
+      dose = c(NA, NA),
+      site = c(NA, NA),
+      day = c(NA, NA),
+      at = c(NA, NA)
+    ),
+    types = types
+  )
+  d <- as.data.frame(r)
+  expect_identical(d$n, c(NA_integer_, NA_integer_))
+  expect_identical(d$dose, c(NA_real_, NA_real_))
+  expect_identical(d$site, c(NA_character_, NA_character_))
+  expect_identical(d$day, as.Date(c(NA, NA)))
+  expect_identical(d$at, as.POSIXct(c(NA, NA), tz = "UTC"))
+  typed <- r8to_raven(
+    data.frame(
+      n = c(NA_integer_, NA_integer_),
+      dose = c(NA_real_, NA_real_),
+      site = c(NA_character_, NA_character_),
+      day = as.Date(c(NA, NA)),
+      at = as.POSIXct(c(NA, NA), tz = "UTC")
+    ),
+    types = types
+  )
+  expect_true(r8equal(r, typed))
+  expect_identical(r8hash(r), r8hash(typed))
+  file <- tempfile(fileext = ".r8d")
+  on.exit(unlink(file), add = TRUE)
+  r8write(r, file)
+  expect_message(back <- r8read(file), "Read ", fixed = TRUE)
+  expect_identical(as.data.frame(back), d)
+  Tt <- declare_in("miss9", {
+    new_table_type(
+      "Tt",
+      columns = list(day = type_option(type_date()), v = type_double())
+    )
+  })
+  x <- Tt(day = c(NA, NA), v = c(1, 2))
+  expect_identical(x$day, as.Date(c(NA, NA)))
+  x$day <- c(NA, NA)
+  expect_identical(x$day, as.Date(c(NA, NA)))
+})
+
+test_that("NA is refused where the type admits no missing value", {
+  t <- missing_types("miss10")
+  e <- refuses(t$Strict(dose = NA, mg = 1), "value_problems")
+  expect_identical(e$problems$code, "na_value")
+  expect_identical(
+    e$problems$hint,
+    "admit a missing value with `type_option()` in the type"
+  )
+  e <- refuses(t$Strict(dose = 1, mg = c(NA, NA)), "value_problems")
+  expect_match(
+    conditionMessage(e),
+    "admit a missing value with `type_option()` in the type",
+    fixed = TRUE
+  )
+  e <- refuses(t$Visit(dose = TRUE), "value_problems")
+  expect_identical(e$problems$code, "r_type")
+  e <- refuses(t$Visit(dose = c(NA, NA)), "value_problems")
+  expect_identical(e$problems$code, "r_length")
+  e <- refuses(
+    r8to_raven(
+      data.frame(dose = c(NA, TRUE)),
+      types = list(dose = type_option(type_double()))
+    ),
+    "value_problems"
+  )
+  expect_identical(e$problems$code, "column_type")
+  e <- refuses(
+    r8to_raven(
+      data.frame(dose = c(NA, NA)),
+      types = list(dose = type_double())
+    ),
+    "value_problems"
+  )
+  expect_match(
+    conditionMessage(e),
+    "admit a missing value with `type_option()` in the type",
+    fixed = TRUE
+  )
+})
+
+scenario(
+  "F34",
+  "an empty column of a file is a column of missing values of its declared type",
+  situation = "A user reads a CSV file in which the column `dose` is empty in every row, which `read.csv()` reads as a logical vector of `NA`, and converts it with `r8to_raven(types = list(dose = type_option(type_double())))`; another file of the same study has doses in that column.",
+  risk = "The column is refused as logical, or kept as logical, so that the two tables of one study hold the column in two types and do not bind or compare.",
+  result = "The column is stored as a double column of `NA_real_`, without a message, and the table equals one built from `NA_real_`; a column of `NA` and `TRUE` is refused, and a column of `NA` alone given a type without `type_option()` is refused with the suggestion to admit a missing value.",
+  code = {
+    path <- tempfile(fileext = ".csv")
+    on.exit(unlink(path), add = TRUE)
+    writeLines(c("id,dose", "1,", "2,"), path)
+    given <- utils::read.csv(path)
+    expect_type(given$dose, "logical")
+    r <- r8to_raven(given, types = list(dose = type_option(type_double())))
+    expect_identical(r$dose, c(NA_real_, NA_real_))
+    expect_true(r8equal(
+      r,
+      r8to_raven(
+        data.frame(id = 1:2, dose = c(NA_real_, NA_real_)),
+        types = list(dose = type_option(type_double()))
+      )
+    ))
+    refuses(
+      r8to_raven(given, types = list(dose = type_double())),
+      "value_problems"
+    )
+  }
+)
+
+scenario(
+  "F35",
+  "NA is the missing value of every type that admits one",
+  situation = "A user records a visit whose date and dose are not known, writing `Visit(day = NA, dose = NA)` for fields declared `type_option(type_date())` and `type_option(type_double())`, as R code writes a missing value of any type.",
+  risk = "The value is refused because `NA` is a logical, or it is stored as a logical that a later comparison, document, or file reads as another type than the declared one.",
+  result = "The value stores `as.Date(NA)` and `NA_real_`, equals and hashes as the value built from the typed `NA` or with the fields omitted, writes `null` in its document, and reads back typed from the document and from a `.r8d` file; `NA` given for a field of no `type_option()` is refused with the suggestion to admit a missing value.",
+  code = {
+    t <- missing_types("missF35")
+    v <- t$Visit(day = NA, dose = NA)
+    expect_identical(v$day, as.Date(NA))
+    expect_identical(v$dose, NA_real_)
+    expect_identical(r8hash(v), r8hash(t$Visit()))
+    expect_match(r8to_json(v), '"day":null', fixed = TRUE)
+    e <- refuses(t$Strict(dose = NA, mg = 1), "value_problems")
+    expect_identical(e$problems$code, "na_value")
+  }
+)

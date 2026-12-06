@@ -117,7 +117,9 @@ r8_raise <- function(record, data = list()) {
 #' The message of the rules that the call's result leaves (`rules_dropped`,
 #' of the class `r8_rules`) follows, signaled in the same way; one that no
 #' handler muffles prints at the first call of its function in the command,
-#' and is counted at the others (`r8_rules_unhandled()`).
+#' and is counted at the others (`r8_rules_unhandled()`). The message of the
+#' calls of typed functions whose body is R code (`calls_in_host`, of the class
+#' `r8_cost`) follows in the same way (`r8_host_calls_unhandled()`).
 #'
 #' @param verbosity Integer [1, Inf): The verbosity of the call.
 #'
@@ -142,6 +144,13 @@ r8_inform <- function(verbosity = 1L) {
     cond <- r8_condition(rules)
     r8_signal_info(cond, function(c) {
       .Call(wrap__r8_rules_unhandled, c[["function_name"]] %||% "")
+    })
+  }
+  calls <- .Call(wrap__r8_host_calls_take)
+  if (!is.null(calls)) {
+    cond <- r8_condition(calls)
+    r8_signal_info(cond, function(c) {
+      .Call(wrap__r8_host_calls_unhandled, c[["function_name"]] %||% "")
     })
   }
   invisible(NULL)
@@ -231,13 +240,14 @@ R8_COMMAND_END <- "R8 messages"
 
 
 # %% r8_command_end ----
-#' End R's top-level command for the messages of conversions and of rules
+#' End R's top-level command for the messages of conversions, rules, and costs
 #'
 #' The task callback that `r8_inform()` registers when a command prints its
 #' first message: R calls it when the command has completed. It raises the
-#' message of the conversions and the message of the rules of the calls that
-#' the command counted, and empties the binding's state for the next command. A command that fails with an error runs no task
-#' callback, so its message prints when the next command completes.
+#' message of the conversions, the message of the rules, and the message of the
+#' calls of bodies in R of the calls that the command counted, and empties the
+#' binding's state for the next command. A command that fails with an error runs
+#' no task callback, so its message prints when the next command completes.
 #'
 #' @param ... The arguments that R gives a task callback, unused.
 #'
@@ -251,6 +261,10 @@ r8_command_end <- function(...) {
     message(r8_condition(record))
   }
   record <- .Call(wrap__r8_rules_end)
+  if (!is.null(record)) {
+    message(r8_condition(record))
+  }
+  record <- .Call(wrap__r8_host_calls_end)
   if (!is.null(record)) {
     message(r8_condition(record))
   }

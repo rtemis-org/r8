@@ -13,7 +13,7 @@ use extendr_ffi::{
 };
 use std::sync::Arc;
 
-use rtemis_r8::ir::{TypeDef, VariantKind};
+use rtemis_r8::ir::{FieldType, TypeDef, VariantKind};
 use rtemis_r8::metadata::TableMetadata;
 use rtemis_r8::name::QualifiedName;
 use rtemis_r8::rules::{DocumentSet, TypeLookup};
@@ -25,7 +25,7 @@ use crate::rview::string_elt;
 
 #[allow(improper_ctypes)]
 unsafe extern "C" {
-    fn Rf_shallow_duplicate(x: SEXP) -> SEXP;
+    pub(crate) fn Rf_shallow_duplicate(x: SEXP) -> SEXP;
 }
 
 static IDENTITY: AtomicPtr<()> = AtomicPtr::new(std::ptr::null_mut());
@@ -196,6 +196,38 @@ pub(crate) fn declaration_under(q: &QualifiedName, hash: &str, lookup: &dyn Type
         out.push_str(&a.to_string());
     }
     out
+}
+
+/// The type of the field `name` of the struct, or of the struct variant
+/// `variant` of the enum, `def`.
+fn field_type<'a>(
+    def: &'a TypeDef,
+    variant: Option<&str>,
+    lookup: &'a dyn TypeLookup,
+    name: &str,
+) -> Option<&'a FieldType> {
+    let fields: &[rtemis_r8::ir::FieldDef] = match def {
+        TypeDef::Struct(s) => &s.fields,
+        TypeDef::Table(_) => return None,
+        TypeDef::Enum(e) => {
+            let v = e
+                .variants
+                .iter()
+                .find(|v| Some(v.name.as_str()) == variant)?;
+            match &v.kind {
+                VariantKind::Unit => return None,
+                VariantKind::Struct { fields, .. } => fields,
+                VariantKind::Newtype { of } => match lookup.find(of) {
+                    Some(TypeDef::Struct(s)) => &s.fields,
+                    _ => return None,
+                },
+            }
+        }
+    };
+    fields
+        .iter()
+        .find(|f| f.name.as_str() == name)
+        .map(|f| &f.ty)
 }
 
 /// The field names of a value of the type `def`, of the variant `variant` for
@@ -1278,9 +1310,16 @@ fn updated(
         } else {
             (0..len).find(|&i| at(i))
         };
-        let v = match i {
-            Some(i) => unsafe { VECTOR_ELT(from, i as isize) },
-            None => unsafe { R_NilValue },
+        // A field that the value does not hold is absent, R's form of the
+        // `null` of its type.
+        let absent = i.is_none().then(|| {
+            field_type(def, variant.as_deref(), lookup, n)
+                .map_or_else(|| ().into(), crate::construct::null_of)
+        });
+        let v = match (i, &absent) {
+            (Some(i), _) => unsafe { VECTOR_ELT(from, i as isize) },
+            (None, Some(r)) => unsafe { r.get() },
+            (None, None) => unsafe { R_NilValue },
         };
         values.push(match updated(v, lookup, levels - 1, found)? {
             Some(u) => {

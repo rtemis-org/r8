@@ -8,7 +8,7 @@ use extendr_api::{Error, Result};
 use rtemis_r8::message::{Body, Path, Place, Size, line, map_ended, map_started};
 
 /// The language of the host, in the texts of messages.
-const HOST: &str = "R";
+pub(crate) const HOST: &str = "R";
 
 /// Whether a package registered the body of the function `qname` in compiled
 /// code, by the lookup that a call uses.
@@ -242,9 +242,9 @@ const CONVERTERS: &str = "`r8convert()`, `r8conform()`, `r8to_raven()`, or `r8se
 pub(crate) const NAN_HINT: &str =
     "admit NaN with `nan = TRUE` in the type, where a calculation may give no number";
 
-/// The suggestion of a scalar field's `NA`, and of a field's date or
-/// date-time that is NaN: a field's absent value is `NULL`.
-const NA_HINT: &str = "give `NULL` for an absent value, which `type_option()` in the type admits";
+/// The suggestion of a missing value, `NA`, at one value or in a cell of a
+/// type that admits none.
+const NA_HINT: &str = "admit a missing value with `type_option()` in the type";
 
 /// The suggestion of a cell or an element of a date, a date-time, or a civil
 /// date-time that is NaN, whose types admit none (`rview::TIME_NOUNS`).
@@ -258,8 +258,8 @@ pub(crate) fn is_time(expected: Option<&str>) -> bool {
 
 /// The suggestion of each of a value's problems that the R object given for
 /// its field decides, the lossless conversion of a common R mistake:
-/// `NULL`, which `type_option()` in the type admits, for `NA` in a scalar
-/// field, `type_option()` in the type for a missing element, `as.ordered()` or
+/// `type_option()` in the type for `NA` at one value or in an element,
+/// `as.ordered()` or
 /// `factor(x, ordered = FALSE)` for a factor of the other ordered flag,
 /// `as.character()` for another factor, `unname()` or `attributes(x)[...] <-
 /// NULL` for attributes that leave the values, and `remove_attributes = TRUE`
@@ -334,26 +334,17 @@ fn r8_input_hints(
     let hint = |i: usize| -> Option<String> {
         let code = codes[i].as_deref().unwrap_or_default();
         // The suggestions that the code alone decides, which need no object
-        // given: a scalar's absent value is `NULL`, and `NA` is the missing
-        // element of a vector or a column, which `type_option()` of the
-        // element type admits.
+        // given: `NA` is the missing value of one value, an element, and a
+        // cell alike, which `type_option()` of the scalar type admits.
         match code {
             "nan_value" | "na_value" | "missing_value" if own_type => return None,
-            // The NaN of a date or a date-time: `NA` where it is a cell or an
-            // element, and `NULL` where it is a field's whole value.
+            // The NaN of a date or a date-time, whose missing value is `NA`
+            // at one value and in a cell alike.
             "nan_value" if is_time(expected.get(i).and_then(|e| e.as_deref())) => {
-                let place = wheres.get(i).cloned().flatten().unwrap_or_default();
-                return Some(if table || place.ends_with("]]") {
-                    TIME_NAN_HINT.to_string()
-                } else {
-                    NA_HINT.to_string()
-                });
+                return Some(TIME_NAN_HINT.to_string());
             }
             "nan_value" => return Some(NAN_HINT.to_string()),
-            "na_value" => return Some(NA_HINT.to_string()),
-            "missing_value" => {
-                return Some("admit a missing value with `type_option()` in the type".to_string());
-            }
+            "na_value" | "missing_value" => return Some(NA_HINT.to_string()),
             "levels_order" => {
                 let c = levels.get(i).cloned().flatten()?;
                 return Some(format!(

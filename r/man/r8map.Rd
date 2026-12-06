@@ -4,29 +4,19 @@
 \alias{r8map}
 \title{Map an expression or a typed function over columns}
 \usage{
-r8map(
-  x,
-  f,
-  columns = NULL,
-  by = NULL,
-  args = NULL,
-  n_threads = NULL,
-  verbosity = 1L
-)
+r8map(x, f, by = NULL, args = NULL, n_threads = NULL, verbosity = 1L)
 }
 \arguments{
 \item{x}{A value of a table.}
 
 \item{f}{A typed function, whose first parameter takes each item, or, for a
-table, a \code{\link[=calc]{calc()}} that reads \code{col()}.}
+table, a \code{\link[=calc]{calc()}} whose \code{\link[=each]{each()}} selects the columns mapped.}
 
-\item{columns}{Optional Character: The columns mapped, by name, each once.}
-
-\item{by}{Optional Character: The key columns, by name.}
+\item{by}{Optional Character: The key columns of a table, by name.}
 
 \item{args}{Optional named list: The constant arguments of every call of a typed
-function, by the names of its parameters other than the first; on a table,
-one value each.}
+function over a list or a vector, by the names of its parameters other than
+the first; a map over a table writes them in \code{\link[=calc]{calc()}}.}
 
 \item{n_threads}{Optional Integer [1, Inf): The threads that the work in Rust may
 use; \code{NULL} takes \code{getOption("r8.n_threads")}, whose default is half the logical
@@ -34,13 +24,15 @@ cores, at most 2 where \verb{R CMD check} limits the cores, and at most
 \code{OMP_THREAD_LIMIT}. A result is the same for any number of threads. A typed function
 with its body in R runs on R's thread.}
 
-\item{verbosity}{Integer [0, Inf): 0 writes no message, and 1 the start and the
-end of a map that takes longer than 0.2 s.}
+\item{verbosity}{Integer [0, Inf): 0 writes no message, and 1 the start and
+the end of a map that takes longer than 0.2 s and, for a table, the
+message of the calls of typed functions whose body is R code
+(\code{calls_in_host}).}
 }
 \value{
 Of a table, a \link{Raven} of the key columns and one column for each column
-mapped; of a list or a vector, an atomic vector or a list, with the names of
-\code{x}.
+mapped, under its name; of a list or a vector, an atomic vector or a list,
+with the names of \code{x}.
 }
 \description{
 \code{r8map(x, f)} calls \code{f} once for each item of \code{x}, in order, and collects the
@@ -92,31 +84,33 @@ and \code{end} in their place.
 
 \section{Tables}{
 
-\code{r8map(x, f, columns, by)} gives one row for each group of the rows of \code{x} by
-the key columns \code{by}, or one row for the table: the keys, then \code{f} of each column
-of \code{columns}, under the column's name. Without \code{columns}, every column that is
-not a key is mapped. \code{r8map(split(x, x[["g"]]), f)} maps \code{f} over the tables of
-the groups.
+\code{r8map(x, f, by = )} gives one row for each group of the rows of \code{x} by the key
+columns \code{by}, or one row for the table: the keys, then \code{f} of each column that
+the \code{\link[=each]{each()}} of \code{f} selects, under the column's own name. \code{r8summarize()}
+names the same summaries \verb{<column>_<function>}; \code{r8map()} keeps the names, as
+data.table's \code{lapply(.SD, f)} does. \code{r8map(split(x, x[["g"]]), f)} maps \code{f}
+over the tables of the groups.
 }
 
 \section{Typed functions}{
 
 A typed function of R8 (\code{\link[=new_function]{new_function()}}), with a body in R or in Rust, is
 called on the cells of each column in each group, as a direct call is, and
-returns one value of its declared return type:
-\code{r8map(metrics, trimmed_mean, columns = metric_names, by = "param_combo_id")}.
-The map is that of \code{calc(f(col()))}: a body in Rust is called from R8's Rust
-code, and a body in R in one loop of R for each column. Its arguments are
-checked as those of a direct call: a group with a missing cell is an error
-unless the parameter's type is \code{type_option()}. On a table, \code{args} gives one value
-to each of \code{f}'s other parameters, \code{args = list(trim = 0.2)}. Moving its body
-from R to Rust changes no call.
+returns one value of its declared return type: \code{r8map(metrics, trimmed_mean, by = "param_combo_id")} is exactly \code{r8map(metrics, calc(trimmed_mean(each())), by = "param_combo_id")}, which maps every column that is not a key. A
+selection or another argument is written in \code{\link[=calc]{calc()}}:
+\code{r8map(metrics, calc(trimmed_mean(each(metric_names), trim = 0.2)))}. A body in
+Rust is called from R8's Rust code, and a body in R in one loop of R for each
+column. Its arguments are checked as those of a direct call: a group with a
+missing cell is an error unless the parameter's type is \code{type_option()}.
+Moving its body from R to Rust changes no call.
 }
 
 \section{Expressions}{
 
-A \code{\link[=calc]{calc()}} in which \code{col()} is the column mapped is evaluated in Rust, as the
-summaries of \code{\link[=r8summarize]{r8summarize()}} are: \code{r8map(metrics, calc(median(col())), by = "param_combo_id")}. Its results have the units that the expression infers.
+A \code{\link[=calc]{calc()}} whose \code{\link[=each]{each()}} selects the columns mapped is evaluated in Rust, as
+the summaries of \code{\link[=r8summarize]{r8summarize()}} are: \code{r8map(metrics, calc(median(each(base_type = "double"))), by = "param_combo_id")}. Its results have the units that the
+expression infers. An expression without \code{each()} is refused, naming
+\code{r8summarize()}.
 
 A plain R function is an error that names \code{new_function()}: \code{lapply(x[columns], f)} applies one to whole columns, and \code{split()} gives the groups' tables.
 }
@@ -128,13 +122,14 @@ m <- Raven(
   auc = c(0.81, 0.79, 0.85, 0.88),
   brier = c(0.16, 0.18, 0.14, 0.12)
 )
-r8map(m, calc(median(col())), by = "combo")
+r8map(m, calc(median(each())), by = "combo")
 spread <- new_function(
   "spread",
   function(x = arg(type_vec(type_double()))) max(x) - min(x),
   return_type = type_double()
 )
-r8map(m, spread, columns = "auc", by = "combo")
+r8map(m, spread, by = "combo")
+r8map(m, calc(spread(each("auc"))), by = "combo")
 # A resample is the indices of its training rows; the data is a constant.
 Fold <- new_struct("Fold", fields = list(train = type_vec(type_integer())))
 folds <- list(a = Fold(train = 1:2), b = Fold(train = 3:4))

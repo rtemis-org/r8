@@ -196,19 +196,26 @@
       "options": {
         "function": "R8::map",
         "label": "ns::spread",
-        "f": {
-          "call": [
-            "ns::spread",
-            "x",
-            {
-              "col": []
+        "entries": [
+          {
+            "expr": {
+              "call": [
+                "ns::spread",
+                "x",
+                {
+                  "each": [
+                    "names",
+                    [
+                      "weight",
+                      "sbp"
+                    ]
+                  ]
+                }
+              ]
             }
-          ]
-        },
-        "columns": [
-          "weight",
-          "sbp"
+          }
         ],
+        "map": true,
         "by": [
           "sex"
         ],
@@ -442,19 +449,26 @@
       "options": {
         "function": "R8::map",
         "label": "ns::spread",
-        "f": {
-          "call": [
-            "ns::spread",
-            "x",
-            {
-              "col": []
+        "entries": [
+          {
+            "expr": {
+              "call": [
+                "ns::spread",
+                "x",
+                {
+                  "each": [
+                    "names",
+                    [
+                      "weight",
+                      "sbp"
+                    ]
+                  ]
+                }
+              ]
             }
-          ]
-        },
-        "columns": [
-          "weight",
-          "sbp"
+          }
         ],
+        "map": true,
         "by": [
           "sex"
         ]
@@ -685,16 +699,22 @@
       "options": {
         "function": "R8::summarize",
         "label": "weight_mean, n",
-        "columns": {
-          "weight_mean": {
-            "mean": {
-              "var": "weight"
+        "entries": [
+          {
+            "name": "weight_mean",
+            "expr": {
+              "mean": {
+                "var": "weight"
+              }
             }
           },
-          "n": {
-            "n": []
+          {
+            "name": "n",
+            "expr": {
+              "n": []
+            }
           }
-        },
+        ],
         "threads": 4
       },
       "expect": {
@@ -870,25 +890,28 @@
         "function": "R8::set",
         "label": "bmi",
         "summary": false,
-        "columns": {
-          "bmi": {
-            "/": [
-              {
-                "var": "weight"
-              },
-              {
-                "*": [
-                  {
-                    "var": "height"
-                  },
-                  {
-                    "var": "height"
-                  }
-                ]
-              }
-            ]
+        "entries": [
+          {
+            "name": "bmi",
+            "expr": {
+              "/": [
+                {
+                  "var": "weight"
+                },
+                {
+                  "*": [
+                    {
+                      "var": "height"
+                    },
+                    {
+                      "var": "height"
+                    }
+                  ]
+                }
+              ]
+            }
           }
-        }
+        ]
       },
       "expect": {
         "plan": {
@@ -1158,48 +1181,65 @@
       "options": {
         "function": "R8::map",
         "label": "spread",
-        "columns": [
-          "weight"
-        ],
-        "by": [
-          "sex"
-        ],
-        "in_rust": [
-          "ns::spread"
-        ],
-        "f": {
-          "-": [
-            {
-              "call": [
-                "ns::spread",
-                "x",
+        "entries": [
+          {
+            "expr": {
+              "-": [
                 {
-                  "-": [
+                  "call": [
+                    "ns::spread",
+                    "x",
                     {
-                      "col": []
-                    },
-                    {
-                      "mean": [
+                      "-": [
                         {
-                          "col": []
+                          "each": [
+                            "names",
+                            [
+                              "weight"
+                            ]
+                          ]
+                        },
+                        {
+                          "mean": [
+                            {
+                              "each": [
+                                "names",
+                                [
+                                  "weight"
+                                ]
+                              ]
+                            }
+                          ]
                         }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "call": [
+                    "ns::spread",
+                    "x",
+                    {
+                      "each": [
+                        "names",
+                        [
+                          "weight"
+                        ]
                       ]
                     }
                   ]
                 }
               ]
-            },
-            {
-              "call": [
-                "ns::spread",
-                "x",
-                {
-                  "col": []
-                }
-              ]
             }
-          ]
-        }
+          }
+        ],
+        "map": true,
+        "by": [
+          "sex"
+        ],
+        "in_rust": [
+          "ns::spread"
+        ]
       },
       "expect": {
         "plan": {
@@ -1450,22 +1490,25 @@
         "by": [
           "sex"
         ],
-        "columns": {
-          "r": {
-            "/": [
-              {
-                "var": "weight"
-              },
-              {
-                "mean": [
-                  {
-                    "var": "weight"
-                  }
-                ]
-              }
-            ]
+        "entries": [
+          {
+            "name": "r",
+            "expr": {
+              "/": [
+                {
+                  "var": "weight"
+                },
+                {
+                  "mean": [
+                    {
+                      "var": "weight"
+                    }
+                  ]
+                }
+              ]
+            }
           }
-        }
+        ]
       },
       "expect": {
         "plan": {
@@ -1681,18 +1724,25 @@
       "options": {
         "function": "R8::map",
         "label": "ns::spread",
-        "f": {
-          "call": [
-            "ns::spread",
-            "x",
-            {
-              "col": []
+        "entries": [
+          {
+            "expr": {
+              "call": [
+                "ns::spread",
+                "x",
+                {
+                  "each": [
+                    "names",
+                    [
+                      "weight"
+                    ]
+                  ]
+                }
+              ]
             }
-          ]
-        },
-        "columns": [
-          "weight"
+          }
         ],
+        "map": true,
         "by": [
           "nope"
         ]

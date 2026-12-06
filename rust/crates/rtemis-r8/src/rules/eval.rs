@@ -24,7 +24,7 @@ use serde_json::Value;
 use super::compile::{Collection, Expr, Op, Root, Step, VariantTag};
 use super::exact::ExactSum;
 use super::ty::TypeLookup;
-use crate::access::{Access, valid_civil_datetime, valid_date, valid_posixct};
+use crate::access::{Access, absent_at, valid_civil_datetime, valid_date, valid_posixct};
 use crate::canonical::{
     civil_datetime_micros, civil_datetime_text, date_days, date_text, datetime_micros,
     datetime_text,
@@ -595,8 +595,12 @@ impl<'a, 'l, A: Access<'a>> Env<'l, A> {
             },
         };
         let mut at_root = root == Root::Data;
+        // A value is absent by its type where the step has one: R's typed
+        // `NA` at one value of an option of a scalar type.
+        let absent =
+            |cur: A, ty: Option<&FieldType>| ty.map_or(cur.is_absent(), |t| absent_at(cur, t));
         for s in steps {
-            if cur.is_absent() {
+            if absent(cur, ty) {
                 return Ok(Err(Absent));
             }
             match s {
@@ -651,7 +655,7 @@ impl<'a, 'l, A: Access<'a>> Env<'l, A> {
             }
             at_root = false;
         }
-        if cur.is_absent() {
+        if absent(cur, ty) {
             Ok(Err(Absent))
         } else {
             Ok(Ok(Val::R(cur, ty)))

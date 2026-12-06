@@ -4,7 +4,7 @@
 
 # Calls of typed functions in the expressions of calc(): `spread()` of the
 # test package r8pkgR, whose body is in Rust, against the same function with
-# its body in R and against the dialect's `max(col()) - min(col())`, each as
+# its body in R and against the dialect's `max(each()) - min(each())`, each as
 # `r8map(v, calc(...), by = "g")` over 10 columns of 10^6 rows at 100, 10^4,
 # and 10^5 groups, so that 10^3, 10^5, and 10^6 calls of the function run;
 # `r8map(v, spread, by = "g")`, the plain form of the map ("plain"), and the
@@ -43,21 +43,20 @@ columns <- function(n, g) {
 
 by_groups <- function(n, g) {
   v <- columns(n, g)
-  cols <- paste0("x", 1:10)
-  rust <- calc(spread(col()))
-  in_r <- calc(spread_r(col()))
-  dialect <- calc(max(col()) - min(col()))
+  rust <- calc(spread(each()))
+  in_r <- calc(spread_r(each()))
+  dialect <- calc(max(each()) - min(each()))
   hook <- list(begin = function(total, label, kind) 1L, update = function(h, n) NULL, end = function(h, s) NULL)
   times <- c(
-    rust = ms(\() r8map(v, rust, columns = cols, by = "g", n_threads = 1L)),
-    plain = ms(\() r8map(v, spread, columns = cols, by = "g", n_threads = 1L)),
+    rust = ms(\() r8map(v, rust, by = "g", n_threads = 1L)),
+    plain = ms(\() r8map(v, spread, by = "g", n_threads = 1L)),
     hooked = {
       op <- options(r8.progress = hook)
       on.exit(options(op))
-      ms(\() r8map(v, spread, columns = cols, by = "g", n_threads = 1L))
+      ms(\() r8map(v, spread, by = "g", n_threads = 1L))
     },
-    r = ms(\() r8map(v, in_r, columns = cols, by = "g", n_threads = 1L), 1L),
-    dialect = ms(\() r8map(v, dialect, columns = cols, by = "g", n_threads = 1L))
+    r = ms(\() r8map(v, in_r, by = "g", n_threads = 1L), 1L),
+    dialect = ms(\() r8map(v, dialect, by = "g", n_threads = 1L))
   )
   data.frame(rows = n, groups = g, calls = 10L * g, as.list(round(times, 1)))
 }
@@ -72,9 +71,9 @@ tuner <- function() {
     brier = runif(200L)
   )
   b <- bench::mark(
-    rust = r8map(v, calc(spread(col())), by = "combo"),
-    r = r8map(v, calc(spread_r(col())), by = "combo"),
-    dialect = r8map(v, calc(max(col()) - min(col())), by = "combo"),
+    rust = r8map(v, calc(spread(each())), by = "combo"),
+    r = r8map(v, calc(spread_r(each())), by = "combo"),
+    dialect = r8map(v, calc(max(each()) - min(each())), by = "combo"),
     check = FALSE,
     min_iterations = 200L
   )

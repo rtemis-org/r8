@@ -24,11 +24,13 @@
 //! and `count`, which a rule that chooses rows takes, and a rule of a table's
 //! declaration does not; `na_rm` around the operand of an aggregate leaves out
 //! its missing cells. [`calc`] computes columns and summaries of groups, in
-//! which `col` is the column that a map sets.
+//! which `each` is a column of a selection that a call expands
+//! ([`each`]).
 
 pub mod calc;
 mod compile;
 mod diagnose;
+pub mod each;
 mod eval;
 mod exact;
 mod fault;

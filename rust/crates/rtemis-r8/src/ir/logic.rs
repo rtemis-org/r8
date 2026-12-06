@@ -156,8 +156,12 @@ operators! {
     /// `na_rm`: the cells of the operand of an aggregate that are not
     /// missing, which R writes as the argument `na.rm = TRUE`.
     NaRm = "na_rm",
-    /// `col`: the column that a map over columns gives an expression.
-    Col = "col",
+    /// `each`: a column of a selection of a table's columns, which a call over
+    /// a table expands into one expression for each selected column
+    /// (`rules::calc::expanded`); its operands are pairs of an argument's
+    /// name and its strings, `["names", ["alpha", "beta"], "base_type",
+    /// ["double"]]`, and none select every column.
+    Each = "each",
     /// `call`: a call of a typed function, `["ns::f", "x", operand, "trim",
     /// 0.2]`: the function's qualified name, then each argument given, by
     /// its parameter's name. Only the expressions of table functions call one.

@@ -4,7 +4,7 @@
 \alias{calc}
 \title{Declare an expression}
 \usage{
-calc(expr, type = NULL)
+calc(expr, type = NULL, names = NULL)
 }
 \arguments{
 \item{expr}{Expression: The expression, over the columns of a table.}
@@ -12,6 +12,10 @@ calc(expr, type = NULL)
 \item{type}{Optional \code{r8_field_type}: The column type of the computed column,
 as \code{\link[=r8columns]{r8columns()}} lists column types: a scalar type, a factor type, or
 \code{type_option()} of one.}
+
+\item{names}{Optional Character: The exact names of the computed columns,
+one for each column that the expression's \code{\link[=each]{each()}} selects, in selection
+order, or one for an expression without \code{\link[=each]{each()}}; for an unnamed entry.}
 }
 \value{
 An \code{r8_calc}.
@@ -20,13 +24,31 @@ An \code{r8_calc}.
 An expression of the rule dialect as a value, as \code{\link[=rule]{rule()}} is a condition:
 captured unevaluated, compiled against the columns of the table it is given
 with, and evaluated in Rust. A bare name is a column, \code{val(expr)} is the
-value of an R expression, and \code{col(expr)} is the column whose name an R
-expression gives. \code{\link[=r8set]{r8set()}} stores the column that an expression computes
-for every row, \code{\link[=r8summarize]{r8summarize()}} the value of an expression of aggregates for
-each group, and \code{\link[=r8map]{r8map()}} one expression over many columns, in which \code{col()}
-is each column in turn. \code{field(type_option(T), compute = calc(expr))} declares a
-field that \code{\link[=r8resolve]{r8resolve()}} computes from the others.
+value of an R expression, and \code{\link[=each]{each()}} is a column of a selection, over
+which a call computes the expression once for each selected column.
+\code{\link[=r8set]{r8set()}} stores the column that an expression computes for every row,
+\code{\link[=r8summarize]{r8summarize()}} the value of an expression of aggregates for each group, and
+\code{\link[=r8map]{r8map()}} one expression over many columns under their own names.
+\code{field(type_option(T), compute = calc(expr))} declares a field that
+\code{\link[=r8resolve]{r8resolve()}} computes from the others. \code{\link[=calcs]{calcs()}} gives a list of \code{calc()}
+values of several expressions.
 }
+\section{Names}{
+
+An entry of a list of \code{calc()} values is named in Rust when a call runs. A
+named entry takes its name, and with \code{\link[=each]{each()}} \verb{<column>_<name>} for each
+selected column. An unnamed entry is named after its outermost function:
+\verb{<column>_<function>} for each column of its \code{\link[=each]{each()}}, or for the one column
+that it reads, such as \code{sbp_mean} for \code{calc(mean(sbp))}, and \verb{<function>} for
+an expression that reads no column, \code{n} for \code{calc(n())}; \code{.} in a function's
+name is written \verb{_}, and a typed function is named without its namespace. An
+unnamed entry whose outermost operation is an operator, or that reads several
+columns without \code{\link[=each]{each()}}, is refused: name it. \code{names} gives the exact names
+of an unnamed entry's columns, one for each selected column in selection
+order: \code{calc(mean(each(xs)), names = paste0("avg_", xs))}. A name that
+repeats, or that is a key's, is refused.
+}
+
 \section{Results}{
 
 A number is a double, except \code{n()}, \code{count()}, \code{n_unique()}, \code{na_count()},
@@ -102,8 +124,8 @@ which the table stores: \code{calc(weight / height^2, type = type_double(min = 0
 calc(weight_kg / height_m^2)
 calc(mean(sbp, na.rm = TRUE))
 m <- "auc"
-calc(median(col(m)))
-calc(median(col()))
+calc(median(each(m)))
+calc(median(each(base_type = "double")), names = c("med_auc", "med_brier"))
 trimmed_mean <- new_function(
   "trimmed_mean",
   function(x = arg(type_vec(type_double())), trim = arg(type_double(), 0)) {

@@ -68,7 +68,7 @@ fn infix(op: Operator) -> Option<&'static str> {
 }
 
 /// The name that a rule calls a function of the dialect by.
-fn function(op: Operator) -> Option<&'static str> {
+pub(crate) fn function(op: Operator) -> Option<&'static str> {
     Some(match op {
         Operator::Cat => "paste0",
         Operator::IsNull => "is.null",
@@ -101,7 +101,6 @@ fn function(op: Operator) -> Option<&'static str> {
         Operator::N => "n",
         Operator::Count => "count",
         Operator::Median => "median",
-        Operator::Col => "col",
         Operator::Sd => "sd",
         Operator::Variance => "var",
         Operator::Quantile => "quantile",
@@ -270,6 +269,24 @@ fn write(e: &Logic) -> String {
                     }
                     format!("{name}({})", parts.join(", "))
                 }
+                // A selection of columns: the names given, then each other
+                // argument by its name, one string as itself.
+                (Operator::Each, n) if n % 2 == 0 => {
+                    let mut parts = Vec::with_capacity(n / 2);
+                    for pair in args.chunks(2) {
+                        let (Some(key), Logic::Array(values)) = (pair[0].as_str(), &pair[1]) else {
+                            return json(e);
+                        };
+                        if key == "names" {
+                            parts.extend(values.iter().map(write));
+                        } else if let [one] = &**values {
+                            parts.push(format!("{key} = {}", write(one)));
+                        } else {
+                            parts.push(format!("{key} = {}", write(&pair[1])));
+                        }
+                    }
+                    format!("each({})", parts.join(", "))
+                }
                 (Operator::If, 2 | 3) => {
                     let mut t = format!("if ({}) {}", write(&args[0]), write(&args[1]));
                     if let Some(no) = args.get(2) {
@@ -367,8 +384,8 @@ mod tests {
             "if (d == 0) NA else d"
         );
         assert_eq!(
-            t(json!({"call": ["pkg::trimmed_mean", "x", {"col": []}, "trim", 0.2]})),
-            "pkg::trimmed_mean(x = col(), trim = 0.2)"
+            t(json!({"call": ["pkg::trimmed_mean", "x", {"each": []}, "trim", 0.2]})),
+            "pkg::trimmed_mean(x = each(), trim = 0.2)"
         );
     }
 

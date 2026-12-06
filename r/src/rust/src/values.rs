@@ -114,6 +114,12 @@ impl Encoder<'_> {
         path: &str,
         item: &dyn Fn(usize) -> String,
     ) -> Option<Vec<Value>> {
+        // R's logical `NA` is the missing value of every atomic type: a
+        // logical vector of `NA` alone is missing elements, which a type of no
+        // option refuses item by item. spec: R8/class-system#values-in-r
+        if crate::rview::logical_na_alone(unsafe { x.get() }) {
+            return Some(vec![Value::Null; x.len()]);
+        }
         let (inner, _) = unwrap_option(element);
         match inner {
             FieldType::Logical => match x.as_logical_slice() {
@@ -363,7 +369,7 @@ impl Encoder<'_> {
                     return self.err(
                         "na_value",
                         path,
-                        "NA is not a value of this field; its absent value is NULL, which type_option() admits"
+                        "NA is not a value of this field; type_option() admits a missing value"
                             .to_string(),
                     );
                 }
@@ -376,7 +382,12 @@ impl Encoder<'_> {
     pub(crate) fn value(&mut self, x: &Robj, ft: &FieldType, path: &str) -> Value {
         match ft {
             FieldType::Option { inner, .. } => {
-                if x.is_null() {
+                // R's form of `null`: `NULL`, and `NA` at one value of a
+                // scalar type.
+                if x.is_null()
+                    || (crate::rview::is_scalar(inner)
+                        && crate::rview::missing_one(unsafe { x.get() }, inner))
+                {
                     Value::Null
                 } else {
                     self.value(x, inner, path)
@@ -1147,7 +1158,7 @@ impl Decoder<'_> {
         match ft {
             FieldType::Option { inner, .. } => {
                 if v.is_null() {
-                    Ok(().into())
+                    Ok(crate::construct::null_of(ft))
                 } else {
                     self.value(v, inner)
                 }
@@ -1538,6 +1549,9 @@ impl Decoder<'_> {
                 .map(|f| match (carry(f), v.get(f.name.as_str())) {
                     (Some(x), _) => Ok(x),
                     (None, Some(x)) => self.value(x, &f.ty),
+                    // An omitted member without a default is absent, R's
+                    // form of the `null` of its type.
+                    (None, None) if f.default.is_none() => Ok(crate::construct::null_of(&f.ty)),
                     (None, None) => Ok(().into()),
                 })
                 .collect()
@@ -2171,7 +2185,9 @@ fn r8_resolve_value(fields: Robj, type_name: crate::utf8::Utf8) -> Result<List> 
             .iter()
             .filter(|f| computed(f).is_some())
             .filter(|f| {
-                crate::rview::list_member(ws, f.name.as_str()).is_none_or(crate::rview::is_null)
+                crate::rview::list_member(ws, f.name.as_str()).is_none_or(|x| {
+                    rtemis_r8::access::absent_at(crate::rview::RView::Whole(x), &f.ty)
+                })
             })
             .collect();
         let mut errors = Vec::new();

@@ -70,13 +70,6 @@ pub enum Relation {
         /// The name, as the host describes it.
         received: Received,
     },
-    /// A key column of a map that `columns` names too.
-    KeyColumnMapped {
-        /// The column.
-        name: String,
-        /// The name, as the host describes it.
-        received: Received,
-    },
     /// A name that an argument holds twice.
     NameRepeated {
         /// The argument.
@@ -86,7 +79,7 @@ pub enum Relation {
         /// The name, as the host describes it.
         received: Received,
     },
-    /// An entry of `columns` that is null.
+    /// An entry of `values` that is null.
     ColumnNull {
         /// The column.
         name: String,
@@ -98,8 +91,8 @@ pub enum Relation {
         /// `by`, as the host describes it.
         received: Received,
     },
-    /// `columns` or `by` for a map over a list or a vector.
-    ColumnsOfItems {
+    /// `by` for a map over a list or a vector.
+    ByOfItems {
         /// `x`, as the host describes it.
         received: Received,
     },
@@ -111,17 +104,10 @@ pub enum Relation {
         /// `columns`, as the host describes it.
         received: Received,
     },
-    /// `args` of a map of a calc(), which takes none.
-    ArgsOfCalc {
+    /// `args` of a map over a table's columns, whose expression holds its
+    /// arguments.
+    ArgsOfTable {
         /// `args`, as the host describes it.
-        received: Received,
-    },
-    /// A constant argument of a map over a table's columns that is not one
-    /// value.
-    ArgsNotOneValue {
-        /// The argument's name in `args`.
-        name: String,
-        /// The argument, as the host describes it.
         received: Received,
     },
     /// An argument without a name, of a function whose arguments in `...` are
@@ -522,14 +508,12 @@ impl Refusal for Relation {
     fn code(&self) -> String {
         match self {
             Relation::ColumnExists { .. } => "column_exists",
-            Relation::KeyColumnMapped { .. } => "key_column_mapped",
             Relation::NameRepeated { .. } => "name_repeated",
             Relation::ColumnNull { .. } => "column_null",
             Relation::ByWithoutAggregate { .. } => "by_without_aggregate",
-            Relation::ColumnsOfItems { .. } => "columns_of_items",
+            Relation::ByOfItems { .. } => "by_of_items",
             Relation::ColumnsOfNoTable { .. } => "columns_of_no_table",
-            Relation::ArgsOfCalc { .. } => "args_of_calc",
-            Relation::ArgsNotOneValue { .. } => "args_not_one_value",
+            Relation::ArgsOfTable { .. } => "args_of_table",
             Relation::ArgumentUnnamed { .. } => "argument_unnamed",
             Relation::PatternInvalid { .. } => "pattern_invalid",
             Relation::ZoneUnknown { .. } => "zone_unknown",
@@ -622,31 +606,25 @@ impl Refusal for Relation {
                     ColumnOf::Keys => "key column",
                 }
             ),
-            Relation::KeyColumnMapped { name, .. } => format!(
-                "{} is a key column and a column of `columns`.",
-                s.name(name)
-            ),
             Relation::NameRepeated { argument, name, .. } => {
                 format!("{} names {} twice.", s.name(argument), s.name(name))
             }
             Relation::ColumnNull { name, .. } => {
-                format!("The entry {} of `columns` is null.", s.name(name))
+                format!("The entry {} of `values` is null.", s.name(name))
             }
             Relation::ByWithoutAggregate { .. } => {
                 "`by` groups rows for no entry that aggregates them.".to_string()
             }
-            Relation::ColumnsOfItems { .. } => {
-                "`columns` and `by` choose columns of a table, and `x` is a list or a vector."
-                    .to_string()
+            Relation::ByOfItems { .. } => {
+                "`by` groups the rows of a table, and `x` is a list or a vector.".to_string()
             }
             Relation::ColumnsOfNoTable { type_name, .. } => format!(
                 "`columns` chooses columns of a table, and `file` holds a value of `{type_name}`."
             ),
-            Relation::ArgsOfCalc { .. } => "`f` is a calc(), which takes no `args`.".to_string(),
-            Relation::ArgsNotOneValue { name, .. } => format!(
-                "The constant argument {} of `args` holds other than one value.",
-                s.name(name)
-            ),
+            Relation::ArgsOfTable { .. } => {
+                "`args` holds the constant arguments of a map over the items of a list or a vector, and `x` is a table."
+                    .to_string()
+            }
             Relation::ArgumentUnnamed {
                 function, position, ..
             } => format!("Argument {position} of `{function}` has no name."),
@@ -871,9 +849,6 @@ impl Refusal for Relation {
                 ColumnOf::Table => "the name of a new column".to_string(),
                 ColumnOf::Keys => "a name that no key column has".to_string(),
             },
-            Relation::KeyColumnMapped { .. } => {
-                "columns other than the key columns of `by`".to_string()
-            }
             Relation::NameRepeated { .. } => "names that differ".to_string(),
             Relation::ColumnNull { .. } => {
                 "a column for each name: a vector, or a calc()".to_string()
@@ -881,17 +856,13 @@ impl Refusal for Relation {
             Relation::ByWithoutAggregate { .. } => {
                 "a calc() entry that aggregates, such as calc(n())".to_string()
             }
-            Relation::ColumnsOfItems { .. } => {
-                "a table where `columns` or `by` is given".to_string()
-            }
+            Relation::ByOfItems { .. } => "a table where `by` is given".to_string(),
             Relation::ColumnsOfNoTable { .. } => {
                 "a file of a table where `columns` is given".to_string()
             }
-            Relation::ArgsOfCalc { .. } => {
-                "no `args`; a calc() reads columns and val()".to_string()
-            }
-            Relation::ArgsNotOneValue { .. } => {
-                "one value for each constant argument, such as args = list(trim = 0.2)".to_string()
+            Relation::ArgsOfTable { .. } => {
+                "each argument written in the expression of calc(), such as calc(f(each(), trim = 0.2))"
+                    .to_string()
             }
             Relation::ArgumentUnnamed { named_by, .. } => {
                 format!("each argument named by {named_by}")
@@ -1088,14 +1059,12 @@ impl Refusal for Relation {
     fn received(&self) -> Received {
         match self {
             Relation::ColumnExists { received, .. }
-            | Relation::KeyColumnMapped { received, .. }
             | Relation::NameRepeated { received, .. }
             | Relation::ColumnNull { received, .. }
             | Relation::ByWithoutAggregate { received }
-            | Relation::ColumnsOfItems { received }
+            | Relation::ByOfItems { received }
             | Relation::ColumnsOfNoTable { received, .. }
-            | Relation::ArgsOfCalc { received }
-            | Relation::ArgsNotOneValue { received, .. }
+            | Relation::ArgsOfTable { received }
             | Relation::ArgumentUnnamed { received, .. }
             | Relation::PatternInvalid { received, .. }
             | Relation::ZoneUnknown { received, .. }
@@ -1202,8 +1171,11 @@ impl Refusal for Relation {
             Relation::ByWithoutAggregate { .. } => vec![Suggestion::words(
                 "give `by` with a calc() entry that aggregates, such as calc(n()), or leave it out",
             )],
-            Relation::ColumnsOfItems { .. } => vec![Suggestion::words(
-                "leave out `columns` and `by`, and the map calls `f` on each element",
+            Relation::ByOfItems { .. } => vec![Suggestion::words(
+                "leave out `by`, and the map calls `f` on each element",
+            )],
+            Relation::ArgsOfTable { .. } => vec![Suggestion::words(
+                "write each argument in the expression, as r8map(x, calc(f(each(), trim = 0.2)))",
             )],
             Relation::ColumnsOfNoTable { .. } => vec![Suggestion::call(
                 call("R8::read", &[("file", reference("file"))]),
@@ -1436,7 +1408,7 @@ impl Condition for OperationRefused {
                         "R8::set",
                         &[
                             ("x", x()),
-                            ("columns", call("list", &[("name", hole("value"))])),
+                            ("values", call("list", &[("name", hole("value"))])),
                         ],
                     ),
                     "adds columns",
@@ -1446,7 +1418,7 @@ impl Condition for OperationRefused {
                         "R8::set",
                         &[
                             ("x", x()),
-                            ("columns", call("as.list", &[("x", reference("y"))])),
+                            ("values", call("as.list", &[("x", reference("y"))])),
                         ],
                     ),
                     "adds the columns of another table",
@@ -1461,7 +1433,7 @@ impl Condition for OperationRefused {
                     "R8::set",
                     &[
                         ("x", x()),
-                        ("columns", call("list", &[("name", hole("value"))])),
+                        ("values", call("list", &[("name", hole("value"))])),
                     ],
                 ),
                 "adds and replaces columns",
@@ -1471,7 +1443,7 @@ impl Condition for OperationRefused {
                     "R8::summarize",
                     &[
                         ("x", x()),
-                        ("columns", call("list", &[("name", hole("calc(...)"))])),
+                        ("aggregates", call("calcs", &[("name", hole("expression"))])),
                         ("by", hole("the key columns")),
                     ],
                 ),
@@ -1501,7 +1473,7 @@ impl Condition for OperationRefused {
                         "R8::set",
                         &[
                             ("x", x()),
-                            ("columns", call("list", &[(name, hole("value"))])),
+                            ("values", call("list", &[(name, hole("value"))])),
                         ],
                     ),
                     "adds the column",

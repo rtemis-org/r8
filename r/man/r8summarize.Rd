@@ -4,13 +4,15 @@
 \alias{r8summarize}
 \title{Summarize the groups of a table's rows}
 \usage{
-r8summarize(x, columns, by = NULL, n_threads = NULL)
+r8summarize(x, aggregates, ..., by = NULL, n_threads = NULL, verbosity = 1L)
 }
 \arguments{
 \item{x}{A value of a table.}
 
-\item{columns}{Named list of \code{\link[=calc]{calc()}} values: The summaries, by the names of the
-result's columns.}
+\item{aggregates}{List of \code{\link[=calc]{calc()}} values: The entries, each named by the name
+of its column or unnamed; \code{\link[=calcs]{calcs()}} gives one.}
+
+\item{...}{Empty: the arguments after it are passed by their full names.}
 
 \item{by}{Optional Character: The key columns, by name.}
 
@@ -18,18 +20,26 @@ result's columns.}
 use; \code{NULL} takes \code{getOption("r8.n_threads")}, whose default is half the logical
 cores, at most 2 where \verb{R CMD check} limits the cores, and at most
 \code{OMP_THREAD_LIMIT}. A result is the same for any number of threads.}
+
+\item{verbosity}{Integer [0, Inf): 0 writes no message and signals none, and 1
+the message of the calls of typed functions whose body is R code
+(\code{calls_in_host}) and of the changes that typed functions make to the
+values given.}
 }
 \value{
-A \link{Raven} of the key columns and the summaries, with the units that
-the expressions infer.
+A \link{Raven} of the key columns and the columns of the entries, with the
+units that the expressions infer.
 }
 \description{
 \code{r8summarize()} gives one row for each group of the rows of \code{x} by the key
-columns \code{by}, or one row for the table without them: the keys, then the value
-of each expression of \code{columns} for the group. Each expression is a \code{\link[=calc]{calc()}} that
-reads the cells of its columns within aggregates, evaluated in Rust (see the
-section Aggregates of \code{\link[=calc]{calc()}}), alone or in an expression, such as
-\code{sum(w * x) / sum(w)}.
+columns \code{by}, or one row for the table without them: the keys, then the
+columns of each entry of \code{aggregates} for the group. Each entry is a \code{\link[=calc]{calc()}}
+that reads the cells of its columns within aggregates, evaluated in Rust (see
+the section Aggregates of \code{\link[=calc]{calc()}}), alone or in an expression, such as
+\code{sum(w * x) / sum(w)}; \code{\link[=calcs]{calcs()}} gives the list. An entry with \code{\link[=each]{each()}} gives
+one column for each selected column, and the entries are named as the section
+Names of \code{\link[=calc]{calc()}} states: \code{calcs(n = n(), mean(each(xs)))} gives \code{n},
+\code{alpha_mean}, and \code{beta_mean}.
 }
 \section{Groups}{
 
@@ -47,15 +57,31 @@ An aggregate over a missing cell is missing, as in R; \code{na.rm = TRUE} in the
 aggregate leaves the missing cells out: \code{mean(sbp, na.rm = TRUE)}.
 }
 
+\section{Typed functions}{
+
+An entry may call a typed function of \code{\link[=new_function]{new_function()}}, once for each group.
+A function whose body is R code runs in R, on R's one thread, and the call
+states its calls, groups, and columns in a message of the class \code{r8_cost}
+(\code{calls_in_host}); a word of the dialect and a typed function whose body is in
+Rust run without R.
+}
+
+\section{Arguments by name}{
+
+\code{...} is empty: \code{by}, \code{n_threads}, and \code{verbosity} are given by their full
+names. A \code{calc()} given as \code{aggregates} alone, a \code{calc()} after the list, a
+value given in place of \verb{by = }, \code{by} inside the list, a \code{calc()} given as
+\code{by}, and an entry that is no \code{calc()} are each refused with the call to
+write.
+}
+
 \examples{
 v <- Raven(
   ward = c("ICU", "ICU", "Cardiology"),
-  sbp = c(142, NA, 128)
+  sbp = c(142, NA, 128),
+  dbp = c(90, 85, NA)
 )
-r8summarize(
-  v,
-  list(n = calc(n()), sbp = calc(mean(sbp, na.rm = TRUE))),
-  by = "ward"
-)
+r8summarize(v, calcs(n = n(), mean(sbp, na.rm = TRUE)), by = "ward")
+r8summarize(v, calcs(max(each(base_type = "double"), na.rm = TRUE)))
 
 }

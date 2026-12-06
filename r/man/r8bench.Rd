@@ -68,7 +68,7 @@ m <- Raven(
   combo = rep(1:20, each = 10),
   auc = seq(0.7, 0.9, length.out = 200)
 )
-b <- r8bench(r8map(m, calc(mean(col())), by = "combo"))
+b <- r8bench(r8map(m, calc(mean(each())), by = "combo"))
 b
 b$wall
 as.data.frame(b$plans[[1L]])

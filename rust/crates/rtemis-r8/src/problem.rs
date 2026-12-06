@@ -259,6 +259,15 @@ pub fn and_list(items: &[String]) -> String {
     series(items, "and")
 }
 
+/// The count of the items a list leaves out: `1 other`, `2 others`.
+pub fn others(n: usize) -> String {
+    if n == 1 {
+        "1 other".to_string()
+    } else {
+        format!("{n} others")
+    }
+}
+
 /// The allowed values of a message: all of them, or the first and the
 /// number of the rest.
 fn one_of(values: &[Lit], total: usize, lit: &dyn Fn(&Lit) -> String) -> String {

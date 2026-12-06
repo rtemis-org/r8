@@ -648,7 +648,9 @@ impl Checker<'_> {
     /// The parameters' `columns_of` (`param_columns_of`): the parameter
     /// named is an earlier one, of `dyn(R8::Table)` or of a table type, a
     /// type of another namespace accepted as the registry holds it, and the
-    /// parameter is of a string, a vector of strings, or `option()` of either.
+    /// parameter is of a string, a vector of strings, or `option()` of either,
+    /// or is a dispatched parameter without a type, whose methods take strings
+    /// among other types, as `columns` of `r8select()`.
     fn columns_of(&mut self, params: &[ParamDef], path: &str) {
         for (i, p) in params.iter().enumerate() {
             let ParamDef::Full(q) = p else { continue };
@@ -664,7 +666,7 @@ impl Checker<'_> {
             let own = match &q.ty {
                 Some(FieldType::Option { inner }) => strings(inner),
                 Some(t) => strings(t),
-                None => false,
+                None => q.dispatch,
             };
             if !own {
                 self.report(

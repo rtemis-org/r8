@@ -422,7 +422,7 @@ test_that("a sensitive field is withheld from the text of a value", {
       "<sensitive::K>",
       "  user: \"ana\"",
       "  token: <sensitive>",
-      "  pin: NULL"
+      "  pin: NA"
     )
   )
   expect_output(str(k), "<sensitive>")

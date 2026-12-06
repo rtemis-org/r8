@@ -639,7 +639,7 @@ r8to_raven <- function(
         is.na(rownames_to) ||
         is.object(rownames_to))
   ) {
-    rownames_to <- argument_value(rownames_to, "rownames_to", "optional_string")
+    rownames_to <- argument_value(rownames_to, "rownames_to", "string")
   }
   if (!is.null(rownames_to) && drop_rownames) {
     argument_rules(
@@ -803,65 +803,92 @@ table_result <- function(res, x) {
 } # /R8::table_result
 
 
+# %% calc_entries ----
+#' The entries of calc() values, as the binding takes them
+#'
+#' @param entries List: The `calc()` values, named by the entries' names, or
+#'   unnamed.
+#'
+#' @return A list of `exprs`, the expressions, named by the entries' names, `""`
+#'   for an unnamed entry; `names`, `NULL`, or a list of `NULL` or the names of
+#'   each entry's `calc(names = )`; `types`, `NULL`, or a list of `NULL` or the
+#'   column type of each entry's `calc(type = )`; and `functions`, the typed
+#'   functions that the expressions call, by their qualified names.
+#'
+#' @keywords internal
+#' @noRd
+calc_entries <- function(entries) {
+  n <- length(entries)
+  exprs <- vector("list", n)
+  given <- vector("list", n)
+  stated <- vector("list", n)
+  functions <- list()
+  for (i in seq_len(n)) {
+    e <- unclass(entries[[i]])
+    exprs[i] <- list(e[["expr"]])
+    given[i] <- list(e[["names"]])
+    stated[i] <- list(e[["type"]])
+    if (length(e[["functions"]]) > 0L) {
+      functions <- c(functions, e[["functions"]])
+    }
+  }
+  names(exprs) <- names(entries) %||% rep("", n)
+  list(
+    exprs = exprs,
+    names = if (!all(vapply(given, is.null, NA))) given,
+    types = if (!all(vapply(stated, is.null, NA))) stated,
+    functions = functions
+  )
+} # /R8::calc_entries
+
+
 # %% table_calc ----
 #' The columns that calc() values compute over a table
 #'
-#' Passes the typed functions that the values call to the binding, which
-#' calls each through `call_typed()`, and raises the error of a call that
-#' fails with the column, the function, the keys of the group, and the call's
-#' condition as `parent`.
+#' The binding expands the entries in the core: each `each()` resolved against
+#' the table's columns, each expression expanded for each selected column, and
+#' each column named. It calls each typed function that the values call
+#' through `call_typed()`; the error of a call that fails is raised with the
+#' column, the function, the keys of the group, and the call's condition as
+#' `parent`.
 #'
 #' @param x The table.
-#' @param columns List: The `calc()` values, or their expressions, by the
-#'   names of the columns.
+#' @param entries List: The `calc()` values, named by the entries' names, or
+#'   unnamed.
 #' @param by Character: The key columns.
 #' @param summary Logical: One value for each group.
 #' @param n_threads Optional Integer: The argument `n_threads`.
 #' @param fn Character: The table function, for a message.
-#' @param functions Optional list: The typed functions, by qualified name,
-#'   where `columns` holds expressions.
 #' @param report Optional function: Of the calls done and their total, which
 #'   reports them to the progress hook (`map_progress()`).
-#' @param types Optional list: Where `columns` holds expressions, the column
-#'   type that each states, by position, `NULL` for one without.
+#' @param map Logical: Each column is named after the column it reads, as
+#'   `r8map()` names them.
+#' @param verbosity Integer [0, Inf): The verbosity of the table function, at
+#'   which the call's messages are raised (`r8_inform()`); 0 drops them.
 #'
-#' @return The list that `r8_table_calc()` gives, with `types`, the column
-#'   type of each `calc(type = )` by position and `NULL` for the others, where
-#'   `columns` holds a `calc()` that names one. The core takes the types with
-#'   the expressions, and a stated type decides the zone of a column of
+#' @return The list that `r8_table_calc()` gives: the computed `columns`, with
+#'   their `names`, `entry`, the entry of each, and `selections`, the columns
+#'   that each `each()` considers, or `NULL` where no entry holds one; with
+#'   `types`, the column type of each column's `calc(type = )` by position and
+#'   `NULL` for the others, where an entry names one. The core takes the types
+#'   with the expressions, and a stated type decides the zone of a column of
 #'   date-times (spec: R8/raven#summaries).
 #'
 #' @keywords internal
 #' @noRd
 table_calc <- function(
   x,
-  columns,
+  entries,
   by,
   summary,
   n_threads,
   fn,
-  functions = NULL,
   report = NULL,
-  types = NULL
+  map = FALSE,
+  verbosity = 1L
 ) {
-  exprs <- columns
-  if (is.null(functions)) {
-    types <- NULL
-    functions <- list()
-    for (i in seq_along(columns)) {
-      e <- unclass(columns[[i]])
-      exprs[[i]] <- e[["expr"]]
-      if (length(e[["functions"]]) > 0L) {
-        functions <- c(functions, e[["functions"]])
-      }
-      if (!is.null(e[["type"]])) {
-        if (is.null(types)) {
-          types <- vector("list", length(columns))
-        }
-        types[i] <- list(e[["type"]])
-      }
-    }
-  }
+  run <- calc_entries(entries)
+  functions <- run[["functions"]]
   caller <- NULL
   if (length(functions) > 0L) {
     functions <- functions[!duplicated(names(functions))]
@@ -880,15 +907,16 @@ table_calc <- function(
     explained(
       r8_table_plan(
         x,
-        exprs,
+        run[["exprs"]],
         by,
         list(
           name = fn,
-          label = .r8_watch[["label"]] %||%
-            paste(names(exprs), collapse = ", "),
+          label = .r8_watch[["label"]],
           summary = summary,
           threads = threads_of(n_threads),
-          types = types
+          names = run[["names"]],
+          types = run[["types"]],
+          map = map
         )
       ),
       x,
@@ -896,35 +924,38 @@ table_calc <- function(
     )
   }
   # A run whose plan a collector takes traces its stages.
-  trace <- watch_trace(fn, names(exprs))
-  run <- function() {
+  trace <- watch_trace(fn)
+  calc <- function() {
     r8_table_calc(
       x,
-      exprs,
+      run[["exprs"]],
       by,
       list(
         summary = summary,
         threads = threads_of(n_threads),
-        types = types,
-        trace = trace
+        names = run[["names"]],
+        types = run[["types"]],
+        map = map,
+        trace = trace,
+        qname = fn
       ),
       functions,
       caller
     )
   }
   res <- if (is.null(functions)) {
-    run()
+    calc()
   } else {
     # An error of R code that a compiled body calls names the column and the
     # group of its call; the binding holds the jump and continues it.
     withCallingHandlers(
-      run(),
+      calc(),
       error = function(cnd) {
         site <- r8_call_site()
         if (!is.null(site)) {
           r8_fail(
             "calc_call_failed",
-            column = names(exprs)[[site[["at"]]]],
+            column = site[["column"]],
             called = site[["function"]],
             table = x,
             by = by,
@@ -981,10 +1012,10 @@ table_calc <- function(
     )
   }
   out <- table_result(res, x)
-  if (!is.null(types)) {
-    out[["types"]] <- types
+  if (!is.null(run[["types"]])) {
+    out[["types"]] <- run[["types"]][out[["entry"]]]
   }
-  .Call(.r8_c_inform, 1L)
+  .Call(.r8_c_inform, verbosity)
   out
 } # /R8::table_calc
 
@@ -1283,6 +1314,14 @@ row_index <- function(x, i, e) {
 #' ([val()]). The rule is checked against the columns and their types before a row is
 #' read.
 #'
+#' @section Methods of r8select():
+#' `r8select()` is a generic of R8 that dispatches on `x` and `columns`, with a
+#' method for [Raven], which applies to every table: `r8select(<table>,
+#' <character>)` gives the columns named, in that order, and `r8select(<table>,
+#' <each>)` the columns that the [each()] selects, in selection order, which
+#' `r8dry_run()` states without a value built. A selection outside a grouped
+#' call leaves no key out.
+#'
 #' @section Missing cells:
 #' A row is kept where the rule is true. Where a cell is missing or `NaN`, a
 #' comparison is missing, and the row is left out, by the rule and by its negation;
@@ -1305,8 +1344,8 @@ row_index <- function(x, i, e) {
 #'   use; `NULL` takes `getOption("r8.n_threads")`, whose default is half the logical
 #'   cores, at most 2 where `R CMD check` limits the cores, and at most
 #'   `OMP_THREAD_LIMIT`. A result is the same for any number of threads.
-#' @param columns Character: The columns, by name, each once; `x[, j]` takes
-#'   positions.
+#' @param columns Character, or an [each()]: The columns, by name, each once,
+#'   or the columns that an `each()` selects; `x[, j]` takes positions.
 #' @param verbosity Integer [0, Inf): 0 writes no message and signals none, and 1
 #'   the message of the rules of `x` that the result leaves (`rules_dropped`).
 #'
@@ -1327,6 +1366,7 @@ row_index <- function(x, i, e) {
 #' r8filter(r, wide)
 #' r8filter(r, wide & rule(Species == "versicolor"))
 #' r8select(r, c("Species", "Petal.Width"))
+#' r8select(r, each(starts_with = "Petal"))
 #' r[!wide, c("Species", "Petal.Width")]
 #'
 #' @export
@@ -1336,11 +1376,16 @@ r8filter <- function(x, rule, n_threads = NULL) {
   if (!inherits(rule, "r8_rule")) {
     refuse_argument("rule", rule, "rule")
   }
-  if (previewing()) {
+  if (dry_running()) {
     # The rule is compiled against the columns; its rows need the cells.
-    preview_kinds(x, list(rule = unclass(rule)[["invariant"]]), FALSE)
-    previewed(
-      preview_result(names(x), type = r8_table_columns(x)[["type"]]),
+    dry_run_types(
+      x,
+      list(rule = list(expr = unclass(rule)[["invariant"]])),
+      character(),
+      FALSE
+    )
+    dry_run_stop(
+      dry_run_columns(names(x), type = r8_table_columns(x)[["type"]]),
       NULL
     )
   }
@@ -1352,9 +1397,22 @@ r8filter <- function(x, rule, n_threads = NULL) {
 
 
 # %% r8select ----
+# R8 declares the generic when it loads (`declare_selections()`).
+
 #' @rdname r8filter
 #' @export
-r8select <- function(
+r8select <- NULL
+
+
+# %% select_names ----
+#' The columns of a table, by name
+#'
+#' The method of `r8select()` for a table and a character vector, a typed
+#' function of R8 whose body is in Rust (`OWN_FUNCTIONS`).
+#'
+#' @keywords internal
+#' @noRd
+select_names <- function(
   x = arg(type_dyn(Table), description = "An R8 table."),
   columns = arg(
     type_vec(type_character(), unique = TRUE),
@@ -1368,30 +1426,30 @@ r8select <- function(
   )
 ) {
   rust()
-} # /R8::r8select
+} # /R8::select_names
 
 
 # %% OWN_FUNCTIONS ----
-# The exports of R8 whose bodies are in Rust, which `.onLoad` declares from
-# their functions in R8's namespace (`declare_exports()`): by the export's
-# name, its name in the IR, its description, and its return type, an
-# expression evaluated at load.
+# R8's typed functions whose bodies are in Rust, which `.onLoad` declares from
+# their functions in R8's namespace (`declare_own()`): by the function's name
+# in R8's namespace, its name in the IR, its description, and its return type,
+# an expression evaluated at load.
 OWN_FUNCTIONS <- list(
-  r8select = list(
-    name = "select",
+  select_names = list(
+    name = "select_names",
     description = "The columns of a table, by name.",
     return_type = quote(type_dyn(Table))
   ),
-  r8drop = list(
-    name = "drop",
+  drop_names = list(
+    name = "drop_names",
     description = "A table without the columns named.",
     return_type = quote(type_dyn(Table))
   )
 )
 
 
-# %% declare_exports ----
-#' Declare R8's exports whose bodies are in Rust
+# %% declare_own ----
+#' Declare R8's typed functions whose bodies are in Rust
 #'
 #' Replaces each function of `OWN_FUNCTIONS` in R8's namespace, whose body is
 #' `rust()`, with the typed function that [new_function()] declares of it, and
@@ -1404,7 +1462,7 @@ OWN_FUNCTIONS <- list(
 #'
 #' @keywords internal
 #' @noRd
-declare_exports <- function(ns) {
+declare_own <- function(ns) {
   declared <- character()
   for (export in names(OWN_FUNCTIONS)) {
     row <- OWN_FUNCTIONS[[export]]
@@ -1419,7 +1477,7 @@ declare_exports <- function(ns) {
   }
   r8_register_own(declared)
   invisible(NULL)
-} # /R8::declare_exports
+} # /R8::declare_own
 
 
 # %% [<-.r8_table ----
@@ -1642,6 +1700,13 @@ subset.r8_table <- function(x, ...) {
 #' `r8drop()` without columns, and `r8rename()` with columns under other names. Each
 #' gives a new value, which shares the columns it keeps, and leaves `x` as it is.
 #'
+#' @section Methods of r8drop():
+#' `r8drop()` is a generic of R8 that dispatches on `x` and `columns`, with a
+#' method for [Raven], which applies to every table: `r8drop(<table>,
+#' <character>)` leaves out the columns named, and `r8drop(<table>, <each>)` the
+#' columns that the [each()] selects, which `r8dry_run()` states. A selection
+#' outside a grouped call leaves no key out.
+#'
 #' @section Types of the columns:
 #' A column that `r8set()` adds or replaces takes the type of its vector, as
 #' `r8to_raven()` gives it, and a computed column the type of its [calc()]:
@@ -1654,10 +1719,14 @@ subset.r8_table <- function(x, ...) {
 #' descriptions of the declaration.
 #'
 #' @section Computed columns:
-#' An entry of `columns` that is a [calc()] is computed in Rust over the rows of
+#' An entry of `values` that is a [calc()] is computed in Rust over the rows of
 #' `x` as given, before any column changes. An aggregate in it is over all rows,
-#' or, with `by`, over the rows of each row's group: `r8set(x, list(n_ward =
-#' calc(n())), by = "ward")` writes the size of each row's ward into the row.
+#' or, with `by`, over the rows of each row's group: `r8set(x, calcs(n_ward =
+#' n()), by = "ward")` writes the size of each row's ward into the row. An entry
+#' with [each()] gives one column for each selected column, named as the
+#' section Names of [calc()] states: `r8set(x, calcs(log(each(xs))))` adds
+#' `alpha_log` and `beta_log`, and `r8set(x, list(calc(log(each(xs)), names =
+#' xs)))` replaces `alpha` and `beta`.
 #'
 #' @section Units and descriptions:
 #' A column that is added or replaced from a vector has none; one computed by
@@ -1671,9 +1740,12 @@ subset.r8_table <- function(x, ...) {
 #' read only the columns that the result holds under their names.
 #'
 #' @param x A value of a table.
-#' @param columns `r8set()`: Named list: The columns, each a vector with one element
-#'   for each row, or a [calc()]; `as.list(y)` gives the columns of another table `y`.
-#'   `r8drop()`: Character: The columns, by name, each once.
+#' @param values List: The values of the columns, each a vector with one element
+#'   for each row, named by its column, or a [calc()], named as the section Names
+#'   of [calc()] states; [calcs()] gives a list of `calc()` values, and
+#'   `as.list(y)` the columns of another table `y`.
+#' @param columns Character, or an [each()]: The columns to leave out, by name,
+#'   each once, or the columns that an `each()` selects.
 #' @param by Optional Character: The key columns whose groups the aggregates of
 #'   [calc()] entries are over, by name.
 #' @param n_threads Optional Integer [1, Inf): The threads that the work in Rust may
@@ -1690,8 +1762,9 @@ subset.r8_table <- function(x, ...) {
 #'   refused (`not_microsecond`).
 #' @param verbosity Integer [0, Inf): 0 writes no message and signals none, 1
 #'   the summary of the changes that the call makes to the values given,
-#'   grouped by kind, and the rules that the result of `r8drop()` leaves
-#'   (`rules_dropped`), and 2 and above a line for each change.
+#'   grouped by kind, the rules that the result of `r8drop()` leaves
+#'   (`rules_dropped`), and the calls of typed functions whose body is R code
+#'   (`calls_in_host`), and 2 and above a line for each change.
 #' @param from Character: The columns, by name, each once.
 #' @param to Character: The new names, one for each column of `from`.
 #'
@@ -1700,14 +1773,14 @@ subset.r8_table <- function(x, ...) {
 #' @examples
 #' r <- Raven(weight = c(60, 82), height = c(1.62, 1.80))
 #' r <- r8set(r, list(bmi = r$weight / r$height^2))
-#' r <- r8set(r, list(bmi2 = calc(weight / height^2)))
+#' r <- r8set(r, calcs(bmi2 = weight / height^2))
 #' r <- r8rename(r, "weight", "mass")
 #' r8drop(r, "height")
 #'
 #' @export
 r8set <- function(
   x,
-  columns,
+  values,
   by = NULL,
   n_threads = NULL,
   reorder_levels = FALSE,
@@ -1729,42 +1802,46 @@ r8set <- function(
     FALSE # sort_names
   )
   on.exit(.Call(.r8_c_leave, mode), add = TRUE)
-  keys <- names(columns) %||% character()
+  tags <- names(values) %||% rep("", length(values))
   if (
-    !is.list(columns) ||
-      is.object(columns) ||
-      length(keys) != length(columns) ||
-      anyNA(keys) ||
-      !all(nzchar(keys))
+    !is.list(values) ||
+      is.object(values) ||
+      length(tags) != length(values) ||
+      anyNA(tags)
   ) {
-    refuse_argument("columns", columns, "columns_list")
+    refuse_argument("values", values, "values")
   }
-  attributes(columns) <- list(names = keys)
-  if (anyDuplicated(keys) > 0L) {
+  attributes(values) <- list(names = tags)
+  forms <- r8_value_forms(values)
+  absent <- forms == 2L
+  if (any(absent)) {
+    i <- which(absent)[[1L]]
     r8_fail(
-      "name_repeated",
-      argument = "columns",
-      name = keys[[anyDuplicated(keys)]],
-      received = keys[[anyDuplicated(keys)]]
+      "column_null",
+      name = if (nzchar(tags[[i]])) tags[[i]] else as.character(i),
+      received = NULL
     )
   }
-  kinds <- r8_column_kinds(columns)
-  absent <- kinds == 2L
-  if (any(absent)) {
-    r8_fail("column_null", name = keys[absent][[1L]], received = NULL)
+  computed <- forms == 1L
+  unnamed <- which(!computed & !nzchar(tags))
+  if (length(unnamed) > 0L) {
+    r8_fail("values_unnamed", i = unnamed[[1L]])
   }
-  if (length(columns) == 0L) {
+  # The names of the vectors, before a run; with the computed columns', after.
+  values_repeated(tags[!computed])
+  if (length(values) == 0L) {
     if (explaining()) {
       table_calc(x, list(), character(), FALSE, n_threads, "R8::set")
     }
-    if (previewing()) {
-      preview_table(x, names(x), nrow(x))
+    if (dry_running()) {
+      dry_run_table(x, names(x), nrow(x))
     }
     return(x)
   }
-  computed <- kinds == 1L
-  if (!is.null(by)) {
-    by <- key_columns(
+  by <- if (is.null(by)) {
+    character()
+  } else {
+    key_columns(
       x,
       by,
       substitute(by),
@@ -1772,37 +1849,54 @@ r8set <- function(
       "by",
       substitute(x)
     )
-    if (!any(computed)) {
-      r8_fail("by_without_aggregate", received = by)
-    }
   }
-  if (previewing()) {
-    preview_set(x, columns, computed)
+  if (length(by) > 0L && !any(computed)) {
+    r8_fail("by_without_aggregate", received = by)
   }
-  units <- NULL
+  if (dry_running()) {
+    dry_run_set(x, values, computed, by)
+  }
   if (explaining() && !any(computed)) {
     # A table of R's vectors alone: the plan of its checks and its assembly.
-    table_calc(x, list(), by %||% character(), FALSE, n_threads, "R8::set")
+    table_calc(x, list(), by, FALSE, n_threads, "R8::set")
   }
+  keys <- tags
+  columns <- values
+  units <- NULL
   finite <- NULL
   types <- NULL
   if (any(computed)) {
     res <- table_calc(
       x,
-      columns[computed],
-      by %||% character(),
+      values[computed],
+      by,
       FALSE,
       n_threads,
-      "R8::set"
+      "R8::set",
+      verbosity = verbosity
     )
-    columns[computed] <- res[["columns"]]
-    units <- stats::setNames(res[["units"]], keys[computed])
+    # Each entry's columns, in the order of the entries: a vector gives one,
+    # and a calc() the columns of its expansion.
+    size <- rep(1L, length(values))
+    size[computed] <- tabulate(res[["entry"]], nbins = sum(computed))
+    is_calc <- rep(computed, size)
+    keys <- character(length(is_calc))
+    keys[!is_calc] <- tags[!computed]
+    keys[is_calc] <- res[["names"]]
+    columns <- vector("list", length(is_calc))
+    columns[!is_calc] <- values[!computed]
+    columns[is_calc] <- res[["columns"]]
+    names(columns) <- keys
+    units <- stats::setNames(res[["units"]], res[["names"]])
     finite <- logical(length(keys))
-    finite[computed] <- res[["finite"]]
+    finite[is_calc] <- res[["finite"]]
     if (!is.null(res[["types"]])) {
       types <- vector("list", length(keys))
-      types[computed] <- res[["types"]]
+      types[is_calc] <- res[["types"]]
     }
+  }
+  if (any(computed)) {
+    values_repeated(keys)
   }
   res <- r8_table_set(x, keys, unname(columns), finite, types)
   if (!is_value(res)) {
@@ -1827,6 +1921,29 @@ r8set <- function(
   watch_done("completed")
   res
 } # /R8::r8set
+
+
+# %% values_repeated ----
+#' Refuse a name that two columns of r8set() take
+#'
+#' @param keys Character: The names.
+#'
+#' @return `NULL`, invisibly.
+#'
+#' @keywords internal
+#' @noRd
+values_repeated <- function(keys) {
+  at <- anyDuplicated(keys)
+  if (at > 0L) {
+    r8_fail(
+      "name_repeated",
+      argument = "values",
+      name = keys[[at]],
+      received = keys[[at]]
+    )
+  }
+  invisible(NULL)
+} # /R8::values_repeated
 
 
 # %% r8set_rules ----
@@ -2017,11 +2134,14 @@ key_columns <- function(
 #' Summarize the groups of a table's rows
 #'
 #' `r8summarize()` gives one row for each group of the rows of `x` by the key
-#' columns `by`, or one row for the table without them: the keys, then the value
-#' of each expression of `columns` for the group. Each expression is a [calc()] that
-#' reads the cells of its columns within aggregates, evaluated in Rust (see the
-#' section Aggregates of [calc()]), alone or in an expression, such as
-#' `sum(w * x) / sum(w)`.
+#' columns `by`, or one row for the table without them: the keys, then the
+#' columns of each entry of `aggregates` for the group. Each entry is a [calc()]
+#' that reads the cells of its columns within aggregates, evaluated in Rust (see
+#' the section Aggregates of [calc()]), alone or in an expression, such as
+#' `sum(w * x) / sum(w)`; [calcs()] gives the list. An entry with [each()] gives
+#' one column for each selected column, and the entries are named as the section
+#' Names of [calc()] states: `calcs(n = n(), mean(each(xs)))` gives `n`,
+#' `alpha_mean`, and `beta_mean`.
 #'
 #' @section Groups:
 #' A group is one combination of the values of the keys that a row has. Groups are
@@ -2035,36 +2155,82 @@ key_columns <- function(
 #' An aggregate over a missing cell is missing, as in R; `na.rm = TRUE` in the
 #' aggregate leaves the missing cells out: `mean(sbp, na.rm = TRUE)`.
 #'
+#' @section Typed functions:
+#' An entry may call a typed function of [new_function()], once for each group.
+#' A function whose body is R code runs in R, on R's one thread, and the call
+#' states its calls, groups, and columns in a message of the class `r8_cost`
+#' (`calls_in_host`); a word of the dialect and a typed function whose body is in
+#' Rust run without R.
+#'
+#' @section Arguments by name:
+#' `...` is empty: `by`, `n_threads`, and `verbosity` are given by their full
+#' names. A `calc()` given as `aggregates` alone, a `calc()` after the list, a
+#' value given in place of `by = `, `by` inside the list, a `calc()` given as
+#' `by`, and an entry that is no `calc()` are each refused with the call to
+#' write.
+#'
 #' @param x A value of a table.
-#' @param columns Named list of [calc()] values: The summaries, by the names of the
-#'   result's columns.
+#' @param aggregates List of [calc()] values: The entries, each named by the name
+#'   of its column or unnamed; [calcs()] gives one.
+#' @param ... Empty: the arguments after it are passed by their full names.
 #' @param by Optional Character: The key columns, by name.
 #' @param n_threads Optional Integer [1, Inf): The threads that the work in Rust may
 #'   use; `NULL` takes `getOption("r8.n_threads")`, whose default is half the logical
 #'   cores, at most 2 where `R CMD check` limits the cores, and at most
 #'   `OMP_THREAD_LIMIT`. A result is the same for any number of threads.
+#' @param verbosity Integer [0, Inf): 0 writes no message and signals none, and 1
+#'   the message of the calls of typed functions whose body is R code
+#'   (`calls_in_host`) and of the changes that typed functions make to the
+#'   values given.
 #'
-#' @return A [Raven] of the key columns and the summaries, with the units that
-#'   the expressions infer.
+#' @return A [Raven] of the key columns and the columns of the entries, with the
+#'   units that the expressions infer.
 #'
 #' @examples
 #' v <- Raven(
 #'   ward = c("ICU", "ICU", "Cardiology"),
-#'   sbp = c(142, NA, 128)
+#'   sbp = c(142, NA, 128),
+#'   dbp = c(90, 85, NA)
 #' )
-#' r8summarize(
-#'   v,
-#'   list(n = calc(n()), sbp = calc(mean(sbp, na.rm = TRUE))),
-#'   by = "ward"
-#' )
+#' r8summarize(v, calcs(n = n(), mean(sbp, na.rm = TRUE)), by = "ward")
+#' r8summarize(v, calcs(max(each(base_type = "double"), na.rm = TRUE)))
 #'
 #' @export
-r8summarize <- function(x, columns, by = NULL, n_threads = NULL) {
+r8summarize <- function(
+  x,
+  aggregates,
+  ...,
+  by = NULL,
+  n_threads = NULL,
+  verbosity = 1L
+) {
   if (watch_enter()) {
     on.exit(watch_leave(), add = TRUE)
   }
   check_table(x)
-  check_calcs(columns, "r8summarize")
+  mode <- .Call(
+    .r8_c_enter,
+    verbosity,
+    FALSE, # explicit
+    FALSE, # reorder_levels
+    FALSE, # round_to_microsecond
+    FALSE, # remove_attributes
+    FALSE, # drop_members
+    FALSE # sort_names
+  )
+  on.exit(.Call(.r8_c_leave, mode), add = TRUE)
+  if (...length() > 0L) {
+    check_aggregates(
+      aggregates,
+      list(...),
+      vapply(as.list(substitute(list(...)))[-1L], deparsed_text, "")
+    )
+  } else {
+    check_aggregates(aggregates, list(), character())
+  }
+  if (inherits(by, "r8_calc")) {
+    r8_fail("by_calc")
+  }
   by <- if (is.null(by)) {
     character()
   } else {
@@ -2077,33 +2243,25 @@ r8summarize <- function(x, columns, by = NULL, n_threads = NULL) {
       substitute(x)
     )
   }
-  if (previewing()) {
-    clash <- names(columns)[names(columns) %in% by]
-    if (length(clash) > 0L) {
-      r8_fail(
-        "column_exists",
-        argument = "columns",
-        name = clash[[1L]],
-        of = "keys",
-        received = clash[[1L]]
-      )
-    }
-    preview_summary(
-      x,
-      lapply(columns, function(cl) unclass(cl)[["expr"]]),
-      by,
-      rep(NA_character_, length(columns)),
-      lapply(columns, function(cl) unclass(cl)[["type"]])
-    )
+  if (dry_running()) {
+    dry_run_summary(x, aggregates, by)
   }
-  res <- table_calc(x, columns, by, TRUE, n_threads, "R8::summarize")
+  res <- table_calc(
+    x,
+    aggregates,
+    by,
+    TRUE,
+    n_threads,
+    "R8::summarize",
+    verbosity = verbosity
+  )
   out <- summary_table(
     x,
     by,
     res[["first"]],
     res[["columns"]],
     res[["units"]],
-    names(columns),
+    res[["names"]],
     res[["types"]]
   )
   watch_done("completed")
@@ -2129,18 +2287,6 @@ r8summarize <- function(x, columns, by = NULL, n_threads = NULL) {
 #' @keywords internal
 #' @noRd
 summary_table <- function(x, by, first, columns, units, names, types = NULL) {
-  # Sets by `%in%`, 0.3 microseconds here: intersect() and setdiff() take
-  # about 6 each in R 4.6, a tenth of a map at the size of rtemis's tuner.
-  clash <- names[names %in% by]
-  if (length(clash) > 0L) {
-    r8_fail(
-      "column_exists",
-      argument = "columns",
-      name = clash[[1L]],
-      of = "keys",
-      received = clash[[1L]]
-    )
-  }
   names(columns) <- names
   keys <- if (length(by) > 0L) {
     as.list(table_result(r8_table_get(x, first, by, 1L, c(NA, "by")), x))
@@ -2215,37 +2361,40 @@ summary_table <- function(x, by, first, columns, units, names, types = NULL) {
 #' and `end` in their place.
 #'
 #' @section Tables:
-#' `r8map(x, f, columns, by)` gives one row for each group of the rows of `x` by
-#' the key columns `by`, or one row for the table: the keys, then `f` of each column
-#' of `columns`, under the column's name. Without `columns`, every column that is
-#' not a key is mapped. `r8map(split(x, x[["g"]]), f)` maps `f` over the tables of
-#' the groups.
+#' `r8map(x, f, by = )` gives one row for each group of the rows of `x` by the key
+#' columns `by`, or one row for the table: the keys, then `f` of each column that
+#' the [each()] of `f` selects, under the column's own name. `r8summarize()`
+#' names the same summaries `<column>_<function>`; `r8map()` keeps the names, as
+#' data.table's `lapply(.SD, f)` does. `r8map(split(x, x[["g"]]), f)` maps `f`
+#' over the tables of the groups.
 #'
 #' @section Typed functions:
 #' A typed function of R8 ([new_function()]), with a body in R or in Rust, is
 #' called on the cells of each column in each group, as a direct call is, and
-#' returns one value of its declared return type:
-#' `r8map(metrics, trimmed_mean, columns = metric_names, by = "param_combo_id")`.
-#' The map is that of `calc(f(col()))`: a body in Rust is called from R8's Rust
-#' code, and a body in R in one loop of R for each column. Its arguments are
-#' checked as those of a direct call: a group with a missing cell is an error
-#' unless the parameter's type is `type_option()`. On a table, `args` gives one value
-#' to each of `f`'s other parameters, `args = list(trim = 0.2)`. Moving its body
-#' from R to Rust changes no call.
+#' returns one value of its declared return type: `r8map(metrics, trimmed_mean,
+#' by = "param_combo_id")` is exactly `r8map(metrics, calc(trimmed_mean(each())),
+#' by = "param_combo_id")`, which maps every column that is not a key. A
+#' selection or another argument is written in [calc()]:
+#' `r8map(metrics, calc(trimmed_mean(each(metric_names), trim = 0.2)))`. A body in
+#' Rust is called from R8's Rust code, and a body in R in one loop of R for each
+#' column. Its arguments are checked as those of a direct call: a group with a
+#' missing cell is an error unless the parameter's type is `type_option()`.
+#' Moving its body from R to Rust changes no call.
 #'
 #' @section Expressions:
-#' A [calc()] in which `col()` is the column mapped is evaluated in Rust, as the
-#' summaries of [r8summarize()] are: `r8map(metrics, calc(median(col())), by =
-#' "param_combo_id")`. Its results have the units that the expression infers.
+#' A [calc()] whose [each()] selects the columns mapped is evaluated in Rust, as
+#' the summaries of [r8summarize()] are: `r8map(metrics, calc(median(each(base_type
+#' = "double"))), by = "param_combo_id")`. Its results have the units that the
+#' expression infers. An expression without `each()` is refused, naming
+#' `r8summarize()`.
 #'
 #' A plain R function is an error that names `new_function()`: `lapply(x[columns],
 #' f)` applies one to whole columns, and `split()` gives the groups' tables.
 #'
 #' @param x A value of a table.
 #' @param f A typed function, whose first parameter takes each item, or, for a
-#'   table, a [calc()] that reads `col()`.
-#' @param columns Optional Character: The columns mapped, by name, each once.
-#' @param by Optional Character: The key columns, by name.
+#'   table, a [calc()] whose [each()] selects the columns mapped.
+#' @param by Optional Character: The key columns of a table, by name.
 #' @param n_threads Optional Integer [1, Inf): The threads that the work in Rust may
 #'   use; `NULL` takes `getOption("r8.n_threads")`, whose default is half the logical
 #'   cores, at most 2 where `R CMD check` limits the cores, and at most
@@ -2253,14 +2402,16 @@ summary_table <- function(x, by, first, columns, units, names, types = NULL) {
 #'   with its body in R runs on R's thread.
 #'
 #' @param args Optional named list: The constant arguments of every call of a typed
-#'   function, by the names of its parameters other than the first; on a table,
-#'   one value each.
-#' @param verbosity Integer [0, Inf): 0 writes no message, and 1 the start and the
-#'   end of a map that takes longer than 0.2 s.
+#'   function over a list or a vector, by the names of its parameters other than
+#'   the first; a map over a table writes them in [calc()].
+#' @param verbosity Integer [0, Inf): 0 writes no message, and 1 the start and
+#'   the end of a map that takes longer than 0.2 s and, for a table, the
+#'   message of the calls of typed functions whose body is R code
+#'   (`calls_in_host`).
 #'
 #' @return Of a table, a [Raven] of the key columns and one column for each column
-#'   mapped; of a list or a vector, an atomic vector or a list, with the names of
-#'   `x`.
+#'   mapped, under its name; of a list or a vector, an atomic vector or a list,
+#'   with the names of `x`.
 #'
 #' @examples
 #' op <- options(r8.namespace = "demo")
@@ -2269,13 +2420,14 @@ summary_table <- function(x, by, first, columns, units, names, types = NULL) {
 #'   auc = c(0.81, 0.79, 0.85, 0.88),
 #'   brier = c(0.16, 0.18, 0.14, 0.12)
 #' )
-#' r8map(m, calc(median(col())), by = "combo")
+#' r8map(m, calc(median(each())), by = "combo")
 #' spread <- new_function(
 #'   "spread",
 #'   function(x = arg(type_vec(type_double()))) max(x) - min(x),
 #'   return_type = type_double()
 #' )
-#' r8map(m, spread, columns = "auc", by = "combo")
+#' r8map(m, spread, by = "combo")
+#' r8map(m, calc(spread(each("auc"))), by = "combo")
 #' # A resample is the indices of its training rows; the data is a constant.
 #' Fold <- new_struct("Fold", fields = list(train = type_vec(type_integer())))
 #' folds <- list(a = Fold(train = 1:2), b = Fold(train = 3:4))
@@ -2308,7 +2460,6 @@ declare_map <- function(ns) {
     params(
       x,
       f,
-      columns = arg(type_option(type_vec(type_character())), default = NULL),
       by = arg(type_option(type_vec(type_character())), default = NULL),
       args = arg(type_option(host_class("list")), default = NULL),
       n_threads = arg(type_option(type_integer(min = 1L)), default = NULL),
@@ -2343,67 +2494,34 @@ declare_map <- function(ns) {
 } # /R8::declare_map
 
 
-# %% map_columns ----
-#' The columns that a map maps
-#'
-#' @param x A value of a table.
-#' @param columns Optional Character: The columns.
-#' @param by Character: The key columns.
-#'
-#' @return Character: The names.
-#'
-#' @keywords internal
-#' @noRd
-map_columns <- function(x, columns, by) {
-  if (is.null(columns)) {
-    all <- names(x)
-    return(all[!all %in% by])
-  }
-  columns <- key_columns(
-    x,
-    columns,
-    quote(columns),
-    environment(),
-    "columns"
-  )
-  keyed <- columns[columns %in% by]
-  if (length(keyed) > 0L) {
-    r8_fail("key_column_mapped", name = keyed[[1L]], received = keyed[[1L]])
-  }
-  columns
-} # /R8::map_columns
-
-
 # %% map_calc ----
 #' The method of r8map() for a table and a calc()
 #'
 #' @keywords internal
 #' @noRd
-map_calc <- function(x, f, columns, by, args, n_threads, verbosity) {
+map_calc <- function(x, f, by, args, n_threads, verbosity) {
   if (watch_enter()) {
     on.exit(watch_leave(), add = TRUE)
   }
   verbosity <- verbosity_of(verbosity)
   if (!is.null(args)) {
-    r8_fail("args_of_calc", received = args)
+    r8_fail("args_of_table", received = args)
   }
   by <- map_by(x, by)
-  columns <- map_columns(x, columns, by)
-  if (previewing()) {
-    preview_map(x, f, columns, by)
+  if (dry_running()) {
+    dry_run_summary(x, list(f), by, map = TRUE)
   }
   map_progress(
     NULL,
-    paste0("calc(", sub("^<r8 calc> ", "", format(f)), ")"),
+    paste0("calc(", calc_text(f), ")"),
     function(step, report) {
-      map_calc_run(x, f, columns, by, n_threads, report = report)
+      map_calc_run(x, f, by, n_threads, report = report, verbosity = verbosity)
     },
     verbosity = verbosity,
     place = map_place(
       "rust",
       names(unclass(f)[["functions"]]) %||% character()
     ),
-    size = list(columns = length(columns)),
     threads = threads_of(n_threads),
     hooked = FALSE
   )
@@ -2476,33 +2594,29 @@ verbosity_of <- function(verbosity) {
 #' The map of a calc() over the columns of a table
 #'
 #' @param x The table.
-#' @param f A calc(), in which `col()` is each column.
-#' @param columns Character: The columns mapped (`map_columns()`).
+#' @param f A calc(), whose `each()` selects the columns mapped.
 #' @param by Character: The key columns (`map_by()`).
 #' @param n_threads The argument of r8map().
-#' @param report Optional function: Of the calls done and their total, which
-#'   reports them to the progress hook (`map_progress()`).
+#' @param report Optional function: Of the calls done, their total, and the
+#'   columns computed, which reports them to the progress hook
+#'   (`map_progress()`).
+#' @param verbosity Integer [0, Inf): The argument of r8map().
 #'
-#' @return The table of the summaries.
+#' @return The table of the summaries, each named after the column it reads.
 #'
 #' @keywords internal
 #' @noRd
-map_calc_run <- function(x, f, columns, by, n_threads, report = NULL) {
-  exprs <- r8_calc_mapped(unclass(f)[["expr"]], columns)
-  if (inherits(exprs, "r8_refused")) {
-    r8_raise(exprs[["record"]])
-  }
-  type <- unclass(f)[["type"]]
+map_calc_run <- function(x, f, by, n_threads, report = NULL, verbosity = 1L) {
   res <- table_calc(
     x,
-    exprs,
+    list(f),
     by,
     TRUE,
     n_threads,
     "R8::map",
-    functions = unclass(f)[["functions"]],
     report = report,
-    types = if (!is.null(type)) rep(list(type), length(columns))
+    map = TRUE,
+    verbosity = verbosity
   )
   summary_table(
     x,
@@ -2510,8 +2624,8 @@ map_calc_run <- function(x, f, columns, by, n_threads, report = NULL) {
     res[["first"]],
     res[["columns"]],
     res[["units"]],
-    columns,
-    if (!is.null(type)) rep(list(type), length(columns))
+    res[["names"]],
+    res[["types"]]
   )
 } # /R8::map_calc_run
 
@@ -2519,14 +2633,20 @@ map_calc_run <- function(x, f, columns, by, n_threads, report = NULL) {
 # %% map_typed ----
 #' The method of r8map() for a table and a typed function
 #'
+#' The map of `calc(f(each()))`: each column that is not a key takes the first
+#' parameter.
+#'
 #' @keywords internal
 #' @noRd
-map_typed <- function(x, f, columns, by, args, n_threads, verbosity) {
+map_typed <- function(x, f, by, args, n_threads, verbosity) {
   if (watch_enter()) {
     on.exit(watch_leave(), add = TRUE)
   }
   verbosity <- verbosity_of(verbosity)
-  sig <- map_signature(f, args)
+  if (!is.null(args)) {
+    r8_fail("args_of_table", received = args)
+  }
+  sig <- map_signature(f, NULL)
   returns <- sig[["returns"]]
   if (identical(returns[["kind"]], "option")) {
     returns <- returns[["inner"]]
@@ -2550,39 +2670,31 @@ map_typed <- function(x, f, columns, by, args, n_threads, verbosity) {
       received = f
     )
   }
-  for (a in names(sig[["args"]])) {
-    v <- sig[["args"]][[a]]
-    if (!is.atomic(v) || is.object(v) || length(v) != 1L) {
-      r8_fail("args_not_one_value", name = a, received = v)
-    }
-  }
-  # The map of calc(f(col(), <args>)): the column takes the first parameter,
-  # and each argument of `args` is a constant.
   env <- new.env(parent = emptyenv())
   assign(".r8_f", f, envir = env)
-  given <- list(quote(col()))
+  given <- list(quote(each()))
   names(given) <- sig[["item"]]
-  for (a in names(sig[["args"]])) {
-    held <- paste0(".r8_arg_", a)
-    assign(held, sig[["args"]][[a]], envir = env)
-    given[[a]] <- call("val", as.name(held))
-  }
   e <- as.call(c(list(as.name(".r8_f")), given))
   value <- do.call(calc, list(call("quote", e)), envir = env)
   by <- map_by(x, by)
-  columns <- map_columns(x, columns, by)
-  if (previewing()) {
-    preview_map(x, value, columns, by)
+  if (dry_running()) {
+    dry_run_summary(x, list(value), by, map = TRUE)
   }
   map_progress(
     NULL,
     sig[["name"]],
     function(step, report) {
-      map_calc_run(x, value, columns, by, n_threads, report = report)
+      map_calc_run(
+        x,
+        value,
+        by,
+        n_threads,
+        report = report,
+        verbosity = verbosity
+      )
     },
     verbosity = verbosity,
     place = map_place("rust", sig[["name"]]),
-    size = list(columns = length(columns)),
     threads = threads_of(n_threads)
   )
 } # /R8::map_typed
@@ -2625,9 +2737,9 @@ map_hook <- function() {
 #' `"aborted"`.
 #'
 #' A map whose calls Rust makes counts them in Rust, at the report points of
-#' `rtemis_r8::progress::Stride`, and calls `report(current, total)`, which calls
-#' `begin` after 0.2 s and `update`, and gives the condition of an error of the
-#' hook, or `NULL`.
+#' `rtemis_r8::progress::Stride`, and calls `report(current, total, columns)`,
+#' with the columns that it computes, which calls `begin` after 0.2 s and
+#' `update`, and gives the condition of an error of the hook, or `NULL`.
 #'
 #' At `verbosity` 1 or more, a map writes a start line at its first report after
 #' 0.2 s and an end line when it completes after 0.2 s, in the words of
@@ -2645,7 +2757,8 @@ map_hook <- function() {
 #' @param verbosity Integer: The call's verbosity.
 #' @param place List: Where the map runs (`map_place()`), evaluated for a
 #'   message alone.
-#' @param size List: `columns`, of a table, or `items`, of a list.
+#' @param size List: `items`, of a list, or an empty list, of a table, whose
+#'   columns `report` gives.
 #' @param threads Integer: The threads that the map's work may use.
 #' @param hooked Logical: Whether the hook receives the map's progress.
 #'
@@ -2764,13 +2877,15 @@ map_progress <- function(
     done <<- done + 1L
     if (done >= next_at) report()
   }
-  # The report of a map whose calls Rust counts at its own report points; it
-  # runs under the frames of Rust, so it gives an error's condition.
-  reported <- function(current, of) {
+  # The report of a map whose calls Rust counts at its own report points, with
+  # the columns that it computes; it runs under the frames of Rust, so it gives
+  # an error's condition.
+  reported <- function(current, of, columns) {
     tryCatch(
       {
         done <<- as.integer(current)
         total <<- as.integer(of)
+        size[["columns"]] <<- as.integer(columns)
         if (!begun && !said && proc.time()[["elapsed"]] - start < 0.2) {
           return(NULL)
         }
@@ -2926,13 +3041,13 @@ map_signature <- function(f, args) {
 #'
 #' @keywords internal
 #' @noRd
-map_items <- function(x, f, columns, by, args, n_threads, verbosity) {
+map_items <- function(x, f, by, args, n_threads, verbosity) {
   if (watch_enter()) {
     on.exit(watch_leave(), add = TRUE)
   }
   verbosity <- verbosity_of(verbosity)
-  if (!is.null(columns) || !is.null(by)) {
-    r8_fail("columns_of_items", received = x)
+  if (!is.null(by)) {
+    r8_fail("by_of_items", received = x)
   }
   # A body in R runs on R's thread.
   threads_of(n_threads)
@@ -3036,9 +3151,22 @@ map_items <- function(x, f, columns, by, args, n_threads, verbosity) {
 
 
 # %% r8drop ----
+# R8 declares the generic when it loads (`declare_selections()`).
+
 #' @rdname r8set
 #' @export
-r8drop <- function(
+r8drop <- NULL
+
+
+# %% drop_names ----
+#' A table without the columns named
+#'
+#' The method of `r8drop()` for a table and a character vector, a typed
+#' function of R8 whose body is in Rust (`OWN_FUNCTIONS`).
+#'
+#' @keywords internal
+#' @noRd
+drop_names <- function(
   x = arg(type_dyn(Table), description = "An R8 table."),
   columns = arg(
     type_vec(type_character(), unique = TRUE),
@@ -3052,7 +3180,125 @@ r8drop <- function(
   )
 ) {
   rust()
-} # /R8::r8drop
+} # /R8::drop_names
+
+
+# %% declare_selections ----
+#' Declare the generics r8select() and r8drop() and their methods
+#'
+#' Each dispatches on `x` and `columns`: a character vector names the columns,
+#' and an `each()` value selects them (`select_each()`, `drop_each()`).
+#'
+#' @param ns Environment: R8's namespace, after `declare_own()`.
+#'
+#' @return `NULL`, invisibly.
+#'
+#' @keywords internal
+#' @noRd
+declare_selections <- function(ns) {
+  # The arguments of `params()` as a quoted call, which R CMD check does not
+  # read as variables.
+  declared <- quote(
+    params(
+      x = arg(type_dyn(Table)),
+      columns = arg(columns_of = "x"),
+      verbosity = arg(
+        type_integer(min = 0L, whole_doubles = TRUE),
+        default = 1L
+      )
+    )
+  )
+  params_of <- function() read_params(as.list(declared)[-1L], environment())
+  r8select <- generic(
+    "select",
+    params_of(),
+    description = "The columns of a table, by name or by each().",
+    dispatch = c("x", "columns")
+  )
+  implement(r8select, Raven, type_vec(type_character())) <- function(
+    x,
+    columns,
+    verbosity
+  ) {
+    select_names(x, columns, verbosity)
+  }
+  implement(r8select, Raven, host_class("r8_each")) <- select_each
+  r8drop <- generic(
+    "drop",
+    params_of(),
+    description = "A table without the columns named, or selected by each().",
+    dispatch = c("x", "columns")
+  )
+  implement(r8drop, Raven, type_vec(type_character())) <- function(
+    x,
+    columns,
+    verbosity
+  ) {
+    drop_names(x, columns, verbosity)
+  }
+  implement(r8drop, Raven, host_class("r8_each")) <- drop_each
+  assign("r8select", r8select, envir = ns)
+  assign("r8drop", r8drop, envir = ns)
+  invisible(NULL)
+} # /R8::declare_selections
+
+
+# %% select_each ----
+#' The method of r8select() for a table and an each()
+#'
+#' @param x A value of a table.
+#' @param columns An `r8_each`.
+#' @param verbosity Integer: As `r8select()` takes it.
+#'
+#' @return The columns of `x` that `columns` selects, as `select_names()`
+#'   gives them; under `r8dry_run()`, signals the changes with the selection.
+#'
+#' @keywords internal
+#' @noRd
+select_each <- function(x, columns, verbosity) {
+  s <- each_selected(x, columns)
+  if (dry_running()) {
+    dry_run_selection(select_names, x, s, verbosity)
+  }
+  select_names(x, s[["selected"]], verbosity)
+} # /R8::select_each
+
+
+# %% drop_each ----
+#' The method of r8drop() for a table and an each()
+#'
+#' @param x A value of a table.
+#' @param columns An `r8_each`.
+#' @param verbosity Integer: As `r8drop()` takes it.
+#'
+#' @return `x` without the columns that `columns` selects, as `drop_names()`
+#'   gives it; under `r8dry_run()`, signals the changes with the selection.
+#'
+#' @keywords internal
+#' @noRd
+drop_each <- function(x, columns, verbosity) {
+  s <- each_selected(x, columns)
+  if (dry_running()) {
+    dry_run_selection(drop_names, x, s, verbosity)
+  }
+  drop_names(x, s[["selected"]], verbosity)
+} # /R8::drop_each
+
+
+# %% each_selected ----
+#' The columns of a table that an each() selects
+#'
+#' @param x A value of a table.
+#' @param s An `r8_each`.
+#'
+#' @return The list that `r8_table_each()` gives: `selected` and `selections`;
+#'   signals the error of a selection that does not fit the table.
+#'
+#' @keywords internal
+#' @noRd
+each_selected <- function(x, s) {
+  table_result(r8_table_each(x, unclass(s)[["expr"]]), x)
+} # /R8::each_selected
 
 
 # %% r8rename ----
@@ -3072,9 +3318,9 @@ r8rename <- function(x, from, to) {
     to <- argument_value(to, "to", "strings")
   }
   res <- table_result(r8_table_rename(x, from, to), x)
-  if (previewing()) {
+  if (dry_running()) {
     renamed <- match(names(res), to)
-    preview_table(
+    dry_run_table(
       res,
       ifelse(is.na(renamed), names(res), from[renamed]),
       nrow(x)
@@ -3157,14 +3403,14 @@ r8clean_names <- function(
   }
   changed <- to != from
   if (!any(changed)) {
-    if (previewing()) {
-      preview_table(x, from, nrow(x))
+    if (dry_running()) {
+      dry_run_table(x, from, nrow(x))
     }
     return(x)
   }
   out <- table_result(r8_table_rename(x, from[changed], to[changed]), x)
-  if (previewing()) {
-    preview_table(out, from[match(names(out), to)], nrow(x))
+  if (dry_running()) {
+    dry_run_table(out, from[match(names(out), to)], nrow(x))
   }
   if (!keep_names) {
     return(out)
@@ -3295,10 +3541,20 @@ table_columns_arg <- function(
 #' @param of Optional named character: The column whose original texts each column
 #'   holds, by the names of columns; `NA` removes one.
 #'
+#' @section Base types:
+#' A column's base type is its R8 type without [type_option()] and without its
+#' constraints, such as bounds, levels, and a zone, named by its constructor
+#' without `type_` and `_open`: `"logical"`, `"integer"`, `"double"`,
+#' `"character"`, `"factor"`, `"date"`, `"posixct"`, or `"civil_datetime"`.
+#' [each()] selects columns by it. R's `typeof()` gives a vector's storage, which
+#' differs: a factor is `"integer"`, and a `Date` is `"double"`. The guide's
+#' figure lists each base type with R's `typeof()` and `class()`:
+#' <https://docs.rtemis.org/r/r8/table-types.html#base-types>.
+#'
 #' @return `r8columns()`, a value of the table type `R8::Columns`, one row for each
-#'   column of `x`, with the columns `name`, `type`, the type's text, `unit`,
-#'   `description`, `of`, `source_name`, and `declared`, whether the type of `x`
-#'   declares the column. `r8annotate()`, the new value.
+#'   column of `x`, with the columns `name`, `base_type`, `type`, the type's text,
+#'   `unit`, `description`, `of`, `source_name`, and `declared`, whether the type
+#'   of `x` declares the column. `r8annotate()`, the new value.
 #'
 #' @examples
 #' r <- Raven(age = c(40, 52), sex = c("f", "m"))
@@ -3336,6 +3592,13 @@ declare_columns <- function() {
     "Columns",
     columns = list(
       name = column(type_character(), description = "The column's name."),
+      base_type = column(
+        type_character(values = r8_base_types()),
+        description = paste(
+          "The column's base type: its type without type_option() and without",
+          "its constraints."
+        )
+      ),
       type = column(
         type_character(),
         description = "The text of the column's type."

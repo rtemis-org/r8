@@ -309,30 +309,37 @@ test_that("r8select() gives columns by name, and x[, j] by position", {
   expect_identical(names(x[, 2:1]), c("age", "row"))
   refuses(r8select(x, "Age"), "unknown_column")
   refuses(r8select(x, c("age", "age")), "value_problems_argument")
-  e <- expect_error(
-    r8select(x, 2:1),
-    class = "r8_error_value_problems_argument"
-  )
+  # A position is the type of no method; the refusal names the columns there.
+  e <- expect_error(r8select(x, 2:1), class = "r8_error_no_method")
   expect_identical(
     conditionMessage(e),
     paste0(
-      "`columns` fails its declared type. [value_problems_argument]\n",
-      "  `columns` [r_type]\n",
-      "    Expected:   a character vector\n",
-      "    Received:   an integer vector\n",
-      "  Suggestion: columns = c(\"age\", \"row\") names the columns at these positions"
+      "No method of `r8select()` serves (x: R8::Raven, columns: vector of integer). [no_method]\n",
+      "  Expected:   one of the 2 methods of `r8select()`: (R8::Raven, vector of character), (R8::Raven, r8_each)\n",
+      "  Received:   x: R8::Raven, columns: vector of integer\n",
+      "  Suggestion: columns = c(\"age\", \"row\") names the columns at these positions\n",
+      "  Suggestion: give `columns` of vector of character or r8_each, which the methods for this `x` take\n",
+      "  Suggestion: each() selects columns by name, base type, or pattern"
     )
   )
-  for (bad in list(-1, 99, NA_real_)) {
-    expect_error(r8select(x, bad), class = "r8_error_value_problems_argument")
-  }
-  for (bad in list(TRUE, NULL, factor("age"), rule(age > 1))) {
-    expect_error(r8select(x, bad), class = "r8_error_value_problems_argument")
+  for (bad in list(
+    -1,
+    99,
+    NA_real_,
+    TRUE,
+    NULL,
+    factor("age"),
+    rule(age > 1)
+  )) {
+    expect_error(r8select(x, bad), class = "r8_error_no_method")
   }
   expect_error(r8select(x, age), class = "r8_error_index_reads_column")
-  # The print names the function as R reaches it, and records host-neutrally.
-  expect_identical(format(r8select)[[1L]], "<r8 function R8::r8select>")
+  # The print names the generic as R reaches it, and records host-neutrally.
+  expect_identical(format(r8select)[[1L]], "<r8 generic R8::r8select>")
   e <- tryCatch(r8select(x, "Age"), error = identity)
+  expect_identical(e[["function_name"]], "R8::select")
+  # The check of the method's arguments names the generic, as the user calls it.
+  e <- tryCatch(r8select(x, c("age", "age")), error = identity)
   expect_identical(e[["function_name"]], "R8::select")
   Labs <- declared("Labs4", list(a = type_double(), b = type_double()))
   expect_s3_class(r8select(Labs(a = 1, b = 2), "a"), "R8::Raven")

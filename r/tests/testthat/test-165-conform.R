@@ -168,7 +168,7 @@ test_that("a member that is not a field is refused, and dropped under drop_membe
     got$lines,
     "  `sitee`: a member that is not a field, dropped [members_dropped]"
   )
-  expect_null(got$value$site)
+  expect_identical(got$value$site, NA_character_)
   # A list given for a nested struct.
   nested <- list(w = 1, inner = list(a = 1, b = 2))
   expect_error(r8conform(nested, t$S), class = "r8_error_value_problems")

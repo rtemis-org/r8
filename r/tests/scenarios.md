@@ -4,7 +4,7 @@
 
 ## Essentials
 
-What each feature does, in 68 files of 718 tests. The runtime has its own tests in Rust (`rust/crates/`), and the behavior that every host language shares is in `conformance/`.
+What each feature does, in 71 files of 748 tests. The runtime has its own tests in Rust (`rust/crates/`), and the behavior that every host language shares is in `conformance/`.
 
 | File | What it tests | Tests |
 |:--|:--|--:|
@@ -38,7 +38,7 @@ What each feature does, in 68 files of 718 tests. The runtime has its own tests 
 | `test-134-conformance.R` | The same behavior of a type with fields of every kind, stored by R and by Rust. | 1 |
 | `test-135-rds.R` | Files with a checksum: `r8write_rds()` and `r8read_rds()`. | 4 |
 | `test-136-sharing.R` | What a value shares with the code around it: a vector or a data frame given, and what a read gives, are not copied, and R's own functions and data.table's change no value. | 9 |
-| `test-137-table.R` | Tables: the declaration of a table, its values, the operations on their columns and rows, documents, and saved values. | 44 |
+| `test-137-table.R` | Tables: the declaration of a table, its values, the operations on their columns and rows, documents, and saved values. | 45 |
 | `test-138-filter.R` | Rules that choose the rows of tables: what is kept, what is refused, and rules as values. The conformance corpus has the semantics of each operator. | 12 |
 | `test-139-columns.R` | The functions on tables that change columns and order rows: r8set(), r8drop(), r8rename(), and r8sort(). | 13 |
 | `test-140-check.R` | Checks: r8check() holds a table against a type, rules, or both and reports what it finds, and r8validate() requires. | 15 |
@@ -47,7 +47,7 @@ What each feature does, in 68 files of 718 tests. The runtime has its own tests 
 | `test-143-version.R` | The version of the runtime that the package is built with. | 2 |
 | `test-144-scenarios.R` | The written list of the scenarios is that of the test files. | 3 |
 | `test-145-calls.R` | Descriptions of parameters, the JSON Schema of a function's arguments, and documents of a call: r8check_call(), r8call_from_json(), and r8call_to_json(). | 7 |
-| `test-146-summarize.R` | Expressions as values, columns computed from them, summaries of the groups of a table's rows, and maps of one expression or typed function over columns. The conformance corpus (conformance/summarize/) has the semantics of each aggregate. | 27 |
+| `test-146-summarize.R` | Expressions as values, columns computed from them, summaries of the groups of a table's rows, and maps of one expression or typed function over columns. The conformance corpus (conformance/summarize/) has the semantics of each aggregate. | 29 |
 | `test-147-map.R` | Maps of a typed function over the items of a list or a vector, with constant arguments, in the container of the function's return type. | 12 |
 | `test-148-explain.R` | The plan of a call of a table function before it runs: its stages, where each runs, the typed functions it would call, and its flowchart. | 11 |
 | `test-149-rtemis-grouped.R` | The grouped work of rtemis as R8 calls, against base R: the tuner's summary of each metric by its combination of hyperparameters, and the ROC curve's count of each curve's vertices and its down-sample of each curve. | 2 |
@@ -59,7 +59,7 @@ What each feature does, in 68 files of 718 tests. The runtime has its own tests 
 | `test-155-text-corpus.R` | The text of a rule in every host: the cases of `conformance/text/`, which R writes and reads back. | 1 |
 | `test-156-records.R` | Messages as records: the condition's classes and fields, the text of a headline and its labeled lines, and the call of each suggestion, which R's parser reads back to the same call document. | 7 |
 | `test-157-calls.R` | An error names the function that refused, by its qualified name, and the user's own call: the outermost frame of an R8 function whose caller is not one, found by the walk of `user_frame()`. | 9 |
-| `test-158-preview.R` | What a call of a table function would change, before it runs: r8preview() and the type R8::Changes. | 4 |
+| `test-158-dry-run.R` | What a call of a table function would change, before it runs: r8dry_run() and the type R8::Changes. | 4 |
 | `test-159-diagnostic.R` | The record of an R8 error as a value of `R8::Diagnostic`, which holds the members of the core's JSON form of the record, and the plain fields of the condition that it is built from. | 7 |
 | `test-160-factors.R` | Factors: `type_factor()` states a factor's levels, at least one and each once, and `type_factor_open()` leaves them to each value; both state the ordered flag. Fields, arguments, dispatched positions, and table columns of both, and the bind of tables whose open columns hold different levels. | 8 |
 | `test-161-zones.R` | Time zones: `type_posixct()` states a zone of the IANA database or leaves it unset, R's `""` or an absent `tzone`, and `type_posixct_open()` takes an instant in any zone and keeps its zone. Fields, arguments, dispatched positions, table columns, documents, saved values, and binds, and the microsecond that each of them keeps; the zone of a computed date-time. | 17 |
@@ -76,10 +76,13 @@ What each feature does, in 68 files of 718 tests. The runtime has its own tests 
 | `test-172-r8d-corpus.R` | The cases of the operation `r8d_read` of the conformance corpus (`conformance/r8d/read.json`), which the crate's tests run too: the bytes of a file, read by `r8read()`, refused with the case's code, or read as a value of the case's type, which writes again and reads back identical, and of a table, of the case's rows and cells. The types of the corpus are not registered, so each value has the declarations that its file holds. A source package has no corpus, so the test skips outside the repository. | 1 |
 | `test-173-r8d-values.R` | The R8 data file, `.r8d`, of a value of a struct or an enum: `r8write()` and `r8read()` of every field type. | 5 |
 | `test-174-descriptor.R` | A table's descriptor, for a package that writes and reads the cells of a table in a file of another form: `.descriptor()`, `.descriptor_type()`, and `.descriptor_value()`. Then the cases of the operations `descriptor_write` and `descriptor_read` of the conformance corpus (`conformance/r8d/descriptor.json`), which the crate's tests run too. A source package has no corpus, so those tests skip outside the repository. | 8 |
+| `test-175-each.R` | Columns selected by `each()`, the names of the columns that an entry computes, `calcs()`, and the refusals of `r8summarize()`, `r8set()`, and `r8map()` over entries. The core resolves each selection; the conformance corpus (`conformance/summarize/summarize.json`) has the cases of every host. | 14 |
+| `test-176-shared-names.R` | The names that R8 shares with other packages: none of base R or of a recommended package, read from each package's NAMESPACE file without loading it, and each name of R8's help page "Names shared with other packages" an export of R8. | 2 |
+| `test-177-missing-values.R` | The missing value of `type_option()` of a scalar type: R's typed `NA`, which R's logical `NA` gives for every atomic type, at one value, in a vector, and in a column, on every path that a value enters and leaves by. | 11 |
 
 ## Scenarios
 
-What happens to a user: 102 scenarios, of which 1 are open, since what R8 is to do is not decided or not implemented. Scenarios of packages install them, at several versions where a package is updated, and run in fresh R sessions.
+What happens to a user: 104 scenarios, of which 1 are open, since what R8 is to do is not decided or not implemented. Scenarios of packages install them, at several versions where a package is updated, and run in fresh R sessions.
 
 ### A. One session: a user declares a type again at the console
 
@@ -212,4 +215,6 @@ What happens to a user: 102 scenarios, of which 1 are open, since what R8 is to 
 | F31 | a civil date-time reads the same in every zone, and an instant is never taken for one | A user records visit times as the clock readings of the place each visit happened, with `r8as_civil()`, stores them in a raven, and later gives a column of instants where a civil column is declared. | The visit times shift with the zone of the machine that prints or reads them, or an instant is stored as a clock reading in an unstated zone. | The raven prints the same readings in every session zone, and a write of instants into the civil column is refused with the suggestion `r8as_civil(x, zone)`, the table left unchanged. | one session |
 | F32 | a damaged or cut R8 data file is refused, whichever byte is damaged | A disk or a transfer changes one byte of a `.r8d` file, or cuts it short, and a user reads it with `r8read()`. | The read gives a table with a wrong cell, or another table, or ends the session. | Every damaged byte and every cut is refused with an error of the class `r8_file_error` that names the file and what is damaged. | one session |
 | F33 | a value in a host-only field is refused by r8write(), which writes no file | A user writes a value of a struct whose host-only field holds a fitted model with `r8write()`. | The file is written without the model, and a later read gives a value that lacks it without a word. | The write is refused with an error that names the field and suggests `r8write_rds()`, which keeps the model, or the value with the field absent, which writes; no file is written. | one session |
+| F34 | an empty column of a file is a column of missing values of its declared type | A user reads a CSV file in which the column `dose` is empty in every row, which `read.csv()` reads as a logical vector of `NA`, and converts it with `r8to_raven(types = list(dose = type_option(type_double())))`; another file of the same study has doses in that column. | The column is refused as logical, or kept as logical, so that the two tables of one study hold the column in two types and do not bind or compare. | The column is stored as a double column of `NA_real_`, without a message, and the table equals one built from `NA_real_`; a column of `NA` and `TRUE` is refused, and a column of `NA` alone given a type without `type_option()` is refused with the suggestion to admit a missing value. | one session |
+| F35 | NA is the missing value of every type that admits one | A user records a visit whose date and dose are not known, writing `Visit(day = NA, dose = NA)` for fields declared `type_option(type_date())` and `type_option(type_double())`, as R code writes a missing value of any type. | The value is refused because `NA` is a logical, or it is stored as a logical that a later comparison, document, or file reads as another type than the declared one. | The value stores `as.Date(NA)` and `NA_real_`, equals and hashes as the value built from the typed `NA` or with the fields omitted, writes `null` in its document, and reads back typed from the document and from a `.r8d` file; `NA` given for a field of no `type_option()` is refused with the suggestion to admit a missing value. | one session |
 

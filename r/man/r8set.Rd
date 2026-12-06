@@ -8,7 +8,7 @@
 \usage{
 r8set(
   x,
-  columns,
+  values,
   by = NULL,
   n_threads = NULL,
   reorder_levels = FALSE,
@@ -23,9 +23,10 @@ r8rename(x, from, to)
 \arguments{
 \item{x}{A value of a table.}
 
-\item{columns}{\code{r8set()}: Named list: The columns, each a vector with one element
-for each row, or a \code{\link[=calc]{calc()}}; \code{as.list(y)} gives the columns of another table \code{y}.
-\code{r8drop()}: Character: The columns, by name, each once.}
+\item{values}{List: The values of the columns, each a vector with one element
+for each row, named by its column, or a \code{\link[=calc]{calc()}}, named as the section Names
+of \code{\link[=calc]{calc()}} states; \code{\link[=calcs]{calcs()}} gives a list of \code{calc()} values, and
+\code{as.list(y)} the columns of another table \code{y}.}
 
 \item{by}{Optional Character: The key columns whose groups the aggregates of
 \code{\link[=calc]{calc()}} entries are over, by name.}
@@ -47,8 +48,12 @@ refused (\code{not_microsecond}).}
 
 \item{verbosity}{Integer [0, Inf): 0 writes no message and signals none, 1
 the summary of the changes that the call makes to the values given,
-grouped by kind, and the rules that the result of \code{r8drop()} leaves
-(\code{rules_dropped}), and 2 and above a line for each change.}
+grouped by kind, the rules that the result of \code{r8drop()} leaves
+(\code{rules_dropped}), and the calls of typed functions whose body is R code
+(\code{calls_in_host}), and 2 and above a line for each change.}
+
+\item{columns}{Character, or an \code{\link[=each]{each()}}: The columns to leave out, by name,
+each once, or the columns that an \code{each()} selects.}
 
 \item{from}{Character: The columns, by name, each once.}
 
@@ -62,6 +67,14 @@ A value of the type of \code{x}, or a \link{Raven}.
 \code{r8drop()} without columns, and \code{r8rename()} with columns under other names. Each
 gives a new value, which shares the columns it keeps, and leaves \code{x} as it is.
 }
+\section{Methods of r8drop()}{
+
+\code{r8drop()} is a generic of R8 that dispatches on \code{x} and \code{columns}, with a
+method for \link{Raven}, which applies to every table: \verb{r8drop(<table>, <character>)} leaves out the columns named, and \verb{r8drop(<table>, <each>)} the
+columns that the \code{\link[=each]{each()}} selects, which \code{r8dry_run()} states. A selection
+outside a grouped call leaves no key out.
+}
+
 \section{Types of the columns}{
 
 A column that \code{r8set()} adds or replaces takes the type of its vector, as
@@ -77,9 +90,12 @@ descriptions of the declaration.
 
 \section{Computed columns}{
 
-An entry of \code{columns} that is a \code{\link[=calc]{calc()}} is computed in Rust over the rows of
+An entry of \code{values} that is a \code{\link[=calc]{calc()}} is computed in Rust over the rows of
 \code{x} as given, before any column changes. An aggregate in it is over all rows,
-or, with \code{by}, over the rows of each row's group: \code{r8set(x, list(n_ward = calc(n())), by = "ward")} writes the size of each row's ward into the row.
+or, with \code{by}, over the rows of each row's group: \code{r8set(x, calcs(n_ward = n()), by = "ward")} writes the size of each row's ward into the row. An entry
+with \code{\link[=each]{each()}} gives one column for each selected column, named as the
+section Names of \code{\link[=calc]{calc()}} states: \code{r8set(x, calcs(log(each(xs))))} adds
+\code{alpha_log} and \code{beta_log}, and \code{r8set(x, list(calc(log(each(xs)), names = xs)))} replaces \code{alpha} and \code{beta}.
 }
 
 \section{Units and descriptions}{
@@ -100,7 +116,7 @@ read only the columns that the result holds under their names.
 \examples{
 r <- Raven(weight = c(60, 82), height = c(1.62, 1.80))
 r <- r8set(r, list(bmi = r$weight / r$height^2))
-r <- r8set(r, list(bmi2 = calc(weight / height^2)))
+r <- r8set(r, calcs(bmi2 = weight / height^2))
 r <- r8rename(r, "weight", "mass")
 r8drop(r, "height")
 

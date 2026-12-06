@@ -376,7 +376,13 @@ fn build_atomic(
             FieldType::Character(_) => {
                 let v = Rf_protect(Rf_allocVector(SEXPTYPE::STRSXP, n));
                 for (k, (x, i)) in items.enumerate() {
-                    SET_STRING_ELT(v, k as R_xlen_t, STRING_ELT(x, i as R_xlen_t));
+                    // A logical item is R's `NA`, the missing text.
+                    let c = if sexptype(x) == SEXPTYPE::STRSXP {
+                        STRING_ELT(x, i as R_xlen_t)
+                    } else {
+                        extendr_ffi::R_NaString
+                    };
+                    SET_STRING_ELT(v, k as R_xlen_t, c);
                 }
                 v
             }
@@ -414,7 +420,7 @@ pub(crate) fn scalar_to_r(v: &rtemis_r8::rules::Scalar, ft: &FieldType) -> Resul
     use rtemis_r8::rules::Scalar;
     let inner = unwrap_option(ft);
     let (element, items): (&FieldType, Vec<&Scalar>) = match (inner, v) {
-        (_, Scalar::Null) => return Ok(().into()),
+        (_, Scalar::Null) => return Ok(null_of(ft)),
         (FieldType::Vec { element, .. }, Scalar::Array(a)) => {
             (unwrap_option(element), a.iter().collect())
         }
@@ -487,11 +493,86 @@ pub(crate) fn atomic(x: SEXP, inner: &FieldType, own_vector: bool) -> Option<Rob
     (!atomic_ok(x, inner, 0)).then(|| stored(x, inner, own_vector))
 }
 
+/// The missing value of one value of the scalar type `inner`, R's form of the
+/// `null` of `type_option(inner)`: the typed `NA` with the attributes of
+/// `inner`'s stored form, such as a `Date`'s class and a date-time's zone.
+/// spec: R8/class-system#values-in-r
+pub(crate) fn missing_value(inner: &FieldType) -> Robj {
+    unsafe {
+        let na = Rf_protect(Rf_allocVector(SEXPTYPE::LGLSXP, 1));
+        *LOGICAL(na) = NA_INT;
+        let r = build_atomic(inner, std::iter::once((na, 0)), None);
+        Rf_unprotect(1);
+        r
+    }
+}
+
+/// The formal of a constructor's or a function's parameter whose default is
+/// the missing value of one value of the scalar type `inner`, as R prints it
+/// in a signature: `NA`, `NA_integer_`, `NA_real_`, `NA_character_`,
+/// `as.Date(NA)`, `as.POSIXct(NA, tz = "UTC")` for a stated zone and
+/// `as.POSIXct(NA)` for another, and the stored missing value of a civil
+/// date-time. spec: R8/class-system#values-in-r
+pub(crate) fn missing_formal(inner: &FieldType) -> Robj {
+    use extendr_ffi::{R_NaReal, R_NaString, R_NilValue, Rf_cons, Rf_install, Rf_lcons, SET_TAG};
+    unsafe {
+        // A vector of one element, set by `set`, protected.
+        let one = |t: SEXPTYPE, set: &dyn Fn(SEXP)| {
+            let v = Rf_protect(Rf_allocVector(t, 1));
+            set(v);
+            v
+        };
+        let na = || one(SEXPTYPE::LGLSXP, &|v| *LOGICAL(v) = NA_INT);
+        let call = |f: &std::ffi::CStr, args: SEXP| Rf_lcons(Rf_install(f.as_ptr()), args);
+        let (x, n) = match inner {
+            FieldType::Logical => (na(), 1),
+            FieldType::Integer(_) => (one(SEXPTYPE::INTSXP, &|v| *INTEGER(v) = NA_INT), 1),
+            FieldType::Double(_) => (one(SEXPTYPE::REALSXP, &|v| *REAL(v) = R_NaReal), 1),
+            FieldType::Character(_) => (
+                one(SEXPTYPE::STRSXP, &|v| SET_STRING_ELT(v, 0, R_NaString)),
+                1,
+            ),
+            FieldType::Date => {
+                let args = Rf_protect(Rf_cons(na(), R_NilValue));
+                (Rf_protect(call(c"as.Date", args)), 3)
+            }
+            FieldType::Posixct { zone: Some(z), .. } => {
+                let tz = one(SEXPTYPE::STRSXP, &|v| SET_STRING_ELT(v, 0, mkchar(z)));
+                let rest = Rf_protect(Rf_cons(tz, R_NilValue));
+                SET_TAG(rest, Rf_install(c"tz".as_ptr()));
+                let args = Rf_protect(Rf_cons(na(), rest));
+                (Rf_protect(call(c"as.POSIXct", args)), 5)
+            }
+            FieldType::Posixct { .. } | FieldType::PosixctOpen { .. } => {
+                let args = Rf_protect(Rf_cons(na(), R_NilValue));
+                (Rf_protect(call(c"as.POSIXct", args)), 3)
+            }
+            _ => return missing_value(inner),
+        };
+        let r = own(x);
+        Rf_unprotect(n);
+        r
+    }
+}
+
+/// R's form of the `null` of the field type `ft`: [`missing_value`] where
+/// `ft` is an option of a scalar type, and `NULL` otherwise.
+pub(crate) fn null_of(ft: &FieldType) -> Robj {
+    match ft {
+        FieldType::Option { inner, .. } if is_scalar(inner) => missing_value(inner),
+        _ => ().into(),
+    }
+}
+
 /// The stored form of a valid value `x` of the field type `ft`, or `None`
-/// when `x` is in it.
+/// when `x` is in it; `NULL` at an option of a scalar type is stored as its
+/// missing value.
 pub(crate) fn normalize(x: SEXP, ft: &FieldType, lookup: &dyn TypeLookup) -> Result<Option<Robj>> {
     if is_null(x) {
-        return Ok(None);
+        return Ok(match ft {
+            FieldType::Option { inner, .. } if is_scalar(inner) => Some(missing_value(inner)),
+            _ => None,
+        });
     }
     Ok(match ft {
         FieldType::Option { inner, .. } => return normalize(x, inner, lookup),
@@ -710,7 +791,7 @@ fn map(x: SEXP, value: &FieldType, ordered: bool, lookup: &dyn TypeLookup) -> Re
                 None => unsafe { Robj::from_sexp(e) },
             }
         } else if RView::Elem(x, k).is_absent() {
-            ().into()
+            null_of(value)
         } else {
             build_atomic(inner, [(x, k)].into_iter(), Some(x))
         };
@@ -948,7 +1029,12 @@ pub(crate) fn assemble(
             let value = if is_null(x) {
                 match &f.default {
                     Some(d) => default_r(d, &f.ty, lookup, (q, variant.unwrap_or(""), k))?,
-                    None => nil(),
+                    None => {
+                        let r = null_of(&f.ty);
+                        let s = r.get();
+                        created.push(r);
+                        s
+                    }
                 }
             } else {
                 match normalize(x, &f.ty, lookup)? {

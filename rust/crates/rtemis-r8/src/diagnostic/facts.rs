@@ -12,7 +12,7 @@ use serde_json::json;
 
 use super::call::{call, hole, reference, splice, type_object};
 use super::{Condition, Object, PairKind, Received, Refusal, Severity, StateKind, Suggestion};
-use crate::problem::{Syntax, and_list};
+use crate::problem::{Syntax, and_list, others};
 
 /// What a function takes as an argument, in a refusal of an argument of the
 /// wrong kind: a kind of object that no field type states.
@@ -60,8 +60,8 @@ pub enum Takes {
     Layout,
     /// A rule.
     Rule,
-    /// A named list of columns.
-    ColumnsList,
+    /// The values of `r8set()`: a list of vectors and calc() values.
+    Values,
     /// A named list of column types by column.
     ColumnTypes,
     /// What has a schema.
@@ -78,8 +78,10 @@ pub enum Takes {
     ProgressHook,
     /// A theme of text.
     Theme,
-    /// A named list of computed columns.
+    /// A list of calc() values.
     Calcs,
+    /// A calc() value.
+    Calc,
     /// The facts of columns, by column.
     ColumnFacts,
     /// A named list of the constant arguments of a map's calls.
@@ -140,7 +142,7 @@ pub fn implementor_expected(tr: &str) -> String {
 
 impl Takes {
     /// Every kind of argument, in the order of this enum.
-    pub const ALL: [Takes; 47] = [
+    pub const ALL: [Takes; 48] = [
         Takes::Type,
         Takes::StructType,
         Takes::StructTypeOrValue,
@@ -162,7 +164,7 @@ impl Takes {
         Takes::Rules,
         Takes::Layout,
         Takes::Rule,
-        Takes::ColumnsList,
+        Takes::Values,
         Takes::ColumnTypes,
         Takes::Schema,
         Takes::Json,
@@ -172,6 +174,7 @@ impl Takes {
         Takes::ProgressHook,
         Takes::Theme,
         Takes::Calcs,
+        Takes::Calc,
         Takes::ColumnFacts,
         Takes::Args,
         Takes::PlainList,
@@ -220,7 +223,7 @@ impl Takes {
             Takes::Rules => "rules",
             Takes::Layout => "layout",
             Takes::Rule => "rule",
-            Takes::ColumnsList => "columns_list",
+            Takes::Values => "values",
             Takes::ColumnTypes => "column_types",
             Takes::Schema => "schema",
             Takes::Json => "json",
@@ -230,6 +233,7 @@ impl Takes {
             Takes::ProgressHook => "progress_hook",
             Takes::Theme => "theme",
             Takes::Calcs => "calcs",
+            Takes::Calc => "calc",
             Takes::ColumnFacts => "column_facts",
             Takes::Args => "args",
             Takes::PlainList => "plain_list",
@@ -270,10 +274,11 @@ impl Takes {
             | Takes::TableType
             | Takes::Rules
             | Takes::Rule
-            | Takes::ColumnsList
+            | Takes::Values
             | Takes::ColumnTypes
             | Takes::ProgressHook
             | Takes::Calcs
+            | Takes::Calc
             | Takes::ColumnFacts
             | Takes::Args
             | Takes::Limits
@@ -318,7 +323,9 @@ impl Takes {
             Takes::Rules => "a list of rules, such as list(rule(age >= 0))",
             Takes::Layout => "an R8 value, a list, or a data frame",
             Takes::Rule => "a rule, such as rule(age >= 18)",
-            Takes::ColumnsList => "a named list, such as list(bmi = w / h^2)",
+            Takes::Values => {
+                "a list of vectors, each named by its column, and calc() values, such as list(flag = flags, bmi = calc(weight / height^2))"
+            }
             Takes::ColumnTypes => {
                 "a named list of column types by column, such as list(ratio = type_option(type_double()))"
             }
@@ -331,7 +338,8 @@ impl Takes {
                 "NULL or a list of the functions `begin`, `update`, and `end`, and optionally `message` and `stages`"
             }
             Takes::Theme => "a theme of r8theme()",
-            Takes::Calcs => "a named list of calc() values, such as list(n = calc(n()))",
+            Takes::Calcs => "a list of calc() values, such as calcs(n = n(), mean(sbp))",
+            Takes::Calc => "a calc() value, such as calc(mean(sbp))",
             Takes::ColumnFacts => {
                 "a character vector named by columns, such as c(age = \"years\"), with NA to remove a fact"
             }
@@ -399,14 +407,15 @@ impl Takes {
             Takes::Rules => "a list of rules",
             Takes::Layout => "a value to lay out",
             Takes::Rule => "a rule",
-            Takes::ColumnsList => "a named list of columns",
+            Takes::Values => "a list of vectors and calc() values",
             Takes::ColumnTypes => "a named list of column types",
             Takes::Schema => "a value with a schema",
             Takes::Json => "a value with a JSON form",
             Takes::JsonSchema => "a type with a JSON Schema",
             Takes::ProgressHook => "a progress hook",
             Takes::Theme => "a theme",
-            Takes::Calcs => "a named list of calc() values",
+            Takes::Calcs => "a list of calc() values",
+            Takes::Calc => "a calc() value",
             Takes::ColumnFacts => "a named character vector",
             Takes::Args => "a named list of arguments",
             Takes::PlainList => "a plain list",
@@ -539,7 +548,7 @@ impl Refusal for WrongKind {
                 call("as.data.frame", &[("x", x())]),
                 "gives a data frame of a matrix",
             ),
-            T::ColumnsList if table || self.received.rows.is_some() => one(
+            T::Values if table || self.received.rows.is_some() => one(
                 call("as.list", &[("x", x())]),
                 "gives the named list of its columns",
             ),
@@ -812,7 +821,7 @@ impl Refusal for NotByName {
         }
         let mut listed: Vec<String> = self.fields.iter().take(8).map(|f| s.name(f)).collect();
         if n > 8 {
-            listed.push(format!("and {} others", n - 8));
+            listed.push(format!("and {}", others(n - 8)));
         }
         format!("{what}: {}", listed.join(", "))
     }
@@ -918,8 +927,8 @@ impl Refusal for UnknownColumn {
     }
 }
 
-/// The table functions whose changes `preview(call)` gives, by qualified name.
-pub const PREVIEWED: [&str; 8] = [
+/// The table functions whose changes `dry_run(call)` gives, by qualified name.
+pub const DRY_RUN_FUNCTIONS: [&str; 8] = [
     "R8::rename",
     "R8::clean_names",
     "R8::select",
@@ -930,17 +939,17 @@ pub const PREVIEWED: [&str; 8] = [
     "R8::filter",
 ];
 
-/// An argument of `preview()` that is not a call of a table function whose
-/// changes it gives ([`PREVIEWED`]).
+/// An argument of `dry_run()` that is not a call of a table function whose
+/// changes it gives ([`DRY_RUN_FUNCTIONS`]).
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct PreviewCall {
+pub struct DryRunCall {
     /// The argument, as the host describes it.
     pub received: Received,
 }
 
-impl Refusal for PreviewCall {
+impl Refusal for DryRunCall {
     fn code(&self) -> String {
-        "preview_call".to_string()
+        "dry_run_call".to_string()
     }
     fn kind(&self) -> PairKind {
         PairKind::Argument
@@ -948,11 +957,14 @@ impl Refusal for PreviewCall {
     fn headline(&self, s: &dyn Syntax) -> String {
         format!(
             "{} takes a call of a table function.",
-            s.call(&call("R8::preview", &[]))
+            s.call(&call("R8::dry_run", &[]))
         )
     }
     fn expected(&self, s: &dyn Syntax) -> String {
-        let calls: Vec<String> = PREVIEWED.iter().map(|f| s.call(&call(f, &[]))).collect();
+        let calls: Vec<String> = DRY_RUN_FUNCTIONS
+            .iter()
+            .map(|f| s.call(&call(f, &[])))
+            .collect();
         format!("a call of {}", or_list(&calls))
     }
     fn received(&self) -> Received {
@@ -961,7 +973,7 @@ impl Refusal for PreviewCall {
     fn suggestions(&self, s: &dyn Syntax) -> Vec<Suggestion> {
         vec![Suggestion::call(
             call(
-                "R8::preview",
+                "R8::dry_run",
                 &[(
                     "call",
                     call(
@@ -975,13 +987,13 @@ impl Refusal for PreviewCall {
                 )],
             ),
             format!(
-                "gives what the call would change; {} gives how a call runs",
+                "gives what the call would change; {} gives the plan of how a call runs",
                 s.call(&call("R8::explain", &[]))
             ),
         )]
     }
     fn function(&self) -> Option<String> {
-        Some("R8::preview".to_string())
+        Some("R8::dry_run".to_string())
     }
 }
 

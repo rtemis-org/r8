@@ -150,6 +150,7 @@
               "storage",
               "zone",
               "sub_microsecond",
+              "untyped_missing",
               "factor_levels",
               "name_order",
               "attributes",
@@ -804,22 +805,19 @@
               "type": "object",
               "additionalProperties": false,
               "properties": {
-                "columns": {
-                  "type": "object"
+                "entries": {
+                  "$ref": "#/$defs/entries"
                 },
                 "by": {
                   "type": "array",
                   "items": {
                     "type": "string"
                   }
-                },
-                "types": {
-                  "type": "object",
-                  "additionalProperties": {
-                    "type": "object"
-                  }
                 }
-              }
+              },
+              "required": [
+                "entries"
+              ]
             },
             "expect": {
               "type": "object",
@@ -898,6 +896,9 @@
                   "items": {
                     "$ref": "#/$defs/error"
                   }
+                },
+                "selections": {
+                  "$ref": "#/$defs/selections"
                 }
               }
             }
@@ -916,22 +917,19 @@
               "type": "object",
               "additionalProperties": false,
               "properties": {
-                "columns": {
-                  "type": "object"
+                "entries": {
+                  "$ref": "#/$defs/entries"
                 },
                 "by": {
                   "type": "array",
                   "items": {
                     "type": "string"
                   }
-                },
-                "types": {
-                  "type": "object",
-                  "additionalProperties": {
-                    "type": "object"
-                  }
                 }
-              }
+              },
+              "required": [
+                "entries"
+              ]
             },
             "expect": {
               "type": "object",
@@ -1010,6 +1008,9 @@
                   "items": {
                     "$ref": "#/$defs/error"
                   }
+                },
+                "selections": {
+                  "$ref": "#/$defs/selections"
                 }
               }
             }
@@ -1028,12 +1029,8 @@
               "type": "object",
               "additionalProperties": false,
               "properties": {
-                "f": true,
-                "columns": {
-                  "type": "array",
-                  "items": {
-                    "type": "string"
-                  }
+                "entries": {
+                  "$ref": "#/$defs/entries"
                 },
                 "by": {
                   "type": "array",
@@ -1041,7 +1038,10 @@
                     "type": "string"
                   }
                 }
-              }
+              },
+              "required": [
+                "entries"
+              ]
             },
             "expect": {
               "type": "object",
@@ -1114,6 +1114,9 @@
                   "items": {
                     "$ref": "#/$defs/error"
                   }
+                },
+                "selections": {
+                  "$ref": "#/$defs/selections"
                 }
               }
             }
@@ -1268,19 +1271,11 @@
                 "label": {
                   "type": "string"
                 },
-                "f": true,
-                "columns": {
-                  "oneOf": [
-                    {
-                      "type": "array",
-                      "items": {
-                        "type": "string"
-                      }
-                    },
-                    {
-                      "type": "object"
-                    }
-                  ]
+                "entries": {
+                  "$ref": "#/$defs/entries"
+                },
+                "map": {
+                  "type": "boolean"
                 },
                 "by": {
                   "type": "array",
@@ -2293,6 +2288,7 @@
             "$date",
             "$datetime",
             "$civil",
+            "$na",
             "$factor",
             "$map",
             "$attributes",
@@ -2450,6 +2446,29 @@
                   "$ref": "#/$defs/numbers"
                 }
               }
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": [
+            "$na"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "$na": {
+              "description": "R's logical NA: null for one value, or an array of null for a vector of them.",
+              "anyOf": [
+                {
+                  "type": "null"
+                },
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "null"
+                  }
+                }
+              ]
             }
           }
         },
@@ -2753,6 +2772,83 @@
         ]
       },
       "description": "A value read: its qualified type, the `R8V1` content hash of the value, and for a table its rows and columns, each cell as the buffer holds it."
+    },
+    "entries": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "expr"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "expr": true,
+          "name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "names": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "type": {
+            "type": "object"
+          }
+        }
+      }
+    },
+    "selections": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "entry",
+          "each",
+          "selected",
+          "left_out"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "entry": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "each": {
+            "type": "string"
+          },
+          "selected": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "left_out": {
+            "type": "array",
+            "items": {
+              "type": "array",
+              "prefixItems": [
+                {
+                  "type": "string"
+                },
+                {
+                  "enum": [
+                    "key",
+                    "base_type",
+                    "starts_with",
+                    "ends_with",
+                    "matches",
+                    "exclude"
+                  ]
+                }
+              ],
+              "minItems": 2,
+              "maxItems": 2
+            }
+          }
+        }
+      }
     }
   }
 }

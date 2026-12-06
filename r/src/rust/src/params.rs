@@ -831,7 +831,7 @@ fn read_param(r: &mut Reader, p: &mut Param, e: SEXP) -> Res<()> {
         .cloned()
         .collect();
     if type_args.is_empty() {
-        if default.is_none() && p.description.is_empty() {
+        if default.is_none() && p.description.is_empty() && p.columns_of.is_empty() {
             return refuse_param(&name, "param_arg_empty", Vec::new());
         }
         p.default = default;

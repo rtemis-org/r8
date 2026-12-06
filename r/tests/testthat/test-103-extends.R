@@ -92,7 +92,7 @@ test_that("extends and defaults refuse what a child cannot declare", {
       class = "r8_error_members_named_twice"
     )
     B <- new_struct("B", extends = A, defaults = list(o = NULL))
-    expect_null(B()$o)
+    expect_identical(B()$o, NA_real_)
     expect_identical(A()$o, 1)
   })
 })

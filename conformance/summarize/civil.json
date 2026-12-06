@@ -40,29 +40,38 @@
         ]
       },
       "options": {
-        "columns": {
-          "copy": {
-            "var": "seen"
+        "entries": [
+          {
+            "name": "copy",
+            "expr": {
+              "var": "seen"
+            }
           },
-          "chosen": {
-            "if": [
-              {
-                "var": "flag"
-              },
-              {
-                "var": "last"
-              },
-              "2024-01-01 00:00"
-            ]
+          {
+            "name": "chosen",
+            "expr": {
+              "if": [
+                {
+                  "var": "flag"
+                },
+                {
+                  "var": "last"
+                },
+                "2024-01-01 00:00"
+              ]
+            }
           },
-          "latest": {
-            "max": [
-              {
-                "var": "last"
-              }
-            ]
+          {
+            "name": "latest",
+            "expr": {
+              "max": [
+                {
+                  "var": "last"
+                }
+              ]
+            }
           }
-        }
+        ]
       },
       "expect": {
         "columns": {
@@ -135,21 +144,24 @@
         ]
       },
       "options": {
-        "columns": {
-          "mixed": {
-            "if": [
-              {
-                "var": "flag"
-              },
-              {
-                "var": "seen"
-              },
-              {
-                "var": "at"
-              }
-            ]
+        "entries": [
+          {
+            "name": "mixed",
+            "expr": {
+              "if": [
+                {
+                  "var": "flag"
+                },
+                {
+                  "var": "seen"
+                },
+                {
+                  "var": "at"
+                }
+              ]
+            }
           }
-        }
+        ]
       },
       "expect": {
         "errors": [

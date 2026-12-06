@@ -314,11 +314,10 @@ test_that("the text of a generic is styled in every output type and wraps at the
   html <- paste(format(r8map, output_type = "html"), collapse = "\n")
   expect_match(html, "<span", fixed = TRUE)
   expect_identical(
-    format(r8map)[1:3],
+    format(r8map)[1:2],
     c(
       "<r8 generic R8::r8map>",
-      "r8map(x, f, columns = NULL, by = NULL, args = NULL, n_threads = NULL,",
-      "      verbosity = 1L)"
+      "r8map(x, f, by = NULL, args = NULL, n_threads = NULL, verbosity = 1L)"
     )
   )
   declare_in("genwrap", {

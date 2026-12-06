@@ -963,7 +963,7 @@ impl V1<'_, '_> {
             let held = !v.is_absent() || self.host_only.contains(&self.path);
             return self.s.u8(if held { HOST } else { ABSENT });
         }
-        if v.is_absent() {
+        if crate::access::absent_at(v, ft) {
             return self.s.u8(ABSENT);
         }
         let lookup = self.lookup;

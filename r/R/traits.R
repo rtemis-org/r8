@@ -54,9 +54,9 @@
 .r8_c_native <- NULL
 .r8_c_value <- NULL
 
-# The native symbol of the C routine `previewing`, which sets whether calls run
-# for r8preview(), bound when the package loads.
-.r8_c_previewing <- NULL
+# The native symbol of the C routine `dry_running`, which sets whether calls run
+# for r8dry_run(), bound when the package loads.
+.r8_c_dry_running <- NULL
 
 # The native symbol of the C routine `heard`, which looks for a handler of the
 # message of a call's changes (`r8_hearing_check()`), bound when the package
@@ -908,7 +908,7 @@ r8_find_impl <- function(
   }
   a <- dispatch_args(args)
   r8_raise(
-    r8_no_method(trait_name, method, a[["types"]], a[["chains"]]),
+    r8_no_method(trait_name, method, a[["types"]], a[["chains"]], unname(args)),
     data = list(
       generic = trait_name,
       method = method,

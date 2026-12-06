@@ -50,6 +50,9 @@ struct Facts {
     attributes: Option<HostAttributes>,
     /// The table form of `$table`.
     table: Option<HostTable>,
+    /// R's logical `NA` of `$na`: one missing value, or a vector of them, of
+    /// no type of its own.
+    untyped_missing: bool,
 }
 
 impl Facts {
@@ -72,6 +75,7 @@ impl Facts {
         if o.table.is_some() {
             self.table = o.table;
         }
+        self.untyped_missing |= o.untyped_missing;
     }
 }
 
@@ -169,6 +173,7 @@ fn strip(v: &Value, at: &str, out: &mut Vec<(String, Facts)>) -> Result<Value, S
                     | "$date"
                     | "$datetime"
                     | "$civil"
+                    | "$na"
                     | "$factor"
                     | "$map"
                     | "$attributes"
@@ -235,6 +240,24 @@ fn strip(v: &Value, at: &str, out: &mut Vec<(String, Facts)>) -> Result<Value, S
                 ..Facts::default()
             })?;
             Ok(micros.clone())
+        }
+        "$na" => {
+            let missing = match body {
+                Value::Null => true,
+                Value::Array(a) => a.iter().all(Value::is_null),
+                _ => false,
+            };
+            if !missing {
+                return Err(format!("{at}: `$na` is null or an array of null"));
+            }
+            out.push((
+                at.to_string(),
+                Facts {
+                    untyped_missing: true,
+                    ..Facts::default()
+                },
+            ));
+            Ok(body.clone())
         }
         "$datetime" => {
             let seconds = &body["seconds"];
@@ -419,6 +442,24 @@ impl<'a> HostJson<'a> {
         self.node().and_then(|v| self.host.facts.get(&address(v)))
     }
 
+    /// R's logical `NA` of `$na` at one value: a value present and missing.
+    fn untyped_na(self) -> bool {
+        self.node().is_some_and(Value::is_null) && self.facts().is_some_and(|f| f.untyped_missing)
+    }
+
+    /// The refusal of R's logical `NA` at one value of a type of no option, as
+    /// R's view refuses it.
+    fn present_missing(self) -> Read<()> {
+        if self.untyped_na() {
+            return Err(Form::problem(
+                "na_value",
+                Problem::Present,
+                Some(Shown::Missing),
+            ));
+        }
+        Ok(())
+    }
+
     fn untagged_number(self) -> bool {
         self.node().is_some_and(Value::is_number) && !self.facts().is_some_and(|f| f.number)
     }
@@ -475,14 +516,27 @@ fn kind(ordered: bool) -> &'static str {
 
 impl<'a> Access<'a> for HostJson<'a> {
     fn is_absent(self) -> bool {
+        !self.untyped_na() && self.j.is_absent()
+    }
+
+    fn is_null_of(self, inner: &FieldType) -> bool {
+        if self.untyped_na() {
+            return inner.is_scalar();
+        }
         self.j.is_absent()
     }
 
+    fn all_missing(self) -> bool {
+        self.facts().is_some_and(|f| f.untyped_missing) && self.node().is_some_and(Value::is_array)
+    }
+
     fn logical(self) -> Read<bool> {
+        self.present_missing()?;
         self.j.logical()
     }
 
     fn integer(self) -> Read<i64> {
+        self.present_missing()?;
         if self.untagged_number() {
             return Err(untagged("a number for an integer type", "$integer"));
         }
@@ -490,14 +544,17 @@ impl<'a> Access<'a> for HostJson<'a> {
     }
 
     fn double(self) -> Read<f64> {
+        self.present_missing()?;
         self.j.double()
     }
 
     fn character(self) -> Read<Cow<'a, str>> {
+        self.present_missing()?;
         self.j.character()
     }
 
     fn date(self) -> Read<i64> {
+        self.present_missing()?;
         match self.facts().and_then(|f| f.day) {
             Some(d) => Ok(d),
             None => Err(untagged("a date", "$date")),
@@ -505,6 +562,7 @@ impl<'a> Access<'a> for HostJson<'a> {
     }
 
     fn datetime(self) -> Read<i64> {
+        self.present_missing()?;
         match self.facts().and_then(|f| f.instant) {
             Some(s) => Ok(micros_nearest(s)),
             None => Err(untagged("a date-time", "$datetime")),
@@ -512,6 +570,7 @@ impl<'a> Access<'a> for HostJson<'a> {
     }
 
     fn civil_datetime(self) -> Read<i64> {
+        self.present_missing()?;
         match self.facts().and_then(|f| f.civil) {
             Some(m) if m.fract() == 0.0 && m.abs() < 9.0e15 => Ok(m as i64),
             Some(m) => Err(Form::new(

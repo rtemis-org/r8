@@ -396,6 +396,26 @@ fn r8_field_type_json(r#type: Robj) -> Result<String> {
     serde_json::to_string_pretty(&ty).map_err(|e| fail(e.to_string()))
 }
 
+/// The default of a constructor's formal of a field of the type `type`
+/// without a default: R's form of the missing value of an option of a scalar
+/// type, such as `NA_real_` or `as.Date(NA)`, and `NULL` for another type.
+///
+/// @param type List: The IR of a field type.
+/// @return The formal's default.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_missing_formal(r#type: Robj) -> Result<Robj> {
+    let ty: rtemis_r8::ir::FieldType = crate::irde::from_r(unsafe { r#type.get() })
+        .map_err(|e| fail(format!("the field type does not read: {e}")))?;
+    Ok(match &ty {
+        rtemis_r8::ir::FieldType::Option { inner, .. } if crate::rview::is_scalar(inner) => {
+            crate::construct::missing_formal(inner)
+        }
+        _ => ().into(),
+    })
+}
+
 /// The declaration record of a registered function, with the types that it
 /// names.
 ///
@@ -700,11 +720,17 @@ fn dispatch_args(types: &Robj, chains: &List) -> Result<Vec<rtemis_r8::ir::dispa
 /// The record of a call of a trait's method that no impl serves
 /// (`rtemis_r8::diagnostic::dispatch::no_method()`), with the constructor of
 /// R8's class of R that a suggestion names: `new_function()` for
-/// `r8_function`, and `calc()` for `r8_calc`.
+/// `r8_function`, `calc()` for `r8_calc`, and `each()` for `r8_each`.
+///
+/// A dispatched parameter whose strings name the columns of another
+/// dispatched parameter (`columns_of`), and which received positions, takes
+/// the suggestion of the names at those positions, as a typed parameter's
+/// check gives it.
 ///
 /// @param trait_name Character: The trait's qualified name.
 /// @param method Character: The method, as R calls it.
 /// @param types,chains As `r8_dispatch_select()` takes them.
+/// @param values List: The values of the dispatched arguments, in order.
 /// @return List: The record, as `r8_message()` returns it.
 /// @keywords internal
 /// @noRd
@@ -714,6 +740,7 @@ fn r8_no_method(
     method: crate::utf8::Utf8,
     types: Robj,
     chains: List,
+    values: List,
 ) -> Result<List> {
     use rtemis_r8::diagnostic::Suggestion;
     use rtemis_r8::diagnostic::call::call;
@@ -737,6 +764,35 @@ fn r8_no_method(
         method.to_string()
     };
     let mut d = rtemis_r8::diagnostic::dispatch::no_method(&*docs, t, &called, &impls, &args, &s);
+    if let Some(m) = t.methods.iter().find(|m| m.name.as_str() == &*method) {
+        let dispatched: Vec<&rtemis_r8::ir::ParamDef> =
+            m.params.iter().filter(|p| p.is_dispatch()).collect();
+        let mut positions = Vec::new();
+        for (i, p) in dispatched.iter().enumerate() {
+            let rtemis_r8::ir::ParamDef::Full(q) = p else {
+                continue;
+            };
+            let Some(target) = q.columns_of.as_deref() else {
+                continue;
+            };
+            let Some(j) = dispatched.iter().position(|o| o.name() == target) else {
+                continue;
+            };
+            if i >= values.len() || j >= values.len() {
+                continue;
+            }
+            let (x, table) = unsafe {
+                (
+                    extendr_ffi::VECTOR_ELT(values.get(), i as isize),
+                    extendr_ffi::VECTOR_ELT(values.get(), j as isize),
+                )
+            };
+            if let Some(text) = crate::signature::positions_suggestion(p.name(), x, table) {
+                positions.push(Suggestion::words(text));
+            }
+        }
+        d.suggestions.splice(0..0, positions);
+    }
     for (class, function, gloss) in [
         (
             "r8_function",
@@ -747,6 +803,11 @@ fn r8_no_method(
             "r8_calc",
             "R8::calc",
             "writes an expression over a table's columns",
+        ),
+        (
+            "r8_each",
+            "R8::each",
+            "selects columns by name, base type, or pattern",
         ),
     ] {
         if d.suggestions.iter().any(|x| x.gloss.contains(class)) {
@@ -950,8 +1011,13 @@ fn r8_pending_fields(x: Robj) -> Result<Robj> {
                 Some(Resolve::Context) => "context",
                 None => continue,
             };
+            // An absent field of an option of a scalar type is its missing
+            // value. spec: R8/class-system#values-in-r
             let absent = i >= crate::rview::xlen(xs)
-                || crate::rview::is_null(unsafe { extendr_ffi::VECTOR_ELT(xs, i as isize) });
+                || rtemis_r8::access::absent_at(
+                    crate::rview::RView::Whole(unsafe { extendr_ffi::VECTOR_ELT(xs, i as isize) }),
+                    &f.ty,
+                );
             if absent {
                 names.push(f.name.as_str().to_string());
                 policies.push(policy);
@@ -1287,6 +1353,7 @@ fn r8_number_texts(x: &[f64]) -> Vec<String> {
 
 extendr_module! {
     mod declare;
+    fn r8_missing_formal;
     fn r8_registry_save;
     fn r8_registry_restore;
     fn r8_registry_release;

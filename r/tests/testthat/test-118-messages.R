@@ -167,43 +167,20 @@ test_that("an R object gets a hint for a lossless conversion", {
     e <- tryCatch(P(n = NA_integer_, s = "a"), error = identity)
     expect_match(
       conditionMessage(e),
-      "`n` [na_value]\n    Expected:   an integer\n    Received:   NA\n  Suggestion: give `NULL` for an absent value, which `type_option()` in the type admits",
+      "`n` [na_value]\n    Expected:   an integer\n    Received:   NA\n  Suggestion: admit a missing value with `type_option()` in the type",
       fixed = TRUE
     )
     expect_identical(
       e$problems$hint,
-      "give `NULL` for an absent value, which `type_option()` in the type admits"
+      "admit a missing value with `type_option()` in the type"
     )
-    # A field of type_option() given NA: the same suggestion, since its absent
-    # value is NULL.
-    O <- new_struct("O", fields = list(r = type_option(type_double())))
-    e <- tryCatch(O(r = NA_real_), error = identity)
+    # R's logical NA, the missing value of every atomic type: the same
+    # refusal at a field of no option.
+    e <- tryCatch(P(n = NA, s = "a"), error = identity)
     expect_identical(e$problems$code, "na_value")
     expect_identical(
       e$problems$hint,
-      "give `NULL` for an absent value, which `type_option()` in the type admits"
-    )
-    expect_identical(O(r = NULL)$r, NULL)
-    # The same at a typed argument and a typed result, whose absent value is
-    # NULL too.
-    f <- new_function("f", function(x = arg(type_option(type_double()))) x)
-    e <- tryCatch(f(NA_real_), error = identity)
-    expect_identical(e$problems$code, "na_value")
-    expect_identical(
-      e$problems$hint,
-      "give `NULL` for an absent value, which `type_option()` in the type admits"
-    )
-    expect_identical(f(NULL), NULL)
-    g <- new_function(
-      "g",
-      function(x = arg(type_double())) NA_real_,
-      return_type = type_option(type_double())
-    )
-    e <- tryCatch(g(1), error = identity)
-    expect_identical(e$problems$code, "na_value")
-    expect_identical(
-      e$problems$hint,
-      "give `NULL` for an absent value, which `type_option()` in the type admits"
+      "admit a missing value with `type_option()` in the type"
     )
     # A missing element of a vector of a type without type_option().
     V <- new_struct("V", fields = list(v = type_vec(type_double())))

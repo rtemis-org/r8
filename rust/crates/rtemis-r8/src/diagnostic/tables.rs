@@ -242,6 +242,90 @@ impl Refusal for ExpressionNoValue {
     }
 }
 
+/// The record of an entry of a call over a table's columns that the expansion
+/// refuses (`rules::calc::expanded`): a selection of its `each()`, the names of
+/// its columns, or a name that another column or a key takes. The entry is
+/// named `the entry `name``, or by its expression where it has no name; each
+/// problem is the core's code with its Expected and Received, and its hint.
+/// spec: R8/raven#selections
+pub fn entry_problems(
+    name: Option<&str>,
+    expr: &crate::ir::Logic,
+    errors: &[RuleError],
+    s: &dyn Syntax,
+) -> Diagnostic {
+    let subject = match name {
+        Some(n) => format!("the entry {}", s.name(n)),
+        None => format!("`{}`", crate::rules::text::text(expr)),
+    };
+    let mut items = Vec::new();
+    let mut suggestions: Vec<Suggestion> = Vec::new();
+    for e in errors {
+        items.push(Item {
+            subject: subject.clone(),
+            place: None,
+            row: false,
+            code: e.code.to_string(),
+            expected: e.fault.expected(),
+            received: Some(e.fault.received()),
+            nearest: None,
+            rename: false,
+            note: e.fault.hint_text().map(str::to_string),
+            reads: Vec::new(),
+            rule: false,
+        });
+        if let Some(n) = e.fault.nearest() {
+            let t = Suggestion::words(format!("use {}, whose name is nearest", s.name(n)));
+            if !suggestions.contains(&t) {
+                suggestions.push(t);
+            }
+        }
+    }
+    let upper = |t: String| match t.get(..1) {
+        Some(c) => format!("{}{}", c.to_uppercase(), &t[1..]),
+        None => t,
+    };
+    let headline = match errors.first().map(|e| e.code) {
+        Some("calc_name") => format!("{} names none of its columns.", upper(subject)),
+        Some("calc_names") => format!("`names` does not fit the columns of {subject}."),
+        Some("calc_name_repeated") => {
+            format!("A column of {subject} takes the name of another column.")
+        }
+        Some("calc_name_key") => format!("A column of {subject} takes the name of a key."),
+        Some("map_each") => format!("{} maps no column.", upper(subject)),
+        _ => format!("{} does not fit the table's columns.", upper(subject)),
+    };
+    let groups = grouped(&items);
+    Diagnostic {
+        code: "entry_problems".to_string(),
+        kind: Kind::Argument,
+        severity: Severity::Error,
+        function: None,
+        headline,
+        detail: Some(detail(&groups)).filter(|d| !d.is_empty()),
+        expected: None,
+        received: None,
+        suggestions,
+        problems: Vec::new(),
+        cause: None,
+    }
+}
+
+/// The record of a selection that `r8select()` or `r8drop()` takes and that
+/// does not fit the table's columns (`rules::calc::selection`): the `each()`
+/// call, named by its text, and each of its problems, as [`entry_problems`]
+/// words them. spec: R8/raven#selections
+pub fn selection_problems(
+    each: &crate::ir::Logic,
+    errors: &[RuleError],
+    s: &dyn Syntax,
+) -> Diagnostic {
+    Diagnostic {
+        code: "selection_problems".to_string(),
+        ..entry_problems(None, each, errors, s)
+    }
+}
+
 /// The record of the compile errors of expressions over a table's rows: a group
 /// for each expression and code, each problem the core's code with its
 /// Expected and Received. `errors` holds each expression's name, `None` for the

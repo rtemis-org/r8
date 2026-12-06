@@ -56,16 +56,15 @@ test_that("calc() holds an expression of the dialect", {
     format(calc(if (age == 35L) NA else age)),
     "<r8 calc> if (age == 35) NA else age"
   )
-  # col(m) is the column that the string m names; quote() in package code.
-  m <- "auc"
-  expect_identical(calc(median(col(m)))$expr, calc(median(auc))$expr)
-  expect_identical(calc(quote(mean(auc)))$expr, calc(mean(auc))$expr)
-  expect_identical(format(calc(median(col()))), "<r8 calc> median(col())")
-  refuses(calc(mean(col(auc))), "col_argument")
-  refuses(
-    calc(mean(col(1))),
-    "col_argument"
+  # each(m) selects the columns that the strings of m name; quote() in
+  # package code.
+  m <- c("auc", "brier")
+  expect_identical(
+    calc(median(each(m)))$expr,
+    calc(median(each("auc", "brier")))$expr
   )
+  expect_identical(calc(quote(mean(auc)))$expr, calc(mean(auc))$expr)
+  expect_identical(format(calc(median(each()))), "<r8 calc> median(each())")
   refuses(
     calc(mean(x, trim = 0.1)),
     "calc_refused"
@@ -282,7 +281,7 @@ test_that("a summary reads cells within aggregates, and is named apart from its 
   refuses(r8summarize(x, list(a = calc(age + 1))), "expression_problems")
   refuses(
     r8summarize(x, list(ward = calc(n())), by = "ward"),
-    "column_exists"
+    "entry_problems"
   )
   refuses(
     calc(n(na.rm = TRUE)),
@@ -294,7 +293,7 @@ test_that("a summary reads cells within aggregates, and is named apart from its 
   )
   refuses(
     r8summarize(x, list(n = 1)),
-    "not_calcs"
+    "not_calc"
   )
   refuses(aggregate(x), "aggregate_of_table")
 })
@@ -370,9 +369,9 @@ test_that("the values of `if` are of one type, numbers of one unit", {
   )
 })
 
-test_that("r8map() maps calc() over columns, with col() as each column", {
+test_that("r8map() maps calc() over the columns that each() selects, under their names", {
   x <- vitals()
-  m <- r8map(x, calc(median(col())), columns = c("age", "weight"), by = "ward")
+  m <- r8map(x, calc(median(each("age", "weight"))), by = "ward")
   expect_identical(names(m), c("ward", "age", "weight"))
   expect_identical(m$age, c(71, 67.5, 54.5, 35))
   expect_identical(m$weight, c(62, 79, 68, 92))
@@ -387,20 +386,17 @@ test_that("r8map() maps calc() over columns, with col() as each column", {
     by = "ward"
   )
   expect_true(r8equal(m, s))
-  # Without `columns`, every column that is not a key.
+  # each() without arguments selects every column that is not a key.
   all <- r8map(
     x[c("ward", "age", "weight", "sbp")],
-    calc(max(col(), na.rm = TRUE)),
+    calc(max(each(), na.rm = TRUE)),
     by = "ward"
   )
   expect_identical(names(all), c("ward", "age", "weight", "sbp"))
+  refuses(r8map(x, calc(mean(age))), "entry_problems")
   refuses(
-    r8map(x, calc(mean(age)), columns = "age"),
-    "expression_problems"
-  )
-  refuses(
-    r8map(x, calc(n()), columns = "ward", by = "ward"),
-    "key_column_mapped"
+    r8map(x, calc(n_unique(each("ward"))), by = "ward"),
+    "entry_problems"
   )
 })
 
@@ -413,13 +409,13 @@ test_that("r8map() calls a typed function on each column of each group, as a dir
     function(v = arg(type_vec(type_double()))) max(v) - min(v),
     return_type = type_double()
   )
-  m <- r8map(x, spread, columns = c("weight", "height"), by = "sex")
+  m <- ran_in_r(r8map(x, calc(spread(each("weight", "height"))), by = "sex"))
   expect_identical(m$sex, c("F", "M"))
   expect_identical(m$weight, c(15, 13))
   expect_identical(m$height, c(0.25, 0.25))
   # A group with a missing cell is the error of a direct call.
   e <- expect_error(
-    r8map(x, spread, columns = "sbp", by = "sex"),
+    r8map(x, calc(spread(each("sbp"))), by = "sex"),
     class = "r8_error_calc_call_failed"
   )
   expect_match(
@@ -436,7 +432,7 @@ test_that("r8map() calls a typed function on each column of each group, as a dir
     spread(x$sbp[x$sex == "M"]),
     class = "r8_error_value_problems_argument"
   )
-  # On a table, `args` gives one value to each parameter.
+  # On a table, calc() gives each other argument; `args` is refused.
   scaled <- new_function(
     "scaled",
     function(v = arg(type_vec(type_double())), by = arg(type_double(), 1)) {
@@ -445,18 +441,13 @@ test_that("r8map() calls a typed function on each column of each group, as a dir
     return_type = type_double()
   )
   expect_identical(
-    r8map(
-      x,
-      scaled,
-      columns = "weight",
-      by = "sex",
-      args = list(by = 2)
-    )$weight,
+    ran_in_r(r8map(x, calc(scaled(each("weight"), by = 2)), by = "sex"))$weight,
     2 * c(sum(x$weight[x$sex == "F"]), sum(x$weight[x$sex == "M"]))
   )
+  refuses(r8map(x, scaled, args = list(by = 2)), "args_of_table")
   refuses(
-    r8map(x, scaled, columns = "weight", args = list(by = c(1, 2))),
-    "value_problems_argument"
+    r8map(x, calc(scaled(each("weight"), by = c(1, 2)))),
+    "expression_problems"
   )
   refuses(r8map(x, median, by = "ward"), "no_method")
 })
@@ -478,7 +469,7 @@ test_that("calc() calls a typed function, once over all rows or for each group",
     format(e),
     paste0("<r8 calc> ", q, "(v = weight, trim = 0.25)")
   )
-  s <- r8summarize(
+  s <- ran_in_r(r8summarize(
     x,
     list(
       tm = calc(trimmed_mean(weight, trim = 0.25)),
@@ -486,7 +477,7 @@ test_that("calc() calls a typed function, once over all rows or for each group",
       gap = calc(trimmed_mean(weight) - mean(weight))
     ),
     by = "sex"
-  )
+  ))
   f <- x$weight[x$sex == "F"]
   m <- x$weight[x$sex == "M"]
   expect_identical(s$tm, c(mean(f, trim = 0.25), mean(m, trim = 0.25)))
@@ -495,30 +486,21 @@ test_that("calc() calls a typed function, once over all rows or for each group",
   # The result has no unit; an argument may be an expression of cells.
   expect_identical(unname(units_of(s)[c("tm", "m")]), c(NA_character_, NA))
   expect_identical(
-    r8summarize(x, list(b = calc(trimmed_mean(weight / height^2))))$b,
+    ran_in_r(r8summarize(x, list(b = calc(trimmed_mean(weight / height^2)))))$b,
     mean(x$weight / x$height^2)
   )
   # Over all rows, and over the row's group with `by`.
-  y <- r8set(x, list(d = calc(weight - trimmed_mean(weight))))
+  y <- ran_in_r(r8set(x, list(d = calc(weight - trimmed_mean(weight)))))
   expect_equal(y$d, x$weight - mean(x$weight))
-  y <- r8set(x, list(d = calc(weight - trimmed_mean(weight))), by = "sex")
+  y <- ran_in_r(
+    r8set(x, list(d = calc(weight - trimmed_mean(weight))), by = "sex")
+  )
   expect_equal(y$d, x$weight - ave(x$weight, x$sex))
-  # In a map, col() is each column; a typed function as `f` is the map of
-  # calc(f(col())).
+  # A typed function as `f` is the map of calc(f(each())).
+  y <- x[c("sex", "weight", "height")]
   expect_identical(
-    r8map(
-      x,
-      calc(trimmed_mean(col(), trim = 0.25)),
-      columns = c("weight", "height"),
-      by = "sex"
-    ),
-    r8map(
-      x,
-      trimmed_mean,
-      columns = c("weight", "height"),
-      by = "sex",
-      args = list(trim = 0.25)
-    )
+    ran_in_r(r8map(y, calc(trimmed_mean(each())), by = "sex")),
+    ran_in_r(r8map(y, trimmed_mean, by = "sex"))
   )
   # A name of the dialect comes first: `mean` is the dialect's.
   mean <- new_function(
@@ -563,7 +545,7 @@ test_that("a call in calc() is checked as a direct call", {
   expect_s3_class(e$parent, "r8_argument_error")
   # A function of type_option() cells receives them.
   expect_identical(
-    r8summarize(x, list(n = calc(present(sbp))), by = "sex")$n,
+    ran_in_r(r8summarize(x, list(n = calc(present(sbp))), by = "sex"))$n,
     c(4L, 2L)
   )
   # An error of the body stops the call at its group.
@@ -608,7 +590,7 @@ test_that("calc() refuses a call that the declaration of its function does not a
   )
   k <- 2
   expect_identical(
-    r8summarize(x, list(s = calc(scaled(weight, by = val(k)))))$s,
+    ran_in_r(r8summarize(x, list(s = calc(scaled(weight, by = val(k))))))$s,
     2 * sum(x$weight)
   )
   refuses(
@@ -630,7 +612,10 @@ test_that("calc() refuses a call that the declaration of its function does not a
     r8summarize(x, list(s = calc(later(weight)))),
     "expression_problems"
   )
-  expect_identical(r8summarize(x, list(s = calc(later(weight, k = 3))))$s, 3)
+  expect_identical(
+    ran_in_r(r8summarize(x, list(s = calc(later(weight, k = 3)))))$s,
+    3
+  )
   # One value of a scalar type.
   centered <- new_function(
     "centered",
@@ -662,6 +647,147 @@ test_that("calc() refuses a call that the declaration of its function does not a
   )
 })
 
+test_that("the refusal of an R function in calc() declares a typed function to paste", {
+  x <- Raven(
+    ward = c("a", "a", "b"),
+    dbl = c(1.5, NA, 3),
+    int = c(1L, 2L, NA),
+    chr = c("p", NA, "q"),
+    lgl = c(TRUE, NA, FALSE),
+    fct = factor(c("u", "v", "u")),
+    day = as.Date("2026-01-01") + c(0, NA, 2),
+    at = as.POSIXct("2026-01-01", tz = "UTC") + c(0, 60, NA)
+  )
+  # The code of the suggestion, without its gloss.
+  declared <- function(expr) {
+    e <- tryCatch(expr, error = identity)
+    expect_s3_class(e, "r8_error_calc_r_function")
+    s <- e[["suggestions"]][[1L]]
+    substr(s[["text"]], 1L, nchar(s[["text"]]) - nchar(s[["gloss"]]) - 1L)
+  }
+  # Each base type: the declaration, pasted, takes the column's cells.
+  for (col in c("dbl", "int", "chr", "lgl", "fct", "day", "at")) {
+    cells <- function(v) as.double(length(v))
+    summary <- bquote(
+      r8summarize(x, calcs(n = cells(.(as.name(col)))), by = "ward")
+    )
+    code <- declared(eval(summary))
+    eval(parse(text = code))
+    expect_s3_class(cells, "r8_function")
+    expect_identical(ran_in_r(eval(summary))[["n"]], c(2, 1), label = col)
+  }
+  # A function of a package is called by its qualified name, one parameter
+  # for each argument of the call.
+  double_cells <- "type_vec(type_option(type_double(infinite = TRUE, nan = TRUE)))"
+  double_result <- "type_option(type_double(infinite = TRUE, nan = TRUE))"
+  expect_identical(
+    declared(
+      r8summarize(x, calcs(m = stats::mad(dbl, constant = 1)), by = "ward")
+    ),
+    paste0(
+      "mad <- new_function(\"mad\", function(x = arg(",
+      double_cells,
+      "), constant = arg(type_double())) stats::mad(x, constant = constant), return_type = ",
+      double_result,
+      ")"
+    )
+  )
+  # Another function keeps its body and its parameters but `...`, each with
+  # its default.
+  spread <- function(v, trim = 0.1, ...) sd(v) / mean(v, trim = trim)
+  expect_identical(
+    declared(r8summarize(x, calcs(m = spread(dbl)), by = "ward")),
+    paste0(
+      "spread <- new_function(\"spread\", function(v = arg(",
+      double_cells,
+      "), trim = arg(type_double(), default = 0.1)) sd(v)/mean(v, trim = trim), return_type = ",
+      double_result,
+      ")"
+    )
+  )
+  # An each() gives the type of the columns it selects.
+  expect_match(
+    declared(r8set(x, list(m = calc(mad(each(base_type = "double")))))),
+    paste0("function(x = arg(", double_cells, "))"),
+    fixed = TRUE
+  )
+  # Without a table at hand, the suggestion names the type to check.
+  e <- tryCatch(calc(stats::mad(dbl)), error = identity)
+  expect_identical(
+    e[["suggestions"]][[1L]][["gloss"]],
+    "declares it as a typed function; check its return type and the type of `x`"
+  )
+})
+
+test_that("the calls of a typed function whose body is R code state their cost", {
+  x <- Raven(
+    ward = c("a", "a", "b", "b"),
+    alpha = c(1, 2, 3, 5),
+    beta = c(3, 4, 5, 9)
+  )
+  spread <- declare_in(
+    "costs",
+    new_function(
+      "spread",
+      function(v = arg(type_vec(type_double()))) max(v) - min(v),
+      return_type = type_double()
+    )
+  )
+  command_end()
+  m <- expect_message(
+    r8summarize(x, calcs(spread(each(base_type = "double"))), by = "ward"),
+    class = "r8_cost"
+  )
+  expect_s3_class(m, "r8_info_calls_in_host")
+  expect_identical(m[["function_name"]], "R8::summarize")
+  expect_identical(
+    conditionMessage(m),
+    paste0(
+      "`costs::spread()` ran in R, on one thread: 4 calls, over 2 groups and ",
+      "2 columns. [calls_in_host]\n",
+      "  Suggestion: use a word of the dialect, or a typed function whose body ",
+      "is in Rust, which R8 calls without R\n"
+    )
+  )
+  m <- expect_message(
+    r8set(x, list(d = calc(alpha - spread(alpha))), by = "ward"),
+    class = "r8_cost"
+  )
+  expect_identical(m[["function_name"]], "R8::set")
+  expect_match(
+    conditionMessage(m),
+    "2 calls, over 2 groups and 1 column",
+    fixed = TRUE
+  )
+  m <- expect_message(r8map(x, spread, by = "ward"), class = "r8_cost")
+  expect_identical(m[["function_name"]], "R8::map")
+  expect_null(command_end())
+  # A command prints the first message of each table function and counts its
+  # further calls.
+  out <- printed(
+    for (i in 1:3) {
+      r8summarize(x, calcs(m = spread(alpha)), by = "ward")
+    }
+  )
+  expect_length(out, 2L)
+  expect_identical(
+    command_end(),
+    "Typed functions ran in R in 2 further calls of `r8summarize()`. [calls_in_host_repeated]\n"
+  )
+  # 0 writes no message, and the words of the dialect raise none.
+  expect_silent(
+    r8summarize(x, calcs(m = spread(alpha)), by = "ward", verbosity = 0L)
+  )
+  expect_silent(
+    r8set(x, list(d = calc(spread(alpha))), by = "ward", verbosity = 0L)
+  )
+  expect_silent(r8map(x, spread, by = "ward", verbosity = 0L))
+  expect_silent(
+    r8summarize(x, calcs(m = max(alpha) - min(alpha)), by = "ward")
+  )
+  expect_null(command_end())
+})
+
 test_that("r8map() applies to a declared table as to a raven", {
   op <- options(r8.namespace = "maps")
   on.exit(options(op))
@@ -681,7 +807,7 @@ test_that("r8map() applies to a declared table as to a raven", {
     ),
     Visits
   )
-  m <- r8map(v, calc(mean(col())), by = "ward")
+  m <- r8map(v, calc(mean(each())), by = "ward")
   expect_identical(class(m)[[1L]], "R8::Raven")
   expect_identical(m$age, c(40, 40))
   expect_identical(m$w, c(2, 2))
@@ -725,7 +851,7 @@ test_that("a key of NaN is a group of its own, after the numbers and before the 
     c(1, 6, 3, 6, 11, 11)
   )
   expect_identical(
-    r8map(x, calc(sum(col())), columns = "v", by = "k")$v,
+    r8map(x, calc(sum(each("v"))), by = "k")$v,
     c(11, 1, 6, 3)
   )
 })

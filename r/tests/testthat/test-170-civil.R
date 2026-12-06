@@ -300,7 +300,7 @@ test_that("a field, a vector, and an option keep civil date-times as given", {
   s <- S(t = x[1], v = x)
   expect_identical(s$t, x[1])
   expect_identical(s$v, x)
-  expect_null(s$o)
+  expect_identical(s$o, structure(NA_real_, class = "r8_civil_datetime"))
   for (v in list(x[0], x[c(3, 3)])) {
     expect_identical(S(t = x[1], v = v)$v, v)
   }
@@ -560,7 +560,7 @@ test_that("a calc and a summary of civil date-times give civil date-times", {
   )
   expect_identical(s$lo, x[c(1, 4)])
   expect_identical(s$hi, x[c(2, 4)])
-  p <- as.data.frame(r8preview(r8set(r, list(z = calc(seen))))[["columns"]])
+  p <- as.data.frame(r8dry_run(r8set(r, list(z = calc(seen))))[["columns"]])
   expect_identical(p$type_to[p$change == "added"], "optional civil date-time")
 })
 
@@ -585,11 +585,11 @@ test_that("a typed function returns civil date-times to a map and a calc", {
     return_type = type_civil_datetime()
   )
   expect_identical(
-    r8map(r, latest, columns = "seen", by = "g")$seen,
+    ran_in_r(r8map(r, calc(latest(each("seen"))), by = "g"))$seen,
     x[c(2, 4)]
   )
   expect_identical(
-    r8summarize(r, list(m = calc(latest(seen))))$m,
+    ran_in_r(r8summarize(r, list(m = calc(latest(seen)))))$m,
     x[4]
   )
   wrong <- new_function(
@@ -605,7 +605,10 @@ test_that("a typed function returns civil date-times to a map and a calc", {
     return_type = type_civil_datetime()
   )
   expect_error(r8summarize(r, list(m = calc(bad(seen)))), class = "r8_error")
-  expect_identical(r8summarize(r, list(m = calc(wrong(seen))))$m, 1)
+  expect_identical(
+    ran_in_r(r8summarize(r, list(m = calc(wrong(seen)))))$m,
+    1
+  )
 })
 
 test_that("the print of civil date-times is the same in every session zone", {

@@ -361,7 +361,7 @@ fn levels(ty: &FieldType) -> Option<&[Box<str>]> {
     }
 }
 
-fn pointer_segment(s: &str) -> String {
+pub(super) fn pointer_segment(s: &str) -> String {
     s.replace('~', "~0").replace('/', "~1")
 }
 
@@ -479,7 +479,7 @@ fn evaluated(op: Operator) -> Option<(Op, std::ops::RangeInclusive<usize>)> {
         | O::N
         | O::Count
         | O::NaRm
-        | O::Col
+        | O::Each
         | O::Call
         | O::IsFinite
         | O::Coalesce => return None,
@@ -1809,19 +1809,17 @@ impl Compiler<'_> {
                     .hint("as in `mean(x, na.rm = TRUE)`"),
                 );
             }
-            Operator::Col => {
+            Operator::Each => {
                 return self.error(
-                    "rule_col",
+                    "rule_each",
                     path,
                     Fault::wrong(
                         Shape::Place,
-                        "`col()`",
-                        "is",
-                        "the column that `r8map()` maps",
+                        "`each()`",
+                        "selects",
+                        "the columns of an expression of `r8summarize()`, `r8set()`, or `r8map()`",
                     )
-                    .hint(
-                        "another expression names its columns, or `col(name)` for a name held in R",
-                    ),
+                    .hint("a rule and a computed field read each column by its name"),
                 );
             }
             Operator::Var => return self.var(args, path),

@@ -181,7 +181,7 @@ fn fields<'a, A: Access<'a>>(
     };
     for (i, f) in defs.iter().enumerate() {
         let x = v.member_at(i, f.name.as_str());
-        if f.sensitive && !x.is_absent() {
+        if f.sensitive && !crate::access::absent_at(x, &f.ty) {
             let line = vec![
                 Span::new(f.name.to_string(), Role::FieldName),
                 Span::new(": ", Role::Plain),
@@ -936,7 +936,7 @@ fn cell_text<'a, A: Access<'a>>(ty: &FieldType, cells: A, i: usize) -> String {
         return f.level(code[0]).unwrap_or("NA").to_string();
     }
     let x = cells.item(i);
-    if x.is_absent() {
+    if crate::access::absent_at(x, ty) {
         "NA".to_string()
     } else {
         scalar_text(ty, x)
@@ -1179,8 +1179,13 @@ fn value<'a, A: Access<'a>>(
     display: &mut DisplayText<'_, A>,
     line: &mut Vec<Span>,
 ) -> Nested {
-    if x.is_absent() {
-        line.push(Span::new("NULL", Role::Muted));
+    if crate::access::absent_at(x, ft) {
+        // A scalar's missing value is R's `NA`, and a whole object's `NULL`.
+        let word = match ft {
+            FieldType::Option { inner, .. } if inner.is_scalar() => "NA",
+            _ => "NULL",
+        };
+        line.push(Span::new(word, Role::Muted));
         return Nested::None;
     }
     let ft = match ft {
@@ -1489,7 +1494,7 @@ fn with_ellipsis(mut shown: Vec<String>, n: usize) -> String {
 
 /// The text of a scalar value.
 fn scalar_text<'a, A: Access<'a>>(ft: &FieldType, x: A) -> String {
-    if x.is_absent() {
+    if crate::access::absent_at(x, ft) {
         return "NA".to_string();
     }
     let ft = match ft {
@@ -1817,7 +1822,7 @@ mod tests {
         );
         assert_eq!(
             crate::text::encode_plain(&t),
-            "<demo::Fit> 1.00 KiB\n  name: \"a\"\n  coef: double[10] 0.1 0.25 1 2 3 4 5 6 ...\n  k: NULL\n  token: <sensitive>\n  kernel: <demo::Kernel@Rbf>\n    gamma: 0.5"
+            "<demo::Fit> 1.00 KiB\n  name: \"a\"\n  coef: double[10] 0.1 0.25 1 2 3 4 5 6 ...\n  k: NA\n  token: <sensitive>\n  kernel: <demo::Kernel@Rbf>\n    gamma: 0.5"
         );
         assert_eq!(t.lines[0].spans[1], Span::new("demo::", Role::Muted));
         assert_eq!(t.lines[5].spans[5], Span::new("@", Role::Bracket));
@@ -1844,7 +1849,7 @@ mod tests {
         assert_eq!(calls, ["demo::Kernel"]);
         assert_eq!(
             crate::text::encode_plain(&shown),
-            "<demo::Fit>\n  name: \"a\"\n  coef: double[10] 0.1 0.25 1 2 3 4 5 6 ...\n  k: NULL\n  token: <sensitive>\n  kernel: RBF kernel\n      gamma = 0.5"
+            "<demo::Fit>\n  name: \"a\"\n  coef: double[10] 0.1 0.25 1 2 3 4 5 6 ...\n  k: NA\n  token: <sensitive>\n  kernel: RBF kernel\n      gamma = 0.5"
         );
     }
 

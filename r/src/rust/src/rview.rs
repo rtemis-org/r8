@@ -1086,7 +1086,11 @@ impl<'a> RView<'a> {
                         Some(rtemis_r8::rules::Shown::Length(xlen(x) as u64)),
                     ));
                 }
-                atomic_kind(x, ft)?;
+                // R's `NA` is the missing value of every atomic type, which a
+                // field of no option refuses as a missing value.
+                if !missing_one(x, ft) {
+                    atomic_kind(x, ft)?;
+                }
                 if RView::Elem(x, 0).is_absent() {
                     return Err(Form::problem(
                         "na_value",
@@ -1153,7 +1157,71 @@ fn not_named(x: Option<SEXP>, name: &QualifiedName) -> Form {
     r_type(message)
 }
 
+/// Whether `x` is the missing value of one value of the scalar type `ft`: a
+/// vector of length 1 whose element is `NA`, of `ft`'s kind with the
+/// attributes that `ft` admits, or R's logical `NA` without attributes, which
+/// R writes for a missing value of any type. spec: R8/class-system#values-in-r
+pub(crate) fn missing_one(x: SEXP, ft: &FieldType) -> bool {
+    if xlen(x) != 1 || sexptype(x) == SEXPTYPE::VECSXP || !RView::Elem(x, 0).is_absent() {
+        return false;
+    }
+    (sexptype(x) == SEXPTYPE::LGLSXP && attrib_count(x) == 0) || atomic_kind(x, ft).is_ok()
+}
+
+/// Whether `x` is a logical vector without attributes whose every element is
+/// `NA`, which R makes for missing values of any type, as `c(NA, NA)` and an
+/// empty column of `read.csv()`. spec: R8/class-system#values-in-r
+pub(crate) fn all_missing_logical(x: SEXP) -> bool {
+    attrib_count(x) == 0 && logical_na_alone(x)
+}
+
+/// Whether `x` is a logical vector whose every element is `NA`, whatever its
+/// attributes, as a named vector for a map, `matrix(NA, 2, 2)` for a matrix,
+/// and `c(a = NA)` for a vector, whose attributes the check of the attributes
+/// reads. spec: R8/class-system#values-in-r
+pub(crate) fn logical_na_alone(x: SEXP) -> bool {
+    if sexptype(x) != SEXPTYPE::LGLSXP {
+        return false;
+    }
+    let mut all = true;
+    for_ints(x, 0, xlen(x), |_, v| all &= v == NA_INT);
+    all
+}
+
+/// The items `start..end` of the logical vector `x` read as items of another
+/// scalar type: `NA` is a missing item, and another value is no value of the
+/// type, `expected` naming the vector the type needs.
+fn logical_missing<T>(
+    x: SEXP,
+    start: usize,
+    end: usize,
+    mut f: impl FnMut(usize, Read<Option<T>>),
+    expected: &str,
+) {
+    for_ints(x, start, end, |i, v| {
+        f(
+            i,
+            if v == NA_INT {
+                Ok(None)
+            } else {
+                Err(r_type(expected))
+            },
+        )
+    });
+}
+
 impl<'a> Access<'a> for RView<'a> {
+    fn all_missing(self) -> bool {
+        matches!(self, RView::Whole(x) if all_missing_logical(x))
+    }
+
+    fn is_null_of(self, inner: &FieldType) -> bool {
+        match self {
+            RView::Whole(x) => is_null(x) || (is_scalar(inner) && missing_one(x, inner)),
+            _ => self.is_absent(),
+        }
+    }
+
     fn is_absent(self) -> bool {
         match self {
             RView::Missing => true,
@@ -1503,7 +1571,11 @@ impl<'a> Access<'a> for RView<'a> {
         };
         let inner = unwrap_option(element);
         if is_scalar(inner) {
-            atomic_kind(x, inner)?;
+            // A logical vector of `NA` alone is a vector of missing items of
+            // any scalar type, which a type of no option refuses item by item.
+            if !logical_na_alone(x) {
+                atomic_kind(x, inner)?;
+            }
             return Ok(xlen(x));
         }
         if sexptype(x) != SEXPTYPE::VECSXP {
@@ -1631,6 +1703,7 @@ impl<'a> Access<'a> for RView<'a> {
             SEXPTYPE::INTSXP => for_ints(x, start, end, |i, v| {
                 f(i, Ok((v != NA_INT).then_some(f64::from(v))))
             }),
+            SEXPTYPE::LGLSXP => logical_missing(x, start, end, f, "expected a numeric vector"),
             _ => (start..end).for_each(|i| f(i, Err(r_type("expected a numeric vector")))),
         }
     }
@@ -1657,6 +1730,7 @@ impl<'a> Access<'a> for RView<'a> {
                     },
                 )
             }),
+            SEXPTYPE::LGLSXP => logical_missing(x, start, end, f, "expected an integer vector"),
             _ => (start..end).for_each(|i| f(i, Err(r_type("expected an integer vector")))),
         }
     }
@@ -1682,6 +1756,9 @@ impl<'a> Access<'a> for RView<'a> {
         mut f: impl FnMut(usize, Read<Option<Cow<'a, str>>>),
     ) {
         let Some(x) = self.sexp() else { return };
+        if sexptype(x) == SEXPTYPE::LGLSXP {
+            return logical_missing(x, start, end, f, "expected a character vector");
+        }
         if sexptype(x) == SEXPTYPE::STRSXP {
             let na = unsafe { R_NaString };
             for i in start..end.min(xlen(x)) {
@@ -1716,6 +1793,7 @@ impl<'a> Access<'a> for RView<'a> {
             SEXPTYPE::INTSXP => for_ints(x, start, end, |i, v| {
                 f(i, Ok((v != NA_INT).then_some(i64::from(v))))
             }),
+            SEXPTYPE::LGLSXP => logical_missing(x, start, end, f, "expected a Date"),
             _ => {}
         }
     }
@@ -1743,6 +1821,7 @@ impl<'a> Access<'a> for RView<'a> {
             SEXPTYPE::INTSXP => for_ints(x, start, end, |i, v| {
                 f(i, Ok((v != NA_INT).then_some(i64::from(v))))
             }),
+            SEXPTYPE::LGLSXP => logical_missing(x, start, end, f, "expected a civil date-time"),
             _ => {}
         }
     }
@@ -1770,6 +1849,7 @@ impl<'a> Access<'a> for RView<'a> {
             SEXPTYPE::INTSXP => for_ints(x, start, end, |i, v| {
                 f(i, Ok((v != NA_INT).then_some(i64::from(v) * 1_000_000)))
             }),
+            SEXPTYPE::LGLSXP => logical_missing(x, start, end, f, "expected a POSIXct"),
             _ => {}
         }
     }
@@ -1793,7 +1873,10 @@ impl<'a> Access<'a> for RView<'a> {
             if !is_scalar(inner) {
                 return Err(r_type("a map of non-scalar values is a named list"));
             }
-            atomic_kind(x, inner)?;
+            // Values of `NA` alone are missing values of any scalar type.
+            if !logical_na_alone(x) {
+                atomic_kind(x, inner)?;
+            }
         }
         Ok(xlen(x))
     }
@@ -1869,7 +1952,11 @@ impl<'a> Access<'a> for RView<'a> {
         if sexptype(dim) != SEXPTYPE::INTSXP {
             return Err(r_type("expected a matrix or an array"));
         }
-        atomic_kind(x, unwrap_option(element))?;
+        // Cells of `NA` alone, as `matrix(NA, 2, 2)`, are missing cells of
+        // any scalar type.
+        if !logical_na_alone(x) {
+            atomic_kind(x, unwrap_option(element))?;
+        }
         let shape: Vec<u64> = ints(dim).iter().map(|&d| d.max(0) as u64).collect();
         let mut problems = Vec::new();
         let dn = attr(x, sym_dimnames());
@@ -2493,7 +2580,13 @@ pub(crate) fn build_metadata<'n, C: rtemis_r8::ir::Column>(
             continue;
         }
         match given {
-            Some(t) => b.push_given(t, col.and_then(column_kind), facts),
+            Some(t) => {
+                // A column of `NA` alone is of the kind of a type that admits
+                // missing cells of a scalar type.
+                let missing = is_scalar(unwrap_option(&t)) && col.is_some_and(all_missing_logical);
+                let held = col.filter(|_| !missing).and_then(column_kind);
+                b.push_given(t, held, facts)
+            }
             None => b.push(col.and_then(vector_type), facts),
         }
     }

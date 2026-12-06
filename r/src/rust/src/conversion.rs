@@ -18,6 +18,10 @@
 //! (`r8_conversion_repeated()`, `r8_conversion_count()`, and
 //! `count_unheard()` in `view.c`): no handler would see its signal.
 //!
+//! The rules that a result leaves (`note_rules()`) and the calls of typed
+//! functions whose body is R code (`note_host_calls()`) are messages of the
+//! call of their own, raised with its changes and throttled by function.
+//!
 //! A call of a function of R8 sets the mode of the changes that its routines
 //! add while it runs (`r8_conversion_enter()`): `verbosity = 0` adds none, so
 //! that no message is signaled or counted, and a function whose purpose is
@@ -33,6 +37,7 @@ use std::ffi::c_int;
 
 use extendr_api::prelude::*;
 use rtemis_r8::diagnostic::conversions::{Conversions, Subject, Throttle};
+use rtemis_r8::diagnostic::host_calls::HostCalls;
 use rtemis_r8::diagnostic::rules_dropped::RulesDropped;
 use rtemis_r8::diagnostic::{Kind, Severity};
 use rtemis_r8::problem::RSyntax;
@@ -64,12 +69,22 @@ struct Messages {
     /// The calls of the rules a result leaves that the command counted, by
     /// function, in the order of their first call.
     rules_counted: Vec<(String, u64)>,
+    /// The table functions whose message of the calls of bodies in R the
+    /// command printed.
+    host_printed: Vec<String>,
+    /// The calls of bodies in R that the command counted, by table function,
+    /// in the order of their first call.
+    host_counted: Vec<(String, u64)>,
 }
 
 impl Messages {
     /// Whether the command has printed no message of R8.
     fn printed_none(&self) -> bool {
-        self.throttle.is_empty() && self.rules_printed.is_empty() && self.rules_counted.is_empty()
+        self.throttle.is_empty()
+            && self.rules_printed.is_empty()
+            && self.rules_counted.is_empty()
+            && self.host_printed.is_empty()
+            && self.host_counted.is_empty()
     }
 }
 
@@ -78,6 +93,8 @@ thread_local! {
     static PENDING: RefCell<Conversions> = RefCell::new(Conversions::default());
     /// The rules that the call's result leaves (`note_rules()`).
     static RULES: RefCell<Option<RulesDropped>> = const { RefCell::new(None) };
+    /// The calls of bodies in R that the call made (`note_host_calls()`).
+    static HOST_CALLS: RefCell<Option<HostCalls>> = const { RefCell::new(None) };
     static HELD: Cell<u32> = const { Cell::new(0) };
     static MESSAGES: RefCell<Messages> = RefCell::new(Messages::default());
     static MODE: Cell<i32> = const { Cell::new(0) };
@@ -144,9 +161,21 @@ pub(crate) fn note_rules(r: RulesDropped) {
     RULES.with(|p| *p.borrow_mut() = Some(r));
 }
 
-/// Whether the call noted rules that its result leaves.
+/// Notes the calls of typed functions whose body is R code that the running
+/// call made, for the call's message of the kind `cost` (`calls_in_host`),
+/// which the C routine that ends the call raises as it raises the changes;
+/// `verbosity = 0` adds none. spec: R8/raven#summaries
+pub(crate) fn note_host_calls(c: HostCalls) {
+    if c.is_empty() || MODE.with(Cell::get) == SILENT {
+        return;
+    }
+    HOST_CALLS.with(|p| *p.borrow_mut() = Some(c));
+}
+
+/// Whether the call noted rules that its result leaves, or calls of bodies in
+/// R.
 fn rules_pending() -> bool {
-    RULES.with(|p| p.borrow().is_some())
+    RULES.with(|p| p.borrow().is_some()) || HOST_CALLS.with(|p| p.borrow().is_some())
 }
 
 /// Enters the mode `mode` for the changes that the routines of the running
@@ -262,6 +291,7 @@ pub extern "C" fn r8_conversion_repeated() -> c_int {
 pub extern "C" fn r8_conversion_clear() {
     PENDING.with(|p| *p.borrow_mut() = Conversions::default());
     RULES.with(|p| *p.borrow_mut() = None);
+    HOST_CALLS.with(|p| *p.borrow_mut() = None);
 }
 
 /// Counts the call's changes, which it clears, in the throttle of R's
@@ -399,6 +429,7 @@ fn r8_conversion_end() -> Robj {
 fn r8_conversion_drop() {
     PENDING.with(|p| *p.borrow_mut() = Conversions::default());
     RULES.with(|p| *p.borrow_mut() = None);
+    HOST_CALLS.with(|p| *p.borrow_mut() = None);
 }
 
 /// The record of the message of the rules that the call's result leaves,
@@ -467,6 +498,74 @@ fn r8_rules_end() -> Robj {
     })
 }
 
+/// The record of the message of the calls of typed functions whose body is R
+/// code that the call made, which it clears (`calls_in_host`), or `NULL`.
+///
+/// @return A list, the record, or `NULL`.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_host_calls_take() -> Robj {
+    if HELD.with(Cell::get) > 0 {
+        return ().into();
+    }
+    match HOST_CALLS.with(|p| p.borrow_mut().take()) {
+        Some(c) => match c.record(&RSyntax) {
+            Some(d) => crate::diagnostic::record_r(&d).into(),
+            None => ().into(),
+        },
+        None => ().into(),
+    }
+}
+
+/// Whether R prints the message of the calls of bodies in R that a call of
+/// the table function `fun` made, which no handler took, as
+/// `r8_rules_unhandled()` answers: 0 when the command has printed a message
+/// of the calls of `fun`, and counts the call; 1 when it prints; 2 when it
+/// prints the command's first message.
+///
+/// @param fun Character: The qualified name of the call's function.
+/// @return An integer.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_host_calls_unhandled(fun: &str) -> i32 {
+    MESSAGES.with(|m| {
+        let m = &mut *m.borrow_mut();
+        let first = m.printed_none();
+        if m.host_printed.iter().any(|f| f == fun) {
+            match m.host_counted.iter_mut().find(|(f, _)| f == fun) {
+                Some((_, n)) => *n += 1,
+                None => m.host_counted.push((fun.to_string(), 1)),
+            }
+            return 0;
+        }
+        m.host_printed.push(fun.to_string());
+        if first { 2 } else { 1 }
+    })
+}
+
+/// Ends R's top-level command for the messages of the calls of bodies in R:
+/// the record of the message of its counted calls (`calls_in_host_repeated`),
+/// or `NULL`; the state starts empty for the next command.
+///
+/// @return A list, the record, or `NULL`.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_host_calls_end() -> Robj {
+    MESSAGES.with(|m| {
+        let mut m = m.borrow_mut();
+        m.host_printed.clear();
+        let counted = std::mem::take(&mut m.host_counted);
+        match rtemis_r8::diagnostic::host_calls::repeated(&counted, crate::message::HOST, &RSyntax)
+        {
+            Some(d) => crate::diagnostic::record_r(&d).into(),
+            None => ().into(),
+        }
+    })
+}
+
 /// The changes of a call as a data frame, one row for each: `subject`, the
 /// type or function, `returned`, `path`, the JSON Pointer of the value
 /// changed, and `where`, its path as R writes it, as a problem's columns state
@@ -520,4 +619,7 @@ extendr_module! {
     fn r8_rules_take;
     fn r8_rules_unhandled;
     fn r8_rules_end;
+    fn r8_host_calls_take;
+    fn r8_host_calls_unhandled;
+    fn r8_host_calls_end;
 }

@@ -25,7 +25,7 @@ spread <- declared(new_function(
 ))
 
 test_that("a benchmark records the resources of its expression", {
-  b <- r8bench(r8map(m, spread, by = "combo"))
+  b <- ran_in_r(r8bench(r8map(m, spread, by = "combo")))
   expect_s3_class(b, "r8_bench")
   expect_identical(
     names(b),
@@ -68,7 +68,7 @@ test_that("a benchmark records the resources of its expression", {
 })
 
 test_that("a run's plan is the plan that r8explain() gives, filled", {
-  b <- r8bench(r8map(m, spread, by = "combo"))
+  b <- ran_in_r(r8bench(r8map(m, spread, by = "combo")))
   expect_length(b$plans, 1L)
   run <- b$plans[[1L]]
   dry <- r8explain(r8map(m, spread, by = "combo"))

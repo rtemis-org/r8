@@ -35,12 +35,14 @@ dose_type <- function() {
 test_that("r8resolve() fills context fields from context and computed fields in order", {
   Dose <- dose_type()
   x <- Dose()
-  expect_null(x$g)
+  # A pending field of an option of a scalar type holds its missing value.
+  expect_identical(x$g, NA_real_)
+  expect_null(x$model)
   y <- r8resolve(x, context = list(mg = 2500))
   expect_identical(y$mg, 2500)
   expect_identical(y$g, 2.5)
   expect_identical(y$kg, 0.0025)
-  expect_null(x$mg)
+  expect_identical(x$mg, NA_real_)
   fit <- stats::lm(dist ~ speed, data = datasets::cars)
   z <- r8resolve(x, context = list(mg = 1, model = fit))
   expect_identical(z$model, fit)
