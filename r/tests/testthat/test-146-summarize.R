@@ -597,20 +597,20 @@ test_that("calc() refuses a call that the declaration of its function does not a
     calc(scaled(weight, w = 1)),
     "rule_expression_failed"
   )
-  # A default in R is not evaluated by an expression.
+  # A default that the function decides is `NULL` in the body.
   later <- new_function(
     "later",
     function(
       v = arg(type_vec(type_double())),
-      k = arg(type_double(), length(v))
+      k = arg(type_double(), NULL, description = "The length of `v`.")
     ) {
-      k
+      if (is.null(k)) as.double(length(v)) else k
     },
     return_type = type_double()
   )
-  refuses(
-    r8summarize(x, list(s = calc(later(weight)))),
-    "expression_problems"
+  expect_identical(
+    ran_in_r(r8summarize(x, list(s = calc(later(weight)))))$s,
+    as.double(length(x$weight))
   )
   expect_identical(
     ran_in_r(r8summarize(x, list(s = calc(later(weight, k = 3)))))$s,

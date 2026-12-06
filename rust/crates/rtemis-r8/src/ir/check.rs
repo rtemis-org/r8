@@ -842,6 +842,7 @@ impl Checker<'_> {
             && q.ty.is_none()
             && q.default.is_none()
             && q.host_default.is_none()
+            && !q.decided_default
             && q.compute.is_none()
             && q.description.is_empty()
         {
@@ -861,7 +862,12 @@ impl Checker<'_> {
                 "a method dispatches on named parameters, not on `...`".to_string(),
             );
         }
-        if q.name == "..." && (q.ty.is_some() || q.default.is_some() || q.host_default.is_some()) {
+        if q.name == "..."
+            && (q.ty.is_some()
+                || q.default.is_some()
+                || q.host_default.is_some()
+                || q.decided_default)
+        {
             self.report(
                 "param_dots",
                 path,
@@ -881,16 +887,7 @@ impl Checker<'_> {
                 ),
             );
         }
-        if q.default.is_some() && q.host_default.is_some() {
-            self.report(
-                "default_host_both",
-                path,
-                format!(
-                    "parameter `{}` has a default in its JSON form or in a host's language, not both",
-                    q.name
-                ),
-            );
-        }
+        self.param_defaults(q, path);
         match (&q.ty, &q.default) {
             (None, Some(_)) => self.report(
                 "param_default",
@@ -918,6 +915,105 @@ impl Checker<'_> {
                 }
             }
             _ => {}
+        }
+    }
+
+    /// The kind of a parameter's default: one of a value (`default`), a
+    /// default that the function decides (`decided_default`), with its rule in the
+    /// description, at a type that is no option, and, for a parameter
+    /// without a type, an expression of a host's language (`host_default`).
+    /// An option of a type other than a scalar takes `null` alone.
+    /// spec: R8/class-system#parameters
+    fn param_defaults(&mut self, q: &super::decl::Param, path: &str) {
+        let kinds: Vec<String> = [
+            (q.default.is_some(), "`default`"),
+            (q.host_default.is_some(), "`host_default`"),
+            (q.decided_default, "`decided_default`"),
+        ]
+        .into_iter()
+        .filter(|(given, _)| *given)
+        .map(|(_, k)| k.to_string())
+        .collect();
+        if kinds.len() > 1 {
+            self.report(
+                "param_defaults",
+                path,
+                format!(
+                    "parameter `{}` has more than one kind of default, {}; a parameter has one",
+                    q.name,
+                    crate::problem::and_list(&kinds)
+                ),
+            );
+        }
+        if let (Some(_), Some(h)) = (&q.ty, &q.host_default) {
+            let message = if &*h.host == "r" {
+                format!(
+                    "parameter `{n}` has a default written in R, `{t}`; the default of a typed parameter is a value of its type, or `NULL` where the function decides the value, as `arg(type, NULL, description = \"...\")` with `if (is.null({n})) {n} <- {t}` in the body",
+                    n = q.name,
+                    t = h.text
+                )
+            } else {
+                format!(
+                    "parameter `{}` has a default written in the language of the host `{}`, `{}`; the default of a typed parameter is a value of its type, or one that the function decides (`decided_default`), whose rule its description states",
+                    q.name, h.host, h.text
+                )
+            };
+            self.report(
+                "param_host_default",
+                &format!("{path}/host_default"),
+                message,
+            );
+        }
+        if q.decided_default {
+            match &q.ty {
+                None => self.report(
+                    "decided_untyped",
+                    &format!("{path}/decided_default"),
+                    format!(
+                        "parameter `{}` has no type; a default that the function decides belongs to a typed parameter",
+                        q.name
+                    ),
+                ),
+                Some(FieldType::Option { inner }) => self.report(
+                    "decided_option",
+                    &format!("{path}/decided_default"),
+                    if inner.is_scalar() {
+                        format!(
+                            "parameter `{}` is an option of a scalar type, whose default is its missing value, `null`, or a value of the type; the function receives the missing value and decides what it means",
+                            q.name
+                        )
+                    } else {
+                        format!(
+                            "parameter `{}` is an option, whose one default is `null`, which the function receives",
+                            q.name
+                        )
+                    },
+                ),
+                Some(_) => {}
+            }
+            if q.description.trim().is_empty() {
+                self.report(
+                    "decided_description",
+                    &format!("{path}/description"),
+                    format!(
+                        "the default of parameter `{}` is decided by the function, and its description states the rule",
+                        q.name
+                    ),
+                );
+            }
+        }
+        if let (Some(FieldType::Option { inner }), Some(d)) = (&q.ty, &q.default)
+            && !inner.is_scalar()
+            && !matches!(**d, crate::tree::Tree::Null)
+        {
+            self.report(
+                "option_default",
+                &format!("{path}/default"),
+                format!(
+                    "parameter `{}` is an option of a type other than a scalar, whose one default is `null`",
+                    q.name
+                ),
+            );
         }
     }
 

@@ -544,20 +544,6 @@ fn unwrap_option(ft: &FieldType) -> &FieldType {
     }
 }
 
-pub(crate) fn is_scalar(ft: &FieldType) -> bool {
-    matches!(
-        ft,
-        FieldType::Logical
-            | FieldType::Integer(_)
-            | FieldType::Double(_)
-            | FieldType::Character(_)
-            | FieldType::Date
-            | FieldType::Posixct { .. }
-            | FieldType::PosixctOpen { .. }
-            | FieldType::CivilDatetime
-    )
-}
-
 /// The attributes an atomic vector of `ft` may carry.
 fn allowed_attributes(ft: &FieldType) -> &'static [fn() -> SEXP] {
     match ft {
@@ -1217,7 +1203,7 @@ impl<'a> Access<'a> for RView<'a> {
 
     fn is_null_of(self, inner: &FieldType) -> bool {
         match self {
-            RView::Whole(x) => is_null(x) || (is_scalar(inner) && missing_one(x, inner)),
+            RView::Whole(x) => is_null(x) || (inner.is_scalar() && missing_one(x, inner)),
             _ => self.is_absent(),
         }
     }
@@ -1396,14 +1382,14 @@ impl<'a> Access<'a> for RView<'a> {
             return none();
         }
         let allowed: &[fn() -> SEXP] = match ft {
-            _ if is_scalar(ft) => match self {
+            _ if ft.is_scalar() => match self {
                 RView::Whole(_) => allowed_attributes(ft),
                 _ => return none(),
             },
             FieldType::Raw if t == SEXPTYPE::RAWSXP => &[],
             FieldType::Vec { element, .. } => {
                 let inner = unwrap_option(element);
-                if is_scalar(inner) {
+                if inner.is_scalar() {
                     allowed_attributes(inner)
                 } else if t == SEXPTYPE::VECSXP {
                     &[]
@@ -1570,7 +1556,7 @@ impl<'a> Access<'a> for RView<'a> {
             return Err(Form::mismatch("a vector", self.found()));
         };
         let inner = unwrap_option(element);
-        if is_scalar(inner) {
+        if inner.is_scalar() {
             // A logical vector of `NA` alone is a vector of missing items of
             // any scalar type, which a type of no option refuses item by item.
             if !logical_na_alone(x) {
@@ -1870,7 +1856,7 @@ impl<'a> Access<'a> for RView<'a> {
         }
         if sexptype(x) != SEXPTYPE::VECSXP {
             let inner = unwrap_option(value);
-            if !is_scalar(inner) {
+            if !inner.is_scalar() {
                 return Err(r_type("a map of non-scalar values is a named list"));
             }
             // Values of `NA` alone are missing values of any scalar type.
@@ -2583,7 +2569,7 @@ pub(crate) fn build_metadata<'n, C: rtemis_r8::ir::Column>(
             Some(t) => {
                 // A column of `NA` alone is of the kind of a type that admits
                 // missing cells of a scalar type.
-                let missing = is_scalar(unwrap_option(&t)) && col.is_some_and(all_missing_logical);
+                let missing = unwrap_option(&t).is_scalar() && col.is_some_and(all_missing_logical);
                 let held = col.filter(|_| !missing).and_then(column_kind);
                 b.push_given(t, held, facts)
             }

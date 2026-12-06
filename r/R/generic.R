@@ -370,7 +370,7 @@ generic <- function(
   method <- list(
     name = name,
     description = description,
-    params = params_ir(p, dispatch, qname)
+    params = params_ir(p, dispatch, qname, "/methods/0/params")
   )
   method[["return_type"]] <- return_type_ir(return_type, self = TRUE)
   method[["rules"]] <- as_rules(rules)

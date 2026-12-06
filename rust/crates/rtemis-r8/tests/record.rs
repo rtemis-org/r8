@@ -493,6 +493,7 @@ fn sample_trait() -> TraitDef {
                         ty: None,
                         default: None,
                         host_default: None,
+                        decided_default: false,
                         compute: None,
                         description: "".into(),
                         columns_of: None,
@@ -506,6 +507,7 @@ fn sample_trait() -> TraitDef {
                             host: "r".into(),
                             text: "length(x)".into(),
                         }),
+                        decided_default: false,
                         compute: None,
                         description: "The other.".into(),
                         columns_of: Some("x".into()),
@@ -518,6 +520,7 @@ fn sample_trait() -> TraitDef {
                             &serde_json::json!(1.5),
                         ))),
                         host_default: None,
+                        decided_default: false,
                         compute: Some(
                             serde_json::from_value(json!({"length": [{"var": "x"}]})).unwrap(),
                         ),
@@ -656,7 +659,7 @@ fn sample_record() -> (Name, Vec<Entry>) {
             "params": [
                 {"name": "x", "type": {"kind": "vec", "element": {"kind": "double"}}},
                 {"name": "lo", "type": {"kind": "double"}, "default": 0},
-                {"name": "hi", "type": {"kind": "double"}, "host_default": {"host": "r", "text": "max(x)"}},
+                {"name": "hi", "type": {"kind": "double"}, "decided_default": true, "description": "The largest of `x`."},
                 "..."
             ],
             "return_type": {"kind": "vec", "element": {"kind": "double"}},

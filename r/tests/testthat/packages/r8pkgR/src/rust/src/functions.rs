@@ -28,13 +28,15 @@ pub fn tally(
     x: &[i32],
     label: &str,
     flags: Option<&[bool]>,
-    bytes: &[u8],
+    bytes: Option<&[u8]>,
     #[r8(name = "na.rm")] na_rm: bool,
     data: r8::Sexp,
-    k: i32,
+    k: Option<i32>,
     dots: r8::Dots,
 ) -> String {
     let sum: i64 = x.iter().map(|v| i64::from(*v)).sum();
+    let bytes = bytes.map_or(3, <[u8]>::len);
+    let k = k.unwrap_or_else(|| i32::try_from(x.len()).unwrap_or(i32::MAX));
     let flags = flags.map_or_else(
         || "none".to_string(),
         |f| f.iter().filter(|b| **b).count().to_string(),
@@ -45,8 +47,7 @@ pub fn tally(
         "an R value"
     };
     format!(
-        "{label}: sum {sum}, flags {flags}, bytes {}, na.rm {na_rm}, k {k}, {} more, data {data}",
-        bytes.len(),
+        "{label}: sum {sum}, flags {flags}, bytes {bytes}, na.rm {na_rm}, k {k}, {} more, data {data}",
         dots.len()
     )
 }

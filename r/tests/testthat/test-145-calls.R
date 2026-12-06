@@ -20,10 +20,17 @@ clip_of <- function(ns) {
         x = arg(type_vec(type_double()), description = "The values."),
         lo = arg(type_double(), 0, description = "The lower bound."),
         hi = arg(type_double()),
-        n = arg(type_integer(), length(x)),
+        n = arg(
+          type_integer(),
+          NULL,
+          description = "The count of `x`; its length where omitted."
+        ),
         w = arg(type_option(Range)),
         verbose = arg(type_logical(), FALSE, description = "Print progress.")
       ) {
+        if (is.null(n)) {
+          n <- length(x)
+        }
         list(call = sys.call(), value = pmin(pmax(x, lo), hi), n = n)
       },
       rules = list(order = rule(lo <= hi), count = rule(n >= 1L)),
@@ -80,8 +87,8 @@ test_that("r8to_json_schema() writes the schema of a function's arguments", {
       function(
         x = arg(type_vec(type_double()), description = "The values."),
         lo = arg(type_double(), 0),
-        n = arg(type_integer(), length(x)),
-        z = arg(type_option(type_double()), NULL)
+        n = arg(type_integer(), NULL, description = "The length of `x`."),
+        z = arg(type_option(type_double()), NA)
       ) {
         x
       },
@@ -97,7 +104,7 @@ test_that("r8to_json_schema() writes the schema of a function's arguments", {
   has('"additionalProperties":false')
   has('"description":"Thevalues."')
   has('"lo":{"type":"number","default":0}')
-  has('"x-r8":{"host_default":{"host":"r","text":"length(x)"}}')
+  has('"x-r8":{"decided_default":true}')
   has('"z":{"anyOf":[{"type":"number"},{"type":"null"}],"default":null}')
   dots <- declare_in("call2", {
     new_function("dots", function(x = arg(type_double()), ...) x)
@@ -130,7 +137,7 @@ test_that("r8check_call() reports every problem of a document", {
     )
   )
   # The rules, with a constant default of an omitted argument; a rule over an
-  # argument whose default is written in R is unchecked.
+  # argument whose value the function decides is unchecked.
   rules <- r8check_call(
     list(clip),
     doc_of("call3", '{"x": [1], "hi": -1, "w": null}')
@@ -204,30 +211,38 @@ test_that("r8call_from_json() runs a call that holds and raises one that does no
     ),
     class = "r8_error_value_problems_argument"
   )
+  expect_match(conditionMessage(e), "`w` is required.", fixed = TRUE)
+  expect_identical(e[["problems"]][["code"]], "missing_argument")
+  # A rule over an argument whose value the function decides holds where the
+  # call omits it, and the body decides the value.
+  out <- r8call_from_json(
+    list(clip),
+    doc_of("call4", '{"x": [], "hi": 1, "w": null}')
+  )
+  expect_identical(out[["n"]], 0L)
+  # null is the value null, which a parameter whose type is not type_option()
+  # refuses; the suggestion is to omit the argument.
+  e <- expect_error(
+    r8call_from_json(
+      list(clip),
+      doc_of("call4", '{"x": [1], "lo": null, "n": null, "hi": 1, "w": null}')
+    ),
+    class = "r8_error_value_problems_argument"
+  )
+  expect_identical(
+    e[["problems"]][["path"]],
+    c("/arguments/lo", "/arguments/n")
+  )
   expect_match(
     conditionMessage(e),
-    "`w` fails its declared type.",
+    "omit `lo` to take its default",
     fixed = TRUE
   )
-  expect_identical(e[["problems"]][["code"]], "missing_argument")
-  # A rule that the document could not decide is checked by the function.
-  e <- expect_error(
-    r8call_from_json(
-      list(clip),
-      doc_of("call4", '{"x": [], "hi": 1, "w": null}')
-    ),
-    class = "r8_error_value_problems_argument"
+  expect_match(
+    conditionMessage(e),
+    "omit `n`, whose value the function decides",
+    fixed = TRUE
   )
-  expect_match(conditionMessage(e), "count", fixed = TRUE)
-  # null is NULL: a parameter with a default that is not type_option() refuses it.
-  e <- expect_error(
-    r8call_from_json(
-      list(clip),
-      doc_of("call4", '{"x": [1], "lo": null, "hi": 1, "w": null}')
-    ),
-    class = "r8_error_value_problems_argument"
-  )
-  expect_identical(e[["problems"]][["path"]], "/arguments/lo")
 })
 
 test_that("r8call_to_json() writes a document that reads back", {

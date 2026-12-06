@@ -56,7 +56,9 @@ pub struct ValueError {
     pub problem: Option<crate::problem::Problem>,
     /// The value found: bounded in size, and withheld for a `sensitive` field.
     pub found: Option<crate::rules::Shown>,
-    /// The nearest allowed name or value.
+    /// The nearest allowed name or value; for `missing_value` at an argument
+    /// of a document of a call, the suggestion to omit the argument
+    /// (`call::read_call()`).
     pub suggestion: Option<String>,
     /// The kind of the value that a constraint of a scalar type holds, as the
     /// noun phrase of what a message expects (`an integer`, `a number`, `a

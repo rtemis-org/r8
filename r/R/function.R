@@ -26,8 +26,9 @@
 #'
 #' @section Rules:
 #' `rules` hold over the typed parameters, which a rule reads by name: `rule(lo <=
-#' hi)`. They are checked once each argument satisfies its type. A rule that reads an
-#' optional parameter holds where its argument is `NULL`.
+#' hi)`. They are checked once each argument satisfies its type. A rule that reads a
+#' parameter holds where its argument is `NULL`, as a default that the function
+#' decides gives it, or the missing value of an option.
 #'
 #' @section Typed and untyped parameters:
 #' With `typed = "mixed"`, a parameter may have no type, and the function may take
@@ -40,9 +41,11 @@
 #' listed in `functions` of the package's `r8::exports!`. The declaration stays
 #' the function's: its parameters, types, defaults, descriptions, rules, return
 #' type, help page, and [r8to_json_schema()]. Each call checks and converts the
-#' arguments, evaluates every parameter, a default written in R included, and
-#' passes the values to the Rust function in the order of the parameters, `...`
-#' as a list; the result is checked as an R body's is. An error that the Rust
+#' arguments, evaluates every parameter, the default of an untyped parameter
+#' written in R included, and passes the values to the Rust function in the
+#' order of the parameters, `...` as a list, and `NULL` of a default that the
+#' function decides as `None` of its `Option<T>`; the result is checked as an R
+#' body's is. An error that the Rust
 #' function returns is an `r8_compiled_error`. When the package loads, R8
 #' compares the Rust function's signature with the declaration
 #' ([r8rust_signature()] writes it).
@@ -122,7 +125,7 @@ new_function <- function(
     name = name,
     description = description,
     params = if (length(p[["names"]]) > 0L) {
-      params_ir(p, character(), qname)
+      params_ir(p, character(), qname, "/params")
     } else {
       list()
     }

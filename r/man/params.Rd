@@ -28,18 +28,19 @@ default is the expression.
 their own.
 }
 
-A default is evaluated at each call that omits the argument, in the
-generic's frame, where the other parameters are visible, and then in the
-environment that calls \code{params()}; nothing but the types is evaluated when
-\code{params()} runs. A constant default, such as \code{1L}, \code{"a"}, or \code{c(1, 2)}, of
-a typed parameter is checked against its type at the declaration and
-belongs to the declaration that other languages read; a call from another
-language supplies an argument whose default is any other R expression.
+The default of a parameter without a type is evaluated at each call that
+omits the argument, in the generic's frame, where the other parameters are
+visible, and then in the environment that calls \code{params()}; nothing but the
+types is evaluated when \code{params()} runs, and a call from another language
+supplies the argument. A typed parameter's default is a constant, such as
+\code{1L}, \code{"a"}, or \code{c(1, 2)}, checked against its type at the declaration,
+\code{NA} at an option of a scalar type, or \code{NULL}, and belongs to the
+declaration that other languages read (\code{\link[=arg]{arg()}}, Defaults).
 }
 \examples{
 params(x)
 params(x, y, n = arg(type_integer(min = 1L), 10L), "...")
-params(x, n = arg(type_integer(), length(x)))
+params(x, n = length(x))
 
 }
 \seealso{

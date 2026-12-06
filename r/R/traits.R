@@ -1127,7 +1127,12 @@ build_trait <- function(
     method_ir <- list(
       name = m,
       description = tm[["description"]],
-      params = params_ir(p, dispatch, paste0(qname, "@", m))
+      params = params_ir(
+        p,
+        dispatch,
+        paste0(qname, "@", m),
+        paste0("/methods/", length(methods_ir), "/params")
+      )
     )
     method_ir[["return_type"]] <- tm[["return_type"]]
     method_ir[["rules"]] <- tm[["rules"]]

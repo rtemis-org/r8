@@ -52,9 +52,6 @@ signature_abort <- function(key, ...) {
 # %% argument_abort ----
 #' Signal the problems of a call's arguments
 #'
-#' Names an argument that the call omitted by its default: "`n`, its default
-#' `length(x)`".
-#'
 #' @param key Character: `"Trait|method"`, or a function's qualified name.
 #' @param res The problems, of class `r8_problems`, with `suggestions`, the
 #'   closing lines of the record.
@@ -67,48 +64,6 @@ signature_abort <- function(key, ...) {
 argument_abort <- function(key, res, env) {
   errors <- res[["errors"]]
   params <- sub("^/([^/]*).*$", "\\1", errors[["path"]])
-  frame <- Position(
-    function(f) identical(f, env),
-    sys.frames(),
-    right = TRUE
-  )
-  fmls <- if (!is.na(frame)) formals(sys.function(frame))
-  for (i in seq_along(params)) {
-    p <- params[[i]]
-    # A rule over several parameters has no parameter of its own.
-    if (
-      !nzchar(p) ||
-        !p %in% names(fmls) ||
-        is.null(fmls) ||
-        !eval(as.call(list(quote(missing), as.name(p))), env) ||
-        identical(fmls[[p]], quote(expr = ))
-    ) {
-      next
-    }
-    if (!is.null(errors[["subject"]])) {
-      errors[["subject"]][[i]] <- paste0(
-        errors[["subject"]][[i]],
-        ", its default `",
-        deparse1(fmls[[p]]),
-        "`"
-      )
-    }
-    where <- paste0("`", errors[["where"]][[i]], "`")
-    if (startsWith(errors[["message"]][[i]], where)) {
-      errors[["message"]][[i]] <- paste0(
-        where,
-        if (identical(errors[["where"]][[i]], p)) ", its" else ", of its",
-        " default `",
-        deparse1(fmls[[p]]),
-        "`,",
-        substr(
-          errors[["message"]][[i]],
-          nchar(where) + 1L,
-          nchar(errors[["message"]][[i]])
-        )
-      )
-    }
-  }
   inputs <- mget(
     unique(params[nzchar(params)]),
     envir = env,

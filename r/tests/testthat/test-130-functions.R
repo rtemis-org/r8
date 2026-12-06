@@ -40,20 +40,29 @@ test_that("a typed function checks and converts its arguments", {
   })
   expect_identical(converted(n_of(2)), 2L)
   expect_error(n_of(0L), class = "r8_error_value_problems_argument")
-  # A default is named where it fails.
+  # A default that the function decides is `NULL` in the body.
   first <- declare_in("fn1", {
     new_function(
       "first",
       function(
         x = arg(type_vec(type_double())),
-        n = arg(type_integer(min = 1L), length(x))
+        n = arg(
+          type_integer(min = 1L),
+          NULL,
+          description = "The elements to keep; all of `x` where omitted."
+        )
       ) {
+        if (is.null(n)) {
+          n <- length(x)
+        }
         x[seq_len(n)]
       }
     )
   })
   expect_identical(first(c(3, 4)), c(3, 4))
-  expect_error(first(numeric()), class = "r8_error_value_problems_argument")
+  expect_identical(first(c(3, 4), NULL), c(3, 4))
+  expect_identical(first(c(3, 4), 1L), 3)
+  expect_error(first(c(3, 4), 0L), class = "r8_error_value_problems_argument")
 })
 
 test_that("the body runs in the function's own frame", {
@@ -333,7 +342,7 @@ test_that("rules hold over the typed parameters", {
       function(
         lo = arg(type_double()),
         hi = arg(type_double()),
-        w = arg(type_option(type_double()), NULL)
+        w = arg(type_option(type_double()), NA)
       ) {
         hi - lo
       },
@@ -572,19 +581,16 @@ test_that("a return() inside local() or evalq() returns from that call", {
   expect_identical(f(1), 3)
 })
 
-test_that("a default that its type converts is not missing in the body", {
-  # Binding the converted value clears R's missing flag of the parameter.
-  f <- declare_in("fn_missing", {
-    new_function(
-      "f",
-      function(n = arg(type_integer(), length(letters) / 2)) missing(n)
-    )
-  })
-  expect_false(converted(f()))
+test_that("an argument given as NULL is not missing in the body", {
+  # A call that omits the argument leaves R's missing flag of the parameter;
+  # `NULL` given takes the default, which the call binds.
   g <- declare_in("fn_missing", {
-    new_function("g", function(n = arg(type_integer(), 3L)) missing(n))
+    new_function("g", function(n = arg(type_integer(), 3L)) {
+      list(n = n, missing = missing(n))
+    })
   })
-  expect_true(g())
+  expect_identical(g(), list(n = 3L, missing = TRUE))
+  expect_identical(g(NULL), list(n = 3L, missing = FALSE))
 })
 
 test_that("a body of rust() is the whole body, in a package", {
@@ -784,7 +790,7 @@ test_that("the reader of parameters reads every form of a parameter", {
       description = "The columns.",
       columns_of = "x"
     ),
-    k = arg(type_option(type_integer(min = 1L)), NULL),
+    k = arg(type_option(type_integer(min = 1L)), NA),
     v = arg(type_double(), 0.5),
     w = c(1L, -2L),
     ...,
@@ -798,7 +804,7 @@ test_that("the reader of parameters reads every form of a parameter", {
   expect_identical(p$columns_of[[2L]], "x")
   expect_identical(
     p$texts,
-    c("", "", "NULL", "0.5", "c(1L, -2L)", "", "length(x)", "\"a\"")
+    c("", "", "NA", "0.5", "c(1L, -2L)", "", "length(x)", "\"a\"")
   )
   expect_identical(p$constants[[5L]], list(c(1L, -2L)))
   expect_null(p$constants[[7L]])

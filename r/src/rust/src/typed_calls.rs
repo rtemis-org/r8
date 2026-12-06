@@ -519,7 +519,7 @@ impl RFunctions<'_> {
         for (p, a) in args {
             let v = match a {
                 // The closure evaluates the default it declares.
-                Argument::Default(_) => continue,
+                Argument::Default(_) | Argument::Decided => continue,
                 Argument::Column { name, rows } => {
                     let x = rows_of(self.column(name)?, rows)?;
                     unsafe { Robj::from_sexp(x) }
@@ -643,6 +643,8 @@ impl RFunctions<'_> {
                     unsafe { SET_VECTOR_ELT(fixed, i as R_xlen_t, v.get()) };
                     Given::Fixed
                 }
+                // The list holds `NULL`, which the body receives.
+                Argument::Decided => Given::Fixed,
                 Argument::Default(d) => {
                     let Some(ty) = def.params[i].ty() else {
                         return Ok(Native::Absent);

@@ -409,7 +409,7 @@ fn r8_missing_formal(r#type: Robj) -> Result<Robj> {
     let ty: rtemis_r8::ir::FieldType = crate::irde::from_r(unsafe { r#type.get() })
         .map_err(|e| fail(format!("the field type does not read: {e}")))?;
     Ok(match &ty {
-        rtemis_r8::ir::FieldType::Option { inner, .. } if crate::rview::is_scalar(inner) => {
+        rtemis_r8::ir::FieldType::Option { inner, .. } if inner.is_scalar() => {
             crate::construct::missing_formal(inner)
         }
         _ => ().into(),

@@ -385,8 +385,7 @@ impl Encoder<'_> {
                 // R's form of `null`: `NULL`, and `NA` at one value of a
                 // scalar type.
                 if x.is_null()
-                    || (crate::rview::is_scalar(inner)
-                        && crate::rview::missing_one(unsafe { x.get() }, inner))
+                    || (inner.is_scalar() && crate::rview::missing_one(unsafe { x.get() }, inner))
                 {
                     Value::Null
                 } else {
@@ -416,7 +415,7 @@ impl Encoder<'_> {
             }
             FieldType::Vec { element, .. } => {
                 let (inner, _) = unwrap_option(element);
-                if is_scalar(inner) {
+                if inner.is_scalar() {
                     let allowed: &[&str] = match inner {
                         FieldType::Date | FieldType::CivilDatetime => &["class"],
                         FieldType::Posixct { .. } | FieldType::PosixctOpen { .. } => {
@@ -484,7 +483,7 @@ impl Encoder<'_> {
                         .collect(),
                     None => {
                         let (inner, _) = unwrap_option(value);
-                        if !is_scalar(inner) {
+                        if !inner.is_scalar() {
                             return self.err(
                                 "r_type",
                                 path,
@@ -1014,20 +1013,6 @@ fn present_numbers(x: &Robj) -> Option<Vec<Option<f64>>> {
     }
 }
 
-fn is_scalar(ft: &FieldType) -> bool {
-    matches!(
-        ft,
-        FieldType::Logical
-            | FieldType::Integer(_)
-            | FieldType::Double(_)
-            | FieldType::Character(_)
-            | FieldType::Date
-            | FieldType::Posixct { .. }
-            | FieldType::PosixctOpen { .. }
-            | FieldType::CivilDatetime
-    )
-}
-
 /// The column type of an extra column of an open table.
 fn infer_column(col: &Robj) -> Option<FieldType> {
     crate::rview::infer_column(unsafe { col.get() })
@@ -1182,7 +1167,7 @@ impl Decoder<'_> {
             }
             FieldType::Vec { element, .. } => {
                 let (inner, _) = unwrap_option(element);
-                if is_scalar(inner) {
+                if inner.is_scalar() {
                     self.sequence(v, element)
                 } else {
                     let values = items(v)
@@ -1204,7 +1189,7 @@ impl Decoder<'_> {
                         .unzip(),
                 };
                 let (inner, _) = unwrap_option(value);
-                let mut r = if is_scalar(inner) && matches!(ft, FieldType::BtreeMap { .. }) {
+                let mut r = if inner.is_scalar() && matches!(ft, FieldType::BtreeMap { .. }) {
                     self.atomic(values.iter().copied(), value)?
                 } else {
                     let out = values

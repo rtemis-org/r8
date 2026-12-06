@@ -35,18 +35,19 @@ test_that("params() reads names, types, defaults, and dots", {
   ))
 })
 
-test_that("the IR of typed parameters holds types, JSON defaults, and host defaults", {
+test_that("the IR of parameters holds types, constant, decided, and host defaults", {
   g <- declare_in("par1", {
     generic(
       "fit",
       params(
         x,
         tol = arg(type_double(min = 0), 1e-3),
-        n = arg(type_integer(), length(x)),
+        n = arg(type_integer(), NULL, description = "The length of `x`."),
         ids = arg(type_vec(type_integer()), c(1L, -2L)),
         weights = arg(type_option(type_vec(type_double())), NULL),
         label = arg(type_option(type_character())),
         seed = 1L,
+        gain = arg(type_option(type_double()), NA),
         "..."
       )
     )
@@ -55,14 +56,18 @@ test_that("the IR of typed parameters holds types, JSON defaults, and host defau
   expect_identical(ir[[1L]], "x")
   expect_identical(ir[[2L]][["type"]][["min"]], 0)
   expect_identical(ir[[2L]][["default"]], 0.001)
-  expect_identical(
-    ir[[3L]][["host_default"]],
-    list(host = "r", text = "length(x)")
-  )
+  # `NULL` at a type that holds no `NULL`: the function decides the value.
+  expect_true(ir[[3L]][["decided_default"]])
+  expect_identical(ir[[3L]][["description"]], "The length of `x`.")
+  expect_false(any(c("default", "host_default") %in% names(ir[[3L]])))
   expect_identical(ir[[4L]][["default"]], list(1L, -2L))
-  # A `NULL` default is a member of the IR; a required parameter has none.
+  # The default `null` of an option is a member of the IR, written `NULL` for
+  # an option of a vector and `NA` for an option of a scalar; a required
+  # parameter has none.
   expect_true("default" %in% names(ir[[5L]]))
   expect_null(ir[[5L]][["default"]])
+  expect_true("default" %in% names(ir[[8L]]))
+  expect_null(ir[[8L]][["default"]])
   expect_false("default" %in% names(ir[[6L]]))
   expect_identical(
     ir[[7L]],
@@ -71,8 +76,9 @@ test_that("the IR of typed parameters holds types, JSON defaults, and host defau
       host_default = list(host = "r", text = "1L")
     )
   )
-  expect_identical(ir[[8L]], "...")
-  # A constant default is the formal's value; any other stays an expression.
+  expect_identical(ir[[9L]], "...")
+  # A constant default is the formal's value, the missing value of an option
+  # of a scalar in its stored form; an untyped default stays an expression.
   expect_identical(
     formals(g)[["ids"]],
     c(1L, -2L)
@@ -83,11 +89,12 @@ test_that("the IR of typed parameters holds types, JSON defaults, and host defau
     as.pairlist(alist(
       x = ,
       tol = 1e-3,
-      n = length(x),
+      n = NULL,
       ids = ids_value,
       weights = NULL,
       label = ,
       seed = 1L,
+      gain = NA_real_,
       ... =
     ))
   )
@@ -104,12 +111,12 @@ test_that("arg() is the one declaration of a typed parameter", {
   p <- params(
     x,
     a = arg(type_vec(type_double()), c(1, 2)),
-    b = arg(type_option(type_integer()), NULL)
+    b = arg(type_option(type_integer()), NA)
   )
   expect_identical(p[["types"]][[2L]], type_vec(type_double()))
   expect_identical(p[["formals"]][["a"]], c(1, 2))
   expect_identical(p[["types"]][[3L]], type_option(type_integer()))
-  expect_null(p[["formals"]][["b"]])
+  expect_identical(p[["formals"]][["b"]], NA)
 })
 
 test_that("arg() is recognized as a function, under any name", {
@@ -227,39 +234,83 @@ test_that("a constant default is checked against its type at the declaration", {
     generic("f1", params(x, n = arg(type_integer(min = 0L), -1L))),
     "declaration_failed"
   )
+  # A default that the function decides states its rule in a description.
   refused(
     generic("f1", params(x, n = arg(type_integer(), NULL))),
     "declaration_failed"
   )
-  refused(
-    generic("f1", params(x, n = arg(type_option(type_integer()), NA))),
+  # The missing value of an option of a scalar is `NA`. The problem is at the
+  # parameter's path in the IR of the declaration.
+  e <- refused(
+    generic("f1", params(x, n = arg(type_option(type_integer()), NULL))),
     "declaration_failed"
+  )
+  expect_match(
+    conditionMessage(e),
+    "[default_null at /methods/0/params/1/default]",
+    fixed = TRUE
+  )
+  e <- refused(
+    new_trait(
+      "T1",
+      methods = list(
+        a = trait_method(params(x)),
+        b = trait_method(params(x, n = arg(type_option(type_double()), NULL)))
+      )
+    ),
+    "declaration_failed"
+  )
+  expect_match(
+    conditionMessage(e),
+    "[default_null at /methods/1/params/1/default]",
+    fixed = TRUE
+  )
+  e <- refused(
+    new_function(
+      "f3",
+      function(n = arg(type_option(type_double()), NULL)) n
+    ),
+    "declaration_failed"
+  )
+  expect_match(
+    conditionMessage(e),
+    "[default_null at /params/0/default]",
+    fixed = TRUE
   )
   # An R value of the type: the JSON form of a date is not a Date.
   refused(
     generic("f1", params(x, d = arg(type_date(), "2026-01-01"))),
     "declaration_failed"
   )
+  # A typed default is a value, not an expression of R.
+  e <- refused(
+    generic("f1", params(x, d = arg(type_date(), as.Date("2026-01-01")))),
+    "declaration_failed"
+  )
+  expect_match(
+    conditionMessage(e),
+    "if (is.null(d)) d <- as.Date(\"2026-01-01\")",
+    fixed = TRUE
+  )
   g <- declare_in("par4", {
     generic(
       "f2",
       params(
         x,
-        d = arg(type_date(), as.Date("2026-01-01")),
         w = arg(type_double(infinite = TRUE), -Inf),
         v = arg(type_vec(type_option(type_double())), c(1, NA)),
-        h = arg(host_class("function"), NULL)
+        h = arg(
+          host_class("function"),
+          NULL,
+          description = "The function to apply; `identity` where omitted."
+        )
       )
     )
   })
   ir <- method_ir(g)[["params"]]
-  expect_identical(
-    ir[[2L]][["host_default"]][["text"]],
-    "as.Date(\"2026-01-01\")"
-  )
-  expect_identical(ir[[3L]][["default"]], "-Infinity")
-  expect_identical(ir[[4L]][["default"]], list(1L, NULL))
-  expect_identical(ir[[5L]][["host_default"]][["text"]], "NULL")
+  expect_identical(ir[[2L]][["default"]], "-Infinity")
+  expect_identical(ir[[3L]][["default"]], list(1L, NULL))
+  expect_true(ir[[4L]][["decided_default"]])
 })
 
 test_that("arg() outside a declaration is R's own default or missing argument", {
@@ -274,8 +325,8 @@ test_that("arg() outside a declaration is R's own default or missing argument", 
   expect_error(f(), "argument \"x\" is missing, with no default")
   cond <- tryCatch(f(), error = identity)
   expect_identical(conditionCall(cond), quote(f()))
-  g <- function(x, w = arg(type_option(type_double()), NULL)) w
-  expect_null(g(1))
+  g <- function(x, w = arg(type_option(type_double()), NA)) w
+  expect_identical(g(1), NA)
   expect_error(arg(type_double()), class = "r8_error_arg_default_arg_and_its")
 })
 

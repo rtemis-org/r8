@@ -559,7 +559,7 @@ pub(crate) fn missing_formal(inner: &FieldType) -> Robj {
 /// `ft` is an option of a scalar type, and `NULL` otherwise.
 pub(crate) fn null_of(ft: &FieldType) -> Robj {
     match ft {
-        FieldType::Option { inner, .. } if is_scalar(inner) => missing_value(inner),
+        FieldType::Option { inner, .. } if inner.is_scalar() => missing_value(inner),
         _ => ().into(),
     }
 }
@@ -570,7 +570,7 @@ pub(crate) fn null_of(ft: &FieldType) -> Robj {
 pub(crate) fn normalize(x: SEXP, ft: &FieldType, lookup: &dyn TypeLookup) -> Result<Option<Robj>> {
     if is_null(x) {
         return Ok(match ft {
-            FieldType::Option { inner, .. } if is_scalar(inner) => Some(missing_value(inner)),
+            FieldType::Option { inner, .. } if inner.is_scalar() => Some(missing_value(inner)),
             _ => None,
         });
     }
@@ -591,7 +591,7 @@ pub(crate) fn normalize(x: SEXP, ft: &FieldType, lookup: &dyn TypeLookup) -> Res
         | FieldType::Subtype { .. } => None,
         FieldType::Vec { element, .. } => {
             let inner = unwrap_option(element);
-            if is_scalar(inner) {
+            if inner.is_scalar() {
                 atomic(x, inner, false)
             } else {
                 list_items(x, element, lookup)?
@@ -738,7 +738,7 @@ fn map(x: SEXP, value: &FieldType, ordered: bool, lookup: &dyn TypeLookup) -> Re
     }
     let sorted = order.iter().enumerate().all(|(i, &k)| i == k);
     let inner = unwrap_option(value);
-    let atomic_store = !ordered && is_scalar(inner);
+    let atomic_store = !ordered && inner.is_scalar();
     let input_list = sexptype(x) == SEXPTYPE::VECSXP;
     let sorted_keys: Vec<&str> = order.iter().map(|&k| keys[k].as_str()).collect();
     if atomic_store {

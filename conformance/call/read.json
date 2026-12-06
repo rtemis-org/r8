@@ -69,10 +69,8 @@
             "type": {
               "kind": "integer"
             },
-            "host_default": {
-              "host": "r",
-              "text": "length(x)"
-            }
+            "decided_default": true,
+            "description": "The length of `x`."
           },
           {
             "name": "w",
@@ -140,7 +138,7 @@
   "cases": [
     {
       "id": "valid",
-      "description": "A call with the required arguments; the rule over an argument whose default is written in R is unchecked.",
+      "description": "A call with the required arguments; the rule over an argument whose value the function decides is unchecked.",
       "op": "call",
       "type": "ns::clip",
       "input": {
@@ -280,7 +278,7 @@
     },
     {
       "id": "null-with-default",
-      "description": "null for a parameter with a default that is not option() is a value, not an omitted argument.",
+      "description": "null for a parameter that is not option() is the value null, which its type refuses, at a constant default and at a default that the function decides; a document omits the argument to take its default.",
       "op": "call",
       "type": "ns::clip",
       "input": {
@@ -291,7 +289,8 @@
           ],
           "lo": null,
           "hi": 1,
-          "w": null
+          "w": null,
+          "n": null
         }
       },
       "expect": {
@@ -299,6 +298,10 @@
           {
             "code": "missing_value",
             "path": "/arguments/lo"
+          },
+          {
+            "code": "missing_value",
+            "path": "/arguments/n"
           }
         ]
       }

@@ -167,6 +167,9 @@ pub enum Argument<'c> {
     Constant(&'c Logic),
     /// The parameter's default, which the expression omits.
     Default(&'c Tree),
+    /// The parameter's default that the function decides, which the
+    /// expression omits: the function receives the host's null.
+    Decided,
 }
 
 /// The value of a call of a typed function: one value of its return type.

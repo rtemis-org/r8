@@ -183,7 +183,12 @@ impl Item {
         let whole = written(seg, s).unwrap_or_else(|| "the value".to_string());
         match problem {
             Problem::Required => {
-                item.expected = format!("the field {whole}");
+                let what = if e.code == "missing_argument" {
+                    "the argument"
+                } else {
+                    "the field"
+                };
+                item.expected = format!("{what} {whole}");
                 item.received = Some(format!("no {whole}"));
             }
             Problem::UnknownField { of, names } => {
@@ -570,14 +575,16 @@ pub fn headline(what: Option<&str>, label: &str, from: Option<&str>, items: &[It
 
 /// The headline of the problems `items` of a call's arguments, which names the
 /// arguments and the kind of the problem, not the function: `` `n_threads`
-/// fails its declared type. ``, `` `n` violates a rule. ``, `` `rownames_to`
-/// and `drop_rownames` violate a cross-argument rule. ``, `The call has 2 type
-/// failures.`, and `The call has 3 problems: 1 type failure, 1 rule
-/// violation, and 1 cross-argument rule violation.`
+/// fails its declared type. ``, `` `n` is required. `` for a missing argument,
+/// `` `n` violates a rule. ``, `` `rownames_to` and `drop_rownames` violate a
+/// cross-argument rule. ``, `The call has 2 type failures.`, and `The call has
+/// 3 problems: 1 type failure, 1 missing argument, and 1 rule violation.`
 pub fn arguments_headline(items: &[Item], s: &dyn Syntax) -> String {
     let n = items.len();
+    let missing = |i: &Item| i.code == "missing_argument";
     if let [i] = items {
         return match i.kind() {
+            ProblemKind::Type if missing(i) => format!("{} is required.", i.subject),
             ProblemKind::Type => format!("{} fails its declared type.", i.subject),
             ProblemKind::InvalidRule => format!("{} fails its check.", i.subject),
             ProblemKind::Rule => match i.reads.first() {
@@ -590,10 +597,14 @@ pub fn arguments_headline(items: &[Item], s: &dyn Syntax) -> String {
             }
         };
     }
-    let types = items.iter().filter(|i| !is_rule(i)).count();
+    let types = items.iter().filter(|i| !is_rule(i) && !missing(i)).count();
+    let absent = items.iter().filter(|i| missing(i)).count();
     let mut parts = Vec::new();
     if types > 0 {
         parts.push(counted(types, "type failure", "type failures"));
+    }
+    if absent > 0 {
+        parts.push(counted(absent, "missing argument", "missing arguments"));
     }
     parts.extend(rule_parts(items, "argument"));
     if parts.len() > 1 {

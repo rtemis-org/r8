@@ -257,7 +257,9 @@ pub(crate) fn is_time(expected: Option<&str>) -> bool {
 }
 
 /// The suggestion of each of a value's problems that the R object given for
-/// its field decides, the lossless conversion of a common R mistake:
+/// its field decides, the lossless conversion of a common R mistake, or that
+/// the problem carries, the omission of a `null` argument of a document of a
+/// call:
 /// `type_option()` in the type for `NA` at one value or in an element,
 /// `as.ordered()` or
 /// `factor(x, ordered = FALSE)` for a factor of the other ordered flag,
@@ -278,7 +280,7 @@ pub(crate) fn is_time(expected: Option<&str>) -> bool {
 /// list of date-times in several zones given for a map of open date-times.
 ///
 /// @param errors List: The problems, with `code`, `where` (the path in R),
-///   `message`, and `expected`.
+///   `message`, `expected`, and `suggestion`.
 /// @param inputs Optional named list: The R objects given for the fields;
 ///   `NULL` gives the suggestions that a problem's code decides alone.
 /// @param table Logical: Whether the fields are the columns of a table.
@@ -313,7 +315,7 @@ fn r8_input_hints(
             .unwrap_or_default()
     };
     let (codes, wheres, messages) = (column("code"), column("where"), column("message"));
-    let expected = column("expected");
+    let (expected, own) = (column("expected"), column("suggestion"));
     let paths = column("path");
     let removals = column("removal");
     let levels = column("levels");
@@ -337,6 +339,11 @@ fn r8_input_hints(
         // given: `NA` is the missing value of one value, an element, and a
         // cell alike, which `type_option()` of the scalar type admits.
         match code {
+            // A `null` argument of a document of a call: the core's suggestion
+            // to omit it (`rtemis_r8::call::read_call()`).
+            "missing_value" if own.get(i).is_some_and(Option::is_some) => {
+                return own[i].clone();
+            }
             "nan_value" | "na_value" | "missing_value" if own_type => return None,
             // The NaN of a date or a date-time, whose missing value is `NA`
             // at one value and in a cell alike.

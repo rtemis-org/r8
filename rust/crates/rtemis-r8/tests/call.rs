@@ -35,11 +35,12 @@ fn the_schema_of_arguments_states_each_parameter() {
     let p = &s["properties"];
     assert_eq!(p["x"]["description"], "The values.");
     assert_eq!(p["lo"]["default"], 0);
+    // A default that the function decides: no `default`, its rule in the
+    // description, the annotation, and a type that admits no null.
     assert!(p["n"].get("default").is_none());
-    assert_eq!(
-        p["n"]["x-r8"]["host_default"],
-        json!({"host": "r", "text": "length(x)"})
-    );
+    assert_eq!(p["n"]["description"], "The length of `x`.");
+    assert_eq!(p["n"]["x-r8"]["decided_default"], true);
+    assert_eq!(p["n"]["type"], "integer");
     assert_eq!(
         p["w"],
         json!({"anyOf": [{"$ref": "#/$defs/ns::Range"}, {"type": "null"}]})
@@ -62,5 +63,44 @@ fn a_function_without_a_document_form_has_no_schema() {
         arguments_schema(&q("ns::none"), &docs, false)
             .unwrap_err()
             .is_empty()
+    );
+}
+
+#[test]
+fn null_at_a_parameter_of_no_option_suggests_omitting_it() {
+    let docs = suite();
+    let mut cache = rtemis_r8::validate::RuleCache::new();
+    let text = json!({
+        "$function": "ns::clip",
+        "arguments": {"x": [1], "lo": null, "hi": null, "n": null, "w": null}
+    })
+    .to_string();
+    let errors =
+        rtemis_r8::call::read_call(&text, &[q("ns::clip")], &docs, &mut cache).unwrap_err();
+    let suggestion = |path: &str| {
+        errors
+            .iter()
+            .find(|e| e.path == path)
+            .map(|e| (e.code, e.suggestion.clone()))
+            .unwrap()
+    };
+    assert_eq!(
+        suggestion("/arguments/lo"),
+        (
+            "missing_value",
+            Some("omit `lo` to take its default".to_string())
+        )
+    );
+    assert_eq!(
+        suggestion("/arguments/n"),
+        (
+            "missing_value",
+            Some("omit `n`, whose value the function decides".to_string())
+        )
+    );
+    // A required parameter keeps the suggestion of its type.
+    assert_ne!(
+        suggestion("/arguments/hi").1,
+        Some("omit `hi` to take its default".to_string())
     );
 }

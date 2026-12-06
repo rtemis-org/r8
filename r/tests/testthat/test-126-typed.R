@@ -52,7 +52,6 @@ test_that("a typed argument is checked and converted as in construction", {
   refused(f(a, n = -1), "value_problems_argument")
   refused(f(a, n = 1.5), "value_problems_argument")
   refused(f(a, n = NA), "value_problems_argument")
-  refused(f(a, n = NULL), "value_problems_argument")
   refused(f(a, n = 1:2), "value_problems_argument")
   refused(f(a, n = c(a = 1L)), "value_problems_argument")
   refused(f(a, n = "1"), "value_problems_argument")
@@ -112,38 +111,65 @@ test_that("every problem of every argument is in one condition", {
   )
 })
 
-test_that("a default that fails is named by its expression", {
-  f <- declare_in("ty3", {
-    A <- new_struct("A", fields = list(v = type_vec(type_double())))
+test_that("NULL is no argument where the type holds no NULL", {
+  t <- declare_in("ty3", {
+    A <- new_struct("A")
     f <- generic(
       "f",
       params(
         x,
-        n = arg(type_integer(min = 1L), length(x$v)),
-        w = arg(type_vec(type_double(min = 0)), x$v - 1)
-      )
+        n = arg(type_integer(min = 1L), 2L),
+        gain = arg(type_option(type_double()), NA),
+        mtry = arg(
+          type_integer(min = 1L),
+          NULL,
+          description = "The variables tried at each split; `n` where omitted."
+        ),
+        w = arg(type_option(type_vec(type_double())), NULL),
+        k = arg(type_integer())
+      ),
+      rules = list(rule(mtry <= 10L))
     )
-    implement(f, A) <- function(x, n, w) n
-    list(f = f, A = A)
+    implement(f, A) <- function(x, n, gain, mtry, w, k) {
+      list(n = n, gain = gain, mtry = mtry, w = w)
+    }
+    list(f = f, a = A())
   })
-  A <- f[["A"]]
-  f <- f[["f"]]
-  expect_identical(f(A(v = c(1, 2))), 2L)
-  expect_match(
-    message_of(f(A(v = numeric()))),
-    "`n`, its default `length(x$v)` [below_min]\n    Expected:   an integer at least 1\n    Received:   0",
-    fixed = TRUE
+  f <- t[["f"]]
+  a <- t[["a"]]
+  # Omitted or `NULL`: a constant default, the missing value of an option of
+  # a scalar, `NULL` for a default that the function decides, and `NULL` for
+  # an option of a vector.
+  out <- list(n = 2L, gain = NA_real_, mtry = NULL, w = NULL)
+  expect_identical(f(a, k = 1L), out)
+  expect_identical(f(a, NULL, NULL, NULL, NULL, k = 1L), out)
+  expect_identical(f(a, gain = NA, k = 1L)[["gain"]], NA_real_)
+  # A value is checked by its type and the rules; the missing value is no
+  # value of a type that is not an option.
+  expect_identical(f(a, mtry = 3L, k = 1L)[["mtry"]], 3L)
+  expect_error(
+    f(a, mtry = 11L, k = 1L),
+    class = "r8_error_value_problems_argument"
   )
-  expect_match(
-    message_of(f(A(v = c(1, 0)))),
-    "`w`, its default `x$v - 1`: 1 value at `w[[2]]` [below_min]\n    Expected:   a number at least 0\n    Received:   -1",
-    fixed = TRUE
+  e <- expect_error(
+    f(a, mtry = NA_integer_, k = 1L),
+    class = "r8_error_value_problems_argument"
   )
-  # An argument given is named alone.
-  expect_match(
-    message_of(f(A(v = c(1, 2)), n = 0L)),
-    "  `n` [below_min]\n    Expected:   an integer at least 1\n    Received:   0",
-    fixed = TRUE
+  expect_identical(e[["problems"]][["code"]], "na_value")
+  # A required parameter given `NULL` is missing.
+  e <- expect_error(f(a, k = NULL), class = "r8_error_value_problems_argument")
+  expect_identical(e[["problems"]][["code"]], "missing_argument")
+  expect_match(conditionMessage(e), "^`k` is required.")
+  expect_identical(
+    formals(f),
+    as.pairlist(alist(
+      x = ,
+      n = 2L,
+      gain = NA_real_,
+      mtry = NULL,
+      w = NULL,
+      k =
+    ))
   )
 })
 
@@ -405,18 +431,29 @@ test_that("containers, matrices, tables, and host classes go to the validator", 
       params(
         x,
         v = arg(type_vec(type_double(min = 0)), c(1, 2)),
-        m = arg(type_matrix(type_double(), ncol = 2L), diag(2)),
-        g = arg(
-          type_factor(levels = c("a", "b")),
-          factor("a", levels = c("a", "b"))
+        m = arg(type_option(type_matrix(type_double(), ncol = 2L)), NULL),
+        g = arg(type_option(type_factor(levels = c("a", "b"))), NULL),
+        d = arg(type_option(type_table(list(k = type_integer()))), NULL),
+        w = arg(
+          type_btree_map(type_double()),
+          NULL,
+          description = "The weights by name; `c(a = 1)` where omitted."
         ),
-        d = arg(type_table(list(k = type_integer())), data.frame(k = 1L)),
-        w = arg(type_btree_map(type_double()), c(a = 1)),
-        fn = arg(host_class("function"), identity),
-        df = arg(host_class("data.frame"), data.frame())
+        fn = arg(type_option(host_class("function")), NULL),
+        df = arg(
+          host_class("data.frame"),
+          NULL,
+          description = "The data; a table of no rows where omitted."
+        )
       )
     )
     implement(f, A) <- function(x, v, m, g, d, w, fn, df) {
+      if (is.null(w)) {
+        w <- c(a = 1)
+      }
+      if (is.null(df)) {
+        df <- data.frame()
+      }
       list(v = v, m = m, w = w, class = class(df))
     }
     list(f = f, a = A())
@@ -426,7 +463,9 @@ test_that("containers, matrices, tables, and host classes go to the validator", 
   refused <- function(expr, code) {
     expect_error(expr, class = paste0("r8_error_", code))
   }
-  expect_identical(f(a)[["m"]], diag(2))
+  expect_null(f(a)[["m"]])
+  expect_identical(f(a, m = diag(2))[["m"]], diag(2))
+  expect_identical(f(a)[["class"]], "data.frame")
   # The stored form: an integer vector for doubles, a list for a map, each
   # stated by the call's message.
   expect_message(

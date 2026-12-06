@@ -545,7 +545,7 @@ test_that("a parameter verbosity is a count that admits whole doubles", {
     quote(type_double(min = 0)),
     quote(type_option(type_integer(min = 0L, whole_doubles = TRUE)))
   )) {
-    default <- if (identical(type[[1L]], quote(type_option))) NULL else 1L
+    default <- if (identical(type[[1L]], quote(type_option))) NA else 1L
     fn <- eval(bquote(function(verbosity = arg(.(type), .(default))) 1))
     expect_error(
       declare_in("vb9", new_function(fn, name = "h")),

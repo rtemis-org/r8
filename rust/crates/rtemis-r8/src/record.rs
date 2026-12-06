@@ -44,7 +44,7 @@ use crate::name::{MethodName, Name, QualifiedName};
 pub const MAGIC: [u8; 4] = *b"R8D\0";
 
 /// The format version this crate writes.
-pub const FORMAT: u32 = 13;
+pub const FORMAT: u32 = 14;
 
 /// The magic bytes that open a record of a table's metadata.
 pub const TABLE_MAGIC: [u8; 4] = *b"R8M\0";
@@ -1109,6 +1109,7 @@ fn w_param(w: &mut W, p: &ParamDef) {
             ty,
             default,
             host_default,
+            decided_default,
             compute,
             description,
             columns_of,
@@ -1120,7 +1121,8 @@ fn w_param(w: &mut W, p: &ParamDef) {
                 | u8::from(default.is_some()) << 2
                 | u8::from(host_default.is_some()) << 3
                 | u8::from(compute.is_some()) << 4
-                | u8::from(columns_of.is_some()) << 5);
+                | u8::from(columns_of.is_some()) << 5
+                | u8::from(*decided_default) << 6);
             if let Some(t) = ty {
                 w_type(w, t);
             }
@@ -2101,7 +2103,7 @@ fn r_param(r: &mut R) -> Res<ParamDef> {
         0 => ParamDef::Name(r.str()?.to_owned()),
         1 => {
             let name = r.str()?.to_owned();
-            let f = r.flags(0b11_1111, "parameter")?;
+            let f = r.flags(0b111_1111, "parameter")?;
             let ty = if f & 2 != 0 { Some(r_type(r)?) } else { None };
             let default = if f & 4 != 0 {
                 Some(Box::new(r_tree(r)?))
@@ -2129,6 +2131,7 @@ fn r_param(r: &mut R) -> Res<ParamDef> {
                 ty,
                 default,
                 host_default,
+                decided_default: f & 64 != 0,
                 compute,
                 description,
                 columns_of,

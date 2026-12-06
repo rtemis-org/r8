@@ -47,16 +47,18 @@ pub fn undocumented_params(def: &FunctionDef) -> Vec<String> {
 fn has_default(p: &ParamDef) -> bool {
     match p {
         ParamDef::Name(_) => false,
-        ParamDef::Full(p) => p.default.is_some() || p.host_default.is_some(),
+        ParamDef::Full(p) => p.default.is_some() || p.host_default.is_some() || p.decided_default,
     }
 }
 
 /// The JSON Schema 2020-12 of the arguments object of the function `f`, or
 /// the names of its parameters that a document cannot hold
 /// ([`undocumented_params`]). A parameter without a default is required; one
-/// of type `option()` admits `null`. A default in JSON form is `default`, and
-/// one written in a host's language is the annotation `x-r8.host_default`,
-/// and the parameter whose columns a parameter names `x-r8.columns_of`.
+/// of type `option()` admits `null`. A default in JSON form is `default`, one
+/// that the function decides is the annotation `x-r8.decided_default`, beside
+/// the parameter's description, which states its rule, one written in a
+/// host's language is the annotation `x-r8.host_default`, and the parameter
+/// whose columns a parameter names `x-r8.columns_of`.
 /// The function's rules and return type are annotations under `x-r8`. With
 /// `closed`, `dyn()` and `subtype()` types are the closed lists of
 /// [`crate::value_schema::json_schema_with`].
@@ -94,6 +96,9 @@ pub fn arguments_schema(
         };
         if let Some(h) = &q.host_default {
             annotate("host_default", json!({"host": &*h.host, "text": &*h.text}));
+        }
+        if q.decided_default {
+            annotate("decided_default", json!(true));
         }
         if let Some(c) = &q.columns_of {
             annotate("columns_of", json!(&**c));
@@ -401,7 +406,15 @@ pub fn read_call(
         if found.is_empty() {
             fill_defaults(&mut v, ty, lookup);
         }
+        // `null` is the value null of an option; a document omits an
+        // argument to take its default.
+        let omit = matches!(v, Tree::Null)
+            .then(|| omitted_suggestion(p))
+            .flatten();
         for mut e in found {
+            if e.path.is_empty() && omit.is_some() {
+                e.suggestion.clone_from(&omit);
+            }
             e.path = format!("/arguments/{}{}", pointer_token(&k), e.path);
             e.segments.insert(0, Segment::Field(k.clone()));
             errors.push(e);
@@ -450,6 +463,22 @@ pub fn read_call(
     }
 }
 
+/// The suggestion for `null` given at the parameter `p`, whose type is no
+/// option, where it has a default: the argument omitted.
+fn omitted_suggestion(p: &ParamDef) -> Option<String> {
+    let ParamDef::Full(q) = p else { return None };
+    if q.default.is_some() {
+        Some(format!("omit `{}` to take its default", q.name))
+    } else if q.decided_default {
+        Some(format!(
+            "omit `{}`, whose value the function decides",
+            q.name
+        ))
+    } else {
+        None
+    }
+}
+
 fn admitted_list(admitted: &[QualifiedName]) -> String {
     if admitted.is_empty() {
         return "none".to_string();
@@ -463,8 +492,8 @@ fn admitted_list(admitted: &[QualifiedName]) -> String {
 
 /// The violations of the rules of `def` by the arguments `given`, with the
 /// defaults in JSON form of omitted arguments; a rule that reads an omitted
-/// argument whose default is written in a host's language goes to
-/// `unchecked`.
+/// argument whose default the function decides or is written in a host's
+/// language goes to `unchecked`.
 fn rule_problems(
     def: &FunctionDef,
     given: &[(String, Tree)],
@@ -474,7 +503,7 @@ fn rule_problems(
     unchecked: &mut Vec<ValueError>,
 ) {
     let scope: Vec<FieldDef> = def.rule_scope();
-    let mut host_only = Vec::new();
+    let mut decided = Vec::new();
     let mut values: Vec<(Box<str>, Tree)> = Vec::with_capacity(def.params.len());
     for p in &def.params {
         if let Some((_, v)) = given.iter().find(|(k, _)| k == p.name()) {
@@ -488,8 +517,8 @@ fn rule_problems(
                     fill_defaults(&mut d, ty, lookup);
                 }
                 values.push((q.name.as_str().into(), d));
-            } else if q.host_default.is_some() {
-                host_only.push(q.name.as_str());
+            } else if q.host_default.is_some() || q.decided_default {
+                decided.push(q.name.as_str());
             }
         }
     }
@@ -504,14 +533,14 @@ fn rule_problems(
             ));
             continue;
         };
-        if let Some(n) = host_only.iter().find(|n| rule.reads_field(n)) {
+        if let Some(n) = decided.iter().find(|n| rule.reads_field(n)) {
             unchecked.push(ValueError {
                 code: "rule_unchecked",
                 path: "/arguments".to_string(),
                 rule: r.id.clone(),
                 rule_index: Some(ri),
                 message: format!(
-                    "the rule reads `{n}`, whose default the function evaluates when it runs"
+                    "the rule reads `{n}`, whose value the function decides when it runs"
                 ),
                 ..Default::default()
             });

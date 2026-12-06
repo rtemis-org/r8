@@ -9,11 +9,13 @@ arg(type, default, description = "", columns_of = NULL)
 \arguments{
 \item{type}{An \code{r8_field_type} or an R8 type: The parameter's type.}
 
-\item{default}{Optional expression: The default.}
+\item{default}{Optional: The default: a value of the type, \code{NA} at an
+option of a scalar type, or \code{NULL} (see Defaults).}
 
 \item{description}{Character: What the parameter is, one string, which the
 declaration keeps: \code{\link[=r8to_json_schema]{r8to_json_schema()}} writes it, and the roclet \code{\link[=r8rd]{r8rd()}}
-writes it as the parameter's \verb{@param}.}
+writes it as the parameter's \verb{@param}. A default that the function
+decides requires it, to state the rule.}
 
 \item{columns_of}{Optional Character: The earlier parameter, of a table type
 or of \code{type_dyn(Table)}, whose columns the parameter's strings name, for a
@@ -31,18 +33,12 @@ the default, or R's error for a missing argument.
 }
 \description{
 Inside \code{\link[=params]{params()}}, \code{arg(type, default)} gives a parameter of a generic or
-trait method its type and, when \code{default} is given, its default, an R
-expression evaluated at each call that omits the argument. In the formals of
-a typed function (\code{\link[=new_function]{new_function()}}), it declares the parameter the same way.
-\code{type} is a field type, written with the type constructors, such as
-\code{arg(type_double(min = 0), 1)}.
+trait method its type and, when \code{default} is given, its default. In the
+formals of a typed function (\code{\link[=new_function]{new_function()}}), it declares the parameter
+the same way. \code{type} is a field type, written with the type constructors,
+such as \code{arg(type_double(min = 0), 1)}.
 }
 \details{
-A parameter without a default is required. \code{arg(type_option(type))} is
-required and may be \code{NULL}; \code{arg(type_option(type), NULL)} may be omitted
-and is then absent. \code{arg(default = expr)} gives a parameter without a type a
-default that is itself a type, such as \code{arg(default = GBM)}.
-
 \code{description} and \code{columns_of} follow the type and the default, by name:
 \code{arg(type_integer(min = 1L), 10L, description = "The number of folds.")}.
 \code{arg(description = "...")} alone describes a parameter without a type or a
@@ -56,11 +52,48 @@ value of exactly \code{Range}, \code{arg(type_subtype(Range))} also the structs 
 extend it, \code{arg(type_dyn(Fit))} any implementor of the trait \code{Fit}, and
 \code{arg(host_class("data.frame"))} an object of that class.
 }
+\section{Defaults}{
+
+A typed parameter without a default is required. Its default is one of
+three kinds:
+\itemize{
+\item A value of its type, a constant such as \code{500L}, \code{"gini"}, or \code{c(1, 2)},
+which the formals show in its stored form: \code{n_trees = arg(type_integer(min = 1L), 500)} gives \code{n_trees = 500L}.
+\item \code{NULL}, with a \code{description} that states its rule, for a default that the
+function decides: \code{mtry = arg(type_integer(min = 1L), NULL, description = "...")} shows \code{mtry = NULL}. The body receives \code{NULL} where a call omits
+the argument or gives \code{NULL}, and decides the value, as in \code{if (is.null(mtry)) mtry <- ...}; a value given is checked against the type,
+so \code{mtry = NA_integer_} is refused.
+\item At an option of a scalar type, its missing value \code{NA}, or a value of the
+type: \code{min_gain = arg(type_option(type_double()), NA)} shows \code{min_gain = NA_real_}, and the body tests it with \code{is.na()}. At an option of another
+type, such as \code{type_option(type_vec(type_double()))}, the one default is
+\code{NULL}, the option's value null.
+}
+
+\code{NULL} given at a call means the argument not given wherever \code{NULL} is no
+value of the parameter's type: it takes a value as the default, so
+\code{f(n_trees = NULL)} gives \code{500L} and \code{f(min_gain = NULL)} gives \code{NA_real_};
+the body receives it where the function decides the default; and it is a
+missing required argument, \code{missing_argument}, where the parameter has no
+default. At an option of a type other than a scalar, \code{NULL} is the value
+null, which \code{arg(type_option(type))} without a default also admits.
+
+A typed parameter takes no default that R alone evaluates: \code{n = arg(type_integer(), length(x))} is refused, with the form \code{n = arg(type_integer(), NULL, description = "...")} and the line \code{if (is.null(n)) n <- length(x)} in the body. A parameter without a type keeps a
+default written in R, such as \code{n = length(x)} in \code{\link[=params]{params()}}, evaluated at
+each call that omits the argument. \code{arg(default = expr)} gives a parameter
+without a type a default that is itself a type, such as \code{arg(default = GBM)}.
+}
+
 \examples{
 params(x, verbosity = arg(type_integer(min = 0L, whole_doubles = TRUE), 1L))
 params(
   x,
-  n = arg(type_integer(), length(x)),
+  n_trees = arg(type_integer(min = 1L), 500L),
+  mtry = arg(
+    type_integer(min = 1L),
+    NULL,
+    description = "The square root of the number of columns, rounded down."
+  ),
+  min_gain = arg(type_option(type_double()), NA),
   weights = arg(type_option(type_vec(type_double())), NULL)
 )
 

@@ -276,7 +276,9 @@ test_that("Table admits a value of any table and nothing else", {
     e <- expect_error(f(x), class = "r8_error_not_r8_table")
     expect_identical(e[["problems"]][["code"]], "not_implementor")
   }
-  expect_error(f(NULL), class = "r8_error_not_r8_table")
+  # `NULL` is no table: the argument is missing.
+  e <- expect_error(f(NULL), class = "r8_error_value_problems_argument")
+  expect_identical(e[["problems"]][["code"]], "missing_argument")
   # Only R8's impl for Raven: neither a struct nor the namespace's own table type.
   for (target in list(t[["S"]], t[["P"]], host_class("data.frame"))) {
     e <- expect_error(

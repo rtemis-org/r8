@@ -758,7 +758,7 @@ fn missing_columns(columns: SEXP, given: &HashMap<String, FieldType>) -> Option<
         let Some(FieldType::Option { inner, .. }) = given.get(k) else {
             continue;
         };
-        if !crate::rview::is_scalar(inner) || !crate::rview::all_missing_logical(col) {
+        if !inner.is_scalar() || !crate::rview::all_missing_logical(col) {
             continue;
         }
         let Some(typed) = crate::construct::atomic(col, inner, true) else {

@@ -2462,7 +2462,14 @@ declare_map <- function(ns) {
       f,
       by = arg(type_option(type_vec(type_character())), default = NULL),
       args = arg(type_option(host_class("list")), default = NULL),
-      n_threads = arg(type_option(type_integer(min = 1L)), default = NULL),
+      n_threads = arg(
+        type_integer(min = 1L),
+        default = NULL,
+        description = paste(
+          "The threads that the work in Rust may use; `NULL` takes",
+          "`getOption(\"r8.n_threads\")`, whose default is half the logical cores."
+        )
+      ),
       verbosity = arg(
         type_integer(min = 0L, whole_doubles = TRUE),
         default = 1L

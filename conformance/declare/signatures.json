@@ -1,10 +1,10 @@
 {
   "$corpus": 1,
-  "description": "Parameters and return types of trait methods: defaults written in a host's language, the types of dispatched parameters against an impl's positions, and the return types of an impl's methods.",
+  "description": "Parameters and return types of trait methods: defaults written in a host's language at parameters without a type, the types of dispatched parameters against an impl's positions, and the return types of an impl's methods.",
   "cases": [
     {
       "id": "host-default",
-      "description": "A parameter's default written in R, which a call from R may omit.",
+      "description": "A default written in R at a parameter without a type, which a call from R may omit.",
       "op": "declare",
       "input": {
         "$ir": 1,
@@ -77,9 +77,6 @@
                   "x",
                   {
                     "name": "n",
-                    "type": {
-                      "kind": "integer"
-                    },
                     "host_default": {
                       "host": "r",
                       "text": "length(x)"
@@ -108,8 +105,8 @@
       }
     },
     {
-      "id": "default-host-both",
-      "description": "A parameter with a JSON default and a default written in R.",
+      "id": "default-and-host-default",
+      "description": "A typed parameter with a constant default and a default written in R: two kinds of default, and a default written in R at a typed parameter.",
       "op": "declare",
       "input": {
         "$ir": 1,
@@ -201,8 +198,12 @@
       "expect": {
         "errors": [
           {
-            "code": "default_host_both",
+            "code": "param_defaults",
             "path": "/traits/0/methods/0/params/1"
+          },
+          {
+            "code": "param_host_default",
+            "path": "/traits/0/methods/0/params/1/host_default"
           }
         ]
       }

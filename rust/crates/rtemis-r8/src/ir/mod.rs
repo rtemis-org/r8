@@ -25,9 +25,9 @@ pub use check::{
 };
 pub use decl::{
     BaseElement, BaseShape, ClassSystem, Column, ColumnDef, EnumDef, FieldDef, FunctionDef,
-    HostDefault, ImplDef, ImplMethod, MethodDef, Migration, MigrationStep, Param, ParamDef,
-    RequiredField, ReturnType, RuleDef, SelfMarker, SplitTarget, StructDef, TableDef, TraitDef,
-    TypeRef, Typed, TypedImplMethod, VariantDef, VariantKind,
+    HostDefault, ImplDef, ImplMethod, MethodDef, Migration, MigrationStep, NullArgument, Param,
+    ParamDef, RequiredField, ReturnType, RuleDef, SelfMarker, SplitTarget, StructDef, TableDef,
+    TraitDef, TypeRef, Typed, TypedImplMethod, VariantDef, VariantKind,
 };
 pub use document::{IR_VERSION, IrDocument, ReadError, TypeDef};
 pub use fit::fits;

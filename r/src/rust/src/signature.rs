@@ -476,15 +476,78 @@ fn type_of<'a>(x: SEXP) -> Option<&'a [u8]> {
 }
 
 /// A typed parameter: its position among the forced parameters, its name,
-/// its type, and its test.
+/// its type, its test, and what `NULL` given as its argument means.
 struct Slot {
     at: usize,
     name: Box<str>,
     ty: FieldType,
     test: Test,
+    null: OnNull,
     /// The position among the forced parameters of the parameter whose
     /// columns this one's strings name (`columns_of`).
     columns_of: Option<usize>,
+}
+
+/// What `NULL` given as a parameter's argument means
+/// (`Param::null_argument()`): R's `NULL` is no value of an atomic type.
+/// spec: R8/class-system#parameters
+enum OnNull {
+    /// It passes as it is: the value null of an option of a type other than
+    /// a scalar, or the argument of a default that the function decides,
+    /// which the body receives.
+    Passes,
+    /// The parameter's default, in its JSON form, which the frame binds in
+    /// its stored form: the missing value of an option of a scalar type
+    /// whose default it is included.
+    Default(Box<rtemis_r8::tree::Tree>),
+    /// A missing required argument.
+    Required,
+}
+
+impl OnNull {
+    fn of(p: &ParamDef) -> OnNull {
+        let ParamDef::Full(q) = p else {
+            return OnNull::Passes;
+        };
+        match q.null_argument(false) {
+            rtemis_r8::ir::NullArgument::Value => OnNull::Passes,
+            rtemis_r8::ir::NullArgument::NotGiven => match &q.default {
+                Some(d) => OnNull::Default(d.clone()),
+                None if q.decided_default => OnNull::Passes,
+                None => OnNull::Required,
+            },
+        }
+    }
+}
+
+impl Slot {
+    /// The outcome of the test of `x`; `NULL` passes where it means a value
+    /// or the function's own choice, and goes to the validator otherwise,
+    /// which binds the default or refuses a missing required argument.
+    fn run(&self, x: SEXP) -> c_int {
+        if is_null(x) {
+            return match self.null {
+                OnNull::Passes => PASS,
+                _ => CHECK,
+            };
+        }
+        self.test.run(x)
+    }
+}
+
+/// The error of `NULL` given at the required parameter `name`, as an
+/// omitted argument of a document of a call is (`missing_argument`).
+fn missing_argument(name: &str) -> ValueError {
+    let segments = vec![Segment::Field(name.to_string())];
+    let problem = rtemis_r8::problem::Problem::Required;
+    ValueError {
+        code: "missing_argument",
+        path: format!("/{name}"),
+        message: problem.sentence(&segments, None, None, &rtemis_r8::problem::Neutral),
+        segments,
+        problem: Some(problem),
+        ..Default::default()
+    }
 }
 
 /// What a method returns.
@@ -726,6 +789,7 @@ fn build_params(
                 name: p.name().into(),
                 ty: ty.clone(),
                 test: Test::of(ty),
+                null: OnNull::of(p),
                 columns_of,
             });
         }
@@ -912,7 +976,7 @@ unsafe fn signature_test(
     let mut check = false;
     let mut convert = PASS;
     for slot in &sig.slots {
-        let o = slot.test.run(unsafe { *values.add(slot.at) });
+        let o = slot.run(unsafe { *values.add(slot.at) });
         unsafe { *outcomes.add(slot.at) = o };
         check |= o == CHECK;
         convert = convert.max(o);
@@ -1171,11 +1235,17 @@ fn validated(
         .slots
         .iter()
         .map(|s| (s, unsafe { VECTOR_ELT(list, s.at as isize) }))
-        .filter(|(s, x)| s.test.run(*x) == CHECK)
+        .filter(|(s, x)| s.run(*x) == CHECK)
         .collect();
     let mut errors: Vec<ValueError> = Vec::new();
     let mut changes: Vec<Change> = Vec::new();
     for (s, x) in &checked {
+        if is_null(*x) {
+            if let OnNull::Required = s.null {
+                errors.push(missing_argument(&s.name));
+            }
+            continue;
+        }
         let c = argument_checked(*x, &s.ty, docs, &s.name);
         errors.extend(c.errors);
         changes.extend(c.changes);
@@ -1185,6 +1255,13 @@ fn validated(
     }
     let mut out: Vec<Option<Robj>> = vec![None; sig.forced.len()];
     for (s, x) in checked {
+        if is_null(x) {
+            if let OnNull::Default(d) = &s.null {
+                let v = crate::values::decode_field(rtemis_r8::tree::TreeRef::new(d), &s.ty, docs)?;
+                out[s.at] = Some(v);
+            }
+            continue;
+        }
         if host_implementor(x, &s.ty, docs) {
             continue;
         }
@@ -1241,7 +1318,7 @@ impl CallChecks {
         let mut check = false;
         for s in &sig.slots {
             let x = at(s.at);
-            let outcome = s.test.run(x);
+            let outcome = s.run(x);
             if outcome == TO_INTEGER || outcome == TO_DOUBLE {
                 unsafe { r8_signature_note(self.1, s.at as c_int, extendr_ffi::R_BlankString, x) };
             }
@@ -1437,18 +1514,27 @@ fn r8_check_result(key: Robj, tuple: crate::utf8::Utf8, value: Robj) -> Result<R
     })
 }
 
-/// The stored form of a constant default of a parameter, which its
-/// declaration has checked.
+/// The formal of a constant default of a parameter, which its declaration
+/// has checked: its stored form, and the missing value of an option of a
+/// scalar type, R's `NA` of any type included, as R writes it in a
+/// signature, such as `NA_real_` or `as.Date(NA)` (`missing_formal()`).
+/// spec: R8/class-system#parameters
 ///
 /// @param x The default.
 /// @param type The parameter's type, a field type or an R8 type object.
-/// @return The value.
+/// @return The formal's default.
 /// @keywords internal
 /// @noRd
 #[extendr]
-fn r8_stored_form(x: Robj, r#type: Robj) -> Result<Robj> {
+fn r8_default_formal(x: Robj, r#type: Robj) -> Result<Robj> {
     let ty = crate::fieldtype::field_type(unsafe { r#type.get() })
         .map_err(|e| Error::Other(e.to_string()))?;
+    if let FieldType::Option { inner } = &ty
+        && inner.is_scalar()
+        && crate::rview::missing_one(unsafe { x.get() }, inner)
+    {
+        return Ok(crate::construct::missing_formal(inner));
+    }
     let docs = crate::declare::registry().snapshot();
     Ok(normalize(unsafe { x.get() }, &ty, &*docs)?.unwrap_or(x))
 }
@@ -1991,7 +2077,7 @@ extendr_module! {
     fn r8_check_args;
     fn r8_check_constants;
     fn r8_check_result;
-    fn r8_stored_form;
+    fn r8_default_formal;
     fn r8_argument_value;
     fn r8_argument_rules;
 }

@@ -58,8 +58,9 @@ belongs to that function.
 }
 \section{Rules}{
 
-\code{rules} hold over the typed parameters, which a rule reads by name: \code{rule(lo <= hi)}. They are checked once each argument satisfies its type. A rule that reads an
-optional parameter holds where its argument is \code{NULL}.
+\code{rules} hold over the typed parameters, which a rule reads by name: \code{rule(lo <= hi)}. They are checked once each argument satisfies its type. A rule that reads a
+parameter holds where its argument is \code{NULL}, as a default that the function
+decides gives it, or the missing value of an option.
 }
 
 \section{Typed and untyped parameters}{
@@ -76,9 +77,11 @@ package's Rust code: a function marked \verb{#[r8::function]} of the same name,
 listed in \code{functions} of the package's \verb{r8::exports!}. The declaration stays
 the function's: its parameters, types, defaults, descriptions, rules, return
 type, help page, and \code{\link[=r8to_json_schema]{r8to_json_schema()}}. Each call checks and converts the
-arguments, evaluates every parameter, a default written in R included, and
-passes the values to the Rust function in the order of the parameters, \code{...}
-as a list; the result is checked as an R body's is. An error that the Rust
+arguments, evaluates every parameter, the default of an untyped parameter
+written in R included, and passes the values to the Rust function in the
+order of the parameters, \code{...} as a list, and \code{NULL} of a default that the
+function decides as \code{None} of its \verb{Option<T>}; the result is checked as an R
+body's is. An error that the Rust
 function returns is an \code{r8_compiled_error}. When the package loads, R8
 compares the Rust function's signature with the declaration
 (\code{\link[=r8rust_signature]{r8rust_signature()}} writes it).

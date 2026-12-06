@@ -302,6 +302,9 @@ pub enum ArgValue {
     Constant(Logic),
     /// The parameter's constant default, which the call omits.
     Default(Box<Tree>),
+    /// The parameter's default that the function decides, which the call
+    /// omits: the function receives the host's null.
+    Decided,
 }
 
 /// What the names of an expression are.
@@ -1477,6 +1480,10 @@ impl Compiler<'_> {
                     (Some(d), _) => out.push(CallArg {
                         name: pname.into(),
                         value: ArgValue::Default(d.clone()),
+                    }),
+                    (None, None) if full.decided_default => out.push(CallArg {
+                        name: pname.into(),
+                        value: ArgValue::Decided,
                     }),
                     (None, Some(_)) => {
                         return self.error(

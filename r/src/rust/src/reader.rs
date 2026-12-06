@@ -112,8 +112,9 @@ fn one_string(x: SEXP) -> Option<String> {
 /// The JSON form of the default `x` of `name`, a field or parameter of type
 /// `ty`: an R value of the type, whose normalized form it takes, as a tree
 /// whose numbers are kept as written. `json_ir()` gives the JSON form itself,
-/// and `int64()` an integer by its digits. `NULL` is the default of a type
-/// that admits an absent value, `type_option()`.
+/// and `int64()` an integer by its digits. At `type_option()`, `NULL` and,
+/// for a scalar type, its missing value, R's `NA` of any type included, are
+/// `null`.
 fn default_value(
     x: SEXP,
     ty: &FieldType,
@@ -132,7 +133,11 @@ fn default_value(
         )
     };
     match ty {
-        FieldType::Option { .. } if is_null(x) => Ok(Tree::Null),
+        FieldType::Option { inner }
+            if is_null(x) || (inner.is_scalar() && crate::rview::missing_one(x, inner)) =>
+        {
+            Ok(Tree::Null)
+        }
         FieldType::Option { inner, .. } => default_value(x, inner, lookup, path, name),
         // A list, whose items may be `json_ir()`.
         FieldType::Vec { element, .. } if sexptype(x) == SEXPTYPE::VECSXP => (0..xlen(x))
@@ -626,7 +631,7 @@ fn struct_formals(
             } else {
                 match &f.ty {
                     // An option of a scalar type shows its missing value.
-                    FieldType::Option { inner, .. } if crate::rview::is_scalar(inner) => {
+                    FieldType::Option { inner, .. } if inner.is_scalar() => {
                         let r = crate::construct::missing_formal(inner);
                         let s = unsafe { r.get() };
                         made.push(r);
@@ -835,11 +840,14 @@ fn has_json_form(ty: &FieldType, default: SEXP) -> bool {
 /// @param columns_of Character: For each parameter, the earlier parameter whose
 ///   columns its strings name, or `""`.
 /// @param dispatch Character: The names of the dispatched parameters.
+/// @param at Character: The path of the parameters in the declaration's IR,
+///   at which a problem of a parameter is reported.
 /// @return List: The IR parameters, or the problem of one that does not read,
 ///   of class `r8_declaration_problems`.
 /// @keywords internal
 /// @noRd
 #[extendr]
+#[allow(clippy::too_many_arguments)]
 fn r8_params_ir(
     names: crate::utf8::Utf8s,
     types: Robj,
@@ -848,6 +856,7 @@ fn r8_params_ir(
     descriptions: crate::utf8::Utf8s,
     columns_of: crate::utf8::Utf8s,
     dispatch: crate::utf8::Utf8s,
+    at: &str,
 ) -> extendr_api::Result<Robj> {
     let names: Vec<String> = names.to_vec();
     let texts: Vec<String> = texts.to_vec();
@@ -863,7 +872,7 @@ fn r8_params_ir(
     let built = (|| -> Read<Vec<ParamDef>> {
         let mut out = Vec::with_capacity(names.len());
         for (i, n) in names.iter().enumerate() {
-            let path = format!("/params/{i}");
+            let path = format!("{at}/{i}");
             let t = unsafe { VECTOR_ELT(types, i as isize) };
             let ty = if is_null(t) {
                 None
@@ -874,9 +883,30 @@ fn r8_params_ir(
             let text = texts.get(i).map(String::as_str).unwrap_or_default();
             let mut default = None;
             let mut host_default = None;
+            let mut decided_default = false;
             if !text.is_empty() {
                 let value = (!is_null(constant)).then(|| unsafe { VECTOR_ELT(constant, 0) });
                 match (&ty, value) {
+                    // `NULL`: the one default of an option of a type other
+                    // than a scalar; no value of an option of a scalar type,
+                    // whose missing value is `NA`; and elsewhere a default that
+                    // the function decides.
+                    (Some(FieldType::Option { inner }), Some(v)) if is_null(v) => {
+                        if inner.is_scalar() {
+                            return Err(problem(
+                                "default_null",
+                                &format!("{path}/default"),
+                                format!(
+                                    "the default of `{n}` is `NULL`, which is no value of the type {}; its default is its missing value, `NA`, or a value of the type",
+                                    rtemis_r8::ir::notation::notation(&FieldType::Option {
+                                        inner: inner.clone()
+                                    })
+                                ),
+                            ));
+                        }
+                        default = Some(Box::new(Tree::Null));
+                    }
+                    (Some(_), Some(v)) if is_null(v) => decided_default = true,
                     (Some(ty), Some(v)) if has_json_form(ty, v) => {
                         default = Some(Box::new(default_value(
                             v,
@@ -886,6 +916,9 @@ fn r8_params_ir(
                             n,
                         )?));
                     }
+                    // A typed parameter's other default, which the check of
+                    // the declaration refuses (`param_host_default`), and an
+                    // untyped parameter's default, which R evaluates.
                     _ => {
                         host_default = Some(HostDefault {
                             host: "r".into(),
@@ -900,6 +933,7 @@ fn r8_params_ir(
                 ty,
                 default,
                 host_default,
+                decided_default,
                 compute: None,
                 description: descriptions
                     .get(i)

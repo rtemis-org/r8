@@ -1172,7 +1172,9 @@ r8_field_type_lines <- function(type) .Call(wrap__r8_field_type_lines, type)
 r8_format_lines <- function(kind, facts) .Call(wrap__r8_format_lines, kind, facts)
 
 #' The suggestion of each of a value's problems that the R object given for
-#' its field decides, the lossless conversion of a common R mistake:
+#' its field decides, the lossless conversion of a common R mistake, or that
+#' the problem carries, the omission of a `null` argument of a document of a
+#' call:
 #' `type_option()` in the type for `NA` at one value or in an element,
 #' `as.ordered()` or
 #' `factor(x, ordered = FALSE)` for a factor of the other ordered flag,
@@ -1193,7 +1195,7 @@ r8_format_lines <- function(kind, facts) .Call(wrap__r8_format_lines, kind, fact
 #' list of date-times in several zones given for a map of open date-times.
 #'
 #' @param errors List: The problems, with `code`, `where` (the path in R),
-#'   `message`, and `expected`.
+#'   `message`, `expected`, and `suggestion`.
 #' @param inputs Optional named list: The R objects given for the fields;
 #'   `NULL` gives the suggestions that a problem's code decides alone.
 #' @param table Logical: Whether the fields are the columns of a table.
@@ -1890,11 +1892,13 @@ r8_text_hash <- function(text) .Call(wrap__r8_text_hash, text)
 #' @param columns_of Character: For each parameter, the earlier parameter whose
 #'   columns its strings name, or `""`.
 #' @param dispatch Character: The names of the dispatched parameters.
+#' @param at Character: The path of the parameters in the declaration's IR,
+#'   at which a problem of a parameter is reported.
 #' @return List: The IR parameters, or the problem of one that does not read,
 #'   of class `r8_declaration_problems`.
 #' @keywords internal
 #' @noRd
-r8_params_ir <- function(names, types, constants, texts, descriptions, columns_of, dispatch) .Call(wrap__r8_params_ir, names, types, constants, texts, descriptions, columns_of, dispatch)
+r8_params_ir <- function(names, types, constants, texts, descriptions, columns_of, dispatch, at) .Call(wrap__r8_params_ir, names, types, constants, texts, descriptions, columns_of, dispatch, at)
 
 #' The required fields of `new_trait(required_fields = )`: each a field type,
 #' an R8 type object, or `field(type, description = )`; a default, a fill
@@ -2066,15 +2070,18 @@ r8_check_constants <- function(key, values) .Call(wrap__r8_check_constants, key,
 #' @noRd
 r8_check_result <- function(key, tuple, value) .Call(wrap__r8_check_result, key, tuple, value)
 
-#' The stored form of a constant default of a parameter, which its
-#' declaration has checked.
+#' The formal of a constant default of a parameter, which its declaration
+#' has checked: its stored form, and the missing value of an option of a
+#' scalar type, R's `NA` of any type included, as R writes it in a
+#' signature, such as `NA_real_` or `as.Date(NA)` (`missing_formal()`).
+#' spec: R8/class-system#parameters
 #'
 #' @param x The default.
 #' @param type The parameter's type, a field type or an R8 type object.
-#' @return The value.
+#' @return The formal's default.
 #' @keywords internal
 #' @noRd
-r8_stored_form <- function(x, type) .Call(wrap__r8_stored_form, x, type)
+r8_default_formal <- function(x, type) .Call(wrap__r8_default_formal, x, type)
 
 #' Checks the argument `x` that holds one value against its declared type, as
 #' a typed function's parameter is checked: the type of a key of R8's

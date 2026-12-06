@@ -3,8 +3,9 @@
 # 2026- EDG rtemis.org
 
 # The parameters of a generic or trait method. `params()` reads its call
-# unevaluated, so a default stays an R expression, evaluated at each call
-# that omits the argument; `arg()` declares a parameter's type and default.
+# unevaluated, so the default of an untyped parameter stays an R expression,
+# evaluated at each call that omits the argument; `arg()` declares a
+# parameter's type and default.
 # spec: R8/class-system#parameters
 
 #' @include types.R
@@ -65,17 +66,48 @@ arg_default <- function(default) {
 #' Declare a parameter's type and default
 #'
 #' Inside [params()], `arg(type, default)` gives a parameter of a generic or
-#' trait method its type and, when `default` is given, its default, an R
-#' expression evaluated at each call that omits the argument. In the formals of
-#' a typed function ([new_function()]), it declares the parameter the same way.
-#' `type` is a field type, written with the type constructors, such as
-#' `arg(type_double(min = 0), 1)`.
+#' trait method its type and, when `default` is given, its default. In the
+#' formals of a typed function ([new_function()]), it declares the parameter
+#' the same way. `type` is a field type, written with the type constructors,
+#' such as `arg(type_double(min = 0), 1)`.
 #'
-#' A parameter without a default is required. `arg(type_option(type))` is
-#' required and may be `NULL`; `arg(type_option(type), NULL)` may be omitted
-#' and is then absent. `arg(default = expr)` gives a parameter without a type a
-#' default that is itself a type, such as `arg(default = GBM)`.
+#' @section Defaults:
+#' A typed parameter without a default is required. Its default is one of
+#' three kinds:
 #'
+#' - A value of its type, a constant such as `500L`, `"gini"`, or `c(1, 2)`,
+#'   which the formals show in its stored form: `n_trees =
+#'   arg(type_integer(min = 1L), 500)` gives `n_trees = 500L`.
+#' - `NULL`, with a `description` that states its rule, for a default that the
+#'   function decides: `mtry = arg(type_integer(min = 1L), NULL, description =
+#'   "...")` shows `mtry = NULL`. The body receives `NULL` where a call omits
+#'   the argument or gives `NULL`, and decides the value, as in `if
+#'   (is.null(mtry)) mtry <- ...`; a value given is checked against the type,
+#'   so `mtry = NA_integer_` is refused.
+#' - At an option of a scalar type, its missing value `NA`, or a value of the
+#'   type: `min_gain = arg(type_option(type_double()), NA)` shows `min_gain =
+#'   NA_real_`, and the body tests it with `is.na()`. At an option of another
+#'   type, such as `type_option(type_vec(type_double()))`, the one default is
+#'   `NULL`, the option's value null.
+#'
+#' `NULL` given at a call means the argument not given wherever `NULL` is no
+#' value of the parameter's type: it takes a value as the default, so
+#' `f(n_trees = NULL)` gives `500L` and `f(min_gain = NULL)` gives `NA_real_`;
+#' the body receives it where the function decides the default; and it is a
+#' missing required argument, `missing_argument`, where the parameter has no
+#' default. At an option of a type other than a scalar, `NULL` is the value
+#' null, which `arg(type_option(type))` without a default also admits.
+#'
+#' A typed parameter takes no default that R alone evaluates: `n =
+#' arg(type_integer(), length(x))` is refused, with the form `n =
+#' arg(type_integer(), NULL, description = "...")` and the line `if
+#' (is.null(n)) n <- length(x)` in the body. A parameter without a type keeps a
+#' default written in R, such as `n = length(x)` in [params()], evaluated at
+#' each call that omits the argument. `arg(default = expr)` gives a parameter
+#' without a type a default that is itself a type, such as `arg(default =
+#' GBM)`.
+#'
+#' @details
 #' `description` and `columns_of` follow the type and the default, by name:
 #' `arg(type_integer(min = 1L), 10L, description = "The number of folds.")`.
 #' `arg(description = "...")` alone describes a parameter without a type or a
@@ -90,10 +122,12 @@ arg_default <- function(default) {
 #' `arg(host_class("data.frame"))` an object of that class.
 #'
 #' @param type An `r8_field_type` or an R8 type: The parameter's type.
-#' @param default Optional expression: The default.
+#' @param default Optional: The default: a value of the type, `NA` at an
+#'   option of a scalar type, or `NULL` (see Defaults).
 #' @param description Character: What the parameter is, one string, which the
 #'   declaration keeps: [r8to_json_schema()] writes it, and the roclet [r8rd()]
-#'   writes it as the parameter's `@param`.
+#'   writes it as the parameter's `@param`. A default that the function
+#'   decides requires it, to state the rule.
 #' @param columns_of Optional Character: The earlier parameter, of a table type
 #'   or of `type_dyn(Table)`, whose columns the parameter's strings name, for a
 #'   parameter of a string or a vector of strings,
@@ -113,7 +147,13 @@ arg_default <- function(default) {
 #' params(x, verbosity = arg(type_integer(min = 0L, whole_doubles = TRUE), 1L))
 #' params(
 #'   x,
-#'   n = arg(type_integer(), length(x)),
+#'   n_trees = arg(type_integer(min = 1L), 500L),
+#'   mtry = arg(
+#'     type_integer(min = 1L),
+#'     NULL,
+#'     description = "The square root of the number of columns, rounded down."
+#'   ),
+#'   min_gain = arg(type_option(type_double()), NA),
 #'   weights = arg(type_option(type_vec(type_double())), NULL)
 #' )
 #'
@@ -235,13 +275,14 @@ calls_arg <- function(e, env) {
 #' - `"..."`, a string: the dots, through which methods add arguments of
 #'   their own.
 #'
-#' A default is evaluated at each call that omits the argument, in the
-#' generic's frame, where the other parameters are visible, and then in the
-#' environment that calls `params()`; nothing but the types is evaluated when
-#' `params()` runs. A constant default, such as `1L`, `"a"`, or `c(1, 2)`, of
-#' a typed parameter is checked against its type at the declaration and
-#' belongs to the declaration that other languages read; a call from another
-#' language supplies an argument whose default is any other R expression.
+#' The default of a parameter without a type is evaluated at each call that
+#' omits the argument, in the generic's frame, where the other parameters are
+#' visible, and then in the environment that calls `params()`; nothing but the
+#' types is evaluated when `params()` runs, and a call from another language
+#' supplies the argument. A typed parameter's default is a constant, such as
+#' `1L`, `"a"`, or `c(1, 2)`, checked against its type at the declaration,
+#' `NA` at an option of a scalar type, or `NULL`, and belongs to the
+#' declaration that other languages read ([arg()], Defaults).
 #'
 #' @param ... The parameters. The first is a name, the value that the generic
 #'   or method dispatches on.
@@ -253,7 +294,7 @@ calls_arg <- function(e, env) {
 #' @examples
 #' params(x)
 #' params(x, y, n = arg(type_integer(min = 1L), 10L), "...")
-#' params(x, n = arg(type_integer(), length(x)))
+#' params(x, n = length(x))
 #'
 #' @export
 params <- function(...) {
@@ -361,12 +402,15 @@ bare_params <- function(x, env, formals) {
 #' @param dispatch Character: The dispatched parameters' names.
 #' @param qname Character: The generic, function, or method, which a problem
 #'   of its parameters names.
+#' @param at Character: The path of the parameters in the declaration's IR,
+#'   such as `"/params"` for a function and `"/methods/0/params"` for a
+#'   generic, at which a problem of a parameter is reported.
 #'
 #' @return List: The IR `params`.
 #'
 #' @keywords internal
 #' @noRd
-params_ir <- function(p, dispatch, qname) {
+params_ir <- function(p, dispatch, qname, at) {
   descriptions <- p[["descriptions"]] %||% character(length(p[["names"]]))
   columns_of <- p[["columns_of"]] %||% character(length(p[["names"]]))
   if (
@@ -385,7 +429,8 @@ params_ir <- function(p, dispatch, qname) {
       p[["texts"]],
       descriptions,
       columns_of,
-      dispatch
+      dispatch,
+      at
     ),
     qname
   )
@@ -397,7 +442,9 @@ params_ir <- function(p, dispatch, qname) {
 #'
 #' A constant default of a typed parameter, which `params_ir()` has checked,
 #' becomes the formal's default in its stored form, such as `1L` for `1` and
-#' `type_integer()`, which a call then passes without a conversion.
+#' `type_integer()`, which a call then passes without a conversion, and the
+#' missing value of an option of a scalar type as R writes it, such as
+#' `NA_real_` or `as.Date(NA)` for `NA`. A default of `NULL` stays `NULL`.
 #'
 #' @param p An `r8_params`.
 #'
@@ -410,7 +457,7 @@ stored_defaults <- function(p) {
     if (!is.null(p[["types"]][[i]]) && !is.null(p[["constants"]][[i]])) {
       value <- p[["constants"]][[i]][[1L]]
       if (!is.null(value)) {
-        p[["formals"]][i] <- list(r8_stored_form(value, p[["types"]][[i]]))
+        p[["formals"]][i] <- list(r8_default_formal(value, p[["types"]][[i]]))
       }
     }
   }
