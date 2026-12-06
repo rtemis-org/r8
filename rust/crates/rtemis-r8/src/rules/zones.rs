@@ -4,8 +4,8 @@
 //!
 //! The zone is that of the operands that can supply the expression's value:
 //! a date-time column, the values of `if` (not its conditions), the operands
-//! of `min()` and `max()`, and a call of a typed function, by its declared
-//! return type. A condition, a comparison, a literal, and a grouping key
+//! of `min()`, `max()`, `first()`, and `last()`, and a call of a typed
+//! function, by its declared return type. A condition, a comparison, a literal, and a grouping key
 //! supply none. A column of `type_posixct_open()` supplies the zone that its
 //! value's host form holds. Operands of one zone give the expression that
 //! zone, and an expression whose operands supply none is unset.
@@ -167,7 +167,7 @@ fn supplied(
         }
         Expr::Op(Op::Min | Op::Max, xs)
         | Expr::Aggregate {
-            op: Op::Min | Op::Max,
+            op: Op::Min | Op::Max | Op::First | Op::Last,
             operands: xs,
             ..
         } => {

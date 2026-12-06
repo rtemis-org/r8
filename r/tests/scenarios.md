@@ -4,12 +4,12 @@
 
 ## Essentials
 
-What each feature does, in 68 files of 714 tests. The runtime has its own tests in Rust (`rust/crates/`), and the behavior that every host language shares is in `conformance/`.
+What each feature does, in 68 files of 718 tests. The runtime has its own tests in Rust (`rust/crates/`), and the behavior that every host language shares is in `conformance/`.
 
 | File | What it tests | Tests |
 |:--|:--|--:|
 | `test-101-declare.R` | Declarations: structs, enums, traits, and impls written in R. | 27 |
-| `test-102-rules.R` | Rules: conditions that a value as a whole satisfies, such as lo <= hi. | 14 |
+| `test-102-rules.R` | Rules: conditions that a value as a whole satisfies, such as lo <= hi. | 15 |
 | `test-103-extends.R` | Structs that extend another struct. | 5 |
 | `test-104-dyn.R` | Fields that hold a value of any type that implements a trait, type_dyn(Trait), or of any struct that extends another, type_subtype(Struct). | 9 |
 | `test-111-construct.R` | Construction from R objects, checked against an independent path. | 13 |
@@ -47,7 +47,7 @@ What each feature does, in 68 files of 714 tests. The runtime has its own tests 
 | `test-143-version.R` | The version of the runtime that the package is built with. | 2 |
 | `test-144-scenarios.R` | The written list of the scenarios is that of the test files. | 3 |
 | `test-145-calls.R` | Descriptions of parameters, the JSON Schema of a function's arguments, and documents of a call: r8check_call(), r8call_from_json(), and r8call_to_json(). | 7 |
-| `test-146-summarize.R` | Expressions as values, columns computed from them, summaries of the groups of a table's rows, and maps of one expression or typed function over columns. The conformance corpus (conformance/summarize/) has the semantics of each aggregate. | 24 |
+| `test-146-summarize.R` | Expressions as values, columns computed from them, summaries of the groups of a table's rows, and maps of one expression or typed function over columns. The conformance corpus (conformance/summarize/) has the semantics of each aggregate. | 27 |
 | `test-147-map.R` | Maps of a typed function over the items of a list or a vector, with constant arguments, in the container of the function's return type. | 12 |
 | `test-148-explain.R` | The plan of a call of a table function before it runs: its stages, where each runs, the typed functions it would call, and its flowchart. | 11 |
 | `test-149-rtemis-grouped.R` | The grouped work of rtemis as R8 calls, against base R: the tuner's summary of each metric by its combination of hyperparameters, and the ROC curve's count of each curve's vertices and its down-sample of each curve. | 2 |

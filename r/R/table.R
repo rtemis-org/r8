@@ -2019,9 +2019,9 @@ key_columns <- function(
 #' `r8summarize()` gives one row for each group of the rows of `x` by the key
 #' columns `by`, or one row for the table without them: the keys, then the value
 #' of each expression of `columns` for the group. Each expression is a [calc()] that
-#' reads the cells of its columns within aggregates, evaluated in Rust: `n()`,
-#' `count()`, `sum()`, `mean()`, `median()`, `min()`, and `max()`, alone or in an
-#' expression, such as `sum(w * x) / sum(w)`.
+#' reads the cells of its columns within aggregates, evaluated in Rust (see the
+#' section Aggregates of [calc()]), alone or in an expression, such as
+#' `sum(w * x) / sum(w)`.
 #'
 #' @section Groups:
 #' A group is one combination of the values of the keys that a row has. Groups are

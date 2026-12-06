@@ -524,6 +524,67 @@
       "expect": {
         "text": "count(x > 0)"
       }
+    },
+    {
+      "id": "words-of-spread-and-position",
+      "description": "`variance` is written `var`, `is_finite` `is.finite`, and `na_rm` around several operands is `na.rm = TRUE` after them.",
+      "op": "text",
+      "input": {
+        "and": [
+          {
+            "and": [
+              {
+                ">": [
+                  {
+                    "variance": {
+                      "var": "x"
+                    }
+                  },
+                  {
+                    "quantile": [
+                      {
+                        "na_rm": [
+                          {
+                            "var": "x"
+                          },
+                          0.9
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "is_finite": {
+                  "var": "y"
+                }
+              }
+            ]
+          },
+          {
+            "<": [
+              {
+                "n_unique": {
+                  "na_rm": {
+                    "var": "g"
+                  }
+                }
+              },
+              {
+                "coalesce": [
+                  {
+                    "var": "z"
+                  },
+                  0
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "text": "var(x) > quantile(x, 0.9, na.rm = TRUE) && is.finite(y) && n_unique(g, na.rm = TRUE) < coalesce(z, 0)"
+      }
     }
   ]
 }

@@ -1062,6 +1062,20 @@ const OPERATORS: &[(&str, Operator)] = &[
     ("subset", Operator::Subset),
     ("non_increasing", Operator::NonIncreasing),
     ("non_decreasing", Operator::NonDecreasing),
+    ("sd", Operator::Sd),
+    ("var", Operator::Variance),
+    ("quantile", Operator::Quantile),
+    ("n_unique", Operator::NUnique),
+    ("na_count", Operator::NaCount),
+    ("first", Operator::First),
+    ("last", Operator::Last),
+    ("log10", Operator::Log10),
+    ("log2", Operator::Log2),
+    ("log1p", Operator::Log1p),
+    ("sign", Operator::Sign),
+    ("trunc", Operator::Trunc),
+    ("is.finite", Operator::IsFinite),
+    ("coalesce", Operator::Coalesce),
 ];
 
 fn operator(name: &str) -> Option<Operator> {
@@ -1125,9 +1139,10 @@ fn r8_rule_operators() -> Robj {
 /// The functions of the dialect, as R writes them, for a message.
 const KNOWN_FUNCTIONS: &str = "comparisons, arithmetic, logical operators, %in%, if, is.na(), \
 is.null(), is_variant(), length(), nchar(), nrow(), ncol(), dim(), levels(), abs(), sqrt(), log(), \
-exp(), floor(), ceiling(), round(), min(), max(), pmin(), pmax(), sum(), mean(), median(), n(), \
-count(), all(), any(), subset(), non_increasing(), non_decreasing(), col(), NA, and val() for a \
-constant from R";
+exp(), log10(), log2(), log1p(), sign(), trunc(), is.finite(), coalesce(), floor(), ceiling(), \
+round(), min(), max(), pmin(), pmax(), sum(), mean(), median(), sd(), var(), quantile(), \
+n_unique(), na_count(), first(), last(), n(), count(), all(), any(), subset(), non_increasing(), \
+non_decreasing(), col(), NA, and val() for a constant from R";
 
 /// The function of rules nearest to `name`, as R writes it.
 fn nearest_function(name: &str) -> Option<String> {
@@ -1430,6 +1445,9 @@ pub(crate) fn logic(x: SEXP) -> Built<Logic> {
                 for (v, n) in a.iter().zip(&names) {
                     match n.as_str() {
                         "" => operands.push(logic(*v)?),
+                        "probs" if op == Operator::Quantile && operands.len() == 1 => {
+                            operands.push(logic(*v)?)
+                        }
                         "na.rm"
                             if matches!(
                                 op,
@@ -1439,6 +1457,12 @@ pub(crate) fn logic(x: SEXP) -> Built<Logic> {
                                     | Operator::Min
                                     | Operator::Max
                                     | Operator::Count
+                                    | Operator::Sd
+                                    | Operator::Variance
+                                    | Operator::Quantile
+                                    | Operator::NUnique
+                                    | Operator::First
+                                    | Operator::Last
                             ) =>
                         {
                             skip = match literal(*v) {

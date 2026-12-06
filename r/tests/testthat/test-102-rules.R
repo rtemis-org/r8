@@ -161,6 +161,37 @@ test_that("abs(), sum(), nchar(), and min() and max() of a vector evaluate", {
   })
 })
 
+test_that("sd(), quantile(), n_unique(), na_count(), first(), and last() of a vector evaluate", {
+  declare_in("rulesspread", {
+    S <- new_struct(
+      "S",
+      fields = list(
+        p = type_vec(type_double()),
+        c = type_vec(type_option(type_double())),
+        s = type_vec(type_character())
+      ),
+      rules = list(
+        rule(sd(p) <= 2, id = "SD"),
+        rule(quantile(p, 0.9) <= 10, id = "Q90"),
+        rule(n_unique(s) == length(s), id = "DISTINCT"),
+        rule(na_count(c) == 0, id = "COMPLETE"),
+        rule(first(c) <= last(c), id = "ORDER")
+      )
+    )
+    ok <- list(p = c(1, 2, 3), c = c(1, 2), s = c("a", "b"))
+    expect_s3_class(do.call(S, ok), "r8_value")
+    bad <- function(...) {
+      args <- utils::modifyList(ok, list(...))
+      tryCatch(do.call(S, args), error = function(e) e$problems$rule)
+    }
+    expect_identical(bad(p = c(0, 10)), "SD")
+    expect_identical(bad(p = c(1, 2, 30, 5)), c("SD", "Q90"))
+    expect_identical(bad(s = c("a", "b", "a")), "DISTINCT")
+    expect_identical(bad(c = c(1, NA, 3)), "COMPLETE")
+    expect_identical(bad(c = c(3, 1)), "ORDER")
+  })
+})
+
 test_that("strict equality of computed doubles is a declaration error", {
   declare_in("rulesfloat", {
     expect_error(

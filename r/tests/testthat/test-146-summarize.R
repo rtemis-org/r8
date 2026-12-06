@@ -174,6 +174,109 @@ test_that("a summary without keys is one row, also of no rows", {
   )
 })
 
+test_that("the aggregates of spread, position, and counts agree with R", {
+  x <- vitals()
+  sex <- c("F", "M", "M", "F", "F", "M", "F", "M")
+  age <- c(71L, 58L, 64L, 49L, 77L, 35L, 82L, 60L)
+  weight <- c(62, 88, 79, 55, 70, 92, 58, 81)
+  sbp <- c(142, 128, NA, 118, 151, 122, 160, NA)
+  by_sex <- function(v, f) unname(vapply(split(v, sex), f, numeric(1L)))
+  s <- r8summarize(
+    x,
+    list(
+      sd = calc(sd(weight)),
+      var = calc(var(weight)),
+      q90 = calc(quantile(age, 0.9)),
+      q50 = calc(quantile(sbp, probs = 0.5, na.rm = TRUE)),
+      values = calc(n_unique(sbp)),
+      present = calc(n_unique(sbp, na.rm = TRUE)),
+      missing = calc(na_count(sbp)),
+      first = calc(first(sbp)),
+      last = calc(last(sbp, na.rm = TRUE)),
+      day = calc(last(day)),
+      ward = calc(first(ward))
+    ),
+    by = "sex"
+  )
+  expect_equal(s$sd, by_sex(weight, stats::sd))
+  expect_equal(s$var, by_sex(weight, stats::var))
+  # R's type 7, by the same operations as quantile().
+  expect_identical(
+    s$q90,
+    by_sex(age, function(v) stats::quantile(v, 0.9, names = FALSE))
+  )
+  expect_identical(
+    s$q50,
+    by_sex(sbp, function(v) {
+      stats::quantile(v, 0.5, na.rm = TRUE, names = FALSE)
+    })
+  )
+  # The missing cells count as one value, as in dplyr::n_distinct().
+  expect_identical(s$values, c(4L, 3L))
+  expect_identical(s$present, c(4L, 2L))
+  expect_identical(s$missing, c(0L, 2L))
+  expect_identical(s$first, c(142, 128))
+  expect_identical(s$last, c(160, 122))
+  expect_identical(s$day, as.Date(c("2020-01-07", "2020-01-06")))
+  # A factor's cell is its label.
+  expect_identical(s$ward, c("ICU", "Cardiology"))
+  expect_identical(
+    units_of(s)[c("sd", "var", "q90", "first")],
+    c(sd = "kg", var = NA, q90 = "year", first = "mmHg")
+  )
+})
+
+test_that("the element-wise words agree with R", {
+  x <- vitals()
+  age <- c(71L, 58L, 64L, 49L, 77L, 35L, 82L, 60L)
+  weight <- c(62, 88, 79, 55, 70, 92, 58, 81)
+  height <- c(1.5, 2, 1.75, 1.5, 1.25, 2, 1.5, 1.75)
+  sbp <- c(142, 128, NA, 118, 151, 122, 160, NA)
+  y <- r8set(
+    x,
+    list(
+      lg = calc(log10(weight)),
+      l2 = calc(log2(height)),
+      l1 = calc(log1p(age)),
+      sg = calc(sign(age - 60L)),
+      tr = calc(trunc(height * 3)),
+      fin = calc(is.finite(sbp)),
+      co = calc(coalesce(sbp, 120))
+    )
+  )
+  expect_equal(y$lg, log10(weight))
+  expect_equal(y$l2, log2(height))
+  expect_equal(y$l1, log1p(age))
+  expect_identical(y$sg, sign(age - 60))
+  expect_identical(y$tr, trunc(height * 3))
+  expect_identical(y$fin, is.finite(sbp))
+  expect_identical(y$co, ifelse(is.na(sbp), 120, sbp))
+  expect_identical(units_of(y)[["co"]], "mmHg")
+  refuses(
+    r8set(x, list(l = calc(log2(age - 60L)))),
+    "expression_no_value"
+  )
+})
+
+test_that("quantile() takes one probability, and na_count() no na.rm", {
+  x <- vitals()
+  refuses(
+    r8summarize(x, list(q = calc(quantile(age)))),
+    "expression_problems"
+  )
+  refuses(
+    r8summarize(x, list(q = calc(quantile(age, c(0.1, 0.9))))),
+    "expression_problems"
+  )
+  refuses(
+    r8summarize(x, list(q = calc(quantile(age, 1.5)))),
+    "expression_problems"
+  )
+  refuses(calc(quantile(age, 0.9, type = 8)), "calc_refused")
+  refuses(calc(na_count(sbp, na.rm = TRUE)), "calc_refused")
+  refuses(r8summarize(x, list(s = calc(sd(sex)))), "expression_problems")
+})
+
 test_that("a summary reads cells within aggregates, and is named apart from its keys", {
   x <- vitals()
   refuses(r8summarize(x, list(a = calc(age + 1))), "expression_problems")

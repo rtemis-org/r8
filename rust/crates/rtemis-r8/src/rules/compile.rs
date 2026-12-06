@@ -136,6 +136,25 @@ pub enum Op {
     N,
     /// `count(cond)`: the rows where the condition is true.
     Count,
+    /// `sd(x)`: the sample standard deviation, over n − 1.
+    Sd,
+    /// `var(x)`: the sample variance, over n − 1.
+    Variance,
+    /// `quantile(x, p)`: R's type 7.
+    Quantile,
+    /// `n_unique(x)`: the distinct values, the missing cells one value.
+    NUnique,
+    /// `na_count(x)`: the missing cells.
+    NaCount,
+    /// `first(x)`: the cell of the first row.
+    First,
+    /// `last(x)`: the cell of the last row.
+    Last,
+    Log10,
+    Log2,
+    Log1p,
+    Sign,
+    Trunc,
 }
 
 /// Whether an expression is the missing constant, or arithmetic of constants of
@@ -436,6 +455,14 @@ fn evaluated(op: Operator) -> Option<(Op, std::ops::RangeInclusive<usize>)> {
         O::Exp => (Op::Exp, 1..=1),
         O::Pow => (Op::Pow, 2..=2),
         O::Median => (Op::Median, 1..=1),
+        O::Sd => (Op::Sd, 1..=1),
+        O::Variance => (Op::Variance, 1..=1),
+        O::Quantile => (Op::Quantile, 2..=2),
+        O::Log10 => (Op::Log10, 1..=1),
+        O::Log2 => (Op::Log2, 1..=1),
+        O::Log1p => (Op::Log1p, 1..=1),
+        O::Sign => (Op::Sign, 1..=1),
+        O::Trunc => (Op::Trunc, 1..=1),
         O::Var
         | O::Path
         | O::IsNa
@@ -453,7 +480,13 @@ fn evaluated(op: Operator) -> Option<(Op, std::ops::RangeInclusive<usize>)> {
         | O::Count
         | O::NaRm
         | O::Col
-        | O::Call => return None,
+        | O::Call
+        | O::IsFinite
+        | O::Coalesce => return None,
+        O::NUnique => (Op::NUnique, 1..=1),
+        O::NaCount => (Op::NaCount, 1..=1),
+        O::First => (Op::First, 1..=1),
+        O::Last => (Op::Last, 1..=1),
     })
 }
 
@@ -1065,6 +1098,15 @@ impl Compiler<'_> {
                         Fault::wrong(Shape::Arity, "`n()`", "takes", "no operand").found("`na.rm`"),
                     );
                 }
+                if code == Op::NaCount {
+                    return self.error(
+                        "rule_na_rm",
+                        path,
+                        Fault::wrong(Shape::Arity, "`na_count()`", "takes", "one operand")
+                            .found("`na.rm`")
+                            .hint("`na_count()` counts the missing cells"),
+                    );
+                }
                 (inner.iter().collect(), true)
             }
             _ => (args.to_vec(), false),
@@ -1074,8 +1116,23 @@ impl Compiler<'_> {
         } else {
             path.to_string()
         };
+        if code == Op::Quantile && args.len() == 1 {
+            return self.error(
+                "rule_arity",
+                path,
+                Fault::wrong(
+                    Shape::Arity,
+                    "`quantile`",
+                    "takes",
+                    "the cells of a column and one probability",
+                )
+                .found("no probability")
+                .hint("one entry for each probability, as in `q90 = quantile(x, 0.9)`"),
+            );
+        }
         let range = match code {
             Op::N => 0..=0,
+            Op::Quantile => 2..=2,
             _ if many => 1..=usize::MAX,
             _ => 1..=1,
         };
@@ -1118,7 +1175,99 @@ impl Compiler<'_> {
         let dates = many
             && matches!(parts[0].1, Ty::Date | Ty::Posixct | Ty::Civil)
             && parts.iter().all(|(_, t)| *t == parts[0].1);
-        let ty = if matches!(code, Op::N | Op::Count) {
+        let ty = if matches!(code, Op::NUnique | Op::NaCount) {
+            if !matches!(
+                parts[0].1,
+                Ty::Bool
+                    | Ty::Number { .. }
+                    | Ty::String
+                    | Ty::Date
+                    | Ty::Posixct
+                    | Ty::Civil
+                    | Ty::Factor { .. }
+                    | Ty::Any
+            ) {
+                self.error(
+                    "rule_type",
+                    &format!("{path}/0"),
+                    Fault::wrong(
+                        Shape::Operand,
+                        format!("`{op}`"),
+                        "takes",
+                        "a column's cells",
+                    )
+                    .found(parts[0].1.describe()),
+                );
+            }
+            Ty::Number {
+                unit: None,
+                exact: true,
+            }
+        } else if matches!(code, Op::First | Op::Last) {
+            match &parts[0].1 {
+                t @ (Ty::Bool
+                | Ty::Number { .. }
+                | Ty::String
+                | Ty::Date
+                | Ty::Posixct
+                | Ty::Civil
+                | Ty::Any) => t.clone(),
+                other => {
+                    self.error(
+                        "rule_type",
+                        &format!("{path}/0"),
+                        Fault::wrong(
+                            Shape::Operand,
+                            format!("`{op}`"),
+                            "takes",
+                            "a column's cells",
+                        )
+                        .found(other.describe()),
+                    );
+                    Ty::Any
+                }
+            }
+        } else if code == Op::Quantile {
+            self.expect_number(&parts[0].1, &format!("{path}/0"), op);
+            let probability = matches!(
+                &parts[1].0,
+                Expr::Lit(Scalar::Num(p)) if (0.0..=1.0).contains(p)
+            );
+            if !probability {
+                let found = match &parts[1].0 {
+                    Expr::Lit(Scalar::Num(p)) => crate::emit::number_text(*p),
+                    e if reads_cell(e) => "the cells of a column".to_string(),
+                    _ => parts[1].1.describe(),
+                };
+                self.error(
+                    "rule_probability",
+                    &format!("{path}/1"),
+                    Fault::wrong(
+                        Shape::Operand,
+                        "the probability of `quantile`",
+                        "is",
+                        "one number from 0 to 1, a constant or `val()`",
+                    )
+                    .found(found)
+                    .hint("one entry for each probability, as in `q90 = quantile(x, 0.9)`"),
+                );
+            }
+            Ty::Number {
+                unit: unit_of(&parts[0].1).map(str::to_string),
+                exact: false,
+            }
+        } else if matches!(code, Op::Sd | Op::Variance) {
+            self.expect_number(&parts[0].1, &format!("{path}/0"), op);
+            // The unit of a square is not one of the field's.
+            Ty::Number {
+                unit: if code == Op::Sd {
+                    unit_of(&parts[0].1).map(str::to_string)
+                } else {
+                    None
+                },
+                exact: false,
+            }
+        } else if matches!(code, Op::N | Op::Count) {
             if code == Op::Count {
                 self.expect_bool(
                     &parts[0].1,
@@ -1594,6 +1743,13 @@ impl Compiler<'_> {
                 O::Min => return self.aggregate(Op::Min, op, args, aggregates, path),
                 O::Max => return self.aggregate(Op::Max, op, args, aggregates, path),
                 O::Median => return self.aggregate(Op::Median, op, args, aggregates, path),
+                O::Sd => return self.aggregate(Op::Sd, op, args, aggregates, path),
+                O::Variance => return self.aggregate(Op::Variance, op, args, aggregates, path),
+                O::Quantile => return self.aggregate(Op::Quantile, op, args, aggregates, path),
+                O::NUnique => return self.aggregate(Op::NUnique, op, args, aggregates, path),
+                O::NaCount => return self.aggregate(Op::NaCount, op, args, aggregates, path),
+                O::First => return self.aggregate(Op::First, op, args, aggregates, path),
+                O::Last => return self.aggregate(Op::Last, op, args, aggregates, path),
                 O::N => return self.aggregate(Op::N, op, args, aggregates, path),
                 O::Count => return self.aggregate(Op::Count, op, args, aggregates, path),
                 O::IsNull => {
@@ -1694,6 +1850,54 @@ impl Compiler<'_> {
                     );
                 }
                 return (Expr::IsNa(Box::new(e)), Ty::Bool);
+            }
+            Operator::IsFinite => {
+                if !self.arity(op, args, 1..=1, path) {
+                    return (Expr::Lit(Scalar::Null), Ty::Bool);
+                }
+                let (e, t) = self.compile(args[0], &format!("{path}/0"));
+                self.expect_number(&t, &format!("{path}/0"), "is_finite");
+                // `is.finite(x)`: `FALSE` where `x` is missing or `NaN`, and
+                // otherwise whether `|x|` is below infinity.
+                return (
+                    Expr::If(vec![
+                        Expr::IsNa(Box::new(e.clone())),
+                        Expr::Lit(Scalar::Bool(false)),
+                        Expr::Op(
+                            Op::Lt,
+                            vec![
+                                Expr::Op(Op::Abs, vec![e]),
+                                Expr::Lit(Scalar::Num(f64::INFINITY)),
+                            ],
+                        ),
+                    ]),
+                    Ty::Bool,
+                );
+            }
+            Operator::Coalesce => {
+                if !self.arity(op, args, 2..=usize::MAX, path) {
+                    return (Expr::Lit(Scalar::Null), Ty::Any);
+                }
+                let mut parts = self.operands(args, path);
+                self.read_dates(&mut parts, path, &|_| true, "that `coalesce` gives beside");
+                let mut result = Ty::Any;
+                for (i, (_, t)) in parts.iter().enumerate() {
+                    if result == Ty::Any {
+                        result = t.clone();
+                    } else if *t != Ty::Any {
+                        result = self.one_value_type(&result, t, &format!("{path}/{i}"));
+                    }
+                }
+                // `coalesce(a, b, c)`: `if (!is.na(a)) a else if (!is.na(b)) b else c`.
+                let mut es: Vec<Expr> = parts.into_iter().map(|(e, _)| e).collect();
+                let last = es.pop().expect("two operands or more");
+                let mut branches = Vec::with_capacity(2 * es.len() + 1);
+                for e in es {
+                    branches.push(Expr::Op(Op::Not, vec![Expr::IsNa(Box::new(e.clone()))]));
+                    branches.push(e);
+                }
+                branches.push(last);
+                return (Expr::If(branches), result);
             }
             Operator::LooseEq | Operator::LooseNe => {
                 let strict = if operator == Operator::LooseEq {
@@ -1875,12 +2079,19 @@ impl Compiler<'_> {
                             | Op::Div
                             | Op::Sum
                             | Op::Mean
+                            | Op::Median
+                            | Op::Sd
+                            | Op::Variance
+                            | Op::Quantile
                             | Op::Sqrt
                             | Op::Log
+                            | Op::Log10
+                            | Op::Log2
+                            | Op::Log1p
                             | Op::Exp,
                         _
                     ) | Expr::Aggregate {
-                        op: Op::Sum | Op::Mean,
+                        op: Op::Sum | Op::Mean | Op::Median | Op::Sd | Op::Variance | Op::Quantile,
                         ..
                     }
                 );
@@ -1962,7 +2173,7 @@ impl Compiler<'_> {
                     exact: code != Op::Div && t.iter().all(exact_of),
                 }
             }
-            Op::Floor | Op::Ceiling | Op::Round => {
+            Op::Floor | Op::Ceiling | Op::Round | Op::Trunc => {
                 self.expect_number(&t[0], &format!("{path}/0"), op);
                 Ty::Number {
                     unit: unit_of(&t[0]).map(str::to_string),
@@ -1987,19 +2198,30 @@ impl Compiler<'_> {
                 }
             }
             // The unit of a root or a logarithm is not one of the field's.
-            Op::Sqrt | Op::Log | Op::Exp => {
+            Op::Sqrt | Op::Log | Op::Exp | Op::Log10 | Op::Log2 | Op::Log1p => {
                 self.expect_number(&t[0], &format!("{path}/0"), op);
                 Ty::Number {
                     unit: None,
                     exact: false,
                 }
             }
-            Op::Sum | Op::Mean | Op::Median => match &t[0] {
+            Op::Sign => {
+                self.expect_number(&t[0], &format!("{path}/0"), op);
+                num
+            }
+            Op::Sum | Op::Mean | Op::Median | Op::Sd | Op::Variance | Op::Quantile => match &t[0] {
                 Ty::Array(e) => {
                     self.expect_number(e, &format!("{path}/0"), op);
+                    if code == Op::Quantile {
+                        self.expect_number(&t[1], &format!("{path}/1"), op);
+                    }
                     match &**e {
                         Ty::Number { unit, exact } => Ty::Number {
-                            unit: unit.clone(),
+                            unit: if code == Op::Variance {
+                                None
+                            } else {
+                                unit.clone()
+                            },
                             exact: *exact && code == Op::Sum,
                         },
                         _ => num,
@@ -2147,6 +2369,29 @@ impl Compiler<'_> {
                 Ty::Bool
             }
             Op::N | Op::Count => num,
+            // Of a vector in a rule of a value: its elements, or a factor's
+            // labels.
+            Op::NUnique | Op::NaCount | Op::First | Op::Last => {
+                let element = match &t[0] {
+                    Ty::Array(e) => Some((**e).clone()),
+                    Ty::Factor { .. } => Some(Ty::String),
+                    Ty::Any | Ty::Json => Some(Ty::Any),
+                    _ => None,
+                };
+                match element {
+                    None => {
+                        self.error(
+                            "rule_type",
+                            &format!("{path}/0"),
+                            Fault::wrong(Shape::Operand, format!("`{op}`"), "takes", "a vector")
+                                .found(t[0].describe()),
+                        );
+                        num
+                    }
+                    Some(e) if matches!(code, Op::First | Op::Last) => e,
+                    Some(_) => num,
+                }
+            }
             Op::Nrow | Op::Ncol => {
                 if !matches!(t[0], Ty::Table { .. } | Ty::Matrix(_) | Ty::Any | Ty::Json) {
                     self.error(

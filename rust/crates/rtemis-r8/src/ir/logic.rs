@@ -162,6 +162,39 @@ operators! {
     /// 0.2]`: the function's qualified name, then each argument given, by
     /// its parameter's name. Only the expressions of table functions call one.
     Call = "call",
+    /// `sd`: the sample standard deviation of the cells of a column, over
+    /// n − 1.
+    Sd = "sd",
+    /// `variance`: the sample variance of the cells of a column, over n − 1,
+    /// which R writes `var()`; `var` is JSONLogic's operator of a field.
+    Variance = "variance",
+    /// `quantile`: the quantile of the cells of a column at a probability, by
+    /// the linear interpolation of the order statistics (R's type 7).
+    Quantile = "quantile",
+    /// `n_unique`: the number of distinct values of a column, its missing
+    /// cells one value.
+    NUnique = "n_unique",
+    /// `na_count`: the number of missing cells of a column.
+    NaCount = "na_count",
+    /// `first`: the cell of the first row of a table, or of a group of its
+    /// rows.
+    First = "first",
+    /// `last`: the cell of the last row of a table, or of a group of its rows.
+    Last = "last",
+    /// `log10`: the logarithm to base 10.
+    Log10 = "log10",
+    /// `log2`: the logarithm to base 2.
+    Log2 = "log2",
+    /// `log1p`: the natural logarithm of 1 plus a number.
+    Log1p = "log1p",
+    /// `sign`: -1, 0, or 1, as a number is negative, zero, or positive.
+    Sign = "sign",
+    /// `trunc`: a number rounded toward zero.
+    Trunc = "trunc",
+    /// `is_finite`: a number that is neither missing, `NaN`, nor infinite.
+    IsFinite = "is_finite",
+    /// `coalesce`: the first of its operands that is not missing.
+    Coalesce = "coalesce",
 }
 
 /// A JSONLogic expression of the rule dialect, as declared.

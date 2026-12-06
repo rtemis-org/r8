@@ -883,7 +883,8 @@ impl<'a, 'l, A: Access<'a>> Env<'l, A> {
 
     /// The operators that read references in place: `==` and `!=` of two
     /// struct or enum values, `in` over a vector, and `non_increasing()` and
-    /// `non_decreasing()` of a vector; `None` for the others.
+    /// `non_decreasing()` of a vector, and the aggregates of a vector of
+    /// numbers; `None` for the others.
     fn in_place(
         &self,
         op: Op,
@@ -947,12 +948,22 @@ impl<'a, 'l, A: Access<'a>> Env<'l, A> {
                 });
                 Some(Ok(Ok(Scalar::Bool(all))))
             }
-            (Op::Sum | Op::Mean | Op::Median | Op::Min | Op::Max, [Val::R(a, Some(ft))]) => {
+            (
+                Op::Sum | Op::Mean | Op::Median | Op::Min | Op::Max | Op::Sd | Op::Variance,
+                [Val::R(a, Some(ft))],
+            )
+            | (Op::Quantile, [Val::R(a, Some(ft)), Val::V(_)]) => {
                 let FieldType::Vec { element, .. } = unwrap_option(ft) else {
                     return None;
                 };
                 let n = a.vec(element).ok()?;
-                let mut r = Reduce::new(op);
+                let mut r = match vals {
+                    [_, Val::V(p)] => match Reduce::quantile(p) {
+                        Ok(r) => r,
+                        Err(e) => return Some(Err(e)),
+                    },
+                    _ => Reduce::new(op),
+                };
                 Some(match each_number(*a, element, n, r.name(), |x| r.push(x)) {
                     Ok(true) => r.finish().map(Ok),
                     Ok(false) => Ok(Err(Absent)),
@@ -1249,17 +1260,21 @@ fn each_number<'a, A: Access<'a>>(
     Ok(whole)
 }
 
-/// `sum()`, `mean()`, `min()`, or `max()` of numbers: the sum is exact,
-/// rounded once, and the mean is that sum over the count; `NaN` is the least
-/// and the greatest of numbers that hold it. All but the sum of no numbers are
-/// errors.
+/// `sum()`, `mean()`, `median()`, `min()`, `max()`, `sd()`, `var()`, or
+/// `quantile()` of numbers: the sum is exact, rounded once, and the mean is
+/// that sum over the count; `NaN` is the least and the greatest of numbers
+/// that hold it. All but the sum of no numbers are errors, and `sd()` and
+/// `var()` of one number.
 pub(super) struct Reduce {
     op: Op,
     sum: ExactSum,
     n: u64,
     extreme: f64,
-    /// The numbers of a median.
+    /// The numbers of a median, a standard deviation, a variance, or a
+    /// quantile.
     values: Vec<f64>,
+    /// The probability of a quantile.
+    p: f64,
 }
 
 impl Reduce {
@@ -1274,14 +1289,33 @@ impl Reduce {
                 f64::NEG_INFINITY
             },
             values: Vec::new(),
+            p: 0.0,
         }
     }
+
+    /// The quantile at the probability `p`, an error outside [0, 1].
+    pub fn quantile(p: &Scalar) -> Result<Reduce, String> {
+        let p = want_number(p, "the probability of `quantile`")?;
+        if !(0.0..=1.0).contains(&p) {
+            return Err(format!(
+                "the probability of `quantile` is from 0 to 1, found {p}"
+            ));
+        }
+        Ok(Reduce {
+            p,
+            ..Reduce::new(Op::Quantile)
+        })
+    }
+
     pub fn name(&self) -> &'static str {
         match self.op {
             Op::Sum => "sum",
             Op::Mean => "mean",
             Op::Min => "min",
             Op::Median => "median",
+            Op::Sd => "sd",
+            Op::Variance => "var",
+            Op::Quantile => "quantile",
             _ => "max",
         }
     }
@@ -1289,7 +1323,7 @@ impl Reduce {
         self.n += 1;
         match self.op {
             Op::Sum | Op::Mean => self.sum.add(x),
-            Op::Median => self.values.push(x),
+            Op::Median | Op::Sd | Op::Variance | Op::Quantile => self.values.push(x),
             _ if x.is_nan() || self.extreme.is_nan() => self.extreme = f64::NAN,
             Op::Min => self.extreme = extreme(true, self.extreme, x),
             _ => self.extreme = extreme(false, self.extreme, x),
@@ -1299,10 +1333,17 @@ impl Reduce {
         if self.n == 0 && self.op != Op::Sum {
             return Err(format!("`{}` of an empty array has no value", self.name()));
         }
+        let spread = |op: Op, xs: &[f64]| match variance(xs) {
+            Some(v) if op == Op::Sd => Ok(v.sqrt()),
+            Some(v) => Ok(v),
+            None => Err(format!("`{}` of one number has no value", self.name())),
+        };
         Ok(Scalar::Num(match self.op {
             Op::Sum => self.sum.value(),
             Op::Mean => self.sum.value() / self.n as f64,
             Op::Median => median(self.values),
+            Op::Sd | Op::Variance => spread(self.op, &self.values)?,
+            Op::Quantile => quantile7(self.values, self.p),
             _ => self.extreme,
         }))
     }
@@ -1319,6 +1360,106 @@ pub(super) fn median(mut xs: Vec<f64>) -> f64 {
     }
     let lo = xs[..mid].iter().copied().fold(f64::NEG_INFINITY, f64::max);
     (lo + hi) / 2.0
+}
+
+/// The sample variance of `xs`, over n − 1: the squares of the deviations
+/// from the mean, the exact sum of `xs` rounded once over n, summed exactly
+/// and rounded once, so that the result does not depend on the order of
+/// `xs`; `None` for fewer than two numbers.
+pub(super) fn variance(xs: &[f64]) -> Option<f64> {
+    let n = xs.len();
+    if n < 2 {
+        return None;
+    }
+    let mut sum = ExactSum::default();
+    for &x in xs {
+        sum.add(x);
+    }
+    let mean = sum.value() / n as f64;
+    let mut squares = ExactSum::default();
+    for &x in xs {
+        let d = x - mean;
+        squares.add(d * d);
+    }
+    Some(squares.value() / (n - 1) as f64)
+}
+
+/// The quantile of `xs` at the probability `p`, R's type 7, computed as R
+/// computes it: with the 1-based index `h = 1 + (n − 1) p`, the order
+/// statistic `a` at `floor(h)`, and `b` at `ceiling(h)`, the quantile is `a`,
+/// or `(1 − f) a + f b` with `f = h − floor(h)` where `h` is not whole and `b`
+/// differs from `a`. `xs` is not empty and holds no `NaN`; `p` is in [0, 1].
+/// spec: R8/raven#summaries
+pub(super) fn quantile7(mut xs: Vec<f64>, p: f64) -> f64 {
+    let n = xs.len();
+    let index = 1.0 + (n - 1) as f64 * p;
+    let lo = index.floor();
+    let at = lo as usize - 1;
+    let (_, &mut a, above) = xs.select_nth_unstable_by(at, f64::total_cmp);
+    if index <= lo || above.is_empty() {
+        return a;
+    }
+    let b = above.iter().copied().fold(f64::INFINITY, f64::min);
+    if b == a {
+        return a;
+    }
+    let f = index - lo;
+    (1.0 - f) * a + f * b
+}
+
+/// Whether an element of an array is missing: `null`, or R's missing double.
+fn missing_element(x: &Scalar) -> bool {
+    match x {
+        Scalar::Null => true,
+        Scalar::Num(v) => crate::access::is_na_real(*v),
+        _ => false,
+    }
+}
+
+/// The number of distinct elements of `xs`: the missing ones count as one
+/// value, `NaN` as another, and `-0` is `0`, as R's `length(unique(xs))`
+/// counts them.
+fn distinct(xs: &[Scalar]) -> usize {
+    #[derive(Hash, PartialEq, Eq)]
+    enum Key<'s> {
+        Missing,
+        Bool(bool),
+        Num(u64),
+        Str(&'s str),
+        Date(i64),
+        DateTime(i64),
+        Civil(i64),
+        Other(String),
+    }
+    let mut seen: hashbrown::HashSet<Key<'_>> = hashbrown::HashSet::new();
+    for x in xs {
+        seen.insert(match x {
+            x if missing_element(x) => Key::Missing,
+            Scalar::Bool(b) => Key::Bool(*b),
+            Scalar::Num(v) if v.is_nan() => Key::Num(f64::NAN.to_bits()),
+            Scalar::Num(v) => Key::Num((if *v == 0.0 { 0.0 } else { *v }).to_bits()),
+            Scalar::Str(t) => Key::Str(t),
+            Scalar::Date(d) => Key::Date(*d),
+            Scalar::DateTime(t) => Key::DateTime(*t),
+            Scalar::Civil(t) => Key::Civil(*t),
+            other => Key::Other(other.shown()),
+        });
+    }
+    seen.len()
+}
+
+/// -1, 0, or 1, as `x` is negative, zero, or positive, and `NaN` for `NaN`;
+/// the sign of `-0` is 0, as in R.
+pub(super) fn sign(x: f64) -> f64 {
+    if x > 0.0 {
+        1.0
+    } else if x < 0.0 {
+        -1.0
+    } else if x == 0.0 {
+        0.0
+    } else {
+        x
+    }
 }
 
 /// The least or the greatest of numbers, `NaN` where one is; `-0` is below
@@ -1358,8 +1499,9 @@ pub(super) fn power(x: f64, y: f64) -> Result<f64, &'static str> {
 pub(super) const ZERO: &str = "division by zero";
 /// The root of a number below 0.
 pub(super) const ROOT: &str = "`sqrt` of a negative number";
-/// The logarithm of a number that is not above 0.
-pub(super) const LOGARITHM: &str = "`log` of a number that is not positive";
+/// The logarithm of a number that is not above 0: `log`, `log10`, and `log2`
+/// of it, and `log1p` of a number that is not above -1.
+pub(super) const LOGARITHM: &str = "a logarithm of a number that is not positive";
 
 fn apply(op: Op, a: &[Scalar]) -> Result<Scalar, String> {
     let bool_ = |b: bool| Ok(Scalar::Bool(b));
@@ -1378,7 +1520,7 @@ fn apply(op: Op, a: &[Scalar]) -> Result<Scalar, String> {
             })
         }
         Op::Not => bool_(!want_bool(&a[0], "the operand of `!`")?),
-        Op::Sum | Op::Mean | Op::Median | Op::Min | Op::Max
+        Op::Sum | Op::Mean | Op::Median | Op::Min | Op::Max | Op::Sd | Op::Variance
             if a.len() == 1 && matches!(a[0], Scalar::Array(_)) =>
         {
             let Scalar::Array(xs) = &a[0] else {
@@ -1390,7 +1532,17 @@ fn apply(op: Op, a: &[Scalar]) -> Result<Scalar, String> {
             }
             r.finish()
         }
-        Op::Sum | Op::Mean | Op::Median => Err(format!(
+        Op::Quantile if matches!(a[0], Scalar::Array(_)) => {
+            let Scalar::Array(xs) = &a[0] else {
+                unreachable!()
+            };
+            let mut r = Reduce::quantile(&a[1])?;
+            for x in xs {
+                r.push(want_number(x, "an array's element")?);
+            }
+            r.finish()
+        }
+        Op::Sum | Op::Mean | Op::Median | Op::Sd | Op::Variance | Op::Quantile => Err(format!(
             "`{}` takes an array of numbers, found {}",
             Reduce::new(op).name(),
             a[0].shown()
@@ -1404,11 +1556,48 @@ fn apply(op: Op, a: &[Scalar]) -> Result<Scalar, String> {
             x => Ok(Scalar::Num(crate::math::log(x))),
         },
         Op::Exp => Ok(Scalar::Num(crate::math::exp(want_number(&a[0], "exp")?))),
+        Op::Log10 | Op::Log2 => match want_number(&a[0], "a logarithm")? {
+            x if x <= 0.0 => Err(LOGARITHM.to_string()),
+            x if op == Op::Log10 => Ok(Scalar::Num(crate::math::log10(x))),
+            x => Ok(Scalar::Num(crate::math::log2(x))),
+        },
+        Op::Log1p => match want_number(&a[0], "log1p")? {
+            x if x <= -1.0 => Err(LOGARITHM.to_string()),
+            x => Ok(Scalar::Num(crate::math::log1p(x))),
+        },
+        Op::Sign => Ok(Scalar::Num(sign(want_number(&a[0], "sign")?))),
+        Op::Trunc => Ok(Scalar::Num(want_number(&a[0], "trunc")?.trunc())),
         Op::Pow => {
             let (x, y) = (want_number(&a[0], "^")?, want_number(&a[1], "^")?);
             power(x, y).map(Scalar::Num).map_err(str::to_string)
         }
-        Op::N | Op::Count => Err("`n` and `count` read the rows of a table".to_string()),
+        Op::N | Op::Count => Err("the aggregate reads the rows of a table".to_string()),
+        Op::NUnique | Op::NaCount | Op::First | Op::Last => {
+            let name = match op {
+                Op::NUnique => "n_unique",
+                Op::NaCount => "na_count",
+                Op::First => "first",
+                _ => "last",
+            };
+            let Scalar::Array(xs) = &a[0] else {
+                return Err(format!("`{name}` takes an array, found {}", a[0].shown()));
+            };
+            match op {
+                Op::NUnique => Ok(Scalar::Num(distinct(xs) as f64)),
+                Op::NaCount => Ok(Scalar::Num(
+                    xs.iter().filter(|x| missing_element(x)).count() as f64,
+                )),
+                _ => {
+                    let x = if op == Op::First {
+                        xs.first()
+                    } else {
+                        xs.last()
+                    };
+                    x.cloned()
+                        .ok_or_else(|| format!("`{name}` of an empty array has no value"))
+                }
+            }
+        }
         Op::Abs => Ok(Scalar::Num(want_number(&a[0], "abs")?.abs())),
         Op::Nchar => match &a[0] {
             Scalar::Str(s) => Ok(Scalar::Num(s.chars().count() as f64)),

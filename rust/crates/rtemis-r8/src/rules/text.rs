@@ -102,13 +102,27 @@ fn function(op: Operator) -> Option<&'static str> {
         Operator::Count => "count",
         Operator::Median => "median",
         Operator::Col => "col",
+        Operator::Sd => "sd",
+        Operator::Variance => "var",
+        Operator::Quantile => "quantile",
+        Operator::NUnique => "n_unique",
+        Operator::NaCount => "na_count",
+        Operator::First => "first",
+        Operator::Last => "last",
+        Operator::Log10 => "log10",
+        Operator::Log2 => "log2",
+        Operator::Log1p => "log1p",
+        Operator::Sign => "sign",
+        Operator::Trunc => "trunc",
+        Operator::IsFinite => "is.finite",
+        Operator::Coalesce => "coalesce",
         _ => return None,
     })
 }
 
-/// Whether `e` is `na_rm` of one operand.
+/// Whether `e` is `na_rm` of one or more operands.
 fn is_na_rm(e: &Logic) -> bool {
-    matches!(e, Logic::Call { op: Operator::NaRm, args, .. } if args.len() == 1)
+    matches!(e, Logic::Call { op: Operator::NaRm, args, .. } if !args.is_empty())
 }
 
 /// A name of a field or a column: as it is where it is an identifier, and in
@@ -233,14 +247,12 @@ fn write(e: &Logic) -> String {
                     let Logic::Call { args: inner, .. } = &args[0] else {
                         unreachable!()
                     };
-                    match &**inner {
-                        [x] => format!(
-                            "{}({}, na.rm = TRUE)",
-                            function(*op).unwrap_or_default(),
-                            write(x)
-                        ),
-                        _ => json(e),
-                    }
+                    let operands: Vec<String> = inner.iter().map(write).collect();
+                    format!(
+                        "{}({}, na.rm = TRUE)",
+                        function(*op).unwrap_or_default(),
+                        operands.join(", ")
+                    )
                 }
                 (Operator::Sub, 1) => format!("-{}", operand(&args[0], 8, false)),
                 // A typed function: its qualified name, then its arguments by

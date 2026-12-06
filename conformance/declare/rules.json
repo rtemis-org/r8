@@ -4902,6 +4902,57 @@
       }
     },
     {
+      "id": "float-equality-median",
+      "description": "Strict equality of a median of doubles is an error: the mean of the two middle numbers rounds.",
+      "op": "declare",
+      "input": {
+        "$ir": 1,
+        "namespace": "ns",
+        "types": [
+          {
+            "kind": "struct",
+            "name": "T",
+            "version": 1,
+            "fields": [
+              {
+                "name": "p",
+                "type": {
+                  "kind": "vec",
+                  "element": {
+                    "kind": "double"
+                  }
+                }
+              }
+            ],
+            "rules": [
+              {
+                "id": "R",
+                "invariant": {
+                  "===": [
+                    {
+                      "median": {
+                        "var": "p"
+                      }
+                    },
+                    0.15
+                  ]
+                },
+                "message": "m"
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "rule_float_equality",
+            "path": "/types/0/rules/0/invariant/===/0"
+          }
+        ]
+      }
+    },
+    {
       "id": "integer-equality",
       "description": "Strict equality of integer arithmetic is exact.",
       "op": "declare",

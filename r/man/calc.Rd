@@ -29,27 +29,38 @@ field that \code{\link[=r8resolve]{r8resolve()}} computes from the others.
 }
 \section{Results}{
 
-A number is a double, except \code{n()}, \code{count()}, and a choice among integers
-(\code{min()}, \code{max()}, \code{pmin()}, \code{pmax()}, and \code{if}), which are integers; a
+A number is a double, except \code{n()}, \code{count()}, \code{n_unique()}, \code{na_count()},
+and a choice among integers (\code{min()}, \code{max()}, \code{first()}, \code{last()}, \code{pmin()},
+\code{pmax()}, \code{if}, and \code{coalesce()}), which are integers; a
 logical, a string, a date, and a date-time keep their kinds, and the cell of
 a factor is its label. A missing operand gives a missing cell, and \code{NA} is a
 missing constant: \code{if (d == 0) NA else n / d}. An error in a row, such as a
 division by zero, is an \code{r8_value_error} that counts the rows. The unit of a
 result is the one the compiler infers: \code{sum()}, \code{mean()}, \code{median()},
-\code{min()}, \code{max()}, \code{+}, \code{-}, \code{abs()}, \code{round()}, \code{pmin()}, \code{pmax()}, and \code{if}
-keep the common unit of their operands; \code{*}, \code{/}, \code{^}, \code{sqrt()}, \code{log()},
-\code{exp()}, \code{n()}, and \code{count()} give none.
+\code{quantile()}, \code{sd()}, \code{min()}, \code{max()}, \code{first()}, \code{last()}, \code{+}, \code{-},
+\code{abs()}, \code{floor()}, \code{ceiling()}, \code{trunc()}, \code{round()}, \code{pmin()}, \code{pmax()},
+\code{if}, and \code{coalesce()} keep the common unit of their operands; \code{*}, \code{/}, \code{^},
+\code{sqrt()}, the logarithms, \code{exp()}, \code{sign()}, \code{var()}, and the counts give
+none.
 }
 
 \section{Aggregates}{
 
 \code{n()} is the number of rows, \code{count(cond)} the rows where \code{cond} is true,
-and \code{sum()}, \code{mean()}, \code{median()}, \code{min()}, and \code{max()} read whole columns:
-over all rows, or over the rows of each group with \code{by}. \code{sum()} is the exact
-sum, rounded once; \code{mean()} that sum over the count; \code{median()} the middle
-value, or the mean of the two middle ones. An aggregate over a missing cell
-is missing; \code{na.rm = TRUE} leaves the missing cells out. With no cell left,
-\code{sum()} is 0 and the others are missing.
+\code{na_count(x)} the missing cells of \code{x}, and \code{n_unique(x)} its distinct
+values, the missing cells counted as one. \code{sum()}, \code{mean()}, \code{median()},
+\code{quantile(x, p)}, \code{sd()}, \code{var()}, \code{min()}, \code{max()}, \code{first()}, and
+\code{last()} read whole columns: over all rows, or over the rows of each group
+with \code{by}. \code{sum()} is the exact sum, rounded once; \code{mean()} that sum over
+the count; \code{median()} the middle value, or the mean of the two middle ones;
+\code{quantile(x, p)} the quantile at one probability \code{p} from 0 to 1, by R's
+type 7 (also written \code{probs = p}); \code{sd()} and \code{var()} the standard deviation
+and the variance over \code{n - 1}; and \code{first()} and \code{last()} the cell of the
+first and the last row, of the column's kind. An aggregate over a missing
+cell is missing, and so are \code{first()} and \code{last()} of a missing first or last
+cell; \code{na.rm = TRUE} leaves the missing cells out, and \code{na_count()} takes
+none. With no cell left, \code{sum()}, \code{n_unique()}, and \code{na_count()} are 0, and
+the others are missing, as are \code{sd()} and \code{var()} of one cell.
 }
 
 \section{Typed functions}{

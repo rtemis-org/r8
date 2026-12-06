@@ -285,7 +285,14 @@ impl fmt::Display for BuildError {
                 "`na.rm` of `{function}()` is TRUE or FALSE: {function}(x, na.rm = TRUE) leaves out the missing cells."
             ),
             BuildError::RuleArgument { function, argument } => {
-                if function == "mean" || function == "sum" || function == "median" || function == "min" || function == "max" || function == "count" {
+                if function == "quantile" {
+                    write!(f, "`quantile()` of rules takes `probs` and `na.rm` and no argument `{argument}`: one probability, by the linear interpolation of R's type 7.")
+                } else if [
+                    "mean", "sum", "median", "min", "max", "count", "sd", "var", "n_unique", "first",
+                    "last",
+                ]
+                .contains(&function.as_str())
+                {
                     write!(f, "`{function}()` of rules takes `na.rm` and no argument `{argument}`.")
                 } else {
                     write!(f, "`{function}()` of rules takes no argument `{argument}`.")

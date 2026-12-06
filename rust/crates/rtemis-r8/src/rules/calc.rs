@@ -918,7 +918,8 @@ fn group_ids(keys: &[Vec<u64>], rows: usize) -> Groups {
 }
 
 /// Whether an expression gives an integer whatever its values: a cell of an
-/// integer column, `n()`, `count()`, and a choice among integers.
+/// integer column, `n()`, `count()`, `n_unique()`, `na_count()`, and a
+/// choice among integers.
 pub(super) fn integer(e: &Expr, cells: &[Cell]) -> bool {
     match e {
         Expr::Cell(k) => matches!(
@@ -926,11 +927,11 @@ pub(super) fn integer(e: &Expr, cells: &[Cell]) -> bool {
             FieldType::Integer(_)
         ),
         Expr::Aggregate {
-            op: Op::N | Op::Count,
+            op: Op::N | Op::Count | Op::NUnique | Op::NaCount,
             ..
         } => true,
         Expr::Aggregate {
-            op: Op::Min | Op::Max,
+            op: Op::Min | Op::Max | Op::First | Op::Last,
             operands,
             ..
         }
@@ -972,7 +973,7 @@ pub(super) fn empty(kind: Kind, n: usize) -> Data {
 }
 
 /// The state of cell `i` of a block: 0 with a value, `MISSING`, or an error.
-fn cell_state(b: &Block<'_, '_>, i: usize) -> u8 {
+pub(super) fn cell_state(b: &Block<'_, '_>, i: usize) -> u8 {
     match b {
         Block::Bool(x) => match x[i] {
             0 | 1 => 0,
@@ -1186,7 +1187,7 @@ pub(super) fn append(
 }
 
 /// The number of cell `i` of a block of numbers.
-fn number(b: &Block<'_, '_>, i: usize) -> f64 {
+pub(super) fn number(b: &Block<'_, '_>, i: usize) -> f64 {
     match b {
         Block::Number(x, _) => x.all()[i],
         Block::One(Scalar::Num(x)) => *x,

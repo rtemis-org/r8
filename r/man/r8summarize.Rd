@@ -27,9 +27,9 @@ the expressions infer.
 \code{r8summarize()} gives one row for each group of the rows of \code{x} by the key
 columns \code{by}, or one row for the table without them: the keys, then the value
 of each expression of \code{columns} for the group. Each expression is a \code{\link[=calc]{calc()}} that
-reads the cells of its columns within aggregates, evaluated in Rust: \code{n()},
-\code{count()}, \code{sum()}, \code{mean()}, \code{median()}, \code{min()}, and \code{max()}, alone or in an
-expression, such as \code{sum(w * x) / sum(w)}.
+reads the cells of its columns within aggregates, evaluated in Rust (see the
+section Aggregates of \code{\link[=calc]{calc()}}), alone or in an expression, such as
+\code{sum(w * x) / sum(w)}.
 }
 \section{Groups}{
 

@@ -78,6 +78,30 @@ pub fn log(x: f64) -> f64 {
     }
 }
 
+/// The logarithm of `x` to base 10.
+pub fn log10(x: f64) -> f64 {
+    match library() {
+        MathLibrary::Platform => x.log10(),
+        MathLibrary::Portable => libm::log10(x),
+    }
+}
+
+/// The logarithm of `x` to base 2.
+pub fn log2(x: f64) -> f64 {
+    match library() {
+        MathLibrary::Platform => x.log2(),
+        MathLibrary::Portable => libm::log2(x),
+    }
+}
+
+/// The natural logarithm of `1 + x`, exact for `x` near 0.
+pub fn log1p(x: f64) -> f64 {
+    match library() {
+        MathLibrary::Platform => x.ln_1p(),
+        MathLibrary::Portable => libm::log1p(x),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

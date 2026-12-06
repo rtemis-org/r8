@@ -126,7 +126,7 @@ test_that("rules compile from R expressions to JSONLogic", {
       )
     )
   )
-  expect_error(compile(quote(sd(x) > 1)), class = "r8_error_rule_refused")
+  expect_error(compile(quote(mad(x) > 1)), class = "r8_error_rule_refused")
   expect_error(compile(quote(x == NA)), class = "r8_error_rule_refused")
 })
 

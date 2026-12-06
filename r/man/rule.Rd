@@ -61,9 +61,8 @@ whenever \code{a} is present.
 
 A rule of a \code{\link[=new_table_type]{new_table_type()}} or a \code{\link[=type_table]{type_table()}} reads the cells of one row by the
 names of the columns; the cell of a factor is its label. A rule also chooses the
-rows of a table (\code{\link[=r8filter]{r8filter()}}), and then \code{mean()}, \code{sum()}, \code{median()}, \code{min()},
-\code{max()}, \code{n()}, and \code{count()} read whole columns, as in \code{\link[=calc]{calc()}}. \code{pmin()} and
-\code{pmax()} are of the cells of a row.
+rows of a table (\code{\link[=r8filter]{r8filter()}}), and then the aggregates of \code{\link[=calc]{calc()}} read whole
+columns. \code{pmin()} and \code{pmax()} are of the cells of a row.
 }
 
 \section{Missing values}{
@@ -79,9 +78,10 @@ true.
 \verb{all(x, <condition>)} and \verb{any(x, <condition>)} test a condition on each
 element of the vector \code{x}, with \code{.x} the element: \code{all(values, .x > 0)}.
 A violation of an invariant that is an \code{all()} reports each failing
-element's path. \code{length()}, \code{sum()}, \code{mean()}, \code{min()}, \code{max()},
-\code{non_decreasing()}, and \code{non_increasing()} read a whole vector, without
-copying it. Paired elements of two vectors are columns of a
+element's path. \code{length()}, \code{sum()}, \code{mean()}, \code{median()}, \code{min()}, \code{max()},
+\code{sd()}, \code{var()}, \code{quantile(x, p)}, \code{non_decreasing()}, and \code{non_increasing()}
+read a whole vector, without copying it; \code{n_unique()}, \code{na_count()},
+\code{first()}, and \code{last()} read its elements. Paired elements of two vectors are columns of a
 \code{type_table()}, whose \code{rules} apply to each row.
 }
 
@@ -101,20 +101,23 @@ constant, as a value of \code{if}; a comparison with \code{NA} is an error that 
 Comparisons (\code{==}, \code{!=}, \code{<}, \code{<=}, \code{>}, \code{>=}), arithmetic (\code{+}, \code{-},
 \code{*}, \code{/}, \code{\%\%}, \code{^}), logical operators (\code{&&}, \code{||}, \code{!}; \code{&} and \code{|} are the
 same as \code{&&} and \code{||}), \code{\%in\%}, \code{if}, \code{is.na()}, \code{is.null()}, \code{is_variant()},
-\code{length()}, \code{nchar()}, \code{nrow()}, \code{ncol()}, \code{dim()}, \code{levels()},
-\code{abs()}, \code{sqrt()}, \code{log()}, \code{exp()}, \code{floor()}, \code{ceiling()}, \code{round()}, \code{min()},
-\code{max()}, \code{pmin()}, \code{pmax()}, \code{sum()}, \code{mean()}, \code{median()}, \code{n()}, \code{count()},
-\code{all()}, \code{any()}, \code{subset()}, \code{non_decreasing()}, \code{non_increasing()},
-\code{paste0()}, \code{c()} of constants, \code{NA}, \code{val()}, and \code{col()}. \code{na.rm = TRUE} in
-\code{sum()}, \code{mean()}, \code{median()}, \code{min()}, \code{max()}, and \code{count()} leaves out the
-missing cells of a table's column.
+\code{is.finite()}, \code{coalesce()}, \code{length()}, \code{nchar()}, \code{nrow()}, \code{ncol()},
+\code{dim()}, \code{levels()}, \code{abs()}, \code{sign()}, \code{sqrt()}, \code{log()}, \code{log10()},
+\code{log2()}, \code{log1p()}, \code{exp()}, \code{floor()}, \code{ceiling()}, \code{trunc()}, \code{round()},
+\code{min()}, \code{max()}, \code{pmin()}, \code{pmax()}, \code{sum()}, \code{mean()}, \code{median()},
+\code{quantile()}, \code{sd()}, \code{var()}, \code{n()}, \code{count()}, \code{na_count()}, \code{n_unique()},
+\code{first()}, \code{last()}, \code{all()}, \code{any()}, \code{subset()}, \code{non_decreasing()},
+\code{non_increasing()}, \code{paste0()}, \code{c()} of constants, \code{NA}, \code{val()}, and
+\code{col()}. \code{na.rm = TRUE} in an aggregate other than \code{n()} and \code{na_count()}
+leaves out the missing cells of a table's column.
 
 Rules follow the strict semantics of R8's rule language, which is the
 same in every host: \code{==} is strict equality, so an integer never equals a
 string; strings do not order; a string compared with a date or a date-time is
 one, \code{"2020-01-31"} or \code{"2020-01-31T12:00:00Z"}; a division by zero, \code{sqrt()} of
-a negative number, \code{log()} of a number that is not positive, and a negative
-number to a power that is not a whole number are errors; \code{sum()} is the exact
+a negative number, \code{log()}, \code{log10()}, and \code{log2()} of a number that is not
+positive, \code{log1p()} of a number at most -1, and a negative number to a power
+that is not a whole number are errors; \code{sum()} is the exact
 sum, rounded once, and \code{mean()} that sum over the count; and
 \code{==} on a double computed by arithmetic, \code{sum()}, or \code{mean()} is a declaration
 error, since rounding makes it inexact: \code{abs(sum(p) - 1) <= 1e-9} states the

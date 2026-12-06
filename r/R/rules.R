@@ -41,9 +41,8 @@
 #' @section Rows:
 #' A rule of a [new_table_type()] or a [type_table()] reads the cells of one row by the
 #' names of the columns; the cell of a factor is its label. A rule also chooses the
-#' rows of a table ([r8filter()]), and then `mean()`, `sum()`, `median()`, `min()`,
-#' `max()`, `n()`, and `count()` read whole columns, as in [calc()]. `pmin()` and
-#' `pmax()` are of the cells of a row.
+#' rows of a table ([r8filter()]), and then the aggregates of [calc()] read whole
+#' columns. `pmin()` and `pmax()` are of the cells of a row.
 #'
 #' @section Missing values:
 #' A comparison with a missing cell or with `NaN` is missing, and so is an operation
@@ -55,9 +54,10 @@
 #' `all(x, <condition>)` and `any(x, <condition>)` test a condition on each
 #' element of the vector `x`, with `.x` the element: `all(values, .x > 0)`.
 #' A violation of an invariant that is an `all()` reports each failing
-#' element's path. `length()`, `sum()`, `mean()`, `min()`, `max()`,
-#' `non_decreasing()`, and `non_increasing()` read a whole vector, without
-#' copying it. Paired elements of two vectors are columns of a
+#' element's path. `length()`, `sum()`, `mean()`, `median()`, `min()`, `max()`,
+#' `sd()`, `var()`, `quantile(x, p)`, `non_decreasing()`, and `non_increasing()`
+#' read a whole vector, without copying it; `n_unique()`, `na_count()`,
+#' `first()`, and `last()` read its elements. Paired elements of two vectors are columns of a
 #' `type_table()`, whose `rules` apply to each row.
 #'
 #' @section Constants:
@@ -73,20 +73,23 @@
 #' Comparisons (`==`, `!=`, `<`, `<=`, `>`, `>=`), arithmetic (`+`, `-`,
 #' `*`, `/`, `%%`, `^`), logical operators (`&&`, `||`, `!`; `&` and `|` are the
 #' same as `&&` and `||`), `%in%`, `if`, `is.na()`, `is.null()`, `is_variant()`,
-#' `length()`, `nchar()`, `nrow()`, `ncol()`, `dim()`, `levels()`,
-#' `abs()`, `sqrt()`, `log()`, `exp()`, `floor()`, `ceiling()`, `round()`, `min()`,
-#' `max()`, `pmin()`, `pmax()`, `sum()`, `mean()`, `median()`, `n()`, `count()`,
-#' `all()`, `any()`, `subset()`, `non_decreasing()`, `non_increasing()`,
-#' `paste0()`, `c()` of constants, `NA`, `val()`, and `col()`. `na.rm = TRUE` in
-#' `sum()`, `mean()`, `median()`, `min()`, `max()`, and `count()` leaves out the
-#' missing cells of a table's column.
+#' `is.finite()`, `coalesce()`, `length()`, `nchar()`, `nrow()`, `ncol()`,
+#' `dim()`, `levels()`, `abs()`, `sign()`, `sqrt()`, `log()`, `log10()`,
+#' `log2()`, `log1p()`, `exp()`, `floor()`, `ceiling()`, `trunc()`, `round()`,
+#' `min()`, `max()`, `pmin()`, `pmax()`, `sum()`, `mean()`, `median()`,
+#' `quantile()`, `sd()`, `var()`, `n()`, `count()`, `na_count()`, `n_unique()`,
+#' `first()`, `last()`, `all()`, `any()`, `subset()`, `non_decreasing()`,
+#' `non_increasing()`, `paste0()`, `c()` of constants, `NA`, `val()`, and
+#' `col()`. `na.rm = TRUE` in an aggregate other than `n()` and `na_count()`
+#' leaves out the missing cells of a table's column.
 #'
 #' Rules follow the strict semantics of R8's rule language, which is the
 #' same in every host: `==` is strict equality, so an integer never equals a
 #' string; strings do not order; a string compared with a date or a date-time is
 #' one, `"2020-01-31"` or `"2020-01-31T12:00:00Z"`; a division by zero, `sqrt()` of
-#' a negative number, `log()` of a number that is not positive, and a negative
-#' number to a power that is not a whole number are errors; `sum()` is the exact
+#' a negative number, `log()`, `log10()`, and `log2()` of a number that is not
+#' positive, `log1p()` of a number at most -1, and a negative number to a power
+#' that is not a whole number are errors; `sum()` is the exact
 #' sum, rounded once, and `mean()` that sum over the count; and
 #' `==` on a double computed by arithmetic, `sum()`, or `mean()` is a declaration
 #' error, since rounding makes it inexact: `abs(sum(p) - 1) <= 1e-9` states the
@@ -502,25 +505,36 @@ col_name <- function(e, env) {
 #' field that [r8resolve()] computes from the others.
 #'
 #' @section Results:
-#' A number is a double, except `n()`, `count()`, and a choice among integers
-#' (`min()`, `max()`, `pmin()`, `pmax()`, and `if`), which are integers; a
+#' A number is a double, except `n()`, `count()`, `n_unique()`, `na_count()`,
+#' and a choice among integers (`min()`, `max()`, `first()`, `last()`, `pmin()`,
+#' `pmax()`, `if`, and `coalesce()`), which are integers; a
 #' logical, a string, a date, and a date-time keep their kinds, and the cell of
 #' a factor is its label. A missing operand gives a missing cell, and `NA` is a
 #' missing constant: `if (d == 0) NA else n / d`. An error in a row, such as a
 #' division by zero, is an `r8_value_error` that counts the rows. The unit of a
 #' result is the one the compiler infers: `sum()`, `mean()`, `median()`,
-#' `min()`, `max()`, `+`, `-`, `abs()`, `round()`, `pmin()`, `pmax()`, and `if`
-#' keep the common unit of their operands; `*`, `/`, `^`, `sqrt()`, `log()`,
-#' `exp()`, `n()`, and `count()` give none.
+#' `quantile()`, `sd()`, `min()`, `max()`, `first()`, `last()`, `+`, `-`,
+#' `abs()`, `floor()`, `ceiling()`, `trunc()`, `round()`, `pmin()`, `pmax()`,
+#' `if`, and `coalesce()` keep the common unit of their operands; `*`, `/`, `^`,
+#' `sqrt()`, the logarithms, `exp()`, `sign()`, `var()`, and the counts give
+#' none.
 #'
 #' @section Aggregates:
 #' `n()` is the number of rows, `count(cond)` the rows where `cond` is true,
-#' and `sum()`, `mean()`, `median()`, `min()`, and `max()` read whole columns:
-#' over all rows, or over the rows of each group with `by`. `sum()` is the exact
-#' sum, rounded once; `mean()` that sum over the count; `median()` the middle
-#' value, or the mean of the two middle ones. An aggregate over a missing cell
-#' is missing; `na.rm = TRUE` leaves the missing cells out. With no cell left,
-#' `sum()` is 0 and the others are missing.
+#' `na_count(x)` the missing cells of `x`, and `n_unique(x)` its distinct
+#' values, the missing cells counted as one. `sum()`, `mean()`, `median()`,
+#' `quantile(x, p)`, `sd()`, `var()`, `min()`, `max()`, `first()`, and
+#' `last()` read whole columns: over all rows, or over the rows of each group
+#' with `by`. `sum()` is the exact sum, rounded once; `mean()` that sum over
+#' the count; `median()` the middle value, or the mean of the two middle ones;
+#' `quantile(x, p)` the quantile at one probability `p` from 0 to 1, by R's
+#' type 7 (also written `probs = p`); `sd()` and `var()` the standard deviation
+#' and the variance over `n - 1`; and `first()` and `last()` the cell of the
+#' first and the last row, of the column's kind. An aggregate over a missing
+#' cell is missing, and so are `first()` and `last()` of a missing first or last
+#' cell; `na.rm = TRUE` leaves the missing cells out, and `na_count()` takes
+#' none. With no cell left, `sum()`, `n_unique()`, and `na_count()` are 0, and
+#' the others are missing, as are `sd()` and `var()` of one cell.
 #'
 #' @section Typed functions:
 #' A call of a name that is no function of the dialect calls a typed function
