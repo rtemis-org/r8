@@ -119,8 +119,9 @@ fn exported_schemas_agree_with_validation() {
         // the errors of a `set_rules` case are those of the rules given.
         // The input of a `conform` case is a host's form, whose tags no
         // document holds: its stored value stands for it, and a refusal of
-        // the host's form has no document. The input of an `r8d_write` case
-        // is a host's form too, and its result is a file.
+        // the host's form has no document. The input of an `r8d_write` and a
+        // `descriptor_write` case is a host's form too, and its result is a
+        // file; that of a `descriptor_read` case is a descriptor and cells.
         for case in suite["cases"].as_array().unwrap() {
             let op = case["op"].as_str().unwrap_or_default();
             if [
@@ -133,6 +134,8 @@ fn exported_schemas_agree_with_validation() {
                 "set_rules",
                 "rules_of",
                 "r8d_write",
+                "descriptor_write",
+                "descriptor_read",
             ]
             .contains(&op)
             {
@@ -234,8 +237,9 @@ fn closed_schemas_list_the_registered_implementors() {
         // the errors of a `set_rules` case are those of the rules given.
         // The input of a `conform` case is a host's form, whose tags no
         // document holds: its stored value stands for it, and a refusal of
-        // the host's form has no document. The input of an `r8d_write` case
-        // is a host's form too, and its result is a file.
+        // the host's form has no document. The input of an `r8d_write` and a
+        // `descriptor_write` case is a host's form too, and its result is a
+        // file; that of a `descriptor_read` case is a descriptor and cells.
         for case in suite["cases"].as_array().unwrap() {
             let op = case["op"].as_str().unwrap_or_default();
             if [
@@ -248,6 +252,8 @@ fn closed_schemas_list_the_registered_implementors() {
                 "set_rules",
                 "rules_of",
                 "r8d_write",
+                "descriptor_write",
+                "descriptor_read",
             ]
             .contains(&op)
             {

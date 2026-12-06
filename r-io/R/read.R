@@ -160,6 +160,28 @@
 #' number of cells than the header, a name that repeats in the header or is missing,
 #' and bytes that are no text in `encoding` are errors with the line.
 #'
+#' @section Descriptor:
+#' A file that [r8write_table()] writes with `descriptor = TRUE` has the table's
+#' descriptor: under the key `r8` of a Parquet file, and beside a CSV or TSV file, in
+#' the file of its name and `.r8h`. With `descriptor = TRUE`, a read takes the
+#' descriptor where the file has one, and reads the value that it describes: its type,
+#' facts, and rules, the levels of each column of [R8::type_factor_open()], and the
+#' zone of each column of [R8::type_posixct_open()]. The value is `identical()` to the
+#' value written. The message of the read names the descriptor: `Read visits.csv as
+#' labkit::Visits by its descriptor visits.csv.r8h: 3 rows x 4 columns.` `descriptor`
+#' may also be the path of a `.r8h` file elsewhere, which the read takes for a file of
+#' any format.
+#'
+#' A read by a descriptor takes the descriptor's reading of the cells: an option of a
+#' read of the cells (`infer_types`, `na_strings`, `na_strings_in`, `na_quoted`,
+#' `recode_in`, `limits`, `limits_in`, `categorical_text_max_levels`,
+#' `categorical_integer_max_levels`, `keep_text_in`, `delimiter`, `encoding`, and
+#' `time_zone`) is an error, and so is a `type` other than the descriptor's type. The
+#' descriptor holds the rows, the names of the columns, in order, and a digest of each
+#' column's cells. Cells other than those it describes, after an edit of the file, are
+#' an error that names each column that differs, of class `r8_file_error`.
+#' `descriptor = FALSE` reads the cells alone, with the options of a read.
+#'
 #' @param file Character: The file. A CSV or TSV file whose name ends in `.gz` is
 #'   decompressed.
 #' @param type Optional table type: An R8 table type ([R8::new_table_type()]), or an
@@ -193,12 +215,16 @@
 #' @param time_zone Optional character: The IANA name of the time zone in which the
 #'   date-times without an offset are read as instants, such as
 #'   `"America/New_York"`; `NULL` reads them as civil date-times.
+#' @param descriptor Logical, or character: `TRUE` takes the file's descriptor where
+#'   it has one, `FALSE` reads the cells alone, and a path takes that `.r8h` file
+#'   (section "Descriptor").
 #' @param verbosity Integer \[0, Inf): 0 writes no message; 1 writes the message of
 #'   the read (section "Message").
 #'
-#' @return `r8read_table()`: A value of `type`, or a [R8::Raven]; raises
-#'   `r8_value_error` with the report, in the field `report`, where a cell does not
-#'   read, and `r8_file_error` for a malformed file.
+#' @return `r8read_table()`: A value of `type`, or a [R8::Raven], or the value that
+#'   the file's descriptor describes; raises `r8_value_error` with the report, in the
+#'   field `report`, where a cell does not read, and `r8_file_error` for a malformed
+#'   file and for cells other than those that the descriptor describes.
 #'
 #' @examples
 #' op <- options(r8.namespace = "demo")
@@ -234,10 +260,54 @@ r8read_table <- function(
   delimiter = NULL,
   encoding = NULL,
   time_zone = NULL,
+  descriptor = TRUE,
   verbosity = 1L
 ) {
   start <- proc.time()[["elapsed"]]
   verbosity <- check_verbosity(verbosity)
+  form <- file_format(file, format, delimiter, encoding)
+  check_descriptor(descriptor)
+  opened <- open_parquet(file, form)
+  if (!is.null(opened)) {
+    on.exit(parquet_close(opened[["file"]]), add = TRUE)
+  }
+  found <- find_descriptor(file, form, descriptor, opened)
+  if (!is.null(found)) {
+    supplied <- !c(
+      infer_types = missing(infer_types),
+      na_strings = missing(na_strings),
+      na_strings_in = missing(na_strings_in),
+      na_quoted = missing(na_quoted),
+      recode_in = missing(recode_in),
+      limits = missing(limits),
+      limits_in = missing(limits_in),
+      categorical_text_max_levels = missing(categorical_text_max_levels),
+      categorical_integer_max_levels = missing(categorical_integer_max_levels),
+      keep_text_in = missing(keep_text_in),
+      delimiter = missing(delimiter),
+      encoding = missing(encoding),
+      time_zone = missing(time_zone)
+    )
+    if (any(supplied)) {
+      arg <- names(supplied)[supplied][[1L]]
+      io_fail(
+        "descriptor_option",
+        argument = arg,
+        file = basename(file),
+        descriptor = if (is.null(found[["named"]])) "" else found[["named"]],
+        received = get(arg)
+      )
+    }
+    return(read_by_descriptor(
+      file,
+      type,
+      form,
+      found,
+      opened[["file"]],
+      start,
+      verbosity
+    ))
+  }
   columns <- declared_columns(type)
   read <- read_file(
     file,
@@ -257,7 +327,8 @@ r8read_table <- function(
     limit = 1000L,
     profile = !is.null(type),
     keep_text_in = keep_text_in,
-    na_quoted = na_quoted
+    na_quoted = na_quoted,
+    opened = opened[["file"]]
   )
   if (nrow(read[["unread"]]) > 0L || read[["lines"]][["all"]] > 0) {
     report <- if (is.null(type)) {
@@ -327,6 +398,188 @@ r8read_table <- function(
   }
   out
 } # /R8.io::r8read_table
+
+
+# %% check_descriptor ----
+#' Check the argument `descriptor` of a read
+#'
+#' @param descriptor As [r8read_table()] takes it.
+#'
+#' @return `NULL`, invisibly; signals `r8_argument_error` for a value other than
+#'   `TRUE`, `FALSE`, and one path.
+#'
+#' @keywords internal
+#' @noRd
+check_descriptor <- function(descriptor) {
+  if (
+    !isTRUE(descriptor) &&
+      !isFALSE(descriptor) &&
+      (!is.character(descriptor) ||
+        length(descriptor) != 1L ||
+        is.na(descriptor))
+  ) {
+    io_fail("descriptor_invalid", received = descriptor)
+  }
+  invisible(NULL)
+} # /R8.io::check_descriptor
+
+
+# %% open_parquet ----
+#' Open a Parquet file for one read
+#'
+#' Parses the file's footer once: the read of the cells takes the open file, and
+#' the key `r8` gives the descriptor. The caller closes the file on exit with
+#' `parquet_close()`, which closes a file that a refusal leaves open.
+#'
+#' @param file Character: The file.
+#' @param form What `file_format()` gives.
+#'
+#' @return `NULL` for a file of another format or a file that does not exist,
+#'   which the read refuses after the other arguments; otherwise a list: `file`,
+#'   the open file; and `key`, the text of the key `r8`, or `NULL`; signals
+#'   `r8_file_error` for a file that does not open.
+#'
+#' @keywords internal
+#' @noRd
+open_parquet <- function(file, form) {
+  path <- path.expand(file)
+  if (
+    !identical(form[["format"]], "parquet") ||
+      !file.exists(path) ||
+      dir.exists(path)
+  ) {
+    return(NULL)
+  }
+  opened <- parquet_open(path)
+  if (!is.null(opened[["refused"]])) {
+    read_outcome(opened, basename(file), NULL, NULL)
+  }
+  opened
+} # /R8.io::open_parquet
+
+
+# %% find_descriptor ----
+#' The descriptor that a read takes
+#'
+#' @param file Character: The file.
+#' @param form What `file_format()` gives.
+#' @param descriptor As [r8read_table()] takes it, which `check_descriptor()`
+#'   checks.
+#' @param opened What `open_parquet()` gives.
+#'
+#' @return `NULL` for a read of the cells alone, or a list: `bytes`, the raw
+#'   bytes or the base64 text of the descriptor; and `named`, the name of its
+#'   `.r8h` file, or `NULL` for the key `r8` of a Parquet file; signals
+#'   `r8_file_error` for a path given that is no file. A file that does not exist
+#'   has no descriptor, and its read refuses it after the other arguments.
+#'
+#' @keywords internal
+#' @noRd
+find_descriptor <- function(file, form, descriptor, opened) {
+  given <- !isTRUE(descriptor) && !isFALSE(descriptor)
+  path <- path.expand(file)
+  if (isFALSE(descriptor) || !file.exists(path) || dir.exists(path)) {
+    return(NULL)
+  }
+  r8h <- if (given) {
+    path.expand(descriptor)
+  } else {
+    if (identical(form[["format"]], "parquet")) {
+      key <- opened[["key"]]
+      return(if (!is.null(key)) list(bytes = key, named = NULL))
+    }
+    paste0(path, ".r8h")
+  }
+  if (!file.exists(r8h) || dir.exists(r8h)) {
+    if (given) {
+      io_fail("file_missing", file = descriptor)
+    }
+    return(NULL)
+  }
+  list(bytes = readBin(r8h, "raw", file.size(r8h)), named = basename(r8h))
+} # /R8.io::find_descriptor
+
+
+# %% read_by_descriptor ----
+#' Read a file by its descriptor
+#'
+#' Reads each column of the file as the descriptor declares it, with the texts
+#' `""` and `"NA"` of an unquoted cell of a CSV or TSV file and the nulls of a
+#' Parquet file as its missing cells, as [r8write_table()] writes them; then
+#' builds the value that the descriptor describes and checks its cells against
+#' the descriptor's digests (`R8::.descriptor_value()`).
+#'
+#' @param file,type,verbosity As [r8read_table()] takes them.
+#' @param form What `file_format()` gives.
+#' @param found What `find_descriptor()` gives.
+#' @param opened Optional external pointer: The open Parquet file of
+#'   `open_parquet()`, which the read takes.
+#' @param start Numeric: The time at which the read starts, of `proc.time()`.
+#'
+#' @return The value; signals `r8_argument_error` and `r8_file_error`.
+#'
+#' @keywords internal
+#' @noRd
+read_by_descriptor <- function(
+  file,
+  type,
+  form,
+  found,
+  opened,
+  start,
+  verbosity
+) {
+  label <- basename(file)
+  declared <- R8::.descriptor_type(
+    found[["bytes"]],
+    label,
+    found[["named"]],
+    type
+  )
+  read <- read_file(
+    file,
+    declared,
+    infer_types = "none",
+    na_strings = c("", "NA"),
+    na_strings_in = NULL,
+    recode_in = NULL,
+    limits = NULL,
+    limits_in = NULL,
+    categorical_text_max_levels = NULL,
+    categorical_integer_max_levels = NULL,
+    format = form[["format"]],
+    delimiter = NULL,
+    encoding = NULL,
+    time_zone = NULL,
+    limit = 1L,
+    na_quoted = identical(form[["format"]], "parquet"),
+    opened = opened
+  )
+  if (read[["lines"]][["all"]] > 0) {
+    R8::.raise(
+      unread_message(
+        label,
+        read,
+        NULL,
+        "",
+        file_received(label, read[["rows"]], length(read[["columns"]]))
+      )
+    )
+  }
+  res <- R8::.descriptor_value(
+    declared[["descriptor"]],
+    read[["columns"]],
+    read[["rows"]],
+    label,
+    found[["named"]],
+    unique(read[["unread"]][["column"]]),
+    proc.time()[["elapsed"]] - start
+  )
+  if (verbosity >= 1L) {
+    R8::.message(res[["message"]], "R8io::read_table")
+  }
+  res[["value"]]
+} # /R8.io::read_by_descriptor
 
 
 # %% raven_of_read ----
@@ -668,6 +921,8 @@ file_format <- function(file, format, delimiter, encoding = NULL) {
 #' @param limit Integer: The cells that do not read that each column lists.
 #' @param profile Logical: Whether the read describes each column for a report.
 #' @param keep_text_in,na_quoted As [r8read_table()] takes them.
+#' @param opened Optional external pointer: The open Parquet file of
+#'   `open_parquet()`, which the read takes in place of opening `file`.
 #'
 #' @return What `read_delimited()` or `read_parquet()` gives, with data frames; signals
 #'   `r8_argument_error` and `r8_file_error`.
@@ -692,7 +947,8 @@ read_file <- function(
   limit,
   profile = FALSE,
   keep_text_in = NULL,
-  na_quoted = TRUE
+  na_quoted = TRUE,
+  opened = NULL
 ) {
   form <- file_format(file, format, delimiter, encoding)
   keep_text_in <- check_column_names(keep_text_in, "keep_text_in")
@@ -725,7 +981,7 @@ read_file <- function(
   columns <- declared[["columns"]]
   res <- if (identical(form[["format"]], "parquet")) {
     read_parquet(
-      path,
+      if (is.null(opened)) path else opened,
       columns,
       cell[["other"]],
       cell[["na_strings"]],

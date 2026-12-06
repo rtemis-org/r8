@@ -18,8 +18,9 @@ use extendr_api::{Result, SEXP};
 use extendr_ffi::{
     INTEGER, LOGICAL, R_NaString, R_NilValue, R_PreserveObject, R_ReleaseObject, R_xlen_t, RAW,
     REAL, Rf_allocVector, Rf_coerceVector, Rf_protect, Rf_setAttrib, Rf_unprotect, SET_STRING_ELT,
-    SET_VECTOR_ELT, SEXPTYPE, STRING_ELT, TYPEOF,
+    SET_VECTOR_ELT, SEXPTYPE, STRING_ELT, TYPEOF, VECTOR_ELT,
 };
+use rtemis_r8::access::{base64_decode, base64_encode};
 use rtemis_r8::diagnostic::call::{call, reference};
 use rtemis_r8::diagnostic::facts::{Takes, WrongKind};
 use rtemis_r8::diagnostic::relations::Relation;
@@ -29,13 +30,16 @@ use rtemis_r8::ir::{FieldType, TypeDef};
 use rtemis_r8::metadata::{ColumnKind, TableMetadata};
 use rtemis_r8::name::QualifiedName;
 use rtemis_r8::problem::RSyntax;
-use rtemis_r8::r8d::{Buffer, Build, Cells, Contents, FileLookup, R8dError, Reader, TableNode};
+use rtemis_r8::r8d::{
+    Buffer, Build, Cells, Contents, Descriptor, Differ, FileLookup, Found, R8dError, Reader,
+    TableNode, describe, key_message, read_without_descriptor, type_text,
+};
 use rtemis_r8::rules::{DocumentSet, TypeLookup};
 
 use crate::construct::{character, mkchar};
 use crate::diagnostic::received_of;
 use crate::rview::{
-    RView, is_null, sym_class, sym_dim, sym_dimnames, sym_levels, sym_names, sym_tzone,
+    RView, is_null, sexptype, sym_class, sym_dim, sym_dimnames, sym_levels, sym_names, sym_tzone,
 };
 use crate::table::refusal;
 
@@ -110,40 +114,9 @@ fn r8_write_r8d(x: Robj, file: &str, label: &str) -> Result<Robj> {
     let Ok(q) = QualifiedName::parse(&name) else {
         return Ok(not_a_value(xs));
     };
-    let registry = crate::declare::registry().snapshot();
-    let unread = |what: String| {
-        let e = R8dError::Value(
-            "r8d_value",
-            format!("{what} made under a declaration that this version of R8 does not read"),
-        );
-        Ok(refused(&e, label))
-    };
-    let made: MadeUnder = if crate::value::of_registered(id, &q, &*registry) {
-        MadeUnder(vec![registry])
-    } else {
-        let Some(own) = crate::value::made_under(id) else {
-            return unread(format!("it is a value of `{q}`"));
-        };
-        let Some(within) = crate::value::made_under_within(xs) else {
-            return unread("it holds a value".to_string());
-        };
-        let mut made = MadeUnder(vec![own]);
-        made.0.extend(within.iter().map(|w| w.docs.clone()));
-        // Each type has one declaration in a file.
-        if let Some(w) = within
-            .iter()
-            .find(|w| rtemis_r8::canonical::declaration_hash(&w.q, &made) != w.hash)
-        {
-            let e = R8dError::Value(
-                "r8d_value",
-                format!(
-                    "it holds values of `{}` made under two declarations, and a file holds one declaration of each type",
-                    w.q
-                ),
-            );
-            return Ok(refused(&e, label));
-        }
-        made
+    let made = match made_under(xs, id, &q) {
+        Ok(m) => m,
+        Err(e) => return Ok(refused(&e, label)),
     };
     let lookup: &dyn TypeLookup = &made;
     crate::interrupt::interruptible_if(true, || {
@@ -156,6 +129,45 @@ fn r8_write_r8d(x: Robj, file: &str, label: &str) -> Result<Robj> {
             None => Err(stopped()),
         }
     })
+}
+
+/// The declarations that the value `xs` of `q`, whose identity is `id`, and
+/// the values within it were made under: the registered ones, or those that
+/// its identity holds. A value made under a declaration that this R8 does not
+/// read is refused, and so is one that holds values of one type made under two
+/// declarations, since a file holds one declaration of each type.
+fn made_under(xs: SEXP, id: SEXP, q: &QualifiedName) -> std::result::Result<MadeUnder, R8dError> {
+    let registry = crate::declare::registry().snapshot();
+    let unread = |what: String| {
+        R8dError::Value(
+            "r8d_value",
+            format!("{what} made under a declaration that this version of R8 does not read"),
+        )
+    };
+    if crate::value::of_registered(id, q, &*registry) {
+        return Ok(MadeUnder(vec![registry]));
+    }
+    let Some(own) = crate::value::made_under(id) else {
+        return Err(unread(format!("it is a value of `{q}`")));
+    };
+    let Some(within) = crate::value::made_under_within(xs) else {
+        return Err(unread("it holds a value".to_string()));
+    };
+    let mut made = MadeUnder(vec![own]);
+    made.0.extend(within.iter().map(|w| w.docs.clone()));
+    if let Some(w) = within
+        .iter()
+        .find(|w| rtemis_r8::canonical::declaration_hash(&w.q, &made) != w.hash)
+    {
+        return Err(R8dError::Value(
+            "r8d_value",
+            format!(
+                "it holds values of `{}` made under two declarations, and a file holds one declaration of each type",
+                w.q
+            ),
+        ));
+    }
+    Ok(made)
 }
 
 /// The declarations that a value and the values within it were made under:
@@ -291,6 +303,7 @@ fn read_value(reader: &mut Reader<File>, label: &str, start: Instant) -> Result<
         Some(&q.to_string()),
         None,
         None,
+        None,
         start.elapsed().as_secs_f64(),
         declaration.as_deref(),
     );
@@ -306,6 +319,36 @@ fn read_table(
     start: Instant,
 ) -> Result<Robj> {
     let contents = reader.contents().clone();
+    table_value(
+        &contents,
+        label,
+        columns,
+        start,
+        None,
+        |k| unsafe { vector_of(reader.column(k)) },
+        |_, _| Ok(()),
+        &|e| refused(&e, label),
+    )
+}
+
+/// The table of `contents`, the footer of a `.r8d` file or a descriptor, of
+/// the columns `columns` or every column: each column's R vector made by
+/// `column`, the value built under the registered declarations where they are
+/// those of `contents` and under those of `contents` otherwise, checked by
+/// `check` under them, and validated; with the message of the read, which
+/// names the descriptor that the read takes, `by`. A refusal of a column or
+/// of the check is worded by `refuse`.
+#[allow(clippy::too_many_arguments)]
+fn table_value(
+    contents: &Contents,
+    label: &str,
+    columns: SEXP,
+    start: Instant,
+    by: Option<&str>,
+    mut column: impl FnMut(usize) -> std::result::Result<SEXP, R8dError>,
+    check: impl FnOnce(SEXP, &dyn TypeLookup) -> std::result::Result<(), R8dError>,
+    refuse: &dyn Fn(R8dError) -> Robj,
+) -> Result<Robj> {
     let table = contents.table.as_ref().expect("a file of a table");
     let names: Vec<&str> = table.columns.iter().map(|c| c.name.as_str()).collect();
     let at: Vec<usize> = if is_null(columns) {
@@ -348,7 +391,7 @@ fn read_table(
     };
     // The declarations of the value: the registered ones where they declare
     // its type alike, and the file's otherwise.
-    let registered = keeps_type && registered(&contents, &registry);
+    let registered = keeps_type && registered(contents, &registry);
     let rows = table.rows;
     unsafe {
         let list = Rf_protect(Rf_allocVector(SEXPTYPE::VECSXP, order.len() as R_xlen_t));
@@ -356,13 +399,13 @@ fn read_table(
         for (j, &k) in order.iter().enumerate() {
             let c = &table.columns[k];
             SET_STRING_ELT(strings, j as R_xlen_t, mkchar(&c.name));
-            match vector_of(reader.column(k)) {
+            match column(k) {
                 Ok(v) => {
                     SET_VECTOR_ELT(list, j as R_xlen_t, v);
                 }
                 Err(e) => {
                     Rf_unprotect(2);
-                    return Ok(refused(&e, label));
+                    return Ok(refuse(e));
                 }
             }
         }
@@ -394,6 +437,12 @@ fn read_table(
         } else {
             &*registry
         };
+        let mut check = Some(check);
+        let checked = crate::value::looking(|| (check.take().expect("one check"))(x.get(), lookup))
+            .ok_or_else(stopped)?;
+        if let Err(e) = checked {
+            return Ok(refuse(e));
+        }
         // The value is validated under the declarations it is made under.
         let errors = crate::value::looking(|| {
             crate::construct::with_cache(|cache| {
@@ -414,6 +463,7 @@ fn read_table(
         let message = rtemis_r8::r8d::read_message(
             label,
             (q != raven).then(|| q.to_string()).as_deref(),
+            by,
             Some((rows, order.len() as u64)),
             (!every).then_some(names.len() as u64),
             start.elapsed().as_secs_f64(),
@@ -899,8 +949,315 @@ unsafe fn strings_of<S: AsRef<str>>(items: &[S]) -> SEXP {
     }
 }
 
+/// The bytes of a descriptor as R holds it: a raw vector, or the text of the
+/// key `r8` of a Parquet file, in base64; no bytes for another object, which
+/// the descriptor's decode refuses.
+fn descriptor_bytes(x: SEXP) -> Vec<u8> {
+    match sexptype(x) {
+        SEXPTYPE::RAWSXP => unsafe {
+            std::slice::from_raw_parts(RAW(x), crate::rview::xlen(x)).to_vec()
+        },
+        SEXPTYPE::STRSXP if crate::rview::xlen(x) == 1 => {
+            crate::rview::string_elt(x, 0).map_or_else(Vec::new, |t| base64_decode(&t))
+        }
+        _ => Vec::new(),
+    }
+}
+
+/// Where the descriptor of a read is: the `.r8h` file `found`, or the key `r8`
+/// of the Parquet file of the cells where `found` is `NULL`.
+fn found_of(found: &Nullable<String>) -> Found<'_> {
+    match found {
+        Nullable::NotNull(f) => Found::File(f),
+        Nullable::Null => Found::Key,
+    }
+}
+
+/// The refusal of the bytes of a descriptor, whose subject is `subject`
+/// ([`Found::subject`]), with the read of the cells alone.
+fn descriptor_refused(e: &R8dError, subject: &str) -> Robj {
+    let text = e.text(subject);
+    let mut d = Diagnostic::coded(e.code().to_string(), Kind::File, Severity::Error, &text);
+    d.suggestions = vec![read_without_descriptor()];
+    refusal(&d)
+}
+
+/// The descriptor of the table value `x` (`rtemis_r8::r8d::describe()`), under
+/// the declarations that it was made under, each column digested with
+/// `threads` threads; with `key`, the descriptor as the text of the key `r8` of
+/// the Parquet file `label`, in base64, and the message of a large key.
+///
+/// @param x An R8 value of a table type.
+/// @param label Character: The file of the cells, as a refusal and the message
+///   name it.
+/// @param key Logical: Whether the descriptor is the key `r8` of a Parquet file.
+/// @param threads Integer [1, Inf): The threads.
+/// @return `list(bytes = <raw>)`, or with `key`, `list(key = <character>,
+///   message = <character or NULL>)`; or an object of class `r8_refused`.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_descriptor(x: Robj, label: &str, key: bool, threads: i32) -> Result<Robj> {
+    let xs = unsafe { x.get() };
+    let (Some(id), Some(name)) = (crate::value::id(xs), crate::value::type_name(xs)) else {
+        return Ok(not_a_value(xs));
+    };
+    let Ok(q) = QualifiedName::parse(&name) else {
+        return Ok(not_a_value(xs));
+    };
+    let made = match made_under(xs, id, &q) {
+        Ok(m) => m,
+        Err(e) => return Ok(refused(&e, label)),
+    };
+    let threads = usize::try_from(threads).unwrap_or(1).max(1);
+    let lookup: &dyn TypeLookup = &made;
+    let described = crate::interrupt::interruptible_if(true, || {
+        crate::value::looking(|| describe(RView::Whole(xs), &q, lookup, threads))
+            .ok_or_else(stopped)
+    })?;
+    let described = match described {
+        Ok(d) => d,
+        Err(e) => return Ok(refused(&e, label)),
+    };
+    if !key {
+        return Ok(list!(bytes = Raw::from_bytes(&described.bytes)).into());
+    }
+    let message: Robj = key_message(label, &described).map_or_else(|| ().into(), Robj::from);
+    Ok(list!(key = base64_encode(&described.bytes), message = message).into())
+}
+
+/// The columns that the descriptor `descriptor` describes, as a read of the
+/// cells of `file` declares them to a reader of files: each column's `name`;
+/// its `kind`, `"logical"`, `"integer"`, `"double"`, `"character"`, `"date"`,
+/// `"posixct"`, `"civil_datetime"`, or `"factor"`; its `levels`, a fixed
+/// factor's or the descriptor's of an open one; whether it is `ordered`; and
+/// its `zone`, a date-time's of its type or the descriptor's of an open one,
+/// `""` for an unset one. With `type_name`, the type that the read names is
+/// checked: the descriptor's type, under the declaration that the descriptor
+/// holds. The descriptor decoded goes with them, for `r8_descriptor_value()`.
+///
+/// @param descriptor Raw, or Character: The descriptor, or the text of a key
+///   `r8` in base64.
+/// @param file Character: The file of the cells, as a refusal names it.
+/// @param found Optional Character: The `.r8h` file, as a refusal names it;
+///   `NULL` for the key `r8` of the Parquet file `file`.
+/// @param type_name Optional Character: The qualified name of the type that the
+///   read names, `""` for a table type of no name.
+/// @return `list(type_name, name, kind, levels, ordered, zone, descriptor)`,
+///   `descriptor` an external pointer to the descriptor decoded, or an object
+///   of class `r8_refused`.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_descriptor_type(
+    descriptor: Robj,
+    file: &str,
+    found: Nullable<String>,
+    type_name: Nullable<String>,
+) -> Result<Robj> {
+    let found = found_of(&found);
+    let d = match Descriptor::decode(&descriptor_bytes(unsafe { descriptor.get() })) {
+        Ok(d) => d,
+        Err(e) => return Ok(descriptor_refused(&e, &found.subject(file))),
+    };
+    let q = &d.contents().type_name;
+    if let Nullable::NotNull(given) = &type_name {
+        let registry = crate::declare::registry().snapshot();
+        let same = given == &q.to_string()
+            && registry.find(q).is_some()
+            && *crate::construct::registry_declaration_hash(q, &*registry)
+                == *d.contents().declaration_hash;
+        if !same {
+            let text = type_text(
+                (!given.is_empty()).then_some(given.as_str()),
+                q,
+                file,
+                &found,
+            );
+            let mut r = Diagnostic::coded(
+                "descriptor_type".to_string(),
+                Kind::Argument,
+                Severity::Error,
+                &text,
+            );
+            r.suggestions = vec![
+                Suggestion::call(
+                    call("R8io::read_table", &[("file", reference("file"))]),
+                    format!("reads the file by its descriptor, as a value of `{q}`"),
+                ),
+                Suggestion::call(
+                    call(
+                        "R8io::read_table",
+                        &[
+                            ("file", reference("file")),
+                            ("type", reference("type")),
+                            ("descriptor", serde_json::Value::Bool(false)),
+                        ],
+                    ),
+                    "reads the cells alone, as `type`",
+                ),
+            ];
+            return Ok(refusal(&r));
+        }
+    }
+    let t = d.table();
+    let n = t.columns.len();
+    let mut kinds = Vec::with_capacity(n);
+    let mut levels: Vec<Robj> = Vec::with_capacity(n);
+    let mut ordered = Vec::with_capacity(n);
+    let mut zones = Vec::with_capacity(n);
+    for (c, note) in t.columns.iter().zip(d.notes()) {
+        let inner = match &c.ty {
+            FieldType::Option { inner } => inner.as_ref(),
+            other => other,
+        };
+        kinds.push(match c.form.kind {
+            ColumnKind::Logical => "logical",
+            ColumnKind::Integer => "integer",
+            ColumnKind::Double => "double",
+            ColumnKind::Character => "character",
+            ColumnKind::Date => "date",
+            ColumnKind::DateTime => "posixct",
+            ColumnKind::CivilDatetime => "civil_datetime",
+            ColumnKind::Factor { .. } => "factor",
+        });
+        let of: Vec<String> = match (&note.levels, inner) {
+            (Some(l), _) => l.clone(),
+            (None, FieldType::Factor { levels, .. }) => {
+                levels.iter().map(|l| l.to_string()).collect()
+            }
+            _ => Vec::new(),
+        };
+        levels.push(Strings::from_values(of).into());
+        ordered.push(matches!(c.form.kind, ColumnKind::Factor { ordered: true }));
+        zones.push(match (&note.zone, inner) {
+            (Some(z), _) => z.clone(),
+            (None, FieldType::Posixct { zone: Some(z), .. }) => z.to_string(),
+            _ => String::new(),
+        });
+    }
+    let names: Vec<String> = t.columns.iter().map(|c| c.name.clone()).collect();
+    let type_name = q.to_string();
+    Ok(list!(
+        type_name = type_name,
+        name = names,
+        kind = kinds,
+        levels = List::from_values(levels),
+        ordered = ordered,
+        zone = zones,
+        descriptor = ExternalPtr::new(d)
+    )
+    .into())
+}
+
+/// The value that the descriptor `descriptor` describes, of the columns read
+/// from the file `file` (`rtemis_r8::r8d::Descriptor`): the columns' names, in
+/// order, and their rows checked against the descriptor's; each column's R
+/// vector made into a `.r8d` buffer by the descriptor's type and form, an open
+/// factor by the descriptor's levels and an open date-time in its zone, and
+/// read as `r8read()` reads a column; the value built under the registered
+/// declarations where they are the descriptor's and under the descriptor's
+/// otherwise, its digests checked against the descriptor's with `threads`
+/// threads, and validated; with the message of the read, whose time adds
+/// `seconds`, the time of the read of the cells.
+///
+/// @param descriptor Raw, Character, or an external pointer: As
+///   `r8_descriptor_type()` takes it, or the descriptor that it decodes.
+/// @param columns List: The columns read, by name, in the order of the file.
+/// @param rows Numeric: The rows read.
+/// @param file Character: The file of the cells, as the message and a refusal
+///   name it.
+/// @param found Optional Character: As `r8_descriptor_type()` takes it.
+/// @param unread Character: The columns with cells that do not read as the
+///   descriptor's types, whose cells differ from those that it describes.
+/// @param seconds Numeric [0, Inf): The time of the read of the cells.
+/// @param threads Integer [1, Inf): The threads.
+/// @return `list(value = <value>, message = <text>)`, or an object of class
+///   `r8_refused` or `r8_problems`.
+/// @keywords internal
+/// @noRd
+#[extendr]
+#[allow(clippy::too_many_arguments)]
+fn r8_descriptor_value(
+    descriptor: Robj,
+    columns: List,
+    rows: f64,
+    file: &str,
+    found: Nullable<String>,
+    unread: Strings,
+    seconds: f64,
+    threads: i32,
+) -> Result<Robj> {
+    let now = Instant::now();
+    let start = std::time::Duration::try_from_secs_f64(seconds)
+        .ok()
+        .and_then(|d| now.checked_sub(d))
+        .unwrap_or(now);
+    let found = found_of(&found);
+    // The descriptor that `r8_descriptor_type()` decoded, or its bytes.
+    let held = ExternalPtr::<Descriptor>::try_from(&descriptor).ok();
+    let decoded;
+    let d: &Descriptor = match &held {
+        Some(p) => p,
+        None => match Descriptor::decode(&descriptor_bytes(unsafe { descriptor.get() })) {
+            Ok(x) => {
+                decoded = x;
+                &decoded
+            }
+            Err(e) => return Ok(descriptor_refused(&e, &found.subject(file))),
+        },
+    };
+    let named = found.named();
+    let differ = |e: R8dError| refused(&e.described_by(&named), file);
+    let names: Vec<String> = columns
+        .names()
+        .map(|n| n.map(str::to_string).collect())
+        .unwrap_or_default();
+    let names: Vec<&str> = names.iter().map(String::as_str).collect();
+    if let Err(e) = d.check_shape(&names, rows.max(0.0) as u64) {
+        return Ok(differ(e));
+    }
+    if !unread.is_empty() {
+        let unread: Vec<&str> = unread.iter().map(|s| s.as_ref()).collect();
+        let cells = d
+            .table()
+            .columns
+            .iter()
+            .filter(|c| unread.contains(&c.name.as_str()))
+            .map(|c| c.name.clone())
+            .collect();
+        return Ok(differ(R8dError::Differs(
+            String::new(),
+            Differ::Cells(cells),
+        )));
+    }
+    let threads = usize::try_from(threads).unwrap_or(1).max(1);
+    let cols = unsafe { columns.get() };
+    let by = found.by();
+    crate::interrupt::interruptible_if(true, || {
+        table_value(
+            d.contents(),
+            file,
+            unsafe { R_NilValue },
+            start,
+            Some(&by),
+            |k| {
+                let x = unsafe { VECTOR_ELT(cols, k as R_xlen_t) };
+                let mut b = crate::value::looking(|| d.buffer(k, RView::Whole(x)))
+                    .ok_or_else(|| R8dError::Io("R8 stopped".to_string()))??;
+                unsafe { vector_of(b.cells(d)) }
+            },
+            |v, lookup| d.check_cells(RView::Whole(v), lookup, threads),
+            &differ,
+        )
+    })
+}
+
 extendr_module! {
     mod r8d;
     fn r8_write_r8d;
     fn r8_read_r8d;
+    fn r8_descriptor;
+    fn r8_descriptor_type;
+    fn r8_descriptor_value;
 }

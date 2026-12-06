@@ -4,7 +4,7 @@
 
 ## Essentials
 
-What each feature does, in 67 files of 706 tests. The runtime has its own tests in Rust (`rust/crates/`), and the behavior that every host language shares is in `conformance/`.
+What each feature does, in 68 files of 714 tests. The runtime has its own tests in Rust (`rust/crates/`), and the behavior that every host language shares is in `conformance/`.
 
 | File | What it tests | Tests |
 |:--|:--|--:|
@@ -75,6 +75,7 @@ What each feature does, in 67 files of 706 tests. The runtime has its own tests 
 | `test-171-r8d.R` | The R8 data file, `.r8d`, of a table: `r8write()` and `r8read()`. | 12 |
 | `test-172-r8d-corpus.R` | The cases of the operation `r8d_read` of the conformance corpus (`conformance/r8d/read.json`), which the crate's tests run too: the bytes of a file, read by `r8read()`, refused with the case's code, or read as a value of the case's type, which writes again and reads back identical, and of a table, of the case's rows and cells. The types of the corpus are not registered, so each value has the declarations that its file holds. A source package has no corpus, so the test skips outside the repository. | 1 |
 | `test-173-r8d-values.R` | The R8 data file, `.r8d`, of a value of a struct or an enum: `r8write()` and `r8read()` of every field type. | 5 |
+| `test-174-descriptor.R` | A table's descriptor, for a package that writes and reads the cells of a table in a file of another form: `.descriptor()`, `.descriptor_type()`, and `.descriptor_value()`. Then the cases of the operations `descriptor_write` and `descriptor_read` of the conformance corpus (`conformance/r8d/descriptor.json`), which the crate's tests run too. A source package has no corpus, so those tests skip outside the repository. | 8 |
 
 ## Scenarios
 

@@ -727,19 +727,21 @@ pub(crate) fn vec_digest<'a, A: Access<'a>>(element: &FieldType, v: A, threads: 
     run_digest(element, v, n, threads)
 }
 
-/// The digest of a table, `R8T2`, whose metadata is `meta`, of the declared
-/// columns `columns`.
-pub(crate) fn table_digest<'a, A: Access<'a>, C: Column>(
+/// The digest of each column of a table, `R8C2`, in the order of its
+/// columns, whose metadata is `meta`, of the declared columns `columns`: the
+/// digests that [`table_digest`] combines, and that a table's descriptor
+/// holds (`crate::r8d::descriptor`).
+/// spec: R8/r8d#the-descriptor
+pub(crate) fn column_digests<'a, A: Access<'a>, C: Column>(
     columns: &[C],
     t: &Table<'a, A>,
     meta: Option<&TableMetadata>,
     v: A,
     threads: usize,
-) -> [u8; 32] {
+) -> Vec<[u8; 32]> {
     let n = t.rows as usize;
-    // Each column with its effective type, in the order of the bytes of the
-    // names.
-    let mut cols: Vec<(&str, A, Option<FieldType>)> = t
+    // Each column with its effective type.
+    let cols: Vec<(A, Option<FieldType>)> = t
         .columns
         .iter()
         .enumerate()
@@ -751,13 +753,12 @@ pub(crate) fn table_digest<'a, A: Access<'a>, C: Column>(
             let ft = meta
                 .and_then(|m| crate::access::column_type(m, i, name, declared, v, *cells).ok())
                 .map(Cow::into_owned);
-            (name.as_ref(), *cells, ft)
+            (*cells, ft)
         })
         .collect();
-    cols.sort_by(|a, b| a.0.as_bytes().cmp(b.0.as_bytes()));
     let factors: Vec<Option<FactorRun<'a, A>>> = cols
         .iter()
-        .map(|(_, cells, ft)| match ft {
+        .map(|(cells, ft)| match ft {
             Some(ft) if element_tag(ft) == 7 => FactorRun::read(ft, *cells),
             _ => None,
         })
@@ -765,7 +766,7 @@ pub(crate) fn table_digest<'a, A: Access<'a>, C: Column>(
     let runs: Vec<Run<'_, A>> = cols
         .iter()
         .zip(&factors)
-        .map(|((_, cells, ft), f)| match (ft, f) {
+        .map(|((cells, ft), f)| match (ft, f) {
             (_, Some(f)) => Run::factor(f),
             (Some(ft), None) if element_tag(ft) != 7 => Run::of(ft, *cells, n),
             (ft, None) => Run {
@@ -776,15 +777,31 @@ pub(crate) fn table_digest<'a, A: Access<'a>, C: Column>(
             },
         })
         .collect();
-    let digests = digest_runs(&runs, threads);
+    digest_runs(&runs, threads)
+}
+
+/// The digest of a table, `R8T2`, whose metadata is `meta`, of the declared
+/// columns `columns`.
+pub(crate) fn table_digest<'a, A: Access<'a>, C: Column>(
+    columns: &[C],
+    t: &Table<'a, A>,
+    meta: Option<&TableMetadata>,
+    v: A,
+    threads: usize,
+) -> [u8; 32] {
+    let digests = column_digests(columns, t, meta, v, threads);
+    // The columns in the order of the bytes of their names.
+    let mut order: Vec<usize> = (0..t.columns.len()).collect();
+    order.sort_by(|&a, &b| t.columns[a].0.as_bytes().cmp(t.columns[b].0.as_bytes()));
     let mut h = Sha256::new();
     h.update(b"R8T2");
     h.update(t.rows.to_le_bytes());
-    h.update((cols.len() as u32).to_le_bytes());
-    for ((name, _, _), d) in cols.iter().zip(&digests) {
+    h.update((t.columns.len() as u32).to_le_bytes());
+    for k in order {
+        let name = t.columns[k].0.as_ref();
         h.update((name.len() as u64).to_le_bytes());
         h.update(name.as_bytes());
-        h.update(d);
+        h.update(digests[k]);
     }
     h.finalize().into()
 }

@@ -4,7 +4,14 @@
 \alias{r8write_table}
 \title{Write a table to a file}
 \usage{
-r8write_table(x, file, format = NULL, delimiter = NULL)
+r8write_table(
+  x,
+  file,
+  format = NULL,
+  delimiter = NULL,
+  descriptor = FALSE,
+  verbosity = 1L
+)
 }
 \arguments{
 \item{x}{A value of a table, or a data frame with columns that a table takes.}
@@ -16,6 +23,12 @@ takes it from the name of the file.}
 
 \item{delimiter}{Optional character: The character between two cells of a CSV or
 TSV file; \code{NULL} takes it from the format.}
+
+\item{descriptor}{Logical: Whether the write writes the table's descriptor
+(section "Descriptor").}
+
+\item{verbosity}{Integer [0, Inf): 0 writes no message; 1 the messages of a
+large descriptor and of a \code{.r8h} file that stays beside the file.}
 }
 \value{
 \code{file}, invisibly.
@@ -40,6 +53,27 @@ TIMESTAMP of microseconds not adjusted to UTC. A missing cell is a null,
 and \code{NaN} a value. Every column is optional, and the pages are compressed with
 snappy.
 }
+\section{Descriptor}{
+
+With \code{descriptor = TRUE}, the write writes the table's descriptor: its type and
+the declarations of the types it holds, its column types, facts, and rules, the
+levels of each column of \code{\link[R8:type_factor_open]{R8::type_factor_open()}}, the zone of each column of
+\code{\link[R8:type_posixct_open]{R8::type_posixct_open()}}, and a digest of each column's cells. A Parquet file
+holds it under the key \code{r8} of its key-value metadata, and a CSV or TSV file has
+it beside it, in the file of its name and \code{.r8h}: \code{visits.csv.r8h}. A write with
+a descriptor writes a CSV file with commas and a TSV file with tabs, and refuses
+\code{delimiter}.
+\code{\link[=r8read_table]{r8read_table()}} reads the file by its descriptor into the value written,
+\code{identical()} to \code{x}. A key of 1 MB or more is stated in a message, with the
+columns whose levels make it large: every reader of a Parquet file reads its
+key-value metadata when it opens the file, in a time that grows with its size,
+and arrow, at its default limit, refuses a key of more than 100 MB.
+
+A write without a descriptor beside which a \code{.r8h} file stays states it in a
+message: a read of the file takes the descriptor, and refuses cells other than
+those it describes.
+}
+
 \examples{
 file <- tempfile(fileext = ".csv")
 r8write_table(R8::Raven(a = c(1.5, NA), b = c("x", "NA")), file)
@@ -51,5 +85,12 @@ file <- tempfile(fileext = ".parquet")
 r8write_table(R8::Raven(a = c(1.5, NA), b = c("x", "NA")), file)
 r8read_table(file)
 unlink(file)
+
+file <- tempfile(fileext = ".csv")
+x <- R8::Raven(site = factor(c("north", "south"), levels = c("north", "south", "east")))
+r8write_table(x, file, descriptor = TRUE)
+y <- r8read_table(file)
+identical(y, x)
+unlink(c(file, paste0(file, ".r8h")))
 
 }

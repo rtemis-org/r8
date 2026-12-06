@@ -1,19 +1,24 @@
-//! The cases of the operations `r8d_write` and `r8d_read`
-//! (`conformance/README.md`): a value in a host's form written as a `.r8d`
-//! file, and a file read back into the host form of the corpus, its `R8V1`
-//! hash and, for a table, its columns compared, and written again to the same
-//! bytes.
+//! The cases of the operations `r8d_write`, `r8d_read`, `descriptor_write`,
+//! and `descriptor_read` (`conformance/README.md`): a value in a host's form
+//! written as a `.r8d` file, and a file read back into the host form of the
+//! corpus, its `R8V1` hash and, for a table, its columns compared, and written
+//! again to the same bytes; a table value's descriptor, and the cells of a
+//! table read by a descriptor into the value that it describes.
 //!
-//! spec: R8/r8d#layout
+//! spec: R8/r8d#layout, R8/r8d#the-descriptor
 
 use std::io::Cursor;
 
+use rtemis_r8::access::Access;
 use rtemis_r8::access::{base64_decode, base64_encode, is_na_real};
 use rtemis_r8::hash::{HashOptions, content_hash};
 use rtemis_r8::ir::{FieldType, TypeDef, VariantKind};
 use rtemis_r8::metadata::ColumnKind;
 use rtemis_r8::name::QualifiedName;
-use rtemis_r8::r8d::{Buffer, Build, Cells, R8dError, Reader, TableNode, write};
+use rtemis_r8::r8d::{
+    Buffer, Build, Cells, Descriptor, Differ, R8dError, Reader, TableContents, TableNode, describe,
+    write,
+};
 use rtemis_r8::rules::{DocumentSet, TypeLookup};
 use serde_json::{Map, Value, json};
 
@@ -446,9 +451,19 @@ fn kind_name(k: ColumnKind) -> &'static str {
 /// column's name, kind, form, metadata, and cells as its buffer holds them.
 fn columns(reader: &mut Reader<Cursor<Vec<u8>>>) -> Result<Value, R8dError> {
     let table = reader.contents().table.clone().expect("a table");
-    let rows = table.rows as usize;
     let mut out = Vec::with_capacity(table.columns.len());
-    for (i, c) in table.columns.iter().enumerate() {
+    for i in 0..table.columns.len() {
+        out.push(column(&table, i, reader.column(i))?);
+    }
+    Ok(json!({"rows": table.rows, "columns": out}))
+}
+
+/// Column `i` of `table` as an expectation states it, its cells read
+/// through `cells`.
+fn column(table: &TableContents, i: usize, cells: Cells<'_>) -> Result<Value, R8dError> {
+    let rows = table.rows as usize;
+    let c = &table.columns[i];
+    {
         let mut e = json!({"name": c.name, "kind": kind_name(c.form.kind)});
         if let ColumnKind::Factor { ordered: true } = c.form.kind {
             e["ordered"] = json!(true);
@@ -465,7 +480,6 @@ fn columns(reader: &mut Reader<Cursor<Vec<u8>>>) -> Result<Value, R8dError> {
         if let Some(u) = table.metadata.facts(i).and_then(|f| f.unit.as_deref()) {
             e["unit"] = json!(u);
         }
-        let cells = reader.column(i);
         e["cells"] = match c.buffer {
             Buffer::Logical => {
                 let mut v = vec![Value::Null; rows];
@@ -516,9 +530,80 @@ fn columns(reader: &mut Reader<Cursor<Vec<u8>>>) -> Result<Value, R8dError> {
             }
             Buffer::Bytes | Buffer::Names => unreachable!("a buffer of no column"),
         };
-        out.push(e);
+        Ok(e)
     }
-    Ok(json!({"rows": table.rows, "columns": out}))
+}
+
+/// A table read by a descriptor: its type, its `R8V1` hash, and its rows and
+/// columns as an expectation states them.
+struct Described {
+    ty: QualifiedName,
+    hash: String,
+    table: Value,
+}
+
+/// The refusal of a read by a descriptor: its code, its text, and for cells
+/// that differ, the columns that the refusal names.
+type Refused = (String, String, Option<Vec<String>>);
+
+fn refused(e: R8dError) -> Refused {
+    let columns = match &e {
+        R8dError::Differs(_, Differ::Cells(c)) => Some(c.clone()),
+        _ => None,
+    };
+    (e.code().to_string(), e.to_string(), columns)
+}
+
+/// The cells of the table of `cells`, a host's vectors by name, read by the
+/// descriptor `bytes`: the shape checked, each column's buffer made from its
+/// vector and built into the host form of the corpus, as a `.r8d` read builds
+/// a column, and the digests of the value built checked against the
+/// descriptor's.
+fn read_by(bytes: &[u8], cells: &Value) -> Result<Described, Refused> {
+    let d = Descriptor::decode(bytes).map_err(refused)?;
+    let ty = d.contents().type_name.clone();
+    let lookup = &d.contents().lookup;
+    let Some(TypeDef::Table(def)) = lookup.find(&ty) else {
+        unreachable!("a descriptor describes a table type");
+    };
+    let host = host::Host::read(cells).map_err(|e| {
+        (
+            "input".to_string(),
+            format!("the cells do not read: {e}"),
+            None,
+        )
+    })?;
+    let t = host
+        .root()
+        .table(&def.columns, true)
+        .map_err(|e| (e.code.to_string(), e.message, None))?;
+    let names: Vec<&str> = t.columns.iter().map(|(n, _)| n.as_ref()).collect();
+    d.check_shape(&names, t.rows).map_err(refused)?;
+    let table = d.table();
+    let mut b = Tagged { lookup };
+    let mut list = b.list(t.columns.len()).map_err(refused)?;
+    let mut columns = Vec::with_capacity(t.columns.len());
+    for (k, (_, x)) in t.columns.iter().enumerate() {
+        let mut buffer = d.buffer(k, *x).map_err(refused)?;
+        columns.push(column(table, k, buffer.cells(&d)).map_err(refused)?);
+        let v = b.vector(buffer.cells(&d)).map_err(refused)?;
+        b.put(&mut list, k, v).map_err(refused)?;
+    }
+    let node = TableNode {
+        name: Some(&ty),
+        rows: table.rows,
+        columns: &table.columns,
+        metadata: &table.metadata,
+    };
+    let value = b.table(node, list).map_err(refused)?;
+    let built = host::Host::read(&value).expect("a value built reads");
+    d.check_cells(built.root(), lookup, 1).map_err(refused)?;
+    let hash = content_hash(built.root(), &ty, lookup, &HashOptions::default());
+    Ok(Described {
+        ty,
+        hash,
+        table: json!({"rows": table.rows, "columns": columns}),
+    })
 }
 
 fn printing() -> bool {
@@ -623,4 +708,98 @@ pub fn run_read(case: &Value) -> Option<String> {
         return Some(format!("read {got}, expected {expect}"));
     }
     (again != bytes).then(|| format!("the file writes again as {}", base64_encode(&again)))
+}
+
+/// Runs one `descriptor_write` case: the descriptor of the table value of
+/// `input`, in a host's form, whose bytes are `expect.bytes`; the value's own
+/// cells, read by it, give the value's `R8V1` hash and the columns of its
+/// `.r8d` file. Or `expect.refused`, the code of the refusal.
+pub fn run_descriptor_write(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
+    let Some(docs) = ir else {
+        return Some("a `descriptor_write` case needs the suite's `ir`".into());
+    };
+    let ty = QualifiedName::parse(case["type"].as_str()?).ok()?;
+    let host = match host::Host::read(&case["input"]) {
+        Ok(h) => h,
+        Err(e) => return Some(format!("the input does not read: {e}")),
+    };
+    let expect = &case["expect"];
+    let bytes = match describe(host.root(), &ty, docs, 1) {
+        Ok(d) => d.bytes,
+        Err(e) => {
+            if printing() {
+                eprintln!("{}: refused as {}: {e}", case["id"], e.code());
+            }
+            let want = expect.get("refused").and_then(Value::as_str);
+            return (want != Some(e.code())).then(|| format!("refused as {}: {e}", e.code()));
+        }
+    };
+    let got = base64_encode(&bytes);
+    if printing() {
+        eprintln!("{}: descriptor {got}", case["id"]);
+    }
+    if let Some(want) = expect.get("refused") {
+        return Some(format!("wrote {got}, expected the refusal {want}"));
+    }
+    if expect["bytes"].as_str() != Some(got.as_str()) {
+        return Some(format!("wrote {got}, expected {}", expect["bytes"]));
+    }
+    // The value's `.r8d` file, and the value's own cells read by the
+    // descriptor.
+    let file = match write(Vec::new(), host.root(), &ty, docs) {
+        Ok(b) => b,
+        Err(e) => return Some(format!("the value's file: {}: {e}", e.code())),
+    };
+    let mut reader = match Reader::open(Cursor::new(file)) {
+        Ok(r) => r,
+        Err(e) => return Some(format!("the value's file does not open: {e}")),
+    };
+    let file = match columns(&mut reader) {
+        Ok(c) => c,
+        Err(e) => return Some(format!("the file's columns do not read: {e}")),
+    };
+    let hash = content_hash(host.root(), &ty, docs, &HashOptions::default());
+    match read_by(&bytes, &case["input"]) {
+        Err((code, why, _)) => Some(format!("the value's own cells: {code}: {why}")),
+        Ok(d) if d.ty != ty => Some(format!("the descriptor reads a value of `{}`", d.ty)),
+        Ok(d) if d.hash != hash => Some(format!("the value read hashes as {}", d.hash)),
+        Ok(d) if d.table != file => Some(format!(
+            "the descriptor reads {}, and the file {file}",
+            d.table
+        )),
+        Ok(_) => None,
+    }
+}
+
+/// Runs one `descriptor_read` case: the cells of `input.cells` read by the
+/// descriptor of `input.bytes`, the value's type, its `R8V1` hash, and its
+/// rows and columns compared with `expect`; or `expect.refused`, the code of
+/// the refusal, and for cells that differ, `expect.columns`, the columns that
+/// it names.
+pub fn run_descriptor_read(case: &Value) -> Option<String> {
+    let bytes = base64_decode(case["input"]["bytes"].as_str()?);
+    let expect = &case["expect"];
+    let got = match read_by(&bytes, &case["input"]["cells"]) {
+        Ok(d) => {
+            let mut got = json!({"type": d.ty.to_string(), "hash": d.hash});
+            if let Value::Object(t) = d.table {
+                got.as_object_mut().expect("an object").extend(t);
+            }
+            got
+        }
+        Err((code, why, columns)) => {
+            if printing() {
+                eprintln!("{}: refused as {code}: {why}", case["id"]);
+            }
+            let mut got = json!({"refused": code});
+            if let Some(c) = columns {
+                got["columns"] = json!(c);
+            }
+            got
+        }
+    };
+    if printing() && got.get("refused").is_none() {
+        eprintln!("{}: {got}", case["id"]);
+    }
+    (got != *expect).then(|| format!("read {got}, expected {expect}"))
 }

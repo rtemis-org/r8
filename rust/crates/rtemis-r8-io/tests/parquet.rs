@@ -284,10 +284,14 @@ fn a_table_that_is_written_reads_back() {
             Out::Civil(&civil),
         ],
         n,
+        &[("r8", "aVI4SA==")],
     )
     .unwrap();
     let path = path.to_str().unwrap().to_string();
     let p = Parquet::open(&path).unwrap();
+    // The key-value metadata holds the keys written.
+    assert_eq!(p.key("r8"), Some("aVI4SA=="));
+    assert_eq!(p.key("other"), None);
     // No text is missing by a code: what was written reads back, the doubles,
     // NaN and infinite ones among them, as declared doubles.
     let mut specs = vec![ColumnSpec::new(Kind::Infer).missing(Vec::<String>::new()); 8];

@@ -18,7 +18,7 @@ use crate::access::{
     Access, Form as HostForm, HostZone, JsonOf, MISSING_CODE, Storage, Unnamed, column_type,
 };
 use crate::ir::{Column as ColumnDecl, FieldDef, FieldType, TypeDef, VariantKind};
-use crate::metadata::ColumnKind;
+use crate::metadata::{ColumnKind, TableMetadata};
 use crate::name::QualifiedName;
 use crate::record::{Crc32c, FORMAT, W};
 use crate::rules::TypeLookup;
@@ -48,6 +48,26 @@ impl<S: Write> Writer<S> {
             buffers: Vec::new(),
             open: None,
         })
+    }
+
+    /// A writer of buffers alone, without the head: the buffer of a
+    /// column that a descriptor's read makes from a host's vector
+    /// ([`super::Descriptor::buffer`]), or the check of a column's cells at a
+    /// descriptor's write.
+    pub(super) fn bare(sink: S) -> Writer<S> {
+        Writer {
+            sink,
+            stage: Vec::with_capacity(STAGE),
+            buffers: Vec::new(),
+            open: None,
+        }
+    }
+
+    /// The sink and each buffer's length and CRC-32C, after the buffers
+    /// written.
+    pub(super) fn into_parts(self) -> (S, Vec<(u64, u32)>) {
+        debug_assert!(self.open.is_none(), "a buffer is open");
+        (self.sink, self.buffers)
     }
 
     /// Begins the next buffer.
@@ -231,13 +251,13 @@ macro_rules! plain {
 
 plain!(u8, i32, i64, f64);
 
-fn value_error(code: &'static str, why: impl Into<String>) -> R8dError {
+pub(super) fn value_error(code: &'static str, why: impl Into<String>) -> R8dError {
     R8dError::Value(code, why.into())
 }
 
 /// A problem of the host form of the value at `place`, under the host's
 /// code.
-fn host_error(place: &str, e: HostForm) -> R8dError {
+pub(super) fn host_error(place: &str, e: HostForm) -> R8dError {
     value_error(e.code, format!("{place} cannot be written: {}", e.message))
 }
 
@@ -1161,68 +1181,127 @@ impl<'l, S: Write> Describe<'l, S> {
         open: bool,
         v: A,
     ) -> Result<(), R8dError> {
-        let mut t = v.table(columns, open).map_err(|e| self.host(e))?;
-        if !t.problems.is_empty() {
-            return Err(self.host(t.problems.swap_remove(0)));
-        }
-        let meta = v.table_metadata(columns, &t).map_err(|e| self.host(e))?;
-        let rows = usize::try_from(t.rows).map_err(|_| {
-            value_error("r8d_value", format!("{} has {} rows", self.place(), t.rows))
-        })?;
-        let mut forms = Vec::with_capacity(t.columns.len());
-        for (i, (name, cells)) in t.columns.iter().enumerate() {
-            let place = column_place(&self.path, name);
-            let declared = columns
-                .iter()
-                .find(|c| c.field().name.as_str() == name.as_ref())
-                .map(|c| &c.field().ty);
-            let ty = column_type(&meta, i, name, declared, v, *cells)
-                .map_err(|e| host_error(&place, e))?
-                .into_owned();
-            let kind = ColumnKind::of(&ty).ok_or_else(|| {
-                value_error(
-                    "r8d_value",
-                    format!("the type of {place} is no column type"),
-                )
-            })?;
-            // The kind of the host's vector, where the host states one: a
-            // JSON document states the kinds of extra columns alone.
-            if let Ok(held) = v.column_kind(name, *cells)
-                && kind != held
-            {
-                return Err(value_error(
-                    "r8d_value",
-                    format!(
-                        "{place} holds {} vector, and its type is {}",
-                        held.noun(),
-                        kind.noun()
-                    ),
-                ));
-            }
-            let zone = cells.datetime_zone();
-            let form = Form {
-                kind,
-                integers: Form::stated(kind) && cells.storage() == Some(Storage::Integers),
-                zone_unstated: kind == ColumnKind::DateTime
-                    && zone.as_ref().is_none_or(|z| z.name().is_none())
-                    && cells.datetime_zone_unstated(),
-            };
-            forms.push((place, ty, form, zone));
-        }
-        self.desc.u64(t.rows);
-        self.desc.len(t.columns.len());
-        for ((name, _), (_, _, form, _)) in t.columns.iter().zip(&forms) {
-            self.desc.str(name);
-            self.desc.u8(form.byte());
-        }
-        crate::record::w_table_metadata(&mut self.desc, &meta);
-        for ((_, cells), (place, ty, form, zone)) in t.columns.iter().zip(forms) {
+        let parts = table_parts(columns, open, v, &self.path)?;
+        parts.node(&mut self.desc);
+        for ((_, cells), c) in parts.table.columns.iter().zip(parts.columns) {
             self.w.begin();
-            write_cells(&mut self.w, &place, &ty, form, *cells, rows, zone)?;
+            write_cells(
+                &mut self.w,
+                &c.place,
+                &c.ty,
+                c.form,
+                *cells,
+                parts.rows,
+                c.zone,
+            )?;
             self.w.end()?;
         }
         Ok(())
     }
+}
+
+/// A column of a table value as a file writes it: its place in a message,
+/// its effective type, its form, and the zone that its vector states.
+pub(super) struct PartColumn<'a> {
+    pub(super) place: String,
+    pub(super) ty: FieldType,
+    pub(super) form: Form,
+    pub(super) zone: Option<HostZone<'a>>,
+}
+
+/// A table value as a file writes it: the host's table, its metadata, its
+/// rows, and each column.
+pub(super) struct TableParts<'a, A> {
+    pub(super) table: crate::access::Table<'a, A>,
+    pub(super) meta: Cow<'a, TableMetadata>,
+    pub(super) rows: usize,
+    pub(super) columns: Vec<PartColumn<'a>>,
+}
+
+impl<A> TableParts<'_, A> {
+    /// Writes the table's node of a description: its rows, each column's
+    /// name and form, and its metadata.
+    pub(super) fn node(&self, desc: &mut W) {
+        desc.u64(self.table.rows);
+        desc.len(self.table.columns.len());
+        for ((name, _), c) in self.table.columns.iter().zip(&self.columns) {
+            desc.str(name);
+            desc.u8(c.form.byte());
+        }
+        crate::record::w_table_metadata(desc, &self.meta);
+    }
+}
+
+/// The parts of the table value `v`, of the declared columns `columns`, at
+/// `path`: each column's effective type and form, checked against the kind
+/// of the host's vector.
+pub(super) fn table_parts<'a, A: Access<'a>, C: ColumnDecl>(
+    columns: &[C],
+    open: bool,
+    v: A,
+    path: &[Step<'_>],
+) -> Result<TableParts<'a, A>, R8dError> {
+    let place = place_of(path);
+    let mut t = v.table(columns, open).map_err(|e| host_error(&place, e))?;
+    if !t.problems.is_empty() {
+        return Err(host_error(&place, t.problems.swap_remove(0)));
+    }
+    let meta = v
+        .table_metadata(columns, &t)
+        .map_err(|e| host_error(&place, e))?;
+    let rows = usize::try_from(t.rows)
+        .map_err(|_| value_error("r8d_value", format!("{place} has {} rows", t.rows)))?;
+    let mut out = Vec::with_capacity(t.columns.len());
+    for (i, (name, cells)) in t.columns.iter().enumerate() {
+        let place = column_place(path, name);
+        let declared = columns
+            .iter()
+            .find(|c| c.field().name.as_str() == name.as_ref())
+            .map(|c| &c.field().ty);
+        let ty = column_type(&meta, i, name, declared, v, *cells)
+            .map_err(|e| host_error(&place, e))?
+            .into_owned();
+        let kind = ColumnKind::of(&ty).ok_or_else(|| {
+            value_error(
+                "r8d_value",
+                format!("the type of {place} is no column type"),
+            )
+        })?;
+        // The kind of the host's vector, where the host states one: a JSON
+        // document states the kinds of extra columns alone.
+        if let Ok(held) = v.column_kind(name, *cells)
+            && kind != held
+        {
+            return Err(value_error(
+                "r8d_value",
+                format!(
+                    "{place} holds {} vector, and its type is {}",
+                    held.noun(),
+                    kind.noun()
+                ),
+            ));
+        }
+        let zone = cells.datetime_zone();
+        let form = Form {
+            kind,
+            integers: Form::stated(kind) && cells.storage() == Some(Storage::Integers),
+            zone_unstated: kind == ColumnKind::DateTime
+                && zone.as_ref().is_none_or(|z| z.name().is_none())
+                && cells.datetime_zone_unstated(),
+        };
+        out.push(PartColumn {
+            place,
+            ty,
+            form,
+            zone,
+        });
+    }
+    Ok(TableParts {
+        table: t,
+        meta,
+        rows,
+        columns: out,
+    })
 }
 
 /// Refuses a date-time whose vector states another zone than its type

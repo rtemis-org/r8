@@ -134,13 +134,14 @@ read_delimited <- function(bytes, path, delimiter, encoding, declared, other, na
 
 #' Reads a Parquet file.
 #'
-#' @param path Character: The file.
+#' @param file Character or external pointer: The path of the file, or the file
+#'   that `parquet_open()` opens, which the read takes and closes.
 #' @param declared,other,na_strings,na_strings_in,recode_in,limits,limits_in,keep_text_in,open,categoricals,limit,time_zone,label,profile
 #'   As `read_delimited()` takes them.
 #' @return List: what was read, or `refused` and `message`.
 #' @keywords internal
 #' @noRd
-read_parquet <- function(path, declared, other, na_strings, na_strings_in, recode_in, limits, limits_in, keep_text_in, open, categoricals, limit, time_zone, label, profile) .Call(wrap__read_parquet, path, declared, other, na_strings, na_strings_in, recode_in, limits, limits_in, keep_text_in, open, categoricals, limit, time_zone, label, profile)
+read_parquet <- function(file, declared, other, na_strings, na_strings_in, recode_in, limits, limits_in, keep_text_in, open, categoricals, limit, time_zone, label, profile) .Call(wrap__read_parquet, file, declared, other, na_strings, na_strings_in, recode_in, limits, limits_in, keep_text_in, open, categoricals, limit, time_zone, label, profile)
 
 #' Reads the vectors of a table in memory as the columns of a file: a character
 #' vector as texts, which an undeclared column reads by the grammar of a file's
@@ -169,9 +170,40 @@ write_delimited <- function(columns, path, delimiter) .Call(wrap__write_delimite
 #'
 #' @param columns List: The columns by name, of UTF-8.
 #' @param path Character: The file.
+#' @param descriptor Optional character: The table's descriptor in base64, which
+#'   the file's key-value metadata holds under the key `r8`.
 #' @return `NULL`, or the message of a file that is not written.
 #' @keywords internal
 #' @noRd
-write_parquet_file <- function(columns, path) .Call(wrap__write_parquet_file, columns, path)
+write_parquet_file <- function(columns, path, descriptor) .Call(wrap__write_parquet_file, columns, path, descriptor)
+
+#' Opens a Parquet file and parses its footer once for a read: the schema, and
+#' the key `r8` of its key-value metadata, a table's descriptor in base64.
+#'
+#' @param path Character: The file.
+#' @return List: `file`, an external pointer to the open file, which
+#'   `read_parquet()` takes; and `key`, the text of the key `r8`, or `NULL` for a
+#'   file without the key; or `refused` and `message` for a file that does not open.
+#' @keywords internal
+#' @noRd
+parquet_open <- function(path) .Call(wrap__parquet_open, path)
+
+#' Closes a Parquet file of `parquet_open()` that a read has not taken.
+#'
+#' @param file External pointer: What `parquet_open()` gives as `file`.
+#' @return `NULL`, invisibly.
+#' @keywords internal
+#' @noRd
+parquet_close <- function(file) invisible(.Call(wrap__parquet_close, file))
+
+#' The message of a write without a descriptor beside which a `.r8h` file stays
+#' (`rtemis_r8_io::message::descriptor_stays()`).
+#'
+#' @param file Character: The file written.
+#' @param descriptor Character: The `.r8h` file.
+#' @return Character.
+#' @keywords internal
+#' @noRd
+descriptor_stays_message <- function(file, descriptor) .Call(wrap__descriptor_stays_message, file, descriptor)
 
 # nolint end

@@ -267,6 +267,21 @@ pub fn grouped(n: u64) -> String {
     out
 }
 
+/// A size in bytes with its decimal unit, one decimal from 1 kB: `512 bytes`,
+/// `1.5 kB`, `12.4 MB`, `2.0 GB`.
+pub fn size_text(bytes: u64) -> String {
+    let x = bytes as f64;
+    if bytes < 1000 {
+        counted(bytes, "byte", "bytes")
+    } else if x < 1e6 {
+        format!("{:.1} kB", x / 1e3)
+    } else if x < 1e9 {
+        format!("{:.1} MB", x / 1e6)
+    } else {
+        format!("{:.1} GB", x / 1e9)
+    }
+}
+
 /// A time in seconds: two decimals below 1 s, one below 10 s, and none above.
 fn seconds(x: f64) -> String {
     let x = x.max(0.0);

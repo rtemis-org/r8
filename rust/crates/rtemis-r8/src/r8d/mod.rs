@@ -74,10 +74,15 @@ use crate::name::QualifiedName;
 use crate::record::{FORMAT, R, W};
 use crate::rules::{DocumentSet, TypeLookup};
 
+mod descriptor;
 mod read;
 mod walk;
 mod write;
 
+pub use descriptor::{
+    ColumnBuffer, DESCRIPTOR_MAGIC, Described, Descriptor, Differ, Found, KEY_LIMIT, LARGE_KEY,
+    Note, describe, key_message, read_without_descriptor, type_text,
+};
 pub use read::{Cells, Reader, open_file};
 pub use walk::{Build, TableNode};
 pub use write::{Writer, write, write_file};
@@ -135,11 +140,21 @@ pub enum R8dError {
     HostOnly(Vec<String>),
     /// The host could not build the value read: the code and the reason.
     Build(&'static str, String),
+    /// The bytes are not a table's descriptor: R8's bytes of another kind,
+    /// which this names, or bytes that do not begin with
+    /// [`DESCRIPTOR_MAGIC`].
+    NotDescriptor(Option<&'static str>),
+    /// The cells read differ from those that a descriptor describes: the
+    /// descriptor as the host names it, such as `` `visits.csv.r8h` ``, empty
+    /// where the host names it in no other way, and what differs.
+    Differs(String, Differ),
 }
 
 impl R8dError {
     /// The suggestions of the refusal: for a value in a host-only field, the
-    /// RDS file that holds it, and the value without the field.
+    /// RDS file that holds it, and the value without the field; for cells that
+    /// differ from those that a descriptor describes, the read of the cells
+    /// alone.
     pub fn suggestions(&self) -> Vec<crate::diagnostic::Suggestion> {
         use crate::diagnostic::Suggestion;
         use crate::diagnostic::call::{call, reference};
@@ -154,6 +169,7 @@ impl R8dError {
                 ),
                 Suggestion::words("write the value with each such field absent"),
             ],
+            R8dError::Differs(..) => vec![descriptor::read_without_descriptor()],
             _ => Vec::new(),
         }
     }
@@ -173,6 +189,10 @@ impl R8dError {
             R8dError::Value(code, _) => code,
             R8dError::HostOnly(_) => "r8d_host_only",
             R8dError::Build(code, _) => code,
+            R8dError::NotDescriptor(_) => "descriptor_magic",
+            R8dError::Differs(_, Differ::Rows { .. }) => "descriptor_rows",
+            R8dError::Differs(_, Differ::Columns { .. }) => "descriptor_columns",
+            R8dError::Differs(_, Differ::Cells(_)) => "descriptor_cells",
         }
     }
 
@@ -212,6 +232,29 @@ impl R8dError {
                 )
             }
             R8dError::Build(_, why) => format!("The value of {file} is not read: {why}."),
+            R8dError::NotDescriptor(None) => format!(
+                "{file} is not an R8 descriptor: it does not begin with the magic bytes of `.r8h`."
+            ),
+            R8dError::NotDescriptor(Some(what)) => {
+                format!("{file} is {what}, not an R8 descriptor.")
+            }
+            R8dError::Differs(descriptor, differ) => {
+                let d = if descriptor.is_empty() {
+                    "its descriptor".to_string()
+                } else {
+                    format!("its descriptor {descriptor}")
+                };
+                differ.text(file, &d)
+            }
+        }
+    }
+
+    /// The refusal `self` with the descriptor that it names, as the host
+    /// names it, where it is [`R8dError::Differs`].
+    pub fn described_by(self, descriptor: &str) -> R8dError {
+        match self {
+            R8dError::Differs(_, differ) => R8dError::Differs(descriptor.to_string(), differ),
+            other => other,
         }
     }
 }
@@ -685,30 +728,7 @@ fn decode_footer(bytes: &[u8], footer_at: u64) -> Result<Contents, R8dError> {
         ));
     }
     let description = r.b.to_vec();
-    // The declarations: each once, in the order of their qualified names.
-    let mut lookup = DocumentSet::default();
-    let mut last: Option<String> = None;
-    for (q, def) in &declarations {
-        let key = q.to_string();
-        if *def.name() != q.name {
-            return Err(footer_error(format!(
-                "the declaration of `{q}` names the type `{}`",
-                def.name()
-            )));
-        }
-        if last.as_ref().is_some_and(|l| *l >= key) {
-            return Err(footer_error(
-                "its declarations are not distinct and in the order of their qualified names",
-            ));
-        }
-        lookup.put_type(&q.namespace, def.clone());
-        last = Some(key);
-    }
-    if lookup.find(&type_name).is_none() {
-        return Err(footer_error(format!(
-            "its declarations do not hold `{type_name}`, the type of its value"
-        )));
-    }
+    let lookup = declarations_lookup(&type_name, &declarations)?;
     let mut contents = Contents {
         declaration_hash: crate::canonical::declaration_hash(&type_name, &lookup),
         type_name,
@@ -739,12 +759,45 @@ fn decode_footer(bytes: &[u8], footer_at: u64) -> Result<Contents, R8dError> {
     Ok(contents)
 }
 
+/// The declarations of a footer as a lookup, checked: each once, in the
+/// order of their qualified names, each named as its key names it, and the
+/// value's type, `type_name`, among them.
+fn declarations_lookup(
+    type_name: &QualifiedName,
+    declarations: &[(QualifiedName, TypeDef)],
+) -> Result<DocumentSet, R8dError> {
+    let mut lookup = DocumentSet::default();
+    let mut last: Option<String> = None;
+    for (q, def) in declarations {
+        let key = q.to_string();
+        if *def.name() != q.name {
+            return Err(footer_error(format!(
+                "the declaration of `{q}` names the type `{}`",
+                def.name()
+            )));
+        }
+        if last.as_ref().is_some_and(|l| *l >= key) {
+            return Err(footer_error(
+                "its declarations are not distinct and in the order of their qualified names",
+            ));
+        }
+        lookup.put_type(&q.namespace, def.clone());
+        last = Some(key);
+    }
+    if lookup.find(type_name).is_none() {
+        return Err(footer_error(format!(
+            "its declarations do not hold `{type_name}`, the type of its value"
+        )));
+    }
+    Ok(lookup)
+}
+
 /// The columns of a table of a file, checked against the table's type: its
 /// declared columns, `declared`, and its name as a message states it,
 /// `what`. `subject` names the table in a message: `its table` for the
 /// value's own, and `` the table at `/visits` `` for another. The columns'
-/// buffers are the file's buffers from `first`, which `slots` gives.
-#[allow(clippy::too_many_arguments)]
+/// buffers are the file's buffers from `first`, which `slots` gives, as
+/// `buffers` states them; a descriptor's columns have none.
 fn table_columns<C: ColumnDecl>(
     declared: &[C],
     what: &str,
@@ -752,8 +805,7 @@ fn table_columns<C: ColumnDecl>(
     rows: u64,
     columns: Vec<(String, Form)>,
     metadata: &TableMetadata,
-    slots: &[Slot],
-    first: usize,
+    buffers: Option<(&[Slot], usize)>,
 ) -> Result<Vec<Column>, R8dError> {
     if rows > usize::MAX as u64 {
         return Err(footer_error(format!("{subject} states {rows} rows")));
@@ -803,7 +855,9 @@ fn table_columns<C: ColumnDecl>(
             columns.len()
         )));
     }
-    if slots.len().saturating_sub(first) < columns.len() {
+    if let Some((slots, first)) = buffers
+        && slots.len().saturating_sub(first) < columns.len()
+    {
         return Err(footer_error(format!(
             "the footer states {} buffers, and {subject} holds more columns",
             slots.len()
@@ -844,13 +898,19 @@ fn table_columns<C: ColumnDecl>(
             )));
         }
         let (buffer, zone) = Buffer::of(form, &ty);
-        let slot = slots[first + i];
-        if !buffer.fits(slot.len, rows, zone) {
-            return Err(footer_error(format!(
-                "the buffer of column `{name}` of {subject} holds {} bytes, which {rows} rows of its form do not fill",
-                slot.len
-            )));
-        }
+        let at = match buffers {
+            Some((slots, first)) => {
+                let slot = slots[first + i];
+                if !buffer.fits(slot.len, rows, zone) {
+                    return Err(footer_error(format!(
+                        "the buffer of column `{name}` of {subject} holds {} bytes, which {rows} rows of its form do not fill",
+                        slot.len
+                    )));
+                }
+                first + i
+            }
+            None => i,
+        };
         out.push(Column {
             name,
             form,
@@ -858,7 +918,7 @@ fn table_columns<C: ColumnDecl>(
             declared: decl.is_some(),
             buffer,
             zone,
-            slot: first + i,
+            slot: at,
         });
     }
     Ok(out)
@@ -867,18 +927,22 @@ fn table_columns<C: ColumnDecl>(
 /// The seconds from which the message of a read states its time.
 pub const TIMED: f64 = 0.2;
 
-/// The message of a read of a `.r8d` file: the file as the host names it, the
-/// value's type, `None` for a raven, and, for a table, its rows and its
-/// columns, with the columns of the file, `of`, where the read selects some;
-/// the time of the read where it is [`TIMED`] or more; then `declaration`, a
-/// line on the declaration of the value's type, where the host gives one:
-/// `Read visits.r8d as labkit::Visits: 1,204 rows x 12 columns.`,
-/// `Read wide.r8d as a raven: 10,000 rows x 2 of 3,000 columns, in 0.31 s.`,
-/// or `Read fit.r8d as labkit::Fit.`
+/// The message of a read of a `.r8d` file, or of a table's cells by its
+/// descriptor: the file as the host names it, the value's type, `None` for a
+/// raven, the descriptor that the read takes, `by`, and, for a table, its
+/// rows and its columns, with the columns of the file, `of`, where the read
+/// selects some; the time of the read where it is [`TIMED`] or more; then
+/// `declaration`, a line on the declaration of the value's type, where the
+/// host gives one: `Read visits.r8d as labkit::Visits: 1,204 rows x 12
+/// columns.`, `Read wide.r8d as a raven: 10,000 rows x 2 of 3,000 columns, in
+/// 0.31 s.`, `Read fit.r8d as labkit::Fit.`, or `Read visits.csv as a raven
+/// by its descriptor visits.csv.r8h: 3 rows x 3 columns.`
 /// spec: R8/r8d#files
+#[allow(clippy::too_many_arguments)]
 pub fn read_message(
     label: &str,
     value: Option<&str>,
+    by: Option<&str>,
     shape: Option<(u64, u64)>,
     of: Option<u64>,
     seconds: f64,
@@ -890,7 +954,10 @@ pub fn read_message(
     } else {
         String::new()
     };
-    let what = value.unwrap_or("a raven");
+    let what = match by {
+        Some(by) => format!("{} by {by}", value.unwrap_or("a raven")),
+        None => value.unwrap_or("a raven").to_string(),
+    };
     let mut text = match shape {
         Some((rows, columns)) => {
             let columns = match of {
@@ -941,6 +1008,7 @@ mod tests {
             read_message(
                 "v.r8d",
                 Some("labkit::Visits"),
+                None,
                 Some((1204, 12)),
                 None,
                 0.01,
@@ -949,20 +1017,48 @@ mod tests {
             "Read v.r8d as labkit::Visits: 1,204 rows x 12 columns."
         );
         assert_eq!(
-            read_message("w.r8d", None, Some((10_000, 2)), Some(3000), 0.31, None),
+            read_message(
+                "w.r8d",
+                None,
+                None,
+                Some((10_000, 2)),
+                Some(3000),
+                0.31,
+                None
+            ),
             "Read w.r8d as a raven: 10,000 rows x 2 of 3,000 columns, in 310 ms."
         );
         assert_eq!(
-            read_message("w.r8d", None, Some((1, 1)), Some(1), 0.0, Some("A line.")),
+            read_message(
+                "w.r8d",
+                None,
+                None,
+                Some((1, 1)),
+                Some(1),
+                0.0,
+                Some("A line.")
+            ),
             "Read w.r8d as a raven: 1 row x 1 column.\n  A line."
         );
         assert_eq!(
-            read_message("f.r8d", Some("labkit::Fit"), None, None, 0.0, None),
+            read_message("f.r8d", Some("labkit::Fit"), None, None, None, 0.0, None),
             "Read f.r8d as labkit::Fit."
         );
         assert_eq!(
-            read_message("f.r8d", Some("labkit::Fit"), None, None, 0.5, None),
+            read_message("f.r8d", Some("labkit::Fit"), None, None, None, 0.5, None),
             "Read f.r8d as labkit::Fit, in 500 ms."
+        );
+        assert_eq!(
+            read_message(
+                "v.csv",
+                None,
+                Some("its descriptor v.csv.r8h"),
+                Some((3, 3)),
+                None,
+                0.0,
+                None
+            ),
+            "Read v.csv as a raven by its descriptor v.csv.r8h: 3 rows x 3 columns."
         );
     }
 

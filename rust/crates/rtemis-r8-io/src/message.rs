@@ -656,6 +656,16 @@ pub fn refusal(header: &[String], specs: &[ColumnSpec], r: &Refusal) -> String {
     }
 }
 
+/// The message of a write of `file` without a descriptor, beside which the
+/// descriptor `descriptor`, a `.r8h` file, stays: a read of `file` takes it by
+/// default, and refuses cells other than those it describes.
+/// spec: R8/io#descriptor
+pub fn descriptor_stays(file: &str, descriptor: &str) -> String {
+    format!(
+        "The descriptor {descriptor} stays beside {file}: a read of {file} takes it, and refuses cells other than those it describes. Remove it, or write {file} with `descriptor = TRUE`."
+    )
+}
+
 /// The message of a value of `recode_in` of another type than its column's,
 /// without a final period.
 pub fn recode_of_another_type(text: &str, column: &str) -> String {

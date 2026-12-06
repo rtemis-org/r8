@@ -21,6 +21,7 @@ use parquet::basic::{
 use parquet::column::reader::{ColumnReader, ColumnReaderImpl};
 use parquet::column::writer::ColumnWriter;
 use parquet::data_type::{ByteArray, DataType, FixedLenByteArray};
+use parquet::file::metadata::KeyValue;
 use parquet::file::properties::WriterProperties;
 use parquet::file::reader::{FileReader, SerializedFileReader};
 use parquet::file::writer::SerializedFileWriter;
@@ -156,6 +157,20 @@ impl Parquet {
         }
         let of = schema.columns().iter().map(|c| of(c)).collect();
         Ok(Parquet { reader, header, of })
+    }
+
+    /// The text of the key `key` of the file's key-value metadata, such as the
+    /// key `r8` of a table's descriptor; `None` where the file holds no such key,
+    /// or holds it without a value.
+    pub fn key(&self, key: &str) -> Option<&str> {
+        self.reader
+            .metadata()
+            .file_metadata()
+            .key_value_metadata()?
+            .iter()
+            .find(|kv| kv.key == key)?
+            .value
+            .as_deref()
     }
 
     /// The names of the columns.
@@ -602,12 +617,14 @@ const GROUP: usize = 1 << 20;
 /// labels, date as DATE, date-time as TIMESTAMP of microseconds adjusted to UTC,
 /// and civil date-time as TIMESTAMP of microseconds not adjusted to UTC. Every
 /// column is OPTIONAL, a missing cell is a null, and the pages are compressed
-/// with snappy.
+/// with snappy. The file's key-value metadata holds `keys`, each a key and its
+/// text, such as the key `r8` of a table's descriptor.
 pub fn write_parquet<W: Write + Send>(
     to: W,
     names: &[&str],
     columns: &[Column<'_>],
     rows: usize,
+    keys: &[(&str, &str)],
 ) -> Result<(), ParquetError> {
     let fields = names
         .iter()
@@ -621,6 +638,11 @@ pub fn write_parquet<W: Write + Send>(
         .set_compression(Compression::SNAPPY)
         .set_max_row_group_row_count(Some(GROUP))
         .set_created_by(format!("rtemis-r8-io {}", env!("CARGO_PKG_VERSION")))
+        .set_key_value_metadata((!keys.is_empty()).then(|| {
+            keys.iter()
+                .map(|(k, v)| KeyValue::new(k.to_string(), v.to_string()))
+                .collect()
+        }))
         .build();
     let mut writer = SerializedFileWriter::new(to, Arc::new(schema), Arc::new(props))?;
     let mut start = 0;

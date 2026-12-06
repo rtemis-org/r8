@@ -773,8 +773,7 @@ impl<'w, 'b, B: Build> Walk<'w, 'b, B> {
             rows,
             columns,
             &metadata,
-            &self.contents.slots,
-            self.next,
+            Some((&self.contents.slots, self.next)),
         )?;
         let mut list = self.b.list(columns.len())?;
         for (j, c) in columns.iter().enumerate() {

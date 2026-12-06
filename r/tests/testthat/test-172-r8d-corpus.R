@@ -14,20 +14,6 @@ refuses <- function(expr, code) {
   expect_error(expr, class = paste0("r8_error_", code))
 }
 
-# The bytes of the base64 text `text` (RFC 4648, section 4).
-corpus_bytes <- function(text) {
-  alphabet <- c(LETTERS, letters, 0:9, "+", "/")
-  sextets <- match(strsplit(sub("=+$", "", text), "")[[1L]], alphabet) - 1L
-  bits <- as.vector(vapply(
-    sextets,
-    function(v) bitwAnd(bitwShiftR(v, 5:0), 1L),
-    integer(6L)
-  ))
-  bits <- matrix(bits[seq_len(length(bits) %/% 8L * 8L)], nrow = 8L)
-  as.raw(colSums(bits * 2L^(7:0)))
-}
-
-
 # The cells of a case's column as R holds them: `null` as `NA`, the texts of
 # the doubles that JSON lacks as those doubles, and a whole number beyond the
 # range of an integer, which `r8_json_parse()` gives as its text, as a double.

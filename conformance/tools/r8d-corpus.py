@@ -1,10 +1,12 @@
 # r8d-corpus.py
 # Writes the expectations of the `.r8d` suites of the conformance corpus:
-# `conformance/r8d/write.json` and `conformance/r8d/read.json`. The bytes and
-# the hashes come from a run of the crate's runner with `R8_PRINT_R8D=1`,
-# which prints what it writes and reads; the damaged files of `read.json` are
-# edits of the files of `write.json`, each with its checksums made to match,
-# so that each reaches the check that it names.
+# `conformance/r8d/write.json`, `conformance/r8d/read.json`, and
+# `conformance/r8d/descriptor.json`. The bytes and the hashes come from a run
+# of the crate's runner with `R8_PRINT_R8D=1`, which prints what it writes and
+# reads; the damaged files of `read.json` are edits of the files of
+# `write.json`, and the damaged descriptors of `descriptor.json` edits of its
+# descriptors, each with its checksums made to match, so that each reaches the
+# check that it names.
 #
 # Run in `rust/`, then in the repository's root:
 #
@@ -13,9 +15,13 @@
 #   python3 conformance/tools/r8d-corpus.py read
 #
 # then the runner again, and `read /tmp/r8d.log` with its log, which fills the
-# type, the hash, and the columns of each file read. A file of `write.json`
-# that the edits below name by its bytes asserts those bytes, so a change of
-# the layout stops the script at the edit to revise.
+# type, the hash, and the columns of each file read. Then
+# `descriptor /tmp/r8d.log` with the log of a run after it: the descriptor of
+# each table of `write.json`, the cells of each read by it, which give what
+# `read.json` gives of the table's file, and the refusals. A file of
+# `write.json` or a descriptor that the edits below name by its bytes asserts
+# those bytes, so a change of the layout stops the script at the edit to
+# revise.
 
 import base64
 import json
@@ -212,10 +218,159 @@ def read_suite(log):
     print(f'{len(cases)} read cases, {len(got)} of them filled from the log')
 
 
+DESCRIPTOR = "A table's descriptor: the `.r8d` footer of a table value with a note of each column, its open levels or zone and the digest of its cells, without the cells. The descriptor of each table of `r8d/write.json`, its cells read by it into what `r8d/read.json` gives of the table's file, the cells of a reader that read into the same value, the cells that differ from those that a descriptor describes, refused with the columns that differ, and the damaged descriptors, each refused with its code."
+
+
+def cells_of(value):
+    """The cells of the table value `value` as a reader of a file gives them:
+    `$length` and the columns, without the metadata of the value."""
+    return {k: v for k, v in value.items() if k not in ("$columns", "$facts", "$rules")}
+
+
+def descriptor_suite(log):
+    """Writes `descriptor.json`: the descriptor of each table of `write.json`,
+    with its bytes from the log `log`, and the cells of each read by it,
+    which give what `read.json` gives of the table's file; then the cells
+    that differ from those that a descriptor describes, and the damaged
+    descriptors, each refused with its code."""
+    W = json.load(open(DIR / "write.json"))
+    R = {c["id"]: c["expect"] for c in json.load(open(DIR / "read.json"))["cases"]}
+    tables = {t["name"] for t in W["ir"]["types"] if t["kind"] == "table"}
+    got = {}
+    for line in open(log):
+        m = re.match(r'"([^"]+)": descriptor (\S+)$', line.strip())
+        if m:
+            got[m.group(1)] = m.group(2)
+    by_id = {c["id"]: c for c in W["cases"]}
+    write, read = [], []
+    D = {}
+    for c in W["cases"]:
+        if c["type"].split("::")[1] not in tables or "bytes" not in c["expect"]:
+            continue
+        k = "describe-" + c["id"]
+        b = got.get(k, "")
+        D[c["id"]] = base64.b64decode(b)
+        write.append({"id": k, "description": "The descriptor of the table of the write case `%s`." % c["id"], "op": "descriptor_write", "type": c["type"], "input": c["input"], "expect": {"bytes": b}})
+        if "requires" in c:
+            write[-1]["requires"] = c["requires"]
+    # A value of a struct type, and an open factor of no levels.
+    write.append({"id": "a-struct-has-no-descriptor", "description": "A value of a struct type, which no descriptor describes.", "op": "descriptor_write", "type": "files::Scalars", "input": by_id["scalars-of-every-kind"]["input"], "requires": by_id["scalars-of-every-kind"].get("requires", []), "expect": {"refused": "r8d_value"}})
+    write.append({"id": "an-open-factor-of-no-levels", "description": "An open factor of no levels, which no `.r8d` file holds.", "op": "descriptor_write", "type": "files::Ranges", "input": {"$length": 0, "chrom": {"$factor": {"levels": [], "codes": []}}, "at": {"$datetime": {"seconds": [], "zone": "UTC"}}}, "requires": ["factor_levels", "zone"], "expect": {"refused": "r8d_value"}})
+    if not got:
+        dump({"$corpus": 1, "description": DESCRIPTOR, "ir": W["ir"], "cases": write}, DIR / "descriptor.json")
+        print("no descriptor in the log: the write cases alone, to run")
+        return
+
+    def b64(b):
+        return base64.b64encode(b).decode()
+
+    def case(id_, desc, b, cells, expect, requires=None):
+        c = {"id": id_, "description": desc, "op": "descriptor_read", "input": {"bytes": b64(b), "cells": cells}, "expect": expect}
+        if requires:
+            c["requires"] = requires
+        read.append(c)
+
+    for k, b in D.items():
+        w = by_id[k]
+        case("read-" + k, "The cells of the write case `%s`, read by its descriptor, give what its `.r8d` file gives." % k, b, cells_of(w["input"]), R["read-" + k], w.get("requires"))
+    visits = cells_of(by_id["visits-of-every-kind"]["input"])
+    ranges = cells_of(by_id["ranges-of-open-columns"]["input"])
+    dates = cells_of(by_id["dates-of-integers"]["input"])
+    V, G, T = D["visits-of-every-kind"], D["ranges-of-open-columns"], D["dates-of-integers"]
+    # The cells of a reader: an open factor of the levels of its cells alone,
+    # in another order; an open date-time in another zone; dates and
+    # date-times of doubles where the value holds integers.
+    r = json.loads(json.dumps(ranges))
+    r["chrom"] = {"$factor": {"levels": ["chr2", "chr1"], "codes": [2, 2, 1]}}
+    case("open-levels-of-the-cells", "An open factor of the levels that its cells use, in another order, reads with the levels of the descriptor, the unused one included.", G, r, R["read-ranges-of-open-columns"], ["factor_levels", "zone"])
+    r = json.loads(json.dumps(ranges))
+    r["chrom"] = {"$factor": {"levels": ["chr1", "chr2", "chrY"], "codes": [1, 1, 2]}}
+    case("an-unused-level-of-the-cells", "An open factor with a level that no cell uses and the descriptor does not hold reads with the levels of the descriptor.", G, r, R["read-ranges-of-open-columns"], ["factor_levels", "zone"])
+    r = json.loads(json.dumps(ranges))
+    r["at"]["$datetime"]["zone"] = "UTC"
+    case("an-open-zone-of-the-reader", "An open date-time read in another zone reads in the zone of the descriptor.", G, r, R["read-ranges-of-open-columns"], ["factor_levels", "zone"])
+    d = json.loads(json.dumps(dates))
+    d["d"]["$date"]["storage"] = "doubles"
+    d["t"]["$datetime"]["storage"] = "doubles"
+    case("doubles-of-dates-of-integers", "Dates and date-times read as doubles read in the storage of the descriptor, integers.", T, d, R["read-dates-of-integers"], ["storage", "zone"])
+    # Cells that differ.
+    req = by_id["visits-of-every-kind"].get("requires")
+    v = json.loads(json.dumps(visits))
+    v["$length"] = 2
+    for x in ("id", "seen", "at", "dose", "when"):
+        tag = next(iter(v[x]))
+        body = v[x][tag]
+        key = {"$integer": None, "$double": None, "$date": "days", "$datetime": "seconds", "$civil": "micros"}[tag]
+        if key is None:
+            v[x][tag] = body[:2]
+        else:
+            body[key] = body[key][:2]
+    v["site"]["$factor"]["codes"] = v["site"]["$factor"]["codes"][:2]
+    v["note"] = v["note"][:2]
+    v["flag"] = v["flag"][:2]
+    case("fewer-rows", "Cells of 2 rows, where the descriptor describes 3.", V, v, {"refused": "descriptor_rows"}, req)
+    v = {k: visits[k] for k in ["$length", "site", "id"] + [x for x in visits if x not in ("$length", "site", "id")]}
+    case("columns-in-another-order", "The columns that the descriptor describes, in another order.", V, v, {"refused": "descriptor_columns"}, req)
+    v = dict(visits)
+    v["arm"] = ["x", "y", "z"]
+    case("a-column-it-does-not-describe", "A column beyond those that the descriptor describes.", V, v, {"refused": "descriptor_columns"}, req)
+    v = {k: x for k, x in visits.items() if k != "note"}
+    case("a-column-missing", "The columns that the descriptor describes, one of them missing.", V, v, {"refused": "descriptor_columns"}, req)
+    v = json.loads(json.dumps(visits))
+    v["dose"]["$double"][0] = 1.5
+    case("a-cell-that-differs", "A cell of `dose` other than the value's.", V, v, {"refused": "descriptor_cells", "columns": ["dose"]}, req)
+    v = json.loads(json.dumps(visits))
+    v["dose"]["$double"][1] = 2
+    v["note"][2] = "c"
+    case("cells-of-two-columns", "Cells of `dose` and `note` other than the value's: the refusal names both.", V, v, {"refused": "descriptor_cells", "columns": ["dose", "note"]}, req)
+    v = json.loads(json.dumps(visits))
+    v["at"]["$datetime"]["seconds"][2] = 1.25
+    case("a-date-time-that-differs", "A date-time other than the value's, in the descriptor's zone.", V, v, {"refused": "descriptor_cells", "columns": ["at"]}, req)
+    r = json.loads(json.dumps(ranges))
+    r["chrom"] = {"$factor": {"levels": ["chr1", "chr3"], "codes": [1, 1, 2]}}
+    case("a-label-it-does-not-hold", "An open factor's cell whose label the descriptor's levels do not hold.", G, r, {"refused": "descriptor_cells", "columns": ["chrom"]}, ["factor_levels", "zone"])
+    r = json.loads(json.dumps(ranges))
+    r["chrom"] = {"$factor": {"levels": ["chr1", "chr2", "chrX"], "codes": [1, 2, 2]}}
+    case("a-label-that-differs", "An open factor's cell of another of the descriptor's levels.", G, r, {"refused": "descriptor_cells", "columns": ["chrom"]}, ["factor_levels", "zone"])
+    # Bytes that are no descriptor, and damaged descriptors.
+    def refuse(id_, desc, b, code, cells=visits, requires=req):
+        case(id_, desc, b, cells, {"refused": code}, requires)
+    W_ = {c["id"]: base64.b64decode(c["expect"]["bytes"]) for c in W["cases"] if "bytes" in c["expect"]}
+    refuse("a-data-file", "A `.r8d` file, which holds the cells as well.", W_["visits-of-every-kind"], "descriptor_magic")
+    refuse("delimited-text", "Bytes without the magic of a descriptor.", b"id,site\n1,north\n", "descriptor_magic")
+    refuse("a-declaration-record-as-descriptor", "A declaration record.", b"R8D\x00\x0d\x05" + b"0.7.0" + b"\x00" * 8, "descriptor_magic")
+    refuse("descriptor-of-another-layout", "A descriptor of another layout.", edit(V, 8, struct.pack("<I", 3)), "r8d_version")
+    refuse("descriptor-of-another-format", "A descriptor of another record format.", edit(V, 12, struct.pack("<I", 12)), "r8d_version")
+    refuse("descriptor-cut-short", "A descriptor cut before the end of its trailer.", V[:-3], "r8d_truncated")
+    refuse("descriptor-head-alone", "A descriptor of its head alone.", V[:16], "r8d_truncated")
+    fstart, _ = parts(V)
+    assert fstart == 16
+    refuse("descriptor-damaged", "A footer that does not match its checksum.", edit(V, fstart, bytes([V[fstart] ^ 1])), "r8d_checksum")
+    f = footer(V)
+    refuse("bytes-before-the-footer", "Bytes between the head and the footer.", V[:16] + b"\x00" + f + struct.pack("<Q", len(f)) + struct.pack("<I", crc(f)) + V[-8:], "r8d_footer")
+    assert f.count(b"\x02id\x01") == 1
+    refuse("a-kind-other-than-the-type", "A column of the kind double whose declared type is an integer.", with_footer(V, f.replace(b"\x02id\x01", b"\x02id\x02")), "r8d_footer")
+    refuse("a-digest-cut-short", "The digest of the last column cut short.", with_footer(V, f[:-1]), "r8d_footer")
+    refuse("bytes-after-the-notes", "Bytes after the notes of the columns.", with_footer(V, f + b"\x00"), "r8d_footer")
+    g = footer(G)
+    levels = bytes([3, 4]) + b"chr1" + bytes([4]) + b"chr2" + bytes([4]) + b"chrX"
+    assert g.count(levels) == 1
+    rq = ["factor_levels", "zone"]
+    refuse("a-level-twice", "An open factor's note that holds a level twice.", with_footer(G, g.replace(levels, bytes([3, 4]) + b"chr1" + bytes([4]) + b"chr1" + bytes([4]) + b"chrX")), "r8d_footer", ranges, rq)
+    refuse("a-note-of-no-levels", "An open factor's note of no levels.", with_footer(G, g.replace(levels, bytes([0]))), "r8d_footer", ranges, rq)
+    assert g.count(b"\x02at\x05") == 1
+    refuse("a-zone-of-a-vector-of-no-zone", "An open date-time whose form states that its vector states no zone, and whose note holds a zone.", with_footer(G, g.replace(b"\x02at\x05", b"\x02at\x25")), "r8d_footer", ranges, rq)
+    S = {"$corpus": 1, "description": DESCRIPTOR, "ir": W["ir"], "cases": write + read}
+    dump(S, DIR / "descriptor.json")
+    print(f"{len(write)} write and {len(read)} read cases")
+
+
 if __name__ == "__main__":
-    if len(sys.argv) < 2 or sys.argv[1] not in ("write", "read"):
-        sys.exit("usage: r8d-corpus.py write <log> | read [log]")
+    if len(sys.argv) < 2 or sys.argv[1] not in ("write", "read", "descriptor"):
+        sys.exit("usage: r8d-corpus.py write <log> | read [log] | descriptor <log>")
     if sys.argv[1] == "write":
         fill_write(sys.argv[2])
-    else:
+    elif sys.argv[1] == "read":
         read_suite(sys.argv[2] if len(sys.argv) > 2 else None)
+    else:
+        descriptor_suite(sys.argv[2])

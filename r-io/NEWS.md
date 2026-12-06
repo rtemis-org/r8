@@ -1,5 +1,8 @@
 # R8.io 0.7.0
 
+- `r8write_table(x, file, descriptor = TRUE)` writes the table's descriptor, with its type, column types, facts, and rules, the levels of each column of `type_factor_open()`, the zone of each column of `type_posixct_open()`, and a digest of each column's cells: under the key `r8` of a Parquet file, and beside a CSV or TSV file as `<file>.r8h`.
+- `r8read_table(file, descriptor = TRUE)` takes a file's descriptor where it has one and reads the value written, `identical()`; it refuses cells that differ from those that the descriptor describes, naming each column (`descriptor_cells`, `descriptor_rows`, `descriptor_columns`), an option of a read of the cells (`descriptor_option`), and another type (`descriptor_type`). `descriptor = FALSE` reads the cells alone, and a path reads a `.r8h` file elsewhere.
+- `r8write_table()` states a Parquet key `r8` of 1 MB or more in a message, with the columns whose levels make it large and, beyond 100 MB, that arrow refuses it at its default limit, and a `.r8h` file that stays beside a file written without a descriptor; it takes `verbosity = 1L`.
 - `r8read_table()` writes one message when it ends: the file, the type of the value, its rows and columns, and the time of a read of 0.2 s or more, followed under `infer_types = "smart"` by what the read decided; `verbosity = 0L` writes none.
 - The error of the cells of a file that do not read describes the file on its line `Received:` by its name, rows, and columns.
 - `verbosity` of `r8read_table()` and `r8set_types()` is `type_integer(min = 0L, whole_doubles = TRUE)`: `verbosity = 2` is stored as an integer without a message.

@@ -29,6 +29,9 @@ test_that("each exported function's refusal names its function and the user's ca
   # the export's qualified name.
   refusals <- list(
     .argument_value = quote(.argument_value(0, "n", type_integer(min = 1L))),
+    .descriptor = quote(.descriptor(1, "x.csv")),
+    .descriptor_type = quote(.descriptor_type(as.raw(1), "x.csv")),
+    .descriptor_value = quote(.descriptor_value(as.raw(1), list(), 0, "x.csv")),
     .fail = quote(.fail("unknown_column", name = "a", fields = "b")),
     .raise = quote(.raise(
       "{\"code\": \"x\", \"kind\": \"argument\", \"severity\": \"error\", \"headline\": \"A.\"}"

@@ -45,18 +45,20 @@ impl<S: Read + Seek> Reader<S> {
         let mut head = [0u8; HEAD as usize];
         let got = read_up_to(&mut source, &mut head)?;
         let head = &head[..got];
-        for (magic, what) in [
-            (crate::record::MAGIC, "a declaration record"),
+        let others: [(&[u8], &'static str); 4] = [
+            (&crate::record::MAGIC, "a declaration record"),
             (
-                crate::record::TABLE_MAGIC,
+                &crate::record::TABLE_MAGIC,
                 "the record of a table's metadata",
             ),
             (
-                crate::record::COLUMN_TYPES_MAGIC,
+                &crate::record::COLUMN_TYPES_MAGIC,
                 "the record of a table's column types",
             ),
-        ] {
-            if head.starts_with(&magic) {
+            (&super::DESCRIPTOR_MAGIC, "an R8 descriptor"),
+        ];
+        for (magic, what) in others {
+            if head.starts_with(magic) {
                 return Err(R8dError::Record(what));
             }
         }

@@ -22,6 +22,7 @@ r8read_table(
   delimiter = NULL,
   encoding = NULL,
   time_zone = NULL,
+  descriptor = TRUE,
   verbosity = 1L
 )
 
@@ -94,6 +95,10 @@ of UTF-16 is read as such.}
 date-times without an offset are read as instants, such as
 \code{"America/New_York"}; \code{NULL} reads them as civil date-times.}
 
+\item{descriptor}{Logical, or character: \code{TRUE} takes the file's descriptor where
+it has one, \code{FALSE} reads the cells alone, and a path takes that \code{.r8h} file
+(section "Descriptor").}
+
 \item{verbosity}{Integer [0, Inf): 0 writes no message; 1 writes the message of
 the read (section "Message").}
 
@@ -102,9 +107,10 @@ the read (section "Message").}
 \item{limit}{Integer: The problems listed for each column and rule.}
 }
 \value{
-\code{r8read_table()}: A value of \code{type}, or a \link[R8:Raven]{R8::Raven}; raises
-\code{r8_value_error} with the report, in the field \code{report}, where a cell does not
-read, and \code{r8_file_error} for a malformed file.
+\code{r8read_table()}: A value of \code{type}, or a \link[R8:Raven]{R8::Raven}, or the value that
+the file's descriptor describes; raises \code{r8_value_error} with the report, in the
+field \code{report}, where a cell does not read, and \code{r8_file_error} for a malformed
+file and for cells other than those that the descriptor describes.
 
 \code{r8check_file()}: A value of the struct \code{R8io::FileReport}, which extends
 \code{R8::Report} (\code{\link[R8:r8check]{R8::r8check()}}) with \code{file}; \code{unread}, a table of the texts that do
@@ -291,6 +297,29 @@ ends with \verb{[r8read_table]}.
 A quote that is not closed, characters after a closing quote, a line with another
 number of cells than the header, a name that repeats in the header or is missing,
 and bytes that are no text in \code{encoding} are errors with the line.
+}
+
+\section{Descriptor}{
+
+A file that \code{\link[=r8write_table]{r8write_table()}} writes with \code{descriptor = TRUE} has the table's
+descriptor: under the key \code{r8} of a Parquet file, and beside a CSV or TSV file, in
+the file of its name and \code{.r8h}. With \code{descriptor = TRUE}, a read takes the
+descriptor where the file has one, and reads the value that it describes: its type,
+facts, and rules, the levels of each column of \code{\link[R8:type_factor_open]{R8::type_factor_open()}}, and the
+zone of each column of \code{\link[R8:type_posixct_open]{R8::type_posixct_open()}}. The value is \code{identical()} to the
+value written. The message of the read names the descriptor: \verb{Read visits.csv as labkit::Visits by its descriptor visits.csv.r8h: 3 rows x 4 columns.} \code{descriptor}
+may also be the path of a \code{.r8h} file elsewhere, which the read takes for a file of
+any format.
+
+A read by a descriptor takes the descriptor's reading of the cells: an option of a
+read of the cells (\code{infer_types}, \code{na_strings}, \code{na_strings_in}, \code{na_quoted},
+\code{recode_in}, \code{limits}, \code{limits_in}, \code{categorical_text_max_levels},
+\code{categorical_integer_max_levels}, \code{keep_text_in}, \code{delimiter}, \code{encoding}, and
+\code{time_zone}) is an error, and so is a \code{type} other than the descriptor's type. The
+descriptor holds the rows, the names of the columns, in order, and a digest of each
+column's cells. Cells other than those it describes, after an edit of the file, are
+an error that names each column that differs, of class \code{r8_file_error}.
+\code{descriptor = FALSE} reads the cells alone, with the options of a read.
 }
 
 \examples{

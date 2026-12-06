@@ -94,6 +94,32 @@ pub enum IoRefusal {
         /// The argument, as the host describes it.
         received: Received,
     },
+    /// An option of a read of the cells, given to a read that takes a table's
+    /// descriptor, which reads the cells as they were written.
+    DescriptorOption {
+        /// The argument.
+        argument: String,
+        /// The file that the read reads.
+        file: String,
+        /// The descriptor, as a refusal names it after the file, such as
+        /// `` its descriptor `visits.csv.r8h` ``
+        /// (`rtemis_r8::r8d::Found::cited()`).
+        descriptor: String,
+        /// The argument, as the host describes it.
+        received: Received,
+    },
+    /// A delimiter given to a write of a descriptor, by which a read reads a
+    /// CSV file of commas and a TSV file of tabs.
+    DescriptorDelimiter {
+        /// The delimiter, as the host describes it.
+        received: Received,
+    },
+    /// A value of `descriptor` of a read other than `TRUE`, `FALSE`, and the path
+    /// of a `.r8h` file.
+    DescriptorInvalid {
+        /// The value, as the host describes it.
+        received: Received,
+    },
     /// A Parquet file whose name ends in `.gz`.
     ParquetCompressed {
         /// The name, as the host describes it.
@@ -167,6 +193,9 @@ impl Refusal for IoRefusal {
             IoRefusal::RecodeNotAdmitted { .. } => "recode_not_admitted",
             IoRefusal::FormatUnknown { .. } => "format_unknown",
             IoRefusal::ArgumentOfDelimited { .. } => "argument_of_delimited",
+            IoRefusal::DescriptorOption { .. } => "descriptor_option",
+            IoRefusal::DescriptorDelimiter { .. } => "descriptor_delimiter",
+            IoRefusal::DescriptorInvalid { .. } => "descriptor_invalid",
             IoRefusal::ParquetCompressed { .. } => "parquet_compressed",
             IoRefusal::DelimitedCompressed { .. } => "delimited_compressed",
             IoRefusal::DelimiterInvalid { .. } => "delimiter_invalid",
@@ -216,6 +245,19 @@ impl Refusal for IoRefusal {
                 "{} is an argument of a CSV or TSV file, and the file is a Parquet file.",
                 s.name(argument)
             ),
+            IoRefusal::DescriptorOption {
+                argument,
+                file,
+                descriptor,
+                ..
+            } => format!(
+                "{} is an option of a read of the cells, and the read of `{file}` takes {descriptor}, which reads the cells as they were written.",
+                s.name(argument)
+            ),
+            IoRefusal::DescriptorDelimiter { .. } => "`delimiter` sets the cells of the file apart, and a read by the descriptor that `descriptor = TRUE` writes reads a CSV file of commas and a TSV file of tabs.".to_string(),
+            IoRefusal::DescriptorInvalid { .. } => {
+                "`descriptor` is the descriptor that a read takes.".to_string()
+            }
             IoRefusal::ParquetCompressed { .. } => {
                 "A Parquet file compresses its own pages, and its name ends in .gz.".to_string()
             }
@@ -262,6 +304,15 @@ impl Refusal for IoRefusal {
             }
             IoRefusal::ArgumentOfDelimited { argument, .. } => {
                 format!("no {} for a Parquet file", s.name(argument))
+            }
+            IoRefusal::DescriptorOption { argument, .. } => {
+                format!("{} left out, or `descriptor = FALSE`", s.name(argument))
+            }
+            IoRefusal::DescriptorDelimiter { .. } => {
+                "the delimiter of the format, or `descriptor = FALSE`".to_string()
+            }
+            IoRefusal::DescriptorInvalid { .. } => {
+                "TRUE, FALSE, or the path of a `.r8h` file".to_string()
             }
             IoRefusal::ParquetCompressed { .. } | IoRefusal::DelimitedCompressed { .. } => {
                 "a name that does not end in .gz".to_string()
@@ -314,6 +365,9 @@ impl Refusal for IoRefusal {
             | IoRefusal::RecodeNotAdmitted { received, .. }
             | IoRefusal::FormatUnknown { received, .. }
             | IoRefusal::ArgumentOfDelimited { received, .. }
+            | IoRefusal::DescriptorOption { received, .. }
+            | IoRefusal::DescriptorDelimiter { received }
+            | IoRefusal::DescriptorInvalid { received }
             | IoRefusal::ParquetCompressed { received }
             | IoRefusal::DelimitedCompressed { received }
             | IoRefusal::DelimiterInvalid { received }
@@ -338,6 +392,20 @@ impl Refusal for IoRefusal {
             IoRefusal::FormatUnknown { .. } => vec![Suggestion::words(
                 "give the format, such as format = \"csv\"",
             )],
+            IoRefusal::DescriptorOption { argument, .. } => {
+                use rtemis_r8::diagnostic::call::{call, reference};
+                vec![Suggestion::call(
+                    call(
+                        "R8io::read_table",
+                        &[
+                            ("file", reference("file")),
+                            (argument.as_str(), reference(argument)),
+                            ("descriptor", Value::Bool(false)),
+                        ],
+                    ),
+                    format!("reads the cells alone, with `{argument}`"),
+                )]
+            }
             IoRefusal::FactorNoLevels { .. } => vec![Suggestion::words(
                 "state the column's levels with type_factor(levels = ), or read it as text with type_character()",
             )],

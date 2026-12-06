@@ -1,6 +1,7 @@
 //! The R bindings of `rtemis-r8-io`: R's vectors of the columns that are read, and
 //! the cells of R's vectors that are written.
 
+use std::cell::RefCell;
 use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 use std::sync::atomic::{AtomicPtr, Ordering};
 
@@ -711,7 +712,8 @@ fn read_delimited(
 
 /// Reads a Parquet file.
 ///
-/// @param path Character: The file.
+/// @param file Character or external pointer: The path of the file, or the file
+///   that `parquet_open()` opens, which the read takes and closes.
 /// @param declared,other,na_strings,na_strings_in,recode_in,limits,limits_in,keep_text_in,open,categoricals,limit,time_zone,label,profile
 ///   As `read_delimited()` takes them.
 /// @return List: what was read, or `refused` and `message`.
@@ -720,7 +722,7 @@ fn read_delimited(
 #[extendr]
 #[allow(clippy::too_many_arguments)]
 fn read_parquet(
-    path: &str,
+    file: Robj,
     declared: Robj,
     other: &str,
     na_strings: Robj,
@@ -745,9 +747,14 @@ fn read_parquet(
             profile,
             false
         ));
-        let file = match Parquet::open(path) {
-            Ok(f) => f,
-            Err(e) => return Ok(parquet_refused(e)),
+        let file = match file.as_str() {
+            Some(path) => match Parquet::open(path) {
+                Ok(f) => f,
+                Err(e) => return Ok(parquet_refused(e)),
+            },
+            None => take_opened(&file)?.ok_or_else(|| {
+                Error::Other("R8.io: the Parquet file of the read is closed".to_string())
+            })?,
         };
         let header = file.header();
         if let Some(r) = header_refused(header) {
@@ -861,6 +868,68 @@ fn read_vectors(
         );
         outcome(&header, &specs, read, label, profile)
     })
+}
+
+/// A Parquet file open for one read, with its footer parsed: `read_parquet()`
+/// takes the file and closes it at the end of the read, and `parquet_close()`
+/// closes it where a refusal ends the read first.
+struct Opened(RefCell<Option<Parquet>>);
+
+/// Takes the file that an external pointer of `parquet_open()` holds, which leaves
+/// it empty; `None` where a read or `parquet_close()` has taken it.
+fn take_opened(file: &Robj) -> Result<Option<Parquet>> {
+    let held = ExternalPtr::<Opened>::try_from(file)
+        .map_err(|_| Error::Other("R8.io: no Parquet file of `parquet_open()`".to_string()))?;
+    Ok(held.0.borrow_mut().take())
+}
+
+/// Opens a Parquet file and parses its footer once for a read: the schema, and
+/// the key `r8` of its key-value metadata, a table's descriptor in base64.
+///
+/// @param path Character: The file.
+/// @return List: `file`, an external pointer to the open file, which
+///   `read_parquet()` takes; and `key`, the text of the key `r8`, or `NULL` for a
+///   file without the key; or `refused` and `message` for a file that does not open.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn parquet_open(path: &str) -> Result<Robj> {
+    Ok(match Parquet::open(path) {
+        Ok(p) => {
+            let key: Robj = p.key("r8").map_or_else(|| ().into(), Robj::from);
+            list!(
+                file = ExternalPtr::new(Opened(RefCell::new(Some(p)))),
+                key = key
+            )
+            .into()
+        }
+        Err(e) => parquet_refused(e),
+    })
+}
+
+/// Closes a Parquet file of `parquet_open()` that a read has not taken.
+///
+/// @param file External pointer: What `parquet_open()` gives as `file`.
+/// @return `NULL`, invisibly.
+/// @keywords internal
+/// @noRd
+#[extendr(invisible)]
+fn parquet_close(file: Robj) -> Result<()> {
+    drop(take_opened(&file)?);
+    Ok(())
+}
+
+/// The message of a write without a descriptor beside which a `.r8h` file stays
+/// (`rtemis_r8_io::message::descriptor_stays()`).
+///
+/// @param file Character: The file written.
+/// @param descriptor Character: The `.r8h` file.
+/// @return Character.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn descriptor_stays_message(file: &str, descriptor: &str) -> String {
+    rtemis_r8_io::message::descriptor_stays(file, descriptor)
 }
 
 fn parquet_refused(e: ParquetError) -> Robj {
@@ -1376,11 +1445,17 @@ enum Held {
 ///
 /// @param columns List: The columns by name, of UTF-8.
 /// @param path Character: The file.
+/// @param descriptor Optional character: The table's descriptor in base64, which
+///   the file's key-value metadata holds under the key `r8`.
 /// @return `NULL`, or the message of a file that is not written.
 /// @keywords internal
 /// @noRd
 #[extendr]
-fn write_parquet_file(columns: List, path: &str) -> Result<Robj> {
+fn write_parquet_file(columns: List, path: &str, descriptor: Nullable<String>) -> Result<Robj> {
+    let keys: Vec<(&str, &str)> = match &descriptor {
+        Nullable::NotNull(d) => vec![("r8", d.as_str())],
+        Nullable::Null => Vec::new(),
+    };
     interruptible(|| {
         let names: Vec<String> = columns.iter().map(|(k, _)| k.to_string()).collect();
         let names: Vec<&str> = names.iter().map(String::as_str).collect();
@@ -1473,7 +1548,7 @@ fn write_parquet_file(columns: List, path: &str) -> Result<Robj> {
         let done = std::fs::File::create(path)
             .map_err(|e| e.to_string())
             .and_then(|f| {
-                write_parquet(std::io::BufWriter::new(f), &names, &out, rows)
+                write_parquet(std::io::BufWriter::new(f), &names, &out, rows, &keys)
                     .map_err(|e| e.to_string())
             });
         Ok(match done {
@@ -1664,6 +1739,23 @@ fn io_record(key: &str, facts: List) -> Result<String> {
             received: received(),
         }),
         "parquet_compressed" => Some(IoRefusal::ParquetCompressed {
+            received: received(),
+        }),
+        // The descriptor as a refusal names it: the `.r8h` file, or the key
+        // `r8` where the fact is empty.
+        "descriptor_option" => Some(IoRefusal::DescriptorOption {
+            argument: text("argument")?,
+            file: text("file")?,
+            descriptor: match fact("descriptor").unwrap_or_default() {
+                d if d.is_empty() => rtemis_r8::r8d::Found::Key.cited(),
+                d => rtemis_r8::r8d::Found::File(&d).cited(),
+            },
+            received: received(),
+        }),
+        "descriptor_delimiter" => Some(IoRefusal::DescriptorDelimiter {
+            received: received(),
+        }),
+        "descriptor_invalid" => Some(IoRefusal::DescriptorInvalid {
             received: received(),
         }),
         "delimited_compressed" => Some(IoRefusal::DelimitedCompressed {
@@ -1898,4 +1990,7 @@ extendr_module! {
     fn read_vectors;
     fn write_delimited;
     fn write_parquet_file;
+    fn parquet_open;
+    fn parquet_close;
+    fn descriptor_stays_message;
 }

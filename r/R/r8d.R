@@ -103,3 +103,182 @@ r8read <- function(file, columns = NULL, verbosity = 1L) {
   .Call(.r8_c_inform, verbosity)
   res[["value"]]
 } # /R8::r8read
+
+
+# %% .descriptor ----
+#' The descriptor of a table value
+#'
+#' For a package that writes the cells of a table to a file of another form,
+#' such as R8.io's writer of CSV and Parquet files: the table's descriptor, the
+#' bytes that a `.r8h` file beside a CSV or TSV file holds, and a Parquet file
+#' under its key `r8` in base64. It holds the value's type, the declarations it
+#' was made under, the rows, each column's name and form, the table's metadata,
+#' the levels of each column of `type_factor_open()`, the zone of each column of
+#' `type_posixct_open()`, and the digest of each column's cells, so that a read
+#' of the cells by it ([.descriptor_value()]) gives the value written.
+#'
+#' @param x An R8 value of a table type.
+#' @param file Character: The file of the cells, as a refusal and the message
+#'   name it.
+#' @param key Logical: Whether the descriptor is the key `r8` of the Parquet file
+#'   `file`.
+#'
+#' @return List: `bytes`, the descriptor as a raw vector; or with `key`, `key`,
+#'   the descriptor in base64, and `message`, the text of a message on a key of
+#'   1 MB or more, which every reader of the file reads when it opens it, or
+#'   `NULL`. A value that a `.r8d` file does not hold raises `r8_file_error`.
+#'
+#' @examples
+#' x <- R8::Raven(id = 1:3, dose = c(2.5, NA, 4))
+#' d <- .descriptor(x, "x.csv")
+#' length(d[["bytes"]])
+#'
+#' @keywords internal
+#' @export
+.descriptor <- function(x, file, key = FALSE) {
+  res <- r8_descriptor(x, file, isTRUE(key), threads_of(NULL))
+  if (inherits(res, "r8_refused")) {
+    r8_raise(res[["record"]])
+  }
+  res
+} # /R8::.descriptor
+
+
+# %% .descriptor_type ----
+#' The columns that a table's descriptor describes
+#'
+#' For a package that reads the cells of a table from a file by its descriptor
+#' ([.descriptor()]): the columns as [.table_type()] gives those of a type, each
+#' of the kind of its form. A factor has its type's levels, or the descriptor's
+#' of an open one, and a date-time its type's zone, or the descriptor's of an
+#' open one. Every column is optional and not required, and the table is open,
+#' so that a read gives every column of the file, which [.descriptor_value()]
+#' checks against the descriptor.
+#'
+#' @param descriptor Raw, or character: The descriptor, or the text of the key
+#'   `r8` of a Parquet file, in base64.
+#' @param file Character: The file of the cells, as a refusal names it.
+#' @param found Optional character: The `.r8h` file, as a refusal names it;
+#'   `NULL` for the key `r8` of the Parquet file `file`.
+#' @param type Optional table type: The type that the read names, which is the
+#'   descriptor's type, under the declaration that the descriptor holds.
+#'
+#' @return List: as [.table_type()] gives it, with `types` and `facts` empty;
+#'   `type_name`, the qualified name of the descriptor's type; and `descriptor`,
+#'   the descriptor decoded, which [.descriptor_value()] takes. A descriptor that
+#'   does not decode raises `r8_file_error`, and a `type` of another type or
+#'   declaration `r8_argument_error`.
+#'
+#' @examples
+#' x <- R8::Raven(id = 1:3, site = factor(c("a", "b", "a")))
+#' d <- .descriptor(x, "x.csv")
+#' .descriptor_type(d[["bytes"]], "x.csv", "x.csv.r8h")[["columns"]]
+#'
+#' @keywords internal
+#' @export
+.descriptor_type <- function(descriptor, file, found = NULL, type = NULL) {
+  type_name <- NULL
+  if (!is.null(type)) {
+    if (!is_table_type(type)) {
+      refuse_argument("type", type, "table_type")
+    }
+    type_name <- if (inherits(type, "r8_type")) attr(type, "r8_name") else ""
+  }
+  res <- r8_descriptor_type(descriptor, file, found, type_name)
+  if (inherits(res, "r8_refused")) {
+    r8_raise(res[["record"]])
+  }
+  n <- length(res[["name"]])
+  columns <- data.frame(
+    name = res[["name"]],
+    kind = res[["kind"]],
+    optional = rep(TRUE, n),
+    required = rep(FALSE, n),
+    row.names = NULL
+  )
+  columns[["levels"]] <- res[["levels"]]
+  columns[["ordered"]] <- res[["ordered"]]
+  columns[["zone"]] <- res[["zone"]]
+  list(
+    columns = columns,
+    types = list(),
+    facts = list(),
+    open = TRUE,
+    type_name = res[["type_name"]],
+    descriptor = res[["descriptor"]]
+  )
+} # /R8::.descriptor_type
+
+
+# %% .descriptor_value ----
+#' The value of a table's cells read by its descriptor
+#'
+#' For a package that reads the cells of a table from a file by its descriptor
+#' ([.descriptor()]), as [.descriptor_type()] declares them: the value that the
+#' descriptor describes. The columns read have the descriptor's names, in its
+#' order, and its rows; each column's vector is read in the stored form of the
+#' descriptor's type, a column of `type_factor_open()` with the descriptor's
+#' levels and one of `type_posixct_open()` in its zone; and the digest of each
+#' column of the value is the descriptor's. The value is of the registered
+#' declarations where they are the descriptor's, and of the descriptor's
+#' otherwise, as [r8read()] gives the value of a file.
+#'
+#' @param descriptor Raw, character, or the `descriptor` that
+#'   [.descriptor_type()] gives: As [.descriptor_type()] takes it, or the
+#'   descriptor that it decodes.
+#' @param columns Named list: The columns read, in the order of the file.
+#' @param rows Integer \[0, Inf): The rows read.
+#' @param file Character: The file of the cells, as the message and a refusal
+#'   name it.
+#' @param found Optional character: As [.descriptor_type()] takes it.
+#' @param unread Character: The columns with cells that do not read as the
+#'   descriptor's types, which differ from those that it describes.
+#' @param seconds Numeric \[0, Inf): The time of the read of the cells, which
+#'   the time of the message adds.
+#'
+#' @return List: `value`, the value, and `message`, the text of the message of
+#'   the read. Cells that differ from those that the descriptor describes, by
+#'   their rows, their columns, or a column's digest, raise `r8_file_error`,
+#'   which names each column that differs.
+#'
+#' @examples
+#' x <- R8::Raven(id = 1:3, site = factor(c("a", "b", "a")))
+#' d <- .descriptor(x, "x.csv")
+#' columns <- list(id = 1:3, site = factor(c("a", "b", "a")))
+#' .descriptor_value(d[["bytes"]], columns, 3L, "x.csv", "x.csv.r8h")[["message"]]
+#'
+#' @keywords internal
+#' @export
+.descriptor_value <- function(
+  descriptor,
+  columns,
+  rows,
+  file,
+  found = NULL,
+  unread = character(),
+  seconds = 0
+) {
+  res <- r8_descriptor_value(
+    descriptor,
+    columns,
+    as.double(rows),
+    file,
+    found,
+    as.character(unread),
+    as.double(seconds),
+    threads_of(NULL)
+  )
+  if (inherits(res, "r8_refused")) {
+    r8_raise(res[["record"]])
+  }
+  if (inherits(res, "r8_problems")) {
+    value_abort(
+      "Cannot read",
+      file,
+      res[["errors"]],
+      key = "value_problems_file",
+      input_hints = FALSE
+    )
+  }
+  res
+} # /R8::.descriptor_value

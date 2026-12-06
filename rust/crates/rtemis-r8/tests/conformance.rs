@@ -422,6 +422,8 @@ fn conformance_corpus() {
                 "refine" => run_refine(ir.as_ref(), &case["type"], &case["input"], &case["expect"]),
                 "r8d_write" => r8d_cases::run_write(ir.as_ref(), case),
                 "r8d_read" => r8d_cases::run_read(case),
+                "descriptor_write" => r8d_cases::run_descriptor_write(ir.as_ref(), case),
+                "descriptor_read" => r8d_cases::run_descriptor_read(case),
                 op @ ("canonical" | "hash") => run_canonical(
                     op,
                     ir.as_ref(),
