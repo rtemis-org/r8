@@ -165,7 +165,7 @@ test_that("roxygen2 documents R8 declarations and the package passes check", {
   # roclet, one line per variant.
   expect_match(
     rd("Resampler.Rd"),
-    "Resampler(method, n_resamples, seed = NULL)",
+    "Resampler(method, n_resamples, seed = NA_integer_)",
     fixed = TRUE
   )
   expect_match(rd("Method.Rd"), "\\special{Method@KFold(k)}", fixed = TRUE)

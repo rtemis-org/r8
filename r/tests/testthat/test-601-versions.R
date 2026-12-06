@@ -52,19 +52,19 @@ scenario(
   "a package is updated and adds an optional field to a type",
   situation = "pa 2.0.0 adds a field of type type_option() to its type. pb is not installed again, and the user reads a saved value and a document.",
   risk = "Code of pb that does not know the field fails.",
-  result = "pb loads and works, and a document that holds its declarations is read. A value saved before has no such field: reading it is an error that says so, and r8update() gives the value with the field absent.",
+  result = "pb loads and works, and a document that holds its declarations is read. A value saved before has no such field: reading it is an error that says so, and r8update() gives the value with the field's missing value, `NA`.",
   how = "installed",
   code = {
     out <- with_pa(
       "optional",
       c(
         "say('new', first(Holder(p = pa::Point(x = 6, y = 2), label = 'a'), pa::Point(x = 1, y = 0)))",
-        "say('document', is.null(R8::r8from_json(pa::Point, pd)$z))",
+        "say('document', is.na(R8::r8from_json(pa::Point, pd)$z))",
         "say('short', R8::r8from_json(pa::Point, pj))",
         "say('holder', R8::r8from_json(Holder, hd)$p$x)",
         "say('saved', pa::mag(p))",
         "say('field', p$z)",
-        "say('updated', { u <- R8::r8update(list(p, h)); c(pa::mag(u[[1]]), pa::mag(u[[2]]), is.null(u[[1]]$z)) })"
+        "say('updated', { u <- R8::r8update(list(p, h)); c(pa::mag(u[[1]]), pa::mag(u[[2]]), is.na(u[[1]]$z)) })"
       )
     )
     expect_said(
