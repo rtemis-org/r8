@@ -106,10 +106,12 @@ fn null_at_a_parameter_of_no_option_suggests_omitting_it() {
     );
 }
 
-/// The problems of the declarations of `doc`, as `(path, message)`, from
-/// the check of the document and, declaration by declaration, from a
-/// registry.
-fn defaults_problems(doc: Value) -> (Vec<(String, String)>, Vec<(String, String)>) {
+/// Problems as `(path, message)`.
+type Problems = Vec<(String, String)>;
+
+/// The problems of the declarations of `doc` from the check of the document
+/// and, declaration by declaration, from a registry.
+fn defaults_problems(doc: Value) -> (Problems, Problems) {
     let doc = IrDocument::from_json(&doc.to_string()).unwrap();
     let whole = rtemis_r8::ir::check_document(&doc)
         .into_iter()

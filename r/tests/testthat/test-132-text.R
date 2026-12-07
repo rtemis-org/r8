@@ -361,6 +361,12 @@ test_that("a data frame lays out its columns as vectors, within the limits", {
   expect_identical(r8layout(tb)[[1L]], "<tbl_df> 3 x 1")
 })
 
+
+test_that("a factor of one level states its level in the singular", {
+  t <- r8layout(list(f = factor(c("u", NA))))
+  expect_true(any(grepl("factor[2] u NA (1 level)", t, fixed = TRUE)))
+})
+
 test_that("a sensitive field is withheld from the text of a value", {
   K <- declare_in("sensitive", {
     new_struct(

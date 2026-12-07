@@ -447,4 +447,11 @@ test_that(".column_types() states why bytes are no record of column types", {
     "the column types have record format 1",
     fixed = TRUE
   )
+  # Column types of another format come from a package built against
+  # another rtemis-r8, such as an R8.io installed before R8.
+  expect_error(
+    .column_types(as.raw(c(0x52, 0x38, 0x4b, 0x00, 0x01, 0x00, 0x00, 0x00))),
+    "reinstall the package that gave them",
+    fixed = TRUE
+  )
 })

@@ -1267,8 +1267,13 @@ fn value<'a, A: Access<'a>>(
                     line.push(Span::new(" ", Role::Plain));
                     line.push(Span::new(with_ellipsis(shown, n), Role::Scalar));
                 }
+                let n_levels = f.levels.len();
                 line.push(Span::new(
-                    format!(" ({} levels)", count(f.levels.len() as u64)),
+                    format!(
+                        " ({} level{})",
+                        count(n_levels as u64),
+                        if n_levels == 1 { "" } else { "s" }
+                    ),
                     Role::Muted,
                 ));
             }

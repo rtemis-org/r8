@@ -174,7 +174,7 @@ impl fmt::Display for RecordError {
             }
             RecordError::ColumnTypesFormat(format) => write!(
                 f,
-                "the column types have record format {format}; this rtemis-r8 {} reads format {FORMAT}",
+                "the column types have record format {format}; this rtemis-r8 {} reads format {FORMAT}; reinstall the package that gave them",
                 env!("CARGO_PKG_VERSION")
             ),
             RecordError::ColumnTypesForm(why) => {
