@@ -4,10 +4,14 @@
 \alias{.raise}
 \title{Raise the condition of a record in its JSON form}
 \usage{
-.raise(json, data = list())
+.raise(json, ..., data = list())
 }
 \arguments{
 \item{json}{Character: The record's JSON text.}
+
+\item{...}{Must be empty. Marks the end of the positional parameters:
+every parameter after it is passed by its full name; an entry here is
+refused, naming the parameter to use.}
 
 \item{data}{List: Further fields of the condition.}
 }

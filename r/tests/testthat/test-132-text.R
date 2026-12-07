@@ -152,7 +152,7 @@ test_that("a nested value whose type implements Display shows the impl's text", 
     "demo",
     impl(
       Display,
-      types$Split,
+      target = types$Split,
       methods = list(format = function(x, ...) {
         r8text(
           r8span(paste(length(x$train), "train"), "highlight"),
@@ -175,12 +175,12 @@ test_that("a Print impl returns text in the output type print() determines", {
     "demo",
     impl(
       Print,
-      types$GBM,
+      target = types$GBM,
       methods = list(print = function(x, ...) {
         r8text(
           r8span("GBM", "highlight"),
           " in ",
-          r8setting("output_type", verbosity = 0L)
+          r8setting(key = "output_type", verbosity = 0L)
         )
       })
     )

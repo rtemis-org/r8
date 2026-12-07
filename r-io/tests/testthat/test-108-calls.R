@@ -45,7 +45,7 @@ test_that("the calls that a message of texts writes read back with R's parser", 
     ),
     open = TRUE
   )
-  e <- expect_error(r8read_table(f, T), class = "r8_value_error")
+  e <- expect_error(r8read_table(f, type = T), class = "r8_value_error")
   lines <- strsplit(conditionMessage(e), "\n", fixed = TRUE)[[1L]]
   recode <- sub(
     "^ *recode_in = ",

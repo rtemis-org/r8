@@ -58,10 +58,10 @@ test_that("an impl is the unit of precedence through extends", {
     )
     impl(
       Profile,
-      A,
+      target = A,
       methods = list(name = function(x) "A", size = function(x) "A size")
     )
-    impl(Profile, B, methods = list(name = function(x) "B"))
+    impl(Profile, target = B, methods = list(name = function(x) "B"))
     x <- C(a = 1, b = 2, c = 3)
     expect_identical(Profile@name(x), "B")
     # B's impl omits size: the trait's default implementation, not A's.
@@ -106,7 +106,7 @@ test_that("r8upcast() and r8convert() return the value of an ancestor", {
     expect_identical(r8ancestors(A), character())
     expect_error(r8upcast(a, C), class = "r8_error_not_ancestor")
     expect_error(
-      impl(From(C), A, methods = list(from = function(x) A(a = x$a))),
+      impl(From(C), target = A, methods = list(from = function(x) A(a = x$a))),
       class = "r8_error_from_reserved"
     )
   })

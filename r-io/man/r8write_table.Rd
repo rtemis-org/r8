@@ -7,6 +7,7 @@
 r8write_table(
   x,
   file,
+  ...,
   format = NULL,
   delimiter = NULL,
   descriptor = FALSE,
@@ -17,6 +18,10 @@ r8write_table(
 \item{x}{A value of a table, or a data frame with columns that a table takes.}
 
 \item{file}{Character: The file, which is replaced where it exists.}
+
+\item{...}{Must be empty. Marks the end of the positional parameters:
+every parameter after it is passed by its full name; an entry here is
+refused, naming the parameter to use.}
 
 \item{format}{Optional character \{"csv", "tsv", "parquet"\}: The format; \code{NULL}
 takes it from the name of the file.}

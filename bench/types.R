@@ -232,7 +232,7 @@ declare_rc <- function(where = globalenv()) {
             }
             f <- fields_of(.(names), list(...))
             f <- signal(.(check)(.(conv)))
-            for (n in names(f)) field(n, f[[n]])
+            for (n in names(f)) field(n, default = f[[n]])
             invisible(.self)
           })),
           values = eval(bquote(function() {
@@ -250,7 +250,7 @@ declare_rc <- function(where = globalenv()) {
     stats::setNames(as.list(rep("numeric", 20L)), WIDE_FIELDS),
     quote(check_wide), quote(WIDE_FIELDS), quote(convert_wide),
     list(set_fr = function(name, value) {
-      field(name, signal(WIDE_CHECKS[[name]](value)))
+      field(name, default = signal(WIDE_CHECKS[[name]](value)))
       invisible(.self)
     })
   )
@@ -263,7 +263,7 @@ declare_rc <- function(where = globalenv()) {
         f <- values()
         f[name] <- list(value)
         f <- signal(check_gbm(convert_gbm(f)))
-        field(name, f[[name]])
+        field(name, default = f[[name]])
         invisible(.self)
       },
       set_fr = function(name, value) {
@@ -271,7 +271,7 @@ declare_rc <- function(where = globalenv()) {
         r <- list(early_stopping_rounds = early_stopping_rounds, n_trees = n_trees, objective = objective, num_class = num_class)
         if (name %in% names(r)) r[name] <- list(v)
         signal(rules_gbm(r))
-        field(name, v)
+        field(name, default = v)
         invisible(.self)
       },
       complexity = function() 1L
@@ -545,7 +545,7 @@ declare_r8 <- function(where = globalenv(), storage = "r") {
       methods = list(complexity = R8::trait_method(R8::params(x)))
     )
     where$complexity <- where$Complexity@complexity
-    R8::impl(where$Complexity, where$GBM, methods = list(complexity = function(x) 1L))
+    R8::impl(where$Complexity, target = where$GBM, methods = list(complexity = function(x) 1L))
     where$Resampler <- R8::new_struct(
       "Resampler",
       fields = list(
@@ -562,7 +562,7 @@ declare_r8 <- function(where = globalenv(), storage = "r") {
         resampler = where$Resampler,
         created = R8::type_date(),
         outcome = R8::type_factor(levels = c("control", "case")),
-        importance = R8::type_matrix(R8::type_double(), ncol = 2L),
+        importance = R8::type_matrix(type = R8::type_double(), ncol = 2L),
         folds = R8::type_vec(where$Resampler)
       ),
       rules = list(
@@ -672,7 +672,7 @@ gbm_type <- function(system, name, where = globalenv()) {
             return(invisible(.self))
           }
           f <- signal(check_gbm(convert_gbm(fields_of(GBM_FIELDS, list(...)))))
-          for (n in names(f)) field(n, f[[n]])
+          for (n in names(f)) field(n, default = f[[n]])
           invisible(.self)
         },
         values = function() stats::setNames(lapply(GBM_FIELDS, function(n) field(n)), GBM_FIELDS),

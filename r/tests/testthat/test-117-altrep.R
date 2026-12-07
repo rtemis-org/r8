@@ -51,7 +51,7 @@ test_that("operations on a field holding a compact sequence leave it compact", {
 test_that("a matrix over a wrapped compact sequence stays compact", {
   M <- declare_in(
     "altrep",
-    new_struct("M", fields = list(m = type_matrix(type_integer())))
+    new_struct("M", fields = list(m = type_matrix(type = type_integer())))
   )
   x <- 1:100000
   dim(x) <- c(100L, 1000L)

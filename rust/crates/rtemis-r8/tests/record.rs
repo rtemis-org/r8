@@ -545,6 +545,7 @@ fn sample_trait() -> TraitDef {
                     }),
                     "...".into(),
                 ],
+                positional: Some(2),
                 return_type: Some(ReturnType::Type(Box::new(FieldType::Double(
                     DoubleType::default(),
                 )))),
@@ -562,6 +563,7 @@ fn sample_trait() -> TraitDef {
                 name: MethodName::new("[").unwrap(),
                 description: String::new(),
                 params: vec![],
+                positional: None,
                 return_type: Some(ReturnType::SelfType(SelfMarker::SelfType)),
                 stochastic: false,
                 has_default_impl: false,

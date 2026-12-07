@@ -78,7 +78,10 @@ test_that("a report has every problem of a file, and refuses nothing", {
 test_that("a cell that does not read has no answer in a rule", {
   T <- R8::new_table_type(
     "R",
-    list(a = R8::type_option(R8::type_double()), b = R8::type_double()),
+    columns = list(
+      a = R8::type_option(R8::type_double()),
+      b = R8::type_double()
+    ),
     rules = list(order = R8::rule(a < b))
   )
   r <- r8check_file(file_of("a,b", "1,2", "x,3", "5,4", ",1"), T)
@@ -95,7 +98,7 @@ test_that("a cell that does not read has no answer in a rule", {
 test_that("problems are limited, and counts are not", {
   T <- R8::new_table_type(
     "L",
-    list(a = R8::type_double(), b = R8::type_double(max = 5))
+    columns = list(a = R8::type_double(), b = R8::type_double(max = 5))
   )
   f <- file_of("a,b", rep(c("x,9", "y,1", "1,9"), 100))
   r <- r8check_file(f, T, limit = 3)

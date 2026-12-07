@@ -449,14 +449,14 @@ test_that("r_attributes and attributes_removed: attributes beyond the stored for
 test_that("r_attributes and attributes_removed: the names of a matrix's dimnames", {
   given <- matrix(1, 1, 1, dimnames = list(r = "a", c = "b"))
   expect_paths(
-    field_paths("ep12", type_matrix(type_double()), given, matrix(0)),
+    field_paths("ep12", type_matrix(type = type_double()), given, matrix(0)),
     fields_expect("refused:r_attributes"),
     NULL
   )
   expect_paths(
     field_paths(
       "ep12p",
-      type_matrix(type_double()),
+      type_matrix(type = type_double()),
       given,
       matrix(0),
       list(remove_attributes = TRUE)
@@ -466,7 +466,7 @@ test_that("r_attributes and attributes_removed: the names of a matrix's dimnames
   )
   S <- declare_in(
     "ep12m",
-    new_struct("S", fields = list(m = type_matrix(type_double())))
+    new_struct("S", fields = list(m = type_matrix(type = type_double())))
   )
   e <- tryCatch(S(m = given), error = identity)
   expect_match(

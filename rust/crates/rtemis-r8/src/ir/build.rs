@@ -452,7 +452,7 @@ pub fn double(
     }))
 }
 
-/// The constraints of `type_character(pattern, values)`; a pattern compiles
+/// The constraints of `type_character(pattern = , values = )`; a pattern compiles
 /// here, through the process-wide cache that validation shares.
 pub fn character_type(pattern: Option<&str>, values: Option<Vec<String>>) -> Built<CharacterType> {
     if let Some(p) = pattern
@@ -482,12 +482,12 @@ pub fn pattern_error(pattern: &str) -> String {
         .unwrap_or_default()
 }
 
-/// `type_character(pattern, values)`.
+/// `type_character(pattern = , values = )`.
 pub fn character(pattern: Option<&str>, values: Option<Vec<String>>) -> Built<FieldType> {
     character_type(pattern, values).map(FieldType::Character)
 }
 
-/// `type_factor(levels, ordered, missing)`: the levels in order, at least
+/// `type_factor(levels, ordered = , missing = )`: the levels in order, at least
 /// one ([`BuildError::LevelsEmpty`]) and each distinct
 /// ([`BuildError::LevelDuplicate`]), as the declaration checks require of a
 /// document's factor (`factor_no_levels`, `duplicate_level`); with
@@ -531,14 +531,14 @@ fn repeated_level(levels: &[Box<str>]) -> Option<usize> {
     levels.iter().position(|l| !seen.insert(&**l))
 }
 
-/// `type_factor_open(ordered, missing)`: a factor whose levels each value
+/// `type_factor_open(ordered = , missing = )`: a factor whose levels each value
 /// carries; with `missing`, the codes may be missing.
 /// spec: R8/class-system#ir-document
 pub fn factor_open(ordered: bool, missing: bool) -> FieldType {
     FieldType::FactorOpen { ordered, missing }
 }
 
-/// `type_posixct(zone, round_to_microsecond)`: an instant of the zone `zone`,
+/// `type_posixct(zone = , round_to_microsecond = )`: an instant of the zone `zone`,
 /// a name of the bundled IANA database spelled as it spells it
 /// (`zone::is_known()`), or unset where `zone` is `None`;
 /// [`BuildError::Zone`] for another name. spec: R8/class-system#ir-document
@@ -559,7 +559,7 @@ pub fn posixct(zone: Option<&str>, round_to_microsecond: bool) -> Built<FieldTyp
     }
 }
 
-/// `type_posixct_open(round_to_microsecond)`: an instant in any zone, which
+/// `type_posixct_open(round_to_microsecond = )`: an instant in any zone, which
 /// keeps its zone. spec: R8/class-system#ir-document
 pub fn posixct_open(round_to_microsecond: bool) -> FieldType {
     FieldType::PosixctOpen {
@@ -567,7 +567,7 @@ pub fn posixct_open(round_to_microsecond: bool) -> FieldType {
     }
 }
 
-/// `host_class(class, package, system)` as a field type.
+/// `host_class(class, package = , system = )` as a field type.
 pub fn host_class(class: &str, package: &str, system: super::decl::ClassSystem) -> FieldType {
     FieldType::HostClass {
         host: "r".into(),
@@ -618,7 +618,7 @@ pub fn option(inner: FieldType) -> Built<FieldType> {
 
 /// A field's fill policy from `field(compute = , context = )`: `compute`,
 /// the expression of a computed field, or `context`, a field that
-/// `r8resolve(x, context)` fills; at most one.
+/// `r8resolve(x, context = )` fills; at most one.
 pub fn resolve(compute: Option<Logic>, context: bool) -> Built<Option<Resolve>> {
     Ok(match (compute, context) {
         (Some(_), true) => return Err(BuildError::ComputeContext),
@@ -654,7 +654,7 @@ pub fn index_map(value: FieldType, key_type: Option<FieldType>) -> Built<FieldTy
     })
 }
 
-/// `type_matrix(element, nrow, ncol)`.
+/// `type_matrix(type = element, nrow = , ncol = )`.
 pub fn matrix(element: FieldType, nrow: Option<f64>, ncol: Option<f64>) -> Built<FieldType> {
     Ok(FieldType::Matrix {
         element: Box::new(element),
@@ -663,7 +663,7 @@ pub fn matrix(element: FieldType, nrow: Option<f64>, ncol: Option<f64>) -> Built
     })
 }
 
-/// `type_array(element, dim)`.
+/// `type_array(type = element, dim = )`.
 pub fn array(element: FieldType, dim: Option<&[f64]>) -> Built<FieldType> {
     Ok(FieldType::Array {
         element: Box::new(element),
@@ -677,7 +677,7 @@ pub fn array(element: FieldType, dim: Option<&[f64]>) -> Built<FieldType> {
     })
 }
 
-/// `type_sparse_matrix(element, nrow, ncol)`.
+/// `type_sparse_matrix(type = element, nrow = , ncol = )`.
 pub fn sparse_matrix(element: FieldType, nrow: Option<f64>, ncol: Option<f64>) -> Built<FieldType> {
     Ok(FieldType::SparseMatrix {
         element: Box::new(element),
@@ -686,12 +686,13 @@ pub fn sparse_matrix(element: FieldType, nrow: Option<f64>, ncol: Option<f64>) -
     })
 }
 
-/// `type_matrix(S)` and `type_table(S)` for a struct `S`, and a named type.
+/// `type_matrix(of = S)` and `type_table(of = S)` for a struct `S`, and a
+/// named type.
 pub fn matrix_of(of: QualifiedName) -> FieldType {
     FieldType::MatrixOf { of }
 }
 
-/// `type_table(S)` for a struct `S`.
+/// `type_table(of = S)` for a struct `S`.
 pub fn table_of(of: QualifiedName) -> FieldType {
     FieldType::TableOf { of }
 }
@@ -709,7 +710,7 @@ impl FieldDef {
     }
 }
 
-/// `rule(id, invariant, message, when)`.
+/// `rule(invariant, when = , message = , id = )`.
 pub fn rule(
     invariant: Logic,
     when: Option<Logic>,

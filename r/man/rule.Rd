@@ -4,10 +4,14 @@
 \alias{rule}
 \title{Declare a rule}
 \usage{
-rule(invariant, when = NULL, message = NULL, id = NULL)
+rule(invariant, ..., when = NULL, message = NULL, id = NULL)
 }
 \arguments{
 \item{invariant}{Expression: What must hold.}
+
+\item{...}{Must be empty. Marks the end of the positional parameters:
+every parameter after it is passed by its full name; an entry here is
+refused, naming the parameter to use.}
 
 \item{when}{Optional expression: The condition under which the rule
 applies.}

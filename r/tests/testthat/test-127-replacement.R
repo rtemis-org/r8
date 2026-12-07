@@ -150,7 +150,7 @@ test_that("an S3 replacement generic's method is checked and continues with r8ne
     )
     impl(
       Units,
-      Range,
+      target = Range,
       methods = list(`units<-` = function(x, value) {
         x$tag <- value
         x
@@ -158,7 +158,7 @@ test_that("an S3 replacement generic's method is checked and continues with r8ne
     )
     impl(
       Units,
-      Window,
+      target = Window,
       methods = list(`units<-` = function(x, value) {
         x$label <- "u"
         r8next_impl()
@@ -167,7 +167,11 @@ test_that("an S3 replacement generic's method is checked and continues with r8ne
     w <- Window(lo = 1, hi = 2, tag = "a", label = "w")
     units(w) <- "cm"
     expect_identical(c(w$tag, w$label), c("cm", "u"))
-    impl(Units, Window, methods = list(`units<-` = function(x, value) 1))
+    impl(
+      Units,
+      target = Window,
+      methods = list(`units<-` = function(x, value) 1)
+    )
     expect_error(units(w) <- "cm", class = "r8_error_replacement_type")
   })
 })
@@ -179,12 +183,12 @@ test_that("a Print impl continues with r8next_impl()", {
   declare_in("rp7", {
     impl(
       Print,
-      Range,
+      target = Range,
       methods = list(print = function(x, ...) cat("a range\n"))
     )
     impl(
       Print,
-      Window,
+      target = Window,
       methods = list(print = function(x, ...) {
         cat("a window, ")
         r8next_impl()

@@ -142,6 +142,9 @@ conform_struct <- function(x, qname) {
 #'
 #' @param x List: The fields of a value, each member named once.
 #' @param type An R8 struct type object.
+#' @param ... Must be empty. Marks the end of the positional parameters:
+#'   every parameter after it is passed by its full name; an entry here is
+#'   refused, naming the parameter to use.
 #' @param reorder_levels Logical: If TRUE, a factor whose levels are its
 #'   type's levels in another order is re-coded to the declared order, which a
 #'   message states (`levels_reordered`); otherwise it is refused
@@ -176,12 +179,16 @@ conform_struct <- function(x, qname) {
 r8conform <- function(
   x,
   type,
+  ...,
   reorder_levels = FALSE,
   round_to_microsecond = FALSE,
   remove_attributes = FALSE,
   drop_members = FALSE,
   verbosity = 1L
 ) {
+  if (...length() > 0L) {
+    .refuse_dots(...)
+  }
   if (!inherits(type, "r8_struct_type")) {
     refuse_argument("type", type, "struct_type")
   }

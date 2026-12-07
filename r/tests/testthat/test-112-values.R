@@ -264,7 +264,7 @@ test_that("every field type has an R form that round trips through JSON", {
         t = type_posixct(zone = "UTC"),
         f = type_factor(levels = c("lo", "hi")),
         fd = type_factor_open(),
-        m = type_matrix(type_option(type_double())),
+        m = type_matrix(type = type_option(type_double())),
         v = type_vec(type_option(type_integer())),
         hm = type_btree_map(type_double()),
         om = type_index_map(type_character()),
@@ -272,7 +272,7 @@ test_that("every field type has an R form that round trips through JSON", {
         b = type_raw(),
         s = field(Figure),
         tb = type_table(
-          list(
+          columns = list(
             id = column(type_character(), unique = TRUE),
             n = type_option(type_integer())
           ),
@@ -363,7 +363,7 @@ test_that("r8conform() keeps every value silently, and discards under a permissi
         w = type_vec(type_double(min = 0)),
         g = type_factor(levels = c("lo", "hi")),
         when = type_posixct(zone = "UTC"),
-        tb = type_table(list(id = type_character())),
+        tb = type_table(columns = list(id = type_character())),
         inner = field(Inner)
       )
     )
@@ -473,7 +473,10 @@ test_that("a host-only field enters equality and the hash by presence", {
 test_that("matrices compare, hash, and write their dimension names", {
   M <- declare_in(
     "demo",
-    new_struct("NamedMatrix", fields = list(m = type_matrix(type_double())))
+    new_struct(
+      "NamedMatrix",
+      fields = list(m = type_matrix(type = type_double()))
+    )
   )
   n <- 10000L
   rows <- paste0("r", seq_len(n))
@@ -593,7 +596,7 @@ test_that("names that repeat are refused in a table, a map, JSON, and a document
   for (d in list(two("a", "a", "b"), two("a", "b", "b"))) {
     expect_error(T(x = 1, tab = d), class = "r8_error_value_problems")
     expect_error(
-      r8validate(d, type_table(columns = list(), open = TRUE)),
+      r8validate(d, type = type_table(columns = list(), open = TRUE)),
       class = "r8_error_value_problems"
     )
   }

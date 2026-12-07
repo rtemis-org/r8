@@ -33,6 +33,116 @@ fn names(names: &[String], s: &dyn Syntax) -> Vec<String> {
     names.iter().map(|n| s.name(n)).collect()
 }
 
+/// An argument of a call that matches no parameter, as the host gives it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Unmatched {
+    /// Its name, where the call names it.
+    pub name: Option<String>,
+    /// The text of its value, as the host writes it.
+    pub text: String,
+}
+
+impl Unmatched {
+    /// The text of its value, cut at 40 characters.
+    fn shown(&self) -> String {
+        if self.text.chars().count() > 40 {
+            format!("{}...", self.text.chars().take(37).collect::<String>())
+        } else {
+            self.text.clone()
+        }
+    }
+
+    /// The argument as the call writes it: `name = value`, or the value.
+    fn written(&self) -> String {
+        match &self.name {
+            Some(n) => format!("{n} = {}", self.shown()),
+            None => self.shown(),
+        }
+    }
+}
+
+/// The description of the arguments `arguments` that match no parameter, the
+/// Received of [`Relation::CallArgumentsUnmatched`]: each as the call writes
+/// it.
+pub fn unmatched_received(arguments: &[Unmatched]) -> Received {
+    let written: Vec<String> = arguments
+        .iter()
+        .map(|a| format!("`{}`", a.written()))
+        .collect();
+    let text = match written.as_slice() {
+        [one] => format!("the argument {one}"),
+        _ => format!("the arguments {}", and_list(&written)),
+    };
+    Received {
+        text: Some(text),
+        ..Received::of(super::Object::Other)
+    }
+}
+
+/// What fixes an argument that matches no parameter.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Fix {
+    /// The full name of the one parameter after the positional ones, not
+    /// given, that the argument's name begins.
+    Full(String),
+    /// The parameters that the argument's name begins, of which it names none.
+    Prefix(Vec<String>),
+    /// The parameter whose name is nearest the argument's.
+    Nearest(String),
+    /// The parameter, after the positional ones and not given, that an
+    /// argument without a name takes: the k-th such argument takes the k-th
+    /// such parameter that no other argument's name begins.
+    Name(String),
+    /// None.
+    None,
+}
+
+/// The fix of each argument of `arguments`, in order: a name that begins
+/// the name of exactly one parameter after the positional ones and not given
+/// is that parameter's prefix; a name that begins several names them; another
+/// name has the nearest parameter, if any; an argument without a name takes
+/// the next parameter after the positional ones that the call leaves free.
+/// spec: R8/class-system#keyword-only-parameters
+fn unmatched_fixes(
+    parameters: &[String],
+    keyword: &[String],
+    given: &[String],
+    arguments: &[Unmatched],
+) -> Vec<Fix> {
+    let mut free: Vec<&String> = keyword.iter().filter(|k| !given.contains(k)).collect();
+    let mut fixes: Vec<Fix> = arguments
+        .iter()
+        .map(|a| {
+            let Some(n) = &a.name else {
+                return Fix::None;
+            };
+            let begun: Vec<&String> = free
+                .iter()
+                .copied()
+                .filter(|k| k.starts_with(n.as_str()))
+                .collect();
+            match begun.as_slice() {
+                [one] => Fix::Full((*one).clone()),
+                [] => crate::name::nearest(n, keyword.iter().chain(parameters).map(String::as_str))
+                    .map_or(Fix::None, |p| Fix::Nearest(p.to_string())),
+                many => Fix::Prefix(many.iter().map(|k| (*k).clone()).collect()),
+            }
+        })
+        .collect();
+    for fix in &fixes {
+        if let Fix::Full(p) = fix {
+            free.retain(|k| *k != p);
+        }
+    }
+    let mut next = free.into_iter();
+    for (fix, a) in fixes.iter_mut().zip(arguments) {
+        if a.name.is_none() {
+            *fix = next.next().map_or(Fix::None, |p| Fix::Name(p.clone()));
+        }
+    }
+    fixes
+}
+
 /// What a typed function lacks that `map()` needs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MapNeed {
@@ -282,13 +392,26 @@ pub enum Relation {
         /// The function, as the host describes it.
         received: Received,
     },
-    /// The arguments of a call document that match no parameter.
+    /// The arguments of a call that match no parameter: of a call document,
+    /// or of a call whose arguments after the positional parameters match
+    /// their parameters by full name alone.
     CallArgumentsUnmatched {
-        /// The function, by its qualified name.
+        /// The function, by its qualified name, of R8's functions by their
+        /// names in the namespace `R8`, such as `R8::set`.
         function: String,
-        /// Its parameters.
+        /// Its parameters that take an argument by position or by name; of a
+        /// call document, all of them.
         parameters: Vec<String>,
-        /// The arguments, as the host describes them.
+        /// Its parameters after the positional ones, which take an argument by
+        /// its full name alone.
+        keyword: Vec<String>,
+        /// The parameters of `keyword` that the call gives.
+        given: Vec<String>,
+        /// The arguments that match no parameter, in the order of the call;
+        /// empty for a call document, whose `received` describes them.
+        arguments: Vec<Unmatched>,
+        /// The arguments, as the host describes them ([`unmatched_received`]
+        /// where `arguments` holds them).
         received: Received,
     },
     /// A rule after the comma of an index of a table.
@@ -716,9 +839,39 @@ impl Refusal for Relation {
                 "`{function}` has parameters that a document cannot hold: {}.",
                 and_list(&names(parameters, s))
             ),
-            Relation::CallArgumentsUnmatched { function, .. } => {
-                format!("An argument of the call matches no parameter of `{function}`.")
-            }
+            Relation::CallArgumentsUnmatched {
+                function,
+                parameters,
+                arguments,
+                ..
+            } => match arguments.as_slice() {
+                [] => format!("An argument of the call matches no parameter of `{function}`."),
+                [a] => match &a.name {
+                    Some(n) => format!(
+                        "{} is not a parameter of `{}`.",
+                        s.name(n),
+                        s.call(&call(function, &[]))
+                    ),
+                    None => match parameters.last() {
+                        Some(last) => format!(
+                            "The argument `{}` follows {}, the last parameter of `{}` that takes an argument by position.",
+                            a.written(),
+                            s.name(last),
+                            s.call(&call(function, &[]))
+                        ),
+                        None => format!(
+                            "The argument `{}` has no name, and `{}` takes each argument by its name.",
+                            a.written(),
+                            s.call(&call(function, &[]))
+                        ),
+                    },
+                },
+                _ => format!(
+                    "{} arguments of the call match no parameter of `{}`.",
+                    arguments.len(),
+                    s.call(&call(function, &[]))
+                ),
+            },
             Relation::RuleAfterComma { .. } => {
                 "A rule chooses rows, which an index takes before its comma.".to_string()
             }
@@ -960,12 +1113,25 @@ impl Refusal for Relation {
             Relation::FunctionNotDocumented { .. } => {
                 "a typed function whose parameters have a JSON form".to_string()
             }
-            Relation::CallArgumentsUnmatched { parameters, .. } => {
-                format!(
+            Relation::CallArgumentsUnmatched {
+                parameters,
+                keyword,
+                ..
+            } => match (parameters.is_empty(), keyword.is_empty()) {
+                (_, true) => format!(
                     "arguments of the parameters {}",
                     and_list(&names(parameters, s))
-                )
-            }
+                ),
+                (true, false) => format!(
+                    "arguments of {} by their full names",
+                    and_list(&names(keyword, s))
+                ),
+                (false, false) => format!(
+                    "arguments of {} by position or by name, and of {} by their full names",
+                    and_list(&names(parameters, s)),
+                    and_list(&names(keyword, s))
+                ),
+            },
             Relation::RuleAfterComma { .. } => "a rule before the comma, x[rule, ]".to_string(),
             Relation::ConditionMissing { .. } => "TRUE or FALSE in each row".to_string(),
             Relation::ContextUnknown {
@@ -1220,6 +1386,45 @@ impl Refusal for Relation {
                     "write the pattern without lookaround and backreferences, which Rust's regex syntax does not have",
                 )]
             }
+            Relation::CallArgumentsUnmatched {
+                parameters,
+                keyword,
+                given,
+                arguments,
+                ..
+            } => unmatched_fixes(parameters, keyword, given, arguments)
+                .into_iter()
+                .zip(arguments)
+                .filter_map(|(fix, a)| {
+                    let n = a.name.as_deref().map(|n| s.name(n)).unwrap_or_default();
+                    let text = match fix {
+                        Fix::Full(p) => format!(
+                            "write {p} = {}, the parameter whose name {n} begins",
+                            a.shown()
+                        ),
+                        Fix::Prefix(ps) => format!(
+                            "write the full name of {}, each of which {n} begins",
+                            or_list(&names(&ps, s))
+                        ),
+                        Fix::Nearest(p) => {
+                            format!("use the parameter {}, whose name is nearest", s.name(&p))
+                        }
+                        Fix::Name(p) => match parameters.last() {
+                            Some(last) => format!(
+                                "write {p} = {}: the parameters after {} take their arguments by name",
+                                a.shown(),
+                                s.name(last)
+                            ),
+                            None => format!(
+                                "write {p} = {}: each parameter takes its argument by name",
+                                a.shown()
+                            ),
+                        },
+                        Fix::None => return None,
+                    };
+                    Some(Suggestion::words(text))
+                })
+                .collect(),
             Relation::UnknownParameter {
                 name, parameters, ..
             } => crate::name::nearest(name, parameters.iter().map(String::as_str))

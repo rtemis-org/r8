@@ -4,9 +4,13 @@
 \alias{type_posixct_open}
 \title{Date-time field type of any zone}
 \usage{
-type_posixct_open(round_to_microsecond = FALSE)
+type_posixct_open(..., round_to_microsecond = FALSE)
 }
 \arguments{
+\item{...}{Must be empty. Marks the end of the positional parameters:
+every parameter after it is passed by its full name; an entry here is
+refused, naming the parameter to use.}
+
 \item{round_to_microsecond}{Logical: If TRUE, a date-time below the
 microsecond is rounded to the nearest microsecond without a message, as
 for \code{\link[=type_posixct]{type_posixct()}}.}

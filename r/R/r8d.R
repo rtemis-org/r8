@@ -60,6 +60,9 @@ r8write <- function(x, file) {
 # %% r8read ----
 #' @rdname r8write
 #'
+#' @param ... Must be empty. Marks the end of the positional parameters:
+#'   every parameter after it is passed by its full name; an entry here is
+#'   refused, naming the parameter to use.
 #' @param columns Optional Character: The columns of a table to read, by name,
 #'   each once; `NULL` reads every column. A file of a value of another type
 #'   refuses `columns`.
@@ -67,7 +70,10 @@ r8write <- function(x, file) {
 #'   read, and the rules that a read of some columns leaves.
 #'
 #' @export
-r8read <- function(file, columns = NULL, verbosity = 1L) {
+r8read <- function(file, ..., columns = NULL, verbosity = 1L) {
+  if (...length() > 0L) {
+    .refuse_dots(...)
+  }
   check_path(file)
   verbosity <- verbosity_of(verbosity)
   if (!is.null(columns)) {
@@ -120,6 +126,9 @@ r8read <- function(file, columns = NULL, verbosity = 1L) {
 #' @param x An R8 value of a table type.
 #' @param file Character: The file of the cells, as a refusal and the message
 #'   name it.
+#' @param ... Must be empty. Marks the end of the positional parameters:
+#'   every parameter after it is passed by its full name; an entry here is
+#'   refused, naming the parameter to use.
 #' @param key Logical: Whether the descriptor is the key `r8` of the Parquet file
 #'   `file`.
 #'
@@ -135,7 +144,10 @@ r8read <- function(file, columns = NULL, verbosity = 1L) {
 #'
 #' @keywords internal
 #' @export
-.descriptor <- function(x, file, key = FALSE) {
+.descriptor <- function(x, file, ..., key = FALSE) {
+  if (...length() > 0L) {
+    .refuse_dots(...)
+  }
   res <- r8_descriptor(x, file, isTRUE(key), threads_of(NULL))
   if (inherits(res, "r8_refused")) {
     r8_raise(res[["record"]])
@@ -158,6 +170,9 @@ r8read <- function(file, columns = NULL, verbosity = 1L) {
 #' @param descriptor Raw, or character: The descriptor, or the text of the key
 #'   `r8` of a Parquet file, in base64.
 #' @param file Character: The file of the cells, as a refusal names it.
+#' @param ... Must be empty. Marks the end of the positional parameters:
+#'   every parameter after it is passed by its full name; an entry here is
+#'   refused, naming the parameter to use.
 #' @param found Optional character: The `.r8h` file, as a refusal names it;
 #'   `NULL` for the key `r8` of the Parquet file `file`.
 #' @param type Optional table type: The type that the read names, which is the
@@ -172,11 +187,14 @@ r8read <- function(file, columns = NULL, verbosity = 1L) {
 #' @examples
 #' x <- R8::Raven(id = 1:3, site = factor(c("a", "b", "a")))
 #' d <- .descriptor(x, "x.csv")
-#' .descriptor_type(d[["bytes"]], "x.csv", "x.csv.r8h")[["columns"]]
+#' .descriptor_type(d[["bytes"]], "x.csv", found = "x.csv.r8h")[["columns"]]
 #'
 #' @keywords internal
 #' @export
-.descriptor_type <- function(descriptor, file, found = NULL, type = NULL) {
+.descriptor_type <- function(descriptor, file, ..., found = NULL, type = NULL) {
+  if (...length() > 0L) {
+    .refuse_dots(...)
+  }
   type_name <- NULL
   if (!is.null(type)) {
     if (!is_table_type(type)) {
@@ -230,6 +248,9 @@ r8read <- function(file, columns = NULL, verbosity = 1L) {
 #' @param rows Integer \[0, Inf): The rows read.
 #' @param file Character: The file of the cells, as the message and a refusal
 #'   name it.
+#' @param ... Must be empty. Marks the end of the positional parameters:
+#'   every parameter after it is passed by its full name; an entry here is
+#'   refused, naming the parameter to use.
 #' @param found Optional character: As [.descriptor_type()] takes it.
 #' @param unread Character: The columns with cells that do not read as the
 #'   descriptor's types, which differ from those that it describes.
@@ -245,7 +266,7 @@ r8read <- function(file, columns = NULL, verbosity = 1L) {
 #' x <- R8::Raven(id = 1:3, site = factor(c("a", "b", "a")))
 #' d <- .descriptor(x, "x.csv")
 #' columns <- list(id = 1:3, site = factor(c("a", "b", "a")))
-#' .descriptor_value(d[["bytes"]], columns, 3L, "x.csv", "x.csv.r8h")[["message"]]
+#' .descriptor_value(d[["bytes"]], columns, 3L, "x.csv", found = "x.csv.r8h")[["message"]]
 #'
 #' @keywords internal
 #' @export
@@ -254,10 +275,14 @@ r8read <- function(file, columns = NULL, verbosity = 1L) {
   columns,
   rows,
   file,
+  ...,
   found = NULL,
   unread = character(),
   seconds = 0
 ) {
+  if (...length() > 0L) {
+    .refuse_dots(...)
+  }
   res <- r8_descriptor_value(
     descriptor,
     columns,

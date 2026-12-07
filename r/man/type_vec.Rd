@@ -4,10 +4,14 @@
 \alias{type_vec}
 \title{Vector field type}
 \usage{
-type_vec(type, min_length = NULL, max_length = NULL, unique = FALSE)
+type_vec(type, ..., min_length = NULL, max_length = NULL, unique = FALSE)
 }
 \arguments{
 \item{type}{An \code{r8_field_type} or an R8 type: The element type.}
+
+\item{...}{Must be empty. Marks the end of the positional parameters:
+every parameter after it is passed by its full name; an entry here is
+refused, naming the parameter to use.}
 
 \item{min_length}{Optional Integer: Fewest elements; \code{NULL} for no fewest.}
 

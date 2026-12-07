@@ -118,7 +118,7 @@ test_that("r8update() converts the values that a value holds", {
           k = K,
           maybe = type_option(P),
           when = type_date(),
-          m = type_matrix(type_double())
+          m = type_matrix(type = type_double())
         )
       )
       list(P = P, K = K, H = H)
@@ -234,7 +234,7 @@ test_that("equality meets a value of another declaration in a field that names n
   out <- declare_in("up9", {
     Sized <- new_trait("Sized", methods = list(size = trait_method(params(x))))
     X <- new_struct("X", fields = list(n = type_double(min = 0)))
-    impl(Sized, X, methods = list(size = function(x) x$n))
+    impl(Sized, target = X, methods = list(size = function(x) x$n))
     D <- new_struct("D", fields = list(d = type_dyn(Sized)))
     list(X = X, D = D)
   })
@@ -379,7 +379,7 @@ test_that("a value of another declaration inside another shows without its own t
   out <- declare_in("up15", {
     Sized <- new_trait("Sized", methods = list(size = trait_method(params(x))))
     X <- new_struct("X", fields = list(n = type_double()))
-    impl(Sized, X, methods = list(size = function(x) x$n))
+    impl(Sized, target = X, methods = list(size = function(x) x$n))
     implement(format, X) <- function(x, ...) "its own text"
     D <- new_struct("D", fields = list(d = type_dyn(Sized)))
     list(X = X, D = D)
@@ -441,7 +441,7 @@ test_that("a document of a type_dyn() field holds the declaration of what it hol
   out <- declare_in("up17", {
     Sized <- new_trait("Sized", methods = list(size = trait_method(params(x))))
     X <- new_struct("X", fields = list(n = type_double(min = 0)))
-    impl(Sized, X, methods = list(size = function(x) x$n))
+    impl(Sized, target = X, methods = list(size = function(x) x$n))
     D <- new_struct("D", fields = list(d = type_dyn(Sized)))
     list(X = X, D = D)
   })

@@ -9,6 +9,7 @@
 generic(
   name,
   params,
+  ...,
   description = "",
   dispatch = NULL,
   return_type = NULL,
@@ -31,6 +32,8 @@ arguments after the generic's; a generic without it calls its methods
 with exactly its arguments, and a call with another argument is an
 error. Removing \code{"..."} from a generic breaks the methods that add
 arguments.}
+
+\item{...}{Passed to \code{\link[=format.r8_text]{format.r8_text()}}: \code{output_type} and \code{theme}.}
 
 \item{description}{Character: What the generic does.}
 
@@ -58,8 +61,6 @@ is chosen. A rule that reads only parameters with constant defaults is
 checked against those defaults at the declaration (\code{default_violates_rule}).}
 
 \item{x}{A generic of class \code{r8_generic}.}
-
-\item{...}{Passed to \code{\link[=format.r8_text]{format.r8_text()}}: \code{output_type} and \code{theme}.}
 }
 \value{
 \code{generic()}: The generic, a function of class \code{r8_generic}. \code{print()}: \code{x}, invisibly.

@@ -31,7 +31,7 @@ conform_types <- function(ns) {
           d = type_option(type_date()),
           g = type_option(type_factor(c("lo", "hi"))),
           o = type_option(type_factor_open()),
-          tb = type_option(type_table(list(id = type_character()))),
+          tb = type_option(type_table(columns = list(id = type_character()))),
           l = type_option(type_vec(Inner)),
           inner = type_option(Inner),
           site = type_option(type_character())

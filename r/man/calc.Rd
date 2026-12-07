@@ -4,10 +4,14 @@
 \alias{calc}
 \title{Declare an expression}
 \usage{
-calc(expr, type = NULL, names = NULL)
+calc(expr, ..., type = NULL, names = NULL)
 }
 \arguments{
 \item{expr}{Expression: The expression, over the columns of a table.}
+
+\item{...}{Must be empty. Marks the end of the positional parameters:
+every parameter after it is passed by its full name; an entry here is
+refused, naming the parameter to use.}
 
 \item{type}{Optional \code{r8_field_type}: The column type of the computed column,
 as \code{\link[=r8columns]{r8columns()}} lists column types: a scalar type, a factor type, or

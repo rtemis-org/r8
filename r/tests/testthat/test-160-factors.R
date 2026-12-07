@@ -168,12 +168,15 @@ test_that("a table column of open levels keeps each value's levels", {
     list(
       Ranges = new_table_type(
         "Ranges",
-        list(seqnames = type_factor_open(), start = type_integer(min = 1L))
+        columns = list(
+          seqnames = type_factor_open(),
+          start = type_integer(min = 1L)
+        )
       ),
       Holder = new_struct(
         "Holder",
         fields = list(
-          tab = type_table(list(g = type_option(type_factor_open())))
+          tab = type_table(columns = list(g = type_option(type_factor_open())))
         )
       )
     )
@@ -195,7 +198,7 @@ test_that("rbind() combines the levels of an open column in the order of c()", {
   Ranges <- declare_in("fac6", {
     new_table_type(
       "Ranges",
-      list(
+      columns = list(
         seqnames = type_option(type_factor_open()),
         start = type_integer(min = 1L),
         strand = type_factor(levels = c("+", "-", "*"))
@@ -237,7 +240,10 @@ test_that("rbind() combines the levels of an open column in the order of c()", {
 
 test_that("rbind() refuses an ordered open column whose levels differ", {
   Grades <- declare_in("fac7", {
-    new_table_type("Grades", list(g = type_factor_open(ordered = TRUE)))
+    new_table_type(
+      "Grades",
+      columns = list(g = type_factor_open(ordered = TRUE))
+    )
   })
   lo_hi <- Grades(
     g = factor(c("lo", "hi"), levels = c("lo", "hi"), ordered = TRUE)
@@ -366,7 +372,7 @@ test_that("a column type refuses missing = TRUE, whose column is type_option() o
     declare_in("fac11", {
       new_table_type(
         "Arms",
-        list(arm = type_factor(levels = c("a", "b"), missing = TRUE))
+        columns = list(arm = type_factor(levels = c("a", "b"), missing = TRUE))
       )
     }),
     class = "r8_error_declaration_failed"

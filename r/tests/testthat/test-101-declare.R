@@ -673,9 +673,9 @@ test_that("a default is an R value of its type, written in its JSON form", {
           type_factor(levels = c("a", "b")),
           default = factor("b", levels = c("a", "b"))
         ),
-        m = field(type_matrix(type_double()), default = diag(2)),
+        m = field(type_matrix(type = type_double()), default = diag(2)),
         rows = field(
-          type_table(list(k = type_integer())),
+          type_table(columns = list(k = type_integer())),
           default = data.frame(k = 1:2)
         )
       )
@@ -779,9 +779,11 @@ test_that("a fill policy is a struct field's, of type type_option()", {
       new_struct(
         "B",
         fields = list(
-          t = type_table(list(
-            c = field(type_option(type_double()), context = TRUE)
-          ))
+          t = type_table(
+            columns = list(
+              c = field(type_option(type_double()), context = TRUE)
+            )
+          )
         )
       ),
       class = "r8_error_declaration_failed"
@@ -802,10 +804,12 @@ test_that("column() declares a table column's own facts", {
     Runs <- new_struct(
       "Runs",
       fields = list(
-        t = type_table(list(
-          id = column(type_character(), unique = TRUE),
-          note = column(type_option(type_character()), required = FALSE)
-        ))
+        t = type_table(
+          columns = list(
+            id = column(type_character(), unique = TRUE),
+            note = column(type_option(type_character()), required = FALSE)
+          )
+        )
       )
     )
     ok <- Runs(t = data.frame(id = c("a", "b")))

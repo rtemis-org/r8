@@ -510,29 +510,30 @@ fn worded(key: &str, f: &Facts) -> Result<Option<String>> {
                 "`target` is one R8 type object or a class".to_string()
             };
             format!(
-                "{lead}: impl({}, Type, methods = ...) implements it for `Type`.",
+                "{lead}: impl({}, target = Type, methods = ...) implements it for `Type`.",
                 name.rsplit("::").next().unwrap_or_default()
             )
         }
         "update_refused" => format!("Cannot update the value: {}.", f.text("message")?),
         "dispatched_position_kind" => {
             let class = f.text("class")?;
-            let write =
-                match class.as_str() {
-                    "numeric" => {
-                        "type_vec(type_integer()) and type_vec(type_double()), one method each"
-                            .to_string()
-                    }
-                    "matrix" => "type_matrix(), or type_matrix(type_double()) for one element type"
-                        .to_string(),
-                    "array" => "type_array(), or type_array(type_double()) for one element type"
-                        .to_string(),
-                    "factor" => "type_factor_open()".to_string(),
-                    "Date" => "type_date()".to_string(),
-                    "POSIXct" => "type_posixct_open()".to_string(),
-                    "r8_civil_datetime" => "type_civil_datetime()".to_string(),
-                    base => format!("type_vec(type_{base}())"),
-                };
+            let write = match class.as_str() {
+                "numeric" => {
+                    "type_vec(type_integer()) and type_vec(type_double()), one method each"
+                        .to_string()
+                }
+                "matrix" => {
+                    "type_matrix(), or type_matrix(type = type_double()) for one element type"
+                        .to_string()
+                }
+                "array" => "type_array(), or type_array(type = type_double()) for one element type"
+                    .to_string(),
+                "factor" => "type_factor_open()".to_string(),
+                "Date" => "type_date()".to_string(),
+                "POSIXct" => "type_posixct_open()".to_string(),
+                "r8_civil_datetime" => "type_civil_datetime()".to_string(),
+                base => format!("type_vec(type_{base}())"),
+            };
             format!(
                 "A dispatched position names the objects of `{class}` by their field type: {write}."
             )
@@ -867,7 +868,7 @@ fn worded(key: &str, f: &Facts) -> Result<Option<String>> {
 fn template(key: &str) -> Option<&'static str> {
     Some(match key {
         "new_table_type_first_argument_of" => {
-            "The first argument of new_table_type() is the type name, such as \"Vitals\". A table type without a name is type_table(columns)."
+            "The first argument of new_table_type() is the type name, such as \"Vitals\". A table type without a name is type_table(columns = list(...))."
         }
         "new_table_type_type_name_is" => {
             "A type name is an R8 name, such as \"Vitals\"{why_not_name:name}."
@@ -1041,12 +1042,6 @@ fn template(key: &str) -> Option<&'static str> {
         "aggregates_by" => {
             "`by` is inside the list `aggregates`: close the list before it, as r8summarize(x, calcs(n = n()), by = {text})."
         }
-        "summarize_dots_value" => {
-            "`{text}` follows `aggregates`, and the arguments after it are passed by their full names: to group, write by = {text}."
-        }
-        "summarize_dots_named" => {
-            "`{name}` is no argument of r8summarize(), whose arguments after `aggregates` are `by` and `n_threads`, each passed by its full name."
-        }
         "values_unnamed" => {
             "Entry {i} of `values` is a vector without a name: a vector is named by its column, as list(flag = flags), and a calc() entry by its expression."
         }
@@ -1088,7 +1083,16 @@ fn template(key: &str) -> Option<&'static str> {
             "params() declares at least one parameter, the value dispatched on: params(x)."
         }
         "read_params_first_parameter_is" => {
-            "The first parameter is the value dispatched on, a name; `...` follows it."
+            "The first parameter is the value dispatched on, a name; \"*\" and \"...\" follow it."
+        }
+        "read_params_boundary_twice" => {
+            "params() takes \"*\" once: the parameters after it take their arguments by name alone."
+        }
+        "read_params_boundary_dots" => {
+            "params() takes \"*\" or \"...\" before the parameters that take their arguments by name alone: \"...\" where each method adds arguments of its own, and \"*\" otherwise."
+        }
+        "read_params_boundary_last" => {
+            "\"*\" precedes the parameters that take their arguments by name alone, and none follows it: params(x, \"*\", verbosity = arg(type_integer(min = 0L, whole_doubles = TRUE), 1L))."
         }
         "read_params_parameter" => "Parameter `{nms}` is declared twice.",
         "param_name_takes_no_type" => {
@@ -1210,6 +1214,9 @@ fn template(key: &str) -> Option<&'static str> {
             "The trait `{trait_name}` of this generic is not registered; load its package."
         }
         "generic_no_method" => "`{method}` has no method for ({list:positions}).",
+        "trait_s3_boundary" => {
+            "Method `{method}` is an S3 method of `{package}::{method}`, whose `...` passes each entry to its methods: params() declares \"...\" in place of \"*\"."
+        }
         "trait_s3_formals" => {
             "Method `{method}` is an S3 method of `{package}::{method}`, so its arguments begin with ({list:formals})."
         }
@@ -1995,11 +2002,32 @@ fn relation_record(key: &str, f: &Facts) -> Result<Option<rtemis_r8::diagnostic:
             parameters: f.strings("parameters")?,
             received: received()?,
         },
-        "call_arguments_unmatched" => Relation::CallArgumentsUnmatched {
-            function: f.text("typed")?,
-            parameters: f.strings("parameters")?,
-            received: received()?,
-        },
+        "call_arguments_unmatched" => {
+            // The arguments, each by its name (`""` without one) and the text of
+            // its value; none for a call document, whose `received` describes
+            // them.
+            let arguments: Vec<rtemis_r8::diagnostic::relations::Unmatched> = f
+                .strings("names")?
+                .into_iter()
+                .zip(f.strings("texts")?)
+                .map(|(n, text)| rtemis_r8::diagnostic::relations::Unmatched {
+                    name: Some(n).filter(|n| !n.is_empty()),
+                    text,
+                })
+                .collect();
+            Relation::CallArgumentsUnmatched {
+                function: f.text("typed")?,
+                parameters: f.strings("parameters")?,
+                keyword: f.strings("keyword")?,
+                given: f.strings("given")?,
+                received: if arguments.is_empty() {
+                    received()?
+                } else {
+                    rtemis_r8::diagnostic::relations::unmatched_received(&arguments)
+                },
+                arguments,
+            }
+        }
         "rule_after_comma" => Relation::RuleAfterComma {
             received: received()?,
         },

@@ -60,7 +60,7 @@ scenario(
         "m <- tryCatch(nrow(R8::r8map(tb, slow, by = 'g', verbosity = 0L)), error = function(e) conditionMessage(e))",
         "options(r8.progress = NULL)",
         "cat('hooked', m, '\\n')",
-        "invisible(R8::r8register('r8pkgR'))",
+        "invisible(R8::r8register(pkgname = 'r8pkgR'))",
         "cat('again', magnitude(s), '\\n')",
         "# A closure kept after its package unloads refuses the call.",
         "keys <- grep('|magnitude|', ls(R8:::.r8_impls), fixed = TRUE, value = TRUE)",

@@ -829,7 +829,7 @@ fn atomic_kind(x: SEXP, ft: &FieldType) -> Read<()> {
         }
         FieldType::Posixct { .. } | FieldType::PosixctOpen { .. } => "a POSIXct",
         FieldType::CivilDatetime if inherits(x, "POSIXct") => {
-            "an r8_civil_datetime; `r8as_civil(x, zone)` gives the civil date-times of instants in a zone"
+            "an r8_civil_datetime; `r8as_civil(x, zone = zone)` gives the civil date-times of instants in a zone"
         }
         FieldType::CivilDatetime => "an r8_civil_datetime",
         _ => "an atomic vector",

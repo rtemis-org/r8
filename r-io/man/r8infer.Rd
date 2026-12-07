@@ -6,6 +6,7 @@
 \usage{
 r8infer(
   x,
+  ...,
   infer_types = "smart",
   na_strings = c("", "NA"),
   na_strings_in = NULL,
@@ -21,6 +22,10 @@ r8infer(
 \item{x}{A value of \code{type_dyn(R8::Tabular)}: a data frame, an R8 table, or an object
 of another class that implements \link[R8:Tabular]{R8::Tabular}. \code{do.call(R8::Raven, x)} makes a
 table of a named list of columns.}
+
+\item{...}{Must be empty. Marks the end of the positional parameters:
+every parameter after it is passed by its full name; an entry here is
+refused, naming the parameter to use.}
 
 \item{infer_types}{Character \{"smart", "strict"\}: How the columns of text are
 read, as \code{\link[=r8read_table]{r8read_table()}} reads them.}

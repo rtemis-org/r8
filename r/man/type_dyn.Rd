@@ -29,7 +29,7 @@ struct and the structs that extend it are \code{\link[=type_subtype]{type_subtyp
 op <- options(r8.namespace = "demo")
 Planar <- new_trait("Planar", methods = list(area = trait_method(params(x))))
 Square <- new_struct("Square", fields = list(side = type_double()))
-impl(Planar, Square, methods = list(area = function(x) x$side^2))
+impl(Planar, target = Square, methods = list(area = function(x) x$side^2))
 Drawing <- new_struct("Drawing", fields = list(shape = type_dyn(Planar)))
 Drawing(shape = Square(side = 2))
 options(op)

@@ -98,6 +98,9 @@ new_civil <- function(micros) {
 #' gives instants, whose arithmetic counts seconds.
 #'
 #' @param x Character, `POSIXct`, or `r8_civil_datetime`: The values.
+#' @param ... Must be empty. Marks the end of the positional parameters:
+#'   every parameter after it is passed by its full name; an entry here is
+#'   refused, naming the parameter to use.
 #' @param zone Optional Character: A name of the IANA time zone database, such
 #'   as `"America/New_York"`, for a `POSIXct`; `NULL` for the zone of each
 #'   instant.
@@ -114,7 +117,10 @@ new_civil <- function(micros) {
 #' r8as_civil(as.POSIXct("2026-01-31 15:00:00", tz = "UTC"), zone = "Asia/Tokyo")
 #'
 #' @export
-r8as_civil <- function(x, zone = NULL) {
+r8as_civil <- function(x, ..., zone = NULL) {
+  if (...length() > 0L) {
+    .refuse_dots(...)
+  }
   civil_result(r8_as_civil(x, zone), "R8::as_civil")
 } # /R8::r8as_civil
 

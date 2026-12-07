@@ -105,7 +105,7 @@ test_that("arg() is the one declaration of a typed parameter", {
   # that declares a parameter; a constant default is kept in its stored form.
   expect_identical(
     names(formals(arg)),
-    c("type", "default", "description", "columns_of")
+    c("type", "default", "...", "description", "columns_of")
   )
   expect_length(grep("^arg_", getNamespaceExports("R8"), value = TRUE), 0L)
   p <- params(
@@ -175,6 +175,8 @@ test_that("params() refuses what declares no parameter", {
   refused(params(x, n = arg()), "param_arg_empty")
   refused(params(x, n = arg(type_double(), 1, "d")), "param_positional")
   refused(params(x, n = arg(type_double(), 1, , "x")), "param_positional")
+  refused(params(x, n = arg(type_double(), 1, desc = "x")), "param_positional")
+  refused(params(x, n = arg(type_double(), 1, foo = "x")), "param_failed")
   refused(params(x, quote), "param_name_reserved_body_typed")
   refused(params(x, withVisible = 1), "param_name_reserved_body_typed")
   refused(params(x, a = R8::Raven), "param_default_is_type")
@@ -359,8 +361,8 @@ test_that("a rule over constant defaults is checked at the declaration", {
       "S1",
       fields = list(
         x = field(type_double()),
-        lo = field(type_double(), 1),
-        hi = field(type_double(), 0)
+        lo = field(type_double(), default = 1),
+        hi = field(type_double(), default = 0)
       ),
       rules = list(rule(x >= lo), rule(lo <= hi))
     ),
@@ -443,7 +445,10 @@ test_that("generic() and trait_method() take params() only", {
     declare_in("par5", generic("f", "x")),
     class = "r8_error_params_form"
   )
-  expect_error(declare_in("par5", generic("f", args = "x")), "unused argument")
+  expect_error(
+    declare_in("par5", generic("f", args = "x")),
+    class = "r8_error_call_arguments_unmatched"
+  )
   expect_error(
     trait_method(function(x, y) NULL),
     class = "r8_error_params_form"
@@ -567,7 +572,7 @@ test_that("impl_method() gives an impl's method its own return type", {
     )
     impl(
       Train,
-      A,
+      target = A,
       methods = list(
         train = impl_method(
           function(spec) Linear(rss = 2),
@@ -580,7 +585,7 @@ test_that("impl_method() gives an impl's method its own return type", {
     expect_error(
       impl(
         Train,
-        B,
+        target = B,
         methods = list(
           train = function(spec) Model(rss = 1),
           note = impl_method(function(spec) "b", return_type = type_character())
@@ -696,7 +701,7 @@ test_that("a method gives no default to a parameter of its R8 generic", {
     expect_error(
       impl(
         Sized,
-        A,
+        target = A,
         methods = list(
           size = function(x, n = 2) n,
           summary = function(object, ...) "s"
@@ -732,7 +737,7 @@ test_that("a method gives no default to a parameter of its R8 generic", {
     # R applies the defaults of a method of an S3 generic.
     impl(
       Sized,
-      A,
+      target = A,
       methods = list(
         size = function(x, n) n,
         summary = function(object, ..., digits = 4L) digits

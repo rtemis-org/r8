@@ -67,9 +67,13 @@
 #' @examples
 #' op <- options(r8.namespace = "demo")
 #' Money <- new_struct("Money", fields = list(cents = type_integer()))
-#' impl(Display, Money, methods = list(format = function(x, ...) sprintf("$%.2f", x$cents / 100)))
-#' impl(PartialOrd, Money, methods = list(partial_cmp = function(x, y) sign(x$cents - y$cents)))
-#' impl(From(type_vec(type_double())), Money, methods = list(
+#' impl(Display, target = Money, methods = list(
+#'   format = function(x, ...) sprintf("$%.2f", x$cents / 100)
+#' ))
+#' impl(PartialOrd, target = Money, methods = list(
+#'   partial_cmp = function(x, y) sign(x$cents - y$cents)
+#' ))
+#' impl(From(type_vec(type_double())), target = Money, methods = list(
 #'   from = function(x) Money(cents = as.integer(round(x * 100)))
 #' ))
 #' m <- r8convert(1.5, Money)
@@ -249,6 +253,9 @@ From <- function(source) {
 #'
 #' @param x The value to convert.
 #' @param type An R8 type object.
+#' @param ... Must be empty. Marks the end of the positional parameters:
+#'   every parameter after it is passed by its full name; an entry here is
+#'   refused, naming the parameter to use.
 #' @param reorder_levels Logical: If TRUE, a factor whose levels are its
 #'   type's levels in another order is re-coded to the declared order, which a
 #'   message states (`levels_reordered`); otherwise it is refused
@@ -268,7 +275,9 @@ From <- function(source) {
 #' @examples
 #' op <- options(r8.namespace = "demo")
 #' Pct <- new_struct("Pct", fields = list(p = type_double(min = 0, max = 100)))
-#' impl(From(type_vec(type_double())), Pct, methods = list(from = function(x) Pct(p = x * 100)))
+#' impl(From(type_vec(type_double())), target = Pct, methods = list(
+#'   from = function(x) Pct(p = x * 100)
+#' ))
 #' r8convert(0.25, Pct)$p
 #' Ages <- new_table_type("Ages", columns = list(age = type_double(min = 0)))
 #' r8convert(data.frame(age = c(40, 52)), Ages)
@@ -278,10 +287,14 @@ From <- function(source) {
 r8convert <- function(
   x,
   type,
+  ...,
   reorder_levels = FALSE,
   round_to_microsecond = FALSE,
   verbosity = 1L
 ) {
+  if (...length() > 0L) {
+    .refuse_dots(...)
+  }
   if (!inherits(type, "r8_type")) {
     refuse_argument("type", type, "type")
   }

@@ -21,7 +21,7 @@ A <- new_struct("A", fields = list(a = type_double()))
 Cfg <- new_struct("Cfg", fields = list(k = type_integer()))
 Cfg2 <- new_struct("Cfg2", extends = Cfg)
 Tunable <- new_trait("Tunable", methods = list(tune = trait_method(params(x))))
-impl(Tunable, Cfg, methods = list(tune = function(x) 1))
+impl(Tunable, target = Cfg, methods = list(tune = function(x) 1))
 Args <- new_struct(
   "Args",
   fields = list(n = type_integer(min = 0L), tol = type_double(min = 0))

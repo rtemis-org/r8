@@ -110,6 +110,9 @@ read_call <- function(fs, json, load) {
 #'   document may call, such as `list(clip)`. The document never selects other
 #'   code.
 #' @param json Character: The document, one string or its lines.
+#' @param ... Must be empty. Marks the end of the positional parameters:
+#'   every parameter after it is passed by its full name; an entry here is
+#'   refused, naming the parameter to use.
 #' @param load Optional Character: Packages to load before the check, as
 #'   [r8from_json()] takes them.
 #'
@@ -138,7 +141,10 @@ read_call <- function(fs, json, load) {
 #' options(op)
 #'
 #' @export
-r8check_call <- function(functions, json, load = NULL) {
+r8check_call <- function(functions, json, ..., load = NULL) {
+  if (...length() > 0L) {
+    .refuse_dots(...)
+  }
   fs <- call_functions(functions)
   res <- read_call(fs, json, load)
   errors <- res[["errors"]]
@@ -186,7 +192,10 @@ r8check_call <- function(functions, json, load = NULL) {
 #' options(op)
 #'
 #' @export
-r8call_from_json <- function(functions, json, load = NULL) {
+r8call_from_json <- function(functions, json, ..., load = NULL) {
+  if (...length() > 0L) {
+    .refuse_dots(...)
+  }
   fs <- call_functions(functions)
   res <- read_call(fs, json, load)
   errors <- res[["errors"]]
@@ -244,9 +253,17 @@ r8call_to_json <- function(...) {
   # The function is the first argument, without a name, so that a parameter
   # of any name, `f` included, is given by name.
   nms <- ...names()
-  f <- if (...length() > 0L && (is.null(nms) || !nzchar(nms[[1L]]))) ..1
+  first <- if (...length() > 0L && (is.null(nms) || !nzchar(nms[[1L]]))) {
+    as.list(substitute(list(...)))[[2L]]
+  }
+  f <- if (!is.null(first)) ..1
   if (!inherits(f, "r8_function")) {
-    refuse_argument("..1", f, "typed_function")
+    # The refusal names the expression that the call writes first.
+    refuse_argument(
+      if (is.null(first)) "..1" else deparsed_text(first),
+      f,
+      "typed_function"
+    )
   }
   fs <- call_functions(list(f))
   q <- names(fs)
@@ -260,6 +277,10 @@ r8call_to_json <- function(...) {
         "call_arguments_unmatched",
         typed = q,
         parameters = names(formals(f)),
+        keyword = character(),
+        given = character(),
+        names = character(),
+        texts = character(),
         received = given
       )
     }

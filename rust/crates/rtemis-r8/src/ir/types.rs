@@ -401,7 +401,7 @@ pub enum Resolve {
         /// The expression over the other fields.
         expr: Logic,
     },
-    /// `r8resolve(x, context)` fills the value from its `context`.
+    /// `r8resolve(x, context = )` fills the value from its `context`.
     Context,
 }
 
@@ -422,7 +422,7 @@ pub enum FieldType {
     Raw,
     /// `type_date()`: a calendar date from 0000-01-01 to 9999-12-31.
     Date,
-    /// `type_posixct(zone)`: an instant, in whole microseconds since
+    /// `type_posixct(zone = )`: an instant, in whole microseconds since
     /// 1970-01-01T00:00:00Z, from 1827-04-16T00:06:12.629505Z to
     /// 2112-09-17T23:53:47.370495Z, at most 2^52 - 1 microseconds from 1970
     /// (`access::POSIXCT_MICROS`), the range in which a double of seconds
@@ -464,7 +464,7 @@ pub enum FieldType {
     /// it as R8's class `r8_civil_datetime`, a double of whole microseconds.
     /// spec: R8/class-system#ir-document
     CivilDatetime,
-    /// `type_factor(levels, ordered)`: a vector of categorical values whose
+    /// `type_factor(levels, ordered = )`: a vector of categorical values whose
     /// levels, in order, unused ones included, and ordered flag are part of
     /// the type. A factor has at least one level (`factor_no_levels`), each
     /// distinct (`duplicate_level`). spec: R8/class-system#ir-document
@@ -482,7 +482,7 @@ pub enum FieldType {
         /// column type refuses this member (`column_factor_missing`).
         missing: bool,
     },
-    /// `type_factor_open(ordered)`: a factor whose levels each value carries,
+    /// `type_factor_open(ordered = )`: a factor whose levels each value carries,
     /// at least one, with the declared ordered flag; a type of struct fields,
     /// typed arguments, items of `type_vec()`, and table columns. In a table,
     /// each value's column has its own levels, and a bind combines them in
@@ -497,7 +497,7 @@ pub enum FieldType {
         /// `type_factor_open(missing = TRUE)`.
         missing: bool,
     },
-    /// `type_matrix(T, nrow, ncol)`: a dense matrix of a scalar type.
+    /// `type_matrix(type = T, nrow = , ncol = )`: a dense matrix of a scalar type.
     Matrix {
         /// The element type.
         element: Box<FieldType>,
@@ -508,7 +508,7 @@ pub enum FieldType {
         /// The number of columns, when declared.
         ncol: Option<u32>,
     },
-    /// `type_array(T, dim)`: a dense array of a scalar type.
+    /// `type_array(type = T, dim = )`: a dense array of a scalar type.
     Array {
         /// The element type.
         element: Box<FieldType>,
@@ -516,7 +516,7 @@ pub enum FieldType {
         /// The extent of each dimension, when declared.
         dim: Option<Box<[u32]>>,
     },
-    /// `type_sparse_matrix(T)`: a matrix in compressed sparse column form,
+    /// `type_sparse_matrix(type = T)`: a matrix in compressed sparse column form,
     /// `dgCMatrix` in R and `{"shape", "indptr", "indices", "data"}` in JSON.
     SparseMatrix {
         /// The element type.
@@ -534,7 +534,7 @@ pub enum FieldType {
         /// The struct whose fields are the columns.
         of: QualifiedName,
     },
-    /// `type_table(columns, open, rules)`: a data.frame of equal-length
+    /// `type_table(columns = , open = , rules = )`: a data.frame of equal-length
     /// columns. An open table also accepts columns the declaration does not
     /// name, each of a column type, whose types its JSON records in
     /// `"$columns"`. Each rule runs once per row and reads the row's columns

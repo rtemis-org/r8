@@ -1779,20 +1779,44 @@ fn plain_notation(t: &FieldType) -> String {
 /// The signature of the parameters `params`, as `name` calls them, with the
 /// defaults as R writes them, `defaults` by name (`NA` without one), and the
 /// return type `returns`; `dispatched` holds the positions of the dispatched
-/// parameters.
+/// parameters. The parameters are in the order of R's formals: after the
+/// first `positional`, where the declaration gives the count, `...` marks the
+/// parameters that take an argument by its full name alone.
+/// spec: R8/class-system#keyword-only-parameters
 fn callable_signature(
     name: &str,
     params: &[rtemis_r8::ir::ParamDef],
+    positional: Option<usize>,
     dispatched: &[usize],
     returns: Option<&rtemis_r8::ir::ReturnType>,
     defaults: &HashMap<String, String>,
 ) -> rtemis_r8::callable::Signature {
     use rtemis_r8::callable::{Param, Signature};
     use rtemis_r8::ir::{ParamDef, ReturnType};
-    let out: Vec<Param> = params
-        .iter()
-        .enumerate()
-        .map(|(i, p)| {
+    // Each parameter by its position in `params`, and `None` for the `...`
+    // of the boundary.
+    let named: Vec<usize> = (0..params.len())
+        .filter(|&i| params[i].name() != "...")
+        .collect();
+    let order: Vec<Option<usize>> = match positional {
+        Some(k) if k <= named.len() => named[..k]
+            .iter()
+            .map(|&i| Some(i))
+            .chain(std::iter::once(None))
+            .chain(named[k..].iter().map(|&i| Some(i)))
+            .collect(),
+        _ => (0..params.len()).map(Some).collect(),
+    };
+    let out: Vec<Param> = order
+        .into_iter()
+        .map(|at| {
+            let Some(i) = at else {
+                return Param {
+                    name: "...".to_string(),
+                    ..Param::default()
+                };
+            };
+            let p = &params[i];
             let (ty, description, columns_of) = match p {
                 ParamDef::Full(f) => (
                     f.ty.as_ref().map(plain_notation),
@@ -1876,6 +1900,7 @@ fn r8_generic_text(
     let sig = callable_signature(
         &host_method,
         &m.params,
+        m.positional,
         &m.dispatched(),
         m.return_type.as_ref(),
         &defaults_of(&defaults),
@@ -1932,6 +1957,7 @@ fn r8_function_text(
             callable_signature(
                 &rtemis_r8::problem::r::r_function(&q.to_string()),
                 &f.params,
+                f.positional,
                 &[],
                 f.return_type.as_ref(),
                 &d,
@@ -1953,7 +1979,7 @@ fn r8_function_text(
                 .map(|n| rtemis_r8::ir::ParamDef::Name(n.into_owned()))
                 .collect();
             (
-                callable_signature(q.name.as_str(), &params, &[], None, &d),
+                callable_signature(q.name.as_str(), &params, None, &[], None, &d),
                 Vec::new(),
             )
         }
@@ -2008,6 +2034,7 @@ fn r8_trait_text(trait_name: crate::utf8::Utf8, defaults: List, width: i32) -> R
             callable_signature(
                 m.name.as_str(),
                 &m.params,
+                m.positional,
                 &m.dispatched(),
                 m.return_type.as_ref(),
                 &d,

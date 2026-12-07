@@ -4,10 +4,14 @@
 \alias{r8layout}
 \title{The default layout of an R8 value, a list, or a data frame}
 \usage{
-r8layout(x, head = 8L)
+r8layout(x, ..., head = 8L)
 }
 \arguments{
 \item{x}{An R8 value, a list, or a data frame.}
+
+\item{...}{Must be empty. Marks the end of the positional parameters:
+every parameter after it is passed by its full name; an entry here is
+refused, naming the parameter to use.}
 
 \item{head}{Integer: The number of items a vector's head shows.}
 }

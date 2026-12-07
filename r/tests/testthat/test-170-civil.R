@@ -32,7 +32,10 @@ test_that("type_civil_datetime() declares a field type of its own", {
   expect_output(print(ty), "civil date-time", fixed = TRUE)
   T <- declare_in(
     "civ_t1",
-    new_table_type("T", list(seen = type_option(type_civil_datetime())))
+    new_table_type(
+      "T",
+      columns = list(seen = type_option(type_civil_datetime()))
+    )
   )
   expect_output(print(r8schema(T)), "seen: optional civil date-time")
 })
@@ -332,7 +335,7 @@ test_that("a civil field refuses an instant, a fraction of a microsecond, and a 
   x <- visits()
   e <- refuses(S(t = .POSIXct(0, tz = "UTC")), "value_problems")
   expect_identical(e[["problems"]][["code"]], "r_type")
-  expect_match(conditionMessage(e), "r8as_civil(x, zone)", fixed = TRUE)
+  expect_match(conditionMessage(e), "r8as_civil(x, zone = zone)", fixed = TRUE)
   e <- refuses(S(t = x[1], p = x[1]), "value_problems")
   expect_identical(e[["problems"]][["code"]], "r_type")
   expect_match(conditionMessage(e), "r8as_instant(x, zone)", fixed = TRUE)
@@ -406,7 +409,7 @@ test_that("a dispatched position and a typed argument of civil date-times", {
   })
   expect_identical(f(visits()[1]), "2024-03-10 01:00:00")
   e <- refuses(f(.POSIXct(0, tz = "UTC")), "value_problems_argument")
-  expect_match(conditionMessage(e), "r8as_civil(x, zone)", fixed = TRUE)
+  expect_match(conditionMessage(e), "r8as_civil(x, zone = zone)", fixed = TRUE)
 })
 
 test_that("a raven keeps a civil column through its operations", {
@@ -429,7 +432,7 @@ test_that("a raven keeps a civil column through its operations", {
   expect_identical(w$seen, rev(x))
   w <- r
   e <- refuses(w$seen <- .POSIXct(1:4, tz = "UTC"), "value_problems")
-  expect_match(conditionMessage(e), "r8as_civil(x, zone)", fixed = TRUE)
+  expect_match(conditionMessage(e), "r8as_civil(x, zone = zone)", fixed = TRUE)
   expect_identical(w$seen, x)
   expect_true(r8equal(r, r8to_raven(data.frame(seen = x, n = 1:4))))
   expect_identical(
@@ -663,7 +666,7 @@ scenario(
   "a civil date-time reads the same in every zone, and an instant is never taken for one",
   situation = "A user records visit times as the clock readings of the place each visit happened, with `r8as_civil()`, stores them in a raven, and later gives a column of instants where a civil column is declared.",
   risk = "The visit times shift with the zone of the machine that prints or reads them, or an instant is stored as a clock reading in an unstated zone.",
-  result = "The raven prints the same readings in every session zone, and a write of instants into the civil column is refused with the suggestion `r8as_civil(x, zone)`, the table left unchanged.",
+  result = "The raven prints the same readings in every session zone, and a write of instants into the civil column is refused with the suggestion `r8as_civil(x, zone = zone)`, the table left unchanged.",
   code = {
     seen <- r8as_civil(c("2024-03-10 01:00", "2024-07-01 12:00"))
     r <- r8to_raven(data.frame(seen = seen))
@@ -677,7 +680,11 @@ scenario(
     Sys.setenv(TZ = "America/Los_Angeles")
     expect_identical(capture.output(print(r)), printed)
     e <- refuses(r$seen <- .POSIXct(c(0, 1), tz = "UTC"), "value_problems")
-    expect_match(conditionMessage(e), "r8as_civil(x, zone)", fixed = TRUE)
+    expect_match(
+      conditionMessage(e),
+      "r8as_civil(x, zone = zone)",
+      fixed = TRUE
+    )
     expect_identical(r$seen, seen)
   }
 )

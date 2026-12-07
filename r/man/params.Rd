@@ -25,8 +25,17 @@ parameter.
 \item \code{n = length(x)}, any other expression: a parameter without a type whose
 default is the expression.
 \item \code{"..."}, a string: the dots, through which methods add arguments of
-their own.
+their own. Before another parameter, it also marks the parameters after
+it, which take their arguments by their full names alone.
+\item \code{"*"}, a string: the end of the positional parameters. The parameters
+after it take their arguments by their full names alone, and the generic
+refuses any other argument, before it evaluates one, naming the parameter
+to use. The generic's formals hold \code{...} in its place, and its methods
+take the generic's parameters alone. A host other than R writes the
+boundary in its own syntax, such as Python's \code{*}.
 }
+
+\code{"*"} and \code{"..."} are not both given; a parameter follows \code{"*"}.
 
 The default of a parameter without a type is evaluated at each call that
 omits the argument, in the generic's frame, where the other parameters are
@@ -41,6 +50,7 @@ declaration that other languages read (\code{\link[=arg]{arg()}}, Defaults).
 params(x)
 params(x, y, n = arg(type_integer(min = 1L), 10L), "...")
 params(x, n = length(x))
+params(x, "*", verbosity = arg(type_integer(min = 0L, whole_doubles = TRUE), 1L))
 
 }
 \seealso{

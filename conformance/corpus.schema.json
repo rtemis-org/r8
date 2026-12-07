@@ -120,6 +120,7 @@
             "summarize",
             "map",
             "message",
+            "unmatched",
             "plan",
             "read",
             "text",
@@ -1251,6 +1252,106 @@
                     "r",
                     "rust+r"
                   ]
+                }
+              }
+            }
+          }
+        },
+        {
+          "required": [
+            "input",
+            "expect"
+          ],
+          "properties": {
+            "op": {
+              "const": "unmatched"
+            },
+            "input": {
+              "type": "object",
+              "required": [
+                "host",
+                "function",
+                "parameters",
+                "keyword",
+                "given",
+                "arguments"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "host": {
+                  "type": "string"
+                },
+                "function": {
+                  "type": "string"
+                },
+                "parameters": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "keyword": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "given": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "arguments": {
+                  "type": "array",
+                  "minItems": 1,
+                  "items": {
+                    "type": "object",
+                    "required": [
+                      "text"
+                    ],
+                    "additionalProperties": false,
+                    "properties": {
+                      "name": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "text": {
+                        "type": "string"
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "expect": {
+              "type": "object",
+              "required": [
+                "code",
+                "headline",
+                "expected",
+                "received",
+                "suggestions"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "code": {
+                  "const": "call_arguments_unmatched"
+                },
+                "headline": {
+                  "type": "string"
+                },
+                "expected": {
+                  "type": "string"
+                },
+                "received": {
+                  "type": "string"
+                },
+                "suggestions": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
                 }
               }
             }

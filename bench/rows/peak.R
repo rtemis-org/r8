@@ -6,7 +6,7 @@
 # /usr/bin/time -l. Mode "value" builds one GBM of 10^6 weights and feature
 # indices; mode "control" loads the same packages and builds the same input
 # only. The R8 modes "vec" and "table" build 10^6 values of a two-double
-# struct as `type_vec(S)` and as `type_table(S)`, and "rows" their input only.
+# struct as `type_vec(S)` and as `type_table(of = S)`, and "rows" their input only.
 # spec: R8/class-system#benchmark
 
 source(file.path(Sys.getenv("R8_BENCH_DIR", "bench"), "rows", "common.R"))

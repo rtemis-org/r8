@@ -6,6 +6,7 @@
 \usage{
 trait_method(
   params,
+  ...,
   description = "",
   default_impl = NULL,
   stochastic = FALSE,
@@ -17,6 +18,10 @@ trait_method(
 \arguments{
 \item{params}{The method's parameters, from \code{\link[=params]{params()}}; the first is the
 value the method dispatches on.}
+
+\item{...}{Must be empty. Marks the end of the positional parameters:
+every parameter after it is passed by its full name; an entry here is
+refused, naming the parameter to use.}
 
 \item{description}{Character: What the method does.}
 

@@ -309,6 +309,9 @@ scenario(
     data.table::set(d$data, 1L, "a", 2)
     expect_identical(d$data$a, c(2, -1))
     type <- type_table(columns = list(a = column(type_double(min = 0))))
-    expect_error(r8validate(d$data, type), class = "r8_error_value_problems")
+    expect_error(
+      r8validate(d$data, type = type),
+      class = "r8_error_value_problems"
+    )
   }
 )

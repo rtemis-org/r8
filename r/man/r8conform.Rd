@@ -7,6 +7,7 @@
 r8conform(
   x,
   type,
+  ...,
   reorder_levels = FALSE,
   round_to_microsecond = FALSE,
   remove_attributes = FALSE,
@@ -18,6 +19,10 @@ r8conform(
 \item{x}{List: The fields of a value, each member named once.}
 
 \item{type}{An R8 struct type object.}
+
+\item{...}{Must be empty. Marks the end of the positional parameters:
+every parameter after it is passed by its full name; an entry here is
+refused, naming the parameter to use.}
 
 \item{reorder_levels}{Logical: If TRUE, a factor whose levels are its
 type's levels in another order is re-coded to the declared order, which a

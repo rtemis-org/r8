@@ -515,6 +515,25 @@ fn read(x: SEXP, env: SEXP, reader: SEXP, generic: bool, formals: bool) -> Res<R
     for (i, (g, e)) in given.iter().enumerate() {
         nms.push(param_name(&mut r, g, *e, i + 1, false)?);
     }
+    // The boundary of the positional parameters: `"*"`, which R writes as an
+    // empty `...` that refuses every entry, or `...` before another
+    // parameter, whose entries the methods or the body take.
+    // spec: R8/class-system#keyword-only-parameters
+    let stars: Vec<usize> = (0..n).filter(|&i| nms[i] == "*").collect();
+    let closed = !stars.is_empty();
+    if stars.len() > 1 {
+        return refuse("read_params_boundary_twice", Vec::new());
+    }
+    if let Some(&k) = stars.first() {
+        if nms.iter().any(|a| a == "...") {
+            return refuse("read_params_boundary_dots", Vec::new());
+        }
+        if k + 1 == n {
+            return refuse("read_params_boundary_last", Vec::new());
+        }
+        nms[k] = "...".to_string();
+    }
+    let positional = nms.iter().position(|a| a == "...").filter(|&k| k + 1 < n);
     if generic && nms.first().is_some_and(|f| f == "...") {
         return refuse("read_params_first_parameter_is", Vec::new());
     }
@@ -578,17 +597,28 @@ fn read(x: SEXP, env: SEXP, reader: SEXP, generic: bool, formals: bool) -> Res<R
         }
         r.kept.push(list);
     }
-    let out = params_list(&params, &formals_out, &constants, &texts, env);
+    let out = params_list(
+        &params,
+        &formals_out,
+        &constants,
+        &texts,
+        (positional, closed),
+        env,
+    );
     drop(dots);
     Ok(out)
 }
 
-/// The `r8_params` of the parameters read.
+/// The `r8_params` of the parameters read: `names` and the members beside it
+/// in the order of R's formals, `...` included; `positional`, the count of
+/// the parameters before `...` where another parameter follows it, or `NULL`;
+/// and `closed`, whether `...` refuses every entry, written `"*"`.
 fn params_list(
     params: &[Param],
     formals: &[SEXP],
     constants: &[Option<SEXP>],
     texts: &[String],
+    (positional, closed): (Option<usize>, bool),
     env: SEXP,
 ) -> Robj {
     let names: Vec<&str> = params.iter().map(|p| p.name.as_str()).collect();
@@ -612,6 +642,8 @@ fn params_list(
             "texts",
             "descriptions",
             "columns_of",
+            "positional",
+            "closed",
             "env",
         ],
         [
@@ -632,6 +664,8 @@ fn params_list(
                     .map(|p| p.columns_of.as_str())
                     .collect::<Vec<_>>(),
             ),
+            positional.map_or_else(|| Robj::from(()), |k| Robj::from(k as i32)),
+            Robj::from(closed),
             unsafe { Robj::from_sexp(env) },
         ],
     );
@@ -689,9 +723,12 @@ fn param_name(r: &mut Reader, g: &str, e: SEXP, i: usize, symbol: bool) -> Res<S
     if empty {
         return refuse("param_name_argument", vec![("i", Robj::from(i as i32))]);
     }
-    if is_constant(e) && sexptype(e) == SEXPTYPE::STRSXP && one_string(e).as_deref() == Some("...")
-    {
-        return Ok("...".to_string());
+    if is_constant(e) && sexptype(e) == SEXPTYPE::STRSXP {
+        match one_string(e).as_deref() {
+            Some("...") => return Ok("...".to_string()),
+            Some("*") => return Ok("*".to_string()),
+            _ => {}
+        }
     }
     if is_symbol(e, "...") {
         return refuse("param_name_params_takes_as", Vec::new());
@@ -720,37 +757,39 @@ fn param_name(r: &mut Reader, g: &str, e: SEXP, i: usize, symbol: bool) -> Res<S
 /// The arguments of the call `e` of `arg()`, `k`, by the full names of
 /// its formals and in their order, the empty ones left out, as `match.call()`
 /// gives them: matched here where every name is a full name, and by
-/// `match.call()` otherwise.
+/// `match.call()` otherwise. An argument that matches no formal, one beyond
+/// the formals before `...` or one named by a prefix of a formal after it,
+/// keeps its own name, empty for an argument without one, after the others.
 fn matched(r: &mut Reader, k: &Known, f: SEXP, e: SEXP, name: &str) -> Res<Vec<(String, SEXP)>> {
     let fmls: Vec<&str> = k.formals.iter().map(|(n, _)| n.as_str()).collect();
+    // The formals before `...` take arguments by position.
+    let positional = fmls.iter().position(|f| *f == "...").unwrap_or(fmls.len());
     let args = pairs(unsafe { CDR(e) });
-    let plain = !fmls.contains(&"...")
-        && args.iter().enumerate().all(|(i, (n, a))| {
-            *a != missing()
-                && !is_symbol(*a, "...")
-                && (n.is_empty()
-                    || (fmls.contains(&n.as_str()) && !args[..i].iter().any(|(m, _)| m == n)))
-        });
-    let free: Vec<&str> = fmls
-        .iter()
-        .copied()
-        .filter(|f| !args.iter().any(|(n, _)| n == f))
-        .collect();
-    let unnamed = args.iter().filter(|(n, _)| n.is_empty()).count();
-    if plain && unnamed <= free.len() {
-        let mut next = free.iter();
+    let plain = args.iter().enumerate().all(|(i, (n, a))| {
+        *a != missing()
+            && !is_symbol(*a, "...")
+            && (n.is_empty()
+                || (n != "..."
+                    && fmls.contains(&n.as_str())
+                    && !args[..i].iter().any(|(m, _)| m == n)))
+    });
+    if plain {
+        let mut free = fmls[..positional]
+            .iter()
+            .copied()
+            .filter(|f| !args.iter().any(|(n, _)| n == f));
         let mut out: Vec<(String, SEXP)> = args
             .iter()
             .map(|(n, a)| {
                 let to = if n.is_empty() {
-                    next.next().copied().unwrap_or_default().to_string()
+                    free.next().unwrap_or_default().to_string()
                 } else {
                     n.clone()
                 };
                 (to, *a)
             })
             .collect();
-        out.sort_by_key(|(n, _)| fmls.iter().position(|f| f == n));
+        out.sort_by_key(|(n, _)| fmls.iter().position(|f| f == n).unwrap_or(fmls.len()));
         return Ok(out);
     }
     let env = r.env;
@@ -783,26 +822,44 @@ fn read_param(r: &mut Reader, p: &mut Param, e: SEXP) -> Res<()> {
     let f = r.called(unsafe { CAR(e) }).unwrap_or_else(nil);
     let all = matched(r, &k, f, e, &name)?;
     // arg(type, default) takes its type and default by position, and
-    // `description` and `columns_of` by name.
-    let written: Vec<String> = pairs(unsafe { CDR(e) })
-        .into_iter()
-        .map(|(n, _)| n)
-        .filter(|n| !n.is_empty())
-        .collect();
-    let named_only: &[&str] = &["description", "columns_of"];
-    if let Some((arg, v)) = all
+    // `description` and `columns_of`, after its `...`, by their full names.
+    let keyword: Vec<&str> = k
+        .formals
         .iter()
-        .find(|(n, _)| !written.contains(n) && named_only.contains(&n.as_str()))
-    {
+        .map(|(n, _)| n.as_str())
+        .skip_while(|n| *n != "...")
+        .skip(1)
+        .collect();
+    let formal = |n: &str| n != "..." && k.formals.iter().any(|(f, _)| f == n);
+    if let Some((given, v)) = all.iter().find(|(n, _)| !formal(n)) {
+        // The parameter that the argument stands for: the one its name
+        // begins, or, for an argument without a name, the first that the
+        // call leaves free.
+        let arg = if given.is_empty() {
+            keyword.iter().find(|f| !all.iter().any(|(n, _)| n == *f))
+        } else {
+            keyword.iter().find(|f| f.starts_with(given.as_str()))
+        };
         let expr = r.deparse(*v);
-        return refuse_param(
-            &name,
-            "param_positional",
-            vec![
-                ("arg", Robj::from(arg.as_str())),
-                ("expr", Robj::from(expr)),
-            ],
-        );
+        return match arg {
+            Some(a) => refuse_param(
+                &name,
+                "param_positional",
+                vec![("arg", Robj::from(*a)), ("expr", Robj::from(expr))],
+            ),
+            None => {
+                let condition = if given.is_empty() {
+                    format!("`{expr}` follows the parameters of arg().")
+                } else {
+                    format!("`{given}` is not a parameter of arg().")
+                };
+                refuse_param(
+                    &name,
+                    "param_failed",
+                    vec![("condition", Robj::from(condition))],
+                )
+            }
+        };
     }
     let take = |n: &str| all.iter().find(|(k, _)| k == n).map(|(_, v)| *v);
     let default = take("default").or_else(|| {

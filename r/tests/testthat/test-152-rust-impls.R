@@ -76,7 +76,7 @@ test_that("types and impls in Rust register, dispatch, persist, and cross worker
   out <- run_r(
     lib,
     sprintf(
-      "R8::r8document_rust(%s, check = TRUE); cat('current\\n')",
+      "R8::r8document_rust(path = %s, check = TRUE); cat('current\\n')",
       deparse(normalizePath(pkg))
     )
   )
@@ -95,9 +95,9 @@ test_that("types and impls in Rust register, dispatch, persist, and cross worker
     lib,
     c(
       sprintf("p <- %s", deparse(copy)),
-      "e <- tryCatch(R8::r8document_rust(p, check = TRUE), error = function(e) conditionMessage(e))",
+      "e <- tryCatch(R8::r8document_rust(path = p, check = TRUE), error = function(e) conditionMessage(e))",
       "cat('stale', grepl('differs from the declarations', e), '\\n')",
-      "R8::r8document_rust(p)",
+      "R8::r8document_rust(path = p)",
       "cat('written\\n')"
     )
   )

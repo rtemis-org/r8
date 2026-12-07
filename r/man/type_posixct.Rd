@@ -4,9 +4,13 @@
 \alias{type_posixct}
 \title{Date-time field type}
 \usage{
-type_posixct(zone = NULL, round_to_microsecond = FALSE)
+type_posixct(..., zone = NULL, round_to_microsecond = FALSE)
 }
 \arguments{
+\item{...}{Must be empty. Marks the end of the positional parameters:
+every parameter after it is passed by its full name; an entry here is
+refused, naming the parameter to use.}
+
 \item{zone}{Optional Character: A name of the IANA time zone database;
 \code{NULL} for an unset zone.}
 

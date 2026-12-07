@@ -208,7 +208,7 @@ test_that("Tabular gives the columns of a class that another package implements"
   cols <- function(x) unclass(x)[["cols"]]
   impl(
     Tabular,
-    host_class("my_frame", package = "tbtab"),
+    target = host_class("my_frame", package = "tbtab"),
     methods = list(columns = cols)
   )
   x <- structure(
@@ -222,7 +222,7 @@ test_that("Tabular gives the columns of a class that another package implements"
   expect_identical(r8check(x, rules = list(rule(a > 1)))$rules$failed, 1L)
   impl(
     Tabular,
-    host_class("my_bad", package = "tbtab"),
+    target = host_class("my_bad", package = "tbtab"),
     methods = list(columns = function(x) 1:2)
   )
   expect_error(
@@ -282,7 +282,7 @@ test_that("Table admits a value of any table and nothing else", {
   # Only R8's impl for Raven: neither a struct nor the namespace's own table type.
   for (target in list(t[["S"]], t[["P"]], host_class("data.frame"))) {
     e <- expect_error(
-      declare_in("tbtable", impl(Table, target)),
+      declare_in("tbtable", impl(Table, target = target)),
       class = "r8_declaration_error"
     )
     expect_match(conditionMessage(e), "[impl_sealed]", fixed = TRUE)
@@ -721,8 +721,8 @@ test_that("a table is a field, an implementor, and an argument", {
     V <- new_table_type("V", columns = list(x = type_double()))
     Size <- new_trait("Size", methods = list(size = trait_method(params(x))))
     size <- Size@size
-    impl(Size, V, methods = list(size = function(x) nrow(x)))
-    impl(Size, Raven, methods = list(size = function(x) -nrow(x)))
+    impl(Size, target = V, methods = list(size = function(x) nrow(x)))
+    impl(Size, target = Raven, methods = list(size = function(x) -nrow(x)))
     total <- generic("total", params(x = arg(V)))
     implement(total, V) <- function(x) sum(x$x)
     Fit <- new_struct(

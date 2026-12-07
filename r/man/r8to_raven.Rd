@@ -6,6 +6,7 @@
 \usage{
 r8to_raven(
   x,
+  ...,
   rownames_to = NULL,
   drop_rownames = FALSE,
   types = NULL,
@@ -17,6 +18,10 @@ r8to_raven(
 }
 \arguments{
 \item{x}{A value of \code{type_dyn(Tabular)}: a data frame or an R8 table.}
+
+\item{...}{Must be empty. Marks the end of the positional parameters:
+every parameter after it is passed by its full name; an entry here is
+refused, naming the parameter to use.}
 
 \item{rownames_to}{Optional Character: The name of a new first column that
 holds the row names, as R stores them; \code{NULL} for no such column.}

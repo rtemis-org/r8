@@ -36,7 +36,7 @@ resample <- Resample@resample
 
 R8::impl(
   Resample,
-  Resampler,
+  target = Resampler,
   methods = list(
     resample = function(x, n_cases, ...) {
       lapply(seq_len(x$n_resamples), function(i) {
@@ -64,7 +64,7 @@ Summarize <- R8::new_trait(
 
 R8::impl(
   Summarize,
-  Resampler,
+  target = Resampler,
   methods = list(
     summary = function(object, ...) {
       paste(object$n_resamples, "resamples")
@@ -74,7 +74,7 @@ R8::impl(
 
 R8::impl(
   R8::Display,
-  Resampler,
+  target = Resampler,
   methods = list(
     format = function(x, ...) paste0("Resampler: ", x$n_resamples, " resamples")
   )
@@ -82,7 +82,7 @@ R8::impl(
 
 R8::impl(
   R8::From(R8::type_vec(R8::type_double())),
-  Resampler,
+  target = Resampler,
   methods = list(
     from = function(x) {
       Resampler(method = Method@Bootstrap, n_resamples = as.integer(x))

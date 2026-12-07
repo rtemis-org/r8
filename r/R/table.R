@@ -22,6 +22,9 @@
 #' [type_table()] declares a table type without a name, for a field.
 #'
 #' @param name Character: The type name, an R8 name.
+#' @param ... Must be empty. Marks the end of the positional parameters:
+#'   every parameter after it is passed by its full name; an entry here is
+#'   refused, naming the parameter to use.
 #' @param columns Named list, or a table type: The columns, each a field type,
 #'   such as `type_double(min = 0)`, or a [column()], which takes a unit, a
 #'   description, and whether the values are distinct; or a table type object,
@@ -82,12 +85,16 @@
 #' @export
 new_table_type <- function(
   name,
+  ...,
   columns = list(),
   open = FALSE,
   description = "",
   version = 1L,
   rules = list()
 ) {
+  if (...length() > 0L) {
+    .refuse_dots(...)
+  }
   if (is.list(name)) {
     r8_fail("new_table_type_first_argument_of")
   }
@@ -323,6 +330,9 @@ tabular_impl <- function(x) {
 #' for a named list of columns.
 #'
 #' @param x A value of `type_dyn(Tabular)`.
+#' @param ... Must be empty. Marks the end of the positional parameters:
+#'   every parameter after it is passed by its full name; an entry here is
+#'   refused, naming the parameter to use.
 #' @param arg Character: The argument, for messages.
 #'
 #' @return Named list: The columns, each a vector with one element for each row.
@@ -333,7 +343,10 @@ tabular_impl <- function(x) {
 #'
 #' @keywords internal
 #' @export
-.tabular_columns <- function(x, arg = "x") {
+.tabular_columns <- function(x, ..., arg = "x") {
+  if (...length() > 0L) {
+    .refuse_dots(...)
+  }
   tabular_value(x, arg)[["columns"]]
 } # /R8::.tabular_columns
 
@@ -347,6 +360,9 @@ tabular_impl <- function(x) {
 #' or its own; a value of another class has none.
 #'
 #' @param x A value of `type_dyn(Tabular)`.
+#' @param ... Must be empty. Marks the end of the positional parameters:
+#'   every parameter after it is passed by its full name; an entry here is
+#'   refused, naming the parameter to use.
 #' @param arg Character: The argument, for messages.
 #'
 #' @return Named list: For each column that has facts, by name, a named list of
@@ -358,7 +374,10 @@ tabular_impl <- function(x) {
 #'
 #' @keywords internal
 #' @export
-.tabular_facts <- function(x, arg = "x") {
+.tabular_facts <- function(x, ..., arg = "x") {
+  if (...length() > 0L) {
+    .refuse_dots(...)
+  }
   tabular_value(x, arg)[["facts"]] %||% list()
 } # /R8::.tabular_facts
 
@@ -561,6 +580,9 @@ default_rownames <- function(x) {
 #' column, or drops them. `do.call(Raven, cols)` takes a named list of columns.
 #'
 #' @param x A value of `type_dyn(Tabular)`: a data frame or an R8 table.
+#' @param ... Must be empty. Marks the end of the positional parameters:
+#'   every parameter after it is passed by its full name; an entry here is
+#'   refused, naming the parameter to use.
 #' @param rownames_to Optional Character: The name of a new first column that
 #'   holds the row names, as R stores them; `NULL` for no such column.
 #' @param drop_rownames Logical: Drop row names other than the default integers.
@@ -607,6 +629,7 @@ default_rownames <- function(x) {
 #' @export
 r8to_raven <- function(
   x,
+  ...,
   rownames_to = NULL,
   drop_rownames = FALSE,
   types = NULL,
@@ -615,6 +638,9 @@ r8to_raven <- function(
   round_to_microsecond = FALSE,
   verbosity = 1L
 ) {
+  if (...length() > 0L) {
+    .refuse_dots(...)
+  }
   check_flag(drop_rownames, "drop_rownames")
   types <- check_types(types)
   if (!is.null(rules)) {
@@ -1360,6 +1386,9 @@ row_index <- function(x, i, e) {
 #'
 #' @param x A value of a table.
 #' @param rule A [rule()] without `when`. Its `id` and `message` are not read.
+#' @param ... Must be empty. Marks the end of the positional parameters:
+#'   every parameter after it is passed by its full name; an entry here is
+#'   refused, naming the parameter to use.
 #' @param n_threads Optional Integer [1, Inf): The threads that the work in Rust may
 #'   use; `NULL` takes the setting `n_threads` ([r8setting()]), the option
 #'   `r8.n_threads` or the built-in count. A result is the same for any number
@@ -1390,7 +1419,10 @@ row_index <- function(x, i, e) {
 #' r[!wide, c("Species", "Petal.Width")]
 #'
 #' @export
-r8filter <- function(x, rule, n_threads = NULL) {
+r8filter <- function(x, rule, ..., n_threads = NULL) {
+  if (...length() > 0L) {
+    .refuse_dots(...)
+  }
   check_table(x)
   rule <- index_value(rule, x, substitute(rule), parent.frame(), "rule")
   if (!inherits(rule, "r8_rule")) {
@@ -1529,12 +1561,7 @@ dimnames.r8_table <- function(x) {
 
 # %% as.data.frame.r8_table ----
 #' @export
-as.data.frame.r8_table <- function(
-  x,
-  row.names = NULL,
-  optional = FALSE,
-  ...
-) {
+as.data.frame.r8_table <- function(x, row.names = NULL, optional = FALSE, ...) {
   out <- as.list(x)
   attributes(out) <- list(
     names = names(out),
@@ -1565,6 +1592,9 @@ as.data.frame.r8_table <- function(
 #' fit selects its columns first.
 #'
 #' @param x A value of a table.
+#' @param ... Must be empty. Marks the end of the positional parameters:
+#'   every parameter after it is passed by its full name; an entry here is
+#'   refused, naming the parameter to use.
 #' @param copy Logical: Whether each column is a copy of the table's vector rather
 #'   than a view of it.
 #'
@@ -1576,7 +1606,10 @@ as.data.frame.r8_table <- function(
 #' lm(y ~ x, data = r8to_data_frame(r8select(r, c("y", "x")), copy = TRUE))
 #'
 #' @export
-r8to_data_frame <- function(x, copy = FALSE) {
+r8to_data_frame <- function(x, ..., copy = FALSE) {
+  if (...length() > 0L) {
+    .refuse_dots(...)
+  }
   check_table(x)
   check_flag(copy, "copy")
   if (!copy) {
@@ -1766,6 +1799,9 @@ subset.r8_table <- function(x, ...) {
 #'   `as.list(y)` the columns of another table `y`.
 #' @param columns Character, or an [each()]: The columns to leave out, by name,
 #'   each once, or the columns that an `each()` selects.
+#' @param ... Must be empty. Marks the end of the positional parameters:
+#'   every parameter after it is passed by its full name; an entry here is
+#'   refused, naming the parameter to use.
 #' @param by Optional Character: The key columns whose groups the aggregates of
 #'   [calc()] entries are over, by name.
 #' @param n_threads Optional Integer [1, Inf): The threads that the work in Rust may
@@ -1801,12 +1837,16 @@ subset.r8_table <- function(x, ...) {
 r8set <- function(
   x,
   values,
+  ...,
   by = NULL,
   n_threads = NULL,
   reorder_levels = FALSE,
   round_to_microsecond = FALSE,
   verbosity = 1L
 ) {
+  if (...length() > 0L) {
+    .refuse_dots(...)
+  }
   if (watch_enter()) {
     on.exit(watch_leave(), add = TRUE)
   }
@@ -2187,12 +2227,15 @@ key_columns <- function(
 #' names. A `calc()` given as `aggregates` alone, a `calc()` after the list, a
 #' value given in place of `by = `, `by` inside the list, a `calc()` given as
 #' `by`, and an entry that is no `calc()` are each refused with the call to
-#' write.
+#' write; an entry after the list is refused before any argument is
+#' evaluated.
 #'
 #' @param x A value of a table.
 #' @param aggregates List of [calc()] values: The entries, each named by the name
 #'   of its column or unnamed; [calcs()] gives one.
-#' @param ... Empty: the arguments after it are passed by their full names.
+#' @param ... Must be empty. Marks the end of the positional parameters:
+#'   every parameter after it is passed by its full name; an entry here is
+#'   refused, naming the parameter to use.
 #' @param by Optional Character: The key columns, by name.
 #' @param n_threads Optional Integer [1, Inf): The threads that the work in Rust may
 #'   use; `NULL` takes the setting `n_threads` ([r8setting()]), the option
@@ -2224,6 +2267,10 @@ r8summarize <- function(
   n_threads = NULL,
   verbosity = 1L
 ) {
+  if (...length() > 0L) {
+    check_calc_after(substitute(list(...)))
+    .refuse_dots(...)
+  }
   if (watch_enter()) {
     on.exit(watch_leave(), add = TRUE)
   }
@@ -2239,15 +2286,7 @@ r8summarize <- function(
     FALSE # sort_names
   )
   on.exit(.Call(.r8_c_leave, mode), add = TRUE)
-  if (...length() > 0L) {
-    check_aggregates(
-      aggregates,
-      list(...),
-      vapply(as.list(substitute(list(...)))[-1L], deparsed_text, "")
-    )
-  } else {
-    check_aggregates(aggregates, list(), character())
-  }
+  check_aggregates(aggregates)
   if (inherits(by, "r8_calc")) {
     r8_fail("by_calc")
   }
@@ -2414,6 +2453,9 @@ summary_table <- function(x, by, first, columns, units, names, types = NULL) {
 #' @param x A value of a table.
 #' @param f A typed function, whose first parameter takes each item, or, for a
 #'   table, a [calc()] whose [each()] selects the columns mapped.
+#' @param ... Must be empty. Marks the end of the positional parameters:
+#'   every parameter after it is passed by its full name; an entry here is
+#'   refused, naming the parameter to use.
 #' @param by Optional Character: The key columns of a table, by name.
 #' @param n_threads Optional Integer [1, Inf): The threads that the work in Rust may
 #'   use; `NULL` takes the setting `n_threads` ([r8setting()]), the option
@@ -2480,6 +2522,7 @@ declare_map <- function(ns) {
     params(
       x,
       f,
+      "*",
       by = arg(type_option(type_vec(type_character())), default = NULL),
       args = arg(type_option(host_class("list")), default = NULL),
       n_threads = arg(
@@ -2853,7 +2896,7 @@ map_progress <- function(
     text <- r8_map_message(phase, c(list(label = label), place, fields))[[
       "text"
     ]]
-    .message(text, "R8::map", phase)
+    .message(text, "R8::map", phase = phase)
   }
   # The size at a report, when the total of the calls is known.
   size_now <- function() {
@@ -3230,6 +3273,7 @@ declare_selections <- function(ns) {
     params(
       x = arg(type_dyn(Table)),
       columns = arg(columns_of = "x"),
+      "*",
       verbosity = arg(
         type_integer(min = 0L, whole_doubles = TRUE),
         default = 1L
@@ -3377,6 +3421,9 @@ r8rename <- function(x, from, to) {
 #' changes nothing.
 #'
 #' @param x A value of a table.
+#' @param ... Must be empty. Marks the end of the positional parameters:
+#'   every parameter after it is passed by its full name; an entry here is
+#'   refused, naming the parameter to use.
 #' @param style Character \{"snake", "camel", "pascal", "upper_snake", "sentence",
 #'   "title"\}: The style: `age_years`, `ageYears`, `AgeYears`, `AGE_YEARS`,
 #'   `Age_years`, or `Age_Years`.
@@ -3396,7 +3443,7 @@ r8rename <- function(x, from, to) {
 #' names(cols) <- c("Age (years)", "% fat", "Gr\u00f6\u00dfe")
 #' r <- do.call(Raven, cols)
 #' r8clean_names(r)
-#' r8clean_names(r, "camel")
+#' r8clean_names(r, style = "camel")
 #' clean <- r8clean_names(r, keep_names = TRUE)
 #' r8columns(clean)[c("name", "source_name")]
 #' # A second version of the data takes the names of the first.
@@ -3406,10 +3453,14 @@ r8rename <- function(x, from, to) {
 #' @export
 r8clean_names <- function(
   x,
+  ...,
   style = "snake",
   keep_names = FALSE,
   like = NULL
 ) {
+  if (...length() > 0L) {
+    .refuse_dots(...)
+  }
   check_table(x)
   check_flag(keep_names, "keep_names")
   like_names <- like_sources <- character()
@@ -3468,6 +3519,9 @@ r8clean_names <- function(
 #'
 #' @param x A value of a table.
 #' @param by Character: The columns, the first foremost, by name.
+#' @param ... Must be empty. Marks the end of the positional parameters:
+#'   every parameter after it is passed by its full name; an entry here is
+#'   refused, naming the parameter to use.
 #' @param descending Optional Character: The columns of `by` that descend.
 #' @param n_threads Optional Integer [1, Inf): The threads that the work in Rust may
 #'   use; `NULL` takes the setting `n_threads` ([r8setting()]), the option
@@ -3481,7 +3535,10 @@ r8clean_names <- function(
 #' r8sort(r, c("site", "age"), descending = "age")
 #'
 #' @export
-r8sort <- function(x, by, descending = NULL, n_threads = NULL) {
+r8sort <- function(x, by, ..., descending = NULL, n_threads = NULL) {
+  if (...length() > 0L) {
+    .refuse_dots(...)
+  }
   check_table(x)
   by <- table_columns_arg(
     x,
@@ -3564,6 +3621,9 @@ table_columns_arg <- function(
 #' as a description is.
 #'
 #' @param x A value of a table.
+#' @param ... Must be empty. Marks the end of the positional parameters:
+#'   every parameter after it is passed by its full name; an entry here is
+#'   refused, naming the parameter to use.
 #' @param unit,description Optional named character: The units, UCUM codes by
 #'   convention, and the descriptions, by the names of columns; `NA` removes one,
 #'   and `NULL` changes none.
@@ -3675,7 +3735,10 @@ facts_in_order <- function(f) {
 # %% r8annotate ----
 #' @rdname r8columns
 #' @export
-r8annotate <- function(x, unit = NULL, description = NULL, of = NULL) {
+r8annotate <- function(x, ..., unit = NULL, description = NULL, of = NULL) {
+  if (...length() > 0L) {
+    .refuse_dots(...)
+  }
   check_table(x)
   # The facts of the extra columns, each in one order of its facts, as
   # tabular_value() gives them.

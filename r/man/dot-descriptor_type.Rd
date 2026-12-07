@@ -4,13 +4,17 @@
 \alias{.descriptor_type}
 \title{The columns that a table's descriptor describes}
 \usage{
-.descriptor_type(descriptor, file, found = NULL, type = NULL)
+.descriptor_type(descriptor, file, ..., found = NULL, type = NULL)
 }
 \arguments{
 \item{descriptor}{Raw, or character: The descriptor, or the text of the key
 \code{r8} of a Parquet file, in base64.}
 
 \item{file}{Character: The file of the cells, as a refusal names it.}
+
+\item{...}{Must be empty. Marks the end of the positional parameters:
+every parameter after it is passed by its full name; an entry here is
+refused, naming the parameter to use.}
 
 \item{found}{Optional character: The \code{.r8h} file, as a refusal names it;
 \code{NULL} for the key \code{r8} of the Parquet file \code{file}.}
@@ -37,7 +41,7 @@ checks against the descriptor.
 \examples{
 x <- R8::Raven(id = 1:3, site = factor(c("a", "b", "a")))
 d <- .descriptor(x, "x.csv")
-.descriptor_type(d[["bytes"]], "x.csv", "x.csv.r8h")[["columns"]]
+.descriptor_type(d[["bytes"]], "x.csv", found = "x.csv.r8h")[["columns"]]
 
 }
 \keyword{internal}

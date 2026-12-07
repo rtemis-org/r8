@@ -4,9 +4,13 @@
 \alias{r8css}
 \title{The stylesheet of R8's html classes mode}
 \usage{
-r8css(theme = NULL, style_element = FALSE)
+r8css(..., theme = NULL, style_element = FALSE)
 }
 \arguments{
+\item{...}{Must be empty. Marks the end of the positional parameters:
+every parameter after it is passed by its full name; an entry here is
+refused, naming the parameter to use.}
+
 \item{theme}{Optional \code{r8_theme} object: The theme; \code{NULL} takes the setting
 \code{theme} (\code{\link[=r8setting]{r8setting()}}).}
 
@@ -30,7 +34,7 @@ Each color is a CSS variable, \verb{--r8-<role>}, which a page can set.
 \examples{
 cat(r8css())
 cat(r8css(
-  r8theme(type_name = list(color = "#0F6A66")),
+  theme = r8theme(type_name = list(color = "#0F6A66")),
   style_element = TRUE
 ))
 }

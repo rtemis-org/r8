@@ -17,7 +17,7 @@ refuses <- function(expr, code) {
 # The value that `bytes` describes, of the cells `columns`, read from the file
 # `x.csv` by its descriptor `x.csv.r8h`; the message of the read checked.
 read_by <- function(bytes, columns, rows = length(columns[[1L]])) {
-  res <- .descriptor_value(bytes, columns, rows, "x.csv", "x.csv.r8h")
+  res <- .descriptor_value(bytes, columns, rows, "x.csv", found = "x.csv.r8h")
   expect_match(res[["message"]], "by its descriptor x.csv.r8h", fixed = TRUE)
   res[["value"]]
 }
@@ -30,7 +30,7 @@ test_that("a raven of every column kind reads by its descriptor identical, from 
   expect_identical(y, x)
   expect_identical(r8hash(y), r8hash(x))
   # The descriptor that `.descriptor_type()` decodes reads the same value.
-  decoded <- .descriptor_type(d[["bytes"]], "x.csv", "x.csv.r8h")[[
+  decoded <- .descriptor_type(d[["bytes"]], "x.csv", found = "x.csv.r8h")[[
     "descriptor"
   ]]
   expect_identical(read_by(decoded, as.list(x), nrow(x)), x)
@@ -41,7 +41,7 @@ test_that("the columns of a descriptor are those that a reader of files declares
   d <- .descriptor_type(
     .descriptor(x, "x.csv")[["bytes"]],
     "x.csv",
-    "x.csv.r8h"
+    found = "x.csv.r8h"
   )
   columns <- d[["columns"]]
   expect_identical(d[["type_name"]], "R8::Raven")
@@ -106,7 +106,14 @@ test_that("cells that differ are refused, by rows, columns, and each column that
   e <- refuses(read_by(bytes, changed), "descriptor_cells")
   expect_match(conditionMessage(e), "the columns `dbl` and `txt`", fixed = TRUE)
   e <- refuses(
-    .descriptor_value(bytes, columns, 3L, "x.csv", "x.csv.r8h", unread = "lgl"),
+    .descriptor_value(
+      bytes,
+      columns,
+      3L,
+      "x.csv",
+      found = "x.csv.r8h",
+      unread = "lgl"
+    ),
     "descriptor_cells"
   )
   expect_match(conditionMessage(e), "in the column `lgl`", fixed = TRUE)
@@ -131,7 +138,7 @@ test_that("a descriptor in the key of a Parquet file is its text in base64, name
   expect_match(conditionMessage(e), "the key `r8` of `x.parquet`", fixed = TRUE)
   expect_identical(
     .descriptor_type(k[["key"]], "x.parquet")[["columns"]],
-    .descriptor_type(bytes, "x.csv", "x.csv.r8h")[["columns"]]
+    .descriptor_type(bytes, "x.csv", found = "x.csv.r8h")[["columns"]]
   )
 })
 
@@ -139,15 +146,17 @@ test_that("a read by a descriptor takes the descriptor's type alone", {
   x <- every_kind()
   bytes <- .descriptor(x, "x.csv")[["bytes"]]
   expect_identical(
-    .descriptor_type(bytes, "x.csv", "x.csv.r8h", type = Raven)[["type_name"]],
+    .descriptor_type(bytes, "x.csv", found = "x.csv.r8h", type = Raven)[[
+      "type_name"
+    ]],
     "R8::Raven"
   )
   e <- refuses(
     .descriptor_type(
       bytes,
       "x.csv",
-      "x.csv.r8h",
-      type = type_table(list(int = type_integer()))
+      found = "x.csv.r8h",
+      type = type_table(columns = list(int = type_integer()))
     ),
     "descriptor_type"
   )
@@ -158,7 +167,7 @@ test_that("a read by a descriptor takes the descriptor's type alone", {
     fixed = TRUE
   )
   refuses(
-    .descriptor_type(bytes, "x.csv", "x.csv.r8h", type = 1),
+    .descriptor_type(bytes, "x.csv", found = "x.csv.r8h", type = 1),
     "not_table_type"
   )
   refuses(.descriptor(data.frame(a = 1), "x.csv"), "not_value")
@@ -269,13 +278,15 @@ test_that("R reads the cells of the corpus by their descriptors as the crate rea
     expect <- case[["expect"]]
     code <- expect[["refused"]]
     if (!is.null(code) && !code %in% cells_codes) {
-      e <- refuses(.descriptor_type(bytes, "x.csv", "x.csv.r8h"), code)
+      e <- refuses(.descriptor_type(bytes, "x.csv", found = "x.csv.r8h"), code)
       expect_s3_class(e, "r8_file_error")
       expect_match(conditionMessage(e), "`x.csv.r8h`", fixed = TRUE)
       refuses(read_by(bytes, columns, nrow(cells)), code)
       next
     }
-    declared <- .descriptor_type(bytes, "x.csv", "x.csv.r8h")[["columns"]]
+    declared <- .descriptor_type(bytes, "x.csv", found = "x.csv.r8h")[[
+      "columns"
+    ]]
     columns <- case_columns(cells, declared)
     if (!is.null(code)) {
       e <- refuses(read_by(bytes, columns, nrow(cells)), code)

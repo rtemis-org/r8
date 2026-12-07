@@ -44,7 +44,7 @@ use crate::name::{MethodName, Name, QualifiedName};
 pub const MAGIC: [u8; 4] = *b"R8D\0";
 
 /// The format version this crate writes.
-pub const FORMAT: u32 = 15;
+pub const FORMAT: u32 = 16;
 
 /// The magic bytes that open a record of a table's metadata.
 pub const TABLE_MAGIC: [u8; 4] = *b"R8M\0";
@@ -1171,6 +1171,7 @@ fn w_trait(w: &mut W, t: &TraitDef) {
             name,
             description,
             params,
+            positional,
             return_type,
             stochastic,
             has_default_impl,
@@ -1182,7 +1183,8 @@ fn w_trait(w: &mut W, t: &TraitDef) {
         w.seq(rules, w_rule);
         w.u8(u8::from(*stochastic)
             | u8::from(*has_default_impl) << 1
-            | u8::from(return_type.is_some()) << 2);
+            | u8::from(return_type.is_some()) << 2
+            | u8::from(positional.is_some()) << 3);
         match return_type {
             Some(ReturnType::SelfType(_)) => w.u8(0),
             Some(ReturnType::Type(t)) => {
@@ -1190,6 +1192,9 @@ fn w_trait(w: &mut W, t: &TraitDef) {
                 w_type(w, t);
             }
             None => {}
+        }
+        if let Some(k) = positional {
+            w.len(*k);
         }
     });
     w.seq(required_fields, |w, f| {
@@ -1216,6 +1221,7 @@ fn w_function(w: &mut W, f: &FunctionDef) {
         name,
         description,
         params,
+        positional,
         return_type,
         rules,
         typed,
@@ -1228,10 +1234,14 @@ fn w_function(w: &mut W, f: &FunctionDef) {
     w.u8(u8::from(*stochastic)
         | u8::from(return_type.is_some()) << 1
         | u8::from(*typed == Typed::Strict) << 2
-        | u8::from(on.is_some()) << 3);
+        | u8::from(on.is_some()) << 3
+        | u8::from(positional.is_some()) << 4);
     w_return(w, return_type);
     if let Some(q) = on {
         w.qn(q);
+    }
+    if let Some(k) = positional {
+        w.len(*k);
     }
     w.seq(rules, w_rule);
 }
@@ -2164,7 +2174,7 @@ fn r_trait(r: &mut R) -> Res<TraitDef> {
             let description = r.str()?.to_owned();
             let params = r.seq(2, r_param)?;
             let rules = r.seq(5, r_rule)?;
-            let f = r.flags(0b111, "method")?;
+            let f = r.flags(0b1111, "method")?;
             let return_type = if f & 4 != 0 {
                 Some(match r.u8()? {
                     0 => ReturnType::SelfType(SelfMarker::SelfType),
@@ -2174,10 +2184,16 @@ fn r_trait(r: &mut R) -> Res<TraitDef> {
             } else {
                 None
             };
+            let positional = if f & 8 != 0 {
+                Some(r_positional(r)?)
+            } else {
+                None
+            };
             Ok(MethodDef {
                 name,
                 description,
                 params,
+                positional,
                 return_type,
                 stochastic: f & 1 != 0,
                 has_default_impl: f & 2 != 0,
@@ -2198,6 +2214,12 @@ fn r_trait(r: &mut R) -> Res<TraitDef> {
     })
 }
 
+/// The count of a signature's positional parameters, which the check of the
+/// declarations read bounds by its parameters.
+fn r_positional(r: &mut R) -> Res<usize> {
+    usize::try_from(r.uv()?).map_err(|_| RecordError::Varint)
+}
+
 fn r_return(r: &mut R) -> Res<ReturnType> {
     Ok(match r.u8()? {
         0 => ReturnType::SelfType(SelfMarker::SelfType),
@@ -2210,13 +2232,19 @@ fn r_function(r: &mut R) -> Res<FunctionDef> {
     let name = r.name()?;
     let description = r.str()?.to_owned();
     let params = r.seq(2, r_param)?;
-    let f = r.flags(0b1111, "function")?;
+    let f = r.flags(0b1_1111, "function")?;
     let return_type = if f & 2 != 0 { Some(r_return(r)?) } else { None };
     let on = if f & 8 != 0 { Some(r.qn()?) } else { None };
+    let positional = if f & 16 != 0 {
+        Some(r_positional(r)?)
+    } else {
+        None
+    };
     Ok(FunctionDef {
         name,
         description,
         params,
+        positional,
         return_type,
         rules: r.seq(5, r_rule)?,
         typed: if f & 4 != 0 {

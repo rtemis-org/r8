@@ -57,6 +57,9 @@
 #' @param name Character: The function's name, an R8 name, under which it is
 #'   registered.
 #' @param fn Function: The function, whose formals declare the parameters.
+#' @param ... Must be empty. Marks the end of the positional parameters:
+#'   every parameter after it is passed by its full name; an entry here is
+#'   refused, naming the parameter to use.
 #' @param rules List of [rule()]: The rules over the typed parameters. A rule
 #'   that reads only parameters with constant defaults is checked against those
 #'   defaults at the declaration (`default_violates_rule`).
@@ -86,11 +89,15 @@
 new_function <- function(
   name,
   fn,
+  ...,
   rules = list(),
   return_type = NULL,
   description = "",
   typed = "mixed"
 ) {
+  if (...length() > 0L) {
+    .refuse_dots(...)
+  }
   if (!is_name(name)) {
     r8_fail(
       "new_function_function_s_name",
@@ -132,6 +139,7 @@ new_function <- function(
       list()
     }
   )
+  ir[["positional"]] <- p[["positional"]]
   ir[["return_type"]] <- return_type_ir(return_type, self = FALSE)
   ir[["rules"]] <- as_rules(rules)
   if (identical(typed, "strict")) {

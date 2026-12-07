@@ -4,9 +4,13 @@
 \alias{type_factor_open}
 \title{Factor field type of open levels}
 \usage{
-type_factor_open(ordered = FALSE, missing = FALSE)
+type_factor_open(..., ordered = FALSE, missing = FALSE)
 }
 \arguments{
+\item{...}{Must be empty. Marks the end of the positional parameters:
+every parameter after it is passed by its full name; an entry here is
+refused, naming the parameter to use.}
+
 \item{ordered}{Logical: An ordered factor.}
 
 \item{missing}{Logical: If TRUE, admit \code{NA} among the factor's codes.}

@@ -90,6 +90,9 @@ BASE_PACKAGES <- c("base", "stats", "utils", "methods", "graphics", "grDevices")
 #'
 #' @param params The method's parameters, from [params()]; the first is the
 #'   value the method dispatches on.
+#' @param ... Must be empty. Marks the end of the positional parameters:
+#'   every parameter after it is passed by its full name; an entry here is
+#'   refused, naming the parameter to use.
 #' @param description Character: What the method does.
 #' @param default_impl Optional function: The method's default
 #'   implementation, used for a type whose impl does not define the method.
@@ -127,6 +130,7 @@ BASE_PACKAGES <- c("base", "stats", "utils", "methods", "graphics", "grDevices")
 #' @export
 trait_method <- function(
   params,
+  ...,
   description = "",
   default_impl = NULL,
   stochastic = FALSE,
@@ -134,11 +138,14 @@ trait_method <- function(
   return_type = NULL,
   rules = list()
 ) {
+  if (...length() > 0L) {
+    .refuse_dots(...)
+  }
   p <- as_params(params, "trait_method")
   if (!is.null(default_impl)) {
     check_method_formals(
       default_impl,
-      p[["names"]],
+      p[["names"]][!isTRUE(p[["closed"]]) | p[["names"]] != "..."],
       "the default implementation"
     )
   }
@@ -247,9 +254,9 @@ s3_envir <- function(f) {
 # Methods reserved for R8 and its standard traits, with the declaration that
 # defines each for a type.
 RESERVED_METHODS <- c(
-  print = "impl(Print, Type, ...) or implement(print, Type)",
-  format = "impl(Display, Type, ...) or implement(format, Type)",
-  str = "impl(Debug, Type, ...) or implement(str, Type)",
+  print = "impl(Print, target = Type, ...) or implement(print, Type)",
+  format = "impl(Display, target = Type, ...) or implement(format, Type)",
+  str = "impl(Debug, target = Type, ...) or implement(str, Type)",
   `==` = "",
   `$` = "",
   `[[` = "",
@@ -273,13 +280,18 @@ RESERVED_METHODS <- c(
 #' impl's result to the C routine `replaced`, which returns it when it is a
 #' value of the first argument's type.
 #'
-#' @param trait_name Character: The trait's qualified name.
-#' @param method Character: The method name.
 #' A generic with typed parameters passes its frame to the C routine `call`,
 #' which forces and checks them before it finds the impl; one with a return
 #' type passes the impl's result to the C routine `result`, and returns it
 #' invisibly when the impl did. A generic without types calls neither.
 #'
+#' A generic whose `...` marks the end of its positional parameters alone
+#' (`"*"` in `params()`) refuses an entry of `...` in its first statement,
+#' before it evaluates any argument (`.refuse_dots()`), and calls the impl
+#' without `...`.
+#'
+#' @param trait_name Character: The trait's qualified name.
+#' @param method Character: The method name.
 #' @param p An `r8_params`: The parameters.
 #' @param dispatch Character: The dispatched arguments, in formal order.
 #' @param return_type The return type's IR, or `NULL`.
@@ -301,10 +313,14 @@ make_generic <- function(
 ) {
   args <- p[["names"]]
   first <- as.name(args[[1L]])
-  call_args <- lapply(args, function(a) {
+  # A `...` that marks the boundary alone ("*") takes no entry, and the
+  # method receives the other parameters.
+  closed <- isTRUE(p[["closed"]])
+  passed <- if (closed) args[args != "..."] else args
+  call_args <- lapply(passed, function(a) {
     if (a == "...") quote(...) else as.name(a)
   })
-  names(call_args) <- ifelse(args == "...", "", args)
+  names(call_args) <- ifelse(passed == "...", "", passed)
   key <- as.name(paste(trait_name, method, sep = "|"))
   # The generic is enclosed by the environment that calls params(), where its
   # defaults are evaluated, and reaches R8 through R8's namespace, a constant
@@ -358,6 +374,21 @@ make_generic <- function(
       call("if", checked, quote(.r8_v[[1L]]), quote(invisible(.r8_v[[1L]])))
     )
   }
+  if (closed) {
+    # The first statement refuses an entry of `...` before any argument is
+    # evaluated (`.refuse_dots()`).
+    guard <- call(
+      "if",
+      quote(...length() > 0L),
+      as.call(list(at(".refuse_dots"), quote(...)))
+    )
+    rest <- if (is.call(body) && identical(body[[1L]], as.name("{"))) {
+      as.list(body)[-1L]
+    } else {
+      list(body)
+    }
+    body <- as.call(c(list(as.name("{"), guard), rest))
+  }
   check_base_names(p[["env"]], method)
   structure(
     as.function(c(p[["formals"]], body), envir = p[["env"]]),
@@ -404,7 +435,9 @@ GENERIC_BODY_CALLS <- c(
   "[[",
   "{",
   "<-",
-  "if"
+  "if",
+  "...length",
+  ">"
 )
 
 
@@ -948,6 +981,9 @@ value_type_text <- function(x) {
 #' JSON.
 #'
 #' @param name Character: The trait name.
+#' @param ... Must be empty. Marks the end of the positional parameters:
+#'   every parameter after it is passed by its full name; an entry here is
+#'   refused, naming the parameter to use.
 #' @param methods Named list: The methods, `trait_method()` calls; an empty
 #'   list for a trait without methods.
 #' @param description Character: What the trait is.
@@ -977,11 +1013,15 @@ value_type_text <- function(x) {
 #' @export
 new_trait <- function(
   name,
+  ...,
   methods = list(),
   description = "",
   tag = NULL,
   required_fields = list()
 ) {
+  if (...length() > 0L) {
+    .refuse_dots(...)
+  }
   if (!is_name(name)) {
     r8_fail(
       "new_trait_trait_name_is",
@@ -1099,6 +1139,13 @@ build_trait <- function(
           formals = gen_args
         )
       }
+      if (isTRUE(p[["closed"]])) {
+        r8_fail(
+          "trait_s3_boundary",
+          method = m,
+          package = existing[["package"]]
+        )
+      }
     }
     dispatch <- check_dispatch(
       tm[["dispatch"]],
@@ -1136,6 +1183,7 @@ build_trait <- function(
         paste0("/methods/", length(methods_ir), "/params")
       )
     )
+    method_ir[["positional"]] <- p[["positional"]]
     method_ir[["return_type"]] <- tm[["return_type"]]
     method_ir[["rules"]] <- tm[["rules"]]
     if (is.null(existing)) {
@@ -1273,6 +1321,9 @@ register_trait <- function(trait, namespace) {
 #' impl; an impl that another namespace declares is refused.
 #'
 #' @param trait A trait object.
+#' @param ... Must be empty. Marks the end of the positional parameters:
+#'   every parameter after it is passed by its full name; an entry here is
+#'   refused, naming the parameter to use.
 #' @param target For a trait whose methods dispatch on one argument: what the
 #'   trait is implemented for, an R8 type object or a class ([host_class()]).
 #' @param methods Named list: One function per method, or [impl_method()] for
@@ -1290,7 +1341,7 @@ register_trait <- function(trait, namespace) {
 #' op <- options(r8.namespace = "demo")
 #' Describe <- new_trait("Describe", methods = list(describe = trait_method(params(x))))
 #' Point <- new_struct("Point", fields = list(x = type_double(), y = type_double()))
-#' impl(Describe, Point, methods = list(describe = function(x) sprintf("(%g, %g)", x$x, x$y)))
+#' impl(Describe, target = Point, methods = list(describe = function(x) sprintf("(%g, %g)", x$x, x$y)))
 #' describe <- Describe@describe
 #' describe(Point(x = 1, y = 2))
 #' Join <- new_trait("Join", methods = list(
@@ -1304,11 +1355,15 @@ register_trait <- function(trait, namespace) {
 #' @export
 impl <- function(
   trait,
+  ...,
   target = NULL,
   methods = list(),
   tag_value = NULL,
   targets = NULL
 ) {
+  if (...length() > 0L) {
+    .refuse_dots(...)
+  }
   if (!inherits(trait, "r8_trait") || inherits(trait, "r8_generic")) {
     refuse_argument("trait", trait, "trait")
   }
@@ -1357,8 +1412,8 @@ impl <- function(
 #'
 #' In the `methods` of [impl()], a function with the type of the value it
 #' returns, which fits the return type of the trait's method:
-#' `impl(Train, GLMNET, methods = list(train = impl_method(fn, return_type =
-#' GLMNETModel)))`, where `train` is declared with
+#' `impl(Train, target = GLMNET, methods = list(train = impl_method(fn,
+#' return_type = GLMNETModel)))`, where `train` is declared with
 #' `return_type = type_subtype(Model)`. The same type fits; a struct, or
 #' `type_subtype()` of it, fits `type_subtype()` of a struct it extends; a type with an
 #' impl of the trait fits `type_dyn()` of it; and `T` or `type_option(T)` fits
@@ -1382,7 +1437,7 @@ impl <- function(
 #' Train <- new_trait("Train", methods = list(
 #'   train = trait_method(params(spec, y), return_type = type_subtype(Model))
 #' ))
-#' impl(Train, Linear, methods = list(
+#' impl(Train, target = Linear, methods = list(
 #'   train = impl_method(
 #'     function(spec, y) LinearModel(rss = sum((y - mean(y))^2)),
 #'     return_type = LinearModel
@@ -1486,8 +1541,9 @@ impl_declare <- function(
     adopted <- host_methods(t, host_key_class(positions[[1L]]), fns)
   }
   for (m in names(fns)) {
-    params_ir <- methods_ir[[match(m, declared)]][["params"]]
-    params <- param_names(params_ir)
+    method_ir <- methods_ir[[match(m, declared)]]
+    params_ir <- method_ir[["params"]]
+    params <- method_formal_names(method_ir)
     label <- if (isTRUE(trait_ir(t)[["generic"]])) {
       m
     } else {
@@ -1503,7 +1559,12 @@ impl_declare <- function(
         function(p) is.list(p) && !is.null(p[["type"]]),
         NA
       )
-      check_method_defaults(fns[[m]], params, label, params[typed])
+      check_method_defaults(
+        fns[[m]],
+        params,
+        label,
+        param_names(params_ir)[typed]
+      )
     }
   }
   for (m in declared) {
@@ -1678,7 +1739,7 @@ register_method <- function(t, m, key, fn) {
 # %% check_s4_class ----
 #' Check that a package defines an S4 class
 #'
-#' Checks `host_class(class, package, system = "s4")` when the package's
+#' Checks `host_class(class, package = , system = "s4")` when the package's
 #' namespace is loaded: at the impl's declaration, and in `r8register()`
 #' at the declaring package's load.
 #'

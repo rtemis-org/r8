@@ -6,6 +6,7 @@
 \usage{
 r8set_types(
   x,
+  ...,
   types = NULL,
   infer_types = "none",
   na_strings = c("", "NA"),
@@ -24,6 +25,10 @@ r8set_types(
 \item{x}{A value of \code{type_dyn(R8::Tabular)}: a data frame, an R8 table, or an object
 of another class that implements \link[R8:Tabular]{R8::Tabular}. \code{do.call(R8::Raven, x)} makes a
 table of a named list of columns.}
+
+\item{...}{Must be empty. Marks the end of the positional parameters:
+every parameter after it is passed by its full name; an entry here is
+refused, naming the parameter to use.}
 
 \item{types}{Optional named list: The types of columns, by name, as
 \code{columns} of \code{\link[R8:new_table_type]{R8::new_table_type()}} takes them, or \verb{$types} of \code{\link[=r8infer]{r8infer()}}:
@@ -63,7 +68,7 @@ does not read is an error that lists each text, with the call that completes it.
 raw <- data.frame(id = c("1", "2", "3"), glucose = c("5.4", "pending", "6.1"))
 r8set_types(
   raw,
-  list(id = R8::type_integer(), glucose = R8::type_option(R8::type_double())),
+  types = list(id = R8::type_integer(), glucose = R8::type_option(R8::type_double())),
   na_strings_in = list(glucose = "pending")
 )
 

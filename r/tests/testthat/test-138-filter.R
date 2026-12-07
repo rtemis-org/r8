@@ -10,10 +10,10 @@ refuses <- function(expr, code) {
 }
 
 # A table of the namespace of this file.
-declared <- function(...) {
+declared <- function(name, columns, ...) {
   op <- options(r8.namespace = "filters")
   on.exit(options(op))
-  new_table_type(...)
+  new_table_type(name, columns = columns, ...)
 }
 
 # The rows of `x` that `rule` keeps, by a column of their numbers.
@@ -253,7 +253,7 @@ test_that("names of columns are whole, and `$` makes a path", {
       "filters",
       new_struct(
         "P",
-        list(kernel = type_json()),
+        fields = list(kernel = type_json()),
         rules = list(rule(kernel.gamma > 1))
       )
     ),

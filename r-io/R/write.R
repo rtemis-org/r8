@@ -44,6 +44,9 @@
 #'
 #' @param x A value of a table, or a data frame with columns that a table takes.
 #' @param file Character: The file, which is replaced where it exists.
+#' @param ... Must be empty. Marks the end of the positional parameters:
+#'   every parameter after it is passed by its full name; an entry here is
+#'   refused, naming the parameter to use.
 #' @param format Optional character \{"csv", "tsv", "parquet"\}: The format; `NULL`
 #'   takes it from the name of the file.
 #' @param delimiter Optional character: The character between two cells of a CSV or
@@ -78,11 +81,15 @@
 r8write_table <- function(
   x,
   file,
+  ...,
   format = NULL,
   delimiter = NULL,
   descriptor = FALSE,
   verbosity = 1L
 ) {
+  if (...length() > 0L) {
+    R8::.refuse_dots(...)
+  }
   verbosity <- check_verbosity(verbosity)
   if (!isTRUE(descriptor) && !isFALSE(descriptor)) {
     descriptor <- R8::.argument_value(

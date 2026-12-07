@@ -75,14 +75,14 @@ conformance_r_types <- function() {
     )
     impl(
       Display,
-      Probe,
+      target = Probe,
       methods = list(format = function(x, ...) {
         sprintf("Probe %s (%d)", x$label, x$count)
       })
     )
     impl(
       PartialOrd,
-      Probe,
+      target = Probe,
       methods = list(partial_cmp = function(x, y) {
         if (!inherits(y, "conf::Probe")) {
           return(NA_integer_)
@@ -92,7 +92,7 @@ conformance_r_types <- function() {
     )
     impl(
       Shape,
-      Probe,
+      target = Probe,
       methods = list(dim = function(x) c(length(x$index), 2L))
     )
     Every <- new_struct(
@@ -101,8 +101,8 @@ conformance_r_types <- function() {
         level = type_factor(levels = c("lo", "hi")),
         day = type_date(),
         at = type_posixct(zone = "UTC"),
-        m = type_matrix(type_double()),
-        tb = type_table(list(id = type_character())),
+        m = type_matrix(type = type_double()),
+        tb = type_table(columns = list(id = type_character())),
         map = type_btree_map(type_double()),
         doc = type_json()
       )

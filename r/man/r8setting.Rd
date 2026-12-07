@@ -4,9 +4,13 @@
 \alias{r8setting}
 \title{R8's settings}
 \usage{
-r8setting(key = NULL, verbosity = 1L)
+r8setting(..., key = NULL, verbosity = 1L)
 }
 \arguments{
+\item{...}{Must be empty. Marks the end of the positional parameters:
+every parameter after it is passed by its full name; an entry here is
+refused, naming the parameter to use.}
+
 \item{key}{Optional character: The key of a setting, \code{"n_threads"},
 \code{"table_style"}, \code{"html_style"}, \code{"theme"}, or \code{"output_type"}; \code{NULL} for
 the table of every setting.}
@@ -54,15 +58,15 @@ R.app and Rgui, and \code{"plain"} otherwise.
 A value of an option or of the environment variable that is not of the
 setting's type is refused at the call that reads it.
 
-\code{r8setting(key)} returns the value that a call takes at that moment, and says
-where it comes from in a message of the class \code{r8_setting}: the value, its
+\code{r8setting(key = )} returns the value that a call takes at that moment, and
+says where it comes from in a message of the class \code{r8_setting}: the value, its
 source, the sources in order, and that a function of R8 reads the setting at
 each call. \code{r8setting()} returns a table of every setting.
 }
 \examples{
-r8setting("n_threads")
+r8setting(key = "n_threads")
 op <- options(r8.table_style = "grid")
-r8setting("table_style")
+r8setting(key = "table_style")
 options(op)
 r8setting()
 }

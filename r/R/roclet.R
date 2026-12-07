@@ -496,7 +496,7 @@ compiled_blocks <- function(blocks, env, base_path) {
       function(m) identical(m[["name"]], method),
       trait_ir(t)[["methods"]]
     )
-    params <- param_names(decl[[1L]][["params"]])
+    params <- method_formal_names(decl[[1L]])
     formals <- stats::setNames(
       rep(list(quote(expr = )), length(params)),
       params

@@ -24,6 +24,9 @@
 #' field type is the short form of `field(type)`.
 #'
 #' @param type An `r8_field_type` or an R8 type: The field's type.
+#' @param ... Must be empty. Marks the end of the positional parameters:
+#'   every parameter after it is passed by its full name; an entry here is
+#'   refused, naming the parameter to use.
 #' @param default Optional: The default value, used when the field is absent.
 #' @param description Character: What the field holds.
 #' @param sensitive Logical: Mask the value in printing, events, errors, and
@@ -49,6 +52,7 @@
 #' @export
 field <- function(
   type,
+  ...,
   default = NULL,
   description = "",
   sensitive = FALSE,
@@ -57,6 +61,9 @@ field <- function(
   context = FALSE,
   extensions = NULL
 ) {
+  if (...length() > 0L) {
+    .refuse_dots(...)
+  }
   declared(r8_field(
     type,
     default,
@@ -114,6 +121,9 @@ calc_call <- function(e, env, arg) {
 #'
 #' @param type An `r8_field_type`: The column's type, a scalar, a factor, or
 #'   `type_option()` of one.
+#' @param ... Must be empty. Marks the end of the positional parameters:
+#'   every parameter after it is passed by its full name; an entry here is
+#'   refused, naming the parameter to use.
 #' @param default Optional: The default value.
 #' @param description Character: What the column holds.
 #' @param sensitive Logical: Mask the values in printing, events, errors,
@@ -128,7 +138,7 @@ calc_call <- function(e, env, arg) {
 #' @return An `r8_column`.
 #'
 #' @examples
-#' type_table(list(
+#' type_table(columns = list(
 #'   id = column(type_character(), unique = TRUE),
 #'   note = column(type_option(type_character()), required = FALSE)
 #' ))
@@ -136,6 +146,7 @@ calc_call <- function(e, env, arg) {
 #' @export
 column <- function(
   type,
+  ...,
   default = NULL,
   description = "",
   sensitive = FALSE,
@@ -144,6 +155,9 @@ column <- function(
   required = TRUE,
   extensions = NULL
 ) {
+  if (...length() > 0L) {
+    .refuse_dots(...)
+  }
   f <- declared(r8_field(
     type,
     default,
@@ -667,6 +681,9 @@ copied_parts <- function(x, kind, no_rules, no_open, name) {
 #' console belong to the option `r8.namespace`, `"global"` by default.
 #'
 #' @param name Character: The type name, an R8 name such as `"Svm"`.
+#' @param ... Must be empty. Marks the end of the positional parameters:
+#'   every parameter after it is passed by its full name; an entry here is
+#'   refused, naming the parameter to use.
 #' @param fields Named list, or a struct type: The fields, `field(...)` calls or
 #'   bare field types; or a struct type, whose fields these are, with `rules`
 #'   stated in the call where it holds rules.
@@ -737,6 +754,7 @@ copied_parts <- function(x, kind, no_rules, no_open, name) {
 #' @export
 new_struct <- function(
   name,
+  ...,
   fields = list(),
   description = "",
   version = 1L,
@@ -745,6 +763,9 @@ new_struct <- function(
   defaults = list(),
   storage = c("r", "rust")
 ) {
+  if (...length() > 0L) {
+    .refuse_dots(...)
+  }
   rust_stored <- identical(match.arg(storage), "rust")
   if (!is_name(name)) {
     r8_fail(
@@ -831,6 +852,9 @@ stale_warning <- function(qname, stale) {
 #' A unit variant has no fields; a struct variant has named fields; a newtype
 #' variant holds one value of a struct, `variant(of = GRanges)`.
 #'
+#' @param ... Must be empty. Marks the end of the positional parameters:
+#'   every parameter after it is passed by its full name; an entry here is
+#'   refused, naming the parameter to use.
 #' @param fields Named list: The fields of a struct variant.
 #' @param description Character: What the variant is.
 #' @param rules List of [rule()]: The rules over the variant's fields.
@@ -845,11 +869,15 @@ stale_warning <- function(qname, stale) {
 #'
 #' @export
 variant <- function(
+  ...,
   fields = list(),
   description = "",
   rules = list(),
   of = NULL
 ) {
+  if (...length() > 0L) {
+    .refuse_dots(...)
+  }
   check_members(fields, "fields", "a variant")
   rules <- as_rules(rules)
   problem <- r8_variant_problem(
@@ -882,6 +910,9 @@ variant <- function(
 #' "Changing a type that other packages use" of [new_struct()].
 #'
 #' @param name Character: The type name.
+#' @param ... Must be empty. Marks the end of the positional parameters:
+#'   every parameter after it is passed by its full name; an entry here is
+#'   refused, naming the parameter to use.
 #' @param variants Named list: The variants, `variant()` calls.
 #' @param description Character: What the type is.
 #' @param tag Character: The member of an object variant's JSON form that
@@ -909,12 +940,16 @@ variant <- function(
 #' @export
 new_enum <- function(
   name,
+  ...,
   variants = list(),
   description = "",
   tag = "type",
   version = 1L,
   storage = c("r", "rust")
 ) {
+  if (...length() > 0L) {
+    .refuse_dots(...)
+  }
   rust_stored <- identical(match.arg(storage), "rust")
   if (!is_name(name)) {
     r8_fail(

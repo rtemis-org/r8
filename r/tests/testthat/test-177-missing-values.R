@@ -37,8 +37,8 @@ missing_types <- function(ns) {
       "Grid",
       fields = list(
         by_site = type_btree_map(type_option(type_double())),
-        cells = type_matrix(type_option(type_double())),
-        strict = type_option(type_matrix(type_double()))
+        cells = type_matrix(type = type_option(type_double())),
+        strict = type_option(type_matrix(type = type_double()))
       )
     )
     Strict <- new_struct(

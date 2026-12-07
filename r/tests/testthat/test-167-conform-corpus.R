@@ -33,10 +33,12 @@ conform_type <- function(t) {
     btree_map = type_btree_map(conform_type(t[["value"]])),
     index_map = type_index_map(conform_type(t[["value"]])),
     json = type_json(),
-    table = type_table(stats::setNames(
-      lapply(t[["columns"]], function(c) conform_type(c[["type"]])),
-      vapply(t[["columns"]], `[[`, "", "name")
-    )),
+    table = type_table(
+      columns = stats::setNames(
+        lapply(t[["columns"]], function(c) conform_type(c[["type"]])),
+        vapply(t[["columns"]], `[[`, "", "name")
+      )
+    ),
     stop("the runner of `conform` has no type of the kind ", t[["kind"]])
   )
 }

@@ -21,7 +21,7 @@ test_that("Display and Debug give text, with defaults for every value", {
     "demo",
     impl(
       Display,
-      Money,
+      target = Money,
       methods = list(format = function(x, ...) sprintf("$%.2f", x$cents / 100))
     )
   )
@@ -39,7 +39,7 @@ test_that("PartialOrd orders values; without it, ordering is an error", {
     "demo",
     impl(
       PartialOrd,
-      Money,
+      target = Money,
       methods = list(partial_cmp = function(x, y) sign(x$cents - y$cents))
     )
   )
@@ -54,7 +54,7 @@ test_that("PartialOrd's result is -1L, 0L, 1L, or NA, and NA orders nothing", {
     Score <- new_struct("Score", fields = list(v = type_double(nan = TRUE)))
     impl(
       PartialOrd,
-      Score,
+      target = Score,
       methods = list(partial_cmp = function(x, y) {
         if (is.nan(x$v) || is.nan(y$v)) {
           NA_integer_
@@ -70,12 +70,16 @@ test_that("PartialOrd's result is -1L, 0L, 1L, or NA, and NA orders nothing", {
     expect_false(a >= n)
     expect_false(n == a)
     Bad <- new_struct("Bad", fields = list(v = type_double()))
-    impl(PartialOrd, Bad, methods = list(partial_cmp = function(x, y) "a"))
+    impl(
+      PartialOrd,
+      target = Bad,
+      methods = list(partial_cmp = function(x, y) "a")
+    )
     expect_error(Bad(v = 1) < Bad(v = 2), class = "r8_error_partial_cmp_result")
     Far <- new_struct("Far", fields = list(v = type_double()))
     impl(
       PartialOrd,
-      Far,
+      target = Far,
       methods = list(partial_cmp = function(x, y) x$v - y$v)
     )
     expect_error(Far(v = 1) < Far(v = 5), class = "r8_error_partial_cmp_result")
@@ -89,7 +93,7 @@ test_that("Shape reports dimensions, which nrow() and ncol() follow", {
   )
   declare_in(
     "demo",
-    impl(Shape, Grid, methods = list(dim = function(x) c(x$r, x$c)))
+    impl(Shape, target = Grid, methods = list(dim = function(x) c(x$r, x$c)))
   )
   g <- Grid(r = 3L, c = 4L)
   expect_identical(dim(g), c(3L, 4L))
@@ -103,7 +107,7 @@ test_that("From converts through r8convert(), Type@from(), and r8converter()", {
     "demo",
     impl(
       From(type_vec(type_double())),
-      Money,
+      target = Money,
       methods = list(from = function(x) {
         Money(cents = as.integer(round(x * 100)))
       })
@@ -113,7 +117,7 @@ test_that("From converts through r8convert(), Type@from(), and r8converter()", {
     "demo",
     impl(
       From(type_vec(type_integer())),
-      Money,
+      target = Money,
       methods = list(from = function(x) Money(cents = x * 100L))
     )
   )
@@ -121,7 +125,7 @@ test_that("From converts through r8convert(), Type@from(), and r8converter()", {
     "demo",
     impl(
       From(type_character()),
-      Money,
+      target = Money,
       methods = list(from = function(x) {
         Money(cents = as.integer(sub("c$", "", x)))
       })
@@ -212,7 +216,7 @@ test_that("a From impl of an ancestor converts a descendant, which it receives u
     expect_identical(as_target(Range(lo = 1, hi = 2))$what, "cv2::Range")
     impl(
       From(type_character()),
-      Range,
+      target = Range,
       methods = list(from = function(x) Range(lo = 0, hi = 1))
     )
     expect_error(r8convert("a", Window), class = "r8_error_no_from_impl")
@@ -231,7 +235,11 @@ test_that("a From impl names its source by type object and follows the orphan ru
   expect_error(
     declare_in(
       "cv3",
-      impl(From("cv3::Rnage"), Target, methods = list(from = function(x) x))
+      impl(
+        From("cv3::Rnage"),
+        target = Target,
+        methods = list(from = function(x) x)
+      )
     ),
     class = "r8_error_host_class_written_as_type"
   )
@@ -243,7 +251,7 @@ test_that("a From impl names its source by type object and follows the orphan ru
     "cv4",
     impl(
       From(Local),
-      Target,
+      target = Target,
       methods = list(from = function(x) Target(n = x$n))
     )
   ))
@@ -253,7 +261,7 @@ test_that("a From impl names its source by type object and follows the orphan ru
       "cv5",
       impl(
         From(type_character()),
-        Target,
+        target = Target,
         methods = list(from = function(x) Target(n = 1))
       )
     ),

@@ -291,7 +291,7 @@ test_that("a table column keeps its zone, and rbind() refuses another", {
   Visits <- declare_in("tz10", {
     new_table_type(
       "Visits",
-      list(
+      columns = list(
         at = type_posixct(zone = "Asia/Tokyo"),
         seen = type_posixct_open()
       )

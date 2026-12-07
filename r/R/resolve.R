@@ -28,6 +28,9 @@ pending_fields <- function(x) {
 #' `context` stays absent.
 #'
 #' @param x An R8 struct value.
+#' @param ... Must be empty. Marks the end of the positional parameters:
+#'   every parameter after it is passed by its full name; an entry here is
+#'   refused, naming the parameter to use.
 #' @param context Named list: Values of context fields, by name.
 #' @param verbosity Integer [0, Inf): 0 writes no message and signals none, 1
 #'   the summary of the changes that the call makes to the values given,
@@ -45,7 +48,10 @@ pending_fields <- function(x) {
 #' options(op)
 #'
 #' @export
-r8resolve <- function(x, context = list(), verbosity = 1L) {
+r8resolve <- function(x, ..., context = list(), verbosity = 1L) {
+  if (...length() > 0L) {
+    .refuse_dots(...)
+  }
   if (!is_value(x) || !is.null(value_variant(x))) {
     refuse_argument("x", x, "struct_value")
   }

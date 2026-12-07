@@ -258,7 +258,7 @@ test_that("a method has the generic's parameters, and adds its own only after ..
       methods = list(size = trait_method(params(x)))
     )
     expect_error(
-      impl(Size, GBM, methods = list(size = function(x, ...) 1L)),
+      impl(Size, target = GBM, methods = list(size = function(x, ...) 1L)),
       class = "r8_error_method_formals"
     )
     expect_error(
@@ -317,7 +317,7 @@ test_that("the text of a generic is styled in every output type and wraps at the
     format(r8map)[1:2],
     c(
       "<r8 generic R8::r8map>",
-      "r8map(x, f, by = NULL, args = NULL, n_threads = NULL, verbosity = 1L)"
+      "r8map(x, f, ..., by = NULL, args = NULL, n_threads = NULL, verbosity = 1L)"
     )
   )
   declare_in("genwrap", {

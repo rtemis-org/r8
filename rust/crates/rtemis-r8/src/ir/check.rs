@@ -2,7 +2,7 @@
 //!
 //! [`check_document`] reports every problem a document holds on its own:
 //! names, duplicates, versions, and the shape of each field type. Checks that
-//! need other documents (an impl's trait, the fields of `type_table(S)`, the
+//! need other documents (an impl's trait, the fields of `type_table(of = S)`, the
 //! tag members of the traits a type implements) run when the registry holds
 //! every declaration, and the rule dialect is checked in M1.
 
@@ -731,6 +731,20 @@ impl Checker<'_> {
             }
         }
         self.columns_of(&m.params, path);
+        self.positional(&m.params, m.positional, path);
+        if let Some(k) = m.positional {
+            for i in m.dispatched().into_iter().filter(|&i| i >= k) {
+                self.report(
+                    "dispatch_keyword",
+                    &format!("{path}/params/{i}"),
+                    format!(
+                        "method `{}` dispatches on `{}`, which follows its {k} positional parameters; a dispatched parameter is positional",
+                        m.name,
+                        m.params[i].name()
+                    ),
+                );
+            }
+        }
         let marked: Vec<usize> = (0..m.params.len())
             .filter(|&i| m.params[i].is_dispatch())
             .collect();
@@ -799,6 +813,36 @@ impl Checker<'_> {
         if !m.rules.is_empty() {
             let scope = m.rule_scope();
             self.rules(&m.rules, &scope, false, &format!("{path}/rules"));
+        }
+    }
+
+    /// The place of `...`, last among a signature's parameters
+    /// (`dots_last`), and the count of its positional parameters, below the
+    /// count of its parameters other than `...` (`positional_count`), so that
+    /// at least one parameter matches an argument by its name alone.
+    /// spec: R8/class-system#keyword-only-parameters
+    fn positional(&mut self, params: &[ParamDef], positional: Option<usize>, path: &str) {
+        let last = params.len().saturating_sub(1);
+        for (i, p) in params.iter().enumerate() {
+            if p.name() == "..." && i != last {
+                self.report(
+                    "dots_last",
+                    &format!("{path}/params/{i}"),
+                    "`...` is the last parameter; `positional` counts the parameters that an argument matches by position".to_string(),
+                );
+            }
+        }
+        if let Some(k) = positional {
+            let named = params.iter().filter(|p| p.name() != "...").count();
+            if k >= named {
+                self.report(
+                    "positional_count",
+                    &format!("{path}/positional"),
+                    format!(
+                        "`positional` is {k}, and counts fewer than the {named} parameters other than `...`; it is absent where every parameter is positional"
+                    ),
+                );
+            }
         }
     }
 
@@ -1214,6 +1258,7 @@ impl Checker<'_> {
             }
         }
         self.columns_of(&f.params, &path);
+        self.positional(&f.params, f.positional, &path);
         match &f.return_type {
             Some(ReturnType::SelfType(_)) => self.report(
                 "return_type_self",

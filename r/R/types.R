@@ -99,6 +99,9 @@ type_logical <- function() {
 #' writes as `10` rather than `10L`. `-0` is stored as `0L`, and `NA_real_` as
 #' `NA_integer_` where the type admits a missing value.
 #'
+#' @param ... Must be empty. Marks the end of the positional parameters:
+#'   every parameter after it is passed by its full name; an entry here is
+#'   refused, naming the parameter to use.
 #' @param min Optional Integer: Smallest admitted value; `NULL` for no lower
 #'   bound.
 #' @param max Optional Integer: Largest admitted value; `NULL` for no upper
@@ -121,6 +124,7 @@ type_logical <- function() {
 #'
 #' @export
 type_integer <- function(
+  ...,
   min = NULL,
   max = NULL,
   exclusive_min = NULL,
@@ -128,6 +132,9 @@ type_integer <- function(
   values = NULL,
   whole_doubles = FALSE
 ) {
+  if (...length() > 0L) {
+    .refuse_dots(...)
+  }
   declared(r8_ft_integer(
     min,
     max,
@@ -157,6 +164,9 @@ type_integer <- function(
 #' A calculation on a value's field is R's and has no type. Its result is checked
 #' where it enters a field, a column, an argument, or a result that declares one.
 #'
+#' @param ... Must be empty. Marks the end of the positional parameters:
+#'   every parameter after it is passed by its full name; an entry here is
+#'   refused, naming the parameter to use.
 #' @param min Optional Numeric: Smallest admitted value; `NULL` for no lower
 #'   bound.
 #' @param max Optional Numeric: Largest admitted value; `NULL` for no upper
@@ -181,6 +191,7 @@ type_integer <- function(
 #'
 #' @export
 type_double <- function(
+  ...,
   min = NULL,
   max = NULL,
   exclusive_min = NULL,
@@ -190,6 +201,9 @@ type_double <- function(
   values = NULL,
   integers = FALSE
 ) {
+  if (...length() > 0L) {
+    .refuse_dots(...)
+  }
   declared(r8_ft_double(
     min,
     max,
@@ -210,6 +224,9 @@ type_double <- function(
 #' are scalars: `type_vec(type_character())` declares a vector of strings, and
 #' `type_option(type_character())` admits the missing value, `NA_character_`.
 #'
+#' @param ... Must be empty. Marks the end of the positional parameters:
+#'   every parameter after it is passed by its full name; an entry here is
+#'   refused, naming the parameter to use.
 #' @param pattern Optional Character: A regular expression in Rust `regex`
 #'   syntax that the string matches; `NULL` for any string.
 #' @param values Optional Character: The admitted values.
@@ -220,7 +237,10 @@ type_double <- function(
 #' type_character(values = c("gaussian", "binomial"))
 #'
 #' @export
-type_character <- function(pattern = NULL, values = NULL) {
+type_character <- function(..., pattern = NULL, values = NULL) {
+  if (...length() > 0L) {
+    .refuse_dots(...)
+  }
   declared(r8_ft_character(pattern, values))
 } # /R8::type_character
 
@@ -292,6 +312,9 @@ type_date <- function() {
 #' message. The rounding is lossy: the stored value differs from the given one
 #' by up to half a microsecond, which `==` detects.
 #'
+#' @param ... Must be empty. Marks the end of the positional parameters:
+#'   every parameter after it is passed by its full name; an entry here is
+#'   refused, naming the parameter to use.
 #' @param zone Optional Character: A name of the IANA time zone database;
 #'   `NULL` for an unset zone.
 #' @param round_to_microsecond Logical: If TRUE, a date-time below the
@@ -309,7 +332,10 @@ type_date <- function() {
 #' try(type_posixct(zone = "Asia/Tokio"))
 #'
 #' @export
-type_posixct <- function(zone = NULL, round_to_microsecond = FALSE) {
+type_posixct <- function(..., zone = NULL, round_to_microsecond = FALSE) {
+  if (...length() > 0L) {
+    .refuse_dots(...)
+  }
   declared(r8_ft_posixct(zone, round_to_microsecond))
 } # /R8::type_posixct
 
@@ -327,6 +353,9 @@ type_posixct <- function(zone = NULL, round_to_microsecond = FALSE) {
 #' two zones is refused (`zones_differ`). In a dispatched position, a
 #' date-time type of any zone names the class `POSIXct`.
 #'
+#' @param ... Must be empty. Marks the end of the positional parameters:
+#'   every parameter after it is passed by its full name; an entry here is
+#'   refused, naming the parameter to use.
 #' @param round_to_microsecond Logical: If TRUE, a date-time below the
 #'   microsecond is rounded to the nearest microsecond without a message, as
 #'   for [type_posixct()].
@@ -339,7 +368,10 @@ type_posixct <- function(zone = NULL, round_to_microsecond = FALSE) {
 #' type_posixct_open()
 #'
 #' @export
-type_posixct_open <- function(round_to_microsecond = FALSE) {
+type_posixct_open <- function(..., round_to_microsecond = FALSE) {
+  if (...length() > 0L) {
+    .refuse_dots(...)
+  }
   declared(r8_ft_posixct_open(round_to_microsecond))
 } # /R8::type_posixct_open
 
@@ -390,6 +422,9 @@ type_civil_datetime <- function() {
 #' `missing = TRUE` (`column_factor_missing`).
 #'
 #' @param levels Character: The levels, in order.
+#' @param ... Must be empty. Marks the end of the positional parameters:
+#'   every parameter after it is passed by its full name; an entry here is
+#'   refused, naming the parameter to use.
 #' @param ordered Logical: An ordered factor.
 #' @param missing Logical: If TRUE, admit `NA` among the factor's codes.
 #'
@@ -402,7 +437,10 @@ type_civil_datetime <- function() {
 #' try(type_factor())
 #'
 #' @export
-type_factor <- function(levels, ordered = FALSE, missing = FALSE) {
+type_factor <- function(levels, ..., ordered = FALSE, missing = FALSE) {
+  if (...length() > 0L) {
+    .refuse_dots(...)
+  }
   if (base::missing(levels)) {
     levels <- NULL
   }
@@ -428,6 +466,9 @@ type_factor <- function(levels, ordered = FALSE, missing = FALSE) {
 #' parameter of `type_factor_open(missing = TRUE)` takes the cells of any
 #' factor column with missing cells.
 #'
+#' @param ... Must be empty. Marks the end of the positional parameters:
+#'   every parameter after it is passed by its full name; an entry here is
+#'   refused, naming the parameter to use.
 #' @param ordered Logical: An ordered factor.
 #' @param missing Logical: If TRUE, admit `NA` among the factor's codes.
 #'
@@ -449,7 +490,10 @@ type_factor <- function(levels, ordered = FALSE, missing = FALSE) {
 #' options(op)
 #'
 #' @export
-type_factor_open <- function(ordered = FALSE, missing = FALSE) {
+type_factor_open <- function(..., ordered = FALSE, missing = FALSE) {
+  if (...length() > 0L) {
+    .refuse_dots(...)
+  }
   declared(r8_ft_factor_open(ordered, missing))
 } # /R8::type_factor_open
 
@@ -494,7 +538,7 @@ type_json <- function() {
 #' op <- options(r8.namespace = "demo")
 #' Planar <- new_trait("Planar", methods = list(area = trait_method(params(x))))
 #' Square <- new_struct("Square", fields = list(side = type_double()))
-#' impl(Planar, Square, methods = list(area = function(x) x$side^2))
+#' impl(Planar, target = Square, methods = list(area = function(x) x$side^2))
 #' Drawing <- new_struct("Drawing", fields = list(shape = type_dyn(Planar)))
 #' Drawing(shape = Square(side = 2))
 #' options(op)
@@ -587,6 +631,9 @@ type_subtype <- function(struct) {
 #' doubles. `type_vec(type_option(T))` admits `NA` elements.
 #'
 #' @param type An `r8_field_type` or an R8 type: The element type.
+#' @param ... Must be empty. Marks the end of the positional parameters:
+#'   every parameter after it is passed by its full name; an entry here is
+#'   refused, naming the parameter to use.
 #' @param min_length Optional Integer: Fewest elements; `NULL` for no fewest.
 #' @param max_length Optional Integer: Most elements; `NULL` for no most.
 #' @param unique Logical: Elements are distinct.
@@ -599,10 +646,14 @@ type_subtype <- function(struct) {
 #' @export
 type_vec <- function(
   type,
+  ...,
   min_length = NULL,
   max_length = NULL,
   unique = FALSE
 ) {
+  if (...length() > 0L) {
+    .refuse_dots(...)
+  }
   declared(r8_ft_vec(type, min_length, max_length, unique))
 } # /R8::type_vec
 
@@ -698,6 +749,9 @@ type_r_date <- function() {
 #' characters above U+FFFF with characters from U+E000 to U+FFFF.
 #'
 #' @param type An `r8_field_type` or an R8 type: The value type.
+#' @param ... Must be empty. Marks the end of the positional parameters:
+#'   every parameter after it is passed by its full name; an entry here is
+#'   refused, naming the parameter to use.
 #' @param keys Optional `r8_field_type`: A `type_character()` constraining
 #'   the keys.
 #'
@@ -707,7 +761,10 @@ type_r_date <- function() {
 #' type_btree_map(type_integer())
 #'
 #' @export
-type_btree_map <- function(type, keys = NULL) {
+type_btree_map <- function(type, ..., keys = NULL) {
+  if (...length() > 0L) {
+    .refuse_dots(...)
+  }
   declared(r8_ft_map(type, keys, FALSE))
 } # /R8::type_btree_map
 
@@ -720,6 +777,9 @@ type_btree_map <- function(type, keys = NULL) {
 #' of the value, its equality, and its hash.
 #'
 #' @param type An `r8_field_type` or an R8 type: The value type.
+#' @param ... Must be empty. Marks the end of the positional parameters:
+#'   every parameter after it is passed by its full name; an entry here is
+#'   refused, naming the parameter to use.
 #' @param keys Optional `r8_field_type`: A `type_character()` constraining
 #'   the keys.
 #'
@@ -729,7 +789,10 @@ type_btree_map <- function(type, keys = NULL) {
 #' type_index_map(type_double())
 #'
 #' @export
-type_index_map <- function(type, keys = NULL) {
+type_index_map <- function(type, ..., keys = NULL) {
+  if (...length() > 0L) {
+    .refuse_dots(...)
+  }
   declared(r8_ft_map(type, keys, TRUE))
 } # /R8::type_index_map
 
@@ -742,6 +805,9 @@ type_index_map <- function(type, keys = NULL) {
 #' type. Without arguments, a matrix of any element, which a dispatched
 #' position of [implement()] takes, after a matrix of one element type.
 #'
+#' @param ... Must be empty. Marks the end of the positional parameters:
+#'   every parameter after it is passed by its full name; an entry here is
+#'   refused, naming the parameter to use.
 #' @param type An `r8_field_type` of a scalar type, or `type_option()` of one for
 #'   missing cells; `NULL` for any element, in a dispatched position.
 #' @param nrow Optional Integer: The number of rows; `NULL` for any number.
@@ -752,11 +818,14 @@ type_index_map <- function(type, keys = NULL) {
 #' @return An `r8_field_type`.
 #'
 #' @examples
-#' type_matrix(type_option(type_double()), nrow = 2L)
+#' type_matrix(type = type_option(type_double()), nrow = 2L)
 #' type_matrix()
 #'
 #' @export
-type_matrix <- function(type = NULL, nrow = NULL, ncol = NULL, of = NULL) {
+type_matrix <- function(..., type = NULL, nrow = NULL, ncol = NULL, of = NULL) {
+  if (...length() > 0L) {
+    .refuse_dots(...)
+  }
   if (is.null(type) && is.null(nrow) && is.null(ncol) && is.null(of)) {
     return(structure(list(kind = "matrix"), class = "r8_field_type"))
   }
@@ -815,6 +884,9 @@ struct_columns <- function(kind, of, fn, alone) {
 #' arguments, an array of any element, which a dispatched position of
 #' [implement()] takes, after an array of one element type.
 #'
+#' @param ... Must be empty. Marks the end of the positional parameters:
+#'   every parameter after it is passed by its full name; an entry here is
+#'   refused, naming the parameter to use.
 #' @param type An `r8_field_type` of a scalar type, or `type_option()` of one;
 #'   `NULL` for any element, in a dispatched position.
 #' @param dim Optional Integer: The dimensions.
@@ -822,10 +894,13 @@ struct_columns <- function(kind, of, fn, alone) {
 #' @return An `r8_field_type`.
 #'
 #' @examples
-#' type_array(type_integer(), dim = c(2L, 3L, 4L))
+#' type_array(type = type_integer(), dim = c(2L, 3L, 4L))
 #'
 #' @export
-type_array <- function(type = NULL, dim = NULL) {
+type_array <- function(..., type = NULL, dim = NULL) {
+  if (...length() > 0L) {
+    .refuse_dots(...)
+  }
   if (is.null(type) && is.null(dim)) {
     return(structure(list(kind = "array"), class = "r8_field_type"))
   }
@@ -839,6 +914,9 @@ type_array <- function(type = NULL, dim = NULL) {
 #' A matrix in compressed sparse column form, a `dgCMatrix` (package Matrix)
 #' in R.
 #'
+#' @param ... Must be empty. Marks the end of the positional parameters:
+#'   every parameter after it is passed by its full name; an entry here is
+#'   refused, naming the parameter to use.
 #' @param type An `r8_field_type`: `type_double()` or `type_logical()`.
 #' @param nrow Optional Integer: The number of rows; `NULL` for any number.
 #' @param ncol Optional Integer: The number of columns; `NULL` for any number.
@@ -849,7 +927,15 @@ type_array <- function(type = NULL, dim = NULL) {
 #' type_sparse_matrix()
 #'
 #' @export
-type_sparse_matrix <- function(type = type_double(), nrow = NULL, ncol = NULL) {
+type_sparse_matrix <- function(
+  ...,
+  type = type_double(),
+  nrow = NULL,
+  ncol = NULL
+) {
+  if (...length() > 0L) {
+    .refuse_dots(...)
+  }
   declared(r8_ft_matrix(type, nrow, ncol, NULL, "sparse_matrix"))
 } # /R8::type_sparse_matrix
 
@@ -879,6 +965,9 @@ type_sparse_matrix <- function(type = type_double(), nrow = NULL, ncol = NULL) {
 #' A field of `type_option(host_class("data.table"))` holds the object as
 #' given, unchecked ([host_class()]).
 #'
+#' @param ... Must be empty. Marks the end of the positional parameters:
+#'   every parameter after it is passed by its full name; an entry here is
+#'   refused, naming the parameter to use.
 #' @param columns Named list of fields or field types.
 #' @param open Logical: Accept columns the declaration does not name.
 #' @param rules List of [rule()]: The rules over a row's columns.
@@ -889,7 +978,7 @@ type_sparse_matrix <- function(type = type_double(), nrow = NULL, ncol = NULL) {
 #'
 #' @examples
 #' type_table(
-#'   list(start = type_integer(), width = type_integer(min = 0L)),
+#'   columns = list(start = type_integer(), width = type_integer(min = 0L)),
 #'   rules = list(rule(
 #'     start + width - 1 <= 2147483647,
 #'     message = "The end fits in an integer.",
@@ -899,11 +988,26 @@ type_sparse_matrix <- function(type = type_double(), nrow = NULL, ncol = NULL) {
 #'
 #' @export
 type_table <- function(
+  ...,
   columns = list(),
   open = FALSE,
   rules = list(),
   of = NULL
 ) {
+  if (...length() > 0L) {
+    # A type name written first, as for new_table_type(), is the first entry of
+    # `...`, unnamed.
+    first <- as.list(substitute(list(...)))[[2L]]
+    tags <- ...names()
+    if (
+      (is.null(tags) || !nzchar(tags[[1L]])) &&
+        is.character(first) &&
+        length(first) == 1L
+    ) {
+      r8_fail("type_table_type_table_declares", first = first)
+    }
+    .refuse_dots(...)
+  }
   if (!is.null(of)) {
     return(struct_columns(
       "table_of",
@@ -911,24 +1015,6 @@ type_table <- function(
       "type_table",
       length(columns) == 0L && isFALSE(open) && length(rules) == 0L
     ))
-  }
-  # A type name written first, as for new_table_type(), lands in `columns`, or in
-  # `open` where `columns` is named; the call as written tells which.
-  given <- as.list(sys.call())[-1L]
-  tags <- names(given)
-  if (is.null(tags)) {
-    tags <- character(length(given))
-  }
-  first <- given[!nzchar(tags)]
-  if (
-    length(first) > 0L &&
-      is.character(first[[1L]]) &&
-      length(first[[1L]]) == 1L
-  ) {
-    r8_fail(
-      "type_table_type_table_declares",
-      first = first[[1L]]
-    )
   }
   if (inherits(columns, "r8_struct_type")) {
     r8_fail(

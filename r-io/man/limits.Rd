@@ -4,9 +4,13 @@
 \alias{limits}
 \title{The factors of limits}
 \usage{
-limits(below = NULL, above = NULL)
+limits(..., below = NULL, above = NULL)
 }
 \arguments{
+\item{...}{Must be empty. Marks the end of the positional parameters:
+every parameter after it is passed by its full name; an entry here is
+refused, naming the parameter to use.}
+
 \item{below}{Optional numeric [0, Inf): The factor of a limit below its number.}
 
 \item{above}{Optional numeric [0, Inf): The factor of a limit above its number.}

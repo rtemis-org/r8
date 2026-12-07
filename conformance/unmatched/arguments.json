@@ -1,0 +1,193 @@
+{
+  "$corpus": 1,
+  "description": "The refusal of the arguments of a call that match no parameter: a parameter after the positional ones takes an argument by its full name alone, and an argument beyond the positional ones is refused with the parameter it would take.",
+  "cases": [
+    {
+      "id": "a-prefix-of-one-parameter",
+      "description": "A name that begins one parameter after the positional ones names it in full.",
+      "op": "unmatched",
+      "input": {
+        "host": "R",
+        "function": "R8::set",
+        "parameters": ["x", "values"],
+        "keyword": ["by", "n_threads", "reorder_levels", "round_to_microsecond", "verbosity"],
+        "given": [],
+        "arguments": [{ "name": "n", "text": "2" }]
+      },
+      "expect": {
+        "code": "call_arguments_unmatched",
+        "headline": "`n` is not a parameter of `r8set()`.",
+        "expected": "arguments of `x` and `values` by position or by name, and of `by`, `n_threads`, `reorder_levels`, `round_to_microsecond`, and `verbosity` by their full names",
+        "received": "the argument `n = 2`",
+        "suggestions": ["write n_threads = 2, the parameter whose name `n` begins"]
+      }
+    },
+    {
+      "id": "a-prefix-of-several-parameters",
+      "description": "A name that begins several parameters names each of them.",
+      "op": "unmatched",
+      "input": {
+        "host": "R",
+        "function": "R8::set",
+        "parameters": ["x", "values"],
+        "keyword": ["by", "n_threads", "reorder_levels", "round_to_microsecond", "verbosity"],
+        "given": [],
+        "arguments": [{ "name": "r", "text": "TRUE" }]
+      },
+      "expect": {
+        "code": "call_arguments_unmatched",
+        "headline": "`r` is not a parameter of `r8set()`.",
+        "expected": "arguments of `x` and `values` by position or by name, and of `by`, `n_threads`, `reorder_levels`, `round_to_microsecond`, and `verbosity` by their full names",
+        "received": "the argument `r = TRUE`",
+        "suggestions": ["write the full name of `reorder_levels` or `round_to_microsecond`, each of which `r` begins"]
+      }
+    },
+    {
+      "id": "a-prefix-of-a-parameter-given",
+      "description": "A parameter that the call gives is no candidate of a prefix.",
+      "op": "unmatched",
+      "input": {
+        "host": "R",
+        "function": "R8::set",
+        "parameters": ["x", "values"],
+        "keyword": ["by", "n_threads", "reorder_levels", "round_to_microsecond", "verbosity"],
+        "given": ["reorder_levels"],
+        "arguments": [{ "name": "r", "text": "TRUE" }]
+      },
+      "expect": {
+        "code": "call_arguments_unmatched",
+        "headline": "`r` is not a parameter of `r8set()`.",
+        "expected": "arguments of `x` and `values` by position or by name, and of `by`, `n_threads`, `reorder_levels`, `round_to_microsecond`, and `verbosity` by their full names",
+        "received": "the argument `r = TRUE`",
+        "suggestions": ["write round_to_microsecond = TRUE, the parameter whose name `r` begins"]
+      }
+    },
+    {
+      "id": "a-name-near-a-parameter",
+      "description": "A name that begins no parameter has the parameter whose name is nearest.",
+      "op": "unmatched",
+      "input": {
+        "host": "R",
+        "function": "R8::select",
+        "parameters": ["x", "columns"],
+        "keyword": ["verbosity"],
+        "given": [],
+        "arguments": [{ "name": "verbosty", "text": "0L" }]
+      },
+      "expect": {
+        "code": "call_arguments_unmatched",
+        "headline": "`verbosty` is not a parameter of `r8select()`.",
+        "expected": "arguments of `x` and `columns` by position or by name, and of `verbosity` by their full names",
+        "received": "the argument `verbosty = 0L`",
+        "suggestions": ["use the parameter `verbosity`, whose name is nearest"]
+      }
+    },
+    {
+      "id": "a-name-of-no-parameter",
+      "description": "A name that neither begins nor is near a parameter has no suggestion.",
+      "op": "unmatched",
+      "input": {
+        "host": "R",
+        "function": "R8::select",
+        "parameters": ["x", "columns"],
+        "keyword": ["verbosity"],
+        "given": [],
+        "arguments": [{ "name": "quiet", "text": "TRUE" }]
+      },
+      "expect": {
+        "code": "call_arguments_unmatched",
+        "headline": "`quiet` is not a parameter of `r8select()`.",
+        "expected": "arguments of `x` and `columns` by position or by name, and of `verbosity` by their full names",
+        "received": "the argument `quiet = TRUE`",
+        "suggestions": []
+      }
+    },
+    {
+      "id": "an-argument-by-position",
+      "description": "An argument without a name beyond the positional parameters takes the first parameter after them that the call leaves free.",
+      "op": "unmatched",
+      "input": {
+        "host": "R",
+        "function": "R8::map",
+        "parameters": ["x", "f"],
+        "keyword": ["by", "args", "n_threads", "verbosity"],
+        "given": [],
+        "arguments": [{ "text": "\"site\"" }]
+      },
+      "expect": {
+        "code": "call_arguments_unmatched",
+        "headline": "The argument `\"site\"` follows `f`, the last parameter of `r8map()` that takes an argument by position.",
+        "expected": "arguments of `x` and `f` by position or by name, and of `by`, `args`, `n_threads`, and `verbosity` by their full names",
+        "received": "the argument `\"site\"`",
+        "suggestions": ["write by = \"site\": the parameters after `f` take their arguments by name"]
+      }
+    },
+    {
+      "id": "arguments-by-position-and-by-a-prefix",
+      "description": "Several arguments: a name takes the parameter it begins, and the arguments without a name take the free parameters in order.",
+      "op": "unmatched",
+      "input": {
+        "host": "R",
+        "function": "R8::set",
+        "parameters": ["x", "values"],
+        "keyword": ["by", "n_threads", "reorder_levels", "round_to_microsecond", "verbosity"],
+        "given": ["n_threads"],
+        "arguments": [{ "text": "\"g\"" }, { "name": "verb", "text": "0" }, { "text": "TRUE" }]
+      },
+      "expect": {
+        "code": "call_arguments_unmatched",
+        "headline": "3 arguments of the call match no parameter of `r8set()`.",
+        "expected": "arguments of `x` and `values` by position or by name, and of `by`, `n_threads`, `reorder_levels`, `round_to_microsecond`, and `verbosity` by their full names",
+        "received": "the arguments `\"g\"`, `verb = 0`, and `TRUE`",
+        "suggestions": [
+          "write by = \"g\": the parameters after `values` take their arguments by name",
+          "write verbosity = 0, the parameter whose name `verb` begins",
+          "write reorder_levels = TRUE: the parameters after `values` take their arguments by name"
+        ]
+      }
+    },
+    {
+      "id": "a-function-without-positional-parameters",
+      "description": "A function whose every parameter takes its argument by name refuses an argument without one.",
+      "op": "unmatched",
+      "input": {
+        "host": "R",
+        "function": "R8::double",
+        "parameters": [],
+        "keyword": ["min", "max", "exclusive_min", "exclusive_max"],
+        "given": [],
+        "arguments": [{ "text": "0" }, { "text": "1" }]
+      },
+      "expect": {
+        "code": "call_arguments_unmatched",
+        "headline": "2 arguments of the call match no parameter of `type_double()`.",
+        "expected": "arguments of `min`, `max`, `exclusive_min`, and `exclusive_max` by their full names",
+        "received": "the arguments `0` and `1`",
+        "suggestions": [
+          "write min = 0: each parameter takes its argument by name",
+          "write max = 1: each parameter takes its argument by name"
+        ]
+      }
+    },
+    {
+      "id": "a-prefix-in-another-host",
+      "description": "Another host writes the names and the function in its own syntax.",
+      "op": "unmatched",
+      "input": {
+        "host": "neutral",
+        "function": "R8::set",
+        "parameters": ["x", "values"],
+        "keyword": ["by", "n_threads"],
+        "given": [],
+        "arguments": [{ "name": "n", "text": "2" }]
+      },
+      "expect": {
+        "code": "call_arguments_unmatched",
+        "headline": "`n` is not a parameter of `set()`.",
+        "expected": "arguments of `x` and `values` by position or by name, and of `by` and `n_threads` by their full names",
+        "received": "the argument `n = 2`",
+        "suggestions": ["write n_threads = 2, the parameter whose name `n` begins"]
+      }
+    }
+  ]
+}

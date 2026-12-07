@@ -5,6 +5,7 @@
 \title{Integer field type}
 \usage{
 type_integer(
+  ...,
   min = NULL,
   max = NULL,
   exclusive_min = NULL,
@@ -14,6 +15,10 @@ type_integer(
 )
 }
 \arguments{
+\item{...}{Must be empty. Marks the end of the positional parameters:
+every parameter after it is passed by its full name; an entry here is
+refused, naming the parameter to use.}
+
 \item{min}{Optional Integer: Smallest admitted value; \code{NULL} for no lower
 bound.}
 

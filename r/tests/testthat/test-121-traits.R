@@ -29,7 +29,7 @@ test_that("a trait method dispatches on the type of its first argument", {
     Circle <- new_struct("Circle", fields = list(r = type_double(min = 0)))
     impl(
       Area,
-      Square,
+      target = Square,
       methods = list(
         area = function(shape, ...) shape$side^2,
         label = function(shape) "a square"
@@ -37,7 +37,7 @@ test_that("a trait method dispatches on the type of its first argument", {
     )
     impl(
       Area,
-      Circle,
+      target = Circle,
       methods = list(area = function(shape, ...) pi * shape$r^2)
     )
     list(Area = Area, Square = Square, Circle = Circle)
@@ -64,7 +64,7 @@ test_that("a method named as an existing S3 generic becomes its method", {
     )
     impl(
       Show,
-      Point,
+      target = Point,
       methods = list(
         summary = function(object, ...) sprintf("(%g, %g)", object$x, object$y)
       )
@@ -137,12 +137,16 @@ test_that("plain functions, mismatched signatures, and orphan impls are refused"
   expect_error(
     declare_in(
       "elsewhere",
-      impl(parts[["Tr"]], parts[["Ty"]], methods = list(go = function(x) 1))
+      impl(
+        parts[["Tr"]],
+        target = parts[["Ty"]],
+        methods = list(go = function(x) 1)
+      )
     ),
     class = "r8_error_declaration_failed"
   )
   expect_error(
-    declare_in("tr", impl(parts[["Tr"]], parts[["Ty"]])),
+    declare_in("tr", impl(parts[["Tr"]], target = parts[["Ty"]])),
     class = "r8_error_impl_declare_impl_of"
   )
 })
@@ -160,11 +164,19 @@ test_that("an impl of the same trait for the same type replaces it", {
   )
   declare_in(
     "tr",
-    impl(parts[["Tr"]], parts[["Ty"]], methods = list(again = function(x) 1))
+    impl(
+      parts[["Tr"]],
+      target = parts[["Ty"]],
+      methods = list(again = function(x) 1)
+    )
   )
   declare_in(
     "tr",
-    impl(parts[["Tr"]], parts[["Ty"]], methods = list(again = function(x) 2))
+    impl(
+      parts[["Tr"]],
+      target = parts[["Ty"]],
+      methods = list(again = function(x) 2)
+    )
   )
   again <- parts[["Tr"]]@again
   expect_identical(again(parts[["Ty"]](a = 0)), 2)
@@ -181,7 +193,7 @@ test_that("dispatch follows impls changed after a call, and serves defaults and 
       )
     )
     Box <- new_struct("Box", fields = list(w = type_double()))
-    impl(Size, Box, methods = list(size = function(x) "first"))
+    impl(Size, target = Box, methods = list(size = function(x) "first"))
     list(Size = Size, Box = Box)
   })
   size <- out[["Size"]]@size
@@ -192,7 +204,7 @@ test_that("dispatch follows impls changed after a call, and serves defaults and 
     "trc",
     impl(
       out[["Size"]],
-      out[["Box"]],
+      target = out[["Box"]],
       methods = list(size = function(x) "second")
     )
   )
@@ -226,7 +238,11 @@ test_that("a trait's required fields are checked against each implementor", {
       "Range",
       fields = list(lo = type_double(), hi = type_double())
     )
-    impl(Measured, Range, methods = list(span = function(x) x$hi - x$lo))
+    impl(
+      Measured,
+      target = Range,
+      methods = list(span = function(x) x$hi - x$lo)
+    )
     Window <- new_struct(
       "Window",
       fields = list(label = type_character()),
@@ -237,7 +253,7 @@ test_that("a trait's required fields are checked against each implementor", {
     expect_identical(Measured@span(r$m), 2)
     Point <- new_struct("Point", fields = list(x = type_double()))
     expect_error(
-      impl(Measured, Point, methods = list(span = function(x) 0)),
+      impl(Measured, target = Point, methods = list(span = function(x) 0)),
       class = "r8_error_declaration_failed"
     )
     Ints <- new_struct(
@@ -245,7 +261,7 @@ test_that("a trait's required fields are checked against each implementor", {
       fields = list(lo = type_integer(), hi = type_double())
     )
     expect_error(
-      impl(Measured, Ints, methods = list(span = function(x) 0)),
+      impl(Measured, target = Ints, methods = list(span = function(x) 0)),
       class = "r8_error_declaration_failed"
     )
     expect_error(

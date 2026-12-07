@@ -4,12 +4,16 @@
 \alias{r8sort}
 \title{Order the rows of a table}
 \usage{
-r8sort(x, by, descending = NULL, n_threads = NULL)
+r8sort(x, by, ..., descending = NULL, n_threads = NULL)
 }
 \arguments{
 \item{x}{A value of a table.}
 
 \item{by}{Character: The columns, the first foremost, by name.}
+
+\item{...}{Must be empty. Marks the end of the positional parameters:
+every parameter after it is passed by its full name; an entry here is
+refused, naming the parameter to use.}
 
 \item{descending}{Optional Character: The columns of \code{by} that descend.}
 

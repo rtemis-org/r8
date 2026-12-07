@@ -4,9 +4,13 @@
 \alias{type_character}
 \title{Character field type}
 \usage{
-type_character(pattern = NULL, values = NULL)
+type_character(..., pattern = NULL, values = NULL)
 }
 \arguments{
+\item{...}{Must be empty. Marks the end of the positional parameters:
+every parameter after it is passed by its full name; an entry here is
+refused, naming the parameter to use.}
+
 \item{pattern}{Optional Character: A regular expression in Rust \code{regex}
 syntax that the string matches; \code{NULL} for any string.}
 

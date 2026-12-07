@@ -4,10 +4,14 @@
 \alias{type_index_map}
 \title{Insertion-ordered map field type}
 \usage{
-type_index_map(type, keys = NULL)
+type_index_map(type, ..., keys = NULL)
 }
 \arguments{
 \item{type}{An \code{r8_field_type} or an R8 type: The value type.}
+
+\item{...}{Must be empty. Marks the end of the positional parameters:
+every parameter after it is passed by its full name; an entry here is
+refused, naming the parameter to use.}
 
 \item{keys}{Optional \code{r8_field_type}: A \code{type_character()} constraining
 the keys.}

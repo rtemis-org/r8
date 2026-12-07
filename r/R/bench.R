@@ -34,10 +34,12 @@
 #' in milliseconds.
 #'
 #' @param expr An expression, evaluated once in the caller's frame.
+#' @param ... Must be empty in `r8bench()`. Marks the end of the positional
+#'   parameters: every parameter after it is passed by its full name; an entry
+#'   here is refused, naming the parameter to use. Not used by `print()`.
 #' @param gc Logical: Collect R's heap before `expr` and measure the most that it
 #'   held during it.
 #' @param x An `r8_bench`.
-#' @param ... Not used.
 #'
 #' @return An `r8_bench`: a list of `wall`, `cpu_user`, and `cpu_system`, seconds;
 #'   `utilization`; `n_threads`, the most threads that the plans' work may use, or
@@ -64,7 +66,10 @@
 #' b$wall
 #' as.data.frame(b$plans[[1L]])
 #' options(op)
-r8bench <- function(expr, gc = FALSE) {
+r8bench <- function(expr, ..., gc = FALSE) {
+  if (...length() > 0L) {
+    .refuse_dots(...)
+  }
   check_flag(gc, "gc")
   if (isTRUE(.r8_watch[["collecting"]])) {
     r8_fail("bench_nested")

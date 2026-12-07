@@ -17,7 +17,7 @@ test_that("an object is read as it was saved, with each compression", {
       NULL,
       1:1e5
     )) {
-      expect_identical(r8write_rds(x, file, compression), file)
+      expect_identical(r8write_rds(x, file, compression = compression), file)
       expect_identical(r8read_rds(file), x)
       expect_identical(readRDS(file), x)
     }
@@ -32,7 +32,7 @@ test_that("a file with a damaged byte is an error, whichever byte it is", {
   on.exit(unlink(file))
   x <- Point(x = 1, y = 2)
   for (compression in c("none", "gzip", "bzip2", "xz")) {
-    r8write_rds(x, file, compression)
+    r8write_rds(x, file, compression = compression)
     whole <- readBin(file, "raw", file.size(file))
     read <- function(bytes) {
       writeBin(bytes, file)
@@ -68,7 +68,7 @@ test_that("a file that r8write_rds() did not write is refused, with what reads i
     class = "r8_error_value_problems_argument"
   )
   expect_error(
-    r8write_rds(1, file, "zip"),
+    r8write_rds(1, file, compression = "zip"),
     class = "r8_error_value_problems_argument"
   )
 })
@@ -81,7 +81,7 @@ test_that("the compression is one string, gzip by default", {
   expect_identical(readBin(file, "raw", 2L), as.raw(c(0x1f, 0x8b)))
   expect_identical(r8read_rds(file), 1:3)
   e <- expect_error(
-    r8write_rds(1, file, TRUE),
+    r8write_rds(1, file, compression = TRUE),
     class = "r8_error_value_problems_argument"
   )
   expect_identical(
@@ -95,7 +95,7 @@ test_that("the compression is one string, gzip by default", {
     )
   )
   e <- expect_error(
-    r8write_rds(1, file, FALSE),
+    r8write_rds(1, file, compression = FALSE),
     class = "r8_error_value_problems_argument"
   )
   expect_match(

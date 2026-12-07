@@ -506,7 +506,7 @@ test_that("a generic and a trait method check rules over their parameters", {
         )
       )
     )
-    impl(Fit, S, methods = list(fit = function(x, n, most) n))
+    impl(Fit, target = S, methods = list(fit = function(x, n, most) n))
     list(S = S, span = span, fit = Fit@fit)
   })
   s <- out$S(a = 2)
@@ -817,13 +817,17 @@ test_that("the reader of parameters reads every form of a parameter", {
   q <- function_params(function(
     a = typed(type_integer(min = 0L)),
     b = R8::arg(type_double()),
-    c = arg(type_integer(mi = 0L))
+    c = arg(type_integer(min = 0L))
   ) {
     a
   })
   expect_true(all(vapply(q$types, inherits, NA, "r8_field_type")))
   expect_error(
-    function_params(function(n = arg(type_integer(), 1L, "The count.")) n),
+    function_params(function(
+      n = arg(type_integer(), 1L, "The count.")
+    ) {
+      n
+    }),
     class = "r8_error_param_positional"
   )
 })

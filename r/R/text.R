@@ -469,6 +469,9 @@ shows_unicode <- function() {
 #' `c()`.
 #'
 #' @param x An R8 value, a list, or a data frame.
+#' @param ... Must be empty. Marks the end of the positional parameters:
+#'   every parameter after it is passed by its full name; an entry here is
+#'   refused, naming the parameter to use.
 #' @param head Integer: The number of items a vector's head shows.
 #'
 #' @return An `r8_text` object.
@@ -484,7 +487,10 @@ shows_unicode <- function() {
 #' r8layout(GBM(n_trees = 500L, shrinkage = 0.01))
 #' r8layout(list(model = "GBM", n_trees = 500L, auc = c(0.81, 0.84, 0.79)))
 #' r8layout(iris)
-r8layout <- function(x, head = 8L) {
+r8layout <- function(x, ..., head = 8L) {
+  if (...length() > 0L) {
+    .refuse_dots(...)
+  }
   if (!is.numeric(head) || length(head) != 1L || is.na(head) || head < 0) {
     head <- argument_value(head, "head", "count")
   }
@@ -722,6 +728,9 @@ print.r8_theme <- function(x, ...) {
 #' teal on light pages, and rtemislive's light and dark colors of base types.
 #' Each color is a CSS variable, `--r8-<role>`, which a page can set.
 #'
+#' @param ... Must be empty. Marks the end of the positional parameters:
+#'   every parameter after it is passed by its full name; an entry here is
+#'   refused, naming the parameter to use.
 #' @param theme Optional `r8_theme` object: The theme; `NULL` takes the setting
 #'   `theme` ([r8setting()]).
 #' @param style_element Logical: Wrap the stylesheet in a `<style>` element.
@@ -734,10 +743,13 @@ print.r8_theme <- function(x, ...) {
 #' @examples
 #' cat(r8css())
 #' cat(r8css(
-#'   r8theme(type_name = list(color = "#0F6A66")),
+#'   theme = r8theme(type_name = list(color = "#0F6A66")),
 #'   style_element = TRUE
 #' ))
-r8css <- function(theme = NULL, style_element = FALSE) {
+r8css <- function(..., theme = NULL, style_element = FALSE) {
+  if (...length() > 0L) {
+    .refuse_dots(...)
+  }
   if (!is.null(theme) && !inherits(theme, "r8_theme")) {
     refuse_argument("theme", theme, "theme")
   }

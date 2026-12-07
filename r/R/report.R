@@ -31,6 +31,9 @@
 #' With a type, the report lists its columns and rules, then the rules given.
 #'
 #' @param x A value of `type_dyn(Tabular)`: a data frame or a value of a table.
+#' @param ... Must be empty. Marks the end of the positional parameters:
+#'   every parameter after it is passed by its full name; an entry here is
+#'   refused, naming the parameter to use.
 #' @param type Optional: A table type, an R8 table type object or [type_table()].
 #' @param rules Optional List of [rule()]: Rules, such as
 #'   `list(adult = rule(age >= 18))`.
@@ -60,11 +63,15 @@
 #' @export
 r8check <- function(
   x,
+  ...,
   type = NULL,
   rules = NULL,
   limit = 1000L,
   n_threads = NULL
 ) {
+  if (...length() > 0L) {
+    .refuse_dots(...)
+  }
   threads_of(n_threads)
   if (
     !is.numeric(limit) ||
@@ -107,6 +114,9 @@ r8check <- function(
 #'
 #' @param x An R8 value; with `type`, any object; with `rules`, a value of
 #'   `type_dyn(Tabular)`.
+#' @param ... Must be empty. Marks the end of the positional parameters:
+#'   every parameter after it is passed by its full name; an entry here is
+#'   refused, naming the parameter to use.
 #' @param type Optional: A field type, such as `type_table(...)` or
 #'   `type_vec(type_double())`, or an R8 type object.
 #' @param rules Optional List of [rule()]: Rules over the rows of a table.
@@ -122,12 +132,15 @@ r8check <- function(
 #' ))
 #' r8validate(Fit())
 #' try(r8validate(Fit(), complete = TRUE))
-#' try(r8validate(c(1, -1), type_vec(type_double(min = 0))))
+#' try(r8validate(c(1, -1), type = type_vec(type_double(min = 0))))
 #' try(r8validate(data.frame(lo = 2, hi = 1), rules = list(rule(lo <= hi))))
 #' options(op)
 #'
 #' @export
-r8validate <- function(x, type = NULL, rules = NULL, complete = FALSE) {
+r8validate <- function(x, ..., type = NULL, rules = NULL, complete = FALSE) {
+  if (...length() > 0L) {
+    .refuse_dots(...)
+  }
   check_flag(complete, "complete")
   if (!is.null(type) || !is.null(rules)) {
     name <- substitute(x)
@@ -140,7 +153,12 @@ r8validate <- function(x, type = NULL, rules = NULL, complete = FALSE) {
       if (!is_tabular(x)) {
         refuse_argument("x", x, "tabular")
       }
-      report <- r8check(x, held[["type"]], held[["rules"]], limit = 5L)
+      report <- r8check(
+        x,
+        type = held[["type"]],
+        rules = held[["rules"]],
+        limit = 5L
+      )
       if (!report_holds(report)) {
         r8_fail(
           "report_invalid",
@@ -563,7 +581,7 @@ report_text <- function(x) {
 #'   `NULL` for an object that is no table type.
 #'
 #' @examples
-#' .table_type(type_table(list(age = type_double(), sex = type_factor(c("f", "m")))))
+#' .table_type(type_table(columns = list(age = type_double(), sex = type_factor(c("f", "m")))))
 #'
 #' @keywords internal
 #' @export

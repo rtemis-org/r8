@@ -323,10 +323,10 @@ scenario(
         "say('body added', says(side(held())))",
         "square(type_double())",
         "say('body loosened', says(side(held())))",
-        "w <- tryCatch(r8register('r8pkgS'), warning = identity)",
+        "w <- tryCatch(r8register(pkgname = 'r8pkgS'), warning = identity)",
         "say('quiet', is.numeric(w))",
         "signal(of(name = type_option(type_character())))",
-        "w <- tryCatch(r8register('r8pkgS'), warning = identity)",
+        "w <- tryCatch(r8register(pkgname = 'r8pkgS'), warning = identity)",
         "say('class', class(w)[1])",
         "cat(conditionMessage(w), '\\n')"
       )

@@ -30,6 +30,39 @@ param_names <- function(params) {
 } # /R8::param_names
 
 
+# %% method_formal_names ----
+#' The formals of a method of an IR method
+#'
+#' The generic calls a method with each of its parameters by name, and with
+#' its `...` where `...` takes entries. A method's formals are the
+#' parameters in the order of the generic's formals: the positional ones,
+#' `...` where the declaration holds it, then the parameters that take their
+#' arguments by name alone. A generic whose `...` marks the boundary alone
+#' (`"*"`) passes no entry, and its methods take its parameters without `...`.
+#' spec: R8/class-system#keyword-only-parameters
+#'
+#' @param m List: An IR method, with `params` and, where it has one,
+#'   `positional`.
+#'
+#' @return Character.
+#'
+#' @keywords internal
+#' @noRd
+method_formal_names <- function(m) {
+  names <- param_names(m[["params"]])
+  k <- m[["positional"]]
+  if (is.null(k)) {
+    return(names)
+  }
+  named <- names[names != "..."]
+  c(
+    named[seq_len(k)],
+    if (any(names == "...")) "...",
+    named[seq_along(named) > k]
+  )
+} # /R8::method_formal_names
+
+
 # %% dispatch_names ----
 #' The parameters an IR method dispatches on
 #'
@@ -329,7 +362,7 @@ dispatch_args <- function(args) {
 #'
 #' A dispatched position names the objects that a field type states by the
 #' field type, which matches one kind exactly: `type_vec(type_double())` a
-#' double vector without `dim`, `type_matrix(type_double())` a matrix of
+#' double vector without `dim`, `type_matrix(type = type_double())` a matrix of
 #' doubles, `type_matrix()` a matrix of any element, after one of its element
 #' type, and `type_factor_open()`, `type_date()`, `type_posixct_open()`, and
 #' `type_civil_datetime()` the classes `factor`, `Date`, `POSIXct`, and
@@ -365,6 +398,9 @@ dispatch_args <- function(args) {
 #'   any element of its class vector is `class`, so `"data.frame"` also
 #'   matches a tibble and a `data.table`. Or an S7 class object, which names
 #'   its own class and package.
+#' @param ... Must be empty. Marks the end of the positional parameters:
+#'   every parameter after it is passed by its full name; an entry here is
+#'   refused, naming the parameter to use.
 #' @param package Character: The package that defines the class. Left out,
 #'   the class matches the same objects, since a field and a dispatched
 #'   position read the class vector alone; `package` decides which package
@@ -412,9 +448,13 @@ dispatch_args <- function(args) {
 #' @export
 host_class <- function(
   class,
+  ...,
   package = "",
   system = c("s3", "s4", "implicit", "s7")
 ) {
+  if (...length() > 0L) {
+    .refuse_dots(...)
+  }
   if (inherits(class, S7_KINDS)) {
     return(s7_host_class(class))
   }
@@ -542,7 +582,7 @@ as_host_class <- function(x) {
         fact = x@className
       )
     }
-    return(host_class(x@className, x@package, "s4"))
+    return(host_class(x@className, package = x@package, system = "s4"))
   }
   if (inherits(x, S7_KINDS)) {
     return(s7_host_class(x))

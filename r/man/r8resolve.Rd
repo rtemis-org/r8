@@ -4,10 +4,14 @@
 \alias{r8resolve}
 \title{Resolve a value's pending fields}
 \usage{
-r8resolve(x, context = list(), verbosity = 1L)
+r8resolve(x, ..., context = list(), verbosity = 1L)
 }
 \arguments{
 \item{x}{An R8 struct value.}
+
+\item{...}{Must be empty. Marks the end of the positional parameters:
+every parameter after it is passed by its full name; an entry here is
+refused, naming the parameter to use.}
 
 \item{context}{Named list: Values of context fields, by name.}
 

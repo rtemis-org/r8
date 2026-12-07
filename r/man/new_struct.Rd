@@ -7,6 +7,7 @@
 \usage{
 new_struct(
   name,
+  ...,
   fields = list(),
   description = "",
   version = 1L,
@@ -20,6 +21,10 @@ new_struct(
 }
 \arguments{
 \item{name}{The item's name.}
+
+\item{...}{Must be empty. Marks the end of the positional parameters:
+every parameter after it is passed by its full name; an entry here is
+refused, naming the parameter to use.}
 
 \item{fields}{Named list, or a struct type: The fields, \code{field(...)} calls or
 bare field types; or a struct type, whose fields these are, with \code{rules}

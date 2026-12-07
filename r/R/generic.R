@@ -253,6 +253,9 @@ check_method_formals <- function(fn, gen_args, label) {
 #'   with exactly its arguments, and a call with another argument is an
 #'   error. Removing `"..."` from a generic breaks the methods that add
 #'   arguments.
+#' @param ... Must be empty. Marks the end of the positional parameters:
+#'   every parameter after it is passed by its full name; an entry here is
+#'   refused, naming the parameter to use.
 #' @param description Character: What the generic does.
 #' @param dispatch Optional Character: The arguments the generic dispatches
 #'   on, by name, at most three and none of them `...`; the first argument
@@ -307,11 +310,15 @@ check_method_formals <- function(fn, gen_args, label) {
 generic <- function(
   name,
   params,
+  ...,
   description = "",
   dispatch = NULL,
   return_type = NULL,
   rules = list()
 ) {
+  if (...length() > 0L) {
+    .refuse_dots(...)
+  }
   replacement <- is.character(name) &&
     length(name) == 1L &&
     !is.na(name) &&
@@ -373,6 +380,7 @@ generic <- function(
     description = description,
     params = params_ir(p, dispatch, qname, "/methods/0/params")
   )
+  method[["positional"]] <- p[["positional"]]
   method[["return_type"]] <- return_type_ir(return_type, self = TRUE)
   method[["rules"]] <- as_rules(rules)
   g <- make_generic(

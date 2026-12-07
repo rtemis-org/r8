@@ -4,13 +4,17 @@
 \alias{arg}
 \title{Declare a parameter's type and default}
 \usage{
-arg(type, default, description = "", columns_of = NULL)
+arg(type, default, ..., description = "", columns_of = NULL)
 }
 \arguments{
 \item{type}{An \code{r8_field_type} or an R8 type: The parameter's type.}
 
 \item{default}{Optional: The default: a value of the type, \code{NA} at an
 option of a scalar type, or \code{NULL} (see Defaults).}
+
+\item{...}{Must be empty. Marks the end of the positional parameters:
+every parameter after it is passed by its full name; an entry here is
+refused, naming the parameter to use.}
 
 \item{description}{Character: What the parameter is, one string, which the
 declaration keeps: \code{\link[=r8to_json_schema]{r8to_json_schema()}} writes it, and the roclet \code{\link[=r8rd]{r8rd()}}

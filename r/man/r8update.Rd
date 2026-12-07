@@ -4,10 +4,14 @@
 \alias{r8update}
 \title{Convert a value to the registered declaration of its type}
 \usage{
-r8update(x, verbosity = 1L)
+r8update(x, ..., verbosity = 1L)
 }
 \arguments{
 \item{x}{An R8 value, or a list that holds R8 values.}
+
+\item{...}{Must be empty. Marks the end of the positional parameters:
+every parameter after it is passed by its full name; an entry here is
+refused, naming the parameter to use.}
 
 \item{verbosity}{Integer [0, Inf): 0 and 1 write no message on success, and 2
 and above the differences between the declarations.}

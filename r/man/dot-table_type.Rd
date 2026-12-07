@@ -27,7 +27,7 @@ whether a table has other columns.
 For a package that makes tables of data of another form, such as a file.
 }
 \examples{
-.table_type(type_table(list(age = type_double(), sex = type_factor(c("f", "m")))))
+.table_type(type_table(columns = list(age = type_double(), sex = type_factor(c("f", "m")))))
 
 }
 \keyword{internal}

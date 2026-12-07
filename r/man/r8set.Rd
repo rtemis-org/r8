@@ -9,6 +9,7 @@
 r8set(
   x,
   values,
+  ...,
   by = NULL,
   n_threads = NULL,
   reorder_levels = FALSE,
@@ -16,7 +17,7 @@ r8set(
   verbosity = 1L
 )
 
-r8drop(x, columns, verbosity = 1L)
+r8drop(x, columns, ..., verbosity = 1L)
 
 r8rename(x, from, to)
 }
@@ -27,6 +28,10 @@ r8rename(x, from, to)
 for each row, named by its column, or a \code{\link[=calc]{calc()}}, named as the section Names
 of \code{\link[=calc]{calc()}} states; \code{\link[=calcs]{calcs()}} gives a list of \code{calc()} values, and
 \code{as.list(y)} the columns of another table \code{y}.}
+
+\item{...}{Must be empty. Marks the end of the positional parameters:
+every parameter after it is passed by its full name; an entry here is
+refused, naming the parameter to use.}
 
 \item{by}{Optional Character: The key columns whose groups the aggregates of
 \code{\link[=calc]{calc()}} entries are over, by name.}

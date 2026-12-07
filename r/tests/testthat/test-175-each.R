@@ -209,8 +209,11 @@ test_that("r8summarize() refuses arguments out of place, with the call to write"
   refuses(r8summarize(x, calc(n())), "aggregates_calc")
   refuses(r8summarize(x, calcs(n()), n = calc(n())), "summarize_dots_calc")
   refuses(r8summarize(x, calcs(n()), calc(n())), "summarize_dots_calc")
-  refuses(r8summarize(x, calcs(n()), "ward"), "summarize_dots_value")
-  refuses(r8summarize(x, calcs(n()), group = "ward"), "summarize_dots_named")
+  refuses(r8summarize(x, calcs(n()), "ward"), "call_arguments_unmatched")
+  refuses(
+    r8summarize(x, calcs(n()), group = "ward"),
+    "call_arguments_unmatched"
+  )
   refuses(r8summarize(x, list(calc(n()), by = "ward")), "aggregates_by")
   refuses(r8summarize(x, calcs(n()), by = calc(n())), "by_calc")
   refuses(r8summarize(x, list(calc(n()), 2)), "not_calc")

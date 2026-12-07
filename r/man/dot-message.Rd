@@ -4,7 +4,7 @@
 \alias{.message}
 \title{Write a message of R8}
 \usage{
-.message(text, caller, phase = "end")
+.message(text, caller, ..., phase = "end")
 }
 \arguments{
 \item{text}{Character: The message, which a function of R8 words.}
@@ -12,6 +12,10 @@
 \item{caller}{Character: The qualified name of the function that writes it,
 such as \code{"R8io::read_table"}, which the line writes as R names it,
 \code{r8read_table}.}
+
+\item{...}{Must be empty. Marks the end of the positional parameters:
+every parameter after it is passed by its full name; an entry here is
+refused, naming the parameter to use.}
 
 \item{phase}{Character \{"start", "end"\}: The moment of the work that the message
 marks.}

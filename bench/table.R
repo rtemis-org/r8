@@ -2,7 +2,7 @@
 # ::r8 bench::
 # 2026- EDG rtemis.org
 
-# The comparison of `type_vec(S)` of 10^6 values with `type_table(S)` of 10^6
+# The comparison of `type_vec(S)` of 10^6 values with `type_table(of = S)` of 10^6
 # rows in R8, for S a struct of two doubles: a list of R8 values against a
 # data frame of two double columns.
 # spec: R8/class-system#benchmark

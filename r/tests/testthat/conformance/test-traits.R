@@ -16,7 +16,11 @@ test_that("a trait and a generic declared in R dispatch on the value", {
       "Size",
       methods = list(total = trait_method(params(x)))
     )
-    impl(Size, Probe, methods = list(total = function(x) sum(x$weights)))
+    impl(
+      Size,
+      target = Probe,
+      methods = list(total = function(x) sum(x$weights))
+    )
     Size
   })
   expect_identical(Size@total(x), 2)

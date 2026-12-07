@@ -4,13 +4,17 @@
 \alias{r8map}
 \title{Map an expression or a typed function over columns}
 \usage{
-r8map(x, f, by = NULL, args = NULL, n_threads = NULL, verbosity = 1L)
+r8map(x, f, ..., by = NULL, args = NULL, n_threads = NULL, verbosity = 1L)
 }
 \arguments{
 \item{x}{A value of a table.}
 
 \item{f}{A typed function, whose first parameter takes each item, or, for a
 table, a \code{\link[=calc]{calc()}} whose \code{\link[=each]{each()}} selects the columns mapped.}
+
+\item{...}{Must be empty. Marks the end of the positional parameters:
+every parameter after it is passed by its full name; an entry here is
+refused, naming the parameter to use.}
 
 \item{by}{Optional Character: The key columns of a table, by name.}
 

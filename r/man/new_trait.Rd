@@ -7,6 +7,7 @@
 \usage{
 new_trait(
   name,
+  ...,
   methods = list(),
   description = "",
   tag = NULL,
@@ -17,6 +18,10 @@ new_trait(
 }
 \arguments{
 \item{name}{Character: The trait name.}
+
+\item{...}{Must be empty. Marks the end of the positional parameters:
+every parameter after it is passed by its full name; an entry here is
+refused, naming the parameter to use.}
 
 \item{methods}{Named list: The methods, \code{trait_method()} calls; an empty
 list for a trait without methods.}

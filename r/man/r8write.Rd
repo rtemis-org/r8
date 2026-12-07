@@ -7,13 +7,17 @@
 \usage{
 r8write(x, file)
 
-r8read(file, columns = NULL, verbosity = 1L)
+r8read(file, ..., columns = NULL, verbosity = 1L)
 }
 \arguments{
 \item{x}{An R8 value: a raven, or a value of a struct, an enum, or a table
 type.}
 
 \item{file}{Character: The path of the file.}
+
+\item{...}{Must be empty. Marks the end of the positional parameters:
+every parameter after it is passed by its full name; an entry here is
+refused, naming the parameter to use.}
 
 \item{columns}{Optional Character: The columns of a table to read, by name,
 each once; \code{NULL} reads every column. A file of a value of another type

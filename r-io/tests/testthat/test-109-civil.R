@@ -40,7 +40,7 @@ test_that("time_zone reads a date-time without an offset as an instant of its zo
   )
   # A declared column states the zone of its type.
   T <- R8::type_table(columns = list(at = R8::type_posixct(zone = "UTC")))
-  y <- r8read_table(f, T, time_zone = "America/New_York", verbosity = 0L)
+  y <- r8read_table(f, type = T, time_zone = "America/New_York", verbosity = 0L)
   expect_identical(y$at, .POSIXct(c(1717244100, 1705377600), tz = "UTC"))
   # A column of texts with and without an offset reads as instants.
   z <- r8read_table(
@@ -59,7 +59,7 @@ test_that("a declared column reads the date-times of its kind alone", {
   e <- expect_error(
     r8read_table(
       file_of("at", "2024-01-31 10:00", "2024-01-31T10:00:00Z"),
-      civil
+      type = civil
     ),
     class = "r8_value_error"
   )
@@ -68,7 +68,7 @@ test_that("a declared column reads the date-times of its kind alone", {
   # Without a zone, a column of instants does not read a text without an offset.
   instant <- R8::type_table(columns = list(at = R8::type_posixct()))
   e <- expect_error(
-    r8read_table(file_of("at", "2024-01-31 10:00"), instant),
+    r8read_table(file_of("at", "2024-01-31 10:00"), type = instant),
     class = "r8_value_error"
   )
   expect_match(conditionMessage(e), "`time_zone`", fixed = TRUE)

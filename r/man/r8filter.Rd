@@ -5,14 +5,18 @@
 \alias{r8select}
 \title{Choose rows and columns of a table}
 \usage{
-r8filter(x, rule, n_threads = NULL)
+r8filter(x, rule, ..., n_threads = NULL)
 
-r8select(x, columns, verbosity = 1L)
+r8select(x, columns, ..., verbosity = 1L)
 }
 \arguments{
 \item{x}{A value of a table.}
 
 \item{rule}{A \code{\link[=rule]{rule()}} without \code{when}. Its \code{id} and \code{message} are not read.}
+
+\item{...}{Must be empty. Marks the end of the positional parameters:
+every parameter after it is passed by its full name; an entry here is
+refused, naming the parameter to use.}
 
 \item{n_threads}{Optional Integer [1, Inf): The threads that the work in Rust may
 use; \code{NULL} takes the setting \code{n_threads} (\code{\link[=r8setting]{r8setting()}}), the option

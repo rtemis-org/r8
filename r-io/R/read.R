@@ -184,6 +184,9 @@
 #'
 #' @param file Character: The file. A CSV or TSV file whose name ends in `.gz` is
 #'   decompressed.
+#' @param ... Must be empty. Marks the end of the positional parameters:
+#'   every parameter after it is passed by its full name; an entry here is
+#'   refused, naming the parameter to use.
 #' @param type Optional table type: An R8 table type ([R8::new_table_type()]), or an
 #'   [R8::type_table()], of which the result is a [R8::Raven].
 #' @param infer_types Character \{"strict", "smart", "none"\}: How the columns without
@@ -236,15 +239,16 @@
 #'   id = R8::type_integer(),
 #'   lab = R8::type_double(min = 0)
 #' ))
-#' try(r8read_table(file, Labs))
+#' try(r8read_table(file, type = Labs))
 #' r8check_file(file, Labs)$unread
-#' r8read_table(file, Labs, recode_in = list(lab = c("<0.1" = 0.1)))
+#' r8read_table(file, type = Labs, recode_in = list(lab = c("<0.1" = 0.1)))
 #' unlink(file)
 #' options(op)
 #'
 #' @export
 r8read_table <- function(
   file,
+  ...,
   type = NULL,
   infer_types = "strict",
   na_strings = c("", "NA"),
@@ -263,6 +267,9 @@ r8read_table <- function(
   descriptor = TRUE,
   verbosity = 1L
 ) {
+  if (...length() > 0L) {
+    R8::.refuse_dots(...)
+  }
   start <- proc.time()[["elapsed"]]
   verbosity <- check_verbosity(verbosity)
   form <- file_format(file, format, delimiter, encoding)
@@ -378,7 +385,7 @@ r8read_table <- function(
     )
   }
   if (!is.null(type) && !nominal) {
-    R8::r8validate(out, type)
+    R8::r8validate(out, type = type)
   }
   if (!is.null(read[["of"]])) {
     out <- R8::r8annotate(out, of = read[["of"]])
@@ -533,8 +540,8 @@ read_by_descriptor <- function(
   declared <- R8::.descriptor_type(
     found[["bytes"]],
     label,
-    found[["named"]],
-    type
+    found = found[["named"]],
+    type = type
   )
   read <- read_file(
     file,
@@ -571,9 +578,9 @@ read_by_descriptor <- function(
     read[["columns"]],
     read[["rows"]],
     label,
-    found[["named"]],
-    unique(read[["unread"]][["column"]]),
-    proc.time()[["elapsed"]] - start
+    found = found[["named"]],
+    unread = unique(read[["unread"]][["column"]]),
+    seconds = proc.time()[["elapsed"]] - start
   )
   if (verbosity >= 1L) {
     R8::.message(res[["message"]], "R8io::read_table")
@@ -639,6 +646,7 @@ raven_of_read <- function(columns, types = NULL, verbosity = 1L, facts = NULL) {
 r8check_file <- function(
   file,
   against,
+  ...,
   limit = 1000L,
   infer_types = "strict",
   na_strings = c("", "NA"),
@@ -654,6 +662,9 @@ r8check_file <- function(
   encoding = NULL,
   time_zone = NULL
 ) {
+  if (...length() > 0L) {
+    R8::.refuse_dots(...)
+  }
   if (
     !is.numeric(limit) ||
       length(limit) != 1L ||
@@ -1280,7 +1291,7 @@ check_recoded_values <- function(recoded, recode_in, declared) {
       value <- unname(recode_in[[key]][text])
       ok <- tryCatch(
         {
-          R8::r8validate(value, type)
+          R8::r8validate(value, type = type)
           NULL
         },
         # What the type takes, from the condition's data.

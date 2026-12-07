@@ -7,6 +7,7 @@
 \usage{
 new_enum(
   name,
+  ...,
   variants = list(),
   description = "",
   tag = "type",
@@ -18,6 +19,10 @@ new_enum(
 }
 \arguments{
 \item{name}{The variant's name.}
+
+\item{...}{Must be empty. Marks the end of the positional parameters:
+every parameter after it is passed by its full name; an entry here is
+refused, naming the parameter to use.}
 
 \item{variants}{Named list: The variants, \code{variant()} calls.}
 

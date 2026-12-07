@@ -130,7 +130,7 @@ scenario(
         "pc",
         c(
           "Polar <- R8::new_struct('Polar', fields = list(r = R8::type_double(min = 0)))",
-          "R8::impl(R8::From(pa::Point), Polar, list(from = function(x) Polar(r = sqrt(x$x^2 + x$y^2))))"
+          "R8::impl(R8::From(pa::Point), target = Polar, methods = list(from = function(x) Polar(r = sqrt(x$x^2 + x$y^2))))"
         ),
         "Polar",
         imports = "pa"

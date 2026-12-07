@@ -1930,7 +1930,7 @@ r8_required_fields <- function(required_fields) .Call(wrap__r8_required_fields, 
 #' @noRd
 r8_declare <- function(kind, name, description, version, tag, members, rules, namespace, package, parent, defaults, parent_formals) .Call(wrap__r8_declare, kind, name, description, version, tag, members, rules, namespace, package, parent, defaults, parent_formals)
 
-#' `type_table(columns, open, rules)`, its columns as fields.
+#' `type_table(columns = , open = , rules = )`, its columns as fields.
 #' @keywords internal
 #' @noRd
 r8_ft_table <- function(columns, open, rules) .Call(wrap__r8_ft_table, columns, open, rules)
@@ -1994,7 +1994,7 @@ r8_setting <- function(key, facts) .Call(wrap__r8_setting, key, facts)
 #' @noRd
 r8_determine_output <- function(explicit, facts) .Call(wrap__r8_determine_output, explicit, facts)
 
-#' The texts of a setting's value: the message of `r8setting(key)` and the
+#' The texts of a setting's value: the message of `r8setting(key = )` and the
 #' row of the table of `r8setting()`.
 #' @param key Character: The setting's key.
 #' @param value The value, as `r8_setting()` gives it.

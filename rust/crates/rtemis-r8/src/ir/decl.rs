@@ -72,7 +72,7 @@ pub struct FieldDef {
     pub extensions: Option<Box<BTreeMap<String, Value>>>,
 }
 
-/// A column of `type_table(columns)`: its field, and the facts a column alone
+/// A column of `type_table(columns = )`: its field, and the facts a column alone
 /// takes. Its JSON form is the field's members with `unique` and `required`;
 /// a column takes no `resolve` and no `inherited_from`.
 #[derive(Debug, Clone, PartialEq)]
@@ -88,7 +88,7 @@ pub struct ColumnDef {
 }
 
 /// A table's column as the code that reads tables sees it: a declared
-/// column of `type_table(columns)`, or a struct's field in
+/// column of `type_table(columns = )`, or a struct's field in
 /// `type_table(of = S)`, which is required and not unique.
 pub trait Column {
     /// The column's field.
@@ -278,7 +278,7 @@ fn extensions_or_none<'de, D: serde::Deserializer<'de>>(
     Ok((!m.is_empty()).then(|| Box::new(m)))
 }
 
-/// `rule(id, invariant, message, when = )`: what must hold.
+/// `rule(invariant, when = , message = , id = )`: what must hold.
 ///
 /// A rule holds when `when` is `false` or when a field that `invariant` or
 /// `when` reads is absent, and reports a violation when `invariant` is
@@ -741,9 +741,18 @@ pub struct MethodDef {
     #[serde(default)]
     /// The method's description.
     pub description: String,
-    /// The parameters, in order; `...` is allowed. Without a dispatch mark
-    /// on any parameter, the method dispatches on its first.
+    /// The parameters, in order; `...`, through which each method takes
+    /// named arguments of its own, is last. Without a dispatch mark on any
+    /// parameter, the method dispatches on its first.
     pub params: Vec<ParamDef>,
+    /// The number of parameters, from the first, that an argument matches
+    /// by its position or by its name; each later parameter, other than
+    /// `...`, matches an argument by its full name alone, and a call refuses
+    /// an argument by position beyond them. Absent, every parameter is
+    /// positional. R writes the boundary as `...` in the generic's formals,
+    /// and Python as `*`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub positional: Option<usize>,
     /// The type of the value the method returns, which every call
     /// satisfies.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -784,6 +793,12 @@ impl MethodDef {
     /// The parameters' names, in order.
     pub fn param_names(&self) -> impl Iterator<Item = &str> {
         self.params.iter().map(ParamDef::name)
+    }
+
+    /// The parameters that match an argument by its full name alone, after
+    /// the positional ones, `...` left out.
+    pub fn keyword_params(&self) -> &[ParamDef] {
+        keyword_params(&self.params, self.positional)
     }
 }
 
@@ -858,8 +873,14 @@ pub struct FunctionDef {
     #[serde(default)]
     /// The function's description.
     pub description: String,
-    /// The parameters, in order; none dispatches.
+    /// The parameters, in order; none dispatches, and `...`, through which
+    /// the body takes further arguments, is last.
     pub params: Vec<ParamDef>,
+    /// The number of parameters, from the first, that an argument matches
+    /// by its position or by its name, as for a method
+    /// ([`MethodDef::positional`]). Absent, every parameter is positional.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub positional: Option<usize>,
     /// The type of the value the function returns, which every call
     /// satisfies; a field type, never `Self`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -884,6 +905,25 @@ impl FunctionDef {
     /// The typed parameters as the fields that the rules read.
     pub fn rule_scope(&self) -> Vec<FieldDef> {
         params_scope(&self.params)
+    }
+
+    /// The parameters that match an argument by its full name alone, after
+    /// the positional ones, `...` left out.
+    pub fn keyword_params(&self) -> &[ParamDef] {
+        keyword_params(&self.params, self.positional)
+    }
+}
+
+/// The parameters of `params` after the first `positional`, `...` left out:
+/// none where `positional` is absent.
+fn keyword_params(params: &[ParamDef], positional: Option<usize>) -> &[ParamDef] {
+    let named = match params.last() {
+        Some(p) if p.name() == "..." => &params[..params.len() - 1],
+        _ => params,
+    };
+    match positional {
+        Some(k) if k < named.len() => &named[k..],
+        _ => &[],
     }
 }
 

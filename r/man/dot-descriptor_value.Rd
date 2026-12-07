@@ -9,6 +9,7 @@
   columns,
   rows,
   file,
+  ...,
   found = NULL,
   unread = character(),
   seconds = 0
@@ -25,6 +26,10 @@ descriptor that it decodes.}
 
 \item{file}{Character: The file of the cells, as the message and a refusal
 name it.}
+
+\item{...}{Must be empty. Marks the end of the positional parameters:
+every parameter after it is passed by its full name; an entry here is
+refused, naming the parameter to use.}
 
 \item{found}{Optional character: As \code{\link[=.descriptor_type]{.descriptor_type()}} takes it.}
 
@@ -55,7 +60,7 @@ otherwise, as \code{\link[=r8read]{r8read()}} gives the value of a file.
 x <- R8::Raven(id = 1:3, site = factor(c("a", "b", "a")))
 d <- .descriptor(x, "x.csv")
 columns <- list(id = 1:3, site = factor(c("a", "b", "a")))
-.descriptor_value(d[["bytes"]], columns, 3L, "x.csv", "x.csv.r8h")[["message"]]
+.descriptor_value(d[["bytes"]], columns, 3L, "x.csv", found = "x.csv.r8h")[["message"]]
 
 }
 \keyword{internal}

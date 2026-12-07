@@ -7,6 +7,7 @@
 r8convert(
   x,
   type,
+  ...,
   reorder_levels = FALSE,
   round_to_microsecond = FALSE,
   verbosity = 1L
@@ -16,6 +17,10 @@ r8convert(
 \item{x}{The value to convert.}
 
 \item{type}{An R8 type object.}
+
+\item{...}{Must be empty. Marks the end of the positional parameters:
+every parameter after it is passed by its full name; an entry here is
+refused, naming the parameter to use.}
 
 \item{reorder_levels}{Logical: If TRUE, a factor whose levels are its
 type's levels in another order is re-coded to the declared order, which a
@@ -63,7 +68,9 @@ stated in one message.
 \examples{
 op <- options(r8.namespace = "demo")
 Pct <- new_struct("Pct", fields = list(p = type_double(min = 0, max = 100)))
-impl(From(type_vec(type_double())), Pct, methods = list(from = function(x) Pct(p = x * 100)))
+impl(From(type_vec(type_double())), target = Pct, methods = list(
+  from = function(x) Pct(p = x * 100)
+))
 r8convert(0.25, Pct)$p
 Ages <- new_table_type("Ages", columns = list(age = type_double(min = 0)))
 r8convert(data.frame(age = c(40, 52)), Ages)

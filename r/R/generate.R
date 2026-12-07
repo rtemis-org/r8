@@ -38,6 +38,9 @@
 #' `Rscript -e "R8::r8document_rust()"`, after `pkgbuild::compile_dll()`
 #' and before roxygen.
 #'
+#' @param ... Must be empty. Marks the end of the positional parameters:
+#'   every parameter after it is passed by its full name; an entry here is
+#'   refused, naming the parameter to use.
 #' @param path Character: The package's root directory.
 #' @param check Logical: Compare the rendered file with `R/r8-types.R` and
 #'   signal an error when they differ, without writing.
@@ -56,7 +59,10 @@
 #' }
 #'
 #' @export
-r8document_rust <- function(path = ".", check = FALSE) {
+r8document_rust <- function(..., path = ".", check = FALSE) {
+  if (...length() > 0L) {
+    .refuse_dots(...)
+  }
   desc <- read.dcf(
     file.path(path, "DESCRIPTION"),
     fields = c("Package", "Config/R8/namespace")
@@ -736,10 +742,40 @@ render_arg <- function(p, ns) {
 } # /R8::render_arg
 
 
+# %% params_in_r_order ----
+#' The parameters of a method in the order of R's formals
+#'
+#' The IR holds `...` last and the number of parameters before it in
+#' `positional`; R's formals hold `...` after those parameters, and `params()`
+#' writes an empty `...` that ends them as `"*"`.
+#'
+#' spec: R8/class-system#keyword-only-parameters
+#'
+#' @param m List: The IR method.
+#'
+#' @return List: The parameters, with `"*"` in place of an empty `...`.
+#'
+#' @keywords internal
+#' @noRd
+params_in_r_order <- function(m) {
+  params <- m[["params"]]
+  k <- m[["positional"]]
+  if (is.null(k)) {
+    return(params)
+  }
+  names <- vapply(params, function(p) if (is.list(p)) p[["name"]] else p, "")
+  dots <- names == "..."
+  rest <- params[!dots]
+  boundary <- if (any(dots)) params[dots] else list("*")
+  c(rest[seq_len(k)], boundary, rest[seq_along(rest) > k])
+} # /R8::params_in_r_order
+
+
 # %% render_params ----
 #' The parameters of a method as `params()`
 #'
-#' @param params List: The IR parameters.
+#' @param params List: The parameters, in the order of R's formals
+#'   (`params_in_r_order()`).
 #' @param ns Character: The namespace.
 #'
 #' @return Character.
@@ -751,8 +787,8 @@ render_params <- function(params, ns) {
     params,
     function(p) {
       name <- if (is.list(p)) p[["name"]] else p
-      if (identical(name, "...")) {
-        "\"...\""
+      if (name %in% c("...", "*")) {
+        paste0("\"", name, "\"")
       } else if (is.list(p) && !is.null(p[["type"]])) {
         paste0(backtick(name), " = ", render_arg(p, ns))
       } else {
@@ -782,7 +818,7 @@ render_method <- function(m, ns) {
   )
   ret <- m[["return_type"]]
   c(
-    render_params(m[["params"]], ns),
+    render_params(params_in_r_order(m), ns),
     if (nzchar(m[["description"]] %||% "")) {
       paste0("description = ", deparse_string(m[["description"]]))
     },
@@ -929,10 +965,18 @@ generic_roxygen <- function(m, ns, what) {
   d <- m[["description"]] %||% ""
   dispatched <- dispatch_names(m[["params"]])
   params <- vapply(
-    m[["params"]],
+    params_in_r_order(m),
     function(p) {
       name <- if (is.list(p)) p[["name"]] else p
       text <- if (is.list(p)) p[["description"]] %||% "" else ""
+      if (identical(name, "*")) {
+        name <- "..."
+        text <- paste(
+          "Must be empty. Marks the end of the positional parameters: every",
+          "parameter after it is passed by its full name; an entry here is",
+          "refused, naming the parameter to use."
+        )
+      }
       if (!nzchar(text)) {
         text <- if (identical(name, "...")) {
           "Arguments of the method."
@@ -1219,26 +1263,26 @@ render_type <- function(t, ns) {
     dyn = call("type_dyn", type_ref(t[["trait"]], ns)),
     matrix = call(
       "type_matrix",
-      render_type(t[["element"]], ns),
+      arg("type", render_type(t[["element"]], ns)),
       arg("nrow", int(t[["nrow"]])),
       arg("ncol", int(t[["ncol"]]))
     ),
     matrix_of = call("type_matrix", arg("of", type_ref(t[["of"]], ns))),
     array = call(
       "type_array",
-      render_type(t[["element"]], ns),
+      arg("type", render_type(t[["element"]], ns)),
       arg("dim", ints(t[["dim"]]))
     ),
     sparse_matrix = call(
       "type_sparse_matrix",
-      render_type(t[["element"]], ns),
+      arg("type", render_type(t[["element"]], ns)),
       arg("nrow", int(t[["nrow"]])),
       arg("ncol", int(t[["ncol"]]))
     ),
     table = call(
       "type_table",
       paste0(
-        "list(",
+        "columns = list(",
         paste(
           vapply(
             t[["columns"]],

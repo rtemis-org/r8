@@ -4,7 +4,7 @@
 \alias{r8call_from_json}
 \title{Call a typed function from a document of a call}
 \usage{
-r8call_from_json(functions, json, load = NULL)
+r8call_from_json(functions, json, ..., load = NULL)
 }
 \arguments{
 \item{functions}{List: The typed functions of \code{\link[=new_function]{new_function()}} that the
@@ -12,6 +12,10 @@ document may call, such as \code{list(clip)}. The document never selects other
 code.}
 
 \item{json}{Character: The document, one string or its lines.}
+
+\item{...}{Must be empty. Marks the end of the positional parameters:
+every parameter after it is passed by its full name; an entry here is
+refused, naming the parameter to use.}
 
 \item{load}{Optional Character: Packages to load before the check, as
 \code{\link[=r8from_json]{r8from_json()}} takes them.}

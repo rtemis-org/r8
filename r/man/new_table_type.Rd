@@ -6,6 +6,7 @@
 \usage{
 new_table_type(
   name,
+  ...,
   columns = list(),
   open = FALSE,
   description = "",
@@ -15,6 +16,10 @@ new_table_type(
 }
 \arguments{
 \item{name}{Character: The type name, an R8 name.}
+
+\item{...}{Must be empty. Marks the end of the positional parameters:
+every parameter after it is passed by its full name; an entry here is
+refused, naming the parameter to use.}
 
 \item{columns}{Named list, or a table type: The columns, each a field type,
 such as \code{type_double(min = 0)}, or a \code{\link[=column]{column()}}, which takes a unit, a

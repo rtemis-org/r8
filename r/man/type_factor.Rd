@@ -4,10 +4,14 @@
 \alias{type_factor}
 \title{Factor field type}
 \usage{
-type_factor(levels, ordered = FALSE, missing = FALSE)
+type_factor(levels, ..., ordered = FALSE, missing = FALSE)
 }
 \arguments{
 \item{levels}{Character: The levels, in order.}
+
+\item{...}{Must be empty. Marks the end of the positional parameters:
+every parameter after it is passed by its full name; an entry here is
+refused, naming the parameter to use.}
 
 \item{ordered}{Logical: An ordered factor.}
 

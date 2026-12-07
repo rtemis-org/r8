@@ -4,9 +4,13 @@
 \alias{r8document_rust}
 \title{Generate the R declarations of types declared in Rust}
 \usage{
-r8document_rust(path = ".", check = FALSE)
+r8document_rust(..., path = ".", check = FALSE)
 }
 \arguments{
+\item{...}{Must be empty. Marks the end of the positional parameters:
+every parameter after it is passed by its full name; an entry here is
+refused, naming the parameter to use.}
+
 \item{path}{Character: The package's root directory.}
 
 \item{check}{Logical: Compare the rendered file with \code{R/r8-types.R} and

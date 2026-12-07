@@ -243,7 +243,7 @@ test_that("R's own column types are the types of a column given none", {
     fixed = TRUE
   )
   Finite <- declare_in("meta9", {
-    new_table_type("Finite", list(x = type_double()))
+    new_table_type("Finite", columns = list(x = type_double()))
   })
   e <- expect_error(Finite(x = c(1, Inf)), class = "r8_error_value_problems")
   expect_no_match(conditionMessage(e), "types", fixed = TRUE)
@@ -281,7 +281,7 @@ test_that("a column given a type keeps it through the operations on rows and col
   expect_identical(r8columns(x)$type, c("optional double", r_double))
   kept <- list(
     filter = x[c(TRUE, FALSE, TRUE), ],
-    sort = r8sort(x, "n", "n"),
+    sort = r8sort(x, "n", descending = "n"),
     select = r8select(x, c("n", "ratio")),
     drop = r8drop(x, "n"),
     head = head(x, 2L)

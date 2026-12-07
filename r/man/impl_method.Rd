@@ -18,7 +18,7 @@ An \code{r8_impl_method}.
 \description{
 In the \code{methods} of \code{\link[=impl]{impl()}}, a function with the type of the value it
 returns, which fits the return type of the trait's method:
-\code{impl(Train, GLMNET, methods = list(train = impl_method(fn, return_type = GLMNETModel)))}, where \code{train} is declared with
+\code{impl(Train, target = GLMNET, methods = list(train = impl_method(fn, return_type = GLMNETModel)))}, where \code{train} is declared with
 \code{return_type = type_subtype(Model)}. The same type fits; a struct, or
 \code{type_subtype()} of it, fits \code{type_subtype()} of a struct it extends; a type with an
 impl of the trait fits \code{type_dyn()} of it; and \code{T} or \code{type_option(T)} fits
@@ -33,7 +33,7 @@ Linear <- new_struct("Linear")
 Train <- new_trait("Train", methods = list(
   train = trait_method(params(spec, y), return_type = type_subtype(Model))
 ))
-impl(Train, Linear, methods = list(
+impl(Train, target = Linear, methods = list(
   train = impl_method(
     function(spec, y) LinearModel(rss = sum((y - mean(y))^2)),
     return_type = LinearModel

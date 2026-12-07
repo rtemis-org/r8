@@ -39,11 +39,14 @@
 #' A value of an option or of the environment variable that is not of the
 #' setting's type is refused at the call that reads it.
 #'
-#' `r8setting(key)` returns the value that a call takes at that moment, and says
-#' where it comes from in a message of the class `r8_setting`: the value, its
+#' `r8setting(key = )` returns the value that a call takes at that moment, and
+#' says where it comes from in a message of the class `r8_setting`: the value, its
 #' source, the sources in order, and that a function of R8 reads the setting at
 #' each call. `r8setting()` returns a table of every setting.
 #'
+#' @param ... Must be empty. Marks the end of the positional parameters:
+#'   every parameter after it is passed by its full name; an entry here is
+#'   refused, naming the parameter to use.
 #' @param key Optional character: The key of a setting, `"n_threads"`,
 #'   `"table_style"`, `"html_style"`, `"theme"`, or `"output_type"`; `NULL` for
 #'   the table of every setting.
@@ -61,12 +64,15 @@
 #' @export
 #'
 #' @examples
-#' r8setting("n_threads")
+#' r8setting(key = "n_threads")
 #' op <- options(r8.table_style = "grid")
-#' r8setting("table_style")
+#' r8setting(key = "table_style")
 #' options(op)
 #' r8setting()
-r8setting <- function(key = NULL, verbosity = 1L) {
+r8setting <- function(..., key = NULL, verbosity = 1L) {
+  if (...length() > 0L) {
+    .refuse_dots(...)
+  }
   verbosity <- verbosity_of(verbosity)
   if (is.null(key)) {
     return(settings_table())

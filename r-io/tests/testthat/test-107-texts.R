@@ -47,7 +47,7 @@ test_that("the 37 cells of <0.3 are found by their texts after a read", {
   )
   y <- r8read_table(
     f,
-    Labs,
+    type = Labs,
     recode_in = list(crp = c("<0.3" = 0.15)),
     na_strings_in = list(crp = "hemolyzed"),
     keep_text_in = "crp",
@@ -60,7 +60,7 @@ test_that("the 37 cells of <0.3 are found by their texts after a read", {
   # The column of texts is data: in the hash and in equality.
   plain <- r8read_table(
     f,
-    Labs,
+    type = Labs,
     recode_in = list(crp = c("<0.3" = 0.15)),
     na_strings_in = list(crp = "hemolyzed"),
     verbosity = 0L
@@ -99,7 +99,10 @@ test_that("keep_text_in names columns of the file", {
       ferritin = R8::type_integer()
     )
   )
-  bad(r8read_table(f, Closed, keep_text_in = "crp"), "a closed table type")
+  bad(
+    r8read_table(f, type = Closed, keep_text_in = "crp"),
+    "a closed table type"
+  )
   # NULL keeps none, at no cost.
   expect_identical(
     names(r8read_table(f, verbosity = 0L)),
@@ -126,7 +129,7 @@ test_that("a Parquet file keeps the texts of its cells", {
   )
   x <- r8read_table(
     f,
-    Labs,
+    type = Labs,
     recode_in = list(crp = c("<0.3" = 0.15)),
     na_strings_in = list(crp = "-99"),
     keep_text_in = "crp",

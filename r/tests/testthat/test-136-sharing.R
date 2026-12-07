@@ -21,7 +21,7 @@ sharing_types <- function(ns) {
           r = type_option(type_raw()),
           f = type_option(type_factor(c("a", "b"))),
           t = type_option(type_vec(type_posixct(zone = "UTC"))),
-          m = type_option(type_matrix(type_double()))
+          m = type_option(type_matrix(type = type_double()))
         )
       ),
       W = new_struct(
@@ -202,26 +202,38 @@ test_that("r8validate() checks an object against a type, with every problem", {
   )
   data <- data.frame(age = c(40, 52), sex = factor(c("f", "m")), more = 1:2)
   expect_identical(
-    withVisible(r8validate(data, Features)),
+    withVisible(r8validate(data, type = Features)),
     list(value = data, visible = FALSE)
   )
   bad <- data
   bad$age <- c(-1, NA)
   bad$sex <- factor(c("f", "x"))
-  expect_error(r8validate(bad, Features), class = "r8_error_value_problems")
-  expect_error(r8validate(bad, Features), class = "r8_error_value_problems")
   expect_error(
-    r8validate(1, type_vec(type_character())),
+    r8validate(bad, type = Features),
     class = "r8_error_value_problems"
   )
-  expect_identical(r8validate(1:3, type_vec(type_integer(min = 1L))), 1:3)
+  expect_error(
+    r8validate(bad, type = Features),
+    class = "r8_error_value_problems"
+  )
+  expect_error(
+    r8validate(1, type = type_vec(type_character())),
+    class = "r8_error_value_problems"
+  )
+  expect_identical(
+    r8validate(1:3, type = type_vec(type_integer(min = 1L))),
+    1:3
+  )
   P <- declare_in("sh5", new_struct("P", fields = list(x = type_double())))
-  expect_identical(r8validate(P(x = 1), P), P(x = 1))
-  expect_error(r8validate(1, P), class = "r8_error_value_problems")
-  expect_error(r8validate(1, "double"), class = "r8_error_not_table_type")
+  expect_identical(r8validate(P(x = 1), type = P), P(x = 1))
+  expect_error(r8validate(1, type = P), class = "r8_error_value_problems")
+  expect_error(
+    r8validate(1, type = "double"),
+    class = "r8_error_not_table_type"
+  )
   skip_if_not_installed("data.table")
   dt <- data.table::as.data.table(data)
-  expect_identical(r8validate(dt, Features), dt)
+  expect_identical(r8validate(dt, type = Features), dt)
 })
 
 test_that("a data.table of host_class() is held, and read, by reference", {
@@ -272,7 +284,7 @@ test_that("no operation on a value copies a vector, a matrix, or a data frame", 
         f = type_option(type_factor(c("a", "b"))),
         t = type_option(type_vec(type_posixct(zone = "America/New_York"))),
         date = type_option(type_vec(type_date())),
-        m = type_option(type_matrix(type_double())),
+        m = type_option(type_matrix(type = type_double())),
         r = type_option(type_raw()),
         tab = type_option(type_table(columns = list(a = column(type_double()))))
       )
@@ -332,7 +344,7 @@ test_that("no operation on a value copies a vector, a matrix, or a data frame", 
   expect_lt(taken(V(id = 1L, d = v$d, tab = v$tab, t = v$t)), few)
   expect_lt(taken(out[["H"]](v = v, data = given[["tab"]])), few)
   expect_lt(taken(r8validate(v)), few)
-  expect_lt(taken(r8validate(d, type_vec(type_double(min = 0)))), few)
+  expect_lt(taken(r8validate(d, type = type_vec(type_double(min = 0)))), few)
   expect_lt(taken(r8equal(V(id = 1L, d = d), same)), few)
   expect_lt(taken(r8hash(V(id = 1L, m = given[["m"]]))), few)
   expect_lt(taken(out[["size_of"]](v)), few)

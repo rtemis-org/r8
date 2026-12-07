@@ -49,6 +49,7 @@ Collate:
     'conform.R'
     'declare.R'
     'dispatch.R'
+    'dots.R'
     'dry_run.R'
     'explain.R'
     'extendr-wrappers.R'

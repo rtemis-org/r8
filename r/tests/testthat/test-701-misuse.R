@@ -186,7 +186,10 @@ scenario(
       Doses <- declare_in("f14", {
         new_table_type(
           "Doses",
-          list(dose = type_option(type_double()), arm = type_character()),
+          columns = list(
+            dose = type_option(type_double()),
+            arm = type_character()
+          ),
           rules = list(r)
         )
       })
@@ -209,7 +212,7 @@ scenario(
     Patients <- declare_in("f15", {
       new_table_type(
         "Patients",
-        list(
+        columns = list(
           weight = column(type_double(exclusive_min = 0), unit = "kg"),
           height = column(type_double(exclusive_min = 0), unit = "m"),
           auc = type_double(min = 0, max = 1, nan = TRUE)
@@ -242,7 +245,10 @@ scenario(
     expect_identical(r$weight, z)
     expect_identical(r8columns(r)$unit[1:2], c(NA, "m"))
     # A check, and a rule, for what is new.
-    expect_identical(r8validate(p$bmi, type_vec(type_double(min = 0))), p$bmi)
+    expect_identical(
+      r8validate(p$bmi, type = type_vec(type_double(min = 0))),
+      p$bmi
+    )
     expect_identical(nrow(r8filter(p, rule(bmi > 24))), 1L)
   }
 )
@@ -305,7 +311,7 @@ scenario(
     Ranges <- declare_in("f17", {
       new_table_type(
         "Ranges",
-        list(
+        columns = list(
           seqnames = type_factor_open(),
           start = type_integer(min = 1L),
           strand = type_factor(levels = c("+", "-", "*"))

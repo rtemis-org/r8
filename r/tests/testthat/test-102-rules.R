@@ -32,7 +32,7 @@ test_that("rules takes a list of rule() calls, of one rule too", {
     fields <- list(lo = type_double(), hi = type_double())
     refused(new_struct("T", fields = fields, rules = one))
     refused(new_table_type("T", columns = fields, rules = one))
-    refused(type_table(fields, rules = one))
+    refused(type_table(columns = fields, rules = one))
     refused(variant(fields = fields, rules = one))
     refused(new_function(
       "f",
@@ -343,7 +343,7 @@ test_that("a rule needs neither an ID nor a message", {
     )
   })
   expect_error(
-    rule("LO_HI", lo < hi, "lo is below hi."),
+    rule("LO_HI", when = lo < hi, message = "lo is below hi."),
     class = "r8_error_rule_rule_s_first"
   )
   expect_error(rule(lo < hi, message = " "), class = "r8_error_rule_refused")
@@ -401,7 +401,7 @@ test_that("the name of a rule in a list is its ID", {
   expect_null(shared[["id"]])
   # Every declaration of rules reads them so.
   expect_identical(
-    type_table(fields, rules = list(t = shared))$rules[[1L]]$id,
+    type_table(columns = fields, rules = list(t = shared))$rules[[1L]]$id,
     "t"
   )
   E <- declare_in("rn3", {

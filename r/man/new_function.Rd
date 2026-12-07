@@ -9,6 +9,7 @@
 new_function(
   name,
   fn,
+  ...,
   rules = list(),
   return_type = NULL,
   description = "",
@@ -25,6 +26,8 @@ registered.}
 
 \item{fn}{Function: The function, whose formals declare the parameters.}
 
+\item{...}{Passed to \code{\link[=format.r8_text]{format.r8_text()}}: \code{output_type} and \code{theme}.}
+
 \item{rules}{List of \code{\link[=rule]{rule()}}: The rules over the typed parameters. A rule
 that reads only parameters with constant defaults is checked against those
 defaults at the declaration (\code{default_violates_rule}).}
@@ -37,8 +40,6 @@ field type, such as \code{type_double()}, or an R8 type.}
 \item{typed}{Character \{"mixed", "strict"\}: Whether every parameter has a type.}
 
 \item{x}{A typed function.}
-
-\item{...}{Passed to \code{\link[=format.r8_text]{format.r8_text()}}: \code{output_type} and \code{theme}.}
 }
 \value{
 The function, of class \code{r8_function}, with the formals of \code{fn}.

@@ -4,10 +4,14 @@
 \alias{r8clean_names}
 \title{Clean the names of a table's columns}
 \usage{
-r8clean_names(x, style = "snake", keep_names = FALSE, like = NULL)
+r8clean_names(x, ..., style = "snake", keep_names = FALSE, like = NULL)
 }
 \arguments{
 \item{x}{A value of a table.}
+
+\item{...}{Must be empty. Marks the end of the positional parameters:
+every parameter after it is passed by its full name; an entry here is
+refused, naming the parameter to use.}
 
 \item{style}{Character \{"snake", "camel", "pascal", "upper_snake", "sentence",
 "title"\}: The style: \code{age_years}, \code{ageYears}, \code{AgeYears}, \code{AGE_YEARS},
@@ -47,7 +51,7 @@ cols <- list(c(40, 52), c(21, 30), c(1.7, 1.8))
 names(cols) <- c("Age (years)", "\% fat", "Gr\u00f6\u00dfe")
 r <- do.call(Raven, cols)
 r8clean_names(r)
-r8clean_names(r, "camel")
+r8clean_names(r, style = "camel")
 clean <- r8clean_names(r, keep_names = TRUE)
 r8columns(clean)[c("name", "source_name")]
 # A second version of the data takes the names of the first.

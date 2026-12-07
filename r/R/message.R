@@ -15,6 +15,9 @@
 #' @param caller Character: The qualified name of the function that writes it,
 #'   such as `"R8io::read_table"`, which the line writes as R names it,
 #'   `r8read_table`.
+#' @param ... Must be empty. Marks the end of the positional parameters:
+#'   every parameter after it is passed by its full name; an entry here is
+#'   refused, naming the parameter to use.
 #' @param phase Character \{"start", "end"\}: The moment of the work that the message
 #'   marks.
 #'
@@ -25,7 +28,10 @@
 #'
 #' @keywords internal
 #' @export
-.message <- function(text, caller, phase = "end") {
+.message <- function(text, caller, ..., phase = "end") {
+  if (...length() > 0L) {
+    .refuse_dots(...)
+  }
   hook <- getOption("r8.progress")
   time <- Sys.time()
   if (is.list(hook) && is.function(hook[["message"]])) {

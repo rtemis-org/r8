@@ -241,7 +241,7 @@ fn value_written(v: SEXP) -> Option<String> {
     }
 }
 
-/// The texts of a setting's value: the message of `r8setting(key)` and the
+/// The texts of a setting's value: the message of `r8setting(key = )` and the
 /// row of the table of `r8setting()`.
 /// @param key Character: The setting's key.
 /// @param value The value, as `r8_setting()` gives it.

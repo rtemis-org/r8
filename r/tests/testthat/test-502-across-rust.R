@@ -59,7 +59,7 @@ scenario(
     out <- run_r(
       lib,
       sprintf(
-        "R8::r8document_rust(%s, check = TRUE); cat('current\\n')",
+        "R8::r8document_rust(path = %s, check = TRUE); cat('current\\n')",
         deparse(normalizePath(test_path("packages", "r8pkgS")))
       )
     )
@@ -115,7 +115,7 @@ scenario(
         # An implementor declared in R, and a type that implements nothing.
         "op <- options(r8.namespace = 'demo')",
         "Circle <- new_struct('Circle', fields = list(r = type_double(), name = type_character()))",
-        "impl(Figure, Circle, methods = list(area = function(x) x$r, scaled = function(x, by) { x$r <- x$r * by; x }))",
+        "impl(Figure, target = Circle, methods = list(area = function(x) x$r, scaled = function(x, by) { x$r <- x$r * by; x }))",
         "x <- Panel(range = frame, frame = frame, figure = Circle(r = 3, name = 'c')); y <- r8from_json(Panel, r8to_json(x))",
         "say('implementor', contents(x), area(x$figure), r8equal(x, y), contents(y))",
         "say('refused', grepl('not_implementor', msg(Panel(range = frame, frame = frame, figure = strip))), grepl('not_subtype', msg(Panel(range = Square(side = 1), frame = frame, figure = Square(side = 1)))), grepl('invalid', msg(Panel(range = frame, frame = strip, figure = Square(side = 1))), ignore.case = TRUE))",
@@ -125,7 +125,7 @@ scenario(
         "say('refit_refused', vapply(list(quote(refit(p, 1, Square(side = 1))), quote(refit(p, tile, tile)), quote(refit(p, tile, Square(side = 1), strip)), quote(refit(p, tile, Square(side = 1), weights = -1))), function(e) class(tryCatch(eval(e), error = identity))[1], ''))",
         # A trait declared in Rust, with a required field, an impl in R, and one in Rust.
         "say('scaled', scaled(Square(side = 2), 3)$side, scaled(Circle(r = 2, name = 'c'), 2)$r, Square(side = 1)$name, class(tryCatch(scaled(Square(side = 1), 0), error = identity))[1])",
-        "say('required', grepl('required_field_missing', msg(impl(Figure, new_struct('Bare', fields = list(r = type_double())), methods = list(area = function(x) 1, scaled = function(x, by) x)))))",
+        "say('required', grepl('required_field_missing', msg(impl(Figure, target = new_struct('Bare', fields = list(r = type_double())), methods = list(area = function(x) 1, scaled = function(x, by) x)))))",
         # Fields of r8pkgR's types in a type of r8pkgS, whose library does not build them.
         "g <- Grid(cell = frame, method = Resampler@Custom(train = 1:2, test = 3L), extent = Band(lo = 0, hi = 8, label = 'b', weights = 1), figure = Square(side = 3), note = tile)",
         "say('noted', noted(g$note), grepl('not_implementor', msg(g$note <- strip)))",

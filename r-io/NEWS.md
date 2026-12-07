@@ -1,5 +1,6 @@
 # R8.io 0.7.0
 
+- Each function of R8.io with optional parameters takes an empty `...` after its required parameters, and each parameter after it takes its argument by its full name: `r8read_table(file, type = T)`, `r8set_types(x, types = types)`; an argument by position or by a prefix of a name after `...` is refused before any argument is evaluated, with the parameter to use (`call_arguments_unmatched`).
 - `r8write_table(x, file, descriptor = TRUE)` writes the table's descriptor, with its type, column types, facts, and rules, the levels of each column of `type_factor_open()`, the zone of each column of `type_posixct_open()`, and a digest of each column's cells: under the key `r8` of a Parquet file, and beside a CSV or TSV file as `<file>.r8h`.
 - `r8read_table(file, descriptor = TRUE)` takes a file's descriptor where it has one and reads the value written, `identical()`; it refuses cells that differ from those that the descriptor describes, naming each column (`descriptor_cells`, `descriptor_rows`, `descriptor_columns`), an option of a read of the cells (`descriptor_option`), and another type (`descriptor_type`). `descriptor = FALSE` reads the cells alone, and a path reads a `.r8h` file elsewhere.
 - `r8write_table()` states a Parquet key `r8` of 1 MB or more in a message, with the columns whose levels make it large and, beyond 100 MB, that arrow refuses it at its default limit, and a `.r8h` file that stays beside a file written without a descriptor; it takes `verbosity = 1L`.
@@ -21,7 +22,7 @@
 - The field `function` of every error of R8.io names the function of the user's call, such as `R8io::read_table`.
 - An error of R8 that a function of R8.io raises, such as the refusal of a list where a table is taken, is a record of R8's catalog: its headline ends with its code in brackets, and its first class is `r8_error_<code>`.
 - The error of the texts that do not read writes each text of `recode_in` in full, and a column name that R does not parse as a name, a reserved word such as `if` among them, in backticks.
-- An error of R8.io names the call that the user wrote, such as `r8read_table(f, T)`.
+- An error of R8.io names the call that the user wrote, such as `r8read_table(f, type = T)`.
 - `r8infer(x)` and `r8set_types(x)` take a value of `type_dyn(R8::Tabular)`, a data frame, an R8 table, or an object of a class that implements `R8::Tabular`; a named list of columns is refused with `do.call(R8::Raven, x)`.
 - The error of `r8write_table()` for an object that is no table names `r8to_raven()`.
 - R8.io depends on R8 0.7.0: `library(R8.io)` attaches R8, whose `new_table_type()` declares the table types that `r8read_table()` and `r8check_file()` take.
@@ -29,9 +30,9 @@
 - Without a type, a whole number beyond 2^53 without a point, such as `9007199254740993`, is read as text.
 - Without a type, a column whose cells are missing but for a quoted `""` or `"NA"` is text, which holds those cells as texts.
 - `infer_types = "smart"` gives each column the type that 90% of its sampled cells fit, from 100 rows at each of 100 places through a file; a text without a digit that does not fit is missing and counted, a text with a digit stops the read, and a number with a leading zero, `+`, or beyond 2^53 keeps its column as text.
-- `limits` and `limits_in`, with `limits(below, above)`, read a limit such as `<0.3` in a column of numbers as its number times a factor.
+- `limits` and `limits_in`, with `limits(below = , above = )`, read a limit such as `<0.3` in a column of numbers as its number times a factor.
 - `categorical_text_max_levels` and `categorical_integer_max_levels` read an inferred column of few values, of text or of integer codes, as a factor.
-- `r8infer(x)` gives the types of a table in memory, with what they rest on, as an `R8io::InferenceReport`; `r8set_types(x, types)` converts columns to their types, and `r8set_types(x, infer_types = "smart")` infers and converts in one call.
+- `r8infer(x)` gives the types of a table in memory, with what they rest on, as an `R8io::InferenceReport`; `r8set_types(x, types = types)` converts columns to their types, and `r8set_types(x, infer_types = "smart")` infers and converts in one call.
 - A read with `infer_types = "smart"` writes a message of the types and the texts it decided, which `verbosity = 0L` silences.
 - `keep_text_in` of `r8read_table()` and `r8set_types()` keeps the original text of each cell that did not read as written, such as `<0.3`, in a column `crp.text` of `crp`.
 - A missing code makes a quoted cell missing, as `read.csv()` and readr read it, so a quoted `""` and `"NA"` are missing by default; `na_quoted = FALSE` reads them as texts of a column of text, as `data.table::fread()` does.

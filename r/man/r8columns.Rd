@@ -7,10 +7,14 @@
 \usage{
 r8columns(x)
 
-r8annotate(x, unit = NULL, description = NULL, of = NULL)
+r8annotate(x, ..., unit = NULL, description = NULL, of = NULL)
 }
 \arguments{
 \item{x}{A value of a table.}
+
+\item{...}{Must be empty. Marks the end of the positional parameters:
+every parameter after it is passed by its full name; an entry here is
+refused, naming the parameter to use.}
 
 \item{unit, description}{Optional named character: The units, UCUM codes by
 convention, and the descriptions, by the names of columns; \code{NA} removes one,

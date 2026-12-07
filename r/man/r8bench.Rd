@@ -6,7 +6,7 @@
 \alias{print.r8_bench}
 \title{Measure the resources that an expression takes}
 \usage{
-r8bench(expr, gc = FALSE)
+r8bench(expr, ..., gc = FALSE)
 
 \method{format}{r8_bench}(x, ...)
 
@@ -15,12 +15,14 @@ r8bench(expr, gc = FALSE)
 \arguments{
 \item{expr}{An expression, evaluated once in the caller's frame.}
 
+\item{...}{Must be empty in \code{r8bench()}. Marks the end of the positional
+parameters: every parameter after it is passed by its full name; an entry
+here is refused, naming the parameter to use. Not used by \code{print()}.}
+
 \item{gc}{Logical: Collect R's heap before \code{expr} and measure the most that it
 held during it.}
 
 \item{x}{An \code{r8_bench}.}
-
-\item{...}{Not used.}
 }
 \value{
 An \code{r8_bench}: a list of \code{wall}, \code{cpu_user}, and \code{cpu_system}, seconds;

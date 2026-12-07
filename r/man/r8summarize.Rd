@@ -12,7 +12,9 @@ r8summarize(x, aggregates, ..., by = NULL, n_threads = NULL, verbosity = 1L)
 \item{aggregates}{List of \code{\link[=calc]{calc()}} values: The entries, each named by the name
 of its column or unnamed; \code{\link[=calcs]{calcs()}} gives one.}
 
-\item{...}{Empty: the arguments after it are passed by their full names.}
+\item{...}{Must be empty. Marks the end of the positional parameters:
+every parameter after it is passed by its full name; an entry here is
+refused, naming the parameter to use.}
 
 \item{by}{Optional Character: The key columns, by name.}
 
@@ -72,7 +74,8 @@ Rust run without R.
 names. A \code{calc()} given as \code{aggregates} alone, a \code{calc()} after the list, a
 value given in place of \verb{by = }, \code{by} inside the list, a \code{calc()} given as
 \code{by}, and an entry that is no \code{calc()} are each refused with the call to
-write.
+write; an entry after the list is refused before any argument is
+evaluated.
 }
 
 \examples{

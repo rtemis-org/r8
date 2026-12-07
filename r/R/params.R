@@ -132,6 +132,9 @@ arg_default <- function(default) {
 #' @param type An `r8_field_type` or an R8 type: The parameter's type.
 #' @param default Optional: The default: a value of the type, `NA` at an
 #'   option of a scalar type, or `NULL` (see Defaults).
+#' @param ... Must be empty. Marks the end of the positional parameters:
+#'   every parameter after it is passed by its full name; an entry here is
+#'   refused, naming the parameter to use.
 #' @param description Character: What the parameter is, one string, which the
 #'   declaration keeps: [r8to_json_schema()] writes it, and the roclet [r8rd()]
 #'   writes it as the parameter's `@param`. A default that the function
@@ -170,7 +173,10 @@ arg_default <- function(default) {
 #' )
 #'
 #' @export
-arg <- function(type, default, description = "", columns_of = NULL) {
+arg <- function(type, default, ..., description = "", columns_of = NULL) {
+  if (...length() > 0L) {
+    .refuse_dots(...)
+  }
   arg_default(default)
 } # /R8::arg
 
@@ -285,7 +291,16 @@ calls_arg <- function(e, env) {
 #' - `n = length(x)`, any other expression: a parameter without a type whose
 #'   default is the expression.
 #' - `"..."`, a string: the dots, through which methods add arguments of
-#'   their own.
+#'   their own. Before another parameter, it also marks the parameters after
+#'   it, which take their arguments by their full names alone.
+#' - `"*"`, a string: the end of the positional parameters. The parameters
+#'   after it take their arguments by their full names alone, and the generic
+#'   refuses any other argument, before it evaluates one, naming the parameter
+#'   to use. The generic's formals hold `...` in its place, and its methods
+#'   take the generic's parameters alone. A host other than R writes the
+#'   boundary in its own syntax, such as Python's `*`.
+#'
+#' `"*"` and `"..."` are not both given; a parameter follows `"*"`.
 #'
 #' The default of a parameter without a type is evaluated at each call that
 #' omits the argument, in the generic's frame, where the other parameters are
@@ -307,6 +322,7 @@ calls_arg <- function(e, env) {
 #' params(x)
 #' params(x, y, n = arg(type_integer(min = 1L), 10L), "...")
 #' params(x, n = length(x))
+#' params(x, "*", verbosity = arg(type_integer(min = 0L, whole_doubles = TRUE), 1L))
 #'
 #' @export
 params <- function(...) {
@@ -387,7 +403,10 @@ bare_params <- function(x, env, formals) {
   if (!formals && !is.null(names(x)) && any(nzchar(names(x)))) {
     stop("R8's shared object is not loaded: a parameter with a default.")
   }
+  closed <- any(nms == "*")
+  nms[nms == "*"] <- "..."
   n <- length(nms)
+  dots <- match("...", nms)
   structure(
     list(
       names = nms,
@@ -397,6 +416,8 @@ bare_params <- function(x, env, formals) {
       texts = character(n),
       descriptions = character(n),
       columns_of = character(n),
+      positional = if (!is.na(dots) && dots < n) dots - 1L,
+      closed = closed,
       env = env
     ),
     class = "r8_params"
@@ -408,7 +429,10 @@ bare_params <- function(x, env, formals) {
 #' The IR parameters of a generic or trait method
 #'
 #' Parameters without types and defaults are written in R, so the standard
-#' traits are built when R8 is installed, before its shared object loads.
+#' traits are built when R8 is installed, before its shared object loads. The
+#' IR holds `...` last, where it takes entries, and leaves it out where it
+#' marks the boundary alone (`"*"`); the declaration's `positional`, the
+#' member `positional` of `p`, counts the parameters before it.
 #'
 #' @param p An `r8_params`.
 #' @param dispatch Character: The dispatched parameters' names.
@@ -423,6 +447,7 @@ bare_params <- function(x, env, formals) {
 #' @keywords internal
 #' @noRd
 params_ir <- function(p, dispatch, qname, at) {
+  p <- ir_order(p)
   descriptions <- p[["descriptions"]] %||% character(length(p[["names"]]))
   columns_of <- p[["columns_of"]] %||% character(length(p[["names"]]))
   if (
@@ -447,6 +472,42 @@ params_ir <- function(p, dispatch, qname, at) {
     qname
   )
 } # /R8::params_ir
+
+
+# %% ir_order ----
+#' Parameters in the order of the IR
+#'
+#' `...` moves last where it takes entries, and is left out where it marks the
+#' boundary of the positional parameters alone.
+#'
+#' @param p An `r8_params`, in the order of R's formals.
+#'
+#' @return An `r8_params`, in the order of the IR.
+#'
+#' @keywords internal
+#' @noRd
+ir_order <- function(p) {
+  k <- p[["positional"]]
+  if (is.null(k)) {
+    return(p)
+  }
+  n <- length(p[["names"]])
+  keep <- c(seq_len(n)[-(k + 1L)], if (!isTRUE(p[["closed"]])) k + 1L)
+  for (m in c(
+    "names",
+    "formals",
+    "types",
+    "constants",
+    "texts",
+    "descriptions",
+    "columns_of"
+  )) {
+    if (!is.null(p[[m]])) {
+      p[[m]] <- p[[m]][keep]
+    }
+  }
+  p
+} # /R8::ir_order
 
 
 # %% stored_defaults ----

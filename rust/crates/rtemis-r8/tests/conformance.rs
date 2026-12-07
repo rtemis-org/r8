@@ -422,6 +422,7 @@ fn conformance_corpus() {
                 "rules_of" => run_rules_of(ir.as_ref(), case),
                 "call" => run_call(ir.as_ref(), case),
                 "message" => run_message(case),
+                "unmatched" => run_unmatched(case),
                 "text" => run_text(case),
                 "clean_names" => run_clean_names(case),
                 "plan" => run_plan(ir.as_ref(), case),
@@ -506,6 +507,54 @@ fn run_message(case: &Value) -> Option<String> {
         "text": text,
         "line": line(input["timestamp"].as_str()?, &text, input["caller"].as_str(), host),
         "engine": place.engine().name(host),
+    });
+    (got != case["expect"]).then(|| format!("expected {}, got {got}", case["expect"]))
+}
+
+/// Runs one `unmatched` case: the refusal of the arguments of a call that
+/// match no parameter, its headline, what the call takes, what it got, and
+/// each suggestion, in the syntax of `host`, compared exactly.
+fn run_unmatched(case: &Value) -> Option<String> {
+    use rtemis_r8::diagnostic::Diagnostic;
+    use rtemis_r8::diagnostic::relations::{Relation, Unmatched, unmatched_received};
+    use rtemis_r8::problem::{Neutral, RSyntax, Syntax};
+    let input = &case["input"];
+    let strings = |k: &str| -> Vec<String> {
+        input[k]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .map(String::from)
+            .collect()
+    };
+    let arguments: Vec<Unmatched> = input["arguments"]
+        .as_array()?
+        .iter()
+        .map(|a| Unmatched {
+            name: a["name"].as_str().map(String::from),
+            text: a["text"].as_str().unwrap_or_default().to_string(),
+        })
+        .collect();
+    let relation = Relation::CallArgumentsUnmatched {
+        function: input["function"].as_str()?.to_string(),
+        parameters: strings("parameters"),
+        keyword: strings("keyword"),
+        given: strings("given"),
+        received: unmatched_received(&arguments),
+        arguments,
+    };
+    let s: &dyn Syntax = match input["host"].as_str()? {
+        "R" => &RSyntax,
+        _ => &Neutral,
+    };
+    let d = Diagnostic::refusal(&relation, s);
+    let got = serde_json::json!({
+        "code": d.code,
+        "headline": d.headline,
+        "expected": d.expected,
+        "received": d.received.as_ref().map(|r| r.words(s)),
+        "suggestions": d.suggestions.iter().map(|x| x.text(s)).collect::<Vec<_>>(),
     });
     (got != case["expect"]).then(|| format!("expected {}, got {got}", case["expect"]))
 }

@@ -87,19 +87,19 @@ test_that("limits apply to a declared column of numbers", {
   )
   x <- r8read_table(
     f,
-    T,
+    type = T,
     limits = limits(below = 0.5),
     limits_in = list(crp = limits(above = 1)),
     verbosity = 0L
   )
   expect_identical(x$crp, c(1.2, 0.15, 50))
   refuses(
-    r8read_table(f, T, limits_in = list(site = limits(below = 1))),
+    r8read_table(f, type = T, limits_in = list(site = limits(below = 1))),
     "`limits_in` names `site`, which is not a declared column of numbers",
     "r8_argument_error"
   )
   refuses(
-    r8read_table(f, T, limits = 0.5),
+    r8read_table(f, type = T, limits = 0.5),
     "not a value of limits()",
     "r8_error_not_limits"
   )
@@ -228,10 +228,14 @@ test_that("r8infer() and r8set_types() take a value of type_dyn(R8::Tabular)", {
   expect_identical(
     as.list(r8set_types(
       R8::r8to_raven(df),
-      list(a = R8::type_integer()),
+      types = list(a = R8::type_integer()),
       verbosity = 0L
     )),
-    as.list(r8set_types(df, list(a = R8::type_integer()), verbosity = 0L))
+    as.list(r8set_types(
+      df,
+      types = list(a = R8::type_integer()),
+      verbosity = 0L
+    ))
   )
   # A named list of columns is refused, with the call that makes a table of it.
   e <- expect_error(
@@ -248,7 +252,7 @@ test_that("r8infer() and r8set_types() take a value of type_dyn(R8::Tabular)", {
     )
   )
   expect_error(
-    r8set_types(list(a = "1"), list(a = R8::type_integer())),
+    r8set_types(list(a = "1"), types = list(a = R8::type_integer())),
     class = "r8_error_not_tabular"
   )
   refuses(
@@ -275,12 +279,12 @@ test_that("r8set_types() converts columns by their types, or infers them", {
   raw <- r8read_table(labs_smart(), infer_types = "none", verbosity = 0L)
   rep <- r8infer(raw, limits = limits(below = 0.5))
   # Converting with the types follows the rules of a declared type.
-  e <- tryCatch(r8set_types(raw, rep$types), error = identity)
+  e <- tryCatch(r8set_types(raw, types = rep$types), error = identity)
   expect_s3_class(e, "r8_value_error")
   expect_match(conditionMessage(e), "\"pending\"")
   x <- r8set_types(
     raw,
-    rep$types,
+    types = rep$types,
     na_strings_in = rep$na_strings_in,
     limits = limits(below = 0.5),
     verbosity = 0L
@@ -297,7 +301,7 @@ test_that("r8set_types() converts columns by their types, or infers them", {
   # A type pins one column; the other texts are inferred.
   z <- r8set_types(
     raw,
-    list(age = R8::type_character()),
+    types = list(age = R8::type_character()),
     infer_types = "smart",
     limits = limits(below = 0.5),
     verbosity = 0L
@@ -305,26 +309,26 @@ test_that("r8set_types() converts columns by their types, or infers them", {
   expect_type(z$age, "character")
   expect_type(z$glucose, "double")
   # The other columns stay as they are, and a type's constraints are checked.
-  w <- r8set_types(raw, list(age = R8::type_integer()), verbosity = 0L)
+  w <- r8set_types(raw, types = list(age = R8::type_integer()), verbosity = 0L)
   expect_type(w$glucose, "character")
   expect_error(
-    r8set_types(raw, list(age = R8::type_integer(max = 30L))),
+    r8set_types(raw, types = list(age = R8::type_integer(max = 30L))),
     class = "r8_error_value_problems"
   )
   # A column of another type converts where its values are of the type exactly.
   v <- r8set_types(
     data.frame(n = c(1, 2)),
-    list(n = R8::type_integer()),
+    types = list(n = R8::type_integer()),
     verbosity = 0L
   )
   expect_identical(v$n, 1:2)
   refuses(
-    r8set_types(raw, list(nope = R8::type_integer())),
+    r8set_types(raw, types = list(nope = R8::type_integer())),
     "`nope` is not a column of the table.",
     "r8_error_unknown_column"
   )
   refuses(
-    r8set_types(raw, rep),
+    r8set_types(raw, types = rep),
     "r8infer() gives in `$types`",
     "r8_error_not_types"
   )

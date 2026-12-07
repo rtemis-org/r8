@@ -23,6 +23,9 @@ RDS_MAGIC <- as.raw(c(0x52, 0x38, 0x53, 0x00)) # "R8S\0"
 #'
 #' @param x An object: an R8 value, or any other.
 #' @param file Character: The path of the file.
+#' @param ... Must be empty. Marks the end of the positional parameters:
+#'   every parameter after it is passed by its full name; an entry here is
+#'   refused, naming the parameter to use.
 #' @param compression Character \{"gzip", "none", "bzip2", "xz"\}: The
 #'   compression of the file.
 #'
@@ -39,7 +42,10 @@ RDS_MAGIC <- as.raw(c(0x52, 0x38, 0x53, 0x00)) # "R8S\0"
 #' options(op)
 #'
 #' @export
-r8write_rds <- function(x, file, compression = "gzip") {
+r8write_rds <- function(x, file, ..., compression = "gzip") {
+  if (...length() > 0L) {
+    .refuse_dots(...)
+  }
   check_path(file)
   opens <- list(gzip = gzfile, none = base::file, bzip2 = bzfile, xz = xzfile)
   if (

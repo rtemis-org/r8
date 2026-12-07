@@ -111,7 +111,7 @@ test_that("a read without the descriptor reads the cells alone", {
   expect_identical(y[["id"]], x[["id"]])
   expect_type(y[["site"]], "character")
   expect_message(
-    z <- r8read_table(f, visits_type(), descriptor = FALSE),
+    z <- r8read_table(f, type = visits_type(), descriptor = FALSE),
     "::Visits: 3 rows",
     fixed = TRUE
   )
@@ -211,12 +211,12 @@ test_that("a read by a descriptor refuses each option of a read of the cells, an
     )
   }
   e <- refused(
-    r8read_table(f, R8::type_table(open = TRUE)),
+    r8read_table(f, type = R8::type_table(open = TRUE)),
     "descriptor_type"
   )
   expect_s3_class(e, "r8_argument_error")
   expect_message(
-    y <- r8read_table(f, visits_type()),
+    y <- r8read_table(f, type = visits_type()),
     "::Visits by its descriptor",
     fixed = TRUE
   )

@@ -588,7 +588,7 @@
           "required": [
             "kind"
           ],
-          "description": "`type_posixct(zone)`: an instant, in whole microseconds since\n1970-01-01T00:00:00Z, from 1827-04-16T00:06:12.629505Z to\n2112-09-17T23:53:47.370495Z, at most 2^52 - 1 microseconds from 1970\n(`access::POSIXCT_MICROS`), the range in which a double of seconds\nholds each microsecond. Its zone is a member of the type: a name of\nthe IANA database bundled in the crate (`zone::is_known()`), or unset\n(`None`), which R holds as `tzone = \"\"` or no `tzone`. A value of a\nstated zone fits only that zone, and an unset value only the unset\ntype; the instant is the same in every zone, and the zone decides how\nit reads as a date and a time of day. spec:\nR8/class-system#ir-document"
+          "description": "`type_posixct(zone = )`: an instant, in whole microseconds since\n1970-01-01T00:00:00Z, from 1827-04-16T00:06:12.629505Z to\n2112-09-17T23:53:47.370495Z, at most 2^52 - 1 microseconds from 1970\n(`access::POSIXCT_MICROS`), the range in which a double of seconds\nholds each microsecond. Its zone is a member of the type: a name of\nthe IANA database bundled in the crate (`zone::is_known()`), or unset\n(`None`), which R holds as `tzone = \"\"` or no `tzone`. A value of a\nstated zone fits only that zone, and an unset value only the unset\ntype; the instant is the same in every zone, and the zone decides how\nit reads as a date and a time of day. spec:\nR8/class-system#ir-document"
         },
         {
           "type": "object",
@@ -650,7 +650,7 @@
             "kind",
             "levels"
           ],
-          "description": "`type_factor(levels, ordered)`: a vector of categorical values whose\nlevels, in order, unused ones included, and ordered flag are part of\nthe type. A factor has at least one level (`factor_no_levels`), each\ndistinct (`duplicate_level`). spec: R8/class-system#ir-document"
+          "description": "`type_factor(levels, ordered = )`: a vector of categorical values whose\nlevels, in order, unused ones included, and ordered flag are part of\nthe type. A factor has at least one level (`factor_no_levels`), each\ndistinct (`duplicate_level`). spec: R8/class-system#ir-document"
         },
         {
           "type": "object",
@@ -672,7 +672,7 @@
           "required": [
             "kind"
           ],
-          "description": "`type_factor_open(ordered)`: a factor whose levels each value carries,\nat least one, with the declared ordered flag; a type of struct fields,\ntyped arguments, items of `type_vec()`, and table columns. In a table,\neach value's column has its own levels, and a bind combines them in\nthe order of R's `c()`: the first value's levels, then each new level\nof a later value in its order. spec: R8/class-system#ir-document"
+          "description": "`type_factor_open(ordered = )`: a factor whose levels each value carries,\nat least one, with the declared ordered flag; a type of struct fields,\ntyped arguments, items of `type_vec()`, and table columns. In a table,\neach value's column has its own levels, and a bind combines them in\nthe order of R's `c()`: the first value's levels, then each new level\nof a later value in its order. spec: R8/class-system#ir-document"
         },
         {
           "type": "object",
@@ -709,7 +709,7 @@
             "kind",
             "element"
           ],
-          "description": "`type_matrix(T, nrow, ncol)`: a dense matrix of a scalar type."
+          "description": "`type_matrix(type = T, nrow = , ncol = )`: a dense matrix of a scalar type."
         },
         {
           "type": "object",
@@ -740,7 +740,7 @@
             "kind",
             "element"
           ],
-          "description": "`type_array(T, dim)`: a dense array of a scalar type."
+          "description": "`type_array(type = T, dim = )`: a dense array of a scalar type."
         },
         {
           "type": "object",
@@ -777,7 +777,7 @@
             "kind",
             "element"
           ],
-          "description": "`type_sparse_matrix(T)`: a matrix in compressed sparse column form,\n`dgCMatrix` in R and `{\"shape\", \"indptr\", \"indices\", \"data\"}` in JSON."
+          "description": "`type_sparse_matrix(type = T)`: a matrix in compressed sparse column form,\n`dgCMatrix` in R and `{\"shape\", \"indptr\", \"indices\", \"data\"}` in JSON."
         },
         {
           "type": "object",
@@ -829,7 +829,7 @@
             "kind",
             "columns"
           ],
-          "description": "`type_table(columns, open, rules)`: a data.frame of equal-length\ncolumns. An open table also accepts columns the declaration does not\nname, each of a column type, whose types its JSON records in\n`\"$columns\"`. Each rule runs once per row and reads the row's columns\nby name."
+          "description": "`type_table(columns = , open = , rules = )`: a data.frame of equal-length\ncolumns. An open table also accepts columns the declaration does not\nname, each of a column type, whose types its JSON records in\n`\"$columns\"`. Each rule runs once per row and reads the row's columns\nby name."
         },
         {
           "type": "object",
@@ -1169,7 +1169,7 @@
       "required": [
         "invariant"
       ],
-      "description": "`rule(id, invariant, message, when = )`: what must hold.\n\nA rule holds when `when` is `false` or when a field that `invariant` or\n`when` reads is absent, and reports a violation when `invariant` is\n`false`. The IR stores both expressions as declared."
+      "description": "`rule(invariant, when = , message = , id = )`: what must hold.\n\nA rule holds when `when` is `false` or when a field that `invariant` or\n`when` reads is absent, and reports a violation when `invariant` is\n`false`. The IR stores both expressions as declared."
     },
     "Logic": {
       "description": "A JSONLogic expression of the rule dialect."
@@ -1256,7 +1256,7 @@
             "policy"
           ],
           "additionalProperties": false,
-          "description": "`r8resolve(x, context)` fills the value from its `context`."
+          "description": "`r8resolve(x, context = )` fills the value from its `context`."
         }
       ],
       "description": "Who fills an absent value of a struct field of type `option()`; a field\nwithout a policy keeps its absent value."
@@ -1760,7 +1760,16 @@
           "items": {
             "$ref": "#/$defs/ParamDef"
           },
-          "description": "The parameters, in order; `...` is allowed. Without a dispatch mark\non any parameter, the method dispatches on its first."
+          "description": "The parameters, in order; `...`, through which each method takes\nnamed arguments of its own, is last. Without a dispatch mark on any\nparameter, the method dispatches on its first."
+        },
+        "positional": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint",
+          "minimum": 0,
+          "description": "The number of parameters, from the first, that an argument matches\nby its position or by its name; each later parameter, other than\n`...`, matches an argument by its full name alone, and a call refuses\nan argument by position beyond them. Absent, every parameter is\npositional. R writes the boundary as `...` in the generic's formals,\nand Python as `*`."
         },
         "return_type": {
           "anyOf": [
@@ -2200,7 +2209,16 @@
           "items": {
             "$ref": "#/$defs/ParamDef"
           },
-          "description": "The parameters, in order; none dispatches."
+          "description": "The parameters, in order; none dispatches, and `...`, through which\nthe body takes further arguments, is last."
+        },
+        "positional": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint",
+          "minimum": 0,
+          "description": "The number of parameters, from the first, that an argument matches\nby its position or by its name, as for a method\n([`MethodDef::positional`]). Absent, every parameter is positional."
         },
         "return_type": {
           "anyOf": [

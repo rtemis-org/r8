@@ -285,6 +285,17 @@ test_that("r8call_to_json() writes a document that reads back", {
     new_function("g", function(f = arg(type_double())) f)
   )
   expect_match(r8call_to_json(g, f = 1), '"arguments":{"f":1}', fixed = TRUE)
+  # The refusal of a function that is not typed names the expression that the
+  # call writes first.
+  e <- expect_error(
+    r8call_to_json(sum, 1, 2),
+    class = "r8_error_not_typed_function"
+  )
+  expect_match(
+    conditionMessage(e),
+    "`sum` is a function, not a typed function.",
+    fixed = TRUE
+  )
 })
 
 test_that("the roclet writes a described parameter's @param", {

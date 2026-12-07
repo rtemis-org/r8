@@ -35,13 +35,13 @@ dyn_types <- function(ns) {
     )
     impl(
       Algorithm,
-      Glmnet,
+      target = Glmnet,
       methods = list(fit = function(x) "glmnet"),
       tag_value = "GLMNET"
     )
-    impl(Algorithm, Cart, methods = list(fit = function(x) "cart"))
-    impl(Plain, Cart, methods = list(label = function(x) "cart"))
-    impl(Plain, Color, methods = list(label = function(x) "color"))
+    impl(Algorithm, target = Cart, methods = list(fit = function(x) "cart"))
+    impl(Plain, target = Cart, methods = list(label = function(x) "cart"))
+    impl(Plain, target = Color, methods = list(label = function(x) "color"))
     Model <- new_struct(
       "Model",
       fields = list(
@@ -119,7 +119,7 @@ test_that("tag values are names and unique among a trait's implementors", {
     expect_error(
       impl(
         e$Algorithm,
-        Other,
+        target = Other,
         methods = list(fit = function(x) NULL),
         tag_value = "GLMNET"
       ),
@@ -128,7 +128,7 @@ test_that("tag values are names and unique among a trait's implementors", {
     expect_error(
       impl(
         e$Algorithm,
-        Other,
+        target = Other,
         methods = list(fit = function(x) NULL),
         tag_value = "a-b"
       ),
@@ -137,7 +137,7 @@ test_that("tag values are names and unique among a trait's implementors", {
     expect_error(
       impl(
         e$Plain,
-        Other,
+        target = Other,
         methods = list(label = function(x) NULL),
         tag_value = "O"
       ),
@@ -199,7 +199,7 @@ test_that("a value that is not a subtype or an implementor is named by what it i
       "Planar",
       methods = list(area = trait_method(params(x)))
     )
-    impl(Planar, Range, methods = list(area = function(x) x$lo))
+    impl(Planar, target = Range, methods = list(area = function(x) x$lo))
     S <- new_struct(
       "S",
       fields = list(
@@ -236,8 +236,8 @@ test_that("a trait without methods marks a family of types read by its tag", {
     H <- new_trait("Hyperparameters", tag = "algorithm")
     G <- new_struct("GLMNET", fields = list(alpha = type_double()))
     R <- new_struct("Ranger", fields = list(trees = type_integer()))
-    impl(H, G, tag_value = "glmnet")
-    impl(H, R, tag_value = "ranger")
+    impl(H, target = G, tag_value = "glmnet")
+    impl(H, target = R, tag_value = "ranger")
     S <- new_struct("Setup", fields = list(hp = type_dyn(H)))
     list(G = G, R = R, S = S)
   })

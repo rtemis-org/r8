@@ -117,7 +117,7 @@ test_that("a parent declared again leaves its children stale until they are decl
   declare_in("ext5", {
     A <- new_struct("A", fields = list(a = type_double()))
     B <- new_struct("B", fields = list(b = type_double()), extends = A)
-    impl(Display, B, list(format = function(x, ...) "a B"))
+    impl(Display, target = B, methods = list(format = function(x, ...) "a B"))
     b <- B(a = 1, b = 2)
     expect_warning(
       A <- new_struct("A", fields = list(a = type_double(), z = type_double())),

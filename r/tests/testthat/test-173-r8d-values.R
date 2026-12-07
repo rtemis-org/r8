@@ -48,8 +48,8 @@ every_field_types <- function(ns) {
         cv = type_civil_datetime(),
         f = type_factor(levels = c("lo", "hi")),
         fd = type_factor_open(),
-        m = type_matrix(type_option(type_double())),
-        a = type_array(type_integer()),
+        m = type_matrix(type = type_option(type_double())),
+        a = type_array(type = type_integer()),
         v = type_vec(type_option(type_integer())),
         vs = type_vec(type_character()),
         hm = type_btree_map(type_double()),
@@ -63,7 +63,7 @@ every_field_types <- function(ns) {
         inners = type_vec(Inner),
         opt = type_option(type_double()),
         tb = type_table(
-          list(
+          columns = list(
             id = column(type_character(), unique = TRUE),
             n = type_option(type_integer())
           ),
@@ -127,8 +127,8 @@ dyn_field_types <- function(ns) {
       "Color",
       variants = list(Red = variant(), Blue = variant())
     )
-    impl(Model, Linear, methods = list(label = function(x) "linear"))
-    impl(Model, Color, methods = list(label = function(x) "color"))
+    impl(Model, target = Linear, methods = list(label = function(x) "linear"))
+    impl(Model, target = Color, methods = list(label = function(x) "color"))
     Base <- new_struct("Base", fields = list(a = type_double()))
     Derived <- new_struct(
       "Derived",
@@ -295,7 +295,7 @@ scenario(
             colors
           )
         )
-        impl(Model, Color, methods = list(label = function(x) "color"))
+        impl(Model, target = Color, methods = list(label = function(x) "color"))
         Holder <- new_struct(
           "Holder",
           fields = c(list(models = type_vec(type_dyn(Model))), extra)

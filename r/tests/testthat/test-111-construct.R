@@ -247,8 +247,8 @@ test_that("matrices and tables construct identically", {
     new_struct(
       "Arrays",
       fields = list(
-        m = type_matrix(type_double(), ncol = 2L),
-        a = type_array(type_integer())
+        m = type_matrix(type = type_double(), ncol = 2L),
+        a = type_array(type = type_integer())
       )
     )
   )
@@ -425,8 +425,8 @@ test_that("== compares maps and matrices in place and keeps string literals", {
       fields = list(
         a = type_btree_map(type_double()),
         b = type_btree_map(type_double()),
-        m = type_matrix(type_double()),
-        n = type_matrix(type_double()),
+        m = type_matrix(type = type_double()),
+        n = type_matrix(type = type_double()),
         s = type_character()
       ),
       rules = list(
@@ -467,8 +467,11 @@ test_that("a computed field of a matrix type is the matrix it names", {
     new_struct(
       "Computed",
       fields = list(
-        m = type_matrix(type_double()),
-        n = field(type_option(type_matrix(type_double())), compute = calc(m))
+        m = type_matrix(type = type_double()),
+        n = field(
+          type_option(type_matrix(type = type_double())),
+          compute = calc(m)
+        )
       )
     )
   )
@@ -536,10 +539,10 @@ test_that("an R object of any type is refused where its type does not admit it",
     type_posixct_open(),
     type_factor(levels = "a"),
     type_factor_open(),
-    type_matrix(type_double()),
-    type_array(type_double(), dim = 1L),
+    type_matrix(type = type_double()),
+    type_array(type = type_double(), dim = 1L),
     type_sparse_matrix(),
-    type_table(list(k = type_integer())),
+    type_table(columns = list(k = type_integer())),
     type_json(),
     type_vec(type_double()),
     type_vec(type_vec(type_double())),
@@ -580,7 +583,7 @@ test_that("an R object of any type is refused where its type does not admit it",
 
 test_that("an array without declared dimensions takes any number of them", {
   A <- declare_in("arrays", {
-    new_struct("A", fields = list(a = type_array(type_double())))
+    new_struct("A", fields = list(a = type_array(type = type_double())))
   })
   for (dim in list(8L, c(2L, 4L), c(2L, 2L, 2L), c(1L, 2L, 2L, 2L))) {
     x <- A(a = array(as.numeric(1:8), dim))

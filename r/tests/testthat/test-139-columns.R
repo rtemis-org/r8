@@ -181,10 +181,12 @@ test_that("a table that becomes a raven keeps what its columns of doubles admit"
 })
 
 test_that("a table type states its columns' facts, which .set_facts() gives a table", {
-  t <- type_table(list(
-    dose = column(type_double(), unit = "mg", description = "Dose."),
-    n = type_integer()
-  ))
+  t <- type_table(
+    columns = list(
+      dose = column(type_double(), unit = "mg", description = "Dose."),
+      n = type_integer()
+    )
+  )
   declared <- list(dose = list(unit = "mg", description = "Dose."))
   expect_identical(.table_type(t)$facts, declared)
   r <- .set_facts(Raven(dose = 1.5, n = 1L, s = "a"), declared)
@@ -270,12 +272,12 @@ test_that("r8clean_names() gives identifiers in a style, and shares the columns"
   expect_identical(s$age_years, r$`Age (years)`)
   expect_identical(r8columns(s)$unit, c("a", NA, NA, NA, NA))
   expect_identical(
-    names(r8clean_names(r, "camel")),
+    names(r8clean_names(r, style = "camel")),
     c("ageYears", "percentFat", "groesse", "if_", "if_2")
   )
   # A clean table is its own cleaning.
   expect_identical(r8clean_names(s), s)
-  refuses(r8clean_names(r, "kebab"), "value_problems_argument")
+  refuses(r8clean_names(r, style = "kebab"), "value_problems_argument")
   refuses(r8clean_names(r, keep_names = NA), "value_problems_argument")
   refuses(r8clean_names(r, like = data.frame(a = 1)), "not_r8_table")
   # A declared column under another name: the table is a raven.
@@ -353,9 +355,9 @@ test_that("r8sort() orders the rows, NaN and then missing cells last", {
   expect_identical(by("d"), c(3L, 5L, 6L, 1L, 4L, 2L))
   expect_identical(by("d", descending = "d"), c(1L, 5L, 6L, 3L, 4L, 2L))
   expect_identical(by("i"), c(3L, 5L, 6L, 1L, 4L, 2L))
-  expect_identical(by("i", "i"), c(1L, 4L, 6L, 5L, 3L, 2L))
+  expect_identical(by("i", descending = "i"), c(1L, 4L, 6L, 5L, 3L, 2L))
   expect_identical(by("s"), c(4L, 2L, 6L, 1L, 5L, 3L))
-  expect_identical(by("s", "s"), c(5L, 1L, 2L, 6L, 4L, 3L))
+  expect_identical(by("s", descending = "s"), c(5L, 1L, 2L, 6L, 4L, 3L))
   expect_identical(by("f"), c(1L, 4L, 5L, 2L, 6L, 3L))
   expect_identical(by("l"), c(2L, 5L, 1L, 4L, 6L, 3L))
   expect_identical(by("t"), c(4L, 2L, 5L, 6L, 1L, 3L))
@@ -369,7 +371,7 @@ test_that("r8sort() orders the rows, NaN and then missing cells last", {
   )
   expect_identical(r8sort(e, "s")$row, 1:3)
   refuses(r8sort(x, "z"), "unknown_column")
-  refuses(r8sort(x, "d", "i"), "descending_not_in_by")
+  refuses(r8sort(x, "d", descending = "i"), "descending_not_in_by")
   refuses(
     r8sort(x, TRUE),
     "value_problems_argument"
@@ -411,7 +413,7 @@ test_that("r8sort() gives R's order, NaN before NA, with ties in the order they 
   r <- r8to_raven(d)
   same <- function(by, descending = NULL) {
     o <- r_order(lapply(by, function(k) d[[k]]), by %in% descending)
-    expect_identical(r8sort(r, by, descending)$row, o)
+    expect_identical(r8sort(r, by, descending = descending)$row, o)
   }
   same("a")
   same("a", "a")
@@ -439,7 +441,7 @@ test_that("long columns are in R's order, NaN before NA", {
   r <- r8to_raven(d)
   same <- function(by, descending = NULL) {
     o <- r_order(unname(as.list(d[by])), by %in% descending)
-    expect_identical(r8sort(r, by, descending)$row, o)
+    expect_identical(r8sort(r, by, descending = descending)$row, o)
   }
   same("a")
   same("a", "a")

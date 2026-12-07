@@ -162,7 +162,7 @@ test_that("a trait's methods dispatch on several arguments, with one impl per tu
       expect_error(expr, class = paste0("r8_error_", code))
     }
     refused(
-      impl(Pair, A, methods = list(join = function(x, y) 1)),
+      impl(Pair, target = A, methods = list(join = function(x, y) 1)),
       "impl_targets"
     )
     refused(

@@ -5,7 +5,7 @@
 \alias{r8read_rds}
 \title{Write and read an object with a checksum}
 \usage{
-r8write_rds(x, file, compression = "gzip")
+r8write_rds(x, file, ..., compression = "gzip")
 
 r8read_rds(file)
 }
@@ -13,6 +13,10 @@ r8read_rds(file)
 \item{x}{An object: an R8 value, or any other.}
 
 \item{file}{Character: The path of the file.}
+
+\item{...}{Must be empty. Marks the end of the positional parameters:
+every parameter after it is passed by its full name; an entry here is
+refused, naming the parameter to use.}
 
 \item{compression}{Character \{"gzip", "none", "bzip2", "xz"\}: The
 compression of the file.}

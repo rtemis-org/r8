@@ -4,9 +4,13 @@
 \alias{type_matrix}
 \title{Matrix field type}
 \usage{
-type_matrix(type = NULL, nrow = NULL, ncol = NULL, of = NULL)
+type_matrix(..., type = NULL, nrow = NULL, ncol = NULL, of = NULL)
 }
 \arguments{
+\item{...}{Must be empty. Marks the end of the positional parameters:
+every parameter after it is passed by its full name; an entry here is
+refused, naming the parameter to use.}
+
 \item{type}{An \code{r8_field_type} of a scalar type, or \code{type_option()} of one for
 missing cells; \code{NULL} for any element, in a dispatched position.}
 
@@ -27,7 +31,7 @@ type. Without arguments, a matrix of any element, which a dispatched
 position of \code{\link[=implement]{implement()}} takes, after a matrix of one element type.
 }
 \examples{
-type_matrix(type_option(type_double()), nrow = 2L)
+type_matrix(type = type_option(type_double()), nrow = 2L)
 type_matrix()
 
 }

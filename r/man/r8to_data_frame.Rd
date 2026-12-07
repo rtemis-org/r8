@@ -4,10 +4,14 @@
 \alias{r8to_data_frame}
 \title{A table as a data frame}
 \usage{
-r8to_data_frame(x, copy = FALSE)
+r8to_data_frame(x, ..., copy = FALSE)
 }
 \arguments{
 \item{x}{A value of a table.}
+
+\item{...}{Must be empty. Marks the end of the positional parameters:
+every parameter after it is passed by its full name; an entry here is
+refused, naming the parameter to use.}
 
 \item{copy}{Logical: Whether each column is a copy of the table's vector rather
 than a view of it.}

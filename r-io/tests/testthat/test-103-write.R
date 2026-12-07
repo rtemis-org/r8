@@ -22,7 +22,7 @@ test_that("a table that is written reads back as it was", {
   )
   T <- R8::new_table_type(
     "Back",
-    list(
+    columns = list(
       d = R8::type_option(R8::type_double(infinite = TRUE, nan = TRUE)),
       i = R8::type_option(R8::type_integer()),
       l = R8::type_option(R8::type_logical()),
@@ -55,9 +55,9 @@ test_that("a table that is written reads back as it was", {
     expect_identical(r8write_table(x, f), f)
     # A CSV file keeps a text equal to a missing code where quotes mark texts.
     back <- if (identical(ext, ".parquet")) {
-      r8read_table(f, T, verbosity = 0L)
+      r8read_table(f, type = T, verbosity = 0L)
     } else {
-      r8read_table(f, T, na_quoted = FALSE, verbosity = 0L)
+      r8read_table(f, type = T, na_quoted = FALSE, verbosity = 0L)
     }
     expect_true(R8::r8equal(back, x))
     unlink(f)

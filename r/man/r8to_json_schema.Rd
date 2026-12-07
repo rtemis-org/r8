@@ -4,10 +4,14 @@
 \alias{r8to_json_schema}
 \title{The JSON Schema of a type's values, or of a function's arguments}
 \usage{
-r8to_json_schema(x, closed = FALSE)
+r8to_json_schema(x, ..., closed = FALSE)
 }
 \arguments{
 \item{x}{An R8 type object, or a typed function of \code{\link[=new_function]{new_function()}}.}
+
+\item{...}{Must be empty. Marks the end of the positional parameters:
+every parameter after it is passed by its full name; an entry here is
+refused, naming the parameter to use.}
 
 \item{closed}{Logical: Write each \code{type_dyn()} field as the closed list of the
 implementors registered in the session, each with its tag value as a

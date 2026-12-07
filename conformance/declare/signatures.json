@@ -1919,6 +1919,198 @@
       "expect": {
         "errors": []
       }
+    },
+    {
+      "id": "positional-method",
+      "description": "A method whose parameters after the first take their arguments by name alone, with `...` last.",
+      "op": "declare",
+      "input": {
+        "$ir": 1,
+        "namespace": "ns",
+        "traits": [
+          {
+            "name": "Fit",
+            "description": "",
+            "methods": [
+              {
+                "name": "fit",
+                "description": "",
+                "params": [
+                  "x",
+                  {
+                    "name": "n",
+                    "type": {
+                      "kind": "double"
+                    },
+                    "default": 1
+                  },
+                  "..."
+                ],
+                "positional": 1
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "errors": []
+      }
+    },
+    {
+      "id": "positional-function",
+      "description": "A function of no positional parameter.",
+      "op": "declare",
+      "input": {
+        "$ir": 1,
+        "namespace": "ns",
+        "functions": [
+          {
+            "name": "clip",
+            "description": "",
+            "params": [
+              {
+                "name": "lo",
+                "type": {
+                  "kind": "double"
+                },
+                "default": 0
+              },
+              {
+                "name": "hi",
+                "type": {
+                  "kind": "double"
+                },
+                "default": 1
+              }
+            ],
+            "positional": 0
+          }
+        ]
+      },
+      "expect": {
+        "errors": []
+      }
+    },
+    {
+      "id": "dots-not-last",
+      "description": "`...` before another parameter, which `positional` marks in its place.",
+      "op": "declare",
+      "input": {
+        "$ir": 1,
+        "namespace": "ns",
+        "traits": [
+          {
+            "name": "Fit",
+            "description": "",
+            "methods": [
+              {
+                "name": "fit",
+                "description": "",
+                "params": [
+                  "x",
+                  "...",
+                  {
+                    "name": "n",
+                    "type": {
+                      "kind": "double"
+                    },
+                    "default": 1
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "dots_last",
+            "path": "/traits/0/methods/0/params/1"
+          }
+        ]
+      }
+    },
+    {
+      "id": "positional-count",
+      "description": "A count of positional parameters that leaves none to take its argument by name alone.",
+      "op": "declare",
+      "input": {
+        "$ir": 1,
+        "namespace": "ns",
+        "functions": [
+          {
+            "name": "clip",
+            "description": "",
+            "params": [
+              {
+                "name": "lo",
+                "type": {
+                  "kind": "double"
+                },
+                "default": 0
+              },
+              "..."
+            ],
+            "positional": 1
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "positional_count",
+            "path": "/functions/0/positional"
+          }
+        ]
+      }
+    },
+    {
+      "id": "dispatch-keyword",
+      "description": "A method that dispatches on a parameter after its positional ones.",
+      "op": "declare",
+      "input": {
+        "$ir": 1,
+        "namespace": "ns",
+        "traits": [
+          {
+            "name": "Fit",
+            "description": "",
+            "methods": [
+              {
+                "name": "fit",
+                "description": "",
+                "params": [
+                  {
+                    "name": "x",
+                    "dispatch": true
+                  },
+                  {
+                    "name": "y",
+                    "dispatch": true
+                  },
+                  {
+                    "name": "n",
+                    "type": {
+                      "kind": "double"
+                    },
+                    "default": 1
+                  }
+                ],
+                "positional": 1
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "dispatch_keyword",
+            "path": "/traits/0/methods/0/params/1"
+          }
+        ]
+      }
     }
   ]
 }

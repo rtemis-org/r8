@@ -17,6 +17,9 @@
 #' reads a limit: `limits(below = 0.5)` reads `<0.3` as 0.15. A side without a factor
 #' reads no limit, and its texts do not read.
 #'
+#' @param ... Must be empty. Marks the end of the positional parameters:
+#'   every parameter after it is passed by its full name; an entry here is
+#'   refused, naming the parameter to use.
 #' @param below Optional numeric \[0, Inf): The factor of a limit below its number.
 #' @param above Optional numeric \[0, Inf): The factor of a limit above its number.
 #'
@@ -29,7 +32,10 @@
 #' limits(below = 0.5, above = 1)
 #'
 #' @export
-limits <- function(below = NULL, above = NULL) {
+limits <- function(..., below = NULL, above = NULL) {
+  if (...length() > 0L) {
+    R8::.refuse_dots(...)
+  }
   type_limits(below = below, above = above)
 } # /R8.io::limits
 
@@ -52,6 +58,9 @@ limits <- function(below = NULL, above = NULL) {
 #' @param x A value of `type_dyn(R8::Tabular)`: a data frame, an R8 table, or an object
 #'   of another class that implements [R8::Tabular]. `do.call(R8::Raven, x)` makes a
 #'   table of a named list of columns.
+#' @param ... Must be empty. Marks the end of the positional parameters:
+#'   every parameter after it is passed by its full name; an entry here is
+#'   refused, naming the parameter to use.
 #' @param infer_types Character \{"smart", "strict"\}: How the columns of text are
 #'   read, as [r8read_table()] reads them.
 #' @param na_strings,na_strings_in,recode_in,limits,limits_in,categorical_text_max_levels,categorical_integer_max_levels,time_zone
@@ -83,6 +92,7 @@ limits <- function(below = NULL, above = NULL) {
 #' @export
 r8infer <- function(
   x,
+  ...,
   infer_types = "smart",
   na_strings = c("", "NA"),
   na_strings_in = NULL,
@@ -93,6 +103,9 @@ r8infer <- function(
   categorical_integer_max_levels = NULL,
   time_zone = NULL
 ) {
+  if (...length() > 0L) {
+    R8::.refuse_dots(...)
+  }
   check_string(infer_types, "infer_types", c("smart", "strict"))
   columns <- table_columns(x)
   read <- read_columns(
@@ -147,6 +160,9 @@ r8infer <- function(
 #' @param x A value of `type_dyn(R8::Tabular)`: a data frame, an R8 table, or an object
 #'   of another class that implements [R8::Tabular]. `do.call(R8::Raven, x)` makes a
 #'   table of a named list of columns.
+#' @param ... Must be empty. Marks the end of the positional parameters:
+#'   every parameter after it is passed by its full name; an entry here is
+#'   refused, naming the parameter to use.
 #' @param types Optional named list: The types of columns, by name, as
 #'   `columns` of [R8::new_table_type()] takes them, or `$types` of [r8infer()]:
 #'   `list(id = type_integer(), glucose = type_option(type_double(min = 0)))`.
@@ -168,13 +184,14 @@ r8infer <- function(
 #' raw <- data.frame(id = c("1", "2", "3"), glucose = c("5.4", "pending", "6.1"))
 #' r8set_types(
 #'   raw,
-#'   list(id = R8::type_integer(), glucose = R8::type_option(R8::type_double())),
+#'   types = list(id = R8::type_integer(), glucose = R8::type_option(R8::type_double())),
 #'   na_strings_in = list(glucose = "pending")
 #' )
 #'
 #' @export
 r8set_types <- function(
   x,
+  ...,
   types = NULL,
   infer_types = "none",
   na_strings = c("", "NA"),
@@ -188,6 +205,9 @@ r8set_types <- function(
   time_zone = NULL,
   verbosity = 1L
 ) {
+  if (...length() > 0L) {
+    R8::.refuse_dots(...)
+  }
   verbosity <- check_verbosity(verbosity)
   check_string(infer_types, "infer_types", c("none", "strict", "smart"))
   columns <- table_columns(x)

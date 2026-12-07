@@ -5,6 +5,7 @@
 \title{Double field type}
 \usage{
 type_double(
+  ...,
   min = NULL,
   max = NULL,
   exclusive_min = NULL,
@@ -16,6 +17,10 @@ type_double(
 )
 }
 \arguments{
+\item{...}{Must be empty. Marks the end of the positional parameters:
+every parameter after it is passed by its full name; an entry here is
+refused, naming the parameter to use.}
+
 \item{min}{Optional Numeric: Smallest admitted value; \code{NULL} for no lower
 bound.}
 

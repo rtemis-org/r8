@@ -50,6 +50,9 @@
 #' coordinating the change with them: see the section "Changing a type that
 #' other packages use" of [new_struct()].
 #'
+#' @param ... Must be empty. Marks the end of the positional parameters:
+#'   every parameter after it is passed by its full name; an entry here is
+#'   refused, naming the parameter to use.
 #' @param pkgname Optional Character: The package; by default, the package
 #'   whose code calls `r8register()`.
 #'
@@ -63,7 +66,10 @@
 #' }
 #'
 #' @export
-r8register <- function(pkgname = NULL) {
+r8register <- function(..., pkgname = NULL) {
+  if (...length() > 0L) {
+    .refuse_dots(...)
+  }
   ns <- if (is.null(pkgname)) topenv(parent.frame()) else asNamespace(pkgname)
   if (!isNamespace(ns)) {
     r8_fail("r8register_r8register_is_called")
@@ -633,7 +639,7 @@ compiled_method <- function(trait_name, tuple, method, pkg) {
     function(m) identical(m[["name"]], method),
     trait_ir(t)[["methods"]]
   )
-  params <- param_names(decl[[1L]][["params"]])
+  params <- method_formal_names(decl[[1L]])
   args <- lapply(params, function(p) {
     if (identical(p, "...")) quote(list(...)) else as.name(p)
   })

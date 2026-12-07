@@ -290,7 +290,7 @@ pub(crate) fn fields(x: SEXP, lookup: &impl TypeLookup, path: &str) -> Read<Vec<
     Ok(out)
 }
 
-/// The columns of `type_table(columns)`: each a field type, a `field()`, or
+/// The columns of `type_table(columns = )`: each a field type, a `field()`, or
 /// a `column()`, which adds `unique` and `required`; or a table type object, of
 /// `type_table()` or a declared table type, whose columns these are.
 pub(crate) fn columns(
@@ -723,7 +723,7 @@ fn decl_problems(errors: &[rtemis_r8::ir::DeclError]) -> List {
     )
 }
 
-/// `type_table(columns, open, rules)`, its columns as fields.
+/// `type_table(columns = , open = , rules = )`, its columns as fields.
 /// @keywords internal
 /// @noRd
 #[extendr]

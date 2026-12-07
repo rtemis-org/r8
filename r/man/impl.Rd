@@ -4,10 +4,21 @@
 \alias{impl}
 \title{Implement a trait for a type}
 \usage{
-impl(trait, target = NULL, methods = list(), tag_value = NULL, targets = NULL)
+impl(
+  trait,
+  ...,
+  target = NULL,
+  methods = list(),
+  tag_value = NULL,
+  targets = NULL
+)
 }
 \arguments{
 \item{trait}{A trait object.}
+
+\item{...}{Must be empty. Marks the end of the positional parameters:
+every parameter after it is passed by its full name; an entry here is
+refused, naming the parameter to use.}
 
 \item{target}{For a trait whose methods dispatch on one argument: what the
 trait is implemented for, an R8 type object or a class (\code{\link[=host_class]{host_class()}}).}
@@ -38,7 +49,7 @@ impl; an impl that another namespace declares is refused.
 op <- options(r8.namespace = "demo")
 Describe <- new_trait("Describe", methods = list(describe = trait_method(params(x))))
 Point <- new_struct("Point", fields = list(x = type_double(), y = type_double()))
-impl(Describe, Point, methods = list(describe = function(x) sprintf("(\%g, \%g)", x$x, x$y)))
+impl(Describe, target = Point, methods = list(describe = function(x) sprintf("(\%g, \%g)", x$x, x$y)))
 describe <- Describe@describe
 describe(Point(x = 1, y = 2))
 Join <- new_trait("Join", methods = list(

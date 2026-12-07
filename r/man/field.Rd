@@ -6,6 +6,7 @@
 \usage{
 field(
   type,
+  ...,
   default = NULL,
   description = "",
   sensitive = FALSE,
@@ -17,6 +18,10 @@ field(
 }
 \arguments{
 \item{type}{An \code{r8_field_type} or an R8 type: The field's type.}
+
+\item{...}{Must be empty. Marks the end of the positional parameters:
+every parameter after it is passed by its full name; an entry here is
+refused, naming the parameter to use.}
 
 \item{default}{Optional: The default value, used when the field is absent.}
 

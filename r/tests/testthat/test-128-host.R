@@ -65,7 +65,7 @@ test_that("an R8 generic dispatches on S3 classes, base kinds, and implicit clas
     # A matrix of integers is a matrix, and no vector of integers; a matrix of
     # one element type is more specific than a matrix of any.
     expect_identical(describe(matrix(1L)), "a matrix")
-    implement(describe, type_matrix(type_integer())) <- function(x) {
+    implement(describe, type_matrix(type = type_integer())) <- function(x) {
       "integers by row and column"
     }
     expect_identical(describe(matrix(1L)), "integers by row and column")
@@ -112,8 +112,12 @@ test_that("the dispatch cache keys a value by its whole chain", {
     which_one <- generic("which_one", params(x))
     implement(which_one, "b") <- function(x) "b"
     implement(which_one, "c") <- function(x) "c"
-    implement(which_one, type_matrix(type_integer())) <- function(x) "integer"
-    implement(which_one, type_matrix(type_double())) <- function(x) "double"
+    implement(which_one, type_matrix(type = type_integer())) <- function(x) {
+      "integer"
+    }
+    implement(which_one, type_matrix(type = type_double())) <- function(x) {
+      "double"
+    }
     # One first class, two chains.
     expect_identical(which_one(structure(list(), class = c("a", "b"))), "b")
     expect_identical(which_one(structure(list(), class = c("a", "c"))), "c")
@@ -219,12 +223,16 @@ test_that("an impl on a host class follows the orphan rule", {
   declare_in("hc6", {
     Describe <- R8:::.r8_traits[["hc5::Describe"]]
     expect_error(
-      impl(Describe, "data.frame", methods = list(describe = function(x) "df")),
+      impl(
+        Describe,
+        target = "data.frame",
+        methods = list(describe = function(x) "df")
+      ),
       class = "r8_error_declaration_failed"
     )
     impl(
       Describe,
-      host_class("frame", package = "hc6"),
+      target = host_class("frame", package = "hc6"),
       methods = list(describe = function(x) "frame")
     )
     describe <- Describe@describe
@@ -242,14 +250,14 @@ test_that("an impl on a host class takes an existing S3 method", {
       )
     )
     # data.frame has summary.data.frame in base, which the impl takes.
-    impl(Summ, "data.frame", methods = list(label = function(x) "df"))
+    impl(Summ, target = "data.frame", methods = list(label = function(x) "df"))
     df <- data.frame(a = 1:3)
     expect_identical(summary(df), base:::summary.data.frame(df))
     expect_identical(Summ@label(df), "df")
     expect_error(
       impl(
         Summ,
-        "data.frame",
+        target = "data.frame",
         methods = list(
           summary = function(object, ...) "mine",
           label = function(x) "df"
@@ -261,7 +269,7 @@ test_that("an impl on a host class takes an existing S3 method", {
     # A class without a method of the generic takes the impl's.
     impl(
       Summ,
-      "hc7frame",
+      target = "hc7frame",
       methods = list(
         summary = function(object, ...) c("hc7frame", r8next_impl()),
         label = function(x) "hc7frame"
@@ -292,9 +300,13 @@ test_that("a type_dyn() field admits R8 values only", {
       "Describe",
       methods = list(describe = trait_method(params(x)))
     )
-    impl(Describe, "data.frame", methods = list(describe = function(x) "df"))
+    impl(
+      Describe,
+      target = "data.frame",
+      methods = list(describe = function(x) "df")
+    )
     A <- new_struct("A", fields = list(a = type_double()))
-    impl(Describe, A, methods = list(describe = function(x) "A"))
+    impl(Describe, target = A, methods = list(describe = function(x) "A"))
     Report <- new_struct("Report", fields = list(body = type_dyn(Describe)))
     expect_s3_class(Report(body = A(a = 1)), "r8_value")
     expect_error(
@@ -309,12 +321,12 @@ test_that("r8convert() reads an object's base kind, then its shape of any elemen
     Pct <- new_struct("Pct", fields = list(p = type_double()))
     impl(
       From(type_vec(type_double())),
-      Pct,
+      target = Pct,
       methods = list(from = function(x) Pct(p = x * 100))
     )
     impl(
       From(type_matrix()),
-      Pct,
+      target = Pct,
       methods = list(from = function(x) Pct(p = as.vector(x)[[1L]] * 100))
     )
     expect_identical(r8convert(0.5, Pct)$p, 50)
@@ -386,7 +398,7 @@ test_that("an impl on a host class continues to an internal generic's default", 
     )
     impl(
       Len,
-      "hc13frame",
+      target = "hc13frame",
       methods = list(
         length = function(x) 100L + r8next_impl(),
         label = function(x) "frame"
@@ -397,7 +409,7 @@ test_that("an impl on a host class continues to an internal generic's default", 
     expect_error(
       impl(
         Len,
-        "POSIXlt",
+        target = "POSIXlt",
         methods = list(length = function(x) 1L, label = function(x) "lt")
       ),
       class = "r8_error_host_method_exists"

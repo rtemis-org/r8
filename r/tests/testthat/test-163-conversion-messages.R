@@ -645,25 +645,28 @@ test_that("r8validate() refuses what construction refuses, and states no change"
   expect_error(
     r8validate(
       factor(c("a", "b"), levels = c("b", "a")),
-      type_factor(levels = lv)
+      type = type_factor(levels = lv)
     ),
     "levels_order",
     class = "r8_error_value_problems"
   )
   expect_error(
-    r8validate(.POSIXct(1 + 2.5e-6, tz = "UTC"), type_posixct(zone = "UTC")),
+    r8validate(
+      .POSIXct(1 + 2.5e-6, tz = "UTC"),
+      type = type_posixct(zone = "UTC")
+    ),
     "not_microsecond",
     class = "r8_error_value_problems"
   )
   expect_error(
-    r8validate(list(b = 1, a = 2), type_btree_map(type_double())),
+    r8validate(list(b = 1, a = 2), type = type_btree_map(type_double())),
     "names_order",
     class = "r8_error_value_problems"
   )
   expect_error(
     r8validate(
       data.frame(g = factor(c("a", "b"), levels = c("b", "a"))),
-      type_table(columns = list(g = column(type_factor(levels = lv))))
+      type = type_table(columns = list(g = column(type_factor(levels = lv))))
     ),
     "levels_order",
     class = "r8_error_value_problems"
@@ -671,11 +674,17 @@ test_that("r8validate() refuses what construction refuses, and states no change"
   # What construction stores in another form is valid, and r8validate()
   # returns `x` as given, without a message.
   x <- c(1, 2)
-  expect_identical(unconverted(r8validate(x, type_vec(type_integer()))), x)
-  expect_identical(unconverted(r8validate(1:2, type_vec(type_double()))), 1:2)
+  expect_identical(
+    unconverted(r8validate(x, type = type_vec(type_integer()))),
+    x
+  )
+  expect_identical(
+    unconverted(r8validate(1:2, type = type_vec(type_double()))),
+    1:2
+  )
   rounded <- type_posixct(zone = "UTC", round_to_microsecond = TRUE)
   expect_no_error(unconverted(r8validate(
     .POSIXct(1 + 2.5e-6, tz = "UTC"),
-    rounded
+    type = rounded
   )))
 })

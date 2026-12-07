@@ -7,6 +7,7 @@
 \usage{
 r8read_table(
   file,
+  ...,
   type = NULL,
   infer_types = "strict",
   na_strings = c("", "NA"),
@@ -29,6 +30,7 @@ r8read_table(
 r8check_file(
   file,
   against,
+  ...,
   limit = 1000L,
   infer_types = "strict",
   na_strings = c("", "NA"),
@@ -48,6 +50,10 @@ r8check_file(
 \arguments{
 \item{file}{Character: The file. A CSV or TSV file whose name ends in \code{.gz} is
 decompressed.}
+
+\item{...}{Must be empty. Marks the end of the positional parameters:
+every parameter after it is passed by its full name; an entry here is
+refused, naming the parameter to use.}
 
 \item{type}{Optional table type: An R8 table type (\code{\link[R8:new_table_type]{R8::new_table_type()}}), or an
 \code{\link[R8:type_table]{R8::type_table()}}, of which the result is a \link[R8:Raven]{R8::Raven}.}
@@ -332,9 +338,9 @@ Labs <- R8::new_table_type("Labs", columns = list(
   id = R8::type_integer(),
   lab = R8::type_double(min = 0)
 ))
-try(r8read_table(file, Labs))
+try(r8read_table(file, type = Labs))
 r8check_file(file, Labs)$unread
-r8read_table(file, Labs, recode_in = list(lab = c("<0.1" = 0.1)))
+r8read_table(file, type = Labs, recode_in = list(lab = c("<0.1" = 0.1)))
 unlink(file)
 options(op)
 

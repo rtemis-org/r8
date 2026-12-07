@@ -142,12 +142,12 @@ declare_file_report <- function() {
   )
   R8::impl(
     R8::Display,
-    type_file_report,
+    target = type_file_report,
     methods = list(format = function(x, ...) file_report_text(x))
   )
   R8::impl(
     R8::Display,
-    type_inference_report,
+    target = type_inference_report,
     methods = list(format = function(x, ...) inference_report_text(x))
   )
 } # /R8.io::declare_file_report
@@ -168,7 +168,7 @@ declare_file_report <- function() {
 #' @noRd
 file_report <- function(file, read, type, declared, limit) {
   of <- R8::.report_types()
-  checked <- R8::r8check(list_frame_of(read), type, limit = limit)
+  checked <- R8::r8check(list_frame_of(read), type = type, limit = limit)
   unread <- read[["unread"]]
   lines <- read[["lines"]]
   rules <- as.list(checked[["rules"]])

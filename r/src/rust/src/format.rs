@@ -710,9 +710,16 @@ fn param_lines(p: &Facts) -> Result<Vec<String>> {
     let types = p.get("types");
     let defaults = p.texts("texts");
     let descriptions = p.texts("descriptions");
+    // The `...` of the boundary alone, which `params()` writes as "*".
+    let closed = p.present("closed") && p.flag("closed");
     let mut lines = Vec::new();
     for (i, name) in names.iter().enumerate() {
-        let mut line = format!("  {}", name.as_deref().unwrap_or("NA"));
+        let shown = match name.as_deref() {
+            Some("...") if closed => "*",
+            Some(n) => n,
+            None => "NA",
+        };
+        let mut line = format!("  {shown}");
         let ty = if sexptype(types) == SEXPTYPE::VECSXP && i < xlen(types) {
             unsafe { extendr_ffi::VECTOR_ELT(types, i as isize) }
         } else {

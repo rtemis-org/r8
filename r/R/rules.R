@@ -140,6 +140,9 @@
 #' the list column `diagnosis`.
 #'
 #' @param invariant Expression: What must hold.
+#' @param ... Must be empty. Marks the end of the positional parameters:
+#'   every parameter after it is passed by its full name; an entry here is
+#'   refused, naming the parameter to use.
 #' @param when Optional expression: The condition under which the rule
 #'   applies.
 #' @param message Optional character: What holds, stated for the user, such
@@ -182,7 +185,10 @@
 #' options(op)
 #'
 #' @export
-rule <- function(invariant, when = NULL, message = NULL, id = NULL) {
+rule <- function(invariant, ..., when = NULL, message = NULL, id = NULL) {
+  if (...length() > 0L) {
+    .refuse_dots(...)
+  }
   env <- parent.frame()
   inv <- substitute(invariant)
   if (is.character(inv)) {
@@ -912,6 +918,9 @@ each_call <- function(s) {
 #' `type` other than the declaration's is refused (`calc_type_declared`).
 #'
 #' @param expr Expression: The expression, over the columns of a table.
+#' @param ... Must be empty. Marks the end of the positional parameters:
+#'   every parameter after it is passed by its full name; an entry here is
+#'   refused, naming the parameter to use.
 #' @param type Optional `r8_field_type`: The column type of the computed column,
 #'   as [r8columns()] lists column types: a scalar type, a factor type, or
 #'   `type_option()` of one.
@@ -938,7 +947,10 @@ each_call <- function(s) {
 #' r8summarize(d, list(x = calc(trimmed_mean(x, trim = 0.25))), by = "g")
 #'
 #' @export
-calc <- function(expr, type = NULL, names = NULL) {
+calc <- function(expr, ..., type = NULL, names = NULL) {
+  if (...length() > 0L) {
+    .refuse_dots(...)
+  }
   env <- parent.frame()
   e <- substitute(expr)
   if (is.call(e) && identical(e[[1L]], as.name("quote"))) {
@@ -1089,15 +1101,12 @@ calcs <- function(...) {
 #' Refuse a list of aggregates that is not a list of calc() values
 #'
 #' @param aggregates The list.
-#' @param dots List: The arguments that `r8summarize()` received in `...`.
-#' @param texts Character: The text of each argument of `...`, as the call
-#'   writes it.
 #'
 #' @return `NULL`, invisibly.
 #'
 #' @keywords internal
 #' @noRd
-check_aggregates <- function(aggregates, dots, texts) {
+check_aggregates <- function(aggregates) {
   if (inherits(aggregates, "r8_calc")) {
     r8_fail("aggregates_calc", text = calc_text(aggregates))
   }
@@ -1117,19 +1126,34 @@ check_aggregates <- function(aggregates, dots, texts) {
     }
     refuse_argument(sprintf("aggregates[[%d]]", i), aggregates[[i]], "calc")
   }
-  if (length(dots) > 0L) {
-    tags <- names(dots) %||% rep("", length(dots))
-    first <- dots[[1L]]
-    if (inherits(first, "r8_calc")) {
-      r8_fail("summarize_dots_calc", name = tags[[1L]])
-    }
-    if (!nzchar(tags[[1L]])) {
-      r8_fail("summarize_dots_value", text = texts[[1L]])
-    }
-    r8_fail("summarize_dots_named", name = tags[[1L]])
-  }
   invisible(NULL)
 } # /R8::check_aggregates
+
+
+# %% check_calc_after ----
+#' Refuse a calc() after the list of aggregates of r8summarize()
+#'
+#' Reads the entries of the empty `...` of `r8summarize()` unevaluated: an
+#' entry that calls `calc()` is refused with the list to move it into
+#' (`summarize_dots_calc`), and any other entry is left to `.refuse_dots()`.
+#'
+#' @param e Call: `list(...)` of `r8summarize()`, unevaluated.
+#'
+#' @return `NULL`, invisibly.
+#'
+#' @keywords internal
+#' @noRd
+check_calc_after <- function(e) {
+  entries <- as.list(e)[-1L]
+  tags <- names(entries) %||% rep("", length(entries))
+  for (i in seq_along(entries)) {
+    x <- entries[[i]]
+    if (is.call(x) && is_rule_fn(x[[1L]], "calc")) {
+      r8_fail("summarize_dots_calc", name = tags[[i]])
+    }
+  }
+  invisible(NULL)
+} # /R8::check_calc_after
 
 
 # %% calc_text ----

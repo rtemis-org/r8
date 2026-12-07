@@ -239,7 +239,7 @@ test_that("R8 types, type_subtype(), and type_dyn() are checked exactly", {
     )
     Square <- new_struct("Square", fields = list(side = type_double()))
     Tile <- new_struct("Tile", extends = Square)
-    impl(Planar, Square, methods = list(area = function(x) x$side^2))
+    impl(Planar, target = Square, methods = list(area = function(x) x$side^2))
     A <- new_struct("A")
     f <- generic(
       "f",
@@ -304,9 +304,9 @@ test_that("a stale struct's first value goes to the validator, which refuses it"
 test_that("a parameter of type_dyn() takes an object of a class with an impl", {
   t <- declare_in("ty6h", {
     Sized <- new_trait("Sized", methods = list(size = trait_method(params(x))))
-    impl(Sized, host_class("data.frame"), methods = list(size = nrow))
+    impl(Sized, target = host_class("data.frame"), methods = list(size = nrow))
     Box <- new_struct("Box", fields = list(n = type_integer()))
-    impl(Sized, Box, methods = list(size = function(x) x$n))
+    impl(Sized, target = Box, methods = list(size = function(x) x$n))
     total <- new_function(
       "total",
       function(
@@ -431,9 +431,15 @@ test_that("containers, matrices, tables, and host classes go to the validator", 
       params(
         x,
         v = arg(type_vec(type_double(min = 0)), c(1, 2)),
-        m = arg(type_option(type_matrix(type_double(), ncol = 2L)), NULL),
+        m = arg(
+          type_option(type_matrix(type = type_double(), ncol = 2L)),
+          NULL
+        ),
         g = arg(type_option(type_factor(levels = c("a", "b"))), NULL),
-        d = arg(type_option(type_table(list(k = type_integer()))), NULL),
+        d = arg(
+          type_option(type_table(columns = list(k = type_integer()))),
+          NULL
+        ),
         w = arg(
           type_btree_map(type_double()),
           NULL,
@@ -655,16 +661,16 @@ test_that("a method's own return type is the one checked", {
     )
     impl(
       Fit,
-      A,
+      target = A,
       methods = list(
         fit = impl_method(function(x, out) out, return_type = Linear)
       )
     )
-    impl(Fit, B, methods = list(fit = function(x, out) out))
-    impl(Fit, C)
+    impl(Fit, target = B, methods = list(fit = function(x, out) out))
+    impl(Fit, target = C)
     impl(
       Fit,
-      "data.frame",
+      target = "data.frame",
       methods = list(
         fit = impl_method(function(x, out) out, return_type = Tree)
       )
@@ -899,7 +905,7 @@ test_that("a From impl's result of another type is a result error", {
     B <- new_struct("B")
     impl(
       From(type_vec(type_double())),
-      A,
+      target = A,
       methods = list(from = function(x) B())
     )
     A

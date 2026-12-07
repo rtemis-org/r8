@@ -154,6 +154,9 @@ other_abort <- function(x, ..., what = "The value", key = "other_abort_was") {
 #' line for each difference, in a message of the class `r8_info_updated`.
 #'
 #' @param x An R8 value, or a list that holds R8 values.
+#' @param ... Must be empty. Marks the end of the positional parameters:
+#'   every parameter after it is passed by its full name; an entry here is
+#'   refused, naming the parameter to use.
 #' @param verbosity Integer [0, Inf): 0 and 1 write no message on success, and 2
 #'   and above the differences between the declarations.
 #'
@@ -174,7 +177,10 @@ other_abort <- function(x, ..., what = "The value", key = "other_abort_was") {
 #' options(op)
 #'
 #' @export
-r8update <- function(x, verbosity = 1L) {
+r8update <- function(x, ..., verbosity = 1L) {
+  if (...length() > 0L) {
+    .refuse_dots(...)
+  }
   if (!is_value(x) && (!is.list(x) || inherits(x, "r8_value"))) {
     value_required(x)
   }
@@ -367,6 +373,9 @@ argument_rules <- function(fun, values) {
 #' @param arg Character: The argument's name.
 #' @param type `r8_field_type`: Its declared type, such as
 #'   `type_character(values = c("csv", "tsv"))`.
+#' @param ... Must be empty. Marks the end of the positional parameters:
+#'   every parameter after it is passed by its full name; an entry here is
+#'   refused, naming the parameter to use.
 #' @param hints Optional Character: Suggestions of the argument, each beginning
 #'   with its action.
 #'
@@ -379,7 +388,10 @@ argument_rules <- function(fun, values) {
 #'
 #' @keywords internal
 #' @export
-.argument_value <- function(x, arg, type, hints = NULL) {
+.argument_value <- function(x, arg, type, ..., hints = NULL) {
+  if (...length() > 0L) {
+    .refuse_dots(...)
+  }
   argument_value(x, arg, type, hints = hints)
 } # /R8::.argument_value
 
@@ -441,6 +453,9 @@ argument_rules <- function(fun, values) {
 #' classes of its code and kind, the call and the function of the user's call.
 #'
 #' @param json Character: The record's JSON text.
+#' @param ... Must be empty. Marks the end of the positional parameters:
+#'   every parameter after it is passed by its full name; an entry here is
+#'   refused, naming the parameter to use.
 #' @param data List: Further fields of the condition.
 #'
 #' @return `NULL`, invisibly, for a warning; an error does not return.
@@ -454,7 +469,10 @@ argument_rules <- function(fun, values) {
 #'
 #' @keywords internal
 #' @export
-.raise <- function(json, data = list()) {
+.raise <- function(json, ..., data = list()) {
+  if (...length() > 0L) {
+    .refuse_dots(...)
+  }
   r8_raise(r8_record_from_json(json), data = data)
 } # /R8::.raise
 
@@ -1471,6 +1489,9 @@ guard <- function(what) {
 #'
 #' @param x An R8 value, an R8 type, a field type, or a typed function of
 #'   [new_function()].
+#' @param ... Must be empty. Marks the end of the positional parameters:
+#'   every parameter after it is passed by its full name; an entry here is
+#'   refused, naming the parameter to use.
 #' @param declarations Logical: Write the declarations of the types too, as IR
 #'   documents in `"$ir"`, so that [r8from_json()] can tell what differs after a
 #'   declaration changes, and read the document where its fields mean the same.
@@ -1487,7 +1508,10 @@ guard <- function(what) {
 #' options(op)
 #'
 #' @export
-r8to_json <- function(x, declarations = FALSE) {
+r8to_json <- function(x, ..., declarations = FALSE) {
+  if (...length() > 0L) {
+    .refuse_dots(...)
+  }
   check_flag(declarations, "declarations")
   if (inherits(x, "r8_function")) {
     return(r8_function_document(names(call_functions(list(x)))))
@@ -1523,6 +1547,9 @@ r8to_json <- function(x, declarations = FALSE) {
 #'
 #' @param type An R8 type object.
 #' @param json Character: The JSON document.
+#' @param ... Must be empty. Marks the end of the positional parameters:
+#'   every parameter after it is passed by its full name; an entry here is
+#'   refused, naming the parameter to use.
 #' @param load Optional Character: Packages to load, with `loadNamespace()`,
 #'   before the read, such as the package that declares an implementor of a
 #'   `type_dyn()` field.
@@ -1544,7 +1571,16 @@ r8to_json <- function(x, declarations = FALSE) {
 #' options(op)
 #'
 #' @export
-r8from_json <- function(type, json, load = NULL, declaration = "registered") {
+r8from_json <- function(
+  type,
+  json,
+  ...,
+  load = NULL,
+  declaration = "registered"
+) {
+  if (...length() > 0L) {
+    .refuse_dots(...)
+  }
   if (!inherits(type, "r8_type")) {
     refuse_argument("type", type, "type")
   }
@@ -1834,6 +1870,9 @@ r8schema <- function(x) {
 #' [r8to_json()] writes that in R8's IR.
 #'
 #' @param x An R8 type object, or a typed function of [new_function()].
+#' @param ... Must be empty. Marks the end of the positional parameters:
+#'   every parameter after it is passed by its full name; an entry here is
+#'   refused, naming the parameter to use.
 #' @param closed Logical: Write each `type_dyn()` field as the closed list of the
 #'   implementors registered in the session, each with its tag value as a
 #'   constant, and each `type_subtype()` field as the struct and its registered
@@ -1860,7 +1899,10 @@ r8schema <- function(x) {
 #' options(op)
 #'
 #' @export
-r8to_json_schema <- function(x, closed = FALSE) {
+r8to_json_schema <- function(x, ..., closed = FALSE) {
+  if (...length() > 0L) {
+    .refuse_dots(...)
+  }
   check_flag(closed, "closed")
   if (inherits(x, "r8_function")) {
     fs <- call_functions(list(x))

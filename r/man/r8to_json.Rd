@@ -4,11 +4,15 @@
 \alias{r8to_json}
 \title{Write an R8 value or declaration as JSON}
 \usage{
-r8to_json(x, declarations = FALSE)
+r8to_json(x, ..., declarations = FALSE)
 }
 \arguments{
 \item{x}{An R8 value, an R8 type, a field type, or a typed function of
 \code{\link[=new_function]{new_function()}}.}
+
+\item{...}{Must be empty. Marks the end of the positional parameters:
+every parameter after it is passed by its full name; an entry here is
+refused, naming the parameter to use.}
 
 \item{declarations}{Logical: Write the declarations of the types too, as IR
 documents in \code{"$ir"}, so that \code{\link[=r8from_json]{r8from_json()}} can tell what differs after a

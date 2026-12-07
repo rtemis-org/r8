@@ -4,10 +4,14 @@
 \alias{.tabular_facts}
 \title{The facts of the columns of a value that gives named columns}
 \usage{
-.tabular_facts(x, arg = "x")
+.tabular_facts(x, ..., arg = "x")
 }
 \arguments{
 \item{x}{A value of \code{type_dyn(Tabular)}.}
+
+\item{...}{Must be empty. Marks the end of the positional parameters:
+every parameter after it is passed by its full name; an entry here is
+refused, naming the parameter to use.}
 
 \item{arg}{Character: The argument, for messages.}
 }

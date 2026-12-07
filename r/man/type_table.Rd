@@ -4,9 +4,13 @@
 \alias{type_table}
 \title{Table field type}
 \usage{
-type_table(columns = list(), open = FALSE, rules = list(), of = NULL)
+type_table(..., columns = list(), open = FALSE, rules = list(), of = NULL)
 }
 \arguments{
+\item{...}{Must be empty. Marks the end of the positional parameters:
+every parameter after it is passed by its full name; an entry here is
+refused, naming the parameter to use.}
+
 \item{columns}{Named list of fields or field types.}
 
 \item{open}{Logical: Accept columns the declaration does not name.}
@@ -45,7 +49,7 @@ given, unchecked (\code{\link[=host_class]{host_class()}}).
 }
 \examples{
 type_table(
-  list(start = type_integer(), width = type_integer(min = 0L)),
+  columns = list(start = type_integer(), width = type_integer(min = 0L)),
   rules = list(rule(
     start + width - 1 <= 2147483647,
     message = "The end fits in an integer.",

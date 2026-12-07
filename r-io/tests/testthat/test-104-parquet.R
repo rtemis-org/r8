@@ -13,7 +13,7 @@ test_that("a Parquet file of arrow reads as the types it stores", {
     columns = list(d = R8::type_option(R8::type_double(nan = TRUE))),
     open = TRUE
   )
-  x <- r8read_table(fixture("arrow_zstd.parquet"), t, verbosity = 0L)
+  x <- r8read_table(fixture("arrow_zstd.parquet"), type = t, verbosity = 0L)
   expect_s3_class(x, "r8_table")
   df <- R8::r8to_data_frame(x)
   expect_identical(df$i, c(1L, NA, 3L))
@@ -37,7 +37,7 @@ test_that("a Parquet file of arrow reads as the types it stores", {
   expect_identical(df$naive[[1L]], R8::r8as_civil("2020-01-31 10:00:00"))
   ny <- r8read_table(
     fixture("arrow_zstd.parquet"),
-    t,
+    type = t,
     time_zone = "America/New_York",
     verbosity = 0L
   )
@@ -57,7 +57,7 @@ test_that("a value of another type is reported by its text and recoded", {
     open = TRUE
   )
   e <- expect_error(
-    r8read_table(fixture("arrow_zstd.parquet"), T),
+    r8read_table(fixture("arrow_zstd.parquet"), type = T),
     class = "r8_value_error"
   )
   expect_match(conditionMessage(e), "\"1.5\"", fixed = TRUE)
@@ -69,7 +69,7 @@ test_that("a value of another type is reported by its text and recoded", {
   )
   x <- r8read_table(
     fixture("arrow_zstd.parquet"),
-    T,
+    type = T,
     recode_in = list(d = c("1.5" = 2L), dec = c("1.25" = 1L)),
     na_strings_in = list(d = "NaN"),
     verbosity = 0L
@@ -141,7 +141,7 @@ test_that("a CSV date-time without an offset is the clock reading of the zone", 
   T <- R8::new_table_type("At", columns = list(at = R8::type_posixct()))
   # New York's clock skips 02:30 on 2024-03-10.
   e <- expect_error(
-    r8read_table(f, T, time_zone = "America/New_York"),
+    r8read_table(f, type = T, time_zone = "America/New_York"),
     class = "r8_value_error"
   )
   expect_match(conditionMessage(e), "\"2024-03-10 02:30:00\"", fixed = TRUE)

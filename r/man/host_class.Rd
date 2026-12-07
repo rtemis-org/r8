@@ -4,7 +4,7 @@
 \alias{host_class}
 \title{A class of another class system}
 \usage{
-host_class(class, package = "", system = c("s3", "s4", "implicit", "s7"))
+host_class(class, ..., package = "", system = c("s3", "s4", "implicit", "s7"))
 }
 \arguments{
 \item{class}{Character: The name of the class as \code{class(x)} lists it,
@@ -12,6 +12,10 @@ such as \code{"tbl_df"} for a tibble, not \code{"tibble"}; an object matches whe
 any element of its class vector is \code{class}, so \code{"data.frame"} also
 matches a tibble and a \code{data.table}. Or an S7 class object, which names
 its own class and package.}
+
+\item{...}{Must be empty. Marks the end of the positional parameters:
+every parameter after it is passed by its full name; an entry here is
+refused, naming the parameter to use.}
 
 \item{package}{Character: The package that defines the class. Left out,
 the class matches the same objects, since a field and a dispatched
@@ -56,7 +60,7 @@ its kind without a class attribute and without \code{dim}. In \code{implement()}
 \details{
 A dispatched position names the objects that a field type states by the
 field type, which matches one kind exactly: \code{type_vec(type_double())} a
-double vector without \code{dim}, \code{type_matrix(type_double())} a matrix of
+double vector without \code{dim}, \code{type_matrix(type = type_double())} a matrix of
 doubles, \code{type_matrix()} a matrix of any element, after one of its element
 type, and \code{type_factor_open()}, \code{type_date()}, \code{type_posixct_open()}, and
 \code{type_civil_datetime()} the classes \code{factor}, \code{Date}, \code{POSIXct}, and

@@ -9,7 +9,7 @@
 //! gives it ([`first`]). The core checks the value of a source against the
 //! declared type ([`crate::arguments::field_type`]), and words the message of
 //! the value, its source, and the order of the sources ([`message`]). R's
-//! `r8setting("n_threads")` returns the value that a call takes at that
+//! `r8setting(key = "n_threads")` returns the value that a call takes at that
 //! moment, with that message.
 //!
 //! spec: R8/class-system#settings

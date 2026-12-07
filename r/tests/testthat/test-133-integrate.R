@@ -53,12 +53,12 @@ test_that("a Print impl's text reaches documents and notebooks", {
     "demo",
     impl(
       Print,
-      GBM,
+      target = GBM,
       methods = list(print = function(x, ...) {
         r8text(
           r8span("GBM", "highlight"),
           " in ",
-          r8setting("output_type", verbosity = 0L)
+          r8setting(key = "output_type", verbosity = 0L)
         )
       })
     )
@@ -78,7 +78,7 @@ test_that("a Print impl's text reaches documents and notebooks", {
     "demo",
     impl(
       Print,
-      Cat,
+      target = Cat,
       methods = list(print = function(x, ...) cat("trees:", x$n_trees, "\n"))
     )
   )
@@ -105,7 +105,7 @@ test_that("repr gives html and plain text, and pillar the type or Display text",
     "demo",
     impl(
       Display,
-      Named,
+      target = Named,
       methods = list(format = function(x, ...) paste0("GBM(", x$n_trees, ")"))
     )
   )
@@ -154,7 +154,7 @@ test_that("the classes mode marks spans by class, styled by r8css()", {
   )
   expect_match(css, "@media (prefers-color-scheme: dark) {", fixed = TRUE)
   custom <- r8css(
-    r8theme(bracket = list(color = "#FF0000")),
+    theme = r8theme(bracket = list(color = "#FF0000")),
     style_element = TRUE
   )
   expect_match(custom, "^<style>\n")
@@ -169,7 +169,7 @@ test_that("the classes mode marks spans by class, styled by r8css()", {
     "  .r8 .r8-variant { color:var(--r8-variant,#0F6A66) }",
     fixed = TRUE
   )
-  expect_error(r8css(list()), class = "r8_error_not_theme")
+  expect_error(r8css(theme = list()), class = "r8_error_not_theme")
 })
 
 test_that("repr dispatches to R8's methods once repr loads", {

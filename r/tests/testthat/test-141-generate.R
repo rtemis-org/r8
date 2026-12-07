@@ -90,12 +90,16 @@ test_that("every field type renders as R that declares the same IR", {
         om = type_index_map(type_character()),
         p = P,
         k = K,
-        m = type_matrix(type_option(type_double()), nrow = 2L, ncol = 3L),
+        m = type_matrix(
+          type = type_option(type_double()),
+          nrow = 2L,
+          ncol = 3L
+        ),
         mp = type_matrix(of = P),
-        a = type_array(type_integer(), dim = c(2L, 3L, 4L)),
-        sm = type_sparse_matrix(type_logical(), nrow = 4L),
+        a = type_array(type = type_integer(), dim = c(2L, 3L, 4L)),
+        sm = type_sparse_matrix(type = type_logical(), nrow = 4L),
         tb = type_table(
-          list(
+          columns = list(
             start = type_integer(),
             width = column(type_integer(min = 0L), unique = TRUE),
             label = column(type_character(), required = FALSE)
@@ -259,13 +263,15 @@ test_that("a trait and a generic render as R that declares the same IR", {
       return_type = type_subtype(P)
     )
     near <- generic("near", params(x, y, by), dispatch = c("x", "y"))
+    fit <- generic("fit", params(x, "*", n = arg(type_integer(), 1L)))
+    pick <- generic("pick", params(x, k, "...", by = arg(type_character())))
     `size<-` <- generic(
       "size<-",
       params(x, value = arg(type_integer(min = 1L)))
     )
     list(
       objects = list(P = P),
-      names = c("Figure", "tune", "near", "with_size")
+      names = c("Figure", "tune", "near", "with_size", "fit", "pick")
     )
   })
   ir_of <- function(n) R8:::r8_trait_ir(paste0("gen_traits::", n))
@@ -291,6 +297,9 @@ test_that("a trait and a generic render as R that declares the same IR", {
     "w = R8::arg(R8::type_date()), f = R8::arg(R8::type_dyn(Figure))",
     "scaled = R8::trait_method(R8::params(x, by = R8::arg(R8::type_double(min = 0), 1), \"...\"), return_type = \"Self\")",
     "dispatch = c(\"x\", \"y\")",
+    "R8::params(x, \"*\", n = R8::arg(R8::type_integer(), 1L))",
+    "#' @param ... Must be empty. Marks the end of the positional parameters:",
+    "R8::params(x, k, \"...\", by = R8::arg(R8::type_character()))",
     "`size<-` <- R8::generic(",
     "area <- Figure@area",
     "#' @return A value of the type of `x`."
@@ -343,10 +352,12 @@ test_that("a declaration read back from the registry as R lists declares the sam
         o = type_option(type_character(pattern = "^[a-z]+$")),
         h = type_btree_map(type_integer()),
         k = field(K, default = K@Linear, description = "A kernel."),
-        tb = type_table(list(
-          start = type_integer(),
-          label = column(type_character(), required = FALSE)
-        ))
+        tb = type_table(
+          columns = list(
+            start = type_integer(),
+            label = column(type_character(), required = FALSE)
+          )
+        )
       ),
       rules = list(rule(
         i < 5L,

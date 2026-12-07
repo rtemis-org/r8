@@ -4,10 +4,14 @@
 \alias{r8as_civil}
 \title{Civil date-times}
 \usage{
-r8as_civil(x, zone = NULL)
+r8as_civil(x, ..., zone = NULL)
 }
 \arguments{
 \item{x}{Character, \code{POSIXct}, or \code{r8_civil_datetime}: The values.}
+
+\item{...}{Must be empty. Marks the end of the positional parameters:
+every parameter after it is passed by its full name; an entry here is
+refused, naming the parameter to use.}
 
 \item{zone}{Optional Character: A name of the IANA time zone database, such
 as \code{"America/New_York"}, for a \code{POSIXct}; \code{NULL} for the zone of each

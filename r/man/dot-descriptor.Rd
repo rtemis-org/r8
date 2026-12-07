@@ -4,13 +4,17 @@
 \alias{.descriptor}
 \title{The descriptor of a table value}
 \usage{
-.descriptor(x, file, key = FALSE)
+.descriptor(x, file, ..., key = FALSE)
 }
 \arguments{
 \item{x}{An R8 value of a table type.}
 
 \item{file}{Character: The file of the cells, as a refusal and the message
 name it.}
+
+\item{...}{Must be empty. Marks the end of the positional parameters:
+every parameter after it is passed by its full name; an entry here is
+refused, naming the parameter to use.}
 
 \item{key}{Logical: Whether the descriptor is the key \code{r8} of the Parquet file
 \code{file}.}
