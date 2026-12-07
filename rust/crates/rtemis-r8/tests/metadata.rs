@@ -228,7 +228,7 @@ fn a_rename_rewrites_the_rules_that_read_a_renamed_column() {
         "c0" => Some("first".to_string()),
         _ => None,
     };
-    let r = rtemis_r8::rules::renamed(&p, &to).unwrap();
+    let r = rtemis_r8::rules::rename(&p, &to).unwrap();
     assert_eq!(
         r,
         rule(
@@ -239,7 +239,7 @@ fn a_rename_rewrites_the_rules_that_read_a_renamed_column() {
             None
         )
     );
-    assert!(rtemis_r8::rules::renamed(&p, &|_| None).is_none());
+    assert!(rtemis_r8::rules::rename(&p, &|_| None).is_none());
 }
 
 #[test]

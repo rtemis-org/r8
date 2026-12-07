@@ -7,7 +7,7 @@ use rtemis_r8::access::Json;
 use rtemis_r8::ir::{IrDocument, Logic, TypeDef};
 use rtemis_r8::name::QualifiedName;
 use rtemis_r8::rules::calc::{
-    Argument, Call, CallFailed, CallValue, Data, Functions, NotComputed, computed,
+    Argument, Call, CallFailed, CallValue, Data, Functions, NotComputed, compute,
 };
 use rtemis_r8::rules::{DocumentSet, TypeLookup};
 use serde_json::{Value, json};
@@ -172,7 +172,7 @@ fn run(
     };
     let logic: Vec<Logic> = exprs.iter().map(Logic::from_value).collect();
     let refs: Vec<&Logic> = logic.iter().collect();
-    let out = computed(
+    let out = compute(
         Json::new(&input),
         &def,
         by,

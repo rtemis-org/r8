@@ -1,12 +1,12 @@
 //! Columns computed by an expression of the rule dialect, and summaries of
 //! the groups of a table's rows.
 //!
-//! [`computed`] evaluates expressions over the rows of a table: a column of
+//! [`compute`] evaluates expressions over the rows of a table: a column of
 //! every row, in which an aggregate is over all rows or over the row's group,
 //! or, for a summary, a column of one value for each group. Groups are the
 //! distinct values of key columns, numbered in the order of [`r8sort()`]'s
 //! keys: ascending, missing last, strings by code point, factors by level.
-//! [`expanded`] expands each expression that holds `each()` into one
+//! [`expand`] expands each expression that holds `each()` into one
 //! expression for each column of its selection, and names the columns.
 //!
 //! An expression calls a typed function through the host's [`Functions`]:
@@ -20,7 +20,6 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use super::compile::{ArgValue, Calc, Cell, Expr, Op, RowScope, Rows, RuleError, compile_calc};
-use super::each::expand;
 pub use super::each::{
     Column, Considered, Entry, Expanded, Expansion, LeftOut, Naming, Selection, holds_each,
 };
@@ -249,7 +248,7 @@ impl Functions for NoFunctions {
 /// Why expressions compute no columns.
 #[derive(Debug, Clone, PartialEq)]
 pub enum NotComputed {
-    /// Entry `at` of [`expanded`] is refused: a selection of its `each()`, or
+    /// Entry `at` of [`expand`] is refused: a selection of its `each()`, or
     /// the names of its columns; paths are into its expression.
     Entry {
         /// The entry's place.
@@ -334,7 +333,7 @@ impl KeyError {
     }
 }
 
-/// What [`computed`] gives: the groups of the rows, by the keys, and the
+/// What [`compute`] gives: the groups of the rows, by the keys, and the
 /// columns.
 #[derive(Debug, Clone)]
 pub struct Outcome {
@@ -1146,10 +1145,10 @@ pub(super) fn number(b: &Block<'_, '_>, i: usize) -> f64 {
 /// base types, each expression expanded into one for each column of its
 /// selection, and each column named by `naming` ([`super::each`]). The table's
 /// columns are read, without their cells, only where an entry holds `each()`.
-/// The host passes the expressions of the expansion to [`computed`],
-/// [`computed_into`], [`planned`], or [`kinds`], each with the stated type of
+/// The host passes the expressions of the expansion to [`compute`],
+/// [`compute_into`], [`plan`], or [`kinds`], each with the stated type of
 /// its entry. spec: R8/raven#selections
-pub fn expanded<'a, A: Access<'a>>(
+pub fn expand<'a, A: Access<'a>>(
     table: A,
     def: &TableDef,
     by: &[&str],
@@ -1161,7 +1160,8 @@ pub fn expanded<'a, A: Access<'a>>(
     } else {
         Vec::new()
     };
-    expand(entries, &columns, by, naming).map_err(|(at, errors)| NotComputed::Entry { at, errors })
+    super::each::expand(entries, &columns, by, naming)
+        .map_err(|(at, errors)| NotComputed::Entry { at, errors })
 }
 
 /// The columns that the `each()` call `each` selects in a valid value of the
@@ -1366,7 +1366,7 @@ impl Output for OwnColumns {
 /// states one; a stated type decides the zone of a column of date-times
 /// (`rules::zones`).
 #[allow(clippy::too_many_arguments)]
-pub fn computed<'a, A: Access<'a>>(
+pub fn compute<'a, A: Access<'a>>(
     table: A,
     def: &TableDef,
     by: &[&str],
@@ -1377,7 +1377,7 @@ pub fn computed<'a, A: Access<'a>>(
     summary: bool,
     threads: usize,
 ) -> Result<Outcome, NotComputed> {
-    computed_into(
+    compute_into(
         table,
         def,
         by,
@@ -1405,7 +1405,7 @@ pub struct Trace<'a> {
     /// The seconds from the call's start to the core's: the host's checks,
     /// which the host stamps on `check`.
     pub before: f64,
-    /// The plan, once [`computed_into`] has returned.
+    /// The plan, once [`compute_into`] has returned.
     pub plan: Option<crate::plan::Plan>,
 }
 
@@ -1467,14 +1467,14 @@ impl Timer {
     }
 }
 
-/// The columns of [`computed`], each column of doubles written into the
+/// The columns of [`compute`], each column of doubles written into the
 /// buffer that `out` gives for it, where it gives one; that column's `data` is
 /// `None`. With `trace`, the run builds its plan by
 /// [`table_plan`](crate::plan::table_plan) from its own compiled expressions,
 /// before it evaluates any, stamps the times of its stages, and leaves the
 /// plan in `trace`, whether the run completes or fails.
 #[allow(clippy::too_many_arguments)]
-pub fn computed_into<'a, A: Access<'a>>(
+pub fn compute_into<'a, A: Access<'a>>(
     table: A,
     def: &TableDef,
     by: &[&str],
@@ -1757,12 +1757,12 @@ pub struct Planned {
 }
 
 /// The work of `exprs` over a valid value of the table `def`, as
-/// [`computed`] does it, without evaluating a row or calling a typed
+/// [`compute`] does it, without evaluating a row or calling a typed
 /// function: the table is read, the keys are checked, the groups are
 /// numbered, and each expression is compiled, with the errors of
-/// [`computed`] and its `types`.
+/// [`compute`] and its `types`.
 #[allow(clippy::too_many_arguments)]
-pub fn planned<'a, A: Access<'a>>(
+pub fn plan<'a, A: Access<'a>>(
     table: A,
     def: &TableDef,
     by: &[&str],

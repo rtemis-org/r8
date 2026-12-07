@@ -469,7 +469,7 @@ pub fn pairs(m: &Matches<'_>, unmatched: bool, rows: usize, threads: usize) -> P
 
 /// The rows of `x` whose number of matches `keep` keeps, in order, on at
 /// most `threads` threads.
-pub fn chosen(m: &Matches<'_>, keep: impl Fn(u32) -> bool + Sync, threads: usize) -> Vec<u32> {
+pub fn choose(m: &Matches<'_>, keep: impl Fn(u32) -> bool + Sync, threads: usize) -> Vec<u32> {
     over_rows(m.hit.len(), threads, |lo, hi, _| {
         (lo..hi)
             .filter(|&i| keep(m.count(i)))
@@ -561,7 +561,7 @@ mod tests {
         let h = hits(&m, 1);
         assert!(h.matched(0) && h.matched(1) && !h.several(0));
         assert_eq!(unmatched_rows(&m, &h), [3]);
-        assert_eq!(chosen(&m, |n| n == 0, 1), [1, 3]);
+        assert_eq!(choose(&m, |n| n == 0, 1), [1, 3]);
     }
 
     #[test]

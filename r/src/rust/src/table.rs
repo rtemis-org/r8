@@ -1219,7 +1219,7 @@ fn altered(column: Option<&str>, why: &str, x: SEXP) -> Robj {
 
 /// The 0-based positions of the rows of the table value `x` where the rule
 /// `rule`, a list of one `rule()`, is true.
-fn chosen(h: &Held, x: SEXP, rule: SEXP) -> Asked {
+fn choose(h: &Held, x: SEXP, rule: SEXP) -> Asked {
     let s = RSyntax;
     let one = xlen(rule) == 1 && inherits(unsafe { VECTOR_ELT(rule, 0) }, "r8_rule");
     if !one {
@@ -1456,7 +1456,7 @@ fn beside_r<J: Sync>(
 /// columns of numbers that R holds as arrays are then gathered by the call's
 /// threads, when they are many, while R's thread copies the character vectors,
 /// whose writes go through R's write barrier.
-fn gathered(columns: &[SEXP], at: &[u32]) -> Robj {
+fn gather(columns: &[SEXP], at: &[u32]) -> Robj {
     let m = at.len();
     // The list protects each new vector.
     let out = own(unsafe { Rf_allocVector(SEXPTYPE::VECSXP, columns.len() as R_xlen_t) });
@@ -1505,7 +1505,7 @@ fn gathered(columns: &[SEXP], at: &[u32]) -> Robj {
             SHALLOW_DUPLICATE_ATTRIB(v, x);
         }
     }
-    let gather = |ns: &[Numbers]| ns.iter().for_each(|n| unsafe { n.gather(at) });
+    let gather_numbers = |ns: &[Numbers]| ns.iter().for_each(|n| unsafe { n.gather(at) });
     let copy_texts = || {
         for &(from, v) in &texts {
             for (c, chunk) in at.chunks(1024).enumerate() {
@@ -1520,7 +1520,7 @@ fn gathered(columns: &[SEXP], at: &[u32]) -> Robj {
         &numbers,
         numbers.len() * m,
         !texts.is_empty(),
-        gather,
+        gather_numbers,
         copy_texts,
     );
     out
@@ -1602,7 +1602,7 @@ fn table_get(
         }
         let by_rule = sexptype(is) == SEXPTYPE::VECSXP;
         let asked = if by_rule {
-            chosen(&h, x, is)
+            choose(&h, x, is)
         } else {
             positions(is, n)
         };
@@ -1636,7 +1636,7 @@ fn table_get(
             }
         }
         let from: Vec<SEXP> = cols.iter().map(|&k| h.column(k)).collect();
-        let rows = gathered(&from, &at);
+        let rows = gather(&from, &at);
         with_columns(
             &h,
             &cols,
@@ -2254,14 +2254,14 @@ fn r8_table_rename(x: Robj, from: Robj, to: Robj) -> Result<Robj> {
     }) {
         return out;
     }
-    crate::interrupt::interruptible(unsafe { x.get() }, || renamed(&x, &from, &to))
+    crate::interrupt::interruptible(unsafe { x.get() }, || rename(&x, &from, &to))
 }
 
-/// [`renamed`] where no name of `from` or of `to` is a column that the type of `x`
+/// [`rename`] where no name of `from` or of `to` is a column that the type of `x`
 /// declares. The type, the order of the columns, and the values of every column
 /// hold, so the result holds the columns of `x` under the new names, with the facts
 /// of `x` by those names, and reads no column. `None` for any other call, which
-/// [`renamed`] answers, its refusals included: a name that is missing, not a
+/// [`rename`] answers, its refusals included: a name that is missing, not a
 /// column, repeated, or not a column name, and a value of another declaration.
 fn renamed_extra(x: SEXP, from: SEXP, to: SEXP) -> Option<Result<Robj>> {
     if sexptype(from) != SEXPTYPE::STRSXP
@@ -2292,7 +2292,7 @@ fn renamed_extra(x: SEXP, from: SEXP, to: SEXP) -> Option<Result<Robj>> {
             return None;
         }
         // The positions are read from the names of `x`, so that a column named
-        // in `from` twice reaches `renamed`, which refuses it.
+        // in `from` twice reaches `rename`, which refuses it.
         let p = (0..n).find(|&j| string_elt(old, j).as_deref() == Some(&*f))?;
         if at.contains(&p) {
             return None;
@@ -2336,7 +2336,7 @@ fn renamed_extra(x: SEXP, from: SEXP, to: SEXP) -> Option<Result<Robj>> {
 /// distinct, and the values of a column that takes a declared column's name,
 /// which are new to that column's type; the other columns keep their values and
 /// types and are not read.
-fn renamed(x: &Robj, from: &Robj, to: &Robj) -> Result<Robj> {
+fn rename(x: &Robj, from: &Robj, to: &Robj) -> Result<Robj> {
     let s = RSyntax;
     let h = match Held::checked(unsafe { x.get() }) {
         Ok(h) => h,
@@ -2633,7 +2633,7 @@ fn table_sort(x: Robj, by: Robj, descending: Robj) -> Result<Robj> {
         });
         let cols: Vec<usize> = (0..h.names.len()).collect();
         let from: Vec<SEXP> = cols.iter().map(|&k| h.column(k)).collect();
-        let rows = gathered(&from, &at);
+        let rows = gather(&from, &at);
         with_columns(
             &h,
             &cols,
@@ -3467,7 +3467,7 @@ fn bound(xs: &List) -> Result<Robj> {
     let parts: Vec<Vec<SEXP>> = (0..first.names.len())
         .map(|i| held.iter().map(|h| h.column(i)).collect())
         .collect();
-    let out = appended(&parts, rows);
+    let out = append(&parts, rows);
     let columns: Vec<SEXP> = (0..parts.len())
         .map(|i| unsafe { VECTOR_ELT(out.get(), i as R_xlen_t) })
         .collect();
@@ -3673,7 +3673,7 @@ const BLOCK: usize = 1024;
 /// read through their arrays of string pointers and written through
 /// `SET_STRING_ELT()`; an ALTREP part, whose array reading would materialize,
 /// is read element by element.
-fn appended(columns: &[Vec<SEXP>], n: usize) -> Robj {
+fn append(columns: &[Vec<SEXP>], n: usize) -> Robj {
     let out = unsafe {
         let list = Rf_protect(Rf_allocVector(SEXPTYPE::VECSXP, columns.len() as R_xlen_t));
         let out = own(list);
@@ -3932,7 +3932,7 @@ fn not_computed(e: rtemis_r8::rules::calc::NotComputed, names: &[String], summar
 
 /// The column type of each entry of `types`, a list of `NULL` or the type of a
 /// `calc(type = )`, or `NULL`: the stated types that the core takes
-/// (`rules::calc::computed_into()`).
+/// (`rules::calc::compute_into()`).
 fn stated_types(types: SEXP) -> Vec<Option<rtemis_r8::ir::FieldType>> {
     if sexptype(types) != SEXPTYPE::VECSXP {
         return Vec::new();
@@ -4067,7 +4067,7 @@ fn r8_table_calc(
             before: field("before").as_real().unwrap_or(0.0),
             plan: None,
         });
-        let out = rtemis_r8::rules::calc::computed_into(
+        let out = rtemis_r8::rules::calc::compute_into(
             RView::Whole(unsafe { x.get() }),
             h.def(),
             &keys,
@@ -4235,7 +4235,7 @@ fn r8_table_plan(x: Robj, exprs: Robj, by: Robj, call: List) -> Result<Robj> {
         let label = get("label")
             .as_str()
             .map_or_else(|| computed.label(), str::to_string);
-        let planned = match rtemis_r8::rules::calc::planned(
+        let planned = match rtemis_r8::rules::calc::plan(
             RView::Whole(unsafe { x.get() }),
             h.def(),
             &keys,
@@ -4390,7 +4390,7 @@ fn r8_text_hash(text: &str) -> String {
 }
 
 /// The columns that the entries of a call over the columns of a table compute,
-/// as the core expands them (`rules::calc::expanded()`).
+/// as the core expands them (`rules::calc::expand()`).
 struct CallColumns {
     /// The columns' names.
     names: Vec<String>,
@@ -4473,7 +4473,7 @@ impl CallColumns {
         } else {
             Naming::Entries
         };
-        let expansion = match rtemis_r8::rules::calc::expanded(
+        let expansion = match rtemis_r8::rules::calc::expand(
             RView::Whole(x),
             h.def(),
             keys,

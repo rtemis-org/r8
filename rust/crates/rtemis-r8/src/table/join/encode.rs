@@ -1,6 +1,6 @@
 //! The keys of a join: for each pair of key columns, one key of 64 bits for
 //! each row of each table, equal where the two cells are equal by the join's
-//! equality, then one key for each row from every pair ([`combined`]).
+//! equality, then one key for each row from every pair ([`combine`]).
 //!
 //! Numbers compare by value, an integer against a double included: both
 //! columns take the keys of integers ([`integer_key`]) where every double of
@@ -494,7 +494,7 @@ impl<'a> Labels<'a> {
 /// `y` fit 64 bits, and the numbers of the distinct rows of keys of `y`
 /// otherwise. A row with a missing key, and a row of `x` whose keys no row of
 /// `y` holds, take [`MISSING_KEY`].
-pub fn combined(mut x: Vec<Vec<u64>>, mut y: Vec<Vec<u64>>) -> (Vec<u64>, Vec<u64>) {
+pub fn combine(mut x: Vec<Vec<u64>>, mut y: Vec<Vec<u64>>) -> (Vec<u64>, Vec<u64>) {
     if x.len() == 1 {
         return (x.pop().unwrap_or_default(), y.pop().unwrap_or_default());
     }
@@ -772,7 +772,7 @@ mod tests {
             k(&[Some(10), Some(11), None, Some(11)]),
         ];
         let want = [vec![], vec![1, 3], vec![0], vec![], vec![]];
-        let (a, b) = combined(x.clone(), y.clone());
+        let (a, b) = combine(x.clone(), y.clone());
         assert_eq!(matched(&a, &b), want);
         let (a, b) = numbered(&x, &y);
         assert_eq!(matched(&a, &b), want);
@@ -781,12 +781,12 @@ mod tests {
         let x = vec![wide(&[1 << 40, 5, 1 << 40]), wide(&[1 << 50, 1, 7])];
         let y = vec![wide(&[1 << 40, 0, 1 << 40]), wide(&[1 << 50, 1 << 62, 7])];
         assert!(packed(&x, &y).is_none());
-        let (a, b) = combined(x, y);
+        let (a, b) = combine(x, y);
         assert_eq!(matched(&a, &b), [vec![0], vec![], vec![2]]);
         // `NaN` in one column of `y`.
         let x = vec![vec![NAN_KEY, integer_key(1)], k(&[Some(1), Some(1)])];
         let y = vec![vec![integer_key(1), NAN_KEY], k(&[Some(1), Some(1)])];
-        let (a, b) = combined(x, y);
+        let (a, b) = combine(x, y);
         assert_eq!(matched(&a, &b), [vec![1], vec![0]]);
     }
 }

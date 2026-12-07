@@ -686,7 +686,7 @@ fn run_plan(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
     use rtemis_r8::ir::{Logic, TypeDef};
     use rtemis_r8::plan::{ListCall, TableCall, headline, list_plan, mermaid, table_plan};
     use rtemis_r8::rules::TypeLookup;
-    use rtemis_r8::rules::calc::{Naming, NotComputed, expanded, planned};
+    use rtemis_r8::rules::calc::{Naming, NotComputed, expand, plan};
     let Some(docs) = ir else {
         return Some("a `plan` case needs the suite's `ir`".to_string());
     };
@@ -731,7 +731,7 @@ fn run_plan(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
         } else {
             Naming::Entries
         };
-        let expansion = match expanded(
+        let expansion = match expand(
             rtemis_r8::access::Json::new(&case["input"]),
             def,
             &by,
@@ -749,7 +749,7 @@ fn run_plan(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
         let summary = options["summary"].as_bool().unwrap_or(true);
         let threads = options["threads"].as_u64().unwrap_or(1) as usize;
         let table = rtemis_r8::access::Json::new(&case["input"]);
-        let planned = match planned(table, def, &by, &refs, &[], docs, summary, threads) {
+        let planned = match plan(table, def, &by, &refs, &[], docs, summary, threads) {
             Ok(p) => p,
             Err(NotComputed::Key(m)) => {
                 let got = serde_json::json!({"key_error": m.text()});
@@ -784,7 +784,7 @@ fn run_plan(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
             before: 0.0,
             plan: None,
         };
-        let _ = rtemis_r8::rules::calc::computed_into(
+        let _ = rtemis_r8::rules::calc::compute_into(
             rtemis_r8::access::Json::new(&case["input"]),
             def,
             &by,
@@ -1091,7 +1091,7 @@ fn run_join(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
     use rtemis_r8::diagnostic::Refusal;
     use rtemis_r8::ir::TypeDef;
     use rtemis_r8::rules::TypeLookup;
-    use rtemis_r8::table::join::{How, Join, MustMatch, NONE, Relationship, Source, joined};
+    use rtemis_r8::table::join::{How, Join, MustMatch, NONE, Relationship, Source, join};
     let Some(docs) = ir else {
         return Some("a `join` case needs the suite's `ir`".into());
     };
@@ -1134,7 +1134,7 @@ fn run_join(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
         suffix_y: options["suffix_y"].as_str(),
         threads: 1,
     };
-    let got = match joined(
+    let got = match join(
         rtemis_r8::access::Json::new(xv),
         x,
         rtemis_r8::access::Json::new(yv),
@@ -1190,7 +1190,7 @@ fn run_calc(op: &str, ir: Option<&DocumentSet>, case: &Value) -> Option<String> 
     use rtemis_r8::canonical::{date_text, datetime_text};
     use rtemis_r8::ir::{Logic, TypeDef};
     use rtemis_r8::rules::TypeLookup;
-    use rtemis_r8::rules::calc::{Data, Kind, Naming, NotComputed, computed, expanded};
+    use rtemis_r8::rules::calc::{Data, Kind, Naming, NotComputed, compute, expand};
     let Some(docs) = ir else {
         return Some(format!("a `{op}` case needs the suite's `ir`"));
     };
@@ -1217,7 +1217,7 @@ fn run_calc(op: &str, ir: Option<&DocumentSet>, case: &Value) -> Option<String> 
         Naming::Entries
     };
     let table = rtemis_r8::access::Json::new(&case["input"]);
-    let expansion = match expanded(table, def, &by, &parsed.entries(), naming) {
+    let expansion = match expand(table, def, &by, &parsed.entries(), naming) {
         Ok(x) => x,
         Err(NotComputed::Entry { errors, .. }) => return entry_errors(errors, case),
         Err(other) => return Some(format!("{other:?}")),
@@ -1231,7 +1231,7 @@ fn run_calc(op: &str, ir: Option<&DocumentSet>, case: &Value) -> Option<String> 
         .iter()
         .map(|c| parsed.types[c.entry].clone())
         .collect();
-    let got = match computed(
+    let got = match compute(
         table,
         def,
         &by,
@@ -1254,7 +1254,7 @@ fn run_calc(op: &str, ir: Option<&DocumentSet>, case: &Value) -> Option<String> 
                     Kind::DateTime => "posixct",
                     Kind::Civil => "civil_datetime",
                 };
-                // `computed()` holds every column.
+                // `compute()` holds every column.
                 let cells: Vec<Value> = match c.data.as_ref()? {
                     Data::Logical(v) => v.iter().map(|x| serde_json::json!(x)).collect(),
                     Data::Integer(v) => v.iter().map(|x| serde_json::json!(x)).collect(),

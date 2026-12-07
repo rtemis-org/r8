@@ -697,7 +697,7 @@ impl TableMetadata {
     }
 
     /// This structure with its rules reading each column that `to` renames
-    /// under its new name ([`crate::rules::renamed`]): the rules of a table
+    /// under its new name ([`crate::rules::rename`]): the rules of a table
     /// after a rename, which hold on the same cells. The rules are shared
     /// where none reads a renamed column.
     /// spec: R8/class-system#a-tables-own-rules
@@ -708,7 +708,7 @@ impl TableMetadata {
         let renamed: Vec<Option<RuleDef>> = self
             .rules()
             .iter()
-            .map(|r| crate::rules::renamed(r, to))
+            .map(|r| crate::rules::rename(r, to))
             .collect();
         if renamed.iter().all(Option::is_none) {
             return self;

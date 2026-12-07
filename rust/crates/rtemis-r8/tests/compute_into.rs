@@ -1,5 +1,5 @@
-//! Columns of doubles written into a host's buffers (`computed_into()`) equal
-//! the columns that the core holds (`computed()`), with the same errors, over
+//! Columns of doubles written into a host's buffers (`compute_into()`) equal
+//! the columns that the core holds (`compute()`), with the same errors, over
 //! several blocks of rows.
 
 use rtemis_r8::access::{Json, JsonOf};
@@ -7,8 +7,8 @@ use rtemis_r8::ir::{IrDocument, Logic, TypeDef};
 use rtemis_r8::name::QualifiedName;
 use rtemis_r8::plan::{Plan, Status, TableCall};
 use rtemis_r8::rules::calc::{
-    Data, NoFunctions, NonFinite, NotComputed, Outcome, Output, OwnColumns, Trace, computed,
-    computed_into,
+    Data, NoFunctions, NonFinite, NotComputed, Outcome, Output, OwnColumns, Trace, compute,
+    compute_into,
 };
 use rtemis_r8::rules::{DocumentSet, TypeLookup};
 use rtemis_r8::tree::{Tree, TreeRef};
@@ -93,7 +93,7 @@ fn run(exprs: &[Value], by: &[&str], summary: bool, into: bool) -> Result<Vec<Ve
     let table = Json::new(&input);
     let mut buffers = Buffers(vec![None; exprs.len()]);
     let out: Result<Outcome, NotComputed> = if into {
-        computed_into(
+        compute_into(
             table,
             &def,
             by,
@@ -107,7 +107,7 @@ fn run(exprs: &[Value], by: &[&str], summary: bool, into: bool) -> Result<Vec<Ve
             None,
         )
     } else {
-        computed(table, &def, by, &refs, &[], &docs, &NoFunctions, summary, 1)
+        compute(table, &def, by, &refs, &[], &docs, &NoFunctions, summary, 1)
     };
     let out = out.map_err(|e| format!("{e:?}"))?;
     // Each column's cells as bits, so that a missing cell compares exactly.
@@ -225,7 +225,7 @@ fn on_threads(table: &Tree, exprs: &[Value], threads: usize) -> Result<Vec<Bits>
     let logic: Vec<Logic> = exprs.iter().map(Logic::from_value).collect();
     let refs: Vec<&Logic> = logic.iter().collect();
     let mut buffers = Buffers(vec![None; exprs.len()]);
-    let out = computed_into(
+    let out = compute_into(
         JsonOf::of(TreeRef::new(table)),
         &def,
         &[],
@@ -334,7 +334,7 @@ fn traced(exprs: &[Value], by: &[&str], summary: bool) -> Plan {
         before: 0.5,
         plan: None,
     };
-    let _ = computed_into(
+    let _ = compute_into(
         Json::new(&input),
         &def,
         by,
@@ -470,7 +470,7 @@ fn nan_columns(exprs: &[Value], by: &[&str], summary: bool, threads: usize) -> V
     let logic: Vec<Logic> = exprs.iter().map(Logic::from_value).collect();
     let refs: Vec<&Logic> = logic.iter().collect();
     let mut buffers = Buffers(vec![None; exprs.len()]);
-    let out = computed_into(
+    let out = compute_into(
         JsonOf::of(TreeRef::new(&table)),
         &def,
         by,

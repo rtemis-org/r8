@@ -1,7 +1,7 @@
 //! Joins of two tables by the values of key columns, `r8join()` in R: the
 //! rows of `x` and of `y` whose keys are equal, paired.
 //!
-//! [`joined`] reads the key columns of both tables, checks that each pair of
+//! [`join()`] reads the key columns of both tables, checks that each pair of
 //! keys compares and that the result's names are each one column's, gives
 //! each row one key of 64 bits (`encode`), finds the matches of each row of
 //! `x` among the rows of `y` (`kernel`), checks them against the call's
@@ -283,7 +283,7 @@ pub struct Joined {
 
 /// The join of the valid value `x` of the table `x_def` and the valid value
 /// `y` of the table `y_def` that `call` states, or the refusal of the call.
-pub fn joined<'a, A: Access<'a>>(
+pub fn join<'a, A: Access<'a>>(
     x: A,
     x_def: &TableDef,
     y: A,
@@ -323,7 +323,7 @@ pub fn joined<'a, A: Access<'a>>(
         kx.push(p);
         ky.push(q);
     }
-    let (kx, ky) = encode::combined(kx, ky);
+    let (kx, ky) = encode::combine(kx, ky);
     let m = kernel::matches(&kx, &ky, call.threads);
     let counts = kernel::counts(&m, call.threads);
     let filters = call.how.filters();
@@ -345,7 +345,7 @@ pub fn joined<'a, A: Access<'a>>(
         }
     }
     if call.must_match.of(Side::X) && counts.unmatched > 0 {
-        let rows = kernel::chosen(&m, |n| n == 0, call.threads);
+        let rows = kernel::choose(&m, |n| n == 0, call.threads);
         return Err(unmatched(&rows, &xs, Side::X, call.must_match, given));
     }
     let only_y = match &hits {
@@ -378,7 +378,7 @@ pub fn joined<'a, A: Access<'a>>(
                 counts.unmatched == nx
             };
             let keep = call.how == How::Semi;
-            let x_rows = (!all).then(|| kernel::chosen(&m, |n| (n > 0) == keep, call.threads));
+            let x_rows = (!all).then(|| kernel::choose(&m, |n| (n > 0) == keep, call.threads));
             (x_rows, None)
         }
         how => {
@@ -791,7 +791,7 @@ mod tests {
     #[test]
     fn a_left_join_of_unique_keys_shares_the_rows_of_x() {
         let (x, xv, y, yv) = visits();
-        let j = joined(
+        let j = join(
             Json::new(&xv),
             &x,
             Json::new(&yv),
@@ -821,7 +821,7 @@ mod tests {
     fn each_kind_gives_its_rows_in_the_order_of_x_then_y() {
         let (x, xv, y, yv) = visits();
         let rows = |how| {
-            let j = joined(Json::new(&xv), &x, Json::new(&yv), &y, &call(&["id"], how)).unwrap();
+            let j = join(Json::new(&xv), &x, Json::new(&yv), &y, &call(&["id"], how)).unwrap();
             let xr = j.x_rows.unwrap_or_else(|| (0..j.rows as u32).collect());
             (xr, j.y_rows)
         };
@@ -839,7 +839,7 @@ mod tests {
         assert_eq!(rows(How::Semi), (vec![0, 1, 2, 3], None));
         assert_eq!(rows(How::Anti), (vec![4], None));
         // `y` as the table of visits: each patient's visits in their order.
-        let j = joined(
+        let j = join(
             Json::new(&yv),
             &y,
             Json::new(&xv),
@@ -856,7 +856,7 @@ mod tests {
         let x = def("A", &[("id", integers())]);
         let xv = json!({"$length": 3, "id": [2, 1, 2]});
         let yv = json!({"$length": 2, "id": [1, 2]});
-        let semi = joined(
+        let semi = join(
             Json::new(&xv),
             &x,
             Json::new(&yv),
@@ -866,7 +866,7 @@ mod tests {
         .unwrap();
         assert_eq!((semi.rows, semi.x_rows, semi.y_rows), (3, None, None));
         let none = json!({"$length": 1, "id": [9]});
-        let anti = joined(
+        let anti = join(
             Json::new(&xv),
             &x,
             Json::new(&none),
@@ -888,7 +888,7 @@ mod tests {
                 must_match,
                 ..call(&["id"], how)
             };
-            joined(Json::new(&xv), &x, Json::new(&yv), &y, &c).err()
+            join(Json::new(&xv), &x, Json::new(&yv), &y, &c).err()
         };
         assert_eq!(
             check(Relationship::ManyToOne, MustMatch::None, How::Left),
@@ -923,7 +923,7 @@ mod tests {
             relationship: Relationship::ManyToOne,
             ..call(&["id"], How::Left)
         };
-        match joined(Json::new(&yv), &y, Json::new(&xv), &x, &c) {
+        match join(Json::new(&yv), &y, Json::new(&xv), &x, &c) {
             Err(JoinRefusal::Relationship {
                 side, keys, first, ..
             }) => {
@@ -948,7 +948,7 @@ mod tests {
                 suffix_y,
                 ..call(&["id"], How::Left)
             };
-            joined(Json::new(&xv), &x, Json::new(&yv), &y, &c)
+            join(Json::new(&xv), &x, Json::new(&yv), &y, &c)
         };
         assert!(matches!(run(None), Err(JoinRefusal::Names { names, .. }) if names == ["v"]));
         assert!(
@@ -962,7 +962,7 @@ mod tests {
     #[test]
     fn the_arguments_and_the_kinds_of_keys_are_checked_first() {
         let (x, xv, y, yv) = visits();
-        let run = |c: &Join<'_>| joined(Json::new(&xv), &x, Json::new(&yv), &y, c).err();
+        let run = |c: &Join<'_>| join(Json::new(&xv), &x, Json::new(&yv), &y, c).err();
         let semi = Join {
             relationship: Relationship::OneToOne,
             ..call(&["id"], How::Semi)
@@ -998,7 +998,7 @@ mod tests {
             ..call(&["k"], How::Left)
         };
         assert!(matches!(
-            joined(Json::new(&av), &a, Json::new(&yv), &y, &c),
+            join(Json::new(&av), &a, Json::new(&yv), &y, &c),
             Err(JoinRefusal::KeyKinds { .. })
         ));
     }
@@ -1014,14 +1014,14 @@ mod tests {
         let w: Vec<Value> = (0..3000).map(|i| json!(i)).collect();
         let yv = json!({"$length": 3000, "id": yids, "w": w});
         for how in How::ALL {
-            let one = joined(Json::new(&xv), &x, Json::new(&yv), &y, &many(&["id"], how)).unwrap();
+            let one = join(Json::new(&xv), &x, Json::new(&yv), &y, &many(&["id"], how)).unwrap();
             let four = Join {
                 threads: 4,
                 ..many(&["id"], how)
             };
             assert_eq!(
                 one,
-                joined(Json::new(&xv), &x, Json::new(&yv), &y, &four).unwrap(),
+                join(Json::new(&xv), &x, Json::new(&yv), &y, &four).unwrap(),
                 "{how:?}"
             );
         }

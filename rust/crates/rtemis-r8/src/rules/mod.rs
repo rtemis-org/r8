@@ -369,7 +369,7 @@ pub fn rule_reads(rule: &RuleDef) -> Vec<String> {
 /// that names a renamed column names it as written. `None` where `to` renames
 /// none of the names that it reads, so that a caller shares the rule.
 /// spec: R8/class-system#a-tables-own-rules
-pub fn renamed(rule: &RuleDef, to: &dyn Fn(&str) -> Option<String>) -> Option<RuleDef> {
+pub fn rename(rule: &RuleDef, to: &dyn Fn(&str) -> Option<String>) -> Option<RuleDef> {
     if !rule_reads(rule).iter().any(|n| to(n).is_some()) {
         return None;
     }
