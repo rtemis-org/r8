@@ -12,11 +12,11 @@ use extendr_api::prelude::*;
 use extendr_api::{Error, Result};
 use extendr_ffi::{
     DATAPTR_OR_NULL, INTEGER, INTEGER_ELT, INTEGER_GET_REGION, LOGICAL, LOGICAL_ELT,
-    LOGICAL_GET_REGION, R_NilValue, R_xlen_t, REAL, REAL_ELT, REAL_GET_REGION, Rf_allocVector,
-    Rf_duplicate, Rf_protect, Rf_unprotect, SET_STRING_ELT, SET_VECTOR_ELT, SEXPTYPE, STRING_ELT,
-    VECTOR_ELT,
+    LOGICAL_GET_REGION, R_LevelsSymbol, R_NilValue, R_xlen_t, REAL, REAL_ELT, REAL_GET_REGION,
+    Rf_allocVector, Rf_duplicate, Rf_protect, Rf_unprotect, SET_STRING_ELT, SET_VECTOR_ELT,
+    SEXPTYPE, STRING_ELT, VECTOR_ELT,
 };
-use rtemis_r8::access::ColumnFacts;
+use rtemis_r8::access::{Access, ColumnFacts};
 use rtemis_r8::diagnostic::facts::{Takes, UnknownColumn, WrongKind};
 use rtemis_r8::diagnostic::relations::{ColumnOf, Relation};
 use rtemis_r8::diagnostic::rules_dropped::RulesDropped;
@@ -32,8 +32,9 @@ use rtemis_r8::metadata::{
 };
 use rtemis_r8::name::QualifiedName;
 use rtemis_r8::problem::RSyntax;
-use rtemis_r8::progress::{self, tick_block};
+use rtemis_r8::progress::tick_block;
 use rtemis_r8::rules::{Fault, NotChosen, RuleError, Shape, TypeLookup, choose_rows};
+use rtemis_r8::table::sort;
 use rtemis_r8::validate::{Change, Options, ValueError};
 
 use crate::diagnostic::received_of;
@@ -2509,279 +2510,68 @@ fn renamed(x: &Robj, from: &Robj, to: &Robj) -> Result<Robj> {
     unsafe { value(&q, list.get(), &refs, meta, &*h.docs, h.rows) }
 }
 
-/// The key of a missing cell, above every other.
-const LAST: u64 = rtemis_r8::table::keys::MISSING_KEY;
-
-/// The key of a `NaN` that is no `NA`, above every number and below a missing
-/// cell.
-const NAN: u64 = rtemis_r8::table::keys::NAN_KEY;
-
-/// A key of each cell of `x`, in whose order the cells are: numbers, dates, and
-/// date-times by value, logicals from `FALSE`, strings by code point, and factors by
-/// level; then `NaN`, then a missing cell, last also where the others descend. A
-/// double's key is the one that grouping takes (`table::keys::double_key()`).
+/// The keys of the column `x` in the order of `r8sort()` (`table::sort`), read from
+/// its array where R holds one and by element otherwise: doubles, which hold dates
+/// and date-times; integers; logicals; the codes of a factor; and texts, by the
+/// objects that R holds for them (`Access::text_keys()`).
 fn sort_keys(x: SEXP, descending: bool) -> Vec<u64> {
     let n = xlen(x);
-    let mut out: Vec<u64> = Vec::with_capacity(n);
+    let p = unsafe { DATAPTR_OR_NULL(x) };
     match sexptype(x) {
         SEXPTYPE::REALSXP => {
-            let key = rtemis_r8::table::keys::double_key;
-            let p = unsafe { DATAPTR_OR_NULL(x) };
             if p.is_null() {
-                out.extend((0..n).map(|i| key(unsafe { REAL_ELT(x, i as R_xlen_t) })));
+                sort::double_keys(
+                    (0..n).map(|i| unsafe { REAL_ELT(x, i as R_xlen_t) }),
+                    descending,
+                )
             } else {
                 let s = unsafe { crate::rview::slice(p.cast::<f64>(), n) };
-                out.extend(s.iter().map(|&v| key(v)));
+                sort::double_keys(s.iter().copied(), descending)
             }
         }
-        SEXPTYPE::STRSXP => return text_keys(x, descending),
-        _ => {
-            let key = |v: i32| {
-                if v == i32::MIN {
-                    LAST
-                } else {
-                    (i64::from(v) - i64::from(i32::MIN)) as u64
-                }
-            };
-            let p = unsafe { DATAPTR_OR_NULL(x) };
+        SEXPTYPE::STRSXP => sort::text_keys(
+            n,
+            |start, out| RView::Whole(x).text_keys(start, out),
+            |i| string_elt(x, i),
+            descending,
+        ),
+        SEXPTYPE::LGLSXP => {
+            let logical = |v: i32| (v != i32::MIN).then_some(v != 0);
             if p.is_null() {
-                let logical = sexptype(x) == SEXPTYPE::LGLSXP;
-                out.extend((0..n as R_xlen_t).map(|i| {
-                    key(if logical {
-                        unsafe { LOGICAL_ELT(x, i) }
-                    } else {
-                        unsafe { INTEGER_ELT(x, i) }
-                    })
-                }));
+                sort::logical_keys(
+                    (0..n).map(|i| logical(unsafe { LOGICAL_ELT(x, i as R_xlen_t) })),
+                    descending,
+                )
             } else {
                 let s = unsafe { crate::rview::slice(p.cast::<i32>(), n) };
-                out.extend(s.iter().map(|&v| key(v)));
+                sort::logical_keys(s.iter().map(|&v| logical(v)), descending)
+            }
+        }
+        _ => {
+            let levels = inherits(x, "factor").then(|| xlen(attr(x, unsafe { R_LevelsSymbol })));
+            if p.is_null() {
+                integer_sort_keys(
+                    (0..n).map(|i| unsafe { INTEGER_ELT(x, i as R_xlen_t) }),
+                    levels,
+                    descending,
+                )
+            } else {
+                let s = unsafe { crate::rview::slice(p.cast::<i32>(), n) };
+                integer_sort_keys(s.iter().copied(), levels, descending)
             }
         }
     }
-    if descending {
-        for k in out.iter_mut().filter(|k| **k < NAN) {
-            // The keys of `NaN` and of a missing cell stay above every other.
-            *k = NAN - 1 - *k;
-        }
-    }
-    out
 }
 
-/// The places of the texts of a character vector by the addresses that R keeps them
-/// at: one object for each text of one encoding.
-struct Places {
-    /// An address and one more than its place; an address of 0 is free.
-    held: Vec<(usize, u32)>,
-    shift: u32,
-    used: usize,
-}
-
-impl Places {
-    fn new() -> Places {
-        Places {
-            held: vec![(0, 0); 1 << 10],
-            shift: 64 - 10,
-            used: 0,
-        }
-    }
-
-    /// The slot of `key`: its own, or the free one where it goes.
-    fn slot(&self, key: usize) -> usize {
-        // An address is a multiple of 8; the product spreads its bits.
-        let mut at = ((key as u64 >> 3).wrapping_mul(0x9e37_79b9_7f4a_7c15) >> self.shift) as usize;
-        while self.held[at].0 != key && self.held[at].0 != 0 {
-            at = (at + 1) & (self.held.len() - 1);
-        }
-        at
-    }
-
-    /// The place of `key`, which `new` gives where there is none.
-    fn place(&mut self, key: usize, new: impl FnOnce() -> u32) -> u32 {
-        let at = self.slot(key);
-        if self.held[at].0 == key {
-            return self.held[at].1;
-        }
-        let place = new();
-        self.held[at] = (key, place);
-        self.used += 1;
-        if self.used * 2 > self.held.len() {
-            let old = std::mem::take(&mut self.held);
-            self.held = vec![(0, 0); old.len() * 4];
-            self.shift -= 2;
-            for (k, v) in old.into_iter().filter(|(k, _)| *k != 0) {
-                let at = self.slot(k);
-                self.held[at] = (k, v);
-            }
-        }
-        place
-    }
-}
-
-/// The keys of a character vector, by the code points of its texts: each text is
-/// ranked once (`table::keys::text_ranks()`).
-fn text_keys(x: SEXP, descending: bool) -> Vec<u64> {
-    let n = xlen(x);
-    let mut places = Places::new();
-    let mut texts: Vec<std::borrow::Cow<'_, str>> = Vec::new();
-    let mut of: Vec<u32> = Vec::with_capacity(n);
-    let p = unsafe { DATAPTR_OR_NULL(x) };
-    for i in 0..n {
-        if i % 1024 == 0 {
-            tick_block();
-        }
-        let c = if p.is_null() {
-            unsafe { STRING_ELT(x, i as R_xlen_t) }
-        } else {
-            unsafe { *p.cast::<SEXP>().add(i) }
-        };
-        of.push(places.place(c as usize, || match string_elt(x, i) {
-            Some(t) => {
-                texts.push(t);
-                texts.len() as u32
-            }
-            // A missing cell.
-            None => 0,
-        }));
-    }
-    let (ranks, distinct) = rtemis_r8::table::keys::text_ranks(&texts);
-    let last = distinct.saturating_sub(1) as u32;
-    let mut rank = Vec::with_capacity(texts.len() + 1);
-    rank.push(LAST);
-    rank.extend(
-        ranks
-            .into_iter()
-            .map(|r| u64::from(if descending { last - r } else { r })),
-    );
-    of.into_iter().map(|k| rank[k as usize]).collect()
-}
-
-/// The rows above which a second thread takes part in an order.
-const ROWS_FOR_THREADS: usize = 1 << 19;
-
-/// Orders the positions `at` by `keys`, and leaves those of one key in the order they
-/// are in.
-fn sort_by_keys(at: &mut Vec<u32>, keys: &[u64]) {
-    let Some(&first) = at.first() else { return };
-    let first = keys[first as usize];
-    let differ = keys.iter().fold(0u64, |d, &k| d | (k ^ first));
-    // Passes over the positions, of which each reads a key far from the last, serve
-    // keys that differ in few bits. For others, the keys are moved along.
-    let passes = (0..64)
-        .step_by(16)
-        .filter(|s| (differ >> s) as u16 != 0)
-        .count();
-    if at.len() < 1 << 16 || passes <= 2 {
-        sort_part(at, keys);
-        return;
-    }
-    let mut pairs: Vec<(u64, u32)> = at.iter().map(|&k| (keys[k as usize], k)).collect();
-    let mut spare = vec![(0u64, 0u32); pairs.len()];
-    let bounds = by_first_digit(&mut pairs, &mut spare);
-    // The buckets of the first digit are apart, and go to the threads by halves.
-    let half = match bounds.iter().position(|b| *b >= pairs.len() / 2) {
-        Some(i) if threads() > 1 && pairs.len() >= ROWS_FOR_THREADS => bounds[i],
-        _ => pairs.len(),
-    };
-    let (low, high) = pairs.split_at_mut(half);
-    let (spare_low, spare_high) = spare.split_at_mut(half);
-    let each = |from: usize, part: &mut [(u64, u32)], spare: &mut [(u64, u32)]| {
-        let end = from + part.len();
-        for w in bounds.windows(2).filter(|w| w[0] >= from && w[1] <= end) {
-            let (a, b) = (w[0] - from, w[1] - from);
-            sort_bucket(&mut part[a..b], &mut spare[a..b]);
-        }
-    };
-    let started = high.is_empty()
-        || std::thread::scope(|s| {
-            // A platform without threads, such as webR, orders in one.
-            let other = std::thread::Builder::new()
-                .spawn_scoped(s, || each(half, &mut *high, &mut *spare_high));
-            each(0, &mut *low, &mut *spare_low);
-            other.is_ok()
-        });
-    if high.is_empty() {
-        each(0, low, spare_low);
-    } else if !started {
-        each(half, high, spare_high);
-    }
-    for (to, (_, k)) in at.iter_mut().zip(pairs) {
-        *to = k;
-    }
-}
-
-/// Moves pairs to the buckets of the highest bits in which their keys differ, in the
-/// order they are in, and gives the bounds of the buckets.
-fn by_first_digit(pairs: &mut [(u64, u32)], spare: &mut [(u64, u32)]) -> Vec<usize> {
-    let first = pairs.first().map_or(0, |p| p.0);
-    let differ = pairs.iter().fold(0u64, |d, p| d | (p.0 ^ first));
-    if differ == 0 {
-        return vec![0, pairs.len()];
-    }
-    let bits = (usize::BITS - pairs.len().leading_zeros()).clamp(8, 16) - 3;
-    let shift = (64 - differ.leading_zeros()).saturating_sub(bits);
-    let mask = (1u64 << bits) - 1;
-    let digit = |k: u64| ((k >> shift) & mask) as usize;
-    let mut bounds = vec![0usize; (1 << bits) + 1];
-    pairs.iter().for_each(|p| bounds[digit(p.0) + 1] += 1);
-    for i in 1..bounds.len() {
-        bounds[i] += bounds[i - 1];
-    }
-    let mut next = bounds.clone();
-    for p in pairs.iter() {
-        let to = &mut next[digit(p.0)];
-        spare[*to] = *p;
-        *to += 1;
-    }
-    pairs.copy_from_slice(spare);
-    bounds
-}
-
-/// Orders pairs by their keys, and leaves those of one key in the order they are in.
-fn sort_bucket(pairs: &mut [(u64, u32)], spare: &mut [(u64, u32)]) {
-    tick_block();
-    if pairs.len() < 1 << 10 {
-        pairs.sort_by_key(|p| p.0);
-        return;
-    }
-    if pairs.windows(2).all(|w| w[0].0 <= w[1].0) {
-        return;
-    }
-    for w in by_first_digit(pairs, spare).windows(2) {
-        sort_bucket(&mut pairs[w[0]..w[1]], &mut spare[w[0]..w[1]]);
-    }
-}
-
-/// Orders positions by their keys, as [`sort_by_keys`], in one thread: by one pass
-/// per 16 bits in which the keys differ.
-fn sort_part(at: &mut Vec<u32>, keys: &[u64]) {
-    const BITS: u32 = 16;
-    // The counts of a pass cost more than the comparisons of a short vector.
-    if at.len() < 1 << 12 {
-        at.sort_by_key(|&k| keys[k as usize]);
-        return;
-    }
-    let first = keys[at[0] as usize];
-    let differ = at.iter().fold(0u64, |d, &k| d | (keys[k as usize] ^ first));
-    let mut next = vec![0u32; at.len()];
-    for shift in (0..64).step_by(BITS as usize) {
-        if (differ >> shift) as u16 == 0 {
-            continue;
-        }
-        let digit = |k: u32| (keys[k as usize] >> shift) as u16 as usize;
-        let mut count = vec![0u32; 1 << BITS];
-        at.iter().for_each(|&k| count[digit(k)] += 1);
-        let mut from = 0u32;
-        for c in &mut count {
-            from += std::mem::replace(c, from);
-        }
-        for &k in at.iter() {
-            let c = &mut count[digit(k)];
-            next[*c as usize] = k;
-            *c += 1;
-        }
-        std::mem::swap(at, &mut next);
-        progress::call();
+/// The keys of integers, or of the codes of a factor of `levels` levels.
+fn integer_sort_keys(
+    x: impl Iterator<Item = i32>,
+    levels: Option<usize>,
+    descending: bool,
+) -> Vec<u64> {
+    match levels {
+        Some(levels) => sort::level_keys(x, levels, descending),
+        None => sort::integer_keys(x, descending),
     }
 }
 
@@ -2838,14 +2628,9 @@ fn table_sort(x: Robj, by: Robj, descending: Robj) -> Result<Robj> {
                 &RSyntax,
             )));
         }
-        let n = h.rows as usize;
-        let mut at: Vec<u32> = (0..n as u32).collect();
-        for k in by.iter().rev() {
-            let keys = sort_keys(h.column(*k as usize), down.contains(k));
-            progress::call();
-            sort_by_keys(&mut at, &keys);
-            progress::call();
-        }
+        let at = sort::order(h.rows as usize, by.len(), threads(), |j| {
+            sort_keys(h.column(by[j] as usize), down.contains(&by[j]))
+        });
         let cols: Vec<usize> = (0..h.names.len()).collect();
         let from: Vec<SEXP> = cols.iter().map(|&k| h.column(k)).collect();
         let rows = gathered(&from, &at);

@@ -49,7 +49,7 @@
 //!   declared types, and its evaluator, with the groups and summaries of a
 //!   table's rows;
 //! - [`table`]: operations on tables that take no expression: the keys of
-//!   cells and the distinct values of a vector;
+//!   cells, the distinct values of a vector, and the order of rows;
 //! - [`metadata`]: the metadata of a table value, the type that each column
 //!   stores and its facts, by position;
 //! - [`index`]: the positions that an index of a table asks for;

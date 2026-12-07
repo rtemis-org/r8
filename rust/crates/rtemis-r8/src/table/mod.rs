@@ -3,7 +3,9 @@
 //! - [`keys`]: the key of each cell of a column, a number of 64 bits whose
 //!   order is the order of a sort and whose equality is the equality of
 //!   grouping, of the set functions, and of joins;
-//! - [`sets`]: the distinct values of a vector, by the equality of [`keys`].
+//! - [`sets`]: the distinct values of a vector, by the equality of [`keys`];
+//! - [`sort`]: the order of a table's rows by key columns, the sort of
+//!   `r8sort()`.
 //!
 //! The rest of the crate and `rtemis-r8-io` import [`keys`] and [`sets`]. Every
 //! other module of `table` imports the rest of the crate, and no module of the
@@ -15,3 +17,4 @@
 
 pub mod keys;
 pub mod sets;
+pub mod sort;
