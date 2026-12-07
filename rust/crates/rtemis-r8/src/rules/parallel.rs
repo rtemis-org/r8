@@ -22,12 +22,13 @@ const STRIDE: usize = 1 << 14;
 
 /// The threads that work over `rows` rows takes, of at most `threads`: one
 /// for each range of at least `ROWS_PER_THREAD` rows.
-pub(super) fn threads_for(rows: usize, threads: usize) -> usize {
+pub fn threads_for(rows: usize, threads: usize) -> usize {
     threads.clamp(1, (rows / ROWS_PER_THREAD).max(1))
 }
 
-/// `f` of ranges of `0..rows`, in order, on at most `threads` threads.
-pub(super) fn over_rows<T: Send>(
+/// `f` of ranges of `0..rows`, in order, on at most `threads` threads. The
+/// ranges are the same for the same `rows` and `threads`.
+pub fn over_rows<T: Send>(
     rows: usize,
     threads: usize,
     f: impl Fn(usize, usize, &AtomicBool) -> T + Sync,
@@ -74,6 +75,29 @@ pub(super) fn over_rows<T: Send>(
             out.push(r.unwrap_or_else(|p| resume_unwind(p)));
         }
         out
+    })
+}
+
+/// `f` of the parts of `out` that the ranges of [`over_rows`] over
+/// `out.len()` rows give, in order: each range writes its own part, whose
+/// first element is the element of the row that `f` receives.
+pub fn over_parts<T: Send, R: Send>(
+    out: &mut [T],
+    threads: usize,
+    f: impl Fn(usize, &mut [T], &AtomicBool) -> R + Sync,
+) -> Vec<R> {
+    /// The start of `out`, which the ranges share.
+    struct Start<T>(*mut T);
+    // SAFETY: each range of `over_rows` writes the elements of its own rows
+    // alone, and the ranges of one call do not overlap.
+    unsafe impl<T: Send> Sync for Start<T> {}
+    let start = Start(out.as_mut_ptr());
+    let start = &start;
+    over_rows(out.len(), threads, |lo, hi, cancel| {
+        // SAFETY: `lo..hi` lies within `out`, which outlives the call, and no
+        // other range reads or writes it.
+        let part = unsafe { std::slice::from_raw_parts_mut(start.0.add(lo), hi - lo) };
+        f(lo, part, cancel)
     })
 }
 

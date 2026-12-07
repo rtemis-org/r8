@@ -5,7 +5,9 @@
 //!   grouping, of the set functions, and of joins;
 //! - [`sets`]: the distinct values of a vector, by the equality of [`keys`];
 //! - [`sort`]: the order of a table's rows by key columns, the sort of
-//!   `r8sort()`.
+//!   `r8sort()`;
+//! - [`join`]: the rows of two tables whose keys are equal, paired, the join
+//!   of `r8join()`.
 //!
 //! The rest of the crate and `rtemis-r8-io` import [`keys`] and [`sets`]. Every
 //! other module of `table` imports the rest of the crate, and no module of the
@@ -15,6 +17,7 @@
 //!
 //! spec: R8/raven#operations
 
+pub mod join;
 pub mod keys;
 pub mod sets;
 pub mod sort;

@@ -817,6 +817,18 @@ pub trait Access<'a>: Copy + 'a {
         false
     }
 
+    /// Writes a key of each string of a sequence from item `start` into `out`,
+    /// as [`Access::text_keys`], where every string of the range has the one
+    /// key that the host gives its text in every sequence, so that the keys of
+    /// two sequences are equal exactly where their texts are: in R, a string
+    /// in ASCII or marked as UTF-8, whose object R's cache of strings holds
+    /// once. `false` where a string of the range has no such key, as a string
+    /// of another encoding, which R holds apart from the same text in UTF-8.
+    /// spec: R8/joins#keys
+    fn shared_text_keys(self, _start: usize, _out: &mut [usize]) -> bool {
+        false
+    }
+
     /// `Some(true)` when the host records the sequence as sorted in
     /// increasing order and without missing items, `Some(false)` sorted in
     /// decreasing order and without missing items, and `None` otherwise. Its

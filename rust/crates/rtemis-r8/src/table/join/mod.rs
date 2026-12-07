@@ -1,0 +1,1029 @@
+//! Joins of two tables by the values of key columns, `r8join()` in R: the
+//! rows of `x` and of `y` whose keys are equal, paired.
+//!
+//! [`joined`] reads the key columns of both tables, checks that each pair of
+//! keys compares and that the result's names are each one column's, gives
+//! each row one key of 64 bits (`encode`), finds the matches of each row of
+//! `x` among the rows of `y` (`kernel`), checks them against the call's
+//! `relationship` and `must_match`, and gives the rows of the result as rows
+//! of `x` and of `y`, with the source and name of each column. The host
+//! gathers the cells.
+//!
+//! A missing key matches none, and `NaN` matches `NaN`. Keys compare by value
+//! where the comparison is exact: an integer against a double, texts and
+//! factors by label, and date-times by instant; a text against a number, a
+//! logical against a number, a date against a date-time, and keys whose units
+//! differ are refused. In a right and a full join, whose rows that only `y`
+//! has take the key of `y`, the two keys are of one kind and, for factors, of
+//! the same levels in the same order, ordered alike.
+//!
+//! The rows of the result are in the order of `x`, each row's matches in the
+//! order of `y`, and the rows that only `y` has last, in the order of `y`, for
+//! every kind of join and any number of threads.
+//!
+//! spec: R8/joins#the-join
+
+mod encode;
+mod kernel;
+mod refusal;
+
+pub use kernel::NONE;
+pub use refusal::{Breach, Given, JoinRefusal, LISTED, MAX_ROWS, Unmatched};
+
+use crate::access::Access;
+use crate::ir::TableDef;
+use crate::metadata::ColumnKind;
+use crate::rules::Shown;
+use crate::rules::calc::{KeyError, NotComputed};
+use crate::rules::key_cells::{KeyColumns, key_columns};
+use encode::{Family, Key};
+
+/// The kind of a join.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum How {
+    /// Every row of `x`, with its matches, and missing cells of `y` where it
+    /// has none.
+    Left,
+    /// The rows of `x` that match, with their matches.
+    Inner,
+    /// The rows of an inner join, then the rows of `y` that match no row of
+    /// `x`.
+    Right,
+    /// The rows of a left join, then the rows of `y` that match no row of `x`.
+    Full,
+    /// The rows of `x` that match a row of `y`, each once.
+    Semi,
+    /// The rows of `x` that match no row of `y`.
+    Anti,
+}
+
+impl How {
+    /// Every kind, in the order of R's argument `how`.
+    pub const ALL: [How; 6] = [
+        How::Left,
+        How::Inner,
+        How::Right,
+        How::Full,
+        How::Semi,
+        How::Anti,
+    ];
+
+    /// The kind's name: `"left"`, `"inner"`, `"right"`, `"full"`, `"semi"`,
+    /// or `"anti"`.
+    pub fn name(self) -> &'static str {
+        match self {
+            How::Left => "left",
+            How::Inner => "inner",
+            How::Right => "right",
+            How::Full => "full",
+            How::Semi => "semi",
+            How::Anti => "anti",
+        }
+    }
+
+    /// The kind of the name `name`.
+    pub fn parse(name: &str) -> Option<How> {
+        How::ALL.into_iter().find(|h| h.name() == name)
+    }
+
+    /// The join gives the rows of `y` that match no row of `x`.
+    pub fn outer_y(self) -> bool {
+        matches!(self, How::Right | How::Full)
+    }
+
+    /// The join chooses rows of `x`, and adds no column.
+    pub fn filters(self) -> bool {
+        matches!(self, How::Semi | How::Anti)
+    }
+}
+
+/// How many rows of the other table each row of a table may match, counted
+/// over the matches.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Relationship {
+    /// Each row of `x` matches at most one row of `y`, and each row of `y` at
+    /// most one row of `x`.
+    OneToOne,
+    /// Each row of `y` matches at most one row of `x`.
+    OneToMany,
+    /// Each row of `x` matches at most one row of `y`.
+    ManyToOne,
+    /// Any number of matches.
+    ManyToMany,
+}
+
+impl Relationship {
+    /// Every relationship, in the order of R's argument `relationship`.
+    pub const ALL: [Relationship; 4] = [
+        Relationship::ManyToOne,
+        Relationship::OneToOne,
+        Relationship::OneToMany,
+        Relationship::ManyToMany,
+    ];
+
+    /// The relationship's name: `"one_to_one"`, `"one_to_many"`,
+    /// `"many_to_one"`, or `"many_to_many"`.
+    pub fn name(self) -> &'static str {
+        match self {
+            Relationship::OneToOne => "one_to_one",
+            Relationship::OneToMany => "one_to_many",
+            Relationship::ManyToOne => "many_to_one",
+            Relationship::ManyToMany => "many_to_many",
+        }
+    }
+
+    /// The relationship of the name `name`.
+    pub fn parse(name: &str) -> Option<Relationship> {
+        Relationship::ALL.into_iter().find(|r| r.name() == name)
+    }
+
+    /// Each row of `side` matches at most one row of the other table.
+    pub fn once(self, side: Side) -> bool {
+        match side {
+            Side::X => matches!(self, Relationship::OneToOne | Relationship::ManyToOne),
+            Side::Y => matches!(self, Relationship::OneToOne | Relationship::OneToMany),
+        }
+    }
+}
+
+/// The tables whose every row matches a row of the other.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MustMatch {
+    /// No table.
+    None,
+    /// `x`.
+    X,
+    /// `y`.
+    Y,
+    /// Both tables.
+    Both,
+}
+
+impl MustMatch {
+    /// Every value, in the order of R's argument `must_match`.
+    pub const ALL: [MustMatch; 4] = [MustMatch::None, MustMatch::X, MustMatch::Y, MustMatch::Both];
+
+    /// The value's name: `"none"`, `"x"`, `"y"`, or `"both"`.
+    pub fn name(self) -> &'static str {
+        match self {
+            MustMatch::None => "none",
+            MustMatch::X => "x",
+            MustMatch::Y => "y",
+            MustMatch::Both => "both",
+        }
+    }
+
+    /// The value of the name `name`.
+    pub fn parse(name: &str) -> Option<MustMatch> {
+        MustMatch::ALL.into_iter().find(|m| m.name() == name)
+    }
+
+    /// Every row of `side` matches a row of the other table.
+    pub fn of(self, side: Side) -> bool {
+        matches!(
+            (self, side),
+            (MustMatch::Both, _) | (MustMatch::X, Side::X) | (MustMatch::Y, Side::Y)
+        )
+    }
+}
+
+/// One of the two tables of a join.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Side {
+    /// The first table, `x`.
+    X,
+    /// The second table, `y`.
+    Y,
+}
+
+impl Side {
+    /// The table's argument: `x` or `y`.
+    pub fn name(self) -> &'static str {
+        match self {
+            Side::X => "x",
+            Side::Y => "y",
+        }
+    }
+
+    /// The other table.
+    pub fn other(self) -> Side {
+        match self {
+            Side::X => Side::Y,
+            Side::Y => Side::X,
+        }
+    }
+}
+
+/// A call of a join: the keys of `x` and of `y`, the kind of join, the checks
+/// of its matches, the suffix of the names of `y`, and the threads.
+#[derive(Debug, Clone, Copy)]
+pub struct Join<'c> {
+    /// The key columns of `x`, by name, whose names the result's keys take.
+    pub by: &'c [&'c str],
+    /// The key columns of `y`, by name, in the order of `by`; `None` for the
+    /// names of `by`.
+    pub by_y: Option<&'c [&'c str]>,
+    /// The kind of join.
+    pub how: How,
+    /// How many rows of the other table each row may match.
+    pub relationship: Relationship,
+    /// The tables whose every row matches a row of the other.
+    pub must_match: MustMatch,
+    /// A suffix of the names of the columns of `y` outside its keys that `x`
+    /// holds.
+    pub suffix_y: Option<&'c str>,
+    /// The threads that the work may use.
+    pub threads: usize,
+}
+
+/// Where the cells of a column of the result come from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Source {
+    /// The column of `x` at this place, at the result's rows of `x`.
+    X(usize),
+    /// The column of `y` at this place, at the result's rows of `y`, missing
+    /// where a row has none.
+    Y(usize),
+    /// A key: the key of `x` at this place, at the result's rows of `x`, and
+    /// the key of `y` at its place at a row that only `y` has.
+    Key {
+        /// The place of the key among the columns of `x`.
+        x: usize,
+        /// The place of the key among the columns of `y`.
+        y: usize,
+    },
+}
+
+/// A column of the result: its name and the source of its cells.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct JoinedColumn {
+    /// The column's name.
+    pub name: String,
+    /// Where its cells come from.
+    pub source: Source,
+}
+
+/// The result of a join: its rows, as rows of `x` and of `y`, and its columns.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Joined {
+    /// The rows of the result.
+    pub rows: usize,
+    /// The row of `x` of each row, [`NONE`] for a row that only `y` has;
+    /// `None` where the rows are the rows of `x`, each once and in order, so
+    /// that a host shares the columns of `x`.
+    pub x_rows: Option<Vec<u32>>,
+    /// The row of `y` of each row, [`NONE`] for a row that matches none;
+    /// `None` for a semi and an anti join, which take no column of `y`.
+    pub y_rows: Option<Vec<u32>>,
+    /// The columns of the result, in order: those of `x`, its keys in their
+    /// places under their names, then those of `y` outside its keys, in its
+    /// order, with `suffix_y` where `x` holds their names.
+    pub columns: Vec<JoinedColumn>,
+}
+
+/// The join of the valid value `x` of the table `x_def` and the valid value
+/// `y` of the table `y_def` that `call` states, or the refusal of the call.
+pub fn joined<'a, A: Access<'a>>(
+    x: A,
+    x_def: &TableDef,
+    y: A,
+    y_def: &TableDef,
+    call: &Join<'_>,
+) -> Result<Joined, JoinRefusal> {
+    let given = Given {
+        how: call.how,
+        by_y: call.by_y.is_some(),
+    };
+    arguments(call)?;
+    let by_y = call.by_y.unwrap_or(call.by);
+    let y_argument = if call.by_y.is_some() { "by_y" } else { "by" };
+    let xs = key_columns(x, x_def, call.by).map_err(|e| unread(e, Side::X, "by"))?;
+    let ys = key_columns(y, y_def, by_y).map_err(|e| unread(e, Side::Y, y_argument))?;
+    for (side, rows) in [(Side::X, xs.rows), (Side::Y, ys.rows)] {
+        if rows as u64 > MAX_ROWS {
+            return Err(JoinRefusal::Rows {
+                rows: rows as u64,
+                table: Some(side),
+            });
+        }
+    }
+    let kinds = pairs_of(&xs, &ys, call.how)?;
+    let columns = result_columns(&xs, &ys, call, given)?;
+    // One key for each row of each table.
+    let mut kx = Vec::with_capacity(kinds.len());
+    let mut ky = Vec::with_capacity(kinds.len());
+    for (k, &(a, b)) in kinds.iter().enumerate() {
+        let (p, q) = encode::pair_keys(
+            &Key { columns: &xs, k },
+            a,
+            &Key { columns: &ys, k },
+            b,
+            call.threads,
+        );
+        kx.push(p);
+        ky.push(q);
+    }
+    let (kx, ky) = encode::combined(kx, ky);
+    let m = kernel::matches(&kx, &ky, call.threads);
+    let counts = kernel::counts(&m, call.threads);
+    let filters = call.how.filters();
+    // The keys of `y` that rows of `x` match, where a check or the kind of
+    // join reads them.
+    let hits = (call.how.outer_y()
+        || call.must_match.of(Side::Y)
+        || (!filters && call.relationship.once(Side::Y)))
+    .then(|| kernel::hits(&m, call.threads));
+    if !filters {
+        if call.relationship.once(Side::X) && counts.several > 0 {
+            return Err(breach_of_x(&m, &xs, call.relationship, given));
+        }
+        if call.relationship.once(Side::Y)
+            && let Some(h) = &hits
+            && let Some(e) = breach_of_y(&m, h, &ys, call.relationship, given)
+        {
+            return Err(e);
+        }
+    }
+    if call.must_match.of(Side::X) && counts.unmatched > 0 {
+        let rows = kernel::chosen(&m, |n| n == 0, call.threads);
+        return Err(unmatched(&rows, &xs, Side::X, call.must_match, given));
+    }
+    let only_y = match &hits {
+        Some(h) if call.how.outer_y() || call.must_match.of(Side::Y) => {
+            kernel::unmatched_rows(&m, h)
+        }
+        _ => Vec::new(),
+    };
+    if call.must_match.of(Side::Y) && !only_y.is_empty() {
+        return Err(unmatched(&only_y, &ys, Side::Y, call.must_match, given));
+    }
+    let nx = xs.rows as u64;
+    let rows = match call.how {
+        How::Left => counts.pairs + counts.unmatched,
+        How::Inner => counts.pairs,
+        How::Right => counts.pairs + only_y.len() as u64,
+        How::Full => counts.pairs + counts.unmatched + only_y.len() as u64,
+        How::Semi => nx - counts.unmatched,
+        How::Anti => counts.unmatched,
+    };
+    if rows > MAX_ROWS {
+        return Err(JoinRefusal::Rows { rows, table: None });
+    }
+    let rows = rows as usize;
+    let (x_rows, y_rows) = match call.how {
+        How::Semi | How::Anti => {
+            let all = if call.how == How::Semi {
+                counts.unmatched == 0
+            } else {
+                counts.unmatched == nx
+            };
+            let keep = call.how == How::Semi;
+            let x_rows = (!all).then(|| kernel::chosen(&m, |n| (n > 0) == keep, call.threads));
+            (x_rows, None)
+        }
+        how => {
+            let unmatched = matches!(how, How::Left | How::Full);
+            // Each row of `x` once, in order: its columns are shared.
+            let once = counts.several == 0 && (unmatched || counts.unmatched == 0);
+            let (mut xr, mut yr) = if once {
+                (None, m.hit.clone())
+            } else {
+                let p = kernel::pairs(&m, unmatched, rows - only_y.len(), call.threads);
+                (Some(p.x), p.y)
+            };
+            if !only_y.is_empty() {
+                let xr = xr.get_or_insert_with(|| (0..xs.rows as u32).collect());
+                xr.extend(std::iter::repeat_n(NONE, only_y.len()));
+                yr.extend_from_slice(&only_y);
+            }
+            (xr, Some(yr))
+        }
+    };
+    Ok(Joined {
+        rows,
+        x_rows,
+        y_rows,
+        columns,
+    })
+}
+
+/// The refusals of the arguments alone.
+fn arguments(call: &Join<'_>) -> Result<(), JoinRefusal> {
+    if call.how.filters() {
+        let refused = if call.relationship != Relationship::ManyToOne {
+            Some("relationship")
+        } else if call.must_match != MustMatch::None {
+            Some("must_match")
+        } else if call.suffix_y.is_some() {
+            Some("suffix_y")
+        } else {
+            None
+        };
+        if let Some(argument) = refused {
+            return Err(JoinRefusal::Filtering {
+                how: call.how,
+                argument: argument.to_string(),
+            });
+        }
+    }
+    if call.by.is_empty() {
+        return Err(JoinRefusal::ByEmpty);
+    }
+    if let Some(b) = call.by_y
+        && b.len() != call.by.len()
+    {
+        return Err(JoinRefusal::ByCount {
+            by: call.by.len() as u64,
+            by_y: b.len() as u64,
+        });
+    }
+    Ok(())
+}
+
+/// The refusal of key columns that do not read.
+fn unread(e: NotComputed, table: Side, argument: &str) -> JoinRefusal {
+    match e {
+        NotComputed::Key(KeyError::Repeated { name, at }) => JoinRefusal::KeyRepeated {
+            argument: argument.to_string(),
+            name,
+            at: at as u64 + 1,
+        },
+        NotComputed::Key(KeyError::Unknown { name, columns }) => JoinRefusal::KeyUnknown {
+            table,
+            argument: argument.to_string(),
+            nearest: crate::name::nearest(&name, columns.iter().map(String::as_str))
+                .map(str::to_string),
+            name,
+        },
+        NotComputed::Key(KeyError::Unread { name, why }) => {
+            JoinRefusal::KeyUnread { table, name, why }
+        }
+        NotComputed::Table(why) => JoinRefusal::TableUnread { table, why },
+        other => JoinRefusal::TableUnread {
+            table,
+            why: format!("{other:?}"),
+        },
+    }
+}
+
+/// The kinds of each pair of keys, which compare, and in a right and a full
+/// join are of one kind and one set of levels.
+fn pairs_of<'a, A: Access<'a>>(
+    xs: &KeyColumns<'a, A>,
+    ys: &KeyColumns<'a, A>,
+    how: How,
+) -> Result<Vec<(ColumnKind, ColumnKind)>, JoinRefusal> {
+    let kind = |cols: &KeyColumns<'a, A>, side: Side, k: usize| {
+        let c = &cols.keys[k];
+        ColumnKind::of(&c.ty).ok_or_else(|| JoinRefusal::KeyType {
+            table: side,
+            name: c.name.clone(),
+            ty: crate::ir::notation::notation(&c.ty),
+        })
+    };
+    let mut out = Vec::with_capacity(xs.keys.len());
+    for k in 0..xs.keys.len() {
+        let (a, b) = (kind(xs, Side::X, k)?, kind(ys, Side::Y, k)?);
+        let (cx, cy) = (&xs.keys[k], &ys.keys[k]);
+        if Family::of(a) != Family::of(b) {
+            return Err(JoinRefusal::KeyKinds {
+                x: cx.name.clone(),
+                y: cy.name.clone(),
+                x_kind: a,
+                y_kind: b,
+            });
+        }
+        if let (Some(u), Some(v)) = (&cx.unit, &cy.unit)
+            && u != v
+        {
+            return Err(JoinRefusal::KeyUnits {
+                x: cx.name.clone(),
+                y: cy.name.clone(),
+                x_unit: u.clone(),
+                y_unit: v.clone(),
+            });
+        }
+        if how.outer_y() {
+            if a != b {
+                return Err(JoinRefusal::OuterKinds {
+                    how,
+                    x: cx.name.clone(),
+                    y: cy.name.clone(),
+                    x_kind: a,
+                    y_kind: b,
+                    x_type: Box::new(cx.ty.clone()),
+                });
+            }
+            if let ColumnKind::Factor { ordered } = b {
+                let y_levels = levels_of(ys, k);
+                if levels_of(xs, k) != y_levels {
+                    return Err(JoinRefusal::OuterLevels {
+                        how,
+                        x: cx.name.clone(),
+                        y: cy.name.clone(),
+                        y_levels: y_levels.into_iter().map(str::to_string).collect(),
+                        y_ordered: ordered,
+                        x_type: Box::new(cx.ty.clone()),
+                    });
+                }
+            }
+        }
+        out.push((a, b));
+    }
+    Ok(out)
+}
+
+/// The levels of the factor key `k`: those of its type, or, for
+/// `type_factor_open()`, those that its column holds.
+fn levels_of<'s, 'a, A: Access<'a>>(cols: &'s KeyColumns<'a, A>, k: usize) -> Vec<&'s str> {
+    let ty = match &cols.keys[k].ty {
+        crate::ir::FieldType::Option { inner } => inner,
+        other => other,
+    };
+    match ty.factor_parts() {
+        Some((Some(levels), _)) => levels.iter().map(|l| &**l).collect(),
+        _ => cols
+            .levels(k)
+            .unwrap_or_default()
+            .iter()
+            .map(|l| l.as_ref())
+            .collect(),
+    }
+}
+
+/// The columns of the result, by name: those of `x`, then those of `y`
+/// outside its keys, with `suffix_y` where `x` holds their names.
+fn result_columns<'a, A: Access<'a>>(
+    xs: &KeyColumns<'a, A>,
+    ys: &KeyColumns<'a, A>,
+    call: &Join<'_>,
+    given: Given,
+) -> Result<Vec<JoinedColumn>, JoinRefusal> {
+    let key_of = |i: usize| xs.keys.iter().position(|c| c.at == i);
+    let mut out: Vec<JoinedColumn> = xs
+        .names
+        .iter()
+        .enumerate()
+        .map(|(i, name)| JoinedColumn {
+            name: name.clone(),
+            source: match key_of(i) {
+                Some(k) if !call.how.filters() => Source::Key {
+                    x: i,
+                    y: ys.keys[k].at,
+                },
+                _ => Source::X(i),
+            },
+        })
+        .collect();
+    if call.how.filters() {
+        return Ok(out);
+    }
+    let held = |n: &str| xs.names.iter().any(|m| m == n);
+    let rest: Vec<(usize, &String)> = ys
+        .names
+        .iter()
+        .enumerate()
+        .filter(|(j, _)| !ys.keys.iter().any(|c| c.at == *j))
+        .collect();
+    let clash: Vec<String> = rest
+        .iter()
+        .filter(|(_, n)| held(n))
+        .map(|(_, n)| n.to_string())
+        .collect();
+    if !clash.is_empty() && call.suffix_y.is_none() {
+        return Err(JoinRefusal::Names {
+            names: clash,
+            given,
+        });
+    }
+    for (j, name) in rest {
+        let name = match call.suffix_y {
+            Some(s) if held(name) => format!("{name}{s}"),
+            _ => name.clone(),
+        };
+        out.push(JoinedColumn {
+            name,
+            source: Source::Y(j),
+        });
+    }
+    // A suffixed name that another column holds.
+    let mut twice: Vec<String> = Vec::new();
+    for (i, c) in out.iter().enumerate() {
+        if out[..i].iter().any(|d| d.name == c.name) && !twice.contains(&c.name) {
+            twice.push(c.name.clone());
+        }
+    }
+    if !twice.is_empty() {
+        return Err(JoinRefusal::SuffixNames {
+            suffix: call.suffix_y.unwrap_or_default().to_string(),
+            names: twice,
+        });
+    }
+    Ok(out)
+}
+
+/// The values of the keys of the row `r` of a table, by column.
+fn key_of<'a, A: Access<'a>>(cols: &KeyColumns<'a, A>, r: usize) -> Vec<(String, Shown)> {
+    cols.keys
+        .iter()
+        .enumerate()
+        .map(|(k, c)| (c.name.clone(), cols.shown(k, r)))
+        .collect()
+}
+
+/// The refusal of rows of `x` that match several rows of `y`: the number of
+/// their keys, and the first.
+fn breach_of_x<'a, A: Access<'a>>(
+    m: &kernel::Matches<'_>,
+    xs: &KeyColumns<'a, A>,
+    relationship: Relationship,
+    given: Given,
+) -> JoinRefusal {
+    let mut seen = vec![false; m.index.first.len()];
+    let mut keys = 0u64;
+    let mut first = None;
+    for i in 0..m.hit.len() {
+        if m.count(i) > 1 {
+            let g = m.hit[i] as usize;
+            if !seen[g] {
+                seen[g] = true;
+                keys += 1;
+                first.get_or_insert(i);
+            }
+        }
+    }
+    let i = first.unwrap_or(0);
+    let ys = m.rows_of(i);
+    JoinRefusal::Relationship {
+        relationship,
+        side: Side::X,
+        keys,
+        first: Breach {
+            key: key_of(xs, i),
+            row: i as u64,
+            matches: ys.iter().take(LISTED).map(|&r| u64::from(r)).collect(),
+            count: ys.len() as u64,
+        },
+        given,
+    }
+}
+
+/// The refusal of rows of `y` that several rows of `x` match, where some do:
+/// the number of their keys, and the first.
+fn breach_of_y<'a, A: Access<'a>>(
+    m: &kernel::Matches<'_>,
+    hits: &kernel::Hits,
+    ys: &KeyColumns<'a, A>,
+    relationship: Relationship,
+    given: Given,
+) -> Option<JoinRefusal> {
+    let first = &m.index.first;
+    let mut keys = 0u64;
+    let mut g = None;
+    for (r, &f) in first.iter().enumerate() {
+        if f as usize == r && hits.several(f) {
+            keys += 1;
+            g.get_or_insert(f);
+        }
+    }
+    let g = g?;
+    let xs: Vec<u64> = (0..m.hit.len())
+        .filter(|&i| m.hit[i] == g)
+        .map(|i| i as u64)
+        .collect();
+    Some(JoinRefusal::Relationship {
+        relationship,
+        side: Side::Y,
+        keys,
+        first: Breach {
+            key: key_of(ys, g as usize),
+            row: u64::from(g),
+            matches: xs.iter().take(LISTED).copied().collect(),
+            count: xs.len() as u64,
+        },
+        given,
+    })
+}
+
+/// The refusal of the rows `rows` of `side` that match no row of the other
+/// table.
+fn unmatched<'a, A: Access<'a>>(
+    rows: &[u32],
+    cols: &KeyColumns<'a, A>,
+    side: Side,
+    must_match: MustMatch,
+    given: Given,
+) -> JoinRefusal {
+    JoinRefusal::MustMatch {
+        must_match,
+        side,
+        count: rows.len() as u64,
+        first: rows
+            .iter()
+            .take(LISTED)
+            .map(|&r| Unmatched {
+                row: u64::from(r),
+                key: key_of(cols, r as usize),
+            })
+            .collect(),
+        given,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::access::Json;
+    use serde_json::{Value, json};
+
+    /// A table of the columns `columns`, each `(name, kind)`, with an option
+    /// for each.
+    fn def(name: &str, columns: &[(&str, Value)]) -> TableDef {
+        let columns: Vec<Value> = columns
+            .iter()
+            .map(|(n, t)| json!({"name": n, "type": {"kind": "option", "inner": t}}))
+            .collect();
+        serde_json::from_value(json!({"name": name, "version": 1, "columns": columns})).unwrap()
+    }
+
+    /// A call with the default arguments.
+    fn call<'c>(by: &'c [&'c str], how: How) -> Join<'c> {
+        Join {
+            by,
+            by_y: None,
+            how,
+            relationship: Relationship::ManyToOne,
+            must_match: MustMatch::None,
+            suffix_y: None,
+            threads: 1,
+        }
+    }
+
+    /// A call that admits any number of matches, where the kind of join
+    /// takes the argument.
+    fn many<'c>(by: &'c [&'c str], how: How) -> Join<'c> {
+        Join {
+            relationship: if how.filters() {
+                Relationship::ManyToOne
+            } else {
+                Relationship::ManyToMany
+            },
+            ..call(by, how)
+        }
+    }
+
+    fn integers() -> Value {
+        json!({"kind": "integer"})
+    }
+
+    /// Visits, by patient, and patients.
+    fn visits() -> (TableDef, Value, TableDef, Value) {
+        let x = def(
+            "Visits",
+            &[("id", integers()), ("sbp", json!({"kind": "double"}))],
+        );
+        let y = def("Patients", &[("id", integers()), ("age", integers())]);
+        let xv = json!({"$length": 5, "id": [1, 1, 2, 3, null], "sbp": [120, 135, 118, 141, 125]});
+        let yv = json!({"$length": 4, "id": [3, 1, 4, 2], "age": [70, 50, 40, 60]});
+        (x, xv, y, yv)
+    }
+
+    #[test]
+    fn a_left_join_of_unique_keys_shares_the_rows_of_x() {
+        let (x, xv, y, yv) = visits();
+        let j = joined(
+            Json::new(&xv),
+            &x,
+            Json::new(&yv),
+            &y,
+            &call(&["id"], How::Left),
+        )
+        .unwrap();
+        assert_eq!(j.rows, 5);
+        assert_eq!(j.x_rows, None);
+        assert_eq!(j.y_rows, Some(vec![1, 1, 3, 0, NONE]));
+        let names: Vec<(&str, Source)> = j
+            .columns
+            .iter()
+            .map(|c| (c.name.as_str(), c.source))
+            .collect();
+        assert_eq!(
+            names,
+            [
+                ("id", Source::Key { x: 0, y: 0 }),
+                ("sbp", Source::X(1)),
+                ("age", Source::Y(1))
+            ]
+        );
+    }
+
+    #[test]
+    fn each_kind_gives_its_rows_in_the_order_of_x_then_y() {
+        let (x, xv, y, yv) = visits();
+        let rows = |how| {
+            let j = joined(Json::new(&xv), &x, Json::new(&yv), &y, &call(&["id"], how)).unwrap();
+            let xr = j.x_rows.unwrap_or_else(|| (0..j.rows as u32).collect());
+            (xr, j.y_rows)
+        };
+        // Patient 4 matches no visit; the visit of a missing patient matches
+        // none.
+        assert_eq!(rows(How::Inner), (vec![0, 1, 2, 3], Some(vec![1, 1, 3, 0])));
+        assert_eq!(
+            rows(How::Right),
+            (vec![0, 1, 2, 3, NONE], Some(vec![1, 1, 3, 0, 2]))
+        );
+        assert_eq!(
+            rows(How::Full),
+            (vec![0, 1, 2, 3, 4, NONE], Some(vec![1, 1, 3, 0, NONE, 2]))
+        );
+        assert_eq!(rows(How::Semi), (vec![0, 1, 2, 3], None));
+        assert_eq!(rows(How::Anti), (vec![4], None));
+        // `y` as the table of visits: each patient's visits in their order.
+        let j = joined(
+            Json::new(&yv),
+            &y,
+            Json::new(&xv),
+            &x,
+            &many(&["id"], How::Left),
+        )
+        .unwrap();
+        assert_eq!(j.x_rows, Some(vec![0, 1, 1, 2, 3]));
+        assert_eq!(j.y_rows, Some(vec![3, 0, 1, NONE, 2]));
+    }
+
+    #[test]
+    fn a_semi_join_of_every_row_and_an_anti_join_of_none_keep_x_whole() {
+        let x = def("A", &[("id", integers())]);
+        let xv = json!({"$length": 3, "id": [2, 1, 2]});
+        let yv = json!({"$length": 2, "id": [1, 2]});
+        let semi = joined(
+            Json::new(&xv),
+            &x,
+            Json::new(&yv),
+            &x,
+            &call(&["id"], How::Semi),
+        )
+        .unwrap();
+        assert_eq!((semi.rows, semi.x_rows, semi.y_rows), (3, None, None));
+        let none = json!({"$length": 1, "id": [9]});
+        let anti = joined(
+            Json::new(&xv),
+            &x,
+            Json::new(&none),
+            &x,
+            &call(&["id"], How::Anti),
+        )
+        .unwrap();
+        assert_eq!((anti.rows, anti.x_rows), (3, None));
+        assert_eq!(anti.columns.len(), 1);
+        assert_eq!(anti.columns[0].source, Source::X(0));
+    }
+
+    #[test]
+    fn relationship_and_must_match_refuse_by_the_counts() {
+        let (x, xv, y, yv) = visits();
+        let check = |relationship, must_match, how| {
+            let c = Join {
+                relationship,
+                must_match,
+                ..call(&["id"], how)
+            };
+            joined(Json::new(&xv), &x, Json::new(&yv), &y, &c).err()
+        };
+        assert_eq!(
+            check(Relationship::ManyToOne, MustMatch::None, How::Left),
+            None
+        );
+        match check(Relationship::OneToOne, MustMatch::None, How::Left) {
+            Some(JoinRefusal::Relationship {
+                side, keys, first, ..
+            }) => {
+                assert_eq!((side, keys), (Side::Y, 1));
+                assert_eq!((first.row, first.matches, first.count), (1, vec![0, 1], 2));
+            }
+            other => panic!("{other:?}"),
+        }
+        match check(Relationship::ManyToMany, MustMatch::X, How::Left) {
+            Some(JoinRefusal::MustMatch {
+                side, count, first, ..
+            }) => {
+                assert_eq!((side, count), (Side::X, 1));
+                assert_eq!(first[0].row, 4);
+            }
+            other => panic!("{other:?}"),
+        }
+        match check(Relationship::ManyToMany, MustMatch::Y, How::Inner) {
+            Some(JoinRefusal::MustMatch { side, first, .. }) => {
+                assert_eq!((side, first[0].row), (Side::Y, 2));
+            }
+            other => panic!("{other:?}"),
+        }
+        // A key of `x` that matches several rows of `y`.
+        let c = Join {
+            relationship: Relationship::ManyToOne,
+            ..call(&["id"], How::Left)
+        };
+        match joined(Json::new(&yv), &y, Json::new(&xv), &x, &c) {
+            Err(JoinRefusal::Relationship {
+                side, keys, first, ..
+            }) => {
+                assert_eq!((side, keys), (Side::X, 1));
+                assert_eq!((first.row, first.matches), (1, vec![0, 1]));
+            }
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[test]
+    fn names_that_both_tables_hold_take_the_suffix_or_are_refused() {
+        let x = def(
+            "A",
+            &[("id", integers()), ("v", integers()), ("v_y", integers())],
+        );
+        let y = def("B", &[("id", integers()), ("v", integers())]);
+        let xv = json!({"$length": 1, "id": [1], "v": [1], "v_y": [2]});
+        let yv = json!({"$length": 1, "id": [1], "v": [3]});
+        let run = |suffix_y| {
+            let c = Join {
+                suffix_y,
+                ..call(&["id"], How::Left)
+            };
+            joined(Json::new(&xv), &x, Json::new(&yv), &y, &c)
+        };
+        assert!(matches!(run(None), Err(JoinRefusal::Names { names, .. }) if names == ["v"]));
+        assert!(
+            matches!(run(Some("_y")), Err(JoinRefusal::SuffixNames { names, .. }) if names == ["v_y"])
+        );
+        let j = run(Some(".b")).unwrap();
+        let names: Vec<&str> = j.columns.iter().map(|c| c.name.as_str()).collect();
+        assert_eq!(names, ["id", "v", "v_y", "v.b"]);
+    }
+
+    #[test]
+    fn the_arguments_and_the_kinds_of_keys_are_checked_first() {
+        let (x, xv, y, yv) = visits();
+        let run = |c: &Join<'_>| joined(Json::new(&xv), &x, Json::new(&yv), &y, c).err();
+        let semi = Join {
+            relationship: Relationship::OneToOne,
+            ..call(&["id"], How::Semi)
+        };
+        assert!(
+            matches!(run(&semi), Some(JoinRefusal::Filtering { argument, .. }) if argument == "relationship")
+        );
+        assert!(matches!(
+            run(&call(&[], How::Left)),
+            Some(JoinRefusal::ByEmpty)
+        ));
+        let count = Join {
+            by_y: Some(&["id", "age"]),
+            ..call(&["id"], How::Left)
+        };
+        assert!(matches!(
+            run(&count),
+            Some(JoinRefusal::ByCount { by: 1, by_y: 2 })
+        ));
+        assert!(matches!(
+            run(&call(&["idd"], How::Left)),
+            Some(JoinRefusal::KeyUnknown { table: Side::X, nearest: Some(n), .. }) if n == "id"
+        ));
+        let kinds = Join {
+            by_y: Some(&["id"]),
+            ..call(&["sbp"], How::Full)
+        };
+        assert!(matches!(run(&kinds), Some(JoinRefusal::OuterKinds { .. })));
+        let a = def("A", &[("k", json!({"kind": "character"}))]);
+        let av = json!({"$length": 1, "k": ["1"]});
+        let c = Join {
+            by_y: Some(&["id"]),
+            ..call(&["k"], How::Left)
+        };
+        assert!(matches!(
+            joined(Json::new(&av), &a, Json::new(&yv), &y, &c),
+            Err(JoinRefusal::KeyKinds { .. })
+        ));
+    }
+
+    #[test]
+    fn threads_give_the_rows_of_one_thread() {
+        let n = 1 << 16;
+        let x = def("A", &[("id", integers())]);
+        let y = def("B", &[("id", integers()), ("w", integers())]);
+        let ids: Vec<Value> = (0..n).map(|i| json!((i * 7919) % 5000)).collect();
+        let xv = json!({"$length": n, "id": ids});
+        let yids: Vec<Value> = (0..3000).map(|i| json!(i % 2500)).collect();
+        let w: Vec<Value> = (0..3000).map(|i| json!(i)).collect();
+        let yv = json!({"$length": 3000, "id": yids, "w": w});
+        for how in How::ALL {
+            let one = joined(Json::new(&xv), &x, Json::new(&yv), &y, &many(&["id"], how)).unwrap();
+            let four = Join {
+                threads: 4,
+                ..many(&["id"], how)
+            };
+            assert_eq!(
+                one,
+                joined(Json::new(&xv), &x, Json::new(&yv), &y, &four).unwrap(),
+                "{how:?}"
+            );
+        }
+    }
+}

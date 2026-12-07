@@ -415,6 +415,7 @@ fn conformance_corpus() {
                 }
                 "update" => run_update(ir.as_ref(), &case["type"], &case["input"], &case["expect"]),
                 "filter" => run_filter(ir.as_ref(), case),
+                "join" => run_join(ir.as_ref(), case),
                 op @ ("calc" | "summarize" | "map") => run_calc(op, ir.as_ref(), case),
                 "check" => run_check(ir.as_ref(), case),
                 "set_rules" => run_set_rules(ir.as_ref(), case),
@@ -1077,6 +1078,106 @@ fn run_filter(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
             return (got != want).then(|| format!("errors {got:?}, expected {want:?}"));
         }
         Err(NotChosen::Table(m)) => return Some(m),
+    };
+    (got != case["expect"]).then(|| format!("{got}, expected {}", case["expect"]))
+}
+
+/// Runs one `join` case: the join of `input.x`, of the table `type`, and
+/// `input.y`, of the table `options.type_y`, by the call's arguments in
+/// `options`; the runner gathers each column's cells from the two documents,
+/// a missing cell where a row has no row of a side, and a key's cell from `y`
+/// at a row that only `y` has.
+fn run_join(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
+    use rtemis_r8::diagnostic::Refusal;
+    use rtemis_r8::ir::TypeDef;
+    use rtemis_r8::rules::TypeLookup;
+    use rtemis_r8::table::join::{How, Join, MustMatch, NONE, Relationship, Source, joined};
+    let Some(docs) = ir else {
+        return Some("a `join` case needs the suite's `ir`".into());
+    };
+    let options = &case["options"];
+    let table = |name: &str| -> Result<_, String> {
+        let ty = QualifiedName::parse(name).map_err(|e| e.to_string())?;
+        match docs.find(&ty) {
+            Some(TypeDef::Table(def)) => Ok((ty, def)),
+            _ => Err(format!("`{ty}` is not a table of the suite's `ir`")),
+        }
+    };
+    let ((tx, x), (ty, y)) = match (
+        table(case["type"].as_str()?),
+        table(options["type_y"].as_str()?),
+    ) {
+        (Ok(a), Ok(b)) => (a, b),
+        (Err(m), _) | (_, Err(m)) => return Some(m),
+    };
+    let (xv, yv) = (&case["input"]["x"], &case["input"]["y"]);
+    for (v, t) in [(xv, &tx), (yv, &ty)] {
+        let problems = validate(v, t, docs);
+        if !problems.is_empty() {
+            return Some(format!("the input is invalid: {problems:?}"));
+        }
+    }
+    let names = |key: &str| -> Option<Vec<&str>> {
+        options[key]
+            .as_array()
+            .map(|a| a.iter().filter_map(Value::as_str).collect())
+    };
+    let by = names("by").unwrap_or_default();
+    let by_y = names("by_y");
+    let word = |key: &str, default: &'static str| options[key].as_str().unwrap_or(default);
+    let call = Join {
+        by: &by,
+        by_y: by_y.as_deref(),
+        how: How::parse(word("how", "left"))?,
+        relationship: Relationship::parse(word("relationship", "many_to_one"))?,
+        must_match: MustMatch::parse(word("must_match", "none"))?,
+        suffix_y: options["suffix_y"].as_str(),
+        threads: 1,
+    };
+    let got = match joined(
+        rtemis_r8::access::Json::new(xv),
+        x,
+        rtemis_r8::access::Json::new(yv),
+        y,
+        &call,
+    ) {
+        Err(r) => serde_json::json!({ "refused": r.code() }),
+        Ok(j) => {
+            let x_row = |i: usize| j.x_rows.as_ref().map_or(i as u32, |r| r[i]);
+            let y_row = |i: usize| j.y_rows.as_ref().map_or(NONE, |r| r[i]);
+            // The cell of the column at `at` of a side's document at `row`.
+            let cell = |doc: &Value, names: &[rtemis_r8::ir::ColumnDef], at: usize, row: u32| {
+                if row == NONE {
+                    return Value::Null;
+                }
+                doc[names[at].name.as_str()][row as usize].clone()
+            };
+            let mut columns = serde_json::Map::new();
+            for c in &j.columns {
+                let cells: Vec<Value> = (0..j.rows)
+                    .map(|i| match c.source {
+                        Source::X(a) => cell(xv, &x.columns, a, x_row(i)),
+                        Source::Y(b) => cell(yv, &y.columns, b, y_row(i)),
+                        Source::Key { x: a, y: b } => match x_row(i) {
+                            NONE => cell(yv, &y.columns, b, y_row(i)),
+                            r => cell(xv, &x.columns, a, r),
+                        },
+                    })
+                    .collect();
+                columns.insert(c.name.clone(), Value::Array(cells));
+            }
+            // The columns in the order of the result.
+            if let Some(want) = case["expect"]["columns"].as_object() {
+                let order: Vec<&String> = want.keys().collect();
+                let names: Vec<&String> = columns.keys().collect();
+                if order != names {
+                    return Some(format!(
+                        "columns {names:?}, expected in the order {order:?}"
+                    ));
+                }
+            }
+            serde_json::json!({ "columns": columns })
+        }
     };
     (got != case["expect"]).then(|| format!("{got}, expected {}", case["expect"]))
 }

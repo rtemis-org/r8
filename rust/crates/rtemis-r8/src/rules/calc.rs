@@ -16,7 +16,6 @@
 //! [`r8sort()`]: crate::rules
 
 use std::collections::HashMap;
-use std::hash::{BuildHasherDefault, Hasher};
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -32,7 +31,7 @@ use crate::access::{Access, is_na_real};
 use crate::ir::{FieldType, Logic, TableDef};
 use crate::metadata::ColumnKind;
 use crate::name::QualifiedName;
-use crate::table::keys::{self, MISSING_KEY, NAN_KEY, double_key, integer_key};
+use crate::table::keys::{self, KeyMap, MISSING_KEY, NAN_KEY, double_key, integer_key};
 use crate::tree::Tree;
 
 /// The rows of a block: 4,096 doubles, 32 KiB, an operand that stays in the
@@ -347,33 +346,6 @@ pub struct Outcome {
     pub columns: Vec<Computed>,
 }
 
-/// A hash of integers by one multiplication and shift, for the keys of groups.
-#[derive(Default)]
-struct Mix(u64);
-
-impl Hasher for Mix {
-    fn finish(&self) -> u64 {
-        self.0
-    }
-    fn write(&mut self, bytes: &[u8]) {
-        for &b in bytes {
-            self.write_u64(u64::from(b));
-        }
-    }
-    fn write_u64(&mut self, x: u64) {
-        let h = (self.0 ^ x).wrapping_mul(0x9e37_79b9_7f4a_7c15);
-        self.0 = h ^ (h >> 29);
-    }
-    fn write_u32(&mut self, x: u32) {
-        self.write_u64(u64::from(x));
-    }
-    fn write_usize(&mut self, x: usize) {
-        self.write_u64(x as u64);
-    }
-}
-
-type MixMap<K, V> = HashMap<K, V, BuildHasherDefault<Mix>>;
-
 /// The rows whose numbers among the key columns are a negative zero, which
 /// shares a group with `0`; `None` where no row is. Only a column of doubles
 /// holds such a number, so the others are not read.
@@ -416,7 +388,7 @@ fn column_keys<'a, A: Access<'a>>(eval: &Eval<'a, A>, k: usize, rows: usize) -> 
     }
     let mut out = Vec::with_capacity(rows);
     // Texts, by the text.
-    let mut ranks_of_keys: MixMap<usize, u32> = MixMap::default();
+    let mut ranks_of_keys: KeyMap<usize, u32> = KeyMap::default();
     let mut texts: Vec<String> = Vec::new();
     let mut ranks_of_texts: HashMap<String, u32> = HashMap::new();
     let mut is_text = false;
@@ -644,7 +616,7 @@ fn dense_text_ranks<'a, A: Access<'a>>(
         return None;
     }
     let mut out: Vec<u32> = Vec::with_capacity(rows);
-    let mut of_key: MixMap<usize, u32> = MixMap::default();
+    let mut of_key: KeyMap<usize, u32> = KeyMap::default();
     let mut texts: Vec<String> = Vec::new();
     let mut host = vec![0usize; BLOCK];
     // The key of the cell before and its place: runs of one text skip the map.
@@ -708,7 +680,7 @@ fn parallel_text_ranks<'a, A: Access<'a>>(
     // Each range: the local number of each row's key, and the distinct keys
     // with the first row of each.
     let parts = super::parallel::over_rows(rows, threads, |lo, hi, _| {
-        let mut of_key: MixMap<usize, u32> = MixMap::default();
+        let mut of_key: KeyMap<usize, u32> = KeyMap::default();
         let mut firsts: Vec<u32> = Vec::new();
         let mut local: Vec<u32> = Vec::with_capacity(hi - lo);
         let (mut last, mut last_at) = (usize::MAX, 0u32);
@@ -725,7 +697,7 @@ fn parallel_text_ranks<'a, A: Access<'a>>(
         (local, firsts)
     });
     // The texts of the distinct keys, each key once.
-    let mut of_key: MixMap<usize, u32> = MixMap::default();
+    let mut of_key: KeyMap<usize, u32> = KeyMap::default();
     let mut texts: Vec<String> = Vec::new();
     let globals: Vec<Vec<u32>> = parts
         .iter()
@@ -837,7 +809,7 @@ fn group_ids(keys: &[Vec<u64>], rows: usize) -> Groups {
             count = next as usize;
         } else {
             sorted = false;
-            let mut at: MixMap<(u32, u64), u32> = MixMap::default();
+            let mut at: KeyMap<(u32, u64), u32> = KeyMap::default();
             for (r, &k) in key.iter().enumerate() {
                 let next = at.len() as u32;
                 ids[r] = *at.entry((ids[r], k)).or_insert(next);
@@ -1080,17 +1052,8 @@ fn doubles_on_threads<'a, A: Access<'a>>(
     threads: usize,
     buf: &mut [f64],
 ) -> Result<(NonFinite, Option<RowError>), String> {
-    /// The cells of the result, which each range writes in its rows.
-    struct Out(*mut f64);
-    // SAFETY: the ranges of `over_rows()` are disjoint and within the rows of
-    // `buf`, so each thread writes its own cells.
-    unsafe impl Sync for Out {}
     debug_assert_eq!(buf.len(), n);
-    let out = Out(buf.as_mut_ptr());
-    let parts = super::parallel::over_rows(n, threads, |lo, hi, cancel| {
-        let out = &out;
-        // SAFETY: as for `Out`; `lo..hi` is within `0..n`.
-        let cells = unsafe { std::slice::from_raw_parts_mut(out.0.add(lo), hi - lo) };
+    let parts = super::parallel::over_parts(buf, threads, |lo, cells, cancel| {
         doubles_in(shared.eval(), e, lo, cells, Some(cancel))
     });
     let mut seen = NonFinite::default();

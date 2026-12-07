@@ -114,6 +114,7 @@
             "refine",
             "update",
             "filter",
+            "join",
             "check",
             "call",
             "calc",
@@ -672,6 +673,119 @@
                 },
                 {
                   "$ref": "#/$defs/errors"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "required": [
+            "type",
+            "options"
+          ],
+          "properties": {
+            "op": {
+              "const": "join"
+            },
+            "input": {
+              "type": "object",
+              "required": [
+                "x",
+                "y"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "x": {
+                  "type": "object"
+                },
+                "y": {
+                  "type": "object"
+                }
+              }
+            },
+            "options": {
+              "type": "object",
+              "required": [
+                "type_y",
+                "by"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "type_y": {
+                  "$ref": "#/$defs/qualified"
+                },
+                "by": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "by_y": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "how": {
+                  "enum": [
+                    "left",
+                    "inner",
+                    "right",
+                    "full",
+                    "semi",
+                    "anti"
+                  ]
+                },
+                "relationship": {
+                  "enum": [
+                    "many_to_one",
+                    "one_to_one",
+                    "one_to_many",
+                    "many_to_many"
+                  ]
+                },
+                "must_match": {
+                  "enum": [
+                    "none",
+                    "x",
+                    "y",
+                    "both"
+                  ]
+                },
+                "suffix_y": {
+                  "type": "string"
+                }
+              }
+            },
+            "expect": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "required": [
+                    "columns"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "columns": {
+                      "type": "object",
+                      "additionalProperties": {
+                        "type": "array"
+                      }
+                    }
+                  }
+                },
+                {
+                  "type": "object",
+                  "required": [
+                    "refused"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "refused": {
+                      "type": "string",
+                      "pattern": "^join_[a-z_]+$"
+                    }
+                  }
                 }
               ]
             }

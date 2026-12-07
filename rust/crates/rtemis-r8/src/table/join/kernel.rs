@@ -1,0 +1,612 @@
+//! The matches of a join, from one key of 64 bits for each row of each table
+//! ([`super::encode`]): the rows of `y` indexed by key, the index probed by the
+//! rows of `x` on threads, and the pairs of rows that a join gives, in the
+//! order of `x`, each row's matches in the order of `y`.
+//!
+//! The index of `y` is direct where the range of its keys is narrow, the first
+//! row of each key at the key's offset from the least, and an open-addressing
+//! table of the first row of each key otherwise. Where the keys of `y` are
+//! unique, the probe gives each row of `x` its match; where they repeat, the
+//! rows of `y` are bucketed by the first row of their key, and the pairs are
+//! counted, then written, by the ranges of rows of `x`.
+//!
+//! spec: R8/joins#the-kernel
+
+use std::sync::atomic::{AtomicBool, Ordering};
+
+use crate::progress::tick_block;
+use crate::rules::parallel::{over_parts, over_rows};
+use crate::table::keys::{MISSING_KEY, NAN_KEY};
+
+/// The row of no table: the partner of a row that matches none.
+pub const NONE: u32 = u32::MAX;
+
+/// The places of a direct index at most, beside twice the rows of `y`.
+const DIRECT: usize = 1 << 22;
+
+/// The rows between two calls of the progress hook.
+const BLOCK: usize = 4096;
+
+/// How a key of `y` is hashed: its offset from the least key of `y`, without
+/// the low bits that the offsets of every key of `y` share, by R's 32-bit
+/// constant where those offsets span less than 2^32, and by a 64-bit constant
+/// otherwise.
+#[derive(Debug, Clone, Copy)]
+struct Hash {
+    lo: u64,
+    shift: u32,
+    low: bool,
+    bits: u32,
+}
+
+impl Hash {
+    fn of(keys: &[u64], lo: u64, hi: u64, bits: u32) -> Hash {
+        let or = keys
+            .iter()
+            .filter(|&&k| k < NAN_KEY)
+            .fold(0u64, |a, &k| a | (k - lo));
+        let shift = or.trailing_zeros().min(63);
+        Hash {
+            lo,
+            shift,
+            low: (hi - lo) >> shift < 1 << 32,
+            bits,
+        }
+    }
+
+    #[inline(always)]
+    fn at(&self, k: u64) -> usize {
+        let v = k.wrapping_sub(self.lo) >> self.shift;
+        if self.low {
+            ((v as u32).wrapping_mul(3_141_592_653) >> (32 - self.bits)) as usize
+        } else {
+            (v.wrapping_mul(0x9e37_79b9_7f4a_7c15) >> (64 - self.bits)) as usize
+        }
+    }
+}
+
+/// How the first row of `y` of a key is found: its place holds the row plus
+/// one, and 0 where no row of `y` holds the key.
+#[derive(Debug)]
+enum Find {
+    /// No row of `y` holds a value other than `NaN`.
+    Empty,
+    /// The place of a key is its offset from the least key of `y`.
+    Direct { lo: u64, slots: Vec<u32> },
+    /// The place of a key is its hash, or the next free place after it.
+    Open { hash: Hash, slots: Vec<u32> },
+}
+
+/// The rows of `y` by key.
+#[derive(Debug)]
+pub struct Index<'k> {
+    keys: &'k [u64],
+    find: Find,
+    /// The first row of `NaN`, plus one, and 0 where no row holds it.
+    nan: u32,
+    /// The first row of the key of each row of `y`, [`NONE`] for a missing
+    /// key.
+    pub first: Vec<u32>,
+    /// Some key is the key of two rows or more.
+    pub repeated: bool,
+}
+
+impl<'k> Index<'k> {
+    /// The index of the rows of `y` whose keys are `keys`, [`MISSING_KEY`]
+    /// for a row that matches none.
+    pub fn of(keys: &'k [u64]) -> Index<'k> {
+        let n = keys.len();
+        let (lo, hi) = keys
+            .iter()
+            .filter(|&&k| k < NAN_KEY)
+            .fold((u64::MAX, 0u64), |(lo, hi), &k| (lo.min(k), hi.max(k)));
+        let mut first = vec![NONE; n];
+        let mut repeated = false;
+        let mut nan = 0u32;
+        // A place holds the first row plus one, or 0.
+        let mut place = |slot: &mut u32, r: usize, first: &mut [u32]| {
+            if *slot == 0 {
+                *slot = r as u32 + 1;
+            } else {
+                repeated = true;
+            }
+            first[r] = *slot - 1;
+        };
+        let find = if lo > hi {
+            for (r, &k) in keys.iter().enumerate() {
+                if k == NAN_KEY {
+                    place(&mut nan, r, &mut first);
+                }
+            }
+            Find::Empty
+        } else if hi - lo < DIRECT.max(2 * n) as u64 {
+            let mut slots = vec![0u32; (hi - lo + 1) as usize];
+            for (b, chunk) in keys.chunks(BLOCK).enumerate() {
+                tick_block();
+                for (i, &k) in chunk.iter().enumerate() {
+                    let r = b * BLOCK + i;
+                    match k {
+                        MISSING_KEY => {}
+                        NAN_KEY => place(&mut nan, r, &mut first),
+                        k => place(&mut slots[(k - lo) as usize], r, &mut first),
+                    }
+                }
+            }
+            Find::Direct { lo, slots }
+        } else {
+            let bits = (2 * n).next_power_of_two().trailing_zeros().max(4);
+            let mask = (1usize << bits) - 1;
+            let mut slots = vec![0u32; 1 << bits];
+            let hash = Hash::of(keys, lo, hi, bits);
+            for (b, chunk) in keys.chunks(BLOCK).enumerate() {
+                tick_block();
+                for (i, &k) in chunk.iter().enumerate() {
+                    let r = b * BLOCK + i;
+                    match k {
+                        MISSING_KEY => {}
+                        NAN_KEY => place(&mut nan, r, &mut first),
+                        k => {
+                            let mut h = hash.at(k);
+                            loop {
+                                let s = slots[h];
+                                if s == 0 || keys[s as usize - 1] == k {
+                                    place(&mut slots[h], r, &mut first);
+                                    break;
+                                }
+                                h = (h + 1) & mask;
+                            }
+                        }
+                    }
+                }
+            }
+            Find::Open { hash, slots }
+        };
+        Index {
+            keys,
+            find,
+            nan,
+            first,
+            repeated,
+        }
+    }
+
+    /// The first row of `y` whose key is `k`, [`NONE`] where none is.
+    #[inline]
+    pub fn get(&self, k: u64) -> u32 {
+        match k {
+            MISSING_KEY => NONE,
+            NAN_KEY => self.nan.wrapping_sub(1),
+            k => match &self.find {
+                Find::Empty => NONE,
+                Find::Direct { lo, slots } => {
+                    if k < *lo || k - lo >= slots.len() as u64 {
+                        NONE
+                    } else {
+                        slots[(k - lo) as usize].wrapping_sub(1)
+                    }
+                }
+                Find::Open { hash, slots } => {
+                    let mask = slots.len() - 1;
+                    let mut h = hash.at(k);
+                    loop {
+                        let s = slots[h];
+                        if s == 0 {
+                            return NONE;
+                        }
+                        if self.keys[s as usize - 1] == k {
+                            return s - 1;
+                        }
+                        h = (h + 1) & mask;
+                    }
+                }
+            },
+        }
+    }
+}
+
+/// The rows of `y` by the first row of their key, in the order of `y`: a
+/// counting sort.
+#[derive(Debug)]
+pub struct Buckets {
+    /// Where the rows of each key begin in `rows`, by the key's first row,
+    /// and their end.
+    offsets: Vec<u32>,
+    /// The rows of `y` with a key, by key.
+    rows: Vec<u32>,
+}
+
+impl Buckets {
+    fn of(first: &[u32]) -> Buckets {
+        let n = first.len();
+        let mut offsets = vec![0u32; n + 1];
+        for &g in first.iter().filter(|&&g| g != NONE) {
+            offsets[g as usize + 1] += 1;
+        }
+        for g in 0..n {
+            offsets[g + 1] += offsets[g];
+        }
+        let mut next = offsets.clone();
+        let mut rows = vec![0u32; offsets[n] as usize];
+        for (r, &g) in first.iter().enumerate() {
+            if g != NONE {
+                rows[next[g as usize] as usize] = r as u32;
+                next[g as usize] += 1;
+            }
+        }
+        Buckets { offsets, rows }
+    }
+
+    /// The rows of the key whose first row is `g`, in order.
+    pub fn rows_of(&self, g: u32) -> &[u32] {
+        let g = g as usize;
+        &self.rows[self.offsets[g] as usize..self.offsets[g + 1] as usize]
+    }
+}
+
+/// What each row of `x` matches.
+#[derive(Debug)]
+pub struct Matches<'k> {
+    /// The index of `y`.
+    pub index: Index<'k>,
+    /// The first row of `y` that each row of `x` matches, [`NONE`] for none.
+    pub hit: Vec<u32>,
+    /// The rows of `y` by key, where a key of `y` repeats.
+    pub buckets: Option<Buckets>,
+}
+
+impl Matches<'_> {
+    /// The number of rows of `y` that the row `i` of `x` matches.
+    #[inline]
+    pub fn count(&self, i: usize) -> u32 {
+        match (self.hit[i], &self.buckets) {
+            (NONE, _) => 0,
+            (g, Some(b)) => b.offsets[g as usize + 1] - b.offsets[g as usize],
+            (_, None) => 1,
+        }
+    }
+
+    /// The rows of `y` that the row `i` of `x` matches, in order.
+    pub fn rows_of(&self, i: usize) -> &[u32] {
+        match (self.hit[i], &self.buckets) {
+            (NONE, _) => &[],
+            (g, Some(b)) => b.rows_of(g),
+            (_, None) => std::slice::from_ref(&self.hit[i]),
+        }
+    }
+}
+
+/// The matches of the rows of `x`, whose keys are `x`, among the rows of `y`,
+/// whose keys are `y`, on at most `threads` threads.
+pub fn matches<'k>(x: &[u64], y: &'k [u64], threads: usize) -> Matches<'k> {
+    let index = Index::of(y);
+    let mut hit = vec![NONE; x.len()];
+    over_parts(&mut hit, threads, |lo, part, cancel| {
+        for (b, chunk) in part.chunks_mut(BLOCK).enumerate() {
+            if cancel.load(Ordering::Relaxed) {
+                return;
+            }
+            tick_block();
+            let at = lo + b * BLOCK;
+            for (o, &k) in chunk.iter_mut().zip(&x[at..]) {
+                *o = index.get(k);
+            }
+        }
+    });
+    let buckets = index.repeated.then(|| Buckets::of(&index.first));
+    Matches {
+        index,
+        hit,
+        buckets,
+    }
+}
+
+/// The counts of the matches of the rows of `x`.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Counts {
+    /// The rows that match no row of `y`.
+    pub unmatched: u64,
+    /// The rows that match two rows of `y` or more.
+    pub several: u64,
+    /// The pairs of rows that match.
+    pub pairs: u64,
+}
+
+/// The counts of the matches of the rows of `x`, on at most `threads`
+/// threads.
+pub fn counts(m: &Matches<'_>, threads: usize) -> Counts {
+    over_rows(m.hit.len(), threads, |lo, hi, cancel| {
+        let mut c = Counts::default();
+        for start in (lo..hi).step_by(BLOCK) {
+            if cancel.load(Ordering::Relaxed) {
+                break;
+            }
+            tick_block();
+            for i in start..(start + BLOCK).min(hi) {
+                let n = m.count(i);
+                c.unmatched += u64::from(n == 0);
+                c.several += u64::from(n > 1);
+                c.pairs += u64::from(n);
+            }
+        }
+        c
+    })
+    .into_iter()
+    .fold(Counts::default(), |a, c| Counts {
+        unmatched: a.unmatched + c.unmatched,
+        several: a.several + c.several,
+        pairs: a.pairs + c.pairs,
+    })
+}
+
+/// The keys of `y` that rows of `x` match, by the first row of each key: those
+/// matched once or more, and those matched twice or more.
+#[derive(Debug)]
+pub struct Hits {
+    once: Vec<u64>,
+    more: Vec<u64>,
+}
+
+impl Hits {
+    /// Whether a row of `x` matches the key whose first row is `g`.
+    #[inline]
+    pub fn matched(&self, g: u32) -> bool {
+        g != NONE && (self.once[g as usize / 64] >> (g % 64)) & 1 == 1
+    }
+
+    /// Whether two rows of `x` or more match the key whose first row is `g`.
+    #[inline]
+    pub fn several(&self, g: u32) -> bool {
+        g != NONE && (self.more[g as usize / 64] >> (g % 64)) & 1 == 1
+    }
+}
+
+/// The keys of `y` that the rows of `x` match, on at most `threads` threads:
+/// each range keeps its own sets, which merge.
+pub fn hits(m: &Matches<'_>, threads: usize) -> Hits {
+    let words = m.index.first.len().div_ceil(64);
+    let parts = over_rows(m.hit.len(), threads, |lo, hi, cancel| {
+        let mut once = vec![0u64; words];
+        let mut more = vec![0u64; words];
+        for start in (lo..hi).step_by(BLOCK) {
+            if cancel.load(Ordering::Relaxed) {
+                break;
+            }
+            tick_block();
+            for &g in &m.hit[start..(start + BLOCK).min(hi)] {
+                if g != NONE {
+                    let (w, bit) = (g as usize / 64, 1u64 << (g % 64));
+                    more[w] |= once[w] & bit;
+                    once[w] |= bit;
+                }
+            }
+        }
+        (once, more)
+    });
+    let mut parts = parts.into_iter();
+    let (mut once, mut more) = parts.next().unwrap_or_default();
+    for (o, m) in parts {
+        for w in 0..words {
+            more[w] |= m[w] | (once[w] & o[w]);
+            once[w] |= o[w];
+        }
+    }
+    Hits { once, more }
+}
+
+/// The pairs of a join, as two columns of rows: of `x`, and of `y`.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Pairs {
+    /// The row of `x` of each pair, [`NONE`] for a row of `y` alone.
+    pub x: Vec<u32>,
+    /// The row of `y` of each pair, [`NONE`] for a row of `x` alone.
+    pub y: Vec<u32>,
+}
+
+/// The pairs of the rows of `x` and their matches, in the order of `x`, each
+/// row's matches in the order of `y`, with a pair of each row of `x` that
+/// matches none and [`NONE`] where `unmatched`; `rows` is their number. Each
+/// range of rows of `x` writes its pairs at the place that the counts of the
+/// ranges before it give, on at most `threads` threads.
+pub fn pairs(m: &Matches<'_>, unmatched: bool, rows: usize, threads: usize) -> Pairs {
+    let n = m.hit.len();
+    let size = |i: usize| match m.count(i) {
+        0 => u32::from(unmatched),
+        c => c,
+    } as usize;
+    // The pairs of each range, and where they start.
+    let sizes = over_rows(n, threads, |lo, hi, _| {
+        (lo, (lo..hi).map(size).sum::<usize>())
+    });
+    let mut starts = Vec::with_capacity(sizes.len());
+    let mut at = 0usize;
+    for (lo, s) in sizes {
+        starts.push((lo, at));
+        at += s;
+    }
+    debug_assert_eq!(at, rows);
+    let mut out = Pairs {
+        x: vec![0u32; rows],
+        y: vec![0u32; rows],
+    };
+    /// The columns of the pairs, which the ranges share.
+    struct Out(*mut u32, *mut u32);
+    // SAFETY: each range writes the pairs of its own rows of `x`, at the
+    // places that the counts of the ranges before it give, which do not
+    // overlap.
+    unsafe impl Sync for Out {}
+    let o = Out(out.x.as_mut_ptr(), out.y.as_mut_ptr());
+    let o = &o;
+    over_rows(n, threads, |lo, hi, cancel: &AtomicBool| {
+        let Ok(k) = starts.binary_search_by_key(&lo, |&(l, _)| l) else {
+            unreachable!("the ranges of two calls of `over_rows` over the same rows are one")
+        };
+        let mut p = starts[k].1;
+        for start in (lo..hi).step_by(BLOCK) {
+            if cancel.load(Ordering::Relaxed) {
+                return;
+            }
+            tick_block();
+            for i in start..(start + BLOCK).min(hi) {
+                let ys = m.rows_of(i);
+                if ys.is_empty() && !unmatched {
+                    continue;
+                }
+                let ys: &[u32] = if ys.is_empty() { &[NONE] } else { ys };
+                for &j in ys {
+                    // SAFETY: `p` is below the start of the next range, so
+                    // within the pairs, and no other range writes it.
+                    unsafe {
+                        *o.0.add(p) = i as u32;
+                        *o.1.add(p) = j;
+                    }
+                    p += 1;
+                }
+            }
+        }
+    });
+    out
+}
+
+/// The rows of `x` whose number of matches `keep` keeps, in order, on at
+/// most `threads` threads.
+pub fn chosen(m: &Matches<'_>, keep: impl Fn(u32) -> bool + Sync, threads: usize) -> Vec<u32> {
+    over_rows(m.hit.len(), threads, |lo, hi, _| {
+        (lo..hi)
+            .filter(|&i| keep(m.count(i)))
+            .map(|i| i as u32)
+            .collect::<Vec<u32>>()
+    })
+    .concat()
+}
+
+/// The rows of `y` that no row of `x` matches, in order: those whose key is
+/// missing, and those whose key no row of `x` holds.
+pub fn unmatched_rows(m: &Matches<'_>, hits: &Hits) -> Vec<u32> {
+    m.index
+        .first
+        .iter()
+        .enumerate()
+        .filter(|&(_, &g)| !hits.matched(g))
+        .map(|(r, _)| r as u32)
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::table::keys::integer_key;
+
+    fn keys(x: &[Option<i64>]) -> Vec<u64> {
+        x.iter()
+            .map(|v| v.map_or(MISSING_KEY, integer_key))
+            .collect()
+    }
+
+    /// The pairs of a left join by a plain search, for comparison.
+    fn searched(x: &[u64], y: &[u64]) -> (Vec<u32>, Vec<u32>) {
+        let (mut a, mut b) = (Vec::new(), Vec::new());
+        for (i, &k) in x.iter().enumerate() {
+            let ys: Vec<u32> = (0..y.len() as u32)
+                .filter(|&j| k != MISSING_KEY && y[j as usize] == k)
+                .collect();
+            if ys.is_empty() {
+                a.push(i as u32);
+                b.push(NONE);
+            }
+            for j in ys {
+                a.push(i as u32);
+                b.push(j);
+            }
+        }
+        (a, b)
+    }
+
+    fn left(x: &[u64], y: &[u64], threads: usize) -> (Vec<u32>, Vec<u32>) {
+        let m = matches(x, y, threads);
+        let c = counts(&m, threads);
+        let rows = (c.pairs + c.unmatched) as usize;
+        let p = pairs(&m, true, rows, threads);
+        (p.x, p.y)
+    }
+
+    #[test]
+    fn a_missing_key_matches_none_and_nan_matches_nan() {
+        let y = vec![integer_key(1), NAN_KEY, MISSING_KEY, integer_key(2)];
+        let x = vec![MISSING_KEY, NAN_KEY, integer_key(2), integer_key(3)];
+        let m = matches(&x, &y, 1);
+        assert_eq!(m.hit, [NONE, 1, 3, NONE]);
+        assert!(!m.index.repeated);
+        let h = hits(&m, 1);
+        assert_eq!(unmatched_rows(&m, &h), [0, 2]);
+    }
+
+    #[test]
+    fn repeated_keys_pair_in_the_order_of_y() {
+        let y = keys(&[Some(1), Some(2), Some(1), None, Some(2), Some(1)]);
+        let x = keys(&[Some(2), Some(9), Some(1), None]);
+        let m = matches(&x, &y, 1);
+        assert!(m.index.repeated);
+        assert_eq!(m.rows_of(0), [1, 4]);
+        assert_eq!(m.rows_of(2), [0, 2, 5]);
+        let c = counts(&m, 1);
+        assert_eq!(
+            c,
+            Counts {
+                unmatched: 2,
+                several: 2,
+                pairs: 5
+            }
+        );
+        assert_eq!(left(&x, &y, 1), searched(&x, &y));
+        let h = hits(&m, 1);
+        assert!(h.matched(0) && h.matched(1) && !h.several(0));
+        assert_eq!(unmatched_rows(&m, &h), [3]);
+        assert_eq!(chosen(&m, |n| n == 0, 1), [1, 3]);
+    }
+
+    #[test]
+    fn wide_keys_take_the_open_table_and_narrow_ones_the_direct_index() {
+        let wide: Vec<u64> = (0..1000).map(|i| integer_key(i * 2_000_000 - 7)).collect();
+        assert!(matches!(Index::of(&wide).find, Find::Open { .. }));
+        let narrow: Vec<u64> = (0..1000).map(integer_key).collect();
+        assert!(matches!(Index::of(&narrow).find, Find::Direct { .. }));
+        let x: Vec<u64> = (0..3000)
+            .map(|i| integer_key((i % 1500) * 2_000_000 - 7))
+            .collect();
+        assert_eq!(left(&x, &wide, 1), searched(&x, &wide));
+        let x: Vec<u64> = (0..3000).map(|i| integer_key(i % 1500)).collect();
+        assert_eq!(left(&x, &narrow, 1), searched(&x, &narrow));
+    }
+
+    #[test]
+    fn long_joins_pair_alike_on_one_thread_and_on_several() {
+        // 2^18 rows of x take more than one range; keys of y repeat.
+        let mut s = 0x9e37_79b9_7f4a_7c15u64;
+        let mut next = || {
+            s ^= s << 13;
+            s ^= s >> 7;
+            s ^= s << 17;
+            s
+        };
+        let y: Vec<u64> = (0..50_000)
+            .map(|_| integer_key((next() % 40_000) as i64))
+            .collect();
+        let x: Vec<u64> = (0..1 << 18)
+            .map(|_| match next() % 100 {
+                0 => MISSING_KEY,
+                _ => integer_key((next() % 45_000) as i64),
+            })
+            .collect();
+        let one = left(&x, &y, 1);
+        assert_eq!(one, left(&x, &y, 4));
+        let m1 = matches(&x, &y, 1);
+        let m4 = matches(&x, &y, 4);
+        let (h1, h4) = (hits(&m1, 1), hits(&m4, 4));
+        assert_eq!((h1.once.clone(), h1.more.clone()), (h4.once, h4.more));
+        assert_eq!(counts(&m1, 1), counts(&m4, 4));
+        // Every pair of the search, by a sample of rows of x.
+        let (sx, sy) = searched(&x[..2000], &y);
+        let k = sx.len();
+        assert_eq!((&one.0[..k], &one.1[..k]), (&sx[..], &sy[..]));
+    }
+}

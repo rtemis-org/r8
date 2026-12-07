@@ -1397,6 +1397,15 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
         }
     }
 
+    /// The doubles of the column `k`, where the host holds them as one array,
+    /// R's missing double missing.
+    pub(super) fn doubles(&self, k: usize) -> Option<&'a [f64]> {
+        match &self.columns[k] {
+            Column::Double(_, Some(x)) if x.len() >= self.rows => Some(x),
+            _ => None,
+        }
+    }
+
     /// Whether the column `k` is of doubles, the one kind of column that holds
     /// a negative zero or a `NaN`.
     pub(super) fn is_double(&self, k: usize) -> bool {
@@ -1410,6 +1419,31 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
             Column::Character(a) => a.text_keys(lo, out),
             _ => false,
         }
+    }
+
+    /// The host's keys of the strings of the column `k` from the row `lo`,
+    /// equal exactly where the texts are, in this column and in any other
+    /// (`Access::shared_text_keys()`), where the host has them.
+    pub(super) fn shared_text_keys(&self, k: usize, lo: usize, out: &mut [usize]) -> bool {
+        match &self.columns[k] {
+            Column::Character(a) => a.shared_text_keys(lo, out),
+            _ => false,
+        }
+    }
+
+    /// The levels of the column `k` of a factor, in order.
+    pub(super) fn levels(&self, k: usize) -> Option<&[Cow<'a, str>]> {
+        match &self.columns[k] {
+            Column::Factor(f) => Some(&f.levels),
+            _ => None,
+        }
+    }
+
+    /// The cell of the row `r` of the column `k`, as a diagnosis shows it.
+    pub(super) fn shown_at(&self, k: usize, r: usize) -> super::Shown {
+        self.cells(k, r, r + 1)
+            .scalar()
+            .map_or(super::Shown::Missing, super::diagnose::shown_scalar)
     }
 
     fn column(c: &Cell, a: A) -> Column<'a, A> {

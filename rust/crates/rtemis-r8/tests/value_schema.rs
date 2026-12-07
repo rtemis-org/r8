@@ -122,6 +122,7 @@ fn exported_schemas_agree_with_validation() {
         // the host's form has no document. The input of an `r8d_write` and a
         // `descriptor_write` case is a host's form too, and its result is a
         // file; that of a `descriptor_read` case is a descriptor and cells.
+        // The input of a `join` case is two tables of two types.
         for case in suite["cases"].as_array().unwrap() {
             let op = case["op"].as_str().unwrap_or_default();
             if [
@@ -136,6 +137,7 @@ fn exported_schemas_agree_with_validation() {
                 "r8d_write",
                 "descriptor_write",
                 "descriptor_read",
+                "join",
             ]
             .contains(&op)
             {
@@ -240,6 +242,7 @@ fn closed_schemas_list_the_registered_implementors() {
         // the host's form has no document. The input of an `r8d_write` and a
         // `descriptor_write` case is a host's form too, and its result is a
         // file; that of a `descriptor_read` case is a descriptor and cells.
+        // The input of a `join` case is two tables of two types.
         for case in suite["cases"].as_array().unwrap() {
             let op = case["op"].as_str().unwrap_or_default();
             if [
@@ -254,6 +257,7 @@ fn closed_schemas_list_the_registered_implementors() {
                 "r8d_write",
                 "descriptor_write",
                 "descriptor_read",
+                "join",
             ]
             .contains(&op)
             {
