@@ -156,6 +156,28 @@ the condition class \code{r8_rules}); \code{\link[=r8rules]{r8rules()}} lists th
 \code{\link[=r8set_rules]{r8set_rules()}} sets them, checked on every row.
 }
 
+\section{Dry run}{
+
+\code{\link[=r8dry_run]{r8dry_run()}} of a call of \code{r8join()} reads and matches the keys, runs
+every check of the call, and gathers no cell: it gives the rows of the
+result, each column of both tables before and after, the keys, the rows of
+each table that match none and that match several rows of the other, the
+strictest \code{relationship} that the matches satisfy, the result's type, and
+the rules that the result keeps and leaves. A call that the join refuses
+is refused with the same error.
+}
+
+\section{Plan}{
+
+\code{\link[=r8explain]{r8explain()}} of a call of \code{r8join()} reads and matches the keys and runs
+every check of the call, as the dry run does, and gives the plan of the
+call: the stages \code{check}, \code{encode}, \code{match}, \code{verify} where the call checks
+a match, \code{pair}, \code{gather}, and \code{assemble}, with the rows of each table and
+of the result, the rows of \code{x} that match none, and the kind of the index
+of \code{y}. \code{\link[=r8bench]{r8bench()}} records the plan of each join that its expression runs,
+with the times of its stages.
+}
+
 \examples{
 visits <- Raven(
   patient_id = c(1L, 1L, 2L, 3L, NA),
@@ -169,6 +191,10 @@ patients <- Raven(
 r8join(visits, patients)
 r8join(visits, patients, by = "patient_id", how = "inner")
 r8join(patients, visits, by = "patient_id", how = "semi")
+# What the join gives, before it runs: its rows, columns, and matches.
+r8dry_run(r8join(visits, patients))
+# How the join runs: its stages, in Rust and in R.
+r8explain(r8join(visits, patients))
 # The visit without a patient is an error.
 try(r8join(visits, patients, by = "patient_id", must_match = "x"))
 

@@ -1398,6 +1398,26 @@ static SEXP naming_value(SEXP sym, SEXP env, SEXP table, SEXP dispatch) {
   return r8_get_var(sym, env, R_MissingArg);
 }
 
+// The collector of `r8bench()`, which the binding holds (`bench.rs`):
+// `r8_collecting` is nonzero while a benchmark collects the plans of the calls
+// that its expression runs; `r8_bench_open()` opens the record of a call whose
+// check passed, and `r8_bench_close()` ends it at its result.
+// spec: R8/raven#benchmarks
+extern int r8_collecting;
+double r8_bench_clock(void);
+void r8_bench_open(SEXP env, double start);
+void r8_bench_close(SEXP env);
+
+// Whether the calls of the typed function `key` record their plans for
+// `r8bench()`: those of `R8::join`.
+static SEXP join_key = NULL;
+static int records_plan(SEXP key) {
+  if (join_key == NULL) {
+    join_key = Rf_install("R8::join");
+  }
+  return key == join_key;
+}
+
 // Checks the arguments of a call of the typed generic of the method `key`,
 // whose frame is `env` (`frame_of()`), and returns the method's impl for them,
 // as `find_n()` does.
@@ -1418,6 +1438,9 @@ static SEXP naming_value(SEXP sym, SEXP env, SEXP table, SEXP dispatch) {
 // routine returns NULL once the arguments are checked. A function whose
 // declaration is not registered, as in another process, registers the record
 // that it carries (R8's `register_function_record()`) and is checked once more.
+// While `r8bench()` collects plans, the check of a call of a table function
+// that records its plan opens the call's record once it passes, with the
+// check's start.
 static SEXP checked_call(SEXP env, SEXP key, SEXP dispatch, int find) {
   env = frame_of(env);
   if (TYPEOF(env) != ENVSXP || TYPEOF(key) != SYMSXP ||
@@ -1425,6 +1448,7 @@ static SEXP checked_call(SEXP env, SEXP key, SEXP dispatch, int find) {
     Rf_error("a typed generic or function calls R8 with its frame and its key, and a "
              "generic with the dispatch cache");
   }
+  double started = r8_collecting && records_plan(key) ? r8_bench_clock() : -1.0;
   SEXP few[R8_FORCED], few_values[R8_FORCED];
   int few_outcomes[R8_FORCED], few_columns_of[R8_FORCED];
   int registered = 0;
@@ -1501,6 +1525,9 @@ static SEXP checked_call(SEXP env, SEXP key, SEXP dispatch, int find) {
     }
     if (!find) {
       UNPROTECT(n);
+      if (started >= 0) {
+        r8_bench_open(env, started);
+      }
       return R_NilValue;
     }
     SEXP args[3];
@@ -1582,11 +1609,20 @@ static SEXP function_result(SEXP value, SEXP key, SEXP dispatch, SEXP env) {
 // type, in its stored form: the routine `value`, which the closure of a function
 // whose body is R code calls on each value that the body gives.
 // spec: R8/class-system#typed-functions
+// While `r8bench()` collects plans, the result of a call of a table function
+// that records its plan ends the call's record.
 static SEXP r8_value(SEXP key, SEXP value) {
   if (TYPEOF(key) != SYMSXP) {
     Rf_error("a typed function calls R8 with its key and its result");
   }
-  return function_result(value, key, R_NilValue, R_GetCurrentEnv());
+  SEXP env = R_GetCurrentEnv();
+  SEXP out = function_result(value, key, R_NilValue, env);
+  if (r8_collecting && records_plan(key)) {
+    PROTECT(out);
+    r8_bench_close(env);
+    UNPROTECT(1);
+  }
+  return out;
 }
 
 // The body that the package of the typed function `key` registered, and the

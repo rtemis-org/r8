@@ -8,31 +8,45 @@ r8dry_run(call)
 }
 \arguments{
 \item{call}{Call: A call of \code{r8rename()}, \code{r8clean_names()}, \code{r8select()},
-\code{r8drop()}, \code{r8set()}, \code{r8map()}, \code{r8summarize()}, or \code{r8filter()}.}
+\code{r8drop()}, \code{r8set()}, \code{r8map()}, \code{r8summarize()}, \code{r8filter()}, or
+\code{r8join()}.}
 }
 \value{
 A value of \code{R8::Changes}: \code{call}, the call's text; \code{rows}, the table's
-rows; \code{rows_after}, the result's rows, or \code{NULL}; and \code{columns}, a table of
-\code{column}, the name of a column before, \code{to}, its name after, \code{change}, one of
-\code{"kept"}, \code{"renamed"}, \code{"added"}, \code{"replaced"}, \code{"dropped"}, and \code{"retyped"},
-and \code{type} and \code{type_to}, its types before and after, as \code{\link[=r8columns]{r8columns()}} writes
-them; a column added has no \code{column} and no \code{type}, and one dropped no \code{to}
-and no \code{type_to}; and \code{selections}, a table of one row for each \code{each()} of
-the call and each column it considers: \code{entry}, the position of its entry
-among the call's values or aggregates, missing for \code{r8select()} and
-\code{r8drop()}; \code{each}, the \code{each()} as written; \code{column}; \code{selected}; and
-\code{left_out}, the argument of \code{each()} that leaves the column out, or \code{"key"}
-for a key of a grouped call, missing for a column selected; \code{NULL} for a
-call without \code{each()}.
+rows; \code{rows_after}, the result's rows, or \code{NULL}; \code{columns}, a table of
+\code{table}, the table that holds a column before, \code{"x"}, or \code{"y"} for the
+second table of a join, missing for a column added; \code{column}, its name
+before; \code{to}, its name after; \code{change}, one of \code{"kept"}, \code{"renamed"},
+\code{"added"}, \code{"replaced"}, \code{"dropped"}, \code{"retyped"}, and \code{"merged"}, a key of
+\code{y} whose cells the key of \code{x} takes; and \code{type} and \code{type_to}, its types
+before and after, as \code{\link[=r8columns]{r8columns()}} writes them; a column added has no
+\code{column} and no \code{type}, and one dropped no \code{to} and no \code{type_to};
+\code{selections}, a table of one row for each \code{each()} of the call and each
+column it considers: \code{entry}, the position of its entry among the call's
+values or aggregates, missing for \code{r8select()} and \code{r8drop()}; \code{each}, the
+\code{each()} as written; \code{column}; \code{selected}; and \code{left_out}, the argument of
+\code{each()} that leaves the column out, or \code{"key"} for a key of a grouped call,
+missing for a column selected; \code{NULL} for a call without \code{each()}; and
+\code{join}, a value of \code{R8::JoinChanges} for a call of \code{r8join()}, \code{NULL} for
+another: \code{keys}, a table of \code{x}, \code{y}, \code{type_x}, and \code{type_y}, each key of
+\code{x} with the key of \code{y} that it pairs with and their types; \code{by_default},
+whether the keys are the names that both tables share; \code{rows_y}, the rows of
+\code{y}; \code{x_unmatched} and \code{x_several}, the rows of \code{x} that match no row of \code{y}
+and that match two or more; \code{y_unmatched} and \code{y_several}, the rows of \code{y}
+that no row of \code{x} matches and that two or more match; \code{relationship_found},
+the strictest \code{relationship} that the matches satisfy; \code{result_type}, the
+qualified name of the result's type; and \code{rules}, a table of \code{table},
+\code{position}, \code{id}, and \code{kept}, each rule of both tables with whether the
+result keeps it.
 }
 \description{
 \code{r8dry_run(call)} takes a call of a table function, unevaluated, runs its checks,
-and returns what the call would change, without running it: the rows before and
-after, each column of the table before and after, with its name and its type,
-and the columns that each \code{\link[=each]{each()}} of the call selects. It evaluates the call's
-arguments in the caller's frame and runs the function's checks, then stops where
-the function would read cells. \code{\link[=r8explain]{r8explain()}} gives the plan of how a call runs,
-which numbers the groups of the rows by reading the keys' cells.
+and returns what the call would change, without building its result: the rows
+before and after, each column of the table before and after, with its name and
+its type, and the columns that each \code{\link[=each]{each()}} of the call selects. It evaluates
+the call's arguments in the caller's frame, runs the function's checks, and stops
+before the function builds its result. \code{\link[=r8explain]{r8explain()}} gives the plan of how a
+call runs, which numbers the groups of the rows by reading the keys' cells.
 }
 \details{
 The changes are complete for \code{\link[=r8rename]{r8rename()}}, \code{\link[=r8clean_names]{r8clean_names()}}, \code{\link[=r8select]{r8select()}}, and
@@ -42,11 +56,21 @@ against the types of the table's columns; the rows of a summary by keys need
 its keys' cells, and are \code{NULL}. For \code{\link[=r8filter]{r8filter()}}, the columns are those of the
 table, and the rows after are \code{NULL}. A vector that \code{r8set()} takes is checked
 when the call runs.
+
+For \code{\link[=r8join]{r8join()}}, the dry run reads and matches the keys, and runs every check of
+the call, those of \code{relationship}, of \code{must_match}, and of the size of the
+result included: a call that the join refuses is refused with the same error.
+The rows after are exact, the columns are those of \code{x}, then those of \code{y}, and
+\code{join} describes the keys, the matches, the result's type, and the rules. The
+dry run writes no message.
 }
 \examples{
 r <- Raven(`Age (years)` = c(40, 52), sex = c("f", "m"), sbp = c(120, 135))
 r8dry_run(r8clean_names(r))
 r8dry_run(r8set(r, calcs(high = sbp > 130, sbp = sbp / 10)))
 r8dry_run(r8summarize(r, calcs(n = n(), mean(each(base_type = "double"))), by = "sex"))
+visits <- Raven(patient_id = c(1L, 1L, 2L, 4L), sbp = c(120, 135, 118, 141))
+patients <- Raven(patient_id = 1:3, age = c(40L, 52L, 61L))
+r8dry_run(r8join(visits, patients))
 
 }

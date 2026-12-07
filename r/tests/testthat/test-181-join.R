@@ -8,7 +8,8 @@
 # the semantics of each kind and each refusal, which R runs below. These tests
 # hold what R adds: the cells of R's vectors, the result's type, identity, and
 # facts, the messages of the keys taken by default, of the rules, and of the
-# column types, and base R's merge().
+# column types, the dry run, the plan of a call and of a run, and base R's
+# merge().
 # spec: R8/joins#the-result
 
 refuses <- function(expr, code) {
@@ -146,14 +147,96 @@ test_that("R joins the tables of the corpus as the crate joins them", {
         verbosity = 0L
       )
     }
+    dry_run <- function() {
+      r8dry_run(r8join(
+        x,
+        y,
+        by = names_of(o[["by"]]),
+        by_y = names_of(o[["by_y"]]),
+        how = o[["how"]] %||% "left",
+        relationship = o[["relationship"]] %||% "many_to_one",
+        must_match = o[["must_match"]] %||% "none",
+        suffix_y = o[["suffix_y"]],
+        n_threads = 2L,
+        verbosity = 0L
+      ))
+    }
+    explain <- function() {
+      r8explain(r8join(
+        x,
+        y,
+        by = names_of(o[["by"]]),
+        by_y = names_of(o[["by_y"]]),
+        how = o[["how"]] %||% "left",
+        relationship = o[["relationship"]] %||% "many_to_one",
+        must_match = o[["must_match"]] %||% "none",
+        suffix_y = o[["suffix_y"]],
+        n_threads = 2L,
+        verbosity = 0L
+      ))
+    }
     expect <- case[["expect"]]
     if (!is.null(expect[["refused"]])) {
-      e <- tryCatch(call(), error = identity)
-      expect_true(
-        inherits(e, paste0("r8_error_", expect[["refused"]])),
-        info = paste(id, conditionMessage(e))
-      )
+      for (run in list(call, dry_run, explain)) {
+        e <- tryCatch(run(), error = identity)
+        expect_true(
+          inherits(e, paste0("r8_error_", expect[["refused"]])),
+          info = paste(id, conditionMessage(e))
+        )
+      }
     } else {
+      # The dry run gives the rows of the result and, where the case states
+      # it, the description of the result.
+      d <- dry_run()
+      expect_identical(
+        d$rows_after,
+        length(expect[["columns"]][[1L]]),
+        info = id
+      )
+      dw <- expect[["dry_run"]]
+      if (!is.null(dw)) {
+        ch <- as.data.frame(d$columns)
+        for (k in c("table", "column", "to", "change", "type", "type_to")) {
+          expect_identical(
+            ch[[k]],
+            vapply(dw[["columns"]], function(c) cell_text(c[[k]]), ""),
+            info = paste(id, "dry run", k)
+          )
+        }
+        j <- d$join
+        expect_identical(j$by_default, dw[["by_default"]], info = id)
+        for (k in c("x_unmatched", "x_several", "y_unmatched", "y_several")) {
+          expect_identical(j[[k]], as.integer(dw[[k]]), info = paste(id, k))
+        }
+        expect_identical(
+          j$relationship_found,
+          dw[["relationship_found"]],
+          info = id
+        )
+        expect_identical(
+          j$result_type,
+          if (dw[["keeps_type"]]) case[["type"]] else "R8::Raven",
+          info = id
+        )
+      }
+      # The plan, where the case states it: its stages, its headline, its
+      # flowchart, and its hash, which covers the declarations of both types.
+      pw <- expect[["plan"]]
+      if (!is.null(pw)) {
+        plan <- explain()
+        expect_identical(plan$headline, pw[["headline"]], info = id)
+        expect_identical(format(plan, "mermaid"), pw[["mermaid"]], info = id)
+        kinds <- function(nodes) vapply(nodes, `[[`, "", "kind")
+        labels <- function(nodes) vapply(nodes, `[[`, "", "label")
+        nodes <- pw[["plan"]][["nodes"]]
+        expect_identical(kinds(plan$nodes), kinds(nodes), info = id)
+        expect_identical(labels(plan$nodes), labels(nodes), info = id)
+        expect_identical(
+          plan$nodes[[1L]]$meta$plan_hash,
+          nodes[[1L]][["meta"]][["plan_hash"]],
+          info = id
+        )
+      }
       out <- r8_json_parse(r8to_json(call()))
       want <- expect[["columns"]]
       expect_identical(
@@ -523,6 +606,370 @@ test_that("a join that changes column types lists them, with the rows that match
   expect_null(command_end())
 })
 
+test_that("the dry run of a join gives its rows, columns, and matches, and builds no result", {
+  v <- visits()
+  p <- patients()
+  command_end()
+  # Without `by`, the dry run takes the shared names and writes no message.
+  d <- expect_silent(r8dry_run(r8join(v, p)))
+  expect_s3_class(d, "R8::Changes")
+  expect_identical(d$call, "r8join(v, p)")
+  expect_identical(c(d$rows, d$rows_after), c(5L, 5L))
+  ch <- as.data.frame(d$columns)
+  expect_identical(ch$table, c("x", "x", "y", "y"))
+  expect_identical(ch$column, c("patient_id", "sbp", "patient_id", "sex"))
+  expect_identical(ch$change, c("kept", "kept", "merged", "kept"))
+  j <- d$join
+  expect_s3_class(j, "R8::JoinChanges")
+  expect_true(j$by_default)
+  expect_identical(
+    as.data.frame(j$keys),
+    data.frame(
+      x = "patient_id",
+      y = "patient_id",
+      type_x = "optional integer",
+      type_y = "optional integer"
+    )
+  )
+  # The visit without a patient matches none; patient 1 has two visits, and
+  # patient 4 none.
+  expect_identical(
+    c(j$rows_y, j$x_unmatched, j$x_several, j$y_unmatched, j$y_several),
+    c(4L, 1L, 0L, 1L, 1L)
+  )
+  expect_identical(j$relationship_found, "many_to_one")
+  expect_identical(j$result_type, "R8::Raven")
+  expect_identical(nrow(j$rules), 0L)
+  # No message of the dry run waits for the next call.
+  expect_silent(r8select(v, "sbp"))
+  expect_null(command_end())
+  # The rows after are those of the join, of every kind.
+  for (how in c("left", "inner", "right", "full", "semi", "anti")) {
+    expect_identical(
+      r8dry_run(r8join(v, p, by = "patient_id", how = how))$rows_after,
+      nrow(r8join(v, p, by = "patient_id", how = how, verbosity = 0L)),
+      info = how
+    )
+  }
+  # A semi and an anti join drop the columns of `y`.
+  semi <- as.data.frame(
+    r8dry_run(r8join(v, p, by = "patient_id", how = "semi"))$columns
+  )
+  expect_identical(semi$change, c("kept", "kept", "dropped", "dropped"))
+  expect_identical(semi$to[3:4], c(NA_character_, NA_character_))
+  # `suffix_y` renames a column of `y`; a key of `y` under another name
+  # merges into the key of `x`.
+  readings <- Raven(id = c(1L, 2L), sbp = c(119, 121))
+  r <- as.data.frame(
+    r8dry_run(r8join(
+      v,
+      readings,
+      by = "patient_id",
+      by_y = "id",
+      suffix_y = "_r"
+    ))$columns
+  )
+  expect_identical(r$change, c("kept", "kept", "merged", "renamed"))
+  expect_identical(r$to, c("patient_id", "sbp", "patient_id", "sbp_r"))
+  # A table nested in the call's arguments runs; the outer call is dry run.
+  n <- r8dry_run(r8join(r8select(v, "patient_id"), p, by = "patient_id"))
+  expect_identical(
+    as.data.frame(n$columns)$column,
+    c("patient_id", "patient_id", "sex")
+  )
+  s <- r8dry_run(r8select(
+    r8join(v, p, by = "patient_id", verbosity = 0L),
+    "sex"
+  ))
+  expect_identical(
+    as.data.frame(s$columns)$change,
+    c("dropped", "dropped", "kept")
+  )
+  expect_null(s$join)
+})
+
+test_that("a dry run refuses as the join refuses, and gives the types, the result's type, and the rules", {
+  v <- visits()
+  p <- patients()
+  refuses(
+    r8dry_run(r8join(v, p, by = "patient_id", relationship = "one_to_one")),
+    "join_relationship"
+  )
+  refuses(
+    r8dry_run(r8join(v, p, by = "patient_id", must_match = "x")),
+    "join_must_match"
+  )
+  refuses(r8dry_run(r8join(v, p, by = "age")), "join_key_unknown")
+  Visits <- declared(
+    "DryVisits",
+    list(patient_id = type_integer(min = 1L), sbp = type_double()),
+    rules = list(rule(sbp > 50, id = "SBP_FLOOR")),
+    open = TRUE
+  )
+  Patients <- declared(
+    "DryPatients",
+    list(patient_id = type_integer(min = 1L), age = type_double(min = 0)),
+    rules = list(rule(age >= 18, id = "ADULT"))
+  )
+  tv <- Visits(patient_id = c(1L, 2L, 2L), sbp = c(120, 118, 131))
+  tp <- Patients(patient_id = c(1L, 3L), age = c(40, 60))
+  # A left join of a many-to-one relationship keeps the open type of `x` and
+  # its rules, fills the columns of `y`, and leaves the rules of `y`.
+  d <- r8dry_run(r8join(tv, tp, by = "patient_id"))
+  ch <- as.data.frame(d$columns)
+  expect_identical(ch$change, c("kept", "kept", "merged", "retyped"))
+  expect_identical(
+    ch$type_to[[4L]],
+    "optional double [0, Inf)"
+  )
+  expect_identical(d$join$result_type, value_type(tv))
+  expect_match(d$join$result_type, "::DryVisits", fixed = TRUE)
+  expect_identical(
+    as.data.frame(d$join$rules),
+    data.frame(
+      table = c("x", "y"),
+      position = c(1L, 1L),
+      id = c("SBP_FLOOR", "ADULT"),
+      kept = c(TRUE, FALSE)
+    )
+  )
+  # A full join is a raven, fills the columns of both tables outside the key,
+  # whose cells come from either table, and keeps no rule.
+  f <- r8dry_run(r8join(tv, tp, by = "patient_id", how = "full"))
+  fc <- as.data.frame(f$columns)
+  expect_identical(fc$change, c("kept", "retyped", "merged", "retyped"))
+  expect_identical(fc$type_to[1:2], c("integer [1, Inf)", "optional double"))
+  expect_identical(f$rows_after, 4L)
+  expect_identical(f$join$result_type, "R8::Raven")
+  expect_identical(f$join$rules$kept, c(FALSE, FALSE))
+  expect_identical(f$join$relationship_found, "one_to_one")
+  # Each row of `x` that matches two rows of `y` makes the relationship found
+  # one-to-many.
+  tp2 <- Patients(patient_id = c(1L, 1L), age = c(40, 41))
+  expect_identical(
+    r8dry_run(r8join(
+      tv,
+      tp2,
+      by = "patient_id",
+      relationship = "many_to_many"
+    ))$join$relationship_found,
+    "one_to_many"
+  )
+})
+
+test_that("the plan of a join states its stages and the facts of its data", {
+  v <- visits()
+  p <- patients()
+  command_end()
+  # Without `by`, the plan takes the shared names and writes no message.
+  plan <- expect_silent(r8explain(r8join(v, p)))
+  expect_null(command_end())
+  expect_s3_class(plan, "r8_plan")
+  expect_identical(plan$engine, "rust")
+  st <- as.data.frame(plan)
+  expect_identical(
+    st$stage,
+    c("check", "encode", "match", "verify", "pair", "gather", "assemble")
+  )
+  expect_identical(st$engine, c("r", rep("rust", 5L), "r"))
+  expect_identical(st$inputs, c("", paste0("s", 2:7)))
+  expect_true(all(st$status == "pending"))
+  expect_identical(st$label[2:4], c("by patient_id", "left", "many_to_one"))
+  meta <- plan$nodes[[1L]]$meta
+  expect_identical(meta$call, "r8join(v, p)")
+  # 5 visits and 4 patients; the visit without a patient matches none.
+  expect_identical(
+    c(meta$rows, meta$rows_y, meta$rows_after, meta$unmatched, meta$columns),
+    c(5L, 4L, 5L, 1L, 3L)
+  )
+  expect_identical(meta$rows_after, nrow(r8join(v, p, verbosity = 0L)))
+  expect_identical(meta$index, "direct")
+  expect_identical(
+    plan$headline,
+    "r8join(): left join by patient_id, 5 rows of x and 4 of y, 5 rows after, in Rust"
+  )
+  expect_match(
+    format(plan, "mermaid"),
+    "match left, direct index",
+    fixed = TRUE
+  )
+  # The hash covers the keys that the call takes, from `by` or by default, and
+  # each argument.
+  hash <- function(plan) plan$nodes[[1L]]$meta$plan_hash
+  expect_identical(
+    hash(r8explain(r8join(v, p, by = "patient_id"))),
+    hash(plan)
+  )
+  expect_false(identical(
+    hash(r8explain(r8join(v, p, how = "inner"))),
+    hash(plan)
+  ))
+  # `verify` is a stage where the call checks a match.
+  stages <- function(plan) as.data.frame(plan)$stage
+  expect_false(
+    "verify" %in% stages(r8explain(r8join(v, p, relationship = "many_to_many")))
+  )
+  expect_false("verify" %in% stages(r8explain(r8join(v, p, how = "semi"))))
+  seen <- Raven(patient_id = c(3L, 1L, 2L), sex = factor(c("m", "f", "m")))
+  checked <- r8explain(r8join(
+    v,
+    seen,
+    relationship = "many_to_many",
+    must_match = "y"
+  ))
+  expect_identical(as.data.frame(checked)$label[[4L]], "must_match y")
+})
+
+test_that("a plan refuses as the join refuses, after the checks of r8join()", {
+  v <- visits()
+  p <- patients()
+  twice <- Raven(patient_id = c(1L, 2L, 2L), sex = factor(c("f", "m", "m")))
+  refuses(
+    r8explain(r8join(v, twice, by = "patient_id")),
+    "join_relationship"
+  )
+  refuses(r8explain(r8join(v, p, by = "id")), "join_key_unknown")
+  # The checks of the arguments of r8join() run before the plan.
+  expect_error(
+    r8explain(r8join(v, p, how = "outer")),
+    class = "r8_argument_error"
+  )
+  expect_error(r8explain(r8join(v, p, "patient_id")), class = "r8_error")
+  # The body of r8join() holds no test of a dry run or of a plan: the two
+  # call its companions.
+  expect_false(any(grepl("dry_running|explaining", deparse(body(r8join)))))
+})
+
+test_that("a benchmark of joins records the plan of each run with its times", {
+  v <- visits()
+  p <- patients()
+  b <- r8bench({
+    a <- r8join(v, p, verbosity = 0L)
+    r8join(
+      a,
+      p,
+      how = "inner",
+      suffix_y = "_2",
+      by = "patient_id",
+      verbosity = 0L
+    )
+  })
+  expect_length(b$plans, 2L)
+  calls <- vapply(b$plans, function(plan) plan$nodes[[1L]]$meta$call, "")
+  expect_identical(
+    calls,
+    c(
+      "r8join(v, p, verbosity = 0L)",
+      "r8join(a, p, how = \"inner\", suffix_y = \"_2\", by = \"patient_id\", verbosity = 0L)"
+    )
+  )
+  st <- as.data.frame(b$plans[[1L]])
+  expect_true(all(st$status == "completed"))
+  # Each stage starts where the one before ends.
+  expect_identical(st$t_start[[1L]], 0)
+  expect_identical(st$t_start[-1L], st$t_end[-nrow(st)])
+  expect_true(all(st$busy >= 0))
+  root <- b$plans[[1L]]$nodes[[1L]]
+  expect_identical(root$status, "completed")
+  expect_identical(root$t_end, st$t_end[[nrow(st)]])
+  # The plan of a run is the plan of the call, with its times.
+  bare <- function(plan) {
+    lapply(plan$nodes, function(n) {
+      n[c("status", "t_start", "t_end")] <- NULL
+      n$meta[c("busy", "call", "r8_version", "platform")] <- NULL
+      n
+    })
+  }
+  expect_identical(
+    bare(b$plans[[1L]]),
+    bare(r8explain(r8join(v, p, verbosity = 0L)))
+  )
+  expect_identical(b$where$engine, "rust")
+  expect_identical(b$size$rows, 5)
+  # A join in the arguments of a join has a plan of its own, which ends
+  # first; a dry run and a plan record none.
+  nested <- r8bench(r8join(
+    r8join(v, p, verbosity = 0L),
+    p,
+    by = "patient_id",
+    suffix_y = "_2",
+    verbosity = 0L
+  ))
+  expect_identical(
+    vapply(nested$plans, function(plan) plan$nodes[[1L]]$meta$rows_y, 0L),
+    c(4L, 4L)
+  )
+  expect_length(r8bench(r8explain(r8join(v, p)))$plans, 0L)
+  expect_length(r8bench(r8dry_run(r8join(v, p)))$plans, 0L)
+})
+
+test_that("a benchmark records a refused join to its refusal, and a join that ended before its result", {
+  v <- visits()
+  p <- patients()
+  b <- r8bench(try(
+    r8join(v, p, relationship = "one_to_one", verbosity = 0L),
+    silent = TRUE
+  ))
+  st <- as.data.frame(b$plans[[1L]])
+  expect_identical(
+    st$status,
+    c(rep("completed", 3L), "failed", rep("pending", 3L))
+  )
+  expect_match(
+    b$plans[[1L]]$nodes[[5L]]$meta$message,
+    "[join_relationship]",
+    fixed = TRUE
+  )
+  expect_identical(b$plans[[1L]]$nodes[[1L]]$status, "failed")
+  # A handler stops the call at its message, after the result is built: the
+  # plan holds the run, and the call failed.
+  stopped <- function() {
+    try(
+      withCallingHandlers(r8join(v, p), message = function(m) stop("stopped")),
+      silent = TRUE
+    )
+  }
+  b <- r8bench({
+    stopped()
+    r8join(v, p, verbosity = 0L)
+  })
+  expect_identical(
+    vapply(b$plans, function(plan) plan$nodes[[1L]]$status, ""),
+    c("failed", "completed")
+  )
+  expect_identical(
+    as.data.frame(b$plans[[1L]])$status,
+    c(rep("completed", 6L), "pending")
+  )
+  expect_identical(
+    vapply(
+      r8bench(stopped())$plans,
+      function(plan) plan$nodes[[1L]]$status,
+      ""
+    ),
+    "failed"
+  )
+})
+
+test_that("a join that a map's typed function calls has no plan of its own", {
+  op <- options(r8.namespace = "joins")
+  on.exit(options(op))
+  v <- visits()
+  p <- patients()
+  joined_sum <- new_function(
+    "joined_sum",
+    function(x = arg(type_vec(type_double()))) {
+      r8join(v, p, verbosity = 0L)
+      sum(x)
+    },
+    return_type = type_double()
+  )
+  m <- Raven(g = c(1L, 1L, 2L), value = c(1, 2, 3))
+  b <- r8bench(r8map(m, joined_sum, by = "g", verbosity = 0L))
+  expect_length(b$plans, 1L)
+  expect_identical(b$plans[[1L]]$nodes[[1L]]$kind, "R8::map")
+})
+
 test_that("texts of other encodings and compact sequences meet as keys", {
   e_utf8 <- "été"
   e_latin1 <- iconv(e_utf8, "UTF-8", "latin1")
@@ -633,6 +1080,24 @@ scenario(
     )
     out <- r8join(v, readings, by = "patient_id", suffix_y = "_r")
     expect_identical(out$sbp_r, c(122, 122, 118, 140, NA))
+  }
+)
+
+scenario(
+  "F42",
+  "a dry run of a join gives its rows and its matches before it runs",
+  situation = "Before joining a table of visits to a table of patients, a user wants to know how many rows the result will have, how many visits match no patient, and whether the call passes its checks.",
+  risk = "The user learns these by running the join and inspecting its result: a key that matches few rows leaves most visits with missing cells, and a key that a table repeats multiplies the rows, each found only after the join and only if the user counts.",
+  result = "r8dry_run(r8join(...)) matches the keys and runs every check of the call without building the result: it gives the rows after, the visits that match no patient, the patients that several visits match, the strictest relationship that the matches satisfy, and each column's type after; a call that the join refuses is refused by the dry run with the same error.",
+  code = {
+    v <- visits()
+    p <- patients()
+    d <- r8dry_run(r8join(v, p, by = "patient_id"))
+    expect_identical(d$rows_after, 5L)
+    expect_identical(c(d$join$x_unmatched, d$join$y_several), c(1L, 1L))
+    expect_identical(d$join$relationship_found, "many_to_one")
+    twice <- Raven(patient_id = c(1L, 2L, 2L), sex = factor(c("f", "m", "m")))
+    refuses(r8dry_run(r8join(v, twice, by = "patient_id")), "join_relationship")
   }
 )
 

@@ -39,15 +39,17 @@ signal_explained <- function(plan, x = NULL, functions = NULL) {
 # %% r8explain ----
 #' The plan of a call of a table function, before it runs
 #'
-#' `r8explain(call)` takes a call of `r8map()`, `r8summarize()`, or `r8set()`,
-#' unevaluated, and returns its plan: the stages of the call, where each runs, in
+#' `r8explain(call)` takes a call of `r8map()`, `r8summarize()`, `r8set()`, or
+#' `r8join()`, unevaluated, and returns its plan: the stages of the call, where each runs, in
 #' Rust or in R, the typed function that each calls and the language of its body,
 #' the calls, and the stages that each reads. It evaluates the call's arguments in
 #' the caller's frame, runs the function's checks, compiles its expressions against
 #' the table, and numbers the groups of the rows, then stops before it evaluates a
 #' row or calls a typed function. Numbering the groups reads the cells of the key
-#' columns; [r8dry_run()] gives what a call would change from its checks alone,
-#' without reading a cell.
+#' columns; [r8dry_run()] gives what a call would change from its checks, and
+#' reads no cell of these three functions. For `r8join()`, it reads and matches
+#' the keys and runs every check of the call, as the join does, then stops before
+#' it pairs the rows: a call that the join refuses is refused with the same error.
 #'
 #' @section Stages:
 #' A call over the columns of a table has the stages `check`, the checks of its
@@ -66,12 +68,27 @@ signal_explained <- function(plan, x = NULL, functions = NULL) {
 #' messages of `r8map()` state it. Where a table function's checks call another,
 #' the first that R8 enters is the call explained.
 #'
+#' A join has the stages `check`, in R; `encode`, of the keys of both tables, each
+#' row's key as one number; `match`, of the rows of `y` that each row of `x`
+#' matches, by an index of `y`: `"direct"` where the encoded keys of `y` span a
+#' short range, by each key's offset from the least, `"hash"` otherwise, by a hash
+#' table, and `"empty"` where every key of `y` is missing or `NaN`; `verify`, of the checks of
+#' `relationship` and `must_match`, where the call checks a match; `pair`, of the
+#' rows of the result; `gather`, of its columns, in Rust; and `assemble`, of the
+#' value, in R. Each stage reads the one before. The call's `meta` holds the rows
+#' of `x` (`rows`), of `y` (`rows_y`), and of the result (`rows_after`), the rows of
+#' `x` that match none (`unmatched`), the result's columns, the index's kind
+#' (`index`), and the keys; its plan hash covers both tables' declarations, the
+#' keys that the call takes, from `by` or by default, and the arguments `how`,
+#' `relationship`, `must_match`, and `suffix_y`.
+#'
 #' @section What a plan does not state:
 #' What the body of a typed function in R does inside, and whether a body in Rust
 #' calls R. `r8rust_signature()` writes the signature of a body in Rust for a
 #' function whose body is in R.
 #'
-#' @param call A call of `r8map()`, `r8summarize()`, or `r8set()`, unevaluated.
+#' @param call A call of `r8map()`, `r8summarize()`, `r8set()`, or `r8join()`,
+#'   unevaluated.
 #' @param x An `r8_plan`.
 #' @param form Character \{"text", "mermaid"\}: The plan's headline and stages, or
 #'   its Mermaid flowchart.
@@ -136,7 +153,12 @@ r8explain <- function(call) {
     r8_fail("explain_call", received = e)
   }
   fn <- eval(e[[1L]], env)
-  known <- list(r8map = r8map, r8summarize = r8summarize, r8set = r8set)
+  known <- list(
+    r8map = r8map,
+    r8summarize = r8summarize,
+    r8set = r8set,
+    r8join = r8join
+  )
   which <- names(known)[vapply(known, identical, NA, fn)]
   if (length(which) == 0L) {
     r8_fail("explain_call", received = e)
@@ -151,7 +173,14 @@ r8explain <- function(call) {
   for (i in seq_along(args)) {
     assign(held[[i]], eval(args[[i]], env), envir = frame)
   }
-  assign(".r8_fn", fn, envir = frame)
+  # A function with a companion runs it in place of its body, with the same
+  # checks (`companion()`); a benchmark records no plan of it.
+  explain <- companion_of(fn, "explain")
+  if (!is.null(explain)) {
+    collected <- r8_bench_collect(FALSE)
+    on.exit(r8_bench_collect(collected), add = TRUE)
+  }
+  assign(".r8_fn", explain %||% fn, envir = frame)
   run <- as.call(c(
     list(as.name(".r8_fn")),
     stats::setNames(lapply(held, as.name), names(args))

@@ -521,6 +521,74 @@
             70,
             null
           ]
+        },
+        "dry_run": {
+          "rows_after": 5,
+          "columns": [
+            {
+              "table": "x",
+              "column": "patient_id",
+              "to": "patient_id",
+              "change": "kept",
+              "type": "optional integer",
+              "type_to": "optional integer"
+            },
+            {
+              "table": "x",
+              "column": "sbp",
+              "to": "sbp",
+              "change": "kept",
+              "type": "optional double",
+              "type_to": "optional double"
+            },
+            {
+              "table": "x",
+              "column": "ward",
+              "to": "ward",
+              "change": "kept",
+              "type": "optional factor {\"ICU\", \"Cardiology\", \"Oncology\"}",
+              "type_to": "optional factor {\"ICU\", \"Cardiology\", \"Oncology\"}"
+            },
+            {
+              "table": "x",
+              "column": "day",
+              "to": "day",
+              "change": "kept",
+              "type": "optional date",
+              "type_to": "optional date"
+            },
+            {
+              "table": "y",
+              "column": "patient_id",
+              "to": "patient_id",
+              "change": "merged",
+              "type": "integer",
+              "type_to": "optional integer"
+            },
+            {
+              "table": "y",
+              "column": "sex",
+              "to": "sex",
+              "change": "retyped",
+              "type": "factor {\"f\", \"m\"}",
+              "type_to": "optional factor {\"f\", \"m\"}"
+            },
+            {
+              "table": "y",
+              "column": "age",
+              "to": "age",
+              "change": "retyped",
+              "type": "integer",
+              "type_to": "optional integer"
+            }
+          ],
+          "by_default": false,
+          "x_unmatched": 1,
+          "x_several": 0,
+          "y_unmatched": 1,
+          "y_several": 1,
+          "relationship_found": "many_to_one",
+          "keeps_type": false
         }
       }
     },
@@ -741,6 +809,74 @@
             70,
             40
           ]
+        },
+        "dry_run": {
+          "rows_after": 5,
+          "columns": [
+            {
+              "table": "x",
+              "column": "patient_id",
+              "to": "patient_id",
+              "change": "kept",
+              "type": "optional integer",
+              "type_to": "optional integer"
+            },
+            {
+              "table": "x",
+              "column": "sbp",
+              "to": "sbp",
+              "change": "kept",
+              "type": "optional double",
+              "type_to": "optional double"
+            },
+            {
+              "table": "x",
+              "column": "ward",
+              "to": "ward",
+              "change": "kept",
+              "type": "optional factor {\"ICU\", \"Cardiology\", \"Oncology\"}",
+              "type_to": "optional factor {\"ICU\", \"Cardiology\", \"Oncology\"}"
+            },
+            {
+              "table": "x",
+              "column": "day",
+              "to": "day",
+              "change": "kept",
+              "type": "optional date",
+              "type_to": "optional date"
+            },
+            {
+              "table": "y",
+              "column": "patient_id",
+              "to": "patient_id",
+              "change": "merged",
+              "type": "integer",
+              "type_to": "optional integer"
+            },
+            {
+              "table": "y",
+              "column": "sex",
+              "to": "sex",
+              "change": "kept",
+              "type": "factor {\"f\", \"m\"}",
+              "type_to": "factor {\"f\", \"m\"}"
+            },
+            {
+              "table": "y",
+              "column": "age",
+              "to": "age",
+              "change": "kept",
+              "type": "integer",
+              "type_to": "integer"
+            }
+          ],
+          "by_default": false,
+          "x_unmatched": 1,
+          "x_several": 0,
+          "y_unmatched": 1,
+          "y_several": 1,
+          "relationship_found": "many_to_one",
+          "keeps_type": false
         }
       }
     },
@@ -955,6 +1091,209 @@
             "2026-01-07",
             "2026-03-01"
           ]
+        },
+        "dry_run": {
+          "rows_after": 4,
+          "columns": [
+            {
+              "table": "x",
+              "column": "patient_id",
+              "to": "patient_id",
+              "change": "kept",
+              "type": "optional integer",
+              "type_to": "optional integer"
+            },
+            {
+              "table": "x",
+              "column": "sbp",
+              "to": "sbp",
+              "change": "kept",
+              "type": "optional double",
+              "type_to": "optional double"
+            },
+            {
+              "table": "x",
+              "column": "ward",
+              "to": "ward",
+              "change": "kept",
+              "type": "optional factor {\"ICU\", \"Cardiology\", \"Oncology\"}",
+              "type_to": "optional factor {\"ICU\", \"Cardiology\", \"Oncology\"}"
+            },
+            {
+              "table": "x",
+              "column": "day",
+              "to": "day",
+              "change": "kept",
+              "type": "optional date",
+              "type_to": "optional date"
+            },
+            {
+              "table": "y",
+              "column": "patient_id",
+              "to": null,
+              "change": "dropped",
+              "type": "integer",
+              "type_to": null
+            },
+            {
+              "table": "y",
+              "column": "sex",
+              "to": null,
+              "change": "dropped",
+              "type": "factor {\"f\", \"m\"}",
+              "type_to": null
+            },
+            {
+              "table": "y",
+              "column": "age",
+              "to": null,
+              "change": "dropped",
+              "type": "integer",
+              "type_to": null
+            }
+          ],
+          "by_default": false,
+          "x_unmatched": 1,
+          "x_several": 0,
+          "y_unmatched": 1,
+          "y_several": 1,
+          "relationship_found": "many_to_one",
+          "keeps_type": true
+        },
+        "plan": {
+          "plan": {
+            "nodes": [
+              {
+                "node_id": "s1",
+                "parent_id": null,
+                "kind": "R8::join",
+                "label": "semi join by patient_id",
+                "status": "pending",
+                "t_start": null,
+                "t_end": null,
+                "meta": {
+                  "engine": "rust",
+                  "keys": [
+                    "patient_id"
+                  ],
+                  "rows": 5,
+                  "rows_y": 4,
+                  "rows_after": 4,
+                  "unmatched": 1,
+                  "index": "direct",
+                  "columns": 4,
+                  "path": "rust",
+                  "format": 3,
+                  "plan_hash": "sha256:2ed9a10acf4fd87a93836aec6fef4c9cd3be687b51e575cbae9ce13271e739b8",
+                  "n_threads": 1
+                }
+              },
+              {
+                "node_id": "s2",
+                "parent_id": "s1",
+                "kind": "r8.check",
+                "label": "",
+                "status": "pending",
+                "t_start": null,
+                "t_end": null,
+                "meta": {
+                  "engine": "r",
+                  "threads": false
+                }
+              },
+              {
+                "node_id": "s3",
+                "parent_id": "s1",
+                "kind": "r8.encode",
+                "label": "by patient_id",
+                "status": "pending",
+                "t_start": null,
+                "t_end": null,
+                "meta": {
+                  "engine": "rust",
+                  "inputs": [
+                    "s2"
+                  ],
+                  "threads": false,
+                  "keys": [
+                    "patient_id"
+                  ],
+                  "rows": 5,
+                  "rows_y": 4
+                }
+              },
+              {
+                "node_id": "s4",
+                "parent_id": "s1",
+                "kind": "r8.match",
+                "label": "semi",
+                "status": "pending",
+                "t_start": null,
+                "t_end": null,
+                "meta": {
+                  "engine": "rust",
+                  "inputs": [
+                    "s3"
+                  ],
+                  "threads": false,
+                  "unmatched": 1,
+                  "index": "direct"
+                }
+              },
+              {
+                "node_id": "s5",
+                "parent_id": "s1",
+                "kind": "r8.pair",
+                "label": "",
+                "status": "pending",
+                "t_start": null,
+                "t_end": null,
+                "meta": {
+                  "engine": "rust",
+                  "inputs": [
+                    "s4"
+                  ],
+                  "threads": false,
+                  "rows_after": 4
+                }
+              },
+              {
+                "node_id": "s6",
+                "parent_id": "s1",
+                "kind": "r8.gather",
+                "label": "",
+                "status": "pending",
+                "t_start": null,
+                "t_end": null,
+                "meta": {
+                  "engine": "rust",
+                  "inputs": [
+                    "s5"
+                  ],
+                  "threads": false,
+                  "columns": 4
+                }
+              },
+              {
+                "node_id": "s7",
+                "parent_id": "s1",
+                "kind": "r8.assemble",
+                "label": "",
+                "status": "pending",
+                "t_start": null,
+                "t_end": null,
+                "meta": {
+                  "engine": "r",
+                  "inputs": [
+                    "s6"
+                  ],
+                  "threads": false
+                }
+              }
+            ]
+          },
+          "headline": "r8join(): semi join by patient_id, 5 rows of x and 4 of y, 4 rows after, in Rust",
+          "mermaid": "flowchart LR\n  subgraph s1[\"r8join(): semi join by patient_id\"]\n    s2[\"check\"]:::r\n    s3[\"encode by patient_id, 5 rows of x and 4 of y\"]:::rust\n    s4[\"match semi, direct index\"]:::rust\n    s5[\"pair, 4 rows\"]:::rust\n    s6[\"gather, 4 columns\"]:::rust\n    s7[\"assemble\"]:::r\n  end\n  s2 --> s3\n  s3 --> s4\n  s4 --> s5\n  s5 --> s6\n  s6 --> s7\n"
         }
       }
     },
@@ -1151,6 +1490,74 @@
             null,
             "2026-01-07"
           ]
+        },
+        "dry_run": {
+          "rows_after": 5,
+          "columns": [
+            {
+              "table": "x",
+              "column": "patient_id",
+              "to": "patient_id",
+              "change": "kept",
+              "type": "integer",
+              "type_to": "integer"
+            },
+            {
+              "table": "x",
+              "column": "sex",
+              "to": "sex",
+              "change": "kept",
+              "type": "factor {\"f\", \"m\"}",
+              "type_to": "factor {\"f\", \"m\"}"
+            },
+            {
+              "table": "x",
+              "column": "age",
+              "to": "age",
+              "change": "kept",
+              "type": "integer",
+              "type_to": "integer"
+            },
+            {
+              "table": "y",
+              "column": "patient_id",
+              "to": "patient_id",
+              "change": "merged",
+              "type": "optional integer",
+              "type_to": "integer"
+            },
+            {
+              "table": "y",
+              "column": "sbp",
+              "to": "sbp",
+              "change": "kept",
+              "type": "optional double",
+              "type_to": "optional double"
+            },
+            {
+              "table": "y",
+              "column": "ward",
+              "to": "ward",
+              "change": "kept",
+              "type": "optional factor {\"ICU\", \"Cardiology\", \"Oncology\"}",
+              "type_to": "optional factor {\"ICU\", \"Cardiology\", \"Oncology\"}"
+            },
+            {
+              "table": "y",
+              "column": "day",
+              "to": "day",
+              "change": "kept",
+              "type": "optional date",
+              "type_to": "optional date"
+            }
+          ],
+          "by_default": false,
+          "x_unmatched": 1,
+          "x_several": 1,
+          "y_unmatched": 1,
+          "y_several": 0,
+          "relationship_found": "one_to_many",
+          "keeps_type": false
         }
       }
     },
@@ -1528,6 +1935,159 @@
             7.1,
             5.9
           ]
+        },
+        "plan": {
+          "plan": {
+            "nodes": [
+              {
+                "node_id": "s1",
+                "parent_id": null,
+                "kind": "R8::join",
+                "label": "inner join by patient_id, day",
+                "status": "pending",
+                "t_start": null,
+                "t_end": null,
+                "meta": {
+                  "engine": "rust",
+                  "keys": [
+                    "patient_id",
+                    "day"
+                  ],
+                  "rows": 5,
+                  "rows_y": 4,
+                  "rows_after": 3,
+                  "unmatched": 2,
+                  "index": "direct",
+                  "columns": 5,
+                  "path": "rust",
+                  "format": 3,
+                  "plan_hash": "sha256:eb6b8411427fd862b3683e0018bcb42fd6e7c0d17b4b2872967147a536d66f8e",
+                  "n_threads": 1
+                }
+              },
+              {
+                "node_id": "s2",
+                "parent_id": "s1",
+                "kind": "r8.check",
+                "label": "",
+                "status": "pending",
+                "t_start": null,
+                "t_end": null,
+                "meta": {
+                  "engine": "r",
+                  "threads": false
+                }
+              },
+              {
+                "node_id": "s3",
+                "parent_id": "s1",
+                "kind": "r8.encode",
+                "label": "by patient_id, day",
+                "status": "pending",
+                "t_start": null,
+                "t_end": null,
+                "meta": {
+                  "engine": "rust",
+                  "inputs": [
+                    "s2"
+                  ],
+                  "threads": false,
+                  "keys": [
+                    "patient_id",
+                    "day"
+                  ],
+                  "rows": 5,
+                  "rows_y": 4
+                }
+              },
+              {
+                "node_id": "s4",
+                "parent_id": "s1",
+                "kind": "r8.match",
+                "label": "inner",
+                "status": "pending",
+                "t_start": null,
+                "t_end": null,
+                "meta": {
+                  "engine": "rust",
+                  "inputs": [
+                    "s3"
+                  ],
+                  "threads": false,
+                  "unmatched": 2,
+                  "index": "direct"
+                }
+              },
+              {
+                "node_id": "s5",
+                "parent_id": "s1",
+                "kind": "r8.verify",
+                "label": "many_to_one",
+                "status": "pending",
+                "t_start": null,
+                "t_end": null,
+                "meta": {
+                  "engine": "rust",
+                  "inputs": [
+                    "s4"
+                  ],
+                  "threads": false
+                }
+              },
+              {
+                "node_id": "s6",
+                "parent_id": "s1",
+                "kind": "r8.pair",
+                "label": "",
+                "status": "pending",
+                "t_start": null,
+                "t_end": null,
+                "meta": {
+                  "engine": "rust",
+                  "inputs": [
+                    "s5"
+                  ],
+                  "threads": false,
+                  "rows_after": 3
+                }
+              },
+              {
+                "node_id": "s7",
+                "parent_id": "s1",
+                "kind": "r8.gather",
+                "label": "",
+                "status": "pending",
+                "t_start": null,
+                "t_end": null,
+                "meta": {
+                  "engine": "rust",
+                  "inputs": [
+                    "s6"
+                  ],
+                  "threads": false,
+                  "columns": 5
+                }
+              },
+              {
+                "node_id": "s8",
+                "parent_id": "s1",
+                "kind": "r8.assemble",
+                "label": "",
+                "status": "pending",
+                "t_start": null,
+                "t_end": null,
+                "meta": {
+                  "engine": "r",
+                  "inputs": [
+                    "s7"
+                  ],
+                  "threads": false
+                }
+              }
+            ]
+          },
+          "headline": "r8join(): inner join by patient_id, day, 5 rows of x and 4 of y, 3 rows after, in Rust",
+          "mermaid": "flowchart LR\n  subgraph s1[\"r8join(): inner join by patient_id, day\"]\n    s2[\"check\"]:::r\n    s3[\"encode by patient_id, day, 5 rows of x and 4 of y\"]:::rust\n    s4[\"match inner, direct index\"]:::rust\n    s5[\"verify many_to_one\"]:::rust\n    s6[\"pair, 3 rows\"]:::rust\n    s7[\"gather, 5 columns\"]:::rust\n    s8[\"assemble\"]:::r\n  end\n  s2 --> s3\n  s3 --> s4\n  s4 --> s5\n  s5 --> s6\n  s6 --> s7\n  s7 --> s8\n"
         }
       }
     },
@@ -1628,6 +2188,217 @@
             2,
             null
           ]
+        },
+        "dry_run": {
+          "rows_after": 5,
+          "columns": [
+            {
+              "table": "x",
+              "column": "patient_id",
+              "to": "patient_id",
+              "change": "kept",
+              "type": "optional integer",
+              "type_to": "optional integer"
+            },
+            {
+              "table": "x",
+              "column": "sbp",
+              "to": "sbp",
+              "change": "kept",
+              "type": "optional double",
+              "type_to": "optional double"
+            },
+            {
+              "table": "x",
+              "column": "ward",
+              "to": "ward",
+              "change": "kept",
+              "type": "optional factor {\"ICU\", \"Cardiology\", \"Oncology\"}",
+              "type_to": "optional factor {\"ICU\", \"Cardiology\", \"Oncology\"}"
+            },
+            {
+              "table": "x",
+              "column": "day",
+              "to": "day",
+              "change": "kept",
+              "type": "optional date",
+              "type_to": "optional date"
+            },
+            {
+              "table": "y",
+              "column": "name",
+              "to": "ward",
+              "change": "merged",
+              "type": "optional character",
+              "type_to": "optional factor {\"ICU\", \"Cardiology\", \"Oncology\"}"
+            },
+            {
+              "table": "y",
+              "column": "floor",
+              "to": "floor",
+              "change": "kept",
+              "type": "optional integer",
+              "type_to": "optional integer"
+            }
+          ],
+          "by_default": false,
+          "x_unmatched": 2,
+          "x_several": 0,
+          "y_unmatched": 1,
+          "y_several": 1,
+          "relationship_found": "many_to_one",
+          "keeps_type": false
+        },
+        "plan": {
+          "plan": {
+            "nodes": [
+              {
+                "node_id": "s1",
+                "parent_id": null,
+                "kind": "R8::join",
+                "label": "left join by ward = name",
+                "status": "pending",
+                "t_start": null,
+                "t_end": null,
+                "meta": {
+                  "engine": "rust",
+                  "keys": [
+                    "ward"
+                  ],
+                  "rows": 5,
+                  "rows_y": 3,
+                  "rows_after": 5,
+                  "unmatched": 2,
+                  "index": "direct",
+                  "columns": 5,
+                  "path": "rust",
+                  "format": 3,
+                  "plan_hash": "sha256:4ea0946d74170c0bf8986a4906d9b9680ce6678bd6ee566fb73fc94db53d7d92",
+                  "n_threads": 1
+                }
+              },
+              {
+                "node_id": "s2",
+                "parent_id": "s1",
+                "kind": "r8.check",
+                "label": "",
+                "status": "pending",
+                "t_start": null,
+                "t_end": null,
+                "meta": {
+                  "engine": "r",
+                  "threads": false
+                }
+              },
+              {
+                "node_id": "s3",
+                "parent_id": "s1",
+                "kind": "r8.encode",
+                "label": "by ward = name",
+                "status": "pending",
+                "t_start": null,
+                "t_end": null,
+                "meta": {
+                  "engine": "rust",
+                  "inputs": [
+                    "s2"
+                  ],
+                  "threads": false,
+                  "keys": [
+                    "ward"
+                  ],
+                  "rows": 5,
+                  "rows_y": 3
+                }
+              },
+              {
+                "node_id": "s4",
+                "parent_id": "s1",
+                "kind": "r8.match",
+                "label": "left",
+                "status": "pending",
+                "t_start": null,
+                "t_end": null,
+                "meta": {
+                  "engine": "rust",
+                  "inputs": [
+                    "s3"
+                  ],
+                  "threads": false,
+                  "unmatched": 2,
+                  "index": "direct"
+                }
+              },
+              {
+                "node_id": "s5",
+                "parent_id": "s1",
+                "kind": "r8.verify",
+                "label": "many_to_one",
+                "status": "pending",
+                "t_start": null,
+                "t_end": null,
+                "meta": {
+                  "engine": "rust",
+                  "inputs": [
+                    "s4"
+                  ],
+                  "threads": false
+                }
+              },
+              {
+                "node_id": "s6",
+                "parent_id": "s1",
+                "kind": "r8.pair",
+                "label": "",
+                "status": "pending",
+                "t_start": null,
+                "t_end": null,
+                "meta": {
+                  "engine": "rust",
+                  "inputs": [
+                    "s5"
+                  ],
+                  "threads": false,
+                  "rows_after": 5
+                }
+              },
+              {
+                "node_id": "s7",
+                "parent_id": "s1",
+                "kind": "r8.gather",
+                "label": "",
+                "status": "pending",
+                "t_start": null,
+                "t_end": null,
+                "meta": {
+                  "engine": "rust",
+                  "inputs": [
+                    "s6"
+                  ],
+                  "threads": false,
+                  "columns": 5
+                }
+              },
+              {
+                "node_id": "s8",
+                "parent_id": "s1",
+                "kind": "r8.assemble",
+                "label": "",
+                "status": "pending",
+                "t_start": null,
+                "t_end": null,
+                "meta": {
+                  "engine": "r",
+                  "inputs": [
+                    "s7"
+                  ],
+                  "threads": false
+                }
+              }
+            ]
+          },
+          "headline": "r8join(): left join by ward = name, 5 rows of x and 3 of y, 5 rows after, in Rust",
+          "mermaid": "flowchart LR\n  subgraph s1[\"r8join(): left join by ward = name\"]\n    s2[\"check\"]:::r\n    s3[\"encode by ward = name, 5 rows of x and 3 of y\"]:::rust\n    s4[\"match left, direct index\"]:::rust\n    s5[\"verify many_to_one\"]:::rust\n    s6[\"pair, 5 rows\"]:::rust\n    s7[\"gather, 5 columns\"]:::rust\n    s8[\"assemble\"]:::r\n  end\n  s2 --> s3\n  s3 --> s4\n  s4 --> s5\n  s5 --> s6\n  s6 --> s7\n  s7 --> s8\n"
         }
       }
     },
@@ -2050,6 +2821,66 @@
             null,
             null
           ]
+        },
+        "dry_run": {
+          "rows_after": 5,
+          "columns": [
+            {
+              "table": "x",
+              "column": "patient_id",
+              "to": "patient_id",
+              "change": "kept",
+              "type": "optional integer",
+              "type_to": "optional integer"
+            },
+            {
+              "table": "x",
+              "column": "sbp",
+              "to": "sbp",
+              "change": "kept",
+              "type": "optional double",
+              "type_to": "optional double"
+            },
+            {
+              "table": "x",
+              "column": "ward",
+              "to": "ward",
+              "change": "kept",
+              "type": "optional factor {\"ICU\", \"Cardiology\", \"Oncology\"}",
+              "type_to": "optional factor {\"ICU\", \"Cardiology\", \"Oncology\"}"
+            },
+            {
+              "table": "x",
+              "column": "day",
+              "to": "day",
+              "change": "kept",
+              "type": "optional date",
+              "type_to": "optional date"
+            },
+            {
+              "table": "y",
+              "column": "patient_id",
+              "to": "patient_id",
+              "change": "merged",
+              "type": "optional double or NaN",
+              "type_to": "optional integer"
+            },
+            {
+              "table": "y",
+              "column": "label",
+              "to": "label",
+              "change": "kept",
+              "type": "optional character",
+              "type_to": "optional character"
+            }
+          ],
+          "by_default": false,
+          "x_unmatched": 2,
+          "x_several": 0,
+          "y_unmatched": 2,
+          "y_several": 1,
+          "relationship_found": "many_to_one",
+          "keeps_type": false
         }
       }
     },
@@ -2559,6 +3390,66 @@
             140.0,
             null
           ]
+        },
+        "dry_run": {
+          "rows_after": 5,
+          "columns": [
+            {
+              "table": "x",
+              "column": "patient_id",
+              "to": "patient_id",
+              "change": "kept",
+              "type": "optional integer",
+              "type_to": "optional integer"
+            },
+            {
+              "table": "x",
+              "column": "sbp",
+              "to": "sbp",
+              "change": "kept",
+              "type": "optional double",
+              "type_to": "optional double"
+            },
+            {
+              "table": "x",
+              "column": "ward",
+              "to": "ward",
+              "change": "kept",
+              "type": "optional factor {\"ICU\", \"Cardiology\", \"Oncology\"}",
+              "type_to": "optional factor {\"ICU\", \"Cardiology\", \"Oncology\"}"
+            },
+            {
+              "table": "x",
+              "column": "day",
+              "to": "day",
+              "change": "kept",
+              "type": "optional date",
+              "type_to": "optional date"
+            },
+            {
+              "table": "y",
+              "column": "patient_id",
+              "to": "patient_id",
+              "change": "merged",
+              "type": "optional integer",
+              "type_to": "optional integer"
+            },
+            {
+              "table": "y",
+              "column": "sbp",
+              "to": "sbp_r",
+              "change": "renamed",
+              "type": "optional double",
+              "type_to": "optional double"
+            }
+          ],
+          "by_default": false,
+          "x_unmatched": 3,
+          "x_several": 0,
+          "y_unmatched": 0,
+          "y_several": 0,
+          "relationship_found": "one_to_one",
+          "keeps_type": false
         }
       }
     },
@@ -3130,6 +4021,225 @@
             70,
             null
           ]
+        },
+        "dry_run": {
+          "rows_after": 5,
+          "columns": [
+            {
+              "table": "x",
+              "column": "patient_id",
+              "to": "patient_id",
+              "change": "kept",
+              "type": "optional integer",
+              "type_to": "optional integer"
+            },
+            {
+              "table": "x",
+              "column": "sbp",
+              "to": "sbp",
+              "change": "kept",
+              "type": "optional double",
+              "type_to": "optional double"
+            },
+            {
+              "table": "x",
+              "column": "ward",
+              "to": "ward",
+              "change": "kept",
+              "type": "optional factor {\"ICU\", \"Cardiology\", \"Oncology\"}",
+              "type_to": "optional factor {\"ICU\", \"Cardiology\", \"Oncology\"}"
+            },
+            {
+              "table": "x",
+              "column": "day",
+              "to": "day",
+              "change": "kept",
+              "type": "optional date",
+              "type_to": "optional date"
+            },
+            {
+              "table": "y",
+              "column": "patient_id",
+              "to": "patient_id",
+              "change": "merged",
+              "type": "integer",
+              "type_to": "optional integer"
+            },
+            {
+              "table": "y",
+              "column": "sex",
+              "to": "sex",
+              "change": "retyped",
+              "type": "factor {\"f\", \"m\"}",
+              "type_to": "optional factor {\"f\", \"m\"}"
+            },
+            {
+              "table": "y",
+              "column": "age",
+              "to": "age",
+              "change": "retyped",
+              "type": "integer",
+              "type_to": "optional integer"
+            }
+          ],
+          "by_default": true,
+          "x_unmatched": 1,
+          "x_several": 0,
+          "y_unmatched": 1,
+          "y_several": 1,
+          "relationship_found": "many_to_one",
+          "keeps_type": false
+        },
+        "plan": {
+          "plan": {
+            "nodes": [
+              {
+                "node_id": "s1",
+                "parent_id": null,
+                "kind": "R8::join",
+                "label": "left join by patient_id",
+                "status": "pending",
+                "t_start": null,
+                "t_end": null,
+                "meta": {
+                  "engine": "rust",
+                  "keys": [
+                    "patient_id"
+                  ],
+                  "rows": 5,
+                  "rows_y": 4,
+                  "rows_after": 5,
+                  "unmatched": 1,
+                  "index": "direct",
+                  "columns": 6,
+                  "path": "rust",
+                  "format": 3,
+                  "plan_hash": "sha256:80b19e0ffc083edc9f3c57d0d1c6d6cd4ef0f39ebbfc2e455f0b138826dd2985",
+                  "n_threads": 1
+                }
+              },
+              {
+                "node_id": "s2",
+                "parent_id": "s1",
+                "kind": "r8.check",
+                "label": "",
+                "status": "pending",
+                "t_start": null,
+                "t_end": null,
+                "meta": {
+                  "engine": "r",
+                  "threads": false
+                }
+              },
+              {
+                "node_id": "s3",
+                "parent_id": "s1",
+                "kind": "r8.encode",
+                "label": "by patient_id",
+                "status": "pending",
+                "t_start": null,
+                "t_end": null,
+                "meta": {
+                  "engine": "rust",
+                  "inputs": [
+                    "s2"
+                  ],
+                  "threads": false,
+                  "keys": [
+                    "patient_id"
+                  ],
+                  "rows": 5,
+                  "rows_y": 4
+                }
+              },
+              {
+                "node_id": "s4",
+                "parent_id": "s1",
+                "kind": "r8.match",
+                "label": "left",
+                "status": "pending",
+                "t_start": null,
+                "t_end": null,
+                "meta": {
+                  "engine": "rust",
+                  "inputs": [
+                    "s3"
+                  ],
+                  "threads": false,
+                  "unmatched": 1,
+                  "index": "direct"
+                }
+              },
+              {
+                "node_id": "s5",
+                "parent_id": "s1",
+                "kind": "r8.verify",
+                "label": "many_to_one",
+                "status": "pending",
+                "t_start": null,
+                "t_end": null,
+                "meta": {
+                  "engine": "rust",
+                  "inputs": [
+                    "s4"
+                  ],
+                  "threads": false
+                }
+              },
+              {
+                "node_id": "s6",
+                "parent_id": "s1",
+                "kind": "r8.pair",
+                "label": "",
+                "status": "pending",
+                "t_start": null,
+                "t_end": null,
+                "meta": {
+                  "engine": "rust",
+                  "inputs": [
+                    "s5"
+                  ],
+                  "threads": false,
+                  "rows_after": 5
+                }
+              },
+              {
+                "node_id": "s7",
+                "parent_id": "s1",
+                "kind": "r8.gather",
+                "label": "",
+                "status": "pending",
+                "t_start": null,
+                "t_end": null,
+                "meta": {
+                  "engine": "rust",
+                  "inputs": [
+                    "s6"
+                  ],
+                  "threads": false,
+                  "columns": 6
+                }
+              },
+              {
+                "node_id": "s8",
+                "parent_id": "s1",
+                "kind": "r8.assemble",
+                "label": "",
+                "status": "pending",
+                "t_start": null,
+                "t_end": null,
+                "meta": {
+                  "engine": "r",
+                  "inputs": [
+                    "s7"
+                  ],
+                  "threads": false
+                }
+              }
+            ]
+          },
+          "headline": "r8join(): left join by patient_id, 5 rows of x and 4 of y, 5 rows after, in Rust",
+          "mermaid": "flowchart LR\n  subgraph s1[\"r8join(): left join by patient_id\"]\n    s2[\"check\"]:::r\n    s3[\"encode by patient_id, 5 rows of x and 4 of y\"]:::rust\n    s4[\"match left, direct index\"]:::rust\n    s5[\"verify many_to_one\"]:::rust\n    s6[\"pair, 5 rows\"]:::rust\n    s7[\"gather, 6 columns\"]:::rust\n    s8[\"assemble\"]:::r\n  end\n  s2 --> s3\n  s3 --> s4\n  s4 --> s5\n  s5 --> s6\n  s6 --> s7\n  s7 --> s8\n"
         }
       }
     },

@@ -89,6 +89,24 @@
 #' the condition class `r8_rules`); [r8rules()] lists the result's rules, and
 #' [r8set_rules()] sets them, checked on every row.
 #'
+#' @section Dry run:
+#' [r8dry_run()] of a call of `r8join()` reads and matches the keys, runs
+#' every check of the call, and gathers no cell: it gives the rows of the
+#' result, each column of both tables before and after, the keys, the rows of
+#' each table that match none and that match several rows of the other, the
+#' strictest `relationship` that the matches satisfy, the result's type, and
+#' the rules that the result keeps and leaves. A call that the join refuses
+#' is refused with the same error.
+#'
+#' @section Plan:
+#' [r8explain()] of a call of `r8join()` reads and matches the keys and runs
+#' every check of the call, as the dry run does, and gives the plan of the
+#' call: the stages `check`, `encode`, `match`, `verify` where the call checks
+#' a match, `pair`, `gather`, and `assemble`, with the rows of each table and
+#' of the result, the rows of `x` that match none, and the kind of the index
+#' of `y`. [r8bench()] records the plan of each join that its expression runs,
+#' with the times of its stages.
+#'
 #' @param x A value of a table.
 #' @param y A value of a table.
 #' @param ... Must be empty. Marks the end of the positional parameters:
@@ -130,6 +148,10 @@
 #' r8join(visits, patients)
 #' r8join(visits, patients, by = "patient_id", how = "inner")
 #' r8join(patients, visits, by = "patient_id", how = "semi")
+#' # What the join gives, before it runs: its rows, columns, and matches.
+#' r8dry_run(r8join(visits, patients))
+#' # How the join runs: its stages, in Rust and in R.
+#' r8explain(r8join(visits, patients))
 #' # The visit without a patient is an error.
 #' try(r8join(visits, patients, by = "patient_id", must_match = "x"))
 #'

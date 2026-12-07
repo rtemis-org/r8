@@ -4,8 +4,9 @@
 
 # The scenarios of the benchmark of table operations. `table_scenarios(cfg)`
 # gives the scenarios that apply to a configuration of the data: `cfg$kind`
-# ("table", "altrep", "materialized", or a kind of summaries.R), `cfg$rows`,
-# `cfg$columns`, and `cfg$missing`. Each scenario is a list of `id`, `family`, `label`, `setup`,
+# ("table", "altrep", "materialized", "join" of joins.R, or a kind of
+# summaries.R), `cfg$rows`, `cfg$columns`, and `cfg$missing`. Each scenario
+# is a list of `id`, `family`, `label`, `setup`,
 # a function of the data `D` and of the scenario's environment `S` that runs
 # once before the scenario's runs, and `systems`: for each system, `run`, the
 # timed function of `D` and `S`, and optional `before` and `after`, untimed
@@ -27,7 +28,8 @@ FAMILIES <- c(
   change = "Set and rename",
   interop = "Interoperation with R",
   altrep = "ALTREP inputs",
-  summaries = "Summaries"
+  summaries = "Summaries",
+  join = "Joins"
 )
 
 scenario <- function(id, family, label, systems, setup = NULL) {
@@ -468,6 +470,7 @@ table_scenarios <- function(cfg) {
     table = table_kind(cfg),
     altrep = ,
     materialized = altrep_kind(cfg),
+    join = join_scenarios(cfg),
     summary_scenarios(cfg)
   )
 }

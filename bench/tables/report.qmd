@@ -221,7 +221,7 @@ has_tuner <- any(d$kind == "tuner")
 
 ## Summary
 
-This chapter measures R8's table functions on a raven (filters, selections, sorts, binds, computed columns, summaries, sets, and renames), a table's use by R's own functions, and ALTREP inputs, beside the same work in base R and data.table, and, for grouped summaries, collapse, dplyr, and DuckDB. The measurements come from one run of the benchmark of table operations in the r8 repository, [`bench/tables/`](https://github.com/rtemis-org/r8/tree/`r meta$bench_commit`/bench/tables), of R8 `r meta$packages$R8` built from that commit: `r meta$machine`, `r meta$memory_gb` GB, `r meta$os`; R `r meta$r`, rustc `r meta$rustc`, data.table `r meta$packages$data.table`, collapse `r meta$packages$collapse`, dplyr `r meta$packages$dplyr`, DuckDB `r meta$packages$duckdb`. The numbers describe that machine; `just bench-tables` reproduces them on another.
+This chapter measures R8's table functions on a raven (filters, selections, sorts, binds, computed columns, summaries, sets, renames, and joins), a table's use by R's own functions, and ALTREP inputs, beside the same work in base R and data.table, and, for grouped summaries and joins, collapse, dplyr, and DuckDB. The measurements come from one run of the benchmark of table operations in the r8 repository, [`bench/tables/`](https://github.com/rtemis-org/r8/tree/`r meta$bench_commit`/bench/tables), of R8 `r meta$packages$R8` built from that commit: `r meta$machine`, `r meta$memory_gb` GB, `r meta$os`; R `r meta$r`, rustc `r meta$rustc`, data.table `r meta$packages$data.table`, collapse `r meta$packages$collapse`, dplyr `r meta$packages$dplyr`, DuckDB `r meta$packages$duckdb`. The numbers describe that machine; `just bench-tables` reproduces them on another.
 
 ```{r}
 #| echo: false
@@ -626,6 +626,94 @@ knitr::kable(do.call(rbind, lapply(tid, function(id) {
   cells <- vapply(of, function(n) shown(m(id, variants[[n]][[1L]], variants[[n]][[2L]], kind = "tuner", rows = 200, columns = 4L, groups = 20), list(us, 1e6)), "")
   data.frame(Operation = label_of(id), t(cells), check.names = FALSE)
 })), align = "lrrrr")
+```
+
+```{r}
+#| echo: false
+#| results: asis
+joins <- d[d$kind == "join" & d$rows >= 1e3, ]
+has_joins <- nrow(joins) > 0L
+if (has_joins) {
+  JR <- max(joins$rows)
+  shapes <- intersect(
+    c("match100", "match50", "match0", "sorted", "repeat10", "skew", "ylarge", "text"),
+    unique(joins$key[joins$rows == JR])
+  )
+  shape_text <- c(
+    match100 = "every row of x matches one row",
+    match50 = "half of the rows of x match",
+    match0 = "no row of x matches",
+    sorted = "every row matches, x sorted by its key",
+    repeat10 = "each key of y 10 times",
+    skew = "keys of y repeated with a skew",
+    ylarge = "y of 10 times the rows of x",
+    text = "keys of texts"
+  )
+  join_of <- names(variants)[vapply(names(variants), function(n) any(joins$system == variants[[n]][[1L]] & joins$threads == variants[[n]][[2L]] & joins$rows == JR), NA)]
+  join_table <- function(id, metric = "time") {
+    do.call(rbind, lapply(shapes, function(k) {
+      cells <- vapply(join_of, function(n) {
+        v <- m(id, variants[[n]][[1L]], variants[[n]][[2L]], metric = metric, kind = "join", rows = JR, columns = 0L, key = k)
+        if (metric == "time") shown(v) else mib(v)
+      }, "")
+      data.frame(Keys = shape_text[[k]], t(cells), check.names = FALSE)
+    }))
+  }
+  cat("## Joins\n\n")
+  cat(
+    "A join of a table `x` of ", rows_text(JR), " rows (visits: a key `k`, a double, and an integer) to a table `y` (patients: the key, a double, and an integer) by `k`, of `bench/tables/joins.R`. `y` holds a tenth of the rows of `x`, each key once, unless the shape of the keys says otherwise: each key repeated 10 times, or with a skew, so that the result has 10 times the rows of `x`; or `y` of 10 times the rows of `x`. The keys of `x` are drawn at random from those of `y`. R8, collapse, and dplyr check the relationship of the call (`relationship = \"many_to_one\"`, or `\"many_to_many\"` where the keys of `y` repeat); base R, data.table, and DuckDB check none. Base R's `merge()` runs where the result has fewer than 10^7^ rows. @tbl-join-left and @tbl-join-inner give the median times, and @tbl-join-memory the peak memory of the left join.\n\n",
+    sep = ""
+  )
+}
+```
+
+```{r}
+#| echo: false
+#| eval: !expr has_joins
+#| label: tbl-join-left
+#| tbl-cap: "A left join, by the shape of the keys and system. Median times; lower is less time."
+knitr::kable(join_table("join_left"), align = paste0("l", strrep("r", length(join_of))))
+```
+
+```{r}
+#| echo: false
+#| eval: !expr has_joins
+#| label: tbl-join-inner
+#| tbl-cap: "An inner join, by the shape of the keys and system. Median times; lower is less time."
+knitr::kable(join_table("join_inner"), align = paste0("l", strrep("r", length(join_of))))
+```
+
+```{r}
+#| echo: false
+#| eval: !expr has_joins
+#| label: tbl-join-memory
+#| tbl-cap: "A left join, by the shape of the keys and system: the most resident memory of the process during the run beyond its resident memory at the run's start. Median of the runs; lower is less memory."
+knitr::kable(join_table("join_left", "rss_peak"), align = paste0("l", strrep("r", length(join_of))))
+```
+
+```{r}
+#| echo: false
+#| results: asis
+if (has_joins) {
+  cat(
+    "data.table's `merge()` of the same tables, every row of `x` matching one row, takes ",
+    shown(m("join_left_merge", "data.table", "1", kind = "join", rows = JR, columns = 0L, key = "match100")),
+    " on one thread, and its join `y[x, on = \"k\"]` ",
+    shown(m("join_left", "data.table", "1", kind = "join", rows = JR, columns = 0L, key = "match100")),
+    ". A left join of 10 rows to 5 takes R8 ",
+    shown(m("join_left", "R8", "1", kind = "join", rows = 10, columns = 0L, key = "match100"), list(us, 1e6)),
+    " a call, base R ",
+    shown(m("join_left", "base R", "1", kind = "join", rows = 10, columns = 0L, key = "match100"), list(us, 1e6)),
+    ", data.table ",
+    shown(m("join_left", "data.table", "1", kind = "join", rows = 10, columns = 0L, key = "match100"), list(us, 1e6)),
+    ", and collapse ",
+    shown(m("join_left", "collapse", "1", kind = "join", rows = 10, columns = 0L, key = "match100"), list(us, 1e6)),
+    ".\n\n",
+    sep = ""
+  )
+  code_tabs(ids_of("join"))
+  cat("\n\n")
+}
 ```
 
 ```{r}

@@ -770,6 +770,140 @@
                       "additionalProperties": {
                         "type": "array"
                       }
+                    },
+                    "dry_run": {
+                      "description": "The description of the result that the dry run of the call gives.",
+                      "type": "object",
+                      "required": [
+                        "rows_after",
+                        "columns",
+                        "by_default",
+                        "x_unmatched",
+                        "x_several",
+                        "y_unmatched",
+                        "y_several",
+                        "relationship_found",
+                        "keeps_type"
+                      ],
+                      "additionalProperties": false,
+                      "properties": {
+                        "rows_after": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "columns": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "required": [
+                              "table",
+                              "column",
+                              "to",
+                              "change",
+                              "type",
+                              "type_to"
+                            ],
+                            "additionalProperties": false,
+                            "properties": {
+                              "table": {
+                                "enum": [
+                                  "x",
+                                  "y"
+                                ]
+                              },
+                              "column": {
+                                "type": "string"
+                              },
+                              "to": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "change": {
+                                "enum": [
+                                  "kept",
+                                  "renamed",
+                                  "retyped",
+                                  "merged",
+                                  "dropped"
+                                ]
+                              },
+                              "type": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "type_to": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              }
+                            }
+                          }
+                        },
+                        "by_default": {
+                          "type": "boolean"
+                        },
+                        "x_unmatched": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "x_several": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "y_unmatched": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "y_several": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "relationship_found": {
+                          "enum": [
+                            "one_to_one",
+                            "many_to_one",
+                            "one_to_many",
+                            "many_to_many"
+                          ]
+                        },
+                        "keeps_type": {
+                          "type": "boolean"
+                        }
+                      }
+                    },
+                    "plan": {
+                      "description": "The plan of the call (`explain()`), as the op `plan` gives it: the plan record, its headline, and its Mermaid flowchart, compared exactly.",
+                      "type": "object",
+                      "required": [
+                        "plan",
+                        "headline",
+                        "mermaid"
+                      ],
+                      "additionalProperties": false,
+                      "properties": {
+                        "plan": {
+                          "type": "object",
+                          "required": [
+                            "nodes"
+                          ],
+                          "properties": {
+                            "nodes": {
+                              "type": "array"
+                            }
+                          }
+                        },
+                        "headline": {
+                          "type": "string"
+                        },
+                        "mermaid": {
+                          "type": "string"
+                        }
+                      }
                     }
                   }
                 },

@@ -7,13 +7,15 @@
 # in a fresh `Rscript --vanilla`, and writes <out>.tables.jsonl and
 # <out>.tables.meta.json. Arguments are `key=value` pairs: `library`, `out`,
 # `label`, and, each comma-separated, `sizes` (1e4,1e6), `columns`
-# (2,50), `missing` (0,1), `threads` (1,default), and `kinds` (table, small,
-# altrep, summaries); `rounds` (10) and `memory_rounds` (3). "small" is the
-# call on a table of 10 rows, 10,000 calls of R8 a run, at each width and
-# thread setting, without missing cells. "altrep" runs the scenarios of the
-# ALTREP inputs on ALTREP vectors and on ordinary vectors of the same values.
-# "summaries" runs the grid of bench/summarize.R (summaries.R), whose sizes
-# `sizes` does not change. The argument `peers` runs the tier `peers` of
+# (2,50), `missing` (0,1), `threads` (1,default), `kinds` (table, small,
+# altrep, summaries, joins), and `shapes` (the shapes of joins, all of
+# `JOIN_SHAPES` in matrix.R); `rounds` (10) and `memory_rounds` (3). "small"
+# is the call on a table of 10 rows, 10,000 calls of R8 a run, at each width
+# and thread setting, without missing cells. "altrep" runs the scenarios of
+# the ALTREP inputs on ALTREP vectors and on ordinary vectors of the same
+# values. "summaries" runs the grid of bench/summarize.R (summaries.R), whose
+# sizes `sizes` does not change. "joins" runs the joins of joins.R, of each
+# shape at each size, and the call on a table of 10 rows. The argument `peers` runs the tier `peers` of
 # matrix.R (`peers_configs()`). The argument `quick` runs the tier `quick` of
 # matrix.R (`quick_configs()`) in place of the matrix. Base R, dplyr, and collapse run in the processes
 # of one thread alone: their code runs on one thread in both settings
@@ -56,7 +58,8 @@ configs <- if (quick) {
     columns = as.integer(list_arg("columns", "2,50")),
     missing = list_arg("missing", "0,1"),
     threads = list_arg("threads", "1,default"),
-    kinds = list_arg("kinds", "table,small,altrep,summaries")
+    kinds = list_arg("kinds", "table,small,altrep,summaries,joins"),
+    shapes = list_arg("shapes", paste(JOIN_SHAPES, collapse = ","))
   )
 }
 # An argument `rounds` replaces the rounds of every configuration.

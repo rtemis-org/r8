@@ -14,7 +14,9 @@
 # about 1 microsecond of a map of 50 at the size of rtemis's tuner. `depth`, the
 # table functions of R8 entered; `start`, the seconds of `r8_clock()` at the
 # first's entry; `call`, its call; `label`, the label of its map; `pending`, the
-# plan that its run left; and `plans`, the plans that r8bench() collects.
+# plan that its run left; `plans`, the plans that r8bench() collects; and
+# `ends`, the seconds of `r8_clock()` at the end of each, by which r8bench()
+# orders them with the plans of the binding's collector.
 .r8_watch <- new.env(parent = emptyenv())
 
 
@@ -62,7 +64,9 @@ collecting <- function() {
 #'
 #' A table function of R8 calls it on entry, and `watch_leave()` on exit: the
 #' first that it enters is the call watched, at depth 1, whose start and call
-#' it records; a table function that another calls runs as it would.
+#' it records; a table function that another calls runs as it would. While
+#' r8bench() collects, each entry marks the binding's collector
+#' (`r8_bench_mark()`), so that a join that the call runs records no plan.
 #'
 #' @return Logical: Whether a call is watched, so that the caller leaves.
 #'
@@ -74,6 +78,9 @@ watch_enter <- function() {
   }
   depth <- (.r8_watch[["depth"]] %||% 0L) + 1L
   .r8_watch[["depth"]] <- depth
+  if (!is.null(.r8_watch[["collecting"]])) {
+    r8_bench_mark(TRUE)
+  }
   if (depth == 1L) {
     .r8_watch[["start"]] <- r8_clock()
     .r8_watch[["call"]] <- table_call()
@@ -100,6 +107,9 @@ watch_leave <- function() {
   }
   if (identical(.r8_watch[["depth"]], 1L)) {
     watch_finish("failed")
+  }
+  if (!is.null(.r8_watch[["collecting"]])) {
+    r8_bench_mark(FALSE)
   }
   .r8_watch[["depth"]] <- (.r8_watch[["depth"]] %||% 1L) - 1L
   invisible(NULL)
@@ -282,6 +292,7 @@ watch_finish <- function(status) {
   plan <- plan_of(nodes, .r8_watch[["call"]], pending[["functions"]])
   if (isTRUE(.r8_watch[["collecting"]])) {
     .r8_watch[["plans"]] <- c(.r8_watch[["plans"]], list(plan))
+    .r8_watch[["ends"]] <- c(.r8_watch[["ends"]], start + now)
   }
   plan
 } # /R8::watch_finish

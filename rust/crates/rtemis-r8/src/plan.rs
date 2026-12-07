@@ -24,7 +24,7 @@ use crate::rules::TypeLookup;
 use crate::rules::calc::Planned;
 
 /// The format of the plan record.
-pub const FORMAT: u32 = 2;
+pub const FORMAT: u32 = 3;
 
 /// The status of a node: `pending` before it starts, `running`, and
 /// `completed`, `failed`, or `aborted` at its end.
@@ -105,9 +105,22 @@ pub struct Meta {
     /// The key columns of the groups.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub keys: Vec<String>,
-    /// The rows of the table.
+    /// The rows of the table: of `x`, for a join.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub rows: Option<u64>,
+    /// The rows of `y`, for a join.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rows_y: Option<u64>,
+    /// The rows of the result, for a join.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rows_after: Option<u64>,
+    /// The rows of `x` that match no row of `y`, for a join.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub unmatched: Option<u64>,
+    /// How a join finds the rows of `y` by key: `direct`, `hash`, or `empty`
+    /// (`table::join`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub index: Option<String>,
     /// The columns that the call computes.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub columns: Option<u64>,
@@ -230,12 +243,12 @@ fn language(in_rust: bool, host: &str) -> &str {
 
 /// The nodes of a plan, numbered as they are added; every stage is a child of
 /// the call's node.
-struct Builder {
-    nodes: Vec<Node>,
+pub(crate) struct Builder {
+    pub(crate) nodes: Vec<Node>,
 }
 
 impl Builder {
-    fn new(function: &str, label: &str, meta: Meta) -> Builder {
+    pub(crate) fn new(function: &str, label: &str, meta: Meta) -> Builder {
         Builder {
             nodes: vec![Node {
                 node_id: "s1".into(),
@@ -251,7 +264,7 @@ impl Builder {
     }
 
     /// Adds a stage of `kind`, run in `engine`, and gives its ID.
-    fn stage(
+    pub(crate) fn stage(
         &mut self,
         kind: &str,
         label: String,
@@ -316,7 +329,7 @@ pub(crate) struct StageIndex {
 }
 
 /// The place among a plan's nodes of the stage of ID `id`, `s<n>`.
-fn place_of(id: &str) -> usize {
+pub(crate) fn place_of(id: &str) -> usize {
     id[1..].parse::<usize>().map_or(0, |n| n - 1)
 }
 
@@ -649,6 +662,22 @@ pub fn headline(plan: &Plan, host: &str) -> String {
         return String::new();
     };
     let m = &root.meta;
+    if let (Some(x), Some(y), Some(after)) = (m.rows, m.rows_y, m.rows_after) {
+        // A join: `r8join(): left join by id, 5 rows of x and 4 of y, 5 rows
+        // after, in Rust`.
+        return format!(
+            "{}(): {}, {} of x and {y} of y, {} after, {}",
+            crate::problem::function_as(&root.kind, host),
+            root.label,
+            pluralize(x, "row", "rows"),
+            pluralize(after, "row", "rows"),
+            Place {
+                path: Path::Rust,
+                bodies: Vec::new(),
+            }
+            .text(host)
+        );
+    }
     let place = Place {
         path: if m.path.as_deref() == Some("host") {
             Path::Host
@@ -695,6 +724,13 @@ fn stage_text(n: &Node) -> String {
             .aggregates
             .map(|a| pluralize(a, "aggregate", "aggregates")),
         "call" => m.calls.map(|c| pluralize(c, "call", "calls")),
+        "encode" => m
+            .rows
+            .zip(m.rows_y)
+            .map(|(x, y)| format!("{} of x and {y} of y", pluralize(x, "row", "rows"))),
+        "match" => m.index.as_ref().map(|i| format!("{i} index")),
+        "pair" => m.rows_after.map(|r| pluralize(r, "row", "rows")),
+        "gather" => m.columns.map(|c| pluralize(c, "column", "columns")),
         _ => None,
     };
     if let Some(c) = count {

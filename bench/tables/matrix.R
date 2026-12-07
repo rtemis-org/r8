@@ -11,17 +11,29 @@
 # default threads run these alone.
 THREADED <- c("R8", "data.table", "DuckDB")
 
+# The shapes of the keys of a join (joins.R).
+JOIN_SHAPES <- c("match100", "match50", "match0", "sorted", "repeat10", "skew", "ylarge", "text")
+
+# The rows of a left join of `n` rows in a shape: 10 n where the keys of `y`
+# repeat, and n otherwise.
+join_result_rows <- function(n, shape) if (shape %in% c("repeat10", "skew")) 10 * n else n
+
 # The configurations of the full tier: the kinds `table`, `altrep`, and
 # `materialized` at `sizes` rows, 10^4 and 10^6 by default, and 10^7 where
-# `sizes` names it; the call on a table of 10 rows; and the summaries, whose
+# `sizes` names it; the call on a table of 10 rows; the summaries, whose
 # grid runs 10^7 rows for an integer key of 10^5 and 10^6 groups alone, so
-# that each group holds several rows, and 10^6 rows for the rest.
+# that each group holds several rows, and 10^6 rows for the rest; and the
+# joins (kind `join`), of each of `shapes` at `sizes` rows, and the call on a
+# table of 10 rows. Base R's merge() runs where the result has fewer than 10^7
+# rows: one call of a left join of 10^6 rows whose keys repeat 10 times took
+# 9.9 s (r8 bacc57e, 2026-12-07).
 bench_configs <- function(
   sizes = c(1e4, 1e6),
   columns = c(2L, 50L),
   missing = c("0", "1"),
   threads = c("1", "default"),
-  kinds = c("table", "small", "altrep", "summaries")
+  kinds = c("table", "small", "altrep", "summaries", "joins"),
+  shapes = JOIN_SHAPES
 ) {
   out <- list()
   add <- function(...) out[[length(out) + 1L]] <<- list(...)
@@ -53,6 +65,23 @@ bench_configs <- function(
           systems = systems_of(t, c("R8", "base R", "data.table"))
         )
       }
+    }
+  }
+  if ("joins" %in% kinds) {
+    all <- c("R8", "base R", "data.table", "collapse", "dplyr", "DuckDB")
+    for (t in threads) {
+      add(
+        kind = "join", rows = 10, columns = NA, missing = "0", key = "match100", threads = t,
+        calls = 10000L, passes = "time",
+        systems = systems_of(t, c("R8", "base R", "data.table", "collapse"))
+      )
+    }
+    for (n in sort(sizes)) for (shape in shapes) for (t in threads) {
+      add(
+        kind = "join", rows = n, columns = NA, missing = "0", key = shape, threads = t,
+        calls = 0L, passes = c("time", "memory"),
+        systems = systems_of(t, if (join_result_rows(n, shape) >= 1e7) setdiff(all, "base R") else all)
+      )
     }
   }
   if ("summaries" %in% kinds) {

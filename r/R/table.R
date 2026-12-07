@@ -1488,6 +1488,8 @@ select_names <- function(
 # R8's namespace (`declare_own()`): by the function's name in R8's namespace,
 # its name in the IR, its description, and its return type, an expression
 # evaluated at load. A function whose body is `rust()` has its body in Rust.
+# `dry_run` and `explain` are the bodies of its companions (`companion()`),
+# which r8dry_run() and r8explain() call in place of the function.
 OWN_FUNCTIONS <- list(
   select_names = list(
     name = "select_names",
@@ -1502,18 +1504,54 @@ OWN_FUNCTIONS <- list(
   r8join = list(
     name = "join",
     description = "The rows of two tables whose keys are equal, paired.",
-    return_type = quote(type_dyn(Table))
+    return_type = quote(type_dyn(Table)),
+    dry_run = quote(dry_run_join(table_result(
+      r8_table_join_dry_run(
+        x,
+        y,
+        by,
+        by_y,
+        how,
+        relationship,
+        must_match,
+        suffix_y,
+        threads_of(n_threads)
+      ),
+      x
+    ))),
+    explain = quote(signal_explained(
+      r8_table_join_plan(
+        x,
+        y,
+        by,
+        by_y,
+        how,
+        relationship,
+        must_match,
+        suffix_y,
+        threads_of(n_threads)
+      ),
+      x
+    ))
   )
 )
+
+
+# %% .r8_companions ----
+# The companions of R8's typed functions, by the function's name in R8's
+# namespace: `fn`, the function; `dry_run` and `explain`, its companions, or
+# `NULL`. `declare_own()` fills it at load.
+.r8_companions <- new.env(parent = emptyenv())
 
 
 # %% declare_own ----
 #' Declare R8's own typed functions
 #'
 #' Replaces each function of `OWN_FUNCTIONS` in R8's namespace with the typed
-#' function that [new_function()] declares of it, and registers the bodies in
-#' Rust of those whose body is `rust()` (`r8_register_own()`), which refuses a
-#' body whose parameters differ from its function's.
+#' function that [new_function()] declares of it, registers the bodies in Rust
+#' of those whose body is `rust()` (`r8_register_own()`), which refuses a body
+#' whose parameters differ from its function's, and keeps the companions of
+#' each in `.r8_companions`.
 #'
 #' @param ns Environment: R8's namespace, before it is locked.
 #'
@@ -1532,6 +1570,15 @@ declare_own <- function(ns) {
       description = row[["description"]]
     )
     assign(export, f, envir = ns)
+    if (!is.null(row[["dry_run"]]) || !is.null(row[["explain"]])) {
+      .r8_companions[[export]] <- list(
+        fn = f,
+        dry_run = if (!is.null(row[["dry_run"]])) {
+          companion(f, row[["dry_run"]])
+        },
+        explain = if (!is.null(row[["explain"]])) companion(f, row[["explain"]])
+      )
+    }
     if (identical(attr(f, "r8_body"), "rust")) {
       declared <- c(declared, attr(f, "r8_function"))
     }
@@ -1539,6 +1586,68 @@ declare_own <- function(ns) {
   r8_register_own(declared)
   invisible(NULL)
 } # /R8::declare_own
+
+
+# %% companion ----
+#' The companion of a typed function
+#'
+#' The closure of the formals of `f`, its refusal of the entries of `...`, its
+#' check of the arguments (the C routine `check`), and `body` in place of the
+#' body of `f`. r8dry_run() and r8explain() call a function's companion in place
+#' of the function, so that the call's checks run and the function's body holds
+#' no test of a dry run, an explanation, or a benchmark.
+#'
+#' @param f An `r8_function` whose body is R code with a check of its
+#'   arguments.
+#' @param body Call: The companion's body, over the parameters of `f`.
+#'
+#' @return Function.
+#'
+#' @keywords internal
+#' @noRd
+companion <- function(f, body) {
+  is_check <- function(e) {
+    is.call(e) &&
+      identical(e[[1L]], quote(.Call)) &&
+      is.call(e[[2L]]) &&
+      identical(e[[2L]][[3L]], as.name(".r8_c_check"))
+  }
+  # The body of `f` is `{ check; body }`, under the refusal of `...` where
+  # `f` has one (`make_function()`).
+  replaced <- function(e) {
+    if (is_check(e[[2L]])) {
+      e[[3L]] <- body
+      return(e)
+    }
+    e[[length(e)]] <- replaced(e[[length(e)]])
+    e
+  }
+  as.function(
+    c(formals(f), replaced(base::body(f))),
+    envir = environment(f)
+  )
+} # /R8::companion
+
+
+# %% companion_of ----
+#' The companion of a function, for r8dry_run() and r8explain()
+#'
+#' @param fn Function: The function called.
+#' @param which Character \{"dry_run", "explain"\}: The companion.
+#'
+#' @return The companion, or `NULL` for a function without one.
+#'
+#' @keywords internal
+#' @noRd
+companion_of <- function(fn, which) {
+  for (name in names(.r8_companions)) {
+    entry <- .r8_companions[[name]]
+    if (identical(entry[["fn"]], fn)) {
+      return(entry[[which]])
+    }
+  }
+  NULL
+} # /R8::companion_of
 
 
 # %% [<-.r8_table ----

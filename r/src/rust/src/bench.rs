@@ -1,15 +1,39 @@
 //! The probes of `r8bench()`, over `rtemis_r8::resources`: the CPU time and
 //! the memory of R's process, a thread that samples its memory, the cores
-//! that it may use, and the line that the core words for a benchmark.
+//! that it may use, and the line that the core words for a benchmark; and the
+//! collector of the plans of the calls that a benchmark runs.
+//!
+//! The collector holds a flag, [`r8_collecting`], a stack of the calls open,
+//! and the plans of the calls that ended. R8's C code reads the flag at the
+//! check of a call of a typed function (the routine `check`) and at the check
+//! of its result (`value`), and the binding of a table function at its call;
+//! a call that no benchmark watches pays these reads alone. While the flag
+//! holds, the check of a call of `R8::join` opens its record, which holds
+//! the call's frame, its call, and its start; the binding runs the core
+//! traced and records the plan with the times of `check`, the core's stages,
+//! and `gather`; and the check of the result stamps `assemble` and ends the
+//! record. The binding ends the record of a call that the core refuses, with
+//! the plan of the refusal. A join that starts while a call is open, a join's
+//! or a map's (`r8_bench_mark()`), records nothing. A record whose frame has
+//! left the stack ends `failed` at the next record's opening and at the
+//! benchmark's end; one whose core did not run leaves no plan.
 //!
 //! spec: R8/raven#benchmarks
 
+use std::cell::RefCell;
+use std::sync::atomic::{AtomicI32, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
+use extendr_api::SEXP;
 use extendr_api::prelude::*;
+use extendr_ffi::{
+    CAR, CDR, R_NilValue, R_tryEvalSilent, Rf_install, Rf_lang1, Rf_protect, Rf_unprotect,
+};
 use rtemis_r8::message::{Engine, bench_result_text};
+use rtemis_r8::plan::{Plan, Status};
 use rtemis_r8::resources::{Sampler, cores_available, usage};
+use rtemis_r8::table::join::plan::{finish, stamp};
 
 /// A count of bytes as a double, `NA` where the system gives none.
 fn bytes(n: Option<u64>) -> Rfloat {
@@ -43,8 +67,306 @@ fn r8_usage() -> List {
 /// @noRd
 #[extendr]
 fn r8_clock() -> f64 {
+    clock()
+}
+
+/// The first read of the clock in the process.
+fn origin() -> Instant {
     static ORIGIN: OnceLock<Instant> = OnceLock::new();
-    ORIGIN.get_or_init(Instant::now).elapsed().as_secs_f64()
+    *ORIGIN.get_or_init(Instant::now)
+}
+
+/// Seconds on the clock of [`r8_clock()`].
+pub(crate) fn clock() -> f64 {
+    origin().elapsed().as_secs_f64()
+}
+
+/// The instant `t` as seconds on the clock of [`r8_clock()`].
+pub(crate) fn secs(t: Instant) -> f64 {
+    t.saturating_duration_since(origin()).as_secs_f64()
+}
+
+/// Whether `r8bench()` collects the plans of the calls that its expression
+/// runs: 1 while it runs, 0 otherwise. R8's C code reads it as an `int`.
+#[allow(non_upper_case_globals)]
+#[unsafe(no_mangle)]
+pub static r8_collecting: AtomicI32 = AtomicI32::new(0);
+
+/// A call open on the collector's stack.
+enum Open {
+    /// A map's call, which R marks (`r8_bench_mark()`).
+    Marker,
+    /// A join's record.
+    Join(Record),
+}
+
+/// The record of a call of a join.
+struct Record {
+    /// The call's frame, protected while the record is open.
+    env: Robj,
+    /// The call, as `sys.call()` gives it in the frame.
+    call: Robj,
+    /// The call's start, seconds on the clock.
+    start: f64,
+    /// The plan of the run, once the core has run, with the end of `gather`,
+    /// seconds from the call's start.
+    run: Option<(Plan, f64)>,
+}
+
+/// The plan of a call that ended.
+struct Done {
+    /// The call's end, seconds on the clock.
+    end: f64,
+    /// The call.
+    call: Robj,
+    /// Its plan.
+    plan: Plan,
+}
+
+thread_local! {
+    static OPEN: RefCell<Vec<Open>> = const { RefCell::new(Vec::new()) };
+    static DONE: RefCell<Vec<Done>> = const { RefCell::new(Vec::new()) };
+}
+
+impl Record {
+    /// The plan of a call whose frame left the stack before its result: the
+    /// times of the run, the call `failed` at the end of `gather`; `None`
+    /// where the core did not run.
+    fn failed(self) -> Option<Done> {
+        let (mut plan, gathered) = self.run?;
+        finish(&mut plan, Status::Failed, gathered);
+        Some(Done {
+            end: self.start + gathered,
+            call: self.call,
+            plan,
+        })
+    }
+}
+
+/// The value of the function named `fun` called with no argument in the
+/// frame `env`, or `NULL` for an error, which does not jump.
+///
+/// # Safety
+///
+/// `fun` names a function of base R, and `env` is an environment.
+unsafe fn eval_in(fun: &std::ffi::CStr, env: SEXP) -> Robj {
+    unsafe {
+        let call = Rf_protect(Rf_lang1(Rf_install(fun.as_ptr())));
+        let mut failed = 0;
+        let value = R_tryEvalSilent(call, env, &mut failed);
+        let out = if failed == 0 {
+            Robj::from_sexp(value)
+        } else {
+            ().into()
+        };
+        Rf_unprotect(1);
+        out
+    }
+}
+
+/// Whether the frame `frame` is on the stack of the call whose frame is
+/// `env`, at or above it.
+///
+/// # Safety
+///
+/// `env` is the frame of a call on the stack.
+unsafe fn on_stack(frame: SEXP, env: SEXP) -> bool {
+    unsafe {
+        let frames = eval_in(c"sys.frames", env);
+        let mut p = frames.get();
+        while p != R_NilValue {
+            if CAR(p) == frame {
+                return true;
+            }
+            p = CDR(p);
+        }
+        false
+    }
+}
+
+/// Seconds on the clock of [`r8_clock()`], for R8's C code.
+#[unsafe(no_mangle)]
+pub extern "C" fn r8_bench_clock() -> f64 {
+    clock()
+}
+
+/// Opens the record of a call of a join whose frame is `env` and whose check
+/// started at `start`, seconds on the clock, once the check passes. A record
+/// on the stack whose frame has left it ends `failed`; a call that starts
+/// while another is open records nothing.
+///
+/// # Safety
+///
+/// `env` is the frame of the call, on the stack.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn r8_bench_open(env: SEXP, start: f64) {
+    let nested = OPEN.with(|o| {
+        let mut o = o.borrow_mut();
+        while let Some(Open::Join(r)) = o.last() {
+            if unsafe { on_stack(r.env.get(), env) } {
+                break;
+            }
+            if let Some(Open::Join(r)) = o.pop()
+                && let Some(done) = r.failed()
+            {
+                DONE.with(|d| d.borrow_mut().push(done));
+            }
+        }
+        !o.is_empty()
+    });
+    if nested {
+        return;
+    }
+    let record = Record {
+        env: unsafe { Robj::from_sexp(env) },
+        call: unsafe { eval_in(c"sys.call", env) },
+        start,
+        run: None,
+    };
+    OPEN.with(|o| o.borrow_mut().push(Open::Join(record)));
+}
+
+/// Ends the record of the call of a join whose frame is `env` at the check
+/// of its result: `assemble` from the end of `gather` to the close, and the
+/// call `completed`.
+///
+/// # Safety
+///
+/// `env` is an environment.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn r8_bench_close(env: SEXP) {
+    let record = OPEN.with(|o| {
+        let mut o = o.borrow_mut();
+        match o.last() {
+            Some(Open::Join(r)) if unsafe { r.env.get() } == env => match o.pop() {
+                Some(Open::Join(r)) => Some(r),
+                _ => None,
+            },
+            _ => None,
+        }
+    });
+    let Some(Record {
+        call,
+        start,
+        run: Some((mut plan, gathered)),
+        ..
+    }) = record
+    else {
+        return;
+    };
+    let now = clock() - start;
+    stamp(&mut plan, "assemble", gathered, now);
+    finish(&mut plan, Status::Completed, now);
+    DONE.with(|d| {
+        d.borrow_mut().push(Done {
+            end: start + now,
+            call,
+            plan,
+        })
+    });
+}
+
+/// The start of the record of the join that runs, seconds on the clock,
+/// where a benchmark collects and the top of the stack is a record whose
+/// core has not run.
+pub(crate) fn join_start() -> Option<f64> {
+    if r8_collecting.load(Ordering::Relaxed) == 0 {
+        return None;
+    }
+    OPEN.with(|o| match o.borrow().last() {
+        Some(Open::Join(r)) if r.run.is_none() => Some(r.start),
+        _ => None,
+    })
+}
+
+/// Records in the top record the plan of its run, `gathered` the end of
+/// `gather`, seconds from the call's start.
+pub(crate) fn join_ran(plan: Plan, gathered: f64) {
+    OPEN.with(|o| {
+        if let Some(Open::Join(r)) = o.borrow_mut().last_mut() {
+            r.run = Some((plan, gathered));
+        }
+    });
+}
+
+/// Ends the top record with the plan of the core's refusal, which ends at
+/// `end`, seconds from the call's start.
+pub(crate) fn join_failed(plan: Plan, end: f64) {
+    let record = OPEN.with(|o| {
+        let mut o = o.borrow_mut();
+        match o.last() {
+            Some(Open::Join(_)) => o.pop(),
+            _ => None,
+        }
+    });
+    if let Some(Open::Join(r)) = record {
+        DONE.with(|d| {
+            d.borrow_mut().push(Done {
+                end: r.start + end,
+                call: r.call,
+                plan,
+            })
+        });
+    }
+}
+
+/// Sets whether `r8bench()` collects plans.
+///
+/// @param on Logical.
+/// @return Logical: The setting before.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_bench_collect(on: bool) -> bool {
+    r8_collecting.swap(i32::from(on), Ordering::Relaxed) != 0
+}
+
+/// Marks the entry of a map's call on the collector's stack, or its exit,
+/// so that a join that the map runs records nothing.
+///
+/// @param enter Logical: `TRUE` at the entry, `FALSE` at the exit.
+/// @return `NULL`.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_bench_mark(enter: bool) {
+    OPEN.with(|o| {
+        let mut o = o.borrow_mut();
+        if enter {
+            o.push(Open::Marker);
+        } else {
+            while let Some(open) = o.pop() {
+                if matches!(open, Open::Marker) {
+                    break;
+                }
+            }
+        }
+    });
+}
+
+/// The plans of the calls that ended, in the order of their ends, and of the
+/// records open, which end `failed`; the collector holds none after.
+///
+/// @return List: For each call, a list of `end`, seconds on the clock,
+///   `call`, and `nodes`, its plan's nodes.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_bench_take() -> extendr_api::Result<List> {
+    let open = OPEN.with(|o| std::mem::take(&mut *o.borrow_mut()));
+    let mut done = DONE.with(|d| std::mem::take(&mut *d.borrow_mut()));
+    done.extend(open.into_iter().filter_map(|o| match o {
+        Open::Join(r) => r.failed(),
+        Open::Marker => None,
+    }));
+    done.sort_by(|a, b| a.end.total_cmp(&b.end));
+    let mut out = Vec::with_capacity(done.len());
+    for d in done {
+        let nodes = crate::irser::to_r(&d.plan.nodes)
+            .map_err(|e| extendr_api::Error::Other(e.to_string()))?;
+        out.push(list!(end = d.end, call = d.call, nodes = nodes));
+    }
+    Ok(List::from_values(out))
 }
 
 /// A sampler of the memory of R's process, which holds its thread.
@@ -125,4 +447,7 @@ extendr_module! {
     fn r8_sampler_stop;
     fn r8_cores_available;
     fn r8_bench_line;
+    fn r8_bench_collect;
+    fn r8_bench_mark;
+    fn r8_bench_take;
 }

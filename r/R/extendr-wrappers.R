@@ -70,6 +70,32 @@ r8_cores_available <- function() .Call(wrap__r8_cores_available)
 #' @noRd
 r8_bench_line <- function(wall, cpu, threads, peak, engine) .Call(wrap__r8_bench_line, wall, cpu, threads, peak, engine)
 
+#' Sets whether `r8bench()` collects plans.
+#'
+#' @param on Logical.
+#' @return Logical: The setting before.
+#' @keywords internal
+#' @noRd
+r8_bench_collect <- function(on) .Call(wrap__r8_bench_collect, on)
+
+#' Marks the entry of a map's call on the collector's stack, or its exit,
+#' so that a join that the map runs records nothing.
+#'
+#' @param enter Logical: `TRUE` at the entry, `FALSE` at the exit.
+#' @return `NULL`.
+#' @keywords internal
+#' @noRd
+r8_bench_mark <- function(enter) .Call(wrap__r8_bench_mark, enter)
+
+#' The plans of the calls that ended, in the order of their ends, and of the
+#' records open, which end `failed`; the collector holds none after.
+#'
+#' @return List: For each call, a list of `end`, seconds on the clock,
+#'   `call`, and `nodes`, its plan's nodes.
+#' @keywords internal
+#' @noRd
+r8_bench_take <- function() .Call(wrap__r8_bench_take)
+
 #' The text of a rule's expression in the syntax that rules are written in
 #' (`rtemis_r8::rules::text::text()`).
 #'
@@ -1910,6 +1936,39 @@ r8_text_hash <- function(text) .Call(wrap__r8_text_hash, text)
 #' @keywords internal
 #' @noRd
 r8_table_join <- function(x, y, by, by_y, how, relationship, must_match, suffix_y, threads) .Call(wrap__r8_table_join, x, y, by, by_y, how, relationship, must_match, suffix_y, threads)
+
+#' The description of the result of the join of the table values `x` and
+#' `y`, for `r8dry_run(r8join(...))`: the core reads and matches the keys and
+#' runs every check of the call, and gathers no cell
+#' (`rtemis_r8::table::join::dry_run()`). The dry run notes no message.
+#'
+#' @param x,y Values of tables.
+#' @param by,by_y,how,relationship,must_match,suffix_y,threads The arguments
+#'   of `r8_table_join()`.
+#' @return List: `rows`, `rows_after`, `rows_y`; `columns`, the columns of
+#'   `x` then those of `y`, as vectors `table`, `column`, `to`, `change`,
+#'   `type`, and `type_to`; `keys`, as vectors `x`, `y`, `type_x`, and
+#'   `type_y`; `by_default`; `x_unmatched`, `x_several`, `y_unmatched`, and
+#'   `y_several`; `relationship_found`; `result_type`, the qualified name of
+#'   the result's type; and `rules`, as vectors `table`, `position`, `id`, and
+#'   `kept`, in the order of each table's rules, `x`'s first. Counts are
+#'   doubles. Or an object of class `r8_refused`.
+#' @keywords internal
+#' @noRd
+r8_table_join_dry_run <- function(x, y, by, by_y, how, relationship, must_match, suffix_y, threads) .Call(wrap__r8_table_join_dry_run, x, y, by, by_y, how, relationship, must_match, suffix_y, threads)
+
+#' The plan of the join of the table values `x` and `y`, for
+#' `r8explain(r8join(...))`: the core reads and matches the keys and runs
+#' every check of the call, and gathers no cell
+#' (`rtemis_r8::table::join::explain()`). Every node is `pending`.
+#'
+#' @param x,y Values of tables.
+#' @param by,by_y,how,relationship,must_match,suffix_y,threads The arguments
+#'   of `r8_table_join()`.
+#' @return A list of `nodes`, or an object of class `r8_refused`.
+#' @keywords internal
+#' @noRd
+r8_table_join_plan <- function(x, y, by, by_y, how, relationship, must_match, suffix_y, threads) .Call(wrap__r8_table_join_plan, x, y, by, by_y, how, relationship, must_match, suffix_y, threads)
 
 #' The IR parameters of a generic or trait method, from `params()`.
 #'

@@ -21,17 +21,25 @@
 //! order of `y`, and the rows that only `y` has last, in the order of `y`, for
 //! every kind of join and any number of threads.
 //!
+//! [`dry_run()`] describes the result, [`explain()`] gives the plan of the
+//! call ([`plan`]), and [`traced()`] the join with the times of its stages;
+//! each reads the keys and runs every check as [`join()`] does.
+//!
 //! spec: R8/joins#the-join
 
 pub mod default_keys;
+pub mod dry_run;
 mod encode;
 mod kernel;
+pub mod plan;
 mod refusal;
 mod result;
 pub mod types;
 
 pub use default_keys::DefaultKeys;
+pub use dry_run::{Change, ChangedColumn, JoinChanges, JoinKey};
 pub use kernel::NONE;
+pub use plan::{Clock, Lap, PlanCall, Stamps};
 pub use refusal::{Breach, Given, JoinRefusal, LISTED, MAX_ROWS, Unmatched};
 pub use result::{JoinedTable, fills, optional, union};
 
@@ -307,9 +315,94 @@ pub fn join<'a, A: Access<'a>>(
     y_def: &TableDef,
     call: &Join<'_>,
 ) -> Result<Joined, JoinRefusal> {
+    run(x, x_def, y, y_def, call, &mut (), |m, clock| {
+        joined(m, call, clock)
+    })
+}
+
+/// The dry run of the join that [`join()`] gives: the same keys, matches, and
+/// checks, which refuse as the join refuses, and the description of the
+/// result in place of its rows ([`JoinChanges`]). spec: R8/joins#the-dry-run
+pub fn dry_run<'a, A: Access<'a>>(
+    x: A,
+    x_def: &TableDef,
+    y: A,
+    y_def: &TableDef,
+    call: &Join<'_>,
+) -> Result<JoinChanges, JoinRefusal> {
+    run(x, x_def, y, y_def, call, &mut (), |m, _| {
+        dry_run::describe(m, (x, x_def), (y, y_def), call)
+    })
+}
+
+/// The plan of the join that [`join()`] gives, every node `pending`: the
+/// same keys, matches, and checks, which refuse as the join refuses, and the
+/// stages of the call with the facts of the data ([`plan`]).
+/// spec: R8/joins#the-plan
+pub fn explain<'a, A: Access<'a>>(
+    x: A,
+    x_def: &TableDef,
+    y: A,
+    y_def: &TableDef,
+    call: &Join<'_>,
+    info: &PlanCall<'_>,
+) -> Result<crate::plan::Plan, JoinRefusal> {
+    run(x, x_def, y, y_def, call, &mut (), |m, _| {
+        plan::plan_of(&plan::Facts::of(&m, call), call, info)
+    })
+}
+
+/// A traced run of a join: the result or the refusal that [`join()`] gives,
+/// the plan of a result, every node `pending`, and the times of the stages of
+/// the core.
+#[derive(Debug)]
+pub struct Traced {
+    /// The result and its plan, or the refusal.
+    pub result: Result<(Joined, crate::plan::Plan), JoinRefusal>,
+    /// The times of the stages of the core; [`plan::failed_plan()`] reads
+    /// them for a refusal, and [`plan::stamp_core()`] records them.
+    pub stamps: Stamps,
+}
+
+/// The join that [`join()`] gives, with the times of its stages, for a
+/// collector of plans. spec: R8/joins#the-plan
+pub fn traced<'a, A: Access<'a>>(
+    x: A,
+    x_def: &TableDef,
+    y: A,
+    y_def: &TableDef,
+    call: &Join<'_>,
+    info: &PlanCall<'_>,
+) -> Traced {
+    let mut stamps = Stamps::now();
+    let out = run(x, x_def, y, y_def, call, &mut stamps, |m, clock| {
+        let facts = plan::Facts::of(&m, call);
+        (joined(m, call, clock), facts)
+    });
+    stamps.left = Some(std::time::Instant::now());
+    Traced {
+        result: out.map(|(j, facts)| (j, plan::plan_of(&facts, call, info))),
+        stamps,
+    }
+}
+
+/// The join of `call` up to its rows ([`join_by()`]), by the keys of `by` or
+/// by the names that both tables share, and then `finish`, which gives the
+/// rows, the description of the result, or its plan. `clock` records the end
+/// of each stage ([`plan::Clock`]).
+fn run<'a, A: Access<'a>, C: Clock, R>(
+    x: A,
+    x_def: &TableDef,
+    y: A,
+    y_def: &TableDef,
+    call: &Join<'_>,
+    clock: &mut C,
+    finish: impl FnOnce(Matched<'_, 'a, A>, &mut C) -> R,
+) -> Result<R, JoinRefusal> {
     arguments(call)?;
+    clock.lap(Lap::Checked);
     if let Some(by) = call.by {
-        return join_by(x, x_def, y, y_def, call, by, None);
+        return join_by(x, x_def, y, y_def, call, by, None, clock, finish);
     }
     let names = |t: A, def: &TableDef, side: Side| {
         key_columns(t, def, &[])
@@ -322,10 +415,42 @@ pub fn join<'a, A: Access<'a>>(
         return Err(JoinRefusal::ByNone { x: xn, y: yn });
     }
     let by: Vec<&str> = shared.iter().map(String::as_str).collect();
-    join_by(x, x_def, y, y_def, call, &by, Some(&shared)).map_err(|e| JoinRefusal::SharedKeys {
-        keys: shared.clone(),
-        refusal: Box::new(e),
+    join_by(x, x_def, y, y_def, call, &by, Some(&shared), clock, finish).map_err(|e| {
+        JoinRefusal::SharedKeys {
+            keys: shared.clone(),
+            refusal: Box::new(e),
+        }
     })
+}
+
+/// A join up to its rows: the key columns of both tables, the matches of the
+/// rows of `x`, their counts, every check of the call passed, the number of
+/// rows of the result, and its columns, type, metadata, and rules.
+/// [`joined()`] gives the rows from it, [`dry_run::describe()`] the
+/// description of the result, and [`plan::Facts::of()`] the facts of its plan.
+pub(super) struct Matched<'m, 'a, A: Access<'a>> {
+    /// The key columns of `x`.
+    pub xs: &'m KeyColumns<'a, A>,
+    /// The key columns of `y`.
+    pub ys: &'m KeyColumns<'a, A>,
+    /// What each row of `x` matches.
+    pub m: &'m kernel::Matches<'m>,
+    /// The counts of the matches of the rows of `x`.
+    pub counts: kernel::Counts,
+    /// The keys of `y` that rows of `x` match, where a check or the kind of
+    /// join reads them.
+    pub hits: Option<kernel::Hits>,
+    /// The rows of `y` that match no row of `x`, where a right or a full join
+    /// gives them or `must_match` checks them; empty otherwise.
+    pub only_y: Vec<u32>,
+    /// The rows of the result.
+    pub rows: usize,
+    /// The columns of the result.
+    pub columns: Vec<JoinedColumn>,
+    /// The result's type, metadata, and rules.
+    pub table: JoinedTable,
+    /// The keys that a call without `by` took.
+    pub default_keys: Option<DefaultKeys>,
 }
 
 /// The names of `x` that `y` also holds, in the order of `x`: the keys of a
@@ -335,9 +460,10 @@ pub fn shared_names(x: &[String], y: &[String]) -> Vec<String> {
     x.iter().filter(|n| y.contains(n)).cloned().collect()
 }
 
-/// [`join()`] by the keys `by` of `x`, `shared` where they are the names that
-/// both tables share.
-fn join_by<'a, A: Access<'a>>(
+/// The join of `call` by the keys `by` of `x`, `shared` where they are the
+/// names that both tables share, up to its rows, and then `finish`.
+#[allow(clippy::too_many_arguments)]
+fn join_by<'a, A: Access<'a>, C: Clock, R>(
     x: A,
     x_def: &TableDef,
     y: A,
@@ -345,7 +471,9 @@ fn join_by<'a, A: Access<'a>>(
     call: &Join<'_>,
     by: &[&str],
     shared: Option<&[String]>,
-) -> Result<Joined, JoinRefusal> {
+    clock: &mut C,
+    finish: impl FnOnce(Matched<'_, 'a, A>, &mut C) -> R,
+) -> Result<R, JoinRefusal> {
     let given = Given {
         how: call.how,
         by_y: call.by_y.is_some(),
@@ -381,8 +509,10 @@ fn join_by<'a, A: Access<'a>>(
         ky.push(q);
     }
     let (kx, ky) = encode::combine(kx, ky);
+    clock.lap(Lap::Encoded);
     let m = kernel::matches(&kx, &ky, call.threads);
     let counts = kernel::counts(&m, call.threads);
+    clock.lap(Lap::Matched);
     let filters = call.how.filters();
     // The keys of `y` that rows of `x` match, where a check or the kind of
     // join reads them.
@@ -426,6 +556,7 @@ fn join_by<'a, A: Access<'a>>(
             &given,
         ));
     }
+    clock.lap(Lap::Verified);
     let nx = xs.rows as u64;
     let rows = match call.how {
         How::Left => counts.pairs + counts.unmatched,
@@ -439,35 +570,6 @@ fn join_by<'a, A: Access<'a>>(
         return Err(JoinRefusal::Rows { rows, table: None });
     }
     let rows = rows as usize;
-    let (x_rows, y_rows) = match call.how {
-        How::Semi | How::Anti => {
-            let all = if call.how == How::Semi {
-                counts.unmatched == 0
-            } else {
-                counts.unmatched == nx
-            };
-            let keep = call.how == How::Semi;
-            let x_rows = (!all).then(|| kernel::choose(&m, |n| (n > 0) == keep, call.threads));
-            (x_rows, None)
-        }
-        how => {
-            let unmatched = matches!(how, How::Left | How::Full);
-            // Each row of `x` once, in order: its columns are shared.
-            let once = counts.several == 0 && (unmatched || counts.unmatched == 0);
-            let (mut xr, mut yr) = if once {
-                (None, m.hit.clone())
-            } else {
-                let p = kernel::pairs(&m, unmatched, rows - only_y.len(), call.threads);
-                (Some(p.x), p.y)
-            };
-            if !only_y.is_empty() {
-                let xr = xr.get_or_insert_with(|| (0..xs.rows as u32).collect());
-                xr.extend(std::iter::repeat_n(NONE, only_y.len()));
-                yr.extend_from_slice(&only_y);
-            }
-            (xr, Some(yr))
-        }
-    };
     let empty = |n: usize| std::borrow::Cow::Owned(crate::metadata::TableMetadata::empty(n));
     let x_meta = x
         .table_value()
@@ -501,14 +603,80 @@ fn join_by<'a, A: Access<'a>>(
         x_rows: nx,
         x_matched: nx - counts.unmatched,
     });
-    Ok(Joined {
+    Ok(finish(
+        Matched {
+            xs: &xs,
+            ys: &ys,
+            m: &m,
+            counts,
+            hits,
+            only_y,
+            rows,
+            columns,
+            table,
+            default_keys,
+        },
+        clock,
+    ))
+}
+
+/// The rows of the join `call` that `m` matched, by row of `x` and of `y`,
+/// with the result's columns, type, metadata, and rules.
+fn joined<'a, A: Access<'a>>(
+    m: Matched<'_, 'a, A>,
+    call: &Join<'_>,
+    clock: &mut impl Clock,
+) -> Joined {
+    let Matched {
+        xs,
+        m,
+        counts,
+        only_y,
+        rows,
+        columns,
+        table,
+        default_keys,
+        ..
+    } = m;
+    let nx = xs.rows as u64;
+    let (x_rows, y_rows) = match call.how {
+        How::Semi | How::Anti => {
+            let all = if call.how == How::Semi {
+                counts.unmatched == 0
+            } else {
+                counts.unmatched == nx
+            };
+            let keep = call.how == How::Semi;
+            let x_rows = (!all).then(|| kernel::choose(m, |n| (n > 0) == keep, call.threads));
+            (x_rows, None)
+        }
+        how => {
+            let unmatched = matches!(how, How::Left | How::Full);
+            // Each row of `x` once, in order: its columns are shared.
+            let once = counts.several == 0 && (unmatched || counts.unmatched == 0);
+            let (mut xr, mut yr) = if once {
+                (None, m.hit.clone())
+            } else {
+                let p = kernel::pairs(m, unmatched, rows - only_y.len(), call.threads);
+                (Some(p.x), p.y)
+            };
+            if !only_y.is_empty() {
+                let xr = xr.get_or_insert_with(|| (0..xs.rows as u32).collect());
+                xr.extend(std::iter::repeat_n(NONE, only_y.len()));
+                yr.extend_from_slice(&only_y);
+            }
+            (xr, Some(yr))
+        }
+    };
+    clock.lap(Lap::Paired);
+    Joined {
         rows,
         x_rows,
         y_rows,
         columns,
         table,
         default_keys,
-    })
+    }
 }
 
 /// The refusals of the arguments alone.
@@ -1494,5 +1662,331 @@ mod tests {
                 "{how:?}"
             );
         }
+    }
+
+    /// The dry run of `c` over the tables of `t`.
+    fn dry(
+        (x, xv, y, yv): &(TableDef, Value, TableDef, Value),
+        c: &Join<'_>,
+    ) -> Result<JoinChanges, JoinRefusal> {
+        dry_run(Json::new(xv), x, Json::new(yv), y, c)
+    }
+
+    /// The columns of a dry run as lines: table, name, change, name after,
+    /// and the two types.
+    fn changed(d: &JoinChanges) -> Vec<String> {
+        d.columns
+            .iter()
+            .map(|c| {
+                format!(
+                    "{} {} {} {} | {} -> {}",
+                    c.table.name(),
+                    c.column,
+                    c.change.name(),
+                    c.to.as_deref().unwrap_or("-"),
+                    c.ty.as_deref().unwrap_or("-"),
+                    c.ty_to.as_deref().unwrap_or("-")
+                )
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_dry_run_describes_the_result_without_its_rows() {
+        let t = visits();
+        let d = dry(&t, &call(&["id"], How::Left)).unwrap();
+        assert_eq!((d.rows, d.rows_after, d.rows_y), (5, 5, 4));
+        assert_eq!(
+            changed(&d),
+            [
+                "x id kept id | optional integer -> optional integer",
+                "x sbp kept sbp | optional double -> optional double",
+                "y id merged id | optional integer -> optional integer",
+                "y age kept age | optional integer -> optional integer",
+            ]
+        );
+        assert_eq!(
+            d.keys,
+            [JoinKey {
+                x: "id".into(),
+                y: "id".into(),
+                type_x: "optional integer".into(),
+                type_y: "optional integer".into(),
+            }]
+        );
+        assert!(!d.by_default);
+        // The visit of a missing patient matches none, patient 4 has no
+        // visit, and patient 1 has two.
+        assert_eq!(
+            (d.x_unmatched, d.x_several, d.y_unmatched, d.y_several),
+            (1, 0, 1, 1)
+        );
+        assert_eq!(d.relationship_found, Relationship::ManyToOne);
+        assert!(!d.keeps_type);
+        // Without `by`, the dry run takes the shared names, as the join does.
+        let d = dry(
+            &t,
+            &Join {
+                by: None,
+                ..call(&[], How::Left)
+            },
+        )
+        .unwrap();
+        assert!(d.by_default);
+        assert_eq!(d.keys[0].x, "id");
+    }
+
+    #[test]
+    fn a_dry_run_gives_the_rows_of_every_kind_and_refuses_as_the_join_refuses() {
+        let t = visits();
+        let (x, xv, y, yv) = &t;
+        for how in How::ALL {
+            let c = many(&["id"], how);
+            let j = join(Json::new(xv), x, Json::new(yv), y, &c).unwrap();
+            let d = dry(&t, &c).unwrap();
+            assert_eq!(d.rows_after, j.rows as u64, "{how:?}");
+            let dropped = d.columns.iter().filter(|c| c.change == Change::Dropped);
+            assert_eq!(dropped.count(), if how.filters() { 2 } else { 0 });
+        }
+        // The checks of the matches refuse with the join's codes.
+        use crate::diagnostic::Refusal;
+        for c in [
+            Join {
+                relationship: Relationship::OneToOne,
+                ..call(&["id"], How::Left)
+            },
+            Join {
+                must_match: MustMatch::X,
+                ..call(&["id"], How::Left)
+            },
+            Join {
+                must_match: MustMatch::Y,
+                ..call(&["id"], How::Left)
+            },
+            call(&["age"], How::Left),
+        ] {
+            let joined = join(Json::new(xv), x, Json::new(yv), y, &c).unwrap_err();
+            let dried = dry(&t, &c).unwrap_err();
+            assert_eq!(dried.code(), joined.code());
+        }
+    }
+
+    #[test]
+    fn a_dry_run_lists_the_types_the_join_changes_and_the_rules_it_keeps() {
+        let t = typed(true);
+        let by_y: &[&str] = &["patient"];
+        let c = Join {
+            by_y: Some(by_y),
+            ..call(&["id"], How::Full)
+        };
+        let d = dry(&t, &c).unwrap();
+        assert_eq!(
+            changed(&d),
+            [
+                "x id retyped id | integer [1, Inf) -> optional integer",
+                "x age retyped age | integer [0, Inf) -> optional integer [0, Inf)",
+                "y patient merged id | optional integer -> optional integer",
+                "y crp retyped crp | double [0, Inf) -> optional double [0, Inf)",
+            ]
+        );
+        // Patient 2 has no lab, and the lab of patient 9 no patient.
+        assert_eq!((d.x_unmatched, d.y_unmatched, d.rows_after), (1, 1, 4));
+        assert_eq!(d.relationship_found, Relationship::OneToOne);
+        // A full join leaves the rules of both tables.
+        assert!(d.rules.kept.is_empty());
+        assert_eq!(d.rules.left.len(), 2);
+        // A suffix renames a column of `y` whose name `x` holds.
+        let renamed = Join {
+            by_y: Some(by_y),
+            suffix_y: Some("_lab"),
+            ..call(&["id"], How::Inner)
+        };
+        let (x, xv, y, mut yv) = typed(true);
+        yv["age"] = json!([1, 2, 3]);
+        let mut y = y;
+        y.columns.push(
+            serde_json::from_value(json!({"name": "age", "type": {"kind": "integer"}})).unwrap(),
+        );
+        let d = dry(&(x, xv, y, yv), &renamed).unwrap();
+        let age = d
+            .columns
+            .iter()
+            .find(|c| c.table == Side::Y && c.column == "age");
+        assert_eq!(age.unwrap().change, Change::Renamed);
+        assert_eq!(age.unwrap().to.as_deref(), Some("age_lab"));
+    }
+
+    /// A lookup that holds no type: the plan hashes of the tests hash the
+    /// names of the tables' types.
+    struct NoTypes;
+
+    impl crate::rules::TypeLookup for NoTypes {
+        fn find(&self, _: &crate::name::QualifiedName) -> Option<&crate::ir::TypeDef> {
+            None
+        }
+    }
+
+    /// The plan that [`explain()`] gives of `c` over the tables of
+    /// [`visits`], and the traced run of the same call.
+    fn plans(c: &Join<'_>) -> (Result<crate::plan::Plan, JoinRefusal>, Traced) {
+        let (x, xv, y, yv) = visits();
+        let (qx, qy) = (
+            crate::name::QualifiedName::parse("t::Visits").unwrap(),
+            crate::name::QualifiedName::parse("t::Patients").unwrap(),
+        );
+        let info = PlanCall {
+            x: &qx,
+            y: &qy,
+            host: "r",
+            lookup: &NoTypes,
+        };
+        let explained = explain(Json::new(&xv), &x, Json::new(&yv), &y, c, &info);
+        let traced = traced(Json::new(&xv), &x, Json::new(&yv), &y, c, &info);
+        (explained, traced)
+    }
+
+    /// The stages of a plan, without `r8.`, each with its status.
+    fn stages_of(p: &crate::plan::Plan) -> Vec<(String, crate::plan::Status)> {
+        p.nodes[1..]
+            .iter()
+            .map(|n| (n.kind.trim_start_matches("r8.").to_string(), n.status))
+            .collect()
+    }
+
+    #[test]
+    fn the_plan_of_a_join_is_the_plan_of_its_traced_run() {
+        use crate::plan::Status::{Completed, Pending};
+        let c = call(&["id"], How::Left);
+        let (explained, traced) = plans(&c);
+        let explained = explained.unwrap();
+        let (joined, mut plan) = traced.result.unwrap();
+        // The same plan, before the times of the run.
+        assert_eq!(explained, plan);
+        let root = &plan.nodes[0];
+        assert_eq!(root.kind, "R8::join");
+        assert_eq!(root.label, "left join by id");
+        let m = &root.meta;
+        assert_eq!(
+            (m.rows, m.rows_y, m.rows_after),
+            (Some(5), Some(4), Some(5))
+        );
+        assert_eq!(m.rows_after, Some(joined.rows as u64));
+        assert_eq!(m.index.as_deref(), Some("direct"));
+        assert_eq!(
+            stages_of(&plan)
+                .iter()
+                .map(|(k, _)| k.as_str())
+                .collect::<Vec<_>>(),
+            [
+                "check", "encode", "match", "verify", "pair", "gather", "assemble"
+            ]
+        );
+        assert_eq!(plan.nodes[4].label, "many_to_one");
+        // Each stage reads the one before.
+        for i in 2..plan.nodes.len() {
+            assert_eq!(plan.nodes[i].meta.inputs, [format!("s{i}")]);
+        }
+        // The run stamps the stages of the core, each from the end of the one
+        // before; `gather` and `assemble` are the host's.
+        let end = plan::stamp_core(&mut plan, &traced.stamps, 0.25);
+        let status: Vec<_> = stages_of(&plan).into_iter().map(|(_, s)| s).collect();
+        assert_eq!(
+            status,
+            [
+                Completed, Completed, Completed, Completed, Completed, Pending, Pending
+            ]
+        );
+        assert_eq!(plan.nodes[1].t_start, Some(0.0));
+        assert!(plan.nodes[1].t_end.unwrap() >= 0.25);
+        for i in 2..=5 {
+            assert_eq!(plan.nodes[i].t_start, plan.nodes[i - 1].t_end);
+            assert!(plan.nodes[i].t_end >= plan.nodes[i].t_start);
+        }
+        assert_eq!(plan.nodes[5].t_end, Some(end));
+        // The traced run gives the join's result.
+        let (x, xv, y, yv) = visits();
+        assert_eq!(
+            joined,
+            join(Json::new(&xv), &x, Json::new(&yv), &y, &c).unwrap()
+        );
+    }
+
+    #[test]
+    fn a_join_plan_verifies_where_the_call_checks_a_match_and_hashes_the_keys_it_takes() {
+        // The stages follow from the call alone.
+        let of_call = |c: &Join<'_>| plan::failed_plan(c, "r", &Stamps::now(), "");
+        let verify = |c: &Join<'_>| plan::stage_of(&of_call(c), "verify");
+        assert_eq!(verify(&many(&["id"], How::Left)), None);
+        assert_eq!(verify(&call(&["id"], How::Semi)), None);
+        let must = Join {
+            must_match: MustMatch::Y,
+            ..many(&["id"], How::Inner)
+        };
+        assert_eq!(verify(&must), Some(4));
+        assert_eq!(of_call(&must).nodes[4].label, "must_match y");
+        let both = Join {
+            must_match: MustMatch::Both,
+            ..call(&["id"], How::Full)
+        };
+        assert_eq!(
+            of_call(&both).nodes[4].label,
+            "many_to_one, must_match both"
+        );
+        // Without `verify`, `match` ends where the checks would.
+        let (_, traced) = plans(&many(&["id"], How::Left));
+        let (_, mut plan) = traced.result.unwrap();
+        plan::stamp_core(&mut plan, &traced.stamps, 0.0);
+        assert_eq!(plan.nodes[4].t_start, plan.nodes[3].t_end);
+        // The hash covers the keys that the call takes, from `by` or by default,
+        // and each argument.
+        let hash = |c: &Join<'_>| plans(c).0.unwrap().nodes[0].meta.plan_hash.clone();
+        let by_default = Join {
+            by: None,
+            ..call(&["id"], How::Left)
+        };
+        assert_eq!(hash(&by_default), hash(&call(&["id"], How::Left)));
+        assert_ne!(
+            hash(&call(&["id"], How::Inner)),
+            hash(&call(&["id"], How::Left))
+        );
+        assert!(hash(&by_default).is_some());
+    }
+
+    #[test]
+    fn a_refused_run_fails_the_stage_where_the_refusal_arises() {
+        use crate::plan::Status::{Completed, Failed, Pending};
+        // Patient 1 has two visits: a check of one row of `y` for each row of
+        // `x` holds, and one of each row of `x` once refuses.
+        let once = Join {
+            relationship: Relationship::OneToOne,
+            ..call(&["id"], How::Left)
+        };
+        let (explained, traced) = plans(&once);
+        assert!(matches!(explained, Err(JoinRefusal::Relationship { .. })));
+        assert!(traced.result.is_err());
+        let mut plan = plan::failed_plan(&once, "r", &traced.stamps, "refused");
+        plan::stamp_core(&mut plan, &traced.stamps, 0.0);
+        let status: Vec<_> = stages_of(&plan).into_iter().map(|(_, s)| s).collect();
+        assert_eq!(
+            status,
+            [
+                Completed, Completed, Completed, Failed, Pending, Pending, Pending
+            ]
+        );
+        assert_eq!(plan.nodes[0].status, Failed);
+        assert_eq!(plan.nodes[0].label, "left join by id");
+        assert_eq!(plan.nodes[4].meta.message.as_deref(), Some("refused"));
+        assert!(plan.nodes[4].t_end >= plan.nodes[4].t_start);
+        assert_eq!(plan.nodes[0].meta.rows, None);
+        // A refusal of the arguments fails `check`.
+        let semi = Join {
+            relationship: Relationship::OneToOne,
+            by: None,
+            ..call(&["id"], How::Semi)
+        };
+        let (_, traced) = plans(&semi);
+        let plan = plan::failed_plan(&semi, "r", &traced.stamps, "refused");
+        assert_eq!(plan.nodes[0].label, "semi join");
+        assert_eq!(stages_of(&plan)[0], ("check".to_string(), Failed));
     }
 }

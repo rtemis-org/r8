@@ -1090,8 +1090,12 @@ fn run_filter(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
 fn run_join(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
     use rtemis_r8::diagnostic::Refusal;
     use rtemis_r8::ir::TypeDef;
+    use rtemis_r8::plan::{headline, mermaid};
     use rtemis_r8::rules::TypeLookup;
-    use rtemis_r8::table::join::{How, Join, MustMatch, NONE, Relationship, Source, join};
+    use rtemis_r8::table::join::{
+        How, Join, JoinChanges, MustMatch, NONE, PlanCall, Relationship, Source, dry_run, explain,
+        join,
+    };
     let Some(docs) = ir else {
         return Some("a `join` case needs the suite's `ir`".into());
     };
@@ -1133,6 +1137,91 @@ fn run_join(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
         must_match: MustMatch::parse(word("must_match", "none"))?,
         suffix_y: options["suffix_y"].as_str(),
         threads: 1,
+    };
+    // The dry run refuses as the join refuses, and gives its rows.
+    let dried = dry_run(
+        rtemis_r8::access::Json::new(xv),
+        x,
+        rtemis_r8::access::Json::new(yv),
+        y,
+        &call,
+    );
+    // The plan refuses as the join refuses.
+    let info = PlanCall {
+        x: &tx,
+        y: &ty,
+        host: "r",
+        lookup: docs,
+    };
+    let explained = explain(
+        rtemis_r8::access::Json::new(xv),
+        x,
+        rtemis_r8::access::Json::new(yv),
+        y,
+        &call,
+        &info,
+    );
+    let want = &case["expect"];
+    match (&explained, want["refused"].as_str()) {
+        (Err(r), Some(code)) if r.code() != code => {
+            return Some(format!("the plan refuses with `{}`", r.code()));
+        }
+        (Ok(_), Some(_)) => return Some("the plan does not refuse".into()),
+        (Err(r), None) => return Some(format!("the plan refuses with `{}`", r.code())),
+        _ => {}
+    }
+    match (
+        &dried,
+        want["refused"].as_str(),
+        want["columns"].as_object(),
+    ) {
+        (Err(r), Some(code), _) if r.code() != code => {
+            return Some(format!("the dry run refuses with `{}`", r.code()));
+        }
+        (Ok(_), Some(_), _) => return Some("the dry run does not refuse".into()),
+        (Err(r), None, _) => return Some(format!("the dry run refuses with `{}`", r.code())),
+        (Ok(d), None, Some(cols)) => {
+            let rows = cols
+                .values()
+                .next()
+                .and_then(Value::as_array)
+                .map_or(0, Vec::len);
+            if d.rows_after != rows as u64 {
+                return Some(format!(
+                    "the dry run gives {} rows, expected {rows}",
+                    d.rows_after
+                ));
+            }
+        }
+        _ => {}
+    }
+    // The description of the result, as the corpus writes it.
+    let described = |d: &JoinChanges| {
+        let columns: Vec<Value> = d
+            .columns
+            .iter()
+            .map(|c| {
+                serde_json::json!({
+                    "table": c.table.name(),
+                    "column": c.column,
+                    "to": c.to,
+                    "change": c.change.name(),
+                    "type": c.ty,
+                    "type_to": c.ty_to,
+                })
+            })
+            .collect();
+        serde_json::json!({
+            "rows_after": d.rows_after,
+            "columns": columns,
+            "by_default": d.by_default,
+            "x_unmatched": d.x_unmatched,
+            "x_several": d.x_several,
+            "y_unmatched": d.y_unmatched,
+            "y_several": d.y_several,
+            "relationship_found": d.relationship_found.name(),
+            "keeps_type": d.keeps_type,
+        })
     };
     let got = match join(
         rtemis_r8::access::Json::new(xv),
@@ -1176,7 +1265,22 @@ fn run_join(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
                     ));
                 }
             }
-            serde_json::json!({ "columns": columns })
+            let mut got = serde_json::json!({ "columns": columns });
+            if want.get("dry_run").is_some()
+                && let Ok(d) = &dried
+            {
+                got["dry_run"] = described(d);
+            }
+            if want.get("plan").is_some()
+                && let Ok(p) = &explained
+            {
+                got["plan"] = serde_json::json!({
+                    "plan": serde_json::to_value(p).ok()?,
+                    "headline": headline(p, "R"),
+                    "mermaid": mermaid(p, "R"),
+                });
+            }
+            got
         }
     };
     (got != case["expect"]).then(|| format!("{got}, expected {}", case["expect"]))

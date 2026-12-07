@@ -12,10 +12,13 @@
 #' `r8bench(expr)` evaluates `expr` once, in the caller's frame, and returns a
 #' record of the resources that it took: the wall time, the CPU time of R's
 #' process, the most memory that the process held, the cores that it may use, and,
-#' for each call of `r8map()`, `r8summarize()`, or `r8set()` that `expr` runs, the
-#' plan of the call filled by its run: each stage's status, its first start and
-#' last end in seconds from the call's start, and the seconds it was busy, and a
-#' failed stage's group, first row, and message. The record prints as one line.
+#' for each call of `r8map()`, `r8summarize()`, `r8set()`, or `r8join()` that
+#' `expr` runs, the plan of the call filled by its run, in the order of the calls'
+#' ends: each stage's status, its first start and last end in seconds from the
+#' call's start, and the seconds it was busy, and a failed stage's group, first
+#' row, and message. A call of a table function that another runs, such as a join
+#' in the body of a typed function that a map calls, has no plan of its own. The
+#' record prints as one line.
 #'
 #' @section Measures:
 #' The CPU time, in user and in system mode, is that of all the threads of R's
@@ -30,8 +33,10 @@
 #' gives the process, and at most `SLURM_CPUS_PER_TASK` in a Slurm job. With
 #' `gc = TRUE`, R's heap is collected before `expr`, outside the time measured,
 #' and `r_heap_peak` is the most memory that R's heap held during it. The plans
-#' are those that [r8explain()] gives, filled by the run. A time under 1 s prints
-#' in milliseconds.
+#' are those that [r8explain()] gives, filled by the run. A call of `r8join()` reads
+#' one flag of R8's compiled code for the collector at each crossing into it, and
+#' its plan holds the stages that ran: a refused call's plan ends at the stage that
+#' refused. A time under 1 s prints in milliseconds.
 #'
 #' @param expr An expression, evaluated once in the caller's frame.
 #' @param ... Must be empty in `r8bench()`. Marks the end of the positional
@@ -81,11 +86,18 @@ r8bench <- function(expr, ..., gc = FALSE) {
   }
   .r8_watch[["collecting"]] <- TRUE
   .r8_watch[["plans"]] <- list()
+  .r8_watch[["ends"]] <- numeric()
+  # The binding's collector, which the calls of `r8join()` reach.
+  r8_bench_take()
+  r8_bench_collect(TRUE)
   sampler <- NULL
   on.exit(
     {
+      r8_bench_collect(FALSE)
+      r8_bench_take()
       .r8_watch[["collecting"]] <- NULL
       .r8_watch[["plans"]] <- NULL
+      .r8_watch[["ends"]] <- NULL
       if (!is.null(sampler)) {
         r8_sampler_stop(sampler)
       }
@@ -112,7 +124,12 @@ r8bench <- function(expr, ..., gc = FALSE) {
     at <- match("max used", colnames(g)) + 1L
     sum(g[, at]) * 2^20
   }
-  plans <- .r8_watch[["plans"]]
+  r8_bench_collect(FALSE)
+  plans <- bench_plans(
+    .r8_watch[["plans"]],
+    .r8_watch[["ends"]],
+    r8_bench_take()
+  )
   if (!is.null(failed)) {
     stop(failed)
   }
@@ -141,6 +158,30 @@ r8bench <- function(expr, ..., gc = FALSE) {
     class = "r8_bench"
   )
 } # /R8::r8bench
+
+
+# %% bench_plans ----
+#' The plans of a benchmark, in the order of the calls' ends
+#'
+#' @param plans List of `r8_plan`: The plans of the maps.
+#' @param ends Double: The end of each, seconds of `r8_clock()`.
+#' @param native List: The plans of the binding's collector, as
+#'   `r8_bench_take()` gives them.
+#'
+#' @return List of `r8_plan`.
+#'
+#' @keywords internal
+#' @noRd
+bench_plans <- function(plans, ends, native) {
+  if (length(native) == 0L) {
+    return(plans)
+  }
+  joined <- c(
+    plans,
+    lapply(native, function(p) plan_of(p[["nodes"]], p[["call"]]))
+  )
+  joined[order(c(ends, vapply(native, `[[`, 0, "end")))]
+} # /R8::bench_plans
 
 
 # %% bench_threads ----

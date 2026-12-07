@@ -3,7 +3,7 @@
 # 2026- EDG rtemis.org
 
 # What a call of a table function would change, before it runs: r8dry_run() and
-# the type R8::Changes.
+# the type R8::Changes. The dry run of r8join() is in test-181-join.R.
 # spec: R8/io#a-dry-run-of-a-call
 
 refuses <- function(expr, code) {
@@ -49,6 +49,7 @@ test_that("r8dry_run() of r8set() gives the columns added, replaced, and retyped
     list(high = calc(sbp > 130), sbp = calc(sbp > 1), w = c(1L, 2L))
   ))
   ch <- changed(p)
+  expect_identical(ch$table, c("x", "x", NA, NA))
   expect_identical(ch$column, c("sex", "sbp", NA, NA))
   expect_identical(ch$to, c("sex", "sbp", "high", "w"))
   expect_identical(ch$change, c("kept", "retyped", "added", "added"))
@@ -114,7 +115,8 @@ test_that("r8dry_run() of a summary, a map, and a filter leaves the rows it cann
 
 test_that("r8dry_run() takes a call of a table function", {
   r <- Raven(a = 1)
-  refuses(r8dry_run(mean(1)), "dry_run_call")
+  e <- refuses(r8dry_run(mean(1)), "dry_run_call")
+  expect_match(conditionMessage(e), "r8filter(), or r8join()", fixed = TRUE)
   refuses(r8dry_run(r), "dry_run_call")
   refuses(r8dry_run(r8rename(list(a = 1), "a", "b")), "not_r8_table")
   # An argument that is a table function's call runs; the outer call is dry run.

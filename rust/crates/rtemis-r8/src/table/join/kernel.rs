@@ -92,6 +92,17 @@ pub struct Index<'k> {
 }
 
 impl<'k> Index<'k> {
+    /// How a key finds its row: `"direct"`, by its offset from the least key
+    /// of `y`; `"hash"`, by its hash; or `"empty"`, where no row of `y` holds
+    /// a value other than `NaN`.
+    pub fn kind(&self) -> &'static str {
+        match self.find {
+            Find::Empty => "empty",
+            Find::Direct { .. } => "direct",
+            Find::Open { .. } => "hash",
+        }
+    }
+
     /// The index of the rows of `y` whose keys are `keys`, [`MISSING_KEY`]
     /// for a row that matches none.
     pub fn of(keys: &'k [u64]) -> Index<'k> {

@@ -4,8 +4,9 @@
 
 # Runs the scenarios of one configuration in this process and appends one JSON
 # line per measurement to a file. Arguments are `key=value` pairs: `kind`
-# ("table", "altrep", "materialized", or a kind of summaries.R), `rows`,
-# `columns`, `missing` (0 or 1), `groups` and `key` (summaries.R), `threads`
+# ("table", "altrep", "materialized", "join", or a kind of summaries.R),
+# `rows`, `columns`, `missing` (0 or 1), `groups` and `key` (summaries.R; for
+# "join", the shape of joins.R), `threads`
 # ("1" or "default"), `pass` ("time" or "memory"), `rounds`, `calls`, `systems`
 # and `scenarios` (comma-separated, or "all"), `label` (written into each line),
 # and `out`. The calibration is the shorter time of two untimed runs, since the
@@ -51,6 +52,7 @@ BENCH_DIR <- Sys.getenv("R8_BENCH_DIR", file.path("bench", "tables"))
 source(file.path(BENCH_DIR, "data.R"))
 source(file.path(BENCH_DIR, "scenarios.R"))
 source(file.path(BENCH_DIR, "summaries.R"))
+source(file.path(BENCH_DIR, "joins.R"))
 
 cfg <- list(
   kind = arg("kind", "table"),
@@ -107,6 +109,8 @@ if (identical(cfg$kind, "table")) {
   D$n <- cfg$rows
   D$cols <- altrep_columns(cfg$rows, altrep = identical(cfg$kind, "altrep"))
   D$x <- D$cols$x
+} else if (identical(cfg$kind, "join")) {
+  D <- join_data(cfg, with_duckdb = "DuckDB" %in% systems)
 } else {
   D <- summary_data(cfg, with_duckdb = "DuckDB" %in% systems)
 }

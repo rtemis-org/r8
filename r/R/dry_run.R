@@ -20,20 +20,23 @@ dry_running <- function() {
 # %% dry_run_stop ----
 #' Stop a call with what it would change
 #'
-#' @param result List: The columns of the result, in its order: `name`; `from`,
-#'   the column of `x` that each comes from, `NA` for a new one; `type`, as
-#'   `r8columns()` writes it; and `replaced`, whether its values are new.
+#' @param result Optional List: The columns of the result, in its order: `name`;
+#'   `from`, the column of `x` that each comes from, `NA` for a new one; `type`,
+#'   as `r8columns()` writes it; and `replaced`, whether its values are new.
+#'   `NULL` for a join, whose `join` holds its columns.
 #' @param rows_after Optional Integer: The rows of the result, `NULL` where the
 #'   call would read cells to know them.
 #' @param selections Optional List: The columns that each `each()` of the call
 #'   considers, as `r8_table_kinds()` gives them: `entry`, `each`, `column`,
 #'   `selected`, and `left_out`; `NULL` for a call without `each()`.
+#' @param join Optional List: The description of a join's result, as
+#'   `r8_table_join_dry_run()` gives it; `NULL` for another call.
 #'
 #' @return No return; signals a condition of class `r8_dry_run`.
 #'
 #' @keywords internal
 #' @noRd
-dry_run_stop <- function(result, rows_after, selections = NULL) {
+dry_run_stop <- function(result, rows_after, selections = NULL, join = NULL) {
   stop(structure(
     class = c("r8_dry_run", "condition"),
     list(
@@ -41,10 +44,26 @@ dry_run_stop <- function(result, rows_after, selections = NULL) {
       call = NULL,
       result = result,
       rows_after = rows_after,
-      selections = selections
+      selections = selections,
+      join = join
     )
   ))
 } # /R8::dry_run_stop
+
+
+# %% dry_run_join ----
+#' Stop a call of r8join() with the description of its result
+#'
+#' @param description List: The description that `r8_table_join_dry_run()`
+#'   gives.
+#'
+#' @return No return; signals a condition of class `r8_dry_run`.
+#'
+#' @keywords internal
+#' @noRd
+dry_run_join <- function(description) {
+  dry_run_stop(NULL, description[["rows_after"]], join = description)
+} # /R8::dry_run_join
 
 
 # %% dry_run_stop_from ----
@@ -275,6 +294,7 @@ declare_changes <- function() {
     new_table_type(
       "ChangedColumns",
       columns = list(
+        table = type_option(type_character(values = c("x", "y"))),
         column = type_option(type_character()),
         to = type_option(type_character()),
         change = type_character(
@@ -284,7 +304,8 @@ declare_changes <- function() {
             "added",
             "replaced",
             "dropped",
-            "retyped"
+            "retyped",
+            "merged"
           )
         ),
         type = type_option(type_character()),
@@ -313,6 +334,57 @@ declare_changes <- function() {
     envir = ns
   )
   assign(
+    "join_keys_type",
+    new_table_type(
+      "JoinKeys",
+      columns = list(
+        x = type_character(),
+        y = type_character(),
+        type_x = type_character(),
+        type_y = type_character()
+      ),
+      description = "The keys of a join: each key of `x`, the key of `y` that it pairs with, and their types."
+    ),
+    envir = ns
+  )
+  assign(
+    "join_rules_type",
+    new_table_type(
+      "JoinRules",
+      columns = list(
+        table = type_character(values = c("x", "y")),
+        position = type_integer(min = 1L),
+        id = type_option(type_character()),
+        kept = type_logical()
+      ),
+      description = "The rules of the tables of a join, each with whether the result keeps it."
+    ),
+    envir = ns
+  )
+  count <- type_integer(min = 0L)
+  assign(
+    "type_join_changes",
+    new_struct(
+      "JoinChanges",
+      fields = list(
+        keys = join_keys_type,
+        by_default = type_logical(),
+        rows_y = count,
+        x_unmatched = count,
+        x_several = count,
+        y_unmatched = count,
+        y_several = count,
+        relationship_found = type_character(
+          values = c("one_to_one", "many_to_one", "one_to_many", "many_to_many")
+        ),
+        result_type = type_character(),
+        rules = join_rules_type
+      ),
+      description = "What a join would give: its keys, its matches, its result's type, and its rules."
+    ),
+    envir = ns
+  )
+  assign(
     "type_changes",
     new_struct(
       "Changes",
@@ -321,7 +393,8 @@ declare_changes <- function() {
         rows = type_integer(min = 0L),
         rows_after = type_option(type_integer(min = 0L)),
         columns = changes_columns_type,
-        selections = type_option(changes_selections_type)
+        selections = type_option(changes_selections_type),
+        join = type_option(type_join_changes)
       ),
       description = "What a call of a table function would change."
     ),
@@ -335,12 +408,12 @@ declare_changes <- function() {
 #' The dry run of a call of a table function: what it would change
 #'
 #' `r8dry_run(call)` takes a call of a table function, unevaluated, runs its checks,
-#' and returns what the call would change, without running it: the rows before and
-#' after, each column of the table before and after, with its name and its type,
-#' and the columns that each [each()] of the call selects. It evaluates the call's
-#' arguments in the caller's frame and runs the function's checks, then stops where
-#' the function would read cells. [r8explain()] gives the plan of how a call runs,
-#' which numbers the groups of the rows by reading the keys' cells.
+#' and returns what the call would change, without building its result: the rows
+#' before and after, each column of the table before and after, with its name and
+#' its type, and the columns that each [each()] of the call selects. It evaluates
+#' the call's arguments in the caller's frame, runs the function's checks, and stops
+#' before the function builds its result. [r8explain()] gives the plan of how a
+#' call runs, which numbers the groups of the rows by reading the keys' cells.
 #'
 #' The changes are complete for [r8rename()], [r8clean_names()], [r8select()], and
 #' [r8drop()], whose results read no cell. For [r8set()], [r8map()], and
@@ -350,28 +423,52 @@ declare_changes <- function() {
 #' table, and the rows after are `NULL`. A vector that `r8set()` takes is checked
 #' when the call runs.
 #'
+#' For [r8join()], the dry run reads and matches the keys, and runs every check of
+#' the call, those of `relationship`, of `must_match`, and of the size of the
+#' result included: a call that the join refuses is refused with the same error.
+#' The rows after are exact, the columns are those of `x`, then those of `y`, and
+#' `join` describes the keys, the matches, the result's type, and the rules. The
+#' dry run writes no message.
+#'
 #' @param call Call: A call of `r8rename()`, `r8clean_names()`, `r8select()`,
-#'   `r8drop()`, `r8set()`, `r8map()`, `r8summarize()`, or `r8filter()`.
+#'   `r8drop()`, `r8set()`, `r8map()`, `r8summarize()`, `r8filter()`, or
+#'   `r8join()`.
 #'
 #' @return A value of `R8::Changes`: `call`, the call's text; `rows`, the table's
-#'   rows; `rows_after`, the result's rows, or `NULL`; and `columns`, a table of
-#'   `column`, the name of a column before, `to`, its name after, `change`, one of
-#'   `"kept"`, `"renamed"`, `"added"`, `"replaced"`, `"dropped"`, and `"retyped"`,
-#'   and `type` and `type_to`, its types before and after, as [r8columns()] writes
-#'   them; a column added has no `column` and no `type`, and one dropped no `to`
-#'   and no `type_to`; and `selections`, a table of one row for each `each()` of
-#'   the call and each column it considers: `entry`, the position of its entry
-#'   among the call's values or aggregates, missing for `r8select()` and
-#'   `r8drop()`; `each`, the `each()` as written; `column`; `selected`; and
-#'   `left_out`, the argument of `each()` that leaves the column out, or `"key"`
-#'   for a key of a grouped call, missing for a column selected; `NULL` for a
-#'   call without `each()`.
+#'   rows; `rows_after`, the result's rows, or `NULL`; `columns`, a table of
+#'   `table`, the table that holds a column before, `"x"`, or `"y"` for the
+#'   second table of a join, missing for a column added; `column`, its name
+#'   before; `to`, its name after; `change`, one of `"kept"`, `"renamed"`,
+#'   `"added"`, `"replaced"`, `"dropped"`, `"retyped"`, and `"merged"`, a key of
+#'   `y` whose cells the key of `x` takes; and `type` and `type_to`, its types
+#'   before and after, as [r8columns()] writes them; a column added has no
+#'   `column` and no `type`, and one dropped no `to` and no `type_to`;
+#'   `selections`, a table of one row for each `each()` of the call and each
+#'   column it considers: `entry`, the position of its entry among the call's
+#'   values or aggregates, missing for `r8select()` and `r8drop()`; `each`, the
+#'   `each()` as written; `column`; `selected`; and `left_out`, the argument of
+#'   `each()` that leaves the column out, or `"key"` for a key of a grouped call,
+#'   missing for a column selected; `NULL` for a call without `each()`; and
+#'   `join`, a value of `R8::JoinChanges` for a call of `r8join()`, `NULL` for
+#'   another: `keys`, a table of `x`, `y`, `type_x`, and `type_y`, each key of
+#'   `x` with the key of `y` that it pairs with and their types; `by_default`,
+#'   whether the keys are the names that both tables share; `rows_y`, the rows of
+#'   `y`; `x_unmatched` and `x_several`, the rows of `x` that match no row of `y`
+#'   and that match two or more; `y_unmatched` and `y_several`, the rows of `y`
+#'   that no row of `x` matches and that two or more match; `relationship_found`,
+#'   the strictest `relationship` that the matches satisfy; `result_type`, the
+#'   qualified name of the result's type; and `rules`, a table of `table`,
+#'   `position`, `id`, and `kept`, each rule of both tables with whether the
+#'   result keeps it.
 #'
 #' @examples
 #' r <- Raven(`Age (years)` = c(40, 52), sex = c("f", "m"), sbp = c(120, 135))
 #' r8dry_run(r8clean_names(r))
 #' r8dry_run(r8set(r, calcs(high = sbp > 130, sbp = sbp / 10)))
 #' r8dry_run(r8summarize(r, calcs(n = n(), mean(each(base_type = "double"))), by = "sex"))
+#' visits <- Raven(patient_id = c(1L, 1L, 2L, 4L), sbp = c(120, 135, 118, 141))
+#' patients <- Raven(patient_id = 1:3, age = c(40L, 52L, 61L))
+#' r8dry_run(r8join(visits, patients))
 #'
 #' @export
 r8dry_run <- function(call) {
@@ -389,7 +486,8 @@ r8dry_run <- function(call) {
     r8set = r8set,
     r8map = r8map,
     r8summarize = r8summarize,
-    r8filter = r8filter
+    r8filter = r8filter,
+    r8join = r8join
   )
   if (!any(vapply(known, identical, NA, fn))) {
     r8_fail("r8dry_run_call", call = e)
@@ -409,6 +507,14 @@ r8dry_run <- function(call) {
   ))
   x <- eval(match.call(fn, run)[["x"]], frame)
   check_table(x)
+  # A function with a companion runs it in place of its body, with the same
+  # checks (`companion()`); a benchmark records no plan of it.
+  dry <- companion_of(fn, "dry_run")
+  if (!is.null(dry)) {
+    assign(".r8_fn", dry, envir = frame)
+    collected <- r8_bench_collect(FALSE)
+    on.exit(r8_bench_collect(collected), add = TRUE)
+  }
   before <- .r8_watch[["dry_running"]]
   .r8_watch[["dry_running"]] <- TRUE
   # The flag of R8's C code, which a function of R8 whose body is in Rust reads.
@@ -429,6 +535,12 @@ r8dry_run <- function(call) {
   )
   .r8_watch[["dry_running"]] <- before
   .Call(.r8_c_dry_running, before_c)
+  if (!is.null(ended[["join"]])) {
+    return(join_changes_of(
+      ended[["join"]],
+      paste(deparse(e, width.cutoff = 500L), collapse = " ")
+    ))
+  }
   changes_of(
     x,
     ended[["result"]],
@@ -483,6 +595,7 @@ changes_of <- function(x, result, rows_after, selections, text) {
     rows = nrow(x),
     rows_after = if (!is.null(rows_after)) as.integer(rows_after),
     columns = changes_columns_type(
+      table = c(rep("x", n), rep(NA_character_, k)),
       column = c(about[["name"]], rep(NA_character_, k)),
       to = c(to, result[["name"]][added]),
       change = c(change, rep("added", k)),
@@ -497,6 +610,62 @@ changes_of <- function(x, result, rows_after, selections, text) {
         selected = selections[["selected"]],
         left_out = selections[["left_out"]]
       )
-    }
+    },
+    join = NULL
   )
 } # /R8::changes_of
+
+
+# %% join_changes_of ----
+#' The value of R8::Changes of a call of r8join()
+#'
+#' @param d List: The description of the result, as `r8_table_join_dry_run()`
+#'   gives it.
+#' @param text Character: The call's text.
+#'
+#' @return A value of `R8::Changes`.
+#'
+#' @keywords internal
+#' @noRd
+join_changes_of <- function(d, text) {
+  cols <- d[["columns"]]
+  keys <- d[["keys"]]
+  rules <- d[["rules"]]
+  count <- function(name) as.integer(d[[name]])
+  type_changes(
+    call = text,
+    rows = count("rows"),
+    rows_after = count("rows_after"),
+    columns = changes_columns_type(
+      table = cols[["table"]],
+      column = cols[["column"]],
+      to = cols[["to"]],
+      change = cols[["change"]],
+      type = cols[["type"]],
+      type_to = cols[["type_to"]]
+    ),
+    selections = NULL,
+    join = type_join_changes(
+      keys = join_keys_type(
+        x = keys[["x"]],
+        y = keys[["y"]],
+        type_x = keys[["type_x"]],
+        type_y = keys[["type_y"]]
+      ),
+      by_default = d[["by_default"]],
+      rows_y = count("rows_y"),
+      x_unmatched = count("x_unmatched"),
+      x_several = count("x_several"),
+      y_unmatched = count("y_unmatched"),
+      y_several = count("y_several"),
+      relationship_found = d[["relationship_found"]],
+      result_type = d[["result_type"]],
+      rules = join_rules_type(
+        table = rules[["table"]],
+        position = as.integer(rules[["position"]]),
+        id = rules[["id"]],
+        kept = rules[["kept"]]
+      )
+    )
+  )
+} # /R8::join_changes_of

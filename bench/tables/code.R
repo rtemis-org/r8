@@ -5,7 +5,7 @@
 # Adds `code` to <stem>.tables.meta.json: for each scenario of the benchmark
 # of table operations, its family, its label, the code of its setup, and the
 # code that each system runs, as R prints the bodies of the functions in
-# scenarios.R and summaries.R. `D$v` is the raven, `D$d` the data frame,
+# scenarios.R, summaries.R, and joins.R. `D$v` is the raven, `D$d` the data frame,
 # `D$dt` the data.table, and `D$con` the DuckDB connection; `S` holds what
 # the setup builds. bench.sh runs it after run.R. Usage, from the repository
 # root: Rscript --vanilla bench/tables/code.R <stem>.
@@ -13,7 +13,7 @@
 
 stem <- commandArgs(trailingOnly = TRUE)[[1L]]
 bench_dir <- file.path("bench", "tables")
-for (f in c("data.R", "scenarios.R", "summaries.R")) source(file.path(bench_dir, f))
+for (f in c("data.R", "scenarios.R", "summaries.R", "joins.R")) source(file.path(bench_dir, f))
 
 text_of <- function(f) {
   if (is.null(f)) return(NULL)
@@ -32,7 +32,8 @@ configs <- list(
   list(kind = "summary", rows = 1e6, groups = 1e3, key = "integer"),
   list(kind = "summary_missing", rows = 1e6, groups = 1e3),
   list(kind = "summary_rows", rows = 1e6, groups = 1e3),
-  list(kind = "tuner", rows = 200, groups = 20)
+  list(kind = "tuner", rows = 200, groups = 20),
+  list(kind = "join", rows = 1e6, key = "match100")
 )
 code <- list()
 for (cfg in configs) {

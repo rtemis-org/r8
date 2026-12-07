@@ -16,7 +16,8 @@ r8explain(call)
 \method{print}{r8_plan}(x, ...)
 }
 \arguments{
-\item{call}{A call of \code{r8map()}, \code{r8summarize()}, or \code{r8set()}, unevaluated.}
+\item{call}{A call of \code{r8map()}, \code{r8summarize()}, \code{r8set()}, or \code{r8join()},
+unevaluated.}
 
 \item{x}{An \code{r8_plan}.}
 
@@ -60,15 +61,17 @@ plan's Mermaid flowchart, as one string, in which each stage's class is its
 engine, \code{rust} or \code{r}.
 }
 \description{
-\code{r8explain(call)} takes a call of \code{r8map()}, \code{r8summarize()}, or \code{r8set()},
-unevaluated, and returns its plan: the stages of the call, where each runs, in
+\code{r8explain(call)} takes a call of \code{r8map()}, \code{r8summarize()}, \code{r8set()}, or
+\code{r8join()}, unevaluated, and returns its plan: the stages of the call, where each runs, in
 Rust or in R, the typed function that each calls and the language of its body,
 the calls, and the stages that each reads. It evaluates the call's arguments in
 the caller's frame, runs the function's checks, compiles its expressions against
 the table, and numbers the groups of the rows, then stops before it evaluates a
 row or calls a typed function. Numbering the groups reads the cells of the key
-columns; \code{\link[=r8dry_run]{r8dry_run()}} gives what a call would change from its checks alone,
-without reading a cell.
+columns; \code{\link[=r8dry_run]{r8dry_run()}} gives what a call would change from its checks, and
+reads no cell of these three functions. For \code{r8join()}, it reads and matches
+the keys and runs every check of the call, as the join does, then stops before
+it pairs the rows: a call that the join refuses is refused with the same error.
 }
 \section{Stages}{
 
@@ -87,6 +90,20 @@ that no other stage reads. A map over the items of a list or a vector has
 \code{"rust"}, \code{"r"}, or \code{"rust+r"}, is that of its evaluation and its calls, as the
 messages of \code{r8map()} state it. Where a table function's checks call another,
 the first that R8 enters is the call explained.
+
+A join has the stages \code{check}, in R; \code{encode}, of the keys of both tables, each
+row's key as one number; \code{match}, of the rows of \code{y} that each row of \code{x}
+matches, by an index of \code{y}: \code{"direct"} where the encoded keys of \code{y} span a
+short range, by each key's offset from the least, \code{"hash"} otherwise, by a hash
+table, and \code{"empty"} where every key of \code{y} is missing or \code{NaN}; \code{verify}, of the checks of
+\code{relationship} and \code{must_match}, where the call checks a match; \code{pair}, of the
+rows of the result; \code{gather}, of its columns, in Rust; and \code{assemble}, of the
+value, in R. Each stage reads the one before. The call's \code{meta} holds the rows
+of \code{x} (\code{rows}), of \code{y} (\code{rows_y}), and of the result (\code{rows_after}), the rows of
+\code{x} that match none (\code{unmatched}), the result's columns, the index's kind
+(\code{index}), and the keys; its plan hash covers both tables' declarations, the
+keys that the call takes, from \code{by} or by default, and the arguments \code{how},
+\code{relationship}, \code{must_match}, and \code{suffix_y}.
 }
 
 \section{What a plan does not state}{
