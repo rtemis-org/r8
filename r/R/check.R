@@ -37,16 +37,33 @@ key_method <- function(key) {
 signature_abort <- function(key, ...) {
   # A function's key is its qualified name, and a method's `"Trait|method"`.
   if (!grepl("|", key, fixed = TRUE)) {
-    pkg <- r8_namespace_owner(sub("::.*$", "", key))
-    r8_fail(
-      "function_not_registered",
-      key_text = key,
-      pkg = pkg,
-      loaded = nzchar(pkg) && isNamespaceLoaded(pkg)
-    )
+    unregistered_function_abort(key)
   }
   r8_fail("trait_unregistered", key_text = key)
 } # /R8::signature_abort
+
+
+# %% unregistered_function_abort ----
+#' Signal that a typed function is not registered
+#'
+#' The message names the package that owns the function's namespace where it
+#' is loaded, whose `.onLoad()` registers its declarations.
+#'
+#' @param key Character: The function's qualified name.
+#'
+#' @return Does not return.
+#'
+#' @keywords internal
+#' @noRd
+unregistered_function_abort <- function(key) {
+  pkg <- r8_namespace_owner(sub("::.*$", "", key))
+  r8_fail(
+    "function_unregistered",
+    key_text = key,
+    pkg = pkg,
+    loaded = nzchar(pkg) && isNamespaceLoaded(pkg)
+  )
+} # /R8::unregistered_function_abort
 
 
 # %% argument_abort ----

@@ -214,7 +214,7 @@ file_report <- function(file, read, type, declared, limit) {
         rule = cells[["column"]],
         row = cells[["row"]],
         columns = cells[["column"]],
-        found = paste0(cells[["column"]], " = ", quoted(cells[["text"]])),
+        found = paste0(cells[["column"]], " = ", quote_text(cells[["text"]])),
         code = rep("unread", nrow(cells)),
         message = paste0("must be ", unname(said[kind]))
       )[names(problems)]

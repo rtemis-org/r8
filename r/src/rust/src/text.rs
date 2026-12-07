@@ -29,8 +29,8 @@ use rtemis_r8::text::{
 };
 
 use crate::rview::{
-    RView, attr, attributes_checked, attributes_unchecked, inherits, is_null, nil, sexptype,
-    string_elt, strings, sym_class, sym_dim, sym_names, table_rows, xlen,
+    RView, attr, inherits, is_null, nil, sexptype, string_elt, strings, sym_class, sym_dim,
+    sym_names, table_rows, with_attribute_check_off, with_attribute_check_on, xlen,
 };
 
 fn fail(message: impl Into<String>) -> Error {
@@ -198,7 +198,7 @@ fn display_text<'f, 'a>(
         }
         let result = v
             .robj()
-            .and_then(|r| attributes_checked(|| display.call(pairlist!(r))))
+            .and_then(|r| with_attribute_check_on(|| display.call(pairlist!(r))))
             .and_then(|t| {
                 if t.is_null() {
                     return Ok(None);
@@ -258,7 +258,7 @@ fn r8_layout_value(
     let q = QualifiedName::parse(&type_name).map_err(|e| fail(e.to_string()))?;
     // A value of another declaration is shown as of its own.
     let id = crate::value::id(xs).filter(|&id| !crate::value::current(id));
-    let made = id.and_then(crate::value::made_under);
+    let made = id.and_then(crate::value::value_declarations);
     let docs = match &made {
         Some(m) => m.clone(),
         None => crate::declare::snapshot()?,
@@ -515,7 +515,7 @@ fn r8_layout_object(x: Robj, display_types: Robj, display: Function, head: i32) 
     let frame = inherits(xs, "data.frame");
     let n = xlen(xs);
     let summary = if frame {
-        let rows = attributes_unchecked(|| table_rows(xs)).unwrap_or(0);
+        let rows = with_attribute_check_off(|| table_rows(xs)).unwrap_or(0);
         format!("{} x {}", count(rows), count(n as u64))
     } else {
         format!(
@@ -536,7 +536,7 @@ fn r8_layout_object(x: Robj, display_types: Robj, display: Function, head: i32) 
         columns: frame,
     };
     let mut failure: Option<Error> = None;
-    let text = attributes_unchecked(|| {
+    let text = with_attribute_check_off(|| {
         layout_record(
             &class_label(xs),
             &summary,
@@ -729,7 +729,7 @@ fn r8_theme_check(overrides: List) -> Result<Robj> {
     use rtemis_r8::diagnostic::Diagnostic;
     use rtemis_r8::diagnostic::relations::Relation;
     use rtemis_r8::problem::{RSyntax, Segment};
-    let function = rtemis_r8::problem::r::qualified("R8", "r8theme");
+    let function = rtemis_r8::problem::r::qualified_name("R8", "r8theme");
     let roles: Vec<String> = ALL_ROLES.iter().map(|r| r.name().to_string()).collect();
     let x: Robj = overrides.clone().into();
     let xs = unsafe { x.get() };

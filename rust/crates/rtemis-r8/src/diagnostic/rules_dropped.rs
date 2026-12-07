@@ -26,6 +26,7 @@
 
 use super::{Diagnostic, Kind, Severity};
 use crate::ir::RuleDef;
+use crate::message::pluralize;
 use crate::problem::{Syntax, and_list};
 
 /// A rule that an operation's result leaves.
@@ -148,13 +149,7 @@ impl RulesDropped {
 /// ```
 pub fn repeated(calls: &[(String, u64)], s: &dyn Syntax) -> Option<Diagnostic> {
     let total: u64 = calls.iter().map(|(_, n)| n).sum();
-    let further = |n: u64| {
-        if n == 1 {
-            "1 further call".to_string()
-        } else {
-            format!("{n} further calls")
-        }
-    };
+    let further = |n: u64| pluralize(n, "further call", "further calls");
     // A function as its call without arguments, `r8select()`; an operator,
     // such as `[`, by its name.
     let function = |f: &str| {

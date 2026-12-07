@@ -99,7 +99,7 @@ watch_leave <- function() {
     return(invisible(NULL))
   }
   if (identical(.r8_watch[["depth"]], 1L)) {
-    watch_done("failed")
+    watch_finish("failed")
   }
   .r8_watch[["depth"]] <- (.r8_watch[["depth"]] %||% 1L) - 1L
   invisible(NULL)
@@ -231,7 +231,7 @@ watch_items <- function(name, items, functions) {
 } # /R8::watch_items
 
 
-# %% watch_done ----
+# %% watch_finish ----
 #' End the plan that a run left, and give it to its collectors
 #'
 #' Stamps `check` from the call's start to the core's, `assemble` from the
@@ -246,7 +246,7 @@ watch_items <- function(name, items, functions) {
 #'
 #' @keywords internal
 #' @noRd
-watch_done <- function(status) {
+watch_finish <- function(status) {
   pending <- .r8_watch[["pending"]]
   if (is.null(pending)) {
     return(NULL)
@@ -284,4 +284,4 @@ watch_done <- function(status) {
     .r8_watch[["plans"]] <- c(.r8_watch[["plans"]], list(plan))
   }
   plan
-} # /R8::watch_done
+} # /R8::watch_finish

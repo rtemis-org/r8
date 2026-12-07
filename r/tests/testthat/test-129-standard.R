@@ -34,7 +34,7 @@ test_that("PartialOrd orders values; without it, ordering is an error", {
   Money <- money()
   a <- Money(cents = 100L)
   b <- Money(cents = 200L)
-  expect_error(a < b, class = "r8_error_no_method")
+  expect_error(a < b, class = "r8_error_method_missing")
   declare_in(
     "demo",
     impl(
@@ -138,13 +138,13 @@ test_that("From converts through r8convert(), Type@from(), and r8converter()", {
   expect_identical(as_money(0.1)$cents, 10L)
   m <- Money(cents = 5L)
   expect_identical(r8convert(m, Money), m)
-  expect_error(r8convert(TRUE, Money), class = "r8_error_no_from_impl")
+  expect_error(r8convert(TRUE, Money), class = "r8_error_from_impl_missing")
   Count <- declare_in(
     "demo",
     new_struct("Count", fields = list(n = type_integer()))
   )
-  expect_error(r8convert(5, Count), class = "r8_error_no_from_impl")
-  expect_error(Money@nothing, class = "r8_error_not_an_item")
+  expect_error(r8convert(5, Count), class = "r8_error_from_impl_missing")
+  expect_error(Money@nothing, class = "r8_error_unknown_item")
   expect_match(r8to_json(Money), "MoneyS")
 })
 
@@ -181,7 +181,7 @@ test_that("a converter is the generic of the conversions to its target", {
     )
     expect_error(
       implement(as_target, 1) <- function(x) NULL,
-      class = "r8_error_converter_method_class"
+      class = "r8_error_converter_source_invalid"
     )
     implement(as_target, type_vec(type_double())) <- function(x) {
       Range(lo = 0, hi = x)
@@ -219,9 +219,9 @@ test_that("a From impl of an ancestor converts a descendant, which it receives u
       target = Range,
       methods = list(from = function(x) Range(lo = 0, hi = 1))
     )
-    expect_error(r8convert("a", Window), class = "r8_error_no_from_impl")
+    expect_error(r8convert("a", Window), class = "r8_error_from_impl_missing")
     implement(as_target, Frame) <- function(x) r8next_impl()
-    expect_error(as_target(f), class = "r8_error_r8next_impl_from_impl_has")
+    expect_error(as_target(f), class = "r8_error_next_impl_of_from")
     Holder <- new_struct("Holder", fields = list(r = Range))
     expect_error(Holder(r = f), class = "r8_error_value_problems")
   })
@@ -241,7 +241,7 @@ test_that("a From impl names its source by type object and follows the orphan ru
         methods = list(from = function(x) x)
       )
     ),
-    class = "r8_error_host_class_written_as_type"
+    class = "r8_error_host_class_qualified"
   )
   Local <- declare_in(
     "cv4",

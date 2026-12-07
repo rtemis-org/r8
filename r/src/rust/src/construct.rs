@@ -44,7 +44,7 @@ use crate::rview::*;
 pub(crate) static GENERATION: AtomicU64 = AtomicU64::new(0);
 
 /// Records a change to the registry, which invalidates compiled rules.
-pub(crate) fn registry_changed() {
+pub(crate) fn record_registry_change() {
     GENERATION.fetch_add(1, Ordering::Relaxed);
 }
 
@@ -327,7 +327,7 @@ fn set_stored_attributes(r: &Robj, inner: &FieldType, source: Option<SEXP>) {
 /// attributes or elements differ from those of `x`: a view of `x` where the
 /// attributes alone differ, and a new vector otherwise, and always with
 /// `own_vector`.
-fn stored(x: SEXP, inner: &FieldType, own_vector: bool) -> Robj {
+fn stored_form(x: SEXP, inner: &FieldType, own_vector: bool) -> Robj {
     if !own_vector
         && elements_ok(x, inner)
         && let Some(v) = crate::value::bare(x)
@@ -490,7 +490,7 @@ pub(crate) fn scalar_to_r(v: &rtemis_r8::rules::Scalar, ft: &FieldType) -> Resul
 /// The stored form of an atomic vector of the scalar type `inner`, or
 /// `None` when `x` is in it. With `own_vector`, the stored form shares no vector.
 pub(crate) fn atomic(x: SEXP, inner: &FieldType, own_vector: bool) -> Option<Robj> {
-    (!atomic_ok(x, inner, 0)).then(|| stored(x, inner, own_vector))
+    (!atomic_ok(x, inner, 0)).then(|| stored_form(x, inner, own_vector))
 }
 
 /// The missing value of one value of the scalar type `inner`, R's form of the
@@ -871,7 +871,7 @@ fn dense(x: SEXP, inner: &FieldType) -> Option<Robj> {
     if !dn_named && atomic_ok(x, inner, 1 + usize::from(has_dn)) {
         return None;
     }
-    let r = stored(x, inner, false);
+    let r = stored_form(x, inner, false);
     set_attr(&r, sym_dim(), attr(x, sym_dim()));
     if has_dn {
         unsafe {
@@ -958,7 +958,7 @@ fn table<C: rtemis_r8::ir::Column>(x: SEXP, columns: &[C]) -> Result<Option<Robj
             let own = if by_reference {
                 Rf_duplicate(col)
             } else {
-                crate::value::viewed(col)
+                crate::value::viewed_vector(col)
             };
             SET_VECTOR_ELT(v, i as R_xlen_t, own);
         }
@@ -998,8 +998,12 @@ pub(crate) fn assemble(
     let (defs, variant): (&[FieldDef], Option<&str>) = match def {
         TypeDef::Struct(s) => (&s.fields, None),
         TypeDef::Table(t) => {
-            let meta =
-                crate::table::drafted(fields, t, crate::rview::nil(), &mut Default::default());
+            let meta = crate::table::draft_metadata(
+                fields,
+                t,
+                crate::rview::nil(),
+                &mut Default::default(),
+            );
             return crate::table::assemble(fields, q, t, meta, false, lookup);
         }
         TypeDef::Enum(e) => {
@@ -1043,7 +1047,7 @@ pub(crate) fn assemble(
                         created.push(r);
                         s
                     }
-                    None => crate::value::viewed(x),
+                    None => crate::value::viewed_vector(x),
                 }
             };
             SET_VECTOR_ELT(out, k as R_xlen_t, value);
@@ -1125,7 +1129,7 @@ fn r8_new_value(
         }
         let out = assemble(x, &q, variant, &*docs)?;
         crate::conversion::note(
-            crate::conversion::given_to_type(type_name, variant),
+            crate::conversion::given_values_of_type(type_name, variant),
             checked.changes,
         );
         Ok(out)
@@ -1215,7 +1219,7 @@ fn r8_set_fields(x: Robj, names: Robj, values: Robj) -> Result<Robj> {
 /// that the fields' stored forms make are the call's message, which the
 /// caller raises (`crate::conversion`).
 fn replace_fields(x: &Robj, changes: &[(&str, SEXP)]) -> Result<Robj> {
-    match replaced(x, changes)? {
+    match replace(x, changes)? {
         Replaced::Value(v, made) => {
             note_of(x, made);
             Ok(v)
@@ -1235,12 +1239,12 @@ fn note_of(x: &Robj, made: Vec<Change>) {
     let type_name = crate::value::type_name(xs).unwrap_or_default();
     let variant = crate::value::variant(xs);
     crate::conversion::note(
-        crate::conversion::given_to_type(&type_name, variant.as_deref().unwrap_or("")),
+        crate::conversion::given_values_of_type(&type_name, variant.as_deref().unwrap_or("")),
         made,
     );
 }
 
-/// The outcome of [`replaced`].
+/// The outcome of [`replace`].
 enum Replaced {
     /// The new value, and the changes that its new fields' stored forms make.
     Value(Robj, Vec<Change>),
@@ -1270,7 +1274,7 @@ pub(crate) fn with_fields(
         .map(|(i, f)| (&**f, unsafe { VECTOR_ELT(fields, i as R_xlen_t) }))
         .collect();
     let x = own(value);
-    match replaced(&x, &changes).map_err(|e| ("invalid_argument", e.to_string()))? {
+    match replace(&x, &changes).map_err(|e| ("invalid_argument", e.to_string()))? {
         Replaced::Value(v, made) => {
             note_of(&x, made);
             Ok(unsafe { v.get() })
@@ -1306,7 +1310,7 @@ pub(crate) fn problems_text(errors: &[ValueError]) -> String {
 }
 
 /// [`replace_fields`], its outcome as Rust values.
-fn replaced(x: &Robj, changes: &[(&str, SEXP)]) -> Result<Replaced> {
+fn replace(x: &Robj, changes: &[(&str, SEXP)]) -> Result<Replaced> {
     let xs = unsafe { x.get() };
     let type_name = crate::value::type_name(xs).ok_or_else(|| fail("not an R8 value"))?;
     let q = QualifiedName::parse(&type_name).map_err(|e| fail(e.to_string()))?;
@@ -1346,7 +1350,7 @@ fn replaced(x: &Robj, changes: &[(&str, SEXP)]) -> Result<Replaced> {
                 return Ok(refused(Operation::ColumnRemovedByWrite, k));
             }
             return Ok(
-                match crate::table::replaced(
+                match crate::table::replace_columns(
                     xs,
                     &q,
                     t,
@@ -1475,7 +1479,7 @@ fn replaced(x: &Robj, changes: &[(&str, SEXP)]) -> Result<Replaced> {
                 created.push(r);
                 s
             }
-            None => crate::value::viewed(vs),
+            None => crate::value::viewed_vector(vs),
         };
         stored.push((k, s));
     }
@@ -1549,7 +1553,7 @@ fn reading_rule_errors(
     if !rules.is_empty() {
         with_cache(|cache| {
             for (ri, r) in rules.iter().enumerate() {
-                let Some(rule) = cache.compiled(r, fields, lookup) else {
+                let Some(rule) = cache.get_or_compile(r, fields, lookup) else {
                     // A rule that does not compile, which a change to a type
                     // it reads can cause, is reported by the writes of the
                     // fields its expressions name.
@@ -1654,7 +1658,7 @@ fn r8_type_ancestors(type_name: crate::utf8::Utf8) -> Result<List> {
 ///
 /// Both names are NUL-terminated.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn r8_inherited_fields(
+pub unsafe extern "C" fn r8_inherited_field_count(
     type_name: *const c_char,
     ancestor: *const c_char,
 ) -> c_int {

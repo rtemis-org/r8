@@ -39,7 +39,7 @@ pub struct Line {
 }
 
 impl Line {
-    fn unread(of: Of) -> Line {
+    fn new(of: Of) -> Line {
         Line {
             of,
             checked: 0,
@@ -134,10 +134,10 @@ pub fn check_table<'a, A: Access<'a>, C: Column>(
     for c in columns {
         let f = c.field();
         let name = f.name.as_str();
-        let mut line = Line::unread(Of::Column(name.to_string()));
+        let mut line = Line::new(Of::Column(name.to_string()));
         let mut of = t.columns.iter().filter(|(k, _)| k == name);
         match (of.next(), of.next()) {
-            (None, _) if !c.required() => {}
+            (None, _) if !c.is_required() => {}
             (None, _) => {
                 reads.insert(name, false);
                 let p = fact(name, "missing_column", "is required".to_string());
@@ -200,7 +200,7 @@ pub fn check_table<'a, A: Access<'a>, C: Column>(
                 .map(|f| fact(k, f.code, f.message))
         };
         if let Some(p) = problem {
-            let mut line = Line::unread(Of::Column(k.to_string()));
+            let mut line = Line::new(Of::Column(k.to_string()));
             line.problems.push(p);
             lines.push(line);
         }
@@ -248,7 +248,7 @@ fn rule_line<'a, A: Access<'a>>(
     rows: u64,
     limit: usize,
 ) -> Line {
-    let mut line = Line::unread(Of::Rule(index));
+    let mut line = Line::new(Of::Rule(index));
     let unread = |errors: Vec<RuleError>| Problem {
         row: None,
         columns: Vec::new(),

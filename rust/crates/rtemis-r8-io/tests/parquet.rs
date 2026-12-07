@@ -117,7 +117,7 @@ fn the_files_of_nanoparquet_and_duckdb_read() {
 
 #[test]
 fn a_clock_reading_is_an_instant_of_the_zone() {
-    let options = ReadOptions::default().zone(Some(Zone::named("America/New_York").unwrap()));
+    let options = ReadOptions::default().zone(Some(Zone::from_name("America/New_York").unwrap()));
     let (h, r) = read_as(&fixture("duck_flat.parquet"), |_| Kind::Infer, &options);
     let ts = h.iter().position(|n| n == "ts").unwrap();
     // 10:00 in New York on 2020-01-01 is 15:00 UTC.
@@ -303,7 +303,7 @@ fn a_table_that_is_written_reads_back() {
     let i = p.read(&inferred, &ReadOptions::default()).unwrap();
     // With a zone, the civil date-times read as the instants of its clocks, and
     // the column states the zone.
-    let utc = ReadOptions::default().zone(Some(Zone::named("UTC").unwrap()));
+    let utc = ReadOptions::default().zone(Some(Zone::from_name("UTC").unwrap()));
     let z = p.read(&inferred, &utc).unwrap();
     assert_eq!(z.columns[7], Column::DateTime(civil.clone()));
     assert_eq!(z.zone_of(7, &inferred[7]), Some("UTC"));

@@ -574,19 +574,19 @@ fn with_attribute_check<R>(unchecked: bool, f: impl FnOnce() -> R) -> R {
 
 /// Runs `f` with the attribute check of [`extra_attributes`] off, for reading the
 /// elements of an object without an R8 type for display.
-pub(crate) fn attributes_unchecked<R>(f: impl FnOnce() -> R) -> R {
+pub(crate) fn with_attribute_check_off<R>(f: impl FnOnce() -> R) -> R {
     with_attribute_check(true, f)
 }
 
 /// Runs `f` with the attribute check of [`extra_attributes`] on: R code that a layout
 /// calls, such as a `Display` impl, validates the values it constructs.
-pub(crate) fn attributes_checked<R>(f: impl FnOnce() -> R) -> R {
+pub(crate) fn with_attribute_check_on<R>(f: impl FnOnce() -> R) -> R {
     with_attribute_check(false, f)
 }
 
 /// The attributes of `x` beyond `allowed`, which the validator refuses or
 /// removes ([`rtemis_r8::access::Access::attributes`]); none while the layout
-/// reads elements for display ([`attributes_unchecked()`]).
+/// reads elements for display ([`with_attribute_check_off()`]).
 fn extra_attributes(x: SEXP, allowed: &[fn() -> SEXP]) -> rtemis_r8::access::HostAttributes {
     let none = rtemis_r8::access::HostAttributes::default();
     if ATTRIBUTES_UNCHECKED.with(|c| c.get()) {
@@ -615,7 +615,7 @@ fn extra_attributes(x: SEXP, allowed: &[fn() -> SEXP]) -> rtemis_r8::access::Hos
     rtemis_r8::access::HostAttributes {
         attributes: names
             .into_iter()
-            .map(rtemis_r8::access::HostAttribute::named)
+            .map(rtemis_r8::access::HostAttribute::new)
             .collect(),
         removable,
     }
@@ -671,7 +671,7 @@ fn table_attributes(x: SEXP) -> rtemis_r8::access::HostAttributes {
     }
     let mut found: Vec<rtemis_r8::access::HostAttribute> = Vec::new();
     if foreign_class {
-        found.push(rtemis_r8::access::HostAttribute::named("class"));
+        found.push(rtemis_r8::access::HostAttribute::new("class"));
     }
     let present = kept
         .iter()
@@ -680,12 +680,12 @@ fn table_attributes(x: SEXP) -> rtemis_r8::access::HostAttributes {
     if attrib_count(x) > present {
         for n in attribute_names(x) {
             if !kept.contains(&n.as_str()) {
-                found.push(rtemis_r8::access::HostAttribute::named(n));
+                found.push(rtemis_r8::access::HostAttribute::new(n));
             }
         }
     }
     if table_rows(x).is_err() {
-        found.push(rtemis_r8::access::HostAttribute::named("row.names"));
+        found.push(rtemis_r8::access::HostAttribute::new("row.names"));
     }
     rtemis_r8::access::HostAttributes {
         attributes: found,
@@ -1032,7 +1032,7 @@ impl<'a> RView<'a> {
         }
     }
 
-    fn found(self) -> &'static str {
+    fn found_form(self) -> &'static str {
         match self {
             RView::Whole(x) => match sexptype(x) {
                 SEXPTYPE::NILSXP => "NULL",
@@ -1053,10 +1053,10 @@ impl<'a> RView<'a> {
 
     /// What the view reads, for a message: an object's class when it has a
     /// class attribute.
-    fn described(self) -> String {
+    fn description(self) -> String {
         match self.sexp().map(classes) {
             Some(c) if !c.is_empty() => format!("an object of class {c}"),
-            _ => self.found().to_string(),
+            _ => self.found_form().to_string(),
         }
     }
 
@@ -1090,7 +1090,7 @@ impl<'a> RView<'a> {
                 atomic_kind(x, ft)?;
                 Ok((x, i))
             }
-            _ => Err(Form::mismatch("a value", self.found())),
+            _ => Err(Form::mismatch("a value", self.found_form())),
         }
     }
 }
@@ -1107,7 +1107,7 @@ pub(crate) fn is_type(x: SEXP, name: &QualifiedName) -> bool {
 /// value of a descendant is named with the upcast that gives its value of
 /// `name`, and an object that has the class of a value without being one, with
 /// what makes such an object.
-pub(crate) fn not_named_message(x: Option<SEXP>, name: &QualifiedName) -> String {
+pub(crate) fn not_named_type_message(x: Option<SEXP>, name: &QualifiedName) -> String {
     if let Some(x) = x
         && crate::value::type_name(x).is_some_and(|t| *t == *name.to_string().as_str())
         && let Some(o) = crate::value::other(x)
@@ -1132,8 +1132,8 @@ pub(crate) fn not_named_message(x: Option<SEXP>, name: &QualifiedName) -> String
 }
 
 /// The error of a value that is not of the named type `name`.
-fn not_named(x: Option<SEXP>, name: &QualifiedName) -> Form {
-    let message = not_named_message(x, name);
+fn not_named_type_error(x: Option<SEXP>, name: &QualifiedName) -> Form {
+    let message = not_named_type_message(x, name);
     if x.and_then(crate::value::other).is_some()
         && let Some(kind) = message.strip_prefix("expected ")
     {
@@ -1335,7 +1335,7 @@ impl<'a> Access<'a> for RView<'a> {
     }
 
     /// The names of an R vector or list are in the order R holds them.
-    fn names_ordered(self) -> bool {
+    fn has_ordered_names(self) -> bool {
         matches!(self, RView::Whole(_))
     }
 
@@ -1351,7 +1351,7 @@ impl<'a> Access<'a> for RView<'a> {
     /// Whether a whole `POSIXct` vector has no `tzone`, where another has an
     /// empty one, `tzone = ""`; both are a date-time of an unset zone, and a
     /// `.r8d` file records which (`rtemis_r8::r8d::Form`).
-    fn datetime_zone_unstated(self) -> bool {
+    fn is_datetime_zone_unstated(self) -> bool {
         matches!(self, RView::Whole(x) if inherits(x, "POSIXct") && is_null(attr(x, sym_tzone())))
     }
 
@@ -1429,7 +1429,7 @@ impl<'a> Access<'a> for RView<'a> {
                     && (0..xlen(dn)).any(|i| !is_null(unsafe { VECTOR_ELT(dn, i as R_xlen_t) }));
                 return if named && !ATTRIBUTES_UNCHECKED.with(|c| c.get()) {
                     rtemis_r8::access::HostAttributes {
-                        attributes: vec![rtemis_r8::access::HostAttribute::named("Dimnames")],
+                        attributes: vec![rtemis_r8::access::HostAttribute::new("Dimnames")],
                         removable: true,
                     }
                 } else {
@@ -1546,14 +1546,14 @@ impl<'a> Access<'a> for RView<'a> {
             _ => Err(Form::problem(
                 "r_type",
                 rtemis_r8::problem::Problem::Kind(format!("an object of class {class:?}")),
-                Some(rtemis_r8::rules::Shown::Kind(self.described())),
+                Some(rtemis_r8::rules::Shown::Kind(self.description())),
             )),
         }
     }
 
     fn vec(self, element: &FieldType) -> Read<usize> {
         let Some(x) = self.sexp() else {
-            return Err(Form::mismatch("a vector", self.found()));
+            return Err(Form::mismatch("a vector", self.found_form()));
         };
         let inner = unwrap_option(element);
         if inner.is_scalar() {
@@ -1655,7 +1655,7 @@ impl<'a> Access<'a> for RView<'a> {
         true
     }
 
-    fn sorted_without_na(self) -> Option<bool> {
+    fn sortedness_without_na(self) -> Option<bool> {
         // R's sortedness codes: 1 and 2 increasing, -1 and -2 decreasing, 0
         // unsorted, INT_MIN unknown (R_ext/Altrep.h). A base wrapper reports
         // unknown; its payload reports its own.
@@ -1842,7 +1842,7 @@ impl<'a> Access<'a> for RView<'a> {
 
     fn map(self, value: &FieldType, _ordered: bool) -> Read<usize> {
         let Some(x) = self.sexp() else {
-            return Err(Form::mismatch("a map", self.found()));
+            return Err(Form::mismatch("a map", self.found_form()));
         };
         let names = attr(x, sym_names());
         // `list()`, a zero-length list without names, is the empty map.
@@ -2142,7 +2142,7 @@ impl<'a> Access<'a> for RView<'a> {
                     _ => None,
                 };
                 let (ty, facts) = at(name).map_or((None, None), |(m, i)| {
-                    (m.stored(i).cloned(), m.facts(i).cloned())
+                    (m.stored_type(i).cloned(), m.facts(i).cloned())
                 });
                 (name.as_ref(), col, facts.unwrap_or_default(), ty)
             }),
@@ -2171,7 +2171,8 @@ impl<'a> Access<'a> for RView<'a> {
             ty,
             FieldType::Double(c) if c.lower.is_none() && c.upper.is_none() && c.values.is_none()
         );
-        held && (rtemis_r8::validate::is_unconstrained(ty) || (finite_suffices && known_finite(x)))
+        held && (rtemis_r8::validate::is_unconstrained(ty)
+            || (finite_suffices && is_known_finite(x)))
     }
 
     fn row(self, i: usize) -> Self {
@@ -2185,7 +2186,7 @@ impl<'a> Access<'a> for RView<'a> {
         match self {
             RView::Draft(..) => Ok(()),
             RView::Whole(x) if is_type(x, name) => Ok(()),
-            other => Err(not_named(other.sexp(), name)),
+            other => Err(not_named_type_error(other.sexp(), name)),
         }
     }
 
@@ -2229,7 +2230,7 @@ impl<'a> Access<'a> for RView<'a> {
             RView::Whole(x) if is_type(x, name) => crate::value::variant(x).ok_or_else(|| {
                 Form::new("missing_tag", format!("the `{name}` value has no variant"))
             }),
-            other => Err(not_named(other.sexp(), name)),
+            other => Err(not_named_type_error(other.sexp(), name)),
         }
     }
 
@@ -2238,15 +2239,15 @@ impl<'a> Access<'a> for RView<'a> {
         _trait: &QualifiedName,
         _lookup: &dyn TypeLookup,
     ) -> Result<(QualifiedName, Option<String>), Unnamed> {
-        self.named_type()
+        self.value_type_name()
     }
 
-    fn named_type(self) -> Result<(QualifiedName, Option<String>), Unnamed> {
+    fn value_type_name(self) -> Result<(QualifiedName, Option<String>), Unnamed> {
         let ty = self.sexp().and_then(crate::value::type_name);
         self.sexp().into_iter().for_each(crate::value::meet);
         ty.and_then(|t| QualifiedName::parse(&t).ok())
             .map(|q| (q, None))
-            .ok_or_else(|| Unnamed::NotValue(self.described()))
+            .ok_or_else(|| Unnamed::NotValue(self.description()))
     }
 
     fn same(self, other: Self) -> bool {
@@ -2501,7 +2502,7 @@ pub(crate) fn with_known_finite<T>(columns: &[SEXP], f: impl FnOnce() -> T) -> T
 
 /// Whether the vector `x` is known to hold only finite numbers and missing
 /// cells.
-fn known_finite(x: SEXP) -> bool {
+fn is_known_finite(x: SEXP) -> bool {
     KNOWN_FINITE.with(|k| k.borrow().contains(&(x as usize)))
 }
 
@@ -2692,7 +2693,7 @@ fn json_form(
                 return Err(f.at(suffix.to_string()));
             }
             if sexptype(names) == SEXPTYPE::STRSXP
-                && let Some(k) = rtemis_r8::tree::repeated(
+                && let Some(k) = rtemis_r8::tree::first_repeated(
                     (0..xlen(names)).map(|i| string_elt(names, i).unwrap_or_default()),
                 )
             {

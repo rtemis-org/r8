@@ -137,7 +137,7 @@ impl Style {
 }
 
 /// Whether `s` is a reserved word of R, Rust, Python, or ECMAScript.
-fn reserved(s: &str) -> bool {
+fn is_reserved(s: &str) -> bool {
     R_RESERVED.contains(&s)
         || RUST_UNESCAPABLE.contains(&s)
         || RUST_KEYWORDS.contains(&s)
@@ -146,7 +146,7 @@ fn reserved(s: &str) -> bool {
 }
 
 /// The base of a name before a number `_2`, `_3`, and the number's text.
-fn numbered(s: &str) -> (&str, Option<&str>) {
+fn split_number(s: &str) -> (&str, Option<&str>) {
     match s.rsplit_once('_') {
         Some((base, n))
             if !base.is_empty()
@@ -165,19 +165,19 @@ fn numbered(s: &str) -> (&str, Option<&str>) {
 /// these followed by a number, `_2`, `_3`.
 pub fn is_clean(s: &str, style: Style) -> bool {
     let plain = |t: &str| {
-        (style.holds(t) && !reserved(t))
+        (style.holds(t) && !is_reserved(t))
             || t.strip_suffix('_')
-                .is_some_and(|r| style.holds(r) && reserved(r))
+                .is_some_and(|r| style.holds(r) && is_reserved(r))
     };
     if plain(s) {
         return true;
     }
-    match numbered(s) {
+    match split_number(s) {
         (base, Some(_)) => {
             plain(base)
                 || base
                     .strip_suffix('_')
-                    .is_some_and(|r| style.holds(r) && reserved(r))
+                    .is_some_and(|r| style.holds(r) && is_reserved(r))
         }
         _ => false,
     }
@@ -203,7 +203,7 @@ fn combining(c: char) -> bool {
 }
 
 /// The ASCII text of the letter or digit `c` from the table.
-fn transliterated(c: char) -> Option<&'static str> {
+fn transliterate(c: char) -> Option<&'static str> {
     TABLE
         .binary_search_by(|(k, _)| k.cmp(&c))
         .ok()
@@ -213,7 +213,7 @@ fn transliterated(c: char) -> Option<&'static str> {
 /// The letter that `c` followed by the combining mark `m` composes, for the
 /// letters of ICAO Doc 9303 that a decomposed name writes as a base and a mark:
 /// `a`, `o`, and `u` with a diaeresis, and `a` with a ring above.
-fn composed(c: char, m: char) -> Option<char> {
+fn compose(c: char, m: char) -> Option<char> {
     Some(match (c, m) {
         ('a', '\u{0308}') => 'ä',
         ('A', '\u{0308}') => 'Ä',
@@ -235,7 +235,7 @@ fn words(name: &str) -> Vec<String> {
     let mut i = 0;
     while i < source.len() {
         let mut c = source[i];
-        if let Some(l) = source.get(i + 1).and_then(|&m| composed(c, m)) {
+        if let Some(l) = source.get(i + 1).and_then(|&m| compose(c, m)) {
             c = l;
             i += 1;
         }
@@ -247,7 +247,7 @@ fn words(name: &str) -> Vec<String> {
             text.push(' ');
             text.push_str(w);
             text.push(' ');
-        } else if let Some(t) = transliterated(c) {
+        } else if let Some(t) = transliterate(c) {
             // A capital of two letters is a capitalized word before a lowercase
             // letter (`Ärzte`, `Aerzte`) and capitals otherwise (`ÄRZTE`).
             if t.len() > 1 && c.is_uppercase() && next.is_some_and(char::is_lowercase) {
@@ -295,7 +295,7 @@ pub fn clean_name(name: &str, style: Style, position: usize) -> String {
         w[0].insert(0, 'x');
     }
     let out = style.join(&w);
-    if reserved(&out) { out + "_" } else { out }
+    if is_reserved(&out) { out + "_" } else { out }
 }
 
 /// A column of the table whose names a cleaning takes: its name, and the name

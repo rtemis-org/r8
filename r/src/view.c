@@ -586,7 +586,7 @@ void r8_continue_unwind(void) { R_ContinueUnwind(continuation); }
 // The number of the fields of `ancestor` when the registered type
 // `type_name` is a subtype of it, and -1 otherwise; and the value of a struct
 // over the list of its fields (construct.rs).
-int r8_inherited_fields(const char *type_name, const char *ancestor);
+int r8_inherited_field_count(const char *type_name, const char *ancestor);
 SEXP r8_value_of_fields(const char *type_name, SEXP fields, R8Error *err);
 
 // `r8upcast()` for the value `x` of a descendant of the struct `type`, a
@@ -602,7 +602,9 @@ static SEXP r8_upcast(SEXP x, SEXP type) {
   }
   const char *target = CHAR(STRING_ELT(type, 0));
   SEXP own = r8_c_type(x);
-  int n = own == R_NilValue || !r8_identity_current(r8_value_id(x)) ? -1 : r8_inherited_fields(CHAR(STRING_ELT(own, 0)), target);
+  int n = own == R_NilValue || !r8_identity_current(r8_value_id(x))
+              ? -1
+              : r8_inherited_field_count(CHAR(STRING_ELT(own, 0)), target);
   if (n < 0 || XLENGTH(x) < n) {
     Rf_error("`x` is not a value of a subtype of `%s`", target);
   }
@@ -737,7 +739,7 @@ int r8_conversion_pending(void);
 
 // Whether R's current command has printed each of the call's changes, and the
 // count of a call of them in its throttle (conversion.rs).
-int r8_conversion_repeated(void);
+int r8_conversion_is_repeated(void);
 void r8_conversion_count(void);
 void r8_conversion_clear(void);
 
@@ -859,7 +861,7 @@ static int heard_checked = -1;
 // `r8_inform()` raises the message of any other call.
 // spec: R8/class-system#validation
 static int count_unheard(SEXP env, SEXP ns) {
-  if (!r8_conversion_repeated()) {
+  if (!r8_conversion_is_repeated()) {
     return 0;
   }
   if (heard_checked < 0) {
@@ -1280,7 +1282,7 @@ static SEXP r8_find3(SEXP x, SEXP y, SEXP z, SEXP key, SEXP dispatch) {
 // ...)`, which validate what a test does not pass. The outcomes are the
 // constants of signature.rs.
 enum { R8_PASS = 0, R8_CHECK = 1, R8_TO_INTEGER = 2, R8_TO_DOUBLE = 3, R8_SELF = 4 };
-int r8_signature_forced(SEXP key, SEXP *out, int *columns_of, int capacity);
+int r8_signature_forced_params(SEXP key, SEXP *out, int *columns_of, int capacity);
 int r8_signature_test(SEXP key, const SEXP *symbols, const SEXP *values, int n,
                       int *outcomes, int *dispatched, int *n_dispatched);
 int r8_signature_result(SEXP key, SEXP tuple, SEXP value);
@@ -1415,7 +1417,7 @@ static SEXP naming_value(SEXP sym, SEXP env, SEXP table, SEXP dispatch) {
 // is its qualified name, it passes no dispatch cache (`dispatch` NULL), and the
 // routine returns NULL once the arguments are checked. A function whose
 // declaration is not registered, as in another process, registers the record
-// that it carries (R8's `function_unregistered()`) and is checked once more.
+// that it carries (R8's `register_function_record()`) and is checked once more.
 static SEXP checked_call(SEXP env, SEXP key, SEXP dispatch, int find) {
   env = frame_of(env);
   if (TYPEOF(env) != ENVSXP || TYPEOF(key) != SYMSXP ||
@@ -1429,16 +1431,16 @@ static SEXP checked_call(SEXP env, SEXP key, SEXP dispatch, int find) {
   for (;;) {
     SEXP *symbols = few, *values = few_values;
     int *outcomes = few_outcomes, *columns_of = few_columns_of;
-    int n = r8_signature_forced(key, symbols, columns_of, R8_FORCED);
+    int n = r8_signature_forced_params(key, symbols, columns_of, R8_FORCED);
     if (n > R8_FORCED) {
       symbols = (SEXP *) R_alloc((size_t) n, sizeof(SEXP));
       values = (SEXP *) R_alloc((size_t) n, sizeof(SEXP));
       outcomes = (int *) R_alloc((size_t) n, sizeof(int));
       columns_of = (int *) R_alloc((size_t) n, sizeof(int));
-      n = r8_signature_forced(key, symbols, columns_of, n);
+      n = r8_signature_forced_params(key, symbols, columns_of, n);
     }
     if (n < 0 && !find && !registered) {
-      r8_abort3("function_unregistered", PROTECT(Rf_ScalarString(PRINTNAME(key))), env,
+      r8_abort3("register_function_record", PROTECT(Rf_ScalarString(PRINTNAME(key))), env,
                 R_NilValue, r8_namespace(dispatch));
       UNPROTECT(1);
       registered = 1;
@@ -1524,7 +1526,7 @@ static SEXP r8_check_call(SEXP env, SEXP key, SEXP dispatch) {
 
 int r8_native_function(SEXP key, R8MethodFn *call, const SEXP **params);
 R8MethodFn r8_native_dry_run(SEXP key);
-SEXP r8_own_refused(void);
+SEXP r8_take_own_refusal(void);
 
 // Whether a call runs for r8dry_run(), which sets it through the routine
 // `dry_running`: a body of R8 with a dry-run body then describes what the call
@@ -1631,7 +1633,7 @@ static SEXP r8_native(SEXP env, SEXP key, SEXP dispatch) {
   // a name that is a column (`naming_value()`).
   SEXP few[R8_FORCED];
   int few_columns_of[R8_FORCED];
-  int n_forced = r8_signature_forced(key, few, few_columns_of, R8_FORCED);
+  int n_forced = r8_signature_forced_params(key, few, few_columns_of, R8_FORCED);
   SEXP args = PROTECT(Rf_allocVector(VECSXP, n));
   for (int i = 0; i < n; i++) {
     if (params[i] == R_DotsSymbol) {
@@ -1692,7 +1694,7 @@ static SEXP r8_native(SEXP env, SEXP key, SEXP dispatch) {
   if (status == R8_ERROR) {
     // A body of R8 whose work refused left the refusal, which R8 raises from
     // the function's frame as the export's own error.
-    SEXP refusal = r8_own_refused();
+    SEXP refusal = r8_take_own_refusal();
     if (refusal != R_NilValue) {
       PROTECT(refusal);
       r8_abort2("table_result", refusal, n > 0 ? VECTOR_ELT(args, 0) : R_NilValue,

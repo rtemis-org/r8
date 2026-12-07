@@ -85,7 +85,7 @@ void r8_compiled_enter(void);
 void r8_compiled_returned(R8Status status);
 
 // The fields of a value without a state, which a stream gave, or NULL.
-static SEXP fields_read(SEXP x) {
+static SEXP streamed_fields(SEXP x) {
   SEXP data1 = R_altrep_data1(x);
   return data1 != R_NilValue && R_ExternalPtrAddr(data1) == NULL ? R_altrep_data2(x) : NULL;
 }
@@ -282,9 +282,9 @@ const void *r8_rust_stored_state(SEXP x, const R8Codec **vt) {
 
 // The fields of a Rust-stored value that has no state, or NULL for any other
 // object.
-SEXP r8_rust_stored_fields_read(SEXP x) {
+SEXP r8_rust_stored_streamed_fields(SEXP x) {
   x = r8_value_object(x);
-  return ALTREP(x) && R_altrep_inherits(x, rust_stored_class) ? fields_read(x) : NULL;
+  return ALTREP(x) && R_altrep_inherits(x, rust_stored_class) ? streamed_fields(x) : NULL;
 }
 
 // Gives a value without a state the state that `vt` built from its fields; the

@@ -944,9 +944,12 @@ impl DocumentSet {
     /// The qualified names of `q` and of every named type it reaches
     /// through field types, newtype variants, and `extends`, each once, the
     /// reached types before the types that reach them.
-    pub fn reached(&self, q: &crate::name::QualifiedName) -> Vec<crate::name::QualifiedName> {
+    pub fn reachable_from(
+        &self,
+        q: &crate::name::QualifiedName,
+    ) -> Vec<crate::name::QualifiedName> {
         let mut out = Vec::new();
-        reached_into(self, q, &mut out);
+        collect_reachable(self, q, &mut out);
         out
     }
 
@@ -1018,32 +1021,17 @@ impl TypeLookup for DocumentSet {
     }
 }
 
-fn reached_into(
+fn collect_reachable(
     reg: &DocumentSet,
     q: &crate::name::QualifiedName,
     out: &mut Vec<crate::name::QualifiedName>,
 ) {
     use crate::ir::{FieldDef, FieldType, VariantKind};
     fn of_type(reg: &DocumentSet, t: &FieldType, out: &mut Vec<crate::name::QualifiedName>) {
-        match t {
-            FieldType::Named { name }
-            | FieldType::MatrixOf { of: name }
-            | FieldType::TableOf { of: name }
-            | FieldType::Subtype { of: name } => reached_into(reg, name, out),
-            FieldType::Matrix { element, .. }
-            | FieldType::Array { element, .. }
-            | FieldType::SparseMatrix { element, .. }
-            | FieldType::Vec { element, .. } => of_type(reg, element, out),
-            FieldType::Option { inner, .. } => of_type(reg, inner, out),
-            FieldType::BtreeMap { value, .. } | FieldType::IndexMap { value, .. } => {
-                of_type(reg, value, out)
-            }
-            FieldType::Table { columns, .. } => {
-                for c in columns {
-                    of_type(reg, &c.ty, out);
-                }
-            }
-            _ => {}
+        let mut named = Vec::new();
+        t.collect_named_types(true, &mut named);
+        for name in named {
+            collect_reachable(reg, name, out);
         }
     }
     fn of_fields(
@@ -1067,7 +1055,7 @@ fn reached_into(
     match def {
         TypeDef::Struct(s) => {
             if let Some(p) = &s.extends {
-                reached_into(reg, p, out);
+                collect_reachable(reg, p, out);
             }
             of_fields(reg, &s.fields, out)
         }
@@ -1075,7 +1063,7 @@ fn reached_into(
             for v in &e.variants {
                 match &v.kind {
                     VariantKind::Struct { fields, .. } => of_fields(reg, fields, out),
-                    VariantKind::Newtype { of } => reached_into(reg, of, out),
+                    VariantKind::Newtype { of } => collect_reachable(reg, of, out),
                     VariantKind::Unit => {}
                 }
             }

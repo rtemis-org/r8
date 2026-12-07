@@ -17,7 +17,7 @@ use crate::declare::registry;
 use crate::rview::xlen;
 
 static WRAP: AtomicPtr<()> = AtomicPtr::new(std::ptr::null_mut());
-static FIELDS_READ: AtomicPtr<()> = AtomicPtr::new(std::ptr::null_mut());
+static STREAMED_FIELDS: AtomicPtr<()> = AtomicPtr::new(std::ptr::null_mut());
 static GIVE: AtomicPtr<()> = AtomicPtr::new(std::ptr::null_mut());
 static STATE: AtomicPtr<()> = AtomicPtr::new(std::ptr::null_mut());
 static PARTS: AtomicPtr<()> = AtomicPtr::new(std::ptr::null_mut());
@@ -30,16 +30,16 @@ static TAKE: AtomicPtr<()> = AtomicPtr::new(std::ptr::null_mut());
 ///
 /// # Safety
 ///
-/// `wrap`, `fields_read`, `give`, `state`, `parts`, `memory`, `protect`,
+/// `wrap`, `streamed_fields`, `give`, `state`, `parts`, `memory`, `protect`,
 /// `symbols`, and `take` are `r8_rust_stored_wrap()`,
-/// `r8_rust_stored_fields_read()`, `r8_rust_stored_give()`,
+/// `r8_rust_stored_streamed_fields()`, `r8_rust_stored_give()`,
 /// `r8_rust_stored_state()`, `r8_rust_stored_parts()`,
 /// `r8_rust_stored_memory()`, `r8_protect()`, `r8_native_symbols()`, and
 /// `r8_rust_stored_take()`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn r8_set_rust_stored_functions(
     wrap: *mut (),
-    fields_read: *mut (),
+    streamed_fields: *mut (),
     give: *mut (),
     state: *mut (),
     parts: *mut (),
@@ -49,7 +49,7 @@ pub unsafe extern "C" fn r8_set_rust_stored_functions(
     take: *mut (),
 ) {
     WRAP.store(wrap, Ordering::Release);
-    FIELDS_READ.store(fields_read, Ordering::Release);
+    STREAMED_FIELDS.store(streamed_fields, Ordering::Release);
     GIVE.store(give, Ordering::Release);
     STATE.store(state, Ordering::Release);
     PARTS.store(parts, Ordering::Release);
@@ -177,7 +177,7 @@ pub(crate) fn with_field(
             &mut err,
         )
     };
-    returned_to_rust();
+    drop_jump();
     if status != OK || new_state.is_null() {
         return Err(error_text(&err));
     }
@@ -202,8 +202,8 @@ pub(crate) fn state_of(x: SEXP) -> Option<(*const c_void, *const Codec)> {
 
 /// The fields of a Rust-stored value that a stream gave and that has no state;
 /// `None` for any other object.
-fn fields_read(x: SEXP) -> Option<SEXP> {
-    let f = FIELDS_READ.load(Ordering::Acquire);
+fn streamed_fields(x: SEXP) -> Option<SEXP> {
+    let f = STREAMED_FIELDS.load(Ordering::Acquire);
     assert!(!f.is_null(), "R8 is loaded through R_init_R8()");
     let f: unsafe extern "C" fn(SEXP) -> SEXP = unsafe { std::mem::transmute(f) };
     let fields = unsafe { f(x) };
@@ -214,7 +214,7 @@ fn fields_read(x: SEXP) -> Option<SEXP> {
 /// are validated; a value that has its state, or whose type has no codec, stays
 /// as it is. An error is its code and message.
 pub(crate) fn build(x: SEXP) -> Result<(), (&'static str, String)> {
-    let Some(fields) = fields_read(x) else {
+    let Some(fields) = streamed_fields(x) else {
         return Ok(());
     };
     let name = crate::value::type_name(x).unwrap_or_default();
@@ -326,7 +326,7 @@ fn compiled_fn(k: usize) -> Option<*mut ()> {
 /// After a codec function that R8 calls from a Rust frame: a jump of R that
 /// the codec's `R8Api.protect` caught does not continue through Rust frames,
 /// so it is dropped, and the call reports it as the error `unwind`.
-pub(crate) fn returned_to_rust() {
+pub(crate) fn drop_jump() {
     if let Some(f) = compiled_fn(0) {
         let f: unsafe extern "C" fn() = unsafe { std::mem::transmute::<*mut (), _>(f) };
         unsafe { f() };
@@ -342,9 +342,9 @@ pub(crate) fn body_enter() {
 }
 
 /// After the body of [`body_enter()`]: whether its `R8Api.protect` caught a
-/// jump of R, which stays held until [`continue_held()`] continues it. While a
+/// jump of R, which stays held until [`resume_jump()`] continues it. While a
 /// jump is held, no code calls R.
-pub(crate) fn body_returned() -> bool {
+pub(crate) fn body_exit() -> bool {
     compiled_fn(2).is_some_and(|f| {
         let f: unsafe extern "C" fn() -> std::os::raw::c_int =
             unsafe { std::mem::transmute::<*mut (), _>(f) };
@@ -353,7 +353,7 @@ pub(crate) fn body_returned() -> bool {
 }
 
 /// Whether a jump of R that a package's `R8Api.protect` caught is held.
-pub(crate) fn jump_held() -> bool {
+pub(crate) fn is_jump_held() -> bool {
     compiled_fn(3).is_some_and(|f| {
         let f: unsafe extern "C" fn() -> std::os::raw::c_int =
             unsafe { std::mem::transmute::<*mut (), _>(f) };
@@ -363,7 +363,7 @@ pub(crate) fn jump_held() -> bool {
 
 /// Continues the held jump of R, once the Rust frames that called the body
 /// have returned; it does not return.
-pub(crate) fn continue_held() {
+pub(crate) fn resume_jump() {
     if let Some(f) = compiled_fn(4) {
         let f: unsafe extern "C" fn() = unsafe { std::mem::transmute::<*mut (), _>(f) };
         unsafe { f() };
@@ -371,7 +371,7 @@ pub(crate) fn continue_held() {
 }
 
 /// The outcome of an R call that R8's Rust makes with R's handlers visible
-/// ([`call_held()`]).
+/// ([`eval_holding_jump()`]).
 pub(crate) enum Called {
     /// The call's value, unprotected.
     Value(SEXP),
@@ -384,10 +384,10 @@ pub(crate) enum Called {
 /// Evaluates `call` in `env` from a Rust frame as R code evaluates it, with the
 /// handlers of R's conditions visible, so that `suppressMessages()` and the
 /// caller's handlers see its conditions: inside the `R8Api.protect` of
-/// packages, between [`body_enter()`] and [`body_returned()`]. R's jump out of
+/// packages, between [`body_enter()`] and [`body_exit()`]. R's jump out of
 /// the call, such as that of an exiting handler or an interrupt, is held as a
 /// body's is, until the Rust frames have returned; no code calls R after it.
-pub(crate) fn call_held(call: SEXP, env: SEXP) -> Called {
+pub(crate) fn eval_holding_jump(call: SEXP, env: SEXP) -> Called {
     #[allow(improper_ctypes)]
     unsafe extern "C" {
         fn Rf_eval(call: SEXP, env: SEXP) -> SEXP;
@@ -421,7 +421,7 @@ pub(crate) fn call_held(call: SEXP, env: SEXP) -> Called {
             &mut err,
         )
     };
-    if body_returned() {
+    if body_exit() {
         return Called::Held;
     }
     if status == OK {
@@ -456,7 +456,7 @@ pub(crate) fn from_fields(vt: *const Codec, fields: SEXP) -> Result<*mut c_void,
     let mut state: *mut c_void = std::ptr::null_mut();
     let mut err = blank();
     let status = unsafe { f(items.as_ptr(), items.len(), &mut state, &mut err) };
-    returned_to_rust();
+    drop_jump();
     if status != OK || state.is_null() {
         return Err(error_text(&err));
     }
@@ -504,7 +504,7 @@ pub(crate) fn from_reader(
     let mut state: *mut c_void = std::ptr::null_mut();
     let mut err = blank();
     let status = unsafe { f(reader, root, &mut state, &mut err) };
-    returned_to_rust();
+    drop_jump();
     if status != OK || state.is_null() {
         return Err(error_text(&err));
     }
@@ -549,7 +549,7 @@ pub(crate) fn from_variant(
             &mut err,
         )
     };
-    returned_to_rust();
+    drop_jump();
     if status != OK || state.is_null() {
         return Err(error_text(&err));
     }
@@ -653,7 +653,7 @@ fn new_value(
     }
     let variant = state_variant(vt, state);
     let jumped = || ("r_error", "R could not allocate the value".to_string());
-    let id = guarded(|| crate::value::identity(&q, variant.as_deref(), lookup))
+    let id = catch_jump(|| crate::value::identity(&q, variant.as_deref(), lookup))
         .ok_or_else(jumped)?
         .map_err(|_| {
             (
@@ -665,10 +665,10 @@ fn new_value(
             )
         })?;
     // The value takes the state only when the wrapper returns.
-    let out = guarded(|| wrap(vt, state, id)).ok_or_else(jumped)?;
+    let out = catch_jump(|| wrap(vt, state, id)).ok_or_else(jumped)?;
     // The caller drops the state of a value that fails, so the value gives
     // it back.
-    if let Err(e) = checked(out, &q, lookup) {
+    if let Err(e) = validate(out, &q, lookup) {
         take(out);
         return Err(e);
     }
@@ -726,12 +726,12 @@ pub unsafe extern "C" fn r8_api_pin(
 /// The outcome of `f`, which may call R functions that jump, run by
 /// `R8Api.protect`: `None` when R jumped out of it, which leaks what `f`
 /// allocated in Rust. A panic in `f` continues in the caller.
-pub(crate) fn guarded<T>(f: impl FnMut() -> T) -> Option<T> {
-    guarded_report(f).ok()
+pub(crate) fn catch_jump<T>(f: impl FnMut() -> T) -> Option<T> {
+    catch_jump_and_message(f).ok()
 }
 
-/// [`guarded()`], with the message of the R error that ended `f`.
-pub(crate) fn guarded_report<T>(mut f: impl FnMut() -> T) -> Result<T, String> {
+/// [`catch_jump()`], with the message of the R error that ended `f`.
+pub(crate) fn catch_jump_and_message<T>(mut f: impl FnMut() -> T) -> Result<T, String> {
     struct Run<'a, T> {
         f: &'a mut dyn FnMut() -> T,
         out: Option<std::thread::Result<T>>,
@@ -762,7 +762,7 @@ pub(crate) fn guarded_report<T>(mut f: impl FnMut() -> T) -> Result<T, String> {
 
 /// Whether values of the type `q` are validated when Rust code makes them
 /// (`rtemis_r8::validate::constrains()`), kept per registry generation.
-fn constrained(q: &QualifiedName, lookup: &dyn TypeLookup) -> bool {
+fn constrains(q: &QualifiedName, lookup: &dyn TypeLookup) -> bool {
     use std::collections::HashMap;
     use std::sync::Mutex;
     static KEPT: Mutex<Option<(u64, HashMap<String, bool>)>> = Mutex::new(None);
@@ -781,15 +781,15 @@ fn constrained(q: &QualifiedName, lookup: &dyn TypeLookup) -> bool {
 /// constrains it: every problem, as `invalid_value` with their text, or an R
 /// error raised while a field was read, such as the build of a replaced
 /// `type_subtype()` field.
-fn checked(
+fn validate(
     x: SEXP,
     q: &QualifiedName,
     lookup: &dyn TypeLookup,
 ) -> Result<(), (&'static str, String)> {
-    if !constrained(q, lookup) {
+    if !constrains(q, lookup) {
         return Ok(());
     }
-    let errors = guarded_report(|| unsafe {
+    let errors = catch_jump_and_message(|| unsafe {
         extendr_ffi::Rf_protect(x);
         let found = crate::construct::with_cache(|cache| {
             crate::checks::validate_access(crate::rview::RView::Whole(x), q, lookup, cache)
@@ -866,7 +866,7 @@ pub unsafe extern "C" fn r8_api_value_of_fields(
                 ));
             }
             let x = value_of_fields(&q, c_text(variant).as_deref(), fields.cast(), &*docs, true)?;
-            checked(x, &q, &*docs)?;
+            validate(x, &q, &*docs)?;
             unsafe { *value = x.cast() };
             Ok(())
         }),
@@ -877,7 +877,7 @@ pub unsafe extern "C" fn r8_api_value_of_fields(
 /// `fields`, the list of its fields in declaration order and in their stored
 /// forms, which are not validated: a value over the list itself, or, for a
 /// type whose codec is registered, a Rust-stored value of the state that the
-/// codec builds from them. R allocates under `guarded()` with `guard`, for a
+/// codec builds from them. R allocates under `catch_jump()` with `guard`, for a
 /// caller that R must not jump out of, and otherwise in the caller's frame.
 pub(crate) fn value_of_fields(
     q: &QualifiedName,
@@ -889,7 +889,7 @@ pub(crate) fn value_of_fields(
     let jumped = || ("r_error", "R could not allocate the value".to_string());
     let identity = || crate::value::identity(q, variant, lookup);
     let id = if guard {
-        guarded(identity).ok_or_else(jumped)??
+        catch_jump(identity).ok_or_else(jumped)??
     } else {
         identity()?
     };
@@ -909,7 +909,7 @@ pub(crate) fn value_of_fields(
     let Some(vt) = crate::exports::codec(&q.to_string()).map_err(|m| ("declaration_changed", m))?
     else {
         return if guard {
-            guarded(|| crate::value::new(fields, id)).ok_or_else(jumped)
+            catch_jump(|| crate::value::new(fields, id)).ok_or_else(jumped)
         } else {
             Ok(crate::value::new(fields, id))
         };
@@ -922,7 +922,7 @@ pub(crate) fn value_of_fields(
     if !guard {
         return Ok(wrap(vt, state, id));
     }
-    guarded(|| wrap(vt, state, id)).ok_or_else(|| {
+    catch_jump(|| wrap(vt, state, id)).ok_or_else(|| {
         if let Some(d) = unsafe { (*vt).drop } {
             unsafe { d(state) };
         }
@@ -951,7 +951,7 @@ pub unsafe extern "C" fn r8_api_with_fields(
             if new_value.is_null() {
                 return Err(("invalid_argument", "`new_value` is NULL".to_string()));
             }
-            let out = guarded(|| crate::construct::with_fields(value.cast(), fields.cast()))
+            let out = catch_jump(|| crate::construct::with_fields(value.cast(), fields.cast()))
                 .ok_or_else(|| ("r_error", "R raised an error".to_string()))??;
             unsafe { *new_value = out.cast() };
             Ok(())
@@ -1033,7 +1033,7 @@ fn lend(
         ));
     }
     if state_of(x).is_none() {
-        guarded(|| build(x))
+        catch_jump(|| build(x))
             .ok_or_else(|| {
                 (
                     "r_error".into(),

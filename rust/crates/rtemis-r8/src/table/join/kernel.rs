@@ -349,7 +349,7 @@ pub struct Hits {
 impl Hits {
     /// Whether a row of `x` matches the key whose first row is `g`.
     #[inline]
-    pub fn matched(&self, g: u32) -> bool {
+    pub fn has_match(&self, g: u32) -> bool {
         g != NONE && (self.once[g as usize / 64] >> (g % 64)) & 1 == 1
     }
 
@@ -486,7 +486,7 @@ pub fn unmatched_rows(m: &Matches<'_>, hits: &Hits) -> Vec<u32> {
         .first
         .iter()
         .enumerate()
-        .filter(|&(_, &g)| !hits.matched(g))
+        .filter(|&(_, &g)| !hits.has_match(g))
         .map(|(r, _)| r as u32)
         .collect()
 }
@@ -559,7 +559,7 @@ mod tests {
         );
         assert_eq!(left(&x, &y, 1), searched(&x, &y));
         let h = hits(&m, 1);
-        assert!(h.matched(0) && h.matched(1) && !h.several(0));
+        assert!(h.has_match(0) && h.has_match(1) && !h.several(0));
         assert_eq!(unmatched_rows(&m, &h), [3]);
         assert_eq!(choose(&m, |n| n == 0, 1), [1, 3]);
     }

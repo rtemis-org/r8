@@ -14,7 +14,7 @@
 //! - A function of R8 or R8.io is named as R names it: `type_` and the name
 //!   for a field type, the name for a type, a declaring function, `new_*`, and
 //!   `arg_*`, and `r8` and the name otherwise ([`r_function`]);
-//!   [`qualified`] gives the qualified name of R's name.
+//!   [`qualified_name`] gives the qualified name of R's name.
 //!
 //! spec: R8/class-system#declaring-types-in-r
 
@@ -232,7 +232,7 @@ pub fn r_function(qualified: &str) -> String {
 /// `R8::upcast`, `type_double` is `R8::double`, and `impl` is `R8::impl`; in
 /// a namespace other than R8's and R8.io's, `name` is the name within it. A
 /// name that holds `::` is qualified already.
-pub fn qualified(namespace: &str, name: &str) -> String {
+pub fn qualified_name(namespace: &str, name: &str) -> String {
     if name.contains("::") {
         return name.to_string();
     }
@@ -504,9 +504,9 @@ mod tests {
             ("R8", "demo::Vitals", "demo::Vitals"),
             ("demo", "r8helper", "demo::r8helper"),
         ] {
-            assert_eq!(qualified(ns, r), q, "{r}");
+            assert_eq!(qualified_name(ns, r), q, "{r}");
             assert_eq!(
-                r_function(&qualified(ns, r)),
+                r_function(&qualified_name(ns, r)),
                 r.rsplit("::").next().unwrap()
             );
         }

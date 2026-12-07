@@ -58,10 +58,10 @@ test_that("a file that r8write_rds() did not write is refused, with what reads i
   saveRDS(list(1), file)
   expect_error(
     r8read_rds(file),
-    class = "r8_error_r8read_rds_has_no_checksum"
+    class = "r8_error_checksum_missing"
   )
-  expect_error(r8read_rds(tempfile()), class = "r8_error_r8read_rds_not_file")
-  expect_error(r8read_rds(tempdir()), class = "r8_error_r8read_rds_not_file")
+  expect_error(r8read_rds(tempfile()), class = "r8_error_path_not_file")
+  expect_error(r8read_rds(tempdir()), class = "r8_error_path_not_file")
   expect_error(r8read_rds(1), class = "r8_error_value_problems_argument")
   expect_error(
     r8write_rds(1, NA_character_),

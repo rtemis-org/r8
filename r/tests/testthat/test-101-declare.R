@@ -87,7 +87,7 @@ test_that("rules compile from R expressions to JSONLogic", {
   compile <- function(e) {
     out <- R8:::r8_logic(e)
     if (is.character(out)) {
-      R8:::r8_fail("rule_refused", message = out)
+      R8:::problem_abort(out)
     }
     out
   }
@@ -126,8 +126,11 @@ test_that("rules compile from R expressions to JSONLogic", {
       )
     )
   )
-  expect_error(compile(quote(mad(x) > 1)), class = "r8_error_rule_refused")
-  expect_error(compile(quote(x == NA)), class = "r8_error_rule_refused")
+  expect_error(
+    compile(quote(mad(x) > 1)),
+    class = "r8_error_unknown_rule_function"
+  )
+  expect_error(compile(quote(x == NA)), class = "r8_error_rule_compares_na")
 })
 
 test_that("declaration errors name the problem and its location", {
@@ -377,7 +380,7 @@ test_that("member lists are named and their names are distinct", {
   )
   expect_error(
     declare_in("demo", new_struct("Unnamed", fields = list(type_double()))),
-    class = "r8_error_check_members_every_member_of"
+    class = "r8_error_members_unnamed"
   )
   expect_error(
     declare_in(
@@ -607,7 +610,20 @@ test_that("an integer beyond 2^53 in a rule keeps its value through R", {
   expect_identical(unclass(r$invariant[["<"]][[2L]]), "9007199254740993")
   r2 <- rule(a < int64("9007199254740993"), message = "m", id = "BIG2")
   expect_identical(r2$invariant, r$invariant)
-  expect_error(int64("1.5"), class = "r8_error_int64_text_is_decimal")
+  expect_error(int64("1.5"), class = "r8_error_int64_text_invalid")
+  # The text of int64() is one integer of 64 bits, in R and in a rule alike.
+  expect_identical(unclass(int64("-9223372036854775808")), "-9223372036854775808")
+  expect_identical(unclass(int64("18446744073709551615")), "18446744073709551615")
+  expect_error(
+    int64("18446744073709551616"),
+    class = "r8_error_int64_text_invalid"
+  )
+  expect_error(
+    rule(a < int64("18446744073709551616"), message = "m", id = "BIG3"),
+    class = "r8_error_int64_text_invalid"
+  )
+  expect_error(int64(NA_character_), class = "r8_error_int64_text_invalid")
+  expect_error(int64(1), class = "r8_error_int64_text_invalid")
 })
 
 test_that("a default of an R8 type takes a value with fields, in construction and in a JSON read", {
@@ -755,15 +771,15 @@ test_that("variant() refuses parts it would drop", {
     S <- new_struct("S", fields = list(x = type_double()))
     expect_error(
       variant(of = S, fields = list(y = type_double())),
-      class = "r8_error_variant_parts"
+      class = "r8_error_variant_of_with_fields"
     )
     expect_error(
       variant(of = S, rules = list(rule(x > 0))),
-      class = "r8_error_variant_parts"
+      class = "r8_error_variant_of_with_rules"
     )
     expect_error(
       variant(rules = list(rule(x > 0))),
-      class = "r8_error_variant_parts"
+      class = "r8_error_variant_rules_without_fields"
     )
     expect_s3_class(variant(of = S), "r8_variant")
   })

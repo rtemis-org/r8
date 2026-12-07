@@ -8,7 +8,7 @@ use syn::ext::IdentExt;
 use syn::spanned::Spanned;
 use syn::{Error, FnArg, Pat, Result, Type};
 
-use crate::methods::{borrowed_param, facts, optional_reference, param_name, unbound};
+use crate::methods::{borrowed_param_conversion, facts, optional_reference, param_name, unbound};
 use crate::{c_str, description, field_name, valid_name};
 
 /// The arguments of `#[r8::function]`.
@@ -114,7 +114,7 @@ pub fn expand(args: &Args, mut item: syn::ItemFn) -> Result<Tokens> {
         let arg = format_ident!("__r8_arg_{}", k);
         let (facts, _) = facts(p)?;
         let ty = &*p.ty;
-        if let Some((hold, lend, param_type)) = borrowed_param(ty, &arg, k, &name) {
+        if let Some((hold, lend, param_type)) = borrowed_param_conversion(ty, &arg, k, &name) {
             convert.push(hold);
             call_args.push(lend);
             params.push(quote! { #sign::param(#name, #param_type, #facts) });

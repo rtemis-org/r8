@@ -44,7 +44,7 @@ fn split(lines: Vec<String>) -> Vec<String> {
 
 /// A description as lines, each indented by two spaces; none for an absent or
 /// empty description.
-fn described(text: Option<&str>) -> Vec<String> {
+fn description_lines(text: Option<&str>) -> Vec<String> {
     match text {
         Some(t) if !t.is_empty() => split(vec![t.to_string()])
             .into_iter()
@@ -108,18 +108,6 @@ pub(crate) fn r_symbol(name: &str) -> Cow<'_, str> {
         Cow::Borrowed(name)
     } else {
         Cow::Owned(format!("`{name}`"))
-    }
-}
-
-/// A text of at most 60 characters: the text, or its first 57 characters and
-/// `...`.
-fn cut(text: String) -> String {
-    if text.chars().count() > 60 {
-        let mut t: String = text.chars().take(57).collect();
-        t.push_str("...");
-        t
-    } else {
-        text
     }
 }
 
@@ -327,7 +315,7 @@ fn declared_default(f: &FieldDef, lookup: &dyn TypeLookup) -> Option<String> {
         }
         (kind, t) => scalar(t, kind).unwrap_or_else(|| json_text(t)),
     };
-    Some(cut(text))
+    Some(rtemis_r8::message::cut_text(&text, 60))
 }
 
 /// The text of a rule, its invariant and `when` with its condition, in the
@@ -465,10 +453,10 @@ fn r8_default_text(x: Robj, deparsed: Robj) -> Robj {
         None
     };
     match text {
-        Some(t) => Robj::from(cut(t)),
-        None if sexptype(unsafe { deparsed.get() }) == SEXPTYPE::STRSXP => {
-            Robj::from(cut(deparsed.as_str().unwrap_or_default().to_string()))
-        }
+        Some(t) => Robj::from(rtemis_r8::message::cut_text(&t, 60)),
+        None if sexptype(unsafe { deparsed.get() }) == SEXPTYPE::STRSXP => Robj::from(
+            rtemis_r8::message::cut_text(deparsed.as_str().unwrap_or_default(), 60),
+        ),
         None => Robj::from(()),
     }
 }
@@ -563,7 +551,7 @@ fn r8_type_lines(name: crate::utf8::Utf8) -> Result<Vec<String>> {
         def.version(),
         extends.map(|e| format!(" extends {e}")).unwrap_or_default()
     )];
-    lines.extend(described(Some(description)));
+    lines.extend(description_lines(Some(description)));
     match def {
         TypeDef::Struct(s) => {
             field_lines(&mut lines, s.fields.iter(), "  ", lookup);
@@ -696,7 +684,7 @@ fn type_text(x: SEXP) -> Result<String> {
 
 /// The notation of a return type as a declaration holds it: a field type, a
 /// type object, the IR of one, or `"Self"`.
-fn returned_text(x: SEXP) -> Result<String> {
+fn return_type_text(x: SEXP) -> Result<String> {
     if sexptype(x) == SEXPTYPE::STRSXP {
         return Ok(string_elt(x, 0).map(|s| s.into_owned()).unwrap_or_default());
     }
@@ -803,7 +791,7 @@ fn r8_format_lines(kind: &str, facts: List) -> Result<Vec<String>> {
                 head.push_str(&format!(" = {d}"));
             }
             lines.push(head);
-            lines.extend(described(f.text("description").as_deref()));
+            lines.extend(description_lines(f.text("description").as_deref()));
             if f.present("unit") {
                 lines.push(format!("  unit: {}", f.text("unit").unwrap_or_default()));
             }
@@ -831,7 +819,7 @@ fn r8_format_lines(kind: &str, facts: List) -> Result<Vec<String>> {
                 r.id.as_ref().map(|id| format!(" {id}")).unwrap_or_default(),
                 rule_text(&r.invariant, r.when.as_ref())
             ));
-            lines.extend(described(r.message.as_deref()));
+            lines.extend(description_lines(r.message.as_deref()));
         }
         "calc" => lines.push(format!("<r8 calc> {}", expr_text(f.get("expr"))?)),
         "each" => lines.push(format!("<r8 each> {}", expr_text(f.get("expr"))?)),
@@ -852,7 +840,7 @@ fn r8_format_lines(kind: &str, facts: List) -> Result<Vec<String>> {
                 head.push_str(" unit");
             }
             lines.push(head);
-            lines.extend(described(f.text("description").as_deref()));
+            lines.extend(description_lines(f.text("description").as_deref()));
             for (i, name) in names.iter().enumerate().take(n) {
                 let member = unsafe { extendr_ffi::VECTOR_ELT(fields, i as isize) };
                 let text = if inherits(member, "r8_field") {
@@ -886,11 +874,11 @@ fn r8_format_lines(kind: &str, facts: List) -> Result<Vec<String>> {
         }
         "trait_method" => {
             lines.push("<r8 trait method>".to_string());
-            lines.extend(described(f.text("description").as_deref()));
+            lines.extend(description_lines(f.text("description").as_deref()));
             lines.extend(param_lines(&Facts(crate::rview::element(&f.0, "params")))?);
             let returns = f.get("return_type");
             if !is_null(returns) {
-                lines.push(format!("  returns {}", returned_text(returns)?));
+                lines.push(format!("  returns {}", return_type_text(returns)?));
             }
             let dispatch = f.texts("dispatch");
             if dispatch.len() > 1 {
@@ -916,7 +904,7 @@ fn r8_format_lines(kind: &str, facts: List) -> Result<Vec<String>> {
             lines.push(format!("<r8 impl method> function({})", formals.join(", ")));
             let returns = f.get("return_type");
             if !is_null(returns) {
-                lines.push(format!("  returns {}", returned_text(returns)?));
+                lines.push(format!("  returns {}", return_type_text(returns)?));
             }
         }
         "host_class" => lines.push(format!(

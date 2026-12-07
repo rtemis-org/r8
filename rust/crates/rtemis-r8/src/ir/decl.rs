@@ -94,7 +94,7 @@ pub trait Column {
     /// The column's field.
     fn field(&self) -> &FieldDef;
     /// The column is present in every table.
-    fn required(&self) -> bool {
+    fn is_required(&self) -> bool {
         true
     }
     /// The column's values are distinct.
@@ -113,7 +113,7 @@ impl Column for ColumnDef {
     fn field(&self) -> &FieldDef {
         &self.field
     }
-    fn required(&self) -> bool {
+    fn is_required(&self) -> bool {
         self.required
     }
     fn unique(&self) -> bool {
@@ -777,7 +777,7 @@ impl MethodDef {
 
     /// The positions of the parameters the method dispatches on: those
     /// marked, or else the first parameter.
-    pub fn dispatched(&self) -> Vec<usize> {
+    pub fn dispatch_positions(&self) -> Vec<usize> {
         let marked: Vec<usize> = (0..self.params.len())
             .filter(|&i| self.params[i].is_dispatch())
             .collect();
@@ -841,7 +841,7 @@ impl TraitDef {
     pub fn dispatch_arity(&self) -> usize {
         self.methods
             .first()
-            .map_or(1, |m| m.dispatched().len().max(1))
+            .map_or(1, |m| m.dispatch_positions().len().max(1))
     }
 }
 

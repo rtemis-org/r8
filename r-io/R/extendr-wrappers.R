@@ -35,7 +35,7 @@ table_read_message <- function(label, value, rows, columns, seconds, inference) 
 #' @noRd
 types_set_message <- function(label, rows, inference) .Call(wrap__types_set_message, label, rows, inference)
 
-#' The description of the file of a read in a record, as `R8::.received()`
+#' The description of the file of a read in a record, as `R8::.received_json()`
 #' describes an object in JSON (`rtemis_r8_io::records::file()`).
 #'
 #' @param label Character: The name of the file.
@@ -54,7 +54,7 @@ file_received <- function(label, rows, columns) .Call(wrap__file_received, label
 #' @param rows Double: The rows read.
 #' @param unread List: `column`, `text`, `cells`, and `first_row` of the texts.
 #' @param received Character: The file or the table, as R8 describes it in JSON
-#'   (`R8::.received()`).
+#'   (`R8::.received_json()`).
 #' @param report Character: The call that gives a report, with its gloss.
 #' @return Character: The record's JSON text.
 #' @keywords internal
@@ -75,7 +75,7 @@ lines_record <- function(label, width, lines) .Call(wrap__lines_record, label, w
 #' The record of R8.io's message `key` from its facts, as R raises it with
 #' `R8::.raise()` (`rtemis_r8_io::records`): an argument of a read or a write
 #' that does not apply, or a file that does not read or write. A fact
-#' `received` is the JSON text of `R8::.received()`.
+#' `received` is the JSON text of `R8::.received_json()`.
 #'
 #' @param key Character: The record's code.
 #' @param facts List: The facts, by name.

@@ -117,9 +117,9 @@ r8_raise <- function(record, data = list()) {
 #' The message of the rules that the call's result leaves (`rules_dropped`,
 #' of the class `r8_rules`) follows, signaled in the same way; one that no
 #' handler muffles prints at the first call of its function in the command,
-#' and is counted at the others (`r8_rules_unhandled()`). The message of the
+#' and is counted at the others (`r8_rules_throttle()`). The message of the
 #' calls of typed functions whose body is R code (`calls_in_host`, of the class
-#' `r8_cost`) follows in the same way (`r8_host_calls_unhandled()`).
+#' `r8_cost`) follows in the same way (`r8_host_calls_throttle()`).
 #'
 #' @param verbosity Integer [1, Inf): The verbosity of the call.
 #'
@@ -137,20 +137,20 @@ r8_inform <- function(verbosity = 1L) {
       )
       .Call(wrap__r8_conversion_keep, cond)
     }
-    r8_signal_info(cond, function(c) .Call(wrap__r8_conversion_unhandled, c))
+    r8_signal_info(cond, function(c) .Call(wrap__r8_conversion_throttle, c))
   }
   rules <- .Call(wrap__r8_rules_take)
   if (!is.null(rules)) {
     cond <- r8_condition(rules)
     r8_signal_info(cond, function(c) {
-      .Call(wrap__r8_rules_unhandled, c[["function_name"]] %||% "")
+      .Call(wrap__r8_rules_throttle, c[["function_name"]] %||% "")
     })
   }
   calls <- .Call(wrap__r8_host_calls_take)
   if (!is.null(calls)) {
     cond <- r8_condition(calls)
     r8_signal_info(cond, function(c) {
-      .Call(wrap__r8_host_calls_unhandled, c[["function_name"]] %||% "")
+      .Call(wrap__r8_host_calls_throttle, c[["function_name"]] %||% "")
     })
   }
   invisible(NULL)
@@ -161,19 +161,19 @@ r8_inform <- function(verbosity = 1L) {
 #' Signal a message of R8, and print it under the command's throttle
 #'
 #' Signals `cond` to every handler; a message that no handler muffles prints
-#' where `unhandled(cond)` answers 1 or 2, and is counted where it answers 0.
+#' where `throttle(cond)` answers 1 or 2, and is counted where it answers 0.
 #' The command's first message registers R8's task callback, which ends the
 #' command (`r8_command_end()`).
 #'
 #' @param cond A condition of the severity `info`.
-#' @param unhandled Function: The binding's answer for a message that no
-#'   handler took, as `r8_conversion_unhandled()` gives it.
+#' @param throttle Function: The binding's answer for a message that no
+#'   handler took, as `r8_conversion_throttle()` gives it.
 #'
 #' @return `NULL`, invisibly.
 #'
 #' @keywords internal
 #' @noRd
-r8_signal_info <- function(cond, unhandled) {
+r8_signal_info <- function(cond, throttle) {
   taken <- withRestarts(
     {
       signalCondition(cond)
@@ -181,7 +181,7 @@ r8_signal_info <- function(cond, unhandled) {
     },
     muffleMessage = function() TRUE
   )
-  said <- if (taken) 0L else unhandled(cond)
+  said <- if (taken) 0L else throttle(cond)
   if (said > 0L) {
     cat(conditionMessage(cond), file = stderr())
     # The command's first message: the callback ends the command.
@@ -294,6 +294,22 @@ r8_command_end <- function(...) {
 r8_fail <- function(.key, ..., data = list()) {
   r8_raise(r8_message(.key, list(...), "error"), data = data)
 } # /R8::r8_fail
+
+
+# %% problem_abort ----
+#' Raise an R8 error that the core words
+#'
+#' @param x Character: The message, with its code as the attribute `r8_code`,
+#'   as the binding gives a refusal of the core (`build_refusal()`,
+#'   `coded_text()`).
+#'
+#' @return Does not return.
+#'
+#' @keywords internal
+#' @noRd
+problem_abort <- function(x) {
+  r8_fail(attr(x, "r8_code", exact = TRUE), message = as.vector(x))
+} # /R8::problem_abort
 
 
 # %% r8_warn ----
@@ -584,7 +600,7 @@ declaring_namespace <- function(env) {
     ns <- if (is.character(declared) && !is.na(declared)) declared else pkg
     if (!is_name(ns)) {
       r8_fail(
-        "declaring_namespace_package",
+        "namespace_invalid",
         pkg = pkg,
         ns = ns
       )
@@ -602,7 +618,7 @@ declaring_namespace <- function(env) {
   ns <- getOption("r8.namespace", "global")
   if (!is_name(ns)) {
     r8_fail(
-      "declaring_namespace_option_r8_namespace",
+      "namespace_option_invalid",
       ns = ns
     )
   }
@@ -638,13 +654,13 @@ declaring_package <- function(env) {
 claim_namespace <- function(namespace, package) {
   owner <- r8_claim_namespace(namespace, package)
   if (nzchar(owner)) {
-    namespace_taken(namespace, package, owner)
+    namespace_abort(namespace, package, owner)
   }
   invisible(NULL)
 } # /R8::claim_namespace
 
 
-# %% namespace_taken ----
+# %% namespace_abort ----
 #' Abort for a namespace that another package owns
 #'
 #' @param namespace Character: The namespace.
@@ -655,14 +671,14 @@ claim_namespace <- function(namespace, package) {
 #'
 #' @keywords internal
 #' @noRd
-namespace_taken <- function(namespace, package, owner) {
+namespace_abort <- function(namespace, package, owner) {
   r8_fail(
     "namespace_owned",
     namespace = namespace,
     owner = owner,
     package = package
   )
-} # /R8::namespace_taken
+} # /R8::namespace_abort
 
 
 # %% record_declaration ----

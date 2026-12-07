@@ -225,7 +225,7 @@ pub fn levels_text(
 
 /// The parts of `values` that a message lists: the first [`LISTED`], and
 /// their number.
-pub fn listed<T: Clone>(values: &[T]) -> (Vec<T>, usize) {
+pub fn listed_values<T: Clone>(values: &[T]) -> (Vec<T>, usize) {
     (values.iter().take(LISTED).cloned().collect(), values.len())
 }
 
@@ -242,6 +242,13 @@ pub fn series(items: &[String], conj: &str) -> String {
             items[items.len() - 1]
         ),
     }
+}
+
+/// Names each in backticks, as a [`series`] after the conjunction `conjunction`:
+/// `` `a` ``, `` `a` or `b` ``, and `` `a`, `b`, and `c` ``.
+pub fn name_series<'a>(names: impl IntoIterator<Item = &'a str>, conjunction: &str) -> String {
+    let names: Vec<String> = names.into_iter().map(|n| format!("`{n}`")).collect();
+    series(&names, conjunction)
 }
 
 /// An attribute as a message names it: `"names"`, or `"names" of "dimnames"`
@@ -581,5 +588,17 @@ impl Syntax for Neutral {
     }
     fn call(&self, doc: &serde_json::Value) -> String {
         crate::diagnostic::call::Writer::write(self, doc)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn names_join_by_their_conjunction() {
+        assert_eq!(name_series(["a"], "or"), "`a`");
+        assert_eq!(name_series(["a", "b"], "or"), "`a` or `b`");
+        assert_eq!(name_series(["a", "b", "c"], "and"), "`a`, `b`, and `c`");
     }
 }

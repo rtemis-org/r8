@@ -9,10 +9,10 @@ use rtemis_r8::diagnostic::call::Value;
 use rtemis_r8::diagnostic::{
     Condition, Diagnostic, Object, PairKind, Received, Refusal, Severity, StateKind, Suggestion,
 };
-use rtemis_r8::message::counted;
+use rtemis_r8::message::pluralize;
 use rtemis_r8::problem::Syntax;
 
-use crate::message::quoted;
+use crate::message::quote;
 use crate::read::{ColumnSpec, Refused};
 
 /// The description of the text `t`, as a host describes one string.
@@ -38,8 +38,8 @@ pub fn file(label: &str, rows: u64, columns: u64) -> Received {
     Received {
         text: Some(format!(
             "the file `{label}` of {} and {}",
-            counted(rows, "row", "rows"),
-            counted(columns, "column", "columns")
+            pluralize(rows, "row", "rows"),
+            pluralize(columns, "column", "columns")
         )),
         ..Received::of(Object::Other)
     }
@@ -103,7 +103,7 @@ pub enum IoRefusal {
         file: String,
         /// The descriptor, as a refusal names it after the file, such as
         /// `` its descriptor `visits.csv.r8h` ``
-        /// (`rtemis_r8::r8d::Found::cited()`).
+        /// (`rtemis_r8::r8d::Found::citation()`).
         descriptor: String,
         /// The argument, as the host describes it.
         received: Received,
@@ -230,13 +230,13 @@ impl Refusal for IoRefusal {
             ),
             IoRefusal::RecodeMissing { column, text, .. } => format!(
                 "`recode_in` gives NA for {} of {}.",
-                quoted(text),
+                quote(text),
                 s.name(column)
             ),
             IoRefusal::RecodeNotAdmitted { column, text, .. } => format!(
                 "`recode_in` gives a value that {} does not admit for {}.",
                 s.name(column),
-                quoted(text)
+                quote(text)
             ),
             IoRefusal::FormatUnknown { file, .. } => {
                 format!("The name of `{file}` ends in no format that is read.")
@@ -577,7 +577,7 @@ impl Condition for FileState {
             }
             FileState::TooManyRows { file, rows } => format!(
                 "`{file}` has {}, and a table has at most 2,147,483,647.",
-                counted(*rows, "row", "rows")
+                pluralize(*rows, "row", "rows")
             ),
             FileState::LinesUnequal {
                 file,
@@ -589,12 +589,15 @@ impl Condition for FileState {
                     .iter()
                     .take(3)
                     .map(|(line, cells)| {
-                        format!("line {} has {cells}", rtemis_r8::message::grouped(*line))
+                        format!(
+                            "line {} has {cells}",
+                            rtemis_r8::message::group_digits(*line)
+                        )
                     })
                     .collect();
                 format!(
                     "`{file}` has {} with another number of cells than the {width} of the header: {}{}.",
-                    counted(*other, "line", "lines"),
+                    pluralize(*other, "line", "lines"),
                     shown.join(", "),
                     if *other > shown.len() as u64 {
                         ", ..."

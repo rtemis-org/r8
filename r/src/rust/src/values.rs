@@ -527,7 +527,7 @@ impl Encoder<'_> {
                 let fields = self.struct_fields(of);
                 self.table(x, &fields, false, path)
             }
-            FieldType::Named { name } => self.named(x, name, path),
+            FieldType::Named { name } => self.named_type(x, name, path),
             FieldType::Dyn { .. } | FieldType::Subtype { .. } => self.dynamic(x, ft, path),
         }
     }
@@ -714,7 +714,7 @@ impl Encoder<'_> {
         let stored = |name: &str| {
             let m = meta?;
             let i = names.iter().position(|n| n == name)?;
-            m.stored(i).cloned()
+            m.stored_type(i).cloned()
         };
         let mut m = Map::new();
         m.insert("$length".into(), Value::from(n));
@@ -824,7 +824,7 @@ impl Encoder<'_> {
         }
     }
 
-    fn named(&mut self, x: &Robj, name: &QualifiedName, path: &str) -> Value {
+    fn named_type(&mut self, x: &Robj, name: &QualifiedName, path: &str) -> Value {
         let xs = unsafe { x.get() };
         // A field of a named type admits exactly that type: a descendant's
         // class vector also names its ancestors.
@@ -832,7 +832,7 @@ impl Encoder<'_> {
             return self.err(
                 "r_type",
                 path,
-                crate::rview::not_named_message(Some(xs), name),
+                crate::rview::not_named_type_message(Some(xs), name),
             );
         }
         let variant = crate::value::variant(xs).unwrap_or_default();
@@ -961,7 +961,7 @@ impl Encoder<'_> {
             },
             _ => ("$type".to_string(), q.to_string()),
         };
-        let v = self.named(x, &q, path);
+        let v = self.named_type(x, &q, path);
         match v {
             Value::Object(mut o) => {
                 o.insert(member, Value::from(written));
@@ -1226,7 +1226,7 @@ impl Decoder<'_> {
                 };
                 self.table(v, &fields)
             }
-            FieldType::Named { name } => self.named(v, name, None),
+            FieldType::Named { name } => self.named_type(v, name, None),
             FieldType::Dyn { r#trait } => {
                 // The type member is read by name like any member the
                 // implementor's fields do not name, so the value is read in
@@ -1234,7 +1234,7 @@ impl Decoder<'_> {
                 let (ty, _) = v
                     .with_value(|x| self.lookup.implementor(r#trait, x))
                     .map_err(fail)?;
-                self.named(v, &ty, None)
+                self.named_type(v, &ty, None)
             }
             FieldType::Subtype { .. } => {
                 let ty = v
@@ -1242,7 +1242,7 @@ impl Decoder<'_> {
                     .and_then(|t| t.as_str())
                     .and_then(|t| QualifiedName::parse(t).ok())
                     .ok_or_else(|| fail("a `type_dyn()` value names its type in `$type`"))?;
-                self.named(v, &ty, None)
+                self.named_type(v, &ty, None)
             }
         }
     }
@@ -1507,7 +1507,7 @@ impl Decoder<'_> {
 
     /// An R8 value of a named type; `original` supplies host-only fields.
     /// A member the value does not hold reads as `null`.
-    pub(crate) fn named<'a, N: Node<'a>>(
+    pub(crate) fn named_type<'a, N: Node<'a>>(
         &self,
         v: N,
         name: &QualifiedName,
@@ -1609,7 +1609,9 @@ impl rtemis_r8::reader::HostValues for Values<'_> {
             lookup: self.lookup,
         };
         let read = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            crate::rust_stored::guarded(|| decoder.value(rtemis_r8::tree::TreeRef::new(node), ty))
+            crate::rust_stored::catch_jump(|| {
+                decoder.value(rtemis_r8::tree::TreeRef::new(node), ty)
+            })
         }));
         match read {
             Ok(Some(Ok(x))) => Ok(unsafe { x.get() }.cast()),
@@ -2105,7 +2107,7 @@ fn r8_value_from_document(
             return Ok(list!(value = value));
         }
         Ok(list!(
-            value = Decoder { lookup: &*docs }.named(v, &q, None)?
+            value = Decoder { lookup: &*docs }.named_type(v, &q, None)?
         ))
     })
 }
@@ -2265,7 +2267,7 @@ fn r8_resolve_value(fields: Robj, type_name: crate::utf8::Utf8) -> Result<List> 
         let value = crate::construct::assemble(ws, &q, "", lookup)?;
         drop(kept);
         crate::conversion::note(
-            crate::conversion::given_to_type(type_name, ""),
+            crate::conversion::given_values_of_type(type_name, ""),
             checked.changes,
         );
         Ok(list!(value = value))

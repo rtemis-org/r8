@@ -61,7 +61,7 @@ impl TableStyle {
 
 /// The display width of a text: two columns for a wide character, none for a
 /// combining mark.
-fn shown_width(s: &str) -> usize {
+fn display_width(s: &str) -> usize {
     unicode_width::UnicodeWidthStr::width(s)
 }
 
@@ -232,7 +232,7 @@ struct GridColumn {
     width: usize,
     /// The width that a narrowed column keeps: its header's width and at
     /// least [`CUT_FLOOR`] for a column of text or of a factor, whose cells a
-    /// narrowing cuts, and its width for any other ([`narrowed`]).
+    /// narrowing cuts, and its width for any other ([`narrow_widths`]).
     floor: usize,
 }
 
@@ -287,7 +287,7 @@ fn table_grid<'a, A: Access<'a>>(
     let numbers = if n == 0 {
         0
     } else {
-        shown_width(&count(n as u64))
+        display_width(&count(n as u64))
     };
     let boxed = options.unicode && options.table_style == TableStyle::Box;
     // A grid takes two spaces before each column; a box, a line and a space
@@ -331,7 +331,7 @@ fn table_grid<'a, A: Access<'a>>(
         room = room.saturating_sub(c.floor + gap);
         columns.push(c);
     }
-    let widths = narrowed(&columns, options.width.saturating_sub(lead), gap);
+    let widths = narrow_widths(&columns, options.width.saturating_sub(lead), gap);
     for (c, w) in columns.iter_mut().zip(widths) {
         if w < c.width {
             for cell in c.cells.iter_mut().flatten() {
@@ -398,7 +398,7 @@ fn table_grid<'a, A: Access<'a>>(
         let margin = " ".repeat(numbers);
         // The text before a cell, and the cell; the last one ends its line.
         let aligned = |s: &str, c: &GridColumn, last: bool| {
-            let pad = " ".repeat(c.width.saturating_sub(shown_width(s)));
+            let pad = " ".repeat(c.width.saturating_sub(display_width(s)));
             match (c.right, last) {
                 (true, _) if s.is_empty() && last => (String::new(), String::new()),
                 (true, _) => (format!("  {pad}"), s.to_string()),
@@ -430,7 +430,7 @@ fn table_grid<'a, A: Access<'a>>(
                 lines.push(Line::new(0, vec![Span::new(dots, Role::Muted)]));
             }
             let number = count(r as u64 + 1);
-            let pad = " ".repeat(numbers - shown_width(&number));
+            let pad = " ".repeat(numbers - display_width(&number));
             let mut line = vec![Span::new(format!("{pad}{number}"), Role::Muted)];
             for (j, c) in columns.iter().enumerate() {
                 let (s, role) = cell_of(c, i);
@@ -453,7 +453,9 @@ fn table_grid<'a, A: Access<'a>>(
         for (i, name) in names.iter().enumerate() {
             let sep = if i == 0 { "" } else { ", " };
             let mark = if i + 1 == names.len() { 0 } else { 5 };
-            if i > 0 && shown_width(&line) + sep.len() + shown_width(name) + mark > options.width {
+            if i > 0
+                && display_width(&line) + sep.len() + display_width(name) + mark > options.width
+            {
                 line.push_str(", ...");
                 break;
             }
@@ -536,7 +538,7 @@ fn box_lines(
         Line::new(0, vec![Span::new(t, Role::Muted)])
     };
     let padded = |s: &str, width: usize, right: bool| {
-        let pad = " ".repeat(width.saturating_sub(shown_width(s)));
+        let pad = " ".repeat(width.saturating_sub(display_width(s)));
         if right {
             format!("{pad}{s}")
         } else {
@@ -684,11 +686,11 @@ fn grid_column<'a, A: Access<'a>>(
         "NA"
     };
     let header = [
-        shown_width(name),
-        shown_width(&label),
-        qualifier.as_deref().map_or(0, shown_width),
+        display_width(name),
+        display_width(&label),
+        qualifier.as_deref().map_or(0, display_width),
         if missing > 0 {
-            shown_width(&count(missing)) + 3
+            display_width(&count(missing)) + 3
         } else {
             0
         },
@@ -698,7 +700,7 @@ fn grid_column<'a, A: Access<'a>>(
     .unwrap_or(0);
     let width = text
         .iter()
-        .map(|c| c.as_ref().map_or(missing_text.len(), |s| shown_width(s)))
+        .map(|c| c.as_ref().map_or(missing_text.len(), |s| display_width(s)))
         .fold(header, usize::max);
     let cut = !sensitive && (matches!(ty, FieldType::Character(_)) || ty.is_factor());
     GridColumn {
@@ -749,7 +751,7 @@ fn qualifier(unit: Option<&str>, ty: &FieldType) -> Option<String> {
 /// the rightmost, each to no less than its floor ([`GridColumn::floor`]).
 /// The caller keeps the columns whose floors fit.
 /// spec: R8/class-system#text-output
-fn narrowed(columns: &[GridColumn], room: usize, gap: usize) -> Vec<usize> {
+fn narrow_widths(columns: &[GridColumn], room: usize, gap: usize) -> Vec<usize> {
     let at = |cap: usize| -> Vec<usize> {
         columns
             .iter()
@@ -792,15 +794,15 @@ fn narrowed(columns: &[GridColumn], room: usize, gap: usize) -> Vec<usize> {
 /// `unicode` is false, so that a cut never splits a character from its
 /// combining marks. spec: R8/class-system#text-output
 fn cut(s: &str, width: usize, unicode: bool) -> String {
-    if shown_width(s) <= width {
+    if display_width(s) <= width {
         return s.to_string();
     }
     let ellipsis = if unicode { "\u{2026}" } else { "..." };
-    let room = width.saturating_sub(shown_width(ellipsis));
+    let room = width.saturating_sub(display_width(ellipsis));
     let mut out = String::new();
     let mut used = 0;
     for g in unicode_segmentation::UnicodeSegmentation::graphemes(s, true) {
-        let w = shown_width(g);
+        let w = display_width(g);
         if used + w > room {
             break;
         }
@@ -1147,7 +1149,7 @@ enum Nested {
 
 /// The header of the nested value `x` of the named type `name` appended to
 /// `line`, or the first line of the text `display` supplies for it.
-fn nested<'a, A: Access<'a>>(
+fn append_nested_header<'a, A: Access<'a>>(
     x: A,
     name: QualifiedName,
     lookup: &dyn TypeLookup,
@@ -1194,11 +1196,11 @@ fn value<'a, A: Access<'a>>(
     };
     match ft {
         FieldType::Named { name } => {
-            return nested(x, name.clone(), lookup, display, line);
+            return append_nested_header(x, name.clone(), lookup, display, line);
         }
         FieldType::Dyn { .. } | FieldType::Subtype { .. } => {
             return match crate::access::concrete(x, ft, lookup).expect("a dynamic field type") {
-                Ok((name, _)) => nested(x, name, lookup, display, line),
+                Ok((name, _)) => append_nested_header(x, name, lookup, display, line),
                 Err(_) => {
                     line.push(Span::new(element_label(ft), Role::Muted));
                     Nested::None
@@ -1688,14 +1690,14 @@ mod tests {
     fn a_narrowed_grid_cuts_the_widest_texts_first() {
         // A column that is not cut, and two of text with a floor of 8.
         let cs = [column(10, 10), column(30, 8), column(20, 8)];
-        assert_eq!(narrowed(&cs, 100, 3), vec![10, 30, 20]);
-        assert_eq!(narrowed(&cs, 69, 3), vec![10, 30, 20]);
+        assert_eq!(narrow_widths(&cs, 100, 3), vec![10, 30, 20]);
+        assert_eq!(narrow_widths(&cs, 69, 3), vec![10, 30, 20]);
         // The widest gives way to the next widest.
-        assert_eq!(narrowed(&cs, 60, 3), vec![10, 21, 20]);
+        assert_eq!(narrow_widths(&cs, 60, 3), vec![10, 21, 20]);
         // Both give way; a tie cuts the rightmost.
-        assert_eq!(narrowed(&cs, 40, 3), vec![10, 11, 10]);
+        assert_eq!(narrow_widths(&cs, 40, 3), vec![10, 11, 10]);
         // No column goes below its floor.
-        assert_eq!(narrowed(&cs, 35, 3), vec![10, 8, 8]);
+        assert_eq!(narrow_widths(&cs, 35, 3), vec![10, 8, 8]);
     }
 
     #[test]

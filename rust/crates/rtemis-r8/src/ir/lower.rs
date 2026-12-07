@@ -396,7 +396,7 @@ fn fields_of<'a>(
 }
 
 /// The fields that `t`, a value of `ft`, leaves to their defaults.
-fn applied(t: &Tree, ft: &FieldType, lookup: &dyn TypeLookup, out: &mut Vec<Applied>) {
+fn collect_defaults(t: &Tree, ft: &FieldType, lookup: &dyn TypeLookup, out: &mut Vec<Applied>) {
     if matches!(t, Tree::Null) {
         return;
     }
@@ -411,28 +411,31 @@ fn applied(t: &Tree, ft: &FieldType, lookup: &dyn TypeLookup, out: &mut Vec<Appl
         let fields = fields_of(q, variant.as_ref().map(Name::as_str), lookup);
         for (i, f) in fields.iter().enumerate() {
             match t.get(f.name.as_str()) {
-                Some(x) if !matches!(x, Tree::Null) => applied(x, &f.ty, lookup, out),
+                Some(x) if !matches!(x, Tree::Null) => collect_defaults(x, &f.ty, lookup, out),
                 _ if f.default.is_some() => out.push((q.clone(), variant.clone(), i)),
                 _ => {}
             }
         }
     };
     match ft {
-        FieldType::Option { inner, .. } => applied(t, inner, lookup, out),
+        FieldType::Option { inner, .. } => collect_defaults(t, inner, lookup, out),
         FieldType::Vec { element, .. } => {
             if let Tree::Array(items) = t {
-                items.iter().for_each(|x| applied(x, element, lookup, out));
+                items
+                    .iter()
+                    .for_each(|x| collect_defaults(x, element, lookup, out));
             }
         }
         FieldType::BtreeMap { value, .. } => {
             if let Tree::Object(m) = t {
-                m.iter().for_each(|(_, x)| applied(x, value, lookup, out));
+                m.iter()
+                    .for_each(|(_, x)| collect_defaults(x, value, lookup, out));
             }
         }
         FieldType::IndexMap { value, .. } => {
             if let Tree::Array(pairs) = t {
                 let of = pairs.iter().filter_map(|p| p.get("value"));
-                of.for_each(|x| applied(x, value, lookup, out));
+                of.for_each(|x| collect_defaults(x, value, lookup, out));
             }
         }
         FieldType::Named { name } => named(name, out),
@@ -489,7 +492,7 @@ pub fn check_default_cycles(
                 continue;
             };
             let mut found = Vec::new();
-            applied(d, &f.ty, lookup, &mut found);
+            collect_defaults(d, &f.ty, lookup, &mut found);
             if found.contains(&start) {
                 out.push(DeclError {
                     code: "default_recursive",

@@ -73,20 +73,20 @@ r8write_rds <- function(x, file, ..., compression = "gzip") {
 r8read_rds <- function(file) {
   check_path(file)
   if (!file.exists(file) || dir.exists(file)) {
-    r8_fail("r8read_rds_not_file", file = file)
+    r8_fail("path_not_file", file = file)
   }
   bytes <- read_bytes(file)
   n <- length(bytes)
   tail <- length(RDS_MAGIC) + 32L
   at <- seq.int(n - tail + 1L, length.out = length(RDS_MAGIC))
   if (n <= tail || !identical(bytes[at], RDS_MAGIC)) {
-    r8_fail("r8read_rds_has_no_checksum", file = file)
+    r8_fail("checksum_missing", file = file)
   }
   # The content is hashed and read in place: unserialize() reads the object
   # from the start of the vector and leaves the magic and the checksum after it.
   if (!identical(r8_sha256(bytes, n - tail), bytes[seq.int(n - 31L, n)])) {
     r8_fail(
-      "r8read_rds_damaged_its_content",
+      "checksum_differs",
       file = file
     )
   }

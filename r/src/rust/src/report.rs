@@ -30,7 +30,7 @@ fn fail(m: impl Into<String>) -> Error {
 /// `columns`, `found`, `code`, and `message`; and of each computed operand of a rule,
 /// `operand_of`, its problem, `operand_at`, its place in the rule's invariant, and
 /// `operand`, its value.
-fn written(rows: u64, lines: &[Line]) -> Result<Robj> {
+fn report_to_list(rows: u64, lines: &[Line]) -> Result<Robj> {
     let (mut column, mut rule) = (Vec::new(), Vec::new());
     let mut counts: [Vec<f64>; 4] = Default::default();
     let (mut line, mut row) = (Vec::new(), Vec::new());
@@ -55,7 +55,7 @@ fn written(rows: u64, lines: &[Line]) -> Result<Robj> {
             row.push(p.row.map_or(Rfloat::na(), |r| Rfloat::from(r as f64 + 1.0)));
             columns.push(p.columns.join(", "));
             let (f, c, m) = match &p.kind {
-                Kind::Value(e) => (value_found(e, &p.columns), e.code, value_message(e)),
+                Kind::Value(e) => (found_value(e, &p.columns), e.code, value_message(e)),
                 Kind::Violation(d) => (read(d), "rule_violation", String::new()),
                 Kind::Error(m, d) => (read(d), "rule_error", m.to_string()),
                 Kind::Unread(errors) => {
@@ -114,7 +114,7 @@ fn read(d: &Diagnosis) -> String {
 }
 
 /// The value found in a column: `age = 152`.
-fn value_found(e: &ValueError, columns: &[String]) -> String {
+fn found_value(e: &ValueError, columns: &[String]) -> String {
     match (e.found.as_ref().and_then(shown_value), columns) {
         (Some(v), [c]) => format!("{c} = {v}"),
         _ => String::new(),
@@ -161,7 +161,7 @@ fn not_table_type(ty: SEXP) -> Robj {
 /// @param rules List of `rule()`, or `NULL`.
 /// @param type An R8 table type, `type_table()`, or `NULL`.
 /// @param limit Integer: The problems kept of each line.
-/// @return List, as `written()` gives it, or an object of class `r8_refused`.
+/// @return List, as `report_to_list()` gives it, or an object of class `r8_refused`.
 /// @keywords internal
 /// @noRd
 #[extendr]
@@ -211,7 +211,7 @@ fn r8_report(columns: Robj, value: Robj, rules: Robj, r#type: Robj, limit: i32) 
             check_table(view, &columns, open, &all, lookup, limit)
         };
         match done {
-            Ok((rows, lines)) => written(rows, &lines),
+            Ok((rows, lines)) => report_to_list(rows, &lines),
             Err(f) => Ok(crate::table::refusal(
                 &Internal {
                     check: "the columns of the table".to_string(),

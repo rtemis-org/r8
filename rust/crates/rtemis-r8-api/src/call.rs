@@ -677,7 +677,7 @@ pub(crate) struct FieldList {
 
 impl FieldList {
     /// The list with its names.
-    pub(crate) fn named(&self) -> Result<SEXP> {
+    pub(crate) fn to_named_list(&self) -> Result<SEXP> {
         let list = self.list.get();
         let names = &self.names;
         api::protect(&|| unsafe {
@@ -761,7 +761,7 @@ pub unsafe fn method(
     err: *mut abi::Error,
     body: impl FnOnce(&[SEXP]) -> std::result::Result<SEXP, Jumped>,
 ) -> Status {
-    unsafe { called("method", args, nargs, n_params, result, err, body) }
+    unsafe { call("method", args, nargs, n_params, result, err, body) }
 }
 
 /// The call of a function's compiled body that `#[r8::function]` generates,
@@ -779,12 +779,12 @@ pub unsafe fn function(
     err: *mut abi::Error,
     body: impl FnOnce(&[SEXP]) -> std::result::Result<SEXP, Jumped>,
 ) -> Status {
-    unsafe { called("function", args, nargs, n_params, result, err, body) }
+    unsafe { call("function", args, nargs, n_params, result, err, body) }
 }
 
 /// The body of [`method()`] and [`function()`]; `what` names the callee in an
 /// error.
-unsafe fn called(
+unsafe fn call(
     what: &str,
     args: *const abi::Sexp,
     nargs: usize,

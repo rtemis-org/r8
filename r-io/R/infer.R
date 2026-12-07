@@ -231,7 +231,7 @@ r8set_types <- function(
   read_here <- names(columns) %in%
     names(types) |
     (!identical(infer_types, "none") & vapply(columns, is.character, NA))
-  label <- written_as(substitute(x), "x")
+  label <- deparse_or(substitute(x), "x")
   read <- read_columns(
     columns[read_here],
     declared,
@@ -249,12 +249,12 @@ r8set_types <- function(
     keep_text_in = keep_text_in
   )
   if (nrow(read[["unread"]]) > 0L) {
-    R8::.raise(unread_message(
+    R8::.raise(read_failure_record(
       label,
       read,
       NULL,
       paste0("r8infer(", label, ") gives a report"),
-      R8::.received(x)
+      R8::.received_json(x)
     ))
   }
   if (verbosity >= 1L && length(read[["inference"]]) > 0L) {

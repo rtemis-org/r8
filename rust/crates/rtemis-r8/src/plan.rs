@@ -18,7 +18,7 @@ use serde_json::{Value, json};
 
 use crate::canonical::{declaration_hash, function_hash, text_hash};
 use crate::ir::Logic;
-use crate::message::{Body, Path, Place, Size, counted, started};
+use crate::message::{Body, Path, Place, Size, pluralize, start_text};
 use crate::name::QualifiedName;
 use crate::rules::TypeLookup;
 use crate::rules::calc::Planned;
@@ -300,7 +300,7 @@ pub fn table_plan(
     lookup: &dyn TypeLookup,
     in_rust: &dyn Fn(&QualifiedName) -> bool,
 ) -> Plan {
-    table_plan_indexed(call, planned, lookup, in_rust).0
+    table_plan_and_index(call, planned, lookup, in_rust).0
 }
 
 /// The places of a table plan's stages among its nodes.
@@ -321,7 +321,7 @@ fn place_of(id: &str) -> usize {
 }
 
 /// [`table_plan`], with the places of its stages.
-pub(crate) fn table_plan_indexed(
+pub(crate) fn table_plan_and_index(
     call: &TableCall<'_>,
     planned: &Planned,
     lookup: &dyn TypeLookup,
@@ -561,7 +561,7 @@ pub fn list_plan(call: &ListCall<'_>, lookup: &dyn TypeLookup) -> Plan {
         "format": FORMAT,
         "function": call.function,
         "over": "items",
-        "functions": {call.typed.to_string(): typed_hash(call.typed, lookup)},
+        "functions": {call.typed.to_string(): typed_function_hash(call.typed, lookup)},
     }));
     let root = Meta {
         engine: Some(place.engine().name(call.host)),
@@ -605,7 +605,7 @@ pub fn list_plan(call: &ListCall<'_>, lookup: &dyn TypeLookup) -> Plan {
 
 /// The hash of a typed function's declaration, or `null` where the lookup
 /// holds none.
-fn typed_hash(f: &QualifiedName, lookup: &dyn TypeLookup) -> Value {
+fn typed_function_hash(f: &QualifiedName, lookup: &dyn TypeLookup) -> Value {
     lookup
         .function_of(f)
         .map_or(Value::Null, |def| Value::String(function_hash(def, lookup)))
@@ -629,7 +629,7 @@ fn table_hash(
         .collect();
     let fns: serde_json::Map<String, Value> = functions
         .iter()
-        .map(|f| (f.to_string(), typed_hash(f, lookup)))
+        .map(|f| (f.to_string(), typed_function_hash(f, lookup)))
         .collect();
     text_hash(&json!({
         "format": FORMAT,
@@ -670,7 +670,7 @@ pub fn headline(plan: &Plan, host: &str) -> String {
         items: m.items,
         calls: m.calls.filter(|&n| n > 0),
     };
-    started(&root.kind, &root.label, &size, &place, host)
+    start_text(&root.kind, &root.label, &size, &place, host)
 }
 
 /// The text of each stage of a plan, as its flowchart writes it.
@@ -688,11 +688,13 @@ fn stage_text(n: &Node) -> String {
     }
     let m = &n.meta;
     let count = match short {
-        "compile" => m.columns.map(|c| counted(c, "expression", "expressions")),
-        "group" => m.groups.map(|g| counted(g, "group", "groups")),
-        "evaluate" => m.rows.map(|r| counted(r, "row", "rows")),
-        "aggregate" => m.aggregates.map(|a| counted(a, "aggregate", "aggregates")),
-        "call" => m.calls.map(|c| counted(c, "call", "calls")),
+        "compile" => m.columns.map(|c| pluralize(c, "expression", "expressions")),
+        "group" => m.groups.map(|g| pluralize(g, "group", "groups")),
+        "evaluate" => m.rows.map(|r| pluralize(r, "row", "rows")),
+        "aggregate" => m
+            .aggregates
+            .map(|a| pluralize(a, "aggregate", "aggregates")),
+        "call" => m.calls.map(|c| pluralize(c, "call", "calls")),
         _ => None,
     };
     if let Some(c) = count {
@@ -711,7 +713,7 @@ fn engine_name(engine: &str) -> String {
 }
 
 /// A label of a flowchart, with its double quotes as Mermaid's entity.
-fn quoted(text: &str) -> String {
+fn mermaid_label(text: &str) -> String {
     format!("\"{}\"", text.replace('"', "#quot;").replace('\n', " "))
 }
 
@@ -731,7 +733,7 @@ pub fn mermaid(plan: &Plan, host: &str) -> String {
     out.push_str(&format!(
         "  subgraph {}[{}]\n",
         root.node_id,
-        quoted(&format!(
+        mermaid_label(&format!(
             "{}(): {}",
             crate::problem::function_as(&root.kind, host),
             root.label
@@ -752,7 +754,7 @@ pub fn mermaid(plan: &Plan, host: &str) -> String {
         out.push_str(&format!(
             "    {}[{}]:::{}\n",
             n.node_id,
-            quoted(&text),
+            mermaid_label(&text),
             status.unwrap_or(engine)
         ));
     }

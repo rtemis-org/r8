@@ -103,7 +103,7 @@ check_dispatch <- function(dispatch, args, label, replacement = FALSE) {
   reserved <- intersect(dispatch %||% args[[1L]], c("return_type", "value"))
   if (length(reserved) > 0L) {
     r8_fail(
-      "check_dispatch_dispatches_on_which",
+      "dispatch_name_reserved",
       label = label,
       reserved = reserved[[1L]]
     )
@@ -118,14 +118,14 @@ check_dispatch <- function(dispatch, args, label, replacement = FALSE) {
       anyDuplicated(dispatch) > 0L
   ) {
     r8_fail(
-      "check_dispatch_dispatch_names_arguments",
+      "dispatch_invalid",
       label = label
     )
   }
   unknown <- setdiff(dispatch, setdiff(args, "..."))
   if (length(unknown) > 0L) {
     r8_fail(
-      "dispatch_unknown_arguments",
+      "unknown_dispatch_argument",
       label = label,
       args = setdiff(args, "..."),
       unknown = unknown
@@ -133,14 +133,14 @@ check_dispatch <- function(dispatch, args, label, replacement = FALSE) {
   }
   if (length(dispatch) > MAX_DISPATCH) {
     r8_fail(
-      "check_dispatch_dispatches_on_at",
+      "dispatch_count",
       label = label,
       max_dispatch = MAX_DISPATCH
     )
   }
   if (replacement && length(dispatch) > 1L) {
     r8_fail(
-      "check_dispatch_replacement_generic",
+      "replacement_generic_dispatch",
       label = label
     )
   }
@@ -207,7 +207,7 @@ tuple_key <- function(positions) {
 impl_tuple <- function(types, dispatch, label) {
   if (length(types) == 0L) {
     r8_fail(
-      "impl_names_a_type",
+      "impl_without_type",
       label = label,
       dispatch = dispatch
     )
@@ -215,13 +215,16 @@ impl_tuple <- function(types, dispatch, label) {
   nms <- names(types) %||% rep("", length(types))
   named <- nms[nzchar(nms)]
   bad <- setdiff(named, dispatch)
-  if (length(bad) > 0L || anyDuplicated(named) > 0L) {
+  if (length(bad) > 0L) {
     r8_fail(
-      "dispatch_names",
+      "impl_argument_not_dispatched",
       label = label,
       dispatch = dispatch,
       bad = bad
     )
+  }
+  if (anyDuplicated(named) > 0L) {
+    r8_fail("impl_argument_twice", label = label, dispatch = dispatch)
   }
   out <- stats::setNames(rep("any", length(dispatch)), dispatch)
   ir <- stats::setNames(
@@ -466,50 +469,50 @@ host_class <- function(
       is.na(class) ||
       !nzchar(class)
   ) {
-    r8_fail("host_class_class_is_class")
+    r8_fail("host_class_class_invalid")
   }
   if (!is.character(package) || length(package) != 1L || is.na(package)) {
-    r8_fail("host_class_package_is_package")
+    r8_fail("host_class_package_invalid")
   }
   if (grepl("::", class, fixed = TRUE)) {
     parts <- strsplit(class, "::", fixed = TRUE)[[1L]]
     r8_fail(
-      "host_class_written_as_type",
+      "host_class_qualified",
       x_class = class,
       parts = parts[[length(parts)]],
       parts_2 = parts[[1L]]
     )
   }
   if (identical(class, "ANY")) {
-    r8_fail("host_class_position_that_matches")
+    r8_fail("host_class_any")
   }
   if (identical(class, "r8_value")) {
-    r8_fail("host_class_host_class_names")
+    r8_fail("host_class_r8_value")
   }
   if (identical(system, "s4") && !nzchar(package)) {
     r8_fail(
-      "host_class_s4_class_names",
+      "host_class_s4_package_missing",
       x_class = class
     )
   }
   if (class %in% IMPLICIT_CLASSES) {
     if (given && !identical(system, "implicit")) {
       r8_fail(
-        "host_class_implicit_class_host",
+        "host_class_implicit_system",
         x_class = class
       )
     }
     system <- "implicit"
   } else if (identical(system, "implicit")) {
     r8_fail(
-      "implicit_classes",
+      "host_class_not_implicit",
       implicit = IMPLICIT_CLASSES,
       class_name = class
     )
   }
   if (identical(system, "implicit") && nzchar(package)) {
     r8_fail(
-      "host_class_implicit_class_belongs",
+      "host_class_implicit_package",
       x_class = class
     )
   }
@@ -555,7 +558,7 @@ s7_host_class <- function(x) {
       length(name) != 1L ||
       !nzchar(name)
   ) {
-    r8_fail("s7_host_class_s7_type_is")
+    r8_fail("host_class_s7_invalid")
   }
   package <- attr(x, "package", exact = TRUE) %||% ""
   host_class(name, package = package, system = "s7")
@@ -578,7 +581,7 @@ as_host_class <- function(x) {
   if (methods::is(x, "classRepresentation")) {
     if (methods::extends(x, "oldClass")) {
       r8_fail(
-        "as_host_class",
+        "host_class_s4_old_class",
         fact = x@className
       )
     }
@@ -645,19 +648,19 @@ position_of <- function(type) {
   if (inherits(type, "r8_field_type") && !inherits(type, "r8_host_class")) {
     p <- r8_position_of_field_type(type)
     if (is.null(p)) {
-      r8_fail("dispatched_position_type", received = type)
+      r8_fail("dispatched_position_constrained", received = type)
     }
     return(p)
   }
   h <- as_host_class(type)
   if (is.null(h)) {
     r8_fail(
-      "dispatched_position_class"
+      "dispatched_position_invalid"
     )
   }
   h <- unclass(h)
   if (!nzchar(h[["package"]]) && h[["class"]] %in% FIELD_TYPE_CLASSES) {
-    r8_fail("dispatched_position_kind", class = h[["class"]])
+    r8_fail("dispatched_position_base_class", class = h[["class"]])
   }
   ir <- list(kind = "host_class", host = "r", class = h[["class"]])
   if (nzchar(h[["package"]])) {
@@ -791,11 +794,11 @@ select_tuple <- function(trait_name, method, args, above = NULL) {
           method,
           "`)"
         ),
-        key = "other_abort_was_dispatch"
+        key = "declaration_changed_dispatch"
       )
     } else if (inherits(x, "r8_value")) {
       r8_fail(
-        "select_tuple_argument_of_call",
+        "object_altered_dispatch",
         trait_name = trait_name,
         method = method
       )
@@ -837,7 +840,7 @@ select_tuple <- function(trait_name, method, args, above = NULL) {
     stale = stale_abort(
       r[["stale"]],
       ancestry(r[["stale"]])[["parent"]],
-      "stale_abort_dispatch"
+      "type_stale_dispatch"
     )
   )
 } # /R8::select_tuple

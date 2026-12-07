@@ -94,7 +94,7 @@ fn field_name(ident: &syn::Ident) -> String {
 
 /// The identifier that generated code binds a field to, which no parameter
 /// and no other variable of the generated code has.
-fn bound(ident: &syn::Ident) -> syn::Ident {
+fn binding_ident(ident: &syn::Ident) -> syn::Ident {
     format_ident!("__r8_field_{}", field_name(ident))
 }
 
@@ -509,7 +509,7 @@ fn fields_of(fields: &Fields) -> Result<Vec<&syn::Field>> {
 }
 
 /// Encoding, decoding, and registration of named fields: each field bound
-/// to its `bound()` identifier is written into `__r8_m`, the object of the
+/// to its `binding_ident()` identifier is written into `__r8_m`, the object of the
 /// JSON form, and read from `v`.
 fn field_json(fields: &[&syn::Field]) -> (Vec<Tokens>, Vec<Tokens>, Vec<Tokens>) {
     let mut encode = Vec::new();
@@ -519,7 +519,7 @@ fn field_json(fields: &[&syn::Field]) -> (Vec<Tokens>, Vec<Tokens>, Vec<Tokens>)
         let ident = f.ident.as_ref().unwrap();
         let ty = &f.ty;
         let name = field_name(ident);
-        let var = bound(ident);
+        let var = binding_ident(ident);
         encode.push(quote! {
             __r8_m.insert(#name.to_string(), ::rtemis_r8::derive::Encode::encode(#var).map_err(|e| format!("{}: {}", #name, e))?);
         });
@@ -560,7 +560,7 @@ fn expand(input: &DeriveInput) -> Result<Tokens> {
                 .collect::<Result<Vec<_>>>()?;
             let (enc, dec, reg) = field_json(&fields);
             let idents: Vec<_> = fields.iter().map(|f| f.ident.as_ref().unwrap()).collect();
-            let vars: Vec<_> = idents.iter().map(|i| bound(i)).collect();
+            let vars: Vec<_> = idents.iter().map(|i| binding_ident(i)).collect();
             let def = quote! {
                 ::rtemis_r8::ir::StructDef {
                     name: ::rtemis_r8::derive::name(#type_name),
@@ -590,7 +590,7 @@ fn expand(input: &DeriveInput) -> Result<Tokens> {
                     let (base, ty, changes) = (p.ident, p.ty, &p.changes);
                     (
                         quote! {
-                            ::rtemis_r8::derive::extended::<#ty>(#def, &[#(#changes),*])
+                            ::rtemis_r8::derive::extend::<#ty>(#def, &[#(#changes),*])
                         },
                         quote! {
                             let Self { #base: __r8_base, #(#idents: #vars),* } = self;
@@ -651,7 +651,7 @@ fn expand(input: &DeriveInput) -> Result<Tokens> {
                         let (enc, dec, r) = field_json(&fields);
                         let idents: Vec<_> =
                             fields.iter().map(|f| f.ident.as_ref().unwrap()).collect();
-                        let vars: Vec<_> = idents.iter().map(|i| bound(i)).collect();
+                        let vars: Vec<_> = idents.iter().map(|i| binding_ident(i)).collect();
                         variant_defs.push(quote! {
                             ::rtemis_r8::ir::VariantDef {
                                 name: ::rtemis_r8::derive::name(#vname),
@@ -784,7 +784,7 @@ fn expand(input: &DeriveInput) -> Result<Tokens> {
             };
             quote! { #of_parent #interface }
         }
-        _ if attrs.extensible => return Err(extends::enum_is_closed()),
+        _ if attrs.extensible => return Err(extends::closed_enum_error()),
         _ => quote! {},
     };
     Ok(quote! {
@@ -792,7 +792,7 @@ fn expand(input: &DeriveInput) -> Result<Tokens> {
         #inheritance
         impl ::rtemis_r8::derive::Encode for #ident {
             fn field_type() -> ::rtemis_r8::ir::FieldType {
-                ::rtemis_r8::derive::named(#qualified)
+                ::rtemis_r8::derive::named_type(#qualified)
             }
             fn encode(&self) -> ::std::result::Result<::rtemis_r8::derive::serde_json::Value, ::std::string::String> {
                 #encode
@@ -871,7 +871,7 @@ fn rust_stored_enum_impl(
                 let fields = fields_of(&v.fields)?;
                 let n = fields.len();
                 let idents: Vec<_> = fields.iter().map(|f| f.ident.as_ref().unwrap()).collect();
-                let vars: Vec<_> = idents.iter().map(|i| bound(i)).collect();
+                let vars: Vec<_> = idents.iter().map(|i| binding_ident(i)).collect();
                 let names: Vec<String> = idents.iter().map(|i| field_name(i)).collect();
                 let tys: Vec<_> = fields.iter().map(|f| &f.ty).collect();
                 let conv: Vec<Tokens> = idents
@@ -1356,7 +1356,7 @@ pub fn function(attr: TokenStream, item: TokenStream) -> TokenStream {
         .into()
 }
 
-fn valid_qualified(s: &str) -> bool {
+fn is_valid_qualified_name(s: &str) -> bool {
     matches!(s.split_once("::"), Some((a, b)) if valid_name(a) && valid_name(b))
 }
 

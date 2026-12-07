@@ -14,10 +14,6 @@ fn fail(message: impl Into<String>) -> Error {
     Error::Other(message.into())
 }
 
-fn qualified(name: &str) -> Result<QualifiedName> {
-    QualifiedName::parse(name).map_err(|e| fail(e.to_string()))
-}
-
 /// The JSON Schema (draft 2020-12) of the arguments object of a registered
 /// function (`rtemis_r8::call::arguments_schema()`).
 ///
@@ -31,7 +27,7 @@ fn qualified(name: &str) -> Result<QualifiedName> {
 #[extendr]
 fn r8_function_schema(name: crate::utf8::Utf8, closed: bool) -> Result<List> {
     let name: &str = &name;
-    let q = qualified(name)?;
+    let q = QualifiedName::parse(name).map_err(|e| fail(e.to_string()))?;
     let docs = crate::declare::snapshot()?;
     if rtemis_r8::rules::TypeLookup::function_of(&*docs, &q).is_none() {
         return Err(fail(format!("`{name}` is not a registered function")));
@@ -55,9 +51,9 @@ fn r8_function_schema(name: crate::utf8::Utf8, closed: bool) -> Result<List> {
 /// @keywords internal
 /// @noRd
 #[extendr]
-fn r8_function_undocumented(name: crate::utf8::Utf8) -> Result<Robj> {
+fn r8_function_undocumented_params(name: crate::utf8::Utf8) -> Result<Robj> {
     let name: &str = &name;
-    let q = qualified(name)?;
+    let q = QualifiedName::parse(name).map_err(|e| fail(e.to_string()))?;
     let docs = crate::declare::snapshot()?;
     Ok(
         match rtemis_r8::rules::TypeLookup::function_of(&*docs, &q) {
@@ -165,7 +161,7 @@ fn r8_read_call(text: crate::utf8::Utf8, admitted: crate::utf8::Utf8s) -> Result
 #[extendr]
 fn r8_write_call(name: crate::utf8::Utf8, values: List) -> Result<List> {
     let name: &str = &name;
-    let q = qualified(name)?;
+    let q = QualifiedName::parse(name).map_err(|e| fail(e.to_string()))?;
     let docs = crate::declare::snapshot()?;
     let def = rtemis_r8::rules::TypeLookup::function_of(&*docs, &q)
         .ok_or_else(|| fail(format!("`{name}` is not a registered function")))?;
@@ -232,7 +228,7 @@ extendr_module! {
     mod call;
     fn r8_rule_text;
     fn r8_function_schema;
-    fn r8_function_undocumented;
+    fn r8_function_undocumented_params;
     fn r8_read_call;
     fn r8_write_call;
 }

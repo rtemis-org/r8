@@ -100,7 +100,7 @@ new_function <- function(
   }
   if (!is_name(name)) {
     r8_fail(
-      "new_function_function_s_name",
+      "function_name_invalid",
       name = name
     )
   }
@@ -112,10 +112,10 @@ new_function <- function(
       length(typed) != 1L ||
       !typed %in% c("mixed", "strict")
   ) {
-    r8_fail("new_function_typed_is_mixed")
+    r8_fail("typed_invalid")
   }
   if (!is.character(description) || length(description) != 1L) {
-    r8_fail("new_function_description_is_one")
+    r8_fail("description_invalid")
   }
   env <- parent.frame()
   namespace <- declaring_namespace(env)
@@ -125,7 +125,7 @@ new_function <- function(
   in_rust <- rust_body(fn)
   if (in_rust && !nzchar(declaring_package(env))) {
     r8_fail(
-      "new_function_function_whose_body",
+      "rust_body_outside_package",
       qname = qname
     )
   }
@@ -162,7 +162,7 @@ new_function <- function(
     declaration_failed(qname, problems, list(rules = ir[["rules"]]))
   }
   check_base_names(environment(fn), name)
-  f <- make_function(qname, fn, stored_defaults(p), ir, rust = in_rust)
+  f <- make_function(qname, fn, with_stored_defaults(p), ir, rust = in_rust)
   record <- r8_function_record(qname)
   recorded <- record_declaration(
     env,
@@ -198,15 +198,14 @@ function_params <- function(fn) {
 # %% param_reader ----
 #' The helpers that the reader of parameters in Rust calls
 #'
-#' Built at the first declaration of a session and kept: `lookup`, the
-#' functions of names where the parameters are declared; `info`, what R8 holds
-#' of a function (`function_info()`), kept by the name that calls it;
-#' `qualified`, the function of `pkg::name`; `evaluate`, the value of an
-#' expression or the message of its error; `matched`, `match.call()` or the
-#' message of its error; `deparse` and `texts`, the text of an expression and
-#' of each default; `name_ok`, whether `make.names()` keeps a name;
-#' `type_object`, whether a name or `pkg::name` gives a type; `finish`, a type
-#' with an S7 class as its host class and an R8 type registered, or the
+#' Built at the first declaration of a session and kept: `lookup`, the functions
+#' of names where the parameters are declared; `info`, what R8 holds of a
+#' function (`function_info()`), kept by the name that calls it; `qualified`,
+#' the function of `pkg::name`; `evaluate`, the value of an expression or the
+#' message of its error; `matched`, `match.call()` or the message of its error;
+#' `texts`, the text of each default; `name_ok`, whether `make.names()` keeps a
+#' name; `type_object`, whether a name or `pkg::name` gives a type; `finish`, a
+#' type with an S7 class as its host class and an R8 type registered, or the
 #' condition raised; and base R's `c` and `-`, which a constant default calls.
 #'
 #' @return List, as `r8_read_params()` takes it.
@@ -250,7 +249,6 @@ param_reader <- function() {
     matched = function(f, e, env) {
       tryCatch(as.list(match.call(f, e, envir = env))[-1L], error = failed)
     },
-    deparse = function(e) deparse1(e),
     texts = function(x) vapply(x, deparse1, "", collapse = "\n"),
     name_ok = function(x) identical(make.names(x), x),
     type_object = function(e, env) {
@@ -323,7 +321,7 @@ function_info <- function(f) {
 #' form, and its body: before it, the C routine `check`, which forces, checks, and
 #' converts the typed arguments in the frame; with a return type, each `return()`
 #' and the expression that gives the body's value pass through the C routine
-#' `value` (`value_checked()`, `result_checked()`).
+#' `value` (`add_value_check()`, `result_check()`).
 #'
 #' The routines take the frame as a closure made in it (`frame_closure()`), and a
 #' typed function passes no dispatch cache.
@@ -372,14 +370,14 @@ make_function <- function(qname, fn, p, ir, rust = FALSE) {
   typed <- any(is_typed) || length(ir[["rules"]]) > 0L
   body <- body(fn)
   if (!is.null(ir[["return_type"]])) {
-    checked <- result_checked(
+    checked <- result_check(
       fn,
       p[["names"]][is_typed],
       at(".r8_c_value"),
       key
     )
-    body <- value_checked(
-      returns_checked(body, function(e) checked(e, final = FALSE)),
+    body <- add_value_check(
+      add_return_checks(body, function(e) checked(e, final = FALSE)),
       function(e) checked(e, final = TRUE)
     )
   }
@@ -403,7 +401,7 @@ make_function <- function(qname, fn, p, ir, rust = FALSE) {
 } # /R8::make_function
 
 
-# %% result_checked ----
+# %% result_check ----
 #' The check of the expressions that give a typed function's value
 #'
 #' Returns the function that wraps an expression `e` of the value of `fn`'s body
@@ -417,7 +415,7 @@ make_function <- function(qname, fn, p, ir, rust = FALSE) {
 #' Names visible by their form: the typed parameters, which the check forces
 #' before the body runs, and, for the body's last value (`final`), the names that
 #' a statement of the body's block assigns before its last expression
-#' (`block_assigned()`). A body that calls a function that binds or removes names
+#' (`block_assigned_names()`). A body that calls a function that binds or removes names
 #' in the frame by other means (`binds_names()`) has no name visible by its form.
 #'
 #' @param fn Function: The function given to `new_function()`.
@@ -430,14 +428,14 @@ make_function <- function(qname, fn, p, ir, rust = FALSE) {
 #'
 #' @keywords internal
 #' @noRd
-result_checked <- function(fn, forced, routine, key) {
+result_check <- function(fn, forced, routine, key) {
   b <- body(fn)
   other <- binds_names(b)
   visible <- if (other) character() else forced
   final_visible <- if (other) {
     character()
   } else {
-    union(forced, setdiff(block_assigned(b), names(formals(fn))))
+    union(forced, setdiff(block_assigned_names(b), names(formals(fn))))
   }
   # `invisible` is base R's where the body runs (`check_base_names()`) unless the
   # body assigns the name.
@@ -469,7 +467,7 @@ result_checked <- function(fn, forced, routine, key) {
       )
     )
   }
-} # /R8::result_checked
+} # /R8::result_check
 
 
 # %% value_visibility ----
@@ -530,7 +528,7 @@ is_invisible_call <- function(e) {
 } # /R8::is_invisible_call
 
 
-# %% block_assigned ----
+# %% block_assigned_names ----
 #' The names that the statements of a body's block assign before its last
 #' expression
 #'
@@ -543,7 +541,7 @@ is_invisible_call <- function(e) {
 #'
 #' @keywords internal
 #' @noRd
-block_assigned <- function(b) {
+block_assigned_names <- function(b) {
   if (!is.call(b) || !identical(b[[1L]], as.name("{")) || length(b) < 3L) {
     return(character())
   }
@@ -566,7 +564,7 @@ block_assigned <- function(b) {
     ""
   )
   unique(out[!is.na(out)])
-} # /R8::block_assigned
+} # /R8::block_assigned_names
 
 
 # %% binds_names ----
@@ -666,7 +664,7 @@ assigned_names <- function(e) {
 } # /R8::assigned_names
 
 
-# %% returns_checked ----
+# %% add_return_checks ----
 #' A body whose `return()` calls pass a check
 #'
 #' Each call of `return` in `e` takes `check()` of its value, except one in a
@@ -680,7 +678,7 @@ assigned_names <- function(e) {
 #'
 #' @keywords internal
 #' @noRd
-returns_checked <- function(e, check) {
+add_return_checks <- function(e, check) {
   if (!is.call(e)) {
     return(e)
   }
@@ -696,17 +694,17 @@ returns_checked <- function(e, check) {
       return(e)
     }
     if (identical(fn, "return")) {
-      value <- if (length(e) > 1L) returns_checked(e[[2L]], check)
+      value <- if (length(e) > 1L) add_return_checks(e[[2L]], check)
       return(call("return", check(value)))
     }
   }
   for (i in seq_along(e)[-1L]) {
     if (!is.null(e[[i]]) && !identical(e[[i]], quote(expr = ))) {
-      e[[i]] <- returns_checked(e[[i]], check)
+      e[[i]] <- add_return_checks(e[[i]], check)
     }
   }
   e
-} # /R8::returns_checked
+} # /R8::add_return_checks
 
 
 # %% rust ----
@@ -739,7 +737,7 @@ returns_checked <- function(e, check) {
 #'
 #' @export
 rust <- function() {
-  r8_fail("rust_rust_is_body")
+  r8_fail("rust_outside_function")
 } # /R8::rust
 
 
@@ -795,7 +793,7 @@ rust_body <- function(fn) {
     any(vapply(as.list(e), calls_rust, NA))
   }
   if (calls_rust(body(fn))) {
-    r8_fail("rust_body_rust_is_whole")
+    r8_fail("rust_body_partial")
   }
   FALSE
 } # /R8::rust_body
@@ -863,14 +861,14 @@ print.r8_rust_text <- function(x, ...) {
 } # /R8::print.r8_rust_text
 
 
-# %% value_checked ----
+# %% add_value_check ----
 #' A body whose value passes a check
 #'
 #' Applies `check()` to the expression that gives the value of `e`: the last
 #' expression of a block, and each branch of an `if` with an `else`. The rest of
 #' the body runs in the function's frame as written: an expression given to
 #' `withVisible()` is a promise, whose loops run slower than the frame's own code.
-#' A `return()` stays as `returns_checked()` wrote it.
+#' A `return()` stays as `add_return_checks()` wrote it.
 #'
 #' @param e Language object: The body, or a part of it.
 #' @param check Function: The check of a value's expression.
@@ -879,17 +877,17 @@ print.r8_rust_text <- function(x, ...) {
 #'
 #' @keywords internal
 #' @noRd
-value_checked <- function(e, check) {
+add_value_check <- function(e, check) {
   if (is.call(e) && is.name(e[[1L]])) {
     head <- as.character(e[[1L]])
     if (identical(head, "{") && length(e) > 1L) {
       n <- length(e)
-      e[[n]] <- value_checked(e[[n]], check)
+      e[[n]] <- add_value_check(e[[n]], check)
       return(e)
     }
     if (identical(head, "if") && length(e) == 4L) {
-      e[[3L]] <- value_checked(e[[3L]], check)
-      e[[4L]] <- value_checked(e[[4L]], check)
+      e[[3L]] <- add_value_check(e[[3L]], check)
+      e[[4L]] <- add_value_check(e[[4L]], check)
       return(e)
     }
     if (identical(head, "return")) {
@@ -897,10 +895,10 @@ value_checked <- function(e, check) {
     }
   }
   check(e)
-} # /R8::value_checked
+} # /R8::add_value_check
 
 
-# %% function_unregistered ----
+# %% register_function_record ----
 #' Register the declaration that a typed function carries
 #'
 #' Called by the C routine `check` for a function whose declaration the session
@@ -915,7 +913,7 @@ value_checked <- function(e, check) {
 #'
 #' @keywords internal
 #' @noRd
-function_unregistered <- function(key, env, ...) {
+register_function_record <- function(key, env, ...) {
   frame <- Position(
     function(f) identical(f, env),
     sys.frames(),
@@ -943,21 +941,18 @@ function_unregistered <- function(key, env, ...) {
         return(invisible(NULL))
       }
       r8_fail(
-        "function_unregistered_not_registered_and",
+        "function_package_load_failed",
         key_text = key,
         pkg = pkg,
         condition = conditionMessage(loaded),
         data = list(parent = loaded)
       )
     }
-    r8_fail(
-      "function_unregistered_not_registered_load",
-      key_text = key
-    )
+    unregistered_function_abort(key)
   }
   register_records(list(record))
   invisible(NULL)
-} # /R8::function_unregistered
+} # /R8::register_function_record
 
 
 # %% function_text ----

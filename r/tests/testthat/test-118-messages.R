@@ -515,10 +515,10 @@ test_that("an index, an expression, and an altered object name what is at fault"
 
 test_that("a call that no method serves names the nearest methods and what differs", {
   e <- tryCatch(r8map(as.list(1:3), mean), error = identity)
-  expect_s3_class(e, c("r8_error_no_method", "r8_dispatch_error"))
+  expect_s3_class(e, c("r8_error_method_missing", "r8_dispatch_error"))
   expect_match(
     conditionMessage(e),
-    "No method of `r8map()` serves (x: list, f: function). [no_method]",
+    "No method of `r8map()` serves (x: list, f: function). [method_missing]",
     fixed = TRUE
   )
   expect_match(
@@ -542,7 +542,7 @@ test_that("a call that no method serves names the nearest methods and what diffe
       return_type = type_double()
     )
     e <- tryCatch(r8map(diag(2), sq), error = identity)
-    expect_s3_class(e, "r8_error_no_method")
+    expect_s3_class(e, "r8_error_method_missing")
     expect_match(
       conditionMessage(e),
       "(x: matrix of double, f: r8_function)",

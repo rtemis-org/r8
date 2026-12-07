@@ -64,7 +64,7 @@ field <- function(
   if (...length() > 0L) {
     .refuse_dots(...)
   }
-  declared(r8_field(
+  type_result(r8_field(
     type,
     default,
     !missing(default),
@@ -101,7 +101,7 @@ calc_call <- function(e, env, arg) {
   }
   if (!inherits(given, "r8_calc")) {
     r8_fail(
-      "calc_argument",
+      "argument_not_calc",
       arg = arg,
       expr = paste(deparse(e), collapse = " ")
     )
@@ -158,7 +158,7 @@ column <- function(
   if (...length() > 0L) {
     .refuse_dots(...)
   }
-  f <- declared(r8_field(
+  f <- type_result(r8_field(
     type,
     default,
     !missing(default),
@@ -205,18 +205,10 @@ column <- function(
 #'
 #' @export
 json_ir <- function(text) {
-  if (!is.character(text) || length(text) != 1L || is.na(text)) {
-    r8_fail("json_ir_text_is_one")
+  problem <- r8_json_ir_problem(text)
+  if (nzchar(problem)) {
+    problem_abort(problem)
   }
-  tryCatch(
-    r8_canonical_json(text),
-    error = function(e) {
-      r8_fail(
-        "json_ir_text_of_json",
-        condition = conditionMessage(e)
-      )
-    }
-  )
   structure(text, class = "r8_json_ir")
 } # /R8::json_ir
 
@@ -229,8 +221,8 @@ json_ir <- function(text) {
 #' double holds exactly, given as its decimal digits, for a rule's constant or
 #' a default. R8 writes such an integer of a declaration in this form.
 #'
-#' @param text Character: The decimal digits of one integer, with an optional
-#'   leading `-`.
+#' @param text Character: The decimal digits of one integer of 64 bits, with
+#'   an optional leading `-`.
 #'
 #' @return An `r8_int64`: the text, of that class.
 #'
@@ -239,13 +231,9 @@ json_ir <- function(text) {
 #'
 #' @export
 int64 <- function(text) {
-  if (
-    !is.character(text) ||
-      length(text) != 1L ||
-      is.na(text) ||
-      !grepl("^-?[0-9]+$", text)
-  ) {
-    r8_fail("int64_text_is_decimal")
+  problem <- r8_int64_problem(text)
+  if (nzchar(problem)) {
+    problem_abort(problem)
   }
   structure(text, class = "r8_int64")
 } # /R8::int64
@@ -295,7 +283,7 @@ print.r8_json_ir <- function(x, ...) {
 check_members <- function(x, what, owner) {
   if (!is.list(x)) {
     r8_fail(
-      "check_members",
+      "members_not_list",
       what = what,
       owner = owner
     )
@@ -304,7 +292,7 @@ check_members <- function(x, what, owner) {
     n <- names(x)
     if (is.null(n) || any(!nzchar(n))) {
       r8_fail(
-        "check_members_every_member_of",
+        "members_unnamed",
         what = what,
         owner = owner
       )
@@ -416,7 +404,7 @@ declare <- function(
     if (is.null(extends)) list() else as.list(formals(extends))
   )
   if (nzchar(out[["owner"]])) {
-    namespace_taken(namespace, package, out[["owner"]])
+    namespace_abort(namespace, package, out[["owner"]])
   }
   if (length(out[["problems"]][["code"]]) > 0L) {
     declaration_failed(
@@ -639,14 +627,14 @@ type_ir <- function(type) {
 } # /R8::type_ir
 
 
-# %% copied_parts ----
+# %% check_copied_parts ----
 #' Check a type object given as the columns or the fields of a declaration
 #'
 #' A declaration copies the columns of a table type object, or the fields of a
 #' struct type, and no rule and no openness of it: a rule that the object holds,
 #' or a table open to other columns, is stated in the call, so that none is
 #' left out without a word. The binding checks the object and words the
-#' message (`r8_copied_parts()`).
+#' message (`r8_copied_parts_problem()`).
 #'
 #' @param x The type object.
 #' @param kind Character \{"table", "struct"\}: What the declaration takes.
@@ -658,16 +646,16 @@ type_ir <- function(type) {
 #'
 #' @keywords internal
 #' @noRd
-copied_parts <- function(x, kind, no_rules, no_open, name) {
+check_copied_parts <- function(x, kind, no_rules, no_open, name) {
   if (inherits(x, "r8_type")) {
     ensure_registered(x)
   }
-  problem <- r8_copied_parts(x, kind, no_rules, no_open, name)
+  problem <- r8_copied_parts_problem(x, kind, no_rules, no_open, name)
   if (nzchar(problem)) {
-    r8_fail("copied_parts", message = problem)
+    problem_abort(problem)
   }
   invisible(NULL)
-} # /R8::copied_parts
+} # /R8::check_copied_parts
 
 
 # %% new_struct ----
@@ -768,13 +756,10 @@ new_struct <- function(
   }
   rust_stored <- identical(match.arg(storage), "rust")
   if (!is_name(name)) {
-    r8_fail(
-      "new_struct_type_name_is",
-      name = name
-    )
+    r8_fail("type_name_invalid", name = name, example = "Svm")
   }
   if (inherits(fields, "r8_type")) {
-    copied_parts(fields, "struct", missing(rules), TRUE, name)
+    check_copied_parts(fields, "struct", missing(rules), TRUE, name)
     # The core reads the fields of the type, and the defaults of its
     # constructor give those of the new type's.
     fields <- structure(
@@ -790,7 +775,7 @@ new_struct <- function(
   if (!is.null(extends)) {
     if (!inherits(extends, "r8_struct_type")) {
       r8_fail(
-        "new_struct_extends_of",
+        "extends_invalid",
         name = name
       )
     }
@@ -798,7 +783,7 @@ new_struct <- function(
     parent_rust <- identical(attr(extends, "r8_storage"), "rust")
     if (!identical(rust_stored, parent_rust)) {
       r8_fail(
-        "storage_same",
+        "storage_differs",
         name = name,
         parent = attr(extends, "r8_name"),
         parent_rust = parent_rust
@@ -806,7 +791,7 @@ new_struct <- function(
     }
   } else if (length(defaults) > 0L) {
     r8_fail(
-      "new_struct_defaults_of",
+      "defaults_without_extends",
       name = name
     )
   }
@@ -886,7 +871,7 @@ variant <- function(
     length(rules) > 0L
   )
   if (nzchar(problem)) {
-    r8_fail("variant_parts", message = problem)
+    problem_abort(problem)
   }
   structure(
     list(
@@ -952,10 +937,7 @@ new_enum <- function(
   }
   rust_stored <- identical(match.arg(storage), "rust")
   if (!is_name(name)) {
-    r8_fail(
-      "new_enum_type_name_is",
-      name = name
-    )
+    r8_fail("type_name_invalid", name = name, example = "Kernel")
   }
   check_members(variants, "variants", paste0("`", name, "`"))
   if (
@@ -963,7 +945,7 @@ new_enum <- function(
       is.null(names(variants)) ||
       any(!nzchar(names(variants)))
   ) {
-    r8_fail("new_enum_enum_has_named")
+    r8_fail("variants_unnamed")
   }
   declare(
     "enum",
@@ -996,7 +978,7 @@ new_enum <- function(
   variants <- .r8_variants[[qname]] %||% enum_variants(qname, type_ir(object))
   v <- variants[[name]]
   if (is.null(v)) {
-    unknown_variant(name, qname)
+    unknown_variant_abort(name, qname)
   }
   if (!inherits(v, "r8_variant_spec")) {
     return(v)

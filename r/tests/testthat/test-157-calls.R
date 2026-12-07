@@ -147,7 +147,7 @@ test_that("each exported function's refusal names its function and the user's ca
     ".column_types",
     ".refuse_dots",
     ".message",
-    ".received",
+    ".received_json",
     ".report_types",
     ".table_type",
     ".user_call",

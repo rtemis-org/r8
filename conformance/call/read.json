@@ -564,7 +564,7 @@
       "expect": {
         "errors": [
           {
-            "code": "function_undocumented",
+            "code": "function_not_documented",
             "path": "/$function"
           }
         ]

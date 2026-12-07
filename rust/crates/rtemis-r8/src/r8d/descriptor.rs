@@ -84,9 +84,9 @@ impl Found<'_> {
     }
 
     /// The descriptor as a refusal of cells that differ names it
-    /// ([`R8dError::described_by`]): `` `visits.csv.r8h` ``, and empty for the
+    /// ([`R8dError::with_descriptor`]): `` `visits.csv.r8h` ``, and empty for the
     /// key, which the refusal names as the file's own descriptor.
-    pub fn named(&self) -> String {
+    pub fn label(&self) -> String {
         match self {
             Found::File(d) => format!("`{d}`"),
             Found::Key => String::new(),
@@ -106,7 +106,7 @@ impl Found<'_> {
     /// The descriptor as a refusal of an argument of a read names it, after
     /// the file: `` its descriptor `visits.csv.r8h` ``, or `` the descriptor
     /// in its key `r8` ``.
-    pub fn cited(&self) -> String {
+    pub fn citation(&self) -> String {
         match self {
             Found::File(d) => format!("its descriptor `{d}`"),
             Found::Key => "the descriptor in its key `r8`".to_string(),
@@ -199,15 +199,15 @@ impl Differ {
     /// and whose descriptor is `descriptor`, such as `` its descriptor
     /// `visits.csv.r8h` ``.
     pub(super) fn text(&self, file: &str, descriptor: &str) -> String {
-        use crate::message::counted;
+        use crate::message::pluralize;
         let quoted = |xs: &[&String]| {
             crate::problem::and_list(&xs.iter().map(|x| format!("`{x}`")).collect::<Vec<_>>())
         };
         match self {
             Differ::Rows { described, read } => format!(
                 "{file} holds {}, and {descriptor} describes {}.",
-                counted(*read, "row", "rows"),
-                counted(*described, "row", "rows")
+                pluralize(*read, "row", "rows"),
+                pluralize(*described, "row", "rows")
             ),
             Differ::Columns { described, read } => {
                 let extra: Vec<&String> = read.iter().filter(|c| !described.contains(c)).collect();
@@ -529,7 +529,7 @@ impl Descriptor {
                 "bytes follow the notes of the columns of its table",
             ));
         }
-        if crate::canonical::reached(std::slice::from_ref(&type_name), &lookup)
+        if crate::canonical::reachable_count(std::slice::from_ref(&type_name), &lookup)
             != declarations.len()
         {
             return Err(footer_error(format!(
@@ -861,7 +861,7 @@ mod tests {
     #[test]
     fn a_refusal_of_cells_that_differ_names_the_columns_and_the_descriptor() {
         let e = R8dError::Differs(String::new(), Differ::Cells(vec!["sbp".into()]))
-            .described_by("`v.csv.r8h`");
+            .with_descriptor("`v.csv.r8h`");
         assert_eq!(e.code(), "descriptor_cells");
         assert_eq!(
             e.text("`v.csv`"),
@@ -998,15 +998,15 @@ mod tests {
     fn a_read_names_the_descriptor_where_it_finds_it() {
         let file = Found::File("v.csv.r8h");
         assert_eq!(file.subject("v.csv"), "`v.csv.r8h`");
-        assert_eq!(file.named(), "`v.csv.r8h`");
+        assert_eq!(file.label(), "`v.csv.r8h`");
         assert_eq!(file.by(), "its descriptor v.csv.r8h");
-        assert_eq!(file.cited(), "its descriptor `v.csv.r8h`");
-        assert_eq!(Found::Key.cited(), "the descriptor in its key `r8`");
+        assert_eq!(file.citation(), "its descriptor `v.csv.r8h`");
+        assert_eq!(Found::Key.citation(), "the descriptor in its key `r8`");
         assert_eq!(
             Found::Key.subject("v.parquet"),
             "the key `r8` of `v.parquet`"
         );
-        assert_eq!(Found::Key.named(), "");
+        assert_eq!(Found::Key.label(), "");
         assert_eq!(Found::Key.by(), "the descriptor in its key `r8`");
         let q = QualifiedName::parse("lab::Visits").unwrap();
         assert_eq!(

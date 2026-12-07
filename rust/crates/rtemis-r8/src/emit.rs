@@ -251,7 +251,7 @@ impl<O: Out> Writer<O> {
 pub trait Sink {
     /// Object members are written in the order of their names' UTF-16 code
     /// units.
-    fn sorted(&self) -> bool;
+    fn writes_sorted_members(&self) -> bool;
     fn null(&mut self);
     fn bool(&mut self, b: bool);
     /// A number; a non-finite double is its string form.
@@ -279,7 +279,7 @@ pub trait Sink {
             }
             Value::Object(m) => {
                 let mut keys: Vec<&String> = m.keys().collect();
-                if self.sorted() {
+                if self.writes_sorted_members() {
                     keys.sort_by(|a, b| a.encode_utf16().cmp(b.encode_utf16()));
                 }
                 self.begin_object();
@@ -294,7 +294,7 @@ pub trait Sink {
 }
 
 impl<O: Out> Sink for Writer<O> {
-    fn sorted(&self) -> bool {
+    fn writes_sorted_members(&self) -> bool {
         self.sorted
     }
     fn null(&mut self) {
@@ -375,7 +375,7 @@ impl<'v> SameSink<'v> {
     }
 
     /// The member the next write is compared with.
-    fn expected(&mut self) -> Option<&'v Value> {
+    fn next_expected(&mut self) -> Option<&'v Value> {
         match self.stack.last_mut() {
             None => self.root.take(),
             Some(Cursor::Array(items, i)) => {
@@ -388,14 +388,14 @@ impl<'v> SameSink<'v> {
     }
 
     fn scalar(&mut self, v: Value) {
-        if self.same && self.expected() != Some(&v) {
+        if self.same && self.next_expected() != Some(&v) {
             self.same = false;
         }
     }
 }
 
 impl Sink for SameSink<'_> {
-    fn sorted(&self) -> bool {
+    fn writes_sorted_members(&self) -> bool {
         false
     }
     fn null(&mut self) {
@@ -418,7 +418,7 @@ impl Sink for SameSink<'_> {
         self.scalar(v)
     }
     fn string(&mut self, s: &str) {
-        if self.same && self.expected().and_then(Value::as_str) != Some(s) {
+        if self.same && self.next_expected().and_then(Value::as_str) != Some(s) {
             self.same = false;
         }
     }
@@ -426,7 +426,7 @@ impl Sink for SameSink<'_> {
         if !self.same {
             return;
         }
-        match self.expected() {
+        match self.next_expected() {
             Some(Value::Array(items)) => self.stack.push(Cursor::Array(items, 0)),
             _ => self.same = false,
         }
@@ -444,7 +444,7 @@ impl Sink for SameSink<'_> {
         if !self.same {
             return;
         }
-        match self.expected() {
+        match self.next_expected() {
             Some(Value::Object(m)) => self.stack.push(Cursor::Object(m, 0)),
             _ => self.same = false,
         }
@@ -575,7 +575,7 @@ impl<'l, S: Sink> Emitter<'l, S> {
                         entries.push(e);
                     }
                 });
-                if self.w.sorted() {
+                if self.w.writes_sorted_members() {
                     entries.sort_by(|a, b| utf16_order(&a.0, &b.0));
                 }
                 self.w.begin_object();
@@ -624,7 +624,7 @@ impl<'l, S: Sink> Emitter<'l, S> {
                 Some(TypeDef::Struct(s)) => self.table(&s.fields, false, v),
                 _ => self.w.null(),
             },
-            FieldType::Named { name } => self.named(name, v, None),
+            FieldType::Named { name } => self.named_type(name, v, None),
             FieldType::Dyn { .. } | FieldType::Subtype { .. } => {
                 match crate::access::concrete(v, ft, lookup).expect("a dynamic field type") {
                     Ok((ty, member)) => {
@@ -645,7 +645,7 @@ impl<'l, S: Sink> Emitter<'l, S> {
                                 _ => ("$type".to_string(), ty.to_string()),
                             },
                         };
-                        self.named(&ty, v, Some(tag));
+                        self.named_type(&ty, v, Some(tag));
                     }
                     Err(_) => self.w.null(),
                 }
@@ -741,7 +741,7 @@ impl<'l, S: Sink> Emitter<'l, S> {
             w.end_array();
         };
         self.w.begin_object();
-        if self.w.sorted() {
+        if self.w.writes_sorted_members() {
             write_codes(&mut self.w);
             write_levels(&mut self.w);
         } else {
@@ -790,13 +790,13 @@ impl<'l, S: Sink> Emitter<'l, S> {
         };
         self.w.begin_object();
         // Sorted: data, dimnames, shape; declared: shape, data, dimnames.
-        if !self.w.sorted() {
+        if !self.w.writes_sorted_members() {
             write_shape(&mut self.w);
         }
         self.w.key("data");
         self.sequence(element, d.data, d.len);
         write_dimnames(&mut self.w);
-        if self.w.sorted() {
+        if self.w.writes_sorted_members() {
             write_shape(&mut self.w);
         }
         self.w.end_object();
@@ -830,7 +830,7 @@ impl<'l, S: Sink> Emitter<'l, S> {
         };
         self.w.begin_object();
         // Sorted: data, indices, indptr, shape.
-        if self.w.sorted() {
+        if self.w.writes_sorted_members() {
             self.w.key("data");
             self.sequence(element, s.data, s.len);
             indices(&mut self.w, "indices", &s.indices);
@@ -906,7 +906,10 @@ impl<'l, S: Sink> Emitter<'l, S> {
             if let Some(u) = meta.facts(i).and_then(|f| f.unit.clone()) {
                 units.insert(k.to_string(), Value::from(u));
             }
-            if let Some(ty) = meta.stored(i).and_then(|ty| serde_json::to_value(ty).ok()) {
+            if let Some(ty) = meta
+                .stored_type(i)
+                .and_then(|ty| serde_json::to_value(ty).ok())
+            {
                 types.insert(k.to_string(), ty);
             }
         }
@@ -1033,7 +1036,7 @@ impl<'l, S: Sink> Emitter<'l, S> {
         if !rules.is_empty() {
             members.push(("$rules".into(), Member::Json(Value::Array(rules))));
         }
-        if self.w.sorted() {
+        if self.w.writes_sorted_members() {
             members.sort_by(|a, b| utf16_order(&a.0, &b.0));
         }
         self.w.begin_object();
@@ -1057,7 +1060,7 @@ impl<'l, S: Sink> Emitter<'l, S> {
 
     /// Writes a value of a named type; `extra` is a member added to an
     /// object, such as the type member of a `dyn()` value.
-    pub fn named<'a, A: Access<'a>>(
+    pub fn named_type<'a, A: Access<'a>>(
         &mut self,
         name: &QualifiedName,
         v: A,
@@ -1085,7 +1088,7 @@ impl<'l, S: Sink> Emitter<'l, S> {
                         Some((k, t)) => {
                             self.w.begin_object();
                             let mut members = [(k, t), (e.tag.to_string(), variant)];
-                            if self.w.sorted() {
+                            if self.w.writes_sorted_members() {
                                 members.sort_by(|a, b| a.0.encode_utf16().cmp(b.0.encode_utf16()));
                             }
                             for (k, t) in &members {
@@ -1135,7 +1138,7 @@ impl<'l, S: Sink> Emitter<'l, S> {
         for e in &extras {
             members.push((e.0.as_str(), None));
         }
-        if self.w.sorted() {
+        if self.w.writes_sorted_members() {
             members.sort_by(|a, b| utf16_order(a.0, b.0));
         }
         self.w.begin_object();
@@ -1172,11 +1175,11 @@ pub fn host_only_paths<'a, A: Access<'a>>(
     lookup: &dyn TypeLookup,
 ) -> Vec<String> {
     let mut out = Vec::new();
-    walk_named(ty, value, lookup, "", &mut out);
+    walk_named_type(ty, value, lookup, "", &mut out);
     out
 }
 
-fn walk_named<'a, A: Access<'a>>(
+fn walk_named_type<'a, A: Access<'a>>(
     name: &QualifiedName,
     v: A,
     lookup: &dyn TypeLookup,
@@ -1229,10 +1232,10 @@ fn walk<'a, A: Access<'a>>(
 ) {
     match unwrap_option(ft) {
         FieldType::HostClass { .. } => out.push(path.to_string()),
-        FieldType::Named { name } => walk_named(name, v, lookup, path, out),
+        FieldType::Named { name } => walk_named_type(name, v, lookup, path, out),
         t @ (FieldType::Dyn { .. } | FieldType::Subtype { .. }) => {
             if let Some(Ok((ty, _))) = crate::access::concrete(v, t, lookup) {
-                walk_named(&ty, v, lookup, path, out);
+                walk_named_type(&ty, v, lookup, path, out);
             }
         }
         FieldType::Vec { element, .. }

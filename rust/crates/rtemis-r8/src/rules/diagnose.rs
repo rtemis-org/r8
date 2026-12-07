@@ -194,7 +194,7 @@ pub(super) fn shown_scalar(s: Scalar) -> Shown {
 
 /// A value as a diagnosis shows it, read in place: a vector, a matrix, or
 /// a table by its size alone.
-fn shown<'l, 'a, A: Access<'a>>(env: &Env<'l, A>, v: Val<'l, A>) -> Shown {
+fn shown_val<'l, 'a, A: Access<'a>>(env: &Env<'l, A>, v: Val<'l, A>) -> Shown {
     let Val::R(a, Some(ft)) = v else {
         return shown_scalar(env.scalar(v));
     };
@@ -262,7 +262,7 @@ impl CompiledRule {
                     steps: p.clone(),
                 };
                 match env.eval(&var) {
-                    Ok(Ok(v)) => shown(&env, v),
+                    Ok(Ok(v)) => shown_val(&env, v),
                     Ok(Err(_)) => Shown::Absent,
                     Err(_) => Shown::Other,
                 }
@@ -316,7 +316,7 @@ impl CompiledRule {
             if element_sensitive {
                 out.element = Some(Shown::Sensitive);
             } else {
-                out.element = Some(shown(&e, Val::R(el.0, el.1)));
+                out.element = Some(shown_val(&e, Val::R(el.0, el.1)));
                 out.operands = operands(&e, condition, "/all/1");
             }
             Ok(false)
@@ -341,7 +341,7 @@ fn operands<'l, 'a, A: Access<'a>>(env: &Env<'l, A>, e: &Expr, at: &str) -> Vec<
             continue;
         }
         let s = match env.eval(x) {
-            Ok(Ok(v)) => shown(env, v),
+            Ok(Ok(v)) => shown_val(env, v),
             Ok(Err(_)) => Shown::Absent,
             Err(_) => Shown::Other,
         };

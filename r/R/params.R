@@ -58,7 +58,7 @@ arg_default <- function(default) {
       }
     }
   }
-  r8_fail("arg_default_arg_and_its")
+  r8_fail("arg_outside_params")
 } # /R8::arg_default
 
 
@@ -458,7 +458,7 @@ params_ir <- function(p, dispatch, qname, at) {
   ) {
     return(dispatch_params(p[["names"]], dispatch))
   }
-  declared(
+  type_result(
     r8_params_ir(
       p[["names"]],
       p[["types"]],
@@ -510,7 +510,7 @@ ir_order <- function(p) {
 } # /R8::ir_order
 
 
-# %% stored_defaults ----
+# %% with_stored_defaults ----
 #' Parameters with their constant defaults in stored form
 #'
 #' A constant default of a typed parameter, which `params_ir()` has checked,
@@ -525,7 +525,7 @@ ir_order <- function(p) {
 #'
 #' @keywords internal
 #' @noRd
-stored_defaults <- function(p) {
+with_stored_defaults <- function(p) {
   for (i in seq_along(p[["names"]])) {
     if (!is.null(p[["types"]][[i]]) && !is.null(p[["constants"]][[i]])) {
       value <- p[["constants"]][[i]][[1L]]
@@ -535,7 +535,7 @@ stored_defaults <- function(p) {
     }
   }
   p
-} # /R8::stored_defaults
+} # /R8::with_stored_defaults
 
 
 # %% return_type_ir ----
@@ -562,7 +562,7 @@ return_type_ir <- function(x, self) {
   if (inherits(x, "r8_field_type")) {
     return(unclass(x))
   }
-  r8_fail("return_type_kind", self = self)
+  r8_fail("return_type_invalid", self = self)
 } # /R8::return_type_ir
 
 
@@ -586,7 +586,7 @@ as_params <- function(x, fn) {
     names(formals(x))
   }
   r8_fail(
-    "params_form",
+    "params_invalid",
     fn = fn,
     names = names
   )

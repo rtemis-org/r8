@@ -552,13 +552,13 @@ impl Received {
     /// The object in words: `a value of `demo::Point``, `a `data.frame` of 150
     /// rows and 5 columns`, `the text "agee"`, `the expression age > 45`.
     pub fn words(&self, s: &dyn Syntax) -> String {
-        use crate::message::counted;
+        use crate::message::pluralize;
         let class = self.class.as_deref().unwrap_or_default();
         let sizes = match (self.rows, self.columns) {
             (Some(r), Some(c)) => format!(
                 " of {} and {}",
-                counted(r, "row", "rows"),
-                counted(c, "column", "columns")
+                pluralize(r, "row", "rows"),
+                pluralize(c, "column", "columns")
             ),
             _ => String::new(),
         };
@@ -581,7 +581,7 @@ impl Received {
             Object::Function => "a function".to_string(),
             Object::Table | Object::Matrix => format!("a `{class}`{sizes}"),
             Object::List => match self.length {
-                Some(n) => format!("a list of {}", counted(n, "element", "elements")),
+                Some(n) => format!("a list of {}", pluralize(n, "element", "elements")),
                 None => "a list".to_string(),
             },
             Object::Text => match (&self.text, self.length) {
@@ -767,12 +767,12 @@ impl Diagnostic {
     /// the detail. A text that ends with the code in brackets, as some texts
     /// write it, ends without it, since the rendered headline ends with it.
     pub fn text(entry: &catalog::Entry, text: &str) -> Diagnostic {
-        Diagnostic::coded(entry.code(), entry.kind, entry.severity, text)
+        Diagnostic::from_text(entry.code(), entry.kind, entry.severity, text)
     }
 
     /// The record of a message whose text a host words, of `code`, `kind`, and
     /// `severity`, without a function ([`Diagnostic::with_function`]).
-    pub fn coded(code: String, kind: Kind, severity: Severity, text: &str) -> Diagnostic {
+    pub fn from_text(code: String, kind: Kind, severity: Severity, text: &str) -> Diagnostic {
         let (first, rest) = match text.split_once('\n') {
             Some((a, b)) => (a, Some(b.to_string())),
             None => (text, None),
@@ -949,7 +949,7 @@ mod tests {
 
     #[test]
     fn a_text_keeps_its_lines_and_ends_its_headline_with_the_code() {
-        let d = Diagnostic::coded(
+        let d = Diagnostic::from_text(
             "method_default".into(),
             Kind::Declaration,
             Severity::Error,

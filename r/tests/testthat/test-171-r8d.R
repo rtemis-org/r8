@@ -124,7 +124,7 @@ test_that("a read of some columns gives what r8select() gives of the whole value
   # r8read() takes names alone; r8select() has no method for other values.
   for (columns in list(1L, factor("txt"))) {
     refuses(r8read(file, columns = columns), "value_problems_argument")
-    refuses(r8select(x, columns), "no_method")
+    refuses(r8select(x, columns), "method_missing")
   }
 })
 

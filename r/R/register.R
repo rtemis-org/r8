@@ -8,8 +8,8 @@
 .r8_compiled_methods <- new.env(parent = emptyenv())
 
 # By package, the external pointers to compiled functions that the closures
-# of its compiled methods hold (`compiled_method()`), cleared when the
-# package registers again or unloads (`clear_compiled()`).
+# of its compiled methods hold (`register_compiled_method()`), cleared when the
+# package registers again or unloads (`clear_compiled_functions()`).
 .r8_compiled_ptrs <- new.env(parent = emptyenv())
 
 # The packages whose `onUnload` hook clears their pointers.
@@ -72,7 +72,7 @@ r8register <- function(..., pkgname = NULL) {
   }
   ns <- if (is.null(pkgname)) topenv(parent.frame()) else asNamespace(pkgname)
   if (!isNamespace(ns)) {
-    r8_fail("r8register_r8register_is_called")
+    r8_fail("register_outside_onload")
   }
   pkg <- getNamespaceName(ns)
   table <- if (exists(".__r8__", envir = ns, inherits = FALSE)) {
@@ -131,7 +131,7 @@ r8register <- function(..., pkgname = NULL) {
   check_namespaces(pkg)
   done <- TRUE
   stale_elsewhere(pkg)
-  warn_changed(exports[["changed"]], pkg)
+  warn_changed_types(exports[["changed"]], pkg)
   invisible(length(entries) + exports[["n"]])
 } # /R8::r8register
 
@@ -275,19 +275,19 @@ register_exports <- function(pkg, entries = list()) {
   for (n in compared[["type_name"]][compared[["codec"]]]) {
     assign(n, pkg, envir = .r8_codecs)
   }
-  clear_compiled(pkg)
+  clear_compiled_functions(pkg)
   # The function bodies replace those of an earlier registration, which
-  # clear_compiled() removed.
+  # clear_compiled_functions() removed.
   r8_register_functions(ptr, pkg, namespace)
   if (is.null(.r8_unload_hooks[[pkg]])) {
     setHook(
       packageEvent(pkg, "onUnload"),
-      function(...) clear_compiled(pkg)
+      function(...) clear_compiled_functions(pkg)
     )
     assign(pkg, TRUE, envir = .r8_unload_hooks)
   }
   for (i in seq_along(fns[["method"]])) {
-    compiled_method(
+    register_compiled_method(
       fns[["trait_name"]][[i]],
       fns[["tuple"]][[i]],
       fns[["method"]][[i]],
@@ -298,7 +298,7 @@ register_exports <- function(pkg, entries = list()) {
 } # /R8::register_exports
 
 
-# %% warn_changed ----
+# %% warn_changed_types ----
 #' Warn of types that a package's compiled code may not read
 #'
 #' The compiled code of a package reads the fields of a value of another
@@ -313,7 +313,7 @@ register_exports <- function(pkg, entries = list()) {
 #'
 #' @keywords internal
 #' @noRd
-warn_changed <- function(changed, pkg) {
+warn_changed_types <- function(changed, pkg) {
   types <- unique(changed[["type_name"]])
   if (length(types) == 0L) {
     return(invisible(NULL))
@@ -339,7 +339,7 @@ warn_changed <- function(changed, pkg) {
     change_types = changed[["type_name"]],
     changes = changed[["message"]]
   )
-} # /R8::warn_changed
+} # /R8::warn_changed_types
 
 
 # %% check_signatures ----
@@ -445,7 +445,7 @@ file_exports_name <- function(pkg, name) {
 } # /R8::file_exports_name
 
 
-# %% clear_compiled ----
+# %% clear_compiled_functions ----
 #' Clear the pointers to a package's compiled functions
 #'
 #' A closure that still holds one, after the package's library unloads or
@@ -458,7 +458,7 @@ file_exports_name <- function(pkg, name) {
 #'
 #' @keywords internal
 #' @noRd
-clear_compiled <- function(pkg) {
+clear_compiled_functions <- function(pkg) {
   clear_dispatch()
   r8_clear_functions(pkg)
   ptrs <- .r8_compiled_ptrs[[pkg]]
@@ -467,7 +467,7 @@ clear_compiled <- function(pkg) {
     rm(list = pkg, envir = .r8_compiled_ptrs)
   }
   invisible(NULL)
-} # /R8::clear_compiled
+} # /R8::clear_compiled_functions
 
 
 # %% check_functions ----
@@ -551,7 +551,7 @@ check_functions <- function(pkg, exported, in_rust, in_r) {
   }
   if (length(problems) > 0L) {
     r8_fail(
-      "rust_functions_differ",
+      "function_signatures_differ",
       pkg = pkg,
       problems = problems
     )
@@ -610,7 +610,7 @@ check_exports <- function(pkg, compared, rust_stored) {
 } # /R8::check_exports
 
 
-# %% compiled_method ----
+# %% register_compiled_method ----
 #' The R method of an impl function
 #'
 #' A function with the formals of the trait's method that passes its
@@ -626,11 +626,11 @@ check_exports <- function(pkg, compared, rust_stored) {
 #'
 #' @keywords internal
 #' @noRd
-compiled_method <- function(trait_name, tuple, method, pkg) {
+register_compiled_method <- function(trait_name, tuple, method, pkg) {
   trait <- .r8_traits[[trait_name]]
   if (is.null(trait)) {
     r8_fail(
-      "compiled_method_trait",
+      "compiled_impl_trait_unregistered",
       trait_name = trait_name
     )
   }
@@ -669,4 +669,4 @@ compiled_method <- function(trait_name, tuple, method, pkg) {
     return(invisible(NULL))
   }
   register_method(t, method, tuple, fn)
-} # /R8::compiled_method
+} # /R8::register_compiled_method

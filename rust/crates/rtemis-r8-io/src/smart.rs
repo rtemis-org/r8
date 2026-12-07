@@ -95,7 +95,7 @@ impl Decider {
             }
             return;
         }
-        let t = text::trimmed(t);
+        let t = text::trim(t);
         if text::logical(t).is_some() {
             self.logical += 1;
         } else if text::integer(t, false).is_some() {
@@ -278,7 +278,7 @@ fn last_rows(b: &[u8], start: usize, n: usize) -> usize {
 
 /// The rows of a column of `rows` stored cells that a sample takes: the 100 places
 /// by row index, or every row where `rows` is at most 10,000 or `every_cell` holds.
-pub(crate) fn stored_places(rows: u64, every_cell: bool) -> Option<Vec<(u64, u64)>> {
+pub(crate) fn sample_places(rows: u64, every_cell: bool) -> Option<Vec<(u64, u64)>> {
     if every_cell || rows <= ALL as u64 {
         return None;
     }

@@ -343,9 +343,9 @@ r8read_table <- function(
     } else {
       file_report(file, read, type, columns, 1000L)
     }
-    file_expr <- written_as(substitute(file), "file")
+    file_expr <- deparse_or(substitute(file), "file")
     R8::.raise(
-      unread_message(
+      read_failure_record(
         basename(file),
         read,
         type,
@@ -360,7 +360,7 @@ r8read_table <- function(
             "r8check_file(",
             file_expr,
             ", ",
-            written_as(substitute(type), "type"),
+            deparse_or(substitute(type), "type"),
             ") gives a report"
           )
         },
@@ -564,7 +564,7 @@ read_by_descriptor <- function(
   )
   if (read[["lines"]][["all"]] > 0) {
     R8::.raise(
-      unread_message(
+      read_failure_record(
         label,
         read,
         NULL,
@@ -677,7 +677,7 @@ r8check_file <- function(
   }
   columns <- declared_columns(against, "against")
   if (is.null(columns)) {
-    type_refused("against", against)
+    refuse_type("against", against)
   }
   read <- read_file(
     file,
@@ -719,14 +719,14 @@ declared_columns <- function(type, arg = "type") {
   }
   columns <- R8::.table_type(type)
   if (is.null(columns)) {
-    type_refused(arg, type)
+    refuse_type(arg, type)
   }
   columns
 } # /R8.io::declared_columns
 
-type_refused <- function(arg, type) {
+refuse_type <- function(arg, type) {
   R8::.refuse_argument(arg, type, "table_type")
-} # /R8.io::type_refused
+} # /R8.io::refuse_type
 
 
 # %% check_string ----
@@ -1010,7 +1010,7 @@ read_file <- function(
     )
   } else {
     read_delimited(
-      if (form[["compressed"]]) unpacked(path),
+      if (form[["compressed"]]) unpack_file(path),
       path,
       form[["delimiter"]],
       form[["encoding"]],
@@ -1235,7 +1235,7 @@ list_frame <- function(x) {
 } # /R8.io::list_frame
 
 
-# %% unpacked ----
+# %% unpack_file ----
 #' The bytes of a compressed file
 #'
 #' @param path Character.
@@ -1244,7 +1244,7 @@ list_frame <- function(x) {
 #'
 #' @keywords internal
 #' @noRd
-unpacked <- function(path) {
+unpack_file <- function(path) {
   con <- gzfile(path, "rb")
   on.exit(close(con))
   parts <- list()
@@ -1265,7 +1265,7 @@ unpacked <- function(path) {
     parts[[length(parts) + 1L]] <- part
   }
   if (length(parts) == 0L) raw() else do.call(c, parts)
-} # /R8.io::unpacked
+} # /R8.io::unpack_file
 
 
 # %% check_recoded_values ----
@@ -1312,7 +1312,7 @@ check_recoded_values <- function(recoded, recode_in, declared) {
 } # /R8.io::check_recoded_values
 
 
-# %% unread_message ----
+# %% read_failure_record ----
 #' The record of a file or a table that does not read
 #'
 #' @param label Character: The name of the file or the table.
@@ -1320,14 +1320,14 @@ check_recoded_values <- function(recoded, recode_in, declared) {
 #' @param type The type, or `NULL`.
 #' @param report Character: The call that gives a report, with its gloss.
 #' @param received Character: The record's Received in JSON: the file, as
-#'   `file_received()` describes it, or the table, as `R8::.received()` does.
+#'   `file_received()` describes it, or the table, as `R8::.received_json()` does.
 #'
 #' @return Character: The JSON text of the record `lines_unequal` or
 #'   `cells_unread`, which `R8::.raise()` raises.
 #'
 #' @keywords internal
 #' @noRd
-unread_message <- function(label, read, type, report, received) {
+read_failure_record <- function(label, read, type, report, received) {
   lines <- read[["lines"]]
   if (lines[["all"]] > 0) {
     return(lines_record(label, lines[["width"]], lines))
@@ -1347,12 +1347,12 @@ unread_message <- function(label, read, type, report, received) {
     received,
     report
   )
-} # /R8.io::unread_message
+} # /R8.io::read_failure_record
 
-written_as <- function(e, other) {
+deparse_or <- function(e, other) {
   text <- deparse(e, width.cutoff = 60L)
   if (length(text) == 1L) text else other
-} # /R8.io::written_as
+} # /R8.io::deparse_or
 
 type_kind <- function(type) {
   kind <- type[["kind"]]

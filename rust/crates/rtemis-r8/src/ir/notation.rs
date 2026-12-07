@@ -27,11 +27,14 @@ pub fn notation(t: &FieldType) -> String {
             let zone = zone
                 .as_ref()
                 .map_or_else(|| ", zone unset".into(), |z| format!(" in {z}"));
-            format!("date-time{zone}{}", rounded(*round_to_microsecond))
+            format!("date-time{zone}{}", rounding_clause(*round_to_microsecond))
         }
         FieldType::PosixctOpen {
             round_to_microsecond,
-        } => format!("date-time in any zone{}", rounded(*round_to_microsecond)),
+        } => format!(
+            "date-time in any zone{}",
+            rounding_clause(*round_to_microsecond)
+        ),
         FieldType::CivilDatetime => "civil date-time".into(),
         FieldType::Factor {
             levels,
@@ -179,7 +182,7 @@ fn double(t: &DoubleType) -> String {
 }
 
 /// The clause of a date-time type that declares rounding to the microsecond.
-fn rounded(round_to_microsecond: bool) -> &'static str {
+fn rounding_clause(round_to_microsecond: bool) -> &'static str {
     if round_to_microsecond {
         ", rounded to the microsecond"
     } else {

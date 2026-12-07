@@ -534,7 +534,7 @@ test_that("a typed generic of several dispatched arguments checks, then dispatch
     snap(1, 1L, t[["g"]]),
     class = "r8_error_value_problems_argument"
   )
-  expect_error(snap(t[["r"]], 1L, 7), class = "r8_error_no_method")
+  expect_error(snap(t[["r"]], 1L, 7), class = "r8_error_method_missing")
   expect_error(
     snap(t[["w"]], 1L, t[["g"]]),
     class = "r8_error_dispatch_ambiguous"
@@ -891,11 +891,11 @@ test_that("a class of an S4 object's superclasses is its class", {
 test_that("a parameter's name is not one of R8's", {
   expect_error(
     params(x, .r8_v = 1),
-    class = "r8_error_param_name_reserved_names_that"
+    class = "r8_error_param_name_reserved_prefix"
   )
   expect_error(
     params(x, .r8_f),
-    class = "r8_error_param_name_reserved_names_that"
+    class = "r8_error_param_name_reserved_prefix"
   )
 })
 

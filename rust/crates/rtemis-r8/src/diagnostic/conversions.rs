@@ -12,7 +12,7 @@
 //! [`Conversions`], by the type or function each was given to or returned
 //! by, and raises the message once the call's work is done. The message
 //! groups the changes by their kind, the changes that a permission argument
-//! asked for first ([`Change::permitted()`]): a kind of one change states it
+//! asked for first ([`Change::is_permitted()`]): a kind of one change states it
 //! on its line, and a kind of several names their paths, the first
 //! [`LISTED`] of them, and states what each became:
 //!
@@ -42,11 +42,12 @@
 //! spec: R8/class-system#validation
 
 use super::{Diagnostic, Kind, Severity};
-use crate::problem::{LISTED, Lit, Syntax, levels_text, listed, series};
+use crate::problem::{LISTED, Lit, Syntax, levels_text, listed_values, series};
 use crate::validate::{Change, Converted, Items};
 
-/// `n` and the noun of one or of several.
-fn counted(n: u64, one: &str, many: &str) -> String {
+/// The phrase of one, such as `an integer`, for `n` 1, and otherwise `n` and the
+/// noun of several, such as `3 integers`.
+fn article_or_count(n: u64, one: &str, many: &str) -> String {
     if n == 1 {
         one.to_string()
     } else {
@@ -56,7 +57,7 @@ fn counted(n: u64, one: &str, many: &str) -> String {
 
 /// The levels of a factor as a message lists them.
 fn levels(items: &[String], ordered: bool, s: &dyn Syntax) -> String {
-    let (shown, total) = listed(items);
+    let (shown, total) = listed_values(items);
     let shown: Vec<Lit> = shown.into_iter().map(Lit::Str).collect();
     levels_text(&shown, total, ordered, &|x| s.lit(x))
 }
@@ -67,7 +68,7 @@ pub fn what(c: &Converted, s: &dyn Syntax) -> String {
     match c {
         Converted::Integers { count } => format!(
             "{} stored as {}",
-            counted(*count, "a whole double", "whole doubles"),
+            article_or_count(*count, "a whole double", "whole doubles"),
             if *count == 1 {
                 "an integer"
             } else {
@@ -79,7 +80,7 @@ pub fn what(c: &Converted, s: &dyn Syntax) -> String {
             of: Items::Numbers,
         } => format!(
             "{} stored as {}",
-            counted(*count, "an integer", "integers"),
+            article_or_count(*count, "an integer", "integers"),
             if *count == 1 { "a double" } else { "doubles" }
         ),
         Converted::Doubles { count, of } => {
@@ -98,7 +99,7 @@ pub fn what(c: &Converted, s: &dyn Syntax) -> String {
         } => "a map held as a vector, stored as a list".to_string(),
         Converted::Rounded { count } => format!(
             "{} to the nearest microsecond",
-            counted(*count, "a date-time rounded", "date-times rounded")
+            article_or_count(*count, "a date-time rounded", "date-times rounded")
         ),
         Converted::Levels {
             given,
@@ -137,7 +138,7 @@ pub fn what(c: &Converted, s: &dyn Syntax) -> String {
             integers,
         } => {
             let (one, many) = item_nouns(*of);
-            let items = counted(*count, one, many);
+            let items = article_or_count(*count, one, many);
             let (given, stored) = (classes(&class.given, s), classes(&class.stored, s));
             if *integers {
                 let (held, as_) = if *count == 1 {
@@ -232,7 +233,7 @@ pub fn kind_text(c: &Converted) -> &'static str {
         Converted::Member => "members that are not fields, dropped",
         Converted::Sorted => "names of maps sorted by code point",
         Converted::DataFrame(_) => "tables stored as data frames",
-        Converted::Class { class, .. } if class.reordered() => {
+        Converted::Class { class, .. } if class.is_reordered() => {
             "dates or date-times stored with their classes in their stored order"
         }
         Converted::Class { .. } => "dates or date-times stored without their subclasses",
@@ -316,7 +317,7 @@ pub struct Subject {
 
 impl Subject {
     /// The values given to `name`.
-    pub fn given(name: impl Into<String>) -> Subject {
+    pub fn given_values(name: impl Into<String>) -> Subject {
         Subject {
             name: name.into(),
             returned: false,
@@ -324,7 +325,7 @@ impl Subject {
     }
 
     /// The value that `name` returned.
-    pub fn returned(name: impl Into<String>) -> Subject {
+    pub fn return_value(name: impl Into<String>) -> Subject {
         Subject {
             name: name.into(),
             returned: true,
@@ -352,7 +353,7 @@ pub struct Conversions {
 
 /// `c` merged into `into`, a change of the same code, path, and kind: the
 /// counts add, and a change without a count is the same change.
-fn merged(into: &mut Change, c: &Change) -> bool {
+fn merge(into: &mut Change, c: &Change) -> bool {
     if into.code != c.code || into.path != c.path {
         return false;
     }
@@ -401,7 +402,7 @@ impl Conversions {
             if c.converted.items() == Some(0) {
                 continue;
             }
-            if !list.iter_mut().any(|x| merged(x, &c)) {
+            if !list.iter_mut().any(|x| merge(x, &c)) {
                 list.push(c);
             }
         }
@@ -447,7 +448,11 @@ impl Conversions {
             [(subject, _)] => format!("Converted {n} {values} {}.", subject.phrase()),
             _ => format!("Converted {n} {values}."),
         };
-        let lines = if each { self.lines(s) } else { self.grouped(s) };
+        let lines = if each {
+            self.lines(s)
+        } else {
+            self.grouped_lines(s)
+        };
         Some(message("converted", headline, lines))
     }
 
@@ -489,7 +494,7 @@ impl Conversions {
     /// their first change: a kind of one change as [`Conversions::lines()`]
     /// writes it, and a kind of several as the paths, the first [`LISTED`]
     /// of them, and what each became.
-    fn grouped(&self, s: &dyn Syntax) -> Vec<String> {
+    fn grouped_lines(&self, s: &dyn Syntax) -> Vec<String> {
         let one = self.subjects.len() == 1;
         let mut groups: Vec<(&Subject, &'static str, &'static str, Vec<&Change>)> = Vec::new();
         for (subject, changes) in &self.subjects {
@@ -505,7 +510,7 @@ impl Conversions {
             }
         }
         // A stable sort: the permitted kinds first, each part in its order.
-        groups.sort_by_key(|(_, _, _, changes)| !changes[0].permitted());
+        groups.sort_by_key(|(_, _, _, changes)| !changes[0].is_permitted());
         groups
             .into_iter()
             .map(|(subject, code, text, changes)| match changes.as_slice() {
@@ -524,7 +529,7 @@ impl Conversions {
                             paths.push(p);
                         }
                     }
-                    let (mut shown, total) = listed(&paths);
+                    let (mut shown, total) = listed_values(&paths);
                     if total > LISTED {
                         shown.push(format!("{} more", total - LISTED));
                     }
@@ -618,7 +623,7 @@ impl Throttle {
     /// command, which then covers each of them; `false` when the command
     /// has printed each, and the call is counted.
     pub fn print(&mut self, c: &Conversions) -> bool {
-        if self.printed(c) {
+        if self.has_printed(c) {
             self.count(c.clone());
             return false;
         }
@@ -632,13 +637,13 @@ impl Throttle {
 
     /// Whether the command has printed each change of `c`, so that a call
     /// of them that no handler takes is counted.
-    pub fn printed(&self, c: &Conversions) -> bool {
+    pub fn has_printed(&self, c: &Conversions) -> bool {
         c.keys()
             .all(|(subject, code)| self.printed.iter().any(|(s, k)| s == subject && *k == code))
     }
 
     /// Counts a call of the changes `c`, each of which the command has
-    /// printed ([`Throttle::printed()`]), which no handler took.
+    /// printed ([`Throttle::has_printed()`]), which no handler took.
     pub fn count(&mut self, c: Conversions) {
         for (subject, changes) in c.subjects {
             self.repeats.add(subject, changes);
@@ -670,7 +675,7 @@ impl Throttle {
         let lines = if each {
             done.repeats.lines(s)
         } else {
-            done.repeats.grouped(s)
+            done.repeats.grouped_lines(s)
         };
         Some(message("converted_repeated", headline, lines))
     }
@@ -701,7 +706,7 @@ mod tests {
     fn a_call_states_each_change_on_a_line_of_its_own() {
         let mut c = Conversions::default();
         c.add(
-            Subject::given("`demo::Visit`"),
+            Subject::given_values("`demo::Visit`"),
             [
                 change("stored_as_integer", "age", Converted::Integers { count: 3 }),
                 change(
@@ -747,13 +752,13 @@ mod tests {
     fn removed_attributes_and_dropped_members_name_what_was_discarded() {
         let mut c = Conversions::default();
         c.add(
-            Subject::given("`demo::Visit`"),
+            Subject::given_values("`demo::Visit`"),
             [
                 change(
                     "attributes_removed",
                     "w",
                     Converted::Attributes {
-                        attributes: vec![HostAttribute::named("names")],
+                        attributes: vec![HostAttribute::new("names")],
                     },
                 ),
                 change("members_dropped", "sitee", Converted::Member),
@@ -762,14 +767,14 @@ mod tests {
                     "v",
                     Converted::Attributes {
                         attributes: vec![
-                            HostAttribute::named("names"),
+                            HostAttribute::new("names"),
                             HostAttribute::of("names", "dimnames"),
                         ],
                     },
                 ),
             ],
         );
-        assert!(c.subjects[0].1.iter().all(Change::permitted));
+        assert!(c.subjects[0].1.iter().all(Change::is_permitted));
         assert_eq!(
             c.record(&Neutral, true).unwrap().render(&Neutral),
             "Converted 3 values given to `demo::Visit`. [converted]\n  \
@@ -797,11 +802,11 @@ mod tests {
     #[test]
     fn a_sort_of_a_maps_names_keeps_every_value() {
         let sorted = change("names_sorted", "m", Converted::Sorted);
-        assert!(!sorted.permitted());
+        assert!(!sorted.is_permitted());
         assert_eq!(sorted.converted.items(), None);
         let mut c = Conversions::default();
         c.add(
-            Subject::given("`demo::Counts`"),
+            Subject::given_values("`demo::Counts`"),
             [sorted, change("names_sorted", "n", Converted::Sorted)],
         );
         assert_eq!(
@@ -839,11 +844,11 @@ mod tests {
                 vec![TableMeta::Groups(vec!["arm".into()])],
             ),
         );
-        assert!(!grouped.permitted());
+        assert!(!grouped.is_permitted());
         assert_eq!(grouped.converted.items(), None);
         let mut c = Conversions::default();
         c.add(
-            Subject::given("`demo::Trial`"),
+            Subject::given_values("`demo::Trial`"),
             [
                 grouped,
                 change(
@@ -878,7 +883,7 @@ mod tests {
         // The changes of one path in two forms name the path once.
         let mut c = Conversions::default();
         c.add(
-            Subject::given("`demo::Trial`"),
+            Subject::given_values("`demo::Trial`"),
             [
                 change("stored_as_data_frame", "t", table("tibble", vec![])),
                 change("stored_as_data_frame", "t", table("data.table", vec![])),
@@ -896,7 +901,7 @@ mod tests {
         let mut c = Conversions::default();
         let fields = ["a", "b", "c", "d", "e", "f", "g"];
         c.add(
-            Subject::given("`demo::Wide`"),
+            Subject::given_values("`demo::Wide`"),
             fields
                 .iter()
                 .map(|f| change("stored_as_integer", f, Converted::Integers { count: 2 }))
@@ -973,12 +978,12 @@ mod tests {
         };
         for _ in 0..4 {
             c.add(
-                Subject::given("`demo::mean_of()`"),
+                Subject::given_values("`demo::mean_of()`"),
                 [change("stored_as_double", "x", doubles(10))],
             );
         }
         c.add(
-            Subject::returned("`demo::count_of()`"),
+            Subject::return_value("`demo::count_of()`"),
             [Change {
                 code: "stored_as_integer",
                 path: String::new(),
@@ -986,7 +991,7 @@ mod tests {
                 converted: Converted::Integers { count: 1 },
             }],
         );
-        c.add(Subject::given("`demo::none()`"), []);
+        c.add(Subject::given_values("`demo::none()`"), []);
         assert_eq!(c.len(), 2);
         assert_eq!(
             c.record(&Neutral, true).unwrap().render(&Neutral),
@@ -1006,7 +1011,7 @@ mod tests {
             from_list: true,
         };
         c.add(
-            Subject::given("`demo::M`"),
+            Subject::given_values("`demo::M`"),
             [
                 change("stored_as_map", "h", map(0)),
                 change("stored_as_integer", "n", Converted::Integers { count: 0 }),
@@ -1015,7 +1020,7 @@ mod tests {
         assert!(c.is_empty());
         for _ in 0..2 {
             c.add(
-                Subject::given("`demo::M`"),
+                Subject::given_values("`demo::M`"),
                 [change("stored_as_map", "h", map(2))],
             );
         }
@@ -1029,7 +1034,7 @@ mod tests {
     fn point(field: &str, count: u64) -> Conversions {
         let mut c = Conversions::default();
         c.add(
-            Subject::given("`demo::Point`"),
+            Subject::given_values("`demo::Point`"),
             [change(
                 "stored_as_double",
                 field,
@@ -1053,7 +1058,7 @@ mod tests {
         // A call with a change new to the command prints in full.
         let mut both = point("x", 1);
         both.add(
-            Subject::given("`demo::Point`"),
+            Subject::given_values("`demo::Point`"),
             [change(
                 "stored_as_integer",
                 "n",
@@ -1079,9 +1084,9 @@ mod tests {
         // A host that knows no handler takes the message counts the call
         // without building it, as print() counts a call no handler took.
         let mut t = Throttle::default();
-        assert!(!t.printed(&point("x", 1)));
+        assert!(!t.has_printed(&point("x", 1)));
         assert!(t.print(&point("x", 1)));
-        assert!(t.printed(&point("x", 2)));
+        assert!(t.has_printed(&point("x", 2)));
         t.count(point("x", 2));
         assert!(!t.print(&point("x", 3)));
         assert_eq!(
@@ -1096,7 +1101,7 @@ mod tests {
         let mut t = Throttle::default();
         let mut c = point("x", 2);
         c.add(
-            Subject::returned("`demo::fit()`"),
+            Subject::return_value("`demo::fit()`"),
             [Change {
                 code: "stored_as_integer",
                 path: String::new(),
@@ -1119,7 +1124,7 @@ mod tests {
     fn a_result_is_named_the_result() {
         let mut c = Conversions::default();
         c.add(
-            Subject::returned("`demo::fit()`"),
+            Subject::return_value("`demo::fit()`"),
             [Change {
                 code: "stored_as_integer",
                 path: String::new(),

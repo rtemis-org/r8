@@ -29,13 +29,6 @@ pub(crate) fn snapshot() -> Result<Arc<DocumentSet>> {
     Ok(registry().snapshot())
 }
 
-/// Invalidates the caches that read the registry, after a change.
-fn changed(c: bool) {
-    if c {
-        crate::construct::registry_changed();
-    }
-}
-
 fn fail(message: impl Into<String>) -> Error {
     Error::Other(message.into())
 }
@@ -228,7 +221,9 @@ pub(crate) fn declare_type(def: TypeDef, namespace: &str) -> Result<(List, Vec<S
     let out = registry()
         .declare_type(&ns, def)
         .map_err(|e| fail(e.to_string()))?;
-    changed(out.changed);
+    if out.changed {
+        crate::construct::record_registry_change();
+    }
     let stale = out.stale.iter().map(|q| q.to_string()).collect();
     Ok((problems_list(&out.problems), stale))
 }
@@ -333,7 +328,9 @@ pub(crate) fn declare_trait(def: rtemis_r8::ir::TraitDef, namespace: &str) -> Re
     let out = registry()
         .declare_trait(&ns, def)
         .map_err(|e| fail(e.to_string()))?;
-    changed(out.changed);
+    if out.changed {
+        crate::construct::record_registry_change();
+    }
     Ok(problems_list(&out.problems))
 }
 
@@ -353,7 +350,9 @@ fn r8_declare_function(ir: Robj, namespace: crate::utf8::Utf8) -> Result<List> {
     let out = registry()
         .declare_function(&ns, def)
         .map_err(|e| fail(e.to_string()))?;
-    changed(out.changed);
+    if out.changed {
+        crate::construct::record_registry_change();
+    }
     Ok(problems_list(&out.problems))
 }
 
@@ -473,7 +472,9 @@ pub(crate) fn declare_impl(def: rtemis_r8::ir::ImplDef, namespace: &str) -> Resu
     let out = registry()
         .declare_impl(&ns, def)
         .map_err(|e| fail(e.to_string()))?;
-    changed(out.changed);
+    if out.changed {
+        crate::construct::record_registry_change();
+    }
     if !out.problems.is_empty() {
         let lines: Vec<String> = out.problems.iter().map(|p| p.to_string()).collect();
         return Err(fail(lines.join("\n")));
@@ -720,7 +721,7 @@ fn dispatch_args(types: &Robj, chains: &List) -> Result<Vec<rtemis_r8::ir::dispa
 }
 
 /// The record of a call of a trait's method that no impl serves
-/// (`rtemis_r8::diagnostic::dispatch::no_method()`), with the constructor of
+/// (`rtemis_r8::diagnostic::dispatch::method_missing_refusal()`), with the constructor of
 /// R8's class of R that a suggestion names: `new_function()` for
 /// `r8_function`, `calc()` for `r8_calc`, and `each()` for `r8_each`.
 ///
@@ -737,7 +738,7 @@ fn dispatch_args(types: &Robj, chains: &List) -> Result<Vec<rtemis_r8::ir::dispa
 /// @keywords internal
 /// @noRd
 #[extendr]
-fn r8_no_method(
+fn r8_method_missing_refusal(
     trait_name: crate::utf8::Utf8,
     method: crate::utf8::Utf8,
     types: Robj,
@@ -765,7 +766,9 @@ fn r8_no_method(
     } else {
         method.to_string()
     };
-    let mut d = rtemis_r8::diagnostic::dispatch::no_method(&*docs, t, &called, &impls, &args, &s);
+    let mut d = rtemis_r8::diagnostic::dispatch::method_missing_refusal(
+        &*docs, t, &called, &impls, &args, &s,
+    );
     if let Some(m) = t.methods.iter().find(|m| m.name.as_str() == &*method) {
         let dispatched: Vec<&rtemis_r8::ir::ParamDef> =
             m.params.iter().filter(|p| p.is_dispatch()).collect();
@@ -1109,7 +1112,9 @@ fn r8_declare_records(records: List, source: crate::utf8::Utf8, check: bool) -> 
     let (c, problems) = registry()
         .declare_records(all, check)
         .map_err(|e| fail(e.to_string()))?;
-    changed(c);
+    if c {
+        crate::construct::record_registry_change();
+    }
     let (mut name, mut code, mut path, mut message) = (vec![], vec![], vec![], vec![]);
     for p in problems {
         name.push(p.name);
@@ -1210,7 +1215,9 @@ fn r8_registry_restore(token: f64) -> Result<()> {
     registry()
         .restore(SaveToken(token as u64))
         .map_err(|e| fail(e.to_string()))?;
-    changed(registry().generation() != before);
+    if registry().generation() != before {
+        crate::construct::record_registry_change();
+    }
     Ok(())
 }
 
@@ -1232,14 +1239,66 @@ fn r8_registry_release(token: f64) -> Result<()> {
 /// (`rtemis_r8::ir::build::variant_parts()`).
 ///
 /// @param has_of,has_fields,has_rules Logical: What the variant holds.
-/// @return Character: The message, or `""`.
+/// @return Character: The message with its code as the attribute `r8_code`,
+///   or `""`.
 /// @keywords internal
 /// @noRd
 #[extendr]
-fn r8_variant_problem(has_of: bool, has_fields: bool, has_rules: bool) -> String {
+fn r8_variant_problem(has_of: bool, has_fields: bool, has_rules: bool) -> Robj {
     match rtemis_r8::ir::build::variant_parts(has_of, has_fields, has_rules) {
-        Ok(()) => String::new(),
-        Err(e) => e.to_string(),
+        Ok(()) => Robj::from(""),
+        Err(e) => crate::fieldtype::build_refusal(&e),
+    }
+}
+
+/// The problem of the text of `int64()`, or `""`: the decimal digits of one
+/// integer of 64 bits, with an optional leading `-`
+/// (`rtemis_r8::ir::build::int64_number()`), as a rule reads it.
+///
+/// @param text The text given.
+/// @return Character: The message with its code as the attribute `r8_code`,
+///   or `""`.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_int64_problem(text: Robj) -> Robj {
+    let x = unsafe { text.get() };
+    let text = (crate::rview::sexptype(x) == extendr_ffi::SEXPTYPE::STRSXP
+        && crate::rview::xlen(x) == 1)
+        .then(|| crate::rview::string_elt(x, 0))
+        .flatten();
+    let parsed = match text {
+        Some(t) => rtemis_r8::ir::build::int64_number(&t).map(|_| ()),
+        None => Err(rtemis_r8::ir::build::BuildError::Int64),
+    };
+    match parsed {
+        Ok(()) => Robj::from(""),
+        Err(e) => crate::fieldtype::build_refusal(&e),
+    }
+}
+
+/// The problem of the text of `json_ir()`, or `""`: one string of JSON
+/// (`rtemis_r8::ir::build::json_logic()`), as a rule reads it.
+///
+/// @param text The text given.
+/// @return Character: The message with its code as the attribute `r8_code`,
+///   or `""`.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_json_ir_problem(text: Robj) -> Robj {
+    let x = unsafe { text.get() };
+    let text = (crate::rview::sexptype(x) == extendr_ffi::SEXPTYPE::STRSXP
+        && crate::rview::xlen(x) == 1)
+        .then(|| crate::rview::string_elt(x, 0))
+        .flatten();
+    let parsed = match text {
+        Some(t) => rtemis_r8::ir::build::json_logic(&t).map(|_| ()),
+        None => Err(rtemis_r8::ir::build::BuildError::JsonIr { detail: None }),
+    };
+    match parsed {
+        Ok(()) => Robj::from(""),
+        Err(e) => crate::fieldtype::build_refusal(&e),
     }
 }
 
@@ -1254,17 +1313,20 @@ fn r8_variant_problem(has_of: bool, has_fields: bool, has_rules: bool) -> String
 /// @param no_rules Logical: The call does not state `rules`.
 /// @param no_open Logical: The call does not state `open`.
 /// @param name Character: The declared type's name.
-/// @return Character: The message, or `""`.
+/// @return Character: The message with its code as the attribute `r8_code`:
+///   `copy_source_kind` for an object of another kind, `copy_omits_rules` for
+///   rules that the call does not state, and `copy_omits_open` for an
+///   openness that the call does not state; or `""`.
 /// @keywords internal
 /// @noRd
 #[extendr]
-fn r8_copied_parts(
+fn r8_copied_parts_problem(
     x: Robj,
     kind: &str,
     no_rules: bool,
     no_open: bool,
     name: crate::utf8::Utf8,
-) -> Result<String> {
+) -> Result<Robj> {
     use rtemis_r8::ir::FieldType;
     let name: &str = &name;
     let xs = unsafe { x.get() };
@@ -1301,19 +1363,29 @@ fn r8_copied_parts(
         };
         ("the table type object".to_string(), of, rules, open)
     };
+    let coded = crate::diagnostic::coded_text;
     Ok(if of != kind {
-        format!("`{arg}` of `{name}` is a named list or a {kind} type; {what} is a {of}.")
+        coded(
+            "copy_source_kind",
+            format!("`{arg}` of `{name}` is a named list or a {kind} type; {what} is a {of}."),
+        )
     } else if rules > 0 && no_rules {
-        format!(
-            "`{arg}` of `{name}` is {what}, which holds {rules}{}, and {ctor}() copies its {arg} alone; state the rules in the call, as `rules = list()` for none.",
-            if rules == 1 { " rule" } else { " rules" }
+        coded(
+            "copy_omits_rules",
+            format!(
+                "`{arg}` of `{name}` is {what}, which holds {rules}{}, and {ctor}() copies its {arg} alone; state the rules in the call, as `rules = list()` for none.",
+                if rules == 1 { " rule" } else { " rules" }
+            ),
         )
     } else if open && no_open {
-        format!(
-            "`{arg}` of `{name}` is {what}, which is open to other columns, and {ctor}() copies its {arg} alone; state `open = TRUE` or `open = FALSE` in the call."
+        coded(
+            "copy_omits_open",
+            format!(
+                "`{arg}` of `{name}` is {what}, which is open to other columns, and {ctor}() copies its {arg} alone; state `open = TRUE` or `open = FALSE` in the call."
+            ),
         )
     } else {
-        String::new()
+        Robj::from("")
     })
 }
 
@@ -1369,12 +1441,14 @@ extendr_module! {
     fn r8_claim_namespace;
     fn r8_name_problem;
     fn r8_variant_problem;
-    fn r8_copied_parts;
+    fn r8_int64_problem;
+    fn r8_json_ir_problem;
+    fn r8_copied_parts_problem;
     fn r8_namespace_owner;
     fn r8_package_namespaces;
     fn r8_check_namespaces;
     fn r8_dispatch_select;
-    fn r8_no_method;
+    fn r8_method_missing_refusal;
     fn r8_position_of_field_type;
     fn r8_base_keys;
     fn r8_dispatch_ambiguities;

@@ -2,7 +2,7 @@
 # ::R8::
 # 2026- EDG rtemis.org
 
-# %% fields_named_once ----
+# %% has_unique_names ----
 #' Whether every member of a list has a name of its own
 #'
 #' @param x A list.
@@ -12,11 +12,11 @@
 #'
 #' @keywords internal
 #' @noRd
-fields_named_once <- function(x) {
+has_unique_names <- function(x) {
   nm <- names(x)
   length(x) == 0L ||
     (!is.null(nm) && !anyNA(nm) && all(nzchar(nm)) && !anyDuplicated(nm))
-} # /R8::fields_named_once
+} # /R8::has_unique_names
 
 
 # %% conform_value ----
@@ -69,7 +69,7 @@ conform_value <- function(x, type) {
     kind == "named" &&
       is.list(x) &&
       !is.object(x) &&
-      fields_named_once(x)
+      has_unique_names(x)
   ) {
     ir <- tryCatch(r8_type_ir(type[["name"]]), error = function(e) NULL)
     if (identical(ir[["kind"]], "struct")) {
@@ -192,7 +192,7 @@ r8conform <- function(
   if (!inherits(type, "r8_struct_type")) {
     refuse_argument("type", type, "struct_type")
   }
-  if (!is.list(x) || !fields_named_once(x)) {
+  if (!is.list(x) || !has_unique_names(x)) {
     refuse_argument("x", x, "named_fields")
   }
   mode <- .Call(

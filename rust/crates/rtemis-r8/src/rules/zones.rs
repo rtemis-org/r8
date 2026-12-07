@@ -43,7 +43,7 @@ impl Supply {
     /// What a value of the declared type `ty` gives: the zone of
     /// `type_posixct()`, each call's zone for `type_posixct_open()`, and
     /// `None` for a type of another kind.
-    pub fn declared(ty: &FieldType) -> Option<Supply> {
+    pub fn from_declared_type(ty: &FieldType) -> Option<Supply> {
         match unwrap_option(ty) {
             FieldType::Posixct { zone, .. } => Some(Supply::One(zone.clone())),
             FieldType::PosixctOpen { .. } => Some(Supply::Each),
@@ -70,7 +70,7 @@ impl<'t> Decides<'t> {
     /// zone for `type_posixct()`, any zone for `type_posixct_open()`. A
     /// stated type of another kind decides nothing here; the host's check of
     /// the computed column against it refuses the column.
-    pub(super) fn stated(ty: Option<&'t FieldType>) -> Decides<'t> {
+    pub(super) fn from_stated_type(ty: Option<&'t FieldType>) -> Decides<'t> {
         match ty.map(unwrap_option) {
             Some(FieldType::Posixct { zone, .. }) => Decides::Stated(zone),
             Some(FieldType::PosixctOpen { .. }) => Decides::Any,
@@ -119,7 +119,7 @@ pub(super) fn zone_of(
         return Ok(z.clone());
     }
     let mut found: Vec<(Supply, Source)> = Vec::new();
-    supplied(e, cells, held, &mut found);
+    collect_supplies(e, cells, held, &mut found);
     match found.as_slice() {
         [] => Ok(None),
         [(Supply::One(z), _)] => Ok(z.clone()),
@@ -130,7 +130,7 @@ pub(super) fn zone_of(
 
 /// Adds each zone that the operands of `e` supply to `out`, once, with the
 /// first operand that supplies it, in the order in which `e` reads them.
-fn supplied(
+fn collect_supplies(
     e: &Expr,
     cells: &[Cell],
     held: &dyn Fn(usize) -> Zone,
@@ -143,7 +143,7 @@ fn supplied(
     };
     match e {
         Expr::Cell(k) => {
-            let s = match Supply::declared(&cells[*k].ty) {
+            let s = match Supply::from_declared_type(&cells[*k].ty) {
                 Some(Supply::Each) => Some(Supply::One(held(*k))),
                 s => s,
             };
@@ -161,7 +161,7 @@ fn supplied(
         Expr::If(parts) => {
             for (i, p) in parts.iter().enumerate() {
                 if i % 2 == 1 || i + 1 == parts.len() {
-                    supplied(p, cells, held, out);
+                    collect_supplies(p, cells, held, out);
                 }
             }
         }
@@ -172,7 +172,7 @@ fn supplied(
             ..
         } => {
             for x in xs {
-                supplied(x, cells, held, out);
+                collect_supplies(x, cells, held, out);
             }
         }
         _ => {}

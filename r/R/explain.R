@@ -6,7 +6,7 @@
 # plan's text, flowchart, and table of stages.
 # spec: R8/raven#plans
 
-# %% explained ----
+# %% signal_explained ----
 #' End the call that r8explain() runs, with its plan
 #'
 #' A refused plan raises the error that the call raises.
@@ -20,7 +20,7 @@
 #'
 #' @keywords internal
 #' @noRd
-explained <- function(plan, x = NULL, functions = NULL) {
+signal_explained <- function(plan, x = NULL, functions = NULL) {
   if (inherits(plan, "r8_refused")) {
     table_result(plan, x)
   }
@@ -33,7 +33,7 @@ explained <- function(plan, x = NULL, functions = NULL) {
       functions = functions
     )
   ))
-} # /R8::explained
+} # /R8::signal_explained
 
 
 # %% r8explain ----

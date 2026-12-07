@@ -110,7 +110,7 @@ pub struct Zone {
 impl Zone {
     /// The zone named `name`, spelled as the database spells it
     /// (`zone::is_known()`).
-    pub fn named(name: &str) -> Result<Zone, Refusal> {
+    pub fn from_name(name: &str) -> Result<Zone, Refusal> {
         if !crate::zone::is_known(name) {
             return Err(Refusal::UnknownZone);
         }
@@ -268,7 +268,7 @@ mod tests {
     }
 
     fn zone(name: &str) -> Zone {
-        Zone::named(name).expect("a zone of the database")
+        Zone::from_name(name).expect("a zone of the database")
     }
 
     #[test]
@@ -295,11 +295,11 @@ mod tests {
         );
         assert_eq!(ny.civil(i), Ok(at("2024-07-01 12:00")));
         assert!(matches!(
-            Zone::named("Nowhere/City"),
+            Zone::from_name("Nowhere/City"),
             Err(Refusal::UnknownZone)
         ));
         assert!(matches!(
-            Zone::named("america/new_york"),
+            Zone::from_name("america/new_york"),
             Err(Refusal::UnknownZone)
         ));
     }

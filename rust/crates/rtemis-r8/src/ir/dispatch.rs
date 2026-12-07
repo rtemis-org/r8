@@ -180,7 +180,7 @@ pub fn check_signatures(lookup: &dyn TypeLookup, imp: &ImplDef, path: &str) -> V
     let arity = tr.dispatch_arity();
     let at = positions(imp, arity);
     for m in &tr.methods {
-        for (k, i) in m.dispatched().into_iter().enumerate() {
+        for (k, i) in m.dispatch_positions().into_iter().enumerate() {
             let (Some(t), Some(p)) = (m.params[i].ty(), at.get(k)) else {
                 continue;
             };

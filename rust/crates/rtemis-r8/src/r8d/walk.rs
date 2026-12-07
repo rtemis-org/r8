@@ -10,8 +10,8 @@ use std::sync::LazyLock;
 use super::read::{Cells, Place, ReadSeek, Source};
 use super::write::nests;
 use super::{
-    Buffer, Column, Contents, Form, R8dError, Stated, Step, TableContents, footer_error, is_scalar,
-    pointer, table_columns, unwrap_option,
+    Buffer, Column, Contents, Form, Nest, R8dError, Stated, Step, TableContents, footer_error,
+    is_scalar, pointer, table_columns, unwrap_option,
 };
 use crate::ir::{Column as ColumnDecl, FieldDef, FieldType, TypeDef, VariantKind};
 use crate::metadata::{ColumnKind, TableMetadata};
@@ -284,6 +284,16 @@ struct Walk<'w, 'b, B: Build> {
     b: &'b mut B,
 }
 
+impl<B: Build> Nest for Walk<'_, '_, B> {
+    fn depth(&mut self) -> &mut u32 {
+        &mut self.depth
+    }
+
+    fn too_deep(&self) -> R8dError {
+        self.bad(format!("nests deeper than {MAX_NESTING} levels"))
+    }
+}
+
 impl<'w, 'b, B: Build> Walk<'w, 'b, B> {
     fn new(
         contents: &'w Contents,
@@ -309,7 +319,7 @@ impl<'w, 'b, B: Build> Walk<'w, 'b, B> {
 
     fn root(&mut self) -> Result<B::Value, R8dError> {
         let q = &self.contents.type_name;
-        self.nested(|w| w.named(q))
+        self.nest(|w| w.named_type(q))
     }
 
     /// An error of the description at the value walked.
@@ -329,20 +339,6 @@ impl<'w, 'b, B: Build> Walk<'w, 'b, B> {
         out
     }
 
-    /// Runs `f` one level of nesting deeper.
-    fn nested<T>(
-        &mut self,
-        f: impl FnOnce(&mut Self) -> Result<T, R8dError>,
-    ) -> Result<T, R8dError> {
-        if self.depth == MAX_NESTING {
-            return Err(self.bad(format!("nests deeper than {MAX_NESTING} levels")));
-        }
-        self.depth += 1;
-        let out = f(self);
-        self.depth -= 1;
-        out
-    }
-
     /// A count of cells, checked against the buffer that holds them.
     fn count(&mut self) -> Result<u64, R8dError> {
         Ok(self.r.uv()?)
@@ -357,7 +353,7 @@ impl<'w, 'b, B: Build> Walk<'w, 'b, B> {
     fn node(&mut self, ft: &'w FieldType) -> Result<B::Value, R8dError> {
         crate::progress::tick();
         if nests(ft) {
-            self.nested(|w| w.node_of(ft))
+            self.nest(|w| w.node_of(ft))
         } else {
             self.node_of(ft)
         }
@@ -434,7 +430,7 @@ impl<'w, 'b, B: Build> Walk<'w, 'b, B> {
                 Some(TypeDef::Struct(s)) => self.table(None, &s.fields, false),
                 _ => Err(self.bad(format!("is a table of `{of}`, which is not a struct"))),
             },
-            FieldType::Named { name } => self.named(name),
+            FieldType::Named { name } => self.named_type(name),
             FieldType::Dyn { .. } | FieldType::Subtype { .. } => {
                 let k = self.r.uv()?;
                 let contents = self.contents;
@@ -467,7 +463,7 @@ impl<'w, 'b, B: Build> Walk<'w, 'b, B> {
                 if !self.stated.contains(&stated) {
                     self.stated.push(stated);
                 }
-                let v = self.named(q)?;
+                let v = self.named_type(q)?;
                 self.b.concrete(ft, q, v)
             }
             FieldType::Logical
@@ -555,7 +551,7 @@ impl<'w, 'b, B: Build> Walk<'w, 'b, B> {
     /// `ty`, a byte; the form of its kind otherwise.
     fn form(&mut self, ty: &FieldType) -> Result<Form, R8dError> {
         let kind = ColumnKind::of(ty).expect("a scalar type");
-        if !Form::stated(kind) {
+        if !Form::states_form(kind) {
             return Ok(Form::of(kind));
         }
         let b = self.r.u8()?;
@@ -817,7 +813,7 @@ impl<'w, 'b, B: Build> Walk<'w, 'b, B> {
     }
 
     /// A value of the named type `q`.
-    fn named(&mut self, q: &'w QualifiedName) -> Result<B::Value, R8dError> {
+    fn named_type(&mut self, q: &'w QualifiedName) -> Result<B::Value, R8dError> {
         let contents = self.contents;
         let Some(def) = contents.lookup.find(q) else {
             return Err(footer_error(format!("its declarations do not hold `{q}`")));

@@ -132,12 +132,12 @@ fn the_sample_stores_what_differs_from_each_default() {
     let m = sample();
     assert_eq!(m.len(), 10);
     // R's own double, date-time of an unset zone, and integer store nothing.
-    assert_eq!(m.stored(0), None);
-    assert_eq!(m.stored(6), None);
-    assert_eq!(m.stored(9), None);
+    assert_eq!(m.stored_type(0), None);
+    assert_eq!(m.stored_type(6), None);
+    assert_eq!(m.stored_type(9), None);
     // A factor's type is always stored, and two columns of one type share it.
-    assert_eq!(m.stored(2), Some(&opt(factor(&["neg", "pos"], false))));
-    assert_eq!(m.stored(3), Some(&opt(factor(&["pos", "neg"], false))));
+    assert_eq!(m.stored_type(2), Some(&opt(factor(&["neg", "pos"], false))));
+    assert_eq!(m.stored_type(3), Some(&opt(factor(&["pos", "neg"], false))));
     assert_eq!(m.entry(1), m.entry(8));
     assert_eq!(m.types().len(), 6);
     assert_eq!(

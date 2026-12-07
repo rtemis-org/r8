@@ -148,7 +148,7 @@ pub fn content_hash<'a, A: Access<'a>>(
     w.s.str(&ty.to_string());
     let d = w.declaration(ty);
     w.s.put(&d);
-    w.named(ty, value);
+    w.named_type(ty, value);
     format!("sha256:{}", hex(&w.s.finish()))
 }
 
@@ -1082,7 +1082,7 @@ impl V1<'_, '_> {
                 Some(TypeDef::Struct(s)) => self.table(&s.fields, false, v, false),
                 _ => self.s.u8(ABSENT),
             },
-            FieldType::Named { name } => self.named(name, v),
+            FieldType::Named { name } => self.named_type(name, v),
             FieldType::Dyn { .. } | FieldType::Subtype { .. } => {
                 match crate::access::concrete(v, ft, lookup) {
                     Some(Ok((ty, _))) => {
@@ -1090,7 +1090,7 @@ impl V1<'_, '_> {
                         self.s.str(&ty.to_string());
                         let d = self.declaration(&ty);
                         self.s.put(&d);
-                        self.named(&ty, v);
+                        self.named_type(&ty, v);
                     }
                     _ => self.s.u8(ABSENT),
                 }
@@ -1099,7 +1099,7 @@ impl V1<'_, '_> {
     }
 
     /// A value of a named type.
-    fn named<'a, A: Access<'a>>(&mut self, name: &QualifiedName, v: A) {
+    fn named_type<'a, A: Access<'a>>(&mut self, name: &QualifiedName, v: A) {
         let lookup = self.lookup;
         let Some(def) = lookup.find(name) else {
             return self.s.u8(ABSENT);
@@ -1182,7 +1182,7 @@ impl V1<'_, '_> {
             if let Some(u) = meta.facts(i).and_then(|f| f.unit.as_deref()) {
                 units.push((k.as_ref(), u));
             }
-            if let Some(ty) = meta.stored(i) {
+            if let Some(ty) = meta.stored_type(i) {
                 let text = crate::canonical::canonical_text(
                     &serde_json::to_value(ty).expect("a type serializes"),
                 );

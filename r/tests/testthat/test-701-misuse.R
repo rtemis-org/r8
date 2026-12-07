@@ -34,11 +34,11 @@ scenario(
     forged <- unclass(p)
     forged$x <- -1
     class(forged) <- class(p)
-    expect_error(f(forged, p), class = "r8_error_select_tuple_argument_of_call")
+    expect_error(f(forged, p), class = "r8_error_object_altered_dispatch")
     expect_error(f(p, forged), class = "r8_error_value_problems_argument")
     copied <- list(x = -1, y = 2)
     attributes(copied) <- attributes(p)
-    expect_error(f(copied, p), class = "r8_error_select_tuple_argument_of_call")
+    expect_error(f(copied, p), class = "r8_error_object_altered_dispatch")
     expect_error(f(p, copied), class = "r8_error_value_problems_argument")
     expect_identical(f(p, p), 2)
     # A value that was only looked at is a value.

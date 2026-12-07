@@ -25,11 +25,6 @@ pub struct Reader<'a> {
     kind: unsafe extern "C" fn(*mut std::ffi::c_void, abi::Node) -> u32,
 }
 
-/// An error that a reader function reported.
-fn reported(e: &abi::Error) -> Error {
-    Error::from_abi(e)
-}
-
 fn missing(what: &str) -> Error {
     Error::new("reader", format!("the reader has no `{what}`"))
 }
@@ -107,7 +102,7 @@ impl<'a> Reader<'a> {
         let (mut out, mut e) = (0, blank());
         match unsafe { f(self.raw.context, n.raw, &mut out, &mut e) } {
             abi::OK => Ok(out),
-            _ => Err(reported(&e)),
+            _ => Err(Error::from_abi(&e)),
         }
     }
 
@@ -117,7 +112,7 @@ impl<'a> Reader<'a> {
         let (mut out, mut e) = (0.0, blank());
         match unsafe { f(self.raw.context, n.raw, &mut out, &mut e) } {
             abi::OK => Ok(out),
-            _ => Err(reported(&e)),
+            _ => Err(Error::from_abi(&e)),
         }
     }
 
@@ -130,7 +125,7 @@ impl<'a> Reader<'a> {
                 let bytes = unsafe { std::slice::from_raw_parts(p.cast::<u8>(), len) };
                 std::str::from_utf8(bytes).map_err(|e| Error::new("not_utf8", e.to_string()))
             }
-            _ => Err(reported(&e)),
+            _ => Err(Error::from_abi(&e)),
         }
     }
 
@@ -151,7 +146,7 @@ impl<'a> Reader<'a> {
             )
         } {
             abi::OK => Ok(out),
-            _ => Err(reported(&e)),
+            _ => Err(Error::from_abi(&e)),
         }
     }
 
@@ -170,7 +165,7 @@ impl<'a> Reader<'a> {
             )
         } {
             abi::OK => Ok(()),
-            _ => Err(reported(&e)),
+            _ => Err(Error::from_abi(&e)),
         }
     }
 
@@ -189,7 +184,7 @@ impl<'a> Reader<'a> {
             )
         } {
             abi::OK => Ok(()),
-            _ => Err(reported(&e)),
+            _ => Err(Error::from_abi(&e)),
         }
     }
 
@@ -208,7 +203,7 @@ impl<'a> Reader<'a> {
             )
         } {
             abi::OK => Ok(()),
-            _ => Err(reported(&e)),
+            _ => Err(Error::from_abi(&e)),
         }
     }
 }

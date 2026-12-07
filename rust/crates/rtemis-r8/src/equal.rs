@@ -40,7 +40,7 @@ pub fn equal_access<'a, A: Access<'a>>(
     b: A,
     lookup: &dyn TypeLookup,
 ) -> bool {
-    Eq { lookup }.named(ty, a, b)
+    Eq { lookup }.named_type(ty, a, b)
 }
 
 /// Whether two valid values of the field type `ft` are equal.
@@ -126,13 +126,13 @@ impl Eq<'_> {
                 },
                 _ => false,
             },
-            FieldType::Named { name } => self.named(name, a, b),
+            FieldType::Named { name } => self.named_type(name, a, b),
             FieldType::Dyn { .. } | FieldType::Subtype { .. } => {
                 match (
                     crate::access::concrete(a, ft, lookup),
                     crate::access::concrete(b, ft, lookup),
                 ) {
-                    (Some(Ok((x, _))), Some(Ok((y, _)))) if x == y => self.named(&x, a, b),
+                    (Some(Ok((x, _))), Some(Ok((y, _)))) if x == y => self.named_type(&x, a, b),
                     _ => false,
                 }
             }
@@ -417,7 +417,7 @@ impl Eq<'_> {
         }
     }
 
-    fn named<'a, A: Access<'a>>(&self, name: &QualifiedName, a: A, b: A) -> bool {
+    fn named_type<'a, A: Access<'a>>(&self, name: &QualifiedName, a: A, b: A) -> bool {
         let lookup = self.lookup;
         match lookup.find(name) {
             Some(TypeDef::Struct(s)) => self.fields(&s.fields, a, b),

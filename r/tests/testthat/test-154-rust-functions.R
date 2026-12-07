@@ -187,7 +187,7 @@ test_that("load compares each Rust body with its declaration", {
     expect_true(line %in% out, info = paste(line, info, sep = "\n"))
   }
   expect_true(
-    any(grepl("[function_signature]", out, fixed = TRUE)),
+    any(grepl("[function_signatures_differ]", out, fixed = TRUE)),
     info = info
   )
 })

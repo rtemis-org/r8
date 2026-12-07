@@ -12,6 +12,7 @@
 //!
 //! spec: R8/class-system#the-messages-of-r8s-errors-in-r
 
+use crate::message::pluralize;
 use crate::problem::{Problem, Segment, Syntax, and_list};
 use crate::rules::Shown;
 use crate::validate::ValueError;
@@ -180,7 +181,7 @@ impl Item {
                 .map(|n| s.lit(&crate::problem::Lit::Str(n.clone())));
             return item;
         }
-        let whole = written(seg, s).unwrap_or_else(|| "the value".to_string());
+        let whole = host_path(seg, s).unwrap_or_else(|| "the value".to_string());
         match problem {
             Problem::Required => {
                 let what = if e.code == "missing_argument" {
@@ -273,7 +274,7 @@ fn plain(path: &str) -> &str {
 /// The path `seg` as the host writes it, `None` where the host writes it as
 /// the value itself, such as a part of the value's JSON form that the host's
 /// path does not spell.
-fn written(seg: &[Segment], s: &dyn Syntax) -> Option<String> {
+fn host_path(seg: &[Segment], s: &dyn Syntax) -> Option<String> {
     let p = s.path(seg);
     (!seg.is_empty() && p != s.path(&[])).then_some(p)
 }
@@ -284,7 +285,7 @@ fn written(seg: &[Segment], s: &dyn Syntax) -> Option<String> {
 /// path is its first part and the whole path; a path the host writes as the
 /// value itself is the value.
 fn place_of(seg: &[Segment], s: &dyn Syntax) -> (String, Option<String>, bool) {
-    if written(seg, s).is_none() {
+    if host_path(seg, s).is_none() {
         return ("the value".to_string(), None, false);
     }
     match seg {
@@ -344,7 +345,7 @@ pub struct Group {
 
 /// The groups of `items`: one for each subject, code, and expectation, in the
 /// order of their first item.
-pub fn grouped(items: &[Item]) -> Vec<Group> {
+pub fn group(items: &[Item]) -> Vec<Group> {
     let mut out: Vec<Group> = Vec::new();
     for it in items {
         let at = out.iter().position(|g| {
@@ -391,7 +392,7 @@ pub fn grouped(items: &[Item]) -> Vec<Group> {
 
 /// The first items of `items`, then `…` and the total where there are more,
 /// separated by `sep`.
-fn elided(items: &[String], total_word: &str, sep: &str) -> String {
+fn elide(items: &[String], total_word: &str, sep: &str) -> String {
     let shown = items
         .iter()
         .take(LISTED)
@@ -418,9 +419,9 @@ impl Group {
             } else {
                 "rows"
             };
-            format!("{rows} {}", elided(&self.places, "in total", ", "))
+            format!("{rows} {}", elide(&self.places, "in total", ", "))
         } else {
-            elided(&self.places, "in total", ", ")
+            elide(&self.places, "in total", ", ")
         };
         format!(
             "{}: {} {values} at {at} [{}]",
@@ -455,7 +456,7 @@ impl Group {
         } else {
             ", "
         };
-        Some(elided(&items, "distinct", sep))
+        Some(elide(&items, "distinct", sep))
     }
 }
 
@@ -477,11 +478,6 @@ pub fn detail(groups: &[Group]) -> String {
         }
     }
     out.join("\n")
-}
-
-/// `n` and the noun of one or of several, `1 problem` and `2 problems`.
-fn counted(n: usize, one: &str, many: &str) -> String {
-    format!("{n} {}", if n == 1 { one } else { many })
 }
 
 /// Whether `i` is the problem of a rule.
@@ -507,14 +503,14 @@ fn rule_parts(items: &[Item], across: &str) -> Vec<String> {
         .count();
     let mut out = Vec::new();
     if invalid > 0 {
-        out.push(counted(invalid, "invalid rule", "invalid rules"));
+        out.push(pluralize(invalid as u64, "invalid rule", "invalid rules"));
     }
     if rule > 0 {
-        out.push(counted(rule, "rule violation", "rule violations"));
+        out.push(pluralize(rule as u64, "rule violation", "rule violations"));
     }
     if cross > 0 {
-        out.push(counted(
-            cross,
+        out.push(pluralize(
+            cross as u64,
             &format!("cross-{across} rule violation"),
             &format!("cross-{across} rule violations"),
         ));
@@ -546,27 +542,27 @@ pub fn headline(what: Option<&str>, label: &str, from: Option<&str>, items: &[It
             columns.dedup();
             format!(
                 "{} in {}",
-                counted(t, "invalid value", "invalid values"),
-                counted(columns.len(), "column", "columns")
+                pluralize(t as u64, "invalid value", "invalid values"),
+                pluralize(columns.len() as u64, "column", "columns")
             )
         } else if types
             .iter()
             .all(|i| i.place.is_none() && i.subject != "the value")
         {
-            counted(t, "invalid field", "invalid fields")
+            pluralize(t as u64, "invalid field", "invalid fields")
         } else {
-            counted(t, "type failure", "type failures")
+            pluralize(t as u64, "type failure", "type failures")
         });
     }
     parts.extend(rule_parts(items, if table { "column" } else { "field" }));
     if parts.is_empty() {
-        parts.push(counted(n, "problem", "problems"));
+        parts.push(pluralize(n as u64, "problem", "problems"));
     }
     match what {
         Some(w) => format!("{w} {subject}: {}.", and_list(&parts)),
         None if parts.len() > 1 => format!(
             "{subject} has {}: {}.",
-            counted(n, "problem", "problems"),
+            pluralize(n as u64, "problem", "problems"),
             and_list(&parts)
         ),
         None => format!("{subject} has {}.", parts[0]),
@@ -601,16 +597,20 @@ pub fn arguments_headline(items: &[Item], s: &dyn Syntax) -> String {
     let absent = items.iter().filter(|i| missing(i)).count();
     let mut parts = Vec::new();
     if types > 0 {
-        parts.push(counted(types, "type failure", "type failures"));
+        parts.push(pluralize(types as u64, "type failure", "type failures"));
     }
     if absent > 0 {
-        parts.push(counted(absent, "missing argument", "missing arguments"));
+        parts.push(pluralize(
+            absent as u64,
+            "missing argument",
+            "missing arguments",
+        ));
     }
     parts.extend(rule_parts(items, "argument"));
     if parts.len() > 1 {
         format!(
             "The call has {}: {}.",
-            counted(n, "problem", "problems"),
+            pluralize(n as u64, "problem", "problems"),
             and_list(&parts)
         )
     } else {
@@ -618,7 +618,7 @@ pub fn arguments_headline(items: &[Item], s: &dyn Syntax) -> String {
             "The call has {}.",
             parts
                 .pop()
-                .unwrap_or_else(|| counted(n, "problem", "problems"))
+                .unwrap_or_else(|| pluralize(n as u64, "problem", "problems"))
         )
     }
 }
@@ -630,7 +630,7 @@ pub fn options_headline(items: &[Item]) -> String {
         [i] => format!("{} fails its declared type.", i.subject),
         _ => format!(
             "{} fail their declared types.",
-            counted(items.len(), "option", "options")
+            pluralize(items.len() as u64, "option", "options")
         ),
     }
 }
@@ -640,7 +640,7 @@ pub fn options_headline(items: &[Item]) -> String {
 /// that the change makes a column of strings: the raven's rules replaced, or
 /// removed, before the change. `None` where no item is an invalid rule.
 /// spec: R8/class-system#a-tables-own-rules
-pub fn rules_replaced(items: &[Item]) -> Option<super::Suggestion> {
+pub fn replace_rules_suggestion(items: &[Item]) -> Option<super::Suggestion> {
     use super::call::{call, hole, reference};
     items
         .iter()
@@ -710,7 +710,7 @@ mod tests {
             cell("age", 4, "below_min", "a number at least 0", "-3"),
             cell("sex", 4, "not_in_values", "one of \"f\" or \"m\"", "\"y\""),
         ];
-        let g = grouped(&items);
+        let g = group(&items);
         assert_eq!(
             headline(None, "`global::P`", None, &items),
             "`global::P` has 5 invalid values in 2 columns."
@@ -741,7 +741,7 @@ mod tests {
                 cell("a", r, "not_finite", "a finite number", v)
             })
             .collect();
-        let g = grouped(&items);
+        let g = group(&items);
         assert_eq!(
             detail(&g),
             "  `a`: 8 values at rows 1, 2, 3, 4, 5, … (8 in total) [not_finite]\n    \
@@ -770,7 +770,7 @@ mod tests {
             at("`j[[\"b\"]]`", "the attributes \"levels\" and \"class\""),
         ];
         assert_eq!(
-            detail(&grouped(&items)),
+            detail(&group(&items)),
             "  `j`: 2 values at `j[[\"a\"]]`, `j[[\"b\"]]` [r_attributes]\n    \
              Expected:   a value without attributes beyond those of its type\n    \
              Received:   the attribute \"names\"; the attributes \"levels\" and \"class\""
@@ -801,7 +801,7 @@ mod tests {
             "`global::S` has 2 invalid fields."
         );
         assert_eq!(
-            detail(&grouped(&items)),
+            detail(&group(&items)),
             "  `n` [below_min]\n    \
              Expected:   an integer at least 1\n    \
              Received:   0\n  \

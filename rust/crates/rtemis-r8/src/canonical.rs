@@ -146,7 +146,7 @@ pub fn normalize(
         return Err(errors);
     }
     let mut e = Emitter::new(lookup, String::new(), false, false);
-    e.named(ty, Json::new(value), None);
+    e.named_type(ty, Json::new(value), None);
     Ok(serde_json::from_str(&e.w.out).expect("the emitter writes JSON"))
 }
 
@@ -171,7 +171,7 @@ pub fn canonical_access<'a, A: Access<'a>>(
     lookup: &dyn TypeLookup,
 ) -> String {
     let mut e = Emitter::new(lookup, String::new(), true, false);
-    e.named(ty, value, None);
+    e.named_type(ty, value, None);
     e.w.out
 }
 
@@ -213,39 +213,25 @@ fn walk(
     let Some(def) = def else { return };
     let mut names = Vec::new();
     match def {
-        TypeDef::Struct(s) => s.fields.iter().for_each(|f| named_in(&f.ty, &mut names)),
+        TypeDef::Struct(s) => s
+            .fields
+            .iter()
+            .for_each(|f| f.ty.collect_named_types(false, &mut names)),
         TypeDef::Enum(e) => {
             for v in &e.variants {
                 match &v.kind {
                     VariantKind::Unit => {}
-                    VariantKind::Struct { fields, .. } => {
-                        fields.iter().for_each(|f| named_in(&f.ty, &mut names))
-                    }
-                    VariantKind::Newtype { of } => names.push(of.clone()),
+                    VariantKind::Struct { fields, .. } => fields
+                        .iter()
+                        .for_each(|f| f.ty.collect_named_types(false, &mut names)),
+                    VariantKind::Newtype { of } => names.push(of),
                 }
             }
         }
         TypeDef::Table(_) => {}
     }
     for n in names {
-        walk(&n, lookup, visit);
-    }
-}
-
-fn named_in(ft: &FieldType, out: &mut Vec<QualifiedName>) {
-    match ft {
-        FieldType::Named { name } => out.push(name.clone()),
-        FieldType::MatrixOf { of } | FieldType::TableOf { of } => out.push(of.clone()),
-        FieldType::Option { inner, .. } => named_in(inner, out),
-        FieldType::Vec { element, .. }
-        | FieldType::Matrix { element, .. }
-        | FieldType::Array { element, .. }
-        | FieldType::SparseMatrix { element, .. } => named_in(element, out),
-        FieldType::BtreeMap { value, .. } | FieldType::IndexMap { value, .. } => {
-            named_in(value, out)
-        }
-        FieldType::Table { columns, .. } => columns.iter().for_each(|c| named_in(&c.ty, out)),
-        _ => {}
+        walk(n, lookup, visit);
     }
 }
 
@@ -384,7 +370,7 @@ pub fn declaration_record(ty: &QualifiedName, lookup: &dyn TypeLookup) -> Vec<u8
 
 /// The number of declarations of the types `roots` and of the named types
 /// that they reach that `lookup` holds, each counted once.
-pub(crate) fn reached(roots: &[QualifiedName], lookup: &dyn TypeLookup) -> usize {
+pub(crate) fn reachable_count(roots: &[QualifiedName], lookup: &dyn TypeLookup) -> usize {
     let mut seen = std::collections::BTreeSet::new();
     let mut found = 0;
     for ty in roots {
@@ -421,15 +407,15 @@ pub fn function_hash(def: &crate::ir::FunctionDef, lookup: &dyn TypeLookup) -> S
     let mut names = Vec::new();
     for p in &def.params {
         if let Some(ty) = p.ty() {
-            named_in(ty, &mut names);
+            ty.collect_named_types(false, &mut names);
         }
     }
     if let Some(crate::ir::ReturnType::Type(t)) = &def.return_type {
-        named_in(t, &mut names);
+        t.collect_named_types(false, &mut names);
     }
     let mut seen = std::collections::BTreeMap::new();
     for n in names {
-        reachable(&n, lookup, strip, &mut seen);
+        reachable(n, lookup, strip, &mut seen);
     }
     text_hash(&serde_json::json!({
         "function": serde_json::to_value(&f).expect("a declaration serializes"),
@@ -581,7 +567,7 @@ pub fn document_with<'a, A: Access<'a>>(
 ) -> String {
     // The body first, which collects the contained types.
     let mut e = Emitter::new(lookup, String::new(), false, false);
-    e.named(ty, value, None);
+    e.named_type(ty, value, None);
     let body = e.w.out;
     let mut w = Writer::new(String::new(), false);
     w.begin_object();
@@ -807,7 +793,7 @@ impl Envelope<'_> {
 
     /// The errors of the named types that the value contains and the envelope
     /// does not list, or lists at another version, but those of `errors`.
-    pub(crate) fn contained(&self, name: &str, current: u32, errors: &mut Vec<ValueError>) {
+    pub(crate) fn check_contained(&self, name: &str, current: u32, errors: &mut Vec<ValueError>) {
         if let Some(e) = self.version(name, current)
             && !errors.iter().any(|x| x.code == e.code && x.path == e.path)
         {
@@ -846,26 +832,22 @@ pub fn read_document(
     ty: &QualifiedName,
     lookup: &dyn TypeLookup,
 ) -> Result<Value, Vec<ValueError>> {
-    read_document_cached(text, ty, lookup, &mut crate::validate::RuleCache::new())
-}
-
-/// [`read_document`] with compiled rules kept in `cache`, which is valid for
-/// `lookup` while it is unchanged.
-pub fn read_document_cached(
-    text: &str,
-    ty: &QualifiedName,
-    lookup: &dyn TypeLookup,
-    cache: &mut crate::validate::RuleCache,
-) -> Result<Value, Vec<ValueError>> {
     let hash = |q: &QualifiedName| value_declaration_hash(q, lookup).into();
     let options = ReadOptions {
         any_declaration: false,
         hash: &hash,
     };
-    read_document_with(text, ty, lookup, cache, options)
+    read_document_with(
+        text,
+        ty,
+        lookup,
+        &mut crate::validate::RuleCache::new(),
+        options,
+    )
 }
 
-/// [`read_document_cached`] with options, such as the hashes of the
+/// [`read_document`] with compiled rules kept in `cache`, which is valid for
+/// `lookup` while it is unchanged, and with options, such as the hashes of the
 /// declarations that a host keeps.
 pub fn read_document_with(
     text: &str,
@@ -940,7 +922,7 @@ pub fn read_document_with(
         Some(v) => v,
         None => doc,
     };
-    let validation = crate::validate::validate_cached(&value, ty, lookup, cache);
+    let validation = crate::validate::validate_with_cache(&value, ty, lookup, cache);
     if !validation.is_empty() {
         errors.extend(validation);
         return Err(errors);
@@ -955,19 +937,19 @@ pub fn read_document_with(
     // nothing. Any other value is normalized through the emitter's text, one
     // tree at a time: the source is freed before the normalized text is read.
     let mut same = Emitter::with_sink(lookup, SameSink::new(&value), false);
-    same.named(ty, Json::new(&value), None);
+    same.named_type(ty, Json::new(&value), None);
     let (is_same, contained) = (same.w.same(), std::mem::take(&mut same.contained));
     let (normalized, contained) = if is_same {
         (value, contained)
     } else {
         let mut e = Emitter::new(lookup, String::new(), false, false);
-        e.named(ty, Json::new(&value), None);
+        e.named_type(ty, Json::new(&value), None);
         drop(value);
         let normalized: Value = serde_json::from_str(&e.w.out).expect("the emitter writes JSON");
         (normalized, e.contained)
     };
     for (name, current) in contained {
-        envelope.contained(&name, current, &mut errors);
+        envelope.check_contained(&name, current, &mut errors);
     }
     if errors.is_empty() {
         Ok(normalized)
@@ -979,12 +961,14 @@ pub fn read_document_with(
 // ------------------------------------------------------------- tree reads
 
 /// A field type through which a value can hold a named type.
-fn holds_named(ft: &FieldType) -> bool {
+fn holds_named_type(ft: &FieldType) -> bool {
     match ft {
         FieldType::Named { .. } | FieldType::Dyn { .. } | FieldType::Subtype { .. } => true,
-        FieldType::Option { inner, .. } => holds_named(inner),
-        FieldType::Vec { element, .. } => holds_named(element),
-        FieldType::BtreeMap { value, .. } | FieldType::IndexMap { value, .. } => holds_named(value),
+        FieldType::Option { inner, .. } => holds_named_type(inner),
+        FieldType::Vec { element, .. } => holds_named_type(element),
+        FieldType::BtreeMap { value, .. } | FieldType::IndexMap { value, .. } => {
+            holds_named_type(value)
+        }
         _ => false,
     }
 }
@@ -993,40 +977,40 @@ fn holds_named(ft: &FieldType) -> bool {
 /// the emitter records them: a named type, a `dyn()` value's implementor, and
 /// a newtype variant's struct. The walk enters only the fields through which
 /// a named type can be held.
-pub(crate) fn contained<'a, A: Access<'a>>(
+pub(crate) fn collect_contained_types<'a, A: Access<'a>>(
     v: A,
     ft: &FieldType,
     lookup: &dyn TypeLookup,
     out: &mut std::collections::BTreeMap<String, u32>,
 ) {
-    if v.is_absent() || !holds_named(ft) {
+    if v.is_absent() || !holds_named_type(ft) {
         return;
     }
     match ft {
-        FieldType::Option { inner, .. } => contained(v, inner, lookup, out),
+        FieldType::Option { inner, .. } => collect_contained_types(v, inner, lookup, out),
         FieldType::Vec { element, .. } => {
             for i in 0..v.vec(element).unwrap_or(0) {
-                contained(v.item(i), element, lookup, out);
+                collect_contained_types(v.item(i), element, lookup, out);
             }
         }
         FieldType::BtreeMap { value, .. } | FieldType::IndexMap { value, .. } => {
             v.each_entry(|_, e| {
                 if let Ok((_, x)) = e {
-                    contained(x, value, lookup, out);
+                    collect_contained_types(x, value, lookup, out);
                 }
             });
         }
-        FieldType::Named { name } => contained_named(v, name, lookup, out),
+        FieldType::Named { name } => collect_contained_types_in_named(v, name, lookup, out),
         FieldType::Dyn { .. } | FieldType::Subtype { .. } => {
             if let Some(Ok((ty, _))) = crate::access::concrete(v, ft, lookup) {
-                contained_named(v, &ty, lookup, out);
+                collect_contained_types_in_named(v, &ty, lookup, out);
             }
         }
         _ => {}
     }
 }
 
-fn contained_named<'a, A: Access<'a>>(
+fn collect_contained_types_in_named<'a, A: Access<'a>>(
     v: A,
     name: &QualifiedName,
     lookup: &dyn TypeLookup,
@@ -1037,7 +1021,7 @@ fn contained_named<'a, A: Access<'a>>(
         TypeDef::Struct(s) => {
             out.insert(name.to_string(), s.version);
             for f in &s.fields {
-                contained(v.member(f.name.as_str()), &f.ty, lookup, out);
+                collect_contained_types(v.member(f.name.as_str()), &f.ty, lookup, out);
             }
         }
         TypeDef::Enum(e) => {
@@ -1062,7 +1046,7 @@ fn contained_named<'a, A: Access<'a>>(
                 _ => &[],
             };
             for f in fields {
-                contained(v.member(f.name.as_str()), &f.ty, lookup, out);
+                collect_contained_types(v.member(f.name.as_str()), &f.ty, lookup, out);
             }
         }
         TypeDef::Table(t) => {
@@ -1073,7 +1057,7 @@ fn contained_named<'a, A: Access<'a>>(
 
 /// A field type through which a value can hold a field with a default.
 fn holds_defaults(ft: &FieldType) -> bool {
-    holds_named(ft)
+    holds_named_type(ft)
 }
 
 /// Gives each absent or null field of `t`, a valid value of `ft`, that has a
@@ -1110,19 +1094,19 @@ pub fn fill_defaults(t: &mut Tree, ft: &FieldType, lookup: &dyn TypeLookup) {
                 }
             }
         }
-        FieldType::Named { name } => fill_named(t, name, lookup),
+        FieldType::Named { name } => fill_named_type(t, name, lookup),
         FieldType::Dyn { .. } | FieldType::Subtype { .. } => {
             let found =
                 crate::access::concrete(crate::access::JsonOf::of(TreeRef::new(t)), ft, lookup);
             if let Some(Ok((ty, _))) = found {
-                fill_named(t, &ty, lookup);
+                fill_named_type(t, &ty, lookup);
             }
         }
         _ => {}
     }
 }
 
-fn fill_named(t: &mut Tree, name: &QualifiedName, lookup: &dyn TypeLookup) {
+fn fill_named_type(t: &mut Tree, name: &QualifiedName, lookup: &dyn TypeLookup) {
     let Some(def) = lookup.find(name) else { return };
     let fields: &[FieldDef] = match def {
         TypeDef::Struct(s) => &s.fields,
@@ -1187,7 +1171,7 @@ fn fill_named(t: &mut Tree, name: &QualifiedName, lookup: &dyn TypeLookup) {
 /// and its `$types` checked against the contained types' declarations. The
 /// read holds the document's text and one tree; a run of numbers takes 8 B
 /// an item.
-pub fn read_tree_cached(
+pub fn read_tree(
     text: &str,
     ty: &QualifiedName,
     lookup: &dyn TypeLookup,
@@ -1201,7 +1185,7 @@ pub fn read_tree_cached(
     read_tree_with(text, ty, lookup, cache, options)
 }
 
-/// [`read_tree_cached`] with options.
+/// [`read_tree`] with options.
 pub fn read_tree_with(
     text: &str,
     ty: &QualifiedName,
@@ -1310,14 +1294,14 @@ pub fn read_tree_with(
     let named = FieldType::Named { name: ty.clone() };
     fill_defaults(&mut value, &named, lookup);
     let mut found = std::collections::BTreeMap::new();
-    contained(
+    collect_contained_types(
         crate::access::JsonOf::of(TreeRef::new(&value)),
         &named,
         lookup,
         &mut found,
     );
     for (name, current) in found {
-        envelope.contained(&name, current, &mut errors);
+        envelope.check_contained(&name, current, &mut errors);
     }
     if errors.is_empty() {
         Ok(value)
@@ -1329,20 +1313,20 @@ pub fn read_tree_with(
 /// The normalized form of a valid value of the named type `ty`, in any host
 /// form, as a [`Tree`] with no runs: what the emitter writes, built without
 /// text. A host turns a value of the type into a field's default with it.
-pub fn normalized_tree<'a, A: Access<'a>>(
+pub fn normalize_tree<'a, A: Access<'a>>(
     value: A,
     ty: &QualifiedName,
     lookup: &dyn TypeLookup,
 ) -> Tree {
     let mut e = Emitter::with_sink(lookup, crate::tree::TreeSink::default(), false);
-    e.named(ty, value, None);
+    e.named_type(ty, value, None);
     e.w.out.take().unwrap_or(Tree::Null)
 }
 
 /// The normalized form of a valid value of the field type `ty`, in any host
 /// form, as a [`Tree`] with no runs: the JSON form of a default that a host
 /// gives as a value of the type.
-pub fn normalized_field_tree<'a, A: Access<'a>>(
+pub fn normalize_field_tree<'a, A: Access<'a>>(
     value: A,
     ty: &FieldType,
     lookup: &dyn TypeLookup,

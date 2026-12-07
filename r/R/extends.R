@@ -163,10 +163,10 @@ r8next_impl <- function(...) {
   caller <- sys.function(sys.parent())
   provider <- attr(caller, "r8_provider")
   if (is.null(provider)) {
-    r8_fail("r8next_impl_r8next_impl_is")
+    r8_fail("next_impl_outside_impl")
   }
   if (identical(provider[[1L]], "R8::From")) {
-    r8_fail("r8next_impl_from_impl_has")
+    r8_fail("next_impl_of_from")
   }
   frame <- parent.frame()
   formal_names <- names(formals(caller))
@@ -202,7 +202,7 @@ r8next_impl <- function(...) {
   }
   if (is.null(fn)) {
     r8_fail(
-      "no_next_impl",
+      "next_impl_missing",
       trait_name = trait_name,
       method = method,
       types = vapply(values, value_type_text, character(1)),
@@ -284,7 +284,7 @@ next_in_chain <- function(trait_name, method, x, after) {
     chain <- chain_keys(x)
     if (!after %in% chain) {
       r8_fail(
-        "next_in_chain_r8next_impl_continues",
+        "next_impl_not_descendant",
         after = after,
         type = type
       )
@@ -350,7 +350,7 @@ chosen_impl <- function(trait_name, method, dispatch, values, chosen) {
     )
   ) {
     r8_fail(
-      "trait_no_impl_for",
+      "impl_missing",
       trait_name = trait_name,
       positions = positions
     )

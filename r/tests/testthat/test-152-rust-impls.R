@@ -342,7 +342,7 @@ test_that("compiled impls dispatch on several arguments, replace, and convert", 
     info = info
   )
   expect_true(
-    "none r8_error_no_method r8_error_no_method " %in% out,
+    "none r8_error_method_missing r8_error_method_missing " %in% out,
     info = info
   )
   expect_true(
@@ -370,7 +370,7 @@ test_that("compiled impls dispatch on several arguments, replace, and convert", 
     info = info
   )
   expect_true(
-    "child Signal strip (1 values) r8_error_no_from_impl " %in% out,
+    "child Signal strip (1 values) r8_error_from_impl_missing " %in% out,
     info = info
   )
   expect_true("empty TRUE " %in% out, info = info)
@@ -449,7 +449,7 @@ test_that("the signatures of compiled impls are those of their traits", {
     expect_true(line %in% out, info = paste(line, info, sep = "\n"))
   }
   expect_true(
-    any(grepl("[impl_signature]", out, fixed = TRUE)),
+    any(grepl("[impl_signatures_differ]", out, fixed = TRUE)),
     info = info
   )
   expect_true("before same " %in% out, info = info)

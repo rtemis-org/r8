@@ -195,7 +195,7 @@ pub(crate) struct Builder(ListW);
 
 impl Builder {
     /// A named list of at most `capacity` members.
-    pub(crate) fn named(capacity: usize) -> Self {
+    pub(crate) fn with_capacity(capacity: usize) -> Self {
         Builder(ListW::new(capacity, true))
     }
 

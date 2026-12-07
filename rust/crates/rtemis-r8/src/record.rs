@@ -1835,11 +1835,11 @@ pub(crate) fn r_type(r: &mut R) -> Res<FieldType> {
 
 fn r_field(r: &mut R) -> Res<FieldDef> {
     let name = r.name()?;
-    r_field_named(r, name)
+    r_field_after_name(r, name)
 }
 
 /// A field whose name `name` was read.
-fn r_field_named(r: &mut R, name: Name) -> Res<FieldDef> {
+fn r_field_after_name(r: &mut R, name: Name) -> Res<FieldDef> {
     let f = r.flags(0xf3, "field")?;
     let ty = r_type(r)?;
     let description = r.str()?.into();
@@ -1886,7 +1886,7 @@ fn r_field_named(r: &mut R, name: Name) -> Res<FieldDef> {
 
 fn r_column(r: &mut R) -> Res<ColumnDef> {
     let name = r.column_name()?;
-    let field = r_field_named(r, name)?;
+    let field = r_field_after_name(r, name)?;
     let f = r.flags(3, "column")?;
     Ok(ColumnDef {
         field,

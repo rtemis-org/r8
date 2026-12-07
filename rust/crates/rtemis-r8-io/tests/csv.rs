@@ -309,7 +309,7 @@ fn a_text_reads_as_a_given_value() {
         ]),
         ColumnSpec::new(Kind::Date).recode(vec![("never".to_string(), Scalar::Date(0))]),
     ];
-    assert!(specs.iter().all(|s| s.refused().is_none()));
+    assert!(specs.iter().all(|s| s.refused_argument().is_none()));
     let r = csv.read(&specs, &limit(5)).unwrap();
     assert!(
         matches!(&r.columns[0], Column::Double(x) if x[..3] == [0.1, 2.0, 0.1] && x[3].is_nan())
@@ -331,7 +331,7 @@ fn a_text_reads_as_a_given_value() {
         ColumnSpec::new(kind)
             .recode(recode.iter().map(|(t, v)| (*t, v.clone())))
             .missing_here(vec!["unk".to_string()])
-            .refused()
+            .refused_argument()
     };
     let d = Scalar::Double(0.1);
     assert_eq!(
@@ -577,7 +577,7 @@ fn a_clock_reading_is_an_instant_of_its_zone() {
     let t =
         "at\n2024-06-01 08:15:00\n2024-03-10 02:30:00\n2024-11-03 01:30:00\n2024-06-01T08:15:00Z\n";
     let csv = Csv::new(t, Options::default()).unwrap();
-    let zone = Zone::named("America/New_York").unwrap();
+    let zone = Zone::from_name("America/New_York").unwrap();
     let options = ReadOptions::default().limit(5).zone(Some(zone.clone()));
     let declared = csv
         .read(&[ColumnSpec::new(Kind::DateTime)], &options)
@@ -608,8 +608,8 @@ fn a_clock_reading_is_an_instant_of_its_zone() {
     // Inferred, the column of such texts is text.
     let inferred = csv.read(&[ColumnSpec::new(Kind::Infer)], &options).unwrap();
     assert!(matches!(inferred.columns[0], Column::Text(_)));
-    assert!(Zone::named("Mars/Olympus").is_err());
-    assert_eq!(Zone::named("UTC").unwrap().instant(5), Ok(5));
+    assert!(Zone::from_name("Mars/Olympus").is_err());
+    assert_eq!(Zone::from_name("UTC").unwrap().instant(5), Ok(5));
 }
 
 #[test]
@@ -642,7 +642,7 @@ fn a_text_without_an_offset_is_civil_without_a_zone_and_an_instant_with_one() {
     // With a zone, a text without an offset is the instant at which the zone's
     // clocks show it, and the column states the zone; a column of offsets alone
     // states none. A column that mixes the two reads as instants.
-    let utc = ReadOptions::default().zone(Some(Zone::named("UTC").unwrap()));
+    let utc = ReadOptions::default().zone(Some(Zone::from_name("UTC").unwrap()));
     let instants = csv.read(&specs, &utc).unwrap();
     assert_eq!(
         instants.columns[0],

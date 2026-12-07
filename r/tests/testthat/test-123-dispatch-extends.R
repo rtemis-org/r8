@@ -82,8 +82,11 @@ test_that("r8next_impl() continues from the provider, level by level", {
     expect_identical(path(C(a = 1, b = 2, c = 3), sep = "/"), "C/B/A")
     expect_identical(path(B(a = 1, b = 2), sep = "-"), "B-A")
     implement(path, A) <- function(x, sep) r8next_impl()
-    expect_error(path(A(a = 1), sep = "/"), class = "r8_error_no_next_impl")
-    expect_error(r8next_impl(), class = "r8_error_r8next_impl_r8next_impl_is")
+    expect_error(
+      path(A(a = 1), sep = "/"),
+      class = "r8_error_next_impl_missing"
+    )
+    expect_error(r8next_impl(), class = "r8_error_next_impl_outside_impl")
   })
 })
 
@@ -125,6 +128,6 @@ test_that("a stale child refuses ancestors, upcast, and forwarded dispatch", {
     )
     expect_error(r8ancestors(B), class = "r8_error_type_stale")
     expect_error(r8upcast(b, A), class = "r8_error_type_stale")
-    expect_error(label(b), class = "r8_error_stale_abort_dispatch")
+    expect_error(label(b), class = "r8_error_type_stale_dispatch")
   })
 })

@@ -351,7 +351,7 @@ fn strip(v: &Value, at: &str, out: &mut Vec<(String, Facts)>) -> Result<Value, S
                     let name = a["name"].as_str()?;
                     Some(match a.get("of").and_then(Value::as_str) {
                         Some(of) => HostAttribute::of(name, of),
-                        None => HostAttribute::named(name),
+                        None => HostAttribute::new(name),
                     })
                 })
                 .collect::<Option<Vec<_>>>()
@@ -667,7 +667,7 @@ impl<'a> Access<'a> for HostJson<'a> {
         first.map(|(i, s)| (count, i, s))
     }
 
-    fn names_ordered(self) -> bool {
+    fn has_ordered_names(self) -> bool {
         self.facts().is_some_and(|f| f.map)
     }
 
@@ -802,8 +802,8 @@ impl<'a> Access<'a> for HostJson<'a> {
         self.j.implementor(r#trait, lookup)
     }
 
-    fn named_type(self) -> Result<(QualifiedName, Option<String>), Unnamed> {
-        self.j.named_type()
+    fn value_type_name(self) -> Result<(QualifiedName, Option<String>), Unnamed> {
+        self.j.value_type_name()
     }
 
     fn same(self, other: Self) -> bool {

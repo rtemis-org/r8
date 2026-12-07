@@ -58,15 +58,15 @@ test_that("rules takes a list of rule() calls, of one rule too", {
 test_that("a one-argument all() or any() writes the two-argument form", {
   expect_error(
     rule(all(values > 0), message = "m", id = "POS"),
-    class = "r8_error_elementwise_error"
+    class = "r8_error_elementwise_condition_missing"
   )
   expect_error(
     rule(any(kernel$gammas >= 1), message = "m", id = "ANY"),
-    class = "r8_error_elementwise_error"
+    class = "r8_error_elementwise_condition_missing"
   )
   expect_error(
     rule(all(a < b), message = "m", id = "PAIR"),
-    class = "r8_error_elementwise_error"
+    class = "r8_error_elementwise_condition_missing"
   )
 })
 
@@ -88,19 +88,19 @@ test_that("val() stores the value of an R expression, evaluated where rule() is 
   na <- NA_real_
   expect_error(
     rule(cost <= val(na), message = "m", id = "NA"),
-    class = "r8_error_val_value_not_constant_rule"
+    class = "r8_error_val_not_constant"
   )
   expect_error(
     rule(cost <= val(mean), message = "m", id = "F"),
-    class = "r8_error_val_value_not_constant_rule"
+    class = "r8_error_val_not_constant"
   )
   expect_error(
     rule(cost <= val(val(1)), message = "m", id = "N"),
-    class = "r8_error_val_value_val_does_not"
+    class = "r8_error_val_nested"
   )
   expect_error(
     rule(cost <= val(x = 1), message = "m", id = "A"),
-    class = "r8_error_val_value_val_takes_one"
+    class = "r8_error_val_arguments"
   )
   expect_identical(val(3), 3)
 })
@@ -118,7 +118,7 @@ test_that("a name that is not a field names the nearest field and val()", {
   })
   expect_error(
     rule(lenght(values) > 0, message = "m", id = "A"),
-    class = "r8_error_rule_refused"
+    class = "r8_error_unknown_rule_function"
   )
 })
 
@@ -344,10 +344,13 @@ test_that("a rule needs neither an ID nor a message", {
   })
   expect_error(
     rule("LO_HI", when = lo < hi, message = "lo is below hi."),
-    class = "r8_error_rule_rule_s_first"
+    class = "r8_error_rule_invariant_string"
   )
-  expect_error(rule(lo < hi, message = " "), class = "r8_error_rule_refused")
-  expect_error(rule(lo < hi, id = "lo hi"), class = "r8_error_rule_refused")
+  expect_error(
+    rule(lo < hi, message = " "),
+    class = "r8_error_rule_message_invalid"
+  )
+  expect_error(rule(lo < hi, id = "lo hi"), class = "r8_error_rule_id_invalid")
 })
 
 test_that("the generator writes a rule's optional members by name", {

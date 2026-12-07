@@ -20,7 +20,7 @@
 use serde_json::{Map, Value, json};
 
 use crate::access::JsonOf;
-use crate::canonical::{Envelope, contained, document_error, fill_defaults};
+use crate::canonical::{Envelope, collect_contained_types, document_error, fill_defaults};
 use crate::ir::{FieldDef, FieldType, FunctionDef, ParamDef, ReturnType};
 use crate::name::QualifiedName;
 use crate::problem::{Neutral, Problem, Segment};
@@ -177,7 +177,7 @@ const UNKNOWN_ARGUMENTS: usize = 10;
 /// A name that a document gave, as a message writes it: control characters
 /// escaped, and cut at [`SHOWN_NAME`] characters, since a document comes from
 /// outside the program.
-fn shown(name: &str) -> String {
+fn shown_name(name: &str) -> String {
     let mut out = String::new();
     for (i, c) in name.chars().enumerate() {
         if i == SHOWN_NAME {
@@ -204,7 +204,7 @@ fn pointer_token(name: &str) -> String {
 /// Reads a document of a call of one of the functions `admitted` and returns
 /// the call, or every problem it has: of the document's form (`document_json`,
 /// `call_form`), an unknown or inadmissible function (`unknown_function`), a
-/// function without a document form (`function_undocumented`), an argument
+/// function without a document form (`function_not_documented`), an argument
 /// that names no parameter (`unknown_argument`, the first ten, then one for
 /// the rest) or that is missing
 /// (`missing_argument`), each argument against its parameter's type, with
@@ -245,7 +245,7 @@ pub fn read_call(
                 &format!("/{}", pointer_token(other)),
                 format!(
                     "`{}` is not a member of a document of a call, which holds `$function`, `arguments`, and `$types`",
-                    shown(other)
+                    shown_name(other)
                 ),
             )),
         }
@@ -259,7 +259,7 @@ pub fn read_call(
                     "/$function",
                     format!(
                         "`{}` is not a function that this call admits; it admits {}",
-                        shown(s),
+                        shown_name(s),
                         admitted_list(admitted)
                     ),
                 ));
@@ -292,7 +292,7 @@ pub fn read_call(
                     &format!("/$types/{}", pointer_token(k)),
                     format!(
                         "the version of `{}` is a whole number of at least 1",
-                        shown(k)
+                        shown_name(k)
                     ),
                 ));
             }
@@ -333,7 +333,7 @@ pub fn read_call(
     let undocumented = undocumented_params(def);
     if !undocumented.is_empty() {
         errors.push(document_error(
-            "function_undocumented",
+            "function_not_documented",
             "/$function",
             format!(
                 "`{name}()` has parameters that a document cannot hold: {}",
@@ -362,7 +362,7 @@ pub fn read_call(
                 path: format!("/arguments/{}", pointer_token(&k)),
                 message: format!(
                     "`{}` is not a parameter of `{name}()`, whose parameters are {}",
-                    shown(&k),
+                    shown_name(&k),
                     names
                         .iter()
                         .map(|n| format!("`{n}`"))
@@ -409,7 +409,7 @@ pub fn read_call(
         // `null` is the value null of an option; a document omits an
         // argument to take its default.
         let omit = matches!(v, Tree::Null)
-            .then(|| omitted_suggestion(p))
+            .then(|| omit_suggestion(p))
             .flatten();
         for mut e in found {
             if e.path.is_empty() && omit.is_some() {
@@ -430,11 +430,11 @@ pub fn read_call(
                 .find(|p| p.name() == k)
                 .and_then(ParamDef::ty)
             {
-                contained(JsonOf::of(TreeRef::new(v)), ty, lookup, &mut found);
+                collect_contained_types(JsonOf::of(TreeRef::new(v)), ty, lookup, &mut found);
             }
         }
         for (n, current) in found {
-            envelope.contained(&n, current, &mut errors);
+            envelope.check_contained(&n, current, &mut errors);
         }
     }
     let mut unchecked = Vec::new();
@@ -465,7 +465,7 @@ pub fn read_call(
 
 /// The suggestion for `null` given at the parameter `p`, whose type is no
 /// option, where it has a default: the argument omitted.
-fn omitted_suggestion(p: &ParamDef) -> Option<String> {
+fn omit_suggestion(p: &ParamDef) -> Option<String> {
     let ParamDef::Full(q) = p else { return None };
     if q.default.is_some() {
         Some(format!("omit `{}` to take its default", q.name))
@@ -479,15 +479,14 @@ fn omitted_suggestion(p: &ParamDef) -> Option<String> {
     }
 }
 
+/// The functions that a call admits, as a message names them: `none`, or their
+/// names in backticks ([`crate::problem::name_series`]).
 fn admitted_list(admitted: &[QualifiedName]) -> String {
     if admitted.is_empty() {
         return "none".to_string();
     }
-    admitted
-        .iter()
-        .map(|q| format!("`{q}`"))
-        .collect::<Vec<_>>()
-        .join(", ")
+    let names: Vec<String> = admitted.iter().map(ToString::to_string).collect();
+    crate::problem::name_series(names.iter().map(String::as_str), "and")
 }
 
 /// The record that the rules of a call read: each argument in `given`, and
@@ -590,7 +589,7 @@ fn rule_problems(
     let (record, decided) = rule_record(&def.params, given, lookup);
     let view = JsonOf::of(TreeRef::new(&record));
     for (ri, r) in def.rules.iter().enumerate() {
-        let Some(rule) = cache.compiled(r, &scope, lookup) else {
+        let Some(rule) = cache.get_or_compile(r, &scope, lookup) else {
             errors.push(document_error(
                 "rule_invalid",
                 "/arguments",
@@ -669,7 +668,7 @@ pub fn write_call(
             .and_then(|d| d.params.iter().find(|p| p.name() == k))
             .and_then(ParamDef::ty)
         {
-            contained(crate::access::Json::new(v), ty, lookup, &mut found);
+            collect_contained_types(crate::access::Json::new(v), ty, lookup, &mut found);
         }
         args.insert(k.clone(), v.clone());
     }

@@ -44,19 +44,15 @@ pub struct Unmatched {
 
 impl Unmatched {
     /// The text of its value, cut at 40 characters.
-    fn shown(&self) -> String {
-        if self.text.chars().count() > 40 {
-            format!("{}...", self.text.chars().take(37).collect::<String>())
-        } else {
-            self.text.clone()
-        }
+    fn shown_text(&self) -> String {
+        crate::message::cut_text(&self.text, 40)
     }
 
     /// The argument as the call writes it: `name = value`, or the value.
-    fn written(&self) -> String {
+    fn call_text(&self) -> String {
         match &self.name {
-            Some(n) => format!("{n} = {}", self.shown()),
-            None => self.shown(),
+            Some(n) => format!("{n} = {}", self.shown_text()),
+            None => self.shown_text(),
         }
     }
 }
@@ -67,7 +63,7 @@ impl Unmatched {
 pub fn unmatched_received(arguments: &[Unmatched]) -> Received {
     let written: Vec<String> = arguments
         .iter()
-        .map(|a| format!("`{}`", a.written()))
+        .map(|a| format!("`{}`", a.call_text()))
         .collect();
     let text = match written.as_slice() {
         [one] => format!("the argument {one}"),
@@ -619,7 +615,7 @@ fn element(argument: &str, index: usize, s: &dyn Syntax) -> String {
 
 /// The sentence that counts the values refused beyond the first: empty for
 /// one, ` 3 values of `x` are refused.` for three.
-fn refused_more(count: usize, nouns: &str, s: &dyn Syntax) -> String {
+fn more_refused_sentence(count: usize, nouns: &str, s: &dyn Syntax) -> String {
     if count > 1 {
         format!(" {count} {nouns} of {} are refused.", s.name("x"))
     } else {
@@ -855,13 +851,13 @@ impl Refusal for Relation {
                     None => match parameters.last() {
                         Some(last) => format!(
                             "The argument `{}` follows {}, the last parameter of `{}` that takes an argument by position.",
-                            a.written(),
+                            a.call_text(),
                             s.name(last),
                             s.call(&call(function, &[]))
                         ),
                         None => format!(
                             "The argument `{}` has no name, and `{}` takes each argument by its name.",
-                            a.written(),
+                            a.call_text(),
                             s.call(&call(function, &[]))
                         ),
                     },
@@ -879,7 +875,7 @@ impl Refusal for Relation {
                 rows, condition, ..
             } => format!(
                 "The condition `{condition}` is missing in {}.",
-                crate::message::counted(*rows, "row", "rows")
+                crate::message::pluralize(*rows, "row", "rows")
             ),
             Relation::ContextUnknown {
                 type_name, name, ..
@@ -892,8 +888,8 @@ impl Refusal for Relation {
             } => format!("{} is not a field of `{type_name}`.", s.name(name)),
             Relation::ValuesCount { fields, values, .. } => format!(
                 "`value` holds {} for {}.",
-                crate::message::counted(*values, "value", "values"),
-                crate::message::counted(*fields, "field", "fields")
+                crate::message::pluralize(*values, "value", "values"),
+                crate::message::pluralize(*fields, "field", "fields")
             ),
             Relation::ValuesNames { .. } => {
                 "The names of `value` differ from the fields of the index.".to_string()
@@ -968,7 +964,7 @@ impl Refusal for Relation {
                 };
                 format!(
                     "{at} is {value}, {what}.{}",
-                    refused_more(*count, "values", s)
+                    more_refused_sentence(*count, "values", s)
                 )
             }
             Relation::CivilTextInvalid {
@@ -977,7 +973,7 @@ impl Refusal for Relation {
                 "{} is {}, which reads as no civil date-time.{}",
                 element("x", *index, s),
                 s.lit(&Lit::Str(text.clone())),
-                refused_more(*count, "texts", s)
+                more_refused_sentence(*count, "texts", s)
             ),
             Relation::ZoneRequired { instants: true, .. } => format!(
                 "{} is NULL, and the instants of {} state no zone.",
@@ -1157,7 +1153,7 @@ impl Refusal for Relation {
             }
             Relation::ValuesCount { fields, .. } => format!(
                 "one new value for each field of the index, {}",
-                crate::message::counted(*fields, "value", "values")
+                crate::message::pluralize(*fields, "value", "values")
             ),
             Relation::ValuesNames { fields, .. } => format!(
                 "the names {}, or no names",
@@ -1400,7 +1396,7 @@ impl Refusal for Relation {
                     let text = match fix {
                         Fix::Full(p) => format!(
                             "write {p} = {}, the parameter whose name {n} begins",
-                            a.shown()
+                            a.shown_text()
                         ),
                         Fix::Prefix(ps) => format!(
                             "write the full name of {}, each of which {n} begins",
@@ -1412,12 +1408,12 @@ impl Refusal for Relation {
                         Fix::Name(p) => match parameters.last() {
                             Some(last) => format!(
                                 "write {p} = {}: the parameters after {} take their arguments by name",
-                                a.shown(),
+                                a.shown_text(),
                                 s.name(last)
                             ),
                             None => format!(
                                 "write {p} = {}: each parameter takes its argument by name",
-                                a.shown()
+                                a.shown_text()
                             ),
                         },
                         Fix::None => return None,

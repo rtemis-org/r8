@@ -335,7 +335,7 @@ impl ColumnSpec {
 
     /// The factors of the limits that the column reads: each side of
     /// `limits_here`, or that of `limits`.
-    pub fn limits_read(&self) -> Limits {
+    pub fn effective_limits(&self) -> Limits {
         Limits {
             below: self.limits_here.below.or(self.limits.below),
             above: self.limits_here.above.or(self.limits.above),
@@ -419,7 +419,7 @@ impl ColumnSpec {
     /// whose text or value does not, or `limits_here` of a column that holds no
     /// numbers. A column of [`Kind::Smart`] is checked again against the kind that
     /// its samples decide.
-    pub fn refused(&self) -> Option<Refused> {
+    pub fn refused_argument(&self) -> Option<Refused> {
         let levels: HashMap<&str, i32> = match &self.kind {
             Kind::Factor { levels, .. } => levels
                 .iter()
@@ -453,11 +453,11 @@ impl ColumnSpec {
 }
 
 /// The first argument of a read of `specs` that does not apply: an argument of a
-/// column ([`ColumnSpec::refused()`]), or limits of every column where no column
+/// column ([`ColumnSpec::refused_argument()`]), or limits of every column where no column
 /// holds numbers.
-pub fn refused(specs: &[ColumnSpec]) -> Option<Refusal> {
+pub fn first_refusal(specs: &[ColumnSpec]) -> Option<Refusal> {
     let of_column = specs.iter().enumerate().find_map(|(k, s)| {
-        s.refused().map(|why| Refusal {
+        s.refused_argument().map(|why| Refusal {
             column: Some(k),
             why,
             decision: None,
@@ -476,14 +476,14 @@ pub fn refused(specs: &[ColumnSpec]) -> Option<Refusal> {
 
 /// The first argument of a column of `"smart"` that does not apply to what its
 /// samples decided.
-fn decided_refused(
+fn decision_refusal(
     decided: &[ColumnSpec],
     decisions: &[Option<(Kind, u64, u64, bool)>],
     kept: impl Fn(usize) -> bool,
 ) -> Option<Refusal> {
     decisions.iter().enumerate().find_map(|(k, d)| {
         let (kind, sampled, _, _) = d.as_ref()?;
-        let why = decided[k].refused()?;
+        let why = decided[k].refused_argument()?;
         let decision = if kept(k) {
             Decision::Kept
         } else if *kind == Kind::Infer && *sampled < 10 {
@@ -623,24 +623,24 @@ impl Column {
     ) -> bool {
         match self {
             Column::Text(x) => x.push(t),
-            Column::Logical(x) => match text::logical(text::trimmed(t)) {
+            Column::Logical(x) => match text::logical(text::trim(t)) {
                 Some(v) => x.push(i32::from(v)),
                 None => return false,
             },
-            Column::Integer(x) => match text::integer(text::trimmed(t), declared) {
+            Column::Integer(x) => match text::integer(text::trim(t), declared) {
                 Some(v) => x.push(v),
                 None => return false,
             },
-            Column::Double(x) => match text::double(text::trimmed(t), declared) {
+            Column::Double(x) => match text::double(text::trim(t), declared) {
                 Some(v) => x.push(v),
                 None => return false,
             },
-            Column::Date(x) => match text::date(text::trimmed(t)) {
+            Column::Date(x) => match text::date(text::trim(t)) {
                 Some(v) => x.push(v),
                 None => return false,
             },
             Column::DateTime(x) => {
-                let t = text::trimmed(t);
+                let t = text::trim(t);
                 let clock = || {
                     let v = zone?.instant(text::clock(t)?).ok()?;
                     *clocked = true;
@@ -651,7 +651,7 @@ impl Column {
                     None => return false,
                 }
             }
-            Column::Civil(x) => match text::clock(text::trimmed(t)) {
+            Column::Civil(x) => match text::clock(text::trim(t)) {
                 Some(v) => x.push(v),
                 None => return false,
             },
@@ -1213,7 +1213,7 @@ impl<'s> Reading<'s> {
             spec,
             zone,
             clocked: false,
-            limits_read: spec.limits_read(),
+            limits_read: spec.effective_limits(),
             na_quoted: options.na_quoted,
             cells: Column::new(&spec.kind),
             levels,
@@ -1253,7 +1253,7 @@ impl<'s> Reading<'s> {
 
     /// The column whose kind the samples decided: `sampled` cells, of which `fits`
     /// fit it.
-    fn decided(&mut self, sampled: u64, fits: u64, identifiers: bool) {
+    fn set_decided(&mut self, sampled: u64, fits: u64, identifiers: bool) {
         self.decided = Some((sampled, fits, identifiers));
         self.smart = !matches!(self.spec.kind, Kind::Infer | Kind::Text);
     }
@@ -1316,7 +1316,7 @@ impl<'s> Reading<'s> {
     }
 
     /// Whether a stored cell is missing: a null, or the text of a missing code.
-    fn stored_missing(&self, s: &Stored<'_>) -> bool {
+    fn is_stored_missing(&self, s: &Stored<'_>) -> bool {
         match s {
             Stored::Missing => true,
             Stored::Text { text, quoted } => self.missing(text, *quoted),
@@ -1375,13 +1375,13 @@ impl<'s> Reading<'s> {
             {
                 return true;
             }
-            if !self.limited(t, row) {
+            if !self.limit_cell(t, row) {
                 self.cells.push_missing();
                 self.unreadable(t, row, limit);
             }
             return false;
         }
-        self.inferred(t);
+        self.inferred_cell(t);
         true
     }
 
@@ -1399,7 +1399,7 @@ impl<'s> Reading<'s> {
             self.fits += 1;
             return true;
         }
-        let s = text::trimmed(t);
+        let s = text::trim(t);
         if matches!(self.cells, Column::Integer(_)) && text::double(s, false).is_some() {
             self.widen_to_double();
             self.cells
@@ -1410,7 +1410,7 @@ impl<'s> Reading<'s> {
         let numbers = matches!(self.cells, Column::Integer(_) | Column::Double(_));
         if numbers && text::limit(s).is_some() {
             self.fits += 1;
-            if self.limited(t, row) {
+            if self.limit_cell(t, row) {
                 return false;
             }
         } else if numbers && text::marks_identifier(s) {
@@ -1431,11 +1431,11 @@ impl<'s> Reading<'s> {
     /// Reads a limit in a column of numbers as its number times its side's factor;
     /// `false` where the text is no limit, its side has no factor, or its value is
     /// no integer of a declared integer column.
-    fn limited(&mut self, t: &str, row: u64) -> bool {
+    fn limit_cell(&mut self, t: &str, row: u64) -> bool {
         if !matches!(self.cells, Column::Integer(_) | Column::Double(_)) {
             return false;
         }
-        let Some((side, v)) = text::limit(text::trimmed(t)) else {
+        let Some((side, v)) = text::limit(text::trim(t)) else {
             return false;
         };
         let factor = match side {
@@ -1485,7 +1485,7 @@ impl<'s> Reading<'s> {
 
     /// Reads a stored cell. A typed value that is not of the column's kind exactly is
     /// read by its text, as `recode` names it, or does not read.
-    fn stored(&mut self, s: &Stored<'_>, row: u64, limit: usize) {
+    fn stored_cell(&mut self, s: &Stored<'_>, row: u64, limit: usize) {
         match s {
             Stored::Missing => {
                 self.cells.push_missing();
@@ -1494,7 +1494,7 @@ impl<'s> Reading<'s> {
             Stored::Text { text, quoted } => return self.text_cell(text, *quoted, row, limit),
             _ => {}
         }
-        if self.stored_missing(s) {
+        if self.is_stored_missing(s) {
             let t = s.text().unwrap_or_default();
             if let Some(code) = self.missing_code(&t, false) {
                 let c = &mut self.codes[code];
@@ -1539,7 +1539,7 @@ impl<'s> Reading<'s> {
         self.typed = true;
         let mut seen: Option<Seen> = None;
         for s in cells {
-            if self.stored_missing(&s) {
+            if self.is_stored_missing(&s) {
                 continue;
             }
             let now = match &s {
@@ -1582,7 +1582,7 @@ impl<'s> Reading<'s> {
 
     /// Reads a cell of a column whose kind is inferred: the first kind of those in
     /// order that the cells read so far have, too.
-    fn inferred(&mut self, t: &str) {
+    fn inferred_cell(&mut self, t: &str) {
         while !self
             .cells
             .push(t, false, &self.levels, self.zone, &mut self.clocked)
@@ -1593,7 +1593,7 @@ impl<'s> Reading<'s> {
             if self.seen {
                 // The doubles are the integers that were read.
                 if let (Column::Integer(x), Column::Double(d)) = (&self.cells, &mut wider)
-                    && text::double(text::trimmed(t), false).is_some()
+                    && text::double(text::trim(t), false).is_some()
                 {
                     d.extend(x.iter().map(|&v| match v {
                         MISSING_INTEGER => missing_double(),
@@ -1869,7 +1869,7 @@ fn categorical(cells: &mut Column, limits: Categoricals) -> Option<Vec<String>> 
             let mut n = 0;
             for t in (0..x.len()).filter_map(|i| x.get(i)) {
                 n += 1;
-                if seen.len() > limits.text || text::marks_identifier(text::trimmed(t)) {
+                if seen.len() > limits.text || text::marks_identifier(text::trim(t)) {
                     return None;
                 }
                 seen.entry(t).or_insert(());
@@ -1936,7 +1936,7 @@ pub fn read_stored<'c, I>(
 where
     I: Iterator<Item = Stored<'c>>,
 {
-    if let Some(r) = refused(specs) {
+    if let Some(r) = first_refusal(specs) {
         return Read {
             refused: Some(r),
             ..Read::default()
@@ -1944,7 +1944,7 @@ where
     }
     // A column of `"smart"` whose stored cells are texts has the kind that samples
     // of them decide; one of another stored type keeps its kind.
-    let places = smart::stored_places(rows, options.every_cell);
+    let places = smart::sample_places(rows, options.every_cell);
     let mut decisions: Vec<Option<(Kind, u64, u64, bool)>> = vec![None; specs.len()];
     for (k, spec) in specs.iter().enumerate() {
         if spec.kind != Kind::Smart {
@@ -1967,7 +1967,7 @@ where
         decisions[k] = Some((kind, d.sampled, fits, d.marked));
     }
     let specs = decided_specs(specs, &decisions);
-    if let Some(r) = decided_refused(&specs, &decisions, |k| empty(k) != Kind::Text) {
+    if let Some(r) = decision_refusal(&specs, &decisions, |k| empty(k) != Kind::Text) {
         return Read {
             refused: Some(r),
             ..Read::default()
@@ -1977,7 +1977,7 @@ where
     let mut inferred_texts = Vec::new();
     for (k, c) in columns.iter_mut().enumerate() {
         if let Some((_, sampled, fits, marked)) = decisions[k] {
-            c.decided(sampled, fits, marked);
+            c.set_decided(sampled, fits, marked);
         }
         // A column that no type declares keeps a stored kind other than text.
         c.kept = !specs[k].declared && empty(k) != Kind::Text;
@@ -1991,7 +1991,7 @@ where
             let mut pass = |c: &mut Reading<'_>| {
                 for (row, s) in cells(k).enumerate() {
                     progress::tick();
-                    c.stored(&s, row as u64, options.limit);
+                    c.stored_cell(&s, row as u64, options.limit);
                     if !c.active {
                         break;
                     }
@@ -2010,14 +2010,14 @@ where
         c.infer(cells(k), &empty(k));
         for (row, s) in cells(k).enumerate() {
             progress::tick();
-            c.stored(&s, row as u64, options.limit);
+            c.stored_cell(&s, row as u64, options.limit);
         }
         if c.smart_fails() {
             c.restart_as_text();
             c.smart_again = true;
             for (row, s) in cells(k).enumerate() {
                 progress::tick();
-                c.stored(&s, row as u64, options.limit);
+                c.stored_cell(&s, row as u64, options.limit);
             }
         }
     }
@@ -2073,7 +2073,7 @@ impl Csv<'_> {
     pub fn read(&self, specs: &[ColumnSpec], options: &ReadOptions) -> Result<Read, Malformed> {
         assert_eq!(specs.len(), self.header().len(), "one column for each name");
         let mut out = Read::default();
-        if let Some(r) = refused(specs) {
+        if let Some(r) = first_refusal(specs) {
             out.refused = Some(r);
             return Ok(out);
         }
@@ -2090,7 +2090,7 @@ impl Csv<'_> {
             }
         }
         let specs = decided_specs(specs, &decisions);
-        if let Some(r) = decided_refused(&specs, &decisions, |_| false) {
+        if let Some(r) = decision_refusal(&specs, &decisions, |_| false) {
             out.refused = Some(r);
             return Ok(out);
         }
@@ -2098,7 +2098,7 @@ impl Csv<'_> {
             specs.iter().map(|s| Reading::new(s, options)).collect();
         for (c, d) in columns.iter_mut().zip(&decisions) {
             if let Some((_, sampled, fits, marked)) = d {
-                c.decided(*sampled, *fits, *marked);
+                c.set_decided(*sampled, *fits, *marked);
             }
         }
         self.pass(&mut columns, options.limit, &mut out)?;

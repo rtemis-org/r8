@@ -383,7 +383,7 @@ impl Writer<'_> {
                 c.field().name.to_string(),
                 self.column(c.field(), c.unique()),
             );
-            if c.required() {
+            if c.is_required() {
                 required.push(Value::from(c.field().name.as_str()));
             }
         }
@@ -464,7 +464,7 @@ impl Writer<'_> {
             }
             return s;
         }
-        self.named(t, &[(member, named)])
+        self.named_type(t, &[(member, named)])
     }
 
     fn define(&mut self, q: &QualifiedName) {
@@ -473,12 +473,12 @@ impl Writer<'_> {
             return;
         }
         self.defs.insert(key.clone(), Value::Null);
-        let schema = self.named(q, &[]);
+        let schema = self.named_type(q, &[]);
         self.defs.insert(key, schema);
     }
 
     /// The schema of a named type, with `extra` members admitted on a struct.
-    fn named(&mut self, q: &QualifiedName, extra: &[(&str, Value)]) -> Value {
+    fn named_type(&mut self, q: &QualifiedName, extra: &[(&str, Value)]) -> Value {
         match self.lookup.find(q).cloned() {
             None => json!({"x-r8": {"unknown_type": q.to_string()}}),
             Some(TypeDef::Struct(s)) => {
@@ -589,7 +589,7 @@ pub fn json_schema_with(ty: &QualifiedName, lookup: &dyn TypeLookup, closed: boo
         ("$ir", json!({"type": "array", "items": {"type": "object"}})),
     ];
     let root = match lookup.find(ty) {
-        Some(TypeDef::Struct(_) | TypeDef::Table(_)) => w.named(ty, &envelope),
+        Some(TypeDef::Struct(_) | TypeDef::Table(_)) => w.named_type(ty, &envelope),
         _ => {
             w.define(ty);
             reference(ty)

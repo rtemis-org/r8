@@ -109,7 +109,7 @@ impl Place {
         format!(
             "in {lang}, with the {} of {} in {other_lang}",
             if others.len() == 1 { "body" } else { "bodies" },
-            listed(&others)
+            crate::problem::name_series(others.iter().copied(), "and")
         )
     }
 }
@@ -129,14 +129,14 @@ pub struct Size {
 
 /// The text of the start of a long map of `label`:
 /// `r8map(): pkgr::f over 10 columns and 100,000 groups, 1,000,000 calls, in Rust`.
-pub fn map_started(label: &str, size: &Size, place: &Place, host: &str) -> String {
-    started("R8::map", label, size, place, host)
+pub fn map_start_text(label: &str, size: &Size, place: &Place, host: &str) -> String {
+    start_text("R8::map", label, size, place, host)
 }
 
 /// The text of the start of the work of `function`, a qualified name, as
-/// [`map_started`] writes it for `R8::map`, which the host names
+/// [`map_start_text`] writes it for `R8::map`, which the host names
 /// ([`crate::problem::function_as`]).
-pub(crate) fn started(
+pub(crate) fn start_text(
     function: &str,
     label: &str,
     size: &Size,
@@ -147,11 +147,11 @@ pub(crate) fn started(
     match (size.columns, size.groups, size.items) {
         (Some(c), Some(g), _) => parts.push(format!(
             "{} and {}",
-            counted(c, "column", "columns"),
-            counted(g, "group", "groups")
+            pluralize(c, "column", "columns"),
+            pluralize(g, "group", "groups")
         )),
-        (Some(c), None, _) => parts.push(counted(c, "column", "columns")),
-        (None, _, Some(i)) => parts.push(counted(i, "item", "items")),
+        (Some(c), None, _) => parts.push(pluralize(c, "column", "columns")),
+        (None, _, Some(i)) => parts.push(pluralize(i, "item", "items")),
         _ => {}
     }
     let over = if parts.is_empty() {
@@ -161,7 +161,7 @@ pub(crate) fn started(
     };
     let calls = size
         .calls
-        .map(|n| format!(", {}", counted(n, "call", "calls")))
+        .map(|n| format!(", {}", pluralize(n, "call", "calls")))
         .unwrap_or_default();
     format!(
         "{}(): {label}{over}{calls}, {}",
@@ -173,13 +173,13 @@ pub(crate) fn started(
 /// The text of the end of a long map: its wall time, the CPU time of the
 /// process, the threads that its work may use, and where it ran:
 /// `r8map(): completed in 3.3 s, CPU 3.2 s of 1 thread, in Rust`.
-pub fn map_ended(wall: f64, cpu: f64, threads: u64, place: &Place, host: &str) -> String {
+pub fn map_end_text(wall: f64, cpu: f64, threads: u64, place: &Place, host: &str) -> String {
     format!(
         "{}(): completed in {} s, CPU {} s of {}, {}",
         crate::problem::function_as("R8::map", host),
         seconds(wall),
         seconds(cpu),
-        counted(threads, "thread", "threads"),
+        pluralize(threads, "thread", "threads"),
         place.text(host)
     )
 }
@@ -190,7 +190,7 @@ pub fn map_ended(wall: f64, cpu: f64, threads: u64, place: &Place, host: &str) -
 /// where the expression ran a table function of R8:
 /// `r8bench(): 3.3 s, CPU 3.2 s (1.0 of 4 threads), memory peak 1.2 GiB, in Rust`.
 /// A time under 1 s is in milliseconds. `host` names the host's language.
-pub fn bench_ended(
+pub fn bench_result_text(
     wall: f64,
     cpu: f64,
     threads: u64,
@@ -213,7 +213,7 @@ pub fn bench_ended(
         crate::problem::function_as("R8::bench", host),
         duration(wall),
         duration(cpu),
-        counted(threads, "thread", "threads"),
+        pluralize(threads, "thread", "threads"),
     )
 }
 
@@ -250,12 +250,25 @@ pub fn line(timestamp: &str, text: &str, caller: Option<&str>, host: &str) -> St
 }
 
 /// `n` with its noun, the digits grouped by thousands: `1,000,000 calls`.
-pub fn counted(n: u64, one: &str, many: &str) -> String {
-    format!("{} {}", grouped(n), if n == 1 { one } else { many })
+pub fn pluralize(n: u64, one: &str, many: &str) -> String {
+    format!("{} {}", group_digits(n), if n == 1 { one } else { many })
+}
+
+/// The text `t` as a message shows it: `t`, or, where it has more than `at`
+/// characters, its first `at - 3` characters and `...`.
+pub fn cut_text(t: &str, at: usize) -> String {
+    if t.chars().count() > at {
+        t.chars()
+            .take(at.saturating_sub(3))
+            .chain("...".chars())
+            .collect()
+    } else {
+        t.to_string()
+    }
 }
 
 /// The digits of `n` in groups of three, separated by commas.
-pub fn grouped(n: u64) -> String {
+pub fn group_digits(n: u64) -> String {
     let digits = n.to_string();
     let mut out = String::with_capacity(digits.len() + digits.len() / 3);
     for (i, c) in digits.chars().enumerate() {
@@ -272,7 +285,7 @@ pub fn grouped(n: u64) -> String {
 pub fn size_text(bytes: u64) -> String {
     let x = bytes as f64;
     if bytes < 1000 {
-        counted(bytes, "byte", "bytes")
+        pluralize(bytes, "byte", "bytes")
     } else if x < 1e6 {
         format!("{:.1} kB", x / 1e3)
     } else if x < 1e9 {
@@ -309,17 +322,6 @@ pub fn duration(x: f64) -> String {
         format!("{ms:.1} ms")
     } else {
         format!("{ms:.0} ms")
-    }
-}
-
-/// `` `a` ``, `` `a` and `b` ``, or `` `a`, `b`, and `c` ``.
-fn listed(names: &[&str]) -> String {
-    let q: Vec<String> = names.iter().map(|n| format!("`{n}`")).collect();
-    match q.len() {
-        0 => String::new(),
-        1 => q[0].clone(),
-        2 => format!("{} and {}", q[0], q[1]),
-        n => format!("{}, and {}", q[..n - 1].join(", "), q[n - 1]),
     }
 }
 
@@ -365,11 +367,11 @@ mod tests {
             ..Size::default()
         };
         assert_eq!(
-            map_started("pkgr::spread", &size, &p, "R"),
+            map_start_text("pkgr::spread", &size, &p, "R"),
             "r8map(): pkgr::spread over 10 columns and 100,000 groups, 1,000,000 calls, in Rust"
         );
         assert_eq!(
-            map_ended(3.31, 3.2, 1, &p, "R"),
+            map_end_text(3.31, 3.2, 1, &p, "R"),
             "r8map(): completed in 3.3 s, CPU 3.2 s of 1 thread, in Rust"
         );
         assert_eq!(
@@ -382,11 +384,11 @@ mod tests {
             "2026-11-27 10:04:12 r8map(): completed [r8map]"
         );
         assert_eq!(
-            bench_ended(3.31, 3.2, 4, Some(1_300_000_000), Some(Engine::Both), "R"),
+            bench_result_text(3.31, 3.2, 4, Some(1_300_000_000), Some(Engine::Both), "R"),
             "r8bench(): 3.3 s, CPU 3.2 s (1.0 of 4 threads), memory peak 1.2 GiB, in Rust and R"
         );
         assert_eq!(
-            bench_ended(0.05, 0.0, 1, None, None, "R"),
+            bench_result_text(0.05, 0.0, 1, None, None, "R"),
             "r8bench(): 50 ms, CPU 0.00 ms (0.0 of 1 thread)"
         );
         assert_eq!(duration(0.000_514), "0.51 ms");
@@ -397,6 +399,6 @@ mod tests {
         assert_eq!(bytes(12 << 20), "12 MiB");
         assert_eq!(seconds(0.254), "0.25");
         assert_eq!(seconds(12.4), "12");
-        assert_eq!(grouped(999), "999");
+        assert_eq!(group_digits(999), "999");
     }
 }

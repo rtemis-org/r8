@@ -185,7 +185,7 @@ generic_formals <- function(f) {
 check_method_formals <- function(fn, gen_args, label) {
   if (!is.function(fn)) {
     r8_fail(
-      "check_method_formals_method_of_method_function",
+      "method_not_function",
       label = label
     )
   }
@@ -194,7 +194,7 @@ check_method_formals <- function(fn, gen_args, label) {
   for (a in own) {
     if (is.call(fmls[[a]]) && calls_arg(fmls[[a]], environment(fn))) {
       r8_fail(
-        "check_method_formals_method_of_method_declares_with",
+        "method_param_typed",
         label = label,
         a = a
       )
@@ -326,7 +326,7 @@ generic <- function(
   base <- if (replacement) substr(name, 1L, nchar(name) - 2L) else name
   if (!is_name(base)) {
     r8_fail(
-      "generic_generic_s_name",
+      "generic_name_invalid",
       base = base
     )
   }
@@ -337,13 +337,13 @@ generic <- function(
       (length(args) < 2L || !identical(args[[length(args)]], "value"))
   ) {
     r8_fail(
-      "generic_replacement_generic_takes",
+      "replacement_generic_params",
       name = name
     )
   }
   if (name %in% names(RESERVED_METHODS)[!nzchar(RESERVED_METHODS)]) {
     r8_fail(
-      "generic_reserved_for_and",
+      "generic_name_reserved",
       name = name
     )
   }
@@ -355,14 +355,14 @@ generic <- function(
   if (!is.null(existing)) {
     if (!is.null(s3_generic_info(existing[["fn"]]))) {
       r8_fail(
-        "generic_of_package",
+        "generic_exists",
         name = name,
         package = existing[["package"]],
         formals = generic_formals(existing[["fn"]])
       )
     }
     r8_fail(
-      "generic_function_name_generic",
+      "generic_name_taken",
       name = name,
       package = existing[["package"]]
     )
@@ -386,7 +386,7 @@ generic <- function(
   g <- make_generic(
     qname,
     name,
-    stored_defaults(p),
+    with_stored_defaults(p),
     dispatch,
     method[["return_type"]],
     rules = length(method[["rules"]]) > 0L
@@ -442,7 +442,7 @@ check_generic_trait <- function(qname, method) {
   other <- ir[["methods"]][[1L]][["name"]]
   if (!identical(other, method)) {
     r8_fail(
-      "check_generic_trait_generics",
+      "generic_trait_taken",
       method = method,
       other = other,
       qname = qname
@@ -471,7 +471,7 @@ check_generic_trait <- function(qname, method) {
 classify_generic <- function(g, type_label = "Type") {
   if (!is.function(g)) {
     r8_fail(
-      "classify_generic_implement_takes_generic",
+      "implement_generic_invalid",
       type_label = type_label
     )
   }
@@ -544,14 +544,14 @@ classify_generic <- function(g, type_label = "Type") {
   for (r in refused) {
     if (any(vapply(r[["fns"]], identical, logical(1), g))) {
       r8_fail(
-        "classify_generic_implement_does_not",
+        "implement_generic_refused",
         reason = r[["reason"]]
       )
     }
   }
   if (is_s4_generic(g)) {
     r8_fail(
-      "classify_generic",
+      "implement_generic_s4",
       fact = g@generic
     )
   }
@@ -566,17 +566,17 @@ classify_generic <- function(g, type_label = "Type") {
   }
   if (identical(g, r8convert) || identical(g, r8converter)) {
     r8_fail(
-      "classify_generic_conversion_is_method",
+      "implement_generic_convert",
       type_label = type_label
     )
   }
   if (identical(g, base::nrow) || identical(g, base::ncol)) {
     r8_fail(
-      "classify_generic_nrow_and_ncol",
+      "implement_follows_dim",
       type_label = type_label
     )
   }
-  r8_fail("classify_generic_this_function_is")
+  r8_fail("implement_not_generic")
 } # /R8::classify_generic
 
 
@@ -670,7 +670,7 @@ classify_generic <- function(g, type_label = "Type") {
   }
   if (inherits(generic, "r8_converter")) {
     if (length(types) != 1L) {
-      r8_fail("implement_converter_s_method")
+      r8_fail("converter_source_count")
     }
     declare_conversion(generic, types[[1L]], value, env)
     return(generic)
@@ -680,11 +680,11 @@ classify_generic <- function(g, type_label = "Type") {
     position_of(NULL)
   }
   if (single && !is_position(types[[1L]])) {
-    r8_fail("implement_type_is_r8")
+    r8_fail("implement_type_invalid")
   }
   host <- single && !inherits(types[[1L]], "r8_type")
   if (!single && !inherits(generic, "r8_generic")) {
-    r8_fail("implement_method_of_this")
+    r8_fail("s3_method_types")
   }
   type <- if (single) types[[1L]] else types
   bare <- if (single && !host) {
@@ -754,7 +754,7 @@ declare_s3_method <- function(target, type, fn, env) {
   claim_namespace(namespace, declaring_package(env))
   if (!identical(namespace, sub("::.*", "", type_name))) {
     r8_fail(
-      "declare_s3_method_method_of",
+      "s3_method_orphan",
       package = target[["package"]],
       name = target[["name"]],
       type_name = type_name,
@@ -863,7 +863,7 @@ r8method <- function(...) {
       (!is.null(names(types)) && nzchar(names(types)[[1L]])) ||
       !is.function(types[[1L]])
   ) {
-    r8_fail("r8method_r8method_takes_generic")
+    r8_fail("r8method_generic_invalid")
   }
   generic <- types[[1L]]
   types <- types[-1L]
@@ -891,7 +891,7 @@ r8method <- function(...) {
     fn <- .r8_impls[[key]]
     if (is.null(fn)) {
       r8_fail(
-        "generic_no_method",
+        "generic_method_missing",
         method = attr(generic, "r8_method"),
         positions = positions
       )
@@ -905,11 +905,7 @@ r8method <- function(...) {
     target <- attr(converter_target(generic), "r8_name")
     fn <- .r8_impls[[paste("R8::From", source, target, sep = "|")]]
     if (is.null(fn)) {
-      r8_fail(
-        "r8method_has_no_conversion",
-        target = target,
-        source = source
-      )
+      r8_fail("from_impl_missing", target = target, sources = source)
     }
     attr(fn, "r8_provider") <- NULL
     return(fn)
@@ -937,8 +933,13 @@ r8method <- function(...) {
   fn <- .r8_impls[[key]]
   if (is.null(fn)) {
     r8_fail(
-      "r8method_has_no_method",
-      type_name = type_name
+      "generic_method_missing",
+      method = if (identical(target[["kind"]], "s3")) {
+        target[["name"]]
+      } else {
+        target[["method"]]
+      },
+      positions = type_name
     )
   }
   attr(fn, "r8_provider") <- NULL

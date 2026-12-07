@@ -110,14 +110,14 @@ other_variant <- function(x, variant) {
       # session that has not loaded its package; without one, names alone.
       carried <- r8_value_variants(x)
       if (!is.null(carried) && !variant %in% carried) {
-        unknown_variant(variant, qname, carried)
+        unknown_variant_abort(variant, qname, carried)
       }
       return(FALSE)
     }
     declared <- enum_variants(qname, r8_type_ir(qname))
   }
   if (!variant %in% names(declared)) {
-    unknown_variant(variant, qname)
+    unknown_variant_abort(variant, qname)
   }
   FALSE
 } # /R8::other_variant
@@ -138,7 +138,7 @@ variant_abort <- function(x, ...) {
 } # /R8::variant_abort
 
 
-# %% unknown_variant ----
+# %% unknown_variant_abort ----
 #' Signal that an enum declares no variant of a name
 #'
 #' @param name Character: The name.
@@ -150,7 +150,7 @@ variant_abort <- function(x, ...) {
 #'
 #' @keywords internal
 #' @noRd
-unknown_variant <- function(name, qname, variants = NULL) {
+unknown_variant_abort <- function(name, qname, variants = NULL) {
   variants <- variants %||%
     vapply(
       r8_type_ir(qname)[["variants"]],
@@ -165,4 +165,4 @@ unknown_variant <- function(name, qname, variants = NULL) {
     variants = variants,
     received = name
   )
-} # /R8::unknown_variant
+} # /R8::unknown_variant_abort

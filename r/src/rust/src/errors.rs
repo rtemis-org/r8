@@ -17,7 +17,7 @@
 //! `{why_not_name:fact}` the reason that the fact is not an R8 name,
 //! `" (<reason>)"`, or nothing for a name. A message whose words depend on its
 //! facts, such as a count and its plural, is a function of the facts
-//! ([`worded`]).
+//! ([`wording`]).
 //!
 //! spec: R8/class-system#declaring-types-in-r
 
@@ -152,23 +152,21 @@ impl Facts<'_> {
         fact_text(self.key, name, self.get(name)?)
     }
 
-    /// The text of the fact `name`, `None` where R does not give it or gives
-    /// `NULL`.
-    fn named(&self, name: &str) -> Result<Option<String>> {
+    /// The text of the fact `name`; `None` where R does not give it, or gives
+    /// `NULL`, `NA`, or `""`.
+    fn optional_text(&self, name: &str) -> Result<Option<String>> {
         let given = self
             .list
             .as_list()
             .is_some_and(|l| l.iter().any(|(n, _)| n == name));
-        if given { self.opt(name) } else { Ok(None) }
-    }
-
-    /// The text of the fact `name`, `None` where it is `NULL`.
-    fn opt(&self, name: &str) -> Result<Option<String>> {
-        let x = self.get(name)?;
-        if crate::rview::is_null(x) {
+        if !given {
             return Ok(None);
         }
-        self.text(name).map(Some)
+        let x = self.get(name)?;
+        if xlen(x) == 0 || (sexptype(x) == SEXPTYPE::STRSXP && string_elt(x, 0).is_none()) {
+            return Ok(None);
+        }
+        Ok(Some(self.text(name)?).filter(|t| !t.is_empty()))
     }
 
     /// The numbers of the fact `name`, each with its text as R's `paste()`
@@ -199,15 +197,6 @@ impl Facts<'_> {
         Ok(sexptype(x) == SEXPTYPE::LGLSXP
             && xlen(x) == 1
             && unsafe { *extendr_ffi::LOGICAL(x) } == 1)
-    }
-
-    /// The text of the fact `name`, `None` for `NULL`, `NA`, or `""`.
-    fn given(&self, name: &str) -> Result<Option<String>> {
-        let x = self.get(name)?;
-        if xlen(x) == 0 || (sexptype(x) == SEXPTYPE::STRSXP && string_elt(x, 0).is_none()) {
-            return Ok(None);
-        }
-        Ok(Some(self.text(name)?).filter(|t| !t.is_empty()))
     }
 
     /// The strings of the fact `name`.
@@ -291,7 +280,7 @@ fn fill(t: &str, facts: &Facts) -> Result<String> {
                             .collect();
                         out.push_str(&quoted.join(", "));
                     }
-                    Some(("ticked", name)) => out.push_str(&ticked(&facts.strings(name)?)),
+                    Some(("ticked", name)) => out.push_str(&in_backticks(&facts.strings(name)?)),
                     Some(("lines", name)) => out.push_str(&facts.strings(name)?.join("\n")),
                     Some(("items", name)) => out.push_str(&items(&facts.strings(name)?)),
                     Some(("short", name)) => {
@@ -323,7 +312,7 @@ fn fill(t: &str, facts: &Facts) -> Result<String> {
 
 /// Strings each in backticks, separated by `", "`, as R's `paste0("`", x, "`",
 /// collapse = ", ")` writes them: a pair of backticks for none.
-fn ticked(x: &[String]) -> String {
+fn in_backticks(x: &[String]) -> String {
     if x.is_empty() {
         return "``".to_string();
     }
@@ -405,7 +394,7 @@ fn variable_name(message: &str) -> Option<&str> {
 }
 
 /// The messages whose words depend on their facts beyond a template.
-fn worded(key: &str, f: &Facts) -> Result<Option<String>> {
+fn wording(key: &str, f: &Facts) -> Result<Option<String>> {
     Ok(Some(match key {
         // Warnings, which R raises with `r8_warn()`.
         "warn_package_leaves_stale" => {
@@ -478,44 +467,22 @@ fn worded(key: &str, f: &Facts) -> Result<Option<String>> {
             )
         }
         // A refusal of the binding as a sentence.
-        "impl_targets" => {
-            let dispatch = f.strings("dispatch")?;
-            let letters = ["A", "B", "C"];
-            let example: Vec<String> = dispatch
-                .iter()
-                .zip(letters)
-                .map(|(d, l)| format!("{d} = {l}"))
-                .collect();
-            let lead = if f.text("given")? == "target" {
-                "`target` is the type of a trait of one dispatched argument"
-            } else {
-                "`targets` is a named list of types"
-            };
-            format!(
-                "{lead}; `{}` dispatches on `{}`: impl({}, targets = list({}), methods = ...) names a type for each dispatched argument that the impl specializes.",
+        "impl_target_for_several" => impl_targets_text(
+            "`target` is the type of a trait of one dispatched argument",
+            f,
+        )?,
+        "impl_targets_invalid" => impl_targets_text("`targets` is a named list of types", f)?,
+        "impl_targets_for_one" => {
+            let lead = format!(
+                "`targets` names the types of several dispatched arguments; `{}` dispatches on `{}` alone",
                 f.text("name")?,
-                dispatch.join("` and `"),
-                f.text("name")?.rsplit("::").next().unwrap_or_default(),
-                example.join(", ")
-            )
+                f.text("dispatch")?
+            );
+            impl_target_text(&lead, f)?
         }
-        "impl_target" => {
-            let name = f.text("name")?;
-            let lead = if f.text("given")? == "targets" {
-                format!(
-                    "`targets` names the types of several dispatched arguments; `{name}` dispatches on `{}` alone",
-                    f.text("dispatch")?
-                )
-            } else {
-                "`target` is one R8 type object or a class".to_string()
-            };
-            format!(
-                "{lead}: impl({}, target = Type, methods = ...) implements it for `Type`.",
-                name.rsplit("::").next().unwrap_or_default()
-            )
-        }
+        "impl_target_invalid" => impl_target_text("`target` is one R8 type object or a class", f)?,
         "update_refused" => format!("Cannot update the value: {}.", f.text("message")?),
-        "dispatched_position_kind" => {
+        "dispatched_position_base_class" => {
             let class = f.text("class")?;
             let write = match class.as_str() {
                 "numeric" => {
@@ -541,7 +508,7 @@ fn worded(key: &str, f: &Facts) -> Result<Option<String>> {
         "codec_missing" => format!(
             "`{}` is a Rust-stored type, whose values the codec in a package's compiled exports builds; no codec of it is registered.{}",
             f.text("qname")?,
-            f.given("package")?
+            f.optional_text("package")?
                 .map(|p| format!(" Loading '{p}' registers it (its .onLoad() calls r8register())."))
                 .unwrap_or_default()
         ),
@@ -564,12 +531,13 @@ fn worded(key: &str, f: &Facts) -> Result<Option<String>> {
             }
         ),
         "method_other_system" => {
-            let package = f.opt("package")?;
+            let package = f.optional_text("package")?;
             format!(
                 "A method on a class of another class system is declared for an R8 generic or trait; a method of `{}{}{}` for a class R8 did not declare belongs to the package of the generic or of the class.",
                 package.clone().unwrap_or_default(),
                 if package.is_some() { "::" } else { "" },
-                f.opt("name")?.unwrap_or_else(|| "this generic".to_string())
+                f.optional_text("name")?
+                    .unwrap_or_else(|| "this generic".to_string())
             )
         }
         "method_default" => {
@@ -591,16 +559,16 @@ fn worded(key: &str, f: &Facts) -> Result<Option<String>> {
         "method_name_reserved" => format!(
             "The method name `{}` is reserved for R8{}.",
             f.text("reserved")?,
-            f.given("how")?
+            f.optional_text("how")?
                 .map(|h| format!("; a type defines it with {h}"))
                 .unwrap_or_default()
         ),
-        "mapped_generic" => {
+        "s3_method_typed" => {
             let method = f.text("method")?;
             format!(
-                "Method `{method}` is an S3 method of `{}::{method}`, whose own arguments and whose methods' own defaults apply; {} [mapped_generic].",
+                "Method `{method}` is an S3 method of `{}::{method}`, whose own arguments and whose methods' own defaults apply; {} [s3_method_typed].",
                 f.text("package")?,
-                match f.opt("param")? {
+                match f.optional_text("param")? {
                     None => "it declares no return type".to_string(),
                     Some(p) => format!(
                         "its parameter `{p}` takes no {}",
@@ -621,26 +589,23 @@ fn worded(key: &str, f: &Facts) -> Result<Option<String>> {
             let (class, m) = (f.text("class_name")?, f.text("method")?);
             format!(
                 "`{class}` has a method of `{m}`{}; the impl of `{}` for `{class}` omits `{m}` and takes that method, since registering another would replace it for every caller [host_method_exists].",
-                f.opt("package")?
+                f.optional_text("package")?
                     .map(|p| format!(" in '{p}'"))
                     .unwrap_or_default(),
                 f.text("trait_name")?
             )
         }
-        "dispatch_names" => {
-            let dispatch = ticked(&f.strings("dispatch")?);
-            let bad = f.strings("bad")?;
-            format!(
-                "`{}` dispatches on {}{}.",
-                f.text("label")?,
-                dispatch,
-                if bad.is_empty() {
-                    "; each is named at most once".to_string()
-                } else {
-                    format!("; `{}` is not one of them", bad.join("`, `"))
-                }
-            )
-        }
+        "impl_argument_twice" => format!(
+            "`{}` dispatches on {}; each is named at most once.",
+            f.text("label")?,
+            in_backticks(&f.strings("dispatch")?)
+        ),
+        "impl_argument_not_dispatched" => format!(
+            "`{}` dispatches on {}; `{}` is not one of them.",
+            f.text("label")?,
+            in_backticks(&f.strings("dispatch")?),
+            f.strings("bad")?.join("`, `")
+        ),
         "dispatch_ambiguous" => {
             let types: Vec<String> = f
                 .strings_na("types")?
@@ -676,7 +641,7 @@ fn worded(key: &str, f: &Facts) -> Result<Option<String>> {
                 }
             )
         }
-        "summarize_dots_calc" => {
+        "calc_after_aggregates" => {
             let name = f.text("name")?;
             if name.is_empty() {
                 "A calc() follows the list `aggregates`: move it inside the list, as list(calc(n()), calc(mean(sbp))) or calcs(n(), mean(sbp)).".to_string()
@@ -686,7 +651,7 @@ fn worded(key: &str, f: &Facts) -> Result<Option<String>> {
                 )
             }
         }
-        "storage_same" => format!(
+        "storage_differs" => format!(
             "`{}` and its parent `{}` are both Rust-stored or both R-stored; set `storage = \"{}\"`.",
             f.text("name")?,
             f.text("parent")?,
@@ -694,11 +659,11 @@ fn worded(key: &str, f: &Facts) -> Result<Option<String>> {
         ),
         "declaration_failed" => declaration_failed(f)?,
         "impl_signatures_differ" => format!(
-            "The compiled impls of package '{}' do not have the signatures that their traits declare:\n{}\nThe Rust method or the declaration of its trait changes [impl_signature].",
+            "The compiled impls of package '{}' do not have the signatures that their traits declare:\n{}\nThe Rust method or the declaration of its trait changes.",
             f.text("pkg")?,
             signature_lines(f)?.join("\n")
         ),
-        "params_unnamed" => {
+        "params_argument_unnamed" => {
             let expr = f.text("expr")?;
             format!(
                 "Argument {} of params(), `{expr}`, has no name; a parameter with a type or a default is named, such as {}.",
@@ -710,7 +675,7 @@ fn worded(key: &str, f: &Facts) -> Result<Option<String>> {
                 }
             )
         }
-        "return_type_kind" => format!(
+        "return_type_invalid" => format!(
             "A return type is a field type, such as type_double(), type_subtype(), type_dyn(), or host_class(), an R8 type{}.",
             if f.flag("self")? {
                 ", or \"Self\", the type of the first dispatched argument"
@@ -718,7 +683,7 @@ fn worded(key: &str, f: &Facts) -> Result<Option<String>> {
                 ""
             }
         ),
-        "params_form" => {
+        "params_invalid" => {
             let names = f.strings("names")?;
             format!(
                 "{}() takes its parameters as params(){}.",
@@ -759,7 +724,7 @@ fn worded(key: &str, f: &Facts) -> Result<Option<String>> {
         }
         "impl_trait_unregistered" => {
             let namespace = f.text("namespace")?;
-            let why = match (f.given("owner")?, f.opt("provider")?) {
+            let why = match (f.optional_text("owner")?, f.optional_text("provider")?) {
                 (Some(owner), _) => format!(
                     "package '{owner}' {} is loaded and declares no such trait.",
                     f.text("version")?
@@ -780,7 +745,7 @@ fn worded(key: &str, f: &Facts) -> Result<Option<String>> {
             };
             format!(
                 "{}{}`, which is not registered: {why}",
-                f.given("pkg")?
+                f.optional_text("pkg")?
                     .map(|p| format!("Package '{p}' implements `"))
                     .unwrap_or_else(|| "An impl of `".to_string()),
                 f.text("name")?
@@ -796,16 +761,16 @@ fn worded(key: &str, f: &Facts) -> Result<Option<String>> {
                 ""
             }
         ),
-        "no_next_impl" => format!(
+        "next_impl_missing" => format!(
             "The impl of `{}` (method `{}`) for ({}) has no next impl: no impl after `{}` applies.",
             f.text("trait_name")?,
             f.text("method")?,
             f.strings("types")?.join(", "),
-            f.given("after")?
+            f.optional_text("after")?
                 .map(|a| a.replace(',', ", "))
                 .unwrap_or_else(|| "the trait's default implementation".to_string())
         ),
-        "converter_method_class" => format!(
+        "converter_source_invalid" => format!(
             "A converter's method is declared for the class of `x`: an R8 type object, a class name, host_class(), or an S4 class object, such as implement(as_{}, \"character\") <- function(x) ...",
             f.text("name")?
                 .rsplit("::")
@@ -813,7 +778,7 @@ fn worded(key: &str, f: &Facts) -> Result<Option<String>> {
                 .unwrap_or_default()
                 .to_lowercase()
         ),
-        "function_not_registered" => format!(
+        "function_unregistered" => format!(
             "`{}()` is not registered{}.",
             f.text("key_text")?,
             if f.flag("loaded")? {
@@ -845,7 +810,7 @@ fn worded(key: &str, f: &Facts) -> Result<Option<String>> {
         "rust_body_unregistered" => format!(
             "The body of `{}()` is in Rust, and {}.",
             f.text("key_text")?,
-            match f.given("pkg")? {
+            match f.optional_text("pkg")? {
                 Some(p) => format!("package '{p}' has not registered it; load the package again"),
                 None => {
                     "no loaded package registers it; load the package that declares it".to_string()
@@ -856,7 +821,7 @@ fn worded(key: &str, f: &Facts) -> Result<Option<String>> {
             "The R8 namespace `{}` belongs to the package '{}'{}. Declare into another namespace (`Config/R8/namespace` or the option `r8.namespace`).",
             f.text("namespace")?,
             f.text("owner")?,
-            f.given("package")?
+            f.optional_text("package")?
                 .map(|p| format!("; package '{p}' declares into it"))
                 .unwrap_or_default()
         ),
@@ -864,165 +829,172 @@ fn worded(key: &str, f: &Facts) -> Result<Option<String>> {
     }))
 }
 
+/// The codes of the binding's refusals that the binding words, which R raises
+/// with `problem_abort()` (`crate::declare::r8_copied_parts_problem()`).
+const BINDING_WORDED: [&str; 3] = ["copy_source_kind", "copy_omits_rules", "copy_omits_open"];
+
+/// Whether the core or the binding words the message `key`, which R raises
+/// with `problem_abort()` and passes as the fact `message`: a code of
+/// `rtemis_r8::ir::build::BuildError` worded as text, or a code of
+/// [`BINDING_WORDED`].
+fn worded_in_rust(key: &str) -> bool {
+    BINDING_WORDED.contains(&key)
+        || (rtemis_r8::ir::build::BuildError::CODES.contains(&key)
+            && rtemis_r8::diagnostic::catalog::by_key(key).is_some())
+}
+
 /// The template of the message `key`.
 fn template(key: &str) -> Option<&'static str> {
+    if worded_in_rust(key) {
+        return Some("{message}");
+    }
     Some(match key {
-        "new_table_type_first_argument_of" => {
+        "table_type_name_missing" => {
             "The first argument of new_table_type() is the type name, such as \"Vitals\". A table type without a name is type_table(columns = list(...))."
         }
-        "new_table_type_type_name_is" => {
-            "A type name is an R8 name, such as \"Vitals\"{why_not_name:name}."
+        "type_name_invalid" => {
+            "A type name is an R8 name, such as \"{example}\"{why_not_name:name}."
         }
-        "other_abort_was" => "{what} was {message} [declaration_changed].",
-        "check_method_formals_method_of_method_function" => {
-            "The method of `{label}` is a function."
-        }
-        "check_method_formals_method_of_method_declares_with" => {
+        "declaration_changed" => "{what} was {message} [declaration_changed].",
+        "method_not_function" => "The method of `{label}` is a function.",
+        "method_param_typed" => {
             "The method of `{label}` declares `{a}` with arg(); a parameter's type belongs to the generic or trait method, in params()."
         }
-        "generic_generic_s_name" => {
+        "generic_name_invalid" => {
             "A generic's name follows the rule of trait names in new_trait(): a letter, then letters, digits, or underscores, such as \"describe\", or such a name followed by `<-` for a replacement generic{why_not_name:base}."
         }
-        "generic_replacement_generic_takes" => {
+        "replacement_generic_params" => {
             "A replacement generic takes the value it replaces in and the replacement, the last parameter `value`: generic(\"{name}\", params(x, value))."
         }
-        "generic_reserved_for_and" => "`{name}` is reserved for R8 and its standard traits.",
-        "generic_function_name_generic" => {
+        "generic_name_reserved" => "`{name}` is reserved for R8 and its standard traits.",
+        "generic_name_taken" => {
             "`{name}` is a function of '{package}'; name the generic otherwise."
         }
-        "check_generic_trait_generics" => {
+        "generic_trait_taken" => {
             "The generics `{method}` and `{other}` share the trait `{qname}`: the trait of a replacement generic `f<-` is `with_f`; name the generic otherwise."
         }
-        "classify_generic_implement_takes_generic" => {
+        "implement_generic_invalid" => {
             "implement() takes a generic, written as its name: implement(describe, {type_label}) <- function(x) ..."
         }
-        "classify_generic_implement_does_not" => {
-            "implement() does not declare this method: {reason}."
-        }
-        "classify_generic" => {
+        "implement_generic_refused" => "implement() does not declare this method: {reason}.",
+        "implement_generic_s4" => {
             "`{fact}` is an S4 generic; implement() declares methods of S3 generics and of R8 generics."
         }
-        "classify_generic_conversion_is_method" => {
+        "implement_generic_convert" => {
             "A conversion is a method of the target's converter: as_target <- r8converter(Target), then implement(as_target, {type_label}) <- function(x) ... declares the conversion from {type_label} to Target, as impl(From(source), Target, ...) does."
         }
-        "classify_generic_nrow_and_ncol" => {
+        "implement_follows_dim" => {
             "nrow() and ncol() follow dim(); implement(dim, {type_label}) <- function(x) ... defines them."
         }
-        "classify_generic_this_function_is" => {
+        "implement_not_generic" => {
             "This function is not a generic; declare one with generic(), such as describe <- generic(\"describe\", params(x))."
         }
-        "implement_converter_s_method" => {
+        "converter_source_count" => {
             "A converter's method is declared for one source: implement(as_target, Source) <- function(x) ..."
         }
-        "implement_type_is_r8" => {
+        "implement_type_invalid" => {
             "`type` is an R8 type object or a class: a string such as \"data.frame\", host_class(), or an S4 class object."
         }
-        "implement_method_of_this" => {
+        "s3_method_types" => {
             "A method of this generic is declared for one R8 type; several types, or a type by name, are given to an R8 generic that dispatches on several arguments."
         }
-        "declare_s3_method_method_of" => {
+        "s3_method_orphan" => {
             "A method of `{package}::{name}` for `{type_name}` is declared in the namespace of the type (Rust's orphan rule); this code is in `{namespace}`."
         }
-        "r8method_r8method_takes_generic" => {
+        "r8method_generic_invalid" => {
             "r8method() takes a generic, without an argument name, then the types of one of its methods: r8method(describe, GBM)."
         }
-        "r8method_has_no_conversion" => "`{target}` has no conversion from `{source}`.",
-        "r8method_has_no_method" => "`{type_name}` has no method of this generic.",
-        "check_base_names" => {
+        "base_masked" => {
             "`{n}` is masked where the generic `{method}` is declared; a generic calls base R's `{n}`, so the function that masks it takes another name [base_masked]."
         }
-        "stale_abort" => {
+        "type_stale_declaration" => {
             "`{type}` was declared against an earlier declaration of `{parent}`; declare `{type}` again, or reload or reinstall the package that declares it [type_stale]."
         }
-        "new_trait_trait_name_is" => {
-            "A trait name is an R8 name, such as \"Fit\"{why_not_name:name}."
-        }
-        "new_trait" => {
+        "trait_name_invalid" => "A trait name is an R8 name, such as \"Fit\"{why_not_name:name}.",
+        "trait_name_taken" => {
             "`{namespace}::{name}` is the trait of the replacement generic `{held_method}`; name the trait otherwise."
         }
-        "build_trait_trait_has_named" => "A trait has named methods: name = trait_method(...).",
-        "build_trait_method_method_trait_method" => "Method `{m}` is a trait_method() call.",
-        "build_trait" => {
+        "trait_methods_unnamed" => "A trait has named methods: name = trait_method(...).",
+        "method_not_trait_method" => "Method `{m}` is a trait_method() call.",
+        "method_name_taken" => {
             "`{m}` is a function of '{package}' that is not a generic; name the method otherwise, such as `{m}_of`."
         }
-        "build_trait_method_method_s3_method" => {
+        "s3_method_dispatch" => {
             "Method `{m}` is an S3 method of `{package}::{m}`, which dispatches on its first argument only."
         }
-        "r8_trait" => "`{name}` is not a method of `{fact}`.",
-        "impl_method_impl_method_gives" => {
+        "unknown_trait_method" => "`{name}` is not a method of `{fact}`.",
+        "impl_method_without_return" => {
             "impl_method() gives a method its own return type; a method without one is the function itself."
         }
-        "impl_declare_impl_of" => {
+        "impl_method_missing" => {
             "The impl of `{name}` for `{type_name}` defines `{m}`, which has no default."
         }
-        "check_s4_class" => {
-            "'{package}' defines no S4 class `{x_class}`; an S3 class is named as a string, \"{x_class}\" [host_class_s4]."
+        "host_class_s4_unknown" => {
+            "'{package}' defines no S4 class `{x_class}`; an S3 class is named as a string, \"{x_class}\"."
         }
-        "host_methods" => {
+        "host_method_s4" => {
             "`{m}` of `{name}` is an S4 generic; impls of S4 generics on host classes are not declared by R8."
         }
-        "check_dispatch_dispatches_on_which" => {
+        "dispatch_name_reserved" => {
             "`{label}` dispatches on `{reserved}`, which names an argument of implement(); name the parameter otherwise."
         }
-        "check_dispatch_dispatch_names_arguments" => {
+        "dispatch_invalid" => {
             "`dispatch` names the arguments of `{label}` it dispatches on, distinct names such as c(\"x\", \"y\")."
         }
-        "check_dispatch_dispatches_on_at" => {
-            "`{label}` dispatches on at most {max_dispatch} arguments."
-        }
-        "check_dispatch_replacement_generic" => {
+        "dispatch_count" => "`{label}` dispatches on at most {max_dispatch} arguments.",
+        "replacement_generic_dispatch" => {
             "The replacement generic `{label}` dispatches on its first argument only."
         }
-        "host_class_class_is_class" => "`class` is a class name, a string such as \"data.frame\".",
-        "host_class_package_is_package" => {
+        "host_class_class_invalid" => "`class` is a class name, a string such as \"data.frame\".",
+        "host_class_package_invalid" => {
             "`package` is a package name, or \"\" for an S3 class of no package."
         }
-        "host_class_written_as_type" => {
+        "host_class_qualified" => {
             "`{x_class}` is written as an R8 type's qualified name; a position or source names an R8 type by its type object, and a class name has no `::`. An S7 class is host_class(\"{parts}\", package = \"{parts_2}\", system = \"s7\"), or its class object."
         }
-        "host_class_position_that_matches" => {
+        "host_class_any" => {
             "A position that matches any value is left out of the impl, as implement(f, y = B) for a method that specializes `y` only."
         }
-        "host_class_host_class_names" => {
+        "host_class_r8_value" => {
             "A host class names a class of another class system; an R8 value matches the positions of its type and its ancestors."
         }
-        "host_class_s4_class_names" => {
+        "host_class_s4_package_missing" => {
             "An S4 class names its package: host_class(\"{x_class}\", package = \"pkg\", system = \"s4\")."
         }
-        "host_class_implicit_class_host" => {
+        "host_class_implicit_system" => {
             "`{x_class}` is an implicit class: host_class(\"{x_class}\", system = \"implicit\"), or the string \"{x_class}\"."
         }
-        "host_class_implicit_class_belongs" => {
+        "host_class_implicit_package" => {
             "An implicit class belongs to no package; host_class(\"{x_class}\") names it."
         }
-        "s7_host_class_s7_type_is" => {
+        "host_class_s7_invalid" => {
             "An S7 type is a class of S7::new_class(); a union, a base class such as class_double, and a class of new_S3_class() are no S7 classes."
         }
-        "as_host_class" => {
+        "host_class_s4_old_class" => {
             "`{fact}` is an S3 class registered with S4; name it as a string, \"{fact}\"."
         }
         "dispatched_position_null" => {
             "A dispatched position names an R8 type object or a class; the class of NULL is written as the string \"NULL\"."
         }
-        "dispatched_position_type" => {
+        "dispatched_position_constrained" => {
             "A dispatched position names a field type of a base kind, without constraints: a scalar type or type_vec() of one, type_matrix(), type_array(), type_factor_open(), type_date(), or type_posixct_open()."
         }
-        "dispatched_position_class" => {
+        "dispatched_position_invalid" => {
             "A dispatched position names an R8 type object or a class: a string such as \"data.frame\", host_class(), or an S4 class object."
         }
-        "select_tuple_argument_of_call" => {
+        "object_altered_dispatch" => {
             "An argument of the call of `{trait_name}` (method `{method}`) has the class of an R8 value and is not one: it is a list, as `dput()`, copied attributes, and a write of its elements in C code give. Construct the value with its type."
         }
-        "rule_rule_s_first" => {
+        "rule_invariant_string" => {
             "A rule's first argument is its invariant, an R expression; the ID and message are named: rule(lo < hi, message = \"lo is below hi.\", id = \"LO_HI\")."
         }
-        "typed_call_typed_function_which" => {
+        "rule_calls_typed_function" => {
             "`{text}`: `{qname}()` is a typed function, which a rule does not call; an expression of calc() in r8set(), r8summarize(), or r8map() calls it."
         }
-        "typed_call_takes_expression_calc" => {
+        "calc_calls_dots_function" => {
             "`{text}`: `{qname}()` takes `...`; an expression of calc() calls a function of named parameters."
         }
-        "each_named" => {
+        "unknown_each_argument" => {
             "`{name} = ` names no argument of each(): each() takes the names of columns unnamed, as each(\"alpha\", \"beta\"), and the arguments `base_type`, `starts_with`, `ends_with`, `matches`, and `exclude`."
         }
         "calcs_none" => "calcs() takes one or more expressions, such as calcs(n = n(), mean(sbp)).",
@@ -1036,10 +1008,10 @@ fn template(key: &str) -> Option<&'static str> {
         "calcs_option" => {
             "calcs() takes no option `{name}`: `{name} = {text}` is an entry named `{name}`, and its expression does not compile. An entry with `{name}` is a calc() joined with c(), as c(calcs(n = n()), list(calc(mean(each(xs)), {name} = {text})))."
         }
-        "aggregates_calc" => {
+        "aggregates_not_list" => {
             "`aggregates` is a list of calc() values, and it received one calc(): write list(calc({text})) or calcs({text})."
         }
-        "aggregates_by" => {
+        "by_in_aggregates" => {
             "`by` is inside the list `aggregates`: close the list before it, as r8summarize(x, calcs(n = n()), by = {text})."
         }
         "values_unnamed" => {
@@ -1048,208 +1020,193 @@ fn template(key: &str) -> Option<&'static str> {
         "by_calc" => {
             "`by` names the key columns, and it received a calc(): an aggregate is an entry of `aggregates`, as r8summarize(x, calcs(n = n()), by = \"ward\")."
         }
-        "val_value_val_takes_one" => "`{text}`: val() takes one unnamed argument.",
-        "val_value_val_does_not" => "`{text}`: val() does not nest.",
-        "val_value_not_constant_rule" => {
+        "val_arguments" => "`{text}`: val() takes one unnamed argument.",
+        "val_nested" => "`{text}`: val() does not nest.",
+        "val_not_constant" => {
             "`{text}` is not a constant of a rule: one non-NA logical, integer, finite double, string, date, or date-time, or a vector of them on the right side of %in%."
         }
-        "elementwise_error" => {
+        "elementwise_condition_missing" => {
             "`{fn}()` in a rule takes a vector and a condition on each of its elements, `.x`: write `{form}`."
         }
-        "json_ir_text_is_one" => "`text` is one string of JSON.",
-        "json_ir_text_of_json" => "The text of json_ir() is JSON: {condition}",
-        "int64_text_is_decimal" => "`text` is the decimal digits of one integer.",
-        "check_members" => "`{what}` of {owner} is a named list.",
-        "check_members_every_member_of" => {
-            "Every member of `{what}` of {owner} is named: list(name = ...)."
-        }
-        "new_struct_type_name_is" => {
-            "A type name is an R8 name, such as \"Svm\"{why_not_name:name}."
-        }
-        "new_struct_extends_of" => {
+        "members_not_list" => "`{what}` of {owner} is a named list.",
+        "members_unnamed" => "Every member of `{what}` of {owner} is named: list(name = ...).",
+        "extends_invalid" => {
             "`extends` of `{name}` is an R8 struct type, such as `extends = Range`."
         }
-        "new_struct_defaults_of" => {
+        "defaults_without_extends" => {
             "`defaults` of `{name}` changes inherited fields; set `extends =`, or give the defaults in `fields`."
         }
-        "new_enum_type_name_is" => {
-            "A type name is an R8 name, such as \"Kernel\"{why_not_name:name}."
-        }
-        "new_enum_enum_has_named" => "An enum has named variants: Name = variant(...).",
-        "arg_default_arg_and_its" => {
+        "variants_unnamed" => "An enum has named variants: Name = variant(...).",
+        "arg_outside_params" => {
             "arg() declares a parameter in params(), such as params(x, n = arg(type_integer(min = 0L)))."
         }
-        "read_params_params_declares_at" => {
+        "params_empty" => {
             "params() declares at least one parameter, the value dispatched on: params(x)."
         }
-        "read_params_first_parameter_is" => {
+        "params_first_not_name" => {
             "The first parameter is the value dispatched on, a name; \"*\" and \"...\" follow it."
         }
-        "read_params_boundary_twice" => {
+        "params_boundary_twice" => {
             "params() takes \"*\" once: the parameters after it take their arguments by name alone."
         }
-        "read_params_boundary_dots" => {
+        "params_boundary_both" => {
             "params() takes \"*\" or \"...\" before the parameters that take their arguments by name alone: \"...\" where each method adds arguments of its own, and \"*\" otherwise."
         }
-        "read_params_boundary_last" => {
+        "params_boundary_last" => {
             "\"*\" precedes the parameters that take their arguments by name alone, and none follows it: params(x, \"*\", verbosity = arg(type_integer(min = 0L, whole_doubles = TRUE), 1L))."
         }
-        "read_params_parameter" => "Parameter `{nms}` is declared twice.",
-        "param_name_takes_no_type" => {
+        "param_declared_twice" => "Parameter `{nms}` is declared twice.",
+        "params_dots_typed" => {
             "`...` takes no type and no default; params() takes it as the string \"...\"."
         }
-        "param_name_reserved_names_that" => {
+        "param_name_reserved_prefix" => {
             "`{given}` is reserved: the names that begin with `.r8_` are those of R8 in a generic's frame."
         }
-        "param_name_not_parameter_s" => "`{given}` is not a parameter's name, a syntactic R name.",
-        "param_name_reserved_body_typed" => {
+        "param_name_invalid" => "`{given}` is not a parameter's name, a syntactic R name.",
+        "param_name_reserved" => {
             "`{given}` is reserved: the body of a typed generic or function calls `{given}()` before its own code, and a parameter of that name would take its place."
         }
-        "param_name_argument" => "Argument {i} of params() is empty.",
-        "param_name_params_takes_as" => "params() takes `...` as the string \"...\".",
-        "param_name_params_takes_parameter" => {
+        "params_argument_empty" => "Argument {i} of params() is empty.",
+        "params_dots_bare" => "params() takes `...` as the string \"...\".",
+        "param_name_quoted" => {
             "params() takes a parameter's name bare, params({e}), and \"...\" as a string."
         }
-        "dyn_dyn_takes_trait" => {
+        "dyn_of_invalid" => {
             "type_dyn() takes a trait object, such as type_dyn(Planar), or a generic of one dispatched argument."
         }
         "subtype_of_trait" => {
             "type_subtype() takes a struct type object; any implementor of a trait is type_dyn() of the trait."
         }
-        "subtype_of_struct" => {
+        "subtype_of_invalid" => {
             "type_subtype() takes a struct type object, such as type_subtype(Interval)."
         }
-        "struct_columns_of_takes_its" => {
+        "of_with_arguments" => {
             "{fn}(of = ) takes its columns from the struct and no other argument."
         }
-        "type_table_type_table_declares" => {
+        "type_table_named" => {
             "type_table() declares a table type without a name; one with a name is new_table_type(\"{first}\", columns = list(...))."
         }
-        "type_table_every_field_of" => {
+        "table_fields_unnamed" => {
             "Every field of a table is named: name = type_double() or name = field(...)."
         }
-        "r8document_rust_r8document_rust_runs" => {
+        "package_loaded" => {
             "r8document_rust() runs in an R session without '{pkg}' loaded: Rscript -e \"R8::r8document_rust()\"."
         }
-        "r8document_rust_shared_object" => {
+        "shared_object_missing" => {
             "The shared object {so} of '{pkg}' is compiled first: pkgbuild::compile_dll()."
         }
-        "r8document_rust_package" => {
+        "exports_unregistered" => {
             "Package '{pkg}' registers no R8 exports (R_RegisterCCallable(\"{pkg}\", \"r8_exports\", ...))."
         }
-        "r8document_rust_differs_from_declarations" => {
+        "generated_file_stale" => {
             "{file} differs from the declarations in the compiled exports of '{pkg}'; R8::r8document_rust() regenerates it."
         }
-        "foreign_refs" => {
+        "namespace_not_imported" => {
             "`{q}` belongs to the namespace `{ns}`, which no package of the Imports of the package's DESCRIPTION owns; the package that declares it is listed in Imports."
         }
-        "foreign_refs_package" => {
+        "import_object_missing" => {
             "Package '{owner}' owns the namespace `{ns}` and exports no type or trait object of `{q}`."
         }
-        "render_enum_variant" => {
+        "variant_struct_foreign" => {
             "The variant `{name}` of `{qname}` holds `{of}`, a struct of another namespace; a newtype variant holds a struct of its enum's namespace."
         }
-        "render_type_field_type" => "The field type `{kind}` has no R declaration call.",
-        "type_ref" => {
-            "`{qname}` belongs to another namespace, whose package r8document_rust() finds among the Imports of the package's DESCRIPTION."
-        }
-        "new_function_function_s_name" => {
+        "field_type_not_renderable" => "The field type `{kind}` has no R declaration call.",
+        "function_name_invalid" => {
             "A function's name is an R8 name, such as \"clip\"{why_not_name:name}."
         }
-        "new_function_typed_is_mixed" => "`typed` is \"mixed\" or \"strict\".",
-        "new_function_description_is_one" => "`description` is one string.",
-        "new_function_function_whose_body" => {
+        "typed_invalid" => "`typed` is \"mixed\" or \"strict\".",
+        "description_invalid" => "`description` is one string.",
+        "rust_body_outside_package" => {
             "A function whose body is rust() is declared in a package, whose Rust code holds the body; `{qname}()` is declared outside a package."
         }
-        "rust_rust_is_body" => {
+        "rust_outside_function" => {
             "rust() is the body of a function given to new_function() in a package, whose Rust code holds the function's body; called by itself, it computes nothing."
         }
-        "rust_body_rust_is_whole" => {
+        "rust_body_partial" => {
             "rust() is the whole body of a function whose body is in Rust, such as function(x = arg(type_double())) rust(); R code around a Rust body is a function of its own that calls the function whose body is rust()."
         }
-        "function_unregistered_not_registered_and" => {
+        "function_package_load_failed" => {
             "`{key_text}()` is not registered, and its package `{pkg}` does not load: {condition}"
         }
-        "function_unregistered_not_registered_load" => {
-            "`{key_text}()` is not registered; load the package that declares it."
+        "register_outside_onload" => "r8register() is called from a package's .onLoad().",
+        "compiled_impl_trait_unregistered" => {
+            "The trait `{trait_name}` of a compiled impl is not registered."
         }
-        "r8register_r8register_is_called" => "r8register() is called from a package's .onLoad().",
-        "compiled_method_trait" => "The trait `{trait_name}` of a compiled impl is not registered.",
-        "r8next_impl_r8next_impl_is" => {
+        "next_impl_outside_impl" => {
             "r8next_impl() is called from the body of an impl that R8 registers: a method declared with implement() or impl()."
         }
-        "r8next_impl_from_impl_has" => {
+        "next_impl_of_from" => {
             "A From impl has no next impl; convert the value of an ancestor explicitly, as r8convert(r8upcast(x, Parent), Target)."
         }
-        "next_in_chain_r8next_impl_continues" => {
+        "next_impl_not_descendant" => {
             "r8next_impl() continues the impl for `{after}` on a value of `{type}`, which is neither `{after}` nor one of its descendants."
         }
-        "r8read_rds_not_file" => "`{file}` is not a file.",
-        "r8read_rds_has_no_checksum" => {
+        "path_not_file" => "`{file}` is not a file.",
+        "checksum_missing" => {
             "`{file}` has no checksum: it is damaged at its end, or r8write_rds() did not write it. Restore it from a copy, or write it again; readRDS() reads a file of saveRDS() without a check."
         }
-        "r8read_rds_damaged_its_content" => {
+        "checksum_differs" => {
             "`{file}` is damaged: its content is not that of its checksum. Restore it from a copy, or write it again."
         }
-        "r8equal_value_that_is" => "A value that is compared was {message} [declaration_changed].",
-        "ops_r8_value_compares_two_values" => "`{op}` compares two values of one type.",
-        "ops_r8_value_not_defined_for" => {
+        "comparison_types_differ" => "`{op}` compares two values of one type.",
+        "operator_of_value" => {
             "`{op}` is not defined for R8 values; `==` and `!=` compare them, and a type that implements PartialOrd orders them."
         }
-        "function_undocumented" => "`{q}()` is not registered; load the package that declares it.",
-        "declaring_namespace_package" => {
+        "namespace_invalid" => {
             "Package '{pkg}' declares R8 types; its namespace `{ns}` is not an R8 name{why_not_name:ns}. Set `Config/R8/namespace` in its DESCRIPTION."
         }
-        "declaring_namespace_option_r8_namespace" => {
+        "namespace_option_invalid" => {
             "The option `r8.namespace` is not an R8 name: `{ns}`{why_not_name:ns}."
         }
-        "r8rd_roclet_r8rd_needs" => "The roclet r8rd() needs the package 'roxygen2'.",
-        "refuse_described" => {
+        "param_described_twice" => {
             "{fact}:{fact_2}: parameter `{n}` has its description in its declaration, \"{descriptions}\", and in @param, \"{fact_3}\"; a described parameter takes no @param."
         }
-        "generic_of_package" => {
+        "generic_exists" => {
             "`{name}` is a generic of '{package}'; declare its method for a type with implement({symbol:name}, Type) <- function({list:formals}) ..."
         }
         "generic_trait_unregistered" => {
             "The trait `{trait_name}` of this generic is not registered; load its package."
         }
-        "generic_no_method" => "`{method}` has no method for ({list:positions}).",
-        "trait_s3_boundary" => {
+        "generic_method_missing" => "`{method}` has no method for ({list:positions}).",
+        "s3_method_boundary" => {
             "Method `{method}` is an S3 method of `{package}::{method}`, whose `...` passes each entry to its methods: params() declares \"...\" in place of \"*\"."
         }
-        "trait_s3_formals" => {
+        "s3_method_formals" => {
             "Method `{method}` is an S3 method of `{package}::{method}`, so its arguments begin with ({list:formals})."
         }
-        "impl_type_per_dispatch" => {
+        "impl_type_invalid" => {
             "`type` is an R8 type object or a class, or a list of them, one per dispatched argument of `{name}` ({list:dispatch})."
         }
-        "impl_unknown_methods" => "`{codes:unknown}` is not a method of `{name}`.",
-        "dispatch_unknown_arguments" => {
+        "unknown_impl_method" => "`{codes:unknown}` is not a method of `{name}`.",
+        "unknown_dispatch_argument" => {
             "`{label}` dispatches on its named arguments ({list:args}); `{codes:unknown}` is not one."
         }
-        "impl_names_a_type" => {
+        "impl_without_type" => {
             "An impl of `{label}` names a type for at least one of its dispatched arguments ({list:dispatch})."
         }
         "impl_types_count" => {
             "`{label}` dispatches on {n_dispatch} arguments ({list:dispatch}); this impl names {n_types} types."
         }
-        "implicit_classes" => {
+        "host_class_not_implicit" => {
             "The implicit classes are {list:implicit}; `{class_name}` is not one."
         }
         "rule_expression_failed" => "`{text}`: {condition}",
-        "calc_argument" => "`{arg}` takes an expression of calc(): {arg} = calc({expr}).",
+        "argument_not_calc" => "`{arg}` takes an expression of calc(): {arg} = calc({expr}).",
         "members_named_twice" => "`{what}` of {owner} names `{codes:dup}` twice.",
         "param_default_is_type" => {
             "Parameter `{name}`: its default `{expr}` is a type; a type is given as {name} = arg({expr}), and a default that is a type as {name} = arg(default = {expr})."
         }
-        "param_bare_name" => {
+        "param_value_empty" => {
             "Parameter `{name}`: a parameter without a type or a default is its bare name, params({name})."
         }
-        "param_arg_alone" => {
+        "param_arg_nested" => {
             "Parameter `{name}`: arg() stands alone as a parameter's declaration, not inside `{expr}`."
         }
-        "param_failed" => "Parameter `{name}`: {condition}",
-        "param_positional" => {
+        "param_arg_unmatched" => "Parameter `{name}`: {condition}",
+        "param_arg_extra" => "Parameter `{name}`: `{expr}` follows the parameters of arg().",
+        "unknown_arg_parameter" => "Parameter `{name}`: `{given}` is not a parameter of arg().",
+        "param_evaluation_failed" => "Parameter `{name}`: {condition}",
+        "param_arg_positional" => {
             "Parameter `{name}`: `{arg}` follows the type and the default, by name: {arg} = {expr}."
         }
         "param_default_calls_arg" => {
@@ -1258,19 +1215,19 @@ fn template(key: &str) -> Option<&'static str> {
         "param_arg_empty" => {
             "Parameter `{name}`: arg() gives a type, a default, a description, or `columns_of`; a parameter without them is its bare name, params({name})."
         }
-        "param_type_declares" => {
+        "param_type_is_declaration" => {
             "Parameter `{name}`: `{expr}` declares a parameter; a type is type_double(), type_vec(), and so on."
         }
-        "param_description" => {
+        "param_description_invalid" => {
             "Parameter `{name}`: its description is one string, such as description = \"The number of folds.\"."
         }
-        "param_columns_of_name" => {
+        "param_columns_of_invalid" => {
             "Parameter `{name}`: `columns_of` names another parameter by one string, such as columns_of = \"x\"."
         }
-        "param_trait_dyn" => {
+        "param_type_trait" => {
             "Parameter `{name}`: a value of any implementor of a trait is type_dyn() of the trait: arg(type_dyn({short:trait_name}))."
         }
-        "param_type_kind" => {
+        "param_type_invalid" => {
             "Parameter `{name}`: its type is a field type, such as type_double(), type_subtype(), type_dyn(), or host_class(), or an R8 type."
         }
         "default_mixes_kinds" => {
@@ -1295,27 +1252,52 @@ fn template(key: &str) -> Option<&'static str> {
             "The rendered R declarations of `{codes:bad}` differ from the declarations in the compiled exports; R8 has no R rendering for some part of them."
         }
         "declarations_cycle" => "The declarations `{chain:path}` name each other in a cycle.",
-        "declares_untaken" => {
+        "members_not_renderable" => {
             "{what} declares `{codes:present}`, which the R declaration calls do not take."
         }
         "inherited_field_changed" => {
             "`{ns}::{name}` changes `{codes_and:changed}` of the inherited field `{field}`; an R declaration changes an inherited field's default only."
         }
-        "rust_functions_differ" => {
-            "The functions of package '{pkg}' whose bodies are in Rust do not match its compiled exports:\n{items:problems}\nThe Rust function or the declaration in R changes [function_signature]."
+        "function_signatures_differ" => {
+            "The functions of package '{pkg}' whose bodies are in Rust do not match its compiled exports:\n{items:problems}\nThe Rust function or the declaration in R changes."
         }
-        "trait_no_impl_for" => "`{trait_name}` has no impl for ({list:positions}).",
+        "impl_missing" => "`{trait_name}` has no impl for ({list:positions}).",
         "impl_does_not_apply" => {
             "The impl of `{trait_name}` for ({list:positions}) does not apply to `{arg}`, a value of `{type}`."
         }
-        "no_from_impl" => "`{target}` has no From impl for {quoted:sources}.",
-        "not_an_item" => "`{name}` is not an item of `{type}`.",
-        "copied_parts" => "{message}",
-        "variant_parts" => "{message}",
-        "rule_refused" => "{message}",
-        "calc_refused" => "{message}",
+        "from_impl_missing" => "`{target}` has no From impl for {quoted:sources}.",
+        "unknown_item" => "`{name}` is not an item of `{type}`.",
         _ => return None,
     })
+}
+
+/// The message of an impl of a trait method that dispatches on several
+/// arguments, given `target` or `targets` that is not a named list of types:
+/// `lead`, then the call that names a type for each dispatched argument.
+fn impl_targets_text(lead: &str, f: &Facts) -> Result<String> {
+    let dispatch = f.strings("dispatch")?;
+    let example: Vec<String> = dispatch
+        .iter()
+        .zip(["A", "B", "C"])
+        .map(|(d, l)| format!("{d} = {l}"))
+        .collect();
+    let name = f.text("name")?;
+    Ok(format!(
+        "{lead}; `{name}` dispatches on `{}`: impl({}, targets = list({}), methods = ...) names a type for each dispatched argument that the impl specializes.",
+        dispatch.join("` and `"),
+        name.rsplit("::").next().unwrap_or_default(),
+        example.join(", ")
+    ))
+}
+
+/// The message of an impl of a trait method that dispatches on one argument,
+/// given `targets` or a `target` that is not a type: `lead`, then the call that
+/// implements it for one type.
+fn impl_target_text(lead: &str, f: &Facts) -> Result<String> {
+    Ok(format!(
+        "{lead}: impl({}, target = Type, methods = ...) implements it for `Type`.",
+        f.text("name")?.rsplit("::").next().unwrap_or_default()
+    ))
 }
 
 /// The key whose wording a key of another kind of the same message reads: a
@@ -1330,16 +1312,15 @@ fn wording_key(key: &str) -> &str {
 
 /// The keys of a message of several kinds, each with the key whose wording it
 /// reads.
-const SPLITS: [(&str, &str); 4] = [
-    ("stale_abort_dispatch", "stale_abort"),
-    ("stale_abort_declaration", "stale_abort"),
-    ("other_abort_was_dispatch", "other_abort_was"),
+const SPLITS: [(&str, &str); 3] = [
+    ("type_stale_dispatch", "type_stale_declaration"),
+    ("declaration_changed_dispatch", "declaration_changed"),
     ("compiled_panic", "compiled_error"),
 ];
 
 /// The keys of a call of a generic that dispatch refuses, whose facts
 /// `trait_name` and `method` name the generic.
-const DISPATCH_FACTS: [&str; 2] = ["dispatch_ambiguous", "select_tuple_argument_of_call"];
+const DISPATCH_FACTS: [&str; 2] = ["dispatch_ambiguous", "object_altered_dispatch"];
 
 /// The qualified name of the function of a call's key: a typed function's
 /// qualified name, or `ns::Trait|method` of a generic or a trait method, whose
@@ -1361,7 +1342,7 @@ fn key_function(key: &str) -> String {
 /// [`DISPATCH_FACTS`]. Elsewhere `r8_raise()` names the function of the
 /// user's call.
 fn function_of(key: &str, f: &Facts) -> Result<Option<String>> {
-    if let Some(q) = f.named("function")? {
+    if let Some(q) = f.optional_text("function")? {
         // A method of one of R8's generics names the generic, which the user
         // calls.
         let name = key_function(&q);
@@ -1371,7 +1352,7 @@ fn function_of(key: &str, f: &Facts) -> Result<Option<String>> {
     }
     let key = wording_key(key);
     if DISPATCH_FACTS.contains(&key)
-        && let (Some(t), Some(m)) = (f.named("trait_name")?, f.named("method")?)
+        && let (Some(t), Some(m)) = (f.optional_text("trait_name")?, f.optional_text("method")?)
     {
         return Ok(Some(key_function(&format!("{t}|{m}"))));
     }
@@ -1380,9 +1361,9 @@ fn function_of(key: &str, f: &Facts) -> Result<Option<String>> {
 
 /// The text of the message `key` with the facts it names, as the dispatcher
 /// words it.
-fn worded_text(key: &str, facts: &Facts) -> Result<String> {
+fn message_text(key: &str, facts: &Facts) -> Result<String> {
     let key = wording_key(key);
-    if let Some(text) = worded(key, facts)? {
+    if let Some(text) = wording(key, facts)? {
         return Ok(text);
     }
     match template(key) {
@@ -1395,7 +1376,7 @@ fn worded_text(key: &str, facts: &Facts) -> Result<String> {
 /// `rtemis_r8::diagnostic::catalog::RECORD_KEYS`, and otherwise its text; with
 /// the function that refused where the facts name it ([`function_of()`]).
 fn record(key: &str, f: &Facts) -> Result<rtemis_r8::diagnostic::Diagnostic> {
-    let d = worded_record(key, f)?;
+    let d = record_without_function(key, f)?;
     Ok(d.with_function(function_of(key, f)?))
 }
 
@@ -1443,7 +1424,7 @@ fn signature_lines(f: &Facts) -> Result<Vec<String>> {
 /// suggestions of the site.
 fn value_problems(key: &str, f: &Facts) -> Result<rtemis_r8::diagnostic::Diagnostic> {
     use rtemis_r8::diagnostic::problems::{
-        Item, arguments_headline, detail, grouped, headline, options_headline, suggestions,
+        Item, arguments_headline, detail, group, headline, options_headline, suggestions,
     };
     use rtemis_r8::diagnostic::{Diagnostic, Suggestion, catalog};
     let entry = catalog::record_entry(key)
@@ -1514,9 +1495,9 @@ fn value_problems(key: &str, f: &Facts) -> Result<rtemis_r8::diagnostic::Diagnos
     // A typed argument that is no R8 table, or no tabular value, refused at its
     // root: the facts of a wrong kind of object word its record.
     let wrong = wrong_kind(key, &items, f);
-    let groups = grouped(&items);
+    let groups = group(&items);
     let what = f.text("what")?;
-    let from = match (f.named("assign_op")?, f.named("source")?) {
+    let from = match (f.optional_text("assign_op")?, f.optional_text("source")?) {
         (Some(op), _) => Some(format!(
             "`{}`",
             assignment_text(&op, &f.strings("assign_names")?)
@@ -1537,9 +1518,9 @@ fn value_problems(key: &str, f: &Facts) -> Result<rtemis_r8::diagnostic::Diagnos
         )
     };
     let mut lines = detail(&groups);
-    let skipped = rules_skipped(
-        f.named("type_name")?.as_deref(),
-        f.named("variant")?.as_deref().unwrap_or_default(),
+    let skipped = fields_blocking_rules(
+        f.optional_text("type_name")?.as_deref(),
+        f.optional_text("variant")?.as_deref().unwrap_or_default(),
         &code,
         &wheres,
     );
@@ -1553,13 +1534,13 @@ fn value_problems(key: &str, f: &Facts) -> Result<rtemis_r8::diagnostic::Diagnos
             }
         ));
     }
-    let admits = match f.named("flags")? {
+    let admits = match f.optional_text("flags")? {
         Some(context) => crate::message::flags_closing(&code, &paths, &expected, &context),
         None => None,
     };
-    let column_lines = match (f.named("column")?, f.named("column_of")?) {
+    let column_lines = match (f.optional_text("column")?, f.optional_text("column_of")?) {
         (Some(name), Some(of)) => {
-            column_closing(&of, &name, &code, f.named("assign_op")?.as_deref())
+            column_closing(&of, &name, &code, f.optional_text("assign_op")?.as_deref())
         }
         _ => Vec::new(),
     };
@@ -1615,7 +1596,7 @@ fn value_problems(key: &str, f: &Facts) -> Result<rtemis_r8::diagnostic::Diagnos
             // A write or a change of columns after which a rule fails its check.
             .chain(
                 from.is_some()
-                    .then(|| rtemis_r8::diagnostic::problems::rules_replaced(&items))
+                    .then(|| rtemis_r8::diagnostic::problems::replace_rules_suggestion(&items))
                     .flatten(),
             )
             .collect(),
@@ -1696,7 +1677,7 @@ fn assignment_text(op: &str, names: &[String]) -> String {
 /// The number of invalid top-level fields that kept the rules of the type
 /// `type_name`, or of its variant `variant`, from running: 0 where the type has
 /// no rules or a rule ran, a code of `codes` beginning with `rule_`.
-fn rules_skipped(
+fn fields_blocking_rules(
     type_name: Option<&str>,
     variant: &str,
     codes: &[Option<String>],
@@ -1930,11 +1911,11 @@ fn relation_record(key: &str, f: &Facts) -> Result<Option<rtemis_r8::diagnostic:
                 "scalar_return" => MapNeed::ScalarReturn,
                 _ => MapNeed::ItemNotInArgs,
             },
-            item: f.named("item")?,
+            item: f.optional_text("item")?,
             received: received()?,
         },
         "type_and_rules_null" => Relation::TypeAndRulesNull {
-            function: rtemis_r8::problem::r::qualified("R8", &f.text("fun")?),
+            function: rtemis_r8::problem::r::qualified_name("R8", &f.text("fun")?),
             received: received()?,
         },
         "rule_id_repeated" => Relation::RuleIdRepeated {
@@ -2064,8 +2045,8 @@ fn relation_record(key: &str, f: &Facts) -> Result<Option<rtemis_r8::diagnostic:
         },
         "index_reads_column" => Relation::IndexReadsColumn {
             name: f.text("name")?,
-            rule: f.named("rule")?,
-            by_name: f.named("by_name")?,
+            rule: f.optional_text("rule")?,
+            by_name: f.optional_text("by_name")?,
             received: received()?,
         },
         "unknown_variant" => Relation::UnknownVariant {
@@ -2134,8 +2115,8 @@ fn relation_record(key: &str, f: &Facts) -> Result<Option<rtemis_r8::diagnostic:
                 return Ok(Some(Diagnostic::condition(
                     &OperationRefused {
                         operation,
-                        what: f.named("what")?,
-                        name: f.named("name")?,
+                        what: f.optional_text("what")?,
+                        name: f.optional_text("name")?,
                     },
                     &s,
                 )));
@@ -2149,23 +2130,25 @@ fn relation_record(key: &str, f: &Facts) -> Result<Option<rtemis_r8::diagnostic:
                 "map_item_failed" => CalledAt::Item {
                     function: f.text("called")?,
                     item: f.count("item")?.max(0) as u64,
-                    name: f.named("item_name")?.filter(|n| !n.is_empty() && n != "NA"),
+                    name: f
+                        .optional_text("item_name")?
+                        .filter(|n| !n.is_empty() && n != "NA"),
                 },
                 "progress_hook_failed" => CalledAt::ProgressHook,
                 "explain_ended" => CalledAt::Explained {
-                    function: rtemis_r8::problem::r::qualified("R8", &f.text("called")?),
+                    function: rtemis_r8::problem::r::qualified_name("R8", &f.text("called")?),
                 },
                 _ => return Ok(None),
             };
             let mut d = Diagnostic::condition(&Called { at }, &s);
-            d.cause = f.named("cause")?.map(|text| Cause {
-                code: f.named("cause_code").ok().flatten(),
+            d.cause = f.optional_text("cause")?.map(|text| Cause {
+                code: f.optional_text("cause_code").ok().flatten(),
                 headline: text.lines().next().unwrap_or_default().to_string(),
             });
             // The cause's first suggestion, such as the member of a
             // parameter's type that admits a missing code, which its
             // headline leaves out.
-            if let Some(hint) = f.named("cause_hint").ok().flatten() {
+            if let Some(hint) = f.optional_text("cause_hint").ok().flatten() {
                 d.suggestions
                     .push(rtemis_r8::diagnostic::Suggestion::words(hint));
             }
@@ -2176,7 +2159,7 @@ fn relation_record(key: &str, f: &Facts) -> Result<Option<rtemis_r8::diagnostic:
 }
 
 /// The record of the message `key`, without the function of [`record()`].
-fn worded_record(key: &str, f: &Facts) -> Result<rtemis_r8::diagnostic::Diagnostic> {
+fn record_without_function(key: &str, f: &Facts) -> Result<rtemis_r8::diagnostic::Diagnostic> {
     use rtemis_r8::diagnostic::facts::{
         DryRunCall, EmptyPath, LeavesStale, NotByName, OneArgument, RavenInput, UnknownColumn,
     };
@@ -2339,10 +2322,10 @@ fn worded_record(key: &str, f: &Facts) -> Result<rtemis_r8::diagnostic::Diagnost
     }
     let entry = catalog::by_key(key)
         .ok_or_else(|| fail(format!("the message `{key}` is not in the catalog")))?;
-    let text = worded_text(key, f)?;
+    let text = message_text(key, f)?;
     if catalog::COMPILED.contains(&key) {
         // The code that the compiled code returned, which its text ends with.
-        return Ok(Diagnostic::coded(
+        return Ok(Diagnostic::from_text(
             f.text("code")?,
             entry.kind,
             entry.severity,
@@ -2419,6 +2402,25 @@ mod tests {
     #[test]
     fn each_message_of_the_catalog_is_worded() {
         let arms: std::collections::HashSet<&str> = arms().into_iter().collect();
+        for e in catalog::ENTRIES
+            .iter()
+            .filter(|e| super::worded_in_rust(e.code))
+        {
+            assert!(
+                !arms.contains(e.code),
+                "`{}` is worded in Rust and by an arm",
+                e.code
+            );
+        }
+        let arms: std::collections::HashSet<&str> = arms
+            .into_iter()
+            .chain(
+                catalog::ENTRIES
+                    .iter()
+                    .map(|e| e.code)
+                    .filter(|c| super::worded_in_rust(c)),
+            )
+            .collect();
         let mut worded = std::collections::HashSet::new();
         for e in catalog::ENTRIES.iter().filter(|e| e.form == Form::Text) {
             let key = e.key();

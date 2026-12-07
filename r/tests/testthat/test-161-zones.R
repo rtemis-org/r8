@@ -277,12 +277,12 @@ test_that("a dispatched position on date-times is type_posixct_open()", {
   for (type in list(type_posixct(), type_posixct(zone = "UTC"))) {
     expect_error(
       implement(describe, type) <- function(x) "a",
-      class = "r8_error_dispatched_position_type"
+      class = "r8_error_dispatched_position_constrained"
     )
   }
   e <- expect_error(
     implement(describe, "POSIXct") <- function(x) "a",
-    class = "r8_error_dispatched_position_kind"
+    class = "r8_error_dispatched_position_base_class"
   )
   expect_match(conditionMessage(e), "type_posixct_open()", fixed = TRUE)
 })

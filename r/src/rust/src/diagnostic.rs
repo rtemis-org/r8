@@ -118,7 +118,7 @@ pub(crate) fn received_of(x: SEXP) -> Received {
             Received::of(Object::Function)
         }
         SEXPTYPE::SYMSXP | SEXPTYPE::LANGSXP => Received {
-            text: Some(crate::fieldtype::deparsed(x)),
+            text: Some(crate::fieldtype::deparse(x)),
             ..Received::of(Object::Expression)
         },
         SEXPTYPE::VECSXP => vector(Object::List),
@@ -155,7 +155,7 @@ pub(crate) fn received_of(x: SEXP) -> Received {
 /// double past R's integers, as R's `length()` writes the length of a long
 /// vector, so that `r8diagnostic()` gives `R8::DiagnosticReceived` its stored
 /// form.
-fn received_r(r: &Received) -> Robj {
+fn received_list(r: &Received) -> Robj {
     let mut names: Vec<&str> = vec!["kind"];
     let mut values: Vec<Robj> = vec![Robj::from(r.object.name())];
     if let Some(c) = &r.class {
@@ -204,6 +204,15 @@ pub(crate) fn condition_class(code: &str, kind: Kind, severity: Severity) -> Vec
     class.extend(kind.classes(severity).iter().map(|c| c.to_string()));
     class.extend(base.iter().map(|c| c.to_string()));
     class
+}
+
+/// The message `text` of the condition of the code `code`, a message of the
+/// catalog worded by the core, as R's `problem_abort()` raises it: a string
+/// with the attribute `r8_code`.
+pub(crate) fn coded_text(code: &str, text: String) -> Robj {
+    let mut out = Robj::from(text);
+    let _ = out.set_attrib("r8_code", code);
+    out
 }
 
 /// The record `d` as the R list from which `r8_fail()`, `r8_warn()`, and
@@ -264,7 +273,7 @@ pub(crate) fn record_r(d: &Diagnostic) -> List {
                 .map_or_else(|| Robj::from(()), Robj::from),
             d.received
                 .as_ref()
-                .map_or_else(|| Robj::from(()), received_r),
+                .map_or_else(|| Robj::from(()), received_list),
             Robj::from(suggestions),
             d.cause.as_ref().map_or_else(
                 || Robj::from(()),
@@ -294,7 +303,7 @@ pub(crate) fn record_r(d: &Diagnostic) -> List {
 /// @noRd
 #[extendr]
 fn r8_received(x: Robj) -> Robj {
-    received_r(&received_of(unsafe { x.get() }))
+    received_list(&received_of(unsafe { x.get() }))
 }
 
 /// The text of a call document in R's syntax, or in the neutral syntax of the

@@ -375,7 +375,7 @@ mod schema {
 
     use super::{MethodName, Name, QualifiedName, R_RESERVED, RUST_UNESCAPABLE};
 
-    fn reserved() -> Vec<&'static str> {
+    fn reserved_words() -> Vec<&'static str> {
         R_RESERVED.iter().chain(RUST_UNESCAPABLE).copied().collect()
     }
 
@@ -389,7 +389,7 @@ mod schema {
                 "description": "A name: a letter followed by letters, digits, and underscores; not an R reserved word or `self`, `Self`, `super`, or `crate`.",
                 "type": "string",
                 "pattern": "^[A-Za-z][A-Za-z0-9_]*$",
-                "not": {"enum": reserved()}
+                "not": {"enum": reserved_words()}
             })
         }
     }
@@ -400,7 +400,7 @@ mod schema {
         }
 
         fn json_schema(_: &mut SchemaGenerator) -> Schema {
-            let word = reserved().join("|");
+            let word = reserved_words().join("|");
             json_schema!({
                 "description": "A qualified name, `namespace::Name`; both parts are names.",
                 "type": "string",

@@ -5,7 +5,7 @@
 
 use extendr_api::prelude::*;
 use extendr_api::{Error, Result};
-use rtemis_r8::message::{Body, Path, Place, Size, line, map_ended, map_started};
+use rtemis_r8::message::{Body, Path, Place, Size, line, map_end_text, map_start_text};
 
 /// The language of the host, in the texts of messages.
 pub(crate) const HOST: &str = "R";
@@ -79,7 +79,7 @@ fn r8_map_message(phase: &str, fields: List) -> Result<List> {
     };
     let label = get("label").as_str().unwrap_or("f").to_string();
     let text = match phase {
-        "start" => map_started(
+        "start" => map_start_text(
             &label,
             &Size {
                 columns: count("columns"),
@@ -90,7 +90,7 @@ fn r8_map_message(phase: &str, fields: List) -> Result<List> {
             &place,
             HOST,
         ),
-        "end" => map_ended(
+        "end" => map_end_text(
             number("wall").unwrap_or(0.0),
             number("cpu").unwrap_or(0.0),
             count("threads").unwrap_or(1).max(1),
@@ -134,7 +134,7 @@ fn r8_message_line(timestamp: &str, text: &str, caller: &str) -> String {
 /// @keywords internal
 /// @noRd
 #[extendr]
-fn r8_argument_refused(arg: &str, x: Robj, expected: &str) -> Result<List> {
+fn r8_argument_refusal(arg: &str, x: Robj, expected: &str) -> Result<List> {
     use rtemis_r8::diagnostic::facts::{Takes, WrongKind};
     let takes = Takes::from_key(expected)
         .ok_or_else(|| Error::Other(format!("no kind of argument `{expected}`")))?;
@@ -156,7 +156,7 @@ fn r8_argument_refused(arg: &str, x: Robj, expected: &str) -> Result<List> {
 }
 
 /// The qualified names of the functions `names` of the R8 namespace
-/// `namespace` (`rtemis_r8::problem::r::qualified()`), such as `R8::to_raven`
+/// `namespace` (`rtemis_r8::problem::r::qualified_name()`), such as `R8::to_raven`
 /// for `r8to_raven`.
 ///
 /// @param namespace Character: The R8 namespace, such as `"R8"`.
@@ -168,7 +168,7 @@ fn r8_argument_refused(arg: &str, x: Robj, expected: &str) -> Result<List> {
 fn r8_qualified_names(namespace: &str, names: Vec<String>) -> Vec<String> {
     names
         .iter()
-        .map(|n| rtemis_r8::problem::r::qualified(namespace, n))
+        .map(|n| rtemis_r8::problem::r::qualified_name(namespace, n))
         .collect()
 }
 
@@ -524,7 +524,7 @@ extendr_module! {
     mod message;
     fn r8_input_hints;
     fn r8_self_problems;
-    fn r8_argument_refused;
+    fn r8_argument_refusal;
     fn r8_qualified_names;
     fn r8_body_in_rust;
     fn r8_map_message;

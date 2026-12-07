@@ -371,7 +371,7 @@ r8convert <- function(
     return(out)
   }
   r8_fail(
-    "no_from_impl",
+    "from_impl_missing",
     target = target,
     sources = sources
   )
@@ -473,7 +473,7 @@ declare_conversion <- function(converter, source, fn, env) {
   target <- converter_target(converter)
   if (!is_position(source)) {
     r8_fail(
-      "converter_method_class",
+      "converter_source_invalid",
       name = attr(target, "r8_name")
     )
   }
@@ -505,7 +505,7 @@ declare_conversion <- function(converter, source, fn, env) {
     return(r8converter(object))
   }
   r8_fail(
-    "not_an_item",
+    "unknown_item",
     name = name,
     type = attr(object, "r8_name")
   )

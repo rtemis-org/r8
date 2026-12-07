@@ -111,7 +111,7 @@ fn usage(sig: &Signature, depth: usize, width: usize) -> Vec<Line> {
         Some(last) => last.extend(tail),
         None => items.push(tail),
     }
-    wrapped(depth, lead, items, width)
+    wrap(depth, lead, items, width)
 }
 
 /// The rows of a signature's parameters at `depth`, names aligned: each
@@ -166,7 +166,7 @@ fn rows(sig: &Signature, depth: usize) -> Vec<Line> {
 /// The lines at `depth` of `lead`, then `items` separated by `, `, wrapped at
 /// `width` columns: a line that would pass the width continues on the next,
 /// indented to the first item.
-fn wrapped(depth: usize, lead: Vec<Span>, items: Vec<Vec<Span>>, width: usize) -> Vec<Line> {
+fn wrap(depth: usize, lead: Vec<Span>, items: Vec<Vec<Span>>, width: usize) -> Vec<Line> {
     let hang = 2 * depth + width_of(&lead);
     let mut out = Vec::new();
     let mut spans = lead;
@@ -249,7 +249,7 @@ fn methods_lines(dispatched: &[String], methods: &[Method], width: usize) -> Vec
         out.push(count(vec![colon()]));
         if !plain.is_empty() {
             let items = plain.iter().map(|m| vec![type_span(&m.tuple[0])]).collect();
-            out.extend(wrapped(1, Vec::new(), items, width));
+            out.extend(wrap(1, Vec::new(), items, width));
         }
         out.extend(own_lines);
         return out;
@@ -300,7 +300,7 @@ fn methods_lines(dispatched: &[String], methods: &[Method], width: usize) -> Vec
                 ),
             ];
             let items = sets[i].iter().map(|t| vec![type_span(t)]).collect();
-            out.extend(wrapped(1, lead, items, width));
+            out.extend(wrap(1, lead, items, width));
         }
         out.extend(own_lines);
         return out;
@@ -326,7 +326,7 @@ fn methods_lines(dispatched: &[String], methods: &[Method], width: usize) -> Vec
             type_span(f),
             Span::new(" ".repeat(pad - f.chars().count()), Role::Plain),
         ];
-        out.extend(wrapped(1, lead, rest, width));
+        out.extend(wrap(1, lead, rest, width));
     }
     out.extend(own_lines);
     out

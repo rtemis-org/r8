@@ -45,7 +45,7 @@ test_that("each() is a value that prints its selection", {
   xs <- c("alpha", "beta")
   expect_identical(each(xs)$names, xs)
   expect_identical(each("alpha", "beta")$names, xs)
-  refuses(each(type = "double"), "each_named")
+  refuses(each(type = "double"), "unknown_each_argument")
   refuses(each(1), "value_problems_argument")
   refuses(each(base_type = 1), "value_problems_argument")
 })
@@ -206,15 +206,15 @@ test_that("calcs() is identical to a list of calc() values", {
 
 test_that("r8summarize() refuses arguments out of place, with the call to write", {
   x <- wards()
-  refuses(r8summarize(x, calc(n())), "aggregates_calc")
-  refuses(r8summarize(x, calcs(n()), n = calc(n())), "summarize_dots_calc")
-  refuses(r8summarize(x, calcs(n()), calc(n())), "summarize_dots_calc")
+  refuses(r8summarize(x, calc(n())), "aggregates_not_list")
+  refuses(r8summarize(x, calcs(n()), n = calc(n())), "calc_after_aggregates")
+  refuses(r8summarize(x, calcs(n()), calc(n())), "calc_after_aggregates")
   refuses(r8summarize(x, calcs(n()), "ward"), "call_arguments_unmatched")
   refuses(
     r8summarize(x, calcs(n()), group = "ward"),
     "call_arguments_unmatched"
   )
-  refuses(r8summarize(x, list(calc(n()), by = "ward")), "aggregates_by")
+  refuses(r8summarize(x, list(calc(n()), by = "ward")), "by_in_aggregates")
   refuses(r8summarize(x, calcs(n()), by = calc(n())), "by_calc")
   refuses(r8summarize(x, list(calc(n()), 2)), "not_calc")
   refuses(r8summarize(x, list()), "not_calcs")
@@ -336,6 +336,6 @@ test_that("r8select() and r8drop() take the columns that an each() selects", {
   expect_identical(s$left_out[!s$selected], rep("matches", 5L))
   refuses(r8select(x, each("gamma")), "selection_problems")
   refuses(r8drop(x, each(starts_with = "z")), "selection_problems")
-  refuses(r8select(x, 1), "no_method")
+  refuses(r8select(x, 1), "method_missing")
   refuses(r8drop(list(a = 1), each()), "not_r8_table")
 })

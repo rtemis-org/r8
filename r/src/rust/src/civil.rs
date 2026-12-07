@@ -18,7 +18,7 @@ use rtemis_r8::ir::FieldType;
 use rtemis_r8::problem::RSyntax;
 
 use crate::construct::{character, set_attr};
-use crate::fieldtype::{Arg, refused};
+use crate::fieldtype::{Arg, constructor_refusal};
 use crate::rview::{
     attr, inherits, is_null, number_elt, sexptype, string_elt, sym_class, sym_names, sym_tzone,
     xlen,
@@ -49,7 +49,7 @@ fn wrong_kind(x: SEXP, takes: Takes) -> Robj {
 /// database, spelled as it spells it.
 fn zone_arg(function: &str, zone: &Robj) -> std::result::Result<Option<Zone>, Robj> {
     let name = crate::fieldtype::string(unsafe { zone.get() }, "zone").map_err(|e| {
-        refused(
+        constructor_refusal(
             function,
             &[Arg {
                 name: "zone",
@@ -59,20 +59,20 @@ fn zone_arg(function: &str, zone: &Robj) -> std::result::Result<Option<Zone>, Ro
             e,
         )
     })?;
-    name.map(|n| named_zone(function, false, &n, unsafe { zone.get() }))
+    name.map(|n| zone_from_name(function, false, &n, unsafe { zone.get() }))
         .transpose()
 }
 
 /// The zone `name`, which the argument `zone` gives, or the `tzone` of the
 /// values `x` where `of_values` is set; a name that the database does not
 /// hold is refused with the name nearest to it.
-fn named_zone(
+fn zone_from_name(
     function: &str,
     of_values: bool,
     name: &str,
     given: SEXP,
 ) -> std::result::Result<Zone, Robj> {
-    Zone::named(name).map_err(|_| {
+    Zone::from_name(name).map_err(|_| {
         refusal(&Relation::ZoneUnknown {
             function: function.to_string(),
             argument: if of_values { "x" } else { "zone" }.to_string(),
@@ -87,7 +87,7 @@ fn named_zone(
 /// The problems of the values of `x` against `type_vec(type_option(element))`,
 /// whose attributes, such as names, the conversion keeps and the check does
 /// not read.
-fn checked(x: SEXP, element: FieldType) -> std::result::Result<(), Robj> {
+fn check_values(x: SEXP, element: FieldType) -> std::result::Result<(), Robj> {
     let ty = FieldType::Vec {
         element: Box::new(FieldType::Option {
             inner: Box::new(element),
@@ -97,7 +97,7 @@ fn checked(x: SEXP, element: FieldType) -> std::result::Result<(), Robj> {
         unique: false,
     };
     let docs = crate::declare::registry().snapshot();
-    let errors = crate::rview::attributes_unchecked(|| {
+    let errors = crate::rview::with_attribute_check_off(|| {
         crate::signature::errors_of(x, &ty, &docs, Some("x"))
     });
     if errors.is_empty() {
@@ -146,7 +146,7 @@ fn doubles(
 }
 
 /// The relation of a value that the zone refuses.
-fn reading_refused(
+fn reading_refusal(
     function: &str,
     zone: &str,
     shown: String,
@@ -194,12 +194,12 @@ fn r8_as_civil(x: Robj, zone: Robj) -> Robj {
     }
     let names = attr(xs, sym_names());
     let result = if inherits(xs, "r8_civil_datetime") {
-        if let Err(r) = checked(xs, FieldType::CivilDatetime) {
+        if let Err(r) = check_values(xs, FieldType::CivilDatetime) {
             return r;
         }
         return x;
     } else if sexptype(xs) == SEXPTYPE::STRSXP && is_null(attr(xs, sym_class())) {
-        if let Err(r) = checked(xs, FieldType::Character(Default::default())) {
+        if let Err(r) = check_values(xs, FieldType::Character(Default::default())) {
             return r;
         }
         let texts = (0..xlen(xs)).map(|i| string_elt(xs, i));
@@ -219,7 +219,7 @@ fn r8_as_civil(x: Robj, zone: Robj) -> Robj {
     } else if inherits(xs, "POSIXct")
         && matches!(sexptype(xs), SEXPTYPE::REALSXP | SEXPTYPE::INTSXP)
     {
-        if let Err(r) = checked(
+        if let Err(r) = check_values(
             xs,
             FieldType::PosixctOpen {
                 round_to_microsecond: true,
@@ -238,7 +238,7 @@ fn r8_as_civil(x: Robj, zone: Robj) -> Robj {
             None => match crate::rview::host_zone(xs).name() {
                 Some(n) => {
                     let n = n.to_string();
-                    match named_zone(AS_CIVIL, true, &n, attr(xs, sym_tzone())) {
+                    match zone_from_name(AS_CIVIL, true, &n, attr(xs, sym_tzone())) {
                         Ok(z) => (z, n),
                         Err(r) => return r,
                     }
@@ -261,7 +261,7 @@ fn r8_as_civil(x: Robj, zone: Robj) -> Robj {
             .map_err(|r| {
                 let shown =
                     rtemis_r8::canonical::datetime_text(rtemis_r8::access::micros_nearest(r.value));
-                reading_refused(AS_CIVIL, &name, shown, &r, xs)
+                reading_refusal(AS_CIVIL, &name, shown, &r, xs)
             })
         })
     } else {
@@ -290,7 +290,7 @@ fn r8_as_instant(x: Robj, zone: Robj) -> Robj {
     if !inherits(xs, "r8_civil_datetime") {
         return wrong_kind(xs, Takes::CivilDatetime);
     }
-    if let Err(r) = checked(xs, FieldType::CivilDatetime) {
+    if let Err(r) = check_values(xs, FieldType::CivilDatetime) {
         return r;
     }
     let Some(z) = zone_given else {
@@ -308,7 +308,7 @@ fn r8_as_instant(x: Robj, zone: Robj) -> Robj {
     let r = doubles(xlen(xs), names, &["POSIXct", "POSIXt"], 1e6, |out| {
         rtemis_r8::civil::convert(numbers(xs), |m| z.instant(*m as i64), out).map_err(|r| {
             let shown = rtemis_r8::civil::display(r.value as i64);
-            reading_refused(AS_INSTANT, &name, shown, &r, xs)
+            reading_refusal(AS_INSTANT, &name, shown, &r, xs)
         })
     });
     match r {

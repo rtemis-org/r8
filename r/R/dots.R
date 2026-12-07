@@ -40,12 +40,12 @@
   entries <- as.list(substitute(list(...)))[-1L]
   r8_fail(
     "call_arguments_unmatched",
-    typed = frame_function(fn) %||% deparsed_text(sys.call(-1L)[[1L]]),
+    typed = frame_function(fn) %||% deparse_one_line(sys.call(-1L)[[1L]]),
     parameters = fmls[seq_len(at - 1L)],
     keyword = keyword,
     given = intersect(names(sys.call(-1L)), keyword),
     names = names(entries) %||% character(length(entries)),
-    texts = vapply(entries, deparsed_text, ""),
+    texts = vapply(entries, deparse_one_line, ""),
     received = NULL
   )
 } # /R8::.refuse_dots

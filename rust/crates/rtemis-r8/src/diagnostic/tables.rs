@@ -9,13 +9,13 @@
 //! spec: R8/class-system#validation-messages
 
 use super::call::{call, hole, reference};
-use super::problems::{Item, detail, grouped};
+use super::problems::{Item, detail, group};
 use super::{
     Condition, Diagnostic, Kind, Object, PairKind, Received, Refusal, Severity, StateKind,
     Suggestion,
 };
 use crate::index::IndexFault;
-use crate::message::{counted, grouped as big};
+use crate::message::{group_digits as big, pluralize};
 use crate::problem::Syntax;
 use crate::rules::{RuleError, Undefined};
 
@@ -122,8 +122,8 @@ impl Refusal for IndexRefusal {
             }
             IndexFault::Length { length } => format!(
                 "{a} holds {} for {}.",
-                counted(*length, "logical value", "logical values"),
-                counted(self.count, part, self.part.many())
+                pluralize(*length, "logical value", "logical values"),
+                pluralize(self.count, part, self.part.many())
             ),
             IndexFault::Repeated { name, .. } => {
                 format!("{a} asks for {part} {} twice.", s.name(name))
@@ -215,7 +215,7 @@ impl Refusal for ExpressionNoValue {
         };
         format!(
             "{subject} has no value in {}.",
-            counted(self.count, one, many)
+            pluralize(self.count, one, many)
         )
     }
     fn expected(&self, _s: &dyn Syntax) -> String {
@@ -232,7 +232,7 @@ impl Refusal for ExpressionNoValue {
             0 | 1 => String::new(),
             n => format!(
                 ", and in {}",
-                counted(n - 1, &format!("other {one}"), &format!("other {many}"))
+                pluralize(n - 1, &format!("other {one}"), &format!("other {many}"))
             ),
         };
         Received {
@@ -295,7 +295,7 @@ pub fn entry_problems(
         Some("map_each") => format!("{} maps no column.", upper(subject)),
         _ => format!("{} does not fit the table's columns.", upper(subject)),
     };
-    let groups = grouped(&items);
+    let groups = group(&items);
     Diagnostic {
         code: "entry_problems".to_string(),
         kind: Kind::Argument,
@@ -361,7 +361,7 @@ pub fn expression_problems(
                     suggestions.push(t);
                 }
             }
-            if let Some(v) = e.fault.unknown_column() {
+            if let Some(v) = e.fault.is_unknown_column() {
                 let t = Suggestion::call(
                     call("R8::val", &[("x", reference(v))]),
                     format!("reads a variable of the caller named {}", s.name(v)),
@@ -383,10 +383,10 @@ pub fn expression_problems(
         }
         _ => format!(
             "{} do not fit the table's columns.",
-            counted(named as u64, "expression", "expressions")
+            pluralize(named as u64, "expression", "expressions")
         ),
     };
-    let groups = grouped(&items);
+    let groups = group(&items);
     Diagnostic {
         code: "expression_problems".to_string(),
         kind: Kind::Argument,
@@ -665,7 +665,7 @@ impl Refusal for TableRefusal {
             TableRefusal::RenameCount { from, .. } => format!(
                 "{} holds another number of names than the {} of {}.",
                 s.name("to"),
-                counted(*from, "column", "columns"),
+                pluralize(*from, "column", "columns"),
                 s.name("from")
             ),
             TableRefusal::ColumnNameInvalid { argument, name, .. } => format!(
@@ -726,7 +726,7 @@ impl Refusal for TableRefusal {
             TableRefusal::BindRows { limit, .. } => format!("at most {} rows", big(*limit)),
             TableRefusal::RenameCount { from, .. } => format!(
                 "{}, one for each column of {}",
-                counted(*from, "name", "names"),
+                pluralize(*from, "name", "names"),
                 s.name("from")
             ),
             TableRefusal::ColumnNameInvalid { .. } => {

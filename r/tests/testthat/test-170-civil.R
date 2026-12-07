@@ -401,7 +401,7 @@ test_that("a dispatched position and a typed argument of civil date-times", {
   expect_identical(describe(.POSIXct(0, tz = "UTC")), "instant")
   e <- expect_error(
     implement(describe, "r8_civil_datetime") <- function(x) "a",
-    class = "r8_error_dispatched_position_kind"
+    class = "r8_error_dispatched_position_base_class"
   )
   expect_match(conditionMessage(e), "type_civil_datetime()", fixed = TRUE)
   f <- declare_in("civ_d2", {

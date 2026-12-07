@@ -73,7 +73,7 @@ test_that("a parameter's description is in its declaration", {
   expect_true("    Draws." %in% capture.output(print(p)))
   expect_error(
     params(x, n = arg(type_integer(), description = 1)),
-    class = "r8_error_param_description"
+    class = "r8_error_param_description_invalid"
   )
   # Outside a declaration, arg() still gives R's error for a missing argument.
   f <- function(v = arg(description = "A value.")) v
@@ -322,7 +322,7 @@ test_that("the roclet writes a described parameter's @param", {
   )[[1L]]
   expect_error(
     generic_block(block, list(block), env),
-    class = "r8_error_refuse_described"
+    class = "r8_error_param_described_twice"
   )
 })
 

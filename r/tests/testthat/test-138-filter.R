@@ -119,7 +119,7 @@ test_that("dates and date-times are compared with text and with R's values", {
   )
   expect_error(
     rule(day >= val(as.Date(NA))),
-    class = "r8_error_val_value_not_constant_rule"
+    class = "r8_error_val_not_constant"
   )
 })
 
@@ -181,14 +181,14 @@ test_that("a number with a sign is a constant", {
   declares <- function(expr, code) {
     expect_error(expr, class = paste0("r8_error_", code))
   }
-  declares(rule(y == -Inf), "rule_refused")
-  declares(rule(y < 1e400), "rule_refused")
-  declares(rule(y %in% c(1, Inf)), "rule_refused")
-  declares(rule(y == NA), "rule_refused")
-  declares(rule(y %in% c(1, NA)), "rule_refused")
+  declares(rule(y == -Inf), "rule_constant_infinite")
+  declares(rule(y < 1e400), "rule_constant_infinite")
+  declares(rule(y %in% c(1, Inf)), "rule_constant_infinite")
+  declares(rule(y == NA), "rule_compares_na")
+  declares(rule(y %in% c(1, NA)), "rule_array_na")
   # An error of a rule is that error, whatever the names in it.
-  declares(r8filter(r, rule(y == NA)), "rule_refused")
-  declares(r[rule(y == NA), ], "rule_refused")
+  declares(r8filter(r, rule(y == NA)), "rule_compares_na")
+  declares(r[rule(y == NA), ], "rule_compares_na")
 })
 
 
@@ -310,11 +310,11 @@ test_that("r8select() gives columns by name, and x[, j] by position", {
   refuses(r8select(x, "Age"), "unknown_column")
   refuses(r8select(x, c("age", "age")), "value_problems_argument")
   # A position is the type of no method; the refusal names the columns there.
-  e <- expect_error(r8select(x, 2:1), class = "r8_error_no_method")
+  e <- expect_error(r8select(x, 2:1), class = "r8_error_method_missing")
   expect_identical(
     conditionMessage(e),
     paste0(
-      "No method of `r8select()` serves (x: R8::Raven, columns: vector of integer). [no_method]\n",
+      "No method of `r8select()` serves (x: R8::Raven, columns: vector of integer). [method_missing]\n",
       "  Expected:   one of the 2 methods of `r8select()`: (R8::Raven, vector of character), (R8::Raven, r8_each)\n",
       "  Received:   x: R8::Raven, columns: vector of integer\n",
       "  Suggestion: columns = c(\"age\", \"row\") names the columns at these positions\n",
@@ -331,7 +331,7 @@ test_that("r8select() gives columns by name, and x[, j] by position", {
     factor("age"),
     rule(age > 1)
   )) {
-    expect_error(r8select(x, bad), class = "r8_error_no_method")
+    expect_error(r8select(x, bad), class = "r8_error_method_missing")
   }
   expect_error(r8select(x, age), class = "r8_error_index_reads_column")
   # The print names the generic as R reaches it, and records host-neutrally.

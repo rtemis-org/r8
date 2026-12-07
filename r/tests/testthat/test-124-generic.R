@@ -40,7 +40,7 @@ test_that("generic() declares a generic and implement() its methods", {
   expect_identical(describe(GBM(n_trees = 5L)), "5 trees")
   expect_identical(describe(Kernel@Rbf(gamma = 0.1)), "a kernel")
   expect_identical(describe(Kernel@Linear), "a kernel")
-  expect_error(describe(1), class = "r8_error_no_method")
+  expect_error(describe(1), class = "r8_error_method_missing")
   ir <- unclass(R8:::.r8_traits[["gen1::describe"]])[["ir"]]
   expect_true(ir[["generic"]])
   expect_identical(ir[["methods"]][[1L]][["name"]], "describe")
@@ -65,7 +65,7 @@ test_that("generic() refuses names and arguments outside the rules", {
   for (bad in c("describe.gbm", "describe.x<-", "1st", "")) {
     expect_error(
       declare_in("gen3", generic(bad, params(x))),
-      class = "r8_error_generic_generic_s_name"
+      class = "r8_error_generic_name_invalid"
     )
   }
   expect_error(
@@ -74,19 +74,19 @@ test_that("generic() refuses names and arguments outside the rules", {
   )
   expect_error(
     declare_in("gen3", generic("g", params("..."))),
-    class = "r8_error_read_params_first_parameter_is"
+    class = "r8_error_params_first_not_name"
   )
   expect_error(
     declare_in("gen3", generic("g", params(x, x))),
-    class = "r8_error_read_params_parameter"
+    class = "r8_error_param_declared_twice"
   )
   expect_error(
     declare_in("gen3", generic("summary", params(object))),
-    class = "r8_error_generic_of_package"
+    class = "r8_error_generic_exists"
   )
   expect_error(
     declare_in("gen3", generic("nrow", params(x))),
-    class = "r8_error_generic_function_name_generic"
+    class = "r8_error_generic_name_taken"
   )
 })
 
@@ -159,7 +159,7 @@ test_that("implement() on another S3 generic registers a method for the qualifie
     declare_in("gen7b", {
       implement(summary, GBM) <- function(object, ...) NULL
     }),
-    class = "r8_error_declare_s3_method_method_of"
+    class = "r8_error_s3_method_orphan"
   )
 })
 
@@ -212,18 +212,18 @@ test_that("implement() refuses the functions R8 owns, operators, and non-generic
     env$g <- g
     evalq(implement(g, GBM) <- function(x, ...) NULL, env)
   }
-  refuse(try_impl(`$`), "classify_generic_implement_does_not")
-  refuse(try_impl(`[[<-`), "classify_generic_implement_does_not")
-  refuse(try_impl(`==`), "classify_generic_implement_does_not")
-  refuse(try_impl(`<`), "classify_generic_implement_does_not")
-  refuse(try_impl(`+`), "classify_generic_implement_does_not")
-  refuse(try_impl(Ops), "classify_generic_implement_does_not")
-  refuse(try_impl(nrow), "classify_generic_nrow_and_ncol")
-  refuse(try_impl(r8convert), "classify_generic_conversion_is_method")
-  refuse(try_impl(r8converter), "classify_generic_conversion_is_method")
-  refuse(try_impl(function(x) x), "classify_generic_this_function_is")
-  refuse(try_impl(methods::show), "classify_generic")
-  refuse(try_impl(1), "classify_generic_implement_takes_generic")
+  refuse(try_impl(`$`), "implement_generic_refused")
+  refuse(try_impl(`[[<-`), "implement_generic_refused")
+  refuse(try_impl(`==`), "implement_generic_refused")
+  refuse(try_impl(`<`), "implement_generic_refused")
+  refuse(try_impl(`+`), "implement_generic_refused")
+  refuse(try_impl(Ops), "implement_generic_refused")
+  refuse(try_impl(nrow), "implement_follows_dim")
+  refuse(try_impl(r8convert), "implement_generic_convert")
+  refuse(try_impl(r8converter), "implement_generic_convert")
+  refuse(try_impl(function(x) x), "implement_not_generic")
+  refuse(try_impl(methods::show), "implement_generic_s4")
+  refuse(try_impl(1), "implement_generic_invalid")
 })
 
 

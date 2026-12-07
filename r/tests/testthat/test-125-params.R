@@ -162,30 +162,47 @@ test_that("params() refuses what declares no parameter", {
   refused <- function(expr, code) {
     expect_error(expr, class = paste0("r8_error_", code))
   }
-  refused(params(), "read_params_params_declares_at")
-  refused(params("..."), "read_params_first_parameter_is")
-  refused(params(x, x), "read_params_parameter")
-  refused(params(x, ), "param_name_argument")
-  refused(params(x, y = ), "param_bare_name")
-  refused(params(x, "y"), "param_name_params_takes_parameter")
-  refused(params(x, length(y)), "params_unnamed")
-  refused(params(x, arg(type_integer())), "params_unnamed")
-  refused(params(x, ... = arg(type_double())), "param_name_takes_no_type")
-  refused(params(x, `a b` = 1), "param_name_not_parameter_s")
+  refused(params(), "params_empty")
+  refused(params("..."), "params_first_not_name")
+  refused(params(x, x), "param_declared_twice")
+  refused(params(x, ), "params_argument_empty")
+  refused(params(x, y = ), "param_value_empty")
+  refused(params(x, "y"), "param_name_quoted")
+  refused(params(x, length(y)), "params_argument_unnamed")
+  refused(params(x, arg(type_integer())), "params_argument_unnamed")
+  refused(params(x, ... = arg(type_double())), "params_dots_typed")
+  refused(params(x, `a b` = 1), "param_name_invalid")
   refused(params(x, n = arg()), "param_arg_empty")
-  refused(params(x, n = arg(type_double(), 1, "d")), "param_positional")
-  refused(params(x, n = arg(type_double(), 1, , "x")), "param_positional")
-  refused(params(x, n = arg(type_double(), 1, desc = "x")), "param_positional")
-  refused(params(x, n = arg(type_double(), 1, foo = "x")), "param_failed")
-  refused(params(x, quote), "param_name_reserved_body_typed")
-  refused(params(x, withVisible = 1), "param_name_reserved_body_typed")
+  refused(params(x, n = arg(type_double(), 1, "d")), "param_arg_positional")
+  refused(params(x, n = arg(type_double(), 1, , "x")), "param_arg_positional")
+  refused(
+    params(x, n = arg(type_double(), 1, desc = "x")),
+    "param_arg_positional"
+  )
+  refused(
+    params(x, n = arg(type_double(), 1, foo = "x")),
+    "unknown_arg_parameter"
+  )
+  refused(
+    params(
+      x,
+      n = arg(type_double(), 1, description = "d", columns_of = "y", "z")
+    ),
+    "param_arg_extra"
+  )
+  refused(
+    params(x, n = arg(type = type_double(), type = type_integer())),
+    "param_arg_unmatched"
+  )
+  refused(params(x, quote), "param_name_reserved")
+  refused(params(x, withVisible = 1), "param_name_reserved")
   refused(params(x, a = R8::Raven), "param_default_is_type")
   refused(
     params(x, v = arg(type_vec(type_integer()), c(1L, TRUE))),
     "default_mixes_kinds"
   )
   f <- function(...) params(x, ...)
-  refused(f(1), "param_name_params_takes_as")
+  refused(f(1), "params_dots_bare")
 })
 
 test_that("params() refuses a type outside arg() and arg() outside a parameter", {
@@ -208,19 +225,19 @@ test_that("params() refuses a type outside arg() and arg() outside a parameter",
   refused(params(x, n = arg(Prob, Point)), "param_default_is_type")
   refused(
     params(x, n = arg(type_vec(arg(type_double())))),
-    "param_type_declares"
+    "param_type_is_declaration"
   )
-  refused(params(x, n = c(arg(type_double()), 1)), "param_arg_alone")
+  refused(params(x, n = c(arg(type_double()), 1)), "param_arg_nested")
   refused(
     params(x, n = arg(type_double(), arg(type_double()))),
     "param_default_calls_arg"
   )
-  refused(params(x, n = arg(Fits)), "param_trait_dyn")
-  refused(params(x, n = arg("double")), "param_type_kind")
-  refused(params(x, n = arg(type_double(lo = 0))), "param_failed")
+  refused(params(x, n = arg(Fits)), "param_type_trait")
+  refused(params(x, n = arg("double")), "param_type_invalid")
+  refused(params(x, n = arg(type_double(lo = 0))), "param_evaluation_failed")
   refused(
     params(x, n = arg(type_double(min = 0, exclusive_min = 0))),
-    "param_failed"
+    "param_evaluation_failed"
   )
   # A default that is a type, and one that reads another parameter.
   p <- params(x, type = arg(default = Point))
@@ -433,17 +450,17 @@ test_that("arg() outside a declaration is R's own default or missing argument", 
   expect_identical(conditionCall(cond), quote(f()))
   g <- function(x, w = arg(type_option(type_double()), NA)) w
   expect_identical(g(1), NA)
-  expect_error(arg(type_double()), class = "r8_error_arg_default_arg_and_its")
+  expect_error(arg(type_double()), class = "r8_error_arg_outside_params")
 })
 
 test_that("generic() and trait_method() take params() only", {
   expect_error(
     declare_in("par5", generic("f", c("x", "..."))),
-    class = "r8_error_params_form"
+    class = "r8_error_params_invalid"
   )
   expect_error(
     declare_in("par5", generic("f", "x")),
-    class = "r8_error_params_form"
+    class = "r8_error_params_invalid"
   )
   expect_error(
     declare_in("par5", generic("f", args = "x")),
@@ -451,7 +468,7 @@ test_that("generic() and trait_method() take params() only", {
   )
   expect_error(
     trait_method(function(x, y) NULL),
-    class = "r8_error_params_form"
+    class = "r8_error_params_invalid"
   )
 })
 
@@ -461,13 +478,13 @@ test_that("a method's formals carry no arg()", {
     f <- generic("f", params(x, n, "..."))
     expect_error(
       implement(f, A) <- function(x, n = arg(type_integer()), ...) n,
-      class = "r8_error_check_method_formals_method_of_method_declares_with"
+      class = "r8_error_method_param_typed"
     )
     expect_error(
       trait_method(params(x), default_impl = function(x = arg(type_double())) {
         x
       }),
-      class = "r8_error_check_method_formals_method_of_method_declares_with"
+      class = "r8_error_method_param_typed"
     )
   })
 })
@@ -536,13 +553,13 @@ test_that("return types are declared by the generic and narrowed by a method", {
     )
     expect_error(
       implement(fit, B, return_type = "Self") <- function(x) x,
-      class = "r8_error_return_type_kind"
+      class = "r8_error_return_type_invalid"
     )
     same <- generic("same", params(x), return_type = "Self")
     expect_identical(ir_of(same)[["return_type"]], "Self")
     expect_error(
       generic("bad", params(x), return_type = "Model"),
-      class = "r8_error_return_type_kind"
+      class = "r8_error_return_type_invalid"
     )
     expect_error(
       generic("tag<-", params(x, value), return_type = "Self"),
@@ -596,7 +613,7 @@ test_that("impl_method() gives an impl's method its own return type", {
     expect_error(impl_method(1, Linear), class = "r8_error_not_function")
     expect_error(
       impl_method(function(spec) 1, NULL),
-      class = "r8_error_impl_method_impl_method_gives"
+      class = "r8_error_impl_method_without_return"
     )
   })
 })
@@ -663,14 +680,14 @@ test_that("a generic is refused where a function its body calls is masked", {
       .Call <- function(...) stop("masked .Call()")
       generic("f", params(x))
     }),
-    class = "r8_error_check_base_names"
+    class = "r8_error_base_masked"
   )
   expect_error(
     declare_in("par12", {
       quote <- function(...) NULL
       new_trait("T1", methods = list(t1 = trait_method(params(x))))
     }),
-    class = "r8_error_check_base_names"
+    class = "r8_error_base_masked"
   )
   # A variable of the same name masks no function.
   expect_no_error(declare_in("par12", {
@@ -765,12 +782,12 @@ test_that("a trait method that maps an S3 generic takes names only", {
         "par14",
         new_trait("Report", methods = list(summary = method))
       ),
-      class = "r8_error_mapped_generic"
+      class = "r8_error_s3_method_typed"
     )
   }
   refused(
     trait_method(params(object, "...", digits = 3)),
-    "`digits` takes no default \\[mapped_generic\\]"
+    "`digits` takes no default \\[s3_method_typed\\]"
   )
   refused(
     trait_method(params(object, "...", digits = arg(type_integer()))),
@@ -805,18 +822,18 @@ test_that("a dispatched parameter may be named by a prefix of an argument of imp
       p <- do.call(params, list(quote(x), as.name(bad)))
       expect_error(
         generic("bad", p, dispatch = c("x", bad)),
-        class = "r8_error_check_dispatch_dispatches_on_which"
+        class = "r8_error_dispatch_name_reserved"
       )
     }
     # A parameter that is not dispatched has any name.
     expect_no_error(generic("fine", params(x, value, return_type)))
     expect_error(
       r8method(generic = connect, Graph),
-      class = "r8_error_r8method_r8method_takes_generic"
+      class = "r8_error_r8method_generic_invalid"
     )
     expect_error(
       r8method(connect),
-      class = "r8_error_r8method_r8method_takes_generic"
+      class = "r8_error_r8method_generic_invalid"
     )
   })
 })

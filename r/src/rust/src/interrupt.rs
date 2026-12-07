@@ -85,14 +85,14 @@ pub(crate) fn interruptible_if<T>(long: bool, f: impl FnOnce() -> Result<T>) -> 
     let before = rtemis_r8::progress::set_hook(Some(hook));
     let mut f = Some(f);
     let out = catch_unwind(AssertUnwindSafe(|| {
-        crate::rust_stored::guarded(|| f.take().map(|f| f()))
+        crate::rust_stored::catch_jump(|| f.take().map(|f| f()))
     }));
     rtemis_r8::progress::set_hook(before);
     // A jump of R that a typed function's compiled body caught is held while the
     // walk returns, and continues here, where no frame of the walk remains.
-    if crate::rust_stored::jump_held() {
+    if crate::rust_stored::is_jump_held() {
         drop(out);
-        crate::rust_stored::continue_held();
+        crate::rust_stored::resume_jump();
         return Err(Error::Other("R8 stopped".to_string()));
     }
     match out {

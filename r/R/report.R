@@ -83,12 +83,12 @@ r8check <- function(
   ) {
     limit <- argument_value(limit, "limit", "count")
   }
-  against <- checked_against(type, rules, "r8check")
+  against <- type_and_rules(type, rules, "r8check")
   type <- against[["type"]]
   if (!is.null(type) && !is_table_type(type)) {
     refuse_argument("type", type, "table_type")
   }
-  table <- table_given(x)
+  table <- table_columns_and_value(x)
   res <- r8_report(
     table[["columns"]],
     table[["value"]],
@@ -145,7 +145,7 @@ r8validate <- function(x, ..., type = NULL, rules = NULL, complete = FALSE) {
   if (!is.null(type) || !is.null(rules)) {
     name <- substitute(x)
     name <- if (is.symbol(name)) as.character(name) else "x"
-    held <- checked_against(type, rules, "r8validate")
+    held <- type_and_rules(type, rules, "r8validate")
     if (!is.null(held[["rules"]])) {
       if (!is.null(held[["type"]]) && !is_table_type(held[["type"]])) {
         refuse_argument("type", held[["type"]], "table_type")
@@ -171,7 +171,7 @@ r8validate <- function(x, ..., type = NULL, rules = NULL, complete = FALSE) {
       return(invisible(x))
     }
     table <- if (is_table_type(held[["type"]]) && is_tabular(x)) {
-      table_given(x)
+      table_columns_and_value(x)
     }
     res <- r8_check_object(x, table[["columns"]], held[["type"]], name)
     if (!is.null(res)) {
@@ -185,7 +185,7 @@ r8validate <- function(x, ..., type = NULL, rules = NULL, complete = FALSE) {
     return(invisible(x))
   }
   if (!is_value(x)) {
-    value_required(x)
+    refuse_non_value(x)
   }
   res <- r8_value_check(x)
   if (!is.null(res)) {
@@ -207,7 +207,7 @@ r8validate <- function(x, ..., type = NULL, rules = NULL, complete = FALSE) {
 } # /R8::r8validate
 
 
-# %% checked_against ----
+# %% type_and_rules ----
 #' What an object is held against
 #'
 #' @param type Optional: An R8 type object or a field type.
@@ -219,7 +219,7 @@ r8validate <- function(x, ..., type = NULL, rules = NULL, complete = FALSE) {
 #'
 #' @keywords internal
 #' @noRd
-checked_against <- function(type, rules, fun) {
+type_and_rules <- function(type, rules, fun) {
   if (is.list(rules) && !is.object(rules) && length(rules) == 0L) {
     rules <- NULL
   }
@@ -253,7 +253,7 @@ checked_against <- function(type, rules, fun) {
     )
   }
   list(type = type, rules = rules)
-} # /R8::checked_against
+} # /R8::type_and_rules
 
 
 # %% is_table_type ----
@@ -271,7 +271,7 @@ is_table_type <- function(type) {
 } # /R8::is_table_type
 
 
-# %% table_given ----
+# %% table_columns_and_value ----
 #' The columns of a table given to a check
 #'
 #' @param x Object: A value of `type_dyn(Tabular)`.
@@ -281,19 +281,19 @@ is_table_type <- function(type) {
 #'
 #' @keywords internal
 #' @noRd
-table_given <- function(x) {
+table_columns_and_value <- function(x) {
   if (inherits(x, "r8_table") && is_value(x)) {
     return(list(columns = as.list(x), value = x))
   }
   list(columns = tabular_value(x)[["columns"]], value = NULL)
-} # /R8::table_given
+} # /R8::table_columns_and_value
 
 
 # %% table_report ----
 #' The report of a table's check
 #'
 #' @param res List: What `r8_report()` gives.
-#' @param against List: As `checked_against()` gives it.
+#' @param against List: As `type_and_rules()` gives it.
 #'
 #' @return A value of `R8::Report`.
 #'

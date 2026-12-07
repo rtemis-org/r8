@@ -69,11 +69,11 @@ test_that("extends and defaults refuse what a child cannot declare", {
     )
     expect_error(
       new_struct("B", extends = "A"),
-      class = "r8_error_new_struct_extends_of"
+      class = "r8_error_extends_invalid"
     )
     expect_error(
       new_struct("B", defaults = list(a = 2)),
-      class = "r8_error_new_struct_defaults_of"
+      class = "r8_error_defaults_without_extends"
     )
     expect_error(
       new_struct("B", fields = list(a = type_double()), extends = A),

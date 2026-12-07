@@ -333,7 +333,7 @@ impl<'de> Visitor<'de> for TreeVisitor {
                 members.push((k.into_boxed_str(), v));
             }
         }
-        if let Some(k) = repeated(members.iter().map(|(k, _)| &**k)) {
+        if let Some(k) = first_repeated(members.iter().map(|(k, _)| &**k)) {
             return Err(de::Error::custom(format_args!(
                 "the member `{k}` repeats; the members of an object have distinct names"
             )));
@@ -343,7 +343,7 @@ impl<'de> Visitor<'de> for TreeVisitor {
 }
 
 /// The first of `names` that an earlier one equals.
-pub fn repeated<T: AsRef<str>>(names: impl ExactSizeIterator<Item = T> + Clone) -> Option<T> {
+pub fn first_repeated<T: AsRef<str>>(names: impl ExactSizeIterator<Item = T> + Clone) -> Option<T> {
     // A few names are compared with one another, more of them through a set.
     if names.len() <= 16 {
         return names.clone().enumerate().find_map(|(i, n)| {
@@ -354,11 +354,12 @@ pub fn repeated<T: AsRef<str>>(names: impl ExactSizeIterator<Item = T> + Clone) 
                 .then_some(n)
         });
     }
-    let mut seen: std::collections::HashSet<String> =
-        std::collections::HashSet::with_capacity(names.len());
-    names
-        .into_iter()
-        .find(|n| !seen.insert(n.as_ref().to_string()))
+    let names: Vec<T> = names.collect();
+    let k = {
+        let mut seen = std::collections::HashSet::with_capacity(names.len());
+        names.iter().position(|n| !seen.insert(n.as_ref()))?
+    };
+    names.into_iter().nth(k)
 }
 
 impl<'de> Deserialize<'de> for Tree {
@@ -443,7 +444,7 @@ impl TreeSink {
 }
 
 impl crate::emit::Sink for TreeSink {
-    fn sorted(&self) -> bool {
+    fn writes_sorted_members(&self) -> bool {
         false
     }
     fn null(&mut self) {
@@ -552,10 +553,13 @@ mod tests {
             let e = serde_json::from_str::<Tree>(&text).unwrap_err().to_string();
             assert!(e.contains("repeats"), "{e}");
         }
-        assert_eq!(repeated(["a", "b", "a", "b"].iter()), Some(&"a"));
-        assert_eq!(repeated(["a", "b"].iter()), None);
+        assert_eq!(first_repeated(["a", "b", "a", "b"].iter()), Some(&"a"));
+        assert_eq!(first_repeated(["a", "b"].iter()), None);
         let many: Vec<String> = (0..100).map(|i| i.to_string()).collect();
-        assert_eq!(repeated(many.iter()), None);
+        assert_eq!(first_repeated(many.iter()), None);
+        let mut repeated = many.clone();
+        repeated.push("7".to_string());
+        assert_eq!(first_repeated(repeated.iter()), Some(&"7".to_string()));
     }
 
     #[test]

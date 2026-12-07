@@ -21,14 +21,14 @@ use serde_json::Value;
 
 use crate::access::{
     Access, CSC_FORM, Codes, DATE_MAX_DAYS, DATE_MIN_DAYS, Form, Json, MISSING_CODE,
-    POSIXCT_MICROS, Storage, Unnamed, csc_well_formed,
+    POSIXCT_MICROS, Storage, Unnamed, is_csc_well_formed,
 };
 use crate::ir::{
     CharacterType, DoubleType, FieldDef, FieldType, IntegerType, RuleDef, TableDef, TypeDef,
     VariantKind,
 };
 use crate::name::{Name, QualifiedName};
-use crate::problem::{Lit, Problem, Segment, listed};
+use crate::problem::{Lit, Problem, Segment, listed_values};
 use crate::rules::{CompiledRule, Outcome, RowRule, RowScope, RuleError, Shown, TypeLookup};
 
 /// A problem in a value.
@@ -243,7 +243,7 @@ impl Change {
     /// data frame, which keeps every column and row, are not: a call whose purpose is conversion and that names the
     /// target type, such as R's `r8convert(x, T)`, makes them without a
     /// message. spec: R8/class-system#validation
-    pub fn permitted(&self) -> bool {
+    pub fn is_permitted(&self) -> bool {
         matches!(
             self.converted,
             Converted::Levels { .. }
@@ -270,7 +270,7 @@ pub const DIAGNOSED: usize = 5;
 /// The problem of the cell in row `row` of the distinct column `column` that
 /// repeats the cell in row `first`, both from 0, as a validation of the table
 /// reports it.
-pub fn repeated_cell(column: &str, row: usize, first: usize) -> ValueError {
+pub fn repeated_cell_error(column: &str, row: usize, first: usize) -> ValueError {
     let root = P::Root("");
     let col = P::Col(&root, column);
     let at = P::Idx(&col, row);
@@ -361,7 +361,7 @@ impl Scoped<'_> {
     }
 
     /// This entry with its own copies.
-    fn owned(self) -> Scoped<'static> {
+    fn into_owned(self) -> Scoped<'static> {
         Scoped {
             ty: Cow::Owned(self.ty.into_owned()),
             unit: self.unit.map(|u| Cow::Owned(u.into_owned())),
@@ -390,7 +390,10 @@ impl<T> Compiled<T> {
         compiled: Option<Arc<T>>,
     ) -> Self {
         let reads = crate::rules::rule_reads(rule);
-        let scope = reads.iter().map(|n| find(n).map(Scoped::owned)).collect();
+        let scope = reads
+            .iter()
+            .map(|n| find(n).map(Scoped::into_owned))
+            .collect();
         Compiled {
             rule: rule.clone(),
             reads,
@@ -427,7 +430,7 @@ impl RuleCache {
     /// first use; `None` when the rule does not compile. An entry found at the
     /// rule's address serves where it holds the same rule over names of the
     /// same types, units, and display, and is compiled again otherwise.
-    pub fn compiled(
+    pub fn get_or_compile(
         &mut self,
         rule: &RuleDef,
         fields: &[FieldDef],
@@ -454,8 +457,8 @@ impl RuleCache {
     }
 
     /// The compiled form of `rule`, which the rows of a table of the columns
-    /// `columns` satisfy, as [`RuleCache::compiled`] gives a rule's.
-    pub fn compiled_rows<C: crate::ir::Column>(
+    /// `columns` satisfy, as [`RuleCache::get_or_compile`] gives a rule's.
+    pub fn get_or_compile_rows<C: crate::ir::Column>(
         &mut self,
         rule: &RuleDef,
         columns: &[C],
@@ -481,9 +484,9 @@ impl RuleCache {
     }
 
     /// The compiled form of `rule`, which the rows of a table whose columns
-    /// `scope` gives satisfy, as [`RuleCache::compiled`] gives a rule's; the
+    /// `scope` gives satisfy, as [`RuleCache::get_or_compile`] gives a rule's; the
     /// errors of a rule that does not compile.
-    pub fn compiled_in(
+    pub fn get_or_compile_in(
         &mut self,
         rule: &RuleDef,
         scope: &dyn RowScope,
@@ -770,7 +773,7 @@ fn scan_clean<'a, A: Access<'a>>(inner: &FieldType, optional: bool, v: A, n: usi
         FieldType::Integer(c) => c.values.is_none(),
         _ => false,
     };
-    if n > 0 && bounds_only && v.sorted_without_na().is_some() {
+    if n > 0 && bounds_only && v.sortedness_without_na().is_some() {
         let mut first = [0i32; 1];
         let mut last = [0i32; 1];
         if v.i32_region(0, &mut first) == Some(1) && v.i32_region(n - 1, &mut last) == Some(1) {
@@ -902,12 +905,12 @@ impl<'l, 'c> Validator<'l, 'c> {
     }
 
     fn finish(self) -> Vec<ValueError> {
-        self.checked().errors
+        self.into_checked().errors
     }
 
     /// The errors, with an `error_limit` entry past [`ERROR_LIMIT`], and the
     /// changes.
-    fn checked(mut self) -> Checked {
+    fn into_checked(mut self) -> Checked {
         if self.count > ERROR_LIMIT {
             let limit = ValueError {
                 code: "error_limit",
@@ -1112,12 +1115,14 @@ impl<'l> Validator<'l, '_> {
             if meta.facts(i).is_some_and(|f| !f.is_empty()) {
                 faceted.push(name);
             }
-            let Some(st) = meta.stored(i) else { continue };
+            let Some(st) = meta.stored_type(i) else {
+                continue;
+            };
             let declared = columns
                 .iter()
                 .find(|c| c.field().name.as_str() == name.as_ref())
                 .map(|c| &c.field().ty);
-            if declared.is_some_and(|d| d == st) || implied_by_vector(st, *cells) {
+            if declared.is_some_and(|d| d == st) || is_implied_by_vector(st, *cells) {
                 continue;
             }
             typed.push(name);
@@ -1361,12 +1366,12 @@ impl<'l> Validator<'l, '_> {
                     Err(f) => return self.form(f, path),
                 };
                 self.lengths(n, *min_length, *max_length, path);
-                self.held(element, v, n, path);
+                self.note_held_changes(element, v, n, path);
                 self.sequence(element, v, n, path, false, *unique);
             }
             FieldType::BtreeMap { value, keys } => self.map(value, keys, false, v, path),
             FieldType::IndexMap { value, keys } => self.map(value, keys, true, v, path),
-            FieldType::Named { name } => self.named(name, v, path, &[]),
+            FieldType::Named { name } => self.named_type(name, v, path, &[]),
             FieldType::Dyn { r#trait } => self.dynamic(r#trait, v, path),
             FieldType::Subtype { of } => self.subtype(of, v, path),
         }
@@ -1374,7 +1379,13 @@ impl<'l> Validator<'l, '_> {
 
     /// The changes of a sequence of `n` items of `element` as its host form
     /// holds it: its storage, and its date-times below the microsecond.
-    fn held<'a, A: Access<'a>>(&mut self, element: &FieldType, v: A, n: usize, path: &P) {
+    fn note_held_changes<'a, A: Access<'a>>(
+        &mut self,
+        element: &FieldType,
+        v: A,
+        n: usize,
+        path: &P,
+    ) {
         let (inner, _) = unwrap_option(element);
         if !is_scalar(inner) {
             return;
@@ -1626,7 +1637,7 @@ impl<'l> Validator<'l, '_> {
         // The names of a `type_btree_map()` whose host form orders them are
         // sorted by code point, the order of their UTF-8 bytes, in which the
         // type holds them. spec: R8/class-system#validation
-        let check_order = !ordered && v.names_ordered();
+        let check_order = !ordered && v.has_ordered_names();
         // The items of a `type_btree_map()` of open date-times held as a
         // list, which the host stores as one vector of one zone: the zones
         // that the items state agree, an unset zone being one zone, so that
@@ -1770,7 +1781,7 @@ impl<'l> Validator<'l, '_> {
         if let Some(values) = &c.values
             && !values.contains(&x)
         {
-            let (values, total) = listed(values);
+            let (values, total) = listed_values(values);
             let values = values.into_iter().map(|v| Lit::Num(f64::from(v))).collect();
             self.report(
                 "not_in_values",
@@ -1819,7 +1830,7 @@ impl<'l> Validator<'l, '_> {
         if let Some(values) = &c.values
             && !values.contains(&x)
         {
-            let (values, total) = listed(values);
+            let (values, total) = listed_values(values);
             let values = values.into_iter().map(Lit::Num).collect();
             self.report(
                 "not_in_values",
@@ -1950,7 +1961,7 @@ impl<'l> Validator<'l, '_> {
                 FieldType::CivilDatetime => Items::CivilDateTimes,
                 _ => Items::DateTimes,
             };
-            let code = if class.reordered() {
+            let code = if class.is_reordered() {
                 "class_reordered"
             } else {
                 "class_dropped"
@@ -2113,7 +2124,7 @@ impl<'l> Validator<'l, '_> {
         {
             let suggestion =
                 crate::name::nearest(s, values.iter().map(|v| &**v)).map(str::to_string);
-            let (values, total) = listed(values);
+            let (values, total) = listed_values(values);
             let values = values
                 .into_iter()
                 .map(|v| Lit::Str(v.to_string()))
@@ -2304,7 +2315,7 @@ impl<'l> Validator<'l, '_> {
                                 let suggestion =
                                     crate::name::nearest(found, all.iter().map(|l| &**l))
                                         .map(str::to_string);
-                                let (levels, total) = listed(all);
+                                let (levels, total) = listed_values(all);
                                 let levels = levels
                                     .into_iter()
                                     .map(|l| Lit::Str(l.to_string()))
@@ -2336,7 +2347,7 @@ impl<'l> Validator<'l, '_> {
             && !same
             && !used_undeclared
         {
-            self.stated_levels(d, ordered, &f.levels, path);
+            self.check_stated_levels(d, ordered, &f.levels, path);
         }
         Some(n)
     }
@@ -2349,7 +2360,7 @@ impl<'l> Validator<'l, '_> {
     /// otherwise the declared levels that the factor lacks (`levels_absent`)
     /// and the factor's levels that the type lacks (`levels_undeclared`) are
     /// refused, each named. spec: R8/class-system#validation
-    fn stated_levels(
+    fn check_stated_levels(
         &mut self,
         d: &[Box<str>],
         ordered: bool,
@@ -2360,7 +2371,7 @@ impl<'l> Validator<'l, '_> {
             crate::problem::Syntax::lit(&crate::problem::Neutral, &Lit::Str(t.to_string()))
         };
         let text = |items: &[&str]| {
-            let (shown, total) = listed(items);
+            let (shown, total) = listed_values(items);
             let shown: Vec<Lit> = shown.iter().map(|l| Lit::Str(l.to_string())).collect();
             crate::problem::levels_text(&shown, total, false, &|x| {
                 crate::problem::Syntax::lit(&crate::problem::Neutral, x)
@@ -2379,7 +2390,7 @@ impl<'l> Validator<'l, '_> {
             .filter(|l| !declared.contains(l))
             .collect();
         let problem = || {
-            let (levels, total) = listed(d);
+            let (levels, total) = listed_values(d);
             Problem::Levels {
                 levels: levels.iter().map(|l| Lit::Str(l.to_string())).collect(),
                 total,
@@ -2422,7 +2433,7 @@ impl<'l> Validator<'l, '_> {
                 );
             }
             let given: Vec<&str> = given.iter().map(|l| l.as_ref()).collect();
-            let (shown, total) = listed(&given);
+            let (shown, total) = listed_values(&given);
             let shown: Vec<Lit> = shown.iter().map(|l| Lit::Str(l.to_string())).collect();
             let found = crate::problem::levels_text(&shown, total, ordered, &|x| {
                 crate::problem::Syntax::lit(&crate::problem::Neutral, x)
@@ -2526,7 +2537,7 @@ impl<'l> Validator<'l, '_> {
                 ),
             );
         }
-        self.held(element, d.data, d.len, path);
+        self.note_held_changes(element, d.data, d.len, path);
         self.sequence(element, d.data, d.len, &data, false, false);
     }
 
@@ -2542,7 +2553,7 @@ impl<'l> Validator<'l, '_> {
             Ok(s) => s,
             Err(f) => return self.form(f, path),
         };
-        if !csc_well_formed(s.shape, &s.indptr, &s.indices, s.len as u64) {
+        if !is_csc_well_formed(s.shape, &s.indptr, &s.indices, s.len as u64) {
             return self.form(Form::new("sparse_form", CSC_FORM), path);
         }
         for (i, want) in [nrow, ncol].into_iter().enumerate() {
@@ -2556,7 +2567,7 @@ impl<'l> Validator<'l, '_> {
                 );
             }
         }
-        self.held(element, s.data, s.len, path);
+        self.note_held_changes(element, s.data, s.len, path);
         self.sequence(element, s.data, s.len, &P::Raw(path, "/data"), false, false);
     }
 
@@ -2598,7 +2609,7 @@ impl<'l> Validator<'l, '_> {
             .collect();
         for (i, k, _) in &read.extra {
             if let Some(facts) = read.meta.facts(*i)
-                && let Some((code, message)) = facts.refused(k, &columns)
+                && let Some((code, message)) = facts.refusal(k, &columns)
             {
                 self.error(code, &P::Col(path, k), message);
             }
@@ -2627,7 +2638,7 @@ impl<'l> Validator<'l, '_> {
         for f in std::mem::take(&mut t.problems) {
             self.form(f, path);
         }
-        if let Some(k) = crate::tree::repeated(t.columns.iter().map(|(k, _)| k.as_ref())) {
+        if let Some(k) = crate::tree::first_repeated(t.columns.iter().map(|(k, _)| k.as_ref())) {
             self.error(
                 "duplicate_column",
                 path,
@@ -2662,7 +2673,7 @@ impl<'l> Validator<'l, '_> {
                     // A declared column's type is its declaration, and the
                     // column stores none: an open column's cells hold its
                     // levels or its zone.
-                    let ty = match meta.stored(i) {
+                    let ty = match meta.stored_type(i) {
                         Some(st) => {
                             self.error(
                                 "column_type",
@@ -2680,7 +2691,7 @@ impl<'l> Validator<'l, '_> {
                     };
                     cells.push((f.name.as_str(), ty, c.unique(), x));
                 }
-                None if !c.required() => {}
+                None if !c.is_required() => {}
                 None => self.report(
                     "missing_column",
                     &P::Col(path, f.name.as_str()),
@@ -2729,13 +2740,13 @@ impl<'l> Validator<'l, '_> {
                     // of no option refuses cell by cell.
                     let missing = unwrap_option(&ft).0.is_scalar() && x.all_missing();
                     let held = meta
-                        .stored(i)
+                        .stored_type(i)
                         .and_then(crate::metadata::ColumnKind::of)
                         .zip(v.column_kind(k, *x).ok())
                         .filter(|_| !missing)
                         .filter(|(a, b)| {
                             if given {
-                                !a.admits_given(*b)
+                                !a.admits(*b)
                             } else {
                                 !same_kind(*a, *b)
                             }
@@ -2793,8 +2804,8 @@ impl<'l> Validator<'l, '_> {
         }
         if !rules.is_empty() && self.count == before {
             for (ri, r) in rules.iter().enumerate() {
-                let Some(rule) = self.cache.compiled_rows(r, columns, self.lookup) else {
-                    self.uncompiled(ri);
+                let Some(rule) = self.cache.get_or_compile_rows(r, columns, self.lookup) else {
+                    self.report_uncompiled(ri);
                     continue;
                 };
                 self.rows(&rule, r, ri, v, n, path);
@@ -2882,7 +2893,7 @@ impl<'l> Validator<'l, '_> {
             return;
         }
         for (k, r) in own.iter().enumerate() {
-            match self.cache.compiled_in(r, scope, self.lookup) {
+            match self.cache.get_or_compile_in(r, scope, self.lookup) {
                 Ok(rule) => self.rows(&rule, r, offset + k, v, n, path),
                 Err(errors) => {
                     for e in errors {
@@ -2971,7 +2982,7 @@ impl<'l> Validator<'l, '_> {
             // values alone is a column of missing cells of any scalar type.
             match cells.vec(ty) {
                 Ok(len) if len as u64 == n => {
-                    self.held(inner, cells, len, p);
+                    self.note_held_changes(inner, cells, len, p);
                     self.sequence(inner, cells, len, p, optional, unique);
                     return true;
                 }
@@ -2992,20 +3003,20 @@ impl<'l> Validator<'l, '_> {
         false
     }
 
-    fn compiled(
+    fn get_or_compile(
         &mut self,
         r: &RuleDef,
         index: usize,
         scope: &[FieldDef],
     ) -> Option<Arc<CompiledRule>> {
-        let c = self.cache.compiled(r, scope, self.lookup);
+        let c = self.cache.get_or_compile(r, scope, self.lookup);
         if c.is_none() {
-            self.uncompiled(index);
+            self.report_uncompiled(index);
         }
         c
     }
 
-    fn uncompiled(&mut self, index: usize) {
+    fn report_uncompiled(&mut self, index: usize) {
         self.error(
             "rule_invalid",
             &P::Root(""),
@@ -3122,7 +3133,7 @@ impl<'l> Validator<'l, '_> {
             return;
         }
         for (ri, r) in rules.iter().enumerate() {
-            if let Some(rule) = self.compiled(r, ri, fields) {
+            if let Some(rule) = self.get_or_compile(r, ri, fields) {
                 match rule.check_access(v, fields, self.lookup) {
                     Ok(Outcome::Holds) => {}
                     Ok(Outcome::Violated(paths)) => {
@@ -3145,7 +3156,7 @@ impl<'l> Validator<'l, '_> {
         }
     }
 
-    fn named<'a, A: Access<'a>>(
+    fn named_type<'a, A: Access<'a>>(
         &mut self,
         name: &QualifiedName,
         v: A,
@@ -3197,7 +3208,7 @@ impl<'l> Validator<'l, '_> {
                     let names: Vec<&str> = e.variants.iter().map(|x| x.name.as_str()).collect();
                     let suggestion =
                         crate::name::nearest(&variant, names.iter().copied()).map(str::to_string);
-                    let (variants, total) = listed(&names);
+                    let (variants, total) = listed_values(&names);
                     let variants = variants
                         .into_iter()
                         .map(|v| Lit::Str(v.to_string()))
@@ -3264,8 +3275,8 @@ impl<'l> Validator<'l, '_> {
             }
             // The type member names the type; the rest is the type's value.
             Ok((ty, member)) => match &member {
-                Some(m) => self.named(&ty, v, path, &[m.as_str()]),
-                None => self.named(&ty, v, path, &[]),
+                Some(m) => self.named_type(&ty, v, path, &[m.as_str()]),
+                None => self.named_type(&ty, v, path, &[]),
             },
             Err(Unnamed::Unknown(msg)) => self.error("unknown_type", path, msg),
             Err(Unnamed::NotValue(found)) => self.not_implementor(tr, found, path),
@@ -3298,10 +3309,10 @@ impl<'l> Validator<'l, '_> {
     /// names is a subtype of `of`, and the value is valid as that
     /// type.
     fn subtype<'a, A: Access<'a>>(&mut self, of: &QualifiedName, v: A, path: &P) {
-        match v.named_type() {
+        match v.value_type_name() {
             Ok((ty, member)) if self.lookup.is_subtype(&ty, of) => match &member {
-                Some(m) => self.named(&ty, v, path, &[m.as_str()]),
-                None => self.named(&ty, v, path, &[]),
+                Some(m) => self.named_type(&ty, v, path, &[m.as_str()]),
+                None => self.named_type(&ty, v, path, &[]),
             },
             Ok((ty, _)) if self.lookup.find(&ty).is_none() => self.error(
                 "unknown_type",
@@ -3357,7 +3368,7 @@ pub fn check_column<'a, A: Access<'a>>(
 /// Whether the stored column type `st` states only what the column's vector
 /// `cells` states: a factor of the vector's levels and ordered flag, a
 /// date-time of the vector's zone, or an open factor or date-time.
-fn implied_by_vector<'a, A: Access<'a>>(st: &FieldType, cells: A) -> bool {
+fn is_implied_by_vector<'a, A: Access<'a>>(st: &FieldType, cells: A) -> bool {
     let inner = match st {
         FieldType::Option { inner } => inner.as_ref(),
         // A column that admits no missing cell states a constraint.
@@ -3453,7 +3464,7 @@ pub fn check_field_access<'a, A: Access<'a>>(
 ) -> Checked {
     let mut v = Validator::new(lookup, cache, options);
     v.value(ty, value, &P::Root(""));
-    v.checked()
+    v.into_checked()
 }
 
 /// A value of a table type whose columns, closedness, and rules the host
@@ -3474,7 +3485,7 @@ pub fn check_table_access<'a, A: Access<'a>, C: crate::ir::Column>(
 ) -> Checked {
     let mut v = Validator::new(lookup, cache, options);
     v.table(columns, open, rules, value, &P::Root(""));
-    v.checked()
+    v.into_checked()
 }
 
 /// [`validate_access`] under `options`, with the changes of the value's
@@ -3487,8 +3498,8 @@ pub fn check_access<'a, A: Access<'a>>(
     options: Options,
 ) -> Checked {
     let mut v = Validator::new(lookup, cache, options);
-    v.named(ty, value, &P::Root(""), &[]);
-    v.checked()
+    v.named_type(ty, value, &P::Root(""), &[]);
+    v.into_checked()
 }
 
 /// Validates a value's JSON form against a field type, as a field's default
@@ -3501,19 +3512,19 @@ pub fn validate_field(value: &Value, ty: &FieldType, lookup: &dyn TypeLookup) ->
 /// error; an empty vector means the value is valid. The document envelope is
 /// accepted on the outermost object.
 pub fn validate(value: &Value, ty: &QualifiedName, lookup: &dyn TypeLookup) -> Vec<ValueError> {
-    validate_cached(value, ty, lookup, &mut RuleCache::new())
+    validate_with_cache(value, ty, lookup, &mut RuleCache::new())
 }
 
 /// [`validate`] with compiled rules kept in `cache`, which is valid for
 /// `lookup` while it is unchanged.
-pub fn validate_cached(
+pub fn validate_with_cache(
     value: &Value,
     ty: &QualifiedName,
     lookup: &dyn TypeLookup,
     cache: &mut RuleCache,
 ) -> Vec<ValueError> {
     let mut v = Validator::new(lookup, cache, Options::default());
-    v.named(ty, Json::new(value), &P::Root(""), &ENVELOPE);
+    v.named_type(ty, Json::new(value), &P::Root(""), &ENVELOPE);
     v.finish()
 }
 
@@ -3594,13 +3605,13 @@ pub fn constrains(ty: &QualifiedName, lookup: &dyn TypeLookup) -> bool {
                 true
             }
             FieldType::Dyn { .. } | FieldType::Subtype { .. } => true,
-            FieldType::Named { name } => named(name, lookup, seen),
+            FieldType::Named { name } => named_type(name, lookup, seen),
         }
     }
     fn fields(fs: &[FieldDef], lookup: &dyn TypeLookup, seen: &mut HashSet<QualifiedName>) -> bool {
         fs.iter().any(|f| field_type(&f.ty, lookup, seen))
     }
-    fn named(
+    fn named_type(
         q: &QualifiedName,
         lookup: &dyn TypeLookup,
         seen: &mut HashSet<QualifiedName>,
@@ -3617,11 +3628,11 @@ pub fn constrains(ty: &QualifiedName, lookup: &dyn TypeLookup) -> bool {
                 VariantKind::Struct { fields: fs, rules } => {
                     !rules.is_empty() || fields(fs, lookup, seen)
                 }
-                VariantKind::Newtype { of } => named(of, lookup, seen),
+                VariantKind::Newtype { of } => named_type(of, lookup, seen),
             }),
         }
     }
-    named(ty, lookup, &mut HashSet::new())
+    named_type(ty, lookup, &mut HashSet::new())
 }
 
 #[cfg(test)]

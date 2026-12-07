@@ -88,7 +88,7 @@ impl Stride {
     /// Whether `done` steps make a report: they reach the next point, at least
     /// 0.05 s after the last report. The hook is called at a report.
     #[inline]
-    pub fn reached(&mut self, done: u64) -> bool {
+    pub fn advance_to(&mut self, done: u64) -> bool {
         if done < self.next_at {
             return false;
         }
@@ -128,7 +128,7 @@ mod tests {
             if done >= s.next_at {
                 points += 1;
             }
-            assert!(!s.reached(done), "a report within 0.05 s");
+            assert!(!s.advance_to(done), "a report within 0.05 s");
         }
         // Points 1, 2, 4, ... steps apart: about log2 of the steps.
         assert!(points <= 11, "{points}");
@@ -141,7 +141,7 @@ mod tests {
         s.stride = 8;
         s.next_at = 8;
         s.last = std::time::Instant::now() - std::time::Duration::from_millis(300);
-        assert!(s.reached(8));
+        assert!(s.advance_to(8));
         assert_eq!(s.stride, 4);
         assert_eq!(s.remaining(8), 4);
     }

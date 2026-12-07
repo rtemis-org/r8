@@ -144,7 +144,7 @@ impl ColumnKind {
     /// or numbers in the other storage, integers for doubles or doubles for
     /// integers, which the check of the cells converts.
     /// spec: R8/class-system#table-metadata
-    pub fn admits_given(self, held: ColumnKind) -> bool {
+    pub fn admits(self, held: ColumnKind) -> bool {
         use ColumnKind::{Double, Factor, Integer};
         self == held
             || matches!(
@@ -241,7 +241,7 @@ pub fn saved_column_difference(
         )
     };
     let listed = |all: &[&str], ordered: bool| {
-        let (shown, total) = crate::problem::listed(all);
+        let (shown, total) = crate::problem::listed_values(all);
         let shown: Vec<crate::problem::Lit> = shown
             .iter()
             .map(|l| crate::problem::Lit::Str(l.to_string()))
@@ -287,7 +287,7 @@ pub fn saved_column_difference(
 /// The columns of `names` by their place in a value of the table `def`: the
 /// declared ones in declaration order, then the others in the order given.
 /// spec: R8/class-system#table-metadata
-pub fn placed(def: &TableDef, names: &[&str]) -> Vec<usize> {
+pub fn column_order(def: &TableDef, names: &[&str]) -> Vec<usize> {
     if def.columns.is_empty() {
         return (0..names.len()).collect();
     }
@@ -342,7 +342,7 @@ pub fn retarget(f: Option<&ColumnFacts>, to: &dyn Fn(&str) -> Option<String>) ->
 /// `meta` with the fact `of` of each column naming the column that `to` gives
 /// for it, or none where `to` gives `None`; `meta` itself where no column has
 /// facts.
-pub fn retargeted(meta: TableMetadata, to: &dyn Fn(&str) -> Option<String>) -> TableMetadata {
+pub fn retarget_facts(meta: TableMetadata, to: &dyn Fn(&str) -> Option<String>) -> TableMetadata {
     if !meta.has_facts() {
         return meta;
     }
@@ -358,7 +358,7 @@ pub struct Selected {
     /// of its type reads, is a raven.
     pub keeps_type: bool,
     /// The columns kept, each by its place among the positions asked for, in
-    /// the order of the value ([`placed`]).
+    /// the order of the value ([`column_order`]).
     pub order: Vec<usize>,
     /// The value's metadata, in that order.
     pub meta: TableMetadata,
@@ -387,7 +387,7 @@ pub fn select(
     let set: std::collections::HashSet<&str> = kept.iter().copied().collect();
     let keeps_type = satisfies(def, &|n| set.contains(n));
     let to = if keeps_type { def } else { raven };
-    let order = placed(to, &kept);
+    let order = column_order(to, &kept);
     let composed = meta.compose(
         order
             .iter()
@@ -403,7 +403,7 @@ pub fn select(
             })
             .collect(),
     );
-    let composed = retargeted(composed, &|t| set.contains(t).then(|| t.to_string()));
+    let composed = retarget_facts(composed, &|t| set.contains(t).then(|| t.to_string()));
     // A raven made from a value of a named type keeps the type's rules among
     // its own.
     let composed = if !keeps_type && !def.rules.is_empty() {
@@ -590,7 +590,7 @@ impl TableMetadata {
 
     /// The type that column `i` stores, or `None` where its type is its
     /// default.
-    pub fn stored(&self, i: usize) -> Option<&FieldType> {
+    pub fn stored_type(&self, i: usize) -> Option<&FieldType> {
         match self.index.get(i) {
             0 => None,
             k => self.types.get(k as usize - 1),
@@ -750,7 +750,7 @@ impl TableMetadata {
             for p in parts {
                 match p {
                     Part::At(i) => b.push(
-                        self.stored(i).cloned(),
+                        self.stored_type(i).cloned(),
                         self.facts(i).cloned().unwrap_or_default(),
                     ),
                     Part::New(c) => {
@@ -952,14 +952,14 @@ impl Builder {
 
     /// Adds the next column, of the type `ty` given for cells of the kind
     /// `held`, as [`Builder::push`] does, except that a type that does not
-    /// admit the cells ([`ColumnKind::admits_given`]) is stored as given, the
+    /// admit the cells ([`ColumnKind::admits`]) is stored as given, the
     /// default of its kind included, so that the check of the column refuses
     /// it (`column_type`) where the default would admit the cells as the
     /// default of their own kind. spec: R8/class-system#table-metadata
     pub fn push_given(&mut self, ty: FieldType, held: Option<ColumnKind>, facts: ColumnFacts) {
         let refused = held
             .zip(ColumnKind::of(&ty))
-            .is_some_and(|(h, k)| !k.admits_given(h));
+            .is_some_and(|(h, k)| !k.admits(h));
         if refused {
             let i = self.stored.len();
             self.push(None, facts);
@@ -1121,9 +1121,9 @@ mod tests {
         b.push(Some(double(0.0)), ColumnFacts::default());
         let m = b.finish();
         assert_eq!(m.len(), 3);
-        assert_eq!(m.stored(0), None);
-        assert_eq!(m.stored(1), None);
-        assert_eq!(m.stored(2), Some(&double(0.0)));
+        assert_eq!(m.stored_type(0), None);
+        assert_eq!(m.stored_type(1), None);
+        assert_eq!(m.stored_type(2), Some(&double(0.0)));
         assert_eq!(m.types().len(), 1);
         assert!(!m.has_facts());
         // A declaration of R's own types gives the structure of none.
@@ -1150,7 +1150,7 @@ mod tests {
         let keys: Vec<Vec<u8>> = m.types().iter().map(crate::record::type_bytes).collect();
         assert!(keys.windows(2).all(|w| w[0] < w[1]));
         for (i, t) in types.iter().enumerate() {
-            assert_eq!(m.stored(i), Some(t));
+            assert_eq!(m.stored_type(i), Some(t));
         }
         assert_eq!(m.entry(0), m.entry(2));
         // The order of the columns does not change the list of types.
@@ -1176,7 +1176,7 @@ mod tests {
         let m = b.finish();
         assert!(matches!(m.index, Index::U16(_)));
         for i in 0..300 {
-            assert_eq!(m.stored(i), Some(&double(f64::from(i as u32))));
+            assert_eq!(m.stored_type(i), Some(&double(f64::from(i as u32))));
         }
     }
 
@@ -1206,13 +1206,13 @@ mod tests {
         // A reorder of every column shares the list.
         let all = m.gather(&[3, 2, 1, 0]);
         assert!(Arc::ptr_eq(&all.types, &m.types));
-        assert_eq!(all.stored(2), Some(&factor(&["x"], false)));
+        assert_eq!(all.stored_type(2), Some(&factor(&["x"], false)));
         assert_eq!(all.facts(2).and_then(|f| f.unit.as_deref()), Some("kg"));
         // A select that drops a type renumbers the index.
         let some = m.gather(&[2, 3]);
         assert_eq!(some.types(), &[double(1.0)]);
-        assert_eq!(some.stored(0), None);
-        assert_eq!(some.stored(1), Some(&double(1.0)));
+        assert_eq!(some.stored_type(0), None);
+        assert_eq!(some.stored_type(1), Some(&double(1.0)));
         assert!(!some.has_facts());
         // Equal to the structure built from the same columns.
         let mut b = TableMetadata::builder(2);
@@ -1237,9 +1237,9 @@ mod tests {
             Part::At(0),
         ]);
         assert!(Arc::ptr_eq(&c.types, &m.types));
-        assert_eq!(c.stored(0), Some(&double(1.0)));
-        assert_eq!(c.stored(1), None);
-        assert_eq!(c.stored(2), Some(&factor(&["x", "y"], false)));
+        assert_eq!(c.stored_type(0), Some(&double(1.0)));
+        assert_eq!(c.stored_type(1), None);
+        assert_eq!(c.stored_type(2), Some(&factor(&["x", "y"], false)));
         assert_eq!(c.facts(1).and_then(|f| f.unit.as_deref()), Some("m"));
         assert_eq!(c.facts(2).and_then(|f| f.unit.as_deref()), Some("kg"));
         // A part of its own that stores a type gives the structure that the
@@ -1295,15 +1295,12 @@ mod tests {
             ColumnFacts::default(),
         );
         let m = b.finish();
-        assert_eq!(m.stored(0), None);
-        assert_eq!(m.stored(1), None);
-        assert_eq!(m.stored(2), Some(&r_logical));
-        assert!(m.stored(3).is_some());
-        assert!(
-            ColumnKind::Factor { ordered: true }
-                .admits_given(ColumnKind::Factor { ordered: false })
-        );
-        assert!(!ColumnKind::Date.admits_given(ColumnKind::Double));
+        assert_eq!(m.stored_type(0), None);
+        assert_eq!(m.stored_type(1), None);
+        assert_eq!(m.stored_type(2), Some(&r_logical));
+        assert!(m.stored_type(3).is_some());
+        assert!(ColumnKind::Factor { ordered: true }.admits(ColumnKind::Factor { ordered: false }));
+        assert!(!ColumnKind::Date.admits(ColumnKind::Double));
     }
 
     #[test]

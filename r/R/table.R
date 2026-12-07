@@ -96,16 +96,13 @@ new_table_type <- function(
     .refuse_dots(...)
   }
   if (is.list(name)) {
-    r8_fail("new_table_type_first_argument_of")
+    r8_fail("table_type_name_missing")
   }
   if (!is_name(name)) {
-    r8_fail(
-      "new_table_type_type_name_is",
-      name = name
-    )
+    r8_fail("type_name_invalid", name = name, example = "Vitals")
   }
   if (inherits(columns, "r8_field_type") || inherits(columns, "r8_type")) {
-    copied_parts(columns, "table", missing(rules), missing(open), name)
+    check_copied_parts(columns, "table", missing(rules), missing(open), name)
   } else if (length(columns) > 0L) {
     check_members(columns, "columns", paste0("`", name, "`"))
   }
@@ -645,7 +642,7 @@ r8to_raven <- function(
   types <- check_types(types)
   if (!is.null(rules)) {
     rules <- as_rules(rules)
-    table_result(r8_table_rules_refused(x), x)
+    table_result(r8_table_rules_refusal(x), x)
   }
   mode <- .Call(
     .r8_c_enter,
@@ -874,7 +871,7 @@ calc_entries <- function(entries) {
 #' The binding expands the entries in the core: each `each()` resolved against
 #' the table's columns, each expression expanded for each selected column, and
 #' each column named. It calls each typed function that the values call
-#' through `call_typed()`; the error of a call that fails is raised with the
+#' through `call_typed_function()`; the error of a call that fails is raised with the
 #' column, the function, the keys of the group, and the call's condition as
 #' `parent`.
 #'
@@ -925,12 +922,16 @@ table_calc <- function(
         register_records(list(record))
       }
     }
-    caller <- list(call = call_typed, settle = call_settled, report = report)
+    caller <- list(
+      call = call_typed_function,
+      settle = call_failure,
+      report = report
+    )
   } else {
     functions <- NULL
   }
   if (explaining()) {
-    explained(
+    signal_explained(
       r8_table_plan(
         x,
         run[["exprs"]],
@@ -1066,7 +1067,7 @@ cause_hint <- function(cnd) {
 } # /R8::cause_hint
 
 
-# %% call_typed ----
+# %% call_typed_function ----
 #' The calls of a typed function for the evaluator of expressions
 #'
 #' @param f Function: The typed function.
@@ -1078,7 +1079,7 @@ cause_hint <- function(cnd) {
 #'
 #' @keywords internal
 #' @noRd
-call_typed <- function(f, calls) {
+call_typed_function <- function(f, calls) {
   out <- vector("list", length(calls))
   i <- 0L
   tryCatch(
@@ -1095,10 +1096,10 @@ call_typed <- function(f, calls) {
       )
     }
   )
-} # /R8::call_typed
+} # /R8::call_typed_function
 
 
-# %% call_settled ----
+# %% call_failure ----
 #' The condition of a call of a typed function whose compiled body failed
 #'
 #' The condition that a direct call raises: for an error or a panic of the body,
@@ -1118,7 +1119,7 @@ call_typed <- function(f, calls) {
 #'
 #' @keywords internal
 #' @noRd
-call_settled <- function(f, qname, kind, payload) {
+call_failure <- function(f, qname, kind, payload) {
   cnd <- tryCatch(
     switch(
       kind,
@@ -1139,7 +1140,7 @@ call_settled <- function(f, qname, kind, payload) {
     list(condition = cnd, message = conditionMessage(cnd)),
     class = "r8_call_failed"
   )
-} # /R8::call_settled
+} # /R8::call_failure
 
 
 # %% table_of ----
@@ -1888,7 +1889,7 @@ r8set <- function(
     r8_fail("values_unnamed", i = unnamed[[1L]])
   }
   # The names of the vectors, before a run; with the computed columns', after.
-  values_repeated(tags[!computed])
+  check_values_distinct(tags[!computed])
   if (length(values) == 0L) {
     if (explaining()) {
       table_calc(x, list(), character(), FALSE, n_threads, "R8::set")
@@ -1956,7 +1957,7 @@ r8set <- function(
     }
   }
   if (any(computed)) {
-    values_repeated(keys)
+    check_values_distinct(keys)
   }
   res <- r8_table_set(x, keys, unname(columns), finite, types)
   if (!is_value(res)) {
@@ -1972,18 +1973,18 @@ r8set <- function(
         column_of = value_type(x)
       )
     }
-    fields_refused(x, keys, columns, res)
+    refuse_fields(x, keys, columns, res)
   }
   .Call(.r8_c_inform, verbosity)
   if (!is.null(units)) {
     res <- with_units(res, units)
   }
-  watch_done("completed")
+  watch_finish("completed")
   res
 } # /R8::r8set
 
 
-# %% values_repeated ----
+# %% check_values_distinct ----
 #' Refuse a name that two columns of r8set() take
 #'
 #' @param keys Character: The names.
@@ -1992,7 +1993,7 @@ r8set <- function(
 #'
 #' @keywords internal
 #' @noRd
-values_repeated <- function(keys) {
+check_values_distinct <- function(keys) {
   at <- anyDuplicated(keys)
   if (at > 0L) {
     r8_fail(
@@ -2003,7 +2004,7 @@ values_repeated <- function(keys) {
     )
   }
   invisible(NULL)
-} # /R8::values_repeated
+} # /R8::check_values_distinct
 
 
 # %% r8set_rules ----
@@ -2323,7 +2324,7 @@ r8summarize <- function(
     res[["names"]],
     res[["types"]]
   )
-  watch_done("completed")
+  watch_finish("completed")
   out
 } # /R8::r8summarize
 
@@ -2549,7 +2550,7 @@ declare_map <- function(ns) {
     dispatch = c("x", "f")
   )
   implement(r8map, Raven, host_class("r8_calc")) <- map_calc
-  implement(r8map, Raven, host_class("r8_function")) <- map_typed
+  implement(r8map, Raven, host_class("r8_function")) <- map_typed_function
   kinds <- list(
     "list",
     type_vec(type_logical()),
@@ -2701,7 +2702,7 @@ map_calc_run <- function(x, f, by, n_threads, report = NULL, verbosity = 1L) {
 } # /R8::map_calc_run
 
 
-# %% map_typed ----
+# %% map_typed_function ----
 #' The method of r8map() for a table and a typed function
 #'
 #' The map of `calc(f(each()))`: each column that is not a key takes the first
@@ -2709,7 +2710,7 @@ map_calc_run <- function(x, f, by, n_threads, report = NULL, verbosity = 1L) {
 #'
 #' @keywords internal
 #' @noRd
-map_typed <- function(x, f, by, args, n_threads, verbosity) {
+map_typed_function <- function(x, f, by, args, n_threads, verbosity) {
   if (watch_enter()) {
     on.exit(watch_leave(), add = TRUE)
   }
@@ -2768,7 +2769,7 @@ map_typed <- function(x, f, by, args, n_threads, verbosity) {
     place = map_place("rust", sig[["name"]]),
     threads = threads_of(n_threads)
   )
-} # /R8::map_typed
+} # /R8::map_typed_function
 
 
 # %% map_hook ----
@@ -2861,7 +2862,7 @@ map_progress <- function(
   }
   if (!progress && !talk) {
     out <- run(function() NULL, NULL)
-    watch_done("completed")
+    watch_finish("completed")
     return(out)
   }
   # A hook with `stages()` takes the plan of a run that it reports, which the
@@ -2975,7 +2976,7 @@ map_progress <- function(
   on.exit(
     {
       if (is.null(plan)) {
-        plan <- watch_done(status)
+        plan <- watch_finish(status)
       }
       if (begun) {
         # A map that completes reports its last steps.
@@ -3011,7 +3012,7 @@ map_progress <- function(
     run(step, reported)
   }
   status <- "completed"
-  plan <- watch_done("completed")
+  plan <- watch_finish("completed")
   if (!is.null(total)) {
     done <- total
   }
@@ -3124,7 +3125,7 @@ map_items <- function(x, f, by, args, n_threads, verbosity) {
   threads_of(n_threads)
   sig <- map_signature(f, args)
   if (explaining()) {
-    explained(
+    signal_explained(
       r8_list_plan("R8::map", sig[["name"]], length(x)),
       functions = stats::setNames(list(f), sig[["name"]])
     )
@@ -3328,7 +3329,7 @@ declare_selections <- function(ns) {
 #' @keywords internal
 #' @noRd
 select_each <- function(x, columns, verbosity) {
-  s <- each_selected(x, columns)
+  s <- each_selection(x, columns)
   if (dry_running()) {
     dry_run_selection(select_names, x, s, verbosity)
   }
@@ -3349,7 +3350,7 @@ select_each <- function(x, columns, verbosity) {
 #' @keywords internal
 #' @noRd
 drop_each <- function(x, columns, verbosity) {
-  s <- each_selected(x, columns)
+  s <- each_selection(x, columns)
   if (dry_running()) {
     dry_run_selection(drop_names, x, s, verbosity)
   }
@@ -3357,7 +3358,7 @@ drop_each <- function(x, columns, verbosity) {
 } # /R8::drop_each
 
 
-# %% each_selected ----
+# %% each_selection ----
 #' The columns of a table that an each() selects
 #'
 #' @param x A value of a table.
@@ -3368,9 +3369,9 @@ drop_each <- function(x, columns, verbosity) {
 #'
 #' @keywords internal
 #' @noRd
-each_selected <- function(x, s) {
+each_selection <- function(x, s) {
   table_result(r8_table_each(x, unclass(s)[["expr"]]), x)
-} # /R8::each_selected
+} # /R8::each_selection
 
 
 # %% r8rename ----

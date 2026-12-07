@@ -11,7 +11,7 @@ use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
 use super::{
-    Buffer, Form, HEAD, NA_REAL, R8dError, STAGE, Step, TRAILER, column_place, decode_footer,
+    Buffer, Form, HEAD, NA_REAL, Nest, R8dError, STAGE, Step, TRAILER, column_place, decode_footer,
     encode_footer, is_scalar, place_of, pointer, unwrap_option,
 };
 use crate::access::{
@@ -294,7 +294,7 @@ pub fn write<'a, A: Access<'a>, S: Write>(
         path: Vec::new(),
         depth: 0,
     };
-    d.nested(|d| d.named(q, v))?;
+    d.nest(|d| d.named_type(q, v))?;
     if !d.host_only.is_empty() {
         return Err(R8dError::HostOnly(d.host_only));
     }
@@ -413,6 +413,19 @@ struct Describe<'l, S: Write> {
     depth: u32,
 }
 
+impl<S: Write> Nest for Describe<'_, S> {
+    fn depth(&mut self) -> &mut u32 {
+        &mut self.depth
+    }
+
+    fn too_deep(&self) -> R8dError {
+        value_error(
+            "too_deep",
+            format!("{} nests deeper than {MAX_NESTING} levels", self.place()),
+        )
+    }
+}
+
 impl<'l, S: Write> Describe<'l, S> {
     fn place(&self) -> String {
         place_of(&self.path)
@@ -434,27 +447,10 @@ impl<'l, S: Write> Describe<'l, S> {
         out
     }
 
-    /// Runs `f` one level of nesting deeper.
-    fn nested<T>(
-        &mut self,
-        f: impl FnOnce(&mut Self) -> Result<T, R8dError>,
-    ) -> Result<T, R8dError> {
-        if self.depth == MAX_NESTING {
-            return Err(value_error(
-                "too_deep",
-                format!("{} nests deeper than {MAX_NESTING} levels", self.place()),
-            ));
-        }
-        self.depth += 1;
-        let out = f(self);
-        self.depth -= 1;
-        out
-    }
-
     fn node<'a, A: Access<'a>>(&mut self, ft: &'l FieldType, v: A) -> Result<(), R8dError> {
         crate::progress::tick();
         if nests(ft) {
-            self.nested(|d| d.node_of(ft, v))
+            self.nest(|d| d.node_of(ft, v))
         } else {
             self.node_of(ft, v)
         }
@@ -565,7 +561,7 @@ impl<'l, S: Write> Describe<'l, S> {
                     ),
                 )),
             },
-            FieldType::Named { name } => self.named(name, v),
+            FieldType::Named { name } => self.named_type(name, v),
             FieldType::Dyn { .. } | FieldType::Subtype { .. } => {
                 let q = match crate::access::concrete(v, ft, self.lookup) {
                     Some(Ok((q, _))) => q,
@@ -596,7 +592,7 @@ impl<'l, S: Write> Describe<'l, S> {
                     .entry(q.to_string())
                     .or_insert_with(|| q.clone());
                 self.marks.push((self.desc.0.len(), q.clone()));
-                self.named(&q, v)
+                self.named_type(&q, v)
             }
             FieldType::Logical
             | FieldType::Integer(_)
@@ -611,7 +607,7 @@ impl<'l, S: Write> Describe<'l, S> {
 
     /// A value of the named type `q`: a table's node, a struct's fields, or
     /// an enum value's variant and fields.
-    fn named<'a, A: Access<'a>>(&mut self, q: &QualifiedName, v: A) -> Result<(), R8dError> {
+    fn named_type<'a, A: Access<'a>>(&mut self, q: &QualifiedName, v: A) -> Result<(), R8dError> {
         let lookup = self.lookup;
         let Some(def) = lookup.find(q) else {
             return Err(value_error(
@@ -731,7 +727,7 @@ impl<'l, S: Write> Describe<'l, S> {
                     kind: ColumnKind::DateTime,
                     integers,
                     zone_unstated: zone.as_ref().is_none_or(|z| z.name().is_none())
-                        && v.datetime_zone_unstated(),
+                        && v.is_datetime_zone_unstated(),
                 };
                 self.desc.u8(form.byte());
                 if matches!(ft, FieldType::PosixctOpen { .. }) {
@@ -792,10 +788,10 @@ impl<'l, S: Write> Describe<'l, S> {
         let zone = v.datetime_zone();
         let form = Form {
             kind,
-            integers: Form::stated(kind) && v.storage() == Some(Storage::Integers),
+            integers: Form::states_form(kind) && v.storage() == Some(Storage::Integers),
             zone_unstated: kind == ColumnKind::DateTime
                 && zone.as_ref().is_none_or(|z| z.name().is_none())
-                && v.datetime_zone_unstated(),
+                && v.is_datetime_zone_unstated(),
         };
         (form, zone)
     }
@@ -809,7 +805,7 @@ impl<'l, S: Write> Describe<'l, S> {
         n: usize,
     ) -> Result<(), R8dError> {
         let (form, zone) = Self::form(element, v);
-        if Form::stated(form.kind) {
+        if Form::states_form(form.kind) {
             self.desc.u8(form.byte());
         }
         let place = self.place();
@@ -892,9 +888,9 @@ impl<'l, S: Write> Describe<'l, S> {
                 && zone.as_ref().is_none_or(|z| z.name().is_none())
                 && entries
                     .first()
-                    .is_some_and(|(_, x)| x.datetime_zone_unstated()),
+                    .is_some_and(|(_, x)| x.is_datetime_zone_unstated()),
         };
-        if Form::stated(kind) {
+        if Form::states_form(kind) {
             self.desc.u8(form.byte());
         }
         let place = self.place();
@@ -1284,10 +1280,10 @@ pub(super) fn table_parts<'a, A: Access<'a>, C: ColumnDecl>(
         let zone = cells.datetime_zone();
         let form = Form {
             kind,
-            integers: Form::stated(kind) && cells.storage() == Some(Storage::Integers),
+            integers: Form::states_form(kind) && cells.storage() == Some(Storage::Integers),
             zone_unstated: kind == ColumnKind::DateTime
                 && zone.as_ref().is_none_or(|z| z.name().is_none())
-                && cells.datetime_zone_unstated(),
+                && cells.is_datetime_zone_unstated(),
         };
         out.push(PartColumn {
             place,

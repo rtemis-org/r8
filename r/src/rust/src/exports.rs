@@ -81,7 +81,7 @@ struct Compiled {
     owned: HashMap<String, Owned>,
 }
 
-fn compiled() -> &'static Mutex<Compiled> {
+fn compiled_entries() -> &'static Mutex<Compiled> {
     static COMPILED: OnceLock<Mutex<Compiled>> = OnceLock::new();
     COMPILED.get_or_init(|| Mutex::new(Compiled::default()))
 }
@@ -90,7 +90,7 @@ fn compiled() -> &'static Mutex<Compiled> {
 /// type that was declared otherwise after that has no codec to build a value
 /// with, which the error says.
 pub(crate) fn codec(name: &str) -> std::result::Result<Option<*const Codec>, String> {
-    let mut c = compiled().lock().unwrap_or_else(|e| e.into_inner());
+    let mut c = compiled_entries().lock().unwrap_or_else(|e| e.into_inner());
     let Some(v) = c.types.get_mut(name) else {
         return Ok(None);
     };
@@ -114,7 +114,7 @@ pub(crate) fn codec(name: &str) -> std::result::Result<Option<*const Codec>, Str
 /// @noRd
 #[extendr]
 fn r8_compiled_types() -> Result<List> {
-    let c = compiled()
+    let c = compiled_entries()
         .lock()
         .map_err(|_| fail("the registry of compiled exports is unavailable"))?;
     let mut names: Vec<&String> = c.types.keys().collect();
@@ -698,13 +698,13 @@ fn r8_register_exports(
     crate::pins::put(package, e.module, own.chain(held.foreign).collect());
     let mut changed_type = Vec::new();
     let mut changed_message = Vec::new();
-    for (name, found) in crate::pins::changed(e.module, &namespace) {
+    for (name, found) in crate::pins::changed_types(e.module, &namespace) {
         for d in found {
             changed_type.push(name.clone());
             changed_message.push(d.message);
         }
     }
-    let mut c = compiled()
+    let mut c = compiled_entries()
         .lock()
         .map_err(|_| fail("the registry of compiled exports is unavailable"))?;
     if let Some(old) = c.owned.remove(package) {
@@ -779,7 +779,7 @@ fn r8_impl_fn(
     let tuple: &str = &tuple;
     let method: &str = &method;
     let f = {
-        let c = compiled()
+        let c = compiled_entries()
             .lock()
             .map_err(|_| fail("the registry of compiled exports is unavailable"))?;
         c.impls
@@ -1128,9 +1128,9 @@ thread_local! {
 }
 
 /// Returns `R8_ERROR` from a body of R8 whose work refused, with `refusal`
-/// in the slot that the routine `native` takes (`r8_own_refused()`), and the
+/// in the slot that the routine `native` takes (`r8_take_own_refusal()`), and the
 /// error report's code.
-pub(crate) fn refused(refusal: Robj, err: *mut rtemis_r8::abi::Error) -> rtemis_r8::abi::Status {
+pub(crate) fn refuse(refusal: Robj, err: *mut rtemis_r8::abi::Error) -> rtemis_r8::abi::Status {
     REFUSED.with(|r| *r.borrow_mut() = Some(refusal));
     for (k, b) in b"refused\0".iter().enumerate() {
         unsafe { (*err).code[k] = *b as std::os::raw::c_char };
@@ -1138,11 +1138,11 @@ pub(crate) fn refused(refusal: Robj, err: *mut rtemis_r8::abi::Error) -> rtemis_
     rtemis_r8::abi::ERROR
 }
 
-/// The refusal that a body of R8 left (`refused()`), taken from the slot, or
+/// The refusal that a body of R8 left (`refuse()`), taken from the slot, or
 /// `R_NilValue`. Allocates no R memory; the caller protects the object at
 /// once.
 #[unsafe(no_mangle)]
-pub extern "C" fn r8_own_refused() -> extendr_ffi::SEXP {
+pub extern "C" fn r8_take_own_refusal() -> extendr_ffi::SEXP {
     REFUSED.with(|r| match r.borrow_mut().take() {
         Some(x) => unsafe { x.get() },
         None => unsafe { extendr_ffi::R_NilValue },

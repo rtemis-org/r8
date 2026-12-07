@@ -191,7 +191,7 @@ fn call(f: SEXP, args: &[SEXP]) -> Robj {
 }
 
 /// `call` evaluated in `env`; `None` where it raises an error.
-fn evaluated(call: SEXP, env: SEXP) -> Option<Robj> {
+fn try_eval(call: SEXP, env: SEXP) -> Option<Robj> {
     let mut error = 0;
     let out = unsafe { R_tryEvalSilent(call, env, &mut error) };
     (error == 0).then(|| unsafe { Robj::from_sexp(out) })
@@ -251,7 +251,7 @@ impl Reader {
     /// `NULL` where it raises an error.
     fn run(&mut self, name: &str, args: &[SEXP]) -> SEXP {
         let c = call(self.helper(name), args);
-        match evaluated(unsafe { c.get() }, self.env) {
+        match try_eval(unsafe { c.get() }, self.env) {
             Some(out) => {
                 let s = unsafe { out.get() };
                 self.kept.push(out);
@@ -261,15 +261,10 @@ impl Reader {
         }
     }
 
-    fn deparse(&mut self, e: SEXP) -> String {
-        let out = self.run("deparse", &[e]);
-        one_string(out).unwrap_or_default()
-    }
-
     /// What R8 holds of the function `f`, which the name `name` gives or
     /// `""`: read once in a call, and kept for the session by the name and
     /// the function, which the cache preserves, so that its address names it.
-    fn known(&mut self, f: SEXP, name: &str) -> Known {
+    fn known_function(&mut self, f: SEXP, name: &str) -> Known {
         if let Some((_, k)) = self.known.iter().find(|(g, _)| *g == f) {
             return k.clone();
         }
@@ -304,7 +299,7 @@ impl Reader {
     }
 
     /// The function that a call's head names (`called_function()` in R).
-    fn called(&mut self, head: SEXP) -> Option<SEXP> {
+    fn called_function(&mut self, head: SEXP) -> Option<SEXP> {
         match sexptype(head) {
             SEXPTYPE::CLOSXP | SEXPTYPE::BUILTINSXP | SEXPTYPE::SPECIALSXP => Some(head),
             SEXPTYPE::SYMSXP => {
@@ -333,8 +328,8 @@ impl Reader {
             return None;
         }
         let head = unsafe { CAR(e) };
-        let f = self.called(head)?;
-        let k = self.known(f, &head_name(head));
+        let f = self.called_function(head)?;
+        let k = self.known_function(f, &head_name(head));
         (k.kind == "arg").then_some(k)
     }
 
@@ -354,7 +349,7 @@ impl Reader {
     /// The value of `e` where the parameters are declared, or the message of
     /// its error.
     fn evaluate(&mut self, e: SEXP) -> std::result::Result<SEXP, String> {
-        if let Some(v) = evaluated(e, self.env) {
+        if let Some(v) = try_eval(e, self.env) {
             let s = unsafe { v.get() };
             self.kept.push(v);
             return Ok(s);
@@ -509,7 +504,7 @@ fn read(x: SEXP, env: SEXP, reader: SEXP, generic: bool, formals: bool) -> Res<R
     }
     let n = given.len();
     if n == 0 && generic {
-        return refuse("read_params_params_declares_at", Vec::new());
+        return refuse("params_empty", Vec::new());
     }
     let mut nms = Vec::with_capacity(n);
     for (i, (g, e)) in given.iter().enumerate() {
@@ -522,25 +517,25 @@ fn read(x: SEXP, env: SEXP, reader: SEXP, generic: bool, formals: bool) -> Res<R
     let stars: Vec<usize> = (0..n).filter(|&i| nms[i] == "*").collect();
     let closed = !stars.is_empty();
     if stars.len() > 1 {
-        return refuse("read_params_boundary_twice", Vec::new());
+        return refuse("params_boundary_twice", Vec::new());
     }
     if let Some(&k) = stars.first() {
         if nms.iter().any(|a| a == "...") {
-            return refuse("read_params_boundary_dots", Vec::new());
+            return refuse("params_boundary_both", Vec::new());
         }
         if k + 1 == n {
-            return refuse("read_params_boundary_last", Vec::new());
+            return refuse("params_boundary_last", Vec::new());
         }
         nms[k] = "...".to_string();
     }
     let positional = nms.iter().position(|a| a == "...").filter(|&k| k + 1 < n);
     if generic && nms.first().is_some_and(|f| f == "...") {
-        return refuse("read_params_first_parameter_is", Vec::new());
+        return refuse("params_first_not_name", Vec::new());
     }
     for (i, a) in nms.iter().enumerate() {
         if nms[..i].contains(a) {
             return refuse(
-                "read_params_parameter",
+                "param_declared_twice",
                 vec![("nms", Robj::from(a.as_str()))],
             );
         }
@@ -568,7 +563,7 @@ fn read(x: SEXP, env: SEXP, reader: SEXP, generic: bool, formals: bool) -> Res<R
     for i in 0..n {
         let Some(e) = params[i].default else { continue };
         if !params[i].type_default && visible_type(&mut r, e, &nms) {
-            let expr = r.deparse(e);
+            let expr = crate::fieldtype::deparse(e);
             return refuse_param(
                 &params[i].name,
                 "param_default_is_type",
@@ -698,30 +693,24 @@ fn param_name(r: &mut Reader, g: &str, e: SEXP, i: usize, symbol: bool) -> Res<S
     let empty = !symbol && e == missing();
     if !g.is_empty() {
         if g == "..." {
-            return refuse("param_name_takes_no_type", Vec::new());
+            return refuse("params_dots_typed", Vec::new());
         }
         if g.starts_with(".r8_") {
-            return refuse(
-                "param_name_reserved_names_that",
-                vec![("given", Robj::from(g))],
-            );
+            return refuse("param_name_reserved_prefix", vec![("given", Robj::from(g))]);
         }
         if !syntactic(r, g) {
-            return refuse("param_name_not_parameter_s", vec![("given", Robj::from(g))]);
+            return refuse("param_name_invalid", vec![("given", Robj::from(g))]);
         }
         if BODY_CALLS.contains(&g) {
-            return refuse(
-                "param_name_reserved_body_typed",
-                vec![("given", Robj::from(g))],
-            );
+            return refuse("param_name_reserved", vec![("given", Robj::from(g))]);
         }
         if empty {
-            return refuse_param(g, "param_bare_name", Vec::new());
+            return refuse_param(g, "param_value_empty", Vec::new());
         }
         return Ok(g.to_string());
     }
     if empty {
-        return refuse("param_name_argument", vec![("i", Robj::from(i as i32))]);
+        return refuse("params_argument_empty", vec![("i", Robj::from(i as i32))]);
     }
     if is_constant(e) && sexptype(e) == SEXPTYPE::STRSXP {
         match one_string(e).as_deref() {
@@ -731,21 +720,21 @@ fn param_name(r: &mut Reader, g: &str, e: SEXP, i: usize, symbol: bool) -> Res<S
         }
     }
     if is_symbol(e, "...") {
-        return refuse("param_name_params_takes_as", Vec::new());
+        return refuse("params_dots_bare", Vec::new());
     }
     if sexptype(e) == SEXPTYPE::SYMSXP {
         return param_name(r, &symbol_name(e), e, 1, true);
     }
     if sexptype(e) == SEXPTYPE::STRSXP && one_string(e).is_some() {
         return refuse(
-            "param_name_params_takes_parameter",
+            "param_name_quoted",
             vec![("e", unsafe { Robj::from_sexp(e) })],
         );
     }
-    let expr = r.deparse(e);
+    let expr = crate::fieldtype::deparse(e);
     let typed = r.calls_arg(e);
     refuse(
-        "params_unnamed",
+        "params_argument_unnamed",
         vec![
             ("i", Robj::from(i as i32)),
             ("expr", Robj::from(expr)),
@@ -760,7 +749,7 @@ fn param_name(r: &mut Reader, g: &str, e: SEXP, i: usize, symbol: bool) -> Res<S
 /// `match.call()` otherwise. An argument that matches no formal, one beyond
 /// the formals before `...` or one named by a prefix of a formal after it,
 /// keeps its own name, empty for an argument without one, after the others.
-fn matched(r: &mut Reader, k: &Known, f: SEXP, e: SEXP, name: &str) -> Res<Vec<(String, SEXP)>> {
+fn match_call(r: &mut Reader, k: &Known, f: SEXP, e: SEXP, name: &str) -> Res<Vec<(String, SEXP)>> {
     let fmls: Vec<&str> = k.formals.iter().map(|(n, _)| n.as_str()).collect();
     // The formals before `...` take arguments by position.
     let positional = fmls.iter().position(|f| *f == "...").unwrap_or(fmls.len());
@@ -798,7 +787,7 @@ fn matched(r: &mut Reader, k: &Known, f: SEXP, e: SEXP, name: &str) -> Res<Vec<(
         let condition = one_string(res).unwrap_or_default();
         return refuse_param(
             name,
-            "param_failed",
+            "param_arg_unmatched",
             vec![("condition", Robj::from(condition))],
         );
     }
@@ -813,14 +802,14 @@ fn read_param(r: &mut Reader, p: &mut Param, e: SEXP) -> Res<()> {
     let name = p.name.clone();
     let Some(k) = r.arg_call(e) else {
         if r.calls_arg(e) {
-            let expr = r.deparse(e);
-            return refuse_param(&name, "param_arg_alone", vec![("expr", Robj::from(expr))]);
+            let expr = crate::fieldtype::deparse(e);
+            return refuse_param(&name, "param_arg_nested", vec![("expr", Robj::from(expr))]);
         }
         p.default = Some(e);
         return Ok(());
     };
-    let f = r.called(unsafe { CAR(e) }).unwrap_or_else(nil);
-    let all = matched(r, &k, f, e, &name)?;
+    let f = r.called_function(unsafe { CAR(e) }).unwrap_or_else(nil);
+    let all = match_call(r, &k, f, e, &name)?;
     // arg(type, default) takes its type and default by position, and
     // `description` and `columns_of`, after its `...`, by their full names.
     let keyword: Vec<&str> = k
@@ -840,25 +829,21 @@ fn read_param(r: &mut Reader, p: &mut Param, e: SEXP) -> Res<()> {
         } else {
             keyword.iter().find(|f| f.starts_with(given.as_str()))
         };
-        let expr = r.deparse(*v);
+        let expr = crate::fieldtype::deparse(*v);
         return match arg {
             Some(a) => refuse_param(
                 &name,
-                "param_positional",
+                "param_arg_positional",
                 vec![("arg", Robj::from(*a)), ("expr", Robj::from(expr))],
             ),
-            None => {
-                let condition = if given.is_empty() {
-                    format!("`{expr}` follows the parameters of arg().")
-                } else {
-                    format!("`{given}` is not a parameter of arg().")
-                };
-                refuse_param(
-                    &name,
-                    "param_failed",
-                    vec![("condition", Robj::from(condition))],
-                )
+            None if given.is_empty() => {
+                refuse_param(&name, "param_arg_extra", vec![("expr", Robj::from(expr))])
             }
+            None => refuse_param(
+                &name,
+                "unknown_arg_parameter",
+                vec![("given", Robj::from(given.as_str()))],
+            ),
         };
     }
     let take = |n: &str| all.iter().find(|(k, _)| k == n).map(|(_, v)| *v);
@@ -897,10 +882,10 @@ fn read_param(r: &mut Reader, p: &mut Param, e: SEXP) -> Res<()> {
     }
     for (_, a) in &type_args {
         if is_call(*a) && r.calls_arg(*a) {
-            let expr = r.deparse(*a);
+            let expr = crate::fieldtype::deparse(*a);
             return refuse_param(
                 &name,
-                "param_type_declares",
+                "param_type_is_declaration",
                 vec![("expr", Robj::from(expr))],
             );
         }
@@ -914,7 +899,7 @@ fn read_param(r: &mut Reader, p: &mut Param, e: SEXP) -> Res<()> {
         Err(condition) => {
             return refuse_param(
                 &name,
-                "param_failed",
+                "param_evaluation_failed",
                 vec![("condition", Robj::from(condition))],
             );
         }
@@ -944,12 +929,12 @@ fn read_param(r: &mut Reader, p: &mut Param, e: SEXP) -> Res<()> {
             .unwrap_or_default();
         return refuse_param(
             &name,
-            "param_trait_dyn",
+            "param_type_trait",
             vec![("trait_name", Robj::from(trait_name))],
         );
     }
     if !inherits(ty, "r8_type") && !inherits(ty, "r8_field_type") {
-        return refuse_param(&name, "param_type_kind", Vec::new());
+        return refuse_param(&name, "param_type_invalid", Vec::new());
     }
     p.ty = ty;
     p.default = default;
@@ -966,14 +951,14 @@ fn description(r: &mut Reader, name: &str, e: SEXP) -> Res<String> {
         Err(condition) => {
             return refuse_param(
                 name,
-                "param_failed",
+                "param_evaluation_failed",
                 vec![("condition", Robj::from(condition))],
             );
         }
     };
     match one_string(v) {
         Some(s) => Ok(s),
-        None => refuse_param(name, "param_description", Vec::new()),
+        None => refuse_param(name, "param_description_invalid", Vec::new()),
     }
 }
 
@@ -988,14 +973,14 @@ fn columns_of(r: &mut Reader, name: &str, e: SEXP) -> Res<String> {
         Err(condition) => {
             return refuse_param(
                 name,
-                "param_failed",
+                "param_evaluation_failed",
                 vec![("condition", Robj::from(condition))],
             );
         }
     };
     match one_string(v).filter(|s| !s.is_empty()) {
         Some(s) => Ok(s),
-        None => refuse_param(name, "param_columns_of_name", Vec::new()),
+        None => refuse_param(name, "param_columns_of_invalid", Vec::new()),
     }
 }
 
@@ -1013,8 +998,8 @@ fn visible_type(r: &mut Reader, e: SEXP, nms: &[String]) -> bool {
             let v = r.run("type_object", &[e, env]);
             return is_true(v);
         }
-        return match r.called(head) {
-            Some(f) => r.known(f, &head_name(head)).kind == "type",
+        return match r.called_function(head) {
+            Some(f) => r.known_function(f, &head_name(head)).kind == "type",
             None => false,
         };
     }
@@ -1037,7 +1022,7 @@ fn is_signed(r: &mut Reader, x: SEXP) -> bool {
     args.len() == 1
         && matches!(sexptype(args[0].1), SEXPTYPE::REALSXP | SEXPTYPE::INTSXP)
         && is_constant(args[0].1)
-        && r.called(unsafe { CAR(x) }) == Some(r.base_minus)
+        && r.called_function(unsafe { CAR(x) }) == Some(r.base_minus)
 }
 
 /// The value of a default that is a syntactic constant: a number, a string,
@@ -1048,7 +1033,7 @@ fn constant_value(r: &mut Reader, e: SEXP) -> Res<Option<SEXP>> {
         return Ok(Some(e));
     }
     let value = |e: SEXP, r: &mut Reader| -> SEXP {
-        match evaluated(e, unsafe { R_BaseEnv }) {
+        match try_eval(e, unsafe { R_BaseEnv }) {
             Some(v) => {
                 let s = unsafe { v.get() };
                 r.kept.push(v);
@@ -1066,7 +1051,7 @@ fn constant_value(r: &mut Reader, e: SEXP) -> Res<Option<SEXP>> {
     let args = pairs(unsafe { CDR(e) });
     if args.is_empty()
         || args.iter().any(|(n, _)| !n.is_empty())
-        || r.called(unsafe { CAR(e) }) != Some(r.base_c)
+        || r.called_function(unsafe { CAR(e) }) != Some(r.base_c)
     {
         return Ok(None);
     }
@@ -1097,7 +1082,7 @@ fn constant_value(r: &mut Reader, e: SEXP) -> Res<Option<SEXP>> {
         }
     }
     if kinds.len() > 1 && !kinds.iter().all(|k| *k == "integer" || *k == "double") {
-        let expr = r.deparse(e);
+        let expr = crate::fieldtype::deparse(e);
         return refuse(
             "default_mixes_kinds",
             vec![("expr", Robj::from(expr)), ("kinds", Robj::from(kinds))],

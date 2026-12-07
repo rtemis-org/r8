@@ -8,7 +8,7 @@ use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use extendr_api::prelude::*;
-use rtemis_r8::message::{Engine, bench_ended};
+use rtemis_r8::message::{Engine, bench_result_text};
 use rtemis_r8::resources::{Sampler, cores_available, usage};
 
 /// A count of bytes as a double, `NA` where the system gives none.
@@ -107,7 +107,7 @@ fn r8_bench_line(wall: f64, cpu: f64, threads: i32, peak: f64, engine: &str) -> 
     };
     // `NA` is a `NaN` of R.
     let peak = (!peak.is_nan()).then(|| peak.max(0.0) as u64);
-    bench_ended(
+    bench_result_text(
         wall,
         cpu,
         u64::try_from(threads).unwrap_or(1).max(1),

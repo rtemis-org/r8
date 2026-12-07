@@ -152,7 +152,7 @@ test_that("type_dyn() takes a trait or a generic, and type_subtype() a struct", 
   expect_error(type_dyn(e$Cart), class = "r8_error_dyn_of_struct")
   expect_error(type_subtype(e$Algorithm), class = "r8_error_subtype_of_trait")
   expect_identical(unclass(type_subtype(e$Cart))[["kind"]], "subtype")
-  expect_error(type_dyn("dyn4::Cart"), class = "r8_error_dyn_dyn_takes_trait")
+  expect_error(type_dyn("dyn4::Cart"), class = "r8_error_dyn_of_invalid")
   g <- declare_in("dyn4", generic("g", params(x)))
   expect_identical(unclass(type_dyn(g))[["trait"]], "dyn4::g")
 })

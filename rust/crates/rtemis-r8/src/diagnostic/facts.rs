@@ -770,7 +770,7 @@ impl NotByName {
 
     /// The parts that the positions name, where each is a whole number among
     /// the parts, at most five.
-    fn named(&self) -> Option<Vec<String>> {
+    fn named_parts(&self) -> Option<Vec<String>> {
         let n = self.fields.len() as f64;
         let whole = !self.positions.is_empty()
             && self.positions.len() <= 5
@@ -830,7 +830,7 @@ impl Refusal for NotByName {
     }
     fn suggestions(&self, s: &dyn Syntax) -> Vec<Suggestion> {
         let mut out = Vec::new();
-        match self.named() {
+        match self.named_parts() {
             Some(names) => {
                 let positions: Vec<&str> = self.positions.iter().map(|(_, t)| t.as_str()).collect();
                 let which = if names.len() == 1 {
@@ -908,7 +908,7 @@ impl Refusal for UnknownColumn {
             }
             _ => format!(
                 "one of the {} columns of the table",
-                crate::message::grouped(n as u64)
+                crate::message::group_digits(n as u64)
             ),
         }
     }

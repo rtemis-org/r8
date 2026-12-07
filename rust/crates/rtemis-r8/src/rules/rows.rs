@@ -55,10 +55,10 @@ const POWER_STATE: u8 = 5;
 /// The logical of a cell in state `s`: 0 is false and 1 true, so that the
 /// result of an `and` without a false operand, and of an `or` without a true
 /// one, is the greatest.
-pub(super) const fn stated(s: u8) -> u8 {
+pub(super) const fn logical_of_state(s: u8) -> u8 {
     s + 1
 }
-pub(super) const NA: u8 = stated(MISSING);
+pub(super) const NA: u8 = logical_of_state(MISSING);
 
 /// A missing number: R's missing double, a `NaN` of its own bits.
 pub(super) const NA_NUMBER: f64 = f64::from_bits(crate::abi::NA_DOUBLE_BITS);
@@ -584,7 +584,7 @@ impl Numbers<'_> {
 
 /// The cells of one expression in a block of rows.
 pub(super) enum Block<'e, 'a> {
-    /// Logicals, by `stated()`.
+    /// Logicals, by `logical_of_state()`.
     Bool(Vec<u8>),
     /// The number of a cell whose state is missing is `NaN`.
     Number(Numbers<'a>, States),
@@ -625,7 +625,7 @@ impl<'e, 'a> Block<'e, 'a> {
         match self {
             Block::Bool(x) => Ok(x),
             Block::One(Scalar::Bool(b)) => Ok(vec![u8::from(b); n]),
-            Block::Nothing(s) => Ok(vec![stated(s); n]),
+            Block::Nothing(s) => Ok(vec![logical_of_state(s); n]),
             _ => Err("a condition is a logical".to_string()),
         }
     }
@@ -852,7 +852,7 @@ fn overlay(mut x: Vec<u8>, states: States) -> Vec<u8> {
     if let Some(s) = states {
         for (x, &s) in x.iter_mut().zip(&s) {
             if s != 0 {
-                *x = stated(s);
+                *x = logical_of_state(s);
             }
         }
     }
@@ -861,7 +861,12 @@ fn overlay(mut x: Vec<u8>, states: States) -> Vec<u8> {
 
 /// A comparison of numbers, missing where one is `NaN`.
 #[inline]
-fn compared(a: Operand<'_>, b: Operand<'_>, n: usize, f: impl Fn(f64, f64) -> bool) -> Vec<u8> {
+fn compare_numbers(
+    a: Operand<'_>,
+    b: Operand<'_>,
+    n: usize,
+    f: impl Fn(f64, f64) -> bool,
+) -> Vec<u8> {
     a.with(b, n, |x, y| {
         let missing = u8::from(x.is_nan() | y.is_nan());
         (u8::from(f(x, y)) & (1 - missing)) | (missing * NA)
@@ -1078,7 +1083,7 @@ pub(super) struct Aggregated {
 }
 
 /// An evaluator that the threads of an evaluation by ranges of rows share,
-/// made by [`Eval::shared`] for an expression that [`Eval::arrays_only`]
+/// made by [`Eval::as_shared`] for an expression that [`Eval::arrays_only`]
 /// admits.
 pub(super) struct Shared<'r, 'a, A>(&'r Eval<'a, A>);
 
@@ -1089,7 +1094,7 @@ impl<'r, 'a, A> Shared<'r, 'a, A> {
     }
 }
 
-// SAFETY: `Eval::shared()` alone makes a `Shared`, for an expression whose
+// SAFETY: `Eval::as_shared()` alone makes a `Shared`, for an expression whose
 // blocks read the arrays of the host's columns, `aggregates`, `groups`, and
 // `over_groups` (`Eval::arrays_only()`), each written before the threads
 // start and read alone while they run; the evaluation of such an expression
@@ -1178,7 +1183,16 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
         groups: Option<Arc<Groups>>,
         threads: usize,
     ) -> Result<Self, String> {
-        Self::calling(of, table, rows, groups, threads, &calc::NoFunctions).map_err(|f| match f {
+        Self::with_functions(
+            of,
+            table,
+            rows,
+            groups,
+            threads,
+            &calc::NoFunctions,
+            &mut |_, _, _| {},
+        )
+        .map_err(|f| match f {
             Failed::Table(m) => m,
             Failed::Row(e) => e.cause.text().to_string(),
             Failed::Call { message, .. } => message,
@@ -1186,30 +1200,10 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
     }
 
     /// [`Eval::new`], whose expressions call typed functions through
-    /// `functions`.
-    pub(super) fn calling(
-        of: &Rows,
-        table: A,
-        rows: usize,
-        groups: Option<Arc<Groups>>,
-        threads: usize,
-        functions: &dyn Functions,
-    ) -> Result<Self, Failed> {
-        Self::calling_timed(
-            of,
-            table,
-            rows,
-            groups,
-            threads,
-            functions,
-            &mut |_, _, _| {},
-        )
-    }
-
-    /// [`Eval::calling`], giving `done` the place `at` of each aggregate and
-    /// call among the rule's, the time it started, and whether it gave a
+    /// `functions`, giving `done` the place `at` of each aggregate and call
+    /// among the rule's, the time it started, and whether it gave a
     /// value, as each ends.
-    pub(super) fn calling_timed(
+    pub(super) fn with_functions(
         of: &Rows,
         table: A,
         rows: usize,
@@ -1440,7 +1434,7 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
     }
 
     /// The cell of the row `r` of the column `k`, as a diagnosis shows it.
-    pub(super) fn shown_at(&self, k: usize, r: usize) -> super::Shown {
+    pub(super) fn shown_cell(&self, k: usize, r: usize) -> super::Shown {
         self.cells(k, r, r + 1)
             .scalar()
             .map_or(super::Shown::Missing, super::diagnose::shown_scalar)
@@ -1976,7 +1970,7 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
             Expr::Lit(s) => Ok(Block::One(s.clone())),
             Expr::Cell(k) => Ok(self.cells(*k, lo, hi)),
             Expr::Aggregate { at, .. } | Expr::Call { at, .. } => {
-                Ok(self.aggregated(&self.aggregates[*at], lo, hi))
+                Ok(self.aggregate_block(&self.aggregates[*at], lo, hi))
             }
             Expr::And(parts) | Expr::Or(parts) => {
                 let decides = u8::from(matches!(e, Expr::Or(_)));
@@ -2022,7 +2016,7 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
                         match s {
                             0 => {}
                             MISSING => *o = 1,
-                            s => *o = stated(s),
+                            s => *o = logical_of_state(s),
                         }
                     }
                     out
@@ -2078,7 +2072,7 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
 
     /// The evaluator, shared by the threads of an evaluation of `e` by ranges
     /// of rows, where [`Eval::arrays_only`] admits `e`; `None` otherwise.
-    pub(super) fn shared(&self, e: &Expr) -> Option<Shared<'_, 'a, A>> {
+    pub(super) fn as_shared(&self, e: &Expr) -> Option<Shared<'_, 'a, A>> {
         self.arrays_only(e).then_some(Shared(self))
     }
 
@@ -2232,7 +2226,7 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
     /// The cells of an aggregate in the rows `lo..hi`: its one value for rows
     /// without groups, the value of each row's group, or, over groups, the
     /// value of each group.
-    fn aggregated<'e>(&'e self, a: &'e Aggregated, lo: usize, hi: usize) -> Block<'e, 'a> {
+    fn aggregate_block<'e>(&'e self, a: &'e Aggregated, lo: usize, hi: usize) -> Block<'e, 'a> {
         let states = |at: &mut dyn Iterator<Item = usize>| -> States {
             let s: Vec<u8> = at.map(|k| a.states[k]).collect();
             s.iter().any(|&x| x != 0).then_some(s)
@@ -2337,7 +2331,7 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
                 (0..n)
                     .map(|k| match state[k] {
                         0 => values[branch[k]][k],
-                        s => stated(s),
+                        s => logical_of_state(s),
                     })
                     .collect(),
             ));
@@ -2389,9 +2383,9 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
                             (0..n)
                                 .map(|i| match (needle.text(i), hay.text(i)) {
                                     (Ok(a), Ok(b)) => u8::from(b.contains(a)),
-                                    (a, b) => {
-                                        stated(a.err().unwrap_or(0).max(b.err().unwrap_or(0)))
-                                    }
+                                    (a, b) => logical_of_state(
+                                        a.err().unwrap_or(0).max(b.err().unwrap_or(0)),
+                                    ),
                                 })
                                 .collect(),
                         ))
@@ -2634,7 +2628,7 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
         };
         let cell = |x: Result<bool, u8>| match x {
             Ok(b) => u8::from(b),
-            Err(s) => stated(s),
+            Err(s) => logical_of_state(s),
         };
         let both = |x: Result<bool, u8>, y: Option<u8>| match (x, y) {
             (Err(s), Some(t)) => Err(s.max(t)),
@@ -2643,12 +2637,12 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
         if a.is_number() || b.is_number() {
             let ((x, s), (y, t)) = (a.numbers(n)?, b.numbers(n)?);
             let out = match op {
-                Op::Eq => compared(x, y, n, |x, y| x == y),
-                Op::Ne => compared(x, y, n, |x, y| x != y),
-                Op::Lt => compared(x, y, n, |x, y| x < y),
-                Op::Le => compared(x, y, n, |x, y| x <= y),
-                Op::Gt => compared(x, y, n, |x, y| x > y),
-                _ => compared(x, y, n, |x, y| x >= y),
+                Op::Eq => compare_numbers(x, y, n, |x, y| x == y),
+                Op::Ne => compare_numbers(x, y, n, |x, y| x != y),
+                Op::Lt => compare_numbers(x, y, n, |x, y| x < y),
+                Op::Le => compare_numbers(x, y, n, |x, y| x <= y),
+                Op::Gt => compare_numbers(x, y, n, |x, y| x > y),
+                _ => compare_numbers(x, y, n, |x, y| x >= y),
             };
             return Ok(Block::Bool(overlay(out, merge(s, t))));
         }
@@ -2751,7 +2745,7 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
                     .map(|i| match (needle.time(i), &set) {
                         (Ok(t), Set::Times(ts)) => u8::from(ts.contains(&t)),
                         (Ok(_), _) => 0,
-                        (Err(s), _) => stated(s),
+                        (Err(s), _) => logical_of_state(s),
                     })
                     .collect(),
             ));
@@ -2762,7 +2756,7 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
                     .map(|i| match (needle.text(i), &set) {
                         (Ok(t), Set::Texts(ts)) => u8::from(ts.contains(t)),
                         (Ok(_), _) => 0,
-                        (Err(s), _) => stated(s),
+                        (Err(s), _) => logical_of_state(s),
                     })
                     .collect(),
             ));
@@ -2804,7 +2798,7 @@ fn values_of<'e, 'a>(
         Values::Logicals(v) => Block::Bool(
             at.map(|k| match a.states[k] {
                 0 => u8::from(v[k]),
-                s => stated(s),
+                s => logical_of_state(s),
             })
             .collect(),
         ),

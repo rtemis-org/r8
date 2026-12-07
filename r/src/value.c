@@ -66,7 +66,7 @@ static SEXP identities = NULL;
 // The identity in a Rust-stored value, or R_NilValue for any other object
 // (rust_stored.c).
 SEXP r8_rust_stored_id(SEXP x);
-SEXP r8_rust_stored_fields_read(SEXP x);
+SEXP r8_rust_stored_streamed_fields(SEXP x);
 int r8_is_rust_stored(SEXP x);
 // Whether `x` is base R's wrapper of a vector (attrib.c).
 int r8_is_base_wrapper(SEXP x);
@@ -467,11 +467,11 @@ static int fits(SEXP x, int levels) {
   }
   if (ALTREP(x)) {
     x = r8_value_object(x);
-    SEXP read = r8_rust_stored_fields_read(x);
-    if (read == NULL && !R_altrep_inherits(x, value_class)) {
+    SEXP streamed = r8_rust_stored_streamed_fields(x);
+    if (streamed == NULL && !R_altrep_inherits(x, value_class)) {
       return 1;
     }
-    x = read != NULL ? read : R_altrep_data1(x);
+    x = streamed != NULL ? streamed : R_altrep_data1(x);
   }
   if (levels == 0) {
     return 0;

@@ -397,7 +397,7 @@ impl<'c> Cells<'c> {
                 out[0] = each(0, [bytes[0]]).map_err(|why| R8dError::Cells(place.text(), why))?;
                 Ok(())
             }
-            Source::Text(_) | Source::None => Err(not_read(place)),
+            Source::Text(_) | Source::None => Err(not_read_error(place)),
         }
     }
 
@@ -423,7 +423,7 @@ impl<'c> Cells<'c> {
                 out[0] = i32::from_le_bytes(bytes[..4].try_into().expect("4 bytes"));
                 zone.map(str::to_string)
             }
-            Source::Text(_) | Source::None => return Err(not_read(place)),
+            Source::Text(_) | Source::None => return Err(not_read_error(place)),
         };
         if let Some(n) = levels
             && let Some(row) = out
@@ -460,7 +460,7 @@ impl<'c> Cells<'c> {
                     f64::from_bits(u64::from_le_bytes(bytes[..8].try_into().expect("8 bytes")));
                 Ok(zone.map(str::to_string))
             }
-            Source::Text(_) | Source::None => Err(not_read(place)),
+            Source::Text(_) | Source::None => Err(not_read_error(place)),
         }
     }
 
@@ -489,7 +489,7 @@ impl<'c> Cells<'c> {
                     .map_err(|why| R8dError::Cells(place.text(), why))?;
                 Ok(())
             }
-            Source::Text(_) | Source::None => Err(not_read(place)),
+            Source::Text(_) | Source::None => Err(not_read_error(place)),
         }
     }
 
@@ -509,7 +509,7 @@ impl<'c> Cells<'c> {
                 codes[0] = 1;
                 return Ok(vec![s.to_string()]);
             }
-            Source::Cell { .. } | Source::None => return Err(not_read(place)),
+            Source::Cell { .. } | Source::None => return Err(not_read_error(place)),
         };
         let (mut pass, prefix, crc) = Self::pass(src, stage, slot, 4 * codes.len() as u64)?;
         let bad = |why: String| R8dError::Cells(place.text(), why);
@@ -573,7 +573,7 @@ impl<'c> Cells<'c> {
                 pass.plain(out)?;
                 pass.finish(crc, place)
             }
-            _ => Err(not_read(place)),
+            _ => Err(not_read_error(place)),
         }
     }
 
@@ -585,7 +585,7 @@ impl<'c> Cells<'c> {
         let n = self.len;
         let (src, stage, slot) = match self.source {
             Source::Buffer { src, stage, slot } => (src, stage, slot),
-            _ => return Err(not_read(place)),
+            _ => return Err(not_read_error(place)),
         };
         let (pass, bytes, crc) = Self::pass(src, stage, slot, 0)?;
         pass.finish(crc, place)?;
@@ -646,7 +646,7 @@ fn prefix_zone(
 
 /// The error of cells that the walk at [`Reader::open`] gives, which no host
 /// reads.
-fn not_read(place: Place<'_>) -> R8dError {
+fn not_read_error(place: Place<'_>) -> R8dError {
     footer_error(format!(
         "{} is read through another method of its buffer",
         place.text()

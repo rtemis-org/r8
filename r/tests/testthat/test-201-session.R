@@ -59,7 +59,7 @@ scenario(
     expect_error(p[["y"]] <- 9, class = "r8_error_value_problems")
     expect_error(
       r8equal(p, Point(x = 6, y = 2)),
-      class = "r8_error_r8equal_value_that_is"
+      class = "r8_error_declaration_changed"
     )
     expect_error(r8to_json(p), class = "r8_error_value_problems")
     q <- r8update(p)
@@ -135,8 +135,8 @@ scenario(
     })
     other <- "was double \\[0, Inf\\), and is double \\[0, 100\\]"
     expect_error(out$give(2, d), class = "r8_error_value_problems_argument")
-    expect_error(out$size(d), class = "r8_error_other_abort_was_dispatch")
-    expect_error(summary(d), class = "r8_error_other_abort_was")
+    expect_error(out$size(d), class = "r8_error_declaration_changed_dispatch")
+    expect_error(summary(d), class = "r8_error_declaration_changed")
     # A value of the new declaration, and the earlier declaration again.
     expect_error(r8update(d), class = "r8_error_value_problems")
     d2 <- out$Dose(mg = 50)

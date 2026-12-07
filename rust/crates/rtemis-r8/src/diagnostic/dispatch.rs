@@ -1,4 +1,4 @@
-//! The record of a call of a generic that no method serves ([`no_method`]):
+//! The record of a call of a generic that no method serves ([`method_missing_refusal`]):
 //! the methods that the generic has, nearest first, and what the nearest take
 //! where the call differs.
 //!
@@ -36,7 +36,7 @@ fn or_list(items: &[String]) -> String {
 /// that apply); a suggestion names, for each position where the nearest
 /// methods differ from the call in that position alone, the classes they take
 /// there.
-pub fn no_method(
+pub fn method_missing_refusal(
     lookup: &dyn TypeLookup,
     t: &TraitDef,
     method: &str,
@@ -51,7 +51,7 @@ pub fn no_method(
         .find(|m| m.name.as_str() == method)
         .or(t.methods.first())
         .map(|m| {
-            m.dispatched()
+            m.dispatch_positions()
                 .into_iter()
                 .map(|i| m.params[i].name().to_string())
                 .collect()
@@ -140,7 +140,7 @@ pub fn no_method(
         }
     }
     Diagnostic {
-        code: "no_method".to_string(),
+        code: "method_missing".to_string(),
         kind: Kind::Dispatch,
         severity: Severity::Error,
         function: None,
@@ -199,10 +199,10 @@ mod tests {
                 dims: 0,
             },
         ];
-        let d = no_method(&docs, &t, "m", &impls, &args, &RSyntax);
+        let d = method_missing_refusal(&docs, &t, "m", &impls, &args, &RSyntax);
         assert_eq!(
             d.render(&RSyntax),
-            "No method of `m()` serves (x: list, f: function). [no_method]\n  \
+            "No method of `m()` serves (x: list, f: function). [method_missing]\n  \
              Expected:   one of the 2 methods of `m()`: (list, r8_function), (data.frame, r8_calc)\n  \
              Received:   x: list, f: function\n  \
              Suggestion: give `f` of r8_function, which the methods for this `x` take"

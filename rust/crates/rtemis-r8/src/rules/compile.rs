@@ -418,7 +418,7 @@ fn unit_of(t: &Ty) -> Option<&str> {
 
 /// The compiled operator and the number of operands of an operator whose
 /// operands are evaluated; `None` for the operators that compile specially.
-fn evaluated(op: Operator) -> Option<(Op, std::ops::RangeInclusive<usize>)> {
+fn eager_operator(op: Operator) -> Option<(Op, std::ops::RangeInclusive<usize>)> {
     use Operator as O;
     Some(match op {
         O::StrictEq => (Op::Eq, 2..=2),
@@ -1614,7 +1614,7 @@ impl Compiler<'_> {
                 args: out,
                 kind,
                 at,
-                returns: returned.and_then(Supply::declared),
+                returns: returned.and_then(Supply::from_declared_type),
             },
             ty,
         )
@@ -2024,7 +2024,7 @@ impl Compiler<'_> {
             _ => {}
         }
         let (code, range) =
-            evaluated(operator).expect("every other operator takes evaluated operands");
+            eager_operator(operator).expect("every other operator takes evaluated operands");
         if !self.arity(op, args, range, path) {
             return (Expr::Lit(Scalar::Null), Ty::Any);
         }
@@ -2695,7 +2695,7 @@ pub fn compile_calc(
     // spec: R8/raven#summaries
     let mut zone = None;
     if c.errors.is_empty() && ty == Ty::Posixct {
-        match c.zone_of(&expr, Decides::stated(stated), true) {
+        match c.zone_of(&expr, Decides::from_stated_type(stated), true) {
             Ok(z) => zone = z,
             Err(fault) => {
                 c.error("rule_zone", "", fault);

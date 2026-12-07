@@ -34,7 +34,7 @@ call_functions <- function(functions) {
   }
   names(fs) <- vapply(fs, attr, "", which = "r8_function")
   for (q in names(fs)) {
-    undocumented <- function_undocumented(fs[[q]])
+    undocumented <- undocumented_params(fs[[q]])
     if (length(undocumented) > 0L) {
       r8_fail(
         "function_not_documented",
@@ -48,7 +48,7 @@ call_functions <- function(functions) {
 } # /R8::call_functions
 
 
-# %% function_undocumented ----
+# %% undocumented_params ----
 #' The parameters of a typed function that a document cannot hold
 #'
 #' Registers the declaration that the function carries, for one declared
@@ -61,19 +61,19 @@ call_functions <- function(functions) {
 #'
 #' @keywords internal
 #' @noRd
-function_undocumented <- function(f) {
+undocumented_params <- function(f) {
   q <- attr(f, "r8_function")
-  out <- r8_function_undocumented(q)
+  out <- r8_function_undocumented_params(q)
   if (is.null(out)) {
     record <- attr(f, "r8_record")
     if (is.null(record)) {
-      r8_fail("function_undocumented", q = q)
+      unregistered_function_abort(q)
     }
     register_records(list(record))
-    out <- r8_function_undocumented(q)
+    out <- r8_function_undocumented_params(q)
   }
   out
-} # /R8::function_undocumented
+} # /R8::undocumented_params
 
 
 # %% read_call ----
@@ -260,7 +260,7 @@ r8call_to_json <- function(...) {
   if (!inherits(f, "r8_function")) {
     # The refusal names the expression that the call writes first.
     refuse_argument(
-      if (is.null(first)) "..1" else deparsed_text(first),
+      if (is.null(first)) "..1" else deparse_one_line(first),
       f,
       "typed_function"
     )
@@ -311,11 +311,11 @@ r8call_to_json <- function(...) {
 #' @keywords internal
 #' @noRd
 undocumented_abort <- function(errors, fs) {
-  if (!any(errors[["code"]] == "function_undocumented")) {
+  if (!any(errors[["code"]] == "function_not_documented")) {
     return(invisible(NULL))
   }
   for (q in names(fs)) {
-    undocumented <- function_undocumented(fs[[q]])
+    undocumented <- undocumented_params(fs[[q]])
     if (length(undocumented) > 0L) {
       r8_fail(
         "function_not_documented",

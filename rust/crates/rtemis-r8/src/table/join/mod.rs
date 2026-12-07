@@ -297,8 +297,9 @@ pub fn join<'a, A: Access<'a>>(
     arguments(call)?;
     let by_y = call.by_y.unwrap_or(call.by);
     let y_argument = if call.by_y.is_some() { "by_y" } else { "by" };
-    let xs = key_columns(x, x_def, call.by).map_err(|e| unread(e, Side::X, "by"))?;
-    let ys = key_columns(y, y_def, by_y).map_err(|e| unread(e, Side::Y, y_argument))?;
+    let xs = key_columns(x, x_def, call.by).map_err(|e| unread_keys_refusal(e, Side::X, "by"))?;
+    let ys =
+        key_columns(y, y_def, by_y).map_err(|e| unread_keys_refusal(e, Side::Y, y_argument))?;
     for (side, rows) in [(Side::X, xs.rows), (Side::Y, ys.rows)] {
         if rows as u64 > MAX_ROWS {
             return Err(JoinRefusal::Rows {
@@ -346,7 +347,13 @@ pub fn join<'a, A: Access<'a>>(
     }
     if call.must_match.of(Side::X) && counts.unmatched > 0 {
         let rows = kernel::choose(&m, |n| n == 0, call.threads);
-        return Err(unmatched(&rows, &xs, Side::X, call.must_match, given));
+        return Err(must_match_refusal(
+            &rows,
+            &xs,
+            Side::X,
+            call.must_match,
+            given,
+        ));
     }
     let only_y = match &hits {
         Some(h) if call.how.outer_y() || call.must_match.of(Side::Y) => {
@@ -355,7 +362,13 @@ pub fn join<'a, A: Access<'a>>(
         _ => Vec::new(),
     };
     if call.must_match.of(Side::Y) && !only_y.is_empty() {
-        return Err(unmatched(&only_y, &ys, Side::Y, call.must_match, given));
+        return Err(must_match_refusal(
+            &only_y,
+            &ys,
+            Side::Y,
+            call.must_match,
+            given,
+        ));
     }
     let nx = xs.rows as u64;
     let rows = match call.how {
@@ -441,7 +454,7 @@ fn arguments(call: &Join<'_>) -> Result<(), JoinRefusal> {
 }
 
 /// The refusal of key columns that do not read.
-fn unread(e: NotComputed, table: Side, argument: &str) -> JoinRefusal {
+fn unread_keys_refusal(e: NotComputed, table: Side, argument: &str) -> JoinRefusal {
     match e {
         NotComputed::Key(KeyError::Repeated { name, at }) => JoinRefusal::KeyRepeated {
             argument: argument.to_string(),
@@ -627,7 +640,7 @@ fn key_of<'a, A: Access<'a>>(cols: &KeyColumns<'a, A>, r: usize) -> Vec<(String,
     cols.keys
         .iter()
         .enumerate()
-        .map(|(k, c)| (c.name.clone(), cols.shown(k, r)))
+        .map(|(k, c)| (c.name.clone(), cols.shown_cell(k, r)))
         .collect()
 }
 
@@ -707,7 +720,7 @@ fn breach_of_y<'a, A: Access<'a>>(
 
 /// The refusal of the rows `rows` of `side` that match no row of the other
 /// table.
-fn unmatched<'a, A: Access<'a>>(
+fn must_match_refusal<'a, A: Access<'a>>(
     rows: &[u32],
     cols: &KeyColumns<'a, A>,
     side: Side,

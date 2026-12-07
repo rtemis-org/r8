@@ -67,11 +67,11 @@ test_that("calc() holds an expression of the dialect", {
   expect_identical(format(calc(median(each()))), "<r8 calc> median(each())")
   refuses(
     calc(mean(x, trim = 0.1)),
-    "calc_refused"
+    "unknown_rule_argument"
   )
   refuses(
     calc(mean(x, na.rm = NA)),
-    "calc_refused"
+    "rule_na_rm_invalid"
   )
 })
 
@@ -271,8 +271,8 @@ test_that("quantile() takes one probability, and na_count() no na.rm", {
     r8summarize(x, list(q = calc(quantile(age, 1.5)))),
     "expression_problems"
   )
-  refuses(calc(quantile(age, 0.9, type = 8)), "calc_refused")
-  refuses(calc(na_count(sbp, na.rm = TRUE)), "calc_refused")
+  refuses(calc(quantile(age, 0.9, type = 8)), "unknown_rule_argument")
+  refuses(calc(na_count(sbp, na.rm = TRUE)), "unknown_rule_argument")
   refuses(r8summarize(x, list(s = calc(sd(sex)))), "expression_problems")
 })
 
@@ -285,7 +285,7 @@ test_that("a summary reads cells within aggregates, and is named apart from its 
   )
   refuses(
     calc(n(na.rm = TRUE)),
-    "calc_refused"
+    "unknown_rule_argument"
   )
   refuses(
     r8summarize(x, list(n = calc(n())), by = "wards"),
@@ -332,7 +332,7 @@ test_that("r8set() stores the columns that calc() computes, over groups with `by
     r8set(x, list(r = calc((-weight)^0.5))),
     "expression_no_value"
   )
-  refuses(calc(sbp == NA), "calc_refused")
+  refuses(calc(sbp == NA), "rule_compares_na")
   refuses(
     r8set(x, list(a = x$age), by = "ward"),
     "by_without_aggregate"
@@ -449,7 +449,7 @@ test_that("r8map() calls a typed function on each column of each group, as a dir
     r8map(x, calc(scaled(each("weight"), by = c(1, 2)))),
     "expression_problems"
   )
-  refuses(r8map(x, median, by = "ward"), "no_method")
+  refuses(r8map(x, median, by = "ward"), "method_missing")
 })
 
 test_that("calc() calls a typed function, once over all rows or for each group", {
@@ -633,7 +633,7 @@ test_that("calc() refuses a call that the declaration of its function does not a
   # A rule and a computed field call no function.
   refuses(
     rule(scaled(weight) > 0),
-    "typed_call_typed_function_which"
+    "rule_calls_typed_function"
   )
   expect_error(
     new_struct(
@@ -827,7 +827,7 @@ test_that("a computed field takes calc()", {
   expect_identical(r8resolve(Dose(mg = 250))$g, 0.25)
   refuses(
     field(type_option(type_double()), compute = mg / 1000),
-    "calc_argument"
+    "argument_not_calc"
   )
 })
 

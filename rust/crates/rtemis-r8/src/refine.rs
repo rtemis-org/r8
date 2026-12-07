@@ -49,7 +49,7 @@ pub fn differences(
         seen: HashSet::new(),
         out: Vec::new(),
     };
-    c.named(ty);
+    c.named_type(ty);
     c.out
 }
 
@@ -156,7 +156,7 @@ impl Comparison<'_> {
     }
 
     /// Compares the named type `q`, once.
-    fn named(&mut self, q: &QualifiedName) {
+    fn named_type(&mut self, q: &QualifiedName) {
         if !self.seen.insert(q.clone()) {
             return;
         }
@@ -230,7 +230,7 @@ impl Comparison<'_> {
                     self.rules(of, &at, rules, required);
                 }
                 (VariantKind::Newtype { of: h }, VariantKind::Newtype { of: w }) if h == w => {
-                    self.named(w);
+                    self.named_type(w);
                 }
                 _ => self.report(
                     "type_changed",
@@ -408,13 +408,13 @@ impl Comparison<'_> {
             | (T::Named { name: h }, T::Named { name: w })
                 if h == w =>
             {
-                self.named(w);
+                self.named_type(w);
                 None
             }
             (T::Subtype { of: h } | T::Named { name: h }, T::Subtype { of: w })
                 if self.registered.is_subtype(h, w) =>
             {
-                self.named(w);
+                self.named_type(w);
                 None
             }
             (h, w) if h == w => None,
@@ -441,7 +441,7 @@ impl Comparison<'_> {
         if have.field().unit != want.field().unit {
             return Some("unit_changed");
         }
-        if (want.required() && !have.required()) || (want.unique() && !have.unique()) {
+        if (want.is_required() && !have.is_required()) || (want.unique() && !have.unique()) {
             return Some("bound_loosened");
         }
         self.within(&have.field().ty, &want.field().ty)

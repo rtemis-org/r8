@@ -634,6 +634,32 @@ fn is_default_keys(k: &CharacterType) -> bool {
 }
 
 impl FieldType {
+    /// Pushes onto `out` the types that this field type names, in order,
+    /// through vectors, matrices, arrays, options, maps, and the columns of a
+    /// table: a named type, the struct of `type_matrix(of = )` and of
+    /// `type_table(of = )`, and, with `subtypes`, the struct of
+    /// `type_subtype()`.
+    pub fn collect_named_types<'t>(&'t self, subtypes: bool, out: &mut Vec<&'t QualifiedName>) {
+        match self {
+            FieldType::Named { name }
+            | FieldType::MatrixOf { of: name }
+            | FieldType::TableOf { of: name } => out.push(name),
+            FieldType::Subtype { of } if subtypes => out.push(of),
+            FieldType::Matrix { element, .. }
+            | FieldType::Array { element, .. }
+            | FieldType::SparseMatrix { element, .. }
+            | FieldType::Vec { element, .. } => element.collect_named_types(subtypes, out),
+            FieldType::Option { inner } => inner.collect_named_types(subtypes, out),
+            FieldType::BtreeMap { value, .. } | FieldType::IndexMap { value, .. } => {
+                value.collect_named_types(subtypes, out)
+            }
+            FieldType::Table { columns, .. } => columns
+                .iter()
+                .for_each(|c| c.ty.collect_named_types(subtypes, out)),
+            _ => {}
+        }
+    }
+
     /// `true` for the base types that hold one value: logical, integer,
     /// double, character, date, date-time, and civil date-time.
     pub fn is_scalar(&self) -> bool {

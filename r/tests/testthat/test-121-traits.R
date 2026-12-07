@@ -48,8 +48,8 @@ test_that("a trait method dispatches on the type of its first argument", {
   expect_equal(area(out[["Circle"]](r = 1)), pi)
   expect_identical(label(out[["Square"]](side = 1)), "a square")
   expect_identical(label(out[["Circle"]](r = 1)), "a shape")
-  expect_error(area(1), class = "r8_error_no_method")
-  expect_error(out[["Area"]]@volume, class = "r8_error_r8_trait")
+  expect_error(area(1), class = "r8_error_method_missing")
+  expect_error(out[["Area"]]@volume, class = "r8_error_unknown_trait_method")
 })
 
 test_that("a method named as an existing S3 generic becomes its method", {
@@ -112,7 +112,7 @@ test_that("plain functions, mismatched signatures, and orphan impls are refused"
       "tr",
       new_trait("Rows", methods = list(nrow = trait_method(params(x))))
     ),
-    class = "r8_error_build_trait"
+    class = "r8_error_method_name_taken"
   )
   expect_error(
     declare_in(
@@ -122,7 +122,7 @@ test_that("plain functions, mismatched signatures, and orphan impls are refused"
         methods = list(summary = trait_method(params(self)))
       )
     ),
-    class = "r8_error_trait_s3_formals"
+    class = "r8_error_s3_method_formals"
   )
   parts <- declare_in(
     "tr",
@@ -147,7 +147,7 @@ test_that("plain functions, mismatched signatures, and orphan impls are refused"
   )
   expect_error(
     declare_in("tr", impl(parts[["Tr"]], target = parts[["Ty"]])),
-    class = "r8_error_impl_declare_impl_of"
+    class = "r8_error_impl_method_missing"
   )
 })
 
@@ -209,6 +209,15 @@ test_that("dispatch follows impls changed after a call, and serves defaults and 
     )
   )
   expect_identical(size(b), "second")
+  # A trait of one dispatched argument takes one `target`, a type or a class.
+  expect_error(
+    impl(out[["Size"]], targets = list(x = out[["Box"]])),
+    class = "r8_error_impl_targets_for_one"
+  )
+  expect_error(
+    impl(out[["Size"]], target = 1),
+    class = "r8_error_impl_target_invalid"
+  )
   # An object of another class takes the trait's default implementation, through
   # the cache by its class, on every call.
   other <- structure(list(), class = "trc_other")

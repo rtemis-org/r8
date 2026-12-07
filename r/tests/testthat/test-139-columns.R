@@ -85,15 +85,15 @@ test_that("r8drop() gives a table without columns", {
   expect_identical(names(r8drop(r, "b")), c("a", "c"))
   expect_identical(names(r8drop(r, c("c", "a"))), "b")
   # A position is no method's type: r8drop() takes names or an each().
-  refuses(r8drop(r, 2:3), "no_method")
+  refuses(r8drop(r, 2:3), "method_missing")
   expect_identical(r8drop(r, character()), r)
   refuses(r8drop(r, "z"), "unknown_column")
   # `columns` is declared distinct: a column named twice fails its type, and
   # the record names the generic that the user calls.
   e <- refuses(r8drop(r, c("a", "a")), "value_problems_argument")
   expect_identical(e[["function_name"]], "R8::drop")
-  refuses(r8drop(r, -1), "no_method")
-  refuses(r8drop(r, TRUE), "no_method")
+  refuses(r8drop(r, -1), "method_missing")
+  refuses(r8drop(r, TRUE), "method_missing")
   refuses(r8drop(r, b), "index_reads_column")
   none <- r8drop(r, c("a", "b", "c"))
   expect_identical(c(length(none), nrow(none)), c(0L, 2L))

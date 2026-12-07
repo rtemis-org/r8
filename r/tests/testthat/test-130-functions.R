@@ -399,7 +399,7 @@ test_that("a declaration refuses what is no typed function", {
   refuses <- function(expr, code) {
     expect_error(expr, class = paste0("r8_error_", code))
   }
-  refuses(new_function("2a", function(x) x), "new_function_function_s_name")
+  refuses(new_function("2a", function(x) x), "function_name_invalid")
   refuses(new_function("f", sum), "not_r_function")
   refuses(
     new_function("f", "x"),
@@ -407,11 +407,11 @@ test_that("a declaration refuses what is no typed function", {
   )
   refuses(
     new_function("f", function(x) x, typed = "all"),
-    "new_function_typed_is_mixed"
+    "typed_invalid"
   )
   refuses(
     new_function("f", function(x) x, return_type = "Self"),
-    "return_type_kind"
+    "return_type_invalid"
   )
   refuses(
     new_function("f", function(n = arg(type_integer(min = 1L), 0L)) n),
@@ -419,7 +419,7 @@ test_that("a declaration refuses what is no typed function", {
   )
   refuses(
     new_function("f", function(x = arg(type_vec(arg(type_double())))) x),
-    "param_type_declares"
+    "param_type_is_declaration"
   )
   declare_in("fn6", new_struct("Taken", fields = list(a = type_double())))
   refuses(
@@ -599,7 +599,7 @@ test_that("a body of rust() is the whole body, in a package", {
     declare_in("fn_rust", {
       new_function("f", function(x = arg(type_double())) rust())
     }),
-    class = "r8_error_new_function_function_whose_body"
+    class = "r8_error_rust_body_outside_package"
   )
   expect_error(
     declare_in("fn_rust", {
@@ -608,12 +608,12 @@ test_that("a body of rust() is the whole body, in a package", {
         R8::rust()
       })
     }),
-    class = "r8_error_rust_body_rust_is_whole"
+    class = "r8_error_rust_body_partial"
   )
   # A refused declaration leaves no function.
   expect_null(r8_function_ir("fn_rust::f"))
   expect_null(r8_function_ir("fn_rust::g"))
-  expect_error(rust(), class = "r8_error_rust_rust_is_body")
+  expect_error(rust(), class = "r8_error_rust_outside_function")
   # A function of another package of the name `rust`, and rust() in quoted code,
   # are R code of the body.
   own <- declare_in("fn_rust", {
@@ -749,7 +749,7 @@ test_that("a parameter names the columns of an earlier parameter of a table", {
         }
       )
     }),
-    class = "r8_error_param_columns_of_name"
+    class = "r8_error_param_columns_of_invalid"
   )
 })
 
@@ -828,6 +828,6 @@ test_that("the reader of parameters reads every form of a parameter", {
     ) {
       n
     }),
-    class = "r8_error_param_positional"
+    class = "r8_error_param_arg_positional"
   )
 })

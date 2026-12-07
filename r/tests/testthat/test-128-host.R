@@ -15,34 +15,34 @@ test_that("host_class() records S3, implicit, and S4 classes", {
   expect_identical(unclass(host_class("matrix"))[["package"]], "")
   expect_error(
     host_class("matrix", system = "s3"),
-    class = "r8_error_host_class_implicit_class_host"
+    class = "r8_error_host_class_implicit_system"
   )
   expect_error(
     host_class("frame", system = "implicit"),
-    class = "r8_error_implicit_classes"
+    class = "r8_error_host_class_not_implicit"
   )
   expect_error(
     host_class("pkg::A"),
-    class = "r8_error_host_class_written_as_type"
+    class = "r8_error_host_class_qualified"
   )
   s4 <- host_class("dgCMatrix", package = "Matrix", system = "s4")
   expect_identical(unclass(s4)[["system"]], "s4")
   expect_output(print(s4), "dgCMatrix\" of Matrix, S4")
   expect_error(
     host_class("ANY"),
-    class = "r8_error_host_class_position_that_matches"
+    class = "r8_error_host_class_any"
   )
   expect_error(
     host_class("r8_value"),
-    class = "r8_error_host_class_host_class_names"
+    class = "r8_error_host_class_r8_value"
   )
   expect_error(
     host_class("GRanges", system = "s4"),
-    class = "r8_error_host_class_s4_class_names"
+    class = "r8_error_host_class_s4_package_missing"
   )
   expect_error(
     host_class("matrix", package = "Matrix"),
-    class = "r8_error_host_class_implicit_class_belongs"
+    class = "r8_error_host_class_implicit_package"
   )
 })
 
@@ -61,7 +61,7 @@ test_that("an R8 generic dispatches on S3 classes, base kinds, and implicit clas
     expect_identical(describe(diag(2)), "a matrix")
     expect_identical(describe(NULL), "nothing")
     expect_identical(describe(1:3), "integers")
-    expect_error(describe(1.5), class = "r8_error_no_method")
+    expect_error(describe(1.5), class = "r8_error_method_missing")
     # A matrix of integers is a matrix, and no vector of integers; a matrix of
     # one element type is more specific than a matrix of any.
     expect_identical(describe(matrix(1L)), "a matrix")
@@ -78,12 +78,12 @@ test_that("an R8 generic dispatches on S3 classes, base kinds, and implicit clas
     for (name in c("double", "numeric", "matrix", "factor")) {
       expect_error(
         implement(describe, name) <- function(x) name,
-        class = "r8_error_dispatched_position_kind"
+        class = "r8_error_dispatched_position_base_class"
       )
     }
     expect_error(
       implement(describe, type_double(min = 0)) <- function(x) "positive",
-      class = "r8_error_dispatched_position_type"
+      class = "r8_error_dispatched_position_constrained"
     )
     positions <- R8:::impl_tuple(
       list(type_vec(type_double())),
@@ -195,12 +195,12 @@ test_that("R8 values and host objects match their own positions only", {
     expect_identical(kind(list(1)), "list")
     # A class vector that names an R8 type is not a value of that type.
     forged <- structure(list(), class = "hc4::A")
-    expect_error(kind(forged), class = "r8_error_no_method")
+    expect_error(kind(forged), class = "r8_error_method_missing")
     B <- new_struct("B", fields = list(b = type_double()))
-    expect_error(kind(B(b = 1)), class = "r8_error_no_method")
+    expect_error(kind(B(b = 1)), class = "r8_error_method_missing")
     expect_error(
       implement(kind, "hc4::A") <- function(x) "A",
-      class = "r8_error_host_class_written_as_type"
+      class = "r8_error_host_class_qualified"
     )
     expect_error(
       implement(kind, NULL) <- function(x) "x",
@@ -359,11 +359,11 @@ test_that("S4 classes are host classes by name and by class object", {
         host_class("noSuchClass", package = "Matrix", system = "s4")
       ) <-
         function(x) NULL,
-      class = "r8_error_check_s4_class"
+      class = "r8_error_host_class_s4_unknown"
     )
     expect_error(
       implement(describe, methods::getClass("data.frame")) <- function(x) NULL,
-      class = "r8_error_as_host_class"
+      class = "r8_error_host_class_s4_old_class"
     )
   })
 })
@@ -424,7 +424,7 @@ test_that("a list with the class of a value is refused by dispatch", {
     kind <- generic("kind", params(x))
     implement(kind, "list") <- function(x) "list"
     bad <- structure(list(), class = c("hc14::A", "r8_value"))
-    expect_error(kind(bad), class = "r8_error_select_tuple_argument_of_call")
+    expect_error(kind(bad), class = "r8_error_object_altered_dispatch")
   })
 })
 
@@ -478,11 +478,11 @@ test_that("an S7 class is a host class of the system s7", {
   expect_identical(q[["package"]], "rtemis")
   expect_error(
     host_class("rtemis::ClassificationMetrics"),
-    class = "r8_error_host_class_written_as_type"
+    class = "r8_error_host_class_qualified"
   )
   expect_error(
     host_class(s7("class_double")),
-    class = "r8_error_s7_host_class_s7_type_is"
+    class = "r8_error_host_class_s7_invalid"
   )
   f <- declare_in("host_s7", {
     new_function("f", function(x = arg(Metrics)) x, return_type = Classif)

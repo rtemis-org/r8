@@ -212,7 +212,7 @@ impl<'a, A: Access<'a>> KeyColumns<'a, A> {
     }
 
     /// The cell of the row `r` of the key `k`, as a diagnosis shows it.
-    pub fn shown(&self, k: usize, r: usize) -> Shown {
-        self.eval.shown_at(k, r)
+    pub fn shown_cell(&self, k: usize, r: usize) -> Shown {
+        self.eval.shown_cell(k, r)
     }
 }

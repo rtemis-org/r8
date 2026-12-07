@@ -51,15 +51,15 @@ const READ: &str = "R8::read";
 
 /// The error of a call that R ended by a jump, which continues once the call
 /// returns.
-fn stopped() -> extendr_api::Error {
+fn jump_error() -> extendr_api::Error {
     extendr_api::Error::Other("R8 stopped".to_string())
 }
 
 /// The refusal of the file that R names `label`, of the code, the text, and
 /// the suggestions of `e`.
-fn refused(e: &R8dError, label: &str) -> Robj {
+fn file_refusal(e: &R8dError, label: &str) -> Robj {
     let text = e.text(&format!("`{label}`"));
-    let mut d = Diagnostic::coded(e.code().to_string(), Kind::File, Severity::Error, &text);
+    let mut d = Diagnostic::from_text(e.code().to_string(), Kind::File, Severity::Error, &text);
     d.suggestions = e.suggestions();
     refusal(&d)
 }
@@ -114,9 +114,9 @@ fn r8_write_r8d(x: Robj, file: &str, label: &str) -> Result<Robj> {
     let Ok(q) = QualifiedName::parse(&name) else {
         return Ok(not_a_value(xs));
     };
-    let made = match made_under(xs, id, &q) {
+    let made = match resolve_declarations(xs, id, &q) {
         Ok(m) => m,
-        Err(e) => return Ok(refused(&e, label)),
+        Err(e) => return Ok(file_refusal(&e, label)),
     };
     let lookup: &dyn TypeLookup = &made;
     crate::interrupt::interruptible_if(true, || {
@@ -125,8 +125,8 @@ fn r8_write_r8d(x: Robj, file: &str, label: &str) -> Result<Robj> {
         });
         match written {
             Some(Ok(())) => Ok(().into()),
-            Some(Err(e)) => Ok(refused(&e, label)),
-            None => Err(stopped()),
+            Some(Err(e)) => Ok(file_refusal(&e, label)),
+            None => Err(jump_error()),
         }
     })
 }
@@ -136,7 +136,11 @@ fn r8_write_r8d(x: Robj, file: &str, label: &str) -> Result<Robj> {
 /// its identity holds. A value made under a declaration that this R8 does not
 /// read is refused, and so is one that holds values of one type made under two
 /// declarations, since a file holds one declaration of each type.
-fn made_under(xs: SEXP, id: SEXP, q: &QualifiedName) -> std::result::Result<MadeUnder, R8dError> {
+fn resolve_declarations(
+    xs: SEXP,
+    id: SEXP,
+    q: &QualifiedName,
+) -> std::result::Result<MadeUnder, R8dError> {
     let registry = crate::declare::registry().snapshot();
     let unread = |what: String| {
         R8dError::Value(
@@ -144,13 +148,13 @@ fn made_under(xs: SEXP, id: SEXP, q: &QualifiedName) -> std::result::Result<Made
             format!("{what} made under a declaration that this version of R8 does not read"),
         )
     };
-    if crate::value::of_registered(id, q, &*registry) {
+    if crate::value::is_of_registered_declaration(id, q, &*registry) {
         return Ok(MadeUnder(vec![registry]));
     }
-    let Some(own) = crate::value::made_under(id) else {
+    let Some(own) = crate::value::value_declarations(id) else {
         return Err(unread(format!("it is a value of `{q}`")));
     };
-    let Some(within) = crate::value::made_under_within(xs) else {
+    let Some(within) = crate::value::declarations_within(xs) else {
         return Err(unread("it holds a value".to_string()));
     };
     let mut made = MadeUnder(vec![own]);
@@ -217,7 +221,7 @@ fn r8_read_r8d(file: &str, label: &str, columns: Robj) -> Result<Robj> {
     crate::interrupt::interruptible_if(true, || {
         let mut reader = match rtemis_r8::r8d::open_file(Path::new(file)) {
             Ok(r) => r,
-            Err(e) => return Ok(refused(&e, label)),
+            Err(e) => return Ok(file_refusal(&e, label)),
         };
         if reader.contents().table.is_some() {
             return read_table(&mut reader, label, columns, start);
@@ -235,7 +239,7 @@ fn r8_read_r8d(file: &str, label: &str, columns: Robj) -> Result<Robj> {
 
 /// Whether the registered declarations of the value's type and of each
 /// concrete type of the file are those that the file holds.
-fn registered(contents: &Contents, registry: &DocumentSet) -> bool {
+fn matches_registry(contents: &Contents, registry: &DocumentSet) -> bool {
     std::iter::once(&contents.type_name)
         .chain(&contents.concrete)
         .all(|q| {
@@ -262,7 +266,7 @@ fn declaration_line(x: SEXP, q: &QualifiedName, registry: &DocumentSet) -> Optio
 fn read_value(reader: &mut Reader<File>, label: &str, start: Instant) -> Result<Robj> {
     let contents = reader.contents().clone();
     let registry = crate::declare::registry().snapshot();
-    let registered = registered(&contents, &registry);
+    let registered = matches_registry(&contents, &registry);
     let q = contents.type_name.clone();
     let mut b = RBuild {
         under: if registered {
@@ -279,7 +283,7 @@ fn read_value(reader: &mut Reader<File>, label: &str, start: Instant) -> Result<
         Ok(v) => unsafe { Robj::from_sexp(v) },
         Err(e) => {
             drop(b);
-            return Ok(refused(&e, label));
+            return Ok(file_refusal(&e, label));
         }
     };
     drop(b);
@@ -291,7 +295,7 @@ fn read_value(reader: &mut Reader<File>, label: &str, start: Instant) -> Result<
             crate::checks::validate_access(RView::Whole(unsafe { x.get() }), &q, lookup, cache)
         })
     })
-    .ok_or_else(stopped)?;
+    .ok_or_else(jump_error)?;
     // A file that a host wrote holds a valid value; the problems of any
     // other are the read's error (`value_problems_file`).
     if !errors.is_empty() {
@@ -327,7 +331,7 @@ fn read_table(
         None,
         |k| unsafe { vector_of(reader.column(k)) },
         |_, _| Ok(()),
-        &|e| refused(&e, label),
+        &|e| file_refusal(&e, label),
     )
 }
 
@@ -391,7 +395,7 @@ fn table_value(
     };
     // The declarations of the value: the registered ones where they declare
     // its type alike, and the file's otherwise.
-    let registered = keeps_type && registered(contents, &registry);
+    let registered = keeps_type && matches_registry(contents, &registry);
     let rows = table.rows;
     unsafe {
         let list = Rf_protect(Rf_allocVector(SEXPTYPE::VECSXP, order.len() as R_xlen_t));
@@ -439,7 +443,7 @@ fn table_value(
         };
         let mut check = Some(check);
         let checked = crate::value::looking(|| (check.take().expect("one check"))(x.get(), lookup))
-            .ok_or_else(stopped)?;
+            .ok_or_else(jump_error)?;
         if let Err(e) = checked {
             return Ok(refuse(e));
         }
@@ -449,7 +453,7 @@ fn table_value(
                 crate::checks::validate_access(RView::Whole(x.get()), &q, lookup, cache)
             })
         })
-        .ok_or_else(stopped)?;
+        .ok_or_else(jump_error)?;
         // A file that a host wrote holds a valid value; the problems of any
         // other are the read's error (`value_problems_file`).
         if !errors.is_empty() {
@@ -510,11 +514,6 @@ impl Drop for RBuild<'_> {
     }
 }
 
-/// The error of a value that R does not build: its code and its reason.
-fn not_built((code, why): (&'static str, String)) -> R8dError {
-    R8dError::Build(code, why)
-}
-
 impl RBuild<'_> {
     /// Protects `x` and returns it.
     fn keep(&mut self, x: SEXP) -> SEXP {
@@ -557,7 +556,8 @@ impl RBuild<'_> {
             return Ok(id);
         }
         let hash = self.hash(q, docs);
-        let id = crate::value::identity_under(q, variant, &hash, docs).map_err(not_built)?;
+        let id = crate::value::identity_under(q, variant, &hash, docs)
+            .map_err(|(code, why)| R8dError::Build(code, why))?;
         unsafe { R_PreserveObject(id) };
         self.identities.insert(key, id);
         Ok(id)
@@ -734,7 +734,7 @@ impl Build for RBuild<'_> {
                         Rf_unprotect(1);
                         x
                     })
-                    .map_err(not_built)
+                    .map_err(|(code, why)| R8dError::Build(code, why))
                 }
             };
             Rf_unprotect(1);
@@ -754,7 +754,8 @@ impl Build for RBuild<'_> {
     ) -> std::result::Result<SEXP, R8dError> {
         let value = match self.under {
             Under::Registry(r) => {
-                let id = crate::value::identity(name, variant, r).map_err(not_built)?;
+                let id = crate::value::identity(name, variant, r)
+                    .map_err(|(code, why)| R8dError::Build(code, why))?;
                 // The codec of a Rust-stored type builds the state from the
                 // fields.
                 let codec = crate::exports::codec(&name.to_string())
@@ -973,7 +974,7 @@ fn descriptor_bytes(x: SEXP) -> Vec<u8> {
 
 /// Where the descriptor of a read is: the `.r8h` file `found`, or the key `r8`
 /// of the Parquet file of the cells where `found` is `NULL`.
-fn found_of(found: &Nullable<String>) -> Found<'_> {
+fn descriptor_location(found: &Nullable<String>) -> Found<'_> {
     match found {
         Nullable::NotNull(f) => Found::File(f),
         Nullable::Null => Found::Key,
@@ -982,9 +983,9 @@ fn found_of(found: &Nullable<String>) -> Found<'_> {
 
 /// The refusal of the bytes of a descriptor, whose subject is `subject`
 /// ([`Found::subject`]), with the read of the cells alone.
-fn descriptor_refused(e: &R8dError, subject: &str) -> Robj {
+fn descriptor_refusal(e: &R8dError, subject: &str) -> Robj {
     let text = e.text(subject);
-    let mut d = Diagnostic::coded(e.code().to_string(), Kind::File, Severity::Error, &text);
+    let mut d = Diagnostic::from_text(e.code().to_string(), Kind::File, Severity::Error, &text);
     d.suggestions = vec![read_without_descriptor()];
     refusal(&d)
 }
@@ -1012,19 +1013,19 @@ fn r8_descriptor(x: Robj, label: &str, key: bool, threads: i32) -> Result<Robj> 
     let Ok(q) = QualifiedName::parse(&name) else {
         return Ok(not_a_value(xs));
     };
-    let made = match made_under(xs, id, &q) {
+    let made = match resolve_declarations(xs, id, &q) {
         Ok(m) => m,
-        Err(e) => return Ok(refused(&e, label)),
+        Err(e) => return Ok(file_refusal(&e, label)),
     };
     let threads = usize::try_from(threads).unwrap_or(1).max(1);
     let lookup: &dyn TypeLookup = &made;
     let described = crate::interrupt::interruptible_if(true, || {
         crate::value::looking(|| describe(RView::Whole(xs), &q, lookup, threads))
-            .ok_or_else(stopped)
+            .ok_or_else(jump_error)
     })?;
     let described = match described {
         Ok(d) => d,
-        Err(e) => return Ok(refused(&e, label)),
+        Err(e) => return Ok(file_refusal(&e, label)),
     };
     if !key {
         return Ok(list!(bytes = Raw::from_bytes(&described.bytes)).into());
@@ -1062,10 +1063,10 @@ fn r8_descriptor_type(
     found: Nullable<String>,
     type_name: Nullable<String>,
 ) -> Result<Robj> {
-    let found = found_of(&found);
+    let found = descriptor_location(&found);
     let d = match Descriptor::decode(&descriptor_bytes(unsafe { descriptor.get() })) {
         Ok(d) => d,
-        Err(e) => return Ok(descriptor_refused(&e, &found.subject(file))),
+        Err(e) => return Ok(descriptor_refusal(&e, &found.subject(file))),
     };
     let q = &d.contents().type_name;
     if let Nullable::NotNull(given) = &type_name {
@@ -1081,7 +1082,7 @@ fn r8_descriptor_type(
                 file,
                 &found,
             );
-            let mut r = Diagnostic::coded(
+            let mut r = Diagnostic::from_text(
                 "descriptor_type".to_string(),
                 Kind::Argument,
                 Severity::Error,
@@ -1200,7 +1201,7 @@ fn r8_descriptor_value(
         .ok()
         .and_then(|d| now.checked_sub(d))
         .unwrap_or(now);
-    let found = found_of(&found);
+    let found = descriptor_location(&found);
     // The descriptor that `r8_descriptor_type()` decoded, or its bytes.
     let held = ExternalPtr::<Descriptor>::try_from(&descriptor).ok();
     let decoded;
@@ -1211,11 +1212,11 @@ fn r8_descriptor_value(
                 decoded = x;
                 &decoded
             }
-            Err(e) => return Ok(descriptor_refused(&e, &found.subject(file))),
+            Err(e) => return Ok(descriptor_refusal(&e, &found.subject(file))),
         },
     };
-    let named = found.named();
-    let differ = |e: R8dError| refused(&e.described_by(&named), file);
+    let named = found.label();
+    let differ = |e: R8dError| file_refusal(&e.with_descriptor(&named), file);
     let names: Vec<String> = columns
         .names()
         .map(|n| n.map(str::to_string).collect())

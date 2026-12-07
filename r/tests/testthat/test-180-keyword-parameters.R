@@ -185,10 +185,10 @@ test_that("a generic whose params() declare \"*\" takes its keyword parameters b
 })
 
 test_that("params() takes \"*\" once, after the parameters by position", {
-  refuses(params(x, "*", "*", n = 1), "read_params_boundary_twice")
-  refuses(params(x, "*", "...", n = 1), "read_params_boundary_dots")
-  refuses(params(x, n = 1, "*"), "read_params_boundary_last")
-  refuses(params("*", x), "read_params_first_parameter_is")
+  refuses(params(x, "*", "*", n = 1), "params_boundary_twice")
+  refuses(params(x, "*", "...", n = 1), "params_boundary_both")
+  refuses(params(x, n = 1, "*"), "params_boundary_last")
+  refuses(params("*", x), "params_first_not_name")
   p <- params(x, k, "*", n = arg(type_integer(), 1L))
   expect_identical(p[["names"]], c("x", "k", "...", "n"))
   expect_identical(p[["positional"]], 2L)
@@ -214,6 +214,6 @@ test_that("a trait method of an S3 generic declares \"...\" in place of \"*\"", 
         )
       )
     ),
-    "trait_s3_boundary"
+    "s3_method_boundary"
   )
 })

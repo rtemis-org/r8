@@ -85,7 +85,7 @@ fn check_params(have: &MethodDef, want: &MethodDef, out: &mut Vec<String>) {
     check_param_list(
         &have.params,
         &want.params,
-        (&have.dispatched(), &want.dispatched()),
+        (&have.dispatch_positions(), &want.dispatch_positions()),
         out,
     );
 }

@@ -49,7 +49,7 @@ fn a_member_that_is_not_a_field_is_refused_or_dropped_under_drop_members() {
     let c = &dropped.changes[0];
     assert_eq!((c.code, c.path.as_str()), ("members_dropped", "/sitee"));
     assert_eq!(c.converted, Converted::Member);
-    assert!(c.permitted());
+    assert!(c.is_permitted());
     // The other fields are checked as before.
     let bad = json!({"x": "a", "zzz": 1});
     let checked = check_access(

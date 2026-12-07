@@ -154,11 +154,11 @@ test_that("a dispatched position on factors is type_factor_open()", {
   expect_identical(describe(factor("a", ordered = TRUE)), "a factor")
   expect_error(
     implement(describe, type_factor(levels = "a")) <- function(x) "a",
-    class = "r8_error_dispatched_position_type"
+    class = "r8_error_dispatched_position_constrained"
   )
   e <- expect_error(
     implement(describe, "factor") <- function(x) "a",
-    class = "r8_error_dispatched_position_kind"
+    class = "r8_error_dispatched_position_base_class"
   )
   expect_match(conditionMessage(e), "type_factor_open()", fixed = TRUE)
 })
@@ -409,7 +409,7 @@ test_that("a column type refuses missing = TRUE, whose column is type_option() o
   describe <- declare_in("fac11", generic("describe", params(x)))
   expect_error(
     implement(describe, type_factor_open(missing = TRUE)) <- function(x) "a",
-    class = "r8_error_dispatched_position_type"
+    class = "r8_error_dispatched_position_constrained"
   )
 })
 

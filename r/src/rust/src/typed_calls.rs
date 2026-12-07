@@ -10,11 +10,11 @@
 //! most once. A call whose arguments the checks refuse runs through the
 //! function's closure, which raises the error of a direct call, and where the
 //! body returns an error or a result that the return type refuses, R8's
-//! `call_settled()` gives the condition of a direct call. A jump of R that the
+//! `call_failure()` gives the condition of a direct call. A jump of R that the
 //! body's `R8Api.protect` caught is held, the evaluation returns without calling
 //! R, and the jump continues once the Rust frames have returned
 //! (`crate::interrupt::interruptible_if()`). The calls of a function whose body is
-//! R code run through its closure, in R8's `call_typed()`, one loop for the calls
+//! R code run through its closure, in R8's `call_typed_function()`, one loop for the calls
 //! of a function.
 //!
 //! spec: R8/raven#summaries
@@ -45,7 +45,7 @@ unsafe extern "C" {
 /// The host of the calls of typed functions in the expressions of a table
 /// function: the table's columns, the registered bodies in compiled code, and
 /// each function's closure by its qualified name, which `caller`, R8's
-/// `call_typed()`, calls, giving the values or the condition of an error.
+/// `call_typed_function()`, calls, giving the values or the condition of an error.
 pub(crate) struct RFunctions<'h> {
     names: &'h [String],
     columns: SEXP,
@@ -139,7 +139,7 @@ extendr_module! {
 impl<'h> RFunctions<'h> {
     /// The closures of `functions`, a list named by qualified names, over the
     /// columns `columns`, a list named `names`, of a table that `docs` declares;
-    /// `callers` holds R8's `call_typed()`, `call_settled()`, and the function
+    /// `callers` holds R8's `call_typed_function()`, `call_failure()`, and the function
     /// that reports progress, as `call`, `settle`, and `report`; `computed`
     /// holds the names of the columns computed, one for each expression.
     pub(crate) fn new(
@@ -215,7 +215,7 @@ impl<'h> RFunctions<'h> {
     fn step(&self, n: u64, at: usize) -> std::result::Result<(), CallFailed> {
         let done = self.steps.get() + n;
         self.steps.set(done);
-        if !self.stride.borrow_mut().reached(done) {
+        if !self.stride.borrow_mut().advance_to(done) {
             return Ok(());
         }
         let Some(report) = &self.report else {
@@ -232,7 +232,7 @@ impl<'h> RFunctions<'h> {
                 Robj::from(self.expressions as f64).get(),
             ))
         };
-        let out = match crate::rust_stored::call_held(unsafe { call.get() }, unsafe {
+        let out = match crate::rust_stored::eval_holding_jump(unsafe { call.get() }, unsafe {
             extendr_ffi::R_GlobalEnv
         }) {
             crate::rust_stored::Called::Value(v) => unsafe { Robj::from_sexp(v) },
@@ -265,7 +265,7 @@ impl<'h> RFunctions<'h> {
 
     /// Whether a body's `R8Api.protect` caught a jump of R, which is held until
     /// the Rust frames have returned; nothing calls R before then.
-    pub(crate) fn jumped(&self) -> bool {
+    pub(crate) fn has_jumped(&self) -> bool {
         self.jumped.get()
     }
 
@@ -615,7 +615,7 @@ impl RFunctions<'_> {
         // Every parameter is typed, in the order of the declaration, which
         // the body takes.
         if n != def.params.len()
-            || checks.forced() != n
+            || checks.forced_count() != n
             || first.len() != n
             || first
                 .iter()
@@ -715,7 +715,7 @@ impl RFunctions<'_> {
             if status == OK {
                 unsafe { SET_VECTOR_ELT(list, n as R_xlen_t, result.cast()) };
             }
-            let held = crate::rust_stored::body_returned();
+            let held = crate::rust_stored::body_exit();
             SITE.with(|s| s.active.set(false));
             // A held jump continues whatever the body returned, and nothing
             // calls R before it does.
@@ -753,9 +753,9 @@ impl RFunctions<'_> {
     }
 
     /// The condition of a direct call of `function` whose body failed as
-    /// `settle` says, by R8's `call_settled()`, as the failure of the call at
+    /// `settle` says, by R8's `call_failure()`, as the failure of the call at
     /// the place `at`.
-    fn settled(&self, function: &QualifiedName, settle: Settle, at: usize) -> CallFailed {
+    fn settle_failure(&self, function: &QualifiedName, settle: Settle, at: usize) -> CallFailed {
         let name = function.to_string();
         let fail = |message: String| CallFailed { at, message };
         let (Some(f), Some(settle_fn)) = (self.closures.get(&name), &self.settle) else {
@@ -804,7 +804,9 @@ impl rtemis_r8::rules::calc::Functions for RFunctions<'_> {
                     out.extend(self.through_closure(&name, &calls[at..=at], at)?);
                     self.step(1, at + 1)?;
                 }
-                Native::Failed(settle) => return Err(self.settled(function, settle, out.len())),
+                Native::Failed(settle) => {
+                    return Err(self.settle_failure(function, settle, out.len()));
+                }
                 Native::Jumped => {
                     return Err(CallFailed {
                         at: out.len(),

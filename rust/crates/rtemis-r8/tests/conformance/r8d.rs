@@ -474,7 +474,7 @@ fn column(table: &TableContents, i: usize, cells: Cells<'_>) -> Result<Value, R8
         if c.form.zone_unstated {
             e["zone_unstated"] = json!(true);
         }
-        if !c.declared && table.metadata.stored(i).is_some() {
+        if !c.declared && table.metadata.stored_type(i).is_some() {
             e["stored"] = json!(true);
         }
         if let Some(u) = table.metadata.facts(i).and_then(|f| f.unit.as_deref()) {

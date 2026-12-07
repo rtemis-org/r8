@@ -221,7 +221,7 @@ fn a_text_of_recode_counts_as_its_value() {
 fn s_refuses_no_smart_recode() -> bool {
     let mut s = spec(Kind::Smart);
     s.recode = vec![("x".to_string(), Scalar::Double(1.0))];
-    s.refused().is_none()
+    s.refused_argument().is_none()
 }
 
 #[test]

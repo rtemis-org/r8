@@ -100,11 +100,11 @@ test_that("each declaration of a table type names the other in its error", {
   # and one without.
   expect_error(
     new_table_type(list(id = type_integer())),
-    class = "r8_error_new_table_type_first_argument_of"
+    class = "r8_error_table_type_name_missing"
   )
   expect_error(
     type_table("Labs", columns = list(id = type_integer())),
-    class = "r8_error_type_table_type_table_declares"
+    class = "r8_error_type_table_named"
   )
 })
 
@@ -158,7 +158,7 @@ test_that("construction checks a table against its declaration", {
     Raven(list(a = 1)),
     "raven_one_list"
   )
-  expect_error(r8convert(1:3, V), class = "r8_error_no_from_impl")
+  expect_error(r8convert(1:3, V), class = "r8_error_from_impl_missing")
   refuses(
     r8convert(d[c("age", "grp")], V),
     "value_problems"
@@ -236,12 +236,12 @@ test_that("Tabular gives the columns of a class that another package implements"
 test_that("positions where names are taken find no method, whatever the table's expression", {
   e <- expect_error(
     r8select(Raven(a = 1, b = 2), 1:2),
-    class = "r8_error_no_method"
+    class = "r8_error_method_missing"
   )
   r <- Raven(a = 1, b = 2)
   e <- expect_error(
     r8select(r, 1:2),
-    class = "r8_error_no_method"
+    class = "r8_error_method_missing"
   )
   expect_match(
     conditionMessage(e),
@@ -1073,7 +1073,7 @@ test_that("a table of another declaration is refused and updated", {
     )
   })
   expect_identical(v$age, c(31, 32, 33))
-  refuses(v[1, ], "other_abort_was")
+  refuses(v[1, ], "declaration_changed")
   refuses(v$age <- c(1, 2, 3), "value_problems")
   u <- r8update(v)
   expect_identical(names(u), c("sbp", "age", "grp", "sex"))
@@ -1567,7 +1567,7 @@ test_that("r8schema() of a table gives its columns, which declare a table type",
     )
     expect_error(
       new_table_type("L2", columns = L),
-      class = "r8_error_copied_parts"
+      class = "r8_error_copy_omits_rules"
     )
     expect_identical(
       format(new_table_type("L3", columns = L, rules = list()))[-1L],

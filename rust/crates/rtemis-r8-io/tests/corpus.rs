@@ -355,7 +355,7 @@ fn run(case: &Value) -> Option<String> {
             options
                 .get("time_zone")
                 .and_then(Value::as_str)
-                .map(|z| Zone::named(z).unwrap()),
+                .map(|z| Zone::from_name(z).unwrap()),
         )
         .categoricals(Categoricals::new(
             most("categorical_text_max_levels"),

@@ -48,7 +48,7 @@ fn option_value(name: &str) -> Result<SEXP> {
 /// `v`, the value of the source `name`, checked against the declared type of
 /// `setting`, in its stored form; a theme is an object of the class
 /// `r8_theme`.
-fn checked(setting: &Setting, name: &'static str, v: SEXP) -> Result<Read> {
+fn check_value(setting: &Setting, name: &'static str, v: SEXP) -> Result<Read> {
     if is_null(v) {
         return Ok(Read::Absent);
     }
@@ -105,18 +105,18 @@ fn session_facts(facts: SEXP) -> Facts {
 /// environment variable are checked against the setting's type; the session
 /// gives an output type from `facts` (`session_facts()`); and the built-in
 /// value is the core's.
-fn found(setting: &'static Setting, facts: SEXP) -> Result<Found> {
+fn find_value(setting: &'static Setting, facts: SEXP) -> Result<Found> {
     for (i, source) in setting.r_sources.iter().enumerate() {
         let read = match *source {
             Source::RunningPrint => match list_member(facts, "running") {
                 Some(v) if !is_null(v) => Read::Value(unsafe { Robj::from_sexp(v) }),
                 _ => Read::Absent,
             },
-            Source::Option(name) => checked(setting, name, option_value(name)?)?,
+            Source::Option(name) => check_value(setting, name, option_value(name)?)?,
             Source::Env(name) => match std::env::var_os(name) {
                 Some(v) if !v.is_empty() => {
                     let v = Robj::from(v.to_string_lossy().as_ref());
-                    checked(setting, name, unsafe { v.get() })?
+                    check_value(setting, name, unsafe { v.get() })?
                 }
                 _ => Read::Absent,
             },
@@ -144,7 +144,7 @@ fn found(setting: &'static Setting, facts: SEXP) -> Result<Found> {
 /// The list of a source's value that is not of the setting's type: `name`,
 /// the source's name; `value`; and `argument`, the key of the setting's type,
 /// `NULL` for a theme.
-fn refused(setting: &Setting, name: &str, value: Robj) -> Result<Robj> {
+fn refusal(setting: &Setting, name: &str, value: Robj) -> Result<Robj> {
     let argument = setting.argument.map_or_else(|| Robj::from(()), Robj::from);
     let r = List::from_names_and_values(
         ["name", "value", "argument"],
@@ -170,13 +170,13 @@ fn refused(setting: &Setting, name: &str, value: Robj) -> Result<Robj> {
 #[extendr]
 fn r8_setting(key: &str, facts: Robj) -> Result<Robj> {
     let s = setting_of(key)?;
-    match found(s, unsafe { facts.get() })? {
+    match find_value(s, unsafe { facts.get() })? {
         Found::Value(v, i) => Ok(List::from_names_and_values(
             ["value", "source"],
             [v, Robj::from(i as i32 + 1)],
         )?
         .into()),
-        Found::Refused(name, v) => refused(s, name, v),
+        Found::Refused(name, v) => refusal(s, name, v),
     }
 }
 
@@ -205,8 +205,8 @@ fn r8_determine_output(explicit: Robj, facts: Robj) -> Result<Robj> {
     };
     let (ty, depth, source) = match crate::utf8::one(&explicit) {
         Some(t) => (t, depth_text(color_depth(&session)).to_string(), 0),
-        None => match found(s, f)? {
-            Found::Refused(name, v) => return refused(s, name, v),
+        None => match find_value(s, f)? {
+            Found::Refused(name, v) => return refusal(s, name, v),
             Found::Value(v, i) => {
                 let t = crate::utf8::one(&v).unwrap_or_default();
                 let depth = match s.r_sources[i] {
@@ -233,7 +233,7 @@ fn r8_determine_output(explicit: Robj, facts: Robj) -> Result<Robj> {
 
 /// The value of a setting as a message writes it: an integer as a number, a
 /// string in quotes, and `None` for a theme.
-fn value_written(v: SEXP) -> Option<String> {
+fn value_text(v: SEXP) -> Option<String> {
     match sexptype(v) {
         SEXPTYPE::INTSXP if xlen(v) == 1 => Some(crate::rview::int_elt(v, 0).to_string()),
         SEXPTYPE::STRSXP if xlen(v) == 1 => string_elt(v, 0).map(|s| format!("\"{s}\"")),
@@ -257,7 +257,7 @@ fn value_written(v: SEXP) -> Option<String> {
 fn r8_setting_text(key: &str, value: Robj, source: i32) -> Result<Robj> {
     let s = setting_of(key)?;
     let at = usize::try_from(source - 1).map_err(|e| Error::Other(e.to_string()))?;
-    let written = value_written(unsafe { value.get() });
+    let written = value_text(unsafe { value.get() });
     let d = settings::message(s, written.as_deref(), at);
     let from = s
         .r_sources

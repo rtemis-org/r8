@@ -89,7 +89,7 @@ impl Scalar {
     }
 
     /// The value as a rule's message shows it.
-    pub fn shown(&self) -> String {
+    pub fn shown_text(&self) -> String {
         match self {
             Scalar::Null => "null".to_string(),
             Scalar::Bool(b) => b.to_string(),
@@ -100,7 +100,10 @@ impl Scalar {
             Scalar::Civil(m) => civil_datetime_text(*m),
             Scalar::Array(a) => format!(
                 "[{}]",
-                a.iter().map(Scalar::shown).collect::<Vec<_>>().join(", ")
+                a.iter()
+                    .map(Scalar::shown_text)
+                    .collect::<Vec<_>>()
+                    .join(", ")
             ),
         }
     }
@@ -287,13 +290,17 @@ fn scalar_cmp(a: &Scalar, b: &Scalar) -> Result<Option<Ordering>, String> {
     }
     match (a, b) {
         (Scalar::Str(x), Scalar::Str(y)) => Ok(Some(x.cmp(y))),
-        _ => Err(format!("cannot compare {} and {}", a.shown(), b.shown())),
+        _ => Err(format!(
+            "cannot compare {} and {}",
+            a.shown_text(),
+            b.shown_text()
+        )),
     }
 }
 
 fn want_number(v: &Scalar, op: &str) -> Result<f64, String> {
     v.number()
-        .ok_or_else(|| format!("`{op}` takes numbers, found {}", v.shown()))
+        .ok_or_else(|| format!("`{op}` takes numbers, found {}", v.shown_text()))
 }
 
 fn want_bool(v: &Scalar, what: &str) -> Result<bool, String> {
@@ -301,7 +308,7 @@ fn want_bool(v: &Scalar, what: &str) -> Result<bool, String> {
         Scalar::Bool(b) => Ok(*b),
         other => Err(format!(
             "{what} is a logical condition, found {}",
-            other.shown()
+            other.shown_text()
         )),
     }
 }
@@ -322,7 +329,7 @@ pub(crate) fn read_scalar<'a, A: Access<'a>>(
     lookup: &dyn TypeLookup,
 ) -> Scalar {
     let Some(ft) = ty.map(unwrap_option) else {
-        return untyped(&a.to_value(&UNTYPED, lookup));
+        return untyped_scalar(&a.to_value(&UNTYPED, lookup));
     };
     match ft {
         FieldType::Logical => a.logical().map_or(Scalar::Null, Scalar::Bool),
@@ -381,7 +388,7 @@ pub(crate) fn readable(ft: &FieldType) -> bool {
 /// Whether `==` compares two values of `ft` with `equal_field_access`:
 /// every type but a scalar, whose comparison follows `scalar_eq`, and a
 /// factor, which compares by labels.
-fn compared_in_place(ft: &FieldType) -> bool {
+fn compares_in_place(ft: &FieldType) -> bool {
     !matches!(
         ft,
         FieldType::Logical
@@ -475,7 +482,7 @@ fn each_item<'a, A: Access<'a>>(
 
 /// A value of the JSON host form without a declared type: a factor's
 /// `{"levels", "codes"}` reads as its level strings.
-fn untyped(v: &Value) -> Scalar {
+fn untyped_scalar(v: &Value) -> Scalar {
     if let Value::Object(m) = v
         && let (Some(Value::Array(levels)), Some(Value::Array(codes))) =
             (m.get("levels"), m.get("codes"))
@@ -677,8 +684,8 @@ impl<'a, 'l, A: Access<'a>> Env<'l, A> {
                 }
                 self.eval(&parts[i])
             }
-            Expr::And(parts) => self.decided(parts, false),
-            Expr::Or(parts) => self.decided(parts, true),
+            Expr::And(parts) => self.short_circuit(parts, false),
+            Expr::Or(parts) => self.short_circuit(parts, true),
             Expr::Cell(_) | Expr::Aggregate { .. } | Expr::Call { .. } => {
                 Err("a cell is read by the rows of a table".to_string())
             }
@@ -855,7 +862,7 @@ impl<'a, 'l, A: Access<'a>> Env<'l, A> {
 
     /// `and` and `or`: the first operand that is `deciding` decides; otherwise
     /// an error, then an absent operand, is the result.
-    fn decided(&self, parts: &[Expr], deciding: bool) -> Evaluated<'l, A> {
+    fn short_circuit(&self, parts: &[Expr], deciding: bool) -> Evaluated<'l, A> {
         let what = if deciding {
             "an operand of `or`"
         } else {
@@ -900,7 +907,7 @@ impl<'a, 'l, A: Access<'a>> Env<'l, A> {
                 let eq = match (ta, tb) {
                     // Two values of one declared type that is not a scalar
                     // or a factor: compared in place.
-                    (Some(fa), Some(fb)) if fa == fb && compared_in_place(fa) => {
+                    (Some(fa), Some(fb)) if fa == fb && compares_in_place(fa) => {
                         crate::equal::equal_field_access(fa, *a, *b, self.lookup)
                     }
                     // A value without a scalar reading, or of an unknown
@@ -1057,7 +1064,7 @@ impl<'a, 'l, A: Access<'a>> Env<'l, A> {
     ) -> Result<(), String> {
         let (a, ty) = match c {
             Val::R(a, ty) => (a, ty.map(unwrap_option)),
-            Val::V(v) => return Err(format!("{} is not a collection", v.shown())),
+            Val::V(v) => return Err(format!("{} is not a collection", v.shown_text())),
         };
         let as_array = match (kind, ty) {
             (Collection::Array, _) => true,
@@ -1137,15 +1144,15 @@ fn contains<'a, A: Access<'a>>(
                     .iter()
                     .any(|&v| v != i32::MIN && f64::from(v) == *x);
             }
-            found_in(a, element, n, needle, lookup)
+            vector_contains(a, element, n, needle, lookup)
         }
-        _ => found_in(a, element, n, needle, lookup),
+        _ => vector_contains(a, element, n, needle, lookup),
     }
 }
 
 /// Whether items `0..n` of a vector hold `needle`, read in blocks until the
 /// first match.
-fn found_in<'a, A: Access<'a>>(
+fn vector_contains<'a, A: Access<'a>>(
     a: A,
     element: &FieldType,
     n: usize,
@@ -1446,7 +1453,7 @@ fn distinct(xs: &[Scalar]) -> usize {
             Scalar::Date(d) => Key::Date(*d),
             Scalar::DateTime(t) => Key::DateTime(*t),
             Scalar::Civil(t) => Key::Civil(*t),
-            other => Key::Other(other.shown()),
+            other => Key::Other(other.shown_text()),
         });
     }
     seen.len()
@@ -1549,7 +1556,7 @@ fn apply(op: Op, a: &[Scalar]) -> Result<Scalar, String> {
         Op::Sum | Op::Mean | Op::Median | Op::Sd | Op::Variance | Op::Quantile => Err(format!(
             "`{}` takes an array of numbers, found {}",
             Reduce::new(op).name(),
-            a[0].shown()
+            a[0].shown_text()
         )),
         Op::Sqrt => match want_number(&a[0], "sqrt")? {
             x if x < 0.0 => Err(ROOT.to_string()),
@@ -1584,7 +1591,7 @@ fn apply(op: Op, a: &[Scalar]) -> Result<Scalar, String> {
                 _ => "last",
             };
             let Scalar::Array(xs) = &a[0] else {
-                return Err(format!("`{name}` takes an array, found {}", a[0].shown()));
+                return Err(format!("`{name}` takes an array, found {}", a[0].shown_text()));
             };
             match op {
                 Op::NUnique => Ok(Scalar::Num(distinct(xs) as f64)),
@@ -1605,7 +1612,7 @@ fn apply(op: Op, a: &[Scalar]) -> Result<Scalar, String> {
         Op::Abs => Ok(Scalar::Num(want_number(&a[0], "abs")?.abs())),
         Op::Nchar => match &a[0] {
             Scalar::Str(s) => Ok(Scalar::Num(s.chars().count() as f64)),
-            other => Err(format!("`nchar` takes a string, found {}", other.shown())),
+            other => Err(format!("`nchar` takes a string, found {}", other.shown_text())),
         },
         Op::Add | Op::Mul | Op::Min | Op::Max => {
             let mut xs = Vec::with_capacity(a.len());
@@ -1643,10 +1650,10 @@ fn apply(op: Op, a: &[Scalar]) -> Result<Scalar, String> {
             (Scalar::Str(n), Scalar::Str(s)) => bool_(s.contains(n.as_str())),
             (other, Scalar::Str(_)) => Err(format!(
                 "`in` over a string takes a string, found {}",
-                other.shown()
+                other.shown_text()
             )),
             (needle, Scalar::Array(hay)) => bool_(hay.iter().any(|i| scalar_eq(i, needle))),
-            (_, other) => Err(format!("`in` searches an array, found {}", other.shown())),
+            (_, other) => Err(format!("`in` searches an array, found {}", other.shown_text())),
         },
         Op::Cat => {
             let mut out = String::new();
@@ -1660,7 +1667,7 @@ fn apply(op: Op, a: &[Scalar]) -> Result<Scalar, String> {
                     other => {
                         return Err(format!(
                             "`cat` joins strings and numbers, found {}",
-                            other.shown()
+                            other.shown_text()
                         ));
                     }
                 }
@@ -1673,7 +1680,7 @@ fn apply(op: Op, a: &[Scalar]) -> Result<Scalar, String> {
                 "`length` counts the elements of an array, found a string; `nchar` counts a string's characters"
                     .to_string(),
             ),
-            other => Err(format!("`length` counts the elements of an array, found {}", other.shown())),
+            other => Err(format!("`length` counts the elements of an array, found {}", other.shown_text())),
         },
         Op::Subset => match (&a[0], &a[1]) {
             (Scalar::Array(x), Scalar::Array(y)) => {

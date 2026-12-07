@@ -7,9 +7,9 @@
 # Members that are JSON arrays are lists, so that a length-one array stays an
 # array. The constructors with arguments build in Rust (`fieldtype.rs`, through
 # `rtemis_r8::ir::build`), which checks the arguments; a routine returns what
-# refuses them, which declared() raises from the constructor's call.
+# refuses them, which type_result() raises from the constructor's call.
 
-# %% declared ----
+# %% type_result ----
 #' A field type built in Rust, or the refusal of its arguments
 #'
 #' @param x An `r8_field_type`, or what refuses the arguments: the problems of
@@ -25,7 +25,7 @@
 #'
 #' @keywords internal
 #' @noRd
-declared <- function(x, qname = "type_table()") {
+type_result <- function(x, qname = "type_table()") {
   if (inherits(x, "r8_problems")) {
     value_abort(
       "Invalid",
@@ -42,10 +42,10 @@ declared <- function(x, qname = "type_table()") {
     declaration_failed(qname, unclass(x))
   }
   if (is.character(x)) {
-    r8_fail("rule_refused", message = x)
+    problem_abort(x)
   }
   x
-} # /R8::declared
+} # /R8::type_result
 
 # %% check_flag ----
 #' Check that an argument is TRUE or FALSE
@@ -135,7 +135,7 @@ type_integer <- function(
   if (...length() > 0L) {
     .refuse_dots(...)
   }
-  declared(r8_ft_integer(
+  type_result(r8_ft_integer(
     min,
     max,
     exclusive_min,
@@ -204,7 +204,7 @@ type_double <- function(
   if (...length() > 0L) {
     .refuse_dots(...)
   }
-  declared(r8_ft_double(
+  type_result(r8_ft_double(
     min,
     max,
     exclusive_min,
@@ -241,7 +241,7 @@ type_character <- function(..., pattern = NULL, values = NULL) {
   if (...length() > 0L) {
     .refuse_dots(...)
   }
-  declared(r8_ft_character(pattern, values))
+  type_result(r8_ft_character(pattern, values))
 } # /R8::type_character
 
 
@@ -336,7 +336,7 @@ type_posixct <- function(..., zone = NULL, round_to_microsecond = FALSE) {
   if (...length() > 0L) {
     .refuse_dots(...)
   }
-  declared(r8_ft_posixct(zone, round_to_microsecond))
+  type_result(r8_ft_posixct(zone, round_to_microsecond))
 } # /R8::type_posixct
 
 
@@ -372,7 +372,7 @@ type_posixct_open <- function(..., round_to_microsecond = FALSE) {
   if (...length() > 0L) {
     .refuse_dots(...)
   }
-  declared(r8_ft_posixct_open(round_to_microsecond))
+  type_result(r8_ft_posixct_open(round_to_microsecond))
 } # /R8::type_posixct_open
 
 
@@ -444,7 +444,7 @@ type_factor <- function(levels, ..., ordered = FALSE, missing = FALSE) {
   if (base::missing(levels)) {
     levels <- NULL
   }
-  declared(r8_ft_factor(levels, ordered, missing))
+  type_result(r8_ft_factor(levels, ordered, missing))
 } # /R8::type_factor
 
 
@@ -494,7 +494,7 @@ type_factor_open <- function(..., ordered = FALSE, missing = FALSE) {
   if (...length() > 0L) {
     .refuse_dots(...)
   }
-  declared(r8_ft_factor_open(ordered, missing))
+  type_result(r8_ft_factor_open(ordered, missing))
 } # /R8::type_factor_open
 
 
@@ -576,7 +576,7 @@ type_dyn <- function(trait) {
       name = attr(trait, "r8_name")
     )
   }
-  r8_fail("dyn_dyn_takes_trait")
+  r8_fail("dyn_of_invalid")
 } # /R8::type_dyn
 
 
@@ -609,13 +609,13 @@ type_subtype <- function(struct) {
     r8_fail("subtype_of_trait")
   }
   if (!inherits(struct, "r8_struct_type")) {
-    r8_fail("subtype_of_struct")
+    r8_fail("subtype_of_invalid")
   }
   ensure_registered(struct)
   name <- attr(struct, "r8_name")
   a <- ancestry(name)
   if (isTRUE(a[["stale"]])) {
-    stale_abort(name, a[["parent"]], "stale_abort_declaration")
+    stale_abort(name, a[["parent"]], "type_stale_declaration")
   }
   structure(list(kind = "subtype", of = name), class = "r8_field_type")
 } # /R8::type_subtype
@@ -654,7 +654,7 @@ type_vec <- function(
   if (...length() > 0L) {
     .refuse_dots(...)
   }
-  declared(r8_ft_vec(type, min_length, max_length, unique))
+  type_result(r8_ft_vec(type, min_length, max_length, unique))
 } # /R8::type_vec
 
 
@@ -680,7 +680,7 @@ type_vec <- function(
 #'
 #' @export
 type_option <- function(type) {
-  declared(r8_ft_option(type))
+  type_result(r8_ft_option(type))
 } # /R8::type_option
 
 
@@ -765,7 +765,7 @@ type_btree_map <- function(type, ..., keys = NULL) {
   if (...length() > 0L) {
     .refuse_dots(...)
   }
-  declared(r8_ft_map(type, keys, FALSE))
+  type_result(r8_ft_map(type, keys, FALSE))
 } # /R8::type_btree_map
 
 
@@ -793,7 +793,7 @@ type_index_map <- function(type, ..., keys = NULL) {
   if (...length() > 0L) {
     .refuse_dots(...)
   }
-  declared(r8_ft_map(type, keys, TRUE))
+  type_result(r8_ft_map(type, keys, TRUE))
 } # /R8::type_index_map
 
 
@@ -843,7 +843,7 @@ type_matrix <- function(..., type = NULL, nrow = NULL, ncol = NULL, of = NULL) {
       name = attr(type, "r8_name")
     )
   }
-  declared(r8_ft_matrix(type, nrow, ncol, NULL, "matrix"))
+  type_result(r8_ft_matrix(type, nrow, ncol, NULL, "matrix"))
 } # /R8::type_matrix
 
 
@@ -865,7 +865,7 @@ struct_columns <- function(kind, of, fn, alone) {
   }
   if (!alone) {
     r8_fail(
-      "struct_columns_of_takes_its",
+      "of_with_arguments",
       fn = fn
     )
   }
@@ -904,7 +904,7 @@ type_array <- function(..., type = NULL, dim = NULL) {
   if (is.null(type) && is.null(dim)) {
     return(structure(list(kind = "array"), class = "r8_field_type"))
   }
-  declared(r8_ft_matrix(type, NULL, NULL, dim, "array"))
+  type_result(r8_ft_matrix(type, NULL, NULL, dim, "array"))
 } # /R8::type_array
 
 
@@ -936,7 +936,7 @@ type_sparse_matrix <- function(
   if (...length() > 0L) {
     .refuse_dots(...)
   }
-  declared(r8_ft_matrix(type, nrow, ncol, NULL, "sparse_matrix"))
+  type_result(r8_ft_matrix(type, nrow, ncol, NULL, "sparse_matrix"))
 } # /R8::type_sparse_matrix
 
 
@@ -1004,7 +1004,7 @@ type_table <- function(
         is.character(first) &&
         length(first) == 1L
     ) {
-      r8_fail("type_table_type_table_declares", first = first)
+      r8_fail("type_table_named", first = first)
     }
     .refuse_dots(...)
   }
@@ -1026,8 +1026,8 @@ type_table <- function(
     length(columns) > 0L &&
       (is.null(names(columns)) || any(!nzchar(names(columns))))
   ) {
-    r8_fail("type_table_every_field_of")
+    r8_fail("table_fields_unnamed")
   }
   check_flag(open, "open")
-  declared(r8_ft_table(columns, open, as_rules(rules)))
+  type_result(r8_ft_table(columns, open, as_rules(rules)))
 } # /R8::type_table

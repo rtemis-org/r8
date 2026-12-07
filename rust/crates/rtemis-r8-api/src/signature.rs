@@ -82,7 +82,7 @@ pub fn param(name: &str, ty: ParamType, facts: Facts) -> ParamDef {
 /// A parameter that the method dispatches on; `marked` in a method that
 /// dispatches on several.
 #[doc(hidden)]
-pub fn dispatched(name: &str, marked: bool, description: &str) -> ParamDef {
+pub fn dispatch_param(name: &str, marked: bool, description: &str) -> ParamDef {
     Param {
         name: name.to_string(),
         dispatch: marked,
@@ -160,7 +160,7 @@ pub fn function(
 
 /// The field that an accessor marked `#[r8(field)]` gives.
 #[doc(hidden)]
-pub fn required<T: Encode>(name: &str, description: &str) -> RequiredField {
+pub fn required_field<T: Encode>(name: &str, description: &str) -> RequiredField {
     RequiredField {
         name: Name::new(name).expect("the macro checks the name"),
         ty: T::field_type(),

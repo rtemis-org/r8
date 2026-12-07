@@ -11,7 +11,7 @@ use super::{How, MustMatch, Relationship, Side};
 use crate::diagnostic::call::{call, field_type, reference};
 use crate::diagnostic::{Object, PairKind, Received, Refusal, Suggestion};
 use crate::ir::FieldType;
-use crate::message::{counted, grouped};
+use crate::message::{group_digits, pluralize};
 use crate::metadata::ColumnKind;
 use crate::problem::{Lit, Syntax, and_list, others, series};
 use crate::rules::Shown;
@@ -263,7 +263,7 @@ fn kind_text(k: ColumnKind) -> &'static str {
 /// The rows `rows`, from 0, as a message lists them, from 1: `rows 1, 2, and
 /// 4`, and the number of the others where `count` is more.
 fn rows_text(rows: &[u64], count: u64) -> String {
-    let mut items: Vec<String> = rows.iter().map(|r| grouped(r + 1)).collect();
+    let mut items: Vec<String> = rows.iter().map(|r| group_digits(r + 1)).collect();
     let rest = count.saturating_sub(rows.len() as u64);
     if rest > 0 {
         items.push(others(rest as usize));
@@ -332,9 +332,9 @@ impl Refusal for JoinRefusal {
             JoinRefusal::ByCount { by, by_y } => format!(
                 "{} holds {}, and {} {}.",
                 s.name("by_y"),
-                counted(*by_y, "name", "names"),
+                pluralize(*by_y, "name", "names"),
                 s.name("by"),
-                grouped(*by)
+                group_digits(*by)
             ),
             JoinRefusal::KeyRepeated { argument, name, .. } => {
                 format!("{} names {} twice.", s.name(argument), s.name(name))
@@ -421,7 +421,7 @@ impl Refusal for JoinRefusal {
             JoinRefusal::Names { names, .. } => format!(
                 "{} holds {} outside its keys whose names {} holds.",
                 s.name("y"),
-                counted(names.len() as u64, "column", "columns"),
+                pluralize(names.len() as u64, "column", "columns"),
                 s.name("x")
             ),
             JoinRefusal::SuffixNames { suffix, names } => format!(
@@ -431,14 +431,14 @@ impl Refusal for JoinRefusal {
                 if names.len() == 1 {
                     format!("the name {}", s.name(&names[0]))
                 } else {
-                    counted(names.len() as u64, "name", "names")
+                    pluralize(names.len() as u64, "name", "names")
                 }
             ),
             JoinRefusal::Relationship { side, keys, .. } => {
                 let other = side.other();
                 format!(
                     "{} of {} {} more than one row of {}.",
-                    counted(*keys, "key", "keys"),
+                    pluralize(*keys, "key", "keys"),
                     s.name(side.name()),
                     if *keys == 1 { "matches" } else { "match" },
                     s.name(other.name())
@@ -446,18 +446,18 @@ impl Refusal for JoinRefusal {
             }
             JoinRefusal::MustMatch { side, count, .. } => format!(
                 "{} of {} {} no row of {}.",
-                counted(*count, "row", "rows"),
+                pluralize(*count, "row", "rows"),
                 s.name(side.name()),
                 if *count == 1 { "matches" } else { "match" },
                 s.name(side.other().name())
             ),
             JoinRefusal::Rows { rows, table: None } => {
-                format!("The join gives {} rows.", grouped(*rows))
+                format!("The join gives {} rows.", group_digits(*rows))
             }
             JoinRefusal::Rows {
                 rows,
                 table: Some(t),
-            } => format!("{} has {} rows.", s.name(t.name()), grouped(*rows)),
+            } => format!("{} has {} rows.", s.name(t.name()), group_digits(*rows)),
             JoinRefusal::Filtering { how, argument } => format!(
                 "A {} join takes no {}: it keeps rows of {} and adds no column.",
                 how.name(),
@@ -472,7 +472,7 @@ impl Refusal for JoinRefusal {
             JoinRefusal::ByEmpty => format!("the names of the key columns of {}", s.name("x")),
             JoinRefusal::ByCount { by, .. } => format!(
                 "{}, one key of {} for each name of {}",
-                counted(*by, "name", "names"),
+                pluralize(*by, "name", "names"),
                 s.name("y"),
                 s.name("by")
             ),
@@ -526,7 +526,7 @@ impl Refusal for JoinRefusal {
                 s.name("must_match"),
                 s.lit(&Lit::Str(must_match.name().to_string()))
             ),
-            JoinRefusal::Rows { .. } => format!("at most {} rows", grouped(MAX_ROWS)),
+            JoinRefusal::Rows { .. } => format!("at most {} rows", group_digits(MAX_ROWS)),
             JoinRefusal::Filtering { argument, .. } => {
                 format!("no {}, which a join that adds columns takes", s.name(argument))
             }
@@ -565,7 +565,7 @@ impl Refusal for JoinRefusal {
                 y_ordered,
                 ..
             } => {
-                let (shown, n) = crate::problem::listed(y_levels);
+                let (shown, n) = crate::problem::listed_values(y_levels);
                 let mut items: Vec<String> = shown.iter().map(|l| format!("\"{l}\"")).collect();
                 if n > items.len() {
                     items.push(others(n - items.len()));
@@ -584,7 +584,7 @@ impl Refusal for JoinRefusal {
             JoinRefusal::Relationship { side, first, .. } => text(format!(
                 "{}, first in row {} of {}, matches {} of {}",
                 key_text(&first.key, &syntax),
-                grouped(first.row + 1),
+                group_digits(first.row + 1),
                 syntax.name(side.name()),
                 rows_text(&first.matches, first.count),
                 syntax.name(side.other().name())
@@ -596,7 +596,7 @@ impl Refusal for JoinRefusal {
                         format!(
                             "{} in row {}",
                             key_text(&u.key, &syntax),
-                            grouped(u.row + 1)
+                            group_digits(u.row + 1)
                         )
                     })
                     .collect();
@@ -607,7 +607,7 @@ impl Refusal for JoinRefusal {
                 }
                 text(and_list(&items))
             }
-            JoinRefusal::Rows { rows, .. } => text(format!("{} rows", grouped(*rows))),
+            JoinRefusal::Rows { rows, .. } => text(format!("{} rows", group_digits(*rows))),
             JoinRefusal::Filtering { argument, .. } => text(argument.clone()),
         }
     }

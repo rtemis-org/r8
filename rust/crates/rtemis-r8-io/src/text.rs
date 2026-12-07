@@ -11,7 +11,7 @@ use rtemis_r8::canonical::days_from_civil;
 const WHOLE: &str = "9007199254740992";
 
 /// The text without the spaces and tabs around it.
-pub fn trimmed(t: &str) -> &str {
+pub fn trim(t: &str) -> &str {
     t.trim_matches([' ', '\t'])
 }
 
@@ -155,7 +155,7 @@ pub fn limit(t: &str) -> Option<(Side, f64)> {
                 .iter()
                 .find_map(|p| t.strip_prefix(p).map(|r| (Side::Above, r)))
         })?;
-    double(trimmed(rest), false)
+    double(trim(rest), false)
         .filter(|v| v.is_finite())
         .map(|v| (side, v))
 }

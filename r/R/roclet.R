@@ -48,7 +48,11 @@
 #' @export
 r8rd <- function() {
   if (!requireNamespace("roxygen2", quietly = TRUE)) {
-    r8_fail("r8rd_roclet_r8rd_needs")
+    r8_fail(
+      "package_not_installed",
+      package = "roxygen2",
+      received = "roxygen2"
+    )
   }
   roxygen2::roclet(c("r8_rd", "rd"))
 } # /R8::r8rd
@@ -218,7 +222,7 @@ roxygen_value <- function(x) {
 } # /R8::roxygen_value
 
 
-# %% scan_unblocked ----
+# %% scan_calls_without_block ----
 #' The `implement()` calls of a package without a roxygen block
 #'
 #' @param blocks List: roxygen2 blocks.
@@ -228,7 +232,7 @@ roxygen_value <- function(x) {
 #'
 #' @keywords internal
 #' @noRd
-scan_unblocked <- function(blocks, base_path) {
+scan_calls_without_block <- function(blocks, base_path) {
   key <- function(file, call) {
     paste(basename(file), paste(deparse(call), collapse = ""))
   }
@@ -257,7 +261,7 @@ scan_unblocked <- function(blocks, base_path) {
     }
   }
   out
-} # /R8::scan_unblocked
+} # /R8::scan_calls_without_block
 
 
 # %% method_block ----
@@ -338,7 +342,7 @@ method_block <- function(block, blocks, env) {
   documented <- length(block$tags) > 0L
   # A block whose @param entries join the generic's Rd file.
   if (!in_type_file && !is.null(topic)) {
-    refuse_described(block, generic_descriptions(generic))
+    refuse_described_param(block, generic_descriptions(generic))
   }
   if (is.null(topic)) {
     if (!documented) {
@@ -690,7 +694,7 @@ generic_block <- function(block, blocks, env) {
       descriptions[[p[["name"]]]] <- p[["description"]]
     }
   }
-  refuse_described(block, descriptions)
+  refuse_described_param(block, descriptions)
   block$tags <- lapply(block$tags, function(tag) {
     if (!identical(tag$tag, "param")) {
       return(tag)
@@ -739,7 +743,7 @@ generic_block <- function(block, blocks, env) {
 } # /R8::generic_block
 
 
-# %% refuse_described ----
+# %% refuse_described_param ----
 #' Refuse an `@param` of a parameter that its declaration describes
 #'
 #' @param block A roxygen2 block of a generic, a function, or a method, whose
@@ -751,7 +755,7 @@ generic_block <- function(block, blocks, env) {
 #'
 #' @keywords internal
 #' @noRd
-refuse_described <- function(block, descriptions) {
+refuse_described_param <- function(block, descriptions) {
   for (tag in block$tags) {
     if (!identical(tag$tag, "param")) {
       next
@@ -761,7 +765,7 @@ refuse_described <- function(block, descriptions) {
     if (length(described) > 0L) {
       n <- described[[1L]]
       r8_fail(
-        "refuse_described",
+        "param_described_twice",
         fact = block$file,
         fact_2 = block$line,
         n = n,
@@ -771,7 +775,7 @@ refuse_described <- function(block, descriptions) {
     }
   }
   invisible(NULL)
-} # /R8::refuse_described
+} # /R8::refuse_described_param
 
 
 # %% generic_descriptions ----
@@ -805,7 +809,7 @@ generic_descriptions <- function(g) {
 # %% roclet_process.roclet_r8_rd ----
 #' @exportS3Method roxygen2::roclet_process
 roclet_process.roclet_r8_rd <- function(x, blocks, env, base_path) {
-  blocks <- c(blocks, scan_unblocked(blocks, base_path))
+  blocks <- c(blocks, scan_calls_without_block(blocks, base_path))
   compiled <- compiled_blocks(blocks, env, base_path)
   out <- list()
   for (block in blocks) {

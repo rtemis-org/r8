@@ -441,7 +441,7 @@ fn of(c: &ColumnDescriptor) -> Result<Of, String> {
 }
 
 /// A whole number of a decimal's big-endian two's complement bytes.
-fn unscaled(b: &[u8]) -> Option<i128> {
+fn unscaled_value(b: &[u8]) -> Option<i128> {
     if b.is_empty() || b.len() > 16 {
         return None;
     }
@@ -452,7 +452,7 @@ fn unscaled(b: &[u8]) -> Option<i128> {
 }
 
 fn bytes_decimal(b: &[u8], scale: i32) -> Stored<'static> {
-    match unscaled(b) {
+    match unscaled_value(b) {
         Some(u) => decimal(u, scale),
         None => Stored::Double(f64::NAN),
     }
@@ -696,7 +696,7 @@ fn put(
     end: usize,
 ) -> Result<(), ParquetError> {
     let mut defs = Vec::with_capacity(end - start);
-    fn kept<T: Copy, U>(
+    fn keep_present<T: Copy, U>(
         x: &[T],
         defs: &mut Vec<i16>,
         missing: impl Fn(T) -> bool,
@@ -716,7 +716,7 @@ fn put(
     }
     match (w, c) {
         (ColumnWriter::BoolColumnWriter(w), Column::Logical(x)) => {
-            let v = kept(
+            let v = keep_present(
                 &x[start..end],
                 &mut defs,
                 |v| v == MISSING_INTEGER,
@@ -725,15 +725,15 @@ fn put(
             w.write_batch(&v, Some(&defs), None)?;
         }
         (ColumnWriter::Int32ColumnWriter(w), Column::Integer(x) | Column::Date(x)) => {
-            let v = kept(&x[start..end], &mut defs, |v| v == MISSING_INTEGER, |v| v);
+            let v = keep_present(&x[start..end], &mut defs, |v| v == MISSING_INTEGER, |v| v);
             w.write_batch(&v, Some(&defs), None)?;
         }
         (ColumnWriter::DoubleColumnWriter(w), Column::Double(x)) => {
-            let v = kept(&x[start..end], &mut defs, is_missing_double, |v| v);
+            let v = keep_present(&x[start..end], &mut defs, is_missing_double, |v| v);
             w.write_batch(&v, Some(&defs), None)?;
         }
         (ColumnWriter::Int64ColumnWriter(w), Column::DateTime(x) | Column::Civil(x)) => {
-            let v = kept(&x[start..end], &mut defs, |v| v == MISSING_DATETIME, |v| v);
+            let v = keep_present(&x[start..end], &mut defs, |v| v == MISSING_DATETIME, |v| v);
             w.write_batch(&v, Some(&defs), None)?;
         }
         (ColumnWriter::ByteArrayColumnWriter(w), Column::Text(x)) => {
@@ -755,7 +755,7 @@ fn put(
                 .iter()
                 .map(|l| ByteArray::from(l.as_bytes().to_vec()))
                 .collect();
-            let v = kept(
+            let v = keep_present(
                 &codes[start..end],
                 &mut defs,
                 |k| k == MISSING_INTEGER || k < 1 || k as usize > labels.len(),

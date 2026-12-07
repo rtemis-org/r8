@@ -134,7 +134,7 @@ test_that("r8next_impl() in a replacement impl passes the current arguments", {
     }
     expect_error(
       tag(w) <- "c",
-      class = "r8_error_next_in_chain_r8next_impl_continues"
+      class = "r8_error_next_impl_not_descendant"
     )
   })
 })
@@ -210,30 +210,30 @@ test_that("generic() declares replacement generics under the trait with_f", {
     expect_output(print(`labels<-`), "labels\\(x\\) <- value")
     expect_error(
       generic("with_labels", params(x)),
-      class = "r8_error_check_generic_trait_generics"
+      class = "r8_error_generic_trait_taken"
     )
     expect_error(
       new_trait(
         "with_labels",
         methods = list(f = trait_method(params(x)))
       ),
-      class = "r8_error_new_trait"
+      class = "r8_error_trait_name_taken"
     )
     expect_error(
       generic("lab<-", params(x)),
-      class = "r8_error_generic_replacement_generic_takes"
+      class = "r8_error_replacement_generic_params"
     )
     expect_error(
       generic("lab<-", params(value, x)),
-      class = "r8_error_generic_replacement_generic_takes"
+      class = "r8_error_replacement_generic_params"
     )
     expect_error(
       generic("levels<-", params(x, value)),
-      class = "r8_error_generic_reserved_for_and"
+      class = "r8_error_generic_name_reserved"
     )
     expect_error(
       generic("units<-", params(x, value)),
-      class = "r8_error_generic_of_package"
+      class = "r8_error_generic_exists"
     )
   })
 })

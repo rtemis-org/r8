@@ -42,7 +42,7 @@ pub struct HostAttribute {
 
 impl HostAttribute {
     /// An attribute of the form.
-    pub fn named(name: impl Into<String>) -> Self {
+    pub fn new(name: impl Into<String>) -> Self {
         HostAttribute {
             name: name.into(),
             of: None,
@@ -114,7 +114,7 @@ pub struct HeldClass {
 impl HeldClass {
     /// Whether the classes given are those of the stored form in another
     /// order, so that the stored form drops none of them.
-    pub fn reordered(&self) -> bool {
+    pub fn is_reordered(&self) -> bool {
         self.given.len() == self.stored.len() && self.given.iter().all(|c| self.stored.contains(c))
     }
 }
@@ -350,7 +350,7 @@ pub struct Sparse<A> {
 
 /// A sequence handle over the offsets or the row indices of a sparse
 /// matrix, and their number. The validator checks the compressed sparse
-/// column structure with [`csc_well_formed`]; an item that is not a
+/// column structure with [`is_csc_well_formed`]; an item that is not a
 /// non-negative whole number reads as [`INVALID_INDEX`].
 pub struct Indices<A> {
     /// A sequence handle over whole numbers.
@@ -359,7 +359,7 @@ pub struct Indices<A> {
     pub len: usize,
 }
 
-/// The message of the `sparse_form` problem that [`csc_well_formed`]
+/// The message of the `sparse_form` problem that [`is_csc_well_formed`]
 /// detects.
 pub const CSC_FORM: &str = "compressed sparse column form: `indptr` has ncol + 1 non-decreasing offsets from 0 to the number of values, and each column's row `indices` increase and lie below nrow";
 
@@ -499,7 +499,7 @@ impl ColumnFacts {
     /// not empty (`description_blank`); a source name is not empty
     /// (`source_name_blank`); and `of` names another column of the table,
     /// which holds no `of` of its own, from a column of text (`column_of`).
-    pub fn refused(
+    pub fn refusal(
         &self,
         name: &str,
         columns: &[FactColumn<'_>],
@@ -509,7 +509,7 @@ impl ColumnFacts {
     }
 
     /// The first fact of the column `name` that does not hold, as
-    /// [`ColumnFacts::refused`] states it.
+    /// [`ColumnFacts::refusal`] states it.
     pub fn fault(
         &self,
         name: &str,
@@ -763,7 +763,7 @@ pub trait Access<'a>: Copy + 'a {
     /// `tzone`, where another states an empty one, `tzone = ""`. A `.r8d`
     /// file records the difference ([`crate::r8d::Form`]). `false` for a form
     /// without such a statement, as JSON.
-    fn datetime_zone_unstated(self) -> bool {
+    fn is_datetime_zone_unstated(self) -> bool {
         false
     }
     /// A `type_raw()` value in its host form.
@@ -833,7 +833,7 @@ pub trait Access<'a>: Copy + 'a {
     /// increasing order and without missing items, `Some(false)` sorted in
     /// decreasing order and without missing items, and `None` otherwise. Its
     /// smallest and largest items are then its first and last.
-    fn sorted_without_na(self) -> Option<bool> {
+    fn sortedness_without_na(self) -> Option<bool> {
         None
     }
 
@@ -1064,7 +1064,7 @@ pub trait Access<'a>: Copy + 'a {
     /// of R's names is, so that a `type_btree_map()` refuses names that are not
     /// sorted by code point (`names_order`); `false` where the form's names
     /// have no order, as the members of a JSON object.
-    fn names_ordered(self) -> bool {
+    fn has_ordered_names(self) -> bool {
         false
     }
 
@@ -1138,7 +1138,7 @@ pub trait Access<'a>: Copy + 'a {
     ) -> Result<(QualifiedName, Option<String>), Unnamed>;
     /// The type a value of a `subtype(Parent)` field names, and the member of
     /// the value that names it, if the host form has one.
-    fn named_type(self) -> Result<(QualifiedName, Option<String>), Unnamed>;
+    fn value_type_name(self) -> Result<(QualifiedName, Option<String>), Unnamed>;
 
     /// Whether two handles name the same object, which is then equal to
     /// itself without a read.
@@ -1165,7 +1165,7 @@ pub fn concrete<'a, A: Access<'a>>(
 ) -> Option<Result<(QualifiedName, Option<String>), Unnamed>> {
     match ft {
         FieldType::Dyn { r#trait } => Some(v.implementor(r#trait, lookup)),
-        FieldType::Subtype { .. } => Some(v.named_type()),
+        FieldType::Subtype { .. } => Some(v.value_type_name()),
         _ => None,
     }
 }
@@ -1189,7 +1189,7 @@ pub fn column_type<'m, 'a, A: Access<'a>>(
     v: A,
     cells: A,
 ) -> Read<Cow<'m, FieldType>> {
-    if let Some(t) = meta.stored(i) {
+    if let Some(t) = meta.stored_type(i) {
         return Ok(Cow::Borrowed(t));
     }
     let default = match declared {
@@ -1487,7 +1487,7 @@ pub fn valid_base64(s: &str) -> bool {
 /// matrix of `shape` with `nnz` stored values: `ncol + 1` non-decreasing
 /// offsets from 0 to `nnz`, and within each column, row indices that
 /// increase and lie below `nrow`. Reads both sequences once, in blocks.
-pub fn csc_well_formed<'a, A: Access<'a>>(
+pub fn is_csc_well_formed<'a, A: Access<'a>>(
     shape: [u64; 2],
     indptr: &Indices<A>,
     indices: &Indices<A>,
@@ -2477,7 +2477,7 @@ impl<'a, N: Node<'a> + std::fmt::Debug> Access<'a> for JsonOf<N> {
             .map_err(Unnamed::Unknown)
     }
 
-    fn named_type(self) -> Result<(QualifiedName, Option<String>), Unnamed> {
+    fn value_type_name(self) -> Result<(QualifiedName, Option<String>), Unnamed> {
         let found = match self.val() {
             Some(v) => v.with_value(crate::rules::dollar_type),
             None => crate::rules::dollar_type(&Value::Null),

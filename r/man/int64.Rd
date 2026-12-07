@@ -7,8 +7,8 @@
 int64(text)
 }
 \arguments{
-\item{text}{Character: The decimal digits of one integer, with an optional
-leading \code{-}.}
+\item{text}{Character: The decimal digits of one integer of 64 bits, with
+an optional leading \code{-}.}
 }
 \value{
 An \code{r8_int64}: the text, of that class.

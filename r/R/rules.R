@@ -192,7 +192,7 @@ rule <- function(invariant, ..., when = NULL, message = NULL, id = NULL) {
   env <- parent.frame()
   inv <- substitute(invariant)
   if (is.character(inv)) {
-    r8_fail("rule_rule_s_first")
+    r8_fail("rule_invariant_string")
   }
   if (is.call(inv) && identical(inv[[1L]], as.name("quote"))) {
     inv <- inv[[2L]]
@@ -205,7 +205,7 @@ rule <- function(invariant, ..., when = NULL, message = NULL, id = NULL) {
   w <- rule_expr(w, env)
   out <- r8_rule(inv, w, message, id)
   if (is.character(out)) {
-    r8_fail("rule_refused", message = out)
+    problem_abort(out)
   }
   out
 } # /R8::rule
@@ -335,7 +335,7 @@ rule_expr <- function(e, env, calls = NULL) {
       return(typed_call(e, f, env, calls))
     }
     if (!is.null(calls) && is.function(f)) {
-      untyped_call(e, f, env)
+      refuse_untyped_call(e, f, env)
     }
   }
   # An argument that is no call is as it is.
@@ -399,7 +399,7 @@ callee_function <- function(head, env) {
 } # /R8::callee_function
 
 
-# %% untyped_call ----
+# %% refuse_untyped_call ----
 #' Refuse a call of an R function in an expression of calc()
 #'
 #' The refusal suggests the declaration of a typed function of the same name,
@@ -421,7 +421,7 @@ callee_function <- function(head, env) {
 #'
 #' @keywords internal
 #' @noRd
-untyped_call <- function(e, f, env) {
+refuse_untyped_call <- function(e, f, env) {
   head <- e[[1L]]
   name <- if (is.name(head)) {
     as.character(head)
@@ -505,7 +505,7 @@ untyped_call <- function(e, f, env) {
     body = body,
     table = table_at_hand()
   )
-} # /R8::untyped_call
+} # /R8::refuse_untyped_call
 
 
 # %% matched_formals ----
@@ -636,7 +636,7 @@ typed_call <- function(e, f, env, calls) {
   text <- paste(deparse(e), collapse = " ")
   if (is.null(calls)) {
     r8_fail(
-      "typed_call_typed_function_which",
+      "rule_calls_typed_function",
       text = text,
       qname = qname
     )
@@ -654,7 +654,7 @@ typed_call <- function(e, f, env, calls) {
   args <- as.list(matched)[-1L]
   if ("..." %in% names(args)) {
     r8_fail(
-      "typed_call_takes_expression_calc",
+      "calc_calls_dots_function",
       text = text,
       qname = qname
     )
@@ -747,7 +747,7 @@ each <- function(
   dots <- list(...)
   tags <- names(dots)
   if (!is.null(tags) && any(nzchar(tags))) {
-    r8_fail("each_named", name = tags[nzchar(tags)][[1L]])
+    r8_fail("unknown_each_argument", name = tags[nzchar(tags)][[1L]])
   }
   given <- NULL
   if (length(dots) > 0L) {
@@ -774,7 +774,7 @@ each <- function(
   }
   ir <- r8_rule(each_call(out), NULL, NULL, NULL)
   if (is.character(ir)) {
-    r8_fail("calc_refused", message = ir)
+    problem_abort(ir)
   }
   out[["expr"]] <- ir[["invariant"]]
   class(out) <- "r8_each"
@@ -986,7 +986,7 @@ calc_value <- function(e, env, type = NULL, names = NULL) {
   e <- rule_expr(e, env, calls)
   out <- r8_rule(e, NULL, NULL, NULL)
   if (is.character(out)) {
-    r8_fail("calc_refused", message = out)
+    problem_abort(out)
   }
   out <- list(
     expr = out[["invariant"]],
@@ -1108,7 +1108,7 @@ calcs <- function(...) {
 #' @noRd
 check_aggregates <- function(aggregates) {
   if (inherits(aggregates, "r8_calc")) {
-    r8_fail("aggregates_calc", text = calc_text(aggregates))
+    r8_fail("aggregates_not_list", text = calc_text(aggregates))
   }
   if (
     !is.list(aggregates) || is.object(aggregates) || length(aggregates) == 0L
@@ -1122,7 +1122,7 @@ check_aggregates <- function(aggregates) {
   is_calc <- vapply(aggregates, inherits, NA, "r8_calc")
   for (i in which(!is_calc)) {
     if (identical(keys[[i]], "by")) {
-      r8_fail("aggregates_by", text = deparsed_text(aggregates[[i]]))
+      r8_fail("by_in_aggregates", text = deparse_one_line(aggregates[[i]]))
     }
     refuse_argument(sprintf("aggregates[[%d]]", i), aggregates[[i]], "calc")
   }
@@ -1149,7 +1149,7 @@ check_calc_after <- function(e) {
   for (i in seq_along(entries)) {
     x <- entries[[i]]
     if (is.call(x) && is_rule_fn(x[[1L]], "calc")) {
-      r8_fail("summarize_dots_calc", name = tags[[i]])
+      r8_fail("calc_after_aggregates", name = tags[[i]])
     }
   }
   invisible(NULL)
@@ -1170,7 +1170,7 @@ calc_text <- function(x) {
 } # /R8::calc_text
 
 
-# %% deparsed_text ----
+# %% deparse_one_line ----
 #' The text of a value or an expression, as R writes it, on one line
 #'
 #' @param x The value or the expression.
@@ -1179,9 +1179,9 @@ calc_text <- function(x) {
 #'
 #' @keywords internal
 #' @noRd
-deparsed_text <- function(x) {
+deparse_one_line <- function(x) {
   paste(deparse(x, width.cutoff = 60L, nlines = 2L), collapse = " ")
-} # /R8::deparsed_text
+} # /R8::deparse_one_line
 
 
 # %% is_rule_fn ----
@@ -1218,13 +1218,13 @@ val_value <- function(e, env) {
   text <- paste(deparse(e), collapse = " ")
   if (length(e) != 2L || (!is.null(names(e)) && nzchar(names(e)[[2L]]))) {
     r8_fail(
-      "val_value_val_takes_one",
+      "val_arguments",
       text = text
     )
   }
   if (contains_val(e[[2L]])) {
     r8_fail(
-      "val_value_val_does_not",
+      "val_nested",
       text = text
     )
   }
@@ -1252,7 +1252,7 @@ val_value <- function(e, env) {
     (!is.double(v) || all(is.finite(v)))
   if (!ok) {
     r8_fail(
-      "val_value_not_constant_rule",
+      "val_not_constant",
       text = text
     )
   }
@@ -1362,7 +1362,7 @@ elementwise_error <- function(fn, arg) {
     paste0(fn, "(x, <condition on .x>)")
   }
   r8_fail(
-    "elementwise_error",
+    "elementwise_condition_missing",
     fn = fn,
     form = form
   )

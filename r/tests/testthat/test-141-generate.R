@@ -216,7 +216,7 @@ test_that("a field of any implementor of a trait renders as type_dyn()", {
       list(kind = "dyn", trait = "elsewhere::Figure"),
       "gen_dyn"
     ),
-    class = "r8_error_type_ref"
+    class = "r8_error_namespace_not_imported"
   )
 })
 
@@ -478,8 +478,8 @@ test_that("json_ir() carries JSON into the IR as written", {
     R8:::r8_ir_json(unclass(r)),
     '{"id":"BIG","invariant":{">":[{"var":"a"},9007199254740993]},"message":"m"}'
   )
-  expect_error(json_ir("{not json"), class = "r8_error_json_ir_text_of_json")
-  expect_error(json_ir(c("1", "2")), class = "r8_error_json_ir_text_is_one")
+  expect_error(json_ir("{not json"), class = "r8_error_json_ir_not_json")
+  expect_error(json_ir(c("1", "2")), class = "r8_error_json_ir_text_invalid")
   expect_output(print(json_ir("[1, 2]")), "<r8 json_ir> [1, 2]", fixed = TRUE)
 })
 

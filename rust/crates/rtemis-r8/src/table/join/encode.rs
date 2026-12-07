@@ -498,15 +498,15 @@ pub fn combine(mut x: Vec<Vec<u64>>, mut y: Vec<Vec<u64>>) -> (Vec<u64>, Vec<u64
     if x.len() == 1 {
         return (x.pop().unwrap_or_default(), y.pop().unwrap_or_default());
     }
-    match packed(&x, &y) {
+    match pack_keys(&x, &y) {
         Some(p) => p,
-        None => numbered(&x, &y),
+        None => number_key_rows(&x, &y),
     }
 }
 
 /// The keys packed by the ranges of the keys of `y`, where those fit 64 bits:
 /// each column's keys from its least, `NaN` above its greatest.
-fn packed(x: &[Vec<u64>], y: &[Vec<u64>]) -> Option<(Vec<u64>, Vec<u64>)> {
+fn pack_keys(x: &[Vec<u64>], y: &[Vec<u64>]) -> Option<(Vec<u64>, Vec<u64>)> {
     // Each column's least key, its places, and whether it holds `NaN`.
     let mut ranges = Vec::with_capacity(y.len());
     let mut width = 1u64;
@@ -548,7 +548,7 @@ fn packed(x: &[Vec<u64>], y: &[Vec<u64>]) -> Option<(Vec<u64>, Vec<u64>)> {
 
 /// The numbers of the distinct rows of keys of `y`, column by column: each
 /// row's number and its next key number the next column's pairs.
-fn numbered(x: &[Vec<u64>], y: &[Vec<u64>]) -> (Vec<u64>, Vec<u64>) {
+fn number_key_rows(x: &[Vec<u64>], y: &[Vec<u64>]) -> (Vec<u64>, Vec<u64>) {
     let mut yk = y[0].clone();
     let mut xk = x[0].clone();
     for (cx, cy) in x.iter().zip(y).skip(1) {
@@ -774,13 +774,13 @@ mod tests {
         let want = [vec![], vec![1, 3], vec![0], vec![], vec![]];
         let (a, b) = combine(x.clone(), y.clone());
         assert_eq!(matched(&a, &b), want);
-        let (a, b) = numbered(&x, &y);
+        let (a, b) = number_key_rows(&x, &y);
         assert_eq!(matched(&a, &b), want);
         // Keys too wide to pack.
         let wide = |v: &[u64]| v.to_vec();
         let x = vec![wide(&[1 << 40, 5, 1 << 40]), wide(&[1 << 50, 1, 7])];
         let y = vec![wide(&[1 << 40, 0, 1 << 40]), wide(&[1 << 50, 1 << 62, 7])];
-        assert!(packed(&x, &y).is_none());
+        assert!(pack_keys(&x, &y).is_none());
         let (a, b) = combine(x, y);
         assert_eq!(matched(&a, &b), [vec![0], vec![], vec![2]]);
         // `NaN` in one column of `y`.

@@ -61,9 +61,9 @@ test_that("a value of another declaration is read, shown, and not used", {
   expect_error(r8validate(x), class = "r8_error_value_problems")
   expect_error(r8hash(x), class = "r8_error_value_problems")
   expect_error(r8to_json(x), class = "r8_error_value_problems")
-  expect_error(r8resolve(x), class = "r8_error_other_abort_was")
-  expect_error(r8equal(x, x), class = "r8_error_r8equal_value_that_is")
-  expect_error(x == x, class = "r8_error_r8equal_value_that_is")
+  expect_error(r8resolve(x), class = "r8_error_declaration_changed")
+  expect_error(r8equal(x, x), class = "r8_error_declaration_changed")
+  expect_error(x == x, class = "r8_error_declaration_changed")
   expect_error(x$a <- 2, class = "r8_error_value_problems")
   expect_error(x["a"] <- list(2), class = "r8_error_value_problems")
   expect_error(r8update(x), class = "r8_error_update_refused")
@@ -90,11 +90,11 @@ test_that("a function that takes or returns a type refuses a value of another de
     )
   })
   expect_identical(out$one(a), 1)
-  expect_error(out$one(b), class = "r8_error_other_abort_was_dispatch")
-  expect_error(out$two(a, b), class = "r8_error_other_abort_was_dispatch")
-  expect_error(r8upcast(b, out$A), class = "r8_error_other_abort_was")
+  expect_error(out$one(b), class = "r8_error_declaration_changed_dispatch")
+  expect_error(out$two(a, b), class = "r8_error_declaration_changed_dispatch")
+  expect_error(r8upcast(b, out$A), class = "r8_error_declaration_changed")
   # An index that held the method of the value's type is not used.
-  expect_error(out$one(b), class = "r8_error_other_abort_was_dispatch")
+  expect_error(out$one(b), class = "r8_error_declaration_changed_dispatch")
 })
 
 test_that("r8update() converts the values that a value holds", {
@@ -244,11 +244,11 @@ test_that("equality meets a value of another declaration in a field that names n
   })
   expect_error(
     r8equal(h, out$D(d = X(n = 1))),
-    class = "r8_error_r8equal_value_that_is"
+    class = "r8_error_declaration_changed"
   )
   expect_error(
     h == out$D(d = X(n = 1)),
-    class = "r8_error_r8equal_value_that_is"
+    class = "r8_error_declaration_changed"
   )
   expect_error(r8update(h), class = "r8_error_update_refused")
   expect_error(r8validate(h), class = "r8_error_value_problems")
@@ -291,7 +291,7 @@ test_that("r8convert() refuses a value of another declaration of its target", {
   S <- declare_in("up11", {
     new_struct("S", fields = list(a = field(type_double(), unit = "kg")))
   })
-  expect_error(r8convert(x, S), class = "r8_error_other_abort_was")
+  expect_error(r8convert(x, S), class = "r8_error_declaration_changed")
 })
 
 test_that("a value of a stale type refuses a write and a comparison", {

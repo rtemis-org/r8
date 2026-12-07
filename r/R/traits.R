@@ -465,7 +465,7 @@ check_base_names <- function(env, method) {
   for (i in seq_along(found)) {
     if (!identical(found[[i]], base[[i]])) {
       r8_fail(
-        "check_base_names",
+        "base_masked",
         n = GENERIC_BODY_CALLS[[i]],
         method = method
       )
@@ -833,17 +833,16 @@ ancestry <- function(type) {
 #'
 #' @param type Character: The qualified type name.
 #' @param parent Character: Its parent.
-#' @param key Character: The key of the error: `"stale_abort"` for an argument
-#'   of the wrong kind, and `"stale_abort_value"`, `"stale_abort_dispatch"`, or
-#'   `"stale_abort_declaration"` for a value, a dispatched call, or a
-#'   declaration.
+#' @param key Character: The key of the error: `"type_stale"` for an argument
+#'   or a value, and `"type_stale_dispatch"` or `"type_stale_declaration"` for
+#'   a dispatched call or a declaration.
 #'
 #' @return Does not return.
 #'
 #' @keywords internal
 #' @noRd
-stale_abort <- function(type, parent, key = "stale_abort") {
-  if (key %in% c("stale_abort", "stale_abort_value")) {
+stale_abort <- function(type, parent, key = "type_stale") {
+  if (identical(key, "type_stale")) {
     r8_fail("type_stale", type_name = type, parent = parent)
   }
   r8_fail(key, type = type, parent = parent)
@@ -879,7 +878,7 @@ impl_in_chain <- function(trait_name, method, type, r8 = TRUE, after = NULL) {
   if (r8 && !own) {
     a <- ancestry(type)
     if (isTRUE(a[["stale"]])) {
-      stale_abort(type, a[["parent"]], "stale_abort_dispatch")
+      stale_abort(type, a[["parent"]], "type_stale_dispatch")
     }
     chain <- c(type, a[["ancestors"]])
     if (!is.null(after)) {
@@ -925,8 +924,8 @@ impl_in_chain <- function(trait_name, method, type, r8 = TRUE, after = NULL) {
 #'   cache.
 #'
 #' @return The impl function; a call that no impl serves raises
-#'   `r8_dispatch_error` with the record `no_method`, which the binding
-#'   composes (`r8_no_method()`).
+#'   `r8_dispatch_error` with the record `method_missing`, which the binding
+#'   composes (`r8_method_missing_refusal()`).
 #'
 #' @keywords internal
 #' @noRd
@@ -943,7 +942,13 @@ r8_find_impl <- function(
   }
   a <- dispatch_args(args)
   r8_raise(
-    r8_no_method(trait_name, method, a[["types"]], a[["chains"]], unname(args)),
+    r8_method_missing_refusal(
+      trait_name,
+      method,
+      a[["types"]],
+      a[["chains"]],
+      unname(args)
+    ),
     data = list(
       generic = trait_name,
       method = method,
@@ -1024,7 +1029,7 @@ new_trait <- function(
   }
   if (!is_name(name)) {
     r8_fail(
-      "new_trait_trait_name_is",
+      "trait_name_invalid",
       name = name
     )
   }
@@ -1045,7 +1050,7 @@ new_trait <- function(
     held_method <- trait_ir(held)[["methods"]][[1L]][["name"]]
     if (endsWith(held_method, "<-")) {
       r8_fail(
-        "new_trait",
+        "trait_name_taken",
         namespace = namespace,
         name = name,
         held_method = held_method
@@ -1105,7 +1110,7 @@ build_trait <- function(
     length(methods) > 0L &&
       (is.null(names(methods)) || any(!nzchar(names(methods))))
   ) {
-    r8_fail("build_trait_trait_has_named")
+    r8_fail("trait_methods_unnamed")
   }
   generics <- list()
   methods_ir <- list()
@@ -1113,7 +1118,7 @@ build_trait <- function(
     tm <- methods[[m]]
     if (!inherits(tm, "r8_trait_method")) {
       r8_fail(
-        "build_trait_method_method_trait_method",
+        "method_not_trait_method",
         m = m
       )
     }
@@ -1122,7 +1127,7 @@ build_trait <- function(
     if (!is.null(existing)) {
       if (!is_s3_generic(existing[["fn"]])) {
         r8_fail(
-          "build_trait",
+          "method_name_taken",
           m = m,
           package = existing[["package"]]
         )
@@ -1133,7 +1138,7 @@ build_trait <- function(
         !is.null(gen_args) && !identical(own[seq_along(gen_args)], gen_args)
       ) {
         r8_fail(
-          "trait_s3_formals",
+          "s3_method_formals",
           method = m,
           package = existing[["package"]],
           formals = gen_args
@@ -1141,7 +1146,7 @@ build_trait <- function(
       }
       if (isTRUE(p[["closed"]])) {
         r8_fail(
-          "trait_s3_boundary",
+          "s3_method_boundary",
           method = m,
           package = existing[["package"]]
         )
@@ -1156,12 +1161,12 @@ build_trait <- function(
     if (!is.null(existing)) {
       if (length(dispatch) > 1L) {
         r8_fail(
-          "build_trait_method_method_s3_method",
+          "s3_method_dispatch",
           m = m,
           package = existing[["package"]]
         )
       }
-      check_mapped(tm, m, existing[["package"]])
+      check_mapped_method(tm, m, existing[["package"]])
       generics[[m]] <- existing[["fn"]]
     } else {
       if (!is.null(tm[["default_impl"]])) {
@@ -1190,7 +1195,7 @@ build_trait <- function(
       generics[[m]] <- make_generic(
         qname,
         m,
-        stored_defaults(p),
+        with_stored_defaults(p),
         dispatch,
         tm[["return_type"]],
         rules = length(tm[["rules"]]) > 0L
@@ -1207,7 +1212,7 @@ build_trait <- function(
   ir <- list(name = name, description = description, methods = methods_ir)
   if (length(required_fields) > 0L) {
     check_members(required_fields, "required_fields", paste0("`", qname, "`"))
-    ir[["required_fields"]] <- declared(
+    ir[["required_fields"]] <- type_result(
       r8_required_fields(required_fields),
       qname
     )
@@ -1231,7 +1236,7 @@ build_trait <- function(
 } # /R8::build_trait
 
 
-# %% check_mapped ----
+# %% check_mapped_method ----
 #' Refuse what a trait method that maps an existing generic does not use
 #'
 #' R calls the existing generic, with its own formals, and each method with
@@ -1246,7 +1251,7 @@ build_trait <- function(
 #'
 #' @keywords internal
 #' @noRd
-check_mapped <- function(tm, method, package) {
+check_mapped_method <- function(tm, method, package) {
   p <- tm[["params"]]
   typed <- !vapply(p[["types"]], is.null, logical(1))
   given <- typed | nzchar(p[["texts"]])
@@ -1255,13 +1260,13 @@ check_mapped <- function(tm, method, package) {
   }
   i <- match(TRUE, given)
   r8_fail(
-    "mapped_generic",
+    "s3_method_typed",
     method = method,
     package = package,
     param = if (!is.na(i)) p[["names"]][[i]],
     typed = !is.na(i) && typed[[i]]
   )
-} # /R8::check_mapped
+} # /R8::check_mapped_method
 
 
 # %% register_trait ----
@@ -1301,7 +1306,7 @@ register_trait <- function(trait, namespace) {
   g <- unclass(object)[["generics"]][[name]]
   if (is.null(g)) {
     r8_fail(
-      "r8_trait",
+      "unknown_trait_method",
       name = name,
       fact = unclass(object)[["name"]]
     )
@@ -1386,22 +1391,22 @@ impl <- function(
         anyNA(keys) ||
         !all(nzchar(keys))
     ) {
-      r8_fail(
-        "impl_targets",
-        name = t[["name"]],
-        dispatch = dispatch,
-        given = if (!is.null(target)) "target" else "targets"
-      )
+      if (!is.null(target)) {
+        r8_fail(
+          "impl_target_for_several",
+          name = t[["name"]],
+          dispatch = dispatch
+        )
+      }
+      r8_fail("impl_targets_invalid", name = t[["name"]], dispatch = dispatch)
     }
     return(impl_declare(trait, targets, methods, tag_value, parent.frame()))
   }
-  if (!is.null(targets) || !is_position(target)) {
-    r8_fail(
-      "impl_target",
-      name = t[["name"]],
-      dispatch = dispatch,
-      given = if (!is.null(targets)) "targets" else "target"
-    )
+  if (!is.null(targets)) {
+    r8_fail("impl_targets_for_one", name = t[["name"]], dispatch = dispatch)
+  }
+  if (!is_position(target)) {
+    r8_fail("impl_target_invalid", name = t[["name"]], dispatch = dispatch)
   }
   impl_declare(trait, target, methods, tag_value, parent.frame())
 } # /R8::impl
@@ -1452,7 +1457,7 @@ impl_method <- function(fn, return_type) {
     refuse_argument("fn", fn, "function")
   }
   if (is.null(return_type)) {
-    r8_fail("impl_method_impl_method_gives")
+    r8_fail("impl_method_without_return")
   }
   structure(
     list(fn = fn, return_type = return_type_ir(return_type, self = FALSE)),
@@ -1506,7 +1511,7 @@ impl_declare <- function(
     type
   } else {
     r8_fail(
-      "impl_type_per_dispatch",
+      "impl_type_invalid",
       name = t[["name"]],
       dispatch = dispatch
     )
@@ -1531,7 +1536,7 @@ impl_declare <- function(
   unknown <- setdiff(names(fns), declared)
   if (length(unknown) > 0L) {
     r8_fail(
-      "impl_unknown_methods",
+      "unknown_impl_method",
       unknown = unknown,
       name = t[["name"]]
     )
@@ -1574,7 +1579,7 @@ impl_declare <- function(
     )[[1L]][["has_default_impl"]])
     if (is.null(fns[[m]]) && !has_default_impl && !m %in% adopted) {
       r8_fail(
-        "impl_declare_impl_of",
+        "impl_method_missing",
         name = t[["name"]],
         type_name = type_name,
         m = m
@@ -1763,7 +1768,7 @@ check_s4_class <- function(class, package) {
       methods::extends(def, "oldClass")
   ) {
     r8_fail(
-      "check_s4_class",
+      "host_class_s4_unknown",
       package = package,
       x_class = class
     )
@@ -1822,7 +1827,7 @@ host_methods <- function(t, class, fns) {
     }
     if (is_s4_generic(generic)) {
       r8_fail(
-        "host_methods",
+        "host_method_s4",
         m = m,
         name = t[["name"]]
       )

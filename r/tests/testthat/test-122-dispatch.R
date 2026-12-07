@@ -47,7 +47,7 @@ test_that("a generic dispatches on the arguments it names, through extends", {
     expect_identical(combine(C(c = 1), NULL), "C, any")
     # The second call of each hits the cache.
     expect_identical(combine(a2, b1), "A1, B1")
-    expect_error(combine(b, a), class = "r8_error_no_method")
+    expect_error(combine(b, a), class = "r8_error_method_missing")
     expect_identical(r8method(combine, A1, B1)(a1, b1), "A1, B1")
     expect_identical(r8method(combine, x = C)(1, 2), "C, any")
     expect_output(
@@ -73,7 +73,11 @@ test_that("an omitted or named position matches any value", {
     expect_identical(place(A2(a = 1, a1 = 2, a2 = 3), 0, C(c = 1)), "A1, C")
     expect_error(
       implement(place, at = A) <- function(x, at, z) NULL,
-      class = "r8_error_dispatch_names"
+      class = "r8_error_impl_argument_not_dispatched"
+    )
+    expect_error(
+      implement(place, z = A, z = C) <- function(x, at, z) NULL,
+      class = "r8_error_impl_argument_twice"
     )
     expect_error(
       implement(place, A, B, C) <- function(x, at, z) NULL,
@@ -122,10 +126,13 @@ test_that("r8next_impl() continues to the unique less specific method or the one
     implement(combine, A1, B1) <- function(x, y) r8next_impl(C, B1)
     expect_error(
       combine(a1, B1(b = 1, b1 = 2)),
-      class = "r8_error_trait_no_impl_for"
+      class = "r8_error_impl_missing"
     )
     implement(combine, A, B) <- function(x, y) r8next_impl()
-    expect_error(combine(A(a = 1), B(b = 1)), class = "r8_error_no_next_impl")
+    expect_error(
+      combine(A(a = 1), B(b = 1)),
+      class = "r8_error_next_impl_missing"
+    )
   })
 })
 
@@ -163,11 +170,11 @@ test_that("a trait's methods dispatch on several arguments, with one impl per tu
     }
     refused(
       impl(Pair, target = A, methods = list(join = function(x, y) 1)),
-      "impl_targets"
+      "impl_target_for_several"
     )
     refused(
       impl(Pair, targets = list(A, B), methods = list(join = function(x, y) 1)),
-      "impl_targets"
+      "impl_targets_invalid"
     )
     join <- Pair@join
     label <- Pair@label
@@ -207,19 +214,19 @@ test_that("dispatch arguments are checked at declaration", {
   declare_in("md6", {
     expect_error(
       generic("f", params(x, "..."), dispatch = c("x", "...")),
-      class = "r8_error_dispatch_unknown_arguments"
+      class = "r8_error_unknown_dispatch_argument"
     )
     expect_error(
       generic("f", params(x, y), dispatch = "z"),
-      class = "r8_error_dispatch_unknown_arguments"
+      class = "r8_error_unknown_dispatch_argument"
     )
     expect_error(
       generic("f", params(a, b, c, d), dispatch = c("a", "b", "c", "d")),
-      class = "r8_error_check_dispatch_dispatches_on_at"
+      class = "r8_error_dispatch_count"
     )
     expect_error(
       generic("lab<-", params(x, y, value), dispatch = c("x", "y")),
-      class = "r8_error_check_dispatch_replacement_generic"
+      class = "r8_error_replacement_generic_dispatch"
     )
     expect_error(
       new_trait(
@@ -228,7 +235,7 @@ test_that("dispatch arguments are checked at declaration", {
           merge = trait_method(params(x, y, "..."), dispatch = c("x", "y"))
         )
       ),
-      class = "r8_error_build_trait_method_method_s3_method"
+      class = "r8_error_s3_method_dispatch"
     )
     # A dispatched argument is forced; a missing one is R's own error.
     g <- generic("g", params(x, y), dispatch = c("x", "y"))

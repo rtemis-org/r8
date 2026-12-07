@@ -36,6 +36,7 @@ use super::compile::pointer_segment;
 use super::{Among, Fault, RuleError, Shape};
 use crate::ir::{Logic, Operator, build};
 use crate::metadata::ColumnKind;
+use crate::problem::name_series;
 
 /// The arguments of `each()`, in the order that its text writes them.
 const ARGUMENTS: [&str; 6] = [
@@ -319,7 +320,7 @@ fn expand_entry(
         Some(i) => columns_of
             .iter()
             .map(|c| {
-                replaced(entry.expr, &|call| {
+                replace_each(entry.expr, &|call| {
                     let d = distinct.iter().position(|d| d.call == call)?;
                     Some(if d == i {
                         (*c).to_string()
@@ -394,7 +395,7 @@ fn names_of(
             let listed = if each {
                 format!(
                     ", one for each selected column: {}",
-                    quoted_all(selected.iter().copied())
+                    name_series(selected.iter().copied(), "and")
                 )
             } else {
                 String::new()
@@ -472,7 +473,7 @@ fn names_of(
                 "reads",
                 "one column, or the columns of `each()`",
             )
-            .found(quoted_all(several.iter().map(String::as_str)))
+            .found(name_series(several.iter().map(String::as_str), "and"))
             .hint("name the entry"),
         ),
     }
@@ -519,7 +520,7 @@ fn each_calls<'l>(e: &'l Logic, path: String, out: &mut Vec<(&'l Logic, String)>
 }
 
 /// `e` with each `each()` call replaced by the column that `column` gives it.
-fn replaced(e: &Logic, column: &dyn Fn(&Logic) -> Option<String>) -> Logic {
+fn replace_each(e: &Logic, column: &dyn Fn(&Logic) -> Option<String>) -> Logic {
     match e {
         Logic::Call {
             op: Operator::Each, ..
@@ -530,9 +531,11 @@ fn replaced(e: &Logic, column: &dyn Fn(&Logic) -> Option<String>) -> Logic {
         Logic::Call { op, single, args } => Logic::Call {
             op: *op,
             single: *single,
-            args: args.iter().map(|a| replaced(a, column)).collect(),
+            args: args.iter().map(|a| replace_each(a, column)).collect(),
         },
-        Logic::Array(items) => Logic::Array(items.iter().map(|a| replaced(a, column)).collect()),
+        Logic::Array(items) => {
+            Logic::Array(items.iter().map(|a| replace_each(a, column)).collect())
+        }
         other => other.clone(),
     }
 }
@@ -563,7 +566,7 @@ fn selector(call: &Logic, path: &str) -> Result<Selector, Vec<RuleError>> {
                 "takes",
                 format!(
                     "pairs of an argument, one of {}, and its strings",
-                    quoted(ARGUMENTS)
+                    name_series(ARGUMENTS, "or")
                 ),
             )
             .found(found),
@@ -635,7 +638,7 @@ fn selector(call: &Logic, path: &str) -> Result<Selector, Vec<RuleError>> {
                                     Shape::Operand,
                                     "`base_type`",
                                     "is",
-                                    format!("one of {}", quoted(ColumnKind::BASE_TYPES)),
+                                    format!("one of {}", name_series(ColumnKind::BASE_TYPES, "or")),
                                 )
                                 .found(format!("\"{v}\""))
                                 .hint(hint),
@@ -815,7 +818,7 @@ fn resolve(
             format!(
                 "none, among columns of the base {} {}",
                 plural(present.len(), "type", "types"),
-                quoted_all(present.iter().copied())
+                name_series(present.iter().copied(), "and")
             )
         };
         return Err(vec![RuleError::new(
@@ -836,14 +839,14 @@ fn resolve(
 /// What the columns that the selection `s` takes satisfy, for the argument
 /// `why` that leaves one out: `of the base type `double``.
 fn satisfying(s: &Selector, why: LeftOut) -> String {
-    let strings = |v: &[String]| quoted(v.iter().map(String::as_str));
+    let strings = |v: &[String]| name_series(v.iter().map(String::as_str), "or");
     match why {
         LeftOut::BaseType => {
             let b = s.base_type.as_deref().unwrap_or_default();
             format!(
                 "of the base {} {}",
                 plural(b.len(), "type", "types"),
-                quoted(b.iter().copied())
+                name_series(b.iter().copied(), "or")
             )
         }
         LeftOut::StartsWith => format!(
@@ -862,36 +865,10 @@ fn satisfying(s: &Selector, why: LeftOut) -> String {
                 .iter()
                 .map(Regex::as_str)
                 .collect();
-            format!("whose names match {}", quoted(r))
+            format!("whose names match {}", name_series(r, "or"))
         }
         LeftOut::Exclude => "other than those it excludes".to_string(),
         LeftOut::Key => "other than the keys of a grouped call".to_string(),
-    }
-}
-
-/// Names in backticks, joined by commas and, before the last, `or`:
-/// `` `a`, `b`, or `c` ``.
-fn quoted<'a>(names: impl IntoIterator<Item = &'a str>) -> String {
-    listed(names, "or")
-}
-
-/// Names in backticks, joined by commas and, before the last, `and`:
-/// `` `a`, `b`, and `c` ``.
-fn quoted_all<'a>(names: impl IntoIterator<Item = &'a str>) -> String {
-    listed(names, "and")
-}
-
-fn listed<'a>(names: impl IntoIterator<Item = &'a str>, conjunction: &str) -> String {
-    let names: Vec<String> = names.into_iter().map(|n| format!("`{n}`")).collect();
-    match names.len() {
-        0 => String::new(),
-        1 => names[0].clone(),
-        2 => format!("{} {conjunction} {}", names[0], names[1]),
-        n => format!(
-            "{}, {conjunction} {}",
-            names[..n - 1].join(", "),
-            names[n - 1]
-        ),
     }
 }
 
@@ -1088,12 +1065,5 @@ mod tests {
             "{}",
             errors[0].message
         );
-    }
-
-    #[test]
-    fn lists_join_by_their_conjunction() {
-        assert_eq!(quoted(["a"]), "`a`");
-        assert_eq!(quoted(["a", "b"]), "`a` or `b`");
-        assert_eq!(quoted_all(["a", "b", "c"]), "`a`, `b`, and `c`");
     }
 }

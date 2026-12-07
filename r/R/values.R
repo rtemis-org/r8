@@ -99,8 +99,8 @@ require_current <- function(x) invisible(.Call(.r8_c_require, x))
 #' @param x The value.
 #' @param ... Not used.
 #' @param what Character: The value, as the message names it.
-#' @param key Character: The key of the error: `"other_abort_was"` for a value
-#'   that is read, and `"other_abort_was_dispatch"` for an argument of a
+#' @param key Character: The key of the error: `"declaration_changed"` for a value
+#'   that is read, and `"declaration_changed_dispatch"` for an argument of a
 #'   dispatched call.
 #'
 #' @return `NULL` for a value whose type is not registered; otherwise does not
@@ -108,7 +108,12 @@ require_current <- function(x) invisible(.Call(.r8_c_require, x))
 #'
 #' @keywords internal
 #' @noRd
-other_abort <- function(x, ..., what = "The value", key = "other_abort_was") {
+other_abort <- function(
+  x,
+  ...,
+  what = "The value",
+  key = "declaration_changed"
+) {
   other <- r8_value_other(x)
   if (!is.null(other)) {
     r8_fail(
@@ -182,7 +187,7 @@ r8update <- function(x, ..., verbosity = 1L) {
     .refuse_dots(...)
   }
   if (!is_value(x) && (!is.list(x) || inherits(x, "r8_value"))) {
-    value_required(x)
+    refuse_non_value(x)
   }
   mode <- .Call(
     .r8_c_enter,
@@ -195,7 +200,7 @@ r8update <- function(x, ..., verbosity = 1L) {
     FALSE # sort_names
   )
   on.exit(.Call(.r8_c_leave, mode), add = TRUE)
-  res <- r8_updated_value(x, verbosity >= 2L)
+  res <- r8_update_value(x, verbosity >= 2L)
   if (!is.null(res[["record"]])) {
     r8_raise(res[["record"]])
   }
@@ -213,7 +218,7 @@ r8update <- function(x, ..., verbosity = 1L) {
 } # /R8::r8update
 
 
-# %% value_required ----
+# %% refuse_non_value ----
 #' Signal that an argument is not an R8 value
 #'
 #' @param x The argument, `x` of the caller.
@@ -223,18 +228,18 @@ r8update <- function(x, ..., verbosity = 1L) {
 #'
 #' @keywords internal
 #' @noRd
-value_required <- function(x) {
+refuse_non_value <- function(x) {
   if (inherits(x, "r8_value")) {
     r8_fail("value_without_identity", received = x)
   }
   refuse_argument("x", x, "value")
-} # /R8::value_required
+} # /R8::refuse_non_value
 
 
 # %% refuse_argument ----
 #' Signal that a function does not take an argument of this kind of object
 #'
-#' The record, worded in the binding (`r8_argument_refused()`), names what the
+#' The record, worded in the binding (`r8_argument_refusal()`), names what the
 #' argument is, what the function takes, and, for a common mistake, the call that
 #' gives it; `r8_raise()` names the function of the user's call.
 #'
@@ -249,7 +254,7 @@ value_required <- function(x) {
 #' @keywords internal
 #' @noRd
 refuse_argument <- function(arg, x, expected) {
-  r8_raise(r8_argument_refused(arg, x, expected))
+  r8_raise(r8_argument_refusal(arg, x, expected))
 } # /R8::refuse_argument
 
 # %% argument_value ----
@@ -657,7 +662,7 @@ type_diagnostic_cause <- NULL
 type_diagnostic_problems <- NULL
 
 
-# %% .received ----
+# %% .received_json ----
 #' The description of an R object in a record
 #'
 #' For packages of R8's runtime: the line Received of an object as R8
@@ -669,13 +674,13 @@ type_diagnostic_problems <- NULL
 #'   `columns`, and `text` where they apply.
 #'
 #' @examples
-#' .received(iris)
+#' .received_json(iris)
 #'
 #' @keywords internal
 #' @export
-.received <- function(x) {
+.received_json <- function(x) {
   r8_received_json(x)
-} # /R8::.received
+} # /R8::.received_json
 
 
 # %% logic_at ----
@@ -979,7 +984,7 @@ constructor_body <- function(
       "if",
       quote(inherits(.r8_value_, "r8_problems")),
       call(
-        "construct_failed",
+        "handle_construct_problems",
         quote(.r8_value_),
         quote(environment()),
         quote(sys.function()),
@@ -996,7 +1001,7 @@ constructor_body <- function(
 } # /R8::constructor_body
 
 
-# %% construct_failed ----
+# %% handle_construct_problems ----
 #' Handle a construction that returned problems
 #'
 #' A type declared outside a package registers its own record, which its
@@ -1015,7 +1020,7 @@ constructor_body <- function(
 #'
 #' @keywords internal
 #' @noRd
-construct_failed <- function(res, env, fn, qname, variant) {
+handle_construct_problems <- function(res, env, fn, qname, variant) {
   if (
     identical(res[["errors"]][["code"]][1L], "type_unregistered") &&
       ensure_registered(fn)
@@ -1046,7 +1051,7 @@ construct_failed <- function(res, env, fn, qname, variant) {
     inputs = inputs,
     fun = if (!nzchar(variant)) qname
   )
-} # /R8::construct_failed
+} # /R8::handle_construct_problems
 
 
 # %% check_codec ----
@@ -1178,7 +1183,7 @@ new_dgc <- function(i, p, x, dim) {
   at <- match(i, attr(x, "names", exact = TRUE))
   unknown <- is.na(at)
   if (any(unknown)) {
-    unknown_field(x, i[unknown][[1L]])
+    unknown_field_abort(x, i[unknown][[1L]])
   }
   .Call(.r8_c_fields, x, at)
 } # /R8::[.r8_value
@@ -1216,7 +1221,7 @@ as.list.r8_value <- function(x, ...) {
 #' @export
 `[<-.r8_value` <- function(x, i, value) {
   if (missing(i)) {
-    fields_refused(x, NULL, value)
+    refuse_fields(x, NULL, value)
   }
   if (!is_value(x)) {
     r8_fail("value_without_identity", received = x)
@@ -1226,7 +1231,7 @@ as.list.r8_value <- function(x, ...) {
     r8_raise(res[["record"]])
   }
   if (!is_value(res)) {
-    fields_refused(x, i, value, res)
+    refuse_fields(x, i, value, res)
   }
   .Call(.r8_c_inform, 1L)
   res
@@ -1280,13 +1285,13 @@ not_by_name <- function(x, i, at, op, then = "") {
 field_get <- function(x, name) {
   # `names()` dispatches; the attribute does not.
   if (is.na(match(name, attr(x, "names", exact = TRUE)))) {
-    unknown_field(x, name)
+    unknown_field_abort(x, name)
   }
   NULL
 } # /R8::field_get
 
 
-# %% unknown_field ----
+# %% unknown_field_abort ----
 #' Signal that a value has no field of a name
 #'
 #' @param x An R8 value.
@@ -1296,7 +1301,7 @@ field_get <- function(x, name) {
 #'
 #' @keywords internal
 #' @noRd
-unknown_field <- function(x, name) {
+unknown_field_abort <- function(x, name) {
   variant <- value_variant(x)
   fields <- attr(x, "names", exact = TRUE)
   if (inherits(x, "r8_table")) {
@@ -1316,7 +1321,7 @@ unknown_field <- function(x, name) {
     fields = fields,
     received = name
   )
-} # /R8::unknown_field
+} # /R8::unknown_field_abort
 
 
 # %% field_set ----
@@ -1338,7 +1343,7 @@ field_set <- function(x, name, value, op = "$") {
   }
   res <- .Call(wrap__r8_set_field, x, name, value)
   if (is.null(res)) {
-    unknown_field(x, name)
+    unknown_field_abort(x, name)
   }
   if (inherits(res, "r8_refused")) {
     r8_raise(res[["record"]])
@@ -1361,7 +1366,7 @@ field_set <- function(x, name, value, op = "$") {
 } # /R8::field_set
 
 
-# %% fields_refused ----
+# %% refuse_fields ----
 #' Signal why an assignment of several fields is refused
 #'
 #' @param x An R8 value.
@@ -1374,7 +1379,7 @@ field_set <- function(x, name, value, op = "$") {
 #'
 #' @keywords internal
 #' @noRd
-fields_refused <- function(x, fields, values, res = NULL) {
+refuse_fields <- function(x, fields, values, res = NULL) {
   refuse <- function(key, ...) r8_fail(key, ...)
   if (!is.character(fields)) {
     argument_value(fields, "i", "field_names")
@@ -1384,7 +1389,7 @@ fields_refused <- function(x, fields, values, res = NULL) {
   if (
     any(unknown) && !(inherits(x, "r8_table") && inherits(res, "r8_problems"))
   ) {
-    unknown_field(x, fields[unknown][[1L]])
+    unknown_field_abort(x, fields[unknown][[1L]])
   }
   if (anyDuplicated(fields)) {
     refuse(
@@ -1418,7 +1423,7 @@ fields_refused <- function(x, fields, values, res = NULL) {
     column = if (inherits(x, "r8_table") && length(fields) == 1L) fields,
     column_of = value_type(x)
   )
-} # /R8::fields_refused
+} # /R8::refuse_fields
 
 
 # %% @.r8_value ----

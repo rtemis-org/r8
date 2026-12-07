@@ -2,7 +2,7 @@
 //!
 //! spec: R8/io#the-crate
 
-use rtemis_r8::message::{counted, duration};
+use rtemis_r8::message::{duration, pluralize};
 
 use crate::read::{ColumnSpec, Decision, Kind, Read, Refusal, Refused, Replacement, Scalar};
 use crate::stored::number_text;
@@ -37,8 +37,8 @@ pub fn table_read(
     let mut text = format!(
         "Read {label} as {}: {} x {}{time}.",
         value.unwrap_or("a raven"),
-        counted(rows, "row", "rows"),
-        counted(columns, "column", "columns")
+        pluralize(rows, "row", "rows"),
+        pluralize(columns, "column", "columns")
     );
     for line in inference {
         text.push_str("\n  ");
@@ -52,7 +52,7 @@ pub fn table_read(
 /// inference ([`inference_lines()`]): `x: 40 rows. integer: age; text: id.`
 pub fn types_set(label: &str, rows: u64, inference: &[String]) -> Option<String> {
     let (first, rest) = inference.split_first()?;
-    let mut text = format!("{label}: {}. {first}", counted(rows, "row", "rows"));
+    let mut text = format!("{label}: {}. {first}", pluralize(rows, "row", "rows"));
     for line in rest {
         text.push_str("\n  ");
         text.push_str(line);
@@ -100,7 +100,7 @@ pub fn inference_lines(header: &[String], read: &Read) -> Vec<String> {
                 "{} \"{}\" ({}) as {became}",
                 header[r.column],
                 r.text,
-                counted(r.cells, "cell", "cells")
+                pluralize(r.cells, "cell", "cells")
             )
         })
         .collect();
@@ -110,7 +110,7 @@ pub fn inference_lines(header: &[String], read: &Read) -> Vec<String> {
         if more > 0 {
             said.push_str(&format!(
                 "; and {}",
-                counted(more as u64, "other text", "other texts")
+                pluralize(more as u64, "other text", "other texts")
             ));
         }
         lines.push(format!("Read {said}."));
@@ -179,12 +179,8 @@ const SHOWN: usize = 10;
 
 /// A text in quotes, its characters escaped, and cut to 37 characters and `...`
 /// where it has more than 40.
-pub fn quoted(t: &str) -> String {
-    let cut: String = if t.chars().count() > 40 {
-        t.chars().take(37).chain("...".chars()).collect()
-    } else {
-        t.to_string()
-    };
+pub fn quote(t: &str) -> String {
+    let cut = rtemis_r8::message::cut_text(t, 40);
     let mut out = String::from("\"");
     for c in cut.chars() {
         match c {
@@ -202,7 +198,7 @@ pub fn quoted(t: &str) -> String {
 }
 
 /// The texts padded with spaces to the width of the widest.
-fn padded(texts: &[String]) -> Vec<String> {
+fn pad_to_widest(texts: &[String]) -> Vec<String> {
     let width = texts.iter().map(|t| t.chars().count()).max().unwrap_or(0);
     texts
         .iter()
@@ -278,11 +274,11 @@ pub struct ColumnRow {
 /// The lines of the texts that do not read: column, text, cells, and first row.
 fn unread_lines(unread: &[UnreadRow]) -> Vec<String> {
     let shown = &unread[..unread.len().min(SHOWN)];
-    let columns = padded(&shown.iter().map(|u| u.column.clone()).collect::<Vec<_>>());
-    let texts = padded(
+    let columns = pad_to_widest(&shown.iter().map(|u| u.column.clone()).collect::<Vec<_>>());
+    let texts = pad_to_widest(
         &shown
             .iter()
-            .map(|u| u.text.as_deref().map_or("other texts".to_string(), quoted))
+            .map(|u| u.text.as_deref().map_or("other texts".to_string(), quote))
             .collect::<Vec<_>>(),
     );
     let mut out: Vec<String> = shown
@@ -291,15 +287,15 @@ fn unread_lines(unread: &[UnreadRow]) -> Vec<String> {
         .map(|(u, (c, t))| {
             format!(
                 "  {c}  {t}  {}, first in row {}",
-                counted(u.cells, "cell", "cells"),
-                rtemis_r8::message::grouped(u.first_row)
+                pluralize(u.cells, "cell", "cells"),
+                rtemis_r8::message::group_digits(u.first_row)
             )
         })
         .collect();
     if unread.len() > SHOWN {
         out.push(format!(
             "  and {}",
-            counted((unread.len() - SHOWN) as u64, "other text", "other texts")
+            pluralize((unread.len() - SHOWN) as u64, "other text", "other texts")
         ));
     }
     out
@@ -321,8 +317,8 @@ pub fn unread_error(
     let mut lines = vec![format!(
         "`{label}` does not read{}: {} of {}",
         type_name.map_or(String::new(), |t| format!(" as `{t}`")),
-        counted(cells, "cell", "cells"),
-        counted(rows, "row", "rows")
+        pluralize(cells, "cell", "cells"),
+        pluralize(rows, "row", "rows")
     )];
     lines.extend(unread_lines(unread));
     let has = |form: &str| unread.iter().any(|u| u.form.as_deref() == Some(form));
@@ -376,7 +372,7 @@ pub fn unread_error(
     let limits: Vec<crate::text::Side> = by
         .iter()
         .flat_map(|(_, texts)| texts.iter())
-        .filter_map(|t| crate::text::limit(crate::text::trimmed(t)).map(|(side, _)| side))
+        .filter_map(|t| crate::text::limit(crate::text::trim(t)).map(|(side, _)| side))
         .collect();
     let mut sides = Vec::new();
     if limits.contains(&crate::text::Side::Below) {
@@ -400,11 +396,16 @@ pub fn lines_error(label: &str, width: usize, lines: &[(u64, usize)], other: u64
     let shown: Vec<String> = lines
         .iter()
         .take(3)
-        .map(|(line, cells)| format!("line {} has {cells}", rtemis_r8::message::grouped(*line)))
+        .map(|(line, cells)| {
+            format!(
+                "line {} has {cells}",
+                rtemis_r8::message::group_digits(*line)
+            )
+        })
         .collect();
     format!(
         "`{label}` has {} with another number of cells than the {width} of the header: {}{}.",
-        counted(other, "line", "lines"),
+        pluralize(other, "line", "lines"),
         shown.join(", "),
         if other > shown.len() as u64 {
             ", ..."
@@ -418,23 +419,23 @@ pub fn lines_error(label: &str, width: usize, lines: &[(u64, usize)], other: u64
 /// and the reason.
 fn replaced_lines(replaced: &[ReplacedRow]) -> Vec<String> {
     let shown = &replaced[..replaced.len().min(SHOWN)];
-    let columns = padded(&shown.iter().map(|r| r.column.clone()).collect::<Vec<_>>());
-    let became = padded(
+    let columns = pad_to_widest(&shown.iter().map(|r| r.column.clone()).collect::<Vec<_>>());
+    let became = pad_to_widest(
         &shown
             .iter()
             .map(|r| {
                 format!(
                     "{} as {}",
-                    quoted(&r.text),
+                    quote(&r.text),
                     r.value.as_deref().unwrap_or("missing")
                 )
             })
             .collect::<Vec<_>>(),
     );
-    let cells = padded(
+    let cells = pad_to_widest(
         &shown
             .iter()
-            .map(|r| counted(r.cells, "cell", "cells"))
+            .map(|r| pluralize(r.cells, "cell", "cells"))
             .collect::<Vec<_>>(),
     );
     let mut out: Vec<String> = shown
@@ -445,7 +446,7 @@ fn replaced_lines(replaced: &[ReplacedRow]) -> Vec<String> {
     if replaced.len() > SHOWN {
         out.push(format!(
             "  and {}",
-            counted((replaced.len() - SHOWN) as u64, "other text", "other texts")
+            pluralize((replaced.len() - SHOWN) as u64, "other text", "other texts")
         ));
     }
     out
@@ -465,7 +466,7 @@ pub fn file_report(
     if other_lines > 0 {
         out.push(format!(
             "{} with another number of cells than the header {} left out ($lines)",
-            counted(other_lines, "line", "lines"),
+            pluralize(other_lines, "line", "lines"),
             if other_lines == 1 { "is" } else { "are" }
         ));
     }
@@ -479,13 +480,13 @@ pub fn file_report(
         .collect();
     if inferred.iter().any(|c| c.type_basis != "kept") {
         out.push("Inferred columns ($columns)".to_string());
-        let names = padded(
+        let names = pad_to_widest(
             &inferred
                 .iter()
                 .map(|c| c.column.clone())
                 .collect::<Vec<_>>(),
         );
-        let kinds = padded(&inferred.iter().map(|c| c.kind.clone()).collect::<Vec<_>>());
+        let kinds = pad_to_widest(&inferred.iter().map(|c| c.kind.clone()).collect::<Vec<_>>());
         for (i, c) in inferred.iter().enumerate() {
             out.push(format!("  {}  {}  {}", names[i], kinds[i], c.type_basis));
         }
@@ -501,11 +502,11 @@ pub fn file_report(
     }
     if !recoded.is_empty() {
         out.push("Texts that read as given values ($recoded)".to_string());
-        let columns = padded(&recoded.iter().map(|r| r.column.clone()).collect::<Vec<_>>());
-        let became = padded(
+        let columns = pad_to_widest(&recoded.iter().map(|r| r.column.clone()).collect::<Vec<_>>());
+        let became = pad_to_widest(
             &recoded
                 .iter()
-                .map(|r| format!("{} as {}", quoted(&r.text), r.value))
+                .map(|r| format!("{} as {}", quote(&r.text), r.value))
                 .collect::<Vec<_>>(),
         );
         for (i, r) in recoded.iter().enumerate() {
@@ -513,7 +514,7 @@ pub fn file_report(
                 "  {}  {}  {}",
                 columns[i],
                 became[i],
-                counted(r.cells, "cell", "cells")
+                pluralize(r.cells, "cell", "cells")
             ));
         }
     }
@@ -532,8 +533,8 @@ pub fn inference_report(
 ) -> Vec<String> {
     let mut out = vec![format!(
         "<R8io::InferenceReport> {}, {}",
-        counted(rows, "row", "rows"),
-        counted(columns.len() as u64, "column", "columns")
+        pluralize(rows, "row", "rows"),
+        pluralize(columns.len() as u64, "column", "columns")
     )];
     let mut table: Vec<[String; 6]> = vec![[
         "column".to_string(),
@@ -548,9 +549,9 @@ pub fn inference_report(
             c.column.clone(),
             c.kind.clone(),
             c.type_basis.clone(),
-            rtemis_r8::message::grouped(c.missing),
+            rtemis_r8::message::group_digits(c.missing),
             c.fits.map_or("-".to_string(), |f| format!("{f:.2}")),
-            rtemis_r8::message::grouped(c.distinct),
+            rtemis_r8::message::group_digits(c.distinct),
         ]);
     }
     let widths: Vec<usize> = (0..6)
@@ -618,7 +619,7 @@ pub fn refusal(header: &[String], specs: &[ColumnSpec], r: &Refusal) -> String {
         return nowhere();
     };
     let h = &header[k];
-    let text = |i: usize| quoted(&specs[k].recode[i].0);
+    let text = |i: usize| quote(&specs[k].recode[i].0);
     let decided = r.decision.as_ref().map(decision_text);
     match (r.why, decided) {
         (Refused::Inferred(_), None) => format!(
@@ -671,7 +672,7 @@ pub fn descriptor_stays(file: &str, descriptor: &str) -> String {
 pub fn recode_of_another_type(text: &str, column: &str) -> String {
     format!(
         "`recode_in` gives a value of another type for {} of `{column}`",
-        quoted(text)
+        quote(text)
     )
 }
 
@@ -679,12 +680,13 @@ pub fn recode_of_another_type(text: &str, column: &str) -> String {
 /// twice, a name that is no column of `header`, a column whose column of original
 /// texts ([`crate::text_column_name()`]) is in `header` already, and a closed type,
 /// which holds no column that it does not declare.
-pub fn keep_text_refused(header: &[String], keep: &[String], open: bool) -> Option<String> {
-    keep.iter().enumerate().find_map(|(i, k)| {
+pub fn keep_text_refusal(header: &[String], keep: &[String], open: bool) -> Option<String> {
+    if let Some(k) = rtemis_r8::tree::first_repeated(keep.iter()) {
+        return Some(format!("`keep_text_in` names `{k}` twice"));
+    }
+    keep.iter().find_map(|k| {
         let t = crate::text_column_name(k);
-        if keep[..i].contains(k) {
-            Some(format!("`keep_text_in` names `{k}` twice"))
-        } else if !header.contains(k) {
+        if !header.contains(k) {
             Some(format!(
                 "`keep_text_in` names `{k}`, which is not a column of the file"
             ))

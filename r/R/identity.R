@@ -31,7 +31,7 @@
 #' @export
 r8hash <- function(x) {
   if (!is_value(x)) {
-    value_required(x)
+    refuse_non_value(x)
   }
   res <- r8_value_hash(x, threads_of(NULL))
   if (is.list(res)) {
@@ -71,10 +71,11 @@ r8equal <- function(x, y) {
   res <- r8_values_equal(x, y)
   if (is.list(res)) {
     if (!is.null(res[["stale"]])) {
-      stale_abort(value_type(x), res[["stale"]], "stale_abort_value")
+      stale_abort(value_type(x), res[["stale"]])
     }
     r8_fail(
-      "r8equal_value_that_is",
+      "declaration_changed",
+      what = "A value that is compared",
       message = res[["message"]]
     )
   }
@@ -129,7 +130,7 @@ Ops.r8_value <- function(e1, e2) {
   if (op %in% c("<", "<=", ">", ">=")) {
     if (!identical(value_type(e1), value_type(e2))) {
       r8_fail(
-        "ops_r8_value_compares_two_values",
+        "comparison_types_differ",
         op = op
       )
     }
@@ -145,7 +146,7 @@ Ops.r8_value <- function(e1, e2) {
       ">=" = o >= 0
     ))
   }
-  r8_fail("ops_r8_value_not_defined_for", op = op)
+  r8_fail("operator_of_value", op = op)
 } # /R8::Ops.r8_value
 
 
@@ -170,7 +171,7 @@ Ops.r8_value <- function(e1, e2) {
 #' @export
 r8size <- function(x) {
   if (!is_value(x)) {
-    value_required(x)
+    refuse_non_value(x)
   }
   parts <- r8_rust_stored_parts(x)
   if (is.null(parts)) {

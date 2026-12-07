@@ -294,7 +294,7 @@ impl Fault {
 
     /// Whether the fault is a name that is no column of the table, which the
     /// host may hold as a variable of its own.
-    pub fn unknown_column(&self) -> Option<&str> {
+    pub fn is_unknown_column(&self) -> Option<&str> {
         match self {
             Fault::Unknown {
                 name,

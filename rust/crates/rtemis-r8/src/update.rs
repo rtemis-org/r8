@@ -113,7 +113,7 @@ pub fn read_declaration_record(
             return Err(DeclarationRecordError::Twice(q));
         }
     }
-    if crate::canonical::reached(std::slice::from_ref(ty), &out) != n {
+    if crate::canonical::reachable_count(std::slice::from_ref(ty), &out) != n {
         return Err(DeclarationRecordError::Unreached(ty.to_string()));
     }
     if crate::canonical::declaration_hash(ty, &out) != hash {
@@ -135,7 +135,7 @@ pub fn changes(
         seen: HashSet::new(),
         out: Vec::new(),
     };
-    c.named(ty);
+    c.named_type(ty);
     c.out
 }
 
@@ -202,7 +202,7 @@ impl Comparison<'_> {
     }
 
     /// Compares the named type `q`, once.
-    fn named(&mut self, q: &QualifiedName) {
+    fn named_type(&mut self, q: &QualifiedName) {
         if !self.seen.insert(q.clone()) {
             return;
         }
@@ -325,7 +325,7 @@ impl Comparison<'_> {
                     self.fields(of, &at, &[], fields, None);
                 }
                 (VariantKind::Newtype { of: w }, VariantKind::Newtype { of: i }) if w == i => {
-                    self.named(w);
+                    self.named_type(w);
                 }
                 _ => self.report(
                     "type_changed",
@@ -531,7 +531,7 @@ impl Comparison<'_> {
             | (T::Named { name: w }, T::Named { name: i })
                 if w == i =>
             {
-                self.named(w);
+                self.named_type(w);
                 None
             }
             (w, i) if w == i => None,

@@ -15,7 +15,7 @@
 //! that the calls of a loop signal one condition. A call whose changes the
 //! command has printed, while no handler that may take its message is
 //! established, is counted by the C routine without R code
-//! (`r8_conversion_repeated()`, `r8_conversion_count()`, and
+//! (`r8_conversion_is_repeated()`, `r8_conversion_count()`, and
 //! `count_unheard()` in `view.c`): no handler would see its signal.
 //!
 //! The rules that a result leaves (`note_rules()`) and the calls of typed
@@ -26,7 +26,7 @@
 //! add while it runs (`r8_conversion_enter()`): `verbosity = 0` adds none, so
 //! that no message is signaled or counted, and a function whose purpose is
 //! conversion and that names its target type adds only the changes that a
-//! permission argument asked for (`Change::permitted()`), since the type
+//! permission argument asked for (`Change::is_permitted()`), since the type
 //! determines the others. The message lists each change at a verbosity of 2
 //! and above, and groups the changes by kind below it.
 //!
@@ -79,7 +79,7 @@ struct Messages {
 
 impl Messages {
     /// Whether the command has printed no message of R8.
-    fn printed_none(&self) -> bool {
+    fn has_printed_none(&self) -> bool {
         self.throttle.is_empty()
             && self.rules_printed.is_empty()
             && self.rules_counted.is_empty()
@@ -142,7 +142,7 @@ fn same(a: &Robj, b: &Robj) -> bool {
 pub(crate) fn note(subject: Subject, mut changes: Vec<Change>) {
     match MODE.with(Cell::get) {
         SILENT => return,
-        EXPLICIT => changes.retain(Change::permitted),
+        EXPLICIT => changes.retain(Change::is_permitted),
         _ => {}
     }
     if !changes.is_empty() {
@@ -224,11 +224,11 @@ pub extern "C" fn r8_conversion_leave(state: c_int) {
 
 /// The subject of the values given to a type: `` `demo::Visit` ``, and a
 /// variant as R8's messages write it, `` `demo::Shape@Circle` ``.
-pub(crate) fn given_to_type(type_name: &str, variant: &str) -> Subject {
+pub(crate) fn given_values_of_type(type_name: &str, variant: &str) -> Subject {
     if variant.is_empty() {
-        Subject::given(format!("`{type_name}`"))
+        Subject::given_values(format!("`{type_name}`"))
     } else {
-        Subject::given(format!("`{type_name}@{variant}`"))
+        Subject::given_values(format!("`{type_name}@{variant}`"))
     }
 }
 
@@ -273,14 +273,14 @@ pub extern "C" fn r8_conversion_pending() -> c_int {
 /// R's current command, so that a call that no handler hears is counted
 /// (`r8_conversion_count()`).
 #[unsafe(no_mangle)]
-pub extern "C" fn r8_conversion_repeated() -> c_int {
+pub extern "C" fn r8_conversion_is_repeated() -> c_int {
     // A call that noted rules raises its message by R, which counts it.
     if HELD.with(Cell::get) > 0 || rules_pending() {
         return 0;
     }
     PENDING.with(|p| {
         let p = p.borrow();
-        let repeated = !p.is_empty() && MESSAGES.with(|m| m.borrow().throttle.printed(&p));
+        let repeated = !p.is_empty() && MESSAGES.with(|m| m.borrow().throttle.has_printed(&p));
         c_int::from(repeated)
     })
 }
@@ -296,7 +296,7 @@ pub extern "C" fn r8_conversion_clear() {
 
 /// Counts the call's changes, which it clears, in the throttle of R's
 /// current command, for a call whose changes the command has printed
-/// (`r8_conversion_repeated()`) and whose message no handler hears.
+/// (`r8_conversion_is_repeated()`) and whose message no handler hears.
 #[unsafe(no_mangle)]
 pub extern "C" fn r8_conversion_count() {
     let c = PENDING.with(|p| std::mem::take(&mut *p.borrow_mut()));
@@ -386,10 +386,10 @@ fn r8_conversion_keep(cond: Robj) {
 /// @keywords internal
 /// @noRd
 #[extendr]
-fn r8_conversion_unhandled(cond: Robj) -> i32 {
+fn r8_conversion_throttle(cond: Robj) -> i32 {
     MESSAGES.with(|m| {
         let m = &mut *m.borrow_mut();
-        let first = m.printed_none();
+        let first = m.has_printed_none();
         match m.kept.iter().find(|(_, _, k)| same(k, &cond)) {
             Some((c, _, _)) => match m.throttle.print(c) {
                 false => 0,
@@ -453,7 +453,7 @@ fn r8_rules_take() -> Robj {
 }
 
 /// Whether R prints the message of the rules that a call of `fun` left,
-/// which no handler took, as `r8_conversion_unhandled()` answers: 0 when the
+/// which no handler took, as `r8_conversion_throttle()` answers: 0 when the
 /// command has printed a message of the rules of `fun`, and counts the call;
 /// 1 when it prints; 2 when it prints the command's first message.
 ///
@@ -462,10 +462,10 @@ fn r8_rules_take() -> Robj {
 /// @keywords internal
 /// @noRd
 #[extendr]
-fn r8_rules_unhandled(fun: &str) -> i32 {
+fn r8_rules_throttle(fun: &str) -> i32 {
     MESSAGES.with(|m| {
         let m = &mut *m.borrow_mut();
-        let first = m.printed_none();
+        let first = m.has_printed_none();
         if m.rules_printed.iter().any(|f| f == fun) {
             match m.rules_counted.iter_mut().find(|(f, _)| f == fun) {
                 Some((_, n)) => *n += 1,
@@ -520,7 +520,7 @@ fn r8_host_calls_take() -> Robj {
 
 /// Whether R prints the message of the calls of bodies in R that a call of
 /// the table function `fun` made, which no handler took, as
-/// `r8_rules_unhandled()` answers: 0 when the command has printed a message
+/// `r8_rules_throttle()` answers: 0 when the command has printed a message
 /// of the calls of `fun`, and counts the call; 1 when it prints; 2 when it
 /// prints the command's first message.
 ///
@@ -529,10 +529,10 @@ fn r8_host_calls_take() -> Robj {
 /// @keywords internal
 /// @noRd
 #[extendr]
-fn r8_host_calls_unhandled(fun: &str) -> i32 {
+fn r8_host_calls_throttle(fun: &str) -> i32 {
     MESSAGES.with(|m| {
         let m = &mut *m.borrow_mut();
-        let first = m.printed_none();
+        let first = m.has_printed_none();
         if m.host_printed.iter().any(|f| f == fun) {
             match m.host_counted.iter_mut().find(|(f, _)| f == fun) {
                 Some((_, n)) => *n += 1,
@@ -613,13 +613,13 @@ extendr_module! {
     fn r8_conversion_classes;
     fn r8_conversion_take;
     fn r8_conversion_keep;
-    fn r8_conversion_unhandled;
+    fn r8_conversion_throttle;
     fn r8_conversion_end;
     fn r8_conversion_drop;
     fn r8_rules_take;
-    fn r8_rules_unhandled;
+    fn r8_rules_throttle;
     fn r8_rules_end;
     fn r8_host_calls_take;
-    fn r8_host_calls_unhandled;
+    fn r8_host_calls_throttle;
     fn r8_host_calls_end;
 }

@@ -74,7 +74,7 @@ r8document_rust <- function(..., path = ".", check = FALSE) {
   }
   if (isNamespaceLoaded(pkg)) {
     r8_fail(
-      "r8document_rust_r8document_rust_runs",
+      "package_loaded",
       pkg = pkg
     )
   }
@@ -82,7 +82,7 @@ r8document_rust <- function(..., path = ".", check = FALSE) {
     so <- file.path(path, "src", paste0(pkg, .Platform[["dynlib.ext"]]))
     if (!file.exists(so)) {
       r8_fail(
-        "r8document_rust_shared_object",
+        "shared_object_missing",
         so = so,
         pkg = pkg
       )
@@ -98,7 +98,7 @@ r8document_rust <- function(..., path = ".", check = FALSE) {
   )
   if (is.null(ptr)) {
     r8_fail(
-      "r8document_rust_package",
+      "exports_unregistered",
       pkg = pkg
     )
   }
@@ -141,7 +141,7 @@ r8document_rust <- function(..., path = ".", check = FALSE) {
   if (check) {
     if (!current) {
       r8_fail(
-        "r8document_rust_differs_from_declarations",
+        "generated_file_stale",
         file = file,
         pkg = pkg
       )
@@ -204,7 +204,7 @@ foreign_refs <- function(doc, path) {
     ns <- sub("::.*", "", q)
     owner <- r8_namespace_owner(ns)
     if (!nzchar(owner) || !owner %in% deps) {
-      r8_fail("foreign_refs", q = q, ns = ns)
+      r8_fail("namespace_not_imported", q = q, ns = ns)
     }
     # A generic of one method is a trait without an object of its own.
     values <- lapply(
@@ -225,7 +225,7 @@ foreign_refs <- function(doc, path) {
     }
     if (length(binding) == 0L) {
       r8_fail(
-        "foreign_refs_package",
+        "import_object_missing",
         owner = owner,
         ns = ns,
         q = q
@@ -464,7 +464,7 @@ check_renderable <- function(x, members, what) {
   )]
   if (length(present) > 0L) {
     r8_fail(
-      "declares_untaken",
+      "members_not_renderable",
       what = what,
       present = present
     )
@@ -639,7 +639,7 @@ render_enum <- function(t, ns, rust_stored = FALSE) {
           # the document's namespace only.
           if (!startsWith(v[["of"]], paste0(ns, "::"))) {
             r8_fail(
-              "render_enum_variant",
+              "variant_struct_foreign",
               name = v[["name"]],
               qname = qname,
               of = v[["of"]]
@@ -1302,7 +1302,7 @@ render_type <- function(t, ns) {
     ),
     table_of = call("type_table", arg("of", type_ref(t[["of"]], ns))),
     r8_fail(
-      "render_type_field_type",
+      "field_type_not_renderable",
       kind = kind
     )
   )
@@ -1336,7 +1336,7 @@ type_ref <- function(qname, ns) {
   if (startsWith(qname, prefix)) {
     return(backtick(substring(qname, nchar(prefix) + 1L)))
   }
-  r8_fail("type_ref", qname = qname)
+  r8_fail("namespace_not_imported", q = qname, ns = sub("::[^:]*$", "", qname))
 } # /R8::type_ref
 
 

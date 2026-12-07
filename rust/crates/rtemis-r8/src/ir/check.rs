@@ -243,7 +243,7 @@ impl Checker<'_> {
     }
 
     /// Reports a cycle among computed fields, which no order can resolve.
-    fn computed_cycles(&mut self, fields: &[FieldDef], path: &str) {
+    fn report_computed_cycles(&mut self, fields: &[FieldDef], path: &str) {
         let computed: Vec<(usize, Vec<String>)> = fields
             .iter()
             .enumerate()
@@ -297,7 +297,7 @@ impl Checker<'_> {
     /// Checks fields at `at`: the fields of a struct or a struct variant admit
     /// a fill policy.
     fn fields(&mut self, fields: &[FieldDef], path: &str, at: FieldsAt) {
-        self.computed_cycles(fields, path);
+        self.report_computed_cycles(fields, path);
         self.unique(
             fields
                 .iter()
@@ -733,7 +733,7 @@ impl Checker<'_> {
         self.columns_of(&m.params, path);
         self.positional(&m.params, m.positional, path);
         if let Some(k) = m.positional {
-            for i in m.dispatched().into_iter().filter(|&i| i >= k) {
+            for i in m.dispatch_positions().into_iter().filter(|&i| i >= k) {
                 self.report(
                     "dispatch_keyword",
                     &format!("{path}/params/{i}"),
@@ -758,7 +758,7 @@ impl Checker<'_> {
                 ),
             );
         }
-        if m.dispatched().is_empty() {
+        if m.dispatch_positions().is_empty() {
             self.report(
                 "dispatch_none",
                 &format!("{path}/params"),
@@ -768,7 +768,7 @@ impl Checker<'_> {
                 ),
             );
         }
-        for i in m.dispatched() {
+        for i in m.dispatch_positions() {
             if m.params[i].ty().is_some_and(|t| !is_nominal(t)) {
                 self.report(
                     "dispatch_param_type",
@@ -787,7 +787,7 @@ impl Checker<'_> {
                 format!("replacement method `{}` takes `value` as its last parameter, as R passes it by that name", m.name),
             );
         }
-        if m.name.is_replacement() && m.dispatched().len() > 1 {
+        if m.name.is_replacement() && m.dispatch_positions().len() > 1 {
             self.report(
                 "dispatch_replacement",
                 &format!("{path}/params"),
@@ -1311,7 +1311,7 @@ impl Checker<'_> {
         }
         let arity = t.dispatch_arity();
         for (i, m) in t.methods.iter().enumerate() {
-            let n = m.dispatched().len();
+            let n = m.dispatch_positions().len();
             if n != 0 && n != arity {
                 self.report(
                     "dispatch_arity",

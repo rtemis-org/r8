@@ -95,7 +95,7 @@ pub trait R8: Encode {
     /// [`to_document_in`](R8::to_document_in) checks them on each call, for
     /// writing and reading many documents: the check compares a declaration
     /// hash per type, which costs more than a small document's write.
-    fn checked_in(types: &dyn TypeLookup) -> Result<Checked<'_, Self>, Vec<ValueError>>
+    fn check_in(types: &dyn TypeLookup) -> Result<Checked<'_, Self>, Vec<ValueError>>
     where
         Self: Sized,
     {
@@ -110,7 +110,7 @@ pub trait R8: Encode {
 }
 
 /// Declarations that hold a type `T` and each named type it reaches as `T`
-/// declares them ([`R8::checked_in`]); the borrow keeps them unchanged while
+/// declares them ([`R8::check_in`]); the borrow keeps them unchanged while
 /// the handle lives, so it keeps their declaration hashes and compiled rules
 /// between documents.
 pub struct Checked<'a, T> {
@@ -136,8 +136,12 @@ impl<T: R8> Checked<'_, T> {
         let mut v = value.encode().map_err(|e| vec![encode_error(e)])?;
         let name = T::qualified_name();
         crate::open::name_tags(&mut v, &name, self.types);
-        let errors =
-            crate::validate::validate_cached(&v, &name, self.types, &mut self.rules.borrow_mut());
+        let errors = crate::validate::validate_with_cache(
+            &v,
+            &name,
+            self.types,
+            &mut self.rules.borrow_mut(),
+        );
         if !errors.is_empty() {
             return Err(errors);
         }
@@ -294,11 +298,11 @@ let range: &Range = w.upcast();
 assert_eq!(range.hi, w.to_range().hi);
 
 // A function that keeps the type of its argument.
-fn shifted<T: RangeLike>(x: &T, by: f64) -> T {
+fn shift<T: RangeLike>(x: &T, by: f64) -> T {
     x.with_range(Range { lo: x.lo() + by, hi: x.hi() + by })
 }
 
-let w = shifted(&w, 1.0);
+let w = shift(&w, 1.0);
 assert_eq!((w.lo(), w.hi(), w.label.as_str()), (&1.0, &5.0, "w"));
 ```
 "##
@@ -420,7 +424,7 @@ struct RefusedByTheDerive;
 /// When the declaration cannot extend `P`, such as a field of a name that
 /// `P` holds; the message lists each problem.
 #[doc(hidden)]
-pub fn extended<P: Extensible>(mut child: StructDef, changes: &[InheritedChange]) -> TypeDef {
+pub fn extend<P: Extensible>(mut child: StructDef, changes: &[InheritedChange]) -> TypeDef {
     let parent = P::qualified_name();
     let TypeDef::Struct(def) = P::type_def() else {
         unreachable!("the derive implements `Extensible` for structs only");
@@ -860,7 +864,7 @@ pub fn register_def(set: &mut DocumentSet, name: &str, def: impl FnOnce() -> Typ
 
 /// The named field type of a derived type.
 #[doc(hidden)]
-pub fn named(name: &str) -> FieldType {
+pub fn named_type(name: &str) -> FieldType {
     FieldType::Named {
         name: QualifiedName::parse(name).expect("the derive checks the name"),
     }

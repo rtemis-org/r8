@@ -79,6 +79,28 @@ mod read;
 mod walk;
 mod write;
 
+/// A walk of a value whose nesting [`crate::validate::MAX_NESTING`] bounds: the
+/// reader of cells (`walk.rs`) and the writer of a value (`write.rs`), each
+/// with its own refusal of a value that nests deeper.
+trait Nest: Sized {
+    /// The levels of nesting above the current value.
+    fn depth(&mut self) -> &mut u32;
+
+    /// The refusal of a value that nests deeper than the bound.
+    fn too_deep(&self) -> R8dError;
+
+    /// Runs `f` one level of nesting deeper.
+    fn nest<T>(&mut self, f: impl FnOnce(&mut Self) -> Result<T, R8dError>) -> Result<T, R8dError> {
+        if *self.depth() == crate::validate::MAX_NESTING {
+            return Err(self.too_deep());
+        }
+        *self.depth() += 1;
+        let out = f(self);
+        *self.depth() -= 1;
+        out
+    }
+}
+
 pub use descriptor::{
     ColumnBuffer, DESCRIPTOR_MAGIC, Described, Descriptor, Differ, Found, KEY_LIMIT, LARGE_KEY,
     Note, describe, key_message, read_without_descriptor, type_text,
@@ -251,7 +273,7 @@ impl R8dError {
 
     /// The refusal `self` with the descriptor that it names, as the host
     /// names it, where it is [`R8dError::Differs`].
-    pub fn described_by(self, descriptor: &str) -> R8dError {
+    pub fn with_descriptor(self, descriptor: &str) -> R8dError {
         match self {
             R8dError::Differs(_, differ) => R8dError::Differs(descriptor.to_string(), differ),
             other => other,
@@ -356,7 +378,7 @@ impl Form {
 
     /// Whether a vector of `kind` outside a table states its form: a date or
     /// a date-time, whose cells and zone the host's vector decides.
-    fn stated(kind: ColumnKind) -> bool {
+    fn states_form(kind: ColumnKind) -> bool {
         matches!(kind, ColumnKind::Date | ColumnKind::DateTime)
     }
 }
@@ -747,7 +769,7 @@ fn decode_footer(bytes: &[u8], footer_at: u64) -> Result<Contents, R8dError> {
     } = walk::check(&contents)?;
     let mut roots = vec![contents.type_name.clone()];
     roots.extend(concrete.iter().cloned());
-    if crate::canonical::reached(&roots, &contents.lookup) != contents.declarations.len() {
+    if crate::canonical::reachable_count(&roots, &contents.lookup) != contents.declarations.len() {
         return Err(footer_error(format!(
             "its declarations hold a type that neither `{}` nor a concrete type of its value reaches",
             contents.type_name
@@ -841,7 +863,7 @@ fn table_columns<C: ColumnDecl>(
     }
     if let Some(c) = declared
         .iter()
-        .find(|c| c.required() && !seen.contains(c.field().name.as_str()))
+        .find(|c| c.is_required() && !seen.contains(c.field().name.as_str()))
     {
         return Err(footer_error(format!(
             "{subject} lacks column `{}`, which {what} requires",
@@ -866,12 +888,12 @@ fn table_columns<C: ColumnDecl>(
     let mut out = Vec::with_capacity(columns.len());
     for (i, (name, form)) in columns.into_iter().enumerate() {
         let decl = declared.iter().find(|c| c.field().name.as_str() == name);
-        if decl.is_some() && metadata.stored(i).is_some() {
+        if decl.is_some() && metadata.stored_type(i).is_some() {
             return Err(footer_error(format!(
                 "the metadata of {subject} stores a type for column `{name}`, which {what} declares"
             )));
         }
-        let ty = match (metadata.stored(i), decl) {
+        let ty = match (metadata.stored_type(i), decl) {
             (Some(t), _) => t.clone(),
             (None, Some(c)) => c.field().ty.clone(),
             (None, None) => form.kind.default_type().ok_or_else(|| {
@@ -948,7 +970,7 @@ pub fn read_message(
     seconds: f64,
     declaration: Option<&str>,
 ) -> String {
-    use crate::message::{counted, duration, grouped};
+    use crate::message::{duration, group_digits, pluralize};
     let time = if seconds >= TIMED {
         format!(", in {}", duration(seconds))
     } else {
@@ -963,14 +985,14 @@ pub fn read_message(
             let columns = match of {
                 Some(of) if of != columns => format!(
                     "{} of {}",
-                    grouped(columns),
-                    counted(of, "column", "columns")
+                    group_digits(columns),
+                    pluralize(of, "column", "columns")
                 ),
-                _ => counted(columns, "column", "columns"),
+                _ => pluralize(columns, "column", "columns"),
             };
             format!(
                 "Read {label} as {what}: {} x {columns}{time}.",
-                counted(rows, "row", "rows"),
+                pluralize(rows, "row", "rows"),
             )
         }
         None if time.is_empty() => format!("Read {label} as {what}."),

@@ -19,7 +19,7 @@
 //! spec: R8/raven#summaries
 
 use super::{Diagnostic, Kind, Severity, Suggestion};
-use crate::message::counted;
+use crate::message::pluralize;
 use crate::problem::Syntax;
 
 /// The calls of one typed function whose body is in the host's language.
@@ -40,9 +40,9 @@ impl HostBody {
     fn sizes(&self) -> String {
         format!(
             "{}, over {} and {}",
-            counted(self.calls, "call", "calls"),
-            counted(self.groups, "group", "groups"),
-            counted(self.columns, "column", "columns")
+            pluralize(self.calls, "call", "calls"),
+            pluralize(self.groups, "group", "groups"),
+            pluralize(self.columns, "column", "columns")
         )
     }
 }
@@ -117,7 +117,7 @@ impl HostCalls {
 /// ```
 pub fn repeated(calls: &[(String, u64)], host: &str, s: &dyn Syntax) -> Option<Diagnostic> {
     let total: u64 = calls.iter().map(|(_, n)| n).sum();
-    let further = |n: u64| counted(n, "further call", "further calls");
+    let further = |n: u64| pluralize(n, "further call", "further calls");
     let function = |f: &str| format!("`{}`", s.call(&super::call::call(f, &[])));
     match calls {
         [] => None,

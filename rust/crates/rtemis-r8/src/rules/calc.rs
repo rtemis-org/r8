@@ -1229,7 +1229,7 @@ pub fn column_types<'a, A: Access<'a>>(
 /// Reads the table, checks the keys, and numbers the groups of the rows, then
 /// gives the columns that expressions read, the rows, and the groups to
 /// `then`.
-fn prepared<'a, A: Access<'a>, R>(
+fn with_row_scope<'a, A: Access<'a>, R>(
     table: A,
     def: &TableDef,
     by: &[&str],
@@ -1319,7 +1319,7 @@ fn prepared<'a, A: Access<'a>, R>(
 /// Every expression of a call compiled, before any is evaluated, and what
 /// each computes; `types` holds the column type that the call states for
 /// each expression, by position.
-fn compiled(
+fn compile_exprs(
     exprs: &[&Logic],
     types: &[Option<FieldType>],
     scope: &dyn RowScope,
@@ -1489,9 +1489,9 @@ pub fn compute_into<'a, A: Access<'a>>(
 ) -> Result<Outcome, NotComputed> {
     let entered = Instant::now();
     let mut timer: Option<Timer> = None;
-    let result = prepared(table, def, by, threads, |scope, rows, groups, begun| {
+    let result = with_row_scope(table, def, by, threads, |scope, rows, groups, begun| {
         let grouped = Instant::now();
-        let compiled_exprs = compiled(exprs, types, scope, lookup, summary)?;
+        let compiled_exprs = compile_exprs(exprs, types, scope, lookup, summary)?;
         let done_compiling = Instant::now();
         if let Some(t) = trace.as_deref() {
             let planned = Planned {
@@ -1501,7 +1501,7 @@ pub fn compute_into<'a, A: Access<'a>>(
                 kernel_threads: super::parallel::threads_for(rows, threads.max(1)),
             };
             let (mut plan, index) =
-                crate::plan::table_plan_indexed(&t.call, &planned, lookup, t.in_rust);
+                crate::plan::table_plan_and_index(&t.call, &planned, lookup, t.in_rust);
             plan.nodes[0].status = crate::plan::Status::Running;
             let mut tm = Timer {
                 plan,
@@ -1545,7 +1545,7 @@ pub fn compute_into<'a, A: Access<'a>>(
                         }
                     }
                 };
-                Eval::calling_timed(
+                Eval::with_functions(
                     &calc.rows,
                     table,
                     rows,
@@ -1614,7 +1614,7 @@ pub fn compute_into<'a, A: Access<'a>>(
                     // By ranges of rows on the call's threads, where the
                     // blocks read only numbers that the host holds as arrays.
                     let shared = (!summary && super::parallel::threads_for(n, threads) > 1)
-                        .then(|| eval.shared(e))
+                        .then(|| eval.as_shared(e))
                         .flatten();
                     let (seen, found) = match shared {
                         Some(shared) => doubles_on_threads(&shared, e, n, threads, buf),
@@ -1772,8 +1772,8 @@ pub fn plan<'a, A: Access<'a>>(
     summary: bool,
     threads: usize,
 ) -> Result<Planned, NotComputed> {
-    prepared(table, def, by, threads, |scope, rows, groups, _| {
-        let exprs = compiled(exprs, types, scope, lookup, summary)?;
+    with_row_scope(table, def, by, threads, |scope, rows, groups, _| {
+        let exprs = compile_exprs(exprs, types, scope, lookup, summary)?;
         Ok(Planned {
             rows,
             groups: groups.map(|g| g.count),
@@ -1797,8 +1797,8 @@ pub fn kinds<'a, A: Access<'a>>(
     lookup: &dyn TypeLookup,
     summary: bool,
 ) -> Result<Vec<(FieldType, Option<String>)>, NotComputed> {
-    prepared(table, def, &[], 1, |scope, _, _, _| {
-        Ok(compiled(exprs, types, scope, lookup, summary)?
+    with_row_scope(table, def, &[], 1, |scope, _, _, _| {
+        Ok(compile_exprs(exprs, types, scope, lookup, summary)?
             .iter()
             .enumerate()
             .map(|(at, (calc, _))| {

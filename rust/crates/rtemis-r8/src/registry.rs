@@ -14,9 +14,9 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use crate::ir::{
-    DeclError, FieldType, FunctionDef, ImplDef, TraitDef, TypeDef, check_default_cycles,
-    check_defaults, check_document_records, check_extends, check_function, check_tags, check_trait,
-    check_type, trait_defaults,
+    DeclError, FunctionDef, ImplDef, TraitDef, TypeDef, check_default_cycles, check_defaults,
+    check_document_records, check_extends, check_function, check_tags, check_trait, check_type,
+    trait_defaults,
 };
 use crate::name::{Name, QualifiedName};
 use crate::record::{self, Declaration, DeclarationRef, Entry};
@@ -101,7 +101,7 @@ struct State {
 }
 
 impl State {
-    fn changed(&mut self) {
+    fn bump_generation(&mut self) {
         self.generation += 1;
     }
 
@@ -116,7 +116,7 @@ impl State {
         let docs = Arc::make_mut(&mut self.documents);
         let placed = docs.put_type(ns, def);
         let (d, index) = (placed.document, placed.index);
-        let checked = guarded(|| {
+        let checked = run_check(|| {
             let mut p = check_type(docs.document(d), index);
             if p.is_empty() {
                 p = check_default_cycles(&q, &format!("/types/{index}"), &*docs);
@@ -133,7 +133,7 @@ impl State {
                     p = inherited_tag_problems(&*docs, &q);
                 }
                 if p.is_empty() {
-                    p = required_problems(
+                    p = required_field_problems(
                         &*docs,
                         |i| matches!(&i.target, crate::ir::TypeRef::Named { name } if name == &q),
                     );
@@ -144,7 +144,7 @@ impl State {
         match checked {
             Ok(p) if p.is_empty() => {
                 let stale = refresh_stale(docs, &q);
-                self.changed();
+                self.bump_generation();
                 Ok(Outcome {
                     changed: true,
                     problems: p,
@@ -181,20 +181,20 @@ impl State {
             namespace: ns.clone(),
             name: docs.document(d).traits[index].name.clone(),
         };
-        let checked = guarded(|| {
+        let checked = run_check(|| {
             let mut p = check_trait(docs.document(d), index);
             if p.is_empty() {
                 let t = &docs.document(d).traits[index];
                 p = trait_defaults(t, &format!("/traits/{index}"), &[], &*docs);
             }
             if p.is_empty() {
-                p = required_problems(&*docs, |i| i.r#trait == tq);
+                p = required_field_problems(&*docs, |i| i.r#trait == tq);
             }
             p
         });
         match checked {
             Ok(p) if p.is_empty() => {
-                self.changed();
+                self.bump_generation();
                 Ok(Outcome {
                     changed: true,
                     problems: p,
@@ -227,7 +227,7 @@ impl State {
         let docs = Arc::make_mut(&mut self.documents);
         let placed = docs.put_function(ns, def);
         let (d, index) = (placed.document, placed.index);
-        let checked = guarded(|| {
+        let checked = run_check(|| {
             let mut p = check_function(docs.document(d), index);
             if p.is_empty() {
                 let f = &docs.document(d).functions[index];
@@ -242,7 +242,7 @@ impl State {
         });
         match checked {
             Ok(p) if p.is_empty() => {
-                self.changed();
+                self.bump_generation();
                 Ok(Outcome {
                     changed: true,
                     problems: p,
@@ -264,11 +264,9 @@ impl State {
         }
     }
 
-    /// Puts an impl; an impl of the same trait for the same target, with the
-    /// same type arguments, is replaced.
     /// Puts an impl and checks the tag values of its trait's implementors
     /// (`check_tags()`); an impl with problems is undone.
-    fn put_impl_checked(&mut self, ns: &Name, def: ImplDef) -> Result<Outcome, RegistryError> {
+    fn put_impl(&mut self, ns: &Name, def: ImplDef) -> Result<Outcome, RegistryError> {
         if self
             .documents
             .namespace(ns)
@@ -297,14 +295,14 @@ impl State {
             !same
         });
         impls.push(def);
-        let checked = guarded(|| {
+        let checked = run_check(|| {
             let mut p = check_tags(&*docs, &tr, &|_| String::new());
             p.extend(found);
             p
         });
         match checked {
             Ok(p) if p.is_empty() => {
-                self.changed();
+                self.bump_generation();
                 Ok(Outcome {
                     changed: true,
                     problems: p,
@@ -325,7 +323,9 @@ impl State {
         }
     }
 
-    fn put_impl(&mut self, ns: &Name, def: ImplDef) -> bool {
+    /// Puts an impl without its check; an impl of the same trait for the same
+    /// target, with the same type arguments, is replaced.
+    fn put_impl_unchecked(&mut self, ns: &Name, def: ImplDef) -> bool {
         if self
             .documents
             .namespace(ns)
@@ -340,7 +340,7 @@ impl State {
             !(i.r#trait == def.r#trait && i.type_args == def.type_args && i.target == def.target)
         });
         impls.push(def);
-        self.changed();
+        self.bump_generation();
         true
     }
 
@@ -359,7 +359,7 @@ impl State {
                 let docs = Arc::make_mut(&mut self.documents);
                 let _ = docs.put_type(ns, t);
                 refresh_stale(docs, &q);
-                self.changed();
+                self.bump_generation();
                 true
             }
             Declaration::Trait(t) => {
@@ -371,10 +371,10 @@ impl State {
                     return false;
                 }
                 let _ = Arc::make_mut(&mut self.documents).put_trait(ns, t);
-                self.changed();
+                self.bump_generation();
                 true
             }
-            Declaration::Impl(i) => self.put_impl(ns, i),
+            Declaration::Impl(i) => self.put_impl_unchecked(ns, i),
             Declaration::Function(f) => {
                 if self
                     .documents
@@ -384,30 +384,10 @@ impl State {
                     return false;
                 }
                 let _ = Arc::make_mut(&mut self.documents).put_function(ns, f);
-                self.changed();
+                self.bump_generation();
                 true
             }
         }
-    }
-}
-
-/// The types that a field type names, in order.
-fn named_in<'t>(t: &'t FieldType, out: &mut Vec<&'t QualifiedName>) {
-    match t {
-        FieldType::Named { name }
-        | FieldType::MatrixOf { of: name }
-        | FieldType::TableOf { of: name }
-        | FieldType::Subtype { of: name } => out.push(name),
-        FieldType::Matrix { element, .. }
-        | FieldType::Array { element, .. }
-        | FieldType::SparseMatrix { element, .. }
-        | FieldType::Vec { element, .. } => named_in(element, out),
-        FieldType::Option { inner } => named_in(inner, out),
-        FieldType::BtreeMap { value, .. } | FieldType::IndexMap { value, .. } => {
-            named_in(value, out)
-        }
-        FieldType::Table { columns, .. } => columns.iter().for_each(|c| named_in(&c.ty, out)),
-        _ => {}
     }
 }
 
@@ -479,7 +459,7 @@ fn relative(problems: Vec<DeclError>, prefix: &str) -> Vec<DeclError> {
 
 /// Runs a declaration's check; a panic of the check is an error, after
 /// which the caller undoes the put.
-fn guarded(check: impl FnOnce() -> Vec<DeclError>) -> Result<Vec<DeclError>, RegistryError> {
+fn run_check(check: impl FnOnce() -> Vec<DeclError>) -> Result<Vec<DeclError>, RegistryError> {
     std::panic::catch_unwind(std::panic::AssertUnwindSafe(check))
         .map_err(|_| RegistryError::CheckPanicked)
 }
@@ -556,9 +536,9 @@ impl Registry {
             });
         for t in types {
             let mut named = Vec::new();
-            named_in(t, &mut named);
+            t.collect_named_types(true, &mut named);
             for n in named {
-                for r in docs.reached(n) {
+                for r in docs.reachable_from(n) {
                     if !names.contains(&r) {
                         names.push(r);
                     }
@@ -577,7 +557,7 @@ impl Registry {
     /// Registers an impl, replacing one of the same trait for the same
     /// target; whether the documents changed.
     pub fn declare_impl(&self, ns: &Name, def: ImplDef) -> Result<Outcome, RegistryError> {
-        self.state().put_impl_checked(ns, def)
+        self.state().put_impl(ns, def)
     }
 
     /// Declares the entries of declaration records in order, under one
@@ -610,7 +590,7 @@ impl Registry {
                 }
                 Declaration::Impl(i) => {
                     let name = format!("impl {} for {}", i.r#trait, i.target);
-                    (name, state.put_impl_checked(&ns, i)?)
+                    (name, state.put_impl(&ns, i)?)
                 }
                 Declaration::Function(f) => {
                     let name = format!("{ns}::{}", f.name);
@@ -824,7 +804,7 @@ impl Registry {
     /// not registered.
     pub fn type_record(&self, q: &QualifiedName) -> Option<Vec<u8>> {
         let docs = self.snapshot();
-        let names = docs.reached(q);
+        let names = docs.reachable_from(q);
         if names.is_empty() {
             return None;
         }
@@ -860,7 +840,7 @@ impl Registry {
         state.documents = s.documents;
         state.owners = s.owners;
         if changed {
-            state.changed();
+            state.bump_generation();
         }
         Ok(())
     }
@@ -881,7 +861,7 @@ impl Registry {
 /// The required-field problems of the registered impls that `which`
 /// selects, each at its namespace's impl path: a declaration that changes a
 /// struct or a trait leaves no impl whose struct lacks a required field.
-fn required_problems(docs: &DocumentSet, which: impl Fn(&ImplDef) -> bool) -> Vec<DeclError> {
+fn required_field_problems(docs: &DocumentSet, which: impl Fn(&ImplDef) -> bool) -> Vec<DeclError> {
     let mut out = Vec::new();
     for doc in docs.documents() {
         for (i, imp) in doc.impls.iter().enumerate() {

@@ -99,7 +99,7 @@ r8_function_schema <- function(name, closed) .Call(wrap__r8_function_schema, nam
 #'   registered.
 #' @keywords internal
 #' @noRd
-r8_function_undocumented <- function(name) .Call(wrap__r8_function_undocumented, name)
+r8_function_undocumented_params <- function(name) .Call(wrap__r8_function_undocumented_params, name)
 
 #' Reads a document of a call of one of the functions `admitted`
 #' (`rtemis_r8::call::read_call()`).
@@ -279,7 +279,7 @@ r8_conversion_keep <- function(cond) .Call(wrap__r8_conversion_keep, cond)
 #' @return An integer.
 #' @keywords internal
 #' @noRd
-r8_conversion_unhandled <- function(cond) .Call(wrap__r8_conversion_unhandled, cond)
+r8_conversion_throttle <- function(cond) .Call(wrap__r8_conversion_throttle, cond)
 
 #' Ends R's top-level command: the record of the message of its counted
 #' calls, or `NULL`; the throttle and the kept conditions start empty.
@@ -305,7 +305,7 @@ r8_conversion_drop <- function() .Call(wrap__r8_conversion_drop)
 r8_rules_take <- function() .Call(wrap__r8_rules_take)
 
 #' Whether R prints the message of the rules that a call of `fun` left,
-#' which no handler took, as `r8_conversion_unhandled()` answers: 0 when the
+#' which no handler took, as `r8_conversion_throttle()` answers: 0 when the
 #' command has printed a message of the rules of `fun`, and counts the call;
 #' 1 when it prints; 2 when it prints the command's first message.
 #'
@@ -313,7 +313,7 @@ r8_rules_take <- function() .Call(wrap__r8_rules_take)
 #' @return An integer.
 #' @keywords internal
 #' @noRd
-r8_rules_unhandled <- function(fun) .Call(wrap__r8_rules_unhandled, fun)
+r8_rules_throttle <- function(fun) .Call(wrap__r8_rules_throttle, fun)
 
 #' Ends R's top-level command for the messages of rules: the record of the
 #' message of its counted calls (`rules_dropped_repeated`), or `NULL`; the
@@ -334,7 +334,7 @@ r8_host_calls_take <- function() .Call(wrap__r8_host_calls_take)
 
 #' Whether R prints the message of the calls of bodies in R that a call of
 #' the table function `fun` made, which no handler took, as
-#' `r8_rules_unhandled()` answers: 0 when the command has printed a message
+#' `r8_rules_throttle()` answers: 0 when the command has printed a message
 #' of the calls of `fun`, and counts the call; 1 when it prints; 2 when it
 #' prints the command's first message.
 #'
@@ -342,7 +342,7 @@ r8_host_calls_take <- function() .Call(wrap__r8_host_calls_take)
 #' @return An integer.
 #' @keywords internal
 #' @noRd
-r8_host_calls_unhandled <- function(fun) .Call(wrap__r8_host_calls_unhandled, fun)
+r8_host_calls_throttle <- function(fun) .Call(wrap__r8_host_calls_throttle, fun)
 
 #' Ends R's top-level command for the messages of the calls of bodies in R:
 #' the record of the message of its counted calls (`calls_in_host_repeated`),
@@ -483,10 +483,32 @@ r8_name_problem <- function(x) .Call(wrap__r8_name_problem, x)
 #' (`rtemis_r8::ir::build::variant_parts()`).
 #'
 #' @param has_of,has_fields,has_rules Logical: What the variant holds.
-#' @return Character: The message, or `""`.
+#' @return Character: The message with its code as the attribute `r8_code`,
+#'   or `""`.
 #' @keywords internal
 #' @noRd
 r8_variant_problem <- function(has_of, has_fields, has_rules) .Call(wrap__r8_variant_problem, has_of, has_fields, has_rules)
+
+#' The problem of the text of `int64()`, or `""`: the decimal digits of one
+#' integer of 64 bits, with an optional leading `-`
+#' (`rtemis_r8::ir::build::int64_number()`), as a rule reads it.
+#'
+#' @param text The text given.
+#' @return Character: The message with its code as the attribute `r8_code`,
+#'   or `""`.
+#' @keywords internal
+#' @noRd
+r8_int64_problem <- function(text) .Call(wrap__r8_int64_problem, text)
+
+#' The problem of the text of `json_ir()`, or `""`: one string of JSON
+#' (`rtemis_r8::ir::build::json_logic()`), as a rule reads it.
+#'
+#' @param text The text given.
+#' @return Character: The message with its code as the attribute `r8_code`,
+#'   or `""`.
+#' @keywords internal
+#' @noRd
+r8_json_ir_problem <- function(text) .Call(wrap__r8_json_ir_problem, text)
 
 #' The problem of a type object given as the columns or the fields of a
 #' declaration, or `""`: a declaration copies the columns of a table type, or
@@ -499,10 +521,13 @@ r8_variant_problem <- function(has_of, has_fields, has_rules) .Call(wrap__r8_var
 #' @param no_rules Logical: The call does not state `rules`.
 #' @param no_open Logical: The call does not state `open`.
 #' @param name Character: The declared type's name.
-#' @return Character: The message, or `""`.
+#' @return Character: The message with its code as the attribute `r8_code`:
+#'   `copy_source_kind` for an object of another kind, `copy_omits_rules` for
+#'   rules that the call does not state, and `copy_omits_open` for an
+#'   openness that the call does not state; or `""`.
 #' @keywords internal
 #' @noRd
-r8_copied_parts <- function(x, kind, no_rules, no_open, name) .Call(wrap__r8_copied_parts, x, kind, no_rules, no_open, name)
+r8_copied_parts_problem <- function(x, kind, no_rules, no_open, name) .Call(wrap__r8_copied_parts_problem, x, kind, no_rules, no_open, name)
 
 #' The package that owns a namespace, without claiming it.
 #'
@@ -557,7 +582,7 @@ r8_check_namespaces <- function(namespaces, imports = character()) .Call(wrap__r
 r8_dispatch_select <- function(trait_name, types, chains, above) .Call(wrap__r8_dispatch_select, trait_name, types, chains, above)
 
 #' The record of a call of a trait's method that no impl serves
-#' (`rtemis_r8::diagnostic::dispatch::no_method()`), with the constructor of
+#' (`rtemis_r8::diagnostic::dispatch::method_missing_refusal()`), with the constructor of
 #' R8's class of R that a suggestion names: `new_function()` for
 #' `r8_function`, `calc()` for `r8_calc`, and `each()` for `r8_each`.
 #'
@@ -573,7 +598,7 @@ r8_dispatch_select <- function(trait_name, types, chains, above) .Call(wrap__r8_
 #' @return List: The record, as `r8_message()` returns it.
 #' @keywords internal
 #' @noRd
-r8_no_method <- function(trait_name, method, types, chains, values) .Call(wrap__r8_no_method, trait_name, method, types, chains, values)
+r8_method_missing_refusal <- function(trait_name, method, types, chains, values) .Call(wrap__r8_method_missing_refusal, trait_name, method, types, chains, values)
 
 #' The dispatched position that a field type names, for a base kind or a
 #' class of R's that a field type states: a scalar type, or `type_vec()`, a
@@ -1093,13 +1118,15 @@ r8_ft_map <- function(type, keys, ordered) .Call(wrap__r8_ft_map, type, keys, or
 r8_ft_matrix <- function(type, nrow, ncol, dim, kind) .Call(wrap__r8_ft_matrix, type, nrow, ncol, dim, kind)
 
 #' `rule()`: `invariant` and `when` are the unevaluated expressions;
-#' `message` and `id` are `NULL` or one string.
+#' `message` and `id` are `NULL` or one string. Returns the rule, or the
+#' message of what refuses it with its code (`build_refusal()`).
 #' @keywords internal
 #' @noRd
 r8_rule <- function(invariant, when, message, id) .Call(wrap__r8_rule, invariant, when, message, id)
 
 #' The dialect expression of an R expression, as the list `rule()` holds,
-#' or the message of an expression the dialect does not hold.
+#' or the message of an expression the dialect does not hold with its code
+#' (`build_refusal()`).
 #' @keywords internal
 #' @noRd
 r8_logic <- function(expr) .Call(wrap__r8_logic, expr)
@@ -1240,10 +1267,10 @@ r8_self_problems <- function(type_text, value) .Call(wrap__r8_self_problems, typ
 #' @return List: The record, as `r8_message()` returns it.
 #' @keywords internal
 #' @noRd
-r8_argument_refused <- function(arg, x, expected) .Call(wrap__r8_argument_refused, arg, x, expected)
+r8_argument_refusal <- function(arg, x, expected) .Call(wrap__r8_argument_refusal, arg, x, expected)
 
 #' The qualified names of the functions `names` of the R8 namespace
-#' `namespace` (`rtemis_r8::problem::r::qualified()`), such as `R8::to_raven`
+#' `namespace` (`rtemis_r8::problem::r::qualified_name()`), such as `R8::to_raven`
 #' for `r8to_raven`.
 #'
 #' @param namespace Character: The R8 namespace, such as `"R8"`.
@@ -1458,7 +1485,7 @@ r8_value_forms <- function(values) .Call(wrap__r8_value_forms, values)
 #' @param run List: `summary`, logical, one value for each group; and
 #'   `names`, `types`, and `map`, as `r8_table_calc()`'s `run` holds them.
 #' @return A list of `type` and `unit`, character vectors, with the columns'
-#'   `names`, `entry`, and `selections` (`CallColumns::described()`), and
+#'   `names`, `entry`, and `selections` (`CallColumns::members()`), and
 #'   `from`, the column that each column's `each()` stands for, `NA` for an
 #'   entry without `each()`; or an `r8_refused`.
 #' @keywords internal
@@ -1475,7 +1502,7 @@ r8_table_kinds <- function(x, exprs, by, run) .Call(wrap__r8_table_kinds, x, exp
 #'   `r8_each`.
 #' @return A list of `selected`, the columns in selection order, and
 #'   `selections`, the columns that the selection considers as
-#'   `CallColumns::described()` gives them, with the entry `NA`; or an
+#'   `CallColumns::members()` gives them, with the entry `NA`; or an
 #'   `r8_refused` of the code `selection_problems`. spec: R8/raven#selections
 #' @keywords internal
 #' @noRd
@@ -1629,7 +1656,7 @@ r8_table_set_rules <- function(x, rules) .Call(wrap__r8_table_set_rules, x, rule
 #' @return `NULL`, or an object of class `r8_refused`.
 #' @keywords internal
 #' @noRd
-r8_table_rules_refused <- function(x) .Call(wrap__r8_table_rules_refused, x)
+r8_table_rules_refusal <- function(x) .Call(wrap__r8_table_rules_refusal, x)
 
 #' The own rules of the table value `x`, each a `rule()` value, or `NULL`
 #' where it has none.
@@ -1774,14 +1801,14 @@ r8_table_bind <- function(xs) .Call(wrap__r8_table_bind, xs)
 #'   message of the calls of bodies in R names.
 #' @param functions List: The typed functions that the expressions call, by
 #'   their qualified names.
-#' @param callers List: R8's `call_typed()`, `call_settled()`, and the function
+#' @param callers List: R8's `call_typed_function()`, `call_failure()`, and the function
 #'   that reports the calls done to the progress hook, or `NULL`, as `call`,
 #'   `settle`, and `report`; or `NULL` without functions.
 #' @return A list of `first`, the first row of each group from 1 or `NULL`
 #'   without keys, `columns`, the computed vectors, `units`, and `finite`, by
 #'   column, whether its vector of doubles holds only finite numbers and
 #'   missing cells, with the columns' `names`, `entry`, and `selections`
-#'   (`CallColumns::described()`); or an
+#'   (`CallColumns::members()`); or an
 #'   `r8_refused`, which for an error of a call holds `call`, the function,
 #'   the column, and the first row of the group, and `failed`, the condition,
 #'   and for an error of the progress hook holds `hook`, its condition; with a
@@ -1949,7 +1976,7 @@ r8_default_canonical <- function(x, type) .Call(wrap__r8_default_canonical, x, t
 #' @param rules List of `rule()`, or `NULL`.
 #' @param type An R8 table type, `type_table()`, or `NULL`.
 #' @param limit Integer: The problems kept of each line.
-#' @return List, as `written()` gives it, or an object of class `r8_refused`.
+#' @return List, as `report_to_list()` gives it, or an object of class `r8_refused`.
 #' @keywords internal
 #' @noRd
 r8_report <- function(columns, value, rules, type, limit) .Call(wrap__r8_report, columns, value, rules, type, limit)
@@ -2348,7 +2375,7 @@ r8_value_other <- function(x) .Call(wrap__r8_value_other, x)
 #'   call's message, which the caller raises.
 #' @keywords internal
 #' @noRd
-r8_updated_value <- function(x, differences) .Call(wrap__r8_updated_value, x, differences)
+r8_update_value <- function(x, differences) .Call(wrap__r8_update_value, x, differences)
 
 #' Resolves a struct value: given its fields, with context fields filled by
 #' the caller, evaluates each absent computed field in dependency order over
