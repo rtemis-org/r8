@@ -527,7 +527,7 @@ pub(crate) fn rule_record<'a>(
 /// with a constant default and that those defaults violate, so that every
 /// call that omits the arguments fails (`default_violates_rule`, at
 /// `{path}/rules/{i}`). The record of the defaults is that of a call that
-/// gives no argument ([`rule_record`]). A rule that reads a required
+/// gives no argument (`rule_record()`). A rule that reads a required
 /// parameter, or one whose default the function decides or is written in a
 /// host's language, is checked at each call alone, since a parameter that
 /// the record does not hold is absent and `is_na()` of it is true. A rule

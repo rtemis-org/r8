@@ -657,7 +657,7 @@ pub fn rules_replaced(items: &[Item]) -> Option<super::Suggestion> {
 }
 
 /// The suggestions of the groups: for each value with a nearest allowed value,
-/// at most [`NEAREST`] for each group, its replacement, and for each name with
+/// at most `NEAREST` for each group, its replacement, and for each name with
 /// a nearest name, its rename.
 pub fn suggestions(groups: &[Group]) -> Vec<String> {
     let mut out = Vec::new();

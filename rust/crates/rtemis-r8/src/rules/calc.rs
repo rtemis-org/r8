@@ -32,6 +32,7 @@ use crate::access::{Access, is_na_real};
 use crate::ir::{FieldType, Logic, TableDef};
 use crate::metadata::ColumnKind;
 use crate::name::QualifiedName;
+use crate::table::keys::{self, MISSING_KEY, NAN_KEY, double_key, integer_key};
 use crate::tree::Tree;
 
 /// The rows of a block: 4,096 doubles, 32 KiB, an operand that stays in the
@@ -373,37 +374,6 @@ impl Hasher for Mix {
 
 type MixMap<K, V> = HashMap<K, V, BuildHasherDefault<Mix>>;
 
-/// The key of a missing cell, which orders last.
-pub const MISSING_KEY: u64 = u64::MAX;
-
-/// The key of a `NaN` that is no `NA`, which orders after every number and
-/// before a missing cell.
-pub const NAN_KEY: u64 = u64::MAX - 1;
-
-/// The key of a double in the order of grouping and of `r8sort()`: the
-/// numbers by value, `-0` and `0` one key, then `NaN` ([`NAN_KEY`]), then
-/// R's `NA` ([`crate::access::is_na_real()`], [`MISSING_KEY`]). A cell whose
-/// state is missing takes [`MISSING_KEY`] whatever its bits.
-pub fn double_key(x: f64) -> u64 {
-    if crate::access::is_na_real(x) {
-        return MISSING_KEY;
-    }
-    if x.is_nan() {
-        return NAN_KEY;
-    }
-    let bits = (x + 0.0).to_bits();
-    if bits >> 63 == 1 {
-        !bits
-    } else {
-        bits | 1 << 63
-    }
-}
-
-/// A key of an integer that orders as the integers.
-fn integer_key(x: i64) -> u64 {
-    (x as u64) ^ (1 << 63)
-}
-
 /// The rows whose numbers among the key columns are a negative zero, which
 /// shares a group with `0`; `None` where no row is. Only a column of doubles
 /// holds such a number, so the others are not read.
@@ -441,8 +411,8 @@ fn column_keys<'a, A: Access<'a>>(eval: &Eval<'a, A>, k: usize, rows: usize) -> 
             })
             .collect();
     }
-    if let Some(keys) = text_ranks(eval, k, rows) {
-        return keys;
+    if let Some(ranked) = text_ranks(eval, k, rows) {
+        return ranked;
     }
     let mut out = Vec::with_capacity(rows);
     // Texts, by the text.
@@ -464,10 +434,10 @@ fn column_keys<'a, A: Access<'a>>(eval: &Eval<'a, A>, k: usize, rows: usize) -> 
                     },
                 ),
             ),
-            Block::Bool(x) => out.extend(x.iter().map(|&v| match v {
-                0 | 1 => u64::from(v),
-                _ => MISSING_KEY,
-            })),
+            Block::Bool(x) => out.extend(
+                x.iter()
+                    .map(|&v| keys::logical_key((v < 2).then_some(v == 1))),
+            ),
             Block::Time(x, s, _) => out.extend(x.iter().enumerate().map(|(i, &t)| {
                 if state(&s, i) != 0 || t == i64::MIN {
                     MISSING_KEY
@@ -475,13 +445,9 @@ fn column_keys<'a, A: Access<'a>>(eval: &Eval<'a, A>, k: usize, rows: usize) -> 
                     integer_key(t)
                 }
             })),
-            Block::Label(codes, levels) => out.extend(codes.iter().map(|&c| {
-                if c >= 1 && (c as usize) <= levels.len() {
-                    c as u64
-                } else {
-                    MISSING_KEY
-                }
-            })),
+            Block::Label(codes, levels) => {
+                out.extend(codes.iter().map(|&c| keys::level_key(c, levels.len())))
+            }
             Block::Text(x, s) => {
                 is_text = true;
                 let mut host = vec![0usize; hi - lo];
@@ -528,15 +494,9 @@ fn column_keys<'a, A: Access<'a>>(eval: &Eval<'a, A>, k: usize, rows: usize) -> 
             .collect();
     }
     if is_text {
-        // The ranks of the texts in the order of their code points.
-        let mut order: Vec<u32> = (0..texts.len() as u32).collect();
-        order.sort_unstable_by(|&a, &b| texts[a as usize].cmp(&texts[b as usize]));
-        let mut rank = vec![0u64; texts.len()];
-        for (r, &t) in order.iter().enumerate() {
-            rank[t as usize] = r as u64;
-        }
+        let (rank, _) = keys::text_ranks(&texts);
         for k in out.iter_mut().filter(|k| **k != MISSING_KEY) {
-            *k = rank[*k as usize];
+            *k = u64::from(rank[*k as usize]);
         }
     }
     out
@@ -721,17 +681,7 @@ fn dense_text_ranks<'a, A: Access<'a>>(
     }
     // One text may have two keys, in two encodings: equal texts take one
     // rank.
-    let mut order: Vec<u32> = (0..texts.len() as u32).collect();
-    order.sort_unstable_by(|&a, &b| texts[a as usize].cmp(&texts[b as usize]));
-    let mut rank = vec![0u32; texts.len()];
-    let mut r = 0u32;
-    for (i, &t) in order.iter().enumerate() {
-        if i > 0 && texts[t as usize] != texts[order[i - 1] as usize] {
-            r += 1;
-        }
-        rank[t as usize] = r;
-    }
-    let distinct = if texts.is_empty() { 0 } else { r as usize + 1 };
+    let (rank, distinct) = keys::text_ranks(&texts);
     for x in out.iter_mut().filter(|x| **x != u32::MAX) {
         *x = rank[*x as usize];
     }
@@ -798,17 +748,7 @@ fn parallel_text_ranks<'a, A: Access<'a>>(
         .collect();
     // One text may have two keys, in two encodings: equal texts take one
     // rank.
-    let mut order: Vec<u32> = (0..texts.len() as u32).collect();
-    order.sort_unstable_by(|&a, &b| texts[a as usize].cmp(&texts[b as usize]));
-    let mut rank = vec![0u32; texts.len()];
-    let mut r = 0u32;
-    for (i, &t) in order.iter().enumerate() {
-        if i > 0 && texts[t as usize] != texts[order[i - 1] as usize] {
-            r += 1;
-        }
-        rank[t as usize] = r;
-    }
-    let distinct = if texts.is_empty() { 0 } else { r as usize + 1 };
+    let (rank, distinct) = keys::text_ranks(&texts);
     let mut out: Vec<u32> = Vec::with_capacity(rows);
     for ((local, _), global) in parts.iter().zip(&globals) {
         let ranked: Vec<u32> = global

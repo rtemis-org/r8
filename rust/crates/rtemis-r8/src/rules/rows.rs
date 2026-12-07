@@ -39,6 +39,7 @@ use crate::ir::{FieldType, Logic, RuleDef, TableDef};
 use crate::name::Name;
 use crate::name::QualifiedName;
 use crate::problem::Segment;
+use crate::table::keys::NAN_KEY;
 
 /// The rows of a block.
 const BLOCK: usize = 1024;
@@ -1872,7 +1873,7 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
                     // A `NaN` is missing to `is.na()` and a value of its own
                     // to `unique()`, as in R.
                     Op::NUnique if s == MISSING && is_nan_value(&b, i) => {
-                        if !skip && seen.insert((k as u32, calc::NAN_KEY)) {
+                        if !skip && seen.insert((k as u32, NAN_KEY)) {
                             counts[k] += 1;
                         }
                     }

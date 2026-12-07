@@ -1,0 +1,17 @@
+//! Operations on tables that take no expression of the rule dialect.
+//!
+//! - [`keys`]: the key of each cell of a column, a number of 64 bits whose
+//!   order is the order of a sort and whose equality is the equality of
+//!   grouping, of the set functions, and of joins;
+//! - [`sets`]: the distinct values of a vector, by the equality of [`keys`].
+//!
+//! The rest of the crate and `rtemis-r8-io` import [`keys`] and [`sets`]. Every
+//! other module of `table` imports the rest of the crate, and no module of the
+//! crate outside `src/table/` imports it, so that the module tree moves to a
+//! crate of its own by a move of files; the test `tests/table_layer.rs` checks
+//! the imports.
+//!
+//! spec: R8/raven#operations
+
+pub mod keys;
+pub mod sets;

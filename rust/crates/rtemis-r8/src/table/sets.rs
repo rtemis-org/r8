@@ -1,18 +1,21 @@
-//! The distinct values of a vector, with one definition of equality for every
-//! host: `-0` equals `0`; `NaN` is one value, apart from a missing one; texts
-//! are equal by their code points in UTF-8. A missing value is no distinct
-//! value. The kernel of R8's set functions, which the counts of reports use.
+//! The distinct values of a vector, by the equality of [`super::keys`], one
+//! for every host: `-0` equals `0`; `NaN` is one value, apart from a missing
+//! one; texts are equal by their code points in UTF-8. A missing value is no
+//! distinct value. The kernel of R8's set functions, which the counts of
+//! reports use.
 //!
 //! spec: R8/base#design
 
 use hashbrown::HashSet;
+
+use super::keys::{MISSING_KEY, double_key};
 
 /// The widest range of integers that a set of bits holds, as the grouping of
 /// tables holds its direct places: above it, a hash.
 const DIRECT: u64 = 1 << 22;
 
 /// The number of distinct values of `x` other than `missing`: by a set of bits
-/// over their range where it is at most [`DIRECT`] or twice the length of `x`,
+/// over their range where it is at most `DIRECT` or twice the length of `x`,
 /// and by a hash otherwise.
 pub fn distinct_integers(x: &[i32], missing: i32) -> u64 {
     let (lo, hi) = x
@@ -61,22 +64,12 @@ pub fn distinct_times(x: &[i64], missing: i64) -> u64 {
 pub fn distinct_doubles(x: &[f64]) -> u64 {
     let mut seen: HashSet<u64> = HashSet::new();
     for &v in x {
-        if crate::access::is_na_real(v) {
-            continue;
+        let key = double_key(v);
+        if key != MISSING_KEY {
+            seen.insert(key);
         }
-        seen.insert(double_key(v));
     }
     seen.len() as u64
-}
-
-/// The key of a double for equality: `-0` and `0` are one key, and every `NaN` is
-/// one key.
-pub fn double_key(v: f64) -> u64 {
-    if v.is_nan() {
-        f64::NAN.to_bits()
-    } else {
-        (v + 0.0).to_bits()
-    }
 }
 
 /// The number of distinct texts of `x`, `None` being missing.

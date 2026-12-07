@@ -3,7 +3,7 @@
 //!
 //! A name is split into words and joined again in the style. Letters of the Latin
 //! script are written in ASCII by one table in every host and locale
-//! ([`super::transliteration`], after ICAO Doc 9303 for `ä`, `ö`, `ü`, `å`, `æ`,
+//! (`name::transliteration`, after ICAO Doc 9303 for `ä`, `ö`, `ü`, `å`, `æ`,
 //! `ø`, `œ`, `ß`, `þ`, `ð`, `đ`, `ł`, `ı`, `ħ`, `ŀ`, `ŋ`, and `ŧ`, and every other
 //! diacritic stripped after the compatibility decomposition); a letter of
 //! another script is dropped. `%`, `#`, `&`, and `+` are the words `percent`,

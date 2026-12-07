@@ -8,11 +8,12 @@ default:
 
 # The Cargo workspace is in rust/, the R package in r/.
 
-# rustfmt check, clippy with warnings as errors, and tests of the workspace crates
+# rustfmt check, clippy with warnings as errors, the documentation of the workspace crates with warnings as errors, and their tests
 [working-directory: "rust"]
 rust-check: prune
     cargo fmt --all --check
     cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
+    RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --all-features --locked
     cargo test --workspace --all-features --locked
 
 # The Cargo build directories of the repository, each marked by the

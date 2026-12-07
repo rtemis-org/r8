@@ -541,7 +541,7 @@ pub fn base_position(ft: &FieldType) -> Option<TypeRef> {
 /// as the host's implicit class names it, with a `dim` of `dims` elements,
 /// matches, most specific first: the shape of its element type, the shape of
 /// any element, and, without `dim`, its implicit class, as
-/// [`TypeRef::to_string`] and a host class's key (`"\"list\""`) write them.
+/// [`TypeRef`]'s `to_string()` and a host class's key (`"\"list\""`) write them.
 pub fn base_keys(storage: &str, dims: usize) -> Vec<String> {
     use crate::ir::{BaseElement, BaseShape};
     let shape = BaseShape::of_dims(dims);

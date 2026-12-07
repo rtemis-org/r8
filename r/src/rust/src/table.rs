@@ -32,7 +32,7 @@ use rtemis_r8::metadata::{
 };
 use rtemis_r8::name::QualifiedName;
 use rtemis_r8::problem::RSyntax;
-use rtemis_r8::progress::{self, tick, tick_block};
+use rtemis_r8::progress::{self, tick_block};
 use rtemis_r8::rules::{Fault, NotChosen, RuleError, Shape, TypeLookup, choose_rows};
 use rtemis_r8::validate::{Change, Options, ValueError};
 
@@ -2510,22 +2510,22 @@ fn renamed(x: &Robj, from: &Robj, to: &Robj) -> Result<Robj> {
 }
 
 /// The key of a missing cell, above every other.
-const LAST: u64 = rtemis_r8::rules::calc::MISSING_KEY;
+const LAST: u64 = rtemis_r8::table::keys::MISSING_KEY;
 
 /// The key of a `NaN` that is no `NA`, above every number and below a missing
 /// cell.
-const NAN: u64 = rtemis_r8::rules::calc::NAN_KEY;
+const NAN: u64 = rtemis_r8::table::keys::NAN_KEY;
 
 /// A key of each cell of `x`, in whose order the cells are: numbers, dates, and
 /// date-times by value, logicals from `FALSE`, strings by code point, and factors by
 /// level; then `NaN`, then a missing cell, last also where the others descend. A
-/// double's key is the one that grouping takes (`rules::calc::double_key()`).
+/// double's key is the one that grouping takes (`table::keys::double_key()`).
 fn sort_keys(x: SEXP, descending: bool) -> Vec<u64> {
     let n = xlen(x);
     let mut out: Vec<u64> = Vec::with_capacity(n);
     match sexptype(x) {
         SEXPTYPE::REALSXP => {
-            let key = rtemis_r8::rules::calc::double_key;
+            let key = rtemis_r8::table::keys::double_key;
             let p = unsafe { DATAPTR_OR_NULL(x) };
             if p.is_null() {
                 out.extend((0..n).map(|i| key(unsafe { REAL_ELT(x, i as R_xlen_t) })));
@@ -2619,7 +2619,7 @@ impl Places {
 }
 
 /// The keys of a character vector, by the code points of its texts: each text is
-/// ranked once.
+/// ranked once (`table::keys::text_ranks()`).
 fn text_keys(x: SEXP, descending: bool) -> Vec<u64> {
     let n = xlen(x);
     let mut places = Places::new();
@@ -2644,47 +2644,15 @@ fn text_keys(x: SEXP, descending: bool) -> Vec<u64> {
             None => 0,
         }));
     }
-    // What every text begins with says nothing of their order.
-    let first = texts.first().map_or(&[][..], |t| t.as_bytes());
-    let common = texts.iter().fold(first.len(), |c, t| {
-        let t = t.as_bytes();
-        (0..c.min(t.len()))
-            .find(|&i| t[i] != first[i])
-            .unwrap_or(c.min(t.len()))
-    });
-    // The eight bytes that follow, as a number, decide most comparisons.
-    let rest = |k: u32| &texts[k as usize].as_bytes()[common..];
-    let mut order: Vec<(u64, u32)> = (0..texts.len() as u32)
-        .map(|k| {
-            let t = rest(k);
-            let mut head = [0u8; 8];
-            let m = t.len().min(8);
-            head[..m].copy_from_slice(&t[..m]);
-            (u64::from_be_bytes(head), k)
-        })
-        .collect();
-    let after = |k: u32| rest(k).get(8..).unwrap_or(&[]);
-    order.sort_unstable_by(|a, b| {
-        tick();
-        a.0.cmp(&b.0).then_with(|| after(a.1).cmp(after(b.1)))
-    });
-    let mut rank = vec![LAST; texts.len() + 1];
-    let mut at = 0u64;
-    for (i, &(head, k)) in order.iter().enumerate() {
-        // One text in two encodings has one rank.
-        if i > 0 {
-            let (h, j) = order[i - 1];
-            if h != head || rest(j) != rest(k) {
-                at += 1;
-            }
-        }
-        rank[k as usize + 1] = at;
-    }
-    if descending {
-        for r in &mut rank[1..] {
-            *r = at - *r;
-        }
-    }
+    let (ranks, distinct) = rtemis_r8::table::keys::text_ranks(&texts);
+    let last = distinct.saturating_sub(1) as u32;
+    let mut rank = Vec::with_capacity(texts.len() + 1);
+    rank.push(LAST);
+    rank.extend(
+        ranks
+            .into_iter()
+            .map(|r| u64::from(if descending { last - r } else { r })),
+    );
     of.into_iter().map(|k| rank[k as usize]).collect()
 }
 

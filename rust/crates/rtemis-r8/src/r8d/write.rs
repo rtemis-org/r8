@@ -320,7 +320,7 @@ pub fn write<'a, A: Access<'a>, S: Write>(
 }
 
 /// Writes the value `v` of the named type `q` as a `.r8d` file at `path`, as
-/// [`write`] writes it: to a new file in the directory of `path`, which then
+/// [`write()`] writes it: to a new file in the directory of `path`, which then
 /// replaces any file at `path`. A write that fails, or that a host ends by
 /// unwinding ([`crate::progress`]), removes the new file and leaves `path` as
 /// it was.

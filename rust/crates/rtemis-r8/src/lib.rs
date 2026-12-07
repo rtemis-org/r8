@@ -3,36 +3,91 @@
 //! R8 declares structs, enums, traits, and impls once, in an intermediate
 //! representation (IR) that every host language reads. `rtemis-r8` holds:
 //!
+//! Declarations:
+//!
 //! - [`ir`]: the IR of declarations, its JSON form, and the declaration
 //!   checks;
 //! - [`name`]: names and qualified names, with the reserved words of each
 //!   host;
-//! - [`validate`]: validation of a value against its type, every error with a
-//!   stable code and a JSON Pointer;
-//! - [`rules`]: the rule dialect, strict JSONLogic, compiled against the
-//!   declared types, and its evaluator;
+//! - [`record`]: the declaration record, a compact binary encoding of
+//!   declarations that a host persists with its type objects;
+//! - [`registry`]: the declarations of a session, by namespace;
+//! - [`refine`]: whether a registered declaration refines the one that code
+//!   was compiled against;
+//! - [`update`]: what differs between the declaration that a value was made
+//!   under and the registered one;
+//! - [`arguments`]: the declared types of the arguments of R8's functions that
+//!   hold one value.
+//!
+//! Values:
+//!
 //! - [`access`]: the value-access trait, through which validation, rules,
 //!   encoding, and hashing read a value in any host form; [`access::Json`]
 //!   reads the JSON form, and a host binding implements the trait for its own
 //!   values;
-//! - [`canonical`]: the canonical form (RFC 8785), documents, and content hashes,
-//!   with the canonical binary forms of matrices, tables, and vectors;
-//! - [`refine`]: whether a registered declaration refines the one that code
-//!   was compiled against;
+//! - [`validate`]: validation of a value against its type, every error with a
+//!   stable code and a JSON Pointer;
+//! - [`problem`]: the parts of a validation problem, from which each host
+//!   writes its message;
+//! - [`canonical`]: the canonical form (RFC 8785), documents, and content
+//!   hashes, with the canonical binary forms of matrices, tables, and vectors;
+//! - [`hash`]: the content hash of a value, the SHA-256 of its canonical
+//!   binary form;
 //! - [`equal`]: equality of two values by their normalized forms;
 //! - [`value_schema`]: the JSON Schema of a type's values;
-//! - [`settings`]: R8's settings, the values that R8's functions take where
-//!   an argument whose default the function decides is `NULL`;
-//! - [`diagnostic`]: the record of an error or a warning, its catalog of codes,
-//!   and its text in a host's syntax;
-//! - [`derive`](mod@derive): the traits behind `#[derive(R8)]`, which the
-//!   `macros` feature re-exports;
-//! - [`metadata`]: the metadata of a table value, the type that each column
-//!   stores and its facts, by position;
+//! - [`civil`]: civil date-times, and their conversions to and from instants;
 //! - [`zone`]: the names of time zones, from the IANA database bundled in the
 //!   crate;
+//! - [`tree`]: the compact tree of a document read;
+//! - [`reader`]: an [`abi::Reader`] over that tree, for the codec of a
+//!   Rust-stored type;
+//! - [`r8d`]: the R8 data file, `.r8d`.
+//!
+//! Tables:
+//!
+//! - [`rules`]: the rule dialect, strict JSONLogic, compiled against the
+//!   declared types, and its evaluator, with the groups and summaries of a
+//!   table's rows;
+//! - [`table`]: operations on tables that take no expression: the keys of
+//!   cells and the distinct values of a vector;
+//! - [`metadata`]: the metadata of a table value, the type that each column
+//!   stores and its facts, by position;
+//! - [`index`]: the positions that an index of a table asks for;
+//! - [`report`]: a check of a table that counts the rows that satisfy each
+//!   column's type and each rule;
+//! - [`plan`]: the plan of a call of a table function, a graph of its stages;
+//! - [`math`]: the powers, exponentials, and logarithms of R8's expressions.
+//!
+//! Functions and packages:
+//!
+//! - [`call`]: documents of a call of a typed function, and the JSON Schema of
+//!   its arguments;
+//! - [`callable`]: the text of a typed function, a generic, a trait, and a
+//!   converter;
+//! - [`impl_signature`]: the signatures of a compiled impl's methods and of a
+//!   function's compiled body, against their declarations;
+//! - [`rust_signature`]: the Rust signature of a typed function whose body
+//!   moves to Rust;
+//! - [`exports`]: the host-neutral checks of a package's compiled exports;
+//! - [`derive`](mod@derive): the traits behind `#[derive(R8)]`, which the
+//!   `macros` feature re-exports;
 //! - [`abi`]: the types of the interface between R8 and the compiled code of R
 //!   packages, which the crate `rtemis-r8-api` implements.
+//!
+//! Output and the host:
+//!
+//! - [`text`]: text output, lines of spans tagged with roles, through which
+//!   every interface of R8 prints;
+//! - [`layout`]: R8's default layout of a value;
+//! - [`diagnostic`]: the record of an error or a warning, its catalog of codes,
+//!   and its text in a host's syntax;
+//! - [`message`]: the messages of R8's functions, worded once for every host;
+//! - [`settings`]: R8's settings, the values that R8's functions take where
+//!   an argument whose default the function decides is `NULL`;
+//! - [`progress`]: the hook through which a host ends a long walk of a value,
+//!   such as on the user's interrupt;
+//! - `resources`, with the feature `resources`: the CPU time and memory of the
+//!   process, for a benchmark of a run.
 //!
 //! The R package `R8` binds the crate through extendr. The [`access`]
 //! module's trait is unstable until the release that adds Rust-stored values.
@@ -78,8 +133,8 @@ pub mod report;
 pub mod resources;
 pub mod rules;
 pub mod rust_signature;
-pub mod sets;
 pub mod settings;
+pub mod table;
 pub mod text;
 pub mod tree;
 pub mod update;

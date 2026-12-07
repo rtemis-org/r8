@@ -62,7 +62,9 @@ check "r8-io-r requirement of rtemis-r8-io" "$io_binding_io_req"
 # The rtemis-r8 that a build without R8_CRATES_PATH compiles: the binding's
 # lock entry, which names crates.io as its source, and the vendored copy.
 locked=$(awk '/^name = "rtemis-r8"$/{f=1; next} f && /^version = /{gsub(/"/, "", $3); v=$3} f && /^source = "registry/{print v; exit} /^\[\[package\]\]/{f=0}' r/src/rust/Cargo.lock)
-vendored=$(tar -xJOf r/src/rust/vendor.tar.xz vendor/rtemis-r8/Cargo.toml 2>/dev/null | sed -n 's/^version = "\(.*\)"$/\1/p' | head -n 1)
+# A tree whose vendored crates hold no rtemis-r8 makes tar fail, which pipefail
+# would turn into the exit of the script.
+vendored=$({ tar -xJOf r/src/rust/vendor.tar.xz vendor/rtemis-r8/Cargo.toml 2>/dev/null || true; } | sed -n 's/^version = "\(.*\)"$/\1/p' | head -n 1)
 echo "rtemis-r8 of a build from crates.io: ${locked:-none} (Cargo.lock), ${vendored:-none} (vendor.tar.xz)"
 if [[ -n "$locked" && "$locked" == "$vendored" && "$(major_minor "$locked")" == "$expected" ]]; then
   echo "Release tree: yes"

@@ -37,7 +37,7 @@ impl<S: Read + Seek> Reader<S> {
     /// Opens the file that `source` holds: checks the head and the trailer,
     /// decodes the footer, and walks the description by its type, checking
     /// each node and each buffer's length against the declarations
-    /// ([`super::decode_footer`]). The cells are read as the host asks for
+    /// (`decode_footer()`). The cells are read as the host asks for
     /// them, each buffer checked against its CRC-32C.
     pub fn open(mut source: S) -> Result<Reader<S>, R8dError> {
         let size = source.seek(SeekFrom::End(0))?;

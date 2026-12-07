@@ -117,7 +117,7 @@ pub(crate) fn api() -> Result<&'static abi::Api> {
     Ok(unsafe { &*a })
 }
 
-/// The outcome of a call through [`protect`] when R jumped: R8 keeps the
+/// The outcome of a call through `protect()` when R jumped: R8 keeps the
 /// jump and continues it once the impl function returns.
 #[derive(Debug)]
 pub enum Jumped {

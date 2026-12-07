@@ -912,7 +912,7 @@ pub struct Profile {
     pub type_basis: TypeBasis,
     /// Its missing cells.
     pub missing: u64,
-    /// Its distinct values other than missing ones ([`rtemis_r8::sets`]).
+    /// Its distinct values other than missing ones ([`rtemis_r8::table::sets`]).
     pub distinct: u64,
     /// The share of its cells that fit, where the samples of `"smart"` decided
     /// its kind.
@@ -1821,7 +1821,7 @@ fn any_missing(cells: &Column) -> bool {
 
 /// The missing cells of a column, and its distinct values other than missing ones.
 fn counts(cells: &Column) -> (u64, u64) {
-    use rtemis_r8::sets;
+    use rtemis_r8::table::sets;
     match cells {
         Column::Logical(x) | Column::Integer(x) | Column::Date(x) | Column::Factor(x) => (
             x.iter().filter(|&&v| v == MISSING_INTEGER).count() as u64,

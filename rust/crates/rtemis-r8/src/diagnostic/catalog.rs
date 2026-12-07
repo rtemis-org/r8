@@ -7,7 +7,7 @@
 //! ([`super::Diagnostic::text`]); an entry of the form [`Form::Record`] is
 //! worded from its typed facts ([`super::facts`]). The family of refusals of
 //! an argument of the wrong kind has one code for each pair of
-//! [`Takes`] and [`Object`] ([`refusals`]).
+//! [`Takes`] and [`super::Object`] ([`refusals`]).
 //!
 //! Where the call sites of one message raise it as errors of different kinds,
 //! each kind has its own code: the key for the kind of most sites, and the key
