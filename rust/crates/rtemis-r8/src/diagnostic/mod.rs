@@ -35,6 +35,7 @@ pub mod conversions;
 pub mod dispatch;
 pub mod facts;
 pub mod host_calls;
+pub mod join_rules;
 pub mod problems;
 pub mod relations;
 pub mod rules_dropped;
@@ -121,6 +122,12 @@ pub enum Kind {
     /// A cost that a call meets, such as the calls of a body in the host's
     /// language.
     Cost,
+    /// The column types of an operation's result that differ from the types
+    /// of the same columns in its tables.
+    Types,
+    /// A value that a function chose for an argument that the call leaves
+    /// out, such as the keys of a join without `by`.
+    Default,
     /// The value of one of R8's settings and its source
     /// ([`crate::settings`]).
     Setting,
@@ -150,12 +157,14 @@ impl Kind {
             Kind::Conversion => "conversion",
             Kind::Rules => "rules",
             Kind::Cost => "cost",
+            Kind::Types => "types",
+            Kind::Default => "default",
             Kind::Setting => "setting",
         }
     }
 
     /// Every kind, in the order of this enum.
-    pub const ALL: [Kind; 21] = [
+    pub const ALL: [Kind; 23] = [
         Kind::Declaration,
         Kind::Argument,
         Kind::Value,
@@ -176,6 +185,8 @@ impl Kind {
         Kind::Conversion,
         Kind::Rules,
         Kind::Cost,
+        Kind::Types,
+        Kind::Default,
         Kind::Setting,
     ];
 
@@ -190,7 +201,9 @@ impl Kind {
     /// before `r8_type_error`. A conversion's class, `r8_conversion`, is shared
     /// by every message of a change that R8 makes, and `r8_rules` by every
     /// message of the rules that an operation's result keeps or leaves,
-    /// `r8_cost` by every message of a cost that a call meets, and
+    /// `r8_cost` by every message of a cost that a call meets, `r8_types` by
+    /// every message of the column types that a result changes, `r8_default`
+    /// by every message of a value chosen for an argument left out, and
     /// `r8_setting` by the message of a setting's value, so that a handler
     /// selects each alone.
     pub fn classes(self, severity: Severity) -> &'static [&'static str] {
@@ -200,6 +213,8 @@ impl Kind {
             (Kind::Conversion, _) => &["r8_conversion"],
             (Kind::Rules, _) => &["r8_rules"],
             (Kind::Cost, _) => &["r8_cost"],
+            (Kind::Types, _) => &["r8_types"],
+            (Kind::Default, _) => &["r8_default"],
             (Kind::Setting, _) => &["r8_setting"],
             (_, Severity::Warning | Severity::Info) => &[],
             (Kind::Declaration, Severity::Error) => &["r8_declaration_error"],

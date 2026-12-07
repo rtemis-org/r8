@@ -18,9 +18,11 @@
 //! (`r8_conversion_is_repeated()`, `r8_conversion_count()`, and
 //! `count_unheard()` in `view.c`): no handler would see its signal.
 //!
-//! The rules that a result leaves (`note_rules()`) and the calls of typed
-//! functions whose body is R code (`note_host_calls()`) are messages of the
-//! call of their own, raised with its changes and throttled by function.
+//! The keys that a join takes by default (`note_default_keys()`), the rules
+//! of a result (`note_rules()`, `note_join_rules()`), the column types that a
+//! join changes (`note_join_types()`), and the calls of typed functions whose
+//! body is R code (`note_host_calls()`) are messages of the call of their own
+//! ([`Notes`]), raised after its changes and throttled by kind and function.
 //!
 //! A call of a function of R8 sets the mode of the changes that its routines
 //! add while it runs (`r8_conversion_enter()`): `verbosity = 0` adds none, so
@@ -38,9 +40,12 @@ use std::ffi::c_int;
 use extendr_api::prelude::*;
 use rtemis_r8::diagnostic::conversions::{Conversions, Subject, Throttle};
 use rtemis_r8::diagnostic::host_calls::HostCalls;
+use rtemis_r8::diagnostic::join_rules::JoinRules;
 use rtemis_r8::diagnostic::rules_dropped::RulesDropped;
-use rtemis_r8::diagnostic::{Kind, Severity};
+use rtemis_r8::diagnostic::{Diagnostic, Kind, Severity};
 use rtemis_r8::problem::RSyntax;
+use rtemis_r8::table::join::DefaultKeys;
+use rtemis_r8::table::join::types::JoinTypes;
 use rtemis_r8::validate::Change;
 
 /// The number of conditions kept for reuse.
@@ -63,38 +68,91 @@ struct Messages {
     /// The changes whose record R builds a condition for, which
     /// `r8_conversion_keep()` keeps.
     building: Option<(Conversions, bool)>,
-    /// The functions whose message of the rules a result leaves the command
+    /// The kinds and functions of the messages of [`Notes`] that the command
     /// printed.
-    rules_printed: Vec<String>,
-    /// The calls of the rules a result leaves that the command counted, by
+    noted_printed: Vec<(String, String)>,
+    /// The calls whose message of [`Notes`] the command counted, by kind and
     /// function, in the order of their first call.
-    rules_counted: Vec<(String, u64)>,
-    /// The table functions whose message of the calls of bodies in R the
-    /// command printed.
-    host_printed: Vec<String>,
-    /// The calls of bodies in R that the command counted, by table function,
-    /// in the order of their first call.
-    host_counted: Vec<(String, u64)>,
+    noted_counted: Vec<(String, String, u64)>,
 }
 
 impl Messages {
     /// Whether the command has printed no message of R8.
     fn has_printed_none(&self) -> bool {
-        self.throttle.is_empty()
-            && self.rules_printed.is_empty()
-            && self.rules_counted.is_empty()
-            && self.host_printed.is_empty()
-            && self.host_counted.is_empty()
+        self.throttle.is_empty() && self.noted_printed.is_empty() && self.noted_counted.is_empty()
+    }
+}
+
+/// The message of the rules of a call's result, of the kind `rules`: the
+/// rules that a select, a drop, or an index of columns leaves
+/// (`rules_dropped`), or the rules that a join keeps and leaves
+/// (`join_rules`).
+enum RulesNote {
+    /// The rules that the result leaves.
+    Dropped(RulesDropped),
+    /// The rules that a join's result keeps and leaves.
+    Join(JoinRules),
+}
+
+impl RulesNote {
+    /// The message, `None` where it names no rule.
+    fn record(&self) -> Option<Diagnostic> {
+        match self {
+            RulesNote::Dropped(r) => r.record(&RSyntax),
+            RulesNote::Join(r) => r.record(&RSyntax),
+        }
+    }
+}
+
+/// The messages of a call beside its changes, each of its own kind: the keys
+/// that a join takes by default (`join_by_default`, of the kind `default`),
+/// the rules of its result (of the kind `rules`), the column types that a
+/// join changes (`join_types`, of the kind `types`), and the calls of bodies
+/// in R (`calls_in_host`, of the kind `cost`), raised in this order.
+#[derive(Default)]
+struct Notes {
+    /// The keys that the call's join takes by default
+    /// (`note_default_keys()`).
+    default_keys: Option<DefaultKeys>,
+    /// The rules of the call's result (`note_rules()`, `note_join_rules()`).
+    rules: Option<RulesNote>,
+    /// The column types that the call's result changes
+    /// (`note_join_types()`).
+    types: Option<JoinTypes>,
+    /// The calls of bodies in R that the call made (`note_host_calls()`).
+    host_calls: Option<HostCalls>,
+}
+
+impl Notes {
+    /// Whether the call noted no message.
+    fn is_empty(&self) -> bool {
+        self.default_keys.is_none()
+            && self.rules.is_none()
+            && self.types.is_none()
+            && self.host_calls.is_none()
+    }
+
+    /// The messages, in the order in which they are raised; the notes start
+    /// empty for the next call.
+    fn take(&mut self) -> Vec<Diagnostic> {
+        let n = std::mem::take(self);
+        [
+            n.default_keys.map(|d| d.record(&RSyntax)),
+            n.rules.and_then(|r| r.record()),
+            n.types.and_then(|t| t.record(&RSyntax)),
+            n.host_calls.and_then(|c| c.record(&RSyntax)),
+        ]
+        .into_iter()
+        .flatten()
+        .collect()
     }
 }
 
 thread_local! {
     // R calls these functions on one thread.
     static PENDING: RefCell<Conversions> = RefCell::new(Conversions::default());
-    /// The rules that the call's result leaves (`note_rules()`).
-    static RULES: RefCell<Option<RulesDropped>> = const { RefCell::new(None) };
-    /// The calls of bodies in R that the call made (`note_host_calls()`).
-    static HOST_CALLS: RefCell<Option<HostCalls>> = const { RefCell::new(None) };
+    /// The call's messages beside its changes.
+    static NOTES: RefCell<Notes> = RefCell::new(Notes::default());
     static HELD: Cell<u32> = const { Cell::new(0) };
     static MESSAGES: RefCell<Messages> = RefCell::new(Messages::default());
     static MODE: Cell<i32> = const { Cell::new(0) };
@@ -158,7 +216,40 @@ pub(crate) fn note_rules(r: RulesDropped) {
     if r.is_empty() || MODE.with(Cell::get) == SILENT {
         return;
     }
-    RULES.with(|p| *p.borrow_mut() = Some(r));
+    NOTES.with(|n| n.borrow_mut().rules = Some(RulesNote::Dropped(r)));
+}
+
+/// Notes the rules that a join's result keeps and leaves, for the call's
+/// message of the kind `rules` (`join_rules`), which the C routine that ends
+/// the call raises as it raises the changes; a join of tables without rules,
+/// and `verbosity = 0`, add none. spec: R8/joins#rules
+pub(crate) fn note_join_rules(r: JoinRules) {
+    if r.is_empty() || MODE.with(Cell::get) == SILENT {
+        return;
+    }
+    NOTES.with(|n| n.borrow_mut().rules = Some(RulesNote::Join(r)));
+}
+
+/// Notes the column types that a join's result changes, for the call's
+/// message of the kind `types` (`join_types`), which the C routine that ends
+/// the call raises as it raises the changes; a join that changes no type, and
+/// `verbosity = 0`, add none. spec: R8/joins#the-result
+pub(crate) fn note_join_types(t: JoinTypes) {
+    if t.is_empty() || MODE.with(Cell::get) == SILENT {
+        return;
+    }
+    NOTES.with(|n| n.borrow_mut().types = Some(t));
+}
+
+/// Notes the keys that a join takes by default, the names that both tables
+/// share, for the call's message of the kind `default` (`join_by_default`),
+/// which the C routine that ends the call raises as it raises the changes;
+/// `verbosity = 0` adds none. spec: R8/joins#the-default-of-by
+pub(crate) fn note_default_keys(d: DefaultKeys) {
+    if MODE.with(Cell::get) == SILENT {
+        return;
+    }
+    NOTES.with(|n| n.borrow_mut().default_keys = Some(d));
 }
 
 /// Notes the calls of typed functions whose body is R code that the running
@@ -169,13 +260,12 @@ pub(crate) fn note_host_calls(c: HostCalls) {
     if c.is_empty() || MODE.with(Cell::get) == SILENT {
         return;
     }
-    HOST_CALLS.with(|p| *p.borrow_mut() = Some(c));
+    NOTES.with(|n| n.borrow_mut().host_calls = Some(c));
 }
 
-/// Whether the call noted rules that its result leaves, or calls of bodies in
-/// R.
-fn rules_pending() -> bool {
-    RULES.with(|p| p.borrow().is_some()) || HOST_CALLS.with(|p| p.borrow().is_some())
+/// Whether the call noted a message beside its changes ([`Notes`]).
+fn notes_pending() -> bool {
+    NOTES.with(|n| !n.borrow().is_empty())
 }
 
 /// Enters the mode `mode` for the changes that the routines of the running
@@ -266,7 +356,7 @@ impl Drop for Hold {
 #[unsafe(no_mangle)]
 pub extern "C" fn r8_conversion_pending() -> c_int {
     let held = HELD.with(Cell::get) > 0;
-    c_int::from(!held && (PENDING.with(|p| !p.borrow().is_empty()) || rules_pending()))
+    c_int::from(!held && (PENDING.with(|p| !p.borrow().is_empty()) || notes_pending()))
 }
 
 /// Whether the call has changes, no hold, and each of its changes printed by
@@ -274,8 +364,8 @@ pub extern "C" fn r8_conversion_pending() -> c_int {
 /// (`r8_conversion_count()`).
 #[unsafe(no_mangle)]
 pub extern "C" fn r8_conversion_is_repeated() -> c_int {
-    // A call that noted rules raises its message by R, which counts it.
-    if HELD.with(Cell::get) > 0 || rules_pending() {
+    // A call with notes raises its messages by R, which counts them.
+    if HELD.with(Cell::get) > 0 || notes_pending() {
         return 0;
     }
     PENDING.with(|p| {
@@ -290,8 +380,7 @@ pub extern "C" fn r8_conversion_is_repeated() -> c_int {
 #[unsafe(no_mangle)]
 pub extern "C" fn r8_conversion_clear() {
     PENDING.with(|p| *p.borrow_mut() = Conversions::default());
-    RULES.with(|p| *p.borrow_mut() = None);
-    HOST_CALLS.with(|p| *p.borrow_mut() = None);
+    NOTES.with(|n| *n.borrow_mut() = Notes::default());
 }
 
 /// Counts the call's changes, which it clears, in the throttle of R's
@@ -428,143 +517,111 @@ fn r8_conversion_end() -> Robj {
 #[extendr]
 fn r8_conversion_drop() {
     PENDING.with(|p| *p.borrow_mut() = Conversions::default());
-    RULES.with(|p| *p.borrow_mut() = None);
-    HOST_CALLS.with(|p| *p.borrow_mut() = None);
+    NOTES.with(|n| *n.borrow_mut() = Notes::default());
 }
 
-/// The record of the message of the rules that the call's result leaves,
-/// which it clears (`rules_dropped`), or `NULL`.
+/// The records of the call's messages beside its changes, which it clears
+/// (`Notes`), in the order in which R raises them; empty while a table
+/// function holds the call's messages.
 ///
-/// @return A list, the record, or `NULL`.
+/// @return A list of records.
 /// @keywords internal
 /// @noRd
 #[extendr]
-fn r8_rules_take() -> Robj {
+fn r8_notes_take() -> List {
     if HELD.with(Cell::get) > 0 {
-        return ().into();
+        return List::new(0);
     }
-    match RULES.with(|p| p.borrow_mut().take()) {
-        Some(r) => match r.record(&RSyntax) {
-            Some(d) => crate::diagnostic::record_r(&d).into(),
-            None => ().into(),
-        },
-        None => ().into(),
-    }
+    let records = NOTES.with(|n| n.borrow_mut().take());
+    List::from_values(
+        records
+            .iter()
+            .map(|d| Robj::from(crate::diagnostic::record_r(d))),
+    )
 }
 
-/// Whether R prints the message of the rules that a call of `fun` left,
-/// which no handler took, as `r8_conversion_throttle()` answers: 0 when the
-/// command has printed a message of the rules of `fun`, and counts the call;
-/// 1 when it prints; 2 when it prints the command's first message.
+/// Whether R prints a message of `Notes` of the kind `kind` of a call of
+/// `fun`, which no handler took, as `r8_conversion_throttle()` answers: 0
+/// when the command has printed a message of this kind of `fun`, and counts
+/// the call; 1 when it prints; 2 when it prints the command's first message.
 ///
+/// @param kind Character: The kind of the message: `default`, `rules`,
+///   `types`, or `cost`.
 /// @param fun Character: The qualified name of the call's function.
 /// @return An integer.
 /// @keywords internal
 /// @noRd
 #[extendr]
-fn r8_rules_throttle(fun: &str) -> i32 {
+fn r8_notes_throttle(kind: &str, fun: &str) -> i32 {
     MESSAGES.with(|m| {
         let m = &mut *m.borrow_mut();
         let first = m.has_printed_none();
-        if m.rules_printed.iter().any(|f| f == fun) {
-            match m.rules_counted.iter_mut().find(|(f, _)| f == fun) {
-                Some((_, n)) => *n += 1,
-                None => m.rules_counted.push((fun.to_string(), 1)),
+        if m.noted_printed.iter().any(|(k, f)| k == kind && f == fun) {
+            match m
+                .noted_counted
+                .iter_mut()
+                .find(|(k, f, _)| k == kind && f == fun)
+            {
+                Some((_, _, n)) => *n += 1,
+                None => m.noted_counted.push((kind.to_string(), fun.to_string(), 1)),
             }
             return 0;
         }
-        m.rules_printed.push(fun.to_string());
+        m.noted_printed.push((kind.to_string(), fun.to_string()));
         if first { 2 } else { 1 }
     })
 }
 
-/// Ends R's top-level command for the messages of rules: the record of the
-/// message of its counted calls (`rules_dropped_repeated`), or `NULL`; the
-/// state starts empty for the next command.
+/// Ends R's top-level command for the messages of `Notes`: the records of
+/// the messages of its counted calls, in the order in which R raises the
+/// messages of a call: of the keys that joins take by default
+/// (`join_by_default_repeated`), of the rules that results leave
+/// (`rules_dropped_repeated`), of the rules of joins (`join_rules_repeated`),
+/// of the column types that joins change (`join_types_repeated`), and of the
+/// calls of bodies in R (`calls_in_host_repeated`); the state starts empty
+/// for the next command.
 ///
-/// @return A list, the record, or `NULL`.
+/// @return A list of records, empty where the command counted no call.
 /// @keywords internal
 /// @noRd
 #[extendr]
-fn r8_rules_end() -> Robj {
+fn r8_notes_end() -> List {
     MESSAGES.with(|m| {
         let mut m = m.borrow_mut();
-        m.rules_printed.clear();
-        let counted = std::mem::take(&mut m.rules_counted);
-        match rtemis_r8::diagnostic::rules_dropped::repeated(&counted, &RSyntax) {
-            Some(d) => crate::diagnostic::record_r(&d).into(),
-            None => ().into(),
-        }
+        m.noted_printed.clear();
+        let counted = std::mem::take(&mut m.noted_counted);
+        // The counted calls of the kind `kind`, those of `R8::join` alone or
+        // of every function but it where `join` is given.
+        let of = |kind: Kind, join: Option<bool>| -> Vec<(String, u64)> {
+            counted
+                .iter()
+                .filter(|(k, f, _)| k == kind.name() && join.is_none_or(|j| (f == JOIN) == j))
+                .map(|(_, f, n)| (f.clone(), *n))
+                .collect()
+        };
+        let records = [
+            rtemis_r8::table::join::default_keys::repeated(&of(Kind::Default, None), &RSyntax),
+            rtemis_r8::diagnostic::rules_dropped::repeated(&of(Kind::Rules, Some(false)), &RSyntax),
+            rtemis_r8::diagnostic::join_rules::repeated(&of(Kind::Rules, Some(true)), &RSyntax),
+            rtemis_r8::table::join::types::repeated(&of(Kind::Types, None), &RSyntax),
+            rtemis_r8::diagnostic::host_calls::repeated(
+                &of(Kind::Cost, None),
+                crate::message::HOST,
+                &RSyntax,
+            ),
+        ];
+        let records: Vec<Robj> = records
+            .into_iter()
+            .flatten()
+            .map(|d| crate::diagnostic::record_r(&d).into())
+            .collect();
+        List::from_values(records)
     })
 }
 
-/// The record of the message of the calls of typed functions whose body is R
-/// code that the call made, which it clears (`calls_in_host`), or `NULL`.
-///
-/// @return A list, the record, or `NULL`.
-/// @keywords internal
-/// @noRd
-#[extendr]
-fn r8_host_calls_take() -> Robj {
-    if HELD.with(Cell::get) > 0 {
-        return ().into();
-    }
-    match HOST_CALLS.with(|p| p.borrow_mut().take()) {
-        Some(c) => match c.record(&RSyntax) {
-            Some(d) => crate::diagnostic::record_r(&d).into(),
-            None => ().into(),
-        },
-        None => ().into(),
-    }
-}
-
-/// Whether R prints the message of the calls of bodies in R that a call of
-/// the table function `fun` made, which no handler took, as
-/// `r8_rules_throttle()` answers: 0 when the command has printed a message
-/// of the calls of `fun`, and counts the call; 1 when it prints; 2 when it
-/// prints the command's first message.
-///
-/// @param fun Character: The qualified name of the call's function.
-/// @return An integer.
-/// @keywords internal
-/// @noRd
-#[extendr]
-fn r8_host_calls_throttle(fun: &str) -> i32 {
-    MESSAGES.with(|m| {
-        let m = &mut *m.borrow_mut();
-        let first = m.has_printed_none();
-        if m.host_printed.iter().any(|f| f == fun) {
-            match m.host_counted.iter_mut().find(|(f, _)| f == fun) {
-                Some((_, n)) => *n += 1,
-                None => m.host_counted.push((fun.to_string(), 1)),
-            }
-            return 0;
-        }
-        m.host_printed.push(fun.to_string());
-        if first { 2 } else { 1 }
-    })
-}
-
-/// Ends R's top-level command for the messages of the calls of bodies in R:
-/// the record of the message of its counted calls (`calls_in_host_repeated`),
-/// or `NULL`; the state starts empty for the next command.
-///
-/// @return A list, the record, or `NULL`.
-/// @keywords internal
-/// @noRd
-#[extendr]
-fn r8_host_calls_end() -> Robj {
-    MESSAGES.with(|m| {
-        let mut m = m.borrow_mut();
-        m.host_printed.clear();
-        let counted = std::mem::take(&mut m.host_counted);
-        match rtemis_r8::diagnostic::host_calls::repeated(&counted, crate::message::HOST, &RSyntax)
-        {
-            Some(d) => crate::diagnostic::record_r(&d).into(),
-            None => ().into(),
-        }
-    })
-}
+/// The qualified name of `r8join()`, whose messages of rules have a summary
+/// of their own (`join_rules_repeated`).
+const JOIN: &str = "R8::join";
 
 /// The changes of a call as a data frame, one row for each: `subject`, the
 /// type or function, `returned`, `path`, the JSON Pointer of the value
@@ -616,10 +673,7 @@ extendr_module! {
     fn r8_conversion_throttle;
     fn r8_conversion_end;
     fn r8_conversion_drop;
-    fn r8_rules_take;
-    fn r8_rules_throttle;
-    fn r8_rules_end;
-    fn r8_host_calls_take;
-    fn r8_host_calls_throttle;
-    fn r8_host_calls_end;
+    fn r8_notes_take;
+    fn r8_notes_throttle;
+    fn r8_notes_end;
 }

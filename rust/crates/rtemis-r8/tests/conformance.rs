@@ -1122,11 +1122,11 @@ fn run_join(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
             .as_array()
             .map(|a| a.iter().filter_map(Value::as_str).collect())
     };
-    let by = names("by").unwrap_or_default();
+    let by = names("by");
     let by_y = names("by_y");
     let word = |key: &str, default: &'static str| options[key].as_str().unwrap_or(default);
     let call = Join {
-        by: &by,
+        by: by.as_deref(),
         by_y: by_y.as_deref(),
         how: How::parse(word("how", "left"))?,
         relationship: Relationship::parse(word("relationship", "many_to_one"))?,

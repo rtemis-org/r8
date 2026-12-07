@@ -56,7 +56,8 @@
 #' gives columns. `i` is a [rule()], whose names are columns, `x[rule(age > 40), ]`, or
 #' holds positions, all positive or all negative, or is a logical vector with one value
 #' per row; `j` holds names or positions. [r8filter()] and [r8select()] are functions
-#' for the two; [r8sort()] orders rows, and [r8set()] and the functions with it change
+#' for the two; [r8sort()] orders rows, [r8join()] pairs the rows of two tables by
+#' the values of key columns, and [r8set()] and the functions with it change
 #' columns. `x$a <- value`
 #' replaces a column, adds one to an open table, and, with `NULL`, removes one;
 #' the new column is checked, with the rules that read it. A result without a column
@@ -65,8 +66,8 @@
 #'
 #' `as.matrix()`, `t()`, `is.na()`, `summary()`, `duplicated()`, and other functions of
 #' R read a table as a data frame; `unique()`, `split()`, and `na.omit()` give tables.
-#' `cbind()`, `transform()`, `within()`, `subset()`, `sort()`, and `aggregate()` are
-#' errors that name the function of R8. `merge()` gives a data frame.
+#' `cbind()`, `transform()`, `within()`, `subset()`, `sort()`, `aggregate()`, and
+#' `merge()` are errors that name the function of R8.
 #'
 #' @examples
 #' op <- options(r8.namespace = "demo")
@@ -1483,10 +1484,10 @@ select_names <- function(
 
 
 # %% OWN_FUNCTIONS ----
-# R8's typed functions whose bodies are in Rust, which `.onLoad` declares from
-# their functions in R8's namespace (`declare_own()`): by the function's name
-# in R8's namespace, its name in the IR, its description, and its return type,
-# an expression evaluated at load.
+# R8's own typed functions, which `.onLoad` declares from their functions in
+# R8's namespace (`declare_own()`): by the function's name in R8's namespace,
+# its name in the IR, its description, and its return type, an expression
+# evaluated at load. A function whose body is `rust()` has its body in Rust.
 OWN_FUNCTIONS <- list(
   select_names = list(
     name = "select_names",
@@ -1497,17 +1498,22 @@ OWN_FUNCTIONS <- list(
     name = "drop_names",
     description = "A table without the columns named.",
     return_type = quote(type_dyn(Table))
+  ),
+  r8join = list(
+    name = "join",
+    description = "The rows of two tables whose keys are equal, paired.",
+    return_type = quote(type_dyn(Table))
   )
 )
 
 
 # %% declare_own ----
-#' Declare R8's typed functions whose bodies are in Rust
+#' Declare R8's own typed functions
 #'
-#' Replaces each function of `OWN_FUNCTIONS` in R8's namespace, whose body is
-#' `rust()`, with the typed function that [new_function()] declares of it, and
-#' registers their bodies in Rust (`r8_register_own()`), which refuses a body
-#' whose parameters differ from its function's.
+#' Replaces each function of `OWN_FUNCTIONS` in R8's namespace with the typed
+#' function that [new_function()] declares of it, and registers the bodies in
+#' Rust of those whose body is `rust()` (`r8_register_own()`), which refuses a
+#' body whose parameters differ from its function's.
 #'
 #' @param ns Environment: R8's namespace, before it is locked.
 #'
@@ -1526,7 +1532,9 @@ declare_own <- function(ns) {
       description = row[["description"]]
     )
     assign(export, f, envir = ns)
-    declared <- c(declared, attr(f, "r8_function"))
+    if (identical(attr(f, "r8_body"), "rust")) {
+      declared <- c(declared, attr(f, "r8_function"))
+    }
   }
   r8_register_own(declared)
   invisible(NULL)

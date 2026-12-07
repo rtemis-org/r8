@@ -612,8 +612,14 @@ test_that("an integer beyond 2^53 in a rule keeps its value through R", {
   expect_identical(r2$invariant, r$invariant)
   expect_error(int64("1.5"), class = "r8_error_int64_text_invalid")
   # The text of int64() is one integer of 64 bits, in R and in a rule alike.
-  expect_identical(unclass(int64("-9223372036854775808")), "-9223372036854775808")
-  expect_identical(unclass(int64("18446744073709551615")), "18446744073709551615")
+  expect_identical(
+    unclass(int64("-9223372036854775808")),
+    "-9223372036854775808"
+  )
+  expect_identical(
+    unclass(int64("18446744073709551615")),
+    "18446744073709551615"
+  )
   expect_error(
     int64("18446744073709551616"),
     class = "r8_error_int64_text_invalid"

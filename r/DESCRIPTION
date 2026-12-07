@@ -59,6 +59,7 @@ Collate:
     'generic.R'
     'identity.R'
     'integrate.R'
+    'join.R'
     'message.R'
     'types.R'
     'params.R'

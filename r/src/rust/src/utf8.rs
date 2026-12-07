@@ -19,6 +19,11 @@ unsafe extern "C" {
     fn vmaxset(top: *const std::ffi::c_void);
 }
 
+/// Whether R marks the `CHARSXP` `c` as UTF-8.
+pub(crate) fn is_marked_utf8(c: SEXP) -> bool {
+    (unsafe { Rf_getCharCE(c) }) == cetype_t::CE_UTF8
+}
+
 /// The bytes of a `CHARSXP`.
 fn bytes_of<'a>(c: SEXP) -> &'a [u8] {
     unsafe { std::slice::from_raw_parts(R_CHAR(c).cast::<u8>(), LENGTH(c) as usize) }

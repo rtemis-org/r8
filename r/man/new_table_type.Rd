@@ -73,7 +73,8 @@ one on the rows makes new columns. \code{r8validate()} checks a value again.
 gives columns. \code{i} is a \code{\link[=rule]{rule()}}, whose names are columns, \code{x[rule(age > 40), ]}, or
 holds positions, all positive or all negative, or is a logical vector with one value
 per row; \code{j} holds names or positions. \code{\link[=r8filter]{r8filter()}} and \code{\link[=r8select]{r8select()}} are functions
-for the two; \code{\link[=r8sort]{r8sort()}} orders rows, and \code{\link[=r8set]{r8set()}} and the functions with it change
+for the two; \code{\link[=r8sort]{r8sort()}} orders rows, \code{\link[=r8join]{r8join()}} pairs the rows of two tables by
+the values of key columns, and \code{\link[=r8set]{r8set()}} and the functions with it change
 columns. \code{x$a <- value}
 replaces a column, adds one to an open table, and, with \code{NULL}, removes one;
 the new column is checked, with the rules that read it. A result without a column
@@ -82,8 +83,8 @@ type with the same columns and units.
 
 \code{as.matrix()}, \code{t()}, \code{is.na()}, \code{summary()}, \code{duplicated()}, and other functions of
 R read a table as a data frame; \code{unique()}, \code{split()}, and \code{na.omit()} give tables.
-\code{cbind()}, \code{transform()}, \code{within()}, \code{subset()}, \code{sort()}, and \code{aggregate()} are
-errors that name the function of R8. \code{merge()} gives a data frame.
+\code{cbind()}, \code{transform()}, \code{within()}, \code{subset()}, \code{sort()}, \code{aggregate()}, and
+\code{merge()} are errors that name the function of R8.
 }
 
 \examples{

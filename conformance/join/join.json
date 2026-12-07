@@ -3023,6 +3023,436 @@
       "expect": {
         "refused": "join_key_repeated"
       }
+    },
+    {
+      "id": "without-by-takes-the-shared-name",
+      "description": "Without `by`, the keys are the names that both tables share: `patient_id`, as the left join by it.",
+      "op": "join",
+      "type": "jn::Visits",
+      "input": {
+        "x": {
+          "$length": 5,
+          "patient_id": [
+            1,
+            1,
+            2,
+            3,
+            null
+          ],
+          "sbp": [
+            120.0,
+            135.0,
+            118.0,
+            141.0,
+            125.0
+          ],
+          "ward": [
+            "ICU",
+            "Oncology",
+            null,
+            "ICU",
+            "Cardiology"
+          ],
+          "day": [
+            "2026-01-05",
+            "2026-02-10",
+            "2026-01-07",
+            "2026-03-01",
+            "2026-03-02"
+          ]
+        },
+        "y": {
+          "$length": 4,
+          "patient_id": [
+            3,
+            1,
+            4,
+            2
+          ],
+          "sex": [
+            "m",
+            "f",
+            "f",
+            "m"
+          ],
+          "age": [
+            70,
+            50,
+            40,
+            60
+          ]
+        }
+      },
+      "options": {
+        "type_y": "jn::Patients"
+      },
+      "expect": {
+        "columns": {
+          "patient_id": [
+            1,
+            1,
+            2,
+            3,
+            null
+          ],
+          "sbp": [
+            120.0,
+            135.0,
+            118.0,
+            141.0,
+            125.0
+          ],
+          "ward": [
+            "ICU",
+            "Oncology",
+            null,
+            "ICU",
+            "Cardiology"
+          ],
+          "day": [
+            "2026-01-05",
+            "2026-02-10",
+            "2026-01-07",
+            "2026-03-01",
+            "2026-03-02"
+          ],
+          "sex": [
+            "f",
+            "f",
+            "m",
+            "m",
+            null
+          ],
+          "age": [
+            50,
+            50,
+            60,
+            70,
+            null
+          ]
+        }
+      }
+    },
+    {
+      "id": "without-by-takes-every-shared-name",
+      "description": "Without `by`, every name that both tables share is a key, in the order of `x`: `patient_id` and `day`.",
+      "op": "join",
+      "type": "jn::Visits",
+      "input": {
+        "x": {
+          "$length": 5,
+          "patient_id": [
+            1,
+            1,
+            2,
+            3,
+            null
+          ],
+          "sbp": [
+            120.0,
+            135.0,
+            118.0,
+            141.0,
+            125.0
+          ],
+          "ward": [
+            "ICU",
+            "Oncology",
+            null,
+            "ICU",
+            "Cardiology"
+          ],
+          "day": [
+            "2026-01-05",
+            "2026-02-10",
+            "2026-01-07",
+            "2026-03-01",
+            "2026-03-02"
+          ]
+        },
+        "y": {
+          "$length": 4,
+          "patient_id": [
+            1,
+            1,
+            3,
+            2
+          ],
+          "day": [
+            "2026-02-10",
+            "2026-01-05",
+            "2026-03-01",
+            "2026-01-08"
+          ],
+          "value": [
+            7.1,
+            6.8,
+            5.9,
+            6.2
+          ]
+        }
+      },
+      "options": {
+        "type_y": "jn::Labs",
+        "how": "inner"
+      },
+      "expect": {
+        "columns": {
+          "patient_id": [
+            1,
+            1,
+            3
+          ],
+          "sbp": [
+            120.0,
+            135.0,
+            141.0
+          ],
+          "ward": [
+            "ICU",
+            "Oncology",
+            "ICU"
+          ],
+          "day": [
+            "2026-01-05",
+            "2026-02-10",
+            "2026-03-01"
+          ],
+          "value": [
+            6.8,
+            7.1,
+            5.9
+          ]
+        }
+      }
+    },
+    {
+      "id": "without-by-of-tables-that-share-no-name-is-refused",
+      "description": "Tables that share no column name have no default keys.",
+      "op": "join",
+      "type": "jn::Wards",
+      "input": {
+        "x": {
+          "$length": 3,
+          "name": [
+            "Oncology",
+            "ICU",
+            "Surgery"
+          ],
+          "floor": [
+            4,
+            2,
+            1
+          ]
+        },
+        "y": {
+          "$length": 4,
+          "patient_id": [
+            3,
+            1,
+            4,
+            2
+          ],
+          "sex": [
+            "m",
+            "f",
+            "f",
+            "m"
+          ],
+          "age": [
+            70,
+            50,
+            40,
+            60
+          ]
+        }
+      },
+      "options": {
+        "type_y": "jn::Patients"
+      },
+      "expect": {
+        "refused": "join_by_none"
+      }
+    },
+    {
+      "id": "without-by-a-shared-name-keeps-its-refusal",
+      "description": "A refusal of the keys that the call took by their shared names keeps its code.",
+      "op": "join",
+      "type": "jn::Visits",
+      "input": {
+        "x": {
+          "$length": 5,
+          "patient_id": [
+            1,
+            1,
+            2,
+            3,
+            null
+          ],
+          "sbp": [
+            120.0,
+            135.0,
+            118.0,
+            141.0,
+            125.0
+          ],
+          "ward": [
+            "ICU",
+            "Oncology",
+            null,
+            "ICU",
+            "Cardiology"
+          ],
+          "day": [
+            "2026-01-05",
+            "2026-02-10",
+            "2026-01-07",
+            "2026-03-01",
+            "2026-03-02"
+          ]
+        },
+        "y": {
+          "$length": 1,
+          "sbp": [
+            16.0
+          ],
+          "n": [
+            1
+          ]
+        }
+      },
+      "options": {
+        "type_y": "jn::Pressures"
+      },
+      "expect": {
+        "refused": "join_key_units"
+      }
+    },
+    {
+      "id": "by-y-without-by-is-refused",
+      "description": "`by_y` names the keys of `y` in the order of `by`, which the call does not give.",
+      "op": "join",
+      "type": "jn::Visits",
+      "input": {
+        "x": {
+          "$length": 5,
+          "patient_id": [
+            1,
+            1,
+            2,
+            3,
+            null
+          ],
+          "sbp": [
+            120.0,
+            135.0,
+            118.0,
+            141.0,
+            125.0
+          ],
+          "ward": [
+            "ICU",
+            "Oncology",
+            null,
+            "ICU",
+            "Cardiology"
+          ],
+          "day": [
+            "2026-01-05",
+            "2026-02-10",
+            "2026-01-07",
+            "2026-03-01",
+            "2026-03-02"
+          ]
+        },
+        "y": {
+          "$length": 4,
+          "patient_id": [
+            3,
+            1,
+            4,
+            2
+          ],
+          "sex": [
+            "m",
+            "f",
+            "f",
+            "m"
+          ],
+          "age": [
+            70,
+            50,
+            40,
+            60
+          ]
+        }
+      },
+      "options": {
+        "type_y": "jn::Patients",
+        "by_y": [
+          "patient_id"
+        ]
+      },
+      "expect": {
+        "refused": "join_by_y_alone"
+      }
+    },
+    {
+      "id": "suffix-y-without-by-is-refused",
+      "description": "Without `by`, every shared name is a key, and no column of `y` takes the suffix.",
+      "op": "join",
+      "type": "jn::Visits",
+      "input": {
+        "x": {
+          "$length": 5,
+          "patient_id": [
+            1,
+            1,
+            2,
+            3,
+            null
+          ],
+          "sbp": [
+            120.0,
+            135.0,
+            118.0,
+            141.0,
+            125.0
+          ],
+          "ward": [
+            "ICU",
+            "Oncology",
+            null,
+            "ICU",
+            "Cardiology"
+          ],
+          "day": [
+            "2026-01-05",
+            "2026-02-10",
+            "2026-01-07",
+            "2026-03-01",
+            "2026-03-02"
+          ]
+        },
+        "y": {
+          "$length": 2,
+          "patient_id": [
+            2,
+            3
+          ],
+          "sbp": [
+            117.0,
+            140.0
+          ]
+        }
+      },
+      "options": {
+        "type_y": "jn::Readings",
+        "suffix_y": "_r"
+      },
+      "expect": {
+        "refused": "join_suffix_y_alone"
+      }
     }
   ]
 }

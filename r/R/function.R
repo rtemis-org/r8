@@ -130,6 +130,12 @@ new_function <- function(
     )
   }
   p <- function_params(fn)
+  # A body whose first statement refuses the entries of `...` takes none: its
+  # `...` ends the positional parameters, as `"*"` does in params().
+  # spec: R8/class-system#keyword-only-parameters
+  if (!is.null(p[["positional"]]) && !is.null(dots_guard(fn))) {
+    p[["closed"]] <- TRUE
+  }
   ir <- list(
     name = name,
     description = description,
@@ -324,7 +330,8 @@ function_info <- function(f) {
 #' `value` (`add_value_check()`, `result_check()`).
 #'
 #' The routines take the frame as a closure made in it (`frame_closure()`), and a
-#' typed function passes no dispatch cache.
+#' typed function passes no dispatch cache. A body whose first statement refuses
+#' the entries of `...` (`dots_guard()`) keeps it first, before the check.
 #'
 #' A function whose body is in Rust has the body of the C routine `native`
 #' alone, which checks the arguments, calls the compiled body, and checks the
@@ -369,6 +376,12 @@ make_function <- function(qname, fn, p, ir, rust = FALSE) {
   is_typed <- !vapply(p[["types"]], is.null, NA)
   typed <- any(is_typed) || length(ir[["rules"]]) > 0L
   body <- body(fn)
+  # The refusal of the entries of `...` stays the first statement, before the
+  # check, so that it precedes the evaluation of every argument.
+  guard <- if (isTRUE(p[["closed"]])) dots_guard(fn)
+  if (!is.null(guard)) {
+    body <- as.call(c(list(as.name("{")), as.list(body)[-c(1L, 2L)]))
+  }
   if (!is.null(ir[["return_type"]])) {
     checked <- result_check(
       fn,
@@ -391,6 +404,9 @@ make_function <- function(qname, fn, p, ir, rust = FALSE) {
     ))
     body <- call("{", check, body)
   }
+  if (!is.null(guard)) {
+    body <- call("{", guard, body)
+  }
   out <- as.function(c(p[["formals"]], body), envir = environment(fn))
   structure(
     out,
@@ -399,6 +415,52 @@ make_function <- function(qname, fn, p, ir, rust = FALSE) {
     r8_source = fn
   )
 } # /R8::make_function
+
+
+# %% dots_guard ----
+#' The statement of a function's body that refuses the entries of `...`
+#'
+#' The first statement of the body of `fn` where it is `if (...length() > 0L)
+#' .refuse_dots(...)`, with `.refuse_dots()` bare or qualified by `R8::`, alone
+#' or in braces, as every export of R8 with optional parameters begins.
+#'
+#' @param fn Function.
+#'
+#' @return The statement, or `NULL`.
+#'
+#' @keywords internal
+#' @noRd
+dots_guard <- function(fn) {
+  b <- body(fn)
+  if (!is.call(b) || !identical(b[[1L]], as.name("{")) || length(b) < 2L) {
+    return(NULL)
+  }
+  first <- b[[2L]]
+  if (
+    !is.call(first) ||
+      !identical(first[[1L]], as.name("if")) ||
+      length(first) != 3L ||
+      !identical(first[[2L]], quote(...length() > 0L))
+  ) {
+    return(NULL)
+  }
+  then <- first[[3L]]
+  if (
+    is.call(then) && identical(then[[1L]], as.name("{")) && length(then) == 2L
+  ) {
+    then <- then[[2L]]
+  }
+  refuses <- is.call(then) &&
+    length(then) == 2L &&
+    identical(then[[2L]], quote(...)) &&
+    any(vapply(
+      list(quote(.refuse_dots), quote(R8::.refuse_dots)),
+      identical,
+      NA,
+      then[[1L]]
+    ))
+  if (refuses) first
+} # /R8::dots_guard
 
 
 # %% result_check ----

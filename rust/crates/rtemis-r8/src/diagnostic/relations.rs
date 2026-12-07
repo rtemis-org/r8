@@ -1499,6 +1499,8 @@ pub enum Operation {
     SortOfTable,
     /// `subset()` of a table.
     SubsetOfTable,
+    /// `merge()` of a table.
+    MergeOfTable,
     /// The replacement of a table's cells by an index.
     CellsSetOfTable,
     /// A write (`$<-`, `[[<-`, `[<-`) of a column that the table lacks.
@@ -1540,6 +1542,7 @@ impl Condition for OperationRefused {
             Operation::AggregateOfTable => "aggregate_of_table",
             Operation::SortOfTable => "sort_of_table",
             Operation::SubsetOfTable => "subset_of_table",
+            Operation::MergeOfTable => "merge_of_table",
             Operation::CellsSetOfTable => "cells_set_of_table",
             Operation::ColumnAddedByWrite => "column_added_by_write",
             Operation::ColumnRemovedByWrite => "column_removed_by_write",
@@ -1573,6 +1576,9 @@ impl Condition for OperationRefused {
             Operation::SubsetOfTable => {
                 "A table chooses rows through r8filter() and columns through r8select()."
                     .to_string()
+            }
+            Operation::MergeOfTable => {
+                "A table joins another by the values of key columns through r8join().".to_string()
             }
             Operation::CellsSetOfTable => "A table replaces its cells by column.".to_string(),
             Operation::ColumnAddedByWrite => format!(
@@ -1664,6 +1670,17 @@ impl Condition for OperationRefused {
                     "chooses columns",
                 ),
             ],
+            Operation::MergeOfTable => one(
+                call(
+                    "R8::join",
+                    &[
+                        ("x", x()),
+                        ("y", reference("y")),
+                        ("by", hole("the key columns")),
+                    ],
+                ),
+                "joins the rows of `y` to those of `x` whose keys are equal",
+            ),
             Operation::CellsSetOfTable => vec![Suggestion::words(
                 "replace a column with its cells changed, such as x$a <- replace(x$a, i, value)",
             )],

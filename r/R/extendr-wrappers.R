@@ -296,62 +296,41 @@ r8_conversion_end <- function() .Call(wrap__r8_conversion_end)
 #' @noRd
 r8_conversion_drop <- function() .Call(wrap__r8_conversion_drop)
 
-#' The record of the message of the rules that the call's result leaves,
-#' which it clears (`rules_dropped`), or `NULL`.
+#' The records of the call's messages beside its changes, which it clears
+#' (`Notes`), in the order in which R raises them; empty while a table
+#' function holds the call's messages.
 #'
-#' @return A list, the record, or `NULL`.
+#' @return A list of records.
 #' @keywords internal
 #' @noRd
-r8_rules_take <- function() .Call(wrap__r8_rules_take)
+r8_notes_take <- function() .Call(wrap__r8_notes_take)
 
-#' Whether R prints the message of the rules that a call of `fun` left,
-#' which no handler took, as `r8_conversion_throttle()` answers: 0 when the
-#' command has printed a message of the rules of `fun`, and counts the call;
-#' 1 when it prints; 2 when it prints the command's first message.
+#' Whether R prints a message of `Notes` of the kind `kind` of a call of
+#' `fun`, which no handler took, as `r8_conversion_throttle()` answers: 0
+#' when the command has printed a message of this kind of `fun`, and counts
+#' the call; 1 when it prints; 2 when it prints the command's first message.
 #'
+#' @param kind Character: The kind of the message: `default`, `rules`,
+#'   `types`, or `cost`.
 #' @param fun Character: The qualified name of the call's function.
 #' @return An integer.
 #' @keywords internal
 #' @noRd
-r8_rules_throttle <- function(fun) .Call(wrap__r8_rules_throttle, fun)
+r8_notes_throttle <- function(kind, fun) .Call(wrap__r8_notes_throttle, kind, fun)
 
-#' Ends R's top-level command for the messages of rules: the record of the
-#' message of its counted calls (`rules_dropped_repeated`), or `NULL`; the
-#' state starts empty for the next command.
+#' Ends R's top-level command for the messages of `Notes`: the records of
+#' the messages of its counted calls, in the order in which R raises the
+#' messages of a call: of the keys that joins take by default
+#' (`join_by_default_repeated`), of the rules that results leave
+#' (`rules_dropped_repeated`), of the rules of joins (`join_rules_repeated`),
+#' of the column types that joins change (`join_types_repeated`), and of the
+#' calls of bodies in R (`calls_in_host_repeated`); the state starts empty
+#' for the next command.
 #'
-#' @return A list, the record, or `NULL`.
+#' @return A list of records, empty where the command counted no call.
 #' @keywords internal
 #' @noRd
-r8_rules_end <- function() .Call(wrap__r8_rules_end)
-
-#' The record of the message of the calls of typed functions whose body is R
-#' code that the call made, which it clears (`calls_in_host`), or `NULL`.
-#'
-#' @return A list, the record, or `NULL`.
-#' @keywords internal
-#' @noRd
-r8_host_calls_take <- function() .Call(wrap__r8_host_calls_take)
-
-#' Whether R prints the message of the calls of bodies in R that a call of
-#' the table function `fun` made, which no handler took, as
-#' `r8_rules_throttle()` answers: 0 when the command has printed a message
-#' of the calls of `fun`, and counts the call; 1 when it prints; 2 when it
-#' prints the command's first message.
-#'
-#' @param fun Character: The qualified name of the call's function.
-#' @return An integer.
-#' @keywords internal
-#' @noRd
-r8_host_calls_throttle <- function(fun) .Call(wrap__r8_host_calls_throttle, fun)
-
-#' Ends R's top-level command for the messages of the calls of bodies in R:
-#' the record of the message of its counted calls (`calls_in_host_repeated`),
-#' or `NULL`; the state starts empty for the next command.
-#'
-#' @return A list, the record, or `NULL`.
-#' @keywords internal
-#' @noRd
-r8_host_calls_end <- function() .Call(wrap__r8_host_calls_end)
+r8_notes_end <- function() .Call(wrap__r8_notes_end)
 
 #' The default of a constructor's formal of a field of the type `type`
 #' without a default: R's form of the missing value of an option of a scalar
@@ -1903,6 +1882,34 @@ r8_plan_lines <- function(nodes, headline) .Call(wrap__r8_plan_lines, nodes, hea
 #' @keywords internal
 #' @noRd
 r8_text_hash <- function(text) .Call(wrap__r8_text_hash, text)
+
+#' The join of the table values `x` and `y` by the keys `by` of `x` and
+#' `by_y` of `y`: the rows of the kind `how`, checked against `relationship`
+#' and `must_match`, with `suffix_y` on the names of the columns of `y` that
+#' `x` holds. The result is a value of the type of `x` where the call
+#' guarantees one, and a raven otherwise; a semi and an anti join keep the
+#' identity of `x`. The keys that the call takes by default, the rules that
+#' the result keeps and leaves, and the column types that it changes are
+#' noted for the call's messages (`join_by_default`, `join_rules`,
+#' `join_types`).
+#'
+#' @param x,y Values of tables.
+#' @param by Optional Character: The key columns of `x`; `NULL` for the
+#'   names that `x` and `y` share.
+#' @param by_y Optional Character: The key columns of `y`, in the order of
+#'   `by`; `NULL` for the names of `by`.
+#' @param how Character: The kind of join.
+#' @param relationship Character: How many rows of the other table each row
+#'   may match.
+#' @param must_match Character: The tables whose every row matches.
+#' @param suffix_y Optional Character: The suffix of the names of the columns
+#'   of `y` that `x` holds.
+#' @param threads Integer: The threads that the keys, the matches, and the
+#'   gathering may use.
+#' @return The value, or an object of class `r8_refused`.
+#' @keywords internal
+#' @noRd
+r8_table_join <- function(x, y, by, by_y, how, relationship, must_match, suffix_y, threads) .Call(wrap__r8_table_join, x, y, by, by_y, how, relationship, must_match, suffix_y, threads)
 
 #' The IR parameters of a generic or trait method, from `params()`.
 #'

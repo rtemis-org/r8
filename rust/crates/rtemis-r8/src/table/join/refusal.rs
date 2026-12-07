@@ -1,7 +1,10 @@
 //! The refusals of a join: arguments that name no keys or keys of kinds that
-//! do not compare, names that the result would hold twice, matches that breach
-//! the call's `relationship` or `must_match`, and a result of more rows than a
-//! table holds. Each is a record of the catalog's codes `join_*`.
+//! do not compare, tables that share no name where `by` is not given, names
+//! that the result would hold twice, matches that breach the call's
+//! `relationship` or `must_match`, and a result of more rows than a table
+//! holds. Each is a record of the catalog's codes `join_*`; a refusal of a
+//! call whose keys are the names that both tables share also says so
+//! ([`JoinRefusal::SharedKeys`]).
 //!
 //! spec: R8/joins#refusals
 
@@ -19,24 +22,28 @@ use crate::rules::Shown;
 /// The rows that a record lists at most.
 pub const LISTED: usize = 5;
 
-/// The arguments of the refused call that a suggested call of a join repeats.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// The arguments of a call of a join that a suggested call repeats.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Given {
     /// The kind of join.
     pub how: How,
     /// Whether the call names the keys of `y` by `by_y`.
     pub by_y: bool,
+    /// The keys that the call took where it does not give `by`: the names
+    /// that both tables share, in the order of `x`.
+    pub shared: Option<Vec<String>>,
 }
 
 impl Given {
-    /// The call of a join with the refused call's tables and keys, its kind
-    /// where it is not the default, and `more`.
-    fn call(&self, more: &[(&str, Value)]) -> Value {
-        let mut args = vec![
-            ("x", reference("x")),
-            ("y", reference("y")),
-            ("by", reference("by")),
-        ];
+    /// The call of a join with the given call's tables and keys, its kind
+    /// where it is not the default, and `more`; the keys that the call took
+    /// by name, where it does not give `by`.
+    pub(crate) fn call(&self, more: &[(&str, Value)]) -> Value {
+        let by = match &self.shared {
+            Some(keys) => keys_value(keys),
+            None => reference("by"),
+        };
+        let mut args = vec![("x", reference("x")), ("y", reference("y")), ("by", by)];
         if self.by_y {
             args.push(("by_y", reference("by_y")));
         }
@@ -240,6 +247,29 @@ pub enum JoinRefusal {
         /// The argument: `relationship`, `must_match`, or `suffix_y`.
         argument: String,
     },
+    /// A call without `by` of tables that share no name.
+    ByNone {
+        /// The names of the columns of `x`.
+        x: Vec<String>,
+        /// The names of the columns of `y`.
+        y: Vec<String>,
+    },
+    /// A call that gives `by_y` without `by`.
+    ByYAlone,
+    /// A call that gives `suffix_y` without `by`, whose keys are every name
+    /// that both tables share, so that no column of `y` takes the suffix.
+    SuffixYAlone {
+        /// The suffix.
+        suffix: String,
+    },
+    /// The refusal `refusal` of a call without `by`, whose keys are the names
+    /// that both tables share: its code and its text, with the keys taken.
+    SharedKeys {
+        /// The keys, in the order of `x`.
+        keys: Vec<String>,
+        /// The refusal.
+        refusal: Box<JoinRefusal>,
+    },
 }
 
 /// The most rows of a table: R's longest vector of a column, 2^31 - 1.
@@ -270,6 +300,27 @@ fn rows_text(rows: &[u64], count: u64) -> String {
     }
     let noun = if count == 1 { "row" } else { "rows" };
     format!("{noun} {}", and_list(&items))
+}
+
+/// The names `keys` as a value of a call: one name, or a vector of several.
+pub(crate) fn keys_value(keys: &[String]) -> Value {
+    match keys {
+        [one] => json!(one),
+        _ => json!(keys),
+    }
+}
+
+/// The names `names` of a table as a message lists them: the first
+/// [`LISTED`], and the number of the others.
+fn names_text(names: &[String], s: &dyn Syntax) -> String {
+    if names.is_empty() {
+        return "no column".to_string();
+    }
+    let mut items: Vec<String> = names.iter().take(LISTED).map(|n| s.name(n)).collect();
+    if names.len() > LISTED {
+        items.push(others(names.len() - LISTED));
+    }
+    and_list(&items)
 }
 
 /// A key's value in each key column: `id = 1, visit = 2`.
@@ -311,12 +362,17 @@ impl Refusal for JoinRefusal {
             JoinRefusal::MustMatch { .. } => "join_must_match",
             JoinRefusal::Rows { .. } => "join_rows",
             JoinRefusal::Filtering { .. } => "join_filtering",
+            JoinRefusal::ByNone { .. } => "join_by_none",
+            JoinRefusal::ByYAlone => "join_by_y_alone",
+            JoinRefusal::SuffixYAlone { .. } => "join_suffix_y_alone",
+            JoinRefusal::SharedKeys { refusal, .. } => return refusal.code(),
         }
         .to_string()
     }
 
     fn kind(&self) -> PairKind {
         match self {
+            JoinRefusal::SharedKeys { refusal, .. } => refusal.kind(),
             JoinRefusal::Relationship { .. }
             | JoinRefusal::MustMatch { .. }
             | JoinRefusal::Rows { .. }
@@ -328,6 +384,21 @@ impl Refusal for JoinRefusal {
 
     fn headline(&self, s: &dyn Syntax) -> String {
         match self {
+            JoinRefusal::SharedKeys { refusal, .. } => refusal.headline(s),
+            JoinRefusal::ByNone { .. } => format!(
+                "{} and {} share no column name, so {} has no default.",
+                s.name("x"),
+                s.name("y"),
+                s.name("by")
+            ),
+            JoinRefusal::ByYAlone => {
+                format!("{} is given without {}.", s.name("by_y"), s.name("by"))
+            }
+            JoinRefusal::SuffixYAlone { .. } => format!(
+                "{} is given without {}: every name that both tables share is a key, and no column takes a suffix.",
+                s.name("suffix_y"),
+                s.name("by")
+            ),
             JoinRefusal::ByEmpty => format!("{} names no column.", s.name("by")),
             JoinRefusal::ByCount { by, by_y } => format!(
                 "{} holds {}, and {} {}.",
@@ -469,6 +540,23 @@ impl Refusal for JoinRefusal {
 
     fn expected(&self, s: &dyn Syntax) -> String {
         match self {
+            JoinRefusal::SharedKeys { refusal, .. } => refusal.expected(s),
+            JoinRefusal::ByNone { .. } => format!(
+                "a column name that both tables hold, or the keys in {}",
+                s.name("by")
+            ),
+            JoinRefusal::ByYAlone => format!(
+                "{}, the keys of {}, in the order of {}",
+                s.name("by"),
+                s.name("x"),
+                s.name("by_y")
+            ),
+            JoinRefusal::SuffixYAlone { .. } => format!(
+                "{} that names the keys, where a column of {} outside them shares its name with {}",
+                s.name("by"),
+                s.name("y"),
+                s.name("x")
+            ),
             JoinRefusal::ByEmpty => format!("the names of the key columns of {}", s.name("x")),
             JoinRefusal::ByCount { by, .. } => format!(
                 "{}, one key of {} for each name of {}",
@@ -540,6 +628,16 @@ impl Refusal for JoinRefusal {
         };
         let syntax = crate::problem::Neutral;
         match self {
+            JoinRefusal::SharedKeys { refusal, .. } => refusal.received(),
+            JoinRefusal::ByNone { x, y } => text(format!(
+                "columns {} of {} and {} of {}",
+                names_text(x, &syntax),
+                syntax.name("x"),
+                names_text(y, &syntax),
+                syntax.name("y")
+            )),
+            JoinRefusal::ByYAlone => text(format!("no {}", syntax.name("by"))),
+            JoinRefusal::SuffixYAlone { suffix } => text(syntax.lit(&Lit::Str(suffix.clone()))),
             JoinRefusal::ByEmpty => Received {
                 length: Some(0),
                 ..Received::of(Object::Text)
@@ -614,6 +712,65 @@ impl Refusal for JoinRefusal {
 
     fn suggestions(&self, s: &dyn Syntax) -> Vec<Suggestion> {
         match self {
+            JoinRefusal::SharedKeys { keys, refusal } => {
+                let mut out = refusal.suggestions(s);
+                let names: Vec<String> = keys.iter().map(|k| s.name(k)).collect();
+                out.push(Suggestion::words(format!(
+                    "{} took the {} that {} and {} share: {}.",
+                    s.name("by"),
+                    if keys.len() == 1 { "name" } else { "names" },
+                    s.name("x"),
+                    s.name("y"),
+                    and_list(&names)
+                )));
+                out
+            }
+            JoinRefusal::ByNone { x, y } => {
+                // A name of `y` that a name of `x` writes in another case, or
+                // else one near a name of `x`.
+                let near = y
+                    .iter()
+                    .find_map(|b| {
+                        let b_lower = b.to_lowercase();
+                        x.iter()
+                            .find(|a| a.to_lowercase() == b_lower)
+                            .map(|a| (a.as_str(), b))
+                    })
+                    .or_else(|| {
+                        y.iter().find_map(|b| {
+                            crate::name::nearest(b, x.iter().map(String::as_str)).map(|a| (a, b))
+                        })
+                    });
+                let mut out = Vec::new();
+                if let Some((a, b)) = near {
+                    out.push(Suggestion::call(
+                        call(
+                            "R8::join",
+                            &[
+                                ("x", reference("x")),
+                                ("y", reference("y")),
+                                ("by", json!(a)),
+                                ("by_y", json!(b)),
+                            ],
+                        ),
+                        format!(
+                            "joins {} of {} to {} of {}",
+                            s.name(a),
+                            s.name("x"),
+                            s.name(b),
+                            s.name("y")
+                        ),
+                    ));
+                }
+                out.push(Suggestion::words(format!(
+                    "{} names the keys of {}, and {} those of {} where their names differ.",
+                    s.name("by"),
+                    s.name("x"),
+                    s.name("by_y"),
+                    s.name("y")
+                )));
+                out
+            }
             // A key of `x` that `y` holds under another name.
             JoinRefusal::KeyUnknown {
                 table: Side::Y,
@@ -733,6 +890,7 @@ mod tests {
         let given = Given {
             how: How::Left,
             by_y: false,
+            shared: None,
         };
         let key = vec![("id".to_string(), Shown::Number("1".to_string()))];
         let all = [
@@ -793,7 +951,7 @@ mod tests {
             },
             JoinRefusal::Names {
                 names: vec!["sex".into()],
-                given,
+                given: given.clone(),
             },
             JoinRefusal::SuffixNames {
                 suffix: "_y".into(),
@@ -809,7 +967,7 @@ mod tests {
                     matches: vec![0, 1],
                     count: 2,
                 },
-                given,
+                given: given.clone(),
             },
             JoinRefusal::MustMatch {
                 must_match: MustMatch::X,
@@ -826,6 +984,18 @@ mod tests {
                 how: How::Semi,
                 argument: "relationship".into(),
             },
+            JoinRefusal::ByNone {
+                x: vec!["Patient_ID".into()],
+                y: vec!["patient_id".into()],
+            },
+            JoinRefusal::ByYAlone,
+            JoinRefusal::SuffixYAlone {
+                suffix: "_y".into(),
+            },
+            JoinRefusal::SharedKeys {
+                keys: vec!["id".into()],
+                refusal: Box::new(JoinRefusal::ByEmpty),
+            },
         ];
         for r in &all {
             let d = Diagnostic::refusal(r, &Neutral);
@@ -836,6 +1006,42 @@ mod tests {
             );
             assert!(d.headline.ends_with('.'), "{}", d.headline);
         }
+    }
+
+    #[test]
+    fn a_call_without_by_names_the_shared_keys_or_the_names_near_each_other() {
+        let r = JoinRefusal::ByNone {
+            x: vec!["Patient_ID".into(), "sbp".into()],
+            y: vec!["patient_id".into(), "sex".into()],
+        };
+        let d = Diagnostic::refusal(&r, &Neutral);
+        assert_eq!(d.code, "join_by_none");
+        assert_eq!(
+            d.headline,
+            "`x` and `y` share no column name, so `by` has no default."
+        );
+        let said: Vec<String> = d.suggestions.iter().map(|g| g.text(&Neutral)).collect();
+        assert!(
+            said[0].contains("Patient_ID") && said[0].contains("patient_id"),
+            "{said:?}"
+        );
+        // A refusal of a call without `by` keeps its code and names the keys.
+        let r = JoinRefusal::SharedKeys {
+            keys: vec!["id".into(), "day".into()],
+            refusal: Box::new(JoinRefusal::KeyKinds {
+                x: "day".into(),
+                y: "day".into(),
+                x_kind: ColumnKind::Date,
+                y_kind: ColumnKind::Character,
+            }),
+        };
+        let d = Diagnostic::refusal(&r, &Neutral);
+        assert_eq!(d.code, "join_key_kinds");
+        let last = d.suggestions.last().unwrap().text(&Neutral);
+        assert_eq!(
+            last,
+            "`by` took the names that `x` and `y` share: `id` and `day`."
+        );
     }
 
     #[test]
@@ -853,6 +1059,7 @@ mod tests {
             given: Given {
                 how: How::Inner,
                 by_y: false,
+                shared: None,
             },
         };
         let d = Diagnostic::refusal(&r, &Neutral);

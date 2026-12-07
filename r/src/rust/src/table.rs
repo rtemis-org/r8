@@ -47,6 +47,8 @@ use crate::rview::{
     string_elt, strings, sym_names, xlen,
 };
 
+mod join;
+
 #[allow(improper_ctypes)]
 unsafe extern "C" {
     fn SHALLOW_DUPLICATE_ATTRIB(to: SEXP, from: SEXP);
@@ -1179,10 +1181,15 @@ fn not_asked_refusal<S: AsRef<str>>(
 /// The refusal of the object `x` that [`Held::of`] does not read as a table
 /// value: of another kind of object, or of R8's own failure.
 fn not_held_refusal(e: NotHeld, x: SEXP) -> Robj {
+    not_held_refusal_of(e, "x", x)
+}
+
+/// [`not_held_refusal`] of the argument `argument`.
+fn not_held_refusal_of(e: NotHeld, argument: &str, x: SEXP) -> Robj {
     let s = RSyntax;
     let d = match e {
         NotHeld::Kind => WrongKind {
-            argument: "x".to_string(),
+            argument: argument.to_string(),
             takes: Takes::Table,
             received: received_of(x),
         }
@@ -1322,6 +1329,39 @@ impl Numbers {
             }
         }
     }
+
+    /// [`Numbers::gather`], with R's missing element at the position
+    /// [`NONE`](rtemis_r8::table::join::NONE).
+    ///
+    /// # Safety
+    ///
+    /// As [`Numbers::gather`], for every position other than `NONE`.
+    unsafe fn gather_filled(self, at: &[u32]) {
+        use rtemis_r8::table::join::NONE;
+        let na = f64::from_bits(rtemis_r8::abi::NA_DOUBLE_BITS);
+        unsafe {
+            for (b, part) in at.chunks(WALK).enumerate() {
+                tick_block();
+                let lo = b * WALK;
+                match self {
+                    Numbers::Doubles(from, to) => {
+                        for (i, &k) in part.iter().enumerate() {
+                            *to.add(lo + i) = if k == NONE { na } else { *from.add(k as usize) };
+                        }
+                    }
+                    Numbers::Integers(from, to) => {
+                        for (i, &k) in part.iter().enumerate() {
+                            *to.add(lo + i) = if k == NONE {
+                                i32::MIN
+                            } else {
+                                *from.add(k as usize)
+                            };
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
 
 /// The runs of consecutive positions at least this long are read from an ALTREP
@@ -1377,11 +1417,13 @@ unsafe fn copy_region(x: SEXP, v: SEXP, t: SEXPTYPE, start: R_xlen_t, len: usize
 /// On R's main thread; `v` has one element of type `t` for each position, and
 /// every position lies within `x`.
 unsafe fn gather_regions(x: SEXP, v: SEXP, t: SEXPTYPE, at: &[u32]) {
+    use rtemis_r8::table::join::NONE;
+    let na = f64::from_bits(rtemis_r8::abi::NA_DOUBLE_BITS);
     let mut i = 0usize;
     let mut since_tick = 0usize;
     while i < at.len() {
         let mut j = i + 1;
-        while j < at.len() && at[j] == at[j - 1] + 1 {
+        while j < at.len() && at[j - 1] != NONE && at[j] == at[j - 1] + 1 {
             j += 1;
         }
         let (start, len) = (at[i] as R_xlen_t, j - i);
@@ -1390,6 +1432,15 @@ unsafe fn gather_regions(x: SEXP, v: SEXP, t: SEXPTYPE, at: &[u32]) {
                 copy_region(x, v, t, start, len, i);
             } else {
                 for (k, &p) in at.iter().enumerate().take(j).skip(i) {
+                    // A missing position is R's missing element.
+                    if p == NONE {
+                        match t {
+                            SEXPTYPE::REALSXP => *REAL(v).add(k) = na,
+                            SEXPTYPE::INTSXP => *INTEGER(v).add(k) = i32::MIN,
+                            _ => *LOGICAL(v).add(k) = i32::MIN,
+                        }
+                        continue;
+                    }
                     let p = p as R_xlen_t;
                     match t {
                         SEXPTYPE::REALSXP => *REAL(v).add(k) = REAL_ELT(x, p),
@@ -1459,6 +1510,14 @@ fn beside_r<J: Sync>(
 /// threads, when they are many, while R's thread copies the character vectors,
 /// whose writes go through R's write barrier.
 fn gather(columns: &[SEXP], at: &[u32]) -> Robj {
+    gather_at(columns, at, false)
+}
+
+/// [`gather`], where `at` may hold [`NONE`](rtemis_r8::table::join::NONE)
+/// where `filled`, whose element is R's missing element of each vector: the
+/// rows of a join that a table fills. spec: R8/joins#the-result
+fn gather_at(columns: &[SEXP], at: &[u32], filled: bool) -> Robj {
+    use rtemis_r8::table::join::NONE;
     let m = at.len();
     // The list protects each new vector.
     let out = own(unsafe { Rf_allocVector(SEXPTYPE::VECSXP, columns.len() as R_xlen_t) });
@@ -1498,8 +1557,13 @@ fn gather(columns: &[SEXP], at: &[u32]) -> Robj {
                     for (c, chunk) in at.chunks(1024).enumerate() {
                         tick_block();
                         for (j, &k) in chunk.iter().enumerate() {
-                            let (i, k) = ((c * 1024 + j) as R_xlen_t, k as R_xlen_t);
-                            SET_STRING_ELT(v, i, STRING_ELT(x, k));
+                            let i = (c * 1024 + j) as R_xlen_t;
+                            let e = if k == NONE {
+                                extendr_ffi::R_NaString
+                            } else {
+                                STRING_ELT(x, k as R_xlen_t)
+                            };
+                            SET_STRING_ELT(v, i, e);
                         }
                     }
                 }
@@ -1507,13 +1571,27 @@ fn gather(columns: &[SEXP], at: &[u32]) -> Robj {
             SHALLOW_DUPLICATE_ATTRIB(v, x);
         }
     }
-    let gather_numbers = |ns: &[Numbers]| ns.iter().for_each(|n| unsafe { n.gather(at) });
+    let gather_numbers = |ns: &[Numbers]| {
+        ns.iter().for_each(|n| unsafe {
+            if filled {
+                n.gather_filled(at)
+            } else {
+                n.gather(at)
+            }
+        })
+    };
+    let na = unsafe { extendr_ffi::R_NaString };
     let copy_texts = || {
         for &(from, v) in &texts {
             for (c, chunk) in at.chunks(1024).enumerate() {
                 tick_block();
                 for (j, &k) in chunk.iter().enumerate() {
-                    unsafe { SET_STRING_ELT(v, (c * 1024 + j) as R_xlen_t, *from.add(k as usize)) };
+                    let e = if k == NONE {
+                        na
+                    } else {
+                        unsafe { *from.add(k as usize) }
+                    };
+                    unsafe { SET_STRING_ELT(v, (c * 1024 + j) as R_xlen_t, e) };
                 }
             }
         }
@@ -4849,6 +4927,7 @@ fn r8_value_forms(values: Robj) -> Robj {
 
 extendr_module! {
     mod table;
+    use join;
     fn r8_value_forms;
     fn r8_table_kinds;
     fn r8_table_each;

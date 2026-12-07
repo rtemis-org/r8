@@ -706,8 +706,7 @@
             "options": {
               "type": "object",
               "required": [
-                "type_y",
-                "by"
+                "type_y"
               ],
               "additionalProperties": false,
               "properties": {

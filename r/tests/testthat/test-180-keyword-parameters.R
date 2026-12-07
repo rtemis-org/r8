@@ -217,3 +217,38 @@ test_that("a trait method of an S3 generic declares \"...\" in place of \"*\"", 
     "s3_method_boundary"
   )
 })
+
+test_that("a typed function whose body refuses the entries of `...` takes its later parameters by name alone", {
+  op <- options(r8.namespace = "keywords")
+  on.exit(options(op))
+  f <- new_function(
+    "f",
+    function(x = arg(type_double()), ..., n = arg(type_integer(), 1L)) {
+      if (...length() > 0L) {
+        .refuse_dots(...)
+      }
+      x + n
+    }
+  )
+  e <- refuses(f(stop("evaluated"), 2L), "call_arguments_unmatched")
+  expect_match(conditionMessage(e), "write n = 2L", fixed = TRUE)
+  expect_identical(f(1, n = 2L), 3)
+  ir <- r8_function_ir(attr(f, "r8_function"))
+  expect_identical(
+    vapply(ir[["params"]], function(p) p[["name"]], ""),
+    c("x", "n")
+  )
+  expect_equal(ir[["positional"]], 1L)
+  # A body that reads the entries of `...` takes them.
+  g <- new_function(
+    "g",
+    function(x = arg(type_double()), ..., n = arg(type_integer(), 1L)) {
+      x + ...length()
+    }
+  )
+  expect_identical(g(1, 2, 3), 3)
+  expect_identical(
+    r8_function_ir(attr(g, "r8_function"))[["params"]][[3L]],
+    "..."
+  )
+})

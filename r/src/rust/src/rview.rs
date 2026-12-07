@@ -1655,6 +1655,44 @@ impl<'a> Access<'a> for RView<'a> {
         true
     }
 
+    fn shared_text_keys(self, start: usize, out: &mut [usize]) -> bool {
+        // R's cache of strings holds one object for each text and encoding,
+        // and a text in ASCII is never marked: the object of a string in ASCII
+        // or marked as UTF-8 is the one of its text in every vector. A string
+        // in the native encoding or in Latin-1 has an object of its own, apart
+        // from the same text marked as UTF-8. spec: R8/joins#keys
+        let Some(x) = self.sexp() else { return false };
+        if sexptype(x) != SEXPTYPE::STRSXP || xlen(x) < start + out.len() {
+            return false;
+        }
+        let na = unsafe { R_NaString };
+        let key = |c: SEXP| -> Option<usize> {
+            if c == na {
+                Some(0)
+            } else if char_is_ascii(c) || crate::utf8::is_marked_utf8(c) {
+                Some(c as usize)
+            } else {
+                None
+            }
+        };
+        match data::<SEXP>(x) {
+            Some(s) => {
+                for (o, &c) in out.iter_mut().zip(&s[start..]) {
+                    let Some(k) = key(c) else { return false };
+                    *o = k;
+                }
+            }
+            None => {
+                for (k, o) in out.iter_mut().enumerate() {
+                    let c = unsafe { STRING_ELT(x, (start + k) as R_xlen_t) };
+                    let Some(k) = key(c) else { return false };
+                    *o = k;
+                }
+            }
+        }
+        true
+    }
+
     fn sortedness_without_na(self) -> Option<bool> {
         // R's sortedness codes: 1 and 2 increasing, -1 and -2 decreasing, 0
         // unsorted, INT_MIN unknown (R_ext/Altrep.h). A base wrapper reports

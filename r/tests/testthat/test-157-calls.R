@@ -89,6 +89,7 @@ test_that("each exported function's refusal names its function and the user's ca
     r8from_json = quote(r8from_json(1, "{}")),
     r8hash = quote(r8hash(1)),
     r8is_variant = quote(r8is_variant(1, "a")),
+    r8join = quote(r8join(1, 2)),
     r8layout = quote(r8layout(mean)),
     r8map = quote(r8map(1, function(x) x)),
     r8method = quote(r8method(1)),

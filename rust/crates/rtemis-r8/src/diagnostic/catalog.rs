@@ -61,9 +61,9 @@ impl Entry {
 }
 
 use Kind::{
-    Argument, Called, CodecMissing, Compiled, Conversion, Cost, Declaration, Dispatch, File,
-    Internal, Operation, OtherDeclaration, OtherDeclarationDispatch, Panic, Result, Rules, Setting,
-    Stale, Type, Value,
+    Argument, Called, CodecMissing, Compiled, Conversion, Cost, Declaration, Default, Dispatch,
+    File, Internal, Operation, OtherDeclaration, OtherDeclarationDispatch, Panic, Result, Rules,
+    Setting, Stale, Type, Types, Value,
 };
 
 const fn error(code: &'static str, kind: Kind) -> Entry {
@@ -390,6 +390,7 @@ pub static ENTRIES: &[Entry] = &[
     record("aggregate_of_table", Operation, Severity::Error),
     record("sort_of_table", Operation, Severity::Error),
     record("subset_of_table", Operation, Severity::Error),
+    record("merge_of_table", Operation, Severity::Error),
     record("cells_set_of_table", Operation, Severity::Error),
     record("column_added_by_write", Operation, Severity::Error),
     record("column_removed_by_write", Operation, Severity::Error),
@@ -466,6 +467,9 @@ pub static ENTRIES: &[Entry] = &[
     record("join_names", Argument, Severity::Error),
     record("join_suffix_names", Argument, Severity::Error),
     record("join_filtering", Argument, Severity::Error),
+    record("join_by_none", Argument, Severity::Error),
+    record("join_by_y_alone", Argument, Severity::Error),
+    record("join_suffix_y_alone", Argument, Severity::Error),
     record("join_key_unread", Value, Severity::Error),
     record("join_table_unread", Value, Severity::Error),
     record("join_relationship", Value, Severity::Error),
@@ -481,6 +485,12 @@ pub static ENTRIES: &[Entry] = &[
     record("converted_repeated", Conversion, Severity::Info),
     record("rules_dropped", Rules, Severity::Info),
     record("rules_dropped_repeated", Rules, Severity::Info),
+    record("join_rules", Rules, Severity::Info),
+    record("join_rules_repeated", Rules, Severity::Info),
+    record("join_types", Types, Severity::Info),
+    record("join_types_repeated", Types, Severity::Info),
+    record("join_by_default", Default, Severity::Info),
+    record("join_by_default_repeated", Default, Severity::Info),
     record("calls_in_host", Cost, Severity::Info),
     record("calls_in_host_repeated", Cost, Severity::Info),
     record("setting_value", Setting, Severity::Info),
@@ -530,6 +540,7 @@ pub static RECORD_KEYS: &[(&str, &[&str])] = &[
     ("aggregate_of_table", &["aggregate_of_table"]),
     ("sort_of_table", &["sort_of_table"]),
     ("subset_of_table", &["subset_of_table"]),
+    ("merge_of_table", &["merge_of_table"]),
     ("cells_set_of_table", &["cells_set_of_table"]),
     ("column_added_by_write", &["column_added_by_write"]),
     ("column_removed_by_write", &["column_removed_by_write"]),

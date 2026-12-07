@@ -2102,6 +2102,7 @@ fn relation_record(key: &str, f: &Facts) -> Result<Option<rtemis_r8::diagnostic:
                 "aggregate_of_table" => Some(Operation::AggregateOfTable),
                 "sort_of_table" => Some(Operation::SortOfTable),
                 "subset_of_table" => Some(Operation::SubsetOfTable),
+                "merge_of_table" => Some(Operation::MergeOfTable),
                 "cells_set_of_table" => Some(Operation::CellsSetOfTable),
                 "drop_of_table" => Some(Operation::DropOfTable),
                 "at_of_value" => Some(Operation::AtOfValue),
