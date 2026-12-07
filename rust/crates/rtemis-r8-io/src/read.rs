@@ -1097,9 +1097,16 @@ impl Read {
             Kind::Factor { levels, ordered } => rtemis_r8::ir::build::factor_of(
                 levels.into_iter().map(String::into_boxed_str).collect(),
                 ordered,
+                false,
             )
-            .unwrap_or(FieldType::FactorOpen { ordered }),
-            Kind::FactorOpen { ordered } => FieldType::FactorOpen { ordered },
+            .unwrap_or(FieldType::FactorOpen {
+                ordered,
+                missing: false,
+            }),
+            Kind::FactorOpen { ordered } => FieldType::FactorOpen {
+                ordered,
+                missing: false,
+            },
             Kind::Text | Kind::Infer | Kind::Smart => FieldType::Character(Default::default()),
         };
         if any_missing(cells) {

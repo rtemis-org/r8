@@ -15,7 +15,7 @@ for \code{\link[=type_posixct]{type_posixct()}}.}
 An \code{r8_field_type}.
 }
 \description{
-An instant of a stated or an unset zone: the declaration states that the
+One instant of a stated or an unset zone: the declaration states that the
 zone is not part of the type. A value of any zone is accepted with its
 instants and its \code{tzone} unchanged, or no \code{tzone} where the value has none.
 Equality and the hash compare the instants without the zone, and \code{rbind()}

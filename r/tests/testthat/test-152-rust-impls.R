@@ -151,7 +151,7 @@ test_that("Rust-stored structs extend one another, and compiled impls apply to d
       "say('stored', stored(x, 'Strip'), stored(y, 'Band'), stored(z, 'Interval'), grepl('[not_finite]', msg(shifted(s, Inf)), fixed = TRUE))",
       "say('made', grepl('must be finite', msg(shifted(Interval(lo = 1e308, hi = 1.5e308), 1.5e308)), fixed = TRUE))",
       "no <- function(y) grepl('`y` fails its declared type. [value_problems_argument]', msg(overlap(s, y)), fixed = TRUE)",
-      "say('argument', overlap(s, Interval(lo = 1, hi = 9)), no(s), no(1), no(NULL))",
+      "say('argument', overlap(s, Interval(lo = 1, hi = 9)), no(s), no(1), grepl('`y` is required. [value_problems_argument]', msg(overlap(s, NULL)), fixed = TRUE))",
       "say('format', format(s))",
       "say('other', grepl('`x` is not a `pkgr::Interval`', msg(r8method(width, Interval)(Signal(name = 'a', values = 1))), fixed = TRUE))",
       "u <- r8upcast(s, Interval); v <- r8upcast(s, Band)",

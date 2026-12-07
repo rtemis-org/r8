@@ -98,6 +98,14 @@ arg_default <- function(default) {
 #' default. At an option of a type other than a scalar, `NULL` is the value
 #' null, which `arg(type_option(type))` without a default also admits.
 #'
+#' At an option of a scalar type whose default is a value, such as `gain =
+#' arg(type_option(type_double()), 0.5)`, R's `NULL` and Python's `None`
+#' differ. In R, an omitted argument and `NULL` give `0.5`, and `NA` gives the
+#' missing value; in Python, an omitted argument gives `0.5`, and `None` gives
+#' the missing value. Each host's null is the argument not given where the
+#' parameter's type admits no null value of that host, and the value null
+#' where it does.
+#'
 #' A typed parameter takes no default that R alone evaluates: `n =
 #' arg(type_integer(), length(x))` is refused, with the form `n =
 #' arg(type_integer(), NULL, description = "...")` and the line `if
@@ -128,14 +136,17 @@ arg_default <- function(default) {
 #'   declaration keeps: [r8to_json_schema()] writes it, and the roclet [r8rd()]
 #'   writes it as the parameter's `@param`. A default that the function
 #'   decides requires it, to state the rule.
-#' @param columns_of Optional Character: The earlier parameter, of a table type
-#'   or of `type_dyn(Table)`, whose columns the parameter's strings name, for a
-#'   parameter of a string or a vector of strings,
-#'   `arg(type_vec(type_character()), columns_of = "x")`, or for a dispatched
-#'   parameter of a generic whose methods take strings, as `columns` of
-#'   [r8select()], `arg(columns_of = "x")`. A name in the argument that is a
-#'   column of the table and no variable is refused with the call that names
-#'   it as a string. The schema writes it under `x-r8`.
+#' @param columns_of Optional Character: The name of an earlier parameter, of
+#'   a table type or of `type_dyn(Table)`, whose column names this parameter
+#'   takes. The parameter is of a string, a vector of strings, or
+#'   `type_option()` of either, as in `arg(type_vec(type_character()),
+#'   columns_of = "x")`, or is a dispatched parameter without a type whose
+#'   methods take strings, as `columns` of [r8select()] is: `arg(columns_of =
+#'   "x")`. At a call, a column name written without quotes, where no variable
+#'   has that name, is refused with the names as strings: `r8select(x, age)`
+#'   suggests `c("age")`. Column positions, such as `1:2`, are refused, and for
+#'   up to eight positions within the table the suggestion gives the names at
+#'   those positions. [r8to_json_schema()] writes it as `x-r8.columns_of`.
 #'
 #' @return In [params()], a parameter's declaration. In a function that R
 #'   calls without a declaration, such as `function(x = arg(type_double())) x`,
@@ -154,6 +165,7 @@ arg_default <- function(default) {
 #'     description = "The square root of the number of columns, rounded down."
 #'   ),
 #'   min_gain = arg(type_option(type_double()), NA),
+#'   gain = arg(type_option(type_double()), 0.5),
 #'   weights = arg(type_option(type_vec(type_double())), NULL)
 #' )
 #'

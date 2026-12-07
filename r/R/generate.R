@@ -1179,11 +1179,13 @@ render_type <- function(t, ns) {
     factor = call(
       "type_factor",
       arg("levels", strings(t[["levels"]])),
-      if (isTRUE(t[["ordered"]])) "ordered = TRUE"
+      if (isTRUE(t[["ordered"]])) "ordered = TRUE",
+      if (isTRUE(t[["missing"]])) "missing = TRUE"
     ),
     factor_open = call(
       "type_factor_open",
-      if (isTRUE(t[["ordered"]])) "ordered = TRUE"
+      if (isTRUE(t[["ordered"]])) "ordered = TRUE",
+      if (isTRUE(t[["missing"]])) "missing = TRUE"
     ),
     host_class = call(
       "host_class",

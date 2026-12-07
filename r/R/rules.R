@@ -45,9 +45,12 @@
 #' columns. `pmin()` and `pmax()` are of the cells of a row.
 #'
 #' @section Missing values:
-#' A comparison with a missing cell or with `NaN` is missing, and so is an operation
-#' with one, except `is.na()`; `FALSE && NA` is false and `TRUE || NA` is true, as in
-#' R. `x %in% c(1, 2)` is missing where `x` is, where R gives `FALSE`. A check fails where the rule is false, and a filter keeps the rows where it is
+#' A comparison with a missing cell or with `NaN` is missing, and `is.na()` is `TRUE`
+#' for both, `is.nan()` for `NaN` alone. An operation on numbers is missing where an
+#' operand is missing, and `NaN` where an operand is `NaN` and none is missing, or
+#' where it has no real value, such as `Inf - Inf`; a column that [calc()] computes
+#' keeps the `NaN` where its type admits it. `FALSE && NA` is false and `TRUE || NA`
+#' is true, as in R. `x %in% c(1, 2)` is missing where `x` is, where R gives `FALSE`. A check fails where the rule is false, and a filter keeps the rows where it is
 #' true.
 #'
 #' @section Vectors:

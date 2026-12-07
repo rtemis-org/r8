@@ -2646,8 +2646,11 @@ pub(crate) fn infer_column(col: SEXP) -> Option<FieldType> {
                 })
                 .flatten();
             levels
-                .and_then(|l| rtemis_r8::ir::build::factor_of(l, ordered).ok())
-                .unwrap_or(FieldType::FactorOpen { ordered })
+                .and_then(|l| rtemis_r8::ir::build::factor_of(l, ordered, false).ok())
+                .unwrap_or(FieldType::FactorOpen {
+                    ordered,
+                    missing: false,
+                })
         }
         ColumnKind::DateTime => posixct_type(col),
         k => return k.default_type(),

@@ -7,35 +7,6 @@
 #
 # spec: R8/class-system#text-output
 
-# Runs `code` with the options `opts` set.
-with_opts <- function(opts, code) {
-  op <- options(opts)
-  on.exit(options(op))
-  code
-}
-
-# Runs `code` with the environment variables `vars` set, `""` unsetting one.
-with_env <- function(vars, code) {
-  old <- Sys.getenv(names(vars), unset = NA, names = TRUE)
-  on.exit({
-    for (n in names(old)) {
-      if (is.na(old[[n]])) {
-        Sys.unsetenv(n)
-      } else {
-        do.call(Sys.setenv, as.list(old[n]))
-      }
-    }
-  })
-  for (n in names(vars)) {
-    if (nzchar(vars[[n]])) {
-      do.call(Sys.setenv, as.list(vars[n]))
-    } else {
-      Sys.unsetenv(n)
-    }
-  }
-  code
-}
-
 gbm_types <- function() {
   declare_in("demo", {
     Split <- new_struct(
@@ -206,7 +177,11 @@ test_that("a Print impl returns text in the output type print() determines", {
       Print,
       types$GBM,
       methods = list(print = function(x, ...) {
-        r8text(r8span("GBM", "highlight"), " in ", r8output_type())
+        r8text(
+          r8span("GBM", "highlight"),
+          " in ",
+          r8setting("output_type", verbosity = 0L)
+        )
       })
     )
   )
@@ -224,24 +199,6 @@ test_that("a Print impl returns text in the output type print() determines", {
     expect_identical(capture.output(print(x)), "GBM in markdown")
   })
   expect_identical(format(x)[[1L]], "<demo::GBMT>")
-})
-
-test_that("r8output_type() determines the choice, the setting, and the environment", {
-  expect_identical(r8output_type("html"), "html")
-  with_opts(list(r8.output_type = "markdown"), {
-    expect_identical(r8output_type(), "markdown")
-    expect_identical(r8output_type("plain"), "plain")
-  })
-  with_env(c(R8_OUTPUT_TYPE = "html", NO_COLOR = ""), {
-    expect_identical(r8output_type(), "html")
-  })
-  with_env(c(R8_OUTPUT_TYPE = "", NO_COLOR = "1"), {
-    expect_identical(r8output_type(), "plain")
-  })
-  expect_error(
-    r8output_type("rtf"),
-    class = "r8_error_value_problems_argument"
-  )
 })
 
 test_that("r8theme() replaces the styles of the roles it names", {

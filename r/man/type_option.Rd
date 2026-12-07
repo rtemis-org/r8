@@ -13,10 +13,15 @@ type_option(type)
 An \code{r8_field_type}.
 }
 \description{
-\verb{Option<T>}: the value may be absent, \code{NULL} for a field and \code{NA} for an
-element of a vector or a cell of a table. A struct field of this type may
-declare who fills an absent value, with \code{\link[=field]{field()}}'s \code{compute} or
-\code{context}.
+\verb{Option<T>}: a value of \code{T}, or its missing value. For one value of a scalar
+\code{T}, a logical, an integer, a double, a character, a date, a date-time, or a
+civil date-time, the missing value is R's typed \code{NA} of \code{T}'s storage, such
+as \code{NA_real_}, and a logical \code{NA} given for it is stored as the typed \code{NA}.
+For any other \code{T}, such as a vector, a factor, or a struct, it is \code{NULL}. The
+element type of a vector, a map, or a table's column that is an option
+admits \code{NA} elements or cells; a factor value with \code{NA} among its codes is
+of a factor type with \code{missing = TRUE} (\code{\link[=type_factor]{type_factor()}}). A struct field of this type may declare who
+fills a missing value, with \code{\link[=field]{field()}}'s \code{compute} or \code{context}.
 }
 \examples{
 type_option(type_integer(min = 1L))

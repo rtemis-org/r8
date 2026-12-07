@@ -1,6 +1,6 @@
 {
   "$corpus": 1,
-  "description": "The kinds of a parameter's default: a constant, a default that the function decides (`decided_default`), an atomic option's missing value or value, and null at an option of another type, with the refusals of each.",
+  "description": "The kinds of a parameter's default: a constant, a default that the function decides (`decided_default`), an atomic option's missing value or value, and null at an option of another type, with the refusals of each; and the rules that the constant defaults of a function, a trait method, or a struct violate (`default_violates_rule`), each rule that reads a parameter or a field without a constant default left to each use.",
   "cases": [
     {
       "id": "kinds-of-default",
@@ -339,6 +339,334 @@
           {
             "code": "option_default",
             "path": "/functions/0/params/0/default"
+          }
+        ]
+      }
+    },
+    {
+      "id": "rule-over-defaults",
+      "description": "A rule that reads only a parameter with a constant default, which the default violates, so that every call that omits the argument fails.",
+      "op": "declare",
+      "input": {
+        "$ir": 1,
+        "namespace": "ns",
+        "functions": [
+          {
+            "name": "f",
+            "description": "",
+            "params": [
+              {
+                "name": "x",
+                "type": {
+                  "kind": "vec",
+                  "element": {
+                    "kind": "double"
+                  }
+                }
+              },
+              {
+                "name": "n",
+                "type": {
+                  "kind": "integer"
+                },
+                "default": 0
+              }
+            ],
+            "rules": [
+              {
+                "invariant": {
+                  ">": [
+                    {
+                      "var": "n"
+                    },
+                    0
+                  ]
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "default_violates_rule",
+            "path": "/functions/0/rules/0"
+          }
+        ]
+      }
+    },
+    {
+      "id": "rules-checked-at-calls",
+      "description": "Rules that each call checks alone: a rule that reads a required parameter, one that reads a default that the function decides, and one that holds over the defaults, of which the missing value of an atomic option is one.",
+      "op": "declare",
+      "input": {
+        "$ir": 1,
+        "namespace": "ns",
+        "functions": [
+          {
+            "name": "f",
+            "description": "",
+            "params": [
+              {
+                "name": "x",
+                "type": {
+                  "kind": "integer"
+                }
+              },
+              {
+                "name": "n",
+                "type": {
+                  "kind": "integer"
+                },
+                "default": 0
+              },
+              {
+                "name": "mtry",
+                "type": {
+                  "kind": "integer"
+                },
+                "decided_default": true,
+                "description": "The rule."
+              },
+              {
+                "name": "seed",
+                "type": {
+                  "kind": "option",
+                  "inner": {
+                    "kind": "integer"
+                  }
+                },
+                "default": null
+              }
+            ],
+            "rules": [
+              {
+                "invariant": {
+                  ">": [
+                    {
+                      "var": "x"
+                    },
+                    {
+                      "var": "n"
+                    }
+                  ]
+                }
+              },
+              {
+                "invariant": {
+                  ">": [
+                    {
+                      "var": "mtry"
+                    },
+                    0
+                  ]
+                }
+              },
+              {
+                "invariant": {
+                  "or": [
+                    {
+                      "is_na": {
+                        "var": "seed"
+                      }
+                    },
+                    {
+                      ">": [
+                        {
+                          "var": "seed"
+                        },
+                        0
+                      ]
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "errors": []
+      }
+    },
+    {
+      "id": "rule-over-option-default",
+      "description": "A rule over an atomic option whose default is its missing value, which the rule refuses, so that every call that omits the argument fails.",
+      "op": "declare",
+      "input": {
+        "$ir": 1,
+        "namespace": "ns",
+        "functions": [
+          {
+            "name": "f",
+            "description": "",
+            "params": [
+              {
+                "name": "seed",
+                "type": {
+                  "kind": "option",
+                  "inner": {
+                    "kind": "integer"
+                  }
+                },
+                "default": null
+              }
+            ],
+            "rules": [
+              {
+                "invariant": {
+                  "!": {
+                    "is_na": {
+                      "var": "seed"
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "default_violates_rule",
+            "path": "/functions/0/rules/0"
+          }
+        ]
+      }
+    },
+    {
+      "id": "method-rule-over-defaults",
+      "description": "A trait method whose rule reads only parameters with constant defaults, which they violate; the check of the trait covers each impl, which takes the trait's defaults.",
+      "op": "declare",
+      "input": {
+        "$ir": 1,
+        "namespace": "ns",
+        "traits": [
+          {
+            "name": "Fit",
+            "description": "",
+            "methods": [
+              {
+                "name": "fit",
+                "description": "",
+                "params": [
+                  "x",
+                  {
+                    "name": "lo",
+                    "type": {
+                      "kind": "double"
+                    },
+                    "default": 1
+                  },
+                  {
+                    "name": "hi",
+                    "type": {
+                      "kind": "double"
+                    },
+                    "default": 0
+                  }
+                ],
+                "rules": [
+                  {
+                    "id": "ORDERED",
+                    "invariant": {
+                      "<=": [
+                        {
+                          "var": "lo"
+                        },
+                        {
+                          "var": "hi"
+                        }
+                      ]
+                    },
+                    "message": "lo is at most hi"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "default_violates_rule",
+            "path": "/traits/0/methods/0/rules/0"
+          }
+        ]
+      }
+    },
+    {
+      "id": "struct-required-field-and-defaults",
+      "description": "A struct with a required field whose defaults violate a rule over its other fields: the rule is checked at the declaration, and a rule that reads the required field is checked at each construction.",
+      "op": "declare",
+      "input": {
+        "$ir": 1,
+        "namespace": "ns",
+        "types": [
+          {
+            "kind": "struct",
+            "name": "Range",
+            "description": "",
+            "version": 1,
+            "fields": [
+              {
+                "name": "x",
+                "type": {
+                  "kind": "double"
+                }
+              },
+              {
+                "name": "lo",
+                "type": {
+                  "kind": "double"
+                },
+                "default": 1
+              },
+              {
+                "name": "hi",
+                "type": {
+                  "kind": "double"
+                },
+                "default": 0
+              }
+            ],
+            "rules": [
+              {
+                "invariant": {
+                  ">=": [
+                    {
+                      "var": "x"
+                    },
+                    {
+                      "var": "lo"
+                    }
+                  ]
+                }
+              },
+              {
+                "invariant": {
+                  "<=": [
+                    {
+                      "var": "lo"
+                    },
+                    {
+                      "var": "hi"
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "default_violates_rule",
+            "path": "/types/0/rules/1"
           }
         ]
       }

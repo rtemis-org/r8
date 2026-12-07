@@ -487,21 +487,22 @@ pub fn character(pattern: Option<&str>, values: Option<Vec<String>>) -> Built<Fi
     character_type(pattern, values).map(FieldType::Character)
 }
 
-/// `type_factor(levels, ordered)`: the levels in order, at least one
-/// ([`BuildError::LevelsEmpty`]) and each distinct
+/// `type_factor(levels, ordered, missing)`: the levels in order, at least
+/// one ([`BuildError::LevelsEmpty`]) and each distinct
 /// ([`BuildError::LevelDuplicate`]), as the declaration checks require of a
-/// document's factor (`factor_no_levels`, `duplicate_level`).
-/// spec: R8/class-system#ir-document
-pub fn factor(levels: Vec<String>, ordered: bool) -> Built<FieldType> {
+/// document's factor (`factor_no_levels`, `duplicate_level`); with
+/// `missing`, the codes may be missing. spec: R8/class-system#ir-document
+pub fn factor(levels: Vec<String>, ordered: bool, missing: bool) -> Built<FieldType> {
     factor_of(
         levels.into_iter().map(String::into_boxed_str).collect(),
         ordered,
+        missing,
     )
 }
 
 /// [`factor`] of levels held as boxed strings, as a host reads them from a
 /// vector, with the same checks.
-pub fn factor_of(levels: Box<[Box<str>]>, ordered: bool) -> Built<FieldType> {
+pub fn factor_of(levels: Box<[Box<str>]>, ordered: bool, missing: bool) -> Built<FieldType> {
     if levels.is_empty() {
         return Err(BuildError::LevelsEmpty);
     }
@@ -510,7 +511,11 @@ pub fn factor_of(levels: Box<[Box<str>]>, ordered: bool) -> Built<FieldType> {
             level: levels[k].to_string(),
         });
     }
-    Ok(FieldType::Factor { levels, ordered })
+    Ok(FieldType::Factor {
+        levels,
+        ordered,
+        missing,
+    })
 }
 
 /// The position of the first level of `levels` that repeats an earlier one.
@@ -526,10 +531,11 @@ fn repeated_level(levels: &[Box<str>]) -> Option<usize> {
     levels.iter().position(|l| !seen.insert(&**l))
 }
 
-/// `type_factor_open(ordered)`: a factor whose levels each value carries.
+/// `type_factor_open(ordered, missing)`: a factor whose levels each value
+/// carries; with `missing`, the codes may be missing.
 /// spec: R8/class-system#ir-document
-pub fn factor_open(ordered: bool) -> FieldType {
-    FieldType::FactorOpen { ordered }
+pub fn factor_open(ordered: bool, missing: bool) -> FieldType {
+    FieldType::FactorOpen { ordered, missing }
 }
 
 /// `type_posixct(zone, round_to_microsecond)`: an instant of the zone `zone`,

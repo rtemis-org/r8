@@ -260,16 +260,11 @@ pub enum HostKind {
     Other,
 }
 
-/// The facts from which a host determines the output type of `print()`,
-/// in the order [`determine`] reads them.
+/// The facts of a host's session from which it determines the output type
+/// of `print()` where no other source of the setting `output_type` gives one
+/// ([`crate::settings`]).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Facts {
-    /// The output type the caller names.
-    pub explicit: Option<OutputType>,
-    /// The output type of the host's setting (`r8.output_type` in R).
-    pub option: Option<OutputType>,
-    /// The output type of the environment variable `R8_OUTPUT_TYPE`.
-    pub env: Option<OutputType>,
     /// The environment variable `NO_COLOR` is set.
     pub no_color: bool,
     /// knitr is running, which prints through its own methods.
@@ -282,21 +277,22 @@ pub struct Facts {
     pub truecolor: bool,
 }
 
-/// The output type and color depth of `print()` from a host's facts: the
-/// explicit choice; the setting; the environment variable; plain under
-/// `NO_COLOR` or knitr; ANSI in 24-bit color in Positron, in 256 colors in
-/// RStudio with console color; plain in R.app and Rgui; ANSI in a
-/// terminal, in 24-bit color when `COLORTERM` says so and 256 colors
-/// otherwise; and plain in any other host.
-pub fn determine(facts: &Facts) -> (OutputType, ColorDepth) {
-    let depth = if facts.truecolor {
+/// The color depth of ANSI output from a host's facts: 24-bit color where
+/// `COLORTERM` says so, and 256 colors otherwise.
+pub fn color_depth(facts: &Facts) -> ColorDepth {
+    if facts.truecolor {
         ColorDepth::TrueColor
     } else {
         ColorDepth::Colors256
-    };
-    if let Some(t) = facts.explicit.or(facts.option).or(facts.env) {
-        return (t, depth);
     }
+}
+
+/// The output type and color depth that a host's session shows: plain under
+/// `NO_COLOR` or knitr; ANSI in 24-bit color in Positron, in 256 colors in
+/// RStudio with console color; plain in R.app and Rgui; ANSI in a terminal,
+/// in the depth of [`color_depth`]; and plain in any other host.
+pub fn determine(facts: &Facts) -> (OutputType, ColorDepth) {
+    let depth = color_depth(facts);
     if facts.no_color || facts.knitr {
         return (OutputType::Plain, depth);
     }
@@ -1138,9 +1134,6 @@ mod tests {
 
     fn facts() -> Facts {
         Facts {
-            explicit: None,
-            option: None,
-            env: None,
             no_color: false,
             knitr: false,
             host: HostKind::Other,
@@ -1150,7 +1143,7 @@ mod tests {
     }
 
     #[test]
-    fn resolution_reads_the_facts_in_order() {
+    fn the_session_shows_its_output_type() {
         use ColorDepth::*;
         use OutputType::*;
         assert_eq!(determine(&facts()), (Plain, Colors256));
@@ -1179,22 +1172,6 @@ mod tests {
                 ..terminal.clone()
             }),
             (Plain, Colors256)
-        );
-        assert_eq!(
-            determine(&Facts {
-                no_color: true,
-                explicit: Some(Html),
-                ..terminal.clone()
-            }),
-            (Html, Colors256)
-        );
-        assert_eq!(
-            determine(&Facts {
-                option: Some(Markdown),
-                env: Some(Ansi),
-                ..facts()
-            }),
-            (Markdown, Colors256)
         );
         assert_eq!(
             determine(&Facts {
@@ -1228,6 +1205,13 @@ mod tests {
                 ..facts()
             }),
             (Plain, Colors256)
+        );
+        assert_eq!(
+            color_depth(&Facts {
+                truecolor: true,
+                ..facts()
+            }),
+            TrueColor
         );
     }
 

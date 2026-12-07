@@ -104,7 +104,9 @@ BASE_PACKAGES <- c("base", "stats", "utils", "methods", "graphics", "grDevices")
 #'   ([impl_method()]). A replacement method returns a value of its
 #'   argument's type and declares none.
 #' @param rules List of [rule()]: The rules over the typed parameters, which
-#'   every call satisfies once each argument satisfies its type.
+#'   every call satisfies once each argument satisfies its type. A rule that
+#'   reads only parameters with constant defaults is checked against those
+#'   defaults at the declaration of the trait (`default_violates_rule`).
 #'
 #' @return An `r8_trait_method`.
 #'

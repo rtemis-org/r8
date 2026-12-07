@@ -21,6 +21,8 @@
 //!   was compiled against;
 //! - [`equal`]: equality of two values by their normalized forms;
 //! - [`value_schema`]: the JSON Schema of a type's values;
+//! - [`settings`]: R8's settings, the values that R8's functions take where
+//!   an argument whose default the function decides is `NULL`;
 //! - [`diagnostic`]: the record of an error or a warning, its catalog of codes,
 //!   and its text in a host's syntax;
 //! - [`derive`](mod@derive): the traits behind `#[derive(R8)]`, which the
@@ -77,6 +79,7 @@ pub mod resources;
 pub mod rules;
 pub mod rust_signature;
 pub mod sets;
+pub mod settings;
 pub mod text;
 pub mod tree;
 pub mod update;

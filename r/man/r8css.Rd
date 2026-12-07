@@ -7,8 +7,8 @@
 r8css(theme = NULL, style_element = FALSE)
 }
 \arguments{
-\item{theme}{An \code{r8_theme} object, or \code{NULL} for \code{getOption("r8.theme")}
-or R8's theme.}
+\item{theme}{Optional \code{r8_theme} object: The theme; \code{NULL} takes the setting
+\code{theme} (\code{\link[=r8setting]{r8setting()}}).}
 
 \item{style_element}{Logical: Wrap the stylesheet in a \verb{<style>} element.}
 }

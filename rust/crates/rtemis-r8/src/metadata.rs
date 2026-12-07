@@ -73,7 +73,7 @@ impl ColumnKind {
             FieldType::Date => ColumnKind::Date,
             FieldType::Posixct { .. } | FieldType::PosixctOpen { .. } => ColumnKind::DateTime,
             FieldType::CivilDatetime => ColumnKind::CivilDatetime,
-            FieldType::Factor { ordered, .. } | FieldType::FactorOpen { ordered } => {
+            FieldType::Factor { ordered, .. } | FieldType::FactorOpen { ordered, .. } => {
                 ColumnKind::Factor { ordered: *ordered }
             }
             _ => return None,
@@ -258,6 +258,7 @@ pub fn saved_column_difference(
         FieldType::Factor {
             levels: declared,
             ordered,
+            ..
         } if declared.len() != levels.len()
             || declared.iter().zip(levels).any(|(a, b)| **a != **b) =>
         {
@@ -1056,6 +1057,7 @@ mod tests {
         FieldType::Factor {
             levels: levels.iter().map(|&l| l.into()).collect(),
             ordered,
+            missing: false,
         }
     }
 

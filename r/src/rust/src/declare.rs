@@ -632,7 +632,9 @@ fn base_arg(facts: &Robj) -> rtemis_r8::ir::dispatch::Arg {
 /// `factor`, `Date`, `r8_civil_datetime`, and `POSIXct`, which match by
 /// class. A factor of stated levels and a date-time of a
 /// stated or unset zone constrain their class, as `type_double(min = 0)`
-/// constrains a double, and name no position.
+/// constrains a double, and name no position; `type_factor_open()` is the
+/// one spelling of the class `factor`, whose objects hold missing codes or
+/// none, so `type_factor_open(missing = TRUE)` names none.
 /// spec: R8/class-system#host-classes
 ///
 /// @param x An `r8_field_type`.
@@ -667,7 +669,7 @@ fn r8_position_of_field_type(x: Robj) -> Result<Robj> {
                 system: ClassSystem::S3,
             };
             match &ft {
-                FieldType::FactorOpen { .. } => Some(s3("factor")),
+                FieldType::FactorOpen { missing: false, .. } => Some(s3("factor")),
                 FieldType::Date => Some(s3("Date")),
                 FieldType::CivilDatetime => Some(s3("r8_civil_datetime")),
                 FieldType::PosixctOpen { .. } => Some(s3("POSIXct")),

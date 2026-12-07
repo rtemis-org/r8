@@ -4,12 +4,14 @@
 \alias{type_factor}
 \title{Factor field type}
 \usage{
-type_factor(levels, ordered = FALSE)
+type_factor(levels, ordered = FALSE, missing = FALSE)
 }
 \arguments{
 \item{levels}{Character: The levels, in order.}
 
 \item{ordered}{Logical: An ordered factor.}
+
+\item{missing}{Logical: If TRUE, admit \code{NA} among the factor's codes.}
 }
 \value{
 An \code{r8_field_type}.
@@ -20,9 +22,20 @@ part of its type. \code{levels} is required and holds at least one level, each
 distinct. A factor whose levels each value carries is \code{\link[=type_factor_open]{type_factor_open()}},
 and a column of any texts is \code{\link[=type_character]{type_character()}}.
 }
+\details{
+A factor is one value, as a vector is: \code{\link[=type_option]{type_option()}} of a factor admits
+\code{NULL} for the whole factor, and \code{missing = TRUE} admits \code{NA} among its
+codes, the factor's counterpart of \code{nan = TRUE} of \code{\link[=type_double]{type_double()}}. A
+parameter that takes the cells of a factor column with missing cells, as a
+typed function in \code{\link[=calc]{calc()}} does, is of a factor type with \code{missing = TRUE}.
+A factor column with missing cells is declared as \code{type_option()} of the
+factor type, the one spelling of a column type, and a column type refuses
+\code{missing = TRUE} (\code{column_factor_missing}).
+}
 \examples{
 type_factor(levels = c("+", "-", "*"))
 type_factor(levels = c("low", "mid", "high"), ordered = TRUE)
+type_factor(levels = c("a", "b"), missing = TRUE)
 try(type_factor())
 
 }

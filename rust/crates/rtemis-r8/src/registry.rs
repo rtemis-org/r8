@@ -16,7 +16,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use crate::ir::{
     DeclError, FieldType, FunctionDef, ImplDef, TraitDef, TypeDef, check_default_cycles,
     check_defaults, check_document_records, check_extends, check_function, check_tags, check_trait,
-    check_type,
+    check_type, trait_defaults,
 };
 use crate::name::{Name, QualifiedName};
 use crate::record::{self, Declaration, DeclarationRef, Entry};
@@ -184,6 +184,10 @@ impl State {
         let checked = guarded(|| {
             let mut p = check_trait(docs.document(d), index);
             if p.is_empty() {
+                let t = &docs.document(d).traits[index];
+                p = trait_defaults(t, &format!("/traits/{index}"), &[], &*docs);
+            }
+            if p.is_empty() {
                 p = required_problems(&*docs, |i| i.r#trait == tq);
             }
             p
@@ -223,7 +227,20 @@ impl State {
         let docs = Arc::make_mut(&mut self.documents);
         let placed = docs.put_function(ns, def);
         let (d, index) = (placed.document, placed.index);
-        match guarded(|| check_function(docs.document(d), index)) {
+        let checked = guarded(|| {
+            let mut p = check_function(docs.document(d), index);
+            if p.is_empty() {
+                let f = &docs.document(d).functions[index];
+                p = crate::call::check_param_defaults(
+                    &f.params,
+                    &f.rules,
+                    &format!("/functions/{index}"),
+                    &*docs,
+                );
+            }
+            p
+        });
+        match checked {
             Ok(p) if p.is_empty() => {
                 self.changed();
                 Ok(Outcome {

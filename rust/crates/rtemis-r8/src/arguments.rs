@@ -15,7 +15,7 @@
 use crate::ir::{Bound, CharacterType, DoubleType, FieldDef, FieldType, IntegerType, RuleDef};
 
 /// The keys of the declared types, in the order of [`field_type`].
-pub const KEYS: [&str; 23] = [
+pub const KEYS: [&str; 24] = [
     "flag",
     "bound",
     "integer_bound",
@@ -39,6 +39,7 @@ pub const KEYS: [&str; 23] = [
     "role",
     "math",
     "table_style",
+    "setting",
 ];
 
 /// An integer, of at least `min` where given, that admits whole doubles
@@ -130,7 +131,8 @@ fn strings(unique: bool) -> FieldType {
 ///   `"classes"`; and `role`, a role of text ([`crate::text::ALL_ROLES`]);
 /// - the options `math`, the library of R8's expressions: `"platform"` or
 ///   `"portable"` ([`crate::math::MathLibrary`]); and `table_style`, the
-///   style of a printed table: `"box"` or `"grid"`.
+///   style of a printed table: `"box"` or `"grid"`;
+/// - `setting`, the key of one of R8's settings ([`crate::settings::KEYS`]).
 pub fn field_type(key: &str) -> Option<FieldType> {
     Some(match key {
         "flag" => FieldType::Logical,
@@ -168,6 +170,7 @@ pub fn field_type(key: &str) -> Option<FieldType> {
         }
         "math" => one_of(&["platform", "portable"]),
         "table_style" => one_of(&["box", "grid"]),
+        "setting" => one_of(&crate::settings::KEYS),
         _ => return None,
     })
 }

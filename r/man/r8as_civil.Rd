@@ -10,7 +10,8 @@ r8as_civil(x, zone = NULL)
 \item{x}{Character, \code{POSIXct}, or \code{r8_civil_datetime}: The values.}
 
 \item{zone}{Optional Character: A name of the IANA time zone database, such
-as \code{"America/New_York"}, for a \code{POSIXct}.}
+as \code{"America/New_York"}, for a \code{POSIXct}; \code{NULL} for the zone of each
+instant.}
 }
 \value{
 An \code{r8_civil_datetime}.

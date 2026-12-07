@@ -25,7 +25,9 @@ registered.}
 
 \item{fn}{Function: The function, whose formals declare the parameters.}
 
-\item{rules}{List of \code{\link[=rule]{rule()}}: The rules over the typed parameters.}
+\item{rules}{List of \code{\link[=rule]{rule()}}: The rules over the typed parameters. A rule
+that reads only parameters with constant defaults is checked against those
+defaults at the declaration (\code{default_violates_rule}).}
 
 \item{return_type}{Optional: The type of the value that the function returns: a
 field type, such as \code{type_double()}, or an R8 type.}

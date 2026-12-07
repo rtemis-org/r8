@@ -77,7 +77,8 @@ fn run_declare(input: &Value, expect: &Value) -> Option<String> {
         (Ok(doc), false) => {
             let all = check_document(&doc);
             // The check of one type or trait, with `check_defaults()`, which
-            // a registry runs after `check_type()`, reports what the check of
+            // a registry runs after `check_type()`, and `trait_defaults()`,
+            // which it runs after `check_trait()`, reports what the check of
             // the document reports at its path.
             let declarations = (0..doc.types.len())
                 .map(|i| {
@@ -93,9 +94,14 @@ fn run_declare(input: &Value, expect: &Value) -> Option<String> {
                     }
                     (format!("/types/{i}"), own)
                 })
-                .chain(
-                    (0..doc.traits.len()).map(|i| (format!("/traits/{i}"), check_trait(&doc, i))),
-                );
+                .chain((0..doc.traits.len()).map(|i| {
+                    let path = format!("/traits/{i}");
+                    let mut own = check_trait(&doc, i);
+                    if own.is_empty() {
+                        own = rtemis_r8::ir::trait_defaults(&doc.traits[i], &path, &[], &doc);
+                    }
+                    (path, own)
+                }));
             for (path, own) in declarations {
                 let prefix = format!("{path}/");
                 let mut whole: Vec<(String, String)> = all
@@ -1102,14 +1108,16 @@ fn run_calc(op: &str, ir: Option<&DocumentSet>, case: &Value) -> Option<String> 
                 let cells: Vec<Value> = match c.data.as_ref()? {
                     Data::Logical(v) => v.iter().map(|x| serde_json::json!(x)).collect(),
                     Data::Integer(v) => v.iter().map(|x| serde_json::json!(x)).collect(),
+                    // R's missing double is `null`, and a double that is not
+                    // finite its text.
                     Data::Double(v) => v
                         .iter()
-                        .map(|&x| {
-                            if x.is_nan() {
-                                Value::Null
-                            } else {
-                                serde_json::json!(x)
-                            }
+                        .map(|&x| match x {
+                            x if rtemis_r8::access::is_na_real(x) => Value::Null,
+                            x if x.is_nan() => serde_json::json!("NaN"),
+                            f64::INFINITY => serde_json::json!("Infinity"),
+                            f64::NEG_INFINITY => serde_json::json!("-Infinity"),
+                            x => serde_json::json!(x),
                         })
                         .collect(),
                     Data::Character(v) => v.iter().map(|x| serde_json::json!(x)).collect(),

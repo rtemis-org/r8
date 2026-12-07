@@ -17,7 +17,7 @@ microsecond is rounded to the nearest microsecond without a message.}
 An \code{r8_field_type}.
 }
 \description{
-An instant, a \code{POSIXct} in R, in whole microseconds from
+One instant, a \code{POSIXct} of length 1 in R, in whole microseconds from
 1827-04-16T00:06:12.629505Z to 2112-09-17T23:53:47.370495Z, the range in
 which a double of seconds holds each microsecond.
 }

@@ -584,7 +584,9 @@ r8_no_method <- function(trait_name, method, types, chains, values) .Call(wrap__
 #' `factor`, `Date`, `r8_civil_datetime`, and `POSIXct`, which match by
 #' class. A factor of stated levels and a date-time of a
 #' stated or unset zone constrain their class, as `type_double(min = 0)`
-#' constrains a double, and name no position.
+#' constrains a double, and name no position; `type_factor_open()` is the
+#' one spelling of the class `factor`, whose objects hold missing codes or
+#' none, so `type_factor_open(missing = TRUE)` names none.
 #' spec: R8/class-system#host-classes
 #'
 #' @param x An `r8_field_type`.
@@ -1029,17 +1031,17 @@ r8_ft_character <- function(pattern, values) .Call(wrap__r8_ft_character, patter
 #' `type_factor()`: `levels` required, a factor's levels being part of its
 #' type; `NULL` is refused with `factor_levels_missing`, which names
 #' `type_factor_open()` and `type_character()`, and levels that are none or
-#' repeat one fail the argument's type (`levels`).
-#' spec: R8/class-system#ir-document
+#' repeat one fail the argument's type (`levels`). With `missing`, the codes
+#' may be missing. spec: R8/class-system#ir-document
 #' @keywords internal
 #' @noRd
-r8_ft_factor <- function(levels, ordered) .Call(wrap__r8_ft_factor, levels, ordered)
+r8_ft_factor <- function(levels, ordered, missing) .Call(wrap__r8_ft_factor, levels, ordered, missing)
 
-#' `type_factor_open()`: a factor whose levels each value carries.
-#' spec: R8/class-system#ir-document
+#' `type_factor_open()`: a factor whose levels each value carries; with
+#' `missing`, the codes may be missing. spec: R8/class-system#ir-document
 #' @keywords internal
 #' @noRd
-r8_ft_factor_open <- function(ordered) .Call(wrap__r8_ft_factor_open, ordered)
+r8_ft_factor_open <- function(ordered, missing) .Call(wrap__r8_ft_factor_open, ordered, missing)
 
 #' `type_posixct()`: an instant whose zone is `zone`, a name of the IANA
 #' database bundled in R8, spelled as it spells it, or unset where `zone`
@@ -1226,8 +1228,10 @@ r8_self_problems <- function(type_text, value) .Call(wrap__r8_self_problems, typ
 #' function takes the kind of object that the key `expected` names
 #' (`rtemis_r8::diagnostic::facts::Takes`): its code is `not_<expected>`, its
 #' Received describes `x`, and its suggestions give what the function takes
-#' from what `x` is. The record's `function` comes from the call
-#' (`r8_raise()`).
+#' from what `x` is: for a factor type of `missing = TRUE` refused as a
+#' column type, `type_option()` of the factor type
+#' (`rtemis_r8::diagnostic::facts::column_type_suggestion()`). The record's
+#' `function` comes from the call (`r8_raise()`).
 #'
 #' @param arg Character: The argument.
 #' @param x The argument's value.
@@ -1789,16 +1793,9 @@ r8_table_bind <- function(xs) .Call(wrap__r8_table_bind, xs)
 #' @noRd
 r8_table_calc <- function(x, exprs, by, run, functions, callers) .Call(wrap__r8_table_calc, x, exprs, by, run, functions, callers)
 
-#' The threads of a table function by default: half of the logical cores, at
-#' most 2 where `R CMD check` limits the cores (`_R_CHECK_LIMIT_CORES_`), and
-#' at most `OMP_THREAD_LIMIT`.
-#' @return Integer: The threads.
-#' @keywords internal
-#' @noRd
-r8_default_threads <- function() .Call(wrap__r8_default_threads)
-
-#' The threads of a call: `n`, the argument; the option `r8.n_threads` for
-#' `NULL`; and those of `r8_default_threads()` where both are `NULL`. It first
+#' The threads of a call: `n`, the argument; the setting `n_threads` for
+#' `NULL`, from the option `r8.n_threads` and then the built-in count
+#' (`rtemis_r8::settings`), as `r8_setting()` reads it. It first
 #' sets the library of R8's expressions from the option `r8.math`, `"platform"`
 #' where it is unset, as `r8_set_math()` does.
 #' @param n Optional Numeric: The threads.
@@ -1964,6 +1961,66 @@ r8_report <- function(columns, value, rules, type, limit) .Call(wrap__r8_report,
 #' @keywords internal
 #' @noRd
 r8_report_text <- function(x) .Call(wrap__r8_report_text, x)
+
+#' The value of one of R8's settings that a call takes at that moment, read
+#' from R's sources in the order of the core's list (`rtemis_r8::settings`):
+#' the running `print()`, an option, an environment variable, the session, and
+#' the built-in value.
+#' @param key Character: The setting's key, which the caller checked.
+#' @param facts List: `running`, the value of the running `print()` or
+#'   `NULL`; for `output_type`, also the facts of the session that
+#'   `output_facts()` gathers.
+#' @return List: `value`, the value in its stored form, `NULL` for R8's theme;
+#'   and `source`, the position of its source among R's sources, from 1. A
+#'   source whose value is not of the setting's type gives `refused`: `name`,
+#'   `value`, and `argument`, the key of the setting's type, `NULL` for a theme.
+#' @keywords internal
+#' @noRd
+r8_setting <- function(key, facts) .Call(wrap__r8_setting, key, facts)
+
+#' The output type and color depth of `print()`: the type that the caller
+#' names, or the setting `output_type` (`r8_setting()`). The depth is the
+#' running print's, where it gives the type; the session's, where it does;
+#' and that of `COLORTERM` otherwise.
+#' @param explicit Optional character: The output type that the caller names,
+#'   which the caller checked.
+#' @param facts List: As `r8_setting()` takes it for `output_type`, with
+#'   `running_depth`, the color depth of the running `print()`.
+#' @return List: `type`, the output type; `depth`, `256` or `24bit`; and
+#'   `source`, the position of its source among R's sources of `output_type`,
+#'   from 1, or 0 for the caller's choice. A source whose value is not an
+#'   output type gives `refused`, as `r8_setting()` does.
+#' @keywords internal
+#' @noRd
+r8_determine_output <- function(explicit, facts) .Call(wrap__r8_determine_output, explicit, facts)
+
+#' The texts of a setting's value: the message of `r8setting(key)` and the
+#' row of the table of `r8setting()`.
+#' @param key Character: The setting's key.
+#' @param value The value, as `r8_setting()` gives it.
+#' @param source Integer: The position of its source among R's sources, from
+#'   1.
+#' @return List: `message`, the record of the message (`setting_value`);
+#'   `type`, the notation of the declared type; `value`, the value as the
+#'   message writes it; `source`, the name of its source; and `rule`, R's
+#'   sources in order.
+#' @keywords internal
+#' @noRd
+r8_setting_text <- function(key, value, source) .Call(wrap__r8_setting_text, key, value, source)
+
+#' The keys of R8's settings, in the order of the core's list.
+#' @return Character.
+#' @keywords internal
+#' @noRd
+r8_setting_keys <- function() .Call(wrap__r8_setting_keys)
+
+#' The built-in count of threads (`rtemis_r8::settings::builtin_threads()`):
+#' half the logical cores, at least 1, at most 2 where `R CMD check` limits the
+#' cores (`_R_CHECK_LIMIT_CORES_`), and at most `OMP_THREAD_LIMIT`.
+#' @return Integer: The threads.
+#' @keywords internal
+#' @noRd
+r8_builtin_threads <- function() .Call(wrap__r8_builtin_threads)
 
 #' The notation of a field type (`rtemis_r8::ir::notation`).
 #'
@@ -2225,17 +2282,6 @@ r8_text_encode <- function(text, output_type, theme, depth, html_classes, inline
 #' @keywords internal
 #' @noRd
 r8_css_text <- function(theme, named) .Call(wrap__r8_css_text, theme, named)
-
-#' The output type and color depth of `print()` from the facts R gathers.
-#'
-#' @param facts List: `explicit`, `option`, and `env` (an output type or
-#'   `NULL`); `no_color`, `knitr`, `terminal`, and `truecolor` (logical);
-#'   and `host` (`positron`, `rstudio`, `rstudio_color`, `no_ansi_gui`, or
-#'   `other`).
-#' @return Character: The output type and the color depth, `256` or `24bit`.
-#' @keywords internal
-#' @noRd
-r8_determine_output <- function(facts) .Call(wrap__r8_determine_output, facts)
 
 #' The call of a typed function's compiled body that runs.
 #'

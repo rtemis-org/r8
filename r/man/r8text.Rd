@@ -28,8 +28,8 @@ gives the plain width and \code{cat()} writes plain text. Its attributes hold
 the spans of its roles, the depth of each line, and a copy of the plain
 lines; text that \code{sub()} or \code{toupper()} changes encodes without roles.
 \code{format()} encodes it as plain text unless its caller names another
-output type, and \code{print()} writes it in the output type that
-\code{r8output_type()} determines.
+output type, and \code{print()} writes it in the output type of the setting
+\code{output_type} (\code{\link[=r8setting]{r8setting()}}).
 }
 \examples{
 t <- r8text("GBM ", r8span("trained", "highlight"))

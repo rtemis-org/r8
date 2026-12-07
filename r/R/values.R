@@ -288,23 +288,25 @@ argument_value <- function(x, arg, key, facts = NULL, hints = NULL) {
 
 
 # %% option_value ----
-#' Check an option of one value against its declared type
+#' Check an option or an environment variable of one value against its type
 #'
-#' The core's validator checks the option `name` against the declared type of
-#' the key `key` (`r8_argument_value()`); a value that the type does not take is
-#' refused with the record of options, `value_problems_option`, with the call
-#' that sets the option.
+#' The core's validator checks the value of the option or the environment
+#' variable `name` against the declared type of the key `key`
+#' (`r8_argument_value()`); a value that the type does not take is refused with
+#' the record of options, `value_problems_option`.
 #'
-#' @param name Character: The option, such as `"r8.math"`.
+#' @param name Character: The option, such as `"r8.math"`, or the environment
+#'   variable, such as `"R8_OUTPUT_TYPE"`.
 #' @param key Character: The key of its type (`rtemis_r8::arguments`).
+#' @param value The value of the option or the environment variable.
 #'
-#' @return The option's value in its stored form, where the type takes it;
-#'   otherwise signals `value_problems_option`.
+#' @return The value in its stored form, where the type takes it; otherwise
+#'   signals `value_problems_option`.
 #'
 #' @keywords internal
 #' @noRd
-option_value <- function(name, key) {
-  res <- r8_argument_value(getOption(name), name, key, NULL)
+option_value <- function(name, key, value = getOption(name)) {
+  res <- r8_argument_value(value, name, key, NULL)
   if (!inherits(res, "r8_problems")) {
     return(res)
   }

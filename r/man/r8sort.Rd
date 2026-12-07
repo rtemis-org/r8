@@ -14,9 +14,9 @@ r8sort(x, by, descending = NULL, n_threads = NULL)
 \item{descending}{Optional Character: The columns of \code{by} that descend.}
 
 \item{n_threads}{Optional Integer [1, Inf): The threads that the work in Rust may
-use; \code{NULL} takes \code{getOption("r8.n_threads")}, whose default is half the logical
-cores, at most 2 where \verb{R CMD check} limits the cores, and at most
-\code{OMP_THREAD_LIMIT}. A result is the same for any number of threads.}
+use; \code{NULL} takes the setting \code{n_threads} (\code{\link[=r8setting]{r8setting()}}), the option
+\code{r8.n_threads} or the built-in count. A result is the same for any number
+of threads.}
 }
 \value{
 A value of the type of \code{x}.

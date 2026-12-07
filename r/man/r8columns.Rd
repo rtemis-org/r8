@@ -13,7 +13,8 @@ r8annotate(x, unit = NULL, description = NULL, of = NULL)
 \item{x}{A value of a table.}
 
 \item{unit, description}{Optional named character: The units, UCUM codes by
-convention, and the descriptions, by the names of columns; \code{NA} removes one.}
+convention, and the descriptions, by the names of columns; \code{NA} removes one,
+and \code{NULL} changes none.}
 
 \item{of}{Optional named character: The column whose original texts each column
 holds, by the names of columns; \code{NA} removes one.}

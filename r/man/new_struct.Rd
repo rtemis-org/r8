@@ -30,7 +30,9 @@ stated in the call where it holds rules.}
 \item{version}{Integer: The type's version, from 1.}
 
 \item{rules}{List of \code{\link[=rule]{rule()}}: The rules over the fields, such as
-\code{list(rule(lo <= hi))}. A child's rules add to the rules it inherits.}
+\code{list(rule(lo <= hi))}. A child's rules add to the rules it inherits. A
+rule that reads no required field is checked against the fields' defaults
+at the declaration (\code{default_violates_rule}).}
 
 \item{extends}{Optional R8 struct type: The parent. The child holds the
 parent's fields, then its own \code{fields}, and the parent's rules, then its

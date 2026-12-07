@@ -26,7 +26,7 @@ field(
 differences.}
 
 \item{unit}{Optional Character: A unit code, by convention UCUM, such as
-\code{"mg"}.}
+\code{"mg"}; \code{NULL} for no unit.}
 
 \item{compute}{Optional \code{r8_calc}: For a field of type \code{type_option()}, its
 value as an expression over the other fields, a \code{\link[=calc]{calc()}}, which

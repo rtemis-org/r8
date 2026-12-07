@@ -28,7 +28,7 @@ pub use super::each::{
 use super::eval::Scalar;
 use super::rows::{Block, Eval, Failed, Groups, Held, MISSING, NA_NUMBER, Placed, RowError};
 use super::{Ty, TypeLookup};
-use crate::access::Access;
+use crate::access::{Access, is_na_real};
 use crate::ir::{FieldType, Logic, TableDef};
 use crate::metadata::ColumnKind;
 use crate::name::QualifiedName;
@@ -1028,41 +1028,67 @@ fn note_error(error: &mut Option<RowError>, row: usize, s: u8) {
 }
 
 /// Writes the cells of a block of `buf.len()` rows from `lo` into `buf`,
-/// `NA_NUMBER` where a cell is missing; the first error, at its row, and the
-/// number of rows with one, go to `error`.
+/// `NA_NUMBER` where a cell is missing, and a `NaN` other than R's missing
+/// double as a number; the first error, at its row, and the number of rows
+/// with one, go to `error`. spec: R8/raven#summaries
 pub(super) fn write_doubles(
     buf: &mut [f64],
     b: &Block<'_, '_>,
     lo: usize,
     error: &mut Option<RowError>,
 ) -> NonFinite {
-    // Numbers of a block without states: `NaN` is missing, so only an
-    // infinity is found, in the loop that writes.
+    // Numbers of a block without states: R's missing double is missing, and
+    // an infinity and another `NaN` are found in the loop that writes.
     if let Block::Number(x, None) = b {
         let n = buf.len();
         let mut infinite = 0u64;
+        let mut nan = 0u64;
         for (o, &v) in buf.iter_mut().zip(&x.all()[..n]) {
-            let w = if v.is_nan() { NA_NUMBER } else { v };
-            *o = w;
-            infinite |= u64::from(w.is_infinite());
+            let na = is_na_real(v);
+            *o = if na { NA_NUMBER } else { v };
+            infinite |= u64::from(v.is_infinite());
+            nan |= u64::from(v.is_nan() & !na);
         }
         return NonFinite {
             infinite: infinite != 0,
-            nan: false,
+            nan: nan != 0,
         };
     }
     let mut seen = NonFinite::default();
     for (i, o) in buf.iter_mut().enumerate() {
-        let s = cell_state(b, i);
+        let (w, s) = double_of(b, i);
         if s > MISSING {
             note_error(error, lo + i, s);
         }
-        let w = if s == 0 { number(b, i) } else { NA_NUMBER };
         *o = w;
         seen.infinite |= w.is_infinite();
-        seen.nan |= w.is_nan() && !crate::access::is_na_real(w);
+        seen.nan |= w.is_nan() && !is_na_real(w);
     }
     seen
+}
+
+/// The double of cell `i` of a block, with its state: a number where the
+/// block marks no state, R's missing double being missing and another `NaN` a
+/// number; `NA_NUMBER` where the state marks the cell missing or in error.
+fn double_of(b: &Block<'_, '_>, i: usize) -> (f64, u8) {
+    let number_of = |v: f64| {
+        if is_na_real(v) {
+            (NA_NUMBER, MISSING)
+        } else {
+            (v, 0)
+        }
+    };
+    match b {
+        Block::Number(x, s) => match s.as_ref().map_or(0, |s| s[i]) {
+            0 => number_of(x.all()[i]),
+            s => (NA_NUMBER, s),
+        },
+        Block::One(Scalar::Num(v)) => number_of(*v),
+        _ => match cell_state(b, i) {
+            0 => (number(b, i), 0),
+            s => (NA_NUMBER, s),
+        },
+    }
 }
 
 /// Evaluates `e` into `buf`, the cells of the rows from `lo`, a block at a
@@ -1088,9 +1114,10 @@ fn doubles_in<'a, A: Access<'a>>(
         let hi = (at + BLOCK).min(end);
         let cells = &mut buf[at - lo..hi - lo];
         match eval.numbers_into(e, at, hi, cells)? {
-            Placed::Written(states, infinite) => {
+            Placed::Written(states, found) => {
                 finish_doubles(cells, states.as_deref(), at, &mut error);
-                seen.infinite |= infinite;
+                seen.infinite |= found.infinite;
+                seen.nan |= found.nan;
             }
             Placed::Block(b) => {
                 let found = write_doubles(cells, &b, at, &mut error);

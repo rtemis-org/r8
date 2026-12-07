@@ -516,7 +516,7 @@ declare_conversion <- function(converter, source, fn, env) {
   # The threads of the table functions; an invalid option waits for the first
   # call that reads it.
   threads <- tryCatch(threads_of(NULL), error = function(e) {
-    r8_default_threads()
+    r8_builtin_threads()
   })
   packageStartupMessage(r8_startup_text(
     getNamespaceVersion(pkgname)[["version"]],
@@ -599,6 +599,7 @@ declare_conversion <- function(converter, source, fn, env) {
   declare_style()
   declare_diagnostic()
   declare_changes()
+  declare_settings()
   declare_map(ns)
   declare_own(ns)
   declare_selections(ns)

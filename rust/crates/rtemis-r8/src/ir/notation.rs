@@ -33,14 +33,28 @@ pub fn notation(t: &FieldType) -> String {
             round_to_microsecond,
         } => format!("date-time in any zone{}", rounded(*round_to_microsecond)),
         FieldType::CivilDatetime => "civil date-time".into(),
-        FieldType::Factor { levels, ordered } => format!(
-            "{}factor{}",
+        FieldType::Factor {
+            levels,
+            ordered,
+            missing,
+        } => format!(
+            "{}factor{}{}",
             if *ordered { "ordered " } else { "" },
-            string_set(levels)
+            string_set(levels),
+            if *missing {
+                ", codes may be missing"
+            } else {
+                ""
+            }
         ),
-        FieldType::FactorOpen { ordered } => format!(
-            "{}factor of any levels",
-            if *ordered { "ordered " } else { "" }
+        FieldType::FactorOpen { ordered, missing } => format!(
+            "{}factor of any levels{}",
+            if *ordered { "ordered " } else { "" },
+            if *missing {
+                ", codes may be missing"
+            } else {
+                ""
+            }
         ),
         FieldType::Matrix {
             element,

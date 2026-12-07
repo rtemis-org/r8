@@ -32,9 +32,9 @@ of \code{\link[=calc]{calc()}} states; \code{\link[=calcs]{calcs()}} gives a lis
 \code{\link[=calc]{calc()}} entries are over, by name.}
 
 \item{n_threads}{Optional Integer [1, Inf): The threads that the work in Rust may
-use; \code{NULL} takes \code{getOption("r8.n_threads")}, whose default is half the logical
-cores, at most 2 where \verb{R CMD check} limits the cores, and at most
-\code{OMP_THREAD_LIMIT}. A result is the same for any number of threads.}
+use; \code{NULL} takes the setting \code{n_threads} (\code{\link[=r8setting]{r8setting()}}), the option
+\code{r8.n_threads} or the built-in count. A result is the same for any number
+of threads.}
 
 \item{reorder_levels}{Logical: If TRUE, a factor whose levels are its
 type's levels in another order is re-coded to the declared order, which a

@@ -15,9 +15,9 @@ r8select(x, columns, verbosity = 1L)
 \item{rule}{A \code{\link[=rule]{rule()}} without \code{when}. Its \code{id} and \code{message} are not read.}
 
 \item{n_threads}{Optional Integer [1, Inf): The threads that the work in Rust may
-use; \code{NULL} takes \code{getOption("r8.n_threads")}, whose default is half the logical
-cores, at most 2 where \verb{R CMD check} limits the cores, and at most
-\code{OMP_THREAD_LIMIT}. A result is the same for any number of threads.}
+use; \code{NULL} takes the setting \code{n_threads} (\code{\link[=r8setting]{r8setting()}}), the option
+\code{r8.n_threads} or the built-in count. A result is the same for any number
+of threads.}
 
 \item{columns}{Character, or an \code{\link[=each]{each()}}: The columns, by name, each once,
 or the columns that an \code{each()} selects; \code{x[, j]} takes positions.}

@@ -10,9 +10,9 @@ type_matrix(type = NULL, nrow = NULL, ncol = NULL, of = NULL)
 \item{type}{An \code{r8_field_type} of a scalar type, or \code{type_option()} of one for
 missing cells; \code{NULL} for any element, in a dispatched position.}
 
-\item{nrow}{Optional Integer: The number of rows.}
+\item{nrow}{Optional Integer: The number of rows; \code{NULL} for any number.}
 
-\item{ncol}{Optional Integer: The number of columns.}
+\item{ncol}{Optional Integer: The number of columns; \code{NULL} for any number.}
 
 \item{of}{Optional R8 struct type: The struct whose fields are the
 columns, in place of \code{type}, \code{nrow}, and \code{ncol}.}

@@ -521,37 +521,135 @@ fn start_name(a: &Applied, lookup: &dyn TypeLookup) -> String {
         .unwrap_or_default()
 }
 
-/// The problems of the struct `s`, named `name` and declared at `path`,
-/// whose fields all have defaults or are `option()`: the value of its
-/// defaults, filled by `canonical::fill_defaults()`, satisfies its rules, so that
-/// `T()` constructs a value. A struct without rules or with a required field
-/// has none. A rule whose fields hold no value in the defaults, such as a
-/// computed field before resolution, holds.
+/// The problems of the struct `s`, named `name` and declared at `path`: each
+/// rule that reads no required field and that the value of the defaults,
+/// filled by `canonical::fill_defaults()`, violates, so that every
+/// construction that leaves those fields to their defaults fails
+/// (`default_violates_rule`, at `{path}/rules/{i}`). A rule that reads a
+/// required field is checked at each construction alone. A rule whose
+/// fields hold no value in the defaults, such as a computed field before
+/// resolution, holds, as it holds at a construction.
+/// spec: R8/class-system#declaration-checks
 pub fn check_defaults(
     s: &StructDef,
     name: &QualifiedName,
     path: &str,
     lookup: &dyn TypeLookup,
 ) -> Vec<DeclError> {
-    if s.rules.is_empty() || s.fields.iter().any(FieldDef::is_required) {
+    if s.rules.is_empty() {
         return Vec::new();
     }
     let mut defaults = Tree::from_value(&serde_json::json!({}));
     let ty = super::types::FieldType::Named { name: name.clone() };
     crate::canonical::fill_defaults(&mut defaults, &ty, lookup);
-    crate::validate::validate(&defaults.to_value(), name, lookup)
+    let required: Vec<&str> = s
+        .fields
+        .iter()
+        .filter(|f| f.is_required())
+        .map(|f| f.name.as_str())
+        .collect();
+    rules_over_defaults(&s.rules, &s.fields, &defaults, &required, lookup)
         .into_iter()
-        // The struct's own rules report at its root.
-        .filter(|e| e.code == "rule_violation" && e.path.is_empty())
-        .map(|e| DeclError {
-            code: "default_violates_rule",
-            path: e
-                .rule_index
-                .map_or_else(|| format!("{path}/rules"), |i| format!("{path}/rules/{i}")),
-            message: format!(
-                "the value of the defaults of `{name}`, which `{}()` constructs, violates a rule: {}",
-                s.name, e.message
-            ),
+        .map(|v| {
+            let names: Vec<String> = v.read.iter().map(|n| format!("`{n}`")).collect();
+            let names = crate::problem::series(&names, "and");
+            let consequence = if v.read.is_empty() {
+                format!("so every value of `{name}` fails")
+            } else if required.is_empty() {
+                format!("so `{}()` fails", s.name)
+            } else {
+                format!("so a value that leaves {names} to the defaults fails")
+            };
+            let fix = match v.read.len() {
+                0 => String::new(),
+                1 => format!("; give {names} a default that satisfies the rule"),
+                _ => format!("; give {names} defaults that satisfy the rule"),
+            };
+            DeclError {
+                code: "default_violates_rule",
+                path: format!("{path}/rules/{}", v.index),
+                message: format!("{}, {consequence}{fix}", v.sentence),
+            }
         })
         .collect()
+}
+
+/// A rule that a declaration's defaults violate, found by
+/// [`rules_over_defaults`].
+pub(crate) struct DefaultViolation {
+    /// The rule's position among the declaration's rules.
+    pub index: usize,
+    /// The fields or parameters that the rule reads, in declared order.
+    pub read: Vec<String>,
+    /// The violation as the start of a sentence: "the defaults violate rule
+    /// 0 at n = 0", with the rule's ID for its position and its message in
+    /// parentheses, where it has them.
+    pub sentence: String,
+}
+
+/// The rules among `rules`, over the fields `scope`, that read none of the
+/// names `unset` and that the record `record` violates: the check of a
+/// declaration's defaults, for the fields of a struct and the parameters of
+/// a function or a method. The record holds the defaults, filled; a name in
+/// `unset` has no constant default, so a rule that reads it is checked at
+/// each use alone. A rule that does not compile, or whose evaluation fails,
+/// is left to the declaration's other checks and to each use.
+pub(crate) fn rules_over_defaults(
+    rules: &[RuleDef],
+    scope: &[FieldDef],
+    record: &Tree,
+    unset: &[&str],
+    lookup: &dyn TypeLookup,
+) -> Vec<DefaultViolation> {
+    use crate::access::JsonOf;
+    use crate::problem::Syntax;
+    use crate::rules::{CompiledRule, Outcome};
+    use crate::tree::TreeRef;
+    let view = JsonOf::of(TreeRef::new(record));
+    let mut out = Vec::new();
+    for (index, r) in rules.iter().enumerate() {
+        let Ok(rule) = CompiledRule::compile(r, scope, lookup) else {
+            continue;
+        };
+        if unset.iter().any(|n| rule.reads_field(n)) {
+            continue;
+        }
+        let Ok(Outcome::Violated(paths)) = rule.check_access(view, scope, lookup) else {
+            continue;
+        };
+        let at = paths.first().map_or(&[][..], Vec::as_slice);
+        let values: Vec<String> = rule
+            .diagnose_access(view, scope, lookup, at)
+            .fields
+            .iter()
+            .map(|(segments, shown)| {
+                let p = crate::problem::pointer(segments);
+                format!(
+                    "{} = {}",
+                    p.trim_start_matches('/'),
+                    crate::problem::Neutral.shown(shown)
+                )
+            })
+            .collect();
+        let label =
+            r.id.as_ref()
+                .map_or_else(|| index.to_string(), |id| format!("`{id}`"));
+        let mut sentence = format!("the defaults violate rule {label}");
+        if let Some(m) = r.message.as_deref().filter(|m| !m.is_empty()) {
+            sentence.push_str(&format!(" ({m})"));
+        }
+        if !values.is_empty() {
+            sentence.push_str(&format!(" at {}", values.join(", ")));
+        }
+        out.push(DefaultViolation {
+            index,
+            read: scope
+                .iter()
+                .filter(|f| rule.reads_field(f.name.as_str()))
+                .map(|f| f.name.to_string())
+                .collect(),
+            sentence,
+        });
+    }
+    out
 }

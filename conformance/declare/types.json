@@ -1750,6 +1750,99 @@
       }
     },
     {
+      "id": "factor-missing",
+      "description": "A factor of `missing: true` in a field and in `option()`; as a table column, it is refused, and `option()` of the factor type without the member declares a column with missing cells.",
+      "op": "declare",
+      "input": {
+        "$ir": 1,
+        "namespace": "ns",
+        "types": [
+          {
+            "kind": "struct",
+            "name": "T",
+            "version": 1,
+            "fields": [
+              {
+                "name": "g",
+                "type": {
+                  "kind": "factor_open",
+                  "missing": true
+                }
+              },
+              {
+                "name": "h",
+                "type": {
+                  "kind": "option",
+                  "inner": {
+                    "kind": "factor",
+                    "levels": [
+                      "a",
+                      "b"
+                    ],
+                    "missing": true
+                  }
+                }
+              },
+              {
+                "name": "t",
+                "type": {
+                  "kind": "table",
+                  "columns": [
+                    {
+                      "name": "seq",
+                      "type": {
+                        "kind": "factor_open",
+                        "missing": true
+                      }
+                    },
+                    {
+                      "name": "arm",
+                      "type": {
+                        "kind": "option",
+                        "inner": {
+                          "kind": "factor",
+                          "levels": [
+                            "a",
+                            "b"
+                          ],
+                          "missing": true
+                        }
+                      }
+                    },
+                    {
+                      "name": "site",
+                      "type": {
+                        "kind": "option",
+                        "inner": {
+                          "kind": "factor",
+                          "levels": [
+                            "a",
+                            "b"
+                          ]
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "column_factor_missing",
+            "path": "/types/0/fields/2/type/columns/0/type"
+          },
+          {
+            "code": "column_factor_missing",
+            "path": "/types/0/fields/2/type/columns/1/type"
+          }
+        ]
+      }
+    },
+    {
       "id": "zone-stated-unset-and-open",
       "description": "A date-time states a zone of the IANA database, leaves it unset, or accepts any zone.",
       "op": "declare",

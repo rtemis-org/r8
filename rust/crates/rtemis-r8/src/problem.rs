@@ -470,8 +470,16 @@ impl Problem {
                     t.push_str("; found ");
                     t.push_str(&s.shown(f));
                 }
-                if let Some(n) = suggestion {
-                    t.push_str(&near("value", s.lit(&Lit::Str(n.to_string()))));
+                // The suggestion of a missing value is an action, such as
+                // the member of a type that admits it; of another problem,
+                // the nearest allowed value.
+                match suggestion {
+                    Some(n) if matches!(self, Problem::Present) => {
+                        t.push_str("; ");
+                        t.push_str(n);
+                    }
+                    Some(n) => t.push_str(&near("value", s.lit(&Lit::Str(n.to_string())))),
+                    None => {}
                 }
                 t
             }

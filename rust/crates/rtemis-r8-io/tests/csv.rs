@@ -715,7 +715,8 @@ fn a_column_reads_as_the_type_of_its_cells() {
         r.column_type(0, &specs[0]),
         FieldType::Factor {
             levels: vec!["a".into(), "b".into()].into(),
-            ordered: true
+            ordered: true,
+            missing: false,
         }
     );
     // An inferred column of doubles admits infinite values where it holds one.

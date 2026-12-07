@@ -17,14 +17,15 @@ declaration keeps: \code{\link[=r8to_json_schema]{r8to_json_schema()}} writes it
 writes it as the parameter's \verb{@param}. A default that the function
 decides requires it, to state the rule.}
 
-\item{columns_of}{Optional Character: The earlier parameter, of a table type
-or of \code{type_dyn(Table)}, whose columns the parameter's strings name, for a
-parameter of a string or a vector of strings,
-\code{arg(type_vec(type_character()), columns_of = "x")}, or for a dispatched
-parameter of a generic whose methods take strings, as \code{columns} of
-\code{\link[=r8select]{r8select()}}, \code{arg(columns_of = "x")}. A name in the argument that is a
-column of the table and no variable is refused with the call that names
-it as a string. The schema writes it under \code{x-r8}.}
+\item{columns_of}{Optional Character: The name of an earlier parameter, of
+a table type or of \code{type_dyn(Table)}, whose column names this parameter
+takes. The parameter is of a string, a vector of strings, or
+\code{type_option()} of either, as in \code{arg(type_vec(type_character()), columns_of = "x")}, or is a dispatched parameter without a type whose
+methods take strings, as \code{columns} of \code{\link[=r8select]{r8select()}} is: \code{arg(columns_of = "x")}. At a call, a column name written without quotes, where no variable
+has that name, is refused with the names as strings: \code{r8select(x, age)}
+suggests \code{c("age")}. Column positions, such as \code{1:2}, are refused, and for
+up to eight positions within the table the suggestion gives the names at
+those positions. \code{\link[=r8to_json_schema]{r8to_json_schema()}} writes it as \code{x-r8.columns_of}.}
 }
 \value{
 In \code{\link[=params]{params()}}, a parameter's declaration. In a function that R
@@ -77,6 +78,13 @@ missing required argument, \code{missing_argument}, where the parameter has no
 default. At an option of a type other than a scalar, \code{NULL} is the value
 null, which \code{arg(type_option(type))} without a default also admits.
 
+At an option of a scalar type whose default is a value, such as \code{gain = arg(type_option(type_double()), 0.5)}, R's \code{NULL} and Python's \code{None}
+differ. In R, an omitted argument and \code{NULL} give \code{0.5}, and \code{NA} gives the
+missing value; in Python, an omitted argument gives \code{0.5}, and \code{None} gives
+the missing value. Each host's null is the argument not given where the
+parameter's type admits no null value of that host, and the value null
+where it does.
+
 A typed parameter takes no default that R alone evaluates: \code{n = arg(type_integer(), length(x))} is refused, with the form \code{n = arg(type_integer(), NULL, description = "...")} and the line \code{if (is.null(n)) n <- length(x)} in the body. A parameter without a type keeps a
 default written in R, such as \code{n = length(x)} in \code{\link[=params]{params()}}, evaluated at
 each call that omits the argument. \code{arg(default = expr)} gives a parameter
@@ -94,6 +102,7 @@ params(
     description = "The square root of the number of columns, rounded down."
   ),
   min_gain = arg(type_option(type_double()), NA),
+  gain = arg(type_option(type_double()), 0.5),
   weights = arg(type_option(type_vec(type_double())), NULL)
 )
 

@@ -32,6 +32,15 @@ fn docs() -> DocumentSet {
                 {"name": "h", "type": {"kind": "option", "inner": {"kind": "double"}}, "description": ""},
                 {"name": "d", "type": {"kind": "double"}, "description": ""}
             ]
+        }, {
+            "kind": "table",
+            "name": "N",
+            "description": "",
+            "version": 1,
+            "columns": [
+                {"name": "g", "type": {"kind": "character"}, "description": ""},
+                {"name": "n", "type": {"kind": "option", "inner": {"kind": "double", "nan": true}}, "description": ""}
+            ]
         }],
         "functions": [{
             "name": "spread",
@@ -418,4 +427,130 @@ fn a_key_that_is_no_column_fails_the_group_stage() {
     let plan = traced(&[json!({"var": "nope"})], &[], false);
     assert_eq!(plan.nodes[2].kind, "r8.compile");
     assert_eq!(plan.nodes[2].status, Status::Failed);
+}
+
+/// A table of `MANY` rows of `ns::N`: `n` is missing in every 7th row, `NaN`
+/// in every 5th other row, and a number elsewhere; `g` is `a` in the first
+/// row of every 35 and `b` elsewhere.
+fn nan_arrays() -> Tree {
+    let na = f64::from_bits(rtemis_r8::abi::NA_DOUBLE_BITS);
+    let n = (0..MANY)
+        .map(|i| match i {
+            i if i % 7 == 3 => na,
+            i if i % 5 == 1 => f64::NAN,
+            i => i as f64,
+        })
+        .collect();
+    Tree::Object(
+        vec![
+            ("$length".into(), Tree::from_value(&json!(MANY))),
+            (
+                "g".into(),
+                Tree::Array(
+                    (0..MANY)
+                        .map(|i| Tree::Str(if i % 35 == 0 { "a" } else { "b" }.into()))
+                        .collect(),
+                ),
+            ),
+            ("n".into(), Tree::Doubles(n)),
+        ]
+        .into_boxed_slice(),
+    )
+}
+
+/// The columns of `exprs` over `nan_arrays()` on `threads` threads, by `by`,
+/// as the bits of their cells, with what the writers found.
+fn nan_columns(exprs: &[Value], by: &[&str], summary: bool, threads: usize) -> Vec<Bits> {
+    let docs = docs();
+    let q = QualifiedName::parse("ns::N").unwrap();
+    let Some(TypeDef::Table(def)) = docs.find(&q).cloned() else {
+        panic!("a table")
+    };
+    let table = nan_arrays();
+    let logic: Vec<Logic> = exprs.iter().map(Logic::from_value).collect();
+    let refs: Vec<&Logic> = logic.iter().collect();
+    let mut buffers = Buffers(vec![None; exprs.len()]);
+    let out = computed_into(
+        JsonOf::of(TreeRef::new(&table)),
+        &def,
+        by,
+        &refs,
+        &[],
+        &docs,
+        &NoFunctions,
+        summary,
+        threads,
+        &mut buffers,
+        None,
+    )
+    .unwrap();
+    out.columns
+        .iter()
+        .enumerate()
+        .map(|(at, c)| {
+            let cells: Vec<f64> = match (&c.data, &buffers.0[at]) {
+                (Some(Data::Double(v)), _) | (None, Some(v)) => v.clone(),
+                (other, _) => panic!("not doubles: {other:?}"),
+            };
+            (cells.iter().map(|x| x.to_bits()).collect(), c.non_finite)
+        })
+        .collect()
+}
+
+/// The kind of a cell: `NA` for R's missing double, `NaN` for another
+/// `NaN`, and `number` for a number.
+fn kind(bits: u64) -> &'static str {
+    let x = f64::from_bits(bits);
+    if rtemis_r8::access::is_na_real(x) {
+        "NA"
+    } else if x.is_nan() {
+        "NaN"
+    } else {
+        "number"
+    }
+}
+
+#[test]
+fn a_nan_stays_apart_from_the_missing_cells_in_place_and_on_threads() {
+    let n = json!({"var": "n"});
+    let exprs = [
+        json!({"+": [n, 1]}),
+        json!({"+": [{"*": [n, 2]}, 1]}),
+        json!({"abs": [{"-": [n, n]}]}),
+    ];
+    let one = nan_columns(&exprs, &[], false, 1);
+    let four = nan_columns(&exprs, &[], false, 4);
+    assert_eq!(one, four);
+    for (cells, found) in &four {
+        for (i, &bits) in cells.iter().enumerate() {
+            let expected = match i {
+                i if i % 7 == 3 => "NA",
+                i if i % 5 == 1 => "NaN",
+                _ => "number",
+            };
+            assert_eq!(kind(bits), expected, "row {i}");
+        }
+        // The writers find the `NaN`, so that a column type that refuses it
+        // is checked.
+        assert_eq!(found.map(|f| f.nan), Some(true));
+    }
+    // An aggregate of the column, read by the kernel over its array: missing
+    // where a cell is missing, and a number by `na_rm`, which leaves out the
+    // missing cells and the `NaN`.
+    let summaries = [
+        json!({"sum": [n]}),
+        json!({"max": [n]}),
+        json!({"mean": [{"na_rm": n}]}),
+    ];
+    let sums = nan_columns(&summaries, &[], true, 4);
+    assert_eq!(kind(sums[0].0[0]), "NA");
+    assert_eq!(kind(sums[1].0[0]), "NA");
+    assert_eq!(kind(sums[2].0[0]), "number");
+    assert_eq!(sums, nan_columns(&summaries, &[], true, 1));
+    // Group `a` holds rows 0, 35, 70, ...: row 35k is missing where 35k % 7
+    // is 3, which never holds, and `NaN` where 35k % 5 is 1, which never
+    // holds; group `b` holds both.
+    let by = nan_columns(&summaries, &["g"], true, 4);
+    assert_eq!(kind(by[0].0[0]), "number");
+    assert_eq!(kind(by[0].0[1]), "NA");
 }

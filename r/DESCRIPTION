@@ -68,6 +68,7 @@ Collate:
     'resolve.R'
     'roclet.R'
     'rules.R'
+    'settings.R'
     'table.R'
     'text.R'
     'traits.R'

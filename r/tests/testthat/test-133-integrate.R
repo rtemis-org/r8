@@ -55,7 +55,11 @@ test_that("a Print impl's text reaches documents and notebooks", {
       Print,
       GBM,
       methods = list(print = function(x, ...) {
-        r8text(r8span("GBM", "highlight"), " in ", r8output_type())
+        r8text(
+          r8span("GBM", "highlight"),
+          " in ",
+          r8setting("output_type", verbosity = 0L)
+        )
       })
     )
   )

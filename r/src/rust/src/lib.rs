@@ -36,6 +36,7 @@ mod reader;
 mod report;
 mod rust_stored;
 mod rview;
+mod settings;
 mod signature;
 mod table;
 mod text;
@@ -68,6 +69,7 @@ extendr_module! {
     use table;
     use reader;
     use report;
+    use settings;
     use signature;
     use text;
     use typed_calls;
@@ -99,6 +101,7 @@ extendr_module! {
     use reader;
     use report;
     use oracle;
+    use settings;
     use signature;
     use text;
     use typed_calls;

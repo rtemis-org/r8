@@ -57,7 +57,9 @@
 #' @param name Character: The function's name, an R8 name, under which it is
 #'   registered.
 #' @param fn Function: The function, whose formals declare the parameters.
-#' @param rules List of [rule()]: The rules over the typed parameters.
+#' @param rules List of [rule()]: The rules over the typed parameters. A rule
+#'   that reads only parameters with constant defaults is checked against those
+#'   defaults at the declaration (`default_violates_rule`).
 #' @param return_type Optional: The type of the value that the function returns: a
 #'   field type, such as `type_double()`, or an R8 type.
 #' @param description Character: What the function does.

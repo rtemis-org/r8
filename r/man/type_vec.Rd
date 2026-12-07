@@ -9,9 +9,9 @@ type_vec(type, min_length = NULL, max_length = NULL, unique = FALSE)
 \arguments{
 \item{type}{An \code{r8_field_type} or an R8 type: The element type.}
 
-\item{min_length}{Optional Integer: Fewest elements.}
+\item{min_length}{Optional Integer: Fewest elements; \code{NULL} for no fewest.}
 
-\item{max_length}{Optional Integer: Most elements.}
+\item{max_length}{Optional Integer: Most elements; \code{NULL} for no most.}
 
 \item{unique}{Logical: Elements are distinct.}
 }
@@ -19,7 +19,11 @@ type_vec(type, min_length = NULL, max_length = NULL, unique = FALSE)
 An \code{r8_field_type}.
 }
 \description{
-\verb{Vec<T>}: an atomic vector for a scalar \code{T}, a list otherwise.
+\verb{Vec<T>}: a vector of values of \code{T}, of any length; an atomic vector for a
+scalar \code{T}, such as \code{\link[=type_double]{type_double()}}, and a list otherwise. Each of R8's
+types describes one value, so a vector is declared with \code{type_vec()}:
+\code{type_double()} is one double, and \code{type_vec(type_double())} a vector of
+doubles. \code{type_vec(type_option(T))} admits \code{NA} elements.
 }
 \examples{
 type_vec(type_double(min = 0), min_length = 1L)

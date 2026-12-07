@@ -5,11 +5,14 @@
 //! of a block and writes those of its result, so that the cost of the
 //! expression is per block. Aggregates are evaluated first, over all rows.
 //!
-//! A cell is a value, missing, or an error, such as a division by zero. `NaN`
-//! is missing. Every operator gives an error for an operand that is one, and
-//! otherwise a missing cell for an operand that is missing, except `is_na()`,
-//! and an `and` or an `or` that another operand decides. A check fails where
-//! its rule is false, and a filter keeps the rows where it is true.
+//! A cell is a value, missing, or an error, such as a division by zero. A
+//! number is missing where it is R's missing double; another `NaN` is a value
+//! of an operation on numbers ([`nan_of`]) and missing to a comparison, a
+//! condition, and `is_na()`. Every operator gives an error for an operand that
+//! is one, and otherwise a missing cell for an operand that is missing, except
+//! `is_na()`, and an `and` or an `or` that another operand decides. A check
+//! fails where its rule is false, and a filter keeps the rows where it is
+//! true.
 
 use std::borrow::Cow;
 use std::cell::{Cell as Flag, RefCell};
@@ -56,8 +59,26 @@ pub(super) const fn stated(s: u8) -> u8 {
 }
 pub(super) const NA: u8 = stated(MISSING);
 
-/// A missing number, a `NaN`.
+/// A missing number: R's missing double, a `NaN` of its own bits.
 pub(super) const NA_NUMBER: f64 = f64::from_bits(crate::abi::NA_DOUBLE_BITS);
+
+/// The result `v` of an operation on numbers whose operands are `a` and `b`:
+/// where `v` is `NaN`, R's missing double if an operand is missing, and `NaN`
+/// otherwise. A missing operand gives a missing cell, in either order, and a
+/// `NaN` operand, or an operation without a real value such as `Inf - Inf`,
+/// gives `NaN`, which a column whose type admits it keeps ([decided]
+/// `decisions.md`, 2026-11-29, "NaN in rules: R's words keep R's meanings, and
+/// NaN keeps its own value"). spec: R8/raven#summaries
+#[inline]
+pub(super) fn nan_of(v: f64, a: f64, b: f64) -> f64 {
+    if !v.is_nan() {
+        v
+    } else if is_na_real(a) || is_na_real(b) {
+        NA_NUMBER
+    } else {
+        f64::NAN
+    }
+}
 
 /// Why an expression has no value in a row.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -544,7 +565,8 @@ impl Instant {
     }
 }
 
-/// The numbers of a block; `NaN` is missing.
+/// The numbers of a block: R's missing double is missing, and another `NaN`
+/// is a value.
 pub(super) enum Numbers<'a> {
     Host(&'a [f64]),
     Own(Vec<f64>),
@@ -612,7 +634,7 @@ impl<'e, 'a> Block<'e, 'a> {
         match self {
             Block::Number(x, s) => Ok((Operand::Many(x.all()), s.clone())),
             Block::One(Scalar::Num(x)) => Ok((Operand::One(*x), None)),
-            Block::Nothing(s) => Ok((Operand::One(f64::NAN), (*s > MISSING).then(|| vec![*s; n]))),
+            Block::Nothing(s) => Ok((Operand::One(NA_NUMBER), (*s > MISSING).then(|| vec![*s; n]))),
             _ => Err("the operand is a number".to_string()),
         }
     }
@@ -710,48 +732,77 @@ impl Operand<'_> {
         self.with(Operand::One(0.0), n, |a, _| f(a))
     }
 
-    /// `f` of each pair of cells, written into `out`, with `NA_NUMBER` where
-    /// it is `NaN`; whether a written value is an infinity, found in the same
+    /// `f` of each pair of cells, an operation on numbers, whose `NaN`
+    /// [`nan_of`] decides.
+    fn numbers_with(self, other: Operand<'_>, n: usize, f: impl Fn(f64, f64) -> f64) -> Vec<f64> {
+        self.with(other, n, |a, b| nan_of(f(a, b), a, b))
+    }
+
+    /// `f` of each cell, an operation on numbers, whose `NaN` [`nan_of`]
+    /// decides.
+    fn numbers_each(self, n: usize, f: impl Fn(f64) -> f64) -> Vec<f64> {
+        self.each(n, |x| nan_of(f(x), x, x))
+    }
+
+    /// `f` of each pair of cells, written into `out`, with its `NaN` as
+    /// [`nan_of`] decides; whether a written value is an infinity, and
+    /// whether one is a `NaN` other than R's missing double, found in the same
     /// loop, so that no pass over `out` follows.
-    fn write_with(self, other: Operand<'_>, out: &mut [f64], f: impl Fn(f64, f64) -> f64) -> bool {
+    fn write_with(
+        self,
+        other: Operand<'_>,
+        out: &mut [f64],
+        f: impl Fn(f64, f64) -> f64,
+    ) -> calc::NonFinite {
         // A select, which the compiler vectorizes, where a store under a
         // condition stays scalar. The greatest absolute value, which
         // `f64::max` takes over the numbers and past `NaN`, is infinite where
         // a value is: a maximum vectorizes, where an OR of a comparison's
-        // results does not.
-        let na = |v: f64| if v.is_nan() { NA_NUMBER } else { v };
+        // results does not. A `NaN` of `nan_of()` has the bits of `f64::NAN`,
+        // so that 1 where a cell has them, 0 elsewhere, has a maximum of 1
+        // where a written value is `NaN`.
         let mut most = 0.0f64;
+        let mut nan = 0.0f64;
+        let nan_bits = f64::NAN.to_bits();
+        let is_nan = |v: f64| if v.to_bits() == nan_bits { 1.0 } else { 0.0 };
         match (self, other) {
             (Operand::Many(a), Operand::Many(b)) => {
                 for ((o, &a), &b) in out.iter_mut().zip(a).zip(b) {
-                    let v = na(f(a, b));
+                    let v = nan_of(f(a, b), a, b);
                     *o = v;
                     most = most.max(v.abs());
+                    nan = nan.max(is_nan(v));
                 }
             }
             (Operand::Many(a), Operand::One(b)) => {
                 for (o, &a) in out.iter_mut().zip(a) {
-                    let v = na(f(a, b));
+                    let v = nan_of(f(a, b), a, b);
                     *o = v;
                     most = most.max(v.abs());
+                    nan = nan.max(is_nan(v));
                 }
             }
             (Operand::One(a), Operand::Many(b)) => {
                 for (o, &b) in out.iter_mut().zip(b) {
-                    let v = na(f(a, b));
+                    let v = nan_of(f(a, b), a, b);
                     *o = v;
                     most = most.max(v.abs());
+                    nan = nan.max(is_nan(v));
                 }
             }
             (Operand::One(a), Operand::One(b)) => {
-                let v = na(f(a, b));
+                let v = nan_of(f(a, b), a, b);
                 out.fill(v);
                 if !out.is_empty() {
                     most = v.abs();
+                    nan = is_nan(v);
                 }
             }
         }
-        most == f64::INFINITY
+        calc::NonFinite {
+            infinite: most == f64::INFINITY,
+            nan: nan == 1.0,
+        }
     }
 }
 
@@ -761,8 +812,9 @@ impl Operand<'_> {
 pub(super) enum Placed<'e, 'a> {
     /// The numbers are in the caller's cells, `NA_NUMBER` where missing,
     /// with the states of the cells, and whether a written number is an
-    /// infinity (a cell that its state then makes missing may count).
-    Written(States, bool),
+    /// infinity or a `NaN` other than R's missing double (a cell that its
+    /// state then makes missing may count).
+    Written(States, calc::NonFinite),
     /// The expression's block.
     Block(Block<'e, 'a>),
 }
@@ -1074,6 +1126,9 @@ struct Acc {
     sums: Vec<PairSum>,
     extremes: Vec<f64>,
     states: Vec<u8>,
+    /// A group with a `NaN` other than R's missing double, which `skip`
+    /// leaves out.
+    nan: Vec<bool>,
     /// The value of each row, for a gathered aggregate: `NaN` where it has
     /// none.
     by_row: Vec<f64>,
@@ -1084,6 +1139,14 @@ impl Acc {
     fn note(&mut self, k: usize, s: u8) {
         if s > MISSING || !self.skip {
             self.states[k] = self.states[k].max(s);
+        }
+    }
+
+    /// A `NaN` of group `k` other than R's missing double, which `skip`
+    /// leaves out.
+    fn note_nan(&mut self, k: usize) {
+        if !self.skip {
+            self.nan[k] = true;
         }
     }
 
@@ -1559,6 +1622,7 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
                 g
             ],
             states: vec![0; g],
+            nan: vec![false; g],
             by_row: if gather {
                 vec![f64::NAN; self.rows]
             } else {
@@ -1619,10 +1683,10 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
                         Operand::Many(xs) => xs[i],
                         Operand::One(v) => v,
                     };
-                    if s != 0 {
-                        acc.note(k, s);
+                    if s != 0 || is_na_real(v) {
+                        acc.note(k, s.max(MISSING));
                     } else if v.is_nan() {
-                        acc.note(k, MISSING);
+                        acc.note_nan(k);
                     } else {
                         acc.push(k, v, (!at_group).then_some(lo + i));
                     }
@@ -1635,12 +1699,13 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
             sums,
             extremes,
             mut states,
+            nan,
             by_row,
             ..
         } = acc;
         let missing_where_none = |values: &mut Vec<f64>, states: &mut Vec<u8>| {
             for k in 0..g {
-                if count[k] == 0 && states[k] == 0 {
+                if count[k] == 0 && states[k] == 0 && !nan[k] {
                     states[k] = MISSING;
                     values[k] = NA_NUMBER;
                 }
@@ -1721,7 +1786,7 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
                 let mut v = vec![0.0; g];
                 let mut cells: Vec<f64> = Vec::new();
                 for k in 0..g {
-                    if states[k] != 0 {
+                    if states[k] != 0 || nan[k] {
                         continue;
                     }
                     let rows = if whole { &all[..] } else { rows_of(k) };
@@ -1741,7 +1806,7 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
                             _ => median(std::mem::take(&mut cells)),
                         }
                     };
-                    if v[k].is_nan() {
+                    if is_na_real(v[k]) {
                         states[k] = MISSING;
                     }
                 }
@@ -1749,9 +1814,14 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
                 v
             }
         };
+        // A group with a missing cell is missing, and one without, with a
+        // `NaN`, is `NaN` ([decided] `decisions.md`, 2026-11-29, "NaN in
+        // rules: R's words keep R's meanings, and NaN keeps its own value").
         for k in 0..g {
             if states[k] != 0 {
                 values[k] = NA_NUMBER;
+            } else if nan[k] {
+                values[k] = f64::NAN;
             }
         }
         Ok(Aggregated {
@@ -1814,6 +1884,13 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
                     }
                     _ => {
                         let first = op == Op::First;
+                        // A `NaN` is a value of `first()` and `last()`, and
+                        // missing to `skip`, as to `is.na()`.
+                        let s = if s == MISSING && !skip && is_nan_value(&b, i) {
+                            0
+                        } else {
+                            s
+                        };
                         if (first && decided[k]) || (s == MISSING && skip) {
                             continue;
                         }
@@ -1955,13 +2032,13 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
                 states = mark(states, &zero, ZERO_STATE);
             }
         }
-        let infinite = match op {
+        let found = match op {
             Op::Add => x.write_with(y, out, |a, b| a + b),
             Op::Sub => x.write_with(y, out, |a, b| a - b),
             Op::Mul => x.write_with(y, out, |a, b| a * b),
             _ => x.write_with(y, out, |a, b| a / b),
         };
-        Ok(Placed::Written(states, infinite))
+        Ok(Placed::Written(states, found))
     }
 
     /// The evaluator, shared by the threads of an evaluation of `e` by ranges
@@ -2061,7 +2138,7 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
                 }
                 if op == Op::Mean {
                     for k in 0..g {
-                        if part.count[k] == 0 && states[k] == 0 {
+                        if part.count[k] == 0 && states[k] == 0 && !part.nan[k] {
                             states[k] = MISSING;
                         }
                         values[k] /= part.count[k] as f64;
@@ -2070,19 +2147,21 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
             }
             _ => {
                 for k in 0..g {
-                    if part.count[k] == 0 && states[k] == 0 {
+                    if part.count[k] == 0 && states[k] == 0 && !part.nan[k] {
                         states[k] = MISSING;
                     }
                     values[k] = part.extremes[k];
                 }
             }
         }
+        // A group with a missing cell is missing, and one without, with a
+        // `NaN` or a sum without a real value, such as `Inf` and `-Inf`, is
+        // `NaN`.
         for k in 0..g {
-            if states[k] != 0 || values[k].is_nan() {
+            if states[k] != 0 {
                 values[k] = NA_NUMBER;
-                if states[k] == 0 {
-                    states[k] = MISSING;
-                }
+            } else if part.nan[k] || values[k].is_nan() {
+                values[k] = f64::NAN;
             }
         }
         Aggregated {
@@ -2319,9 +2398,12 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
                 let mut states = merge(s, t);
                 // A square is one product, without an error.
                 if let Operand::One(2.0) = y {
-                    return Ok(Block::Number(Numbers::Own(x.each(n, |v| v * v)), states));
+                    return Ok(Block::Number(
+                        Numbers::Own(x.numbers_each(n, |v| v * v)),
+                        states,
+                    ));
                 }
-                let out = x.with(y, n, |x, y| power(x, y).unwrap_or(f64::NAN));
+                let out = x.numbers_with(y, n, |x, y| power(x, y).unwrap_or(f64::NAN));
                 let failed = x.with(y, n, |x, y| match power(x, y) {
                     Err(e) if e == ZERO => ZERO_STATE,
                     Err(_) => POWER_STATE,
@@ -2352,11 +2434,11 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
                     states = merge(states, s);
                     let a = Operand::Many(&acc);
                     let next = match op {
-                        Op::Add => a.with(y, n, |a, b| a + b),
-                        Op::Sub => a.with(y, n, |a, b| a - b),
-                        Op::Mul => a.with(y, n, |a, b| a * b),
-                        Op::Min => a.with(y, n, |a, b| extreme(true, a, b)),
-                        Op::Max => a.with(y, n, |a, b| extreme(false, a, b)),
+                        Op::Add => a.numbers_with(y, n, |a, b| a + b),
+                        Op::Sub => a.numbers_with(y, n, |a, b| a - b),
+                        Op::Mul => a.numbers_with(y, n, |a, b| a * b),
+                        Op::Min => a.numbers_with(y, n, |a, b| extreme(true, a, b)),
+                        Op::Max => a.numbers_with(y, n, |a, b| extreme(false, a, b)),
                         _ => {
                             // A zero divisor is rare: its cells are marked once
                             // one is found.
@@ -2369,9 +2451,9 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
                                 states = mark(states, &zero, ZERO_STATE);
                             }
                             if op == Op::Div {
-                                a.with(y, n, |a, b| a / b)
+                                a.numbers_with(y, n, |a, b| a / b)
                             } else {
-                                a.with(y, n, |a, b| a % b)
+                                a.numbers_with(y, n, |a, b| a % b)
                             }
                         }
                     };
@@ -2397,20 +2479,20 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
                 let b = one(0)?;
                 let (x, mut states) = b.numbers(n)?;
                 let out = match op {
-                    Op::Sub => x.each(n, |x| -x),
-                    Op::Floor => x.each(n, f64::floor),
-                    Op::Ceiling => x.each(n, f64::ceil),
-                    Op::Round => x.each(n, f64::round_ties_even),
-                    Op::Trunc => x.each(n, f64::trunc),
-                    Op::Abs => x.each(n, f64::abs),
-                    Op::Sign => x.each(n, super::eval::sign),
+                    Op::Sub => x.numbers_each(n, |x| -x),
+                    Op::Floor => x.numbers_each(n, f64::floor),
+                    Op::Ceiling => x.numbers_each(n, f64::ceil),
+                    Op::Round => x.numbers_each(n, f64::round_ties_even),
+                    Op::Trunc => x.numbers_each(n, f64::trunc),
+                    Op::Abs => x.numbers_each(n, f64::abs),
+                    Op::Sign => x.numbers_each(n, super::eval::sign),
                     Op::Sqrt => {
                         states = mark(states, &x.each(n, |x| x < 0.0), ROOT_STATE);
-                        x.each(n, f64::sqrt)
+                        x.numbers_each(n, f64::sqrt)
                     }
                     Op::Log | Op::Log10 | Op::Log2 => {
                         states = mark(states, &x.each(n, |x| x <= 0.0), LOG_STATE);
-                        x.each(
+                        x.numbers_each(
                             n,
                             match op {
                                 Op::Log => crate::math::log,
@@ -2421,10 +2503,10 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
                     }
                     Op::Log1p => {
                         states = mark(states, &x.each(n, |x| x <= -1.0), LOG_STATE);
-                        x.each(n, crate::math::log1p)
+                        x.numbers_each(n, crate::math::log1p)
                     }
-                    Op::Exp => x.each(n, crate::math::exp),
-                    _ => x.each(n, |x| x),
+                    Op::Exp => x.numbers_each(n, crate::math::exp),
+                    _ => x.numbers_each(n, |x| x),
                 };
                 Ok(Block::Number(Numbers::Own(out), states))
             }
@@ -2800,8 +2882,8 @@ impl CallValues {
     fn set(&mut self, k: usize, v: CallValue) -> Result<(), String> {
         match (&mut self.values, v) {
             (_, CallValue::Missing) => return Ok(()),
-            (Values::Numbers(x), CallValue::Number(n)) if !n.is_nan() => x[k] = n,
-            (Values::Numbers(_), CallValue::Number(_)) => return Ok(()),
+            (Values::Numbers(_), CallValue::Number(n)) if is_na_real(n) => return Ok(()),
+            (Values::Numbers(x), CallValue::Number(n)) => x[k] = n,
             (Values::Logicals(x), CallValue::Logical(b)) => x[k] = b,
             (Values::Texts(x), CallValue::Text(t)) => x[k] = t,
             (Values::Times(x, Instant::Date), CallValue::Date(d)) => x[k] = d,

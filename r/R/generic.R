@@ -272,7 +272,8 @@ check_method_formals <- function(fn, gen_args, label) {
 #'   type and declares none.
 #' @param rules List of [rule()]: The rules over the typed parameters, which
 #'   every call satisfies once each argument satisfies its type, before the method
-#'   is chosen.
+#'   is chosen. A rule that reads only parameters with constant defaults is
+#'   checked against those defaults at the declaration (`default_violates_rule`).
 #'
 #' @return `generic()`: The generic, a function of class `r8_generic`. `print()`: `x`, invisibly.
 #'

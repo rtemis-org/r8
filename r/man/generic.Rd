@@ -54,7 +54,8 @@ type and declares none.}
 
 \item{rules}{List of \code{\link[=rule]{rule()}}: The rules over the typed parameters, which
 every call satisfies once each argument satisfies its type, before the method
-is chosen.}
+is chosen. A rule that reads only parameters with constant defaults is
+checked against those defaults at the declaration (\code{default_violates_rule}).}
 
 \item{x}{A generic of class \code{r8_generic}.}
 

@@ -888,7 +888,7 @@ impl FunctionDef {
 }
 
 /// Typed parameters as fields, for the rules that read them.
-fn params_scope(params: &[ParamDef]) -> Vec<FieldDef> {
+pub(crate) fn params_scope(params: &[ParamDef]) -> Vec<FieldDef> {
     params
         .iter()
         .filter_map(|p| {

@@ -24,8 +24,8 @@ use rtemis_r8::layout::{
 use rtemis_r8::name::QualifiedName;
 use rtemis_r8::rules::TypeLookup;
 use rtemis_r8::text::{
-    ALL_ROLES, Color, ColorDepth, Facts, HostKind, HtmlStyle, Line, OutputType, Role, Span, Style,
-    Text, Theme, css, determine, encode_ansi, encode_html, encode_markdown, encode_plain,
+    ALL_ROLES, Color, ColorDepth, HtmlStyle, Line, OutputType, Role, Span, Style, Text, Theme, css,
+    encode_ansi, encode_html, encode_markdown, encode_plain,
 };
 
 use crate::rview::{
@@ -321,6 +321,7 @@ fn infer_type(x: SEXP, column: bool) -> FieldType {
     if inherits(x, "factor") {
         return FieldType::FactorOpen {
             ordered: inherits(x, "ordered"),
+            missing: false,
         };
     }
     if inherits(x, "data.frame") {
@@ -918,69 +919,6 @@ fn r8_text_encode(
     })
 }
 
-/// An output type named in a fact, or `None` for `NULL` or `""`.
-fn fact_type(facts: &List, name: &str) -> Result<Option<OutputType>> {
-    match facts.dollar(name).ok().and_then(|v| crate::utf8::one(&v)) {
-        None => Ok(None),
-        Some(s) if s.is_empty() => Ok(None),
-        Some(s) => OutputType::from_name(&s).map(Some).ok_or_else(|| {
-            fail(format!(
-                "the output type of `{name}` is \"plain\", \"ansi\", \"html\", or \"markdown\", not \"{s}\""
-            ))
-        }),
-    }
-}
-
-/// The output type and color depth of `print()` from the facts R gathers.
-///
-/// @param facts List: `explicit`, `option`, and `env` (an output type or
-///   `NULL`); `no_color`, `knitr`, `terminal`, and `truecolor` (logical);
-///   and `host` (`positron`, `rstudio`, `rstudio_color`, `no_ansi_gui`, or
-///   `other`).
-/// @return Character: The output type and the color depth, `256` or `24bit`.
-/// @keywords internal
-/// @noRd
-#[extendr]
-fn r8_determine_output(facts: List) -> Result<Vec<String>> {
-    let flag = |name: &str| {
-        facts
-            .dollar(name)
-            .ok()
-            .and_then(|v| v.as_bool())
-            .unwrap_or(false)
-    };
-    let host = match facts.dollar("host").ok().and_then(|v| crate::utf8::one(&v)) {
-        Some(h) if h == "positron" => HostKind::Positron,
-        Some(h) if h == "rstudio" => HostKind::RStudio {
-            console_color: false,
-        },
-        Some(h) if h == "rstudio_color" => HostKind::RStudio {
-            console_color: true,
-        },
-        Some(h) if h == "no_ansi_gui" => HostKind::NoAnsiGui,
-        _ => HostKind::Other,
-    };
-    let f = Facts {
-        explicit: fact_type(&facts, "explicit")?,
-        option: fact_type(&facts, "option")?,
-        env: fact_type(&facts, "env")?,
-        no_color: flag("no_color"),
-        knitr: flag("knitr"),
-        host,
-        terminal: flag("terminal"),
-        truecolor: flag("truecolor"),
-    };
-    let (ty, depth) = determine(&f);
-    Ok(vec![
-        ty.name().to_string(),
-        match depth {
-            ColorDepth::TrueColor => "24bit",
-            ColorDepth::Colors256 => "256",
-        }
-        .to_string(),
-    ])
-}
-
 extendr_module! {
     mod text;
     fn r8_layout_value;
@@ -992,5 +930,4 @@ extendr_module! {
     fn r8_roles;
     fn r8_text_encode;
     fn r8_css_text;
-    fn r8_determine_output;
 }

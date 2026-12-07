@@ -14,17 +14,19 @@ type_integer(
 )
 }
 \arguments{
-\item{min}{Optional Integer: Smallest admitted value.}
+\item{min}{Optional Integer: Smallest admitted value; \code{NULL} for no lower
+bound.}
 
-\item{max}{Optional Integer: Largest admitted value.}
+\item{max}{Optional Integer: Largest admitted value; \code{NULL} for no upper
+bound.}
 
-\item{exclusive_min}{Optional Integer: The value must be above it. Given
-with \code{min}, it breaks the rule \code{min_side} and raises
-\code{value_problems_argument}.}
+\item{exclusive_min}{Optional Integer: The value must be above it; \code{NULL}
+for no such bound. Given with \code{min}, it breaks the rule \code{min_side} and
+raises \code{value_problems_argument}.}
 
-\item{exclusive_max}{Optional Integer: The value must be below it. Given
-with \code{max}, it breaks the rule \code{max_side} and raises
-\code{value_problems_argument}.}
+\item{exclusive_max}{Optional Integer: The value must be below it; \code{NULL}
+for no such bound. Given with \code{max}, it breaks the rule \code{max_side} and
+raises \code{value_problems_argument}.}
 
 \item{values}{Optional Integer: The admitted values.}
 
@@ -35,10 +37,12 @@ is a form of the value, stored as integers without a message.}
 An \code{r8_field_type}.
 }
 \description{
-An integer from -2147483647 to 2147483647. A double whose elements are
-finite, whole, and in range is stored as integers, and the change prints
-an \code{r8_conversion} message (\code{stored_as_integer}); a double of another
-element is refused. \code{whole_doubles = TRUE} declares the conversion, which
+One integer from -2147483647 to 2147483647: an integer vector of length 1 in
+R. R8's types are scalars: \code{type_vec(type_integer())} declares a vector of
+integers, and \code{type_option(type_integer())} admits the missing value,
+\code{NA_integer_}. A double that is finite, whole, and in range is stored as an
+integer, and the change prints an \code{r8_conversion} message
+(\code{stored_as_integer}); a double of another value is refused. \code{whole_doubles = TRUE} declares the conversion, which
 is then made without a message: the type of a count that R code often
 writes as \code{10} rather than \code{10L}. \code{-0} is stored as \code{0L}, and \code{NA_real_} as
 \code{NA_integer_} where the type admits a missing value.

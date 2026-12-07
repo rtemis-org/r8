@@ -44,7 +44,7 @@ use crate::name::{MethodName, Name, QualifiedName};
 pub const MAGIC: [u8; 4] = *b"R8D\0";
 
 /// The format version this crate writes.
-pub const FORMAT: u32 = 14;
+pub const FORMAT: u32 = 15;
 
 /// The magic bytes that open a record of a table's metadata.
 pub const TABLE_MAGIC: [u8; 4] = *b"R8M\0";
@@ -673,14 +673,18 @@ pub(crate) fn w_type(w: &mut W, t: &FieldType) {
                 w.str(z);
             }
         }
-        FieldType::Factor { levels, ordered } => {
+        FieldType::Factor {
+            levels,
+            ordered,
+            missing,
+        } => {
             w.u8(7);
-            w.u8(u8::from(*ordered));
+            w.u8(u8::from(*ordered) | u8::from(*missing) << 1);
             w_strs(w, levels);
         }
-        FieldType::FactorOpen { ordered } => {
+        FieldType::FactorOpen { ordered, missing } => {
             w.u8(23);
-            w.u8(u8::from(*ordered));
+            w.u8(u8::from(*ordered) | u8::from(*missing) << 1);
         }
         FieldType::PosixctOpen {
             round_to_microsecond,
@@ -1725,15 +1729,20 @@ pub(crate) fn r_type(r: &mut R) -> Res<FieldType> {
                 }
             }
             7 => {
-                let f = r.flags(1, "factor type")?;
+                let f = r.flags(3, "factor type")?;
                 FieldType::Factor {
-                    ordered: f != 0,
+                    ordered: f & 1 != 0,
+                    missing: f & 2 != 0,
                     levels: r_boxed_strs(r)?,
                 }
             }
-            23 => FieldType::FactorOpen {
-                ordered: r.flags(1, "open factor type")? != 0,
-            },
+            23 => {
+                let f = r.flags(3, "open factor type")?;
+                FieldType::FactorOpen {
+                    ordered: f & 1 != 0,
+                    missing: f & 2 != 0,
+                }
+            }
             24 => FieldType::PosixctOpen {
                 round_to_microsecond: r.flags(1, "open date-time type")? != 0,
             },

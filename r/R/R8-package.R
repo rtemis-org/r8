@@ -13,6 +13,14 @@
 #' @section Runtime:
 #' [r8runtime_version()].
 #'
+#' @section Types:
+#' Each of R8's types describes one value: [type_double()] is one double, a
+#' double vector of length 1 in R, and `type_vec(type_double())` declares a
+#' vector of doubles ([type_vec()]). A factor, a matrix, a table, and a map are
+#' each one value of their type, and a column's type is the type of one cell.
+#' [type_option()] admits a missing value: R's typed `NA` for one value of a
+#' scalar type, such as `NA_real_`, and `NULL` for any other type.
+#'
 #' @section Names:
 #' A function that a declaration is written with takes no prefix:
 #' [new_struct()], [type_double()], [field()], [rule()], [impl()],
@@ -22,6 +30,10 @@
 #' [r8hash()], [r8to_json()], [r8register()]. S3 classes, condition classes,
 #' and value attributes take the prefix `r8_`; `R8_` prefixes the environment
 #' variable `R8_OUTPUT_TYPE`.
+#'
+#' @section Settings:
+#' [r8setting()]: the values that R8's functions take where an argument such as
+#' `n_threads` or `output_type` is `NULL`, and the sources of each.
 #'
 #' @section Conditions:
 #' Every error R8 signals is the record of a message of R8's catalog, worded in

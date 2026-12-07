@@ -124,7 +124,7 @@ meta_of <- list(
   key = cfg$key,
   threads = cfg$threads,
   r8_threads = getOption("r8.n_threads") %||%
-    tryCatch(R8:::r8_default_threads(), error = function(e) NA_integer_),
+    tryCatch(R8:::r8_builtin_threads(), error = function(e) NA_integer_),
   dt_threads = getDTthreads(),
   duckdb_threads = if (!is.null(D$con)) {
     as.integer(DBI::dbGetQuery(D$con, "SELECT current_setting('threads') AS t")$t)

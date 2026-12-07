@@ -29,8 +29,8 @@ a role, whose value is a list of any of \code{color} (a hex code such as
 \code{"#6CA3A0"}, or \code{NA} for the host's default color), \code{bold}, and \code{italic};
 the members it leaves out keep R8's style. ANSI output in 256 colors uses
 the nearest color of the 256-color palette. \code{options(r8.theme = )} sets
-the theme of \code{format()} and \code{print()}, and their \code{theme} argument
-overrides it.
+the theme of \code{format()} and \code{print()} (the setting \code{theme}, \code{\link[=r8setting]{r8setting()}}),
+and their \code{theme} argument overrides it.
 }
 \details{
 R8's theme shows brackets, variants, and highlighted text in rtemis teal

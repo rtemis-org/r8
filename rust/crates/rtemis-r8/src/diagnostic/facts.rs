@@ -1080,6 +1080,32 @@ impl Condition for LeavesStale {
     }
 }
 
+/// The suggestion for the field type `ty` given where a column type is
+/// taken and refused: `type_option()` of the factor type without `missing`,
+/// the one spelling of a factor column with missing cells, for a factor type
+/// of `missing = TRUE` or `type_option()` of one (`column_factor_missing`);
+/// `None` for another type. spec: R8/class-system#declaration-checks
+pub fn column_type_suggestion(ty: &crate::ir::FieldType) -> Option<Suggestion> {
+    use crate::ir::FieldType;
+    if !crate::ir::is_missing_factor(ty) {
+        return None;
+    }
+    let mut inner = match ty {
+        FieldType::Option { inner } => (**inner).clone(),
+        t => t.clone(),
+    };
+    if let FieldType::Factor { missing, .. } | FieldType::FactorOpen { missing, .. } = &mut inner {
+        *missing = false;
+    }
+    let column = FieldType::Option {
+        inner: Box::new(inner),
+    };
+    Some(Suggestion::call(
+        super::call::field_type(&column)?,
+        "declares a factor column whose cells may be missing",
+    ))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1145,6 +1171,34 @@ mod tests {
                 "`types$ratio` is a number, not a column type."
             );
         }
+    }
+
+    #[test]
+    fn a_factor_of_missing_codes_suggests_an_option_column() {
+        use crate::ir::FieldType;
+        let t = FieldType::Factor {
+            levels: vec!["a".into(), "b".into()].into(),
+            ordered: false,
+            missing: true,
+        };
+        let s = super::column_type_suggestion(&t).unwrap();
+        assert_eq!(
+            s.text(&crate::problem::RSyntax),
+            "type_option(type_factor(levels = c(\"a\", \"b\"))) declares a factor column whose cells may be missing"
+        );
+        let open = FieldType::Option {
+            inner: Box::new(FieldType::FactorOpen {
+                ordered: true,
+                missing: true,
+            }),
+        };
+        assert_eq!(
+            super::column_type_suggestion(&open)
+                .unwrap()
+                .text(&crate::problem::RSyntax),
+            "type_option(type_factor_open(ordered = TRUE)) declares a factor column whose cells may be missing"
+        );
+        assert!(super::column_type_suggestion(&FieldType::Logical).is_none());
     }
 
     /// Each kind of argument has its code, `not_` and its name, and a name that

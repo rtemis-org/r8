@@ -1264,7 +1264,7 @@ test_that("a table prints in a box, a missing text as <NA>, by display widths", 
   # A wide character takes two columns, and the lines stay aligned.
   w <- unclass(format(Raven(name = c("\u6771\u4eac", "x"))))
   expect_identical(length(unique(nchar(w[-1L], type = "width"))), 1L)
-  expect_error(print(r, style = "fancy"), "\"box\" or \"grid\"")
+  expect_error(print(r, table_style = "fancy"), "\"box\" or \"grid\"")
 })
 
 test_that("a header states each date-time's zone and each factor's levels", {

@@ -474,6 +474,13 @@ pub enum FieldType {
         #[serde(default, skip_serializing_if = "is_false")]
         /// An ordered factor.
         ordered: bool,
+        #[serde(default, skip_serializing_if = "is_false")]
+        /// The codes may be missing, R's `NA` in a factor, as
+        /// `type_factor(levels, missing = TRUE)` declares; a type of struct
+        /// fields, typed arguments, and items of `type_vec()`. A factor
+        /// column with missing cells is `option()` of a factor type, and a
+        /// column type refuses this member (`column_factor_missing`).
+        missing: bool,
     },
     /// `type_factor_open(ordered)`: a factor whose levels each value carries,
     /// at least one, with the declared ordered flag; a type of struct fields,
@@ -485,6 +492,10 @@ pub enum FieldType {
         #[serde(default, skip_serializing_if = "is_false")]
         /// An ordered factor.
         ordered: bool,
+        #[serde(default, skip_serializing_if = "is_false")]
+        /// The codes may be missing, as for `type_factor()`:
+        /// `type_factor_open(missing = TRUE)`.
+        missing: bool,
     },
     /// `type_matrix(T, nrow, ncol)`: a dense matrix of a scalar type.
     Matrix {
@@ -644,10 +655,22 @@ impl FieldType {
     /// ordered flag; `None` for another type.
     pub fn factor_parts(&self) -> Option<(Option<&[Box<str>]>, bool)> {
         match self {
-            FieldType::Factor { levels, ordered } => Some((Some(levels), *ordered)),
-            FieldType::FactorOpen { ordered } => Some((None, *ordered)),
+            FieldType::Factor {
+                levels, ordered, ..
+            } => Some((Some(levels), *ordered)),
+            FieldType::FactorOpen { ordered, .. } => Some((None, *ordered)),
             _ => None,
         }
+    }
+
+    /// `true` for a factor type whose codes may be missing,
+    /// `type_factor(levels, missing = TRUE)` or
+    /// `type_factor_open(missing = TRUE)`.
+    pub fn factor_missing(&self) -> bool {
+        matches!(
+            self,
+            FieldType::Factor { missing: true, .. } | FieldType::FactorOpen { missing: true, .. }
+        )
     }
 
     /// `true` for a factor type, of fixed or open levels.

@@ -19,7 +19,7 @@ r8to_raven(
 \item{x}{A value of \code{type_dyn(Tabular)}: a data frame or an R8 table.}
 
 \item{rownames_to}{Optional Character: The name of a new first column that
-holds the row names, as R stores them.}
+holds the row names, as R stores them; \code{NULL} for no such column.}
 
 \item{drop_rownames}{Logical: Drop row names other than the default integers.}
 

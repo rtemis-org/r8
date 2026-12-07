@@ -562,7 +562,7 @@ default_rownames <- function(x) {
 #'
 #' @param x A value of `type_dyn(Tabular)`: a data frame or an R8 table.
 #' @param rownames_to Optional Character: The name of a new first column that
-#'   holds the row names, as R stores them.
+#'   holds the row names, as R stores them; `NULL` for no such column.
 #' @param drop_rownames Logical: Drop row names other than the default integers.
 #' @param types Optional named list: A column type for each column by name: a
 #'   scalar, a factor, or `type_option()` of one. The changes of storage that
@@ -962,6 +962,7 @@ table_calc <- function(
             row = site[["first_row"]],
             cause_code = cnd[["code"]],
             cause = cnd[["headline"]] %||% conditionMessage(cnd),
+            cause_hint = cause_hint(cnd),
             data = list(parent = cnd)
           )
         }
@@ -1008,6 +1009,7 @@ table_calc <- function(
       } else {
         cnd[["headline"]] %||% conditionMessage(cnd)
       },
+      cause_hint = cause_hint(cnd),
       data = if (!is.null(cnd)) list(parent = cnd)
     )
   }
@@ -1018,6 +1020,24 @@ table_calc <- function(
   .Call(.r8_c_inform, verbosity)
   out
 } # /R8::table_calc
+
+
+# %% cause_hint ----
+#' The first suggestion of the condition of a failed call
+#'
+#' @param cnd A condition, or `NULL`.
+#'
+#' @return Character or `NULL`: The text of the first suggestion of an R8
+#'   condition, such as the member of a parameter's type that admits a missing
+#'   code; `NULL` for another condition.
+#'
+#' @keywords internal
+#' @noRd
+cause_hint <- function(cnd) {
+  s <- if (is.list(cnd[["suggestions"]])) cnd[["suggestions"]]
+  text <- if (length(s) > 0L) s[[1L]][["text"]]
+  if (is.character(text) && length(text) == 1L && !is.na(text)) text
+} # /R8::cause_hint
 
 
 # %% call_typed ----
@@ -1341,9 +1361,9 @@ row_index <- function(x, i, e) {
 #' @param x A value of a table.
 #' @param rule A [rule()] without `when`. Its `id` and `message` are not read.
 #' @param n_threads Optional Integer [1, Inf): The threads that the work in Rust may
-#'   use; `NULL` takes `getOption("r8.n_threads")`, whose default is half the logical
-#'   cores, at most 2 where `R CMD check` limits the cores, and at most
-#'   `OMP_THREAD_LIMIT`. A result is the same for any number of threads.
+#'   use; `NULL` takes the setting `n_threads` ([r8setting()]), the option
+#'   `r8.n_threads` or the built-in count. A result is the same for any number
+#'   of threads.
 #' @param columns Character, or an [each()]: The columns, by name, each once,
 #'   or the columns that an `each()` selects; `x[, j]` takes positions.
 #' @param verbosity Integer [0, Inf): 0 writes no message and signals none, and 1
@@ -1749,9 +1769,9 @@ subset.r8_table <- function(x, ...) {
 #' @param by Optional Character: The key columns whose groups the aggregates of
 #'   [calc()] entries are over, by name.
 #' @param n_threads Optional Integer [1, Inf): The threads that the work in Rust may
-#'   use; `NULL` takes `getOption("r8.n_threads")`, whose default is half the logical
-#'   cores, at most 2 where `R CMD check` limits the cores, and at most
-#'   `OMP_THREAD_LIMIT`. A result is the same for any number of threads.
+#'   use; `NULL` takes the setting `n_threads` ([r8setting()]), the option
+#'   `r8.n_threads` or the built-in count. A result is the same for any number
+#'   of threads.
 #' @param reorder_levels Logical: If TRUE, a factor whose levels are its
 #'   type's levels in another order is re-coded to the declared order, which a
 #'   message states (`levels_reordered`); otherwise it is refused
@@ -2054,9 +2074,9 @@ math_option <- function() {
 #'
 #' @param n_threads Optional Integer: The argument `n_threads`.
 #'
-#' @return Integer: The threads, from the argument, the option `r8.n_threads`, or
-#'   `r8_default_threads()`, after the library of R8's expressions is set from the
-#'   option `r8.math` (`r8_threads()`).
+#' @return Integer: The threads, from the argument, or the setting `n_threads`,
+#'   the option `r8.n_threads` or the built-in count, after the library of R8's
+#'   expressions is set from the option `r8.math` (`r8_threads()`).
 #'
 #' @keywords internal
 #' @noRd
@@ -2175,9 +2195,9 @@ key_columns <- function(
 #' @param ... Empty: the arguments after it are passed by their full names.
 #' @param by Optional Character: The key columns, by name.
 #' @param n_threads Optional Integer [1, Inf): The threads that the work in Rust may
-#'   use; `NULL` takes `getOption("r8.n_threads")`, whose default is half the logical
-#'   cores, at most 2 where `R CMD check` limits the cores, and at most
-#'   `OMP_THREAD_LIMIT`. A result is the same for any number of threads.
+#'   use; `NULL` takes the setting `n_threads` ([r8setting()]), the option
+#'   `r8.n_threads` or the built-in count. A result is the same for any number
+#'   of threads.
 #' @param verbosity Integer [0, Inf): 0 writes no message and signals none, and 1
 #'   the message of the calls of typed functions whose body is R code
 #'   (`calls_in_host`) and of the changes that typed functions make to the
@@ -2396,9 +2416,9 @@ summary_table <- function(x, by, first, columns, units, names, types = NULL) {
 #'   table, a [calc()] whose [each()] selects the columns mapped.
 #' @param by Optional Character: The key columns of a table, by name.
 #' @param n_threads Optional Integer [1, Inf): The threads that the work in Rust may
-#'   use; `NULL` takes `getOption("r8.n_threads")`, whose default is half the logical
-#'   cores, at most 2 where `R CMD check` limits the cores, and at most
-#'   `OMP_THREAD_LIMIT`. A result is the same for any number of threads. A typed function
+#'   use; `NULL` takes the setting `n_threads` ([r8setting()]), the option
+#'   `r8.n_threads` or the built-in count. A result is the same for any number
+#'   of threads. A typed function
 #'   with its body in R runs on R's thread.
 #'
 #' @param args Optional named list: The constant arguments of every call of a typed
@@ -2466,8 +2486,9 @@ declare_map <- function(ns) {
         type_integer(min = 1L),
         default = NULL,
         description = paste(
-          "The threads that the work in Rust may use; `NULL` takes",
-          "`getOption(\"r8.n_threads\")`, whose default is half the logical cores."
+          "The threads that the work in Rust may use; `NULL` takes the setting",
+          "`n_threads` (`r8setting()`), the option `r8.n_threads` or the",
+          "built-in count."
         )
       ),
       verbosity = arg(
@@ -3449,9 +3470,9 @@ r8clean_names <- function(
 #' @param by Character: The columns, the first foremost, by name.
 #' @param descending Optional Character: The columns of `by` that descend.
 #' @param n_threads Optional Integer [1, Inf): The threads that the work in Rust may
-#'   use; `NULL` takes `getOption("r8.n_threads")`, whose default is half the logical
-#'   cores, at most 2 where `R CMD check` limits the cores, and at most
-#'   `OMP_THREAD_LIMIT`. A result is the same for any number of threads.
+#'   use; `NULL` takes the setting `n_threads` ([r8setting()]), the option
+#'   `r8.n_threads` or the built-in count. A result is the same for any number
+#'   of threads.
 #'
 #' @return A value of the type of `x`.
 #'
@@ -3544,7 +3565,8 @@ table_columns_arg <- function(
 #'
 #' @param x A value of a table.
 #' @param unit,description Optional named character: The units, UCUM codes by
-#'   convention, and the descriptions, by the names of columns; `NA` removes one.
+#'   convention, and the descriptions, by the names of columns; `NA` removes one,
+#'   and `NULL` changes none.
 #' @param of Optional named character: The column whose original texts each column
 #'   holds, by the names of columns; `NA` removes one.
 #'

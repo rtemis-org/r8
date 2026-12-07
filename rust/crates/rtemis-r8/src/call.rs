@@ -490,22 +490,19 @@ fn admitted_list(admitted: &[QualifiedName]) -> String {
         .join(", ")
 }
 
-/// The violations of the rules of `def` by the arguments `given`, with the
-/// defaults in JSON form of omitted arguments; a rule that reads an omitted
-/// argument whose default the function decides or is written in a host's
-/// language goes to `unchecked`.
-fn rule_problems(
-    def: &FunctionDef,
+/// The record that the rules of a call read: each argument in `given`, and
+/// the constant default in JSON form, filled by `fill_defaults()`, of each
+/// omitted argument that has one; with the names of the omitted arguments
+/// whose default the function decides or is written in a host's language,
+/// which the record does not hold.
+pub(crate) fn rule_record<'a>(
+    params: &'a [ParamDef],
     given: &[(String, Tree)],
     lookup: &dyn TypeLookup,
-    cache: &mut RuleCache,
-    errors: &mut Vec<ValueError>,
-    unchecked: &mut Vec<ValueError>,
-) {
-    let scope: Vec<FieldDef> = def.rule_scope();
+) -> (Tree, Vec<&'a str>) {
     let mut decided = Vec::new();
-    let mut values: Vec<(Box<str>, Tree)> = Vec::with_capacity(def.params.len());
-    for p in &def.params {
+    let mut values: Vec<(Box<str>, Tree)> = Vec::with_capacity(params.len());
+    for p in params {
         if let Some((_, v)) = given.iter().find(|(k, _)| k == p.name()) {
             values.push((p.name().into(), v.clone()));
             continue;
@@ -522,7 +519,75 @@ fn rule_problems(
             }
         }
     }
-    let record = Tree::Object(values.into_boxed_slice());
+    (Tree::Object(values.into_boxed_slice()), decided)
+}
+
+/// The problems of the rules `rules` over the parameters `params` of a
+/// function or a method, declared at `path`, that read only parameters
+/// with a constant default and that those defaults violate, so that every
+/// call that omits the arguments fails (`default_violates_rule`, at
+/// `{path}/rules/{i}`). The record of the defaults is that of a call that
+/// gives no argument ([`rule_record`]). A rule that reads a required
+/// parameter, or one whose default the function decides or is written in a
+/// host's language, is checked at each call alone, since a parameter that
+/// the record does not hold is absent and `is_na()` of it is true. A rule
+/// that does not compile is the problem of the declaration's other checks.
+/// spec: R8/class-system#declaration-checks
+pub fn check_param_defaults(
+    params: &[ParamDef],
+    rules: &[crate::ir::RuleDef],
+    path: &str,
+    lookup: &dyn TypeLookup,
+) -> Vec<crate::ir::DeclError> {
+    if rules.is_empty() {
+        return Vec::new();
+    }
+    let constant = |p: &ParamDef| matches!(p, ParamDef::Full(q) if q.default.is_some());
+    let unset: Vec<&str> = params
+        .iter()
+        .filter(|p| !constant(p))
+        .map(ParamDef::name)
+        .collect();
+    let (record, _) = rule_record(params, &[], lookup);
+    let scope = crate::ir::params_scope(params);
+    crate::ir::rules_over_defaults(rules, &scope, &record, &unset, lookup)
+        .into_iter()
+        .map(|v| {
+            let names: Vec<String> = v.read.iter().map(|n| format!("`{n}`")).collect();
+            let names = crate::problem::series(&names, "and");
+            let consequence = if v.read.is_empty() {
+                "so every call fails".to_string()
+            } else {
+                let defaults = if v.read.len() == 1 {
+                    "a default that satisfies"
+                } else {
+                    "defaults that satisfy"
+                };
+                format!("so a call that omits {names} fails; give {names} {defaults} the rule")
+            };
+            crate::ir::DeclError {
+                code: "default_violates_rule",
+                path: format!("{path}/rules/{}", v.index),
+                message: format!("{}, {consequence}", v.sentence),
+            }
+        })
+        .collect()
+}
+
+/// The violations of the rules of `def` by the arguments `given`, with the
+/// defaults in JSON form of omitted arguments; a rule that reads an omitted
+/// argument whose default the function decides or is written in a host's
+/// language goes to `unchecked`.
+fn rule_problems(
+    def: &FunctionDef,
+    given: &[(String, Tree)],
+    lookup: &dyn TypeLookup,
+    cache: &mut RuleCache,
+    errors: &mut Vec<ValueError>,
+    unchecked: &mut Vec<ValueError>,
+) {
+    let scope: Vec<FieldDef> = def.rule_scope();
+    let (record, decided) = rule_record(&def.params, given, lookup);
     let view = JsonOf::of(TreeRef::new(&record));
     for (ri, r) in def.rules.iter().enumerate() {
         let Some(rule) = cache.compiled(r, &scope, lookup) else {

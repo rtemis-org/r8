@@ -501,6 +501,63 @@
       }
     },
     {
+      "id": "factor-missing-codes",
+      "description": "A factor of `missing: true`, of stated or open levels, admits a missing code, written `null`.",
+      "op": "decode",
+      "type": "ns::T",
+      "input": {
+        "fm": [
+          "a",
+          null,
+          "b"
+        ],
+        "fdm": {
+          "levels": [
+            "x"
+          ],
+          "codes": [
+            1,
+            null
+          ]
+        }
+      },
+      "expect": {
+        "valid": true
+      }
+    },
+    {
+      "id": "factor-missing-code-refused",
+      "description": "A factor without `missing` refuses a missing code, of stated or open levels.",
+      "op": "decode",
+      "type": "ns::T",
+      "input": {
+        "fl": [
+          "a",
+          null
+        ],
+        "fd": {
+          "levels": [
+            "x"
+          ],
+          "codes": [
+            null
+          ]
+        }
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "missing_value",
+            "path": "/fd/codes/0"
+          },
+          {
+            "code": "missing_value",
+            "path": "/fl/1"
+          }
+        ]
+      }
+    },
+    {
       "description": "Column-major data, NA as null, dimnames per dimension.",
       "expect": {
         "valid": true
@@ -1907,6 +1964,32 @@
               "inner": {
                 "kind": "dyn",
                 "trait": "ns::Plain"
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "fm",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "factor",
+                "levels": [
+                  "a",
+                  "b"
+                ],
+                "missing": true
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "fdm",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "factor_open",
+                "missing": true
               }
             },
             "description": ""

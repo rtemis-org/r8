@@ -231,9 +231,25 @@ fn sample_types() -> Vec<FieldType> {
         FieldType::Factor {
             levels: Box::new(["lo".into(), "hi".into()]),
             ordered: true,
+            missing: false,
         },
-        FieldType::FactorOpen { ordered: false },
-        FieldType::FactorOpen { ordered: true },
+        FieldType::Factor {
+            levels: Box::new(["lo".into(), "hi".into()]),
+            ordered: false,
+            missing: true,
+        },
+        FieldType::FactorOpen {
+            ordered: false,
+            missing: false,
+        },
+        FieldType::FactorOpen {
+            ordered: true,
+            missing: false,
+        },
+        FieldType::FactorOpen {
+            ordered: true,
+            missing: true,
+        },
         FieldType::Matrix {
             element: Box::new(FieldType::Double(DoubleType::default())),
             nrow: Some(2),

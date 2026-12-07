@@ -56,9 +56,10 @@ pub struct ValueError {
     pub problem: Option<crate::problem::Problem>,
     /// The value found: bounded in size, and withheld for a `sensitive` field.
     pub found: Option<crate::rules::Shown>,
-    /// The nearest allowed name or value; for `missing_value` at an argument
-    /// of a document of a call, the suggestion to omit the argument
-    /// (`call::read_call()`).
+    /// The nearest allowed name or value; for `missing_value`, an action:
+    /// at an argument of a document of a call, to omit the argument
+    /// (`call::read_call()`), and at a missing code of a factor value, the
+    /// type's member `missing`.
     pub suggestion: Option<String>,
     /// The kind of the value that a constraint of a scalar type holds, as the
     /// noun phrase of what a message expects (`an integer`, `a number`, `a
@@ -293,6 +294,10 @@ pub fn diagnosis(r: &RuleDef, mut d: crate::rules::Diagnosis) -> Box<crate::rule
     d.when = r.when.clone();
     Box::new(d)
 }
+
+/// The suggestion of a missing code in a factor value whose type admits
+/// none: the member `missing` of the factor types.
+const MISSING_CODE_HINT: &str = "admit a missing code with `missing = TRUE` in the factor type";
 
 /// The range of `type_integer()`: `i32::MIN` is R's `NA_integer_`.
 const INT_MIN: i64 = -2_147_483_647;
@@ -1272,7 +1277,7 @@ impl<'l> Validator<'l, '_> {
             },
             FieldType::Factor { .. } | FieldType::FactorOpen { .. } => {
                 let (levels, ordered) = ft.factor_parts().unwrap_or((None, false));
-                self.factor(levels, ordered, false, v, path);
+                self.factor(levels, ordered, ft.factor_missing(), false, v, path);
             }
             FieldType::Matrix {
                 element,
@@ -2157,12 +2162,16 @@ impl<'l> Validator<'l, '_> {
 
     /// A factor. With declared levels, a cell's path is its index; with
     /// levels from the data, its index under `codes`. `cells_optional` admits
-    /// a missing cell, as in an `option()` table column.
+    /// a missing code, as an `option()` table column and a factor type of
+    /// `missing = TRUE` do. `column` marks the cells of a table column, whose
+    /// missing cell a column type admits by `option()`; a missing code of a
+    /// factor value carries the suggestion of `missing = TRUE`.
     fn factor<'a, A: Access<'a>>(
         &mut self,
         declared: Option<&[Box<str>]>,
         ordered: bool,
         cells_optional: bool,
+        column: bool,
         v: A,
         path: &P,
     ) -> Option<usize> {
@@ -2278,7 +2287,14 @@ impl<'l> Validator<'l, '_> {
                         // is a missing value, as of every kind, at the cell:
                         // its index, or its code's index under `codes`, which
                         // a host's message names as its row.
-                        MISSING_CODE => self.missing(&P::Idx(cell_base, i)),
+                        MISSING_CODE if column => self.missing(&P::Idx(cell_base, i)),
+                        MISSING_CODE => self.report(
+                            "missing_value",
+                            &P::Idx(cell_base, i),
+                            Problem::Present,
+                            None,
+                            Some(MISSING_CODE_HINT.to_string()),
+                        ),
                         0 if reported => {}
                         c if (c as u32).wrapping_sub(1) < k as u32 => {
                             if !all_known && !known[c as usize - 1] {
@@ -2757,7 +2773,10 @@ impl<'l> Validator<'l, '_> {
                     Ok(crate::metadata::ColumnKind::Factor { ordered }) => {
                         let before = self.count;
                         let open = FieldType::Option {
-                            inner: Box::new(FieldType::FactorOpen { ordered }),
+                            inner: Box::new(FieldType::FactorOpen {
+                                ordered,
+                                missing: false,
+                            }),
                         };
                         self.cells(&open, false, *x, n, &P::Col(path, k));
                         if self.count == before {
@@ -2942,7 +2961,7 @@ impl<'l> Validator<'l, '_> {
             return false;
         }
         let len = if let Some((levels, ordered)) = inner.factor_parts() {
-            match self.factor(levels, ordered, optional, cells, p) {
+            match self.factor(levels, ordered, optional, true, cells, p) {
                 Some(len) if len as u64 == n => return true,
                 Some(len) => len,
                 None => return false,
@@ -3346,7 +3365,9 @@ fn implied_by_vector<'a, A: Access<'a>>(st: &FieldType, cells: A) -> bool {
     };
     match inner {
         FieldType::FactorOpen { .. } | FieldType::PosixctOpen { .. } => true,
-        FieldType::Factor { levels, ordered } => cells.factor(None, *ordered).is_ok_and(|f| {
+        FieldType::Factor {
+            levels, ordered, ..
+        } => cells.factor(None, *ordered).is_ok_and(|f| {
             f.levels.len() == levels.len()
                 && f.levels
                     .iter()

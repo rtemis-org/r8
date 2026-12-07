@@ -2134,6 +2134,13 @@ fn relation_record(key: &str, f: &Facts) -> Result<Option<rtemis_r8::diagnostic:
                 code: f.named("cause_code").ok().flatten(),
                 headline: text.lines().next().unwrap_or_default().to_string(),
             });
+            // The cause's first suggestion, such as the member of a
+            // parameter's type that admits a missing code, which its
+            // headline leaves out.
+            if let Some(hint) = f.named("cause_hint").ok().flatten() {
+                d.suggestions
+                    .push(rtemis_r8::diagnostic::Suggestion::words(hint));
+            }
             return Ok(Some(d));
         }
     };

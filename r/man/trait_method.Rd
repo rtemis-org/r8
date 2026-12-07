@@ -37,7 +37,9 @@ the first dispatched argument. An impl may declare a type that fits it
 argument's type and declares none.}
 
 \item{rules}{List of \code{\link[=rule]{rule()}}: The rules over the typed parameters, which
-every call satisfies once each argument satisfies its type.}
+every call satisfies once each argument satisfies its type. A rule that
+reads only parameters with constant defaults is checked against those
+defaults at the declaration of the trait (\code{default_violates_rule}).}
 }
 \value{
 An \code{r8_trait_method}.

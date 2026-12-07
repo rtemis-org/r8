@@ -640,6 +640,10 @@
             "ordered": {
               "type": "boolean",
               "description": "An ordered factor."
+            },
+            "missing": {
+              "type": "boolean",
+              "description": "The codes may be missing, R's `NA` in a factor, as\n`type_factor(levels, missing = TRUE)` declares; a type of struct\nfields, typed arguments, and items of `type_vec()`. A factor\ncolumn with missing cells is `option()` of a factor type, and a\ncolumn type refuses this member (`column_factor_missing`)."
             }
           },
           "required": [
@@ -659,6 +663,10 @@
             "ordered": {
               "type": "boolean",
               "description": "An ordered factor."
+            },
+            "missing": {
+              "type": "boolean",
+              "description": "The codes may be missing, as for `type_factor()`:\n`type_factor_open(missing = TRUE)`."
             }
           },
           "required": [

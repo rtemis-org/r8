@@ -29,7 +29,7 @@
 #' @param sensitive Logical: Mask the value in printing, events, errors, and
 #'   differences.
 #' @param unit Optional Character: A unit code, by convention UCUM, such as
-#'   `"mg"`.
+#'   `"mg"`; `NULL` for no unit.
 #' @param compute Optional `r8_calc`: For a field of type `type_option()`, its
 #'   value as an expression over the other fields, a [calc()], which
 #'   `r8resolve()` fills.
@@ -119,7 +119,7 @@ calc_call <- function(e, env, arg) {
 #' @param sensitive Logical: Mask the values in printing, events, errors,
 #'   and differences.
 #' @param unit Optional Character: A unit code, by convention UCUM, such as
-#'   `"mg"`.
+#'   `"mg"`; `NULL` for no unit.
 #' @param unique Logical: The column's values are distinct.
 #' @param required Logical: Every table holds the column.
 #' @param extensions Optional named list: Namespaced extensions, which R8
@@ -673,7 +673,9 @@ copied_parts <- function(x, kind, no_rules, no_open, name) {
 #' @param description Character: What the type is.
 #' @param version Integer: The type's version, from 1.
 #' @param rules List of [rule()]: The rules over the fields, such as
-#'   `list(rule(lo <= hi))`. A child's rules add to the rules it inherits.
+#'   `list(rule(lo <= hi))`. A child's rules add to the rules it inherits. A
+#'   rule that reads no required field is checked against the fields' defaults
+#'   at the declaration (`default_violates_rule`).
 #' @param extends Optional R8 struct type: The parent. The child holds the
 #'   parent's fields, then its own `fields`, and the parent's rules, then its
 #'   own `rules`; its values belong to the parent's class, and impls of the

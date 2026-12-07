@@ -500,9 +500,13 @@ impl Comparison<'_> {
             (T::Integer(w), T::Integer(i)) => (w != i).then_some(TypeChange::Constraint),
             (T::Double(w), T::Double(i)) => (w != i).then_some(TypeChange::Constraint),
             (T::Character(w), T::Character(i)) => (w != i).then_some(TypeChange::Constraint),
+            // A missing code admitted or refused: another constraint on the
+            // same codes.
             (w, i) if w.is_factor() && i.is_factor() => {
                 let ((wl, wo), (il, io)) = (w.factor_parts()?, i.factor_parts()?);
-                factors(wl, il, wo == io)
+                factors(wl, il, wo == io).or_else(|| {
+                    (w.factor_missing() != i.factor_missing()).then_some(TypeChange::Constraint)
+                })
             }
             // A zone stated, unset, or open: another zone is another
             // constraint on the same instants.
@@ -669,6 +673,27 @@ mod tests {
                 Effect::Form,
                 "`extra` was added as a column that a value may lack".to_string()
             )
+        );
+    }
+
+    #[test]
+    fn missing_codes_admitted_by_a_factor_field_are_a_constraint() {
+        let q = QualifiedName::parse("files::Arm").unwrap();
+        let arm = |missing: &str| {
+            let doc = format!(
+                r#"{{"$ir": 1, "namespace": "files", "types": [{{"kind": "struct", "name": "Arm", "description": "", "version": 1, "fields": [{{"name": "a", "type": {{"kind": "factor_open"{missing}}}, "description": ""}}]}}]}}"#
+            );
+            crate::rules::DocumentSet::from(vec![crate::ir::IrDocument::from_json(&doc).unwrap()])
+        };
+        let c = changes(&q, &arm(""), &arm(r#", "missing": true"#));
+        assert_eq!(
+            c,
+            [change(
+                "constraint_changed",
+                "files::Arm",
+                "`a` was factor of any levels, and is factor of any levels, codes may be missing",
+                Effect::Form
+            )]
         );
     }
 

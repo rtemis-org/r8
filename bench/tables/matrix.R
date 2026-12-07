@@ -238,7 +238,7 @@ tables_meta <- function(lib, label, started, ended, args) {
       "con <- DBI::dbConnect(duckdb::duckdb());",
       "n <- DBI::dbGetQuery(con, \"SELECT current_setting('threads') AS t\")$t;",
       "DBI::dbDisconnect(con, shutdown = TRUE); n } else NA;",
-      "cat(R8:::r8_default_threads(), data.table::getDTthreads(), duck)"
+      "cat(R8:::r8_builtin_threads(), data.table::getDTthreads(), duck)"
     ))),
     stdout = TRUE,
     env = paste0("R_LIBS=", paste(c(lib, .libPaths()), collapse = .Platform$path.sep))

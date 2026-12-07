@@ -10,7 +10,7 @@ type_civil_datetime()
 An \code{r8_field_type}.
 }
 \description{
-A calendar date and a time of day without a zone, the same reading in every
+One calendar date and time of day without a zone, the same reading in every
 zone, such as the time printed on a form or a clock reading in a file
 without an offset. R holds it in R8's class \code{r8_civil_datetime}
 (\code{\link[=r8as_civil]{r8as_civil()}}), a double of whole microseconds from the civil reading

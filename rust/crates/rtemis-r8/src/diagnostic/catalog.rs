@@ -62,8 +62,8 @@ impl Entry {
 
 use Kind::{
     Argument, Called, CodecMissing, Compiled, Conversion, Cost, Declaration, Dispatch, File,
-    Internal, Operation, OtherDeclaration, OtherDeclarationDispatch, Panic, Result, Rules, Stale,
-    Type, Value,
+    Internal, Operation, OtherDeclaration, OtherDeclarationDispatch, Panic, Result, Rules, Setting,
+    Stale, Type, Value,
 };
 
 const fn error(code: &'static str, kind: Kind) -> Entry {
@@ -440,6 +440,7 @@ pub static ENTRIES: &[Entry] = &[
     record("rules_dropped_repeated", Rules, Severity::Info),
     record("calls_in_host", Cost, Severity::Info),
     record("calls_in_host_repeated", Cost, Severity::Info),
+    record("setting_value", Setting, Severity::Info),
     record("updated", OtherDeclaration, Severity::Info),
 ];
 

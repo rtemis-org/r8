@@ -180,13 +180,19 @@ pub fn field_type(ty: &FieldType) -> Option<Value> {
             "R8::posixct_open"
         }
         FieldType::CivilDatetime => "R8::civil_datetime",
-        FieldType::Factor { levels, ordered } => {
+        FieldType::Factor {
+            levels,
+            ordered,
+            missing,
+        } => {
             a.push(("levels", levels.iter().map(|l| Value::from(&**l)).collect()));
             flag(&mut a, "ordered", *ordered);
+            flag(&mut a, "missing", *missing);
             "R8::factor"
         }
-        FieldType::FactorOpen { ordered } => {
+        FieldType::FactorOpen { ordered, missing } => {
             flag(&mut a, "ordered", *ordered);
+            flag(&mut a, "missing", *missing);
             "R8::factor_open"
         }
         FieldType::Vec {

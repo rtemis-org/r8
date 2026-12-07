@@ -92,35 +92,9 @@ fn r8_set_math(library: &str) -> Result<()> {
     Ok(())
 }
 
-/// The threads of a table function by default: half of the logical cores, at
-/// most 2 where `R CMD check` limits the cores (`_R_CHECK_LIMIT_CORES_`), and
-/// at most `OMP_THREAD_LIMIT`.
-/// @return Integer: The threads.
-/// @keywords internal
-/// @noRd
-#[extendr]
-fn r8_default_threads() -> i32 {
-    // The cores, read once: the query is a system call.
-    static CORES: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
-    let cores = *CORES.get_or_init(|| std::thread::available_parallelism().map_or(1, |n| n.get()));
-    let mut n = (cores / 2).max(1);
-    let limited = std::env::var("_R_CHECK_LIMIT_CORES_")
-        .is_ok_and(|v| !v.is_empty() && !v.eq_ignore_ascii_case("false"));
-    if limited {
-        n = n.min(2);
-    }
-    if let Some(max) = std::env::var("OMP_THREAD_LIMIT")
-        .ok()
-        .and_then(|v| v.trim().parse::<usize>().ok())
-        .filter(|&m| m >= 1)
-    {
-        n = n.min(max);
-    }
-    i32::try_from(n).unwrap_or(1)
-}
-
-/// The threads of a call: `n`, the argument; the option `r8.n_threads` for
-/// `NULL`; and those of `r8_default_threads()` where both are `NULL`. It first
+/// The threads of a call: `n`, the argument; the setting `n_threads` for
+/// `NULL`, from the option `r8.n_threads` and then the built-in count
+/// (`rtemis_r8::settings`), as `r8_setting()` reads it. It first
 /// sets the library of R8's expressions from the option `r8.math`, `"platform"`
 /// where it is unset, as `r8_set_math()` does.
 /// @param n Optional Numeric: The threads.
@@ -151,7 +125,7 @@ fn r8_threads(n: Robj) -> Result<i32> {
         v = crate::rview::option(crate::rview::sym_r8_n_threads());
     }
     if is_null(v) {
-        return Ok(r8_default_threads());
+        return Ok(i32::try_from(rtemis_r8::settings::builtin_threads()).unwrap_or(i32::MAX));
     }
     // R's is.numeric() is false for these classes.
     let classed = ["factor", "Date", "POSIXt", "difftime"]
@@ -3629,9 +3603,9 @@ fn bound(xs: &List) -> Result<Robj> {
             .map(|c| &c.ty)
             .or_else(|| first.meta.stored(i))?;
         match ty {
-            FieldType::FactorOpen { ordered } => Some(*ordered),
+            FieldType::FactorOpen { ordered, .. } => Some(*ordered),
             FieldType::Option { inner } => match inner.as_ref() {
-                FieldType::FactorOpen { ordered } => Some(*ordered),
+                FieldType::FactorOpen { ordered, .. } => Some(*ordered),
                 _ => None,
             },
             _ => None,
@@ -5140,7 +5114,6 @@ extendr_module! {
     fn r8_table_sort;
     fn r8_table_bind;
     fn r8_table_calc;
-    fn r8_default_threads;
     fn r8_threads;
     fn r8_set_math;
     fn r8_table_plan;

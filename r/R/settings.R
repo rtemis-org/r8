@@ -1,0 +1,198 @@
+# settings.R
+# ::R8::
+# 2026- EDG rtemis.org
+
+# R8's settings: the values that R8's functions take where an argument whose
+# default the function decides is `NULL`. The core holds the list of settings
+# and R's sources of each, in order (rtemis_r8::settings); the binding reads
+# the sources (src/rust/src/settings.rs).
+# spec: R8/class-system#settings
+
+# %% r8setting ----
+#' R8's settings
+#'
+#' A function of R8 whose argument `n_threads`, `table_style`, `html_style`,
+#' `theme`, or `output_type` is `NULL`, as where the call omits it, takes the
+#' value of the setting of that name at that call. R8 reads each setting from
+#' its sources in order, and the first source that holds a value gives it:
+#'
+#' - `n_threads`, the threads that the work of a function in Rust uses: the
+#'   option `r8.n_threads`; then the built-in count, half the logical cores, at
+#'   least 1, at most 2 where the environment variable `_R_CHECK_LIMIT_CORES_`
+#'   is set, as `R CMD check` sets it, and at most `OMP_THREAD_LIMIT`.
+#' - `table_style`, the style of a printed table, `"box"`, a box of light lines
+#'   around the grid, or `"grid"`, the grid without lines: the option
+#'   `r8.table_style`; then `"box"`.
+#' - `html_style`, the style of HTML output, `"inline"`, a `style` attribute on
+#'   each span, or `"classes"`, a class on each span for the stylesheet of
+#'   [r8css()]: the option `r8.html_style`; then `"inline"`.
+#' - `theme`, the styles of the roles of text, a theme of [r8theme()]: the
+#'   theme of the running `print()`; the option `r8.theme`; then R8's theme.
+#' - `output_type`, the output type of printed text, `"plain"`, `"ansi"`,
+#'   `"html"`, or `"markdown"`: the output type of the running `print()`, which
+#'   a `Print` impl that writes with `cat()` reads; the option `r8.output_type`;
+#'   the environment variable `R8_OUTPUT_TYPE`; then the session: `"plain"`
+#'   where `NO_COLOR` is set or knitr runs, `"ansi"` in Positron, in RStudio
+#'   with console color, and where standard output is a terminal, other than in
+#'   R.app and Rgui, and `"plain"` otherwise.
+#'
+#' A value of an option or of the environment variable that is not of the
+#' setting's type is refused at the call that reads it.
+#'
+#' `r8setting(key)` returns the value that a call takes at that moment, and says
+#' where it comes from in a message of the class `r8_setting`: the value, its
+#' source, the sources in order, and that a function of R8 reads the setting at
+#' each call. `r8setting()` returns a table of every setting.
+#'
+#' @param key Optional character: The key of a setting, `"n_threads"`,
+#'   `"table_style"`, `"html_style"`, `"theme"`, or `"output_type"`; `NULL` for
+#'   the table of every setting.
+#' @param verbosity Integer [0, Inf): 0 writes no message, and 1 the message of
+#'   the value of `key` and its sources.
+#'
+#' @return With `key`, the setting's value: an integer for `n_threads`, an
+#'   `r8_theme` object for `theme`, and a string for the others. Without, a
+#'   value of the table type `R8::Settings`, one row for each setting: `key`;
+#'   `type`, the notation of the declared type of its value; `value`, the value
+#'   as the message writes it; `source`, the source of the value; and `rule`,
+#'   the sources in order.
+#'
+#' @author EDG
+#' @export
+#'
+#' @examples
+#' r8setting("n_threads")
+#' op <- options(r8.table_style = "grid")
+#' r8setting("table_style")
+#' options(op)
+#' r8setting()
+r8setting <- function(key = NULL, verbosity = 1L) {
+  verbosity <- verbosity_of(verbosity)
+  if (is.null(key)) {
+    return(settings_table())
+  }
+  key <- argument_value(key, "key", "setting")
+  res <- setting_of(key)
+  if (verbosity >= 1L) {
+    text <- r8_setting_text(key, res[["value"]], res[["source"]])
+    message(r8_condition(text[["message"]]))
+  }
+  if (identical(key, "theme")) {
+    return(res[["value"]] %||% r8theme())
+  }
+  res[["value"]]
+} # /R8::r8setting
+
+
+# %% setting_of ----
+#' The value of one of R8's settings that a call takes at that moment
+#'
+#' The binding reads R's sources of the setting in the order of the core's list
+#' (`r8_setting()`); a source whose value is not of the setting's type is
+#' refused (`refuse_source()`).
+#'
+#' @param key Character: The setting's key.
+#'
+#' @return List: `value`, the value, `NULL` for R8's theme; and `source`, the
+#'   position of its source among R's sources, from 1.
+#'
+#' @keywords internal
+#' @noRd
+setting_of <- function(key) {
+  facts <- if (identical(key, "output_type")) {
+    output_facts()
+  } else {
+    list(running = .r8_print[[key]])
+  }
+  refuse_source(r8_setting(key, facts))
+} # /R8::setting_of
+
+
+# %% refuse_source ----
+#' Refuse a source of a setting whose value is not of the setting's type
+#'
+#' @param res List: What the binding gives (`r8_setting()`,
+#'   `r8_determine_output()`).
+#'
+#' @return `res`, where it holds no `refused`; otherwise signals
+#'   `value_problems_option`, or, for a theme, the refusal of an object that is
+#'   no theme.
+#'
+#' @keywords internal
+#' @noRd
+refuse_source <- function(res) {
+  refused <- res[["refused"]]
+  if (is.null(refused)) {
+    return(res)
+  }
+  if (is.null(refused[["argument"]])) {
+    refuse_argument(refused[["name"]], refused[["value"]], "theme")
+  }
+  option_value(refused[["name"]], refused[["argument"]], refused[["value"]])
+} # /R8::refuse_source
+
+
+# %% settings_table ----
+#' The table of R8's settings
+#'
+#' @return A value of `R8::Settings`, one row for each setting.
+#'
+#' @keywords internal
+#' @noRd
+settings_table <- function() {
+  keys <- r8_setting_keys()
+  rows <- lapply(keys, function(k) {
+    res <- setting_of(k)
+    r8_setting_text(k, res[["value"]], res[["source"]])
+  })
+  col <- function(name) vapply(rows, `[[`, "", name)
+  settings_type(
+    key = keys,
+    type = col("type"),
+    value = col("value"),
+    source = col("source"),
+    rule = col("rule")
+  )
+} # /R8::settings_table
+
+
+# %% declare_settings ----
+#' Declare R8's table type of its settings
+#'
+#' `R8::Settings`, the type of the value that [r8setting()] gives without a
+#' key.
+#'
+#' @return `NULL`, invisibly.
+#'
+#' @keywords internal
+#' @noRd
+declare_settings <- function() {
+  assign(
+    "settings_type",
+    new_table_type(
+      "Settings",
+      columns = list(
+        key = column(type_character(), description = "The setting's key."),
+        type = column(
+          type_character(),
+          description = "The notation of the declared type of its value."
+        ),
+        value = column(
+          type_character(),
+          description = "The value that a call takes when the table is made."
+        ),
+        source = column(
+          type_character(),
+          description = "The source of the value."
+        ),
+        rule = column(
+          type_character(),
+          description = "The sources, in the order R8 reads them."
+        )
+      ),
+      description = "R8's settings, one row for each."
+    ),
+    envir = topenv()
+  )
+  invisible(NULL)
+} # /R8::declare_settings

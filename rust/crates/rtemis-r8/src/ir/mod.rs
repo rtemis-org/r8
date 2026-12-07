@@ -21,8 +21,9 @@ mod types;
 pub use check::ambiguity_error;
 pub use check::{
     DeclError, check_column_type, check_document, check_document_records, check_function,
-    check_trait, check_type, is_column_type, report, rule_set,
+    check_trait, check_type, is_column_type, is_missing_factor, report, rule_set, trait_defaults,
 };
+pub(crate) use decl::params_scope;
 pub use decl::{
     BaseElement, BaseShape, ClassSystem, Column, ColumnDef, EnumDef, FieldDef, FunctionDef,
     HostDefault, ImplDef, ImplMethod, MethodDef, Migration, MigrationStep, NullArgument, Param,
@@ -32,6 +33,7 @@ pub use decl::{
 pub use document::{IR_VERSION, IrDocument, ReadError, TypeDef};
 pub use fit::fits;
 pub use logic::{Logic, Operator};
+pub(crate) use lower::rules_over_defaults;
 pub use lower::{InheritedChange, check_default_cycles, check_defaults, check_extends, extend};
 pub use number::{EXACT_DOUBLE, Number};
 pub use tags::check_tags;

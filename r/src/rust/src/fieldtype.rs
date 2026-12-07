@@ -468,15 +468,19 @@ fn r8_ft_character(pattern: Robj, values: Robj) -> Robj {
 /// `type_factor()`: `levels` required, a factor's levels being part of its
 /// type; `NULL` is refused with `factor_levels_missing`, which names
 /// `type_factor_open()` and `type_character()`, and levels that are none or
-/// repeat one fail the argument's type (`levels`).
-/// spec: R8/class-system#ir-document
+/// repeat one fail the argument's type (`levels`). With `missing`, the codes
+/// may be missing. spec: R8/class-system#ir-document
 /// @keywords internal
 /// @noRd
 #[extendr]
-fn r8_ft_factor(levels: Robj, ordered: Robj) -> Robj {
+fn r8_ft_factor(levels: Robj, ordered: Robj, missing: Robj) -> Robj {
     let built = (|| {
         let l = strings(unsafe { levels.get() }, "levels")?.ok_or(BuildError::LevelsMissing)?;
-        build::factor(l, flag(unsafe { ordered.get() }, "ordered")?)
+        build::factor(
+            l,
+            flag(unsafe { ordered.get() }, "ordered")?,
+            flag(unsafe { missing.get() }, "missing")?,
+        )
     })();
     built.map_or_else(
         |e| {
@@ -493,6 +497,11 @@ fn r8_ft_factor(levels: Robj, ordered: Robj) -> Robj {
                         key: "flag",
                         value: &ordered,
                     },
+                    Arg {
+                        name: "missing",
+                        key: "flag",
+                        value: &missing,
+                    },
                 ],
                 e,
             )
@@ -501,25 +510,38 @@ fn r8_ft_factor(levels: Robj, ordered: Robj) -> Robj {
     )
 }
 
-/// `type_factor_open()`: a factor whose levels each value carries.
-/// spec: R8/class-system#ir-document
+/// `type_factor_open()`: a factor whose levels each value carries; with
+/// `missing`, the codes may be missing. spec: R8/class-system#ir-document
 /// @keywords internal
 /// @noRd
 #[extendr]
-fn r8_ft_factor_open(ordered: Robj) -> Robj {
-    flag(unsafe { ordered.get() }, "ordered").map_or_else(
+fn r8_ft_factor_open(ordered: Robj, missing: Robj) -> Robj {
+    let built = (|| {
+        Ok::<_, BuildError>(build::factor_open(
+            flag(unsafe { ordered.get() }, "ordered")?,
+            flag(unsafe { missing.get() }, "missing")?,
+        ))
+    })();
+    built.map_or_else(
         |e| {
             refused(
                 "R8::type_factor_open",
-                &[Arg {
-                    name: "ordered",
-                    key: "flag",
-                    value: &ordered,
-                }],
+                &[
+                    Arg {
+                        name: "ordered",
+                        key: "flag",
+                        value: &ordered,
+                    },
+                    Arg {
+                        name: "missing",
+                        key: "flag",
+                        value: &missing,
+                    },
+                ],
                 e,
             )
         },
-        |o| field_type_list(&build::factor_open(o)),
+        |t| field_type_list(&t),
     )
 }
 

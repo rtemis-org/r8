@@ -121,8 +121,10 @@ fn r8_message_line(timestamp: &str, text: &str, caller: &str) -> String {
 /// function takes the kind of object that the key `expected` names
 /// (`rtemis_r8::diagnostic::facts::Takes`): its code is `not_<expected>`, its
 /// Received describes `x`, and its suggestions give what the function takes
-/// from what `x` is. The record's `function` comes from the call
-/// (`r8_raise()`).
+/// from what `x` is: for a factor type of `missing = TRUE` refused as a
+/// column type, `type_option()` of the factor type
+/// (`rtemis_r8::diagnostic::facts::column_type_suggestion()`). The record's
+/// `function` comes from the call (`r8_raise()`).
 ///
 /// @param arg Character: The argument.
 /// @param x The argument's value.
@@ -141,9 +143,16 @@ fn r8_argument_refused(arg: &str, x: Robj, expected: &str) -> Result<List> {
         takes,
         received: crate::diagnostic::received_of(unsafe { x.get() }),
     };
-    Ok(crate::diagnostic::record_r(
-        &f.record(&rtemis_r8::problem::RSyntax),
-    ))
+    let mut d = f.record(&rtemis_r8::problem::RSyntax);
+    // A field type refused as a column type: the column type of the same
+    // values, where one spelling states it.
+    if matches!(takes, Takes::ColumnType)
+        && let Ok(t) = crate::fieldtype::field_type(unsafe { x.get() })
+        && let Some(s) = rtemis_r8::diagnostic::facts::column_type_suggestion(&t)
+    {
+        d.suggestions.push(s);
+    }
+    Ok(crate::diagnostic::record_r(&d))
 }
 
 /// The qualified names of the functions `names` of the R8 namespace

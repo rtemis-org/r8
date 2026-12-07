@@ -77,7 +77,8 @@ pub(super) fn over_rows<T: Send>(
     })
 }
 
-/// The numbers of a column, `NaN` or `i32::MIN` missing.
+/// The numbers of a column: R's missing double or `i32::MIN` missing, and
+/// another `NaN` a value.
 #[derive(Clone, Copy)]
 pub(super) enum Cells<'a> {
     Doubles(&'a [f64]),
@@ -85,13 +86,13 @@ pub(super) enum Cells<'a> {
 }
 
 impl Cells<'_> {
-    /// The number of row `r`, `NaN` where it is missing.
+    /// The number of row `r`, R's missing double where it is missing.
     #[inline]
     pub(super) fn at(self, r: usize) -> f64 {
         match self {
             Cells::Doubles(x) => x[r],
             Cells::Integers(x) => match x[r] {
-                i32::MIN => f64::NAN,
+                i32::MIN => super::rows::NA_NUMBER,
                 v => f64::from(v),
             },
         }
@@ -105,6 +106,9 @@ pub(super) struct Part {
     pub count: Vec<u64>,
     /// A group with a missing cell, which `skip` leaves out.
     pub missing: Vec<bool>,
+    /// A group with a `NaN` other than R's missing double, which `skip`
+    /// leaves out.
+    pub nan: Vec<bool>,
 }
 
 impl Part {
@@ -130,6 +134,7 @@ impl Part {
             },
             count: vec![0; g],
             missing: vec![false; g],
+            nan: vec![false; g],
         }
     }
 
@@ -145,6 +150,9 @@ impl Part {
             *a += b;
         }
         for (a, b) in self.missing.iter_mut().zip(&other.missing) {
+            *a |= b;
+        }
+        for (a, b) in self.nan.iter_mut().zip(&other.nan) {
             *a |= b;
         }
     }
@@ -190,7 +198,11 @@ pub(super) fn column_states(
                 let v = x.at(r);
                 if v.is_nan() {
                     if !skip {
-                        part.missing[k] = true;
+                        if crate::access::is_na_real(v) {
+                            part.missing[k] = true;
+                        } else {
+                            part.nan[k] = true;
+                        }
                     }
                     continue;
                 }
@@ -216,6 +228,7 @@ pub(super) fn column_states(
             one.sums[0].merge(&out.sums[k]);
             one.count[0] += out.count[k];
             one.missing[0] |= out.missing[k];
+            one.nan[0] |= out.nan[k];
         }
         out = one;
     }

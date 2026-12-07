@@ -159,6 +159,45 @@
             "description": ""
           }
         ]
+      },
+      {
+        "kind": "table",
+        "name": "Rates",
+        "description": "",
+        "version": 1,
+        "columns": [
+          {
+            "name": "g",
+            "type": {
+              "kind": "character"
+            },
+            "description": ""
+          },
+          {
+            "name": "x",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "double",
+                "infinite": true,
+                "nan": true
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "y",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "double",
+                "infinite": true,
+                "nan": true
+              }
+            },
+            "description": ""
+          }
+        ]
       }
     ],
     "functions": [
@@ -7272,7 +7311,7 @@
     },
     {
       "id": "element-wise-words",
-      "description": "`log10`, `log2`, `log1p`, `sign`, `trunc`, `is_finite`, and `coalesce` of each row: a missing cell and `NaN` are not finite, and `coalesce` takes the next operand where one is missing or `NaN`.",
+      "description": "`log10`, `log2`, `log1p`, `sign`, `trunc`, `is_finite`, and `coalesce` of each row: `log10` of `NaN` is `NaN`, a missing cell and `NaN` are not finite, and `coalesce` takes the next operand where one is missing or `NaN`.",
       "op": "calc",
       "type": "ns::Readings",
       "input": {
@@ -7389,7 +7428,7 @@
               2.0,
               null,
               3.0,
-              null
+              "NaN"
             ]
           },
           "v_log2": {
@@ -7794,6 +7833,503 @@
             "kind": "integer",
             "cells": [
               3
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "nan-of-operations",
+      "description": "An operation on numbers is missing where an operand is missing, in either order, and `NaN` where an operand is `NaN` and none is missing, or where it has no real value, as `Inf - Inf`; an operation at the top of an expression and one inside it agree, and an aggregate over every row without a missing cell and with a `NaN` is `NaN` in each row.",
+      "op": "calc",
+      "type": "ns::Rates",
+      "input": {
+        "$length": 6,
+        "g": [
+          "a",
+          "a",
+          "b",
+          "b",
+          "c",
+          "c"
+        ],
+        "x": [
+          "NaN",
+          1.0,
+          null,
+          "NaN",
+          2.0,
+          3.0
+        ],
+        "y": [
+          1.0,
+          "Infinity",
+          "NaN",
+          3.0,
+          "Infinity",
+          4.0
+        ]
+      },
+      "options": {
+        "entries": [
+          {
+            "name": "plus",
+            "expr": {
+              "+": [
+                {
+                  "var": "x"
+                },
+                1
+              ]
+            }
+          },
+          {
+            "name": "nested",
+            "expr": {
+              "*": [
+                {
+                  "+": [
+                    {
+                      "var": "x"
+                    },
+                    1
+                  ]
+                },
+                2
+              ]
+            }
+          },
+          {
+            "name": "undefined",
+            "expr": {
+              "-": [
+                {
+                  "var": "y"
+                },
+                {
+                  "var": "y"
+                }
+              ]
+            }
+          },
+          {
+            "name": "product",
+            "expr": {
+              "*": [
+                {
+                  "var": "x"
+                },
+                {
+                  "var": "y"
+                }
+              ]
+            }
+          },
+          {
+            "name": "xy",
+            "expr": {
+              "+": [
+                {
+                  "var": "x"
+                },
+                {
+                  "var": "y"
+                }
+              ]
+            }
+          },
+          {
+            "name": "yx",
+            "expr": {
+              "+": [
+                {
+                  "var": "y"
+                },
+                {
+                  "var": "x"
+                }
+              ]
+            }
+          },
+          {
+            "name": "greatest_y",
+            "expr": {
+              "max": [
+                {
+                  "var": "y"
+                }
+              ]
+            }
+          },
+          {
+            "name": "root",
+            "expr": {
+              "sqrt": {
+                "abs": {
+                  "var": "x"
+                }
+              }
+            }
+          }
+        ]
+      },
+      "expect": {
+        "columns": {
+          "plus": {
+            "kind": "double",
+            "cells": [
+              "NaN",
+              2.0,
+              null,
+              "NaN",
+              3.0,
+              4.0
+            ]
+          },
+          "nested": {
+            "kind": "double",
+            "cells": [
+              "NaN",
+              4.0,
+              null,
+              "NaN",
+              6.0,
+              8.0
+            ]
+          },
+          "undefined": {
+            "kind": "double",
+            "cells": [
+              0.0,
+              "NaN",
+              "NaN",
+              0.0,
+              "NaN",
+              0.0
+            ]
+          },
+          "product": {
+            "kind": "double",
+            "cells": [
+              "NaN",
+              "Infinity",
+              null,
+              "NaN",
+              "Infinity",
+              12.0
+            ]
+          },
+          "xy": {
+            "kind": "double",
+            "cells": [
+              "NaN",
+              "Infinity",
+              null,
+              "NaN",
+              "Infinity",
+              7.0
+            ]
+          },
+          "yx": {
+            "kind": "double",
+            "cells": [
+              "NaN",
+              "Infinity",
+              null,
+              "NaN",
+              "Infinity",
+              7.0
+            ]
+          },
+          "greatest_y": {
+            "kind": "double",
+            "cells": [
+              "NaN",
+              "NaN",
+              "NaN",
+              "NaN",
+              "NaN",
+              "NaN"
+            ]
+          },
+          "root": {
+            "kind": "double",
+            "cells": [
+              "NaN",
+              1.0,
+              null,
+              "NaN",
+              1.4142135623730951,
+              1.7320508075688772
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "nan-of-aggregates",
+      "description": "An aggregate without `na_rm` is missing where a cell of the group is missing, and `NaN` where none is and one is `NaN`; `first` and `last` give their cell, `NaN` included; `na_rm` leaves out both.",
+      "op": "summarize",
+      "type": "ns::Rates",
+      "input": {
+        "$length": 6,
+        "g": [
+          "a",
+          "a",
+          "b",
+          "b",
+          "c",
+          "c"
+        ],
+        "x": [
+          "NaN",
+          1.0,
+          null,
+          "NaN",
+          2.0,
+          3.0
+        ],
+        "y": [
+          1.0,
+          "Infinity",
+          "NaN",
+          3.0,
+          "Infinity",
+          4.0
+        ]
+      },
+      "options": {
+        "by": [
+          "g"
+        ],
+        "entries": [
+          {
+            "name": "sum",
+            "expr": {
+              "sum": {
+                "var": "x"
+              }
+            }
+          },
+          {
+            "name": "mean",
+            "expr": {
+              "mean": {
+                "var": "x"
+              }
+            }
+          },
+          {
+            "name": "min",
+            "expr": {
+              "min": {
+                "var": "x"
+              }
+            }
+          },
+          {
+            "name": "max",
+            "expr": {
+              "max": {
+                "var": "x"
+              }
+            }
+          },
+          {
+            "name": "sd",
+            "expr": {
+              "sd": {
+                "var": "x"
+              }
+            }
+          },
+          {
+            "name": "var",
+            "expr": {
+              "variance": {
+                "var": "x"
+              }
+            }
+          },
+          {
+            "name": "median",
+            "expr": {
+              "median": {
+                "var": "x"
+              }
+            }
+          },
+          {
+            "name": "q50",
+            "expr": {
+              "quantile": [
+                {
+                  "var": "x"
+                },
+                0.5
+              ]
+            }
+          },
+          {
+            "name": "first",
+            "expr": {
+              "first": {
+                "var": "x"
+              }
+            }
+          },
+          {
+            "name": "last",
+            "expr": {
+              "last": {
+                "var": "x"
+              }
+            }
+          },
+          {
+            "name": "sum_y",
+            "expr": {
+              "sum": {
+                "*": [
+                  {
+                    "var": "y"
+                  },
+                  1
+                ]
+              }
+            }
+          },
+          {
+            "name": "sum_present",
+            "expr": {
+              "sum": {
+                "na_rm": {
+                  "var": "x"
+                }
+              }
+            }
+          },
+          {
+            "name": "mean_present",
+            "expr": {
+              "mean": {
+                "na_rm": {
+                  "var": "x"
+                }
+              }
+            }
+          }
+        ]
+      },
+      "expect": {
+        "first": [
+          0,
+          2,
+          4
+        ],
+        "columns": {
+          "sum": {
+            "kind": "double",
+            "cells": [
+              "NaN",
+              null,
+              5.0
+            ]
+          },
+          "mean": {
+            "kind": "double",
+            "cells": [
+              "NaN",
+              null,
+              2.5
+            ]
+          },
+          "min": {
+            "kind": "double",
+            "cells": [
+              "NaN",
+              null,
+              2.0
+            ]
+          },
+          "max": {
+            "kind": "double",
+            "cells": [
+              "NaN",
+              null,
+              3.0
+            ]
+          },
+          "sd": {
+            "kind": "double",
+            "cells": [
+              "NaN",
+              null,
+              0.7071067811865476
+            ]
+          },
+          "var": {
+            "kind": "double",
+            "cells": [
+              "NaN",
+              null,
+              0.5
+            ]
+          },
+          "median": {
+            "kind": "double",
+            "cells": [
+              "NaN",
+              null,
+              2.5
+            ]
+          },
+          "q50": {
+            "kind": "double",
+            "cells": [
+              "NaN",
+              null,
+              2.5
+            ]
+          },
+          "first": {
+            "kind": "double",
+            "cells": [
+              "NaN",
+              null,
+              2.0
+            ]
+          },
+          "last": {
+            "kind": "double",
+            "cells": [
+              1.0,
+              "NaN",
+              3.0
+            ]
+          },
+          "sum_y": {
+            "kind": "double",
+            "cells": [
+              "Infinity",
+              "NaN",
+              "Infinity"
+            ]
+          },
+          "sum_present": {
+            "kind": "double",
+            "cells": [
+              1.0,
+              0.0,
+              5.0
+            ]
+          },
+          "mean_present": {
+            "kind": "double",
+            "cells": [
+              1.0,
+              null,
+              2.5
             ]
           }
         }

@@ -92,7 +92,8 @@ pub struct CalcRFunction {
 /// base type, `type_option()` of it where the column admits a missing cell, a
 /// double with the infinities and `NaN` that the column admits, and a
 /// date-time in the column's zone; a factor column gives `type_factor_open()`
-/// of its order, which takes the cells as one factor. The column's bounds, set
+/// of its order, which takes the cells as one factor, with `missing = TRUE`
+/// where the column admits a missing cell. The column's bounds, set
 /// of values, and pattern are left out, so that the parameter takes the cells
 /// of any column of the base type. `None` for a type that is no column type.
 pub fn cells_type(column: &FieldType) -> Option<FieldType> {
@@ -131,8 +132,13 @@ pub fn cells_type(column: &FieldType) -> Option<FieldType> {
             round_to_microsecond: false,
         }),
         FieldType::CivilDatetime => vec(FieldType::CivilDatetime),
-        FieldType::Factor { ordered, .. } | FieldType::FactorOpen { ordered } => {
-            option(FieldType::FactorOpen { ordered: *ordered })
+        // A factor column's cells are one factor, whose codes are missing
+        // where the column's cells are.
+        FieldType::Factor { ordered, .. } | FieldType::FactorOpen { ordered, .. } => {
+            FieldType::FactorOpen {
+                ordered: *ordered,
+                missing: optional,
+            }
         }
         _ => return None,
     })
@@ -265,6 +271,7 @@ mod tests {
                 raven(FieldType::Factor {
                     levels: vec!["a".into(), "b".into()].into(),
                     ordered: false,
+                    missing: false,
                 }),
             ),
         ]
@@ -365,7 +372,7 @@ mod tests {
         };
         assert_eq!(
             Diagnostic::condition(&f, &RSyntax).suggestions[0].text(&RSyntax),
-            "top <- new_function(\"top\", function(f = arg(type_option(type_factor_open())), k = arg(type_integer(), default = 1L)) {\n    names(sort(table(f), decreasing = TRUE))[k]\n}, return_type = type_option(type_double(infinite = TRUE, nan = TRUE))) declares it as a typed function; check its return type"
+            "top <- new_function(\"top\", function(f = arg(type_factor_open(missing = TRUE)), k = arg(type_integer(), default = 1L)) {\n    names(sort(table(f), decreasing = TRUE))[k]\n}, return_type = type_option(type_double(infinite = TRUE, nan = TRUE))) declares it as a typed function; check its return type"
         );
     }
 
@@ -427,8 +434,16 @@ mod tests {
                 FieldType::Factor {
                     levels: vec!["lo".into(), "hi".into()].into(),
                     ordered: true,
+                    missing: false,
                 },
                 "type_factor(levels = c(\"lo\", \"hi\"), ordered = TRUE)",
+            ),
+            (
+                FieldType::FactorOpen {
+                    ordered: false,
+                    missing: true,
+                },
+                "type_factor_open(missing = TRUE)",
             ),
             (
                 FieldType::Vec {

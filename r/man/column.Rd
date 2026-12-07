@@ -27,7 +27,7 @@ column(
 and differences.}
 
 \item{unit}{Optional Character: A unit code, by convention UCUM, such as
-\code{"mg"}.}
+\code{"mg"}; \code{NULL} for no unit.}
 
 \item{unique}{Logical: The column's values are distinct.}
 

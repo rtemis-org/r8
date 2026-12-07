@@ -99,7 +99,8 @@ new_civil <- function(micros) {
 #'
 #' @param x Character, `POSIXct`, or `r8_civil_datetime`: The values.
 #' @param zone Optional Character: A name of the IANA time zone database, such
-#'   as `"America/New_York"`, for a `POSIXct`.
+#'   as `"America/New_York"`, for a `POSIXct`; `NULL` for the zone of each
+#'   instant.
 #'
 #' @return An `r8_civil_datetime`.
 #'

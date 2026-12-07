@@ -36,9 +36,9 @@
 #'   `list(adult = rule(age >= 18))`.
 #' @param limit Integer: The problems listed for each rule.
 #' @param n_threads Optional Integer [1, Inf): The threads that the work in Rust may
-#'   use; `NULL` takes `getOption("r8.n_threads")`, whose default is half the logical
-#'   cores, at most 2 where `R CMD check` limits the cores, and at most
-#'   `OMP_THREAD_LIMIT`. A result is the same for any number of threads.
+#'   use; `NULL` takes the setting `n_threads` ([r8setting()]), the option
+#'   `r8.n_threads` or the built-in count. A result is the same for any number
+#'   of threads.
 #'
 #' @return A value of the struct `R8::Report`, with the fields `type`, the type that the
 #'   table was held against or `NULL`, `rows`, `rules`, and `problems`.

@@ -12,7 +12,7 @@
 #' `type_vec()` of logical, integer, double, character, date, date-time, or
 #' civil date-time values, a factor, a matrix, an array, a sparse matrix, and each column of a
 #' table enter through the digest of their cells, taken in blocks of 65,536
-#' cells on the threads of `getOption("r8.n_threads")`; the hash is the same
+#' cells on the threads of the setting `n_threads` ([r8setting()]); the hash is the same
 #' for any number of threads. A table's column types and own rules enter the
 #' hash, and so do the order and the units of the extra columns of a value of
 #' a named table type. A host-only field's value stays out of the hash; its

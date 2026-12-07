@@ -462,7 +462,14 @@ fn call_value(s: SEXP) -> std::result::Result<CallValue, String> {
             };
         }
         Ok(match sexptype(s) {
-            SEXPTYPE::REALSXP | SEXPTYPE::INTSXP => real(s).map_or(V::Missing, V::Number),
+            // A `NaN` other than R's missing double is a number, which a
+            // return type that admits `NaN` gives to the table.
+            // spec: R8/raven#summaries
+            SEXPTYPE::REALSXP => match extendr_ffi::REAL_ELT(s, 0) {
+                x if rtemis_r8::access::is_na_real(x) => V::Missing,
+                x => V::Number(x),
+            },
+            SEXPTYPE::INTSXP => real(s).map_or(V::Missing, V::Number),
             SEXPTYPE::LGLSXP => match extendr_ffi::LOGICAL_ELT(s, 0) {
                 b if b == extendr_ffi::R_NaInt => V::Missing,
                 b => V::Logical(b != 0),

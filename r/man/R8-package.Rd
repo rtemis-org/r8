@@ -14,6 +14,16 @@ with other host languages.
 \code{\link[=r8runtime_version]{r8runtime_version()}}.
 }
 
+\section{Types}{
+
+Each of R8's types describes one value: \code{\link[=type_double]{type_double()}} is one double, a
+double vector of length 1 in R, and \code{type_vec(type_double())} declares a
+vector of doubles (\code{\link[=type_vec]{type_vec()}}). A factor, a matrix, a table, and a map are
+each one value of their type, and a column's type is the type of one cell.
+\code{\link[=type_option]{type_option()}} admits a missing value: R's typed \code{NA} for one value of a
+scalar type, such as \code{NA_real_}, and \code{NULL} for any other type.
+}
+
 \section{Names}{
 
 A function that a declaration is written with takes no prefix:
@@ -24,6 +34,12 @@ its first word, with underscores between the later words: \code{\link[=r8filter]
 \code{\link[=r8hash]{r8hash()}}, \code{\link[=r8to_json]{r8to_json()}}, \code{\link[=r8register]{r8register()}}. S3 classes, condition classes,
 and value attributes take the prefix \code{r8_}; \code{R8_} prefixes the environment
 variable \code{R8_OUTPUT_TYPE}.
+}
+
+\section{Settings}{
+
+\code{\link[=r8setting]{r8setting()}}: the values that R8's functions take where an argument such as
+\code{n_threads} or \code{output_type} is \code{NULL}, and the sources of each.
 }
 
 \section{Conditions}{

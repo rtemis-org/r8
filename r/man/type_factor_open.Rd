@@ -4,10 +4,12 @@
 \alias{type_factor_open}
 \title{Factor field type of open levels}
 \usage{
-type_factor_open(ordered = FALSE)
+type_factor_open(ordered = FALSE, missing = FALSE)
 }
 \arguments{
 \item{ordered}{Logical: An ordered factor.}
+
+\item{missing}{Logical: If TRUE, admit \code{NA} among the factor's codes.}
 }
 \value{
 An \code{r8_field_type}.
@@ -24,8 +26,14 @@ codes of each table are mapped to the combined levels. \code{rbind()} refuses an
 ordered column whose levels differ, and names both sets of levels. In a
 dispatched position, \code{type_factor_open()} names the class \code{factor}.
 }
+\details{
+\code{missing = TRUE} admits \code{NA} among the codes, as for \code{\link[=type_factor]{type_factor()}}: a
+parameter of \code{type_factor_open(missing = TRUE)} takes the cells of any
+factor column with missing cells.
+}
 \examples{
 type_factor_open()
+type_factor_open(missing = TRUE)
 op <- options(r8.namespace = "demo")
 Ranges <- new_table_type("Ranges", columns = list(
   seqnames = type_factor_open(),

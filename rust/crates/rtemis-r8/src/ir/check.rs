@@ -1039,7 +1039,16 @@ impl Checker<'_> {
         self.fields(&fields, &format!("{path}/columns"), FieldsAt::Column);
         self.rules(rules, &fields, true, &format!("{path}/rules"));
         for (i, c) in columns.iter().enumerate() {
-            if !is_column_type(&c.ty) {
+            if is_missing_factor(&c.ty) {
+                self.report(
+                    "column_factor_missing",
+                    &format!("{path}/columns/{i}/type"),
+                    format!(
+                        "column `{}` of a table admits a missing cell with `type_option()` of the factor type, without `missing = TRUE`",
+                        c.name
+                    ),
+                );
+            } else if !is_column_type(&c.ty) {
                 self.report(
                     "table_column",
                     &format!("{path}/columns/{i}/type"),
@@ -1372,13 +1381,25 @@ pub fn is_nominal(t: &FieldType) -> bool {
 }
 
 /// `true` for the types a table column holds: a scalar base type, a factor
-/// (`type_factor()` of stated levels or `type_factor_open()`), or
-/// `option()` of one. A column of `type_factor_open()` holds, in each value,
-/// the levels of that value's vector, and a bind combines them.
+/// (`type_factor()` of stated levels or `type_factor_open()`) without
+/// `missing`, or `option()` of one. A column of `type_factor_open()` holds,
+/// in each value, the levels of that value's vector, and a bind combines
+/// them. A factor column with missing cells is `option()` of a factor type,
+/// the one spelling of a column type ([`is_missing_factor`]).
 /// spec: R8/class-system#declaration-checks
 pub fn is_column_type(ty: &FieldType) -> bool {
-    let column = |t: &FieldType| t.is_scalar() || t.is_factor();
+    let column = |t: &FieldType| t.is_scalar() || (t.is_factor() && !t.factor_missing());
     column(ty) || matches!(ty, FieldType::Option { inner, .. } if column(inner))
+}
+
+/// `true` for a factor type of `missing = TRUE`, or `option()` of one: as a
+/// column type, `option()` of the factor type without the member
+/// (`column_factor_missing`). spec: R8/class-system#declaration-checks
+pub fn is_missing_factor(ty: &FieldType) -> bool {
+    match ty {
+        FieldType::Option { inner } => inner.factor_missing(),
+        t => t.factor_missing(),
+    }
 }
 
 /// The problems of a column type that a table's metadata stores
@@ -1387,6 +1408,13 @@ pub fn is_column_type(ty: &FieldType) -> bool {
 /// one and each distinct, and a zone's name; each path relative to the type.
 /// spec: R8/class-system#table-metadata
 pub fn check_column_type(ty: &FieldType) -> Vec<DeclError> {
+    if is_missing_factor(ty) {
+        return vec![DeclError {
+            code: "column_factor_missing",
+            path: String::new(),
+            message: "a factor column admits a missing cell with `type_option()` of the factor type, without `missing = TRUE`".to_string(),
+        }];
+    }
     if !is_column_type(ty) {
         return vec![DeclError {
             code: "column_type",
@@ -1707,6 +1735,28 @@ fn check_whole(doc: &IrDocument, defaults: bool) -> Vec<DeclError> {
     for i in 0..doc.functions.len() {
         c.function_def(i);
     }
+    // The rules over constant defaults of each function and trait method
+    // that passes its other checks.
+    if let Some(lookup) = &c.defaults {
+        let mut found = Vec::new();
+        for (i, f) in doc.functions.iter().enumerate() {
+            let path = format!("/functions/{i}");
+            if !has_errors_at(&c.errors, &path) {
+                found.extend(crate::call::check_param_defaults(
+                    &f.params, &f.rules, &path, lookup,
+                ));
+            }
+        }
+        for (i, t) in doc.traits.iter().enumerate() {
+            found.extend(trait_defaults(
+                t,
+                &format!("/traits/{i}"),
+                &c.errors,
+                lookup,
+            ));
+        }
+        c.errors.extend(found);
+    }
     // The tag values of the traits the document declares.
     for t in &doc.traits {
         let q = QualifiedName {
@@ -1736,6 +1786,42 @@ fn check_whole(doc: &IrDocument, defaults: bool) -> Vec<DeclError> {
         ));
     }
     c.errors
+}
+
+/// Whether `errors` holds a problem at `path` or below it.
+fn has_errors_at(errors: &[DeclError], path: &str) -> bool {
+    let prefix = format!("{path}/");
+    errors
+        .iter()
+        .any(|e| e.path == path || e.path.starts_with(&prefix))
+}
+
+/// The problems of the rules over constant defaults of the methods of `t`,
+/// declared at `path` (`call::check_param_defaults()`), where `errors`
+/// holds no problem of the trait. A method of an impl takes its trait's
+/// defaults (`method_default`), so the trait's check covers each impl.
+/// spec: R8/class-system#declaration-checks
+pub fn trait_defaults(
+    t: &TraitDef,
+    path: &str,
+    errors: &[DeclError],
+    lookup: &dyn crate::rules::TypeLookup,
+) -> Vec<DeclError> {
+    if has_errors_at(errors, path) {
+        return Vec::new();
+    }
+    t.methods
+        .iter()
+        .enumerate()
+        .flat_map(|(j, m)| {
+            crate::call::check_param_defaults(
+                &m.params,
+                &m.rules,
+                &format!("{path}/methods/{j}"),
+                lookup,
+            )
+        })
+        .collect()
 }
 
 /// The problem of an ambiguous pair of impls, at the path of the first.

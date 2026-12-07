@@ -37,6 +37,7 @@ fn factor(levels: &[&str], ordered: bool) -> FieldType {
     FieldType::Factor {
         levels: levels.iter().map(|&l| l.into()).collect(),
         ordered,
+        missing: false,
     }
 }
 

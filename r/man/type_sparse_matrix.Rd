@@ -9,9 +9,9 @@ type_sparse_matrix(type = type_double(), nrow = NULL, ncol = NULL)
 \arguments{
 \item{type}{An \code{r8_field_type}: \code{type_double()} or \code{type_logical()}.}
 
-\item{nrow}{Optional Integer: The number of rows.}
+\item{nrow}{Optional Integer: The number of rows; \code{NULL} for any number.}
 
-\item{ncol}{Optional Integer: The number of columns.}
+\item{ncol}{Optional Integer: The number of columns; \code{NULL} for any number.}
 }
 \value{
 An \code{r8_field_type}.

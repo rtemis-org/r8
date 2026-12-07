@@ -157,8 +157,10 @@ impl Writer<'_> {
                 "type": "string",
                 "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{6}$"
             }),
-            FieldType::Factor { levels, .. } => self.factor(Some(levels), false),
-            FieldType::FactorOpen { .. } => self.factor(None, false),
+            FieldType::Factor {
+                levels, missing, ..
+            } => self.factor(Some(levels), *missing),
+            FieldType::FactorOpen { missing, .. } => self.factor(None, *missing),
             FieldType::Matrix {
                 element,
                 nrow,

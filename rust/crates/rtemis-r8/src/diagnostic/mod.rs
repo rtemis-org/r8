@@ -121,6 +121,9 @@ pub enum Kind {
     /// A cost that a call meets, such as the calls of a body in the host's
     /// language.
     Cost,
+    /// The value of one of R8's settings and its source
+    /// ([`crate::settings`]).
+    Setting,
 }
 
 impl Kind {
@@ -147,11 +150,12 @@ impl Kind {
             Kind::Conversion => "conversion",
             Kind::Rules => "rules",
             Kind::Cost => "cost",
+            Kind::Setting => "setting",
         }
     }
 
     /// Every kind, in the order of this enum.
-    pub const ALL: [Kind; 20] = [
+    pub const ALL: [Kind; 21] = [
         Kind::Declaration,
         Kind::Argument,
         Kind::Value,
@@ -172,6 +176,7 @@ impl Kind {
         Kind::Conversion,
         Kind::Rules,
         Kind::Cost,
+        Kind::Setting,
     ];
 
     /// The kind of the name `name` ([`Kind::name`]).
@@ -184,9 +189,10 @@ impl Kind {
     /// class, then the class of the kind it refines, such as `r8_result_error`
     /// before `r8_type_error`. A conversion's class, `r8_conversion`, is shared
     /// by every message of a change that R8 makes, and `r8_rules` by every
-    /// message of the rules that an operation's result keeps or leaves, and
-    /// `r8_cost` by every message of a cost that a call meets, so that a
-    /// handler selects each alone.
+    /// message of the rules that an operation's result keeps or leaves,
+    /// `r8_cost` by every message of a cost that a call meets, and
+    /// `r8_setting` by the message of a setting's value, so that a handler
+    /// selects each alone.
     pub fn classes(self, severity: Severity) -> &'static [&'static str] {
         match (self, severity) {
             (Kind::Declaration, Severity::Warning) => &["r8_declaration_warning"],
@@ -194,6 +200,7 @@ impl Kind {
             (Kind::Conversion, _) => &["r8_conversion"],
             (Kind::Rules, _) => &["r8_rules"],
             (Kind::Cost, _) => &["r8_cost"],
+            (Kind::Setting, _) => &["r8_setting"],
             (_, Severity::Warning | Severity::Info) => &[],
             (Kind::Declaration, Severity::Error) => &["r8_declaration_error"],
             (Kind::Argument, _) => &["r8_argument_error", "r8_value_error"],

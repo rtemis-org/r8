@@ -313,6 +313,110 @@ test_that("a constant default is checked against its type at the declaration", {
   expect_true(ir[[4L]][["decided_default"]])
 })
 
+test_that("a rule over constant defaults is checked at the declaration", {
+  refused <- function(expr, at) {
+    e <- expect_error(
+      declare_in("par5", expr),
+      class = "r8_error_declaration_failed"
+    )
+    expect_match(
+      conditionMessage(e),
+      paste0("[default_violates_rule at ", at, "]"),
+      fixed = TRUE
+    )
+  }
+  refused(
+    new_function(
+      "f1",
+      function(x = arg(type_vec(type_double())), n = arg(type_integer(), 0L)) {
+        head(x, n)
+      },
+      rules = list(rule(n > 0))
+    ),
+    "/rules/0"
+  )
+  # A generic's rule over its defaults, which every method takes.
+  refused(
+    generic(
+      "f2",
+      params(x, lo = arg(type_double(), 1), hi = arg(type_double(), 0)),
+      rules = list(rule(lo <= hi))
+    ),
+    "/methods/0/rules/0"
+  )
+  # The missing value of an atomic option is a constant default.
+  refused(
+    new_function(
+      "f3",
+      function(seed = arg(type_option(type_integer()), NA)) seed,
+      rules = list(rule(!is.na(seed)))
+    ),
+    "/rules/0"
+  )
+  # A struct with a required field: its rule over the other fields.
+  refused(
+    new_struct(
+      "S1",
+      fields = list(
+        x = field(type_double()),
+        lo = field(type_double(), 1),
+        hi = field(type_double(), 0)
+      ),
+      rules = list(rule(x >= lo), rule(lo <= hi))
+    ),
+    "/rules/1"
+  )
+  # A rule that reads a required parameter, or a default that the function
+  # decides, is checked at each call; a rule that holds over the defaults
+  # passes the declaration.
+  f <- declare_in("par5", {
+    new_function(
+      "f4",
+      function(
+        x = arg(type_integer()),
+        n = arg(type_integer(), 0L),
+        k = arg(type_integer(), NULL, description = "The value of `x`."),
+        seed = arg(type_option(type_integer()), NA)
+      ) {
+        x
+      },
+      rules = list(rule(x > n), rule(k > 0), rule(is.na(seed) | seed > 0))
+    )
+  })
+  expect_identical(f(3L), 3L)
+  expect_error(f(0L), class = "r8_error_value_problems_argument")
+})
+
+scenario(
+  "F37",
+  "a default that violates the function's own rule is refused at the declaration",
+  situation = "A package author declares `n_trees = arg(type_integer(), 0L)` with `rule(n_trees > 0)`, meaning to change the default later, and installs the package.",
+  risk = "The package installs and loads, and every call of a user that omits `n_trees` fails with an error about an argument the user did not give.",
+  result = "The declaration is refused with an error that names the rule, the default's value, and the parameter whose default to change; a rule that reads a required parameter, or a default that the function decides, is checked at each call.",
+  code = {
+    e <- expect_error(
+      declare_in("par5", {
+        new_function(
+          "fit",
+          function(
+            x = arg(type_vec(type_double())),
+            n_trees = arg(type_integer(), 0L)
+          ) {
+            length(x)
+          },
+          rules = list(rule(n_trees > 0))
+        )
+      }),
+      class = "r8_error_declaration_failed"
+    )
+    expect_match(
+      conditionMessage(e),
+      "the defaults violate rule 0 at n_trees = 0, so a call that omits `n_trees` fails; give `n_trees` a default that satisfies the rule",
+      fixed = TRUE
+    )
+  }
+)
+
 test_that("arg() outside a declaration is R's own default or missing argument", {
   f <- function(
     x = arg(type_double()),
