@@ -116,6 +116,7 @@ test_that("each exported function's refusal names its function and the user's ca
     r8to_json = quote(r8to_json(mean)),
     r8to_json_schema = quote(r8to_json_schema(1)),
     r8to_raven = quote(r8to_raven(1)),
+    r8unpivot = quote(r8unpivot(1, "a")),
     r8upcast = quote(r8upcast(p, p)),
     r8update = quote(r8update(1)),
     r8validate = quote(r8validate(1)),

@@ -19,9 +19,10 @@ use extendr_ffi::{
 use rtemis_r8::diagnostic::Diagnostic;
 use rtemis_r8::ir::TypeDef;
 use rtemis_r8::plan::Status;
+use rtemis_r8::plan::trace::{finish, stamp, stamp_core};
 use rtemis_r8::problem::RSyntax;
 use rtemis_r8::rules::TypeLookup;
-use rtemis_r8::table::join::plan::{failed_plan, finish, stamp, stamp_core};
+use rtemis_r8::table::join::plan::failed_plan;
 use rtemis_r8::table::join::{
     How, Join, JoinChanges, JoinRefusal, Joined, MustMatch, NONE, PlanCall, Relationship, Source,
 };
@@ -406,7 +407,7 @@ fn table_join(
         Ok(read) => read,
         Err(refused) => return Ok(refused),
     };
-    if let Some(start) = crate::bench::join_start() {
+    if let Some(start) = crate::bench::run_start() {
         return traced_join(x, y, &hx, &hy, &args, start);
     }
     let joined = match args.with_call(|call| {
@@ -446,7 +447,7 @@ fn traced_join(x: SEXP, y: SEXP, hx: &Held, hy: &Held, args: &Args, start: f64) 
             let value = join_value(hx, hy, args.how, joined);
             let gathered = crate::bench::clock() - start;
             stamp(&mut plan, "gather", core_end, gathered);
-            crate::bench::join_ran(plan, gathered);
+            crate::bench::ran(plan, gathered);
             value
         }
         Err(e) => {
@@ -457,7 +458,7 @@ fn traced_join(x: SEXP, y: SEXP, hx: &Held, hy: &Held, args: &Args, start: f64) 
             let mut plan = args.with_call(|call| failed_plan(call, "r", &traced.stamps, headline));
             let end = stamp_core(&mut plan, &traced.stamps, before);
             finish(&mut plan, Status::Failed, end);
-            crate::bench::join_failed(plan, end);
+            crate::bench::refused(plan, end);
             Ok(refusal(&d))
         }
     }

@@ -13,13 +13,11 @@
 //! [`super::explain()`] gives and the plan of a run of the same call and
 //! tables ([`super::traced()`]) are equal but for their statuses and times.
 //!
-//! A run records the end of each stage of the core through a [`Clock`]: the
-//! join of a call that no collector watches takes `()`, whose laps compile to
-//! nothing, and a traced run takes [`Stamps`].
+//! A run records the end of each stage of the core, by its kind, through a
+//! [`crate::plan::trace::Clock`]: `check`, `encode`, `match`, `verify`
+//! (whether or not the plan has the stage), and `pair`.
 //!
 //! spec: R8/joins#the-plan
-
-use std::time::Instant;
 
 use serde_json::json;
 
@@ -27,7 +25,8 @@ use super::{Join, Matched, MustMatch, Relationship};
 use crate::access::Access;
 use crate::canonical::{declaration_hash, text_hash};
 use crate::name::QualifiedName;
-use crate::plan::{Builder, FORMAT, Meta, Plan, Status};
+use crate::plan::trace::{Stamps, fail_core};
+use crate::plan::{Builder, FORMAT, Meta, Plan};
 use crate::rules::TypeLookup;
 use crate::rules::parallel::threads_for;
 
@@ -42,69 +41,6 @@ pub struct PlanCall<'a> {
     pub host: &'a str,
     /// The declarations of the tables' types, for the plan hash.
     pub lookup: &'a dyn TypeLookup,
-}
-
-/// The end of a stage of the core, in the order of the stages.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Lap {
-    /// The arguments checked, the end of `check`.
-    Checked,
-    /// The keys read and encoded, the end of `encode`.
-    Encoded,
-    /// The matches of the rows of `x` found and counted, the end of `match`.
-    Matched,
-    /// The checks of the matches passed, the end of `verify`; the end of
-    /// `match` where the call checks no match.
-    Verified,
-    /// The rows of the result found, the end of `pair`.
-    Paired,
-}
-
-/// Where a join records the end of each stage of the core.
-pub trait Clock {
-    /// Records the end of the stage `lap`.
-    fn lap(&mut self, lap: Lap);
-}
-
-/// The clock of a call that no collector watches, which records nothing.
-impl Clock for () {
-    #[inline(always)]
-    fn lap(&mut self, _: Lap) {}
-}
-
-/// The times of a traced run of the core: its entry, the end of each stage,
-/// and its exit.
-#[derive(Debug, Clone, Copy)]
-pub struct Stamps {
-    /// The core's entry.
-    pub entered: Instant,
-    /// The end of each stage, by [`Lap`]; `None` for a stage that did not
-    /// end.
-    pub laps: [Option<Instant>; 5],
-    /// The core's exit, with the result or the refusal.
-    pub left: Option<Instant>,
-}
-
-impl Stamps {
-    /// Stamps whose clock starts at the call of `now()`.
-    pub fn now() -> Stamps {
-        Stamps {
-            entered: Instant::now(),
-            laps: [None; 5],
-            left: None,
-        }
-    }
-
-    /// The end of the stage `lap`, where it ended.
-    pub fn at(&self, lap: Lap) -> Option<Instant> {
-        self.laps[lap as usize]
-    }
-}
-
-impl Clock for Stamps {
-    fn lap(&mut self, lap: Lap) {
-        self.laps[lap as usize] = Some(Instant::now());
-    }
 }
 
 /// Whether the call checks a match: a `relationship` other than
@@ -190,20 +126,11 @@ pub(super) fn plan_of(facts: &Facts, call: &Join<'_>, info: &PlanCall<'_>) -> Pl
 
 /// The plan of the join `call` that the core refused, by the stamps of its
 /// run: each stage of the core that ended `completed`, the first that did not
-/// `failed` with `message`, and the call `failed`. The plan states no fact of
-/// the data and no hash.
+/// `failed` with `message`, and the call `failed` ([`fail_core()`]). The plan
+/// states no fact of the data and no hash.
 pub fn failed_plan(call: &Join<'_>, host: &str, stamps: &Stamps, message: &str) -> Plan {
     let mut plan = stages(call, host, None, None);
-    plan.nodes[0].status = Status::Failed;
-    for (i, lap) in core_stages(&plan) {
-        if stamps.at(lap).is_some() {
-            plan.nodes[i].status = Status::Completed;
-        } else {
-            plan.nodes[i].status = Status::Failed;
-            plan.nodes[i].meta.message = Some(message.to_string());
-            break;
-        }
-    }
+    fail_core(&mut plan, stamps, message);
     plan
 }
 
@@ -303,83 +230,4 @@ fn stages(call: &Join<'_>, host: &str, facts: Option<&Facts>, hash: Option<Strin
     );
     b.stage("assemble", String::new(), host, &[gather], Meta::default());
     Plan { nodes: b.nodes }
-}
-
-/// The place among a join plan's nodes of its stage of kind `kind`, written
-/// without `r8.`.
-pub fn stage_of(plan: &Plan, kind: &str) -> Option<usize> {
-    plan.nodes
-        .iter()
-        .position(|n| n.kind.strip_prefix("r8.") == Some(kind))
-}
-
-/// The stages of a join plan that end at a lap of the core, in order, each
-/// with its place and its lap: `match` ends at [`Lap::Verified`] where the
-/// plan has no `verify`.
-fn core_stages(plan: &Plan) -> Vec<(usize, Lap)> {
-    let verify = stage_of(plan, "verify").is_some();
-    [
-        ("check", Lap::Checked),
-        ("encode", Lap::Encoded),
-        ("match", if verify { Lap::Matched } else { Lap::Verified }),
-        ("verify", Lap::Verified),
-        ("pair", Lap::Paired),
-    ]
-    .into_iter()
-    .filter_map(|(kind, lap)| stage_of(plan, kind).map(|i| (i, lap)))
-    .collect()
-}
-
-/// Records the work of the stage of kind `kind` from `start` to `end`,
-/// seconds from the call's start, and marks it `completed`.
-pub fn stamp(plan: &mut Plan, kind: &str, start: f64, end: f64) {
-    if let Some(i) = stage_of(plan, kind) {
-        let n = &mut plan.nodes[i];
-        n.t_start = Some(start);
-        n.t_end = Some(end);
-        n.meta.busy = Some(end - start);
-        n.status = Status::Completed;
-    }
-}
-
-/// Records the times of the stages of the core in `plan` from `stamps`, where
-/// `before` is the seconds from the call's start to the core's entry: `check`
-/// from the call's start, each other stage from the end of the one before, to
-/// its lap; a stage that failed ends at the core's exit. Gives the end of the
-/// last stage that ended.
-pub fn stamp_core(plan: &mut Plan, stamps: &Stamps, before: f64) -> f64 {
-    let at = |t: Instant| before + t.saturating_duration_since(stamps.entered).as_secs_f64();
-    let mut prev = 0.0;
-    for (i, lap) in core_stages(plan) {
-        let failed = plan.nodes[i].status == Status::Failed;
-        let end = match (stamps.at(lap), failed, stamps.left) {
-            (Some(t), _, _) => at(t),
-            (None, true, Some(t)) => at(t),
-            _ => break,
-        };
-        let n = &mut plan.nodes[i];
-        n.t_start = Some(prev);
-        n.t_end = Some(end);
-        n.meta.busy = Some(end - prev);
-        if !failed {
-            n.status = Status::Completed;
-        }
-        prev = end;
-        if failed {
-            break;
-        }
-    }
-    prev
-}
-
-/// Marks the call of `plan` `status`, from 0 to `end`, seconds from its
-/// start; a stage that did not end stays `pending`.
-pub fn finish(plan: &mut Plan, status: Status, end: f64) {
-    if let Some(root) = plan.nodes.first_mut() {
-        if root.status != Status::Failed {
-            root.status = status;
-        }
-        root.t_start = Some(0.0);
-        root.t_end = Some(end);
-    }
 }

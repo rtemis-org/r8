@@ -39,13 +39,14 @@ pub mod types;
 pub use default_keys::DefaultKeys;
 pub use dry_run::{Change, ChangedColumn, JoinChanges, JoinKey};
 pub use kernel::NONE;
-pub use plan::{Clock, Lap, PlanCall, Stamps};
+pub use plan::PlanCall;
 pub use refusal::{Breach, Given, JoinRefusal, LISTED, MAX_ROWS, Unmatched};
 pub use result::{JoinedTable, fills, optional, union};
 
 use crate::access::Access;
 use crate::ir::TableDef;
 use crate::metadata::ColumnKind;
+use crate::plan::trace::{Clock, Stamps};
 use crate::rules::Shown;
 use crate::rules::calc::{KeyError, NotComputed};
 use crate::rules::key_cells::{KeyColumns, key_columns};
@@ -360,7 +361,8 @@ pub struct Traced {
     /// The result and its plan, or the refusal.
     pub result: Result<(Joined, crate::plan::Plan), JoinRefusal>,
     /// The times of the stages of the core; [`plan::failed_plan()`] reads
-    /// them for a refusal, and [`plan::stamp_core()`] records them.
+    /// them for a refusal, and [`crate::plan::trace::stamp_core()`] records
+    /// them.
     pub stamps: Stamps,
 }
 
@@ -389,7 +391,7 @@ pub fn traced<'a, A: Access<'a>>(
 /// The join of `call` up to its rows ([`join_by()`]), by the keys of `by` or
 /// by the names that both tables share, and then `finish`, which gives the
 /// rows, the description of the result, or its plan. `clock` records the end
-/// of each stage ([`plan::Clock`]).
+/// of each stage ([`Clock`]).
 fn run<'a, A: Access<'a>, C: Clock, R>(
     x: A,
     x_def: &TableDef,
@@ -400,7 +402,7 @@ fn run<'a, A: Access<'a>, C: Clock, R>(
     finish: impl FnOnce(Matched<'_, 'a, A>, &mut C) -> R,
 ) -> Result<R, JoinRefusal> {
     arguments(call)?;
-    clock.lap(Lap::Checked);
+    clock.lap("check");
     if let Some(by) = call.by {
         return join_by(x, x_def, y, y_def, call, by, None, clock, finish);
     }
@@ -509,10 +511,10 @@ fn join_by<'a, A: Access<'a>, C: Clock, R>(
         ky.push(q);
     }
     let (kx, ky) = encode::combine(kx, ky);
-    clock.lap(Lap::Encoded);
+    clock.lap("encode");
     let m = kernel::matches(&kx, &ky, call.threads);
     let counts = kernel::counts(&m, call.threads);
-    clock.lap(Lap::Matched);
+    clock.lap("match");
     let filters = call.how.filters();
     // The keys of `y` that rows of `x` match, where a check or the kind of
     // join reads them.
@@ -556,7 +558,7 @@ fn join_by<'a, A: Access<'a>, C: Clock, R>(
             &given,
         ));
     }
-    clock.lap(Lap::Verified);
+    clock.lap("verify");
     let nx = xs.rows as u64;
     let rows = match call.how {
         How::Left => counts.pairs + counts.unmatched,
@@ -578,12 +580,12 @@ fn join_by<'a, A: Access<'a>, C: Clock, R>(
         .table_value()
         .map_or_else(|| empty(ys.names.len()), |(_, m)| m);
     let table = result::joined_table(
-        &result::Table {
+        &crate::table::input::Input {
             def: x_def,
             meta: &x_meta,
             names: &xs.names,
         },
-        &result::Table {
+        &crate::table::input::Input {
             def: y_def,
             meta: &y_meta,
             names: &ys.names,
@@ -668,7 +670,7 @@ fn joined<'a, A: Access<'a>>(
             (xr, Some(yr))
         }
     };
-    clock.lap(Lap::Paired);
+    clock.lap("pair");
     Joined {
         rows,
         x_rows,
@@ -1888,7 +1890,7 @@ mod tests {
         }
         // The run stamps the stages of the core, each from the end of the one
         // before; `gather` and `assemble` are the host's.
-        let end = plan::stamp_core(&mut plan, &traced.stamps, 0.25);
+        let end = crate::plan::trace::stamp_core(&mut plan, &traced.stamps, 0.25);
         let status: Vec<_> = stages_of(&plan).into_iter().map(|(_, s)| s).collect();
         assert_eq!(
             status,
@@ -1915,7 +1917,7 @@ mod tests {
     fn a_join_plan_verifies_where_the_call_checks_a_match_and_hashes_the_keys_it_takes() {
         // The stages follow from the call alone.
         let of_call = |c: &Join<'_>| plan::failed_plan(c, "r", &Stamps::now(), "");
-        let verify = |c: &Join<'_>| plan::stage_of(&of_call(c), "verify");
+        let verify = |c: &Join<'_>| crate::plan::trace::stage_of(&of_call(c), "verify");
         assert_eq!(verify(&many(&["id"], How::Left)), None);
         assert_eq!(verify(&call(&["id"], How::Semi)), None);
         let must = Join {
@@ -1935,7 +1937,7 @@ mod tests {
         // Without `verify`, `match` ends where the checks would.
         let (_, traced) = plans(&many(&["id"], How::Left));
         let (_, mut plan) = traced.result.unwrap();
-        plan::stamp_core(&mut plan, &traced.stamps, 0.0);
+        crate::plan::trace::stamp_core(&mut plan, &traced.stamps, 0.0);
         assert_eq!(plan.nodes[4].t_start, plan.nodes[3].t_end);
         // The hash covers the keys that the call takes, from `by` or by default,
         // and each argument.
@@ -1965,7 +1967,7 @@ mod tests {
         assert!(matches!(explained, Err(JoinRefusal::Relationship { .. })));
         assert!(traced.result.is_err());
         let mut plan = plan::failed_plan(&once, "r", &traced.stamps, "refused");
-        plan::stamp_core(&mut plan, &traced.stamps, 0.0);
+        crate::plan::trace::stamp_core(&mut plan, &traced.stamps, 0.0);
         let status: Vec<_> = stages_of(&plan).into_iter().map(|(_, s)| s).collect();
         assert_eq!(
             status,

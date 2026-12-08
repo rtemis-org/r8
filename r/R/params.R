@@ -143,13 +143,14 @@ arg_default <- function(default) {
 #'   a table type or of `type_dyn(Table)`, whose column names this parameter
 #'   takes. The parameter is of a string, a vector of strings, or
 #'   `type_option()` of either, as in `arg(type_vec(type_character()),
-#'   columns_of = "x")`, or is a dispatched parameter without a type whose
-#'   methods take strings, as `columns` of [r8select()] is: `arg(columns_of =
-#'   "x")`. At a call, a column name written without quotes, where no variable
-#'   has that name, is refused with the names as strings: `r8select(x, age)`
-#'   suggests `c("age")`. Column positions, such as `1:2`, are refused, and for
-#'   up to eight positions within the table the suggestion gives the names at
-#'   those positions. [r8to_json_schema()] writes it as `x-r8.columns_of`.
+#'   columns_of = "x")`, or is a parameter without a type that takes strings
+#'   among other forms, as `columns` of [r8select()] and of [r8unpivot()] is:
+#'   `arg(columns_of = "x")`. At a call, a column name written without
+#'   quotes, where no variable has that name, is refused with the names as
+#'   strings: `r8select(x, age)` suggests `c("age")`. Column positions, such
+#'   as `1:2`, are refused, and for up to eight positions within the table the
+#'   suggestion gives the names at those positions. [r8to_json_schema()]
+#'   writes it as `x-r8.columns_of`.
 #'
 #' @return In [params()], a parameter's declaration. In a function that R
 #'   calls without a declaration, such as `function(x = arg(type_double())) x`,

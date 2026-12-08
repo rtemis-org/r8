@@ -79,7 +79,7 @@ r8_bench_line <- function(wall, cpu, threads, peak, engine) .Call(wrap__r8_bench
 r8_bench_collect <- function(on) .Call(wrap__r8_bench_collect, on)
 
 #' Marks the entry of a map's call on the collector's stack, or its exit,
-#' so that a join that the map runs records nothing.
+#' so that a join or an unpivot that the map runs records nothing.
 #'
 #' @param enter Logical: `TRUE` at the entry, `FALSE` at the exit.
 #' @return `NULL`.
@@ -349,7 +349,7 @@ r8_notes_throttle <- function(kind, fun) .Call(wrap__r8_notes_throttle, kind, fu
 #' messages of a call: of the keys that joins take by default
 #' (`join_by_default_repeated`), of the rules that results leave
 #' (`rules_dropped_repeated`), of the rules of joins (`join_rules_repeated`),
-#' of the column types that joins change (`join_types_repeated`), and of the
+#' of the column types of results (`types_repeated`), and of the
 #' calls of bodies in R (`calls_in_host_repeated`); the state starts empty
 #' for the next command.
 #'
@@ -1969,6 +1969,58 @@ r8_table_join_dry_run <- function(x, y, by, by_y, how, relationship, must_match,
 #' @keywords internal
 #' @noRd
 r8_table_join_plan <- function(x, y, by, by_y, how, relationship, must_match, suffix_y, threads) .Call(wrap__r8_table_join_plan, x, y, by, by_y, how, relationship, must_match, suffix_y, threads)
+
+#' The unpivot of the table value `x`: the columns `columns` stacked into one
+#' value column, or the columns of each entry of a list into the value column
+#' of the entry's name, beside the names column `names_to`, with every other
+#' column repeated. The result is a raven. The rules that it leaves and the
+#' column types that its value columns widen are noted for the call's
+#' messages (`rules_dropped`, `unpivot_types`).
+#'
+#' @param x A value of a table.
+#' @param columns Character or List: The stacked columns, by name, or a named
+#'   list of them, one group for each entry.
+#' @param names_to Character: The name of the names column.
+#' @param values_to Optional Character: The name of the value column of one
+#'   group; `NULL` for `value`.
+#' @param labels Optional Character: The levels of the names column, one for
+#'   each stacked column of a group; `NULL` for the names of the stacked
+#'   columns of one group.
+#' @param drop_missing Logical: Drops the rows whose value cells are all
+#'   missing.
+#' @param threads Integer: The threads that the work may use.
+#' @return The value, or an object of class `r8_refused`.
+#' @keywords internal
+#' @noRd
+r8_table_unpivot <- function(x, columns, names_to, values_to, labels, drop_missing, threads) .Call(wrap__r8_table_unpivot, x, columns, names_to, values_to, labels, drop_missing, threads)
+
+#' The description of the result of the unpivot of the table value `x`, for
+#' `r8dry_run(r8unpivot(...))`: the core checks the call and counts the rows
+#' that `drop_missing` keeps, and no cell is written
+#' (`rtemis_r8::table::reshape::unpivot::dry_run()`).
+#'
+#' @param x,columns,names_to,values_to,labels,drop_missing,threads The
+#'   arguments of `r8_table_unpivot()`.
+#' @return A list of `rows` and `rows_after`, doubles; `columns`, as vectors
+#'   `column`, `to`, `change`, `type`, and `type_to`; `levels`; and `rules`,
+#'   as vectors `position`, `id`, and `kept`. Or an object of class
+#'   `r8_refused`.
+#' @keywords internal
+#' @noRd
+r8_table_unpivot_dry_run <- function(x, columns, names_to, values_to, labels, drop_missing, threads) .Call(wrap__r8_table_unpivot_dry_run, x, columns, names_to, values_to, labels, drop_missing, threads)
+
+#' The plan of the unpivot of the table value `x`, for
+#' `r8explain(r8unpivot(...))`: the core checks the call and counts the rows
+#' that `drop_missing` keeps, and no cell is written
+#' (`rtemis_r8::table::reshape::unpivot::explain()`). Every node is
+#' `pending`.
+#'
+#' @param x,columns,names_to,values_to,labels,drop_missing,threads The
+#'   arguments of `r8_table_unpivot()`.
+#' @return A list of `nodes`, or an object of class `r8_refused`.
+#' @keywords internal
+#' @noRd
+r8_table_unpivot_plan <- function(x, columns, names_to, values_to, labels, drop_missing, threads) .Call(wrap__r8_table_unpivot_plan, x, columns, names_to, values_to, labels, drop_missing, threads)
 
 #' The IR parameters of a generic or trait method, from `params()`.
 #'

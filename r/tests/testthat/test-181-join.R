@@ -58,49 +58,6 @@ types_changed <- function(expr) {
   value
 }
 
-# The JSON text of a value that `r8_json_parse()` gives: a named list as an
-# object, an unnamed one as an array, `NULL` as null.
-corpus_json <- function(x) {
-  if (is.null(x)) {
-    return("null")
-  }
-  if (is.list(x)) {
-    parts <- vapply(x, corpus_json, "")
-    if (is.null(names(x))) {
-      return(paste0("[", paste(parts, collapse = ","), "]"))
-    }
-    keys <- vapply(names(x), function(k) corpus_json(k), "")
-    return(paste0("{", paste(keys, parts, sep = ":", collapse = ","), "}"))
-  }
-  if (is.character(x)) {
-    return(paste0(
-      "\"",
-      gsub("\"", "\\\\\"", gsub("\\\\", "\\\\\\\\", x)),
-      "\""
-    ))
-  }
-  if (is.logical(x)) {
-    return(if (x) "true" else "false")
-  }
-  if (is.double(x) && x == 0 && 1 / x < 0) {
-    return("-0.0")
-  }
-  format(x, digits = 17L, scientific = FALSE)
-}
-
-# A cell of a column as text, for the comparison of a result with a case's
-# expectation: `NULL` as `NA`, a number by its value, so that 2 and 2.0, and
-# 0 and -0, are one cell.
-cell_text <- function(v) {
-  if (is.null(v)) {
-    return(NA_character_)
-  }
-  if (is.numeric(v)) {
-    return(format(as.double(v), digits = 17L))
-  }
-  as.character(v)
-}
-
 test_that("R joins the tables of the corpus as the crate joins them", {
   dir <- corpus_dir("join")
   skip_if(is.null(dir), "the conformance corpus is not in a source package")
@@ -596,7 +553,7 @@ test_that("a join that changes column types lists them, with the rows that match
   expect_length(out, 5L)
   expect_identical(
     command_end(),
-    "Column types changed in 2 further calls of `r8join()`. [join_types_repeated]\n"
+    "Column types changed in 2 further calls of `r8join()`. [types_repeated]\n"
   )
   # A join that changes no type, and verbosity 0, write none.
   expect_silent(r8join(v[1:2, ], p, by = "patient_id", must_match = "x"))

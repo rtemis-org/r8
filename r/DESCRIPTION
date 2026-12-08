@@ -67,6 +67,7 @@ Collate:
     'rds.R'
     'register.R'
     'report.R'
+    'reshape.R'
     'resolve.R'
     'roclet.R'
     'rules.R'

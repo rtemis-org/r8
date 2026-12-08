@@ -116,7 +116,7 @@ test_that("r8dry_run() of a summary, a map, and a filter leaves the rows it cann
 test_that("r8dry_run() takes a call of a table function", {
   r <- Raven(a = 1)
   e <- refuses(r8dry_run(mean(1)), "dry_run_call")
-  expect_match(conditionMessage(e), "r8filter(), or r8join()", fixed = TRUE)
+  expect_match(conditionMessage(e), "r8join(), or r8unpivot()", fixed = TRUE)
   refuses(r8dry_run(r), "dry_run_call")
   refuses(r8dry_run(r8rename(list(a = 1), "a", "b")), "not_r8_table")
   # An argument that is a table function's call runs; the outer call is dry run.

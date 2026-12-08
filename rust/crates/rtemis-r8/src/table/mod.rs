@@ -7,7 +7,9 @@
 //! - [`sort`]: the order of a table's rows by key columns, the sort of
 //!   `r8sort()`;
 //! - [`join`]: the rows of two tables whose keys are equal, paired, the join
-//!   of `r8join()`.
+//!   of `r8join()`;
+//! - [`reshape`]: a table between its wide and its long form, the unpivot of
+//!   `r8unpivot()`.
 //!
 //! The rest of the crate and `rtemis-r8-io` import [`keys`] and [`sets`]. Every
 //! other module of `table` imports the rest of the crate, and no module of the
@@ -17,7 +19,9 @@
 //!
 //! spec: R8/raven#operations
 
+mod input;
 pub mod join;
 pub mod keys;
+pub mod reshape;
 pub mod sets;
 pub mod sort;

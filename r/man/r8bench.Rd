@@ -41,7 +41,8 @@ measurement ends.
 \code{r8bench(expr)} evaluates \code{expr} once, in the caller's frame, and returns a
 record of the resources that it took: the wall time, the CPU time of R's
 process, the most memory that the process held, the cores that it may use, and,
-for each call of \code{r8map()}, \code{r8summarize()}, \code{r8set()}, or \code{r8join()} that
+for each call of \code{r8map()}, \code{r8summarize()}, \code{r8set()}, \code{r8join()}, or
+\code{r8unpivot()} that
 \code{expr} runs, the plan of the call filled by its run, in the order of the calls'
 ends: each stage's status, its first start and last end in seconds from the
 call's start, and the seconds it was busy, and a failed stage's group, first
@@ -63,7 +64,8 @@ macOS does not reset. \code{cores_available} is the cores that the operating sys
 gives the process, and at most \code{SLURM_CPUS_PER_TASK} in a Slurm job. With
 \code{gc = TRUE}, R's heap is collected before \code{expr}, outside the time measured,
 and \code{r_heap_peak} is the most memory that R's heap held during it. The plans
-are those that \code{\link[=r8explain]{r8explain()}} gives, filled by the run. A call of \code{r8join()} reads
+are those that \code{\link[=r8explain]{r8explain()}} gives, filled by the run. A call of \code{r8join()} or
+\code{r8unpivot()} reads
 one flag of R8's compiled code for the collector at each crossing into it, and
 its plan holds the stages that ran: a refused call's plan ends at the stage that
 refused. A time under 1 s prints in milliseconds.

@@ -505,6 +505,37 @@
       }
     },
     {
+      "id": "function-columns-of-untyped",
+      "description": "A parameter without a type that names columns of an earlier parameter, whose value the body reads as strings among other forms.",
+      "op": "declare",
+      "input": {
+        "$ir": 1,
+        "namespace": "ns",
+        "functions": [
+          {
+            "name": "stack",
+            "description": "",
+            "params": [
+              {
+                "name": "x",
+                "type": {
+                  "kind": "dyn",
+                  "trait": "R8::Table"
+                }
+              },
+              {
+                "name": "columns",
+                "columns_of": "x"
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "errors": []
+      }
+    },
+    {
       "id": "function-columns-of-refused",
       "description": "columns_of on a parameter of doubles, naming a later parameter, and naming a parameter of no table type.",
       "op": "declare",

@@ -48,6 +48,7 @@ use crate::rview::{
 };
 
 mod join;
+mod reshape;
 
 #[allow(improper_ctypes)]
 unsafe extern "C" {
@@ -4928,6 +4929,7 @@ fn r8_value_forms(values: Robj) -> Robj {
 extendr_module! {
     mod table;
     use join;
+    use reshape;
     fn r8_value_forms;
     fn r8_table_kinds;
     fn r8_table_each;

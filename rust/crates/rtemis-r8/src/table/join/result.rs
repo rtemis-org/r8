@@ -38,39 +38,8 @@ use super::{Given, How, Join, JoinedColumn, Side, Source};
 use crate::access::ColumnFacts;
 use crate::diagnostic::join_rules::{JoinRule, JoinRules};
 use crate::ir::{Bound, CharacterType, DoubleType, FieldType, IntegerType, RuleDef, TableDef};
-use crate::metadata::{TableMetadata, declared_facts};
-
-/// One table of a join, as the result reads it: its type, its metadata, and
-/// the names of its columns.
-pub(super) struct Table<'t> {
-    /// The table's type.
-    pub def: &'t TableDef,
-    /// The table's metadata.
-    pub meta: &'t TableMetadata,
-    /// The names of its columns, in order.
-    pub names: &'t [String],
-}
-
-impl Table<'_> {
-    /// The declaration of the column `name` in the table's type.
-    fn declared(&self, name: &str) -> Option<&crate::ir::ColumnDef> {
-        self.def.columns.iter().find(|c| c.name.as_str() == name)
-    }
-
-    /// The type that column `i` stores in a raven, `None` for the default of
-    /// its kind, and its facts: the declared type and the unit and the
-    /// description of a declared column, and the stored type and the facts of
-    /// another.
-    fn column(&self, i: usize) -> (Option<FieldType>, ColumnFacts) {
-        match self.declared(&self.names[i]) {
-            Some(c) => (Some(c.ty.clone()), declared_facts(c)),
-            None => (
-                self.meta.stored_type(i).cloned(),
-                self.meta.facts(i).cloned().unwrap_or_default(),
-            ),
-        }
-    }
-}
+use crate::metadata::TableMetadata;
+use crate::table::input::Input;
 
 /// The type, the metadata, and the rules of a join's result.
 #[derive(Debug, Clone, PartialEq)]
@@ -135,8 +104,8 @@ pub(super) struct Unmatched {
 /// gives, and whose rows that match none `unmatched` counts.
 /// spec: R8/joins#the-result
 pub(super) fn joined_table(
-    x: &Table<'_>,
-    y: &Table<'_>,
+    x: &Input<'_>,
+    y: &Input<'_>,
     columns: &[JoinedColumn],
     call: &Join<'_>,
     given: &Given,

@@ -16,8 +16,8 @@ r8explain(call)
 \method{print}{r8_plan}(x, ...)
 }
 \arguments{
-\item{call}{A call of \code{r8map()}, \code{r8summarize()}, \code{r8set()}, or \code{r8join()},
-unevaluated.}
+\item{call}{A call of \code{r8map()}, \code{r8summarize()}, \code{r8set()}, \code{r8join()}, or
+\code{r8unpivot()}, unevaluated.}
 
 \item{x}{An \code{r8_plan}.}
 
@@ -61,8 +61,8 @@ plan's Mermaid flowchart, as one string, in which each stage's class is its
 engine, \code{rust} or \code{r}.
 }
 \description{
-\code{r8explain(call)} takes a call of \code{r8map()}, \code{r8summarize()}, \code{r8set()}, or
-\code{r8join()}, unevaluated, and returns its plan: the stages of the call, where each runs, in
+\code{r8explain(call)} takes a call of \code{r8map()}, \code{r8summarize()}, \code{r8set()},
+\code{r8join()}, or \code{r8unpivot()}, unevaluated, and returns its plan: the stages of the call, where each runs, in
 Rust or in R, the typed function that each calls and the language of its body,
 the calls, and the stages that each reads. It evaluates the call's arguments in
 the caller's frame, runs the function's checks, compiles its expressions against
@@ -72,6 +72,8 @@ columns; \code{\link[=r8dry_run]{r8dry_run()}} gives what a call would change fr
 reads no cell of these three functions. For \code{r8join()}, it reads and matches
 the keys and runs every check of the call, as the join does, then stops before
 it pairs the rows: a call that the join refuses is refused with the same error.
+For \code{r8unpivot()}, it runs every check of the call and reads the stacked
+columns only to count the rows that \code{drop_missing} keeps.
 }
 \section{Stages}{
 
@@ -104,6 +106,15 @@ of \code{x} (\code{rows}), of \code{y} (\code{rows_y}), and of the result (\code
 (\code{index}), and the keys; its plan hash covers both tables' declarations, the
 keys that the call takes, from \code{by} or by default, and the arguments \code{how},
 \code{relationship}, \code{must_match}, and \code{suffix_y}.
+
+An unpivot has the stages \code{check}, in R; \code{unify}, of the stacked columns'
+kinds, units, zones, and levels, and of their types into each value column's
+type; \code{keep}, with \code{drop_missing} alone, of the rows of the long form that hold
+a cell of a value column; \code{gather}, of the result's columns, in Rust; and
+\code{assemble}, of the value, in R. Each stage reads the one before. The call's
+\code{meta} holds the rows of \code{x} (\code{rows}) and of the result (\code{rows_after}) and the
+result's columns; its plan hash covers the table's declaration and the
+arguments \code{columns}, \code{names_to}, \code{values_to}, \code{labels}, and \code{drop_missing}.
 }
 
 \section{What a plan does not state}{

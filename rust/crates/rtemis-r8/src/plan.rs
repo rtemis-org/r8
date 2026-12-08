@@ -23,6 +23,8 @@ use crate::name::QualifiedName;
 use crate::rules::TypeLookup;
 use crate::rules::calc::Planned;
 
+pub mod trace;
+
 /// The format of the plan record.
 pub const FORMAT: u32 = 3;
 
@@ -678,6 +680,22 @@ pub fn headline(plan: &Plan, host: &str) -> String {
             .text(host)
         );
     }
+    if let (Some(x), None, Some(after)) = (m.rows, m.rows_y, m.rows_after) {
+        // A reshape: `r8unpivot(): unpivot of 3 columns, 3 rows, 9 rows
+        // after, in Rust`.
+        return format!(
+            "{}(): {}, {}, {} after, {}",
+            crate::problem::function_as(&root.kind, host),
+            root.label,
+            pluralize(x, "row", "rows"),
+            pluralize(after, "row", "rows"),
+            Place {
+                path: Path::Rust,
+                bodies: Vec::new(),
+            }
+            .text(host)
+        );
+    }
     let place = Place {
         path: if m.path.as_deref() == Some("host") {
             Path::Host
@@ -729,7 +747,7 @@ fn stage_text(n: &Node) -> String {
             .zip(m.rows_y)
             .map(|(x, y)| format!("{} of x and {y} of y", pluralize(x, "row", "rows"))),
         "match" => m.index.as_ref().map(|i| format!("{i} index")),
-        "pair" => m.rows_after.map(|r| pluralize(r, "row", "rows")),
+        "pair" | "keep" => m.rows_after.map(|r| pluralize(r, "row", "rows")),
         "gather" => m.columns.map(|c| pluralize(c, "column", "columns")),
         _ => None,
     };

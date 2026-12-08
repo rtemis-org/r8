@@ -20,8 +20,9 @@
 //!
 //! The keys that a join takes by default (`note_default_keys()`), the rules
 //! of a result (`note_rules()`, `note_join_rules()`), the column types that a
-//! join changes (`note_join_types()`), and the calls of typed functions whose
-//! body is R code (`note_host_calls()`) are messages of the call of their own
+//! join changes and that an unpivot widens (`note_join_types()`,
+//! `note_unpivot_types()`), and the calls of typed functions whose body is R
+//! code (`note_host_calls()`) are messages of the call of their own
 //! ([`Notes`]), raised after its changes and throttled by kind and function.
 //!
 //! A call of a function of R8 sets the mode of the changes that its routines
@@ -46,6 +47,7 @@ use rtemis_r8::diagnostic::{Diagnostic, Kind, Severity};
 use rtemis_r8::problem::RSyntax;
 use rtemis_r8::table::join::DefaultKeys;
 use rtemis_r8::table::join::types::JoinTypes;
+use rtemis_r8::table::reshape::UnpivotTypes;
 use rtemis_r8::validate::Change;
 
 /// The number of conditions kept for reuse.
@@ -104,11 +106,31 @@ impl RulesNote {
     }
 }
 
+/// The message of the column types of a call's result, of the kind `types`:
+/// the types that a join changes (`join_types`), or that an unpivot's value
+/// columns widen (`unpivot_types`).
+enum TypesNote {
+    /// The types that a join's result changes.
+    Join(JoinTypes),
+    /// The types that an unpivot's value columns widen.
+    Unpivot(UnpivotTypes),
+}
+
+impl TypesNote {
+    /// The message, `None` where it names no column.
+    fn record(&self) -> Option<Diagnostic> {
+        match self {
+            TypesNote::Join(t) => t.record(&RSyntax),
+            TypesNote::Unpivot(t) => t.record(&RSyntax),
+        }
+    }
+}
+
 /// The messages of a call beside its changes, each of its own kind: the keys
 /// that a join takes by default (`join_by_default`, of the kind `default`),
-/// the rules of its result (of the kind `rules`), the column types that a
-/// join changes (`join_types`, of the kind `types`), and the calls of bodies
-/// in R (`calls_in_host`, of the kind `cost`), raised in this order.
+/// the rules of its result (of the kind `rules`), the column types of its
+/// result (of the kind `types`), and the calls of bodies in R
+/// (`calls_in_host`, of the kind `cost`), raised in this order.
 #[derive(Default)]
 struct Notes {
     /// The keys that the call's join takes by default
@@ -116,9 +138,9 @@ struct Notes {
     default_keys: Option<DefaultKeys>,
     /// The rules of the call's result (`note_rules()`, `note_join_rules()`).
     rules: Option<RulesNote>,
-    /// The column types that the call's result changes
-    /// (`note_join_types()`).
-    types: Option<JoinTypes>,
+    /// The column types of the call's result (`note_join_types()`,
+    /// `note_unpivot_types()`).
+    types: Option<TypesNote>,
     /// The calls of bodies in R that the call made (`note_host_calls()`).
     host_calls: Option<HostCalls>,
 }
@@ -139,7 +161,7 @@ impl Notes {
         [
             n.default_keys.map(|d| d.record(&RSyntax)),
             n.rules.and_then(|r| r.record()),
-            n.types.and_then(|t| t.record(&RSyntax)),
+            n.types.and_then(|t| t.record()),
             n.host_calls.and_then(|c| c.record(&RSyntax)),
         ]
         .into_iter()
@@ -238,7 +260,18 @@ pub(crate) fn note_join_types(t: JoinTypes) {
     if t.is_empty() || MODE.with(Cell::get) == SILENT {
         return;
     }
-    NOTES.with(|n| n.borrow_mut().types = Some(t));
+    NOTES.with(|n| n.borrow_mut().types = Some(TypesNote::Join(t)));
+}
+
+/// Notes the column types that an unpivot's value columns widen, for the
+/// call's message of the kind `types` (`unpivot_types`), which the C routine
+/// that ends the call raises as it raises the changes; an unpivot that widens
+/// no type, and `verbosity = 0`, add none. spec: R8/reshape#the-result
+pub(crate) fn note_unpivot_types(t: UnpivotTypes) {
+    if t.is_empty() || MODE.with(Cell::get) == SILENT {
+        return;
+    }
+    NOTES.with(|n| n.borrow_mut().types = Some(TypesNote::Unpivot(t)));
 }
 
 /// Notes the keys that a join takes by default, the names that both tables
@@ -577,7 +610,7 @@ fn r8_notes_throttle(kind: &str, fun: &str) -> i32 {
 /// messages of a call: of the keys that joins take by default
 /// (`join_by_default_repeated`), of the rules that results leave
 /// (`rules_dropped_repeated`), of the rules of joins (`join_rules_repeated`),
-/// of the column types that joins change (`join_types_repeated`), and of the
+/// of the column types of results (`types_repeated`), and of the
 /// calls of bodies in R (`calls_in_host_repeated`); the state starts empty
 /// for the next command.
 ///
@@ -603,7 +636,7 @@ fn r8_notes_end() -> List {
             rtemis_r8::table::join::default_keys::repeated(&of(Kind::Default, None), &RSyntax),
             rtemis_r8::diagnostic::rules_dropped::repeated(&of(Kind::Rules, Some(false)), &RSyntax),
             rtemis_r8::diagnostic::join_rules::repeated(&of(Kind::Rules, Some(true)), &RSyntax),
-            rtemis_r8::table::join::types::repeated(&of(Kind::Types, None), &RSyntax),
+            rtemis_r8::diagnostic::types::repeated(&of(Kind::Types, None), &RSyntax),
             rtemis_r8::diagnostic::host_calls::repeated(
                 &of(Kind::Cost, None),
                 crate::message::HOST,

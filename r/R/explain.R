@@ -39,8 +39,8 @@ signal_explained <- function(plan, x = NULL, functions = NULL) {
 # %% r8explain ----
 #' The plan of a call of a table function, before it runs
 #'
-#' `r8explain(call)` takes a call of `r8map()`, `r8summarize()`, `r8set()`, or
-#' `r8join()`, unevaluated, and returns its plan: the stages of the call, where each runs, in
+#' `r8explain(call)` takes a call of `r8map()`, `r8summarize()`, `r8set()`,
+#' `r8join()`, or `r8unpivot()`, unevaluated, and returns its plan: the stages of the call, where each runs, in
 #' Rust or in R, the typed function that each calls and the language of its body,
 #' the calls, and the stages that each reads. It evaluates the call's arguments in
 #' the caller's frame, runs the function's checks, compiles its expressions against
@@ -50,6 +50,8 @@ signal_explained <- function(plan, x = NULL, functions = NULL) {
 #' reads no cell of these three functions. For `r8join()`, it reads and matches
 #' the keys and runs every check of the call, as the join does, then stops before
 #' it pairs the rows: a call that the join refuses is refused with the same error.
+#' For `r8unpivot()`, it runs every check of the call and reads the stacked
+#' columns only to count the rows that `drop_missing` keeps.
 #'
 #' @section Stages:
 #' A call over the columns of a table has the stages `check`, the checks of its
@@ -82,13 +84,22 @@ signal_explained <- function(plan, x = NULL, functions = NULL) {
 #' keys that the call takes, from `by` or by default, and the arguments `how`,
 #' `relationship`, `must_match`, and `suffix_y`.
 #'
+#' An unpivot has the stages `check`, in R; `unify`, of the stacked columns'
+#' kinds, units, zones, and levels, and of their types into each value column's
+#' type; `keep`, with `drop_missing` alone, of the rows of the long form that hold
+#' a cell of a value column; `gather`, of the result's columns, in Rust; and
+#' `assemble`, of the value, in R. Each stage reads the one before. The call's
+#' `meta` holds the rows of `x` (`rows`) and of the result (`rows_after`) and the
+#' result's columns; its plan hash covers the table's declaration and the
+#' arguments `columns`, `names_to`, `values_to`, `labels`, and `drop_missing`.
+#'
 #' @section What a plan does not state:
 #' What the body of a typed function in R does inside, and whether a body in Rust
 #' calls R. `r8rust_signature()` writes the signature of a body in Rust for a
 #' function whose body is in R.
 #'
-#' @param call A call of `r8map()`, `r8summarize()`, `r8set()`, or `r8join()`,
-#'   unevaluated.
+#' @param call A call of `r8map()`, `r8summarize()`, `r8set()`, `r8join()`, or
+#'   `r8unpivot()`, unevaluated.
 #' @param x An `r8_plan`.
 #' @param form Character \{"text", "mermaid"\}: The plan's headline and stages, or
 #'   its Mermaid flowchart.
@@ -157,7 +168,8 @@ r8explain <- function(call) {
     r8map = r8map,
     r8summarize = r8summarize,
     r8set = r8set,
-    r8join = r8join
+    r8join = r8join,
+    r8unpivot = r8unpivot
   )
   which <- names(known)[vapply(known, identical, NA, fn)]
   if (length(which) == 0L) {

@@ -772,7 +772,11 @@ fn build_params(
     let mut slots = Vec::new();
     for (i, p) in params.iter().enumerate() {
         let is_dispatched = dispatched.contains(&i);
-        if !is_dispatched && p.ty().is_none() {
+        // A parameter without a type is forced where it dispatches, or where
+        // it names the columns of another (`columns_of`), so that a bare name
+        // of a column in its argument is refused with the names as strings.
+        let names_columns = matches!(p, ParamDef::Full(q) if q.columns_of.is_some());
+        if !is_dispatched && p.ty().is_none() && !names_columns {
             continue;
         }
         if is_dispatched {

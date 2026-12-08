@@ -8,13 +8,14 @@
 //! check of a call of a typed function (the routine `check`) and at the check
 //! of its result (`value`), and the binding of a table function at its call;
 //! a call that no benchmark watches pays these reads alone. While the flag
-//! holds, the check of a call of `R8::join` opens its record, which holds
-//! the call's frame, its call, and its start; the binding runs the core
-//! traced and records the plan with the times of `check`, the core's stages,
-//! and `gather`; and the check of the result stamps `assemble` and ends the
+//! holds, the check of a call of a table function that records its plan,
+//! `R8::join` or `R8::unpivot`, opens its record, which holds the call's
+//! frame, its call, and its start; the binding runs the core traced and
+//! records the plan with the times of `check`, the core's stages, and
+//! `gather`; and the check of the result stamps `assemble` and ends the
 //! record. The binding ends the record of a call that the core refuses, with
-//! the plan of the refusal. A join that starts while a call is open, a join's
-//! or a map's (`r8_bench_mark()`), records nothing. A record whose frame has
+//! the plan of the refusal. Such a call that starts while a call is open, a
+//! join's, an unpivot's, or a map's (`r8_bench_mark()`), records nothing. A record whose frame has
 //! left the stack ends `failed` at the next record's opening and at the
 //! benchmark's end; one whose core did not run leaves no plan.
 //!
@@ -31,9 +32,9 @@ use extendr_ffi::{
     CAR, CDR, R_NilValue, R_tryEvalSilent, Rf_install, Rf_lang1, Rf_protect, Rf_unprotect,
 };
 use rtemis_r8::message::{Engine, bench_result_text};
+use rtemis_r8::plan::trace::{finish, stamp};
 use rtemis_r8::plan::{Plan, Status};
 use rtemis_r8::resources::{Sampler, cores_available, usage};
-use rtemis_r8::table::join::plan::{finish, stamp};
 
 /// A count of bytes as a double, `NA` where the system gives none.
 fn bytes(n: Option<u64>) -> Rfloat {
@@ -96,11 +97,11 @@ pub static r8_collecting: AtomicI32 = AtomicI32::new(0);
 enum Open {
     /// A map's call, which R marks (`r8_bench_mark()`).
     Marker,
-    /// A join's record.
-    Join(Record),
+    /// The record of a call of a table function that records its plan.
+    Call(Record),
 }
 
-/// The record of a call of a join.
+/// The record of a call of a table function that records its plan.
 struct Record {
     /// The call's frame, protected while the record is open.
     env: Robj,
@@ -190,10 +191,11 @@ pub extern "C" fn r8_bench_clock() -> f64 {
     clock()
 }
 
-/// Opens the record of a call of a join whose frame is `env` and whose check
-/// started at `start`, seconds on the clock, once the check passes. A record
-/// on the stack whose frame has left it ends `failed`; a call that starts
-/// while another is open records nothing.
+/// Opens the record of a call of a table function that records its plan,
+/// whose frame is `env` and whose check started at `start`, seconds on the
+/// clock, once the check passes. A record on the stack whose frame has left
+/// it ends `failed`; a call that starts while another is open records
+/// nothing.
 ///
 /// # Safety
 ///
@@ -202,11 +204,11 @@ pub extern "C" fn r8_bench_clock() -> f64 {
 pub unsafe extern "C" fn r8_bench_open(env: SEXP, start: f64) {
     let nested = OPEN.with(|o| {
         let mut o = o.borrow_mut();
-        while let Some(Open::Join(r)) = o.last() {
+        while let Some(Open::Call(r)) = o.last() {
             if unsafe { on_stack(r.env.get(), env) } {
                 break;
             }
-            if let Some(Open::Join(r)) = o.pop()
+            if let Some(Open::Call(r)) = o.pop()
                 && let Some(done) = r.failed()
             {
                 DONE.with(|d| d.borrow_mut().push(done));
@@ -223,12 +225,12 @@ pub unsafe extern "C" fn r8_bench_open(env: SEXP, start: f64) {
         start,
         run: None,
     };
-    OPEN.with(|o| o.borrow_mut().push(Open::Join(record)));
+    OPEN.with(|o| o.borrow_mut().push(Open::Call(record)));
 }
 
-/// Ends the record of the call of a join whose frame is `env` at the check
-/// of its result: `assemble` from the end of `gather` to the close, and the
-/// call `completed`.
+/// Ends the record of the call whose frame is `env` at the check of its
+/// result: `assemble` from the end of `gather` to the close, and the call
+/// `completed`.
 ///
 /// # Safety
 ///
@@ -238,8 +240,8 @@ pub unsafe extern "C" fn r8_bench_close(env: SEXP) {
     let record = OPEN.with(|o| {
         let mut o = o.borrow_mut();
         match o.last() {
-            Some(Open::Join(r)) if unsafe { r.env.get() } == env => match o.pop() {
-                Some(Open::Join(r)) => Some(r),
+            Some(Open::Call(r)) if unsafe { r.env.get() } == env => match o.pop() {
+                Some(Open::Call(r)) => Some(r),
                 _ => None,
             },
             _ => None,
@@ -266,24 +268,24 @@ pub unsafe extern "C" fn r8_bench_close(env: SEXP) {
     });
 }
 
-/// The start of the record of the join that runs, seconds on the clock,
+/// The start of the record of the call whose core runs, seconds on the clock,
 /// where a benchmark collects and the top of the stack is a record whose
 /// core has not run.
-pub(crate) fn join_start() -> Option<f64> {
+pub(crate) fn run_start() -> Option<f64> {
     if r8_collecting.load(Ordering::Relaxed) == 0 {
         return None;
     }
     OPEN.with(|o| match o.borrow().last() {
-        Some(Open::Join(r)) if r.run.is_none() => Some(r.start),
+        Some(Open::Call(r)) if r.run.is_none() => Some(r.start),
         _ => None,
     })
 }
 
 /// Records in the top record the plan of its run, `gathered` the end of
 /// `gather`, seconds from the call's start.
-pub(crate) fn join_ran(plan: Plan, gathered: f64) {
+pub(crate) fn ran(plan: Plan, gathered: f64) {
     OPEN.with(|o| {
-        if let Some(Open::Join(r)) = o.borrow_mut().last_mut() {
+        if let Some(Open::Call(r)) = o.borrow_mut().last_mut() {
             r.run = Some((plan, gathered));
         }
     });
@@ -291,15 +293,15 @@ pub(crate) fn join_ran(plan: Plan, gathered: f64) {
 
 /// Ends the top record with the plan of the core's refusal, which ends at
 /// `end`, seconds from the call's start.
-pub(crate) fn join_failed(plan: Plan, end: f64) {
+pub(crate) fn refused(plan: Plan, end: f64) {
     let record = OPEN.with(|o| {
         let mut o = o.borrow_mut();
         match o.last() {
-            Some(Open::Join(_)) => o.pop(),
+            Some(Open::Call(_)) => o.pop(),
             _ => None,
         }
     });
-    if let Some(Open::Join(r)) = record {
+    if let Some(Open::Call(r)) = record {
         DONE.with(|d| {
             d.borrow_mut().push(Done {
                 end: r.start + end,
@@ -322,7 +324,7 @@ fn r8_bench_collect(on: bool) -> bool {
 }
 
 /// Marks the entry of a map's call on the collector's stack, or its exit,
-/// so that a join that the map runs records nothing.
+/// so that a join or an unpivot that the map runs records nothing.
 ///
 /// @param enter Logical: `TRUE` at the entry, `FALSE` at the exit.
 /// @return `NULL`.
@@ -356,7 +358,7 @@ fn r8_bench_take() -> extendr_api::Result<List> {
     let open = OPEN.with(|o| std::mem::take(&mut *o.borrow_mut()));
     let mut done = DONE.with(|d| std::mem::take(&mut *d.borrow_mut()));
     done.extend(open.into_iter().filter_map(|o| match o {
-        Open::Join(r) => r.failed(),
+        Open::Call(r) => r.failed(),
         Open::Marker => None,
     }));
     done.sort_by(|a, b| a.end.total_cmp(&b.end));

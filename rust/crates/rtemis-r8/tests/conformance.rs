@@ -416,6 +416,7 @@ fn conformance_corpus() {
                 "update" => run_update(ir.as_ref(), &case["type"], &case["input"], &case["expect"]),
                 "filter" => run_filter(ir.as_ref(), case),
                 "join" => run_join(ir.as_ref(), case),
+                "unpivot" => run_unpivot(ir.as_ref(), case),
                 op @ ("calc" | "summarize" | "map") => run_calc(op, ir.as_ref(), case),
                 "check" => run_check(ir.as_ref(), case),
                 "set_rules" => run_set_rules(ir.as_ref(), case),
@@ -1284,6 +1285,264 @@ fn run_join(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
         }
     };
     (got != case["expect"]).then(|| format!("{got}, expected {}", case["expect"]))
+}
+
+/// Runs one `unpivot` case: the long form of `input`, by the stacked columns
+/// of `options.columns`, or of the groups of `options.groups`, each written
+/// as the document writes its cells, and, where `expect` holds them, the
+/// levels of each factor column, the type that each column stores, the
+/// stacked columns whose types the value columns widen, the rules kept and
+/// left, the description of the result that the dry run gives, and the plan.
+/// The dry run and the plan of every case refuse as the unpivot refuses, and
+/// the dry run gives the rows of the result.
+fn run_unpivot(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
+    use rtemis_r8::diagnostic::Refusal;
+    use rtemis_r8::ir::TypeDef;
+    use rtemis_r8::ir::notation::notation;
+    use rtemis_r8::plan::{headline, mermaid};
+    use rtemis_r8::rules::TypeLookup;
+    use rtemis_r8::table::reshape::unpivot::{PlanCall, UnpivotChanges, dry_run, explain};
+    use rtemis_r8::table::reshape::{Columns, Group, Source, Unpivot, unpivot};
+    let Some(docs) = ir else {
+        return Some("an `unpivot` case needs the suite's `ir`".into());
+    };
+    let ty = QualifiedName::parse(case["type"].as_str()?).ok()?;
+    let Some(TypeDef::Table(def)) = docs.find(&ty) else {
+        return Some(format!("`{ty}` is not a table of the suite's `ir`"));
+    };
+    let input = &case["input"];
+    let problems = validate(input, &ty, docs);
+    if !problems.is_empty() {
+        return Some(format!("the input is invalid: {problems:?}"));
+    }
+    let options = &case["options"];
+    fn strings(v: &Value) -> Vec<&str> {
+        v.as_array()
+            .map(|a| a.iter().filter_map(Value::as_str).collect())
+            .unwrap_or_default()
+    }
+    let one = strings(&options["columns"]);
+    let group_columns: Vec<(&str, Vec<&str>)> = options["groups"]
+        .as_array()
+        .map(|a| {
+            a.iter()
+                .map(|g| {
+                    (
+                        g["name"].as_str().unwrap_or_default(),
+                        strings(&g["columns"]),
+                    )
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    let groups: Vec<Group<'_>> = group_columns
+        .iter()
+        .map(|(name, columns)| Group { name, columns })
+        .collect();
+    let labels = options.get("labels").map(strings);
+    let call = Unpivot {
+        columns: if options.get("groups").is_some() {
+            Columns::Groups(&groups)
+        } else {
+            Columns::One(&one)
+        },
+        names_to: options["names_to"].as_str().unwrap_or("name"),
+        values_to: options["values_to"].as_str(),
+        labels: labels.as_deref(),
+        drop_missing: options["drop_missing"].as_bool().unwrap_or(false),
+        threads: 1,
+    };
+    let want = &case["expect"];
+    let dried = dry_run(rtemis_r8::access::Json::new(input), def, &call);
+    let info = PlanCall {
+        x: &ty,
+        host: "r",
+        lookup: docs,
+    };
+    let explained = explain(rtemis_r8::access::Json::new(input), def, &call, &info);
+    let refused = want["refused"].as_str();
+    for (what, code) in [
+        ("dry run", dried.as_ref().err().map(|r| r.code())),
+        ("plan", explained.as_ref().err().map(|r| r.code())),
+    ] {
+        if code.as_deref() != refused {
+            return Some(match code {
+                Some(c) => format!("the {what} refuses with `{c}`"),
+                None => format!("the {what} does not refuse"),
+            });
+        }
+    }
+    if let (Ok(d), Some(cols)) = (&dried, want["columns"].as_object()) {
+        let rows = cols
+            .values()
+            .next()
+            .and_then(Value::as_array)
+            .map_or(0, Vec::len);
+        if d.rows_after != rows as u64 {
+            return Some(format!(
+                "the dry run gives {} rows, expected {rows}",
+                d.rows_after
+            ));
+        }
+    }
+    // The description of the result, as the corpus writes it.
+    let described = |d: &UnpivotChanges| {
+        let columns: Vec<Value> = d
+            .columns
+            .iter()
+            .map(|c| {
+                serde_json::json!({
+                    "column": c.column,
+                    "to": c.to,
+                    "change": c.change.name(),
+                    "type": c.ty,
+                    "type_to": c.ty_to,
+                })
+            })
+            .collect();
+        let rules: Vec<Value> = d
+            .rules
+            .iter()
+            .map(|r| serde_json::json!({ "position": r.position, "id": r.id, "kept": r.kept }))
+            .collect();
+        serde_json::json!({
+            "rows": d.rows,
+            "rows_after": d.rows_after,
+            "columns": columns,
+            "levels": d.levels,
+            "rules": rules,
+        })
+    };
+    let got = match unpivot(rtemis_r8::access::Json::new(input), def, &call) {
+        Err(r) => serde_json::json!({ "refused": r.code() }),
+        Ok(u) => {
+            let row = |r: usize| u.kept.as_ref().map_or(r as u32, |k| k[r]) as usize;
+            let name = |at: usize| def.columns[at].name.as_str();
+            // The label of a cell of an open factor, which the document writes
+            // as its levels and codes; the cell as the document writes it
+            // otherwise.
+            let cell = |at: usize, i: usize| -> Value {
+                let col = &input[name(at)];
+                match (col.get("levels"), col.get("codes")) {
+                    (Some(levels), Some(codes)) => codes[i]
+                        .as_u64()
+                        .and_then(|c| levels.get(c as usize - 1).cloned())
+                        .unwrap_or(Value::Null),
+                    _ => col[i].clone(),
+                }
+            };
+            let mut columns = serde_json::Map::new();
+            let mut levels = serde_json::Map::new();
+            for c in &u.columns {
+                let cells: Vec<Value> = (0..u.rows)
+                    .map(|r| {
+                        let p = row(r);
+                        let (i, j) = (p / u.k, p % u.k);
+                        match &c.source {
+                            Source::Repeated(at) => cell(*at, i),
+                            Source::Names => Value::String(u.levels[j].clone()),
+                            Source::Values(v) => cell(v.columns[j], i),
+                        }
+                    })
+                    .collect();
+                columns.insert(c.name.clone(), Value::Array(cells));
+                let factor_levels: Option<Vec<String>> = match &c.source {
+                    Source::Names => Some(u.levels.clone()),
+                    Source::Values(v) => match &v.recode {
+                        Some(r) => Some(r.levels.clone()),
+                        None => {
+                            let at = v.columns[0];
+                            let declared = def.columns[at].ty.factor_parts().or_else(|| match &def
+                                .columns[at]
+                                .ty
+                            {
+                                rtemis_r8::ir::FieldType::Option { inner } => inner.factor_parts(),
+                                _ => None,
+                            });
+                            match declared {
+                                Some((Some(l), _)) => {
+                                    Some(l.iter().map(|x| x.to_string()).collect())
+                                }
+                                Some((None, _)) => input[name(at)]["levels"].as_array().map(|a| {
+                                    a.iter()
+                                        .filter_map(Value::as_str)
+                                        .map(str::to_string)
+                                        .collect()
+                                }),
+                                None => None,
+                            }
+                        }
+                    },
+                    Source::Repeated(_) => None,
+                };
+                if let Some(l) = factor_levels {
+                    levels.insert(c.name.clone(), serde_json::json!(l));
+                }
+            }
+            // The columns in the order of the result.
+            if let Some(w) = want["columns"].as_object() {
+                let order: Vec<&String> = w.keys().collect();
+                let names: Vec<&String> = columns.keys().collect();
+                if order != names {
+                    return Some(format!(
+                        "columns {names:?}, expected in the order {order:?}"
+                    ));
+                }
+            }
+            let mut got = serde_json::json!({ "columns": columns });
+            if want.get("levels").is_some() {
+                got["levels"] = Value::Object(levels);
+            }
+            if want.get("types").is_some() {
+                let types: serde_json::Map<String, Value> = u
+                    .columns
+                    .iter()
+                    .enumerate()
+                    .map(|(i, c)| {
+                        let t = u.meta.stored_type(i).map(notation);
+                        (c.name.clone(), serde_json::json!(t))
+                    })
+                    .collect();
+                got["types"] = Value::Object(types);
+            }
+            if want.get("widened").is_some() {
+                got["widened"] = u
+                    .types
+                    .changes
+                    .iter()
+                    .map(|c| serde_json::json!([c.column, c.value]))
+                    .collect();
+            }
+            if want.get("rules").is_some() {
+                let dropped: Vec<Value> = u
+                    .rules
+                    .rules
+                    .iter()
+                    .map(|r| serde_json::json!({ "position": r.position, "columns": r.columns }))
+                    .collect();
+                got["rules"] = serde_json::json!({
+                    "kept": u.meta.rules().len(),
+                    "dropped": dropped,
+                });
+            }
+            if want.get("dry_run").is_some()
+                && let Ok(d) = &dried
+            {
+                got["dry_run"] = described(d);
+            }
+            if want.get("plan").is_some()
+                && let Ok(p) = &explained
+            {
+                got["plan"] = serde_json::json!({
+                    "plan": serde_json::to_value(p).ok()?,
+                    "headline": headline(p, "R"),
+                    "mermaid": mermaid(p, "R"),
+                });
+            }
+            got
+        }
+    };
+    (&got != want).then(|| format!("{got}, expected {want}"))
 }
 
 /// Runs one `calc`, `summarize`, or `map` case: the columns that the entries

@@ -41,6 +41,7 @@ pub mod relations;
 pub mod rules_dropped;
 pub mod tables;
 pub mod typed_function;
+pub mod types;
 
 use serde_json::Value;
 

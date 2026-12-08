@@ -1533,6 +1533,38 @@ OWN_FUNCTIONS <- list(
       ),
       x
     ))
+  ),
+  r8unpivot = list(
+    name = "unpivot",
+    description = "The columns of a table stacked into one column, beside a column of their names.",
+    return_type = quote(type_dyn(Table)),
+    dry_run = quote(dry_run_unpivot(
+      table_result(
+        r8_table_unpivot_dry_run(
+          x,
+          unpivot_columns(x, columns),
+          names_to,
+          values_to,
+          labels,
+          drop_missing,
+          threads_of(n_threads)
+        ),
+        x
+      ),
+      unpivot_selections(x, columns)
+    )),
+    explain = quote(signal_explained(
+      r8_table_unpivot_plan(
+        x,
+        unpivot_columns(x, columns),
+        names_to,
+        values_to,
+        labels,
+        drop_missing,
+        threads_of(n_threads)
+      ),
+      x
+    ))
   )
 )
 

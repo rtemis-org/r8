@@ -23,14 +23,13 @@
 //! message after each join that changes a type, under the throttle of its
 //! kind: a call of a function whose message the host's command has printed is
 //! counted, and one message states the counted calls when the command ends
-//! ([`repeated`]).
+//! ([`crate::diagnostic::types::repeated()`]).
 //!
 //! spec: R8/joins#the-result
 
 use serde_json::json;
 
 use super::{Given, MustMatch, Side};
-use crate::diagnostic::call::call;
 use crate::diagnostic::{Diagnostic, Kind, Severity, Suggestion};
 use crate::ir::FieldType;
 use crate::ir::notation::notation;
@@ -175,44 +174,6 @@ impl JoinTypes {
     }
 }
 
-/// The message of the joins that a command counted, each function with its
-/// number of calls, in the order of their first call: `None` where it counted
-/// none.
-///
-/// ```text
-/// Column types changed in 999 further calls of `r8join()`. [join_types_repeated]
-/// ```
-pub fn repeated(calls: &[(String, u64)], s: &dyn Syntax) -> Option<Diagnostic> {
-    let total: u64 = calls.iter().map(|(_, n)| n).sum();
-    let further = |n: u64| pluralize(n, "further call", "further calls");
-    let function = |f: &str| format!("`{}`", s.call(&call(f, &[])));
-    let (function_name, headline) = match calls {
-        [] => return None,
-        [(f, n)] => (
-            Some(f.clone()),
-            format!(
-                "Column types changed in {} of {}.",
-                further(*n),
-                function(f)
-            ),
-        ),
-        _ => (None, format!("Column types changed in {}.", further(total))),
-    };
-    Some(Diagnostic {
-        code: "join_types_repeated".to_string(),
-        kind: Kind::Types,
-        severity: Severity::Info,
-        function: function_name,
-        headline,
-        detail: None,
-        expected: None,
-        received: None,
-        suggestions: Vec::new(),
-        problems: Vec::new(),
-        cause: None,
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -326,16 +287,5 @@ mod tests {
                 .record(&RSyntax)
                 .is_none()
         );
-    }
-
-    #[test]
-    fn counted_calls_are_one_message() {
-        let d = repeated(&[("R8::join".into(), 3)], &RSyntax).unwrap();
-        assert_eq!(d.code, "join_types_repeated");
-        assert_eq!(
-            d.headline,
-            "Column types changed in 3 further calls of `r8join()`."
-        );
-        assert!(repeated(&[], &RSyntax).is_none());
     }
 }

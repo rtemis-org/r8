@@ -24,12 +24,14 @@ decides requires it, to state the rule.}
 \item{columns_of}{Optional Character: The name of an earlier parameter, of
 a table type or of \code{type_dyn(Table)}, whose column names this parameter
 takes. The parameter is of a string, a vector of strings, or
-\code{type_option()} of either, as in \code{arg(type_vec(type_character()), columns_of = "x")}, or is a dispatched parameter without a type whose
-methods take strings, as \code{columns} of \code{\link[=r8select]{r8select()}} is: \code{arg(columns_of = "x")}. At a call, a column name written without quotes, where no variable
-has that name, is refused with the names as strings: \code{r8select(x, age)}
-suggests \code{c("age")}. Column positions, such as \code{1:2}, are refused, and for
-up to eight positions within the table the suggestion gives the names at
-those positions. \code{\link[=r8to_json_schema]{r8to_json_schema()}} writes it as \code{x-r8.columns_of}.}
+\code{type_option()} of either, as in \code{arg(type_vec(type_character()), columns_of = "x")}, or is a parameter without a type that takes strings
+among other forms, as \code{columns} of \code{\link[=r8select]{r8select()}} and of \code{\link[=r8unpivot]{r8unpivot()}} is:
+\code{arg(columns_of = "x")}. At a call, a column name written without
+quotes, where no variable has that name, is refused with the names as
+strings: \code{r8select(x, age)} suggests \code{c("age")}. Column positions, such
+as \code{1:2}, are refused, and for up to eight positions within the table the
+suggestion gives the names at those positions. \code{\link[=r8to_json_schema]{r8to_json_schema()}}
+writes it as \code{x-r8.columns_of}.}
 }
 \value{
 In \code{\link[=params]{params()}}, a parameter's declaration. In a function that R

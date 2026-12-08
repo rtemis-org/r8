@@ -1100,7 +1100,13 @@ impl Refusal for Relation {
                 "an R8 value, constructed by its type".to_string()
             }
             Relation::ExplainCall { .. } => {
-                let calls: Vec<String> = ["R8::map", "R8::summarize", "R8::set", "R8::join"]
+                let calls: Vec<String> = [
+                    "R8::map",
+                    "R8::summarize",
+                    "R8::set",
+                    "R8::join",
+                    "R8::unpivot",
+                ]
                     .iter()
                     .map(|f| s.call(&call(f, &[])))
                     .collect();

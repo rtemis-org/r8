@@ -115,6 +115,7 @@
             "update",
             "filter",
             "join",
+            "unpivot",
             "check",
             "call",
             "calc",
@@ -917,6 +918,316 @@
                     "refused": {
                       "type": "string",
                       "pattern": "^join_[a-z_]+$"
+                    }
+                  }
+                }
+              ]
+            }
+          }
+        },
+        {
+          "required": [
+            "type",
+            "options"
+          ],
+          "properties": {
+            "op": {
+              "const": "unpivot"
+            },
+            "input": {
+              "type": "object"
+            },
+            "options": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "columns": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "groups": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "required": [
+                      "name",
+                      "columns"
+                    ],
+                    "additionalProperties": false,
+                    "properties": {
+                      "name": {
+                        "type": "string"
+                      },
+                      "columns": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                },
+                "names_to": {
+                  "type": "string"
+                },
+                "values_to": {
+                  "type": "string"
+                },
+                "labels": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "drop_missing": {
+                  "type": "boolean"
+                }
+              },
+              "oneOf": [
+                {
+                  "required": [
+                    "columns"
+                  ]
+                },
+                {
+                  "required": [
+                    "groups"
+                  ]
+                }
+              ]
+            },
+            "expect": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "required": [
+                    "columns"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "columns": {
+                      "type": "object",
+                      "additionalProperties": {
+                        "type": "array"
+                      }
+                    },
+                    "levels": {
+                      "description": "The levels of each factor column of the result, in order.",
+                      "type": "object",
+                      "additionalProperties": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "types": {
+                      "description": "The type that each column of the result stores, as R8 writes it, or null for the default of its kind.",
+                      "type": "object",
+                      "additionalProperties": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      }
+                    },
+                    "widened": {
+                      "description": "Each stacked column whose type differs from its value column's, with the value column, in order.",
+                      "type": "array",
+                      "items": {
+                        "type": "array",
+                        "prefixItems": [
+                          {
+                            "type": "string"
+                          },
+                          {
+                            "type": "string"
+                          }
+                        ],
+                        "minItems": 2,
+                        "maxItems": 2
+                      }
+                    },
+                    "rules": {
+                      "description": "The number of rules of the table that the result keeps, and each rule that it leaves: its position among the rules, from 1, and the columns that it reads and the result lacks.",
+                      "type": "object",
+                      "required": [
+                        "kept",
+                        "dropped"
+                      ],
+                      "additionalProperties": false,
+                      "properties": {
+                        "kept": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "dropped": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "required": [
+                              "position",
+                              "columns"
+                            ],
+                            "additionalProperties": false,
+                            "properties": {
+                              "position": {
+                                "type": "integer",
+                                "minimum": 1
+                              },
+                              "columns": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    },
+                    "dry_run": {
+                      "description": "The description of the result that the dry run of the call gives: the rows before and after; each column of `x`, kept or stacked into its value column, then the names column and the value columns, added, each with its types before and after as R8 writes them; the levels of the names column; and each rule of `x`, by its position from 1 and its ID, with whether the result keeps it.",
+                      "type": "object",
+                      "required": [
+                        "rows",
+                        "rows_after",
+                        "columns",
+                        "levels",
+                        "rules"
+                      ],
+                      "additionalProperties": false,
+                      "properties": {
+                        "rows": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "rows_after": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "columns": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "required": [
+                              "column",
+                              "to",
+                              "change",
+                              "type",
+                              "type_to"
+                            ],
+                            "additionalProperties": false,
+                            "properties": {
+                              "column": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "to": {
+                                "type": "string"
+                              },
+                              "change": {
+                                "enum": [
+                                  "kept",
+                                  "stacked",
+                                  "added"
+                                ]
+                              },
+                              "type": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "type_to": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              }
+                            }
+                          }
+                        },
+                        "levels": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "rules": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "required": [
+                              "position",
+                              "id",
+                              "kept"
+                            ],
+                            "additionalProperties": false,
+                            "properties": {
+                              "position": {
+                                "type": "integer",
+                                "minimum": 1
+                              },
+                              "id": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "kept": {
+                                "type": "boolean"
+                              }
+                            }
+                          }
+                        }
+                      }
+                    },
+                    "plan": {
+                      "description": "The plan of the call (`explain()`), as the op `plan` gives it: the plan record, its headline, and its Mermaid flowchart, compared exactly.",
+                      "type": "object",
+                      "required": [
+                        "plan",
+                        "headline",
+                        "mermaid"
+                      ],
+                      "additionalProperties": false,
+                      "properties": {
+                        "plan": {
+                          "type": "object",
+                          "required": [
+                            "nodes"
+                          ],
+                          "properties": {
+                            "nodes": {
+                              "type": "array"
+                            }
+                          }
+                        },
+                        "headline": {
+                          "type": "string"
+                        },
+                        "mermaid": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "type": "object",
+                  "required": [
+                    "refused"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "refused": {
+                      "type": "string",
+                      "pattern": "^unpivot_[a-z_]+$"
                     }
                   }
                 }

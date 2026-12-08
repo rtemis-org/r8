@@ -649,8 +649,10 @@ impl Checker<'_> {
     /// named is an earlier one, of `dyn(R8::Table)` or of a table type, a
     /// type of another namespace accepted as the registry holds it, and the
     /// parameter is of a string, a vector of strings, or `option()` of either,
-    /// or is a dispatched parameter without a type, whose methods take strings
-    /// among other types, as `columns` of `r8select()`.
+    /// or is a parameter without a type, which takes strings among other
+    /// forms: a dispatched one, as `columns` of `r8select()`, whose methods
+    /// take strings, and one that the body reads, as `columns` of
+    /// `r8unpivot()`.
     fn columns_of(&mut self, params: &[ParamDef], path: &str) {
         for (i, p) in params.iter().enumerate() {
             let ParamDef::Full(q) = p else { continue };
@@ -666,7 +668,7 @@ impl Checker<'_> {
             let own = match &q.ty {
                 Some(FieldType::Option { inner }) => strings(inner),
                 Some(t) => strings(t),
-                None => q.dispatch,
+                None => true,
             };
             if !own {
                 self.report(
@@ -889,6 +891,7 @@ impl Checker<'_> {
             && !q.decided_default
             && q.compute.is_none()
             && q.description.is_empty()
+            && q.columns_of.is_none()
         {
             self.report(
                 "param_form",

@@ -1,0 +1,862 @@
+//! The refusals of an unpivot: arguments that name no columns, columns that
+//! `x` does not hold or that `columns` names twice, entries of a list of
+//! different lengths, `labels` that do not name each stacked column once,
+//! names that are no column names or that the result holds twice, stacked
+//! columns of a type that no unpivot stacks, or of other kinds, units, zones,
+//! or levels, and a result of more rows than a table holds. Each is a record
+//! of the catalog's codes `unpivot_*`.
+//!
+//! spec: R8/reshape#refusals
+
+use serde_json::json;
+
+use crate::diagnostic::call::{call, field_type, reference};
+use crate::diagnostic::{Object, PairKind, Received, Refusal, Suggestion};
+use crate::ir::FieldType;
+use crate::message::{group_digits, pluralize};
+use crate::metadata::ColumnKind;
+use crate::problem::{Lit, Syntax, and_list, others};
+use crate::table::join::MAX_ROWS;
+
+/// The columns that a record names at most in one list.
+const LISTED: usize = 5;
+
+/// An unpivot that the call's arguments or the table refuse.
+#[derive(Debug, Clone, PartialEq)]
+pub enum UnpivotRefusal {
+    /// `columns` names no column: an empty selection, a list without
+    /// entries, or an entry that names none.
+    ColumnsEmpty {
+        /// The entry that names none, for a list with entries.
+        entry: Option<String>,
+    },
+    /// A name of `columns` that is no column of `x`.
+    ColumnUnknown {
+        /// The name.
+        name: String,
+        /// The nearest name of a column of `x`, where one is near.
+        nearest: Option<String>,
+    },
+    /// A column that `columns` names twice.
+    ColumnRepeated {
+        /// The column.
+        name: String,
+        /// The entries of the two places, for a list.
+        entries: Option<(String, String)>,
+    },
+    /// A stacked column whose cells do not read.
+    ColumnUnread {
+        /// The column.
+        name: String,
+        /// Why its cells do not read.
+        why: String,
+    },
+    /// A table that does not read.
+    TableUnread {
+        /// Why it does not read.
+        why: String,
+    },
+    /// A stacked column of a type that no unpivot stacks.
+    ColumnType {
+        /// The column.
+        name: String,
+        /// Its type, in the notation of types.
+        ty: String,
+    },
+    /// Entries of a list of different numbers of columns.
+    EntryLengths {
+        /// Each entry and its number of columns, in order.
+        entries: Vec<(String, u64)>,
+    },
+    /// A list of `columns` without `labels`.
+    LabelsRequired {
+        /// The columns of each entry, by entry, in order, from which a
+        /// suggestion reads labels.
+        entries: Vec<(String, Vec<String>)>,
+    },
+    /// `labels` of another length than the stacked columns of each group.
+    LabelsLength {
+        /// The labels.
+        labels: u64,
+        /// The stacked columns of each group.
+        columns: u64,
+    },
+    /// A label that `labels` holds twice.
+    LabelsRepeated {
+        /// The label.
+        label: String,
+        /// Its second place in `labels`, from 1.
+        at: u64,
+    },
+    /// `values_to` with a list of `columns`.
+    ValuesToEntries,
+    /// A name of a new column that is no column name.
+    ColumnName {
+        /// The argument that gives it: `names_to`, `values_to`, or
+        /// `columns`, whose entries name the value columns.
+        argument: String,
+        /// The name.
+        name: String,
+    },
+    /// Names that two columns of the result take.
+    Names {
+        /// The names, in the order of the result.
+        names: Vec<String>,
+    },
+    /// Stacked columns of a group of other kinds.
+    Kinds {
+        /// The group's entry, for a list.
+        entry: Option<String>,
+        /// Each kind and its columns, in the order of the first column of
+        /// each.
+        kinds: Vec<(ColumnKind, Vec<String>)>,
+        /// The type of the group's first column, which a conversion of the
+        /// others takes.
+        to: Box<FieldType>,
+    },
+    /// Stacked columns of a group of other units.
+    Units {
+        /// The group's entry, for a list.
+        entry: Option<String>,
+        /// Each unit, `None` for none, and its columns, in the order of the
+        /// first column of each.
+        units: Vec<(Option<String>, Vec<String>)>,
+    },
+    /// Stacked date-times of a group of other zones.
+    Zones {
+        /// The group's entry, for a list.
+        entry: Option<String>,
+        /// Each zone, `None` for the unset zone, and its columns, in the order
+        /// of the first column of each.
+        zones: Vec<(Option<String>, Vec<String>)>,
+    },
+    /// Stacked factors of a group of other levels: of a type that states its
+    /// levels, or ordered.
+    Levels {
+        /// The group's entry, for a list.
+        entry: Option<String>,
+        /// The first column whose levels differ from those of the group's
+        /// first column.
+        column: String,
+        /// The levels of `column`, in order.
+        levels: Vec<String>,
+        /// Whether the factors are ordered.
+        ordered: bool,
+        /// The columns of the group, in order, which a conversion to
+        /// `type_factor_open()` takes.
+        columns: Vec<String>,
+        /// The type of the group's first column, which a conversion of the
+        /// others takes where the factors are ordered.
+        to: Box<FieldType>,
+    },
+    /// A result of more rows than a table holds.
+    Rows {
+        /// The rows of the long form.
+        rows: u64,
+    },
+}
+
+/// A group of stacked columns as a headline names it: `the stacked
+/// columns`, or `the columns of the entry `sbp``.
+fn group_text(entry: &Option<String>, s: &dyn Syntax) -> String {
+    match entry {
+        None => "The stacked columns".to_string(),
+        Some(e) => format!(
+            "The columns of the entry {} of {}",
+            s.name(e),
+            s.name("columns")
+        ),
+    }
+}
+
+/// The names `names` as a message lists them: the first [`LISTED`], and the
+/// number of the others.
+fn names_text(names: &[String], s: &dyn Syntax) -> String {
+    let mut items: Vec<String> = names.iter().take(LISTED).map(|n| s.name(n)).collect();
+    if names.len() > LISTED {
+        items.push(others(names.len() - LISTED));
+    }
+    and_list(&items)
+}
+
+/// A column of the kind `k` in words: `a column of integers`, `a factor`.
+fn kind_text(k: ColumnKind) -> &'static str {
+    match k {
+        ColumnKind::Logical => "a column of logicals",
+        ColumnKind::Integer => "a column of integers",
+        ColumnKind::Double => "a column of doubles",
+        ColumnKind::Character => "a column of texts",
+        ColumnKind::Date => "a column of dates",
+        ColumnKind::DateTime => "a column of date-times",
+        ColumnKind::CivilDatetime => "a column of civil date-times",
+        ColumnKind::Factor { ordered: false } => "a factor",
+        ColumnKind::Factor { ordered: true } => "an ordered factor",
+    }
+}
+
+/// The parts of a group, each with its columns: `` `a` and `b`: kg; `c`: no
+/// unit ``.
+fn parts_text<T>(
+    parts: &[(T, Vec<String>)],
+    what: impl Fn(&T) -> String,
+    s: &dyn Syntax,
+) -> String {
+    parts
+        .iter()
+        .map(|(t, columns)| format!("{}: {}", names_text(columns, s), what(t)))
+        .collect::<Vec<_>>()
+        .join("; ")
+}
+
+/// The labels of a list of `columns` that the names of its columns suggest:
+/// for each place, the end that the names of the entries' columns at that
+/// place share, after its first `_` or `.`, where each is not empty and the
+/// labels are distinct: `v1` for `sbp_v1` and `dbp_v1`.
+fn labels_from(entries: &[(String, Vec<String>)]) -> Option<Vec<String>> {
+    let k = entries.first()?.1.len();
+    let mut out = Vec::with_capacity(k);
+    for j in 0..k {
+        let names: Vec<&str> = entries
+            .iter()
+            .map(|(_, c)| c.get(j).map(String::as_str))
+            .collect::<Option<_>>()?;
+        let first = names[0];
+        // The longest end that every name shares, by characters.
+        let mut end = first.len();
+        for (b, _) in first.char_indices().rev() {
+            if names.iter().all(|n| n.ends_with(&first[b..])) {
+                end = b;
+            } else {
+                break;
+            }
+        }
+        let shared = &first[end..];
+        let label = shared.find(['_', '.']).map(|p| &shared[p + 1..])?;
+        if label.is_empty() {
+            return None;
+        }
+        out.push(label.to_string());
+    }
+    let distinct = out.iter().enumerate().all(|(i, l)| !out[..i].contains(l));
+    distinct.then_some(out)
+}
+
+impl Refusal for UnpivotRefusal {
+    fn code(&self) -> String {
+        match self {
+            UnpivotRefusal::ColumnsEmpty { .. } => "unpivot_columns_empty",
+            UnpivotRefusal::ColumnUnknown { .. } => "unpivot_column_unknown",
+            UnpivotRefusal::ColumnRepeated { .. } => "unpivot_column_repeated",
+            UnpivotRefusal::ColumnUnread { .. } => "unpivot_column_unread",
+            UnpivotRefusal::TableUnread { .. } => "unpivot_table_unread",
+            UnpivotRefusal::ColumnType { .. } => "unpivot_column_type",
+            UnpivotRefusal::EntryLengths { .. } => "unpivot_entry_lengths",
+            UnpivotRefusal::LabelsRequired { .. } => "unpivot_labels_required",
+            UnpivotRefusal::LabelsLength { .. } => "unpivot_labels_length",
+            UnpivotRefusal::LabelsRepeated { .. } => "unpivot_labels_repeated",
+            UnpivotRefusal::ValuesToEntries => "unpivot_values_to_entries",
+            UnpivotRefusal::ColumnName { .. } => "unpivot_column_name",
+            UnpivotRefusal::Names { .. } => "unpivot_names",
+            UnpivotRefusal::Kinds { .. } => "unpivot_kinds",
+            UnpivotRefusal::Units { .. } => "unpivot_units",
+            UnpivotRefusal::Zones { .. } => "unpivot_zones",
+            UnpivotRefusal::Levels { .. } => "unpivot_levels",
+            UnpivotRefusal::Rows { .. } => "unpivot_rows",
+        }
+        .to_string()
+    }
+
+    fn kind(&self) -> PairKind {
+        match self {
+            UnpivotRefusal::ColumnUnread { .. }
+            | UnpivotRefusal::TableUnread { .. }
+            | UnpivotRefusal::Rows { .. } => PairKind::Value,
+            _ => PairKind::Argument,
+        }
+    }
+
+    fn headline(&self, s: &dyn Syntax) -> String {
+        match self {
+            UnpivotRefusal::ColumnsEmpty { entry: None } => {
+                format!("{} names no column.", s.name("columns"))
+            }
+            UnpivotRefusal::ColumnsEmpty { entry: Some(e) } => format!(
+                "The entry {} of {} names no column.",
+                s.name(e),
+                s.name("columns")
+            ),
+            UnpivotRefusal::ColumnUnknown { name, .. } => format!(
+                "{} names {}, which is not a column of {}.",
+                s.name("columns"),
+                s.name(name),
+                s.name("x")
+            ),
+            UnpivotRefusal::ColumnRepeated {
+                name,
+                entries: None,
+            } => format!("{} names {} twice.", s.name("columns"), s.name(name)),
+            UnpivotRefusal::ColumnRepeated {
+                name,
+                entries: Some((a, b)),
+            } if a == b => format!(
+                "The entry {} of {} names {} twice.",
+                s.name(a),
+                s.name("columns"),
+                s.name(name)
+            ),
+            UnpivotRefusal::ColumnRepeated {
+                name,
+                entries: Some((a, b)),
+            } => format!(
+                "The entries {} and {} of {} each name {}.",
+                s.name(a),
+                s.name(b),
+                s.name("columns"),
+                s.name(name)
+            ),
+            UnpivotRefusal::ColumnUnread { name, .. } => format!(
+                "The cells of column {} of {} do not read.",
+                s.name(name),
+                s.name("x")
+            ),
+            UnpivotRefusal::TableUnread { .. } => {
+                format!("{} does not read as a table.", s.name("x"))
+            }
+            UnpivotRefusal::ColumnType { name, ty } => format!(
+                "Column {} of {} is of `{ty}`, a type whose cells an unpivot does not stack.",
+                s.name(name),
+                s.name("x")
+            ),
+            UnpivotRefusal::EntryLengths { .. } => format!(
+                "The entries of {} name different numbers of columns.",
+                s.name("columns")
+            ),
+            UnpivotRefusal::LabelsRequired { .. } => format!(
+                "{} is required where {} is a list.",
+                s.name("labels"),
+                s.name("columns")
+            ),
+            UnpivotRefusal::LabelsLength { labels, columns } => format!(
+                "{} holds {}, and each group of {} {}.",
+                s.name("labels"),
+                pluralize(*labels, "label", "labels"),
+                s.name("columns"),
+                pluralize(*columns, "column", "columns")
+            ),
+            UnpivotRefusal::LabelsRepeated { label, .. } => format!(
+                "{} holds {} twice.",
+                s.name("labels"),
+                s.lit(&Lit::Str(label.clone()))
+            ),
+            UnpivotRefusal::ValuesToEntries => format!(
+                "{} is given with a list of {}, whose entries name the value columns.",
+                s.name("values_to"),
+                s.name("columns")
+            ),
+            UnpivotRefusal::ColumnName { argument, name } => format!(
+                "{} gives a new column the name {}: a name is not empty, does not begin with `$`, and holds no control character.",
+                if argument == "columns" {
+                    format!("An entry of {}", s.name("columns"))
+                } else {
+                    s.name(argument)
+                },
+                s.lit(&Lit::Str(name.clone()))
+            ),
+            UnpivotRefusal::Names { names } => match names.as_slice() {
+                [one] => format!("The result holds two columns named {}.", s.name(one)),
+                _ => format!(
+                    "The result holds two columns of each of the names {}.",
+                    names_text(names, s)
+                ),
+            },
+            UnpivotRefusal::Kinds { entry, kinds, .. } => format!(
+                "{} are of {} kinds.",
+                group_text(entry, s),
+                group_digits(kinds.len() as u64)
+            ),
+            UnpivotRefusal::Units { entry, units } => format!(
+                "{} are of {} units.",
+                group_text(entry, s),
+                group_digits(units.len() as u64)
+            ),
+            UnpivotRefusal::Zones { entry, zones } => format!(
+                "{} are date-times of {} zones.",
+                group_text(entry, s),
+                group_digits(zones.len() as u64)
+            ),
+            UnpivotRefusal::Levels {
+                column,
+                ordered,
+                columns,
+                ..
+            } => format!(
+                "Column {} is {} of other levels than column {}.",
+                s.name(column),
+                if *ordered {
+                    "an ordered factor"
+                } else {
+                    "a factor"
+                },
+                s.name(&columns[0])
+            ),
+            UnpivotRefusal::Rows { rows } => {
+                format!("The unpivot gives {} rows.", group_digits(*rows))
+            }
+        }
+    }
+
+    fn expected(&self, s: &dyn Syntax) -> String {
+        match self {
+            UnpivotRefusal::ColumnsEmpty { .. } => format!(
+                "the names of the columns to stack, or an {} that selects them",
+                s.call(&call("R8::each", &[]))
+            ),
+            UnpivotRefusal::ColumnUnknown { .. } => {
+                format!("the name of a column of {}", s.name("x"))
+            }
+            UnpivotRefusal::ColumnRepeated { .. } => "each column once".to_string(),
+            UnpivotRefusal::ColumnUnread { .. } => "a column whose cells read".to_string(),
+            UnpivotRefusal::TableUnread { .. } => "an R8 table".to_string(),
+            UnpivotRefusal::ColumnType { .. } => {
+                "columns of logicals, numbers, texts, a factor, dates, date-times, or civil date-times"
+                    .to_string()
+            }
+            UnpivotRefusal::EntryLengths { .. } => {
+                "entries of one length: the stacked columns of one label at one place in each"
+                    .to_string()
+            }
+            UnpivotRefusal::LabelsRequired { .. } => format!(
+                "{}, a label for each place of the columns of an entry",
+                s.name("labels")
+            ),
+            UnpivotRefusal::LabelsLength { columns, .. } => format!(
+                "{}, one for each column of a group",
+                pluralize(*columns, "label", "labels")
+            ),
+            UnpivotRefusal::LabelsRepeated { .. } => "distinct labels".to_string(),
+            UnpivotRefusal::ValuesToEntries => format!(
+                "no {}: each entry of {} names its value column",
+                s.name("values_to"),
+                s.name("columns")
+            ),
+            UnpivotRefusal::ColumnName { .. } => {
+                "a name that is not empty, does not begin with `$`, and holds no control character"
+                    .to_string()
+            }
+            UnpivotRefusal::Names { .. } => format!(
+                "new columns, named by {}, {}, or the entries of {}, whose names no other column of the result holds",
+                s.name("names_to"),
+                s.name("values_to"),
+                s.name("columns")
+            ),
+            UnpivotRefusal::Kinds { .. } => "stacked columns of one kind".to_string(),
+            UnpivotRefusal::Units { .. } => "stacked columns of one unit".to_string(),
+            UnpivotRefusal::Zones { .. } => "stacked date-times of one zone".to_string(),
+            UnpivotRefusal::Levels { ordered, .. } => {
+                if *ordered {
+                    "ordered factors of the same levels in the same order".to_string()
+                } else {
+                    format!(
+                        "factors of the same levels in the same order, or factors of {}, whose levels an unpivot combines",
+                        s.call(&call("R8::factor_open", &[]))
+                    )
+                }
+            }
+            UnpivotRefusal::Rows { .. } => format!("at most {} rows", group_digits(MAX_ROWS)),
+        }
+    }
+
+    fn received(&self) -> Received {
+        let text = |t: String| Received {
+            text: Some(t),
+            ..Received::of(Object::Other)
+        };
+        let syntax = crate::problem::Neutral;
+        match self {
+            UnpivotRefusal::ColumnsEmpty { .. } => Received {
+                length: Some(0),
+                ..Received::of(Object::Text)
+            },
+            UnpivotRefusal::ColumnUnknown { name, .. }
+            | UnpivotRefusal::ColumnRepeated { name, .. } => text(name.clone()),
+            UnpivotRefusal::ColumnUnread { why, .. } | UnpivotRefusal::TableUnread { why } => {
+                text(why.clone())
+            }
+            UnpivotRefusal::ColumnType { ty, .. } => text(ty.clone()),
+            UnpivotRefusal::EntryLengths { entries } => text(
+                entries
+                    .iter()
+                    .map(|(e, n)| {
+                        format!("{}: {}", syntax.name(e), pluralize(*n, "column", "columns"))
+                    })
+                    .collect::<Vec<_>>()
+                    .join("; "),
+            ),
+            UnpivotRefusal::LabelsRequired { .. } => text(format!("no {}", syntax.name("labels"))),
+            UnpivotRefusal::LabelsLength { labels, .. } => Received {
+                length: Some(*labels),
+                ..Received::of(Object::Text)
+            },
+            UnpivotRefusal::LabelsRepeated { label, at } => {
+                Received::element(Object::Text, label.clone(), *at)
+            }
+            UnpivotRefusal::ValuesToEntries => text(syntax.name("values_to")),
+            UnpivotRefusal::ColumnName { name, .. } => text(syntax.lit(&Lit::Str(name.clone()))),
+            UnpivotRefusal::Names { names } => text(names_text(names, &syntax)),
+            UnpivotRefusal::Kinds { kinds, .. } => {
+                text(parts_text(kinds, |k| kind_text(*k).to_string(), &syntax))
+            }
+            UnpivotRefusal::Units { units, .. } => text(parts_text(
+                units,
+                |u| match u {
+                    Some(u) => syntax.lit(&Lit::Str(u.clone())),
+                    None => "no unit".to_string(),
+                },
+                &syntax,
+            )),
+            UnpivotRefusal::Zones { zones, .. } => text(parts_text(
+                zones,
+                |z| match z {
+                    Some(z) => syntax.lit(&Lit::Str(z.clone())),
+                    None => "the unset zone".to_string(),
+                },
+                &syntax,
+            )),
+            UnpivotRefusal::Levels { levels, .. } => {
+                let (shown, n) = crate::problem::listed_values(levels);
+                let mut items: Vec<String> = shown.iter().map(|l| format!("\"{l}\"")).collect();
+                if n > items.len() {
+                    items.push(others(n - items.len()));
+                }
+                text(format!("the levels {}", and_list(&items)))
+            }
+            UnpivotRefusal::Rows { rows } => text(format!("{} rows", group_digits(*rows))),
+        }
+    }
+
+    fn suggestions(&self, s: &dyn Syntax) -> Vec<Suggestion> {
+        // A conversion of the columns `columns` of `x` to the type `t`.
+        let convert = |columns: &[String], t: &FieldType, gloss: String| {
+            field_type(t).map(|t| {
+                let types: serde_json::Map<String, serde_json::Value> =
+                    columns.iter().map(|c| (c.clone(), t.clone())).collect();
+                Suggestion::call(
+                    call(
+                        "R8::to_raven",
+                        &[
+                            ("x", reference("x")),
+                            ("types", serde_json::Value::Object(types)),
+                        ],
+                    ),
+                    gloss,
+                )
+            })
+        };
+        match self {
+            UnpivotRefusal::ColumnUnknown {
+                nearest: Some(n), ..
+            } => vec![Suggestion::words(format!(
+                "The nearest column of {} is {}.",
+                s.name("x"),
+                s.name(n)
+            ))],
+            UnpivotRefusal::LabelsRequired { entries } => {
+                let mut out = Vec::new();
+                if let Some(labels) = labels_from(entries) {
+                    let columns: serde_json::Map<String, serde_json::Value> = entries
+                        .iter()
+                        .map(|(e, c)| (e.clone(), json!(c)))
+                        .collect();
+                    out.push(Suggestion::call(
+                        call(
+                            "R8::unpivot",
+                            &[
+                                ("x", reference("x")),
+                                ("columns", serde_json::Value::Object(columns)),
+                                ("labels", json!(labels)),
+                            ],
+                        ),
+                        "labels each place by the end that its columns' names share",
+                    ));
+                }
+                out.push(Suggestion::words(format!(
+                    "{} names the rows of each place of the entries' columns, in their order, and gives the names column its levels.",
+                    s.name("labels")
+                )));
+                out
+            }
+            UnpivotRefusal::ValuesToEntries => vec![Suggestion::words(format!(
+                "The names of the entries of {} name the value columns.",
+                s.name("columns")
+            ))],
+            UnpivotRefusal::Names { .. } => vec![Suggestion::words(format!(
+                "{} names the names column, and {} or the entries of {} the value columns; each takes a name that no column outside {} holds.",
+                s.name("names_to"),
+                s.name("values_to"),
+                s.name("columns"),
+                s.name("columns")
+            ))],
+            UnpivotRefusal::Kinds { kinds, to, .. } => {
+                let others: Vec<String> = kinds.iter().skip(1).flat_map(|(_, c)| c.clone()).collect();
+                let first = kinds.first().map(|(_, c)| c.clone()).unwrap_or_default();
+                convert(
+                    &others,
+                    to,
+                    format!(
+                        "converts the other columns to the type of {}, refusing a value that the conversion would change",
+                        names_text(&first, s)
+                    ),
+                )
+                .into_iter()
+                .collect()
+            }
+            UnpivotRefusal::Units { units, .. } => {
+                // The columns without a unit, where the others share one.
+                let stated: Vec<&String> = units.iter().filter_map(|(u, _)| u.as_ref()).collect();
+                let bare: Vec<String> = units
+                    .iter()
+                    .filter(|(u, _)| u.is_none())
+                    .flat_map(|(_, c)| c.clone())
+                    .collect();
+                match stated.as_slice() {
+                    [unit] => {
+                        let units: serde_json::Map<String, serde_json::Value> =
+                            bare.iter().map(|c| (c.clone(), json!(unit))).collect();
+                        vec![Suggestion::call(
+                            call(
+                                "R8::annotate",
+                                &[
+                                    ("x", reference("x")),
+                                    ("unit", serde_json::Value::Object(units)),
+                                ],
+                            ),
+                            format!(
+                                "states the unit {} of the columns without one, where their cells are in it",
+                                s.lit(&Lit::Str((*unit).clone()))
+                            ),
+                        )]
+                    }
+                    _ => vec![Suggestion::words(
+                        "A conversion of the cells of each column to one unit, and that unit stated for each, gives the stacked columns one unit."
+                            .to_string(),
+                    )],
+                }
+            }
+            UnpivotRefusal::Zones { zones, .. } => {
+                let first = zones.first().map(|(z, _)| z.clone()).unwrap_or_default();
+                vec![Suggestion::words(format!(
+                    "{} gives the instants of a column the zone {} of the first column.",
+                    s.call(&call("R8::with_zone", &[])),
+                    match first {
+                        Some(z) => s.lit(&Lit::Str(z)),
+                        None => "unset".to_string(),
+                    }
+                ))]
+            }
+            UnpivotRefusal::Levels {
+                ordered: false,
+                columns,
+                ..
+            } => convert(
+                columns,
+                &FieldType::FactorOpen {
+                    ordered: false,
+                    missing: false,
+                },
+                "gives the factors the open type, whose levels an unpivot combines in the order of the columns".to_string(),
+            )
+            .into_iter()
+            .collect(),
+            UnpivotRefusal::Levels {
+                ordered: true,
+                columns,
+                to,
+                ..
+            } => {
+                let others: Vec<String> = columns.iter().skip(1).cloned().collect();
+                convert(
+                    &others,
+                    to,
+                    format!(
+                        "converts the other factors to the levels of {}, refusing a value outside them",
+                        s.name(&columns[0])
+                    ),
+                )
+                .into_iter()
+                .collect()
+            }
+            UnpivotRefusal::Rows { .. } => vec![Suggestion::words(format!(
+                "{} of {} before the unpivot, or fewer stacked columns, gives fewer rows.",
+                s.call(&call("R8::filter", &[])),
+                s.name("x")
+            ))],
+            _ => Vec::new(),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::diagnostic::Diagnostic;
+    use crate::problem::Neutral;
+
+    fn integer() -> Box<FieldType> {
+        Box::new(FieldType::Integer(Default::default()))
+    }
+
+    #[test]
+    fn each_refusal_has_a_code_of_the_catalog() {
+        let all = [
+            UnpivotRefusal::ColumnsEmpty { entry: None },
+            UnpivotRefusal::ColumnsEmpty {
+                entry: Some("sbp".into()),
+            },
+            UnpivotRefusal::ColumnUnknown {
+                name: "sbp_v4".into(),
+                nearest: Some("sbp_v1".into()),
+            },
+            UnpivotRefusal::ColumnRepeated {
+                name: "a".into(),
+                entries: None,
+            },
+            UnpivotRefusal::ColumnRepeated {
+                name: "a".into(),
+                entries: Some(("p".into(), "q".into())),
+            },
+            UnpivotRefusal::ColumnUnread {
+                name: "a".into(),
+                why: "a list".into(),
+            },
+            UnpivotRefusal::TableUnread {
+                why: "a list".into(),
+            },
+            UnpivotRefusal::ColumnType {
+                name: "a".into(),
+                ty: "R8::json()".into(),
+            },
+            UnpivotRefusal::EntryLengths {
+                entries: vec![("sbp".into(), 3), ("dbp".into(), 2)],
+            },
+            UnpivotRefusal::LabelsRequired {
+                entries: vec![
+                    ("sbp".into(), vec!["sbp_v1".into(), "sbp_v2".into()]),
+                    ("dbp".into(), vec!["dbp_v1".into(), "dbp_v2".into()]),
+                ],
+            },
+            UnpivotRefusal::LabelsLength {
+                labels: 2,
+                columns: 3,
+            },
+            UnpivotRefusal::LabelsRepeated {
+                label: "v1".into(),
+                at: 2,
+            },
+            UnpivotRefusal::ValuesToEntries,
+            UnpivotRefusal::ColumnName {
+                argument: "names_to".into(),
+                name: String::new(),
+            },
+            UnpivotRefusal::ColumnName {
+                argument: "columns".into(),
+                name: "$x".into(),
+            },
+            UnpivotRefusal::Names {
+                names: vec!["id".into()],
+            },
+            UnpivotRefusal::Kinds {
+                entry: None,
+                kinds: vec![
+                    (ColumnKind::Integer, vec!["a".into()]),
+                    (ColumnKind::Double, vec!["b".into()]),
+                ],
+                to: integer(),
+            },
+            UnpivotRefusal::Units {
+                entry: None,
+                units: vec![
+                    (Some("kg".into()), vec!["a".into()]),
+                    (None, vec!["b".into()]),
+                ],
+            },
+            UnpivotRefusal::Zones {
+                entry: Some("t".into()),
+                zones: vec![
+                    (Some("UTC".into()), vec!["a".into()]),
+                    (None, vec!["b".into()]),
+                ],
+            },
+            UnpivotRefusal::Levels {
+                entry: None,
+                column: "b".into(),
+                levels: vec!["x".into(), "y".into()],
+                ordered: false,
+                columns: vec!["a".into(), "b".into()],
+                to: integer(),
+            },
+            UnpivotRefusal::Rows {
+                rows: 3_000_000_000,
+            },
+        ];
+        for r in &all {
+            let d = Diagnostic::refusal(r, &Neutral);
+            assert!(
+                crate::diagnostic::catalog::record_entry(&d.code).is_some(),
+                "`{}` is not a record of the catalog",
+                d.code
+            );
+            assert!(d.headline.ends_with('.'), "{}", d.headline);
+        }
+    }
+
+    #[test]
+    fn labels_read_from_the_shared_ends_of_the_names_where_each_place_has_one() {
+        let e = |a: &[&str], b: &[&str]| {
+            vec![
+                ("sbp".to_string(), a.iter().map(|s| s.to_string()).collect()),
+                ("dbp".to_string(), b.iter().map(|s| s.to_string()).collect()),
+            ]
+        };
+        assert_eq!(
+            labels_from(&e(&["sbp_v1", "sbp_v2"], &["dbp_v1", "dbp_v2"])),
+            Some(vec!["v1".to_string(), "v2".to_string()])
+        );
+        assert_eq!(
+            labels_from(&e(
+                &["sbp.visit_1", "sbp.visit_2"],
+                &["dbp.visit_1", "dbp.visit_2"]
+            )),
+            Some(vec!["visit_1".to_string(), "visit_2".to_string()])
+        );
+        // No separator in the shared end, and labels that repeat.
+        assert_eq!(labels_from(&e(&["sbp1", "sbp2"], &["dbp1", "dbp2"])), None);
+        assert_eq!(labels_from(&e(&["a_x", "b_x"], &["c_x", "d_x"])), None);
+    }
+
+    #[test]
+    fn a_refusal_of_other_kinds_names_the_columns_of_each_and_the_conversion() {
+        let r = UnpivotRefusal::Kinds {
+            entry: Some("sbp".into()),
+            kinds: vec![
+                (ColumnKind::Double, vec!["sbp_v1".into(), "sbp_v3".into()]),
+                (ColumnKind::Integer, vec!["sbp_v2".into()]),
+            ],
+            to: Box::new(FieldType::Double(Default::default())),
+        };
+        let d = Diagnostic::refusal(&r, &Neutral);
+        assert_eq!(d.code, "unpivot_kinds");
+        assert_eq!(
+            d.headline,
+            "The columns of the entry `sbp` of `columns` are of 2 kinds."
+        );
+        assert_eq!(
+            d.received.and_then(|r| r.text).as_deref(),
+            Some("`sbp_v1` and `sbp_v3`: a column of doubles; `sbp_v2`: a column of integers")
+        );
+        let said = d.suggestions[0].text(&Neutral);
+        assert!(
+            said.contains("to_raven") && said.contains("sbp_v2"),
+            "{said}"
+        );
+    }
+}
