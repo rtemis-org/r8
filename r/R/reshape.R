@@ -177,3 +177,253 @@ r8unpivot <- function(
   }
   rust()
 } # /R8::r8unpivot
+
+
+# %% r8pivot ----
+#' Spread the values of a column across new columns
+#'
+#' `r8pivot()` gives the wide form of a table: one row for each group of the
+#' rows by the id columns `by`, and one new column for each name, a value of the
+#' names column `names_from`, and each value column of `values_from` or entry
+#' of `aggregates`. The pair of a group and a name is a cell of the wide form.
+#'
+#' @section Names:
+#' The names column is a factor, a text, an integer, or a date. A closed factor
+#' gives one new column for each level, every level, in the order of its levels,
+#' so that the columns follow from its type; a text, an integer, an open factor,
+#' and a date give the values present, in the order of [r8sort()]. A double, a
+#' logical, and a date-time are refused, as is a missing name, with its count.
+#' A pivot whose new columns pass the setting `pivot_max_columns`
+#' ([r8setting()]), 100,000 by default, is refused.
+#'
+#' One value column or entry names each new column by its name alone; several
+#' name it `<value><separator><name>`, as `sbp_v1`, which [r8unpivot()] with a
+#' list of groups reads back. A new name that is not a column name, that a
+#' column of `by` holds, or that repeats is refused.
+#'
+#' @section Values:
+#' With `values_from`, the new column of a value column and a name holds, in
+#' the row of each group, the cell of the one row of the cell. A cell that two
+#' rows give is refused (`pivot_cells_repeated`), with `aggregates` as the fix.
+#' A cell that no row gives is missing, and its column stores the optional form
+#' of the value column's type, which one message lists (`pivot_types`, of the
+#' condition class `r8_types`); `fill`, a value that each new column's type
+#' admits, gives those cells its value, and the columns keep their types. A
+#' factor's `fill` is a factor; a level outside the column's levels, which an
+#' open factor admits, comes after them.
+#'
+#' @section Aggregates:
+#' With `aggregates`, a list of [calc()] values as [r8summarize()] takes it,
+#' the new column of an entry and a name holds the entry's aggregate over the
+#' rows of each cell, computed as [r8summarize()] computes it, and each entry
+#' takes the name and the type that [r8summarize()] gives it. A cell that no
+#' row gives takes `fill`, or the entry's aggregate of no rows: 0 for `n()`,
+#' `count()`, `sum()`, `n_unique()`, and `na_count()`, and a missing value for
+#' the others. A column that holds such a cell without `fill` stores the
+#' optional form of its type. A typed function that an entry calls is called
+#' over the rows of each cell, and over no rows where such a cell takes its
+#' aggregate; the error of a call names the cell by its id columns and its
+#' name, or the call over no rows.
+#'
+#' @section Id columns:
+#' The rows of the result are the groups of `by` present, in the order of
+#' [r8summarize()]'s groups; `character(0)` gives one row. `by = NULL` takes
+#' every column outside `names_from`, `values_from`, and the columns that
+#' `aggregates` reads, in the order of `x`, and one message names them
+#' (`pivot_by_default`, of the condition class `r8_default`).
+#'
+#' @section Result:
+#' The result is a [Raven] of the id columns, then, for each value column or
+#' entry in order, its new columns in the order of the names. The id columns
+#' keep their types, units, and descriptions. A new column takes the unit of
+#' its value column or entry, and the description of its value column followed
+#' by the clause "where `<names_from>` is `<name>`". The result keeps the rules
+#' of `x` that read the id columns alone, and one message names the rules that
+#' it leaves (`rules_dropped`, of the condition class `r8_rules`). The result
+#' is the same for any number of threads. [r8dry_run()] describes the result of
+#' a call and [r8explain()] gives its plan, each from the same checks, which
+#' read the id columns and the names column, without writing a cell; [r8bench()]
+#' records the plan of a call with the times of its stages.
+#'
+#' @param x A value of a table.
+#' @param names_from Character: The names column, whose values name the new
+#'   columns.
+#' @param ... Must be empty. Marks the end of the positional parameters:
+#'   every parameter after it is passed by its full name; an entry here is
+#'   refused, naming the parameter to use.
+#' @param values_from Optional Character: The value columns, whose cells the new
+#'   columns hold; `NULL` with `aggregates`.
+#' @param aggregates Optional List of [calc()] values: The entries, each
+#'   reduced over the rows of each cell, as in [r8summarize()]; [calcs()] gives
+#'   one. `NULL` with `values_from`.
+#' @param by Optional Character: The id columns, whose groups give the rows of
+#'   the result; `NULL` takes every column outside `names_from`, `values_from`,
+#'   and the columns that `aggregates` reads.
+#' @param fill Optional: The value of the cells that no row gives, which each
+#'   new column's type admits; `NULL` gives a missing value, or the aggregate
+#'   of no rows.
+#' @param separator Character: The text between the name of a value column or
+#'   an entry and a name, in the names of the new columns of several value
+#'   columns or entries.
+#' @param n_threads Optional Integer [1, Inf): The threads that the work in
+#'   Rust may use; `NULL` takes the setting `n_threads` ([r8setting()]), the
+#'   option `r8.n_threads` or the built-in count. A result is the same for any
+#'   number of threads.
+#' @param verbosity Integer [0, Inf): 0 writes no message and signals none,
+#'   and 1 the messages of the id columns taken by default
+#'   (`pivot_by_default`), of the rules that the result leaves
+#'   (`rules_dropped`), and of the new columns that store the optional form of
+#'   their types (`pivot_types`).
+#'
+#' @return A [Raven].
+#'
+#' @examples
+#' labs <- Raven(
+#'   patient_id = c(1L, 1L, 2L, 2L, 3L),
+#'   test = c("hba1c", "ldl", "hba1c", "ldl", "hba1c"),
+#'   value = c(6.1, 130, 7.4, 98, 5.8)
+#' )
+#' # One column for each test; patient 3 has no ldl.
+#' r8pivot(labs, "test", values_from = "value", by = "patient_id")
+#' # `fill` for the cells that no row gives.
+#' r8pivot(labs, "test", values_from = "value", by = "patient_id", fill = 0)
+#' # The count and the mean of each test for each patient.
+#' r8pivot(labs, "test", by = "patient_id", aggregates = calcs(n = n(), mean(value)))
+#' # Two values for one cell are an error that suggests `aggregates`.
+#' try(r8pivot(Raven(id = c(1L, 1L), k = c("a", "a"), v = 1:2), "k", values_from = "v", by = "id"))
+#'
+#' @export
+r8pivot <- function(
+  x = arg(type_dyn(Table), description = "An R8 table."),
+  names_from = arg(
+    type_character(),
+    description = "The names column, whose values name the new columns.",
+    columns_of = "x"
+  ),
+  ...,
+  values_from = arg(
+    type_vec(type_character()),
+    NULL,
+    description = "The value columns, whose cells the new columns hold; `NULL` with `aggregates`.",
+    columns_of = "x"
+  ),
+  aggregates = arg(
+    default = NULL,
+    description = "A list of `calc()` values, as `calcs()` gives, each reduced over the rows of each cell; `NULL` with `values_from`."
+  ),
+  by = arg(
+    type_vec(type_character()),
+    NULL,
+    description = "The id columns, whose groups give the rows of the result; `NULL` takes every column outside `names_from`, `values_from`, and the columns that `aggregates` reads.",
+    columns_of = "x"
+  ),
+  fill = arg(
+    default = NULL,
+    description = "The value of the cells that no row gives, which each new column's type admits; `NULL` gives a missing value, or the aggregate of no rows."
+  ),
+  separator = arg(
+    type_character(),
+    "_",
+    description = "The text between the name of a value column or an entry and a name, in the names of the new columns of several value columns or entries."
+  ),
+  n_threads = arg(
+    type_integer(min = 1L),
+    NULL,
+    description = paste(
+      "The threads that the work in Rust may use; `NULL` takes the setting",
+      "`n_threads` (`r8setting()`), the option `r8.n_threads` or the",
+      "built-in count."
+    )
+  ),
+  verbosity = arg(
+    type_integer(min = 0L, whole_doubles = TRUE),
+    1L,
+    description = "0 writes no message; 1 the id columns taken by default, the rules that the result leaves, and the new columns that store the optional form of their types."
+  )
+) {
+  if (...length() > 0L) {
+    .refuse_dots(...)
+  }
+  call <- pivot_call(
+    names_from,
+    values_from,
+    aggregates,
+    by,
+    fill,
+    separator,
+    n_threads
+  )
+  called <- calc_callers(call[["functions"]])
+  # The columns whose cells identify a cell of the wide form, for the message
+  # of a failed aggregate.
+  keys <- c(by, names_from)
+  res <- if (is.null(called[["functions"]])) {
+    r8_table_pivot(x, call, NULL, NULL)
+  } else {
+    calc_with_sites(
+      r8_table_pivot(x, call, called[["functions"]], called[["caller"]]),
+      x,
+      keys
+    )
+  }
+  calc_refused(res, x, keys)
+  res <- table_result(res, x)
+  .Call(.r8_c_inform, verbosity)
+  res
+} # /R8::r8pivot
+
+
+# %% pivot_call ----
+#' The call of a pivot, as the binding takes it
+#'
+#' @param names_from,values_from,aggregates,by,fill,separator,n_threads The
+#'   arguments of `r8pivot()`.
+#'
+#' @return A list of `names_from`, `values_from`, `by`, `fill`, and
+#'   `separator`, as given; `exprs`, `names`, `types`, and `functions` of
+#'   `aggregates` (`calc_entries()`), `NULL` without it; and `threads`, the
+#'   call's threads.
+#'
+#' @keywords internal
+#' @noRd
+pivot_call <- function(
+  names_from,
+  values_from,
+  aggregates,
+  by,
+  fill,
+  separator,
+  n_threads
+) {
+  run <- NULL
+  if (!is.null(aggregates)) {
+    check_aggregates(aggregates, "r8pivot")
+    run <- calc_entries(aggregates)
+  }
+  list(
+    names_from = names_from,
+    values_from = values_from,
+    exprs = run[["exprs"]],
+    names = run[["names"]],
+    types = run[["types"]],
+    functions = run[["functions"]],
+    by = by,
+    fill = fill,
+    separator = separator,
+    threads = threads_of(n_threads)
+  )
+} # /R8::pivot_call
+
+
+# %% stack.r8_table ----
+#' @exportS3Method utils::stack
+stack.r8_table <- function(x, ...) {
+  r8_fail("stack_of_table")
+}
+
+
+# %% unstack.r8_table ----
+#' @exportS3Method utils::unstack
+unstack.r8_table <- function(x, ...) {
+  r8_fail("unstack_of_table")
+}

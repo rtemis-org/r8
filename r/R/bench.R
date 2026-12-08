@@ -12,8 +12,8 @@
 #' `r8bench(expr)` evaluates `expr` once, in the caller's frame, and returns a
 #' record of the resources that it took: the wall time, the CPU time of R's
 #' process, the most memory that the process held, the cores that it may use, and,
-#' for each call of `r8map()`, `r8summarize()`, `r8set()`, `r8join()`, or
-#' `r8unpivot()` that
+#' for each call of `r8map()`, `r8summarize()`, `r8set()`, `r8join()`,
+#' `r8unpivot()`, or `r8pivot()` that
 #' `expr` runs, the plan of the call filled by its run, in the order of the calls'
 #' ends: each stage's status, its first start and last end in seconds from the
 #' call's start, and the seconds it was busy, and a failed stage's group, first
@@ -34,8 +34,8 @@
 #' gives the process, and at most `SLURM_CPUS_PER_TASK` in a Slurm job. With
 #' `gc = TRUE`, R's heap is collected before `expr`, outside the time measured,
 #' and `r_heap_peak` is the most memory that R's heap held during it. The plans
-#' are those that [r8explain()] gives, filled by the run. A call of `r8join()` or
-#' `r8unpivot()` reads
+#' are those that [r8explain()] gives, filled by the run. A call of `r8join()`,
+#' `r8unpivot()`, or `r8pivot()` reads
 #' one flag of R8's compiled code for the collector at each crossing into it, and
 #' its plan holds the stages that ran: a refused call's plan ends at the stage that
 #' refused. A time under 1 s prints in milliseconds.
@@ -89,8 +89,8 @@ r8bench <- function(expr, ..., gc = FALSE) {
   .r8_watch[["collecting"]] <- TRUE
   .r8_watch[["plans"]] <- list()
   .r8_watch[["ends"]] <- numeric()
-  # The binding's collector, which the calls of `r8join()` and `r8unpivot()`
-  # reach.
+  # The binding's collector, which the calls of `r8join()`, `r8unpivot()`,
+  # and `r8pivot()` reach.
   r8_bench_take()
   r8_bench_collect(TRUE)
   sampler <- NULL

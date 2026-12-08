@@ -23,6 +23,7 @@ pkgdown/
 AGENTS.md
 CLAUDE.md
 r/src/rust/Cargo.lock.saved
+r-io/src/rust/Cargo.lock.saved
 r/tests/testthat/packages/*/src/*.o
 r/tests/testthat/packages/*/src/*.so
 r/tests/testthat/packages/*/src/*.dll

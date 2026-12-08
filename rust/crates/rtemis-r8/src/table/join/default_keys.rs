@@ -85,12 +85,13 @@ impl DefaultKeys {
     }
 }
 
-/// The message of the joins without `by` that a command counted, each
-/// function with its number of calls, in the order of their first call:
-/// `None` where it counted none.
+/// The message of the calls without `by` that a command counted, joins
+/// (`join_by_default`) and pivots (`pivot_by_default`), each function with its
+/// number of calls, in the order of their first call: `None` where it counted
+/// none.
 ///
 /// ```text
-/// Keys taken from the shared names in 3 further calls of `r8join()`. [join_by_default_repeated]
+/// Keys taken by default in 3 further calls of `r8join()`. [by_default_repeated]
 /// ```
 pub fn repeated(calls: &[(String, u64)], s: &dyn Syntax) -> Option<Diagnostic> {
     let total: u64 = calls.iter().map(|(_, n)| n).sum();
@@ -101,18 +102,18 @@ pub fn repeated(calls: &[(String, u64)], s: &dyn Syntax) -> Option<Diagnostic> {
         [(f, n)] => (
             Some(f.clone()),
             format!(
-                "Keys taken from the shared names in {} of {}.",
+                "Keys taken by default in {} of {}.",
                 further(*n),
                 function(f)
             ),
         ),
         _ => (
             None,
-            format!("Keys taken from the shared names in {}.", further(total)),
+            format!("Keys taken by default in {}.", further(total)),
         ),
     };
     Some(Diagnostic {
-        code: "join_by_default_repeated".to_string(),
+        code: "by_default_repeated".to_string(),
         kind: Kind::Default,
         severity: Severity::Info,
         function: function_name,
@@ -176,10 +177,10 @@ mod tests {
     #[test]
     fn counted_calls_are_one_message() {
         let d = repeated(&[("R8::join".into(), 3)], &RSyntax).unwrap();
-        assert_eq!(d.code, "join_by_default_repeated");
+        assert_eq!(d.code, "by_default_repeated");
         assert_eq!(
             d.headline,
-            "Keys taken from the shared names in 3 further calls of `r8join()`."
+            "Keys taken by default in 3 further calls of `r8join()`."
         );
         assert!(repeated(&[], &RSyntax).is_none());
     }

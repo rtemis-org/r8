@@ -24,6 +24,7 @@ pub use super::each::{
     Column, Considered, Entry, Expanded, Expansion, LeftOut, Naming, Selection, holds_each,
 };
 use super::eval::Scalar;
+use super::kernel::Kernel;
 use super::rows::{Block, Eval, Failed, Groups, Held, MISSING, NA_NUMBER, Placed, RowError};
 use super::{Ty, TypeLookup};
 use crate::access::{Access, is_na_real};
@@ -1005,11 +1006,13 @@ fn double_of(b: &Block<'_, '_>, i: usize) -> (f64, u8) {
 /// Evaluates `e` into `buf`, the cells of the rows from `lo`, a block at a
 /// time: whether a cell is an infinity or a `NaN` other than R's missing
 /// value, and the first error, at its row, with the number of rows with one.
-/// A range of another thread than the caller's stops at a block where
-/// `cancel` is set.
+/// `kernel`, the kernel of `e`, writes each block without a zero divisor,
+/// and the evaluation by blocks writes the others ([`super::kernel`]). A range of another thread than the caller's stops at
+/// a block where `cancel` is set.
 fn doubles_in<'a, A: Access<'a>>(
     eval: &Eval<'a, A>,
     e: &Expr,
+    kernel: Option<&Kernel<'a>>,
     lo: usize,
     buf: &mut [f64],
     cancel: Option<&std::sync::atomic::AtomicBool>,
@@ -1017,6 +1020,7 @@ fn doubles_in<'a, A: Access<'a>>(
     let mut seen = NonFinite::default();
     let mut error = None;
     let end = lo + buf.len();
+    let mut scratch = kernel.map(|k| k.scratch(BLOCK.min(buf.len())));
     for at in (lo..end).step_by(BLOCK) {
         if cancel.is_some_and(|c| c.load(std::sync::atomic::Ordering::Relaxed)) {
             break;
@@ -1024,6 +1028,13 @@ fn doubles_in<'a, A: Access<'a>>(
         crate::progress::tick_block();
         let hi = (at + BLOCK).min(end);
         let cells = &mut buf[at - lo..hi - lo];
+        if let (Some(k), Some(s)) = (kernel, scratch.as_mut())
+            && let Some(found) = k.write(at, cells, s)
+        {
+            seen.infinite |= found.infinite;
+            seen.nan |= found.nan;
+            continue;
+        }
         match eval.numbers_into(e, at, hi, cells)? {
             Placed::Written(states, found) => {
                 finish_doubles(cells, states.as_deref(), at, &mut error);
@@ -1047,13 +1058,14 @@ fn doubles_in<'a, A: Access<'a>>(
 fn doubles_on_threads<'a, A: Access<'a>>(
     shared: &super::rows::Shared<'_, 'a, A>,
     e: &Expr,
+    kernel: Option<&Kernel<'a>>,
     n: usize,
     threads: usize,
     buf: &mut [f64],
 ) -> Result<(NonFinite, Option<RowError>), String> {
     debug_assert_eq!(buf.len(), n);
     let parts = super::parallel::over_parts(buf, threads, |lo, cells, cancel| {
-        doubles_in(shared.eval(), e, lo, cells, Some(cancel))
+        doubles_in(shared.eval(), e, kernel, lo, cells, Some(cancel))
     });
     let mut seen = NonFinite::default();
     let mut error: Option<RowError> = None;
@@ -1221,11 +1233,12 @@ pub fn column_types<'a, A: Access<'a>>(
 
 /// Reads the table, checks the keys, and numbers the groups of the rows, then
 /// gives the columns that expressions read, the rows, and the groups to
-/// `then`.
+/// `then`: the groups by the keys of [`Grouping::By`], the groups of
+/// [`Grouping::Given`], or no row and no group for [`Grouping::NoRows`].
 fn with_row_scope<'a, A: Access<'a>, R>(
     table: A,
     def: &TableDef,
-    by: &[&str],
+    grouping: Grouping<'_>,
     threads: usize,
     then: impl FnOnce(
         &Held<'_, 'a, A, ColumnDef>,
@@ -1248,6 +1261,11 @@ fn with_row_scope<'a, A: Access<'a>, R>(
         .table_metadata(&def.columns, &t)
         .map_err(|f| NotComputed::Table(f.message))?;
     let held = Held::new(&def.columns, table, &t, &meta);
+    let by = match grouping {
+        Grouping::By(by) => by,
+        Grouping::Given(groups) => return then(&held, rows, Some(groups), begun),
+        Grouping::NoRows => return then(&held, 0, None, begun),
+    };
     let scope: &dyn RowScope = &held;
     // The keys.
     let mut cells = Vec::with_capacity(by.len());
@@ -1481,197 +1499,253 @@ pub fn compute_into<'a, A: Access<'a>>(
     out: &mut dyn Output,
     trace: Option<&mut Trace<'_>>,
 ) -> Result<Outcome, NotComputed> {
+    compute_grouped_into(
+        table,
+        def,
+        Grouping::By(by),
+        exprs,
+        types,
+        lookup,
+        functions,
+        summary,
+        threads,
+        out,
+        trace,
+    )
+}
+
+/// The grouping of the rows of a computation.
+#[derive(Debug, Clone)]
+pub enum Grouping<'g> {
+    /// The groups of the rows by the values of these key columns, numbered in
+    /// the order of `r8sort()`'s keys; none for no keys.
+    By(&'g [&'g str]),
+    /// These groups of the rows, each with a row: the cells of a pivot
+    /// ([`mod@crate::table::reshape::pivot`]).
+    Given(Arc<Groups>),
+    /// No row: a summary gives each aggregate of no rows, as `r8summarize()`
+    /// of a table of no rows gives it.
+    NoRows,
+}
+
+/// [`compute_into`] over the groups of `grouping`.
+#[allow(clippy::too_many_arguments)]
+pub fn compute_grouped_into<'a, A: Access<'a>>(
+    table: A,
+    def: &TableDef,
+    grouping: Grouping<'_>,
+    exprs: &[&Logic],
+    types: &[Option<FieldType>],
+    lookup: &dyn TypeLookup,
+    functions: &dyn Functions,
+    summary: bool,
+    threads: usize,
+    out: &mut dyn Output,
+    trace: Option<&mut Trace<'_>>,
+) -> Result<Outcome, NotComputed> {
     let entered = Instant::now();
     let mut timer: Option<Timer> = None;
-    let result = with_row_scope(table, def, by, threads, |held, rows, groups, begun| {
-        let scope: &dyn RowScope = held;
-        let grouped = Instant::now();
-        let compiled_exprs = compile_exprs(exprs, types, scope, lookup, summary)?;
-        let done_compiling = Instant::now();
-        if let Some(t) = trace.as_deref() {
-            let planned = Planned {
-                rows,
-                groups: groups.as_ref().map(|g| g.count),
-                exprs: compiled_exprs.iter().map(|(_, w)| w.clone()).collect(),
-                kernel_threads: super::parallel::threads_for(rows, threads.max(1)),
-            };
-            let (mut plan, index) =
-                crate::plan::table_plan_and_index(&t.call, &planned, lookup, t.in_rust);
-            plan.nodes[0].status = crate::plan::Status::Running;
-            let mut tm = Timer {
-                plan,
-                index,
-                entered,
-                before: t.before,
-            };
-            if let Some(g) = tm.index.group {
-                tm.stamp(g, begun, grouped);
-            }
-            tm.stamp(tm.index.compile, grouped, done_compiling);
-            timer = Some(tm);
-        }
-        let mut columns = Vec::with_capacity(exprs.len());
-        for (at, (calc, work)) in compiled_exprs.iter().enumerate() {
-            let unit = match &calc.ty {
-                Ty::Number { unit, .. } => unit.clone(),
-                _ => None,
-            };
-            let kind = kind_of(&calc.ty, integer(&calc.rows.invariant, &calc.rows.cells));
-            functions.expression(at);
-            let stage_of = |slot: usize, tm: &Timer| -> Option<usize> {
-                if let Some(k) = work.call_slots.iter().position(|&s| s == slot) {
-                    return tm.index.calls.get(at).and_then(|c| c.get(k)).copied();
+    let result = with_row_scope(
+        table,
+        def,
+        grouping,
+        threads,
+        |held, rows, groups, begun| {
+            let scope: &dyn RowScope = held;
+            let grouped = Instant::now();
+            let compiled_exprs = compile_exprs(exprs, types, scope, lookup, summary)?;
+            let done_compiling = Instant::now();
+            if let Some(t) = trace.as_deref() {
+                let planned = Planned {
+                    rows,
+                    groups: groups.as_ref().map(|g| g.count),
+                    exprs: compiled_exprs.iter().map(|(_, w)| w.clone()).collect(),
+                    kernel_threads: super::parallel::threads_for(rows, threads.max(1)),
+                };
+                let (mut plan, index) =
+                    crate::plan::table_plan_and_index(&t.call, &planned, lookup, t.in_rust);
+                plan.nodes[0].status = crate::plan::Status::Running;
+                let mut tm = Timer {
+                    plan,
+                    index,
+                    entered,
+                    before: t.before,
+                };
+                if let Some(g) = tm.index.group {
+                    tm.stamp(g, begun, grouped);
                 }
-                work.aggregate_slots
-                    .contains(&slot)
-                    .then_some(tm.index.aggregate)
-                    .flatten()
-            };
-            let evaluated = {
-                // A slot that fails keeps its stage's status for `fail()`.
-                let mut done = |slot: usize, started: Instant, ok: bool| {
-                    if let Some(tm) = timer.as_mut()
-                        && let Some(i) = stage_of(slot, tm)
-                    {
-                        if ok {
-                            tm.stamp(i, started, Instant::now());
-                        } else {
-                            tm.time(i, started, Instant::now());
+                tm.stamp(tm.index.compile, grouped, done_compiling);
+                timer = Some(tm);
+            }
+            let mut columns = Vec::with_capacity(exprs.len());
+            for (at, (calc, work)) in compiled_exprs.iter().enumerate() {
+                let unit = match &calc.ty {
+                    Ty::Number { unit, .. } => unit.clone(),
+                    _ => None,
+                };
+                let kind = kind_of(&calc.ty, integer(&calc.rows.invariant, &calc.rows.cells));
+                functions.expression(at);
+                let stage_of = |slot: usize, tm: &Timer| -> Option<usize> {
+                    if let Some(k) = work.call_slots.iter().position(|&s| s == slot) {
+                        return tm.index.calls.get(at).and_then(|c| c.get(k)).copied();
+                    }
+                    work.aggregate_slots
+                        .contains(&slot)
+                        .then_some(tm.index.aggregate)
+                        .flatten()
+                };
+                let evaluated = {
+                    // A slot that fails keeps its stage's status for `fail()`.
+                    let mut done = |slot: usize, started: Instant, ok: bool| {
+                        if let Some(tm) = timer.as_mut()
+                            && let Some(i) = stage_of(slot, tm)
+                        {
+                            if ok {
+                                tm.stamp(i, started, Instant::now());
+                            } else {
+                                tm.time(i, started, Instant::now());
+                            }
+                        }
+                    };
+                    Eval::with_functions(
+                        &calc.rows,
+                        &|n| held.cells(n),
+                        rows,
+                        groups.clone(),
+                        threads,
+                        functions,
+                        &mut done,
+                    )
+                };
+                let eval = evaluated.map_err(|f| match f {
+                    Failed::Table(m) => NotComputed::Table(m),
+                    Failed::Row(error) => {
+                        if let Some(tm) = timer.as_mut() {
+                            let i = tm.pending_call(at, None);
+                            tm.fail(i, error.cause.text().to_string(), None, Some(error.row));
+                        }
+                        let first_row = groups
+                            .as_ref()
+                            .filter(|_| summary)
+                            .and_then(|g| g.first.get(error.row))
+                            .map(|&r| r as usize);
+                        NotComputed::Row {
+                            at,
+                            error,
+                            first_row,
                         }
                     }
-                };
-                Eval::with_functions(
-                    &calc.rows,
-                    &|n| held.cells(n),
-                    rows,
-                    groups.clone(),
-                    threads,
-                    functions,
-                    &mut done,
-                )
-            };
-            let eval = evaluated.map_err(|f| match f {
-                Failed::Table(m) => NotComputed::Table(m),
-                Failed::Row(error) => {
-                    if let Some(tm) = timer.as_mut() {
-                        let i = tm.pending_call(at, None);
-                        tm.fail(i, error.cause.text().to_string(), None, Some(error.row));
+                    Failed::Call {
+                        function,
+                        group,
+                        message,
+                    } => {
+                        let first_row = groups.as_ref().map(|g| g.first[group] as usize);
+                        if let Some(tm) = timer.as_mut() {
+                            let i = tm.pending_call(at, Some(&function));
+                            tm.fail(i, message.clone(), Some(group), first_row);
+                        }
+                        NotComputed::Call {
+                            at,
+                            function,
+                            group,
+                            first_row,
+                            message,
+                        }
                     }
+                })?;
+                let n = if summary { eval.group_count() } else { rows };
+                // A summary of a table of no rows, without keys, is one row.
+                let n = if summary && groups.as_ref().is_some_and(|g| g.count == 0) {
+                    0
+                } else {
+                    n
+                };
+                eval.set_over_groups(summary);
+                let mut error: Option<RowError> = None;
+                let buffer = if kind == Kind::Double {
+                    out.doubles(at, n)
+                } else {
+                    None
+                };
+                let started = Instant::now();
+                let mut non_finite = None;
+                let data = match buffer {
+                    Some(buf) => {
+                        let e = &calc.rows.invariant;
+                        // By ranges of rows on the call's threads, where the
+                        // blocks read only numbers that the host holds as arrays.
+                        let shared = (!summary && super::parallel::threads_for(n, threads) > 1)
+                            .then(|| eval.as_shared(e))
+                            .flatten();
+                        let kernel = if summary {
+                            None
+                        } else {
+                            Kernel::compile(&eval, e)
+                        };
+                        let kernel = kernel.as_ref();
+                        let (seen, found) = match shared {
+                            Some(shared) => doubles_on_threads(&shared, e, kernel, n, threads, buf),
+                            None => doubles_in(&eval, e, kernel, 0, buf, None),
+                        }
+                        .map_err(NotComputed::Table)?;
+                        error = found;
+                        non_finite = Some(seen);
+                        None
+                    }
+                    None => {
+                        let mut data = empty(kind, n);
+                        for lo in (0..n).step_by(BLOCK) {
+                            crate::progress::tick_block();
+                            let hi = (lo + BLOCK).min(n);
+                            let b = eval
+                                .block(&calc.rows.invariant, lo, hi)
+                                .map_err(NotComputed::Table)?;
+                            append(&mut data, &b, lo, hi - lo, &mut error);
+                        }
+                        Some(data)
+                    }
+                };
+                eval.set_over_groups(false);
+                if let Some(tm) = timer.as_mut()
+                    && work.rows
+                    && let Some(i) = tm.index.evaluate
+                {
+                    let ended = Instant::now();
+                    if let Some(e) = &error {
+                        tm.time(i, started, ended);
+                        tm.fail(Some(i), e.cause.text().to_string(), None, Some(e.row));
+                    } else {
+                        tm.stamp(i, started, ended);
+                    }
+                }
+                if let Some(error) = error {
                     let first_row = groups
                         .as_ref()
                         .filter(|_| summary)
                         .and_then(|g| g.first.get(error.row))
                         .map(|&r| r as usize);
-                    NotComputed::Row {
+                    return Err(NotComputed::Row {
                         at,
                         error,
                         first_row,
-                    }
+                    });
                 }
-                Failed::Call {
-                    function,
-                    group,
-                    message,
-                } => {
-                    let first_row = groups.as_ref().map(|g| g.first[group] as usize);
-                    if let Some(tm) = timer.as_mut() {
-                        let i = tm.pending_call(at, Some(&function));
-                        tm.fail(i, message.clone(), Some(group), first_row);
-                    }
-                    NotComputed::Call {
-                        at,
-                        function,
-                        group,
-                        first_row,
-                        message,
-                    }
-                }
-            })?;
-            let n = if summary { eval.group_count() } else { rows };
-            // A summary of a table of no rows, without keys, is one row.
-            let n = if summary && groups.as_ref().is_some_and(|g| g.count == 0) {
-                0
-            } else {
-                n
-            };
-            eval.set_over_groups(summary);
-            let mut error: Option<RowError> = None;
-            let buffer = if kind == Kind::Double {
-                out.doubles(at, n)
-            } else {
-                None
-            };
-            let started = Instant::now();
-            let mut non_finite = None;
-            let data = match buffer {
-                Some(buf) => {
-                    let e = &calc.rows.invariant;
-                    // By ranges of rows on the call's threads, where the
-                    // blocks read only numbers that the host holds as arrays.
-                    let shared = (!summary && super::parallel::threads_for(n, threads) > 1)
-                        .then(|| eval.as_shared(e))
-                        .flatten();
-                    let (seen, found) = match shared {
-                        Some(shared) => doubles_on_threads(&shared, e, n, threads, buf),
-                        None => doubles_in(&eval, e, 0, buf, None),
-                    }
-                    .map_err(NotComputed::Table)?;
-                    error = found;
-                    non_finite = Some(seen);
-                    None
-                }
-                None => {
-                    let mut data = empty(kind, n);
-                    for lo in (0..n).step_by(BLOCK) {
-                        crate::progress::tick_block();
-                        let hi = (lo + BLOCK).min(n);
-                        let b = eval
-                            .block(&calc.rows.invariant, lo, hi)
-                            .map_err(NotComputed::Table)?;
-                        append(&mut data, &b, lo, hi - lo, &mut error);
-                    }
-                    Some(data)
-                }
-            };
-            eval.set_over_groups(false);
-            if let Some(tm) = timer.as_mut()
-                && work.rows
-                && let Some(i) = tm.index.evaluate
-            {
-                let ended = Instant::now();
-                if let Some(e) = &error {
-                    tm.time(i, started, ended);
-                    tm.fail(Some(i), e.cause.text().to_string(), None, Some(e.row));
-                } else {
-                    tm.stamp(i, started, ended);
-                }
-            }
-            if let Some(error) = error {
-                let first_row = groups
-                    .as_ref()
-                    .filter(|_| summary)
-                    .and_then(|g| g.first.get(error.row))
-                    .map(|&r| r as usize);
-                return Err(NotComputed::Row {
-                    at,
-                    error,
-                    first_row,
+                columns.push(Computed {
+                    kind,
+                    unit,
+                    data,
+                    zone: calc.zone.clone(),
+                    non_finite,
                 });
             }
-            columns.push(Computed {
-                kind,
-                unit,
-                data,
-                zone: calc.zone.clone(),
-                non_finite,
-            });
-        }
-        Ok(Outcome {
-            groups: groups.map(|g| Arc::try_unwrap(g).unwrap_or_else(|g| (*g).clone())),
-            rows,
-            columns,
-        })
-    });
+            Ok(Outcome {
+                groups: groups.map(|g| Arc::try_unwrap(g).unwrap_or_else(|g| (*g).clone())),
+                rows,
+                columns,
+            })
+        },
+    );
     if let Some(t) = trace {
         t.plan = Some(match timer {
             Some(mut tm) => {
@@ -1767,16 +1841,22 @@ pub fn plan<'a, A: Access<'a>>(
     summary: bool,
     threads: usize,
 ) -> Result<Planned, NotComputed> {
-    with_row_scope(table, def, by, threads, |held, rows, groups, _| {
-        let scope: &dyn RowScope = held;
-        let exprs = compile_exprs(exprs, types, scope, lookup, summary)?;
-        Ok(Planned {
-            rows,
-            groups: groups.map(|g| g.count),
-            exprs: exprs.into_iter().map(|(_, w)| w).collect(),
-            kernel_threads: super::parallel::threads_for(rows, threads.max(1)),
-        })
-    })
+    with_row_scope(
+        table,
+        def,
+        Grouping::By(by),
+        threads,
+        |held, rows, groups, _| {
+            let scope: &dyn RowScope = held;
+            let exprs = compile_exprs(exprs, types, scope, lookup, summary)?;
+            Ok(Planned {
+                rows,
+                groups: groups.map(|g| g.count),
+                exprs: exprs.into_iter().map(|(_, w)| w).collect(),
+                kernel_threads: super::parallel::threads_for(rows, threads.max(1)),
+            })
+        },
+    )
 }
 
 /// The column type and the unit of the column that each expression of
@@ -1793,7 +1873,7 @@ pub fn kinds<'a, A: Access<'a>>(
     lookup: &dyn TypeLookup,
     summary: bool,
 ) -> Result<Vec<(FieldType, Option<String>)>, NotComputed> {
-    with_row_scope(table, def, &[], 1, |held, _, _, _| {
+    with_row_scope(table, def, Grouping::By(&[]), 1, |held, _, _, _| {
         let scope: &dyn RowScope = held;
         Ok(compile_exprs(exprs, types, scope, lookup, summary)?
             .iter()
@@ -1811,6 +1891,21 @@ pub fn kinds<'a, A: Access<'a>>(
                 (ty, unit)
             })
             .collect())
+    })
+}
+
+/// The groups of the rows of a valid value of the table `def` by the key
+/// columns `by`, numbered in the order of `r8sort()`'s keys, as [`compute`]
+/// groups them; `None` for no keys. A key that `by` names twice, that is no
+/// column, or whose cells do not read is [`NotComputed::Key`].
+pub fn groups_of<'a, A: Access<'a>>(
+    table: A,
+    def: &TableDef,
+    by: &[&str],
+    threads: usize,
+) -> Result<Option<Groups>, NotComputed> {
+    with_row_scope(table, def, Grouping::By(by), threads, |_, _, groups, _| {
+        Ok(groups.map(|g| Arc::try_unwrap(g).unwrap_or_else(|g| (*g).clone())))
     })
 }
 

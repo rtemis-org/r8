@@ -12,15 +12,17 @@ every parameter after it is passed by its full name; an entry here is
 refused, naming the parameter to use.}
 
 \item{key}{Optional character: The key of a setting, \code{"n_threads"},
-\code{"table_style"}, \code{"html_style"}, \code{"theme"}, \code{"output_type"}, or
-\code{"string_writes"}; \code{NULL} for the table of every setting.}
+\code{"table_style"}, \code{"html_style"}, \code{"theme"}, \code{"output_type"},
+\code{"string_writes"}, or \code{"pivot_max_columns"}; \code{NULL} for the table of every
+setting.}
 
 \item{verbosity}{Integer [0, Inf): 0 writes no message, and 1 the message of
 the value of \code{key} and its sources.}
 }
 \value{
-With \code{key}, the setting's value: an integer for \code{n_threads}, an
-\code{r8_theme} object for \code{theme}, and a string for the others. Without, a
+With \code{key}, the setting's value: an integer for \code{n_threads} and
+\code{pivot_max_columns}, an \code{r8_theme} object for \code{theme}, and a string for
+the others. Without, a
 value of the table type \code{R8::Settings}, one row for each setting: \code{key};
 \code{type}, the notation of the declared type of its value; \code{value}, the value
 as the message writes it; \code{source}, the source of the value; and \code{rule},
@@ -30,8 +32,9 @@ the sources in order.
 A function of R8 whose argument \code{n_threads}, \code{table_style}, \code{html_style},
 \code{theme}, or \code{output_type} is \code{NULL}, as where the call omits it, takes the
 value of the setting of that name at that call. A function that writes the
-strings of a new character vector takes the setting \code{string_writes}, which
-the session alone sets: no function takes it as an argument. R8 reads each
+strings of a new character vector takes the setting \code{string_writes}, and
+\code{\link[=r8pivot]{r8pivot()}} the setting \code{pivot_max_columns}, which the session alone sets:
+no function takes them as arguments. R8 reads each
 setting from its sources in order, and the first source that holds a value
 gives it:
 }
@@ -61,8 +64,11 @@ character vector, \code{"api"}, each string through R's \code{SET_STRING_ELT()},
 \code{"direct"}, stores of their pointers into the vector's array: the option
 \code{r8.string_writes}; the environment variable \code{R8_STRING_WRITES}; then
 \code{"api"}. \code{\link[=r8filter]{r8filter()}}, \code{\link[=r8sort]{r8sort()}}, \code{\link[=r8join]{r8join()}}, \code{[}, \code{rbind()},
-\code{\link[=r8unpivot]{r8unpivot()}}, and \code{\link[=r8to_data_frame]{r8to_data_frame()}} with \code{copy = TRUE} read it where
-they write a column of texts.
+\code{\link[=r8unpivot]{r8unpivot()}}, \code{\link[=r8pivot]{r8pivot()}}, and \code{\link[=r8to_data_frame]{r8to_data_frame()}} with \code{copy = TRUE}
+read it where they write a column of texts.
+\item \code{pivot_max_columns}, the new columns that a pivot gives at most; a pivot
+that gives more is refused, naming the names column: the option
+\code{r8.pivot_max_columns}; then 100,000.
 }
 
 Direct stores take the strings that the input columns hold into the vectors

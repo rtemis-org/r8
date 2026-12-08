@@ -18,10 +18,12 @@
 //! (`r8_conversion_is_repeated()`, `r8_conversion_count()`, and
 //! `count_unheard()` in `view.c`): no handler would see its signal.
 //!
-//! The keys that a join takes by default (`note_default_keys()`), the rules
-//! of a result (`note_rules()`, `note_join_rules()`), the column types that a
-//! join changes and that an unpivot widens (`note_join_types()`,
-//! `note_unpivot_types()`), and the calls of typed functions whose body is R
+//! The keys that a join takes by default and the id columns that a pivot
+//! takes by default (`note_default_keys()`, `note_pivot_by_default()`), the
+//! rules of a result (`note_rules()`, `note_join_rules()`), the column types
+//! that a join changes, that an unpivot widens, and that a pivot makes
+//! optional (`note_join_types()`, `note_unpivot_types()`,
+//! `note_pivot_types()`), and the calls of typed functions whose body is R
 //! code (`note_host_calls()`) are messages of the call of their own
 //! ([`Notes`]), raised after its changes and throttled by kind and function.
 //!
@@ -48,6 +50,7 @@ use rtemis_r8::problem::RSyntax;
 use rtemis_r8::table::join::DefaultKeys;
 use rtemis_r8::table::join::types::JoinTypes;
 use rtemis_r8::table::reshape::UnpivotTypes;
+use rtemis_r8::table::reshape::pivot::{PivotByDefault, PivotTypes};
 use rtemis_r8::validate::Change;
 
 /// The number of conditions kept for reuse.
@@ -107,13 +110,17 @@ impl RulesNote {
 }
 
 /// The message of the column types of a call's result, of the kind `types`:
-/// the types that a join changes (`join_types`), or that an unpivot's value
-/// columns widen (`unpivot_types`).
+/// the types that a join changes (`join_types`), that an unpivot's value
+/// columns widen (`unpivot_types`), or that a pivot's new columns make
+/// optional (`pivot_types`).
 enum TypesNote {
     /// The types that a join's result changes.
     Join(JoinTypes),
     /// The types that an unpivot's value columns widen.
     Unpivot(UnpivotTypes),
+    /// The new columns of a pivot that store the optional form of their
+    /// sources' types.
+    Pivot(PivotTypes),
 }
 
 impl TypesNote {
@@ -122,24 +129,46 @@ impl TypesNote {
         match self {
             TypesNote::Join(t) => t.record(&RSyntax),
             TypesNote::Unpivot(t) => t.record(&RSyntax),
+            TypesNote::Pivot(t) => t.record(&RSyntax),
         }
     }
 }
 
-/// The messages of a call beside its changes, each of its own kind: the keys
-/// that a join takes by default (`join_by_default`, of the kind `default`),
+/// The message of the columns that a call takes by default, of the kind
+/// `default`: the keys of a join (`join_by_default`), or the id columns of a
+/// pivot (`pivot_by_default`).
+enum DefaultNote {
+    /// The keys that a join takes by default.
+    Join(DefaultKeys),
+    /// The id columns that a pivot takes by default.
+    Pivot(PivotByDefault),
+}
+
+impl DefaultNote {
+    /// The message.
+    fn record(&self) -> Diagnostic {
+        match self {
+            DefaultNote::Join(d) => d.record(&RSyntax),
+            DefaultNote::Pivot(d) => d.record(&RSyntax),
+        }
+    }
+}
+
+/// The messages of a call beside its changes, each of its own kind: the
+/// columns that a join or a pivot takes by default (`join_by_default`,
+/// `pivot_by_default`, of the kind `default`),
 /// the rules of its result (of the kind `rules`), the column types of its
 /// result (of the kind `types`), and the calls of bodies in R
 /// (`calls_in_host`, of the kind `cost`), raised in this order.
 #[derive(Default)]
 struct Notes {
-    /// The keys that the call's join takes by default
-    /// (`note_default_keys()`).
-    default_keys: Option<DefaultKeys>,
+    /// The columns that the call takes by default (`note_default_keys()`,
+    /// `note_pivot_by_default()`).
+    default_keys: Option<DefaultNote>,
     /// The rules of the call's result (`note_rules()`, `note_join_rules()`).
     rules: Option<RulesNote>,
     /// The column types of the call's result (`note_join_types()`,
-    /// `note_unpivot_types()`).
+    /// `note_unpivot_types()`, `note_pivot_types()`).
     types: Option<TypesNote>,
     /// The calls of bodies in R that the call made (`note_host_calls()`).
     host_calls: Option<HostCalls>,
@@ -159,7 +188,7 @@ impl Notes {
     fn take(&mut self) -> Vec<Diagnostic> {
         let n = std::mem::take(self);
         [
-            n.default_keys.map(|d| d.record(&RSyntax)),
+            n.default_keys.map(|d| d.record()),
             n.rules.and_then(|r| r.record()),
             n.types.and_then(|t| t.record()),
             n.host_calls.and_then(|c| c.record(&RSyntax)),
@@ -282,7 +311,30 @@ pub(crate) fn note_default_keys(d: DefaultKeys) {
     if MODE.with(Cell::get) == SILENT {
         return;
     }
-    NOTES.with(|n| n.borrow_mut().default_keys = Some(d));
+    NOTES.with(|n| n.borrow_mut().default_keys = Some(DefaultNote::Join(d)));
+}
+
+/// Notes the id columns that a pivot takes where the call gives no `by`, for
+/// the call's message of the kind `default` (`pivot_by_default`), which the C
+/// routine that ends the call raises as it raises the changes; `verbosity =
+/// 0` adds none. spec: R8/reshape#the-wide-form
+pub(crate) fn note_pivot_by_default(d: PivotByDefault) {
+    if MODE.with(Cell::get) == SILENT {
+        return;
+    }
+    NOTES.with(|n| n.borrow_mut().default_keys = Some(DefaultNote::Pivot(d)));
+}
+
+/// Notes the new columns of a pivot that store the optional form of their
+/// sources' types, for the call's message of the kind `types`
+/// (`pivot_types`), which the C routine that ends the call raises as it
+/// raises the changes; a pivot whose new columns keep their sources' types,
+/// and `verbosity = 0`, add none. spec: R8/reshape#the-wide-form
+pub(crate) fn note_pivot_types(t: PivotTypes) {
+    if t.is_empty() || MODE.with(Cell::get) == SILENT {
+        return;
+    }
+    NOTES.with(|n| n.borrow_mut().types = Some(TypesNote::Pivot(t)));
 }
 
 /// Notes the calls of typed functions whose body is R code that the running
@@ -607,8 +659,8 @@ fn r8_notes_throttle(kind: &str, fun: &str) -> i32 {
 
 /// Ends R's top-level command for the messages of `Notes`: the records of
 /// the messages of its counted calls, in the order in which R raises the
-/// messages of a call: of the keys that joins take by default
-/// (`join_by_default_repeated`), of the rules that results leave
+/// messages of a call: of the columns that joins and pivots take by default
+/// (`by_default_repeated`), of the rules that results leave
 /// (`rules_dropped_repeated`), of the rules of joins (`join_rules_repeated`),
 /// of the column types of results (`types_repeated`), and of the
 /// calls of bodies in R (`calls_in_host_repeated`); the state starts empty

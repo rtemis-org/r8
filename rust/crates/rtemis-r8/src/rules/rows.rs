@@ -1476,6 +1476,15 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
         }
     }
 
+    /// Whether the strings of the column `k` at the rows `rows` have the
+    /// host's keys shared by every column (`Access::shared_text_keys_at()`).
+    pub(super) fn shared_text_keys_at(&self, k: usize, rows: &[u32]) -> bool {
+        match &self.columns[k] {
+            Column::Character(a) => a.shared_text_keys_at(rows),
+            _ => false,
+        }
+    }
+
     /// The levels of the column `k` of a factor, in order.
     pub(super) fn levels(&self, k: usize) -> Option<&[Cow<'a, str>]> {
         match &self.columns[k] {
@@ -2169,7 +2178,7 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
 
     /// The numbers of the column `k`, where the host holds them as one array of
     /// the table's rows.
-    fn array(&self, k: usize) -> Option<Cells<'a>> {
+    pub(super) fn array(&self, k: usize) -> Option<Cells<'a>> {
         match &self.columns[k] {
             Column::Double(_, Some(x)) if x.len() >= self.rows => Some(Cells::Doubles(x)),
             Column::Integer(_, Some(x)) if x.len() >= self.rows => Some(Cells::Integers(x)),

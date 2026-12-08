@@ -1,0 +1,1624 @@
+{
+  "$corpus": 1,
+  "description": "The wide form of a table: the names of a text, a factor, and a date, the cells of value columns and of aggregates, `fill`, the id columns by default, the types and rules of the result, and the refusals.",
+  "ir": {
+    "$ir": 1,
+    "namespace": "pv",
+    "types": [
+      {
+        "kind": "table",
+        "name": "Labs",
+        "description": "",
+        "version": 1,
+        "columns": [
+          {
+            "name": "id",
+            "type": {
+              "kind": "integer"
+            },
+            "description": ""
+          },
+          {
+            "name": "test",
+            "type": {
+              "kind": "character"
+            },
+            "description": ""
+          },
+          {
+            "name": "value",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "double"
+              }
+            },
+            "description": "The result.",
+            "unit": "mmol/L"
+          },
+          {
+            "name": "score",
+            "type": {
+              "kind": "double",
+              "min": 0.0
+            },
+            "description": ""
+          },
+          {
+            "name": "visit",
+            "type": {
+              "kind": "factor",
+              "levels": [
+                "v1",
+                "v2",
+                "v3"
+              ]
+            },
+            "description": ""
+          },
+          {
+            "name": "day",
+            "type": {
+              "kind": "date"
+            },
+            "description": ""
+          }
+        ],
+        "rules": [
+          {
+            "id": "ID",
+            "invariant": {
+              ">=": [
+                {
+                  "var": "id"
+                },
+                1
+              ]
+            }
+          },
+          {
+            "id": "SCORE",
+            "invariant": {
+              ">=": [
+                {
+                  "var": "score"
+                },
+                0
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "kind": "table",
+        "name": "Pairs",
+        "description": "",
+        "version": 1,
+        "columns": [
+          {
+            "name": "key",
+            "type": {
+              "kind": "character"
+            },
+            "description": ""
+          },
+          {
+            "name": "name",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "character"
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "val",
+            "type": {
+              "kind": "double"
+            },
+            "description": ""
+          }
+        ]
+      }
+    ]
+  },
+  "cases": [
+    {
+      "id": "pivot-a-text-names-the-values-present",
+      "description": "The names of a text in sorted order, one row for each patient in sorted order, a cell that no row gives missing, the unit, and the rules that read the id columns alone.",
+      "op": "pivot",
+      "type": "pv::Labs",
+      "input": {
+        "$length": 6,
+        "id": [
+          2,
+          1,
+          2,
+          1,
+          3,
+          3
+        ],
+        "test": [
+          "ldl",
+          "hba1c",
+          "hba1c",
+          "ldl",
+          "ldl",
+          "tg"
+        ],
+        "value": [
+          null,
+          6.1,
+          7.0,
+          2.4,
+          3.1,
+          1.2
+        ],
+        "score": [
+          1.0,
+          2.0,
+          3.0,
+          4.0,
+          5.0,
+          6.0
+        ],
+        "visit": [
+          "v1",
+          "v1",
+          "v2",
+          "v2",
+          "v1",
+          "v2"
+        ],
+        "day": [
+          "2020-01-02",
+          "2020-01-01",
+          "2020-01-01",
+          "2020-01-02",
+          "2020-01-03",
+          "2020-01-03"
+        ]
+      },
+      "options": {
+        "names_from": "test",
+        "values_from": [
+          "value"
+        ],
+        "by": [
+          "id"
+        ]
+      },
+      "expect": {
+        "columns": {
+          "id": [
+            1,
+            2,
+            3
+          ],
+          "hba1c": [
+            6.1,
+            7.0,
+            null
+          ],
+          "ldl": [
+            2.4,
+            null,
+            3.1
+          ],
+          "tg": [
+            null,
+            null,
+            1.2
+          ]
+        },
+        "names": [
+          "hba1c",
+          "ldl",
+          "tg"
+        ],
+        "optional": [],
+        "rules": {
+          "kept": 1,
+          "dropped": [
+            {
+              "position": 2,
+              "columns": [
+                "score"
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "pivot-a-cell-without-a-row-gives-the-optional-form",
+      "description": "A required value column: the new columns that hold a cell that no row gives store its optional form, the others its type; the dry run describes every column.",
+      "op": "pivot",
+      "type": "pv::Labs",
+      "input": {
+        "$length": 6,
+        "id": [
+          2,
+          1,
+          2,
+          1,
+          3,
+          3
+        ],
+        "test": [
+          "ldl",
+          "hba1c",
+          "hba1c",
+          "ldl",
+          "ldl",
+          "tg"
+        ],
+        "value": [
+          null,
+          6.1,
+          7.0,
+          2.4,
+          3.1,
+          1.2
+        ],
+        "score": [
+          1.0,
+          2.0,
+          3.0,
+          4.0,
+          5.0,
+          6.0
+        ],
+        "visit": [
+          "v1",
+          "v1",
+          "v2",
+          "v2",
+          "v1",
+          "v2"
+        ],
+        "day": [
+          "2020-01-02",
+          "2020-01-01",
+          "2020-01-01",
+          "2020-01-02",
+          "2020-01-03",
+          "2020-01-03"
+        ]
+      },
+      "options": {
+        "names_from": "test",
+        "values_from": [
+          "score"
+        ],
+        "by": [
+          "id"
+        ]
+      },
+      "expect": {
+        "columns": {
+          "id": [
+            1,
+            2,
+            3
+          ],
+          "hba1c": [
+            2.0,
+            3.0,
+            null
+          ],
+          "ldl": [
+            4.0,
+            1.0,
+            5.0
+          ],
+          "tg": [
+            null,
+            null,
+            6.0
+          ]
+        },
+        "optional": [
+          [
+            "hba1c",
+            "score"
+          ],
+          [
+            "tg",
+            "score"
+          ]
+        ],
+        "dry_run": {
+          "rows": 6,
+          "rows_after": 3,
+          "columns": [
+            {
+              "column": "id",
+              "to": "id",
+              "change": "kept",
+              "type": "integer",
+              "type_to": "integer"
+            },
+            {
+              "column": "test",
+              "to": null,
+              "change": "names",
+              "type": "character",
+              "type_to": null
+            },
+            {
+              "column": "value",
+              "to": null,
+              "change": "dropped",
+              "type": "optional double",
+              "type_to": null
+            },
+            {
+              "column": "score",
+              "to": null,
+              "change": "spread",
+              "type": "double [0, Inf)",
+              "type_to": null
+            },
+            {
+              "column": "visit",
+              "to": null,
+              "change": "dropped",
+              "type": "factor {\"v1\", \"v2\", \"v3\"}",
+              "type_to": null
+            },
+            {
+              "column": "day",
+              "to": null,
+              "change": "dropped",
+              "type": "date",
+              "type_to": null
+            },
+            {
+              "column": null,
+              "to": "hba1c",
+              "change": "added",
+              "type": null,
+              "type_to": "optional double [0, Inf)"
+            },
+            {
+              "column": null,
+              "to": "ldl",
+              "change": "added",
+              "type": null,
+              "type_to": "double [0, Inf)"
+            },
+            {
+              "column": null,
+              "to": "tg",
+              "change": "added",
+              "type": null,
+              "type_to": "optional double [0, Inf)"
+            }
+          ],
+          "names": [
+            "hba1c",
+            "ldl",
+            "tg"
+          ],
+          "cells": 9,
+          "cells_absent": 3,
+          "by_default": false,
+          "rules": [
+            {
+              "position": 1,
+              "id": "ID",
+              "kept": true
+            },
+            {
+              "position": 2,
+              "id": "SCORE",
+              "kept": false
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "pivot-a-closed-factor-names-every-level",
+      "description": "A closed factor gives a column for each level, in level order, the level without a row included.",
+      "op": "pivot",
+      "type": "pv::Labs",
+      "input": {
+        "$length": 6,
+        "id": [
+          2,
+          1,
+          2,
+          1,
+          3,
+          3
+        ],
+        "test": [
+          "ldl",
+          "hba1c",
+          "hba1c",
+          "ldl",
+          "ldl",
+          "tg"
+        ],
+        "value": [
+          null,
+          6.1,
+          7.0,
+          2.4,
+          3.1,
+          1.2
+        ],
+        "score": [
+          1.0,
+          2.0,
+          3.0,
+          4.0,
+          5.0,
+          6.0
+        ],
+        "visit": [
+          "v1",
+          "v1",
+          "v2",
+          "v2",
+          "v1",
+          "v2"
+        ],
+        "day": [
+          "2020-01-02",
+          "2020-01-01",
+          "2020-01-01",
+          "2020-01-02",
+          "2020-01-03",
+          "2020-01-03"
+        ]
+      },
+      "options": {
+        "names_from": "visit",
+        "values_from": [
+          "score"
+        ],
+        "by": [
+          "id"
+        ]
+      },
+      "expect": {
+        "columns": {
+          "id": [
+            1,
+            2,
+            3
+          ],
+          "v1": [
+            2.0,
+            1.0,
+            5.0
+          ],
+          "v2": [
+            4.0,
+            3.0,
+            6.0
+          ],
+          "v3": [
+            null,
+            null,
+            null
+          ]
+        },
+        "optional": [
+          [
+            "v3",
+            "score"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "pivot-several-value-columns-take-the-separator",
+      "description": "Several value columns name their columns `<value><separator><name>`, value column by value column.",
+      "op": "pivot",
+      "type": "pv::Labs",
+      "input": {
+        "$length": 6,
+        "id": [
+          2,
+          1,
+          2,
+          1,
+          3,
+          3
+        ],
+        "test": [
+          "ldl",
+          "hba1c",
+          "hba1c",
+          "ldl",
+          "ldl",
+          "tg"
+        ],
+        "value": [
+          null,
+          6.1,
+          7.0,
+          2.4,
+          3.1,
+          1.2
+        ],
+        "score": [
+          1.0,
+          2.0,
+          3.0,
+          4.0,
+          5.0,
+          6.0
+        ],
+        "visit": [
+          "v1",
+          "v1",
+          "v2",
+          "v2",
+          "v1",
+          "v2"
+        ],
+        "day": [
+          "2020-01-02",
+          "2020-01-01",
+          "2020-01-01",
+          "2020-01-02",
+          "2020-01-03",
+          "2020-01-03"
+        ]
+      },
+      "options": {
+        "names_from": "visit",
+        "values_from": [
+          "value",
+          "score"
+        ],
+        "by": [
+          "id"
+        ],
+        "separator": "."
+      },
+      "expect": {
+        "columns": {
+          "id": [
+            1,
+            2,
+            3
+          ],
+          "value.v1": [
+            6.1,
+            null,
+            3.1
+          ],
+          "value.v2": [
+            2.4,
+            7.0,
+            1.2
+          ],
+          "value.v3": [
+            null,
+            null,
+            null
+          ],
+          "score.v1": [
+            2.0,
+            1.0,
+            5.0
+          ],
+          "score.v2": [
+            4.0,
+            3.0,
+            6.0
+          ],
+          "score.v3": [
+            null,
+            null,
+            null
+          ]
+        }
+      }
+    },
+    {
+      "id": "pivot-fill-keeps-the-types",
+      "description": "`fill` gives the cells that no row gives its value, and the new columns keep the value column's type.",
+      "op": "pivot",
+      "type": "pv::Labs",
+      "input": {
+        "$length": 6,
+        "id": [
+          2,
+          1,
+          2,
+          1,
+          3,
+          3
+        ],
+        "test": [
+          "ldl",
+          "hba1c",
+          "hba1c",
+          "ldl",
+          "ldl",
+          "tg"
+        ],
+        "value": [
+          null,
+          6.1,
+          7.0,
+          2.4,
+          3.1,
+          1.2
+        ],
+        "score": [
+          1.0,
+          2.0,
+          3.0,
+          4.0,
+          5.0,
+          6.0
+        ],
+        "visit": [
+          "v1",
+          "v1",
+          "v2",
+          "v2",
+          "v1",
+          "v2"
+        ],
+        "day": [
+          "2020-01-02",
+          "2020-01-01",
+          "2020-01-01",
+          "2020-01-02",
+          "2020-01-03",
+          "2020-01-03"
+        ]
+      },
+      "options": {
+        "names_from": "test",
+        "values_from": [
+          "score"
+        ],
+        "by": [
+          "id"
+        ],
+        "fill": 0.0
+      },
+      "expect": {
+        "columns": {
+          "id": [
+            1,
+            2,
+            3
+          ],
+          "hba1c": [
+            2.0,
+            3.0,
+            0.0
+          ],
+          "ldl": [
+            4.0,
+            1.0,
+            5.0
+          ],
+          "tg": [
+            0.0,
+            0.0,
+            6.0
+          ]
+        },
+        "optional": []
+      }
+    },
+    {
+      "id": "pivot-aggregates-of-each-cell-and-of-no-rows",
+      "description": "Each entry reduces the rows of each cell; the cell of a level without a row takes the aggregate of no rows: 0 for `n()` and `sum()`, missing for `max()`.",
+      "op": "pivot",
+      "type": "pv::Labs",
+      "input": {
+        "$length": 6,
+        "id": [
+          2,
+          1,
+          2,
+          1,
+          3,
+          3
+        ],
+        "test": [
+          "ldl",
+          "hba1c",
+          "hba1c",
+          "ldl",
+          "ldl",
+          "tg"
+        ],
+        "value": [
+          null,
+          6.1,
+          7.0,
+          2.4,
+          3.1,
+          1.2
+        ],
+        "score": [
+          1.0,
+          2.0,
+          3.0,
+          4.0,
+          5.0,
+          6.0
+        ],
+        "visit": [
+          "v1",
+          "v1",
+          "v2",
+          "v2",
+          "v1",
+          "v2"
+        ],
+        "day": [
+          "2020-01-02",
+          "2020-01-01",
+          "2020-01-01",
+          "2020-01-02",
+          "2020-01-03",
+          "2020-01-03"
+        ]
+      },
+      "options": {
+        "names_from": "visit",
+        "by": [],
+        "aggregates": [
+          {
+            "name": "n",
+            "expr": {
+              "n": []
+            }
+          },
+          {
+            "name": "score_sum",
+            "expr": {
+              "sum": {
+                "var": "score"
+              }
+            }
+          },
+          {
+            "name": "score_max",
+            "expr": {
+              "max": {
+                "var": "score"
+              }
+            }
+          }
+        ]
+      },
+      "expect": {
+        "columns": {
+          "n_v1": [
+            3
+          ],
+          "n_v2": [
+            3
+          ],
+          "n_v3": [
+            0
+          ],
+          "score_sum_v1": [
+            8.0
+          ],
+          "score_sum_v2": [
+            13.0
+          ],
+          "score_sum_v3": [
+            0.0
+          ],
+          "score_max_v1": [
+            5.0
+          ],
+          "score_max_v2": [
+            6.0
+          ],
+          "score_max_v3": [
+            null
+          ]
+        }
+      }
+    },
+    {
+      "id": "pivot-aggregates-with-fill",
+      "description": "`fill` replaces the aggregate of no rows in the cells that no row gives.",
+      "op": "pivot",
+      "type": "pv::Labs",
+      "input": {
+        "$length": 6,
+        "id": [
+          2,
+          1,
+          2,
+          1,
+          3,
+          3
+        ],
+        "test": [
+          "ldl",
+          "hba1c",
+          "hba1c",
+          "ldl",
+          "ldl",
+          "tg"
+        ],
+        "value": [
+          null,
+          6.1,
+          7.0,
+          2.4,
+          3.1,
+          1.2
+        ],
+        "score": [
+          1.0,
+          2.0,
+          3.0,
+          4.0,
+          5.0,
+          6.0
+        ],
+        "visit": [
+          "v1",
+          "v1",
+          "v2",
+          "v2",
+          "v1",
+          "v2"
+        ],
+        "day": [
+          "2020-01-02",
+          "2020-01-01",
+          "2020-01-01",
+          "2020-01-02",
+          "2020-01-03",
+          "2020-01-03"
+        ]
+      },
+      "options": {
+        "names_from": "test",
+        "by": [
+          "id"
+        ],
+        "fill": -1,
+        "aggregates": [
+          {
+            "name": "n",
+            "expr": {
+              "n": []
+            }
+          }
+        ]
+      },
+      "expect": {
+        "columns": {
+          "id": [
+            1,
+            2,
+            3
+          ],
+          "hba1c": [
+            1,
+            1,
+            -1
+          ],
+          "ldl": [
+            1,
+            1,
+            1
+          ],
+          "tg": [
+            -1,
+            -1,
+            1
+          ]
+        }
+      }
+    },
+    {
+      "id": "pivot-by-default-takes-every-other-column",
+      "description": "Without `by`, every column outside `names_from` and `values_from` is an id column: here each row is its own group.",
+      "op": "pivot",
+      "type": "pv::Labs",
+      "input": {
+        "$length": 6,
+        "id": [
+          2,
+          1,
+          2,
+          1,
+          3,
+          3
+        ],
+        "test": [
+          "ldl",
+          "hba1c",
+          "hba1c",
+          "ldl",
+          "ldl",
+          "tg"
+        ],
+        "value": [
+          null,
+          6.1,
+          7.0,
+          2.4,
+          3.1,
+          1.2
+        ],
+        "score": [
+          1.0,
+          2.0,
+          3.0,
+          4.0,
+          5.0,
+          6.0
+        ],
+        "visit": [
+          "v1",
+          "v1",
+          "v2",
+          "v2",
+          "v1",
+          "v2"
+        ],
+        "day": [
+          "2020-01-02",
+          "2020-01-01",
+          "2020-01-01",
+          "2020-01-02",
+          "2020-01-03",
+          "2020-01-03"
+        ]
+      },
+      "options": {
+        "names_from": "test",
+        "values_from": [
+          "score"
+        ]
+      },
+      "expect": {
+        "columns": {
+          "id": [
+            1,
+            1,
+            2,
+            2,
+            3,
+            3
+          ],
+          "value": [
+            2.4,
+            6.1,
+            7.0,
+            null,
+            1.2,
+            3.1
+          ],
+          "visit": [
+            "v2",
+            "v1",
+            "v2",
+            "v1",
+            "v2",
+            "v1"
+          ],
+          "day": [
+            "2020-01-02",
+            "2020-01-01",
+            "2020-01-01",
+            "2020-01-02",
+            "2020-01-03",
+            "2020-01-03"
+          ],
+          "hba1c": [
+            null,
+            2.0,
+            3.0,
+            null,
+            null,
+            null
+          ],
+          "ldl": [
+            4.0,
+            null,
+            null,
+            1.0,
+            null,
+            5.0
+          ],
+          "tg": [
+            null,
+            null,
+            null,
+            null,
+            6.0,
+            null
+          ]
+        },
+        "by_default": [
+          "id",
+          "value",
+          "visit",
+          "day"
+        ]
+      }
+    },
+    {
+      "id": "pivot-refuses-a-call-without-values",
+      "description": "Neither `values_from` nor `aggregates`.",
+      "op": "pivot",
+      "type": "pv::Labs",
+      "input": {
+        "$length": 6,
+        "id": [
+          2,
+          1,
+          2,
+          1,
+          3,
+          3
+        ],
+        "test": [
+          "ldl",
+          "hba1c",
+          "hba1c",
+          "ldl",
+          "ldl",
+          "tg"
+        ],
+        "value": [
+          null,
+          6.1,
+          7.0,
+          2.4,
+          3.1,
+          1.2
+        ],
+        "score": [
+          1.0,
+          2.0,
+          3.0,
+          4.0,
+          5.0,
+          6.0
+        ],
+        "visit": [
+          "v1",
+          "v1",
+          "v2",
+          "v2",
+          "v1",
+          "v2"
+        ],
+        "day": [
+          "2020-01-02",
+          "2020-01-01",
+          "2020-01-01",
+          "2020-01-02",
+          "2020-01-03",
+          "2020-01-03"
+        ]
+      },
+      "options": {
+        "names_from": "test",
+        "by": [
+          "id"
+        ]
+      },
+      "expect": {
+        "refused": "pivot_values_none"
+      }
+    },
+    {
+      "id": "pivot-refuses-both-values-and-aggregates",
+      "description": "Both `values_from` and `aggregates`.",
+      "op": "pivot",
+      "type": "pv::Labs",
+      "input": {
+        "$length": 6,
+        "id": [
+          2,
+          1,
+          2,
+          1,
+          3,
+          3
+        ],
+        "test": [
+          "ldl",
+          "hba1c",
+          "hba1c",
+          "ldl",
+          "ldl",
+          "tg"
+        ],
+        "value": [
+          null,
+          6.1,
+          7.0,
+          2.4,
+          3.1,
+          1.2
+        ],
+        "score": [
+          1.0,
+          2.0,
+          3.0,
+          4.0,
+          5.0,
+          6.0
+        ],
+        "visit": [
+          "v1",
+          "v1",
+          "v2",
+          "v2",
+          "v1",
+          "v2"
+        ],
+        "day": [
+          "2020-01-02",
+          "2020-01-01",
+          "2020-01-01",
+          "2020-01-02",
+          "2020-01-03",
+          "2020-01-03"
+        ]
+      },
+      "options": {
+        "names_from": "test",
+        "by": [
+          "id"
+        ],
+        "values_from": [
+          "score"
+        ],
+        "aggregates": [
+          {
+            "name": "n",
+            "expr": {
+              "n": []
+            }
+          }
+        ]
+      },
+      "expect": {
+        "refused": "pivot_values_both"
+      }
+    },
+    {
+      "id": "pivot-refuses-an-unknown-column",
+      "description": "A names column that `x` does not hold.",
+      "op": "pivot",
+      "type": "pv::Labs",
+      "input": {
+        "$length": 6,
+        "id": [
+          2,
+          1,
+          2,
+          1,
+          3,
+          3
+        ],
+        "test": [
+          "ldl",
+          "hba1c",
+          "hba1c",
+          "ldl",
+          "ldl",
+          "tg"
+        ],
+        "value": [
+          null,
+          6.1,
+          7.0,
+          2.4,
+          3.1,
+          1.2
+        ],
+        "score": [
+          1.0,
+          2.0,
+          3.0,
+          4.0,
+          5.0,
+          6.0
+        ],
+        "visit": [
+          "v1",
+          "v1",
+          "v2",
+          "v2",
+          "v1",
+          "v2"
+        ],
+        "day": [
+          "2020-01-02",
+          "2020-01-01",
+          "2020-01-01",
+          "2020-01-02",
+          "2020-01-03",
+          "2020-01-03"
+        ]
+      },
+      "options": {
+        "names_from": "tst",
+        "values_from": [
+          "score"
+        ],
+        "by": [
+          "id"
+        ]
+      },
+      "expect": {
+        "refused": "pivot_column_unknown"
+      }
+    },
+    {
+      "id": "pivot-refuses-a-column-named-twice",
+      "description": "A value column that `by` names too.",
+      "op": "pivot",
+      "type": "pv::Labs",
+      "input": {
+        "$length": 6,
+        "id": [
+          2,
+          1,
+          2,
+          1,
+          3,
+          3
+        ],
+        "test": [
+          "ldl",
+          "hba1c",
+          "hba1c",
+          "ldl",
+          "ldl",
+          "tg"
+        ],
+        "value": [
+          null,
+          6.1,
+          7.0,
+          2.4,
+          3.1,
+          1.2
+        ],
+        "score": [
+          1.0,
+          2.0,
+          3.0,
+          4.0,
+          5.0,
+          6.0
+        ],
+        "visit": [
+          "v1",
+          "v1",
+          "v2",
+          "v2",
+          "v1",
+          "v2"
+        ],
+        "day": [
+          "2020-01-02",
+          "2020-01-01",
+          "2020-01-01",
+          "2020-01-02",
+          "2020-01-03",
+          "2020-01-03"
+        ]
+      },
+      "options": {
+        "names_from": "test",
+        "values_from": [
+          "score"
+        ],
+        "by": [
+          "id",
+          "score"
+        ]
+      },
+      "expect": {
+        "refused": "pivot_column_repeated"
+      }
+    },
+    {
+      "id": "pivot-refuses-a-names-column-of-doubles",
+      "description": "Doubles name no column.",
+      "op": "pivot",
+      "type": "pv::Labs",
+      "input": {
+        "$length": 6,
+        "id": [
+          2,
+          1,
+          2,
+          1,
+          3,
+          3
+        ],
+        "test": [
+          "ldl",
+          "hba1c",
+          "hba1c",
+          "ldl",
+          "ldl",
+          "tg"
+        ],
+        "value": [
+          null,
+          6.1,
+          7.0,
+          2.4,
+          3.1,
+          1.2
+        ],
+        "score": [
+          1.0,
+          2.0,
+          3.0,
+          4.0,
+          5.0,
+          6.0
+        ],
+        "visit": [
+          "v1",
+          "v1",
+          "v2",
+          "v2",
+          "v1",
+          "v2"
+        ],
+        "day": [
+          "2020-01-02",
+          "2020-01-01",
+          "2020-01-01",
+          "2020-01-02",
+          "2020-01-03",
+          "2020-01-03"
+        ]
+      },
+      "options": {
+        "names_from": "score",
+        "values_from": [
+          "value"
+        ],
+        "by": [
+          "id"
+        ]
+      },
+      "expect": {
+        "refused": "pivot_names_type"
+      }
+    },
+    {
+      "id": "pivot-refuses-a-cell-that-two-rows-give",
+      "description": "Without id columns, two rows of `hba1c` give one cell.",
+      "op": "pivot",
+      "type": "pv::Labs",
+      "input": {
+        "$length": 6,
+        "id": [
+          2,
+          1,
+          2,
+          1,
+          3,
+          3
+        ],
+        "test": [
+          "ldl",
+          "hba1c",
+          "hba1c",
+          "ldl",
+          "ldl",
+          "tg"
+        ],
+        "value": [
+          null,
+          6.1,
+          7.0,
+          2.4,
+          3.1,
+          1.2
+        ],
+        "score": [
+          1.0,
+          2.0,
+          3.0,
+          4.0,
+          5.0,
+          6.0
+        ],
+        "visit": [
+          "v1",
+          "v1",
+          "v2",
+          "v2",
+          "v1",
+          "v2"
+        ],
+        "day": [
+          "2020-01-02",
+          "2020-01-01",
+          "2020-01-01",
+          "2020-01-02",
+          "2020-01-03",
+          "2020-01-03"
+        ]
+      },
+      "options": {
+        "names_from": "test",
+        "values_from": [
+          "score"
+        ],
+        "by": []
+      },
+      "expect": {
+        "refused": "pivot_cells_repeated"
+      }
+    },
+    {
+      "id": "pivot-refuses-a-missing-name",
+      "description": "A names column that is missing in a row.",
+      "op": "pivot",
+      "type": "pv::Pairs",
+      "input": {
+        "$length": 3,
+        "key": [
+          "k1",
+          "k1",
+          "k2"
+        ],
+        "name": [
+          "a",
+          null,
+          "b"
+        ],
+        "val": [
+          1.0,
+          2.0,
+          3.0
+        ]
+      },
+      "options": {
+        "names_from": "name",
+        "values_from": [
+          "val"
+        ],
+        "by": [
+          "key"
+        ]
+      },
+      "expect": {
+        "refused": "pivot_names_missing"
+      }
+    },
+    {
+      "id": "pivot-refuses-a-name-of-an-id-column",
+      "description": "A value of the names column that an id column holds as its name.",
+      "op": "pivot",
+      "type": "pv::Pairs",
+      "input": {
+        "$length": 3,
+        "key": [
+          "k1",
+          "k1",
+          "k2"
+        ],
+        "name": [
+          "key",
+          "x",
+          "x"
+        ],
+        "val": [
+          1.0,
+          2.0,
+          3.0
+        ]
+      },
+      "options": {
+        "names_from": "name",
+        "values_from": [
+          "val"
+        ],
+        "by": [
+          "key"
+        ]
+      },
+      "expect": {
+        "refused": "pivot_name"
+      }
+    },
+    {
+      "id": "pivot-refuses-more-columns-than-the-setting",
+      "description": "Two new columns, and a limit of one.",
+      "op": "pivot",
+      "type": "pv::Pairs",
+      "input": {
+        "$length": 3,
+        "key": [
+          "k1",
+          "k1",
+          "k2"
+        ],
+        "name": [
+          "a",
+          "b",
+          "a"
+        ],
+        "val": [
+          1.0,
+          2.0,
+          3.0
+        ]
+      },
+      "options": {
+        "names_from": "name",
+        "values_from": [
+          "val"
+        ],
+        "by": [
+          "key"
+        ],
+        "max_columns": 1
+      },
+      "expect": {
+        "refused": "pivot_columns"
+      }
+    },
+    {
+      "id": "pivot-refuses-a-fill-of-another-kind",
+      "description": "A text as the `fill` of columns of doubles.",
+      "op": "pivot",
+      "type": "pv::Pairs",
+      "input": {
+        "$length": 3,
+        "key": [
+          "k1",
+          "k1",
+          "k2"
+        ],
+        "name": [
+          "a",
+          "b",
+          "a"
+        ],
+        "val": [
+          1.0,
+          2.0,
+          3.0
+        ]
+      },
+      "options": {
+        "names_from": "name",
+        "values_from": [
+          "val"
+        ],
+        "by": [
+          "key"
+        ],
+        "fill": "none"
+      },
+      "expect": {
+        "refused": "pivot_fill"
+      }
+    }
+  ]
+}

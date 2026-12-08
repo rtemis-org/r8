@@ -1012,7 +1012,7 @@ fn template(key: &str) -> Option<&'static str> {
             "`aggregates` is a list of calc() values, and it received one calc(): write list(calc({text})) or calcs({text})."
         }
         "by_in_aggregates" => {
-            "`by` is inside the list `aggregates`: close the list before it, as r8summarize(x, calcs(n = n()), by = {text})."
+            "`by` is inside the list `aggregates`: close the list before it, and give `by = {text}` to {fn}() as an argument of its own."
         }
         "values_unnamed" => {
             "Entry {i} of `values` is a vector without a name: a vector is named by its column, as list(flag = flags), and a calc() entry by its expression."
@@ -2103,6 +2103,8 @@ fn relation_record(key: &str, f: &Facts) -> Result<Option<rtemis_r8::diagnostic:
                 "sort_of_table" => Some(Operation::SortOfTable),
                 "subset_of_table" => Some(Operation::SubsetOfTable),
                 "merge_of_table" => Some(Operation::MergeOfTable),
+                "stack_of_table" => Some(Operation::StackOfTable),
+                "unstack_of_table" => Some(Operation::UnstackOfTable),
                 "cells_set_of_table" => Some(Operation::CellsSetOfTable),
                 "drop_of_table" => Some(Operation::DropOfTable),
                 "at_of_value" => Some(Operation::AtOfValue),
@@ -2127,6 +2129,7 @@ fn relation_record(key: &str, f: &Facts) -> Result<Option<rtemis_r8::diagnostic:
                     column: f.text("column")?,
                     function: f.text("called")?,
                     group: group_text(f)?,
+                    no_rows: f.flag("no_rows")?,
                 },
                 "map_item_failed" => CalledAt::Item {
                     function: f.text("called")?,

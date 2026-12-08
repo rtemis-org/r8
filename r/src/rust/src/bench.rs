@@ -9,15 +9,16 @@
 //! of its result (`value`), and the binding of a table function at its call;
 //! a call that no benchmark watches pays these reads alone. While the flag
 //! holds, the check of a call of a table function that records its plan,
-//! `R8::join` or `R8::unpivot`, opens its record, which holds the call's
-//! frame, its call, and its start; the binding runs the core traced and
-//! records the plan with the times of `check`, the core's stages, and
+//! `R8::join`, `R8::unpivot`, or `R8::pivot`, opens its record, which holds
+//! the call's frame, its call, and its start; the binding runs the core traced
+//! and records the plan with the times of `check`, the core's stages, and
 //! `gather`; and the check of the result stamps `assemble` and ends the
 //! record. The binding ends the record of a call that the core refuses, with
 //! the plan of the refusal. Such a call that starts while a call is open, a
-//! join's, an unpivot's, or a map's (`r8_bench_mark()`), records nothing. A record whose frame has
-//! left the stack ends `failed` at the next record's opening and at the
-//! benchmark's end; one whose core did not run leaves no plan.
+//! join's, an unpivot's, a pivot's, or a map's (`r8_bench_mark()`), records
+//! nothing. A record whose frame has left the stack ends `failed` at the next
+//! record's opening and at the benchmark's end; one whose core did not run
+//! leaves no plan.
 //!
 //! spec: R8/raven#benchmarks
 

@@ -34,7 +34,7 @@ cd r && just test          # R tests
 cd r && just check-cran    # R CMD check --as-cran
 ```
 
-The minimum Rust version is 1.88, and the R package requires R 4.3.0 or later.
+The minimum Rust version is 1.89, and the R package requires R 4.3.0 or later.
 
 ## License
 

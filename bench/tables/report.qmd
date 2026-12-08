@@ -49,7 +49,7 @@ cap <- list(
   `fig-change` = paste0("A column set from a vector, a column of doubles written from a vector, and a rename, of a table of ", size_text, ", by system: the median time and the peak of R's heap during the call, which counts every allocation, where the resident memory does not show a block under about 1 MB. Lower is less time or less memory."),
   `fig-interop` = paste0("as.data.frame() of a table of ", size_text, ", by system. Median times; lower is less time."),
   `fig-peak` = paste0("The peak memory of each operation on a table of ", size_text, " beyond the table, by system, on one thread: the most resident memory of the process during the run beyond its resident memory at the run's start. Lower is less memory."),
-  `tbl-missing` = paste0("The median time of each operation on a table of ", size_text, " with 5% of its cells missing, over its time without them, by system, on one thread.")
+  `fig-missing` = paste0("The median time of each operation on a table of ", size_text, " with 5% of its cells missing, over its time without them, by system, on one thread. A ratio of 1 is the same time.")
 )
 # The median of a measurement.
 m <- function(scenario, system, threads = "1", metric = "time", kind = "table",
@@ -138,10 +138,13 @@ most_lines <- function(titles) max(vapply(titles, function(t) lines_of(wrap_titl
 # One horizontal bar per system for a scenario at a configuration.
 # `title_lines` is the least number of lines the title takes, so that the
 # panels of a figure, whose titles wrap to different numbers of lines, align.
-bars <- function(id, metric = "time", of = names(variants), title = label_of(id), title_lines = 1L, ...) {
+# A time over `within` times the least time of the panel leaves its system out
+# of the panel.
+bars <- function(id, metric = "time", of = names(variants), title = label_of(id), title_lines = 1L, within = Inf, ...) {
   v <- vapply(of, function(n) mv(id, n, metric = metric, ...), 0)
   keep <- !is.na(v)
   if (!any(keep)) return(NULL)
+  if (metric == "time") keep <- keep & v <= within * min(v[keep])
   u <- if (metric == "time") unit_of(v[keep]) else list("MiB", 2^-20)
   title <- wrap_title(title)
   n <- max(lines_of(title), title_lines)
@@ -155,6 +158,38 @@ panels <- function(ids, ...) {
   k <- most_lines(vapply(ids, label_of, ""))
   p <- Filter(Negate(is.null), lapply(ids, bars, title_lines = k, ...))
   draw_panels(p, ncol = 2L)
+}
+# The panels whose systems span more than 20 times the least time leave out
+# the slowest, which the caption states.
+within <- 20
+within_text <- " A system over 20 times the least time of a panel is left out of the panel; [All measurements](#all-measurements) gives its time."
+# The variants of `of` without direct string writes, for an operation that
+# writes no string.
+no_direct <- function(of) of[!grepl("direct string writes", of, fixed = TRUE)]
+# The panels of the scenario `id` in each configuration of `configs`, a named
+# list of the arguments of `m()` beyond the scenario and the system, titled by
+# the names.
+config_panels <- function(id, configs, ...) {
+  k <- most_lines(names(configs))
+  p <- Filter(Negate(is.null), lapply(names(configs), function(t) {
+    do.call(bars, c(list(id, title = t, title_lines = k, ...), configs[[t]]))
+  }))
+  draw_panels(p, ncol = 2L)
+}
+# Horizontal bars of each variant of `of` for each of `labels`: `value(n, i)`
+# gives the measurement of the variant `n` for the `i`th label, times `scale`
+# in the unit `xlab`.
+grouped <- function(labels, of, value, xlab, scale = 1) {
+  series <- lapply(stats::setNames(of, of), function(n) {
+    vapply(seq_along(labels), function(i) value(n, i) * scale, 0)
+  })
+  series <- Filter(function(v) any(!is.na(v)), series)
+  if (!length(series)) return(NULL)
+  draw_bar(
+    labels, series,
+    horizontal = TRUE, palette = unname(colors[names(series)]), xlab = xlab,
+    height = 120 + 16 * length(labels) * length(series)
+  )
 }
 # The ratio of R8's time to another system's, as text.
 ratio <- function(id, system = "base R", threads = "1", r8_threads = "1", ...) {
@@ -233,7 +268,7 @@ has_keys <- any(d$kind == "summary" & d$rows == key_rows & d$groups == 1e3)
 has_rows <- any(d$kind %in% c("summary_missing", "summary_rows") & d$rows == row_rows)
 power_text <- function(n) paste0("10^", round(log10(n)))
 cap[["fig-summary-keys"]] <- paste0("n, mean(x), and sum(y) over ", power_text(key_rows), " rows by a key of 10^3 groups of each kind, and of 10^5 strings, by system. Median times in ms; lower is less time.")
-cap[["tbl-summary-rows"]] <- paste0("Over ", power_text(row_rows), " rows by a key of 10^3 groups: summaries of a column with 5% of its cells missing, the size of each row's group written into the row, and a column of arithmetic, by system. Median times.")
+cap[["fig-summary-rows"]] <- paste0("Over ", power_text(row_rows), " rows by a key of 10^3 groups: summaries of a column with 5% of its cells missing, the size of each row's group written into the row, and a column of arithmetic, by system. Median times; lower is less time.")
 has_tuner <- any(d$kind == "tuner")
 ```
 
@@ -503,7 +538,7 @@ panels(ids_of("compute"))
 
 @fig-compute shows a column computed by element, `d1 * d1 + 1`, and the rows and the mean of `d1` in each group of `s1`, of `r format(min(1e4, R), big.mark = ",")` groups.
 
-- **A column computed by element**: R8 evaluates `calc()` in Rust, with its checks of the expression against the columns and of each value; base R and data.table evaluate R's vectorized arithmetic. R8 takes `r shown(m("calc_element", "R8"))`, base R `r shown(m("calc_element", "base R"))`.
+- **A column computed by element**: R8 checks the expression against the columns and evaluates it in Rust, in vectorized steps over blocks of rows that decide each missing cell, `NaN`, and error; base R and data.table evaluate R's vectorized arithmetic. R8 takes `r shown(m("calc_element", "R8"))`, base R `r shown(m("calc_element", "base R"))`.
 - **A grouped summary**: R8 takes `r shown(m("summarize_grouped", "R8"))` on one thread and `r shown(m("summarize_grouped", "R8", "default"))` on its `r meta$threads$r8_default` threads; data.table `r shown(m("summarize_grouped", "data.table"))` and `r shown(m("summarize_grouped", "data.table", "default"))`; collapse `r shown(m("summarize_grouped", "collapse"))`. [Summaries](#summaries) measures summaries by kinds of keys and numbers of groups.
 
 ## Set and rename
@@ -542,7 +577,7 @@ if (has_altrep) {
   cat("## ALTREP inputs\n\n")
   cat(
     "R stores `1:n` as a compact sequence and `as.character()` of integers as a deferred string conversion, without their elements; an R function that reads every element of a deferred string conversion expands it in place. A table of ", format(RA, big.mark = ",", scientific = FALSE),
-    " rows holds `id = 1:n`, `label = as.character(id)`, and a column of doubles, as ALTREP vectors and as ordinary vectors of the same values. Each run with ALTREP inputs builds its tables from new ALTREP vectors, outside the time, so that it starts from vectors that no earlier run expanded. @tbl-altrep gives the median times and the peaks of R's heap.\n\n", sep = ""
+    " rows holds `id = 1:n`, `label = as.character(id)`, and a column of doubles, as ALTREP vectors and as ordinary vectors of the same values. Each run with ALTREP inputs builds its tables from new ALTREP vectors, outside the time, so that it starts from vectors that no earlier run expanded. @fig-altrep gives the median times and the peaks of R's heap.\n\n", sep = ""
   )
 }
 ```
@@ -550,23 +585,36 @@ if (has_altrep) {
 ```{r}
 #| echo: false
 #| eval: !expr has_altrep
-#| label: tbl-altrep
-#| tbl-cap: "The same operations on ALTREP vectors and on ordinary vectors of the same values, by system, on one thread: median times, and the most memory of R's heap beyond its use at the start of R8's runs."
+#| label: fig-altrep
+#| fig-cap: "The same operations on ALTREP vectors and on ordinary vectors of the same values, by system, on one thread: median times, and R8's peak of R's heap, the most memory of R's heap beyond its use at the start of R8's runs. Lower is less time or less memory."
 aids <- ids_of("altrep")
-knitr::kable(do.call(rbind, lapply(aids, function(id) {
-  data.frame(
-    Operation = label_of(id),
-    `R8, ALTREP` = shown(am(id, "R8", "altrep")),
-    `R8, ordinary` = shown(am(id, "R8", "materialized")),
-    `base R, ALTREP` = shown(am(id, "base R", "altrep")),
-    `base R, ordinary` = shown(am(id, "base R", "materialized")),
-    `data.table, ALTREP` = shown(am(id, "data.table", "altrep")),
-    `data.table, ordinary` = shown(am(id, "data.table", "materialized")),
-    `R8 heap, ALTREP` = mib(am(id, "R8", "altrep", "r_heap_peak")),
-    `R8 heap, ordinary` = mib(am(id, "R8", "materialized", "r_heap_peak")),
-    check.names = FALSE
+# Each system on each form of the inputs, with the color of the system on
+# ALTREP inputs and a lighter one on ordinary vectors.
+altrep_of <- list(
+  `R8, ALTREP` = c("R8", "altrep"), `R8, ordinary` = c("R8", "materialized"),
+  `base R, ALTREP` = c("base R", "altrep"), `base R, ordinary` = c("base R", "materialized"),
+  `data.table, ALTREP` = c("data.table", "altrep"), `data.table, ordinary` = c("data.table", "materialized")
+)
+altrep_colors <- unname(unlist(rtemis_colors[c("teal", "green", "blue", "light_blue", "orange", "light_orange")]))
+altrep_bars <- function(id, metric = "time", of = names(altrep_of), title = label_of(id), title_lines = 1L) {
+  v <- vapply(of, function(n) am(id, altrep_of[[n]][[1L]], altrep_of[[n]][[2L]], metric), 0)
+  keep <- !is.na(v)
+  if (!any(keep)) return(NULL)
+  u <- if (metric == "time") unit_of(v[keep]) else list("MiB", 2^-20)
+  title <- wrap_title(title)
+  n <- max(lines_of(title), title_lines)
+  draw_bar(
+    names(v)[keep], unname(v[keep]) * u[[2L]],
+    horizontal = TRUE, palette = altrep_colors[match(names(v)[keep], names(altrep_of))],
+    title = title, xlab = u[[1L]], height = 70 + 26 * sum(keep) + 20 * (n - 1), margins = title_margins(n)
   )
-})), align = "lrrrrrrrr")
+}
+heap_of <- function(id) paste0(label_of(id), ", R8's R heap peak")
+k <- most_lines(c(vapply(aids, label_of, ""), vapply(aids, heap_of, "")))
+draw_panels(Filter(Negate(is.null), c(
+  lapply(aids, altrep_bars, title_lines = k),
+  lapply(aids, function(id) altrep_bars(id, "r_heap_peak", of = c("R8, ALTREP", "R8, ordinary"), title = heap_of(id), title_lines = k))
+)), ncol = 2L)
 ```
 
 ```{r}
@@ -626,30 +674,26 @@ draw_bar(klabel, series, horizontal = TRUE, palette = unname(colors[of]), xlab =
 ```{r}
 #| echo: false
 #| eval: !expr has_rows
-#| label: tbl-summary-rows
-#| tbl-cap: !expr cap[["tbl-summary-rows"]]
+#| label: fig-summary-rows
+#| fig-cap: !expr cap[["fig-summary-rows"]]
 rid <- c(ids_of("summaries"))
 rid <- rid[!grepl("^summary_by_key$|^tuner", rid)]
 kinds <- c(summary_median_missing = "summary_missing", summary_mean_sum_strict = "summary_missing", summary_mean_sum_na_rm = "summary_missing", rows_group_size = "summary_rows", rows_bmi = "summary_rows")
 of <- c(L[["r8"]], L[["r8d"]], "base R", L[["dt"]], L[["dtd"]], "collapse", "dplyr")
-knitr::kable(do.call(rbind, lapply(rid, function(id) {
-  cells <- vapply(of, function(n) shown(mv(id, n, kind = kinds[[id]], rows = row_rows, columns = 0L, groups = 1e3)), "")
-  data.frame(Operation = label_of(id), t(cells), check.names = FALSE)
-})), align = paste0("l", strrep("r", length(of))))
+k <- most_lines(vapply(rid, label_of, ""))
+draw_panels(Filter(Negate(is.null), lapply(rid, function(id) {
+  bars(id, of = of, title_lines = k, kind = kinds[[id]], rows = row_rows, columns = 0L, groups = 1e3)
+})), ncol = 2L)
 ```
 
 ```{r}
 #| echo: false
 #| eval: !expr has_tuner
-#| label: tbl-tuner
-#| tbl-cap: "The maps of rtemis's tuner: 20 combinations of 10 resamples, 3 metrics, by system, on one thread. Median times per call."
+#| label: fig-tuner
+#| fig-cap: "The maps of rtemis's tuner: 20 combinations of 10 resamples, 3 metrics, by system, on one thread. Median times per call; lower is less time."
 tid <- ids_of("summaries")
 tid <- tid[grepl("^tuner", tid)]
-of <- c(L[["r8"]], "base R", L[["dt"]], "collapse")
-knitr::kable(do.call(rbind, lapply(tid, function(id) {
-  cells <- vapply(of, function(n) shown(mv(id, n, kind = "tuner", rows = 200, columns = 4L, groups = 20), list(us, 1e6)), "")
-  data.frame(Operation = label_of(id), t(cells), check.names = FALSE)
-})), align = "lrrrr")
+panels(tid, of = c(L[["r8"]], "base R", L[["dt"]], "collapse"), kind = "tuner", rows = 200, columns = 4L, groups = 20)
 ```
 
 ```{r}
@@ -674,18 +718,9 @@ if (has_joins) {
     text = "keys of texts"
   )
   join_of <- names(variants)[vapply(names(variants), function(n) any(of_variant(joins, n) & joins$rows == JR), NA)]
-  join_table <- function(id, metric = "time") {
-    do.call(rbind, lapply(shapes, function(k) {
-      cells <- vapply(join_of, function(n) {
-        v <- mv(id, n, metric = metric, kind = "join", rows = JR, columns = 0L, key = k)
-        if (metric == "time") shown(v) else mib(v)
-      }, "")
-      data.frame(Keys = shape_text[[k]], t(cells), check.names = FALSE)
-    }))
-  }
   cat("## Joins\n\n")
   cat(
-    "A join of a table `x` of ", rows_text(JR), " rows (visits: a key `k`, a double, and an integer) to a table `y` (patients: the key, a double, and an integer) by `k`, of `bench/tables/joins.R`. `y` holds a tenth of the rows of `x`, each key once, unless the shape of the keys says otherwise: each key repeated 10 times, or with a skew, so that the result has 10 times the rows of `x`; or `y` of 10 times the rows of `x`. The keys of `x` are drawn at random from those of `y`. R8, collapse, and dplyr check the relationship of the call (`relationship = \"many_to_one\"`, or `\"many_to_many\"` where the keys of `y` repeat); base R, data.table, and DuckDB check none. Base R's `merge()` runs where the result has fewer than 10^7^ rows. @tbl-join-left and @tbl-join-inner give the median times, and @tbl-join-memory the peak memory of the left join.\n\n",
+    "A join of a table `x` of ", rows_text(JR), " rows (visits: a key `k`, a double, and an integer) to a table `y` (patients: the key, a double, and an integer) by `k`, of `bench/tables/joins.R`. `y` holds a tenth of the rows of `x`, each key once, unless the shape of the keys says otherwise: each key repeated 10 times, or with a skew, so that the result has 10 times the rows of `x`; or `y` of 10 times the rows of `x`. The keys of `x` are drawn at random from those of `y`. R8, collapse, and dplyr check the relationship of the call (`relationship = \"many_to_one\"`, or `\"many_to_many\"` where the keys of `y` repeat); base R, data.table, and DuckDB check none. Base R's `merge()` runs where the result has fewer than 10^7^ rows. @fig-join-left and @fig-join-inner give the median times, and @fig-join-memory the peak memory of the left join.\n\n",
     sep = ""
   )
 }
@@ -694,25 +729,28 @@ if (has_joins) {
 ```{r}
 #| echo: false
 #| eval: !expr has_joins
-#| label: tbl-join-left
-#| tbl-cap: "A left join, by the shape of the keys and system. Median times; lower is less time."
-knitr::kable(join_table("join_left"), align = paste0("l", strrep("r", length(join_of))))
+#| label: fig-join-left
+#| fig-cap: !expr paste0("A left join, by the shape of the keys and system. Median times; lower is less time.", within_text)
+join_configs <- lapply(stats::setNames(shapes, unname(shape_text[shapes])), function(k) list(kind = "join", rows = JR, columns = 0L, key = k))
+config_panels("join_left", join_configs, of = join_of, within = within)
 ```
 
 ```{r}
 #| echo: false
 #| eval: !expr has_joins
-#| label: tbl-join-inner
-#| tbl-cap: "An inner join, by the shape of the keys and system. Median times; lower is less time."
-knitr::kable(join_table("join_inner"), align = paste0("l", strrep("r", length(join_of))))
+#| label: fig-join-inner
+#| fig-cap: !expr paste0("An inner join, by the shape of the keys and system. Median times; lower is less time.", within_text)
+config_panels("join_inner", join_configs, of = join_of, within = within)
 ```
 
 ```{r}
 #| echo: false
 #| eval: !expr has_joins
-#| label: tbl-join-memory
-#| tbl-cap: "A left join, by the shape of the keys and system: the most resident memory of the process during the run beyond its resident memory at the run's start. Median of the runs; lower is less memory."
-knitr::kable(join_table("join_left", "rss_peak"), align = paste0("l", strrep("r", length(join_of))))
+#| label: fig-join-memory
+#| fig-cap: "A left join, by the shape of the keys and system: the most resident memory of the process during the run beyond its resident memory at the run's start. Median of the runs; lower is less memory."
+grouped(unname(shape_text[shapes]), no_direct(join_of), function(n, i) {
+  mv("join_left", n, metric = "rss_peak", kind = "join", rows = JR, columns = 0L, key = shapes[[i]])
+}, "MiB", 2^-20)
 ```
 
 ```{r}
@@ -757,18 +795,9 @@ if (has_reshape) {
   )
   scenario_of <- c(doubles3 = "unpivot", doubles10 = "unpivot", missing = "unpivot_drop_missing", groups = "unpivot_groups", text = "unpivot")
   reshape_of <- names(variants)[vapply(names(variants), function(n) any(of_variant(reshapes, n) & reshapes$rows == RR), NA)]
-  reshape_table <- function(metric = "time") {
-    do.call(rbind, lapply(forms, function(k) {
-      cells <- vapply(reshape_of, function(n) {
-        v <- mv(scenario_of[[k]], n, metric = metric, kind = "reshape", rows = RR, columns = 0L, key = k)
-        if (metric == "time") shown(v) else mib(v)
-      }, "")
-      data.frame(Columns = form_text[[k]], t(cells), check.names = FALSE)
-    }))
-  }
   cat("## Reshape\n\n")
   cat(
-    "The long form of a table `x` of ", rows_text(RR), " rows (patients: an integer `id`, a text `site` of 100 values, and a factor `sex`), of `bench/tables/reshape.R`: the stacked columns into one value column beside a names column, with `id`, `site`, and `sex` repeated, by R8's `r8unpivot()`, data.table's `melt()`, tidyr's `pivot_longer()`, collapse's `pivot(how = \"longer\")`, and DuckDB's `UNPIVOT`. The stacked columns are 3 or 10 columns of doubles; 3 columns of doubles with 20% of their cells missing, whose rows of a missing cell the call drops; two groups of 3 columns of doubles, the blood pressures `sbp_1` to `sbp_3` and `dbp_1` to `dbp_3` of three visits, stacked into `sbp` and `dbp`, one row for each visit; or 3 columns of texts. collapse stacks one group of columns alone. R8, data.table, and collapse give the names column as a factor, tidyr and DuckDB as text. R8 by default and tidyr give the rows of one row of `x` together; R8 with `row_order = \"column_major\"` (\"R8 column-major\"), data.table, and collapse give the rows of one stacked column together. @tbl-reshape gives the median times, and @tbl-reshape-memory the peak memory.\n\n",
+    "The long form of a table `x` of ", rows_text(RR), " rows (patients: an integer `id`, a text `site` of 100 values, and a factor `sex`), of `bench/tables/reshape.R`: the stacked columns into one value column beside a names column, with `id`, `site`, and `sex` repeated, by R8's `r8unpivot()`, data.table's `melt()`, tidyr's `pivot_longer()`, collapse's `pivot(how = \"longer\")`, and DuckDB's `UNPIVOT`. The stacked columns are 3 or 10 columns of doubles; 3 columns of doubles with 20% of their cells missing, whose rows of a missing cell the call drops; two groups of 3 columns of doubles, the blood pressures `sbp_1` to `sbp_3` and `dbp_1` to `dbp_3` of three visits, stacked into `sbp` and `dbp`, one row for each visit; or 3 columns of texts. collapse stacks one group of columns alone. R8, data.table, and collapse give the names column as a factor, tidyr and DuckDB as text. R8 by default and tidyr give the rows of one row of `x` together; R8 with `row_order = \"column_major\"` (\"R8 column-major\"), data.table, and collapse give the rows of one stacked column together. @fig-reshape gives the median times, and @fig-reshape-memory the peak memory.\n\n",
     sep = ""
   )
 }
@@ -777,17 +806,26 @@ if (has_reshape) {
 ```{r}
 #| echo: false
 #| eval: !expr has_reshape
-#| label: tbl-reshape
-#| tbl-cap: "The long form of a table, by the stacked columns and system. Median times; lower is less time."
-knitr::kable(reshape_table(), align = paste0("l", strrep("r", length(reshape_of))))
+#| label: fig-reshape
+#| fig-cap: !expr paste0("The long form of a table, by the stacked columns and system; R8's direct string writes where the stacked columns are texts. Median times; lower is less time.", within_text)
+k <- most_lines(unname(form_text[forms]))
+draw_panels(Filter(Negate(is.null), lapply(forms, function(f) {
+  # The texts' panel shows R8's direct string writes in the default order;
+  # All measurements gives them in column-major order.
+  of <- if (f == "text") reshape_of[!grepl("column-major.*direct", reshape_of)] else no_direct(reshape_of)
+  bars(scenario_of[[f]], of = of, title = form_text[[f]], title_lines = k, within = within, kind = "reshape", rows = RR, columns = 0L, key = f)
+})), ncol = 2L)
 ```
 
 ```{r}
 #| echo: false
 #| eval: !expr has_reshape
-#| label: tbl-reshape-memory
-#| tbl-cap: "The long form of a table, by the stacked columns and system: the most resident memory of the process during the run beyond its resident memory at the run's start. Median of the runs; lower is less memory."
-knitr::kable(reshape_table("rss_peak"), align = paste0("l", strrep("r", length(reshape_of))))
+#| label: fig-reshape-memory
+#| fig-cap: "The long form of a table, by the stacked columns and system: the most resident memory of the process during the run beyond its resident memory at the run's start. Median of the runs; lower is less memory."
+grouped(unname(form_text[forms]), no_direct(reshape_of), function(n, i) {
+  f <- forms[[i]]
+  mv(scenario_of[[f]], n, metric = "rss_peak", kind = "reshape", rows = RR, columns = 0L, key = f)
+}, "MiB", 2^-20)
 ```
 
 ```{r}
@@ -832,22 +870,13 @@ if (has_wide) {
     )
   }
   wide_of <- names(variants)[vapply(names(variants), function(n) any(of_variant(wides, n)), NA)]
-  wide_table <- function(metric = "time") {
-    do.call(rbind, lapply(wide_rows, function(w) {
-      cells <- vapply(wide_of, function(n) {
-        v <- mv(w$id, n, metric = metric, kind = w$kind, rows = w$rows, columns = w$columns, key = "wide")
-        if (metric == "time") shown(v) else mib(v)
-      }, "")
-      data.frame(Call = w$text, t(cells), check.names = FALSE)
-    }))
-  }
   cat("## Tables of many columns\n\n")
   cat(
     "A join and an unpivot of tables of many columns, of `bench/tables/joins.R` and `bench/tables/reshape.R` (the shape `wide`): the left join of a table `x` of ",
     if (nrow(wide_join) > 0L) rows_text(max(wide_join$rows)) else "", " rows to a table `y` of a tenth of its rows by the key `k`, each with ",
     if (nrow(wide_join) > 0L) format(max(wide_join$columns), big.mark = ",") else "", " columns of doubles beside the key; and the long form of a table of ",
     if (nrow(wide_reshape) > 0L) format(max(wide_reshape$rows), big.mark = ",") else "", " rows of patients, its ",
-    if (nrow(wide_reshape) > 0L) format(max(wide_reshape$columns), big.mark = ",") else "", " columns of doubles stacked into one value column. @tbl-wide gives the median times, and @tbl-wide-memory the peak memory.\n\n",
+    if (nrow(wide_reshape) > 0L) format(max(wide_reshape$columns), big.mark = ",") else "", " columns of doubles stacked into one value column. @fig-wide gives the median times, and @fig-wide-memory the peak memory.\n\n",
     sep = ""
   )
 }
@@ -856,17 +885,23 @@ if (has_wide) {
 ```{r}
 #| echo: false
 #| eval: !expr has_wide
-#| label: tbl-wide
-#| tbl-cap: "A join and an unpivot of tables of many columns, by system. Median times; lower is less time."
-knitr::kable(wide_table(), align = paste0("l", strrep("r", length(wide_of))))
+#| label: fig-wide
+#| fig-cap: !expr paste0("A join and an unpivot of tables of many columns, by system. Median times; lower is less time.", within_text)
+k <- most_lines(vapply(wide_rows, function(w) w$text, ""))
+draw_panels(Filter(Negate(is.null), lapply(wide_rows, function(w) {
+  bars(w$id, of = no_direct(wide_of), title = w$text, title_lines = k, within = within, kind = w$kind, rows = w$rows, columns = w$columns, key = "wide")
+})), ncol = 2L)
 ```
 
 ```{r}
 #| echo: false
 #| eval: !expr has_wide
-#| label: tbl-wide-memory
-#| tbl-cap: "A join and an unpivot of tables of many columns, by system: the most resident memory of the process during the run beyond its resident memory at the run's start. Median of the runs; lower is less memory."
-knitr::kable(wide_table("rss_peak"), align = paste0("l", strrep("r", length(wide_of))))
+#| label: fig-wide-memory
+#| fig-cap: "A join and an unpivot of tables of many columns, by system: the most resident memory of the process during the run beyond its resident memory at the run's start. Median of the runs; lower is less memory."
+grouped(vapply(wide_rows, function(w) w$text, ""), no_direct(wide_of), function(n, i) {
+  w <- wide_rows[[i]]
+  mv(w$id, n, metric = "rss_peak", kind = w$kind, rows = w$rows, columns = w$columns, key = "wide")
+}, "MiB", 2^-20)
 ```
 
 ```{r}
@@ -921,20 +956,14 @@ The table of `r rows_text(R)` rows and `r W` columns holds about `r mib(table_by
 
 ```{r}
 #| echo: false
-#| label: tbl-missing
-#| tbl-cap: !expr cap[["tbl-missing"]]
-knitr::kable(do.call(rbind, lapply(ops, function(id) {
-  data.frame(
-    Operation = label_of(id),
-    R8 = sprintf("%.2f", m(id, "R8", missing = TRUE) / m(id, "R8")),
-    `base R` = sprintf("%.2f", m(id, "base R", missing = TRUE) / m(id, "base R")),
-    data.table = sprintf("%.2f", m(id, "data.table", missing = TRUE) / m(id, "data.table")),
-    check.names = FALSE
-  )
-})), align = "lrrr")
+#| label: fig-missing
+#| fig-cap: !expr cap[["fig-missing"]]
+grouped(vapply(ops, label_of, ""), c(L[["r8"]], "base R", L[["dt"]]), function(n, i) {
+  mv(ops[[i]], n, missing = TRUE) / mv(ops[[i]], n)
+}, "time with missing cells over time without")
 ```
 
-@tbl-missing compares each operation with 5% of the cells missing against the same operation without missing cells. With missing cells, a filter by a rule on `d1` keeps 5% fewer rows, since it leaves out a row whose `d1` is missing.
+@fig-missing compares each operation with 5% of the cells missing against the same operation without missing cells. With missing cells, a filter by a rule on `d1` keeps 5% fewer rows, since it leaves out a row whose `d1` is missing.
 
 ## Reading the results
 

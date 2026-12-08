@@ -417,6 +417,7 @@ fn conformance_corpus() {
                 "filter" => run_filter(ir.as_ref(), case),
                 "join" => run_join(ir.as_ref(), case),
                 "unpivot" => run_unpivot(ir.as_ref(), case),
+                "pivot" => run_pivot(ir.as_ref(), case),
                 op @ ("calc" | "summarize" | "map") => run_calc(op, ir.as_ref(), case),
                 "check" => run_check(ir.as_ref(), case),
                 "set_rules" => run_set_rules(ir.as_ref(), case),
@@ -1545,6 +1546,274 @@ fn run_unpivot(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
                     "plan": serde_json::to_value(p).ok()?,
                     "headline": headline(p, "R"),
                     "mermaid": mermaid(p, "R"),
+                });
+            }
+            got
+        }
+    };
+    (&got != want).then(|| format!("{got}, expected {want}"))
+}
+
+/// A cell of a computed column as the corpus writes it: `null` for a missing
+/// cell, a double that is not finite as its text, and a date or a date-time
+/// as its canonical text.
+fn data_cell(d: &rtemis_r8::rules::calc::Data, i: usize) -> Value {
+    use rtemis_r8::canonical::{civil_datetime_text, date_text, datetime_text};
+    use rtemis_r8::rules::calc::Data;
+    match d {
+        Data::Logical(v) => serde_json::json!(v[i]),
+        Data::Integer(v) => serde_json::json!(v[i]),
+        Data::Double(v) => match v[i] {
+            x if rtemis_r8::access::is_na_real(x) => Value::Null,
+            x if x.is_nan() => serde_json::json!("NaN"),
+            f64::INFINITY => serde_json::json!("Infinity"),
+            f64::NEG_INFINITY => serde_json::json!("-Infinity"),
+            x => serde_json::json!(x),
+        },
+        Data::Character(v) => serde_json::json!(v[i]),
+        Data::Date(v) => serde_json::json!(v[i].map(date_text)),
+        Data::DateTime(v) => serde_json::json!(v[i].map(datetime_text)),
+        Data::Civil(v) => serde_json::json!(v[i].map(civil_datetime_text)),
+    }
+}
+
+/// Runs one `pivot` case: the wide form of `input` by the names column
+/// `options.names_from`, of the value columns `options.values_from` or the
+/// entries `options.aggregates`, by the id columns `options.by`, each cell as
+/// the document writes it, and, where `expect` holds them, the names, the
+/// type that each column stores, the new columns whose types take the
+/// optional form, the id columns taken by default, the rules kept and left,
+/// and the description of the result that the dry run gives. The dry run and
+/// the plan of every case refuse as the pivot refuses.
+fn run_pivot(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
+    use rtemis_r8::diagnostic::Refusal;
+    use rtemis_r8::ir::notation::notation;
+    use rtemis_r8::ir::{FieldType, Logic, TypeDef};
+    use rtemis_r8::rules::TypeLookup;
+    use rtemis_r8::table::reshape::pivot::{
+        Aggregate, MAX_COLUMNS, NONE, Pivot, PivotError, PlanCall, Source, aggregate,
+        aggregate_of_no_rows, dry_run, explain, pivot,
+    };
+    let Some(docs) = ir else {
+        return Some("a `pivot` case needs the suite's `ir`".into());
+    };
+    let ty = QualifiedName::parse(case["type"].as_str()?).ok()?;
+    let Some(TypeDef::Table(def)) = docs.find(&ty) else {
+        return Some(format!("`{ty}` is not a table of the suite's `ir`"));
+    };
+    let input = &case["input"];
+    let problems = validate(input, &ty, docs);
+    if !problems.is_empty() {
+        return Some(format!("the input is invalid: {problems:?}"));
+    }
+    let options = &case["options"];
+    fn strings(v: &Value) -> Option<Vec<&str>> {
+        v.as_array()
+            .map(|a| a.iter().filter_map(Value::as_str).collect())
+    }
+    let values_from = strings(&options["values_from"]);
+    let by = strings(&options["by"]);
+    let parsed: Vec<(String, Logic, Option<FieldType>)> = match options["aggregates"].as_array() {
+        None => Vec::new(),
+        Some(a) => {
+            let mut out = Vec::new();
+            for e in a {
+                let expr: Logic = match serde_json::from_value(e["expr"].clone()) {
+                    Ok(l) => l,
+                    Err(m) => return Some(format!("an entry's `expr` does not read: {m}")),
+                };
+                let t: Option<FieldType> = match e.get("type") {
+                    None => None,
+                    Some(t) => match serde_json::from_value(t.clone()) {
+                        Ok(t) => Some(t),
+                        Err(m) => return Some(format!("an entry's `type` does not read: {m}")),
+                    },
+                };
+                out.push((e["name"].as_str().unwrap_or_default().to_string(), expr, t));
+            }
+            out
+        }
+    };
+    let entries: Vec<Aggregate<'_>> = parsed
+        .iter()
+        .map(|(name, expr, t)| Aggregate {
+            name,
+            expr,
+            ty: t.as_ref(),
+        })
+        .collect();
+    let call = Pivot {
+        names_from: options["names_from"].as_str().unwrap_or_default(),
+        values_from: values_from.as_deref(),
+        aggregates: options.get("aggregates").map(|_| entries.as_slice()),
+        by: by.as_deref(),
+        separator: options["separator"].as_str().unwrap_or("_"),
+        max_columns: options["max_columns"].as_u64().unwrap_or(MAX_COLUMNS),
+        threads: 1,
+    };
+    let fill = options.get("fill").map(rtemis_r8::access::Json::new);
+    let x = rtemis_r8::access::Json::new(input);
+    let code = |e: &PivotError| match e {
+        PivotError::Refused(r) => r.code(),
+        PivotError::Aggregates(e) => format!("aggregates: {e:?}"),
+    };
+    let want = &case["expect"];
+    let dried = dry_run(x, def, &call, fill, docs);
+    let info = PlanCall {
+        x: &ty,
+        host: "r",
+        lookup: docs,
+    };
+    let explained = explain(x, def, &call, fill, &info);
+    let refused = want["refused"].as_str();
+    for (what, c) in [
+        ("dry run", dried.as_ref().err().map(code)),
+        ("plan", explained.as_ref().err().map(code)),
+    ] {
+        if c.as_deref() != refused {
+            return Some(match c {
+                Some(c) => format!("the {what} refuses with `{c}`"),
+                None => format!("the {what} does not refuse"),
+            });
+        }
+    }
+    let got = match pivot(x, def, &call, fill, docs) {
+        Err(e) => serde_json::json!({ "refused": code(&e) }),
+        Ok(p) => {
+            let name = |at: usize| def.columns[at].name.as_str();
+            let computed = if call.aggregates.is_some() {
+                let over = aggregate(
+                    x,
+                    def,
+                    &p,
+                    &call,
+                    docs,
+                    &rtemis_r8::rules::calc::NoFunctions,
+                    &mut rtemis_r8::rules::calc::OwnColumns,
+                );
+                let none = aggregate_of_no_rows(
+                    x,
+                    def,
+                    &p,
+                    &call,
+                    docs,
+                    &rtemis_r8::rules::calc::NoFunctions,
+                );
+                match (over, none) {
+                    (Ok(o), Ok(n)) => Some((o, n)),
+                    (Err(e), _) | (_, Err(e)) => {
+                        return Some(format!("the aggregates fail: {e:?}"));
+                    }
+                }
+            } else {
+                None
+            };
+            let fill_cell = options.get("fill").cloned();
+            let mut columns = serde_json::Map::new();
+            for c in &p.columns {
+                let cells: Vec<Value> = (0..p.rows)
+                    .map(|g| match c.source {
+                        Source::By(at) => input[name(at)][p.first[g] as usize].clone(),
+                        Source::Value { column, name: j } => match p.at_name(j)[g] {
+                            NONE => fill_cell.clone().unwrap_or(Value::Null),
+                            r => input[name(column)][r as usize].clone(),
+                        },
+                        Source::Aggregate { entry, name: j } => {
+                            let (over, none) = computed.as_ref().expect("computed above");
+                            match p.at_name(j)[g] {
+                                NONE => match &fill_cell {
+                                    Some(f) => f.clone(),
+                                    None => data_cell(
+                                        none.as_ref().expect("a cell takes it").columns[entry]
+                                            .data
+                                            .as_ref()
+                                            .expect("held"),
+                                        0,
+                                    ),
+                                },
+                                k => data_cell(
+                                    over.columns[entry].data.as_ref().expect("held"),
+                                    k as usize,
+                                ),
+                            }
+                        }
+                    })
+                    .collect();
+                columns.insert(c.name.clone(), Value::Array(cells));
+            }
+            if let Some(w) = want["columns"].as_object() {
+                let order: Vec<&String> = w.keys().collect();
+                let names: Vec<&String> = columns.keys().collect();
+                if order != names {
+                    return Some(format!(
+                        "columns {names:?}, expected in the order {order:?}"
+                    ));
+                }
+            }
+            let mut got = serde_json::json!({ "columns": columns });
+            if want.get("names").is_some() {
+                got["names"] = serde_json::json!(p.names);
+            }
+            if want.get("types").is_some() {
+                let types: serde_json::Map<String, Value> = p
+                    .columns
+                    .iter()
+                    .enumerate()
+                    .map(|(i, c)| {
+                        let t = p.meta.stored_type(i).map(notation);
+                        (c.name.clone(), serde_json::json!(t))
+                    })
+                    .collect();
+                got["types"] = Value::Object(types);
+            }
+            if want.get("optional").is_some() {
+                got["optional"] = p
+                    .types
+                    .changes
+                    .iter()
+                    .map(|c| serde_json::json!([c.column, c.value]))
+                    .collect();
+            }
+            if want.get("by_default").is_some() {
+                got["by_default"] = serde_json::json!(p.by_default.as_ref().map(|d| &d.by));
+            }
+            if want.get("rules").is_some() {
+                let dropped: Vec<Value> = p
+                    .rules
+                    .rules
+                    .iter()
+                    .map(|r| serde_json::json!({ "position": r.position, "columns": r.columns }))
+                    .collect();
+                got["rules"] = serde_json::json!({
+                    "kept": p.meta.rules().len(),
+                    "dropped": dropped,
+                });
+            }
+            if want.get("dry_run").is_some()
+                && let Ok(d) = &dried
+            {
+                let columns: Vec<Value> = d
+                    .columns
+                    .iter()
+                    .map(|c| {
+                        serde_json::json!({
+                            "column": c.column,
+                            "to": c.to,
+                            "change": c.change.name(),
+                            "type": c.ty,
+                            "type_to": c.ty_to,
+                        })
+                    })
+                    .collect();
+                got["dry_run"] = serde_json::json!({
+                    "rows": d.rows,
+                    "rows_after": d.rows_after,
+                    "columns": columns,
+                    "names": d.names,
+                    "cells": d.cells,
+                    "cells_absent": d.cells_absent,
+                    "by_default": d.by_default,
+                    "rules": d.rules.iter().map(|r| serde_json::json!({ "position": r.position, "id": r.id, "kept": r.kept })).collect::<Vec<_>>(),
                 });
             }
             got

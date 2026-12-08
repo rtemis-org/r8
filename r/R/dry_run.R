@@ -35,6 +35,8 @@ dry_running <- function() {
 #' @param unpivot Optional List: The description of an unpivot's result, as
 #'   the dry-run body of `r8unpivot()` gives it (`unpivot_dry_run()` in
 #'   `r/src/rust/src/table/reshape.rs`); `NULL` for another call.
+#' @param pivot Optional List: The description of a pivot's result, as
+#'   `r8_table_pivot_dry_run()` gives it; `NULL` for another call.
 #'
 #' @return No return; signals a condition of class `r8_dry_run`.
 #'
@@ -45,7 +47,8 @@ dry_run_stop <- function(
   rows_after,
   selections = NULL,
   join = NULL,
-  unpivot = NULL
+  unpivot = NULL,
+  pivot = NULL
 ) {
   stop(structure(
     class = c("r8_dry_run", "condition"),
@@ -56,7 +59,8 @@ dry_run_stop <- function(
       rows_after = rows_after,
       selections = selections,
       join = join,
-      unpivot = unpivot
+      unpivot = unpivot,
+      pivot = pivot
     )
   ))
 } # /R8::dry_run_stop
@@ -75,6 +79,21 @@ dry_run_stop <- function(
 dry_run_join <- function(description) {
   dry_run_stop(NULL, description[["rows_after"]], join = description)
 } # /R8::dry_run_join
+
+
+# %% dry_run_pivot ----
+#' Stop a call of r8pivot() with the description of its result
+#'
+#' @param description List: The description that `r8_table_pivot_dry_run()`
+#'   gives.
+#'
+#' @return No return; signals a condition of class `r8_dry_run`.
+#'
+#' @keywords internal
+#' @noRd
+dry_run_pivot <- function(description) {
+  dry_run_stop(NULL, description[["rows_after"]], pivot = description)
+} # /R8::dry_run_pivot
 
 
 # %% dry_run_stop_from ----
@@ -319,7 +338,10 @@ declare_changes <- function() {
             "dropped",
             "retyped",
             "merged",
-            "stacked"
+            "stacked",
+            "names",
+            "spread",
+            "read"
           )
         ),
         type = type_option(type_character()),
@@ -376,15 +398,15 @@ declare_changes <- function() {
     envir = ns
   )
   assign(
-    "unpivot_rules_type",
+    "kept_rules_type",
     new_table_type(
-      "UnpivotRules",
+      "KeptRules",
       columns = list(
         position = type_integer(min = 1L),
         id = type_option(type_character()),
         kept = type_logical()
       ),
-      description = "The rules of the table of an unpivot, each with whether the result keeps it."
+      description = "The rules of the table of a reshape, each with whether the result keeps it."
     ),
     envir = ns
   )
@@ -394,13 +416,28 @@ declare_changes <- function() {
       "UnpivotChanges",
       fields = list(
         levels = type_vec(type_character()),
-        rules = unpivot_rules_type
+        rules = kept_rules_type
       ),
       description = "What an unpivot would give: the levels of its names column, and its rules."
     ),
     envir = ns
   )
   count <- type_integer(min = 0L)
+  assign(
+    "type_pivot_changes",
+    new_struct(
+      "PivotChanges",
+      fields = list(
+        names = type_vec(type_character()),
+        cells = type_double(min = 0),
+        cells_absent = type_double(min = 0),
+        by_default = type_logical(),
+        rules = kept_rules_type
+      ),
+      description = "What a pivot would give: the names of its new columns, its cells and those that no row gives, whether it took its id columns by default, and its rules."
+    ),
+    envir = ns
+  )
   assign(
     "type_join_changes",
     new_struct(
@@ -434,7 +471,8 @@ declare_changes <- function() {
         columns = changes_columns_type,
         selections = type_option(changes_selections_type),
         join = type_option(type_join_changes),
-        unpivot = type_option(type_unpivot_changes)
+        unpivot = type_option(type_unpivot_changes),
+        pivot = type_option(type_pivot_changes)
       ),
       description = "What a call of a table function would change."
     ),
@@ -477,9 +515,16 @@ declare_changes <- function() {
 #' names column and the value columns, added, and `unpivot` holds the names
 #' column's levels and the rules. The dry run writes no message.
 #'
+#' For [r8pivot()], the dry run reads the id columns and the names column and
+#' runs every check of the call: a call that the pivot refuses is refused with
+#' the same error. The rows after are exact, the columns are those of `x`, each
+#' kept as an id column, the names column, spread into new columns, read by the
+#' aggregates, or dropped, then the new columns, added, and `pivot` holds the
+#' names, the cells, and the rules. The dry run writes no message.
+#'
 #' @param call Call: A call of `r8rename()`, `r8clean_names()`, `r8select()`,
 #'   `r8drop()`, `r8set()`, `r8map()`, `r8summarize()`, `r8filter()`,
-#'   `r8join()`, or `r8unpivot()`.
+#'   `r8join()`, `r8unpivot()`, or `r8pivot()`.
 #'
 #' @return A value of `R8::Changes`: `call`, the call's text; `rows`, the table's
 #'   rows; `rows_after`, the result's rows, or `NULL`; `columns`, a table of
@@ -487,8 +532,10 @@ declare_changes <- function() {
 #'   second table of a join, missing for a column added; `column`, its name
 #'   before; `to`, its name after; `change`, one of `"kept"`, `"renamed"`,
 #'   `"added"`, `"replaced"`, `"dropped"`, `"retyped"`, `"merged"`, a key of `y`
-#'   whose cells the key of `x` takes, and `"stacked"`, a column of `x` whose
-#'   cells the value column `to` holds; and `type` and `type_to`, its types
+#'   whose cells the key of `x` takes, `"stacked"`, a column of `x` whose
+#'   cells the value column `to` holds, and, for a pivot, `"names"`, the names
+#'   column, `"spread"`, a value column, and `"read"`, a column that the
+#'   aggregates read; and `type` and `type_to`, its types
 #'   before and after, as [r8columns()] writes them; a column added has no
 #'   `column` and no `type`, and one dropped no `to` and no `type_to`;
 #'   `selections`, a table of one row for each `each()` of the call and each
@@ -509,10 +556,14 @@ declare_changes <- function() {
 #'   the strictest `relationship` that the matches satisfy; `result_type`, the
 #'   qualified name of the result's type; and `rules`, a table of `table`,
 #'   `position`, `id`, and `kept`, each rule of both tables with whether the
-#'   result keeps it; and `unpivot`, a value of `R8::UnpivotChanges` for a call
+#'   result keeps it; `unpivot`, a value of `R8::UnpivotChanges` for a call
 #'   of `r8unpivot()`, `NULL` for another: `levels`, the levels of the names
 #'   column, and `rules`, a table of `position`, `id`, and `kept`, each rule of
-#'   `x` with whether the result keeps it.
+#'   `x` with whether the result keeps it; and `pivot`, a value of
+#'   `R8::PivotChanges` for a call of `r8pivot()`, `NULL` for another: `names`,
+#'   the names, in order; `cells`, the cells of the result's rows and names, and
+#'   `cells_absent`, those that no row gives; `by_default`, whether the call took
+#'   its id columns by default; and `rules`, as for an unpivot.
 #'
 #' @examples
 #' r <- Raven(`Age (years)` = c(40, 52), sex = c("f", "m"), sbp = c(120, 135))
@@ -524,6 +575,8 @@ declare_changes <- function() {
 #' r8dry_run(r8join(visits, patients))
 #' bp <- Raven(id = 1:2, sbp_v1 = c(120, 135), sbp_v2 = c(118, NA))
 #' r8dry_run(r8unpivot(bp, c("sbp_v1", "sbp_v2"), drop_missing = TRUE))
+#' labs <- Raven(id = c(1L, 1L, 2L), test = c("a", "b", "a"), value = c(1, 2, 3))
+#' r8dry_run(r8pivot(labs, "test", values_from = "value", by = "id"))
 #'
 #' @export
 r8dry_run <- function(call) {
@@ -543,7 +596,8 @@ r8dry_run <- function(call) {
     r8summarize = r8summarize,
     r8filter = r8filter,
     r8join = r8join,
-    r8unpivot = r8unpivot
+    r8unpivot = r8unpivot,
+    r8pivot = r8pivot
   )
   if (!any(vapply(known, identical, NA, fn))) {
     r8_fail("r8dry_run_call", call = e)
@@ -604,6 +658,12 @@ r8dry_run <- function(call) {
       paste(deparse(e, width.cutoff = 500L), collapse = " ")
     ))
   }
+  if (!is.null(ended[["pivot"]])) {
+    return(pivot_changes_of(
+      ended[["pivot"]],
+      paste(deparse(e, width.cutoff = 500L), collapse = " ")
+    ))
+  }
   changes_of(
     x,
     ended[["result"]],
@@ -660,7 +720,8 @@ changes_of <- function(x, result, rows_after, selections, text) {
       )
     },
     join = NULL,
-    unpivot = NULL
+    unpivot = NULL,
+    pivot = NULL
   )
 } # /R8::changes_of
 
@@ -716,7 +777,8 @@ join_changes_of <- function(d, text) {
         kept = rules[["kept"]]
       )
     ),
-    unpivot = NULL
+    unpivot = NULL,
+    pivot = NULL
   )
 } # /R8::join_changes_of
 
@@ -762,11 +824,56 @@ unpivot_changes_of <- function(d, selections, text) {
     join = NULL,
     unpivot = type_unpivot_changes(
       levels = d[["levels"]],
-      rules = unpivot_rules_type(
+      rules = kept_rules_type(
+        position = as.integer(rules[["position"]]),
+        id = rules[["id"]],
+        kept = rules[["kept"]]
+      )
+    ),
+    pivot = NULL
+  )
+} # /R8::unpivot_changes_of
+
+
+# %% pivot_changes_of ----
+#' The value of R8::Changes of a call of r8pivot()
+#'
+#' @param d List: The description of the result, as `r8_table_pivot_dry_run()`
+#'   gives it.
+#' @param text Character: The call's text.
+#'
+#' @return A value of `R8::Changes`.
+#'
+#' @keywords internal
+#' @noRd
+pivot_changes_of <- function(d, text) {
+  cols <- d[["columns"]]
+  rules <- d[["rules"]]
+  type_changes(
+    call = text,
+    rows = as.integer(d[["rows"]]),
+    rows_after = as.integer(d[["rows_after"]]),
+    columns = changes_columns_type(
+      table = ifelse(is.na(cols[["column"]]), NA_character_, "x"),
+      column = cols[["column"]],
+      to = cols[["to"]],
+      change = cols[["change"]],
+      type = cols[["type"]],
+      type_to = cols[["type_to"]]
+    ),
+    selections = NULL,
+    join = NULL,
+    unpivot = NULL,
+    pivot = type_pivot_changes(
+      names = d[["names"]],
+      cells = d[["cells"]],
+      cells_absent = d[["cells_absent"]],
+      by_default = d[["by_default"]],
+      rules = kept_rules_type(
         position = as.integer(rules[["position"]]),
         id = rules[["id"]],
         kept = rules[["kept"]]
       )
     )
   )
-} # /R8::unpivot_changes_of
+} # /R8::pivot_changes_of

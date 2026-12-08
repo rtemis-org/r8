@@ -1055,6 +1055,44 @@ test_that("a column of numbers computed on several threads is the column of one 
   )
 })
 
+test_that("a computed column of numbers is R's arithmetic, its missing cells, NaN, and infinities included", {
+  # Three blocks of 4,096 rows and more, over two ranges of 2^16 rows, in
+  # columns that R holds as arrays, which the kernel of numbers writes.
+  n <- 140000L
+  a <- 1 + (seq_len(n) %% 89) / 7
+  b <- a
+  b[seq(5L, n, by = 1000L)] <- NA
+  b[seq(9L, n, by = 3000L)] <- NaN
+  b[c(17L, 100000L)] <- Inf
+  i <- seq_len(n) %% 1000L
+  i[seq(3L, n, by = 5000L)] <- NA
+  x <- Raven(a = a, b = b, i = i)
+  for (threads in 1:2) {
+    out <- r8set(
+      x,
+      calcs(
+        p = a * a + 1,
+        q = (a - b) / (b + a),
+        r = -b,
+        s = abs(b - 7),
+        t = b^2,
+        u = a + b + i + 2,
+        v = i * 0.5 - a,
+        w = 2 * a - b / 4 - i * i
+      ),
+      n_threads = threads
+    )
+    expect_identical(out$p, a * a + 1)
+    expect_identical(out$q, (a - b) / (b + a))
+    expect_identical(out$r, -b)
+    expect_identical(out$s, abs(b - 7))
+    expect_identical(out$t, b^2)
+    expect_identical(out$u, a + b + i + 2)
+    expect_identical(out$v, i * 0.5 - a)
+    expect_identical(out$w, 2 * a - b / 4 - i * i)
+  }
+})
+
 test_that("options(r8.math) chooses the library of powers, exponentials, and logarithms", {
   op <- options(r8.math = NULL)
   on.exit({

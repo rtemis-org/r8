@@ -1409,14 +1409,15 @@ void r8_bench_open(SEXP env, double start);
 void r8_bench_close(SEXP env);
 
 // Whether the calls of the typed function `key` record their plans for
-// `r8bench()`: those of `R8::join` and `R8::unpivot`.
-static SEXP join_key = NULL, unpivot_key = NULL;
+// `r8bench()`: those of `R8::join`, `R8::unpivot`, and `R8::pivot`.
+static SEXP join_key = NULL, unpivot_key = NULL, pivot_key = NULL;
 static int records_plan(SEXP key) {
   if (join_key == NULL) {
     join_key = Rf_install("R8::join");
     unpivot_key = Rf_install("R8::unpivot");
+    pivot_key = Rf_install("R8::pivot");
   }
-  return key == join_key || key == unpivot_key;
+  return key == join_key || key == unpivot_key || key == pivot_key;
 }
 
 // Checks the arguments of a call of the typed generic of the method `key`,

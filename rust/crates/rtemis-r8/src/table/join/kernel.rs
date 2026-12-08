@@ -12,6 +12,7 @@
 //!
 //! spec: R8/joins#the-kernel
 
+use std::hint::select_unpredictable;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use crate::progress::tick_block;
@@ -28,40 +29,34 @@ const DIRECT: usize = 1 << 22;
 const BLOCK: usize = 4096;
 
 /// How a key of `y` is hashed: its offset from the least key of `y`, without
-/// the low bits that the offsets of every key of `y` share, by R's 32-bit
-/// constant where those offsets span less than 2^32, and by a 64-bit constant
-/// otherwise.
+/// the low bits that the offsets of every key of `y` share, multiplied by
+/// 2^64 divided by the golden ratio, whose top `bits` bits are the place
+/// (Fibonacci hashing). The product spreads keys in arithmetic progression,
+/// such as the addresses of R's strings, over every place. R's 32-bit
+/// constant 3141592653 maps the addresses of strings allocated one after
+/// another, 128 bytes apart, to 43% of the places they would fill, and a
+/// lookup then probes 15 places on average.
 #[derive(Debug, Clone, Copy)]
 struct Hash {
     lo: u64,
     shift: u32,
-    low: bool,
     bits: u32,
 }
 
 impl Hash {
-    fn of(keys: &[u64], lo: u64, hi: u64, bits: u32) -> Hash {
+    fn of(keys: &[u64], lo: u64, bits: u32) -> Hash {
         let or = keys
             .iter()
             .filter(|&&k| k < NAN_KEY)
             .fold(0u64, |a, &k| a | (k - lo));
         let shift = or.trailing_zeros().min(63);
-        Hash {
-            lo,
-            shift,
-            low: (hi - lo) >> shift < 1 << 32,
-            bits,
-        }
+        Hash { lo, shift, bits }
     }
 
     #[inline(always)]
     fn at(&self, k: u64) -> usize {
         let v = k.wrapping_sub(self.lo) >> self.shift;
-        if self.low {
-            ((v as u32).wrapping_mul(3_141_592_653) >> (32 - self.bits)) as usize
-        } else {
-            (v.wrapping_mul(0x9e37_79b9_7f4a_7c15) >> (64 - self.bits)) as usize
-        }
+        (v.wrapping_mul(0x9e37_79b9_7f4a_7c15) >> (64 - self.bits)) as usize
     }
 }
 
@@ -148,7 +143,7 @@ impl<'k> Index<'k> {
             let bits = (2 * n).next_power_of_two().trailing_zeros().max(4);
             let mask = (1usize << bits) - 1;
             let mut slots = vec![0u32; 1 << bits];
-            let hash = Hash::of(keys, lo, hi, bits);
+            let hash = Hash::of(keys, lo, bits);
             for (b, chunk) in keys.chunks(BLOCK).enumerate() {
                 tick_block();
                 for (i, &k) in chunk.iter().enumerate() {
@@ -181,36 +176,62 @@ impl<'k> Index<'k> {
         }
     }
 
-    /// The first row of `y` whose key is `k`, [`NONE`] where none is.
-    #[inline]
-    pub fn get(&self, k: u64) -> u32 {
-        match k {
-            MISSING_KEY => NONE,
-            NAN_KEY => self.nan.wrapping_sub(1),
-            k => match &self.find {
-                Find::Empty => NONE,
-                Find::Direct { lo, slots } => {
-                    if k < *lo || k - lo >= slots.len() as u64 {
-                        NONE
-                    } else {
-                        slots[(k - lo) as usize].wrapping_sub(1)
+    /// The first row of `y` whose key is each key of `x`, [`NONE`] where
+    /// none is, written into `out`. The kind of index is matched once for
+    /// all of `x`, so that the loop of each kind holds its fields in
+    /// registers.
+    pub fn get_into(&self, x: &[u64], out: &mut [u32]) {
+        // `NaN` and a missing key, above every key of `y` in a range.
+        let other = |k: u64| {
+            if k == NAN_KEY {
+                self.nan.wrapping_sub(1)
+            } else {
+                NONE
+            }
+        };
+        match &self.find {
+            Find::Empty => {
+                for (o, &k) in out.iter_mut().zip(x) {
+                    *o = other(k);
+                }
+            }
+            Find::Direct { lo, slots } => {
+                let (lo, len) = (*lo, slots.len() as u64);
+                for (o, &k) in out.iter_mut().zip(x) {
+                    // A select in place of a branch: where half of the keys
+                    // of `x` fall outside the range at random, a branch
+                    // mispredicts on half of the rows, and LLVM compiles a
+                    // plain `if` here to a branch. `slots` holds one place at
+                    // least.
+                    let at = k.wrapping_sub(lo);
+                    let inside = at < len;
+                    let s = slots[select_unpredictable(inside, at as usize, 0)];
+                    *o = select_unpredictable(inside, s.wrapping_sub(1), NONE);
+                    if k == NAN_KEY {
+                        *o = other(k);
                     }
                 }
-                Find::Open { hash, slots } => {
-                    let mask = slots.len() - 1;
+            }
+            Find::Open { hash, slots } => {
+                let (hash, mask) = (*hash, slots.len() - 1);
+                for (o, &k) in out.iter_mut().zip(x) {
+                    if k >= NAN_KEY {
+                        *o = other(k);
+                        continue;
+                    }
                     let mut h = hash.at(k);
-                    loop {
+                    *o = loop {
                         let s = slots[h];
                         if s == 0 {
-                            return NONE;
+                            break NONE;
                         }
                         if self.keys[s as usize - 1] == k {
-                            return s - 1;
+                            break s - 1;
                         }
                         h = (h + 1) & mask;
-                    }
+                    };
                 }
-            },
+            }
         }
     }
 }
@@ -298,9 +319,7 @@ pub fn matches<'k>(x: &[u64], y: &'k [u64], threads: usize) -> Matches<'k> {
             }
             tick_block();
             let at = lo + b * BLOCK;
-            for (o, &k) in chunk.iter_mut().zip(&x[at..]) {
-                *o = index.get(k);
-            }
+            index.get_into(&x[at..at + chunk.len()], chunk);
         }
     });
     let buckets = index.repeated.then(|| Buckets::of(&index.first));
@@ -332,11 +351,26 @@ pub fn counts(m: &Matches<'_>, threads: usize) -> Counts {
                 break;
             }
             tick_block();
-            for i in start..(start + BLOCK).min(hi) {
-                let n = m.count(i);
-                c.unmatched += u64::from(n == 0);
-                c.several += u64::from(n > 1);
-                c.pairs += u64::from(n);
+            let hit = &m.hit[start..(start + BLOCK).min(hi)];
+            match &m.buckets {
+                // Each key of `y` once: a row matches one row or none.
+                None => {
+                    let none = hit.iter().filter(|&&g| g == NONE).count() as u64;
+                    c.unmatched += none;
+                    c.pairs += hit.len() as u64 - none;
+                }
+                Some(b) => {
+                    for &g in hit {
+                        let n = if g == NONE {
+                            0
+                        } else {
+                            b.offsets[g as usize + 1] - b.offsets[g as usize]
+                        };
+                        c.unmatched += u64::from(n == 0);
+                        c.several += u64::from(n > 1);
+                        c.pairs += u64::from(n);
+                    }
+                }
             }
         }
         c

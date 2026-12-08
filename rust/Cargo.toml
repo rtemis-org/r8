@@ -10,7 +10,7 @@ debug = "line-tables-only"
 [workspace.package]
 version = "0.7.0"
 edition = "2024"
-rust-version = "1.88"
+rust-version = "1.89"
 license = "BSD-3-Clause"
 authors = ["E.D. Gennatas"]
 repository = "https://github.com/rtemis-org/r8"

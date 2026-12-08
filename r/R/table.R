@@ -919,25 +919,9 @@ table_calc <- function(
   verbosity = 1L
 ) {
   run <- calc_entries(entries)
-  functions <- run[["functions"]]
-  caller <- NULL
-  if (length(functions) > 0L) {
-    functions <- functions[!duplicated(names(functions))]
-    # A value from another session carries the records of its functions.
-    for (qname in names(functions)) {
-      record <- attr(functions[[qname]], "r8_record")
-      if (is.null(r8_function_ir(qname)) && !is.null(record)) {
-        register_records(list(record))
-      }
-    }
-    caller <- list(
-      call = call_typed_function,
-      settle = call_failure,
-      report = report
-    )
-  } else {
-    functions <- NULL
-  }
+  called <- calc_callers(run[["functions"]], report)
+  functions <- called[["functions"]]
+  caller <- called[["caller"]]
   if (explaining()) {
     signal_explained(
       r8_table_plan(
@@ -981,40 +965,129 @@ table_calc <- function(
   res <- if (is.null(functions)) {
     calc()
   } else {
-    # An error of R code that a compiled body calls names the column and the
-    # group of its call; the binding holds the jump and continues it.
-    withCallingHandlers(
-      calc(),
-      error = function(cnd) {
-        site <- r8_call_site()
-        if (!is.null(site)) {
-          r8_fail(
-            "calc_call_failed",
-            column = site[["column"]],
-            called = site[["function"]],
-            table = x,
-            by = by,
-            row = site[["first_row"]],
-            cause_code = cnd[["code"]],
-            cause = cnd[["headline"]] %||% conditionMessage(cnd),
-            cause_hint = cause_hint(cnd),
-            data = list(parent = cnd)
-          )
-        }
-      }
-    )
+    calc_with_sites(calc(), x, by)
   }
   if (!is.null(trace)) {
     watch_pending(res, functions, trace)
   }
-  if (inherits(res, "r8_refused") && !is.null(res[["hook"]])) {
+  calc_refused(res, x, by)
+  out <- table_result(res, x)
+  if (!is.null(run[["types"]])) {
+    out[["types"]] <- run[["types"]][out[["entry"]]]
+  }
+  .Call(.r8_c_inform, verbosity)
+  out
+} # /R8::table_calc
+
+
+# %% calc_callers ----
+#' The typed functions that calc() values call, and their callers
+#'
+#' Registers the record that a function from another session carries, where
+#' the session lacks its declaration.
+#'
+#' @param functions List: The typed functions that the expressions call, by
+#'   their qualified names, each possibly more than once (`calc_entries()`).
+#' @param report Optional function: Of the calls done and their total, which
+#'   reports them to the progress hook (`map_progress()`).
+#'
+#' @return A list of `functions`, each function once, or `NULL` where the
+#'   expressions call none; and `caller`, the list of `call`, `settle`, and
+#'   `report` that the binding calls them through, or `NULL`.
+#'
+#' @keywords internal
+#' @noRd
+calc_callers <- function(functions, report = NULL) {
+  if (length(functions) == 0L) {
+    return(list(functions = NULL, caller = NULL))
+  }
+  functions <- functions[!duplicated(names(functions))]
+  # A value from another session carries the records of its functions.
+  for (qname in names(functions)) {
+    record <- attr(functions[[qname]], "r8_record")
+    if (is.null(r8_function_ir(qname)) && !is.null(record)) {
+      register_records(list(record))
+    }
+  }
+  list(
+    functions = functions,
+    caller = list(
+      call = call_typed_function,
+      settle = call_failure,
+      report = report
+    )
+  )
+} # /R8::calc_callers
+
+
+# %% calc_with_sites ----
+#' Evaluate a computation whose expressions call typed functions
+#'
+#' An error of R code that a compiled body calls names the column and the
+#' group of its call; the binding holds the jump and continues it.
+#'
+#' @param expr The call of the binding, evaluated here.
+#' @param x The table.
+#' @param by Character: The columns whose cells identify a group.
+#'
+#' @return The value of `expr`; signals `calc_call_failed` for an error of a
+#'   call of a typed function.
+#'
+#' @keywords internal
+#' @noRd
+calc_with_sites <- function(expr, x, by) {
+  withCallingHandlers(
+    expr,
+    error = function(cnd) {
+      site <- r8_call_site()
+      if (!is.null(site)) {
+        r8_fail(
+          "calc_call_failed",
+          column = site[["column"]],
+          called = site[["function"]],
+          table = x,
+          by = by,
+          row = site[["first_row"]],
+          no_rows = FALSE,
+          cause_code = cnd[["code"]],
+          cause = cnd[["headline"]] %||% conditionMessage(cnd),
+          cause_hint = cause_hint(cnd),
+          data = list(parent = cnd)
+        )
+      }
+    }
+  )
+} # /R8::calc_with_sites
+
+
+# %% calc_refused ----
+#' Raise the refusal of a computation over the columns of a table
+#'
+#' Raises the failure of the progress hook, of an expression without a value
+#' in some rows (`expression_no_value`), and of a call of a typed function
+#' (`calc_call_failed`), each with the cells of `by` at the row of its group,
+#' or over no rows; leaves any other result to `table_result()`.
+#'
+#' @param res The result of the binding.
+#' @param x The table.
+#' @param by Character: The columns whose cells identify a group.
+#'
+#' @return `NULL`, invisibly, where `res` holds none of these refusals.
+#'
+#' @keywords internal
+#' @noRd
+calc_refused <- function(res, x, by) {
+  if (!inherits(res, "r8_refused")) {
+    return(invisible(NULL))
+  }
+  if (!is.null(res[["hook"]])) {
     hook <- res[["hook"]]
     if (inherits(hook, "condition")) {
       stop(hook)
     }
     r8_fail("progress_hook_failed", cause = hook)
   }
-  no_value <- if (inherits(res, "r8_refused")) res[["no_value"]]
+  no_value <- res[["no_value"]]
   if (!is.null(no_value)) {
     r8_fail(
       "expression_no_value",
@@ -1027,7 +1100,7 @@ table_calc <- function(
       cause = no_value[["cause"]]
     )
   }
-  if (inherits(res, "r8_refused") && !is.null(res[["call"]])) {
+  if (!is.null(res[["call"]])) {
     call <- res[["call"]]
     failed <- res[["failed"]]
     cnd <- if (inherits(failed, "r8_call_failed")) failed[["condition"]]
@@ -1038,6 +1111,7 @@ table_calc <- function(
       table = x,
       by = by,
       row = call[["first_row"]],
+      no_rows = isTRUE(call[["no_rows"]]),
       cause_code = cnd[["code"]],
       cause = if (is.null(cnd)) {
         res[["message"]]
@@ -1048,13 +1122,8 @@ table_calc <- function(
       data = if (!is.null(cnd)) list(parent = cnd)
     )
   }
-  out <- table_result(res, x)
-  if (!is.null(run[["types"]])) {
-    out[["types"]] <- run[["types"]][out[["entry"]]]
-  }
-  .Call(.r8_c_inform, verbosity)
-  out
-} # /R8::table_calc
+  invisible(NULL)
+} # /R8::calc_refused
 
 
 # %% cause_hint ----
@@ -1548,6 +1617,41 @@ OWN_FUNCTIONS <- list(
     return_type = quote(type_dyn(Table)),
     dry_run = quote(rust()),
     explain = quote(rust())
+  ),
+  r8pivot = list(
+    name = "pivot",
+    description = "The values of a column spread across new columns, one row for each group of the id columns.",
+    return_type = quote(type_dyn(Table)),
+    dry_run = quote(dry_run_pivot(table_result(
+      r8_table_pivot_dry_run(
+        x,
+        pivot_call(
+          names_from,
+          values_from,
+          aggregates,
+          by,
+          fill,
+          separator,
+          n_threads
+        )
+      ),
+      x
+    ))),
+    explain = quote(signal_explained(
+      r8_table_pivot_plan(
+        x,
+        pivot_call(
+          names_from,
+          values_from,
+          aggregates,
+          by,
+          fill,
+          separator,
+          n_threads
+        )
+      ),
+      x
+    ))
   )
 )
 

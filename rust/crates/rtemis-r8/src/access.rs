@@ -859,6 +859,18 @@ pub trait Access<'a>: Copy + 'a {
         false
     }
 
+    /// Whether the string of each item of `rows` of a sequence has the key
+    /// that the host gives its text in every sequence, as
+    /// [`Access::shared_text_keys`] writes for a range; a missing item has
+    /// one. A join reads the keys of the texts of `x` by
+    /// [`Access::text_keys`] and checks with this function the rows that
+    /// match none. spec: R8/joins#keys
+    fn shared_text_keys_at(self, rows: &[u32]) -> bool {
+        let mut key = [0usize];
+        rows.iter()
+            .all(|&r| self.shared_text_keys(r as usize, &mut key))
+    }
+
     /// `Some(true)` when the host records the sequence as sorted in
     /// increasing order and without missing items, `Some(false)` sorted in
     /// decreasing order and without missing items, and `None` otherwise. Its

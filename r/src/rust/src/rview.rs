@@ -1699,6 +1699,25 @@ impl<'a> Access<'a> for RView<'a> {
         true
     }
 
+    fn shared_text_keys_at(self, rows: &[u32]) -> bool {
+        // As `shared_text_keys`, at the rows given.
+        let Some(x) = self.sexp() else { return false };
+        if sexptype(x) != SEXPTYPE::STRSXP {
+            return false;
+        }
+        let na = unsafe { R_NaString };
+        let shared = |c: SEXP| c == na || char_is_ascii(c) || crate::utf8::is_marked_utf8(c);
+        let n = xlen(x);
+        match data::<SEXP>(x) {
+            Some(s) => rows
+                .iter()
+                .all(|&r| s.get(r as usize).is_some_and(|&c| shared(c))),
+            None => rows
+                .iter()
+                .all(|&r| (r as usize) < n && shared(unsafe { STRING_ELT(x, r as R_xlen_t) })),
+        }
+    }
+
     fn sortedness_without_na(self) -> Option<bool> {
         // R's sortedness codes: 1 and 2 increasing, -1 and -2 decreasing, 0
         // unsorted, INT_MIN unknown (R_ext/Altrep.h). A base wrapper reports

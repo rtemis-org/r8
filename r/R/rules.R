@@ -1049,10 +1049,9 @@ calcs <- function(...) {
       r8_fail("calcs_empty", i = i)
     }
     e <- args[[i]]
-    text <- paste(deparse(e), collapse = " ")
     if (is.call(e) && is_rule_fn(e[[1L]], "calc")) {
-      inner <- if (length(e) >= 2L) paste(deparse(e[[2L]]), collapse = " ")
-      r8_fail("calcs_calc", i = i, text = text, inner = inner %||% "")
+      inner <- if (length(e) >= 2L) deparsed(e[[2L]])
+      r8_fail("calcs_calc", i = i, text = deparsed(e), inner = inner %||% "")
     }
     if (
       is.call(e) &&
@@ -1060,7 +1059,7 @@ calcs <- function(...) {
         is.call(e[[2L]]) &&
         identical(e[[2L]][[1L]], as.name("!"))
     ) {
-      r8_fail("calcs_splice", text = text)
+      r8_fail("calcs_splice", text = deparsed(e))
     }
     if (
       is.call(e) &&
@@ -1071,19 +1070,15 @@ calcs <- function(...) {
           "r8_calc"
         )
     ) {
-      r8_fail(
-        "calcs_stored",
-        text = text,
-        name = paste(deparse(e[[2L]]), collapse = " ")
-      )
+      r8_fail("calcs_stored", text = deparsed(e), name = deparsed(e[[2L]]))
     }
     if (is.name(e) && inherits(get0(as.character(e), envir = env), "r8_calc")) {
-      r8_fail("calcs_stored", text = text, name = text)
+      r8_fail("calcs_stored", text = deparsed(e), name = deparsed(e))
     }
-    if (tags[[i]] %in% c("type", "names")) {
+    if (tags[[i]] == "type" || tags[[i]] == "names") {
       value <- tryCatch(calc_value(e, env), error = function(cnd) cnd)
       if (inherits(value, "condition")) {
-        r8_fail("calcs_option", name = tags[[i]], text = text)
+        r8_fail("calcs_option", name = tags[[i]], text = deparsed(e))
       }
       out[[i]] <- value
     } else {
@@ -1097,16 +1092,32 @@ calcs <- function(...) {
 } # /R8::calcs
 
 
+# %% deparsed ----
+#' An expression as one line of text
+#'
+#' @param e The expression.
+#'
+#' @return Character: One string, the lines of `deparse()` joined by spaces.
+#'
+#' @keywords internal
+#' @noRd
+deparsed <- function(e) {
+  paste(deparse(e), collapse = " ")
+} # /R8::deparsed
+
+
 # %% check_aggregates ----
 #' Refuse a list of aggregates that is not a list of calc() values
 #'
 #' @param aggregates The list.
+#' @param fn Character: The function that takes `aggregates`, which the
+#'   refusal of `by` inside the list names.
 #'
 #' @return `NULL`, invisibly.
 #'
 #' @keywords internal
 #' @noRd
-check_aggregates <- function(aggregates) {
+check_aggregates <- function(aggregates, fn = "r8summarize") {
   if (inherits(aggregates, "r8_calc")) {
     r8_fail("aggregates_not_list", text = calc_text(aggregates))
   }
@@ -1122,7 +1133,11 @@ check_aggregates <- function(aggregates) {
   is_calc <- vapply(aggregates, inherits, NA, "r8_calc")
   for (i in which(!is_calc)) {
     if (identical(keys[[i]], "by")) {
-      r8_fail("by_in_aggregates", text = deparse_one_line(aggregates[[i]]))
+      r8_fail(
+        "by_in_aggregates",
+        fn = fn,
+        text = deparse_one_line(aggregates[[i]])
+      )
     }
     refuse_argument(sprintf("aggregates[[%d]]", i), aggregates[[i]], "calc")
   }

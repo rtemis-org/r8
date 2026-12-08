@@ -3,7 +3,7 @@ name = 'r8-r'
 publish = false
 version = '0.7.0'
 edition = '2024'
-rust-version = '1.88'
+rust-version = '1.89'
 
 # The crate is its own workspace root, so it builds the same inside the r8
 # checkout, in R CMD check directories, and from the source tarball.

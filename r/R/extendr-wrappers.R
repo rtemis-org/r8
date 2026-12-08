@@ -346,8 +346,8 @@ r8_notes_throttle <- function(kind, fun) .Call(wrap__r8_notes_throttle, kind, fu
 
 #' Ends R's top-level command for the messages of `Notes`: the records of
 #' the messages of its counted calls, in the order in which R raises the
-#' messages of a call: of the keys that joins take by default
-#' (`join_by_default_repeated`), of the rules that results leave
+#' messages of a call: of the columns that joins and pivots take by default
+#' (`by_default_repeated`), of the rules that results leave
 #' (`rules_dropped_repeated`), of the rules of joins (`join_rules_repeated`),
 #' of the column types of results (`types_repeated`), and of the
 #' calls of bodies in R (`calls_in_host_repeated`); the state starts empty
@@ -1987,6 +1987,59 @@ r8_table_join_dry_run <- function(x, y, by, by_y, how, relationship, must_match,
 #' @keywords internal
 #' @noRd
 r8_table_join_plan <- function(x, y, by, by_y, how, relationship, must_match, suffix_y, threads) .Call(wrap__r8_table_join_plan, x, y, by, by_y, how, relationship, must_match, suffix_y, threads)
+
+#' The pivot of the table value `x` that `call` states: one row for each
+#' group of the rows by the id columns, and one new column for each name, the
+#' value of the names column, and each value column or entry of aggregates.
+#' The result is a raven. The id columns that the call takes by default, the
+#' rules that the result leaves, and the new columns that store the optional
+#' form of their sources' types are noted for the call's messages
+#' (`pivot_by_default`, `rules_dropped`, `pivot_types`).
+#'
+#' @param x A value of a table.
+#' @param call List: `names_from`, a string; `values_from`, the value columns
+#'   or `NULL`; `exprs`, the expressions of the aggregates, as
+#'   `r8_table_calc()` takes them, or `NULL`, with `names` and `types`, as its
+#'   `run` holds them; `by`, the id columns or `NULL`; `fill`, the value of
+#'   the cells that no row gives or `NULL`; `separator`, a string; and
+#'   `threads`, an integer.
+#' @param functions,callers The typed functions that the aggregates call and
+#'   their callers in R, as `r8_table_calc()` takes them.
+#' @return The value; an object of class `r8_refused`, with `keys`, the
+#'   columns of a cell, where a typed function or an expression of the
+#'   aggregates fails.
+#' @keywords internal
+#' @noRd
+r8_table_pivot <- function(x, call, functions, callers) .Call(wrap__r8_table_pivot, x, call, functions, callers)
+
+#' The description of the result of the pivot of the table value `x`, for
+#' `r8dry_run(r8pivot(...))`: the core runs every check of the call, which
+#' reads the id columns and the names column, and writes no cell
+#' (`rtemis_r8::table::reshape::pivot::dry_run()`). The dry run notes no
+#' message.
+#'
+#' @param x A value of a table.
+#' @param call List: As `r8_table_pivot()` takes it.
+#' @return List: `rows` and `rows_after`; `columns`, the columns of `x` then
+#'   the new columns, as vectors `column`, `to`, `change`, `type`, and
+#'   `type_to`; `names`; `cells` and `cells_absent`; `by_default`; and
+#'   `rules`, as vectors `position`, `id`, and `kept`, in the order of the
+#'   rules of `x`. Counts are doubles. Or an object of class `r8_refused`.
+#' @keywords internal
+#' @noRd
+r8_table_pivot_dry_run <- function(x, call) .Call(wrap__r8_table_pivot_dry_run, x, call)
+
+#' The plan of the pivot of the table value `x`, for
+#' `r8explain(r8pivot(...))`: the core runs every check of the call, which
+#' reads the id columns and the names column, and writes no cell
+#' (`rtemis_r8::table::reshape::pivot::explain()`). Every node is `pending`.
+#'
+#' @param x A value of a table.
+#' @param call List: As `r8_table_pivot()` takes it.
+#' @return A list of `nodes`, or an object of class `r8_refused`.
+#' @keywords internal
+#' @noRd
+r8_table_pivot_plan <- function(x, call) .Call(wrap__r8_table_pivot_plan, x, call)
 
 #' The IR parameters of a generic or trait method, from `params()`.
 #'

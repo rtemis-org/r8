@@ -44,10 +44,43 @@ prune days="7":
 rust-format:
     cargo fmt --all
 
-# Build and test the workspace crates with the minimum supported Rust version
+# The minimum Rust version: `rust-version` of the workspace manifest, which
+# tools/check-versions.sh compares with every other statement of it
+msrv_version := `sed -n 's/^rust-version = "\(.*\)"$/\1/p' rust/Cargo.toml`
+# The local crates, which the binding builds of `msrv` patch in
+crates := justfile_directory() / "rust" / "crates"
+
+# Test the workspace crates with the minimum Rust version, and build both binding crates with it in the release profile, R8's for x86_64 Linux
+msrv: msrv-workspace msrv-bindings
+
+[private]
 [working-directory: "rust"]
-msrv:
-    cargo +1.88 test --workspace --all-features --locked
+msrv-workspace:
+    cargo +{{ msrv_version }} test --workspace --all-features --locked
+
+# The library builds of the R package builds, written to target/msrv. R8's is
+# for x86_64 Linux, with the oracle as in CI: a static library needs no linker,
+# so any host builds it, and LLVM writes ELF objects for the target, as on
+# CRAN's and CI's Linux machines; at rustc 1.88 that build fails in LLVM's
+# assembler ("Undefined temporary symbol"). R8.io's is for the host, since its
+# crate zstd-sys compiles C, which a build for another target compiles with
+# that target's C compiler. Each binding saves its Cargo.lock before the
+# patched build and restores it after.
+[private]
+msrv-bindings:
+    rustup target add x86_64-unknown-linux-gnu --toolchain {{ msrv_version }}
+    cd r/src/rust && cp Cargo.lock Cargo.lock.saved && (cargo +{{ msrv_version }} build --lib --release --features oracle --target x86_64-unknown-linux-gnu --target-dir "{{ justfile_directory() }}/target/msrv" --config 'patch.crates-io.rtemis-r8.path="{{ crates }}/rtemis-r8"'); status=$?; cp Cargo.lock.saved Cargo.lock; rm -f Cargo.lock.saved; exit $status
+    cd r-io/src/rust && cp Cargo.lock Cargo.lock.saved && (cargo +{{ msrv_version }} build --lib --release --target-dir "{{ justfile_directory() }}/target/msrv" --config 'patch.crates-io.rtemis-r8.path="{{ crates }}/rtemis-r8"' --config 'patch.crates-io.rtemis-r8-io.path="{{ crates }}/rtemis-r8-io"'); status=$?; cp Cargo.lock.saved Cargo.lock; rm -f Cargo.lock.saved; exit $status
+
+# The checks that CI gates a push on, with the toolchain of rust/rust-toolchain.toml: versions, the workspace's checks and its clippy for wasm32-unknown-emscripten, and the Rust checks of both binding crates
+ci: check-versions rust-check ci-wasm32
+    cd r && just rust-check
+    cd r-io && just rust-check
+
+[private]
+[working-directory: "rust"]
+ci-wasm32:
+    cargo clippy -p rtemis-r8 --all-features --target wasm32-unknown-emscripten --locked -- -D warnings
 
 # Branches: devel is the development line, where the binding builds against
 # this checkout's crates; main is the release line, whose binding builds from

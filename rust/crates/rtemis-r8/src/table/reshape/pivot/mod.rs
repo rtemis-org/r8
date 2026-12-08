@@ -1,0 +1,1022 @@
+//! The wide form of a table, `r8pivot()` in R: one row for each group of the
+//! rows by the id columns `by`, and one new column for each value of the names
+//! column `names_from` and each value column or entry of aggregates.
+//!
+//! The pair of a group of `by` and a name is a cell of the wide form. With
+//! `values_from`, the new column of a value column and a name holds, in the row
+//! of each group, the value of the one row of the cell; a cell that two rows
+//! give is refused (`pivot_cells_repeated`). With `aggregates`, the new column
+//! of an entry and a name holds the entry's aggregate over the rows of each
+//! cell, computed by [`aggregate()`] as `r8summarize()` computes it.
+//!
+//! [`pivot()`] checks the call, groups the rows by `by` and by the names
+//! column, places each row in its cell, and gives the result's rows, the
+//! source of each column, the names, the cells ([`Pivoted::at`]), and the
+//! result's type, metadata, and rules; the host writes the cells. The rows of
+//! the result are the groups of `by`, in the order of `r8summarize()`'s groups
+//! ([`crate::rules::calc::groups_of()`]). The names are, for a closed factor,
+//! its levels, every level, in order; for a text, an integer, an open factor,
+//! and a date, the values present, in the order of `r8sort()`.
+//!
+//! A cell that no row gives is missing, or takes `fill`, or, with
+//! `aggregates`, the entry's aggregate of no rows
+//! ([`aggregate_of_no_rows()`]), computed only where such a cell takes it. A
+//! new column that holds such a cell without `fill` stores the optional form
+//! of its type, which the message `pivot_types` lists ([`types`]).
+//!
+//! [`dry_run()`] describes the result and [`explain()`] gives its plan, from
+//! the same checks, without a cell of a new column; [`traced()`] gives the
+//! result with the times of its stages ([`plan`]).
+//!
+//! spec: R8/reshape#the-wide-form
+
+pub mod dry_run;
+pub mod plan;
+mod refusal;
+pub mod types;
+
+pub use dry_run::{Change, ChangedColumn, KeptRule, PivotChanges};
+pub use plan::PlanCall;
+pub use refusal::{NameProblem, PivotRefusal};
+pub use types::{PivotByDefault, PivotTypes, TypeChange};
+
+use std::sync::Arc;
+
+use crate::access::{Access, ColumnFacts};
+use crate::diagnostic::rules_dropped::RulesDropped;
+use crate::ir::notation::notation;
+use crate::ir::{FieldType, Logic, TableDef};
+use crate::metadata::{ColumnKind, TableMetadata};
+use crate::name_index::earlier;
+use crate::plan::Plan;
+use crate::plan::trace::{Clock, Stamps};
+use crate::progress::tick_block;
+use crate::rules::calc::{self, Functions, Grouping, KeyError, NotComputed, Outcome, Output};
+use crate::rules::key_cells::{KeyCells, KeyColumns, key_columns};
+use crate::rules::{Groups, TypeLookup};
+use crate::table::input::Input;
+use crate::table::join::optional;
+use crate::validate::{RuleCache, validate_field_access};
+
+/// The rows of `x` between two checks of the cancel flag and two ticks of
+/// progress.
+const BLOCK: usize = 4096;
+
+/// The place of a cell that no row gives, in [`Pivoted::at`].
+pub const NONE: u32 = u32::MAX;
+
+/// The new columns that a pivot gives at most where the call states no other
+/// limit: the built-in value of the setting `pivot_max_columns`
+/// ([`crate::settings::PIVOT_MAX_COLUMNS`]).
+pub const MAX_COLUMNS: u64 = crate::settings::PIVOT_MAX_COLUMNS;
+
+/// A call of a pivot: the names column, the value columns or the aggregates,
+/// the id columns, the separator of the names of new columns, the limit of new
+/// columns, and the threads.
+#[derive(Debug, Clone, Copy)]
+pub struct Pivot<'c> {
+    /// The names column, by name.
+    pub names_from: &'c str,
+    /// The value columns, by name; exactly one of `values_from` and
+    /// `aggregates` is given.
+    pub values_from: Option<&'c [&'c str]>,
+    /// The entries of aggregates, each reduced over the rows of each cell.
+    pub aggregates: Option<&'c [Aggregate<'c>]>,
+    /// The id columns, by name; `None` for every column outside
+    /// `names_from`, `values_from`, and the columns that `aggregates` reads.
+    pub by: Option<&'c [&'c str]>,
+    /// The text between a value column's or an entry's name and a name, in
+    /// the names of the new columns of several value columns or entries.
+    pub separator: &'c str,
+    /// The new columns that the pivot gives at most: the setting
+    /// `pivot_max_columns`.
+    pub max_columns: u64,
+    /// The threads that the work may use.
+    pub threads: usize,
+}
+
+/// An entry of aggregates: the name of its columns' stem, its expression,
+/// and the column type that the call states for it.
+#[derive(Debug, Clone, Copy)]
+pub struct Aggregate<'c> {
+    /// The entry's name, as `r8summarize()` names its column.
+    pub name: &'c str,
+    /// The expression, of the rule dialect, evaluated over the rows of each
+    /// cell.
+    pub expr: &'c Logic,
+    /// The column type that the call states, `calc(type = )` in R.
+    pub ty: Option<&'c FieldType>,
+}
+
+/// A pivot that the core does not give: a refusal of the call or the table,
+/// or an expression of `aggregates` that does not compile.
+#[derive(Debug, Clone)]
+pub enum PivotError {
+    /// The call or the table is refused.
+    Refused(PivotRefusal),
+    /// An expression of `aggregates` does not compile, as
+    /// `r8summarize()` reports it.
+    Aggregates(NotComputed),
+}
+
+impl From<PivotRefusal> for PivotError {
+    fn from(r: PivotRefusal) -> PivotError {
+        PivotError::Refused(r)
+    }
+}
+
+/// The result of a pivot: its rows, the names, the cells, the source of each
+/// column, and its type, metadata, and rules.
+#[derive(Debug, Clone)]
+pub struct Pivoted {
+    /// The rows of `x`.
+    pub x_rows: usize,
+    /// The rows of the result: the groups of `by`, 1 without `by`.
+    pub rows: usize,
+    /// The names, in order: the labels of the names column's values.
+    pub names: Vec<String>,
+    /// The row of `x` that each row of the result takes its ids from, as
+    /// `r8summarize()` shows a group's keys; empty without `by`.
+    pub first: Vec<u32>,
+    /// The cells, name by name: `at[j * rows + g]` holds, for the group `g`
+    /// and the name `j`, the row of `x` that gives the cell with
+    /// `values_from`, or the cell's group among [`Pivoted::cells`] with
+    /// `aggregates`; [`NONE`] for a cell that no row gives.
+    pub at: Vec<u32>,
+    /// For each name, whether a cell of it is one that no row gives.
+    pub absent: Vec<bool>,
+    /// The columns of the result, in order: those of `by`, then, for each
+    /// value column or entry in order, one for each name.
+    pub columns: Vec<PivotedColumn>,
+    /// Whether the call gives `fill`, which the cells that no row gives
+    /// take.
+    pub fill: bool,
+    /// With `aggregates`, the cells that rows give as groups of the rows of
+    /// `x`, numbered in the order of the result's rows and names, over which
+    /// [`aggregate()`] computes.
+    pub cells: Option<Arc<Groups>>,
+    /// The metadata of the result's columns, a raven's, with the rules of `x`
+    /// that it keeps.
+    pub meta: TableMetadata,
+    /// The rules of `x` that the result leaves, for the message
+    /// `rules_dropped`.
+    pub rules: RulesDropped,
+    /// The new columns whose types are the optional form of their sources',
+    /// for the message `pivot_types`.
+    pub types: PivotTypes,
+    /// The id columns that the call took where it gives no `by`, for the
+    /// message `pivot_by_default`.
+    pub by_default: Option<PivotByDefault>,
+}
+
+impl Pivoted {
+    /// The cells of the name `j`, one for each row of the result.
+    pub fn at_name(&self, j: usize) -> &[u32] {
+        &self.at[j * self.rows..(j + 1) * self.rows]
+    }
+}
+
+/// A column of the result: its name and the source of its cells.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PivotedColumn {
+    /// The column's name.
+    pub name: String,
+    /// Where its cells come from.
+    pub source: Source,
+}
+
+/// Where the cells of a column of the result come from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Source {
+    /// The id column of `x` at this place, at the row [`Pivoted::first`] of
+    /// each group.
+    By(usize),
+    /// The value column of `x` at the place `column`, at the rows that
+    /// [`Pivoted::at_name()`] of the name `name` gives.
+    Value {
+        /// The value column's place among the columns of `x`.
+        column: usize,
+        /// The name, by its place among [`Pivoted::names`].
+        name: usize,
+    },
+    /// The entry `entry` of aggregates, at the cells that
+    /// [`Pivoted::at_name()`] of the name `name` gives among the values that
+    /// [`aggregate()`] computes.
+    Aggregate {
+        /// The entry, by its place among the aggregates.
+        entry: usize,
+        /// The name, by its place among [`Pivoted::names`].
+        name: usize,
+    },
+}
+
+/// The pivot of the valid value `x` of the table `x_def` that `call` states,
+/// with the value `fill` of the cells that no row gives, or its refusal.
+/// `lookup` holds the declarations that the aggregates and `fill` read.
+/// spec: R8/reshape#the-wide-form
+pub fn pivot<'a, A: Access<'a>>(
+    x: A,
+    x_def: &TableDef,
+    call: &Pivot<'_>,
+    fill: Option<A>,
+    lookup: &dyn TypeLookup,
+) -> Result<Pivoted, PivotError> {
+    let c = check(x, x_def, call, fill, lookup, &mut ())?;
+    Ok(c.pivoted)
+}
+
+/// The description of the result that [`pivot()`] gives, without a cell of a
+/// new column, or its refusal: the same checks, which read the id columns and
+/// the names column. spec: R8/reshape#the-dry-run
+pub fn dry_run<'a, A: Access<'a>>(
+    x: A,
+    x_def: &TableDef,
+    call: &Pivot<'_>,
+    fill: Option<A>,
+    lookup: &dyn TypeLookup,
+) -> Result<PivotChanges, PivotError> {
+    let c = check(x, x_def, call, fill, lookup, &mut ())?;
+    Ok(dry_run::describe(&c, x, x_def))
+}
+
+/// The plan of the pivot that [`pivot()`] gives, every node `pending`, or its
+/// refusal: the same checks, which read the id columns and the names column.
+/// spec: R8/reshape#the-plan
+pub fn explain<'a, A: Access<'a>>(
+    x: A,
+    x_def: &TableDef,
+    call: &Pivot<'_>,
+    fill: Option<A>,
+    info: &PlanCall<'_>,
+) -> Result<Plan, PivotError> {
+    let c = check(x, x_def, call, fill, info.lookup, &mut ())?;
+    Ok(plan::plan_of(&plan::Facts::of(&c), call, info))
+}
+
+/// The result of a traced pivot, [`traced()`].
+#[derive(Debug)]
+pub struct Traced {
+    /// The result and its plan, or the refusal.
+    pub result: Result<(Pivoted, Plan), PivotError>,
+    /// The times of the stages of the core; [`plan::failed_plan()`] reads
+    /// them for a refusal, and [`crate::plan::trace::stamp_core()`] records
+    /// them.
+    pub stamps: Stamps,
+}
+
+/// The pivot that [`pivot()`] gives, with the times of its stages, for a
+/// collector of plans. spec: R8/reshape#the-plan
+pub fn traced<'a, A: Access<'a>>(
+    x: A,
+    x_def: &TableDef,
+    call: &Pivot<'_>,
+    fill: Option<A>,
+    info: &PlanCall<'_>,
+) -> Traced {
+    let mut stamps = Stamps::now();
+    let out = check(x, x_def, call, fill, info.lookup, &mut stamps);
+    stamps.left = Some(std::time::Instant::now());
+    Traced {
+        result: out.map(|c| {
+            let plan = plan::plan_of(&plan::Facts::of(&c), call, info);
+            (c.pivoted, plan)
+        }),
+        stamps,
+    }
+}
+
+/// The values of the aggregates of the pivot `p` of `x` that `call` states:
+/// for each expression, one value for each cell that rows give, in the order
+/// of [`Pivoted::cells`]. `out` takes the columns of doubles where it gives a
+/// buffer ([`Output`]). spec: R8/reshape#aggregates
+#[allow(clippy::too_many_arguments)]
+pub fn aggregate<'a, A: Access<'a>>(
+    x: A,
+    x_def: &TableDef,
+    p: &Pivoted,
+    call: &Pivot<'_>,
+    lookup: &dyn TypeLookup,
+    functions: &dyn Functions,
+    out: &mut dyn Output,
+) -> Result<Outcome, NotComputed> {
+    let (exprs, types) = entries(call);
+    let cells = p
+        .cells
+        .clone()
+        .ok_or_else(|| NotComputed::Table("the pivot has no aggregates".to_string()))?;
+    calc::compute_grouped_into(
+        x,
+        x_def,
+        Grouping::Given(cells),
+        &exprs,
+        &types,
+        lookup,
+        functions,
+        true,
+        call.threads,
+        out,
+        None,
+    )
+}
+
+/// The aggregates of no rows of the pivot `p` of `x` that `call` states, one
+/// value for each expression, which a cell that no row gives takes; `None`
+/// where no cell takes it: every cell has rows, or the call gives `fill`.
+/// spec: R8/reshape#aggregates
+pub fn aggregate_of_no_rows<'a, A: Access<'a>>(
+    x: A,
+    x_def: &TableDef,
+    p: &Pivoted,
+    call: &Pivot<'_>,
+    lookup: &dyn TypeLookup,
+    functions: &dyn Functions,
+) -> Result<Option<Outcome>, NotComputed> {
+    if p.fill || !p.absent.iter().any(|a| *a) {
+        return Ok(None);
+    }
+    let (exprs, types) = entries(call);
+    calc::compute_grouped_into(
+        x,
+        x_def,
+        Grouping::NoRows,
+        &exprs,
+        &types,
+        lookup,
+        functions,
+        true,
+        1,
+        &mut calc::OwnColumns,
+        None,
+    )
+    .map(Some)
+}
+
+/// Whether the aggregate of no rows of `expr` is a value: `n()`, `count()`,
+/// `sum()`, `n_unique()`, and `na_count()` give 0, and every other
+/// expression may give a missing value.
+fn counts(expr: &Logic) -> bool {
+    use crate::ir::Operator;
+    matches!(
+        expr,
+        Logic::Call {
+            op: Operator::N
+                | Operator::Count
+                | Operator::Sum
+                | Operator::NUnique
+                | Operator::NaCount,
+            ..
+        }
+    )
+}
+
+/// The expressions of the aggregates of `call` and their stated types.
+fn entries<'c>(call: &Pivot<'c>) -> (Vec<&'c Logic>, Vec<Option<FieldType>>) {
+    let entries = call.aggregates.unwrap_or_default();
+    (
+        entries.iter().map(|a| a.expr).collect(),
+        entries.iter().map(|a| a.ty.cloned()).collect(),
+    )
+}
+
+/// A pivot checked and placed: the result, with what its dry run and its plan
+/// read.
+struct Checked<'a, A> {
+    /// The names column and the value columns, in this order.
+    cols: KeyColumns<'a, A>,
+    /// The result.
+    pivoted: Pivoted,
+    /// The id columns, by name.
+    by: Vec<String>,
+    /// The type of each column of the result, as its metadata stores it;
+    /// `None` for the default of its kind.
+    types: Vec<Option<FieldType>>,
+    /// The columns of `x` that the aggregates read.
+    reads: Vec<String>,
+    /// The ID of each rule of `x`, in order, `None` for a rule without one.
+    rule_ids: Vec<Option<String>>,
+}
+
+/// The value columns or the entries of aggregates of a call.
+enum Values<'c> {
+    /// The value columns, by name.
+    Columns(&'c [&'c str]),
+    /// The entries of aggregates.
+    Aggregates(&'c [Aggregate<'c>]),
+}
+
+impl Values<'_> {
+    /// The value columns or the entries.
+    fn len(&self) -> usize {
+        match self {
+            Values::Columns(c) => c.len(),
+            Values::Aggregates(a) => a.len(),
+        }
+    }
+
+    /// The name of the value column or the entry `v`.
+    fn name(&self, v: usize) -> &str {
+        match self {
+            Values::Columns(c) => c[v],
+            Values::Aggregates(a) => a[v].name,
+        }
+    }
+}
+
+/// The refusals of the arguments alone: neither or both of `values_from` and
+/// `aggregates`, or one that names nothing, and a column that the arguments
+/// name twice.
+fn arguments<'c>(call: &Pivot<'c>) -> Result<Values<'c>, PivotRefusal> {
+    let values = match (call.values_from, call.aggregates) {
+        (Some(_), Some(_)) => return Err(PivotRefusal::ValuesBoth),
+        (Some(v), None) if !v.is_empty() => Values::Columns(v),
+        (None, Some(a)) if !a.is_empty() => Values::Aggregates(a),
+        _ => {
+            return Err(PivotRefusal::ValuesNone {
+                names_from: call.names_from.to_string(),
+            });
+        }
+    };
+    // A column that one argument names twice, or that two name.
+    let mut named: Vec<(&str, &str)> = vec![("names_from", call.names_from)];
+    if let Values::Columns(v) = values {
+        named.extend(v.iter().map(|c| ("values_from", *c)));
+    }
+    if let Some(by) = call.by {
+        named.extend(by.iter().map(|c| ("by", *c)));
+    }
+    let first = earlier(named.len(), |i| named[i].1);
+    if let Some((i, j)) = first
+        .iter()
+        .enumerate()
+        .find_map(|(i, e)| e.map(|j| (i, j)))
+    {
+        return Err(PivotRefusal::ColumnRepeated {
+            name: named[i].1.to_string(),
+            arguments: (named[j].0.to_string(), named[i].0.to_string()),
+        });
+    }
+    Ok(values)
+}
+
+/// The refusal of a column of the call that does not read, named by the
+/// argument `argument`.
+fn unread_refusal(e: NotComputed, argument: impl Fn(&str) -> &'static str) -> PivotRefusal {
+    match e {
+        NotComputed::Key(KeyError::Unknown { name, columns }) => PivotRefusal::ColumnUnknown {
+            argument: argument(&name).to_string(),
+            nearest: crate::name::nearest(&name, columns.iter().map(String::as_str))
+                .map(str::to_string),
+            name,
+        },
+        NotComputed::Key(KeyError::Unread { name, why }) => {
+            PivotRefusal::ColumnUnread { name, why }
+        }
+        NotComputed::Key(KeyError::Repeated { name, .. }) => PivotRefusal::ColumnRepeated {
+            arguments: (argument(&name).to_string(), argument(&name).to_string()),
+            name,
+        },
+        NotComputed::Table(why) => PivotRefusal::TableUnread { why },
+        other => PivotRefusal::TableUnread {
+            why: format!("{other:?}"),
+        },
+    }
+}
+
+/// The type `t` without `type_option()`.
+fn inner(t: &FieldType) -> &FieldType {
+    match t {
+        FieldType::Option { inner } => inner,
+        other => other,
+    }
+}
+
+/// The type `t` of a column of the kind `kind` in the form that admits no
+/// missing cell; `None` for the default of the kind stands for its type.
+fn required(t: Option<&FieldType>, kind: Option<ColumnKind>) -> Option<FieldType> {
+    t.cloned()
+        .or_else(|| kind.and_then(ColumnKind::default_type))
+        .map(|t| match t {
+            FieldType::Option { inner } => *inner,
+            other => other,
+        })
+}
+
+/// Whether the cell `i` of `cells` is missing; `levels` is the number of a
+/// factor's levels, outside which a code is missing.
+fn missing_at(cells: &KeyCells<'_, '_>, i: usize, levels: usize) -> bool {
+    match cells {
+        KeyCells::Integers(x) => x[i] == i32::MIN,
+        KeyCells::Numbers(x) => x[i].is_nan(),
+        KeyCells::Logicals(x) => x[i] > 1,
+        KeyCells::Instants(x) => x[i] == i64::MIN,
+        KeyCells::Texts(x) => x[i].is_none(),
+        KeyCells::Codes(x) => x[i] < 1 || x[i] as usize > levels,
+        KeyCells::Missing => true,
+    }
+}
+
+/// The names of a pivot, and the name of each row of `x` by its place among
+/// them.
+struct Names {
+    /// The labels, in order.
+    labels: Vec<String>,
+    /// The name of each row.
+    of_row: Vec<u32>,
+}
+
+/// The names of the names column, the key 0 of `cols`: every level of a
+/// closed factor `levels`, in order, or the values present, in the order of
+/// `r8sort()`; a missing name is refused with its count.
+fn names_of<'a, A: Access<'a>>(
+    x: A,
+    x_def: &TableDef,
+    cols: &KeyColumns<'a, A>,
+    levels: Option<Vec<String>>,
+    names_from: &str,
+    threads: usize,
+) -> Result<Names, PivotRefusal> {
+    let rows = cols.rows;
+    let missing = |count: usize| PivotRefusal::NamesMissing {
+        name: names_from.to_string(),
+        count: count as u64,
+        rows: rows as u64,
+    };
+    if let Some(levels) = levels {
+        let n = levels.len();
+        let mut of_row = Vec::with_capacity(rows);
+        let mut absent = 0usize;
+        for lo in (0..rows).step_by(BLOCK) {
+            tick_block();
+            let hi = (lo + BLOCK).min(rows);
+            let cells = cols.cells(0, lo, hi);
+            for i in 0..hi - lo {
+                let code = match &cells {
+                    KeyCells::Integers(x) => x[i],
+                    KeyCells::Codes(x) => x[i],
+                    KeyCells::Texts(x) => x[i]
+                        .as_deref()
+                        .and_then(|t| levels.iter().position(|l| l == t))
+                        .map_or(i32::MIN, |k| k as i32 + 1),
+                    _ => i32::MIN,
+                };
+                if code < 1 || code as usize > n {
+                    absent += 1;
+                    of_row.push(0);
+                } else {
+                    of_row.push(code as u32 - 1);
+                }
+            }
+        }
+        if absent > 0 {
+            return Err(missing(absent));
+        }
+        return Ok(Names {
+            labels: levels,
+            of_row,
+        });
+    }
+    let groups = calc::groups_of(x, x_def, &[names_from], threads)
+        .map_err(|e| unread_refusal(e, |_| "names_from"))?;
+    let Some(groups) = groups else {
+        return Ok(Names {
+            labels: Vec::new(),
+            of_row: Vec::new(),
+        });
+    };
+    let open_levels: Vec<String> = cols
+        .levels(0)
+        .map(|l| l.iter().map(|s| s.to_string()).collect())
+        .unwrap_or_default();
+    let date = matches!(inner(&cols.keys[0].ty), FieldType::Date);
+    let mut labels = Vec::with_capacity(groups.count);
+    for k in 0..groups.count {
+        let r = groups.first[k] as usize;
+        let cells = cols.cells(0, r, r + 1);
+        if missing_at(&cells, 0, open_levels.len()) {
+            return Err(missing(groups.sizes().nth(k).unwrap_or(0)));
+        }
+        labels.push(match &cells {
+            KeyCells::Integers(x) => x[0].to_string(),
+            KeyCells::Numbers(x) => (x[0] as i64).to_string(),
+            KeyCells::Instants(x) if date => crate::canonical::date_text(x[0]),
+            KeyCells::Texts(x) => x[0].as_deref().map(str::to_string).unwrap_or_default(),
+            KeyCells::Codes(x) => open_levels[x[0] as usize - 1].clone(),
+            other => format!("{other:?}"),
+        });
+    }
+    Ok(Names {
+        labels,
+        of_row: groups.ids,
+    })
+}
+
+/// The description of a new column: the description of its source, if any,
+/// followed by the clause that names its name.
+fn described(description: Option<&str>, names_from: &str, name: &str) -> String {
+    match description.map(str::trim).filter(|d| !d.is_empty()) {
+        Some(d) => format!(
+            "{}, where `{names_from}` is `{name}`.",
+            d.trim_end_matches('.')
+        ),
+        None => format!("Where `{names_from}` is `{name}`."),
+    }
+}
+
+/// The pivot of `call`, checked and placed.
+fn check<'a, A: Access<'a>>(
+    x: A,
+    x_def: &TableDef,
+    call: &Pivot<'_>,
+    fill: Option<A>,
+    lookup: &dyn TypeLookup,
+    clock: &mut impl Clock,
+) -> Result<Checked<'a, A>, PivotError> {
+    let values = arguments(call)?;
+    let value_columns: &[&str] = match values {
+        Values::Columns(v) => v,
+        Values::Aggregates(_) => &[],
+    };
+    let read: Vec<&str> = std::iter::once(call.names_from)
+        .chain(value_columns.iter().copied())
+        .collect();
+    let cols = key_columns(x, x_def, &read).map_err(|e| {
+        unread_refusal(e, |n| {
+            if n == call.names_from {
+                "names_from"
+            } else {
+                "values_from"
+            }
+        })
+    })?;
+    // The names column: a factor, a text, an integer, or a date.
+    let names_key = &cols.keys[0];
+    let names_kind = ColumnKind::of(&names_key.ty);
+    match names_kind {
+        Some(
+            ColumnKind::Character
+            | ColumnKind::Integer
+            | ColumnKind::Date
+            | ColumnKind::Factor { .. },
+        ) => {}
+        _ => {
+            return Err(PivotRefusal::NamesType {
+                name: names_key.name.clone(),
+                ty: notation(&names_key.ty),
+                kind: names_kind,
+            }
+            .into());
+        }
+    }
+    let closed_levels: Option<Vec<String>> = match inner(&names_key.ty) {
+        FieldType::Factor { levels, .. } => Some(levels.iter().map(|l| l.to_string()).collect()),
+        _ => None,
+    };
+    for key in &cols.keys[1..] {
+        if ColumnKind::of(&key.ty).is_none() {
+            return Err(PivotRefusal::ValueType {
+                name: key.name.clone(),
+                ty: notation(&key.ty),
+            }
+            .into());
+        }
+    }
+    // The aggregates, compiled: the type and the unit of each.
+    let (entry_types, reads): (Vec<(FieldType, Option<String>)>, Vec<String>) = match values {
+        Values::Columns(_) => (Vec::new(), Vec::new()),
+        Values::Aggregates(entries) => {
+            let exprs: Vec<&Logic> = entries.iter().map(|a| a.expr).collect();
+            let types: Vec<Option<FieldType>> = entries.iter().map(|a| a.ty.cloned()).collect();
+            let kinds = calc::kinds(x, x_def, &exprs, &types, lookup, true)
+                .map_err(PivotError::Aggregates)?;
+            let mut reads: Vec<String> = Vec::new();
+            for e in &exprs {
+                for r in crate::rules::reads(e) {
+                    if !reads.contains(&r) {
+                        reads.push(r);
+                    }
+                }
+            }
+            (kinds, reads)
+        }
+    };
+    // The id columns.
+    let by_default = call.by.is_none();
+    let by: Vec<String> = match call.by {
+        Some(by) => {
+            for b in by {
+                if !cols.names.iter().any(|n| n == b) {
+                    return Err(PivotRefusal::ColumnUnknown {
+                        argument: "by".to_string(),
+                        name: b.to_string(),
+                        nearest: crate::name::nearest(b, cols.names.iter().map(String::as_str))
+                            .map(str::to_string),
+                    }
+                    .into());
+                }
+            }
+            by.iter().map(|b| b.to_string()).collect()
+        }
+        None => cols
+            .names
+            .iter()
+            .filter(|n| {
+                n.as_str() != call.names_from
+                    && !value_columns.contains(&n.as_str())
+                    && !reads.contains(n)
+            })
+            .cloned()
+            .collect(),
+    };
+    clock.lap("check");
+    // The groups of `by`, and the names.
+    let by_refs: Vec<&str> = by.iter().map(String::as_str).collect();
+    let by_groups = if by.is_empty() {
+        None
+    } else {
+        calc::groups_of(x, x_def, &by_refs, call.threads)
+            .map_err(|e| unread_refusal(e, |_| "by"))?
+    };
+    let rows = by_groups.as_ref().map_or(1, |g| g.count);
+    let names = names_of(
+        x,
+        x_def,
+        &cols,
+        closed_levels,
+        call.names_from,
+        call.threads,
+    )?;
+    clock.lap("group");
+    // The new columns: their count, then their names.
+    let n = names.labels.len();
+    let v_count = values.len();
+    let new_columns = n as u64 * v_count as u64;
+    if new_columns > call.max_columns {
+        return Err(PivotRefusal::Columns {
+            columns: new_columns,
+            names: n as u64,
+            names_from: call.names_from.to_string(),
+            max: call.max_columns,
+        }
+        .into());
+    }
+    let mut new_names: Vec<(String, usize, usize)> = Vec::with_capacity(n * v_count);
+    for v in 0..v_count {
+        for (j, label) in names.labels.iter().enumerate() {
+            let name = if v_count == 1 {
+                label.clone()
+            } else {
+                format!("{}{}{}", values.name(v), call.separator, label)
+            };
+            new_names.push((name, v, j));
+        }
+    }
+    let problem = |name: &str, v: usize, j: usize, why: NameProblem| PivotRefusal::Name {
+        name: name.to_string(),
+        value: (v_count > 1).then(|| values.name(v).to_string()),
+        label: names.labels[j].clone(),
+        why,
+    };
+    for (name, v, j) in &new_names {
+        if !crate::name::is_column_name(name) {
+            return Err(problem(name, *v, *j, NameProblem::Invalid).into());
+        }
+        if by.iter().any(|b| b == name) {
+            return Err(problem(name, *v, *j, NameProblem::InBy).into());
+        }
+    }
+    let repeats = earlier(new_names.len(), |i| new_names[i].0.as_str());
+    if let Some(i) = repeats.iter().position(Option::is_some) {
+        let (name, v, j) = &new_names[i];
+        return Err(problem(name, *v, *j, NameProblem::Repeated).into());
+    }
+    // The cells.
+    let g_of = |r: usize| by_groups.as_ref().map_or(0, |g| g.ids[r] as usize);
+    let mut at = vec![NONE; rows * n];
+    let x_rows = cols.rows;
+    let mut repeated: u64 = 0;
+    // The first repeated cell in the order of the result, with its first two
+    // rows.
+    let mut first_repeated: Option<(usize, u32, u32)> = None;
+    let mut twice: Vec<u64> = Vec::new();
+    for (block, of_row) in names.of_row.chunks(BLOCK).enumerate() {
+        tick_block();
+        for (i, &j) in of_row.iter().enumerate() {
+            let r = block * BLOCK + i;
+            let g = g_of(r);
+            let j = j as usize;
+            let c = j * rows + g;
+            let before = at[c];
+            if before == NONE {
+                at[c] = r as u32;
+            } else if matches!(values, Values::Columns(_)) {
+                if twice.is_empty() {
+                    twice = vec![0u64; (rows * n).div_ceil(64)];
+                }
+                if twice[c / 64] & (1 << (c % 64)) == 0 {
+                    twice[c / 64] |= 1 << (c % 64);
+                    repeated += 1;
+                    let order = g * n + j;
+                    if first_repeated.is_none_or(|(o, _, _)| order < o) {
+                        first_repeated = Some((order, before, r as u32));
+                    }
+                }
+            }
+        }
+    }
+    if let Some((order, a, b)) = first_repeated {
+        return Err(PivotRefusal::CellsRepeated {
+            cells: repeated,
+            names_from: call.names_from.to_string(),
+            name: names.labels[order % n].clone(),
+            rows: (a as u64, b as u64),
+            value: value_columns[0].to_string(),
+        }
+        .into());
+    }
+    let absent: Vec<bool> = (0..n)
+        .map(|j| at[j * rows..(j + 1) * rows].contains(&NONE))
+        .collect();
+    // With aggregates, the cells that rows give, numbered in the order of the
+    // result's rows and names, as groups of the rows of `x`.
+    let cells = match values {
+        Values::Columns(_) => None,
+        Values::Aggregates(_) => {
+            let mut next = 0u32;
+            for g in 0..rows {
+                for j in 0..n {
+                    let c = j * rows + g;
+                    if at[c] != NONE {
+                        at[c] = next;
+                        next += 1;
+                    }
+                }
+            }
+            let ids: Vec<u32> = (0..x_rows)
+                .map(|r| at[names.of_row[r] as usize * rows + g_of(r)])
+                .collect();
+            Some(Arc::new(Groups::new(ids, next as usize)))
+        }
+    };
+    // The result's columns, their types, and their metadata.
+    let x_meta = &cols.meta;
+    let input = Input::new(x_def, x_meta, &cols.names);
+    let by_at: Vec<usize> = by
+        .iter()
+        .map(|b| cols.names.iter().position(|n| n == b).unwrap_or(0))
+        .collect();
+    let is_by = |name: &str| by.iter().any(|b| b == name);
+    let mut b = TableMetadata::builder(by.len() + new_names.len());
+    let mut columns: Vec<PivotedColumn> = Vec::with_capacity(by.len() + new_names.len());
+    let mut types: Vec<Option<FieldType>> = Vec::with_capacity(by.len() + new_names.len());
+    for (name, &i) in by.iter().zip(&by_at) {
+        let (ty, mut facts) = input.column(i);
+        facts.of = facts.of.filter(|o| is_by(o));
+        types.push(ty.clone());
+        b.push(ty, facts);
+        columns.push(PivotedColumn {
+            name: name.clone(),
+            source: Source::By(i),
+        });
+    }
+    let mut changes: Vec<TypeChange> = Vec::new();
+    let mut cache = RuleCache::default();
+    // Whether the aggregate of no rows of each entry is a value: a count or a
+    // sum, which a cell that no row gives takes in the entry's type.
+    let counted: Vec<bool> = match values {
+        Values::Columns(_) => Vec::new(),
+        Values::Aggregates(entries) => entries.iter().map(|a| counts(a.expr)).collect(),
+    };
+    for (name, v, j) in &new_names {
+        let (ty, kind, unit, description, source) = match values {
+            Values::Columns(_) => {
+                let key = &cols.keys[1 + v];
+                let (ty, facts) = input.column(key.at);
+                (
+                    ty,
+                    ColumnKind::of(&key.ty),
+                    facts.unit,
+                    facts.description,
+                    Source::Value {
+                        column: key.at,
+                        name: *j,
+                    },
+                )
+            }
+            Values::Aggregates(_) => {
+                let (ty, unit) = &entry_types[*v];
+                (
+                    Some(ty.clone()),
+                    ColumnKind::of(ty),
+                    unit.clone(),
+                    None,
+                    Source::Aggregate {
+                        entry: *v,
+                        name: *j,
+                    },
+                )
+            }
+        };
+        // `fill`, which the type admits, or the optional form where a cell
+        // has no row.
+        if let Some(f) = fill
+            && let Some(t) = required(ty.as_ref(), kind)
+            && let Some(e) = validate_field_access(f, &t, lookup, &mut cache).first()
+        {
+            return Err(PivotRefusal::Fill {
+                column: name.clone(),
+                ty: notation(&t),
+                why: e.message.clone(),
+            }
+            .into());
+        }
+        let ty = if absent[*j] && fill.is_none() && !counted.get(*v).copied().unwrap_or(false) {
+            let to = optional(ty.clone());
+            if to != ty
+                && let Some(to) = &to
+            {
+                let from = ty
+                    .clone()
+                    .or_else(|| kind.and_then(ColumnKind::default_type));
+                if let Some(from) = from {
+                    changes.push(TypeChange {
+                        column: name.clone(),
+                        value: values.name(*v).to_string(),
+                        from,
+                        to: to.clone(),
+                    });
+                }
+            }
+            to
+        } else {
+            ty
+        };
+        types.push(ty.clone());
+        b.push(
+            ty,
+            ColumnFacts {
+                unit,
+                description: Some(described(
+                    description.as_deref(),
+                    call.names_from,
+                    &names.labels[*j],
+                )),
+                of: None,
+                source_name: None,
+            },
+        );
+        columns.push(PivotedColumn {
+            name: name.clone(),
+            source,
+        });
+    }
+    // The rules of `x` that read the id columns alone.
+    let all = x_meta.rules_with_type(x_def);
+    let (meta, dropped) = b.finish().with_rules(all.clone()).split_rules(is_by);
+    let rule_ids = all
+        .iter()
+        .map(|r| r.id.as_ref().map(|n| n.as_str().to_string()))
+        .collect();
+    clock.lap("place");
+    let first = by_groups
+        .as_ref()
+        .map_or_else(Vec::new, |g| g.shown.clone());
+    let by_default = by_default.then(|| PivotByDefault {
+        function: "R8::pivot".to_string(),
+        by: by.clone(),
+        names_from: call.names_from.to_string(),
+        values_from: value_columns.iter().map(|v| v.to_string()).collect(),
+        aggregates: matches!(values, Values::Aggregates(_)),
+        rows: rows as u64,
+        x_rows: x_rows as u64,
+    });
+    let pivoted = Pivoted {
+        x_rows,
+        rows,
+        names: names.labels,
+        first,
+        at,
+        absent,
+        columns,
+        fill: fill.is_some(),
+        cells,
+        meta,
+        rules: RulesDropped::of("R8::pivot", &all, dropped),
+        types: PivotTypes {
+            function: "R8::pivot".to_string(),
+            changes,
+            aggregates: matches!(values, Values::Aggregates(_)),
+        },
+        by_default,
+    };
+    Ok(Checked {
+        cols,
+        pivoted,
+        by,
+        types,
+        reads,
+        rule_ids,
+    })
+}
+
+#[cfg(test)]
+mod tests;

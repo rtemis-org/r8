@@ -203,6 +203,13 @@ impl<'a, A: Access<'a>> KeyColumns<'a, A> {
         self.eval.shared_text_keys(k, lo, out)
     }
 
+    /// Whether the texts of the key `k` at the rows `rows` have the host's
+    /// keys that are equal exactly where the texts are, in this table and in
+    /// any other (`Access::shared_text_keys_at()`); a missing cell has one.
+    pub fn shared_text_keys_at(&self, k: usize, rows: &[u32]) -> bool {
+        self.eval.shared_text_keys_at(k, rows)
+    }
+
     /// Writes the host's keys of the texts of the key `k` from the row `lo`
     /// into `out`, of which equal ones have equal texts
     /// (`Access::text_keys()`), and 0 for a missing cell; `false` where the

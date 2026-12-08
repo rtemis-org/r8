@@ -183,6 +183,7 @@ fn find_value(setting: &'static Setting, facts: SEXP) -> Result<Found> {
                     Robj::from(i32::try_from(settings::builtin_threads()).unwrap_or(i32::MAX))
                 }
                 Some(Builtin::Text(t)) => Robj::from(t),
+                Some(Builtin::Count(n)) => Robj::from(i32::try_from(n).unwrap_or(i32::MAX)),
                 Some(Builtin::Theme) | None => Robj::from(()),
             }),
         };

@@ -501,24 +501,52 @@ fn join_by<'a, A: Access<'a>, C: Clock, R>(
     }
     let kinds = pairs_of(&xs, &ys, call.how)?;
     let columns = result_columns(&xs, &ys, call, &given)?;
-    // One key for each row of each table.
-    let mut kx = Vec::with_capacity(kinds.len());
-    let mut ky = Vec::with_capacity(kinds.len());
-    for (k, &(a, b)) in kinds.iter().enumerate() {
-        let (p, q) = encode::pair_keys(
-            &Key { columns: &xs, k },
-            a,
-            &Key { columns: &ys, k },
-            b,
-            call.threads,
-        );
-        kx.push(p);
-        ky.push(q);
-    }
-    let (kx, ky) = encode::combine(kx, ky);
+    // One key for each row of each table, and the pairs of key columns whose
+    // keys of `x` are unchecked (`encode::PairKeys::unchecked`).
+    let encode_all = |defer: bool| {
+        let mut kx = Vec::with_capacity(kinds.len());
+        let mut ky = Vec::with_capacity(kinds.len());
+        let mut unchecked = Vec::new();
+        for (k, &(a, b)) in kinds.iter().enumerate() {
+            let p = encode::pair_keys(
+                &Key { columns: &xs, k },
+                a,
+                &Key { columns: &ys, k },
+                b,
+                call.threads,
+                defer,
+            );
+            if p.unchecked {
+                unchecked.push(k);
+            }
+            kx.push(p.x);
+            ky.push(p.y);
+        }
+        let (kx, ky) = encode::combine(kx, ky);
+        (kx, ky, unchecked)
+    };
+    let (kx, ky, unchecked) = encode_all(true);
     clock.lap("encode");
-    let m = kernel::matches(&kx, &ky, call.threads);
-    let counts = kernel::counts(&m, call.threads);
+    let first = kernel::matches(&kx, &ky, call.threads);
+    let first_counts = kernel::counts(&first, call.threads);
+    // The rows of `x` that match none take the check of their texts; where
+    // one fails, every key is read checked, and the match runs again.
+    let all_shared = unchecked.is_empty() || first_counts.unmatched == 0 || {
+        let rows = kernel::choose(&first, |n| n == 0, call.threads);
+        unchecked
+            .iter()
+            .all(|&k| encode::shared_at(&Key { columns: &xs, k }, &rows))
+    };
+    let checked;
+    let (m, counts) = if all_shared {
+        (first, first_counts)
+    } else {
+        drop(first);
+        checked = encode_all(false);
+        let m = kernel::matches(&checked.0, &checked.1, call.threads);
+        let counts = kernel::counts(&m, call.threads);
+        (m, counts)
+    };
     clock.lap("match");
     let filters = call.how.filters();
     // The keys of `y` that rows of `x` match, where a check or the kind of
@@ -1879,8 +1907,8 @@ mod tests {
         );
         assert_eq!(plan.nodes[4].label, "many_to_one");
         // Each stage reads the one before.
-        for i in 2..plan.nodes.len() {
-            assert_eq!(plan.nodes[i].meta.inputs, [format!("s{i}")]);
+        for (i, node) in plan.nodes.iter().enumerate().skip(2) {
+            assert_eq!(node.meta.inputs, [format!("s{i}")]);
         }
         // The run stamps the stages of the core, each from the end of the one
         // before; `gather` and `assemble` are the host's.

@@ -554,3 +554,148 @@ fn a_nan_stays_apart_from_the_missing_cells_in_place_and_on_threads() {
     assert_eq!(kind(by[0].0[0]), "number");
     assert_eq!(kind(by[0].0[1]), "NA");
 }
+
+/// The columns of a run as the host's buffers receive them, and as the core
+/// holds them, or the errors.
+type Both = (Result<Vec<Bits>, String>, Result<Vec<Vec<u64>>, String>);
+
+/// The columns of `exprs` over `table`, a table of the type `ns::<name>`, as
+/// the host's buffers receive them on `threads` threads, where the kernel
+/// writes the blocks whose values are finite, and as the core holds them,
+/// evaluated by blocks: the bits of the cells, or the error.
+fn kernel_and_blocks(table: &Tree, name: &str, exprs: &[Value], threads: usize) -> Both {
+    let docs = docs();
+    let q = QualifiedName::parse(&format!("ns::{name}")).unwrap();
+    let Some(TypeDef::Table(def)) = docs.find(&q).cloned() else {
+        panic!("a table")
+    };
+    let logic: Vec<Logic> = exprs.iter().map(Logic::from_value).collect();
+    let refs: Vec<&Logic> = logic.iter().collect();
+    let mut buffers = Buffers(vec![None; exprs.len()]);
+    let written = compute_into(
+        JsonOf::of(TreeRef::new(table)),
+        &def,
+        &[],
+        &refs,
+        &[],
+        &docs,
+        &NoFunctions,
+        false,
+        threads,
+        &mut buffers,
+        None,
+    )
+    .map(|out| {
+        out.columns
+            .iter()
+            .enumerate()
+            .map(|(at, c)| {
+                let cells = buffers.0[at].as_ref().expect("a column in the buffer");
+                (cells.iter().map(|x| x.to_bits()).collect(), c.non_finite)
+            })
+            .collect()
+    })
+    .map_err(|e| format!("{e:?}"));
+    let held = compute(
+        JsonOf::of(TreeRef::new(table)),
+        &def,
+        &[],
+        &refs,
+        &[],
+        &docs,
+        &NoFunctions,
+        false,
+        1,
+    )
+    .map(|out| {
+        out.columns
+            .iter()
+            .map(|c| match &c.data {
+                Some(Data::Double(v)) => v.iter().map(|x| x.to_bits()).collect(),
+                other => panic!("not doubles: {other:?}"),
+            })
+            .collect()
+    })
+    .map_err(|e| format!("{e:?}"));
+    (written, held)
+}
+
+/// What a column's cells hold beyond numbers and missing cells.
+fn found(cells: &[u64]) -> NonFinite {
+    let mut f = NonFinite::default();
+    for &bits in cells {
+        let x = f64::from_bits(bits);
+        f.infinite |= x.is_infinite();
+        f.nan |= x.is_nan() && !rtemis_r8::access::is_na_real(x);
+    }
+    f
+}
+
+/// Each expression alone, so that each error is its own.
+fn same_by_kernel_and_blocks(table: &Tree, name: &str, exprs: &[Value]) {
+    for e in exprs {
+        let e = std::slice::from_ref(e);
+        for threads in [1, 4] {
+            let (written, held) = kernel_and_blocks(table, name, e, threads);
+            match (written, held) {
+                (Ok(w), Ok(h)) => {
+                    let (cells, non_finite) = &w[0];
+                    assert_eq!(cells, &h[0], "{e:?} on {threads} threads");
+                    assert_eq!(
+                        *non_finite,
+                        Some(found(&h[0])),
+                        "{e:?} on {threads} threads"
+                    );
+                }
+                (w, h) => assert_eq!(w.map(|_| ()), h.map(|_| ()), "{e:?} on {threads} threads"),
+            }
+        }
+    }
+}
+
+#[test]
+fn the_kernel_writes_the_cells_and_errors_of_the_evaluation_by_blocks() {
+    let w = json!({"var": "w"});
+    let h = json!({"var": "h"});
+    let d = json!({"var": "d"});
+    let exprs = [
+        json!({"+": [w, 1]}),
+        json!({"-": [1, w]}),
+        json!({"+": [{"*": [w, w]}, 1]}),
+        json!({"/": [{"-": [w, h]}, {"+": [h, w]}]}),
+        json!({"-": [w]}),
+        json!({"abs": [{"-": [w, 90]}]}),
+        json!({"^": [h, 2]}),
+        json!({"*": [{"^": [w, 2]}, {"-": [d]}]}),
+        json!({"+": [w, h, d, 2]}),
+        json!({"-": [{"*": [2, w]}, {"/": [d, 4]}, {"*": [h, h]}]}),
+        // Missing cells of `h` in every 7th row.
+        json!({"*": [h, 3]}),
+        // Zero divisors in two rows, and in blocks with missing cells.
+        json!({"/": [w, d]}),
+        json!({"/": [{"*": [w, 0]}, {"-": [d, d]}]}),
+        json!({"/": [h, d]}),
+        // A `NaN` of infinities and a missing cell of `h`, made a quiet
+        // `NaN` by a product, in one row: missing, whichever operand's `NaN`
+        // the processor keeps.
+        json!({"+": [{"-": [{"*": [w, 1e307]}, {"*": [w, 1e307]}]}, {"*": [h, 2]}]}),
+        // Infinities in the first and the last blocks alone, so that blocks
+        // of finite values follow blocks with infinities, and blocks with
+        // infinities follow them.
+        json!({"*": [{"abs": [{"-": [d, 150_001]}]}, 1e304]}),
+        // Values whose sums overflow, infinities, and an infinity that a
+        // later step makes finite.
+        json!({"*": [w, 1e306]}),
+        json!({"*": [{"*": [w, 1e306]}, 100]}),
+        json!({"/": [1, {"*": [{"*": [w, 1e306]}, 100]}]}),
+    ];
+    same_by_kernel_and_blocks(&arrays(), "T", &exprs);
+    let n = json!({"var": "n"});
+    let nan = [
+        json!({"+": [n, 1]}),
+        json!({"-": [{"*": [n, n]}, n]}),
+        json!({"abs": [{"-": [n]}]}),
+        json!({"/": [n, {"+": [n, 1]}]}),
+    ];
+    same_by_kernel_and_blocks(&nan_arrays(), "N", &nan);
+}

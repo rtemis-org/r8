@@ -16,8 +16,8 @@ r8explain(call)
 \method{print}{r8_plan}(x, ...)
 }
 \arguments{
-\item{call}{A call of \code{r8map()}, \code{r8summarize()}, \code{r8set()}, \code{r8join()}, or
-\code{r8unpivot()}, unevaluated.}
+\item{call}{A call of \code{r8map()}, \code{r8summarize()}, \code{r8set()}, \code{r8join()},
+\code{r8unpivot()}, or \code{r8pivot()}, unevaluated.}
 
 \item{x}{An \code{r8_plan}.}
 
@@ -62,7 +62,7 @@ engine, \code{rust} or \code{r}.
 }
 \description{
 \code{r8explain(call)} takes a call of \code{r8map()}, \code{r8summarize()}, \code{r8set()},
-\code{r8join()}, or \code{r8unpivot()}, unevaluated, and returns its plan: the stages of the call, where each runs, in
+\code{r8join()}, \code{r8unpivot()}, or \code{r8pivot()}, unevaluated, and returns its plan: the stages of the call, where each runs, in
 Rust or in R, the typed function that each calls and the language of its body,
 the calls, and the stages that each reads. It evaluates the call's arguments in
 the caller's frame, runs the function's checks, compiles its expressions against
@@ -73,7 +73,9 @@ reads no cell of these three functions. For \code{r8join()}, it reads and matche
 the keys and runs every check of the call, as the join does, then stops before
 it pairs the rows: a call that the join refuses is refused with the same error.
 For \code{r8unpivot()}, it runs every check of the call and reads the stacked
-columns only to count the rows that \code{drop_missing} keeps.
+columns only to count the rows that \code{drop_missing} keeps. For \code{r8pivot()}, it
+runs every check of the call, which reads the id columns and the names
+column, and writes no cell.
 }
 \section{Stages}{
 
@@ -116,6 +118,16 @@ Each stage reads the one before. The call's \code{meta} holds the rows of \code{
 (\code{rows}) and of the result (\code{rows_after}) and the result's columns; its plan
 hash covers the table's declaration and the arguments \code{columns}, \code{names_to},
 \code{values_to}, \code{labels}, \code{drop_missing}, and \code{row_order}.
+
+A pivot has the stages \code{check}, in R and in Rust, with the aggregates
+compiled; \code{group}, of the rows by the id columns and by the names column;
+\code{place}, of each row in its cell, with the result's columns, types, and
+rules; \code{aggregate}, with \code{aggregates} alone, of the entries over the rows of
+each cell and over no rows; \code{gather}, of the result's columns, in Rust; and
+\code{assemble}, of the value, in R. Each stage reads the one before. The call's
+\code{meta} holds the rows of \code{x} (\code{rows}) and of the result (\code{rows_after}) and
+the result's columns; its plan hash covers the table's declaration and the
+arguments \code{names_from}, \code{values_from}, \code{aggregates}, \code{by}, and \code{separator}.
 }
 
 \section{What a plan does not state}{

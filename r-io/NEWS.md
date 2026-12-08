@@ -40,6 +40,7 @@
 - A declared double reads a whole number where a double holds it exactly, from CSV as from Parquet: `9007199254740993` does not read, and 2^60 does.
 - The error of the texts that do not read states the forms of a date and of a date-time.
 - The report of `r8check_file()` holds `columns`, each column's type and the basis of the type, and `replaced`, the texts read as missing cells or as other values.
+- An installation from source requires rustc 1.89 or later.
 
 # R8.io 0.6.0
 

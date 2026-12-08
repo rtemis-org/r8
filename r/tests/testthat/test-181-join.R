@@ -358,8 +358,8 @@ test_that("a call without by takes the names that both tables share, and names t
   expect_identical(
     command_end(),
     paste0(
-      "Keys taken from the shared names in 2 further calls of `r8join()`. ",
-      "[join_by_default_repeated]\n"
+      "Keys taken by default in 2 further calls of `r8join()`. ",
+      "[by_default_repeated]\n"
     )
   )
   expect_silent(r8join(v, p, verbosity = 0L))
@@ -933,6 +933,12 @@ test_that("texts of other encodings and compact sequences meet as keys", {
   x <- Raven(id = c("a", e_utf8, "b"), n = 1:3)
   y <- Raven(id = c(e_latin1, "a"), w = c(10, 20))
   expect_identical(r8join(x, y, by = "id")$w, c(20, 10, NA))
+  # A text of `x` in Latin-1 that matches no string of `y` by R's object
+  # matches the same text in UTF-8.
+  x <- Raven(id = c("a", e_latin1, "b"), n = 1:3)
+  y <- Raven(id = c(e_utf8, "a"), w = c(10, 20))
+  expect_identical(r8join(x, y, by = "id")$w, c(20, 10, NA))
+  expect_identical(r8join(x, y, by = "id", how = "anti")$n, 3L)
   big <- Raven(id = seq_len(1000L), v = as.double(seq_len(1000L)))
   small <- Raven(id = c(1000L, 3L), w = c(1, 2))
   out <- r8join(big, small, by = "id", how = "inner")

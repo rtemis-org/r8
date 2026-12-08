@@ -13,6 +13,8 @@ export R8_CRATES_PATH := env("R8_CRATES_PATH", canonicalize(justfile_directory()
 # package directory (tools/config.R).
 export R8_TARGET_DIR := env("R8_IO_TARGET_DIR", parent_directory(justfile_directory()) / "target" / "r-io")
 cargo_config := "--config 'patch.crates-io.rtemis-r8.path=\"" + R8_CRATES_PATH / "rtemis-r8" + "\"' --config 'patch.crates-io.rtemis-r8-io.path=\"" + R8_CRATES_PATH / "rtemis-r8-io" + "\"'"
+# The toolchain of `rust-check`: the channel of ../rust/rust-toolchain.toml.
+lint_toolchain := `sed -n 's/^channel = "\(.*\)"$/\1/p' ../rust/rust-toolchain.toml`
 
 # List available recipes
 default:
@@ -155,11 +157,11 @@ revdep:
     {{ rscript }} -e "revdepcheck::revdep_check(num_workers = 6)"
     @just _msg "Done"
 
-# Run the Rust tests, clippy, and rustfmt check of the binding crate
+# Run the Rust tests, clippy, and rustfmt check of the binding crate with the toolchain of ../rust/rust-toolchain.toml
 rust-check: _prune
     @just _msg "─── Checking Rust code of {{ pkg }}... ───"
     # The patch rewrites the lock's entries of the crates.
-    cd src/rust && export CARGO_TARGET_DIR="$R8_TARGET_DIR" && cp Cargo.lock Cargo.lock.saved && (cargo fmt --check && cargo clippy --all-targets {{ cargo_config }} -- -D warnings && cargo test {{ cargo_config }}); status=$?; cp Cargo.lock.saved Cargo.lock; rm -f Cargo.lock.saved; exit $status
+    cd src/rust && export CARGO_TARGET_DIR="$R8_TARGET_DIR" RUSTUP_TOOLCHAIN="{{ lint_toolchain }}" && cp Cargo.lock Cargo.lock.saved && (cargo fmt --check && cargo clippy --all-targets {{ cargo_config }} -- -D warnings && cargo test {{ cargo_config }}); status=$?; cp Cargo.lock.saved Cargo.lock; rm -f Cargo.lock.saved; exit $status
     @just _msg "Done"
 
 # Lock the crates.io releases of rtemis-r8 and rtemis-r8-io that Cargo.toml requires, vendor them, and check the package against them

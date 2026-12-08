@@ -61,6 +61,8 @@ pub enum Builtin {
     Text(&'static str),
     /// R8's theme, which R holds as `NULL` and `r8theme()` writes.
     Theme,
+    /// A count, such as `100000`.
+    Count(u64),
 }
 
 /// The calls that read a setting.
@@ -102,18 +104,23 @@ pub struct Setting {
     pub value_notes: &'static [(&'static str, &'static str)],
 }
 
+/// The built-in value of the setting `pivot_max_columns`: the new columns
+/// that a pivot gives at most.
+pub const PIVOT_MAX_COLUMNS: u64 = 100_000;
+
 /// The keys of R8's settings, in the order of [`SETTINGS`].
-pub const KEYS: [&str; 6] = [
+pub const KEYS: [&str; 7] = [
     "n_threads",
     "table_style",
     "html_style",
     "theme",
     "output_type",
     "string_writes",
+    "pivot_max_columns",
 ];
 
 /// R8's settings, in the order of [`KEYS`].
-pub static SETTINGS: [Setting; 6] = [
+pub static SETTINGS: [Setting; 7] = [
     Setting {
         key: "n_threads",
         reads: Reads::Argument,
@@ -195,6 +202,16 @@ pub static SETTINGS: [Setting; 6] = [
             "\"direct\"",
             "Direct stores leave the reference counts of the strings below their references, which `SET_STRING_ELT()` keeps. R8 stores strings directly on R 4.6 and earlier, the versions on which it checked the stores, and through `SET_STRING_ELT()` on a newer R. The startup message of `library(R8)` states the setting where it is `\"direct\"` at attach, and no call signals it.",
         )],
+    },
+    Setting {
+        key: "pivot_max_columns",
+        reads: Reads::Calls("that pivots a table"),
+        argument: Some("count"),
+        description: "The new columns that a pivot gives at most; a pivot that gives more is refused, naming the names column.",
+        builtin: Some(Builtin::Count(PIVOT_MAX_COLUMNS)),
+        last: ("the built-in limit", "100,000"),
+        r_sources: &[Source::Option("r8.pivot_max_columns"), Source::Builtin],
+        value_notes: &[],
     },
 ];
 

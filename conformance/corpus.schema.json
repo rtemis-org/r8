@@ -116,6 +116,7 @@
             "filter",
             "join",
             "unpivot",
+            "pivot",
             "check",
             "call",
             "calc",
@@ -1234,6 +1235,307 @@
                     "refused": {
                       "type": "string",
                       "pattern": "^unpivot_[a-z_]+$"
+                    }
+                  }
+                }
+              ]
+            }
+          }
+        },
+        {
+          "required": [
+            "type",
+            "options"
+          ],
+          "properties": {
+            "op": {
+              "const": "pivot"
+            },
+            "input": {
+              "type": "object"
+            },
+            "options": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "names_from"
+              ],
+              "properties": {
+                "names_from": {
+                  "type": "string"
+                },
+                "values_from": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "aggregates": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "required": [
+                      "name",
+                      "expr"
+                    ],
+                    "additionalProperties": false,
+                    "properties": {
+                      "name": {
+                        "type": "string"
+                      },
+                      "expr": {},
+                      "type": {
+                        "type": "object"
+                      }
+                    }
+                  }
+                },
+                "by": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "fill": {
+                  "description": "The value of the cells that no row gives, as the document writes a cell."
+                },
+                "separator": {
+                  "type": "string"
+                },
+                "max_columns": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              }
+            },
+            "expect": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "required": [
+                    "columns"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "columns": {
+                      "type": "object",
+                      "additionalProperties": {
+                        "type": "array"
+                      }
+                    },
+                    "names": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      },
+                      "description": "The names, the labels of the names column's values, in order."
+                    },
+                    "types": {
+                      "description": "The type that each column of the result stores, as R8 writes it, or null for the default of its kind.",
+                      "type": "object",
+                      "additionalProperties": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      }
+                    },
+                    "optional": {
+                      "description": "Each new column whose type is the optional form of its source's, with its value column or entry, in order.",
+                      "type": "array",
+                      "items": {
+                        "type": "array",
+                        "prefixItems": [
+                          {
+                            "type": "string"
+                          },
+                          {
+                            "type": "string"
+                          }
+                        ],
+                        "minItems": 2,
+                        "maxItems": 2
+                      }
+                    },
+                    "by_default": {
+                      "description": "The id columns that a call without `by` takes, or null for a call that gives `by`.",
+                      "type": [
+                        "array",
+                        "null"
+                      ],
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "rules": {
+                      "description": "The number of rules of the table that the result keeps, and each rule that it leaves: its position among the rules, from 1, and the columns that it reads and the result lacks.",
+                      "type": "object",
+                      "required": [
+                        "kept",
+                        "dropped"
+                      ],
+                      "additionalProperties": false,
+                      "properties": {
+                        "kept": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "dropped": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "required": [
+                              "position",
+                              "columns"
+                            ],
+                            "additionalProperties": false,
+                            "properties": {
+                              "position": {
+                                "type": "integer",
+                                "minimum": 1
+                              },
+                              "columns": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    },
+                    "dry_run": {
+                      "description": "The description of the result that the dry run of the call gives: the rows before and after; each column of `x`, kept, the names column, spread, read, or dropped, then the new columns, added, each with its types before and after as R8 writes them; the names; the cells of the result's rows and names and those that no row gives; whether the id columns were taken by default; and each rule of `x`, by its position from 1 and its ID, with whether the result keeps it.",
+                      "type": "object",
+                      "required": [
+                        "rows",
+                        "rows_after",
+                        "columns",
+                        "names",
+                        "cells",
+                        "cells_absent",
+                        "by_default",
+                        "rules"
+                      ],
+                      "additionalProperties": false,
+                      "properties": {
+                        "rows": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "rows_after": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "columns": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "required": [
+                              "column",
+                              "to",
+                              "change",
+                              "type",
+                              "type_to"
+                            ],
+                            "additionalProperties": false,
+                            "properties": {
+                              "column": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "to": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "change": {
+                                "enum": [
+                                  "kept",
+                                  "names",
+                                  "spread",
+                                  "read",
+                                  "dropped",
+                                  "added"
+                                ]
+                              },
+                              "type": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "type_to": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              }
+                            }
+                          }
+                        },
+                        "names": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "cells": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "cells_absent": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "by_default": {
+                          "type": "boolean"
+                        },
+                        "rules": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "required": [
+                              "position",
+                              "id",
+                              "kept"
+                            ],
+                            "additionalProperties": false,
+                            "properties": {
+                              "position": {
+                                "type": "integer",
+                                "minimum": 1
+                              },
+                              "id": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "kept": {
+                                "type": "boolean"
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "type": "object",
+                  "required": [
+                    "refused"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "refused": {
+                      "type": "string",
+                      "pattern": "^pivot_[a-z_]+$"
                     }
                   }
                 }

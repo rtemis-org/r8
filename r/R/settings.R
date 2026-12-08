@@ -16,8 +16,9 @@
 #' A function of R8 whose argument `n_threads`, `table_style`, `html_style`,
 #' `theme`, or `output_type` is `NULL`, as where the call omits it, takes the
 #' value of the setting of that name at that call. A function that writes the
-#' strings of a new character vector takes the setting `string_writes`, which
-#' the session alone sets: no function takes it as an argument. R8 reads each
+#' strings of a new character vector takes the setting `string_writes`, and
+#' [r8pivot()] the setting `pivot_max_columns`, which the session alone sets:
+#' no function takes them as arguments. R8 reads each
 #' setting from its sources in order, and the first source that holds a value
 #' gives it:
 #'
@@ -45,8 +46,11 @@
 #'   `"direct"`, stores of their pointers into the vector's array: the option
 #'   `r8.string_writes`; the environment variable `R8_STRING_WRITES`; then
 #'   `"api"`. [r8filter()], [r8sort()], [r8join()], `[`, `rbind()`,
-#'   [r8unpivot()], and [r8to_data_frame()] with `copy = TRUE` read it where
-#'   they write a column of texts.
+#'   [r8unpivot()], [r8pivot()], and [r8to_data_frame()] with `copy = TRUE`
+#'   read it where they write a column of texts.
+#' - `pivot_max_columns`, the new columns that a pivot gives at most; a pivot
+#'   that gives more is refused, naming the names column: the option
+#'   `r8.pivot_max_columns`; then 100,000.
 #'
 #' Direct stores take the strings that the input columns hold into the vectors
 #' that the call allocates; a column whose source is an ALTREP vector, such as
@@ -78,13 +82,15 @@
 #'   every parameter after it is passed by its full name; an entry here is
 #'   refused, naming the parameter to use.
 #' @param key Optional character: The key of a setting, `"n_threads"`,
-#'   `"table_style"`, `"html_style"`, `"theme"`, `"output_type"`, or
-#'   `"string_writes"`; `NULL` for the table of every setting.
+#'   `"table_style"`, `"html_style"`, `"theme"`, `"output_type"`,
+#'   `"string_writes"`, or `"pivot_max_columns"`; `NULL` for the table of every
+#'   setting.
 #' @param verbosity Integer [0, Inf): 0 writes no message, and 1 the message of
 #'   the value of `key` and its sources.
 #'
-#' @return With `key`, the setting's value: an integer for `n_threads`, an
-#'   `r8_theme` object for `theme`, and a string for the others. Without, a
+#' @return With `key`, the setting's value: an integer for `n_threads` and
+#'   `pivot_max_columns`, an `r8_theme` object for `theme`, and a string for
+#'   the others. Without, a
 #'   value of the table type `R8::Settings`, one row for each setting: `key`;
 #'   `type`, the notation of the declared type of its value; `value`, the value
 #'   as the message writes it; `source`, the source of the value; and `rule`,

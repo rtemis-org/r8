@@ -9,7 +9,7 @@ license.workspace = true
 authors.workspace = true
 repository.workspace = true
 
-[dependencies]
+[dev-dependencies]
 rtemis-r8 = { path = "../rtemis-r8" }
 
 [build-dependencies]

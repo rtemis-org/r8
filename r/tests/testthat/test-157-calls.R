@@ -95,6 +95,7 @@ test_that("each exported function's refusal names its function and the user's ca
     r8method = quote(r8method(1)),
     r8next_impl = quote(r8next_impl(1)),
     r8partial_cmp = quote(r8partial_cmp(1, 2)),
+    r8pivot = quote(r8pivot(1, "a", values_from = "b")),
     r8dry_run = quote(r8dry_run(1)),
     r8read = quote(r8read(1)),
     r8read_rds = quote(r8read_rds(1)),

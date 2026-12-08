@@ -1507,6 +1507,10 @@ pub enum Operation {
     SubsetOfTable,
     /// `merge()` of a table.
     MergeOfTable,
+    /// `stack()` of a table.
+    StackOfTable,
+    /// `unstack()` of a table.
+    UnstackOfTable,
     /// The replacement of a table's cells by an index.
     CellsSetOfTable,
     /// A write (`$<-`, `[[<-`, `[<-`) of a column that the table lacks.
@@ -1549,6 +1553,8 @@ impl Condition for OperationRefused {
             Operation::SortOfTable => "sort_of_table",
             Operation::SubsetOfTable => "subset_of_table",
             Operation::MergeOfTable => "merge_of_table",
+            Operation::StackOfTable => "stack_of_table",
+            Operation::UnstackOfTable => "unstack_of_table",
             Operation::CellsSetOfTable => "cells_set_of_table",
             Operation::ColumnAddedByWrite => "column_added_by_write",
             Operation::ColumnRemovedByWrite => "column_removed_by_write",
@@ -1585,6 +1591,13 @@ impl Condition for OperationRefused {
             }
             Operation::MergeOfTable => {
                 "A table joins another by the values of key columns through r8join().".to_string()
+            }
+            Operation::StackOfTable => {
+                "A table stacks columns into one column through r8unpivot().".to_string()
+            }
+            Operation::UnstackOfTable => {
+                "A table spreads the values of a column across new columns through r8pivot()."
+                    .to_string()
             }
             Operation::CellsSetOfTable => "A table replaces its cells by column.".to_string(),
             Operation::ColumnAddedByWrite => format!(
@@ -1687,6 +1700,24 @@ impl Condition for OperationRefused {
                 ),
                 "joins the rows of `y` to those of `x` whose keys are equal",
             ),
+            Operation::StackOfTable => one(
+                call(
+                    "R8::unpivot",
+                    &[("x", x()), ("columns", hole("the stacked columns"))],
+                ),
+                "stacks the columns beside a column of their names",
+            ),
+            Operation::UnstackOfTable => one(
+                call(
+                    "R8::pivot",
+                    &[
+                        ("x", x()),
+                        ("names_from", hole("the names column")),
+                        ("values_from", hole("the value columns")),
+                    ],
+                ),
+                "gives one column for each name",
+            ),
             Operation::CellsSetOfTable => vec![Suggestion::words(
                 "replace a column with its cells changed, such as x$a <- replace(x$a, i, value)",
             )],
@@ -1748,7 +1779,8 @@ impl Condition for OperationRefused {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CalledAt {
     /// A typed function of a computed column, in a group where the call has
-    /// groups.
+    /// groups, or over no rows: the aggregate that the cells of a pivot
+    /// without a row take.
     Column {
         /// The column.
         column: String,
@@ -1756,6 +1788,8 @@ pub enum CalledAt {
         function: String,
         /// The group's keys, as the host writes them, such as `sex = "M"`.
         group: Option<String>,
+        /// Whether the call is over no rows.
+        no_rows: bool,
     },
     /// The function of an item of a map.
     Item {
@@ -1805,13 +1839,15 @@ impl Condition for Called {
                 column,
                 function,
                 group,
+                no_rows,
             } => format!(
                 "{} calls `{function}()`{}, which failed.",
                 s.name(column),
-                group
-                    .as_deref()
-                    .map(|g| format!(" in the group {g}"))
-                    .unwrap_or_default()
+                match (no_rows, group.as_deref()) {
+                    (true, _) => " over no rows".to_string(),
+                    (false, Some(g)) => format!(" in the group {g}"),
+                    (false, None) => String::new(),
+                }
             ),
             CalledAt::Item {
                 function,
@@ -1830,11 +1866,15 @@ impl Condition for Called {
             ),
         }
     }
-    fn suggestions(&self, _s: &dyn Syntax) -> Vec<Suggestion> {
+    fn suggestions(&self, s: &dyn Syntax) -> Vec<Suggestion> {
         match self.at {
             CalledAt::ProgressHook => vec![Suggestion::words(
                 "remove the hook with options(r8.progress = NULL)",
             )],
+            CalledAt::Column { no_rows: true, .. } => vec![Suggestion::words(format!(
+                "{} gives the cells that no row gives a value in place of the call over no rows",
+                s.name("fill")
+            ))],
             _ => Vec::new(),
         }
     }
@@ -1884,6 +1924,7 @@ mod tests {
                     column: "sbp".into(),
                     function: "demo::trimmed_mean".into(),
                     group: Some("sex = \"M\"".into()),
+                    no_rows: false,
                 },
             },
             &Neutral,
@@ -1893,6 +1934,23 @@ mod tests {
             "`sbp` calls `demo::trimmed_mean()` in the group sex = \"M\", which failed."
         );
         assert_eq!(d.kind, crate::diagnostic::Kind::Called);
+        // The aggregate of no rows of a pivot, which `fill` replaces.
+        let d = Diagnostic::condition(
+            &Called {
+                at: CalledAt::Column {
+                    column: "s".into(),
+                    function: "demo::spread".into(),
+                    group: None,
+                    no_rows: true,
+                },
+            },
+            &Neutral,
+        );
+        assert_eq!(
+            d.headline,
+            "`s` calls `demo::spread()` over no rows, which failed."
+        );
+        assert_eq!(d.suggestions.len(), 1);
     }
 
     #[test]

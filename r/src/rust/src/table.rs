@@ -5,6 +5,7 @@
 
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
+use std::hint::select_unpredictable;
 
 use crate::checks::{check_access, check_table_access, validate_field_access};
 use extendr_api::SEXP;
@@ -52,6 +53,7 @@ use crate::rview::{
 
 mod changes;
 mod join;
+mod pivot;
 mod reshape;
 
 pub(crate) use reshape::UNPIVOT;
@@ -1457,15 +1459,21 @@ impl Numbers {
         }
     }
 
-    /// [`Numbers::gather`], with R's missing element at the position
-    /// [`NONE`](rtemis_r8::table::join::NONE).
+    /// [`Numbers::gather`], with the element of `none` at the position
+    /// [`NONE`](rtemis_r8::table::join::NONE). Each element is a select of
+    /// the element read at the position, or at 0 for `NONE`, and the element
+    /// of `none`, through [`select_unpredictable`]: where the rows that match
+    /// none fall at random, as in a join of which half of the rows match, a
+    /// branch mispredicts on half of them, and LLVM compiles a plain `if` of
+    /// this loop to a branch.
     ///
     /// # Safety
     ///
-    /// As [`Numbers::gather`], for every position other than `NONE`.
-    unsafe fn gather_filled(self, at: &[u32]) {
+    /// As [`Numbers::gather`], for every position other than `NONE`; the
+    /// column holds one element at least.
+    unsafe fn gather_filled(self, at: &[u32], none: Absent) {
         use rtemis_r8::table::join::NONE;
-        let na = f64::from_bits(rtemis_r8::abi::NA_DOUBLE_BITS);
+        let (na, na_int) = (none.double, none.integer);
         unsafe {
             for (b, part) in at.chunks(WALK).enumerate() {
                 tick_block();
@@ -1473,22 +1481,88 @@ impl Numbers {
                 match self {
                     Numbers::Doubles(from, to) => {
                         for (i, &k) in part.iter().enumerate() {
-                            *to.add(lo + i) = if k == NONE { na } else { *from.add(k as usize) };
+                            let none = k == NONE;
+                            let v = *from.add(select_unpredictable(none, 0, k as usize));
+                            *to.add(lo + i) = select_unpredictable(none, na, v);
                         }
                     }
                     Numbers::Integers(from, to) => {
                         for (i, &k) in part.iter().enumerate() {
-                            *to.add(lo + i) = if k == NONE {
-                                i32::MIN
-                            } else {
-                                *from.add(k as usize)
-                            };
+                            let none = k == NONE;
+                            let v = *from.add(select_unpredictable(none, 0, k as usize));
+                            *to.add(lo + i) = select_unpredictable(none, na_int, v);
                         }
                     }
                 }
             }
         }
     }
+}
+
+/// The element that a position [`NONE`](rtemis_r8::table::join::NONE) of a
+/// gathered column takes, in each storage of numbers and of texts: R's
+/// missing element ([`Absent::missing`]), or the one element of a vector
+/// ([`Absent::of`]).
+#[derive(Clone, Copy)]
+pub(crate) struct Absent {
+    double: f64,
+    integer: i32,
+    string: Str,
+}
+
+impl Absent {
+    /// R's missing element.
+    pub(crate) fn missing() -> Absent {
+        Absent {
+            double: f64::from_bits(rtemis_r8::abi::NA_DOUBLE_BITS),
+            integer: i32::MIN,
+            string: crate::strings::na(),
+        }
+    }
+
+    /// The first element of `x`, a vector of numbers or of texts of one
+    /// element at least, in its storage, and R's missing element in the
+    /// others.
+    pub(crate) fn of(x: SEXP) -> Absent {
+        let mut a = Absent::missing();
+        if xlen(x) == 0 {
+            return a;
+        }
+        unsafe {
+            match sexptype(x) {
+                SEXPTYPE::REALSXP => a.double = REAL_ELT(x, 0),
+                SEXPTYPE::INTSXP => a.integer = INTEGER_ELT(x, 0),
+                SEXPTYPE::LGLSXP => a.integer = LOGICAL_ELT(x, 0),
+                SEXPTYPE::STRSXP => a.string = Str(STRING_ELT(x, 0)),
+                _ => {}
+            }
+        }
+        a
+    }
+}
+
+/// Writes the element of `none` at each of the `m` elements of `v`, a new
+/// vector of type `t`; `false`, writing nothing, for a type of no such element
+/// here.
+///
+/// # Safety
+///
+/// `v` is a new vector of type `t` and length `m`.
+unsafe fn fill_missing(v: SEXP, t: SEXPTYPE, m: usize, none: Absent) -> bool {
+    unsafe {
+        match t {
+            SEXPTYPE::REALSXP => std::slice::from_raw_parts_mut(REAL(v), m).fill(none.double),
+            SEXPTYPE::INTSXP => std::slice::from_raw_parts_mut(INTEGER(v), m).fill(none.integer),
+            SEXPTYPE::LGLSXP => std::slice::from_raw_parts_mut(LOGICAL(v), m).fill(none.integer),
+            SEXPTYPE::STRSXP => {
+                for i in 0..m {
+                    SET_STRING_ELT(v, i as R_xlen_t, none.string.0);
+                }
+            }
+            _ => return false,
+        }
+    }
+    true
 }
 
 /// The runs of consecutive positions at least this long are read from an ALTREP
@@ -1537,15 +1611,15 @@ unsafe fn copy_region(x: SEXP, v: SEXP, t: SEXPTYPE, start: R_xlen_t, len: usize
 /// hold as an array, written into `v`: each run of at least [`REGION_RUN`]
 /// consecutive positions through one call of `*_GET_REGION()`, which the
 /// vector's class answers without materializing it (a compact sequence computes
-/// its elements), and the other positions element by element.
+/// its elements), and the other positions element by element; a position
+/// [`NONE`](rtemis_r8::table::join::NONE) takes the element of `none`.
 ///
 /// # Safety
 ///
 /// On R's main thread; `v` has one element of type `t` for each position, and
 /// every position lies within `x`.
-unsafe fn gather_regions(x: SEXP, v: SEXP, t: SEXPTYPE, at: &[u32]) {
+unsafe fn gather_regions(x: SEXP, v: SEXP, t: SEXPTYPE, at: &[u32], none: Absent) {
     use rtemis_r8::table::join::NONE;
-    let na = f64::from_bits(rtemis_r8::abi::NA_DOUBLE_BITS);
     let mut i = 0usize;
     let mut since_tick = 0usize;
     while i < at.len() {
@@ -1559,12 +1633,11 @@ unsafe fn gather_regions(x: SEXP, v: SEXP, t: SEXPTYPE, at: &[u32]) {
                 copy_region(x, v, t, start, len, i);
             } else {
                 for (k, &p) in at.iter().enumerate().take(j).skip(i) {
-                    // A missing position is R's missing element.
                     if p == NONE {
                         match t {
-                            SEXPTYPE::REALSXP => *REAL(v).add(k) = na,
-                            SEXPTYPE::INTSXP => *INTEGER(v).add(k) = i32::MIN,
-                            _ => *LOGICAL(v).add(k) = i32::MIN,
+                            SEXPTYPE::REALSXP => *REAL(v).add(k) = none.double,
+                            SEXPTYPE::INTSXP => *INTEGER(v).add(k) = none.integer,
+                            _ => *LOGICAL(v).add(k) = none.integer,
                         }
                         continue;
                     }
@@ -1644,16 +1717,57 @@ fn gather(columns: &[SEXP], at: &[u32], writes: StringWrites) -> Robj {
 /// where `filled`, whose element is R's missing element of each vector: the
 /// rows of a join that a table fills. spec: R8/joins#the-result
 fn gather_at(columns: &[SEXP], at: &[u32], filled: bool, writes: StringWrites) -> Robj {
+    let takes: Vec<Take<'_>> = columns
+        .iter()
+        .map(|&from| Take {
+            from,
+            at,
+            filled,
+            none: Absent::missing(),
+        })
+        .collect();
+    gather_takes(&takes, writes)
+}
+
+/// A column to gather: the vector `from`, the positions `at` within it, which
+/// hold [`NONE`](rtemis_r8::table::join::NONE) only where `filled`, and the
+/// element `none` that a position `NONE` takes.
+pub(crate) struct Take<'a> {
+    pub(crate) from: SEXP,
+    pub(crate) at: &'a [u32],
+    pub(crate) filled: bool,
+    pub(crate) none: Absent,
+}
+
+/// A list of the elements of each column of `takes`, at its positions, with
+/// the attributes of its vector. Every new vector is allocated first; the
+/// columns of numbers that R holds as arrays are then gathered by the call's
+/// threads, when they are many, while R's thread copies the character vectors
+/// in the form `writes` (`crate::strings`). The columns of a join share one
+/// set of positions; the new columns of a pivot each take the positions of
+/// their name. spec: R8/joins#the-result, R8/reshape#the-wide-form
+pub(crate) fn gather_takes(takes: &[Take<'_>], writes: StringWrites) -> Robj {
     use rtemis_r8::table::join::NONE;
-    let m = at.len();
-    let mut out = NewColumns::with_capacity(columns.len());
-    let mut numbers: Vec<Numbers> = Vec::new();
-    // Character vectors held in memory: their strings, and the new vectors.
-    let mut texts: Vec<(&[Str], SEXP)> = Vec::new();
-    for &x in columns {
+    let mut out = NewColumns::with_capacity(takes.len());
+    // The columns of numbers held as arrays: their cells, positions, and
+    // elements of `NONE`, which the call's threads read.
+    let mut numbers: Vec<(Numbers, &[u32], bool, Absent)> = Vec::new();
+    // Character vectors held in memory: their strings, the new vectors, and
+    // their columns.
+    let mut texts: Vec<(&[Str], SEXP, &Take<'_>)> = Vec::new();
+    let mut cells = 0usize;
+    for take in takes {
+        let (x, at) = (take.from, take.at);
+        let m = at.len();
         let t = sexptype(x);
         unsafe {
             let v = out.alloc(t, m);
+            // A column of no rows, of a table that a join fills, gives the
+            // element of `none` at every position, each of which is `NONE`.
+            if take.filled && crate::rview::xlen(x) == 0 && fill_missing(v, t, m, take.none) {
+                SHALLOW_DUPLICATE_ATTRIB(v, x);
+                continue;
+            }
             let p = if t == SEXPTYPE::STRSXP {
                 std::ptr::null()
             } else {
@@ -1661,21 +1775,39 @@ fn gather_at(columns: &[SEXP], at: &[u32], filled: bool, writes: StringWrites) -
             };
             match t {
                 SEXPTYPE::REALSXP if !p.is_null() => {
-                    numbers.push(Numbers::Doubles(p.cast(), REAL(v)));
+                    numbers.push((
+                        Numbers::Doubles(p.cast(), REAL(v)),
+                        at,
+                        take.filled,
+                        take.none,
+                    ));
+                    cells += m;
                 }
                 SEXPTYPE::INTSXP if !p.is_null() => {
-                    numbers.push(Numbers::Integers(p.cast(), INTEGER(v)));
+                    numbers.push((
+                        Numbers::Integers(p.cast(), INTEGER(v)),
+                        at,
+                        take.filled,
+                        take.none,
+                    ));
+                    cells += m;
                 }
                 SEXPTYPE::LGLSXP if !p.is_null() => {
-                    numbers.push(Numbers::Integers(p.cast(), LOGICAL(v)));
+                    numbers.push((
+                        Numbers::Integers(p.cast(), LOGICAL(v)),
+                        at,
+                        take.filled,
+                        take.none,
+                    ));
+                    cells += m;
                 }
                 // An ALTREP character vector, whose array would materialize, is
                 // read element by element below.
                 SEXPTYPE::STRSXP if extendr_ffi::ALTREP(x) == 0 => {
-                    texts.push((crate::strings::held(x).unwrap_or_default(), v));
+                    texts.push((crate::strings::held(x).unwrap_or_default(), v, take));
                 }
                 SEXPTYPE::REALSXP | SEXPTYPE::INTSXP | SEXPTYPE::LGLSXP => {
-                    gather_regions(x, v, t, at);
+                    gather_regions(x, v, t, at, take.none);
                 }
                 _ => {
                     if m > 0 {
@@ -1686,7 +1818,7 @@ fn gather_at(columns: &[SEXP], at: &[u32], filled: bool, writes: StringWrites) -
                         for (j, &k) in chunk.iter().enumerate() {
                             let i = (c * 1024 + j) as R_xlen_t;
                             let e = if k == NONE {
-                                extendr_ffi::R_NaString
+                                take.none.string.0
                             } else {
                                 STRING_ELT(x, k as R_xlen_t)
                             };
@@ -1698,31 +1830,36 @@ fn gather_at(columns: &[SEXP], at: &[u32], filled: bool, writes: StringWrites) -
             SHALLOW_DUPLICATE_ATTRIB(v, x);
         }
     }
-    let gather_numbers = |ns: &[Numbers]| {
-        ns.iter().for_each(|n| unsafe {
+    let gather_numbers = |ns: &[(Numbers, &[u32], bool, Absent)]| {
+        ns.iter().for_each(|&(n, at, filled, none)| unsafe {
             if filled {
-                n.gather_filled(at)
+                n.gather_filled(at, none)
             } else {
                 n.gather(at)
             }
         })
     };
-    let na = crate::strings::na();
     // A call counts and notes the columns of texts where it writes a string.
     let copy_texts = || {
-        if m == 0 {
-            return;
-        }
-        for &(from, v) in &texts {
+        for &(from, v, take) in &texts {
+            let (at, na) = (take.at, take.none.string);
+            if at.is_empty() {
+                continue;
+            }
             crate::strings::count(writes);
             if writes == StringWrites::Direct {
                 // SAFETY: `v` is a new vector of this call, and every string
-                // stored an element of an input column, or `NA_STRING`.
+                // stored an element of an input column, `NA_STRING`, or the
+                // element of an argument.
                 let to = unsafe { crate::strings::stores(v) };
                 for (chunk, part) in at.chunks(WALK).zip(to.chunks_mut(WALK)) {
                     tick_block();
+                    // A select, as in `Numbers::gather_filled()`; `from`
+                    // holds one string at least.
                     for (o, &k) in part.iter_mut().zip(chunk) {
-                        *o = if k == NONE { na } else { from[k as usize] };
+                        let none = k == NONE;
+                        let e = from[select_unpredictable(none, 0, k as usize)];
+                        *o = select_unpredictable(none, na, e);
                     }
                 }
                 continue;
@@ -1738,7 +1875,7 @@ fn gather_at(columns: &[SEXP], at: &[u32], filled: bool, writes: StringWrites) -
     };
     beside_r(
         &numbers,
-        numbers.len() * m,
+        cells,
         !texts.is_empty(),
         gather_numbers,
         copy_texts,
@@ -4399,35 +4536,9 @@ fn r8_table_calc(
         if host.has_jumped() {
             return Ok(().into());
         }
-        if let Some(hook) = host.hook_failed.borrow_mut().take() {
-            let mut r: Robj = list!(message = "the progress hook failed", hook = hook).into();
-            let _ = r.set_class(["r8_refused"]);
-            return Ok(with_plan(r));
-        }
-        let out = match out {
+        let out = match calc_settled(&host, out, names, summary, false) {
             Ok(o) => o,
-            Err(rtemis_r8::rules::calc::NotComputed::Call {
-                at,
-                function,
-                first_row,
-                message,
-                ..
-            }) => {
-                let failed = host.failed.borrow_mut().take().unwrap_or_else(|| ().into());
-                let mut r: Robj = list!(
-                    message = message,
-                    call = list!(
-                        function = function,
-                        column = names[at].clone(),
-                        first_row = first_row.map(|r| r as i32 + 1)
-                    ),
-                    failed = failed
-                )
-                .into();
-                let _ = r.set_class(["r8_refused"]);
-                return Ok(with_plan(r));
-            }
-            Err(e) => return Ok(with_plan(not_computed_refusal(e, names, summary))),
+            Err(refused) => return Ok(with_plan(refused)),
         };
         let columns: Vec<Robj> = out
             .columns
@@ -4491,6 +4602,55 @@ fn r8_table_calc(
             ],
         )))
     })
+}
+
+/// The outcome `out` of a computation over the columns `names` of a table,
+/// whose typed functions `host` called, or the refusal that R raises
+/// (`table_calc()`): of the progress hook, where it failed; of the call of a
+/// typed function that failed, with the call's function, column, and first
+/// row, from 1, whether `no_rows`, the computation over no rows, made the
+/// call, and `failed`, the condition that `host` holds; or of the
+/// expressions that compute no column (`not_computed_refusal()`), where
+/// `summary` computes one value for each group. The caller first checks for
+/// a held jump (`RFunctions::has_jumped()`).
+fn calc_settled<T>(
+    host: &crate::typed_calls::RFunctions<'_>,
+    out: std::result::Result<T, rtemis_r8::rules::calc::NotComputed>,
+    names: &[String],
+    summary: bool,
+    no_rows: bool,
+) -> std::result::Result<T, Robj> {
+    if let Some(hook) = host.hook_failed.borrow_mut().take() {
+        let mut r: Robj = list!(message = "the progress hook failed", hook = hook).into();
+        let _ = r.set_class(["r8_refused"]);
+        return Err(r);
+    }
+    match out {
+        Ok(o) => Ok(o),
+        Err(rtemis_r8::rules::calc::NotComputed::Call {
+            at,
+            function,
+            first_row,
+            message,
+            ..
+        }) => {
+            let failed = host.failed.borrow_mut().take().unwrap_or_else(|| ().into());
+            let mut r: Robj = list!(
+                message = message,
+                call = list!(
+                    function = function,
+                    column = names[at].clone(),
+                    first_row = first_row.map(|r| r as i32 + 1),
+                    no_rows = no_rows
+                ),
+                failed = failed
+            )
+            .into();
+            let _ = r.set_class(["r8_refused"]);
+            Err(r)
+        }
+        Err(e) => Err(not_computed_refusal(e, names, summary)),
+    }
 }
 
 /// The plan of a call over the columns of a table, as `r8_table_calc()` would
@@ -5176,6 +5336,7 @@ extendr_module! {
     mod table;
     use changes;
     use join;
+    use pivot;
     use reshape;
     fn r8_value_forms;
     fn r8_table_kinds;

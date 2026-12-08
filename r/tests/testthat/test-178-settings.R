@@ -29,7 +29,8 @@ no_sources <- list(
   r8.html_style = NULL,
   r8.theme = NULL,
   r8.output_type = NULL,
-  r8.string_writes = NULL
+  r8.string_writes = NULL,
+  r8.pivot_max_columns = NULL
 )
 quiet_session <- c(R8_OUTPUT_TYPE = "", NO_COLOR = "1", R8_STRING_WRITES = "")
 
@@ -268,7 +269,8 @@ test_that("r8setting() without a key is the table of every setting", {
       "html_style",
       "theme",
       "output_type",
-      "string_writes"
+      "string_writes",
+      "pivot_max_columns"
     )
   )
   expect_identical(
@@ -279,7 +281,8 @@ test_that("r8setting() without a key is the table of every setting", {
       "\"inline\"",
       "R8's theme",
       "\"plain\"",
-      "\"api\""
+      "\"api\"",
+      "100000"
     )
   )
   expect_identical(
@@ -290,7 +293,8 @@ test_that("r8setting() without a key is the table of every setting", {
       "the built-in style",
       "the built-in theme",
       "the session",
-      "the built-in form"
+      "the built-in form",
+      "the built-in limit"
     )
   )
   expect_identical(s$type[[2L]], "character {\"box\", \"grid\"}")

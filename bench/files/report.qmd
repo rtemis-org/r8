@@ -75,19 +75,23 @@ summary_of <- function(data) {
   }))
 }
 errors <- d[d$metric == "error", ]
-# One horizontal bar for each system but gzip, for an operation on a table.
-bars <- function(data, operation, title) {
-  of <- setdiff(names(SYSTEMS), "rds_gzip")
-  v <- vapply(of, function(s) m(data, s, operation), 0)
-  keep <- !is.na(v)
+# Horizontal bars of each system of `of` for each table of the run: the median
+# of `operation` and `metric`, times `scale` in the unit `xlab`.
+by_table <- function(operation, title, metric = "wall", of = names(SYSTEMS), scale = 1e3, xlab = "ms") {
+  series <- lapply(stats::setNames(of, unname(PLAIN[of])), function(s) {
+    vapply(DATA, function(x) m(x, s, operation, metric) * scale, 0)
+  })
+  series <- Filter(function(v) any(!is.na(v)), series)
+  palette <- stats::setNames(unname(colors[of]), unname(PLAIN[of]))
   draw_bar(
-    unname(PLAIN[of[keep]]), unname(v[keep]) * 1e3,
-    horizontal = TRUE, palette = unname(colors[of[keep]]),
-    title = title, xlab = "ms", height = 70 + 30 * sum(keep)
+    DATA, series,
+    horizontal = TRUE, palette = unname(palette[names(series)]),
+    title = title, xlab = xlab, height = 160 + 20 * length(DATA) * length(series)
   )
 }
+timed <- setdiff(names(SYSTEMS), "rds_gzip")
 cap <- list(
-  `fig-mixed` = paste0("The table `mixed`, of ", rows_text, " rows and ", columns_text, " columns of 8 kinds, written and read by each system but `saveRDS()` with gzip, whose times the tables above give. Median times in ms; lower is less time.")
+  `fig-files` = paste0("Each table of ", rows_text, " rows and ", columns_text, " columns: the median time of a write, of a read, and of a read of 30 columns by each system but `saveRDS()` with gzip, whose times the tables above give; the size of each file; and the most memory of R's heap during a read beyond its use at the read's start. Lower is less time or less memory.")
 )
 ratio <- function(a, b) sprintf("%.0f", b / a)
 ```
@@ -101,7 +105,7 @@ ratio <- function(a, b) sprintf("%.0f", b / a)
 
 This chapter measures R8's own file of a table, `.r8d`, written by `r8write()` and read by `r8read()`, beside R's `saveRDS()` and `readRDS()`, R8's `r8write_rds()` and `r8read_rds()`, and Parquet through R8.io's `r8write_table()` and `r8read_table()`: the time of a write, of a read, and of a read of 30 columns, and the size of each file. The measurements come from one run of the benchmark of files in the r8 repository, [`bench/files/`](https://github.com/rtemis-org/r8/tree/`r commit`/bench/files), of R8 `r meta$packages$R8` and R8.io `r meta$packages$R8.io`, built from that commit: `r meta$cpu`, `r meta$platform`; `r meta$r`, rustc `r meta$build$rustc`. The numbers describe that machine; `just bench-files` reproduces them on another.
 
-The tables below give, for each table of `r rows_text` rows and `r columns_text` columns and each system, the median time of a write, of a read of the whole file, and of a read of 30 columns; the size of the file; and the most memory of R's heap during a read beyond its use at the read's start. Lower is less time or less memory. @fig-mixed shows the times of the table of 8 kinds of columns.
+The tables below give, for each table of `r rows_text` rows and `r columns_text` columns and each system, the median time of a write, of a read of the whole file, and of a read of 30 columns; the size of the file; and the most memory of R's heap during a read beyond its use at the read's start. Lower is less time or less memory. @fig-files shows them by table.
 
 ```{r}
 #| echo: false
@@ -126,12 +130,14 @@ if (nrow(errors) > 0L) {
 
 ```{r}
 #| echo: false
-#| label: fig-mixed
-#| fig-cap: !expr cap[["fig-mixed"]]
+#| label: fig-files
+#| fig-cap: !expr cap[["fig-files"]]
 draw_panels(list(
-  bars("mixed", "write", "Write"),
-  bars("mixed", "read", "Read"),
-  bars("mixed", "read30", "Read of 30 columns")
+  by_table("write", "Write", of = timed),
+  by_table("read", "Read", of = timed),
+  by_table("read30", "Read of 30 columns", of = timed),
+  by_table("write", "Size of the file", metric = "size", scale = 1e-6, xlab = "MB"),
+  by_table("read", "R's heap during a read", metric = "r_heap_peak", scale = 1e-6, xlab = "MB")
 ), ncol = 1L)
 ```
 

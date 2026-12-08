@@ -12,7 +12,9 @@ permissions:
 env:
   CARGO_TERM_COLOR: always
 
-# The Cargo workspace is in rust/.
+# The Cargo workspace is in rust/; rust/rust-toolchain.toml selects its
+# toolchain, the components clippy and rustfmt, and the target
+# wasm32-unknown-emscripten.
 defaults:
   run:
     working-directory: rust
@@ -21,16 +23,22 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+# Each job runs on a pull request from a fork only: the push runs of a branch of
+# this repository check the commits of its pull request, which shows their
+# results.
 jobs:
   check:
     name: rustfmt, clippy, and tests
-    runs-on: ubuntu-latest
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v6
-      - uses: dtolnay/rust-toolchain@stable
+      - name: Install the toolchain of rust-toolchain.toml
+        run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
         with:
-          components: clippy, rustfmt
+          workspaces: rust
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
       - run: cargo doc --workspace --no-deps --all-features --locked
@@ -40,30 +48,39 @@ jobs:
 
   msrv:
     name: Tests with the minimum Rust version
-    runs-on: ubuntu-latest
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v6
       # The minimum version is `rust-version` of the workspace manifest.
       - name: Read the minimum Rust version
         id: msrv
-        run: echo "version=$(grep -oE '^rust-version = "[0-9.]+"' Cargo.toml | grep -oE '[0-9.]+')" >> "$GITHUB_OUTPUT"
+        run: echo "version=$(sed -n 's/^rust-version = "\(.*\)"$/\1/p' Cargo.toml)" >> "$GITHUB_OUTPUT"
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: ${{ steps.msrv.outputs.version }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust
+      # RUSTUP_TOOLCHAIN takes precedence over rust-toolchain.toml.
       - run: cargo test --workspace --all-features --locked
+        env:
+          RUSTUP_TOOLCHAIN: ${{ steps.msrv.outputs.version }}
 
   wasm32:
     name: rtemis-r8 for wasm32-unknown-emscripten
-    runs-on: ubuntu-latest
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v6
       # webR builds R packages for wasm32-unknown-emscripten, where usize and
       # isize have 32 bits; the job compiles and lints rtemis-r8 for that
       # target. webR's own build uses nightly Rust with -Z build-std.
-      - uses: dtolnay/rust-toolchain@stable
+      - name: Install the toolchain of rust-toolchain.toml
+        run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
         with:
-          targets: wasm32-unknown-emscripten
-          components: clippy
+          workspaces: rust
       - run: cargo clippy -p rtemis-r8 --all-features --target wasm32-unknown-emscripten --locked -- -D warnings

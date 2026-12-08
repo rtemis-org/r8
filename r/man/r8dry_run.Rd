@@ -9,7 +9,7 @@ r8dry_run(call)
 \arguments{
 \item{call}{Call: A call of \code{r8rename()}, \code{r8clean_names()}, \code{r8select()},
 \code{r8drop()}, \code{r8set()}, \code{r8map()}, \code{r8summarize()}, \code{r8filter()},
-\code{r8join()}, or \code{r8unpivot()}.}
+\code{r8join()}, \code{r8unpivot()}, or \code{r8pivot()}.}
 }
 \value{
 A value of \code{R8::Changes}: \code{call}, the call's text; \code{rows}, the table's
@@ -18,8 +18,10 @@ rows; \code{rows_after}, the result's rows, or \code{NULL}; \code{columns}, a ta
 second table of a join, missing for a column added; \code{column}, its name
 before; \code{to}, its name after; \code{change}, one of \code{"kept"}, \code{"renamed"},
 \code{"added"}, \code{"replaced"}, \code{"dropped"}, \code{"retyped"}, \code{"merged"}, a key of \code{y}
-whose cells the key of \code{x} takes, and \code{"stacked"}, a column of \code{x} whose
-cells the value column \code{to} holds; and \code{type} and \code{type_to}, its types
+whose cells the key of \code{x} takes, \code{"stacked"}, a column of \code{x} whose
+cells the value column \code{to} holds, and, for a pivot, \code{"names"}, the names
+column, \code{"spread"}, a value column, and \code{"read"}, a column that the
+aggregates read; and \code{type} and \code{type_to}, its types
 before and after, as \code{\link[=r8columns]{r8columns()}} writes them; a column added has no
 \code{column} and no \code{type}, and one dropped no \code{to} and no \code{type_to};
 \code{selections}, a table of one row for each \code{each()} of the call and each
@@ -40,10 +42,14 @@ that no row of \code{x} matches and that two or more match; \code{relationship_f
 the strictest \code{relationship} that the matches satisfy; \code{result_type}, the
 qualified name of the result's type; and \code{rules}, a table of \code{table},
 \code{position}, \code{id}, and \code{kept}, each rule of both tables with whether the
-result keeps it; and \code{unpivot}, a value of \code{R8::UnpivotChanges} for a call
+result keeps it; \code{unpivot}, a value of \code{R8::UnpivotChanges} for a call
 of \code{r8unpivot()}, \code{NULL} for another: \code{levels}, the levels of the names
 column, and \code{rules}, a table of \code{position}, \code{id}, and \code{kept}, each rule of
-\code{x} with whether the result keeps it.
+\code{x} with whether the result keeps it; and \code{pivot}, a value of
+\code{R8::PivotChanges} for a call of \code{r8pivot()}, \code{NULL} for another: \code{names},
+the names, in order; \code{cells}, the cells of the result's rows and names, and
+\code{cells_absent}, those that no row gives; \code{by_default}, whether the call took
+its id columns by default; and \code{rules}, as for an unpivot.
 }
 \description{
 \code{r8dry_run(call)} takes a call of a table function, unevaluated, runs its checks,
@@ -76,6 +82,13 @@ count the rows that \code{drop_missing} keeps. The rows after are exact, the
 columns are those of \code{x}, each kept or stacked into its value column, then the
 names column and the value columns, added, and \code{unpivot} holds the names
 column's levels and the rules. The dry run writes no message.
+
+For \code{\link[=r8pivot]{r8pivot()}}, the dry run reads the id columns and the names column and
+runs every check of the call: a call that the pivot refuses is refused with
+the same error. The rows after are exact, the columns are those of \code{x}, each
+kept as an id column, the names column, spread into new columns, read by the
+aggregates, or dropped, then the new columns, added, and \code{pivot} holds the
+names, the cells, and the rules. The dry run writes no message.
 }
 \examples{
 r <- Raven(`Age (years)` = c(40, 52), sex = c("f", "m"), sbp = c(120, 135))
@@ -87,5 +100,7 @@ patients <- Raven(patient_id = 1:3, age = c(40L, 52L, 61L))
 r8dry_run(r8join(visits, patients))
 bp <- Raven(id = 1:2, sbp_v1 = c(120, 135), sbp_v2 = c(118, NA))
 r8dry_run(r8unpivot(bp, c("sbp_v1", "sbp_v2"), drop_missing = TRUE))
+labs <- Raven(id = c(1L, 1L, 2L), test = c("a", "b", "a"), value = c(1, 2, 3))
+r8dry_run(r8pivot(labs, "test", values_from = "value", by = "id"))
 
 }

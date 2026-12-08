@@ -34,6 +34,7 @@ pub mod each;
 mod eval;
 mod exact;
 mod fault;
+mod kernel;
 pub mod key_cells;
 pub mod parallel;
 mod rows;
