@@ -46,6 +46,7 @@ pub use result::{JoinedTable, fills, optional, union};
 use crate::access::Access;
 use crate::ir::TableDef;
 use crate::metadata::ColumnKind;
+use crate::name_index::{Found, NameIndex, earlier};
 use crate::plan::trace::{Clock, Stamps};
 use crate::rules::Shown;
 use crate::rules::calc::{KeyError, NotComputed};
@@ -459,7 +460,11 @@ pub(super) struct Matched<'m, 'a, A: Access<'a>> {
 /// join that does not give `by`. A function of the names alone, which reads
 /// no cell. spec: R8/joins#the-default-of-by
 pub fn shared_names(x: &[String], y: &[String]) -> Vec<String> {
-    x.iter().filter(|n| y.contains(n)).cloned().collect()
+    let in_y = NameIndex::new(y.len());
+    x.iter()
+        .filter(|n| in_y.find(n, |j| &y[j]) != Found::Absent)
+        .cloned()
+        .collect()
 }
 
 /// The join of `call` by the keys `by` of `x`, `shared` where they are the
@@ -573,16 +578,8 @@ fn join_by<'a, A: Access<'a>, C: Clock, R>(
     }
     let rows = rows as usize;
     let table = result::joined_table(
-        &crate::table::input::Input {
-            def: x_def,
-            meta: &xs.meta,
-            names: &xs.names,
-        },
-        &crate::table::input::Input {
-            def: y_def,
-            meta: &ys.meta,
-            names: &ys.names,
-        },
+        &crate::table::input::Input::new(x_def, &xs.meta, &xs.names),
+        &crate::table::input::Input::new(y_def, &ys.meta, &ys.names),
         &columns,
         call,
         &given,
@@ -856,7 +853,8 @@ fn result_columns<'a, A: Access<'a>>(
     if call.how.filters() {
         return Ok(out);
     }
-    let held = |n: &str| xs.names.iter().any(|m| m == n);
+    let x_names = NameIndex::new(xs.names.len());
+    let held = |n: &str| x_names.find(n, |i| &xs.names[i]) != Found::Absent;
     let rest: Vec<(usize, &String)> = ys
         .names
         .iter()
@@ -886,8 +884,11 @@ fn result_columns<'a, A: Access<'a>>(
     }
     // A suffixed name that another column holds.
     let mut twice: Vec<String> = Vec::new();
-    for (i, c) in out.iter().enumerate() {
-        if out[..i].iter().any(|d| d.name == c.name) && !twice.contains(&c.name) {
+    let mut reported = vec![false; out.len()];
+    for (c, e) in out.iter().zip(earlier(out.len(), |i| &out[i].name)) {
+        if let Some(first) = e
+            && !std::mem::replace(&mut reported[first], true)
+        {
             twice.push(c.name.clone());
         }
     }

@@ -1907,6 +1907,26 @@ r8_plan_lines <- function(nodes, headline) .Call(wrap__r8_plan_lines, nodes, hea
 #' @noRd
 r8_text_hash <- function(text) .Call(wrap__r8_text_hash, text)
 
+#' What a call does to the columns of its table
+#'
+#' The columns of the table, those of the call's result, and what the call does
+#' to each column of the table and to each column that the result adds, as the
+#' core decides it (`rtemis_r8::table::changes::changes()`).
+#'
+#' @param names Character: The names of the columns of the table, in order.
+#' @param types Character: Their types, as `r8columns()` writes them.
+#' @param to Character: The names of the columns of the result, in order.
+#' @param from Character: The column of the table that each comes from, `NA` for
+#'   a new one.
+#' @param types_to Character: Their types, `NA` where unknown.
+#' @param replaced Logical: Whether the values of each are new.
+#' @return List: `table`, `column`, `to`, `change`, `type`, and `type_to`, each
+#'   with an element for each column of the table, in order, then for each
+#'   column that the result adds, as `R8::ChangedColumns` holds them.
+#' @keywords internal
+#' @noRd
+r8_table_changes <- function(names, types, to, from, types_to, replaced) .Call(wrap__r8_table_changes, names, types, to, from, types_to, replaced)
+
 #' The join of the table values `x` and `y` by the keys `by` of `x` and
 #' `by_y` of `y`: the rows of the kind `how`, checked against `relationship`
 #' and `must_match`, with `suffix_y` on the names of the columns of `y` that

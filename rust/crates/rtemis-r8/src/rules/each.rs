@@ -185,8 +185,8 @@ pub fn expand(
         expand_entry(at, entry, columns, by, naming, &mut out).map_err(|e| (at, e))?;
     }
     // Every name once, and no key's name.
-    let mut seen: Vec<(&str, usize)> = Vec::with_capacity(out.columns.len());
-    for c in &out.columns {
+    let earlier = crate::name_index::earlier(out.columns.len(), |i| &out.columns[i].name);
+    for (c, earlier) in out.columns.iter().zip(&earlier) {
         if by.contains(&c.name.as_str()) {
             let error = RuleError::new(
                 "calc_name_key",
@@ -202,7 +202,7 @@ pub fn expand(
             );
             return Err((c.entry, vec![error]));
         }
-        if let Some(&(_, first)) = seen.iter().find(|(n, _)| *n == c.name) {
+        if let Some(first) = earlier.map(|j| out.columns[j].entry) {
             let entry_text = |i: usize| format!("`{}`", super::text::text(entries[i].expr));
             let found = if first == c.entry {
                 format!("two columns of {}", entry_text(first))
@@ -229,7 +229,6 @@ pub fn expand(
             );
             return Err((c.entry, vec![error]));
         }
-        seen.push((&c.name, c.entry));
     }
     Ok(out)
 }

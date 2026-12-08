@@ -85,12 +85,7 @@ pub fn check_rules<'a, A: Access<'a>>(
 ) -> Result<(u64, Vec<Line>), Form> {
     let t = table.table::<ColumnDef>(&[], true)?;
     let meta = table.table_metadata::<ColumnDef>(&[], &t)?;
-    let held = Held::<A, ColumnDef> {
-        declared: &[],
-        table,
-        columns: &t.columns,
-        meta: &meta,
-    };
+    let held = Held::<A, ColumnDef>::new(&[], table, &t, &meta);
     let lines = rules
         .iter()
         .enumerate()

@@ -20,6 +20,9 @@
 # - "ylarge": `y` of 10 n rows, each key once.
 # - "text": "match100" with keys of texts of 8 characters, and a column of
 #   texts in `y`.
+# - "wide": "match100" with `cfg$columns` doubles in each table beside the
+#   key, `a1`, `a2`, ... in `x` and `c1`, `c2`, ... in `y`; the left join
+#   alone runs.
 #
 # A table of 10 rows joins one of 5, by the shape "match100".
 # `join_data(cfg)` gives the data `D`: the data frames `x` and `y`, the
@@ -57,8 +60,14 @@ join_data <- function(cfg, with_duckdb = FALSE) {
   } else if (shape == "sorted") {
     xk <- sort(xk)
   }
-  x <- data.frame(k = xk, a = stats::rnorm(n), b = sample.int(1000L, n, TRUE))
-  y <- data.frame(k = yk, c = stats::rnorm(length(yk)), e = sample.int(1000L, length(yk), TRUE))
+  if (shape == "wide") {
+    w <- cfg$columns
+    x <- data.frame(k = xk, stats::setNames(as.data.frame(matrix(stats::rnorm(n * w), n, w)), paste0("a", seq_len(w))))
+    y <- data.frame(k = yk, stats::setNames(as.data.frame(matrix(stats::rnorm(m * w), m, w)), paste0("c", seq_len(w))))
+  } else {
+    x <- data.frame(k = xk, a = stats::rnorm(n), b = sample.int(1000L, n, TRUE))
+    y <- data.frame(k = yk, c = stats::rnorm(length(yk)), e = sample.int(1000L, length(yk), TRUE))
+  }
   if (shape == "text") {
     x$k <- sprintf("p%07d", x$k)
     y$k <- sprintf("p%07d", y$k)
@@ -86,7 +95,7 @@ join_data <- function(cfg, with_duckdb = FALSE) {
 }
 
 join_scenarios <- function(cfg) {
-  list(
+  out <- list(
     scenario(
       "join_left",
       "join",
@@ -157,4 +166,5 @@ join_scenarios <- function(cfg) {
       )
     )
   )
+  if (identical(cfg$key, "wide")) out[1L] else out
 }

@@ -738,15 +738,14 @@ impl<'a> Access<'a> for HostJson<'a> {
 
     fn table<C: Column>(self, columns: &[C], open: bool) -> Read<Table<'a, Self>> {
         let t = self.j.table(columns, open)?;
-        Ok(Table {
-            rows: t.rows,
-            columns: t
-                .columns
+        Ok(Table::new(
+            t.rows,
+            t.columns
                 .into_iter()
                 .map(|(k, c)| (k, self.wrap(c)))
                 .collect(),
-            problems: t.problems,
-        })
+            t.problems,
+        ))
     }
 
     fn column_kind(self, name: &str, cells: Self) -> Read<ColumnKind> {
@@ -758,15 +757,15 @@ impl<'a> Access<'a> for HostJson<'a> {
         columns: &[C],
         table: &Table<'a, Self>,
     ) -> Read<Cow<'a, TableMetadata>> {
-        let t = Table {
-            rows: table.rows,
-            columns: table
+        let t = Table::new(
+            table.rows,
+            table
                 .columns
                 .iter()
                 .map(|(k, c)| (k.clone(), c.j))
                 .collect(),
-            problems: table.problems.clone(),
-        };
+            table.problems.clone(),
+        );
         self.j.table_metadata(columns, &t)
     }
 

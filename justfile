@@ -118,6 +118,10 @@ bench-publish docs="~/Docs/docs-rtemis/src/r/r8" commit=`git rev-parse --short H
 bench-tables *args:
     sh bench/tables/bench.sh {{ args }}
 
+# Time R8's table functions on tables of 1,000, 4,000, and 16,000 columns (bench/wide.R, about a minute) against an installed library, and fail where a call's time at 16,000 columns exceeds 6 times its time at 4,000: just bench-wide [library]
+bench-wide library="":
+    R_LIBS="{{ library }}" Rscript bench/wide.R
+
 # Run the benchmark of R8's data file (bench/files/) on a release build of the tree and print its tables; `just bench-files quick` runs the tier `quick`; with uncommitted changes, give label=<label> out=<directory>
 bench-files *args:
     sh bench/files/bench.sh {{ args }}

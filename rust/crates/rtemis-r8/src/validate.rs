@@ -14,6 +14,8 @@
 
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
+
+use crate::name_index::NameIndex;
 use std::sync::Arc;
 
 use regex::Regex;
@@ -2654,22 +2656,16 @@ impl<'l> Validator<'l, '_> {
             }
         };
         let n = t.rows;
-        // The columns by name, with their positions, for a table of more than a
-        // few.
-        let index: HashMap<&str, (usize, A)> = t
-            .columns
-            .iter()
-            .enumerate()
-            .map(|(i, (k, c))| (k.as_ref(), (i, *c)))
-            .collect();
-        let declared: HashSet<&str> = columns.iter().map(|c| c.field().name.as_str()).collect();
+        // The declared columns by name, for the table's columns that are not
+        // at their declared position.
+        let declared = NameIndex::new(columns.len());
         // Each column's name, its type, whether its values are distinct, and its
         // cells.
         let mut cells: Vec<(&str, std::borrow::Cow<'_, FieldType>, bool, A)> = Vec::new();
         for c in columns {
             let f = c.field();
-            match index.get(f.name.as_str()) {
-                Some(&(i, x)) => {
+            match t.find(f.name.as_str()).first().map(|i| (i, t.columns[i].1)) {
+                Some((i, x)) => {
                     // A declared column's type is its declaration, and the
                     // column stores none: an open column's cells hold its
                     // levels or its zone.
@@ -2703,7 +2699,15 @@ impl<'l> Validator<'l, '_> {
         }
         let mut extra = Vec::new();
         for (i, (k, x)) in t.columns.iter().enumerate() {
-            if declared.contains(k.as_ref()) {
+            let at_place = columns
+                .get(i)
+                .is_some_and(|c| c.field().name.as_str() == k.as_ref());
+            if at_place
+                || declared
+                    .find(k, |j| columns[j].field().name.as_str())
+                    .first()
+                    .is_some()
+            {
                 continue;
             }
             if !open {
@@ -2812,12 +2816,7 @@ impl<'l> Validator<'l, '_> {
             }
         }
         if !meta.rules().is_empty() && self.count == before {
-            let scope = crate::rules::Held {
-                declared: columns,
-                table: v,
-                columns: &t.columns,
-                meta: &meta,
-            };
+            let scope = crate::rules::Held::new(columns, v, &t, &meta);
             self.own_rules(meta.rules(), rules, &scope, v, n, path, true);
         }
         Some(TableRead { meta, extra })
@@ -3418,12 +3417,7 @@ pub fn check_own_rules<'a, A: Access<'a>, C: crate::ir::Column>(
         .and_then(|t| Ok((table.table_metadata(columns, &t)?, t)));
     match read {
         Ok((meta, t)) => {
-            let scope = crate::rules::Held {
-                declared: columns,
-                table,
-                columns: &t.columns,
-                meta: &meta,
-            };
+            let scope = crate::rules::Held::new(columns, table, &t, &meta);
             v.own_rules(own, rules, &scope, table, t.rows, &path, false);
         }
         Err(f) => v.form(f, &path),

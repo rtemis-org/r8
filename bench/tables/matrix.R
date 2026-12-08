@@ -22,6 +22,12 @@ join_result_rows <- function(n, shape) if (shape %in% c("repeat10", "skew")) 10 
 # The shapes of the stacked columns of an unpivot (reshape.R).
 RESHAPE_SHAPES <- c("doubles3", "doubles10", "missing", "groups", "text")
 
+# The tables of many columns, the shape "wide" of joins.R and of reshape.R:
+# the rows of `x`, and the columns beside the key, or the stacked columns,
+# which the configuration records as its `columns`.
+WIDE_JOIN <- list(rows = 1e4, columns = 500L)
+WIDE_RESHAPE <- list(rows = 1e3, columns = 1000L)
+
 # Whether the data of the configuration `cfg` hold columns of texts, which
 # R8 writes in the form of the setting `string_writes`: the tables of data.R,
 # whose second column of each five is a text; the joins of the shape `text`;
@@ -63,7 +69,9 @@ with_string_writes <- function(configs, string_writes) {
 # 9.9 s (r8 bacc57e, 2026-12-07). The kind `reshape` gives the long form of a
 # table of `sizes` rows in each of `RESHAPE_SHAPES`, by R8 in both orders of
 # rows ("R8" and "R8 column-major") beside data.table, tidyr, collapse, and
-# DuckDB, and the call on a table of 10 rows of 3 stacked columns.
+# DuckDB, and the call on a table of 10 rows of 3 stacked columns. The shape
+# "wide" of the joins and of the reshapes runs once, at the rows of
+# `WIDE_JOIN` and of `WIDE_RESHAPE`, whatever `sizes`.
 bench_configs <- function(
   sizes = c(1e4, 1e6),
   columns = c(2L, 50L),
@@ -121,6 +129,12 @@ bench_configs <- function(
         systems = systems_of(t, if (join_result_rows(n, shape) >= 1e7) setdiff(all, "base R") else all)
       )
     }
+    for (t in threads) {
+      add(
+        kind = "join", rows = WIDE_JOIN$rows, columns = WIDE_JOIN$columns, missing = "0", key = "wide", threads = t,
+        calls = 0L, passes = c("time", "memory"), systems = systems_of(t, all)
+      )
+    }
   }
   if ("reshape" %in% kinds) {
     all <- c("R8", "R8 column-major", "data.table", "tidyr", "collapse", "DuckDB")
@@ -134,6 +148,12 @@ bench_configs <- function(
     for (n in sort(sizes)) for (shape in RESHAPE_SHAPES) for (t in threads) {
       add(
         kind = "reshape", rows = n, columns = NA, missing = "0", key = shape, threads = t,
+        calls = 0L, passes = c("time", "memory"), systems = systems_of(t, all)
+      )
+    }
+    for (t in threads) {
+      add(
+        kind = "reshape", rows = WIDE_RESHAPE$rows, columns = WIDE_RESHAPE$columns, missing = "0", key = "wide", threads = t,
         calls = 0L, passes = c("time", "memory"), systems = systems_of(t, all)
       )
     }

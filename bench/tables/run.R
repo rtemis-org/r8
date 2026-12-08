@@ -20,7 +20,9 @@
 # shape at each size, and the call on a table of 10 rows. "reshape" runs the
 # long forms of reshape.R, of each shape at each size, and the call on a table
 # of 10 rows. The argument `peers` runs the tier `peers` of
-# matrix.R (`peers_configs()`). The argument `quick` runs the tier `quick` of
+# matrix.R (`peers_configs()`), followed, where `kinds` is given, by the
+# configurations of those kinds of the matrix at `sizes` (1e6), `threads`, and
+# `string_writes` (api). The argument `quick` runs the tier `quick` of
 # matrix.R (`quick_configs()`) in place of the matrix. Base R, dplyr, tidyr, and collapse run in the processes
 # of one thread alone: their code runs on one thread in both settings
 # (collapse's default `nthreads` is 1). bench.sh runs this script from the
@@ -55,7 +57,18 @@ peers <- "peers" %in% names(ARGS)
 configs <- if (quick) {
   quick_configs()
 } else if (peers) {
-  peers_configs()
+  c(
+    peers_configs(),
+    if (!is.null(arg("kinds"))) {
+      bench_configs(
+        sizes = as.numeric(list_arg("sizes", "1e6")),
+        threads = list_arg("threads", "1,default"),
+        kinds = list_arg("kinds", ""),
+        shapes = list_arg("shapes", paste(JOIN_SHAPES, collapse = ",")),
+        string_writes = list_arg("string_writes", "api")
+      )
+    }
+  )
 } else {
   bench_configs(
     sizes = as.numeric(list_arg("sizes", "1e4,1e6")),

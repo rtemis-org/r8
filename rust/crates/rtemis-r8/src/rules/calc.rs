@@ -27,7 +27,7 @@ use super::eval::Scalar;
 use super::rows::{Block, Eval, Failed, Groups, Held, MISSING, NA_NUMBER, Placed, RowError};
 use super::{Ty, TypeLookup};
 use crate::access::{Access, is_na_real};
-use crate::ir::{FieldType, Logic, TableDef};
+use crate::ir::{ColumnDef, FieldType, Logic, TableDef};
 use crate::metadata::ColumnKind;
 use crate::name::QualifiedName;
 use crate::table::keys::{self, KeyMap, MISSING_KEY, NAN_KEY, double_key, integer_key};
@@ -1207,21 +1207,14 @@ pub fn column_types<'a, A: Access<'a>>(
     let meta = table
         .table_metadata(&def.columns, &t)
         .map_err(|f| NotComputed::Table(f.message))?;
-    let held = Held {
-        declared: &def.columns,
-        table,
-        columns: &t.columns,
-        meta: &meta,
-    };
-    let scope: &dyn RowScope = &held;
+    let held = Held::new(&def.columns, table, &t, &meta);
     let mut columns = Vec::with_capacity(t.columns.len());
-    for name in scope.names() {
-        let ty = match scope.column(&name) {
-            Some(Ok((cell, _))) => Some(cell.ty.clone()),
-            Some(Err(why)) => return Err(NotComputed::Table(why)),
-            None => None,
+    for (i, (name, _)) in t.columns.iter().enumerate() {
+        let ty = match held.column_at(i) {
+            Ok((cell, _)) => Some(cell.ty),
+            Err(why) => return Err(NotComputed::Table(why)),
         };
-        columns.push((name, ty));
+        columns.push((name.to_string(), ty));
     }
     Ok(columns)
 }
@@ -1234,7 +1227,12 @@ fn with_row_scope<'a, A: Access<'a>, R>(
     def: &TableDef,
     by: &[&str],
     threads: usize,
-    then: impl FnOnce(&dyn RowScope, usize, Option<Arc<Groups>>, Instant) -> Result<R, NotComputed>,
+    then: impl FnOnce(
+        &Held<'_, 'a, A, ColumnDef>,
+        usize,
+        Option<Arc<Groups>>,
+        Instant,
+    ) -> Result<R, NotComputed>,
 ) -> Result<R, NotComputed> {
     let begun = Instant::now();
     let t = table
@@ -1249,12 +1247,7 @@ fn with_row_scope<'a, A: Access<'a>, R>(
     let meta = table
         .table_metadata(&def.columns, &t)
         .map_err(|f| NotComputed::Table(f.message))?;
-    let held = Held {
-        declared: &def.columns,
-        table,
-        columns: &t.columns,
-        meta: &meta,
-    };
+    let held = Held::new(&def.columns, table, &t, &meta);
     let scope: &dyn RowScope = &held;
     // The keys.
     let mut cells = Vec::with_capacity(by.len());
@@ -1290,7 +1283,8 @@ fn with_row_scope<'a, A: Access<'a>, R>(
             cells,
             aggregates: 0,
         };
-        let eval = Eval::new(&keys_of, table, rows, None, 1).map_err(NotComputed::Table)?;
+        let eval =
+            Eval::new(&keys_of, &|n| held.cells(n), rows, None, 1).map_err(NotComputed::Table)?;
         let one = (by.len() == 1)
             .then(|| eval.integers(0))
             .flatten()
@@ -1313,7 +1307,7 @@ fn with_row_scope<'a, A: Access<'a>, R>(
             None => groups,
         }))
     };
-    then(scope, rows, groups, begun)
+    then(&held, rows, groups, begun)
 }
 
 /// Every expression of a call compiled, before any is evaluated, and what
@@ -1489,7 +1483,8 @@ pub fn compute_into<'a, A: Access<'a>>(
 ) -> Result<Outcome, NotComputed> {
     let entered = Instant::now();
     let mut timer: Option<Timer> = None;
-    let result = with_row_scope(table, def, by, threads, |scope, rows, groups, begun| {
+    let result = with_row_scope(table, def, by, threads, |held, rows, groups, begun| {
+        let scope: &dyn RowScope = held;
         let grouped = Instant::now();
         let compiled_exprs = compile_exprs(exprs, types, scope, lookup, summary)?;
         let done_compiling = Instant::now();
@@ -1547,7 +1542,7 @@ pub fn compute_into<'a, A: Access<'a>>(
                 };
                 Eval::with_functions(
                     &calc.rows,
-                    table,
+                    &|n| held.cells(n),
                     rows,
                     groups.clone(),
                     threads,
@@ -1772,7 +1767,8 @@ pub fn plan<'a, A: Access<'a>>(
     summary: bool,
     threads: usize,
 ) -> Result<Planned, NotComputed> {
-    with_row_scope(table, def, by, threads, |scope, rows, groups, _| {
+    with_row_scope(table, def, by, threads, |held, rows, groups, _| {
+        let scope: &dyn RowScope = held;
         let exprs = compile_exprs(exprs, types, scope, lookup, summary)?;
         Ok(Planned {
             rows,
@@ -1797,7 +1793,8 @@ pub fn kinds<'a, A: Access<'a>>(
     lookup: &dyn TypeLookup,
     summary: bool,
 ) -> Result<Vec<(FieldType, Option<String>)>, NotComputed> {
-    with_row_scope(table, def, &[], 1, |scope, _, _, _| {
+    with_row_scope(table, def, &[], 1, |held, _, _, _| {
+        let scope: &dyn RowScope = held;
         Ok(compile_exprs(exprs, types, scope, lookup, summary)?
             .iter()
             .enumerate()

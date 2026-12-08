@@ -5,6 +5,7 @@
 use crate::access::ColumnFacts;
 use crate::ir::{ColumnDef, FieldType, TableDef};
 use crate::metadata::{TableMetadata, declared_facts};
+use crate::name_index::NameIndex;
 
 /// A table of an operation, as its result reads it.
 pub(crate) struct Input<'t> {
@@ -14,12 +15,29 @@ pub(crate) struct Input<'t> {
     pub meta: &'t TableMetadata,
     /// The names of its columns, in order.
     pub names: &'t [String],
+    /// The positions of the names of the declared columns.
+    declared: NameIndex,
 }
 
-impl Input<'_> {
+impl<'t> Input<'t> {
+    /// The table of the type `def`, the metadata `meta`, and the columns
+    /// `names`.
+    pub fn new(def: &'t TableDef, meta: &'t TableMetadata, names: &'t [String]) -> Self {
+        Input {
+            def,
+            meta,
+            names,
+            declared: NameIndex::new(def.columns.len()),
+        }
+    }
+
     /// The declaration of the column `name` in the table's type.
     pub fn declared(&self, name: &str) -> Option<&ColumnDef> {
-        self.def.columns.iter().find(|c| c.name.as_str() == name)
+        let at = self
+            .declared
+            .find(name, |j| self.def.columns[j].name.as_str())
+            .first()?;
+        Some(&self.def.columns[at])
     }
 
     /// The type that column `i` stores in a raven, `None` for the default of
@@ -27,7 +45,13 @@ impl Input<'_> {
     /// description of a declared column, and the stored type and the facts of
     /// another.
     pub fn column(&self, i: usize) -> (Option<FieldType>, ColumnFacts) {
-        match self.declared(&self.names[i]) {
+        let name = self.names[i].as_str();
+        // The declared columns lead the columns of a value of their type.
+        let declared = match self.def.columns.get(i) {
+            Some(c) if c.name.as_str() == name => Some(c),
+            _ => self.declared(name),
+        };
+        match declared {
             Some(c) => (Some(c.ty.clone()), declared_facts(c)),
             None => (
                 self.meta.stored_type(i).cloned(),

@@ -82,11 +82,12 @@ fn keeps_type(x: &TableDef, columns: &[JoinedColumn], call: &Join<'_>) -> bool {
         .filter(|c| matches!(c.source, Source::Y(_)))
         .map(|c| c.name.as_str())
         .collect();
+    let declared = crate::name_index::NameIndex::new(x.columns.len());
     let admitted = added.is_empty()
         || (x.open
-            && added
-                .iter()
-                .all(|n| !x.columns.iter().any(|c| c.name.as_str() == *n)));
+            && added.iter().all(|n| {
+                declared.find(n, |i| x.columns[i].name.as_str()) == crate::name_index::Found::Absent
+            }));
     rows && admitted
 }
 

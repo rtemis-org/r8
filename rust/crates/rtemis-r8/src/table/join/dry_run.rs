@@ -19,6 +19,7 @@ use crate::access::{Access, typed_columns};
 use crate::diagnostic::join_rules::JoinRules;
 use crate::ir::TableDef;
 use crate::ir::notation::notation;
+use crate::name_index::NameIndex;
 
 /// What a join does to a column of one of its tables.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -145,12 +146,22 @@ pub(super) fn describe<'a, A: Access<'a>>(
             .collect()
     };
     let (x_types, y_types) = (types_of(x, x_def), types_of(y, y_def));
-    let type_in = |types: &[(String, String)], name: &str| {
-        types
-            .iter()
-            .find(|(n, _)| n == name)
-            .map(|(_, t)| t.clone())
+    let (x_index, y_index) = (NameIndex::new(x_types.len()), NameIndex::new(y_types.len()));
+    let type_in = |(types, index): (&[(String, String)], &NameIndex), name: &str| {
+        let at = index.find(name, |i| &types[i].0).first()?;
+        Some(types[at].1.clone())
     };
+    let (x_types, y_types) = (
+        (x_types.as_slice(), &x_index),
+        (y_types.as_slice(), &y_index),
+    );
+    // The column of the result that holds each column of `y`.
+    let mut y_to: Vec<Option<usize>> = vec![None; ys.names.len()];
+    for (k, c) in columns.iter().enumerate() {
+        if let Source::Y(j) = c.source {
+            y_to[j].get_or_insert(k);
+        }
+    }
     // The type in the result of the column of the result `name` whose type
     // in its table is `before`.
     let type_after = |name: &str, before: &Option<String>| {
@@ -164,7 +175,7 @@ pub(super) fn describe<'a, A: Access<'a>>(
     };
     let mut out = Vec::with_capacity(xs.names.len() + ys.names.len());
     for (i, name) in xs.names.iter().enumerate() {
-        let ty = type_in(&x_types, name);
+        let ty = type_in(x_types, name);
         let ty_to = type_after(name, &ty);
         let change = if ty_to == ty {
             Change::Kept
@@ -185,7 +196,7 @@ pub(super) fn describe<'a, A: Access<'a>>(
         });
     }
     for (j, name) in ys.names.iter().enumerate() {
-        let ty = type_in(&y_types, name);
+        let ty = type_in(y_types, name);
         let key = ys.keys.iter().position(|k| k.at == j);
         let changed = if call.how.filters() {
             ChangedColumn {
@@ -199,7 +210,7 @@ pub(super) fn describe<'a, A: Access<'a>>(
         } else if let Some(k) = key {
             // The key of `x` that it pairs with holds its cells.
             let to = xs.keys[k].name.clone();
-            let ty_to = type_after(&to, &type_in(&x_types, &to));
+            let ty_to = type_after(&to, &type_in(x_types, &to));
             ChangedColumn {
                 table: Side::Y,
                 column: name.clone(),
@@ -209,10 +220,7 @@ pub(super) fn describe<'a, A: Access<'a>>(
                 ty_to,
             }
         } else {
-            let to = columns
-                .iter()
-                .find(|c| c.source == Source::Y(j))
-                .map_or_else(|| name.clone(), |c| c.name.clone());
+            let to = y_to[j].map_or_else(|| name.clone(), |k| columns[k].name.clone());
             let ty_to = type_after(&to, &ty);
             let change = if to != *name {
                 Change::Renamed

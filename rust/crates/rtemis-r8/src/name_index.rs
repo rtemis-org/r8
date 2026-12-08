@@ -1,0 +1,237 @@
+//! The lookup of a name among a list of names, such as the columns of a
+//! table, in time that does not grow with the length of the list.
+//!
+//! [`NameIndex`] answers where a name is among `len` names and whether the
+//! list holds it twice. It holds positions alone: each lookup passes the
+//! names, by position, so the index borrows nothing. A list of at most
+//! [`SCAN_LEN`] names is scanned on each lookup. A longer list is scanned for
+//! its first [`SCANS`] lookups and is then hashed once, on the lookup that
+//! follows, so that a call that looks up one or two names in a table of many
+//! columns does not pay for the hash, and a call that looks up each of them
+//! pays for it once. [`earlier`] gives, for each name of a list, the first
+//! earlier position of the same name, the check of a list whose names are
+//! each once.
+//!
+//! spec: R8/raven#tables-of-many-columns
+
+use std::hash::BuildHasher;
+use std::sync::OnceLock;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+use hashbrown::{DefaultHashBuilder, HashTable};
+
+/// The most names that a lookup scans in every case.
+pub const SCAN_LEN: usize = 16;
+
+/// The lookups that scan a list of more than [`SCAN_LEN`] names before it is
+/// hashed.
+pub const SCANS: usize = 4;
+
+/// Where a name is among the names of a list.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Found {
+    /// The list does not hold the name.
+    Absent,
+    /// The list holds the name once, at this position.
+    One(usize),
+    /// The list holds the name more than once; the position of the first.
+    Repeated(usize),
+}
+
+impl Found {
+    /// The first position of the name, where the list holds it.
+    pub fn first(self) -> Option<usize> {
+        match self {
+            Found::Absent => None,
+            Found::One(i) | Found::Repeated(i) => Some(i),
+        }
+    }
+}
+
+/// The positions of the names of a list of `len` names, for lookups by name.
+#[derive(Debug, Default)]
+pub struct NameIndex {
+    len: usize,
+    scans: AtomicUsize,
+    hashed: OnceLock<Hashed>,
+}
+
+/// The positions of the names of a list, hashed: the first position of each
+/// distinct name, and whether the name at a first position occurs again.
+#[derive(Debug)]
+struct Hashed {
+    hasher: DefaultHashBuilder,
+    first: HashTable<u32>,
+    repeated: Vec<bool>,
+}
+
+impl NameIndex {
+    /// The index of a list of `len` names; it reads no name until a lookup.
+    pub const fn new(len: usize) -> Self {
+        NameIndex {
+            len,
+            scans: AtomicUsize::new(0),
+            hashed: OnceLock::new(),
+        }
+    }
+
+    /// The number of names of the list.
+    pub fn len(&self) -> usize {
+        self.len
+    }
+
+    /// Whether the list holds no name.
+    pub fn is_empty(&self) -> bool {
+        self.len == 0
+    }
+
+    /// Where `name` is among the names of the list, whose name at position
+    /// `i` is `name_at(i)`; every lookup passes the same names.
+    pub fn find<'n>(&self, name: &str, name_at: impl Fn(usize) -> &'n str) -> Found {
+        if let Some(h) = self.hashed.get() {
+            return h.find(name, &name_at);
+        }
+        if self.len > SCAN_LEN && self.scans.fetch_add(1, Ordering::Relaxed) >= SCANS {
+            return self
+                .hashed
+                .get_or_init(|| Hashed::of(self.len, &name_at))
+                .find(name, &name_at);
+        }
+        scan(self.len, name, &name_at)
+    }
+}
+
+impl Hashed {
+    fn of<'n>(len: usize, name_at: &impl Fn(usize) -> &'n str) -> Hashed {
+        let hasher = DefaultHashBuilder::default();
+        let mut first: HashTable<u32> = HashTable::with_capacity(len);
+        let mut repeated = vec![false; len];
+        for i in 0..len {
+            let name = name_at(i);
+            let hash = hasher.hash_one(name);
+            match first.entry(
+                hash,
+                |&j| name_at(j as usize) == name,
+                |&j| hasher.hash_one(name_at(j as usize)),
+            ) {
+                hashbrown::hash_table::Entry::Occupied(e) => repeated[*e.get() as usize] = true,
+                hashbrown::hash_table::Entry::Vacant(e) => {
+                    e.insert(i as u32);
+                }
+            }
+        }
+        Hashed {
+            hasher,
+            first,
+            repeated,
+        }
+    }
+
+    fn find<'n>(&self, name: &str, name_at: &impl Fn(usize) -> &'n str) -> Found {
+        let hash = self.hasher.hash_one(name);
+        match self.first.find(hash, |&j| name_at(j as usize) == name) {
+            None => Found::Absent,
+            Some(&j) if self.repeated[j as usize] => Found::Repeated(j as usize),
+            Some(&j) => Found::One(j as usize),
+        }
+    }
+}
+
+/// Where `name` is among `len` names, by a scan of them.
+fn scan<'n>(len: usize, name: &str, name_at: &impl Fn(usize) -> &'n str) -> Found {
+    let mut of = (0..len).filter(|&i| name_at(i) == name);
+    match (of.next(), of.next()) {
+        (None, _) => Found::Absent,
+        (Some(i), None) => Found::One(i),
+        (Some(i), Some(_)) => Found::Repeated(i),
+    }
+}
+
+/// For each of `len` names, the first earlier position of the same name;
+/// `None` for the first occurrence of a name.
+pub fn earlier<'n>(len: usize, name_at: impl Fn(usize) -> &'n str) -> Vec<Option<usize>> {
+    if len <= SCAN_LEN {
+        return (0..len)
+            .map(|i| (0..i).find(|&j| name_at(j) == name_at(i)))
+            .collect();
+    }
+    let hasher = DefaultHashBuilder::default();
+    let mut first: HashTable<u32> = HashTable::with_capacity(len);
+    (0..len)
+        .map(|i| {
+            let name = name_at(i);
+            let hash = hasher.hash_one(name);
+            match first.entry(
+                hash,
+                |&j| name_at(j as usize) == name,
+                |&j| hasher.hash_one(name_at(j as usize)),
+            ) {
+                hashbrown::hash_table::Entry::Occupied(e) => Some(*e.get() as usize),
+                hashbrown::hash_table::Entry::Vacant(e) => {
+                    e.insert(i as u32);
+                    None
+                }
+            }
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Short and long lists of names, with repeated names and without.
+    fn lists() -> Vec<Vec<String>> {
+        let mut out = Vec::new();
+        for len in [0, 1, 2, 5, SCAN_LEN, SCAN_LEN + 1, 40, 300] {
+            out.push((0..len).map(|i| format!("c{i}")).collect::<Vec<_>>());
+            out.push((0..len).map(|i| format!("c{}", i % 7)).collect::<Vec<_>>());
+            out.push(
+                (0..len)
+                    .map(|i| {
+                        if i == len.saturating_sub(1) {
+                            "c0".to_string()
+                        } else {
+                            format!("c{i}")
+                        }
+                    })
+                    .collect::<Vec<_>>(),
+            );
+        }
+        out
+    }
+
+    #[test]
+    fn find_is_the_scan_before_and_after_the_hash() {
+        for names in lists() {
+            let index = NameIndex::new(names.len());
+            let at = |i: usize| names[i].as_str();
+            let asked: Vec<String> = names
+                .iter()
+                .cloned()
+                .chain(["absent".to_string(), String::new()])
+                .collect();
+            // Enough rounds that a long list is hashed.
+            for _ in 0..3 {
+                for a in &asked {
+                    assert_eq!(
+                        index.find(a, at),
+                        scan(names.len(), a, &at),
+                        "{a} in {names:?}"
+                    );
+                }
+            }
+            assert_eq!(index.hashed.get().is_some(), names.len() > SCAN_LEN);
+        }
+    }
+
+    #[test]
+    fn earlier_is_the_first_earlier_position() {
+        for names in lists() {
+            let want: Vec<Option<usize>> = (0..names.len())
+                .map(|i| (0..i).find(|&j| names[j] == names[i]))
+                .collect();
+            assert_eq!(earlier(names.len(), |i| names[i].as_str()), want);
+        }
+    }
+}

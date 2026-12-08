@@ -199,18 +199,23 @@ pub trait RowScope {
     }
 }
 
+/// The cell of the declared column `f`, and its unit.
+pub(crate) fn declared_cell(f: &crate::ir::FieldDef) -> (Cell, Option<String>) {
+    let cell = Cell {
+        name: f.name.as_str().into(),
+        ty: f.ty.clone(),
+        sensitive: f.sensitive,
+    };
+    (cell, f.unit.as_deref().map(str::to_string))
+}
+
 impl<C: crate::ir::Column> RowScope for &[C] {
     fn column(&self, name: &str) -> Option<Result<(Cell, Option<String>), String>> {
         let f = self
             .iter()
             .map(|c| c.field())
             .find(|f| f.name.as_str() == name)?;
-        let cell = Cell {
-            name: f.name.as_str().into(),
-            ty: f.ty.clone(),
-            sensitive: f.sensitive,
-        };
-        Some(Ok((cell, f.unit.as_deref().map(str::to_string))))
+        Some(Ok(declared_cell(f)))
     }
 
     fn names(&self) -> Vec<String> {
@@ -327,6 +332,10 @@ struct Compiler<'a> {
     errors: Vec<RuleError>,
     /// The columns that the expression reads.
     cells: Vec<Cell>,
+    /// The position of each column of `cells` by its name, once `cells` holds
+    /// more than [`crate::name_index::SCAN_LEN`] columns; `cells` is scanned
+    /// before.
+    cell_index: Option<hashbrown::HashMap<Box<str>, usize>>,
     /// The number of aggregates and calls.
     aggregates: usize,
     /// The expression may call typed functions.
@@ -880,15 +889,7 @@ impl Compiler<'_> {
                             Ty::Factor { .. } => Ty::String,
                             t => t,
                         };
-                        let at = self
-                            .cells
-                            .iter()
-                            .position(|x| x.name == c.name)
-                            .unwrap_or_else(|| {
-                                self.cells.push(c);
-                                self.cells.len() - 1
-                            });
-                        cell = Some(at);
+                        cell = Some(self.cell(c));
                         (Root::Data, ty)
                     }
                     None => {
@@ -2551,8 +2552,42 @@ fn compiler<'a>(names: Names<'a>, lookup: &'a dyn TypeLookup) -> Compiler<'a> {
         element: None,
         errors: Vec::new(),
         cells: Vec::new(),
+        cell_index: None,
         aggregates: 0,
         calls: false,
+    }
+}
+
+impl Compiler<'_> {
+    /// The position of the column `c` among the columns that the expression
+    /// reads, which holds it once.
+    fn cell(&mut self, c: Cell) -> usize {
+        let found = match &self.cell_index {
+            Some(index) => index.get(&c.name).copied(),
+            None => self.cells.iter().position(|x| x.name == c.name),
+        };
+        if let Some(at) = found {
+            return at;
+        }
+        let at = self.cells.len();
+        match &mut self.cell_index {
+            Some(index) => {
+                index.insert(c.name.clone(), at);
+            }
+            None if at >= crate::name_index::SCAN_LEN => {
+                let index = self
+                    .cells
+                    .iter()
+                    .enumerate()
+                    .map(|(i, x)| (x.name.clone(), i))
+                    .chain(std::iter::once((c.name.clone(), at)))
+                    .collect();
+                self.cell_index = Some(index);
+            }
+            None => {}
+        }
+        self.cells.push(c);
+        at
     }
 }
 

@@ -26,12 +26,13 @@ use rtemis_r8::diagnostic::tables::{
 };
 use rtemis_r8::diagnostic::{Diagnostic, Object, Received};
 use rtemis_r8::index::IndexFault;
-use rtemis_r8::ir::{FieldDef, FieldType, RuleDef, TableDef, TypeDef};
+use rtemis_r8::ir::{ColumnDef, FieldDef, FieldType, RuleDef, TableDef, TypeDef};
 use rtemis_r8::metadata::{
     Part as ColumnPart, TableMetadata, column_order, declared_facts, retarget, retarget_facts,
     satisfies,
 };
 use rtemis_r8::name::QualifiedName;
+use rtemis_r8::name_index::NameIndex;
 use rtemis_r8::problem::RSyntax;
 use rtemis_r8::progress::tick_block;
 use rtemis_r8::rules::{Fault, NotChosen, RuleError, Shape, TypeLookup, choose_rows};
@@ -49,6 +50,7 @@ use crate::rview::{
     string_elt, strings, sym_names, xlen,
 };
 
+mod changes;
 mod join;
 mod reshape;
 
@@ -403,17 +405,26 @@ pub(crate) fn draft_metadata(
     types: &mut HashMap<String, FieldType>,
 ) -> TableMetadata {
     let names = names_of(fields);
-    let held: HashSet<&str> = names.iter().map(String::as_str).collect();
+    // The names are read only for a fact `of`.
+    let held = NameIndex::new(names.len());
     let mut facts = crate::rview::facts_by_name(facts);
     crate::rview::build_metadata(
         &def.columns,
         names.iter().enumerate().map(|(i, n)| {
-            let f = facts.remove(n.as_str());
+            let f = (!facts.is_empty())
+                .then(|| facts.remove(n.as_str()))
+                .flatten();
             (
                 n.as_str(),
                 Some(unsafe { VECTOR_ELT(fields, i as R_xlen_t) }),
-                retarget(f.as_ref(), &|t| held.contains(t).then(|| t.to_string())),
-                types.remove(n.as_str()),
+                retarget(f.as_ref(), &|t| {
+                    held.find(t, |j| names[j].as_str())
+                        .first()
+                        .map(|_| t.to_string())
+                }),
+                (!types.is_empty())
+                    .then(|| types.remove(n.as_str()))
+                    .flatten(),
             )
         }),
     )
@@ -486,11 +497,20 @@ fn assemble_columns(
     let order = column_order(def, names);
     let mut held: Vec<Robj> = Vec::new();
     let mut out: Vec<SEXP> = Vec::with_capacity(order.len());
-    for &i in &order {
+    let index = NameIndex::new(def.columns.len());
+    for (k, &i) in order.iter().enumerate() {
         if new(i) {
             let given = typed(names[i]);
             let stored = given.as_ref().or(meta.stored_type(i));
-            let r = stored_column(cols[i], names[i], def, stored, own_vectors)?;
+            // The declared columns lead `order`.
+            let declared = match def.columns.get(k) {
+                Some(c) if c.name.as_str() == names[i] => Some(c),
+                _ => index
+                    .find(names[i], |j| def.columns[j].name.as_str())
+                    .first()
+                    .map(|j| &def.columns[j]),
+            };
+            let r = stored_column(cols[i], names[i], declared, stored, own_vectors)?;
             out.push(unsafe { r.get() });
             held.push(r);
         } else {
@@ -536,18 +556,17 @@ fn assemble_columns(
     }
 }
 
-/// The column `col`, named `name`, of a value of the table `def`, whose
-/// metadata stores the type `stored`, in its stored form: a factor of the
-/// declared or stored levels, an atomic vector of its type, or a view of `col`;
-/// a copy with `own_vectors`.
+/// The column `col`, named `name`, of a value of a table whose type declares
+/// it as `declared`, or not at all, and whose metadata stores the type
+/// `stored`, in its stored form: a factor of the declared or stored levels, an
+/// atomic vector of its type, or a view of `col`; a copy with `own_vectors`.
 fn stored_column(
     col: SEXP,
     name: &str,
-    def: &TableDef,
+    declared: Option<&ColumnDef>,
     stored: Option<&FieldType>,
     own_vectors: bool,
 ) -> Result<Robj> {
-    let declared = def.columns.iter().find(|c| c.name.as_str() == name);
     // An extra column that is a logical, integer, double, or character vector
     // without attributes is in its stored form, unless the type stored for it
     // holds its numbers in the other storage (`r8to_raven(types = )`).
@@ -614,7 +633,8 @@ pub(crate) fn check_and_assemble(
         set_rows(unsafe { draft.get() }, n);
     }
     let held = held.filter(|m| m.len() == names.len());
-    let present: HashSet<&str> = names.iter().copied().collect();
+    // The names are read only for a fact `of`.
+    let present = NameIndex::new(names.len());
     let meta = crate::rview::build_metadata(
         &def.columns,
         names.iter().enumerate().map(|(i, &n)| {
@@ -622,7 +642,9 @@ pub(crate) fn check_and_assemble(
             (
                 n,
                 Some(cols[i]),
-                retarget(f, &|t| present.contains(t).then(|| t.to_string())),
+                retarget(f, &|t| {
+                    present.find(t, |j| names[j]).first().map(|_| t.to_string())
+                }),
                 ty,
             )
         }),
@@ -3746,12 +3768,14 @@ fn bind_rows(xs: &List) -> Result<Robj> {
     // no row rule reads levels. Only a unique column can fail, by a value that
     // two tables both hold; its column alone is checked, in a draft of the
     // unique columns with the rows of the result.
+    let unique_names: Vec<&str> = def
+        .columns
+        .iter()
+        .filter(|c| c.unique)
+        .map(|c| c.name.as_str())
+        .collect();
     let unique: Vec<usize> = (0..names.len())
-        .filter(|&i| {
-            def.columns
-                .iter()
-                .any(|c| c.unique && c.name.as_str() == names[i])
-        })
+        .filter(|&i| unique_names.contains(&names[i]))
         .collect();
     if !unique.is_empty() {
         let draft = named_list(
@@ -5150,6 +5174,7 @@ fn r8_value_forms(values: Robj) -> Robj {
 
 extendr_module! {
     mod table;
+    use changes;
     use join;
     use reshape;
     fn r8_value_forms;

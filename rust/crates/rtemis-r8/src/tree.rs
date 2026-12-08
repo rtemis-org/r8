@@ -355,10 +355,9 @@ pub fn first_repeated<T: AsRef<str>>(names: impl ExactSizeIterator<Item = T> + C
         });
     }
     let names: Vec<T> = names.collect();
-    let k = {
-        let mut seen = std::collections::HashSet::with_capacity(names.len());
-        names.iter().position(|n| !seen.insert(n.as_ref()))?
-    };
+    let k = crate::name_index::earlier(names.len(), |i| names[i].as_ref())
+        .iter()
+        .position(Option::is_some)?;
     names.into_iter().nth(k)
 }
 

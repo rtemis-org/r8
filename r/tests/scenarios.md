@@ -4,7 +4,7 @@
 
 ## Essentials
 
-What each feature does, in 77 files of 814 tests. The runtime has its own tests in Rust (`rust/crates/`), and the behavior that every host language shares is in `conformance/`.
+What each feature does, in 78 files of 816 tests. The runtime has its own tests in Rust (`rust/crates/`), and the behavior that every host language shares is in `conformance/`.
 
 | File | What it tests | Tests |
 |:--|:--|--:|
@@ -85,6 +85,7 @@ What each feature does, in 77 files of 814 tests. The runtime has its own tests 
 | `test-181-join.R` | r8join(): the rows of two tables whose keys are equal, paired. The core decides the rows, the columns, the result's type, and the rules (`rtemis_r8::table::join`); the conformance corpus (`conformance/join/`) has the semantics of each kind and each refusal, which R runs below. These tests hold what R adds: the cells of R's vectors, the result's type, identity, and facts, the messages of the keys taken by default, of the rules, and of the column types, the dry run, the plan of a call and of a run, and base R's merge(). | 18 |
 | `test-182-unpivot.R` | r8unpivot(): the columns of a table stacked into one column, beside a column of their names. The core decides the rows, the columns, the result's type, and the rules (`rtemis_r8::table::reshape`); the conformance corpus (`conformance/reshape/`) has the semantics of each form of the call and each refusal, which R runs below. These tests hold what R adds: the cells of R's vectors of each kind, written on the call's threads and on R's thread, the forms of `columns`, the result's facts, and the messages of the column types and of the rules. | 15 |
 | `test-183-string-writes.R` | The setting `string_writes`: R8 writes the strings of a new character vector through `SET_STRING_ELT()`, or, where the session sets "direct", stores them into the vector's array. Every verb that writes strings gives the same result in both forms; a column whose source is an ALTREP vector is written through `SET_STRING_ELT()`; a result keeps its strings through collections after its inputs are gone. | 5 |
+| `test-184-wide.R` | Tables of more columns than a lookup scans: the table functions find columns through the hash of their names (`rtemis_r8::name_index`), and give the results and the refusals that a scan gives. | 2 |
 
 ## Scenarios
 

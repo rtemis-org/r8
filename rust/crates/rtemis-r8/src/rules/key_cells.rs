@@ -83,17 +83,13 @@ pub fn key_columns<'a, A: Access<'a>>(
     let meta = table
         .table_metadata(&def.columns, &t)
         .map_err(|f| NotComputed::Table(f.message))?;
-    let held = Held {
-        declared: &def.columns,
-        table,
-        columns: &t.columns,
-        meta: &meta,
-    };
+    let held = Held::new(&def.columns, table, &t, &meta);
     let names = held.names();
     let mut cells = Vec::with_capacity(by.len());
     let mut keys = Vec::with_capacity(by.len());
+    let earlier = crate::name_index::earlier(by.len(), |i| by[i]);
     for (i, name) in by.iter().enumerate() {
-        if by[..i].contains(name) {
+        if earlier[i].is_some() {
             return Err(NotComputed::Key(KeyError::Repeated {
                 name: name.to_string(),
                 at: i,
@@ -103,7 +99,7 @@ pub fn key_columns<'a, A: Access<'a>>(
             Some(Ok((cell, unit))) => {
                 keys.push(KeyColumn {
                     name: name.to_string(),
-                    at: names.iter().position(|n| n == name).unwrap_or(0),
+                    at: t.find(name).first().unwrap_or(0),
                     ty: cell.ty.clone(),
                     unit,
                 });
@@ -129,7 +125,7 @@ pub fn key_columns<'a, A: Access<'a>>(
         cells,
         aggregates: 0,
     };
-    let eval = Eval::new(&of, table, rows, None, 1).map_err(NotComputed::Table)?;
+    let eval = Eval::new(&of, &|n| held.cells(n), rows, None, 1).map_err(NotComputed::Table)?;
     Ok(KeyColumns {
         eval,
         rows,

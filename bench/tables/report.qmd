@@ -813,6 +813,65 @@ if (has_reshape) {
 ```{r}
 #| echo: false
 #| results: asis
+wides <- d[d$kind %in% c("join", "reshape") & d$key == "wide", ]
+has_wide <- nrow(wides) > 0L
+if (has_wide) {
+  wide_join <- wides[wides$kind == "join", ]
+  wide_reshape <- wides[wides$kind == "reshape", ]
+  wide_rows <- list()
+  if (nrow(wide_join) > 0L) {
+    wide_rows[[length(wide_rows) + 1L]] <- list(
+      id = "join_left", kind = "join", rows = max(wide_join$rows), columns = max(wide_join$columns),
+      text = paste0("Left join, ", format(max(wide_join$columns), big.mark = ","), " columns in each table")
+    )
+  }
+  if (nrow(wide_reshape) > 0L) {
+    wide_rows[[length(wide_rows) + 1L]] <- list(
+      id = "unpivot", kind = "reshape", rows = max(wide_reshape$rows), columns = max(wide_reshape$columns),
+      text = paste0("Unpivot of ", format(max(wide_reshape$columns), big.mark = ","), " columns")
+    )
+  }
+  wide_of <- names(variants)[vapply(names(variants), function(n) any(of_variant(wides, n)), NA)]
+  wide_table <- function(metric = "time") {
+    do.call(rbind, lapply(wide_rows, function(w) {
+      cells <- vapply(wide_of, function(n) {
+        v <- mv(w$id, n, metric = metric, kind = w$kind, rows = w$rows, columns = w$columns, key = "wide")
+        if (metric == "time") shown(v) else mib(v)
+      }, "")
+      data.frame(Call = w$text, t(cells), check.names = FALSE)
+    }))
+  }
+  cat("## Tables of many columns\n\n")
+  cat(
+    "A join and an unpivot of tables of many columns, of `bench/tables/joins.R` and `bench/tables/reshape.R` (the shape `wide`): the left join of a table `x` of ",
+    if (nrow(wide_join) > 0L) rows_text(max(wide_join$rows)) else "", " rows to a table `y` of a tenth of its rows by the key `k`, each with ",
+    if (nrow(wide_join) > 0L) format(max(wide_join$columns), big.mark = ",") else "", " columns of doubles beside the key; and the long form of a table of ",
+    if (nrow(wide_reshape) > 0L) format(max(wide_reshape$rows), big.mark = ",") else "", " rows of patients, its ",
+    if (nrow(wide_reshape) > 0L) format(max(wide_reshape$columns), big.mark = ",") else "", " columns of doubles stacked into one value column. @tbl-wide gives the median times, and @tbl-wide-memory the peak memory.\n\n",
+    sep = ""
+  )
+}
+```
+
+```{r}
+#| echo: false
+#| eval: !expr has_wide
+#| label: tbl-wide
+#| tbl-cap: "A join and an unpivot of tables of many columns, by system. Median times; lower is less time."
+knitr::kable(wide_table(), align = paste0("l", strrep("r", length(wide_of))))
+```
+
+```{r}
+#| echo: false
+#| eval: !expr has_wide
+#| label: tbl-wide-memory
+#| tbl-cap: "A join and an unpivot of tables of many columns, by system: the most resident memory of the process during the run beyond its resident memory at the run's start. Median of the runs; lower is less memory."
+knitr::kable(wide_table("rss_peak"), align = paste0("l", strrep("r", length(wide_of))))
+```
+
+```{r}
+#| echo: false
+#| results: asis
 if (has_small) {
   cat("## The cost of a call on a small table\n\n")
   cat(

@@ -26,6 +26,7 @@ use crate::canonical::{civil_datetime_micros, date_days, datetime_micros};
 use crate::ir::{EnumDef, FieldType, VariantKind};
 use crate::metadata::{ColumnKind, TableMetadata};
 use crate::name::QualifiedName;
+use crate::name_index::{Found, NameIndex};
 use crate::rules::TypeLookup;
 
 /// An attribute that a host form carries beyond its stored form: its name,
@@ -450,6 +451,33 @@ pub struct Table<'a, A> {
     pub columns: Vec<(Cow<'a, str>, A)>,
     /// Problems with the host form of the table as a whole.
     pub problems: Vec<Form>,
+    /// The positions of the columns' names, for [`Table::find`].
+    index: NameIndex,
+}
+
+impl<'a, A: Copy> Table<'a, A> {
+    /// A table of `rows` rows and the columns `columns`, with the problems of
+    /// its host form.
+    pub fn new(rows: u64, columns: Vec<(Cow<'a, str>, A)>, problems: Vec<Form>) -> Self {
+        let index = NameIndex::new(columns.len());
+        Table {
+            rows,
+            columns,
+            problems,
+            index,
+        }
+    }
+
+    /// Where the column `name` is among the columns, in time that does not
+    /// grow with the columns ([`crate::name_index`]).
+    pub fn find(&self, name: &str) -> Found {
+        self.index.find(name, |i| &self.columns[i].0)
+    }
+
+    /// The handle of the first column named `name`.
+    pub fn column(&self, name: &str) -> Option<A> {
+        self.find(name).first().map(|i| self.columns[i].1)
+    }
 }
 
 /// What a value says of a column of a table beyond its type: the facts that
@@ -527,8 +555,10 @@ impl ColumnFacts {
         if self.source_name.as_deref() == Some("") {
             return Some(FactFault::SourceNameBlank);
         }
-        let own = columns.iter().find(|c| c.name == name);
+        // A column whose facts name no other column is valid without a lookup
+        // among the columns.
         let of = self.of.as_deref()?;
+        let own = columns.iter().find(|c| c.name == name);
         let named = columns.iter().find(|c| c.name == of);
         match named {
             None => Some(FactFault::OfUnknown(of.to_string())),
@@ -2275,7 +2305,10 @@ impl<'a, N: Node<'a> + std::fmt::Debug> Access<'a> for JsonOf<N> {
                     .at("/$columns"),
                 ),
                 Some(listed) => {
-                    let declared = |k: &str| columns.iter().any(|c| c.field().name.as_str() == k);
+                    let index = NameIndex::new(columns.len());
+                    let declared = |k: &str| {
+                        index.find(k, |j| columns[j].field().name.as_str()) != Found::Absent
+                    };
                     for (k, _) in listed
                         .into_iter()
                         .filter(|(k, _)| m.get(k).is_none() || declared(k))
@@ -2301,18 +2334,20 @@ impl<'a, N: Node<'a> + std::fmt::Debug> Access<'a> for JsonOf<N> {
         // A document of a named table holds the order of its extra columns,
         // which follow the declared ones.
         if let Some(order) = m.get("$order").filter(|_| open) {
+            let listed: Vec<&str> = (0..order.array_len().unwrap_or(0))
+                .map(|i| order.item(i).and_then(Node::as_str).unwrap_or_default())
+                .collect();
+            let index = NameIndex::new(listed.len());
             let place = |k: &str| {
-                let listed = (0..order.array_len().unwrap_or(0))
-                    .position(|i| order.item(i).and_then(Node::as_str) == Some(k));
-                listed.unwrap_or(usize::MAX)
+                index
+                    .find(k, |i| listed[i])
+                    .first()
+                    .filter(|&i| order.item(i).and_then(Node::as_str).is_some())
+                    .unwrap_or(usize::MAX)
             };
-            columns.sort_by_key(|(k, _)| place(k));
+            columns.sort_by_cached_key(|(k, _)| place(k));
         }
-        Ok(Table {
-            rows,
-            columns,
-            problems,
-        })
+        Ok(Table::new(rows, columns, problems))
     }
 
     fn column_kind(self, name: &str, _cells: Self) -> Read<ColumnKind> {

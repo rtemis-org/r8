@@ -9,7 +9,10 @@
 //! - [`join`]: the rows of two tables whose keys are equal, paired, the join
 //!   of `r8join()`;
 //! - [`reshape`]: a table between its wide and its long form, the unpivot of
-//!   `r8unpivot()`.
+//!   `r8unpivot()`;
+//! - [`changes`]: what a call does to the columns of its table, for the dry
+//!   run of a call whose result's columns each come from a column of the
+//!   table or are new.
 //!
 //! The rest of the crate and `rtemis-r8-io` import [`keys`] and [`sets`]. Every
 //! other module of `table` imports the rest of the crate, and no module of the
@@ -19,6 +22,7 @@
 //!
 //! spec: R8/raven#operations
 
+pub mod changes;
 mod input;
 pub mod join;
 pub mod keys;

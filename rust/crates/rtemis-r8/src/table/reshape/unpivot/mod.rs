@@ -46,6 +46,7 @@ use crate::diagnostic::rules_dropped::RulesDropped;
 use crate::ir::notation::notation;
 use crate::ir::{FieldType, TableDef};
 use crate::metadata::{ColumnKind, TableMetadata};
+use crate::name_index::{Found, NameIndex, earlier};
 use crate::plan::Plan;
 use crate::plan::trace::{Clock, Stamps};
 use crate::progress::tick_block;
@@ -482,13 +483,12 @@ fn arguments<'c>(call: &Unpivot<'c>) -> Result<(Vec<CallGroup<'c>>, usize), Unpi
                     columns: k as u64,
                 });
             }
-            for (i, l) in labels.iter().enumerate() {
-                if labels[..i].contains(l) {
-                    return Err(UnpivotRefusal::LabelsRepeated {
-                        label: l.to_string(),
-                        at: i as u64 + 1,
-                    });
-                }
+            let earlier = earlier(labels.len(), |i| labels[i]);
+            if let Some(i) = earlier.iter().position(Option::is_some) {
+                return Err(UnpivotRefusal::LabelsRepeated {
+                    label: labels[i].to_string(),
+                    at: i as u64 + 1,
+                });
             }
         }
     }
@@ -587,8 +587,11 @@ fn check<'a, A: Access<'a>>(
         .chain(value_names.iter().copied())
         .collect();
     let mut twice: Vec<String> = Vec::new();
-    for (i, n) in names.iter().enumerate() {
-        if names[..i].contains(n) && !twice.iter().any(|t| t == n) {
+    let mut reported = vec![false; names.len()];
+    for (n, e) in names.iter().zip(earlier(names.len(), |i| names[i])) {
+        if let Some(first) = e
+            && !std::mem::replace(&mut reported[first], true)
+        {
             twice.push(n.to_string());
         }
     }
@@ -600,12 +603,10 @@ fn check<'a, A: Access<'a>>(
         None => groups[0].1.iter().map(|n| n.to_string()).collect(),
     };
     let x_meta = &cols.meta;
-    let input = Input {
-        def: x_def,
-        meta: x_meta,
-        names: &cols.names,
-    };
-    let is_repeated = |n: &str| repeated.iter().any(|&i| cols.names[i] == n);
+    let input = Input::new(x_def, x_meta, &cols.names);
+    let repeated_names = NameIndex::new(repeated.len());
+    let is_repeated =
+        |n: &str| repeated_names.find(n, |j| &cols.names[repeated[j]]) != Found::Absent;
     // The host's columns, read for the zones of date-times.
     let mut table: Option<crate::access::Table<'a, A>> = None;
     let one_required = call.drop_missing && groups.len() == 1;

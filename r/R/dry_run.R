@@ -630,40 +630,25 @@ r8dry_run <- function(call) {
 #' @noRd
 changes_of <- function(x, result, rows_after, selections, text) {
   about <- r8_table_columns(x)
-  n <- length(about[["name"]])
-  to <- type_to <- rep(NA_character_, n)
-  change <- rep("dropped", n)
-  for (i in seq_len(n)) {
-    j <- match(about[["name"]][[i]], result[["from"]])
-    if (is.na(j)) {
-      next
-    }
-    to[[i]] <- result[["name"]][[j]]
-    type_to[[i]] <- result[["type"]][[j]]
-    same_type <- identical(type_to[[i]], about[["type"]][[i]])
-    change[[i]] <- if (result[["replaced"]][[j]]) {
-      if (same_type) "replaced" else "retyped"
-    } else if (!identical(to[[i]], about[["name"]][[i]])) {
-      "renamed"
-    } else if (!same_type) {
-      "retyped"
-    } else {
-      "kept"
-    }
-  }
-  added <- is.na(result[["from"]])
-  k <- sum(added)
+  cols <- r8_table_changes(
+    as.character(about[["name"]]),
+    as.character(about[["type"]]),
+    as.character(result[["name"]]),
+    as.character(result[["from"]]),
+    as.character(result[["type"]]),
+    as.logical(result[["replaced"]])
+  )
   type_changes(
     call = text,
     rows = nrow(x),
     rows_after = if (!is.null(rows_after)) as.integer(rows_after),
     columns = changes_columns_type(
-      table = c(rep("x", n), rep(NA_character_, k)),
-      column = c(about[["name"]], rep(NA_character_, k)),
-      to = c(to, result[["name"]][added]),
-      change = c(change, rep("added", k)),
-      type = c(about[["type"]], rep(NA_character_, k)),
-      type_to = c(type_to, result[["type"]][added])
+      table = cols[["table"]],
+      column = cols[["column"]],
+      to = cols[["to"]],
+      change = cols[["change"]],
+      type = cols[["type"]],
+      type_to = cols[["type_to"]]
     ),
     selections = if (!is.null(selections)) {
       changes_selections_type(

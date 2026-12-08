@@ -2111,11 +2111,7 @@ impl<'a> Access<'a> for RView<'a> {
             };
             columns.push((name, RView::Whole(unsafe { VECTOR_ELT(x, i as R_xlen_t) })));
         }
-        Ok(Table {
-            rows,
-            columns,
-            problems: Vec::new(),
-        })
+        Ok(Table::new(rows, columns, Vec::new()))
     }
 
     fn column_kind(self, name: &str, cells: Self) -> Read<ColumnKind> {
@@ -2605,8 +2601,15 @@ pub(crate) fn build_metadata<'n, C: rtemis_r8::ir::Column>(
     >,
 ) -> TableMetadata {
     let mut b = TableMetadata::builder(columns.len());
-    for (name, col, facts, given) in columns {
-        if declared.iter().any(|c| c.field().name.as_str() == name) {
+    let index = rtemis_r8::name_index::NameIndex::new(declared.len());
+    for (i, (name, col, facts, given)) in columns.enumerate() {
+        // The declared columns lead the columns of a value of their type.
+        let is_declared = declared
+            .get(i)
+            .is_some_and(|c| c.field().name.as_str() == name)
+            || index.find(name, |j| declared[j].field().name.as_str())
+                != rtemis_r8::name_index::Found::Absent;
+        if is_declared {
             b.push(None, rtemis_r8::access::ColumnFacts::default());
             continue;
         }

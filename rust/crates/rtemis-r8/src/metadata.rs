@@ -30,6 +30,7 @@ use std::sync::Arc;
 
 use crate::access::ColumnFacts;
 use crate::ir::{DoubleType, FieldType, RuleDef, TableDef};
+use crate::name_index::NameIndex;
 
 /// The kind of a table column's cells, as a host holds them: a logical, an
 /// integer, a double, a text, a date, a date-time, a civil date-time, or a
@@ -303,22 +304,38 @@ pub fn saved_column_difference(
     }
 }
 
-/// The columns of `names` by their place in a value of the table `def`: the
-/// declared ones in declaration order, then the others in the order given.
+/// The columns of `names`, which are distinct, by their place in a value of
+/// the table `def`: the declared ones in declaration order, then the others in
+/// the order given. A name at its declared position is found without a
+/// lookup; the others through an index of the names
+/// ([`crate::name_index::NameIndex`]).
 /// spec: R8/class-system#table-metadata
 pub fn column_order(def: &TableDef, names: &[&str]) -> Vec<usize> {
     if def.columns.is_empty() {
         return (0..names.len()).collect();
     }
-    let at: HashMap<&str, usize> = names.iter().enumerate().map(|(i, n)| (*n, i)).collect();
+    let at = NameIndex::new(names.len());
     let mut out: Vec<usize> = def
         .columns
         .iter()
-        .filter_map(|c| at.get(c.name.as_str()).copied())
+        .enumerate()
+        .filter_map(|(k, c)| match names.get(k) {
+            Some(&n) if n == c.name.as_str() => Some(k),
+            _ => at.find(c.name.as_str(), |i| names[i]).first(),
+        })
         .collect();
-    let declared: std::collections::HashSet<&str> =
-        def.columns.iter().map(|c| c.name.as_str()).collect();
-    out.extend((0..names.len()).filter(|&i| !declared.contains(names[i])));
+    let declared = NameIndex::new(def.columns.len());
+    out.extend((0..names.len()).filter(|&i| {
+        let at_place = def
+            .columns
+            .get(i)
+            .is_some_and(|c| c.name.as_str() == names[i]);
+        !at_place
+            && declared
+                .find(names[i], |j| def.columns[j].name.as_str())
+                .first()
+                .is_none()
+    }));
     out
 }
 

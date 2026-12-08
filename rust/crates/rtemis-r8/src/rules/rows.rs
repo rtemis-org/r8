@@ -23,7 +23,8 @@ use serde_json::Value;
 
 use super::calc::{self, Argument, CallValue, Data, Functions, Kind};
 use super::compile::{
-    ArgValue, CallArg, Cell, Expr, Op, RowScope, Rows, RuleError, compile_rows, reads_cell_outside,
+    ArgValue, CallArg, Cell, Expr, Op, RowScope, Rows, RuleError, compile_rows, declared_cell,
+    reads_cell_outside,
 };
 use super::diagnose::{Diagnosis, comparison, shown_scalar};
 use super::eval::{
@@ -33,11 +34,12 @@ use super::eval::{
 use super::exact::{ExactSum, PairSum};
 use super::parallel::{self, Cells, Part};
 use super::{Shown, TypeLookup};
-use crate::access::{Access, Factor, Json, Read, is_na_real};
+use crate::access::{Access, Factor, Json, Read, Table, is_na_real};
 use crate::emit::number_text;
 use crate::ir::{FieldType, Logic, RuleDef, TableDef};
 use crate::name::Name;
 use crate::name::QualifiedName;
+use crate::name_index::{self, NameIndex};
 use crate::problem::Segment;
 use crate::table::keys::NAN_KEY;
 
@@ -220,7 +222,7 @@ impl RowRule {
         if rows == 0 {
             return Ok(out);
         }
-        let eval = Eval::new(&self.rows, table, rows, None, 1)?;
+        let eval = Eval::new(&self.rows, &|n| table.member(n), rows, None, 1)?;
         for lo in (0..rows).step_by(BLOCK) {
             let hi = (lo + BLOCK).min(rows);
             for (i, &v) in eval.holds(&self.rows, lo, hi)?.iter().enumerate() {
@@ -254,7 +256,7 @@ impl RowRule {
             ));
         }
         let mut error: Option<RowError> = None;
-        let eval = Eval::new(&self.rows, table, rows, None, 1)?;
+        let eval = Eval::new(&self.rows, &|n| table.member(n), rows, None, 1)?;
         for lo in (0..rows).step_by(BLOCK) {
             let hi = (lo + BLOCK).min(rows);
             let found = eval.holds(&self.rows, lo, hi)?;
@@ -322,7 +324,7 @@ impl RowRule {
         if rows == 0 {
             return Ok(out);
         }
-        let eval = Eval::new(&self.rows, table, rows, None, 1)?;
+        let eval = Eval::new(&self.rows, &|n| table.member(n), rows, None, 1)?;
         let by_row =
             reads_row(&self.rows.invariant) || self.rows.when.as_ref().is_some_and(reads_row);
         let last = if by_row { rows } else { 1 };
@@ -376,7 +378,7 @@ impl RowRule {
     /// The values that the rule reads in the row `row`, and the computed
     /// operands of the comparison that it tests.
     pub fn diagnose<'a, A: Access<'a>>(&self, table: A, rows: usize, row: usize) -> Diagnosis {
-        match Eval::new(&self.rows, table, rows, None, 1) {
+        match Eval::new(&self.rows, &|n| table.member(n), rows, None, 1) {
             Ok(eval) => self.diagnosis(&eval, row),
             Err(_) => Diagnosis::default(),
         }
@@ -469,50 +471,101 @@ pub enum NotChosen {
 }
 
 /// The columns that a table has: those that a type declares with its types, and
-/// the others with their effective types ([`crate::access::column_type`]).
+/// the others with their effective types ([`crate::access::column_type`]). A
+/// column is found by its name through the index of the table's names
+/// ([`Table::find`]), and its declaration at the same position of the declared
+/// columns, where the declared columns lead, or else through an index of their
+/// names, so that a lookup of each column of a table of many columns takes
+/// time that grows with the columns alone.
+/// spec: R8/raven#tables-of-many-columns
 pub(crate) struct Held<'t, 'a, A, C> {
-    pub declared: &'t [C],
-    pub table: A,
-    pub columns: &'t [(Cow<'a, str>, A)],
-    pub meta: &'t crate::metadata::TableMetadata,
+    declared: &'t [C],
+    table: A,
+    t: &'t Table<'a, A>,
+    meta: &'t crate::metadata::TableMetadata,
+    declared_index: NameIndex,
+}
+
+impl<'t, 'a, A: Access<'a>, C: crate::ir::Column> Held<'t, 'a, A, C> {
+    /// The columns of the table `t`, read from `table`, whose type declares
+    /// `declared`, and whose metadata is `meta`.
+    pub(crate) fn new(
+        declared: &'t [C],
+        table: A,
+        t: &'t Table<'a, A>,
+        meta: &'t crate::metadata::TableMetadata,
+    ) -> Self {
+        Held {
+            declared,
+            table,
+            t,
+            meta,
+            declared_index: NameIndex::new(declared.len()),
+        }
+    }
+
+    /// The column at position `i`, or an error where its cells do not read
+    /// or where another column has its name.
+    pub(crate) fn column_at(&self, i: usize) -> Result<(Cell, Option<String>), String> {
+        let name: &str = &self.t.columns[i].0;
+        match self.t.find(name) {
+            name_index::Found::Repeated(_) => Err(format!("two columns are named `{name}`")),
+            _ => self.typed(i, name),
+        }
+    }
+
+    /// The handle of the cells of the column `name`: the table's, where it
+    /// holds the column, and the host's answer for an absent member otherwise.
+    pub(crate) fn cells(&self, name: &str) -> A {
+        self.t
+            .column(name)
+            .unwrap_or_else(|| self.table.member(name))
+    }
+
+    /// The cell and the unit of the column `name` at position `i`: its
+    /// declaration, or its effective type.
+    fn typed(&self, i: usize, name: &str) -> Result<(Cell, Option<String>), String> {
+        let at = match self.declared.get(i) {
+            Some(c) if c.field().name.as_str() == name => Some(i),
+            _ => self
+                .declared_index
+                .find(name, |j| self.declared[j].field().name.as_str())
+                .first(),
+        };
+        if let Some(at) = at {
+            return Ok(declared_cell(self.declared[at].field()));
+        }
+        match crate::access::column_type(self.meta, i, name, None, self.table, self.t.columns[i].1)
+        {
+            Ok(ty) => {
+                let cell = Cell {
+                    name: name.into(),
+                    ty: ty.into_owned(),
+                    sensitive: false,
+                };
+                let unit = self.meta.facts(i).and_then(|f| f.unit.clone());
+                Ok((cell, unit))
+            }
+            Err(f) => Err(f.message),
+        }
+    }
 }
 
 impl<'a, A: Access<'a>, C: crate::ir::Column> RowScope for Held<'_, 'a, A, C> {
     fn column(&self, name: &str) -> Option<Result<(Cell, Option<String>), String>> {
-        let mut of = self
-            .columns
-            .iter()
-            .enumerate()
-            .filter(|(_, (k, _))| k == name);
-        let (i, (_, cells)) = of.next()?;
-        if of.next().is_some() {
-            return Some(Err(format!("two columns are named `{name}`")));
+        match self.t.find(name) {
+            name_index::Found::Absent => None,
+            name_index::Found::Repeated(_) => Some(Err(format!("two columns are named `{name}`"))),
+            name_index::Found::One(i) => Some(self.typed(i, name)),
         }
-        if let Some(found) = self.declared.column(name) {
-            return Some(found);
-        }
-        Some(
-            match crate::access::column_type(self.meta, i, name, None, self.table, *cells) {
-                Ok(ty) => {
-                    let cell = Cell {
-                        name: name.into(),
-                        ty: ty.into_owned(),
-                        sensitive: false,
-                    };
-                    let unit = self.meta.facts(i).and_then(|f| f.unit.clone());
-                    Ok((cell, unit))
-                }
-                Err(f) => Err(f.message),
-            },
-        )
     }
 
     fn names(&self) -> Vec<String> {
-        self.columns.iter().map(|(k, _)| k.to_string()).collect()
+        self.t.columns.iter().map(|(k, _)| k.to_string()).collect()
     }
 
     fn held_zone(&self, name: &str) -> super::zones::Zone {
-        let (_, cells) = self.columns.iter().find(|(k, _)| k == name)?;
+        let cells = self.t.column(name)?;
         cells.datetime_zone().and_then(|z| z.name().map(Into::into))
     }
 }
@@ -532,12 +585,7 @@ pub fn choose_rows<'a, A: Access<'a>>(
         .table_metadata(&def.columns, &t)
         .map_err(|f| NotChosen::Table(f.message))?;
     let rows = t.rows as usize;
-    let held = Held {
-        declared: &def.columns,
-        table,
-        columns: &t.columns,
-        meta: &meta,
-    };
+    let held = Held::new(&def.columns, table, &t, &meta);
     RowRule::filter(condition, &held, lookup)
         .map_err(NotChosen::Rule)?
         .choose(table, rows)
@@ -1176,16 +1224,19 @@ impl Acc {
 const MET: usize = 4096;
 
 impl<'a, A: Access<'a>> Eval<'a, A> {
+    /// The columns that `of` reads, over `rows` rows, whose handles `cells`
+    /// gives by name: [`Held::cells`] for a table read whole, and the host's
+    /// member otherwise.
     pub(super) fn new(
         of: &Rows,
-        table: A,
+        cells: &dyn Fn(&str) -> A,
         rows: usize,
         groups: Option<Arc<Groups>>,
         threads: usize,
     ) -> Result<Self, String> {
         Self::with_functions(
             of,
-            table,
+            cells,
             rows,
             groups,
             threads,
@@ -1205,7 +1256,7 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
     /// value, as each ends.
     pub(super) fn with_functions(
         of: &Rows,
-        table: A,
+        cells: &dyn Fn(&str) -> A,
         rows: usize,
         groups: Option<Arc<Groups>>,
         threads: usize,
@@ -1215,7 +1266,7 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
         let columns = of
             .cells
             .iter()
-            .map(|c| Self::column(c, table.member(&c.name)))
+            .map(|c| Self::column(c, cells(&c.name)))
             .collect();
         let mut eval = Eval {
             columns,

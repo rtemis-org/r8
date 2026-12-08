@@ -17,6 +17,8 @@
 #   each visit.
 # - "text": `dx1` to `dx3`, codes of diagnoses drawn from 1,000 texts of 5
 #   characters, stacked into one column.
+# - "wide": `m1` to `m<cfg$columns>`, standard normal, stacked into one
+#   column.
 #
 # `reshape_data(cfg)` gives the data `D`: the data frame `x`, the raven `v`,
 # the data.table `dt`, the names of the repeated columns `ids` and of the
@@ -49,7 +51,7 @@ reshape_data <- function(cfg, with_duckdb = FALSE) {
     for (col in D$sbp) x[[col]] <- stats::rnorm(n, 120, 15)
     for (col in D$dbp) x[[col]] <- stats::rnorm(n, 80, 10)
   } else {
-    k <- if (shape == "doubles10") 10L else 3L
+    k <- switch(shape, doubles10 = 10L, wide = cfg$columns, 3L)
     codes <- sprintf("%s%02d.%d", sample(LETTERS, 1000L, TRUE), sample.int(99L, 1000L, TRUE), sample(0:9, 1000L, TRUE))
     D$columns <- paste0(if (shape == "text") "dx" else "m", seq_len(k))
     for (col in D$columns) {

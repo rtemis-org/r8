@@ -119,6 +119,7 @@ pub mod math;
 pub mod message;
 pub mod metadata;
 pub mod name;
+pub mod name_index;
 mod open;
 pub mod plan;
 pub mod problem;
