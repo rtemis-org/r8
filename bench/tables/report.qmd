@@ -23,10 +23,14 @@ d <- jsonlite::stream_in(file(data_file), verbose = FALSE)
 d$columns[is.na(d$columns)] <- 0L
 d$groups[is.na(d$groups)] <- 0
 d$key[is.na(d$key)] <- ""
-key_of <- function(kind, rows, columns, missing, groups, key, threads, scenario, system, metric) {
-  paste(kind, sprintf("%.0f", rows), columns, missing, sprintf("%.0f", groups), key, threads, scenario, system, metric, sep = "|")
+# R8's form of writing strings, `string_writes` (matrix.R): "api" for every
+# run of another system and for a run that records none.
+d$string_writes <- d$string_writes %||% "api"
+d$string_writes[is.na(d$string_writes)] <- "api"
+key_of <- function(kind, rows, columns, missing, groups, key, threads, scenario, system, metric, string_writes) {
+  paste(kind, sprintf("%.0f", rows), columns, missing, sprintf("%.0f", groups), key, threads, scenario, system, metric, string_writes, sep = "|")
 }
-d$k <- key_of(d$kind, d$rows, d$columns, d$missing, d$groups, d$key, d$threads, d$scenario, d$system, d$metric)
+d$k <- key_of(d$kind, d$rows, d$columns, d$missing, d$groups, d$key, d$threads, d$scenario, d$system, d$metric, d$string_writes)
 medians <- tapply(d$value, d$k, stats::median, na.rm = TRUE)
 counts <- tapply(d$value, d$k, function(v) sum(!is.na(v)))
 tables <- d[d$kind == "table" & d$rows >= 1e3, ]
@@ -49,12 +53,15 @@ cap <- list(
 )
 # The median of a measurement.
 m <- function(scenario, system, threads = "1", metric = "time", kind = "table",
-              rows = R, columns = W, missing = FALSE, groups = 0, key = "") {
-  v <- medians[key_of(kind, rows, columns, missing, groups, key, threads, scenario, system, metric)]
+              rows = R, columns = W, missing = FALSE, groups = 0, key = "", string_writes = "api") {
+  v <- medians[key_of(kind, rows, columns, missing, groups, key, threads, scenario, system, metric, string_writes)]
   if (length(v) == 0L || is.na(v)) NA_real_ else unname(v)
 }
 # Each system on each thread setting it runs on, labeled by its threads, which
-# the run records (`meta$threads`).
+# the run records (`meta$threads`), and each system of R8 with direct string
+# writes (`string_writes` "direct"): system, threads, and form of string
+# writes. "R8 column-major" is R8's long form with `row_order =
+# "column_major"`.
 threads_label <- function(n) {
   if (is.null(n) || is.na(n)) "default threads" else if (n == 1) "1 thread" else paste(n, "threads")
 }
@@ -66,14 +73,30 @@ L <- c(
   duck = "DuckDB, 1 thread",
   duckd = paste0("DuckDB, ", threads_label(meta$threads$duckdb_default))
 )
+L[["r8w"]] <- paste0(L[["r8"]], ", direct string writes")
+L[["r8dw"]] <- paste0(L[["r8d"]], ", direct string writes")
+L[["r8c"]] <- "R8 column-major, 1 thread"
+L[["r8cd"]] <- paste0("R8 column-major, ", threads_label(meta$threads$r8_default))
+L[["r8cw"]] <- paste0(L[["r8c"]], ", direct string writes")
+L[["r8cdw"]] <- paste0(L[["r8cd"]], ", direct string writes")
 variants <- stats::setNames(
-  list(c("R8", "1"), c("R8", "default"), c("base R", "1"), c("data.table", "1"), c("data.table", "default"), c("collapse", "1"), c("dplyr", "1"), c("tidyr", "1"), c("DuckDB", "1"), c("DuckDB", "default")),
-  c(L[["r8"]], L[["r8d"]], "base R", L[["dt"]], L[["dtd"]], "collapse", "dplyr", "tidyr", L[["duck"]], L[["duckd"]])
+  list(c("R8", "1", "api"), c("R8", "default", "api"), c("R8", "1", "direct"), c("R8", "default", "direct"), c("R8 column-major", "1", "api"), c("R8 column-major", "default", "api"), c("R8 column-major", "1", "direct"), c("R8 column-major", "default", "direct"), c("base R", "1", "api"), c("data.table", "1", "api"), c("data.table", "default", "api"), c("collapse", "1", "api"), c("dplyr", "1", "api"), c("tidyr", "1", "api"), c("DuckDB", "1", "api"), c("DuckDB", "default", "api")),
+  c(L[["r8"]], L[["r8d"]], L[["r8w"]], L[["r8dw"]], L[["r8c"]], L[["r8cd"]], L[["r8cw"]], L[["r8cdw"]], "base R", L[["dt"]], L[["dtd"]], "collapse", "dplyr", "tidyr", L[["duck"]], L[["duckd"]])
 )
 colors <- stats::setNames(
-  c(rtemis_colors[["teal"]], rtemis_colors[["green"]], rtemis_colors[["blue"]], rtemis_colors[["orange"]], rtemis_colors[["light_orange"]], rtemis_colors[["magenta"]], rtemis_colors[["purple"]], rtemis_colors[["juniper"]], rtemis_colors[["sunset_gold"]], rtemis_colors[["terracotta"]]),
+  c(rtemis_colors[["teal"]], rtemis_colors[["green"]], rtemis_colors[["light_blue"]], rtemis_colors[["dark_blue"]], rtemis_colors[["red"]], rtemis_colors[["pink"]], rtemis_colors[["light_mauve"]], rtemis_colors[["dark_magenta"]], rtemis_colors[["blue"]], rtemis_colors[["orange"]], rtemis_colors[["light_orange"]], rtemis_colors[["magenta"]], rtemis_colors[["purple"]], rtemis_colors[["juniper"]], rtemis_colors[["sunset_gold"]], rtemis_colors[["terracotta"]]),
   names(variants)
 )
+# The median of a measurement of the variant `n`.
+mv <- function(scenario, n, ...) {
+  v <- variants[[n]]
+  m(scenario, v[[1L]], v[[2L]], ..., string_writes = v[[3L]])
+}
+# Whether each row of the measurements `x` is of the variant `n`.
+of_variant <- function(x, n) {
+  v <- variants[[n]]
+  x$system == v[[1L]] & x$threads == v[[2L]] & x$string_writes == v[[3L]]
+}
 code <- meta$code
 label_of <- function(id) {
   if (identical(id, "summary_by_key")) "n, mean(x), and sum(y) by the key" else code[[id]]$label %||% id
@@ -116,7 +139,7 @@ most_lines <- function(titles) max(vapply(titles, function(t) lines_of(wrap_titl
 # `title_lines` is the least number of lines the title takes, so that the
 # panels of a figure, whose titles wrap to different numbers of lines, align.
 bars <- function(id, metric = "time", of = names(variants), title = label_of(id), title_lines = 1L, ...) {
-  v <- vapply(of, function(n) m(id, variants[[n]][[1L]], variants[[n]][[2L]], metric = metric, ...), 0)
+  v <- vapply(of, function(n) mv(id, n, metric = metric, ...), 0)
   keep <- !is.na(v)
   if (!any(keep)) return(NULL)
   u <- if (metric == "time") unit_of(v[keep]) else list("MiB", 2^-20)
@@ -338,7 +361,7 @@ On one thread, R8's median time is the lowest of the three systems in `r sum(sum
 
 ### The systems
 
-- **R8**: a raven (`r8to_raven()` of the data frame, which shares its columns), and the table functions of R8 (`r8filter()`, `[`, `r8select()`, `r8sort()`, `rbind()`, `r8set()` with `calc()`, `r8summarize()`, `r8rename()`, and `r8map()`). The work of R8 runs in its Rust core, on the threads that `n_threads` and the option `r8.n_threads` give.
+- **R8**: a raven (`r8to_raven()` of the data frame, which shares its columns), and the table functions of R8 (`r8filter()`, `[`, `r8select()`, `r8sort()`, `rbind()`, `r8set()` with `calc()`, `r8summarize()`, `r8rename()`, and `r8map()`). The work of R8 runs in its Rust core, on the threads that `n_threads` and the option `r8.n_threads` give. "R8 column-major" is the long form by `r8unpivot(row_order = "column_major")`, which gives the rows of each stacked column together.
 - **base R**: a data frame, with `[`, `order()`, `rbind()`, `$<-`, `names<-`, `table()`, and `tapply()`.
 - **data.table**: a data.table of the same columns (`setDT()` of a list of them), in its idiom: `dt[i]`, `dt[order(...)]`, `rbindlist()`, `:=`, `setnames()`, and `dt[, j, keyby = ]`. `:=` and `setnames()` change the table in place; the benchmark restores it after each run, outside the time.
 - **collapse**, **dplyr**, and **DuckDB**, in the grouped summaries alone: `fsummarise()` of `fgroup_by()`, `summarise(.by = )`, and SQL over the data frame registered in DuckDB (`duckdb_register()`), whose result returns to R.
@@ -426,6 +449,7 @@ code_tabs(names(Filter(function(x) x$family %in% c("filter", "sort", "bind", "co
 - **Time.** Each configuration of the data runs in a fresh `Rscript --vanilla` that loads the installed release build of R8. Each operation runs once per system untimed, then in `r meta$arguments$rounds %||% 10` rounds, one run per system per round, the order of the systems rotating each round, so that a change in the machine's state during the run reaches every system alike. A run calls `gc()`, outside the time, then the operation as many times as took 20 ms in the untimed run (from 1 to 1,000), or 10,000 times for R8 on a table of 10 rows, timed by `bench::hires_time()`; its time is per call. The figure is the median of the rounds.
 - **Peak memory.** A second process of the same configuration runs each operation `r meta$arguments$memory_rounds %||% 3` times per system, inside `r8bench()` between `gc(reset = TRUE)` and `gc()`: the peak is the most resident memory of the process beyond its resident memory at the run's start, read every 10 ms by a thread of R8 that calls no function of R, and the figure is the median. The process runs with `MallocLargeCache=0`, so that macOS returns a large block to the system as it is freed, and a run's start excludes the blocks of earlier runs. A peak can read below 0, by a page of memory (16 KiB on this machine), in a run that holds no memory beyond the table: the resident memory at each read lies below its value at the start, as when the process returns a page to the system during the run. The benchmark also records the most memory of R's heap beyond its use at the start (`r_heap_peak`, in [All measurements](#all-measurements)), which excludes memory allocated outside R's heap, in Rust or in C.
 - **Threads.** In the processes of one thread, R8 (`options(r8.n_threads = 1L)`), data.table (`setDTthreads(1L)`), and DuckDB (`SET threads TO 1`) run on one thread; in those of the default threads, R8 runs on `r meta$threads$r8_default` threads (half the logical cores), data.table on `r meta$threads$data_table_default`, and DuckDB on its default. Base R, collapse (whose default `nthreads` is 1), and dplyr run in the processes of one thread alone.
+- **String writes.** R8 writes each string of a new character vector through R's `SET_STRING_ELT()`, its default. In the runs labeled "direct string writes", the option `r8.string_writes` is `"direct"` (R8's setting `string_writes`), and R8 stores the strings of its input columns into the arrays of its new character vectors, without `SET_STRING_ELT()`. Those runs take place on the configurations whose data hold texts (the tables, the joins by keys of texts, and the long forms, whose column `site` is a text), in the same process as the other systems' runs and in the same rotation, so that every run meets the same heap.
 
 ### The machine and the run
 
@@ -576,9 +600,9 @@ sm <- d[d$kind == "summary" & d$key == "integer" & d$metric == "time", ]
 grid <- unique(sm[c("rows", "groups")])
 grid <- grid[order(grid$rows, grid$groups), ]
 glabel <- paste0(format(grid$rows, scientific = TRUE), " rows, ", format(grid$groups, big.mark = ",", scientific = FALSE, trim = TRUE), " groups")
-of <- names(variants)[vapply(names(variants), function(n) any(sm$system == variants[[n]][[1L]] & sm$threads == variants[[n]][[2L]]), NA)]
+of <- names(variants)[vapply(names(variants), function(n) any(of_variant(sm, n)), NA)]
 series <- lapply(stats::setNames(of, of), function(n) {
-  unname(mapply(function(r, g) m("summary_by_key", variants[[n]][[1L]], variants[[n]][[2L]], kind = "summary", rows = r, columns = 0L, groups = g, key = "integer") * 1e3, grid$rows, grid$groups))
+  unname(mapply(function(r, g) mv("summary_by_key", n, kind = "summary", rows = r, columns = 0L, groups = g, key = "integer") * 1e3, grid$rows, grid$groups))
 })
 draw_bar(glabel, series, horizontal = TRUE, palette = unname(colors[of]), xlab = "ms", height = 120 + 30 * nrow(grid) * 1.6)
 ```
@@ -592,9 +616,9 @@ sk <- d[d$kind == "summary" & d$rows == key_rows & d$metric == "time" & (d$group
 kg <- unique(sk[c("key", "groups")])
 kg <- kg[order(kg$groups, match(kg$key, c("integer", "factor", "string", "sparse", "two"))), ]
 klabel <- paste0(kg$key, ", ", format(kg$groups, big.mark = ",", scientific = FALSE, trim = TRUE), " groups")
-of <- names(variants)[vapply(names(variants), function(n) any(sk$system == variants[[n]][[1L]] & sk$threads == variants[[n]][[2L]]), NA)]
+of <- names(variants)[vapply(names(variants), function(n) any(of_variant(sk, n)), NA)]
 series <- lapply(stats::setNames(of, of), function(n) {
-  unname(mapply(function(k, g) m("summary_by_key", variants[[n]][[1L]], variants[[n]][[2L]], kind = "summary", rows = key_rows, columns = 0L, groups = g, key = k) * 1e3, kg$key, kg$groups))
+  unname(mapply(function(k, g) mv("summary_by_key", n, kind = "summary", rows = key_rows, columns = 0L, groups = g, key = k) * 1e3, kg$key, kg$groups))
 })
 draw_bar(klabel, series, horizontal = TRUE, palette = unname(colors[of]), xlab = "ms", height = 120 + 30 * nrow(kg) * 1.6)
 ```
@@ -609,7 +633,7 @@ rid <- rid[!grepl("^summary_by_key$|^tuner", rid)]
 kinds <- c(summary_median_missing = "summary_missing", summary_mean_sum_strict = "summary_missing", summary_mean_sum_na_rm = "summary_missing", rows_group_size = "summary_rows", rows_bmi = "summary_rows")
 of <- c(L[["r8"]], L[["r8d"]], "base R", L[["dt"]], L[["dtd"]], "collapse", "dplyr")
 knitr::kable(do.call(rbind, lapply(rid, function(id) {
-  cells <- vapply(of, function(n) shown(m(id, variants[[n]][[1L]], variants[[n]][[2L]], kind = kinds[[id]], rows = row_rows, columns = 0L, groups = 1e3)), "")
+  cells <- vapply(of, function(n) shown(mv(id, n, kind = kinds[[id]], rows = row_rows, columns = 0L, groups = 1e3)), "")
   data.frame(Operation = label_of(id), t(cells), check.names = FALSE)
 })), align = paste0("l", strrep("r", length(of))))
 ```
@@ -623,7 +647,7 @@ tid <- ids_of("summaries")
 tid <- tid[grepl("^tuner", tid)]
 of <- c(L[["r8"]], "base R", L[["dt"]], "collapse")
 knitr::kable(do.call(rbind, lapply(tid, function(id) {
-  cells <- vapply(of, function(n) shown(m(id, variants[[n]][[1L]], variants[[n]][[2L]], kind = "tuner", rows = 200, columns = 4L, groups = 20), list(us, 1e6)), "")
+  cells <- vapply(of, function(n) shown(mv(id, n, kind = "tuner", rows = 200, columns = 4L, groups = 20), list(us, 1e6)), "")
   data.frame(Operation = label_of(id), t(cells), check.names = FALSE)
 })), align = "lrrrr")
 ```
@@ -649,11 +673,11 @@ if (has_joins) {
     ylarge = "y of 10 times the rows of x",
     text = "keys of texts"
   )
-  join_of <- names(variants)[vapply(names(variants), function(n) any(joins$system == variants[[n]][[1L]] & joins$threads == variants[[n]][[2L]] & joins$rows == JR), NA)]
+  join_of <- names(variants)[vapply(names(variants), function(n) any(of_variant(joins, n) & joins$rows == JR), NA)]
   join_table <- function(id, metric = "time") {
     do.call(rbind, lapply(shapes, function(k) {
       cells <- vapply(join_of, function(n) {
-        v <- m(id, variants[[n]][[1L]], variants[[n]][[2L]], metric = metric, kind = "join", rows = JR, columns = 0L, key = k)
+        v <- mv(id, n, metric = metric, kind = "join", rows = JR, columns = 0L, key = k)
         if (metric == "time") shown(v) else mib(v)
       }, "")
       data.frame(Keys = shape_text[[k]], t(cells), check.names = FALSE)
@@ -732,11 +756,11 @@ if (has_reshape) {
     text = "3 columns of texts"
   )
   scenario_of <- c(doubles3 = "unpivot", doubles10 = "unpivot", missing = "unpivot_drop_missing", groups = "unpivot_groups", text = "unpivot")
-  reshape_of <- names(variants)[vapply(names(variants), function(n) any(reshapes$system == variants[[n]][[1L]] & reshapes$threads == variants[[n]][[2L]] & reshapes$rows == RR), NA)]
+  reshape_of <- names(variants)[vapply(names(variants), function(n) any(of_variant(reshapes, n) & reshapes$rows == RR), NA)]
   reshape_table <- function(metric = "time") {
     do.call(rbind, lapply(forms, function(k) {
       cells <- vapply(reshape_of, function(n) {
-        v <- m(scenario_of[[k]], variants[[n]][[1L]], variants[[n]][[2L]], metric = metric, kind = "reshape", rows = RR, columns = 0L, key = k)
+        v <- mv(scenario_of[[k]], n, metric = metric, kind = "reshape", rows = RR, columns = 0L, key = k)
         if (metric == "time") shown(v) else mib(v)
       }, "")
       data.frame(Columns = form_text[[k]], t(cells), check.names = FALSE)
@@ -744,7 +768,7 @@ if (has_reshape) {
   }
   cat("## Reshape\n\n")
   cat(
-    "The long form of a table `x` of ", rows_text(RR), " rows (patients: an integer `id`, a text `site` of 100 values, and a factor `sex`), of `bench/tables/reshape.R`: the stacked columns into one value column beside a names column, with `id`, `site`, and `sex` repeated, by R8's `r8unpivot()`, data.table's `melt()`, tidyr's `pivot_longer()`, collapse's `pivot(how = \"longer\")`, and DuckDB's `UNPIVOT`. The stacked columns are 3 or 10 columns of doubles; 3 columns of doubles with 20% of their cells missing, whose rows of a missing cell the call drops; two groups of 3 columns of doubles, the blood pressures `sbp_1` to `sbp_3` and `dbp_1` to `dbp_3` of three visits, stacked into `sbp` and `dbp`, one row for each visit; or 3 columns of texts. collapse stacks one group of columns alone. R8, data.table, and collapse give the names column as a factor, tidyr and DuckDB as text. R8 and tidyr give the rows of one row of `x` together, and data.table and collapse the rows of one stacked column together. @tbl-reshape gives the median times, and @tbl-reshape-memory the peak memory.\n\n",
+    "The long form of a table `x` of ", rows_text(RR), " rows (patients: an integer `id`, a text `site` of 100 values, and a factor `sex`), of `bench/tables/reshape.R`: the stacked columns into one value column beside a names column, with `id`, `site`, and `sex` repeated, by R8's `r8unpivot()`, data.table's `melt()`, tidyr's `pivot_longer()`, collapse's `pivot(how = \"longer\")`, and DuckDB's `UNPIVOT`. The stacked columns are 3 or 10 columns of doubles; 3 columns of doubles with 20% of their cells missing, whose rows of a missing cell the call drops; two groups of 3 columns of doubles, the blood pressures `sbp_1` to `sbp_3` and `dbp_1` to `dbp_3` of three visits, stacked into `sbp` and `dbp`, one row for each visit; or 3 columns of texts. collapse stacks one group of columns alone. R8, data.table, and collapse give the names column as a factor, tidyr and DuckDB as text. R8 by default and tidyr give the rows of one row of `x` together; R8 with `row_order = \"column_major\"` (\"R8 column-major\"), data.table, and collapse give the rows of one stacked column together. @tbl-reshape gives the median times, and @tbl-reshape-memory the peak memory.\n\n",
     sep = ""
   )
 }
@@ -775,7 +799,7 @@ if (has_reshape) {
   }
   cat(
     "The long form of a table of 10 rows, of 3 stacked columns, takes R8 ", small_unpivot("R8"),
-    " a call, data.table ", small_unpivot("data.table"),
+    " a call (", small_unpivot("R8 column-major"), " column-major), data.table ", small_unpivot("data.table"),
     ", tidyr ", small_unpivot("tidyr"),
     ", and collapse ", small_unpivot("collapse"),
     ".\n\n",
@@ -805,9 +829,9 @@ if (has_small) {
 #| fig-cap: !expr cap[["fig-small"]]
 small_bars <- function(w) {
   ids <- unique(small$scenario[small$columns == w])
-  of <- c(L[["r8"]], "base R", L[["dt"]], "collapse")
+  of <- c(L[["r8"]], L[["r8w"]], "base R", L[["dt"]], "collapse")
   series <- lapply(stats::setNames(of, of), function(n) {
-    unname(vapply(ids, function(id) m(id, variants[[n]][[1L]], "1", rows = 10, columns = w) * 1e6, 0))
+    unname(vapply(ids, function(id) mv(id, n, rows = 10, columns = w) * 1e6, 0))
   })
   series <- Filter(function(v) any(!is.na(v)), series)
   draw_bar(
@@ -883,14 +907,14 @@ for (i in seq_len(nrow(cfgs))) {
     if (cf$groups > 0) paste0(", ", format(cf$groups, big.mark = ",", scientific = FALSE), " groups") else "",
     if (nzchar(cf$key)) paste0(", key ", cf$key) else ""
   )
-  of <- names(variants)[vapply(names(variants), function(n) any(x$system == variants[[n]][[1L]] & x$threads == variants[[n]][[2L]] & x$metric == "time"), NA)]
+  of <- names(variants)[vapply(names(variants), function(n) any(of_variant(x, n) & x$metric == "time"), NA)]
   cat("\n**", title, "**\n\n", sep = "")
   cat("| Operation | ", paste(of, collapse = " | "), " | R8 peak | R8 heap peak |\n", sep = "")
   cat("|---|", paste(rep("---:", length(of) + 2L), collapse = "|"), "|\n", sep = "")
   for (id in unique(x$scenario)) {
-    at <- function(n, metric = "time") m(id, variants[[n]][[1L]], variants[[n]][[2L]], metric = metric, kind = cf$kind, rows = cf$rows, columns = cf$columns, missing = cf$missing, groups = cf$groups, key = cf$key)
+    at <- function(n, metric = "time") mv(id, n, metric = metric, kind = cf$kind, rows = cf$rows, columns = cf$columns, missing = cf$missing, groups = cf$groups, key = cf$key)
     cells <- vapply(of, function(n) shown(at(n)), "")
-    cat("| ", label_of(id), " | ", paste(cells, collapse = " | "), " | ", mib(at("R8", "rss_peak")), " | ", mib(at("R8", "r_heap_peak")), " |\n", sep = "")
+    cat("| ", label_of(id), " | ", paste(cells, collapse = " | "), " | ", mib(at(L[["r8"]], "rss_peak")), " | ", mib(at(L[["r8"]], "r_heap_peak")), " |\n", sep = "")
   }
 }
 ```

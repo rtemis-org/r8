@@ -2,9 +2,12 @@
 //! decides the rows, the columns, the result's type and metadata, and the
 //! rules (`rtemis_r8::table::reshape`); this module reads the value and the
 //! call, writes the cells with the core's kernels
-//! (`rtemis_r8::table::reshape::kernel`), and makes the value. The columns of
-//! numbers are written on the call's threads while R's thread writes the
-//! columns of texts, whose writes go through R's write barrier. While
+//! (`rtemis_r8::table::reshape::kernel`) in the call's order of rows, and
+//! makes the value. The columns of numbers are written on the call's threads
+//! while R's thread writes the columns of texts, in the form of the setting
+//! `string_writes`
+//! (`crate::strings`): through `SET_STRING_ELT()`, or by the core's kernels
+//! into the arrays of the new vectors. While
 //! `r8bench()` collects plans, an unpivot runs the core traced and records
 //! its plan with the times of its stages (`crate::bench`).
 //!
@@ -26,11 +29,12 @@ use rtemis_r8::plan::trace::{finish, stamp, stamp_core};
 use rtemis_r8::problem::RSyntax;
 use rtemis_r8::progress::tick_block;
 use rtemis_r8::rules::TypeLookup;
-use rtemis_r8::table::reshape::kernel;
+use rtemis_r8::settings::StringWrites;
+use rtemis_r8::table::reshape::kernel::{self, Layout};
 use rtemis_r8::table::reshape::unpivot::plan::failed_plan;
 use rtemis_r8::table::reshape::unpivot::{PlanCall, UnpivotChanges};
 use rtemis_r8::table::reshape::{
-    Columns, Group, Source, Unpivot, UnpivotRefusal, Unpivoted, unpivot,
+    Columns, Group, RowOrder, Source, Unpivot, UnpivotRefusal, Unpivoted, unpivot,
 };
 
 use super::{
@@ -38,6 +42,7 @@ use super::{
     names_of, not_held_refusal_of, raven, refusal, threads, value_of_list, with_threads,
 };
 use crate::rview::{RView, is_null, sexptype, slice_mut, strings, sym_class};
+use crate::strings::Str;
 
 /// The unpivot of the table value `x`: the columns `columns` stacked into one
 /// value column, or the columns of each entry of a list into the value column
@@ -57,11 +62,14 @@ use crate::rview::{RView, is_null, sexptype, slice_mut, strings, sym_class};
 ///   columns of one group.
 /// @param drop_missing Logical: Drops the rows whose value cells are all
 ///   missing.
+/// @param row_order Character: The order of the rows of the result,
+///   `"row_major"` or `"column_major"`.
 /// @param threads Integer: The threads that the work may use.
 /// @return The value, or an object of class `r8_refused`.
 /// @keywords internal
 /// @noRd
 #[extendr]
+#[allow(clippy::too_many_arguments)]
 fn r8_table_unpivot(
     x: Robj,
     columns: Robj,
@@ -69,6 +77,7 @@ fn r8_table_unpivot(
     values_to: Robj,
     labels: Robj,
     drop_missing: bool,
+    row_order: &str,
     threads: i32,
 ) -> Result<Robj> {
     let x = unsafe { x.get() };
@@ -82,6 +91,7 @@ fn r8_table_unpivot(
                 unsafe { values_to.get() },
                 unsafe { labels.get() },
                 drop_missing,
+                row_order,
             ) {
                 Ok(read) => read,
                 Err(refused) => return Ok(refused),
@@ -103,8 +113,8 @@ fn r8_table_unpivot(
 /// that `drop_missing` keeps, and no cell is written
 /// (`rtemis_r8::table::reshape::unpivot::dry_run()`).
 ///
-/// @param x,columns,names_to,values_to,labels,drop_missing,threads The
-///   arguments of `r8_table_unpivot()`.
+/// @param x,columns,names_to,values_to,labels,drop_missing,row_order,threads
+///   The arguments of `r8_table_unpivot()`.
 /// @return A list of `rows` and `rows_after`, doubles; `columns`, as vectors
 ///   `column`, `to`, `change`, `type`, and `type_to`; `levels`; and `rules`,
 ///   as vectors `position`, `id`, and `kept`. Or an object of class
@@ -112,6 +122,7 @@ fn r8_table_unpivot(
 /// @keywords internal
 /// @noRd
 #[extendr]
+#[allow(clippy::too_many_arguments)]
 fn r8_table_unpivot_dry_run(
     x: Robj,
     columns: Robj,
@@ -119,6 +130,7 @@ fn r8_table_unpivot_dry_run(
     values_to: Robj,
     labels: Robj,
     drop_missing: bool,
+    row_order: &str,
     threads: i32,
 ) -> Result<Robj> {
     let x = unsafe { x.get() };
@@ -132,6 +144,7 @@ fn r8_table_unpivot_dry_run(
                 unsafe { values_to.get() },
                 unsafe { labels.get() },
                 drop_missing,
+                row_order,
             ) {
                 Ok(read) => read,
                 Err(refused) => return Ok(refused),
@@ -152,12 +165,13 @@ fn r8_table_unpivot_dry_run(
 /// (`rtemis_r8::table::reshape::unpivot::explain()`). Every node is
 /// `pending`.
 ///
-/// @param x,columns,names_to,values_to,labels,drop_missing,threads The
-///   arguments of `r8_table_unpivot()`.
+/// @param x,columns,names_to,values_to,labels,drop_missing,row_order,threads
+///   The arguments of `r8_table_unpivot()`.
 /// @return A list of `nodes`, or an object of class `r8_refused`.
 /// @keywords internal
 /// @noRd
 #[extendr]
+#[allow(clippy::too_many_arguments)]
 fn r8_table_unpivot_plan(
     x: Robj,
     columns: Robj,
@@ -165,6 +179,7 @@ fn r8_table_unpivot_plan(
     values_to: Robj,
     labels: Robj,
     drop_missing: bool,
+    row_order: &str,
     threads: i32,
 ) -> Result<Robj> {
     let x = unsafe { x.get() };
@@ -178,6 +193,7 @@ fn r8_table_unpivot_plan(
                 unsafe { values_to.get() },
                 unsafe { labels.get() },
                 drop_missing,
+                row_order,
             ) {
                 Ok(read) => read,
                 Err(refused) => return Ok(refused),
@@ -290,6 +306,7 @@ struct Args {
     values_to: Option<String>,
     labels: Option<Vec<String>>,
     drop_missing: bool,
+    row_order: RowOrder,
 }
 
 impl Args {
@@ -320,6 +337,7 @@ impl Args {
             values_to: self.values_to.as_deref(),
             labels: labels.as_deref(),
             drop_missing: self.drop_missing,
+            row_order: self.row_order,
             threads: threads(),
         })
     }
@@ -335,8 +353,8 @@ fn texts(x: SEXP) -> Vec<String> {
 }
 
 /// The table value and the arguments of an unpivot, or the refusal of a value
-/// that is not a table and an internal error for `columns` of another form
-/// than `r8unpivot()` gives it.
+/// that is not a table and an internal error for `columns` or `row_order` of
+/// another form than `r8unpivot()` gives them.
 fn read_call(
     x: SEXP,
     columns: SEXP,
@@ -344,7 +362,14 @@ fn read_call(
     values_to: SEXP,
     labels: SEXP,
     drop_missing: bool,
+    row_order: &str,
 ) -> std::result::Result<(Held, Args), Robj> {
+    let Some(row_order) = RowOrder::from_name(row_order) else {
+        return Err(internal(
+            "the order of the rows of the unpivot",
+            &format!("`row_order` is \"{row_order}\""),
+        ));
+    };
     let h = Held::from_value(x).map_err(|e| not_held_refusal_of(e, "x", x))?;
     let (one, groups) = match sexptype(columns) {
         SEXPTYPE::STRSXP => (texts(columns), None),
@@ -378,6 +403,7 @@ fn read_call(
             .then(|| texts(values_to).into_iter().next().unwrap_or_default()),
         labels: (!is_null(labels)).then(|| texts(labels)),
         drop_missing,
+        row_order,
     };
     Ok((h, args))
 }
@@ -405,11 +431,11 @@ enum Job {
     Repeat(Cells),
     /// The names column: the code of each row's stacked column.
     Codes(*mut i32),
-    /// A value column: the cells of its stacked columns, row by row.
-    Interleave(Cells),
+    /// A value column: the cells of its stacked columns.
+    Values(Cells),
     /// A value column of factors whose levels it combines: the codes of its
-    /// stacked columns, row by row, each mapped by its column's map to the
-    /// value column's levels.
+    /// stacked columns, each mapped by its column's map to the value column's
+    /// levels.
     Recode(Vec<Cow<'static, [i32]>>, Vec<Vec<i32>>, *mut i32),
 }
 
@@ -419,65 +445,38 @@ unsafe impl Send for Job {}
 unsafe impl Sync for Job {}
 
 impl Job {
-    /// Writes the job's column, of `rows` elements, the rows `at` of the long
-    /// form where given, `k` rows for each row of `x`, on `threads` threads.
+    /// Writes the job's column, the rows of `layout`, on `threads` threads.
     ///
     /// # Safety
     ///
-    /// The new vector has `rows` elements, and each source the rows of `x`.
-    unsafe fn run(&self, k: usize, rows: usize, at: Option<&[u32]>, threads: usize) {
-        fn repeat<T: Copy + Send + Sync>(
-            src: &[T],
-            k: usize,
-            at: Option<&[u32]>,
-            out: &mut [T],
-            threads: usize,
-        ) {
-            match at {
-                None => kernel::repeat_each(src, k, out, threads),
-                Some(at) => kernel::repeat_at(src, k, at, out, threads),
-            }
-        }
-        fn interleave<T: Copy + Send + Sync>(
-            sources: &[Cow<'static, [T]>],
-            at: Option<&[u32]>,
-            out: &mut [T],
-            threads: usize,
-        ) where
+    /// The new vector has the rows of `layout`, and each source the rows of
+    /// `x`.
+    unsafe fn run(&self, layout: Layout<'_>, threads: usize) {
+        fn refs<'a, T>(sources: &'a [Cow<'static, [T]>]) -> Vec<&'a [T]>
+        where
             [T]: ToOwned,
         {
-            let refs: Vec<&[T]> = sources.iter().map(|c| &**c).collect();
-            match at {
-                None => kernel::interleave(&refs, out, threads),
-                Some(at) => kernel::interleave_at(&refs, at, out, threads),
-            }
+            sources.iter().map(|c| &**c).collect()
         }
+        let rows = layout.len();
         unsafe {
             match self {
                 Job::Repeat(Cells::Doubles(s, p)) => {
-                    repeat(&s[0], k, at, slice_mut(*p, rows), threads)
+                    kernel::repeat(&s[0], layout, slice_mut(*p, rows), threads)
                 }
                 Job::Repeat(Cells::Integers(s, p)) => {
-                    repeat(&s[0], k, at, slice_mut(*p, rows), threads)
+                    kernel::repeat(&s[0], layout, slice_mut(*p, rows), threads)
                 }
-                Job::Codes(p) => match at {
-                    None => kernel::codes(k, slice_mut(*p, rows), threads),
-                    Some(at) => kernel::codes_at(k, at, slice_mut(*p, rows), threads),
-                },
-                Job::Interleave(Cells::Doubles(s, p)) => {
-                    interleave(s, at, slice_mut(*p, rows), threads)
+                Job::Codes(p) => kernel::names(layout, slice_mut(*p, rows), threads),
+                Job::Values(Cells::Doubles(s, p)) => {
+                    kernel::values(&refs(s), layout, slice_mut(*p, rows), threads)
                 }
-                Job::Interleave(Cells::Integers(s, p)) => {
-                    interleave(s, at, slice_mut(*p, rows), threads)
+                Job::Values(Cells::Integers(s, p)) => {
+                    kernel::values(&refs(s), layout, slice_mut(*p, rows), threads)
                 }
                 Job::Recode(s, maps, p) => {
-                    let refs: Vec<&[i32]> = s.iter().map(|c| &**c).collect();
                     let maps: Vec<&[i32]> = maps.iter().map(Vec::as_slice).collect();
-                    let out = slice_mut(*p, rows);
-                    match at {
-                        None => kernel::interleave_codes(&refs, &maps, out, threads),
-                        Some(at) => kernel::interleave_codes_at(&refs, &maps, at, out, threads),
-                    }
+                    kernel::values_codes(&refs(s), &maps, layout, slice_mut(*p, rows), threads)
                 }
             }
         }
@@ -489,7 +488,7 @@ impl Job {
 /// columns and its new vector.
 enum Texts {
     Repeat(SEXP, SEXP),
-    Interleave(Vec<SEXP>, SEXP),
+    Values(Vec<SEXP>, SEXP),
 }
 
 /// The elements of the character vector `x`: its array of string pointers,
@@ -526,57 +525,93 @@ impl Strings {
 /// texts.
 const TEXT_BLOCK: usize = 1024;
 
-/// Writes the columns of texts `texts`, of the rows `at` of the long form
-/// where given, `k` rows for each of the `n` rows of `x`, on R's thread.
-fn write_texts(texts: &[Texts], k: usize, n: usize, at: Option<&[u32]>) {
+/// Writes the columns of texts `texts`, the rows of `layout`, on R's thread,
+/// in the form `writes`: direct stores by the core's kernels where every
+/// source of a column is held as an array (`crate::strings`), and
+/// `SET_STRING_ELT()` otherwise.
+fn write_texts(texts: &[Texts], layout: Layout<'_>, writes: StringWrites) {
+    let direct = writes == StringWrites::Direct;
     for t in texts {
-        unsafe {
-            match (t, at) {
-                (Texts::Repeat(from, v), None) => {
-                    let s = Strings::of(*from);
-                    for i in 0..n {
-                        if i % TEXT_BLOCK == 0 {
-                            tick_block();
-                        }
-                        let e = s.get(i);
-                        for j in 0..k {
-                            SET_STRING_ELT(*v, (i * k + j) as R_xlen_t, e);
-                        }
-                    }
+        match t {
+            Texts::Repeat(from, v) => match unsafe { crate::strings::held(*from) } {
+                Some(src) if direct => {
+                    crate::strings::count(StringWrites::Direct);
+                    // SAFETY: `v` is a new vector of this call, and every
+                    // string stored an element of an input column.
+                    let out = unsafe { crate::strings::stores(*v) };
+                    kernel::repeat(src, layout, out, 1);
                 }
-                (Texts::Repeat(from, v), Some(at)) => {
-                    let s = Strings::of(*from);
-                    for (r, &p) in at.iter().enumerate() {
-                        if r % TEXT_BLOCK == 0 {
-                            tick_block();
-                        }
-                        SET_STRING_ELT(*v, r as R_xlen_t, s.get(p as usize / k));
-                    }
+                Some(src) => {
+                    crate::strings::count(StringWrites::Api);
+                    repeat_texts(|i| src[i].0, *v, layout);
                 }
-                (Texts::Interleave(from, v), None) => {
-                    let s: Vec<Strings> = from.iter().map(|&f| Strings::of(f)).collect();
-                    for i in 0..n {
-                        if i % TEXT_BLOCK == 0 {
-                            tick_block();
-                        }
-                        for (j, s) in s.iter().enumerate() {
-                            SET_STRING_ELT(*v, (i * k + j) as R_xlen_t, s.get(i));
-                        }
-                    }
+                None => {
+                    crate::strings::count(StringWrites::Api);
+                    repeat_texts(|i| unsafe { STRING_ELT(*from, i as R_xlen_t) }, *v, layout);
                 }
-                (Texts::Interleave(from, v), Some(at)) => {
-                    let s: Vec<Strings> = from.iter().map(|&f| Strings::of(f)).collect();
-                    for (r, &p) in at.iter().enumerate() {
-                        if r % TEXT_BLOCK == 0 {
-                            tick_block();
-                        }
-                        let p = p as usize;
-                        SET_STRING_ELT(*v, r as R_xlen_t, s[p % k].get(p / k));
+            },
+            Texts::Values(from, v) => {
+                let held: Option<Vec<&[Str]>> = from
+                    .iter()
+                    .map(|&f| unsafe { crate::strings::held(f) })
+                    .collect();
+                match held {
+                    Some(srcs) if direct => {
+                        crate::strings::count(StringWrites::Direct);
+                        // SAFETY: as for a repeated column.
+                        let out = unsafe { crate::strings::stores(*v) };
+                        kernel::values(&srcs, layout, out, 1);
+                    }
+                    Some(srcs) => {
+                        crate::strings::count(StringWrites::Api);
+                        value_texts(|j, i| srcs[j][i].0, *v, layout);
+                    }
+                    None => {
+                        crate::strings::count(StringWrites::Api);
+                        let s: Vec<Strings> = from.iter().map(|&f| Strings::of(f)).collect();
+                        value_texts(|j, i| unsafe { s[j].get(i) }, *v, layout);
                     }
                 }
             }
         }
     }
+}
+
+/// Writes the element `get(i)` of the row `i` of `x` into each row of the
+/// result whose place is `(i, j)`. Every row of either order goes in blocks of
+/// [`TEXT_BLOCK`] rows of `x`, each block one stacked position `j` at a time,
+/// so that each block of `x` is read from the cache `k` times and consecutive
+/// writes take different strings: `SET_STRING_ELT()` raises the reference
+/// count of each string it stores, and the raises of one string one after
+/// another wait on each other. The kept rows go in their order, in which
+/// consecutive rows of one position hold different rows of `x`.
+fn repeat_texts(get: impl Fn(usize) -> SEXP, v: SEXP, layout: Layout<'_>) {
+    let by_blocks = |n: usize, k: usize, row: &dyn Fn(usize, usize) -> usize| {
+        for lo in (0..n).step_by(TEXT_BLOCK) {
+            tick_block();
+            let hi = (lo + TEXT_BLOCK).min(n);
+            for j in 0..k {
+                for i in lo..hi {
+                    unsafe { SET_STRING_ELT(v, row(i, j) as R_xlen_t, get(i)) };
+                }
+            }
+        }
+    };
+    match layout {
+        Layout::RowMajor { n, k } => by_blocks(n, k, &|i, j| i * k + j),
+        Layout::ColumnMajor { n, k } => by_blocks(n, k, &|i, j| j * n + i),
+        _ => layout.for_each_place(|r, i, _| unsafe {
+            SET_STRING_ELT(v, r as R_xlen_t, get(i));
+        }),
+    }
+}
+
+/// Writes the element `get(j, i)` of the stacked column `j` and the row `i` of
+/// `x` into the row of the result whose place is `(i, j)`.
+fn value_texts(get: impl Fn(usize, usize) -> SEXP, v: SEXP, layout: Layout<'_>) {
+    layout.for_each_place(|r, i, j| unsafe {
+        SET_STRING_ELT(v, r as R_xlen_t, get(j, i));
+    });
 }
 
 /// The value of the unpivot `u` of the table `h`: each column of the result
@@ -586,6 +621,10 @@ fn write_texts(texts: &[Texts], k: usize, n: usize, at: Option<&[u32]>) {
 /// levels of `u`. A value column of factors whose levels it combines takes
 /// the combined levels. spec: R8/reshape#the-long-form
 fn unpivot_value(h: &Held, u: Unpivoted) -> Result<Robj> {
+    let writes = match crate::strings::writes_for((0..h.names.len()).map(|i| h.column(i)))? {
+        Ok(w) => w,
+        Err(refused) => return Ok(refused),
+    };
     crate::conversion::note_rules(u.rules);
     crate::conversion::note_unpivot_types(u.types);
     let q = raven();
@@ -596,13 +635,14 @@ fn unpivot_value(h: &Held, u: Unpivoted) -> Result<Robj> {
         x_rows,
         k,
         rows,
+        row_order,
         kept,
         columns,
         levels,
         meta,
         ..
     } = u;
-    let at = kept.as_deref();
+    let layout = row_order.layout(x_rows, k, kept.as_deref());
     let mut made = NewColumns::with_capacity(columns.len());
     let mut jobs: Vec<Job> = Vec::with_capacity(columns.len());
     let mut texts: Vec<Texts> = Vec::new();
@@ -655,7 +695,7 @@ fn unpivot_value(h: &Held, u: Unpivoted) -> Result<Robj> {
                 None => return Err(stored_as(&col.name, t)),
             },
             Source::Values(_) if t == SEXPTYPE::STRSXP => {
-                texts.push(Texts::Interleave(from.clone(), v))
+                texts.push(Texts::Values(from.clone(), v))
             }
             Source::Values(values) => match (&values.recode, t) {
                 (Some(recode), SEXPTYPE::INTSXP) => {
@@ -666,7 +706,7 @@ fn unpivot_value(h: &Held, u: Unpivoted) -> Result<Robj> {
                 }
                 (Some(_), _) => return Err(stored_as(&col.name, t)),
                 (None, _) => match cells() {
-                    Some(cells) => jobs.push(Job::Interleave(cells)),
+                    Some(cells) => jobs.push(Job::Values(cells)),
                     None => return Err(stored_as(&col.name, t)),
                 },
             },
@@ -681,7 +721,7 @@ fn unpivot_value(h: &Held, u: Unpivoted) -> Result<Robj> {
             unsafe { Rf_setAttrib(v, R_LevelsSymbol, crate::value::strings(&names)) };
         }
     }
-    write_columns(&jobs, &texts, k, x_rows, rows, at);
+    write_columns(&jobs, &texts, layout, writes);
     let list = made.into_list();
     let names: Vec<&str> = columns.iter().map(|c| c.name.as_str()).collect();
     unsafe {
@@ -698,40 +738,33 @@ fn stored_as(name: &str, t: SEXPTYPE) -> Error {
     Error::Other(format!("the column `{name}` is stored as {t:?}"))
 }
 
-/// Writes the columns `jobs` and `texts` of the result, of `rows` rows, the
-/// rows `at` of the long form where given, `k` for each of the `n` rows of
-/// `x`: the columns of numbers on a thread of their own, whose kernels take
-/// the other threads of the call, while R's thread writes the columns of
-/// texts; all on R's thread where the call has one thread, the result has no
-/// column of texts, or the cells are few. `std::thread::scope` joins the
-/// thread before it returns, also when R's thread unwinds on the user's
-/// interrupt.
-fn write_columns(
-    jobs: &[Job],
-    texts: &[Texts],
-    k: usize,
-    n: usize,
-    rows: usize,
-    at: Option<&[u32]>,
-) {
+/// Writes the columns `jobs` and `texts` of the result, the rows of
+/// `layout`: the columns of numbers on a thread of their own, whose kernels
+/// take the other threads of the call, while R's thread writes the columns of
+/// texts in the form `writes`; all on R's thread where the call has one
+/// thread, the result has no column of texts, or the cells are few.
+/// `std::thread::scope` joins the thread before it returns, also when R's
+/// thread unwinds on the user's interrupt.
+fn write_columns(jobs: &[Job], texts: &[Texts], layout: Layout<'_>, writes: StringWrites) {
+    let rows = layout.len();
     if rows == 0 {
         return;
     }
     let threads = threads();
     let numbers = |threads: usize| {
         for j in jobs {
-            unsafe { j.run(k, rows, at, threads) };
+            unsafe { j.run(layout, threads) };
         }
     };
     if texts.is_empty() || jobs.is_empty() || threads <= 1 || jobs.len() * rows < CELLS_FOR_THREADS
     {
         numbers(threads);
-        write_texts(texts, k, n, at);
+        write_texts(texts, layout, writes);
         return;
     }
     std::thread::scope(|s| {
         let beside = std::thread::Builder::new().spawn_scoped(s, || numbers(threads - 1));
-        write_texts(texts, k, n, at);
+        write_texts(texts, layout, writes);
         match beside {
             Ok(h) => {
                 if let Err(p) = h.join() {

@@ -5,10 +5,15 @@
 //! [`unpivot()`] checks the call and the stacked columns' types, and gives the
 //! rows of the result as rows of the long form, the source of each column,
 //! the names column's levels, and the result's type, metadata, and rules; the
-//! host writes the cells with the [`super::kernel`] functions. A row of `x`
-//! gives its `k` rows together, one for each stacked column of a group, in
-//! the order of `columns`, so that the row `i * k + j` of the long form holds
-//! the row `i` of `x` and the stacked column `j` of each group.
+//! host writes the cells with the [`super::kernel`] functions. The long form
+//! holds a row for each row `i` of `x` and each stacked column `j` of a
+//! group, in the order of `columns`, in the order of rows that the call
+//! states ([`RowOrder`]): row-major, the default, where each row of `x` gives
+//! its `k` rows together, so that the row `i * k + j` holds `(i, j)`; or
+//! column-major, where each stacked position gives its `n` rows together, so
+//! that the row `j * n + i` holds `(i, j)`. Column-major order is the
+//! row-major result sorted stably by the names column; both orders hold the
+//! same rows, the same columns, and the same type.
 //!
 //! The stacked columns of a group have one kind, one unit, one zone, and, for
 //! factors, one set of levels in one order; unordered factors of
@@ -50,6 +55,8 @@ use crate::rules::parallel::over_rows;
 use crate::table::input::Input;
 use crate::table::join::{MAX_ROWS, union};
 
+use super::kernel::Layout;
+
 /// The rows of `x` between two checks of the cancel flag and two ticks of
 /// progress.
 const BLOCK: usize = 4096;
@@ -59,7 +66,7 @@ pub const VALUE: &str = "value";
 
 /// A call of an unpivot: the stacked columns, the names of the new columns,
 /// the labels of the stacked columns, whether rows of missing values are
-/// dropped, and the threads.
+/// dropped, the order of the rows, and the threads.
 #[derive(Debug, Clone, Copy)]
 pub struct Unpivot<'c> {
     /// The stacked columns: one group, or several.
@@ -75,8 +82,55 @@ pub struct Unpivot<'c> {
     pub labels: Option<&'c [&'c str]>,
     /// Drops the rows whose value cells are all missing.
     pub drop_missing: bool,
+    /// The order of the rows of the result.
+    pub row_order: RowOrder,
     /// The threads that the work may use.
     pub threads: usize,
+}
+
+/// The order of the rows of the long form, the cells of the block of `n` rows
+/// of `x` by `k` stacked positions enumerated row by row or column by column.
+/// spec: R8/reshape#the-long-form
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum RowOrder {
+    /// Each row of `x` gives its `k` rows together, in the order of the
+    /// stacked columns: the row `i * k + j` holds `(i, j)`.
+    #[default]
+    RowMajor,
+    /// Each stacked position gives its `n` rows together, in the order of the
+    /// rows of `x`: the row `j * n + i` holds `(i, j)`. The result is the
+    /// row-major result sorted stably by the names column.
+    ColumnMajor,
+}
+
+impl RowOrder {
+    /// Every order, in the order of the host's choices.
+    pub const ALL: [RowOrder; 2] = [RowOrder::RowMajor, RowOrder::ColumnMajor];
+
+    /// The order's name in a call: `"row_major"` or `"column_major"`.
+    pub const fn name(self) -> &'static str {
+        match self {
+            RowOrder::RowMajor => "row_major",
+            RowOrder::ColumnMajor => "column_major",
+        }
+    }
+
+    /// The order that `name` names, or `None`.
+    pub fn from_name(name: &str) -> Option<RowOrder> {
+        RowOrder::ALL.into_iter().find(|o| o.name() == name)
+    }
+
+    /// The rows of a result in this order as places of the long form of `n`
+    /// rows of `x` by `k` positions: every place, or the kept places `kept`,
+    /// numbered in this order ([`Unpivoted::kept`]).
+    pub fn layout(self, n: usize, k: usize, kept: Option<&[u32]>) -> Layout<'_> {
+        match (self, kept) {
+            (RowOrder::RowMajor, None) => Layout::RowMajor { n, k },
+            (RowOrder::RowMajor, Some(at)) => Layout::RowMajorAt { k, at },
+            (RowOrder::ColumnMajor, None) => Layout::ColumnMajor { n, k },
+            (RowOrder::ColumnMajor, Some(at)) => Layout::ColumnMajorAt { n, at },
+        }
+    }
 }
 
 /// The stacked columns of an unpivot.
@@ -110,9 +164,13 @@ pub struct Unpivoted {
     pub k: usize,
     /// The rows of the result.
     pub rows: usize,
-    /// The rows of the long form that the result holds, each `i * k + j`, in
-    /// order, where `drop_missing` drops rows; `None` where the result holds
-    /// every row of the long form.
+    /// The order of the rows of the result.
+    pub row_order: RowOrder,
+    /// The rows of the long form that the result holds, where `drop_missing`
+    /// drops rows, in order, each by its number in the order of the result:
+    /// `i * k + j` in row-major order and `j * n + i` in column-major order,
+    /// for the row `i` of `x`, of `n`, and the stacked column `j`; `None`
+    /// where the result holds every row of the long form.
     pub kept: Option<Vec<u32>>,
     /// The columns of the result, in order: those of `x` outside `columns`,
     /// in the order of `x`, the names column, then the value columns.
@@ -131,6 +189,15 @@ pub struct Unpivoted {
     pub types: UnpivotTypes,
 }
 
+impl Unpivoted {
+    /// The rows of the result as places of the long form, which the kernels
+    /// of [`super::kernel`] write.
+    pub fn layout(&self) -> Layout<'_> {
+        self.row_order
+            .layout(self.x_rows, self.k, self.kept.as_deref())
+    }
+}
+
 /// A column of the result: its name and the source of its cells.
 #[derive(Debug, Clone, PartialEq)]
 pub struct UnpivotedColumn {
@@ -144,13 +211,13 @@ pub struct UnpivotedColumn {
 #[derive(Debug, Clone, PartialEq)]
 pub enum Source {
     /// The column of `x` at this place, each row repeated once for each
-    /// stacked column ([`super::kernel::repeat_each()`]).
+    /// stacked column ([`super::kernel::repeat()`]).
     Repeated(usize),
     /// The names column: the code of each row's stacked column
-    /// ([`super::kernel::codes()`]).
+    /// ([`super::kernel::names()`]).
     Names,
-    /// A value column: the cells of its stacked columns, row by row
-    /// ([`super::kernel::interleave()`]).
+    /// A value column: the cells of its stacked columns
+    /// ([`super::kernel::values()`]).
     Values(Values),
 }
 
@@ -249,7 +316,7 @@ fn rows_after<'a, A: Access<'a>>(c: &Checked<'a, A>, call: &Unpivot<'_>) -> usiz
     if call.drop_missing {
         kept_parts::<Count, A>(&c.cols, c.groups, c.k, call.threads)
             .iter()
-            .map(|p| p.0)
+            .map(|p| p.count)
             .sum()
     } else {
         c.x_rows * c.k
@@ -268,7 +335,7 @@ fn unpivoted<'a, A: Access<'a>, F>(
 ) -> Result<(Unpivoted, F), UnpivotRefusal> {
     let c = check(x, x_def, call, clock)?;
     let kept = if call.drop_missing {
-        let kept = kept_rows(&c.cols, c.groups, c.k, call.threads);
+        let kept = kept_rows(&c.cols, c.groups, c.k, call.row_order, call.threads);
         clock.lap("keep");
         kept
     } else {
@@ -280,6 +347,7 @@ fn unpivoted<'a, A: Access<'a>, F>(
         x_rows: c.x_rows,
         k: c.k,
         rows,
+        row_order: call.row_order,
         kept,
         columns: c.columns,
         levels: c.levels,
@@ -762,50 +830,140 @@ fn combined(levels: &[Vec<String>]) -> Recode {
 }
 
 /// Where a scan of the rows of the long form puts the rows that hold a cell
-/// of a value column: their places ([`Vec<u32>`]) or their count
+/// of a value column: their numbers in row-major order ([`ByRow`]), their
+/// numbers in column-major order, by position ([`ByPosition`]), or their count
 /// ([`Count`]).
-trait Kept: Default + Send {
-    /// Takes the rows `rows` of the long form, each `i * k + j`, in order.
-    fn take(&mut self, rows: &[u32]);
+trait Take: Send {
+    /// The empty scan of a long form of `n` rows of `x` by `k` positions.
+    fn new(n: usize, k: usize) -> Self;
+    /// Takes the rows that `present` marks, `b` consecutive rows of `x` from
+    /// `first` by `k` positions, `present[i * k + j]` for the row `first + i`,
+    /// through `buf`, of at least `present.len()` elements.
+    fn take(&mut self, present: &[bool], first: usize, buf: &mut [u32]);
 }
 
-impl Kept for Vec<u32> {
+/// The numbers `i * k + j` of the kept rows, in row-major order.
+struct ByRow {
+    /// The stacked positions.
+    k: usize,
+    /// The numbers, ascending.
+    rows: Vec<u32>,
+}
+
+impl Take for ByRow {
+    fn new(_: usize, k: usize) -> Self {
+        ByRow {
+            k,
+            rows: Vec::new(),
+        }
+    }
+
     #[inline]
-    fn take(&mut self, rows: &[u32]) {
-        self.extend_from_slice(rows);
+    fn take(&mut self, present: &[bool], first: usize, buf: &mut [u32]) {
+        let len = compact(present.iter().copied(), first * self.k, buf);
+        self.rows.extend_from_slice(&buf[..len]);
+    }
+}
+
+/// The numbers `j * n + i` of the kept rows, in column-major order, by
+/// position: the scan of a range of rows of `x` keeps each position's rows
+/// apart, and the ranges join position by position ([`kept_rows()`]).
+struct ByPosition {
+    /// The rows of `x`.
+    n: usize,
+    /// The numbers of each position, ascending.
+    rows: Vec<Vec<u32>>,
+}
+
+impl Take for ByPosition {
+    fn new(n: usize, k: usize) -> Self {
+        ByPosition {
+            n,
+            rows: vec![Vec::new(); k],
+        }
+    }
+
+    #[inline]
+    fn take(&mut self, present: &[bool], first: usize, buf: &mut [u32]) {
+        let k = self.rows.len();
+        for (j, rows) in self.rows.iter_mut().enumerate() {
+            let marks = present[j..].iter().step_by(k).copied();
+            let len = compact(marks, j * self.n + first, buf);
+            rows.extend_from_slice(&buf[..len]);
+        }
     }
 }
 
 /// The count of the rows that a scan keeps.
 #[derive(Debug, Default, Clone, Copy)]
-struct Count(usize);
+struct Count {
+    /// The rows kept.
+    count: usize,
+}
 
-impl Kept for Count {
+impl Take for Count {
+    fn new(_: usize, _: usize) -> Self {
+        Count::default()
+    }
+
     #[inline]
-    fn take(&mut self, rows: &[u32]) {
-        self.0 += rows.len();
+    fn take(&mut self, present: &[bool], _: usize, _: &mut [u32]) {
+        self.count += present.iter().filter(|&&here| here).count();
     }
 }
 
-/// The rows of the long form that hold a cell of a value column, each `i * k +
-/// j`, in order; `None` where every row does. The stacked columns are `cols`,
-/// `groups` groups of `k`. NaN is a value.
+/// Writes to `buf` the numbers `first + p` of the marks `p` of `marks` that
+/// hold, in order, and gives their count. Each number is written and
+/// counted where it is marked, so that the compaction takes no branch on the
+/// cells, whose missing cells fall at random.
+#[inline(always)]
+fn compact(marks: impl Iterator<Item = bool>, first: usize, buf: &mut [u32]) -> usize {
+    let mut len = 0;
+    for (p, here) in marks.enumerate() {
+        buf[len] = (first + p) as u32;
+        len += usize::from(here);
+    }
+    len
+}
+
+/// The rows of the long form that hold a cell of a value column, in the order
+/// `order`, each by its number in that order ([`Unpivoted::kept`]); `None`
+/// where every row does. The stacked columns are `cols`, `groups` groups of
+/// `k`. NaN is a value.
 fn kept_rows<'a, A: Access<'a>>(
     cols: &KeyColumns<'a, A>,
     groups: usize,
     k: usize,
+    order: RowOrder,
     threads: usize,
 ) -> Option<Vec<u32>> {
-    let parts: Vec<Vec<u32>> = kept_parts(cols, groups, k, threads);
-    let total: usize = parts.iter().map(Vec::len).sum();
-    if total == cols.rows * k {
-        return None;
+    let all = cols.rows * k;
+    match order {
+        RowOrder::RowMajor => {
+            let parts: Vec<ByRow> = kept_parts(cols, groups, k, threads);
+            let total: usize = parts.iter().map(|p| p.rows.len()).sum();
+            (total != all).then(|| {
+                let mut out = Vec::with_capacity(total);
+                for p in parts {
+                    out.extend_from_slice(&p.rows);
+                }
+                out
+            })
+        }
+        RowOrder::ColumnMajor => {
+            let parts: Vec<ByPosition> = kept_parts(cols, groups, k, threads);
+            let total: usize = parts.iter().flat_map(|p| &p.rows).map(Vec::len).sum();
+            (total != all).then(|| {
+                let mut out = Vec::with_capacity(total);
+                for j in 0..k {
+                    for p in &parts {
+                        out.extend_from_slice(&p.rows[j]);
+                    }
+                }
+                out
+            })
+        }
     }
-    let mut out = Vec::with_capacity(total);
-    for p in parts {
-        out.extend_from_slice(&p);
-    }
-    Some(out)
 }
 
 /// Marks `present[i * k + j]` where `here` holds of the cell `i` of `x`, the
@@ -817,26 +975,12 @@ fn mark<T>(present: &mut [bool], k: usize, j: usize, x: &[T], here: impl Fn(&T) 
     }
 }
 
-/// Gives `out` the rows of the long form that `present` marks, numbered from
-/// `first`, through `buf`, of at least `present.len()` elements. Each row is
-/// written to `buf` and counted where it is marked, so that the compaction
-/// takes no branch on the cells, whose missing cells fall at random.
-#[inline(always)]
-fn take_marked<K: Kept>(present: &[bool], first: usize, buf: &mut [u32], out: &mut K) {
-    let mut len = 0;
-    for (p, &here) in present.iter().enumerate() {
-        buf[len] = (first + p) as u32;
-        len += usize::from(here);
-    }
-    out.take(&buf[..len]);
-}
-
 /// The rows of the long form that hold a cell of a value column, in parts of
 /// consecutive rows of `x`, in order: on the call's threads where every
 /// stacked column is of numbers whose host holds an array, and on one thread
 /// otherwise ([`kept_by_blocks()`]). Each block of rows of `x` is marked
-/// column by column, then compacted ([`take_marked()`]).
-fn kept_parts<'a, K: Kept, A: Access<'a>>(
+/// column by column, then taken ([`Take::take()`]).
+fn kept_parts<'a, K: Take, A: Access<'a>>(
     cols: &KeyColumns<'a, A>,
     groups: usize,
     k: usize,
@@ -858,7 +1002,7 @@ fn kept_parts<'a, K: Kept, A: Access<'a>>(
         .collect();
     match numbers {
         Some(numbers) => over_rows(n, threads, |lo, hi, cancel| {
-            let mut out = K::default();
+            let mut out = K::new(n, k);
             let mut present = vec![false; BLOCK * k];
             let mut buf = vec![0u32; BLOCK * k];
             for b0 in (lo..hi).step_by(BLOCK) {
@@ -879,7 +1023,7 @@ fn kept_parts<'a, K: Kept, A: Access<'a>>(
                         }
                     }
                 }
-                take_marked(present, b0 * k, &mut buf, &mut out);
+                out.take(present, b0, &mut buf);
             }
             out
         }),
@@ -889,13 +1033,13 @@ fn kept_parts<'a, K: Kept, A: Access<'a>>(
 
 /// [`kept_parts()`] of stacked columns of any kind, read by blocks of rows on
 /// one thread, as one part.
-fn kept_by_blocks<'a, K: Kept, A: Access<'a>>(
+fn kept_by_blocks<'a, K: Take, A: Access<'a>>(
     cols: &KeyColumns<'a, A>,
     groups: usize,
     k: usize,
 ) -> K {
     let n = cols.rows;
-    let mut out = K::default();
+    let mut out = K::new(n, k);
     let mut present = vec![false; BLOCK * k];
     let mut buf = vec![0u32; BLOCK * k];
     for lo in (0..n).step_by(BLOCK) {
@@ -922,7 +1066,7 @@ fn kept_by_blocks<'a, K: Kept, A: Access<'a>>(
                 }
             }
         }
-        take_marked(present, lo * k, &mut buf, &mut out);
+        out.take(present, lo, &mut buf);
     }
     out
 }
@@ -942,6 +1086,7 @@ mod tests {
             values_to: None,
             labels: None,
             drop_missing: false,
+            row_order: RowOrder::RowMajor,
             threads: 1,
         }
     }
@@ -1201,15 +1346,29 @@ mod tests {
             (Columns::One(&["s1", "s2", "s3"]), 1),
             (Columns::Groups(&gs), 2),
         ] {
-            // The row `i * 3 + j` holds a cell of a value column where a group
-            // has the cell `i` of its column `j`.
-            let want: Vec<u32> = (0..n * 3)
-                .filter(|&r| (0..groups).any(|g| present[g * 3 + r % 3][r / 3]))
+            // The place `(i, j)` holds a cell of a value column where a group
+            // has the cell `i` of its column `j`; its number is `i * 3 + j` in
+            // row-major order and `j * n + i` in column-major order, and the
+            // kept places are those numbers, ascending.
+            let here = |i: usize, j: usize| (0..groups).any(|g| present[g * 3 + j][i]);
+            let by_row: Vec<u32> = (0..n * 3)
+                .filter(|&r| here(r / 3, r % 3))
                 .map(|r| r as u32)
                 .collect();
-            for threads in [1, 4] {
+            let by_column: Vec<u32> = (0..n * 3)
+                .filter(|&r| here(r % n, r / n))
+                .map(|r| r as u32)
+                .collect();
+            for (threads, (order, want)) in [1, 4].into_iter().flat_map(|t| {
+                [
+                    (RowOrder::RowMajor, &by_row),
+                    (RowOrder::ColumnMajor, &by_column),
+                ]
+                .map(|o| (t, o))
+            }) {
                 let mut c = call(columns);
                 c.drop_missing = true;
+                c.row_order = order;
                 c.threads = threads;
                 if groups == 2 {
                     c.labels = Some(&["v1", "v2", "v3"]);
@@ -1218,11 +1377,11 @@ mod tests {
                 let by_value = Json::new(&v);
                 assert_eq!(
                     unpivot(by_tree, &def, &c).unwrap().kept.as_ref(),
-                    Some(&want)
+                    Some(want)
                 );
                 assert_eq!(
                     unpivot(by_value, &def, &c).unwrap().kept.as_ref(),
-                    Some(&want)
+                    Some(want)
                 );
                 assert_eq!(
                     dry_run(by_tree, &def, &c).unwrap().rows_after,

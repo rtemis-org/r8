@@ -35,10 +35,12 @@ use rtemis_r8::name::QualifiedName;
 use rtemis_r8::problem::RSyntax;
 use rtemis_r8::progress::tick_block;
 use rtemis_r8::rules::{Fault, NotChosen, RuleError, Shape, TypeLookup, choose_rows};
+use rtemis_r8::settings::StringWrites;
 use rtemis_r8::table::sort;
 use rtemis_r8::validate::{Change, Options, ValueError};
 
 use crate::diagnostic::received_of;
+use crate::strings::Str;
 
 use crate::construct::{atomic, character, factor, problems, with_cache};
 use crate::declare::registry;
@@ -1568,23 +1570,22 @@ fn beside_r<J: Sync>(
 /// A list of the elements `at` of each vector of `columns`, with its attributes.
 /// The positions lie within the vectors. Every new vector is allocated first; the
 /// columns of numbers that R holds as arrays are then gathered by the call's
-/// threads, when they are many, while R's thread copies the character vectors,
-/// whose writes go through R's write barrier.
-fn gather(columns: &[SEXP], at: &[u32]) -> Robj {
-    gather_at(columns, at, false)
+/// threads, when they are many, while R's thread copies the character vectors
+/// in the form `writes` (`crate::strings`).
+fn gather(columns: &[SEXP], at: &[u32], writes: StringWrites) -> Robj {
+    gather_at(columns, at, false, writes)
 }
 
 /// [`gather`], where `at` may hold [`NONE`](rtemis_r8::table::join::NONE)
 /// where `filled`, whose element is R's missing element of each vector: the
 /// rows of a join that a table fills. spec: R8/joins#the-result
-fn gather_at(columns: &[SEXP], at: &[u32], filled: bool) -> Robj {
+fn gather_at(columns: &[SEXP], at: &[u32], filled: bool, writes: StringWrites) -> Robj {
     use rtemis_r8::table::join::NONE;
     let m = at.len();
     let mut out = NewColumns::with_capacity(columns.len());
     let mut numbers: Vec<Numbers> = Vec::new();
-    // Character vectors held in memory: their arrays of string pointers, and the
-    // new vectors.
-    let mut texts: Vec<(*const SEXP, SEXP)> = Vec::new();
+    // Character vectors held in memory: their strings, and the new vectors.
+    let mut texts: Vec<(&[Str], SEXP)> = Vec::new();
     for &x in columns {
         let t = sexptype(x);
         unsafe {
@@ -1607,12 +1608,15 @@ fn gather_at(columns: &[SEXP], at: &[u32], filled: bool) -> Robj {
                 // An ALTREP character vector, whose array would materialize, is
                 // read element by element below.
                 SEXPTYPE::STRSXP if extendr_ffi::ALTREP(x) == 0 => {
-                    texts.push((extendr_ffi::STRING_PTR_RO(x), v));
+                    texts.push((crate::strings::held(x).unwrap_or_default(), v));
                 }
                 SEXPTYPE::REALSXP | SEXPTYPE::INTSXP | SEXPTYPE::LGLSXP => {
                     gather_regions(x, v, t, at);
                 }
                 _ => {
+                    if m > 0 {
+                        crate::strings::count(StringWrites::Api);
+                    }
                     for (c, chunk) in at.chunks(1024).enumerate() {
                         tick_block();
                         for (j, &k) in chunk.iter().enumerate() {
@@ -1639,18 +1643,31 @@ fn gather_at(columns: &[SEXP], at: &[u32], filled: bool) -> Robj {
             }
         })
     };
-    let na = unsafe { extendr_ffi::R_NaString };
+    let na = crate::strings::na();
+    // A call counts and notes the columns of texts where it writes a string.
     let copy_texts = || {
+        if m == 0 {
+            return;
+        }
         for &(from, v) in &texts {
+            crate::strings::count(writes);
+            if writes == StringWrites::Direct {
+                // SAFETY: `v` is a new vector of this call, and every string
+                // stored an element of an input column, or `NA_STRING`.
+                let to = unsafe { crate::strings::stores(v) };
+                for (chunk, part) in at.chunks(WALK).zip(to.chunks_mut(WALK)) {
+                    tick_block();
+                    for (o, &k) in part.iter_mut().zip(chunk) {
+                        *o = if k == NONE { na } else { from[k as usize] };
+                    }
+                }
+                continue;
+            }
             for (c, chunk) in at.chunks(1024).enumerate() {
                 tick_block();
                 for (j, &k) in chunk.iter().enumerate() {
-                    let e = if k == NONE {
-                        na
-                    } else {
-                        unsafe { *from.add(k as usize) }
-                    };
-                    unsafe { SET_STRING_ELT(v, (c * 1024 + j) as R_xlen_t, e) };
+                    let e = if k == NONE { na } else { from[k as usize] };
+                    unsafe { SET_STRING_ELT(v, (c * 1024 + j) as R_xlen_t, e.0) };
                 }
             }
         }
@@ -1775,7 +1792,11 @@ fn table_get(
             }
         }
         let from: Vec<SEXP> = cols.iter().map(|&k| h.column(k)).collect();
-        let rows = gather(&from, &at);
+        let writes = match crate::strings::writes_for(from.iter().copied())? {
+            Ok(w) => w,
+            Err(refused) => return Ok(refused),
+        };
+        let rows = gather(&from, &at, writes);
         with_columns(
             &h,
             &cols,
@@ -2775,7 +2796,11 @@ fn table_sort(x: Robj, by: Robj, descending: Robj) -> Result<Robj> {
         });
         let cols: Vec<usize> = (0..h.names.len()).collect();
         let from: Vec<SEXP> = cols.iter().map(|&k| h.column(k)).collect();
-        let rows = gather(&from, &at);
+        let writes = match crate::strings::writes_for(from.iter().copied())? {
+            Ok(w) => w,
+            Err(refused) => return Ok(refused),
+        };
+        let rows = gather(&from, &at, writes);
         with_columns(
             &h,
             &cols,
@@ -3146,6 +3171,8 @@ fn r8_table_to_raven(x: Robj) -> Result<Robj> {
 /// Each column of the table value `x` as a vector of its own: a copy of the
 /// table's vector, with its attributes, which no other object shares and which
 /// R holds in memory, so that base R's loops over elements read it directly.
+/// A character vector's strings are written in the form of the setting
+/// `string_writes` (`crate::strings`).
 ///
 /// @param x A value of a table.
 /// @return List: The copies, in the order of the columns, or an object of class
@@ -3159,11 +3186,44 @@ fn r8_table_copy(x: Robj) -> Result<Robj> {
         Err(e) => return Ok(not_held_refusal(e, unsafe { x.get() })),
     };
     let n = h.names.len();
+    let writes = match crate::strings::writes_for((0..n).map(|i| h.column(i)))? {
+        Ok(w) => w,
+        Err(refused) => return Ok(refused),
+    };
     let mut out = NewColumns::with_capacity(n);
     for i in 0..n {
-        out.hold(duplicate(h.column(i)));
+        let x = h.column(i);
+        let held = sexptype(x) == SEXPTYPE::STRSXP
+            && unsafe { extendr_ffi::ALTREP(x) } == 0
+            && xlen(x) > 0;
+        if writes == StringWrites::Direct && held {
+            out.hold(copy_strings(x));
+        } else {
+            out.hold(duplicate(x));
+        }
     }
     Ok(out.into_list())
+}
+
+/// A copy of `x`, a character vector that R holds in memory, unprotected: a new
+/// vector whose array takes the strings of `x` by direct stores
+/// (`crate::strings::stores()`), with a copy of its attributes.
+fn copy_strings(x: SEXP) -> SEXP {
+    crate::strings::count(StringWrites::Direct);
+    unsafe {
+        let from = crate::strings::held(x).unwrap_or_default();
+        let v = Rf_protect(Rf_allocVector(SEXPTYPE::STRSXP, from.len() as R_xlen_t));
+        // SAFETY: `v` is a new vector of this call, and every string stored an
+        // element of `x`, an input column.
+        let to = crate::strings::stores(v);
+        for (part, from) in to.chunks_mut(WALK).zip(from.chunks(WALK)) {
+            tick_block();
+            part.copy_from_slice(from);
+        }
+        DUPLICATE_ATTRIB(v, x);
+        Rf_unprotect(1);
+        v
+    }
 }
 
 /// A copy of the vector `x` in memory, unprotected: `Rf_duplicate()` of a vector
@@ -3171,6 +3231,10 @@ fn r8_table_copy(x: Robj) -> Result<Robj> {
 /// elements, read by regions, with a copy of its attributes.
 fn duplicate(x: SEXP) -> SEXP {
     unsafe {
+        // A call counts the columns of texts where it writes a string.
+        if sexptype(x) == SEXPTYPE::STRSXP && xlen(x) > 0 {
+            crate::strings::count(StringWrites::Api);
+        }
         if extendr_ffi::ALTREP(x) == 0 {
             return Rf_duplicate(x);
         }
@@ -3609,7 +3673,12 @@ fn bind_rows(xs: &List) -> Result<Robj> {
     let parts: Vec<Vec<SEXP>> = (0..first.names.len())
         .map(|i| held.iter().map(|h| h.column(i)).collect())
         .collect();
-    let out = append(&parts, rows);
+    let all = parts.iter().flatten().copied();
+    let writes = match crate::strings::writes_for(all)? {
+        Ok(w) => w,
+        Err(refused) => return Ok(refused),
+    };
+    let out = append(&parts, rows, writes);
     let columns: Vec<SEXP> = (0..parts.len())
         .map(|i| unsafe { VECTOR_ELT(out.get(), i as R_xlen_t) })
         .collect();
@@ -3810,24 +3879,37 @@ const BLOCK: usize = 1024;
 /// A list of the columns of the result: for each, the vectors of `columns[i]`,
 /// of one type, one after another, `n` elements in all, with the attributes of
 /// the first. Every new vector is allocated first, each protected
-/// ([`NewColumns`]), and the list last; the parts of numbers that R holds as arrays are copied as
-/// blocks on the call's threads while R's thread copies the character vectors,
-/// read through their arrays of string pointers and written through
-/// `SET_STRING_ELT()`; an ALTREP part, whose array reading would materialize,
-/// is read element by element.
-fn append(columns: &[Vec<SEXP>], n: usize) -> Robj {
+/// ([`NewColumns`]), and the list last; the parts of numbers that R holds as
+/// arrays are copied as blocks on the call's threads while R's thread copies
+/// the character vectors, read through their arrays of string pointers and
+/// written in the form `writes` (`crate::strings`); an ALTREP part, whose
+/// array reading would materialize, is read element by element and written
+/// through `SET_STRING_ELT()`.
+fn append(columns: &[Vec<SEXP>], n: usize, writes: StringWrites) -> Robj {
     let mut out = NewColumns::with_capacity(columns.len());
     let mut parts: Vec<Part> = Vec::new();
-    // Parts of character vectors held in memory: the array, its length, the new
-    // vector, and the place in it.
-    let mut texts: Vec<(*const SEXP, usize, SEXP, usize)> = Vec::new();
+    // Parts of character vectors held in memory: the strings, the new vector,
+    // and the place in it.
+    let mut texts: Vec<(&[Str], SEXP, usize)> = Vec::new();
     for column in columns {
         let t = sexptype(column[0]);
+        // A call counts the columns of texts where it writes a string.
+        if t == SEXPTYPE::STRSXP && n > 0 {
+            let held = column
+                .iter()
+                .all(|&x| unsafe { extendr_ffi::ALTREP(x) } == 0);
+            crate::strings::count(if held { writes } else { StringWrites::Api });
+        }
         unsafe {
             let v = out.alloc(t, n);
             let mut at = 0usize;
             for &x in column {
                 let m = xlen(x);
+                // A part of no rows copies nothing; the data pointer of an
+                // empty vector is not aligned, which a copy's checks refuse.
+                if m == 0 {
+                    continue;
+                }
                 let p = if t == SEXPTYPE::STRSXP {
                     std::ptr::null()
                 } else {
@@ -3844,7 +3926,7 @@ fn append(columns: &[Vec<SEXP>], n: usize) -> Robj {
                         parts.push(Part::Integers(p.cast(), LOGICAL(v).add(at), m));
                     }
                     SEXPTYPE::STRSXP if extendr_ffi::ALTREP(x) == 0 => {
-                        texts.push((extendr_ffi::STRING_PTR_RO(x), m, v, at));
+                        texts.push((crate::strings::held(x).unwrap_or_default(), v, at));
                     }
                     // An ALTREP part of numbers is one region, which its class
                     // answers without materializing it.
@@ -3886,11 +3968,22 @@ fn append(columns: &[Vec<SEXP>], n: usize) -> Robj {
         }
     };
     let copy_texts = || {
-        for &(from, m, v, at) in &texts {
-            for lo in (0..m).step_by(BLOCK) {
+        for &(from, v, at) in &texts {
+            if writes == StringWrites::Direct {
+                // SAFETY: `v` is a new vector of this call, and every string
+                // stored an element of an input column.
+                let to = unsafe { crate::strings::stores(v) };
+                for (lo, part) in from.chunks(WALK).enumerate() {
+                    tick_block();
+                    let start = at + lo * WALK;
+                    to[start..start + part.len()].copy_from_slice(part);
+                }
+                continue;
+            }
+            for (b, block) in from.chunks(BLOCK).enumerate() {
                 tick_block();
-                for k in lo..(lo + BLOCK).min(m) {
-                    unsafe { SET_STRING_ELT(v, (at + k) as R_xlen_t, *from.add(k)) };
+                for (k, e) in block.iter().enumerate() {
+                    unsafe { SET_STRING_ELT(v, (at + b * BLOCK + k) as R_xlen_t, e.0) };
                 }
             }
         }

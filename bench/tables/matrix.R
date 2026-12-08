@@ -8,8 +8,9 @@
 # spec: R8/raven#table-benchmarks
 
 # The systems whose code runs on more than one thread; the processes of the
-# default threads run these alone.
-THREADED <- c("R8", "data.table", "DuckDB")
+# default threads run these alone. "R8 column-major" is R8's long form with
+# `row_order = "column_major"` (reshape.R).
+THREADED <- c("R8", "R8 column-major", "data.table", "DuckDB")
 
 # The shapes of the keys of a join (joins.R).
 JOIN_SHAPES <- c("match100", "match50", "match0", "sorted", "repeat10", "skew", "ylarge", "text")
@@ -21,25 +22,56 @@ join_result_rows <- function(n, shape) if (shape %in% c("repeat10", "skew")) 10 
 # The shapes of the stacked columns of an unpivot (reshape.R).
 RESHAPE_SHAPES <- c("doubles3", "doubles10", "missing", "groups", "text")
 
+# Whether the data of the configuration `cfg` hold columns of texts, which
+# R8 writes in the form of the setting `string_writes`: the tables of data.R,
+# whose second column of each five is a text; the joins of the shape `text`;
+# and the long forms, whose repeated column `site` is a text.
+has_texts <- function(cfg) {
+  (cfg$kind == "table" && !is.na(cfg$columns) && cfg$columns >= 2L) ||
+    (cfg$kind == "join" && identical(cfg$key, "text")) ||
+    cfg$kind == "reshape"
+}
+
+# The configurations `configs`, each with the forms of R8's writes of strings
+# that its worker runs, `cfg$string_writes`, of `string_writes` (R8's setting,
+# `r8setting()`): each of them where the data hold texts (`has_texts()`) and
+# a system of R8, whose name starts with "R8", runs, and "api" alone elsewhere; a configuration
+# left without a form is dropped. The worker runs each system of R8 once in
+# each form, beside the other systems in the same process, so that the runs of
+# every system meet the same heap.
+with_string_writes <- function(configs, string_writes) {
+  out <- lapply(configs, function(cfg) {
+    cfg$string_writes <- if (has_texts(cfg) && any(startsWith(cfg$systems, "R8"))) {
+      string_writes
+    } else {
+      intersect(string_writes, "api")
+    }
+    cfg
+  })
+  Filter(function(cfg) length(cfg$string_writes) > 0L, out)
+}
+
 # The configurations of the full tier: the kinds `table`, `altrep`, and
 # `materialized` at `sizes` rows, 10^4 and 10^6 by default, and 10^7 where
 # `sizes` names it; the call on a table of 10 rows; the summaries, whose
 # grid runs 10^7 rows for an integer key of 10^5 and 10^6 groups alone, so
 # that each group holds several rows, and 10^6 rows for the rest; and the
 # joins (kind `join`), of each of `shapes` at `sizes` rows, and the call on a
-# table of 10 rows. Base R's merge() runs where the result has fewer than 10^7
+# table of 10 rows. `string_writes` gives the forms of R8's writes of strings
+# (`with_string_writes()`). Base R's merge() runs where the result has fewer than 10^7
 # rows: one call of a left join of 10^6 rows whose keys repeat 10 times took
 # 9.9 s (r8 bacc57e, 2026-12-07). The kind `reshape` gives the long form of a
-# table of `sizes` rows in each of `RESHAPE_SHAPES`, beside data.table, tidyr,
-# collapse, and DuckDB, and the call on a table of 10 rows of 3 stacked
-# columns.
+# table of `sizes` rows in each of `RESHAPE_SHAPES`, by R8 in both orders of
+# rows ("R8" and "R8 column-major") beside data.table, tidyr, collapse, and
+# DuckDB, and the call on a table of 10 rows of 3 stacked columns.
 bench_configs <- function(
   sizes = c(1e4, 1e6),
   columns = c(2L, 50L),
   missing = c("0", "1"),
   threads = c("1", "default"),
   kinds = c("table", "small", "altrep", "summaries", "joins", "reshape"),
-  shapes = JOIN_SHAPES
+  shapes = JOIN_SHAPES,
+  string_writes = "api"
 ) {
   out <- list()
   add <- function(...) out[[length(out) + 1L]] <<- list(...)
@@ -91,12 +123,12 @@ bench_configs <- function(
     }
   }
   if ("reshape" %in% kinds) {
-    all <- c("R8", "data.table", "tidyr", "collapse", "DuckDB")
+    all <- c("R8", "R8 column-major", "data.table", "tidyr", "collapse", "DuckDB")
     for (t in threads) {
       add(
         kind = "reshape", rows = 10, columns = NA, missing = "0", key = "doubles3", threads = t,
         calls = 10000L, passes = "time",
-        systems = systems_of(t, c("R8", "data.table", "tidyr", "collapse"))
+        systems = systems_of(t, c("R8", "R8 column-major", "data.table", "tidyr", "collapse"))
       )
     }
     for (n in sort(sizes)) for (shape in RESHAPE_SHAPES) for (t in threads) {
@@ -134,7 +166,7 @@ bench_configs <- function(
       )
     }
   }
-  out
+  with_string_writes(out, string_writes)
 }
 
 # The tier `quick`: R8 alone, on its default threads, at 10^6 rows of 2
@@ -243,6 +275,7 @@ run_worker <- function(
       paste0("groups=", if (is.null(cfg$groups)) "" else format(cfg$groups, scientific = FALSE)),
       paste0("key=", cfg$key %||% ""),
       paste0("threads=", cfg$threads),
+      paste0("string_writes=", paste(cfg$string_writes %||% "api", collapse = ",")),
       paste0("pass=", pass),
       paste0("rounds=", rounds),
       paste0("calls=", cfg$calls),

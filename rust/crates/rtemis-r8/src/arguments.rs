@@ -130,8 +130,10 @@ fn strings(unique: bool) -> FieldType {
 ///   or `"markdown"`; `html_style`, the style of HTML: `"inline"` or
 ///   `"classes"`; and `role`, a role of text ([`crate::text::ALL_ROLES`]);
 /// - the options `math`, the library of R8's expressions: `"platform"` or
-///   `"portable"` ([`crate::math::MathLibrary`]); and `table_style`, the
-///   style of a printed table: `"box"` or `"grid"`;
+///   `"portable"` ([`crate::math::MathLibrary`]); `table_style`, the style of
+///   a printed table: `"box"` or `"grid"`; and `string_writes`, the form in
+///   which R's binding writes strings: `"api"` or `"direct"`
+///   ([`crate::settings::StringWrites`]);
 /// - `setting`, the key of one of R8's settings ([`crate::settings::KEYS`]).
 pub fn field_type(key: &str) -> Option<FieldType> {
     Some(match key {
@@ -170,6 +172,7 @@ pub fn field_type(key: &str) -> Option<FieldType> {
         }
         "math" => one_of(&["platform", "portable"]),
         "table_style" => one_of(&["box", "grid"]),
+        "string_writes" => one_of(&["api", "direct"]),
         "setting" => one_of(&crate::settings::KEYS),
         _ => return None,
     })

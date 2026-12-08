@@ -527,7 +527,9 @@ declare_conversion <- function(converter, source, fn, env) {
 # %% .onAttach ----
 .onAttach <- function(libname, pkgname) {
   # The threads of the table functions; an invalid option waits for the first
-  # call that reads it.
+  # call that reads it. The text states the setting `string_writes` where it
+  # is "direct", which no call states; an invalid value of it also waits for
+  # the first call that reads it.
   threads <- tryCatch(threads_of(NULL), error = function(e) {
     r8_builtin_threads()
   })

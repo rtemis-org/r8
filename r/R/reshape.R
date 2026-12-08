@@ -7,9 +7,9 @@
 #'
 #' `r8unpivot()` gives the long form of a table: the columns `columns`
 #' stacked into one value column, beside a names column that names the
-#' stacked column of each row, with every other column repeated. Each row of
-#' `x` gives adjacent rows, one for each stacked column, in the order of
-#' `columns`.
+#' stacked column of each row, with every other column repeated. By default,
+#' each row of `x` gives adjacent rows, one for each stacked column, in the
+#' order of `columns`.
 #'
 #' @section Columns:
 #' `columns` names the stacked columns, by name or by an [each()], as in
@@ -45,6 +45,19 @@
 #' admits no missing cell; the value columns of several groups keep their
 #' optional types. `NaN` is a value.
 #'
+#' @section Order of rows:
+#' The long form holds one row for each row of `x` and each stacked column, the
+#' cells of a block of `nrow(x)` rows by the stacked columns of a group.
+#' `row_order` sets the order in which the result lists them: `"row_major"`,
+#' row by row, gives the rows of each row of `x` together, in the order of
+#' `columns`; `"column_major"`, column by column, gives the rows of each
+#' stacked column together, for every row of `x` in order, as `as.vector()` of
+#' a matrix lists its cells. The two orders hold the same rows and give the
+#' same type: the result of `"column_major"` is the result of `"row_major"`
+#' sorted stably by the names column. With a list of groups, the i-th column of
+#' every group shares a block. With `"column_major"`, the cells of each stacked
+#' column form one contiguous range of its value column, written as one copy.
+#'
 #' @section Result:
 #' The result is a [Raven] of the repeated columns, the names column, and the
 #' value columns, in this order. The repeated columns keep their types,
@@ -72,6 +85,9 @@
 #'   names of the stacked columns of one group.
 #' @param drop_missing Logical: Drops the rows whose value cells are all
 #'   missing.
+#' @param row_order Character \{"row_major", "column_major"\}: The order of
+#'   the rows of the result: the rows of each row of `x` together, or the rows
+#'   of each stacked column together.
 #' @param n_threads Optional Integer [1, Inf): The threads that the work in
 #'   Rust may use; `NULL` takes the setting `n_threads` ([r8setting()]), the
 #'   option `r8.n_threads` or the built-in count. A result is the same for any
@@ -103,6 +119,8 @@
 #' )
 #' # By each(): the columns whose names start with `dbp_`.
 #' r8unpivot(visits, each(starts_with = "dbp_"))
+#' # Column by column: the rows of each visit together.
+#' r8unpivot(visits, c("sbp_v1", "sbp_v2"), row_order = "column_major")
 #' # Columns of two kinds in one group are an error.
 #' try(r8unpivot(Raven(a = 1, b = factor("x")), c("a", "b")))
 #'
@@ -134,6 +152,11 @@ r8unpivot <- function(
     FALSE,
     description = "Drops the rows whose value cells are all missing."
   ),
+  row_order = arg(
+    type_character(values = c("row_major", "column_major")),
+    "row_major",
+    description = "The order of the rows of the result: the rows of each row of `x` together, or the rows of each stacked column together."
+  ),
   n_threads = arg(
     type_integer(min = 1L),
     NULL,
@@ -160,6 +183,7 @@ r8unpivot <- function(
       values_to,
       labels,
       drop_missing,
+      row_order,
       threads_of(n_threads)
     ),
     x

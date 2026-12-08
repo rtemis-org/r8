@@ -27,7 +27,7 @@
 # Arguments are `key=value` pairs: `baseline`, `candidate` (libraries),
 # `out` (the stem of <out>.compare.jsonl and <out>.compare.md), `rounds`
 # (10), `memory_rounds` (3), `scenarios` (comma-separated, or "all"), and
-# the matrix's keys of run.R; the argument `quick` compares on the tier
+# the matrix's keys of run.R, `string_writes` "api" by default; the argument `quick` compares on the tier
 # `quick` of matrix.R, with its rounds. Run from the repository root:
 # Rscript --vanilla bench/tables/compare.R baseline=<lib> candidate=<lib> out=<stem>.
 # spec: R8/raven#table-benchmarks
@@ -68,7 +68,8 @@ configs <- if (quick) {
     missing = list_arg("missing", "0,1"),
     threads = list_arg("threads", "1,default"),
     kinds = list_arg("kinds", "table,small,altrep,summaries,joins,reshape"),
-    shapes = list_arg("shapes", paste(JOIN_SHAPES, collapse = ","))
+    shapes = list_arg("shapes", paste(JOIN_SHAPES, collapse = ",")),
+    string_writes = list_arg("string_writes", "api")
   )
 }
 
@@ -93,7 +94,8 @@ for (cfg in configs) {
 
 # The report.
 x <- jsonlite::stream_in(file(out), verbose = FALSE)
-key <- c("kind", "rows", "columns", "missing", "groups", "key", "threads", "scenario")
+x$string_writes <- x$string_writes %||% "api"
+key <- c("kind", "rows", "columns", "missing", "groups", "key", "threads", "string_writes", "scenario")
 x$config <- do.call(paste, c(x[key], sep = "|"))
 values_of <- function(metric, who, config) {
   x$value[x$metric == metric & x$label == who & x$config == config]
@@ -139,7 +141,8 @@ rows <- lapply(unique(x$config), function(cf) {
       if (isTRUE(first$missing)) ", missing" else "",
       if (!is.na(first$groups)) paste0(", ", format(first$groups, scientific = TRUE), " groups") else "",
       if (!is.na(first$key)) paste0(", ", first$key) else "",
-      ", threads ", first$threads
+      ", threads ", first$threads,
+      if (identical(first$string_writes, "direct")) ", direct string writes" else ""
     ),
     scenario = first$scenario,
     baseline = fmt_time(med(ta)),

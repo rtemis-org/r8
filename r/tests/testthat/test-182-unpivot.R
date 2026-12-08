@@ -59,6 +59,33 @@ unpivot_cell <- function(v) {
   cell_text(v)
 }
 
+# The rows of `long`, a result of `row_order = "row_major"`, sorted stably by
+# its names column `names_to`: the result of `row_order = "column_major"`.
+by_column <- function(long, names_to = "name") {
+  long[order(as.integer(long[[names_to]]), method = "radix"), ]
+}
+
+# A table of a column of each kind that R8 stores, two of each kind that a
+# test stacks.
+kinds <- function() {
+  Raven(
+    id = c("a", "b", "c"),
+    flag = c(TRUE, NA, FALSE),
+    day = as.Date("2026-01-05") + 0:2,
+    at = as.POSIXct(c(0, 3600, 7200), origin = "1970-01-01", tz = "UTC"),
+    n1 = c(1L, NA, 3L),
+    n2 = c(4L, 5L, NA),
+    d1 = c(1.5, NA, 3.5),
+    d2 = c(NaN, 2.5, NA),
+    t1 = c("x", NA, "z"),
+    t2 = c("u", "v", NA),
+    l1 = c(TRUE, NA, NA),
+    l2 = c(FALSE, NA, TRUE),
+    f1 = factor(c("lo", "hi", NA), levels = c("lo", "hi")),
+    f2 = factor(c(NA, "lo", NA), levels = c("lo", "hi"))
+  )
+}
+
 # The cells of a column of `r8_json_parse()`: a factor of R8's document form,
 # `levels` and `codes`, by its labels.
 unpivot_cells <- function(col) {
@@ -120,6 +147,7 @@ test_that("R unpivots the tables of the corpus as the crate unpivots them", {
         values_to = o[["values_to"]],
         labels = strings(o[["labels"]]),
         drop_missing = isTRUE(o[["drop_missing"]]),
+        row_order = o[["row_order"]] %||% "row_major",
         n_threads = 2L,
         verbosity = verbosity
       )
@@ -132,6 +160,7 @@ test_that("R unpivots the tables of the corpus as the crate unpivots them", {
         values_to = o[["values_to"]],
         labels = strings(o[["labels"]]),
         drop_missing = isTRUE(o[["drop_missing"]]),
+        row_order = o[["row_order"]] %||% "row_major",
         n_threads = 2L,
         verbosity = verbosity
       ))
@@ -144,6 +173,7 @@ test_that("R unpivots the tables of the corpus as the crate unpivots them", {
         values_to = o[["values_to"]],
         labels = strings(o[["labels"]]),
         drop_missing = isTRUE(o[["drop_missing"]]),
+        row_order = o[["row_order"]] %||% "row_major",
         n_threads = 2L,
         verbosity = verbosity
       ))
@@ -357,20 +387,7 @@ test_that("columns takes names, an each(), or a named list, and refuses another 
 })
 
 test_that("the cells of each kind of column are written in the long form's order", {
-  x <- Raven(
-    id = c("a", "b", "c"),
-    flag = c(TRUE, NA, FALSE),
-    day = as.Date("2026-01-05") + 0:2,
-    at = as.POSIXct(c(0, 3600, 7200), origin = "1970-01-01", tz = "UTC"),
-    n1 = c(1L, NA, 3L),
-    n2 = c(4L, 5L, NA),
-    t1 = c("x", NA, "z"),
-    t2 = c("u", "v", NA),
-    l1 = c(TRUE, NA, NA),
-    l2 = c(FALSE, NA, TRUE),
-    f1 = factor(c("lo", "hi", NA), levels = c("lo", "hi")),
-    f2 = factor(c(NA, "lo", NA), levels = c("lo", "hi"))
-  )
+  x <- kinds()
   long <- function(columns, ...) {
     r8unpivot(x, columns, ..., n_threads = 2L, verbosity = 0L)
   }
@@ -402,6 +419,119 @@ test_that("the cells of each kind of column are written in the long form's order
   expect_identical(
     kept$value,
     factor(c("lo", "hi", "lo"), levels = c("lo", "hi"))
+  )
+})
+
+test_that("row_order = \"column_major\" gives the rows of each stacked column together: the rows of row_major, sorted stably by the names column", {
+  x <- kinds()
+  # Every kind of value column and of repeated column, at both values of
+  # drop_missing, on one thread and on two.
+  for (columns in list(
+    c("n1", "n2"),
+    c("d1", "d2"),
+    c("t1", "t2"),
+    c("l1", "l2"),
+    c("f1", "f2"),
+    "d1"
+  )) {
+    for (drop in c(FALSE, TRUE)) {
+      for (threads in 1:2) {
+        long <- function(order) {
+          r8unpivot(
+            x,
+            columns,
+            drop_missing = drop,
+            row_order = order,
+            n_threads = threads,
+            verbosity = 0L
+          )
+        }
+        info <- paste(c(columns, drop, threads), collapse = " ")
+        expect_identical(
+          long("column_major"),
+          by_column(long("row_major")),
+          info = info
+        )
+      }
+    }
+  }
+  out <- r8unpivot(x, c("n1", "n2"), row_order = "column_major", verbosity = 0L)
+  expect_identical(out$id, rep(c("a", "b", "c"), 2L))
+  expect_identical(out$value, c(1L, NA, 3L, 4L, 5L, NA))
+  expect_identical(
+    out$name,
+    factor(rep(c("n1", "n2"), each = 3L), levels = c("n1", "n2"))
+  )
+  # With groups, the i-th column of every group shares its rows.
+  groups <- list(n = c("n1", "n2"), d = c("d1", "d2"))
+  for (drop in c(FALSE, TRUE)) {
+    long <- function(order) {
+      r8unpivot(
+        x,
+        groups,
+        names_to = "visit",
+        labels = c("v1", "v2"),
+        drop_missing = drop,
+        row_order = order,
+        verbosity = 0L
+      )
+    }
+    expect_identical(
+      long("column_major"),
+      by_column(long("row_major"), "visit"),
+      info = paste("groups", drop)
+    )
+  }
+  # Open factors whose levels the value column combines.
+  open <- r8to_raven(
+    x[c("id", "f1", "f2")],
+    types = list(
+      f1 = type_option(type_factor_open()),
+      f2 = type_option(type_factor_open())
+    ),
+    verbosity = 0L
+  )
+  expect_identical(
+    r8unpivot(open, c("f1", "f2"), row_order = "column_major"),
+    by_column(r8unpivot(open, c("f1", "f2")))
+  )
+  # Each count of stacked columns from 1 to 17.
+  wide <- do.call(
+    Raven,
+    c(
+      list(id = 1:5),
+      stats::setNames(
+        lapply(1:17, function(j) {
+          replace(as.double(1:5 + 10L * j), j %% 5L + 1L, NA)
+        }),
+        paste0("w", 1:17)
+      )
+    )
+  )
+  for (k in 1:17) {
+    for (drop in c(FALSE, TRUE)) {
+      long <- function(order) {
+        r8unpivot(
+          wide,
+          paste0("w", seq_len(k)),
+          drop_missing = drop,
+          row_order = order,
+          verbosity = 0L
+        )
+      }
+      expect_identical(
+        long("column_major"),
+        by_column(long("row_major")),
+        info = paste(k, drop)
+      )
+    }
+  }
+  # A table of no row.
+  empty <- r8unpivot(x[integer(), ], c("n1", "n2"), row_order = "column_major")
+  expect_identical(nrow(empty), 0L)
+  refuses(
+    r8unpivot(x, c("n1", "n2"), row_order = "by_column"),
+    "value_problems_argument"
   )
 })
 
@@ -553,6 +683,18 @@ test_that("the result is the same for any number of threads, with columns of tex
       verbosity = 0L
     )
     expect_identical(r8to_data_frame(two), r8to_data_frame(one))
+    by_columns <- lapply(1:2, function(threads) {
+      r8unpivot(
+        x,
+        c("w1", "w2", "w3"),
+        drop_missing = drop,
+        row_order = "column_major",
+        n_threads = threads,
+        verbosity = 0L
+      )
+    })
+    expect_identical(by_columns[[2L]], by_columns[[1L]])
+    expect_identical(by_columns[[1L]], by_column(one))
     rows <- if (drop) {
       which(!is.na(t(as.matrix(as.data.frame(x)[c("w1", "w2", "w3")]))))
     } else {
@@ -598,6 +740,17 @@ test_that("the dry run of an unpivot describes its result without writing a cell
   expect_identical(ch$to[3:6], c("sbp", "sbp", "dbp", "dbp"))
   expect_identical(ch$table, c(rep("x", 6L), rep(NA, 3L)))
   expect_identical(d$unpivot$levels, c("v1", "v2"))
+  # The order of rows changes no part of the description but the call.
+  by_columns <- r8dry_run(r8unpivot(
+    v,
+    list(sbp = c("sbp_v1", "sbp_v2"), dbp = each(starts_with = "dbp_")),
+    names_to = "visit",
+    labels = c("v1", "v2"),
+    drop_missing = TRUE,
+    row_order = "column_major"
+  ))
+  by_columns$call <- d$call
+  expect_identical(by_columns, d)
   # The each() of the second entry, with the columns that it selects.
   s <- as.data.frame(d$selections)
   expect_identical(unique(s$entry), 2L)
@@ -614,7 +767,10 @@ test_that("the dry run of an unpivot describes its result without writing a cell
   )
   # A rule that reads a stacked column is left, and the dry run says so in
   # its value alone.
-  r <- r8set_rules(v, list(rule(sbp_v1 > 50, id = "SBP_FLOOR"), rule(patient_id > 0L)))
+  r <- r8set_rules(
+    v,
+    list(rule(sbp_v1 > 50, id = "SBP_FLOOR"), rule(patient_id > 0L))
+  )
   d <- expect_silent(r8dry_run(r8unpivot(r, c("sbp_v1", "sbp_v2"))))
   expect_identical(
     as.data.frame(d$unpivot$rules)[c("id", "kept")],
@@ -649,12 +805,32 @@ test_that("the plan of an unpivot states its stages, and drop_missing adds keep"
     p$nodes[[1L]]$meta$plan_hash,
     kept$nodes[[1L]]$meta$plan_hash
   ))
-  refuses(r8explain(r8unpivot(v, c("sbp_v1", "nope"))), "unpivot_column_unknown")
+  # The stage gather names the order of rows, which the hash covers.
+  by_columns <- r8explain(r8unpivot(
+    v,
+    c("sbp_v1", "sbp_v2"),
+    row_order = "column_major"
+  ))
+  expect_identical(p$nodes[[4L]]$label, "row_major")
+  expect_identical(by_columns$nodes[[4L]]$label, "column_major")
+  expect_false(identical(
+    p$nodes[[1L]]$meta$plan_hash,
+    by_columns$nodes[[1L]]$meta$plan_hash
+  ))
+  refuses(
+    r8explain(r8unpivot(v, c("sbp_v1", "nope"))),
+    "unpivot_column_unknown"
+  )
 })
 
 test_that("a benchmark of an unpivot records its plan with its times, and a refusal at its stage", {
   v <- visits()
-  b <- r8bench(r8unpivot(v, c("sbp_v1", "sbp_v2"), drop_missing = TRUE, verbosity = 0L))
+  b <- r8bench(r8unpivot(
+    v,
+    c("sbp_v1", "sbp_v2"),
+    drop_missing = TRUE,
+    verbosity = 0L
+  ))
   expect_length(b$plans, 1L)
   st <- as.data.frame(b$plans[[1L]])
   expect_true(all(st$status == "completed"))
@@ -669,7 +845,12 @@ test_that("a benchmark of an unpivot records its plan with its times, and a refu
   }
   expect_identical(
     bare(b$plans[[1L]]),
-    bare(r8explain(r8unpivot(v, c("sbp_v1", "sbp_v2"), drop_missing = TRUE, verbosity = 0L)))
+    bare(r8explain(r8unpivot(
+      v,
+      c("sbp_v1", "sbp_v2"),
+      drop_missing = TRUE,
+      verbosity = 0L
+    )))
   )
   refused <- r8bench(try(r8unpivot(v, c("sbp_v1", "sex")), silent = TRUE))
   st <- as.data.frame(refused$plans[[1L]])
@@ -680,8 +861,14 @@ test_that("a benchmark of an unpivot records its plan with its times, and a refu
     fixed = TRUE
   )
   # A dry run and a plan record none.
-  expect_length(r8bench(r8dry_run(r8unpivot(v, c("sbp_v1", "sbp_v2"))))$plans, 0L)
-  expect_length(r8bench(r8explain(r8unpivot(v, c("sbp_v1", "sbp_v2"))))$plans, 0L)
+  expect_length(
+    r8bench(r8dry_run(r8unpivot(v, c("sbp_v1", "sbp_v2"))))$plans,
+    0L
+  )
+  expect_length(
+    r8bench(r8explain(r8unpivot(v, c("sbp_v1", "sbp_v2"))))$plans,
+    0L
+  )
 })
 
 scenario(
@@ -790,5 +977,51 @@ scenario(
     )
     expect_identical(d$unpivot$levels, c("sbp_v1", "sbp_v2"))
     refuses(r8dry_run(r8unpivot(v, c("sbp_v1", "sex"))), "unpivot_kinds")
+  }
+)
+
+scenario(
+  "F47",
+  "an unpivot column by column pairs each value with its own row",
+  situation = "A user stacks the pressures of three visits of a million patients with `row_order = \"column_major\"`, which lists the rows of each visit together, and then models the pressures by the patients' ages.",
+  risk = "The order lists the cells of each visit as one block; an age repeated in the order of rows of the other order sits beside the pressure of another patient, and the model fits pairs that no patient has, with no message.",
+  result = "The repeated columns follow the same order as the value columns: each row holds the cells of one patient and one visit, and the result is the result of `row_order = \"row_major\"` sorted stably by the names column, for any number of threads.",
+  code = {
+    skip_on_cran()
+    n <- 100000L
+    set.seed(47L)
+    x <- Raven(
+      patient_id = seq_len(n),
+      age = as.double(sample(18:90, n, replace = TRUE)),
+      sbp_v1 = ifelse(stats::runif(n) < 0.1, NA, stats::rnorm(n, 125, 15)),
+      sbp_v2 = ifelse(stats::runif(n) < 0.1, NA, stats::rnorm(n, 125, 15)),
+      sbp_v3 = ifelse(stats::runif(n) < 0.1, NA, stats::rnorm(n, 125, 15))
+    )
+    visits <- c("sbp_v1", "sbp_v2", "sbp_v3")
+    for (drop in c(FALSE, TRUE)) {
+      long <- r8unpivot(
+        x,
+        visits,
+        drop_missing = drop,
+        row_order = "column_major",
+        n_threads = 2L,
+        verbosity = 0L
+      )
+      j <- as.integer(long$name)
+      i <- long$patient_id
+      expect_identical(long$age, x$age[i])
+      cells <- as.matrix(as.data.frame(x)[visits])
+      expect_identical(long$value, cells[cbind(i, j)])
+      expect_identical(
+        long,
+        by_column(r8unpivot(
+          x,
+          visits,
+          drop_missing = drop,
+          n_threads = 1L,
+          verbosity = 0L
+        ))
+      )
+    }
   }
 )

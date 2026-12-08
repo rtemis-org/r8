@@ -6,7 +6,8 @@
 //! levels checked and their types unified into each value column's type, with
 //! the result's columns, metadata, and rules; `keep`, with `drop_missing`
 //! alone, the rows of the long form that hold a cell of a value column;
-//! `gather`, the cells of the result's columns, in the host's binding; and
+//! `gather`, the cells of the result's columns in the call's order of rows,
+//! which labels the stage, in the host's binding; and
 //! `assemble`, the value, in the host. Each stage reads the one before. The
 //! facts of the data, the rows of `x` and of the result and the result's
 //! columns, are in the nodes' `meta`. The plan that [`super::explain()`]
@@ -95,6 +96,7 @@ pub(super) fn plan_of(facts: &Facts, call: &Unpivot<'_>, info: &PlanCall<'_>) ->
         "values_to": call.values_to,
         "labels": call.labels,
         "drop_missing": call.drop_missing,
+        "row_order": call.row_order.name(),
     }));
     stages(call, info.host, Some(facts), Some(hash))
 }
@@ -170,7 +172,7 @@ fn stages(call: &Unpivot<'_>, host: &str, facts: Option<&Facts>, hash: Option<St
     };
     let gather = b.stage(
         "gather",
-        String::new(),
+        call.row_order.name().to_string(),
         "rust",
         &[before_gather],
         Meta {

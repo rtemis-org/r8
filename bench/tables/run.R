@@ -8,8 +8,10 @@
 # <out>.tables.meta.json. Arguments are `key=value` pairs: `library`, `out`,
 # `label`, and, each comma-separated, `sizes` (1e4,1e6), `columns`
 # (2,50), `missing` (0,1), `threads` (1,default), `kinds` (table, small,
-# altrep, summaries, joins, reshape), and `shapes` (the shapes of joins, all of
-# `JOIN_SHAPES` in matrix.R); `rounds` (10) and `memory_rounds` (3). "small"
+# altrep, summaries, joins, reshape), `shapes` (the shapes of joins, all of
+# `JOIN_SHAPES` in matrix.R), and `string_writes` (api,direct: the forms of R8's
+# setting in which R8 runs on the data with texts, each a run of its own in
+# the same process as the other systems, `with_string_writes()` in matrix.R); `rounds` (10) and `memory_rounds` (3). "small"
 # is the call on a table of 10 rows, 10,000 calls of R8 a run, at each width
 # and thread setting, without missing cells. "altrep" runs the scenarios of
 # the ALTREP inputs on ALTREP vectors and on ordinary vectors of the same
@@ -61,7 +63,8 @@ configs <- if (quick) {
     missing = list_arg("missing", "0,1"),
     threads = list_arg("threads", "1,default"),
     kinds = list_arg("kinds", "table,small,altrep,summaries,joins,reshape"),
-    shapes = list_arg("shapes", paste(JOIN_SHAPES, collapse = ","))
+    shapes = list_arg("shapes", paste(JOIN_SHAPES, collapse = ",")),
+    string_writes = list_arg("string_writes", "api,direct")
   )
 }
 # An argument `rounds` replaces the rounds of every configuration.

@@ -112,6 +112,12 @@ pub(crate) fn sym_r8_n_threads() -> SEXP {
 pub(crate) fn sym_r8_math() -> SEXP {
     symbol!(c"r8.math")
 }
+pub(crate) fn sym_r8_string_writes() -> SEXP {
+    symbol!(c"r8.string_writes")
+}
+pub(crate) fn sym_r_version() -> SEXP {
+    symbol!(c"R.version")
+}
 pub(crate) fn sym_r8_name() -> SEXP {
     symbol!(c"r8_name")
 }

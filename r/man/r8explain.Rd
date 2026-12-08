@@ -110,11 +110,12 @@ keys that the call takes, from \code{by} or by default, and the arguments \code{
 An unpivot has the stages \code{check}, in R; \code{unify}, of the stacked columns'
 kinds, units, zones, and levels, and of their types into each value column's
 type; \code{keep}, with \code{drop_missing} alone, of the rows of the long form that hold
-a cell of a value column; \code{gather}, of the result's columns, in Rust; and
-\code{assemble}, of the value, in R. Each stage reads the one before. The call's
-\code{meta} holds the rows of \code{x} (\code{rows}) and of the result (\code{rows_after}) and the
-result's columns; its plan hash covers the table's declaration and the
-arguments \code{columns}, \code{names_to}, \code{values_to}, \code{labels}, and \code{drop_missing}.
+a cell of a value column; \code{gather}, of the result's columns in the order
+\code{row_order}, which labels it, in Rust; and \code{assemble}, of the value, in R.
+Each stage reads the one before. The call's \code{meta} holds the rows of \code{x}
+(\code{rows}) and of the result (\code{rows_after}) and the result's columns; its plan
+hash covers the table's declaration and the arguments \code{columns}, \code{names_to},
+\code{values_to}, \code{labels}, \code{drop_missing}, and \code{row_order}.
 }
 
 \section{What a plan does not state}{

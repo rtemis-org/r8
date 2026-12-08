@@ -26,7 +26,10 @@
 # missing cell; `unpivot_drop_missing`; or `unpivot_groups`, two groups of
 # columns. Each system writes the long form as its users write it, with the
 # names column `measure` and the value column `value`, or `visit` and the
-# groups' names. collapse's pivot() stacks one group of columns alone.
+# groups' names. "R8" gives the rows of each row of `x` together, its default
+# order, and "R8 column-major" the rows of each stacked column together
+# (`row_order = "column_major"`), the order of data.table and collapse.
+# collapse's pivot() stacks one group of columns alone.
 # spec: R8/raven#table-benchmarks
 
 reshape_data <- function(cfg, with_duckdb = FALSE) {
@@ -77,6 +80,9 @@ reshape_scenarios <- function(cfg) {
         R8 = sys(function(D, S) {
           R8::r8unpivot(D$v, D$columns, names_to = "measure", values_to = "value", drop_missing = TRUE, verbosity = 0L)
         }),
+        `R8 column-major` = sys(function(D, S) {
+          R8::r8unpivot(D$v, D$columns, names_to = "measure", values_to = "value", drop_missing = TRUE, row_order = "column_major", verbosity = 0L)
+        }),
         data.table = sys(function(D, S) {
           data.table::melt(
             D$dt,
@@ -112,6 +118,9 @@ reshape_scenarios <- function(cfg) {
         R8 = sys(function(D, S) {
           R8::r8unpivot(D$v, list(sbp = D$sbp, dbp = D$dbp), names_to = "visit", labels = c("1", "2", "3"), verbosity = 0L)
         }),
+        `R8 column-major` = sys(function(D, S) {
+          R8::r8unpivot(D$v, list(sbp = D$sbp, dbp = D$dbp), names_to = "visit", labels = c("1", "2", "3"), row_order = "column_major", verbosity = 0L)
+        }),
         data.table = sys(function(D, S) {
           data.table::melt(D$dt, id.vars = D$ids, measure.vars = list(sbp = D$sbp, dbp = D$dbp), variable.name = "visit")
         }),
@@ -141,6 +150,9 @@ reshape_scenarios <- function(cfg) {
       systems = list(
         R8 = sys(function(D, S) {
           R8::r8unpivot(D$v, D$columns, names_to = "measure", values_to = "value", verbosity = 0L)
+        }),
+        `R8 column-major` = sys(function(D, S) {
+          R8::r8unpivot(D$v, D$columns, names_to = "measure", values_to = "value", row_order = "column_major", verbosity = 0L)
         }),
         data.table = sys(function(D, S) {
           data.table::melt(D$dt, id.vars = D$ids, measure.vars = D$columns, variable.name = "measure", value.name = "value")

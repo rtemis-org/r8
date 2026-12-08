@@ -1288,8 +1288,9 @@ fn run_join(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
 }
 
 /// Runs one `unpivot` case: the long form of `input`, by the stacked columns
-/// of `options.columns`, or of the groups of `options.groups`, each written
-/// as the document writes its cells, and, where `expect` holds them, the
+/// of `options.columns`, or of the groups of `options.groups`, in the order of
+/// rows `options.row_order`, each written as the document writes its cells,
+/// and, where `expect` holds them, the
 /// levels of each factor column, the type that each column stores, the
 /// stacked columns whose types the value columns widen, the rules kept and
 /// left, the description of the result that the dry run gives, and the plan.
@@ -1302,7 +1303,7 @@ fn run_unpivot(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
     use rtemis_r8::plan::{headline, mermaid};
     use rtemis_r8::rules::TypeLookup;
     use rtemis_r8::table::reshape::unpivot::{PlanCall, UnpivotChanges, dry_run, explain};
-    use rtemis_r8::table::reshape::{Columns, Group, Source, Unpivot, unpivot};
+    use rtemis_r8::table::reshape::{Columns, Group, RowOrder, Source, Unpivot, unpivot};
     let Some(docs) = ir else {
         return Some("an `unpivot` case needs the suite's `ir`".into());
     };
@@ -1340,6 +1341,13 @@ fn run_unpivot(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
         .map(|(name, columns)| Group { name, columns })
         .collect();
     let labels = options.get("labels").map(strings);
+    let row_order = match options.get("row_order") {
+        None => RowOrder::default(),
+        Some(v) => match v.as_str().and_then(RowOrder::from_name) {
+            Some(o) => o,
+            None => return Some(format!("`options.row_order` is {v}, not an order")),
+        },
+    };
     let call = Unpivot {
         columns: if options.get("groups").is_some() {
             Columns::Groups(&groups)
@@ -1350,6 +1358,7 @@ fn run_unpivot(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
         values_to: options["values_to"].as_str(),
         labels: labels.as_deref(),
         drop_missing: options["drop_missing"].as_bool().unwrap_or(false),
+        row_order,
         threads: 1,
     };
     let want = &case["expect"];
@@ -1416,7 +1425,7 @@ fn run_unpivot(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
     let got = match unpivot(rtemis_r8::access::Json::new(input), def, &call) {
         Err(r) => serde_json::json!({ "refused": r.code() }),
         Ok(u) => {
-            let row = |r: usize| u.kept.as_ref().map_or(r as u32, |k| k[r]) as usize;
+            let layout = u.layout();
             let name = |at: usize| def.columns[at].name.as_str();
             // The label of a cell of an open factor, which the document writes
             // as its levels and codes; the cell as the document writes it
@@ -1436,8 +1445,7 @@ fn run_unpivot(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
             for c in &u.columns {
                 let cells: Vec<Value> = (0..u.rows)
                     .map(|r| {
-                        let p = row(r);
-                        let (i, j) = (p / u.k, p % u.k);
+                        let (i, j) = layout.place(r);
                         match &c.source {
                             Source::Repeated(at) => cell(*at, i),
                             Source::Names => Value::String(u.levels[j].clone()),

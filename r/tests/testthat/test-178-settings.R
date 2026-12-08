@@ -28,9 +28,10 @@ no_sources <- list(
   r8.table_style = NULL,
   r8.html_style = NULL,
   r8.theme = NULL,
-  r8.output_type = NULL
+  r8.output_type = NULL,
+  r8.string_writes = NULL
 )
-quiet_session <- c(R8_OUTPUT_TYPE = "", NO_COLOR = "1")
+quiet_session <- c(R8_OUTPUT_TYPE = "", NO_COLOR = "1", R8_STRING_WRITES = "")
 
 settings_types <- function() {
   declare_in("demo", {
@@ -261,7 +262,14 @@ test_that("r8setting() without a key is the table of every setting", {
   expect_s3_class(s, "R8::Settings")
   expect_identical(
     s$key,
-    c("n_threads", "table_style", "html_style", "theme", "output_type")
+    c(
+      "n_threads",
+      "table_style",
+      "html_style",
+      "theme",
+      "output_type",
+      "string_writes"
+    )
   )
   expect_identical(
     s$value,
@@ -270,7 +278,8 @@ test_that("r8setting() without a key is the table of every setting", {
       "\"grid\"",
       "\"inline\"",
       "R8's theme",
-      "\"plain\""
+      "\"plain\"",
+      "\"api\""
     )
   )
   expect_identical(
@@ -280,7 +289,8 @@ test_that("r8setting() without a key is the table of every setting", {
       "the option `r8.table_style`",
       "the built-in style",
       "the built-in theme",
-      "the session"
+      "the session",
+      "the built-in form"
     )
   )
   expect_identical(s$type[[2L]], "character {\"box\", \"grid\"}")

@@ -18,7 +18,12 @@
 # writes it, with its rule a value built once and its `calc()` in the call.
 # spec: R8/raven#table-benchmarks
 
-SYSTEMS <- c("R8", "base R", "data.table", "collapse", "dplyr", "tidyr", "DuckDB")
+# The systems, each by its name in the records. "R8 column-major" is R8's long
+# form with `row_order = "column_major"` (reshape.R).
+SYSTEMS <- c("R8", "R8 column-major", "base R", "data.table", "collapse", "dplyr", "tidyr", "DuckDB")
+
+# Whether the system `s` is R8, in any of its forms of call.
+is_r8 <- function(s) startsWith(s, "R8")
 
 FAMILIES <- c(
   filter = "Filter and select",

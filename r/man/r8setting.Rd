@@ -12,8 +12,8 @@ every parameter after it is passed by its full name; an entry here is
 refused, naming the parameter to use.}
 
 \item{key}{Optional character: The key of a setting, \code{"n_threads"},
-\code{"table_style"}, \code{"html_style"}, \code{"theme"}, or \code{"output_type"}; \code{NULL} for
-the table of every setting.}
+\code{"table_style"}, \code{"html_style"}, \code{"theme"}, \code{"output_type"}, or
+\code{"string_writes"}; \code{NULL} for the table of every setting.}
 
 \item{verbosity}{Integer [0, Inf): 0 writes no message, and 1 the message of
 the value of \code{key} and its sources.}
@@ -29,8 +29,11 @@ the sources in order.
 \description{
 A function of R8 whose argument \code{n_threads}, \code{table_style}, \code{html_style},
 \code{theme}, or \code{output_type} is \code{NULL}, as where the call omits it, takes the
-value of the setting of that name at that call. R8 reads each setting from
-its sources in order, and the first source that holds a value gives it:
+value of the setting of that name at that call. A function that writes the
+strings of a new character vector takes the setting \code{string_writes}, which
+the session alone sets: no function takes it as an argument. R8 reads each
+setting from its sources in order, and the first source that holds a value
+gives it:
 }
 \details{
 \itemize{
@@ -53,15 +56,35 @@ the environment variable \code{R8_OUTPUT_TYPE}; then the session: \code{"plain"}
 where \code{NO_COLOR} is set or knitr runs, \code{"ansi"} in Positron, in RStudio
 with console color, and where standard output is a terminal, other than in
 R.app and Rgui, and \code{"plain"} otherwise.
+\item \code{string_writes}, the form in which R8 writes the strings of a new
+character vector, \code{"api"}, each string through R's \code{SET_STRING_ELT()}, or
+\code{"direct"}, stores of their pointers into the vector's array: the option
+\code{r8.string_writes}; the environment variable \code{R8_STRING_WRITES}; then
+\code{"api"}. \code{\link[=r8filter]{r8filter()}}, \code{\link[=r8sort]{r8sort()}}, \code{\link[=r8join]{r8join()}}, \code{[}, \code{rbind()},
+\code{\link[=r8unpivot]{r8unpivot()}}, and \code{\link[=r8to_data_frame]{r8to_data_frame()}} with \code{copy = TRUE} read it where
+they write a column of texts.
 }
+
+Direct stores take the strings that the input columns hold into the vectors
+that the call allocates; a column whose source is an ALTREP vector, such as
+\code{as.character(1:3)}, is written through \code{SET_STRING_ELT()}. Direct stores
+leave the reference counts of the strings below their references, which
+\code{SET_STRING_ELT()} keeps. R8 stores strings directly on R 4.6 and earlier,
+the versions on which it checked the stores, and through
+\code{SET_STRING_ELT()} on a newer R. The startup message of \code{library(R8)}
+states the setting where it is \code{"direct"}, with the risk of direct stores,
+or, on a newer R, that R8 writes through \code{SET_STRING_ELT()}; no call
+signals it, so a value set after \code{library(R8)} takes effect at the next
+call without a message.
 
 A value of an option or of the environment variable that is not of the
 setting's type is refused at the call that reads it.
 
 \code{r8setting(key = )} returns the value that a call takes at that moment, and
 says where it comes from in a message of the class \code{r8_setting}: the value, its
-source, the sources in order, and that a function of R8 reads the setting at
-each call. \code{r8setting()} returns a table of every setting.
+source, the sources in order, the calls that read the setting, and, for
+\code{string_writes} of \code{"direct"}, the risk of direct stores. \code{r8setting()}
+returns a table of every setting.
 }
 \examples{
 r8setting(key = "n_threads")

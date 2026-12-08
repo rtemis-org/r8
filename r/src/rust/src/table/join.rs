@@ -487,7 +487,11 @@ fn rows_of_x(hx: &Held, joined: &Joined) -> Result<Robj> {
         None => with_columns(hx, &cols, hx.rows, &|i| hx.column(i), None),
         Some(at) => {
             let from: Vec<SEXP> = cols.iter().map(|&k| hx.column(k)).collect();
-            let rows = gather_at(&from, at, false);
+            let writes = match crate::strings::writes_for(from.iter().copied())? {
+                Ok(w) => w,
+                Err(refused) => return Ok(refused),
+            };
+            let rows = gather_at(&from, at, false, writes);
             with_columns(
                 hx,
                 &cols,
@@ -517,13 +521,6 @@ fn joined_value(hx: &Held, hy: &Held, joined: Joined) -> Result<Robj> {
     } = joined;
     // The columns of `x`, in its order.
     let x_cols: Vec<SEXP> = (0..hx.names.len()).map(|k| hx.column(k)).collect();
-    let x_gathered = x_rows
-        .as_deref()
-        .map(|at| gather_at(&x_cols, at, at.contains(&NONE)));
-    let x_column = |k: usize| match &x_gathered {
-        Some(g) => unsafe { VECTOR_ELT(g.get(), k as R_xlen_t) },
-        None => x_cols[k],
-    };
     // The columns of `y` outside its keys, in the order of the result.
     let y_at = y_rows.as_deref().unwrap_or(&[]);
     let y_used: Vec<usize> = columns
@@ -534,7 +531,20 @@ fn joined_value(hx: &Held, hy: &Held, joined: Joined) -> Result<Robj> {
         })
         .collect();
     let y_cols: Vec<SEXP> = y_used.iter().map(|&j| hy.column(j)).collect();
-    let y_gathered = gather_at(&y_cols, y_at, y_at.contains(&NONE));
+    // The form of the writes of the strings of the columns gathered.
+    let x_from: &[SEXP] = if x_rows.is_some() { &x_cols } else { &[] };
+    let writes = match crate::strings::writes_for(x_from.iter().chain(&y_cols).copied())? {
+        Ok(w) => w,
+        Err(refused) => return Ok(refused),
+    };
+    let x_gathered = x_rows
+        .as_deref()
+        .map(|at| gather_at(&x_cols, at, at.contains(&NONE), writes));
+    let x_column = |k: usize| match &x_gathered {
+        Some(g) => unsafe { VECTOR_ELT(g.get(), k as R_xlen_t) },
+        None => x_cols[k],
+    };
+    let y_gathered = gather_at(&y_cols, y_at, y_at.contains(&NONE), writes);
     let mut out: Vec<SEXP> = Vec::with_capacity(columns.len());
     let mut next_y = 0;
     for c in &columns {

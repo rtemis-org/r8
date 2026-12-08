@@ -1720,6 +1720,8 @@ r8_table_to_raven <- function(x) .Call(wrap__r8_table_to_raven, x)
 #' Each column of the table value `x` as a vector of its own: a copy of the
 #' table's vector, with its attributes, which no other object shares and which
 #' R holds in memory, so that base R's loops over elements read it directly.
+#' A character vector's strings are written in the form of the setting
+#' `string_writes` (`crate::strings`).
 #'
 #' @param x A value of a table.
 #' @return List: The copies, in the order of the columns, or an object of class
@@ -1988,26 +1990,28 @@ r8_table_join_plan <- function(x, y, by, by_y, how, relationship, must_match, su
 #'   columns of one group.
 #' @param drop_missing Logical: Drops the rows whose value cells are all
 #'   missing.
+#' @param row_order Character: The order of the rows of the result,
+#'   `"row_major"` or `"column_major"`.
 #' @param threads Integer: The threads that the work may use.
 #' @return The value, or an object of class `r8_refused`.
 #' @keywords internal
 #' @noRd
-r8_table_unpivot <- function(x, columns, names_to, values_to, labels, drop_missing, threads) .Call(wrap__r8_table_unpivot, x, columns, names_to, values_to, labels, drop_missing, threads)
+r8_table_unpivot <- function(x, columns, names_to, values_to, labels, drop_missing, row_order, threads) .Call(wrap__r8_table_unpivot, x, columns, names_to, values_to, labels, drop_missing, row_order, threads)
 
 #' The description of the result of the unpivot of the table value `x`, for
 #' `r8dry_run(r8unpivot(...))`: the core checks the call and counts the rows
 #' that `drop_missing` keeps, and no cell is written
 #' (`rtemis_r8::table::reshape::unpivot::dry_run()`).
 #'
-#' @param x,columns,names_to,values_to,labels,drop_missing,threads The
-#'   arguments of `r8_table_unpivot()`.
+#' @param x,columns,names_to,values_to,labels,drop_missing,row_order,threads
+#'   The arguments of `r8_table_unpivot()`.
 #' @return A list of `rows` and `rows_after`, doubles; `columns`, as vectors
 #'   `column`, `to`, `change`, `type`, and `type_to`; `levels`; and `rules`,
 #'   as vectors `position`, `id`, and `kept`. Or an object of class
 #'   `r8_refused`.
 #' @keywords internal
 #' @noRd
-r8_table_unpivot_dry_run <- function(x, columns, names_to, values_to, labels, drop_missing, threads) .Call(wrap__r8_table_unpivot_dry_run, x, columns, names_to, values_to, labels, drop_missing, threads)
+r8_table_unpivot_dry_run <- function(x, columns, names_to, values_to, labels, drop_missing, row_order, threads) .Call(wrap__r8_table_unpivot_dry_run, x, columns, names_to, values_to, labels, drop_missing, row_order, threads)
 
 #' The plan of the unpivot of the table value `x`, for
 #' `r8explain(r8unpivot(...))`: the core checks the call and counts the rows
@@ -2015,12 +2019,12 @@ r8_table_unpivot_dry_run <- function(x, columns, names_to, values_to, labels, dr
 #' (`rtemis_r8::table::reshape::unpivot::explain()`). Every node is
 #' `pending`.
 #'
-#' @param x,columns,names_to,values_to,labels,drop_missing,threads The
-#'   arguments of `r8_table_unpivot()`.
+#' @param x,columns,names_to,values_to,labels,drop_missing,row_order,threads
+#'   The arguments of `r8_table_unpivot()`.
 #' @return A list of `nodes`, or an object of class `r8_refused`.
 #' @keywords internal
 #' @noRd
-r8_table_unpivot_plan <- function(x, columns, names_to, values_to, labels, drop_missing, threads) .Call(wrap__r8_table_unpivot_plan, x, columns, names_to, values_to, labels, drop_missing, threads)
+r8_table_unpivot_plan <- function(x, columns, names_to, values_to, labels, drop_missing, row_order, threads) .Call(wrap__r8_table_unpivot_plan, x, columns, names_to, values_to, labels, drop_missing, row_order, threads)
 
 #' The IR parameters of a generic or trait method, from `params()`.
 #'
@@ -2592,15 +2596,17 @@ r8_value_from_document <- function(text, type_name, any) .Call(wrap__r8_value_fr
 #' @export
 r8runtime_version <- function() .Call(wrap__r8runtime_version)
 
-#' The line that R prints when R8 is attached: the package's version, that of
-#' its Rust core, and the threads of its table functions, which the option
-#' `r8.n_threads` sets; a build without checks of values (the feature
-#' `unchecked`, for the table benchmark) says so, since it reads only values
-#' that are valid for their types.
+#' The text that R prints when R8 is attached: a line of the package's
+#' version, that of its Rust core, and the threads of its table functions,
+#' which the option `r8.n_threads` sets; a build without checks of values
+#' (the feature `unchecked`, for the table benchmark) says so, since it reads
+#' only values that are valid for their types. Where the setting
+#' `string_writes` is `"direct"`, a second line states it and the risk of
+#' direct stores (`crate::strings::startup_line()`), which no call states.
 #'
 #' @param package Character: The package's version.
 #' @param threads Integer: The threads of a table function.
-#' @return Character: The line.
+#' @return Character: The text.
 #' @keywords internal
 #' @noRd
 r8_startup_text <- function(package, threads) .Call(wrap__r8_startup_text, package, threads)

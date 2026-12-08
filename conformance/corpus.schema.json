@@ -983,6 +983,12 @@
                 },
                 "drop_missing": {
                   "type": "boolean"
+                },
+                "row_order": {
+                  "enum": [
+                    "row_major",
+                    "column_major"
+                  ]
                 }
               },
               "oneOf": [

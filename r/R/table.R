@@ -808,7 +808,8 @@ raven_from <- function(given, types, verbosity = 1L) {
 #' The result of an operation on a table
 #'
 #' @param res The value, or what refuses it: an `r8_refused` holds the record
-#'   that the binding words.
+#'   that the binding words, or, in `refused`, the value of a source of a
+#'   setting that is not of the setting's type (`refuse_source()`).
 #' @param x The table.
 #'
 #' @return `res`; signals the condition of the refusal.
@@ -817,6 +818,7 @@ raven_from <- function(given, types, verbosity = 1L) {
 #' @noRd
 table_result <- function(res, x) {
   if (inherits(res, "r8_refused")) {
+    refuse_source(res)
     require_current(x)
     r8_raise(res[["record"]])
   }
@@ -1547,6 +1549,7 @@ OWN_FUNCTIONS <- list(
           values_to,
           labels,
           drop_missing,
+          row_order,
           threads_of(n_threads)
         ),
         x
@@ -1561,6 +1564,7 @@ OWN_FUNCTIONS <- list(
         values_to,
         labels,
         drop_missing,
+        row_order,
         threads_of(n_threads)
       ),
       x

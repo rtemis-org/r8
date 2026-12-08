@@ -153,6 +153,24 @@ fn refusal(setting: &Setting, name: &str, value: Robj) -> Result<Robj> {
     Ok(List::from_names_and_values(["refused"], [Robj::from(r)])?.into())
 }
 
+/// The value of the setting `key` of the session that a call takes at that
+/// moment, read from R's sources in order (`find_value()`): `Ok`, the value in
+/// its stored form and the position of its source among R's sources; `Err`,
+/// the list of a source's value that is not of the setting's type
+/// (`refusal()`), of the class `r8_refused`, which R's `table_result()`
+/// refuses (`refuse_source()`).
+pub(crate) fn session_value(key: &str) -> Result<std::result::Result<(Robj, usize), Robj>> {
+    let s = setting_of(key)?;
+    match find_value(s, unsafe { extendr_ffi::R_NilValue })? {
+        Found::Value(v, at) => Ok(Ok((v, at))),
+        Found::Refused(name, v) => {
+            let mut r = refusal(s, name, v)?;
+            r.set_class(["r8_refused"])?;
+            Ok(Err(r))
+        }
+    }
+}
+
 /// The value of one of R8's settings that a call takes at that moment, read
 /// from R's sources in the order of the core's list (`rtemis_r8::settings`):
 /// the running `print()`, an option, an environment variable, the session, and

@@ -12,6 +12,7 @@ r8unpivot(
   values_to = NULL,
   labels = NULL,
   drop_missing = FALSE,
+  row_order = "row_major",
   n_threads = NULL,
   verbosity = 1L
 )
@@ -40,6 +41,10 @@ names of the stacked columns of one group.}
 \item{drop_missing}{Logical: Drops the rows whose value cells are all
 missing.}
 
+\item{row_order}{Character \{"row_major", "column_major"\}: The order of
+the rows of the result: the rows of each row of \code{x} together, or the rows
+of each stacked column together.}
+
 \item{n_threads}{Optional Integer [1, Inf): The threads that the work in
 Rust may use; \code{NULL} takes the setting \code{n_threads} (\code{\link[=r8setting]{r8setting()}}), the
 option \code{r8.n_threads} or the built-in count. A result is the same for any
@@ -56,9 +61,9 @@ A \link{Raven}.
 \description{
 \code{r8unpivot()} gives the long form of a table: the columns \code{columns}
 stacked into one value column, beside a names column that names the
-stacked column of each row, with every other column repeated. Each row of
-\code{x} gives adjacent rows, one for each stacked column, in the order of
-\code{columns}.
+stacked column of each row, with every other column repeated. By default,
+each row of \code{x} gives adjacent rows, one for each stacked column, in the
+order of \code{columns}.
 }
 \section{Columns}{
 
@@ -99,6 +104,21 @@ admits no missing cell; the value columns of several groups keep their
 optional types. \code{NaN} is a value.
 }
 
+\section{Order of rows}{
+
+The long form holds one row for each row of \code{x} and each stacked column, the
+cells of a block of \code{nrow(x)} rows by the stacked columns of a group.
+\code{row_order} sets the order in which the result lists them: \code{"row_major"},
+row by row, gives the rows of each row of \code{x} together, in the order of
+\code{columns}; \code{"column_major"}, column by column, gives the rows of each
+stacked column together, for every row of \code{x} in order, as \code{as.vector()} of
+a matrix lists its cells. The two orders hold the same rows and give the
+same type: the result of \code{"column_major"} is the result of \code{"row_major"}
+sorted stably by the names column. With a list of groups, the i-th column of
+every group shares a block. With \code{"column_major"}, the cells of each stacked
+column form one contiguous range of its value column, written as one copy.
+}
+
 \section{Result}{
 
 The result is a \link{Raven} of the repeated columns, the names column, and the
@@ -132,6 +152,8 @@ r8unpivot(
 )
 # By each(): the columns whose names start with `dbp_`.
 r8unpivot(visits, each(starts_with = "dbp_"))
+# Column by column: the rows of each visit together.
+r8unpivot(visits, c("sbp_v1", "sbp_v2"), row_order = "column_major")
 # Columns of two kinds in one group are an error.
 try(r8unpivot(Raven(a = 1, b = factor("x")), c("a", "b")))
 

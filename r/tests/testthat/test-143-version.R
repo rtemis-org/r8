@@ -12,13 +12,18 @@ test_that("r8runtime_version() returns one version string", {
 })
 
 test_that("the line on attach names the versions and the threads", {
-  text <- r8_startup_text("1.2.3", 5L)
+  # The setting `string_writes` at "direct" adds a second line
+  # (test-183-string-writes.R).
+  text <- with_opts(
+    list(r8.string_writes = "api"),
+    r8_startup_text("1.2.3", 5L)
+  )
   expect_identical(
     text,
     paste0(
       "R8 1.2.3 (rtemis-r8 ",
       r8runtime_version(),
-      "), 5 threads for table functions (option r8.n_threads)"
+      "); 5 threads available (option r8.n_threads)"
     )
   )
   expect_match(r8_startup_text("1.2.3", 1L), "1 thread for", fixed = TRUE)

@@ -570,7 +570,7 @@
                   "columns": 7,
                   "path": "rust",
                   "format": 3,
-                  "plan_hash": "sha256:6361522c811c29b17586184c327243bb8d6b130951e8adf93513f211cb65d100",
+                  "plan_hash": "sha256:1cb9e3c95bf2168b72e61ddfb6a52d7d7913707d9251ce7d0c1b64d7986010b3",
                   "n_threads": 1
                 }
               },
@@ -608,7 +608,7 @@
                 "node_id": "s4",
                 "parent_id": "s1",
                 "kind": "r8.gather",
-                "label": "",
+                "label": "row_major",
                 "status": "pending",
                 "t_start": null,
                 "t_end": null,
@@ -641,7 +641,362 @@
             ]
           },
           "headline": "r8unpivot(): unpivot of 3 columns, 3 rows, 9 rows after, in Rust",
-          "mermaid": "flowchart LR\n  subgraph s1[\"r8unpivot(): unpivot of 3 columns\"]\n    s2[\"check\"]:::r\n    s3[\"unify into value\"]:::rust\n    s4[\"gather, 7 columns\"]:::rust\n    s5[\"assemble\"]:::r\n  end\n  s2 --> s3\n  s3 --> s4\n  s4 --> s5\n"
+          "mermaid": "flowchart LR\n  subgraph s1[\"r8unpivot(): unpivot of 3 columns\"]\n    s2[\"check\"]:::r\n    s3[\"unify into value\"]:::rust\n    s4[\"gather row_major, 7 columns\"]:::rust\n    s5[\"assemble\"]:::r\n  end\n  s2 --> s3\n  s3 --> s4\n  s4 --> s5\n"
+        }
+      }
+    },
+    {
+      "id": "one-group-by-column",
+      "description": "With `row_order` \"column_major\", each stacked column gives its rows together, for every row of `x` in order: the rows of the order by row, sorted stably by the names column. The plan's stage `gather` names the order.",
+      "op": "unpivot",
+      "type": "up::Visits",
+      "input": {
+        "$length": 3,
+        "patient_id": [
+          1,
+          2,
+          3
+        ],
+        "sex": [
+          "f",
+          "m",
+          "f"
+        ],
+        "sbp_v1": [
+          120.0,
+          135.0,
+          118.0
+        ],
+        "sbp_v2": [
+          125.0,
+          null,
+          121.0
+        ],
+        "sbp_v3": [
+          null,
+          null,
+          130.0
+        ],
+        "dbp_v1": [
+          80.0,
+          85.0,
+          75.0
+        ],
+        "dbp_v2": [
+          82.0,
+          null,
+          77.0
+        ],
+        "dbp_v3": [
+          null,
+          null,
+          79.0
+        ]
+      },
+      "options": {
+        "columns": [
+          "sbp_v1",
+          "sbp_v2",
+          "sbp_v3"
+        ],
+        "row_order": "column_major"
+      },
+      "expect": {
+        "columns": {
+          "patient_id": [
+            1,
+            2,
+            3,
+            1,
+            2,
+            3,
+            1,
+            2,
+            3
+          ],
+          "sex": [
+            "f",
+            "m",
+            "f",
+            "f",
+            "m",
+            "f",
+            "f",
+            "m",
+            "f"
+          ],
+          "dbp_v1": [
+            80.0,
+            85.0,
+            75.0,
+            80.0,
+            85.0,
+            75.0,
+            80.0,
+            85.0,
+            75.0
+          ],
+          "dbp_v2": [
+            82.0,
+            null,
+            77.0,
+            82.0,
+            null,
+            77.0,
+            82.0,
+            null,
+            77.0
+          ],
+          "dbp_v3": [
+            null,
+            null,
+            79.0,
+            null,
+            null,
+            79.0,
+            null,
+            null,
+            79.0
+          ],
+          "name": [
+            "sbp_v1",
+            "sbp_v1",
+            "sbp_v1",
+            "sbp_v2",
+            "sbp_v2",
+            "sbp_v2",
+            "sbp_v3",
+            "sbp_v3",
+            "sbp_v3"
+          ],
+          "value": [
+            120.0,
+            135.0,
+            118.0,
+            125.0,
+            null,
+            121.0,
+            null,
+            null,
+            130.0
+          ]
+        },
+        "levels": {
+          "name": [
+            "sbp_v1",
+            "sbp_v2",
+            "sbp_v3"
+          ]
+        },
+        "types": {
+          "patient_id": "integer",
+          "sex": "factor {\"f\", \"m\"}",
+          "dbp_v1": "optional double",
+          "dbp_v2": "optional double",
+          "dbp_v3": "optional double",
+          "name": "factor {\"sbp_v1\", \"sbp_v2\", \"sbp_v3\"}",
+          "value": "optional double [0, 300]"
+        },
+        "widened": [
+          [
+            "sbp_v3",
+            "value"
+          ]
+        ],
+        "rules": {
+          "kept": 1,
+          "dropped": [
+            {
+              "position": 2,
+              "columns": [
+                "sbp_v1"
+              ]
+            }
+          ]
+        },
+        "dry_run": {
+          "rows": 3,
+          "rows_after": 9,
+          "columns": [
+            {
+              "column": "patient_id",
+              "to": "patient_id",
+              "change": "kept",
+              "type": "integer",
+              "type_to": "integer"
+            },
+            {
+              "column": "sex",
+              "to": "sex",
+              "change": "kept",
+              "type": "factor {\"f\", \"m\"}",
+              "type_to": "factor {\"f\", \"m\"}"
+            },
+            {
+              "column": "sbp_v1",
+              "to": "value",
+              "change": "stacked",
+              "type": "optional double [0, 300]",
+              "type_to": "optional double [0, 300]"
+            },
+            {
+              "column": "sbp_v2",
+              "to": "value",
+              "change": "stacked",
+              "type": "optional double [0, 300]",
+              "type_to": "optional double [0, 300]"
+            },
+            {
+              "column": "sbp_v3",
+              "to": "value",
+              "change": "stacked",
+              "type": "optional double [50, 250]",
+              "type_to": "optional double [0, 300]"
+            },
+            {
+              "column": "dbp_v1",
+              "to": "dbp_v1",
+              "change": "kept",
+              "type": "optional double",
+              "type_to": "optional double"
+            },
+            {
+              "column": "dbp_v2",
+              "to": "dbp_v2",
+              "change": "kept",
+              "type": "optional double",
+              "type_to": "optional double"
+            },
+            {
+              "column": "dbp_v3",
+              "to": "dbp_v3",
+              "change": "kept",
+              "type": "optional double",
+              "type_to": "optional double"
+            },
+            {
+              "column": null,
+              "to": "name",
+              "change": "added",
+              "type": null,
+              "type_to": "factor {\"sbp_v1\", \"sbp_v2\", \"sbp_v3\"}"
+            },
+            {
+              "column": null,
+              "to": "value",
+              "change": "added",
+              "type": null,
+              "type_to": "optional double [0, 300]"
+            }
+          ],
+          "levels": [
+            "sbp_v1",
+            "sbp_v2",
+            "sbp_v3"
+          ],
+          "rules": [
+            {
+              "position": 1,
+              "id": "ID",
+              "kept": true
+            },
+            {
+              "position": 2,
+              "id": null,
+              "kept": false
+            }
+          ]
+        },
+        "plan": {
+          "plan": {
+            "nodes": [
+              {
+                "node_id": "s1",
+                "parent_id": null,
+                "kind": "R8::unpivot",
+                "label": "unpivot of 3 columns",
+                "status": "pending",
+                "t_start": null,
+                "t_end": null,
+                "meta": {
+                  "engine": "rust",
+                  "rows": 3,
+                  "rows_after": 9,
+                  "columns": 7,
+                  "path": "rust",
+                  "format": 3,
+                  "plan_hash": "sha256:ae7a053a2e2e1970607ee52ce4bb97d0e10fb567572938eba9d1726f0da21e73",
+                  "n_threads": 1
+                }
+              },
+              {
+                "node_id": "s2",
+                "parent_id": "s1",
+                "kind": "r8.check",
+                "label": "",
+                "status": "pending",
+                "t_start": null,
+                "t_end": null,
+                "meta": {
+                  "engine": "r",
+                  "threads": false
+                }
+              },
+              {
+                "node_id": "s3",
+                "parent_id": "s1",
+                "kind": "r8.unify",
+                "label": "into value",
+                "status": "pending",
+                "t_start": null,
+                "t_end": null,
+                "meta": {
+                  "engine": "rust",
+                  "inputs": [
+                    "s2"
+                  ],
+                  "threads": false,
+                  "rows": 3
+                }
+              },
+              {
+                "node_id": "s4",
+                "parent_id": "s1",
+                "kind": "r8.gather",
+                "label": "column_major",
+                "status": "pending",
+                "t_start": null,
+                "t_end": null,
+                "meta": {
+                  "engine": "rust",
+                  "inputs": [
+                    "s3"
+                  ],
+                  "threads": false,
+                  "rows_after": 9,
+                  "columns": 7
+                }
+              },
+              {
+                "node_id": "s5",
+                "parent_id": "s1",
+                "kind": "r8.assemble",
+                "label": "",
+                "status": "pending",
+                "t_start": null,
+                "t_end": null,
+                "meta": {
+                  "engine": "r",
+                  "inputs": [
+                    "s4"
+                  ],
+                  "threads": false
+                }
+              }
+            ]
+          },
+          "headline": "r8unpivot(): unpivot of 3 columns, 3 rows, 9 rows after, in Rust",
+          "mermaid": "flowchart LR\n  subgraph s1[\"r8unpivot(): unpivot of 3 columns\"]\n    s2[\"check\"]:::r\n    s3[\"unify into value\"]:::rust\n    s4[\"gather column_major, 7 columns\"]:::rust\n    s5[\"assemble\"]:::r\n  end\n  s2 --> s3\n  s3 --> s4\n  s4 --> s5\n"
         }
       }
     },
@@ -1414,7 +1769,7 @@
                   "columns": 5,
                   "path": "rust",
                   "format": 3,
-                  "plan_hash": "sha256:8274e2384e42f1b2b7f1e7c2461d0f794b73cae0af749b7d373fae2ab7f0bae7",
+                  "plan_hash": "sha256:90b666e5ce6158472447205f3bb87c3c8d1f9c1a279e57ed2019e882a4e31367",
                   "n_threads": 1
                 }
               },
@@ -1469,7 +1824,7 @@
                 "node_id": "s5",
                 "parent_id": "s1",
                 "kind": "r8.gather",
-                "label": "",
+                "label": "row_major",
                 "status": "pending",
                 "t_start": null,
                 "t_end": null,
@@ -1502,7 +1857,234 @@
             ]
           },
           "headline": "r8unpivot(): unpivot of 2 groups of 3 columns, 3 rows, 6 rows after, in Rust",
-          "mermaid": "flowchart LR\n  subgraph s1[\"r8unpivot(): unpivot of 2 groups of 3 columns\"]\n    s2[\"check\"]:::r\n    s3[\"unify into sbp, dbp\"]:::rust\n    s4[\"keep drop_missing, 6 rows\"]:::rust\n    s5[\"gather, 5 columns\"]:::rust\n    s6[\"assemble\"]:::r\n  end\n  s2 --> s3\n  s3 --> s4\n  s4 --> s5\n  s5 --> s6\n"
+          "mermaid": "flowchart LR\n  subgraph s1[\"r8unpivot(): unpivot of 2 groups of 3 columns\"]\n    s2[\"check\"]:::r\n    s3[\"unify into sbp, dbp\"]:::rust\n    s4[\"keep drop_missing, 6 rows\"]:::rust\n    s5[\"gather row_major, 5 columns\"]:::rust\n    s6[\"assemble\"]:::r\n  end\n  s2 --> s3\n  s3 --> s4\n  s4 --> s5\n  s5 --> s6\n"
+        }
+      }
+    },
+    {
+      "id": "drop-missing-of-groups-by-column",
+      "description": "With several groups, `drop_missing`, and `row_order` \"column_major\", the position `j` of every group gives its kept rows together, for the rows of `x` in order: the same rows as in the order by row.",
+      "op": "unpivot",
+      "type": "up::Visits",
+      "input": {
+        "$length": 3,
+        "patient_id": [
+          1,
+          2,
+          3
+        ],
+        "sex": [
+          "f",
+          "m",
+          "f"
+        ],
+        "sbp_v1": [
+          120.0,
+          135.0,
+          118.0
+        ],
+        "sbp_v2": [
+          125.0,
+          null,
+          121.0
+        ],
+        "sbp_v3": [
+          null,
+          null,
+          130.0
+        ],
+        "dbp_v1": [
+          80.0,
+          85.0,
+          75.0
+        ],
+        "dbp_v2": [
+          null,
+          null,
+          77.0
+        ],
+        "dbp_v3": [
+          null,
+          null,
+          79.0
+        ]
+      },
+      "options": {
+        "groups": [
+          {
+            "name": "sbp",
+            "columns": [
+              "sbp_v1",
+              "sbp_v2",
+              "sbp_v3"
+            ]
+          },
+          {
+            "name": "dbp",
+            "columns": [
+              "dbp_v1",
+              "dbp_v2",
+              "dbp_v3"
+            ]
+          }
+        ],
+        "labels": [
+          "v1",
+          "v2",
+          "v3"
+        ],
+        "drop_missing": true,
+        "row_order": "column_major"
+      },
+      "expect": {
+        "columns": {
+          "patient_id": [
+            1,
+            2,
+            3,
+            1,
+            3,
+            3
+          ],
+          "sex": [
+            "f",
+            "m",
+            "f",
+            "f",
+            "f",
+            "f"
+          ],
+          "name": [
+            "v1",
+            "v1",
+            "v1",
+            "v2",
+            "v2",
+            "v3"
+          ],
+          "sbp": [
+            120.0,
+            135.0,
+            118.0,
+            125.0,
+            121.0,
+            130.0
+          ],
+          "dbp": [
+            80.0,
+            85.0,
+            75.0,
+            null,
+            77.0,
+            79.0
+          ]
+        },
+        "types": {
+          "patient_id": "integer",
+          "sex": "factor {\"f\", \"m\"}",
+          "name": "factor {\"v1\", \"v2\", \"v3\"}",
+          "sbp": "optional double [0, 300]",
+          "dbp": "optional double"
+        },
+        "dry_run": {
+          "rows": 3,
+          "rows_after": 6,
+          "columns": [
+            {
+              "column": "patient_id",
+              "to": "patient_id",
+              "change": "kept",
+              "type": "integer",
+              "type_to": "integer"
+            },
+            {
+              "column": "sex",
+              "to": "sex",
+              "change": "kept",
+              "type": "factor {\"f\", \"m\"}",
+              "type_to": "factor {\"f\", \"m\"}"
+            },
+            {
+              "column": "sbp_v1",
+              "to": "sbp",
+              "change": "stacked",
+              "type": "optional double [0, 300]",
+              "type_to": "optional double [0, 300]"
+            },
+            {
+              "column": "sbp_v2",
+              "to": "sbp",
+              "change": "stacked",
+              "type": "optional double [0, 300]",
+              "type_to": "optional double [0, 300]"
+            },
+            {
+              "column": "sbp_v3",
+              "to": "sbp",
+              "change": "stacked",
+              "type": "optional double [50, 250]",
+              "type_to": "optional double [0, 300]"
+            },
+            {
+              "column": "dbp_v1",
+              "to": "dbp",
+              "change": "stacked",
+              "type": "optional double",
+              "type_to": "optional double"
+            },
+            {
+              "column": "dbp_v2",
+              "to": "dbp",
+              "change": "stacked",
+              "type": "optional double",
+              "type_to": "optional double"
+            },
+            {
+              "column": "dbp_v3",
+              "to": "dbp",
+              "change": "stacked",
+              "type": "optional double",
+              "type_to": "optional double"
+            },
+            {
+              "column": null,
+              "to": "name",
+              "change": "added",
+              "type": null,
+              "type_to": "factor {\"v1\", \"v2\", \"v3\"}"
+            },
+            {
+              "column": null,
+              "to": "sbp",
+              "change": "added",
+              "type": null,
+              "type_to": "optional double [0, 300]"
+            },
+            {
+              "column": null,
+              "to": "dbp",
+              "change": "added",
+              "type": null,
+              "type_to": "optional double"
+            }
+          ],
+          "levels": [
+            "v1",
+            "v2",
+            "v3"
+          ],
+          "rules": [
+            {
+              "position": 1,
+              "id": "ID",
+              "kept": true
+            },
+            {
+              "position": 2,
+              "id": null,
+              "kept": false
+            }
+          ]
         }
       }
     },
@@ -2942,6 +3524,189 @@
             "a",
             "c",
             "b",
+            null
+          ]
+        },
+        "levels": {
+          "name": [
+            "o1",
+            "o2"
+          ],
+          "value": [
+            "a",
+            "b",
+            "c"
+          ]
+        }
+      }
+    },
+    {
+      "id": "open-factors-by-column",
+      "description": "With `row_order` \"column_major\", the codes of each factor map to the combined levels as in the order by row.",
+      "op": "unpivot",
+      "type": "up::Mixed",
+      "input": {
+        "$length": 2,
+        "id": [
+          1,
+          2
+        ],
+        "a": [
+          1.5,
+          null
+        ],
+        "b": [
+          1,
+          2
+        ],
+        "u1": [
+          70.0,
+          80.0
+        ],
+        "u2": [
+          150.0,
+          null
+        ],
+        "u3": [
+          1.0,
+          2.0
+        ],
+        "t1": [
+          "2026-01-05T08:00:00.000000Z",
+          null
+        ],
+        "t2": [
+          null,
+          null
+        ],
+        "f1": [
+          "x",
+          null
+        ],
+        "f2": [
+          "y",
+          "x"
+        ],
+        "o1": {
+          "levels": [
+            "a",
+            "b"
+          ],
+          "codes": [
+            1,
+            2
+          ]
+        },
+        "o2": {
+          "levels": [
+            "c",
+            "a"
+          ],
+          "codes": [
+            1,
+            null
+          ]
+        },
+        "x1": [
+          "NaN",
+          null
+        ],
+        "x2": [
+          null,
+          2.0
+        ]
+      },
+      "options": {
+        "columns": [
+          "o1",
+          "o2"
+        ],
+        "row_order": "column_major"
+      },
+      "expect": {
+        "columns": {
+          "id": [
+            1,
+            2,
+            1,
+            2
+          ],
+          "a": [
+            1.5,
+            null,
+            1.5,
+            null
+          ],
+          "b": [
+            1,
+            2,
+            1,
+            2
+          ],
+          "u1": [
+            70.0,
+            80.0,
+            70.0,
+            80.0
+          ],
+          "u2": [
+            150.0,
+            null,
+            150.0,
+            null
+          ],
+          "u3": [
+            1.0,
+            2.0,
+            1.0,
+            2.0
+          ],
+          "t1": [
+            "2026-01-05T08:00:00.000000Z",
+            null,
+            "2026-01-05T08:00:00.000000Z",
+            null
+          ],
+          "t2": [
+            null,
+            null,
+            null,
+            null
+          ],
+          "f1": [
+            "x",
+            null,
+            "x",
+            null
+          ],
+          "f2": [
+            "y",
+            "x",
+            "y",
+            "x"
+          ],
+          "x1": [
+            "NaN",
+            null,
+            "NaN",
+            null
+          ],
+          "x2": [
+            null,
+            2.0,
+            null,
+            2.0
+          ],
+          "name": [
+            "o1",
+            "o1",
+            "o2",
+            "o2"
+          ],
+          "value": [
+            "a",
+            "b",
+            "c",
             null
           ]
         },

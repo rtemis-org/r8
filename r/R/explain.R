@@ -87,11 +87,12 @@ signal_explained <- function(plan, x = NULL, functions = NULL) {
 #' An unpivot has the stages `check`, in R; `unify`, of the stacked columns'
 #' kinds, units, zones, and levels, and of their types into each value column's
 #' type; `keep`, with `drop_missing` alone, of the rows of the long form that hold
-#' a cell of a value column; `gather`, of the result's columns, in Rust; and
-#' `assemble`, of the value, in R. Each stage reads the one before. The call's
-#' `meta` holds the rows of `x` (`rows`) and of the result (`rows_after`) and the
-#' result's columns; its plan hash covers the table's declaration and the
-#' arguments `columns`, `names_to`, `values_to`, `labels`, and `drop_missing`.
+#' a cell of a value column; `gather`, of the result's columns in the order
+#' `row_order`, which labels it, in Rust; and `assemble`, of the value, in R.
+#' Each stage reads the one before. The call's `meta` holds the rows of `x`
+#' (`rows`) and of the result (`rows_after`) and the result's columns; its plan
+#' hash covers the table's declaration and the arguments `columns`, `names_to`,
+#' `values_to`, `labels`, `drop_missing`, and `row_order`.
 #'
 #' @section What a plan does not state:
 #' What the body of a typed function in R does inside, and whether a body in Rust

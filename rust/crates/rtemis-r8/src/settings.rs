@@ -1,8 +1,10 @@
 //! R8's settings: the values that R8's functions take where an argument whose
-//! default the function decides is `NULL`, such as `n_threads`.
+//! default the function decides is `NULL`, such as `n_threads`, and the
+//! settings of a session that no argument takes, such as `string_writes`.
 //!
 //! The list is fixed. Each setting has a key, the name of the argument whose
-//! default it gives; the declared type of its value; and, for each host, its
+//! default it gives, or of the session's setting; the calls that read it
+//! ([`Reads`]); the declared type of its value; and, for each host, its
 //! sources in the order the host reads them, the last one always present: the
 //! built-in value, or what the session shows. A host reads a setting from its
 //! sources at each call that takes it, and the first source that holds a value
@@ -58,11 +60,26 @@ pub enum Builtin {
     Theme,
 }
 
+/// The calls that read a setting.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Reads {
+    /// Each call whose argument named by the setting's key is `NULL`, as
+    /// where the call omits it.
+    Argument,
+    /// Each call that does the work that the text states, such as "that
+    /// writes the strings of a new character vector"; the session alone sets
+    /// the setting, which no function takes as an argument.
+    Calls(&'static str),
+}
+
 /// One of R8's settings.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Setting {
-    /// The key, the name of the argument whose default the setting gives.
+    /// The key: the name of the argument whose default the setting gives, or,
+    /// for a setting of the session, its name.
     pub key: &'static str,
+    /// The calls that read the setting.
+    pub reads: Reads,
     /// The key of the value's declared type in
     /// [`crate::arguments::field_type`]; `None` for a theme of text, an object
     /// of the host, `r8theme()` in R.
@@ -77,21 +94,26 @@ pub struct Setting {
     pub last: (&'static str, &'static str),
     /// R's sources, in the order R reads them.
     pub r_sources: &'static [Source],
+    /// The lines that the message of a value adds, each after the value as
+    /// the message writes it, such as `"direct"`.
+    pub value_notes: &'static [(&'static str, &'static str)],
 }
 
 /// The keys of R8's settings, in the order of [`SETTINGS`].
-pub const KEYS: [&str; 5] = [
+pub const KEYS: [&str; 6] = [
     "n_threads",
     "table_style",
     "html_style",
     "theme",
     "output_type",
+    "string_writes",
 ];
 
 /// R8's settings, in the order of [`KEYS`].
-pub static SETTINGS: [Setting; 5] = [
+pub static SETTINGS: [Setting; 6] = [
     Setting {
         key: "n_threads",
+        reads: Reads::Argument,
         argument: Some("threads"),
         description: "The threads that the work of a function in Rust uses.",
         builtin: Some(Builtin::Threads),
@@ -100,25 +122,31 @@ pub static SETTINGS: [Setting; 5] = [
             "half the logical cores, at least 1, at most 2 where the environment variable `_R_CHECK_LIMIT_CORES_` is set, and at most `OMP_THREAD_LIMIT`",
         ),
         r_sources: &[Source::Option("r8.n_threads"), Source::Builtin],
+        value_notes: &[],
     },
     Setting {
         key: "table_style",
+        reads: Reads::Argument,
         argument: Some("table_style"),
         description: "The style of a printed table: \"box\", a box of light lines around the grid, or \"grid\", the grid without lines.",
         builtin: Some(Builtin::Text("box")),
         last: ("the built-in style", "\"box\""),
         r_sources: &[Source::Option("r8.table_style"), Source::Builtin],
+        value_notes: &[],
     },
     Setting {
         key: "html_style",
+        reads: Reads::Argument,
         argument: Some("html_style"),
         description: "The style of HTML output: \"inline\", a `style` attribute on each span, or \"classes\", a class on each span for the stylesheet of `r8css()`.",
         builtin: Some(Builtin::Text("inline")),
         last: ("the built-in style", "\"inline\""),
         r_sources: &[Source::Option("r8.html_style"), Source::Builtin],
+        value_notes: &[],
     },
     Setting {
         key: "theme",
+        reads: Reads::Argument,
         argument: None,
         description: "The styles of the roles of text, a theme of `r8theme()`.",
         builtin: Some(Builtin::Theme),
@@ -128,9 +156,11 @@ pub static SETTINGS: [Setting; 5] = [
             Source::Option("r8.theme"),
             Source::Builtin,
         ],
+        value_notes: &[],
     },
     Setting {
         key: "output_type",
+        reads: Reads::Argument,
         argument: Some("output_type"),
         description: "The output type of printed text: \"plain\", \"ansi\", \"html\", or \"markdown\".",
         builtin: None,
@@ -144,6 +174,24 @@ pub static SETTINGS: [Setting; 5] = [
             Source::Env("R8_OUTPUT_TYPE"),
             Source::Detected,
         ],
+        value_notes: &[],
+    },
+    Setting {
+        key: "string_writes",
+        reads: Reads::Calls("that writes the strings of a new character vector"),
+        argument: Some("string_writes"),
+        description: "The form in which R8 writes the strings of a new character vector: \"api\", each through R's `SET_STRING_ELT()`, or \"direct\", stores of their pointers into the vector's array, which leave the reference counts of the strings below their references.",
+        builtin: Some(Builtin::Text("api")),
+        last: ("the built-in form", "\"api\""),
+        r_sources: &[
+            Source::Option("r8.string_writes"),
+            Source::Env("R8_STRING_WRITES"),
+            Source::Builtin,
+        ],
+        value_notes: &[(
+            "\"direct\"",
+            "Direct stores leave the reference counts of the strings below their references, which `SET_STRING_ELT()` keeps. R8 stores strings directly on R 4.6 and earlier, the versions on which it checked the stores, and through `SET_STRING_ELT()` on a newer R. The startup message of `library(R8)` states the setting where it is `\"direct\"` at attach, and no call signals it.",
+        )],
     },
 ];
 
@@ -195,6 +243,83 @@ impl Setting {
     }
 }
 
+/// The form in which R's binding writes the strings of a new character
+/// vector: the setting `string_writes`. spec: R8/class-system#settings
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StringWrites {
+    /// Each string through R's `SET_STRING_ELT()`, which keeps the write
+    /// barrier and the reference count of the string.
+    Api,
+    /// Stores of the pointers of strings into the array of a vector that the
+    /// call allocated, of strings that its input columns hold: the strings
+    /// are as old as the vector or older, so the write barrier has nothing to
+    /// record, and their reference counts stay below their references.
+    Direct,
+}
+
+/// The newest major and minor version of R on which R8 checked direct stores
+/// of strings ([`StringWrites::Direct`]).
+pub const R_CHECKED: (u32, u32) = (4, 6);
+
+impl StringWrites {
+    /// The value's name, `"api"` or `"direct"`.
+    pub fn name(self) -> &'static str {
+        match self {
+            StringWrites::Api => "api",
+            StringWrites::Direct => "direct",
+        }
+    }
+
+    /// The form of the name `name`.
+    pub fn from_name(name: &str) -> Option<StringWrites> {
+        match name {
+            "api" => Some(StringWrites::Api),
+            "direct" => Some(StringWrites::Direct),
+            _ => None,
+        }
+    }
+
+    /// The form that a call takes on R of the version `r`, major and minor:
+    /// the form chosen, and [`StringWrites::Api`] for
+    /// [`StringWrites::Direct`] on an R newer than [`R_CHECKED`].
+    pub fn on_r(self, r: (u32, u32)) -> StringWrites {
+        match self {
+            StringWrites::Direct if r > R_CHECKED => StringWrites::Api,
+            w => w,
+        }
+    }
+
+    /// The line of the startup message on R of the version `r`, where the
+    /// setting is this form, read from the source that `source` names, such
+    /// as "the option `r8.string_writes`" ([`Source::r_name()`]): `None` for
+    /// [`StringWrites::Api`]; for [`StringWrites::Direct`], that R8 stores
+    /// strings directly and that their reference counts stay below their
+    /// references, or, on an R newer than [`R_CHECKED`], that it writes
+    /// through `SET_STRING_ELT()`. The startup message alone states the
+    /// setting: no call signals it.
+    ///
+    /// ```text
+    /// `string_writes` is "direct", from the option `r8.string_writes`: R8 stores the strings of new character vectors directly, without `SET_STRING_ELT()`, and their reference counts stay below their references.
+    /// ```
+    pub fn startup_line(self, r: (u32, u32), source: &str) -> Option<String> {
+        if self == StringWrites::Api {
+            return None;
+        }
+        let head = format!("`string_writes` is \"{}\", from {source}", self.name());
+        Some(if self.on_r(r) == StringWrites::Direct {
+            format!(
+                "{head}: R8 stores the strings of new character vectors directly, without `SET_STRING_ELT()`, and their reference counts stay below their references."
+            )
+        } else {
+            let (major, minor) = R_CHECKED;
+            format!(
+                "{head}, and R {}.{} is newer than R {major}.{minor}, the newest version on which R8 checked direct stores: R8 writes the strings of new character vectors through `SET_STRING_ELT()`.",
+                r.0, r.1
+            )
+        })
+    }
+}
+
 /// The first of `sources` that holds a value, by `read`, with its position;
 /// `None` where none does. R's last source of each setting always holds one.
 pub fn first<V>(
@@ -233,8 +358,9 @@ pub fn builtin_threads() -> usize {
 
 /// The message of the value of `setting` that a call takes at that moment, from
 /// R's source at the position `source`: the value ([`Setting::value_text`]),
-/// its source, R's sources in order, and the calls that read the setting. Its
-/// code is `setting_value`, and its class `r8_setting`.
+/// its source, R's sources in order, the calls that read the setting
+/// ([`Reads`]), and the lines that the value adds ([`Setting::value_notes`]).
+/// Its code is `setting_value`, and its class `r8_setting`.
 ///
 /// ```text
 /// `table_style` is "grid", from the option `r8.table_style`. [setting_value]
@@ -246,6 +372,21 @@ pub fn message(setting: &Setting, value: Option<&str>, source: usize) -> Diagnos
         .r_sources
         .get(source)
         .map_or_else(String::new, |s| s.r_name(setting));
+    let reads = match setting.reads {
+        Reads::Argument => format!(
+            "A function of R8 reads the setting at each call whose `{}` is `NULL`, as where the call omits it.",
+            setting.key
+        ),
+        Reads::Calls(work) => format!(
+            "A function of R8 reads the setting at each call {work}, and the session alone sets it: no function takes it as an argument."
+        ),
+    };
+    let notes: String = setting
+        .value_notes
+        .iter()
+        .filter(|(v, _)| Some(*v) == value)
+        .map(|(_, line)| format!("\n  {line}"))
+        .collect();
     Diagnostic {
         code: "setting_value".to_string(),
         kind: Kind::Setting,
@@ -257,9 +398,8 @@ pub fn message(setting: &Setting, value: Option<&str>, source: usize) -> Diagnos
             setting.value_text(value, source)
         ),
         detail: Some(format!(
-            "  Sources, in order: {}.\n  A function of R8 reads the setting at each call whose `{}` is `NULL`, as where the call omits it.",
-            setting.r_rule(),
-            setting.key
+            "  Sources, in order: {}.\n  {reads}{notes}",
+            setting.r_rule()
         )),
         expected: None,
         received: None,
@@ -377,5 +517,64 @@ mod tests {
         assert!(threads.detail.unwrap().contains(
             "Sources, in order: the option `r8.n_threads`; the built-in count, half the logical cores"
         ));
+    }
+
+    #[test]
+    fn the_message_of_a_session_setting_states_who_sets_it_and_the_risk_of_its_value() {
+        let s = setting("string_writes").unwrap();
+        let api = message(s, Some("\"api\""), 2);
+        assert_eq!(
+            api.headline,
+            "`string_writes` is \"api\", from the built-in form."
+        );
+        assert_eq!(
+            api.detail.as_deref(),
+            Some(
+                "  Sources, in order: the option `r8.string_writes`; the environment variable `R8_STRING_WRITES`; the built-in form, \"api\".\n  A function of R8 reads the setting at each call that writes the strings of a new character vector, and the session alone sets it: no function takes it as an argument."
+            )
+        );
+        let direct = message(s, Some("\"direct\""), 1);
+        assert_eq!(
+            direct.headline,
+            "`string_writes` is \"direct\", from the environment variable `R8_STRING_WRITES`."
+        );
+        let detail = direct.detail.unwrap();
+        assert!(detail.ends_with("\n  Direct stores leave the reference counts of the strings below their references, which `SET_STRING_ELT()` keeps. R8 stores strings directly on R 4.6 and earlier, the versions on which it checked the stores, and through `SET_STRING_ELT()` on a newer R. The startup message of `library(R8)` states the setting where it is `\"direct\"` at attach, and no call signals it."));
+        let (major, minor) = R_CHECKED;
+        assert!(detail.contains(&format!("on R {major}.{minor} and earlier")));
+        assert_eq!(s.type_notation(), "character {\"api\", \"direct\"}");
+    }
+
+    #[test]
+    fn direct_stores_hold_on_r_through_the_version_checked() {
+        use StringWrites::{Api, Direct};
+        assert_eq!(R_CHECKED, (4, 6));
+        assert_eq!(Direct.on_r((4, 6)), Direct);
+        assert_eq!(Direct.on_r((4, 2)), Direct);
+        assert_eq!(Direct.on_r((4, 7)), Api);
+        assert_eq!(Direct.on_r((5, 0)), Api);
+        assert_eq!(Api.on_r((4, 6)), Api);
+        for w in [Api, Direct] {
+            assert_eq!(StringWrites::from_name(w.name()), Some(w));
+        }
+        assert_eq!(StringWrites::from_name("barrier"), None);
+    }
+
+    #[test]
+    fn the_startup_line_states_direct_stores_and_their_risk() {
+        use StringWrites::{Api, Direct};
+        let s = setting("string_writes").unwrap();
+        let source = s.r_sources[0].r_name(s);
+        assert_eq!(Api.startup_line((4, 6), &source), None);
+        assert_eq!(
+            Direct.startup_line((4, 6), &source).unwrap(),
+            "`string_writes` is \"direct\", from the option `r8.string_writes`: R8 stores the strings of new character vectors directly, without `SET_STRING_ELT()`, and their reference counts stay below their references."
+        );
+        assert_eq!(
+            Direct
+                .startup_line((4, 7), &s.r_sources[1].r_name(s))
+                .unwrap(),
+            "`string_writes` is \"direct\", from the environment variable `R8_STRING_WRITES`, and R 4.7 is newer than R 4.6, the newest version on which R8 checked direct stores: R8 writes the strings of new character vectors through `SET_STRING_ELT()`."
+        );
     }
 }

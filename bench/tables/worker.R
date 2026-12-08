@@ -8,7 +8,8 @@
 # summaries.R), `rows`, `columns`, `missing` (0 or 1), `groups` and `key`
 # (summaries.R; for "join", the shape of joins.R, and for "reshape", the shape
 # of reshape.R), `threads`
-# ("1" or "default"), `pass` ("time" or "memory"), `rounds`, `calls`, `systems`
+# ("1" or "default"), `string_writes` (comma-separated: "api", "direct", or both, the
+# forms of R8's setting in which R8 runs), `pass` ("time" or "memory"), `rounds`, `calls`, `systems`
 # and `scenarios` (comma-separated, or "all"), `label` (written into each line),
 # and `out`. The calibration is the shorter time of two untimed runs, since the
 # first call of a function in a process also carries one-time costs, such as the
@@ -24,11 +25,14 @@
 # `threads=1`, R8, data.table, and DuckDB run on one thread; otherwise each
 # takes its default.
 #
-# The time pass runs each scenario's systems twice for the calibration, then
-# `rounds` rounds of one run per system, in an order that rotates each round. A
-# run calls `gc()`, untimed, and then the scenario's function `calls` times,
+# Each scenario has one run for each system, and each system of R8 one for
+# each form of `string_writes`, whose `before` sets the option
+# `r8.string_writes` outside the timed calls (`runs_of()`); a record names the
+# form of its run, "api" for a system other than R8. The time pass runs each run twice for the
+# calibration, then `rounds` rounds of each run, in an order that rotates each
+# round. A run calls `gc()`, untimed, and then the scenario's function `calls` times,
 # timed by bench::hires_time(); its time is per call. The memory pass runs each
-# scenario's systems `rounds` times, each run once, between `gc(reset = TRUE)`
+# of a scenario's runs `rounds` times, each run once, between `gc(reset = TRUE)`
 # and `gc()`, inside `R8::r8bench()`: `rss_peak` is the most resident memory
 # beyond the resident memory at the start, read every 10 ms, and `r_heap_peak`
 # the most memory of R's heap beyond its use at the start, Ncells at 56 B and
@@ -63,7 +67,8 @@ cfg <- list(
   missing = identical(arg("missing", "0"), "1"),
   groups = suppressWarnings(as.numeric(arg("groups", "NA"))),
   key = arg("key", NA_character_),
-  threads = arg("threads", "default")
+  threads = arg("threads", "default"),
+  string_writes = strsplit(arg("string_writes", "api"), ",", fixed = TRUE)[[1L]]
 )
 pass <- arg("pass", "time")
 rounds <- as.integer(arg("rounds", "10"))
@@ -84,6 +89,7 @@ suppressPackageStartupMessages({
 })
 has <- c(
   R8 = TRUE,
+  `R8 column-major` = TRUE,
   `base R` = TRUE,
   data.table = TRUE,
   collapse = has_collapse,
@@ -146,13 +152,15 @@ meta_of <- list(
     NA_integer_
   }
 )
-emit <- function(sc, system, metric, value, unit, round, k = NA_integer_) {
+# A record of the run `run` of `runs_of()`, with the form of its writes of
+# strings after the threads.
+emit <- function(sc, run, metric, value, unit, round, k = NA_integer_) {
   rec <- c(
-    meta_of,
+    append(meta_of, list(string_writes = run$form), after = match("threads", names(meta_of))),
     list(
       family = sc$family,
       scenario = sc$id,
-      system = system,
+      system = run$system,
       pass = pass,
       round = round,
       calls = k,
@@ -197,19 +205,46 @@ memory_once <- function(entry, S) {
   )
 }
 
+# The function `before` of a run of R8 in the form `form` of its writes of
+# strings: sets the option, then runs the scenario's own `before`.
+with_form <- function(before, form) {
+  force(before)
+  force(form)
+  function(D, S) {
+    options(r8.string_writes = form)
+    if (!is.null(before)) before(D, S)
+  }
+}
+
+# The runs of the scenario `sc`: `system`, `form`, and `entry`, the system's
+# entry, one for each system of the configuration, and for each system of R8
+# (`is_r8()`) one for each form of `cfg$string_writes`.
+runs_of <- function(sc) {
+  out <- list()
+  for (s in intersect(systems, names(sc$systems))) {
+    for (form in if (is_r8(s)) cfg$string_writes else "api") {
+      entry <- sc$systems[[s]]
+      if (is_r8(s)) entry$before <- with_form(entry$before, form)
+      out[[length(out) + 1L]] <- list(system = s, form = form, entry = entry)
+    }
+  }
+  out
+}
+
 for (sc in scenarios) {
   S <- new.env()
   if (!is.null(sc$setup)) sc$setup(D, S)
-  sys_here <- intersect(systems, names(sc$systems))
+  runs <- runs_of(sc)
   if (pass == "time") {
-    k <- list()
-    for (s in sys_here) {
-      w <- time_once(sc$systems[[s]], S, 1L)
-      w[["time"]] <- min(w[["time"]], time_once(sc$systems[[s]], S, 1L)[["time"]])
-      emit(sc, s, "result_rows", unname(w[["rows"]]), "rows", 0L)
-      k[[s]] <- if (cfg$kind %in% c("altrep", "materialized") || (cfg$rows >= 1e5 && w[["time"]] >= 1e-4)) {
+    k <- integer(length(runs))
+    for (i in seq_along(runs)) {
+      u <- runs[[i]]
+      w <- time_once(u$entry, S, 1L)
+      w[["time"]] <- min(w[["time"]], time_once(u$entry, S, 1L)[["time"]])
+      emit(sc, u, "result_rows", unname(w[["rows"]]), "rows", 0L)
+      k[[i]] <- if (cfg$kind %in% c("altrep", "materialized") || (cfg$rows >= 1e5 && w[["time"]] >= 1e-4)) {
         1L
-      } else if (s == "R8" && calls > 0L) {
+      } else if (is_r8(u$system) && calls > 0L) {
         calls
       } else {
         fit <- as.integer(max(1, min(1000, ceiling(0.02 / max(w[["time"]], 1e-9)))))
@@ -217,28 +252,28 @@ for (sc in scenarios) {
       }
     }
     for (r in seq_len(rounds)) {
-      at <- (seq_along(sys_here) + r - 2L) %% length(sys_here) + 1L
-      for (s in sys_here[at]) {
-        t <- time_once(sc$systems[[s]], S, k[[s]])
-        emit(sc, s, "time", unname(t[["time"]]), "s", r, k[[s]])
+      at <- (seq_along(runs) + r - 2L) %% length(runs) + 1L
+      for (i in at) {
+        t <- time_once(runs[[i]]$entry, S, k[[i]])
+        emit(sc, runs[[i]], "time", unname(t[["time"]]), "s", r, k[[i]])
       }
     }
   } else {
     for (r in seq_len(rounds)) {
-      at <- (seq_along(sys_here) + r - 2L) %% length(sys_here) + 1L
-      for (s in sys_here[at]) {
-        m <- memory_once(sc$systems[[s]], S)
-        emit(sc, s, "rss_peak", unname(m[["rss"]]), "B", r)
-        emit(sc, s, "r_heap_peak", unname(m[["heap"]]), "B", r)
+      at <- (seq_along(runs) + r - 2L) %% length(runs) + 1L
+      for (i in at) {
+        m <- memory_once(runs[[i]]$entry, S)
+        emit(sc, runs[[i]], "rss_peak", unname(m[["rss"]]), "B", r)
+        emit(sc, runs[[i]], "r_heap_peak", unname(m[["heap"]]), "B", r)
       }
     }
   }
   rm(S)
   invisible(gc())
   message(sprintf(
-    "%-12s %-5s %-4s %-7s %-6s %-6s %-20s done",
+    "%-12s %-5s %-4s %-7s %-6s %-10s %-6s %-20s done",
     cfg$kind, format(cfg$rows, scientific = TRUE), cfg$columns,
-    if (cfg$missing) "missing" else "", cfg$threads, pass, sc$id
+    if (cfg$missing) "missing" else "", cfg$threads, paste(cfg$string_writes, collapse = ","), pass, sc$id
   ))
 }
 if (!is.null(D$con)) DBI::dbDisconnect(D$con, shutdown = TRUE)
