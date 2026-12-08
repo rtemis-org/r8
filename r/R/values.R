@@ -270,8 +270,8 @@ refuse_argument <- function(arg, x, expected) {
 #' @param arg Character: The argument's name.
 #' @param key Character or `r8_field_type`: The key of its type
 #'   (`rtemis_r8::arguments`), such as `"flag"`, or the type.
-#' @param facts Optional list: The facts of the key's suggestions, such as `of`
-#'   and `index` for `"column_names"`.
+#' @param facts Optional list: The facts of the key's suggestions: `of`, the
+#'   table's name in the call, for `"column_names"`.
 #' @param hints Optional character: Suggestions of a package of R8's runtime,
 #'   each beginning with its action, after those of the key.
 #'
@@ -285,6 +285,24 @@ argument_value <- function(x, arg, key, facts = NULL, hints = NULL) {
   if (!inherits(res, "r8_problems")) {
     return(res)
   }
+  refuse_argument_problems(arg, res, hints)
+} # /R8::argument_value
+
+
+# %% refuse_argument_problems ----
+#' Refuse an argument whose value is not of its declared type
+#'
+#' @param arg Character: The argument's name.
+#' @param res The problems, of class `r8_problems`, with `suggestions`, as
+#'   `r8_argument_value()` gives them.
+#' @param hints Optional character: Suggestions of a package of R8's runtime,
+#'   each beginning with its action, after those of `res`.
+#'
+#' @return Does not return; signals `value_problems_argument`.
+#'
+#' @keywords internal
+#' @noRd
+refuse_argument_problems <- function(arg, res, hints = NULL) {
   # The type is R8's own: the hints of the inputs, which change a declared
   # type, do not apply.
   value_abort(
@@ -295,7 +313,7 @@ argument_value <- function(x, arg, key, facts = NULL, hints = NULL) {
     closing = c(res[["suggestions"]], hints),
     input_hints = FALSE
   )
-} # /R8::argument_value
+} # /R8::refuse_argument_problems
 
 
 # %% option_value ----

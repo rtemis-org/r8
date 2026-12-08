@@ -74,10 +74,15 @@ the versions on which it checked the stores, and through
 \code{SET_STRING_ELT()} on a newer R. The startup message of \code{library(R8)}
 states the setting where it is \code{"direct"}, with the risk of direct stores,
 or, on a newer R, that R8 writes through \code{SET_STRING_ELT()}; no call
-signals it, so a value set after \code{library(R8)} takes effect at the next
+signals it, so an option set after \code{library(R8)} takes effect at the next
 call without a message.
 
-A value of an option or of the environment variable that is not of the
+R8 reads an option at each call, and the environment variables
+\code{R8_OUTPUT_TYPE} and \code{R8_STRING_WRITES} once, when it loads: every call,
+\code{r8setting()}, and the startup message take the value that each held then,
+and a value that \code{Sys.setenv()} sets later applies in the next session. The
+built-in count of threads is read once in a session, at its first use. A
+value of an option or of an environment variable that is not of the
 setting's type is refused at the call that reads it.
 
 \code{r8setting(key = )} returns the value that a call takes at that moment, and

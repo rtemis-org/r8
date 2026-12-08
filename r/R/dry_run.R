@@ -33,7 +33,8 @@ dry_running <- function() {
 #' @param join Optional List: The description of a join's result, as
 #'   `r8_table_join_dry_run()` gives it; `NULL` for another call.
 #' @param unpivot Optional List: The description of an unpivot's result, as
-#'   `r8_table_unpivot_dry_run()` gives it; `NULL` for another call.
+#'   the dry-run body of `r8unpivot()` gives it (`unpivot_dry_run()` in
+#'   `r/src/rust/src/table/reshape.rs`); `NULL` for another call.
 #'
 #' @return No return; signals a condition of class `r8_dry_run`.
 #'
@@ -76,36 +77,15 @@ dry_run_join <- function(description) {
 } # /R8::dry_run_join
 
 
-# %% dry_run_unpivot ----
-#' Stop a call of r8unpivot() with the description of its result
-#'
-#' @param description List: The description that `r8_table_unpivot_dry_run()`
-#'   gives.
-#' @param selections Optional List: The columns that each `each()` of the call
-#'   considers (`unpivot_selections()`).
-#'
-#' @return No return; signals a condition of class `r8_dry_run`.
-#'
-#' @keywords internal
-#' @noRd
-dry_run_unpivot <- function(description, selections) {
-  dry_run_stop(
-    NULL,
-    description[["rows_after"]],
-    selections,
-    unpivot = description
-  )
-} # /R8::dry_run_unpivot
-
-
 # %% dry_run_stop_from ----
 #' Stop a call with the description of a dry-run body
 #'
-#' The routine `native` calls it with what the dry-run body of a function of R8
-#' whose body is in Rust gives.
+#' The routines `native` and `companion` call it with what the dry-run body of
+#' a function of R8 whose body is in Rust gives.
 #'
-#' @param description List: `result`, `rows_after`, and `selections`, as
-#'   `dry_run_stop()` takes them.
+#' @param description List: `result`, `rows_after`, `selections`, and
+#'   `unpivot`, as `dry_run_stop()` takes them; a member that a body does not
+#'   give is `NULL`.
 #'
 #' @return No return; signals a condition of class `r8_dry_run`.
 #'
@@ -115,7 +95,8 @@ dry_run_stop_from <- function(description) {
   dry_run_stop(
     description[["result"]],
     description[["rows_after"]],
-    description[["selections"]]
+    description[["selections"]],
+    unpivot = description[["unpivot"]]
   )
 } # /R8::dry_run_stop_from
 
@@ -758,10 +739,11 @@ join_changes_of <- function(d, text) {
 # %% unpivot_changes_of ----
 #' The value of R8::Changes of a call of r8unpivot()
 #'
-#' @param d List: The description of the result, as `r8_table_unpivot_dry_run()`
-#'   gives it.
+#' @param d List: The description of the result, as the dry-run body of
+#'   `r8unpivot()` gives it.
 #' @param selections Optional List: The columns that each `each()` of the call
-#'   considers (`unpivot_selections()`).
+#'   considers, as the dry-run body of `r8unpivot()` gives them, with `entry`,
+#'   the position of its entry in a list, `NA` for one group.
 #' @param text Character: The call's text.
 #'
 #' @return A value of `R8::Changes`.

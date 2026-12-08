@@ -534,6 +534,12 @@ fn inner(t: &FieldType) -> &FieldType {
     }
 }
 
+/// Whether the items `items` hold one value: [`parts()`] of one part, without
+/// its allocation.
+fn one_part<T: PartialEq>(items: &[(T, &str)]) -> bool {
+    items.windows(2).all(|w| w[0].0 == w[1].0)
+}
+
 /// The parts of the items `items`, each with the names that hold it, in the
 /// order of the first name of each.
 fn parts<T: PartialEq + Clone>(items: &[(T, &str)]) -> Vec<(T, Vec<String>)> {
@@ -593,13 +599,10 @@ fn check<'a, A: Access<'a>>(
         Some(labels) => labels.iter().map(|l| l.to_string()).collect(),
         None => groups[0].1.iter().map(|n| n.to_string()).collect(),
     };
-    let empty = |n: usize| std::borrow::Cow::Owned(TableMetadata::empty(n));
-    let x_meta = x
-        .table_value()
-        .map_or_else(|| empty(cols.names.len()), |(_, m)| m);
+    let x_meta = &cols.meta;
     let input = Input {
         def: x_def,
-        meta: &x_meta,
+        meta: x_meta,
         names: &cols.names,
     };
     let is_repeated = |n: &str| repeated.iter().any(|&i| cols.names[i] == n);
@@ -641,11 +644,10 @@ fn check<'a, A: Access<'a>>(
             })?;
             kinds.push((kind, &c.name));
         }
-        let by_kind = parts(&kinds);
-        if by_kind.len() > 1 {
+        if !one_part(&kinds) {
             return Err(UnpivotRefusal::Kinds {
                 entry,
-                kinds: by_kind,
+                kinds: parts(&kinds),
                 to: Box::new(keys[0].ty.clone()),
             });
         }
@@ -658,11 +660,10 @@ fn check<'a, A: Access<'a>>(
             .zip(*group)
             .map(|((_, f), n)| (f.unit.clone(), *n))
             .collect();
-        let by_unit = parts(&units);
-        if by_unit.len() > 1 {
+        if !one_part(&units) {
             return Err(UnpivotRefusal::Units {
                 entry,
-                units: by_unit,
+                units: parts(&units),
             });
         }
         // One zone.
@@ -688,11 +689,10 @@ fn check<'a, A: Access<'a>>(
                     (zone, c.name.as_str())
                 })
                 .collect();
-            let by_zone = parts(&zones);
-            if by_zone.len() > 1 {
+            if !one_part(&zones) {
                 return Err(UnpivotRefusal::Zones {
                     entry,
-                    zones: by_zone,
+                    zones: parts(&zones),
                 });
             }
         }

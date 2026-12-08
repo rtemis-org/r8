@@ -325,3 +325,28 @@ scenario(
     })
   }
 )
+
+scenario(
+  "A23",
+  "an environment variable of a setting set after R8 loads changes no call",
+  situation = "A user loads R8, whose startup message states no form of string writes, then runs `Sys.setenv(R8_STRING_WRITES = \"direct\")` and sorts a table of texts.",
+  risk = "The calls after `Sys.setenv()` store strings directly while the startup message and the earlier calls wrote them through `SET_STRING_ELT()`, and no message says so.",
+  result = "Every call and `r8setting()` take the value that the variable held when R8 loaded, here none, so the form stays `\"api\"`; the variable applies in the next session, whose startup message states it. An option is read at each call.",
+  code = {
+    with_opts(list(r8.string_writes = NULL), {
+      with_env(c(R8_STRING_WRITES = ""), {
+        Sys.setenv(R8_STRING_WRITES = "direct")
+        expect_identical(
+          r8setting(key = "string_writes", verbosity = 0L),
+          "api"
+        )
+        # As in the next session, which reads the variable when R8 loads.
+        r8_read_environment()
+        expect_identical(
+          r8setting(key = "string_writes", verbosity = 0L),
+          "direct"
+        )
+      })
+    })
+  }
+)

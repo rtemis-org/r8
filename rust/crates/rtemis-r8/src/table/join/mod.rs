@@ -572,22 +572,15 @@ fn join_by<'a, A: Access<'a>, C: Clock, R>(
         return Err(JoinRefusal::Rows { rows, table: None });
     }
     let rows = rows as usize;
-    let empty = |n: usize| std::borrow::Cow::Owned(crate::metadata::TableMetadata::empty(n));
-    let x_meta = x
-        .table_value()
-        .map_or_else(|| empty(xs.names.len()), |(_, m)| m);
-    let y_meta = y
-        .table_value()
-        .map_or_else(|| empty(ys.names.len()), |(_, m)| m);
     let table = result::joined_table(
         &crate::table::input::Input {
             def: x_def,
-            meta: &x_meta,
+            meta: &xs.meta,
             names: &xs.names,
         },
         &crate::table::input::Input {
             def: y_def,
-            meta: &y_meta,
+            meta: &ys.meta,
             names: &ys.names,
         },
         &columns,

@@ -550,6 +550,9 @@ declare_conversion <- function(converter, source, fn, env) {
 # %% .onLoad ----
 .onLoad <- function(libname, pkgname) {
   list2env(r8_native_symbols(), envir = .r8_native)
+  # The environment variables of R8's settings, whose values every later call
+  # takes.
+  r8_read_environment()
   # From here, the reader of parameters in Rust reads every declaration.
   .r8_reader[["loaded"]] <- TRUE
   # An unknown value of the option waits for the first call that reads it.
@@ -582,6 +585,7 @@ declare_conversion <- function(converter, source, fn, env) {
   assign(".r8_c_enter", .r8_native[["enter"]], envir = ns)
   assign(".r8_c_leave", .r8_native[["leave"]], envir = ns)
   assign(".r8_c_inform", .r8_native[["inform"]], envir = ns)
+  assign(".r8_c_companion", .r8_native[["companion"]], envir = ns)
   claim_namespace("R8", "R8")
   for (t in list(Display, Debug, Shape, PartialOrd, Print, Tabular, Table)) {
     register_trait(t, "R8")

@@ -26,7 +26,11 @@ test_that("the line on attach names the versions and the threads", {
       "); 5 threads available (option r8.n_threads)"
     )
   )
-  expect_match(r8_startup_text("1.2.3", 1L), "1 thread for", fixed = TRUE)
+  expect_match(
+    r8_startup_text("1.2.3", 1L),
+    "; 1 thread available",
+    fixed = TRUE
+  )
   # A build without checks says so; this one checks.
   expect_false(grepl("checks no values", text, fixed = TRUE))
 })

@@ -75,7 +75,8 @@ every parameter has a type and there is no \code{...}, which the declaration che
 
 \section{A body in Rust}{
 
-A function of a package whose body is exactly \code{\link[=rust]{rust()}} has its body in the
+A function of a package whose body is exactly \code{\link[=rust]{rust()}}, alone or after the
+statement that refuses the entries of \code{...} (\code{if (...length() > 0L) .refuse_dots(...)}), has its body in the
 package's Rust code: a function marked \verb{#[r8::function]} of the same name,
 listed in \code{functions} of the package's \verb{r8::exports!}. The declaration stays
 the function's: its parameters, types, defaults, descriptions, rules, return

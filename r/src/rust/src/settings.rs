@@ -1,9 +1,13 @@
 //! R's reader of R8's settings (`rtemis_r8::settings`): the value of a setting
 //! that a call takes at that moment, read from R's sources in the order of the
 //! core's list, and the texts of its message and of the table of `r8setting()`.
+//! An option is read at each call; an environment variable gives the value that
+//! R8 read when it loaded (`r8_read_environment()`), which each call checks
+//! against the setting's type.
 //!
 //! spec: R8/class-system#settings
 
+use std::cell::RefCell;
 use std::ffi::CString;
 
 use extendr_api::prelude::*;
@@ -13,6 +17,61 @@ use rtemis_r8::settings::{self, Builtin, Setting, Source};
 use rtemis_r8::text::{ColorDepth, Facts, HostKind, OutputType, color_depth, determine};
 
 use crate::rview::{inherits, is_null, list_member, sexptype, string_elt, xlen};
+
+/// The environment variables of R8's settings, each with its value: `None`
+/// for a variable that is unset or empty.
+type EnvValues = Vec<(&'static str, Option<String>)>;
+
+thread_local! {
+    /// The environment variables of R8's settings ([`Source::Env`]), each with
+    /// the value that R8 read when it loaded (`r8_read_environment()`). R runs
+    /// R8 on one thread.
+    static ENV: RefCell<Option<EnvValues>> = const { RefCell::new(None) };
+}
+
+/// The environment variables of R8's settings, read from the process.
+fn read_environment() -> EnvValues {
+    settings::SETTINGS
+        .iter()
+        .flat_map(|s| s.r_sources.iter())
+        .filter_map(|source| match source {
+            Source::Env(name) => Some(*name),
+            _ => None,
+        })
+        .map(|name| {
+            let value = std::env::var_os(name)
+                .filter(|v| !v.is_empty())
+                .map(|v| v.to_string_lossy().into_owned());
+            (name, value)
+        })
+        .collect()
+}
+
+/// `f` of the value of the environment variable `name` of a setting, as R8 read
+/// it when it loaded, without a copy; the variables are read here where R8 has
+/// not read them.
+pub(crate) fn with_env_value<T>(name: &str, f: impl FnOnce(Option<&str>) -> T) -> T {
+    ENV.with(|e| {
+        let mut e = e.borrow_mut();
+        let vars = e.get_or_insert_with(read_environment);
+        f(vars
+            .iter()
+            .find(|(n, _)| *n == name)
+            .and_then(|(_, v)| v.as_deref()))
+    })
+}
+
+/// Reads the environment variables of R8's settings (`R8_OUTPUT_TYPE`,
+/// `R8_STRING_WRITES`), whose values every later call takes: `.onLoad` reads
+/// them, and R8's tests read them again where they set one.
+/// @return `NULL`.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_read_environment() {
+    let vars = read_environment();
+    ENV.with(|e| *e.borrow_mut() = Some(vars));
+}
 
 /// The setting of the key `key`.
 fn setting_of(key: &str) -> Result<&'static Setting> {
@@ -101,8 +160,9 @@ fn session_facts(facts: SEXP) -> Facts {
 
 /// The value of `setting` from R's sources, in the order of the core's list:
 /// the first source that holds a value gives it. The running print is
-/// `running` of `facts`, checked when the print began; an option and an
-/// environment variable are checked against the setting's type; the session
+/// `running` of `facts`, checked when the print began; an option, and an
+/// environment variable as R8 read it when it loaded, are checked against the
+/// setting's type; the session
 /// gives an output type from `facts` (`session_facts()`); and the built-in
 /// value is the core's.
 fn find_value(setting: &'static Setting, facts: SEXP) -> Result<Found> {
@@ -113,12 +173,9 @@ fn find_value(setting: &'static Setting, facts: SEXP) -> Result<Found> {
                 _ => Read::Absent,
             },
             Source::Option(name) => check_value(setting, name, option_value(name)?)?,
-            Source::Env(name) => match std::env::var_os(name) {
-                Some(v) if !v.is_empty() => {
-                    let v = Robj::from(v.to_string_lossy().as_ref());
-                    check_value(setting, name, unsafe { v.get() })?
-                }
-                _ => Read::Absent,
+            Source::Env(name) => match with_env_value(name, |v| v.map(Robj::from)) {
+                Some(v) => check_value(setting, name, unsafe { v.get() })?,
+                None => Read::Absent,
             },
             Source::Detected => Read::Value(Robj::from(determine(&session_facts(facts)).0.name())),
             Source::Builtin => Read::Value(match setting.builtin {
@@ -145,12 +202,29 @@ fn find_value(setting: &'static Setting, facts: SEXP) -> Result<Found> {
 /// the source's name; `value`; and `argument`, the key of the setting's type,
 /// `NULL` for a theme.
 fn refusal(setting: &Setting, name: &str, value: Robj) -> Result<Robj> {
-    let argument = setting.argument.map_or_else(|| Robj::from(()), Robj::from);
+    source_list(name, value, setting.argument)
+}
+
+/// The list of the value `value` of the source `name` that is not of the type
+/// of the key `argument`: `refused`, of `name`, `value`, and `argument`,
+/// `NULL` for a theme.
+fn source_list(name: &str, value: Robj, argument: Option<&str>) -> Result<Robj> {
+    let argument = argument.map_or_else(|| Robj::from(()), Robj::from);
     let r = List::from_names_and_values(
         ["name", "value", "argument"],
         [Robj::from(name), value, argument],
     )?;
     Ok(List::from_names_and_values(["refused"], [Robj::from(r)])?.into())
+}
+
+/// The refusal of the value `value` of the source `name`, such as the option
+/// `r8.n_threads`, that is not of the type of the key `argument`: the list of
+/// `source_list()`, of the class `r8_refused`, which R's `table_result()`
+/// refuses (`refuse_source()`).
+pub(crate) fn refused_source(name: &str, value: Robj, argument: Option<&str>) -> Result<Robj> {
+    let mut r = source_list(name, value, argument)?;
+    r.set_class(["r8_refused"])?;
+    Ok(r)
 }
 
 /// The value of the setting `key` of the session that a call takes at that
@@ -163,11 +237,7 @@ pub(crate) fn session_value(key: &str) -> Result<std::result::Result<(Robj, usiz
     let s = setting_of(key)?;
     match find_value(s, unsafe { extendr_ffi::R_NilValue })? {
         Found::Value(v, at) => Ok(Ok((v, at))),
-        Found::Refused(name, v) => {
-            let mut r = refusal(s, name, v)?;
-            r.set_class(["r8_refused"])?;
-            Ok(Err(r))
-        }
+        Found::Refused(name, v) => Ok(Err(refused_source(name, v, s.argument)?)),
     }
 }
 
@@ -332,6 +402,7 @@ mod tests {
 
 extendr_module! {
     mod settings;
+    fn r8_read_environment;
     fn r8_setting;
     fn r8_determine_output;
     fn r8_setting_text;

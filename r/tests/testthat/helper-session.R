@@ -12,6 +12,8 @@ with_opts <- function(opts, code) {
 }
 
 # Runs `code` with the environment variables `vars` set, `""` unsetting one.
+# R8 reads the variables of its settings again after it sets them and after it
+# restores them, as it reads them when it loads (`r8_read_environment()`).
 with_env <- function(vars, code) {
   old <- Sys.getenv(names(vars), unset = NA, names = TRUE)
   on.exit({
@@ -22,6 +24,7 @@ with_env <- function(vars, code) {
         do.call(Sys.setenv, as.list(old[n]))
       }
     }
+    r8_read_environment()
   })
   for (n in names(vars)) {
     if (nzchar(vars[[n]])) {
@@ -30,5 +33,6 @@ with_env <- function(vars, code) {
       Sys.unsetenv(n)
     }
   }
+  r8_read_environment()
   code
 }

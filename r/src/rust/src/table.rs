@@ -52,6 +52,8 @@ use crate::rview::{
 mod join;
 mod reshape;
 
+pub(crate) use reshape::UNPIVOT;
+
 #[allow(improper_ctypes)]
 unsafe extern "C" {
     fn SHALLOW_DUPLICATE_ATTRIB(to: SEXP, from: SEXP);
@@ -95,62 +97,102 @@ fn r8_set_math(library: &str) -> Result<()> {
             "The option `r8.math` is \"platform\" or \"portable\"; \"{library}\" is not one."
         ))
     })?;
-    rtemis_r8::math::set_library(l);
+    set_math(l);
     Ok(())
 }
 
-/// The threads of a call: `n`, the argument; the setting `n_threads` for
-/// `NULL`, from the option `r8.n_threads` and then the built-in count
-/// (`rtemis_r8::settings`), as `r8_setting()` reads it. It first
-/// sets the library of R8's expressions from the option `r8.math`, `"platform"`
-/// where it is unset, as `r8_set_math()` does.
-/// @param n Optional Numeric: The threads.
-/// @return Integer: The threads; -2 where the option `r8.math` names no
-///   library, and -1 where the threads are not a whole number from 1 to
-///   2147483647.
-/// @keywords internal
-/// @noRd
-#[extendr]
-fn r8_threads(n: Robj) -> Result<i32> {
-    let m = crate::rview::option(crate::rview::sym_r8_math());
-    if is_null(m) {
-        r8_set_math("platform")?;
-    } else {
-        if sexptype(m) != SEXPTYPE::STRSXP || xlen(m) != 1 {
-            return Ok(-2);
-        }
-        let Some(library) = string_elt(m, 0) else {
-            return Ok(-2);
-        };
-        if rtemis_r8::math::MathLibrary::parse(&library).is_none() {
-            return Ok(-2);
-        }
-        r8_set_math(&library)?;
+/// Sets the library of R8's expressions to `l`, where the session holds
+/// another.
+fn set_math(l: rtemis_r8::math::MathLibrary) {
+    if rtemis_r8::math::library() != l {
+        rtemis_r8::math::set_library(l);
     }
-    let mut v = unsafe { n.get() };
-    if is_null(v) {
-        v = crate::rview::option(crate::rview::sym_r8_n_threads());
-    }
-    if is_null(v) {
-        return Ok(i32::try_from(rtemis_r8::settings::builtin_threads()).unwrap_or(i32::MAX));
-    }
-    // R's is.numeric() is false for these classes.
+}
+
+/// The count of threads that `v` holds, a value of `n_threads` or of the
+/// option `r8.n_threads`: one integer or double, without a class for which R's
+/// `is.numeric()` is false, that is a whole number from 1 to 2147483647;
+/// `None` for another value.
+fn thread_count(v: SEXP) -> Option<i32> {
     let classed = ["factor", "Date", "POSIXt", "difftime"]
         .iter()
         .any(|c| inherits(v, c));
+    if classed || xlen(v) != 1 {
+        return None;
+    }
     let x = match sexptype(v) {
-        _ if classed || xlen(v) != 1 => return Ok(-1),
         SEXPTYPE::INTSXP => match unsafe { INTEGER_ELT(v, 0) } {
-            i32::MIN => return Ok(-1),
+            i32::MIN => return None,
             i => f64::from(i),
         },
         SEXPTYPE::REALSXP => unsafe { REAL_ELT(v, 0) },
-        _ => return Ok(-1),
+        _ => return None,
     };
-    if !(1.0..=f64::from(i32::MAX)).contains(&x) || x != x.round() {
-        return Ok(-1);
+    ((1.0..=f64::from(i32::MAX)).contains(&x) && x == x.round()).then_some(x as i32)
+}
+
+/// The threads of a call: `n`, the argument; for `NULL`, the setting
+/// `n_threads`, from the option `r8.n_threads` and then the built-in count
+/// (`rtemis_r8::settings`), as `r8_setting()` reads it. It first sets the
+/// library of R8's expressions from the option `r8.math`, `"platform"` where
+/// it is unset, as `r8_set_math()` does. Every body in Rust that takes
+/// `n_threads` reads its threads here. `Err` holds the refusal: of a value of
+/// the option `r8.math` or `r8.n_threads` outside its type, an object of class
+/// `r8_refused` whose `refused` names the option, its value, and the key of
+/// its type, which R's `table_result()` raises as `value_problems_option`
+/// (`refuse_source()`); of an argument outside its type, the problems of the
+/// argument (`crate::signature::argument_refusal()`).
+pub(crate) fn call_threads(n: SEXP) -> Result<std::result::Result<i32, Robj>> {
+    let refused = |name: &str, value: SEXP, key: &str| {
+        crate::settings::refused_source(name, unsafe { Robj::from_sexp(value) }, Some(key))
+    };
+    let m = crate::rview::option(crate::rview::sym_r8_math());
+    if is_null(m) {
+        set_math(rtemis_r8::math::MathLibrary::Platform);
+    } else {
+        let library = (sexptype(m) == SEXPTYPE::STRSXP && xlen(m) == 1)
+            .then(|| string_elt(m, 0))
+            .flatten()
+            .and_then(|l| rtemis_r8::math::MathLibrary::parse(&l));
+        match library {
+            Some(l) => set_math(l),
+            None => return Ok(Err(refused("r8.math", m, "math")?)),
+        }
     }
-    Ok(x as i32)
+    if !is_null(n) {
+        return match thread_count(n) {
+            Some(k) => Ok(Ok(k)),
+            None => match crate::signature::argument_refusal(n, "n_threads", "threads", None)? {
+                Some(r) => Ok(Err(r)),
+                None => Err(fail("the threads of the call are not a count")),
+            },
+        };
+    }
+    let o = crate::rview::option(crate::rview::sym_r8_n_threads());
+    if is_null(o) {
+        return Ok(Ok(
+            i32::try_from(rtemis_r8::settings::builtin_threads()).unwrap_or(i32::MAX)
+        ));
+    }
+    match thread_count(o) {
+        Some(k) => Ok(Ok(k)),
+        None => Ok(Err(refused("r8.n_threads", o, "threads")?)),
+    }
+}
+
+/// The threads of a call (`call_threads()`), for a function of R8 whose body
+/// is R code.
+/// @param n Optional Numeric: The argument `n_threads`.
+/// @return Integer: The threads; or the refusal of an option or of the
+///   argument, which R's `table_result()` raises.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_threads(n: Robj) -> Result<Robj> {
+    Ok(match call_threads(unsafe { n.get() })? {
+        Ok(k) => Robj::from(k),
+        Err(refused) => refused,
+    })
 }
 
 fn fail(m: impl Into<String>) -> Error {
@@ -1815,6 +1857,8 @@ pub(crate) const SELECT: crate::exports::Own = crate::exports::Own {
     params: &["x", "columns", "verbosity"],
     body: select_body,
     dry_run: Some(select_dry_run),
+    explain: None,
+    companions: false,
     generic: Some("R8::select"),
 };
 
@@ -1933,6 +1977,8 @@ pub(crate) const DROP: crate::exports::Own = crate::exports::Own {
     params: &["x", "columns", "verbosity"],
     body: drop_body,
     dry_run: Some(drop_dry_run),
+    explain: None,
+    companions: false,
     generic: Some("R8::drop"),
 };
 
@@ -4957,6 +5003,48 @@ pub(crate) fn column_types(x: SEXP) -> Option<Vec<(String, FieldType)>> {
     )
 }
 
+/// What an `each()` selects among the columns of a table: the columns, in
+/// selection order; the `each()` as R code; and each column that it
+/// considers, with whether it selects the column and why.
+struct EachColumns {
+    selected: Vec<String>,
+    text: String,
+    considered: Vec<rtemis_r8::rules::each::Considered>,
+}
+
+/// What the `each()` whose IR is `each`, the member `expr` of an `r8_each`,
+/// selects among the columns of the table `h`, whose value is `x`, resolved by
+/// the core against the table's columns and base types without reading a cell
+/// (`rules::calc::selection()`); `Err` holds the refusal of a selection that
+/// does not fit the table, of the code `selection_problems`. spec:
+/// R8/raven#selections
+fn each_columns(h: &Held, x: SEXP, each: SEXP) -> Result<std::result::Result<EachColumns, Robj>> {
+    let call = match crate::irde::from_r::<rtemis_r8::ir::Logic>(each) {
+        Ok(l) => l,
+        Err(m) => return Err(Error::Other(m.0)),
+    };
+    use rtemis_r8::rules::calc::NotComputed;
+    let (selected, considered) =
+        match rtemis_r8::rules::calc::selection(RView::Whole(x), h.def(), &call) {
+            Ok(s) => s,
+            Err(NotComputed::Entry { errors, .. }) => {
+                return Ok(Err(refusal(
+                    &rtemis_r8::diagnostic::tables::selection_problems(
+                        &call,
+                        &in_r(errors),
+                        &RSyntax,
+                    ),
+                )));
+            }
+            Err(e) => return Ok(Err(not_computed_refusal(e, &[], false))),
+        };
+    Ok(Ok(EachColumns {
+        selected,
+        text: rtemis_r8::rules::text::text(&call),
+        considered,
+    }))
+}
+
 /// The columns of the table value `x` that the `each()` value `each` selects,
 /// for `r8select()` and `r8drop()`: the selection resolved by the core against
 /// the table's columns and base types, without reading a cell
@@ -4977,24 +5065,14 @@ fn r8_table_each(x: Robj, each: Robj) -> Result<Robj> {
         Ok(h) => h,
         Err(e) => return Ok(not_held_refusal(e, unsafe { x.get() })),
     };
-    let call = match crate::irde::from_r::<rtemis_r8::ir::Logic>(unsafe { each.get() }) {
-        Ok(l) => l,
-        Err(m) => return Err(Error::Other(m.0)),
+    let EachColumns {
+        selected,
+        text,
+        considered,
+    } = match each_columns(&h, unsafe { x.get() }, unsafe { each.get() })? {
+        Ok(c) => c,
+        Err(refused) => return Ok(refused),
     };
-    use rtemis_r8::rules::calc::NotComputed;
-    let (selected, considered) =
-        match rtemis_r8::rules::calc::selection(RView::Whole(unsafe { x.get() }), h.def(), &call) {
-            Ok(s) => s,
-            Err(NotComputed::Entry { errors, .. }) => {
-                return Ok(refusal(&rtemis_r8::diagnostic::tables::selection_problems(
-                    &call,
-                    &in_r(errors),
-                    &RSyntax,
-                )));
-            }
-            Err(e) => return Ok(not_computed_refusal(e, &[], false)),
-        };
-    let text = rtemis_r8::rules::text::text(&call);
     let k = considered.len();
     let left_out: Strings = considered
         .iter()

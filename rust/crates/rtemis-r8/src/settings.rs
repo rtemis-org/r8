@@ -8,7 +8,9 @@
 //! sources in the order the host reads them, the last one always present: the
 //! built-in value, or what the session shows. A host reads a setting from its
 //! sources at each call that takes it, and the first source that holds a value
-//! gives it ([`first`]). The core checks the value of a source against the
+//! gives it ([`first`]); an environment variable ([`Source::Env`]) gives the
+//! value that the host read once, when it loaded, and a call checks that value
+//! as it checks an option's. The core checks the value of a source against the
 //! declared type ([`crate::arguments::field_type`]), and words the message of
 //! the value, its source, and the order of the sources ([`message`]). R's
 //! `r8setting(key = "n_threads")` returns the value that a call takes at that
@@ -26,7 +28,8 @@ pub enum Source {
     RunningPrint,
     /// A session option of the host, such as R's `r8.n_threads`.
     Option(&'static str),
-    /// An environment variable of the process, such as `R8_OUTPUT_TYPE`.
+    /// An environment variable of the process, such as `R8_OUTPUT_TYPE`, as
+    /// the host read it when it loaded.
     Env(&'static str),
     /// What the host's session shows, from the facts the host gathers
     /// ([`crate::text::determine`]).
@@ -336,10 +339,17 @@ pub fn first<V>(
 /// 2 where the environment variable `_R_CHECK_LIMIT_CORES_` is set to a value
 /// other than `false`, as R CMD check sets it for a package's checks; and at
 /// most `OMP_THREAD_LIMIT`, where it is a whole number of at least 1. The
-/// cores are read once in a process, since the query is a system call.
+/// count is read once in a process, at its first use: the cores, by a system
+/// call, and the two environment variables, which R CMD check and the shell
+/// set before the process starts.
 pub fn builtin_threads() -> usize {
-    static CORES: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
-    let cores = *CORES.get_or_init(|| std::thread::available_parallelism().map_or(1, |n| n.get()));
+    static COUNT: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+    *COUNT.get_or_init(read_builtin_threads)
+}
+
+/// The built-in count of threads, read from the system and the environment.
+fn read_builtin_threads() -> usize {
+    let cores = std::thread::available_parallelism().map_or(1, |n| n.get());
     let mut n = (cores / 2).max(1);
     let limited = std::env::var("_R_CHECK_LIMIT_CORES_")
         .is_ok_and(|v| !v.is_empty() && !v.eq_ignore_ascii_case("false"));

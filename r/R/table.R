@@ -809,7 +809,9 @@ raven_from <- function(given, types, verbosity = 1L) {
 #'
 #' @param res The value, or what refuses it: an `r8_refused` holds the record
 #'   that the binding words, or, in `refused`, the value of a source of a
-#'   setting that is not of the setting's type (`refuse_source()`).
+#'   setting that is not of the setting's type (`refuse_source()`); an
+#'   `r8_problems` with `argument` holds the problems of an argument that is not
+#'   of its type, and another `r8_problems` those of the result's value.
 #' @param x The table.
 #'
 #' @return `res`; signals the condition of the refusal.
@@ -823,6 +825,9 @@ table_result <- function(res, x) {
     r8_raise(res[["record"]])
   }
   if (inherits(res, "r8_problems")) {
+    if (!is.null(res[["argument"]])) {
+      refuse_argument_problems(res[["argument"]], res)
+    }
     construct_error(res, value_type(x), "")
   }
   res
@@ -1491,7 +1496,8 @@ select_names <- function(
 # its name in the IR, its description, and its return type, an expression
 # evaluated at load. A function whose body is `rust()` has its body in Rust.
 # `dry_run` and `explain` are the bodies of its companions (`companion()`),
-# which r8dry_run() and r8explain() call in place of the function.
+# which r8dry_run() and r8explain() call in place of the function; `rust()`
+# names the body of its row in Rust (`Own` in `r/src/rust/src/exports.rs`).
 OWN_FUNCTIONS <- list(
   select_names = list(
     name = "select_names",
@@ -1540,35 +1546,8 @@ OWN_FUNCTIONS <- list(
     name = "unpivot",
     description = "The columns of a table stacked into one column, beside a column of their names.",
     return_type = quote(type_dyn(Table)),
-    dry_run = quote(dry_run_unpivot(
-      table_result(
-        r8_table_unpivot_dry_run(
-          x,
-          unpivot_columns(x, columns),
-          names_to,
-          values_to,
-          labels,
-          drop_missing,
-          row_order,
-          threads_of(n_threads)
-        ),
-        x
-      ),
-      unpivot_selections(x, columns)
-    )),
-    explain = quote(signal_explained(
-      r8_table_unpivot_plan(
-        x,
-        unpivot_columns(x, columns),
-        names_to,
-        values_to,
-        labels,
-        drop_missing,
-        row_order,
-        threads_of(n_threads)
-      ),
-      x
-    ))
+    dry_run = quote(rust()),
+    explain = quote(rust())
   )
 )
 
@@ -1610,9 +1589,11 @@ declare_own <- function(ns) {
       .r8_companions[[export]] <- list(
         fn = f,
         dry_run = if (!is.null(row[["dry_run"]])) {
-          companion(f, row[["dry_run"]])
+          companion(f, row[["dry_run"]], "dry_run")
         },
-        explain = if (!is.null(row[["explain"]])) companion(f, row[["explain"]])
+        explain = if (!is.null(row[["explain"]])) {
+          companion(f, row[["explain"]], "explain")
+        }
       )
     }
     if (identical(attr(f, "r8_body"), "rust")) {
@@ -1628,30 +1609,44 @@ declare_own <- function(ns) {
 #' The companion of a typed function
 #'
 #' The closure of the formals of `f`, its refusal of the entries of `...`, its
-#' check of the arguments (the C routine `check`), and `body` in place of the
-#' body of `f`. r8dry_run() and r8explain() call a function's companion in place
-#' of the function, so that the call's checks run and the function's body holds
-#' no test of a dry run, an explanation, or a benchmark.
+#' check of the arguments, and `body` in place of the body of `f`. r8dry_run()
+#' and r8explain() call a function's companion in place of the function, so
+#' that the call's checks run and the function's body holds no test of a dry
+#' run, an explanation, or a benchmark. For a function whose body is in Rust,
+#' the companion calls the C routine `companion` in place of `native`: it
+#' checks the arguments as `native` does and calls the body of the function's
+#' row in Rust that `which` names.
 #'
 #' @param f An `r8_function` whose body is R code with a check of its
-#'   arguments.
-#' @param body Call: The companion's body, over the parameters of `f`.
+#'   arguments, or in Rust.
+#' @param body Call: The companion's body, over the parameters of `f`; `rust()`
+#'   for a function whose body is in Rust.
+#' @param which Character \{"dry_run", "explain"\}: The companion.
 #'
 #' @return Function.
 #'
 #' @keywords internal
 #' @noRd
-companion <- function(f, body) {
-  is_check <- function(e) {
+companion <- function(f, body, which) {
+  in_rust <- identical(attr(f, "r8_body"), "rust")
+  if (in_rust != identical(body, quote(rust()))) {
+    stop("a companion's body is rust() where its function's body is in Rust")
+  }
+  is_routine <- function(e, routine) {
     is.call(e) &&
       identical(e[[1L]], quote(.Call)) &&
       is.call(e[[2L]]) &&
-      identical(e[[2L]][[3L]], as.name(".r8_c_check"))
+      identical(e[[2L]][[3L]], as.name(routine))
   }
-  # The body of `f` is `{ check; body }`, under the refusal of `...` where
-  # `f` has one (`make_function()`).
+  # The body of `f` is `{ check; body }`, or the call of the routine `native`,
+  # under the refusal of `...` where `f` has one (`make_function()`).
   replaced <- function(e) {
-    if (is_check(e[[2L]])) {
+    if (in_rust && is_routine(e, ".r8_c_native")) {
+      e[[2L]][[3L]] <- as.name(".r8_c_companion")
+      e[[5L]] <- which
+      return(e)
+    }
+    if (!in_rust && is_routine(e[[2L]], ".r8_c_check")) {
       e[[3L]] <- body
       return(e)
     }
@@ -2270,20 +2265,15 @@ math_option <- function() {
 #'
 #' @return Integer: The threads, from the argument, or the setting `n_threads`,
 #'   the option `r8.n_threads` or the built-in count, after the library of R8's
-#'   expressions is set from the option `r8.math` (`r8_threads()`).
+#'   expressions is set from the option `r8.math` (`r8_threads()`); signals the
+#'   refusal of an option or of the argument outside its type.
 #'
 #' @keywords internal
 #' @noRd
 threads_of <- function(n_threads) {
   n <- r8_threads(n_threads)
-  if (n == -2L) {
-    math_option()
-  }
-  if (n == -1L) {
-    if (is.null(n_threads)) {
-      option_value("r8.n_threads", "threads")
-    }
-    argument_value(n_threads, "n_threads", "threads")
+  if (is.object(n)) {
+    table_result(n, NULL)
   }
   n
 } # /R8::threads_of
@@ -3747,12 +3737,7 @@ table_columns_arg <- function(
   if (is.character(value) && !is.object(value)) {
     return(value)
   }
-  facts <- if (is.numeric(value) && !is.object(value)) {
-    list(
-      of = if (is.symbol(of)) as.character(of),
-      index = paste(deparse(value, width.cutoff = 500L), collapse = "")
-    )
-  }
+  facts <- if (is.symbol(of)) list(of = as.character(of))
   argument_value(value, arg, "column_names", facts)
 } # /R8::table_columns_arg
 

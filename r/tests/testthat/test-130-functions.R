@@ -632,6 +632,20 @@ test_that("a body of rust() is the whole body, in a package", {
   expect_true(rust_body(function(x) {
     R8::rust()
   }))
+  # The refusal of the entries of `...` may precede it.
+  expect_true(rust_body(function(x, ...) {
+    if (...length() > 0L) {
+      .refuse_dots(...)
+    }
+    rust()
+  }))
+  expect_error(
+    rust_body(function(x, ...) {
+      stopifnot(is.numeric(x))
+      rust()
+    }),
+    class = "r8_error_rust_body_partial"
+  )
 })
 
 test_that("r8rust_signature() writes the Rust function of a declaration", {

@@ -15,7 +15,7 @@
 use crate::ir::{Bound, CharacterType, DoubleType, FieldDef, FieldType, IntegerType, RuleDef};
 
 /// The keys of the declared types, in the order of [`field_type`].
-pub const KEYS: [&str; 24] = [
+pub const KEYS: [&str; 26] = [
     "flag",
     "bound",
     "integer_bound",
@@ -30,6 +30,7 @@ pub const KEYS: [&str; 24] = [
     "field_names",
     "column_names",
     "distinct_strings",
+    "column_groups",
     "levels",
     "compression",
     "declaration",
@@ -39,6 +40,7 @@ pub const KEYS: [&str; 24] = [
     "role",
     "math",
     "table_style",
+    "string_writes",
     "setting",
 ];
 
@@ -117,8 +119,10 @@ fn strings(unique: bool) -> FieldType {
 /// - `string`, one string: `type_character()`;
 /// - `strings`, such as the paths of files, `field_names`, the names of a
 ///   value's fields, and `column_names`, the names of a table's columns:
-///   `type_vec(type_character())`; and `distinct_strings`, such as the names of
-///   distinct columns: `type_vec(type_character(), unique = TRUE)`;
+///   `type_vec(type_character())`; `distinct_strings`, such as the names of
+///   distinct columns: `type_vec(type_character(), unique = TRUE)`; and
+///   `column_groups`, the groups of columns of an unpivot, each by its name:
+///   `type_index_map(type_vec(type_character()))`;
 /// - `levels`, the levels of `type_factor()`, at least one, each distinct:
 ///   `type_vec(type_character(), min_length = 1L, unique = TRUE)`;
 /// - `compression`, a compression of a file: `"gzip"`, `"none"`, `"bzip2"`,
@@ -149,6 +153,10 @@ pub fn field_type(key: &str) -> Option<FieldType> {
         "string" => string(),
         "strings" | "field_names" | "column_names" => strings(false),
         "distinct_strings" => strings(true),
+        "column_groups" => FieldType::IndexMap {
+            value: Box::new(strings(false)),
+            keys: CharacterType::default(),
+        },
         "levels" => FieldType::Vec {
             element: Box::new(string()),
             min_length: Some(1),

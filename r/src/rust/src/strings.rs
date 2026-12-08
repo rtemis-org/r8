@@ -150,7 +150,8 @@ fn plain_form(v: SEXP) -> Option<StringWrites> {
 
 /// The form that the setting `string_writes` gives, read from R's sources in
 /// the core's order without allocating: the option `r8.string_writes`, then
-/// the environment variable `R8_STRING_WRITES`, then `"api"`. `None` where the
+/// the environment variable `R8_STRING_WRITES` as R8 read it when it loaded
+/// ([`crate::settings::with_env_value()`]), then `"api"`. `None` where the
 /// first source that holds a value holds another than `"api"` or `"direct"`,
 /// which [`crate::settings::session_value()`] checks against the setting's
 /// type.
@@ -159,10 +160,10 @@ fn plain_setting() -> Option<StringWrites> {
     if !is_null(v) {
         return plain_form(v);
     }
-    match std::env::var_os("R8_STRING_WRITES") {
-        Some(v) if !v.is_empty() => StringWrites::from_name(v.to_str()?),
-        _ => Some(StringWrites::Api),
-    }
+    crate::settings::with_env_value("R8_STRING_WRITES", |v| match v {
+        Some(v) => StringWrites::from_name(v),
+        None => Some(StringWrites::Api),
+    })
 }
 
 /// The form in which the running call writes the strings of its new

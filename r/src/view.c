@@ -1554,6 +1554,7 @@ static SEXP r8_check_call(SEXP env, SEXP key, SEXP dispatch) {
 
 int r8_native_function(SEXP key, R8MethodFn *call, const SEXP **params);
 R8MethodFn r8_native_dry_run(SEXP key);
+R8MethodFn r8_native_companion(SEXP key, int which);
 SEXP r8_take_own_refusal(void);
 
 // Whether a call runs for r8dry_run(), which sets it through the routine
@@ -1646,18 +1647,16 @@ static R8MethodFn native_body(SEXP key, SEXP dispatch, SEXP **params, int *n) {
   return call;
 }
 
-// Calls the typed function `key` whose body is compiled code, from its frame
-// `env`. Each parameter of the declaration is evaluated in order, `...` as a
-// list, with R's own evaluation, so a missing argument without a default raises
-// R's error; then the routine checks and converts the arguments as `check`
-// does, reads the parameters' values from the frame, in which no R code runs
-// after the check, finds the body that the function's package registered
-// (`r8_native_function()`) again, passes it the values, and checks the result.
-// R8_ERROR raises R8's `compiled_abort()` from the function's call, and a jump
-// that R8Api.protect caught continues (`r8_compiled_returned()`).
-// spec: R8/class-system#typed-functions
-static SEXP r8_native(SEXP env, SEXP key, SEXP dispatch) {
-  env = frame_of(env);
+// The arguments of a call of the typed function `key` whose body is compiled
+// code, from its frame `env`, as a list, unprotected, with `*call` the body
+// that the function's package registered. Each parameter of the declaration is
+// evaluated in order, `...` as a list, with R's own evaluation, so a missing
+// argument without a default raises R's error; then the routine checks and
+// converts the arguments as `check` does, reads the parameters' values from
+// the frame, in which no R code runs after the check, and finds the body that
+// the function's package registered (`r8_native_function()`) again, whose
+// parameters the arguments follow.
+static SEXP native_arguments(SEXP env, SEXP key, SEXP dispatch, R8MethodFn *call) {
   static SEXP list_fn = NULL;
   if (list_fn == NULL) {
     // base's list(), whatever `list` names in the function's frame.
@@ -1665,7 +1664,7 @@ static SEXP r8_native(SEXP env, SEXP key, SEXP dispatch) {
   }
   SEXP *params = NULL;
   int n = 0;
-  R8MethodFn call = native_body(key, dispatch, &params, &n);
+  native_body(key, dispatch, &params, &n);
   // The forced parameters and their targets of `columns_of`, for the hint of
   // a name that is a column (`naming_value()`).
   SEXP few[R8_FORCED];
@@ -1712,12 +1711,18 @@ static SEXP r8_native(SEXP env, SEXP key, SEXP dispatch) {
     r8_abort3("native_abort", PROTECT(Rf_ScalarString(PRINTNAME(key))), R_NilValue,
               R_NilValue, r8_namespace(dispatch));
   }
-  call = now;
-  // For r8dry_run(), the dry-run body of a function of R8 describes the call.
-  R8MethodFn dry_run = r8_dry_run_on ? r8_native_dry_run(key) : NULL;
-  if (dry_run != NULL) {
-    call = dry_run;
-  }
+  *call = now;
+  UNPROTECT(1);
+  return args;
+}
+
+// The result of the compiled body `call` of a typed function on the arguments
+// `args`, unprotected. R8_ERROR raises R8's `compiled_abort()` from
+// the function's call, or, for a body of R8 whose work refused, the refusal
+// that it left, through R8's `table_result()` with the first argument, and a
+// jump that R8Api.protect caught continues (`r8_compiled_returned()`).
+static SEXP native_run(R8MethodFn call, SEXP args, SEXP dispatch) {
+  int n = (int) XLENGTH(args);
   const SEXP *argv = n > 0 ? (const SEXP *) R_alloc((size_t) n, sizeof(SEXP)) : NULL;
   for (int i = 0; i < n; i++) {
     ((SEXP *) argv)[i] = VECTOR_ELT(args, i);
@@ -1750,7 +1755,23 @@ static SEXP r8_native(SEXP env, SEXP key, SEXP dispatch) {
     Rf_error("the compiled body returned the status %d, none of R8_OK, R8_ERROR, and R8_UNWIND",
              (int) status);
   }
-  PROTECT(result);
+  return result;
+}
+
+// Calls the typed function `key` whose body is compiled code, from its frame
+// `env`: the routine evaluates and checks the arguments
+// (`native_arguments()`), passes them to the body, and checks the result.
+// While `r8dry_run()` sets the flag `r8_dry_run_on`, a function of R8 whose
+// dry-run body the routine calls (`r8_native_dry_run()`) describes the call
+// in place of making it. While `r8bench()` collects plans, the result of a
+// call of a table function that records its plan ends the call's record.
+// spec: R8/class-system#typed-functions
+static SEXP r8_native(SEXP env, SEXP key, SEXP dispatch) {
+  env = frame_of(env);
+  R8MethodFn call = NULL;
+  SEXP args = PROTECT(native_arguments(env, key, dispatch, &call));
+  R8MethodFn dry_run = r8_dry_run_on ? r8_native_dry_run(key) : NULL;
+  SEXP result = PROTECT(native_run(dry_run != NULL ? dry_run : call, args, dispatch));
   if (dry_run != NULL) {
     SEXP desc = PROTECT(Rf_lang2(Rf_install("dry_run_stop_from"), result));
     Rf_eval(desc, r8_namespace(dispatch));
@@ -1762,8 +1783,39 @@ static SEXP r8_native(SEXP env, SEXP key, SEXP dispatch) {
   if (r8_conversion_pending()) {
     r8_inform_pending(r8_namespace(dispatch), frame_verbosity(key, env));
   }
+  if (r8_collecting && records_plan(key)) {
+    r8_bench_close(env);
+  }
   UNPROTECT(3);
   return out;
+}
+
+// Calls a companion of the typed function `key`, a function of R8 whose body
+// is compiled code, from its frame `env`: for `which` "dry_run", the body that
+// describes what the call would change, for `r8dry_run()`; for "explain", the
+// body of the call's plan, for `r8explain()`. The routine evaluates and checks
+// the arguments as the routine `native` does (`native_arguments()`), and the
+// companion's body (`r8_native_companion()`) gives the description, which R8's
+// `dry_run_stop_from()` signals, or the plan, which R8's `signal_explained()`
+// signals; a refusal raises the function's error.
+// spec: R8/io#a-dry-run-of-a-call
+static SEXP r8_companion(SEXP env, SEXP key, SEXP which) {
+  env = frame_of(env);
+  int plan = TYPEOF(which) == STRSXP && XLENGTH(which) == 1 &&
+             strcmp(CHAR(STRING_ELT(which, 0)), "explain") == 0;
+  R8MethodFn call = NULL;
+  SEXP args = PROTECT(native_arguments(env, key, R_NilValue, &call));
+  R8MethodFn body = r8_native_companion(key, plan ? 1 : 0);
+  if (body == NULL) {
+    Rf_error("`%s()` has no body of its %s in Rust", CHAR(PRINTNAME(key)),
+             plan ? "plan" : "dry run");
+  }
+  SEXP result = PROTECT(native_run(body, args, R_NilValue));
+  SEXP signal =
+    PROTECT(Rf_lang2(Rf_install(plan ? "signal_explained" : "dry_run_stop_from"), result));
+  Rf_eval(signal, r8_namespace(R_NilValue));
+  UNPROTECT(3);
+  return R_NilValue;
 }
 
 // Whether `out` is a value of the type of `x`: the same type for a value of
@@ -1930,12 +1982,12 @@ static SEXP r8_require(SEXP x) {
 // list(invoke, exports, construct, find, replaced, find2, find3, call,
 // result, upcast, variant, is_variant, type, variant_of, is_value, names,
 // require, get, fields, check, native, value, dry_running, heard, enter,
-// leave, inform).
+// leave, inform, companion).
 // R8's `.Call` routines are the Rust code's, registered by extendr; these
 // continue a jump, call R_GetCCallable(), evaluate R code, or read the fields
 // of Rust-stored values from C frames.
 SEXP r8_native_symbols(void) {
-  SEXP out = PROTECT(Rf_allocVector(VECSXP, 27));
+  SEXP out = PROTECT(Rf_allocVector(VECSXP, 28));
   SET_VECTOR_ELT(out, 0, native_symbol((DL_FUNC) r8_invoke));
   SET_VECTOR_ELT(out, 1, native_symbol((DL_FUNC) r8_package_exports));
   SET_VECTOR_ELT(out, 2, native_symbol((DL_FUNC) r8_construct_frame));
@@ -1963,7 +2015,8 @@ SEXP r8_native_symbols(void) {
   SET_VECTOR_ELT(out, 24, native_symbol((DL_FUNC) r8_c_enter));
   SET_VECTOR_ELT(out, 25, native_symbol((DL_FUNC) r8_c_leave));
   SET_VECTOR_ELT(out, 26, native_symbol((DL_FUNC) r8_c_inform));
-  SEXP names = PROTECT(Rf_allocVector(STRSXP, 27));
+  SET_VECTOR_ELT(out, 27, native_symbol((DL_FUNC) r8_companion));
+  SEXP names = PROTECT(Rf_allocVector(STRSXP, 28));
   SET_STRING_ELT(names, 0, Rf_mkChar("invoke"));
   SET_STRING_ELT(names, 1, Rf_mkChar("exports"));
   SET_STRING_ELT(names, 2, Rf_mkChar("construct"));
@@ -1991,6 +2044,7 @@ SEXP r8_native_symbols(void) {
   SET_STRING_ELT(names, 24, Rf_mkChar("enter"));
   SET_STRING_ELT(names, 25, Rf_mkChar("leave"));
   SET_STRING_ELT(names, 26, Rf_mkChar("inform"));
+  SET_STRING_ELT(names, 27, Rf_mkChar("companion"));
   Rf_setAttrib(out, R_NamesSymbol, names);
   UNPROTECT(2);
   return out;

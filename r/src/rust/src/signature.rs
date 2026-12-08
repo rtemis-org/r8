@@ -1549,8 +1549,8 @@ fn r8_default_formal(x: Robj, r#type: Robj) -> Result<Robj> {
 ///   `"r8.math"`.
 /// @param key Character or `r8_field_type`: The key of its type, such as
 ///   `"flag"`, or the type.
-/// @param facts Optional list: The facts of the suggestions of the site, `of`
-///   and `index` for the key `"column_names"`.
+/// @param facts Optional list: The facts of the suggestions of the site: `of`,
+///   the table's name in the call, for the key `"column_names"`.
 /// @return The value in its stored form, or the problems, of class
 ///   `r8_problems`, with `suggestions`.
 /// @keywords internal
@@ -1571,10 +1571,145 @@ fn r8_argument_value(x: Robj, arg: &str, key: Robj, facts: Robj) -> Result<Robj>
     let xs = unsafe { x.get() };
     let errors = errors_of(xs, &ty, &docs, Some(arg));
     if !errors.is_empty() {
-        let found = argument_suggestions(&k, arg, &ty, xs, unsafe { facts.get() });
+        let of = crate::rview::list_member(unsafe { facts.get() }, "of")
+            .and_then(first_string)
+            .map(|s| s.into_owned());
+        let found = argument_suggestions(&k, arg, &ty, xs, of.as_deref());
         return with_suggestions(problems(&errors)?, found);
     }
     Ok(normalize(xs, &ty, &*docs)?.unwrap_or(x))
+}
+
+/// The refusal of the argument `arg` of a body in Rust, whose value `x` the
+/// type of the key `key` (`rtemis_r8::arguments::field_type()`) does not take:
+/// the problems, of class `r8_problems`, with the suggestions of the site
+/// (`argument_suggestions()`, with `of` the table's name in the call) and
+/// `argument`, the argument's name, from which R's `table_result()` raises
+/// `value_problems_argument`. `None` where the type takes `x`.
+pub(crate) fn argument_refusal(
+    x: SEXP,
+    arg: &str,
+    key: &str,
+    of: Option<&str>,
+) -> Result<Option<Robj>> {
+    let ty = rtemis_r8::arguments::field_type(key)
+        .ok_or_else(|| Error::Other(format!("no type of argument `{key}`")))?;
+    let docs = crate::declare::registry().snapshot();
+    let errors = errors_of(x, &ty, &docs, Some(arg));
+    if errors.is_empty() {
+        return Ok(None);
+    }
+    let found = argument_suggestions(key, arg, &ty, x, of);
+    let mut r = with_suggestions(problems(&errors)?, found)?;
+    let mut l = r
+        .as_list()
+        .ok_or_else(|| Error::Other("the problems are not a list".into()))?;
+    let mut names: Vec<String> = l
+        .names()
+        .map(|n| n.map(String::from).collect())
+        .unwrap_or_default();
+    let mut values: Vec<Robj> = l.values().collect();
+    names.push("argument".into());
+    values.push(Robj::from(arg));
+    l = List::from_names_and_values(names, values)?;
+    r = l.into();
+    r.set_class(["r8_problems"])?;
+    Ok(Some(r))
+}
+
+/// The positions `x`, a vector of numbers without attributes, as R code: a
+/// run of at least two integers that rise or fall by 1 as `5:6`, another
+/// integer as `5L`, a whole double as `deparse()` writes it, `2` or `1e+05`,
+/// another double in the shortest form that reads back as the same double, a
+/// missing element as `NA`, `NA_integer_` or `NA_real_` alone, and two
+/// elements or more in `c()`. `None` for another vector, and for more than 20
+/// elements that form no run.
+fn positions_text(x: SEXP) -> Option<String> {
+    use extendr_ffi::{INTEGER_ELT, REAL_ELT};
+    let n = xlen(x);
+    match sexptype(x) {
+        SEXPTYPE::INTSXP => {
+            let at = |k: usize| unsafe { INTEGER_ELT(x, k as isize) };
+            if n >= 2 && at(0) != i32::MIN {
+                let step = i64::from(at(1)) - i64::from(at(0));
+                let run = (step == 1 || step == -1)
+                    && (1..n).all(|k| {
+                        at(k) != i32::MIN && i64::from(at(k)) - i64::from(at(k - 1)) == step
+                    });
+                if run {
+                    return Some(format!("{}:{}", at(0), at(n - 1)));
+                }
+            }
+            if n > 20 {
+                return None;
+            }
+            let items: Vec<String> = (0..n)
+                .map(|k| match at(k) {
+                    i32::MIN if n == 1 => "NA_integer_".to_string(),
+                    i32::MIN => "NA".to_string(),
+                    i => format!("{i}L"),
+                })
+                .collect();
+            Some(listed(items, n, "integer(0)"))
+        }
+        SEXPTYPE::REALSXP => {
+            if n > 20 {
+                return None;
+            }
+            let items: Vec<String> = (0..n)
+                .map(|k| match unsafe { REAL_ELT(x, k as isize) } {
+                    v if n == 1 && crate::rview::is_na_real(v) => "NA_real_".to_string(),
+                    v => double_text(v),
+                })
+                .collect();
+            Some(listed(items, n, "numeric(0)"))
+        }
+        _ => None,
+    }
+}
+
+/// The elements `items` of a vector of `n` elements as R code: `empty` for
+/// none, the element alone for one, and `c()` of them otherwise.
+fn listed(items: Vec<String>, n: usize, empty: &str) -> String {
+    match n {
+        0 => empty.to_string(),
+        1 => items.into_iter().next().unwrap_or_default(),
+        _ => format!("c({})", items.join(", ")),
+    }
+}
+
+/// The double `v` as R code: `NA`, `NaN`, `Inf`, and `-Inf`; a whole number
+/// below 1e15 in magnitude as `deparse()` writes it, in fixed notation, or in
+/// scientific notation where that is shorter, as `1e+05`; and another number in
+/// the shortest form that reads back as the same double.
+fn double_text(v: f64) -> String {
+    if crate::rview::is_na_real(v) {
+        return "NA".to_string();
+    }
+    if v.is_nan() {
+        return "NaN".to_string();
+    }
+    if v.is_infinite() {
+        return if v > 0.0 { "Inf" } else { "-Inf" }.to_string();
+    }
+    if v.fract() != 0.0 || v.abs() >= 1e15 {
+        return format!("{v}");
+    }
+    let fixed = format!("{}", v as i64);
+    let (sign, digits) = fixed
+        .strip_prefix('-')
+        .map_or(("", fixed.as_str()), |d| ("-", d));
+    let mantissa = digits.trim_end_matches('0');
+    if mantissa.is_empty() {
+        return fixed;
+    }
+    let exponent = digits.len() - 1;
+    let sci = if mantissa.len() > 1 {
+        format!("{sign}{}.{}e+{exponent:02}", &mantissa[..1], &mantissa[1..])
+    } else {
+        format!("{sign}{mantissa}e+{exponent:02}")
+    };
+    if sci.len() < fixed.len() { sci } else { fixed }
 }
 
 /// The suggestions of the parameters that name the columns of another
@@ -1666,15 +1801,17 @@ fn with_suggestions(res: Robj, found: Vec<String>) -> Result<Robj> {
 /// `n_threads`, the option that sets the default; for `compression`, the
 /// string of `TRUE` or `FALSE`; for `field_names`, the assignment by name; and
 /// for `column_names` given as positions, the names at those positions, from
-/// the facts `of` (the table's name in the call) and `index` (the positions as
-/// R writes them).
-fn argument_suggestions(key: &str, arg: &str, ty: &FieldType, x: SEXP, facts: SEXP) -> Vec<String> {
+/// `of`, the table's name in the call, `x` where it is `None`, and the
+/// positions as R code (`positions_text()`), `i` where they take more than 40
+/// characters.
+fn argument_suggestions(
+    key: &str,
+    arg: &str,
+    ty: &FieldType,
+    x: SEXP,
+    of: Option<&str>,
+) -> Vec<String> {
     use rtemis_r8::ir::CharacterType;
-    let fact = |name: &str| {
-        crate::rview::list_member(facts, name)
-            .and_then(first_string)
-            .map(|s| s.into_owned())
-    };
     if arg.starts_with("r8.") {
         return match ty {
             FieldType::Character(CharacterType {
@@ -1702,10 +1839,10 @@ fn argument_suggestions(key: &str, arg: &str, ty: &FieldType, x: SEXP, facts: SE
             if matches!(sexptype(x), SEXPTYPE::INTSXP | SEXPTYPE::REALSXP)
                 && unsafe { extendr_ffi::Rf_isObject(x) } == extendr_ffi::Rboolean::FALSE =>
         {
-            let index = fact("index").filter(|i| i.chars().count() <= 40);
+            let index = positions_text(x).filter(|i| i.chars().count() <= 40);
             vec![format!(
                 "names({})[{}] gives the names of the columns at these positions",
-                fact("of").unwrap_or_else(|| "x".to_string()),
+                of.unwrap_or("x"),
                 index.as_deref().unwrap_or("i")
             )]
         }
@@ -2107,4 +2244,37 @@ extendr_module! {
     fn r8_default_formal;
     fn r8_argument_value;
     fn r8_argument_rules;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::double_text;
+
+    /// A double as R's `deparse()` writes it, the notation of a whole number
+    /// included: fixed, or scientific where that is shorter.
+    #[test]
+    fn a_double_reads_as_deparse_writes_it() {
+        let cases = [
+            (0.0, "0"),
+            (2.0, "2"),
+            (-1.0, "-1"),
+            (10000.0, "10000"),
+            (100000.0, "1e+05"),
+            (-100000.0, "-1e+05"),
+            (120000.0, "120000"),
+            (123456.0, "123456"),
+            (1e6, "1e+06"),
+            (1200000.0, "1200000"),
+            (25000000.0, "2.5e+07"),
+            (3e10, "3e+10"),
+            (1e14, "1e+14"),
+            (1.5, "1.5"),
+            (f64::NAN, "NaN"),
+            (f64::INFINITY, "Inf"),
+            (f64::NEG_INFINITY, "-Inf"),
+        ];
+        for (v, text) in cases {
+            assert_eq!(double_text(v), text, "{v}");
+        }
+    }
 }

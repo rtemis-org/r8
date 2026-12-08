@@ -374,6 +374,13 @@ test_that("columns takes names, an each(), or a named list, and refuses another 
   )
   e <- refuses(r8unpivot(v, 5:6), "value_problems_argument")
   expect_match(conditionMessage(e), "names(x)[5:6]", fixed = TRUE)
+  # The positions as R code, in the suggestion of the names at them.
+  e <- refuses(r8unpivot(v, c(1, 3)), "value_problems_argument")
+  expect_match(conditionMessage(e), "names(x)[c(1, 3)]", fixed = TRUE)
+  e <- refuses(r8unpivot(v, c(4L, 2L)), "value_problems_argument")
+  expect_match(conditionMessage(e), "names(x)[c(4L, 2L)]", fixed = TRUE)
+  e <- refuses(r8unpivot(v, 2), "value_problems_argument")
+  expect_match(conditionMessage(e), "names(x)[2]", fixed = TRUE)
   refuses(r8unpivot(v, c("dbp_v1", NA)), "value_problems_argument")
   refuses(r8unpivot(v, list(c("dbp_v1", "dbp_v2"))), "value_problems_argument")
   refuses(r8unpivot(v, list(dbp = 1:2)), "value_problems_argument")
@@ -384,6 +391,26 @@ test_that("columns takes names, an each(), or a named list, and refuses another 
   # A column name written without quotes is refused with the names as strings.
   e <- refuses(r8unpivot(v, c(dbp_v1, dbp_v2)), "index_reads_column")
   expect_match(conditionMessage(e), 'c("dbp_v1", "dbp_v2")', fixed = TRUE)
+})
+
+test_that("an option of the threads outside its type is refused at the call", {
+  v <- visits()
+  stacked <- c("sbp_v1", "sbp_v2")
+  with_opts(list(r8.n_threads = "two"), {
+    e <- refuses(r8unpivot(v, stacked), "value_problems_option")
+    expect_match(conditionMessage(e), "`r8.n_threads`", fixed = TRUE)
+    # The argument comes before the option.
+    expect_identical(nrow(r8unpivot(v, stacked, n_threads = 1L)), 6L)
+  })
+  with_opts(list(r8.math = "fast"), {
+    e <- refuses(r8unpivot(v, stacked), "value_problems_option")
+    expect_match(conditionMessage(e), "`r8.math`", fixed = TRUE)
+  })
+  # The plan and the dry run read the threads as the call does.
+  with_opts(list(r8.n_threads = 0L), {
+    refuses(r8explain(r8unpivot(v, stacked)), "value_problems_option")
+    refuses(r8dry_run(r8unpivot(v, stacked)), "value_problems_option")
+  })
 })
 
 test_that("the cells of each kind of column are written in the long form's order", {

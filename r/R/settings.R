@@ -6,7 +6,8 @@
 # default the function decides is `NULL`, and the settings of the session that
 # no argument takes, such as `string_writes`. The core holds the list of settings
 # and R's sources of each, in order (rtemis_r8::settings); the binding reads
-# the sources (src/rust/src/settings.rs).
+# the sources (src/rust/src/settings.rs), the environment variables once, as R8
+# loads (`r8_read_environment()`).
 # spec: R8/class-system#settings
 
 # %% r8setting ----
@@ -56,10 +57,15 @@
 #' `SET_STRING_ELT()` on a newer R. The startup message of `library(R8)`
 #' states the setting where it is `"direct"`, with the risk of direct stores,
 #' or, on a newer R, that R8 writes through `SET_STRING_ELT()`; no call
-#' signals it, so a value set after `library(R8)` takes effect at the next
+#' signals it, so an option set after `library(R8)` takes effect at the next
 #' call without a message.
 #'
-#' A value of an option or of the environment variable that is not of the
+#' R8 reads an option at each call, and the environment variables
+#' `R8_OUTPUT_TYPE` and `R8_STRING_WRITES` once, when it loads: every call,
+#' `r8setting()`, and the startup message take the value that each held then,
+#' and a value that `Sys.setenv()` sets later applies in the next session. The
+#' built-in count of threads is read once in a session, at its first use. A
+#' value of an option or of an environment variable that is not of the
 #' setting's type is refused at the call that reads it.
 #'
 #' `r8setting(key = )` returns the value that a call takes at that moment, and

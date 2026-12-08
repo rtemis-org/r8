@@ -58,6 +58,11 @@
 # for r8dry_run(), bound when the package loads.
 .r8_c_dry_running <- NULL
 
+# The native symbol of the C routine `companion`, which the companions of a
+# function of R8 whose body is in Rust call (`companion()`), bound when the
+# package loads.
+.r8_c_companion <- NULL
+
 # The native symbol of the C routine `heard`, which looks for a handler of the
 # message of a call's changes (`r8_hearing_check()`), bound when the package
 # loads.

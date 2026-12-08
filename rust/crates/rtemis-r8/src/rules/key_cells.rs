@@ -15,6 +15,7 @@ use super::eval::Scalar;
 use super::rows::{Block, Eval, Held, NA_NUMBER, Numbers};
 use crate::access::Access;
 use crate::ir::{FieldType, TableDef};
+use crate::metadata::TableMetadata;
 
 /// A key column of a table: its name, its place among the table's columns,
 /// its type, and its unit.
@@ -62,6 +63,8 @@ pub struct KeyColumns<'a, A> {
     pub names: Vec<String>,
     /// The key columns, in the order of the keys.
     pub keys: Vec<KeyColumn>,
+    /// The metadata of the table's columns, in order (`Access::table_metadata()`).
+    pub meta: Cow<'a, TableMetadata>,
 }
 
 /// The key columns `by` of a valid value of the table `def`, in the order of
@@ -132,6 +135,7 @@ pub fn key_columns<'a, A: Access<'a>>(
         rows,
         names,
         keys,
+        meta,
     })
 }
 

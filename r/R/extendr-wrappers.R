@@ -1827,15 +1827,11 @@ r8_table_bind <- function(xs) .Call(wrap__r8_table_bind, xs)
 #' @noRd
 r8_table_calc <- function(x, exprs, by, run, functions, callers) .Call(wrap__r8_table_calc, x, exprs, by, run, functions, callers)
 
-#' The threads of a call: `n`, the argument; the setting `n_threads` for
-#' `NULL`, from the option `r8.n_threads` and then the built-in count
-#' (`rtemis_r8::settings`), as `r8_setting()` reads it. It first
-#' sets the library of R8's expressions from the option `r8.math`, `"platform"`
-#' where it is unset, as `r8_set_math()` does.
-#' @param n Optional Numeric: The threads.
-#' @return Integer: The threads; -2 where the option `r8.math` names no
-#'   library, and -1 where the threads are not a whole number from 1 to
-#'   2147483647.
+#' The threads of a call (`call_threads()`), for a function of R8 whose body
+#' is R code.
+#' @param n Optional Numeric: The argument `n_threads`.
+#' @return Integer: The threads; or the refusal of an option or of the
+#'   argument, which R's `table_result()` raises.
 #' @keywords internal
 #' @noRd
 r8_threads <- function(n) .Call(wrap__r8_threads, n)
@@ -1972,60 +1968,6 @@ r8_table_join_dry_run <- function(x, y, by, by_y, how, relationship, must_match,
 #' @noRd
 r8_table_join_plan <- function(x, y, by, by_y, how, relationship, must_match, suffix_y, threads) .Call(wrap__r8_table_join_plan, x, y, by, by_y, how, relationship, must_match, suffix_y, threads)
 
-#' The unpivot of the table value `x`: the columns `columns` stacked into one
-#' value column, or the columns of each entry of a list into the value column
-#' of the entry's name, beside the names column `names_to`, with every other
-#' column repeated. The result is a raven. The rules that it leaves and the
-#' column types that its value columns widen are noted for the call's
-#' messages (`rules_dropped`, `unpivot_types`).
-#'
-#' @param x A value of a table.
-#' @param columns Character or List: The stacked columns, by name, or a named
-#'   list of them, one group for each entry.
-#' @param names_to Character: The name of the names column.
-#' @param values_to Optional Character: The name of the value column of one
-#'   group; `NULL` for `value`.
-#' @param labels Optional Character: The levels of the names column, one for
-#'   each stacked column of a group; `NULL` for the names of the stacked
-#'   columns of one group.
-#' @param drop_missing Logical: Drops the rows whose value cells are all
-#'   missing.
-#' @param row_order Character: The order of the rows of the result,
-#'   `"row_major"` or `"column_major"`.
-#' @param threads Integer: The threads that the work may use.
-#' @return The value, or an object of class `r8_refused`.
-#' @keywords internal
-#' @noRd
-r8_table_unpivot <- function(x, columns, names_to, values_to, labels, drop_missing, row_order, threads) .Call(wrap__r8_table_unpivot, x, columns, names_to, values_to, labels, drop_missing, row_order, threads)
-
-#' The description of the result of the unpivot of the table value `x`, for
-#' `r8dry_run(r8unpivot(...))`: the core checks the call and counts the rows
-#' that `drop_missing` keeps, and no cell is written
-#' (`rtemis_r8::table::reshape::unpivot::dry_run()`).
-#'
-#' @param x,columns,names_to,values_to,labels,drop_missing,row_order,threads
-#'   The arguments of `r8_table_unpivot()`.
-#' @return A list of `rows` and `rows_after`, doubles; `columns`, as vectors
-#'   `column`, `to`, `change`, `type`, and `type_to`; `levels`; and `rules`,
-#'   as vectors `position`, `id`, and `kept`. Or an object of class
-#'   `r8_refused`.
-#' @keywords internal
-#' @noRd
-r8_table_unpivot_dry_run <- function(x, columns, names_to, values_to, labels, drop_missing, row_order, threads) .Call(wrap__r8_table_unpivot_dry_run, x, columns, names_to, values_to, labels, drop_missing, row_order, threads)
-
-#' The plan of the unpivot of the table value `x`, for
-#' `r8explain(r8unpivot(...))`: the core checks the call and counts the rows
-#' that `drop_missing` keeps, and no cell is written
-#' (`rtemis_r8::table::reshape::unpivot::explain()`). Every node is
-#' `pending`.
-#'
-#' @param x,columns,names_to,values_to,labels,drop_missing,row_order,threads
-#'   The arguments of `r8_table_unpivot()`.
-#' @return A list of `nodes`, or an object of class `r8_refused`.
-#' @keywords internal
-#' @noRd
-r8_table_unpivot_plan <- function(x, columns, names_to, values_to, labels, drop_missing, row_order, threads) .Call(wrap__r8_table_unpivot_plan, x, columns, names_to, values_to, labels, drop_missing, row_order, threads)
-
 #' The IR parameters of a generic or trait method, from `params()`.
 #'
 #' @param names Character: The parameters' names.
@@ -2110,6 +2052,14 @@ r8_report <- function(columns, value, rules, type, limit) .Call(wrap__r8_report,
 #' @keywords internal
 #' @noRd
 r8_report_text <- function(x) .Call(wrap__r8_report_text, x)
+
+#' Reads the environment variables of R8's settings (`R8_OUTPUT_TYPE`,
+#' `R8_STRING_WRITES`), whose values every later call takes: `.onLoad` reads
+#' them, and R8's tests read them again where they set one.
+#' @return `NULL`.
+#' @keywords internal
+#' @noRd
+r8_read_environment <- function() .Call(wrap__r8_read_environment)
 
 #' The value of one of R8's settings that a call takes at that moment, read
 #' from R's sources in the order of the core's list (`rtemis_r8::settings`):
@@ -2299,8 +2249,8 @@ r8_default_formal <- function(x, type) .Call(wrap__r8_default_formal, x, type)
 #'   `"r8.math"`.
 #' @param key Character or `r8_field_type`: The key of its type, such as
 #'   `"flag"`, or the type.
-#' @param facts Optional list: The facts of the suggestions of the site, `of`
-#'   and `index` for the key `"column_names"`.
+#' @param facts Optional list: The facts of the suggestions of the site: `of`,
+#'   the table's name in the call, for the key `"column_names"`.
 #' @return The value in its stored form, or the problems, of class
 #'   `r8_problems`, with `suggestions`.
 #' @keywords internal

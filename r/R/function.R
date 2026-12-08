@@ -36,7 +36,9 @@
 #' every parameter has a type and there is no `...`, which the declaration checks.
 #'
 #' @section A body in Rust:
-#' A function of a package whose body is exactly [rust()] has its body in the
+#' A function of a package whose body is exactly [rust()], alone or after the
+#' statement that refuses the entries of `...` (`if (...length() > 0L)
+#' .refuse_dots(...)`), has its body in the
 #' package's Rust code: a function marked `#[r8::function]` of the same name,
 #' listed in `functions` of the package's `r8::exports!`. The declaration stays
 #' the function's: its parameters, types, defaults, descriptions, rules, return
@@ -333,9 +335,10 @@ function_info <- function(f) {
 #' typed function passes no dispatch cache. A body whose first statement refuses
 #' the entries of `...` (`dots_guard()`) keeps it first, before the check.
 #'
-#' A function whose body is in Rust has the body of the C routine `native`
-#' alone, which checks the arguments, calls the compiled body, and checks the
-#' result; the closure's attribute `r8_body` is `"rust"`.
+#' A function whose body is in Rust has the body of the C routine `native`,
+#' which checks the arguments, calls the compiled body, and checks the result,
+#' after the refusal of the entries of `...` where the function has one; the
+#' closure's attribute `r8_body` is `"rust"`.
 #'
 #' @param qname Character: The qualified name.
 #' @param fn Function: The function given.
@@ -352,19 +355,18 @@ make_function <- function(qname, fn, p, ir, rust = FALSE) {
   at <- function(name) call("$", ns, as.name(name))
   key <- call("quote", as.name(qname))
   if (rust) {
-    out <- as.function(
-      c(
-        p[["formals"]],
-        as.call(list(
-          quote(.Call),
-          at(".r8_c_native"),
-          frame_closure(),
-          key,
-          NULL
-        ))
-      ),
-      envir = environment(fn)
-    )
+    body <- as.call(list(
+      quote(.Call),
+      at(".r8_c_native"),
+      frame_closure(),
+      key,
+      NULL
+    ))
+    guard <- if (isTRUE(p[["closed"]])) dots_guard(fn)
+    if (!is.null(guard)) {
+      body <- call("{", guard, body)
+    }
+    out <- as.function(c(p[["formals"]], body), envir = environment(fn))
     return(structure(
       out,
       class = c("r8_function", "function"),
@@ -772,8 +774,9 @@ add_return_checks <- function(e, check) {
 # %% rust ----
 #' The body of a typed function written in Rust
 #'
-#' `rust()` is the whole body of a function given to [new_function()] whose body
-#' is in the declaring package's Rust code: a Rust function of the same name,
+#' `rust()` is the body of a function given to [new_function()] whose body is
+#' in the declaring package's Rust code, the whole body or its statement after
+#' the one that refuses the entries of `...`: a Rust function of the same name,
 #' marked `#[r8::function]` and listed in `functions` of the package's
 #' `r8::exports!`. The declaration in R holds the parameters, their types,
 #' defaults, and descriptions, the rules, and the return type; the Rust function
@@ -807,7 +810,9 @@ rust <- function() {
 #' Whether a function's body is `rust()`
 #'
 #' The body is `rust()` or `R8::rust()`, alone or in braces, where `rust` alone
-#' names R8's function, or no function, in the environment of `fn`. A call of
+#' names R8's function, or no function, in the environment of `fn`; in braces,
+#' it may follow the statement that refuses the entries of `...`
+#' (`dots_guard()`), which the typed function keeps first. A call of
 #' R8's `rust()` anywhere else in the body, outside `quote()`, `bquote()`, a
 #' function, and a formula, is a declaration error.
 #'
@@ -834,6 +839,13 @@ rust_body <- function(fn) {
   b <- body(fn)
   if (is.call(b) && identical(b[[1L]], as.name("{")) && length(b) == 2L) {
     b <- b[[2L]]
+  } else if (
+    is.call(b) &&
+      identical(b[[1L]], as.name("{")) &&
+      length(b) == 3L &&
+      !is.null(dots_guard(fn))
+  ) {
+    b <- b[[3L]]
   }
   if (is_rust(b) && length(b) == 1L) {
     return(TRUE)

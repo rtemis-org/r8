@@ -934,12 +934,14 @@ fn r8_exports_functions(ptr: Robj, ns: crate::utf8::Utf8) -> Result<List> {
 
 /// A registered function body: the compiled function, the symbols of the
 /// declaration's parameters in order, `...` included, and, for a body of R8
-/// itself, the body that describes what a call would change for `r8dry_run()`.
+/// itself, the bodies of its companions (`Own`).
 struct Native {
     call: MethodFn,
     params: Vec<extendr_ffi::SEXP>,
     package: String,
     dry_run: Option<MethodFn>,
+    explain: Option<MethodFn>,
+    companions: bool,
 }
 
 thread_local! {
@@ -1012,6 +1014,8 @@ fn r8_register_functions(
                     params: params.clone(),
                     package: package.to_string(),
                     dry_run: None,
+                    explain: None,
+                    companions: false,
                 },
             );
         }
@@ -1019,21 +1023,35 @@ fn r8_register_functions(
     Ok(rows.into_iter().map(|(_, q, _, _)| q).collect())
 }
 
-/// A function of R8 whose body is in Rust: its qualified name, its
-/// parameters' names in order, its body, its dry-run body, and the generic of
-/// R8 whose method it is, which a record of its arguments names as the
-/// function that the user calls.
+/// A function of R8 whose body is in Rust: its qualified name, its declared
+/// parameters' names in order, `...` included where it is a parameter and not
+/// the end of the positional parameters, its body, the bodies of its
+/// dry run and its plan, and the generic of R8 whose method it is, which a
+/// record of its arguments names as the function that the user calls. Each
+/// body takes the checked arguments of the call in the order of `params`.
 pub(crate) struct Own {
     pub(crate) name: &'static str,
     pub(crate) params: &'static [&'static str],
     pub(crate) body: MethodFn,
+    /// The body that describes what a call would change, for `r8dry_run()`.
     pub(crate) dry_run: Option<MethodFn>,
+    /// The body that gives the plan of a call, for `r8explain()`.
+    pub(crate) explain: Option<MethodFn>,
+    /// Whether the function's companions (R8's `companion()`) call `dry_run`
+    /// and `explain` through the routine `companion`; otherwise the routine
+    /// `native` calls `dry_run` in place of `body` while `r8dry_run()` sets
+    /// the flag of R8's C code (`r8_dry_running()` in `view.c`).
+    pub(crate) companions: bool,
     pub(crate) generic: Option<&'static str>,
 }
 
 /// The functions of R8 whose bodies are in Rust.
-fn own_rows() -> [Own; 2] {
-    [crate::table::SELECT, crate::table::DROP]
+fn own_rows() -> [Own; 3] {
+    [
+        crate::table::SELECT,
+        crate::table::DROP,
+        crate::table::UNPIVOT,
+    ]
 }
 
 /// The generic of R8 whose method is the function `q`, one of R8's functions
@@ -1106,6 +1124,8 @@ fn r8_register_own(declared: Vec<String>) -> Result<()> {
                 params: row.params.iter().map(|p| install(p)).collect(),
                 package: "R8".to_string(),
                 dry_run: row.dry_run,
+                explain: row.explain,
+                companions: row.companions,
             },
         ));
     }
@@ -1127,13 +1147,57 @@ thread_local! {
     static REFUSED: std::cell::RefCell<Option<Robj>> = const { std::cell::RefCell::new(None) };
 }
 
+/// Writes the text `s` into the field `to` of an error report, truncated to
+/// whole UTF-8 characters, and NUL-terminated.
+fn fill_text(to: &mut [std::os::raw::c_char], s: &str) {
+    let mut n = s.len().min(to.len() - 1);
+    while !s.is_char_boundary(n) {
+        n -= 1;
+    }
+    for (d, b) in to.iter_mut().zip(&s.as_bytes()[..n]) {
+        *d = *b as std::os::raw::c_char;
+    }
+    to[n] = 0;
+}
+
 /// Returns `R8_ERROR` from a body of R8 whose work refused, with `refusal`
 /// in the slot that the routine `native` takes (`r8_take_own_refusal()`), and the
-/// error report's code.
+/// error report's code. The refusal is an object of class `r8_refused`, or the
+/// problems of an argument (`crate::signature::argument_refusal()`).
 pub(crate) fn refuse(refusal: Robj, err: *mut rtemis_r8::abi::Error) -> rtemis_r8::abi::Status {
     REFUSED.with(|r| *r.borrow_mut() = Some(refusal));
-    for (k, b) in b"refused\0".iter().enumerate() {
-        unsafe { (*err).code[k] = *b as std::os::raw::c_char };
+    fill_text(unsafe { &mut (*err).code }, "refused");
+    rtemis_r8::abi::ERROR
+}
+
+/// The status of a body of R8 whose work `f` gives the result, a refusal, or
+/// R8's own error: the result in `*result`, which the routine protects as the
+/// body returns; the refusal in the slot (`refuse()`); and the text of an error,
+/// or of a panic, in the error report, which R raises as the compiled body's
+/// error.
+pub(crate) fn own_status(
+    result: *mut rtemis_r8::abi::Sexp,
+    err: *mut rtemis_r8::abi::Error,
+    f: impl FnOnce() -> Result<std::result::Result<Robj, Robj>>,
+) -> rtemis_r8::abi::Status {
+    let (code, message) = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)) {
+        Ok(Ok(Ok(v))) => {
+            unsafe { *result = v.get() as rtemis_r8::abi::Sexp };
+            return rtemis_r8::abi::OK;
+        }
+        Ok(Ok(Err(refusal))) => return refuse(refusal, err),
+        Ok(Err(e)) => ("r8_error", e.to_string()),
+        Err(p) => (
+            "panic",
+            p.downcast_ref::<String>()
+                .cloned()
+                .or_else(|| p.downcast_ref::<&str>().map(|s| s.to_string()))
+                .unwrap_or_else(|| "a panic without a message".to_string()),
+        ),
+    };
+    unsafe {
+        fill_text(&mut (*err).code, code);
+        fill_text(&mut (*err).message, &message);
     }
     rtemis_r8::abi::ERROR
 }
@@ -1149,14 +1213,48 @@ pub extern "C" fn r8_take_own_refusal() -> extendr_ffi::SEXP {
     })
 }
 
-/// The dry-run body of the function whose key is the symbol `key`, or `None`.
+/// The dry-run body that the routine `native` calls in place of the body of
+/// the function whose key is the symbol `key`, while `r8dry_run()` sets the
+/// flag of R8's C code; `None` for a function without one, and for a function
+/// whose companions call its dry-run body (`Own::companions`).
 ///
 /// # Safety
 ///
 /// `key` is a symbol.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn r8_native_dry_run(key: extendr_ffi::SEXP) -> Option<MethodFn> {
-    NATIVE.with(|n| n.try_borrow().ok()?.get(&(key as usize))?.dry_run)
+    NATIVE.with(|n| {
+        let n = n.try_borrow().ok()?;
+        let v = n.get(&(key as usize))?;
+        if v.companions { None } else { v.dry_run }
+    })
+}
+
+/// The body of a companion of the function whose key is the symbol `key`,
+/// which the routine `companion` calls: for `which` 0, the dry-run body; for
+/// 1, the body of the plan. `None` for a function whose companions do not call
+/// bodies in Rust (`Own::companions`), and for a body that it lacks.
+///
+/// # Safety
+///
+/// `key` is a symbol.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn r8_native_companion(
+    key: extendr_ffi::SEXP,
+    which: std::os::raw::c_int,
+) -> Option<MethodFn> {
+    NATIVE.with(|n| {
+        let n = n.try_borrow().ok()?;
+        let v = n.get(&(key as usize))?;
+        if !v.companions {
+            return None;
+        }
+        match which {
+            0 => v.dry_run,
+            1 => v.explain,
+            _ => None,
+        }
+    })
 }
 
 /// Removes the function bodies that `package` registered, whose library

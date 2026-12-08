@@ -86,26 +86,45 @@ impl ColumnKind {
     /// date-time of an unset zone, or a civil date-time. `None` for a factor,
     /// whose type states its levels and is stored.
     pub fn default_type(self) -> Option<FieldType> {
-        let base = match self {
-            ColumnKind::Logical => FieldType::Logical,
-            ColumnKind::Integer => FieldType::Integer(Default::default()),
-            ColumnKind::Double => FieldType::Double(DoubleType {
-                infinite: true,
-                nan: true,
-                ..Default::default()
-            }),
-            ColumnKind::Character => FieldType::Character(Default::default()),
-            ColumnKind::Date => FieldType::Date,
-            ColumnKind::DateTime => FieldType::Posixct {
-                zone: None,
-                round_to_microsecond: false,
-            },
-            ColumnKind::CivilDatetime => FieldType::CivilDatetime,
-            ColumnKind::Factor { .. } => return None,
-        };
-        Some(FieldType::Option {
-            inner: Box::new(base),
-        })
+        self.default_of().cloned()
+    }
+
+    /// [`ColumnKind::default_type`], built once for each kind and borrowed.
+    pub fn default_of(self) -> Option<&'static FieldType> {
+        static DEFAULTS: std::sync::OnceLock<[FieldType; 7]> = std::sync::OnceLock::new();
+        let defaults = DEFAULTS.get_or_init(|| {
+            let option = |base: FieldType| FieldType::Option {
+                inner: Box::new(base),
+            };
+            [
+                option(FieldType::Logical),
+                option(FieldType::Integer(Default::default())),
+                option(FieldType::Double(DoubleType {
+                    infinite: true,
+                    nan: true,
+                    ..Default::default()
+                })),
+                option(FieldType::Character(Default::default())),
+                option(FieldType::Date),
+                option(FieldType::Posixct {
+                    zone: None,
+                    round_to_microsecond: false,
+                }),
+                option(FieldType::CivilDatetime),
+            ]
+        });
+        Some(
+            &defaults[match self {
+                ColumnKind::Logical => 0,
+                ColumnKind::Integer => 1,
+                ColumnKind::Double => 2,
+                ColumnKind::Character => 3,
+                ColumnKind::Date => 4,
+                ColumnKind::DateTime => 5,
+                ColumnKind::CivilDatetime => 6,
+                ColumnKind::Factor { .. } => return None,
+            }],
+        )
     }
 
     /// The base type of a column of this kind: its type without
@@ -173,8 +192,8 @@ impl ColumnKind {
 /// which a column stores as no type.
 pub fn is_default(ty: &FieldType) -> bool {
     ColumnKind::of(ty)
-        .and_then(ColumnKind::default_type)
-        .is_some_and(|d| d == *ty)
+        .and_then(ColumnKind::default_of)
+        .is_some_and(|d| d == ty)
 }
 
 /// The difference between the type `ty` that a table's metadata or its
@@ -973,11 +992,13 @@ impl Builder {
     /// their encoded bytes.
     pub fn finish(self) -> TableMetadata {
         let len = self.stored.len();
-        // Each distinct type once, with its bytes. A type equal to the
-        // previous stored one, or by value to one of a few distinct types,
-        // takes its entry without an encoding; any other type is encoded
-        // once and found by its bytes.
-        let mut distinct: Vec<(Vec<u8>, FieldType)> = Vec::new();
+        // Each distinct type once. A type equal to the previous stored one,
+        // or by value to one of up to `SMALL` distinct types, takes its entry
+        // without an encoding; past `SMALL` distinct types, each type is
+        // encoded once and found by its bytes. The bytes order the types and
+        // merge those that encode alike, so that a structure of one distinct
+        // type encodes none.
+        let mut distinct: Vec<(Option<Vec<u8>>, FieldType)> = Vec::new();
         let mut seen: HashMap<Vec<u8>, u32> = HashMap::new();
         let mut provisional = vec![0u32; len];
         let mut last: Option<u32> = None;
@@ -993,14 +1014,25 @@ impl Builder {
                 });
             let id = match by_value {
                 Some(id) => id,
+                None if distinct.len() < SMALL => {
+                    distinct.push((None, ty));
+                    distinct.len() as u32
+                }
                 None => {
+                    for (k, (bytes, t)) in distinct.iter_mut().enumerate() {
+                        if bytes.is_none() {
+                            let b = crate::record::type_bytes(t);
+                            seen.entry(b.clone()).or_insert(k as u32 + 1);
+                            *bytes = Some(b);
+                        }
+                    }
                     let bytes = crate::record::type_bytes(&ty);
                     match seen.get(&bytes) {
                         Some(&id) => id,
                         None => {
                             let id = distinct.len() as u32 + 1;
                             seen.insert(bytes.clone(), id);
-                            distinct.push((bytes, ty));
+                            distinct.push((Some(bytes), ty));
                             id
                         }
                     }
@@ -1009,11 +1041,32 @@ impl Builder {
             provisional[i] = id;
             last = Some(id);
         }
-        let mut order: Vec<usize> = (0..distinct.len()).collect();
+        // Two or more types: each encoded, and those of the first `SMALL`,
+        // which no bytes compared, merged into the first that encodes alike.
+        let mut same = (1..=distinct.len() as u32).collect::<Vec<u32>>();
+        if distinct.len() > 1 {
+            for (bytes, t) in distinct.iter_mut() {
+                if bytes.is_none() {
+                    *bytes = Some(crate::record::type_bytes(t));
+                }
+            }
+            for k in 1..distinct.len().min(SMALL) {
+                if let Some(first) = (0..k).find(|&f| distinct[f].0 == distinct[k].0) {
+                    same[k] = same[first];
+                }
+            }
+        }
+        let kept: Vec<usize> = (0..distinct.len())
+            .filter(|&k| same[k] == k as u32 + 1)
+            .collect();
+        let mut order = kept.clone();
         order.sort_by(|&a, &b| distinct[a].0.cmp(&distinct[b].0));
         let mut final_id = vec![0u32; distinct.len()];
         for (rank, &k) in order.iter().enumerate() {
             final_id[k] = rank as u32 + 1;
+        }
+        for k in 0..distinct.len() {
+            final_id[k] = final_id[same[k] as usize - 1];
         }
         let entries: Vec<u32> = provisional
             .into_iter()
@@ -1159,6 +1212,38 @@ mod tests {
             b.push(Some(t.clone()), ColumnFacts::default());
         }
         assert_eq!(b.finish().types(), m.types());
+    }
+
+    #[test]
+    fn past_the_types_compared_by_value_the_types_stay_distinct_and_in_order() {
+        // 20 distinct types, more than `SMALL`, each pushed twice: the first
+        // of each early, among those compared by value, and again past them.
+        let distinct: Vec<FieldType> = (0..20).map(|i| double(f64::from(19 - i))).collect();
+        let pushed: Vec<FieldType> = distinct
+            .iter()
+            .chain(distinct.iter().rev())
+            .cloned()
+            .collect();
+        let built = |order: &[FieldType]| {
+            let mut b = TableMetadata::builder(order.len());
+            for t in order {
+                b.push(Some(t.clone()), ColumnFacts::default());
+            }
+            b.finish()
+        };
+        let m = built(&pushed);
+        assert_eq!(m.types().len(), 20);
+        let keys: Vec<Vec<u8>> = m.types().iter().map(crate::record::type_bytes).collect();
+        assert!(keys.windows(2).all(|w| w[0] < w[1]));
+        for (i, t) in pushed.iter().enumerate() {
+            assert_eq!(m.stored_type(i), Some(t));
+        }
+        let reversed: Vec<FieldType> = pushed.iter().rev().cloned().collect();
+        assert_eq!(built(&reversed).types(), m.types());
+        // One distinct type, stored once.
+        let one = built(&[double(1.0), double(1.0)]);
+        assert_eq!(one.types(), &[double(1.0)]);
+        assert_eq!(one.entry(0), one.entry(1));
     }
 
     #[test]
