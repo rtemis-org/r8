@@ -164,6 +164,66 @@ fn own(x: SEXP) -> Robj {
     unsafe { Robj::from_sexp(x) }
 }
 
+/// The new columns of a result, protected by a holding list until
+/// [`NewColumns::into_list`] makes the list of the result, after them, and
+/// empties the holding list. A list of the result allocated before its columns,
+/// which a collection during the call promotes to an older generation, keeps
+/// the columns alive after the call until R collects that generation: R's
+/// collections of the youngest generation then free none of the result, and R
+/// raises the level of the next collections. The holding list, empty when the
+/// call returns, keeps nothing alive.
+/// spec: R8/raven#operations
+pub(crate) struct NewColumns {
+    holder: Robj,
+    len: usize,
+}
+
+impl NewColumns {
+    /// A holder of at most `n` columns.
+    pub(crate) fn with_capacity(n: usize) -> Self {
+        Self {
+            holder: own(unsafe { Rf_allocVector(SEXPTYPE::VECSXP, n as R_xlen_t) }),
+            len: 0,
+        }
+    }
+
+    /// A new vector of type `t` and length `n`, protected until the list is
+    /// made.
+    pub(crate) fn alloc(&mut self, t: SEXPTYPE, n: usize) -> SEXP {
+        self.hold(unsafe { Rf_allocVector(t, n as R_xlen_t) })
+    }
+
+    /// `x`, an unprotected new vector, protected until the list is made.
+    pub(crate) fn hold(&mut self, x: SEXP) -> SEXP {
+        let h = unsafe { self.holder.get() };
+        assert!(self.len < xlen(h), "a holder of {} columns", xlen(h));
+        unsafe { SET_VECTOR_ELT(h, self.len as R_xlen_t, x) };
+        self.len += 1;
+        x
+    }
+
+    /// The list of the columns, in the order of their allocation.
+    pub(crate) fn into_list(self) -> Robj {
+        let h = unsafe { self.holder.get() };
+        unsafe {
+            let list = Rf_allocVector(SEXPTYPE::VECSXP, self.len as R_xlen_t);
+            for i in 0..self.len as R_xlen_t {
+                SET_VECTOR_ELT(list, i, VECTOR_ELT(h, i));
+            }
+            own(list)
+        }
+    }
+}
+
+impl Drop for NewColumns {
+    fn drop(&mut self) {
+        let h = unsafe { self.holder.get() };
+        for i in 0..self.len as R_xlen_t {
+            unsafe { SET_VECTOR_ELT(h, i, R_NilValue) };
+        }
+    }
+}
+
 /// The names of a list, each once by the checks of the caller.
 fn names_of(x: SEXP) -> Vec<String> {
     strings(attr(x, sym_names()))
@@ -1520,17 +1580,15 @@ fn gather(columns: &[SEXP], at: &[u32]) -> Robj {
 fn gather_at(columns: &[SEXP], at: &[u32], filled: bool) -> Robj {
     use rtemis_r8::table::join::NONE;
     let m = at.len();
-    // The list protects each new vector.
-    let out = own(unsafe { Rf_allocVector(SEXPTYPE::VECSXP, columns.len() as R_xlen_t) });
+    let mut out = NewColumns::with_capacity(columns.len());
     let mut numbers: Vec<Numbers> = Vec::new();
     // Character vectors held in memory: their arrays of string pointers, and the
     // new vectors.
     let mut texts: Vec<(*const SEXP, SEXP)> = Vec::new();
-    for (col, &x) in columns.iter().enumerate() {
+    for &x in columns {
         let t = sexptype(x);
         unsafe {
-            let v = Rf_allocVector(t, m as R_xlen_t);
-            SET_VECTOR_ELT(out.get(), col as R_xlen_t, v);
+            let v = out.alloc(t, m);
             let p = if t == SEXPTYPE::STRSXP {
                 std::ptr::null()
             } else {
@@ -1604,7 +1662,7 @@ fn gather_at(columns: &[SEXP], at: &[u32], filled: bool) -> Robj {
         gather_numbers,
         copy_texts,
     );
-    out
+    out.into_list()
 }
 
 /// The rows `i` and the columns `j` of the table value `x`, each an index or
@@ -3101,11 +3159,11 @@ fn r8_table_copy(x: Robj) -> Result<Robj> {
         Err(e) => return Ok(not_held_refusal(e, unsafe { x.get() })),
     };
     let n = h.names.len();
-    let out = own(unsafe { Rf_allocVector(SEXPTYPE::VECSXP, n as R_xlen_t) });
+    let mut out = NewColumns::with_capacity(n);
     for i in 0..n {
-        unsafe { SET_VECTOR_ELT(out.get(), i as R_xlen_t, duplicate(h.column(i))) };
+        out.hold(duplicate(h.column(i)));
     }
-    Ok(out)
+    Ok(out.into_list())
 }
 
 /// A copy of the vector `x` in memory, unprotected: `Rf_duplicate()` of a vector
@@ -3751,29 +3809,22 @@ const BLOCK: usize = 1024;
 
 /// A list of the columns of the result: for each, the vectors of `columns[i]`,
 /// of one type, one after another, `n` elements in all, with the attributes of
-/// the first. Every new vector is allocated first, into the list, which
-/// protects them all; the parts of numbers that R holds as arrays are copied as
+/// the first. Every new vector is allocated first, each protected
+/// ([`NewColumns`]), and the list last; the parts of numbers that R holds as arrays are copied as
 /// blocks on the call's threads while R's thread copies the character vectors,
 /// read through their arrays of string pointers and written through
 /// `SET_STRING_ELT()`; an ALTREP part, whose array reading would materialize,
 /// is read element by element.
 fn append(columns: &[Vec<SEXP>], n: usize) -> Robj {
-    let out = unsafe {
-        let list = Rf_protect(Rf_allocVector(SEXPTYPE::VECSXP, columns.len() as R_xlen_t));
-        let out = own(list);
-        Rf_unprotect(1);
-        out
-    };
-    let list = unsafe { out.get() };
+    let mut out = NewColumns::with_capacity(columns.len());
     let mut parts: Vec<Part> = Vec::new();
     // Parts of character vectors held in memory: the array, its length, the new
     // vector, and the place in it.
     let mut texts: Vec<(*const SEXP, usize, SEXP, usize)> = Vec::new();
-    for (j, column) in columns.iter().enumerate() {
+    for column in columns {
         let t = sexptype(column[0]);
         unsafe {
-            let v = Rf_allocVector(t, n as R_xlen_t);
-            SET_VECTOR_ELT(list, j as R_xlen_t, v);
+            let v = out.alloc(t, n);
             let mut at = 0usize;
             for &x in column {
                 let m = xlen(x);
@@ -3846,7 +3897,7 @@ fn append(columns: &[Vec<SEXP>], n: usize) -> Robj {
     };
     let cells: usize = parts.iter().map(Part::len).sum();
     beside_r(&parts, cells, !texts.is_empty(), copy, copy_texts);
-    out
+    out.into_list()
 }
 
 /// R's vectors of doubles for the columns that expressions compute, which the

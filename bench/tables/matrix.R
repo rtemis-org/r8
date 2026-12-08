@@ -18,6 +18,9 @@ JOIN_SHAPES <- c("match100", "match50", "match0", "sorted", "repeat10", "skew", 
 # repeat, and n otherwise.
 join_result_rows <- function(n, shape) if (shape %in% c("repeat10", "skew")) 10 * n else n
 
+# The shapes of the stacked columns of an unpivot (reshape.R).
+RESHAPE_SHAPES <- c("doubles3", "doubles10", "missing", "groups", "text")
+
 # The configurations of the full tier: the kinds `table`, `altrep`, and
 # `materialized` at `sizes` rows, 10^4 and 10^6 by default, and 10^7 where
 # `sizes` names it; the call on a table of 10 rows; the summaries, whose
@@ -26,13 +29,16 @@ join_result_rows <- function(n, shape) if (shape %in% c("repeat10", "skew")) 10 
 # joins (kind `join`), of each of `shapes` at `sizes` rows, and the call on a
 # table of 10 rows. Base R's merge() runs where the result has fewer than 10^7
 # rows: one call of a left join of 10^6 rows whose keys repeat 10 times took
-# 9.9 s (r8 bacc57e, 2026-12-07).
+# 9.9 s (r8 bacc57e, 2026-12-07). The kind `reshape` gives the long form of a
+# table of `sizes` rows in each of `RESHAPE_SHAPES`, beside data.table, tidyr,
+# collapse, and DuckDB, and the call on a table of 10 rows of 3 stacked
+# columns.
 bench_configs <- function(
   sizes = c(1e4, 1e6),
   columns = c(2L, 50L),
   missing = c("0", "1"),
   threads = c("1", "default"),
-  kinds = c("table", "small", "altrep", "summaries", "joins"),
+  kinds = c("table", "small", "altrep", "summaries", "joins", "reshape"),
   shapes = JOIN_SHAPES
 ) {
   out <- list()
@@ -81,6 +87,22 @@ bench_configs <- function(
         kind = "join", rows = n, columns = NA, missing = "0", key = shape, threads = t,
         calls = 0L, passes = c("time", "memory"),
         systems = systems_of(t, if (join_result_rows(n, shape) >= 1e7) setdiff(all, "base R") else all)
+      )
+    }
+  }
+  if ("reshape" %in% kinds) {
+    all <- c("R8", "data.table", "tidyr", "collapse", "DuckDB")
+    for (t in threads) {
+      add(
+        kind = "reshape", rows = 10, columns = NA, missing = "0", key = "doubles3", threads = t,
+        calls = 10000L, passes = "time",
+        systems = systems_of(t, c("R8", "data.table", "tidyr", "collapse"))
+      )
+    }
+    for (n in sort(sizes)) for (shape in RESHAPE_SHAPES) for (t in threads) {
+      add(
+        kind = "reshape", rows = n, columns = NA, missing = "0", key = shape, threads = t,
+        calls = 0L, passes = c("time", "memory"), systems = systems_of(t, all)
       )
     }
   }
@@ -255,7 +277,7 @@ tables_meta <- function(lib, label, started, ended, args) {
   head <- system2("git", c("rev-parse", "--short", "HEAD"), stdout = TRUE)
   tree <- system2("git", c("status", "--porcelain"), stdout = TRUE)
   meta <- bench_meta(if (is.null(build)) head else build$commit, lib)
-  pkgs <- c("R8", "data.table", "collapse", "dplyr", "duckdb", "bench", "jsonlite")
+  pkgs <- c("R8", "data.table", "collapse", "dplyr", "tidyr", "duckdb", "bench", "jsonlite")
   meta$packages <- as.list(vapply(pkgs, function(p) {
     tryCatch(as.character(utils::packageVersion(p, lib.loc = c(lib, .libPaths()))), error = function(e) NA_character_)
   }, ""))

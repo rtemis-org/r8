@@ -16,8 +16,8 @@ use extendr_api::SEXP;
 use extendr_api::prelude::*;
 use extendr_api::{Error, Result};
 use extendr_ffi::{
-    INTEGER, LOGICAL, R_LevelsSymbol, R_xlen_t, REAL, Rf_allocVector, Rf_protect, Rf_setAttrib,
-    Rf_unprotect, SET_STRING_ELT, SET_VECTOR_ELT, SEXPTYPE, STRING_ELT,
+    INTEGER, LOGICAL, R_LevelsSymbol, R_xlen_t, REAL, Rf_protect, Rf_setAttrib, Rf_unprotect,
+    SET_STRING_ELT, SEXPTYPE, STRING_ELT,
 };
 use rtemis_r8::diagnostic::Diagnostic;
 use rtemis_r8::ir::TypeDef;
@@ -34,8 +34,8 @@ use rtemis_r8::table::reshape::{
 };
 
 use super::{
-    CELLS_FOR_THREADS, Held, SHALLOW_DUPLICATE_ATTRIB, doubles, internal, ints, names_of,
-    not_held_refusal_of, own, raven, refusal, threads, value_of_list, with_threads,
+    CELLS_FOR_THREADS, Held, NewColumns, SHALLOW_DUPLICATE_ATTRIB, doubles, internal, ints,
+    names_of, not_held_refusal_of, raven, refusal, threads, value_of_list, with_threads,
 };
 use crate::rview::{RView, is_null, sexptype, slice_mut, strings, sym_class};
 
@@ -603,11 +603,10 @@ fn unpivot_value(h: &Held, u: Unpivoted) -> Result<Robj> {
         ..
     } = u;
     let at = kept.as_deref();
-    // The list protects each new vector.
-    let list = own(unsafe { Rf_allocVector(SEXPTYPE::VECSXP, columns.len() as R_xlen_t) });
+    let mut made = NewColumns::with_capacity(columns.len());
     let mut jobs: Vec<Job> = Vec::with_capacity(columns.len());
     let mut texts: Vec<Texts> = Vec::new();
-    for (c, col) in columns.iter().enumerate() {
+    for col in &columns {
         let from: Vec<SEXP> = match &col.source {
             Source::Repeated(i) => vec![h.column(*i)],
             Source::Names => Vec::new(),
@@ -620,8 +619,7 @@ fn unpivot_value(h: &Held, u: Unpivoted) -> Result<Robj> {
                 col.name
             )));
         }
-        let v = unsafe { Rf_allocVector(t, rows as R_xlen_t) };
-        unsafe { SET_VECTOR_ELT(list.get(), c as R_xlen_t, v) };
+        let v = made.alloc(t, rows);
         let cells = || -> Option<Cells> {
             Some(match t {
                 SEXPTYPE::REALSXP => {
@@ -684,6 +682,7 @@ fn unpivot_value(h: &Held, u: Unpivoted) -> Result<Robj> {
         }
     }
     write_columns(&jobs, &texts, k, x_rows, rows, at);
+    let list = made.into_list();
     let names: Vec<&str> = columns.iter().map(|c| c.name.as_str()).collect();
     unsafe {
         let names = Rf_protect(crate::value::strings(&names));

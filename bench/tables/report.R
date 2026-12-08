@@ -10,7 +10,7 @@
 
 stem <- commandArgs(trailingOnly = TRUE)[[1L]]
 x <- jsonlite::stream_in(file(paste0(stem, ".tables.jsonl")), verbose = FALSE)
-systems <- c("R8", "base R", "data.table", "collapse", "dplyr", "DuckDB")
+systems <- c("R8", "base R", "data.table", "collapse", "dplyr", "tidyr", "DuckDB")
 x$config <- paste0(
   x$kind, " ", vapply(x$rows, format, "", scientific = TRUE),
   ifelse(is.na(x$columns), "", paste0(" x ", x$columns)),

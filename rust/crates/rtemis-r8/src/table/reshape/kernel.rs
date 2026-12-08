@@ -186,9 +186,13 @@ pub fn codes(k: usize, out: &mut [i32], threads: usize) {
     if k == 0 {
         return;
     }
-    // The codes repeat every `k` cells: a pattern of `BLOCK` rows, copied.
-    let pattern: Vec<i32> = (0..BLOCK * k).map(|c| (c % k) as i32 + 1).collect();
+    // The codes repeat every `k` cells: a pattern of `BLOCK` rows, or of the
+    // rows of `x` where they are fewer, copied.
     let n = out.len() / k;
+    if n == 0 {
+        return;
+    }
+    let pattern: Vec<i32> = (0..BLOCK.min(n) * k).map(|c| (c % k) as i32 + 1).collect();
     over_row_parts(out, n, k, threads, |_, part, cancel| {
         for chunk in part.chunks_mut(pattern.len()) {
             if cancel.load(Ordering::Relaxed) {
@@ -200,6 +204,91 @@ pub fn codes(k: usize, out: &mut [i32], threads: usize) {
     });
 }
 
+/// `$body` with the constant `$K` set to `$k` where `$k` is 1 to 16, so that
+/// a division by `k` compiles to a multiplication and a shift, and to 0
+/// otherwise, where the kernel divides by `k` at run time.
+macro_rules! with_k {
+    ($k:expr, $K:ident => $body:expr) => {
+        match $k {
+            1 => {
+                const $K: usize = 1;
+                $body
+            }
+            2 => {
+                const $K: usize = 2;
+                $body
+            }
+            3 => {
+                const $K: usize = 3;
+                $body
+            }
+            4 => {
+                const $K: usize = 4;
+                $body
+            }
+            5 => {
+                const $K: usize = 5;
+                $body
+            }
+            6 => {
+                const $K: usize = 6;
+                $body
+            }
+            7 => {
+                const $K: usize = 7;
+                $body
+            }
+            8 => {
+                const $K: usize = 8;
+                $body
+            }
+            9 => {
+                const $K: usize = 9;
+                $body
+            }
+            10 => {
+                const $K: usize = 10;
+                $body
+            }
+            11 => {
+                const $K: usize = 11;
+                $body
+            }
+            12 => {
+                const $K: usize = 12;
+                $body
+            }
+            13 => {
+                const $K: usize = 13;
+                $body
+            }
+            14 => {
+                const $K: usize = 14;
+                $body
+            }
+            15 => {
+                const $K: usize = 15;
+                $body
+            }
+            16 => {
+                const $K: usize = 16;
+                $body
+            }
+            _ => {
+                const $K: usize = 0;
+                $body
+            }
+        }
+    };
+}
+
+/// `K` where it is not 0, and `k` otherwise: the width of a row of `x` in the
+/// long form, a constant where [`with_k`] gives one.
+#[inline(always)]
+fn width<const K: usize>(k: usize) -> usize {
+    if K == 0 { k } else { K }
+}
+
 /// [`repeat_each`] at the rows `at` of the long form, each `i * k + j`:
 /// `out[r]` is `src[at[r] / k]`.
 pub fn repeat_at<T: Copy + Send + Sync>(
@@ -209,16 +298,20 @@ pub fn repeat_at<T: Copy + Send + Sync>(
     out: &mut [T],
     threads: usize,
 ) {
+    fn by<T: Copy, const K: usize>(src: &[T], k: usize, at: &[u32], out: &mut [T]) {
+        let k = width::<K>(k);
+        for (o, &p) in out.iter_mut().zip(at) {
+            *o = src[p as usize / k];
+        }
+    }
     over_row_parts(out, at.len(), 1, threads, |lo, part, cancel| {
         for (b, chunk) in part.chunks_mut(BLOCK).enumerate() {
             if cancel.load(Ordering::Relaxed) {
                 return;
             }
             tick_block();
-            let from = lo + b * BLOCK;
-            for (o, &p) in chunk.iter_mut().zip(&at[from..]) {
-                *o = src[p as usize / k];
-            }
+            let at = &at[lo + b * BLOCK..];
+            with_k!(k, K => by::<_, K>(src, k, at, chunk));
         }
     });
 }
@@ -254,6 +347,20 @@ fn interleave_at_by<T: Copy + Send + Sync>(
     threads: usize,
     f: impl Fn(usize, T) -> T + Sync,
 ) {
+    #[inline(always)]
+    fn by<T: Copy, const K: usize>(
+        sources: &[&[T]],
+        at: &[u32],
+        out: &mut [T],
+        f: &impl Fn(usize, T) -> T,
+    ) {
+        let k = width::<K>(sources.len());
+        for (o, &p) in out.iter_mut().zip(at) {
+            let p = p as usize;
+            let j = p % k;
+            *o = f(j, sources[j][p / k]);
+        }
+    }
     let k = sources.len();
     over_row_parts(out, at.len(), 1, threads, |lo, part, cancel| {
         for (b, chunk) in part.chunks_mut(BLOCK).enumerate() {
@@ -261,28 +368,28 @@ fn interleave_at_by<T: Copy + Send + Sync>(
                 return;
             }
             tick_block();
-            let from = lo + b * BLOCK;
-            for (o, &p) in chunk.iter_mut().zip(&at[from..]) {
-                let p = p as usize;
-                let j = p % k;
-                *o = f(j, sources[j][p / k]);
-            }
+            let at = &at[lo + b * BLOCK..];
+            with_k!(k, K => by::<_, K>(sources, at, chunk, &f));
         }
     });
 }
 
 /// [`codes`] at the rows `at` of the long form: `out[r]` is `at[r] % k + 1`.
 pub fn codes_at(k: usize, at: &[u32], out: &mut [i32], threads: usize) {
+    fn by<const K: usize>(k: usize, at: &[u32], out: &mut [i32]) {
+        let k = width::<K>(k);
+        for (o, &p) in out.iter_mut().zip(at) {
+            *o = (p as usize % k) as i32 + 1;
+        }
+    }
     over_row_parts(out, at.len(), 1, threads, |lo, part, cancel| {
         for (b, chunk) in part.chunks_mut(BLOCK).enumerate() {
             if cancel.load(Ordering::Relaxed) {
                 return;
             }
             tick_block();
-            let from = lo + b * BLOCK;
-            for (o, &p) in chunk.iter_mut().zip(&at[from..]) {
-                *o = (p as usize % k) as i32 + 1;
-            }
+            let at = &at[lo + b * BLOCK..];
+            with_k!(k, K => by::<K>(k, at, chunk));
         }
     });
 }
@@ -320,6 +427,26 @@ mod tests {
                     let mut c = vec![0i32; n * k];
                     codes(k, &mut c, threads);
                     assert!(c.iter().enumerate().all(|(r, &v)| v as usize == r % k + 1));
+                    // The kernels at rows, at two rows of every three: the
+                    // widths 1 to 16 as constants, and 17 and 40 at run time.
+                    let at: Vec<u32> = (0..(n * k) as u32).filter(|r| r % 3 != 1).collect();
+                    let mut v = vec![0.0; at.len()];
+                    interleave_at(&refs, &at, &mut v, threads);
+                    assert!(at.iter().zip(&v).all(|(&r, &x)| x == want[r as usize]));
+                    let mut rep = vec![0i32; at.len()];
+                    repeat_at(&ids, k, &at, &mut rep, threads);
+                    assert!(
+                        at.iter()
+                            .zip(&rep)
+                            .all(|(&r, &x)| x as usize == r as usize / k)
+                    );
+                    let mut c = vec![0i32; at.len()];
+                    codes_at(k, &at, &mut c, threads);
+                    assert!(
+                        at.iter()
+                            .zip(&c)
+                            .all(|(&r, &x)| x as usize == r as usize % k + 1)
+                    );
                 }
             }
         }

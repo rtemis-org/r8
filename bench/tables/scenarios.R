@@ -4,8 +4,8 @@
 
 # The scenarios of the benchmark of table operations. `table_scenarios(cfg)`
 # gives the scenarios that apply to a configuration of the data: `cfg$kind`
-# ("table", "altrep", "materialized", "join" of joins.R, or a kind of
-# summaries.R), `cfg$rows`, `cfg$columns`, and `cfg$missing`. Each scenario
+# ("table", "altrep", "materialized", "join" of joins.R, "reshape" of
+# reshape.R, or a kind of summaries.R), `cfg$rows`, `cfg$columns`, and `cfg$missing`. Each scenario
 # is a list of `id`, `family`, `label`, `setup`,
 # a function of the data `D` and of the scenario's environment `S` that runs
 # once before the scenario's runs, and `systems`: for each system, `run`, the
@@ -18,7 +18,7 @@
 # writes it, with its rule a value built once and its `calc()` in the call.
 # spec: R8/raven#table-benchmarks
 
-SYSTEMS <- c("R8", "base R", "data.table", "collapse", "dplyr", "DuckDB")
+SYSTEMS <- c("R8", "base R", "data.table", "collapse", "dplyr", "tidyr", "DuckDB")
 
 FAMILIES <- c(
   filter = "Filter and select",
@@ -29,7 +29,8 @@ FAMILIES <- c(
   interop = "Interoperation with R",
   altrep = "ALTREP inputs",
   summaries = "Summaries",
-  join = "Joins"
+  join = "Joins",
+  reshape = "Reshape"
 )
 
 scenario <- function(id, family, label, systems, setup = NULL) {
@@ -471,6 +472,7 @@ table_scenarios <- function(cfg) {
     altrep = ,
     materialized = altrep_kind(cfg),
     join = join_scenarios(cfg),
+    reshape = reshape_scenarios(cfg),
     summary_scenarios(cfg)
   )
 }

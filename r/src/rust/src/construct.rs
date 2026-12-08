@@ -949,24 +949,22 @@ fn table<C: rtemis_r8::ir::Column>(x: SEXP, columns: &[C]) -> Result<Option<Robj
         }
     }
     unsafe {
-        let v = Rf_protect(Rf_allocVector(SEXPTYPE::VECSXP, k as R_xlen_t));
+        // The columns first, the list last (`NewColumns`).
+        let mut columns = crate::table::NewColumns::with_capacity(k);
         for i in 0..k {
-            if changed.iter().any(|(j, _)| *j == i) {
-                continue;
-            }
-            let col = VECTOR_ELT(x, i as R_xlen_t);
-            let own = if by_reference {
-                Rf_duplicate(col)
-            } else {
-                crate::value::viewed_vector(col)
+            match changed.iter().find(|(j, _)| *j == i) {
+                Some((_, r)) => columns.hold(r.get()),
+                None => {
+                    let col = VECTOR_ELT(x, i as R_xlen_t);
+                    columns.hold(if by_reference {
+                        Rf_duplicate(col)
+                    } else {
+                        crate::value::viewed_vector(col)
+                    })
+                }
             };
-            SET_VECTOR_ELT(v, i as R_xlen_t, own);
         }
-        for (i, r) in &changed {
-            SET_VECTOR_ELT(v, *i as R_xlen_t, r.get());
-        }
-        let r = own(v);
-        Rf_unprotect(1);
+        let r = columns.into_list();
         // data.table's setnames() and set() change the vector of names in place.
         let own_names = Rf_protect(Rf_duplicate(names));
         set_attr(&r, sym_names(), own_names);

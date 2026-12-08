@@ -67,7 +67,7 @@ configs <- if (quick) {
     columns = as.integer(list_arg("columns", "2,50")),
     missing = list_arg("missing", "0,1"),
     threads = list_arg("threads", "1,default"),
-    kinds = list_arg("kinds", "table,small,altrep,summaries,joins"),
+    kinds = list_arg("kinds", "table,small,altrep,summaries,joins,reshape"),
     shapes = list_arg("shapes", paste(JOIN_SHAPES, collapse = ","))
   )
 }

@@ -765,14 +765,14 @@ fn combined(levels: &[Vec<String>]) -> Recode {
 /// of a value column: their places ([`Vec<u32>`]) or their count
 /// ([`Count`]).
 trait Kept: Default + Send {
-    /// Takes the row `row` of the long form, `i * k + j`.
-    fn keep(&mut self, row: u32);
+    /// Takes the rows `rows` of the long form, each `i * k + j`, in order.
+    fn take(&mut self, rows: &[u32]);
 }
 
 impl Kept for Vec<u32> {
     #[inline]
-    fn keep(&mut self, row: u32) {
-        self.push(row);
+    fn take(&mut self, rows: &[u32]) {
+        self.extend_from_slice(rows);
     }
 }
 
@@ -782,8 +782,8 @@ struct Count(usize);
 
 impl Kept for Count {
     #[inline]
-    fn keep(&mut self, _: u32) {
-        self.0 += 1;
+    fn take(&mut self, rows: &[u32]) {
+        self.0 += rows.len();
     }
 }
 
@@ -808,10 +808,34 @@ fn kept_rows<'a, A: Access<'a>>(
     Some(out)
 }
 
+/// Marks `present[i * k + j]` where `here` holds of the cell `i` of `x`, the
+/// cells of a block of rows of the stacked column `j` of a group.
+#[inline(always)]
+fn mark<T>(present: &mut [bool], k: usize, j: usize, x: &[T], here: impl Fn(&T) -> bool) {
+    for (i, v) in x.iter().enumerate() {
+        present[i * k + j] |= here(v);
+    }
+}
+
+/// Gives `out` the rows of the long form that `present` marks, numbered from
+/// `first`, through `buf`, of at least `present.len()` elements. Each row is
+/// written to `buf` and counted where it is marked, so that the compaction
+/// takes no branch on the cells, whose missing cells fall at random.
+#[inline(always)]
+fn take_marked<K: Kept>(present: &[bool], first: usize, buf: &mut [u32], out: &mut K) {
+    let mut len = 0;
+    for (p, &here) in present.iter().enumerate() {
+        buf[len] = (first + p) as u32;
+        len += usize::from(here);
+    }
+    out.take(&buf[..len]);
+}
+
 /// The rows of the long form that hold a cell of a value column, in parts of
 /// consecutive rows of `x`, in order: on the call's threads where every
 /// stacked column is of numbers whose host holds an array, and on one thread
-/// by blocks of rows otherwise ([`kept_by_blocks()`]).
+/// otherwise ([`kept_by_blocks()`]). Each block of rows of `x` is marked
+/// column by column, then compacted ([`take_marked()`]).
 fn kept_parts<'a, K: Kept, A: Access<'a>>(
     cols: &KeyColumns<'a, A>,
     groups: usize,
@@ -825,10 +849,6 @@ fn kept_parts<'a, K: Kept, A: Access<'a>>(
         Doubles(&'a [f64]),
         Integers(&'a [i32]),
     }
-    let present = |c: Numbers<'_>, i: usize| match c {
-        Numbers::Doubles(x) => !crate::access::is_na_real(x[i]),
-        Numbers::Integers(x) => x[i] != i32::MIN,
-    };
     let numbers: Option<Vec<Numbers<'a>>> = (0..groups * k)
         .map(|c| match ColumnKind::of(&cols.keys[c].ty) {
             Some(ColumnKind::Double) => cols.doubles(c).map(Numbers::Doubles),
@@ -839,18 +859,27 @@ fn kept_parts<'a, K: Kept, A: Access<'a>>(
     match numbers {
         Some(numbers) => over_rows(n, threads, |lo, hi, cancel| {
             let mut out = K::default();
+            let mut present = vec![false; BLOCK * k];
+            let mut buf = vec![0u32; BLOCK * k];
             for b0 in (lo..hi).step_by(BLOCK) {
                 if cancel.load(Ordering::Relaxed) {
                     return out;
                 }
                 tick_block();
-                for i in b0..(b0 + BLOCK).min(hi) {
-                    for j in 0..k {
-                        if (0..groups).any(|g| present(numbers[g * k + j], i)) {
-                            out.keep((i * k + j) as u32);
+                let b1 = (b0 + BLOCK).min(hi);
+                let present = &mut present[..(b1 - b0) * k];
+                present.fill(false);
+                for (c, col) in numbers.iter().enumerate() {
+                    match *col {
+                        Numbers::Doubles(x) => mark(present, k, c % k, &x[b0..b1], |&v| {
+                            !crate::access::is_na_real(v)
+                        }),
+                        Numbers::Integers(x) => {
+                            mark(present, k, c % k, &x[b0..b1], |&v| v != i32::MIN)
                         }
                     }
                 }
+                take_marked(present, b0 * k, &mut buf, &mut out);
             }
             out
         }),
@@ -868,51 +897,32 @@ fn kept_by_blocks<'a, K: Kept, A: Access<'a>>(
     let n = cols.rows;
     let mut out = K::default();
     let mut present = vec![false; BLOCK * k];
+    let mut buf = vec![0u32; BLOCK * k];
     for lo in (0..n).step_by(BLOCK) {
         tick_block();
         let hi = (lo + BLOCK).min(n);
-        let m = hi - lo;
-        present[..m * k].fill(false);
+        let present = &mut present[..(hi - lo) * k];
+        present.fill(false);
         for g in 0..groups {
             for j in 0..k {
                 let c = g * k + j;
-                let mut mark = |i: usize, here: bool| present[i * k + j] |= here;
                 match cols.cells(c, lo, hi) {
-                    KeyCells::Integers(x) => {
-                        x.iter()
-                            .enumerate()
-                            .for_each(|(i, &v)| mark(i, v != i32::MIN));
+                    KeyCells::Integers(x) => mark(present, k, j, x, |&v| v != i32::MIN),
+                    KeyCells::Numbers(x) => {
+                        mark(present, k, j, &x, |&v| !crate::access::is_na_real(v))
                     }
-                    KeyCells::Numbers(x) => x
-                        .iter()
-                        .enumerate()
-                        .for_each(|(i, &v)| mark(i, !crate::access::is_na_real(v))),
-                    KeyCells::Logicals(x) => {
-                        x.iter().enumerate().for_each(|(i, &v)| mark(i, v <= 1));
-                    }
-                    KeyCells::Instants(x) => {
-                        x.iter()
-                            .enumerate()
-                            .for_each(|(i, &v)| mark(i, v != i64::MIN));
-                    }
-                    KeyCells::Texts(x) => {
-                        x.iter().enumerate().for_each(|(i, v)| mark(i, v.is_some()));
-                    }
+                    KeyCells::Logicals(x) => mark(present, k, j, &x, |&v| v <= 1),
+                    KeyCells::Instants(x) => mark(present, k, j, &x, |&v| v != i64::MIN),
+                    KeyCells::Texts(x) => mark(present, k, j, &x, Option::is_some),
                     KeyCells::Codes(x) => {
                         let levels = cols.levels(c).map_or(0, <[_]>::len) as i32;
-                        x.iter()
-                            .enumerate()
-                            .for_each(|(i, &v)| mark(i, (1..=levels).contains(&v)));
+                        mark(present, k, j, &x, |v| (1..=levels).contains(v))
                     }
                     KeyCells::Missing => {}
                 }
             }
         }
-        for (p, &here) in present[..m * k].iter().enumerate() {
-            if here {
-                out.keep((lo * k + p) as u32);
-            }
-        }
+        take_marked(present, lo * k, &mut buf, &mut out);
     }
     out
 }
@@ -1131,5 +1141,113 @@ mod tests {
         );
         // The dry run gives the rows of the unpivot.
         assert_eq!(unpivot(Json::new(&v), &def, &c).unwrap().rows, 3);
+    }
+
+    #[test]
+    fn drop_missing_keeps_the_rows_of_the_definition_on_every_path() {
+        use crate::access::{Json, JsonOf};
+        use crate::tree::{Tree, TreeRef};
+        use serde_json::{Value, json};
+        // Rows over several blocks and the ranges of two threads: two groups
+        // of three columns of doubles, a fifth of their cells missing at
+        // pseudo-random places.
+        let n = 2 * (1 << 16) + 5000;
+        let names = ["s1", "s2", "s3", "d1", "d2", "d3"];
+        let double = json!({"kind": "option", "inner": {"kind": "double"}});
+        let mut columns = vec![json!({"name": "id", "type": {"kind": "integer"}})];
+        columns.extend(names.iter().map(|c| json!({"name": c, "type": double})));
+        let def: TableDef = serde_json::from_value(
+            json!({"name": "Visits", "version": 1, "open": false, "columns": columns}),
+        )
+        .unwrap();
+        let mut state = 7u64;
+        let present: Vec<Vec<bool>> = names
+            .iter()
+            .map(|_| {
+                (0..n)
+                    .map(|_| {
+                        state = state
+                            .wrapping_mul(6_364_136_223_846_793_005)
+                            .wrapping_add(1_442_695_040_888_963_407);
+                        !(state >> 33).is_multiple_of(5)
+                    })
+                    .collect()
+            })
+            .collect();
+        let mut v = serde_json::Map::new();
+        v.insert("$length".into(), json!(n));
+        v.insert("id".into(), json!((0..n).collect::<Vec<_>>()));
+        for (c, p) in names.iter().zip(&present) {
+            let cells: Vec<Value> = p
+                .iter()
+                .enumerate()
+                .map(|(i, &here)| if here { json!(i as f64) } else { Value::Null })
+                .collect();
+            v.insert((*c).into(), Value::Array(cells));
+        }
+        let v = Value::Object(v);
+        let tree: Tree = serde_json::from_value(v.clone()).unwrap();
+        let q = crate::name::QualifiedName::parse("t::Visits").unwrap();
+        let info = PlanCall {
+            x: &q,
+            host: "r",
+            lookup: &NoTypes,
+        };
+        let gs = [
+            group("sbp", &["s1", "s2", "s3"]),
+            group("dbp", &["d1", "d2", "d3"]),
+        ];
+        for (columns, groups) in [
+            (Columns::One(&["s1", "s2", "s3"]), 1),
+            (Columns::Groups(&gs), 2),
+        ] {
+            // The row `i * 3 + j` holds a cell of a value column where a group
+            // has the cell `i` of its column `j`.
+            let want: Vec<u32> = (0..n * 3)
+                .filter(|&r| (0..groups).any(|g| present[g * 3 + r % 3][r / 3]))
+                .map(|r| r as u32)
+                .collect();
+            for threads in [1, 4] {
+                let mut c = call(columns);
+                c.drop_missing = true;
+                c.threads = threads;
+                if groups == 2 {
+                    c.labels = Some(&["v1", "v2", "v3"]);
+                }
+                let by_tree = JsonOf::of(TreeRef::new(&tree));
+                let by_value = Json::new(&v);
+                assert_eq!(
+                    unpivot(by_tree, &def, &c).unwrap().kept.as_ref(),
+                    Some(&want)
+                );
+                assert_eq!(
+                    unpivot(by_value, &def, &c).unwrap().kept.as_ref(),
+                    Some(&want)
+                );
+                assert_eq!(
+                    dry_run(by_tree, &def, &c).unwrap().rows_after,
+                    want.len() as u64
+                );
+                assert_eq!(
+                    dry_run(by_value, &def, &c).unwrap().rows_after,
+                    want.len() as u64
+                );
+                // The tree holds arrays of doubles, scanned on the call's
+                // threads; the JSON value's cells are read by blocks.
+                let keep = |p: Plan| {
+                    p.nodes[crate::plan::trace::stage_of(&p, "keep").unwrap()]
+                        .meta
+                        .threads
+                };
+                assert_eq!(
+                    keep(explain(by_tree, &def, &c, &info).unwrap()),
+                    Some(threads > 1)
+                );
+                assert_eq!(
+                    keep(explain(by_value, &def, &c, &info).unwrap()),
+                    Some(false)
+                );
+            }
+        }
     }
 }

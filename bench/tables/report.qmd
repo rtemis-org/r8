@@ -67,11 +67,11 @@ L <- c(
   duckd = paste0("DuckDB, ", threads_label(meta$threads$duckdb_default))
 )
 variants <- stats::setNames(
-  list(c("R8", "1"), c("R8", "default"), c("base R", "1"), c("data.table", "1"), c("data.table", "default"), c("collapse", "1"), c("dplyr", "1"), c("DuckDB", "1"), c("DuckDB", "default")),
-  c(L[["r8"]], L[["r8d"]], "base R", L[["dt"]], L[["dtd"]], "collapse", "dplyr", L[["duck"]], L[["duckd"]])
+  list(c("R8", "1"), c("R8", "default"), c("base R", "1"), c("data.table", "1"), c("data.table", "default"), c("collapse", "1"), c("dplyr", "1"), c("tidyr", "1"), c("DuckDB", "1"), c("DuckDB", "default")),
+  c(L[["r8"]], L[["r8d"]], "base R", L[["dt"]], L[["dtd"]], "collapse", "dplyr", "tidyr", L[["duck"]], L[["duckd"]])
 )
 colors <- stats::setNames(
-  c(rtemis_colors[["teal"]], rtemis_colors[["green"]], rtemis_colors[["blue"]], rtemis_colors[["orange"]], rtemis_colors[["light_orange"]], rtemis_colors[["magenta"]], rtemis_colors[["purple"]], rtemis_colors[["sunset_gold"]], rtemis_colors[["terracotta"]]),
+  c(rtemis_colors[["teal"]], rtemis_colors[["green"]], rtemis_colors[["blue"]], rtemis_colors[["orange"]], rtemis_colors[["light_orange"]], rtemis_colors[["magenta"]], rtemis_colors[["purple"]], rtemis_colors[["juniper"]], rtemis_colors[["sunset_gold"]], rtemis_colors[["terracotta"]]),
   names(variants)
 )
 code <- meta$code
@@ -221,7 +221,7 @@ has_tuner <- any(d$kind == "tuner")
 
 ## Summary
 
-This chapter measures R8's table functions on a raven (filters, selections, sorts, binds, computed columns, summaries, sets, renames, and joins), a table's use by R's own functions, and ALTREP inputs, beside the same work in base R and data.table, and, for grouped summaries and joins, collapse, dplyr, and DuckDB. The measurements come from one run of the benchmark of table operations in the r8 repository, [`bench/tables/`](https://github.com/rtemis-org/r8/tree/`r meta$bench_commit`/bench/tables), of R8 `r meta$packages$R8` built from that commit: `r meta$machine`, `r meta$memory_gb` GB, `r meta$os`; R `r meta$r`, rustc `r meta$rustc`, data.table `r meta$packages$data.table`, collapse `r meta$packages$collapse`, dplyr `r meta$packages$dplyr`, DuckDB `r meta$packages$duckdb`. The numbers describe that machine; `just bench-tables` reproduces them on another.
+This chapter measures R8's table functions on a raven (filters, selections, sorts, binds, computed columns, summaries, sets, renames, joins, and the long form), a table's use by R's own functions, and ALTREP inputs, beside the same work in base R and data.table, and, for grouped summaries, joins, and the long form, collapse, dplyr, tidyr, and DuckDB. The measurements come from one run of the benchmark of table operations in the r8 repository, [`bench/tables/`](https://github.com/rtemis-org/r8/tree/`r meta$bench_commit`/bench/tables), of R8 `r meta$packages$R8` built from that commit: `r meta$machine`, `r meta$memory_gb` GB, `r meta$os`; R `r meta$r`, rustc `r meta$rustc`, data.table `r meta$packages$data.table`, collapse `r meta$packages$collapse`, dplyr `r meta$packages$dplyr`, tidyr `r meta$packages$tidyr`, DuckDB `r meta$packages$duckdb`. The numbers describe that machine; `just bench-tables` reproduces them on another.
 
 ```{r}
 #| echo: false
@@ -712,6 +712,76 @@ if (has_joins) {
     sep = ""
   )
   code_tabs(ids_of("join"))
+  cat("\n\n")
+}
+```
+
+```{r}
+#| echo: false
+#| results: asis
+reshapes <- d[d$kind == "reshape" & d$rows >= 1e3, ]
+has_reshape <- nrow(reshapes) > 0L
+if (has_reshape) {
+  RR <- max(reshapes$rows)
+  forms <- intersect(c("doubles3", "doubles10", "missing", "groups", "text"), unique(reshapes$key[reshapes$rows == RR]))
+  form_text <- c(
+    doubles3 = "3 columns of doubles",
+    doubles10 = "10 columns of doubles",
+    missing = "3 columns of doubles, 20% missing, dropped",
+    groups = "2 groups of 3 columns of doubles",
+    text = "3 columns of texts"
+  )
+  scenario_of <- c(doubles3 = "unpivot", doubles10 = "unpivot", missing = "unpivot_drop_missing", groups = "unpivot_groups", text = "unpivot")
+  reshape_of <- names(variants)[vapply(names(variants), function(n) any(reshapes$system == variants[[n]][[1L]] & reshapes$threads == variants[[n]][[2L]] & reshapes$rows == RR), NA)]
+  reshape_table <- function(metric = "time") {
+    do.call(rbind, lapply(forms, function(k) {
+      cells <- vapply(reshape_of, function(n) {
+        v <- m(scenario_of[[k]], variants[[n]][[1L]], variants[[n]][[2L]], metric = metric, kind = "reshape", rows = RR, columns = 0L, key = k)
+        if (metric == "time") shown(v) else mib(v)
+      }, "")
+      data.frame(Columns = form_text[[k]], t(cells), check.names = FALSE)
+    }))
+  }
+  cat("## Reshape\n\n")
+  cat(
+    "The long form of a table `x` of ", rows_text(RR), " rows (patients: an integer `id`, a text `site` of 100 values, and a factor `sex`), of `bench/tables/reshape.R`: the stacked columns into one value column beside a names column, with `id`, `site`, and `sex` repeated, by R8's `r8unpivot()`, data.table's `melt()`, tidyr's `pivot_longer()`, collapse's `pivot(how = \"longer\")`, and DuckDB's `UNPIVOT`. The stacked columns are 3 or 10 columns of doubles; 3 columns of doubles with 20% of their cells missing, whose rows of a missing cell the call drops; two groups of 3 columns of doubles, the blood pressures `sbp_1` to `sbp_3` and `dbp_1` to `dbp_3` of three visits, stacked into `sbp` and `dbp`, one row for each visit; or 3 columns of texts. collapse stacks one group of columns alone. R8, data.table, and collapse give the names column as a factor, tidyr and DuckDB as text. R8 and tidyr give the rows of one row of `x` together, and data.table and collapse the rows of one stacked column together. @tbl-reshape gives the median times, and @tbl-reshape-memory the peak memory.\n\n",
+    sep = ""
+  )
+}
+```
+
+```{r}
+#| echo: false
+#| eval: !expr has_reshape
+#| label: tbl-reshape
+#| tbl-cap: "The long form of a table, by the stacked columns and system. Median times; lower is less time."
+knitr::kable(reshape_table(), align = paste0("l", strrep("r", length(reshape_of))))
+```
+
+```{r}
+#| echo: false
+#| eval: !expr has_reshape
+#| label: tbl-reshape-memory
+#| tbl-cap: "The long form of a table, by the stacked columns and system: the most resident memory of the process during the run beyond its resident memory at the run's start. Median of the runs; lower is less memory."
+knitr::kable(reshape_table("rss_peak"), align = paste0("l", strrep("r", length(reshape_of))))
+```
+
+```{r}
+#| echo: false
+#| results: asis
+if (has_reshape) {
+  small_unpivot <- function(system) {
+    shown(m("unpivot", system, "1", kind = "reshape", rows = 10, columns = 0L, key = "doubles3"), list(us, 1e6))
+  }
+  cat(
+    "The long form of a table of 10 rows, of 3 stacked columns, takes R8 ", small_unpivot("R8"),
+    " a call, data.table ", small_unpivot("data.table"),
+    ", tidyr ", small_unpivot("tidyr"),
+    ", and collapse ", small_unpivot("collapse"),
+    ".\n\n",
+    sep = ""
+  )
+  code_tabs(ids_of("reshape"))
   cat("\n\n")
 }
 ```
