@@ -114,9 +114,9 @@ r8_items_plan <- function(typed, items, f, stages, frame) .Call(wrap__r8_items_p
 #' @noRd
 r8_items_calls <- function(run) .Call(wrap__r8_items_calls, run)
 
-#' Ends the plan of a map over items with `status`: `check` from the call's
-#' start to its calls, or to now where they did not start; `call` from their
-#' start to now, `completed`, or, with the item from 1 whose call failed and
+#' Ends the plan of a map over items with `status`, at the time of the call:
+#' `check` from the map's start to its calls, or to the end where they did not
+#' start; `call` from their start to the end, `completed`, or, with the item from 1 whose call failed and
 #' its error's message, `failed`, or with the status of a map that ended
 #' otherwise; `assemble` of a map that completed; and the call's node with
 #' `status`. The record that the collector holds takes the plan. A run whose
