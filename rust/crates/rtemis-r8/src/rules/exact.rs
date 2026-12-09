@@ -60,6 +60,20 @@ impl ExactSum {
         }
     }
 
+    /// Adds the numbers of `other`.
+    pub fn merge(&mut self, other: &ExactSum) {
+        let mut other = other.clone();
+        other.carry();
+        self.carry();
+        // Each limb of the two in `0..2^32` but the last: their sum holds as
+        // one addition would.
+        for (a, b) in self.limbs.iter_mut().zip(&other.limbs) {
+            *a += b;
+        }
+        self.since = 1;
+        self.special += other.special;
+    }
+
     /// Moves what a limb holds beyond 32 bits to the next one, so that every
     /// limb but the last lies in `0..2^32`.
     fn carry(&mut self) {
@@ -156,6 +170,36 @@ mod tests {
     }
 
     #[test]
+    fn a_merge_of_parts_is_the_sum_of_their_numbers() {
+        let xs = [
+            1e16,
+            1.0,
+            -1e16,
+            1.0,
+            0.1,
+            2f64.powi(-60),
+            -3.5e300,
+            3.5e300,
+        ];
+        for at in 0..=xs.len() {
+            let (mut a, mut b) = (ExactSum::default(), ExactSum::default());
+            xs[..at].iter().for_each(|&x| a.add(x));
+            xs[at..].iter().for_each(|&x| b.add(x));
+            a.merge(&b);
+            assert_eq!(a.value().to_bits(), sum(&xs).to_bits(), "at {at}");
+            // A merged sum adds more numbers as one does.
+            a.add(1.0);
+            assert_eq!(a.value(), sum(&xs) + 1.0);
+        }
+        let mut inf = ExactSum::default();
+        inf.add(f64::INFINITY);
+        let mut one = ExactSum::default();
+        one.add(1.0);
+        one.merge(&inf);
+        assert_eq!(one.value(), f64::INFINITY);
+    }
+
+    #[test]
     fn the_order_of_the_numbers_does_not_matter() {
         let mut x = 0x9e37_79b9_7f4a_7c15u64;
         let mut xs = Vec::new();
@@ -189,7 +233,6 @@ pub(crate) struct PairSum {
     hi: f64,
     lo: f64,
     err: f64,
-    n: u64,
 }
 
 /// `a + b` and its exact error (Knuth's TwoSum).
@@ -209,7 +252,17 @@ impl PairSum {
         self.hi = s;
         self.lo = l;
         self.err += e2.abs();
-        self.n += 1;
+    }
+
+    /// The sum of whole numbers `s`, exactly: `s` rounded and what the
+    /// rounding leaves out, which is exact in a double where `|s| < 2^63`.
+    pub fn of_integer(s: i64) -> PairSum {
+        let hi = s as f64;
+        PairSum {
+            hi,
+            lo: (i128::from(s) - hi as i128) as f64,
+            err: 0.0,
+        }
     }
 
     /// Adds the numbers of `other`, of which the exact sum is the same in either
@@ -221,12 +274,6 @@ impl PairSum {
         self.hi = h;
         self.lo = l;
         self.err += other.err + e2.abs() + e3.abs();
-        self.n += other.n;
-    }
-
-    /// The numbers added.
-    pub fn count(&self) -> u64 {
-        self.n
     }
 
     /// The exact sum, rounded once, ties to even; `None` where the bound does
@@ -245,8 +292,8 @@ impl PairSum {
             return Some(r);
         }
         // The exact sum is `r + t + d`, with `|d|` at most `err` (and `err`
-        // rounded at most by a relative `n u`, which the factor of 2
-        // covers); it rounds to `r` where it lies strictly between the
+        // rounded at most by a relative `n u`, for `n` numbers added, which
+        // the factor of 2 covers); it rounds to `r` where it lies strictly between the
         // midpoints of `r` and its neighbors, whose gaps differ at a power of
         // 2.
         // At the largest finite magnitude a neighbor is infinite, and the
@@ -259,6 +306,60 @@ impl PairSum {
         let up = (above - r) / 2.0 - t;
         let down = (r - below) / 2.0 + t;
         (up > 2.0 * bound && down > 2.0 * bound).then_some(r)
+    }
+}
+
+/// The [`PairSum`]s of `W` columns, each part an array of the columns, so
+/// that the additions of one row to the columns run side by side.
+#[derive(Clone, Copy)]
+pub(crate) struct PairSums<const W: usize> {
+    hi: [f64; W],
+    lo: [f64; W],
+    err: [f64; W],
+}
+
+impl<const W: usize> Default for PairSums<W> {
+    fn default() -> Self {
+        PairSums {
+            hi: [0.0; W],
+            lo: [0.0; W],
+            err: [0.0; W],
+        }
+    }
+}
+
+impl<const W: usize> PairSums<W> {
+    /// Adds `x[c]` to column `c`, as [`PairSum::add`] does.
+    #[inline(always)]
+    pub fn add(&mut self, x: [f64; W]) {
+        for c in 0..W {
+            let (s, e) = two_sum(self.hi[c], x[c]);
+            let (l, e2) = two_sum(self.lo[c], e);
+            self.hi[c] = s;
+            self.lo[c] = l;
+            self.err[c] += e2.abs();
+        }
+    }
+
+    /// Adds the numbers of `other`, column by column, as [`PairSum::merge`]
+    /// does.
+    pub fn merge(&mut self, other: &PairSums<W>) {
+        for c in 0..W {
+            let mut s = self.column(c);
+            s.merge(&other.column(c));
+            self.hi[c] = s.hi;
+            self.lo[c] = s.lo;
+            self.err[c] = s.err;
+        }
+    }
+
+    /// The sum of column `c`.
+    pub fn column(&self, c: usize) -> PairSum {
+        PairSum {
+            hi: self.hi[c],
+            lo: self.lo[c],
+            err: self.err[c],
+        }
     }
 }
 
@@ -332,6 +433,47 @@ mod pair_tests {
     }
 
     #[test]
+    fn the_pair_of_a_whole_number_is_exact() {
+        let big = i64::MAX - ((1 << 31) - 1);
+        for s in [
+            0,
+            1,
+            -1,
+            (1 << 53) + 1,
+            -(1 << 53) - 3,
+            big,
+            -big,
+            123_456_789_012_345,
+        ] {
+            let p = PairSum::of_integer(s);
+            assert_eq!(p.hi as i128 + p.lo as i128, i128::from(s), "{s}");
+            assert_eq!(p.err, 0.0);
+            assert_eq!(p.value(), Some(s as f64), "{s}");
+        }
+    }
+
+    #[test]
+    fn the_pairs_of_columns_are_the_pairs_of_each_column() {
+        let mut r = Random(0x0123_4567_89ab_cdef);
+        let mut together = super::PairSums::<3>::default();
+        let mut alone = [PairSum::default(); 3];
+        for _ in 0..500 {
+            let x = [r.number(), r.number() * 1e10, -r.number()];
+            together.add(x);
+            for (a, v) in alone.iter_mut().zip(x) {
+                a.add(v);
+            }
+        }
+        for (c, b) in alone.iter().enumerate() {
+            let a = together.column(c);
+            assert_eq!(
+                (a.hi.to_bits(), a.lo.to_bits(), a.err.to_bits()),
+                (b.hi.to_bits(), b.lo.to_bits(), b.err.to_bits())
+            );
+        }
+    }
+
+    #[test]
     fn a_pair_sum_does_not_decide_what_overflows() {
         let mut b = PairSum::default();
         b.add(f64::MAX);
@@ -363,7 +505,6 @@ mod pair_tests {
                 if let Some(v) = a.value() {
                     assert_eq!(v.to_bits(), want, "{xs:?} at {at}");
                 }
-                assert_eq!(a.count(), n as u64);
             }
         }
         // A tie of halves of the last place rounds to even.

@@ -1028,6 +1028,61 @@ test_that("sums over many groups do not depend on the order of the rows", {
   expect_equal(a$s, as.vector(tapply(x$v, x$k, sum)))
 })
 
+test_that("the sums and means of several columns are those of each column alone", {
+  # A map or a summary adds 4 columns of one kind in one pass over the rows;
+  # each column's sum is its exact sum, rounded once, as the column's alone.
+  set.seed(1462)
+  n <- 20000L
+  x <- Raven(
+    k = sample.int(300L, n, TRUE),
+    v1 = rnorm(n) * 10^sample(-6:6, n, TRUE),
+    v2 = replace(rnorm(n), c(5L, 70L), NA),
+    v3 = replace(rnorm(n) * 1e8, 9L, NaN),
+    v4 = runif(n),
+    v5 = rnorm(n) * 1e-3,
+    i1 = sample(c(-1000:1000, NA), n, TRUE),
+    i2 = sample.int(.Machine$integer.max, n, TRUE)
+  )
+  maps <- list(
+    m = function(x) r8map(x, calc(mean(each())), by = "k"),
+    mr = function(x) r8map(x, calc(mean(each(), na.rm = TRUE)), by = "k"),
+    s = function(x) r8map(x, calc(sum(each())), by = "k"),
+    sr = function(x) r8map(x, calc(sum(each(), na.rm = TRUE)), by = "k")
+  )
+  for (f in maps) {
+    all <- f(x)
+    for (col in setdiff(names(x), "k")) {
+      expect_identical(all[[col]], f(r8select(x, c("k", col)))[[col]])
+    }
+  }
+  # A column used twice, and the sum of an expression of it.
+  a <- r8summarize(
+    x,
+    list(
+      m = calc(mean(v1)),
+      s = calc(sum(v1)),
+      e = calc(sum(v1 + 0)),
+      sr = calc(sum(v2, na.rm = TRUE)),
+      er = calc(sum(v2 + 0, na.rm = TRUE)),
+      i = calc(sum(i2))
+    ),
+    by = "k"
+  )
+  expect_identical(a$s, a$e)
+  expect_identical(a$sr, a$er)
+  expect_identical(a$m, r8map(r8select(x, c("k", "v1")), calc(mean(each())), by = "k")$v1)
+  # Whole numbers below 2^53 sum exactly in R too.
+  expect_identical(a$i, as.vector(tapply(as.numeric(x$i2), x$k, sum)))
+  # A sum that cancels is exact in each column of a pass.
+  y <- Raven(
+    k = rep(1:2, each = 4L),
+    a = c(1e16, 1, -1e16, 1, 1, 1, 1e16, -1e16),
+    b = c(1, 1, 1e16, -1e16, 1e16, 1, -1e16, 1)
+  )
+  expect_identical(r8map(y, calc(sum(each())), by = "k")$a, c(2, 2))
+  expect_identical(r8map(y, calc(mean(each())), by = "k")$b, c(0.5, 0.5))
+})
+
 test_that("a summary of a group is the summary of the table filtered to it", {
   x <- vitals()
   sums <- list(

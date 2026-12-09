@@ -33,6 +33,7 @@ use super::eval::{
 };
 use super::exact::{ExactSum, PairSum};
 use super::parallel::{self, Cells, Part};
+use super::sums::SumBatch;
 use super::{Shown, TypeLookup};
 use crate::access::{Access, Factor, Json, Read, Table, is_na_real};
 use crate::emit::number_text;
@@ -45,6 +46,10 @@ use crate::table::keys::NAN_KEY;
 
 /// The rows of a block.
 const BLOCK: usize = 1024;
+
+/// The exact sums of the ranges of an exact pass, 568 bytes each, at most:
+/// the ranges are fewer where the groups that the pass sums are many.
+const EXACT_STATES: usize = 1 << 16;
 
 /// The states of a cell without a value: missing, and the errors.
 pub(super) const MISSING: u8 = 1;
@@ -1241,6 +1246,7 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
             groups,
             threads,
             &calc::NoFunctions,
+            None,
             &mut |_, _, _| {},
         )
         .map_err(|f| match f {
@@ -1251,9 +1257,11 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
     }
 
     /// [`Eval::new`], whose expressions call typed functions through
-    /// `functions`, giving `done` the place `at` of each aggregate and call
+    /// `functions`, and take the sums and means of a column that `batch`
+    /// holds from it, giving `done` the place `at` of each aggregate and call
     /// among the rule's, the time it started, and whether it gave a
     /// value, as each ends.
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn with_functions(
         of: &Rows,
         cells: &dyn Fn(&str) -> A,
@@ -1261,6 +1269,7 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
         groups: Option<Arc<Groups>>,
         threads: usize,
         functions: &dyn Functions,
+        batch: Option<&SumBatch<'a>>,
         done: &mut dyn FnMut(usize, std::time::Instant, bool),
     ) -> Result<Self, Failed> {
         let columns = of
@@ -1289,7 +1298,16 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
             let started = std::time::Instant::now();
             let v = match f {
                 Found::Aggregate(op, operands, skip) => {
-                    eval.aggregate(op, operands, skip).map_err(Failed::Table)
+                    let batched = match (batch, op, operands) {
+                        (Some(b), Op::Sum | Op::Mean, [Expr::Cell(k)]) => {
+                            b.take(&of.cells[*k].name, skip)
+                        }
+                        _ => None,
+                    };
+                    match batched {
+                        Some((part, x)) => Ok(eval.finish_column(op, &part, x)),
+                        None => eval.aggregate(op, operands, skip).map_err(Failed::Table),
+                    }
                 }
                 Found::Call(function, args, kind) => {
                     eval.call(function, args, kind, &of.cells, functions)
@@ -1681,8 +1699,13 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
             && let Some(x) = self.array(*k)
         {
             let ids = groups.as_ref().map(|g| &g.ids[..]);
-            let part = parallel::column_states(op, x, ids, g, self.rows, skip, self.threads);
-            return Ok(self.finish_column(op, part, x));
+            let part = if matches!(op, Op::Sum | Op::Mean) {
+                let mut parts = parallel::sum_states(&[x], ids, g, self.rows, skip, self.threads);
+                parts.remove(0)
+            } else {
+                parallel::column_states(op, x, ids, g, self.rows, skip, self.threads)
+            };
+            return Ok(self.finish_column(op, &part, x));
         }
         // The same column, for an aggregate of the gathered cells of each
         // group: the cells read from the array on the group's thread.
@@ -2193,6 +2216,16 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
         }
     }
 
+    /// The numbers of the column `c`, whose handle is `a`, where the host
+    /// holds them as one array of `rows` rows, as [`Eval::array`] gives them.
+    pub(super) fn array_of(c: &Cell, a: A, rows: usize) -> Option<Cells<'a>> {
+        match Self::column(c, a) {
+            Column::Double(_, Some(x)) if x.len() >= rows => Some(Cells::Doubles(x)),
+            Column::Integer(_, Some(x)) if x.len() >= rows => Some(Cells::Integers(x)),
+            _ => None,
+        }
+    }
+
     /// The numbers of the column `k`, where the host holds them as one array of
     /// the table's rows.
     pub(super) fn array(&self, k: usize) -> Option<Cells<'a>> {
@@ -2255,13 +2288,11 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
 
     /// The values of an aggregate of a column from its states: a sum that the
     /// bound of its pair does not decide is summed exactly, in a pass of its
-    /// own.
-    fn finish_column(&self, op: Op, part: Part, x: Cells<'a>) -> Aggregated {
-        let g = part.count.len();
-        let mut states: Vec<u8> = part
-            .missing
-            .iter()
-            .map(|&m| u8::from(m) * MISSING)
+    /// own ([`Eval::exact_sums`]).
+    pub(super) fn finish_column(&self, op: Op, part: &Part, x: Cells<'a>) -> Aggregated {
+        let g = part.groups();
+        let mut states: Vec<u8> = (0..g)
+            .map(|k| u8::from(part.missing(k)) * MISSING)
             .collect();
         let mut values = vec![NA_NUMBER; g];
         match op {
@@ -2269,7 +2300,7 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
                 let mut exact: Vec<u32> = vec![u32::MAX; g];
                 let mut again: Vec<ExactSum> = Vec::new();
                 for k in (0..g).filter(|&k| states[k] == 0) {
-                    match part.sums[k].value() {
+                    match part.sum(k).value() {
                         Some(v) => values[k] = v,
                         None => {
                             exact[k] = again.len() as u32;
@@ -2278,14 +2309,7 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
                     }
                 }
                 if !again.is_empty() {
-                    let ids = self.groups.as_ref().map(|g| &g.ids[..]);
-                    for r in 0..self.rows {
-                        let k = ids.map_or(0, |ids| ids[r] as usize);
-                        let v = x.at(r);
-                        if exact[k] != u32::MAX && !v.is_nan() {
-                            again[exact[k] as usize].add(v);
-                        }
-                    }
+                    let again = self.exact_sums(&exact, again.len(), x);
                     for k in 0..g {
                         if exact[k] != u32::MAX {
                             values[k] = again[exact[k] as usize].value();
@@ -2294,17 +2318,18 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
                 }
                 if op == Op::Mean {
                     for k in 0..g {
-                        if part.count[k] == 0 && states[k] == 0 && !part.nan[k] {
+                        let n = part.count(k, self.group_size(k));
+                        if n == 0 && states[k] == 0 && !part.nan(k) {
                             states[k] = MISSING;
                         }
-                        values[k] /= part.count[k] as f64;
+                        values[k] /= n as f64;
                     }
                 }
             }
             _ => {
                 for k in 0..g {
                     let v = part.extreme(k);
-                    if v.is_none() && states[k] == 0 && !part.nan[k] {
+                    if v.is_none() && states[k] == 0 && !part.nan(k) {
                         states[k] = MISSING;
                     }
                     values[k] = v.unwrap_or(NA_NUMBER);
@@ -2317,7 +2342,7 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
         for k in 0..g {
             if states[k] != 0 {
                 values[k] = NA_NUMBER;
-            } else if part.nan[k] || values[k].is_nan() {
+            } else if part.nan(k) || values[k].is_nan() {
                 values[k] = f64::NAN;
             }
         }
@@ -2325,6 +2350,51 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
             values: Values::Numbers(values),
             states,
         }
+    }
+
+    /// The rows of group `k`, or of the table without groups.
+    fn group_size(&self, k: usize) -> usize {
+        self.groups
+            .as_ref()
+            .map_or(self.rows, |g| g.sizes[k] as usize)
+    }
+
+    /// The exact sums of the cells of `x` with a value in the `n` groups that
+    /// `exact` numbers from 0 (the others `u32::MAX`), over ranges of the rows
+    /// on up to `threads_for()` threads, as many as hold [`EXACT_STATES`]
+    /// sums, whose sums merge.
+    fn exact_sums(&self, exact: &[u32], n: usize, x: Cells<'a>) -> Vec<ExactSum> {
+        let ids = self.groups.as_ref().map(|g| &g.ids[..]);
+        let threads = parallel::threads_for(self.rows, self.threads).min((EXACT_STATES / n).max(1));
+        let ranges = parallel::over_ranges(self.rows, threads, |lo, hi, cancel| {
+            let mut sums = vec![ExactSum::default(); n];
+            let mut add = |r: usize, v: f64| {
+                let k = ids.map_or(0, |ids| ids[r] as usize);
+                if exact[k] != u32::MAX && !v.is_nan() {
+                    sums[exact[k] as usize].add(v);
+                }
+            };
+            for at in (lo..hi).step_by(BLOCK) {
+                if cancel.load(std::sync::atomic::Ordering::Relaxed) {
+                    break;
+                }
+                crate::progress::tick_block();
+                let end = (at + BLOCK).min(hi);
+                match x {
+                    Cells::Doubles(v) => (at..end).for_each(|r| add(r, v[r])),
+                    Cells::Integers(_) => (at..end).for_each(|r| add(r, x.at(r))),
+                }
+            }
+            sums
+        });
+        let mut ranges = ranges.into_iter();
+        let mut out = ranges.next().expect("one range at least");
+        for r in ranges {
+            for (a, b) in out.iter_mut().zip(&r) {
+                a.merge(b);
+            }
+        }
+        out
     }
 
     /// Calls `f` with the group and the number of each row of `e` that has
@@ -3112,6 +3182,25 @@ fn gathered_of(op: Op, p: f64, cells: &mut [f64]) -> f64 {
         Op::Quantile => quantile7(cells, p),
         _ => median(cells),
     }
+}
+
+/// The sums and means of `of` over one column, each as the column's place
+/// among `of.cells` and `skip`, in the order in which [`Eval::with_functions`]
+/// evaluates them.
+pub(super) fn sum_columns(of: &Rows) -> Vec<(usize, bool)> {
+    let mut found: Vec<(usize, Found<'_>)> = Vec::with_capacity(of.aggregates);
+    aggregates(&of.invariant, &mut found);
+    if let Some(w) = &of.when {
+        aggregates(w, &mut found);
+    }
+    found.sort_by_key(|(at, _)| *at);
+    found
+        .into_iter()
+        .filter_map(|(_, f)| match f {
+            Found::Aggregate(Op::Sum | Op::Mean, [Expr::Cell(k)], skip) => Some((*k, skip)),
+            _ => None,
+        })
+        .collect()
 }
 
 /// The aggregates and calls of `e`, with their places.

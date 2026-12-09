@@ -26,6 +26,7 @@ pub use super::each::{
 use super::eval::Scalar;
 use super::kernel::Kernel;
 use super::rows::{Block, Eval, Failed, Groups, Held, MISSING, NA_NUMBER, Placed, RowError};
+use super::sums::SumBatch;
 use super::{Ty, TypeLookup};
 use crate::access::{Access, is_na_real};
 use crate::ir::{ColumnDef, FieldType, Logic, TableDef};
@@ -1617,6 +1618,15 @@ pub fn compute_grouped_into<'a, A: Access<'a>>(
                 tm.stamp(tm.index.compile, grouped, done_compiling);
                 timer = Some(tm);
             }
+            // The sums and means of one column of every expression, whose
+            // kernel adds several columns in one pass over the rows.
+            let batch = SumBatch::new(
+                compiled_exprs.iter().map(|(calc, _)| &calc.rows),
+                |c| Eval::array_of(c, held.cells(&c.name), rows),
+                groups.clone(),
+                rows,
+                threads,
+            );
             let mut columns = Vec::with_capacity(exprs.len());
             for (at, (calc, work)) in compiled_exprs.iter().enumerate() {
                 let unit = match &calc.ty {
@@ -1654,6 +1664,7 @@ pub fn compute_grouped_into<'a, A: Access<'a>>(
                         groups.clone(),
                         threads,
                         functions,
+                        Some(&batch),
                         &mut done,
                     )
                 };

@@ -38,6 +38,7 @@ mod kernel;
 pub mod key_cells;
 pub mod parallel;
 mod rows;
+mod sums;
 pub mod text;
 mod ty;
 mod zones;
