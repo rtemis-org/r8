@@ -482,6 +482,21 @@ test_that("an aggregate calls a typed function for each cell, and its failure na
   ))
   expect_identical(w$a, c(3, 0))
   expect_identical(w$b, c(0, -1))
+  # The plan names the typed function, whose body in R makes the engine
+  # "rust+r", and identifies it.
+  p <- r8explain(r8pivot(
+    x,
+    "k",
+    by = "id",
+    aggregates = list(s = calc(spread(v))),
+    fill = -1
+  ))
+  expect_identical(p$engine, "rust+r")
+  called <- p$nodes[[1L]]$meta$functions[[1L]]
+  # Inside R8's namespace, the test's function is declared in `R8`.
+  expect_identical(called$name, attr(spread, "r8_function"))
+  expect_identical(called$language, "r")
+  expect_true(!is.null(called$package) || !is.null(called$body_hash))
   # Without `fill`, the cell takes the call over no rows, here an error.
   e <- expect_error(
     ran_in_r(r8pivot(
@@ -735,6 +750,7 @@ test_that("the dry run of a pivot describes its result without writing a cell", 
 })
 
 test_that("the plan of a pivot states its stages, and aggregates add aggregate", {
+  expect_identical(attr(r8pivot, "r8_body"), "rust")
   p <- r8explain(r8pivot(
     labs(),
     "test",

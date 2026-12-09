@@ -176,10 +176,39 @@ test_that("r8dry_run() of a summary and a map leaves the rows it cannot know, an
 test_that("r8dry_run() takes a call of a table function", {
   r <- Raven(a = 1)
   e <- refuses(r8dry_run(mean(1)), "dry_run_call")
-  expect_match(conditionMessage(e), "r8join(), or r8unpivot()", fixed = TRUE)
+  expect_match(conditionMessage(e), "r8unpivot(), or r8pivot()", fixed = TRUE)
   refuses(r8dry_run(r), "dry_run_call")
   refuses(r8dry_run(r8rename(list(a = 1), "a", "b")), "not_r8_table")
   # An argument that is a table function's call runs; the outer call is dry run.
   p <- r8dry_run(r8rename(r8set(r, list(b = 2)), "b", "c"))
   expect_identical(changed(p)$change, c("kept", "renamed"))
+})
+
+test_that("r8dry_run() runs the call's companion in place of its function, and the function in an argument", {
+  r <- Raven(a = 1, b = 2, c = 3)
+  # A call of `R8::name` runs as a call of `name`.
+  expect_identical(
+    changed(r8dry_run(R8::r8select(r, "b")))$change,
+    c("dropped", "kept", "dropped")
+  )
+  # The generic's own call in an argument runs; the outer call is dry run.
+  p <- r8dry_run(r8select(r8select(r, c("a", "b")), "b"))
+  expect_identical(p$rows, 1L)
+  expect_identical(changed(p)$change, c("dropped", "kept"))
+  # The generic checks the arguments as its call does.
+  refuses(r8dry_run(r8drop(r, "z")), "unknown_column")
+  # A map over a list changes no table.
+  op <- options(r8.namespace = "dryrun")
+  on.exit(options(op))
+  half <- new_function(
+    "half",
+    function(v = arg(type_double())) v / 2,
+    return_type = type_double()
+  )
+  refuses(r8dry_run(r8map(list(1, 2), half)), "not_r8_table")
+  # A method without the companion refuses the call.
+  refuses(method_companion(function(x) x, "dry_run"), "dry_run_call")
+  # The functions run as they do outside a dry run.
+  expect_identical(names(r8select(r, "a")), "a")
+  expect_identical(r8map(list(1, 2), half), c(0.5, 1))
 })

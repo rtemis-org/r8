@@ -30,7 +30,6 @@ pub(crate) const FILTER: crate::exports::Own = crate::exports::Own {
     body: filter_body,
     dry_run: Some(filter_dry_run),
     explain: None,
-    companions: true,
     generic: None,
 };
 
@@ -100,7 +99,7 @@ impl Call {
         &self,
         f: impl FnOnce() -> Result<std::result::Result<Robj, Robj>>,
     ) -> Result<std::result::Result<Robj, Robj>> {
-        with_threads(self.threads, || crate::interrupt::interruptible(self.x, f))
+        crate::interrupt::interruptible(self.x, || with_threads(self.threads, f))
     }
 
     /// The 0-based positions of the rows where the rule is true, or the

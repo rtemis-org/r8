@@ -1,14 +1,17 @@
-//! The pivot of a table value, `r8pivot()`: the core checks the call, groups
-//! the rows by the id columns and by the names column, places each row in its
-//! cell, decides the result's columns, type, metadata, and rules, and computes
-//! the aggregates over the rows of each cell
-//! (`rtemis_r8::table::reshape::pivot`); this module reads the call, gathers
-//! the cells of each new column at the positions of its name, with `fill` or
-//! the aggregate of no rows at a cell that no row gives, and makes the value.
-//! The dry run of a pivot, `r8dry_run(r8pivot(...))`, converts the core's
-//! description of the result, and its plan, `r8explain(r8pivot(...))`, the
-//! core's plan. While `r8bench()` collects plans, a pivot runs the core traced
-//! and records its plan with the times of its stages (`crate::bench`).
+//! The pivot of a table value, `r8pivot()`, a function of R8 whose body is in
+//! Rust ([`PIVOT`]): the routine `native` checks the arguments against the
+//! declaration and calls the body, and the function's companions call the
+//! bodies of its dry run and its plan; the three bodies read the call alike
+//! (`read_call()`). The core checks the call, groups the rows by the id
+//! columns and by the names column, places each row in its cell, decides the
+//! result's columns, type, metadata, and rules, and computes the aggregates
+//! over the rows of each cell (`rtemis_r8::table::reshape::pivot`); this
+//! module gathers the cells of each new column at the positions of its name,
+//! with `fill` or the aggregate of no rows at a cell that no row gives, and
+//! makes the value. The dry run converts the core's description of the
+//! result, and the plan is the core's. While `r8bench()` collects plans, a
+//! pivot runs the core traced and records its plan with the times of its
+//! stages (`crate::bench`).
 //!
 //! spec: R8/reshape#the-wide-form, R8/reshape#aggregates,
 //! R8/reshape#the-dry-run, R8/reshape#the-plan
@@ -34,181 +37,206 @@ use rtemis_r8::table::reshape::pivot::{
 };
 
 use super::{
-    Absent, CallColumns, Held, RColumns, Take, calc_settled, computed_vector, gather_takes,
-    not_computed_refusal, not_held_refusal_of, raven, refusal, threads, value_of, with_members,
-    with_threads,
+    Absent, CalcEntries, CallColumns, Held, Mode, RColumns, Take, calc_settled, call_threads,
+    computed_vector, gather_takes, not_computed_refusal, not_held_refusal_of, raven, refusal,
+    threads, typed_functions, value_of, with_members, with_threads,
 };
 use crate::rview::{RView, element, inherits, is_null, sexptype, string_elt, strings, xlen};
 
-/// The pivot of the table value `x` that `call` states: one row for each
-/// group of the rows by the id columns, and one new column for each name, the
-/// value of the names column, and each value column or entry of aggregates.
-/// The result is a raven. The id columns that the call takes by default, the
-/// rules that the result leaves, and the new columns that store the optional
-/// form of their sources' types are noted for the call's messages
-/// (`pivot_by_default`, `rules_dropped`, `pivot_types`).
+/// The row of `r8pivot()` among R8's functions whose bodies are in Rust
+/// (`crate::exports::r8_register_own()`): its body, which the routine `native`
+/// calls with the checked arguments, and the bodies of its dry run and its
+/// plan, which its companions call through the routine `companion`.
+pub(crate) const PIVOT: crate::exports::Own = crate::exports::Own {
+    name: "R8::pivot",
+    params: &[
+        "x",
+        "names_from",
+        "values_from",
+        "aggregates",
+        "by",
+        "fill",
+        "separator",
+        "n_threads",
+        "verbosity",
+    ],
+    body: pivot_body,
+    dry_run: Some(pivot_dry_run),
+    explain: Some(pivot_explain),
+    generic: None,
+};
+
+/// The body of `r8pivot()`: one row for each group of the rows of the table
+/// value `x` by the id columns, and one new column for each name, the value
+/// of the names column, and each value column or entry of `aggregates`. The
+/// result is a raven. The id columns that the call takes by default, the
+/// rules that the result leaves, the new columns that store the optional form
+/// of their sources' types, and the changes and the calls of the typed
+/// functions that the aggregates call are noted for the call's messages
+/// (`pivot_by_default`, `rules_dropped`, `pivot_types`), which the routine
+/// `native` raises at the call's `verbosity`. A refusal is the slot's
+/// (`crate::exports::refuse()`); that of a failed computation of the
+/// aggregates holds `by`, the columns of a cell, for R8's `calc_refused()`.
 ///
-/// @param x A value of a table.
-/// @param call List: `names_from`, a string; `values_from`, the value columns
-///   or `NULL`; `exprs`, the expressions of the aggregates, as
-///   `r8_table_calc()` takes them, or `NULL`, with `names` and `types`, as its
-///   `run` holds them; `by`, the id columns or `NULL`; `fill`, the value of
-///   the cells that no row gives or `NULL`; `separator`, a string; and
-///   `threads`, an integer.
-/// @param functions,callers The typed functions that the aggregates call and
-///   their callers in R, as `r8_table_calc()` takes them.
-/// @return The value; an object of class `r8_refused`, with `keys`, the
-///   columns of a cell, where a typed function or an expression of the
-///   aggregates fails.
-/// @keywords internal
-/// @noRd
-#[extendr]
-fn r8_table_pivot(x: Robj, call: List, functions: Robj, callers: Robj) -> Result<Robj> {
-    let x = unsafe { x.get() };
-    let call: Robj = call.into();
-    // A call of R may jump, which the protection of a long walk carries past
-    // the frames of Rust.
-    let calls = !functions.is_null() && functions.len() > 0;
-    let long = crate::interrupt::long(x);
-    with_threads(threads_of(&call), || {
-        crate::interrupt::interruptible_if(calls || long, || {
-            // The typed functions' changes, over every cell, are the call's one
-            // message, kept when the call computes its columns.
+/// # Safety
+///
+/// R8's routine `native` calls it with the checked arguments of the call, in
+/// the order of `PIVOT.params`.
+unsafe extern "C" fn pivot_body(
+    _inputs: *const rtemis_r8::abi::CallInputs,
+    argv: *const rtemis_r8::abi::Sexp,
+    n: usize,
+    result: *mut rtemis_r8::abi::Sexp,
+    err: *mut rtemis_r8::abi::Error,
+) -> rtemis_r8::abi::Status {
+    crate::exports::own_status(result, err, || {
+        let c = match read_call(argv, n)? {
+            Ok(c) => c,
+            Err(refused) => return Ok(Err(refused)),
+        };
+        let calls = !c.functions.is_null();
+        c.run(calls, |long| {
+            // The typed functions' changes, over every cell, are the call's
+            // one message, kept when the call computes its columns.
             let hold = crate::conversion::Hold::new();
-            let c = match read_call(x, &call)? {
-                Ok(c) => c,
-                Err(refused) => return Ok(refused),
-            };
+            let callers = crate::typed_calls::callers();
             let run = Run {
                 c: &c,
-                functions: &functions,
                 callers: &callers,
                 long,
             };
-            if let Some(start) = crate::bench::run_start() {
-                return traced_pivot(&run, start, hold);
-            }
-            let pivoted = match c.with_call(|p| {
-                rtemis_r8::table::reshape::pivot::pivot(
-                    RView::Whole(x),
-                    c.h.def(),
-                    p,
-                    c.fill.map(RView::Whole),
-                    &*c.h.docs,
-                )
-            }) {
-                Ok(p) => p,
-                Err(e) => return Ok(c.refused(e)),
+            let out = if let Some(start) = crate::bench::run_start() {
+                traced_pivot(&run, start)?
+            } else {
+                match c.with_call(|p| {
+                    rtemis_r8::table::reshape::pivot::pivot(
+                        RView::Whole(c.x),
+                        c.h.def(),
+                        p,
+                        c.fill.map(RView::Whole),
+                        &*c.h.docs,
+                    )
+                }) {
+                    Ok(p) => pivot_value(&run, p, None)?,
+                    Err(e) => return Ok(Err(c.refused(e))),
+                }
             };
-            let out = pivot_value(&run, pivoted, None);
-            if out
-                .as_ref()
-                .is_ok_and(|v| !inherits(unsafe { v.get() }, "r8_refused"))
-            {
-                hold.keep();
+            if inherits(unsafe { out.get() }, "r8_refused") {
+                return Ok(Err(out));
             }
-            out
+            hold.keep();
+            Ok(Ok(out))
         })
     })
 }
 
-/// The description of the result of the pivot of the table value `x`, for
-/// `r8dry_run(r8pivot(...))`: the core runs every check of the call, which
-/// reads the id columns and the names column, and writes no cell
-/// (`rtemis_r8::table::reshape::pivot::dry_run()`). The dry run notes no
-/// message.
+/// The dry-run body of `r8pivot()`, for `r8dry_run(r8pivot(...))`: the core
+/// runs every check of the call, which reads the id columns and the names
+/// column, and writes no cell (`rtemis_r8::table::reshape::pivot::dry_run()`).
+/// The dry run notes no message. The result is a list of `rows_after`, a
+/// double, and `pivot`, the description of the result (`description()`).
 ///
-/// @param x A value of a table.
-/// @param call List: As `r8_table_pivot()` takes it.
-/// @return List: `rows` and `rows_after`; `columns`, the columns of `x` then
-///   the new columns, as vectors `column`, `to`, `change`, `type`, and
-///   `type_to`; `names`; `cells` and `cells_absent`; `by_default`; and
-///   `rules`, as vectors `position`, `id`, and `kept`, in the order of the
-///   rules of `x`. Counts are doubles. Or an object of class `r8_refused`.
-/// @keywords internal
-/// @noRd
-#[extendr]
-fn r8_table_pivot_dry_run(x: Robj, call: List) -> Result<Robj> {
-    let x = unsafe { x.get() };
-    let call: Robj = call.into();
-    with_threads(threads_of(&call), || {
-        crate::interrupt::interruptible_if(crate::interrupt::long(x), || {
-            let c = match read_call(x, &call)? {
-                Ok(c) => c,
-                Err(refused) => return Ok(refused),
-            };
+/// # Safety
+///
+/// As [`pivot_body`].
+unsafe extern "C" fn pivot_dry_run(
+    _inputs: *const rtemis_r8::abi::CallInputs,
+    argv: *const rtemis_r8::abi::Sexp,
+    n: usize,
+    result: *mut rtemis_r8::abi::Sexp,
+    err: *mut rtemis_r8::abi::Error,
+) -> rtemis_r8::abi::Status {
+    crate::exports::own_status(result, err, || {
+        let c = match read_call(argv, n)? {
+            Ok(c) => c,
+            Err(refused) => return Ok(Err(refused)),
+        };
+        c.run(false, |_| {
             match c.with_call(|p| {
                 rtemis_r8::table::reshape::pivot::dry_run(
-                    RView::Whole(x),
+                    RView::Whole(c.x),
                     c.h.def(),
                     p,
                     c.fill.map(RView::Whole),
                     &*c.h.docs,
                 )
             }) {
-                Ok(d) => description(d),
-                Err(e) => Ok(c.refused(e)),
+                Ok(d) => {
+                    let rows_after = Robj::from(d.rows_after as f64);
+                    let out = List::from_names_and_values(
+                        ["rows_after", "pivot"],
+                        [rows_after, description(d)?],
+                    )?;
+                    Ok(Ok(out.into()))
+                }
+                Err(e) => Ok(Err(c.refused(e))),
             }
         })
     })
 }
 
-/// The plan of the pivot of the table value `x`, for
-/// `r8explain(r8pivot(...))`: the core runs every check of the call, which
-/// reads the id columns and the names column, and writes no cell
-/// (`rtemis_r8::table::reshape::pivot::explain()`). Every node is `pending`.
+/// The body of the plan of `r8pivot()`, for `r8explain(r8pivot(...))`: the
+/// core runs every check of the call, which reads the id columns and the
+/// names column, and writes no cell
+/// (`rtemis_r8::table::reshape::pivot::explain()`). The result is the plan, a
+/// list of `nodes`, each `pending`, with `functions`, the typed functions that
+/// the aggregates call, by qualified name, or `NULL`.
 ///
-/// @param x A value of a table.
-/// @param call List: As `r8_table_pivot()` takes it.
-/// @return A list of `nodes`, or an object of class `r8_refused`.
-/// @keywords internal
-/// @noRd
-#[extendr]
-fn r8_table_pivot_plan(x: Robj, call: List) -> Result<Robj> {
-    let x = unsafe { x.get() };
-    let call: Robj = call.into();
-    with_threads(threads_of(&call), || {
-        crate::interrupt::interruptible_if(crate::interrupt::long(x), || {
-            let c = match read_call(x, &call)? {
-                Ok(c) => c,
-                Err(refused) => return Ok(refused),
-            };
+/// # Safety
+///
+/// As [`pivot_body`].
+unsafe extern "C" fn pivot_explain(
+    _inputs: *const rtemis_r8::abi::CallInputs,
+    argv: *const rtemis_r8::abi::Sexp,
+    n: usize,
+    result: *mut rtemis_r8::abi::Sexp,
+    err: *mut rtemis_r8::abi::Error,
+) -> rtemis_r8::abi::Status {
+    crate::exports::own_status(result, err, || {
+        let c = match read_call(argv, n)? {
+            Ok(c) => c,
+            Err(refused) => return Ok(Err(refused)),
+        };
+        c.run(false, |_| {
             let info = PlanCall {
                 x: &c.h.q,
                 host: "r",
                 lookup: &*c.h.docs,
+                in_rust: &|f| crate::message::in_rust(&f.to_string()),
             };
             match c.with_call(|p| {
                 rtemis_r8::table::reshape::pivot::explain(
-                    RView::Whole(x),
+                    RView::Whole(c.x),
                     c.h.def(),
                     p,
                     c.fill.map(RView::Whole),
                     &info,
                 )
             }) {
-                Ok(p) => crate::irser::to_r(&p).map_err(|e| Error::Other(e.to_string())),
-                Err(e) => Ok(c.refused(e)),
+                Ok(p) => {
+                    let plan = crate::irser::to_r(&p).map_err(|e| Error::Other(e.to_string()))?;
+                    Ok(Ok(with_members(
+                        plan,
+                        &[("functions", c.functions.clone())],
+                    )))
+                }
+                Err(e) => Ok(Err(c.refused(e))),
             }
         })
     })
 }
 
-/// The threads of the call list `call`, its member `threads`, 1 where it
-/// holds none.
-fn threads_of(call: &Robj) -> i32 {
-    element(call, "threads").as_integer().unwrap_or(1)
-}
-
-/// A call of `r8pivot()`, read from the call list that R gives: the table
-/// value `x` and its table `h`, and the arguments, the aggregates compiled.
+/// A call of `r8pivot()`, read from its checked arguments: the table value
+/// `x` and its table `h`, the arguments, the aggregates compiled, the threads
+/// of the call, its `verbosity`, and the typed functions that the aggregates
+/// call, a list by qualified name, `NULL` for none.
 struct Call {
     x: SEXP,
     h: Held,
     names_from: String,
     values_from: Option<Vec<String>>,
     /// The columns of the aggregates: their names, expressions, and stated
-    /// types, each `each()` expanded (`CallColumns::of()`).
+    /// types, each `each()` expanded (`CallColumns::of_entries()`).
     aggregates: Option<CallColumns>,
     /// Whether the call gives both `values_from` and aggregates; the
     /// aggregates are then left uncompiled, and the core refuses the call.
@@ -217,9 +245,28 @@ struct Call {
     fill: Option<SEXP>,
     separator: String,
     max_columns: u64,
+    threads: i32,
+    verbosity: i32,
+    functions: Robj,
 }
 
 impl Call {
+    /// `f` on the call's threads, under its mode of messages, which the user's
+    /// interrupt and R's time limits end where the table is long or `calls`,
+    /// where the aggregates call typed functions, whose R code may jump. `f`
+    /// takes whether the table is long.
+    fn run(
+        &self,
+        calls: bool,
+        f: impl FnOnce(bool) -> Result<std::result::Result<Robj, Robj>>,
+    ) -> Result<std::result::Result<Robj, Robj>> {
+        let long = crate::interrupt::long(self.x);
+        crate::interrupt::interruptible_if(calls || long, || {
+            let _mode = Mode::of_call(self.verbosity, false, false);
+            with_threads(self.threads, || f(long))
+        })
+    }
+
     /// `f` of the call, as the core takes it, on the call's threads.
     fn with_call<R>(&self, f: impl FnOnce(&Pivot<'_>) -> R) -> R {
         fn refs(v: &Option<Vec<String>>) -> Option<Vec<&str>> {
@@ -269,10 +316,10 @@ impl Call {
 
     /// The columns of a cell, for the message of a failed computation: the id
     /// columns that the call states, then the names column.
-    fn keys(&self) -> Robj {
+    fn keys(&self) -> Vec<String> {
         let mut keys: Vec<String> = self.by.clone().unwrap_or_default();
         keys.push(self.names_from.clone());
-        keys.into()
+        keys
     }
 }
 
@@ -303,74 +350,110 @@ fn one_text(x: SEXP) -> String {
     string_elt(x, 0).map(|s| s.into_owned()).unwrap_or_default()
 }
 
-/// The call of `r8pivot()` of the table value `x` and the call list `call`
-/// (`r8_table_pivot()`), or its refusal: of a value that is not a table, of
-/// an entry of the aggregates (`CallColumns::of()`), or of a source of the
-/// setting `pivot_max_columns` whose value is not a count. The aggregates are
-/// compiled where the call gives no `values_from`; a call that gives both
-/// passes an empty list of aggregates, which the core refuses before any
-/// expression compiles.
-fn read_call(x: SEXP, call: &Robj) -> Result<std::result::Result<Call, Robj>> {
+/// The call of `r8pivot()` of the checked arguments `argv`, `n` of them in the
+/// order of `PIVOT.params`, or its refusal, in this order: of `aggregates`
+/// that is no list of `calc()` values (`super::summarize::read_aggregates()`),
+/// of the options of the threads (`super::call_threads()`), of a value that
+/// is not a table, of an entry of the aggregates
+/// (`CallColumns::of_entries()`), and of a source of the setting
+/// `pivot_max_columns` whose value is not a count. The aggregates are compiled
+/// where the call gives no `values_from`; a call that gives both passes an
+/// empty list of aggregates, which the core refuses before any expression
+/// compiles. An `each()` of the aggregates leaves out the names column and
+/// the id columns that the call states.
+fn read_call(
+    argv: *const rtemis_r8::abi::Sexp,
+    n: usize,
+) -> Result<std::result::Result<Call, Robj>> {
+    if n != PIVOT.params.len() {
+        return Err(Error::Other(format!(
+            "the body of `r8pivot()` takes {} arguments, and received {n}",
+            PIVOT.params.len()
+        )));
+    }
+    let arg = |k: usize| unsafe { *argv.add(k) as SEXP };
+    let x = arg(0);
+    let given = arg(3);
+    let entries = if is_null(given) {
+        None
+    } else {
+        match super::summarize::read_aggregates(given, "r8pivot")? {
+            Ok(e) => Some(e),
+            Err(refused) => return Ok(Err(refused)),
+        }
+    };
+    let threads = match call_threads(arg(7))? {
+        Ok(t) => t,
+        Err(refused) => return Ok(Err(refused)),
+    };
+    let verbosity = unsafe { INTEGER_ELT(arg(8), 0) };
+    let functions = match &entries {
+        Some((_, calcs)) => typed_functions(calcs.iter().copied())?,
+        None => ().into(),
+    };
     let h = match Held::from_value(x) {
         Ok(h) => h,
         Err(e) => return Ok(Err(not_held_refusal_of(e, "x", x))),
     };
-    let get = |name: &str| unsafe { element(call, name).get() };
-    let names_from = one_text(get("names_from"));
-    let values_from = names_arg(get("values_from"));
-    let by = names_arg(get("by"));
-    let exprs = get("exprs");
-    let aggregates = if values_from.is_none() && !is_null(exprs) {
-        // An `each()` of the aggregates leaves out the names column and the id
-        // columns that the call states.
-        let mut keys: Vec<&str> = vec![names_from.as_str()];
-        keys.extend(by.iter().flatten().map(String::as_str));
-        match CallColumns::of(x, &h, exprs, &keys, call) {
-            Ok(c) => Some(c),
-            Err(refused) => return Ok(Err(refused)),
+    let names_from = one_text(arg(1));
+    let values_from = names_arg(arg(2));
+    let by = names_arg(arg(4));
+    let aggregates = match (&values_from, &entries) {
+        (None, Some((tags, calcs))) => {
+            let mut keys: Vec<&str> = vec![names_from.as_str()];
+            keys.extend(by.iter().flatten().map(String::as_str));
+            let e =
+                CalcEntries::of_calcs(tags.iter().map(String::as_str).zip(calcs.iter().copied()));
+            match CallColumns::of_entries(x, &h, &e, &keys, false) {
+                Ok(c) => Some(c),
+                Err(refused) => return Ok(Err(refused)),
+            }
         }
-    } else {
-        None
+        _ => None,
     };
     let max_columns = match crate::settings::session_value("pivot_max_columns")? {
         Ok((v, _)) => v.as_integer().map_or(0, |n| u64::try_from(n).unwrap_or(0)),
         Err(refused) => return Ok(Err(refused)),
     };
-    let fill = get("fill");
+    let fill = arg(5);
     Ok(Ok(Call {
         x,
         h,
         names_from,
-        values_both: values_from.is_some() && !is_null(exprs),
+        values_both: values_from.is_some() && entries.is_some(),
         values_from,
         aggregates,
         by,
         fill: (!is_null(fill)).then_some(fill),
-        separator: one_text(get("separator")),
+        separator: one_text(arg(6)),
         max_columns,
+        threads,
+        verbosity,
+        functions,
     }))
 }
 
-/// A run of a pivot: its call, the typed functions that the aggregates call
-/// with their callers in R, and whether the table is long.
+/// A run of a pivot: its call, the callers in R of the typed functions that
+/// the aggregates call, and whether the table is long.
 struct Run<'a> {
     c: &'a Call,
-    functions: &'a Robj,
     callers: &'a Robj,
     long: bool,
 }
 
-/// [`r8_table_pivot`] of a call that `r8bench()` watches, which started at
-/// `start`, seconds on the clock: the core runs traced, and the record of the
-/// call takes the plan with the times of `check`, the core's stages,
-/// `aggregate`, and `gather`, or, for a refusal, the plan of the refusal
-/// (`crate::bench`).
-fn traced_pivot(run: &Run<'_>, start: f64, hold: crate::conversion::Hold) -> Result<Robj> {
+/// The pivot of the run `run` of a call that `r8bench()` watches, which
+/// started at `start`, seconds on the clock: the core runs traced, and the
+/// record of the call takes the plan with the times of `check`, the core's
+/// stages, `aggregate`, and `gather`, and the typed functions that the
+/// aggregates call, or, for a refusal, the plan of the refusal
+/// (`crate::bench`). The result is the value, or the refusal.
+fn traced_pivot(run: &Run<'_>, start: f64) -> Result<Robj> {
     let c = run.c;
     let info = PlanCall {
         x: &c.h.q,
         host: "r",
         lookup: &*c.h.docs,
+        in_rust: &|f| crate::message::in_rust(&f.to_string()),
     };
     let traced = c.with_call(|p| {
         rtemis_r8::table::reshape::pivot::traced(
@@ -396,13 +479,8 @@ fn traced_pivot(run: &Run<'_>, start: f64, hold: crate::conversion::Hold) -> Res
                 stamp(&mut plan, "aggregate", core_end, aggregated);
             }
             stamp(&mut plan, "gather", aggregated, gathered);
+            crate::bench::calls(c.functions.clone());
             crate::bench::ran(plan, gathered);
-            if value
-                .as_ref()
-                .is_ok_and(|v| !inherits(unsafe { v.get() }, "r8_refused"))
-            {
-                hold.keep();
-            }
             value
         }
         Err(e) => {
@@ -411,6 +489,7 @@ fn traced_pivot(run: &Run<'_>, start: f64, hold: crate::conversion::Hold) -> Res
             let mut plan = c.with_call(|call| failed_plan(call, "r", &traced.stamps, &headline));
             let end = stamp_core(&mut plan, &traced.stamps, before);
             finish(&mut plan, Status::Failed, end);
+            crate::bench::calls(c.functions.clone());
             crate::bench::refused(plan, end);
             Ok(refused)
         }
@@ -436,7 +515,8 @@ fn refused_headline(r: &Robj) -> String {
 /// of a factor whose `fill` holds a level outside the column's levels takes
 /// the level after them. `aggregated` marks the end of the aggregates for a
 /// traced run. The refusal of a failed computation of the aggregates holds
-/// `keys`, the columns of a cell. spec: R8/reshape#the-wide-form,
+/// `by`, the columns of a cell, for R8's `calc_refused()`; a jump of R, which
+/// continues once the frames return, gives `NULL`. spec: R8/reshape#the-wide-form,
 /// R8/reshape#aggregates
 fn pivot_value(run: &Run<'_>, p: Pivoted, aggregated: Option<&mut dyn FnMut()>) -> Result<Robj> {
     let c = run.c;
@@ -449,7 +529,7 @@ fn pivot_value(run: &Run<'_>, p: Pivoted, aggregated: Option<&mut dyn FnMut()>) 
     if c.aggregates.is_some() {
         match aggregate(run, &p)? {
             Ok((o, a)) => (over, absent_of) = (o, a),
-            Err(refused) => return Ok(with_members(refused, &[("keys", c.keys())])),
+            Err(refused) => return Ok(with_members(refused, &[("by", c.keys().into())])),
         }
     }
     if let Some(mark) = aggregated {
@@ -542,7 +622,7 @@ fn pivot_value(run: &Run<'_>, p: Pivoted, aggregated: Option<&mut dyn FnMut()>) 
 /// vector over the cells that rows give, and, where a cell that no row gives
 /// takes it, its vector of one element, the aggregate of no rows, in the
 /// storage of the first (`aggregate_of_no_rows()`). `Err` holds the refusal
-/// of a failed computation, as `r8_table_calc()` gives it.
+/// of a failed computation, as `calc_settled()` gives it.
 #[allow(clippy::type_complexity)]
 fn aggregate(
     run: &Run<'_>,
@@ -554,14 +634,14 @@ fn aggregate(
     let owned_names: Vec<String> = h.names.iter().map(|s| s.to_string()).collect();
     // The id columns that the call names and the names column name the cell
     // of the wide form of a failed aggregate.
-    let mut keys: Vec<String> = c.by.clone().unwrap_or_default();
-    keys.push(c.names_from.clone());
+    let keys = c.keys();
     let host = crate::typed_calls::RFunctions::new(
         &owned_names,
         h.columns,
         &h.docs,
-        run.functions,
+        &c.functions,
         run.callers,
+        None,
         names,
         c.x,
         &keys,
@@ -710,7 +790,11 @@ fn add_level(v: SEXP, level: &str) {
 }
 
 /// The description `d` of a pivot's result, for the dry run
-/// ([`r8_table_pivot_dry_run`]).
+/// ([`pivot_dry_run`]): a list of `rows` and `rows_after`; `columns`, the
+/// columns of `x` then the new columns, as vectors `column`, `to`, `change`,
+/// `type`, and `type_to`; `names`; `cells` and `cells_absent`; `by_default`;
+/// and `rules`, as vectors `position`, `id`, and `kept`, in the order of the
+/// rules of `x`. Counts are doubles.
 fn description(d: PivotChanges) -> Result<Robj> {
     let text = |x: Vec<Option<String>>| -> Robj {
         x.into_iter()
@@ -767,7 +851,4 @@ fn description(d: PivotChanges) -> Result<Robj> {
 
 extendr_module! {
     mod pivot;
-    fn r8_table_pivot;
-    fn r8_table_pivot_dry_run;
-    fn r8_table_pivot_plan;
 }

@@ -263,8 +263,23 @@ test_that("r8explain() refuses what it cannot explain, and raises the call's err
     class = "r8_error_args_of_table"
   )
   # After an error, a call runs.
-  expect_false(explaining())
   expect_s3_class(r8map(m, calc(median(each()))), "r8_table")
+  # A generic whose methods have no plan, and a method without the companion.
+  expect_error(
+    r8explain(r8select(m, "auc")),
+    class = "r8_error_explain_call"
+  )
+  expect_error(
+    method_companion(function(x) x, "explain"),
+    class = "r8_error_explain_call"
+  )
+  # A call of `R8::name` runs as a call of `name`.
+  plan <- r8explain(R8::r8map(m, spread, by = "combo"))
+  expect_identical(plan$nodes[[1L]]$kind, "R8::map")
+  expect_identical(
+    plan$nodes[[1L]]$meta$call,
+    "R8::r8map(m, spread, by = \"combo\")"
+  )
 })
 
 test_that("a function of no package is identified by its body", {

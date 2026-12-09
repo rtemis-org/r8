@@ -55,7 +55,6 @@ pub(crate) const JOIN: crate::exports::Own = crate::exports::Own {
     body: join_body,
     dry_run: Some(join_dry_run_body),
     explain: Some(join_explain_body),
-    companions: true,
     generic: None,
 };
 
@@ -263,8 +262,8 @@ fn r8_table_join(
 ) -> Result<Robj> {
     let (x, y) = unsafe { (x.get(), y.get()) };
     let long = crate::interrupt::long(x) || crate::interrupt::long(y);
-    with_threads(threads, || {
-        crate::interrupt::interruptible_if(long, || {
+    crate::interrupt::interruptible_if(long, || {
+        with_threads(threads, || {
             table_join(
                 x,
                 y,
@@ -307,8 +306,8 @@ fn r8_table_join_dry_run(
 ) -> Result<Robj> {
     let (x, y) = unsafe { (x.get(), y.get()) };
     let long = crate::interrupt::long(x) || crate::interrupt::long(y);
-    with_threads(threads, || {
-        crate::interrupt::interruptible_if(long, || {
+    crate::interrupt::interruptible_if(long, || {
+        with_threads(threads, || {
             let (hx, hy, args) = match read_call(
                 x,
                 y,
@@ -363,8 +362,8 @@ fn r8_table_join_plan(
 ) -> Result<Robj> {
     let (x, y) = unsafe { (x.get(), y.get()) };
     let long = crate::interrupt::long(x) || crate::interrupt::long(y);
-    with_threads(threads, || {
-        crate::interrupt::interruptible_if(long, || {
+    crate::interrupt::interruptible_if(long, || {
+        with_threads(threads, || {
             let (hx, hy, args) = match read_call(
                 x,
                 y,

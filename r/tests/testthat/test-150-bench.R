@@ -64,7 +64,9 @@ test_that("a benchmark records the resources of its expression", {
     "^r8bench\\(\\): [0-9.]+ m?s, CPU [0-9.]+ m?s \\([0-9.]+ of [0-9]+ threads?\\).*, in Rust and R$"
   )
   expect_identical(capture.output(print(b)), format(b))
-  expect_null(R8:::.r8_watch[["collecting"]])
+  # The collector stops with the benchmark and holds no plan.
+  expect_false(R8:::r8_bench_collect(FALSE))
+  expect_length(R8:::r8_bench_take(), 0L)
 })
 
 test_that("a run's plan is the plan that r8explain() gives, filled", {
@@ -239,8 +241,8 @@ test_that("r8bench() collects R's heap on request, and refuses a nested call", {
   )
   expect_error(r8bench(1, gc = NA), class = "r8_error_value_problems_argument")
   expect_error(r8bench(stop("boom")), "boom")
-  expect_null(R8:::.r8_watch[["collecting"]])
-  expect_null(R8:::.r8_watch[["plans"]])
+  expect_false(R8:::r8_bench_collect(FALSE))
+  expect_length(R8:::r8_bench_take(), 0L)
 })
 
 test_that("a progress hook with stages() takes the run's plan before end()", {
@@ -278,7 +280,8 @@ test_that("a progress hook with stages() takes the run's plan before end()", {
   expect_identical(seen, c("stages", "end completed"))
   expect_s3_class(got, "r8_plan")
   expect_identical(got$nodes[[1L]]$status, "completed")
-  expect_null(R8:::.r8_watch[["hooked"]])
+  # The plan that the hook takes leaves no record in the collector.
+  expect_length(R8:::r8_bench_take(), 0L)
   # A map that fails gives its plan before end(): the failed call holds the
   # group, its first row, the message, and the time it ran, and the stages
   # after it stay pending.
@@ -299,7 +302,7 @@ test_that("a progress hook with stages() takes the run's plan before end()", {
   expect_identical(call$meta$row, 191L)
   expect_identical(call$meta$message, "too high")
   expect_gte(call$t_end, call$t_start)
-  expect_null(R8:::.r8_watch[["pending"]])
+  expect_length(R8:::r8_bench_take(), 0L)
   # `stages` is a function.
   options(
     r8.progress = list(

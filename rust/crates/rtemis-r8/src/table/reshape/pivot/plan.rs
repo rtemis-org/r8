@@ -7,12 +7,14 @@
 //! with the result's columns, types, metadata, and rules; `aggregate`, with
 //! `aggregates` alone, the entries computed over the rows of each cell and,
 //! where a cell that no row gives takes it, over no rows; `gather`, the cells
-//! of the result's columns, in the host's
-//! binding; and `assemble`, the value, in the host. Each stage reads the one
-//! before. The facts of the data, the rows of `x` and of the result, the
-//! names, and the result's columns, are in the nodes' `meta`. The plan that
-//! [`super::explain()`] gives and the plan of a run of the same call and table
-//! ([`super::traced()`]) are equal but for their statuses and times.
+//! of the result's columns, in the host's binding; and `assemble`, the value,
+//! in the host. Each stage reads the one before. The facts of the data, the
+//! rows of `x` and of the result, the names, and the result's columns, are in
+//! the nodes' `meta`, with the typed functions that the aggregates call and
+//! the language of each body, which decide the call's engine; the plan hash
+//! covers their declarations. The plan that [`super::explain()`] gives and the
+//! plan of a run of the same call and table ([`super::traced()`]) are equal
+//! but for their statuses and times.
 //!
 //! A run records the end of each stage of the core, by its kind, through a
 //! [`crate::plan::trace::Clock`]: `check`, `group`, and `place`; the binding
@@ -25,10 +27,10 @@ use serde_json::json;
 use super::{Checked, Pivot};
 use crate::access::Access;
 use crate::canonical::{declaration_hash, text_hash};
-use crate::message::pluralize;
+use crate::message::{Body, Path, Place, pluralize};
 use crate::name::QualifiedName;
 use crate::plan::trace::{Stamps, fail_core};
-use crate::plan::{Builder, FORMAT, Meta, Plan};
+use crate::plan::{Builder, FORMAT, FunctionMeta, Meta, Plan, language, typed_function_hash};
 use crate::rules::TypeLookup;
 use crate::rules::parallel::threads_for;
 
@@ -42,6 +44,9 @@ pub struct PlanCall<'a> {
     /// The declarations of the table's type and of the aggregates, for the
     /// plan hash and the checks.
     pub lookup: &'a dyn TypeLookup,
+    /// Whether a package registered the body of a typed function in compiled
+    /// code.
+    pub in_rust: &'a dyn Fn(&QualifiedName) -> bool,
 }
 
 /// The facts of the data of a pivot that its plan states: the rows of `x` and
@@ -76,9 +81,31 @@ fn values(call: &Pivot<'_>) -> Vec<String> {
     }
 }
 
+/// The typed functions that the aggregates of `call` call, each once, in the
+/// order of the entries.
+fn functions(call: &Pivot<'_>) -> Vec<QualifiedName> {
+    let mut out: Vec<QualifiedName> = Vec::new();
+    for e in call.aggregates.unwrap_or_default() {
+        for f in crate::rules::calls(e.expr) {
+            if !out.contains(&f) {
+                out.push(f);
+            }
+        }
+    }
+    out
+}
+
 /// The plan of the pivot `call` that the core checked, with the facts
 /// `facts`, every node `pending`.
 pub(super) fn plan_of(facts: &Facts, call: &Pivot<'_>, info: &PlanCall<'_>) -> Plan {
+    let functions = functions(call);
+    let bodies: Vec<Body> = functions
+        .iter()
+        .map(|f| Body {
+            function: f.to_string(),
+            in_rust: (info.in_rust)(f),
+        })
+        .collect();
     let hash = text_hash(&json!({
         "format": FORMAT,
         "function": "R8::pivot",
@@ -91,23 +118,34 @@ pub(super) fn plan_of(facts: &Facts, call: &Pivot<'_>, info: &PlanCall<'_>) -> P
             .collect::<Vec<_>>()),
         "by": call.by,
         "separator": call.separator,
+        "functions": functions
+            .iter()
+            .map(|f| (f.to_string(), typed_function_hash(f, info.lookup)))
+            .collect::<serde_json::Map<String, serde_json::Value>>(),
     }));
-    stages(call, info.host, Some(facts), Some(hash))
+    stages(call, info.host, Some(facts), Some(hash), bodies)
 }
 
 /// The plan of the pivot `call` that the core refused, by the stamps of its
 /// run: each stage of the core that ended `completed`, the first that did not
 /// `failed` with `message`, and the call `failed`. The plan states no fact of
-/// the data and no hash.
+/// the data, no hash, and no typed function.
 pub fn failed_plan(call: &Pivot<'_>, host: &str, stamps: &Stamps, message: &str) -> Plan {
-    let mut plan = stages(call, host, None, None);
+    let mut plan = stages(call, host, None, None, Vec::new());
     fail_core(&mut plan, stamps, message);
     plan
 }
 
 /// The stages of a pivot plan, with the facts of the data where the core
-/// checked the call.
-fn stages(call: &Pivot<'_>, host: &str, facts: Option<&Facts>, hash: Option<String>) -> Plan {
+/// checked the call, and the bodies of the typed functions that the
+/// aggregates call.
+fn stages(
+    call: &Pivot<'_>,
+    host: &str,
+    facts: Option<&Facts>,
+    hash: Option<String>,
+    bodies: Vec<Body>,
+) -> Plan {
     let threads = |rows: u64| Some(threads_for(rows as usize, call.threads) > 1);
     let values = values(call);
     let label = format!(
@@ -119,8 +157,20 @@ fn stages(call: &Pivot<'_>, host: &str, facts: Option<&Facts>, hash: Option<Stri
         },
         call.names_from
     );
+    let functions = bodies
+        .iter()
+        .map(|b| FunctionMeta {
+            name: b.function.clone(),
+            language: language(b.in_rust, host).into(),
+            ..FunctionMeta::default()
+        })
+        .collect();
+    let place = Place {
+        path: Path::Rust,
+        bodies,
+    };
     let root = Meta {
-        engine: Some("rust".into()),
+        engine: Some(place.engine().name(host)),
         path: Some("rust".into()),
         format: Some(FORMAT),
         plan_hash: hash,
@@ -128,6 +178,7 @@ fn stages(call: &Pivot<'_>, host: &str, facts: Option<&Facts>, hash: Option<Stri
         rows: facts.map(|f| f.rows),
         rows_after: facts.map(|f| f.rows_after),
         columns: facts.map(|f| f.columns),
+        functions,
         ..Meta::default()
     };
     let mut b = Builder::new("R8::pivot", &label, root);

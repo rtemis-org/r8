@@ -78,15 +78,6 @@ r8_bench_line <- function(wall, cpu, threads, peak, engine) .Call(wrap__r8_bench
 #' @noRd
 r8_bench_collect <- function(on) .Call(wrap__r8_bench_collect, on)
 
-#' Marks the entry of a map's call on the collector's stack, or its exit,
-#' so that a join or an unpivot that the map runs records nothing.
-#'
-#' @param enter Logical: `TRUE` at the entry, `FALSE` at the exit.
-#' @return `NULL`.
-#' @keywords internal
-#' @noRd
-r8_bench_mark <- function(enter) .Call(wrap__r8_bench_mark, enter)
-
 #' The plans of the calls that ended, in the order of their ends, and of the
 #' records open, which end `failed`; the collector holds none after.
 #'
@@ -96,6 +87,51 @@ r8_bench_mark <- function(enter) .Call(wrap__r8_bench_mark, enter)
 #' @keywords internal
 #' @noRd
 r8_bench_take <- function() .Call(wrap__r8_bench_take)
+
+#' Opens the plan of a map over the items of a list or a vector, whose calls
+#' R makes, while `r8bench()` collects plans or where the progress hook
+#' takes the plan (`stages`): the plan of `rtemis_r8::plan::list_plan()`, and,
+#' while a benchmark collects, the call's record on the collector's stack,
+#' which a map that starts while a call is open does not open.
+#'
+#' @param typed Character: The typed function's qualified name.
+#' @param items Integer: The items.
+#' @param f Function: The typed function.
+#' @param stages Logical: Whether the progress hook takes the plan.
+#' @param frame Environment: The frame of the map's method, which `r8map()`
+#'   called.
+#' @return `NULL` where neither takes the plan, or an external pointer to the
+#'   run, for `r8_items_calls()` and `r8_items_plan_end()`.
+#' @keywords internal
+#' @noRd
+r8_items_plan <- function(typed, items, f, stages, frame) .Call(wrap__r8_items_plan, typed, items, f, stages, frame)
+
+#' Marks the start of the calls of a map over items, which ends its `check`.
+#'
+#' @param run The external pointer of `r8_items_plan()`.
+#' @return `NULL`.
+#' @keywords internal
+#' @noRd
+r8_items_calls <- function(run) .Call(wrap__r8_items_calls, run)
+
+#' Ends the plan of a map over items with `status`: `check` from the call's
+#' start to its calls, or to now where they did not start; `call` from their
+#' start to now, `completed`, or, with the item from 1 whose call failed and
+#' its error's message, `failed`, or with the status of a map that ended
+#' otherwise; `assemble` of a map that completed; and the call's node with
+#' `status`. The record that the collector holds takes the plan. A run whose
+#' plan has ended gives `NULL`.
+#'
+#' @param run The external pointer of `r8_items_plan()`.
+#' @param status Character \{"completed", "failed", "aborted"\}: How the
+#'   map ended.
+#' @param item Optional integer: The item whose call failed.
+#' @param message Optional character: Its error's message.
+#' @return `NULL`, or a list of `nodes`, the plan's nodes, `call`, the call
+#'   of `r8map()`, and `functions`, the typed function by its qualified name.
+#' @keywords internal
+#' @noRd
+r8_items_plan_end <- function(run, status, item, message) .Call(wrap__r8_items_plan_end, run, status, item, message)
 
 #' The text of a rule's expression in the syntax that rules are written in
 #' (`rtemis_r8::rules::text::text()`).
@@ -267,8 +303,11 @@ r8_set_fields <- function(x, names, values) .Call(wrap__r8_set_fields, x, names,
 #' @noRd
 r8_type_ancestors <- function(type_name) .Call(wrap__r8_type_ancestors, type_name)
 
-#' The classes of the condition of a call's changes, the most specific
-#' first, whose handlers hear the call (`count_unheard()` in `view.c`).
+#' The classes of the conditions of the messages that a call raises, of its
+#' changes and of its notes (`Notes`), each once, whose handlers hear the
+#' call (`count_unheard()` in `view.c`): the classes of every message of the
+#' catalog of the severity `info` and of the kind `conversion`, `rules`,
+#' `types`, `default`, or `cost`.
 #'
 #' @return Character.
 #' @keywords internal
@@ -1358,6 +1397,15 @@ r8_message_line <- function(timestamp, text, caller) .Call(wrap__r8_message_line
 #' @noRd
 r8_read_params <- function(x, env, reader, generic, formals) .Call(wrap__r8_read_params, x, env, reader, generic, formals)
 
+#' The hook that a map from the frame `frame` began and did not end, which
+#' it forgets: R8's `progress_unwound()` calls its `end` with `"aborted"`.
+#'
+#' @param frame Environment: The frame of the map's call.
+#' @return `NULL`, or a list of `end`, the hook's function, and `handle`.
+#' @keywords internal
+#' @noRd
+r8_progress_unwound <- function(frame) .Call(wrap__r8_progress_unwound, frame)
+
 #' Writes the R8 value `x` as the `.r8d` file `file`, under the declarations
 #' that it was made under: the registered ones, or those that its identity
 #' holds (`rtemis_r8::r8d::write_file()`). A new file in the directory of
@@ -1492,42 +1540,6 @@ r8_format_size <- function(bytes) .Call(wrap__r8_format_size, bytes)
 #' @keywords internal
 #' @noRd
 r8_native_symbols <- function() .Call(wrap__r8_native_symbols)
-
-#' The type of each column that the entries of a call compute over the table
-#' value `x`, every row or, where `summary`, each group of rows, as
-#' `r8columns()` writes the type of an extra column, and its unit; the entries
-#' are expanded and their expressions compiled against the types of the
-#' columns, and no cell is read (`rules::calc::kinds()`).
-#'
-#' @param x A value of a table.
-#' @param exprs List: The expressions of the entries, as `r8_table_calc()`
-#'   takes them.
-#' @param by Character: The key columns, or a vector of length 0.
-#' @param run List: `summary`, logical, one value for each group; and
-#'   `names`, `types`, and `map`, as `r8_table_calc()`'s `run` holds them.
-#' @return A list of `type` and `unit`, character vectors, with the columns'
-#'   `names`, `entry`, and `selections` (`CallColumns::members()`), and
-#'   `from`, the column that each column's `each()` stands for, `NA` for an
-#'   entry without `each()`; or an `r8_refused`.
-#' @keywords internal
-#' @noRd
-r8_table_kinds <- function(x, exprs, by, run) .Call(wrap__r8_table_kinds, x, exprs, by, run)
-
-#' The columns of the table value `x` that the `each()` value `each` selects,
-#' for `r8select()` and `r8drop()`: the selection resolved by the core against
-#' the table's columns and base types, without reading a cell
-#' (`rules::calc::selection()`).
-#'
-#' @param x A value of a table.
-#' @param each List: The IR of the `each()` call, the member `expr` of an
-#'   `r8_each`.
-#' @return A list of `selected`, the columns in selection order, and
-#'   `selections`, the columns that the selection considers as
-#'   `CallColumns::members()` gives them, with the entry `NA`; or an
-#'   `r8_refused` of the code `selection_problems`. spec: R8/raven#selections
-#' @keywords internal
-#' @noRd
-r8_table_each <- function(x, each) .Call(wrap__r8_table_each, x, each)
 
 #' The type of each vector of the list `columns` as a raven's extra column, as
 #' `r8columns()` writes it; `NA` for a vector that is no column.
@@ -1685,24 +1697,6 @@ r8_table_own_rules <- function(x) .Call(wrap__r8_table_own_rules, x)
 #' @noRd
 r8_table_rules <- function(x) .Call(wrap__r8_table_rules, x)
 
-#' The raven of a summary of the table value `x`, as the summary of a map
-#' assembles it (`summary_table()`).
-#'
-#' @param x A value of a table.
-#' @param by Character: The key columns.
-#' @param first Integer: The first row of each group, from 1, or `NULL`
-#'   without keys.
-#' @param columns List: The computed vectors.
-#' @param units Character: Their units, `NA` for none.
-#' @param names Character: Their names.
-#' @param types Optional list: For each computed vector, `NULL` or the column
-#'   type of its `calc(type = )`.
-#' @return The raven, or an `r8_problems` with `context`, the facts of their
-#'   message for R8's `table_result()`.
-#' @keywords internal
-#' @noRd
-r8_summary_table <- function(x, by, first, columns, units, names, types) .Call(wrap__r8_summary_table, x, by, first, columns, units, names, types)
-
 #' The table value `x` as a raven of its columns, in their order: each
 #' declared column with its declared type as a stored type, its constraints
 #' included, and the unit and the description of its declaration; each extra
@@ -1764,43 +1758,6 @@ r8_table_sort <- function(x, by, descending, threads) .Call(wrap__r8_table_sort,
 #' @noRd
 r8_table_bind <- function(xs) .Call(wrap__r8_table_bind, xs)
 
-#' The columns that the entries of a call compute over the table value `x`.
-#'
-#' @param x The table value.
-#' @param exprs List: The expressions of the entries, as `calc()` holds them,
-#'   named by the entries' names, `""` for an unnamed entry.
-#' @param by Character: The key columns, or a vector of length 0.
-#' @param run List: `summary`, logical, one value for each group; `threads`,
-#'   an integer, the threads that the aggregates of a column may use;
-#'   `names`, `NULL` or a list of `NULL` or the names of each entry's
-#'   `calc(names = )`; `types`, `NULL` or a list of `NULL` or the column type
-#'   of each entry's `calc(type = )`; `map`, logical, each column named after
-#'   the column it reads, as `r8map()` names them; and `trace`, `NULL` or, for
-#'   a collector of the run's plan, a list of `name`, the table function,
-#'   `label`, `NULL` for the columns' names, and `before`, the seconds of R's
-#'   checks; and `qname`, the qualified name of the table function, which the
-#'   message of the calls of bodies in R names.
-#' @param functions List: The typed functions that the expressions call, by
-#'   their qualified names.
-#' @param callers List: R8's `call_typed_function()`, `call_failure()`, and the function
-#'   that reports the calls done to the progress hook, or `NULL`, as `call`,
-#'   `settle`, and `report`; or `NULL` without functions.
-#' @return A list of `first`, the first row of each group from 1 or `NULL`
-#'   without keys, `columns`, the computed vectors, `units`, and `finite`, by
-#'   column, whether its vector of doubles holds only finite numbers and
-#'   missing cells, with the columns' `names`, `entry`, and `selections`
-#'   (`CallColumns::members()`); or an
-#'   `r8_refused`, which for an error of a call holds `call`, the function,
-#'   the column, and the first row of the group, and `failed`, the condition,
-#'   and for an error of the progress hook holds `hook`, its condition; with a
-#'   `trace`, either holds `plan`, the nodes of the run's plan. A jump of R
-#'   that a compiled body caught continues instead. The changes that the
-#'   typed functions' stored forms of their arguments and results make are
-#'   the call's message, which the caller raises (`crate::conversion`).
-#' @keywords internal
-#' @noRd
-r8_table_calc <- function(x, exprs, by, run, functions, callers) .Call(wrap__r8_table_calc, x, exprs, by, run, functions, callers)
-
 #' The threads of a call (`call_threads()`), for a function of R8 whose body
 #' is R code.
 #' @param n Optional Numeric: The argument `n_threads`.
@@ -1818,23 +1775,6 @@ r8_threads <- function(n) .Call(wrap__r8_threads, n)
 #' @keywords internal
 #' @noRd
 r8_set_math <- function(library) .Call(wrap__r8_set_math, library)
-
-#' The plan of a call over the columns of a table, as `r8_table_calc()` would
-#' run it, without evaluating a row or calling a typed function: the table is
-#' read, the keys checked, the entries expanded, the groups numbered, and the
-#' expressions compiled.
-#'
-#' @param x The table.
-#' @param exprs List: The expressions of the entries, as `r8_table_calc()`
-#'   takes them.
-#' @param by Character: The key columns.
-#' @param call List: `name`, the table function; `label`, `NULL` for the
-#'   columns' names; `summary`, logical; `threads`, an integer; and `names`,
-#'   `types`, and `map`, as `r8_table_calc()`'s `run` holds them.
-#' @return A list of `nodes`, or an `r8_refused`.
-#' @keywords internal
-#' @noRd
-r8_table_plan <- function(x, exprs, by, call) .Call(wrap__r8_table_plan, x, exprs, by, call)
 
 #' The plan of a map of the typed function `typed` over the items of a list
 #' or a vector, whose calls a loop of R makes.
@@ -1900,59 +1840,6 @@ r8_text_hash <- function(text) .Call(wrap__r8_text_hash, text)
 #' @keywords internal
 #' @noRd
 r8_table_changes <- function(names, types, to, from, types_to, replaced) .Call(wrap__r8_table_changes, names, types, to, from, types_to, replaced)
-
-#' The pivot of the table value `x` that `call` states: one row for each
-#' group of the rows by the id columns, and one new column for each name, the
-#' value of the names column, and each value column or entry of aggregates.
-#' The result is a raven. The id columns that the call takes by default, the
-#' rules that the result leaves, and the new columns that store the optional
-#' form of their sources' types are noted for the call's messages
-#' (`pivot_by_default`, `rules_dropped`, `pivot_types`).
-#'
-#' @param x A value of a table.
-#' @param call List: `names_from`, a string; `values_from`, the value columns
-#'   or `NULL`; `exprs`, the expressions of the aggregates, as
-#'   `r8_table_calc()` takes them, or `NULL`, with `names` and `types`, as its
-#'   `run` holds them; `by`, the id columns or `NULL`; `fill`, the value of
-#'   the cells that no row gives or `NULL`; `separator`, a string; and
-#'   `threads`, an integer.
-#' @param functions,callers The typed functions that the aggregates call and
-#'   their callers in R, as `r8_table_calc()` takes them.
-#' @return The value; an object of class `r8_refused`, with `keys`, the
-#'   columns of a cell, where a typed function or an expression of the
-#'   aggregates fails.
-#' @keywords internal
-#' @noRd
-r8_table_pivot <- function(x, call, functions, callers) .Call(wrap__r8_table_pivot, x, call, functions, callers)
-
-#' The description of the result of the pivot of the table value `x`, for
-#' `r8dry_run(r8pivot(...))`: the core runs every check of the call, which
-#' reads the id columns and the names column, and writes no cell
-#' (`rtemis_r8::table::reshape::pivot::dry_run()`). The dry run notes no
-#' message.
-#'
-#' @param x A value of a table.
-#' @param call List: As `r8_table_pivot()` takes it.
-#' @return List: `rows` and `rows_after`; `columns`, the columns of `x` then
-#'   the new columns, as vectors `column`, `to`, `change`, `type`, and
-#'   `type_to`; `names`; `cells` and `cells_absent`; `by_default`; and
-#'   `rules`, as vectors `position`, `id`, and `kept`, in the order of the
-#'   rules of `x`. Counts are doubles. Or an object of class `r8_refused`.
-#' @keywords internal
-#' @noRd
-r8_table_pivot_dry_run <- function(x, call) .Call(wrap__r8_table_pivot_dry_run, x, call)
-
-#' The plan of the pivot of the table value `x`, for
-#' `r8explain(r8pivot(...))`: the core runs every check of the call, which
-#' reads the id columns and the names column, and writes no cell
-#' (`rtemis_r8::table::reshape::pivot::explain()`). Every node is `pending`.
-#'
-#' @param x A value of a table.
-#' @param call List: As `r8_table_pivot()` takes it.
-#' @return A list of `nodes`, or an object of class `r8_refused`.
-#' @keywords internal
-#' @noRd
-r8_table_pivot_plan <- function(x, call) .Call(wrap__r8_table_pivot_plan, x, call)
 
 #' The IR parameters of a generic or trait method, from `params()`.
 #'
@@ -2380,10 +2267,13 @@ r8_css_text <- function(theme, named) .Call(wrap__r8_css_text, theme, named)
 #' @noRd
 r8_call_site <- function(site) .Call(wrap__r8_call_site, site)
 
-#' Registers R8's functions through which a body of R8 in Rust calls the
-#' typed functions of an expression: `call`, `call_typed_function()`;
-#' `settle`, `call_failure()`; and `register`, `register_records()`, which
-#' registers the record that a function from another session carries.
+#' Registers R8's functions through which a body of R8 in Rust calls R: the
+#' typed functions of an expression, `call`, `call_typed_function()`, and
+#' `settle`, `call_failure()`; `register`, `register_records()`, which
+#' registers the record that a function from another session carries; and,
+#' for the progress of a map (`crate::progress`), `hook`, `hook_call()`, which
+#' calls the progress hook; `say`, `.message()`; `inform`, `r8_inform()`;
+#' `unwound`, `progress_unwound()`; and `plan`, `plan_of()`.
 #'
 #' @param callers List: The functions, by these names.
 #' @return `NULL`.

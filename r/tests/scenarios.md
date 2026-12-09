@@ -4,7 +4,7 @@
 
 ## Essentials
 
-What each feature does, in 79 files of 838 tests. The runtime has its own tests in Rust (`rust/crates/`), and the behavior that every host language shares is in `conformance/`.
+What each feature does, in 79 files of 840 tests. The runtime has its own tests in Rust (`rust/crates/`), and the behavior that every host language shares is in `conformance/`.
 
 | File | What it tests | Tests |
 |:--|:--|--:|
@@ -48,7 +48,7 @@ What each feature does, in 79 files of 838 tests. The runtime has its own tests 
 | `test-144-scenarios.R` | The written list of the scenarios is that of the test files. | 3 |
 | `test-145-calls.R` | Descriptions of parameters, the JSON Schema of a function's arguments, and documents of a call: r8check_call(), r8call_from_json(), and r8call_to_json(). | 7 |
 | `test-146-summarize.R` | Expressions as values, columns computed from them, summaries of the groups of a table's rows, and maps of one expression or typed function over columns. The conformance corpus (conformance/summarize/) has the semantics of each aggregate. | 31 |
-| `test-147-map.R` | Maps of a typed function over the items of a list or a vector, with constant arguments, in the container of the function's return type. | 12 |
+| `test-147-map.R` | Maps of a typed function over the items of a list or a vector, with constant arguments, in the container of the function's return type. | 13 |
 | `test-148-explain.R` | The plan of a call of a table function before it runs: its stages, where each runs, the typed functions it would call, and its flowchart. | 11 |
 | `test-149-rtemis-grouped.R` | The grouped work of rtemis as R8 calls, against base R: the tuner's summary of each metric by its combination of hyperparameters, and the ROC curve's count of each curve's vertices and its down-sample of each curve. | 2 |
 | `test-150-bench.R` | The resources that an expression takes, as r8bench() measures them, and the plans that the runs of its table functions leave. | 9 |
@@ -59,7 +59,7 @@ What each feature does, in 79 files of 838 tests. The runtime has its own tests 
 | `test-155-text-corpus.R` | The text of a rule in every host: the cases of `conformance/text/`, which R writes and reads back. | 1 |
 | `test-156-records.R` | Messages as records: the condition's classes and fields, the text of a headline and its labeled lines, and the call of each suggestion, which R's parser reads back to the same call document. | 7 |
 | `test-157-calls.R` | An error names the function that refused, by its qualified name, and the user's own call: the outermost frame of an R8 function whose caller is not one, found by the walk of `user_frame()`. | 9 |
-| `test-158-dry-run.R` | What a call of a table function would change, before it runs: r8dry_run() and the type R8::Changes. The dry run of r8join() is in test-181-join.R. | 5 |
+| `test-158-dry-run.R` | What a call of a table function would change, before it runs: r8dry_run() and the type R8::Changes. The dry run of r8join() is in test-181-join.R. | 6 |
 | `test-159-diagnostic.R` | The record of an R8 error as a value of `R8::Diagnostic`, which holds the members of the core's JSON form of the record, and the plain fields of the condition that it is built from. | 7 |
 | `test-160-factors.R` | Factors: `type_factor()` states a factor's levels, at least one and each once, and `type_factor_open()` leaves them to each value; both state the ordered flag, and `missing = TRUE` admits `NA` among the codes. Fields, arguments, dispatched positions, and table columns of both, and the bind of tables whose open columns hold different levels. | 11 |
 | `test-161-zones.R` | Time zones: `type_posixct()` states a zone of the IANA database or leaves it unset, R's `""` or an absent `tzone`, and `type_posixct_open()` takes an instant in any zone and keeps its zone. Fields, arguments, dispatched positions, table columns, documents, saved values, and binds, and the microsecond that each of them keeps; the zone of a computed date-time. | 17 |

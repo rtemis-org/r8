@@ -69,7 +69,6 @@ pub(crate) const UNPIVOT: crate::exports::Own = crate::exports::Own {
     body: unpivot_body,
     dry_run: Some(unpivot_dry_run),
     explain: Some(unpivot_explain),
-    companions: true,
     generic: None,
 };
 
@@ -362,8 +361,8 @@ impl Call {
         f: impl FnOnce(SEXP, &Held, &Args) -> Result<std::result::Result<Robj, Robj>>,
     ) -> Result<std::result::Result<Robj, Robj>> {
         let long = crate::interrupt::long(self.x);
-        with_threads(self.threads, || {
-            crate::interrupt::interruptible_if(long, || f(self.x, &self.h, &self.args))
+        crate::interrupt::interruptible_if(long, || {
+            with_threads(self.threads, || f(self.x, &self.h, &self.args))
         })
     }
 }
@@ -552,7 +551,7 @@ fn read_columns(
 }
 
 /// The columns that the `each()` values of `columns` consider, for the dry
-/// run, as `r8_table_each()` gives them, in the order of the values: vectors
+/// run, as `each_selections()` gives them, in the order of the values: vectors
 /// `entry`, the position of the value's entry in a list, `NA` for one group;
 /// `each`, the value as R code; `column`; `selected`; and `left_out`, why the
 /// value leaves the column out, `NA` for a selected one. `NULL` for a call

@@ -1106,6 +1106,7 @@ impl Refusal for Relation {
                     "R8::set",
                     "R8::join",
                     "R8::unpivot",
+                    "R8::pivot",
                 ]
                     .iter()
                     .map(|f| s.call(&call(f, &[])))
@@ -1802,11 +1803,6 @@ pub enum CalledAt {
     },
     /// The hook of the progress of a long call.
     ProgressHook,
-    /// A call that `explain()` runs, which ended before its plan.
-    Explained {
-        /// The function, by its qualified name.
-        function: String,
-    },
 }
 
 /// An error of a function that R8 called for the user; the record holds the
@@ -1823,7 +1819,6 @@ impl Condition for Called {
             CalledAt::Column { .. } => "calc_call_failed",
             CalledAt::Item { .. } => "map_item_failed",
             CalledAt::ProgressHook => "progress_hook_failed",
-            CalledAt::Explained { .. } => "explain_ended",
         }
         .to_string()
     }
@@ -1860,10 +1855,6 @@ impl Condition for Called {
                     .unwrap_or_default()
             ),
             CalledAt::ProgressHook => "The progress hook of the call failed.".to_string(),
-            CalledAt::Explained { function } => format!(
-                "The call of {} ended before its plan.",
-                s.call(&call(function, &[]))
-            ),
         }
     }
     fn suggestions(&self, s: &dyn Syntax) -> Vec<Suggestion> {

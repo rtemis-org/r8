@@ -78,35 +78,28 @@ r8bench <- function(expr, ..., gc = FALSE) {
     .refuse_dots(...)
   }
   check_flag(gc, "gc")
-  if (isTRUE(.r8_watch[["collecting"]])) {
+  # The binding's collector, which the calls of the table functions reach; a
+  # benchmark inside another leaves the outer one collecting.
+  if (r8_bench_collect(TRUE)) {
     r8_fail("bench_nested")
   }
-  if (gc) {
-    # Collected before the time measured; the most memory used is counted
-    # from here.
-    base::gc(reset = TRUE)
-  }
-  .r8_watch[["collecting"]] <- TRUE
-  .r8_watch[["plans"]] <- list()
-  .r8_watch[["ends"]] <- numeric()
-  # The binding's collector, which the calls of `r8set()`, `r8join()`,
-  # `r8unpivot()`, and `r8pivot()` reach.
-  r8_bench_take()
-  r8_bench_collect(TRUE)
   sampler <- NULL
   on.exit(
     {
       r8_bench_collect(FALSE)
       r8_bench_take()
-      .r8_watch[["collecting"]] <- NULL
-      .r8_watch[["plans"]] <- NULL
-      .r8_watch[["ends"]] <- NULL
       if (!is.null(sampler)) {
         r8_sampler_stop(sampler)
       }
     },
     add = TRUE
   )
+  r8_bench_take()
+  if (gc) {
+    # Collected before the time measured; the most memory used is counted
+    # from here.
+    base::gc(reset = TRUE)
+  }
   # The sampler's start and stop lie outside the times measured.
   sampler <- r8_sampler_start(10L)
   before <- r8_usage()
@@ -128,11 +121,9 @@ r8bench <- function(expr, ..., gc = FALSE) {
     sum(g[, at]) * 2^20
   }
   r8_bench_collect(FALSE)
-  plans <- bench_plans(
-    .r8_watch[["plans"]],
-    .r8_watch[["ends"]],
-    r8_bench_take()
-  )
+  plans <- lapply(r8_bench_take(), function(p) {
+    plan_of(p[["nodes"]], p[["call"]], p[["functions"]])
+  })
   if (!is.null(failed)) {
     stop(failed)
   }
@@ -161,32 +152,6 @@ r8bench <- function(expr, ..., gc = FALSE) {
     class = "r8_bench"
   )
 } # /R8::r8bench
-
-
-# %% bench_plans ----
-#' The plans of a benchmark, in the order of the calls' ends
-#'
-#' @param plans List of `r8_plan`: The plans of the maps.
-#' @param ends Double: The end of each, seconds of `r8_clock()`.
-#' @param native List: The plans of the binding's collector, as
-#'   `r8_bench_take()` gives them.
-#'
-#' @return List of `r8_plan`.
-#'
-#' @keywords internal
-#' @noRd
-bench_plans <- function(plans, ends, native) {
-  if (length(native) == 0L) {
-    return(plans)
-  }
-  joined <- c(
-    plans,
-    lapply(native, function(p) {
-      plan_of(p[["nodes"]], p[["call"]], p[["functions"]])
-    })
-  )
-  joined[order(c(ends, vapply(native, `[[`, 0, "end")))]
-} # /R8::bench_plans
 
 
 # %% bench_threads ----

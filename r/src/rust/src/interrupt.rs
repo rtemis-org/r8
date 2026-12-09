@@ -77,11 +77,37 @@ pub(crate) fn interruptible<T>(x: SEXP, f: impl FnOnce() -> Result<T>) -> Result
     interruptible_if(long(x), f)
 }
 
+/// The state that a call of R8 sets for its length, which a jump of R out of
+/// [`interruptible_if()`] would leave set: the mode of the call's messages and
+/// its permissions (`crate::conversion`), and its threads (`crate::table`).
+/// Each body enters it inside `interruptible_if()`, which takes the state at
+/// its entry and restores it before the jump continues across the Rust
+/// frames, whose values are not dropped.
+struct CallState {
+    conversion: std::os::raw::c_int,
+    threads: usize,
+}
+
+impl CallState {
+    fn now() -> CallState {
+        CallState {
+            conversion: crate::conversion::conversion_state(),
+            threads: crate::table::call_threads_now(),
+        }
+    }
+
+    fn restore(&self) {
+        crate::conversion::r8_conversion_leave(self.conversion);
+        crate::table::set_call_threads(self.threads);
+    }
+}
+
 /// [`interruptible`] of a walk that may take long when `long` holds.
 pub(crate) fn interruptible_if<T>(long: bool, f: impl FnOnce() -> Result<T>) -> Result<T> {
     if !long {
         return f();
     }
+    let state = CallState::now();
     let before = rtemis_r8::progress::set_hook(Some(hook));
     let mut f = Some(f);
     let out = catch_unwind(AssertUnwindSafe(|| {
@@ -92,6 +118,7 @@ pub(crate) fn interruptible_if<T>(long: bool, f: impl FnOnce() -> Result<T>) -> 
     // walk returns, and continues here, where no frame of the walk remains.
     if crate::rust_stored::is_jump_held() {
         drop(out);
+        state.restore();
         crate::rust_stored::resume_jump();
         return Err(Error::Other("R8 stopped".to_string()));
     }
@@ -99,6 +126,7 @@ pub(crate) fn interruptible_if<T>(long: bool, f: impl FnOnce() -> Result<T>) -> 
         Ok(Some(Some(v))) => v,
         // R jumped.
         Ok(_) => {
+            state.restore();
             let f: unsafe extern "C" fn() = unsafe {
                 std::mem::transmute::<*mut (), unsafe extern "C" fn()>(
                     CONTINUE.load(Ordering::Acquire),

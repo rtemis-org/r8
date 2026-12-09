@@ -54,10 +54,6 @@
 .r8_c_native <- NULL
 .r8_c_value <- NULL
 
-# The native symbol of the C routine `dry_running`, which sets whether calls run
-# for r8dry_run(), bound when the package loads.
-.r8_c_dry_running <- NULL
-
 # The native symbol of the C routine `companion`, which the companions of a
 # function of R8 whose body is in Rust call (`companion()`), bound when the
 # package loads.

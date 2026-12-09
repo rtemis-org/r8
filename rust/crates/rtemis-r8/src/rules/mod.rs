@@ -431,6 +431,33 @@ fn renamed_logic(
     }
 }
 
+/// The typed functions that a computed expression calls, by qualified name,
+/// each once, in the order of their first calls.
+pub fn calls(logic: &crate::ir::Logic) -> Vec<crate::name::QualifiedName> {
+    use crate::ir::{Logic, Operator};
+    fn walk(l: &Logic, out: &mut Vec<crate::name::QualifiedName>) {
+        if let Logic::Call {
+            op: Operator::Call,
+            args,
+            ..
+        } = l
+            && let Some(f) = args
+                .first()
+                .and_then(Logic::as_str)
+                .and_then(|n| crate::name::QualifiedName::parse(n).ok())
+            && !out.contains(&f)
+        {
+            out.push(f);
+        }
+        if let Logic::Call { args, .. } | Logic::Array(args) = l {
+            args.iter().for_each(|x| walk(x, out));
+        }
+    }
+    let mut out = Vec::new();
+    walk(logic, &mut out);
+    out
+}
+
 /// The fields a computed expression reads, by name, in the order the
 /// expression names them.
 pub fn reads(logic: &crate::ir::Logic) -> Vec<String> {

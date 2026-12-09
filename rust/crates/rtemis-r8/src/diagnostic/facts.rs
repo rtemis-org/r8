@@ -928,7 +928,7 @@ impl Refusal for UnknownColumn {
 }
 
 /// The table functions whose changes `dry_run(call)` gives, by qualified name.
-pub const DRY_RUN_FUNCTIONS: [&str; 10] = [
+pub const DRY_RUN_FUNCTIONS: [&str; 11] = [
     "R8::rename",
     "R8::clean_names",
     "R8::select",
@@ -939,6 +939,7 @@ pub const DRY_RUN_FUNCTIONS: [&str; 10] = [
     "R8::filter",
     "R8::join",
     "R8::unpivot",
+    "R8::pivot",
 ];
 
 /// An argument of `dry_run()` that is not a call of a table function whose

@@ -12,11 +12,12 @@
 //! (`Throttle`), whose summary R8's task callback raises when the command
 //! ends (`r8_conversion_end()`). The condition of a message is built in R
 //! once for each distinct set of changes, and kept (`Messages::kept`), so
-//! that the calls of a loop signal one condition. A call whose changes the
-//! command has printed, while no handler that may take its message is
+//! that the calls of a loop signal one condition. A call whose messages the
+//! command has printed, each of its changes and the kind and the function of
+//! each of its notes, while no handler that may take its messages is
 //! established, is counted by the C routine without R code
 //! (`r8_conversion_is_repeated()`, `r8_conversion_count()`, and
-//! `count_unheard()` in `view.c`): no handler would see its signal.
+//! `count_unheard()` in `view.c`): no handler would see its signals.
 //!
 //! The keys that a join takes by default and the id columns that a pivot
 //! takes by default (`note_default_keys()`, `note_pivot_by_default()`), the
@@ -86,6 +87,36 @@ impl Messages {
     fn has_printed_none(&self) -> bool {
         self.throttle.is_empty() && self.noted_printed.is_empty() && self.noted_counted.is_empty()
     }
+
+    /// Whether the command has printed a message of [`Notes`] of the kind
+    /// `kind` of a call of `fun`.
+    fn has_noted(&self, kind: &str, fun: &str) -> bool {
+        self.noted_printed
+            .iter()
+            .any(|(k, f)| k == kind && f == fun)
+    }
+
+    /// Counts a call of `fun` whose message of [`Notes`] of the kind `kind`
+    /// the command has printed.
+    fn count_noted(&mut self, kind: &str, fun: &str) {
+        match self
+            .noted_counted
+            .iter_mut()
+            .find(|(k, f, _)| k == kind && f == fun)
+        {
+            Some((_, _, n)) => *n += 1,
+            None => self
+                .noted_counted
+                .push((kind.to_string(), fun.to_string(), 1)),
+        }
+    }
+}
+
+/// The kind and the function of the message `d` of [`Notes`], by which the
+/// command's throttle counts it: the function is empty for a message that
+/// names none.
+fn noted_key(d: &Diagnostic) -> (&'static str, &str) {
+    (d.kind.name(), d.function.as_deref().unwrap_or(""))
 }
 
 /// The message of the rules of a call's result, of the kind `rules`: the
@@ -172,6 +203,8 @@ struct Notes {
     types: Option<TypesNote>,
     /// The calls of bodies in R that the call made (`note_host_calls()`).
     host_calls: Option<HostCalls>,
+    /// The messages of the notes above, built by [`Notes::build()`].
+    built: Vec<Diagnostic>,
 }
 
 impl Notes {
@@ -181,21 +214,27 @@ impl Notes {
             && self.rules.is_none()
             && self.types.is_none()
             && self.host_calls.is_none()
+            && self.built.is_empty()
+    }
+
+    /// The messages, in the order in which they are raised, built once from
+    /// the notes.
+    fn build(&mut self) -> &[Diagnostic] {
+        let records = [
+            self.default_keys.take().map(|d| d.record()),
+            self.rules.take().and_then(|r| r.record()),
+            self.types.take().and_then(|t| t.record()),
+            self.host_calls.take().and_then(|c| c.record(&RSyntax)),
+        ];
+        self.built.extend(records.into_iter().flatten());
+        &self.built
     }
 
     /// The messages, in the order in which they are raised; the notes start
     /// empty for the next call.
     fn take(&mut self) -> Vec<Diagnostic> {
-        let n = std::mem::take(self);
-        [
-            n.default_keys.map(|d| d.record()),
-            n.rules.and_then(|r| r.record()),
-            n.types.and_then(|t| t.record()),
-            n.host_calls.and_then(|c| c.record(&RSyntax)),
-        ]
-        .into_iter()
-        .flatten()
-        .collect()
+        self.build();
+        std::mem::take(self).built
     }
 }
 
@@ -390,6 +429,12 @@ pub extern "C" fn r8_conversion_enter(
     before | permit << 2
 }
 
+/// The mode and the permissions of the running call, in the form that
+/// [`r8_conversion_enter()`] returns and [`r8_conversion_leave()`] restores.
+pub(crate) fn conversion_state() -> c_int {
+    MODE.with(Cell::get) | PERMIT.with(Cell::get) << 2
+}
+
 /// Restores the state `state` that [`r8_conversion_enter()`] returned.
 #[unsafe(no_mangle)]
 pub extern "C" fn r8_conversion_leave(state: c_int) {
@@ -444,19 +489,31 @@ pub extern "C" fn r8_conversion_pending() -> c_int {
     c_int::from(!held && (PENDING.with(|p| !p.borrow().is_empty()) || notes_pending()))
 }
 
-/// Whether the call has changes, no hold, and each of its changes printed by
-/// R's current command, so that a call that no handler hears is counted
-/// (`r8_conversion_count()`).
+/// Whether the call has messages, no hold, and each of its messages printed
+/// by R's current command: each of its changes, and the kind and the function
+/// of each message of its notes ([`Notes`]), so that a call that no handler
+/// hears is counted (`r8_conversion_count()`).
 #[unsafe(no_mangle)]
 pub extern "C" fn r8_conversion_is_repeated() -> c_int {
-    // A call with notes raises its messages by R, which counts them.
-    if HELD.with(Cell::get) > 0 || notes_pending() {
+    if HELD.with(Cell::get) > 0 {
         return 0;
     }
-    PENDING.with(|p| {
-        let p = p.borrow();
-        let repeated = !p.is_empty() && MESSAGES.with(|m| m.borrow().throttle.has_printed(&p));
-        c_int::from(repeated)
+    MESSAGES.with(|m| {
+        let m = m.borrow();
+        let changes = PENDING.with(|p| {
+            let p = p.borrow();
+            (!p.is_empty(), p.is_empty() || m.throttle.has_printed(&p))
+        });
+        let notes = NOTES.with(|n| {
+            let mut n = n.borrow_mut();
+            let built = n.build();
+            let printed = built.iter().all(|d| {
+                let (kind, fun) = noted_key(d);
+                m.has_noted(kind, fun)
+            });
+            (!built.is_empty(), printed)
+        });
+        c_int::from((changes.0 || notes.0) && changes.1 && notes.1)
     })
 }
 
@@ -468,26 +525,53 @@ pub extern "C" fn r8_conversion_clear() {
     NOTES.with(|n| *n.borrow_mut() = Notes::default());
 }
 
-/// Counts the call's changes, which it clears, in the throttle of R's
-/// current command, for a call whose changes the command has printed
-/// (`r8_conversion_is_repeated()`) and whose message no handler hears.
+/// Counts the call's messages, which it clears, in the throttle of R's
+/// current command, for a call whose messages the command has printed
+/// (`r8_conversion_is_repeated()`) and that no handler hears: its changes, and
+/// each message of its notes by kind and function, as `r8_notes_throttle()`
+/// counts it.
 #[unsafe(no_mangle)]
 pub extern "C" fn r8_conversion_count() {
     let c = PENDING.with(|p| std::mem::take(&mut *p.borrow_mut()));
-    if !c.is_empty() {
-        MESSAGES.with(|m| m.borrow_mut().throttle.count(c));
-    }
+    let notes = NOTES.with(|n| n.borrow_mut().take());
+    MESSAGES.with(|m| {
+        let mut m = m.borrow_mut();
+        if !c.is_empty() {
+            m.throttle.count(c);
+        }
+        for d in &notes {
+            let (kind, fun) = noted_key(d);
+            m.count_noted(kind, fun);
+        }
+    });
 }
 
-/// The classes of the condition of a call's changes, the most specific
-/// first, whose handlers hear the call (`count_unheard()` in `view.c`).
+/// The classes of the conditions of the messages that a call raises, of its
+/// changes and of its notes (`Notes`), each once, whose handlers hear the
+/// call (`count_unheard()` in `view.c`): the classes of every message of the
+/// catalog of the severity `info` and of the kind `conversion`, `rules`,
+/// `types`, `default`, or `cost`.
 ///
 /// @return Character.
 /// @keywords internal
 /// @noRd
 #[extendr]
 fn r8_conversion_classes() -> Vec<String> {
-    crate::diagnostic::condition_class("converted", Kind::Conversion, Severity::Info)
+    let mut classes: Vec<String> = Vec::new();
+    for e in rtemis_r8::diagnostic::catalog::ENTRIES {
+        let call = matches!(
+            e.kind,
+            Kind::Conversion | Kind::Rules | Kind::Types | Kind::Default | Kind::Cost
+        );
+        if call && e.severity == Severity::Info {
+            for c in crate::diagnostic::condition_class(e.code, e.kind, e.severity) {
+                if !classes.contains(&c) {
+                    classes.push(c);
+                }
+            }
+        }
+    }
+    classes
 }
 
 /// The message of the call's changes, which it clears: the condition kept
@@ -641,15 +725,8 @@ fn r8_notes_throttle(kind: &str, fun: &str) -> i32 {
     MESSAGES.with(|m| {
         let m = &mut *m.borrow_mut();
         let first = m.has_printed_none();
-        if m.noted_printed.iter().any(|(k, f)| k == kind && f == fun) {
-            match m
-                .noted_counted
-                .iter_mut()
-                .find(|(k, f, _)| k == kind && f == fun)
-            {
-                Some((_, _, n)) => *n += 1,
-                None => m.noted_counted.push((kind.to_string(), fun.to_string(), 1)),
-            }
+        if m.has_noted(kind, fun) {
+            m.count_noted(kind, fun);
             return 0;
         }
         m.noted_printed.push((kind.to_string(), fun.to_string()));

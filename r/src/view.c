@@ -826,10 +826,11 @@ static SEXP closure_body(SEXP f) {
 // square of the depth.
 #define HEARD_DEPTH 40
 
-// Whether a handler that may take the message of a call's changes is
-// established above `env`, the frame of a function: a frame of base R's
-// `withCallingHandlers()` or `tryCatch()`, recognized by the body of its
-// function, whose handlers (`...names()`) name a class of the message; any
+// Whether a handler that may take a message of a call, of its changes or of
+// its notes, is established above `env`, the frame of a function: a frame of
+// base R's `withCallingHandlers()` or `tryCatch()`, recognized by the body of
+// its function, whose handlers (`...names()`) name a class of the messages
+// (`r8_conversion_classes()`); any
 // global handler (`globalCallingHandlers()`); or a frame deeper than
 // HEARD_DEPTH. In base R, these three functions alone establish handlers,
 // which R8's `r8_hearing_check()` confirms against the running R before a
@@ -903,11 +904,11 @@ static int heard(SEXP env) {
 // signals its message.
 static int heard_checked = -1;
 
-// Counts the call's changes in the throttle of R's current command without R
-// code when the command has printed each of them and no handler that may
-// take their message is established above `env` (`heard()`), and returns
-// whether it counted them: no handler would see the signal. R8's
-// `r8_inform()` raises the message of any other call.
+// Counts the call's messages, of its changes and of its notes, in the
+// throttle of R's current command without R code when the command has printed
+// each of them and no handler that may take them is established above `env`
+// (`heard()`), and returns whether it counted them: no handler would see the
+// signals. R8's `r8_inform()` raises the messages of any other call.
 // spec: R8/class-system#validation
 static int count_unheard(SEXP env, SEXP ns) {
   if (!r8_conversion_is_repeated()) {
@@ -925,15 +926,16 @@ static int count_unheard(SEXP env, SEXP ns) {
   return 1;
 }
 
-// Raises the message of the changes that the call's Rust routines made, by
-// R8's `r8_inform()` in the namespace `ns`, once they have returned, so that a
-// handler of the message that exits by a jump leaves no Rust frame; a call
-// that no handler hears is counted without R code (`count_unheard()`), from
-// the frame of the function that called the routines. At `verbosity` 0 the
-// changes are dropped, neither signaled nor counted. Each caller first asks
-// whether the call has changes (`r8_conversion_pending()`), so that a call
-// without them, R8's common case, finds neither the namespace, which
-// `R_FindNamespace()` finds by R code, nor the verbosity.
+// Raises the messages of the call's Rust routines, of the changes that they
+// made and of their notes, by R8's `r8_inform()` in the namespace `ns`, once
+// they have returned, so that a handler of a message that exits by a jump
+// leaves no Rust frame; a call that no handler hears is counted without R
+// code (`count_unheard()`), from the frame of the function that called the
+// routines. At `verbosity` 0 the messages are dropped, neither signaled nor
+// counted. Each caller first asks whether the call has messages
+// (`r8_conversion_pending()`), so that a call without them, R8's common case,
+// finds neither the namespace, which `R_FindNamespace()` finds by R code, nor
+// the verbosity.
 // spec: R8/class-system#validation
 static void r8_inform_pending(SEXP ns, int verbosity) {
   if (verbosity == 0) {
@@ -1458,10 +1460,10 @@ void r8_bench_open(SEXP env, double start);
 void r8_bench_close(SEXP env);
 
 // Whether the calls of the typed function `key` record their plans for
-// `r8bench()`: those of `R8::join`, `R8::unpivot`, `R8::pivot`, `R8::set`, and
-// `R8::summarize`.
+// `r8bench()`: those of `R8::join`, `R8::unpivot`, `R8::pivot`, `R8::set`,
+// `R8::summarize`, and `R8::map_columns`, the method of `r8map()` for a table.
 static SEXP join_key = NULL, unpivot_key = NULL, pivot_key = NULL, set_key = NULL,
-            summarize_key = NULL;
+            summarize_key = NULL, map_key = NULL;
 static int records_plan(SEXP key) {
   if (join_key == NULL) {
     join_key = Rf_install("R8::join");
@@ -1469,9 +1471,10 @@ static int records_plan(SEXP key) {
     pivot_key = Rf_install("R8::pivot");
     set_key = Rf_install("R8::set");
     summarize_key = Rf_install("R8::summarize");
+    map_key = Rf_install("R8::map_columns");
   }
   return key == join_key || key == unpivot_key || key == pivot_key || key == set_key ||
-         key == summarize_key;
+         key == summarize_key || key == map_key;
 }
 
 // Checks the arguments of a call of the typed generic of the method `key`,
@@ -1608,22 +1611,8 @@ static SEXP r8_check_call(SEXP env, SEXP key, SEXP dispatch) {
 }
 
 int r8_native_function(SEXP key, R8MethodFn *call, const SEXP **params);
-R8MethodFn r8_native_dry_run(SEXP key);
 R8MethodFn r8_native_companion(SEXP key, int which);
 SEXP r8_take_own_refusal(void);
-
-// Whether a call runs for r8dry_run(), which sets it through the routine
-// `dry_running`: a body of R8 with a dry-run body then describes what the call
-// would change in place of making it.
-static int r8_dry_run_on = 0;
-
-// Sets whether calls run for r8dry_run(); returns the setting before.
-// spec: R8/io#a-dry-run-of-a-call
-static SEXP r8_dry_running(SEXP on) {
-  int before = r8_dry_run_on;
-  r8_dry_run_on = Rf_asLogical(on) == 1;
-  return Rf_ScalarLogical(before);
-}
 
 // The result `value` of the typed function `key`, checked against its return
 // type, in its stored form; R8's `result_abort()` raises the error, and the
@@ -1816,22 +1805,14 @@ static SEXP native_run(R8MethodFn call, SEXP args, SEXP dispatch) {
 // Calls the typed function `key` whose body is compiled code, from its frame
 // `env`: the routine evaluates and checks the arguments
 // (`native_arguments()`), passes them to the body, and checks the result.
-// While `r8dry_run()` sets the flag `r8_dry_run_on`, a function of R8 whose
-// dry-run body the routine calls (`r8_native_dry_run()`) describes the call
-// in place of making it. While `r8bench()` collects plans, the result of a
-// call of a table function that records its plan ends the call's record.
+// While `r8bench()` collects plans, the result of a call of a table function
+// that records its plan ends the call's record.
 // spec: R8/class-system#typed-functions
 static SEXP r8_native(SEXP env, SEXP key, SEXP dispatch) {
   env = frame_of(env);
   R8MethodFn call = NULL;
   SEXP args = PROTECT(native_arguments(env, key, dispatch, &call));
-  R8MethodFn dry_run = r8_dry_run_on ? r8_native_dry_run(key) : NULL;
-  SEXP result = PROTECT(native_run(dry_run != NULL ? dry_run : call, args, dispatch));
-  if (dry_run != NULL) {
-    SEXP desc = PROTECT(Rf_lang2(Rf_install("dry_run_stop_from"), result));
-    Rf_eval(desc, r8_namespace(dispatch));
-    UNPROTECT(1);
-  }
+  SEXP result = PROTECT(native_run(call, args, dispatch));
   SEXP out = PROTECT(function_result(result, key, dispatch, env));
   // The changes of the values that the body gave to R8's interface, such as
   // `R8Api.with_fields`, at the verbosity of the call.
@@ -1851,8 +1832,10 @@ static SEXP r8_native(SEXP env, SEXP key, SEXP dispatch) {
 // body of the call's plan, for `r8explain()`. The routine evaluates and checks
 // the arguments as the routine `native` does (`native_arguments()`), and the
 // companion's body (`r8_native_companion()`) gives the description, which R8's
-// `dry_run_stop_from()` signals, or the plan, which R8's `signal_explained()`
-// signals; a refusal raises the function's error.
+// `dry_run_stop_from()` signals with the first argument, the table, or the
+// plan, which R8's `signal_explained()` signals; a refusal raises the
+// function's error. A dry run and a plan write no message: the changes and
+// the notes of the body go.
 // spec: R8/io#a-dry-run-of-a-call
 static SEXP r8_companion(SEXP env, SEXP key, SEXP which) {
   env = frame_of(env);
@@ -1866,10 +1849,12 @@ static SEXP r8_companion(SEXP env, SEXP key, SEXP which) {
              plan ? "plan" : "dry run");
   }
   SEXP result = PROTECT(native_run(body, args, R_NilValue));
-  SEXP signal =
-    PROTECT(Rf_lang2(Rf_install(plan ? "signal_explained" : "dry_run_stop_from"), result));
+  r8_conversion_clear();
+  SEXP first = XLENGTH(args) > 0 ? VECTOR_ELT(args, 0) : R_NilValue;
+  SEXP signal = PROTECT(Rf_lang3(Rf_install(plan ? "signal_explained" : "dry_run_stop_from"),
+                                 result, PROTECT(quoted(first))));
   Rf_eval(signal, r8_namespace(R_NilValue));
-  UNPROTECT(3);
+  UNPROTECT(4);
   return R_NilValue;
 }
 
@@ -2036,13 +2021,13 @@ static SEXP r8_require(SEXP x) {
 // The C routines that R calls through `.Call()` on a native symbol:
 // list(invoke, exports, construct, find, replaced, find2, find3, call,
 // result, upcast, variant, is_variant, type, variant_of, is_value, names,
-// require, get, fields, check, native, value, dry_running, heard, enter,
-// leave, inform, companion).
+// require, get, fields, check, native, value, heard, enter, leave, inform,
+// companion).
 // R8's `.Call` routines are the Rust code's, registered by extendr; these
 // continue a jump, call R_GetCCallable(), evaluate R code, or read the fields
 // of Rust-stored values from C frames.
 SEXP r8_native_symbols(void) {
-  SEXP out = PROTECT(Rf_allocVector(VECSXP, 28));
+  SEXP out = PROTECT(Rf_allocVector(VECSXP, 27));
   SET_VECTOR_ELT(out, 0, native_symbol((DL_FUNC) r8_invoke));
   SET_VECTOR_ELT(out, 1, native_symbol((DL_FUNC) r8_package_exports));
   SET_VECTOR_ELT(out, 2, native_symbol((DL_FUNC) r8_construct_frame));
@@ -2065,13 +2050,12 @@ SEXP r8_native_symbols(void) {
   SET_VECTOR_ELT(out, 19, native_symbol((DL_FUNC) r8_check_call));
   SET_VECTOR_ELT(out, 20, native_symbol((DL_FUNC) r8_native));
   SET_VECTOR_ELT(out, 21, native_symbol((DL_FUNC) r8_value));
-  SET_VECTOR_ELT(out, 22, native_symbol((DL_FUNC) r8_dry_running));
-  SET_VECTOR_ELT(out, 23, native_symbol((DL_FUNC) r8_c_heard));
-  SET_VECTOR_ELT(out, 24, native_symbol((DL_FUNC) r8_c_enter));
-  SET_VECTOR_ELT(out, 25, native_symbol((DL_FUNC) r8_c_leave));
-  SET_VECTOR_ELT(out, 26, native_symbol((DL_FUNC) r8_c_inform));
-  SET_VECTOR_ELT(out, 27, native_symbol((DL_FUNC) r8_companion));
-  SEXP names = PROTECT(Rf_allocVector(STRSXP, 28));
+  SET_VECTOR_ELT(out, 22, native_symbol((DL_FUNC) r8_c_heard));
+  SET_VECTOR_ELT(out, 23, native_symbol((DL_FUNC) r8_c_enter));
+  SET_VECTOR_ELT(out, 24, native_symbol((DL_FUNC) r8_c_leave));
+  SET_VECTOR_ELT(out, 25, native_symbol((DL_FUNC) r8_c_inform));
+  SET_VECTOR_ELT(out, 26, native_symbol((DL_FUNC) r8_companion));
+  SEXP names = PROTECT(Rf_allocVector(STRSXP, 27));
   SET_STRING_ELT(names, 0, Rf_mkChar("invoke"));
   SET_STRING_ELT(names, 1, Rf_mkChar("exports"));
   SET_STRING_ELT(names, 2, Rf_mkChar("construct"));
@@ -2094,12 +2078,11 @@ SEXP r8_native_symbols(void) {
   SET_STRING_ELT(names, 19, Rf_mkChar("check"));
   SET_STRING_ELT(names, 20, Rf_mkChar("native"));
   SET_STRING_ELT(names, 21, Rf_mkChar("value"));
-  SET_STRING_ELT(names, 22, Rf_mkChar("dry_running"));
-  SET_STRING_ELT(names, 23, Rf_mkChar("heard"));
-  SET_STRING_ELT(names, 24, Rf_mkChar("enter"));
-  SET_STRING_ELT(names, 25, Rf_mkChar("leave"));
-  SET_STRING_ELT(names, 26, Rf_mkChar("inform"));
-  SET_STRING_ELT(names, 27, Rf_mkChar("companion"));
+  SET_STRING_ELT(names, 22, Rf_mkChar("heard"));
+  SET_STRING_ELT(names, 23, Rf_mkChar("enter"));
+  SET_STRING_ELT(names, 24, Rf_mkChar("leave"));
+  SET_STRING_ELT(names, 25, Rf_mkChar("inform"));
+  SET_STRING_ELT(names, 26, Rf_mkChar("companion"));
   Rf_setAttrib(out, R_NamesSymbol, names);
   UNPROTECT(2);
   return out;

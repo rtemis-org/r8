@@ -45,7 +45,6 @@ pub(crate) const SET: crate::exports::Own = crate::exports::Own {
     body: set_body,
     dry_run: Some(set_dry_run),
     explain: Some(set_explain),
-    companions: true,
     generic: None,
 };
 
@@ -178,15 +177,15 @@ impl Call {
         &self,
         f: impl FnOnce() -> Result<std::result::Result<Robj, Robj>>,
     ) -> Result<std::result::Result<Robj, Robj>> {
-        let _mode = Mode::of_call(
-            self.verbosity,
-            self.reorder_levels,
-            self.round_to_microsecond,
-        );
         let calls = !self.functions.is_null();
         let long = crate::interrupt::long(self.x);
-        with_threads(self.threads, || {
-            crate::interrupt::interruptible_if(calls || long, f)
+        crate::interrupt::interruptible_if(calls || long, || {
+            let _mode = Mode::of_call(
+                self.verbosity,
+                self.reorder_levels,
+                self.round_to_microsecond,
+            );
+            with_threads(self.threads, f)
         })
     }
 
@@ -278,6 +277,7 @@ impl Call {
                 threads: usize::try_from(self.threads).unwrap_or(1).max(1),
                 functions: &self.functions,
                 callers: &callers,
+                report: None,
                 qname: SET.name,
             }) {
                 CalcDone::Jumped => return Ok(Ok(().into())),

@@ -28,7 +28,6 @@ pub(crate) const RENAME: crate::exports::Own = crate::exports::Own {
     body: rename_body,
     dry_run: Some(rename_dry_run),
     explain: None,
-    companions: true,
     generic: None,
 };
 
@@ -40,7 +39,6 @@ pub(crate) const CLEAN_NAMES: crate::exports::Own = crate::exports::Own {
     body: clean_names_body,
     dry_run: Some(clean_names_dry_run),
     explain: None,
-    companions: true,
     generic: None,
 };
 

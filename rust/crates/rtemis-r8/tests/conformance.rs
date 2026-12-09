@@ -1663,6 +1663,7 @@ fn run_pivot(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
         x: &ty,
         host: "r",
         lookup: docs,
+        in_rust: &|_| false,
     };
     let explained = explain(x, def, &call, fill, &info);
     let refused = want["refused"].as_str();

@@ -2136,9 +2136,6 @@ fn relation_record(key: &str, f: &Facts) -> Result<Option<rtemis_r8::diagnostic:
                         .filter(|n| !n.is_empty() && n != "NA"),
                 },
                 "progress_hook_failed" => CalledAt::ProgressHook,
-                "explain_ended" => CalledAt::Explained {
-                    function: rtemis_r8::problem::r::qualified_name("R8", &f.text("called")?),
-                },
                 _ => return Ok(None),
             };
             let mut d = Diagnostic::condition(&Called { at }, &s);

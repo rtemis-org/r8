@@ -15,13 +15,11 @@ use extendr_api::SEXP;
 use extendr_api::prelude::*;
 use extendr_api::{Error, Result};
 use extendr_ffi::{R_NamesSymbol, R_xlen_t, Rf_getAttrib, VECTOR_ELT};
-use rtemis_r8::diagnostic::facts::{Takes, WrongKind};
-use rtemis_r8::problem::RSyntax;
 
 use super::{
     CalcCall, CalcDone, CalcEntries, CallColumns, Held, Mode, SummaryColumns, calc_kinds,
-    calc_plan, calc_run_recorded, call_threads, dry_run_list, extra_type, not_held_refusal_of,
-    refusal, result_columns, summary_table, texts_of, typed_functions, with_members, with_threads,
+    calc_plan, calc_run_recorded, call_threads, dry_run_list, key_types, not_held_refusal_of,
+    result_columns, summary_table, texts_of, typed_functions, with_members, with_threads,
 };
 use crate::rview::{inherits, is_null, list_member, sexptype, strings, xlen};
 
@@ -35,7 +33,6 @@ pub(crate) const SUMMARIZE: crate::exports::Own = crate::exports::Own {
     body: summarize_body,
     dry_run: Some(summarize_dry_run),
     explain: Some(summarize_explain),
-    companions: true,
     generic: None,
 };
 
@@ -145,11 +142,11 @@ impl Call {
         &self,
         f: impl FnOnce() -> Result<std::result::Result<Robj, Robj>>,
     ) -> Result<std::result::Result<Robj, Robj>> {
-        let _mode = Mode::of_call(self.verbosity, false, false);
         let calls = !self.functions.is_null();
         let long = crate::interrupt::long(self.x);
-        with_threads(self.threads, || {
-            crate::interrupt::interruptible_if(calls || long, f)
+        crate::interrupt::interruptible_if(calls || long, || {
+            let _mode = Mode::of_call(self.verbosity, false, false);
+            with_threads(self.threads, f)
         })
     }
 
@@ -198,6 +195,7 @@ impl Call {
             threads: usize::try_from(self.threads).unwrap_or(1).max(1),
             functions: &self.functions,
             callers: &callers,
+            report: None,
             qname: SUMMARIZE.name,
         }) {
             CalcDone::Jumped => return Ok(Ok(().into())),
@@ -235,20 +233,7 @@ impl Call {
         names.extend(computed.names.iter().cloned());
         let mut from: Vec<Option<String>> = self.by.iter().cloned().map(Some).collect();
         from.resize(names.len(), None);
-        let mut types = Vec::with_capacity(names.len());
-        for key in &self.by {
-            let column = self
-                .h
-                .names
-                .iter()
-                .position(|n| n.as_ref() == key.as_str())
-                .map(|i| self.h.column(i));
-            types.push(
-                column
-                    .and_then(|c| extra_type(c, key).ok())
-                    .map_or_else(String::new, |t| rtemis_r8::ir::notation::notation(&t)),
-            );
-        }
+        let mut types = key_types(&self.h, &self.by);
         types.extend(kinds.into_iter().map(|(t, _)| t));
         let mut replaced = vec![false; k];
         replaced.resize(names.len(), true);
@@ -289,40 +274,18 @@ impl Call {
     }
 }
 
-/// The refusal of the argument `argument` that is not of the kind `key`
-/// (`rtemis_r8::diagnostic::facts::Takes::from_key()`), which received `x`.
-fn wrong_kind(argument: &str, key: &str, x: SEXP) -> Result<Robj> {
-    let d = WrongKind {
-        argument: argument.to_string(),
-        takes: Takes::from_key(key)
-            .ok_or_else(|| Error::Other(format!("no kind of argument `{key}`")))?,
-        received: crate::diagnostic::received_of(x),
-    }
-    .record(&RSyntax);
-    Ok(refusal(&d))
-}
-
-/// The call of `r8summarize()` of the checked arguments `argv`, `n` of them in
-/// the order of `SUMMARIZE.params`, or its refusal, in this order: of
-/// `aggregates` that is one `calc()` value (`aggregates_not_list`); of
-/// `aggregates` that is not a list without a class of one entry or more whose
-/// names are present (`not_calcs`); of an entry named `by` that is no `calc()`
-/// value (`by_in_aggregates`) and of any other entry that is none
-/// (`not_calc`); and of the options of the threads (`super::call_threads()`).
-/// A typed function from another session that carries its record, whose
-/// declaration the session lacks, is registered first.
-fn read_call(
-    argv: *const rtemis_r8::abi::Sexp,
-    n: usize,
-) -> Result<std::result::Result<Call, Robj>> {
-    if n != SUMMARIZE.params.len() {
-        return Err(Error::Other(format!(
-            "the body of `r8summarize()` takes {} arguments, and received {n}",
-            SUMMARIZE.params.len()
-        )));
-    }
-    let arg = |k: usize| unsafe { *argv.add(k) as SEXP };
-    let (x, aggregates) = (arg(0), arg(1));
+/// The entries of `aggregates`, the argument of the function `function` of
+/// R, by their names, `""` for an unnamed entry, with the `calc()` values; or
+/// the refusal, in this order: of `aggregates` that is one `calc()` value
+/// (`aggregates_not_list`); of `aggregates` that is not a list without a
+/// class of one entry or more whose names are present (`not_calcs`); of an
+/// entry named `by` that is no `calc()` value (`by_in_aggregates`) and of any
+/// other entry that is none (`not_calc`).
+#[allow(clippy::type_complexity)]
+pub(super) fn read_aggregates(
+    aggregates: SEXP,
+    function: &str,
+) -> Result<std::result::Result<(Vec<String>, Vec<SEXP>), Robj>> {
     if inherits(aggregates, "r8_calc") {
         let expr = list_member(aggregates, "expr").unwrap_or(unsafe { extendr_ffi::R_NilValue });
         return Ok(Err(crate::errors::refusal_of(
@@ -345,7 +308,7 @@ fn read_call(
             .collect()
     };
     let Some(tags) = tags else {
-        return Ok(Err(wrong_kind("aggregates", "calcs", aggregates)?));
+        return Ok(Err(super::wrong_kind("aggregates", "calcs", aggregates)?));
     };
     let calcs: Vec<SEXP> = (0..xlen(aggregates))
         .map(|i| unsafe { VECTOR_ELT(aggregates, i as R_xlen_t) })
@@ -355,17 +318,42 @@ fn read_call(
             return Ok(Err(crate::errors::refusal_of(
                 "by_in_aggregates",
                 List::from_pairs([
-                    ("fn", Robj::from("r8summarize")),
+                    ("fn", Robj::from(function)),
                     ("text", Robj::from(crate::fieldtype::deparse(calcs[i]))),
                 ]),
             )?));
         }
-        return Ok(Err(wrong_kind(
+        return Ok(Err(super::wrong_kind(
             &format!("aggregates[[{}]]", i + 1),
             "calc",
             calcs[i],
         )?));
     }
+    Ok(Ok((tags, calcs)))
+}
+
+/// The call of `r8summarize()` of the checked arguments `argv`, `n` of them in
+/// the order of `SUMMARIZE.params`, or its refusal, in this order: of
+/// `aggregates` (`read_aggregates()`), and of the options of the threads
+/// (`super::call_threads()`). A typed function from another session that
+/// carries its record, whose declaration the session lacks, is registered
+/// first.
+fn read_call(
+    argv: *const rtemis_r8::abi::Sexp,
+    n: usize,
+) -> Result<std::result::Result<Call, Robj>> {
+    if n != SUMMARIZE.params.len() {
+        return Err(Error::Other(format!(
+            "the body of `r8summarize()` takes {} arguments, and received {n}",
+            SUMMARIZE.params.len()
+        )));
+    }
+    let arg = |k: usize| unsafe { *argv.add(k) as SEXP };
+    let x = arg(0);
+    let (tags, calcs) = match read_aggregates(arg(1), "r8summarize")? {
+        Ok(e) => e,
+        Err(refused) => return Ok(Err(refused)),
+    };
     let by_arg = arg(2);
     let by = if is_null(by_arg) {
         Vec::new()

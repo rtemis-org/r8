@@ -57,7 +57,8 @@ and returns what the call would change, without building its result: the rows
 before and after, each column of the table before and after, with its name and
 its type, and the columns that each \code{\link[=each]{each()}} of the call selects. It evaluates
 the call's arguments in the caller's frame, runs the function's checks, and stops
-before the function builds its result. \code{\link[=r8explain]{r8explain()}} gives the plan of how a
+before the function builds its result. A table function in an argument runs,
+and only the call itself is dry run. \code{\link[=r8explain]{r8explain()}} gives the plan of how a
 call runs, which numbers the groups of the rows by reading the keys' cells.
 }
 \details{

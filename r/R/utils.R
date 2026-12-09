@@ -224,6 +224,7 @@ r8_hearing_check <- function() {
   ) &&
     isTRUE(withCallingHandlers(heard(), message = function(m) NULL)) &&
     isTRUE(withCallingHandlers(heard(), r8_conversion = function(m) NULL)) &&
+    isTRUE(withCallingHandlers(heard(), r8_cost = function(m) NULL)) &&
     isTRUE(tryCatch(heard(), message = function(m) NULL)) &&
     isTRUE(suppressMessages(heard()))
 } # /R8::r8_hearing_check

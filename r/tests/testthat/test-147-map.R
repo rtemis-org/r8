@@ -216,6 +216,74 @@ test_that("a map that fails ends its progress with the error", {
   )
 })
 
+test_that("a map that R leaves by a jump ends its progress aborted", {
+  # A condition that is not an error, caught by an exiting handler around the
+  # map, leaves it once the hook has begun: from the call of an item, or from
+  # the hook's `update` of a map over a table's columns, whose typed functions
+  # R8 calls with the handlers around the map hidden.
+  stop_map <- function() {
+    signalCondition(structure(
+      class = c("stop_map", "condition"),
+      list(message = "stop", call = NULL)
+    ))
+  }
+  items <- declared(new_function(
+    "stop_items",
+    function(v = arg(type_double())) {
+      Sys.sleep(0.05)
+      if (v >= 8) {
+        stop_map()
+      }
+      v
+    },
+    return_type = type_double()
+  ))
+  log <- recorder()
+  left <- tryCatch(
+    with_hook(log[["hook"]], r8map(as.double(1:12), items)),
+    stop_map = function(cnd) "left"
+  )
+  expect_identical(left, "left")
+  last <- log[["events"]][[length(log[["events"]])]]
+  expect_identical(
+    last[c("event", "status")],
+    list(event = "end", status = "aborted")
+  )
+  log <- recorder()
+  update <- log[["hook"]][["update"]]
+  log[["hook"]][["update"]] <- function(handle, current) {
+    update(handle, current)
+    stop_map()
+  }
+  slow_first <- declared(new_function(
+    "slow_first",
+    function(v = arg(type_vec(type_double()))) {
+      Sys.sleep(0.05)
+      v[[1L]]
+    },
+    return_type = type_double()
+  ))
+  left <- tryCatch(
+    with_hook(
+      log[["hook"]],
+      r8map(
+        Raven(g = 1:12, a = as.double(1:12)),
+        slow_first,
+        by = "g",
+        verbosity = 0L
+      )
+    ),
+    stop_map = function(cnd) "left"
+  )
+  expect_identical(left, "left")
+  events <- vapply(log[["events"]], `[[`, "", "event")
+  expect_identical(events, c("begin", "update", "end"))
+  expect_identical(log[["events"]][[3L]][["status"]], "aborted")
+  # The jump restores the mode of the messages that the map at verbosity 0
+  # set: the next map raises its note.
+  ran_in_r(r8map(Raven(g = 1:2, a = c(1, 2)), slow_first, by = "g"))
+})
+
 test_that("a map of a table's columns counts groups times columns", {
   log <- recorder()
   # 12 calls of 0.05 s: the map runs past the 0.2 s at which the hook begins

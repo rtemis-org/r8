@@ -45,7 +45,24 @@ use crate::rview::{attr, inherits, is_null, sexptype, string_elt, xlen};
 #[allow(improper_ctypes)]
 unsafe extern "C" {
     fn Rf_copyMostAttrib(from: SEXP, to: SEXP);
-    fn Rf_lang4(f: SEXP, a: SEXP, b: SEXP, c: SEXP) -> SEXP;
+}
+
+/// The outcome of a report of the calls done to the progress of a map.
+pub(crate) enum Reported {
+    /// The report ran.
+    Done,
+    /// R jumped out of the report's R code; the jump is held.
+    Held,
+    /// The report's R code failed: the condition of its error.
+    Failed(Robj),
+}
+
+/// The progress of a map, which counts the calls of its typed functions
+/// (`crate::progress::Progress`).
+pub(crate) trait Report {
+    /// Reports `done` calls of `total`, of `columns` expressions, at a report
+    /// point of the count.
+    fn report(&self, done: u64, total: u64, columns: usize) -> Reported;
 }
 
 /// The host of the calls of typed functions in the expressions of a table
@@ -59,9 +76,9 @@ pub(crate) struct RFunctions<'h> {
     closures: HashMap<String, Robj>,
     caller: Option<Function>,
     settle: Option<Function>,
-    /// R8's function that reports the calls done, their total, and the
-    /// columns computed to the progress hook, or `None` without a hook.
-    report: Option<Function>,
+    /// The progress that takes the calls done, their total, and the columns
+    /// computed, or `None` without one.
+    report: Option<&'h dyn Report>,
     /// The calls made, their total, one call for each group of each of the
     /// expressions, as in a map, and the report points of their count.
     steps: std::cell::Cell<u64>,
@@ -155,15 +172,18 @@ fn r8_call_site(site: i32) -> Robj {
 }
 
 thread_local! {
-    /// R8's functions through which a body in Rust calls typed functions,
-    /// which R8 registers at load (`r8_register_callers()`).
+    /// R8's functions through which a body in Rust calls R, which R8
+    /// registers at load (`r8_register_callers()`).
     static CALLERS: RefCell<Option<Robj>> = const { RefCell::new(None) };
 }
 
-/// Registers R8's functions through which a body of R8 in Rust calls the
-/// typed functions of an expression: `call`, `call_typed_function()`;
-/// `settle`, `call_failure()`; and `register`, `register_records()`, which
-/// registers the record that a function from another session carries.
+/// Registers R8's functions through which a body of R8 in Rust calls R: the
+/// typed functions of an expression, `call`, `call_typed_function()`, and
+/// `settle`, `call_failure()`; `register`, `register_records()`, which
+/// registers the record that a function from another session carries; and,
+/// for the progress of a map (`crate::progress`), `hook`, `hook_call()`, which
+/// calls the progress hook; `say`, `.message()`; `inform`, `r8_inform()`;
+/// `unwound`, `progress_unwound()`; and `plan`, `plan_of()`.
 ///
 /// @param callers List: The functions, by these names.
 /// @return `NULL`.
@@ -189,11 +209,11 @@ extendr_module! {
 impl<'h> RFunctions<'h> {
     /// The closures of `functions`, a list named by qualified names, over the
     /// columns `columns`, a list named `names`, of a table that `docs` declares;
-    /// `callers` holds R8's `call_typed_function()`, `call_failure()`, and the function
-    /// that reports progress, as `call`, `settle`, and `report`; `computed`
-    /// holds the names of the columns computed, one for each expression; and
-    /// the cells of the key columns `keys` of the table value `table` name the
-    /// group of an error.
+    /// `callers` holds R8's `call_typed_function()` and `call_failure()`, as
+    /// `call` and `settle`; `report` takes the calls done, or `None`;
+    /// `computed` holds the names of the columns computed, one for each
+    /// expression; and the cells of the key columns `keys` of the table value
+    /// `table` name the group of an error.
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn new(
         names: &'h [String],
@@ -201,6 +221,7 @@ impl<'h> RFunctions<'h> {
         docs: &'h DocumentSet,
         functions: &Robj,
         callers: &Robj,
+        report: Option<&'h dyn Report>,
         computed: &[String],
         table: SEXP,
         keys: &[String],
@@ -218,7 +239,7 @@ impl<'h> RFunctions<'h> {
             closures,
             caller: crate::rview::element(callers, "call").as_function(),
             settle: crate::rview::element(callers, "settle").as_function(),
-            report: crate::rview::element(callers, "report").as_function(),
+            report,
             steps: std::cell::Cell::new(0),
             total: std::cell::Cell::new(0),
             expressions: computed.len(),
@@ -276,36 +297,21 @@ impl<'h> RFunctions<'h> {
         if !self.stride.borrow_mut().advance_to(done) {
             return Ok(());
         }
-        let Some(report) = &self.report else {
+        let Some(report) = self.report else {
             return Ok(());
         };
-        // The hook runs as R code runs, its conditions seen by the handlers of
-        // the caller, such as `suppressMessages()`.
-        let total = self.total.get().max(done) as f64;
-        let call: Robj = unsafe {
-            Robj::from_sexp(Rf_lang4(
-                report.get(),
-                Robj::from(done as f64).get(),
-                Robj::from(total).get(),
-                Robj::from(self.expressions as f64).get(),
-            ))
-        };
-        let out = match crate::rust_stored::eval_holding_jump(unsafe { call.get() }, unsafe {
-            extendr_ffi::R_GlobalEnv
-        }) {
-            crate::rust_stored::Called::Value(v) => unsafe { Robj::from_sexp(v) },
-            crate::rust_stored::Called::Held => {
+        let total = self.total.get().max(done);
+        let out = match report.report(done, total, self.expressions) {
+            Reported::Done => return Ok(()),
+            Reported::Held => {
                 self.jumped.set(true);
                 return Err(CallFailed {
                     at,
                     message: "R jumped inside the progress hook".to_string(),
                 });
             }
-            crate::rust_stored::Called::Failed(m) => Robj::from(m),
+            Reported::Failed(out) => out,
         };
-        if out.is_null() {
-            return Ok(());
-        }
         let message = if out.is_string() {
             out.as_str().unwrap_or_default().to_string()
         } else {

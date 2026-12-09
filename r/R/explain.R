@@ -44,7 +44,8 @@ signal_explained <- function(plan, x = NULL, functions = NULL) {
 #' `r8join()`, `r8unpivot()`, or `r8pivot()`, unevaluated, and returns its plan: the stages of the call, where each runs, in
 #' Rust or in R, the typed function that each calls and the language of its body,
 #' the calls, and the stages that each reads. It evaluates the call's arguments in
-#' the caller's frame, runs the function's checks, compiles its expressions against
+#' the caller's frame, where a table function in an argument runs and only the call
+#' itself is explained, runs the function's checks, compiles its expressions against
 #' the table, and numbers the groups of the rows, then stops before it evaluates a
 #' row or calls a typed function. Numbering the groups reads the cells of the key
 #' columns; [r8dry_run()] gives what a call would change from its checks, and
@@ -173,66 +174,7 @@ signal_explained <- function(plan, x = NULL, functions = NULL) {
 #' options(op)
 r8explain <- function(call) {
   e <- substitute(call)
-  env <- parent.frame()
-  if (!is.call(e)) {
-    r8_fail("explain_call", received = e)
-  }
-  fn <- eval(e[[1L]], env)
-  known <- list(
-    r8map = r8map,
-    r8summarize = r8summarize,
-    r8set = r8set,
-    r8join = r8join,
-    r8unpivot = r8unpivot,
-    r8pivot = r8pivot
-  )
-  which <- names(known)[vapply(known, identical, NA, fn)]
-  if (length(which) == 0L) {
-    r8_fail("explain_call", received = e)
-  }
-  # The arguments evaluate before the call, so that a table function in an
-  # argument runs and only the outer call is explained. The call reads them as
-  # variables of a frame of its own, so that its call holds names and not the
-  # values of whole tables.
-  args <- as.list(e)[-1L]
-  frame <- new.env(parent = env)
-  held <- paste0(".r8_arg", seq_along(args))
-  for (i in seq_along(args)) {
-    assign(held[[i]], eval(args[[i]], env), envir = frame)
-  }
-  # A function with a companion runs it in place of its body, with the same
-  # checks (`companion()`); a benchmark records no plan of it.
-  explain <- companion_of(fn, "explain")
-  if (!is.null(explain)) {
-    collected <- r8_bench_collect(FALSE)
-    on.exit(r8_bench_collect(collected), add = TRUE)
-  }
-  assign(".r8_fn", explain %||% fn, envir = frame)
-  run <- as.call(c(
-    list(as.name(".r8_fn")),
-    stats::setNames(lapply(held, as.name), names(args))
-  ))
-  depth <- .r8_watch[["depth"]]
-  .r8_watch[["explaining"]] <- TRUE
-  .r8_watch[["depth"]] <- 0L
-  on.exit(
-    {
-      .r8_watch[["explaining"]] <- NULL
-      .r8_watch[["depth"]] <- depth
-      .r8_watch[["label"]] <- NULL
-    },
-    add = TRUE
-  )
-  ended <- tryCatch(
-    {
-      eval(run, frame)
-      NULL
-    },
-    r8_explained = identity
-  )
-  if (is.null(ended)) {
-    r8_fail("explain_ended", called = which)
-  }
+  ended <- companion_run(e, parent.frame(), "explain")
   plan_of(ended[["plan"]][["nodes"]], e, ended[["functions"]])
 } # /R8::r8explain
 

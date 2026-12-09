@@ -344,67 +344,8 @@ r8pivot <- function(
   if (...length() > 0L) {
     .refuse_dots(...)
   }
-  call <- pivot_call(
-    names_from,
-    values_from,
-    aggregates,
-    by,
-    fill,
-    separator,
-    n_threads
-  )
-  called <- calc_callers(call[["functions"]])
-  # The columns whose cells identify a cell of the wide form, for the message
-  # of a failed aggregate.
-  keys <- c(by, names_from)
-  res <- r8_table_pivot(x, call, called[["functions"]], called[["caller"]])
-  calc_refused(res, x, keys)
-  res <- table_result(res, x)
-  .Call(.r8_c_inform, verbosity)
-  res
+  rust()
 } # /R8::r8pivot
-
-
-# %% pivot_call ----
-#' The call of a pivot, as the binding takes it
-#'
-#' @param names_from,values_from,aggregates,by,fill,separator,n_threads The
-#'   arguments of `r8pivot()`.
-#'
-#' @return A list of `names_from`, `values_from`, `by`, `fill`, and
-#'   `separator`, as given; `exprs`, `names`, `types`, and `functions` of
-#'   `aggregates` (`calc_entries()`), `NULL` without it; and `threads`, the
-#'   call's threads.
-#'
-#' @keywords internal
-#' @noRd
-pivot_call <- function(
-  names_from,
-  values_from,
-  aggregates,
-  by,
-  fill,
-  separator,
-  n_threads
-) {
-  run <- NULL
-  if (!is.null(aggregates)) {
-    check_aggregates(aggregates, "r8pivot")
-    run <- calc_entries(aggregates)
-  }
-  list(
-    names_from = names_from,
-    values_from = values_from,
-    exprs = run[["exprs"]],
-    names = run[["names"]],
-    types = run[["types"]],
-    functions = run[["functions"]],
-    by = by,
-    fill = fill,
-    separator = separator,
-    threads = threads_of(n_threads)
-  )
-} # /R8::pivot_call
 
 
 # %% stack.r8_table ----

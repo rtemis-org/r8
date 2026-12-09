@@ -823,185 +823,6 @@ table_result <- function(res, x) {
 } # /R8::table_result
 
 
-# %% calc_entries ----
-#' The entries of calc() values, as the binding takes them
-#'
-#' @param entries List: The `calc()` values, named by the entries' names, or
-#'   unnamed.
-#'
-#' @return A list of `exprs`, the expressions, named by the entries' names, `""`
-#'   for an unnamed entry; `names`, `NULL`, or a list of `NULL` or the names of
-#'   each entry's `calc(names = )`; `types`, `NULL`, or a list of `NULL` or the
-#'   column type of each entry's `calc(type = )`; and `functions`, the typed
-#'   functions that the expressions call, by their qualified names.
-#'
-#' @keywords internal
-#' @noRd
-calc_entries <- function(entries) {
-  n <- length(entries)
-  exprs <- vector("list", n)
-  given <- vector("list", n)
-  stated <- vector("list", n)
-  functions <- list()
-  for (i in seq_len(n)) {
-    e <- unclass(entries[[i]])
-    exprs[i] <- list(e[["expr"]])
-    given[i] <- list(e[["names"]])
-    stated[i] <- list(e[["type"]])
-    if (length(e[["functions"]]) > 0L) {
-      functions <- c(functions, e[["functions"]])
-    }
-  }
-  names(exprs) <- names(entries) %||% rep("", n)
-  list(
-    exprs = exprs,
-    names = if (!all(vapply(given, is.null, NA))) given,
-    types = if (!all(vapply(stated, is.null, NA))) stated,
-    functions = functions
-  )
-} # /R8::calc_entries
-
-
-# %% table_calc ----
-#' The columns that calc() values compute over a table
-#'
-#' The binding expands the entries in the core: each `each()` resolved against
-#' the table's columns, each expression expanded for each selected column, and
-#' each column named. It calls each typed function that the values call
-#' through `call_typed_function()`; the error of a call that fails is raised with the
-#' column, the function, the keys of the group, and the call's condition as
-#' `parent`.
-#'
-#' @param x The table.
-#' @param entries List: The `calc()` values, named by the entries' names, or
-#'   unnamed.
-#' @param by Character: The key columns.
-#' @param summary Logical: One value for each group.
-#' @param n_threads Optional Integer: The argument `n_threads`.
-#' @param fn Character: The table function, for a message.
-#' @param report Optional function: Of the calls done and their total, which
-#'   reports them to the progress hook (`map_progress()`).
-#' @param map Logical: Each column is named after the column it reads, as
-#'   `r8map()` names them.
-#' @param verbosity Integer [0, Inf): The verbosity of the table function, at
-#'   which the call's messages are raised (`r8_inform()`); 0 drops them.
-#'
-#' @return The list that `r8_table_calc()` gives: the computed `columns`, with
-#'   their `names`, `entry`, the entry of each, and `selections`, the columns
-#'   that each `each()` considers, or `NULL` where no entry holds one; with
-#'   `types`, the column type of each column's `calc(type = )` by position and
-#'   `NULL` for the others, where an entry names one. The core takes the types
-#'   with the expressions, and a stated type decides the zone of a column of
-#'   date-times (spec: R8/raven#summaries).
-#'
-#' @keywords internal
-#' @noRd
-table_calc <- function(
-  x,
-  entries,
-  by,
-  summary,
-  n_threads,
-  fn,
-  report = NULL,
-  map = FALSE,
-  verbosity = 1L
-) {
-  run <- calc_entries(entries)
-  called <- calc_callers(run[["functions"]], report)
-  functions <- called[["functions"]]
-  caller <- called[["caller"]]
-  if (explaining()) {
-    signal_explained(
-      r8_table_plan(
-        x,
-        run[["exprs"]],
-        by,
-        list(
-          name = fn,
-          label = .r8_watch[["label"]],
-          summary = summary,
-          threads = threads_of(n_threads),
-          names = run[["names"]],
-          types = run[["types"]],
-          map = map
-        )
-      ),
-      x,
-      functions
-    )
-  }
-  # A run whose plan a collector takes traces its stages.
-  trace <- watch_trace(fn)
-  res <- r8_table_calc(
-    x,
-    run[["exprs"]],
-    by,
-    list(
-      summary = summary,
-      threads = threads_of(n_threads),
-      names = run[["names"]],
-      types = run[["types"]],
-      map = map,
-      trace = trace,
-      qname = fn
-    ),
-    functions,
-    caller
-  )
-  if (!is.null(trace)) {
-    watch_pending(res, functions, trace)
-  }
-  calc_refused(res, x, by)
-  out <- table_result(res, x)
-  if (!is.null(run[["types"]])) {
-    out[["types"]] <- run[["types"]][out[["entry"]]]
-  }
-  .Call(.r8_c_inform, verbosity)
-  out
-} # /R8::table_calc
-
-
-# %% calc_callers ----
-#' The typed functions that calc() values call, and their callers
-#'
-#' Registers the record that a function from another session carries, where
-#' the session lacks its declaration.
-#'
-#' @param functions List: The typed functions that the expressions call, by
-#'   their qualified names, each possibly more than once (`calc_entries()`).
-#' @param report Optional function: Of the calls done and their total, which
-#'   reports them to the progress hook (`map_progress()`).
-#'
-#' @return A list of `functions`, each function once, or `NULL` where the
-#'   expressions call none; and `caller`, the list of `call`, `settle`, and
-#'   `report` that the binding calls them through, or `NULL`.
-#'
-#' @keywords internal
-#' @noRd
-calc_callers <- function(functions, report = NULL) {
-  if (length(functions) == 0L) {
-    return(list(functions = NULL, caller = NULL))
-  }
-  functions <- functions[!duplicated(names(functions))]
-  # A value from another session carries the records of its functions.
-  for (qname in names(functions)) {
-    record <- attr(functions[[qname]], "r8_record")
-    if (is.null(r8_function_ir(qname)) && !is.null(record)) {
-      register_records(list(record))
-    }
-  }
-  list(
-    functions = functions,
-    caller = list(
-      call = call_typed_function,
-      settle = call_failure,
-      report = report
-    )
-  )
-} # /R8::calc_callers
-
-
 # %% calc_site_failed ----
 #' Raise the error of a call of a compiled body in a computed column
 #'
@@ -1556,12 +1377,26 @@ OWN_FUNCTIONS <- list(
   select_names = list(
     name = "select_names",
     description = "The columns of a table, by name.",
-    return_type = quote(type_dyn(Table))
+    return_type = quote(type_dyn(Table)),
+    dry_run = quote(rust())
   ),
   drop_names = list(
     name = "drop_names",
     description = "A table without the columns named.",
-    return_type = quote(type_dyn(Table))
+    return_type = quote(type_dyn(Table)),
+    dry_run = quote(rust())
+  ),
+  select_each = list(
+    name = "select_each",
+    description = "The columns of a table that an each() value selects.",
+    return_type = quote(type_dyn(Table)),
+    dry_run = quote(rust())
+  ),
+  drop_each = list(
+    name = "drop_each",
+    description = "A table without the columns that an each() value selects.",
+    return_type = quote(type_dyn(Table)),
+    dry_run = quote(rust())
   ),
   r8join = list(
     name = "join",
@@ -1613,44 +1448,24 @@ OWN_FUNCTIONS <- list(
     name = "pivot",
     description = "The values of a column spread across new columns, one row for each group of the id columns.",
     return_type = quote(type_dyn(Table)),
-    dry_run = quote(dry_run_pivot(table_result(
-      r8_table_pivot_dry_run(
-        x,
-        pivot_call(
-          names_from,
-          values_from,
-          aggregates,
-          by,
-          fill,
-          separator,
-          n_threads
-        )
-      ),
-      x
-    ))),
-    explain = quote(signal_explained(
-      r8_table_pivot_plan(
-        x,
-        pivot_call(
-          names_from,
-          values_from,
-          aggregates,
-          by,
-          fill,
-          separator,
-          n_threads
-        )
-      ),
-      x
-    ))
+    dry_run = quote(rust()),
+    explain = quote(rust())
+  ),
+  map_columns = list(
+    name = "map_columns",
+    description = "One row for each group of a table's rows by its keys, of the keys and a calc() value or a typed function of each other column.",
+    return_type = quote(type_dyn(Table)),
+    dry_run = quote(rust()),
+    explain = quote(rust())
   )
 )
 
 
 # %% .r8_companions ----
-# The companions of R8's typed functions, by the function's name in R8's
-# namespace: `fn`, the function; `dry_run` and `explain`, its companions, or
-# `NULL`. `declare_own()` fills it at load.
+# The companions of R8's typed functions and generics, by the function's name
+# in R8's namespace: `fn`, the function; `dry_run` and `explain`, its
+# companions, or `NULL`. `declare_map()`, `declare_own()`, and
+# `declare_selections()` fill it at load.
 .r8_companions <- new.env(parent = emptyenv())
 
 
@@ -1671,11 +1486,16 @@ OWN_FUNCTIONS <- list(
 #' @noRd
 declare_own <- function(ns) {
   # The functions through which a body in Rust calls the typed functions of an
-  # expression.
+  # expression, the progress hook, R8's lines, and R8's plan of a run.
   r8_register_callers(list(
     call = call_typed_function,
     settle = call_failure,
-    register = register_records
+    register = register_records,
+    hook = hook_call,
+    say = .message,
+    inform = r8_inform,
+    unwound = progress_unwound,
+    plan = plan_of
   ))
   declared <- character()
   for (export in names(OWN_FUNCTIONS)) {
@@ -1781,6 +1601,177 @@ companion_of <- function(fn, which) {
   }
   NULL
 } # /R8::companion_of
+
+
+# %% companion_run ----
+#' Run a call with its function's companion in place of the function
+#'
+#' Evaluates the call `e` as written, in a frame whose parent is `env` and in
+#' which the call's function name is an active binding: its first lookup, the
+#' call's own, gives the companion `which` of the function (`companion_of()`),
+#' and each later lookup gives the function, so that a call of the same
+#' function in an argument runs as written. A call of `pkg::name` runs as a
+#' call of `name`. The companion evaluates the arguments, so that a table
+#' function in an argument runs, and signals what the call would change or the
+#' call's plan. The binding's collector of plans pauses while the call runs, so
+#' that a benchmark records no plan of it or of its arguments.
+#'
+#' @param e Call: The call, unevaluated.
+#' @param env Environment: The caller's frame, where the call's names are
+#'   found.
+#' @param which Character \{"dry_run", "explain"\}: The companion.
+#'
+#' @return The condition that the companion signals: of class `r8_dry_run` or
+#'   `r8_explained`; refuses a call of a function without the companion
+#'   (`refuse_companion()`).
+#'
+#' @keywords internal
+#' @noRd
+companion_run <- function(e, env, which) {
+  head <- if (is.call(e)) e[[1L]]
+  if (
+    is.call(head) &&
+      (identical(head[[1L]], as.name("::")) ||
+        identical(head[[1L]], as.name(":::")))
+  ) {
+    head <- head[[3L]]
+  }
+  if (!is.name(head)) {
+    refuse_companion(which, e)
+  }
+  fn <- eval(e[[1L]], env)
+  run <- companion_of(fn, which)
+  if (is.null(run)) {
+    refuse_companion(which, e)
+  }
+  frame <- new.env(parent = env)
+  first <- TRUE
+  makeActiveBinding(
+    head,
+    function() {
+      if (first) {
+        first <<- FALSE
+        return(run)
+      }
+      fn
+    },
+    frame
+  )
+  e[[1L]] <- head
+  collected <- r8_bench_collect(FALSE)
+  on.exit(r8_bench_collect(collected), add = TRUE)
+  ended <- tryCatch(
+    {
+      eval(e, frame)
+      NULL
+    },
+    r8_dry_run = identity,
+    r8_explained = identity
+  )
+  if (is.null(ended)) {
+    stop("the companion of `", as.character(head), "()` returned no condition")
+  }
+  ended
+} # /R8::companion_run
+
+
+# %% refuse_companion ----
+#' Refuse a call that r8dry_run() or r8explain() takes and cannot run
+#'
+#' @param which Character \{"dry_run", "explain"\}: The companion.
+#' @param e The call, as written.
+#'
+#' @return No return: raises `r8dry_run_call` or `explain_call`.
+#'
+#' @keywords internal
+#' @noRd
+refuse_companion <- function(which, e) {
+  if (identical(which, "dry_run")) {
+    r8_fail("r8dry_run_call", call = e)
+  }
+  r8_fail("explain_call", received = e)
+} # /R8::refuse_companion
+
+
+# %% with_companions ----
+#' A method of a generic of R8 with its companions
+#'
+#' @param method Function: The method.
+#' @param dry_run,explain Optional functions: Its companions, of the method's
+#'   parameters, which `generic_companion()` calls in its place.
+#'
+#' @return `method`, with the companions as the attribute `r8_companions`.
+#'
+#' @keywords internal
+#' @noRd
+with_companions <- function(method, dry_run = NULL, explain = NULL) {
+  attr(method, "r8_companions") <- list(dry_run = dry_run, explain = explain)
+  method
+} # /R8::with_companions
+
+
+# %% method_companion ----
+#' The companion of the method that a generic found
+#'
+#' @param m Function: The method, as the generic finds it.
+#' @param which Character \{"dry_run", "explain"\}: The companion.
+#'
+#' @return The companion (`with_companions()`); refuses the call of the
+#'   generic, the caller's, where the method has none.
+#'
+#' @keywords internal
+#' @noRd
+method_companion <- function(m, which) {
+  companion <- attr(m, "r8_companions", exact = TRUE)[[which]]
+  if (is.null(companion)) {
+    refuse_companion(which, sys.call(-1L))
+  }
+  companion
+} # /R8::method_companion
+
+
+# %% generic_companion ----
+#' The companion of a generic of R8
+#'
+#' The closure of the formals and the body of the generic `g`, in which the
+#' method that the generic finds gives way to its companion `which`
+#' (`method_companion()`), called with the generic's arguments: the generic's
+#' checks run, and the companion signals in place of the method's result.
+#'
+#' @param g An `r8_generic`.
+#' @param which Character \{"dry_run", "explain"\}: The companion.
+#'
+#' @return Function.
+#'
+#' @keywords internal
+#' @noRd
+generic_companion <- function(g, which) {
+  ns <- asNamespace("R8")
+  routines <- c(".r8_c_call", ".r8_c_find", ".r8_c_find2", ".r8_c_find3")
+  # The call of the routine that finds the method (`make_generic()`).
+  finds <- function(e) {
+    is.call(e) &&
+      identical(e[[1L]], quote(.Call)) &&
+      is.call(e[[2L]]) &&
+      as.character(e[[2L]][[3L]]) %in% routines
+  }
+  replaced <- function(e) {
+    if (finds(e)) {
+      return(as.call(list(
+        call("$", ns, as.name("method_companion")),
+        e,
+        which
+      )))
+    }
+    for (i in seq_along(e)) {
+      if (is.call(e[[i]])) {
+        e[[i]] <- replaced(e[[i]])
+      }
+    }
+    e
+  }
+  as.function(c(formals(g), replaced(base::body(g))), envir = environment(g))
+} # /R8::generic_companion
 
 
 # %% [<-.r8_table ----
@@ -2385,36 +2376,6 @@ r8summarize <- function(
 } # /R8::r8summarize
 
 
-# %% summary_table ----
-#' The raven of a summary of a map
-#'
-#' The binding assembles it (`r8_summary_table()`), as the body of
-#' `r8summarize()` does.
-#'
-#' @param x A value of a table.
-#' @param by Character: The key columns.
-#' @param first Integer: The first row of each group, or `NULL` without keys.
-#' @param columns List: The computed vectors.
-#' @param units Character: Their units, `NA` for none.
-#' @param names Character: Their names.
-#' @param types Optional list: For each computed vector, `NULL` or the column
-#'   type of its `calc(type = )`, against which it is checked and which the
-#'   raven stores, without a message of a change of storage.
-#'
-#' @return A [Raven].
-#'
-#' @keywords internal
-#' @noRd
-summary_table <- function(x, by, first, columns, units, names, types = NULL) {
-  res <- r8_summary_table(x, by, first, columns, units, names, types)
-  if (inherits(res, "r8_problems")) {
-    table_result(res, x)
-  }
-  .Call(.r8_c_inform, 1L)
-  res
-} # /R8::summary_table
-
-
 # %% r8map ----
 # R8 declares the generic when it loads (`declare_map()`).
 
@@ -2549,9 +2510,14 @@ r8map <- NULL
 
 
 # %% declare_map ----
-#' Declare the generic r8map() and its methods for tables
+#' Declare the generic r8map() and its methods
 #'
-#' @param ns Environment: R8's namespace.
+#' The methods for a table call `map_columns()`, a typed function of R8 whose
+#' body is in Rust, and the methods for a list or a vector `map_items()`. Each
+#' method carries its companions (`with_companions()`), and `.r8_companions`
+#' holds the generic's (`generic_companion()`).
+#'
+#' @param ns Environment: R8's namespace, after `declare_own()`.
 #'
 #' @return `NULL`, invisibly.
 #'
@@ -2590,8 +2556,17 @@ declare_map <- function(ns) {
     description = "`f` of each item of `x`, in the container of its return type.",
     dispatch = c("x", "f")
   )
-  implement(r8map, Raven, host_class("r8_calc")) <- map_calc
-  implement(r8map, Raven, host_class("r8_function")) <- map_typed_function
+  # A table's methods call `map_columns()`, whose body is in Rust.
+  of_table <- function(x, f, by, args, n_threads, verbosity) {
+    map_columns(x, f, by, args, n_threads, verbosity)
+  }
+  for (kind in list(host_class("r8_calc"), host_class("r8_function"))) {
+    implement(r8map, Raven, kind) <- with_companions(
+      of_table,
+      dry_run = companion_of(map_columns, "dry_run"),
+      explain = companion_of(map_columns, "explain")
+    )
+  }
   kinds <- list(
     "list",
     type_vec(type_logical()),
@@ -2600,63 +2575,64 @@ declare_map <- function(ns) {
     type_vec(type_character())
   )
   for (kind in kinds) {
-    implement(r8map, kind, host_class("r8_function")) <- map_items
+    implement(r8map, kind, host_class("r8_function")) <- with_companions(
+      map_items,
+      dry_run = map_items_dry_run,
+      explain = map_items_explain
+    )
   }
   assign("r8map", r8map, envir = ns)
+  .r8_companions[["r8map"]] <- list(
+    fn = r8map,
+    dry_run = generic_companion(r8map, "dry_run"),
+    explain = generic_companion(r8map, "explain")
+  )
   invisible(NULL)
 } # /R8::declare_map
 
 
-# %% map_calc ----
-#' The method of r8map() for a table and a calc()
+# %% map_columns ----
+#' The map of a calc() value or a typed function over the columns of a table
+#'
+#' The method of `r8map()` for a table and a `calc()` value or a typed
+#' function, a typed function of R8 whose body is in Rust (`OWN_FUNCTIONS`,
+#' `MAP_COLUMNS` in `r/src/rust/src/table/map.rs`). A typed function `f` is
+#' mapped as `calc(f(each()))`.
 #'
 #' @keywords internal
 #' @noRd
-map_calc <- function(x, f, by, args, n_threads, verbosity) {
-  if (watch_enter()) {
-    on.exit(watch_leave(), add = TRUE)
-  }
-  verbosity <- verbosity_of(verbosity)
-  if (!is.null(args)) {
-    r8_fail("args_of_table", received = args)
-  }
-  by <- map_by(x, by)
-  if (dry_running()) {
-    dry_run_summary(x, list(f), by, map = TRUE)
-  }
-  map_progress(
+map_columns <- function(
+  x = arg(type_dyn(Table), description = "An R8 table."),
+  f = arg(
+    description = "A calc() value whose each() selects the columns mapped, or a typed function whose first parameter takes each column."
+  ),
+  by = arg(
+    type_vec(type_character(), unique = TRUE),
     NULL,
-    paste0("calc(", calc_text(f), ")"),
-    function(step, report) {
-      map_calc_run(x, f, by, n_threads, report = report, verbosity = verbosity)
-    },
-    verbosity = verbosity,
-    place = map_place(
-      "rust",
-      names(unclass(f)[["functions"]]) %||% character()
-    ),
-    threads = threads_of(n_threads),
-    hooked = FALSE
+    description = "The key columns whose groups the map is over.",
+    columns_of = "x"
+  ),
+  args = arg(
+    default = NULL,
+    description = "`NULL`: the columns give every argument, and calc() writes the others."
+  ),
+  n_threads = arg(
+    type_integer(min = 1L),
+    NULL,
+    description = paste(
+      "The threads that the work in Rust may use; `NULL` takes the setting",
+      "`n_threads` (`r8setting()`), the option `r8.n_threads` or the",
+      "built-in count."
+    )
+  ),
+  verbosity = arg(
+    type_integer(min = 0L, whole_doubles = TRUE),
+    1L,
+    description = "0 writes no message; 1 the start and the end of a map longer than 0.2 s, and the calls of typed functions whose body is R code."
   )
-} # /R8::map_calc
-
-
-# %% map_by ----
-#' The key columns of a map
-#'
-#' @param x A value of a table.
-#' @param by Optional Character: The keys.
-#'
-#' @return Character: The names, of length 0 without keys.
-#'
-#' @keywords internal
-#' @noRd
-map_by <- function(x, by) {
-  if (is.null(by)) {
-    return(character())
-  }
-  key_columns(x, by, quote(by), environment(), "by")
-} # /R8::map_by
+) {
+  rust()
+} # /R8::map_columns
 
 
 # %% map_place ----
@@ -2703,116 +2679,6 @@ verbosity_of <- function(verbosity) {
 } # /R8::verbosity_of
 
 
-# %% map_calc_run ----
-#' The map of a calc() over the columns of a table
-#'
-#' @param x The table.
-#' @param f A calc(), whose `each()` selects the columns mapped.
-#' @param by Character: The key columns (`map_by()`).
-#' @param n_threads The argument of r8map().
-#' @param report Optional function: Of the calls done, their total, and the
-#'   columns computed, which reports them to the progress hook
-#'   (`map_progress()`).
-#' @param verbosity Integer [0, Inf): The argument of r8map().
-#'
-#' @return The table of the summaries, each named after the column it reads.
-#'
-#' @keywords internal
-#' @noRd
-map_calc_run <- function(x, f, by, n_threads, report = NULL, verbosity = 1L) {
-  res <- table_calc(
-    x,
-    list(f),
-    by,
-    TRUE,
-    n_threads,
-    "R8::map",
-    report = report,
-    map = TRUE,
-    verbosity = verbosity
-  )
-  summary_table(
-    x,
-    by,
-    res[["first"]],
-    res[["columns"]],
-    res[["units"]],
-    res[["names"]],
-    res[["types"]]
-  )
-} # /R8::map_calc_run
-
-
-# %% map_typed_function ----
-#' The method of r8map() for a table and a typed function
-#'
-#' The map of `calc(f(each()))`: each column that is not a key takes the first
-#' parameter.
-#'
-#' @keywords internal
-#' @noRd
-map_typed_function <- function(x, f, by, args, n_threads, verbosity) {
-  if (watch_enter()) {
-    on.exit(watch_leave(), add = TRUE)
-  }
-  verbosity <- verbosity_of(verbosity)
-  if (!is.null(args)) {
-    r8_fail("args_of_table", received = args)
-  }
-  sig <- map_signature(f, NULL)
-  returns <- sig[["returns"]]
-  if (identical(returns[["kind"]], "option")) {
-    returns <- returns[["inner"]]
-  }
-  if (
-    !returns[["kind"]] %in%
-      c(
-        "logical",
-        "integer",
-        "double",
-        "character",
-        "date",
-        "posixct",
-        "civil_datetime"
-      )
-  ) {
-    r8_fail(
-      "not_mappable_function",
-      typed = sig[["name"]],
-      need = "scalar_return",
-      received = f
-    )
-  }
-  env <- new.env(parent = emptyenv())
-  assign(".r8_f", f, envir = env)
-  given <- list(quote(each()))
-  names(given) <- sig[["item"]]
-  e <- as.call(c(list(as.name(".r8_f")), given))
-  value <- do.call(calc, list(call("quote", e)), envir = env)
-  by <- map_by(x, by)
-  if (dry_running()) {
-    dry_run_summary(x, list(value), by, map = TRUE)
-  }
-  map_progress(
-    NULL,
-    sig[["name"]],
-    function(step, report) {
-      map_calc_run(
-        x,
-        value,
-        by,
-        n_threads,
-        report = report,
-        verbosity = verbosity
-      )
-    },
-    verbosity = verbosity,
-    place = map_place("rust", sig[["name"]]),
-    threads = threads_of(n_threads)
-  )
-} # /R8::map_typed_function
-
-
 # %% map_hook ----
 #' The hook of the progress of maps, which a host draws
 #'
@@ -2840,19 +2706,55 @@ map_hook <- function() {
 } # /R8::map_hook
 
 
+# %% hook_call ----
+#' A call of a function of the progress hook or of R8's messages
+#'
+#' The binding calls the hook of the option `r8.progress` and `.message()`
+#' through it, as R code runs (`r/src/rust/src/progress.rs`).
+#'
+#' @param f Function: The function called.
+#' @param ... Its arguments.
+#'
+#' @return A list of the value of `f`, or the condition of its error.
+#'
+#' @keywords internal
+#' @noRd
+hook_call <- function(f, ...) {
+  tryCatch(list(f(...)), error = identity)
+} # /R8::hook_call
+
+
+# %% progress_unwound ----
+#' End the progress of a map whose frame R leaves by a jump
+#'
+#' A map whose body is in Rust registers it on the exit of its frame once the
+#' hook takes its progress; it calls the hook's `end` with `"aborted"` where the
+#' map began the hook and did not end it (`r8_progress_unwound()`).
+#'
+#' @param frame Environment: The frame of the map's call.
+#'
+#' @return `NULL`, invisibly.
+#'
+#' @keywords internal
+#' @noRd
+progress_unwound <- function(frame) {
+  begun <- r8_progress_unwound(frame)
+  if (!is.null(begun)) {
+    begun[["end"]](begun[["handle"]], "aborted")
+  }
+  invisible(NULL)
+} # /R8::progress_unwound
+
+
 # %% map_progress ----
-#' The steps of a map, with its progress and its messages
+#' The calls of a map over items, with its progress and its messages
 #'
-#' Reads the option `r8.progress` once (`map_hook()`). A map reports its steps at
-#' a stride that doubles while reports come within 0.05 s and halves when they
-#' come after 0.2 s, and calls `begin` at the first report after 0.2 s, so that a
-#' shorter map reports nothing; `end` follows with `"completed"`, `"failed"`, or
-#' `"aborted"`.
-#'
-#' A map whose calls Rust makes counts them in Rust, at the report points of
-#' `rtemis_r8::progress::Stride`, and calls `report(current, total, columns)`,
-#' with the columns that it computes, which calls `begin` after 0.2 s and
-#' `update`, and gives the condition of an error of the hook, or `NULL`.
+#' A map over items reports its calls at a stride that doubles while reports
+#' come within 0.05 s and halves when they come after 0.2 s, and calls the
+#' hook's `begin` at the first report after 0.2 s, so that a shorter map reports
+#' nothing; `end` follows with `"completed"`, `"failed"` for an error, or
+#' `"aborted"` for any other jump out of the map, such as the user's interrupt,
+#' after `stages` with the plan of the run where the hook has `stages`.
 #'
 #' At `verbosity` 1 or more, a map writes a start line at its first report after
 #' 0.2 s and an end line when it completes after 0.2 s, in the words of
@@ -2862,69 +2764,28 @@ map_hook <- function() {
 #' to neither where a hook has no `message`, whose `begin` and `end` take their
 #' place.
 #'
-#' @param total Optional integer: The steps, or `NULL` where `report` gives them.
+#' @param total Integer: The calls.
 #' @param label Character: The name of the function mapped.
-#' @param run Function: Of two arguments, a function of no arguments that counts
-#'   a step of a map in R, and `report`, or `NULL` without a hook or a message;
-#'   gives the map's result.
+#' @param run Function: Of one argument, a function of no arguments that counts
+#'   a call; gives the map's result.
 #' @param verbosity Integer: The call's verbosity.
 #' @param place List: Where the map runs (`map_place()`), evaluated for a
 #'   message alone.
-#' @param size List: `items`, of a list, or an empty list, of a table, whose
-#'   columns `report` gives.
-#' @param threads Integer: The threads that the map's work may use.
-#' @param hooked Logical: Whether the hook receives the map's progress.
+#' @param hook The hook (`map_hook()`).
+#' @param plan_end Function: Of the map's status, which ends the plan of its
+#'   run and gives it, a list of `nodes`, `call`, and `functions`, or `NULL`.
 #'
 #' @return The result of `run`.
 #'
 #' @keywords internal
 #' @noRd
-map_progress <- function(
-  total,
-  label,
-  run,
-  verbosity = 0L,
-  place = list(),
-  size = list(),
-  threads = 1L,
-  hooked = TRUE
-) {
-  if (explaining()) {
-    # r8explain() runs the map to its plan, which reports and says nothing.
-    .r8_watch[["label"]] <- label
-    return(run(function() NULL, NULL))
-  }
-  hook <- map_hook()
-  progress <- hooked && !is.null(hook)
+map_progress <- function(total, label, run, verbosity, place, hook, plan_end) {
+  progress <- !is.null(hook)
   # `label` and `place` are evaluated only for a message or a hook.
   talk <- verbosity >= 1L && (is.null(hook) || is.function(hook[["message"]]))
-  if (watching() && identical(.r8_watch[["depth"]], 1L)) {
-    .r8_watch[["label"]] <- label
-  }
   if (!progress && !talk) {
-    out <- run(function() NULL, NULL)
-    watch_finish("completed")
-    return(out)
+    return(run(function() NULL))
   }
-  # A hook with `stages()` takes the plan of a run that it reports, which the
-  # map watches where no other call is watched.
-  if (progress && is.function(hook[["stages"]]) && !watching()) {
-    .r8_watch[["hooked"]] <- TRUE
-    .r8_watch[["depth"]] <- 1L
-    .r8_watch[["start"]] <- r8_clock()
-    .r8_watch[["call"]] <- table_call()
-    .r8_watch[["label"]] <- label
-    on.exit(
-      {
-        .r8_watch[["hooked"]] <- NULL
-        .r8_watch[["depth"]] <- NULL
-        .r8_watch[["pending"]] <- NULL
-        .r8_watch[["label"]] <- NULL
-      },
-      add = TRUE
-    )
-  }
-  plan <- NULL
   started <- proc.time()
   start <- started[["elapsed"]]
   last <- start
@@ -2940,33 +2801,6 @@ map_progress <- function(
     ]]
     .message(text, "R8::map", phase = phase)
   }
-  # The size at a report, when the total of the calls is known.
-  size_now <- function() {
-    if (
-      !is.null(size[["columns"]]) && !is.null(total) && size[["columns"]] > 0L
-    ) {
-      return(list(
-        columns = size[["columns"]],
-        groups = total %/% size[["columns"]],
-        calls = total
-      ))
-    }
-    if (!is.null(size[["columns"]])) {
-      return(list(columns = size[["columns"]]))
-    }
-    list(items = total, calls = total)
-  }
-  # At the first report after 0.2 s.
-  gate <- function() {
-    if (progress && !begun) {
-      handle <<- hook[["begin"]](total, label, "R8::map")
-      begun <<- TRUE
-    }
-    if (talk && !said) {
-      said <<- TRUE
-      say("start", size_now())
-    }
-  }
   report <- function() {
     now <- proc.time()[["elapsed"]]
     gap <- now - last
@@ -2979,7 +2813,14 @@ map_progress <- function(
     if (!begun && !said && now - start < 0.2) {
       return(invisible(NULL))
     }
-    gate()
+    if (progress && !begun) {
+      handle <<- hook[["begin"]](total, label, "R8::map")
+      begun <<- TRUE
+    }
+    if (talk && !said) {
+      said <<- TRUE
+      say("start", list(items = total, calls = total))
+    }
     last <<- now
     if (begun) {
       hook[["update"]](handle, done)
@@ -2990,42 +2831,22 @@ map_progress <- function(
     done <<- done + 1L
     if (done >= next_at) report()
   }
-  # The report of a map whose calls Rust counts at its own report points, with
-  # the columns that it computes; it runs under the frames of Rust, so it gives
-  # an error's condition.
-  reported <- function(current, of, columns) {
-    tryCatch(
-      {
-        done <<- as.integer(current)
-        total <<- as.integer(of)
-        size[["columns"]] <<- as.integer(columns)
-        if (!begun && !said && proc.time()[["elapsed"]] - start < 0.2) {
-          return(NULL)
-        }
-        gate()
-        if (begun) {
-          hook[["update"]](handle, done)
-        }
-        NULL
-      },
-      error = identity
-    )
-  }
-  status <- "failed"
-  # Runs before the end of a watch that the map started, which clears the
-  # plan that its run left.
+  # An error fails the map; any other jump out of it, as the user's interrupt
+  # or an exiting handler, aborts it.
+  status <- "aborted"
   on.exit(
     {
-      if (is.null(plan)) {
-        plan <- watch_finish(status)
-      }
+      plan <- plan_end(status)
       if (begun) {
-        # A map that completes reports its last steps.
+        # A map that completes reports its last calls.
         if (identical(status, "completed")) {
-          hook[["update"]](handle, done)
+          hook[["update"]](handle, total)
         }
         if (!is.null(plan) && is.function(hook[["stages"]])) {
-          hook[["stages"]](handle, plan)
+          hook[["stages"]](
+            handle,
+            plan_of(plan[["nodes"]], plan[["call"]], plan[["functions"]])
+          )
         }
         hook[["end"]](handle, status)
       }
@@ -3036,27 +2857,18 @@ map_progress <- function(
           list(
             wall = took[["elapsed"]],
             cpu = took[["user.self"]] + took[["sys.self"]],
-            threads = threads
+            threads = 1L
           )
         )
       }
     },
-    add = TRUE,
-    after = FALSE
+    add = TRUE
   )
-  out <- if (progress) {
-    withCallingHandlers(
-      run(step, reported),
-      interrupt = function(cnd) status <<- "aborted"
-    )
-  } else {
-    run(step, reported)
-  }
+  out <- withCallingHandlers(
+    run(step),
+    error = function(cnd) status <<- "failed"
+  )
   status <- "completed"
-  plan <- watch_finish("completed")
-  if (!is.null(total)) {
-    done <- total
-  }
   out
 } # /R8::map_progress
 
@@ -3152,24 +2964,41 @@ map_signature <- function(f, args) {
 # %% map_items ----
 #' The method of r8map() for a list or an atomic vector and a typed function
 #'
+#' The calls are made in R. While `r8bench()` collects plans, or where the
+#' progress hook takes the plan of the run, the binding times the call: the
+#' plan of `rtemis_r8::plan::list_plan()`, whose `check` ends at the first
+#' call and whose `call` stage ends with the last (`r8_items_plan()`).
+#'
 #' @keywords internal
 #' @noRd
 map_items <- function(x, f, by, args, n_threads, verbosity) {
-  if (watch_enter()) {
-    on.exit(watch_leave(), add = TRUE)
-  }
-  verbosity <- verbosity_of(verbosity)
   if (!is.null(by)) {
     r8_fail("by_of_items", received = x)
   }
   # A body in R runs on R's thread.
   threads_of(n_threads)
   sig <- map_signature(f, args)
-  if (explaining()) {
-    signal_explained(
-      r8_list_plan("R8::map", sig[["name"]], length(x)),
-      functions = stats::setNames(list(f), sig[["name"]])
-    )
+  hook <- map_hook()
+  run <- r8_items_plan(
+    sig[["name"]],
+    length(x),
+    f,
+    is.function(hook[["stages"]]),
+    environment()
+  )
+  # The plan of the run, once ended; each end after the first gives `NULL`.
+  ended <- NULL
+  plan_end <- function(status, item = NULL, message = NULL) {
+    if (!is.null(run)) {
+      plan <- r8_items_plan_end(run, status, item, message)
+      if (!is.null(plan)) {
+        ended <<- plan
+      }
+    }
+    ended
+  }
+  if (!is.null(run)) {
+    on.exit(plan_end("aborted"), add = TRUE)
   }
   constants <- sig[["args"]]
   call_f <- if (length(constants) == 0L) {
@@ -3190,15 +3019,11 @@ map_items <- function(x, f, by, args, n_threads, verbosity) {
   )
   # The item whose call runs, for the message of its error; 0 outside a call.
   at <- 0L
-  # Stamps the calls of a run whose plan a collector takes.
-  ended <- NULL
   failed <- function(cnd) {
     if (at == 0L) {
       return(invisible(NULL))
     }
-    if (!is.null(ended)) {
-      ended(at, conditionMessage(cnd))
-    }
+    plan_end("failed", at, conditionMessage(cnd))
     name <- names(x)[at]
     i <- at
     at <<- 0L
@@ -3216,12 +3041,10 @@ map_items <- function(x, f, by, args, n_threads, verbosity) {
     map_progress(
       length(x),
       sig[["name"]],
-      function(step, report) {
-        ended <<- watch_items(
-          sig[["name"]],
-          length(x),
-          stats::setNames(list(f), sig[["name"]])
-        )
+      function(step) {
+        if (!is.null(run)) {
+          r8_items_calls(run)
+        }
         each <- function(i) {
           at <<- i
           v <- call_f(x[[i]])
@@ -3247,20 +3070,54 @@ map_items <- function(x, f, by, args, n_threads, verbosity) {
         } else {
           lapply(seq_along(x), each)
         }
-        if (!is.null(ended)) {
-          ended()
-        }
+        plan_end("completed")
         out
       },
       verbosity = verbosity,
       place = map_place("host", sig[["name"]]),
-      size = list(items = length(x))
+      hook = hook,
+      plan_end = plan_end
     ),
     error = failed
   )
   names(out) <- names(x)
   out
 } # /R8::map_items
+
+
+# %% map_items_dry_run ----
+#' The dry-run companion of map_items(), for r8dry_run()
+#'
+#' r8dry_run() describes the changes of a table, and refuses a map over a list
+#' or a vector.
+#'
+#' @return No return: refuses `x`, which is not a table (`check_table()`).
+#'
+#' @keywords internal
+#' @noRd
+map_items_dry_run <- function(x, f, by, args, n_threads, verbosity) {
+  check_table(x)
+} # /R8::map_items_dry_run
+
+
+# %% map_items_explain ----
+#' The plan companion of map_items(), for r8explain()
+#'
+#' @return No return: signals the map's plan, with its checks.
+#'
+#' @keywords internal
+#' @noRd
+map_items_explain <- function(x, f, by, args, n_threads, verbosity) {
+  if (!is.null(by)) {
+    r8_fail("by_of_items", received = x)
+  }
+  threads_of(n_threads)
+  sig <- map_signature(f, args)
+  signal_explained(
+    r8_list_plan("R8::map", sig[["name"]], length(x)),
+    functions = stats::setNames(list(f), sig[["name"]])
+  )
+} # /R8::map_items_explain
 
 
 # %% r8drop ----
@@ -3300,7 +3157,10 @@ drop_names <- function(
 #' Declare the generics r8select() and r8drop() and their methods
 #'
 #' Each dispatches on `x` and `columns`: a character vector names the columns,
-#' and an `each()` value selects them (`select_each()`, `drop_each()`).
+#' and an `each()` value selects them (`select_each()`, `drop_each()`). Each
+#' method carries the dry-run companion of the typed function that it calls
+#' (`with_companions()`), and `.r8_companions` holds each generic's
+#' (`generic_companion()`).
 #'
 #' @param ns Environment: R8's namespace, after `declare_own()`.
 #'
@@ -3329,90 +3189,84 @@ declare_selections <- function(ns) {
     description = "The columns of a table, by name or by each().",
     dispatch = c("x", "columns")
   )
-  implement(r8select, Raven, type_vec(type_character())) <- function(
-    x,
-    columns,
-    verbosity
-  ) {
-    select_names(x, columns, verbosity)
-  }
-  implement(r8select, Raven, host_class("r8_each")) <- select_each
+  implement(r8select, Raven, type_vec(type_character())) <- with_companions(
+    function(x, columns, verbosity) select_names(x, columns, verbosity),
+    dry_run = companion_of(select_names, "dry_run")
+  )
+  implement(r8select, Raven, host_class("r8_each")) <- with_companions(
+    function(x, columns, verbosity) select_each(x, columns, verbosity),
+    dry_run = companion_of(select_each, "dry_run")
+  )
   r8drop <- generic(
     "drop",
     params_of(),
     description = "A table without the columns named, or selected by each().",
     dispatch = c("x", "columns")
   )
-  implement(r8drop, Raven, type_vec(type_character())) <- function(
-    x,
-    columns,
-    verbosity
-  ) {
-    drop_names(x, columns, verbosity)
-  }
-  implement(r8drop, Raven, host_class("r8_each")) <- drop_each
+  implement(r8drop, Raven, type_vec(type_character())) <- with_companions(
+    function(x, columns, verbosity) drop_names(x, columns, verbosity),
+    dry_run = companion_of(drop_names, "dry_run")
+  )
+  implement(r8drop, Raven, host_class("r8_each")) <- with_companions(
+    function(x, columns, verbosity) drop_each(x, columns, verbosity),
+    dry_run = companion_of(drop_each, "dry_run")
+  )
   assign("r8select", r8select, envir = ns)
   assign("r8drop", r8drop, envir = ns)
+  .r8_companions[["r8select"]] <- list(
+    fn = r8select,
+    dry_run = generic_companion(r8select, "dry_run")
+  )
+  .r8_companions[["r8drop"]] <- list(
+    fn = r8drop,
+    dry_run = generic_companion(r8drop, "dry_run")
+  )
   invisible(NULL)
 } # /R8::declare_selections
 
 
 # %% select_each ----
-#' The method of r8select() for a table and an each()
+#' The columns of a table that an each() selects
 #'
-#' @param x A value of a table.
-#' @param columns An `r8_each`.
-#' @param verbosity Integer: As `r8select()` takes it.
-#'
-#' @return The columns of `x` that `columns` selects, as `select_names()`
-#'   gives them; under `r8dry_run()`, signals the changes with the selection.
+#' The method of `r8select()` for a table and an `each()` value, a typed
+#' function of R8 whose body is in Rust (`OWN_FUNCTIONS`).
 #'
 #' @keywords internal
 #' @noRd
-select_each <- function(x, columns, verbosity) {
-  s <- each_selection(x, columns)
-  if (dry_running()) {
-    dry_run_selection(select_names, x, s, verbosity)
-  }
-  select_names(x, s[["selected"]], verbosity)
+select_each <- function(
+  x = arg(type_dyn(Table), description = "An R8 table."),
+  columns = arg(description = "An each() value, which selects the columns."),
+  verbosity = arg(
+    type_integer(min = 0L, whole_doubles = TRUE),
+    1L,
+    description = "0 writes no message; 1 the rules that the result leaves."
+  )
+) {
+  rust()
 } # /R8::select_each
 
 
 # %% drop_each ----
-#' The method of r8drop() for a table and an each()
+#' A table without the columns that an each() selects
 #'
-#' @param x A value of a table.
-#' @param columns An `r8_each`.
-#' @param verbosity Integer: As `r8drop()` takes it.
-#'
-#' @return `x` without the columns that `columns` selects, as `drop_names()`
-#'   gives it; under `r8dry_run()`, signals the changes with the selection.
+#' The method of `r8drop()` for a table and an `each()` value, a typed function
+#' of R8 whose body is in Rust (`OWN_FUNCTIONS`).
 #'
 #' @keywords internal
 #' @noRd
-drop_each <- function(x, columns, verbosity) {
-  s <- each_selection(x, columns)
-  if (dry_running()) {
-    dry_run_selection(drop_names, x, s, verbosity)
-  }
-  drop_names(x, s[["selected"]], verbosity)
+drop_each <- function(
+  x = arg(type_dyn(Table), description = "An R8 table."),
+  columns = arg(
+    description = "An each() value, which selects the columns to leave out."
+  ),
+  verbosity = arg(
+    type_integer(min = 0L, whole_doubles = TRUE),
+    1L,
+    description = "0 writes no message; 1 the rules that the result leaves."
+  )
+) {
+  rust()
 } # /R8::drop_each
-
-
-# %% each_selection ----
-#' The columns of a table that an each() selects
-#'
-#' @param x A value of a table.
-#' @param s An `r8_each`.
-#'
-#' @return The list that `r8_table_each()` gives: `selected` and `selections`;
-#'   signals the error of a selection that does not fit the table.
-#'
-#' @keywords internal
-#' @noRd
-each_selection <- function(x, s) {
-  table_result(r8_table_each(x, unclass(s)[["expr"]]), x)
-} # /R8::each_selection
 
 
 # %% r8rename ----

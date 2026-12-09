@@ -239,7 +239,7 @@ pub struct ListCall<'a> {
 }
 
 /// The language of a body: `rust`, or the host's.
-fn language(in_rust: bool, host: &str) -> &str {
+pub(crate) fn language(in_rust: bool, host: &str) -> &str {
     if in_rust { "rust" } else { host }
 }
 
@@ -620,7 +620,7 @@ pub fn list_plan(call: &ListCall<'_>, lookup: &dyn TypeLookup) -> Plan {
 
 /// The hash of a typed function's declaration, or `null` where the lookup
 /// holds none.
-fn typed_function_hash(f: &QualifiedName, lookup: &dyn TypeLookup) -> Value {
+pub(crate) fn typed_function_hash(f: &QualifiedName, lookup: &dyn TypeLookup) -> Value {
     lookup
         .function_of(f)
         .map_or(Value::Null, |def| Value::String(function_hash(def, lookup)))

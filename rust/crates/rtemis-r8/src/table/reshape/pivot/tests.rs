@@ -549,6 +549,21 @@ fn the_dry_run_describes_each_column_and_the_cells() {
 }
 
 #[test]
+fn the_typed_functions_of_an_expression_are_named_once_in_the_order_of_their_calls() {
+    let e: crate::ir::Logic = serde_json::from_value(json!({"+": [
+        {"call": ["t::spread", "v", {"var": "value"}]},
+        {"call": ["t::other", "v", {"call": ["t::spread", "v", {"var": "score"}]}]},
+        {"var": "id"},
+    ]}))
+    .unwrap();
+    let names: Vec<String> = crate::rules::calls(&e)
+        .iter()
+        .map(ToString::to_string)
+        .collect();
+    assert_eq!(names, ["t::spread", "t::other"]);
+}
+
+#[test]
 fn the_plan_states_the_stages_and_a_traced_run_completes_each() {
     let (def, v) = labs();
     let q = crate::name::QualifiedName::parse("t::Labs").unwrap();
@@ -556,6 +571,7 @@ fn the_plan_states_the_stages_and_a_traced_run_completes_each() {
         x: &q,
         host: "r",
         lookup: &NoTypes,
+        in_rust: &|_| false,
     };
     let c = call("test", &["value"]);
     let plan = explain(Json::new(&v), &def, &c, None, &info).unwrap();
@@ -564,6 +580,9 @@ fn the_plan_states_the_stages_and_a_traced_run_completes_each() {
         .map(|n| n.kind.trim_start_matches("r8."))
         .collect();
     assert_eq!(stages, ["check", "group", "place", "gather", "assemble"]);
+    // A pivot that calls no typed function runs in Rust alone.
+    assert_eq!(plan.nodes[0].meta.engine.as_deref(), Some("rust"));
+    assert!(plan.nodes[0].meta.functions.is_empty());
     let t = traced(Json::new(&v), &def, &c, None, &info);
     let (p, traced_plan) = t.result.unwrap();
     assert_eq!(p.rows, 3);

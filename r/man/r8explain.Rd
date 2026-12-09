@@ -65,7 +65,8 @@ engine, \code{rust} or \code{r}.
 \code{r8join()}, \code{r8unpivot()}, or \code{r8pivot()}, unevaluated, and returns its plan: the stages of the call, where each runs, in
 Rust or in R, the typed function that each calls and the language of its body,
 the calls, and the stages that each reads. It evaluates the call's arguments in
-the caller's frame, runs the function's checks, compiles its expressions against
+the caller's frame, where a table function in an argument runs and only the call
+itself is explained, runs the function's checks, compiles its expressions against
 the table, and numbers the groups of the rows, then stops before it evaluates a
 row or calls a typed function. Numbering the groups reads the cells of the key
 columns; \code{\link[=r8dry_run]{r8dry_run()}} gives what a call would change from its checks, and

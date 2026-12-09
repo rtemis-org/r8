@@ -5,21 +5,10 @@
 # What a call of a table function would change, before it runs.
 # spec: R8/io#a-dry-run-of-a-call
 
-# %% dry_running ----
-#' Whether a table function runs for r8dry_run()
-#'
-#' @return Logical.
-#'
-#' @keywords internal
-#' @noRd
-dry_running <- function() {
-  isTRUE(.r8_watch[["dry_running"]])
-} # /R8::dry_running
-
-
 # %% dry_run_stop ----
 #' Stop a call with what it would change
 #'
+#' @param x A value of a table: the call's table.
 #' @param result Optional List: The columns of the result, in its order: `name`;
 #'   `from`, the column of `x` that each comes from, `NA` for a new one; `type`,
 #'   as `r8columns()` writes it; and `replaced`, whether its values are new.
@@ -28,21 +17,25 @@ dry_running <- function() {
 #' @param rows_after Optional Integer: The rows of the result, `NULL` where the
 #'   call would read cells to know them.
 #' @param selections Optional List: The columns that each `each()` of the call
-#'   considers, as `r8_table_kinds()` gives them: `entry`, `each`, `column`,
-#'   `selected`, and `left_out`; `NULL` for a call without `each()`.
-#' @param join Optional List: The description of a join's result, as
-#'   `r8_table_join_dry_run()` gives it; `NULL` for another call.
+#'   considers, as `each_selections()` in `r/src/rust/src/table.rs` gives
+#'   them: `entry`, `each`, `column`, `selected`, and `left_out`; `NULL` for a
+#'   call without `each()`.
+#' @param join Optional List: The description of a join's result, as the
+#'   dry-run body of `r8join()` gives it (`join_dry_run_body()` in
+#'   `r/src/rust/src/table/join.rs`); `NULL` for another call.
 #' @param unpivot Optional List: The description of an unpivot's result, as
 #'   the dry-run body of `r8unpivot()` gives it (`unpivot_dry_run()` in
 #'   `r/src/rust/src/table/reshape.rs`); `NULL` for another call.
-#' @param pivot Optional List: The description of a pivot's result, as
-#'   `r8_table_pivot_dry_run()` gives it; `NULL` for another call.
+#' @param pivot Optional List: The description of a pivot's result, as the
+#'   dry-run body of `r8pivot()` gives it (`pivot_dry_run()` in
+#'   `r/src/rust/src/table/pivot.rs`); `NULL` for another call.
 #'
 #' @return No return; signals a condition of class `r8_dry_run`.
 #'
 #' @keywords internal
 #' @noRd
 dry_run_stop <- function(
+  x,
   result,
   rows_after,
   selections = NULL,
@@ -55,6 +48,7 @@ dry_run_stop <- function(
     list(
       message = "r8dry_run(): the changes of the call.",
       call = NULL,
+      x = x,
       result = result,
       rows_after = rows_after,
       selections = selections,
@@ -66,63 +60,32 @@ dry_run_stop <- function(
 } # /R8::dry_run_stop
 
 
-# %% dry_run_pivot ----
-#' Stop a call of r8pivot() with the description of its result
-#'
-#' @param description List: The description that `r8_table_pivot_dry_run()`
-#'   gives.
-#'
-#' @return No return; signals a condition of class `r8_dry_run`.
-#'
-#' @keywords internal
-#' @noRd
-dry_run_pivot <- function(description) {
-  dry_run_stop(NULL, description[["rows_after"]], pivot = description)
-} # /R8::dry_run_pivot
-
-
 # %% dry_run_stop_from ----
 #' Stop a call with the description of a dry-run body
 #'
-#' The routines `native` and `companion` call it with what the dry-run body of
-#' a function of R8 whose body is in Rust gives.
+#' The routine `companion` calls it with what the dry-run body of a function of
+#' R8 whose body is in Rust gives, and the call's first argument.
 #'
 #' @param description List: `result`, `rows_after`, `selections`, `join`,
-#'   and `unpivot`, as `dry_run_stop()` takes them; a member that a body does
-#'   not give is `NULL`.
+#'   `unpivot`, and `pivot`, as `dry_run_stop()` takes them; a member that a
+#'   body does not give is `NULL`.
+#' @param x A value of a table: the call's table.
 #'
 #' @return No return; signals a condition of class `r8_dry_run`.
 #'
 #' @keywords internal
 #' @noRd
-dry_run_stop_from <- function(description) {
+dry_run_stop_from <- function(description, x) {
   dry_run_stop(
+    x,
     description[["result"]],
     description[["rows_after"]],
     description[["selections"]],
     join = description[["join"]],
-    unpivot = description[["unpivot"]]
+    unpivot = description[["unpivot"]],
+    pivot = description[["pivot"]]
   )
 } # /R8::dry_run_stop_from
-
-
-# %% dry_run_selection ----
-#' Stop a call of r8select() or r8drop() of an each() with what it would give
-#'
-#' @param f Function: `select_names()` or `drop_names()`.
-#' @param x A value of a table.
-#' @param s List: The selection, as `r8_table_each()` gives it.
-#' @param verbosity Integer: The call's verbosity.
-#'
-#' @return No return; signals a condition of class `r8_dry_run` with the
-#'   selection.
-#'
-#' @keywords internal
-#' @noRd
-dry_run_selection <- function(f, x, s, verbosity) {
-  ended <- tryCatch(f(x, s[["selected"]], verbosity), r8_dry_run = identity)
-  dry_run_stop(ended[["result"]], ended[["rows_after"]], s[["selections"]])
-} # /R8::dry_run_selection
 
 
 # %% dry_run_columns ----
@@ -146,75 +109,6 @@ dry_run_columns <- function(name, from = name, type, replaced = FALSE) {
     replaced = rep_len(replaced, length(name))
   )
 } # /R8::dry_run_columns
-
-
-# %% dry_run_types ----
-#' The types of the columns that calc() values compute, for r8dry_run()
-#'
-#' @param x A value of a table.
-#' @param entries List: The `calc()` values, named by the entries' names, or
-#'   unnamed.
-#' @param by Character: The key columns.
-#' @param summary Logical: One value for each group.
-#' @param map Logical: Each column is named after the column it reads, as
-#'   `r8map()` names them.
-#'
-#' @return The list that `r8_table_kinds()` gives: `type`, `unit`, `names`,
-#'   `entry`, `selections`, and `from`; signals the error of an entry that does
-#'   not fit the table.
-#'
-#' @keywords internal
-#' @noRd
-dry_run_types <- function(x, entries, by, summary, map = FALSE) {
-  run <- calc_entries(entries)
-  table_result(
-    r8_table_kinds(
-      x,
-      run[["exprs"]],
-      by,
-      list(
-        summary = summary,
-        names = run[["names"]],
-        types = run[["types"]],
-        map = map
-      )
-    ),
-    x
-  )
-} # /R8::dry_run_types
-
-
-# %% dry_run_summary ----
-#' Stop a call of a summary with what it would give
-#'
-#' @param x A value of a table.
-#' @param aggregates List: The `calc()` values.
-#' @param by Character: The key columns.
-#' @param map Logical: A map, whose columns keep the names of the columns they
-#'   read and come from them.
-#'
-#' @return No return.
-#'
-#' @keywords internal
-#' @noRd
-dry_run_summary <- function(x, aggregates, by, map = FALSE) {
-  kinds <- dry_run_types(x, aggregates, by, TRUE, map)
-  names <- kinds[["names"]]
-  keys <- r8_column_types(lapply(by, function(k) .subset2(x, k)))
-  dry_run_stop(
-    dry_run_columns(
-      c(by, names),
-      from = c(
-        by,
-        if (map) kinds[["from"]] else rep(NA_character_, length(names))
-      ),
-      type = c(keys, kinds[["type"]]),
-      replaced = c(rep(FALSE, length(by)), rep(TRUE, length(names)))
-    ),
-    if (length(by) == 0L) 1L,
-    kinds[["selections"]]
-  )
-} # /R8::dry_run_summary
 
 
 # %% declare_changes ----
@@ -395,7 +289,8 @@ declare_changes <- function() {
 #' before and after, each column of the table before and after, with its name and
 #' its type, and the columns that each [each()] of the call selects. It evaluates
 #' the call's arguments in the caller's frame, runs the function's checks, and stops
-#' before the function builds its result. [r8explain()] gives the plan of how a
+#' before the function builds its result. A table function in an argument runs,
+#' and only the call itself is dry run. [r8explain()] gives the plan of how a
 #' call runs, which numbers the groups of the rows by reading the keys' cells.
 #'
 #' The changes are complete for [r8rename()], [r8clean_names()], [r8select()], and
@@ -489,95 +384,27 @@ declare_changes <- function() {
 #' @export
 r8dry_run <- function(call) {
   e <- substitute(call)
-  env <- parent.frame()
-  if (!is.call(e)) {
-    r8_fail("r8dry_run_call", call = e)
-  }
-  fn <- eval(e[[1L]], env)
-  known <- list(
-    r8rename = r8rename,
-    r8clean_names = r8clean_names,
-    r8select = r8select,
-    r8drop = r8drop,
-    r8set = r8set,
-    r8map = r8map,
-    r8summarize = r8summarize,
-    r8filter = r8filter,
-    r8join = r8join,
-    r8unpivot = r8unpivot,
-    r8pivot = r8pivot
-  )
-  if (!any(vapply(known, identical, NA, fn))) {
-    r8_fail("r8dry_run_call", call = e)
-  }
-  # The arguments evaluate before the call, as r8explain() evaluates them, so
-  # that a table function in an argument runs and the outer call is dry run.
-  args <- as.list(e)[-1L]
-  frame <- new.env(parent = env)
-  held <- paste0(".r8_arg", seq_along(args))
-  for (i in seq_along(args)) {
-    assign(held[[i]], eval(args[[i]], env), envir = frame)
-  }
-  assign(".r8_fn", fn, envir = frame)
-  run <- as.call(c(
-    list(as.name(".r8_fn")),
-    stats::setNames(lapply(held, as.name), names(args))
-  ))
-  x <- eval(match.call(fn, run)[["x"]], frame)
-  check_table(x)
-  # A function with a companion runs it in place of its body, with the same
-  # checks (`companion()`); a benchmark records no plan of it.
-  dry <- companion_of(fn, "dry_run")
-  if (!is.null(dry)) {
-    assign(".r8_fn", dry, envir = frame)
-    collected <- r8_bench_collect(FALSE)
-    on.exit(r8_bench_collect(collected), add = TRUE)
-  }
-  before <- .r8_watch[["dry_running"]]
-  .r8_watch[["dry_running"]] <- TRUE
-  # The flag of R8's C code, which a function of R8 whose body is in Rust reads.
-  before_c <- .Call(.r8_c_dry_running, TRUE)
-  on.exit(
-    {
-      .r8_watch[["dry_running"]] <- before
-      .Call(.r8_c_dry_running, before_c)
-    },
-    add = TRUE
-  )
-  ended <- tryCatch(
-    {
-      eval(run, frame)
-      NULL
-    },
-    r8_dry_run = identity
-  )
-  .r8_watch[["dry_running"]] <- before
-  .Call(.r8_c_dry_running, before_c)
+  ended <- companion_run(e, parent.frame(), "dry_run")
+  text <- paste(deparse(e, width.cutoff = 500L), collapse = " ")
   if (!is.null(ended[["join"]])) {
-    return(join_changes_of(
-      ended[["join"]],
-      paste(deparse(e, width.cutoff = 500L), collapse = " ")
-    ))
+    return(join_changes_of(ended[["join"]], text))
   }
   if (!is.null(ended[["unpivot"]])) {
     return(unpivot_changes_of(
       ended[["unpivot"]],
       ended[["selections"]],
-      paste(deparse(e, width.cutoff = 500L), collapse = " ")
+      text
     ))
   }
   if (!is.null(ended[["pivot"]])) {
-    return(pivot_changes_of(
-      ended[["pivot"]],
-      paste(deparse(e, width.cutoff = 500L), collapse = " ")
-    ))
+    return(pivot_changes_of(ended[["pivot"]], text))
   }
   changes_of(
-    x,
+    ended[["x"]],
     ended[["result"]],
     ended[["rows_after"]],
     ended[["selections"]],
-    paste(deparse(e, width.cutoff = 500L), collapse = " ")
+    text
   )
 } # /R8::r8dry_run
 
@@ -637,8 +464,8 @@ changes_of <- function(x, result, rows_after, selections, text) {
 # %% join_changes_of ----
 #' The value of R8::Changes of a call of r8join()
 #'
-#' @param d List: The description of the result, as `r8_table_join_dry_run()`
-#'   gives it.
+#' @param d List: The description of the result, as the dry-run body of
+#'   `r8join()` gives it.
 #' @param text Character: The call's text.
 #'
 #' @return A value of `R8::Changes`.
@@ -746,8 +573,8 @@ unpivot_changes_of <- function(d, selections, text) {
 # %% pivot_changes_of ----
 #' The value of R8::Changes of a call of r8pivot()
 #'
-#' @param d List: The description of the result, as `r8_table_pivot_dry_run()`
-#'   gives it.
+#' @param d List: The description of the result, as the dry-run body of
+#'   `r8pivot()` gives it.
 #' @param text Character: The call's text.
 #'
 #' @return A value of `R8::Changes`.

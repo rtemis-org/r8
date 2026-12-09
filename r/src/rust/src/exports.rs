@@ -941,7 +941,6 @@ struct Native {
     package: String,
     dry_run: Option<MethodFn>,
     explain: Option<MethodFn>,
-    companions: bool,
 }
 
 thread_local! {
@@ -1015,7 +1014,6 @@ fn r8_register_functions(
                     package: package.to_string(),
                     dry_run: None,
                     explain: None,
-                    companions: false,
                 },
             );
         }
@@ -1037,19 +1035,16 @@ pub(crate) struct Own {
     pub(crate) dry_run: Option<MethodFn>,
     /// The body that gives the plan of a call, for `r8explain()`.
     pub(crate) explain: Option<MethodFn>,
-    /// Whether the function's companions (R8's `companion()`) call `dry_run`
-    /// and `explain` through the routine `companion`; otherwise the routine
-    /// `native` calls `dry_run` in place of `body` while `r8dry_run()` sets
-    /// the flag of R8's C code (`r8_dry_running()` in `view.c`).
-    pub(crate) companions: bool,
     pub(crate) generic: Option<&'static str>,
 }
 
 /// The functions of R8 whose bodies are in Rust.
-fn own_rows() -> [Own; 9] {
+fn own_rows() -> [Own; 13] {
     [
         crate::table::SELECT,
         crate::table::DROP,
+        crate::table::SELECT_EACH,
+        crate::table::DROP_EACH,
         crate::table::JOIN,
         crate::table::RENAME,
         crate::table::CLEAN_NAMES,
@@ -1057,6 +1052,8 @@ fn own_rows() -> [Own; 9] {
         crate::table::SET,
         crate::table::FILTER,
         crate::table::SUMMARIZE,
+        crate::table::PIVOT,
+        crate::table::MAP_COLUMNS,
     ]
 }
 
@@ -1131,7 +1128,6 @@ fn r8_register_own(declared: Vec<String>) -> Result<()> {
                 package: "R8".to_string(),
                 dry_run: row.dry_run,
                 explain: row.explain,
-                companions: row.companions,
             },
         ));
     }
@@ -1219,27 +1215,10 @@ pub extern "C" fn r8_take_own_refusal() -> extendr_ffi::SEXP {
     })
 }
 
-/// The dry-run body that the routine `native` calls in place of the body of
-/// the function whose key is the symbol `key`, while `r8dry_run()` sets the
-/// flag of R8's C code; `None` for a function without one, and for a function
-/// whose companions call its dry-run body (`Own::companions`).
-///
-/// # Safety
-///
-/// `key` is a symbol.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn r8_native_dry_run(key: extendr_ffi::SEXP) -> Option<MethodFn> {
-    NATIVE.with(|n| {
-        let n = n.try_borrow().ok()?;
-        let v = n.get(&(key as usize))?;
-        if v.companions { None } else { v.dry_run }
-    })
-}
-
 /// The body of a companion of the function whose key is the symbol `key`,
 /// which the routine `companion` calls: for `which` 0, the dry-run body; for
-/// 1, the body of the plan. `None` for a function whose companions do not call
-/// bodies in Rust (`Own::companions`), and for a body that it lacks.
+/// 1, the body of the plan. `None` for a function without such a body, which
+/// R8's companions call only for its own functions (`Own`).
 ///
 /// # Safety
 ///
@@ -1252,9 +1231,6 @@ pub unsafe extern "C" fn r8_native_companion(
     NATIVE.with(|n| {
         let n = n.try_borrow().ok()?;
         let v = n.get(&(key as usize))?;
-        if !v.companions {
-            return None;
-        }
         match which {
             0 => v.dry_run,
             1 => v.explain,

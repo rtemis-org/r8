@@ -52,16 +52,21 @@ use crate::rview::{
 };
 
 mod changes;
+mod each;
 mod filter;
 mod join;
+mod map;
 mod pivot;
 mod rename;
 mod reshape;
 mod set;
 mod summarize;
 
+pub(crate) use each::{DROP_EACH, SELECT_EACH};
 pub(crate) use filter::FILTER;
 pub(crate) use join::JOIN;
+pub(crate) use map::MAP_COLUMNS;
+pub(crate) use pivot::PIVOT;
 pub(crate) use rename::{CLEAN_NAMES, RENAME};
 pub(crate) use reshape::UNPIVOT;
 pub(crate) use set::SET;
@@ -80,6 +85,17 @@ thread_local! {
 
 /// The threads that the current call may use.
 fn threads() -> usize {
+    THREADS.get()
+}
+
+/// Sets the threads that the current call may use, as a jump out of the call
+/// restores them (`crate::interrupt::interruptible_if()`).
+pub(crate) fn set_call_threads(n: usize) {
+    THREADS.set(n);
+}
+
+/// The threads that the current call may use, for `crate::interrupt`.
+pub(crate) fn call_threads_now() -> usize {
     THREADS.get()
 }
 
@@ -1353,6 +1369,19 @@ fn not_held_refusal_of(e: NotHeld, argument: &str, x: SEXP) -> Robj {
     refusal(&d)
 }
 
+/// The refusal of the argument `argument` that is not of the kind `key`
+/// (`rtemis_r8::diagnostic::facts::Takes::from_key()`), which received `x`.
+pub(crate) fn wrong_kind(argument: &str, key: &str, x: SEXP) -> Result<Robj> {
+    let d = WrongKind {
+        argument: argument.to_string(),
+        takes: Takes::from_key(key)
+            .ok_or_else(|| Error::Other(format!("no kind of argument `{key}`")))?,
+        received: crate::diagnostic::received_of(x),
+    }
+    .record(&RSyntax);
+    Ok(refusal(&d))
+}
+
 /// The record of R8's own failure while it checks `check`, with the text of
 /// the cause.
 fn internal(check: &str, cause: &str) -> Robj {
@@ -1931,9 +1960,7 @@ fn r8_table_get(x: Robj, i: Robj, j: Robj, threads: i32, args: Robj) -> Result<R
     // The user's index of columns, `x[j]` and `x[i, j]`, notes the rules that
     // its result leaves; the selections of R8's own functions note none.
     let note = matches!(columns_arg.as_str(), "i" | "j").then_some("base::[");
-    with_threads(threads, || {
-        table_get(x, i, j, &rows_arg, &columns_arg, note)
-    })
+    table_get(x, i, j, &rows_arg, &columns_arg, note, threads)
 }
 
 /// [`r8_table_get`]: a filter by a rule, a row index, and a selection of
@@ -1952,81 +1979,84 @@ fn table_get(
     rows_arg: &str,
     columns_arg: &str,
     note: Option<&str>,
+    threads: i32,
 ) -> Result<Robj> {
     crate::interrupt::interruptible(x, || {
-        let h = match Held::from_value(x) {
-            Ok(h) => h,
-            Err(e) => return Ok(not_held_refusal(e, x)),
-        };
-        let cols: Vec<usize> = if is_null(js) {
-            (0..h.names.len()).collect()
-        } else {
-            match column_positions(js, &h.names) {
-                Ok(at) => at.into_iter().map(|p| p as usize).collect(),
+        with_threads(threads, || {
+            let h = match Held::from_value(x) {
+                Ok(h) => h,
+                Err(e) => return Ok(not_held_refusal(e, x)),
+            };
+            let cols: Vec<usize> = if is_null(js) {
+                (0..h.names.len()).collect()
+            } else {
+                match column_positions(js, &h.names) {
+                    Ok(at) => at.into_iter().map(|p| p as usize).collect(),
+                    Err(e) => {
+                        return Ok(not_asked_refusal(
+                            e,
+                            columns_arg,
+                            IndexPart::Column,
+                            &h.names,
+                            h.names.len(),
+                            js,
+                        ));
+                    }
+                }
+            };
+            let n = h.rows as usize;
+            if is_null(is) {
+                return with_columns(&h, &cols, h.rows, &|i| h.column(cols[i]), note);
+            }
+            let by_rule = sexptype(is) == SEXPTYPE::VECSXP;
+            let asked = if by_rule {
+                choose(&h, x, is)
+            } else {
+                positions(is, n)
+            };
+            let at = match asked {
+                Ok(at) => at,
                 Err(e) => {
-                    return Ok(not_asked_refusal(
-                        e,
-                        columns_arg,
-                        IndexPart::Column,
-                        &h.names,
-                        h.names.len(),
-                        js,
-                    ));
+                    let none: [&str; 0] = [];
+                    return Ok(not_asked_refusal(e, rows_arg, IndexPart::Row, &none, n, is));
+                }
+            };
+            // A row asked for twice repeats the values of a unique column.
+            let unique: Vec<&str> = h
+                .def()
+                .columns
+                .iter()
+                .filter(|c| c.unique && cols.iter().any(|&k| h.names[k] == c.name.as_str()))
+                .map(|c| c.name.as_str())
+                .collect();
+            if !unique.is_empty() && !by_rule {
+                let mut seen: Vec<Option<usize>> = vec![None; n];
+                let repeated = at.iter().enumerate().find_map(|(k, &r)| {
+                    let first = seen[r as usize].replace(k);
+                    first.map(|f| (k, f))
+                });
+                if let Some((k, first)) = repeated {
+                    let errors: Vec<ValueError> = unique
+                        .iter()
+                        .map(|c| rtemis_r8::validate::repeated_cell_error(c, k, first))
+                        .collect();
+                    return problems(&errors);
                 }
             }
-        };
-        let n = h.rows as usize;
-        if is_null(is) {
-            return with_columns(&h, &cols, h.rows, &|i| h.column(cols[i]), note);
-        }
-        let by_rule = sexptype(is) == SEXPTYPE::VECSXP;
-        let asked = if by_rule {
-            choose(&h, x, is)
-        } else {
-            positions(is, n)
-        };
-        let at = match asked {
-            Ok(at) => at,
-            Err(e) => {
-                let none: [&str; 0] = [];
-                return Ok(not_asked_refusal(e, rows_arg, IndexPart::Row, &none, n, is));
-            }
-        };
-        // A row asked for twice repeats the values of a unique column.
-        let unique: Vec<&str> = h
-            .def()
-            .columns
-            .iter()
-            .filter(|c| c.unique && cols.iter().any(|&k| h.names[k] == c.name.as_str()))
-            .map(|c| c.name.as_str())
-            .collect();
-        if !unique.is_empty() && !by_rule {
-            let mut seen: Vec<Option<usize>> = vec![None; n];
-            let repeated = at.iter().enumerate().find_map(|(k, &r)| {
-                let first = seen[r as usize].replace(k);
-                first.map(|f| (k, f))
-            });
-            if let Some((k, first)) = repeated {
-                let errors: Vec<ValueError> = unique
-                    .iter()
-                    .map(|c| rtemis_r8::validate::repeated_cell_error(c, k, first))
-                    .collect();
-                return problems(&errors);
-            }
-        }
-        let from: Vec<SEXP> = cols.iter().map(|&k| h.column(k)).collect();
-        let writes = match crate::strings::writes_for(from.iter().copied())? {
-            Ok(w) => w,
-            Err(refused) => return Ok(refused),
-        };
-        let rows = gather(&from, &at, writes);
-        with_columns(
-            &h,
-            &cols,
-            at.len() as u64,
-            &|i| unsafe { VECTOR_ELT(rows.get(), i as R_xlen_t) },
-            note,
-        )
+            let from: Vec<SEXP> = cols.iter().map(|&k| h.column(k)).collect();
+            let writes = match crate::strings::writes_for(from.iter().copied())? {
+                Ok(w) => w,
+                Err(refused) => return Ok(refused),
+            };
+            let rows = gather(&from, &at, writes);
+            with_columns(
+                &h,
+                &cols,
+                at.len() as u64,
+                &|i| unsafe { VECTOR_ELT(rows.get(), i as R_xlen_t) },
+                note,
+            )
+        })
     })
 }
 
@@ -2039,7 +2069,6 @@ pub(crate) const SELECT: crate::exports::Own = crate::exports::Own {
     body: select_body,
     dry_run: Some(select_dry_run),
     explain: None,
-    companions: false,
     generic: Some("R8::select"),
 };
 
@@ -2053,16 +2082,15 @@ fn select_names(argv: *const rtemis_r8::abi::Sexp, n: usize) -> Option<Result<Ro
         return None;
     }
     let (x, j) = unsafe { (*argv as SEXP, *argv.add(1) as SEXP) };
-    Some(with_threads(1, || {
-        table_get(
-            x,
-            unsafe { R_NilValue },
-            j,
-            "i",
-            "columns",
-            Some("R8::select"),
-        )
-    }))
+    Some(table_get(
+        x,
+        unsafe { R_NilValue },
+        j,
+        "i",
+        "columns",
+        Some("R8::select"),
+        1,
+    ))
 }
 
 /// Whether `v` is a refusal of `table_get()`.
@@ -2098,7 +2126,7 @@ unsafe extern "C" fn select_body(
 ///
 /// # Safety
 ///
-/// R8's routine `native` calls it with the three checked arguments.
+/// R8's routine `companion` calls it with the three checked arguments.
 unsafe extern "C" fn select_dry_run(
     _inputs: *const rtemis_r8::abi::CallInputs,
     argv: *const rtemis_r8::abi::Sexp,
@@ -2110,45 +2138,43 @@ unsafe extern "C" fn select_dry_run(
 }
 
 /// The description of a call that keeps some columns of `x`, the first
-/// argument, for `r8dry_run()`: a list of `result`, the columns of the table
-/// that `v` holds, with `name`, `from`, the column of `x` each comes from,
-/// `type`, and `replaced`, and `rows_after`, the rows of `x`. The columns are
-/// those of `x`, shared; a refusal in `v` is the slot's.
+/// argument, for `r8dry_run()`, as [`kept_description()`] gives it; a refusal
+/// in `v` is the slot's.
 fn kept_columns_dry_run(
     argv: *const rtemis_r8::abi::Sexp,
     v: Option<Result<Robj>>,
     result: *mut rtemis_r8::abi::Sexp,
     err: *mut rtemis_r8::abi::Error,
 ) -> rtemis_r8::abi::Status {
-    let v = match v {
-        Some(Ok(v)) if is_refusal(&v) => return crate::exports::refuse(v, err),
-        Some(Ok(v)) => v,
-        _ => return rtemis_r8::abi::ERROR,
-    };
-    let rows = Held::of(unsafe { *argv as SEXP })
-        .map(|h| h.rows as f64)
-        .ok();
-    let Ok(columns) = r8_table_columns(v) else {
-        return rtemis_r8::abi::ERROR;
-    };
+    crate::exports::own_status(result, err, || {
+        let v = v.ok_or_else(|| Error::Other("the body takes three arguments".to_string()))??;
+        if is_refusal(&v) {
+            return Ok(Err(v));
+        }
+        kept_description(unsafe { *argv as SEXP }, &v).map(Ok)
+    })
+}
+
+/// The description of a call of the table value `x` whose result `v` keeps
+/// some of its columns, for `r8dry_run()`: a list of `result`, the columns of
+/// the table that `v` holds, with `name`, `from`, the column of `x` each comes
+/// from, `type`, and `replaced`, and `rows_after`, the rows of `x`. The
+/// columns are those of `x`, shared.
+fn kept_description(x: SEXP, v: &Robj) -> Result<Robj> {
+    let rows = Held::of(x).map(|h| h.rows as f64).ok();
+    let columns = r8_table_columns(v.clone())?;
     let name = columns.dollar("name").unwrap_or_default();
     let ty = columns.dollar("type").unwrap_or_default();
     let k = name.len();
     let changes = List::from_names_and_values(
         ["name", "from", "type", "replaced"],
         [name.clone(), name, ty, Robj::from(vec![false; k])],
-    );
-    let Ok(changes) = changes else {
-        return rtemis_r8::abi::ERROR;
-    };
-    let description = list!(
+    )?;
+    Ok(list!(
         result = changes,
         rows_after = rows.map_or(Robj::from(()), Robj::from)
-    );
-    let out: Robj = description.into();
-    // The routine `native` protects the result as the body returns.
-    unsafe { *result = out.get() as rtemis_r8::abi::Sexp };
-    rtemis_r8::abi::OK
+    )
+    .into())
 }
 
 /// The row of `drop_names()`, the method of `r8drop()` for names, among R8's
@@ -2159,7 +2185,6 @@ pub(crate) const DROP: crate::exports::Own = crate::exports::Own {
     body: drop_body,
     dry_run: Some(drop_dry_run),
     explain: None,
-    companions: false,
     generic: Some("R8::drop"),
 };
 
@@ -2202,7 +2227,7 @@ unsafe extern "C" fn drop_body(
 ///
 /// # Safety
 ///
-/// R8's routine `native` calls it with the three checked arguments.
+/// R8's routine `companion` calls it with the three checked arguments.
 unsafe extern "C" fn drop_dry_run(
     _inputs: *const rtemis_r8::abi::CallInputs,
     argv: *const rtemis_r8::abi::Sexp,
@@ -3018,64 +3043,66 @@ fn integer_sort_keys(
 /// @noRd
 #[extendr]
 fn r8_table_sort(x: Robj, by: Robj, descending: Robj, threads: i32) -> Result<Robj> {
-    with_threads(threads, || table_sort(x, by, descending))
+    table_sort(x, by, descending, threads)
 }
 
 /// [`r8_table_sort`]. It checks its arguments, the columns of `by` and of
 /// `descending`, and no values: a sort permutes rows that are valid, and a table
 /// type's rules over each row hold in any order.
-fn table_sort(x: Robj, by: Robj, descending: Robj) -> Result<Robj> {
+fn table_sort(x: Robj, by: Robj, descending: Robj, n_threads: i32) -> Result<Robj> {
     crate::interrupt::interruptible(unsafe { x.get() }, || {
-        let h = match Held::from_value(unsafe { x.get() }) {
-            Ok(h) => h,
-            Err(e) => return Ok(not_held_refusal(e, unsafe { x.get() })),
-        };
-        let of = |j: &Robj, arg: &str| {
-            column_positions(unsafe { j.get() }, &h.names).map_err(|e| {
-                not_asked_refusal(e, arg, IndexPart::Column, &h.names, h.names.len(), unsafe {
-                    j.get()
+        with_threads(n_threads, || {
+            let h = match Held::from_value(unsafe { x.get() }) {
+                Ok(h) => h,
+                Err(e) => return Ok(not_held_refusal(e, unsafe { x.get() })),
+            };
+            let of = |j: &Robj, arg: &str| {
+                column_positions(unsafe { j.get() }, &h.names).map_err(|e| {
+                    not_asked_refusal(e, arg, IndexPart::Column, &h.names, h.names.len(), unsafe {
+                        j.get()
+                    })
                 })
-            })
-        };
-        let by_at = match of(&by, "by") {
-            Ok(b) => b,
-            Err(r) => return Ok(r),
-        };
-        let down = match of(&descending, "descending") {
-            Ok(d) => d,
-            Err(r) => return Ok(r),
-        };
-        let by = by_at;
-        if let Some(i) = down.iter().position(|k| !by.contains(k)) {
-            return Ok(refusal(&Diagnostic::refusal(
-                &TableRefusal::DescendingNotInBy {
-                    name: h.names[down[i] as usize].to_string(),
-                    by: by
-                        .iter()
-                        .map(|&k| h.names[k as usize].to_string())
-                        .collect(),
-                    at: i as u64 + 1,
-                },
-                &RSyntax,
-            )));
-        }
-        let at = sort::order(h.rows as usize, by.len(), threads(), |j| {
-            sort_keys(h.column(by[j] as usize), down.contains(&by[j]))
-        });
-        let cols: Vec<usize> = (0..h.names.len()).collect();
-        let from: Vec<SEXP> = cols.iter().map(|&k| h.column(k)).collect();
-        let writes = match crate::strings::writes_for(from.iter().copied())? {
-            Ok(w) => w,
-            Err(refused) => return Ok(refused),
-        };
-        let rows = gather(&from, &at, writes);
-        with_columns(
-            &h,
-            &cols,
-            h.rows,
-            &|i| unsafe { VECTOR_ELT(rows.get(), i as R_xlen_t) },
-            None,
-        )
+            };
+            let by_at = match of(&by, "by") {
+                Ok(b) => b,
+                Err(r) => return Ok(r),
+            };
+            let down = match of(&descending, "descending") {
+                Ok(d) => d,
+                Err(r) => return Ok(r),
+            };
+            let by = by_at;
+            if let Some(i) = down.iter().position(|k| !by.contains(k)) {
+                return Ok(refusal(&Diagnostic::refusal(
+                    &TableRefusal::DescendingNotInBy {
+                        name: h.names[down[i] as usize].to_string(),
+                        by: by
+                            .iter()
+                            .map(|&k| h.names[k as usize].to_string())
+                            .collect(),
+                        at: i as u64 + 1,
+                    },
+                    &RSyntax,
+                )));
+            }
+            let at = sort::order(h.rows as usize, by.len(), threads(), |j| {
+                sort_keys(h.column(by[j] as usize), down.contains(&by[j]))
+            });
+            let cols: Vec<usize> = (0..h.names.len()).collect();
+            let from: Vec<SEXP> = cols.iter().map(|&k| h.column(k)).collect();
+            let writes = match crate::strings::writes_for(from.iter().copied())? {
+                Ok(w) => w,
+                Err(refused) => return Ok(refused),
+            };
+            let rows = gather(&from, &at, writes);
+            with_columns(
+                &h,
+                &cols,
+                h.rows,
+                &|i| unsafe { VECTOR_ELT(rows.get(), i as R_xlen_t) },
+                None,
+            )
+        })
     })
 }
 
@@ -4346,7 +4373,7 @@ fn in_r(errors: Vec<RuleError>) -> Vec<RuleError> {
 
 /// The refusal of expressions of `names` that compute no column: a record, or,
 /// for an expression without a value in some rows, `no_value`, the facts from
-/// which R raises it with the keys of a group (`table_calc()`): `column`,
+/// which R raises it with the keys of a group (`calc_refused()`): `column`,
 /// `first_row` from 1, `count`, `cause`, and `groups`.
 fn not_computed_refusal(
     e: rtemis_r8::rules::calc::NotComputed,
@@ -4426,178 +4453,14 @@ fn not_computed_refusal(
     }
 }
 
-/// The column type of each entry of `types`, a list of `NULL` or the type of a
-/// `calc(type = )`, or `NULL`: the stated types that the core takes
-/// (`rules::calc::compute_into()`).
-fn stated_types(types: SEXP) -> Vec<Option<rtemis_r8::ir::FieldType>> {
-    if sexptype(types) != SEXPTYPE::VECSXP {
-        return Vec::new();
-    }
-    (0..xlen(types))
-        .map(|i| {
-            let t = unsafe { VECTOR_ELT(types, i as R_xlen_t) };
-            (!is_null(t))
-                .then(|| crate::fieldtype::field_type(t).ok())
-                .flatten()
-        })
-        .collect()
-}
-
-/// The columns that the entries of a call compute over the table value `x`.
-///
-/// @param x The table value.
-/// @param exprs List: The expressions of the entries, as `calc()` holds them,
-///   named by the entries' names, `""` for an unnamed entry.
-/// @param by Character: The key columns, or a vector of length 0.
-/// @param run List: `summary`, logical, one value for each group; `threads`,
-///   an integer, the threads that the aggregates of a column may use;
-///   `names`, `NULL` or a list of `NULL` or the names of each entry's
-///   `calc(names = )`; `types`, `NULL` or a list of `NULL` or the column type
-///   of each entry's `calc(type = )`; `map`, logical, each column named after
-///   the column it reads, as `r8map()` names them; and `trace`, `NULL` or, for
-///   a collector of the run's plan, a list of `name`, the table function,
-///   `label`, `NULL` for the columns' names, and `before`, the seconds of R's
-///   checks; and `qname`, the qualified name of the table function, which the
-///   message of the calls of bodies in R names.
-/// @param functions List: The typed functions that the expressions call, by
-///   their qualified names.
-/// @param callers List: R8's `call_typed_function()`, `call_failure()`, and the function
-///   that reports the calls done to the progress hook, or `NULL`, as `call`,
-///   `settle`, and `report`; or `NULL` without functions.
-/// @return A list of `first`, the first row of each group from 1 or `NULL`
-///   without keys, `columns`, the computed vectors, `units`, and `finite`, by
-///   column, whether its vector of doubles holds only finite numbers and
-///   missing cells, with the columns' `names`, `entry`, and `selections`
-///   (`CallColumns::members()`); or an
-///   `r8_refused`, which for an error of a call holds `call`, the function,
-///   the column, and the first row of the group, and `failed`, the condition,
-///   and for an error of the progress hook holds `hook`, its condition; with a
-///   `trace`, either holds `plan`, the nodes of the run's plan. A jump of R
-///   that a compiled body caught continues instead. The changes that the
-///   typed functions' stored forms of their arguments and results make are
-///   the call's message, which the caller raises (`crate::conversion`).
-/// @keywords internal
-/// @noRd
-#[extendr]
-fn r8_table_calc(
-    x: Robj,
-    exprs: Robj,
-    by: Robj,
-    run: List,
-    functions: Robj,
-    callers: Robj,
-) -> Result<Robj> {
-    let run: Robj = run.into();
-    let get = |name: &str| crate::rview::element(&run, name);
-    let summary = get("summary").as_bool().unwrap_or(false);
-    let threads = get("threads").as_integer().unwrap_or(1);
-    let traced = get("trace");
-    // A call of R may jump, which the protection of a long walk carries past
-    // the frames of Rust.
-    let calls = !functions.is_null() && functions.len() > 0;
-    let long = crate::interrupt::long(unsafe { x.get() });
-    crate::interrupt::interruptible_if(calls || long, || {
-        let h = match Held::from_value(unsafe { x.get() }) {
-            Ok(h) => h,
-            Err(e) => return Ok(not_held_refusal(e, unsafe { x.get() })),
-        };
-        let keys = texts_of(unsafe { by.get() });
-        let keys: Vec<&str> = keys.iter().map(String::as_str).collect();
-        let computed =
-            match CallColumns::of(unsafe { x.get() }, &h, unsafe { exprs.get() }, &keys, &run) {
-                Ok(c) => c,
-                Err(r) => return Ok(r),
-            };
-        let field = |name: &str| -> Robj {
-            if traced.is_null() {
-                return ().into();
-            }
-            crate::rview::element(&traced, name)
-        };
-        let trace = (!traced.is_null()).then(|| CalcTrace {
-            name: field("name").as_str().unwrap_or("R8::map").to_string(),
-            label: field("label").as_str().map(str::to_string),
-            before: field("before").as_real().unwrap_or(0.0),
-        });
-        let (done, plan) = calc_run(
-            &CalcCall {
-                x: unsafe { x.get() },
-                h: &h,
-                keys: &keys,
-                computed: &computed,
-                summary,
-                threads: usize::try_from(threads).unwrap_or(1).max(1),
-                functions: &functions,
-                callers: &callers,
-                qname: get("qname").as_str().unwrap_or("R8::set"),
-            },
-            trace,
-        );
-        // The run's plan, for a collector.
-        let plan: Robj = match plan {
-            Some(p) => crate::irser::to_r(&p.nodes).map_err(|e| Error::Other(e.to_string()))?,
-            None => ().into(),
-        };
-        let with_plan = |r: Robj| -> Robj {
-            if plan.is_null() {
-                r
-            } else {
-                with_members(r, &[("plan", plan.clone())])
-            }
-        };
-        let out = match done {
-            CalcDone::Jumped => return Ok(().into()),
-            CalcDone::Refused(refused) => return Ok(with_plan(refused)),
-            CalcDone::Done(out) => out,
-        };
-        let first: Robj = match &out.first {
-            Some(f) => f.clone().into(),
-            None => ().into(),
-        };
-        let units = units_vector(&out.units);
-        let columns: Vec<SEXP> = out.columns.iter().map(|c| unsafe { c.get() }).collect();
-        let columns = own(unsafe { list_of(&columns) });
-        let finite: Robj = out.finite.into();
-        let [names, entry, selections] = computed.members();
-        let parts = [first, columns, units, finite, names, entry, selections];
-        let parts: Vec<SEXP> = parts.iter().map(|p| unsafe { p.get() }).collect();
-        Ok(with_plan(named_list(
-            &parts,
-            &[
-                "first",
-                "columns",
-                "units",
-                "finite",
-                "names",
-                "entry",
-                "selections",
-            ],
-        )))
-    })
-}
-
-/// The units `units` as a character vector, `NA` for a column without one.
-fn units_vector(units: &[Option<String>]) -> Robj {
-    unsafe {
-        let v = own(Rf_allocVector(SEXPTYPE::STRSXP, units.len() as R_xlen_t));
-        for (i, u) in units.iter().enumerate() {
-            let c = match u {
-                Some(u) => crate::construct::mkchar(u),
-                None => extendr_ffi::R_NaString,
-            };
-            SET_STRING_ELT(v.get(), i as R_xlen_t, c);
-        }
-        v
-    }
-}
-
 /// A computation over the columns of a table: the table value `x`, held as
 /// `h`; the key columns `keys`; the columns that the entries compute; whether
 /// it gives one value for each group (`summary`); the threads that the
 /// aggregates of a column may use; the typed functions that the expressions
 /// call, a list by qualified name, and R8's callers of them
-/// ([`crate::typed_calls::RFunctions::new()`]); and `qname`, the table function,
-/// which the message of the calls of bodies in R names.
+/// ([`crate::typed_calls::RFunctions::new()`]); the progress that takes the
+/// calls done, or `None`; and `qname`, the table function, which the plan and
+/// the message of the calls of bodies in R name.
 struct CalcCall<'a> {
     x: SEXP,
     h: &'a Held,
@@ -4607,6 +4470,7 @@ struct CalcCall<'a> {
     threads: usize,
     functions: &'a Robj,
     callers: &'a Robj,
+    report: Option<&'a dyn crate::typed_calls::Report>,
     qname: &'a str,
 }
 
@@ -4640,41 +4504,82 @@ enum CalcDone {
 }
 
 /// [`calc_run()`] of the computation `c` of a table function whose body is in
-/// Rust, `c.qname`. While `r8bench()` collects plans and the call's record is
+/// Rust, `c.qname`, as [`calc_run_traced()`] runs it without a plan for the
+/// caller.
+fn calc_run_recorded(c: &CalcCall<'_>) -> CalcDone {
+    calc_run_traced(c, None, None).0
+}
+
+/// The plan of a run that its caller keeps: the plan, with `check` stamped
+/// and, where the run failed, its end; the end of `gather`, seconds from the
+/// call's start, where it completed; and the call's start, seconds on the
+/// clock.
+pub(crate) struct KeptPlan {
+    pub(crate) plan: rtemis_r8::plan::Plan,
+    pub(crate) gathered: Option<f64>,
+    pub(crate) start: f64,
+}
+
+/// [`calc_run()`] of the computation `c` of a table function whose body is in
+/// Rust, `c.qname`, whose plan's label is `label`, `None` for the computed
+/// columns' names. While `r8bench()` collects plans and the call's record is
 /// open (`crate::bench`), the run is traced, with the checks before it in
 /// `check`, and the record takes the plan and the typed functions that the
 /// expressions call: the plan of a refusal ends the record `failed`, and the
 /// plan of a run that completes waits for the check of the call's result,
-/// which stamps `assemble`. A jump of R leaves the record open, which ends
-/// `failed` at the next record's opening or at the benchmark's end.
-fn calc_run_recorded(c: &CalcCall<'_>) -> CalcDone {
+/// which stamps `assemble`. Where `keep` gives the call's start, seconds on
+/// the clock, the run is traced too, and the caller keeps the plan, which it
+/// ends, as the plan of a map that a progress hook takes. A jump of R leaves
+/// the record open, which ends `failed` at the next record's opening or at the
+/// benchmark's end.
+fn calc_run_traced(
+    c: &CalcCall<'_>,
+    label: Option<&str>,
+    keep: Option<f64>,
+) -> (CalcDone, Option<KeptPlan>) {
     use rtemis_r8::plan::Status;
     use rtemis_r8::plan::trace::{finish, stamp};
-    let start = crate::bench::run_start();
+    let bench = crate::bench::run_start();
+    let start = bench.or(keep);
     let before = start.map(|s| crate::bench::clock() - s);
     let trace = before.map(|before| CalcTrace {
         name: c.qname.to_string(),
-        label: None,
+        label: label.map(str::to_string),
         before,
     });
     let (done, plan) = calc_run(c, trace);
-    if let Some(((s, before), mut plan)) = start.zip(before).zip(plan) {
-        stamp(&mut plan, "check", 0.0, before);
-        match &done {
-            CalcDone::Refused(_) => {
-                let end = crate::bench::clock() - s;
-                finish(&mut plan, Status::Failed, end);
+    let Some(((s, before), mut plan)) = start.zip(before).zip(plan) else {
+        return (done, None);
+    };
+    stamp(&mut plan, "check", 0.0, before);
+    let end = crate::bench::clock() - s;
+    let kept = match &done {
+        CalcDone::Refused(_) => {
+            finish(&mut plan, Status::Failed, end);
+            if bench.is_some() {
                 crate::bench::calls(c.functions.clone());
-                crate::bench::refused(plan, end);
+                crate::bench::refused(plan.clone(), end);
             }
-            CalcDone::Done(_) => {
-                crate::bench::calls(c.functions.clone());
-                crate::bench::ran(plan, crate::bench::clock() - s);
-            }
-            CalcDone::Jumped => {}
+            keep.map(|_| KeptPlan {
+                plan,
+                gathered: None,
+                start: s,
+            })
         }
-    }
-    done
+        CalcDone::Done(_) => {
+            if bench.is_some() {
+                crate::bench::calls(c.functions.clone());
+                crate::bench::ran(plan.clone(), end);
+            }
+            keep.map(|_| KeptPlan {
+                plan,
+                gathered: Some(end),
+                start: s,
+            })
+        }
+        CalcDone::Jumped => None,
+    };
+    (done, kept)
 }
 
 /// The columns of a summary, by column, in the order of the result: the
@@ -4685,57 +4590,6 @@ struct SummaryColumns<'a> {
     vectors: Vec<SEXP>,
     units: &'a [Option<String>],
     types: &'a [Option<FieldType>],
-}
-
-/// The raven of a summary of the table value `x`, as the summary of a map
-/// assembles it (`summary_table()`).
-///
-/// @param x A value of a table.
-/// @param by Character: The key columns.
-/// @param first Integer: The first row of each group, from 1, or `NULL`
-///   without keys.
-/// @param columns List: The computed vectors.
-/// @param units Character: Their units, `NA` for none.
-/// @param names Character: Their names.
-/// @param types Optional list: For each computed vector, `NULL` or the column
-///   type of its `calc(type = )`.
-/// @return The raven, or an `r8_problems` with `context`, the facts of their
-///   message for R8's `table_result()`.
-/// @keywords internal
-/// @noRd
-#[extendr]
-fn r8_summary_table(
-    x: Robj,
-    by: Robj,
-    first: Robj,
-    columns: Robj,
-    units: Robj,
-    names: Robj,
-    types: Robj,
-) -> Result<Robj> {
-    let h = Held::of(unsafe { x.get() }).map_err(fail)?;
-    let keys = texts_of(unsafe { by.get() });
-    let first: Option<Vec<i32>> = first.as_integer_slice().map(<[i32]>::to_vec);
-    let names = texts_of(unsafe { names.get() });
-    let units: Vec<Option<String>> = strings(unsafe { units.get() })
-        .into_iter()
-        .map(|u| u.map(|u| u.into_owned()))
-        .collect();
-    let mut types = stated_types(unsafe { types.get() });
-    types.resize(names.len(), None);
-    let cols = unsafe { columns.get() };
-    let vectors = (0..xlen(cols))
-        .map(|i| unsafe { VECTOR_ELT(cols, i as R_xlen_t) })
-        .collect();
-    let columns = SummaryColumns {
-        names: &names,
-        vectors,
-        units: &units,
-        types: &types,
-    };
-    Ok(match summary_table(&h, &keys, first.as_deref(), columns)? {
-        Ok(v) | Err(v) => v,
-    })
 }
 
 /// The raven of a summary of the table `h`: the key columns `keys`, each the
@@ -4846,6 +4700,7 @@ fn calc_run(
         &h.docs,
         c.functions,
         c.callers,
+        c.report,
         names,
         c.x,
         &key_names,
@@ -4939,7 +4794,7 @@ fn calc_run(
 
 /// The outcome `out` of a computation over the columns `names` of a table,
 /// whose typed functions `host` called, or the refusal that R raises
-/// (`table_calc()`): of the progress hook, where it failed; of the call of a
+/// (`calc_refused()`): of the progress hook, where it failed; of the call of a
 /// typed function that failed, with the call's function, column, and first
 /// row, from 1, whether `no_rows`, the computation over no rows, made the
 /// call, and `failed`, the condition that `host` holds; or of the
@@ -4984,58 +4839,6 @@ fn calc_settled<T>(
         }
         Err(e) => Err(not_computed_refusal(e, names, summary)),
     }
-}
-
-/// The plan of a call over the columns of a table, as `r8_table_calc()` would
-/// run it, without evaluating a row or calling a typed function: the table is
-/// read, the keys checked, the entries expanded, the groups numbered, and the
-/// expressions compiled.
-///
-/// @param x The table.
-/// @param exprs List: The expressions of the entries, as `r8_table_calc()`
-///   takes them.
-/// @param by Character: The key columns.
-/// @param call List: `name`, the table function; `label`, `NULL` for the
-///   columns' names; `summary`, logical; `threads`, an integer; and `names`,
-///   `types`, and `map`, as `r8_table_calc()`'s `run` holds them.
-/// @return A list of `nodes`, or an `r8_refused`.
-/// @keywords internal
-/// @noRd
-#[extendr]
-fn r8_table_plan(x: Robj, exprs: Robj, by: Robj, call: List) -> Result<Robj> {
-    crate::interrupt::interruptible_if(crate::interrupt::long(unsafe { x.get() }), || {
-        let h = match Held::from_value(unsafe { x.get() }) {
-            Ok(h) => h,
-            Err(e) => return Ok(not_held_refusal(e, unsafe { x.get() })),
-        };
-        let keys = texts_of(unsafe { by.get() });
-        let keys: Vec<&str> = keys.iter().map(String::as_str).collect();
-        let call: Robj = call.into();
-        let computed =
-            match CallColumns::of(unsafe { x.get() }, &h, unsafe { exprs.get() }, &keys, &call) {
-                Ok(c) => c,
-                Err(r) => return Ok(r),
-            };
-        let get = |name: &str| crate::rview::element(&call, name);
-        let threads = get("threads")
-            .as_integer()
-            .map(|n| usize::try_from(n).unwrap_or(1).max(1))
-            .unwrap_or(1);
-        let plan = calc_plan(
-            unsafe { x.get() },
-            &h,
-            &keys,
-            &computed,
-            get("summary").as_bool().unwrap_or(true),
-            threads,
-            get("name").as_str().unwrap_or("R8::map"),
-            get("label").as_str(),
-        );
-        match plan {
-            Ok(p) => crate::irser::to_r(&p).map_err(|e| Error::Other(e.to_string())),
-            Err(refused) => Ok(refused),
-        }
-    })
 }
 
 /// The plan of a call over the columns of the table value `x`, held as `h`,
@@ -5210,45 +5013,33 @@ fn r8_text_hash(text: &str) -> String {
 }
 
 /// The entries of a call over the columns of a table, as `calc()` values hold
-/// them: the expression of each, the IR as R holds it; the name of each, `""`
-/// for an unnamed entry; the names of its `calc(names = )`, `None` without
-/// them; and the column type of its `calc(type = )`, `None` without one. The
-/// expressions are members of the call's arguments, which R protects for the
-/// call's length.
+/// them: the expression of each; the name of each, `""` for an unnamed entry;
+/// the names of its `calc(names = )`, `None` without them; and the column type
+/// of its `calc(type = )`, `None` without one.
 struct CalcEntries {
-    exprs: Vec<SEXP>,
+    exprs: Vec<EntryExpr>,
     names: Vec<String>,
     given: Vec<Option<Vec<String>>>,
     stated: Vec<Option<FieldType>>,
 }
 
+/// The expression of an entry: the IR as R holds it, a member of the call's
+/// arguments, which R protects for the call's length; or the IR that the
+/// binding builds, as the map of a typed function builds `f(each())`.
+enum EntryExpr {
+    R(SEXP),
+    Built(rtemis_r8::ir::Logic),
+}
+
 impl CalcEntries {
-    /// The entries of the list `exprs`, the expressions named by the entries'
-    /// names, `""` for an unnamed entry, with `run`'s `names`, a list of `NULL`
-    /// or the names of each entry's `calc(names = )`, and `types`, a list of
-    /// `NULL` or the column type of each entry's `calc(type = )`.
-    fn of_run(exprs: SEXP, run: &Robj) -> CalcEntries {
-        let n = xlen(exprs);
-        let given_r = crate::rview::element(run, "names");
-        let given_r = unsafe { given_r.get() };
-        let given = (0..n)
-            .map(|i| {
-                if sexptype(given_r) != SEXPTYPE::VECSXP || i >= xlen(given_r) {
-                    return None;
-                }
-                let g = unsafe { VECTOR_ELT(given_r, i as R_xlen_t) };
-                (!is_null(g)).then(|| texts_of(g))
-            })
-            .collect();
-        let mut stated = stated_types(unsafe { crate::rview::element(run, "types").get() });
-        stated.resize(n, None);
+    /// The one unnamed entry of the expression `expr`, which the binding
+    /// builds, without `names` or `type`.
+    fn of_logic(expr: rtemis_r8::ir::Logic) -> CalcEntries {
         CalcEntries {
-            exprs: (0..n)
-                .map(|i| unsafe { VECTOR_ELT(exprs, i as R_xlen_t) })
-                .collect(),
-            names: names_of(exprs),
-            given,
-            stated,
+            exprs: vec![EntryExpr::Built(expr)],
+            names: vec![String::new()],
+            given: vec![None],
+            stated: vec![None],
         }
     }
 
@@ -5264,8 +5055,9 @@ impl CalcEntries {
         };
         for (tag, c) in entries {
             let member = |name: &str| list_member(c, name).filter(|m| !is_null(*m));
-            out.exprs
-                .push(member("expr").unwrap_or(unsafe { extendr_ffi::R_NilValue }));
+            out.exprs.push(EntryExpr::R(
+                member("expr").unwrap_or(unsafe { extendr_ffi::R_NilValue }),
+            ));
             out.names.push(tag.to_string());
             out.given.push(member("names").map(texts_of));
             out.stated
@@ -5277,8 +5069,8 @@ impl CalcEntries {
 
 /// The typed functions that the `calc()` values `calcs` call, each once, a
 /// list by qualified name, or `NULL` for none. A function from another session
-/// carries its record, which R8's `register_records()` registers where the
-/// session lacks its declaration.
+/// carries its record, which is registered where the session lacks its
+/// declaration (`register_carried()`).
 fn typed_functions(calcs: impl Iterator<Item = SEXP>) -> Result<Robj> {
     let mut pairs: Vec<(String, Robj)> = Vec::new();
     for c in calcs {
@@ -5296,8 +5088,16 @@ fn typed_functions(calcs: impl Iterator<Item = SEXP>) -> Result<Robj> {
     if pairs.is_empty() {
         return Ok(().into());
     }
+    register_carried(&pairs)?;
+    Ok(List::from_pairs(pairs).into())
+}
+
+/// Registers the record that each typed function of `pairs`, by qualified
+/// name, carries, through R8's `register_records()`, where the session lacks
+/// its declaration, as for a function from another session.
+fn register_carried(pairs: &[(String, Robj)]) -> Result<()> {
     let docs = registry().snapshot();
-    for (name, f) in &pairs {
+    for (name, f) in pairs {
         let known = QualifiedName::parse(name)
             .ok()
             .is_some_and(|q| TypeLookup::function_of(&*docs, &q).is_some());
@@ -5312,7 +5112,7 @@ fn typed_functions(calcs: impl Iterator<Item = SEXP>) -> Result<Robj> {
             }
         }
     }
-    Ok(List::from_pairs(pairs).into())
+    Ok(())
 }
 
 /// The mode of the messages of a running call and its permissions, entered
@@ -5385,6 +5185,22 @@ fn result_columns(
     .into()
 }
 
+/// The type of each key column `by` of the table `h`, the type of its vector
+/// as `r8columns()` writes the type of an extra column, `""` for a name that
+/// is no column.
+fn key_types(h: &Held, by: &[String]) -> Vec<String> {
+    by.iter()
+        .map(|key| {
+            h.names
+                .iter()
+                .position(|n| n.as_ref() == key.as_str())
+                .map(|i| h.column(i))
+                .and_then(|c| extra_type(c, key).ok())
+                .map_or_else(String::new, |t| rtemis_r8::ir::notation::notation(&t))
+        })
+        .collect()
+}
+
 /// The strings of the character vector `x`; the empty string stands for a
 /// missing one.
 fn texts_of(x: SEXP) -> Vec<String> {
@@ -5413,24 +5229,6 @@ struct CallColumns {
 }
 
 impl CallColumns {
-    /// The columns of the entries `exprs` of a call over the columns of the
-    /// table value `x`, held as `h`, with the keys `keys`, as
-    /// [`CallColumns::of_entries()`] gives them: `exprs` holds the expressions
-    /// as `calc()` holds them, named by the entries' names, `""` for an unnamed
-    /// entry; `run` holds `names` and `types` ([`CalcEntries::of_run()`]), and
-    /// `map`, whether each column is named after the column it reads, as
-    /// `r8map()` names them.
-    fn of(
-        x: SEXP,
-        h: &Held,
-        exprs: SEXP,
-        keys: &[&str],
-        run: &Robj,
-    ) -> std::result::Result<CallColumns, Robj> {
-        let map = crate::rview::element(run, "map").as_bool().unwrap_or(false);
-        CallColumns::of_entries(x, h, &CalcEntries::of_run(exprs, run), keys, map)
-    }
-
     /// The columns of the entries `entries` of a call over the columns of the
     /// table value `x`, held as `h`, with the keys `keys`: each `each()`
     /// resolved against the table's columns and their base types, each
@@ -5448,7 +5246,14 @@ impl CallColumns {
         use rtemis_r8::rules::calc::{Entry, Naming, NotComputed};
         let entry_names = &entries.names;
         let mut logic = Vec::with_capacity(entries.exprs.len());
-        for (i, &e) in entries.exprs.iter().enumerate() {
+        for (i, e) in entries.exprs.iter().enumerate() {
+            let e = match e {
+                EntryExpr::Built(l) => {
+                    logic.push(l.clone());
+                    continue;
+                }
+                EntryExpr::R(e) => *e,
+            };
             match crate::irde::from_r::<rtemis_r8::ir::Logic>(e) {
                 Ok(l) => logic.push(l),
                 Err(m) => {
@@ -5516,16 +5321,6 @@ impl CallColumns {
         self.names.join(", ")
     }
 
-    /// The column that each column's `each()` stands for, `NA` for an entry
-    /// without `each()`, as a character vector.
-    fn sources(&self) -> Robj {
-        self.from
-            .iter()
-            .map(|f| f.as_deref().map_or_else(Rstr::na, Rstr::from))
-            .collect::<Strings>()
-            .into()
-    }
-
     /// The members `names`, the columns' names; `entry`, the entry of each,
     /// from 1; and `selections`, `NULL` where no entry holds `each()`, or a
     /// list of the columns that each `each()` considers: `entry`, from 1,
@@ -5582,71 +5377,6 @@ fn with_members(r: Robj, members: &[(&str, Robj)]) -> Robj {
         let _ = out.set_class(class);
     }
     out
-}
-
-/// The type of each column that the entries of a call compute over the table
-/// value `x`, every row or, where `summary`, each group of rows, as
-/// `r8columns()` writes the type of an extra column, and its unit; the entries
-/// are expanded and their expressions compiled against the types of the
-/// columns, and no cell is read (`rules::calc::kinds()`).
-///
-/// @param x A value of a table.
-/// @param exprs List: The expressions of the entries, as `r8_table_calc()`
-///   takes them.
-/// @param by Character: The key columns, or a vector of length 0.
-/// @param run List: `summary`, logical, one value for each group; and
-///   `names`, `types`, and `map`, as `r8_table_calc()`'s `run` holds them.
-/// @return A list of `type` and `unit`, character vectors, with the columns'
-///   `names`, `entry`, and `selections` (`CallColumns::members()`), and
-///   `from`, the column that each column's `each()` stands for, `NA` for an
-///   entry without `each()`; or an `r8_refused`.
-/// @keywords internal
-/// @noRd
-#[extendr]
-fn r8_table_kinds(x: Robj, exprs: Robj, by: Robj, run: List) -> Result<Robj> {
-    let h = match Held::from_value(unsafe { x.get() }) {
-        Ok(h) => h,
-        Err(e) => return Ok(not_held_refusal(e, unsafe { x.get() })),
-    };
-    let keys = texts_of(unsafe { by.get() });
-    let keys: Vec<&str> = keys.iter().map(String::as_str).collect();
-    let run: Robj = run.into();
-    let summary = crate::rview::element(&run, "summary")
-        .as_bool()
-        .unwrap_or(false);
-    let computed =
-        match CallColumns::of(unsafe { x.get() }, &h, unsafe { exprs.get() }, &keys, &run) {
-            Ok(c) => c,
-            Err(r) => return Ok(r),
-        };
-    let kinds = match calc_kinds(unsafe { x.get() }, &h, &computed, summary) {
-        Ok(k) => k,
-        Err(refused) => return Ok(refused),
-    };
-    let unit_text: Robj = kinds
-        .iter()
-        .map(|(_, u)| u.as_deref().map_or_else(Rstr::na, Rstr::from))
-        .collect::<Strings>()
-        .into();
-    let types: Robj = kinds
-        .into_iter()
-        .map(|(t, _)| t)
-        .collect::<Vec<String>>()
-        .into();
-    let [names, entry, selections] = computed.members();
-    let parts = [
-        types,
-        unit_text,
-        names,
-        entry,
-        selections,
-        computed.sources(),
-    ];
-    let parts: Vec<SEXP> = parts.iter().map(|p| unsafe { p.get() }).collect();
-    Ok(named_list(
-        &parts,
-        &["type", "unit", "names", "entry", "selections", "from"],
-    ))
 }
 
 /// The type of each column `computed` over the table value `x`, held as `h`,
@@ -5736,40 +5466,16 @@ fn each_columns(h: &Held, x: SEXP, each: SEXP) -> Result<std::result::Result<Eac
     }))
 }
 
-/// The columns of the table value `x` that the `each()` value `each` selects,
-/// for `r8select()` and `r8drop()`: the selection resolved by the core against
-/// the table's columns and base types, without reading a cell
-/// (`rules::calc::selection()`).
-///
-/// @param x A value of a table.
-/// @param each List: The IR of the `each()` call, the member `expr` of an
-///   `r8_each`.
-/// @return A list of `selected`, the columns in selection order, and
-///   `selections`, the columns that the selection considers as
-///   `CallColumns::members()` gives them, with the entry `NA`; or an
-///   `r8_refused` of the code `selection_problems`. spec: R8/raven#selections
-/// @keywords internal
-/// @noRd
-#[extendr]
-fn r8_table_each(x: Robj, each: Robj) -> Result<Robj> {
-    let h = match Held::from_value(unsafe { x.get() }) {
-        Ok(h) => h,
-        Err(e) => return Ok(not_held_refusal(e, unsafe { x.get() })),
-    };
-    let EachColumns {
-        selected,
-        text,
-        considered,
-    } = match each_columns(&h, unsafe { x.get() }, unsafe { each.get() })? {
-        Ok(c) => c,
-        Err(refused) => return Ok(refused),
-    };
+/// The columns that the `each()` of the text `text` considers, `considered`,
+/// as `CallColumns::members()` gives them, with the entry `NA`: a list of
+/// `entry`, `each`, `column`, `selected`, and `left_out`.
+fn each_selections(text: &str, considered: &[rtemis_r8::rules::each::Considered]) -> Robj {
     let k = considered.len();
     let left_out: Strings = considered
         .iter()
         .map(|c| c.left_out.map_or_else(Rstr::na, |w| Rstr::from(w.as_str())))
         .collect();
-    let selections = list!(
+    list!(
         entry = vec![Rint::na(); k],
         each = vec![text; k],
         column = considered
@@ -5781,8 +5487,8 @@ fn r8_table_each(x: Robj, each: Robj) -> Result<Robj> {
             .map(|c| c.left_out.is_none())
             .collect::<Vec<_>>(),
         left_out = left_out
-    );
-    Ok(list!(selected = selected, selections = selections).into())
+    )
+    .into()
 }
 
 /// The type of each vector of the list `columns` as a raven's extra column, as
@@ -5817,8 +5523,6 @@ extendr_module! {
     use join;
     use pivot;
     use reshape;
-    fn r8_table_kinds;
-    fn r8_table_each;
     fn r8_column_types;
     fn r8_table_new;
     fn r8_is_column_type;
@@ -5833,16 +5537,13 @@ extendr_module! {
     fn r8_table_rules_refusal;
     fn r8_table_own_rules;
     fn r8_table_rules;
-    fn r8_summary_table;
     fn r8_table_to_raven;
     fn r8_table_copy;
     fn r8_table_set_facts;
     fn r8_table_sort;
     fn r8_table_bind;
-    fn r8_table_calc;
     fn r8_threads;
     fn r8_set_math;
-    fn r8_table_plan;
     fn r8_list_plan;
     fn r8_plan_text;
     fn r8_plan_lines;
