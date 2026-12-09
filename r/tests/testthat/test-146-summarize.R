@@ -225,6 +225,46 @@ test_that("the aggregates of spread, position, and counts agree with R", {
   )
 })
 
+test_that("the median, quantile, sd, and var of a column are those of an expression of it", {
+  x <- Raven(
+    k = rep(1:4, each = 3L),
+    v = c(1, NA, 3, 4, NaN, 6, 7, 8, 9, NaN, NA, 2)
+  )
+  of_column <- calcs(
+    m = median(v),
+    q = quantile(v, 0.5),
+    s = sd(v),
+    w = var(v),
+    mr = median(v, na.rm = TRUE),
+    qr = quantile(v, 0.25, na.rm = TRUE),
+    sr = sd(v, na.rm = TRUE),
+    wr = var(v, na.rm = TRUE)
+  )
+  of_expression <- calcs(
+    m = median(v + 0),
+    q = quantile(v + 0, 0.5),
+    s = sd(v + 0),
+    w = var(v + 0),
+    mr = median(v + 0, na.rm = TRUE),
+    qr = quantile(v + 0, 0.25, na.rm = TRUE),
+    sr = sd(v + 0, na.rm = TRUE),
+    wr = var(v + 0, na.rm = TRUE)
+  )
+  a <- r8summarize(x, of_column, by = "k")
+  b <- r8summarize(x, of_expression, by = "k")
+  for (n in c("m", "q", "s", "w", "mr", "qr", "sr", "wr")) {
+    expect_identical(a[[n]], b[[n]])
+  }
+  # A missing cell makes its group missing, and a NaN without one makes it
+  # NaN; na.rm leaves both out.
+  expect_identical(a$m, c(NA, NaN, 8, NA))
+  expect_identical(a$mr, c(2, 5, 8, 2))
+  expect_identical(a$sr, c(sqrt(2), sqrt(2), 1, NA))
+  whole <- r8summarize(x, of_column)
+  expect_identical(whole$m, NA_real_)
+  expect_identical(whole$mr, stats::median(c(1, 3, 4, 6, 7, 8, 9, 2)))
+})
+
 test_that("the element-wise words agree with R", {
   x <- vitals()
   age <- c(71L, 58L, 64L, 49L, 77L, 35L, 82L, 60L)
@@ -1017,7 +1057,11 @@ test_that("a summary is the same for any number of threads", {
     m = calc(mean(v)),
     lo = calc(min(v)),
     hi = calc(max(w, na.rm = TRUE)),
-    sw = calc(sum(w))
+    sw = calc(sum(w)),
+    md = calc(median(v)),
+    q = calc(quantile(w, 0.9, na.rm = TRUE)),
+    sd = calc(sd(v)),
+    va = calc(var(w))
   )
   one <- r8summarize(x, sums, by = "k", n_threads = 1L)
   for (t in c(2L, 3L, 7L)) {
@@ -1026,6 +1070,12 @@ test_that("a summary is the same for any number of threads", {
   whole <- r8summarize(x, sums, n_threads = 1L)
   expect_true(r8equal(whole, r8summarize(x, sums, n_threads = 4L)))
   expect_equal(one$s, as.vector(tapply(x$v, x$k, sum)), tolerance = 1e-12)
+  expect_equal(one$md, as.vector(tapply(x$v, x$k, median)))
+  expect_equal(
+    one$q,
+    as.vector(tapply(x$w, x$k, quantile, 0.9, na.rm = TRUE, names = FALSE))
+  )
+  expect_equal(one$va, as.vector(tapply(x$w, x$k, var)))
   refuses(
     r8summarize(x, sums, n_threads = 0L),
     "value_problems_argument"

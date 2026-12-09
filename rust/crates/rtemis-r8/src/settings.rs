@@ -129,7 +129,7 @@ pub static SETTINGS: [Setting; 7] = [
         builtin: Some(Builtin::Threads),
         last: (
             "the built-in count",
-            "half the logical cores, at least 1, at most 2 where the environment variable `_R_CHECK_LIMIT_CORES_` is set, and at most `OMP_THREAD_LIMIT`",
+            "the performance cores of a processor that also has efficiency cores, otherwise half the logical cores, at least 1, at most 2 where the environment variable `_R_CHECK_LIMIT_CORES_` is set, and at most `OMP_THREAD_LIMIT`",
         ),
         r_sources: &[Source::Option("r8.n_threads"), Source::Builtin],
         value_notes: &[],
@@ -352,13 +352,15 @@ pub fn first<V>(
         .find_map(|(i, s)| read(*s).map(|v| (v, i)))
 }
 
-/// The built-in count of threads: half the logical cores, at least 1; at most
-/// 2 where the environment variable `_R_CHECK_LIMIT_CORES_` is set to a value
-/// other than `false`, as R CMD check sets it for a package's checks; and at
-/// most `OMP_THREAD_LIMIT`, where it is a whole number of at least 1. The
-/// count is read once in a process, at its first use: the cores, by a system
-/// call, and the two environment variables, which R CMD check and the shell
-/// set before the process starts.
+/// The built-in count of threads: the performance cores of a processor that
+/// also has efficiency cores (`performance_cores()`), otherwise half the
+/// logical cores, at least 1 and at most the logical cores that the process
+/// may use; at most 2 where the environment variable `_R_CHECK_LIMIT_CORES_`
+/// is set to a value other than `false`, as R CMD check sets it for a
+/// package's checks; and at most `OMP_THREAD_LIMIT`, where it is a whole
+/// number of at least 1. The count is read once in a process, at its first
+/// use: the cores, by system calls, and the two environment variables, which
+/// R CMD check and the shell set before the process starts.
 pub fn builtin_threads() -> usize {
     static COUNT: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
     *COUNT.get_or_init(read_builtin_threads)
@@ -367,7 +369,9 @@ pub fn builtin_threads() -> usize {
 /// The built-in count of threads, read from the system and the environment.
 fn read_builtin_threads() -> usize {
     let cores = std::thread::available_parallelism().map_or(1, |n| n.get());
-    let mut n = (cores / 2).max(1);
+    let mut n = performance_cores()
+        .map_or(cores / 2, |p| p.min(cores))
+        .max(1);
     let limited = std::env::var("_R_CHECK_LIMIT_CORES_")
         .is_ok_and(|v| !v.is_empty() && !v.eq_ignore_ascii_case("false"));
     if limited {
@@ -381,6 +385,88 @@ fn read_builtin_threads() -> usize {
         n = n.min(max);
     }
     n
+}
+
+/// The performance cores of a processor that also has efficiency cores, whose
+/// threads end the same work after the performance cores' threads; `None` for
+/// a processor of one kind of core, and where the system does not report the
+/// kinds. macOS reports the cores of each kind (`hw.nperflevels`,
+/// `hw.perflevel0.physicalcpu`).
+#[cfg(target_os = "macos")]
+fn performance_cores() -> Option<usize> {
+    use std::ffi::{CStr, c_char, c_int, c_void};
+    unsafe extern "C" {
+        fn sysctlbyname(
+            name: *const c_char,
+            oldp: *mut c_void,
+            oldlenp: *mut usize,
+            newp: *mut c_void,
+            newlen: usize,
+        ) -> c_int;
+    }
+    let read = |name: &CStr| -> Option<i32> {
+        let mut value: i32 = 0;
+        let mut len = std::mem::size_of::<i32>();
+        // SAFETY: `name` is a C string, and `value` holds the `len` bytes of
+        // the integer that the call writes.
+        let status = unsafe {
+            sysctlbyname(
+                name.as_ptr(),
+                (&raw mut value).cast::<c_void>(),
+                &raw mut len,
+                std::ptr::null_mut(),
+                0,
+            )
+        };
+        (status == 0 && len == std::mem::size_of::<i32>()).then_some(value)
+    };
+    if read(c"hw.nperflevels")? < 2 {
+        return None;
+    }
+    usize::try_from(read(c"hw.perflevel0.physicalcpu")?)
+        .ok()
+        .filter(|&n| n >= 1)
+}
+
+/// The performance cores of a processor that also has efficiency cores, as
+/// on macOS. Linux reports the logical processors of each kind of core of a
+/// hybrid processor of Intel (`/sys/devices/cpu_core/cpus`,
+/// `/sys/devices/cpu_atom/cpus`), and the core of each logical processor
+/// (`topology/core_id` and `topology/physical_package_id`), so that a core
+/// of two logical processors counts once.
+#[cfg(target_os = "linux")]
+fn performance_cores() -> Option<usize> {
+    let read = |path: &str| std::fs::read_to_string(path).ok();
+    if cpu_list(&read("/sys/devices/cpu_atom/cpus")?).is_empty() {
+        return None;
+    }
+    let mut cores = std::collections::HashSet::new();
+    for cpu in cpu_list(&read("/sys/devices/cpu_core/cpus")?) {
+        let at = |f: &str| read(&format!("/sys/devices/system/cpu/cpu{cpu}/topology/{f}"));
+        cores.insert((at("physical_package_id")?, at("core_id")?));
+    }
+    (!cores.is_empty()).then_some(cores.len())
+}
+
+/// The performance cores of a processor that also has efficiency cores:
+/// `None` on a system other than macOS and Linux.
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+fn performance_cores() -> Option<usize> {
+    None
+}
+
+/// The logical processors of a list in the form of Linux, such as
+/// `0-7,16,18-19`; an entry that is not a number or a range is left out.
+#[cfg(any(target_os = "linux", test))]
+fn cpu_list(text: &str) -> Vec<usize> {
+    text.trim()
+        .split(',')
+        .filter_map(|part| match part.split_once('-') {
+            Some((a, b)) => Some((a.trim().parse().ok()?..=b.trim().parse().ok()?).collect()),
+            None => part.trim().parse().ok().map(|c| vec![c]),
+        })
+        .flat_map(|v: Vec<usize>| v)
+        .collect()
 }
 
 /// The message of the value of `setting` that a call takes at that moment, from
@@ -439,6 +525,34 @@ pub fn message(setting: &Setting, value: Option<&str>, source: usize) -> Diagnos
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_list_of_logical_processors_reads_numbers_and_ranges() {
+        assert_eq!(cpu_list("0-3,8,10-11\n"), vec![0, 1, 2, 3, 8, 10, 11]);
+        assert_eq!(cpu_list("5"), vec![5]);
+        assert_eq!(cpu_list(""), Vec::<usize>::new());
+        assert_eq!(cpu_list("x,2"), vec![2]);
+    }
+
+    #[test]
+    fn the_built_in_threads_are_the_performance_cores_of_a_hybrid_processor() {
+        let cores = std::thread::available_parallelism().map_or(1, |n| n.get());
+        let builtin = read_builtin_threads();
+        assert!(builtin >= 1 && builtin <= cores);
+        // Under R CMD check or OMP_THREAD_LIMIT the count is lower; the
+        // comparison holds without them.
+        let free = std::env::var_os("_R_CHECK_LIMIT_CORES_").is_none()
+            && std::env::var_os("OMP_THREAD_LIMIT").is_none();
+        if free {
+            let expected = performance_cores()
+                .map_or(cores / 2, |p| p.min(cores))
+                .max(1);
+            assert_eq!(builtin, expected);
+            if let Some(p) = performance_cores() {
+                assert!(p < cores, "a hybrid processor has efficiency cores too");
+            }
+        }
+    }
 
     #[test]
     fn each_key_names_one_setting_in_order() {
@@ -542,7 +656,7 @@ mod tests {
             "`n_threads` is 4, from the built-in count."
         );
         assert!(threads.detail.unwrap().contains(
-            "Sources, in order: the option `r8.n_threads`; the built-in count, half the logical cores"
+            "Sources, in order: the option `r8.n_threads`; the built-in count, the performance cores of a processor that also has efficiency cores, otherwise half the logical cores"
         ));
     }
 

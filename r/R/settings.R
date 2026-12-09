@@ -23,9 +23,11 @@
 #' gives it:
 #'
 #' - `n_threads`, the threads that the work of a function in Rust uses: the
-#'   option `r8.n_threads`; then the built-in count, half the logical cores, at
-#'   least 1, at most 2 where the environment variable `_R_CHECK_LIMIT_CORES_`
-#'   is set, as `R CMD check` sets it, and at most `OMP_THREAD_LIMIT`.
+#'   option `r8.n_threads`; then the built-in count, the performance cores of a
+#'   processor that also has efficiency cores, as on macOS and on Intel's
+#'   hybrid processors under Linux, otherwise half the logical cores, at least
+#'   1, at most 2 where the environment variable `_R_CHECK_LIMIT_CORES_` is
+#'   set, as `R CMD check` sets it, and at most `OMP_THREAD_LIMIT`.
 #' - `table_style`, the style of a printed table, `"box"`, a box of light lines
 #'   around the grid, or `"grid"`, the grid without lines: the option
 #'   `r8.table_style`; then `"box"`.

@@ -41,9 +41,11 @@ gives it:
 \details{
 \itemize{
 \item \code{n_threads}, the threads that the work of a function in Rust uses: the
-option \code{r8.n_threads}; then the built-in count, half the logical cores, at
-least 1, at most 2 where the environment variable \verb{_R_CHECK_LIMIT_CORES_}
-is set, as \verb{R CMD check} sets it, and at most \code{OMP_THREAD_LIMIT}.
+option \code{r8.n_threads}; then the built-in count, the performance cores of a
+processor that also has efficiency cores, as on macOS and on Intel's
+hybrid processors under Linux, otherwise half the logical cores, at least
+1, at most 2 where the environment variable \verb{_R_CHECK_LIMIT_CORES_} is
+set, as \verb{R CMD check} sets it, and at most \code{OMP_THREAD_LIMIT}.
 \item \code{table_style}, the style of a printed table, \code{"box"}, a box of light lines
 around the grid, or \code{"grid"}, the grid without lines: the option
 \code{r8.table_style}; then \code{"box"}.

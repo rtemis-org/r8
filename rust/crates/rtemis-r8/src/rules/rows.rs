@@ -1684,6 +1684,18 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
             let part = parallel::column_states(op, x, ids, g, self.rows, skip, self.threads);
             return Ok(self.finish_column(op, part, x));
         }
+        // The same column, for an aggregate of the gathered cells of each
+        // group: the cells read from the array on the group's thread.
+        let column = match (op, operands) {
+            (Op::Quantile, [Expr::Cell(k), Expr::Lit(Scalar::Num(p))]) => Some((*k, *p)),
+            (Op::Median | Op::Sd | Op::Variance, [Expr::Cell(k)]) => Some((*k, 0.0)),
+            _ => None,
+        };
+        if let Some((k, p)) = column
+            && let Some(x) = self.array(k)
+        {
+            return Ok(self.gathered_column(op, x, p, skip));
+        }
         let gather = matches!(op, Op::Median | Op::Sd | Op::Variance | Op::Quantile);
         // The probability of `quantile()`, a literal that the compiler checks.
         let (read, p) = match (op, operands) {
@@ -1872,30 +1884,35 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
                 } else {
                     Vec::new()
                 };
-                let mut v = vec![0.0; g];
-                let mut cells: Vec<f64> = Vec::new();
+                // Each range of groups on a thread of its own, with a buffer
+                // of its own; each group's value is that of one thread.
+                let threads = if whole {
+                    1
+                } else {
+                    parallel::threads_for(self.rows, self.threads).min(g)
+                };
+                let (states_in, nan_in) = (&states, &nan);
+                let parts = parallel::over_ranges(g, threads, |lo, hi, _| {
+                    let mut cells: Vec<f64> = Vec::new();
+                    (lo..hi)
+                        .map(|k| {
+                            if states_in[k] != 0 || nan_in[k] {
+                                return 0.0;
+                            }
+                            let rows = if whole { &all[..] } else { rows_of(k) };
+                            cells.clear();
+                            cells.extend(
+                                rows.iter()
+                                    .map(|&r| by_row[r as usize])
+                                    .filter(|x| !x.is_nan()),
+                            );
+                            gathered_of(op, p, &mut cells)
+                        })
+                        .collect::<Vec<f64>>()
+                });
+                let mut v: Vec<f64> = parts.into_iter().flatten().collect();
                 for k in 0..g {
-                    if states[k] != 0 || nan[k] {
-                        continue;
-                    }
-                    let rows = if whole { &all[..] } else { rows_of(k) };
-                    cells.clear();
-                    cells.extend(
-                        rows.iter()
-                            .map(|&r| by_row[r as usize])
-                            .filter(|x| !x.is_nan()),
-                    );
-                    v[k] = if cells.is_empty() {
-                        NA_NUMBER
-                    } else {
-                        match op {
-                            Op::Sd => variance(&cells).map_or(NA_NUMBER, f64::sqrt),
-                            Op::Variance => variance(&cells).unwrap_or(NA_NUMBER),
-                            Op::Quantile => quantile7(&mut cells, p),
-                            _ => median(&mut cells),
-                        }
-                    };
-                    if is_na_real(v[k]) {
+                    if states[k] == 0 && !nan[k] && is_na_real(v[k]) {
                         states[k] = MISSING;
                     }
                 }
@@ -2183,6 +2200,56 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
             Column::Double(_, Some(x)) if x.len() >= self.rows => Some(Cells::Doubles(x)),
             Column::Integer(_, Some(x)) if x.len() >= self.rows => Some(Cells::Integers(x)),
             _ => None,
+        }
+    }
+
+    /// The median, the quantile at `p`, the standard deviation, or the
+    /// variance of each group of the column `x`, which the host holds as one
+    /// array: the groups in ranges of equal count, on up to `threads_for()`
+    /// threads and at most one for each group, each range reading the cells
+    /// of each of its groups into a buffer of its own. A group with a missing
+    /// cell is missing, and one without, with a `NaN`, is `NaN`, unless `skip`
+    /// leaves them out. spec: R8/raven#summaries
+    fn gathered_column(&self, op: Op, x: Cells<'a>, p: f64, skip: bool) -> Aggregated {
+        let parts: Vec<(f64, u8)> = match self.groups.as_deref() {
+            None => {
+                let mut cells = Vec::new();
+                vec![gathered_value(op, p, skip, x, 0..self.rows, &mut cells)]
+            }
+            Some(groups) => {
+                let g = groups.count;
+                if g > 0 {
+                    // The rows of each group, ordered before the threads read
+                    // them.
+                    groups.rows_of(0);
+                }
+                let threads = parallel::threads_for(self.rows, self.threads).min(g);
+                let ranges = parallel::over_ranges(g, threads, |lo, hi, cancel| {
+                    let mut cells: Vec<f64> = Vec::new();
+                    let mut out = Vec::with_capacity(hi - lo);
+                    let mut read = 0usize;
+                    for k in lo..hi {
+                        let rows = groups.rows_of(k);
+                        read += rows.len();
+                        if read >= BLOCK {
+                            if cancel.load(std::sync::atomic::Ordering::Relaxed) {
+                                break;
+                            }
+                            crate::progress::tick_block();
+                            read = 0;
+                        }
+                        let rows = rows.iter().map(|&r| r as usize);
+                        out.push(gathered_value(op, p, skip, x, rows, &mut cells));
+                    }
+                    out
+                });
+                ranges.into_iter().flatten().collect()
+            }
+        };
+        let (values, states) = parts.into_iter().unzip();
+        Aggregated {
+            values: Values::Numbers(values),
+            states,
         }
     }
 
@@ -2996,6 +3063,54 @@ impl CallValues {
             values: self.values,
             states: self.states,
         }
+    }
+}
+
+/// The value and the state of a group whose cells are those of `x` at `rows`,
+/// for `gathered_of()`, gathered in `cells`: missing, with the state
+/// `MISSING`, where a cell is missing, and `NaN` where a cell is a `NaN` and
+/// none is missing, unless `skip` leaves them out.
+fn gathered_value(
+    op: Op,
+    p: f64,
+    skip: bool,
+    x: Cells<'_>,
+    rows: impl Iterator<Item = usize>,
+    cells: &mut Vec<f64>,
+) -> (f64, u8) {
+    cells.clear();
+    let mut nan = false;
+    for r in rows {
+        let v = x.at(r);
+        if is_na_real(v) {
+            if !skip {
+                return (NA_NUMBER, MISSING);
+            }
+        } else if v.is_nan() {
+            nan |= !skip;
+        } else {
+            cells.push(v);
+        }
+    }
+    if nan {
+        return (f64::NAN, 0);
+    }
+    let v = gathered_of(op, p, cells);
+    (v, if is_na_real(v) { MISSING } else { 0 })
+}
+
+/// The median, the quantile at `p`, the standard deviation, or the variance
+/// of `cells`, which it may reorder: missing where `cells` is empty, and for
+/// the deviation and the variance, where it holds one cell.
+fn gathered_of(op: Op, p: f64, cells: &mut [f64]) -> f64 {
+    if cells.is_empty() {
+        return NA_NUMBER;
+    }
+    match op {
+        Op::Sd => variance(cells).map_or(NA_NUMBER, f64::sqrt),
+        Op::Variance => variance(cells).unwrap_or(NA_NUMBER),
+        Op::Quantile => quantile7(cells, p),
+        _ => median(cells),
     }
 }
 

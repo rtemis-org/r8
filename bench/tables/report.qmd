@@ -497,7 +497,7 @@ threads_table <- data.frame(
 knitr::kable(threads_table, align = "lrr")
 ```
 
-The threads that each system may use: R8's `n_threads` (`options(r8.n_threads = )`, by default half the logical cores), data.table's `setDTthreads()`, DuckDB's setting `threads`, and collapse's `nthreads`. In the configuration "one thread", the benchmark sets each to 1; in "default threads", each takes its own default. Base R and dplyr run these operations on one thread. A run that recorded no count for a system states "not recorded".
+The threads that each system may use: R8's `n_threads` (`options(r8.n_threads = )`, by default the performance cores of a processor that also has efficiency cores, otherwise half the logical cores), data.table's `setDTthreads()`, DuckDB's setting `threads`, and collapse's `nthreads`. In the configuration "one thread", the benchmark sets each to 1; in "default threads", each takes its own default. Base R and dplyr run these operations on one thread. A run that recorded no count for a system states "not recorded".
 
 ### The data
 
@@ -753,7 +753,7 @@ draw_bar(klabel, series, horizontal = TRUE, palette = unname(colors[of]), xlab =
 #| label: fig-summary-rows
 #| fig-cap: !expr cap[["fig-summary-rows"]]
 rid <- c(ids_of("summaries"))
-rid <- rid[!grepl("^summary_by_key$|^tuner", rid)]
+rid <- rid[!grepl("^summary_by_key$|^tuner|^map_", rid)]
 kinds <- c(summary_median_missing = "summary_missing", summary_mean_sum_strict = "summary_missing", summary_mean_sum_na_rm = "summary_missing", rows_group_size = "summary_rows", rows_bmi = "summary_rows")
 of <- c(L[["r8"]], L[["r8d"]], "base R", L[["dt"]], L[["dtd"]], "collapse", "dplyr")
 k <- most_lines(vapply(rid, label_of, ""))

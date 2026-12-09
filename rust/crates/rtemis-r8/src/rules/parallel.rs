@@ -37,7 +37,7 @@ pub fn over_rows<T: Send>(
 
 /// `f` of `threads` ranges of `0..rows` of near-equal length, in order, each
 /// on a thread of its own, the first on the calling thread.
-fn over_ranges<T: Send>(
+pub(super) fn over_ranges<T: Send>(
     rows: usize,
     threads: usize,
     f: impl Fn(usize, usize, &AtomicBool) -> T + Sync,

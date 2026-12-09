@@ -1987,8 +1987,9 @@ r8_setting_text <- function(key, value, source) .Call(wrap__r8_setting_text, key
 r8_setting_keys <- function() .Call(wrap__r8_setting_keys)
 
 #' The built-in count of threads (`rtemis_r8::settings::builtin_threads()`):
-#' half the logical cores, at least 1, at most 2 where `R CMD check` limits the
-#' cores (`_R_CHECK_LIMIT_CORES_`), and at most `OMP_THREAD_LIMIT`.
+#' the performance cores of a processor that also has efficiency cores,
+#' otherwise half the logical cores, at least 1, at most 2 where `R CMD check`
+#' limits the cores (`_R_CHECK_LIMIT_CORES_`), and at most `OMP_THREAD_LIMIT`.
 #' @return Integer: The threads.
 #' @keywords internal
 #' @noRd
