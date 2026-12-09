@@ -105,7 +105,6 @@ pub static ENTRIES: &[Entry] = &[
     error("argument_not_calc", Declaration),
     error("base_masked", Declaration),
     error("bounds_twice", Declaration),
-    error("by_calc", Declaration),
     error("by_in_aggregates", Declaration),
     error("calc_after_aggregates", Declaration),
     error("calc_calls_dots_function", Declaration),

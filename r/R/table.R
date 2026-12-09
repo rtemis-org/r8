@@ -216,36 +216,6 @@ table_new <- function(qname, given, type, verbosity = 1L) {
 } # /R8::table_new
 
 
-# %% raven_of ----
-#' A raven of computed columns with their facts
-#'
-#' @param columns Named list: The columns.
-#' @param facts Named list or `NULL`: The facts of the columns, by name.
-#' @param types Named list or `NULL`: The column types of `calc(type = )`, by
-#'   name.
-#'
-#' @return A [Raven]; an error of a non-finite value names the flag of
-#'   `calc(type = )` that admits it.
-#'
-#' @keywords internal
-#' @noRd
-raven_of <- function(columns, facts, types = NULL) {
-  res <- r8_table_new(columns, "R8::Raven", FALSE, facts, types, NULL)
-  if (inherits(res, "r8_problems")) {
-    construct_error(
-      res,
-      "R8::Raven",
-      "",
-      inputs = columns,
-      table = TRUE,
-      flags = "calc"
-    )
-  }
-  .Call(.r8_c_inform, 1L)
-  res
-} # /R8::raven_of
-
-
 # %% table_columns ----
 #' The columns that a constructor's arguments give
 #'
@@ -814,8 +784,10 @@ raven_from <- function(given, types, verbosity = 1L) {
 #'   (`refuse_source()`); an `r8_problems` with `argument` holds the problems of
 #'   an argument that is not of its type, and another `r8_problems` those of
 #'   the result's value, with `context`, the facts of their message of a body
-#'   in Rust: `inputs`, `assign_op`, `flags`, and `column`, as
-#'   `construct_error()` takes them, the columns of the type of `x`.
+#'   in Rust: `inputs`, `assign_op`, `flags`, `column`, and `table`, as
+#'   `construct_error()` takes them, and `type_name`, the type of the result,
+#'   a new table of these columns; without `type_name`, the columns of the
+#'   type of `x`.
 #' @param x The table.
 #'
 #' @return `res`; signals the condition of the refusal.
@@ -834,15 +806,17 @@ table_result <- function(res, x) {
       refuse_argument_problems(res[["argument"]], res)
     }
     context <- res[["context"]]
+    type_name <- context[["type_name"]]
     construct_error(
       res,
-      value_type(x),
+      type_name %||% value_type(x),
       "",
       inputs = context[["inputs"]],
       assign_op = context[["assign_op"]],
       flags = context[["flags"]],
       column = context[["column"]],
-      column_of = if (!is.null(context)) value_type(x)
+      column_of = if (!is.null(context) && is.null(type_name)) value_type(x),
+      table = isTRUE(context[["table"]])
     )
   }
   res
@@ -1593,34 +1567,8 @@ OWN_FUNCTIONS <- list(
     name = "join",
     description = "The rows of two tables whose keys are equal, paired.",
     return_type = quote(type_dyn(Table)),
-    dry_run = quote(dry_run_join(table_result(
-      r8_table_join_dry_run(
-        x,
-        y,
-        by,
-        by_y,
-        how,
-        relationship,
-        must_match,
-        suffix_y,
-        threads_of(n_threads)
-      ),
-      x
-    ))),
-    explain = quote(signal_explained(
-      r8_table_join_plan(
-        x,
-        y,
-        by,
-        by_y,
-        how,
-        relationship,
-        must_match,
-        suffix_y,
-        threads_of(n_threads)
-      ),
-      x
-    ))
+    dry_run = quote(rust()),
+    explain = quote(rust())
   ),
   r8filter = list(
     name = "filter",
@@ -1628,12 +1576,31 @@ OWN_FUNCTIONS <- list(
     return_type = quote(type_dyn(Table)),
     dry_run = quote(rust())
   ),
+  r8summarize = list(
+    name = "summarize",
+    description = "One row for each group of a table's rows by its keys, of the keys and the entries' summaries.",
+    return_type = quote(type_dyn(Table)),
+    dry_run = quote(rust()),
+    explain = quote(rust())
+  ),
   r8set = list(
     name = "set",
     description = "A table with columns added or replaced, each a vector or computed by a calc() value.",
     return_type = quote(type_dyn(Table)),
     dry_run = quote(rust()),
     explain = quote(rust())
+  ),
+  r8rename = list(
+    name = "rename",
+    description = "A table with columns under new names.",
+    return_type = quote(type_dyn(Table)),
+    dry_run = quote(rust())
+  ),
+  r8clean_names = list(
+    name = "clean_names",
+    description = "A table with the names of its columns cleaned in a style.",
+    return_type = quote(type_dyn(Table)),
+    dry_run = quote(rust())
   ),
   r8unpivot = list(
     name = "unpivot",
@@ -2385,76 +2352,44 @@ key_columns <- function(
 #'
 #' @export
 r8summarize <- function(
-  x,
-  aggregates,
+  x = arg(type_dyn(Table), description = "An R8 table."),
+  aggregates = arg(
+    description = "The entries, a list of calc() values, each named by the name of its column or unnamed."
+  ),
   ...,
-  by = NULL,
-  n_threads = NULL,
-  verbosity = 1L
+  by = arg(
+    type_vec(type_character(), unique = TRUE),
+    NULL,
+    description = "The key columns whose groups the summaries are over.",
+    columns_of = "x"
+  ),
+  n_threads = arg(
+    type_integer(min = 1L),
+    NULL,
+    description = paste(
+      "The threads that the work in Rust may use; `NULL` takes the setting",
+      "`n_threads` (`r8setting()`), the option `r8.n_threads` or the",
+      "built-in count."
+    )
+  ),
+  verbosity = arg(
+    type_integer(min = 0L, whole_doubles = TRUE),
+    1L,
+    description = "0 writes no message; 1 the changes of the values given and the calls of typed functions whose body is R code; 2 and above a line for each change."
+  )
 ) {
   if (...length() > 0L) {
-    check_calc_after(substitute(list(...)))
     .refuse_dots(...)
   }
-  if (watch_enter()) {
-    on.exit(watch_leave(), add = TRUE)
-  }
-  check_table(x)
-  mode <- .Call(
-    .r8_c_enter,
-    verbosity,
-    FALSE, # explicit
-    FALSE, # reorder_levels
-    FALSE, # round_to_microsecond
-    FALSE, # remove_attributes
-    FALSE, # drop_members
-    FALSE # sort_names
-  )
-  on.exit(.Call(.r8_c_leave, mode), add = TRUE)
-  check_aggregates(aggregates)
-  if (inherits(by, "r8_calc")) {
-    r8_fail("by_calc")
-  }
-  by <- if (is.null(by)) {
-    character()
-  } else {
-    key_columns(
-      x,
-      by,
-      substitute(by),
-      parent.frame(),
-      "by",
-      substitute(x)
-    )
-  }
-  if (dry_running()) {
-    dry_run_summary(x, aggregates, by)
-  }
-  res <- table_calc(
-    x,
-    aggregates,
-    by,
-    TRUE,
-    n_threads,
-    "R8::summarize",
-    verbosity = verbosity
-  )
-  out <- summary_table(
-    x,
-    by,
-    res[["first"]],
-    res[["columns"]],
-    res[["units"]],
-    res[["names"]],
-    res[["types"]]
-  )
-  watch_finish("completed")
-  out
+  rust()
 } # /R8::r8summarize
 
 
 # %% summary_table ----
-#' The raven of a summary
+#' The raven of a summary of a map
+#'
+#' The binding assembles it (`r8_summary_table()`), as the body of
+#' `r8summarize()` does.
 #'
 #' @param x A value of a table.
 #' @param by Character: The key columns.
@@ -2471,30 +2406,12 @@ r8summarize <- function(
 #' @keywords internal
 #' @noRd
 summary_table <- function(x, by, first, columns, units, names, types = NULL) {
-  names(columns) <- names
-  keys <- if (length(by) > 0L) {
-    as.list(table_result(r8_table_get(x, first, by, 1L, c(NA, "by")), x))
+  res <- r8_summary_table(x, by, first, columns, units, names, types)
+  if (inherits(res, "r8_problems")) {
+    table_result(res, x)
   }
-  # The facts of the keys, and the units of the summaries. A key keeps `of` when
-  # its column is a key too.
-  facts <- if (length(by) > 0L) r8_key_facts(x, by) else list()
-  for (k in which(!is.na(units))) {
-    facts[[names[[k]]]] <- list(unit = units[[k]])
-  }
-  # The result is a new table, checked as one: its summaries are new values,
-  # and its keys, one row for each group, are checked with them. A summary
-  # whose calc() names its type is converted to it as r8to_raven(types = )
-  # converts. spec: R8/class-system#writes
-  given <- NULL
-  if (!is.null(types)) {
-    named <- !vapply(types, is.null, TRUE)
-    if (any(named)) {
-      given <- stats::setNames(types[named], names[named])
-      state <- .Call(.r8_c_enter, 1L, TRUE, FALSE, FALSE, FALSE, FALSE, FALSE)
-      on.exit(.Call(.r8_c_leave, state), add = TRUE)
-    }
-  }
-  raven_of(c(keys, columns), if (length(facts) > 0L) facts, given)
+  .Call(.r8_c_inform, 1L)
+  res
 } # /R8::summary_table
 
 
@@ -3501,29 +3418,19 @@ each_selection <- function(x, s) {
 # %% r8rename ----
 #' @rdname r8set
 #' @export
-r8rename <- function(x, from, to) {
-  check_table(x)
-  from <- table_columns_arg(
-    x,
-    from,
-    substitute(from),
-    parent.frame(),
-    "from",
-    substitute(x)
+r8rename <- function(
+  x = arg(type_dyn(Table), description = "An R8 table."),
+  from = arg(
+    type_vec(type_character()),
+    description = "The columns to rename, by name, each once.",
+    columns_of = "x"
+  ),
+  to = arg(
+    type_vec(type_character()),
+    description = "The new names, one for each column of `from`."
   )
-  if (!is.character(to) || is.object(to) || anyNA(to)) {
-    to <- argument_value(to, "to", "strings")
-  }
-  res <- table_result(r8_table_rename(x, from, to), x)
-  if (dry_running()) {
-    renamed <- match(names(res), to)
-    dry_run_table(
-      res,
-      ifelse(is.na(renamed), names(res), from[renamed]),
-      nrow(x)
-    )
-  }
-  res
+) {
+  rust()
 } # /R8::r8rename
 
 
@@ -3577,59 +3484,30 @@ r8rename <- function(x, from, to) {
 #'
 #' @export
 r8clean_names <- function(
-  x,
+  x = arg(type_dyn(Table), description = "An R8 table."),
   ...,
-  style = "snake",
-  keep_names = FALSE,
-  like = NULL
+  style = arg(
+    type_character(
+      values = c("snake", "camel", "pascal", "upper_snake", "sentence", "title")
+    ),
+    "snake",
+    description = "The style of the names."
+  ),
+  keep_names = arg(
+    type_logical(),
+    FALSE,
+    description = "Whether each renamed column keeps its name before the cleaning, as its fact `source_name`."
+  ),
+  like = arg(
+    type_option(type_dyn(Table)),
+    NULL,
+    description = "A table whose names the cleaning takes."
+  )
 ) {
   if (...length() > 0L) {
     .refuse_dots(...)
   }
-  check_table(x)
-  check_flag(keep_names, "keep_names")
-  like_names <- like_sources <- character()
-  if (!is.null(like)) {
-    check_table(like, "like")
-    like_names <- names(like)
-    held <- r8_table_facts(like)
-    like_sources <- vapply(
-      like_names,
-      function(n) held[[n]][["source_name"]] %||% NA_character_,
-      "",
-      USE.NAMES = FALSE
-    )
-  }
-  from <- names(x)
-  to <- r8_clean_names(from, style, like_names, like_sources)
-  if (is.null(to)) {
-    argument_value(style, "style", "clean_style")
-  }
-  changed <- to != from
-  if (!any(changed)) {
-    if (dry_running()) {
-      dry_run_table(x, from, nrow(x))
-    }
-    return(x)
-  }
-  out <- table_result(r8_table_rename(x, from[changed], to[changed]), x)
-  if (dry_running()) {
-    dry_run_table(out, from[match(names(out), to)], nrow(x))
-  }
-  if (!keep_names) {
-    return(out)
-  }
-  # Each renamed column keeps its first name.
-  facts <- r8_table_facts(out) %||% list()
-  extra <- !r8_table_columns(out)[["declared"]]
-  for (k in which(changed)) {
-    n <- to[[k]]
-    if (extra[match(n, names(out))] && is.null(facts[[n]][["source_name"]])) {
-      facts[[n]] <- c(facts[[n]], list(source_name = from[[k]]))
-    }
-  }
-  facts <- lapply(facts, facts_in_order)
-  table_result(r8_table_set_facts(out, if (length(facts) > 0L) facts), out)
+  rust()
 } # /R8::r8clean_names
 
 

@@ -135,6 +135,42 @@ test_that("the plan of r8set() names the typed functions that it calls", {
   expect_identical(b$where$calls_r, 20L)
 })
 
+test_that("the plan of r8summarize() is recorded in the binding, and a summary in a map's call records none", {
+  # r8summarize() records its plan in the binding's collector, as r8set()
+  # does, with the identity of each typed function that its expressions call.
+  b <- ran_in_r(r8bench(r8summarize(m, calcs(s = spread(auc)), by = "combo")))
+  expect_length(b$plans, 1L)
+  run <- b$plans[[1L]]
+  expect_identical(run$nodes[[1L]]$kind, "R8::summarize")
+  expect_identical(run$nodes[[1L]]$status, "completed")
+  expect_identical(
+    run$nodes[[1L]]$meta$call,
+    "r8summarize(m, calcs(s = spread(auc)), by = \"combo\")"
+  )
+  expect_match(
+    vapply(run$nodes[[1L]]$meta$functions, `[[`, "", "name"),
+    "::spread$"
+  )
+  stages <- as.data.frame(run)
+  expect_identical(stages$stage[c(1L, nrow(stages))], c("check", "assemble"))
+  expect_identical(unique(stages$status), "completed")
+  expect_identical(b$where$calls_r, 20L)
+  # A summary that the call of a map's typed function runs is part of the
+  # map's plan alone.
+  counts <- declared(new_function(
+    "counts",
+    function(t = arg(type_dyn(Table))) {
+      r8summarize(t, calcs(n = n()), verbosity = 0L)[["n"]]
+    },
+    return_type = type_integer()
+  ))
+  b <- r8bench(r8map(list(m, m), counts))
+  expect_identical(
+    vapply(b$plans, function(p) p$nodes[[1L]]$kind, ""),
+    "R8::map"
+  )
+})
+
 test_that("a call that fails before its expressions compile leaves a plan without an engine", {
   b <- r8bench(try(r8set(m, calcs(z = nope + 1)), silent = TRUE))
   expect_length(b$plans, 1L)

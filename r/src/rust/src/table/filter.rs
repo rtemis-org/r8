@@ -14,8 +14,9 @@ use rtemis_r8::diagnostic::facts::{Takes, WrongKind};
 use rtemis_r8::problem::RSyntax;
 
 use super::{
-    Held, IndexPart, about_columns, call_threads, choose, gather, is_refusal, not_asked_refusal,
-    not_held_refusal_of, refusal, texts_of, with_columns, with_threads,
+    Held, IndexPart, about_columns, call_threads, choose, dry_run_list, gather, is_refusal,
+    not_asked_refusal, not_held_refusal_of, refusal, result_columns, texts_of, with_columns,
+    with_threads,
 };
 use crate::rview::inherits;
 
@@ -149,18 +150,12 @@ impl Call {
         let names = texts_of(unsafe { about[0].get() });
         let types = texts_of(unsafe { about[2].get() });
         let k = names.len();
-        let result = List::from_pairs([
-            ("name", Robj::from(names.clone())),
-            ("from", Robj::from(names)),
-            ("type", Robj::from(types)),
-            ("replaced", Robj::from(vec![false; k])),
-        ]);
-        Ok(Ok(list!(
-            result = result,
-            rows_after = at.len() as f64,
-            selections = ()
-        )
-        .into()))
+        let from = names.iter().cloned().map(Some).collect();
+        Ok(Ok(dry_run_list(
+            result_columns(names, from, types, vec![false; k]),
+            Robj::from(at.len() as f64),
+            ().into(),
+        )))
     }
 }
 

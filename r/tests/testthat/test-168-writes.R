@@ -324,6 +324,18 @@ test_that("calc(type = ) gives a computed column its type, which later writes ke
   # A summary and a map store it too.
   m <- r8summarize(r, list(m = calc(mean(x), type = type_double(min = 0))))
   expect_identical(r8columns(m)$type, "double [0, Inf)")
+  # A summary that its stated type refuses is a problem of the raven that the
+  # summary makes.
+  e <- expect_error(
+    r8summarize(r, list(m = calc(mean(x) - 9, type = type_double(min = 0)))),
+    class = "r8_error_value_problems"
+  )
+  expect_identical(unique(codes(e)), "below_min")
+  expect_match(
+    conditionMessage(e),
+    "`R8::Raven` has 1 invalid value",
+    fixed = TRUE
+  )
   mapped <- r8map(r, calc(max(each()), type = type_double(min = 0)))
   expect_identical(r8columns(mapped)$type, rep("double [0, Inf)", 2L))
   # A dry run states it.

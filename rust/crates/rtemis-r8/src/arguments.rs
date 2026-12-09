@@ -15,7 +15,7 @@
 use crate::ir::{Bound, CharacterType, DoubleType, FieldDef, FieldType, IntegerType, RuleDef};
 
 /// The keys of the declared types, in the order of [`field_type`].
-pub const KEYS: [&str; 26] = [
+pub const KEYS: [&str; 25] = [
     "flag",
     "bound",
     "integer_bound",
@@ -34,7 +34,6 @@ pub const KEYS: [&str; 26] = [
     "levels",
     "compression",
     "declaration",
-    "clean_style",
     "output_type",
     "html_style",
     "role",
@@ -129,7 +128,6 @@ fn strings(unique: bool) -> FieldType {
 ///   or `"xz"`;
 /// - `declaration`, the declarations that a document reads: `"registered"`
 ///   or `"any"`;
-/// - `clean_style`, a style of clean names ([`crate::name::clean::Style`]);
 /// - `output_type`, an output type of text: `"plain"`, `"ansi"`, `"html"`,
 ///   or `"markdown"`; `html_style`, the style of HTML: `"inline"` or
 ///   `"classes"`; and `role`, a role of text ([`crate::text::ALL_ROLES`]);
@@ -165,13 +163,6 @@ pub fn field_type(key: &str) -> Option<FieldType> {
         },
         "compression" => one_of(&["gzip", "none", "bzip2", "xz"]),
         "declaration" => one_of(&["registered", "any"]),
-        "clean_style" => {
-            let names: Vec<&str> = crate::name::clean::Style::ALL
-                .iter()
-                .map(|(n, _)| *n)
-                .collect();
-            one_of(&names)
-        }
         "output_type" => one_of(&["plain", "ansi", "html", "markdown"]),
         "html_style" => one_of(&["inline", "classes"]),
         "role" => {

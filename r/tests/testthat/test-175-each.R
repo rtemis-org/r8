@@ -215,7 +215,20 @@ test_that("r8summarize() refuses arguments out of place, with the call to write"
     "call_arguments_unmatched"
   )
   refuses(r8summarize(x, list(calc(n()), by = "ward")), "by_in_aggregates")
-  refuses(r8summarize(x, calcs(n()), by = calc(n())), "by_calc")
+  e <- refuses(
+    r8summarize(x, calcs(n()), by = calc(n())),
+    "value_problems_argument"
+  )
+  expect_match(
+    conditionMessage(e),
+    "r8summarize(x, calcs(n = n()), by = \"ward\") gives the calc() in the list of entries",
+    fixed = TRUE
+  )
+  e <- refuses(
+    r8set(x, calcs(n()), by = calc(n())),
+    "value_problems_argument"
+  )
+  expect_match(conditionMessage(e), "r8set(x, calcs(n = n()), by", fixed = TRUE)
   refuses(r8summarize(x, list(calc(n()), 2)), "not_calc")
   refuses(r8summarize(x, list()), "not_calcs")
 })

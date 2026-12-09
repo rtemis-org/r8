@@ -191,6 +191,16 @@ test_that("a typed call signals its message at each call", {
   )
 })
 
+test_that("a conversion of an argument of R8's own function names the function as R calls it", {
+  r <- Raven(g = c("a", "b"), v = c(1, 2))
+  said <- character()
+  converted(withCallingHandlers(
+    r8summarize(r, calcs(n = n()), n_threads = 2),
+    r8_conversion = function(m) said <<- c(said, conditionMessage(m))
+  ))
+  expect_match(said, "given to `r8summarize()`", fixed = TRUE, all = FALSE)
+})
+
 test_that("R8 finds the handlers of a message in the running R", {
   # Base R establishes handlers in withCallingHandlers(), tryCatch(), and
   # globalCallingHandlers() alone, and R8 finds those of each frame: a call

@@ -360,23 +360,7 @@ rule_expr <- function(e, env, calls = NULL) {
 #' @keywords internal
 #' @noRd
 rule_word_names <- function() {
-  c(
-    names(r8_rule_operators()),
-    "int64",
-    "json_ir",
-    "(",
-    "{",
-    "c",
-    "if",
-    "[[",
-    "[",
-    "$",
-    "val",
-    "each",
-    "quote",
-    ".r8_call",
-    ".r8_each"
-  )
+  r8_rule_words()
 } # /R8::rule_word_names
 
 
@@ -951,8 +935,16 @@ calc <- function(expr, ..., type = NULL, names = NULL) {
   if (...length() > 0L) {
     .refuse_dots(...)
   }
-  env <- parent.frame()
   e <- substitute(expr)
+  # An expression of the dialect alone is read in Rust; one with `val()`,
+  # `each()`, or a call of another function is read by `calc_value()`.
+  if (is.null(type) && is.null(names)) {
+    fast <- r8_calc_fast(e)
+    if (!is.null(fast)) {
+      return(fast)
+    }
+  }
+  env <- parent.frame()
   if (is.call(e) && identical(e[[1L]], as.name("quote"))) {
     e <- e[[2L]]
   }
@@ -1028,8 +1020,15 @@ calc_value <- function(e, env, type = NULL, names = NULL) {
 #'
 #' @export
 calcs <- function(...) {
+  call <- substitute(list(...))
+  # Expressions of the dialect alone are read in Rust; the others, and every
+  # refusal, by the loop below.
+  fast <- r8_calcs_fast(call)
+  if (!is.null(fast)) {
+    return(fast)
+  }
   env <- parent.frame()
-  args <- as.list(substitute(list(...)))[-1L]
+  args <- as.list(call)[-1L]
   if (length(args) == 0L) {
     r8_fail("calcs_none")
   }
@@ -1107,7 +1106,7 @@ deparsed <- function(e) {
 
 
 # %% check_aggregates ----
-#' Refuse a list of aggregates that is not a list of calc() values
+#' Refuse a list of aggregates of r8pivot() that is not a list of calc() values
 #'
 #' @param aggregates The list.
 #' @param fn Character: The function that takes `aggregates`, which the
@@ -1117,7 +1116,7 @@ deparsed <- function(e) {
 #'
 #' @keywords internal
 #' @noRd
-check_aggregates <- function(aggregates, fn = "r8summarize") {
+check_aggregates <- function(aggregates, fn) {
   if (inherits(aggregates, "r8_calc")) {
     r8_fail("aggregates_not_list", text = calc_text(aggregates))
   }
@@ -1143,32 +1142,6 @@ check_aggregates <- function(aggregates, fn = "r8summarize") {
   }
   invisible(NULL)
 } # /R8::check_aggregates
-
-
-# %% check_calc_after ----
-#' Refuse a calc() after the list of aggregates of r8summarize()
-#'
-#' Reads the entries of the empty `...` of `r8summarize()` unevaluated: an
-#' entry that calls `calc()` is refused with the list to move it into
-#' (`summarize_dots_calc`), and any other entry is left to `.refuse_dots()`.
-#'
-#' @param e Call: `list(...)` of `r8summarize()`, unevaluated.
-#'
-#' @return `NULL`, invisibly.
-#'
-#' @keywords internal
-#' @noRd
-check_calc_after <- function(e) {
-  entries <- as.list(e)[-1L]
-  tags <- names(entries) %||% rep("", length(entries))
-  for (i in seq_along(entries)) {
-    x <- entries[[i]]
-    if (is.call(x) && is_rule_fn(x[[1L]], "calc")) {
-      r8_fail("calc_after_aggregates", name = tags[[i]])
-    }
-  }
-  invisible(NULL)
-} # /R8::check_calc_after
 
 
 # %% calc_text ----

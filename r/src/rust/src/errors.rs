@@ -1017,9 +1017,6 @@ fn template(key: &str) -> Option<&'static str> {
         "values_unnamed" => {
             "Entry {i} of `values` is a vector without a name: a vector is named by its column, as list(flag = flags), and a calc() entry by its expression."
         }
-        "by_calc" => {
-            "`by` names the key columns, and it received a calc(): an aggregate is an entry of `aggregates`, as r8summarize(x, calcs(n = n()), by = \"ward\")."
-        }
         "val_arguments" => "`{text}`: val() takes one unnamed argument.",
         "val_nested" => "`{text}`: val() does not nest.",
         "val_not_constant" => {

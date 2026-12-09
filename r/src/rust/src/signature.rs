@@ -1115,13 +1115,18 @@ fn check_argument(x: SEXP, ty: &FieldType, docs: &DocumentSet, name: &str) -> Ch
     check_value(x, ty, docs, Some(name))
 }
 
-/// The function of the key `key` as R8's messages name it: `` `fit()` `` for
-/// the function `ns::fit` and for the method `Trait|fit`.
+/// The function of the key `key` as R8's messages name it, as R calls it:
+/// `` `fit()` `` for the function `ns::fit` and for the method `Trait|fit`,
+/// `` `r8summarize()` `` for R8's function `R8::summarize`, and the generic
+/// `` `r8select()` `` for its method `R8::select_names`
+/// (`rtemis_r8::problem::r::r_function()`).
 fn key_label(key: SEXP) -> String {
     let text = unsafe { CStr::from_ptr(R_CHAR(PRINTNAME(key))) }.to_string_lossy();
     let name = match text.split_once('|') {
-        Some((_, method)) => method,
-        None => text.rsplit("::").next().unwrap_or(&text),
+        Some((_, method)) => method.to_string(),
+        None => {
+            rtemis_r8::problem::r::r_function(crate::exports::own_generic(&text).unwrap_or(&text))
+        }
     };
     format!("`{name}()`")
 }
@@ -1169,10 +1174,17 @@ fn r8_check_args(key: Robj, values: Robj) -> Result<Robj> {
         let sig = signature(unsafe { key.get() }).ok_or_else(no_signature)?;
         let docs = crate::declare::registry().snapshot();
         match validate_arguments(&sig, unsafe { values.get() }, &docs)? {
-            Err(errors) => with_suggestions(
-                problems(&errors)?,
-                columns_suggestions(&sig, unsafe { values.get() }),
-            ),
+            Err(errors) => {
+                let mut found = columns_suggestions(&sig, unsafe { values.get() });
+                found.extend(threads_suggestion(unsafe { key.get() }, &errors));
+                found.extend(by_suggestion(
+                    unsafe { key.get() },
+                    &sig,
+                    unsafe { values.get() },
+                    &errors,
+                ));
+                with_suggestions(problems(&errors)?, found)
+            }
             Ok((out, changes)) => {
                 crate::conversion::note(
                     Subject::given_values(key_label(unsafe { key.get() })),
@@ -1732,6 +1744,48 @@ fn columns_suggestions(sig: &Signature, list: SEXP) -> Vec<String> {
     out
 }
 
+/// The suggestion of the option that sets the default threads, where the
+/// function of the key `key` is one of R8's and a problem of its arguments is of
+/// the parameter `n_threads`, which takes the threads of the work in Rust in
+/// every function of R8: [`THREADS_SUGGESTION`], as [`argument_suggestions()`]
+/// gives it for the key `threads`.
+fn threads_suggestion(key: SEXP, errors: &[ValueError]) -> Option<String> {
+    let own = unsafe { CStr::from_ptr(R_CHAR(PRINTNAME(key))) }
+        .to_bytes()
+        .starts_with(b"R8::");
+    let threads = errors
+        .iter()
+        .any(|e| matches!(e.segments.first(), Some(Segment::Field(n)) if n == "n_threads"));
+    (own && threads).then(|| THREADS_SUGGESTION.to_string())
+}
+
+/// The suggestion of a value of `n_threads` that the threads refuse: the
+/// option that sets the default.
+const THREADS_SUGGESTION: &str = "options(r8.n_threads = 2L) sets the default";
+
+/// The suggestion of the call to write where the function of the key `key` is
+/// one of R8's and its parameter `by`, whose strings name the key columns,
+/// received a `calc()` value, among the forced parameters `list` of the
+/// signature `sig`, and a problem of its arguments is of `by`: the `calc()`
+/// in the list of entries before it, and the key columns by name.
+fn by_suggestion(key: SEXP, sig: &Signature, list: SEXP, errors: &[ValueError]) -> Option<String> {
+    let name = unsafe { CStr::from_ptr(R_CHAR(PRINTNAME(key))) }.to_string_lossy();
+    if !name.starts_with("R8::") {
+        return None;
+    }
+    let slot = sig.slots.iter().find(|s| &*s.name == "by")?;
+    let by = errors
+        .iter()
+        .any(|e| matches!(e.segments.first(), Some(Segment::Field(n)) if n == "by"));
+    let calc = crate::rview::inherits(unsafe { VECTOR_ELT(list, slot.at as isize) }, "r8_calc");
+    (by && calc).then(|| {
+        format!(
+            "{}(x, calcs(n = n()), by = \"ward\") gives the calc() in the list of entries and the key columns by name",
+            rtemis_r8::problem::r::r_function(&name)
+        )
+    })
+}
+
 /// The suggestion for the parameter `name`, whose strings name the columns of
 /// the table `table` (`columns_of`), where it received the positions `x`: the
 /// names of the columns at those positions, as R writes them, `columns =
@@ -1826,7 +1880,7 @@ fn argument_suggestions(
             .then(|| unsafe { *extendr_ffi::LOGICAL(x) })
     };
     match key {
-        "threads" => vec!["options(r8.n_threads = 2L) sets the default".to_string()],
+        "threads" => vec![THREADS_SUGGESTION.to_string()],
         "compression" => match flag() {
             Some(1) => vec!["compression = \"gzip\" compresses the file".to_string()],
             Some(0) => vec!["compression = \"none\" writes the file without one".to_string()],

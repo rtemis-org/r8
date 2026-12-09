@@ -120,19 +120,14 @@ watch_leave <- function() {
 #' The call of the table function that the user wrote
 #'
 #' @return The call of the innermost frame on the stack whose function is
-#'   `r8map()` or `r8summarize()`, by identity, under any name that the call
-#'   gives it; or `NULL`.
+#'   `r8map()`, by identity, under any name that the call gives it; or `NULL`.
 #'
 #' @keywords internal
 #' @noRd
 table_call <- function() {
-  functions <- list(r8map, r8summarize)
   for (i in rev(seq_len(sys.nframe()))) {
-    f <- sys.function(i)
-    for (g in functions) {
-      if (identical(f, g)) {
-        return(sys.call(i))
-      }
+    if (identical(sys.function(i), r8map)) {
+      return(sys.call(i))
     }
   }
   NULL

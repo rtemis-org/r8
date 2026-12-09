@@ -214,22 +214,7 @@ r8join <- function(
   if (...length() > 0L) {
     .refuse_dots(...)
   }
-  res <- table_result(
-    r8_table_join(
-      x,
-      y,
-      by,
-      by_y,
-      how,
-      relationship,
-      must_match,
-      suffix_y,
-      threads_of(n_threads)
-    ),
-    x
-  )
-  .Call(.r8_c_inform, verbosity)
-  res
+  rust()
 } # /R8::r8join
 
 

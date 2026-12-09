@@ -1023,6 +1023,204 @@ fn r8_logic(expr: Robj) -> Robj {
     }
 }
 
+/// The words of the dialect that R writes beside the functions of
+/// [`OPERATORS`]: R's `rule_word_names()` reads them, and [`in_dialect()`]
+/// reads a callee of one of them as the dialect's.
+const WORDS: [&str; 14] = [
+    "int64", "json_ir", "(", "{", "c", "if", "[[", "[", "$", "val", "each", "quote", ".r8_call",
+    ".r8_each",
+];
+
+/// Whether `name` is a word of the dialect, a function of [`OPERATORS`] or
+/// one of [`WORDS`].
+fn is_word(name: &str) -> bool {
+    OPERATORS.iter().any(|(r, _)| *r == name) || WORDS.contains(&name)
+}
+
+/// The names of the dialect's functions as R writes them, each word that R's
+/// `rule_expr()` reads as the dialect's and does not look up.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_rule_words() -> Vec<String> {
+    OPERATORS
+        .iter()
+        .map(|(r, _)| r.to_string())
+        .chain(WORDS.iter().map(|w| w.to_string()))
+        .collect()
+}
+
+/// Whether the expression `e` is one that R's `rule_expr()` leaves as it is,
+/// so that it needs no evaluation in R: each callee a word of the dialect
+/// ([`is_word()`]), `R8::name` or `base::name`, or a callee that is no name,
+/// and no `val()`, no `each()`, and no `all()` or `any()` of one argument.
+/// A call of another function, which may be a typed function, needs R.
+fn in_dialect(e: SEXP) -> bool {
+    if sexptype(e) != SEXPTYPE::LANGSXP {
+        return true;
+    }
+    let head = unsafe { CAR(e) };
+    let own = match sexptype(head) {
+        SEXPTYPE::SYMSXP => Some(symbol_name(head)),
+        SEXPTYPE::LANGSXP => {
+            let parts = qualified_callee(head);
+            match parts {
+                Some((ns, name)) if ns == "R8" => Some(name),
+                Some((ns, _)) if ns != "base" => return false,
+                _ => None,
+            }
+        }
+        _ => None,
+    };
+    let args = || {
+        let mut a = unsafe { CDR(e) };
+        std::iter::from_fn(move || {
+            if is_null(a) {
+                return None;
+            }
+            let v = unsafe { CAR(a) };
+            a = unsafe { CDR(a) };
+            Some(v)
+        })
+    };
+    if let Some(own) = &own {
+        let one = args().count() == 1;
+        if own == "val" || own == "each" || ((own == "all" || own == "any") && one) {
+            return false;
+        }
+        if sexptype(head) == SEXPTYPE::SYMSXP && !is_word(own) {
+            return false;
+        }
+    }
+    args().all(in_dialect)
+}
+
+/// The namespace and the name of a callee written `ns::name`.
+fn qualified_callee(head: SEXP) -> Option<(String, String)> {
+    if xlen(head) != 3 {
+        return None;
+    }
+    let f = unsafe { CAR(head) };
+    let ns = unsafe { CAR(CDR(head)) };
+    let name = unsafe { CAR(CDR(CDR(head))) };
+    (sexptype(f) == SEXPTYPE::SYMSXP
+        && symbol_name(f) == "::"
+        && sexptype(ns) == SEXPTYPE::SYMSXP
+        && sexptype(name) == SEXPTYPE::SYMSXP)
+        .then(|| (symbol_name(ns), symbol_name(name)))
+}
+
+/// The `calc()` value of the expression `e` of the dialect, as R's
+/// `calc_value()` makes it without a type and names: a list of `expr`, the
+/// dialect expression, `call`, `e`, `functions`, an empty list, and
+/// `type` and `names`, `NULL`, of class `r8_calc`. `None` where `e` needs R
+/// ([`in_dialect()`]) or the dialect refuses it, which R's path raises.
+fn calc_of(e: SEXP) -> Option<Robj> {
+    if !in_dialect(e) {
+        return None;
+    }
+    let expr = crate::irser::to_r(&logic(e).ok()?).ok()?;
+    let mut out = List::from_names_and_values(
+        ["expr", "call", "functions", "type", "names"],
+        [
+            expr,
+            unsafe { Robj::from_sexp(e) },
+            List::new(0).into(),
+            ().into(),
+            ().into(),
+        ],
+    )
+    .ok()?;
+    out.set_class(["r8_calc"]).ok()?;
+    Some(out.into())
+}
+
+/// `calc(expr)` without `type` and `names`, where R evaluates nothing: the
+/// `calc()` value of the expression `e`, `quote(e)` read as `e`, or `NULL`
+/// where R's path makes it (`calc_value()`).
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_calc_fast(e: Robj) -> Robj {
+    let mut x = unsafe { e.get() };
+    if sexptype(x) == SEXPTYPE::LANGSXP {
+        let head = unsafe { CAR(x) };
+        if sexptype(head) == SEXPTYPE::SYMSXP
+            && symbol_name(head) == "quote"
+            && !is_null(unsafe { CDR(x) })
+        {
+            x = unsafe { CAR(CDR(x)) };
+        }
+    }
+    calc_of(x).unwrap_or_else(|| ().into())
+}
+
+/// `calcs(...)` where R evaluates nothing and refuses nothing: the list of
+/// the `calc()` values of the arguments of `call`, the call `list(...)` that
+/// `calcs()` captures, named by the arguments' names where one is named.
+/// `NULL` where R's path makes it: a call without arguments, a name given
+/// twice, an argument that is empty, named `type` or `names`, a name, which
+/// may hold a `calc()` value, a call of `calc()` or of `!!`, or an expression
+/// that needs R or that the dialect refuses (`calc_of()`).
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_calcs_fast(call: Robj) -> Robj {
+    let fast = || -> Option<Robj> {
+        let mut a = unsafe { CDR(call.get()) };
+        let mut tags: Vec<String> = Vec::new();
+        let mut values: Vec<Robj> = Vec::new();
+        while !is_null(a) {
+            let (v, tag) = unsafe { (CAR(a), TAG(a)) };
+            a = unsafe { CDR(a) };
+            let tag = if is_null(tag) {
+                String::new()
+            } else {
+                symbol_name(tag)
+            };
+            if !tag.is_empty() && tags.contains(&tag) || tag == "type" || tag == "names" {
+                return None;
+            }
+            if v == unsafe { extendr_ffi::R_MissingArg } || sexptype(v) == SEXPTYPE::SYMSXP {
+                return None;
+            }
+            if sexptype(v) == SEXPTYPE::LANGSXP {
+                let head = unsafe { CAR(v) };
+                let name = match sexptype(head) {
+                    SEXPTYPE::SYMSXP => Some(symbol_name(head)),
+                    SEXPTYPE::LANGSXP => qualified_callee(head)
+                        .filter(|(ns, _)| ns == "R8")
+                        .map(|(_, n)| n),
+                    _ => None,
+                };
+                if name.as_deref() == Some("calc") {
+                    return None;
+                }
+                if name.as_deref() == Some("!") && !is_null(unsafe { CDR(v) }) {
+                    let inner = unsafe { CAR(CDR(v)) };
+                    if sexptype(inner) == SEXPTYPE::LANGSXP
+                        && sexptype(unsafe { CAR(inner) }) == SEXPTYPE::SYMSXP
+                        && symbol_name(unsafe { CAR(inner) }) == "!"
+                    {
+                        return None;
+                    }
+                }
+            }
+            values.push(calc_of(v)?);
+            tags.push(tag);
+        }
+        if values.is_empty() {
+            return None;
+        }
+        let mut out = List::from_values(values);
+        if tags.iter().any(|t| !t.is_empty()) {
+            out.set_names(tags).ok()?;
+        }
+        Some(out.into())
+    };
+    fast().unwrap_or_else(|| ().into())
+}
+
 /// Dates or date-times as a rule writes them.
 ///
 /// @param x Double: Days, or seconds, since 1970-01-01.
@@ -1606,6 +1804,9 @@ extendr_module! {
     fn r8_ft_matrix;
     fn r8_rule;
     fn r8_logic;
+    fn r8_rule_words;
+    fn r8_calc_fast;
+    fn r8_calcs_fast;
     fn r8_date_literals;
     fn r8_rule_operators;
 }

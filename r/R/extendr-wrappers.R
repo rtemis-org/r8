@@ -1137,6 +1137,30 @@ r8_rule <- function(invariant, when, message, id) .Call(wrap__r8_rule, invariant
 #' @noRd
 r8_logic <- function(expr) .Call(wrap__r8_logic, expr)
 
+#' The names of the dialect's functions as R writes them, each word that R's
+#' `rule_expr()` reads as the dialect's and does not look up.
+#' @keywords internal
+#' @noRd
+r8_rule_words <- function() .Call(wrap__r8_rule_words)
+
+#' `calc(expr)` without `type` and `names`, where R evaluates nothing: the
+#' `calc()` value of the expression `e`, `quote(e)` read as `e`, or `NULL`
+#' where R's path makes it (`calc_value()`).
+#' @keywords internal
+#' @noRd
+r8_calc_fast <- function(e) .Call(wrap__r8_calc_fast, e)
+
+#' `calcs(...)` where R evaluates nothing and refuses nothing: the list of
+#' the `calc()` values of the arguments of `call`, the call `list(...)` that
+#' `calcs()` captures, named by the arguments' names where one is named.
+#' `NULL` where R's path makes it: a call without arguments, a name given
+#' twice, an argument that is empty, named `type` or `names`, a name, which
+#' may hold a `calc()` value, a call of `calc()` or of `!!`, or an expression
+#' that needs R or that the dialect refuses (`calc_of()`).
+#' @keywords internal
+#' @noRd
+r8_calcs_fast <- function(call) .Call(wrap__r8_calcs_fast, call)
+
 #' Dates or date-times as a rule writes them.
 #'
 #' @param x Double: Days, or seconds, since 1970-01-01.
@@ -1514,21 +1538,6 @@ r8_table_each <- function(x, each) .Call(wrap__r8_table_each, x, each)
 #' @noRd
 r8_column_types <- function(columns) .Call(wrap__r8_column_types, columns)
 
-#' The clean names of the columns `names` in the style `style`
-#' (`rtemis_r8::name::clean::clean_names()`), after the names of the columns
-#' `like_names` of another table and their source names `like_sources`, `NA`
-#' for none.
-#'
-#' @param names Character: The names.
-#' @param style Character: The style.
-#' @param like_names Character: The names of the other table's columns.
-#' @param like_sources Character: Their source names, `NA` for none.
-#' @return Character: The clean names, or `NULL` for a style that is not one of
-#'   the six.
-#' @keywords internal
-#' @noRd
-r8_clean_names <- function(names, style, like_names, like_sources) .Call(wrap__r8_clean_names, names, style, like_names, like_sources)
-
 #' A value of the table `type_name` of the columns of `columns`, a named list of
 #' vectors, or the problems of one. Each column that the type does not declare
 #' takes the type that `types` gives it, or that of its vector, and stores it
@@ -1676,19 +1685,23 @@ r8_table_own_rules <- function(x) .Call(wrap__r8_table_own_rules, x)
 #' @noRd
 r8_table_rules <- function(x) .Call(wrap__r8_table_rules, x)
 
-#' The facts that the key columns `by` of the table value `x` keep in a
-#' summary, by key: the unit, the description, and the source name of each, as
-#' `r8columns()` gives them; its fact `of` where that column is a key too; and
-#' the flags
-#' `infinite` and `nan` that the value holds for it. A key without facts is
-#' absent.
+#' The raven of a summary of the table value `x`, as the summary of a map
+#' assembles it (`summary_table()`).
 #'
 #' @param x A value of a table.
 #' @param by Character: The key columns.
-#' @return List.
+#' @param first Integer: The first row of each group, from 1, or `NULL`
+#'   without keys.
+#' @param columns List: The computed vectors.
+#' @param units Character: Their units, `NA` for none.
+#' @param names Character: Their names.
+#' @param types Optional list: For each computed vector, `NULL` or the column
+#'   type of its `calc(type = )`.
+#' @return The raven, or an `r8_problems` with `context`, the facts of their
+#'   message for R8's `table_result()`.
 #' @keywords internal
 #' @noRd
-r8_key_facts <- function(x, by) .Call(wrap__r8_key_facts, x, by)
+r8_summary_table <- function(x, by, first, columns, units, names, types) .Call(wrap__r8_summary_table, x, by, first, columns, units, names, types)
 
 #' The table value `x` as a raven of its columns, in their order: each
 #' declared column with its declared type as a stored type, its constraints
@@ -1730,19 +1743,6 @@ r8_table_copy <- function(x) .Call(wrap__r8_table_copy, x)
 #' @keywords internal
 #' @noRd
 r8_table_set_facts <- function(x, facts) .Call(wrap__r8_table_set_facts, x, facts)
-
-#' The table value `x` with the columns `from` named `to`, or the problems of it. A
-#' value that keeps its type keeps the order of its declared columns; without a
-#' column that the type requires, it is a raven, in the order it has. The facts of a
-#' column go with it.
-#'
-#' @param x A value of a table.
-#' @param from The columns.
-#' @param to Character: The new names.
-#' @return The value, or an object of class `r8_refused` or `r8_problems`.
-#' @keywords internal
-#' @noRd
-r8_table_rename <- function(x, from, to) .Call(wrap__r8_table_rename, x, from, to)
 
 #' The rows of the table value `x` in the order of the columns `by`, the first
 #' foremost; rows of one key stay in the order they are in.
@@ -1900,67 +1900,6 @@ r8_text_hash <- function(text) .Call(wrap__r8_text_hash, text)
 #' @keywords internal
 #' @noRd
 r8_table_changes <- function(names, types, to, from, types_to, replaced) .Call(wrap__r8_table_changes, names, types, to, from, types_to, replaced)
-
-#' The join of the table values `x` and `y` by the keys `by` of `x` and
-#' `by_y` of `y`: the rows of the kind `how`, checked against `relationship`
-#' and `must_match`, with `suffix_y` on the names of the columns of `y` that
-#' `x` holds. The result is a value of the type of `x` where the call
-#' guarantees one, and a raven otherwise; a semi and an anti join keep the
-#' identity of `x`. The keys that the call takes by default, the rules that
-#' the result keeps and leaves, and the column types that it changes are
-#' noted for the call's messages (`join_by_default`, `join_rules`,
-#' `join_types`).
-#'
-#' @param x,y Values of tables.
-#' @param by Optional Character: The key columns of `x`; `NULL` for the
-#'   names that `x` and `y` share.
-#' @param by_y Optional Character: The key columns of `y`, in the order of
-#'   `by`; `NULL` for the names of `by`.
-#' @param how Character: The kind of join.
-#' @param relationship Character: How many rows of the other table each row
-#'   may match.
-#' @param must_match Character: The tables whose every row matches.
-#' @param suffix_y Optional Character: The suffix of the names of the columns
-#'   of `y` that `x` holds.
-#' @param threads Integer: The threads that the keys, the matches, and the
-#'   gathering may use.
-#' @return The value, or an object of class `r8_refused`.
-#' @keywords internal
-#' @noRd
-r8_table_join <- function(x, y, by, by_y, how, relationship, must_match, suffix_y, threads) .Call(wrap__r8_table_join, x, y, by, by_y, how, relationship, must_match, suffix_y, threads)
-
-#' The description of the result of the join of the table values `x` and
-#' `y`, for `r8dry_run(r8join(...))`: the core reads and matches the keys and
-#' runs every check of the call, and gathers no cell
-#' (`rtemis_r8::table::join::dry_run()`). The dry run notes no message.
-#'
-#' @param x,y Values of tables.
-#' @param by,by_y,how,relationship,must_match,suffix_y,threads The arguments
-#'   of `r8_table_join()`.
-#' @return List: `rows`, `rows_after`, `rows_y`; `columns`, the columns of
-#'   `x` then those of `y`, as vectors `table`, `column`, `to`, `change`,
-#'   `type`, and `type_to`; `keys`, as vectors `x`, `y`, `type_x`, and
-#'   `type_y`; `by_default`; `x_unmatched`, `x_several`, `y_unmatched`, and
-#'   `y_several`; `relationship_found`; `result_type`, the qualified name of
-#'   the result's type; and `rules`, as vectors `table`, `position`, `id`, and
-#'   `kept`, in the order of each table's rules, `x`'s first. Counts are
-#'   doubles. Or an object of class `r8_refused`.
-#' @keywords internal
-#' @noRd
-r8_table_join_dry_run <- function(x, y, by, by_y, how, relationship, must_match, suffix_y, threads) .Call(wrap__r8_table_join_dry_run, x, y, by, by_y, how, relationship, must_match, suffix_y, threads)
-
-#' The plan of the join of the table values `x` and `y`, for
-#' `r8explain(r8join(...))`: the core reads and matches the keys and runs
-#' every check of the call, and gathers no cell
-#' (`rtemis_r8::table::join::explain()`). Every node is `pending`.
-#'
-#' @param x,y Values of tables.
-#' @param by,by_y,how,relationship,must_match,suffix_y,threads The arguments
-#'   of `r8_table_join()`.
-#' @return A list of `nodes`, or an object of class `r8_refused`.
-#' @keywords internal
-#' @noRd
-r8_table_join_plan <- function(x, y, by, by_y, how, relationship, must_match, suffix_y, threads) .Call(wrap__r8_table_join_plan, x, y, by, by_y, how, relationship, must_match, suffix_y, threads)
 
 #' The pivot of the table value `x` that `call` states: one row for each
 #' group of the rows by the id columns, and one new column for each name, the

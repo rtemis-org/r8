@@ -66,21 +66,6 @@ dry_run_stop <- function(
 } # /R8::dry_run_stop
 
 
-# %% dry_run_join ----
-#' Stop a call of r8join() with the description of its result
-#'
-#' @param description List: The description that `r8_table_join_dry_run()`
-#'   gives.
-#'
-#' @return No return; signals a condition of class `r8_dry_run`.
-#'
-#' @keywords internal
-#' @noRd
-dry_run_join <- function(description) {
-  dry_run_stop(NULL, description[["rows_after"]], join = description)
-} # /R8::dry_run_join
-
-
 # %% dry_run_pivot ----
 #' Stop a call of r8pivot() with the description of its result
 #'
@@ -102,9 +87,9 @@ dry_run_pivot <- function(description) {
 #' The routines `native` and `companion` call it with what the dry-run body of
 #' a function of R8 whose body is in Rust gives.
 #'
-#' @param description List: `result`, `rows_after`, `selections`, and
-#'   `unpivot`, as `dry_run_stop()` takes them; a member that a body does not
-#'   give is `NULL`.
+#' @param description List: `result`, `rows_after`, `selections`, `join`,
+#'   and `unpivot`, as `dry_run_stop()` takes them; a member that a body does
+#'   not give is `NULL`.
 #'
 #' @return No return; signals a condition of class `r8_dry_run`.
 #'
@@ -115,6 +100,7 @@ dry_run_stop_from <- function(description) {
     description[["result"]],
     description[["rows_after"]],
     description[["selections"]],
+    join = description[["join"]],
     unpivot = description[["unpivot"]]
   )
 } # /R8::dry_run_stop_from
@@ -160,29 +146,6 @@ dry_run_columns <- function(name, from = name, type, replaced = FALSE) {
     replaced = rep_len(replaced, length(name))
   )
 } # /R8::dry_run_columns
-
-
-# %% dry_run_table ----
-#' Stop a call of a function that gives a table of the columns of `x`
-#'
-#' @param res A value of a table: the result.
-#' @param from Character: The column of `x` that each column of `res` comes from.
-#' @param rows Integer: The rows of `res`.
-#'
-#' @return No return.
-#'
-#' @keywords internal
-#' @noRd
-dry_run_table <- function(res, from, rows) {
-  dry_run_stop(
-    dry_run_columns(
-      names(res),
-      from = from,
-      type = r8_table_columns(res)[["type"]]
-    ),
-    rows
-  )
-} # /R8::dry_run_table
 
 
 # %% dry_run_types ----

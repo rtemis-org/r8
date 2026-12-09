@@ -11,7 +11,8 @@
 }
 \value{
 Does not return; raises an error of class \code{r8_argument_error} and
-the code \code{call_arguments_unmatched}.
+the code \code{call_arguments_unmatched}, or of class \code{r8_declaration_error}
+and the code \code{calc_after_aggregates}.
 }
 \description{
 Each function of R8 and R8.io with optional parameters takes an empty \code{...}
@@ -22,7 +23,9 @@ generic whose \code{\link[=params]{params()}} declare \code{"*"} calls it in the
 refusal names the calling function by its qualified name and passes to the
 core the parameters before \code{...} and after it, those after it that the call
 gives, and the name and the text of each entry, unevaluated; the core words
-the fix of each entry.
+the fix of each entry. Where the function takes \code{aggregates} by position, an
+entry that calls \code{\link[=calc]{calc()}} is refused with the list to move it into
+(\code{calc_after_aggregates}).
 }
 \details{
 spec: R8/class-system#keyword-only-parameters

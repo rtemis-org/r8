@@ -755,7 +755,7 @@ fn object_rule_lines(rules: SEXP, indent: &str) -> Result<Vec<String>> {
 }
 
 /// The text of an expression of the rule dialect, from its R list.
-fn expr_text(x: SEXP) -> Result<String> {
+pub(crate) fn expr_text(x: SEXP) -> Result<String> {
     let e: Logic =
         crate::irde::from_r(x).map_err(|e| fail(format!("the expression does not read: {e}")))?;
     Ok(rtemis_r8::rules::text::text(&e))

@@ -17,16 +17,15 @@ use extendr_api::prelude::*;
 use extendr_api::{Error, Result};
 use extendr_ffi::{R_NamesSymbol, R_xlen_t, Rf_getAttrib, VECTOR_ELT};
 use rtemis_r8::diagnostic::facts::{Takes, WrongKind};
-use rtemis_r8::plan::Status;
-use rtemis_r8::plan::trace::{finish, stamp};
 use rtemis_r8::problem::RSyntax;
 
 use super::{
-    CalcCall, CalcDone, CalcEntries, CalcTrace, CallColumns, Held, about_columns, calc_kinds,
-    calc_plan, calc_run, call_threads, check_set_columns, extra_type, not_held_refusal_of, refusal,
-    set_columns, texts_of, with_members, with_threads,
+    CalcCall, CalcDone, CalcEntries, CallColumns, Held, Mode, about_columns, calc_kinds, calc_plan,
+    calc_run_recorded, call_threads, check_set_columns, dry_run_list, extra_type,
+    not_held_refusal_of, refusal, result_columns, set_columns, texts_of, typed_functions,
+    with_members, with_threads,
 };
-use crate::rview::{inherits, is_null, list_member, sexptype, strings, xlen};
+use crate::rview::{inherits, is_null, sexptype, strings, xlen};
 
 /// The row of `r8set()` among R8's functions whose bodies are in Rust
 /// (`crate::exports::r8_register_own()`): its body, which the routine `native`
@@ -170,17 +169,6 @@ struct Call {
     functions: Robj,
 }
 
-/// The mode of the messages of a running call and its permissions, entered
-/// for the call's length (`crate::conversion::r8_conversion_enter()`); the
-/// state before returns as the call's frames return, also where they unwind.
-struct Mode(std::os::raw::c_int);
-
-impl Drop for Mode {
-    fn drop(&mut self) {
-        crate::conversion::r8_conversion_leave(self.0);
-    }
-}
-
 impl Call {
     /// `f` on the call's threads, under its mode of messages and its
     /// permissions, which the user's interrupt and R's time limits end where
@@ -190,17 +178,11 @@ impl Call {
         &self,
         f: impl FnOnce() -> Result<std::result::Result<Robj, Robj>>,
     ) -> Result<std::result::Result<Robj, Robj>> {
-        // Verbosity 0 adds no change to the call's message; any other, every
-        // change. spec: R8/class-system#validation
-        let mode = if self.verbosity == 0 { 2 } else { 0 };
-        let _mode = Mode(crate::conversion::r8_conversion_enter(
-            mode,
-            self.reorder_levels.into(),
-            self.round_to_microsecond.into(),
-            0,
-            0,
-            0,
-        ));
+        let _mode = Mode::of_call(
+            self.verbosity,
+            self.reorder_levels,
+            self.round_to_microsecond,
+        );
         let calls = !self.functions.is_null();
         let long = crate::interrupt::long(self.x);
         with_threads(self.threads, || {
@@ -211,25 +193,15 @@ impl Call {
     /// The `calc()` entries, as the computation takes them, each named by its
     /// entry's name.
     fn entries(&self) -> CalcEntries {
-        let mut entries = CalcEntries {
-            exprs: Vec::new(),
-            names: Vec::new(),
-            given: Vec::new(),
-            stated: Vec::new(),
-        };
-        for (tag, v) in self.tags.iter().zip(&self.values) {
-            let Value::Calc(c) = *v else { continue };
-            let member = |name: &str| list_member(c, name).filter(|m| !is_null(*m));
-            entries
-                .exprs
-                .push(member("expr").unwrap_or(unsafe { extendr_ffi::R_NilValue }));
-            entries.names.push(tag.clone());
-            entries.given.push(member("names").map(texts_of));
-            entries
-                .stated
-                .push(member("type").and_then(|t| crate::fieldtype::field_type(t).ok()));
-        }
-        entries
+        CalcEntries::of_calcs(
+            self.tags
+                .iter()
+                .zip(&self.values)
+                .filter_map(|(t, v)| match *v {
+                    Value::Calc(c) => Some((t.as_str(), c)),
+                    Value::Vector(_) => None,
+                }),
+        )
     }
 
     /// Whether an entry is a `calc()` value.
@@ -296,51 +268,21 @@ impl Call {
                     Ok(c) => c,
                     Err(refused) => return Ok(Err(self.with_by(refused))),
                 };
-            // A run whose plan a collector takes traces its stages, the checks
-            // before it in `check`.
-            let start = crate::bench::run_start();
-            let before = start.map(|s| crate::bench::clock() - s);
-            let trace = before.map(|before| CalcTrace {
-                name: SET.name.to_string(),
-                label: None,
-                before,
-            });
             let callers = crate::typed_calls::callers();
-            let (done, plan) = calc_run(
-                &CalcCall {
-                    x: self.x,
-                    h: &self.h,
-                    keys: &keys,
-                    computed: &computed,
-                    summary: false,
-                    threads: usize::try_from(self.threads).unwrap_or(1).max(1),
-                    functions: &self.functions,
-                    callers: &callers,
-                    qname: SET.name,
-                },
-                trace,
-            );
-            let traced = start.zip(before).zip(plan);
-            match done {
+            match calc_run_recorded(&CalcCall {
+                x: self.x,
+                h: &self.h,
+                keys: &keys,
+                computed: &computed,
+                summary: false,
+                threads: usize::try_from(self.threads).unwrap_or(1).max(1),
+                functions: &self.functions,
+                callers: &callers,
+                qname: SET.name,
+            }) {
                 CalcDone::Jumped => return Ok(Ok(().into())),
-                CalcDone::Refused(refused) => {
-                    if let Some(((s, before), mut plan)) = traced {
-                        let end = crate::bench::clock() - s;
-                        stamp(&mut plan, "check", 0.0, before);
-                        finish(&mut plan, Status::Failed, end);
-                        crate::bench::calls(self.functions.clone());
-                        crate::bench::refused(plan, end);
-                    }
-                    return Ok(Err(self.with_by(refused)));
-                }
-                CalcDone::Done(c) => {
-                    if let Some(((s, before), mut plan)) = traced {
-                        stamp(&mut plan, "check", 0.0, before);
-                        crate::bench::calls(self.functions.clone());
-                        crate::bench::ran(plan, crate::bench::clock() - s);
-                    }
-                    out = Some(c);
-                }
+                CalcDone::Refused(refused) => return Ok(Err(self.with_by(refused))),
+                CalcDone::Done(c) => out = Some(c),
             }
             computed_columns = Some(computed);
         }
@@ -434,29 +376,12 @@ impl Call {
                 .map(|l| l.iter().map(|b| b.is_true()).collect::<Vec<_>>()),
         );
         let declared = declared.unwrap_or_default();
-        let rows = self.h.rows as f64;
-        let result = |names: Vec<String>,
-                      from: Vec<Option<String>>,
-                      ty: Vec<String>,
-                      replaced: Vec<bool>|
-         -> Robj {
-            let from: Strings = from
-                .into_iter()
-                .map(|f| f.map_or_else(Rstr::na, Rstr::from))
-                .collect();
-            List::from_pairs([
-                ("name", Robj::from(names)),
-                ("from", from.into()),
-                ("type", Robj::from(ty)),
-                ("replaced", Robj::from(replaced)),
-            ])
-            .into()
-        };
+        let rows = Robj::from(self.h.rows as f64);
         if self.values.is_empty() {
             let n = held_names.len();
             let from = held_names.iter().cloned().map(Some).collect();
             return Ok(Ok(dry_run_list(
-                result(held_names, from, held_types, vec![false; n]),
+                result_columns(held_names, from, held_types, vec![false; n]),
                 rows,
                 ().into(),
             )));
@@ -534,7 +459,7 @@ impl Call {
             }
         }
         Ok(Ok(dry_run_list(
-            result(names, from, ty, replaced),
+            result_columns(names, from, ty, replaced),
             rows,
             selections,
         )))
@@ -611,11 +536,6 @@ impl Call {
             Err(refused) => Ok(Err(self.with_by(refused))),
         }
     }
-}
-
-/// The description of a dry run: `result`, `rows_after`, and `selections`.
-fn dry_run_list(result: Robj, rows: f64, selections: Robj) -> Robj {
-    list!(result = result, rows_after = rows, selections = selections).into()
 }
 
 /// The strings of the character vector `x`, `""` for a missing one.
@@ -749,7 +669,10 @@ fn read_call(
     };
     let flag = |k: usize| unsafe { extendr_ffi::LOGICAL_ELT(arg(k), 0) } == 1;
     let verbosity = unsafe { extendr_ffi::INTEGER_ELT(arg(6), 0) };
-    let functions = typed_functions(&values)?;
+    let functions = typed_functions(values.iter().filter_map(|v| match *v {
+        Value::Calc(c) => Some(c),
+        Value::Vector(_) => None,
+    }))?;
     let h = match Held::from_value(x) {
         Ok(h) => h,
         Err(e) => return Ok(Err(not_held_refusal_of(e, "x", x))),
@@ -766,45 +689,4 @@ fn read_call(
         verbosity,
         functions,
     }))
-}
-
-/// The typed functions that the `calc()` entries of `values` call, each once,
-/// a list by qualified name, or `NULL` for none. A function from another
-/// session carries its record, which R8's `register_records()` registers where
-/// the session lacks its declaration.
-fn typed_functions(values: &[Value]) -> Result<Robj> {
-    let mut pairs: Vec<(String, Robj)> = Vec::new();
-    for v in values {
-        let Value::Calc(c) = *v else { continue };
-        let Some(fs) = list_member(c, "functions").filter(|f| !is_null(*f)) else {
-            continue;
-        };
-        let fs = unsafe { Robj::from_sexp(fs) };
-        let Some(l) = fs.as_list() else { continue };
-        for (name, f) in l.iter() {
-            if !pairs.iter().any(|(n, _)| n == name) {
-                pairs.push((name.to_string(), f));
-            }
-        }
-    }
-    if pairs.is_empty() {
-        return Ok(().into());
-    }
-    let docs = crate::declare::registry().snapshot();
-    for (name, f) in &pairs {
-        let known = rtemis_r8::name::QualifiedName::parse(name)
-            .ok()
-            .is_some_and(|q| rtemis_r8::rules::TypeLookup::function_of(&*docs, &q).is_some());
-        if known {
-            continue;
-        }
-        let record = f.get_attrib("r8_record");
-        if let Some(record) = record.filter(|r| !r.is_null()) {
-            let register = crate::rview::element(&crate::typed_calls::callers(), "register");
-            if let Some(register) = register.as_function() {
-                register.call(pairlist!(List::from_values([record])))?;
-            }
-        }
-    }
-    Ok(List::from_pairs(pairs).into())
 }

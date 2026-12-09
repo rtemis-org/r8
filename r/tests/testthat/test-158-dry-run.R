@@ -42,6 +42,38 @@ test_that("r8dry_run() gives the changes of a rename, a cleaning, a selection, a
   expect_identical(names(r), c("Age (years)", "sex", "sbp"))
 })
 
+test_that("the dry runs of r8rename() and r8clean_names() refuse as their calls do, and name the column each comes from", {
+  expect_identical(attr(r8rename, "r8_body"), "rust")
+  expect_identical(attr(r8clean_names, "r8_body"), "rust")
+  r <- Raven(a = 1, b = 2)
+  refuses(r8dry_run(r8rename(r, "z", "y")), "unknown_column")
+  refuses(r8dry_run(r8rename(r, "a", "b")), "column_exists")
+  refuses(
+    r8dry_run(r8clean_names(r, style = "kebab")),
+    "value_problems_argument"
+  )
+  refuses(r8dry_run(r8clean_names(r, like = list(a = 1))), "not_r8_table")
+  cols <- list(1, 2)
+  names(cols) <- c("Age (years)", "% fat")
+  m <- do.call(Raven, cols)
+  first <- r8clean_names(m, keep_names = TRUE)
+  ch <- changed(r8dry_run(r8clean_names(m, keep_names = TRUE)))
+  expect_identical(ch$column, c("Age (years)", "% fat"))
+  expect_identical(ch$to, c("age_years", "percent_fat"))
+  # A second version of the data takes the names of the first by their
+  # source names.
+  v2 <- Raven(`% fat` = 3, `Age (years)` = 4)
+  ch <- changed(r8dry_run(r8clean_names(v2, like = first)))
+  expect_identical(ch$to, c("percent_fat", "age_years"))
+  expect_identical(ch$change, c("renamed", "renamed"))
+  # A table whose names are clean gives itself.
+  expect_identical(r8clean_names(r), r)
+  expect_identical(
+    changed(r8dry_run(r8clean_names(r)))$change,
+    c("kept", "kept")
+  )
+})
+
 test_that("r8dry_run() of r8set() gives the columns added, replaced, and retyped", {
   r <- Raven(sex = c("f", "m"), sbp = c(120, 135))
   p <- r8dry_run(r8set(

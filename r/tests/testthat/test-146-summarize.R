@@ -945,7 +945,7 @@ test_that("a summary is the same for any number of threads", {
     "value_problems_argument"
   )
   # Threads are one whole number from 1 to 2147483647.
-  expect_true(r8equal(whole, r8summarize(x, sums, n_threads = 2)))
+  expect_true(r8equal(whole, r8summarize(x, sums, n_threads = 2L)))
   for (n in list(
     1.5,
     NA,
@@ -965,6 +965,42 @@ test_that("a summary is the same for any number of threads", {
   options(r8.n_threads = NULL, r8.math = TRUE)
   refuses(r8sort(x, "k"), "value_problems_option")
   options(op)
+})
+
+test_that("a refused n_threads suggests the option in every function of R8", {
+  r <- Raven(k = c("a", "b"), v = c(1, 2), w = c(3, 4))
+  for (e in list(
+    refuses(
+      r8summarize(r, calcs(s = sum(v)), n_threads = 0L),
+      "value_problems_argument"
+    ),
+    refuses(r8set(r, list(z = 1:2), n_threads = 0L), "value_problems_argument"),
+    refuses(
+      r8filter(r, rule(v > 1), n_threads = 0L),
+      "value_problems_argument"
+    ),
+    refuses(
+      r8unpivot(r, c("v", "w"), n_threads = 0L),
+      "value_problems_argument"
+    )
+  )) {
+    expect_match(
+      conditionMessage(e),
+      "options(r8.n_threads = 2L) sets the default",
+      fixed = TRUE
+    )
+  }
+  # A parameter of that name in a function of another namespace is its own.
+  f <- declare_in(
+    "threads_test",
+    new_function(
+      "f",
+      function(n_threads = arg(type_integer(min = 1L))) n_threads,
+      return_type = type_integer()
+    )
+  )
+  e <- refuses(f(0L), "value_problems_argument")
+  expect_no_match(conditionMessage(e), "r8.n_threads", fixed = TRUE)
 })
 
 test_that("groups by a key of texts or of integers are the same on one thread and on several", {
