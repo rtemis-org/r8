@@ -18,9 +18,8 @@
 # calibration took 100 microseconds or more. Otherwise a run of R8 makes `calls`
 # calls where `calls` is above 0, and every other run makes as many calls as
 # took 20 ms in its calibration, from 1 to 1,000, and at most `calls`. One call
-# per run on a large table keeps a collection of R's heap out of the timed
-# calls: a loop of calls whose results each hold megabytes triggers one, which
-# doubles the time per call. An operation of microseconds on a large table
+# per run on a large table keeps the results of a loop's earlier calls, each of
+# megabytes, out of R's heap during the timed call. An operation of microseconds on a large table
 # allocates little, and a loop times it within the clock's resolution. With
 # `threads=1`, R8, data.table, and DuckDB run on one thread; otherwise each
 # takes its default.
@@ -31,7 +30,11 @@
 # form of its run, "api" for a system other than R8. The time pass runs each run twice for the
 # calibration, then `rounds` rounds of each run, in an order that rotates each
 # round. A run calls `gc()`, untimed, and then the scenario's function `calls` times,
-# timed by bench::hires_time(); its time is per call. The memory pass runs each
+# timed by bench::hires_time(); its time is per call, and `collection` the
+# seconds of R's collections within the timed calls (`gc.time()`), per call. The
+# worker of a time pass runs with floors of R's collection triggers
+# (`TIME_VSIZE`, `TIME_NSIZE`, matrix.R), so that `collection` is 0 where the
+# calls of a run allocate less than the floor. The memory pass runs each
 # of a scenario's runs `rounds` times, each run once, between `gc(reset = TRUE)`
 # and `gc()`, inside `R8::r8bench()`: `rss_peak` is the most resident memory
 # beyond the resident memory at the start, read every 10 ms, and `r_heap_peak`
@@ -75,6 +78,20 @@ rounds <- as.integer(arg("rounds", "10"))
 calls <- as.integer(arg("calls", "0"))
 label <- arg("label", "")
 out <- arg("out")
+# Refuses a floor of R's collection triggers (`R_VSIZE`, `R_NSIZE`) that R
+# ignored: each trigger after `gc()` is at or above its floor.
+check_floors <- function() {
+  bytes <- function(v) {
+    k <- match(toupper(sub("^[0-9.]+", "", v)), c("", "K", "M", "G"))
+    as.numeric(sub("[A-Za-z]+$", "", v)) * 1024^(k - 1L)
+  }
+  trigger <- gc()[, "gc trigger"]
+  v <- Sys.getenv("R_VSIZE")
+  n <- Sys.getenv("R_NSIZE")
+  if (nzchar(v) && trigger[["Vcells"]] * 8 < bytes(v)) stop("R ignored R_VSIZE=", v)
+  if (nzchar(n) && trigger[["Ncells"]] < bytes(n)) stop("R ignored R_NSIZE=", n)
+}
+check_floors()
 wanted <- function(name, all) {
   v <- arg(name, "all")
   if (identical(v, "all")) all else intersect(strsplit(v, ",", fixed = TRUE)[[1L]], all)
@@ -182,13 +199,15 @@ time_once <- function(entry, S, k) {
   if (!is.null(entry$before)) entry$before(D, S)
   invisible(gc())
   run <- entry$run
+  g0 <- gc.time()[[1L]]
   t0 <- bench::hires_time()
   for (j in seq_len(k)) y <- run(D, S)
   t1 <- bench::hires_time()
+  g1 <- gc.time()[[1L]]
   rows <- if (inherits(y, c("data.frame", "r8_table"))) nrow(y) else NA_integer_
   rm(y)
   if (!is.null(entry$after)) entry$after(D, S)
-  c(time = (t1 - t0) / k, rows = rows)
+  c(time = (t1 - t0) / k, collection = (g1 - g0) / k, rows = rows)
 }
 
 memory_once <- function(entry, S) {
@@ -256,6 +275,7 @@ for (sc in scenarios) {
       for (i in at) {
         t <- time_once(runs[[i]]$entry, S, k[[i]])
         emit(sc, runs[[i]], "time", unname(t[["time"]]), "s", r, k[[i]])
+        emit(sc, runs[[i]], "collection", unname(t[["collection"]]), "s", r, k[[i]])
       }
     }
   } else {

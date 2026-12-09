@@ -66,8 +66,11 @@ The changes are complete for \code{\link[=r8rename]{r8rename()}}, \code{\link[=r
 \code{\link[=r8summarize]{r8summarize()}}, the columns and their types come from the expressions, compiled
 against the types of the table's columns; the rows of a summary by keys need
 its keys' cells, and are \code{NULL}. For \code{\link[=r8filter]{r8filter()}}, the columns are those of the
-table, and the rows after are \code{NULL}. A vector that \code{r8set()} takes is checked
-when the call runs.
+table, and the rule is evaluated over the rows, which are not gathered: the rows
+after are those where it is true. The dry run of \code{r8set()} checks each
+vector that the call takes as the call checks it, against the table's rows, the
+type of a declared column, and the rules that read it, those that read a
+computed column left to the call, and writes no message.
 
 For \code{\link[=r8join]{r8join()}}, the dry run reads and matches the keys, and runs every check of
 the call, those of \code{relationship}, of \code{must_match}, and of the size of the

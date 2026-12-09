@@ -808,10 +808,14 @@ raven_from <- function(given, types, verbosity = 1L) {
 #' The result of an operation on a table
 #'
 #' @param res The value, or what refuses it: an `r8_refused` holds the record
-#'   that the binding words, or, in `refused`, the value of a source of a
-#'   setting that is not of the setting's type (`refuse_source()`); an
-#'   `r8_problems` with `argument` holds the problems of an argument that is not
-#'   of its type, and another `r8_problems` those of the result's value.
+#'   that the binding words, the refusal of a computation over the columns of
+#'   `x` with its key columns in `by` (`calc_refused()`), or, in `refused`, the
+#'   value of a source of a setting that is not of the setting's type
+#'   (`refuse_source()`); an `r8_problems` with `argument` holds the problems of
+#'   an argument that is not of its type, and another `r8_problems` those of
+#'   the result's value, with `context`, the facts of their message of a body
+#'   in Rust: `inputs`, `assign_op`, `flags`, and `column`, as
+#'   `construct_error()` takes them, the columns of the type of `x`.
 #' @param x The table.
 #'
 #' @return `res`; signals the condition of the refusal.
@@ -820,6 +824,7 @@ raven_from <- function(given, types, verbosity = 1L) {
 #' @noRd
 table_result <- function(res, x) {
   if (inherits(res, "r8_refused")) {
+    calc_refused(res, x, res[["by"]])
     refuse_source(res)
     require_current(x)
     r8_raise(res[["record"]])
@@ -828,7 +833,17 @@ table_result <- function(res, x) {
     if (!is.null(res[["argument"]])) {
       refuse_argument_problems(res[["argument"]], res)
     }
-    construct_error(res, value_type(x), "")
+    context <- res[["context"]]
+    construct_error(
+      res,
+      value_type(x),
+      "",
+      inputs = context[["inputs"]],
+      assign_op = context[["assign_op"]],
+      flags = context[["flags"]],
+      column = context[["column"]],
+      column_of = if (!is.null(context)) value_type(x)
+    )
   }
   res
 } # /R8::table_result
@@ -944,29 +959,22 @@ table_calc <- function(
   }
   # A run whose plan a collector takes traces its stages.
   trace <- watch_trace(fn)
-  calc <- function() {
-    r8_table_calc(
-      x,
-      run[["exprs"]],
-      by,
-      list(
-        summary = summary,
-        threads = threads_of(n_threads),
-        names = run[["names"]],
-        types = run[["types"]],
-        map = map,
-        trace = trace,
-        qname = fn
-      ),
-      functions,
-      caller
-    )
-  }
-  res <- if (is.null(functions)) {
-    calc()
-  } else {
-    calc_with_sites(calc(), x, by)
-  }
+  res <- r8_table_calc(
+    x,
+    run[["exprs"]],
+    by,
+    list(
+      summary = summary,
+      threads = threads_of(n_threads),
+      names = run[["names"]],
+      types = run[["types"]],
+      map = map,
+      trace = trace,
+      qname = fn
+    ),
+    functions,
+    caller
+  )
   if (!is.null(trace)) {
     watch_pending(res, functions, trace)
   }
@@ -1020,44 +1028,42 @@ calc_callers <- function(functions, report = NULL) {
 } # /R8::calc_callers
 
 
-# %% calc_with_sites ----
-#' Evaluate a computation whose expressions call typed functions
+# %% calc_site_failed ----
+#' Raise the error of a call of a compiled body in a computed column
 #'
-#' An error of R code that a compiled body calls names the column and the
-#' group of its call; the binding holds the jump and continues it.
+#' The calling handler of R's errors inside the `R8Api.protect` of a compiled
+#' body that a computed column calls, which R8's C code establishes
+#' (`package_protect()` in `view.c`): the error names the column, the function,
+#' and the group of the call; the binding holds the jump and continues it.
 #'
-#' @param expr The call of the binding, evaluated here.
-#' @param x The table.
-#' @param by Character: The columns whose cells identify a group.
+#' @param cnd The condition of the error.
+#' @param site Integer: The place of the call among the binding's calls of
+#'   compiled bodies (`r8_call_site()`).
 #'
-#' @return The value of `expr`; signals `calc_call_failed` for an error of a
-#'   call of a typed function.
+#' @return `NULL`, invisibly, where no call runs at `site`; otherwise signals
+#'   `calc_call_failed`, whose parent is `cnd`.
 #'
 #' @keywords internal
 #' @noRd
-calc_with_sites <- function(expr, x, by) {
-  withCallingHandlers(
-    expr,
-    error = function(cnd) {
-      site <- r8_call_site()
-      if (!is.null(site)) {
-        r8_fail(
-          "calc_call_failed",
-          column = site[["column"]],
-          called = site[["function"]],
-          table = x,
-          by = by,
-          row = site[["first_row"]],
-          no_rows = FALSE,
-          cause_code = cnd[["code"]],
-          cause = cnd[["headline"]] %||% conditionMessage(cnd),
-          cause_hint = cause_hint(cnd),
-          data = list(parent = cnd)
-        )
-      }
-    }
+calc_site_failed <- function(cnd, site) {
+  site <- r8_call_site(site)
+  if (is.null(site)) {
+    return(invisible(NULL))
+  }
+  r8_fail(
+    "calc_call_failed",
+    column = site[["column"]],
+    called = site[["function"]],
+    table = site[["table"]],
+    by = site[["by"]],
+    row = site[["first_row"]],
+    no_rows = FALSE,
+    cause_code = cnd[["code"]],
+    cause = cnd[["headline"]] %||% conditionMessage(cnd),
+    cause_hint = cause_hint(cnd),
+    data = list(parent = cnd)
   )
-} # /R8::calc_with_sites
+} # /R8::calc_site_failed
 
 
 # %% calc_refused ----
@@ -1344,8 +1350,9 @@ index_value <- function(value, x, e, env, form) {
 #' force the argument of a parameter declared with `columns_of`, whose expression
 #' holds a name that is a column of the table (`naming_value()` in
 #' `r/src/view.c`): where that name is no variable where the argument is
-#' evaluated, raises `index_reads_column` with the names as strings; otherwise
-#' returns, and R raises its own error.
+#' evaluated, raises `index_reads_column` with the names as strings, or, for the
+#' parameter `rule`, which takes a `rule()` in every function of R8, with the
+#' argument written in `rule()`; otherwise returns, and R raises its own error.
 #'
 #' @param cond The condition raised.
 #' @param e Language object: The argument as written.
@@ -1366,6 +1373,15 @@ columns_hint <- function(cond, e, x, env, arg) {
   lost <- names[!vapply(names, exists, NA, envir = env)]
   if (length(lost) == 0L) {
     return(invisible(NULL))
+  }
+  if (identical(arg, "rule")) {
+    text <- paste(deparse(e, width.cutoff = 60L), collapse = " ")
+    r8_fail(
+      "index_reads_column",
+      name = lost[[1L]],
+      rule = paste0("rule(", text, ")"),
+      received = e
+    )
   }
   r8_fail(
     "index_reads_column",
@@ -1497,32 +1513,27 @@ row_index <- function(x, i, e) {
 #' r[!wide, c("Species", "Petal.Width")]
 #'
 #' @export
-r8filter <- function(x, rule, ..., n_threads = NULL) {
+r8filter <- function(
+  x = arg(type_dyn(Table), description = "An R8 table."),
+  rule = arg(
+    description = "A `rule()` without `when`, true for the rows that the result keeps.",
+    columns_of = "x"
+  ),
+  ...,
+  n_threads = arg(
+    type_integer(min = 1L),
+    NULL,
+    description = paste(
+      "The threads that the work in Rust may use; `NULL` takes the setting",
+      "`n_threads` (`r8setting()`), the option `r8.n_threads` or the",
+      "built-in count."
+    )
+  )
+) {
   if (...length() > 0L) {
     .refuse_dots(...)
   }
-  check_table(x)
-  rule <- index_value(rule, x, substitute(rule), parent.frame(), "rule")
-  if (!inherits(rule, "r8_rule")) {
-    refuse_argument("rule", rule, "rule")
-  }
-  if (dry_running()) {
-    # The rule is compiled against the columns; its rows need the cells.
-    dry_run_types(
-      x,
-      list(rule = list(expr = unclass(rule)[["invariant"]])),
-      character(),
-      FALSE
-    )
-    dry_run_stop(
-      dry_run_columns(names(x), type = r8_table_columns(x)[["type"]]),
-      NULL
-    )
-  }
-  table_result(
-    r8_table_get(x, list(rule), NULL, threads_of(n_threads), c("rule", NA)),
-    x
-  )
+  rust()
 } # /R8::r8filter
 
 
@@ -1611,6 +1622,19 @@ OWN_FUNCTIONS <- list(
       x
     ))
   ),
+  r8filter = list(
+    name = "filter",
+    description = "The rows of a table where a rule is true.",
+    return_type = quote(type_dyn(Table)),
+    dry_run = quote(rust())
+  ),
+  r8set = list(
+    name = "set",
+    description = "A table with columns added or replaced, each a vector or computed by a calc() value.",
+    return_type = quote(type_dyn(Table)),
+    dry_run = quote(rust()),
+    explain = quote(rust())
+  ),
   r8unpivot = list(
     name = "unpivot",
     description = "The columns of a table stacked into one column, beside a column of their names.",
@@ -1679,6 +1703,13 @@ OWN_FUNCTIONS <- list(
 #' @keywords internal
 #' @noRd
 declare_own <- function(ns) {
+  # The functions through which a body in Rust calls the typed functions of an
+  # expression.
+  r8_register_callers(list(
+    call = call_typed_function,
+    settle = call_failure,
+    register = register_records
+  ))
   declared <- character()
   for (export in names(OWN_FUNCTIONS)) {
     row <- OWN_FUNCTIONS[[export]]
@@ -2088,175 +2119,47 @@ subset.r8_table <- function(x, ...) {
 #'
 #' @export
 r8set <- function(
-  x,
-  values,
+  x = arg(type_dyn(Table), description = "An R8 table."),
+  values = arg(
+    description = "The values of the columns: a list of vectors, each named by its column, and `calc()` values."
+  ),
   ...,
-  by = NULL,
-  n_threads = NULL,
-  reorder_levels = FALSE,
-  round_to_microsecond = FALSE,
-  verbosity = 1L
+  by = arg(
+    type_vec(type_character(), unique = TRUE),
+    NULL,
+    description = "The key columns whose groups the aggregates of `calc()` entries are over.",
+    columns_of = "x"
+  ),
+  n_threads = arg(
+    type_integer(min = 1L),
+    NULL,
+    description = paste(
+      "The threads that the work in Rust may use; `NULL` takes the setting",
+      "`n_threads` (`r8setting()`), the option `r8.n_threads` or the",
+      "built-in count."
+    )
+  ),
+  reorder_levels = arg(
+    type_logical(),
+    FALSE,
+    description = "Re-codes a factor whose levels are its type's levels in another order to the declared order."
+  ),
+  round_to_microsecond = arg(
+    type_logical(),
+    FALSE,
+    description = "Rounds a date-time below the microsecond to the nearest microsecond."
+  ),
+  verbosity = arg(
+    type_integer(min = 0L, whole_doubles = TRUE),
+    1L,
+    description = "0 writes no message; 1 the summary of the changes of the values given and the calls of typed functions whose body is R code; 2 and above a line for each change."
+  )
 ) {
   if (...length() > 0L) {
     .refuse_dots(...)
   }
-  if (watch_enter()) {
-    on.exit(watch_leave(), add = TRUE)
-  }
-  check_table(x)
-  mode <- .Call(
-    .r8_c_enter,
-    verbosity,
-    FALSE, # explicit
-    reorder_levels,
-    round_to_microsecond,
-    FALSE, # remove_attributes
-    FALSE, # drop_members
-    FALSE # sort_names
-  )
-  on.exit(.Call(.r8_c_leave, mode), add = TRUE)
-  tags <- names(values) %||% rep("", length(values))
-  if (
-    !is.list(values) ||
-      is.object(values) ||
-      length(tags) != length(values) ||
-      anyNA(tags)
-  ) {
-    refuse_argument("values", values, "values")
-  }
-  attributes(values) <- list(names = tags)
-  forms <- r8_value_forms(values)
-  absent <- forms == 2L
-  if (any(absent)) {
-    i <- which(absent)[[1L]]
-    r8_fail(
-      "column_null",
-      name = if (nzchar(tags[[i]])) tags[[i]] else as.character(i),
-      received = NULL
-    )
-  }
-  computed <- forms == 1L
-  unnamed <- which(!computed & !nzchar(tags))
-  if (length(unnamed) > 0L) {
-    r8_fail("values_unnamed", i = unnamed[[1L]])
-  }
-  # The names of the vectors, before a run; with the computed columns', after.
-  check_values_distinct(tags[!computed])
-  if (length(values) == 0L) {
-    if (explaining()) {
-      table_calc(x, list(), character(), FALSE, n_threads, "R8::set")
-    }
-    if (dry_running()) {
-      dry_run_table(x, names(x), nrow(x))
-    }
-    return(x)
-  }
-  by <- if (is.null(by)) {
-    character()
-  } else {
-    key_columns(
-      x,
-      by,
-      substitute(by),
-      parent.frame(),
-      "by",
-      substitute(x)
-    )
-  }
-  if (length(by) > 0L && !any(computed)) {
-    r8_fail("by_without_aggregate", received = by)
-  }
-  if (dry_running()) {
-    dry_run_set(x, values, computed, by)
-  }
-  if (explaining() && !any(computed)) {
-    # A table of R's vectors alone: the plan of its checks and its assembly.
-    table_calc(x, list(), by, FALSE, n_threads, "R8::set")
-  }
-  keys <- tags
-  columns <- values
-  units <- NULL
-  finite <- NULL
-  types <- NULL
-  if (any(computed)) {
-    res <- table_calc(
-      x,
-      values[computed],
-      by,
-      FALSE,
-      n_threads,
-      "R8::set",
-      verbosity = verbosity
-    )
-    # Each entry's columns, in the order of the entries: a vector gives one,
-    # and a calc() the columns of its expansion.
-    size <- rep(1L, length(values))
-    size[computed] <- tabulate(res[["entry"]], nbins = sum(computed))
-    is_calc <- rep(computed, size)
-    keys <- character(length(is_calc))
-    keys[!is_calc] <- tags[!computed]
-    keys[is_calc] <- res[["names"]]
-    columns <- vector("list", length(is_calc))
-    columns[!is_calc] <- values[!computed]
-    columns[is_calc] <- res[["columns"]]
-    names(columns) <- keys
-    units <- stats::setNames(res[["units"]], res[["names"]])
-    finite <- logical(length(keys))
-    finite[is_calc] <- res[["finite"]]
-    if (!is.null(res[["types"]])) {
-      types <- vector("list", length(keys))
-      types[is_calc] <- res[["types"]]
-    }
-  }
-  if (any(computed)) {
-    check_values_distinct(keys)
-  }
-  res <- r8_table_set(x, keys, unname(columns), finite, types)
-  if (!is_value(res)) {
-    if (inherits(res, "r8_problems")) {
-      construct_error(
-        res,
-        value_type(x),
-        "",
-        inputs = columns,
-        assign_op = "r8set",
-        flags = if (any(computed)) "calc",
-        column = if (length(keys) == 1L) keys,
-        column_of = value_type(x)
-      )
-    }
-    refuse_fields(x, keys, columns, res)
-  }
-  .Call(.r8_c_inform, verbosity)
-  if (!is.null(units)) {
-    res <- with_units(res, units)
-  }
-  watch_finish("completed")
-  res
+  rust()
 } # /R8::r8set
-
-
-# %% check_values_distinct ----
-#' Refuse a name that two columns of r8set() take
-#'
-#' @param keys Character: The names.
-#'
-#' @return `NULL`, invisibly.
-#'
-#' @keywords internal
-#' @noRd
-check_values_distinct <- function(keys) {
-  at <- anyDuplicated(keys)
-  if (at > 0L) {
-    r8_fail(
-      "name_repeated",
-      argument = "values",
-      name = keys[[at]],
-      received = keys[[at]]
-    )
-  }
-  invisible(NULL)
-} # /R8::check_values_distinct
 
 
 # %% r8set_rules ----
@@ -2381,32 +2284,6 @@ threads_of <- function(n_threads) {
   }
   n
 } # /R8::threads_of
-
-
-# %% with_units ----
-#' A table with the units of computed columns
-#'
-#' @param x A value of a table.
-#' @param units Named character: The unit of each computed column, `NA` for
-#'   none.
-#'
-#' @return `x`, with the units of its extra columns that `units` names.
-#'
-#' @keywords internal
-#' @noRd
-with_units <- function(x, units) {
-  units <- units[!is.na(units)]
-  if (length(units) == 0L) {
-    return(x)
-  }
-  about <- r8_table_columns(x)
-  extra <- about[["name"]][!about[["declared"]]]
-  units <- units[names(units) %in% extra]
-  if (length(units) == 0L) {
-    return(x)
-  }
-  r8annotate(x, unit = units)
-} # /R8::with_units
 
 
 # %% key_columns ----

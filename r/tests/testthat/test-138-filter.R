@@ -205,7 +205,14 @@ test_that("a rule is checked against the columns before a row is read", {
   refuses(r8filter(x, rule(is.null(age))), "expression_problems")
   refuses(r8filter(x, rule(length(age) > 1)), "expression_problems")
   refuses(r8filter(x, rule(age > 1, when = n > 2)), "expression_problems")
-  expect_error(r8filter(x, age >= 18), class = "r8_error_index_reads_column")
+  # The hint of a bare column reads the promise's expression, API from R 4.6.
+  if (getRversion() >= "4.6.0") {
+    e <- expect_error(
+      r8filter(x, age >= 18),
+      class = "r8_error_index_reads_column"
+    )
+    expect_match(conditionMessage(e), "rule(age >= 18)", fixed = TRUE)
+  }
   expect_error(r8filter(x, TRUE), class = "r8_error_not_rule")
   expect_error(r8filter(iris, rule(a > 1)), class = "r8_error_not_r8_table")
   # A column of a declared type that this value does not have.
@@ -333,7 +340,10 @@ test_that("r8select() gives columns by name, and x[, j] by position", {
   )) {
     expect_error(r8select(x, bad), class = "r8_error_method_missing")
   }
-  expect_error(r8select(x, age), class = "r8_error_index_reads_column")
+  # The hint of a bare column reads the promise's expression, API from R 4.6.
+  if (getRversion() >= "4.6.0") {
+    expect_error(r8select(x, age), class = "r8_error_index_reads_column")
+  }
   # The print names the generic as R reaches it, and records host-neutrally.
   expect_identical(format(r8select)[[1L]], "<r8 generic R8::r8select>")
   e <- tryCatch(r8select(x, "Age"), error = identity)

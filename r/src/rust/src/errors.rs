@@ -2371,6 +2371,18 @@ fn r8_message(key: &str, facts: List, severity: &str) -> Result<List> {
     Ok(crate::diagnostic::record_r(&d))
 }
 
+/// The refusal of the message `key`, an error, with the facts `facts` by
+/// name, as a body of R8 in Rust leaves it (`crate::exports::refuse()`): an
+/// object of class `r8_refused`, whose record R raises as `r8_fail()` raises
+/// the message.
+pub(crate) fn refusal_of(key: &str, facts: List) -> Result<Robj> {
+    let facts = Facts {
+        key,
+        list: facts.into(),
+    };
+    Ok(crate::table::refusal(&record(key, &facts)?))
+}
+
 extendr_module! {
     mod errors;
     fn r8_message;

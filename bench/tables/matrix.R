@@ -270,6 +270,16 @@ config_name <- function(cfg, pass = NULL) {
   )
 }
 
+# The floors of R's collection triggers in the worker of a time pass: the
+# vector heap (`R_VSIZE`, bytes) and the cons cells (`R_NSIZE`). R keeps each
+# trigger at or above its floor, so that an allocation within a timed call
+# starts no collection; the `gc()` before each timed call collects the
+# garbage of the calls before it. The memory pass runs with R's defaults.
+# `R_NSIZE` takes at most 50,000,000 cells, R's maximum; R ignores a larger
+# value with a warning, which the worker refuses (`check_floors()`, worker.R).
+TIME_VSIZE <- "8G"
+TIME_NSIZE <- "50000000"
+
 # Runs worker.R for one configuration and pass in a fresh process, with
 # `lib` first on the library path; `systems` replaces the configuration's.
 run_worker <- function(
@@ -308,7 +318,8 @@ run_worker <- function(
   env <- c(
     paste0("R_LIBS=", paste(c(lib, .libPaths()), collapse = .Platform$path.sep)),
     paste0("R8_BENCH_DIR=", bench_dir),
-    if (pass == "memory") "MallocLargeCache=0"
+    if (pass == "memory") "MallocLargeCache=0",
+    if (pass == "time") paste0(c("R_VSIZE=", "R_NSIZE="), c(TIME_VSIZE, TIME_NSIZE))
   )
   err <- tempfile()
   status <- system2(rscript, args, stdout = "", stderr = err, env = env)
@@ -364,6 +375,7 @@ tables_meta <- function(lib, label, started, ended, args) {
         efficiency = sysctl("hw.perflevel1.physicalcpu")
       ),
       threads = list(r8_default = threads[[1L]], data_table_default = threads[[2L]], duckdb_default = threads[[3L]]),
+      collection_floors = list(vsize = TIME_VSIZE, nsize = TIME_NSIZE),
       started = format(started, "%Y-%m-%dT%H:%M:%S%z"),
       ended = format(ended, "%Y-%m-%dT%H:%M:%S%z"),
       arguments = args[setdiff(names(args), c("library", "out"))]

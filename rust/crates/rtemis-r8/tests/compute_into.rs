@@ -41,6 +41,15 @@ fn docs() -> DocumentSet {
                 {"name": "g", "type": {"kind": "character"}, "description": ""},
                 {"name": "n", "type": {"kind": "option", "inner": {"kind": "double", "nan": true}}, "description": ""}
             ]
+        }, {
+            "kind": "table",
+            "name": "S",
+            "description": "",
+            "version": 1,
+            "columns": [
+                {"name": "w", "type": {"kind": "double"}, "description": ""},
+                {"name": "s", "type": {"kind": "option", "inner": {"kind": "double"}}, "description": ""}
+            ]
         }],
         "functions": [{
             "name": "spread",
@@ -698,4 +707,57 @@ fn the_kernel_writes_the_cells_and_errors_of_the_evaluation_by_blocks() {
         json!({"/": [n, {"+": [n, 1]}]}),
     ];
     same_by_kernel_and_blocks(&nan_arrays(), "N", &nan);
+}
+
+/// A table of `MANY` rows of `ns::S`, whose column `s` is missing in some
+/// blocks of 4,096 rows alone: in every 5th row of the blocks 10 to 12, in one
+/// row of block 20, and in every 9th row from row 200,000; `s` is `1e300` in
+/// row 45,000 and row 50,000, blocks with missing cells, in row 150,000, a
+/// block without, and in row 210,000.
+fn sparse_arrays() -> Tree {
+    let na = f64::from_bits(rtemis_r8::abi::NA_DOUBLE_BITS);
+    let s = (0..MANY)
+        .map(|i| match i {
+            45_000 | 50_000 | 150_000 | 210_000 => 1e300,
+            40_960..53_248 if i % 5 == 2 => na,
+            81_937 => na,
+            200_000.. if i % 9 == 0 => na,
+            i => 1.0 + (i % 11) as f64,
+        })
+        .collect();
+    Tree::Object(
+        vec![
+            ("$length".into(), Tree::from_value(&json!(MANY))),
+            (
+                "w".into(),
+                Tree::Doubles((0..MANY).map(|i| 40.0 + (i % 97) as f64).collect()),
+            ),
+            ("s".into(), Tree::Doubles(s)),
+        ]
+        .into_boxed_slice(),
+    )
+}
+
+/// Blocks with missing cells after blocks without, and blocks without after
+/// blocks with, so that the last step of the kernel writes the values alone and
+/// writes R's missing double as it computes them; with infinities and a `NaN`
+/// of infinities in blocks of each.
+#[test]
+fn the_kernel_writes_the_cells_of_the_evaluation_by_blocks_where_missing_cells_come_and_go() {
+    let w = json!({"var": "w"});
+    let s = json!({"var": "s"});
+    let squares = json!({"*": [s, s]});
+    let exprs = [
+        json!({"+": [s, 1]}),
+        json!({"+": [squares, 1]}),
+        json!({"-": [s]}),
+        json!({"abs": [{"-": [s, 5]}]}),
+        json!({"^": [s, 2]}),
+        json!({"/": [w, s]}),
+        json!({"/": [s, w]}),
+        json!({"-": [squares, squares]}),
+        json!({"*": [{"-": [squares, squares]}, w]}),
+        json!({"*": [{"*": [w, 1e306]}, s]}),
+    ];
+    same_by_kernel_and_blocks(&sparse_arrays(), "S", &exprs);
 }

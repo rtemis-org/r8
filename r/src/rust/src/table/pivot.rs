@@ -552,6 +552,10 @@ fn aggregate(
     let h = &c.h;
     let names = c.aggregate_names();
     let owned_names: Vec<String> = h.names.iter().map(|s| s.to_string()).collect();
+    // The id columns that the call names and the names column name the cell
+    // of the wide form of a failed aggregate.
+    let mut keys: Vec<String> = c.by.clone().unwrap_or_default();
+    keys.push(c.names_from.clone());
     let host = crate::typed_calls::RFunctions::new(
         &owned_names,
         h.columns,
@@ -559,6 +563,8 @@ fn aggregate(
         run.functions,
         run.callers,
         names,
+        c.x,
+        &keys,
     );
     // A long table's columns of doubles are written into R's vectors, under
     // the protection that `interruptible_if()` gives a long walk.

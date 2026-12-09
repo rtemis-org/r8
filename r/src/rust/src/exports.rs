@@ -1046,11 +1046,13 @@ pub(crate) struct Own {
 }
 
 /// The functions of R8 whose bodies are in Rust.
-fn own_rows() -> [Own; 3] {
+fn own_rows() -> [Own; 5] {
     [
         crate::table::SELECT,
         crate::table::DROP,
         crate::table::UNPIVOT,
+        crate::table::SET,
+        crate::table::FILTER,
     ]
 }
 

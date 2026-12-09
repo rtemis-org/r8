@@ -11,6 +11,8 @@
 - The setting `pivot_max_columns`, 100,000 by default, which the session sets with the option `r8.pivot_max_columns`: the new columns that `r8pivot()` gives at most.
 - `stack()` and `unstack()` of an R8 table are errors that name `r8unpivot()` and `r8pivot()` (`stack_of_table`, `unstack_of_table`).
 - A computed column of sums, differences, products, quotients, negations, absolute values, and squares of numeric columns is evaluated by a vectorized kernel over blocks of rows.
+- `r8set()` runs in Rust from its check to its result, in about a third of the time on small tables, and `r8dry_run(r8set(...))` checks each vector that the call takes as the call checks it, so a call that `r8set()` refuses for a vector is refused; `r8bench()` records the plan of each `r8set()` that computes a column.
+- `r8filter()` runs in Rust from its check to its result, and `r8dry_run(r8filter(...))` evaluates the rule and gives the rows after, the rows where it is true.
 - The setting `string_writes`, `"api"` by default, which the session sets with the option `r8.string_writes` or the environment variable `R8_STRING_WRITES`: `"direct"` stores the strings of a new column of texts directly into its memory, without `SET_STRING_ELT()`, in `r8filter()`, `r8sort()`, `[`, `r8join()`, `rbind()`, `r8unpivot()`, and `r8to_data_frame(copy = TRUE)`. The startup message of `library(R8)` states the setting where it is `"direct"`.
 - R8 reads the environment variables of its settings, `R8_OUTPUT_TYPE` and `R8_STRING_WRITES`, once, when it loads, and an option at each call.
 - `arg(columns_of = )` describes a parameter without a type, as `columns` of `r8unpivot()`: a column name written without quotes in its argument is refused with the names as strings (`index_reads_column`).

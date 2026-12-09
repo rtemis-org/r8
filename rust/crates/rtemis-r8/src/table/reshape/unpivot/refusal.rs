@@ -596,7 +596,13 @@ impl Refusal for UnpivotRefusal {
                 s.name("columns"),
                 s.name("columns")
             ))],
-            UnpivotRefusal::Kinds { kinds, to, .. } => {
+            // A conversion to the first column's type holds for numbers
+            // alone: of integers and doubles, each to the other.
+            UnpivotRefusal::Kinds { kinds, to, .. }
+                if kinds
+                    .iter()
+                    .all(|(k, _)| matches!(k, ColumnKind::Integer | ColumnKind::Double)) =>
+            {
                 let others: Vec<String> = kinds.iter().skip(1).flat_map(|(_, c)| c.clone()).collect();
                 let first = kinds.first().map(|(_, c)| c.clone()).unwrap_or_default();
                 convert(
@@ -610,6 +616,11 @@ impl Refusal for UnpivotRefusal {
                 .into_iter()
                 .collect()
             }
+            UnpivotRefusal::Kinds { .. } => vec![Suggestion::words(format!(
+                "Each group of {} names columns of one kind; a column left out of {} is a column of every row of the result.",
+                s.name("columns"),
+                s.name("columns")
+            ))],
             UnpivotRefusal::Units { units, .. } => {
                 // The columns without a unit, where the others share one.
                 let stated: Vec<&String> = units.iter().filter_map(|(u, _)| u.as_ref()).collect();
@@ -857,6 +868,23 @@ mod tests {
         assert!(
             said.contains("to_raven") && said.contains("sbp_v2"),
             "{said}"
+        );
+        // A factor among doubles: no conversion holds for its labels.
+        let r = UnpivotRefusal::Kinds {
+            entry: None,
+            kinds: vec![
+                (ColumnKind::Double, vec!["sbp".into(), "dbp".into()]),
+                (ColumnKind::Factor { ordered: false }, vec!["sex".into()]),
+            ],
+            to: Box::new(FieldType::Double(Default::default())),
+        };
+        let d = Diagnostic::refusal(&r, &Neutral);
+        assert_eq!(d.suggestions.len(), 1);
+        let said = d.suggestions[0].text(&Neutral);
+        assert!(!said.contains("to_raven"), "{said}");
+        assert_eq!(
+            said,
+            "Each group of `columns` names columns of one kind; a column left out of `columns` is a column of every row of the result."
         );
     }
 }

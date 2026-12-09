@@ -14,7 +14,8 @@
 #' @param plan List: The plan that the binding gives, or an `r8_refused`.
 #' @param x Optional: The table, for the error of a refused plan.
 #' @param functions Optional list: The typed functions that the call calls, by
-#'   qualified name.
+#'   qualified name; `NULL` takes the plan's member `functions`, which the plan
+#'   of a body in Rust holds.
 #'
 #' @return Does not return: signals an `r8_explained` condition.
 #'
@@ -30,7 +31,7 @@ signal_explained <- function(plan, x = NULL, functions = NULL) {
       message = "r8explain(): the plan of the call.",
       call = NULL,
       plan = plan,
-      functions = functions
+      functions = functions %||% plan[["functions"]]
     )
   ))
 } # /R8::signal_explained

@@ -13,14 +13,20 @@
 //! `call_failure()` gives the condition of a direct call. A jump of R that the
 //! body's `R8Api.protect` caught is held, the evaluation returns without calling
 //! R, and the jump continues once the Rust frames have returned
-//! (`crate::interrupt::interruptible_if()`). The calls of a function whose body is
-//! R code run through its closure, in R8's `call_typed_function()`, one loop for the calls
-//! of a function.
+//! (`crate::interrupt::interruptible_if()`). Each call of a body is a site
+//! ([`SITES`]), and an error of R inside the body's `R8Api.protect` becomes
+//! the error `calc_call_failed`, which names the column, the function, and the
+//! group of the site: R8's C code runs the protected code under a calling
+//! handler of R's errors (`package_protect()` in `view.c`), which calls R8's
+//! `calc_site_failed()`. The calls of a function whose body is R code run
+//! through its closure, in R8's `call_typed_function()`, one loop for the
+//! calls of a function.
 //!
 //! spec: R8/raven#summaries
 
 use std::cell::RefCell;
 use std::collections::HashMap;
+use std::rc::Rc;
 
 use extendr_api::SEXP;
 use extendr_api::prelude::*;
@@ -68,6 +74,13 @@ pub(crate) struct RFunctions<'h> {
     pub(crate) hook_failed: RefCell<Option<Robj>>,
     /// Whether a body's `R8Api.protect` caught a jump of R, which is held.
     jumped: std::cell::Cell<bool>,
+    /// The names of the columns that the run computes, one for each
+    /// expression, and the place of the expression that runs.
+    computed: Vec<Rc<str>>,
+    at: std::cell::Cell<usize>,
+    /// The table and the key columns whose cells name a group.
+    table: SEXP,
+    keys: Rc<[String]>,
     /// The calls of each function whose body is R code, in the order of its
     /// first call (`host_calls()`).
     in_r: RefCell<Vec<InR>>,
@@ -80,60 +93,97 @@ struct InR {
     places: Vec<usize>,
 }
 
-/// The call of a compiled body that runs, for a handler of R that names its
-/// column and group: the place of its expression, the function, the first row
-/// of its group, from 0, and the names of the columns that the run computes,
-/// one for each expression.
+/// A call of a compiled body that runs, for the handler of R's errors that
+/// names its column and group (`calc_site_failed()`): the column that the call
+/// computes, the function, the first row of its group, from 0, and the table
+/// and the key columns whose cells name the group.
 struct Site {
-    active: std::cell::Cell<bool>,
-    at: std::cell::Cell<usize>,
-    row: std::cell::Cell<Option<u32>>,
-    function: RefCell<String>,
-    columns: RefCell<Vec<String>>,
+    column: Rc<str>,
+    function: Rc<str>,
+    row: Option<u32>,
+    table: SEXP,
+    keys: Rc<[String]>,
 }
 
 thread_local! {
-    static SITE: Site = const {
-        Site {
-            active: std::cell::Cell::new(false),
-            at: std::cell::Cell::new(0),
-            row: std::cell::Cell::new(None),
-            function: RefCell::new(String::new()),
-            columns: RefCell::new(Vec::new()),
-        }
-    };
+    /// The calls of compiled bodies that run, the innermost last: a body's R
+    /// code may compute a column whose expression calls another body.
+    static SITES: RefCell<Vec<Site>> = const { RefCell::new(Vec::new()) };
 }
 
-/// The call of a typed function's compiled body that runs.
+/// The place of the innermost call of a compiled body that runs among
+/// [`SITES`], or -1 outside a call, for R8's C code, which establishes the
+/// handler of R's errors of that call (`package_protect()` in `view.c`).
+/// Allocates no R memory and raises no R error.
+#[unsafe(no_mangle)]
+pub extern "C" fn r8_calc_site() -> std::os::raw::c_int {
+    SITES.with(|s| {
+        s.try_borrow()
+            .ok()
+            .and_then(|s| s.len().checked_sub(1))
+            .map_or(-1, |at| at as std::os::raw::c_int)
+    })
+}
+
+/// A call of a typed function's compiled body that runs.
 ///
-/// @return `NULL` outside a call, or a list of `column`, the name of the
-///   column that the call computes, `function`, the qualified name, and
-///   `first_row`, the first row of the group from 1, or `NULL`.
+/// @param site Integer: The place of the call among the calls that run,
+///   which R8's C code gives the handler of R's errors (`r8_calc_site()`).
+/// @return `NULL` where no call runs at `site`, or a list of `column`, the
+///   name of the column that the call computes, `function`, the qualified
+///   name, `first_row`, the first row of the group from 1, or `NULL`, `table`,
+///   the table, and `by`, the key columns whose cells name the group.
 /// @keywords internal
 /// @noRd
 #[extendr]
-fn r8_call_site() -> Robj {
-    SITE.with(|s| {
-        if !s.active.get() {
+fn r8_call_site(site: i32) -> Robj {
+    SITES.with(|s| {
+        let s = s.borrow();
+        let Some(site) = usize::try_from(site).ok().and_then(|k| s.get(k)) else {
             return ().into();
-        }
+        };
+        let keys: Vec<String> = site.keys.to_vec();
         list!(
-            column = s
-                .columns
-                .borrow()
-                .get(s.at.get())
-                .cloned()
-                .unwrap_or_default(),
-            function = s.function.borrow().clone(),
-            first_row = s.row.get().map(|r| r as i32 + 1)
+            column = site.column.to_string(),
+            function = site.function.to_string(),
+            first_row = site.row.map(|r| r as i32 + 1),
+            table = unsafe { Robj::from_sexp(site.table) },
+            by = keys
         )
         .into()
     })
 }
 
+thread_local! {
+    /// R8's functions through which a body in Rust calls typed functions,
+    /// which R8 registers at load (`r8_register_callers()`).
+    static CALLERS: RefCell<Option<Robj>> = const { RefCell::new(None) };
+}
+
+/// Registers R8's functions through which a body of R8 in Rust calls the
+/// typed functions of an expression: `call`, `call_typed_function()`;
+/// `settle`, `call_failure()`; and `register`, `register_records()`, which
+/// registers the record that a function from another session carries.
+///
+/// @param callers List: The functions, by these names.
+/// @return `NULL`.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_register_callers(callers: List) {
+    CALLERS.with(|c| *c.borrow_mut() = Some(callers.into()));
+}
+
+/// R8's functions that [`r8_register_callers()`] registered, or `NULL`
+/// before R8 registers them.
+pub(crate) fn callers() -> Robj {
+    CALLERS.with(|c| c.borrow().clone().unwrap_or_else(|| ().into()))
+}
+
 extendr_module! {
     mod typed_calls;
     fn r8_call_site;
+    fn r8_register_callers;
 }
 
 impl<'h> RFunctions<'h> {
@@ -141,7 +191,10 @@ impl<'h> RFunctions<'h> {
     /// columns `columns`, a list named `names`, of a table that `docs` declares;
     /// `callers` holds R8's `call_typed_function()`, `call_failure()`, and the function
     /// that reports progress, as `call`, `settle`, and `report`; `computed`
-    /// holds the names of the columns computed, one for each expression.
+    /// holds the names of the columns computed, one for each expression; and
+    /// the cells of the key columns `keys` of the table value `table` name the
+    /// group of an error.
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn new(
         names: &'h [String],
         columns: SEXP,
@@ -149,8 +202,9 @@ impl<'h> RFunctions<'h> {
         functions: &Robj,
         callers: &Robj,
         computed: &[String],
+        table: SEXP,
+        keys: &[String],
     ) -> RFunctions<'h> {
-        SITE.with(|s| *s.columns.borrow_mut() = computed.to_vec());
         let mut closures = HashMap::new();
         if let Ok(l) = List::try_from(functions.clone()) {
             for (name, f) in l.iter() {
@@ -172,6 +226,10 @@ impl<'h> RFunctions<'h> {
             failed: RefCell::new(None),
             hook_failed: RefCell::new(None),
             jumped: std::cell::Cell::new(false),
+            computed: computed.iter().map(|c| Rc::from(c.as_str())).collect(),
+            at: std::cell::Cell::new(0),
+            table,
+            keys: keys.into(),
             in_r: RefCell::new(Vec::new()),
         }
     }
@@ -186,7 +244,7 @@ impl<'h> RFunctions<'h> {
     /// Counts `n` calls of the function `name` through its closure, whose
     /// body is R code, among `groups` calls of the expression that runs.
     fn count_in_r(&self, name: &str, n: usize, groups: usize) {
-        let at = SITE.with(|s| s.at.get());
+        let at = self.at.get();
         let mut in_r = self.in_r.borrow_mut();
         match in_r.iter_mut().find(|r| r.body.function == name) {
             Some(r) => {
@@ -675,7 +733,12 @@ impl RFunctions<'_> {
         // The body fills the report only when it returns an error.
         let mut err = crate::rust_stored::blank();
         let mut argv: Vec<Sexp> = vec![std::ptr::null_mut(); n];
-        SITE.with(|s| *s.function.borrow_mut() = function.to_string());
+        let function_name: Rc<str> = Rc::from(function.to_string().as_str());
+        let column = self
+            .computed
+            .get(self.at.get())
+            .cloned()
+            .unwrap_or_else(|| Rc::from(""));
         for (k, args) in calls.iter().enumerate() {
             rtemis_r8::progress::tick();
             for (i, (_, a)) in args.iter().enumerate() {
@@ -705,9 +768,14 @@ impl RFunctions<'_> {
                 }
                 _ => None,
             });
-            SITE.with(|s| {
-                s.row.set(row);
-                s.active.set(true);
+            SITES.with(|s| {
+                s.borrow_mut().push(Site {
+                    column: column.clone(),
+                    function: function_name.clone(),
+                    row,
+                    table: self.table,
+                    keys: self.keys.clone(),
+                })
             });
             let mut result: Sexp = unsafe { extendr_ffi::R_NilValue }.cast();
             crate::rust_stored::body_enter();
@@ -716,7 +784,7 @@ impl RFunctions<'_> {
                 unsafe { SET_VECTOR_ELT(list, n as R_xlen_t, result.cast()) };
             }
             let held = crate::rust_stored::body_exit();
-            SITE.with(|s| s.active.set(false));
+            SITES.with(|s| s.borrow_mut().pop());
             // A held jump continues whatever the body returned, and nothing
             // calls R before it does.
             if held {
@@ -838,6 +906,6 @@ impl rtemis_r8::rules::calc::Functions for RFunctions<'_> {
     }
 
     fn expression(&self, at: usize) {
-        SITE.with(|s| s.at.set(at));
+        self.at.set(at);
     }
 }

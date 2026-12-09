@@ -9,13 +9,15 @@
 //! of its result (`value`), and the binding of a table function at its call;
 //! a call that no benchmark watches pays these reads alone. While the flag
 //! holds, the check of a call of a table function that records its plan,
-//! `R8::join`, `R8::unpivot`, or `R8::pivot`, opens its record, which holds
-//! the call's frame, its call, and its start; the binding runs the core traced
-//! and records the plan with the times of `check`, the core's stages, and
-//! `gather`; and the check of the result stamps `assemble` and ends the
+//! `R8::join`, `R8::unpivot`, `R8::pivot`, or `R8::set`, opens its record,
+//! which holds the call's frame, its call, and its start; the binding runs the
+//! core traced and records the plan with the times of `check`, the core's
+//! stages, and `gather`, and the typed functions that the call calls
+//! ([`calls()`]); and the check of the result stamps `assemble` and ends the
 //! record. The binding ends the record of a call that the core refuses, with
-//! the plan of the refusal. Such a call that starts while a call is open, a
-//! join's, an unpivot's, a pivot's, or a map's (`r8_bench_mark()`), records
+//! the plan of the refusal. A call of `R8::set` without a computed column
+//! leaves no plan. Such a call that starts while a call is open, a join's, an
+//! unpivot's, a pivot's, a set's, or a map's (`r8_bench_mark()`), records
 //! nothing. A record whose frame has left the stack ends `failed` at the next
 //! record's opening and at the benchmark's end; one whose core did not run
 //! leaves no plan.
@@ -113,6 +115,9 @@ struct Record {
     /// The plan of the run, once the core has run, with the end of `gather`,
     /// seconds from the call's start.
     run: Option<(Plan, f64)>,
+    /// The typed functions that the call calls, a list by qualified name,
+    /// or `NULL`.
+    functions: Robj,
 }
 
 /// The plan of a call that ended.
@@ -123,6 +128,9 @@ struct Done {
     call: Robj,
     /// Its plan.
     plan: Plan,
+    /// The typed functions that the call calls, a list by qualified name,
+    /// or `NULL`.
+    functions: Robj,
 }
 
 thread_local! {
@@ -141,6 +149,7 @@ impl Record {
             end: self.start + gathered,
             call: self.call,
             plan,
+            functions: self.functions,
         })
     }
 }
@@ -225,6 +234,7 @@ pub unsafe extern "C" fn r8_bench_open(env: SEXP, start: f64) {
         call: unsafe { eval_in(c"sys.call", env) },
         start,
         run: None,
+        functions: ().into(),
     };
     OPEN.with(|o| o.borrow_mut().push(Open::Call(record)));
 }
@@ -252,6 +262,7 @@ pub unsafe extern "C" fn r8_bench_close(env: SEXP) {
         call,
         start,
         run: Some((mut plan, gathered)),
+        functions,
         ..
     }) = record
     else {
@@ -265,6 +276,7 @@ pub unsafe extern "C" fn r8_bench_close(env: SEXP) {
             end: start + now,
             call,
             plan,
+            functions,
         })
     });
 }
@@ -292,6 +304,16 @@ pub(crate) fn ran(plan: Plan, gathered: f64) {
     });
 }
 
+/// Records in the top record the typed functions that its call calls, a list
+/// by qualified name, whose identities its plan states (R8's `plan_of()`).
+pub(crate) fn calls(functions: Robj) {
+    OPEN.with(|o| {
+        if let Some(Open::Call(r)) = o.borrow_mut().last_mut() {
+            r.functions = functions;
+        }
+    });
+}
+
 /// Ends the top record with the plan of the core's refusal, which ends at
 /// `end`, seconds from the call's start.
 pub(crate) fn refused(plan: Plan, end: f64) {
@@ -308,6 +330,7 @@ pub(crate) fn refused(plan: Plan, end: f64) {
                 end: r.start + end,
                 call: r.call,
                 plan,
+                functions: r.functions,
             })
         });
     }
@@ -351,7 +374,8 @@ fn r8_bench_mark(enter: bool) {
 /// records open, which end `failed`; the collector holds none after.
 ///
 /// @return List: For each call, a list of `end`, seconds on the clock,
-///   `call`, and `nodes`, its plan's nodes.
+///   `call`, `nodes`, its plan's nodes, and `functions`, the typed functions
+///   that it calls, by qualified name, or `NULL`.
 /// @keywords internal
 /// @noRd
 #[extendr]
@@ -367,7 +391,12 @@ fn r8_bench_take() -> extendr_api::Result<List> {
     for d in done {
         let nodes = crate::irser::to_r(&d.plan.nodes)
             .map_err(|e| extendr_api::Error::Other(e.to_string()))?;
-        out.push(list!(end = d.end, call = d.call, nodes = nodes));
+        out.push(list!(
+            end = d.end,
+            call = d.call,
+            nodes = nodes,
+            functions = d.functions
+        ));
     }
     Ok(List::from_values(out))
 }

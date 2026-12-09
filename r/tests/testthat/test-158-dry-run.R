@@ -72,9 +72,26 @@ test_that("r8dry_run() of r8set() gives the columns added, replaced, and retyped
     r8dry_run(r8set(r, list(z = calc(nope + 1)))),
     "expression_problems"
   )
+  # The vectors are checked as the call checks them: the length, a declared
+  # column's type, and the rules that read them.
+  refuses(r8dry_run(r8set(r, list(w = 1:3))), "value_problems")
+  refuses(
+    r8dry_run(r8set(P(w = c(1, 2)), list(w = c(-1, 2)))),
+    "value_problems"
+  )
+  bp <- r8set_rules(
+    Raven(sbp = c(120, 135), dbp = c(80, 85)),
+    list(rule(dbp < sbp))
+  )
+  refuses(r8dry_run(r8set(bp, list(dbp = c(130, 140)))), "value_problems")
+  # A rule that reads a computed column is checked by the call alone, which
+  # evaluates the column.
+  both <- r8dry_run(r8set(bp, list(dbp = c(130, 140), sbp = calc(sbp + 100))))
+  expect_identical(changed(both)$change, c("replaced", "replaced"))
+  expect_identical(bp$dbp, c(80, 85))
 })
 
-test_that("r8dry_run() of a summary, a map, and a filter leaves the rows it cannot know", {
+test_that("r8dry_run() of a summary and a map leaves the rows it cannot know, and that of a filter counts them", {
   r <- Raven(
     sex = c("f", "m", "f"),
     sbp = c(120, 135, 128),
@@ -107,10 +124,21 @@ test_that("r8dry_run() of a summary, a map, and a filter leaves the rows it cann
     by = "sex"
   )))
   expect_identical(m$change, c("kept", "replaced", "replaced"))
+  # The dry run of a filter evaluates its rule, as the call does, and gathers
+  # no row.
   f <- r8dry_run(r8filter(r, rule(sbp > 125)))
-  expect_identical(f$rows_after, NA_integer_)
+  expect_identical(f$rows_after, 2L)
+  expect_identical(f$rows_after, nrow(r8filter(r, rule(sbp > 125))))
   expect_identical(changed(f)$change, c("kept", "kept", "kept"))
   refuses(r8dry_run(r8filter(r, rule(nope > 1))), "expression_problems")
+  refuses(
+    r8dry_run(r8filter(r, rule(log(sbp - 130) > 0))),
+    "expression_no_value"
+  )
+  expect_identical(
+    r8dry_run(r8filter(r, rule(sbp > 200)))$rows_after,
+    0L
+  )
 })
 
 test_that("r8dry_run() takes a call of a table function", {

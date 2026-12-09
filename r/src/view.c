@@ -254,14 +254,50 @@ static void set_error(R8Error *err, const char *code, const char *message) {
 static SEXP continuation = NULL;
 static SEXP package_continuation = NULL;
 
+static SEXP r8_namespace(SEXP dispatch);
+
+// The place of the innermost call of a compiled body that a computed column
+// makes, among the binding's calls, or -1 outside one (`typed_calls.rs`).
+int r8_calc_site(void);
+
+// The call whose errors the innermost handler of package_protect() names, or
+// -1 outside one: a protection inside another of the same call adds no
+// handler, so that an error is named once for each call.
+static int handled_site = -1;
+
 typedef struct Protected {
   SEXP (*fn)(void *);
   void *data;
+  // The call of a compiled body whose errors the protection names, or -1.
+  int site;
   R8_JMP_BUF jump;
 } Protected;
 
+static SEXP protected_call(void *p) {
+  Protected *q = p;
+  return q->fn(q->data);
+}
+
+// The calling handler of R's errors inside the R8Api.protect of a compiled
+// body that a computed column calls: R8's `calc_site_failed()` raises the error
+// `calc_call_failed`, which names the column, the function, and the group of
+// the call, with the condition as its parent. It runs inside the
+// R_UnwindProtect, whose context restores R's stack of handlers when the error
+// jumps.
+// spec: R8/raven#summaries
+static SEXP site_failed(SEXP cond, void *p) {
+  SEXP site = PROTECT(Rf_ScalarInteger(((Protected *) p)->site));
+  SEXP call = PROTECT(Rf_lang3(Rf_install("calc_site_failed"), cond, site));
+  Rf_eval(call, r8_namespace(R_NilValue));
+  UNPROTECT(2);
+  return R_NilValue;
+}
+
 static SEXP protected_body(void *p) {
   Protected *q = p;
+  if (q->site >= 0) {
+    return R_withCallingErrorHandler(protected_call, q, site_failed, q);
+  }
   return q->fn(q->data);
 }
 
@@ -271,8 +307,8 @@ static void protected_cleanup(void *p, Rboolean jump) {
   }
 }
 
-static R8Status protect_on(SEXP token, SEXP (*fn)(void *data), void *data, SEXP *value,
-                           R8Error *err) {
+static R8Status protect_on(SEXP token, int site, SEXP (*fn)(void *data), void *data,
+                           SEXP *value, R8Error *err) {
   if (fn == NULL || value == NULL) {
     set_error(err, "invalid_argument", "`fn` or `value` is NULL");
     return R8_ERROR;
@@ -280,11 +316,18 @@ static R8Status protect_on(SEXP token, SEXP (*fn)(void *data), void *data, SEXP 
   Protected p;
   p.fn = fn;
   p.data = data;
+  p.site = site;
+  int handled = handled_site;
+  if (site >= 0) {
+    handled_site = site;
+  }
   if (R8_SETJMP(p.jump)) {
+    handled_site = handled;
     set_error(err, "unwind", "R raised a condition inside R8Api.protect");
     return R8_UNWIND;
   }
   *value = R_UnwindProtect(protected_body, &p, protected_cleanup, &p, token);
+  handled_site = handled;
   // R_UnwindProtect() keeps the result in the token, which R8 preserves;
   // clearing it leaves the result to the caller.
   SETCAR(token, R_NilValue);
@@ -294,7 +337,7 @@ static R8Status protect_on(SEXP token, SEXP (*fn)(void *data), void *data, SEXP 
 // R8Api.protect of R8's own code.
 static R8Status api_protect(SEXP (*fn)(void *data), void *data, SEXP *value,
                             R8Error *err) {
-  return protect_on(continuation, fn, data, value, err);
+  return protect_on(continuation, -1, fn, data, value, err);
 }
 
 // The number of calls of a package's compiled code from R8's C frames that
@@ -326,8 +369,14 @@ static R8Status package_protect(SEXP (*fn)(void *data), void *data, SEXP *value,
     set_error(err, "unwind", "a jump of R is pending; the compiled code returns before it calls R");
     return R8_UNWIND;
   }
+  // The first protection of a call of a compiled body that a computed
+  // column makes names the call's errors.
+  int site = r8_calc_site();
+  if (site == handled_site) {
+    site = -1;
+  }
   frames++;
-  R8Status status = protect_on(package_continuation, fn, data, value, err);
+  R8Status status = protect_on(package_continuation, site, fn, data, value, err);
   frames--;
   if (status == R8_UNWIND && depth > 0 && frames == 0) {
     pending = 1;
@@ -1409,15 +1458,16 @@ void r8_bench_open(SEXP env, double start);
 void r8_bench_close(SEXP env);
 
 // Whether the calls of the typed function `key` record their plans for
-// `r8bench()`: those of `R8::join`, `R8::unpivot`, and `R8::pivot`.
-static SEXP join_key = NULL, unpivot_key = NULL, pivot_key = NULL;
+// `r8bench()`: those of `R8::join`, `R8::unpivot`, `R8::pivot`, and `R8::set`.
+static SEXP join_key = NULL, unpivot_key = NULL, pivot_key = NULL, set_key = NULL;
 static int records_plan(SEXP key) {
   if (join_key == NULL) {
     join_key = Rf_install("R8::join");
     unpivot_key = Rf_install("R8::unpivot");
     pivot_key = Rf_install("R8::pivot");
+    set_key = Rf_install("R8::set");
   }
-  return key == join_key || key == unpivot_key || key == pivot_key;
+  return key == join_key || key == unpivot_key || key == pivot_key || key == set_key;
 }
 
 // Checks the arguments of a call of the typed generic of the method `key`,

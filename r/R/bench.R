@@ -89,8 +89,8 @@ r8bench <- function(expr, ..., gc = FALSE) {
   .r8_watch[["collecting"]] <- TRUE
   .r8_watch[["plans"]] <- list()
   .r8_watch[["ends"]] <- numeric()
-  # The binding's collector, which the calls of `r8join()`, `r8unpivot()`,
-  # and `r8pivot()` reach.
+  # The binding's collector, which the calls of `r8set()`, `r8join()`,
+  # `r8unpivot()`, and `r8pivot()` reach.
   r8_bench_take()
   r8_bench_collect(TRUE)
   sampler <- NULL
@@ -181,7 +181,9 @@ bench_plans <- function(plans, ends, native) {
   }
   joined <- c(
     plans,
-    lapply(native, function(p) plan_of(p[["nodes"]], p[["call"]]))
+    lapply(native, function(p) {
+      plan_of(p[["nodes"]], p[["call"]], p[["functions"]])
+    })
   )
   joined[order(c(ends, vapply(native, `[[`, 0, "end")))]
 } # /R8::bench_plans
@@ -213,8 +215,10 @@ bench_threads <- function(plans) {
 #'
 #' @param plans List of `r8_plan`.
 #'
-#' @return `NULL` without a plan, or a list of `engine` and of `calls_rust` and
-#'   `calls_r`, the calls of typed functions by the language of their bodies.
+#' @return `NULL` without a plan, or a list of `engine`, the union of the
+#'   plans' engines, `NULL` where every plan is of a call that failed before its
+#'   expressions compiled, which has none; and of `calls_rust` and `calls_r`,
+#'   the calls of typed functions by the language of their bodies.
 #'
 #' @keywords internal
 #' @noRd
@@ -222,7 +226,7 @@ bench_where <- function(plans) {
   if (length(plans) == 0L) {
     return(NULL)
   }
-  engines <- vapply(plans, `[[`, "", "engine")
+  engines <- as.character(unlist(lapply(plans, `[[`, "engine")))
   langs <- unique(unlist(strsplit(engines, "+", fixed = TRUE)))
   stages <- do.call(rbind, lapply(plans, as.data.frame))
   calls <- stages[stages[["stage"]] == "call", , drop = FALSE]
@@ -230,7 +234,11 @@ bench_where <- function(plans) {
     as.integer(sum(calls[["calls"]][calls[["language"]] == lang], na.rm = TRUE))
   }
   list(
-    engine = if (length(langs) == 2L) "rust+r" else langs,
+    engine = if (length(langs) == 2L) {
+      "rust+r"
+    } else if (length(langs) == 1L) {
+      langs
+    },
     calls_rust = count("rust"),
     calls_r = count("r")
   )

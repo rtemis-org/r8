@@ -7,14 +7,30 @@
 //! Each step computes IEEE 754 operations alone, and marks whether one of its
 //! values is infinite or `NaN` ([`mark`]). A block whose values are finite
 //! holds the cells of the evaluation by blocks ([`Eval::numbers_into`]): both
-//! compute the same operations, and that evaluation changes only a `NaN`. A
-//! block with a `NaN` in its result settles each one ([`Kernel::settle`]):
-//! every operation of a kernel gives `NaN` from a `NaN` operand, so the
+//! compute the same operations, and that evaluation changes only a `NaN`.
+//!
+//! Every operation of a kernel gives `NaN` from a `NaN` operand, so the
 //! result is `NaN` where a column of the expression is missing in its row,
 //! and [`nan_of`](super::rows::nan_of), applied at each step, makes that cell
-//! missing and each other `NaN` the `NaN` of [`f64::NAN`]'s bits. A quotient
-//! whose divisor is zero, an error of its row, marks its value, and a block
-//! with one goes to the evaluation by blocks, which reports the error.
+//! missing and each other `NaN` the `NaN` of [`f64::NAN`]'s bits. A `NaN` of
+//! the result with the payload of R's missing double ([`is_na_real`]) comes
+//! from a missing cell of its row: an arithmetic operation gives the payload
+//! of an operand's `NaN` or the preferred `NaN`, whose payload is zero, and a
+//! negation and an absolute value change the sign bit alone (the section "NaN
+//! bit patterns" of the documentation of `f64`). A block whose values other
+//! than numbers are all such a `NaN` writes R's missing double for each
+//! ([`Marks::other`]); another block settles each `NaN` by the columns of
+//! the expression ([`Kernel::settle`]). On a target whose arithmetic may give
+//! another payload, such as WebAssembly, every block with a `NaN` settles by
+//! the columns ([`PAYLOADS`]).
+//!
+//! The last step of a block after one with a value other than a number
+//! writes R's missing double for each `NaN` as it computes the values
+//! ([`two_with`]); the last step of a block after one of numbers writes the
+//! values alone, and a block with a value other than a number then passes
+//! over its result once more ([`checked`]). A quotient whose divisor is zero,
+//! an error of its row, marks its value, and a block with one goes to the
+//! evaluation by blocks, which reports the error.
 //! spec: R8/raven#summaries
 
 use super::calc::NonFinite;
@@ -81,8 +97,27 @@ pub(super) struct Kernel<'a> {
     regs: usize,
 }
 
-/// The buffers of one evaluation, each of a block of rows.
-pub(super) struct Scratch(Vec<Vec<f64>>);
+/// The buffers of one evaluation, each of a block of rows, and whether the
+/// last block written held a value other than a number.
+pub(super) struct Scratch {
+    regs: Vec<Vec<f64>>,
+    checked: bool,
+}
+
+/// Whether the payload of a `NaN` of the result tells a missing cell of its
+/// row: on the targets whose arithmetic gives no payload beyond the preferred
+/// `NaN`'s and an operand's (the table "Target-specific extra NaN values" of
+/// the documentation of `f64`).
+const PAYLOADS: bool = cfg!(any(
+    target_arch = "aarch64",
+    target_arch = "arm",
+    target_arch = "loongarch64",
+    target_arch = "powerpc64",
+    target_arch = "riscv64",
+    target_arch = "s390x",
+    target_arch = "x86",
+    target_arch = "x86_64",
+));
 
 impl<'a> Kernel<'a> {
     /// The kernel of `e`, an operation whose leaves are finite number literals
@@ -123,7 +158,10 @@ impl<'a> Kernel<'a> {
 
     /// The buffers of an evaluation of blocks of up to `block` rows.
     pub(super) fn scratch(&self, block: usize) -> Scratch {
-        Scratch((0..self.regs).map(|_| vec![0.0; block]).collect())
+        Scratch {
+            regs: (0..self.regs).map(|_| vec![0.0; block]).collect(),
+            checked: false,
+        }
     }
 
     /// Writes the cells of the rows `lo..lo + out.len()` into `out`, those of
@@ -137,8 +175,9 @@ impl<'a> Kernel<'a> {
         scratch: &mut Scratch,
     ) -> Option<NonFinite> {
         let n = out.len();
-        let regs = &mut scratch.0;
-        let mut marks = 0;
+        let checked = PAYLOADS && scratch.checked;
+        let regs = &mut scratch.regs;
+        let mut marks = Marks::default();
         for step in &self.steps {
             let dst = match step {
                 Step::Two(_, _, _, d) | Step::One(_, _, d) | Step::Integers(_, d) => *d,
@@ -153,15 +192,16 @@ impl<'a> Kernel<'a> {
                 Dst::Reg(_) => &mut held[..n],
                 Dst::Out => &mut *out,
             };
+            let check = checked && dst == Dst::Out;
             marks = match *step {
                 Step::Two(op, a, b, _) => {
                     let (a, b) = (
                         self.input(regs, a, dst, lo, n),
                         self.input(regs, b, dst, lo, n),
                     );
-                    two(op, target, a, b)
+                    two(op, target, a, b, check)
                 }
-                Step::One(op, a, _) => one(op, target, self.input(regs, a, dst, lo, n)),
+                Step::One(op, a, _) => one(op, target, self.input(regs, a, dst, lo, n), check),
                 Step::Integers(i, _) => integers(target, &self.integers[i][lo..lo + n]),
             };
             if let Dst::Reg(r) = dst {
@@ -169,7 +209,7 @@ impl<'a> Kernel<'a> {
             }
             // The operands of a quotient stay in their buffers.
             if let Step::Two(Two::Div, a, b, _) = *step
-                && !is_finite(marks)
+                && !is_finite(marks.all)
                 && divides_by_zero(
                     self.input(regs, a, dst, lo, n),
                     self.input(regs, b, dst, lo, n),
@@ -178,7 +218,16 @@ impl<'a> Kernel<'a> {
                 return None;
             }
         }
-        if is_finite(marks) {
+        scratch.checked = !is_finite(marks.all);
+        if !scratch.checked {
+            return Some(NonFinite::default());
+        }
+        let other = match (PAYLOADS, checked) {
+            (false, _) => SIGN,
+            (true, true) => marks.other,
+            (true, false) => self::checked(out),
+        };
+        if is_finite(other) {
             return Some(NonFinite::default());
         }
         self.settle(lo, out);
@@ -198,7 +247,8 @@ impl<'a> Kernel<'a> {
 
     /// Settles each `NaN` of `out`, the result of the rows from `lo`: R's
     /// missing double where a column of the expression is missing in its row,
-    /// and the `NaN` of [`f64::NAN`]'s bits elsewhere.
+    /// and the `NaN` of [`f64::NAN`]'s bits elsewhere. A `NaN` of `out` may
+    /// already be R's missing double.
     fn settle(&self, lo: usize, out: &mut [f64]) {
         let hi = lo + out.len();
         let mut first = true;
@@ -347,32 +397,72 @@ fn is_finite(marks: u64) -> bool {
     marks & SIGN == 0
 }
 
-fn two(op: Two, out: &mut [f64], a: In<'_>, b: In<'_>) -> u64 {
-    match op {
-        Two::Add => two_with(out, a, b, |x, y| x + y),
-        Two::Sub => two_with(out, a, b, |x, y| x - y),
-        Two::Mul => two_with(out, a, b, |x, y| x * y),
-        Two::Div => two_with(out, a, b, |x, y| x / y),
+/// The marks of the values of a step.
+#[derive(Clone, Copy, Default)]
+struct Marks {
+    /// The OR of the marks of the values.
+    all: u64,
+    /// The OR of the marks of the values other than a `NaN` with the payload
+    /// of R's missing double, in a step that checks its values; 0 in another
+    /// step.
+    other: u64,
+}
+
+fn two(op: Two, out: &mut [f64], a: In<'_>, b: In<'_>, check: bool) -> Marks {
+    match (op, check) {
+        (Two::Add, false) => two_with::<false>(out, a, b, |x, y| x + y),
+        (Two::Sub, false) => two_with::<false>(out, a, b, |x, y| x - y),
+        (Two::Mul, false) => two_with::<false>(out, a, b, |x, y| x * y),
+        (Two::Div, false) => two_with::<false>(out, a, b, |x, y| x / y),
+        (Two::Add, true) => two_with::<true>(out, a, b, |x, y| x + y),
+        (Two::Sub, true) => two_with::<true>(out, a, b, |x, y| x - y),
+        (Two::Mul, true) => two_with::<true>(out, a, b, |x, y| x * y),
+        (Two::Div, true) => two_with::<true>(out, a, b, |x, y| x / y),
     }
 }
 
-fn one(op: One, out: &mut [f64], a: In<'_>) -> u64 {
-    match op {
-        One::Neg => two_with(out, a, In::One(0.0), |x, _| -x),
-        One::Abs => two_with(out, a, In::One(0.0), |x, _| x.abs()),
-        One::Square => two_with(out, a, In::One(0.0), |x, _| x * x),
+fn one(op: One, out: &mut [f64], a: In<'_>, check: bool) -> Marks {
+    let b = In::One(0.0);
+    match (op, check) {
+        (One::Neg, false) => two_with::<false>(out, a, b, |x, _| -x),
+        (One::Abs, false) => two_with::<false>(out, a, b, |x, _| x.abs()),
+        (One::Square, false) => two_with::<false>(out, a, b, |x, _| x * x),
+        (One::Neg, true) => two_with::<true>(out, a, b, |x, _| -x),
+        (One::Abs, true) => two_with::<true>(out, a, b, |x, _| x.abs()),
+        (One::Square, true) => two_with::<true>(out, a, b, |x, _| x * x),
     }
 }
 
-/// `f` of the inputs into `out`, with the OR of the marks of the values.
+/// Writes R's missing double for each `NaN` of `out`, the result of a block,
+/// with the OR of the marks of its values other than a `NaN` with the payload
+/// of R's missing double ([`Marks::other`]).
+fn checked(out: &mut [f64]) -> u64 {
+    two_with::<true>(out, In::Same, In::One(0.0), |x, _| x).other
+}
+
+/// `f` of the inputs into `out`, with the marks of the values. `CHECK` writes
+/// R's missing double for each `NaN`, and marks the values other than a `NaN`
+/// with the payload of R's missing double.
 #[inline(always)]
-fn two_with(out: &mut [f64], a: In<'_>, b: In<'_>, f: impl Fn(f64, f64) -> f64) -> u64 {
+fn two_with<const CHECK: bool>(
+    out: &mut [f64],
+    a: In<'_>,
+    b: In<'_>,
+    f: impl Fn(f64, f64) -> f64,
+) -> Marks {
     let n = out.len();
     let mut marks = 0u64;
+    let mut other = 0u64;
     let mut each = |o: &mut f64, x: f64, y: f64| {
         let v = f(x, y);
-        *o = v;
-        marks |= mark(v);
+        let m = mark(v);
+        marks |= m;
+        if CHECK {
+            other |= m & u64::from(is_na_real(v)).wrapping_sub(1);
+            *o = if v.is_nan() { NA_NUMBER } else { v };
+        } else {
+            *o = v;
+        }
     };
     match (a, b) {
         (In::Many(a), In::Many(b)) => {
@@ -422,12 +512,12 @@ fn two_with(out: &mut [f64], a: In<'_>, b: In<'_>, f: impl Fn(f64, f64) -> f64) 
         // The compiler gives each operand of a step its own buffer.
         (In::Same, In::Same) => unreachable!("two operands of one buffer"),
     }
-    marks
+    Marks { all: marks, other }
 }
 
 /// The integers `a` as doubles, R's missing double where one is missing, with
-/// the OR of the marks of the values.
-fn integers(out: &mut [f64], a: &[i32]) -> u64 {
+/// the marks of the values, each a number or R's missing double.
+fn integers(out: &mut [f64], a: &[i32]) -> Marks {
     let mut marks = 0u64;
     let n = out.len();
     for (o, &x) in out.iter_mut().zip(&a[..n]) {
@@ -438,7 +528,10 @@ fn integers(out: &mut [f64], a: &[i32]) -> u64 {
         };
         marks |= mark(*o);
     }
-    marks
+    Marks {
+        all: marks,
+        other: 0,
+    }
 }
 
 /// Whether a row of the quotient of `a` by `b` divides a value that is not

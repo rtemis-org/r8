@@ -357,15 +357,7 @@ r8pivot <- function(
   # The columns whose cells identify a cell of the wide form, for the message
   # of a failed aggregate.
   keys <- c(by, names_from)
-  res <- if (is.null(called[["functions"]])) {
-    r8_table_pivot(x, call, NULL, NULL)
-  } else {
-    calc_with_sites(
-      r8_table_pivot(x, call, called[["functions"]], called[["caller"]]),
-      x,
-      keys
-    )
-  }
+  res <- r8_table_pivot(x, call, called[["functions"]], called[["caller"]])
   calc_refused(res, x, keys)
   res <- table_result(res, x)
   .Call(.r8_c_inform, verbosity)

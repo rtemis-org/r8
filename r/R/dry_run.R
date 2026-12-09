@@ -254,64 +254,6 @@ dry_run_summary <- function(x, aggregates, by, map = FALSE) {
 } # /R8::dry_run_summary
 
 
-# %% dry_run_set ----
-#' Stop a call of r8set() with what it would give
-#'
-#' @param x A value of a table.
-#' @param values List: The entries of `r8set()`.
-#' @param computed Logical: Whether each entry is a `calc()` value.
-#' @param by Character: The key columns.
-#'
-#' @return No return.
-#'
-#' @keywords internal
-#' @noRd
-dry_run_set <- function(x, values, computed, by) {
-  about <- r8_table_columns(x)
-  tags <- names(values) %||% rep("", length(values))
-  keys <- as.list(tags)
-  types <- as.list(rep(NA_character_, length(values)))
-  selections <- NULL
-  if (any(computed)) {
-    kinds <- dry_run_types(x, values[computed], by, FALSE)
-    selections <- kinds[["selections"]]
-    if (!is.null(selections)) {
-      # The entries of the selections count among every entry of the call.
-      selections[["entry"]] <- which(computed)[selections[["entry"]]]
-    }
-    at <- which(computed)
-    for (j in seq_along(at)) {
-      own <- kinds[["entry"]] == j
-      keys[[at[[j]]]] <- kinds[["names"]][own]
-      types[[at[[j]]]] <- kinds[["type"]][own]
-    }
-  }
-  if (any(!computed)) {
-    types[!computed] <- as.list(r8_column_types(unname(values[!computed])))
-  }
-  keys <- unlist(keys, use.names = FALSE)
-  types <- unlist(types, use.names = FALSE)
-  # A declared column keeps its type, against which its values are checked.
-  at <- match(keys, about[["name"]])
-  declared <- !is.na(at) & about[["declared"]][at]
-  types[declared] <- about[["type"]][at[declared]]
-  held <- about[["name"]] %in% keys
-  type <- about[["type"]]
-  type[held] <- types[match(about[["name"]][held], keys)]
-  new <- is.na(at)
-  dry_run_stop(
-    dry_run_columns(
-      c(about[["name"]], keys[new]),
-      from = c(about[["name"]], rep(NA_character_, sum(new))),
-      type = c(type, types[new]),
-      replaced = c(held, rep(TRUE, sum(new)))
-    ),
-    nrow(x),
-    selections
-  )
-} # /R8::dry_run_set
-
-
 # %% declare_changes ----
 #' Declare R8's type of the changes of a call
 #'
@@ -498,8 +440,11 @@ declare_changes <- function() {
 #' [r8summarize()], the columns and their types come from the expressions, compiled
 #' against the types of the table's columns; the rows of a summary by keys need
 #' its keys' cells, and are `NULL`. For [r8filter()], the columns are those of the
-#' table, and the rows after are `NULL`. A vector that `r8set()` takes is checked
-#' when the call runs.
+#' table, and the rule is evaluated over the rows, which are not gathered: the rows
+#' after are those where it is true. The dry run of `r8set()` checks each
+#' vector that the call takes as the call checks it, against the table's rows, the
+#' type of a declared column, and the rules that read it, those that read a
+#' computed column left to the call, and writes no message.
 #'
 #' For [r8join()], the dry run reads and matches the keys, and runs every check of
 #' the call, those of `relationship`, of `must_match`, and of the size of the

@@ -245,6 +245,20 @@ build_text <- if (identical(build$uncommitted_build_paths, 0L)) {
 } else {
   paste(build$uncommitted_build_paths, "paths under r/ and rust/ with uncommitted changes")
 }
+# The floors of R's collection triggers in the processes of the time pass, and
+# the time of R's collections within the timed calls of the run.
+floors <- meta$collection_floors
+collected <- d[d$metric == "collection", ]
+collection_text <- if (is.null(floors)) {
+  "The processes run with R's defaults of its collection triggers, and a collection of R's heap may fall within a timed call."
+} else {
+  paste0(
+    "The processes of the time pass run with floors of R's collection triggers, ", tick, "R_VSIZE=", floors$vsize, tick, " and ", tick, "R_NSIZE=", floors$nsize, tick,
+    ", which R keeps its triggers at or above, so that the allocations of an operation start no collection of R's heap within the timed calls; the ", tick, "gc()", tick,
+    " before each run collects the garbage of the runs before it. Without the floors, whether a collection falls within a call depends on the trigger that the calls before it leave, and so on the order of the rotation. The benchmark records each run's time in R's collections within its timed calls (", tick, "gc.time()", tick, ", at its resolution of 1 ms): ",
+    format(round(sum(collected$value * collected$calls, na.rm = TRUE) * 1e3), big.mark = ","), " ms in all the timed calls of this run. The process of the memory pass runs with R's defaults."
+  )
+}
 small <- d[d$kind == "table" & d$rows < 1e3, ]
 has_small <- nrow(small) > 0L
 small_widths <- sort(unique(small$columns))
@@ -483,6 +497,7 @@ code_tabs(names(Filter(function(x) x$family %in% c("filter", "sort", "bind", "co
 
 - **Time.** Each configuration of the data runs in a fresh `Rscript --vanilla` that loads the installed release build of R8. Each operation runs once per system untimed, then in `r meta$arguments$rounds %||% 10` rounds, one run per system per round, the order of the systems rotating each round, so that a change in the machine's state during the run reaches every system alike. A run calls `gc()`, outside the time, then the operation as many times as took 20 ms in the untimed run (from 1 to 1,000), or 10,000 times for R8 on a table of 10 rows, timed by `bench::hires_time()`; its time is per call. The figure is the median of the rounds.
 - **Peak memory.** A second process of the same configuration runs each operation `r meta$arguments$memory_rounds %||% 3` times per system, inside `r8bench()` between `gc(reset = TRUE)` and `gc()`: the peak is the most resident memory of the process beyond its resident memory at the run's start, read every 10 ms by a thread of R8 that calls no function of R, and the figure is the median. The process runs with `MallocLargeCache=0`, so that macOS returns a large block to the system as it is freed, and a run's start excludes the blocks of earlier runs. A peak can read below 0, by a page of memory (16 KiB on this machine), in a run that holds no memory beyond the table: the resident memory at each read lies below its value at the start, as when the process returns a page to the system during the run. The benchmark also records the most memory of R's heap beyond its use at the start (`r_heap_peak`, in [All measurements](#all-measurements)), which excludes memory allocated outside R's heap, in Rust or in C.
+- **Collections.** `r collection_text`
 - **Threads.** In the processes of one thread, R8 (`options(r8.n_threads = 1L)`), data.table (`setDTthreads(1L)`), and DuckDB (`SET threads TO 1`) run on one thread; in those of the default threads, R8 runs on `r meta$threads$r8_default` threads (half the logical cores), data.table on `r meta$threads$data_table_default`, and DuckDB on its default. Base R, collapse (whose default `nthreads` is 1), and dplyr run in the processes of one thread alone.
 - **String writes.** R8 writes each string of a new character vector through R's `SET_STRING_ELT()`, its default. In the runs labeled "direct string writes", the option `r8.string_writes` is `"direct"` (R8's setting `string_writes`), and R8 stores the strings of its input columns into the arrays of its new character vectors, without `SET_STRING_ELT()`. Those runs take place on the configurations whose data hold texts (the tables, the joins by keys of texts, and the long forms, whose column `site` is a text), in the same process as the other systems' runs and in the same rotation, so that every run meets the same heap.
 
@@ -712,15 +727,15 @@ if (has_joins) {
     match50 = "half of the rows of x match",
     match0 = "no row of x matches",
     sorted = "every row matches, x sorted by its key",
-    repeat10 = "each key of y 10 times",
-    skew = "keys of y repeated with a skew",
+    repeat10 = "10 rows of y per key",
+    skew = "rows of y per key in proportion to 1 / key",
     ylarge = "y of 10 times the rows of x",
     text = "keys of texts"
   )
   join_of <- names(variants)[vapply(names(variants), function(n) any(of_variant(joins, n) & joins$rows == JR), NA)]
   cat("## Joins\n\n")
   cat(
-    "A join of a table `x` of ", rows_text(JR), " rows (visits: a key `k`, a double, and an integer) to a table `y` (patients: the key, a double, and an integer) by `k`, of `bench/tables/joins.R`. `y` holds a tenth of the rows of `x`, each key once, unless the shape of the keys says otherwise: each key repeated 10 times, or with a skew, so that the result has 10 times the rows of `x`; or `y` of 10 times the rows of `x`. The keys of `x` are drawn at random from those of `y`. R8, collapse, and dplyr check the relationship of the call (`relationship = \"many_to_one\"`, or `\"many_to_many\"` where the keys of `y` repeat); base R, data.table, and DuckDB check none. Base R's `merge()` runs where the result has fewer than 10^7^ rows. @fig-join-left and @fig-join-inner give the median times, and @fig-join-memory the peak memory of the left join.\n\n",
+    "A join of a table `x` of ", rows_text(JR), " rows (visits: a key `k`, a double, and an integer) to a table `y` (patients: the key, a double, and an integer) by `k`, of `bench/tables/joins.R`. `y` holds a tenth of the rows of `x`, each key once, unless the shape of the keys says otherwise. With 10 rows of `y` per key, `y` holds a tenth as many keys as rows, each in 10 rows. With the rows of `y` per key in proportion to 1 / key, the keys of `y` are the integers from 1 to a tenth of its rows, each row's key drawn with a probability in proportion to 1 / key, so that the rows of a key range from about a tenth of the rows of `y` for the first key to about one for the last. In both, each row of `x` matches 10 rows of `y` on average, and the result has 10 times the rows of `x`. With `y` of 10 times the rows of `x`, each key is in one row of `y`. The keys of `x` are drawn at random from those of `y`. R8, collapse, and dplyr check the relationship of the call (`relationship = \"many_to_one\"`, or `\"many_to_many\"` where the keys of `y` repeat); base R, data.table, and DuckDB check none. Base R's `merge()` runs where the result has fewer than 10^7^ rows. @fig-join-left and @fig-join-inner give the median times, and @fig-join-memory the peak memory of the left join.\n\n",
     sep = ""
   )
 }
@@ -730,7 +745,7 @@ if (has_joins) {
 #| echo: false
 #| eval: !expr has_joins
 #| label: fig-join-left
-#| fig-cap: !expr paste0("A left join, by the shape of the keys and system. Median times; lower is less time.", within_text)
+#| fig-cap: !expr paste0("A left join, by the shape of the keys and system; R8's direct string writes where the keys are texts, the only shape whose tables hold texts. Median times; lower is less time.", within_text)
 join_configs <- lapply(stats::setNames(shapes, unname(shape_text[shapes])), function(k) list(kind = "join", rows = JR, columns = 0L, key = k))
 config_panels("join_left", join_configs, of = join_of, within = within)
 ```
@@ -739,7 +754,7 @@ config_panels("join_left", join_configs, of = join_of, within = within)
 #| echo: false
 #| eval: !expr has_joins
 #| label: fig-join-inner
-#| fig-cap: !expr paste0("An inner join, by the shape of the keys and system. Median times; lower is less time.", within_text)
+#| fig-cap: !expr paste0("An inner join, by the shape of the keys and system; R8's direct string writes where the keys are texts, the only shape whose tables hold texts. Median times; lower is less time.", within_text)
 config_panels("join_inner", join_configs, of = join_of, within = within)
 ```
 
@@ -971,7 +986,7 @@ grouped(vapply(ops, label_of, ""), c(L[["r8"]], "base R", L[["dt"]]), function(n
 - The times of a configuration are medians of `r meta$arguments$rounds %||% 10` rounds in one process, and a process's medians differ from another's: in comparisons of one build against itself at 10^6^ rows, single pairs of processes gave ratios from 0.94 to 1.08 for a gather of rows in random order and from 0.62 to 1.67 for a sort by a key of texts, while the medians of 10 processes of each lay within 4.3% of each other for every operation of a millisecond or more. A difference of a few percent between two systems in one configuration is within that variation. The comparison of builds (`just bench-tables-compare`) alternates processes of the two builds.
 - The resident memory is read every 10 ms; a peak shorter than that, as in an operation that takes less than 10 ms, can fall between two reads.
 - The resident memory shows a block of 2 MB or more as it is allocated, and not a block of 0.5 MB, which the process serves from memory it holds: in a process with `MallocLargeCache=0`, 20 vectors of 0.5 MB read as 0.1 MiB, and 20 of 2 MB as 40 MiB. A result whose columns hold less than about 1 MB each reads below its size: R8's filter of 1% of `r rows_text(R)` rows reads `r mib(m("filter_rule_01", "R8", metric = "rss_peak"))`, and its peak of R's heap is `r mib(m("filter_rule_01", "R8", metric = "r_heap_peak"))`. The peaks of a table of 10^4^ rows are of that kind; R's heap peak, in [All measurements](#all-measurements), counts every allocation in R's heap.
-- A run of several calls keeps each result until the next call replaces it, and a loop whose results hold megabytes can trigger a collection of R's heap inside the timed calls: in a comparison of one build against itself at 10^6^ rows, a filter that keeps 99% of 2 columns took 5 ms a call in runs of 4 calls and 10 ms in runs of 5. `r n_loops` of the run's `r n_large` figures on tables of 10^5^ rows or more come from runs of 2 or more calls of 100 µs or more.
+- A run of several calls keeps each result until the next call replaces it`r if (is.null(floors)) ", and a loop whose results hold megabytes can trigger a collection of R's heap inside the timed calls: in a comparison of one build against itself at 10^6^ rows, a filter that keeps 99% of 2 columns took 5 ms a call in runs of 4 calls and 10 ms in runs of 5" else ""`. `r n_loops` of the run's `r n_large` figures on tables of 10^5^ rows or more come from runs of 2 or more calls of 100 µs or more.
 - Base R's `[` of a data frame gives row names of the rows kept, which R8 and data.table do not build.
 - data.table changes its table in place with `:=` and `setnames()`, where R8 and base R give a new table that shares the columns.
 

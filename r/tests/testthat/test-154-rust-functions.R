@@ -291,6 +291,19 @@ test_that("an expression of calc() calls a body in Rust through its entry, as a 
       "big <- as.integer(ceiling((heap + 100) * 2^20 / 8))",
       "e <- tryCatch(r8summarize(x2, list(m = calc(filled(v, n = val(big)))), by = 'g'), error = identity)",
       "say('jump', class(e)[1], class(e$parent)[1], grepl('`m` calls `pkgr::filled()` in the group g = \"a\", which failed. [calc_call_failed]\\n  Cause:      vector memory limit', conditionMessage(e), fixed = TRUE))",
+      # The same error through r8set() and through a pivot's aggregate, whose
+      # group is named by the id columns and the names column.
+      "e <- tryCatch(r8set(x2, list(m = calc(filled(v, n = val(big)))), by = 'g'), error = identity)",
+      "say('jump-set', class(e)[1], class(e$parent)[1], grepl('`m` calls `pkgr::filled()` in the group g = \"a\", which failed. [calc_call_failed]', conditionMessage(e), fixed = TRUE))",
+      "w <- Raven(id = c(1L, 1L, 2L), k = c('p', 'q', 'p'), v = c(1, 2, 3))",
+      "e <- tryCatch(r8pivot(w, 'k', aggregates = list(m = calc(filled(v, n = val(big)))), by = 'id'), error = identity)",
+      "say('jump-pivot', class(e)[1], class(e$parent)[1], grepl('pkgr::filled()', conditionMessage(e), fixed = TRUE))",
+      # A direct call is no site: its error is R's own. After the errors of
+      # the sites, R's handlers are those of the session.
+      "e <- tryCatch(filled(1, n = big), error = identity)",
+      "say('jump-direct', class(e)[1])",
+      "e <- tryCatch(stop('plain'), error = identity)",
+      "say('plain', class(e)[1], is.null(e$parent))",
       "invisible(mem.maxVSize(Inf))",
       "say('after', identical(r8summarize(x2, list(m = calc(filled(v, n = 10L))), by = 'g')$m, c(1, 2, 1)))",
       # Without its package's registration, the call is the closure's.
@@ -322,6 +335,10 @@ test_that("an expression of calc() calls a body in Rust through its entry, as a 
     "panic r8_error_panic ",
     "unwound r8_error_calc_call_failed TRUE ",
     "jump r8_error_calc_call_failed simpleError TRUE ",
+    "jump-set r8_error_calc_call_failed simpleError TRUE ",
+    "jump-pivot r8_error_calc_call_failed simpleError TRUE ",
+    "jump-direct simpleError ",
+    "plain simpleError TRUE ",
     "after TRUE ",
     "unloaded r8_error_calc_call_failed r8_error_rust_body_unregistered "
   )) {

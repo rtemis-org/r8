@@ -122,6 +122,29 @@ test_that("each table function of the expression leaves its plan", {
   expect_match(format(plain), "\\)(, memory peak [^,]+)?$")
 })
 
+test_that("the plan of r8set() names the typed functions that it calls", {
+  # r8set() records its plan in the binding's collector, with the identity of
+  # each typed function that its expressions call.
+  b <- ran_in_r(r8bench(r8set(m, calcs(s = spread(auc)), by = "combo")))
+  functions <- b$plans[[1L]]$nodes[[1L]]$meta$functions
+  expect_match(vapply(functions, `[[`, "", "name"), "::spread$")
+  # The body's identity: its package's version, or the hash of its body.
+  expect_true(
+    !is.null(functions[[1L]]$version) || !is.null(functions[[1L]]$body_hash)
+  )
+  expect_identical(b$where$calls_r, 20L)
+})
+
+test_that("a call that fails before its expressions compile leaves a plan without an engine", {
+  b <- r8bench(try(r8set(m, calcs(z = nope + 1)), silent = TRUE))
+  expect_length(b$plans, 1L)
+  stages <- as.data.frame(b$plans[[1L]])
+  expect_identical(stages$stage, c("check", "compile"))
+  expect_identical(stages$status, c("completed", "failed"))
+  expect_null(b$plans[[1L]]$engine)
+  expect_null(b$where$engine)
+})
+
 test_that("a map over the items of a list leaves its plan", {
   plus <- declared(new_function(
     "plus",

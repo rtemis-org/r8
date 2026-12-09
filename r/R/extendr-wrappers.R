@@ -91,7 +91,8 @@ r8_bench_mark <- function(enter) .Call(wrap__r8_bench_mark, enter)
 #' records open, which end `failed`; the collector holds none after.
 #'
 #' @return List: For each call, a list of `end`, seconds on the clock,
-#'   `call`, and `nodes`, its plan's nodes.
+#'   `call`, `nodes`, its plan's nodes, and `functions`, the typed functions
+#'   that it calls, by qualified name, or `NULL`.
 #' @keywords internal
 #' @noRd
 r8_bench_take <- function() .Call(wrap__r8_bench_take)
@@ -1468,15 +1469,6 @@ r8_format_size <- function(bytes) .Call(wrap__r8_format_size, bytes)
 #' @noRd
 r8_native_symbols <- function() .Call(wrap__r8_native_symbols)
 
-#' The form of each entry of the list `values` that `r8set()` takes: 0 for a
-#' vector, 1 for a `calc()` value, and 2 for `NULL`.
-#'
-#' @param values List: The entries.
-#' @return Integer: The forms.
-#' @keywords internal
-#' @noRd
-r8_value_forms <- function(values) .Call(wrap__r8_value_forms, values)
-
 #' The type of each column that the entries of a call compute over the table
 #' value `x`, every row or, where `summary`, each group of rows, as
 #' `r8columns()` writes the type of an extra column, and its unit; the entries
@@ -1729,24 +1721,6 @@ r8_table_to_raven <- function(x) .Call(wrap__r8_table_to_raven, x)
 #' @keywords internal
 #' @noRd
 r8_table_copy <- function(x) .Call(wrap__r8_table_copy, x)
-
-#' The table value `x` with the columns `keys` set to `columns`, a list, each new
-#' or replaced, or the problems of it. A new or replaced column takes the type
-#' that `types` gives it, or else the type of its vector, and has no facts.
-#'
-#' @param x A value of a table.
-#' @param keys Character: The columns.
-#' @param columns List: The vectors.
-#' @param finite Logical or `NULL`: By column, whether the vector is known to
-#'   hold only finite numbers and missing cells, as `r8_table_calc()` reports
-#'   for a column that it computed; such a column is not scanned against a
-#'   double type without bounds.
-#' @param types List or `NULL`: By column, `NULL` or the column type of its
-#'   `calc(type = )`, against which the column is checked and which it stores.
-#' @return The value, or the problems.
-#' @keywords internal
-#' @noRd
-r8_table_set <- function(x, keys, columns, finite, types) .Call(wrap__r8_table_set, x, keys, columns, finite, types)
 
 #' The table value `x` with the facts `facts` of its extra columns.
 #'
@@ -2455,14 +2429,28 @@ r8_text_encode <- function(text, output_type, theme, depth, html_classes, inline
 #' @noRd
 r8_css_text <- function(theme, named) .Call(wrap__r8_css_text, theme, named)
 
-#' The call of a typed function's compiled body that runs.
+#' A call of a typed function's compiled body that runs.
 #'
-#' @return `NULL` outside a call, or a list of `column`, the name of the
-#'   column that the call computes, `function`, the qualified name, and
-#'   `first_row`, the first row of the group from 1, or `NULL`.
+#' @param site Integer: The place of the call among the calls that run,
+#'   which R8's C code gives the handler of R's errors (`r8_calc_site()`).
+#' @return `NULL` where no call runs at `site`, or a list of `column`, the
+#'   name of the column that the call computes, `function`, the qualified
+#'   name, `first_row`, the first row of the group from 1, or `NULL`, `table`,
+#'   the table, and `by`, the key columns whose cells name the group.
 #' @keywords internal
 #' @noRd
-r8_call_site <- function() .Call(wrap__r8_call_site)
+r8_call_site <- function(site) .Call(wrap__r8_call_site, site)
+
+#' Registers R8's functions through which a body of R8 in Rust calls the
+#' typed functions of an expression: `call`, `call_typed_function()`;
+#' `settle`, `call_failure()`; and `register`, `register_records()`, which
+#' registers the record that a function from another session carries.
+#'
+#' @param callers List: The functions, by these names.
+#' @return `NULL`.
+#' @keywords internal
+#' @noRd
+r8_register_callers <- function(callers) .Call(wrap__r8_register_callers, callers)
 
 #' A shallow duplicate of the value `x`, with its identity: R's `unclass()`
 #' and `attr<-` wrap a list of 64 elements or more in an object of another

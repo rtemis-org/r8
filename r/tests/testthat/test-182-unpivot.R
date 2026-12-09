@@ -388,9 +388,12 @@ test_that("columns takes names, an each(), or a named list, and refuses another 
   refuses(r8unpivot(v, character()), "unpivot_columns_empty")
   refuses(r8unpivot(v, c("dbp_v1", "dbp_v3")), "unpivot_column_unknown")
   refuses(r8unpivot(v, "dbp_v1", "visit"), "call_arguments_unmatched")
-  # A column name written without quotes is refused with the names as strings.
-  e <- refuses(r8unpivot(v, c(dbp_v1, dbp_v2)), "index_reads_column")
-  expect_match(conditionMessage(e), 'c("dbp_v1", "dbp_v2")', fixed = TRUE)
+  # A column name written without quotes is refused with the names as strings;
+  # the hint reads the promise's expression, API from R 4.6.
+  if (getRversion() >= "4.6.0") {
+    e <- refuses(r8unpivot(v, c(dbp_v1, dbp_v2)), "index_reads_column")
+    expect_match(conditionMessage(e), 'c("dbp_v1", "dbp_v2")', fixed = TRUE)
+  }
 })
 
 test_that("an option of the threads outside its type is refused at the call", {
