@@ -1891,8 +1891,8 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
                         match op {
                             Op::Sd => variance(&cells).map_or(NA_NUMBER, f64::sqrt),
                             Op::Variance => variance(&cells).unwrap_or(NA_NUMBER),
-                            Op::Quantile => quantile7(std::mem::take(&mut cells), p),
-                            _ => median(std::mem::take(&mut cells)),
+                            Op::Quantile => quantile7(&mut cells, p),
+                            _ => median(&mut cells),
                         }
                     };
                     if is_na_real(v[k]) {
@@ -2236,10 +2236,11 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
             }
             _ => {
                 for k in 0..g {
-                    if part.count[k] == 0 && states[k] == 0 && !part.nan[k] {
+                    let v = part.extreme(k);
+                    if v.is_none() && states[k] == 0 && !part.nan[k] {
                         states[k] = MISSING;
                     }
-                    values[k] = part.extremes[k];
+                    values[k] = v.unwrap_or(NA_NUMBER);
                 }
             }
         }

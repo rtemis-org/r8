@@ -1320,6 +1320,36 @@ impl CallChecks {
         self.0.forced.len()
     }
 
+    /// The names of the forced parameters, in the order of the declaration.
+    pub(crate) fn forced_names(&self) -> Vec<String> {
+        self.0
+            .forced
+            .iter()
+            .map(|&s| {
+                unsafe { CStr::from_ptr(R_CHAR(PRINTNAME(s))) }
+                    .to_string_lossy()
+                    .into_owned()
+            })
+            .collect()
+    }
+
+    /// Whether the arguments in the first elements of `list`, one for each
+    /// forced parameter, pass their types as they are and the function's
+    /// rules: the check that changes nothing, signals nothing, and allocates
+    /// no R memory, of the calls of a closure that receives checked arguments.
+    pub(crate) fn passes(&self, list: SEXP) -> bool {
+        let sig = &self.0;
+        let at = |i: usize| unsafe { VECTOR_ELT(list, i as isize) };
+        if !sig.slots.iter().all(|s| s.run(at(s.at)) == PASS) {
+            return false;
+        }
+        if sig.rules.is_empty() {
+            return true;
+        }
+        let values: Vec<SEXP> = (0..sig.forced.len()).map(at).collect();
+        sig.rules_hold(&values)
+    }
+
     /// Whether the arguments in the first elements of `list`, one for each
     /// forced parameter, pass their types and the function's rules; each passes
     /// in its stored form, which replaces it in `list`, and the changes that

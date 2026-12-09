@@ -225,7 +225,6 @@ impl PairSum {
     }
 
     /// The numbers added.
-    #[cfg(test)]
     pub fn count(&self) -> u64 {
         self.n
     }

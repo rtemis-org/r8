@@ -568,6 +568,92 @@ test_that("a call in calc() is checked as a direct call", {
   expect_identical(conditionMessage(e$parent), "too many")
 })
 
+test_that("a call whose arguments R8 checks gives the values and errors of a direct call", {
+  op <- options(r8.namespace = "prechecked")
+  on.exit(options(op))
+  x <- vitals()
+  calls <- 0L
+  spread <- new_function(
+    "spread",
+    function(v = arg(type_vec(type_double()))) {
+      calls <<- calls + 1L
+      max(v) - min(v)
+    },
+    return_type = type_double()
+  )
+  expect_true(is.function(attr(spread, "r8_prechecked")))
+  # Each call runs the body once; the groups of ward are ICU, Cardiology,
+  # Oncology, and the missing ward.
+  m <- ran_in_r(r8map(x, calc(spread(each("weight", "height"))), by = "ward"))
+  expect_identical(calls, 8L)
+  expect_identical(m$weight, c(21, 18, 26, 0))
+  expect_identical(m$height, c(0.25, 0.75, 0.25, 0))
+  # The function without the closure that receives checked arguments checks
+  # each call itself, with the same values.
+  plain <- spread
+  attr(plain, "r8_prechecked") <- NULL
+  expect_identical(
+    ran_in_r(r8map(x, calc(plain(each("weight"))), by = "ward"))$weight,
+    m$weight
+  )
+  expect_identical(calls, 12L)
+  # An argument that its type converts goes through the function's own check.
+  expect_identical(
+    converted(ran_in_r(r8map(x, calc(spread(each("age"))), by = "sex")))$age,
+    c(33, 29)
+  )
+  # The result passes the return type, also the value of return(), and is
+  # converted as a direct call's.
+  early <- new_function(
+    "early",
+    function(v = arg(type_vec(type_double()))) {
+      if (length(v) == 1L) {
+        return("one")
+      }
+      mean(v)
+    },
+    return_type = type_double()
+  )
+  e <- expect_error(
+    r8map(x, calc(early(each("weight"))), by = "ward"),
+    class = "r8_error_calc_call_failed"
+  )
+  direct <- tryCatch(early(92), error = identity)
+  expect_identical(class(e$parent), class(direct))
+  group_size <- new_function(
+    "group_size",
+    function(v = arg(type_vec(type_double()))) length(v),
+    return_type = type_double()
+  )
+  n <- converted(ran_in_r(r8map(
+    x,
+    calc(group_size(each("weight"))),
+    by = "ward"
+  )))
+  expect_identical(n$weight, c(3, 2, 2, 1))
+  # The function's rules hold for each call.
+  heavy <- new_function(
+    "heavy",
+    function(v = arg(type_vec(type_double()))) mean(v),
+    rules = list(rule(
+      min(v) > 56,
+      message = "Each weight is above 56.",
+      id = "HEAVY"
+    )),
+    return_type = type_double()
+  )
+  e <- expect_error(
+    r8map(x, calc(heavy(each("weight"))), by = "ward"),
+    class = "r8_error_calc_call_failed"
+  )
+  expect_match(
+    conditionMessage(e),
+    "in the group ward = \"Oncology\"",
+    fixed = TRUE
+  )
+  expect_s3_class(e$parent, "r8_argument_error")
+})
+
 test_that("calc() refuses a call that the declaration of its function does not admit", {
   op <- options(r8.namespace = "calls")
   on.exit(options(op))

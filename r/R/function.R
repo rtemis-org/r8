@@ -335,6 +335,12 @@ function_info <- function(f) {
 #' typed function passes no dispatch cache. A body whose first statement refuses
 #' the entries of `...` (`dots_guard()`) keeps it first, before the check.
 #'
+#' The closure's attribute `r8_prechecked` is the closure that receives checked
+#' arguments, which the map of a table calls after R8 has checked the arguments
+#' of a call (`call_typed_function()`): the same formals and body without the
+#' routine `check`, with each value that the body gives passed through `value`,
+#' whatever its visibility.
+#'
 #' A function whose body is in Rust has the body of the C routine `native`,
 #' which checks the arguments, calls the compiled body, and checks the result,
 #' after the refusal of the entries of `...` where the function has one; the
@@ -384,6 +390,9 @@ make_function <- function(qname, fn, p, ir, rust = FALSE) {
   if (!is.null(guard)) {
     body <- as.call(c(list(as.name("{")), as.list(body)[-c(1L, 2L)]))
   }
+  # The body of the closure that receives checked arguments, whose caller
+  # keeps the value and not its visibility.
+  prechecked <- body
   if (!is.null(ir[["return_type"]])) {
     checked <- result_check(
       fn,
@@ -395,6 +404,8 @@ make_function <- function(qname, fn, p, ir, rust = FALSE) {
       add_return_checks(body, function(e) checked(e, final = FALSE)),
       function(e) checked(e, final = TRUE)
     )
+    value <- function(e) as.call(list(quote(.Call), at(".r8_c_value"), key, e))
+    prechecked <- add_value_check(add_return_checks(prechecked, value), value)
   }
   if (typed) {
     check <- as.call(list(
@@ -408,13 +419,18 @@ make_function <- function(qname, fn, p, ir, rust = FALSE) {
   }
   if (!is.null(guard)) {
     body <- call("{", guard, body)
+    prechecked <- call("{", guard, prechecked)
   }
   out <- as.function(c(p[["formals"]], body), envir = environment(fn))
   structure(
     out,
     class = c("r8_function", "function"),
     r8_function = qname,
-    r8_source = fn
+    r8_source = fn,
+    r8_prechecked = as.function(
+      c(p[["formals"]], prechecked),
+      envir = environment(fn)
+    )
   )
 } # /R8::make_function
 

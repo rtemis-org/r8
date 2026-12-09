@@ -61,7 +61,10 @@ m <- function(scenario, system, threads = "1", metric = "time", kind = "table",
 # the run records (`meta$threads`), and each system of R8 with direct string
 # writes (`string_writes` "direct"): system, threads, and form of string
 # writes. "R8 column-major" is R8's long form with `row_order =
-# "column_major"`.
+# "column_major"`; "R8 R body" and "R8 Rust body" are R8's maps of a typed
+# function whose body is R code and of one whose body is in Rust. The maps of a
+# typed function take the colors of the long form in column-major order, which
+# no figure shows beside them.
 threads_label <- function(n) {
   if (is.null(n) || is.na(n)) "default threads" else if (n == 1) "1 thread" else paste(n, "threads")
 }
@@ -79,12 +82,16 @@ L[["r8c"]] <- "R8 column-major, 1 thread"
 L[["r8cd"]] <- paste0("R8 column-major, ", threads_label(meta$threads$r8_default))
 L[["r8cw"]] <- paste0(L[["r8c"]], ", direct string writes")
 L[["r8cdw"]] <- paste0(L[["r8cd"]], ", direct string writes")
+L[["r8r"]] <- "R8, body in R, 1 thread"
+L[["r8rd"]] <- paste0("R8, body in R, ", threads_label(meta$threads$r8_default))
+L[["r8x"]] <- "R8, body in Rust, 1 thread"
+L[["r8xd"]] <- paste0("R8, body in Rust, ", threads_label(meta$threads$r8_default))
 variants <- stats::setNames(
-  list(c("R8", "1", "api"), c("R8", "default", "api"), c("R8", "1", "direct"), c("R8", "default", "direct"), c("R8 column-major", "1", "api"), c("R8 column-major", "default", "api"), c("R8 column-major", "1", "direct"), c("R8 column-major", "default", "direct"), c("base R", "1", "api"), c("data.table", "1", "api"), c("data.table", "default", "api"), c("collapse", "1", "api"), c("dplyr", "1", "api"), c("tidyr", "1", "api"), c("DuckDB", "1", "api"), c("DuckDB", "default", "api")),
-  c(L[["r8"]], L[["r8d"]], L[["r8w"]], L[["r8dw"]], L[["r8c"]], L[["r8cd"]], L[["r8cw"]], L[["r8cdw"]], "base R", L[["dt"]], L[["dtd"]], "collapse", "dplyr", "tidyr", L[["duck"]], L[["duckd"]])
+  list(c("R8", "1", "api"), c("R8", "default", "api"), c("R8", "1", "direct"), c("R8", "default", "direct"), c("R8 column-major", "1", "api"), c("R8 column-major", "default", "api"), c("R8 column-major", "1", "direct"), c("R8 column-major", "default", "direct"), c("R8 R body", "1", "api"), c("R8 R body", "default", "api"), c("R8 Rust body", "1", "api"), c("R8 Rust body", "default", "api"), c("base R", "1", "api"), c("data.table", "1", "api"), c("data.table", "default", "api"), c("collapse", "1", "api"), c("dplyr", "1", "api"), c("tidyr", "1", "api"), c("DuckDB", "1", "api"), c("DuckDB", "default", "api")),
+  c(L[["r8"]], L[["r8d"]], L[["r8w"]], L[["r8dw"]], L[["r8c"]], L[["r8cd"]], L[["r8cw"]], L[["r8cdw"]], L[["r8r"]], L[["r8rd"]], L[["r8x"]], L[["r8xd"]], "base R", L[["dt"]], L[["dtd"]], "collapse", "dplyr", "tidyr", L[["duck"]], L[["duckd"]])
 )
 colors <- stats::setNames(
-  c(rtemis_colors[["teal"]], rtemis_colors[["green"]], rtemis_colors[["light_blue"]], rtemis_colors[["dark_blue"]], rtemis_colors[["red"]], rtemis_colors[["pink"]], rtemis_colors[["light_mauve"]], rtemis_colors[["dark_magenta"]], rtemis_colors[["blue"]], rtemis_colors[["orange"]], rtemis_colors[["light_orange"]], rtemis_colors[["magenta"]], rtemis_colors[["purple"]], rtemis_colors[["juniper"]], rtemis_colors[["sunset_gold"]], rtemis_colors[["terracotta"]]),
+  c(rtemis_colors[["teal"]], rtemis_colors[["green"]], rtemis_colors[["light_blue"]], rtemis_colors[["dark_blue"]], rtemis_colors[["red"]], rtemis_colors[["pink"]], rtemis_colors[["light_mauve"]], rtemis_colors[["dark_magenta"]], rtemis_colors[["red"]], rtemis_colors[["pink"]], rtemis_colors[["light_mauve"]], rtemis_colors[["dark_magenta"]], rtemis_colors[["blue"]], rtemis_colors[["orange"]], rtemis_colors[["light_orange"]], rtemis_colors[["magenta"]], rtemis_colors[["purple"]], rtemis_colors[["juniper"]], rtemis_colors[["sunset_gold"]], rtemis_colors[["terracotta"]]),
   names(variants)
 )
 # The median of a measurement of the variant `n`.
@@ -272,7 +279,7 @@ big_runs <- d[d$metric == "time" & d$rows >= 1e5, ]
 n_large <- nrow(unique(big_runs[c("kind", "rows", "columns", "missing", "groups", "key", "threads", "scenario", "system")]))
 loops <- big_runs[!is.na(big_runs$calls) & big_runs$calls > 1 & big_runs$value >= 1e-4, ]
 n_loops <- nrow(unique(loops[c("kind", "rows", "columns", "missing", "groups", "key", "threads", "scenario", "system")]))
-has_summaries <- any(d$kind %in% c("summary", "summary_missing", "summary_rows", "tuner"))
+has_summaries <- any(d$kind %in% c("summary", "summary_missing", "summary_rows", "tuner", "map", "sweep"))
 has_grid <- any(d$kind == "summary" & d$key == "integer")
 # The rows of the summaries by each kind of key, and of the summaries with
 # missing cells and of rows, as the run's matrix gives them.
@@ -284,6 +291,59 @@ power_text <- function(n) paste0("10^", round(log10(n)))
 cap[["fig-summary-keys"]] <- paste0("n, mean(x), and sum(y) over ", power_text(key_rows), " rows by a key of 10^3 groups of each kind, and of 10^5 strings, by system. Median times in ms; lower is less time.")
 cap[["fig-summary-rows"]] <- paste0("Over ", power_text(row_rows), " rows by a key of 10^3 groups: summaries of a column with 5% of its cells missing, the size of each row's group written into the row, and a column of arithmetic, by system. Median times; lower is less time.")
 has_tuner <- any(d$kind == "tuner")
+# The rows of the grid of summaries by an integer key, as text.
+grid_rows <- sort(unique(d$rows[d$kind == "summary" & d$key == "integer"]))
+grid_groups <- d$groups[d$kind == "summary" & d$key == "integer"]
+grid_rows_text <- function(f) paste(vapply(grid_rows, f, ""), collapse = " and ")
+cap[["fig-summaries"]] <- paste0("n, mean(x), and sum(y) by an integer key, by the number of groups and system, over ", grid_rows_text(power_text), " rows. Median times in ms; lower is less time.")
+has_maps <- any(d$kind == "map")
+has_sweep <- any(d$kind == "sweep")
+map_rows <- suppressWarnings(max(d$rows[d$kind == "map"]))
+sweep_rows <- sort(unique(d$rows[d$kind == "sweep"]))
+# The panels of a map at each configuration of value columns and groups of
+# the run, and the variants they show.
+map_configs <- function() {
+  mc <- unique(d[d$kind == "map", c("columns", "groups")])
+  mc <- mc[order(mc$columns, mc$groups), ]
+  titles <- paste0(mc$columns, " value columns, ", format(mc$groups, big.mark = ",", scientific = FALSE, trim = TRUE), " groups")
+  stats::setNames(lapply(seq_len(nrow(mc)), function(i) {
+    list(kind = "map", rows = map_rows, columns = mc$columns[[i]], groups = mc$groups[[i]], key = "integer")
+  }), titles)
+}
+map_of <- c(L[["r8"]], L[["r8d"]], L[["r8r"]], L[["r8rd"]], L[["r8x"]], L[["r8xd"]], "base R", L[["dt"]], L[["dtd"]], "collapse", "dplyr", L[["duck"]], L[["duckd"]])
+map_cap <- function(what, systems = "the system") {
+  paste0(what, " over ", power_text(map_rows), " rows, by the value columns, the groups, and ", systems, ". Median times; lower is less time.", within_text)
+}
+cap[["fig-map-mean"]] <- map_cap("The mean of each value column by an integer key")
+cap[["fig-map-median"]] <- map_cap("The median of each value column by an integer key")
+cap[["fig-map-spread"]] <- map_cap("max(x) - min(x) of each value column by an integer key", "the system, R8 in its three forms")
+# A chart of the time per call of the scenario `id` of the sweep against the
+# rows, one line for each variant of the run, on logarithmic axes.
+sweep_chart <- function(id, title) {
+  sw <- d[d$kind == "sweep" & d$scenario == id & d$metric == "time", ]
+  of <- names(variants)[vapply(names(variants), function(n) any(of_variant(sw, n)), NA)]
+  series <- lapply(of, function(n) {
+    v <- vapply(sweep_rows, function(r) mv(id, n, kind = "sweep", rows = r, columns = 0L, groups = 5, key = "integer"), 0)
+    at <- which(!is.na(v))
+    LineSeries(
+      name = n, data = lapply(at, function(i) c(sweep_rows[[i]], v[[i]] * 1e6)),
+      color = colors[[n]], show_symbol = TRUE, symbol_size = 6
+    )
+  })
+  draw(
+    EChartsOption(
+      title = Title(text = title, left = "center"),
+      tooltip = Tooltip(trigger = "axis"),
+      legend = Legend(bottom = 0),
+      grid = Grid(top = 48, bottom = 96, left = 64, right = 24),
+      x_axis = Axis(type = "log", name = "rows", name_location = "middle", name_gap = 28),
+      y_axis = Axis(type = "log", name = paste(us, "per call"), name_location = "middle", name_gap = 48),
+      series = series
+    ),
+    height = 460
+  )
+}
+cap[["fig-sweep"]] <- paste0("By a key of 5 groups, from ", format(min(sweep_rows), big.mark = ",", scientific = FALSE), " to ", format(max(sweep_rows), big.mark = ",", scientific = FALSE), " rows: the median time per call of each system against the rows, on logarithmic axes. Lower is less time.")
 ```
 
 ## Run
@@ -453,7 +513,7 @@ A table of the run has `r paste(vapply(sort(unique(tables$rows)), rows_text, "")
 | Sort by one or three keys, descending | `r8sort(v, keys, descending = keys)` | `d[order(..., decreasing = TRUE, method = "radix"), ]` | `dt[order(-k1, -k2, -k3)]` |
 | Bind 2 or 100 tables whose rows, in order, are the table's | `do.call(rbind, vs)` | `do.call(rbind, ds)` | `rbindlist(dts)` |
 | A column computed by element | `r8set(v, list(z = calc(d1 * d1 + 1)))` | `d$z <- d$d1 * d$d1 + 1` | `dt[, z := d1 * d1 + 1]` |
-| Rows and mean of `d1` by `s1` | `r8summarize(v, list(n = calc(n()), m = calc(mean(d1, na.rm = TRUE))), by = "s1")` | `table()` and `tapply()` | `dt[, list(n = .N, m = mean(d1, na.rm = TRUE)), keyby = s1]` |
+| Rows and mean of `d1` by `s1` | `r8summarize(v, calcs(n = n(), m = mean(d1, na.rm = TRUE)), by = "s1")` | `table()` and `tapply()` | `dt[, list(n = .N, m = mean(d1, na.rm = TRUE)), keyby = s1]` |
 | Set a column from a vector | `r8set(v, list(z = z))` | `d$z <- z` | `dt[, z := z]` |
 | Write a column of doubles from a vector | `v$d1 <- z` | `d$d1 <- z` | `dt[, d1 := z]` |
 | Rename one column | `r8rename(v, "d1", "d1_new")` | `names(d)[1] <- "d1_new"` | `setnames(dt, 1, "d1_new")` |
@@ -650,7 +710,8 @@ if (has_altrep) {
 #| results: asis
 if (has_summaries) {
   cat("## Summaries\n\n")
-  cat("Grouped summaries with the data and the calls of `bench/summarize.R`, which `bench/tables/summaries.R` holds: n, `mean(x)`, and `sum(y)` by a key of 10 to 10^6^ groups, over 10^6^ and 10^7^ rows of a key and two doubles. dplyr runs up to 10^4^ groups, and base R (`tapply()` and `tabulate()`) for an integer key up to 10^5^ groups. @fig-summaries shows them by the number of groups, and @fig-summary-keys by the kind of key.\n\n")
+  if (has_grid) cat("Grouped summaries with the data and the calls of `bench/summarize.R`, which `bench/tables/summaries.R` holds: n, `mean(x)`, and `sum(y)` by a key of ", rows_text(min(grid_groups)), " to ", rows_text(max(grid_groups)), " groups, over ", grid_rows_text(rows_text), " rows of a key and two doubles. dplyr runs up to 10^4^ groups, and base R (`tapply()` and `tabulate()`) for an integer key up to 10^5^ groups. @fig-summaries shows them by the number of groups, and @fig-summary-keys by the kind of key.\n\n", sep = "")
+  cat("Each system returns a table of one row per group in the order of the key, the key's columns first, and a missing value propagates unless the call states `na.rm = TRUE`; collapse, whose default is `na.rm = TRUE`, states `na.rm` in each call. Before it times a scenario, the benchmark checks that each system's result agrees with the first system's: the same columns and keys in the same order, and each value within 10^-9^ of the larger of 1 and its magnitude.\n\n")
 }
 ```
 
@@ -658,7 +719,7 @@ if (has_summaries) {
 #| echo: false
 #| eval: !expr has_grid
 #| label: fig-summaries
-#| fig-cap: "n, mean(x), and sum(y) by an integer key, by the number of groups and system, over 10^6 and 10^7 rows. Median times in ms; lower is less time."
+#| fig-cap: !expr cap[["fig-summaries"]]
 sm <- d[d$kind == "summary" & d$key == "integer" & d$metric == "time", ]
 grid <- unique(sm[c("rows", "groups")])
 grid <- grid[order(grid$rows, grid$groups), ]
@@ -708,7 +769,60 @@ draw_panels(Filter(Negate(is.null), lapply(rid, function(id) {
 #| fig-cap: "The maps of rtemis's tuner: 20 combinations of 10 resamples, 3 metrics, by system, on one thread. Median times per call; lower is less time."
 tid <- ids_of("summaries")
 tid <- tid[grepl("^tuner", tid)]
-panels(tid, of = c(L[["r8"]], "base R", L[["dt"]], "collapse"), kind = "tuner", rows = 200, columns = 4L, groups = 20)
+panels(tid, of = c(L[["r8"]], L[["r8r"]], L[["r8x"]], "base R", L[["dt"]], "collapse"), kind = "tuner", rows = 200, columns = 4L, groups = 20)
+```
+
+```{r}
+#| echo: false
+#| results: asis
+if (has_maps) {
+  cat("### Maps\n\n")
+  cat("`r8map()` of each value column by an integer key over ", rows_text(map_rows), " rows: the mean, the median, and a function of the user's, `max(x) - min(x)`, which R8 runs in three forms: an expression of its own functions, `calc(max(each()) - min(each()))`; a typed function whose body is R code; and a typed function whose body is in Rust, `spread()` of the benchmark's package r8benchR. data.table, dplyr, and base R call the R function once for each group and column; collapse and DuckDB compute the largest and the smallest value with their own functions. dplyr runs up to 10^4^ groups. @fig-map-mean, @fig-map-median, and @fig-map-spread show each configuration of value columns and groups.\n\n", sep = "")
+}
+```
+
+```{r}
+#| echo: false
+#| eval: !expr has_maps
+#| label: fig-map-mean
+#| fig-cap: !expr cap[["fig-map-mean"]]
+config_panels("map_mean", map_configs(), of = map_of, within = within)
+```
+
+```{r}
+#| echo: false
+#| eval: !expr has_maps
+#| label: fig-map-median
+#| fig-cap: !expr cap[["fig-map-median"]]
+config_panels("map_median", map_configs(), of = map_of, within = within)
+```
+
+```{r}
+#| echo: false
+#| eval: !expr has_maps
+#| label: fig-map-spread
+#| fig-cap: !expr cap[["fig-map-spread"]]
+config_panels("map_spread", map_configs(), of = map_of, within = within)
+```
+
+```{r}
+#| echo: false
+#| results: asis
+if (has_sweep) {
+  cat("### Rows\n\n")
+  cat("The summary of n, `mean(x)`, and `sum(y)`, and the map of the mean of `x` and of `y`, by a key of 5 groups over ", rows_text(min(sweep_rows)), " to ", rows_text(max(sweep_rows)), " rows, each power of 10: each system on one thread, and R8, data.table, and DuckDB on their default threads from 10^5^ rows. @fig-sweep shows the time per call against the rows: the time at 10 rows is the cost of a call, and the slope at many rows the cost of a row.\n\n", sep = "")
+}
+```
+
+```{r}
+#| echo: false
+#| eval: !expr has_sweep
+#| label: fig-sweep
+#| fig-cap: !expr cap[["fig-sweep"]]
+draw_panels(list(
+  sweep_chart("summary_by_key", "n, mean(x), and sum(y)"),
+  sweep_chart("map_mean", "The mean of x and of y")
+), ncol = 2L)
 ```
 
 ```{r}
@@ -999,7 +1113,7 @@ grouped(vapply(ops, label_of, ""), c(L[["r8"]], "base R", L[["dt"]]), function(n
 #| echo: false
 #| results: asis
 cfgs <- unique(d[d$metric == "time", c("kind", "rows", "columns", "missing", "groups", "key")])
-cfgs <- cfgs[order(match(cfgs$kind, c("table", "altrep", "materialized", "summary", "summary_missing", "summary_rows", "tuner")), cfgs$rows, cfgs$columns, cfgs$missing, cfgs$groups, cfgs$key), ]
+cfgs <- cfgs[order(match(cfgs$kind, c("table", "altrep", "materialized", "summary", "summary_missing", "summary_rows", "tuner", "map", "sweep")), cfgs$rows, cfgs$columns, cfgs$missing, cfgs$groups, cfgs$key), ]
 for (i in seq_len(nrow(cfgs))) {
   cf <- cfgs[i, ]
   x <- d[d$kind == cf$kind & d$rows == cf$rows & d$columns == cf$columns & d$missing == cf$missing & d$groups == cf$groups & d$key == cf$key, ]

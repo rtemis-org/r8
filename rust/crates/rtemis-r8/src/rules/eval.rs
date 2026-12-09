@@ -1352,17 +1352,18 @@ impl Reduce {
         Ok(Scalar::Num(match self.op {
             Op::Sum => self.sum.value(),
             Op::Mean => self.sum.value() / self.n as f64,
-            Op::Median => median(self.values),
+            Op::Median => median(&mut { self.values }),
             Op::Sd | Op::Variance => spread(self.op, &self.values)?,
-            Op::Quantile => quantile7(self.values, self.p),
+            Op::Quantile => quantile7(&mut { self.values }, self.p),
             _ => self.extreme,
         }))
     }
 }
 
 /// The middle number of `xs`, or the mean of the two middle ones: their sum,
-/// rounded once, over 2. `xs` is not empty and holds no `NaN`.
-pub(super) fn median(mut xs: Vec<f64>) -> f64 {
+/// rounded once, over 2. `xs` is not empty and holds no `NaN`; the selection
+/// reorders it.
+pub(super) fn median(xs: &mut [f64]) -> f64 {
     let n = xs.len();
     let mid = n / 2;
     let (_, &mut hi, _) = xs.select_nth_unstable_by(mid, f64::total_cmp);
@@ -1399,9 +1400,10 @@ pub(super) fn variance(xs: &[f64]) -> Option<f64> {
 /// computes it: with the 1-based index `h = 1 + (n − 1) p`, the order
 /// statistic `a` at `floor(h)`, and `b` at `ceiling(h)`, the quantile is `a`,
 /// or `(1 − f) a + f b` with `f = h − floor(h)` where `h` is not whole and `b`
-/// differs from `a`. `xs` is not empty and holds no `NaN`; `p` is in [0, 1].
+/// differs from `a`. `xs` is not empty and holds no `NaN`; `p` is in [0, 1];
+/// the selection reorders `xs`.
 /// spec: R8/raven#summaries
-pub(super) fn quantile7(mut xs: Vec<f64>, p: f64) -> f64 {
+pub(super) fn quantile7(xs: &mut [f64], p: f64) -> f64 {
     let n = xs.len();
     let index = 1.0 + (n - 1) as f64 * p;
     let lo = index.floor();

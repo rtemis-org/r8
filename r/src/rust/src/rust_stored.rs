@@ -290,9 +290,10 @@ fn error_text(err: &Error) -> String {
 /// The functions of `view.c` around compiled code of a package that R8 calls
 /// from a Rust frame, set by `R_init_R8()`: `r8_drop_unwind()`,
 /// `r8_compiled_enter()`, `r8_compiled_held()`, `r8_jump_held()`,
-/// `r8_continue_held()`, `r8_unwound_text()`, and `r8_package_protect()`.
-static COMPILED: [std::sync::atomic::AtomicPtr<()>; 7] =
-    [const { std::sync::atomic::AtomicPtr::new(std::ptr::null_mut()) }; 7];
+/// `r8_continue_held()`, `r8_unwound_text()`, `r8_package_protect()`, and
+/// `r8_with_sites_named()`.
+static COMPILED: [std::sync::atomic::AtomicPtr<()>; 8] =
+    [const { std::sync::atomic::AtomicPtr::new(std::ptr::null_mut()) }; 8];
 
 /// Receives the functions of [`COMPILED`] from `R_init_R8()`.
 ///
@@ -308,10 +309,11 @@ pub unsafe extern "C" fn r8_set_compiled_functions(
     resume: *mut (),
     unwound: *mut (),
     protect: *mut (),
+    named: *mut (),
 ) {
     for (slot, f) in COMPILED
         .iter()
-        .zip([drop, enter, held, is_held, resume, unwound, protect])
+        .zip([drop, enter, held, is_held, resume, unwound, protect, named])
     {
         slot.store(f, std::sync::atomic::Ordering::Release);
     }
@@ -330,6 +332,43 @@ pub(crate) fn drop_jump() {
     if let Some(f) = compiled_fn(0) {
         let f: unsafe extern "C" fn() = unsafe { std::mem::transmute::<*mut (), _>(f) };
         unsafe { f() };
+    }
+}
+
+/// The value of `f`, a batch of calls of compiled bodies whose calls are at
+/// the place `site` among the calls that run, which `r8_with_sites_named()`
+/// of `view.c` runs under one calling handler of R's errors that names the
+/// call of an error, in place of a handler in each call's `R8Api.protect`. A
+/// panic of `f` continues after the C frames have returned.
+pub(crate) fn with_sites_named<T, F: FnOnce() -> T>(site: usize, f: F) -> T {
+    struct Batch<G, T> {
+        f: Option<G>,
+        out: Option<std::thread::Result<T>>,
+    }
+    extern "C" fn run<G: FnOnce() -> T, T>(p: *mut c_void) -> SEXP {
+        let b = unsafe { &mut *p.cast::<Batch<G, T>>() };
+        if let Some(f) = b.f.take() {
+            b.out = Some(std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)));
+        }
+        unsafe { extendr_ffi::R_NilValue }
+    }
+    let (Some(named), Ok(site)) = (compiled_fn(7), std::os::raw::c_int::try_from(site)) else {
+        return f();
+    };
+    let named: unsafe extern "C" fn(
+        extern "C" fn(*mut c_void) -> SEXP,
+        *mut c_void,
+        std::os::raw::c_int,
+    ) -> SEXP = unsafe { std::mem::transmute::<*mut (), _>(named) };
+    let mut b = Batch {
+        f: Some(f),
+        out: None,
+    };
+    unsafe { named(run::<F, T>, (&raw mut b).cast::<c_void>(), site) };
+    match b.out {
+        Some(Ok(v)) => v,
+        Some(Err(panic)) => std::panic::resume_unwind(panic),
+        None => unreachable!("R8's handler of a batch returns after running it"),
     }
 }
 

@@ -29,8 +29,9 @@ int r8_jump_held(void);
 void r8_continue_held(void);
 const char *r8_unwound_text(void);
 R8Status r8_package_protect(SEXP (*fn)(void *data), void *data, SEXP *value, R8Error *err);
+SEXP r8_with_sites_named(SEXP (*fn)(void *data), void *data, int site);
 void r8_set_compiled_functions(void *drop, void *enter, void *held, void *is_held,
-                                void *resume, void *unwound, void *protect);
+                                void *resume, void *unwound, void *protect, void *named);
 void r8_pin_library(const void *address);
 void r8_init_values(DllInfo *dll);
 SEXP r8_identity(SEXP type, SEXP variant, SEXP names, SEXP cls, SEXP declaration, SEXP record,
@@ -82,7 +83,7 @@ void R_init_R8(DllInfo *dll) {
     r8_set_compiled_functions((void *) r8_drop_unwind, (void *) r8_compiled_enter,
                               (void *) r8_compiled_held, (void *) r8_jump_held,
                               (void *) r8_continue_held, (void *) r8_unwound_text,
-                              (void *) r8_package_protect);
+                              (void *) r8_package_protect, (void *) r8_with_sites_named);
     r8_init_values(dll);
     r8_init_fields(dll);
     r8_init_rust_stored(dll);

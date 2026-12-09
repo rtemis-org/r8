@@ -16,8 +16,9 @@
 //! (`crate::interrupt::interruptible_if()`). Each call of a body is a site
 //! ([`SITES`]), and an error of R inside the body's `R8Api.protect` becomes
 //! the error `calc_call_failed`, which names the column, the function, and the
-//! group of the site: R8's C code runs the protected code under a calling
-//! handler of R's errors (`package_protect()` in `view.c`), which calls R8's
+//! group of the site: R8's C code runs the calls of a batch under one calling
+//! handler of R's errors (`r8_with_sites_named()` in `view.c`,
+//! `crate::rust_stored::with_sites_named()`), which calls R8's
 //! `calc_site_failed()`. The calls of a function whose body is R code run
 //! through its closure, in R8's `call_typed_function()`, one loop for the
 //! calls of a function.
@@ -129,8 +130,8 @@ thread_local! {
 }
 
 /// The place of the innermost call of a compiled body that runs among
-/// [`SITES`], or -1 outside a call, for R8's C code, which establishes the
-/// handler of R's errors of that call (`package_protect()` in `view.c`).
+/// [`SITES`], or -1 outside a call, for the handler of R's errors of a batch
+/// of calls (`batch_site_failed()` in `view.c`).
 /// Allocates no R memory and raises no R error.
 #[unsafe(no_mangle)]
 pub extern "C" fn r8_calc_site() -> std::os::raw::c_int {
@@ -572,6 +573,10 @@ enum Settle {
     Unwound,
 }
 
+/// The most calls of a function whose body is R code that one call of R8's
+/// `call_typed_function()` runs.
+const R_CHUNK: usize = 1024;
+
 /// What an argument of the calls of a compiled body is: the cells of a
 /// column, cells that the evaluator computed, or the same value in every
 /// call, a constant or a default.
@@ -582,32 +587,41 @@ enum Given {
     Fixed,
 }
 
-impl RFunctions<'_> {
-    /// The arguments of one call as a list of R values by parameter name.
-    fn arguments(&self, args: &[(&str, Argument<'_>)]) -> std::result::Result<Robj, String> {
-        let mut names: Vec<&str> = Vec::with_capacity(args.len());
-        let mut values: Vec<Robj> = Vec::with_capacity(args.len());
-        for (p, a) in args {
-            let v = match a {
-                // The closure evaluates the default it declares.
-                Argument::Default(_) | Argument::Decided => continue,
-                Argument::Column { name, rows } => {
-                    let x = rows_of(self.column(name)?, rows)?;
-                    unsafe { Robj::from_sexp(x) }
-                }
-                Argument::Cells { data, rows, zone } => cells_of(data, rows, *zone),
-                Argument::Constant(c) => constant_of(c)?,
-            };
-            names.push(p);
-            values.push(v);
-        }
-        List::from_names_and_values(names, values)
-            .map(Robj::from)
-            .map_err(|e| e.to_string())
-    }
+/// The checks of the calls of a closure that receives checked arguments: the
+/// function's checks (`CallChecks::passes()`), the place of each forced
+/// parameter among the parameters that the calls give, and a list that holds
+/// a call's forced arguments while the checks read them.
+struct Prechecks {
+    checks: crate::signature::CallChecks,
+    at: Vec<usize>,
+    probe: Robj,
+}
 
+impl Prechecks {
+    /// Whether the arguments of the call at the place `k` in `args`, a list of
+    /// the arguments of each parameter, pass.
+    fn passes(&self, args: SEXP, k: usize) -> bool {
+        let probe = unsafe { self.probe.get() };
+        for (i, &j) in self.at.iter().enumerate() {
+            unsafe {
+                let v = VECTOR_ELT(VECTOR_ELT(args, j as R_xlen_t), k as R_xlen_t);
+                SET_VECTOR_ELT(probe, i as R_xlen_t, v);
+            }
+        }
+        self.checks.passes(probe)
+    }
+}
+
+impl RFunctions<'_> {
     /// The values of the calls `calls` of the function `name` through its
-    /// closure, whose places start at `offset`.
+    /// closure, whose places start at `offset`. R8's `call_typed_function()`
+    /// runs the calls, whose arguments it reads from a list for each
+    /// parameter that the calls give, with each call's argument at the call's
+    /// place. A call whose typed arguments pass their types as they are and
+    /// the function's rules (`Prechecks`) runs the closure that receives
+    /// checked arguments; another runs the function, which checks its
+    /// arguments. The calls are those of one place of an expression, which
+    /// give the same parameters.
     fn through_closure(
         &self,
         name: &str,
@@ -624,12 +638,68 @@ impl RFunctions<'_> {
                 format!("`{name}()` is not a function of the expression"),
             ));
         };
-        let mut given: Vec<Robj> = Vec::with_capacity(calls.len());
-        for (at, args) in calls.iter().enumerate() {
-            given.push(self.arguments(args).map_err(|m| fail(at, m))?);
+        let Some(first) = calls.first() else {
+            return Ok(Vec::new());
+        };
+        // The closure evaluates the defaults that it declares.
+        let given = |a: &Argument<'_>| !matches!(a, Argument::Default(_) | Argument::Decided);
+        let params: Vec<&str> = first
+            .iter()
+            .filter(|(_, a)| given(a))
+            .map(|(p, _)| *p)
+            .collect();
+        let m = calls.len();
+        // Each list is protected while its `Robj` lives, and each element
+        // from its assignment to its list.
+        let alloc =
+            |t: SEXPTYPE, n: usize| unsafe { Robj::from_sexp(Rf_allocVector(t, n as R_xlen_t)) };
+        let mut args = alloc(SEXPTYPE::VECSXP, params.len());
+        for j in 0..params.len() {
+            unsafe {
+                let place = Rf_allocVector(SEXPTYPE::VECSXP, m as R_xlen_t);
+                SET_VECTOR_ELT(args.get(), j as R_xlen_t, place);
+            }
+        }
+        args.set_names(&params)
+            .map_err(|e| fail(0, e.to_string()))?;
+        let checked = alloc(SEXPTYPE::LGLSXP, m);
+        let prechecks = self.prechecks(name, f, &params);
+        for (k, call) in calls.iter().enumerate() {
+            let mut j = 0;
+            for (p, a) in call.iter().filter(|(_, a)| given(a)) {
+                if params.get(j) != Some(p) {
+                    break;
+                }
+                let place = unsafe { VECTOR_ELT(args.get(), j as R_xlen_t) };
+                let set = |v: SEXP| unsafe { SET_VECTOR_ELT(place, k as R_xlen_t, v) };
+                match a {
+                    Argument::Column { name, rows } => {
+                        let x = self.column(name).map_err(|m| fail(k, m))?;
+                        set(rows_of(x, rows).map_err(|m| fail(k, m))?);
+                    }
+                    Argument::Cells { data, rows, zone } => {
+                        set(unsafe { cells_of(data, rows, *zone).get() });
+                    }
+                    Argument::Constant(c) => {
+                        set(unsafe { constant_of(c).map_err(|m| fail(k, m))?.get() });
+                    }
+                    Argument::Default(_) | Argument::Decided => {}
+                }
+                j += 1;
+            }
+            if j != params.len() || call.iter().filter(|(_, a)| given(a)).count() != j {
+                return Err(fail(
+                    k,
+                    "the calls of one place of an expression give the same parameters".to_string(),
+                ));
+            }
+            let pass = prechecks
+                .as_ref()
+                .is_some_and(|p| p.passes(unsafe { args.get() }, k));
+            unsafe { *LOGICAL(checked.get()).add(k) = i32::from(pass) };
         }
         let out = caller
-            .call(pairlist!(f.clone(), List::from_values(given)))
+            .call(pairlist!(f.clone(), args, checked))
             .map_err(|e| fail(0, format!("the call ended: {e}")))?;
         if out.inherits("r8_call_failed") {
             let message = crate::rview::element(&out, "message")
@@ -642,12 +712,46 @@ impl RFunctions<'_> {
             *self.failed.borrow_mut() = Some(out);
             return Err(fail(at, message));
         }
-        let values = List::try_from(out).map_err(|e| fail(0, e.to_string()))?;
-        values
-            .values()
-            .enumerate()
-            .map(|(at, v)| call_value(unsafe { v.get() }).map_err(|m| fail(at, m)))
+        let values = unsafe { out.get() };
+        if sexptype(values) != SEXPTYPE::VECSXP || xlen(values) != m {
+            return Err(fail(
+                0,
+                "the calls gave no list of their values".to_string(),
+            ));
+        }
+        (0..m)
+            .map(|k| {
+                call_value(unsafe { VECTOR_ELT(values, k as R_xlen_t) }).map_err(|m| fail(k, m))
+            })
             .collect()
+    }
+
+    /// The checks of the calls of `f`, the function `name`, through its
+    /// closure that receives checked arguments (the attribute
+    /// `r8_prechecked`), where it has one and the calls give each of its
+    /// forced parameters among `params`; `None` otherwise.
+    fn prechecks(&self, name: &str, f: &Robj, params: &[&str]) -> Option<Prechecks> {
+        let prechecked = std::ffi::CString::new("r8_prechecked").ok()?;
+        let qname = std::ffi::CString::new(name).ok()?;
+        let (has, key) = unsafe {
+            let a = extendr_ffi::Rf_install(prechecked.as_ptr());
+            (
+                !is_null(attr(f.get(), a)),
+                extendr_ffi::Rf_install(qname.as_ptr()),
+            )
+        };
+        if !has {
+            return None;
+        }
+        let checks = crate::signature::call_checks(key)?;
+        let at = checks
+            .forced_names()
+            .iter()
+            .map(|n| params.iter().position(|p| p == n))
+            .collect::<Option<Vec<usize>>>()?;
+        let probe =
+            unsafe { Robj::from_sexp(Rf_allocVector(SEXPTYPE::VECSXP, at.len() as R_xlen_t)) };
+        Some(Prechecks { checks, at, probe })
     }
 
     /// The values of the calls `calls` of `function` through the compiled
@@ -868,7 +972,13 @@ impl rtemis_r8::rules::calc::Functions for RFunctions<'_> {
         let mut out = Vec::with_capacity(calls.len());
         while out.len() < calls.len() {
             let k = out.len();
-            match self.through_body(function, &calls[k..], &mut out)? {
+            // The calls of a compiled body are at the place after the calls
+            // that run.
+            let site = SITES.with(|s| s.borrow().len());
+            let native = crate::rust_stored::with_sites_named(site, || {
+                self.through_body(function, &calls[k..], &mut out)
+            });
+            match native? {
                 Native::Done => {}
                 // The closure, in which the body does not run either, raises
                 // the error of a direct call, or, where it admits what the
@@ -887,8 +997,10 @@ impl rtemis_r8::rules::calc::Functions for RFunctions<'_> {
                         message: "R jumped inside the compiled body".to_string(),
                     });
                 }
-                // The calls run in R, which checks the user's interrupt itself;
-                // with a progress hook, in chunks that end at the report points.
+                // The calls run in R, which checks the user's interrupt itself,
+                // in chunks of at most `R_CHUNK` calls, whose arguments R's
+                // collector reclaims young; with a progress hook, in chunks that
+                // also end at the report points.
                 Native::Absent => {
                     let mut at = k;
                     while at < calls.len() {
@@ -899,7 +1011,8 @@ impl rtemis_r8::rules::calc::Functions for RFunctions<'_> {
                                     .unwrap_or(usize::MAX)
                                     .min(calls.len() - at)
                             }
-                        };
+                        }
+                        .min(R_CHUNK);
                         out.extend(self.through_closure(&name, &calls[at..at + n], at)?);
                         self.count_in_r(&name, n, calls.len());
                         at += n;

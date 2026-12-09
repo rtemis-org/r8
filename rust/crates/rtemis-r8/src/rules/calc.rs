@@ -480,14 +480,14 @@ fn column_keys<'a, A: Access<'a>>(eval: &Eval<'a, A>, k: usize, rows: usize) -> 
 fn integer_groups(x: &[i32], threads: usize) -> Option<Groups> {
     let rows = x.len();
     let threads = super::parallel::threads_for(rows, threads);
-    let ranges = |f: &RangeWork<'_>| {
-        super::parallel::over_rows(rows, threads, |lo, hi, _| f(&x[lo..hi], lo))
-    };
+    // The least and the greatest integer; a missing key, the least `i32`,
+    // counts as the greatest for the least, which keeps the loop free of
+    // branches.
     let bounds = super::parallel::over_rows(rows, threads, |lo, hi, _| {
-        x[lo..hi]
-            .iter()
-            .filter(|&&v| v != i32::MIN)
-            .fold((i32::MAX, i32::MIN), |(lo, hi), &v| (lo.min(v), hi.max(v)))
+        x[lo..hi].iter().fold((i32::MAX, i32::MIN), |(lo, hi), &v| {
+            let least = if v == i32::MIN { i32::MAX } else { v };
+            (lo.min(least), hi.max(v))
+        })
     });
     let (lo, hi) = bounds
         .into_iter()
@@ -509,22 +509,24 @@ fn integer_groups(x: &[i32], threads: usize) -> Option<Groups> {
             (i64::from(v) - i64::from(lo)) as usize
         }
     };
-    // A count of each place for each range of rows, on threads where the places
-    // are few enough for a count in each.
-    let several = threads > 1 && width <= PLACES_PER_THREAD;
+    // A count of each place for each range of rows, on threads where each
+    // range holds `ROWS_PER_PLACE` rows for each place at least.
+    let threads = threads
+        .min(rows / width.saturating_mul(ROWS_PER_PLACE))
+        .max(1);
+    if threads == 1 {
+        return Some(places_numbered(x, width, place));
+    }
+    let ranges = |f: &RangeWork<'_>| {
+        super::parallel::over_rows(rows, threads, |lo, hi, _| f(&x[lo..hi], lo))
+    };
     let mut at = vec![0u32; width];
-    if several {
-        for part in ranges(&|xs, _| {
-            let mut n = vec![0u32; width];
-            xs.iter().for_each(|&v| n[place(v)] += 1);
-            (n, Vec::new())
-        }) {
-            at.iter_mut().zip(&part.0).for_each(|(a, &n)| *a += n);
-        }
-    } else {
-        for &v in x {
-            at[place(v)] += 1;
-        }
+    for part in ranges(&|xs, _| {
+        let mut n = vec![0u32; width];
+        xs.iter().for_each(|&v| n[place(v)] += 1);
+        (n, Vec::new())
+    }) {
+        at.iter_mut().zip(&part.0).for_each(|(a, &n)| *a += n);
     }
     // Each place in use takes its rank, which orders as the integers.
     let mut sizes = Vec::new();
@@ -537,51 +539,85 @@ fn integer_groups(x: &[i32], threads: usize) -> Option<Groups> {
         }
     }
     let count = sizes.len();
-    if several {
-        // Each range numbers its rows and finds the first row of each group in
-        // it; the first range that holds a group holds its first row.
-        let parts = ranges(&|xs, lo| {
-            let mut first = vec![u32::MAX; count];
-            let mut ids = Vec::with_capacity(xs.len());
-            for (r, &v) in xs.iter().enumerate() {
-                let g = at[place(v)];
-                ids.push(g);
-                if first[g as usize] == u32::MAX {
-                    first[g as usize] = (lo + r) as u32;
-                }
-            }
-            (ids, first)
-        });
-        let mut ids = Vec::with_capacity(rows);
+    // Each range numbers its rows and finds the first row of each group in
+    // it; the first range that holds a group holds its first row.
+    let parts = ranges(&|xs, lo| {
         let mut first = vec![u32::MAX; count];
-        for (part, firsts) in &parts {
-            ids.extend_from_slice(part);
-            for (f, &p) in first.iter_mut().zip(firsts) {
-                if *f == u32::MAX {
-                    *f = p;
-                }
+        let mut ids = Vec::with_capacity(xs.len());
+        for (r, &v) in xs.iter().enumerate() {
+            let g = at[place(v)];
+            ids.push(g);
+            if first[g as usize] == u32::MAX {
+                first[g as usize] = (lo + r) as u32;
             }
         }
-        return Some(Groups::from_parts(ids, sizes, first));
-    }
-    let mut ids = vec![0u32; rows];
-    let mut first = vec![0u32; count];
-    // Backward, so that each group's first row is written last.
-    for r in (0..rows).rev() {
-        let g = at[place(x[r])];
-        ids[r] = g;
-        first[g as usize] = r as u32;
+        (ids, first)
+    });
+    let mut ids = Vec::with_capacity(rows);
+    let mut first = vec![u32::MAX; count];
+    for (part, firsts) in &parts {
+        ids.extend_from_slice(part);
+        for (f, &p) in first.iter_mut().zip(firsts) {
+            if *f == u32::MAX {
+                *f = p;
+            }
+        }
     }
     Some(Groups::from_parts(ids, sizes, first))
+}
+
+/// The groups of the keys `x` on one thread, `width` places of a direct
+/// index, `place` the place of a key: one pass gives the place of each row,
+/// the count of each place, and the first row of each, and each place in use
+/// takes its rank, which orders as the integers. Where the places in use are
+/// the first ones, as for keys that fill their range without a missing key,
+/// each rank is its place, and the rows keep their places; otherwise a second
+/// pass gives each row its rank.
+fn places_numbered(x: &[i32], width: usize, place: impl Fn(i32) -> usize) -> Groups {
+    let mut ids = vec![0u32; x.len()];
+    let mut at = vec![0u32; width];
+    let mut first_at = vec![u32::MAX; width];
+    for (r, (&v, id)) in x.iter().zip(ids.iter_mut()).enumerate() {
+        let p = place(v);
+        *id = p as u32;
+        at[p] += 1;
+        if first_at[p] == u32::MAX {
+            first_at[p] = r as u32;
+        }
+    }
+    let mut sizes = Vec::new();
+    let mut first = Vec::new();
+    for (a, &f) in at.iter_mut().zip(&first_at) {
+        if *a > 0 {
+            sizes.push(*a);
+            first.push(f);
+            *a = (sizes.len() - 1) as u32;
+        } else {
+            *a = u32::MAX;
+        }
+    }
+    let count = sizes.len();
+    if !at[..count]
+        .iter()
+        .enumerate()
+        .all(|(p, &a)| a as usize == p)
+    {
+        for id in &mut ids {
+            *id = at[*id as usize];
+        }
+    }
+    Groups::from_parts(ids, sizes, first)
 }
 
 /// The work of [`integer_groups`] on one range of keys, which starts at a row:
 /// two vectors of its own.
 type RangeWork<'a> = dyn Fn(&[i32], usize) -> (Vec<u32>, Vec<u32>) + Sync + 'a;
 
-/// The places of a direct index of integer keys at most, for which each thread
-/// keeps a count of its own.
-const PLACES_PER_THREAD: usize = 1 << 16;
+/// The rows of a range for each place of a direct index of integer keys, below
+/// which the count of each place for each range of rows costs more than the
+/// range saves: the ranges of the keys are at most the rows over this count
+/// for each place.
+const ROWS_PER_PLACE: usize = 4;
 
 /// The places of a direct index of groups: above them, a hash.
 const DIRECT: usize = 1 << 22;
@@ -1560,7 +1596,11 @@ pub fn compute_grouped_into<'a, A: Access<'a>>(
                     rows,
                     groups: groups.as_ref().map(|g| g.count),
                     exprs: compiled_exprs.iter().map(|(_, w)| w.clone()).collect(),
-                    kernel_threads: super::parallel::threads_for(rows, threads.max(1)),
+                    kernel_threads: super::parallel::kernel_threads(
+                        rows,
+                        groups.as_ref().map_or(1, |g| g.count),
+                        threads.max(1),
+                    ),
                 };
                 let (mut plan, index) =
                     crate::plan::table_plan_and_index(&t.call, &planned, lookup, t.in_rust);
@@ -1821,7 +1861,8 @@ pub struct Planned {
     pub groups: Option<usize>,
     /// What each expression computes, in order.
     pub exprs: Vec<ExprWork>,
-    /// The threads that an aggregate's kernel over the rows takes.
+    /// The threads that an aggregate's kernel over the rows takes
+    /// ([`super::parallel::kernel_threads`]).
     pub kernel_threads: usize,
 }
 
@@ -1849,11 +1890,16 @@ pub fn plan<'a, A: Access<'a>>(
         |held, rows, groups, _| {
             let scope: &dyn RowScope = held;
             let exprs = compile_exprs(exprs, types, scope, lookup, summary)?;
+            let groups = groups.map(|g| g.count);
             Ok(Planned {
                 rows,
-                groups: groups.map(|g| g.count),
+                groups,
                 exprs: exprs.into_iter().map(|(_, w)| w).collect(),
-                kernel_threads: super::parallel::threads_for(rows, threads.max(1)),
+                kernel_threads: super::parallel::kernel_threads(
+                    rows,
+                    groups.unwrap_or(1),
+                    threads.max(1),
+                ),
             })
         },
     )

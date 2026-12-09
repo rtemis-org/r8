@@ -24,6 +24,12 @@
 # `threads=1`, R8, data.table, and DuckDB run on one thread; otherwise each
 # takes its default.
 #
+# The time pass of a scenario whose `agree` is TRUE first runs each run once,
+# untimed, and checks its result against the first run's (`check_agreement()`):
+# the same columns in the same order, the same keys in the same order, and each
+# value within 10^-9 of the larger of 1 and its magnitude; a disagreement
+# stops the worker.
+#
 # Each scenario has one run for each system, and each system of R8 one for
 # each form of `string_writes`, whose `before` sets the option
 # `r8.string_writes` outside the timed calls (`runs_of()`); a record names the
@@ -107,6 +113,8 @@ suppressPackageStartupMessages({
 has <- c(
   R8 = TRUE,
   `R8 column-major` = TRUE,
+  `R8 R body` = TRUE,
+  `R8 Rust body` = requireNamespace("r8benchR", quietly = TRUE),
   `base R` = TRUE,
   data.table = TRUE,
   collapse = has_collapse,
@@ -224,6 +232,50 @@ memory_once <- function(entry, S) {
   )
 }
 
+# The result of one untimed run of `entry`.
+result_once <- function(entry, S) {
+  if (!is.null(entry$before)) entry$before(D, S)
+  y <- entry$run(D, S)
+  if (!is.null(entry$after)) entry$after(D, S)
+  y
+}
+
+# Why the results `a` and `b` disagree, or NULL where they agree: each as a
+# data frame, the same number of columns and rows; a column of texts or of a
+# factor equal as texts; a column of numbers equal, missing where the other is
+# missing, and elsewhere within 10^-9 of the larger of 1 and its magnitude.
+disagreement <- function(a, b) {
+  a <- as.list(as.data.frame(a))
+  b <- as.list(as.data.frame(b))
+  if (length(a) != length(b)) return(sprintf("%d columns against %d", length(b), length(a)))
+  if (length(a[[1L]]) != length(b[[1L]])) return(sprintf("%d rows against %d", length(b[[1L]]), length(a[[1L]])))
+  for (j in seq_along(a)) {
+    x <- a[[j]]
+    y <- b[[j]]
+    texts <- is.character(x) || is.factor(x) || is.character(y) || is.factor(y)
+    same <- if (texts) {
+      identical(as.character(x), as.character(y))
+    } else {
+      x <- as.numeric(x)
+      y <- as.numeric(y)
+      identical(is.na(x), is.na(y)) && all(abs(x - y) <= 1e-9 * pmax(1, abs(x)), na.rm = TRUE)
+    }
+    if (!same) return(sprintf("column %d differs", j))
+  }
+  NULL
+}
+
+# Stops where the result of a run of `runs` disagrees with the first run's.
+check_agreement <- function(sc, runs, S) {
+  first <- result_once(runs[[1L]]$entry, S)
+  for (u in runs[-1L]) {
+    why <- disagreement(first, result_once(u$entry, S))
+    if (!is.null(why)) {
+      stop(sprintf("%s: %s disagrees with %s: %s", sc$id, u$system, runs[[1L]]$system, why), call. = FALSE)
+    }
+  }
+}
+
 # The function `before` of a run of R8 in the form `form` of its writes of
 # strings: sets the option, then runs the scenario's own `before`.
 with_form <- function(before, form) {
@@ -255,6 +307,7 @@ for (sc in scenarios) {
   if (!is.null(sc$setup)) sc$setup(D, S)
   runs <- runs_of(sc)
   if (pass == "time") {
+    if (isTRUE(sc$agree)) check_agreement(sc, runs, S)
     k <- integer(length(runs))
     for (i in seq_along(runs)) {
       u <- runs[[i]]

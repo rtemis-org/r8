@@ -5,22 +5,26 @@
 # The scenarios of the benchmark of table operations. `table_scenarios(cfg)`
 # gives the scenarios that apply to a configuration of the data: `cfg$kind`
 # ("table", "altrep", "materialized", "join" of joins.R, "reshape" of
-# reshape.R, or a kind of summaries.R), `cfg$rows`, `cfg$columns`, and `cfg$missing`. Each scenario
-# is a list of `id`, `family`, `label`, `setup`,
+# reshape.R, or a kind of summaries.R), `cfg$rows`, `cfg$columns`, and
+# `cfg$missing`. Each scenario is a list of `id`, `family`, `label`, `setup`,
 # a function of the data `D` and of the scenario's environment `S` that runs
-# once before the scenario's runs, and `systems`: for each system, `run`, the
-# timed function of `D` and `S`, and optional `before` and `after`, untimed
-# functions that run around each run. `D` holds `d`, the data frame; `v`, the
-# raven of the same columns; `dt`, a data.table of the same columns; and
-# `con`, a DuckDB connection with `d` registered, where DuckDB is installed.
-# The data.table code changes `dt` in place where its idiom does (`:=`,
-# `setnames()`), and `after` restores it. Each R8 call is written as a user
-# writes it, with its rule a value built once and its `calc()` in the call.
+# once before the scenario's runs, `agree`, whether the worker checks that the
+# systems' results agree before it times them (worker.R), and `systems`: for
+# each system, `run`, the timed function of `D` and `S`, and optional `before`
+# and `after`, untimed functions that run around each run. `D` holds `d`, the
+# data frame; `v`, the raven of the same columns; `dt`, a data.table of the
+# same columns; and `con`, a DuckDB connection with `d` registered, where
+# DuckDB is installed. The data.table code changes `dt` in place where its
+# idiom does (`:=`, `setnames()`), and `after` restores it. Each R8 call is
+# written as a user writes it, with its rule a value built once and its
+# `calc()` in the call.
 # spec: R8/raven#table-benchmarks
 
 # The systems, each by its name in the records. "R8 column-major" is R8's long
-# form with `row_order = "column_major"` (reshape.R).
-SYSTEMS <- c("R8", "R8 column-major", "base R", "data.table", "collapse", "dplyr", "tidyr", "DuckDB")
+# form with `row_order = "column_major"` (reshape.R); "R8 R body" and "R8 Rust
+# body" map a typed function whose body is R code and one whose body is in
+# Rust (summaries.R).
+SYSTEMS <- c("R8", "R8 column-major", "R8 R body", "R8 Rust body", "base R", "data.table", "collapse", "dplyr", "tidyr", "DuckDB")
 
 # Whether the system `s` is R8, in any of its forms of call.
 is_r8 <- function(s) startsWith(s, "R8")
@@ -38,8 +42,8 @@ FAMILIES <- c(
   reshape = "Reshape"
 )
 
-scenario <- function(id, family, label, systems, setup = NULL) {
-  list(id = id, family = family, label = label, setup = setup, systems = systems)
+scenario <- function(id, family, label, systems, setup = NULL, agree = FALSE) {
+  list(id = id, family = family, label = label, setup = setup, agree = agree, systems = systems)
 }
 
 # A system's entry: the timed function and the untimed functions around it.

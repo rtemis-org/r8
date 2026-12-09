@@ -826,10 +826,11 @@ table_result <- function(res, x) {
 # %% calc_site_failed ----
 #' Raise the error of a call of a compiled body in a computed column
 #'
-#' The calling handler of R's errors inside the `R8Api.protect` of a compiled
-#' body that a computed column calls, which R8's C code establishes
-#' (`package_protect()` in `view.c`): the error names the column, the function,
-#' and the group of the call; the binding holds the jump and continues it.
+#' Called by the calling handler of R's errors of a batch of calls of compiled
+#' bodies that a computed column makes, which R8's C code establishes once
+#' around the batch (`r8_with_sites_named()` in `view.c`), for an error inside a
+#' call's `R8Api.protect`: the error names the column, the function, and the
+#' group of the call; the binding holds the jump and continues it.
 #'
 #' @param cnd The condition of the error.
 #' @param site Integer: The place of the call among the binding's calls of
@@ -948,8 +949,16 @@ cause_hint <- function(cnd) {
 # %% call_typed_function ----
 #' The calls of a typed function for the evaluator of expressions
 #'
+#' Runs the calls in order through the loop of the parameters that they give
+#' (`calls_loop()`). A call whose arguments R8 checked runs the function's
+#' closure that receives checked arguments, its attribute `r8_prechecked`,
+#' which checks the result; another runs `f`, which checks its arguments and
+#' its result.
+#'
 #' @param f Function: The typed function.
-#' @param calls List: The arguments of each call, by parameter name.
+#' @param args List: For each parameter that the calls give, by name, the list
+#'   of its argument in each call.
+#' @param checked Logical: For each call, whether R8 checked its arguments.
 #'
 #' @return A list of the value of each call, or, at the first call that is an
 #'   error, an `r8_call_failed` of its condition, its message, and `at`, its
@@ -957,24 +966,73 @@ cause_hint <- function(cnd) {
 #'
 #' @keywords internal
 #' @noRd
-call_typed_function <- function(f, calls) {
-  out <- vector("list", length(calls))
-  i <- 0L
-  tryCatch(
-    {
-      for (i in seq_along(calls)) {
-        out[i] <- list(do.call(f, calls[[i]]))
-      }
-      out
-    },
-    error = function(cnd) {
-      structure(
-        list(condition = cnd, message = conditionMessage(cnd), at = i),
-        class = "r8_call_failed"
-      )
-    }
-  )
+call_typed_function <- function(f, args, checked) {
+  calls_loop(names(args))(f, attr(f, "r8_prechecked"), args, checked)
 } # /R8::call_typed_function
+
+
+# %% calls_loop ----
+# The loops of `calls_loop()`, by the parameters that their calls give.
+.r8_calls_loops <- new.env(parent = emptyenv())
+
+#' The loop of the calls of a typed function that give the parameters `params`
+#'
+#' A function of `f`, the typed function; `u`, its closure that receives
+#' checked arguments; `args`; and `checked`, as `call_typed_function()` takes
+#' them. Its loop calls `u` or `f` with the argument of each parameter at the
+#' call's place, by name, inside one `tryCatch()` of the errors. The function
+#' is made once for each list of parameters and kept in `.r8_calls_loops`, so that
+#' R compiles it once.
+#'
+#' @param params Character: The names of the parameters, in order.
+#'
+#' @return Function.
+#'
+#' @keywords internal
+#' @noRd
+calls_loop <- function(params) {
+  id <- paste0("calls", paste0("/", nchar(params), ":", params, collapse = ""))
+  loop <- .r8_calls_loops[[id]]
+  if (!is.null(loop)) {
+    return(loop)
+  }
+  given <- lapply(seq_along(params), function(j) {
+    call("[[", call("[[", quote(args), j), quote(i))
+  })
+  names(given) <- params
+  body <- bquote({
+    out <- vector("list", length(checked))
+    i <- 0L
+    tryCatch(
+      {
+        for (i in seq_along(checked)) {
+          value <- if (checked[[i]]) {
+            .(as.call(c(quote(u), given)))
+          } else {
+            .(as.call(c(quote(f), given)))
+          }
+          # `out` holds NULL where no value is assigned.
+          if (!is.null(value)) {
+            out[[i]] <- value
+          }
+        }
+        out
+      },
+      error = function(cnd) {
+        structure(
+          list(condition = cnd, message = conditionMessage(cnd), at = i),
+          class = "r8_call_failed"
+        )
+      }
+    )
+  })
+  loop <- as.function(
+    c(alist(f = , u = , args = , checked = ), body),
+    envir = topenv(environment())
+  )
+  assign(id, loop, envir = .r8_calls_loops)
+  loop
+} # /R8::calls_loop
 
 
 # %% call_failure ----

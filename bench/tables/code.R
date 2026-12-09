@@ -5,10 +5,14 @@
 # Adds `code` to <stem>.tables.meta.json: for each scenario of the benchmark
 # of table operations, its family, its label, the code of its setup, and the
 # code that each system runs, as R prints the bodies of the functions in
-# scenarios.R, summaries.R, joins.R, and reshape.R. `D$v` is the raven, `D$d` the data frame,
-# `D$dt` the data.table, and `D$con` the DuckDB connection; `S` holds what
-# the setup builds. bench.sh runs it after run.R. Usage, from the repository
-# root: Rscript --vanilla bench/tables/code.R <stem>.
+# scenarios.R, summaries.R, joins.R, and reshape.R. `D$v` is the raven, `D$d`
+# the data frame, `D$dt` the data.table, `D$con` the DuckDB connection, and
+# `D$spread` and `D$spread_rust` the typed function `spread()` with its body
+# in R and in Rust; `S` holds what the setup and `before` build. A scenario of
+# more than one configuration, such as `summary_by_key` of the summaries and
+# of the sweep, takes the code of the last configuration that lists it.
+# bench.sh runs it after run.R. Usage, from the repository root:
+# Rscript --vanilla bench/tables/code.R <stem>.
 # spec: R8/raven#table-benchmarks
 
 stem <- commandArgs(trailingOnly = TRUE)[[1L]]
@@ -29,7 +33,9 @@ text_of <- function(f) {
 configs <- list(
   list(kind = "table", rows = 1e6, columns = 50L, missing = FALSE),
   list(kind = "altrep", rows = 1e6, columns = 3L, missing = FALSE),
+  list(kind = "sweep", rows = 1e6, groups = 5, key = "integer"),
   list(kind = "summary", rows = 1e6, groups = 1e3, key = "integer"),
+  list(kind = "map", rows = 1e6, columns = 3L, groups = 1e3, key = "integer"),
   list(kind = "summary_missing", rows = 1e6, groups = 1e3),
   list(kind = "summary_rows", rows = 1e6, groups = 1e3),
   list(kind = "tuner", rows = 200, groups = 20),

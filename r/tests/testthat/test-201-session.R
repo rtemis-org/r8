@@ -451,7 +451,7 @@ scenario(
       info = info
     )
     expect_identical(
-      out[grep("further", out)],
+      out[grep("converted_repeated", out, fixed = TRUE)],
       rep(
         "Converted values given to `demo::P` in 49 further calls. [converted_repeated]",
         2L

@@ -9,8 +9,9 @@
 
 # The systems whose code runs on more than one thread; the processes of the
 # default threads run these alone. "R8 column-major" is R8's long form with
-# `row_order = "column_major"` (reshape.R).
-THREADED <- c("R8", "R8 column-major", "data.table", "DuckDB")
+# `row_order = "column_major"` (reshape.R), and "R8 R body" and "R8 Rust body"
+# R8's maps of a typed function (summaries.R).
+THREADED <- c("R8", "R8 column-major", "R8 R body", "R8 Rust body", "data.table", "DuckDB")
 
 # The shapes of the keys of a join (joins.R).
 JOIN_SHAPES <- c("match100", "match50", "match0", "sorted", "repeat10", "skew", "ylarge", "text")
@@ -31,10 +32,12 @@ WIDE_RESHAPE <- list(rows = 1e3, columns = 1000L)
 # Whether the data of the configuration `cfg` hold columns of texts, which
 # R8 writes in the form of the setting `string_writes`: the tables of data.R,
 # whose second column of each five is a text; the joins of the shape `text`;
-# and the long forms, whose repeated column `site` is a text.
+# the summaries by a key of texts, whose result holds the key; and the long
+# forms, whose repeated column `site` is a text.
 has_texts <- function(cfg) {
   (cfg$kind == "table" && !is.na(cfg$columns) && cfg$columns >= 2L) ||
     (cfg$kind == "join" && identical(cfg$key, "text")) ||
+    (cfg$kind == "summary" && identical(cfg$key, "string")) ||
     cfg$kind == "reshape"
 }
 
@@ -59,25 +62,28 @@ with_string_writes <- function(configs, string_writes) {
 
 # The configurations of the full tier: the kinds `table`, `altrep`, and
 # `materialized` at `sizes` rows, 10^4 and 10^6 by default, and 10^7 where
-# `sizes` names it; the call on a table of 10 rows; the summaries, whose
-# grid runs 10^7 rows for an integer key of 10^5 and 10^6 groups alone, so
-# that each group holds several rows, and 10^6 rows for the rest; and the
-# joins (kind `join`), of each of `shapes` at `sizes` rows, and the call on a
-# table of 10 rows. `string_writes` gives the forms of R8's writes of strings
-# (`with_string_writes()`). Base R's merge() runs where the result has fewer than 10^7
-# rows: one call of a left join of 10^6 rows whose keys repeat 10 times took
-# 9.9 s (r8 bacc57e, 2026-12-07). The kind `reshape` gives the long form of a
-# table of `sizes` rows in each of `RESHAPE_SHAPES`, by R8 in both orders of
-# rows ("R8" and "R8 column-major") beside data.table, tidyr, collapse, and
-# DuckDB, and the call on a table of 10 rows of 3 stacked columns. The shape
-# "wide" of the joins and of the reshapes runs once, at the rows of
-# `WIDE_JOIN` and of `WIDE_RESHAPE`, whatever `sizes`.
+# `sizes` names it; the call on a table of 10 rows; the summaries, whose grid
+# runs 10^7 rows, where `sizes` names 10^7, for an integer key of 10^5 and 10^6
+# groups alone, so that each group holds several rows, and 10^6 rows for the
+# rest; the maps (`MAP_GRID`) at 10^6 rows, and the sweep (`SWEEP_ROWS`) by a
+# key of 5 groups, to 10^7 rows where `sizes` names 10^7, on the default
+# threads from 10^5 rows; and the joins (kind `join`), of each of `shapes` at
+# `sizes` rows, and the call on a table of 10 rows. `string_writes` gives the
+# forms of R8's writes of strings (`with_string_writes()`). Base R's merge()
+# runs where the result has fewer than 10^7 rows: one call of a left join of
+# 10^6 rows whose keys repeat 10 times took 9.9 s (r8 bacc57e, 2026-12-07). The
+# kind `reshape` gives the long form of a table of `sizes` rows in each of
+# `RESHAPE_SHAPES`, by R8 in both orders of rows ("R8" and "R8 column-major")
+# beside data.table, tidyr, collapse, and DuckDB, and the call on a table of 10
+# rows of 3 stacked columns. The shape "wide" of the joins and of the reshapes
+# runs once, at the rows of `WIDE_JOIN` and of `WIDE_RESHAPE`, whatever
+# `sizes`.
 bench_configs <- function(
   sizes = c(1e4, 1e6),
   columns = c(2L, 50L),
   missing = c("0", "1"),
   threads = c("1", "default"),
-  kinds = c("table", "small", "altrep", "summaries", "joins", "reshape"),
+  kinds = c("table", "small", "altrep", "summaries", "maps", "joins", "reshape"),
   shapes = JOIN_SHAPES,
   string_writes = "api"
 ) {
@@ -166,6 +172,7 @@ bench_configs <- function(
     )
     keys <- c("integer", "factor", "string", "sparse", "two")
     all <- c("R8", "base R", "data.table", "collapse", "dplyr", "DuckDB")
+    grid <- Filter(function(x) x[[1L]] < 1e7 || 1e7 %in% sizes, grid)
     for (x in grid) for (t in threads) {
       add(
         kind = "summary", rows = x[[1L]], columns = NA, missing = "0", groups = x[[2L]],
@@ -182,12 +189,44 @@ bench_configs <- function(
     for (t in threads) {
       add(
         kind = "tuner", rows = 200, columns = 4L, missing = "0", groups = 20, threads = t,
-        calls = 0L, passes = "time", systems = systems_of(t, all)
+        calls = 0L, passes = "time", systems = systems_of(t, c(all, "R8 R body", "R8 Rust body"))
       )
+    }
+  }
+  if ("maps" %in% kinds) {
+    all <- c("R8", "R8 R body", "R8 Rust body", "base R", "data.table", "collapse", "dplyr", "DuckDB")
+    for (x in MAP_GRID) for (t in threads) {
+      add(
+        kind = "map", rows = 1e6, columns = x[["columns"]], missing = "0", groups = x[["groups"]],
+        key = "integer", threads = t, calls = 0L, passes = c("time", "memory"),
+        systems = systems_of(t, all)
+      )
+    }
+    rows <- c(SWEEP_ROWS, if (1e7 %in% sizes) 1e7)
+    for (n in rows) for (t in threads) {
+      if (t == "1" || n >= 1e5) {
+        add(
+          kind = "sweep", rows = n, columns = NA, missing = "0", groups = 5, key = "integer", threads = t,
+          calls = 0L, passes = "time",
+          systems = systems_of(t, c("R8", "base R", "data.table", "collapse", "dplyr", "DuckDB"))
+        )
+      }
     }
   }
   with_string_writes(out, string_writes)
 }
+
+# The maps of each value column by an integer key at 10^6 rows: the value
+# columns and the groups of each configuration.
+MAP_GRID <- list(
+  c(columns = 3L, groups = 1e3),
+  c(columns = 3L, groups = 1e5),
+  c(columns = 50L, groups = 1e3)
+)
+
+# The rows of the sweep, the summary and the map of the mean by a key of 5
+# groups at each number of rows.
+SWEEP_ROWS <- c(10, 1e2, 1e3, 1e4, 1e5, 1e6)
 
 # The tier `quick`: R8 alone, on its default threads, at 10^6 rows of 2
 # columns and of 15 (three of each kind, so that every scenario of a table

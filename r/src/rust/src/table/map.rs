@@ -194,8 +194,7 @@ impl Call {
     fn function_names(&self) -> Vec<String> {
         self.functions
             .as_list()
-            .map(|l| l.names().map(|n| n.map(str::to_string).collect()))
-            .flatten()
+            .and_then(|l| l.names().map(|n| n.map(str::to_string).collect()))
             .unwrap_or_default()
     }
 

@@ -3,8 +3,10 @@
 # ::r8 bench::
 # 2026- EDG rtemis.org
 
-# Installs the release build of R8 from this checkout into a library and
-# writes <library>/r8-build.json: the commit, the number of paths under r/
+# Installs the release build of R8 from this checkout into a library, then
+# r8benchR (bench/r8bench/), whose `spread()` the maps call with its body in
+# Rust, built against the same crates; and writes <library>/r8-build.json, of
+# R8's build: the commit, the number of paths under r/
 # and rust/ with uncommitted changes, the seconds of `R CMD INSTALL`,
 # whether its Cargo target directory started empty, and the size of the
 # shared object. The build is the CRAN build
@@ -52,6 +54,12 @@ env -u NOT_CRAN -u DEBUG -u R8_ALLOC_STATS \
   exit 1
 }
 seconds=$(($(date +%s) - start))
+env -u NOT_CRAN -u DEBUG -u R8_ALLOC_STATS R_LIBS="$lib" R8_TARGET_DIR="$target" \
+  R CMD INSTALL --no-test-load --library="$lib" "$root/bench/r8bench/r8benchR" > "$work/install-r8benchR.log" 2>&1 || {
+  tail -40 "$work/install-r8benchR.log" >&2
+  rm -rf "$work"
+  exit 1
+}
 so=$(ls "$lib"/R8/libs/R8.so "$lib"/R8/libs/R8.dll 2>/dev/null | head -n 1)
 bytes=$(wc -c < "$so" | tr -d ' ')
 commit=$(git rev-parse --short HEAD)
@@ -70,4 +78,4 @@ cat > "$lib/r8-build.json" <<EOF
 }
 EOF
 rm -rf "$work"
-echo "Installed R8 ($commit, $changes uncommitted paths under r/ and rust/) into $lib in $seconds s ($mode); $bytes B shared object."
+echo "Installed R8 and r8benchR ($commit, $changes uncommitted paths under r/ and rust/) into $lib in $seconds s ($mode); $bytes B shared object."
