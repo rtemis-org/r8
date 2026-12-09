@@ -2297,32 +2297,27 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
         let mut values = vec![NA_NUMBER; g];
         match op {
             Op::Sum | Op::Mean => {
-                let mut exact: Vec<u32> = vec![u32::MAX; g];
-                let mut again: Vec<ExactSum> = Vec::new();
-                for k in (0..g).filter(|&k| states[k] == 0) {
-                    match part.sum(k).value() {
-                        Some(v) => values[k] = v,
-                        None => {
-                            exact[k] = again.len() as u32;
-                            again.push(ExactSum::default());
-                        }
+                let mut undecided = Vec::new();
+                part.values(&states, &mut values, &mut undecided);
+                if !undecided.is_empty() {
+                    let mut exact: Vec<u32> = vec![u32::MAX; g];
+                    for (i, &k) in undecided.iter().enumerate() {
+                        exact[k] = i as u32;
                     }
-                }
-                if !again.is_empty() {
-                    let again = self.exact_sums(&exact, again.len(), x);
-                    for k in 0..g {
-                        if exact[k] != u32::MAX {
-                            values[k] = again[exact[k] as usize].value();
-                        }
+                    let again = self.exact_sums(&exact, undecided.len(), x);
+                    for (s, &k) in again.iter().zip(&undecided) {
+                        values[k] = s.value();
                     }
                 }
                 if op == Op::Mean {
-                    for k in 0..g {
-                        let n = part.count(k, self.group_size(k));
-                        if n == 0 && states[k] == 0 && !part.nan(k) {
-                            states[k] = MISSING;
+                    let sizes = self.groups.as_ref().map(|g| &g.sizes[..]);
+                    for (k, (value, state)) in values.iter_mut().zip(&mut states).enumerate() {
+                        let size = sizes.map_or(self.rows, |s| s[k] as usize);
+                        let n = part.count(k, size);
+                        if n == 0 && *state == 0 && !part.nan(k) {
+                            *state = MISSING;
                         }
-                        values[k] /= n as f64;
+                        *value /= n as f64;
                     }
                 }
             }
@@ -2350,13 +2345,6 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
             values: Values::Numbers(values),
             states,
         }
-    }
-
-    /// The rows of group `k`, or of the table without groups.
-    fn group_size(&self, k: usize) -> usize {
-        self.groups
-            .as_ref()
-            .map_or(self.rows, |g| g.sizes[k] as usize)
     }
 
     /// The exact sums of the cells of `x` with a value in the `n` groups that
@@ -2425,10 +2413,6 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
     /// without groups, the value of each row's group, or, over groups, the
     /// value of each group.
     fn aggregate_block<'e>(&'e self, a: &'e Aggregated, lo: usize, hi: usize) -> Block<'e, 'a> {
-        let states = |at: &mut dyn Iterator<Item = usize>| -> States {
-            let s: Vec<u8> = at.map(|k| a.states[k]).collect();
-            s.iter().any(|&x| x != 0).then_some(s)
-        };
         let over = self.over_groups.get();
         match (&self.groups, over) {
             (None, false) => match (&a.values, a.states[0]) {
@@ -2438,10 +2422,18 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
                 (Values::Logicals(v), _) => Block::One(Scalar::Bool(v[0])),
                 (Values::Texts(v), _) => Block::One(Scalar::Str(v[0].clone())),
             },
-            (_, true) => values_of(a, lo..hi, states(&mut (lo..hi))),
+            (_, true) => {
+                let s = &a.states[lo..hi];
+                let st = s.iter().any(|&x| x != 0).then(|| s.to_vec());
+                match &a.values {
+                    Values::Numbers(v) => Block::Number(Numbers::Own(v[lo..hi].to_vec()), st),
+                    _ => values_of(a, lo..hi, st),
+                }
+            }
             (Some(g), false) => {
                 let ids = &g.ids[lo..hi];
-                let st = states(&mut ids.iter().map(|&k| k as usize));
+                let s: Vec<u8> = ids.iter().map(|&k| a.states[k as usize]).collect();
+                let st = s.iter().any(|&x| x != 0).then_some(s);
                 values_of(a, ids.iter().map(|&k| k as usize), st)
             }
         }

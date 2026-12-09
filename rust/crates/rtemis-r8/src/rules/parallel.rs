@@ -170,11 +170,23 @@ impl Part {
     }
 
     /// The sum of group `k`, of a sum or a mean.
+    #[cfg(test)]
     pub(super) fn sum(&self, k: usize) -> PairSum {
         self.sums
             .as_ref()
             .expect("the sums of a sum or a mean")
             .sum(k, self.column)
+    }
+
+    /// The rounded sum of each group whose `states` is 0, into `values`; the
+    /// groups whose [`PairSum::value`] is `None` go to `undecided`, in order.
+    /// One call for the column, whose loop is compiled for the width of its
+    /// pass.
+    pub(super) fn values(&self, states: &[u8], values: &mut [f64], undecided: &mut Vec<usize>) {
+        self.sums
+            .as_ref()
+            .expect("the sums of a sum or a mean")
+            .values(self.column, states, values, undecided);
     }
 
     /// Whether group `k` has a missing cell, which `skip` leaves out.
@@ -227,18 +239,55 @@ impl Part {
 /// The sums of the groups of the columns of a pass.
 trait PairColumns: Send + Sync {
     /// The sum of group `k` in column `c`.
+    #[cfg(test)]
     fn sum(&self, k: usize, c: usize) -> PairSum;
+
+    /// [`Part::values`] of column `c`.
+    fn values(&self, c: usize, states: &[u8], values: &mut [f64], undecided: &mut Vec<usize>);
 }
 
 impl<const W: usize> PairColumns for Vec<PairSums<W>> {
+    #[cfg(test)]
     fn sum(&self, k: usize, c: usize) -> PairSum {
         self[k].column(c)
+    }
+
+    fn values(&self, c: usize, states: &[u8], values: &mut [f64], undecided: &mut Vec<usize>) {
+        rounded(self.iter().map(|s| s.column(c)), states, values, undecided);
     }
 }
 
 impl<const W: usize> PairColumns for Vec<[i64; W]> {
+    #[cfg(test)]
     fn sum(&self, k: usize, c: usize) -> PairSum {
         PairSum::of_integer(self[k][c])
+    }
+
+    fn values(&self, c: usize, states: &[u8], values: &mut [f64], undecided: &mut Vec<usize>) {
+        rounded(
+            self.iter().map(|s| PairSum::of_integer(s[c])),
+            states,
+            values,
+            undecided,
+        );
+    }
+}
+
+/// [`Part::values`] of the sums `sums`, one for each group.
+#[inline(always)]
+fn rounded(
+    sums: impl Iterator<Item = PairSum>,
+    states: &[u8],
+    values: &mut [f64],
+    undecided: &mut Vec<usize>,
+) {
+    for (k, ((sum, &state), value)) in sums.zip(states).zip(values.iter_mut()).enumerate() {
+        if state == 0 {
+            match sum.value() {
+                Some(v) => *value = v,
+                None => undecided.push(k),
+            }
+        }
     }
 }
 
@@ -491,6 +540,38 @@ fn integer_number(v: i32) -> f64 {
     }
 }
 
+/// Adds row `i` of the columns `block` to `state`, a missing cell or a `NaN`
+/// as 0; whether the row holds one. A function rather than a closure, so that
+/// the compiler inlines it into the loops of one lane of [`Sums::pairs_of`].
+///
+/// # Safety
+///
+/// Each slice of `block` holds more than `i` cells.
+#[inline(always)]
+unsafe fn add_row<V: Copy, const W: usize>(
+    state: &mut PairSums<W>,
+    block: &[&[V]; W],
+    i: usize,
+    number: &impl Fn(V) -> f64,
+) -> bool {
+    let mut x = [0.0; W];
+    let mut any = false;
+    for (v, b) in x.iter_mut().zip(block) {
+        // SAFETY: the caller's.
+        *v = number(unsafe { *b.get_unchecked(i) });
+        any |= v.is_nan();
+    }
+    if any {
+        for v in &mut x {
+            if v.is_nan() {
+                *v = 0.0;
+            }
+        }
+    }
+    state.add(x);
+    any
+}
+
 /// The rows and groups of [`sum_states`].
 struct Sums<'i> {
     ids: Option<&'i [u32]>,
@@ -545,31 +626,57 @@ impl Sums<'_> {
                 // one is read again for the marks, so that the rows without
                 // one take no branch but the test.
                 let mut odd = false;
-                let mut one = |k: usize, i: usize| {
-                    let mut x = [0.0; W];
-                    let mut any = false;
-                    for (v, b) in x.iter_mut().zip(&block) {
-                        // SAFETY: each slice of `block` holds `n` cells, and
-                        // `i < n`.
-                        *v = number(unsafe { *b.get_unchecked(i) });
-                        any |= v.is_nan();
-                    }
-                    if any {
-                        odd = true;
-                        for v in &mut x {
-                            if v.is_nan() {
-                                *v = 0.0;
+                // One lane takes a loop over the rows through `add_row()`, and
+                // several lanes a closure for each row that holds the row's
+                // code: in the package's release build (LTO, one codegen
+                // unit), the loop takes 0.73 ns a cell over 5 groups in 8
+                // lanes against 0.53 for the closure, and a closure 0.86 ns
+                // over 10^5 groups in one lane against 0.71 for the loop.
+                if L == 1 {
+                    match keys {
+                        Some(keys) => {
+                            for i in 0..n {
+                                // SAFETY: `keys` holds `n` groups, and `i < n`.
+                                let k = unsafe { *keys.get_unchecked(i) } as usize;
+                                // SAFETY: each slice of `block` holds `n`
+                                // cells, and `i < n`.
+                                odd |= unsafe { add_row(&mut states[k], &block, i, &number) };
+                            }
+                        }
+                        None => {
+                            for i in 0..n {
+                                // SAFETY: as above.
+                                odd |= unsafe { add_row(&mut states[0], &block, i, &number) };
                             }
                         }
                     }
-                    states[k * L + ((at + i) & (L - 1))].add(x);
-                };
-                match keys {
-                    // SAFETY: `keys` holds `n` groups, and `i < n`.
-                    Some(keys) => {
-                        (0..n).for_each(|i| one(unsafe { *keys.get_unchecked(i) } as usize, i))
+                } else {
+                    let mut one = |k: usize, i: usize| {
+                        let mut x = [0.0; W];
+                        let mut any = false;
+                        for (v, b) in x.iter_mut().zip(&block) {
+                            // SAFETY: each slice of `block` holds `n` cells,
+                            // and `i < n`.
+                            *v = number(unsafe { *b.get_unchecked(i) });
+                            any |= v.is_nan();
+                        }
+                        if any {
+                            odd = true;
+                            for v in &mut x {
+                                if v.is_nan() {
+                                    *v = 0.0;
+                                }
+                            }
+                        }
+                        states[k * L + ((at + i) & (L - 1))].add(x);
+                    };
+                    match keys {
+                        // SAFETY: `keys` holds `n` groups, and `i < n`.
+                        Some(keys) => {
+                            (0..n).for_each(|i| one(unsafe { *keys.get_unchecked(i) } as usize, i))
+                        }
+                        None => (0..n).for_each(|i| one(0, i)),
                     }
-                    None => (0..n).for_each(|i| one(0, i)),
                 }
                 if odd {
                     for i in 0..n {
